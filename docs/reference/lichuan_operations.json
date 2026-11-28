@@ -844,7 +844,7 @@
           "ctest": "probe_commissioning_app"
         }
       ],
-      "api_only_reason": "Raw communication/map record reads and independent confirmation inspection remain API-only because they require caller-owned exact acquisition/binding evidence. The console exposes only the externally prepared heartbeat transition.",
+      "api_only_reason": "Raw communication/map record reads and independent confirmation inspection remain API-only because they require caller-owned exact acquisition/binding evidence. The console exposes the externally prepared heartbeat transition and, from prompt 61, the node setting it prepares itself (node-setting set, node-setting confirm before); confirm requested stays refused until a host route switch exists.",
       "console": [
         {
           "command": "communication",
@@ -854,6 +854,32 @@
           ],
           "api": "ProbeCommissioning/prepareCommunication",
           "dispatch": "ProbeCommissioning::requestCommunication",
+          "console_dispatch": {
+            "path": "examples/common/ProbeConsole.cpp",
+            "function": "ProbeConsole::dispatchDevice"
+          }
+        },
+        {
+          "command": "node-setting",
+          "entry": "prepareNodeSetting",
+          "implementation": [
+            "examples/common/ProbeCommissioning.cpp"
+          ],
+          "api": "ProbeCommissioning::startNodeSetting/prepareNodeSetting/prepareNodeSettingConfirmation",
+          "dispatch": "ProbeCommissioning::service",
+          "console_dispatch": {
+            "path": "examples/common/ProbeConsole.cpp",
+            "function": "ProbeConsole::poll"
+          }
+        },
+        {
+          "command": "node-setting",
+          "entry": "prepareNodeSettingConfirmation",
+          "implementation": [
+            "examples/common/ProbeCommissioning.cpp"
+          ],
+          "api": "ProbeCommissioning::startNodeSetting/prepareNodeSetting/prepareNodeSettingConfirmation",
+          "dispatch": "ProbeCommissioning::confirmNodeSetting",
           "console_dispatch": {
             "path": "examples/common/ProbeConsole.cpp",
             "function": "ProbeConsole::dispatchDevice"

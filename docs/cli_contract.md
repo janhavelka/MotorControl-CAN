@@ -314,6 +314,13 @@ editor. `pdo SLOT` remains cached inspection. All three require an attached
 owner handoff guard. One armed native plan does not authorize a different route,
 value, time, reservation, fixture or persistence intent.
 
+Prompt 61 node setting, prepared by the console itself through `ProbeCommissioning`:
+
+| Command | API | Contract |
+| --- | --- | --- |
+| `node-setting set NODE released-state dip-off=RECORD route-back=RECORD [TIMEOUT_MS]` | `startNodeSetting`, `prepareNodeSetting` | Every prerequisite is named, or the line is refused before any read: the node 1..127, `released-state` (the helper takes a fresh STATUS/MONITORS read of this boot, which must report released), the operator's DIP SW1-5 all-OFF attestation record and a route-back record, both nonzero. Node 0, the current node, a node of a configured SDO channel, an enabled or alarmed drive and a stale read end as `NODE_SETTING_PREPARATION_FAILED` before any TX. Then one 2203 download and one readback on the original route at the next configuration epoch; the helper grants each transfer once. `NODE_STORED_ACTIVATION_AND_SAVE_UNKNOWN` (detail: the raw readback) means the old route stored the value; it is not activation, and whether activation needs a restart or a save is unknown. `NODE_SETTING_FAILED` keeps a lost reply uncertain; nothing is resent. |
+| `node-setting confirm before\|requested [TIMEOUT_MS]` | `confirmNodeSetting`, `prepareNodeSettingConfirmation` | One read-only 2203 upload on one exact candidate after the terminal write, at most two slots, no switch, scan or replay. `before` reads the original route: `NODE_ANSWERED_ON_BEFORE` (detail: the raw value) or `NODE_NOT_ANSWERED`. `requested` is refused before TX until a host route switch to the requested node's own route and session exists. A slot's cutoff is bounded by the write's cutoff, because the helper's session operation ends there: give the `set` line a TIMEOUT_MS that leaves room for its confirmations. |
+
 The ordinary console has no arming/grant command. The application must acquire
 Q20 baselines under its separately reviewed finite procedure and run the actual
 public preparation with the source/model/NMT/backup prerequisites. The bridge

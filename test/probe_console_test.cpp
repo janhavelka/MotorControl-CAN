@@ -395,8 +395,8 @@ void passiveRoutesAndGrammar() {
 }
 void inventoryAndHelp() {
     Rig rig;
-    const std::string help = rig.command("@20 help");
-    const std::string caps = rig.command("@21 caps");
+    const std::string help = rig.command("@20 help", 2000); // The listings grow with the command table.
+    const std::string caps = rig.command("@21 caps", 2000);
     size_t count = 0;
     const E::ConsoleCommand* commands = E::consoleCommands(count);
     CHECK(commands && count > 10);

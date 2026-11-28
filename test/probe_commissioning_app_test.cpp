@@ -44,7 +44,7 @@ struct Entry {
     uint32_t raw;
 };
 struct Dictionary {
-    Entry entries[28] = {
+    Entry entries[29] = {
         {0x1000, 0, 4, 0x00040192}, {0x1009, 0, 2, 0x0c},       {0x100a, 0, 2, 0x20},
         {0x1018, 0, 1, 3},          {0x1018, 1, 4, 0x1000},     {0x1018, 2, 4, 1},
         {0x1018, 3, 4, 0},          {0x2000, 0, 2, 0x400},      {0x2001, 0, 2, 0x200},
@@ -54,7 +54,7 @@ struct Dictionary {
         {0x2300, 0, 2, 0},          {0x1800, 1, 4, 0x181},      {0x1800, 2, 1, 255},
         {0x1800, 3, 2, 100},        {0x1800, 5, 2, 0},          {0x1a00, 0, 1, 3},
         {0x1a00, 1, 4, 0x60410010}, {0x1a00, 2, 4, 0x60610008}, {0x1a00, 3, 4, 0x60640020},
-        {0x1a00, 4, 4, 0}};
+        {0x1a00, 4, 4, 0},          {0x2203, 0, 2, 0}};
     enum class Fault { NONE, LOST, ABORT };
     Fault fault = Fault::NONE;
     uint16_t faultIndex = 0;
@@ -1026,6 +1026,72 @@ void restoreBackupGuard() {
 
 // Fix round c, follow-up (c): when a shipped image could not place its helpers, the regular commands and the
 // console's own persistence are refused at once with a reason, never admitted, and nothing is transmitted.
+// Prompt 61: the console's node setting. A line without every prerequisite is refused before any read; a
+// current node or an enabled drive ends at preparation before any TX; then one 2203 download and its readback,
+// whose acknowledgement is not activation. confirm before reads one exact slot (answered, then not answered),
+// confirm requested is refused before TX (this helper owns no switched host route), and no third slot exists.
+void consoleNodeSetting() {
+    ConsoleFixture fixture;
+    Rig& rig = fixture.rig;
+    fixture.command("@728 read identity");
+    fixture.command("@729 probe");
+    fixture.drain();
+    const unsigned base = rig.drive.uploads;
+    const char* incomplete[] = {"@730 node-setting set 5", "@731 node-setting set 5 released-state dip-off=0 route-back=2",
+                                "@732 node-setting set 5 released-state dip-off=1",
+                                "@733 node-setting set 5 dip-off=1 route-back=2 released-state",
+                                "@734 node-setting set 0 released-state dip-off=1 route-back=2",
+                                "@735 node-setting confirm before", "@736 node-setting confirm elsewhere"};
+    for (const char* line : incomplete) {
+        fixture.command(line);
+        fixture.drain();
+    }
+    for (uint32_t id = 730; id <= 736; ++id)
+        fixture.record(id, "\"ok\":false");
+    CHECK(rig.drive.uploads == base && rig.drive.downloads == 0 && rig.commissioning.kind() == E::CommissioningKind::NONE);
+    // The current node, then an enabled drive (2100 without its released bit): refused at preparation, no TX.
+    fixture.command("@737 node-setting set 1 released-state dip-off=1 route-back=2");
+    fixture.drain(2000);
+    fixture.record(737, "\"outcome\":\"NODE_SETTING_PREPARATION_FAILED\"", true);
+    CHECK(rig.drive.downloads == 0 && rig.commissioning.release());
+    fixture.command("@738 node-setting set 5 released-state dip-off=1 route-back=2");
+    fixture.drain(2000);
+    fixture.record(738, "\"outcome\":\"NODE_SETTING_PREPARATION_FAILED\"", true);
+    CHECK(rig.drive.downloads == 0 && rig.commissioning.release());
+    rig.drive.find(0x2100).raw = 0x0011; // Released.
+    const unsigned uploads = rig.drive.uploads;
+    fixture.command("@739 node-setting set 5 released-state dip-off=1 route-back=2 30000");
+    fixture.drain(2000);
+    fixture.record(739, "\"outcome\":\"NODE_STORED_ACTIVATION_AND_SAVE_UNKNOWN\"", true);
+    const L::NodeSettingContext& c = *rig.commissioning.nodeSetting();
+    CHECK(c.state == L::NodeSettingState::STORED && c.writeAcknowledged && c.readbackRaw == 5 && !c.uncertain);
+    CHECK(c.activation == L::CommunicationRequirement::UNKNOWN && c.persistence == L::CommunicationRequirement::UNKNOWN);
+    CHECK(rig.drive.downloads == 1 && rig.drive.find(0x2203).raw == 5 && rig.drive.uploads - uploads == 5 + 1);
+    // The requested route needs the application's own switched route: refused before TX.
+    fixture.command("@740 node-setting confirm requested");
+    fixture.drain();
+    fixture.record(740, "\"ok\":false");
+    CHECK(rig.drive.uploads - uploads == 6 && !c.confirmationsUsed);
+    fixture.command("@741 node-setting confirm before");
+    fixture.drain(2000);
+    fixture.record(741, "\"outcome\":\"NODE_ANSWERED_ON_BEFORE\"", true);
+    fixture.command("@744 release 1"); // Retained results: the read and the probe of the selection.
+    fixture.command("@745 release 2");
+    fixture.drain();
+    rig.drive.fault = decltype(rig.drive.fault)::ABORT;
+    rig.drive.faultIndex = 0x2203;
+    rig.drive.faultDownload = false; // The confirmation upload.
+    fixture.command("@742 node-setting confirm before");
+    fixture.drain(2000);
+    fixture.record(742, "\"outcome\":\"NODE_NOT_ANSWERED\"", true);
+    fixture.command("@743 node-setting confirm before");
+    fixture.drain();
+    fixture.record(743, "\"ok\":false"); // Two slots at most.
+    L::NodeSettingResult result;
+    CHECK(L::getNodeSetting(c, result) && result.before == L::NodeSettingAnswer::NOT_ANSWERED &&
+          result.requested == L::NodeSettingAnswer::NONE && !result.answeredOnRequested && result.confirmationsUsed == 2);
+    CHECK(rig.drive.downloads == 1); // Never a second 2203 write.
+}
 void unplacedHelpersRefuseCleanly() {
     ConsoleFixture fixture(false);
     const unsigned sent = fixture.rig.wire.sentCount;
@@ -1069,5 +1135,6 @@ int main() {
     consoleSavePreparesItsOwnContext();
     consoleSaveFailuresAreNotRepeated();
     restoreBackupGuard();
+    consoleNodeSetting();
     std::printf("probe_commissioning_app: %u checks passed (HOST_FAKE only)\n", checks);
 }

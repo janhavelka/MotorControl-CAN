@@ -141,6 +141,15 @@ const ConsoleCommand commands[] = {
      "own fresh reads and default guards, or an armed reviewed plan", E::DEVICE_ACTION,
      C::ASYNCHRONOUS, "One explicit intent; ACK is not durability, restart or rollback.",
      nullptr, 41},
+    {"node-setting",
+     "node-setting set NODE released-state dip-off=RECORD route-back=RECORD [TIMEOUT_MS] | node-setting confirm "
+     "before|requested [TIMEOUT_MS]",
+     "ProbeCommissioning::startNodeSetting/prepareNodeSetting/prepareNodeSettingConfirmation",
+     "a fresh released state read, the DIP SW1-5 all-OFF attestation and a route-back record", E::DEVICE_SETTING,
+     C::ASYNCHRONOUS,
+     "One 2203 write and its readback; ACK is not activation, activation and the need for a save stay unknown; "
+     "confirm reads one exact candidate, no switch or scan.",
+     nullptr, 61},
     {"motion", "motion [write|verify]", "setSimpleSetup", "explicit host intent",
      E::HOST_CONFIGURATION, C::REPLY, "Inspect or choose native setup; verify writes differences.",
      nullptr, 42},
@@ -1149,6 +1158,28 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                         detail = static_cast<int32_t>(c->outcome);
                         uncertain = c->uncertain;
                         completed = c->servicedUs;
+                    } else if (const auto* c = commissioning_->nodeSetting()) {
+                        // The write's reply, or the last confirmation slot's. An acknowledgement and an equal
+                        // readback on the old route are not activation; activation and save stay unknown.
+                        const bool unprepared = !commissioning_->preparationStatus().isOk();
+                        if (c->confirmationsUsed) {
+                            const L::NodeSettingConfirmation& slot = c->confirmations[c->confirmationsUsed - 1];
+                            succeeded = slot.answer == L::NodeSettingAnswer::ANSWERED;
+                            outcome = !succeeded ? "NODE_NOT_ANSWERED"
+                                      : slot.candidate == L::NodeSettingCandidate::BEFORE ? "NODE_ANSWERED_ON_BEFORE"
+                                                                                         : "NODE_ANSWERED_ON_REQUESTED";
+                            detail = succeeded ? int32_t(slot.raw) : static_cast<int32_t>(slot.outcome);
+                            completed = c->servicedUs;
+                        } else {
+                            succeeded = c->state == L::NodeSettingState::STORED;
+                            outcome = succeeded    ? "NODE_STORED_ACTIVATION_AND_SAVE_UNKNOWN"
+                                      : unprepared ? "NODE_SETTING_PREPARATION_FAILED"
+                                                   : "NODE_SETTING_FAILED";
+                            detail = c->readbackKnown ? int32_t(c->readbackRaw) : static_cast<int32_t>(c->outcome);
+                            completed = c->servicedUs;
+                        }
+                        status = M::errToString(unprepared ? commissioning_->preparationStatus().code : c->status.code);
+                        uncertain = c->uncertain;
                     } else if (const auto* c = commissioning_->pdo()) {
                         succeeded = c->state == L::PdoConfigurationState::SUCCEEDED;
                         outcome = succeeded ? "PDO_READBACK_MATCHED" : "PDO_CONFIGURATION_FAILED";
@@ -2605,6 +2636,78 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
     const bool applyingPdo = equal(name, "pdo") && equal(line.token(1), "apply");
     if (equal(name, "sync")) {
         // The complete SYNC branch above uses the ordinary retained operation lifecycle.
+    } else if (equal(name, "node-setting")) {
+        // Prompt 61: one explicit 2203 node setting with every prerequisite named, or one confirmation slot on
+        // an exact candidate. Nothing is sent before the library admits it.
+        const bool confirming = equal(line.token(1), "confirm");
+        const size_t end = confirming ? 3 : 6;
+        uint32_t node = 0, dip = 0, back = 0;
+        const auto record = [&](size_t token, const char* key, uint32_t& value) {
+            const char* text = line.token(token);
+            const size_t length = std::strlen(key);
+            return text && std::strncmp(text, key, length) == 0 && decimal(text + length, value) && value;
+        };
+        L::NodeSettingCandidate which = L::NodeSettingCandidate::BEFORE;
+        if (confirming) {
+            if (equal(line.token(2), "requested"))
+                which = L::NodeSettingCandidate::REQUESTED;
+            else if (!equal(line.token(2), "before")) {
+                reject("confirm_before_or_requested_required");
+                return;
+            }
+        } else if (!equal(line.token(1), "set") || !decimal(line.token(2), node) ||
+                   !equal(line.token(3), "released-state") || !record(4, "dip-off=", dip) ||
+                   !record(5, "route-back=", back)) {
+            reject("set_node_released_state_dip_off_and_route_back_required");
+            return;
+        }
+        uint64_t cutoff = 0;
+        if (count < end || count > end + 1 || !deadline(end, cutoff)) {
+            reject("invalid_workflow_deadline");
+            return;
+        }
+        Operation* op = available();
+        if (!op) {
+            reject("retained_results_full");
+            return;
+        }
+        // A confirmation follows the write, whose notice moved the helper's target to the next configuration
+        // epoch: the selected axis must still name the same route identifiers.
+        const bool sameRoute =
+            app_.selected() && commissioning_ &&
+            (confirming ? app_.selected()->channel.clientToServerId == commissioning_->target().channel.clientToServerId &&
+                              app_.selected()->channel.serverToClientId ==
+                                  commissioning_->target().channel.serverToClientId
+                        : sameReadTarget(commissioning_->target(), *app_.selected()));
+        if (!sameRoute || app_.readContext().state != M::ReadState::EMPTY || (settings_ && settings_->active()) ||
+            (device_ && (device_->monitoring() || device_->discovery().active()))) {
+            reject("exact_externally_reviewed_plan_prerequisites_and_handoff_guard_required");
+            return;
+        }
+        M::Status status;
+        if (confirming) {
+            status = commissioning_->confirmNodeSetting(which, now, cutoff);
+        } else {
+            NodeSettingPlan plan;
+            plan.review.dipAttestationRecord = dip;
+            plan.review.routeBackRecord = back;
+            plan.request.node = node <= 255 ? uint8_t(node) : 0; // The library refuses anything above 127.
+            if (device_)
+                plan.reads = device_->readOptions(L::ReadKind::STATE);
+            else
+                plan.reads.queueTimeoutUs = plan.reads.responseTimeoutUs = 100000;
+            plan.write.queueTimeoutUs = plan.write.responseTimeoutUs = 100000;
+            plan.maximumAgeUs = cutoff - now; // The command's own window, console policy.
+            status = commissioning_->startNodeSetting(plan, now, cutoff);
+        }
+        if (!status) {
+            rejectStatus(status);
+            return;
+        }
+        *op = Operation();
+        op->commissioning = true;
+        op->nativeOperation = commissioning_->heldOperation();
+        admit(*op);
     } else if (equal(name, "communication") || equal(name, "persistence") || applyingPdo) {
         size_t end = 0;
         if (equal(name, "communication")) {

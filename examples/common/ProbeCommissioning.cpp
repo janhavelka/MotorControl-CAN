@@ -84,6 +84,9 @@ M::Status ProbeCommissioning::armPdo(const L::Tpdo1ConfigurationContext& prepare
 const L::CommunicationContext* ProbeCommissioning::communication() const noexcept {
     return kind_ == CommissioningKind::COMMUNICATION ? &communication_ : nullptr;
 }
+const L::NodeSettingContext* ProbeCommissioning::nodeSetting() const noexcept {
+    return kind_ == CommissioningKind::NODE_SETTING ? &node_ : nullptr;
+}
 const L::PersistenceContext* ProbeCommissioning::persistence() const noexcept {
     return kind_ == CommissioningKind::PERSISTENCE ? &persistence_ : nullptr;
 }
@@ -104,6 +107,9 @@ bool ProbeCommissioning::nativeActive() const noexcept {
     case CommissioningKind::PDO:
         return pdo_.state == L::PdoConfigurationState::WRITING ||
                pdo_.state == L::PdoConfigurationState::READING_BACK;
+    case CommissioningKind::NODE_SETTING:
+        return node_.state == L::NodeSettingState::WRITING || node_.state == L::NodeSettingState::READING_BACK ||
+               node_.confirmationActive;
     case CommissioningKind::NONE:
         return false;
     }
@@ -120,6 +126,8 @@ bool ProbeCommissioning::effectsPossible() const noexcept {
         return persistence_.effectsPossible;
     case CommissioningKind::PDO:
         return pdo_.effectsPossible;
+    case CommissioningKind::NODE_SETTING:
+        return node_.effectsPossible;
     case CommissioningKind::NONE:
         return false;
     }
@@ -133,6 +141,9 @@ uint64_t ProbeCommissioning::deadline() const noexcept {
         return persistence_.deadlineUs;
     case CommissioningKind::PDO:
         return pdo_.deadlineUs;
+    case CommissioningKind::NODE_SETTING:
+        return node_.confirmationActive ? node_.confirmations[node_.confirmationsUsed - 1].deadlineUs
+                                        : node_.deadlineUs;
     case CommissioningKind::NONE:
         return 0;
     }
@@ -146,6 +157,8 @@ uint32_t ProbeCommissioning::operation() const noexcept {
         return persistence_.operation;
     case CommissioningKind::PDO:
         return pdo_.operation;
+    case CommissioningKind::NODE_SETTING:
+        return node_.operation;
     case CommissioningKind::NONE:
         return 0;
     }
@@ -159,6 +172,8 @@ const L::AxisReservation& ProbeCommissioning::reservation() const noexcept {
         return persistence_.reservation;
     case CommissioningKind::PDO:
         return pdo_.reservation;
+    case CommissioningKind::NODE_SETTING:
+        return node_.reservation;
     case CommissioningKind::NONE:
         return live_;
     }
@@ -215,6 +230,8 @@ M::Status ProbeCommissioning::next(uint64_t now, L::PreparedRead& output) const 
     const L::AxisReservation& live = retained_ ? live_ : reservation();
     if (kind_ == CommissioningKind::PERSISTENCE)
         return L::nextPersistence(persistence_, live, current_.channel.binding, now, output);
+    if (kind_ == CommissioningKind::NODE_SETTING)
+        return L::nextNodeSetting(node_, live, current_.channel.binding, now, output);
     L::CommunicationNmt nmt;
     if (!currentNmt(nmt))
         return refused(M::ReadError::TARGET, "current qualified owner NMT evidence is unavailable");
@@ -237,14 +254,14 @@ M::Status ProbeCommissioning::request(CommissioningKind requested, uint64_t now,
     if (!timeValid(now) || cutoff <= now || cutoff != deadline())
         return refused(M::ReadError::TIME,
                        "request needs the original fixed future cutoff and monotonic time");
-    const uint64_t started = requested == CommissioningKind::COMMUNICATION
-                                 ? communication_.startedUs
-                             : requested == CommissioningKind::PERSISTENCE ? persistence_.startedUs
-                                                                           : pdo_.startedUs;
-    const uint64_t serviced =
-        requested == CommissioningKind::COMMUNICATION ? communication_.servicedUs
-        : requested == CommissioningKind::PERSISTENCE ? persistence_.servicedUs
-                                                      : pdo_.servicedUs;
+    const uint64_t started = requested == CommissioningKind::COMMUNICATION  ? communication_.startedUs
+                             : requested == CommissioningKind::PERSISTENCE  ? persistence_.startedUs
+                             : requested == CommissioningKind::NODE_SETTING ? node_.startedUs
+                                                                            : pdo_.startedUs;
+    const uint64_t serviced = requested == CommissioningKind::COMMUNICATION  ? communication_.servicedUs
+                              : requested == CommissioningKind::PERSISTENCE  ? persistence_.servicedUs
+                              : requested == CommissioningKind::NODE_SETTING ? node_.servicedUs
+                                                                             : pdo_.servicedUs;
     if (started != now || serviced != now)
         return refused(M::ReadError::TIME, "request must use the actual external preparation time");
     const O::SequenceId id = session_.sequence();
@@ -336,6 +353,87 @@ M::Status ProbeCommissioning::startPersistence(const PersistencePlan& plan, uint
     lastUs_ = now;
     return M::Ok();
 }
+M::Status ProbeCommissioning::startNodeSetting(const NodeSettingPlan& plan, uint64_t now, uint64_t cutoff) noexcept {
+    if (!usesOwner(owner_) || kind_ != CommissioningKind::NONE || !session_.isOpen() || session_.busy() ||
+        session_.clearBlocked())
+        return refused(M::ReadError::STATE, "no held workflow and an idle open axis session required");
+    if (!timeValid(now) || cutoff <= now)
+        return refused(M::ReadError::TIME, "a future cutoff and monotonic time are required");
+    // Every statement named before anything is read: the library checks them again at preparation.
+    if (!plan.review.dipAttestationRecord || !plan.review.routeBackRecord || !plan.request.node ||
+        plan.request.node > 127 || !plan.maximumAgeUs || !plan.reads.queueTimeoutUs || !plan.reads.responseTimeoutUs)
+        return refused(M::ReadError::ARGUMENT, "node setting needs its node, DIP-off and route-back records and budgets");
+    L::AxisReservation actual;
+    const M::Status currentReservation = sessionReservation(actual);
+    if (!currentReservation)
+        return currentReservation;
+    const uint32_t first = session_.nextOperation();
+    if (!first || first > UINT32_MAX - 1)
+        return refused(M::ReadError::STATE, "operation identities exhausted");
+    nodePlan_ = plan;
+    nodePlan_.review.target = current_;
+    nodePlan_.review.configured = L::NodeSet();
+    for (uint8_t i = 0; i < C::SdoClient::CHANNELS; ++i) // Every node this interface is configured for.
+        if (const C::SdoChannel* route = services_.channel(i))
+            if (route->binding.endpoint.bus == current_.channel.binding.endpoint.bus &&
+                route->binding.endpoint.address < 128)
+                nodePlan_.review.configured.words[route->binding.endpoint.address / 32] |=
+                    1u << (route->binding.endpoint.address % 32);
+    plan_ = PersistencePlan();
+    plan_.reads = plan.reads;
+    planDeadlineUs_ = cutoff;
+    plannedOperation_ = first + 1; // The state read, then the write.
+    prepareStep_ = 1;              // STATUS and MONITORS only.
+    preparationStatus_ = M::Ok();
+    const M::Status started = startPrerequisite(now);
+    if (!started)
+        return started;
+    kind_ = CommissioningKind::NODE_SETTING;
+    retained_ = preparing_ = true;
+    readPending_ = withdrawn_ = false;
+    completionPresent_ = false;
+    bindingStatus_ = M::Ok();
+    lastUs_ = now;
+    return M::Ok();
+}
+M::Status ProbeCommissioning::confirmNodeSetting(L::NodeSettingCandidate which, uint64_t now, uint64_t cutoff) noexcept {
+    if (kind_ != CommissioningKind::NODE_SETTING || !retained_ || active() || !timeValid(now))
+        return refused(M::ReadError::STATE, "a held settled node setting is required");
+    if (which != L::NodeSettingCandidate::BEFORE)
+        return M::Status(M::Err::UNSUPPORTED, static_cast<int32_t>(M::ReadError::TARGET),
+                         "the requested route needs the application's own switched host route and session");
+    if (!reservationCurrent())
+        return refused(M::ReadError::TARGET, "a confirmation runs on the node setting's own session");
+    // The session operation ends at the node setting's cutoff, so that cutoff bounds the slot's own.
+    const uint64_t slotCutoff = cutoff < node_.deadlineUs ? cutoff : node_.deadlineUs;
+    const M::Status armed = L::prepareNodeSettingConfirmation(node_, current_, which, now, slotCutoff);
+    if (!armed)
+        return armed;
+    pending_ = withdrawn_ = false;
+    lastUs_ = now;
+    return M::Ok();
+}
+bool ProbeCommissioning::grantNodeSetting(const C::SdoTransfer& t, uint64_t now) noexcept {
+    const int channel = slot();
+    if (channel < 0)
+        return false;
+    if (grantOperation_ == t.operation && grantStep_ == t.step)
+        return true;
+    uint32_t authorization = 0, operation = 0;
+    services_.lastExperiment(uint8_t(channel), authorization, operation);
+    if (authorization == UINT32_MAX)
+        return false;
+    const bool granted =
+        t.direction == C::SdoDirection::UPLOAD
+            ? services_.authorizeUploadExperiment(uint8_t(channel), t, current_.nodeGeneration, authorization + 1, now)
+            : services_.authorizeDownloadExperiment(uint8_t(channel), t, current_.nodeGeneration, authorization + 1,
+                                                    now);
+    if (granted) {
+        grantOperation_ = t.operation;
+        grantStep_ = t.step;
+    }
+    return granted;
+}
 L::ReadContext& ProbeCommissioning::prerequisite() noexcept {
     return prepareStep_ == 0 ? prior_.identity : prepareStep_ == 1 ? prior_.state : prior_.configuration.read;
 }
@@ -360,6 +458,7 @@ M::Status ProbeCommissioning::failPreparation(const M::Status& status) noexcept 
     preparationStatus_ = status ? refused(M::ReadError::STATE, "persistence preparation ended") : status;
     preparing_ = readPending_ = false;
     new (static_cast<void*>(&persistence_)) L::PersistenceContext();
+    new (static_cast<void*>(&node_)) L::NodeSettingContext();
     return preparationStatus_;
 }
 M::Status ProbeCommissioning::servicePreparation(uint64_t now) noexcept {
@@ -397,7 +496,7 @@ M::Status ProbeCommissioning::servicePreparation(uint64_t now) noexcept {
     if (read.state != M::ReadState::SUCCEEDED)
         return failPreparation(read.status ? refused(M::ReadError::STATE, "persistence prerequisite read failed")
                                            : read.status);
-    if (prepareStep_ < 2) {
+    if (prepareStep_ < 2 && kind_ != CommissioningKind::NODE_SETTING) {
         ++prepareStep_;
         const M::Status started = startPrerequisite(now);
         return started ? M::Ok() : failPreparation(started);
@@ -407,7 +506,11 @@ M::Status ProbeCommissioning::servicePreparation(uint64_t now) noexcept {
     M::Status s = sessionReservation(actual);
     if (s && session_.nextOperation() != plannedOperation_)
         s = refused(M::ReadError::CORRELATION, "another operation began during the persistence reads");
-    if (s)
+    const bool node = kind_ == CommissioningKind::NODE_SETTING;
+    if (s && node)
+        s = L::prepareNodeSetting(node_, actual, nodePlan_.review, nodePlan_.request, prior_.state, plannedOperation_,
+                                  now, planDeadlineUs_, nodePlan_.write, nodePlan_.maximumAgeUs);
+    else if (s)
         s = plan_.review.kind == L::PersistenceKind::SAVE
                 ? L::prepareSave(persistence_, actual, current_, plan_.review, prior_, plannedOperation_,
                                  plan_.attemptOrdinal, now, planDeadlineUs_, plan_.write, plan_.maximumAgeUs)
@@ -418,7 +521,7 @@ M::Status ProbeCommissioning::servicePreparation(uint64_t now) noexcept {
         return failPreparation(s);
     preparing_ = false;
     retained_ = false; // Requested exactly as an armed pristine context.
-    s = request(CommissioningKind::PERSISTENCE, now, planDeadlineUs_);
+    s = request(node ? CommissioningKind::NODE_SETTING : CommissioningKind::PERSISTENCE, now, planDeadlineUs_);
     if (!s) {
         retained_ = true;
         preparing_ = true; // failPreparation clears it with the context.
@@ -444,6 +547,8 @@ M::Status ProbeCommissioning::withdraw(M::ReadOutcome reason, uint64_t now) noex
         return L::advancePersistence(persistence_, reason, now);
     case CommissioningKind::PDO:
         return L::advancePdoConfiguration(pdo_, reason, now);
+    case CommissioningKind::NODE_SETTING:
+        return L::advanceNodeSetting(node_, reason, now);
     case CommissioningKind::NONE:
         return refused(M::ReadError::STATE, "no commissioning workflow to withdraw");
     }
@@ -493,6 +598,8 @@ bool ProbeCommissioning::preflight(O::SequenceId sequence, const C::SdoTransfer&
     M::Status status;
     if (kind_ == CommissioningKind::PERSISTENCE) {
         status = L::notePersistenceTransmission(persistence_, live_, current_.channel.binding, now);
+    } else if (kind_ == CommissioningKind::NODE_SETTING) {
+        status = L::noteNodeSettingTransmission(node_, live_, current_.channel.binding, now);
     } else {
         L::CommunicationNmt nmt;
         if (!currentNmt(nmt)) {
@@ -566,6 +673,9 @@ M::Status ProbeCommissioning::service(uint64_t now) noexcept {
         case CommissioningKind::PDO:
             consumed = L::advancePdoConfiguration(pdo_, live_, submittedBinding_, terminal, now);
             break;
+        case CommissioningKind::NODE_SETTING:
+            consumed = L::advanceNodeSetting(node_, live_, terminal, now);
+            break;
         case CommissioningKind::NONE:
             consumed =
                 refused(M::ReadError::STATE, "pending terminal has no commissioning context");
@@ -599,6 +709,15 @@ M::Status ProbeCommissioning::service(uint64_t now) noexcept {
     const bool pdoReadback = kind_ == CommissioningKind::PDO &&
                              pdo_.state == L::PdoConfigurationState::READING_BACK &&
                              !ownerFollowed_;
+    // Node setting: the readback is at the epoch the download advanced to; the owner follows first.
+    if (kind_ == CommissioningKind::NODE_SETTING && node_.state == L::NodeSettingState::READING_BACK &&
+        !ownerFollowed_) {
+        const M::Status followed = followOwner(now);
+        if (!followed) {
+            withdraw(M::ReadOutcome::INVALIDATED, now);
+            return followed;
+        }
+    }
     if (communicationConfirmation || pdoReadback) {
         const M::Status followed = followOwner(now);
         if (!followed) {
@@ -634,6 +753,11 @@ M::Status ProbeCommissioning::service(uint64_t now) noexcept {
         bindingStatus_ = refused(M::ReadError::TARGET,
                                  "migration premises changed before commissioning admission");
         withdraw(M::ReadOutcome::INVALIDATED, now);
+        return bindingStatus_;
+    }
+    if (kind_ == CommissioningKind::NODE_SETTING && !grantNodeSetting(work.transfer, now)) {
+        withdraw(M::ReadOutcome::INVALIDATED, now);
+        bindingStatus_ = refused(M::ReadError::STATE, "the channel refused the node setting's one-use grant");
         return bindingStatus_;
     }
     const O::BusAdmission admitted = session_.admitPrepared(work.transfer, now);
@@ -714,6 +838,9 @@ bool ProbeCommissioning::release() noexcept {
     case CommissioningKind::PDO:
         new (static_cast<void*>(&pdo_)) L::Tpdo1ConfigurationContext();
         break;
+    case CommissioningKind::NODE_SETTING:
+        new (static_cast<void*>(&node_)) L::NodeSettingContext();
+        break;
     case CommissioningKind::NONE:
         break;
     }
@@ -724,6 +851,8 @@ bool ProbeCommissioning::release() noexcept {
     preparationStatus_ = M::Ok();
     plannedOperation_ = 0;
     prepareStep_ = 0;
+    grantOperation_ = 0;
+    grantStep_ = 0;
     live_ = L::AxisReservation();
     sequence_ = O::SequenceId();
     expected_ = C::SdoTransfer();

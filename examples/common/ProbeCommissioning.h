@@ -14,7 +14,8 @@ enum class CommissioningKind : uint8_t {
     NONE,          ///< No context is held.
     COMMUNICATION, ///< Native reviewed heartbeat transition and one confirmation.
     PERSISTENCE,   ///< Native one-attempt save or restore factory settings.
-    PDO            ///< Native exact TPDO1 map or event-timer transition and readback.
+    PDO,           ///< Native exact TPDO1 map or event-timer transition and readback.
+    NODE_SETTING   ///< Prompt 61: one 2203 write, its readback and explicit confirmation slots.
 };
 /** What startPersistence needs beyond the target: the caller's own command policy (prompt 57). */
 struct PersistencePlan {
@@ -28,6 +29,17 @@ struct PersistencePlan {
     MotorControlCAN::LICHUAN_C::ReadOptions write;
     uint64_t maximumAgeUs = 0;   ///< Nonzero inclusive prerequisite age cap, caller policy.
     uint32_t attemptOrdinal = 0; ///< Caller's nonzero cumulative command number; no hidden count.
+};
+/** What startNodeSetting needs beyond the target (prompt 61, decision 4). Every record is the operator's
+ * explicit statement; the helper fills review.target and review.configured itself. */
+struct NodeSettingPlan {
+    /** dipAttestationRecord (DIP SW1-5 all OFF) and routeBackRecord, both nonzero; target and configured are
+     * replaced by the current target and every node of the configured SDO channels. */
+    MotorControlCAN::LICHUAN_C::NodeSettingReview review;
+    MotorControlCAN::LICHUAN_C::NodeSettingRequest request; ///< The requested node, 1..127.
+    MotorControlCAN::LICHUAN_C::ReadOptions reads; ///< Budgets of the STATUS and MONITORS read.
+    MotorControlCAN::LICHUAN_C::ReadOptions write; ///< Budgets of the write, readback and confirmations.
+    uint64_t maximumAgeUs = 0; ///< Nonzero inclusive state age cap, caller policy.
 };
 /** Optional stationary application storage for three native contexts, with at most one in use.
  * External application code prepares the actual typed context from reviewed specimen/baseline
@@ -122,6 +134,29 @@ class ProbeCommissioning {
      * and ordinary migration premises are rechecked; map contents never qualify delayed samples.
      */
     MotorControlCAN::Status requestPdo(uint64_t nowUs, uint64_t deadlineUs) noexcept;
+    /** Prepare and start one explicit 2203 node setting here (prompt 61). The helper reads STATUS and MONITORS
+     * through the session under its own operation, then prepares with prepareNodeSetting at that time and
+     * requests it, as startPersistence does. A failed read or a refusal ends it before any write, with
+     * preparationStatus. The console command is the explicit authority for exactly these transfers: the
+     * helper grants each one once. One download, its readback at the next epoch; nothing is resent.
+     * @param[in] plan Copied records, node, budgets and age cap.
+     * @param[in] nowUs Nondecreasing supplied us, at least owner time.
+     * @param[in] deadlineUs Immutable exclusive cutoff of the read, the write and its readback.
+     * @return Local status; refused while another context is held or the session is busy.
+     */
+    MotorControlCAN::Status startNodeSetting(const NodeSettingPlan& plan, uint64_t nowUs,
+                                             uint64_t deadlineUs) noexcept;
+    /** Arm one read-only confirmation slot of the held node setting (prepareNodeSettingConfirmation). This
+     * helper reads only on its own current route, so it confirms BEFORE only; REQUESTED needs the
+     * application's own switched host route and session, which this helper does not own, and is refused
+     * before any TX. Never a switch, scan or replay.
+     * @param[in] which The candidate. @param[in] nowUs Supplied us.
+     * @param[in] deadlineUs The slot's own cutoff; the node setting's cutoff bounds it, because this
+     * helper's session operation ends there.
+     * @return Local status; service then reads the slot to its terminal.
+     */
+    MotorControlCAN::Status confirmNodeSetting(MotorControlCAN::LICHUAN_C::NodeSettingCandidate which,
+                                               uint64_t nowUs, uint64_t deadlineUs) noexcept;
     /** Progress one concrete phase after the ordinary application owner/session service turn.
      * @param[in] nowUs Nondecreasing supplied us, at least owner time. Cutoff equality is expired.
      * @return Local progression status, separate from native terminal outcome. Consumes at most
@@ -183,6 +218,8 @@ class ProbeCommissioning {
      * Native original write evidence, scope, partial effects and unknown requirements remain intact.
      */
     const MotorControlCAN::LICHUAN_C::CommunicationContext* communication() const noexcept;
+    /** @return The held node-setting context, or nullptr for another kind. */
+    const MotorControlCAN::LICHUAN_C::NodeSettingContext* nodeSetting() const noexcept;
     /** @return Matching armed/retained native history, otherwise null; expires on release.
      * Verification remains a separate call to verifyPersistence on caller-owned history/evidence.
      */
@@ -204,6 +241,11 @@ class ProbeCommissioning {
     AxisSession& session_;
     MotorControlCAN::LICHUAN_C::ReadTarget& current_;
     MotorControlCAN::LICHUAN_C::CommunicationContext communication_;
+    MotorControlCAN::LICHUAN_C::NodeSettingContext node_; // NODE_SETTING's context.
+    NodeSettingPlan nodePlan_;                           // startNodeSetting's copied plan.
+    uint32_t grantOperation_ = 0;                        // The last node-setting transfer granted.
+    uint8_t grantStep_ = 0;
+    bool grantNodeSetting(const MotorControlCAN::CANOPEN::SdoTransfer& transfer, uint64_t nowUs) noexcept;
     MotorControlCAN::LICHUAN_C::PersistenceContext persistence_;
     MotorControlCAN::LICHUAN_C::Tpdo1ConfigurationContext pdo_;
     MotorControlCAN::LICHUAN_C::PersistencePrerequisites prior_; ///< startPersistence's own reads.

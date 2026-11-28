@@ -14,6 +14,12 @@
   slots read 2203 on the exact before or requested route, each with its own deadline: no scan, switch or
   replay. A lost reply stays uncertain and is never resent. Activation and persistence stay `UNKNOWN` in
   `NodeSettingResult`. Host tests: `test/node_setting_test.cpp`.
+- **Added (console):** `node-setting set NODE released-state dip-off=RECORD route-back=RECORD [TIMEOUT_MS]` and
+  `node-setting confirm before|requested [TIMEOUT_MS]`, through `ProbeCommissioning::startNodeSetting` and
+  `confirmNodeSetting` (`CommissioningKind::NODE_SETTING`). Every prerequisite is named or the line is refused
+  before TX; the terminal reports the write, the readback and that activation and the need for a save are
+  unknown. `confirm requested` is refused until a host route switch exists; a slot is bounded by the write's
+  cutoff. Console tests in `test/probe_commissioning_app_test.cpp`.
 
 ### Persistence slice b1 (prompt 61, stage (b), 2026-11-28)
 
