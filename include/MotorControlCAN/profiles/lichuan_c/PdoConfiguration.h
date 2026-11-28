@@ -12,6 +12,7 @@
  */
 #pragma once
 #include <MotorControlCAN/canopen/Network.h>
+#include <MotorControlCAN/profiles/lichuan_c/Communication.h>
 #include <MotorControlCAN/profiles/lichuan_c/Settings.h>
 
 namespace MotorControlCAN {
@@ -293,5 +294,162 @@ Status getTpdo1Configuration(const Tpdo1ConfigurationContext& context,
                              uint64_t nowUs, Generation mappingGeneration, uint32_t evidenceId,
                              CANOPEN::PdoMapEvidence& output,
                              Tpdo1EventTimerRaw& eventTimer) noexcept;
+// Prompt 61, decision 6: one explicit RPDO map and COB-ID setting on this engine. The EDS lists RPDO1..4
+// (1400..1403, 1600..1603, 0..4 entries; COB-ID defaults $NODEID+0x200/0x300/0x400/0x500, type 255, event
+// timer 1000); neither manual mentions them. The allowlist starts with a controlword-only map.
+/** The one mapping word an RPDO map may hold in this prompt: 6040:00, 16 bits (EDS U16). */
+constexpr uint32_t RPDO_CONTROLWORD_WORD = 0x60400010u;
+/** Caller attestations for an RPDO change, as Tpdo1ConfigurationReview. */
+struct RpdoConfigurationReview {
+    ReadTarget target; ///< Exact original binding/channel/node epoch.
+    PdoConfigurationScope scope = PdoConfigurationScope::UNQUALIFIED; ///< Explicit scope.
+    uint32_t fixtureRecord = 0;       ///< Nonzero established fixture record.
+    uint32_t firmwareRecord = 0;      ///< Nonzero exact firmware/specimen evidence record.
+    uint32_t procedureRecord = 0;     ///< Nonzero reviewed procedure record.
+    uint32_t authorizationRecord = 0; ///< Nonzero explicit execution authorization record.
+};
+/** Most PDO identifiers a caller can declare in use on the interface. */
+constexpr uint8_t RPDO_DECLARED_PDO_IDS = 32;
+/** Every identifier the caller declares configured on the interface. The check adds, for each declared node n,
+ * SDO 0x580 + n and 0x600 + n, EMCY 0x80 + n and heartbeat 0x700 + n, and always NMT 0x000 and SYNC 0x080. */
+struct RpdoInterfaceIdentifiers {
+    NodeSet nodes;                                ///< Every node on the interface, this drive's included.
+    uint16_t pdoIds[RPDO_DECLARED_PDO_IDS] = {};  ///< TPDO and other RPDO identifiers in use, 11-bit.
+    uint8_t pdoCount = 0;                         ///< Meaningful pdoIds entries.
+};
+/** One explicit RPDO setting; nothing is defaulted. */
+struct RpdoConfigurationRequest {
+    uint8_t number = 0; ///< RPDO 1..4: 1400 + number - 1 and 1600 + number - 1.
+    /** 11-bit identifier the RPDO receives, written with bits 29..31 clear. It must lie outside the CiA 301
+     * restricted CAN-IDs and every declared identifier. */
+    uint16_t cobId = 0;
+    uint8_t count = 0;      ///< Mapping entries; exactly 1 in this prompt.
+    uint32_t words[4] = {}; ///< Mapping words; only RPDO_CONTROLWORD_WORD is admitted.
+    /** 14xx:02 raw: 254 or 255 (event-driven) only; a synchronous type needs its own SYNC review. */
+    uint8_t transmissionType = 0;
+    /** 14xx:05 raw U16 as named (EDS default 1000). Its unit and the drive's reaction when no RPDO arrives
+     * in time are not established (Q17). */
+    uint16_t eventTimer = 0;
+};
+/** Caller-owned RPDO sequence on the PDO configuration engine. Steps 1..W are the downloads in the measured
+ * TPDO1 order (W = 6 + count): 14xx:01 = 0x80000000 | cobId (disable), 16xx:00 = 0, 16xx:01..count, 16xx:00 =
+ * count, 14xx:02, 14xx:05, 14xx:01 = cobId (enable). Steps W+1..W+R (R = 4 + count) read back 14xx:01, 14xx:02,
+ * 14xx:05, 16xx:00 and 16xx:01..count, each compared with the written value. Nothing is saved; a failed step
+ * never rolls back or replays. All public fields are read-only between calls.
+ */
+struct RpdoConfigurationContext {
+    AxisReservation reservation;      ///< Actual continuous owner exclusion, frozen original route.
+    RpdoConfigurationReview review;   ///< Owned admission provenance.
+    RpdoConfigurationRequest request; ///< Frozen copied intent.
+    PdoConfigurationState state = PdoConfigurationState::EMPTY; ///< Current finite phase.
+    ReadOutcome outcome = ReadOutcome::NONE; ///< Terminal cause.
+    Status status;                   ///< Retained operation status.
+    ReadOptions options;             ///< Explicit nonzero service budgets.
+    uint64_t maximumAgeUs = 0;       ///< Nonzero inclusive Pre-operational evidence age policy.
+    uint64_t startedUs = 0;          ///< Preparation time.
+    uint64_t servicedUs = 0;         ///< Last accepted mutation time.
+    uint64_t stepStartedUs = 0;      ///< Earliest admission of the current step.
+    uint64_t deadlineUs = 0;         ///< Immutable exclusive overall cutoff.
+    uint64_t readbackStartedUs = 0;  ///< Earliest admitted readback upload.
+    uint64_t readbackCompletedUs = 0; ///< Latest readback completion.
+    uint32_t operation = 0;          ///< Nonzero live operation identity.
+    uint32_t readback[8] = {};       ///< Readback values in step order; readbackCount meaningful.
+    uint8_t cursor = 0;              ///< Current write or read index according to state.
+    uint16_t acknowledgedMask = 0;   ///< Bit k: write step k+1 acknowledged.
+    uint8_t confirmedStep = 0;       ///< Last step acknowledged or read back matching; 0 none.
+    uint8_t firstEffectStep = 0;     ///< Write step whose possible TX first withdrew the configuration.
+    uint8_t failedStep = 0;          ///< FAILED only: the step current when the sequence ended.
+    uint8_t readbackCount = 0;       ///< Exact acquired prefix count.
+    bool transmissionNoted = false;  ///< Current download crossed the possible-TX boundary.
+    bool effectsPossible = false;    ///< First possible write withdrew the configuration epoch.
+    bool uncertain = false;          ///< Unconfirmed write effects remain; a lost reply keeps it.
+    bool mapConfirmed = false;       ///< Only a full matching readback sets it.
+    CANOPEN::SdoCompletion evidence; ///< Latest retained terminal.
+    bool evidencePresent = false;    ///< Makes evidence meaningful.
+    /** NOT_REPEATABLE: the sequence disables the RPDO and empties its map on the way. */
+    RetryClass retryClass = RetryClass::NOT_REPEATABLE;
+};
+/** Checked stored RPDO setting, read back on the original route; not proof the drive acts on a frame. */
+struct RpdoConfigurationResult {
+    ReadTarget target;            ///< Next-epoch target the readback used.
+    uint8_t number = 0;           ///< RPDO 1..4.
+    uint16_t cobId = 0;           ///< Stored enabled 11-bit identifier.
+    uint8_t transmissionType = 0; ///< Stored 14xx:02.
+    uint16_t eventTimer = 0;      ///< Stored 14xx:05 raw; unit unknown.
+    uint8_t count = 0;            ///< Stored 16xx:00.
+    uint32_t words[4] = {};       ///< Stored mapping words.
+    bool controlwordOnly = false; ///< The map is exactly [6040:00 U16].
+    ReadWindow window;            ///< Readback service interval.
+};
+/** Validate one explicit RPDO setting and prepare its sequence atomically; no work exists until next.
+ * @param[out] output Owned context, unchanged on failure; no overlap with inputs.
+ * @param[in] reservation Actual continuous CL86_C/OL86_C owner reservation.
+ * @param[in] review Exact target, scope ISOLATED_EXPERIMENT or FIXTURE_QUALIFIED and four nonzero records.
+ * @param[in] request RPDO 1..4, count 1 with word RPDO_CONTROLWORD_WORD, type 254 or 255, a free identifier.
+ * @param[in] identifiers Every identifier the caller declares configured on the interface.
+ * @param[in] nmt Actual currently qualified NMT state; must be PRE_OPERATIONAL.
+ * @param[in] preOperational Actual owner observation with exact capture or receive bounds.
+ * @param[in] operation Nonzero unique live work identity.
+ * @param[in] nowUs Supplied nondecreasing microseconds.
+ * @param[in] deadlineUs Exclusive immutable overall cutoff after nowUs.
+ * @param[in] options Nonzero service budgets.
+ * @param[in] maximumAgeUs Nonzero inclusive Pre-operational age policy.
+ * @return OK; otherwise INVALID_CONFIG with ReadError::OVERLAP, ARGUMENT (number, scope, records,
+ * reservation, NMT evidence, deadline or budgets), VALUE for a map object outside the allowlist (every
+ * 1xxx, 2203, 2300..2302, 2200..2202, 2400..2407, 2500..2520, 6060, 6098, 607A, 607C, 607D, 6081, 6083, 6084,
+ * 6099, 609A, 60FE, 60FF and anything else but 6040:00 U16), a count other than 1 or another type, or
+ * CORRELATION for an identifier that is restricted by CiA 301, above 0x7FF or already declared in use.
+ */
+Status prepareRpdoConfiguration(RpdoConfigurationContext& output, const AxisReservation& reservation,
+                                const RpdoConfigurationReview& review, const RpdoConfigurationRequest& request,
+                                const RpdoInterfaceIdentifiers& identifiers, CANOPEN::NmtState nmt,
+                                const CANOPEN::ObservationTime& preOperational, uint32_t operation,
+                                uint64_t nowUs, uint64_t deadlineUs, const ReadOptions& options,
+                                uint64_t maximumAgeUs) noexcept;
+/** Yield the RPDO sequence's current step, as the TPDO1 overload.
+ * @param[in] context Prepared sequence. @param[in] live Actual continuous reservation.
+ * @param[in] current Actual binding; original epoch before the first possible TX, next afterwards.
+ * @param[in] nmt Current qualified state; PRE_OPERATIONAL while active.
+ * @param[in] preOperational Current owner observation. @param[in] nowUs Supplied time.
+ * @param[out] output Unchanged on rejection; ready=false at terminal.
+ * @return Local status; every service carries requirePreOperational.
+ */
+Status nextPdoConfiguration(const RpdoConfigurationContext& context, const AxisReservation& live,
+                            const Binding& current, CANOPEN::NmtState nmt,
+                            const CANOPEN::ObservationTime& preOperational, uint64_t nowUs,
+                            PreparedRead& output) noexcept;
+/** Record a possible RPDO download TX before handoff, as the TPDO1 overload.
+ * @param[in,out] context Active download. @param[in] live Actual reservation.
+ * @param[in,out] current Actual binding; its configuration advances once, at the first notice.
+ * @param[in] nmt Actual current state. @param[in] preOperational Current observation.
+ * @param[in] nowUs Supplied time. @return Atomic validation status.
+ */
+Status notePdoConfigurationTransmission(RpdoConfigurationContext& context, const AxisReservation& live,
+                                        Binding& current, CANOPEN::NmtState nmt,
+                                        const CANOPEN::ObservationTime& preOperational,
+                                        uint64_t nowUs) noexcept;
+/** Consume the exact terminal of the current RPDO step, as the TPDO1 overload. A readback that differs from the
+ * written value fails the sequence; a failed or lost write stays uncertain and is never resent.
+ * @param[in,out] context Active context. @param[in] live Actual reservation.
+ * @param[in] current Actual binding. @param[in] evidence Borrowed full terminal.
+ * @param[in] nowUs Supplied time; the deadline wins at equality. @return Local validation status.
+ */
+Status advancePdoConfiguration(RpdoConfigurationContext& context, const AxisReservation& live,
+                               const Binding& current, const CANOPEN::SdoCompletion& evidence,
+                               uint64_t nowUs) noexcept;
+/** Local withdrawal of the RPDO sequence after the owner retired its work; never a motor stop.
+ * @param[in,out] context Active sequence. @param[in] reason CANCELLED, DEADLINE or INVALIDATED.
+ * @param[in] nowUs Supplied time. @return Atomic validation status.
+ */
+Status advancePdoConfiguration(RpdoConfigurationContext& context, ReadOutcome reason,
+                               uint64_t nowUs) noexcept;
+/** Publish the stored RPDO setting after a complete matching readback.
+ * @param[in] context Successful sequence. @param[in] live Actual reservation.
+ * @param[in] current Actual next-epoch binding. @param[in] nowUs Supplied time.
+ * @param[out] output Unchanged on failure.
+ * @return OK, or INVALID_CONFIG with ReadError::STATE or OVERLAP.
+ */
+Status getRpdoConfiguration(const RpdoConfigurationContext& context, const AxisReservation& live,
+                            const Binding& current, uint64_t nowUs, RpdoConfigurationResult& output) noexcept;
 } // namespace LICHUAN_C
 } // namespace MotorControlCAN

@@ -1004,10 +1004,12 @@
       "header": "include/MotorControlCAN/profiles/lichuan_c/PdoConfiguration.h",
       "functions": {
         "prepareTpdo1Configuration": 2,
-        "nextPdoConfiguration": 1,
-        "notePdoConfigurationTransmission": 1,
-        "advancePdoConfiguration": 2,
-        "getTpdo1Configuration": 2
+        "nextPdoConfiguration": 2,
+        "notePdoConfigurationTransmission": 2,
+        "advancePdoConfiguration": 4,
+        "getTpdo1Configuration": 2,
+        "prepareRpdoConfiguration": 1,
+        "getRpdoConfiguration": 1
       },
       "implementation": [
         "src/profiles/lichuan_c/PdoConfiguration.cpp",

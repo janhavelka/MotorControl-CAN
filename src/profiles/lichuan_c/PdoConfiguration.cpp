@@ -485,5 +485,321 @@ Status getTpdo1Configuration(const Tpdo1ConfigurationContext& c, const AxisReser
     eventTimer = read;
     return Ok();
 }
+// Prompt 61, decision 6: the RPDO sequence on the same engine rules.
+namespace {
+struct RpdoItem {
+    uint16_t index;
+    uint8_t subindex;
+    uint8_t width;
+    uint32_t value;
+};
+uint16_t rpdoCommunication(const RpdoConfigurationRequest& r) {
+    return uint16_t(0x1400 + r.number - 1);
+}
+uint16_t rpdoMapping(const RpdoConfigurationRequest& r) {
+    return uint16_t(0x1600 + r.number - 1);
+}
+unsigned rpdoWrites(const RpdoConfigurationContext& c) {
+    return 6u + c.request.count;
+}
+unsigned rpdoReads(const RpdoConfigurationContext& c) {
+    return 4u + c.request.count;
+}
+uint8_t rpdoStep(const RpdoConfigurationContext& c) {
+    return uint8_t(c.state == PdoConfigurationState::READING_BACK ? rpdoWrites(c) + 1 + c.cursor : 1 + c.cursor);
+}
+bool rpdoActive(const RpdoConfigurationContext& c) {
+    return c.state == PdoConfigurationState::WRITING || c.state == PdoConfigurationState::READING_BACK;
+}
+Binding rpdoBinding(const RpdoConfigurationContext& c) {
+    Binding b = c.reservation.target.channel.binding;
+    if (c.effectsPossible)
+        ++b.configurationGeneration;
+    return b;
+}
+// The allowlist of this prompt: the controlword alone. Every other object, the configuration and command
+// objects (2203, 2300..2302, 2200..2202), I/O (2400..2407), tuning and mode (2500..2520), the motion objects
+// (6060, 6098, 607A, 607C, 607D, 6081, 6083, 6084, 6099, 609A, 60FE, 60FF) and every 1xxx, is refused.
+bool rpdoAllowed(uint32_t word) {
+    return word == RPDO_CONTROLWORD_WORD;
+}
+// CiA 301 restricted CAN-IDs (protocol mechanics, not a drive claim): 0x000..0x07F, 0x101..0x180,
+// 0x581..0x5FF, 0x601..0x67F, 0x6E0..0x6FF and 0x701..0x7FF.
+bool rpdoRestricted(uint32_t id) {
+    return id <= 0x7f || (id >= 0x101 && id <= 0x180) || (id >= 0x581 && id <= 0x5ff) ||
+           (id >= 0x601 && id <= 0x67f) || (id >= 0x6e0 && id <= 0x6ff) || id >= 0x701;
+}
+bool rpdoDeclared(const RpdoInterfaceIdentifiers& ids, uint32_t id) {
+    if (id == 0x000 || id == 0x080) // NMT and SYNC.
+        return true;
+    for (uint32_t n = 1; n <= 127; ++n)
+        if ((ids.nodes.words[n / 32] >> (n % 32)) & 1u)
+            if (id == 0x080 + n || id == 0x580 + n || id == 0x600 + n || id == 0x700 + n)
+                return true;
+    for (uint8_t i = 0; i < ids.pdoCount && i < RPDO_DECLARED_PDO_IDS; ++i)
+        if (ids.pdoIds[i] == id)
+            return true;
+    return false;
+}
+// Writes in the measured TPDO1 order; reads of every written value.
+RpdoItem rpdoItem(const RpdoConfigurationContext& c) {
+    const RpdoConfigurationRequest& r = c.request;
+    const uint16_t comm = rpdoCommunication(r), map = rpdoMapping(r);
+    const unsigned k = c.cursor;
+    if (c.state == PdoConfigurationState::READING_BACK) {
+        if (k == 0)
+            return {comm, 1, 4, r.cobId};
+        if (k == 1)
+            return {comm, 2, 1, r.transmissionType};
+        if (k == 2)
+            return {comm, 5, 2, r.eventTimer};
+        if (k == 3)
+            return {map, 0, 1, r.count};
+        return {map, uint8_t(k - 3), 4, r.words[k - 4]};
+    }
+    if (k == 0)
+        return {comm, 1, 4, 0x80000000u | r.cobId}; // Disable first.
+    if (k == 1)
+        return {map, 0, 1, 0};
+    if (k <= 1u + r.count)
+        return {map, uint8_t(k - 1), 4, r.words[k - 2]};
+    if (k == 2u + r.count)
+        return {map, 0, 1, r.count};
+    if (k == 3u + r.count)
+        return {comm, 2, 1, r.transmissionType};
+    if (k == 4u + r.count)
+        return {comm, 5, 2, r.eventTimer};
+    return {comm, 1, 4, r.cobId}; // Enable last.
+}
+CANOPEN::SdoTransfer rpdoWork(const RpdoConfigurationContext& c) {
+    const RpdoItem item = rpdoItem(c);
+    CANOPEN::SdoTransfer t;
+    t.channel = c.reservation.target.channel;
+    t.requirePreOperational = true;
+    t.operation = t.request = c.operation;
+    t.deadlineUs = c.deadlineUs;
+    t.queueTimeoutUs = c.options.queueTimeoutUs;
+    t.responseTimeoutUs = c.options.responseTimeoutUs;
+    t.step = rpdoStep(c);
+    t.index = item.index;
+    t.subindex = item.subindex;
+    t.size = item.width;
+    if (c.state == PdoConfigurationState::READING_BACK) {
+        t.channel.binding = rpdoBinding(c);
+        return t;
+    }
+    t.direction = CANOPEN::SdoDirection::DOWNLOAD;
+    for (unsigned i = 0; i < t.size; ++i)
+        t.data[i] = uint8_t(item.value >> (8 * i));
+    return t;
+}
+bool rpdoRequestValues(const RpdoConfigurationRequest& r) {
+    if (r.count != 1 || (r.transmissionType != 254 && r.transmissionType != 255))
+        return false;
+    for (uint8_t i = 0; i < 4; ++i)
+        if (i < r.count ? !rpdoAllowed(r.words[i]) : r.words[i] != 0)
+            return false;
+    return true;
+}
+Status rpdoCurrent(const RpdoConfigurationContext& c, const AxisReservation& live, const Binding& binding,
+                   uint64_t now) {
+    if (!sameReservation(c.reservation, live) || !sameBinding(binding, rpdoBinding(c)))
+        return error(ReadError::TARGET, "RPDO configuration reservation or binding changed");
+    if (c.state == PdoConfigurationState::EMPTY || c.state > PdoConfigurationState::FAILED || !c.operation ||
+        !c.maximumAgeUs || c.request.number < 1 || c.request.number > 4 || !rpdoRequestValues(c.request) ||
+        now < c.servicedUs || c.deadlineUs <= c.startedUs ||
+        c.reservation.target.channel.binding.configurationGeneration == UINT32_MAX ||
+        (c.state == PdoConfigurationState::WRITING && c.cursor >= rpdoWrites(c)) ||
+        (c.state == PdoConfigurationState::READING_BACK && c.cursor >= rpdoReads(c)))
+        return error(ReadError::STATE, "invalid RPDO configuration state or time");
+    return Ok();
+}
+void rpdoFail(RpdoConfigurationContext& c, ReadOutcome reason, uint64_t now, const char* message) {
+    c.failedStep = rpdoStep(c);
+    c.state = PdoConfigurationState::FAILED;
+    c.outcome = reason;
+    c.servicedUs = now;
+    c.mapConfirmed = false;
+    c.uncertain |= c.effectsPossible;
+    c.status = reason == ReadOutcome::PROTOCOL_REJECTED
+                   ? Status(Err::PROTOCOL_ERROR, 0, message)
+                   : error(reason == ReadOutcome::DEADLINE || reason == ReadOutcome::SERVICE_TIMEOUT ? ReadError::TIME
+                                                                                                   : ReadError::STATE,
+                           message);
+}
+} // namespace
+
+Status prepareRpdoConfiguration(RpdoConfigurationContext& output, const AxisReservation& r,
+                                const RpdoConfigurationReview& review, const RpdoConfigurationRequest& request,
+                                const RpdoInterfaceIdentifiers& ids, CANOPEN::NmtState nmt,
+                                const CANOPEN::ObservationTime& preOp, uint32_t operation, uint64_t now,
+                                uint64_t deadline, const ReadOptions& options, uint64_t age) noexcept {
+    if (overlaps(&output, sizeof output, &r, sizeof r) || overlaps(&output, sizeof output, &review, sizeof review) ||
+        overlaps(&output, sizeof output, &request, sizeof request) ||
+        overlaps(&output, sizeof output, &ids, sizeof ids) || overlaps(&output, sizeof output, &preOp, sizeof preOp) ||
+        overlaps(&output, sizeof output, &options, sizeof options))
+        return error(ReadError::OVERLAP, "RPDO preparation overlaps input");
+    const bool scoped = review.scope == PdoConfigurationScope::ISOLATED_EXPERIMENT ||
+                        review.scope == PdoConfigurationScope::FIXTURE_QUALIFIED;
+    if (!validReservation(r) || (r.model != SettingsModel::CL86_C && r.model != SettingsModel::OL86_C) ||
+        !sameTarget(review.target, r.target) || !scoped || !review.fixtureRecord || !review.firmwareRecord ||
+        !review.procedureRecord || !review.authorizationRecord || request.number < 1 || request.number > 4 ||
+        !operation || !age || !options.queueTimeoutUs || !options.responseTimeoutUs ||
+        r.target.channel.binding.configurationGeneration == UINT32_MAX ||
+        !exchangeFits(deadline, now, options.queueTimeoutUs, options.responseTimeoutUs) ||
+        !preOperational(r, nmt, preOp, now, age))
+        return error(ReadError::ARGUMENT, "unreviewed RPDO request, state or budget");
+    if (!rpdoRequestValues(request))
+        return error(ReadError::VALUE, "RPDO map admits only one 6040:00 U16 entry and type 254 or 255");
+    if (!request.cobId || request.cobId > 0x7ff || rpdoRestricted(request.cobId) || rpdoDeclared(ids, request.cobId))
+        return error(ReadError::CORRELATION, "RPDO identifier restricted, out of range or already in use");
+    RpdoConfigurationContext c;
+    c.reservation = r;
+    c.review = review;
+    c.request = request;
+    c.options = options;
+    c.maximumAgeUs = age;
+    c.startedUs = c.servicedUs = c.stepStartedUs = now;
+    c.deadlineUs = deadline;
+    c.operation = operation;
+    c.state = PdoConfigurationState::WRITING;
+    output = c;
+    return Ok();
+}
+Status nextPdoConfiguration(const RpdoConfigurationContext& c, const AxisReservation& live, const Binding& binding,
+                            CANOPEN::NmtState nmt, const CANOPEN::ObservationTime& preOp, uint64_t now,
+                            PreparedRead& output) noexcept {
+    if (overlaps(&output, sizeof output, &c, sizeof c) || overlaps(&output, sizeof output, &live, sizeof live) ||
+        overlaps(&output, sizeof output, &binding, sizeof binding) ||
+        overlaps(&output, sizeof output, &preOp, sizeof preOp))
+        return error(ReadError::OVERLAP, "RPDO work overlaps input");
+    const Status checked = rpdoCurrent(c, live, binding, now);
+    if (!checked)
+        return checked;
+    PreparedRead candidate;
+    if (rpdoActive(c)) {
+        if (now >= c.deadlineUs || !preOperational(live, nmt, preOp, now, c.maximumAgeUs))
+            return error(ReadError::TIME, "RPDO configuration deadline or Pre-operational evidence expired");
+        candidate.ready = true;
+        candidate.transfer = rpdoWork(c);
+    }
+    output = candidate;
+    return Ok();
+}
+Status notePdoConfigurationTransmission(RpdoConfigurationContext& c, const AxisReservation& live, Binding& binding,
+                                        CANOPEN::NmtState nmt, const CANOPEN::ObservationTime& preOp,
+                                        uint64_t now) noexcept {
+    if (overlaps(&c, sizeof c, &live, sizeof live) || overlaps(&c, sizeof c, &binding, sizeof binding) ||
+        overlaps(&c, sizeof c, &preOp, sizeof preOp) || overlaps(&binding, sizeof binding, &live, sizeof live) ||
+        overlaps(&binding, sizeof binding, &preOp, sizeof preOp))
+        return error(ReadError::OVERLAP, "RPDO TX notice overlaps input");
+    const Status checked = rpdoCurrent(c, live, binding, now);
+    if (!checked)
+        return checked;
+    if (c.state != PdoConfigurationState::WRITING || c.transmissionNoted || now >= c.deadlineUs ||
+        !preOperational(live, nmt, preOp, now, c.maximumAgeUs))
+        return error(ReadError::STATE, "no eligible RPDO download transmission");
+    if (!c.effectsPossible) {
+        ++binding.configurationGeneration;
+        c.firstEffectStep = rpdoStep(c);
+    }
+    c.effectsPossible = c.transmissionNoted = c.uncertain = true;
+    c.mapConfirmed = false;
+    c.servicedUs = now;
+    return Ok();
+}
+Status advancePdoConfiguration(RpdoConfigurationContext& c, const AxisReservation& live, const Binding& binding,
+                               const CANOPEN::SdoCompletion& e, uint64_t now) noexcept {
+    if (overlaps(&c, sizeof c, &live, sizeof live) || overlaps(&c, sizeof c, &binding, sizeof binding) ||
+        overlaps(&c, sizeof c, &e, sizeof e))
+        return error(ReadError::OVERLAP, "RPDO terminal overlaps input");
+    const Status checked = rpdoCurrent(c, live, binding, now);
+    if (!checked)
+        return checked;
+    if (!rpdoActive(c))
+        return error(ReadError::STATE, "RPDO configuration already terminal");
+    if (!CANOPEN::sameSdoWork(e.transfer, rpdoWork(c)) || e.nodeGeneration != c.reservation.target.nodeGeneration ||
+        e.admittedUs < c.stepStartedUs || e.admittedUs > e.completedUs || e.admittedUs >= c.deadlineUs ||
+        e.completedUs < c.servicedUs || e.completedUs > now || !consistent(e) ||
+        (c.state == PdoConfigurationState::WRITING && e.transmissionPossible && !c.transmissionNoted))
+        return error(ReadError::CORRELATION, "RPDO terminal does not match the current exact step");
+    c.evidence = e;
+    c.evidencePresent = true;
+    c.servicedUs = now;
+    const bool success = e.outcome == CANOPEN::SdoOutcome::SUCCESS;
+    if (c.state == PdoConfigurationState::WRITING && success)
+        c.acknowledgedMask = uint16_t(c.acknowledgedMask | 1u << c.cursor);
+    c.uncertain |= e.effectUncertain;
+    if (now >= c.deadlineUs || e.completedUs >= c.deadlineUs) {
+        rpdoFail(c, ReadOutcome::DEADLINE, now, "RPDO configuration overall deadline");
+    } else if (!success) {
+        rpdoFail(c, readOutcome(e.outcome), now, "RPDO configuration service failed");
+    } else if (c.state == PdoConfigurationState::WRITING) {
+        c.confirmedStep = rpdoStep(c);
+        c.transmissionNoted = false;
+        c.stepStartedUs = now;
+        if (++c.cursor == rpdoWrites(c)) {
+            c.cursor = 0;
+            c.state = PdoConfigurationState::READING_BACK;
+        }
+    } else {
+        const uint32_t value = raw(e);
+        c.readback[c.cursor] = value;
+        c.readbackCount = uint8_t(c.cursor + 1);
+        if (c.cursor == 0)
+            c.readbackStartedUs = e.admittedUs;
+        c.readbackCompletedUs = e.completedUs;
+        if (value != rpdoItem(c).value) {
+            rpdoFail(c, ReadOutcome::REPLY_ERROR, now, "RPDO readback contradicts the written value");
+        } else {
+            c.confirmedStep = rpdoStep(c);
+            c.stepStartedUs = now;
+            if (++c.cursor == rpdoReads(c)) {
+                c.state = PdoConfigurationState::SUCCEEDED;
+                c.outcome = ReadOutcome::SUCCESS;
+                c.mapConfirmed = true;
+                c.uncertain = false;
+                c.status = Ok();
+            }
+        }
+    }
+    return Ok();
+}
+Status advancePdoConfiguration(RpdoConfigurationContext& c, ReadOutcome reason, uint64_t now) noexcept {
+    if (!rpdoActive(c) || now < c.servicedUs ||
+        (reason != ReadOutcome::CANCELLED && reason != ReadOutcome::DEADLINE && reason != ReadOutcome::INVALIDATED) ||
+        (reason == ReadOutcome::DEADLINE && now < c.deadlineUs))
+        return error(ReadError::STATE, "invalid local RPDO configuration withdrawal");
+    rpdoFail(c, now >= c.deadlineUs ? ReadOutcome::DEADLINE : reason, now, "RPDO configuration locally withdrawn");
+    return Ok();
+}
+Status getRpdoConfiguration(const RpdoConfigurationContext& c, const AxisReservation& live, const Binding& binding,
+                            uint64_t now, RpdoConfigurationResult& output) noexcept {
+    if (overlaps(&output, sizeof output, &c, sizeof c) || overlaps(&output, sizeof output, &live, sizeof live) ||
+        overlaps(&output, sizeof output, &binding, sizeof binding))
+        return error(ReadError::OVERLAP, "RPDO result overlaps input");
+    const Status checked = rpdoCurrent(c, live, binding, now);
+    if (!checked)
+        return checked;
+    if (c.state != PdoConfigurationState::SUCCEEDED || !c.mapConfirmed || c.uncertain ||
+        c.readbackCount != rpdoReads(c))
+        return error(ReadError::STATE, "RPDO readback incomplete or failed");
+    RpdoConfigurationResult result;
+    result.target = c.reservation.target;
+    result.target.channel.binding = rpdoBinding(c);
+    result.number = c.request.number;
+    result.cobId = uint16_t(c.readback[0]);
+    result.transmissionType = uint8_t(c.readback[1]);
+    result.eventTimer = uint16_t(c.readback[2]);
+    result.count = uint8_t(c.readback[3]);
+    for (uint8_t i = 0; i < result.count && i < 4; ++i)
+        result.words[i] = c.readback[4 + i];
+    result.controlwordOnly = result.count == 1 && result.words[0] == RPDO_CONTROLWORD_WORD;
+    result.window.earliestUs = c.readbackStartedUs;
+    result.window.latestUs = c.readbackCompletedUs;
+    result.window.skewUs = c.readbackCompletedUs - c.readbackStartedUs;
+    output = result;
+    return Ok();
+}
 } // namespace LICHUAN_C
 } // namespace MotorControlCAN

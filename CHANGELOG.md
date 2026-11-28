@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### RPDO configuration slice b4 (prompt 61, stage (b), 2026-11-28)
+
+- **Added (API):** `LICHUAN_C::prepareRpdoConfiguration`, `getRpdoConfiguration` and RPDO overloads of
+  `nextPdoConfiguration`, `notePdoConfigurationTransmission` and `advancePdoConfiguration` (`PdoConfiguration.h`):
+  one explicit RPDO 1..4 setting in Pre-operational. Its map holds exactly one entry, `6040:00` U16
+  (`RPDO_CONTROLWORD_WORD`); every other object, every 1xxx and the listed configuration, I/O, tuning and motion
+  objects are refused before any work. Types 254 and 255 only. Identifiers restricted by CiA 301, above 0x7FF or
+  declared in use (`RpdoInterfaceIdentifiers`: each node's SDO, EMCY and heartbeat, NMT, SYNC, other PDOs) are
+  refused. Writes follow the measured TPDO1 order with a readback of every written value; a mismatch fails, a lost
+  reply stays uncertain, nothing is resent or saved. No RPDO is sent here (slice b5).
+
 ### Bitrate slice b3 (prompt 61, stage (b), 2026-11-28)
 
 - **Added (adapter, examples):** `TwaiAdapter::selectRecoveryBitrate` and `bitrate()`: the bitrate the next owner

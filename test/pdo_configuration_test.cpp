@@ -1044,9 +1044,172 @@ void transmissionTypeFailureAndPartialEffects() {
     CHECK(f.context.uncertain && !f.context.mapConfirmed);
 }
 } // namespace
+// Prompt 61, decision 6: the RPDO configuration. Only a controlword-only map is admitted, every listed object
+// and every 1xxx is refused before any work, an identifier restricted by CiA 301 or declared in use is refused,
+// the writes follow the measured TPDO1 order with a readback of every value, a mismatch fails, and a lost reply
+// stays uncertain and is never resent.
+struct Rpdo {
+    Fixture base;
+    L::RpdoConfigurationReview review;
+    L::RpdoConfigurationRequest request;
+    L::RpdoInterfaceIdentifiers ids;
+    L::RpdoConfigurationContext context;
+    Rpdo() {
+        review.target = base.review.target;
+        review.scope = base.review.scope;
+        review.fixtureRecord = 1;
+        review.firmwareRecord = 2;
+        review.procedureRecord = 3;
+        review.authorizationRecord = 4;
+        request.number = 4;
+        request.cobId = 0x501; // The EDS default of node 1's RPDO4.
+        request.count = 1;
+        request.words[0] = L::RPDO_CONTROLWORD_WORD;
+        request.transmissionType = 255;
+        request.eventTimer = 1000;
+        ids.nodes.words[0] = 1u << 1 | 1u << 2;
+        const uint16_t pdo[] = {0x181, 0x182, 0x201, 0x202};
+        for (uint16_t id : pdo)
+            ids.pdoIds[ids.pdoCount++] = id;
+    }
+    M::Status prepare() {
+        return L::prepareRpdoConfiguration(context, base.reservation, review, request, ids, C::NmtState::PRE_OPERATIONAL,
+                                           base.preOp, 9, base.now, 5000, base.options, 10000);
+    }
+    L::PreparedRead next() {
+        L::PreparedRead p;
+        CHECK(L::nextPdoConfiguration(context, base.reservation, base.binding, C::NmtState::PRE_OPERATIONAL, base.preOp,
+                                      base.now, p));
+        return p;
+    }
+    // One step to its terminal: a download with its notice, or an upload answered with value.
+    C::SdoTransfer step(uint32_t value, C::SdoOutcome outcome = C::SdoOutcome::SUCCESS) {
+        const L::PreparedRead p = next();
+        CHECK(p.ready);
+        if (p.transfer.direction == C::SdoDirection::DOWNLOAD)
+            CHECK(L::notePdoConfigurationTransmission(context, base.reservation, base.binding,
+                                                      C::NmtState::PRE_OPERATIONAL, base.preOp, base.now));
+        CHECK(L::advancePdoConfiguration(context, base.reservation, base.binding,
+                                         terminal(p.transfer, base.now, value, outcome), base.now + 2));
+        base.now += 2;
+        return p.transfer;
+    }
+};
+void rpdoAllowlistAndCollisions() {
+    {
+        Rpdo r;
+        CHECK(r.prepare() && r.context.state == L::PdoConfigurationState::WRITING);
+    }
+    const uint16_t refused[] = {0x2203, 0x2300, 0x2301, 0x2302, 0x2200, 0x2201, 0x2202, 0x2400, 0x2401, 0x2402,
+                                0x2403, 0x2404, 0x2405, 0x2406, 0x2407, 0x2500, 0x2501, 0x250e, 0x2519, 0x2520,
+                                0x6060, 0x6098, 0x607a, 0x607c, 0x607d, 0x6081, 0x6083, 0x6084, 0x6099, 0x609a,
+                                0x60fe, 0x60ff, 0x1000, 0x1017, 0x1400, 0x1600, 0x1800, 0x1a00, 0x6041};
+    for (uint16_t index : refused) {
+        Rpdo r;
+        r.request.words[0] = uint32_t(index) << 16 | 0x10;
+        const Saved<L::RpdoConfigurationContext> saved(r.context);
+        CHECK(refusedAs(r.prepare(), M::ReadError::VALUE));
+        saved.unchanged(r.context);
+    }
+    for (unsigned variant = 0; variant < 6; ++variant) {
+        Rpdo r; // 6040 at another width or subindex, another count or a synchronous type.
+        if (variant == 0)
+            r.request.words[0] = 0x60400008u;
+        if (variant == 1)
+            r.request.words[0] = 0x60400110u;
+        if (variant == 2)
+            r.request.count = 2, r.request.words[1] = L::RPDO_CONTROLWORD_WORD;
+        if (variant == 3)
+            r.request.count = 0;
+        if (variant == 4)
+            r.request.transmissionType = 1;
+        if (variant == 5)
+            r.request.words[2] = 0x60400010u; // A word beyond the count.
+        CHECK(refusedAs(r.prepare(), M::ReadError::VALUE));
+    }
+    // NMT, SYNC, node 1's EMCY, declared TPDO and RPDO identifiers, SDO and heartbeat, CiA 301 restricted ranges,
+    // and identifiers outside 11 bits.
+    const uint16_t taken[] = {0x000, 0x080, 0x081, 0x082, 0x181, 0x201, 0x202, 0x581, 0x601, 0x701, 0x702,
+                              0x050, 0x120, 0x5ff, 0x6e5, 0x7ff, 0x800, 0xffff};
+    for (uint16_t id : taken) {
+        Rpdo r;
+        r.request.cobId = id;
+        const Saved<L::RpdoConfigurationContext> saved(r.context);
+        CHECK(refusedAs(r.prepare(), M::ReadError::CORRELATION));
+        saved.unchanged(r.context);
+    }
+    const uint8_t numbers[] = {0, 5};
+    for (uint8_t number : numbers) {
+        Rpdo r;
+        r.request.number = number;
+        CHECK(refusedAs(r.prepare(), M::ReadError::ARGUMENT));
+    }
+}
+void rpdoSequenceReadbackAndFailures() {
+    Rpdo r;
+    CHECK(r.prepare());
+    const M::Binding before = r.base.binding;
+    // The measured TPDO1 order: disable, count 0, the entry, count 1, type, event timer, enable.
+    const uint16_t index[7] = {0x1403, 0x1603, 0x1603, 0x1603, 0x1403, 0x1403, 0x1403};
+    const uint8_t sub[7] = {1, 0, 1, 0, 2, 5, 1};
+    const uint8_t size[7] = {4, 1, 4, 1, 1, 2, 4};
+    const uint32_t value[7] = {0x80000501u, 0, 0x60400010u, 1, 255, 1000, 0x501};
+    for (unsigned i = 0; i < 7; ++i) {
+        const C::SdoTransfer t = r.step(0);
+        CHECK(t.direction == C::SdoDirection::DOWNLOAD && t.step == i + 1 && t.index == index[i] &&
+              t.subindex == sub[i] && t.size == size[i] && t.requirePreOperational);
+        uint32_t written = 0;
+        for (unsigned b = 0; b < t.size; ++b)
+            written |= uint32_t(t.data[b]) << (8 * b);
+        CHECK(written == value[i]);
+    }
+    CHECK(r.base.binding.configurationGeneration == before.configurationGeneration + 1);
+    CHECK(r.context.state == L::PdoConfigurationState::READING_BACK && r.context.acknowledgedMask == 0x7f);
+    // Every written value read back at the next epoch: 1403:01, :02, :05, 1603:00, :01.
+    const uint16_t readIndex[5] = {0x1403, 0x1403, 0x1403, 0x1603, 0x1603};
+    const uint8_t readSub[5] = {1, 2, 5, 0, 1};
+    const uint32_t stored[5] = {0x501, 255, 1000, 1, 0x60400010u};
+    for (unsigned i = 0; i < 5; ++i) {
+        const C::SdoTransfer t = r.step(stored[i]);
+        CHECK(t.direction == C::SdoDirection::UPLOAD && t.step == 8 + i && t.index == readIndex[i] &&
+              t.subindex == readSub[i] && M::sameBinding(t.channel.binding, r.base.binding));
+    }
+    CHECK(r.context.state == L::PdoConfigurationState::SUCCEEDED && r.context.mapConfirmed && !r.context.uncertain);
+    L::RpdoConfigurationResult result;
+    CHECK(L::getRpdoConfiguration(r.context, r.base.reservation, r.base.binding, r.base.now, result));
+    CHECK(result.controlwordOnly && result.cobId == 0x501 && result.eventTimer == 1000 &&
+          result.transmissionType == 255 && result.number == 4);
+    CHECK(!r.next().ready); // Nothing more, nothing saved.
+    // A readback that differs from the written value fails the sequence and keeps it uncertain.
+    Rpdo m;
+    CHECK(m.prepare());
+    for (unsigned i = 0; i < 7; ++i)
+        m.step(0);
+    m.step(0x501);
+    m.step(255);
+    m.step(999);
+    CHECK(m.context.state == L::PdoConfigurationState::FAILED && m.context.outcome == M::ReadOutcome::REPLY_ERROR &&
+          m.context.failedStep == 10 && m.context.uncertain && !m.context.mapConfirmed);
+    CHECK(!L::getRpdoConfiguration(m.context, m.base.reservation, m.base.binding, m.base.now, result));
+    // A lost reply at the third write: failed, uncertain, nothing yielded again.
+    Rpdo l;
+    CHECK(l.prepare());
+    l.step(0);
+    l.step(0);
+    l.step(0, C::SdoOutcome::TIMEOUT);
+    CHECK(l.context.state == L::PdoConfigurationState::FAILED && l.context.uncertain && l.context.failedStep == 3 &&
+          l.context.acknowledgedMask == 0x3);
+    CHECK(!l.next().ready);
+    // A local withdrawal before any write leaves no effect.
+    Rpdo w;
+    CHECK(w.prepare() && L::advancePdoConfiguration(w.context, M::ReadOutcome::CANCELLED, w.base.now));
+    CHECK(w.context.state == L::PdoConfigurationState::FAILED && !w.context.uncertain && !w.context.effectsPossible);
+}
 int main() {
     exactSequenceAndPublication();
     baselineProvenanceAndNmt();
+    rpdoAllowlistAndCollisions();
+    rpdoSequenceReadbackAndFailures();
     everyServiceFailureAndReadbackMismatch();
     cancellationCorrelationEpochAndDeadline();
     timerSequenceAndPublication();
