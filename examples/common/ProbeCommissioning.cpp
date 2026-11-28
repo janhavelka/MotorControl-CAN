@@ -84,6 +84,9 @@ M::Status ProbeCommissioning::armPdo(const L::Tpdo1ConfigurationContext& prepare
 const L::CommunicationContext* ProbeCommissioning::communication() const noexcept {
     return kind_ == CommissioningKind::COMMUNICATION ? &communication_ : nullptr;
 }
+const L::RpdoConfigurationContext* ProbeCommissioning::rpdo() const noexcept {
+    return kind_ == CommissioningKind::RPDO ? &rpdo_ : nullptr;
+}
 const L::NodeSettingContext* ProbeCommissioning::nodeSetting() const noexcept {
     return kind_ == CommissioningKind::NODE_SETTING ? &node_ : nullptr;
 }
@@ -110,6 +113,9 @@ bool ProbeCommissioning::nativeActive() const noexcept {
     case CommissioningKind::NODE_SETTING:
         return node_.state == L::NodeSettingState::WRITING || node_.state == L::NodeSettingState::READING_BACK ||
                node_.confirmationActive;
+    case CommissioningKind::RPDO:
+        return rpdo_.state == L::PdoConfigurationState::WRITING ||
+               rpdo_.state == L::PdoConfigurationState::READING_BACK;
     case CommissioningKind::NONE:
         return false;
     }
@@ -128,6 +134,8 @@ bool ProbeCommissioning::effectsPossible() const noexcept {
         return pdo_.effectsPossible;
     case CommissioningKind::NODE_SETTING:
         return node_.effectsPossible;
+    case CommissioningKind::RPDO:
+        return rpdo_.effectsPossible;
     case CommissioningKind::NONE:
         return false;
     }
@@ -144,6 +152,8 @@ uint64_t ProbeCommissioning::deadline() const noexcept {
     case CommissioningKind::NODE_SETTING:
         return node_.confirmationActive ? node_.confirmations[node_.confirmationsUsed - 1].deadlineUs
                                         : node_.deadlineUs;
+    case CommissioningKind::RPDO:
+        return rpdo_.deadlineUs;
     case CommissioningKind::NONE:
         return 0;
     }
@@ -159,6 +169,8 @@ uint32_t ProbeCommissioning::operation() const noexcept {
         return pdo_.operation;
     case CommissioningKind::NODE_SETTING:
         return node_.operation;
+    case CommissioningKind::RPDO:
+        return rpdo_.operation;
     case CommissioningKind::NONE:
         return 0;
     }
@@ -174,6 +186,8 @@ const L::AxisReservation& ProbeCommissioning::reservation() const noexcept {
         return pdo_.reservation;
     case CommissioningKind::NODE_SETTING:
         return node_.reservation;
+    case CommissioningKind::RPDO:
+        return rpdo_.reservation;
     case CommissioningKind::NONE:
         return live_;
     }
@@ -241,6 +255,8 @@ M::Status ProbeCommissioning::next(uint64_t now, L::PreparedRead& output) const 
     if (kind_ == CommissioningKind::PDO && nmt.known)
         return L::nextPdoConfiguration(pdo_, live, current_.channel.binding, nmt.state, nmt.time,
                                        now, output);
+    if (kind_ == CommissioningKind::RPDO && nmt.known)
+        return L::nextPdoConfiguration(rpdo_, live, current_.channel.binding, nmt.state, nmt.time, now, output);
     return refused(M::ReadError::STATE,
                    "one prepared workflow and current Pre-operational evidence required");
 }
@@ -257,10 +273,12 @@ M::Status ProbeCommissioning::request(CommissioningKind requested, uint64_t now,
     const uint64_t started = requested == CommissioningKind::COMMUNICATION  ? communication_.startedUs
                              : requested == CommissioningKind::PERSISTENCE  ? persistence_.startedUs
                              : requested == CommissioningKind::NODE_SETTING ? node_.startedUs
+                             : requested == CommissioningKind::RPDO         ? rpdo_.startedUs
                                                                             : pdo_.startedUs;
     const uint64_t serviced = requested == CommissioningKind::COMMUNICATION  ? communication_.servicedUs
                               : requested == CommissioningKind::PERSISTENCE  ? persistence_.servicedUs
                               : requested == CommissioningKind::NODE_SETTING ? node_.servicedUs
+                              : requested == CommissioningKind::RPDO         ? rpdo_.servicedUs
                                                                              : pdo_.servicedUs;
     if (started != now || serviced != now)
         return refused(M::ReadError::TIME, "request must use the actual external preparation time");
@@ -393,6 +411,81 @@ M::Status ProbeCommissioning::startNodeSetting(const NodeSettingPlan& plan, uint
     readPending_ = withdrawn_ = false;
     completionPresent_ = false;
     bindingStatus_ = M::Ok();
+    lastUs_ = now;
+    return M::Ok();
+}
+M::Status ProbeCommissioning::startRpdo(const RpdoPlan& plan, uint64_t now, uint64_t cutoff) noexcept {
+    if (!usesOwner(owner_) || kind_ != CommissioningKind::NONE || !session_.isOpen() || session_.busy() ||
+        session_.clearBlocked())
+        return refused(M::ReadError::STATE, "no held workflow and an idle open axis session required");
+    if (!timeValid(now) || cutoff <= now)
+        return refused(M::ReadError::TIME, "a future cutoff and monotonic time are required");
+    L::AxisReservation actual;
+    const M::Status currentReservation = sessionReservation(actual);
+    if (!currentReservation)
+        return currentReservation;
+    L::CommunicationNmt nmt;
+    if (!currentNmt(nmt) || !nmt.known)
+        return refused(M::ReadError::TARGET, "current qualified Pre-operational evidence required");
+    RpdoPlan p = plan;
+    p.review.target = current_;
+    L::RpdoInterfaceIdentifiers ids;
+    const auto declare = [&](uint32_t id) {
+        if (id && id <= 0x7ff && ids.pdoCount < L::RPDO_DECLARED_PDO_IDS)
+            ids.pdoIds[ids.pdoCount++] = uint16_t(id);
+    };
+    for (uint8_t i = 0; i < C::SdoClient::CHANNELS; ++i)
+        if (const C::SdoChannel* route = services_.channel(i)) {
+            const uint32_t n = route->binding.endpoint.address;
+            if (n < 1 || n > 127)
+                continue;
+            ids.nodes.words[n / 32] |= 1u << (n % 32);
+            for (uint32_t k = 0; k < 4; ++k) { // EDS defaults: TPDOs, and the other RPDOs of every node.
+                declare(0x180 + 0x100 * k + n);
+                if (n != current_.channel.binding.endpoint.address || k + 1 != plan.request.number)
+                    declare(0x200 + 0x100 * k + n);
+            }
+        }
+    for (uint8_t i = 0; i < C::SdoClient::PDO_ROUTES; ++i)
+        if (const C::PdoRecord* record = services_.pdo(i))
+            if (!record->map.route.extended)
+                declare(record->map.route.cobId);
+    const M::Status prepared =
+        L::prepareRpdoConfiguration(rpdo_, actual, p.review, p.request, ids, nmt.state, nmt.time,
+                                    session_.nextOperation(), now, cutoff, p.write, p.maximumAgeUs);
+    if (!prepared)
+        return prepared;
+    kind_ = CommissioningKind::RPDO;
+    const M::Status requested = request(CommissioningKind::RPDO, now, cutoff);
+    if (!requested) {
+        kind_ = CommissioningKind::NONE;
+        new (static_cast<void*>(&rpdo_)) L::RpdoConfigurationContext();
+    }
+    return requested;
+}
+M::Status ProbeCommissioning::sendRpdo(uint8_t number, L::RpdoControlword word, uint64_t now, uint64_t cutoff,
+                                       O::RpdoRequestId& output) noexcept {
+    if (kind_ != CommissioningKind::RPDO || !retained_ || active() || !timeValid(now) ||
+        rpdo_.state != L::PdoConfigurationState::SUCCEEDED || rpdo_.request.number != number)
+        return refused(M::ReadError::STATE, "a held RPDO setting of that number confirmed by readback is required");
+    M::Frame frame;
+    const M::Status built = L::prepareRpdoControlword(frame, rpdo_, live_, current_.channel.binding, now, word);
+    if (!built)
+        return built;
+    const int channel = slot();
+    const C::SdoChannel* route = channel < 0 ? nullptr : services_.channel(uint8_t(channel));
+    const C::NodeSnapshot* node = channel < 0 ? nullptr : services_.node(uint8_t(channel));
+    if (!route || !node || node->route.generation != current_.nodeGeneration)
+        return refused(M::ReadError::TARGET, "the RPDO's node epoch changed since its readback");
+    O::RpdoWork work;
+    work.binding = route->binding;
+    work.nodeGeneration = node->route.generation;
+    work.frame = frame;
+    work.expiresUs = cutoff;
+    O::RpdoRequestId id;
+    if (owner_.admitRpdo(work, now, id) != O::BusAdmission::ACCEPTED)
+        return refused(M::ReadError::STATE, "the owner refused the RPDO frame");
+    output = id;
     lastUs_ = now;
     return M::Ok();
 }
@@ -549,6 +642,8 @@ M::Status ProbeCommissioning::withdraw(M::ReadOutcome reason, uint64_t now) noex
         return L::advancePdoConfiguration(pdo_, reason, now);
     case CommissioningKind::NODE_SETTING:
         return L::advanceNodeSetting(node_, reason, now);
+    case CommissioningKind::RPDO:
+        return L::advancePdoConfiguration(rpdo_, reason, now);
     case CommissioningKind::NONE:
         return refused(M::ReadError::STATE, "no commissioning workflow to withdraw");
     }
@@ -608,7 +703,11 @@ bool ProbeCommissioning::preflight(O::SequenceId sequence, const C::SdoTransfer&
             return false;
         }
         status =
-            kind_ == CommissioningKind::COMMUNICATION
+            kind_ == CommissioningKind::RPDO
+                ? (nmt.known ? L::notePdoConfigurationTransmission(rpdo_, live_, current_.channel.binding, nmt.state,
+                                                                   nmt.time, now)
+                             : refused(M::ReadError::TARGET, "RPDO write requires observed Pre-operational"))
+            : kind_ == CommissioningKind::COMMUNICATION
                 ? L::noteCommunicationTransmission(communication_, live_, current_.channel.binding,
                                                    nmt, now)
             : nmt.known
@@ -676,6 +775,9 @@ M::Status ProbeCommissioning::service(uint64_t now) noexcept {
         case CommissioningKind::NODE_SETTING:
             consumed = L::advanceNodeSetting(node_, live_, terminal, now);
             break;
+        case CommissioningKind::RPDO:
+            consumed = L::advancePdoConfiguration(rpdo_, live_, submittedBinding_, terminal, now);
+            break;
         case CommissioningKind::NONE:
             consumed =
                 refused(M::ReadError::STATE, "pending terminal has no commissioning context");
@@ -710,7 +812,8 @@ M::Status ProbeCommissioning::service(uint64_t now) noexcept {
                              pdo_.state == L::PdoConfigurationState::READING_BACK &&
                              !ownerFollowed_;
     // Node setting: the readback is at the epoch the download advanced to; the owner follows first.
-    if (kind_ == CommissioningKind::NODE_SETTING && node_.state == L::NodeSettingState::READING_BACK &&
+    if (((kind_ == CommissioningKind::NODE_SETTING && node_.state == L::NodeSettingState::READING_BACK) ||
+         (kind_ == CommissioningKind::RPDO && rpdo_.state == L::PdoConfigurationState::READING_BACK)) &&
         !ownerFollowed_) {
         const M::Status followed = followOwner(now);
         if (!followed) {
@@ -755,7 +858,9 @@ M::Status ProbeCommissioning::service(uint64_t now) noexcept {
         withdraw(M::ReadOutcome::INVALIDATED, now);
         return bindingStatus_;
     }
-    if (kind_ == CommissioningKind::NODE_SETTING && !grantNodeSetting(work.transfer, now)) {
+    // The node setting's and the RPDO setting's console commands are the authority for exactly their transfers.
+    if ((kind_ == CommissioningKind::NODE_SETTING || kind_ == CommissioningKind::RPDO) &&
+        !grantNodeSetting(work.transfer, now)) {
         withdraw(M::ReadOutcome::INVALIDATED, now);
         bindingStatus_ = refused(M::ReadError::STATE, "the channel refused the node setting's one-use grant");
         return bindingStatus_;
@@ -840,6 +945,9 @@ bool ProbeCommissioning::release() noexcept {
         break;
     case CommissioningKind::NODE_SETTING:
         new (static_cast<void*>(&node_)) L::NodeSettingContext();
+        break;
+    case CommissioningKind::RPDO:
+        new (static_cast<void*>(&rpdo_)) L::RpdoConfigurationContext();
         break;
     case CommissioningKind::NONE:
         break;

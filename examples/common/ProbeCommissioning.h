@@ -15,7 +15,8 @@ enum class CommissioningKind : uint8_t {
     COMMUNICATION, ///< Native reviewed heartbeat transition and one confirmation.
     PERSISTENCE,   ///< Native one-attempt save or restore factory settings.
     PDO,           ///< Native exact TPDO1 map or event-timer transition and readback.
-    NODE_SETTING   ///< Prompt 61: one 2203 write, its readback and explicit confirmation slots.
+    NODE_SETTING,  ///< Prompt 61: one 2203 write, its readback and explicit confirmation slots.
+    RPDO           ///< Prompt 61: one RPDO map and COB-ID setting with full readback, then explicit sends.
 };
 /** What startPersistence needs beyond the target: the caller's own command policy (prompt 57). */
 struct PersistencePlan {
@@ -29,6 +30,15 @@ struct PersistencePlan {
     MotorControlCAN::LICHUAN_C::ReadOptions write;
     uint64_t maximumAgeUs = 0;   ///< Nonzero inclusive prerequisite age cap, caller policy.
     uint32_t attemptOrdinal = 0; ///< Caller's nonzero cumulative command number; no hidden count.
+};
+/** What startRpdo needs beyond the target (prompt 61, decision 6). review.target and the declared identifiers
+ * are filled by the helper: every node of the configured SDO channels, every PDO route the services know, and
+ * the EDS default TPDO identifiers and other RPDO identifiers of those nodes. */
+struct RpdoPlan {
+    MotorControlCAN::LICHUAN_C::RpdoConfigurationReview review;   ///< Scope and the four nonzero records.
+    MotorControlCAN::LICHUAN_C::RpdoConfigurationRequest request; ///< RPDO, COB-ID, controlword-only map, type, timer.
+    MotorControlCAN::LICHUAN_C::ReadOptions write;                ///< Budgets of every write and readback.
+    uint64_t maximumAgeUs = 0; ///< Nonzero Pre-operational evidence age cap, caller policy.
 };
 /** What startNodeSetting needs beyond the target (prompt 61, decision 4). Every record is the operator's
  * explicit statement; the helper fills review.target and review.configured itself. */
@@ -157,6 +167,22 @@ class ProbeCommissioning {
      */
     MotorControlCAN::Status confirmNodeSetting(MotorControlCAN::LICHUAN_C::NodeSettingCandidate which,
                                                uint64_t nowUs, uint64_t deadlineUs) noexcept;
+    /** Prepare and start one RPDO setting here (prompt 61): prepareRpdoConfiguration on the current target with
+     * current qualified Pre-operational evidence and every identifier this helper knows declared, then the
+     * request at once. The helper grants each transfer once, as for the node setting. Nothing is saved.
+     * @param[in] plan Copied review, request, budgets and age cap.
+     * @param[in] nowUs Supplied us. @param[in] deadlineUs Cutoff of the writes and the readback.
+     * @return Local status; the library's refusal leaves nothing held. */
+    MotorControlCAN::Status startRpdo(const RpdoPlan& plan, uint64_t nowUs, uint64_t deadlineUs) noexcept;
+    /** Admit one controlword frame on the held, confirmed RPDO (prepareRpdoControlword, CanBusOwner::admitRpdo).
+     * Refused before TX unless the held RPDO setting of that number succeeded with a controlword-only readback on
+     * this binding and node epoch. A transmitted frame is controller evidence only, never drive acceptance.
+     * @param[in] number RPDO 1..4, the held setting's. @param[in] word 0006 or 000B.
+     * @param[in] nowUs Supplied us. @param[in] deadlineUs Handoff cutoff.
+     * @param[out] output The owner's admission on success. @return Local status. */
+    MotorControlCAN::Status sendRpdo(uint8_t number, MotorControlCAN::LICHUAN_C::RpdoControlword word,
+                                     uint64_t nowUs, uint64_t deadlineUs,
+                                     MotorControlCANOwner::RpdoRequestId& output) noexcept;
     /** Progress one concrete phase after the ordinary application owner/session service turn.
      * @param[in] nowUs Nondecreasing supplied us, at least owner time. Cutoff equality is expired.
      * @return Local progression status, separate from native terminal outcome. Consumes at most
@@ -220,6 +246,8 @@ class ProbeCommissioning {
     const MotorControlCAN::LICHUAN_C::CommunicationContext* communication() const noexcept;
     /** @return The held node-setting context, or nullptr for another kind. */
     const MotorControlCAN::LICHUAN_C::NodeSettingContext* nodeSetting() const noexcept;
+    /** @return The held RPDO context, or nullptr for another kind. */
+    const MotorControlCAN::LICHUAN_C::RpdoConfigurationContext* rpdo() const noexcept;
     /** @return Matching armed/retained native history, otherwise null; expires on release.
      * Verification remains a separate call to verifyPersistence on caller-owned history/evidence.
      */
@@ -242,6 +270,7 @@ class ProbeCommissioning {
     MotorControlCAN::LICHUAN_C::ReadTarget& current_;
     MotorControlCAN::LICHUAN_C::CommunicationContext communication_;
     MotorControlCAN::LICHUAN_C::NodeSettingContext node_; // NODE_SETTING's context.
+    MotorControlCAN::LICHUAN_C::RpdoConfigurationContext rpdo_; // RPDO's context.
     NodeSettingPlan nodePlan_;                           // startNodeSetting's copied plan.
     uint32_t grantOperation_ = 0;                        // The last node-setting transfer granted.
     uint8_t grantStep_ = 0;

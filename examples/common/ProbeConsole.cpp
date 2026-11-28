@@ -141,6 +141,15 @@ const ConsoleCommand commands[] = {
      "own fresh reads and default guards, or an armed reviewed plan", E::DEVICE_ACTION,
      C::ASYNCHRONOUS, "One explicit intent; ACK is not durability, restart or rollback.",
      nullptr, 41},
+    {"rpdo",
+     "rpdo configure 1..4 cobid=ID event=RAW fixture=R firmware=R procedure=R authorization=R [TIMEOUT_MS] | "
+     "rpdo send 1..4 0006|000B [TIMEOUT_MS]",
+     "ProbeCommissioning::startRpdo/prepareRpdoConfiguration/sendRpdo/prepareRpdoControlword/CanBusOwner::admitRpdo",
+     "Pre-operational, four review records; send needs a confirmed controlword-only readback", E::DEVICE_SETTING,
+     C::ASYNCHRONOUS,
+     "One RPDO map [6040:00] and COB-ID with full readback, nothing saved; one 0006 or 000B frame, never repeated. "
+     "A transmission is not drive acceptance; on any problem use the SDO quick stop.",
+     nullptr, 61},
     {"bitrate", "bitrate reopen 125000|250000|500000|1000000",
      "ConsoleBitrateSource/TwaiAdapter::selectRecoveryBitrate/CanBusOwner::recover",
      "no retained work; the drive's DIP SW6/SW7 already changed and power cycled", E::HOST_RECOVERY,
@@ -1187,6 +1196,14 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                         }
                         status = M::errToString(unprepared ? commissioning_->preparationStatus().code : c->status.code);
                         uncertain = c->uncertain;
+                    } else if (const auto* c = commissioning_->rpdo()) {
+                        // Stored on the old route by readback; nothing saved, no frame sent yet.
+                        succeeded = c->state == L::PdoConfigurationState::SUCCEEDED;
+                        outcome = succeeded ? "RPDO_READBACK_MATCHED" : "RPDO_CONFIGURATION_FAILED";
+                        status = M::errToString(c->status.code);
+                        detail = c->acknowledgedMask;
+                        uncertain = c->uncertain;
+                        completed = c->servicedUs;
                     } else if (const auto* c = commissioning_->pdo()) {
                         succeeded = c->state == L::PdoConfigurationState::SUCCEEDED;
                         outcome = succeeded ? "PDO_READBACK_MATCHED" : "PDO_CONFIGURATION_FAILED";
@@ -1199,6 +1216,20 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                     abortKnown = terminal && terminal->abortValid;
                     abortCode = abortKnown ? terminal->abortCode : 0;
                 }
+            } else if (op.rpdo) {
+                const O::RpdoTerminal* terminal = owner_.rpdoResult(op.rpdoId);
+                if (!terminal)
+                    continue;
+                // A transmission is controller evidence only, never drive acceptance or a state change.
+                succeeded = terminal->outcome == O::RpdoOutcome::LOCAL_TX;
+                const char* labels[] = {"LOCAL_TX_NOT_DRIVE_ACCEPTANCE", "REFUSED", "TRANSPORT_ERROR",
+                                        "MISSED_DEADLINE", "INVALIDATED", "CANCELLED"};
+                const unsigned index = static_cast<unsigned>(terminal->outcome);
+                outcome = index < sizeof labels / sizeof labels[0] ? labels[index] : "UNKNOWN_RPDO_OUTCOME";
+                status = succeeded ? "OK" : "PROTOCOL_ERROR";
+                detail = static_cast<int32_t>(terminal->outcome);
+                uncertain = terminal->transmissionPossible && !terminal->transmissionConfirmed;
+                completed = terminal->completedUs;
             } else if (op.nmtId.owner) {
                 const auto* terminal = owner_.nmtResult(op.nmtId);
                 if (!terminal)
@@ -2263,6 +2294,7 @@ void ProbeConsole::dispatchLocal(const ConsoleLine& line, uint64_t now, size_t i
                  : op->sync          ? originalSync && !sync_->release()
                  : op->commissioning ? originalCommissioning && !commissioning_->release()
                  : op->settings      ? originalSettings && !settings_->release()
+                 : op->rpdo          ? !owner_.releaseRpdo(op->rpdoId)
                  : op->nmtId.owner   ? !owner_.releaseNmt(op->nmtId)
                  : op->discovery     ? originalDiscovery && !device_->discovery().release()
                  : op->capture       ? originalCapture && !device_->evidence()->release()
@@ -2643,6 +2675,113 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
     const bool applyingPdo = equal(name, "pdo") && equal(line.token(1), "apply");
     if (equal(name, "sync")) {
         // The complete SYNC branch above uses the ordinary retained operation lifecycle.
+    } else if (equal(name, "rpdo")) {
+        // Prompt 61, decisions 6 and 7: one RPDO setting, or one controlword frame on a confirmed one. Every
+        // prerequisite is named; nothing is sent before the library and the owner admit it.
+        const bool sending = equal(line.token(1), "send");
+        const size_t end = sending ? 4 : 9;
+        const auto keyed = [&](size_t token, const char* key, uint32_t& value) {
+            const char* text = line.token(token);
+            const size_t length = std::strlen(key);
+            if (!text || std::strncmp(text, key, length) != 0)
+                return false;
+            text += length;
+            if (text[0] == '0' && (text[1] == 'x' || text[1] == 'X')) {
+                uint32_t v = 0;
+                const char* p = text + 2;
+                for (; *p; ++p) {
+                    const char c = *p;
+                    const uint32_t digit = c >= '0' && c <= '9' ? uint32_t(c - '0')
+                                           : c >= 'a' && c <= 'f' ? uint32_t(c - 'a' + 10)
+                                           : c >= 'A' && c <= 'F' ? uint32_t(c - 'A' + 10)
+                                                                  : 16u;
+                    if (digit > 15 || v > 0x0fffffffu)
+                        return false;
+                    v = v << 4 | digit;
+                }
+                if (p == text + 2)
+                    return false;
+                value = v;
+                return true;
+            }
+            return decimal(text, value);
+        };
+        uint32_t number = 0, cob = 0, event = 0, fixture = 0, firmware = 0, procedure = 0, authorization = 0;
+        L::RpdoControlword word = L::RpdoControlword::QUICK_STOP;
+        if (!decimal(line.token(2), number) || number < 1 || number > 4) {
+            reject("rpdo_number_1_to_4_required");
+            return;
+        }
+        if (sending) {
+            if (equal(line.token(3), "0006"))
+                word = L::RpdoControlword::SHUTDOWN;
+            else if (!equal(line.token(3), "000B")) {
+                reject("rpdo_send_0006_or_000B_only");
+                return;
+            }
+        } else if (!equal(line.token(1), "configure") || !keyed(3, "cobid=", cob) || !keyed(4, "event=", event) ||
+                   event > 0xffff || !keyed(5, "fixture=", fixture) || !keyed(6, "firmware=", firmware) ||
+                   !keyed(7, "procedure=", procedure) || !keyed(8, "authorization=", authorization) || !fixture ||
+                   !firmware || !procedure || !authorization || cob > 0xffff) {
+            reject("rpdo_configure_cobid_event_and_four_review_ids_required");
+            return;
+        }
+        uint64_t cutoff = 0;
+        if (count < end || count > end + 1 || !deadline(end, cutoff)) {
+            reject("invalid_workflow_deadline");
+            return;
+        }
+        Operation* op = available();
+        if (!op) {
+            reject("retained_results_full");
+            return;
+        }
+        // A send follows the setting, whose notice moved the helper's target to the next configuration epoch.
+        const bool sameRoute =
+            app_.selected() && commissioning_ &&
+            (sending ? app_.selected()->channel.clientToServerId == commissioning_->target().channel.clientToServerId
+                     : sameReadTarget(commissioning_->target(), *app_.selected()));
+        if (!sameRoute || app_.readContext().state != M::ReadState::EMPTY || (settings_ && settings_->active()) ||
+            (device_ && (device_->monitoring() || device_->discovery().active()))) {
+            reject("exact_externally_reviewed_plan_prerequisites_and_handoff_guard_required");
+            return;
+        }
+        if (sending) {
+            O::RpdoRequestId sent;
+            const M::Status status = commissioning_->sendRpdo(uint8_t(number), word, now, cutoff, sent);
+            if (!status) {
+                rejectStatus(status);
+                return;
+            }
+            *op = Operation();
+            op->rpdo = true;
+            op->rpdoId = sent;
+            admit(*op);
+            return;
+        }
+        RpdoPlan plan;
+        plan.review.scope = L::PdoConfigurationScope::ISOLATED_EXPERIMENT;
+        plan.review.fixtureRecord = fixture;
+        plan.review.firmwareRecord = firmware;
+        plan.review.procedureRecord = procedure;
+        plan.review.authorizationRecord = authorization;
+        plan.request.number = uint8_t(number);
+        plan.request.cobId = uint16_t(cob);
+        plan.request.count = 1;
+        plan.request.words[0] = L::RPDO_CONTROLWORD_WORD;
+        plan.request.transmissionType = 255;
+        plan.request.eventTimer = uint16_t(event);
+        plan.write.queueTimeoutUs = plan.write.responseTimeoutUs = 100000;
+        plan.maximumAgeUs = cutoff - now;
+        const M::Status status = commissioning_->startRpdo(plan, now, cutoff);
+        if (!status) {
+            rejectStatus(status);
+            return;
+        }
+        *op = Operation();
+        op->commissioning = true;
+        op->nativeOperation = commissioning_->heldOperation();
+        admit(*op);
     } else if (equal(name, "bitrate")) {
         // Prompt 61, decision 5: reopen this host's controller at an explicitly named bitrate through the
         // owner's recovery, a new transport epoch that invalidates every reservation and node freshness. The

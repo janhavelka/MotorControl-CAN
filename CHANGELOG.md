@@ -14,7 +14,11 @@
   little-endian). It needs a confirmed controlword-only RPDO readback on the current binding and node epoch, and
   only `0006` or `000B` (`RpdoControlword`). `000B` by RPDO is the trial's word; on any problem the application
   uses the urgent SDO quick stop.
-- **Not yet:** the console commands `rpdo configure` and `rpdo send` (slice b5 remainder).
+- **Added (console):** `rpdo configure 1..4 cobid=ID event=RAW fixture=R firmware=R procedure=R authorization=R`
+  and `rpdo send 1..4 0006|000B` through `ProbeCommissioning::startRpdo` and `sendRpdo`
+  (`CommissioningKind::RPDO`, the console result `LOCAL_TX_NOT_DRIVE_ACCEPTANCE`). Every prerequisite is named
+  or the line is refused before TX; every identifier the helper knows is declared for the collision check.
+  Console tests in `test/probe_commissioning_app_test.cpp`.
 
 ### RPDO configuration slice b4 (prompt 61, stage (b), 2026-11-28)
 

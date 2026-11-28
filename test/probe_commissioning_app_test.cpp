@@ -44,7 +44,7 @@ struct Entry {
     uint32_t raw;
 };
 struct Dictionary {
-    Entry entries[29] = {
+    Entry entries[34] = {
         {0x1000, 0, 4, 0x00040192}, {0x1009, 0, 2, 0x0c},       {0x100a, 0, 2, 0x20},
         {0x1018, 0, 1, 3},          {0x1018, 1, 4, 0x1000},     {0x1018, 2, 4, 1},
         {0x1018, 3, 4, 0},          {0x2000, 0, 2, 0x400},      {0x2001, 0, 2, 0x200},
@@ -54,7 +54,9 @@ struct Dictionary {
         {0x2300, 0, 2, 0},          {0x1800, 1, 4, 0x181},      {0x1800, 2, 1, 255},
         {0x1800, 3, 2, 100},        {0x1800, 5, 2, 0},          {0x1a00, 0, 1, 3},
         {0x1a00, 1, 4, 0x60410010}, {0x1a00, 2, 4, 0x60610008}, {0x1a00, 3, 4, 0x60640020},
-        {0x1a00, 4, 4, 0},          {0x2203, 0, 2, 0}};
+        {0x1a00, 4, 4, 0},          {0x2203, 0, 2, 0},          {0x1403, 1, 4, 0x80000501u},
+        {0x1403, 2, 1, 255},        {0x1403, 5, 2, 1000},       {0x1603, 0, 1, 0},
+        {0x1603, 1, 4, 0}};
     enum class Fault { NONE, LOST, ABORT };
     Fault fault = Fault::NONE;
     uint16_t faultIndex = 0;
@@ -70,6 +72,8 @@ struct Dictionary {
     }
     bool answer(const M::Frame& request, M::Frame& reply) {
         if (request.data[0] == 0x80)
+            return false;
+        if (request.id == 0x501) // An RPDO frame (prompt 61): this fake drive takes it silently.
             return false;
         CHECK(request.id == 0x601 && request.payloadLength == 8);
         const uint16_t index = uint16_t(request.data[1] | (uint16_t(request.data[2]) << 8));
@@ -1092,6 +1096,58 @@ void consoleNodeSetting() {
           result.requested == L::NodeSettingAnswer::NONE && !result.answeredOnRequested && result.confirmationsUsed == 2);
     CHECK(rig.drive.downloads == 1); // Never a second 2203 write.
 }
+// Prompt 61, decisions 6 and 7: the console's RPDO commands. A line without every prerequisite, an object or an
+// identifier the library refuses, and a send with no confirmed setting are refused before any TX; then the seven
+// writes and five readbacks; then one 000B frame on the stored COB-ID, reported as controller evidence only and
+// never repeated.
+void consoleRpdo() {
+    ConsoleFixture fixture;
+    Rig& rig = fixture.rig;
+    fixture.command("@750 read identity");
+    fixture.command("@751 probe");
+    fixture.drain();
+    const unsigned downloads = rig.drive.downloads, sent = rig.wire.sentCount;
+    const char* refused[] = {
+        "@752 rpdo configure 4 cobid=0x501 event=1000 fixture=1 firmware=2 procedure=3",
+        "@753 rpdo configure 5 cobid=0x501 event=1000 fixture=1 firmware=2 procedure=3 authorization=4",
+        "@754 rpdo configure 4 cobid=0x581 event=1000 fixture=1 firmware=2 procedure=3 authorization=4",
+        "@755 rpdo configure 4 cobid=0x181 event=1000 fixture=1 firmware=2 procedure=3 authorization=4",
+        "@756 rpdo send 4 000B", "@757 rpdo send 4 000F"};
+    for (const char* line : refused) {
+        fixture.command(line);
+        fixture.drain();
+    }
+    for (uint32_t id = 752; id <= 757; ++id)
+        fixture.record(id, "\"ok\":false");
+    CHECK(rig.drive.downloads == downloads && rig.wire.sentCount == sent);
+    fixture.command("@758 rpdo configure 4 cobid=0x501 event=1000 fixture=1 firmware=2 procedure=3 authorization=4 "
+                    "5000");
+    fixture.drain(3000);
+    fixture.record(758, "\"outcome\":\"RPDO_READBACK_MATCHED\"", true);
+    CHECK(rig.drive.downloads == downloads + 7);
+    CHECK(rig.drive.find(0x1403, 1).raw == 0x501 && rig.drive.find(0x1603, 0).raw == 1 &&
+          rig.drive.find(0x1603, 1).raw == 0x60400010u && rig.drive.find(0x1403, 5).raw == 1000);
+    const unsigned before = rig.wire.sentCount;
+    fixture.command("@759 rpdo send 4 000B");
+    fixture.drain(2000);
+    fixture.record(759, "\"outcome\":\"LOCAL_TX_NOT_DRIVE_ACCEPTANCE\"", true);
+    unsigned frames = 0;
+    for (unsigned i = before; i < rig.wire.sentCount; ++i)
+        if (rig.wire.sent[i].id == 0x501) {
+            CHECK(rig.wire.sent[i].dlc == 2 && rig.wire.sent[i].data[0] == 0x0b && rig.wire.sent[i].data[1] == 0);
+            ++frames;
+        }
+    CHECK(frames == 1);
+    fixture.drain(2000);
+    frames = 0;
+    for (unsigned i = before; i < rig.wire.sentCount; ++i)
+        frames += rig.wire.sent[i].id == 0x501;
+    CHECK(frames == 1); // Never repeated.
+    fixture.command("@760 rpdo send 3 000B"); // Not the held setting's number.
+    fixture.drain();
+    fixture.record(760, "\"ok\":false");
+    CHECK(rig.drive.downloads == downloads + 7);
+}
 void unplacedHelpersRefuseCleanly() {
     ConsoleFixture fixture(false);
     const unsigned sent = fixture.rig.wire.sentCount;
@@ -1136,5 +1192,6 @@ int main() {
     consoleSaveFailuresAreNotRepeated();
     restoreBackupGuard();
     consoleNodeSetting();
+    consoleRpdo();
     std::printf("probe_commissioning_app: %u checks passed (HOST_FAKE only)\n", checks);
 }

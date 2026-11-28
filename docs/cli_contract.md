@@ -322,6 +322,13 @@ for any other value, while any operation is retained, or without a source. The t
 (`RETIRED`, `TIMEOUT`, `FAILED`) under the command `bitrate`. It never sets a drive's bitrate: the drive uses
 DIP SW6/SW7 (see [commissioning](commissioning.md#changing-the-can-bitrate-prompt-61)).
 
+Prompt 61 RPDO setting and host RPDO send, through `ProbeCommissioning`:
+
+| Command | API | Contract |
+| --- | --- | --- |
+| `rpdo configure 1..4 cobid=ID event=RAW fixture=R firmware=R procedure=R authorization=R [TIMEOUT_MS]` | `startRpdo`, `prepareRpdoConfiguration` | Every field is named, or the line is refused before any TX: the four review records nonzero, `cobid` decimal or `0x` hex, `event` the raw 14xx:05 value (unit unknown). The map is fixed to `[6040:00]` U16 and the type to 255. The library refuses the request before TX if the node is not Pre-operational, or if the identifier is restricted by CiA 301, above 0x7FF, or already declared: every node's SDO, EMCY and heartbeat, NMT, SYNC, the known PDO routes, the EDS default TPDO identifiers and the other RPDO identifiers. Then the seven writes in the measured TPDO1 order and the five readbacks; the helper grants each transfer once. `RPDO_READBACK_MATCHED` means stored; nothing is saved. |
+| `rpdo send 1..4 0006\|000B [TIMEOUT_MS]` | `sendRpdo`, `prepareRpdoControlword`, `CanBusOwner::admitRpdo` | One frame on the stored COB-ID, length 2, the word little-endian. It is refused before TX unless the held setting of that number was confirmed controlword-only by readback on this binding and node epoch; the drive's own RPDO1 motion map is never used. `LOCAL_TX_NOT_DRIVE_ACCEPTANCE` is controller evidence only, never drive acceptance. The frame is never repeated. `000B` is the trial's word; on any problem use the urgent SDO quick stop. |
+
 Prompt 61 node setting, prepared by the console itself through `ProbeCommissioning`:
 
 | Command | API | Contract |

@@ -324,6 +324,8 @@ class ProbeConsole {
         uint32_t deliveryEnd =
             0; ///< Modulo outputWritten position after the complete terminal line.
         MotorControlCANOwner::RecoveryId recoveryId;
+        bool rpdo = false;                       ///< An `rpdo send` frame (prompt 61).
+        MotorControlCANOwner::RpdoRequestId rpdoId; ///< Its owner admission.
         MotorControlCAN::CANOPEN::NmtRequestId nmtId;
         bool groupStop = false, automatic = false, discovery = false, capture = false, monitor = false,
              settings = false, commissioning = false, motion = false, sync = false;

@@ -1026,7 +1026,7 @@
           "ctest": "probe_commissioning_app"
         }
       ],
-      "api_only_reason": "Map/timer preparation, transmission and checked getters use an exact externally prepared plan. The console exposes the reviewed TPDO1 subset, not arbitrary remapping.",
+      "api_only_reason": "Map/timer preparation, transmission and checked getters use an exact externally prepared plan. The console exposes the reviewed TPDO1 subset, not arbitrary remapping, and from prompt 61 the RPDO setting it prepares itself (rpdo configure, controlword-only) and one 0006 or 000B frame on it (rpdo send).",
       "console": [
         {
           "command": "pdo",
@@ -1036,6 +1036,32 @@
           ],
           "api": "SdoClient::pdo; ProbeCommissioning::requestPdo",
           "dispatch": "ProbeCommissioning::requestPdo",
+          "console_dispatch": {
+            "path": "examples/common/ProbeConsole.cpp",
+            "function": "ProbeConsole::dispatchDevice"
+          }
+        },
+        {
+          "command": "rpdo",
+          "entry": "prepareRpdoConfiguration",
+          "implementation": [
+            "examples/common/ProbeCommissioning.cpp"
+          ],
+          "api": "ProbeCommissioning::startRpdo/prepareRpdoConfiguration/sendRpdo/prepareRpdoControlword/CanBusOwner::admitRpdo",
+          "dispatch": "ProbeCommissioning::startRpdo",
+          "console_dispatch": {
+            "path": "examples/common/ProbeConsole.cpp",
+            "function": "ProbeConsole::dispatchDevice"
+          }
+        },
+        {
+          "command": "rpdo",
+          "entry": "prepareRpdoControlword",
+          "implementation": [
+            "examples/common/ProbeCommissioning.cpp"
+          ],
+          "api": "ProbeCommissioning::startRpdo/prepareRpdoConfiguration/sendRpdo/prepareRpdoControlword/CanBusOwner::admitRpdo",
+          "dispatch": "ProbeCommissioning::sendRpdo",
           "console_dispatch": {
             "path": "examples/common/ProbeConsole.cpp",
             "function": "ProbeConsole::dispatchDevice"
