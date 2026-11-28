@@ -509,6 +509,52 @@ Host tests and Doxygen validate the software contract. No save or factory-restor
 hardware qualification follows from them; actual firmware effects and complete
 backup/route-back facts remain separately required for a live procedure.
 
+### Prompt 61: counted saves, the backup record and the bench routes
+
+What is implemented (host-tested, never run on a drive):
+
+- **Saves are counted per node, outside the library.** The S2 bench counts every `Ts` save and `Tf` restore
+  admission per node with the optional settable cap `RouteCaps::persistencePerNode` (4 in `RouteCaps::campaign()`).
+  `scripts/s2_bench.py` sums the saves and restores of every run from its ledger, and `--motion-caps` refuses a
+  fifth per node. The console counts its `persistence` commands per node with `ProbeConsole::setPersistenceCap`,
+  off by default. The cap is project policy against unknown flash endurance, never a manufacturer limit.
+- **`Ts` reads 2300 before its download and after an acknowledgement.** `2300=0` is never written, because no
+  source documents a rearm, and nothing is retried.
+- **The backup record before a factory restore** (`PersistenceBackup`, `recordBackupGroup` in
+  `examples/common/ConfigurationRestore.h`) holds the typed groups actually read back. These are DRIVER,
+  SOFT_LIMITS, MOTION_PARAMETERS, IO_INPUT_CONFIGURATION and CONTROL. It lists every other group in
+  `groupsUnknown`, and the complete persistent set, the factory values and every other object in `unknown`.
+  `complete` is always false: it is never a complete or restorable image. Its `recordId` is what
+  `PersistenceReview::backupRecord` carries, and the guard stays optional and settable (prompt 57).
+- **The factory-restore bench route `Tf`** records the node's backup and reads 2300. It then sends one `2300=1`
+  with the backup guard set, which the library refuses before TX unless every supported group was recorded, and
+  reads 2300 again after an acknowledgement. The runner refuses it without `--persistent` and `--backup-guard`.
+- **After a restore, nothing is re-applied automatically.** `compareBackup` compares a later re-read with the
+  backup field by field. `prepareBackupReapply` builds candidates only for fields whose typed write can name the
+  recorded value; each is a separate explicit request. Every other changed field is reported as changed.
+
+What stays unknown: when a save completes, whether the drive reboots, what is saved, the flash endurance and the
+factory values (Q15). Every trial except S0 (reads only) waits for the owner's return: S1 to S3 and S5 are
+persistent, and a power cycle is the owner's.
+
+## Node setting (prompt 61)
+
+`2203` "CAN ID" is U16 RW 0..127 (EN86/ZH86 p18). DIP SW1-5 select nodes 1..31, and all OFF means user-defined
+(p10). DIP precedence, when a stored 2203 takes effect and whether a save is needed are documented nowhere.
+
+`prepareNodeSetting` (`Communication.h`) refuses node 0, the current node and every node the caller declares
+configured on the interface. It also needs three named prerequisites: a fresh clean STATUS/MONITORS read of
+this boot that reports released, the operator's DIP SW1-5 all-OFF attestation record, and a recorded route back.
+Then follow one 2203 download and one readback on the original route at the next configuration epoch. An
+acknowledgement there is not activation. `prepareNodeSettingConfirmation` then reads 2203 read-only on at most
+two exact candidates (the before or the requested route), each with its own deadline: no scan, switch or replay
+(MotorControl-RS's two-slot rule). `NodeSettingResult` keeps activation and persistence `UNKNOWN`.
+
+The console's `node-setting set NODE released-state dip-off=RECORD route-back=RECORD` and `node-setting confirm
+before|requested` call these APIs. `confirm requested` is refused until a host route switch to the requested
+node's own route and session exists. A slot's cutoff is bounded by the write's. The trials N1 to N3 wait for the
+owner; reading 2203 (N0) is allowed unattended.
+
 
 ## Shared console requests (prompt41)
 

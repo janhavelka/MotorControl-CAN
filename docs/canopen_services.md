@@ -954,6 +954,31 @@ the COB-ID valid bit as a separate change, SYNC, RPDO, Operational edits,
 persistence and post-change sample qualification. Device-sequence acceptance is
 specimen evidence, not a firmware qualification.
 
+### Lichuan RPDO configuration and one host RPDO frame (prompt 61)
+
+`prepareRpdoConfiguration` (`PdoConfiguration.h`) sets one RPDO 1..4 (`1400`..`1403`, `1600`..`1603`) in
+Pre-operational on the same engine as TPDO1 (overloads of `nextPdoConfiguration`,
+`notePdoConfigurationTransmission`, `advancePdoConfiguration`, and `getRpdoConfiguration`). Its allowlist
+admits one map entry only, `6040:00` U16 (`RPDO_CONTROLWORD_WORD`). Every other object is refused before any work,
+including every 1xxx, 2203, 2300..2302, 2200..2202, 2400..2407, 2500..2520 and the motion objects 6060, 6098,
+607A, 607C, 607D, 6081, 6083, 6084, 6099, 609A, 60FE and 60FF. Types 254 and 255 only. The identifier must lie
+outside the CiA 301 restricted CAN-IDs and every identifier the caller declares in use: each node's SDO, EMCY and
+heartbeat, NMT, SYNC and the other PDOs. The writes follow the measured TPDO1 order: disable the COB-ID, clear
+sub0, write the entry, write sub0, the type, the event timer, enable. Every written value is read back; a mismatch
+fails the sequence. Nothing is saved, and a lost reply stays uncertain and is never resent.
+
+`prepareRpdoControlword` builds the one frame (the stored COB-ID, length 2, the word little-endian) only from a
+confirmed controlword-only readback on the current binding and node epoch, and only for `0006` or `000B`. The
+drive's own RPDO1 maps 6040, 6060, 6098 and 607A and is never used. The owner sends it as the one-shot kind
+`TransportTxId::Kind::RPDO` (`CanBusOwner::admitRpdo`). It is handed off at most once after urgent SDO work and
+withdrawn unsent on a node epoch, binding or controller change or at its cutoff. `LOCAL_TX` is controller
+evidence only, never drive acceptance. `000B` by RPDO is the trial's word; on any problem the application uses
+the urgent SDO quick stop. The console's `rpdo configure` and `rpdo send` call these APIs.
+
+Unknown, and not measured: whether the drive acts on an RPDO, and its reaction when the RPDO event timer expires
+(Q17). The trials R1 (configure RPDO4) and R2 (an RPDO `000B` to a released and to an enabled stationary drive,
+then the event-timer watch) wait for the owner's return.
+
 ## Local settings epoch transition
 
 `SdoClient::advanceConfiguration` accepts only the next configuration generation

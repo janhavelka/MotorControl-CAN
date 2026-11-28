@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Documents slice b6 (prompt 61, stage (b), 2026-11-28)
+
+- **Docs:** prompt 61's persistence, node-setting and RPDO behavior in `docs/commissioning.md` and
+  `docs/canopen_services.md` (what is implemented, what stays unknown, every trial but S0 deferred), coverage rows,
+  backlog D09, M09 and T05, device-conflict status lines Q13 and Q15 to Q17 (no device evidence added), R2 in the
+  deferred table, and the corrected "no bench route exists" claim in the prompt and the configuration evidence report.
+
 ### Host RPDO send slice b5, part (prompt 61, stage (b), 2026-11-28)
 
 - **Added (owner, adapters):** a one-shot RPDO transmission kind (`TransportTxId::Kind::RPDO`, `RpdoWork`,

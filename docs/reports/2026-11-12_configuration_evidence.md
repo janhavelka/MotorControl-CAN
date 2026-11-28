@@ -64,6 +64,11 @@ code is in place (when no prompt implements it - add such prompt)".
 So the code is in place for a host application. A bench run still needs a new bench route that
 acquires the prerequisites and arms the context.
 
+Note (2026-11-28, prompt 61 stage (b)): this report's statement that no bench route exists was overtaken. Prompt 57
+added the S2 save route `Ts` (`examples/s2_bench/BenchRoute.h`, `RouteKind::SAVE`), which prepares its own
+prerequisites and has never run, and prompt 61 adds the factory-restore route `Tf`. The original text above is
+kept as written.
+
 ### Documented
 
 - `2300:00` is U16 RW with EDS default 0 and `PDOMapping=1` (EDS lines 1310-1317).

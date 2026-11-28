@@ -12,7 +12,9 @@ Facts ([configuration evidence report](../reports/2026-11-12_configuration_evide
 
 - **Save and restore:** `2300:00` U16, 1 restores factory settings, 2 saves (EN86/ZH86 p15, p18); `1010`/`1011` are
   absent. The API, host tests and a console route exist (prompts 39, 41), but no firmware image prepares the context,
-  and no bench route exists. Unknown: completion, rearming, whether the drive reboots, what is saved, flash endurance,
+  and no bench route exists. Correction (2026-11-28, stage (b)): that claim was wrong. Prompt 57 added the S2 save
+  route `Ts` (`examples/s2_bench/BenchRoute.h`, `RouteKind::SAVE`; never run), and the console prepares its own
+  save since prompt 57; this prompt adds the 2300 reads around `Ts` and the factory-restore route `Tf`. Unknown: completion, rearming, whether the drive reboots, what is saved, flash endurance,
   the factory values. Measured: `1017`, the TPDO1 map, `2400:01` and `6083` writes were lost at a power cycle without a
   save. Prompt 48 step 3 owns the trial only in part.
 - **Node setting:** `2203` U16 RW 0..127, default 0; DIP SW1-5 select nodes 1-31, all OFF means user-defined; both
