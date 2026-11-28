@@ -252,6 +252,21 @@ ConsoleBusState busState(TwaiErrorState state) noexcept {
     return ConsoleBusState::UNKNOWN;
 }
 } // namespace
+bool FirmwareProbe::selectBitrate(uint32_t bitrate, uint32_t& previous) noexcept {
+    const uint32_t before = transport_.bitrate();
+    if (!running_ || !transport_.selectRecoveryBitrate(bitrate))
+        return false;
+    config_.controller.bitrate = bitrate;
+    HostInterfaceFacts facts = app_.hostInterfaceFacts();
+    facts.bitrateKnown = true;
+    facts.bitrateBitsPerSecond = bitrate;
+    app_.setHostInterfaceFacts(facts);
+    previous = before;
+    return true;
+}
+bool selectConsoleBitrate(void* firmware, uint32_t bitrate, uint32_t& previous) noexcept {
+    return firmware && static_cast<FirmwareProbe*>(firmware)->selectBitrate(bitrate, previous);
+}
 bool readConsoleBus(void* firmware, uint64_t nowUs, ConsoleBusEvidence& output) noexcept {
     TwaiErrorCounters counters;
     if (!firmware || !static_cast<FirmwareProbe*>(firmware)->readBusCounters(nowUs, counters))

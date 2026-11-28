@@ -151,6 +151,16 @@ class TwaiAdapter {
      * @return True only after retirement; false preserves borrowed storage and inhibition.
      */
     bool shutdown() noexcept;
+    /** Select the bitrate the next owner recovery starts the controller at (prompt 61, decision 5). That
+     * recovery is the one sanctioned restart: it stops the SDK driver and starts it again at a new
+     * transport epoch, while start itself stays once per adapter lifetime. The running controller keeps
+     * its bitrate until then. This is a host setting only, never a drive setting.
+     * @param bitrate Nonzero classical bits/second; the SDK judges its timing at that start.
+     * @return False before start, while a recovery runs or failed, or for zero; true copies it.
+     */
+    bool selectRecoveryBitrate(uint32_t bitrate) noexcept;
+    /** @return The configured bitrate: the running controller's, or the one selected for recovery. */
+    uint32_t bitrate() const noexcept { return config_.bitrate; }
     /** @return Copied callbacks borrowing this stationary adapter for owner lifetime. */
     Transport transport() noexcept;
     /** First half of a turn, before owner.service: copy ISR facts and publish TX reports.

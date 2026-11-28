@@ -141,6 +141,13 @@ const ConsoleCommand commands[] = {
      "own fresh reads and default guards, or an armed reviewed plan", E::DEVICE_ACTION,
      C::ASYNCHRONOUS, "One explicit intent; ACK is not durability, restart or rollback.",
      nullptr, 41},
+    {"bitrate", "bitrate reopen 125000|250000|500000|1000000",
+     "ConsoleBitrateSource/TwaiAdapter::selectRecoveryBitrate/CanBusOwner::recover",
+     "no retained work; the drive's DIP SW6/SW7 already changed and power cycled", E::HOST_RECOVERY,
+     C::ASYNCHRONOUS,
+     "Reopen this host's controller at a new bitrate as a new transport epoch; rebind and re-read identity. "
+     "Never a drive setting; 50 kbit/s is refused.",
+     nullptr, 61},
     {"node-setting",
      "node-setting set NODE released-state dip-off=RECORD route-back=RECORD [TIMEOUT_MS] | node-setting confirm "
      "before|requested [TIMEOUT_MS]",
@@ -1399,7 +1406,7 @@ void ProbeConsole::poll(uint64_t now) noexcept {
         if (!op.queuedTerminal && !op.delivered && ordinaryCount_ < ORDINARY_REPLIES) {
             // Admission receipt is already queued before polling may enqueue a terminal.
             Text text;
-            text.start(op.json, op.request, "terminal", op.recovery ? "recover" : op.command);
+            text.start(op.json, op.request, "terminal", op.recovery && !op.command[0] ? "recover" : op.command);
             if (op.json)
                 text.add("%s", op.terminalRecord);
             else
@@ -2636,6 +2643,49 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
     const bool applyingPdo = equal(name, "pdo") && equal(line.token(1), "apply");
     if (equal(name, "sync")) {
         // The complete SYNC branch above uses the ordinary retained operation lifecycle.
+    } else if (equal(name, "bitrate")) {
+        // Prompt 61, decision 5: reopen this host's controller at an explicitly named bitrate through the
+        // owner's recovery, a new transport epoch that invalidates every reservation and node freshness. The
+        // drive's bitrate is DIP SW6/SW7 only; nothing here assumes it changed.
+        uint32_t bits = 0;
+        if (count != 3 || !equal(line.token(1), "reopen") || !decimal(line.token(2), bits)) {
+            reject("bitrate_reopen_bits_per_second_required");
+            return;
+        }
+        const HostBitrateCheck check = checkHostBitrate(bits);
+        if (check != HostBitrateCheck::SUPPORTED) {
+            reject(check == HostBitrateCheck::FIFTY_KBIT ? "bitrate_50k_has_no_dip_setting"
+                                                         : "bitrate_125k_250k_500k_or_1m_required");
+            return;
+        }
+        for (const Operation& held : operations_)
+            if (held.used) {
+                reject("bitrate_reopen_refused_while_work_is_retained");
+                return;
+            }
+        if (!bitrate_.select || owner_.recoveryActive() || app_.readContext().state != M::ReadState::EMPTY ||
+            (settings_ && settings_->active()) || (commissioning_ && commissioning_->retained()) ||
+            now > UINT64_MAX - 1000000 || nextOperation_ == UINT32_MAX) {
+            reject("bitrate_reopen_unavailable");
+            return;
+        }
+        uint32_t previous = 0;
+        if (!bitrate_.select(bitrate_.context, bits, previous)) {
+            reject("bitrate_selection_refused");
+            return;
+        }
+        O::RecoveryId recovery;
+        if (!owner_.recover(now, now + 1000000, recovery)) {
+            uint32_t ignored = 0;
+            bitrate_.select(bitrate_.context, previous, ignored); // Undone: no later recovery inherits it.
+            reject("recovery_rejected");
+            return;
+        }
+        Operation* op = &operations_[TOTAL_OPERATION_CAPACITY - 1];
+        *op = Operation();
+        op->recovery = true;
+        op->recoveryId = recovery;
+        admit(*op);
     } else if (equal(name, "node-setting")) {
         // Prompt 61: one explicit 2203 node setting with every prerequisite named, or one confirmation slot on
         // an exact candidate. Nothing is sent before the library admits it.

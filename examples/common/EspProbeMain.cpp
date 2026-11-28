@@ -77,6 +77,10 @@ void ownerTask(void*) {
     bus.context = &firmware;
     bus.read = readConsoleBus;
     commands.attachBus(bus);
+    ConsoleBitrateSource rate; // `bitrate reopen` (prompt 61): the next recovery's controller bitrate.
+    rate.context = &firmware;
+    rate.select = selectConsoleBitrate;
+    commands.attachBitrate(rate);
     // Prompt 58: record lines in NVS (Preferences in an Arduino build), on `record save` and `record restore`
     // only; attaching touches no flash and nothing is restored at boot.
     static EspRecordStore recordStore;

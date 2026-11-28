@@ -333,6 +333,41 @@ replayed by `discovery_bench` (`replayDiscovery20261109`): passive found nothing
 producer 0, the probe found both nodes, identity matched the retained 2026-11-04
 identity on both, and selection sent nothing.
 
+### Changing the CAN bitrate (prompt 61)
+
+The CL86-C has no bitrate object and no LSS (EDS `LSS_Supported=0`): its bitrate is set by DIP switches SW6 and
+SW7 only (EN86/ZH86 p9), and SW8 switches the termination.
+
+| SW6 | SW7 | Bitrate |
+| --- | --- | --- |
+| ON | ON | 125 kbit/s |
+| OFF | ON | 250 kbit/s |
+| ON | OFF | 500 kbit/s |
+| OFF | OFF | 1 Mbit/s |
+
+The EDS also sets `BaudRate_50=1`, but no DIP setting selects 50 kbit/s, so the host refuses it. No source says when a
+new DIP setting takes effect; this guide assumes a drive power cycle, which is an owner step. Nothing in the
+library sets a drive's bitrate.
+
+The procedure, every step explicit:
+
+1. Stop all service on the interface: no retained console work, no active read, settings or commissioning
+   workflow. Every drive on the bus must move to the same bitrate; one physical interface carries one domain.
+2. The owner sets SW6/SW7 on every drive and power cycles them.
+3. Reopen the host controller at the new bitrate: `bitrate reopen 125000|250000|500000|1000000` on the probe
+   console. Any other value, 50000 included, is refused before anything is selected or opened. The console calls
+   the application's `ConsoleBitrateSource` (`selectConsoleBitrate`, `FirmwareProbe::selectBitrate`, which calls
+   `TwaiAdapter::selectRecoveryBitrate`) and then the owner's explicit `CanBusOwner::recover`. That recovery stops
+   the TWAI driver and starts it again at the selected bitrate as a new transport epoch.
+   `TwaiAdapter::start` stays once per adapter lifetime (`TwaiAdapter.h`), so no second start is made. A native
+   application does the same with its own adapter and owner: select the bitrate, then recover.
+4. The recovery invalidates every reservation and node freshness: bindings, bound records and queued work from
+   the old epoch no longer match. Rebind (`useaddr`, `probe`), then read identity again before any other request.
+   Never assume a drive changed: a drive that does not answer at the new bitrate is reported, not reconfigured.
+
+Not measured on the bench: the trial (B1) waits for the owner's return. A failed recovery leaves the controller
+inhibited; the next explicit `recover` reopens at the selected bitrate.
+
 ## Save parameters, restore factory settings and re-apply recorded configuration
 
 These are three separate intents. The original EN86/ZH86 PDF p15 and p18,

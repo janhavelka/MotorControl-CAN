@@ -79,7 +79,7 @@ pressure counters.
 `help [command]`, `version`, `profile list`, `caps`, `config`, `status`,
 `health [link|counts]`, `stats [reset|times]`, `drv [bus]`, `memory`, `result [ID]`,
 `release ID`, `cancel [ID]`,
-`recover`, `wiring [di0..di6|do0..do2 unknown|unconnected|connected]`, `axis` and
+`recover`, `bitrate reopen 125000|250000|500000|1000000`, `wiring [di0..di6|do0..do2 unknown|unconnected|connected]`, `axis` and
 `prepare` comprise this increment; the `link`, `counts`, `times` and `bus` forms are
 prompt 55's (below). The compiled profile inventory lists Lichuan C
 only; it claims no detected model, firmware match or hardware qualification.
@@ -313,6 +313,14 @@ editor. `pdo SLOT` remains cached inspection. All three require an attached
 `ProbeCommissioning` sharing the actual axis/session/current target and the exact
 owner handoff guard. One armed native plan does not authorize a different route,
 value, time, reservation, fixture or persistence intent.
+
+Prompt 61 host bitrate: `bitrate reopen 125000|250000|500000|1000000` reopens this host's controller
+through the attached `ConsoleBitrateSource` and the owner's `recover`. That is a new transport epoch:
+reservations, node freshness and bound records from the old one stop matching, so the operator rebinds and
+reads identity again. It is refused before any selection or open for 50000 (`bitrate_50k_has_no_dip_setting`),
+for any other value, while any operation is retained, or without a source. The terminal is the recovery's
+(`RETIRED`, `TIMEOUT`, `FAILED`) under the command `bitrate`. It never sets a drive's bitrate: the drive uses
+DIP SW6/SW7 (see [commissioning](commissioning.md#changing-the-can-bitrate-prompt-61)).
 
 Prompt 61 node setting, prepared by the console itself through `ProbeCommissioning`:
 

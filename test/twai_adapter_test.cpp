@@ -56,6 +56,7 @@ struct FakeDriver {
     uint32_t attemptSerials[ATTEMPTS] = {};
     unsigned attempts = 0, deferrals = 0;
     unsigned starts = 0, stops = 0, submits = 0, eventCalls = 0, receiveCalls = 0;
+    uint32_t bitrate = 0; // The bitrate of the last start.
     unsigned rxRead = 0, rxWrite = 0;
     uint32_t epoch = 0, activeSerial = 0;
     E::TwaiSubmit submitResult = E::TwaiSubmit::SENT;
@@ -69,6 +70,7 @@ struct FakeDriver {
         ++f.starts;
         CHECK(cfg.sdkTxQueueDepth == 1 && epoch != 0);
         f.epoch = epoch;
+        f.bitrate = cfg.bitrate;
         f.live = f.startOk;
         return f.startOk;
     }
@@ -637,6 +639,28 @@ void faultsRecoveryAndFailureOwnership() {
     CHECK(failedStart.adapter.shutdown());
 }
 
+// Prompt 61, decision 5: the host bitrate reopen. A selection is refused before start, for zero and while a
+// recovery runs; the running controller keeps its bitrate until the owner's recovery stops the driver and starts
+// it again at a new transport epoch with the selected one, and that recovery invalidates the node's freshness.
+void recoveryReopensAtTheSelectedBitrate() {
+    Rig r;
+    E::TwaiAdapter unstarted(r.services, r.sdk.driver());
+    CHECK(!unstarted.selectRecoveryBitrate(500000)); // Before start.
+    CHECK(!r.adapter.selectRecoveryBitrate(0) && r.adapter.bitrate() == 250000);
+    CHECK(r.adapter.selectRecoveryBitrate(500000) && r.adapter.bitrate() == 500000);
+    CHECK(r.sdk.starts == 1 && r.sdk.bitrate == 250000); // The running controller is unchanged.
+    const uint32_t epoch = r.owner.controllerEpoch();
+    O::RecoveryId recovery;
+    CHECK(r.owner.recover(1, 100, recovery));
+    CHECK(!r.adapter.selectRecoveryBitrate(1000000)); // Not while the recovery runs.
+    r.turn(1, budget(0, 0, 0, 0, 1));
+    r.turn(2, budget(0, 0, 0, 0, 1));
+    CHECK(r.owner.recoveryResult(recovery) &&
+          r.owner.recoveryResult(recovery)->outcome == O::RecoveryOutcome::RETIRED);
+    CHECK(r.sdk.starts == 2 && r.sdk.bitrate == 500000 && r.owner.controllerEpoch() > epoch);
+    CHECK(r.owner.releaseRecovery(recovery));
+    CHECK(r.adapter.selectRecoveryBitrate(250000)); // Idle again.
+}
 void frameShapesAndBoundedReceive() {
     Rig r;
     O::Transport t = r.adapter.transport();
@@ -2121,6 +2145,7 @@ int main() {
     rejectionUnavailableAndIdentityFault();
     activeAndQueuedRetirement();
     faultsRecoveryAndFailureOwnership();
+    recoveryReopensAtTheSelectedBitrate();
     frameShapesAndBoundedReceive();
     unreadBootupPreventsAnOldHandoffFromTransmitting();
     rawErrorsRemainDiagnosticAndSaturate();

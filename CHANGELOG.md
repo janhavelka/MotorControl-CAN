@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Bitrate slice b3 (prompt 61, stage (b), 2026-11-28)
+
+- **Added (adapter, examples):** `TwaiAdapter::selectRecoveryBitrate` and `bitrate()`: the bitrate the next owner
+  recovery starts the controller at; `start` stays once per adapter lifetime. `FirmwareProbe::selectBitrate` and
+  `selectConsoleBitrate` also update the host interface facts. The console gets `ConsoleBitrateSource` and
+  `checkHostBitrate`, and the command `bitrate reopen 125000|250000|500000|1000000` (attached in the ESP-IDF and
+  Arduino main). The command selects the bitrate and runs the owner's explicit recovery as a new transport
+  epoch. It is refused for 50 kbit/s (no DIP setting), for other values and while work is retained.
+- **Docs:** the DIP SW6/SW7 bitrate procedure in `docs/commissioning.md` and the CLI contract row. No drive-side
+  bitrate setter exists; the bench trial B1 waits for the owner.
+
 ### Node setting slice b2 (prompt 61, stage (b), 2026-11-28)
 
 - **Added (API):** `LICHUAN_C::prepareNodeSetting`, `nextNodeSetting`, `noteNodeSettingTransmission`,

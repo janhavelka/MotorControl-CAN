@@ -284,6 +284,12 @@ class FirmwareProbe {
     }
     /** @return Controller transport for diagnostics and explicit checked shutdown. */
     TwaiAdapter& transport() noexcept { return transport_; }
+    /** Select the bitrate the next owner recovery reopens the controller at (prompt 61): the adapter's
+     * selectRecoveryBitrate, after which the host interface facts name it. Nothing is opened here.
+     * @param bitrate Nonzero bits/second, already checked against the host's supported set.
+     * @param previous Set on success to the bitrate it replaced, for a caller that must undo it.
+     * @return False while not running or for the adapter's refusal; nothing changes then. */
+    bool selectBitrate(uint32_t bitrate, uint32_t& previous) noexcept;
     /** Read the controller error counters as bus evidence (guide rule C5) through
      * TwaiAdapter::readErrorCounters, for every reader of this assembly (the console's `drv bus`,
      * a bench's link lines), so that each reading's deltas run from the previous one by any of them.
@@ -341,6 +347,10 @@ struct ConsoleBusEvidence;
  * @param firmware The FirmwareProbe, as the source's context. @param nowUs Supplied microseconds.
  * @param output Complete reading on success, unchanged otherwise. @return Its result. */
 bool readConsoleBus(void* firmware, uint64_t nowUs, ConsoleBusEvidence& output) noexcept;
+/** ConsoleBitrateSource's select for a FirmwareProbe (prompt 61): FirmwareProbe::selectBitrate.
+ * @param firmware The FirmwareProbe, as the source's context. @param bitrate As selectBitrate.
+ * @param previous As selectBitrate. @return Its result. */
+bool selectConsoleBitrate(void* firmware, uint32_t bitrate, uint32_t& previous) noexcept;
 /** Status projection used by the shared firmware task after every turn; pure, no I/O.
  * Explicit outcomes win over startup facts, so a hook that starts the controller after a
  * console failure reports RUNNING rather than PLATFORM_FAILED. Among startup facts a

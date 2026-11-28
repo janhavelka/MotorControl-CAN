@@ -109,6 +109,28 @@ struct ConsoleBusSource {
      * next one's delta base for every reader of the same source. False leaves output unchanged. */
     bool (*read)(void* context, uint64_t nowUs, ConsoleBusEvidence& output) = nullptr;
 };
+/** The host bitrates `bitrate reopen` admits (prompt 61, decision 5): the CL86-C DIP SW6/SW7 settings,
+ * EN86/ZH86 p9. 50 kbit/s is refused although the EDS sets BaudRate_50: no DIP setting selects it. */
+enum class HostBitrateCheck : uint8_t {
+    SUPPORTED,  ///< 125000, 250000, 500000 or 1000000 bits/second.
+    FIFTY_KBIT, ///< 50000: the EDS flag has no DIP setting.
+    UNSUPPORTED ///< Any other value.
+};
+/** @param bitsPerSecond Requested host bitrate. @return Its HostBitrateCheck. */
+inline HostBitrateCheck checkHostBitrate(uint32_t bitsPerSecond) noexcept {
+    return bitsPerSecond == 125000 || bitsPerSecond == 250000 || bitsPerSecond == 500000 || bitsPerSecond == 1000000
+               ? HostBitrateCheck::SUPPORTED
+           : bitsPerSecond == 50000 ? HostBitrateCheck::FIFTY_KBIT
+                                    : HostBitrateCheck::UNSUPPORTED;
+}
+/** The application's controller bitrate selection for `bitrate reopen` (prompt 61), for example
+ * selectConsoleBitrate. */
+struct ConsoleBitrateSource {
+    void* context = nullptr; ///< Borrowed; outlives the console.
+    /** Select the bitrate the next owner recovery reopens the controller at; previous receives the one
+     * it replaced. False changes nothing. */
+    bool (*select)(void* context, uint32_t bitrate, uint32_t& previous) = nullptr;
+};
 /** Cached pressure counters; saturating except the current storage sizes. */
 struct ConsoleStats {
     uint32_t lines = 0;         ///< Complete nonempty input lines, including rejected lines.
@@ -216,6 +238,17 @@ class ProbeConsole {
         sync_ = &sync;
         return true;
     }
+    /** Borrow the application's controller bitrate selection for `bitrate reopen` (prompt 61). Without one
+     * the command answers that no reopen is available.
+     * @param source Select function and its context, both outliving this console.
+     * @return False unchanged for a missing function or a replacement attachment. */
+    bool attachBitrate(ConsoleBitrateSource source) noexcept {
+        if (!source.select ||
+            (bitrate_.select && (bitrate_.select != source.select || bitrate_.context != source.context)))
+            return false;
+        bitrate_ = source;
+        return true;
+    }
     /** Borrow the board's controller error-counter source for `drv bus`; nothing is read here.
      * Without one, `drv bus` answers that no controller counters are available.
      * @param source Read function and its context, both outliving this console.
@@ -309,6 +342,7 @@ class ProbeConsole {
     uint32_t persistenceAttempts_[128] = {};
     uint8_t persistenceCap_ = 0; ///< Optional per-node cap on those commands; 0 is off (setPersistenceCap).
     ConsoleBusSource bus_;
+    ConsoleBitrateSource bitrate_; // `bitrate reopen`'s controller selection (prompt 61).
     RecordStore recordStore_;
     /** `record show`'s canonical line, emitted after its reply as record_line parts of at most
      * RECORD_LINE_PART bytes, each a complete record; save and restore use the same buffer. */

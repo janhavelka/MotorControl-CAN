@@ -686,6 +686,62 @@ void retainedReadCorrelation(E::FakeTransport::Mode mode) {
     reply(rig.command("@67 result 700"), false);
     CHECK(rig.app.readContext().state == M::ReadState::EMPTY);
 }
+// Prompt 61, decision 5: `bitrate reopen`. 50 kbit/s, an unsupported value, a missing source and retained work
+// are refused before anything is selected or opened; an accepted reopen selects the bitrate, then the owner's
+// recovery runs as a new transport epoch, after which the old node epoch no longer matches.
+struct BitrateSource {
+    unsigned calls = 0;
+    uint32_t bitrate = 250000;
+    static bool select(void* context, uint32_t bits, uint32_t& previous) {
+        BitrateSource& s = *static_cast<BitrateSource*>(context);
+        ++s.calls;
+        previous = s.bitrate;
+        s.bitrate = bits;
+        return true;
+    }
+    E::ConsoleBitrateSource source() {
+        E::ConsoleBitrateSource value;
+        value.context = this;
+        value.select = select;
+        return value;
+    }
+};
+void bitrateReopen() {
+    CHECK(E::checkHostBitrate(50000) == E::HostBitrateCheck::FIFTY_KBIT &&
+          E::checkHostBitrate(300000) == E::HostBitrateCheck::UNSUPPORTED &&
+          E::checkHostBitrate(1000000) == E::HostBitrateCheck::SUPPORTED);
+    Rig rig;
+    contains(rig.command("@80 bitrate reopen 500000"), "\"error\":\"bitrate_reopen_unavailable\"");
+    BitrateSource source;
+    CHECK(rig.console.attachBitrate(source.source()));
+    contains(rig.command("@81 bitrate reopen 50000"), "\"error\":\"bitrate_50k_has_no_dip_setting\"");
+    contains(rig.command("@82 bitrate reopen 300000"), "\"error\":\"bitrate_125k_250k_500k_or_1m_required\"");
+    contains(rig.command("@83 bitrate reopen"), "\"error\":\"bitrate_reopen_bits_per_second_required\"");
+    CHECK(source.calls == 0 && rig.wire.begins == 0);
+    // Retained work refuses it: here a retained recovery result.
+    reply(rig.command("@84 recover"), true);
+    rig.wire.recovery = O::RecoveryProgress::RETIRED;
+    rig.drain();
+    contains(rig.command("@85 bitrate reopen 500000"), "\"error\":\"bitrate_reopen_refused_while_work_is_retained\"");
+    CHECK(source.calls == 0 && rig.wire.begins == 1);
+    reply(rig.command("@86 release 1"), true);
+    // The node epoch current after that recovery: the reopen must advance it again.
+    L::ReadTarget old = E::FakeTransport::target();
+    uint32_t sessions = 0;
+    CHECK(rig.owner.nodeEpochs(old.channel.binding, old.nodeGeneration, sessions));
+    const uint32_t epoch = rig.owner.controllerEpoch();
+    rig.wire.recovery = O::RecoveryProgress::PENDING; // Held until this test retires it.
+    const std::string admitted = rig.command("@87 bitrate reopen 500000");
+    reply(admitted, true);
+    contains(admitted, "\"result\":\"accepted\"");
+    CHECK(source.calls == 1 && source.bitrate == 500000 && rig.wire.begins == 2 && rig.owner.recoveryActive());
+    rig.wire.recovery = O::RecoveryProgress::RETIRED;
+    rig.drain();
+    contains(rig.bytes.output, "\"command\":\"bitrate\"");
+    contains(rig.bytes.output, "\"outcome\":\"RETIRED\"");
+    CHECK(rig.owner.controllerEpoch() > epoch && !rig.owner.matchesChannel(old.channel, old.nodeGeneration));
+    CHECK(!rig.wire.fake.transmitCalls());
+}
 void recoverCorrelationAndCapacity() {
     Rig rig;
     const std::string admitted = rig.command("@70 recover");
@@ -1138,6 +1194,7 @@ int main(int argc, char** argv) {
     externallyReleasedReadDoesNotOwnReplacement();
     axisListingOwnsItsSnapshot();
     selfRepairSettings();
+    bitrateReopen();
     selfRepairObservationsOfASilentNode();
     busEvidenceSource();
     interfaceOfflineDuringRecovery();

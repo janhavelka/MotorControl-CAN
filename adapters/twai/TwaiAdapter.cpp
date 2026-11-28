@@ -233,6 +233,12 @@ bool TwaiAdapter::readErrorCounters(uint64_t now, TwaiErrorCounters& output) noe
     output = value;
     return true;
 }
+bool TwaiAdapter::selectRecoveryBitrate(uint32_t bitrate) noexcept {
+    if (!attempted_ || !bitrate || recovery_ != Recovery::IDLE)
+        return false;
+    config_.bitrate = bitrate; // Used by the next recovery's driver start only.
+    return true;
+}
 bool TwaiAdapter::beginRecovery(uint32_t epoch) noexcept {
     if (!attempted_ || epoch <= epoch_)
         return false;
