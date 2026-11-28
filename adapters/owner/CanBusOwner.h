@@ -423,6 +423,25 @@ class CanBusOwner {
     const SyncTerminal* syncResult(SyncRequestId id) const noexcept;
     /** @param id Exact terminal. @return True releases storage only, not the TX interlock. */
     bool releaseSync(SyncRequestId id) noexcept;
+    /** Admit one host RPDO frame (prompt 61, decision 7): handed to the transport at most once, after urgent SDO
+     * work, never repeated or produced periodically. It is withdrawn unsent when its node epoch or binding
+     * changes, the controller is inhibited or its cutoff passes; once handed off, such a change retires it as
+     * possibly sent. A LOCAL_TX terminal is controller evidence only, never drive acceptance.
+     * @param work Copied request; frame standard, 11-bit, data, length 1..8; binding a configured SDO channel's.
+     * @param nowUs Nondecreasing supplied time, before work.expiresUs.
+     * @param output Published on ACCEPTED only.
+     * @return ACCEPTED, or INVALID, INHIBITED or RESULTS_FULL (a retained RPDO result) with nothing admitted. */
+    BusAdmission admitRpdo(const RpdoWork& work, uint64_t nowUs, RpdoRequestId& output) noexcept;
+    /** @param id Exact admission. @param nowUs Caller time.
+     * @return True only when cancellation wins before handoff. */
+    bool cancelRpdo(RpdoRequestId id, uint64_t nowUs) noexcept;
+    /** @param id Exact admission. @return Immutable retained terminal, or null until closure. */
+    const RpdoTerminal* rpdoResult(RpdoRequestId id) const noexcept;
+    /** @param id Exact terminal. @return True releases storage only. */
+    bool releaseRpdo(RpdoRequestId id) noexcept;
+    /** @param id Exact admission. @param nowUs Caller time.
+     * @return True while the frame may still be handed off or submitted. */
+    bool canTransmitRpdo(RpdoRequestId id, uint64_t nowUs) const noexcept;
     /** @return Explicit production permission, never inferred from controller recovery. */
     bool syncArmed() const noexcept { return syncArmed_; }
     /** @return Nonwrapping explicit-arm epoch; zero before first arm, never a wire identity.
@@ -586,7 +605,7 @@ class CanBusOwner {
         uint32_t epoch = 0;
         uint64_t handoffUs = 0;
         TransportTxId id;
-    } external_[MotorControlCAN::CANOPEN::SdoClient::CHANNELS], nmtExternal_, syncExternal_;
+    } external_[MotorControlCAN::CANOPEN::SdoClient::CHANNELS], nmtExternal_, syncExternal_, rpdoExternal_;
     // Per channel: the binding's reuse setting and the state of its one pending resync step.
     struct Resync {
         SdoReuse reuse;
@@ -608,6 +627,9 @@ class CanBusOwner {
     uint64_t offlineSinceUs_ = 0; // Processing time the current bus-level fault was first seen.
     RecoveryCauses causes_; // Reported since the current or last recovery began.
     SyncTerminal sync_;
+    RpdoTerminal rpdo_; // The one RPDO frame (prompt 61).
+    bool rpdoOccupied_ = false, rpdoTerminal_ = false, rpdoHanded_ = false;
+    uint32_t rpdoGeneration_ = 0;
     SyncObservation syncObservation_;
     bool syncOccupied_ = false, syncTerminal_ = false, syncArmed_ = false, syncConflict_ = false;
     bool syncHanded_ = false, syncHeld_ = false, syncHandoffCallback_ = false;
@@ -675,6 +697,11 @@ class CanBusOwner {
     bool transmit(uint8_t channel, uint64_t nowUs) noexcept;
     bool transmitNmt(uint64_t nowUs) noexcept;
     bool transmitSync(uint64_t nowUs) noexcept;
+    bool transmitRpdo(uint64_t nowUs) noexcept;
+    bool validRpdo(RpdoRequestId id) const noexcept;
+    bool rpdoRouteCurrent() const noexcept;
+    void finishRpdo(RpdoOutcome outcome, uint64_t nowUs) noexcept;
+    void expireRpdo(uint64_t nowUs) noexcept;
     bool syncRoutesCompatible() const noexcept;
     bool validSync(SyncRequestId id) const noexcept;
     void finishSync(MotorControlCAN::CANOPEN::SyncOutcome outcome, uint64_t nowUs) noexcept;

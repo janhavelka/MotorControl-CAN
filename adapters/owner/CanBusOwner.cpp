@@ -724,11 +724,12 @@ void CanBusOwner::expireHandoffs(uint64_t now) noexcept {
     // A pending recovery is retiring every handoff already, so none is reported then.
     if (!txLifetimeUs_ || (recoveryOccupied_ && !recoveryTerminal_))
         return;
-    ExternalTx* handoffs[C::SdoClient::CHANNELS + 2];
+    ExternalTx* handoffs[C::SdoClient::CHANNELS + 3];
     for (unsigned c = 0; c < C::SdoClient::CHANNELS; ++c)
         handoffs[c] = &external_[c];
     handoffs[C::SdoClient::CHANNELS] = &nmtExternal_;
     handoffs[C::SdoClient::CHANNELS + 1] = &syncExternal_;
+    handoffs[C::SdoClient::CHANNELS + 2] = &rpdoExternal_;
     for (ExternalTx* tx : handoffs) {
         if (!tx->pending || tx->rejected || tx->expired)
             continue;
@@ -737,6 +738,7 @@ void CanBusOwner::expireHandoffs(uint64_t now) noexcept {
         uint64_t start = tx->handoffUs;
         if (tx->id.kind == TransportTxId::Kind::SDO ? !services_.txStart(tx->id.sdo, start)
             : tx->id.kind == TransportTxId::Kind::NMT ? !services_.nmtTxStart(tx->id.nmt, start)
+            : tx->id.kind == TransportTxId::Kind::RPDO ? false // Its lifetime runs from the handoff.
                                                       : syncHeld_)
             continue;
         if (now < start || now - start < txLifetimeUs_)
@@ -944,11 +946,12 @@ bool CanBusOwner::service(uint64_t now, const ServiceBudget& budget) noexcept {
                 break;
             if (report.controllerEpoch != controllerEpoch_ ||
                 (report.id.kind != TransportTxId::Kind::SDO && report.id.kind != TransportTxId::Kind::NMT &&
-                 report.id.kind != TransportTxId::Kind::SYNC) ||
+                 report.id.kind != TransportTxId::Kind::SYNC && report.id.kind != TransportTxId::Kind::RPDO) ||
                 (report.id.kind == TransportTxId::Kind::SDO &&
                  report.id.sdo.request.channel >= C::SdoClient::CHANNELS))
                 continue;
             ExternalTx& tx = report.id.kind == TransportTxId::Kind::SYNC ? syncExternal_
+                : report.id.kind == TransportTxId::Kind::RPDO ? rpdoExternal_
                 : report.id.kind == TransportTxId::Kind::NMT ? nmtExternal_
                 : external_[report.id.sdo.request.channel];
             if (!tx.pending || !sameTransportTxId(tx.id, report.id))
@@ -974,7 +977,16 @@ bool CanBusOwner::service(uint64_t now, const ServiceBudget& budget) noexcept {
             tx = ExternalTx(); // A matching final report proves this exact local frame is retired.
             if (report.id.kind == TransportTxId::Kind::SDO)
                 services_.noteTxRetired(report.id.sdo);
-            if (report.id.kind == TransportTxId::Kind::SYNC) {
+            if (report.id.kind == TransportTxId::Kind::RPDO) {
+                if (validRpdo(report.id.rpdo) && !rpdoTerminal_) {
+                    rpdo_.transmissionConfirmed = report.transmitted;
+                    rpdo_.transmissionPossible = !report.provedUnsent;
+                    finishRpdo(report.transmitted ? RpdoOutcome::LOCAL_TX
+                               : report.provedUnsent ? RpdoOutcome::REFUSED
+                                                     : RpdoOutcome::TRANSPORT_ERROR,
+                               now);
+                }
+            } else if (report.id.kind == TransportTxId::Kind::SYNC) {
                 if (validSync(report.id.sync) && !syncTerminal_) {
                     if (report.transmitted) {
                         sync_.service.transmissionPossible = true;
@@ -1077,6 +1089,11 @@ bool CanBusOwner::service(uint64_t now, const ServiceBudget& budget) noexcept {
         settleExternal(now, budget.events != 0);
     }
     if (sent < tx && transmitSync(now)) {
+        ++sent;
+        settleExternal(now, budget.events != 0);
+    }
+    expireRpdo(now);
+    if (sent < tx && transmitRpdo(now)) {
         ++sent;
         settleExternal(now, budget.events != 0);
     }
@@ -1192,6 +1209,7 @@ bool CanBusOwner::nmtBlocks(const Binding& binding) const noexcept {
 }
 bool CanBusOwner::canTransmit(TransportTxId id, uint64_t now) const noexcept {
     return id.kind == TransportTxId::Kind::SYNC ? canTransmitSync(id.sync, now) :
+        id.kind == TransportTxId::Kind::RPDO ? canTransmitRpdo(id.rpdo, now) :
         id.kind == TransportTxId::Kind::NMT ? services_.canTransmitNmt(id.nmt, now) :
         id.kind == TransportTxId::Kind::SDO && services_.canTransmit(id.sdo, now);
 }
@@ -1213,6 +1231,8 @@ void CanBusOwner::settleExternal(uint64_t now, bool allowCallback) noexcept {
         settle(tx, now, allowCallback);
     settle(nmtExternal_, now, allowCallback);
     settle(syncExternal_, now, allowCallback);
+    expireRpdo(now); // A handed-off frame whose route changed ends as possibly sent before it is retired.
+    settle(rpdoExternal_, now, allowCallback);
 }
 bool CanBusOwner::validSync(SyncRequestId id) const noexcept {
     return syncOccupied_ && id.owner == this && id.generation &&
@@ -1389,6 +1409,107 @@ bool CanBusOwner::observeSync(const ReceivedFrame& frame, uint64_t now) noexcept
     syncArmed_ = false;
     syncDisarmOutcome_ = C::SyncOutcome::PRODUCER_CONFLICT;
     finishSync(C::SyncOutcome::PRODUCER_CONFLICT, now);
+    return true;
+}
+// Prompt 61, decision 7: one host RPDO frame, owner-scheduled like SYNC, never repeated.
+bool CanBusOwner::validRpdo(RpdoRequestId id) const noexcept {
+    return rpdoOccupied_ && id.owner == this && id.generation && id.generation == rpdo_.id.generation;
+}
+bool CanBusOwner::rpdoRouteCurrent() const noexcept {
+    for (unsigned i = 0; i < C::SdoClient::CHANNELS; ++i) {
+        const auto* route = services_.channel(uint8_t(i));
+        const auto* node = services_.node(uint8_t(i));
+        if (route && node && MotorControlCAN::sameBinding(route->binding, rpdo_.work.binding))
+            return !node->exhausted && node->route.generation == rpdo_.work.nodeGeneration;
+    }
+    return false;
+}
+void CanBusOwner::finishRpdo(RpdoOutcome outcome, uint64_t now) noexcept {
+    if (!rpdoOccupied_ || rpdoTerminal_)
+        return;
+    rpdo_.outcome = outcome;
+    rpdo_.completedUs = now;
+    rpdoTerminal_ = true;
+}
+void CanBusOwner::expireRpdo(uint64_t now) noexcept {
+    if (!rpdoOccupied_ || rpdoTerminal_)
+        return;
+    if (inhibited_ || !rpdoRouteCurrent())
+        finishRpdo(RpdoOutcome::INVALIDATED, now); // Possibly sent only if it was handed off.
+    else if (!rpdoHanded_ && now >= rpdo_.work.expiresUs)
+        finishRpdo(RpdoOutcome::MISSED_DEADLINE, now);
+}
+bool CanBusOwner::canTransmitRpdo(RpdoRequestId id, uint64_t now) const noexcept {
+    return validRpdo(id) && !rpdoTerminal_ && !inhibited_ && now >= lastUs_ &&
+           (rpdoHanded_ || now < rpdo_.work.expiresUs) && rpdoRouteCurrent();
+}
+BusAdmission CanBusOwner::admitRpdo(const RpdoWork& work, uint64_t now, RpdoRequestId& output) noexcept {
+    if (entered_ || now < lastUs_ || now >= work.expiresUs || !MotorControlCAN::validateFrame(work.frame) ||
+        work.frame.extended || work.frame.rtr || work.frame.fd || !work.frame.dlc || work.frame.dlc > 8 ||
+        work.frame.id > 0x7ff || !work.nodeGeneration || rpdoGeneration_ == UINT32_MAX)
+        return BusAdmission::INVALID;
+    if (inhibited_ || rpdoExternal_.pending || rpdoExternal_.blocked)
+        return BusAdmission::INHIBITED;
+    if (rpdoOccupied_)
+        return BusAdmission::RESULTS_FULL;
+    RpdoTerminal next;
+    next.id.owner = this;
+    next.id.generation = ++rpdoGeneration_;
+    next.work = work;
+    next.admittedUs = now;
+    rpdo_ = next;
+    rpdoOccupied_ = true;
+    rpdoTerminal_ = rpdoHanded_ = false;
+    if (!rpdoRouteCurrent()) {
+        rpdoOccupied_ = false; // Nothing admitted for a route that is not current.
+        return BusAdmission::INVALID;
+    }
+    output = rpdo_.id;
+    return BusAdmission::ACCEPTED;
+}
+bool CanBusOwner::transmitRpdo(uint64_t now) noexcept {
+    if (!canTransmitRpdo(rpdo_.id, now) || rpdoHanded_ || !syncTxPriorityReady() || rpdoExternal_.pending ||
+        rpdoExternal_.blocked || !transport_.transmit)
+        return false;
+    rpdoHanded_ = true;
+    rpdo_.handoffUs = now;
+    rpdo_.transmissionPossible = true;
+    rpdoExternal_ = ExternalTx();
+    rpdoExternal_.pending = true;
+    rpdoExternal_.epoch = controllerEpoch_;
+    rpdoExternal_.handoffUs = now;
+    rpdoExternal_.id = TransportTxId::fromRpdo(rpdo_.id);
+    const bool accepted = transport_.transmit(transport_.context, rpdo_.work.frame, rpdoExternal_.id, controllerEpoch_);
+    rpdoExternal_.rejected = !accepted;
+    if (!accepted) {
+        detail::add(stats_.txRejected);
+        rpdo_.transmissionPossible = false;
+        finishRpdo(RpdoOutcome::REFUSED, now);
+    }
+    Diagnostic diagnostic;
+    diagnostic.kind = DiagnosticKind::TX;
+    diagnostic.frame = rpdo_.work.frame;
+    diagnostic.txId = rpdoExternal_.id;
+    diagnostic.accepted = accepted;
+    diagnostic.processedUs = now;
+    diagnostic.controllerEpoch = controllerEpoch_;
+    trace(diagnostic);
+    return true;
+}
+bool CanBusOwner::cancelRpdo(RpdoRequestId id, uint64_t now) noexcept {
+    if (entered_ || now < lastUs_ || !validRpdo(id) || rpdoTerminal_ || rpdoHanded_)
+        return false;
+    lastUs_ = now;
+    finishRpdo(RpdoOutcome::CANCELLED, now);
+    return true;
+}
+const RpdoTerminal* CanBusOwner::rpdoResult(RpdoRequestId id) const noexcept {
+    return validRpdo(id) && rpdoTerminal_ ? &rpdo_ : nullptr;
+}
+bool CanBusOwner::releaseRpdo(RpdoRequestId id) noexcept {
+    if (entered_ || !rpdoResult(id))
+        return false;
+    rpdoOccupied_ = false;
     return true;
 }
 bool CanBusOwner::cancelSync(SyncRequestId id, uint64_t now) noexcept {
@@ -1628,6 +1749,7 @@ void CanBusOwner::closeRecovery(RecoveryOutcome outcome, uint64_t now) noexcept 
         }
         nmtExternal_ = ExternalTx();
         syncExternal_ = ExternalTx();
+        rpdoExternal_ = ExternalTx();
         services_.reportController(C::ControllerState::AVAILABLE, now);
         inhibited_ = false;
         retiredThisTurn_ = true;

@@ -1009,7 +1009,8 @@
         "advancePdoConfiguration": 4,
         "getTpdo1Configuration": 2,
         "prepareRpdoConfiguration": 1,
-        "getRpdoConfiguration": 1
+        "getRpdoConfiguration": 1,
+        "prepareRpdoControlword": 1
       },
       "implementation": [
         "src/profiles/lichuan_c/PdoConfiguration.cpp",

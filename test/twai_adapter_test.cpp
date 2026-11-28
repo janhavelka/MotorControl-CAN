@@ -661,6 +661,55 @@ void recoveryReopensAtTheSelectedBitrate() {
     CHECK(r.owner.releaseRecovery(recovery));
     CHECK(r.adapter.selectRecoveryBitrate(250000)); // Idle again.
 }
+// Prompt 61, decision 7: one host RPDO frame through the owner and the TWAI adapter. Invalid frames and a stale
+// node epoch are refused before anything is admitted; the exact frame leaves once, its report closes LOCAL_TX
+// (controller evidence only), a second admission waits for release, and a node epoch change withdraws an
+// unsent frame without TX. Nothing is repeated.
+void rpdoOneShotFrame() {
+    Rig r;
+    O::RpdoWork work;
+    work.binding = route(1).binding;
+    uint32_t sessions = 0;
+    CHECK(r.owner.nodeEpochs(work.binding, work.nodeGeneration, sessions));
+    work.frame.id = 0x501;
+    work.frame.dlc = work.frame.payloadLength = 2;
+    work.frame.data[0] = 0x0b; // 000B, the trial's word, little-endian.
+    work.frame.data[1] = 0x00;
+    work.expiresUs = 1000;
+    O::RpdoRequestId id;
+    O::RpdoWork bad = work;
+    bad.frame.extended = true;
+    CHECK(r.owner.admitRpdo(bad, 1, id) == O::BusAdmission::INVALID);
+    bad = work;
+    bad.nodeGeneration = work.nodeGeneration + 1;
+    CHECK(r.owner.admitRpdo(bad, 1, id) == O::BusAdmission::INVALID);
+    CHECK(r.owner.admitRpdo(work, 1, id) == O::BusAdmission::ACCEPTED);
+    O::RpdoRequestId second;
+    CHECK(r.owner.admitRpdo(work, 1, second) == O::BusAdmission::RESULTS_FULL);
+    const unsigned before = r.sdk.attempts;
+    r.turn(2);
+    CHECK(r.sdk.attempts == before + 1);
+    const M::Frame& sent = r.sdk.attempted[before];
+    CHECK(sent.id == 0x501 && sent.dlc == 2 && sent.data[0] == 0x0b && sent.data[1] == 0 && !sent.extended);
+    CHECK(!r.owner.rpdoResult(id) && !r.owner.cancelRpdo(id, 3)); // Handed off: no local cancel.
+    r.sdk.complete(true);
+    r.turn(3);
+    const O::RpdoTerminal* done = r.owner.rpdoResult(id);
+    CHECK(done && done->outcome == O::RpdoOutcome::LOCAL_TX && done->transmissionConfirmed);
+    for (uint64_t t = 4; t < 10; ++t)
+        r.turn(t);
+    CHECK(r.sdk.attempts == before + 1); // Never repeated.
+    CHECK(r.owner.releaseRpdo(id));
+    // A node epoch change before handoff withdraws the frame unsent.
+    r.sdk.immediate = false;
+    CHECK(r.owner.admitRpdo(work, 10, id) == O::BusAdmission::ACCEPTED);
+    O::RecoveryId recovery;
+    CHECK(r.owner.recover(10, 200, recovery)); // Invalidates every node epoch first.
+    r.turn(11, budget(0, 0, 0, 0, 1));
+    done = r.owner.rpdoResult(id);
+    CHECK(done && done->outcome == O::RpdoOutcome::INVALIDATED && !done->transmissionPossible);
+    CHECK(r.sdk.attempts == before + 1);
+}
 void frameShapesAndBoundedReceive() {
     Rig r;
     O::Transport t = r.adapter.transport();
@@ -2146,6 +2195,7 @@ int main() {
     activeAndQueuedRetirement();
     faultsRecoveryAndFailureOwnership();
     recoveryReopensAtTheSelectedBitrate();
+    rpdoOneShotFrame();
     frameShapesAndBoundedReceive();
     unreadBootupPreventsAnOldHandoffFromTransmitting();
     rawErrorsRemainDiagnosticAndSaturate();

@@ -206,6 +206,39 @@ struct SyncObservation {
     MotorControlCAN::CANOPEN::ObservationTime time; ///< Exact, bounded or unknown receive time.
     uint32_t controllerEpoch = 0; ///< Local ingress epoch, not sender identity.
 };
+/** Exact owner identity of one host RPDO frame (prompt 61, decision 7). */
+struct RpdoRequestId {
+    const CanBusOwner* owner = nullptr; ///< Stationary owner, borrowed for its lifetime.
+    uint32_t generation = 0;            ///< Nonzero nonwrapping serial.
+};
+/** One host RPDO frame: transmitted at most once, never repeated, never periodic. */
+struct RpdoWork {
+    Binding binding; ///< The configured SDO channel binding of the drive the RPDO addresses.
+    /** That node's epoch at admission; any change (boot-up, recovery, rebinding) withdraws the frame. */
+    MotorControlCAN::Generation nodeGeneration = 0;
+    Frame frame;          ///< Standard data frame: 11-bit identifier, no RTR or FD, length 1..8.
+    uint64_t expiresUs = 0; ///< Exclusive cutoff of the handoff.
+};
+/** Local result of one RPDO frame; never drive acceptance, a state change or motion. */
+enum class RpdoOutcome : uint8_t {
+    LOCAL_TX,        ///< The controller reported the frame transmitted: local evidence only.
+    REFUSED,         ///< Proved unsent.
+    TRANSPORT_ERROR, ///< The transport refused or lost it; it may have been sent.
+    MISSED_DEADLINE, ///< Not handed off before its cutoff; never sent.
+    INVALIDATED,     ///< The node epoch, binding or controller changed; possibly sent if handed off.
+    CANCELLED        ///< Local cancellation won before handoff; never sent.
+};
+/** First immutable local terminal of one RPDO frame. */
+struct RpdoTerminal {
+    RpdoRequestId id;  ///< Exact admission.
+    RpdoWork work;     ///< Owned request.
+    RpdoOutcome outcome = RpdoOutcome::REFUSED; ///< Local result.
+    bool transmissionPossible = false;  ///< The frame was handed to the transport.
+    bool transmissionConfirmed = false; ///< The controller reported it transmitted.
+    uint64_t admittedUs = 0;  ///< Supplied admission time.
+    uint64_t handoffUs = 0;   ///< Handoff time when transmissionPossible.
+    uint64_t completedUs = 0; ///< Terminal time.
+};
 /** Exact application transport identity; the selected payload alone is meaningful.
  * SDO frame IDs and NMT/SYNC admission IDs are local correlation, absent from CAN.
  */
@@ -214,12 +247,21 @@ struct TransportTxId {
     enum class Kind : uint8_t {
         SDO, ///< SDO admission plus exact frame number.
         NMT, ///< One-shot explicit NMT manager admission.
-        SYNC ///< Explicit unconfirmed SYNC production.
+        SYNC, ///< Explicit unconfirmed SYNC production.
+        RPDO  ///< One-shot host RPDO frame (prompt 61).
     };
     Kind kind = Kind::SDO; ///< Selects sdo, nmt or sync.
     SyncRequestId sync; ///< Exact owner SYNC handoff when kind is SYNC.
     MotorControlCAN::CANOPEN::SdoTxId sdo; ///< Exact SDO admission/frame when kind is SDO.
     MotorControlCAN::CANOPEN::NmtRequestId nmt; ///< One-shot NMT handoff when kind is NMT.
+    RpdoRequestId rpdo; ///< One-shot RPDO handoff when kind is RPDO.
+    /** @param id Exact RPDO handoff. @return Explicit tagged identity. */
+    static TransportTxId fromRpdo(RpdoRequestId id) noexcept {
+        TransportTxId result;
+        result.kind = Kind::RPDO;
+        result.rpdo = id;
+        return result;
+    }
     /** @param id Exact SYNC handoff. @return Explicit tagged identity. */
     static TransportTxId fromSync(SyncRequestId id) noexcept {
         TransportTxId result;
@@ -247,6 +289,8 @@ inline bool sameTransportTxId(TransportTxId a, TransportTxId b) noexcept {
         ? a.sync.owner == b.sync.owner && a.sync.generation == b.sync.generation
         : a.kind == TransportTxId::Kind::NMT
         ? a.nmt.owner == b.nmt.owner && a.nmt.generation == b.nmt.generation
+        : a.kind == TransportTxId::Kind::RPDO
+        ? a.rpdo.owner == b.rpdo.owner && a.rpdo.generation == b.rpdo.generation
         : a.sdo.request.owner == b.sdo.request.owner &&
           a.sdo.request.channel == b.sdo.request.channel &&
           a.sdo.request.generation == b.sdo.request.generation && a.sdo.frame == b.sdo.frame);

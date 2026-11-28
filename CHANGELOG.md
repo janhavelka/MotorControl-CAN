@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Host RPDO send slice b5, part (prompt 61, stage (b), 2026-11-28)
+
+- **Added (owner, adapters):** a one-shot RPDO transmission kind (`TransportTxId::Kind::RPDO`, `RpdoWork`,
+  `RpdoTerminal`; `CanBusOwner::admitRpdo`, `cancelRpdo`, `rpdoResult`, `releaseRpdo`, `canTransmitRpdo`). It is
+  handed to the transport at most once after urgent SDO work and never repeated or produced periodically. It is
+  withdrawn unsent on a node epoch, binding or controller change or its cutoff, and retired as possibly sent once
+  handed off. It uses the TX lifetime, report and recovery paths of the other kinds; the TWAI adapter admits it.
+  `LOCAL_TX` is controller evidence only.
+- **Added (API):** `LICHUAN_C::prepareRpdoControlword` builds the one frame (stored COB-ID, length 2, the word
+  little-endian). It needs a confirmed controlword-only RPDO readback on the current binding and node epoch, and
+  only `0006` or `000B` (`RpdoControlword`). `000B` by RPDO is the trial's word; on any problem the application
+  uses the urgent SDO quick stop.
+- **Not yet:** the console commands `rpdo configure` and `rpdo send` (slice b5 remainder).
+
 ### RPDO configuration slice b4 (prompt 61, stage (b), 2026-11-28)
 
 - **Added (API):** `LICHUAN_C::prepareRpdoConfiguration`, `getRpdoConfiguration` and RPDO overloads of

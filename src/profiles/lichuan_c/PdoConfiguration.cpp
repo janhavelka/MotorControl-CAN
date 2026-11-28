@@ -801,5 +801,27 @@ Status getRpdoConfiguration(const RpdoConfigurationContext& c, const AxisReserva
     output = result;
     return Ok();
 }
+Status prepareRpdoControlword(Frame& output, const RpdoConfigurationContext& c, const AxisReservation& live,
+                              const Binding& binding, uint64_t now, RpdoControlword word) noexcept {
+    if (overlaps(&output, sizeof output, &c, sizeof c) || overlaps(&output, sizeof output, &live, sizeof live) ||
+        overlaps(&output, sizeof output, &binding, sizeof binding))
+        return error(ReadError::OVERLAP, "RPDO frame overlaps input");
+    if (word != RpdoControlword::SHUTDOWN && word != RpdoControlword::QUICK_STOP)
+        return error(ReadError::VALUE, "RPDO carries only 0006 or 000B here");
+    RpdoConfigurationResult stored;
+    const Status confirmed = getRpdoConfiguration(c, live, binding, now, stored);
+    if (!confirmed)
+        return confirmed;
+    if (!stored.controlwordOnly || stored.cobId > 0x7ff)
+        return error(ReadError::STATE, "RPDO send needs a confirmed controlword-only map");
+    Frame f;
+    f.id = stored.cobId;
+    f.dlc = 2;
+    f.payloadLength = 2;
+    f.data[0] = uint8_t(uint16_t(word));
+    f.data[1] = uint8_t(uint16_t(word) >> 8);
+    output = f;
+    return Ok();
+}
 } // namespace LICHUAN_C
 } // namespace MotorControlCAN

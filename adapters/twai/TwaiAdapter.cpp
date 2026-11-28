@@ -70,7 +70,8 @@ bool TwaiAdapter::enqueue(const MotorControlCAN::Frame& frame, TransportTxId id,
                           uint32_t epoch) noexcept {
     if (!initialized_ || diagnostics_.inhibited || epoch != epoch_ || serial_ == UINT32_MAX ||
         !MotorControlCAN::validateFrame(frame) ||
-        (id.kind == TransportTxId::Kind::SYNC && !id.sync.owner))
+        (id.kind == TransportTxId::Kind::SYNC && !id.sync.owner) ||
+        (id.kind == TransportTxId::Kind::RPDO && !id.rpdo.owner))
         return false;
     for (const auto& slot : slots_)
         if (slot.state != State::FREE && sameTransportTxId(slot.report.id, id))
@@ -171,6 +172,8 @@ void TwaiAdapter::promote(CanBusOwner& owner, uint64_t now) noexcept {
     const TransportTxId id = next->report.id;
     const bool eligible = id.kind == TransportTxId::Kind::SYNC
         ? owner.canTransmitSync(id.sync, now)
+        : id.kind == TransportTxId::Kind::RPDO
+        ? owner.canTransmitRpdo(id.rpdo, now)
         : id.kind == TransportTxId::Kind::NMT
         ? services_.canTransmitNmt(id.nmt, now)
         : id.kind == TransportTxId::Kind::SDO && services_.canTransmit(id.sdo, now);

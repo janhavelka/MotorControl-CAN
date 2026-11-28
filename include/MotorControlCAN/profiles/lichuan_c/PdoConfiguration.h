@@ -451,5 +451,24 @@ Status advancePdoConfiguration(RpdoConfigurationContext& context, ReadOutcome re
  */
 Status getRpdoConfiguration(const RpdoConfigurationContext& context, const AxisReservation& live,
                             const Binding& current, uint64_t nowUs, RpdoConfigurationResult& output) noexcept;
+/** The controlwords an RPDO may carry in this prompt (prompt 61, decision 7); no motion word. */
+enum class RpdoControlword : uint16_t {
+    SHUTDOWN = 0x0006,  ///< 0006.
+    QUICK_STOP = 0x000B ///< 000B, the trial's word. On any problem the application uses the urgent SDO quick stop.
+};
+/** Build the one controlword frame for a host RPDO send (CanBusOwner::admitRpdo), without I/O.
+ * Refused before any TX unless context is a complete matching readback of a controlword-only map on the
+ * current binding and node epoch: an unconfirmed, failed or other map (the drive's own RPDO1 maps 6040, 6060,
+ * 6098 and 607A and is never sent here), a stale epoch and any word but 0006 or 000B are refused. A transmitted
+ * frame is controller evidence only, never drive acceptance or a state change.
+ * @param[out] output Standard data frame: the stored COB-ID, length 2, the word little-endian; unchanged on refusal.
+ * @param[in] context The RPDO configuration, SUCCEEDED. @param[in] live Actual reservation.
+ * @param[in] current Actual next-epoch binding. @param[in] nowUs Supplied time.
+ * @param[in] word The controlword.
+ * @return OK; INVALID_CONFIG with ReadError::VALUE for another word, STATE for an unconfirmed or other map,
+ * TARGET for another binding or reservation, OVERLAP.
+ */
+Status prepareRpdoControlword(Frame& output, const RpdoConfigurationContext& context, const AxisReservation& live,
+                              const Binding& current, uint64_t nowUs, RpdoControlword word) noexcept;
 } // namespace LICHUAN_C
 } // namespace MotorControlCAN
