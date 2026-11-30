@@ -304,6 +304,12 @@ M::Status ProbeCommissioning::request(CommissioningKind requested, uint64_t now,
     if (requested != CommissioningKind::PERSISTENCE && !configurationEligible(now))
         return M::Status(M::Err::UNSUPPORTED, static_cast<int32_t>(M::ReadError::TARGET),
                          "ordinary node premises for later configuration migration required");
+    // Fix round f2 (F-H1): a factory restore may rewrite the loop selector, subdivision and current at once, so
+    // it goes only to a drive whose prepared 2100 report is released (the configuration evidence report's S5),
+    // as the bench route's `Tf`. The library itself refuses only running, alarm and undocumented bits.
+    if (requested == CommissioningKind::PERSISTENCE && persistence_.kind == L::PersistenceKind::FACTORY_RESTORE &&
+        !(persistence_.before.monitors.monitor & L::MONITOR_RELEASED))
+        return refused(M::ReadError::STATE, "factory restore refused unless 2100 reports released");
     const uint8_t producer = held->producer;
     if (session_.beginOperation(cutoff, now) != operation())
         return refused(M::ReadError::STATE, "session cannot begin the exact prepared operation");

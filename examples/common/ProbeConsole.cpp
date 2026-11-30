@@ -147,8 +147,9 @@ const ConsoleCommand commands[] = {
      "ProbeCommissioning::startRpdo/prepareRpdoConfiguration/sendRpdo/prepareRpdoControlword/CanBusOwner::admitRpdo",
      "Pre-operational, four review records; send needs a confirmed controlword-only readback", E::DEVICE_SETTING,
      C::ASYNCHRONOUS,
-     "One RPDO map [6040:00] and COB-ID with full readback, nothing saved; one 0006 or 000B frame, never repeated. "
-     "A transmission is not drive acceptance; on any problem use the SDO quick stop.",
+     "[6040:00] RPDO map and COB-ID, read back, unsaved; one 0006 or 000B frame, never resent. "
+     "0006 (CiA 402) disables, not a stop; reaction unmeasured. "
+     "Not drive acceptance; on a problem use SDO quick stop.",
      nullptr, 61},
     {"bitrate", "bitrate reopen 125000|250000|500000|1000000",
      "ConsoleBitrateSource/TwaiAdapter::selectRecoveryBitrate/CanBusOwner::recover",
@@ -3023,8 +3024,11 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
                     plan.reads.queueTimeoutUs = plan.reads.responseTimeoutUs = 100000;
                 plan.write.queueTimeoutUs = plan.write.responseTimeoutUs = 100000;
                 plan.maximumAgeUs = cutoff - now; // The command's own window, console policy.
-                plan.attemptOrdinal = ++persistenceAttempts_[node];
+                // Counted once admitted (fix round f2, O-L6): a command refused before any read keeps the count.
+                plan.attemptOrdinal = persistenceAttempts_[node] + 1;
                 status = commissioning_->startPersistence(plan, now, cutoff);
+                if (status)
+                    persistenceAttempts_[node] = plan.attemptOrdinal;
             } else if (!c || c->kind != expected) {
                 reject("wrong_armed_persistence_intent");
                 return;

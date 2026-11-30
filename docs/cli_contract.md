@@ -306,8 +306,13 @@ through `ProbeCommissioning::startPersistence`: fresh identity, STATUS/MONITORS 
 A save is admitted with every review guard off and the result names them; a
 restore keeps its backup guard and is refused before any read, unless the explicit
 `without-backup` clears it, which the terminal records in `guards_off` (31: every
-guard off); the option is refused for an armed context. A failed read or
-preparation is the terminal `PERSISTENCE_PREPARATION_FAILED`, nothing written. `pdo apply map3-to-map2 [TIMEOUT_MS]` or `pdo apply timer 0|100
+guard off); the option is refused for an armed context. A factory restore, armed or
+self-prepared, is refused before any download unless the context's MONITORS read
+reports 2100 released (`STATE`, "factory restore refused unless 2100 reports
+released"; fix round f2, the evidence report's S5 condition). A failed read or
+preparation is the terminal `PERSISTENCE_PREPARATION_FAILED`, nothing written. The
+per-node persistence counter (`ProbeConsole::persistenceAttempts`) counts only
+admitted commands: one refused before its first read or request keeps the count. `pdo apply map3-to-map2 [TIMEOUT_MS]` or `pdo apply timer 0|100
 [TIMEOUT_MS]` consume only the corresponding exact TPDO1 preparation, not a map
 editor. `pdo SLOT` remains cached inspection. All three require an attached
 `ProbeCommissioning` sharing the actual axis/session/current target and the exact
@@ -315,7 +320,9 @@ owner handoff guard. One armed native plan does not authorize a different route,
 value, time, reservation, fixture or persistence intent.
 
 Prompt 61 host bitrate: `bitrate reopen 125000|250000|500000|1000000` reopens this host's controller
-through the attached `ConsoleBitrateSource` and the owner's `recover`. That is a new transport epoch:
+through the attached `ConsoleBitrateSource` and the owner's `recover`. The host interface's bitrate fact
+changes only after the controller restarted at the new rate (`TwaiAdapter::startedEpoch`); a failed reopen
+leaves the old fact. That is a new transport epoch:
 reservations, node freshness and bound records from the old one stop matching, so the operator rebinds and
 reads identity again. It is refused before any selection or open for 50000 (`bitrate_50k_has_no_dip_setting`),
 for any other value, while any operation is retained, or without a source. The terminal is the recovery's
@@ -327,7 +334,7 @@ Prompt 61 RPDO setting and host RPDO send, through `ProbeCommissioning`:
 | Command | API | Contract |
 | --- | --- | --- |
 | `rpdo configure 1..4 cobid=ID event=RAW fixture=R firmware=R procedure=R authorization=R [TIMEOUT_MS]` | `startRpdo`, `prepareRpdoConfiguration` | Every field is named, or the line is refused before any TX: the four review records nonzero, `cobid` decimal or `0x` hex, `event` the raw 14xx:05 value (unit unknown). The map is fixed to `[6040:00]` U16 and the type to 255. The library refuses the request before TX if the node is not Pre-operational, if the identifier lies outside the CiA 301 RPDO function ranges 0x201..0x27F, 0x301..0x37F, 0x401..0x47F and 0x501..0x57F, or if it is already declared: every node's SDO, EMCY and heartbeat, NMT, SYNC, the known PDO routes, the EDS default TPDO identifiers and the other RPDO identifiers. More declared identifiers than the collision check holds refuse the line; none is dropped. Then the seven writes in the measured TPDO1 order and the five readbacks; the helper grants each transfer once. `RPDO_READBACK_MATCHED` means stored; nothing is saved. |
-| `rpdo send 1..4 0006\|000B [TIMEOUT_MS]` | `sendRpdo`, `prepareRpdoControlword`, `CanBusOwner::admitRpdo` | One frame on the stored COB-ID, length 2, the word little-endian. It is refused before TX unless the held setting of that number was confirmed controlword-only by readback on this binding and node epoch and its reservation is still current, so a boot-up after `rpdo configure` refuses it; the drive's own RPDO1 motion map is never used. The owner admits only an RPDO-range identifier with a matching length; until the SDK submission a boot-up or the cutoff withdraws the frame unsent. `LOCAL_TX_NOT_DRIVE_ACCEPTANCE` is controller evidence only, never drive acceptance. The frame is never repeated. `000B` is the trial's word; on any problem use the urgent SDO quick stop. |
+| `rpdo send 1..4 0006\|000B [TIMEOUT_MS]` | `sendRpdo`, `prepareRpdoControlword`, `CanBusOwner::admitRpdo` | One frame on the stored COB-ID, length 2, the word little-endian. It is refused before TX unless the held setting of that number was confirmed controlword-only by readback on this binding and node epoch and its reservation is still current, so a boot-up after `rpdo configure` refuses it; the drive's own RPDO1 motion map is never used. The owner admits only an RPDO-range identifier with a matching length; until the SDK submission a boot-up or the cutoff withdraws the frame unsent. `LOCAL_TX_NOT_DRIVE_ACCEPTANCE` is controller evidence only, never drive acceptance. The frame is never repeated. `000B` is the trial's word; `0006`, by its generic CiA 402 meaning, disables (Shutdown) and is not a stop, and the drive's reaction is unmeasured. On any problem use the urgent SDO quick stop. |
 
 Prompt 61 node setting, prepared by the console itself through `ProbeCommissioning`:
 

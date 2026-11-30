@@ -340,7 +340,8 @@ class ProbeConsole {
     ProbeSettings* settings_ = nullptr;
     ProbeCommissioning* commissioning_ = nullptr;
     /** Save and restore commands this object admitted, per server node 1..127 (prompt 61): the cumulative
-     * attempt number of a self-prepared command. The library keeps no count. */
+     * attempt number of a self-prepared command. A command refused before its first read or request is not
+     * counted; one admitted and later refused or failed is. The library keeps no count. */
     uint32_t persistenceAttempts_[128] = {};
     uint8_t persistenceCap_ = 0; ///< Optional per-node cap on those commands; 0 is off (setPersistenceCap).
     ConsoleBusSource bus_;

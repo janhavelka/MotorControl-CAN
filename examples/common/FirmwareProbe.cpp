@@ -214,6 +214,7 @@ bool FirmwareProbe::service() noexcept {
             phases += timed && platform_.cycles(mark[2]);
             lastUs_ = now;
             transport_.promote(owner_, now);
+            publishSelectedBitrate();
             phases += timed && platform_.cycles(mark[3]);
             if (!evidence_.service(now))
                 failure = FirmwareFailure::EVIDENCE;
@@ -257,12 +258,21 @@ bool FirmwareProbe::selectBitrate(uint32_t bitrate, uint32_t& previous) noexcept
     if (!running_ || !transport_.selectRecoveryBitrate(bitrate))
         return false;
     config_.controller.bitrate = bitrate;
-    HostInterfaceFacts facts = app_.hostInterfaceFacts();
-    facts.bitrateKnown = true;
-    facts.bitrateBitsPerSecond = bitrate;
-    app_.setHostInterfaceFacts(facts);
+    // The facts change only when the controller runs at it (publishSelectedBitrate).
+    selectedBitrate_ = bitrate;
+    selectedEpoch_ = transport_.startedEpoch();
     previous = before;
     return true;
+}
+void FirmwareProbe::publishSelectedBitrate() noexcept {
+    const uint32_t epoch = transport_.startedEpoch();
+    if (!selectedBitrate_ || !epoch || epoch == selectedEpoch_)
+        return;
+    HostInterfaceFacts facts = app_.hostInterfaceFacts();
+    facts.bitrateKnown = true;
+    facts.bitrateBitsPerSecond = transport_.bitrate(); // The latest selection, which that start used.
+    app_.setHostInterfaceFacts(facts);
+    selectedBitrate_ = 0;
 }
 bool selectConsoleBitrate(void* firmware, uint32_t bitrate, uint32_t& previous) noexcept {
     return firmware && static_cast<FirmwareProbe*>(firmware)->selectBitrate(bitrate, previous);

@@ -532,6 +532,19 @@ void lostHeartbeatReplyRetainsOneAttempt() {
 void saveAndFactoryKeepDistinctLiteralAndKnowledge() {
     for (unsigned factory = 0; factory < 2; ++factory) {
         Rig rig;
+        if (factory) {
+            // Fix round f2 (F-H1): an armed restore prepared on the power-up report (2100=0001, not released) is
+            // refused before any write; prepared again on a released report it is requested.
+            L::PersistenceContext held;
+            rig.preparePersistence(held, true);
+            CHECK(rig.commissioning.armPersistence(held));
+            const unsigned before = rig.wire.sentCount;
+            const M::Status refusedRestore = rig.commissioning.requestPersistence(rig.now, DEADLINE);
+            CHECK(!refusedRestore && refusedRestore.detail == int32_t(M::ReadError::STATE) &&
+                  std::strcmp(refusedRestore.msg, "factory restore refused unless 2100 reports released") == 0);
+            CHECK(rig.drive.downloads == 0 && rig.wire.sentCount == before && rig.commissioning.release());
+            rig.drive.find(0x2100).raw = 0x0011; // Released.
+        }
         L::PersistenceContext prepared;
         rig.preparePersistence(prepared, factory != 0);
         const Saved<L::PersistenceContext> original(prepared);
@@ -968,15 +981,30 @@ void restoreBackupGuard() {
     {
         ConsoleFixture fixture;
         Rig& rig = fixture.rig;
+        const unsigned node = unsigned(rig.current.channel.binding.endpoint.address);
         fixture.command("@720 persistence restore factory settings");
         fixture.drain();
         fixture.record(720, "\"ok\":false");
         CHECK(rig.drive.uploads == 0 && rig.drive.downloads == 0 && rig.commissioning.kind() == E::CommissioningKind::NONE);
+        // Fix round f2 (O-L6): a command refused before any read is not counted against the per-node cap.
+        CHECK(fixture.console.persistenceAttempts(node) == 0);
+        // Fix round f2 (F-H1): on the power-up report (2100=0001, not released) the restore reads its prerequisites
+        // and ends before any write; admitted, it counts.
+        fixture.command("@723 persistence restore factory settings without-backup");
+        fixture.drain(2000);
+        fixture.record(723, "\"outcome\":\"PERSISTENCE_PREPARATION_FAILED\"", true);
+        CHECK(rig.drive.downloads == 0 && rig.drive.uploads > 0 && fixture.console.persistenceAttempts(node) == 1);
+        CHECK(!rig.commissioning.preparationStatus() &&
+              std::strcmp(rig.commissioning.preparationStatus().msg,
+                          "factory restore refused unless 2100 reports released") == 0);
+        CHECK(rig.commissioning.release());
+        rig.drive.find(0x2100).raw = 0x0011; // Released.
         // Prompt 57: without-backup clears the guard explicitly, and the result names it (31: every guard off).
         fixture.command("@721 persistence restore factory settings without-backup");
         fixture.drain(2000);
         fixture.record(721, "\"outcome\":\"ACKNOWLEDGED\"", true);
         fixture.record(721, "\"guards_off\":31", true);
+        CHECK(fixture.console.persistenceAttempts(node) == 2);
         CHECK(rig.drive.find(0x2300).raw == 1 && rig.drive.downloads == 1);
         CHECK(rig.commissioning.persistence()->kind == L::PersistenceKind::FACTORY_RESTORE &&
               rig.commissioning.persistence()->guardsOff == L::PERSISTENCE_GUARDS_ALL);
@@ -995,6 +1023,7 @@ void restoreBackupGuard() {
     }
     for (unsigned variant = 0; variant < 2; ++variant) {
         Rig rig;
+        rig.drive.find(0x2100).raw = 0x0011; // Released (fix round f2, F-H1).
         E::PersistencePlan plan;
         plan.review.target = rig.current;
         plan.review.kind = L::PersistenceKind::FACTORY_RESTORE;

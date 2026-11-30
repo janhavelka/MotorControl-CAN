@@ -121,7 +121,9 @@ class ProbeCommissioning {
     /** Start the armed distinct persistence intent; success never proves durability.
      * @param[in] nowUs As requestCommunication. @param[in] deadlineUs As requestCommunication.
      * @return Same atomic request contract. Factory restore's external backup/recommissioning
-     * review comes from its actual native preparation. One write only; no rearm/readback/restart.
+     * review comes from its actual native preparation. A factory restore whose prepared 2100 report
+     * (PersistenceContext::before.monitors) is not released is refused with ReadError::STATE before
+     * any write, also when startPersistence prepared it. One write only; no rearm/readback/restart.
      */
     MotorControlCAN::Status requestPersistence(uint64_t nowUs, uint64_t deadlineUs) noexcept;
     /** Prepare and start a save or a factory restore here, with no external arm (prompt 57). Only this

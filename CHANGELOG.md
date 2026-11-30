@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Fix round slice f2 (prompt 61, stage (c), 2026-11-30)
+
+- **Fixed (examples):** the console's `persistence restore` of the factory settings (armed or
+  self-prepared) is refused with `STATE` "factory restore refused unless 2100 reports released" before any
+  download unless the context's MONITORS read reports 2100 released, the evidence report's S5 condition
+  (F-H1).
+- **Fixed (examples):** the console's persistence counter counts only commands that were admitted; a command
+  refused before its first read or request keeps the count (O-L6).
+- **Added (adapter API):** `TwaiAdapter::startedEpoch()`, the transport epoch the controller runs at, 0 while
+  none runs. **Fixed (examples):** `FirmwareProbe::selectBitrate` no longer reports the selected bitrate as the
+  host interface fact; it is published only after a recovery restarted the controller at it (O-L7).
+- **Changed (examples):** the `rpdo` console text says that `0006` by its generic CiA 402 meaning disables and
+  is not a stop, and that the drive's reaction is unmeasured (F-L5).
+
 ### Fix round slice f1 (prompt 61, stage (c), 2026-11-30)
 
 - **Fixed (API):** `LICHUAN_C::prepareRpdoConfiguration` admits only identifiers in the CiA 301 RPDO function

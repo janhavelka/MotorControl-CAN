@@ -285,7 +285,10 @@ class FirmwareProbe {
     /** @return Controller transport for diagnostics and explicit checked shutdown. */
     TwaiAdapter& transport() noexcept { return transport_; }
     /** Select the bitrate the next owner recovery reopens the controller at (prompt 61): the adapter's
-     * selectRecoveryBitrate, after which the host interface facts name it. Nothing is opened here.
+     * selectRecoveryBitrate. Nothing is opened here, and the host interface facts keep naming the bitrate
+     * the controller runs at: service publishes the selected one only once a recovery has started the
+     * controller again (TwaiAdapter::startedEpoch changed). A failed or timed-out recovery publishes
+     * nothing (fix round f2, O-L7).
      * @param bitrate Nonzero bits/second, already checked against the host's supported set.
      * @param previous Set on success to the bitrate it replaced, for a caller that must undo it.
      * @return False while not running or for the adapter's refusal; nothing changes then. */
@@ -318,6 +321,7 @@ class FirmwareProbe {
     MotorControlCANOwner::Transport ownerTransport() noexcept;
     bool controlled() const noexcept { return config_.transceiver.silentLevel != SilentLevel::NONE; }
     bool requestSilent(bool silent) noexcept;
+    void publishSelectedBitrate() noexcept;
     bool invalidate() noexcept;
     bool retire() noexcept;
     MotorControlCAN::CANOPEN::SdoClient& services_;
@@ -332,6 +336,8 @@ class FirmwareProbe {
     DeviceEvidence evidence_;
     uint64_t lastUs_ = 0;
     uint64_t busReadUs_ = 0; // Time of the latest readBusCounters reading.
+    // selectBitrate's bitrate and the controller's started epoch when it was selected; 0 when none is pending.
+    uint32_t selectedBitrate_ = 0, selectedEpoch_ = 0;
     FirmwarePhaseTiming phase_; // Diagnostics only; see takePhaseTiming.
     bool callbacksValid_ = false, attempted_ = false, prepared_ = false, started_ = false;
     bool running_ = false, stopped_ = false, stopConfirmed_ = false, faultRetired_ = false;

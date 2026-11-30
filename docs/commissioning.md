@@ -516,8 +516,9 @@ What is implemented (host-tested, never run on a drive):
 - **Saves are counted per node, outside the library.** The S2 bench counts every `Ts` save and `Tf` restore
   admission per node with the optional settable cap `RouteCaps::persistencePerNode` (4 in `RouteCaps::campaign()`).
   `scripts/s2_bench.py` sums the saves and restores of every run from its ledger, and `--motion-caps` refuses a
-  fifth per node. The console counts its `persistence` commands per node with `ProbeConsole::setPersistenceCap`,
-  off by default. The cap is project policy against unknown flash endurance, never a manufacturer limit.
+  fifth per node. The console counts its admitted `persistence` commands per node with
+  `ProbeConsole::setPersistenceCap`, off by default; a command refused before its first read or request is not
+  counted (fix round f2). The cap is project policy against unknown flash endurance, never a manufacturer limit.
 - **`Ts` reads 2300 before its download and after an acknowledgement.** `2300=0` is never written, because no
   source documents a rearm, and nothing is retried.
 - **The backup record before a factory restore** (`PersistenceBackup`, `recordBackupGroup` in
@@ -589,7 +590,8 @@ cutoff; the result names the guards that were off. `persistence restore factory
 settings` with nothing armed keeps the restore's backup guard, which the console
 cannot name, and is refused before any read; a restore needs an armed context
 with its backup record, or `persistence restore factory settings without-backup`,
-which clears only the backup guard bit and keeps every other guard of the plan. A failed prerequisite read or a
+which clears only the backup guard bit and keeps every other guard of the plan. A factory restore is refused
+before any download unless the MONITORS read reports 2100 released (fix round f2). A failed prerequisite read or a
 refused preparation ends the command as `PERSISTENCE_PREPARATION_FAILED` with
 nothing written.
 

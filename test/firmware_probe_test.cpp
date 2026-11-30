@@ -506,6 +506,35 @@ void saturationAndExplicitRecovery() {
     }
     CHECK(r.firmware.owner().releaseRecovery(recovery));
 }
+// Fix round f2 (O-L7): a selected bitrate reaches the host interface facts only once a recovery has started the
+// controller at it. Before that, and after a recovery whose driver start failed, the facts keep the bitrate the
+// controller was started at.
+void bitrateFactsFollowTheReopen() {
+    for (unsigned fails = 0; fails < 2; ++fails) {
+        Rig r;
+        CHECK(r.firmware.begin(config())); // Started at 250000.
+        E::HostInterfaceFacts facts;
+        facts.bitrateKnown = true;
+        facts.bitrateBitsPerSecond = 250000;
+        CHECK(r.firmware.app().setHostInterfaceFacts(facts));
+        r.turn(0);
+        uint32_t previous = 0;
+        CHECK(r.firmware.selectBitrate(500000, previous) && previous == 250000);
+        r.turn(1);
+        CHECK(r.firmware.app().hostInterfaceFacts().bitrateKnown &&
+              r.firmware.app().hostInterfaceFacts().bitrateBitsPerSecond == 250000);
+        r.driver.startOk = fails == 0;
+        O::RecoveryId recovery;
+        CHECK(r.firmware.owner().recover(2, 100, recovery));
+        for (uint64_t now = 3; now < 8; ++now)
+            r.turn(now);
+        const O::RecoveryCompletion* result = r.firmware.owner().recoveryResult(recovery);
+        CHECK(result && result->outcome == (fails ? O::RecoveryOutcome::FAILED : O::RecoveryOutcome::RETIRED));
+        CHECK(r.driver.starts == 2);
+        CHECK(r.firmware.app().hostInterfaceFacts().bitrateKnown &&
+              r.firmware.app().hostInterfaceFacts().bitrateBitsPerSecond == (fails ? 250000u : 500000u));
+    }
+}
 E::ReadExperiment syntheticEvidenceReview() {
     E::ReadExperiment review;
     review.plan.id = 1;
@@ -1413,6 +1442,7 @@ int main() {
     clockBoundariesAndRetirement();
     typedReadUnderPressure();
     saturationAndExplicitRecovery();
+    bitrateFactsFollowTheReopen();
     firmwareEvidenceAdmissionAndCollection();
     firmwareEvidenceFailuresNeverReplay();
     failureReportsTheRealReason();

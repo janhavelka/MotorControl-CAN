@@ -971,7 +971,9 @@ sub0, write the entry, write sub0, the type, the event timer, enable. Every writ
 fails the sequence. Nothing is saved, and a lost reply stays uncertain and is never resent.
 
 `prepareRpdoControlword` builds the one frame (the stored COB-ID, length 2, the word little-endian) only from a
-confirmed controlword-only readback on the current binding, and only for `0006` or `000B`. The caller passes the
+confirmed controlword-only readback on the current binding, and only for `0006` or `000B`. By its generic
+CiA 402 meaning `0006` (Shutdown) disables the drive and is not a stop; this drive's reaction to it by RPDO is
+unmeasured. The caller passes the
 actual current node epoch, which must equal the setting's, and checks that the setting's reservation is still
 held, so a boot-up after the setting refuses the frame. The drive's own RPDO1 maps 6040, 6060, 6098 and 607A
 and is never used. The owner sends it as the one-shot kind `TransportTxId::Kind::RPDO` (`CanBusOwner::admitRpdo`),

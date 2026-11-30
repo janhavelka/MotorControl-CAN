@@ -161,6 +161,10 @@ class TwaiAdapter {
     bool selectRecoveryBitrate(uint32_t bitrate) noexcept;
     /** @return The configured bitrate: the running controller's, or the one selected for recovery. */
     uint32_t bitrate() const noexcept { return config_.bitrate; }
+    /** @return The transport epoch the controller runs at: that of start() or of the last recovery that
+     * retired; 0 before a successful start, while a recovery runs, after a failed one and after shutdown.
+     * A new nonzero value after selectRecoveryBitrate means the controller was started again at bitrate(). */
+    uint32_t startedEpoch() const noexcept { return initialized_ ? epoch_ : 0; }
     /** @return Copied callbacks borrowing this stationary adapter for owner lifetime. */
     Transport transport() noexcept;
     /** First half of a turn, before owner.service: copy ISR facts and publish TX reports.
