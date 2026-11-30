@@ -256,10 +256,23 @@
  *   and the unknown scope and is never complete. Then the identity and state reads and the MOTION_PARAMETERS
  *   read the restore's prerequisites take, 2300 before, the restore, and 2300 after an acknowledgement, as
  *   SAVE. The restore names the backup only when every supported group was recorded; the library refuses it
- *   before TX otherwise. 2300=0 is never written and nothing is repeated. Nothing is re-applied: the record
- *   stays in SaveWork until the next RESTORE on that node, for the operator's explicit compareBackup and
- *   prepareBackupReapply after a later re-read. Persistent and destructive: never run while the owner is
- *   away. Attended, no motion weight, counted and capped with SAVE by RouteCaps::persistencePerNode.
+ *   before TX otherwise. 2300=0 is never written and nothing is repeated. Fix round f2: the restore is refused
+ *   (PREREQUISITE "released") unless the route's own MONITORS read reports 2100 released (evidence report
+ *   S5), and it holds before prepareFactoryRestore until the application has printed the backup's typed
+ *   fields (backupPrintPending, formatBackupLine, noteBackupPrinted); a hold past ROUTE_BACKUP_PRINT_US ends
+ *   the route (DEADLINE "backup-print") before TX. Nothing is re-applied: the record stays in SaveWork for
+ *   BACKUP_COMPARE. Once a restore of a node may have taken effect (PersistenceContext::effectsPossible),
+ *   its backup is replaced only by a RESTORE whose line sets RoutePlan::replaceBackup; begin refuses any
+ *   other ("backup") before a read. A reused trial number is refused by begin ("trial") before any read or
+ *   TX, since trials must rise; after a firmware restart the counter and every backup are gone. Persistent
+ *   and destructive: never run while the owner is away. Attended, no motion weight, counted and capped
+ *   with SAVE by RouteCaps::persistencePerNode.
+ * - BACKUP_COMPARE, fix round f2: read-only. DRIVER, SOFT_LIMITS, IO_INPUT_CONFIGURATION, CONTROL and
+ *   MOTION_PARAMETERS again, recorded with the route's trial as the re-read's identity, then compareBackup
+ *   against the node's backup and prepareBackupReapply; the record prints every backup field with its
+ *   re-read value and BackupChange and the typed re-apply candidates. Nothing is written: a re-apply stays
+ *   the operator's explicit typed settings writes. Refused (REFUSED "compare") when the node has no backup
+ *   or compareBackup refuses; the re-read stays printed. Not attended, no caps.
  * - ARM_MOVE and ARM_VELOCITY, the shared console's arming (BenchConsole.h). MOVE's identity read, full
  *   read (two for a relative base) and check against the host's reviewed start position, or VELOCITY's
  *   identity read, full read and released mode 3 check, exactly as those routes acquire them, then the
@@ -435,7 +448,10 @@ enum class RouteKind : uint8_t {
     /** Prompt 61, one explicit restore factory settings (2300=1) with the backup guard set, after the backup
      * record and its prerequisite reads; `Tf`. Persistent and destructive, so never run while the owner is
      * away. Attended, capped per node with SAVE. */
-    RESTORE
+    RESTORE,
+    /** Fix round f2: the read-only re-read of the backup's groups and its compareBackup with the node's
+     * backup and prepareBackupReapply plan; `Tc`. No write. */
+    BACKUP_COMPARE
 };
 /** One parsed host request. Fields a route does not use are zero. Ranges are host campaign
  * policy and the documentary native ranges, never a drive timing or safety claim. */
@@ -448,6 +464,9 @@ struct RoutePlan {
     uint8_t modeRaw = 0;
     /** RELEASE: 1 sets ReleaseExperiment with releaseWord; 0 runs the measured table alone. */
     uint8_t releaseExperiment = 0;
+    /** RESTORE, the optional last field: 1 lets this restore replace a backup whose earlier restore may have
+     * taken effect (fix round f2). Omitted means 0, and begin then refuses such a replacement. */
+    bool replaceBackup = false;
     uint16_t releaseWord = 0; ///< RELEASE: the experiment's word, 0 or 6; 0 without the experiment.
     uint32_t newPositiveRpm = 0; ///< VELOCITY_CHANGE: explicit positive replacement rate, 1..60 RPM.
     uint32_t changeAfterMs = 0; ///< VELOCITY_CHANGE: earliest change admission after native preparation.
@@ -745,6 +764,9 @@ enum {
     ROUTE_RESPONSE_US = 250000, ///< Response budget per service, host policy as for the soak.
     ROUTE_TRIGGER_RESPONSE_MINIMUM_US = 100, ///< Least RoutePlan::triggerResponseUs, host policy.
     ROUTE_OPERATION_US = 5000000, ///< Deadline of one read or write operation, clamped to the cutoff.
+    /** RESTORE's longest hold for the backup print before its download (fix round f2), host policy: 21
+     * lines of at most 96 bytes, a fraction of a second at the console's rate, with margin. */
+    ROUTE_BACKUP_PRINT_US = 2000000,
     /** VELOCITY's final-enable report window, VelocityOptions::enableWindowUs in milliseconds (backlog
      * S17): the attended experiment's chosen budget, about twice the 850 to 880 ms mode 1 lag of
      * 2026-11-09, never a drive timing. */
@@ -803,6 +825,12 @@ struct SaveWork {
     MotorControlCAN::LICHUAN_C::PersistenceContext persistence; ///< The one save or restore and its terminal.
     /** RESTORE: each node's backup record (prompt 61), replaced by that node's next RESTORE. Never complete. */
     PersistenceBackup backup[BENCH_NODES];
+    /** Per node: a RESTORE whose download may have taken effect holds this backup; only a RESTORE with
+     * RoutePlan::replaceBackup replaces it (fix round f2). */
+    bool restoreEffects[BENCH_NODES] = {};
+    PersistenceBackup after;     ///< BACKUP_COMPARE: the re-read, the route's trial its identity.
+    BackupComparison comparison; ///< BACKUP_COMPARE: compareBackup's output, valid when the record says so.
+    BackupReapply reapply;       ///< BACKUP_COMPARE: prepareBackupReapply's typed candidates; never written.
 };
 /** One owner terminal, compacted from Completion for the RESULT line. */
 struct RouteTerminal {
@@ -974,6 +1002,12 @@ struct RouteRecord {
     uint16_t backupUnknownGroups = 0; ///< RESTORE: its groupsUnknown.
     uint8_t backupUnknown = 0;     ///< RESTORE: its unknown scope bits.
     bool backupComplete = false;   ///< RESTORE: its complete flag, always false.
+    /** RESTORE: the application reported every backup line queued and drained before the download. */
+    bool backupPrinted = false;
+    uint64_t backupPrintedUs = 0;  ///< RESTORE: the time it reported that, 0 when not printed.
+    /** BACKUP_COMPARE: compareBackup and prepareBackupReapply succeeded; SaveWork holds their output. */
+    bool compared = false;
+    uint32_t compareBackupRecord = 0; ///< BACKUP_COMPARE: the compared backup's recordId, 0 when none.
     uint8_t settingsState = 0;      ///< SettingsState at the record's end.
     uint8_t settingsOutcome = 0;    ///< ReadOutcome at the record's end.
     uint16_t settingsChanged = 0;   ///< Fields the candidate changed, by group position.
@@ -1263,6 +1297,19 @@ class BenchRoute {
      * @return False past the END line or before the terminal; output is then untouched.
      */
     bool formatLine(unsigned cursor, char* output, size_t size, bool* lastLine = nullptr) const noexcept;
+    /** RESTORE (fix round f2): true while the route holds before its download until the backup is printed.
+     * Print formatBackupLine's lines in order, then call noteBackupPrinted once the output has drained. */
+    bool backupPrintPending() const noexcept;
+    /** Format one backup line: cursor 0 is TRIAL_BACKUP_VALUES (trial, node, record, fields, groups), then
+     * one BACKUP_FIELD per recorded field (index, subindex, raw bits, BackupWrite).
+     * @param cursor Zero-based line index. @param output Destination. @param size At least 128 bytes.
+     * @param lastLine Optional output, true only for the last field's line; reset false on failure.
+     * @return False while no print is pending or past the last line; output is then untouched.
+     */
+    bool formatBackupLine(unsigned cursor, char* output, size_t size, bool* lastLine = nullptr) const noexcept;
+    /** RESTORE: the application states that every formatBackupLine line was queued and has left its output
+     * queue. Ignored unless a print is pending. @param nowUs Its time, kept in the record. */
+    void noteBackupPrinted(uint64_t nowUs) noexcept;
 
   private:
     enum StepKind : uint8_t {
@@ -1294,7 +1341,8 @@ class BenchRoute {
         STEP_PAIR_NEXT,
         STEP_MODE_SELECT, ///< MODE_ONE and MODE_THREE: the session's typed mode select request.
         STEP_SAVE,        ///< SAVE: prepareSave from SaveWork's reads, its one 2300 download and its terminal.
-        STEP_RELEASE      ///< RELEASE: the session's release request from the measured table.
+        STEP_RELEASE,     ///< RELEASE: the session's release request from the measured table.
+        STEP_COMPARE      ///< BACKUP_COMPARE: compareBackup and prepareBackupReapply; no I/O.
     };
     struct Step {
         uint8_t kind;
@@ -1326,6 +1374,7 @@ class BenchRoute {
     MotorControlCAN::LICHUAN_C::MoveOptions moveOptions_;
     RouteRecord* record_ = nullptr;
     uint64_t lastUs_ = 0, cutoffUs_ = 0, nextCycleUs_ = 0, cycleStartUs_ = 0, writeDeadlineUs_ = 0;
+    uint64_t backupPrintDueUs_ = 0; ///< RESTORE: the end of the backup print hold, 0 before it starts.
     uint32_t lastTrial_ = 0, grant_ = ROUTE_GRANT_BASE - 1, grantedOperation_ = 0, grantedStep_ = 0;
     uint32_t writeOperation_ = 0, overwritten_ = 0, rxLost_ = 0;
     // Each node's latest acknowledged POSITION or RELATIVE trigger, 001F or 005F, and the 010F of a
@@ -1344,7 +1393,7 @@ class BenchRoute {
     // Motion admissions per motion route and node; read routes, READ_HISTORY included, have none. Indexed by
     // RouteKind up to VELOCITY_CHANGE, the last motion route.
     RouteCaps caps_; // Optional per-boot caps, all off by default (2026-11-17).
-    uint8_t motionTotal_ = 0, motionCases_[unsigned(RouteKind::RESTORE) + 1][BENCH_NODES] = {};
+    uint8_t motionTotal_ = 0, motionCases_[unsigned(RouteKind::BACKUP_COMPARE) + 1][BENCH_NODES] = {};
     uint8_t positionChangeCases_[8][BENCH_NODES] = {}; ///< Per experimental position case and node.
     // An arming route: a successful terminal whose reads context_ and identity_ still hold.
     bool armed_ = false;
@@ -1442,6 +1491,8 @@ class BenchRoute {
     bool noteSave(MotorControlCANOwner::SequenceId sequence, const MotorControlCAN::CANOPEN::SdoTransfer& transfer,
                   uint64_t now) noexcept;
     void serviceSave(uint64_t now) noexcept;
+    /** BACKUP_COMPARE's comparison and plan from SaveWork, then the end; REFUSED "compare" on refusal. */
+    void compareDone(uint64_t now) noexcept;
     void startRelease(uint64_t now) noexcept;
     MotorControlCAN::LICHUAN_C::ControlObservation releaseLoop_; ///< RELEASE: the CONTROL read for row 2.
     bool noteSettings(MotorControlCANOwner::SequenceId sequence, const MotorControlCAN::CANOPEN::SdoTransfer& transfer,

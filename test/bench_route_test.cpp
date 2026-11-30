@@ -129,7 +129,20 @@ struct Rig {
         CHECK(comm.service(firmware.owner().lastTimeUs()));
         CHECK(commission.service(firmware.owner().lastTimeUs()));
         route.service(firmware.owner().lastTimeUs());
+        // main.cpp's Tf backup print (fix round f2), whole in one turn: the requests sent before it is noted.
+        if (printBackup && route.backupPrintPending()) {
+            char line[128];
+            bool last = false;
+            for (unsigned cursor = 0; !last && route.formatBackupLine(cursor, line, sizeof line, &last); ++cursor)
+                backupText += line;
+            CHECK(last);
+            backupRequests = driver.requests.size();
+            route.noteBackupPrinted(console.now);
+        }
     }
+    bool printBackup = true;   // Off: the application never prints, and the route's hold runs out.
+    std::string backupText;    // Every backup line printed so far.
+    size_t backupRequests = 0; // driver.requests.size() when the last print was noted.
     void turns(unsigned count) {
         for (unsigned i = 0; i < count; ++i)
             turn();
@@ -5908,13 +5921,32 @@ void testRestore() {
           !save->backup[0].complete);
     d.abortIndex = 0;
     r->release();
-    const size_t first = r->driver.requests.size();
-    const E::RouteRecord& ok = r->run("f1,3,1");
+    // F-H1 (fix round f2): this fake's 2100 reads 0001, not released: the backup is recorded, then the route
+    // refuses before preparing the restore, and nothing is written.
+    size_t first = r->driver.requests.size();
+    const E::RouteRecord& held = r->run("f1,3,1");
+    CHECK(held.failure == E::RouteFailure::PREREQUISITE && std::strcmp(held.why, "released") == 0 &&
+          !held.savePrepared && r->downloadsFrom(first) == 0 && held.backupRecord == 3 && !held.backupPrinted);
+    CHECK(has(r->dump(), "TRIAL_BACKUP record=3 fields=20 groups=008f unknownGroups=7f70 unknown=07 complete=0 "
+                         "printed=0 printedUs=0\n"));
+    r->release();
+    d.monitor = 0x0011; // Released.
+    // F-M6: without the backup print the route holds, then ends before TX.
+    r->printBackup = false;
+    first = r->driver.requests.size();
+    const E::RouteRecord& unprinted = r->run("f1,4,1");
+    CHECK(unprinted.failure == E::RouteFailure::DEADLINE && std::strcmp(unprinted.why, "backup-print") == 0 &&
+          !unprinted.savePrepared && !unprinted.backupPrinted && r->downloadsFrom(first) == 0);
+    CHECK(r->backupText.empty());
+    r->release();
+    r->printBackup = true;
+    first = r->driver.requests.size();
+    const E::RouteRecord& ok = r->run("f1,5,1");
     CHECK(ok.failure == E::RouteFailure::NONE && ok.savePrepared && ok.terminalCount == 37 && ok.motionTotal == 0);
     CHECK(ok.saveState == uint8_t(L::PersistenceState::ACKNOWLEDGED) && ok.saveAttempts == 1 && !ok.saveUncertain &&
           ok.saveGuardsOff == L::PERSISTENCE_GUARDS_REVIEW); // The backup guard was set.
     CHECK(ok.save2300Present[0] && ok.save2300Present[1]);
-    CHECK(ok.backupRecord == 3 && ok.backupFields == X::BACKUP_FIELDS && ok.backupGroups == X::BACKUP_GROUPS_SUPPORTED &&
+    CHECK(ok.backupRecord == 5 && ok.backupFields == X::BACKUP_FIELDS && ok.backupGroups == X::BACKUP_GROUPS_SUPPORTED &&
           ok.backupUnknownGroups == (X::BACKUP_GROUPS_ALL & ~X::BACKUP_GROUPS_SUPPORTED) &&
           ok.backupUnknown == X::BACKUP_UNKNOWN_ALL && !ok.backupComplete && !save->backup[0].complete);
     size_t at = first;
@@ -5934,23 +5966,65 @@ void testRestore() {
     expectUploads(*r, at, 1, motion, 3);
     expectUploads(*r, at, 1, persistence, 1);
     const uint8_t write[8] = {0x2b, 0x00, 0x23, 0, 0x01, 0, 0, 0}; // 2300 = 1, restore factory settings.
+    // The backup's typed values were printed before the download was requested.
+    CHECK(ok.backupPrinted && r->backupRequests <= at);
     CHECK(download(r->driver.requests[at++], 1, write));
     expectUploads(*r, at, 1, persistence, 1);
     CHECK(at == r->driver.requests.size() && r->downloadsFrom(first) == 1);
-    const std::string text = r->dump();
-    CHECK(has(text, "TRIAL_PLAN route=restore node=1 trial=3 attended=1\n"));
+    std::string text = r->dump();
+    CHECK(has(text, "TRIAL_PLAN route=restore node=1 trial=5 attended=1\n"));
     CHECK(has(text, "TRIAL_RESTORE prepared=1 state=2 ") && has(text, " guardsOff=0f uncertain=0 written=1 wire=0 ack=1 "));
-    CHECK(has(text, "TRIAL_BACKUP record=3 fields=20 groups=008f unknownGroups=7f70 unknown=07 complete=0\n"));
+    CHECK(has(text, "TRIAL_BACKUP record=5 fields=20 groups=008f unknownGroups=7f70 unknown=07 complete=0 printed=1 "));
+    // The printed lines: the header, then one per field in recording order, the raw bits and the write class.
+    CHECK(has(r->backupText, "TRIAL_BACKUP_VALUES trial=5 node=1 record=5 fields=20 groups=008f\n"));
+    CHECK(has(r->backupText, "BACKUP_FIELD trial=5 n=0 object=2200:00 raw="));
+    CHECK(has(r->backupText, "object=6083:00 raw=00000008 write=1\n"));
+    CHECK(std::count(r->backupText.begin(), r->backupText.end(), '\n') == 21);
     r->release();
-    // Two persistence admissions on node 1, the refused one included: a cap of 2 refuses the next restore and the
-    // next save before anything is sent.
-    CHECK(r->route.persistenceAdmissions(1) == 2);
+    // F-M6: that restore may have taken effect, so its backup is not replaced without the explicit flag; begin
+    // refuses before any read. The compare route has no backup on node 2.
+    CHECK(save->restoreEffects[0] && !save->restoreEffects[1]);
+    r->route.setCaps(E::RouteCaps()); // Four admissions reached the campaign cap; the cap is tested below.
+    size_t sent = r->driver.requests.size();
+    CHECK(std::strcmp(r->start("f1,6,1"), "backup") == 0);
+    CHECK(std::strcmp(r->start("f1,6,1,0"), "backup") == 0);
+    CHECK(std::strcmp(r->start("c2,6"), "backup") == 0 && r->driver.requests.size() == sent);
+    // The read-only compare: the five groups again, no write; 6083 changed since the backup.
+    d.rampUp = 250;
+    const E::RouteRecord& compared = r->run("c1,6");
+    CHECK(compared.failure == E::RouteFailure::NONE && compared.compared && compared.compareBackupRecord == 5 &&
+          compared.terminalCount == 20 && r->downloadsFrom(sent) == 0 && r->driver.requests.size() == sent + 20);
+    CHECK(save->comparison.unchanged == 19 && save->comparison.reapply == 1 && save->comparison.changed == 0 &&
+          save->reapply.writes == 1u << unsigned(X::BackupWrite::MOTION) && save->reapply.motion.rampUpTimeMs == 8);
+    text = r->dump();
+    CHECK(has(text, "TRIAL_COMPARE record=5 after=6 compared=1 fields=20 unchanged=19 reapply=1 changed=0 notReread=0 "
+                    "writes=02 groupsUnknown=7f70 complete=0\n"));
+    CHECK(has(text, "COMPARE_FIELD n=") &&
+          has(text, " object=6083:00 backup=00000008 now=000000fa reread=1 change=1 write=1\n"));
+    CHECK(has(text, "COMPARE_REAPPLY writes=02 rpm=7 up=8 down=9 "));
+    r->release();
+    // With the flag the backup is replaced: a fresh record, and again kept after its restore.
+    first = r->driver.requests.size();
+    const E::RouteRecord& replaced = r->run("f1,7,1,1");
+    CHECK(replaced.failure == E::RouteFailure::NONE && replaced.backupRecord == 7 && r->downloadsFrom(first) == 1 &&
+          save->backup[0].recordId == 7 && save->restoreEffects[0]);
+    r->release();
+    CHECK(std::strcmp(r->start("f1,8,1"), "backup") == 0);
+    // Five persistence admissions on node 1, the refused ones included: a cap of 5 refuses the next restore and
+    // the next save before anything is sent.
+    CHECK(r->route.persistenceAdmissions(1) == 5);
     E::RouteCaps caps;
-    caps.persistencePerNode = 2;
+    caps.persistencePerNode = 5;
     r->route.setCaps(caps);
-    const size_t sent = r->driver.requests.size();
-    CHECK(std::strcmp(r->start("f1,4,1"), "budget") == 0 && std::strcmp(r->start("s1,4,1"), "budget") == 0 &&
+    sent = r->driver.requests.size();
+    CHECK(std::strcmp(r->start("f1,8,1,1"), "budget") == 0 && std::strcmp(r->start("s1,8,1"), "budget") == 0 &&
           r->driver.requests.size() == sent);
+    // A trial number not above the last one fails before any read (O-L5).
+    CHECK(std::strcmp(r->start("f1,7,1,1"), "trial") == 0 && r->driver.requests.size() == sent);
+    // The flag belongs to the restore alone, and is 0 or 1.
+    E::RoutePlan untouched;
+    CHECK(!E::parseRouteCommand("f1,9,1,2", 8, untouched) && !E::parseRouteCommand("s1,9,1,1", 8, untouched) &&
+          !E::parseRouteCommand("c1,9,1", 6, untouched));
 }
 // The library's refusals send nothing; a drive that stores another value, a lost reply and an abort end the
 // route with the write's terminal and whatever readback arrived on record, and nothing is sent again.

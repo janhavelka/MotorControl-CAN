@@ -880,10 +880,12 @@ bool workStorage(E::BenchRoute& route, const E::RoutePlan& plan) {
     void* memory = benchBlock(RESERVE_WORK, alignof(E::RouteWork), sizeof(E::RouteWork));
     return (memory && route.attachWork(*new (memory) E::RouteWork())) || !needed;
 }
-// SAVE's own block (prompt 57), from the ordinary heap on the first save route only: no reservation grows
-// for a route nobody runs while the owner is away.
+// SAVE's own block (prompt 57), from the ordinary heap on the first save, restore or backup compare route
+// only: no reservation grows for a route nobody runs while the owner is away.
 bool saveStorage(E::BenchRoute& route, const E::RoutePlan& plan) {
-    if ((plan.kind != E::RouteKind::SAVE && plan.kind != E::RouteKind::RESTORE) || route.saveWorkAttached())
+    if ((plan.kind != E::RouteKind::SAVE && plan.kind != E::RouteKind::RESTORE &&
+         plan.kind != E::RouteKind::BACKUP_COMPARE) ||
+        route.saveWorkAttached())
         return true;
     void* memory = internalAllocate(nullptr, alignof(E::SaveWork), sizeof(E::SaveWork));
     return memory && route.attachSaveWork(*new (memory) E::SaveWork());
@@ -1123,6 +1125,8 @@ void ownerTask(void*) {
     uint32_t acquisition = 0, grants[E::BENCH_NODES] = {}, grantedOperation[E::BENCH_NODES] = {},
              grantedStep[E::BENCH_NODES] = {};
     unsigned dumpCursor = 0;
+    unsigned backupCursor = 0;  // Tf's backup lines queued so far (fix round f2).
+    bool backupQueued = false;  // Its last line is queued; the route waits for the output to drain.
     E::Soak* soak = nullptr;
     E::PdoWatch* watch = nullptr;
     // The bounded silent capture (SilentCapture.h, the C line): allocated on its first request.
@@ -1270,6 +1274,23 @@ void ownerTask(void*) {
         }
         if (route)
             route->service(firmware.owner().lastTimeUs());
+        // Tf (fix round f2, F-M6): the backup's typed values, one line per turn, before the route may request
+        // 2300=1; it holds, bounded, until the last line has left the output queue.
+        if (route && route->backupPrintPending()) {
+            static char backupLine[128]; // Static: the owner task's stack stays as it was.
+            bool last = false;
+            if (!backupQueued && route->formatBackupLine(backupCursor, backupLine, sizeof backupLine, &last) &&
+                firmware.platform().writeOutput(reinterpret_cast<const uint8_t*>(backupLine),
+                                                std::strlen(backupLine))) {
+                ++backupCursor;
+                backupQueued = last;
+            } else if (backupQueued && !firmware.platform().stats().outputUsed) {
+                route->noteBackupPrinted(firmware.owner().lastTimeUs());
+            }
+        } else {
+            backupCursor = 0;
+            backupQueued = false;
+        }
         // After the soak, whose reads are the unplug check's traffic. One line per turn, never over a
         // retained response; the watch's state does not wait for output.
         linkWatch.service(firmware.owner().lastTimeUs());

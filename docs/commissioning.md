@@ -527,12 +527,25 @@ What is implemented (host-tested, never run on a drive):
   `groupsUnknown`, and the complete persistent set, the factory values and every other object in `unknown`.
   `complete` is always false: it is never a complete or restorable image. Its `recordId` is what
   `PersistenceReview::backupRecord` carries, and the guard stays optional and settable (prompt 57).
-- **The factory-restore bench route `Tf`** records the node's backup and reads 2300. It then sends one `2300=1`
+- **The factory-restore bench route `Tf`** records the node's backup and reads 2300. It refuses the restore
+  (`PREREQUISITE released`) unless its own MONITORS read reports 2100 released, the evidence report's S5
+  condition; the console's `persistence restore` applies the same rule. Before the download it prints the
+  backup's typed values (`TRIAL_BACKUP_VALUES` and one `BACKUP_FIELD` per field: index, subindex, raw bits,
+  write class) and holds, at most 2 s, until the application reports them printed. It then sends one `2300=1`
   with the backup guard set, which the library refuses before TX unless every supported group was recorded, and
-  reads 2300 again after an acknowledgement. The runner refuses it without `--persistent` and `--backup-guard`.
-- **After a restore, nothing is re-applied automatically.** `compareBackup` compares a later re-read with the
-  backup field by field. `prepareBackupReapply` builds candidates only for fields whose typed write can name the
-  recorded value; each is a separate explicit request. Every other changed field is reported as changed.
+  reads 2300 again after an acknowledgement. The runner refuses it without `--persistent` and `--backup-guard`,
+  and a record whose restore was prepared without those values printed whole is not recorded (exit status 1).
+- **The backup is kept for the compare (fix round f2).** It lives in firmware RAM only. Once a node's restore may
+  have taken effect, a later `Tf` replaces that backup only with `--replace-backup` (the line's optional last
+  field); otherwise it is refused before any read. A reused trial number is refused before any read, because
+  trial numbers must rise; a firmware restart loses the counter and every backup, so the printed values are the
+  durable copy.
+- **After a restore, nothing is re-applied automatically.** The read-only route `Tc` (`--command
+  backup-compare`) reads the five groups again and prints `compareBackup` field by field (`COMPARE_FIELD`: the
+  backup's raw bits, the re-read's, the change class and the write class) and the `prepareBackupReapply` plan
+  (`COMPARE_REAPPLY`). The plan names candidates only for fields whose typed write can name the recorded value;
+  each is a separate explicit typed request. Every other changed field is reported as changed. `compareBackup`
+  refuses a re-read of another axis or route.
 
 What stays unknown: when a save completes, whether the drive reboots, what is saved, the flash endurance and the
 factory values (Q15). Every trial except S0 (reads only) waits for the owner's return: S1 to S3 and S5 are

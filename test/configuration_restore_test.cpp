@@ -428,7 +428,23 @@ void backupRecordAndCompare() {
     {
         const Saved<A::BackupComparison> saved(comparison);
         CHECK(!A::compareBackup(comparison, backup, backup)); // Two distinct records.
+        // F-L8: another node's re-read is refused, whatever its record says; so is another logical axis.
+        A::PersistenceBackup elsewhere = after;
+        elsewhere.target.channel.binding.endpoint.address += 1;
+        const M::Status other = A::compareBackup(comparison, backup, elsewhere);
+        CHECK(!other && other.detail == int32_t(M::ReadError::TARGET));
+        elsewhere = after;
+        elsewhere.target.channel.binding.logicalAxisId += 1;
+        CHECK(!A::compareBackup(comparison, backup, elsewhere));
         saved.unchanged(comparison);
+    }
+    {
+        // The same node at later epochs (a restore or a reboot between) compares as the same route.
+        A::PersistenceBackup later = after;
+        later.target.nodeGeneration += 1;
+        later.target.channel.binding.configurationGeneration += 1;
+        later.target.channel.binding.bindingGeneration += 1;
+        CHECK(A::compareBackup(comparison, backup, later) && comparison.reapply == 3 && comparison.changed == 1);
     }
     CHECK(A::compareBackup(comparison, backup, after));
     CHECK(comparison.fieldCount == A::BACKUP_FIELDS && comparison.changed == 1 && comparison.reapply == 3 &&

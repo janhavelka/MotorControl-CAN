@@ -319,8 +319,20 @@ GRAMMAR = (
         "prepared:b state:u outcome:u>saveOutcome exec:u attempts:u guardsOff:x uncertain:b>saveUncertain "
         "written:b wire:u ack:b abort:x cfg0:u cfg1:u followed:b r2300a:i r2300b:i",
         signals=(("health", "saveOutcome"), ("health", "saveUncertain")), per_node=True),
+    # printed (fix round f2): the backup's typed values were printed before the download, at printedUs.
     Row("TRIAL_BACKUP", "TRIAL_BACKUP ", "summary",
-        "record:u fields:u groups:x unknownGroups:x unknown:x complete:b"),
+        "record:u fields:u groups:x unknownGroups:x unknown:x complete:b printed:b? printedUs:u?"),
+    # Fix round f2: Tf's backup values, printed while the route holds before its download.
+    Row("TRIAL_BACKUP_VALUES", "TRIAL_BACKUP_VALUES ", "response", "trial:u node:u record:u fields:u groups:x"),
+    Row("BACKUP_FIELD", "BACKUP_FIELD ", "response", "trial:u n:u object:o raw:x write:u"),
+    # Tc: the comparison with the node's backup, each backup field and the typed re-apply plan (never written).
+    Row("TRIAL_COMPARE", "TRIAL_COMPARE ", "summary",
+        "record:u after:u compared:b fields:u unchanged:u reapply:u changed:u notReread:u writes:x "
+        "groupsUnknown:x complete:b"),
+    Row("COMPARE_FIELD", "COMPARE_FIELD ", "summary", "n:u object:o backup:x now:x reread:b change:u write:u"),
+    Row("COMPARE_REAPPLY", "COMPARE_REAPPLY ", "summary",
+        "writes:x rpm:u up:u down:u softLimit:u subdivision:u inverted:x di1:u di2:u di3:u di4:u di5:u di6:u "
+        "di7:u loop:u"),
     Row("TRIAL_EXTRA", "TRIAL_EXTRA ", "summary", "block:u fields:u 1001:x 603f:x 6064:i 606c:i"),
     Row("TRIAL_EVIDENCE", "TRIAL_EVIDENCE ", "summary",
         "record:u as:u am:x av:x cs:u cm:x cv:x rule:u dt:x hw:x sw:x vid:x pc:x rev:x mc:x fc:x rb:u?"),
@@ -710,7 +722,8 @@ TRIAL_ROUTES = {"readiness-actions": "actions", "readiness-io": "io", "readiness
                 "velocity-target": "velocity-target", "subdivision": "subdivision", "controlword": "controlword",
                 "loop": "loop", "mode-probe": "mode-probe", "position-change": "position-change",
                 "velocity-change": "velocity-change", "velocity-nmt": "velocity-nmt", "motor-release": "release",
-                "save": "save", "restore": "restore"}
+                "save": "save", "restore": "restore",
+                "backup-compare": "backup-compare"}
 for _command, _route in TRIAL_ROUTES.items():
     EXPECTED[_command] = Expect("TRIAL", "TRIAL admitted", 0, "trial_" + _route, _TRIAL_RESPONSES)
 

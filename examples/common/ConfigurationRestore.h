@@ -194,8 +194,10 @@ struct BackupComparison {
 /** Compare a backup with the record of the same groups read again after a factory restore, atomically.
  * @param[out] output Unchanged on refusal; no input may overlap it.
  * @param[in] backup The record read before the restore; nonzero recordId.
- * @param[in] after The record read afterwards; nonzero recordId other than the backup's.
- * @return OK, or INVALID_CONFIG with ReadError::ARGUMENT. A changed typed field whose whole typed
+ * @param[in] after The record read afterwards; nonzero recordId other than the backup's, recorded on the same
+ * axis and wire route (logical axis, endpoint and SDO identifiers); its epochs may differ from the backup's.
+ * @return OK, or INVALID_CONFIG with ReadError::ARGUMENT, or with ReadError::TARGET when the re-read names
+ * another axis or route (fix round f2). A changed typed field whose whole typed
  * candidate cannot be built is CHANGED, never REAPPLY: a MOTION, IO or SUBDIVISION/SOFT_LIMIT/CONTROL
  * field whose recorded value no candidate can name, or a MOTION or IO field whose group-mates were not
  * read again. No I/O.

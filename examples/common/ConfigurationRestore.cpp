@@ -18,6 +18,16 @@ bool sameTarget(const L::ReadTarget& a, const L::ReadTarget& b) {
            a.channel.clientToServerId == b.channel.clientToServerId &&
            a.channel.serverToClientId == b.channel.serverToClientId;
 }
+// The same axis on the same wire route, whatever its epochs: a restore, a reboot or a rebinding between the backup
+// and its re-read advances them, and the compare is about that same node (fix round f2, F-L8).
+bool sameRoute(const L::ReadTarget& a, const L::ReadTarget& b) {
+    const M::Endpoint& x = a.channel.binding.endpoint;
+    const M::Endpoint& y = b.channel.binding.endpoint;
+    return a.channel.binding.logicalAxisId == b.channel.binding.logicalAxisId && x.protocol == y.protocol &&
+           x.bus == y.bus && x.profile == y.profile && x.address == y.address && x.channel == y.channel &&
+           x.subaxis == y.subaxis && a.channel.clientToServerId == b.channel.clientToServerId &&
+           a.channel.serverToClientId == b.channel.serverToClientId;
+}
 bool sameIdentity(const L::IdentityObservation& a, const L::IdentityObservation& b) {
     return a.deviceType == b.deviceType && a.hardwareVersion == b.hardwareVersion &&
            a.hardwareVersionWidth == b.hardwareVersionWidth && a.softwareVersion == b.softwareVersion &&
@@ -247,6 +257,8 @@ M::Status compareBackup(BackupComparison& output, const PersistenceBackup& backu
     if (!backup.recordId || !after.recordId || backup.recordId == after.recordId ||
         backup.fieldCount > BACKUP_FIELDS || after.fieldCount > BACKUP_FIELDS)
         return error(M::ReadError::ARGUMENT, "two distinct nonzero records required");
+    if (!sameRoute(backup.target, after.target))
+        return error(M::ReadError::TARGET, "the re-read names another axis or route");
     BackupComparison c;
     c.backupRecord = backup.recordId;
     c.afterRecord = after.recordId;

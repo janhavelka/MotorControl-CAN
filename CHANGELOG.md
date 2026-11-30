@@ -4,10 +4,27 @@
 
 ### Fix round slice f2 (prompt 61, stage (c), 2026-11-30)
 
-- **Fixed (examples):** the console's `persistence restore` of the factory settings (armed or
+- **Fixed (examples):** the factory restore is refused unless the drive's own MONITORS read reports 2100
+  released, the evidence report's S5 condition (F-H1): the bench route `Tf` ends `PREREQUISITE released` after
+  recording its backup and before `prepareFactoryRestore`, and the console's `persistence restore` (armed or
   self-prepared) is refused with `STATE` "factory restore refused unless 2100 reports released" before any
-  download unless the context's MONITORS read reports 2100 released, the evidence report's S5 condition
-  (F-H1).
+  download.
+- **Added (examples, bench line):** `Tf` prints the backup's typed values (`TRIAL_BACKUP_VALUES`, then one
+  `BACKUP_FIELD` per field with index, subindex, raw bits and write class) and holds before the `2300` download
+  until the application reports them printed (`BenchRoute::backupPrintPending`, `formatBackupLine`,
+  `noteBackupPrinted`); a hold past 2 s ends the route `DEADLINE backup-print` before TX. `TRIAL_BACKUP` gains
+  `printed` and `printedUs`. A backup whose restore may have taken effect is replaced only by a `Tf` with the new
+  optional last field `replaceBackup` = 1; `begin` refuses any other with `backup` before a read (F-M6, O-L5).
+- **Added (examples, bench line):** `Tc`, `RouteKind::BACKUP_COMPARE`: read-only re-read of the backup's five
+  groups, `compareBackup` against the node's backup and the `prepareBackupReapply` plan, printed as
+  `TRIAL_COMPARE`, `COMPARE_FIELD` and `COMPARE_REAPPLY`. Nothing is written; re-applying stays explicit typed
+  writes. Refused `backup` without a backup since the firmware started. The route line protocol stays 16, as for
+  `Ts`, `Tr` and `Tf`: an older image refuses the new line or field at parse.
+- **Added (runner):** `scripts/s2_bench.py --command backup-compare` and `restore --replace-backup`. A restore
+  record whose restore was prepared without its backup values printed whole before the record is not recorded:
+  `request.json` keeps `backup` and `backup_unrecorded`, and the exit status is 1.
+- **Fixed (examples):** `compareBackup` refuses a re-read of another axis or route with `ReadError::TARGET`
+  (same logical axis, endpoint and SDO identifiers required; epochs may differ) (F-L8).
 - **Fixed (examples):** the console's persistence counter counts only commands that were admitted; a command
   refused before its first read or request keeps the count (O-L6).
 - **Added (adapter API):** `TwaiAdapter::startedEpoch()`, the transport epoch the controller runs at, 0 while

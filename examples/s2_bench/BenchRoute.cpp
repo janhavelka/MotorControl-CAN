@@ -114,8 +114,8 @@ const char* const names[] = {"none",   "actions", "io",       "tuning", "mode1",
                              "counter-zero", "clear-alarm", "mode3", "velocity", "home", "velocity-target",
                              "arm-move", "arm-velocity", "arm-witness", "subdivision", "controlword", "loop", "mode-probe",
                              "position-change", "velocity-change", "velocity-nmt", "arm-move-pair", "arm-velocity-pair",
-                             "save", "release", "restore"};
-static_assert(sizeof names / sizeof names[0] == unsigned(RouteKind::RESTORE) + 1, "one name per route");
+                             "save", "release", "restore", "backup-compare"};
+static_assert(sizeof names / sizeof names[0] == unsigned(RouteKind::BACKUP_COMPARE) + 1, "one name per route");
 // The 2300 commands (prompt 61): an explicit save or factory restore, counted and capped per node together.
 bool isPersistence(RouteKind kind) { return kind == RouteKind::SAVE || kind == RouteKind::RESTORE; }
 // MODE_ONE..MOVE and RELEASED_QUICK..RELATIVE: READ_HISTORY is a read, and the settings routes after
@@ -565,8 +565,11 @@ constexpr Grammar GRAMMARS[] = {{'A', RouteKind::READ_ACTIONS, READ_FIELDS, coun
                                 // Prompt 57: `Tr`, the release trials.
                                 {'r', RouteKind::RELEASE, RELEASE_FIELDS, countOf(RELEASE_FIELDS)},
                                 // Prompt 61: `Tf`, one explicit factory restore; the save's fields.
-                                {'f', RouteKind::RESTORE, SAVE_FIELDS, countOf(SAVE_FIELDS)}};
-static_assert(sizeof GRAMMARS / sizeof GRAMMARS[0] == unsigned(RouteKind::RESTORE), "one grammar per route");
+                                // The optional last field replaceBackup (fix round f2), as TY's allowChanges.
+                                {'f', RouteKind::RESTORE, SAVE_FIELDS, countOf(SAVE_FIELDS)},
+                                // Fix round f2: `Tc`, the read-only backup compare; a read's fields.
+                                {'c', RouteKind::BACKUP_COMPARE, READ_FIELDS, countOf(READ_FIELDS)}};
+static_assert(sizeof GRAMMARS / sizeof GRAMMARS[0] == unsigned(RouteKind::BACKUP_COMPARE), "one grammar per route");
 // The host line numbers these as the library declares them.
 static_assert(unsigned(L::StatusLayout::EN86) == 1 && unsigned(L::StatusLayout::ZH86) == 2 &&
                   unsigned(L::StatusLayout::ZH57) == 3 && unsigned(L::StatusLayout::OP86) == 4 &&
@@ -779,6 +782,9 @@ unsigned terminalBound(const RoutePlan& p) {
         // DRIVER, SOFT_LIMITS, IO_INPUT_CONFIGURATION, CONTROL, identity, STATUS and MONITORS, MOTION_PARAMETERS,
         // the 2300 read, the one 2300 download, the 2300 read.
         return 2 + 4 + 9 + 2 + 9 + 5 + 3 + 1 + 1 + 1;
+    case RouteKind::BACKUP_COMPARE:
+        // DRIVER, SOFT_LIMITS, IO_INPUT_CONFIGURATION, CONTROL, MOTION_PARAMETERS; no write.
+        return 2 + 4 + 9 + 2 + 3;
     case RouteKind::RELEASE:
         // Identity, CONTROL, the full read, the one word, at most the stated seven-field cycles and one of
         // margin.
@@ -869,7 +875,8 @@ bool parseRouteCommand(const char* text, size_t size, RoutePlan& output) noexcep
     unsigned commas = 0;
     for (const char* q = p; q != end; ++q)
         commas += *q == ',';
-    const bool extra = (arm || position) && commas == grammar->count;
+    const bool restore = plan.kind == RouteKind::RESTORE;
+    const bool extra = (arm || position || restore) && commas == grammar->count;
     for (unsigned i = 0; i < grammar->count; ++i) {
         int64_t value = 0;
         if (!field(p, end, grammar->fields[i], i + 1 == grammar->count && !extra, value))
@@ -884,6 +891,12 @@ bool parseRouteCommand(const char* text, size_t size, RoutePlan& output) noexcep
         if (!field(p, end, trigger, true, value))
             return false;
         store(plan, trigger, value);
+    } else if (extra && restore) {
+        int64_t value = 0;
+        const Field replace = {uint16_t(offsetof(RoutePlan, replaceBackup)), uint8_t(sizeof(plan.replaceBackup)), 0, 1};
+        if (!field(p, end, replace, true, value))
+            return false;
+        store(plan, replace, value);
     } else if (extra) {
         int64_t value = 0;
         const Field allow = {uint16_t(offsetof(RoutePlan, allowChanges)),
@@ -911,6 +924,8 @@ bool routePlanValid(const RoutePlan& p) noexcept {
             return false;
     }
     if (p.allowChanges && p.kind != RouteKind::ARM_MOVE && p.kind != RouteKind::ARM_VELOCITY)
+        return false;
+    if (p.replaceBackup && p.kind != RouteKind::RESTORE)
         return false;
     if (p.triggerResponseUs && (p.kind != RouteKind::POSITION && p.kind != RouteKind::RELATIVE))
         return false;
@@ -1138,6 +1153,29 @@ void BenchRoute::serviceSave(uint64_t now) noexcept {
     RouteWork& w = *work_;
     L::PersistenceContext& c = save_->persistence;
     if (!stepActive_) {
+        if (record_->plan.kind == RouteKind::RESTORE) {
+            const PersistenceBackup& b = save_->backup[slot()];
+            record_->backupRecord = b.recordId == record_->plan.trial ? b.recordId : 0;
+            record_->backupFields = b.fieldCount;
+            record_->backupGroups = b.groupsRead;
+            record_->backupUnknownGroups = b.groupsUnknown;
+            record_->backupUnknown = b.unknown;
+            record_->backupComplete = b.complete;
+            // Fix round f2, F-H1: only a drive whose own MONITORS read (this route's STATE step) reports 2100
+            // released, the evidence report's S5 condition. As for LOOP: both specimens hold torque at power-up
+            // with bit 4 clear, and the factory values the restore writes are unknown (prompt 39).
+            if (!(record_->last.monitor & L::MONITOR_RELEASED))
+                return finish(RouteFailure::PREREQUISITE, "released", now);
+            // F-M6: the backup's typed values reach the host before the download is requested. The hold is
+            // bounded; past it the route ends here, before TX.
+            if (!record_->backupPrinted) {
+                if (!backupPrintDueUs_)
+                    backupPrintDueUs_ = now + ROUTE_BACKUP_PRINT_US;
+                if (now >= backupPrintDueUs_)
+                    return finish(RouteFailure::DEADLINE, "backup-print", now);
+                return;
+            }
+        }
         L::ReadTarget target;
         const SequenceId id = axis().sequence();
         const Sequence* held = firmware_.owner().sequence(id);
@@ -1168,12 +1206,6 @@ void BenchRoute::serviceSave(uint64_t now) noexcept {
             review.guards = L::PERSISTENCE_GUARD_BACKUP;
             review.backupRecord =
                 b.recordId == record_->plan.trial && b.groupsRead == BACKUP_GROUPS_SUPPORTED ? b.recordId : 0;
-            record_->backupRecord = b.recordId == record_->plan.trial ? b.recordId : 0;
-            record_->backupFields = b.fieldCount;
-            record_->backupGroups = b.groupsRead;
-            record_->backupUnknownGroups = b.groupsUnknown;
-            record_->backupUnknown = b.unknown;
-            record_->backupComplete = b.complete;
         }
         L::ReadOptions options;
         options.queueTimeoutUs = ROUTE_QUEUE_US;
@@ -1215,6 +1247,56 @@ void BenchRoute::serviceSave(uint64_t now) noexcept {
     }
     if (next.ready)
         admit(next.transfer, now);
+}
+// Fix round f2 (F-M6): the re-read against this node's backup, then the typed re-apply plan. No I/O and no
+// write: re-applying stays the operator's explicit typed settings writes.
+void BenchRoute::compareDone(uint64_t now) noexcept {
+    const PersistenceBackup& b = save_->backup[slot()];
+    record_->compareBackupRecord = b.recordId;
+    M::Status status = compareBackup(save_->comparison, b, save_->after);
+    if (status)
+        status = prepareBackupReapply(save_->reapply, b, save_->comparison);
+    if (!status) {
+        record_->statusPresent = true;
+        record_->statusCode = uint8_t(status.code);
+        record_->statusDetail = status.detail;
+        record_->statusMessage = status.msg ? status.msg : "";
+        return finish(RouteFailure::REFUSED, "compare", now);
+    }
+    record_->compared = true;
+    nextStep(now);
+}
+bool BenchRoute::backupPrintPending() const noexcept {
+    return occupied_ && save_ && !record_->terminal && record_->plan.kind == RouteKind::RESTORE &&
+           steps_[stepIndex_].kind == STEP_SAVE && !stepActive_ && !record_->backupPrinted && backupPrintDueUs_;
+}
+bool BenchRoute::formatBackupLine(unsigned cursor, char* out, size_t size, bool* lastLine) const noexcept {
+    if (lastLine)
+        *lastLine = false;
+    if (!backupPrintPending() || !out || !size)
+        return false;
+    const PersistenceBackup& b = save_->backup[slot()];
+    const unsigned long trial = static_cast<unsigned long>(record_->plan.trial);
+    if (cursor == 0)
+        return put(out, size, "TRIAL_BACKUP_VALUES trial=%lu node=%u record=%lu fields=%u groups=%04x\n", trial,
+                   unsigned(record_->plan.node), static_cast<unsigned long>(b.recordId), unsigned(b.fieldCount),
+                   unsigned(b.groupsRead));
+    const unsigned n = cursor - 1;
+    if (n >= b.fieldCount || n >= BACKUP_FIELDS)
+        return false;
+    const BackupField& f = b.fields[n];
+    if (!put(out, size, "BACKUP_FIELD trial=%lu n=%u object=%04x:%02x raw=%08lx write=%u\n", trial, n,
+             unsigned(f.index), unsigned(f.subindex), static_cast<unsigned long>(f.raw), unsigned(f.write)))
+        return false;
+    if (lastLine)
+        *lastLine = n + 1 == b.fieldCount;
+    return true;
+}
+void BenchRoute::noteBackupPrinted(uint64_t nowUs) noexcept {
+    if (!backupPrintPending())
+        return;
+    record_->backupPrinted = true;
+    record_->backupPrintedUs = nowUs;
 }
 bool BenchRoute::attachWork(RouteWork& work) noexcept {
     if (work_ || (record_ && storageOverlaps(record_, sizeof *record_, &work, sizeof work)))
@@ -1278,6 +1360,14 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
     // SAVE holds its reservation and binding in RouteWork, its reads and context in SaveWork.
     if (isPersistence(plan.kind) && (!work_ || !save_))
         return "memory";
+    // BACKUP_COMPARE re-reads into SaveWork (fix round f2).
+    if (plan.kind == RouteKind::BACKUP_COMPARE && !save_)
+        return "memory";
+    if (plan.kind == RouteKind::BACKUP_COMPARE && !save_->backup[index].recordId)
+        return "backup"; // No RESTORE recorded a backup of this node since the firmware started.
+    // A backup whose restore may have taken effect is replaced only on the operator's explicit flag (F-M6).
+    if (plan.kind == RouteKind::RESTORE && save_->restoreEffects[index] && !plan.replaceBackup)
+        return "backup";
     if (terminalBound(plan) > ROUTE_TERMINALS)
         return "capacity";
     if (durationBound(plan) > ROUTE_CUTOFF_MS - 5000)
@@ -1380,6 +1470,9 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
          !continueOperations(*sessions_[plan.observer - 1], uint8_t(plan.observer - 1), now)))
         return "session";
     lastTrial_ = plan.trial;
+    backupPrintDueUs_ = 0;
+    if (plan.kind == RouteKind::BACKUP_COMPARE)
+        save_->after = PersistenceBackup(); // This route's re-read only.
     armed_ = false; // This route's reads replace any arming's, whatever it is.
     activeNode_ = 0; // The plan's node; a paired arming moves on to the other one at STEP_PAIR_NEXT.
     if (motion) {
@@ -1492,7 +1585,9 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
     r.backupRecord = 0;
     r.backupFields = r.backupUnknown = 0;
     r.backupGroups = r.backupUnknownGroups = 0;
-    r.backupComplete = false;
+    r.backupComplete = r.backupPrinted = r.compared = false;
+    r.backupPrintedUs = 0;
+    r.compareBackupRecord = 0;
     r.saveState = r.saveOutcome = r.saveExecution = r.saveAttempts = r.saveGuardsOff = 0;
     r.velocityRequested = false;
     r.velocityRequestedUs = 0;
@@ -1687,6 +1782,14 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
                                    {STEP_SAVE, 0},
                                    {STEP_GROUP, uint8_t(L::DriverGroup::PERSISTENCE)},
                                    {STEP_END, 0}};
+    // Fix round f2: the backup's groups read again, then the comparison; no write.
+    static const Step compare[] = {{STEP_GROUP, uint8_t(L::DriverGroup::DRIVER)},
+                                   {STEP_GROUP, uint8_t(L::DriverGroup::SOFT_LIMITS)},
+                                   {STEP_GROUP, uint8_t(L::DriverGroup::IO_INPUT_CONFIGURATION)},
+                                   {STEP_GROUP, uint8_t(L::DriverGroup::CONTROL)},
+                                   {STEP_GROUP, uint8_t(L::DriverGroup::MOTION_PARAMETERS)},
+                                   {STEP_COMPARE, 0},
+                                   {STEP_END, 0}};
     static const Step positionChange[] = {{STEP_STATE, FULL}, {STEP_CHECK_POSITION, 0},
         {STEP_GROUP, uint8_t(L::DriverGroup::MOTION_PARAMETERS)}, {STEP_SINGLE, 1},
         {STEP_POSITION_WRITES, 0}, {STEP_OBSERVE, OBSERVE_BEFORE_CHANGE},
@@ -1696,8 +1799,8 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
                                   move,    history, quick, words,  position, limits, di3,       counter,  alarm,
                                   modeThree, velocity, home, velocityTarget, armMove, armVelocity, armWitness,
                                   subdivision, controlword, loop, modeProbe, positionChange, velocity, velocity,
-                                  armMovePair, armVelocityPair, save, release, restore};
-    static_assert(sizeof tables / sizeof tables[0] == unsigned(RouteKind::RESTORE) + 1,
+                                  armMovePair, armVelocityPair, save, release, restore, compare};
+    static_assert(sizeof tables / sizeof tables[0] == unsigned(RouteKind::BACKUP_COMPARE) + 1,
                   "one table per route");
     const Step* const moves[] = {move, moveRelative, moveObserved, moveRelativeObserved};
     steps_ = plan.kind == RouteKind::MOVE       ? moves[(plan.relativeBase ? 1 : 0) + (plan.observer ? 2 : 0)]
@@ -1920,6 +2023,11 @@ void BenchRoute::noteEnd(uint64_t now) noexcept {
         if (c.effectsPossible && !record_->configurationFollowed)
             record_->configurationFollowed = followConfiguration(now);
     }
+    // F-M6: a restore that may have taken effect, or whose download is still out, keeps this node's backup
+    // from replacement without the operator's flag.
+    if (p.kind == RouteKind::RESTORE && save_ && record_->savePrepared &&
+        (pending_ || save_->persistence.effectsPossible || save_->persistence.uncertain))
+        save_->restoreEffects[slot()] = true;
     const AxisSession& s = axis();
     if (p.kind == RouteKind::POSITION && record_->stopRequested && record_->stopRequestKind == 1 && !s.stopActive()) {
         // The latest word must be this stop's own acknowledged 010F, the slot-0 command of its context.
@@ -2504,6 +2612,9 @@ void BenchRoute::advanceStep(uint64_t now) noexcept {
     case STEP_SAVE:
         serviceSave(now);
         return;
+    case STEP_COMPARE:
+        compareDone(now);
+        return;
     case STEP_RELEASE:
         startRelease(now);
         return;
@@ -2659,6 +2770,13 @@ void BenchRoute::readDone(uint64_t now) noexcept {
             currentTarget(target) && L::getControl(context_, target, now, ROUTE_OPERATION_US, releaseLoop_).isOk();
         record_->releaseLoop = record_->releaseLoopPresent ? uint16_t(releaseLoop_.loopModeRaw) : 0;
     }
+    if (record_->plan.kind == RouteKind::BACKUP_COMPARE && save_ && steps_[stepIndex_].kind == STEP_GROUP &&
+        (!currentTarget(target) ||
+         !recordBackupGroup(save_->after, record_->plan.trial, static_cast<L::DriverGroup>(steps_[stepIndex_].arg),
+                            context_, target, now, ROUTE_OPERATION_US))) {
+        finish(RouteFailure::CORRELATION, "re-read", now);
+        return;
+    }
     if (isPersistence(record_->plan.kind) && save_) {
         // Each prerequisite as the library takes it: the identity and state reads whole, the group read.
         const uint8_t kind = steps_[stepIndex_].kind;
@@ -2682,8 +2800,10 @@ void BenchRoute::readDone(uint64_t now) noexcept {
             // identity. A group the record refuses ends the route before the restore.
             PersistenceBackup& b = save_->backup[slot()];
             if (record_->plan.kind == RouteKind::RESTORE) {
-                if (b.recordId != record_->plan.trial)
+                if (b.recordId != record_->plan.trial) {
                     b = PersistenceBackup();
+                    save_->restoreEffects[slot()] = false; // begin admitted the replacement.
+                }
                 if (!currentTarget(target) ||
                     !recordBackupGroup(b, record_->plan.trial, group, context_, target, now, ROUTE_OPERATION_US)) {
                     finish(RouteFailure::CORRELATION, "backup", now);
@@ -4694,6 +4814,9 @@ unsigned BenchRoute::summaryCount() const noexcept {
     // SAVE: TRIAL_SAVE; RELEASE: TRIAL_RELEASE once requested.
     if (isPersistence(r.plan.kind))
         count += r.plan.kind == RouteKind::RESTORE ? 2 : 1; // RESTORE: TRIAL_RESTORE and TRIAL_BACKUP.
+    // BACKUP_COMPARE: TRIAL_COMPARE, then once compared one COMPARE_FIELD per backup field and COMPARE_REAPPLY.
+    if (r.plan.kind == RouteKind::BACKUP_COMPARE)
+        count += 1 + (r.compared && save_ ? save_->comparison.fieldCount + 1u : 0u);
     if (r.releaseRequested)
         count += 1;
     // TRIAL_OBSERVER, its check and last reads, and TRIAL_NODES.
@@ -5102,9 +5225,60 @@ bool BenchRoute::formatSummary(unsigned index, char* out, size_t size) const noe
     if (p.kind == RouteKind::RESTORE && !index--)
         // The backup record the restore's guard named (prompt 61): its identity (0 when none was started), its
         // fields and groups, the groups and the scope it lists as unknown, and its complete flag, always 0.
-        return put(out, size, "TRIAL_BACKUP record=%lu fields=%u groups=%04x unknownGroups=%04x unknown=%02x complete=%u\n",
+        // printed: the application reported the backup's typed lines queued and drained before the download
+        // (fix round f2), at printedUs.
+        return put(out, size,
+                   "TRIAL_BACKUP record=%lu fields=%u groups=%04x unknownGroups=%04x unknown=%02x complete=%u "
+                   "printed=%u printedUs=%llu\n",
                    static_cast<unsigned long>(r.backupRecord), unsigned(r.backupFields), unsigned(r.backupGroups),
-                   unsigned(r.backupUnknownGroups), unsigned(r.backupUnknown), unsigned(r.backupComplete));
+                   unsigned(r.backupUnknownGroups), unsigned(r.backupUnknown), unsigned(r.backupComplete),
+                   unsigned(r.backupPrinted), static_cast<unsigned long long>(r.backupPrintedUs));
+    if (p.kind == RouteKind::BACKUP_COMPARE) {
+        const BackupComparison& c = save_->comparison;
+        const bool compared = r.compared && save_;
+        if (!index--)
+            // The comparison (fix round f2): the node's backup record and this re-read's, whether compareBackup
+            // and prepareBackupReapply succeeded, the counts by BackupChange and the typed writes with a
+            // candidate. Never complete: an equal re-read proves only the recorded fields.
+            return put(out, size,
+                       "TRIAL_COMPARE record=%lu after=%lu compared=%u fields=%u unchanged=%u reapply=%u changed=%u "
+                       "notReread=%u writes=%02x groupsUnknown=%04x complete=0\n",
+                       static_cast<unsigned long>(r.compareBackupRecord), static_cast<unsigned long>(r.plan.trial),
+                       unsigned(compared), compared ? unsigned(c.fieldCount) : 0u,
+                       compared ? unsigned(c.unchanged) : 0u, compared ? unsigned(c.reapply) : 0u,
+                       compared ? unsigned(c.changed) : 0u, compared ? unsigned(c.notReread) : 0u,
+                       compared ? unsigned(save_->reapply.writes) : 0u, compared ? unsigned(c.groupsUnknown) : 0u);
+        if (compared && index < c.fieldCount) {
+            // One backup field: its recorded raw bits, the re-read's (0 with reread=0), the BackupChange
+            // (0 unchanged, 1 reapply, 2 changed, 3 not re-read) and its BackupWrite.
+            const BackupField& b = save_->backup[slot()].fields[index];
+            const BackupField* a = nullptr;
+            for (uint8_t i = 0; i < save_->after.fieldCount && i < BACKUP_FIELDS; ++i)
+                if (save_->after.fields[i].index == b.index && save_->after.fields[i].subindex == b.subindex)
+                    a = &save_->after.fields[i];
+            return put(out, size,
+                       "COMPARE_FIELD n=%u object=%04x:%02x backup=%08lx now=%08lx reread=%u change=%u write=%u\n",
+                       index, unsigned(b.index), unsigned(b.subindex), static_cast<unsigned long>(b.raw),
+                       static_cast<unsigned long>(a ? a->raw : 0u), unsigned(a != nullptr),
+                       unsigned(c.change[index]), unsigned(b.write));
+        }
+        if (compared)
+            index -= c.fieldCount;
+        if (compared && !index--) {
+            // The typed re-apply plan, never written by this route: the candidates of the writes named in
+            // writes (bits 1 << BackupWrite); a write not named has no candidate and its values are defaults.
+            const BackupReapply& x = save_->reapply;
+            const auto fn = [&x](unsigned i) { return unsigned(x.io.functions[i]); };
+            return put(out, size,
+                       "COMPARE_REAPPLY writes=%02x rpm=%lu up=%lu down=%lu softLimit=%u subdivision=%u "
+                       "inverted=%04x di1=%u di2=%u di3=%u di4=%u di5=%u di6=%u di7=%u loop=%u\n",
+                       unsigned(x.writes), static_cast<unsigned long>(x.motion.positionSpeedRpm),
+                       static_cast<unsigned long>(x.motion.rampUpTimeMs),
+                       static_cast<unsigned long>(x.motion.rampDownTimeMs), unsigned(x.softLimit.enable),
+                       unsigned(x.subdivision.subdivisionRaw), unsigned(x.io.invertedInputs), fn(0), fn(1), fn(2),
+                       fn(3), fn(4), fn(5), fn(6), unsigned(x.control.loopMode));
+        }
+    }
     if (isPersistence(p.kind) && !index--)
         // The save's result: the context's state, outcome and execution, its one attempt, the guards it ran
         // without and its uncertainty; its download's raw terminal (outcome 255 while none settled); the

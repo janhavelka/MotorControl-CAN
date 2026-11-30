@@ -3046,6 +3046,78 @@ class BenchTest(unittest.TestCase):
             with self.assertRaises(bench.Refused):
                 campaign.check(command, [1, 5, 1])
 
+    def test_restore_backup_flag_compare_route_and_lines(self):
+        # Fix round f2 (F-M6): --replace-backup is Tf's optional last field; backup-compare is the read-only Tc.
+        def restore(*extra):
+            return ["--command", "restore", "--node", "1", "--trial", "41", "--persistent", "--backup-guard"] + list(extra)
+        args, fields = bench.arguments(BASE + restore("--replace-backup") + LEDGER + ["--output", "x"])
+        self.assertEqual(bench.encode(args.command, fields).decode("ascii"), signed("Tf1,41,1,1"))
+        self.assertEqual(bench.plan_bounds(args.command, fields), (37, 0))
+        compare = ["--command", "backup-compare", "--node", "2", "--trial", "42"]
+        args, fields = bench.arguments(BASE + compare + LEDGER + ["--output", "x"])
+        self.assertEqual(bench.encode(args.command, fields).decode("ascii"), signed("Tc2,42"))
+        self.assertEqual(bench.plan_bounds(args.command, fields), (20, 0))
+        self.assertEqual(bench.motion_weight(args.command, fields), (0, 0))
+        self.assertEqual(evidence.TRIAL_ROUTES["backup-compare"], "backup-compare")
+        for argv in (compare + ["--replace-backup"], ["--command", "save", "--node", "1", "--trial", "41",
+                                                      "--persistent", "--replace-backup"]):
+            err = io.StringIO()
+            with self.assertRaises(SystemExit, msg=argv), contextlib.redirect_stderr(err):
+                bench.arguments(BASE + argv + LEDGER + ["--output", "x"])
+            self.assertIn("--replace-backup belongs to restore", err.getvalue())
+        lines, _ = evidence.parse_bytes(
+            b"TRIAL_BACKUP_VALUES trial=41 node=1 record=41 fields=20 groups=008f\n"
+            b"BACKUP_FIELD trial=41 n=0 object=2200:00 raw=00000001 write=0\n"
+            b"TRIAL_BACKUP record=41 fields=20 groups=008f unknownGroups=7f70 unknown=07 complete=0 printed=1 "
+            b"printedUs=123\n"
+            b"TRIAL_COMPARE record=41 after=42 compared=1 fields=20 unchanged=19 reapply=1 changed=0 notReread=0 "
+            b"writes=02 groupsUnknown=7f70 complete=0\n"
+            b"COMPARE_FIELD n=14 object=6083:00 backup=00000008 now=000000fa reread=1 change=1 write=1\n"
+            b"COMPARE_REAPPLY writes=02 rpm=7 up=8 down=9 softLimit=255 subdivision=0 inverted=ffff di1=255 di2=255 "
+            b"di3=255 di4=255 di5=255 di6=255 di7=255 loop=255\n")
+        self.assertEqual([(r.kind, r.status) for r in lines],
+                         [("TRIAL_BACKUP_VALUES", "parsed"), ("BACKUP_FIELD", "parsed"), ("TRIAL_BACKUP", "parsed"),
+                          ("TRIAL_COMPARE", "parsed"), ("COMPARE_FIELD", "parsed"), ("COMPARE_REAPPLY", "parsed")])
+        self.assertEqual((lines[2].values["printed"], lines[4].values["now"]), (1, 0xFA))
+
+    def test_restore_without_printed_backup_is_not_recorded(self):
+        # F-M6: a Tf whose restore was prepared counts as recorded only with its backup values printed whole
+        # before the record; without them the runner keeps everything and exits 1.
+        def answer(printed):
+            values = ["TRIAL_BACKUP_VALUES trial=41 node=1 record=41 fields=2 groups=0001\n",
+                      "BACKUP_FIELD trial=41 n=0 object=2200:00 raw=00000001 write=0\n",
+                      "BACKUP_FIELD trial=41 n=1 object=2201:00 raw=00002710 write=3\n"]
+            return "".join(values[:printed]) + record("restore", 1, 41).replace(
+                "TRIAL_PLAN route=restore node=1 trial=41 attended=1\n",
+                "TRIAL_PLAN route=restore node=1 trial=41 attended=1\n"
+                "TRIAL_RESTORE prepared=1 state=2 outcome=0 exec=1 attempts=1 guardsOff=0f uncertain=0 written=1 "
+                "wire=0 ack=1 abort=00000000 cfg0=1 cfg1=2 followed=1 r2300a=0 r2300b=0\n").replace(
+                "summaries=2", "summaries=3")
+        whole = 3
+        argv = BASE + ["--command", "restore", "--node", "1", "--trial", "41", "--persistent", "--backup-guard",
+                       "--campaign", str(self.ledger), "--output", str(self.output)]
+        statuses = []
+        for printed in (whole, whole - 1, 0):
+            self.clear_output()
+            self.ledger.write_bytes(b"")
+            board = Board()
+            board.answer = answer(printed)
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                statuses.append(bench.main(argv, Backend(board), Clock(), Operator("ATTENDED 41")))
+            meta = self.meta()
+            if printed == whole:
+                self.assertTrue(meta["backup"]["complete"], err.getvalue())
+                self.assertEqual(meta["backup"]["values"][1], {"object": "2201:00", "raw": "00002710", "write": "3"})
+                self.assertNotIn("backup_unrecorded", meta)
+                self.assertNotIn("BACKUP UNRECORDED", err.getvalue())
+            else:
+                self.assertIn("BACKUP UNRECORDED: trial 41 prepared the factory restore", err.getvalue())
+                self.assertIn("backup_unrecorded", meta)
+        self.assertEqual(statuses[1:], [1, 1])
+        self.assertIsNone(bench.restore_unrecorded("save", [1, 41, 1], b"TRIAL_RESTORE prepared=1 \n", None))
+        self.assertIsNone(bench.restore_unrecorded("restore", [1, 41, 1], b"TRIAL_RESTORE prepared=0 \n", None))
+
     def test_release_record_reads_through_the_evidence_parser(self):
         # The firmware's record lines as test/bench_route_test.cpp's fake prints them (never a drive's).
         lines, _ = evidence.parse_bytes(

@@ -259,6 +259,9 @@ TRIALS = {
     # Prompt 61: the explicit factory restore, one 2300=1 through prepareFactoryRestore with the backup guard
     # set. Persistent and destructive: --persistent and --backup-guard are required.
     "restore": ("f", False, "prompt 61 explicit factory restore"),
+    # Fix round f2 (F-M6): the read-only re-read of the restore's backup groups, compareBackup against the node's
+    # backup in firmware RAM and the typed prepareBackupReapply plan. No write; not attended.
+    "backup-compare": ("c", False, "fix round f2 read-only backup compare"),
 }
 # Read routes whose read effect on the drive is unknown, so an attendant may watch the fault LED before
 # and after: --fault-led prompt asks, unobserved records that nobody looked.
@@ -647,6 +650,8 @@ def trial_line(args, parser):
                          "route records the node's backup first and the library refuses the restore before TX "
                          "without it")
         fields += [1]
+        if args.replace_backup:
+            fields += [1]  # The optional last field: replace a backup whose restore may have taken effect.
     elif args.command == "loop":
         fields += [1, _within(parser, "value", args.value, *LOOP_RANGE)]
     elif args.command == "motor-release":
@@ -749,6 +754,8 @@ def trial_line(args, parser):
         parser.error("--persistent belongs to save and restore")
     if args.command != "restore" and args.backup_guard:
         parser.error("--backup-guard belongs to restore")
+    if args.command != "restore" and args.replace_backup:
+        parser.error("--replace-backup belongs to restore")
     if args.command != "velocity" and args.range_probe:
         parser.error("--range-probe belongs to velocity")
     if args.command != "velocity" and args.reverse:
@@ -817,6 +824,8 @@ def plan_bounds(command, fields):
         # DRIVER, SOFT_LIMITS, IO_INPUT_CONFIGURATION, CONTROL (the backup), identity, STATUS and MONITORS,
         # MOTION_PARAMETERS, 2300, the one 2300 download, 2300 (BenchRoute.cpp terminalBound).
         return 2 + 4 + 9 + 2 + 9 + 5 + 3 + 1 + 1 + 1, 0
+    if command == "backup-compare":
+        return 2 + 4 + 9 + 2 + 3, 0  # The backup's five groups again; no write (BenchRoute.cpp terminalBound).
     if command == "motor-release":
         cycles, interval = fields[5:7]
         # Identity (prompt 57), CONTROL (2500, 2501), the full read, the one word, at most the stated
@@ -1403,6 +1412,44 @@ def pong_values(line):
     return dict(word.split("=", 1) for word in line.split()[1:] if "=" in word)
 
 
+def backup_values(trial, data):
+    """The Tf backup's typed values as the firmware printed them before the restore's download (fix round f2,
+    F-M6): the TRIAL_BACKUP_VALUES header of this trial and its BACKUP_FIELD lines, before the record's TRIAL
+    header. None without the header; complete only when every announced field arrived once, in order."""
+    header, values = None, []
+    for line in bytes(data).decode("utf8", errors="replace").splitlines():
+        if line.startswith("TRIAL id="):
+            break
+        words = pong_values(line)
+        if words.get("trial") != str(trial):
+            continue
+        if line.startswith("TRIAL_BACKUP_VALUES "):
+            header, values = words, []
+        elif line.startswith("BACKUP_FIELD ") and header is not None and words.get("n") == str(len(values)):
+            values.append({"object": words.get("object"), "raw": words.get("raw"), "write": words.get("write")})
+    if header is None:
+        return None
+    count = int(header.get("fields", "0"))
+    return {"record": header.get("record"), "node": header.get("node"), "fields": count,
+            "groups": header.get("groups"), "values": values, "complete": count > 0 and len(values) == count}
+
+
+def restore_unrecorded(command, fields, data, backup):
+    """Why a Tf record whose restore was prepared does not count as recorded, or None: its backup values
+    must have arrived whole before the record (fix round f2, F-M6)."""
+    if command != "restore":
+        return None
+    header = "TRIAL_RESTORE prepared=1 "
+    if not any(line.startswith(header) for line in bytes(data).decode("utf8", errors="replace").splitlines()):
+        return None
+    if backup is None:
+        return "trial %d prepared the factory restore, and no backup values were printed before it" % fields[1]
+    if not backup["complete"]:
+        return ("trial %d prepared the factory restore with %d of %d backup values printed"
+                % (fields[1], len(backup["values"]), backup["fields"]))
+    return None
+
+
 def velocity_alert(command, fields, data):
     """The attendant's alert after a velocity record, or None (backlog S16; trial 1009 left node 1 turning
     with no stop sent). It fires when TRIAL_VELOCITY reports the run's needs-stop (needs=1) or the
@@ -1738,8 +1785,18 @@ def dry_run(args, fields):
                   "library's prepareFactoryRestore with the backup guard set: one download 2B 00 23 00 01 00 00 00 "
                   "(2300 = 1, restore factory settings), and 2300 after an acknowledgement; persistent "
                   "(--persistent and --backup-guard given)")
-            print("  nothing is re-applied: compareBackup and prepareBackupReapply are later explicit steps; "
-                  "no retry, never 2300 = 0")
+            print("  refused before the restore unless the route's MONITORS read reports 2100 released; the backup's "
+                  "typed values (TRIAL_BACKUP_VALUES and one BACKUP_FIELD per field) are printed before the download "
+                  "is requested, and a record without them is not a recorded restore (exit status 1)")
+            print("  a backup whose restore may have taken effect is replaced only with --replace-backup%s; a trial "
+                  "number not above the last one is refused before any read"
+                  % (" (given)" if len(fields) > 3 else ""))
+            print("  nothing is re-applied: backup-compare re-reads and prints compareBackup and the "
+                  "prepareBackupReapply plan; re-applying is explicit typed writes; no retry, never 2300 = 0")
+        if args.command == "backup-compare":
+            print("  fix round f2: DRIVER, SOFT_LIMITS, IO_INPUT_CONFIGURATION, CONTROL and MOTION_PARAMETERS read "
+                  "again, then compareBackup against this node's backup in firmware RAM and the typed "
+                  "prepareBackupReapply plan; no write, refused without a backup since the firmware started")
         if args.command == "save":
             print("  prompt 57: one fresh identity read, a clean STATUS and MONITORS read and one MOTION_PARAMETERS "
                   "read, then the library's prepareSave with no review guard: one download 2B 00 23 00 02 00 00 00 "
@@ -1843,6 +1900,9 @@ def arguments(argv):
     trial.add_argument("--backup-guard", action="store_true",
                        help="restore: the operator's statement that the restore runs with its backup guard set; the "
                             "route records the node's backup first")
+    trial.add_argument("--replace-backup", action="store_true",
+                       help="restore: replace this node's backup although its earlier restore may have taken effect "
+                            "(fix round f2); without it the firmware refuses before any read")
     trial.add_argument("--persistent", action="store_true",
                        help="save: the operator's explicit statement that a persistent 2300=2 write is intended")
     move = parser.add_argument_group("move: the reviewed measurement record's evidence, never defaulted")
@@ -2054,6 +2114,11 @@ def capture_request(args, argv, fields, backend, clock, ask, usb, operator, camp
                 meta["reason"] = reason
                 # Before the attendant's questions after the route: the cutoff may be needed now.
                 body = data[meta["prefix_bytes"]:]
+                if args.command == "restore":
+                    meta["backup"] = backup_values(fields[1], body)
+                    unrecorded = restore_unrecorded(args.command, fields, body, meta["backup"])
+                    if unrecorded:
+                        meta["backup_unrecorded"] = unrecorded
                 for key, check in (("velocity_alert", velocity_alert), ("enable_alert", enable_alert),
                                    ("controlword_alert", controlword_alert), ("position_change_alert", position_change_alert)):
                     alert = check(args.command, fields, body)
@@ -2112,6 +2177,9 @@ def capture_request(args, argv, fields, backend, clock, ask, usb, operator, camp
         return VELOCITY_ALERT_STATUS
     if meta["reason"] != "ended":
         return 1 if meta["reason"] == "no_end" else 2
+    if meta.get("backup_unrecorded"):
+        print("BACKUP UNRECORDED: " + meta["backup_unrecorded"], file=sys.stderr)
+        return 1
     if report.verdict in ("incomplete", "inconsistent"):
         return 1
     return 3 if report.verdict == "failed-evidence" else 0
