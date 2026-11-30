@@ -86,6 +86,8 @@ bool TwaiAdapter::enqueue(const MotorControlCAN::Frame& frame, TransportTxId id,
             // Queued here means no SDK contact yet: no possible effect or response clock.
             if (id.kind == TransportTxId::Kind::SYNC)
                 const_cast<CanBusOwner*>(id.sync.owner)->holdSyncHandoff(id.sync);
+            else if (id.kind == TransportTxId::Kind::RPDO)
+                const_cast<CanBusOwner*>(id.rpdo.owner)->holdRpdoHandoff(id.rpdo);
             else if (id.kind == TransportTxId::Kind::NMT)
                 services_.holdNmtHandoff(id.nmt);
             else if (id.kind == TransportTxId::Kind::SDO)
@@ -164,6 +166,9 @@ void TwaiAdapter::promote(CanBusOwner& owner, uint64_t now) noexcept {
         if (slot.report.id.kind == TransportTxId::Kind::SYNC &&
             owner.canTransmitSync(slot.report.id.sync, now) && !owner.syncTxPriorityReady())
             continue;
+        if (slot.report.id.kind == TransportTxId::Kind::RPDO &&
+            owner.canTransmitRpdo(slot.report.id.rpdo, now) && !owner.syncTxPriorityReady())
+            continue; // The host RPDO waits behind urgent work, as SYNC does.
         if (!next || slot.serial < next->serial)
             next = &slot;
     }
@@ -196,6 +201,8 @@ void TwaiAdapter::promote(CanBusOwner& owner, uint64_t now) noexcept {
     }
     if (id.kind == TransportTxId::Kind::SYNC)
         owner.noteSyncSubmitted(id.sync, now);
+    else if (id.kind == TransportTxId::Kind::RPDO)
+        owner.noteRpdoSubmitted(id.rpdo, now);
     else if (id.kind == TransportTxId::Kind::NMT)
         services_.noteNmtSubmitted(id.nmt, now);
     else if (id.kind == TransportTxId::Kind::SDO)

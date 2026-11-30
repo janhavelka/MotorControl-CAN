@@ -249,7 +249,7 @@ class CanBusOwner {
      * that has no final report once lifetimeUs has elapsed is reported expired (Stats::txExpired,
      * a TX_EXPIRED diagnostic, OwnerResources::txExpired) and the interface enters NO_LISTENER.
      * The lifetime starts at the SDK submission an adapter reports (SdoClient::noteSubmitted,
-     * noteNmtSubmitted, noteSyncSubmitted); a frame an adapter still holds behind another has
+     * noteNmtSubmitted, noteSyncSubmitted, noteRpdoSubmitted); a frame an adapter still holds behind another has
      * not started. Without such a report it starts at the owner's handoff. Nothing is counted
      * while a recovery is pending. The frame stays possibly sent and blocks its channel; nothing
      * is resent and no recovery starts. A late final report retires it normally; otherwise only
@@ -424,10 +424,14 @@ class CanBusOwner {
     /** @param id Exact terminal. @return True releases storage only, not the TX interlock. */
     bool releaseSync(SyncRequestId id) noexcept;
     /** Admit one host RPDO frame (prompt 61, decision 7): handed to the transport at most once, after urgent SDO
-     * work, never repeated or produced periodically. It is withdrawn unsent when its node epoch or binding
-     * changes, the controller is inhibited or its cutoff passes; once handed off, such a change retires it as
-     * possibly sent. A LOCAL_TX terminal is controller evidence only, never drive acceptance.
-     * @param work Copied request; frame standard, 11-bit, data, length 1..8; binding a configured SDO channel's.
+     * work, never repeated or produced periodically. Until it reaches the SDK (not handed off, or held by an
+     * adapter that queues it: holdRpdoHandoff) it is withdrawn unsent when its node epoch or binding changes,
+     * the controller is inhibited or its cutoff passes, and an adapter submits it only before the cutoff
+     * (canTransmitRpdo, noteRpdoSubmitted). Once submitted, such a change ends it as possibly sent. A LOCAL_TX
+     * terminal is controller evidence only, never drive acceptance.
+     * @param work Copied request; frame standard, data, dlc equal to payloadLength and 1..8, identifier in a
+     * CiA 301 predefined RPDO range (0x201..0x27F, 0x301..0x37F, 0x401..0x47F or 0x501..0x57F); binding a
+     * configured SDO channel's.
      * @param nowUs Nondecreasing supplied time, before work.expiresUs.
      * @param output Published on ACCEPTED only.
      * @return ACCEPTED, or INVALID, INHIBITED or RESULTS_FULL (a retained RPDO result) with nothing admitted. */
@@ -439,9 +443,20 @@ class CanBusOwner {
     const RpdoTerminal* rpdoResult(RpdoRequestId id) const noexcept;
     /** @param id Exact terminal. @return True releases storage only. */
     bool releaseRpdo(RpdoRequestId id) noexcept;
-    /** @param id Exact admission. @param nowUs Caller time.
-     * @return True while the frame may still be handed off or submitted. */
+    /** @param id Exact admission. @param nowUs Caller time; the cutoff wins at equality.
+     * @return True while the frame may still be handed off or submitted: before its cutoff, on its current
+     * route and node epoch, controller not inhibited. An adapter also checks syncTxPriorityReady before the
+     * first SDK submission. */
     bool canTransmitRpdo(RpdoRequestId id, uint64_t nowUs) const noexcept;
+    /** Adapter-only synchronous callback hook, inside the transmit call: the RPDO frame is queued and has not
+     * reached the SDK. It stays unsent (transmissionPossible false) and withdrawable until noteRpdoSubmitted.
+     * @param id Exact handoff. @return False for a stale or non-pending identity or outside the callback. */
+    bool holdRpdoHandoff(RpdoRequestId id) noexcept;
+    /** Record the first actual SDK submission of a held RPDO frame after the adapter checked canTransmitRpdo.
+     * Its TX lifetime starts here and it becomes possibly sent.
+     * @param id Exact handoff. @param nowUs Nondecreasing time.
+     * @return False if it is no longer eligible (cutoff, route, priority) or not held. */
+    bool noteRpdoSubmitted(RpdoRequestId id, uint64_t nowUs) noexcept;
     /** @return Explicit production permission, never inferred from controller recovery. */
     bool syncArmed() const noexcept { return syncArmed_; }
     /** @return Nonwrapping explicit-arm epoch; zero before first arm, never a wire identity.
@@ -629,6 +644,7 @@ class CanBusOwner {
     SyncTerminal sync_;
     RpdoTerminal rpdo_; // The one RPDO frame (prompt 61).
     bool rpdoOccupied_ = false, rpdoTerminal_ = false, rpdoHanded_ = false;
+    bool rpdoHeld_ = false, rpdoHandoffCallback_ = false; // Held unsent by the adapter; inside transmit.
     uint32_t rpdoGeneration_ = 0;
     SyncObservation syncObservation_;
     bool syncOccupied_ = false, syncTerminal_ = false, syncArmed_ = false, syncConflict_ = false;

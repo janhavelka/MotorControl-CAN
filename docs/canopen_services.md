@@ -962,17 +962,25 @@ Pre-operational on the same engine as TPDO1 (overloads of `nextPdoConfiguration`
 admits one map entry only, `6040:00` U16 (`RPDO_CONTROLWORD_WORD`). Every other object is refused before any work,
 including every 1xxx, 2203, 2300..2302, 2200..2202, 2400..2407, 2500..2520 and the motion objects 6060, 6098,
 607A, 607C, 607D, 6081, 6083, 6084, 6099, 609A, 60FE and 60FF. Types 254 and 255 only. The identifier must lie
-outside the CiA 301 restricted CAN-IDs and every identifier the caller declares in use: each node's SDO, EMCY and
-heartbeat, NMT, SYNC and the other PDOs. The writes follow the measured TPDO1 order: disable the COB-ID, clear
+in one of the CiA 301 RPDO function ranges, 0x201..0x27F, 0x301..0x37F, 0x401..0x47F or 0x501..0x57F, so an NMT,
+SYNC, EMCY, TIME, TPDO, SDO or heartbeat identifier is refused. It must also differ from every identifier the
+caller declares in use: each node's SDO, EMCY and heartbeat, NMT, SYNC and the other PDOs. A declared list longer
+than `RPDO_DECLARED_PDO_IDS` is refused as an argument error, never cut. The writes follow the measured TPDO1
+order: disable the COB-ID, clear
 sub0, write the entry, write sub0, the type, the event timer, enable. Every written value is read back; a mismatch
 fails the sequence. Nothing is saved, and a lost reply stays uncertain and is never resent.
 
 `prepareRpdoControlword` builds the one frame (the stored COB-ID, length 2, the word little-endian) only from a
-confirmed controlword-only readback on the current binding and node epoch, and only for `0006` or `000B`. The
-drive's own RPDO1 maps 6040, 6060, 6098 and 607A and is never used. The owner sends it as the one-shot kind
-`TransportTxId::Kind::RPDO` (`CanBusOwner::admitRpdo`). It is handed off at most once after urgent SDO work and
-withdrawn unsent on a node epoch, binding or controller change or at its cutoff. `LOCAL_TX` is controller
-evidence only, never drive acceptance. `000B` by RPDO is the trial's word; on any problem the application uses
+confirmed controlword-only readback on the current binding, and only for `0006` or `000B`. The caller passes the
+actual current node epoch, which must equal the setting's, and checks that the setting's reservation is still
+held, so a boot-up after the setting refuses the frame. The drive's own RPDO1 maps 6040, 6060, 6098 and 607A
+and is never used. The owner sends it as the one-shot kind `TransportTxId::Kind::RPDO` (`CanBusOwner::admitRpdo`),
+which admits only an identifier in the four RPDO ranges with a DLC equal to its payload length. It is handed
+off at most once after urgent SDO work. Until the SDK submission, also while the adapter holds it queued, a node
+epoch, binding or controller change or its cutoff withdraws it unsent (`INVALIDATED` or `MISSED_DEADLINE` without
+`transmissionPossible`), as for SYNC; its TX lifetime starts at that submission (`holdRpdoHandoff`,
+`noteRpdoSubmitted`). A local cancel is possible only before the handoff. `LOCAL_TX` is controller evidence only,
+never drive acceptance. `000B` by RPDO is the trial's word; on any problem the application uses
 the urgent SDO quick stop. The console's `rpdo configure` and `rpdo send` call these APIs.
 
 Unknown, and not measured: whether the drive acts on an RPDO, and its reaction when the RPDO event timer expires

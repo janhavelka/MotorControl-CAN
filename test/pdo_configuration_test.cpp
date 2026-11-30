@@ -1045,7 +1045,8 @@ void transmissionTypeFailureAndPartialEffects() {
 }
 } // namespace
 // Prompt 61, decision 6: the RPDO configuration. Only a controlword-only map is admitted, every listed object
-// and every 1xxx is refused before any work, an identifier restricted by CiA 301 or declared in use is refused,
+// and every 1xxx is refused before any work, an identifier outside the RPDO function ranges or declared in use
+// is refused, a declared list longer than the capacity is refused rather than cut,
 // the writes follow the measured TPDO1 order with a readback of every value, a mismatch fails, and a lost reply
 // stays uncertain and is never resent.
 struct Rpdo {
@@ -1128,9 +1129,11 @@ void rpdoAllowlistAndCollisions() {
         CHECK(refusedAs(r.prepare(), M::ReadError::VALUE));
     }
     // NMT, SYNC, node 1's EMCY, declared TPDO and RPDO identifiers, SDO and heartbeat, CiA 301 restricted ranges,
-    // and identifiers outside 11 bits.
+    // identifiers outside 11 bits, and identifiers outside the RPDO function ranges that a node the caller did not
+    // declare uses: EMCY 0x083 and 0x0FF, TIME 0x100, TPDO1 0x183 and TPDO2 0x283, and the range edges.
     const uint16_t taken[] = {0x000, 0x080, 0x081, 0x082, 0x181, 0x201, 0x202, 0x581, 0x601, 0x701, 0x702,
-                              0x050, 0x120, 0x5ff, 0x6e5, 0x7ff, 0x800, 0xffff};
+                              0x050, 0x120, 0x5ff, 0x6e5, 0x7ff, 0x800, 0xffff, 0x083, 0x0ff, 0x100, 0x183,
+                              0x283, 0x200, 0x280, 0x300, 0x380, 0x400, 0x480, 0x500, 0x580};
     for (uint16_t id : taken) {
         Rpdo r;
         r.request.cobId = id;
@@ -1138,11 +1141,32 @@ void rpdoAllowlistAndCollisions() {
         CHECK(refusedAs(r.prepare(), M::ReadError::CORRELATION));
         saved.unchanged(r.context);
     }
+    // Every edge of the four RPDO function ranges is admitted when not declared in use.
+    const uint16_t admitted[] = {0x203, 0x27f, 0x301, 0x37f, 0x401, 0x47f, 0x57f};
+    for (uint16_t id : admitted) {
+        Rpdo r;
+        r.request.cobId = id;
+        CHECK(r.prepare());
+    }
     const uint8_t numbers[] = {0, 5};
     for (uint8_t number : numbers) {
         Rpdo r;
         r.request.number = number;
         CHECK(refusedAs(r.prepare(), M::ReadError::ARGUMENT));
+    }
+    // A list longer than the capacity is refused, never cut: the identifier past the end would otherwise vanish
+    // from the collision check.
+    {
+        Rpdo r;
+        r.ids.pdoCount = L::RPDO_DECLARED_PDO_IDS;
+        for (uint8_t i = 0; i < L::RPDO_DECLARED_PDO_IDS; ++i)
+            r.ids.pdoIds[i] = uint16_t(0x281 + i);
+        CHECK(r.prepare()); // A full list is admitted.
+        Rpdo o = r;
+        o.ids.pdoCount = L::RPDO_DECLARED_PDO_IDS + 1;
+        const Saved<L::RpdoConfigurationContext> saved(o.context);
+        CHECK(refusedAs(o.prepare(), M::ReadError::ARGUMENT));
+        saved.unchanged(o.context);
     }
 }
 void rpdoSequenceReadbackAndFailures() {
@@ -1182,18 +1206,26 @@ void rpdoSequenceReadbackAndFailures() {
     CHECK(!r.next().ready); // Nothing more, nothing saved.
     // The one controlword frame: the stored COB-ID, length 2, 000B little-endian; 0006 too, nothing else.
     M::Frame frame;
-    CHECK(L::prepareRpdoControlword(frame, r.context, r.base.reservation, r.base.binding, r.base.now,
+    const M::Generation node = r.base.reservation.target.nodeGeneration;
+    CHECK(L::prepareRpdoControlword(frame, r.context, r.base.reservation, r.base.binding, node, r.base.now,
                                     L::RpdoControlword::QUICK_STOP));
     CHECK(frame.id == 0x501 && frame.dlc == 2 && frame.data[0] == 0x0b && frame.data[1] == 0 && !frame.extended &&
           !frame.rtr);
-    CHECK(L::prepareRpdoControlword(frame, r.context, r.base.reservation, r.base.binding, r.base.now,
+    CHECK(L::prepareRpdoControlword(frame, r.context, r.base.reservation, r.base.binding, node, r.base.now,
                                     L::RpdoControlword::SHUTDOWN) && frame.data[0] == 0x06);
     const M::Frame kept = frame;
-    CHECK(refusedAs(L::prepareRpdoControlword(frame, r.context, r.base.reservation, r.base.binding, r.base.now,
+    CHECK(refusedAs(L::prepareRpdoControlword(frame, r.context, r.base.reservation, r.base.binding, node, r.base.now,
                                               static_cast<L::RpdoControlword>(0x000f)),
                     M::ReadError::VALUE)); // An enabling word is never admitted.
-    CHECK(!L::prepareRpdoControlword(frame, r.context, r.base.reservation, before, r.base.now,
+    CHECK(!L::prepareRpdoControlword(frame, r.context, r.base.reservation, before, node, r.base.now,
                                      L::RpdoControlword::QUICK_STOP)); // A stale epoch.
+    // A boot-up after the readback: the binding and the reservation copy are unchanged, the node epoch is not.
+    CHECK(refusedAs(L::prepareRpdoControlword(frame, r.context, r.base.reservation, r.base.binding, node + 1,
+                                              r.base.now, L::RpdoControlword::QUICK_STOP),
+                    M::ReadError::TARGET));
+    CHECK(refusedAs(L::prepareRpdoControlword(frame, r.context, r.base.reservation, r.base.binding, 0, r.base.now,
+                                              L::RpdoControlword::QUICK_STOP),
+                    M::ReadError::TARGET));
     CHECK(std::memcmp(&kept, &frame, sizeof frame) == 0);
     // A readback that differs from the written value fails the sequence and keeps it uncertain.
     Rpdo m;
@@ -1206,7 +1238,8 @@ void rpdoSequenceReadbackAndFailures() {
     CHECK(m.context.state == L::PdoConfigurationState::FAILED && m.context.outcome == M::ReadOutcome::REPLY_ERROR &&
           m.context.failedStep == 10 && m.context.uncertain && !m.context.mapConfirmed);
     CHECK(!L::getRpdoConfiguration(m.context, m.base.reservation, m.base.binding, m.base.now, result));
-    CHECK(!L::prepareRpdoControlword(frame, m.context, m.base.reservation, m.base.binding, m.base.now,
+    CHECK(!L::prepareRpdoControlword(frame, m.context, m.base.reservation, m.base.binding,
+                                     m.base.reservation.target.nodeGeneration, m.base.now,
                                      L::RpdoControlword::QUICK_STOP)); // An unconfirmed map sends nothing.
     // A lost reply at the third write: failed, uncertain, nothing yielded again.
     Rpdo l;

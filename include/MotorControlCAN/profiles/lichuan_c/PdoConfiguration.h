@@ -308,20 +308,23 @@ struct RpdoConfigurationReview {
     uint32_t procedureRecord = 0;     ///< Nonzero reviewed procedure record.
     uint32_t authorizationRecord = 0; ///< Nonzero explicit execution authorization record.
 };
-/** Most PDO identifiers a caller can declare in use on the interface. */
+/** Most PDO identifiers a caller can declare in use on the interface; a longer list is refused, never cut. */
 constexpr uint8_t RPDO_DECLARED_PDO_IDS = 32;
 /** Every identifier the caller declares configured on the interface. The check adds, for each declared node n,
  * SDO 0x580 + n and 0x600 + n, EMCY 0x80 + n and heartbeat 0x700 + n, and always NMT 0x000 and SYNC 0x080. */
 struct RpdoInterfaceIdentifiers {
     NodeSet nodes;                                ///< Every node on the interface, this drive's included.
     uint16_t pdoIds[RPDO_DECLARED_PDO_IDS] = {};  ///< TPDO and other RPDO identifiers in use, 11-bit.
-    uint8_t pdoCount = 0;                         ///< Meaningful pdoIds entries.
+    /** Meaningful pdoIds entries, at most RPDO_DECLARED_PDO_IDS. A caller with more identifiers in use than that
+     * cannot declare them all and is refused (ReadError::ARGUMENT). */
+    uint8_t pdoCount = 0;
 };
 /** One explicit RPDO setting; nothing is defaulted. */
 struct RpdoConfigurationRequest {
     uint8_t number = 0; ///< RPDO 1..4: 1400 + number - 1 and 1600 + number - 1.
-    /** 11-bit identifier the RPDO receives, written with bits 29..31 clear. It must lie outside the CiA 301
-     * restricted CAN-IDs and every declared identifier. */
+    /** 11-bit identifier the RPDO receives, written with bits 29..31 clear. It must lie in a CiA 301 predefined
+     * RPDO function range (0x201..0x27F, 0x301..0x37F, 0x401..0x47F or 0x501..0x57F) and outside every declared
+     * identifier: an EMCY, TIME or TPDO identifier of an undeclared node could otherwise reach 6040. */
     uint16_t cobId = 0;
     uint8_t count = 0;      ///< Mapping entries; exactly 1 in this prompt.
     uint32_t words[4] = {}; ///< Mapping words; only RPDO_CONTROLWORD_WORD is admitted.
@@ -395,10 +398,11 @@ struct RpdoConfigurationResult {
  * @param[in] options Nonzero service budgets.
  * @param[in] maximumAgeUs Nonzero inclusive Pre-operational age policy.
  * @return OK; otherwise INVALID_CONFIG with ReadError::OVERLAP, ARGUMENT (number, scope, records,
- * reservation, NMT evidence, deadline or budgets), VALUE for a map object outside the allowlist (every
+ * reservation, NMT evidence, deadline, budgets or more than RPDO_DECLARED_PDO_IDS declared identifiers), VALUE
+ * for a map object outside the allowlist (every
  * 1xxx, 2203, 2300..2302, 2200..2202, 2400..2407, 2500..2520, 6060, 6098, 607A, 607C, 607D, 6081, 6083, 6084,
  * 6099, 609A, 60FE, 60FF and anything else but 6040:00 U16), a count other than 1 or another type, or
- * CORRELATION for an identifier that is restricted by CiA 301, above 0x7FF or already declared in use.
+ * CORRELATION for an identifier outside the four RPDO function ranges or already declared in use.
  */
 Status prepareRpdoConfiguration(RpdoConfigurationContext& output, const AxisReservation& reservation,
                                 const RpdoConfigurationReview& review, const RpdoConfigurationRequest& request,
@@ -460,15 +464,22 @@ enum class RpdoControlword : uint16_t {
  * Refused before any TX unless context is a complete matching readback of a controlword-only map on the
  * current binding and node epoch: an unconfirmed, failed or other map (the drive's own RPDO1 maps 6040, 6060,
  * 6098 and 607A and is never sent here), a stale epoch and any word but 0006 or 000B are refused. A transmitted
- * frame is controller evidence only, never drive acceptance or a state change.
+ * frame is controller evidence only, never drive acceptance or a state change. The readback has no age limit:
+ * the stored setting stays usable until the binding or node epoch changes.
  * @param[out] output Standard data frame: the stored COB-ID, length 2, the word little-endian; unchanged on refusal.
- * @param[in] context The RPDO configuration, SUCCEEDED. @param[in] live Actual reservation.
- * @param[in] current Actual next-epoch binding. @param[in] nowUs Supplied time.
+ * @param[in] context The RPDO configuration, SUCCEEDED.
+ * @param[in] live The reservation the setting ran under, compared with context. The caller checks that its
+ * owner still holds it; this copy alone cannot show that the drive rebooted or the hold ended.
+ * @param[in] current Actual next-epoch binding.
+ * @param[in] nodeGeneration Actual current node (boot/route) epoch from the owner; it must equal the epoch the
+ * setting ran under, so a boot-up after the readback refuses the send.
+ * @param[in] nowUs Supplied time.
  * @param[in] word The controlword.
  * @return OK; INVALID_CONFIG with ReadError::VALUE for another word, STATE for an unconfirmed or other map,
- * TARGET for another binding or reservation, OVERLAP.
+ * TARGET for another binding, reservation or node epoch, OVERLAP.
  */
 Status prepareRpdoControlword(Frame& output, const RpdoConfigurationContext& context, const AxisReservation& live,
-                              const Binding& current, uint64_t nowUs, RpdoControlword word) noexcept;
+                              const Binding& current, Generation nodeGeneration, uint64_t nowUs,
+                              RpdoControlword word) noexcept;
 } // namespace LICHUAN_C
 } // namespace MotorControlCAN

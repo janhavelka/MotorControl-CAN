@@ -172,11 +172,14 @@ class ProbeCommissioning {
      * request at once. The helper grants each transfer once, as for the node setting. Nothing is saved.
      * @param[in] plan Copied review, request, budgets and age cap.
      * @param[in] nowUs Supplied us. @param[in] deadlineUs Cutoff of the writes and the readback.
-     * @return Local status; the library's refusal leaves nothing held. */
+     * @return Local status; the library's refusal leaves nothing held. More identifiers in use than
+     * RPDO_DECLARED_PDO_IDS are refused (ReadError::ARGUMENT), never cut. */
     MotorControlCAN::Status startRpdo(const RpdoPlan& plan, uint64_t nowUs, uint64_t deadlineUs) noexcept;
     /** Admit one controlword frame on the held, confirmed RPDO (prepareRpdoControlword, CanBusOwner::admitRpdo).
      * Refused before TX unless the held RPDO setting of that number succeeded with a controlword-only readback on
-     * this binding and node epoch. A transmitted frame is controller evidence only, never drive acceptance.
+     * this binding and node epoch and the owner still holds its reservation: a boot-up after the readback refuses
+     * it, also when the application has moved its target to the new epoch. A transmitted frame is controller
+     * evidence only, never drive acceptance.
      * @param[in] number RPDO 1..4, the held setting's. @param[in] word 0006 or 000B.
      * @param[in] nowUs Supplied us. @param[in] deadlineUs Handoff cutoff.
      * @param[out] output The owner's admission on success. @return Local status. */

@@ -710,6 +710,153 @@ void rpdoOneShotFrame() {
     CHECK(done && done->outcome == O::RpdoOutcome::INVALIDATED && !done->transmissionPossible);
     CHECK(r.sdk.attempts == before + 1);
 }
+// Fix round (c): the host RPDO helpers. One 000B frame on node 1's RPDO4 identifier with a cutoff.
+O::RpdoWork rpdoWork(Rig& r, uint64_t expires) {
+    O::RpdoWork work;
+    work.binding = route(1).binding;
+    uint32_t sessions = 0;
+    CHECK(r.owner.nodeEpochs(work.binding, work.nodeGeneration, sessions));
+    work.frame.id = 0x501;
+    work.frame.dlc = work.frame.payloadLength = 2;
+    work.frame.data[0] = 0x0b;
+    work.frame.data[1] = 0x00;
+    work.expiresUs = expires;
+    return work;
+}
+unsigned rpdoSubmissions(const FakeDriver& sdk) {
+    unsigned count = 0;
+    for (unsigned i = 0; i < sdk.attempts; ++i)
+        count += sdk.attempted[i].id == 0x501;
+    return count;
+}
+// F-M3 and O-L3: the owner admits only an identifier in a CiA 301 RPDO function range with its length, so
+// admitRpdo cannot put out NMT, SYNC, EMCY, TIME, TPDO, SDO or heartbeat frames. O-L4: cancel before handoff.
+void rpdoAdmitsOnlyRpdoIdentifiersAndCancels() {
+    Rig r;
+    const O::RpdoWork work = rpdoWork(r, 1000);
+    const uint16_t refused[] = {0x000, 0x080, 0x081, 0x0ff, 0x100, 0x181, 0x200, 0x280, 0x300, 0x380,
+                                0x400, 0x480, 0x500, 0x580, 0x581, 0x601, 0x67f, 0x701, 0x7ff};
+    O::RpdoRequestId id;
+    for (uint16_t identifier : refused) {
+        O::RpdoWork bad = work;
+        bad.frame.id = identifier;
+        CHECK(r.owner.admitRpdo(bad, 1, id) == O::BusAdmission::INVALID);
+    }
+    O::RpdoWork shorter = work;
+    shorter.frame.payloadLength = 1; // A length that disagrees with the payload.
+    CHECK(r.owner.admitRpdo(shorter, 1, id) == O::BusAdmission::INVALID);
+    const uint16_t admitted[] = {0x201, 0x27f, 0x301, 0x37f, 0x401, 0x47f, 0x501, 0x57f};
+    for (uint16_t identifier : admitted) {
+        O::RpdoWork good = work;
+        good.frame.id = identifier;
+        CHECK(r.owner.admitRpdo(good, 1, id) == O::BusAdmission::ACCEPTED);
+        CHECK(r.owner.cancelRpdo(id, 1)); // Before handoff: local cancellation wins, nothing sent.
+        const O::RpdoTerminal* done = r.owner.rpdoResult(id);
+        CHECK(done && done->outcome == O::RpdoOutcome::CANCELLED && !done->transmissionPossible);
+        CHECK(r.owner.releaseRpdo(id));
+    }
+    r.turn(2);
+    CHECK(r.sdk.attempts == 0);
+}
+// O-L1 and O-L4: a frame the adapter holds queued has not reached the SDK. Its cutoff and a boot-up still
+// withdraw it unsent, as for SYNC; its TX lifetime starts at the SDK submission; it waits behind an urgent stop.
+void rpdoHeldFrameKeepsCutoffEpochAndPriority() {
+    { // The cutoff passes while the frame waits behind an active SDO frame: never submitted afterwards.
+        Rig r;
+        r.request();
+        r.turn(0);
+        CHECK(r.sdk.submits == 1 && r.sdk.active);
+        O::RpdoRequestId id;
+        CHECK(r.owner.admitRpdo(rpdoWork(r, 5), 1, id) == O::BusAdmission::ACCEPTED);
+        r.turn(1);
+        CHECK(!r.owner.rpdoResult(id) && !r.owner.cancelRpdo(id, 2) && rpdoSubmissions(r.sdk) == 0);
+        r.turn(5);
+        const O::RpdoTerminal* done = r.owner.rpdoResult(id);
+        CHECK(done && done->outcome == O::RpdoOutcome::MISSED_DEADLINE && !done->transmissionPossible);
+        r.sdk.complete(true);
+        for (uint64_t t = 6; t < 12; ++t)
+            r.turn(t);
+        CHECK(rpdoSubmissions(r.sdk) == 0 && r.sdk.submits == 1);
+    }
+    { // A boot-up while it waits: invalidated as never submitted, and never submitted afterwards.
+        Rig r;
+        r.request();
+        r.turn(0);
+        O::RpdoRequestId id;
+        CHECK(r.owner.admitRpdo(rpdoWork(r, 1000), 1, id) == O::BusAdmission::ACCEPTED);
+        r.turn(1);
+        CHECK(!r.owner.rpdoResult(id));
+        M::Frame boot = frame(0x701, 1);
+        boot.data[0] = 0;
+        r.sdk.push(boot);
+        r.turn(2);
+        const O::RpdoTerminal* done = r.owner.rpdoResult(id);
+        CHECK(done && done->outcome == O::RpdoOutcome::INVALIDATED && !done->transmissionPossible);
+        r.sdk.complete(true);
+        for (uint64_t t = 3; t < 10; ++t)
+            r.turn(t);
+        CHECK(rpdoSubmissions(r.sdk) == 0);
+    }
+    { // The TX lifetime runs from the SDK submission, not from the handoff to the adapter.
+        Rig r;
+        CHECK(r.owner.setTxLifetime(100, 0));
+        r.request();
+        r.turn(0);
+        O::RpdoRequestId id;
+        CHECK(r.owner.admitRpdo(rpdoWork(r, 1000), 50, id) == O::BusAdmission::ACCEPTED);
+        r.turn(50); // Handed off and held behind the active SDO frame.
+        r.sdk.complete(true);
+        r.turn(60); // Submitted now.
+        CHECK(rpdoSubmissions(r.sdk) == 1);
+        const uint64_t expired = r.owner.stats().txExpired;
+        r.turn(155); // 105 us after the handoff, 95 us after the submission.
+        const O::RpdoTerminal* done = r.owner.rpdoResult(id);
+        CHECK(!done && r.owner.stats().txExpired == expired);
+        r.sdk.complete(true);
+        r.turn(156);
+        done = r.owner.rpdoResult(id);
+        CHECK(done && done->outcome == O::RpdoOutcome::LOCAL_TX && done->transmissionPossible &&
+              done->transmissionConfirmed);
+    }
+    { // An urgent stop admitted after the handoff still reaches the SDK first.
+        Rig r;
+        O::RpdoRequestId id;
+        CHECK(r.owner.admitRpdo(rpdoWork(r, 1000), 0, id) == O::BusAdmission::ACCEPTED);
+        r.stage(0);
+        CHECK(r.sdk.attempts == 0);
+        const auto stop = r.urgentStop(1, 1000, 100);
+        r.turn(1);
+        CHECK(r.sdk.submits == 1 && r.sdk.sent[0].id == 0x601 && r.sdk.sent[0].data[4] == 0x0b);
+        CHECK(!r.owner.rpdoResult(id) && rpdoSubmissions(r.sdk) == 0);
+        r.sdk.complete(true);
+        M::Frame reply = frame(0x581);
+        reply.data[0] = 0x60;
+        reply.data[1] = 0x40;
+        reply.data[2] = 0x60;
+        r.sdk.push(reply, true, 2);
+        r.turn(2);
+        CHECK(r.owner.result(stop));
+        CHECK(r.sdk.submits == 2 && r.sdk.sent[1].id == 0x501);
+        r.sdk.complete(true);
+        r.turn(3);
+        CHECK(r.owner.rpdoResult(id) && r.owner.rpdoResult(id)->outcome == O::RpdoOutcome::LOCAL_TX);
+    }
+    // The SDK refuses it (proved unsent) or fails without proof (possibly sent).
+    for (unsigned uncertain = 0; uncertain < 2; ++uncertain) {
+        Rig r;
+        r.sdk.submitResult = uncertain ? E::TwaiSubmit::FAILED_UNCERTAIN : E::TwaiSubmit::FAILED_UNSENT;
+        O::RpdoRequestId id;
+        CHECK(r.owner.admitRpdo(rpdoWork(r, 1000), 0, id) == O::BusAdmission::ACCEPTED);
+        r.turn(0);
+        r.turn(1);
+        const O::RpdoTerminal* done = r.owner.rpdoResult(id);
+        CHECK(done && done->outcome == (uncertain ? O::RpdoOutcome::TRANSPORT_ERROR : O::RpdoOutcome::REFUSED));
+        CHECK(done->transmissionPossible == bool(uncertain) && !done->transmissionConfirmed);
+        CHECK(r.sdk.attempts == 1 && r.sdk.submits == 0);
+        r.turn(2);
+        CHECK(r.sdk.attempts == 1); // Never repeated.
+    }
+}
 void frameShapesAndBoundedReceive() {
     Rig r;
     O::Transport t = r.adapter.transport();
@@ -2196,6 +2343,8 @@ int main() {
     faultsRecoveryAndFailureOwnership();
     recoveryReopensAtTheSelectedBitrate();
     rpdoOneShotFrame();
+    rpdoAdmitsOnlyRpdoIdentifiersAndCancels();
+    rpdoHeldFrameKeepsCutoffEpochAndPriority();
     frameShapesAndBoundedReceive();
     unreadBootupPreventsAnOldHandoffFromTransmitting();
     rawErrorsRemainDiagnosticAndSaturate();

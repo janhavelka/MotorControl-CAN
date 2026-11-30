@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Fix round slice f1 (prompt 61, stage (c), 2026-11-30)
+
+- **Fixed (API):** `LICHUAN_C::prepareRpdoConfiguration` admits only identifiers in the CiA 301 RPDO function
+  ranges 0x201..0x27F, 0x301..0x37F, 0x401..0x47F and 0x501..0x57F (F-M1), so EMCY, TIME and TPDO identifiers such
+  as 0x083 and 0x183 are refused; the declared-identifier check stays. A declared list longer than
+  `RPDO_DECLARED_PDO_IDS` is refused as ARGUMENT instead of being cut (F-M2), in the library and in
+  `ProbeCommissioning::startRpdo`.
+- **Changed (API):** `prepareRpdoControlword` takes the actual current node epoch, which must equal the setting's
+  (O-M1). `ProbeCommissioning::sendRpdo` requires the setting's reservation to be current and passes the node's
+  actual epoch, so a boot-up after `rpdo configure` refuses `rpdo send`.
+- **Fixed (owner, adapters):** `CanBusOwner::admitRpdo` admits only the four RPDO ranges with a DLC equal to the
+  payload length (F-M3, O-L3). The RPDO cutoff and node epoch are enforced until the SDK submission and the TX
+  lifetime starts there, as for SYNC (O-L1): new `holdRpdoHandoff` and `noteRpdoSubmitted`, called by the TWAI
+  adapter. `RpdoOutcome` and `RpdoTerminal` Doxygen corrected (O-L2). Owner tests for a boot-up while queued, the
+  cutoff while queued, the submission lifetime, priority behind an urgent stop, transport refusal and cancel (O-L4).
+
 ### Documents slice b6 (prompt 61, stage (b), 2026-11-28)
 
 - **Docs:** prompt 61's persistence, node-setting and RPDO behavior in `docs/commissioning.md` and

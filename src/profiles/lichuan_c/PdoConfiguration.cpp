@@ -523,11 +523,12 @@ Binding rpdoBinding(const RpdoConfigurationContext& c) {
 bool rpdoAllowed(uint32_t word) {
     return word == RPDO_CONTROLWORD_WORD;
 }
-// CiA 301 restricted CAN-IDs (protocol mechanics, not a drive claim): 0x000..0x07F, 0x101..0x180,
-// 0x581..0x5FF, 0x601..0x67F, 0x6E0..0x6FF and 0x701..0x7FF.
-bool rpdoRestricted(uint32_t id) {
-    return id <= 0x7f || (id >= 0x101 && id <= 0x180) || (id >= 0x581 && id <= 0x5ff) ||
-           (id >= 0x601 && id <= 0x67f) || (id >= 0x6e0 && id <= 0x6ff) || id >= 0x701;
+// The CiA 301 predefined RPDO1..4 function ranges (protocol mechanics, not a drive claim). Outside them an
+// identifier can be the EMCY (0x081..0x0FF), TIME (0x100) or TPDO (0x181.., 0x281.., ...) identifier of a node
+// the caller did not declare, and a frame from it would reach 6040.
+bool rpdoFunctionRange(uint32_t id) {
+    return (id >= 0x201 && id <= 0x27f) || (id >= 0x301 && id <= 0x37f) || (id >= 0x401 && id <= 0x47f) ||
+           (id >= 0x501 && id <= 0x57f);
 }
 bool rpdoDeclared(const RpdoInterfaceIdentifiers& ids, uint32_t id) {
     if (id == 0x000 || id == 0x080) // NMT and SYNC.
@@ -536,7 +537,7 @@ bool rpdoDeclared(const RpdoInterfaceIdentifiers& ids, uint32_t id) {
         if ((ids.nodes.words[n / 32] >> (n % 32)) & 1u)
             if (id == 0x080 + n || id == 0x580 + n || id == 0x600 + n || id == 0x700 + n)
                 return true;
-    for (uint8_t i = 0; i < ids.pdoCount && i < RPDO_DECLARED_PDO_IDS; ++i)
+    for (uint8_t i = 0; i < ids.pdoCount; ++i) // Prepare refuses a count above the capacity.
         if (ids.pdoIds[i] == id)
             return true;
     return false;
@@ -647,12 +648,12 @@ Status prepareRpdoConfiguration(RpdoConfigurationContext& output, const AxisRese
         !operation || !age || !options.queueTimeoutUs || !options.responseTimeoutUs ||
         r.target.channel.binding.configurationGeneration == UINT32_MAX ||
         !exchangeFits(deadline, now, options.queueTimeoutUs, options.responseTimeoutUs) ||
-        !preOperational(r, nmt, preOp, now, age))
-        return error(ReadError::ARGUMENT, "unreviewed RPDO request, state or budget");
+        !preOperational(r, nmt, preOp, now, age) || ids.pdoCount > RPDO_DECLARED_PDO_IDS)
+        return error(ReadError::ARGUMENT, "unreviewed RPDO request, state, budget or identifier list");
     if (!rpdoRequestValues(request))
         return error(ReadError::VALUE, "RPDO map admits only one 6040:00 U16 entry and type 254 or 255");
-    if (!request.cobId || request.cobId > 0x7ff || rpdoRestricted(request.cobId) || rpdoDeclared(ids, request.cobId))
-        return error(ReadError::CORRELATION, "RPDO identifier restricted, out of range or already in use");
+    if (!rpdoFunctionRange(request.cobId) || rpdoDeclared(ids, request.cobId))
+        return error(ReadError::CORRELATION, "RPDO identifier outside the RPDO ranges or already in use");
     RpdoConfigurationContext c;
     c.reservation = r;
     c.review = review;
@@ -802,7 +803,8 @@ Status getRpdoConfiguration(const RpdoConfigurationContext& c, const AxisReserva
     return Ok();
 }
 Status prepareRpdoControlword(Frame& output, const RpdoConfigurationContext& c, const AxisReservation& live,
-                              const Binding& binding, uint64_t now, RpdoControlword word) noexcept {
+                              const Binding& binding, Generation nodeGeneration, uint64_t now,
+                              RpdoControlword word) noexcept {
     if (overlaps(&output, sizeof output, &c, sizeof c) || overlaps(&output, sizeof output, &live, sizeof live) ||
         overlaps(&output, sizeof output, &binding, sizeof binding))
         return error(ReadError::OVERLAP, "RPDO frame overlaps input");
@@ -812,7 +814,9 @@ Status prepareRpdoControlword(Frame& output, const RpdoConfigurationContext& c, 
     const Status confirmed = getRpdoConfiguration(c, live, binding, now, stored);
     if (!confirmed)
         return confirmed;
-    if (!stored.controlwordOnly || stored.cobId > 0x7ff)
+    if (!nodeGeneration || nodeGeneration != c.reservation.target.nodeGeneration)
+        return error(ReadError::TARGET, "drive node epoch changed since the RPDO setting");
+    if (!stored.controlwordOnly || !rpdoFunctionRange(stored.cobId))
         return error(ReadError::STATE, "RPDO send needs a confirmed controlword-only map");
     Frame f;
     f.id = stored.cobId;

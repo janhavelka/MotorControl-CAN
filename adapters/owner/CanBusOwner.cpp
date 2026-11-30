@@ -22,6 +22,11 @@ uint8_t limit(uint8_t requested, unsigned maximum) {
 uint64_t cutoff(uint64_t now, uint64_t deadline, uint32_t interval) {
     return deadline - now < interval ? deadline : now + interval;
 }
+// The CiA 301 predefined RPDO1..4 function ranges, as LICHUAN_C::prepareRpdoConfiguration admits them.
+bool rpdoIdentifier(uint32_t id) {
+    return (id >= 0x201 && id <= 0x27f) || (id >= 0x301 && id <= 0x37f) || (id >= 0x401 && id <= 0x47f) ||
+           (id >= 0x501 && id <= 0x57f);
+}
 } // namespace
 CanBusOwner::CanBusOwner(C::SdoClient& services, const Transport& transport, uint32_t identity,
                          uint32_t lastIssued, uint32_t controllerEpoch) noexcept
@@ -738,7 +743,7 @@ void CanBusOwner::expireHandoffs(uint64_t now) noexcept {
         uint64_t start = tx->handoffUs;
         if (tx->id.kind == TransportTxId::Kind::SDO ? !services_.txStart(tx->id.sdo, start)
             : tx->id.kind == TransportTxId::Kind::NMT ? !services_.nmtTxStart(tx->id.nmt, start)
-            : tx->id.kind == TransportTxId::Kind::RPDO ? false // Its lifetime runs from the handoff.
+            : tx->id.kind == TransportTxId::Kind::RPDO ? rpdoHeld_
                                                       : syncHeld_)
             continue;
         if (now < start || now - start < txLifetimeUs_)
@@ -981,10 +986,15 @@ bool CanBusOwner::service(uint64_t now, const ServiceBudget& budget) noexcept {
                 if (validRpdo(report.id.rpdo) && !rpdoTerminal_) {
                     rpdo_.transmissionConfirmed = report.transmitted;
                     rpdo_.transmissionPossible = !report.provedUnsent;
-                    finishRpdo(report.transmitted ? RpdoOutcome::LOCAL_TX
-                               : report.provedUnsent ? RpdoOutcome::REFUSED
-                                                     : RpdoOutcome::TRANSPORT_ERROR,
-                               now);
+                    if (report.transmitted)
+                        finishRpdo(RpdoOutcome::LOCAL_TX, now);
+                    else if (!report.provedUnsent)
+                        finishRpdo(RpdoOutcome::TRANSPORT_ERROR, now);
+                    else {
+                        rpdoHeld_ = false;
+                        expireRpdo(now); // A cutoff or a route change names why it stayed unsent.
+                        finishRpdo(RpdoOutcome::REFUSED, now);
+                    }
                 }
             } else if (report.id.kind == TransportTxId::Kind::SYNC) {
                 if (validSync(report.id.sync) && !syncTerminal_) {
@@ -1431,22 +1441,42 @@ void CanBusOwner::finishRpdo(RpdoOutcome outcome, uint64_t now) noexcept {
     rpdo_.completedUs = now;
     rpdoTerminal_ = true;
 }
+// Before submission (not handed, or held unsent by the adapter) a cutoff or a route change withdraws the
+// frame unsent. A submitted frame waits for its final report; a route change then ends it as possibly sent.
 void CanBusOwner::expireRpdo(uint64_t now) noexcept {
     if (!rpdoOccupied_ || rpdoTerminal_)
         return;
     if (inhibited_ || !rpdoRouteCurrent())
-        finishRpdo(RpdoOutcome::INVALIDATED, now); // Possibly sent only if it was handed off.
-    else if (!rpdoHanded_ && now >= rpdo_.work.expiresUs)
+        finishRpdo(RpdoOutcome::INVALIDATED, now); // transmissionPossible says whether it was submitted.
+    else if ((!rpdoHanded_ || rpdoHeld_) && now >= rpdo_.work.expiresUs)
         finishRpdo(RpdoOutcome::MISSED_DEADLINE, now);
 }
 bool CanBusOwner::canTransmitRpdo(RpdoRequestId id, uint64_t now) const noexcept {
-    return validRpdo(id) && !rpdoTerminal_ && !inhibited_ && now >= lastUs_ &&
-           (rpdoHanded_ || now < rpdo_.work.expiresUs) && rpdoRouteCurrent();
+    return validRpdo(id) && !rpdoTerminal_ && !inhibited_ && now >= lastUs_ && now < rpdo_.work.expiresUs &&
+           rpdoRouteCurrent();
+}
+bool CanBusOwner::holdRpdoHandoff(RpdoRequestId id) noexcept {
+    if (!rpdoHandoffCallback_ || !validRpdo(id) || rpdoTerminal_ || !rpdoHanded_ || !rpdoExternal_.pending ||
+        rpdoHeld_)
+        return false;
+    rpdoHeld_ = true;
+    rpdo_.transmissionPossible = false;
+    return true;
+}
+bool CanBusOwner::noteRpdoSubmitted(RpdoRequestId id, uint64_t now) noexcept {
+    if (entered_ || !canTransmitRpdo(id, now) || !rpdoHanded_ || !rpdoHeld_ || !syncTxPriorityReady())
+        return false;
+    lastUs_ = now;
+    rpdoHeld_ = false;
+    rpdo_.transmissionPossible = true;
+    rpdoExternal_.handoffUs = now; // The TX lifetime starts at this submission.
+    return true;
 }
 BusAdmission CanBusOwner::admitRpdo(const RpdoWork& work, uint64_t now, RpdoRequestId& output) noexcept {
     if (entered_ || now < lastUs_ || now >= work.expiresUs || !MotorControlCAN::validateFrame(work.frame) ||
         work.frame.extended || work.frame.rtr || work.frame.fd || !work.frame.dlc || work.frame.dlc > 8 ||
-        work.frame.id > 0x7ff || !work.nodeGeneration || rpdoGeneration_ == UINT32_MAX)
+        work.frame.dlc != work.frame.payloadLength || !rpdoIdentifier(work.frame.id) || !work.nodeGeneration ||
+        rpdoGeneration_ == UINT32_MAX)
         return BusAdmission::INVALID;
     if (inhibited_ || rpdoExternal_.pending || rpdoExternal_.blocked)
         return BusAdmission::INHIBITED;
@@ -1459,7 +1489,7 @@ BusAdmission CanBusOwner::admitRpdo(const RpdoWork& work, uint64_t now, RpdoRequ
     next.admittedUs = now;
     rpdo_ = next;
     rpdoOccupied_ = true;
-    rpdoTerminal_ = rpdoHanded_ = false;
+    rpdoTerminal_ = rpdoHanded_ = rpdoHeld_ = false;
     if (!rpdoRouteCurrent()) {
         rpdoOccupied_ = false; // Nothing admitted for a route that is not current.
         return BusAdmission::INVALID;
@@ -1479,10 +1509,13 @@ bool CanBusOwner::transmitRpdo(uint64_t now) noexcept {
     rpdoExternal_.epoch = controllerEpoch_;
     rpdoExternal_.handoffUs = now;
     rpdoExternal_.id = TransportTxId::fromRpdo(rpdo_.id);
+    rpdoHandoffCallback_ = true; // An adapter that only queues it calls holdRpdoHandoff now.
     const bool accepted = transport_.transmit(transport_.context, rpdo_.work.frame, rpdoExternal_.id, controllerEpoch_);
+    rpdoHandoffCallback_ = false;
     rpdoExternal_.rejected = !accepted;
     if (!accepted) {
         detail::add(stats_.txRejected);
+        rpdoHeld_ = false;
         rpdo_.transmissionPossible = false;
         finishRpdo(RpdoOutcome::REFUSED, now);
     }

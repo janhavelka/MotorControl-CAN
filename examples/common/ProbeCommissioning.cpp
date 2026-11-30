@@ -430,9 +430,14 @@ M::Status ProbeCommissioning::startRpdo(const RpdoPlan& plan, uint64_t now, uint
     RpdoPlan p = plan;
     p.review.target = current_;
     L::RpdoInterfaceIdentifiers ids;
+    bool overflow = false; // An identifier that does not fit is never dropped from the collision check.
     const auto declare = [&](uint32_t id) {
-        if (id && id <= 0x7ff && ids.pdoCount < L::RPDO_DECLARED_PDO_IDS)
+        if (!id || id > 0x7ff)
+            return;
+        if (ids.pdoCount < L::RPDO_DECLARED_PDO_IDS)
             ids.pdoIds[ids.pdoCount++] = uint16_t(id);
+        else
+            overflow = true;
     };
     for (uint8_t i = 0; i < C::SdoClient::CHANNELS; ++i)
         if (const C::SdoChannel* route = services_.channel(i)) {
@@ -450,6 +455,8 @@ M::Status ProbeCommissioning::startRpdo(const RpdoPlan& plan, uint64_t now, uint
         if (const C::PdoRecord* record = services_.pdo(i))
             if (!record->map.route.extended)
                 declare(record->map.route.cobId);
+    if (overflow)
+        return refused(M::ReadError::ARGUMENT, "more PDO identifiers in use than the RPDO collision check can hold");
     const M::Status prepared =
         L::prepareRpdoConfiguration(rpdo_, actual, p.review, p.request, ids, nmt.state, nmt.time,
                                     session_.nextOperation(), now, cutoff, p.write, p.maximumAgeUs);
@@ -468,15 +475,20 @@ M::Status ProbeCommissioning::sendRpdo(uint8_t number, L::RpdoControlword word, 
     if (kind_ != CommissioningKind::RPDO || !retained_ || active() || !timeValid(now) ||
         rpdo_.state != L::PdoConfigurationState::SUCCEEDED || rpdo_.request.number != number)
         return refused(M::ReadError::STATE, "a held RPDO setting of that number confirmed by readback is required");
-    M::Frame frame;
-    const M::Status built = L::prepareRpdoControlword(frame, rpdo_, live_, current_.channel.binding, now, word);
-    if (!built)
-        return built;
+    // The owner still holds the setting's reservation on the same node epoch; a boot-up after the readback
+    // ends it even when the application has already moved its target to the new epoch.
+    if (!reservationCurrent())
+        return refused(M::ReadError::TARGET, "the RPDO setting's reservation or node epoch is no longer current");
     const int channel = slot();
     const C::SdoChannel* route = channel < 0 ? nullptr : services_.channel(uint8_t(channel));
     const C::NodeSnapshot* node = channel < 0 ? nullptr : services_.node(uint8_t(channel));
-    if (!route || !node || node->route.generation != current_.nodeGeneration)
-        return refused(M::ReadError::TARGET, "the RPDO's node epoch changed since its readback");
+    if (!route || !node)
+        return refused(M::ReadError::TARGET, "the RPDO's route is no longer configured");
+    M::Frame frame;
+    const M::Status built =
+        L::prepareRpdoControlword(frame, rpdo_, live_, current_.channel.binding, node->route.generation, now, word);
+    if (!built)
+        return built;
     O::RpdoWork work;
     work.binding = route->binding;
     work.nodeGeneration = node->route.generation;

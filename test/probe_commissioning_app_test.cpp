@@ -1148,6 +1148,56 @@ void consoleRpdo() {
     fixture.record(760, "\"ok\":false");
     CHECK(rig.drive.downloads == downloads + 7);
 }
+// Fix round (c), O-M1: a boot-up after the RPDO readback ends the setting's evidence. Even after the application
+// moves its target to the new node epoch, the held setting sends nothing: the stored map may be gone.
+void rpdoSendAfterBootupIsRefused() {
+    ConsoleFixture fixture;
+    Rig& rig = fixture.rig;
+    fixture.command("@770 read identity");
+    fixture.command("@771 probe");
+    fixture.drain();
+    fixture.command("@772 rpdo configure 4 cobid=0x501 event=1000 fixture=1 firmware=2 procedure=3 authorization=4 "
+                    "5000");
+    fixture.drain(3000);
+    fixture.record(772, "\"outcome\":\"RPDO_READBACK_MATCHED\"", true);
+    const M::Generation configured = rig.current.nodeGeneration;
+    M::Frame boot = OwnerRig::frame(0x701, 1);
+    rig.wire.push(boot, rig.now + 1);
+    rig.tick();
+    rig.current.nodeGeneration = rig.services.node(0)->route.generation;
+    CHECK(rig.current.nodeGeneration != configured);
+    const unsigned before = rig.wire.sentCount;
+    fixture.command("@773 rpdo send 4 000B");
+    fixture.drain(2000);
+    fixture.record(773, "\"ok\":false");
+    for (unsigned i = before; i < rig.wire.sentCount; ++i)
+        CHECK(rig.wire.sent[i].id != 0x501);
+    // The application then reconciles the channel and opens a new session on the new epoch, so the helper's
+    // route lookup succeeds again: the held setting still sends nothing.
+    CHECK(rig.session.close());
+    M::Frame preop = OwnerRig::frame(0x701, 1);
+    preop.data[0] = 127;
+    rig.wire.push(preop, rig.now + 1);
+    rig.tick();
+    L::ReadContext marker;
+    CHECK(L::prepareProbe(marker, rig.current, 1, rig.now, DEADLINE, options()));
+    L::PreparedRead work;
+    CHECK(L::nextRead(marker, rig.now, work) && work.ready);
+    work.transfer.allowSegmentedUpload = false;
+    O::RequestId drain;
+    CHECK(rig.owner.admitDrainMarker(work.transfer, rig.now, drain) == O::BusAdmission::ACCEPTED);
+    for (unsigned i = 0; i < 20 && !rig.owner.result(drain); ++i)
+        rig.tick();
+    CHECK(rig.owner.result(drain) && rig.owner.release(drain) && !rig.services.unresolved(0));
+    CHECK(rig.session.open(rig.current, L::SettingsModel::CL86_C, 1, rig.now));
+    O::RpdoRequestId id;
+    const M::Status sent = rig.commissioning.sendRpdo(4, L::RpdoControlword::QUICK_STOP, rig.now, rig.now + 1000, id);
+    CHECK(!sent && sent.code == M::Err::INVALID_CONFIG && sent.detail == int32_t(M::ReadError::TARGET));
+    for (unsigned i = 0; i < 20; ++i)
+        rig.tick();
+    for (unsigned i = before; i < rig.wire.sentCount; ++i)
+        CHECK(rig.wire.sent[i].id != 0x501);
+}
 void unplacedHelpersRefuseCleanly() {
     ConsoleFixture fixture(false);
     const unsigned sent = fixture.rig.wire.sentCount;
@@ -1193,5 +1243,6 @@ int main() {
     restoreBackupGuard();
     consoleNodeSetting();
     consoleRpdo();
+    rpdoSendAfterBootupIsRefused();
     std::printf("probe_commissioning_app: %u checks passed (HOST_FAKE only)\n", checks);
 }

@@ -216,27 +216,36 @@ struct RpdoWork {
     Binding binding; ///< The configured SDO channel binding of the drive the RPDO addresses.
     /** That node's epoch at admission; any change (boot-up, recovery, rebinding) withdraws the frame. */
     MotorControlCAN::Generation nodeGeneration = 0;
-    Frame frame;          ///< Standard data frame: 11-bit identifier, no RTR or FD, length 1..8.
-    uint64_t expiresUs = 0; ///< Exclusive cutoff of the handoff.
+    /** Standard data frame: an identifier in a CiA 301 RPDO range, no RTR or FD, dlc = payloadLength, 1..8. */
+    Frame frame;
+    uint64_t expiresUs = 0; ///< Exclusive cutoff of the handoff and of the adapter's SDK submission.
 };
 /** Local result of one RPDO frame; never drive acceptance, a state change or motion. */
 enum class RpdoOutcome : uint8_t {
-    LOCAL_TX,        ///< The controller reported the frame transmitted: local evidence only.
-    REFUSED,         ///< Proved unsent.
-    TRANSPORT_ERROR, ///< The transport refused or lost it; it may have been sent.
-    MISSED_DEADLINE, ///< Not handed off before its cutoff; never sent.
-    INVALIDATED,     ///< The node epoch, binding or controller changed; possibly sent if handed off.
-    CANCELLED        ///< Local cancellation won before handoff; never sent.
+    LOCAL_TX, ///< The controller reported the frame transmitted: local evidence only.
+    /** Proved unsent: the transport refused the handoff, or its final report proved the frame unsent before
+     * the cutoff on a current route. */
+    REFUSED,
+    /** A final report that neither confirms transmission nor proves the frame unsent: it may have been sent. */
+    TRANSPORT_ERROR,
+    /** The cutoff passed before the frame reached the SDK (not handed off, or held queued by the adapter);
+     * never sent. */
+    MISSED_DEADLINE,
+    /** The node epoch, binding or controller changed first; possibly sent exactly when transmissionPossible. */
+    INVALIDATED,
+    CANCELLED ///< Local cancellation won before handoff; never sent.
 };
 /** First immutable local terminal of one RPDO frame. */
 struct RpdoTerminal {
     RpdoRequestId id;  ///< Exact admission.
     RpdoWork work;     ///< Owned request.
     RpdoOutcome outcome = RpdoOutcome::REFUSED; ///< Local result.
-    bool transmissionPossible = false;  ///< The frame was handed to the transport.
+    /** The frame may have reached the bus: a transport accepted it and, when the adapter held it queued
+     * (CanBusOwner::holdRpdoHandoff), reported its SDK submission. False when it was proved unsent. */
+    bool transmissionPossible = false;
     bool transmissionConfirmed = false; ///< The controller reported it transmitted.
     uint64_t admittedUs = 0;  ///< Supplied admission time.
-    uint64_t handoffUs = 0;   ///< Handoff time when transmissionPossible.
+    uint64_t handoffUs = 0;   ///< The owner's handoff to the transport; zero if never handed off.
     uint64_t completedUs = 0; ///< Terminal time.
 };
 /** Exact application transport identity; the selected payload alone is meaningful.
