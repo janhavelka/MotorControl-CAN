@@ -17,6 +17,17 @@
   lifetime starts there, as for SYNC (O-L1): new `holdRpdoHandoff` and `noteRpdoSubmitted`, called by the TWAI
   adapter. `RpdoOutcome` and `RpdoTerminal` Doxygen corrected (O-L2). Owner tests for a boot-up while queued, the
   cutoff while queued, the submission lifetime, priority behind an urgent stop, transport refusal and cancel (O-L4).
+- **Changed (API):** the node setting reads a 2203 baseline on the original route before its write and keeps it in
+  `NodeSettingContext::baseline` and `NodeSettingResult::baseline` (`NodeSettingBaseline`, new state
+  `READING_BASELINE`; the steps are now baseline 1, write 2, readback 3, slots 4 and 5) (F-M4). A restore
+  (`NodeSettingRequest::restore` with the recorded baseline) writes that value back, 0 included, with the same
+  single write and readback; a new setting still refuses 0, the current node and configured nodes.
+  `NodeSettingReview::dipState` carries the attested DIP SW1-5 state (0 all OFF, 1..31), refused above 31 and
+  reported in the result (F-M5).
+- **Changed (console):** `node-setting set NODE released-state dip=RECORD:STATE route-back=RECORD` replaces the
+  `dip-off=RECORD` key; new `node-setting restore VALUE ...` writes back the baseline the helper recorded at the
+  release of the last new setting (`ProbeCommissioning::recordedNodeBaseline`, RAM only). The terminal reports
+  `restore`, `dip_state`, `node` and `baseline_raw`.
 
 ### Documents slice b6 (prompt 61, stage (b), 2026-11-28)
 

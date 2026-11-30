@@ -43,10 +43,13 @@ struct RpdoPlan {
 /** What startNodeSetting needs beyond the target (prompt 61, decision 4). Every record is the operator's
  * explicit statement; the helper fills review.target and review.configured itself. */
 struct NodeSettingPlan {
-    /** dipAttestationRecord (DIP SW1-5 all OFF) and routeBackRecord, both nonzero; target and configured are
-     * replaced by the current target and every node of the configured SDO channels. */
+    /** dipAttestationRecord and routeBackRecord, both nonzero, and dipState (0 = DIP SW1-5 all OFF, 1..31 the
+     * DIP node); target and configured are replaced by the current target and every node of the configured SDO
+     * channels. */
     MotorControlCAN::LICHUAN_C::NodeSettingReview review;
-    MotorControlCAN::LICHUAN_C::NodeSettingRequest request; ///< The requested node, 1..127.
+    /** A new node 1..127, or restore with node set to the value to write back; for a restore the helper fills
+     * recorded with its recordedNodeBaseline. */
+    MotorControlCAN::LICHUAN_C::NodeSettingRequest request;
     MotorControlCAN::LICHUAN_C::ReadOptions reads; ///< Budgets of the STATUS and MONITORS read.
     MotorControlCAN::LICHUAN_C::ReadOptions write; ///< Budgets of the write, readback and confirmations.
     uint64_t maximumAgeUs = 0; ///< Nonzero inclusive state age cap, caller policy.
@@ -148,7 +151,8 @@ class ProbeCommissioning {
      * through the session under its own operation, then prepares with prepareNodeSetting at that time and
      * requests it, as startPersistence does. A failed read or a refusal ends it before any write, with
      * preparationStatus. The console command is the explicit authority for exactly these transfers: the
-     * helper grants each one once. One download, its readback at the next epoch; nothing is resent.
+     * helper grants each one once. The 2203 baseline read, one download, its readback at the next epoch;
+     * nothing is resent. A restore writes recordedNodeBaseline back and is refused while none is recorded.
      * @param[in] plan Copied records, node, budgets and age cap.
      * @param[in] nowUs Nondecreasing supplied us, at least owner time.
      * @param[in] deadlineUs Immutable exclusive cutoff of the read, the write and its readback.
@@ -249,6 +253,11 @@ class ProbeCommissioning {
     const MotorControlCAN::LICHUAN_C::CommunicationContext* communication() const noexcept;
     /** @return The held node-setting context, or nullptr for another kind. */
     const MotorControlCAN::LICHUAN_C::NodeSettingContext* nodeSetting() const noexcept;
+    /** @return The 2203 baseline of the last released new node setting that read one (known false before);
+     * a restore writes it back and never replaces it. It names the drive and boot it was read on. */
+    const MotorControlCAN::LICHUAN_C::NodeSettingBaseline& recordedNodeBaseline() const noexcept {
+        return recordedBaseline_;
+    }
     /** @return The held RPDO context, or nullptr for another kind. */
     const MotorControlCAN::LICHUAN_C::RpdoConfigurationContext* rpdo() const noexcept;
     /** @return Matching armed/retained native history, otherwise null; expires on release.
@@ -275,6 +284,7 @@ class ProbeCommissioning {
     MotorControlCAN::LICHUAN_C::NodeSettingContext node_; // NODE_SETTING's context.
     MotorControlCAN::LICHUAN_C::RpdoConfigurationContext rpdo_; // RPDO's context.
     NodeSettingPlan nodePlan_;                           // startNodeSetting's copied plan.
+    MotorControlCAN::LICHUAN_C::NodeSettingBaseline recordedBaseline_; // Kept at release of a new setting.
     uint32_t grantOperation_ = 0;                        // The last node-setting transfer granted.
     uint8_t grantStep_ = 0;
     bool grantNodeSetting(const MotorControlCAN::CANOPEN::SdoTransfer& transfer, uint64_t nowUs) noexcept;

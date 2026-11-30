@@ -111,8 +111,8 @@ bool ProbeCommissioning::nativeActive() const noexcept {
         return pdo_.state == L::PdoConfigurationState::WRITING ||
                pdo_.state == L::PdoConfigurationState::READING_BACK;
     case CommissioningKind::NODE_SETTING:
-        return node_.state == L::NodeSettingState::WRITING || node_.state == L::NodeSettingState::READING_BACK ||
-               node_.confirmationActive;
+        return node_.state == L::NodeSettingState::READING_BASELINE || node_.state == L::NodeSettingState::WRITING ||
+               node_.state == L::NodeSettingState::READING_BACK || node_.confirmationActive;
     case CommissioningKind::RPDO:
         return rpdo_.state == L::PdoConfigurationState::WRITING ||
                rpdo_.state == L::PdoConfigurationState::READING_BACK;
@@ -295,9 +295,12 @@ M::Status ProbeCommissioning::request(CommissioningKind requested, uint64_t now,
     const M::Status checked = next(now, work);
     if (!checked)
         return checked;
-    if (!work.ready || work.transfer.direction != C::SdoDirection::DOWNLOAD)
+    // The node setting reads its 2203 baseline first; every other workflow starts with its download.
+    const C::SdoDirection first =
+        requested == CommissioningKind::NODE_SETTING ? C::SdoDirection::UPLOAD : C::SdoDirection::DOWNLOAD;
+    if (!work.ready || work.transfer.direction != first)
         return refused(M::ReadError::STATE,
-                       "pristine workflow must yield its first explicit download");
+                       "pristine workflow must yield its first explicit step");
     if (requested != CommissioningKind::PERSISTENCE && !configurationEligible(now))
         return M::Status(M::Err::UNSUPPORTED, static_cast<int32_t>(M::ReadError::TARGET),
                          "ordinary node premises for later configuration migration required");
@@ -378,9 +381,12 @@ M::Status ProbeCommissioning::startNodeSetting(const NodeSettingPlan& plan, uint
     if (!timeValid(now) || cutoff <= now)
         return refused(M::ReadError::TIME, "a future cutoff and monotonic time are required");
     // Every statement named before anything is read: the library checks them again at preparation.
-    if (!plan.review.dipAttestationRecord || !plan.review.routeBackRecord || !plan.request.node ||
-        plan.request.node > 127 || !plan.maximumAgeUs || !plan.reads.queueTimeoutUs || !plan.reads.responseTimeoutUs)
-        return refused(M::ReadError::ARGUMENT, "node setting needs its node, DIP-off and route-back records and budgets");
+    if (!plan.review.dipAttestationRecord || plan.review.dipState > 31 || !plan.review.routeBackRecord ||
+        (!plan.request.restore && !plan.request.node) || plan.request.node > 127 || !plan.maximumAgeUs ||
+        !plan.reads.queueTimeoutUs || !plan.reads.responseTimeoutUs)
+        return refused(M::ReadError::ARGUMENT, "node setting needs its node, DIP and route-back records and budgets");
+    if (plan.request.restore && !recordedBaseline_.known)
+        return refused(M::ReadError::ARGUMENT, "a restore needs the baseline of an earlier released node setting");
     L::AxisReservation actual;
     const M::Status currentReservation = sessionReservation(actual);
     if (!currentReservation)
@@ -389,6 +395,8 @@ M::Status ProbeCommissioning::startNodeSetting(const NodeSettingPlan& plan, uint
     if (!first || first > UINT32_MAX - 1)
         return refused(M::ReadError::STATE, "operation identities exhausted");
     nodePlan_ = plan;
+    if (plan.request.restore)
+        nodePlan_.request.recorded = recordedBaseline_; // The library checks the drive, bus and value.
     nodePlan_.review.target = current_;
     nodePlan_.review.configured = L::NodeSet();
     for (uint8_t i = 0; i < C::SdoClient::CHANNELS; ++i) // Every node this interface is configured for.
@@ -956,6 +964,9 @@ bool ProbeCommissioning::release() noexcept {
         new (static_cast<void*>(&pdo_)) L::Tpdo1ConfigurationContext();
         break;
     case CommissioningKind::NODE_SETTING:
+        // A new setting's baseline is what a later restore writes back; a restore never replaces it.
+        if (!node_.request.restore && node_.baseline.known)
+            recordedBaseline_ = node_.baseline;
         new (static_cast<void*>(&node_)) L::NodeSettingContext();
         break;
     case CommissioningKind::RPDO:

@@ -158,13 +158,13 @@ const ConsoleCommand commands[] = {
      "Never a drive setting; 50 kbit/s is refused.",
      nullptr, 61},
     {"node-setting",
-     "node-setting set NODE released-state dip-off=RECORD route-back=RECORD [TIMEOUT_MS] | node-setting confirm "
-     "before|requested [TIMEOUT_MS]",
+     "node-setting set NODE|restore VALUE released-state dip=RECORD:STATE route-back=RECORD [TIMEOUT_MS] | "
+     "node-setting confirm before|requested [TIMEOUT_MS]",
      "ProbeCommissioning::startNodeSetting/prepareNodeSetting/prepareNodeSettingConfirmation",
-     "a fresh released state read, the DIP SW1-5 all-OFF attestation and a route-back record", E::DEVICE_SETTING,
-     C::ASYNCHRONOUS,
-     "One 2203 write and its readback; ACK is not activation, activation and the need for a save stay unknown; "
-     "confirm reads one exact candidate, no switch or scan.",
+     "fresh released state read, DIP record:state (0 all OFF) and route-back records; restore: recorded baseline",
+     E::DEVICE_SETTING, C::ASYNCHRONOUS,
+     "2203 baseline read, one 2203 write and its readback; ACK is not activation, activation and save stay "
+     "unknown; confirm reads one exact candidate.",
      nullptr, 61},
     {"motion", "motion [write|verify]", "setSimpleSetup", "explicit host intent",
      E::HOST_CONFIGURATION, C::REPLY, "Inspect or choose native setup; verify writes differences.",
@@ -411,6 +411,23 @@ bool unsignedDecimal(const char* text, uint32_t& output) {
         candidate = candidate * 10 + unsigned(*text - '0');
     }
     output = candidate;
+    return true;
+}
+// RECORD:STATE, a nonzero record and an unsigned state, as in dip=12:0.
+bool recordAndState(const char* text, uint32_t& record, uint32_t& state) {
+    char digits[11] = {};
+    size_t length = 0;
+    for (; text[length] && text[length] != ':'; ++length)
+        if (length + 1 >= sizeof digits)
+            return false;
+    if (text[length] != ':')
+        return false;
+    std::memcpy(digits, text, length);
+    uint32_t first = 0, second = 0;
+    if (!unsignedDecimal(digits, first) || !first || !unsignedDecimal(text + length + 1, second))
+        return false;
+    record = first;
+    state = second;
     return true;
 }
 bool decimal(const char* text, uint32_t& output) {
@@ -1419,6 +1436,19 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                              "false,\"native_outcome_code\":%u,\"status_detail\":%ld,\"retry_class\":\"%s\"",
                              unsigned(c->acknowledgedMask), boolean(c->mapConfirmed),
                              unsigned(c->outcome), static_cast<long>(c->status.detail), retryLabel(c->retryClass));
+                else if (const auto* c = commissioning_->nodeSetting()) {
+                    // The attested DIP state and the 2203 baseline read before the write; null before preparation.
+                    if (c->state == L::NodeSettingState::EMPTY)
+                        body.add(",\"restore\":null,\"dip_state\":null,\"node\":null,\"baseline_raw\":null");
+                    else {
+                        body.add(",\"restore\":%s,\"dip_state\":%u,\"node\":%u,\"baseline_raw\":",
+                                 boolean(c->request.restore), unsigned(c->review.dipState), unsigned(c->request.node));
+                        if (c->baseline.known)
+                            body.add("%u", unsigned(c->baseline.raw));
+                        else
+                            body.add("null");
+                    }
+                }
             }
             if (op.capture && device_ && device_->evidence() && device_->evidence()->record() &&
                 device_->evidence()->record()->plan.id == op.nativeOperation) {
@@ -2826,11 +2856,12 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
         op->recoveryId = recovery;
         admit(*op);
     } else if (equal(name, "node-setting")) {
-        // Prompt 61: one explicit 2203 node setting with every prerequisite named, or one confirmation slot on
-        // an exact candidate. Nothing is sent before the library admits it.
+        // Prompt 61: one explicit 2203 node setting with every prerequisite named, a restore of the recorded
+        // baseline, or one confirmation slot on an exact candidate. Nothing is sent before the library admits it.
         const bool confirming = equal(line.token(1), "confirm");
+        const bool restoring = equal(line.token(1), "restore");
         const size_t end = confirming ? 3 : 6;
-        uint32_t node = 0, dip = 0, back = 0;
+        uint32_t node = 0, dip = 0, dipState = 0, back = 0;
         const auto record = [&](size_t token, const char* key, uint32_t& value) {
             const char* text = line.token(token);
             const size_t length = std::strlen(key);
@@ -2844,10 +2875,12 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
                 reject("confirm_before_or_requested_required");
                 return;
             }
-        } else if (!equal(line.token(1), "set") || !decimal(line.token(2), node) ||
-                   !equal(line.token(3), "released-state") || !record(4, "dip-off=", dip) ||
-                   !record(5, "route-back=", back)) {
-            reject("set_node_released_state_dip_off_and_route_back_required");
+        } else if (!(restoring ? unsignedDecimal(line.token(2), node) && node <= 127
+                               : equal(line.token(1), "set") && decimal(line.token(2), node)) ||
+                   !equal(line.token(3), "released-state") ||
+                   std::strncmp(line.token(4), "dip=", 4) != 0 || !recordAndState(line.token(4) + 4, dip, dipState) ||
+                   dipState > 31 || !record(5, "route-back=", back)) {
+            reject("set_or_restore_node_released_state_dip_and_route_back_required");
             return;
         }
         uint64_t cutoff = 0;
@@ -2879,8 +2912,10 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
         } else {
             NodeSettingPlan plan;
             plan.review.dipAttestationRecord = dip;
+            plan.review.dipState = uint8_t(dipState);
             plan.review.routeBackRecord = back;
             plan.request.node = node <= 255 ? uint8_t(node) : 0; // The library refuses anything above 127.
+            plan.request.restore = restoring; // The helper supplies its recorded baseline.
             if (device_)
                 plan.reads = device_->readOptions(L::ReadKind::STATE);
             else

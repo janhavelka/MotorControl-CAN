@@ -544,16 +544,31 @@ persistent, and a power cycle is the owner's.
 
 `prepareNodeSetting` (`Communication.h`) refuses node 0, the current node and every node the caller declares
 configured on the interface. It also needs three named prerequisites: a fresh clean STATUS/MONITORS read of
-this boot that reports released, the operator's DIP SW1-5 all-OFF attestation record, and a recorded route back.
+this boot that reports released, the operator's DIP attestation, and a recorded route back. The DIP attestation
+is a nonzero record and the attested SW1-5 state as a value: 0 for all OFF, 1..31 for the DIP node. The state is
+recorded and reported only: whether the DIP switches or 2203 take precedence is unknown, so no state is refused
+for it. The workflow first reads 2203 on the original route, the baseline that the context and
+`NodeSettingResult::baseline` keep with the drive and boot it was read on; a failed read ends it before any write.
 Then follow one 2203 download and one readback on the original route at the next configuration epoch. An
 acknowledgement there is not activation. `prepareNodeSettingConfirmation` then reads 2203 read-only on at most
 two exact candidates (the before or the requested route), each with its own deadline: no scan, switch or replay
 (MotorControl-RS's two-slot rule). `NodeSettingResult` keeps activation and persistence `UNKNOWN`.
 
-The console's `node-setting set NODE released-state dip-off=RECORD route-back=RECORD` and `node-setting confirm
-before|requested` call these APIs. `confirm requested` is refused until a host route switch to the requested
-node's own route and session exists. A slot's cutoff is bounded by the write's. The trials N1 to N3 wait for the
-owner; reading 2203 (N0) is allowed unattended.
+A restore (`NodeSettingRequest::restore`, with `recorded` set to an earlier setting's baseline) writes that
+recorded value back, 0 included, with the same baseline read, single write, readback and confirmations. It is the
+only way to write 0, the current node or the node a setting moved away from; a new setting still refuses them.
+Both bench drives read 2203 = 0, so a restore of 0 is the typed way back that trial N3 needs. A restore is refused
+for another bus, for a drive that is now at neither the node the baseline was read on nor the node that setting
+requested, for any value other than the recorded one, and for a nonzero value that is another configured node.
+A restored 0 names no SDO route, so `confirm requested` is refused for it.
+
+The console's `node-setting set NODE released-state dip=RECORD:STATE route-back=RECORD`, `node-setting restore
+VALUE released-state dip=RECORD:STATE route-back=RECORD` and `node-setting confirm before|requested` call these
+APIs. `ProbeCommissioning` keeps the baseline of the last released new setting (`recordedNodeBaseline`) for the
+restore, in RAM only: after a host restart nothing is recorded and a restore is refused. A restore never replaces
+it. The terminal record reports `restore`, `dip_state`, `node` and `baseline_raw`. `confirm requested` is refused
+until a host route switch to the requested node's own route and session exists. A slot's cutoff is bounded by the
+write's. The trials N1 to N3 wait for the owner; reading 2203 (N0) is allowed unattended.
 
 
 ## Shared console requests (prompt41)

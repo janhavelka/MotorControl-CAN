@@ -1041,41 +1041,52 @@ void consoleNodeSetting() {
     fixture.command("@729 probe");
     fixture.drain();
     const unsigned base = rig.drive.uploads;
-    const char* incomplete[] = {"@730 node-setting set 5", "@731 node-setting set 5 released-state dip-off=0 route-back=2",
-                                "@732 node-setting set 5 released-state dip-off=1",
-                                "@733 node-setting set 5 dip-off=1 route-back=2 released-state",
-                                "@734 node-setting set 0 released-state dip-off=1 route-back=2",
-                                "@735 node-setting confirm before", "@736 node-setting confirm elsewhere"};
+    // F-M5: the DIP key carries its record and the attested state, dip=RECORD:STATE with STATE 0..31. A restore
+    // with nothing recorded is refused before any read.
+    const char* incomplete[] = {"@730 node-setting set 5", "@731 node-setting set 5 released-state dip=0:0 route-back=2",
+                                "@732 node-setting set 5 released-state dip=1:0",
+                                "@733 node-setting set 5 dip=1:0 route-back=2 released-state",
+                                "@734 node-setting set 0 released-state dip=1:0 route-back=2",
+                                "@735 node-setting confirm before", "@736 node-setting confirm elsewhere",
+                                "@746 node-setting set 5 released-state dip-off=1 route-back=2",
+                                "@747 node-setting set 5 released-state dip=1:32 route-back=2",
+                                "@748 node-setting set 5 released-state dip=1 route-back=2",
+                                "@749 node-setting restore 0 released-state dip=1:0 route-back=2"};
     for (const char* line : incomplete) {
         fixture.command(line);
         fixture.drain();
     }
-    for (uint32_t id = 730; id <= 736; ++id)
+    const uint32_t refusedIds[] = {730, 731, 732, 733, 734, 735, 736, 746, 747, 748, 749};
+    for (uint32_t id : refusedIds)
         fixture.record(id, "\"ok\":false");
     CHECK(rig.drive.uploads == base && rig.drive.downloads == 0 && rig.commissioning.kind() == E::CommissioningKind::NONE);
     // The current node, then an enabled drive (2100 without its released bit): refused at preparation, no TX.
-    fixture.command("@737 node-setting set 1 released-state dip-off=1 route-back=2");
+    fixture.command("@737 node-setting set 1 released-state dip=1:0 route-back=2");
     fixture.drain(2000);
     fixture.record(737, "\"outcome\":\"NODE_SETTING_PREPARATION_FAILED\"", true);
     CHECK(rig.drive.downloads == 0 && rig.commissioning.release());
-    fixture.command("@738 node-setting set 5 released-state dip-off=1 route-back=2");
+    fixture.command("@738 node-setting set 5 released-state dip=1:0 route-back=2");
     fixture.drain(2000);
     fixture.record(738, "\"outcome\":\"NODE_SETTING_PREPARATION_FAILED\"", true);
     CHECK(rig.drive.downloads == 0 && rig.commissioning.release());
     rig.drive.find(0x2100).raw = 0x0011; // Released.
     const unsigned uploads = rig.drive.uploads;
-    fixture.command("@739 node-setting set 5 released-state dip-off=1 route-back=2 30000");
+    fixture.command("@739 node-setting set 5 released-state dip=1:0 route-back=2 30000");
     fixture.drain(2000);
     fixture.record(739, "\"outcome\":\"NODE_STORED_ACTIVATION_AND_SAVE_UNKNOWN\"", true);
+    // F-M4 and F-M5: the attested DIP state and the 2203 baseline read before the write are reported.
+    fixture.record(739, "\"restore\":false,\"dip_state\":0,\"node\":5,\"baseline_raw\":0", true);
     const L::NodeSettingContext& c = *rig.commissioning.nodeSetting();
     CHECK(c.state == L::NodeSettingState::STORED && c.writeAcknowledged && c.readbackRaw == 5 && !c.uncertain);
     CHECK(c.activation == L::CommunicationRequirement::UNKNOWN && c.persistence == L::CommunicationRequirement::UNKNOWN);
-    CHECK(rig.drive.downloads == 1 && rig.drive.find(0x2203).raw == 5 && rig.drive.uploads - uploads == 5 + 1);
+    CHECK(c.baseline.known && c.baseline.raw == 0 && c.review.dipState == 0);
+    // The state reads, the baseline read and the readback.
+    CHECK(rig.drive.downloads == 1 && rig.drive.find(0x2203).raw == 5 && rig.drive.uploads - uploads == 5 + 2);
     // The requested route needs the application's own switched route: refused before TX.
     fixture.command("@740 node-setting confirm requested");
     fixture.drain();
     fixture.record(740, "\"ok\":false");
-    CHECK(rig.drive.uploads - uploads == 6 && !c.confirmationsUsed);
+    CHECK(rig.drive.uploads - uploads == 7 && !c.confirmationsUsed);
     fixture.command("@741 node-setting confirm before");
     fixture.drain(2000);
     fixture.record(741, "\"outcome\":\"NODE_ANSWERED_ON_BEFORE\"", true);
@@ -1095,6 +1106,28 @@ void consoleNodeSetting() {
     CHECK(L::getNodeSetting(c, result) && result.before == L::NodeSettingAnswer::NOT_ANSWERED &&
           result.requested == L::NodeSettingAnswer::NONE && !result.answeredOnRequested && result.confirmationsUsed == 2);
     CHECK(rig.drive.downloads == 1); // Never a second 2203 write.
+    // F-M4: releasing the setting keeps its baseline; only an explicit restore of exactly that value writes it.
+    rig.drive.fault = Dictionary::Fault::NONE;
+    CHECK(rig.commissioning.finishBinding(rig.now) && rig.commissioning.release());
+    const L::NodeSettingBaseline& recorded = rig.commissioning.recordedNodeBaseline();
+    CHECK(recorded.known && recorded.raw == 0 && recorded.requestedNode == 5);
+    // The application follows the configuration epoch the write advanced to (useaddr on the bench).
+    CHECK(fixture.app.select(rig.commissioning.target()));
+    fixture.command("@761 node-setting restore 1 released-state dip=1:0 route-back=2 30000");
+    fixture.drain(2000);
+    fixture.record(761, "\"outcome\":\"NODE_SETTING_PREPARATION_FAILED\"", true);
+    CHECK(rig.drive.downloads == 1 && rig.commissioning.release());
+    fixture.command("@763 release 3"); // Retained results: the set and its first confirmation.
+    fixture.command("@764 release 4");
+    fixture.drain();
+    fixture.command("@762 node-setting restore 0 released-state dip=1:0 route-back=2 30000");
+    fixture.drain(2000);
+    fixture.record(762, "\"outcome\":\"NODE_STORED_ACTIVATION_AND_SAVE_UNKNOWN\"", true);
+    fixture.record(762, "\"restore\":true,\"dip_state\":0,\"node\":0,\"baseline_raw\":5", true);
+    CHECK(rig.drive.downloads == 2 && rig.drive.find(0x2203).raw == 0);
+    // A restore never replaces the recorded baseline.
+    CHECK(rig.commissioning.release() && rig.commissioning.recordedNodeBaseline().raw == 0 &&
+          rig.commissioning.recordedNodeBaseline().requestedNode == 5);
 }
 // Prompt 61, decisions 6 and 7: the console's RPDO commands. A line without every prerequisite, an object or an
 // identifier the library refuses, and a send with no confirmed setting are refused before any TX; then the seven

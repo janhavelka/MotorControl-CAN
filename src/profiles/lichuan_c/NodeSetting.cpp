@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-// Prompt 61 node setting (decision 4): one 2203 write and its readback on the original route, then at most
-// two read-only confirmation slots on exact candidates (MotorControl-RS prepareCommunicationConfirmation).
+// Prompt 61 node setting (decision 4): a 2203 baseline read, one 2203 write and its readback on the original
+// route, then at most two read-only confirmation slots on exact candidates (MotorControl-RS
+// prepareCommunicationConfirmation). A restore writes a recorded baseline back the same way.
 #include "ProfileEvidence.h"
 #include <MotorControlCAN/profiles/lichuan_c/Communication.h>
 #include <MotorControlCAN/profiles/lichuan_c/State.h>
@@ -26,7 +27,14 @@ Binding expectedBinding(const NodeSettingContext& c) {
     return b;
 }
 bool writeActive(const NodeSettingContext& c) {
-    return c.state == NodeSettingState::WRITING || c.state == NodeSettingState::READING_BACK;
+    return c.state == NodeSettingState::READING_BASELINE || c.state == NodeSettingState::WRITING ||
+           c.state == NodeSettingState::READING_BACK;
+}
+// A new node, or the exact recorded baseline written back; the recorded drive checks are made at preparation.
+bool requestValid(const NodeSettingRequest& q, unsigned before) {
+    if (q.restore)
+        return q.recorded.known && q.recorded.raw <= 127 && q.node == q.recorded.raw;
+    return q.node && q.node <= 127 && q.node != before;
 }
 // After the write's terminal: acknowledged and stored, or failed after a possible download.
 bool writeTerminal(const NodeSettingContext& c) {
@@ -55,7 +63,7 @@ CANOPEN::SdoTransfer work(const NodeSettingContext& c, uint8_t step) {
     t.deadlineUs = c.deadlineUs;
     t.queueTimeoutUs = c.options.queueTimeoutUs;
     t.responseTimeoutUs = c.options.responseTimeoutUs;
-    if (step == 1) {
+    if (step == 2) {
         t.direction = CANOPEN::SdoDirection::DOWNLOAD;
         t.data[0] = c.request.node;
         return t;
@@ -63,25 +71,27 @@ CANOPEN::SdoTransfer work(const NodeSettingContext& c, uint8_t step) {
     // Every 2203 upload stays Q20-unqualified: an exact one-use reviewed acquisition.
     t.readEffect = CANOPEN::SdoReadEffect::UNQUALIFIED;
     t.requireUploadReview = true;
-    if (step == 2) {
-        t.channel.binding = expectedBinding(c);
+    if (step <= 3) {
+        t.channel.binding = expectedBinding(c); // The baseline before any notice, the readback after it.
     } else {
-        const NodeSettingConfirmation& slot = c.confirmations[step - 3];
+        const NodeSettingConfirmation& slot = c.confirmations[step - 4];
         t.channel = slot.target.channel;
         t.deadlineUs = slot.deadlineUs;
     }
     return t;
 }
 uint8_t activeStep(const NodeSettingContext& c) {
-    if (c.state == NodeSettingState::WRITING)
+    if (c.state == NodeSettingState::READING_BASELINE)
         return 1;
-    if (c.state == NodeSettingState::READING_BACK)
+    if (c.state == NodeSettingState::WRITING)
         return 2;
-    return c.confirmationActive ? uint8_t(2 + c.confirmationsUsed) : 0;
+    if (c.state == NodeSettingState::READING_BACK)
+        return 3;
+    return c.confirmationActive ? uint8_t(3 + c.confirmationsUsed) : 0;
 }
 Status checked(const NodeSettingContext& c, uint64_t now) {
     if (c.state == NodeSettingState::EMPTY || c.state > NodeSettingState::FAILED || !c.operation ||
-        !c.request.node || c.request.node > 127 || c.request.node == c.beforeNode || now < c.servicedUs ||
+        !requestValid(c.request, c.beforeNode) || c.review.dipState > 31 || now < c.servicedUs ||
         c.confirmationsUsed > NODE_SETTING_CONFIRMATIONS || (c.confirmationActive && !c.confirmationsUsed) ||
         (c.confirmationActive && writeActive(c)) || c.transmissionNoted != c.effectsPossible)
         return error(ReadError::STATE, "invalid node-setting workflow state or time");
@@ -122,19 +132,33 @@ Status prepareNodeSetting(NodeSettingContext& output, const AxisReservation& r, 
         overlaps(&output, sizeof output, &options, sizeof options))
         return error(ReadError::OVERLAP, "node-setting preparation overlaps input");
     if (!validReservation(r) || !sameTarget(review.target, r.target) || !review.dipAttestationRecord ||
-        !review.routeBackRecord || !operation || !age ||
+        review.dipState > 31 || !review.routeBackRecord || (request.restore && !request.recorded.known) ||
+        !operation || !age ||
         r.target.channel.binding.configurationGeneration == UINT32_MAX || !options.queueTimeoutUs ||
         !options.responseTimeoutUs || options.identityWidths != IdentityWidths::DECLARED_U16 ||
         options.countWidths != CountWidths::DECLARED_U8 || options.pdoNumber ||
         !exchangeFits(deadline, now, options.queueTimeoutUs, options.responseTimeoutUs))
-        return error(ReadError::ARGUMENT, "node setting needs DIP attestation, route back and budgets");
+        return error(ReadError::ARGUMENT, "node setting needs DIP attestation and state, route back and budgets");
     if (r.model != SettingsModel::CL86_C && r.model != SettingsModel::OL86_C)
         return Status(Err::UNSUPPORTED, static_cast<int32_t>(ReadError::TARGET),
                       "2203 documented for the 86 C manuals only");
     const unsigned before = nodeOf(r.target);
-    if (!request.node || request.node > 127 || before < 1 || before > 127 || request.node == before ||
-        listed(review.configured, request.node))
+    if (request.restore) {
+        // The recorded drive: the same bus, now at the node the baseline was read on or at the node that
+        // setting requested. Another drive's baseline is never written here.
+        const ReadTarget& read = request.recorded.target;
+        if (read.channel.binding.endpoint.bus != r.target.channel.binding.endpoint.bus ||
+            (before != nodeOf(read) && before != request.recorded.requestedNode))
+            return error(ReadError::TARGET, "restore needs the baseline recorded on this drive");
+        // Only the recorded value; a nonzero value must not be another configured drive's node.
+        if (before < 1 || before > 127 || !requestValid(request, before) ||
+            (request.node && request.node != before && request.node != nodeOf(read) &&
+             listed(review.configured, request.node)))
+            return error(ReadError::VALUE, "restore writes exactly the recorded baseline value");
+    } else if (!request.node || request.node > 127 || before < 1 || before > 127 || request.node == before ||
+               listed(review.configured, request.node)) {
         return error(ReadError::VALUE, "node 1..127 that is neither current nor configured required");
+    }
     if (!releasedState(state, r, now, age))
         return error(ReadError::STATE, "fresh clean released state of this boot required");
     NodeSettingContext c;
@@ -147,7 +171,7 @@ Status prepareNodeSetting(NodeSettingContext& output, const AxisReservation& r, 
     c.startedUs = c.servicedUs = c.stepStartedUs = now;
     c.deadlineUs = deadline;
     c.operation = operation;
-    c.state = NodeSettingState::WRITING;
+    c.state = NodeSettingState::READING_BASELINE;
     output = c;
     return Ok();
 }
@@ -163,6 +187,8 @@ Status prepareNodeSettingConfirmation(NodeSettingContext& c, const ReadTarget& c
         return error(ReadError::STATE, "a confirmation follows the terminal write, two slots at most");
     const CANOPEN::SdoChannel& original = c.reservation.target.channel;
     const unsigned node = which == NodeSettingCandidate::BEFORE ? c.beforeNode : c.request.node;
+    if (!node) // A restored 2203 = 0 names no SDO route.
+        return error(ReadError::TARGET, "a restored value 0 has no requested route to confirm");
     const bool exact =
         which == NodeSettingCandidate::BEFORE
             ? candidate.channel.clientToServerId == original.clientToServerId &&
@@ -199,9 +225,9 @@ Status nextNodeSetting(const NodeSettingContext& c, const AxisReservation& live,
         output.ready = false;
         return Ok();
     }
-    if (step <= 2 && (!sameReservation(c.reservation, live) || !sameBinding(binding, expectedBinding(c))))
+    if (step <= 3 && (!sameReservation(c.reservation, live) || !sameBinding(binding, expectedBinding(c))))
         return error(ReadError::TARGET, "node-setting reservation or binding changed");
-    const NodeSettingConfirmation* slot = step > 2 ? &c.confirmations[step - 3] : nullptr;
+    const NodeSettingConfirmation* slot = step > 3 ? &c.confirmations[step - 4] : nullptr;
     if (slot && !sameBinding(binding, slot->target.channel.binding))
         return error(ReadError::TARGET, "confirmation binding is not the candidate route");
     if (!exchangeFits(slot ? slot->deadlineUs : c.deadlineUs, now, c.options.queueTimeoutUs,
@@ -242,14 +268,14 @@ Status advanceNodeSetting(NodeSettingContext& c, const AxisReservation& original
     const uint8_t step = activeStep(c);
     if (!step || !sameReservation(c.reservation, original))
         return error(ReadError::STATE, "node setting has no active native step");
-    NodeSettingConfirmation* slot = step > 2 ? &c.confirmations[step - 3] : nullptr;
+    NodeSettingConfirmation* slot = step > 3 ? &c.confirmations[step - 4] : nullptr;
     const uint64_t started = slot ? slot->startedUs : c.stepStartedUs;
     const uint64_t cutoff = slot ? slot->deadlineUs : c.deadlineUs;
     const Generation node = slot ? slot->target.nodeGeneration : c.reservation.target.nodeGeneration;
     if (!CANOPEN::sameSdoWork(e.transfer, work(c, step)) || e.nodeGeneration != node || e.admittedUs < started ||
         e.admittedUs > e.completedUs || e.admittedUs >= cutoff || e.completedUs < c.servicedUs ||
         e.completedUs > now ||
-        (step == 1 ? !CANOPEN::checkDownloadTerminal(e, c.transmissionNoted) : !CANOPEN::checkUploadTerminal(e, 2)))
+        (step == 2 ? !CANOPEN::checkDownloadTerminal(e, c.transmissionNoted) : !CANOPEN::checkUploadTerminal(e, 2)))
         return error(ReadError::CORRELATION, "node-setting terminal does not match the exact step");
     const bool late = now >= cutoff || e.completedUs >= cutoff;
     const uint16_t raw = uint16_t(e.data[0] | (uint16_t(e.data[1]) << 8));
@@ -270,6 +296,10 @@ Status advanceNodeSetting(NodeSettingContext& c, const AxisReservation& original
     c.servicedUs = now;
     c.uncertain |= e.effectUncertain;
     if (step == 1) {
+        c.baselineEvidence = e;
+        c.baselineEvidencePresent = true;
+    }
+    if (step == 2) {
         c.writeEvidence = e;
         c.writeEvidencePresent = true;
         c.writeAcknowledged = e.outcome == CANOPEN::SdoOutcome::SUCCESS;
@@ -279,6 +309,14 @@ Status advanceNodeSetting(NodeSettingContext& c, const AxisReservation& original
     } else if (e.outcome != CANOPEN::SdoOutcome::SUCCESS) {
         fail(c, readOutcome(e.outcome), now);
     } else if (step == 1) {
+        // The value this write replaces, on the original route of this boot; the write follows.
+        c.baseline.known = true;
+        c.baseline.raw = raw;
+        c.baseline.target = c.reservation.target;
+        c.baseline.requestedNode = c.request.node;
+        c.state = NodeSettingState::WRITING;
+        c.stepStartedUs = now;
+    } else if (step == 2) {
         // Acknowledged on the old route: not activation. The readback follows at the next epoch.
         c.writeOutcome = ReadOutcome::SUCCESS;
         c.state = NodeSettingState::READING_BACK;
@@ -322,6 +360,9 @@ Status getNodeSetting(const NodeSettingContext& c, NodeSettingResult& output) no
     NodeSettingResult r;
     r.beforeNode = c.beforeNode;
     r.requestedNode = c.request.node;
+    r.restore = c.request.restore;
+    r.dipState = c.review.dipState;
+    r.baseline = c.baseline;
     r.state = c.state;
     r.writeAcknowledged = c.writeAcknowledged;
     r.stored = c.state == NodeSettingState::STORED;

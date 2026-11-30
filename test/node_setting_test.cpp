@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-// Prompt 61 node setting: refusals, the one 2203 write and its readback, and the two confirmation slots.
-// Literal host vectors only; no hardware claims.
+// Prompt 61 node setting: refusals, the 2203 baseline read, the one 2203 write and its readback, the two
+// confirmation slots and the explicit restore of a recorded baseline. Literal host vectors only; no hardware
+// claims.
 #include "CanBusOwner.h"
 #include <MotorControlCAN/profiles/lichuan_c/Communication.h>
 #include <MotorControlCAN/profiles/lichuan_c/State.h>
@@ -57,8 +58,8 @@ struct Fixture {
     L::NodeSettingContext context;
     M::Binding binding;
     uint64_t now = 100;
-    explicit Fixture(uint16_t monitor = L::MONITOR_RELEASED) {
-        reservation.target.channel = OwnerRig::route(1);
+    explicit Fixture(uint16_t monitor = L::MONITOR_RELEASED, unsigned node = 1) {
+        reservation.target.channel = OwnerRig::route(node);
         reservation.target.nodeGeneration = 11;
         reservation.model = L::SettingsModel::CL86_C;
         reservation.owner = 73;
@@ -67,6 +68,7 @@ struct Fixture {
         binding = reservation.target.channel.binding;
         review.target = reservation.target;
         review.dipAttestationRecord = 5;
+        review.dipState = 0; // DIP SW1-5 all OFF.
         review.routeBackRecord = 6;
         review.configured.words[0] = 1u << 1 | 1u << 2; // Nodes 1 and 2 on this interface.
         request.node = 5;
@@ -92,10 +94,23 @@ struct Fixture {
         CHECK(L::nextNodeSetting(context, reservation, b, now, p));
         return p;
     }
-    // The download, its notice and a terminal with this outcome.
-    C::SdoTransfer write(C::SdoOutcome outcome = C::SdoOutcome::SUCCESS) {
+    // The 2203 baseline upload on the original route, before any notice, with this value and outcome.
+    C::SdoTransfer baseline(uint32_t raw = 0, C::SdoOutcome outcome = C::SdoOutcome::SUCCESS) {
         const L::PreparedRead p = next(binding);
-        CHECK(p.ready && p.transfer.direction == C::SdoDirection::DOWNLOAD && p.transfer.step == 1);
+        CHECK(p.ready && p.transfer.direction == C::SdoDirection::UPLOAD && p.transfer.step == 1 &&
+              p.transfer.index == 0x2203 && p.transfer.requireUploadReview &&
+              p.transfer.channel.clientToServerId == reservation.target.channel.clientToServerId &&
+              M::sameBinding(p.transfer.channel.binding, reservation.target.channel.binding));
+        CHECK(L::advanceNodeSetting(context, reservation, terminal(p.transfer, now, raw, outcome), now + 2));
+        now += 2;
+        return p.transfer;
+    }
+    // The download (after a baseline of 0 when still due), its notice and a terminal with this outcome.
+    C::SdoTransfer write(C::SdoOutcome outcome = C::SdoOutcome::SUCCESS) {
+        if (context.state == L::NodeSettingState::READING_BASELINE)
+            baseline();
+        const L::PreparedRead p = next(binding);
+        CHECK(p.ready && p.transfer.direction == C::SdoDirection::DOWNLOAD && p.transfer.step == 2);
         CHECK(L::noteNodeSettingTransmission(context, reservation, binding, now));
         CHECK(L::advanceNodeSetting(context, reservation, terminal(p.transfer, now, 0, outcome), now + 2));
         now += 2;
@@ -114,7 +129,7 @@ struct Fixture {
         CHECK(L::prepareNodeSettingConfirmation(context, t, which, now, now + 1000));
         const L::PreparedRead p = next(t.channel.binding);
         CHECK(p.ready && p.transfer.direction == C::SdoDirection::UPLOAD && p.transfer.index == 0x2203 &&
-              p.transfer.step == 2u + context.confirmationsUsed && p.transfer.channel.clientToServerId == 0x600 + node);
+              p.transfer.step == 3u + context.confirmationsUsed && p.transfer.channel.clientToServerId == 0x600 + node);
         CHECK(L::advanceNodeSetting(context, reservation, terminal(p.transfer, now, raw, outcome, 12), now + 2));
         now += 2;
     }
@@ -154,6 +169,12 @@ void writeReadbackAndConfirmation() {
     CHECK(!L::prepareNodeSettingConfirmation(f.context, f.candidate(5), L::NodeSettingCandidate::REQUESTED, f.now,
                                              f.now + 1000));
     const M::Binding before = f.binding;
+    // The baseline read comes first: no download notice before it, and it advances no epoch.
+    M::Binding early = f.binding;
+    CHECK(!L::noteNodeSettingTransmission(f.context, f.reservation, early, f.now));
+    f.baseline(0); // Both bench drives read 2203 = 0.
+    CHECK(f.context.state == L::NodeSettingState::WRITING && f.context.baseline.known && f.context.baseline.raw == 0 &&
+          f.context.baselineEvidencePresent && !f.context.effectsPossible && M::sameBinding(f.binding, before));
     const C::SdoTransfer w = f.write();
     // The one download: 2B 03 22 00 05 00, 2203:00 = 5, on the original route.
     CHECK(w.index == 0x2203 && w.subindex == 0 && w.size == 2 && w.data[0] == 5 && w.data[1] == 0 &&
@@ -166,7 +187,7 @@ void writeReadbackAndConfirmation() {
     CHECK(!L::nextNodeSetting(f.context, f.reservation, before, f.now, stale)); // The old epoch is withdrawn.
     const L::PreparedRead p = f.next(f.binding);
     CHECK(p.ready && p.transfer.direction == C::SdoDirection::UPLOAD && p.transfer.index == 0x2203 &&
-          p.transfer.step == 2 && p.transfer.channel.clientToServerId == 0x601 &&
+          p.transfer.step == 3 && p.transfer.channel.clientToServerId == 0x601 &&
           M::sameBinding(p.transfer.channel.binding, f.binding) && p.transfer.requireUploadReview);
     CHECK(L::advanceNodeSetting(f.context, f.reservation, terminal(p.transfer, f.now, 5), f.now + 2));
     f.now += 2;
@@ -176,6 +197,10 @@ void writeReadbackAndConfirmation() {
     CHECK(result.stored && result.writeAcknowledged && !result.answeredOnRequested && result.beforeNode == 1 &&
           result.requestedNode == 5 && result.activation == L::CommunicationRequirement::UNKNOWN &&
           result.persistence == L::CommunicationRequirement::UNKNOWN && !result.confirmationsUsed);
+    // The baseline stays in the result with the drive and boot it was read on, and the attested DIP state.
+    CHECK(!result.restore && result.dipState == 0 && result.baseline.known && result.baseline.raw == 0 &&
+          result.baseline.requestedNode == 5 && result.baseline.target.nodeGeneration == 11 &&
+          result.baseline.target.channel.clientToServerId == 0x601);
     // A confirmation reads only an exact candidate: not node 4, not node 5 on other identifiers.
     L::ReadTarget wrong = f.candidate(4);
     CHECK(!L::prepareNodeSettingConfirmation(f.context, wrong, L::NodeSettingCandidate::REQUESTED, f.now, f.now + 1000));
@@ -192,7 +217,7 @@ void writeReadbackAndConfirmation() {
     CHECK(!L::prepareNodeSettingConfirmation(f.context, f.candidate(1), L::NodeSettingCandidate::BEFORE, f.now,
                                              f.now + 1000)); // One slot active at a time.
     const L::PreparedRead q = f.next(f.candidate(1).channel.binding);
-    CHECK(q.ready && q.transfer.step == 4);
+    CHECK(q.ready && q.transfer.step == 5);
     CHECK(L::advanceNodeSetting(f.context, f.reservation, terminal(q.transfer, f.now, 0, C::SdoOutcome::TIMEOUT, 12),
                                 f.now + 2));
     f.now += 2;
@@ -239,11 +264,121 @@ void lostReplyAndNeitherCandidate() {
     CHECK(h.context.state == L::NodeSettingState::FAILED && h.context.readbackKnown && h.context.readbackRaw == 0 &&
           h.context.uncertain);
 }
+// F-M4 and F-M5: the 2203 baseline before the write, the attested DIP state, and the explicit restore.
+void baselineDipAndRestore() {
+    { // A failed baseline read ends the intent before any write: nothing yielded, nothing to confirm.
+        Fixture f;
+        CHECK(f.prepare());
+        const M::Binding before = f.binding;
+        f.baseline(0, C::SdoOutcome::TIMEOUT);
+        CHECK(f.context.state == L::NodeSettingState::FAILED && !f.context.effectsPossible &&
+              f.context.baselineEvidencePresent && !f.context.writeEvidencePresent && !f.context.baseline.known);
+        CHECK(!f.next(f.binding).ready && M::sameBinding(f.binding, before));
+        CHECK(!L::prepareNodeSettingConfirmation(f.context, f.candidate(1), L::NodeSettingCandidate::BEFORE, f.now,
+                                                 f.now + 1000));
+        L::NodeSettingResult result;
+        CHECK(L::getNodeSetting(f.context, result) && !result.stored && !result.writeAcknowledged &&
+              !result.baseline.known);
+    }
+    // The attested DIP state is a value: 0 all OFF or the DIP node 1..31; the unset default and others refused.
+    const uint8_t badDip[] = {32, 200, UINT8_MAX};
+    for (uint8_t dip : badDip) {
+        Fixture f;
+        f.review.dipState = dip;
+        const Saved<L::NodeSettingContext> saved(f.context);
+        const M::Status s = f.prepare();
+        CHECK(!s && s.detail == int32_t(M::ReadError::ARGUMENT));
+        saved.unchanged(f.context);
+    }
+    {
+        Fixture f;
+        f.review.dipState = 31;
+        CHECK(f.prepare() && f.context.review.dipState == 31);
+    }
+    // The recorded baseline of a completed new setting on node 1: 2203 = 0, requested node 5.
+    L::NodeSettingBaseline recorded;
+    {
+        Fixture f;
+        CHECK(f.prepare());
+        f.write();
+        const L::PreparedRead p = f.next(f.binding);
+        CHECK(L::advanceNodeSetting(f.context, f.reservation, terminal(p.transfer, f.now, 5), f.now + 2));
+        L::NodeSettingResult result;
+        CHECK(L::getNodeSetting(f.context, result) && result.stored);
+        recorded = result.baseline;
+    }
+    CHECK(recorded.known && recorded.raw == 0 && recorded.requestedNode == 5);
+    { // A new setting never writes 0, even with a recorded baseline at hand.
+        Fixture f;
+        f.request.node = 0;
+        f.request.recorded = recorded;
+        const M::Status s = f.prepare();
+        CHECK(!s && s.detail == int32_t(M::ReadError::VALUE));
+    }
+    // Restore refusals leave the context unchanged.
+    for (unsigned scenario = 0; scenario < 6; ++scenario) {
+        Fixture f(L::MONITOR_RELEASED, scenario == 4 ? 3u : 1u);
+        f.request.restore = true;
+        f.request.recorded = recorded;
+        f.request.node = 0;
+        M::ReadError expected = M::ReadError::VALUE;
+        switch (scenario) {
+        case 0: f.request.node = 1; break; // Not the recorded value.
+        case 1: f.request.recorded.known = false; expected = M::ReadError::ARGUMENT; break; // Nothing recorded.
+        case 2: f.request.recorded.target.channel.binding.endpoint.bus = 9; expected = M::ReadError::TARGET; break;
+        case 3: f.request.recorded.raw = f.request.node = 2; break; // Another configured drive's node.
+        case 4: expected = M::ReadError::TARGET; break; // At node 3: neither the node read on nor the one requested.
+        default: f.request.recorded.raw = f.request.node = 128; break; // Outside the 2203 range.
+        }
+        const Saved<L::NodeSettingContext> saved(f.context);
+        const M::Status s = f.prepare();
+        CHECK(!s && s.detail == int32_t(expected));
+        saved.unchanged(f.context);
+    }
+    { // Restore 0 on the drive still at node 1: the baseline read, the one write of 0 and its readback.
+        Fixture f;
+        f.request.restore = true;
+        f.request.recorded = recorded;
+        f.request.node = 0;
+        CHECK(f.prepare());
+        f.baseline(5); // The drive holds the earlier setting's 5.
+        const C::SdoTransfer w = f.write();
+        CHECK(w.index == 0x2203 && w.data[0] == 0 && w.data[1] == 0 && w.channel.clientToServerId == 0x601);
+        const L::PreparedRead p = f.next(f.binding);
+        CHECK(p.ready && p.transfer.step == 3);
+        CHECK(L::advanceNodeSetting(f.context, f.reservation, terminal(p.transfer, f.now, 0), f.now + 2));
+        f.now += 2;
+        L::NodeSettingResult result;
+        CHECK(L::getNodeSetting(f.context, result) && result.stored && result.restore && result.requestedNode == 0 &&
+              result.baseline.known && result.baseline.raw == 5);
+        // A restored 0 names no SDO route to confirm; the original route still can be.
+        const M::Status none = L::prepareNodeSettingConfirmation(
+            f.context, f.candidate(0), L::NodeSettingCandidate::REQUESTED, f.now, f.now + 1000);
+        CHECK(!none && none.detail == int32_t(M::ReadError::TARGET) && !f.context.confirmationsUsed);
+        CHECK(L::prepareNodeSettingConfirmation(f.context, f.candidate(1), L::NodeSettingCandidate::BEFORE, f.now,
+                                                f.now + 1000));
+    }
+    { // The drive now answering at the requested node 5 is the recorded drive too.
+        Fixture f(L::MONITOR_RELEASED, 5);
+        f.request.restore = true;
+        f.request.recorded = recorded;
+        f.request.node = 0;
+        CHECK(f.prepare() && f.context.beforeNode == 5);
+    }
+    { // A recorded nonzero value that is the current node is written back although it is configured.
+        Fixture f;
+        f.request.restore = true;
+        f.request.recorded = recorded;
+        f.request.recorded.raw = f.request.node = 1;
+        CHECK(f.prepare());
+    }
+}
 } // namespace
 
 int main() {
     refusals();
     writeReadbackAndConfirmation();
     lostReplyAndNeitherCandidate();
+    baselineDipAndRestore();
     std::printf("node setting: %u checks passed\n", checks);
 }

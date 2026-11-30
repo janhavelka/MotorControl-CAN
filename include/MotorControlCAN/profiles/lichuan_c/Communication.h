@@ -288,9 +288,10 @@ Status getCommunication(const CommunicationContext& context, const AxisReservati
                         const ReadTarget& current, uint64_t nowUs,
                         CommunicationResult& output) noexcept;
 
-// Prompt 61 node setting (decision 4): one explicit 2203 "CAN ID" write (EN86/ZH86 p18, U16 RW 0..127).
-// DIP SW1-5 select nodes 1..31 and all OFF means user-defined (p10); DIP precedence, when a stored 2203
-// takes effect and whether a save is needed are documented nowhere, so they stay UNKNOWN.
+// Prompt 61 node setting (decision 4): one explicit 2203 "CAN ID" write (EN86/ZH86 p18, U16 RW 0..127),
+// after a 2203 baseline read. DIP SW1-5 select nodes 1..31 and all OFF means user-defined (p10); DIP
+// precedence, when a stored 2203 takes effect and whether a save is needed are documented nowhere, so they
+// stay UNKNOWN. Both bench drives read 2203 = 0 at their DIP nodes 1 and 2; trial N3 returns a drive to it.
 /** Nodes the caller declares configured on the interface: node n is bit n % 32 of words[n / 32]. */
 struct NodeSet {
     uint32_t words[4] = {}; ///< Nodes 0..127; bit 0 of words[0] (node 0) is ignored.
@@ -298,25 +299,46 @@ struct NodeSet {
 /** Caller statements a node setting needs, never inferred from SDO success or reads. */
 struct NodeSettingReview {
     ReadTarget target; ///< Exact original route; its endpoint address is the drive's current node.
-    /** Nonzero retained operator record that DIP SW1-5 are all OFF on this drive, so that 2203 rather
-     * than the DIP switches selects its node (p10). An explicit statement; no read establishes it. */
+    /** Nonzero retained operator record of the DIP SW1-5 state below. An explicit statement; no read
+     * establishes it. */
     uint32_t dipAttestationRecord = 0;
+    /** The attested DIP SW1-5 state as the node it selects: 0 = all OFF (2203 selects the node, p10), 1..31 =
+     * the DIP node. Any other value is refused. Recorded and reported only: whether the DIP switches or 2203
+     * take precedence is documented nowhere, so no state is refused for it. */
+    uint8_t dipState = UINT8_MAX;
     /** Nonzero recorded route back to the current node (the DIP setting or a later 2203 write and how the
      * host reaches the drive meanwhile). */
     uint32_t routeBackRecord = 0;
     NodeSet configured; ///< Every node configured on this interface; the requested node must be absent.
 };
+/** The 2203 value a node setting read on its original route before its write: the measured value a later
+ * explicit restore may write back. */
+struct NodeSettingBaseline {
+    bool known = false;        ///< A successful 2203 upload before the write supplied raw.
+    uint16_t raw = 0;          ///< Raw 2203 before the write; the EDS range is 0..127.
+    ReadTarget target;         ///< The original route and node epoch it was read on.
+    uint8_t requestedNode = 0; ///< The node the setting that read it requested.
+};
 /** One explicit candidate; no scan, range sweep or default. */
 struct NodeSettingRequest {
-    uint8_t node = 0; ///< Requested node 1..127; 0 and the current node are refused.
+    /** New setting: node 1..127, neither the current nor a configured node. Restore: recorded.raw, 0 included. */
+    uint8_t node = 0;
+    /** Write a recorded baseline back (the measured 2203 = 0, trial N3) instead of a new node: the only way to
+     * write 0, the current node or a node the setting moved away from. The same single write, readback and
+     * confirmations. */
+    bool restore = false;
+    /** Restore only: the baseline an earlier node setting read (NodeSettingResult::baseline), known and on the
+     * same bus. The drive must now be at the node it was read on or at the node that setting requested. */
+    NodeSettingBaseline recorded;
 };
 /** Finite local workflow phase of the write, never an NMT, route or drive state. */
 enum class NodeSettingState : uint8_t {
-    EMPTY,        ///< Unprepared.
-    WRITING,      ///< The one 2203:00 U16 download on the original route awaits its terminal.
-    READING_BACK, ///< Acknowledged; the one 2203:00 upload on the original route, at the next epoch.
-    STORED,       ///< Acknowledged and read back equal on the original route; activation unknown.
-    FAILED        ///< Immutable failed intent; nothing is resent.
+    EMPTY,            ///< Unprepared.
+    READING_BASELINE, ///< The one 2203:00 upload on the original route before the write; nothing written yet.
+    WRITING,          ///< The one 2203:00 U16 download on the original route awaits its terminal.
+    READING_BACK,     ///< Acknowledged; the one 2203:00 upload on the original route, at the next epoch.
+    STORED,           ///< Acknowledged and read back equal on the original route; activation unknown.
+    FAILED            ///< Immutable failed intent; nothing is resent.
 };
 /** The two exact candidates a confirmation may read: never a scan. */
 enum class NodeSettingCandidate : uint8_t {
@@ -343,13 +365,16 @@ struct NodeSettingConfirmation {
     bool evidencePresent = false; ///< evidence below is meaningful.
     CANOPEN::SdoCompletion evidence; ///< The slot's exact upload terminal.
 };
-/** Caller-owned single 2203 write, its readback and at most two confirmation slots.
+/** Caller-owned 2203 baseline read, single 2203 write, its readback and at most two confirmation slots.
  * All public fields are read-only between calls. */
 struct NodeSettingContext {
     AxisReservation reservation; ///< Actual continuous exclusion on the original route, frozen.
     NodeSettingReview review;    ///< Owned original review.
     NodeSettingRequest request;  ///< Owned exact candidate.
     uint8_t beforeNode = 0;      ///< The original route's node, from its endpoint address.
+    NodeSettingBaseline baseline; ///< The 2203 value read before the write; known once that read succeeded.
+    bool baselineEvidencePresent = false;    ///< baselineEvidence is meaningful.
+    CANOPEN::SdoCompletion baselineEvidence; ///< The baseline upload's exact terminal.
     NodeSettingState state = NodeSettingState::EMPTY; ///< Write workflow phase.
     ReadOutcome outcome = ReadOutcome::NONE;      ///< Write workflow result.
     ReadOutcome writeOutcome = ReadOutcome::NONE; ///< Immutable after the download terminal.
@@ -383,7 +408,11 @@ struct NodeSettingContext {
 /** Checked result of a node setting; an acknowledgement on the old route is never activation. */
 struct NodeSettingResult {
     uint8_t beforeNode = 0;     ///< The original node.
-    uint8_t requestedNode = 0;  ///< The requested node.
+    uint8_t requestedNode = 0;  ///< The requested node, or the restored value.
+    bool restore = false;       ///< The write restored a recorded baseline.
+    uint8_t dipState = 0;       ///< The attested DIP SW1-5 state (0 all OFF, 1..31 the DIP node).
+    /** The 2203 value read before the write; known false when that read failed and nothing was written. */
+    NodeSettingBaseline baseline;
     NodeSettingState state = NodeSettingState::EMPTY; ///< Write workflow phase, STORED or FAILED.
     bool writeAcknowledged = false; ///< The download was acknowledged on the old route.
     bool stored = false;        ///< STORED: the old route read back the requested value.
@@ -396,11 +425,15 @@ struct NodeSettingResult {
     CommunicationRequirement activation = CommunicationRequirement::UNKNOWN;  ///< Always UNKNOWN.
     CommunicationRequirement persistence = CommunicationRequirement::UNKNOWN; ///< Always UNKNOWN.
 };
-/** Prepare one explicit 2203 node setting atomically, without I/O.
+/** Prepare one explicit 2203 node setting atomically, without I/O. The workflow reads the 2203 baseline on
+ * the original route first, then writes once and reads back; a failed baseline read ends it before any write.
  * @param[out] output Replaced only on success; no input overlap.
  * @param[in] reservation Actual continuous owner exclusion on the original route, acquired before state.
- * @param[in] review Exact target, nonzero DIP attestation and route-back records, configured nodes.
- * @param[in] request Node 1..127, neither the current node nor a configured one.
+ * @param[in] review Exact target, nonzero DIP attestation and route-back records, DIP state 0..31, configured
+ * nodes.
+ * @param[in] request A new setting: node 1..127, neither the current node nor a configured one. A restore:
+ * a known recorded baseline on this bus whose node or requested node is the current node, node equal to its
+ * raw value (0..127; 0 and the current node admitted), and not another configured node.
  * @param[in] state Fresh clean STATUS and MONITORS read of this boot (the reservation's node epoch)
  * under the reservation: 2100 reports released, with no running, alarm or undocumented bit (project
  * policy: no source gives a state for 2203; a released drive cannot hold torque through a route change).
@@ -409,9 +442,11 @@ struct NodeSettingResult {
  * @param[in] deadlineUs Immutable exclusive cutoff of the write and its readback.
  * @param[in] options Nonzero budgets; no width override or PDO selector.
  * @param[in] maximumAgeUs Nonzero inclusive state age cap.
- * @return OK; INVALID_CONFIG with ReadError::ARGUMENT for a missing record, budget or candidate,
- * ReadError::VALUE for node 0, above 127, the current or a configured node, ReadError::STATE for a stale,
- * unclean, enabled or other-boot state read, ReadError::OVERLAP; UNSUPPORTED for another model.
+ * @return OK; INVALID_CONFIG with ReadError::ARGUMENT for a missing record, budget, DIP state or candidate or a
+ * restore without a known baseline, ReadError::VALUE for a new node 0, above 127, the current or a configured
+ * node or a restore value other than the recorded one, ReadError::TARGET for a baseline of another bus or
+ * drive, ReadError::STATE for a stale, unclean, enabled or other-boot state read, ReadError::OVERLAP;
+ * UNSUPPORTED for another model.
  */
 Status prepareNodeSetting(NodeSettingContext& output, const AxisReservation& reservation,
                           const NodeSettingReview& review, const NodeSettingRequest& request,
@@ -424,7 +459,7 @@ Status prepareNodeSetting(NodeSettingContext& output, const AxisReservation& res
  * @param[in,out] context STORED, or FAILED after a possible download; no slot active; a slot left.
  * @param[in] candidate The application's route: BEFORE the original identifiers and node, REQUESTED the
  * requested node with identifiers 0x600 + node and 0x580 + node; nonzero node epoch.
- * @param[in] which The candidate it is.
+ * @param[in] which The candidate it is; REQUESTED is refused for a restored value 0, which has no SDO route.
  * @param[in] nowUs Supplied monotonic time.
  * @param[in] deadlineUs The slot's own exclusive cutoff, with the context's budgets fitting.
  * @return Atomic status; INVALID_CONFIG with ReadError::STATE without a terminal write, with an active or
@@ -441,7 +476,8 @@ Status prepareNodeSettingConfirmation(NodeSettingContext& context, const ReadTar
  * afterwards, after the owner moved there) or the active confirmation's route binding.
  * @param[in] nowUs Supplied time before the active deadline with the budgets fitting.
  * @param[out] output Unchanged on refusal; ready=false when nothing is active.
- * @return Local status. Step 1 downloads 2203, step 2 reads it back, steps 3 and 4 are the slots.
+ * @return Local status. Step 1 reads the 2203 baseline, step 2 downloads 2203, step 3 reads it back, steps 4
+ * and 5 are the slots.
  */
 Status nextNodeSetting(const NodeSettingContext& context, const AxisReservation& live,
                        const Binding& current, uint64_t nowUs, PreparedRead& output) noexcept;
@@ -459,9 +495,9 @@ Status noteNodeSettingTransmission(NodeSettingContext& context, const AxisReserv
  * @param[in] original The frozen original reservation; it need not stay live for a confirmation.
  * @param[in] evidence The exact owner terminal of that step.
  * @param[in] nowUs Supplied time at least completion; the active cutoff wins at equality.
- * @return Local status. A failed write or readback ends the intent, uncertain after a possible TX,
- * never resent; an acknowledgement on the old route is not activation. A slot's failure is recorded as
- * NOT_ANSWERED and nothing else is yielded.
+ * @return Local status. A failed baseline read ends the intent before any write. A failed write or readback
+ * ends it, uncertain after a possible TX, never resent; an acknowledgement on the old route is not
+ * activation. A slot's failure is recorded as NOT_ANSWERED and nothing else is yielded.
  */
 Status advanceNodeSetting(NodeSettingContext& context, const AxisReservation& original,
                           const CANOPEN::SdoCompletion& evidence, uint64_t nowUs) noexcept;
