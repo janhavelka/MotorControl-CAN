@@ -128,3 +128,63 @@ The weekly usage stood at 90 to 94 percent during this stage, so each loop run t
 | b4 RPDO configuration | `02e08157` | `prepareRpdoConfiguration` on the existing PDO engine: allowlist `6040:00` only, every other object and all `1xxx` refused, COB-ID collision and CiA 301 range checks, the TPDO1 write order with full readback, nothing saved | Quick verify 181 of 181, package, ledger (240 overloads); CI 46175340811 |
 | b5 RPDO send | `842d8605`, `b8b77b0c` | One-shot `Kind::RPDO` in the owner and TWAI (sent once, withdrawn unsent on an epoch change), `prepareRpdoControlword` (confirmed controlword-only readback, `0006` and `000B` only); console `rpdo configure` and `rpdo send`; a transmission is not drive acceptance. `sizeof(TwaiAdapter)` grew from 616 to 680 bytes (host build) | Full verify 182 of 182, package, `check_firmware.py --target all`; CI 46181683688 and 46185971829 |
 | b6 documents | (this commit) | Commissioning and CANopen services guides, coverage, backlog D09, M09 and T05, device conflicts Q13 and Q15 to Q17 (no device evidence added), the prompt's and the configuration evidence report's "no bench route" claim corrected, R2 added to the deferred table | `check_promptset.py`, `check_repository.py`, `test/package_test.py`, strict Doxygen |
+
+## Stage (c) review and dispositions (2026-11-30)
+
+Two new read-only reviewers on `5f072b96..74b3d841`: Fable (high) on the save, node-change and RPDO rules (1 HIGH,
+6 MEDIUM, 9 LOW) and Opus (xhigh) on the code, owner change, consoles and documents (1 MEDIUM, 7 LOW). Full findings
+are kept outside the repository with the loop records (`p61/review_fable.md`, `p61/review_opus.md`); each
+disposition below names the finding.
+
+Fixed in the fix round:
+
+- F-H1 `Tf` sent `2300=1` to a drive that was not released: the restore route refuses unless the prior MONITORS read
+  reports released (the evidence report's S5 condition and the LOOP route's rotor-snap reasoning).
+- O-M1 `rpdo send` checked a node epoch the application can refresh, so a reboot after `rpdo configure` let a send
+  through on an unconfirmed map: the send requires the commissioning reservation to be current and passes the actual
+  node epoch to `prepareRpdoControlword`; boot-up regression test.
+- F-M1 the RPDO identifier rule refused only declared identifiers: only the predefined RPDO function ranges
+  (0x201..0x27F, 0x301..0x37F, 0x401..0x47F, 0x501..0x57F) are admitted, the declared-identifier check stays on top.
+- F-M2 the declared-identifier list was truncated silently at 32: overflow refuses with an argument error.
+- F-M3 and O-L3 `CanBusOwner::admitRpdo` was a raw 11-bit path: it admits only the RPDO function ranges and requires
+  the length to match.
+- O-L1 the RPDO cutoff and lifetime were not enforced at SDK submission: enforced as for SYNC; adversarial owner
+  tests (O-L4): boot-up while queued, transport refusal, deadline, cancel.
+- F-M4 node setting read no `2203` baseline and had no typed way back to `2203=0` (trial N3): the baseline is read
+  before the write and kept in the result; writing the recorded baseline back (including 0) is admitted only as an
+  explicit restore of that recorded value, with the same single write and readback. Correction recorded: the prompt's
+  "refusing 0" applies to a new node setting, not to restoring a measured baseline.
+- F-M5 the DIP attestation could only say "all OFF" while N1 runs with the DIP at node 1: the attested DIP state is a
+  value (0 = all OFF, 1..31) kept in the context and printed in the result.
+- F-M6 and O-L5 the `Tf` backup had no compare path and could be lost: the backup values are printed before the
+  `2300` download, a backup whose restore may have taken effect is not replaced without an explicit operator flag,
+  and a read-only compare route prints the changed fields and the typed re-apply plan (re-apply stays explicit
+  typed writes); trial-number reuse documented.
+- O-L2 RPDO outcome Doxygen, O-L6 the console save counter counting refused commands, O-L7 the bitrate selection
+  reported before the reopen, F-L4 the "actual reservation" comment, F-L5 the console text for `0006` (generic
+  CiA 402 meaning: disable, not a stop; drive reaction unmeasured), F-L1 guide wording ("the TPDO1 order extended
+  by"), F-L8 `compareBackup` checks the node.
+
+Backlog (not fixed, recorded in `docs/backlog.md`): F-L2 RPDO configuration without a released drive and the unknown
+event-timer reaction (Q17), F-L3 live identifiers and RPDO3/RPDO4 identifier reuse in one session, F-L6 a nonzero
+`2300` before value is record-only, F-L7 persistence counters keyed by node address in RAM, F-L9 console confirmation
+slots and `confirm requested`.
+
+### Fix round checks
+
+Focused: the touched host tests through `python scripts/verify.py --mode quick`; final: `python scripts/verify.py
+--mode full`, `python test/package_test.py`, `python scripts/check_repository.py`, `python scripts/s2_bench_test.py`
+when the runner changes, strict Doxygen outside `.build`, `python scripts/check_firmware.py --target all` (memory
+`idf-gate-environment`, build dir `.build\p61-fw`), `python scripts/check_promptset.py`, `git diff --check`; logs in
+the loop's `p61/logs`. CI on the final pushed commit.
+
+### Fix round slice f1 (2026-11-30)
+
+`adf31049` (O-M1, F-M1, F-M2, F-M3/O-L3, O-L1/O-L4, O-L2, F-L4) and `f989544c` (F-M4, F-M5; console
+`dip=RECORD:STATE` and `node-setting restore VALUE`). Lead-accepted choices: the restore baseline lives in the
+example helper's RAM from the last released new setting, so a restore after a host restart is refused; a restore must
+use the same bus with the drive at the baseline's node or the requested node; the F-M2 overflow is unreachable in the
+helper at the default capacities and is tested in the library. Checks: full verify 181 of 182 (only
+`planning_validator_contract`, held maxon files, main checkout only), package, strict Doxygen, documentation,
+`check_repository.py`, `check_promptset.py`, firmware gate; each new regression fails without its fix except the
+length-mismatch and the two SDK-failure cases (coverage only).
