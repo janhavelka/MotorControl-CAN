@@ -542,7 +542,8 @@ bool rpdoDeclared(const RpdoInterfaceIdentifiers& ids, uint32_t id) {
             return true;
     return false;
 }
-// Writes in the measured TPDO1 order; reads of every written value.
+// Writes in the measured TPDO1 order extended by the new identifier in the disabling write and the type and
+// event-timer writes while disabled (F-L1); reads of every written value.
 RpdoItem rpdoItem(const RpdoConfigurationContext& c) {
     const RpdoConfigurationRequest& r = c.request;
     const uint16_t comm = rpdoCommunication(r), map = rpdoMapping(r);

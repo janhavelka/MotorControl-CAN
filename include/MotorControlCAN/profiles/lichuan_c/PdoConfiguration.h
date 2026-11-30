@@ -335,8 +335,9 @@ struct RpdoConfigurationRequest {
     uint16_t eventTimer = 0;
 };
 /** Caller-owned RPDO sequence on the PDO configuration engine. Steps 1..W are the downloads in the measured
- * TPDO1 order (W = 6 + count): 14xx:01 = 0x80000000 | cobId (disable), 16xx:00 = 0, 16xx:01..count, 16xx:00 =
- * count, 14xx:02, 14xx:05, 14xx:01 = cobId (enable). Steps W+1..W+R (R = 4 + count) read back 14xx:01, 14xx:02,
+ * TPDO1 order extended by writes it did not include (W = 6 + count): 14xx:01 = 0x80000000 | cobId (disable,
+ * with the new identifier, where TPDO1 disabled its original one), 16xx:00 = 0, 16xx:01..count, 16xx:00 =
+ * count, 14xx:02 and 14xx:05 (not in the TPDO1 measurement), 14xx:01 = cobId (enable). Steps W+1..W+R (R = 4 + count) read back 14xx:01, 14xx:02,
  * 14xx:05, 16xx:00 and 16xx:01..count, each compared with the written value. Nothing is saved; a failed step
  * never rolls back or replays. All public fields are read-only between calls.
  */

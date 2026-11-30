@@ -966,8 +966,10 @@ in one of the CiA 301 RPDO function ranges, 0x201..0x27F, 0x301..0x37F, 0x401..0
 SYNC, EMCY, TIME, TPDO, SDO or heartbeat identifier is refused. It must also differ from every identifier the
 caller declares in use: each node's SDO, EMCY and heartbeat, NMT, SYNC and the other PDOs. A declared list longer
 than `RPDO_DECLARED_PDO_IDS` is refused as an argument error, never cut. The writes follow the measured TPDO1
-order: disable the COB-ID, clear
-sub0, write the entry, write sub0, the type, the event timer, enable. Every written value is read back; a mismatch
+order (disable the COB-ID, clear sub0, write the entry, write sub0, enable), extended by writes the TPDO1
+measurement did not include: the disabling write already carries the new identifier with bit 31 set (the TPDO1
+step disabled the original identifier), and the transmission type (14xx:02) and event timer (14xx:05) are written
+while the RPDO is disabled, before the enable. Every written value is read back; a mismatch
 fails the sequence. Nothing is saved, and a lost reply stays uncertain and is never resent.
 
 `prepareRpdoControlword` builds the one frame (the stored COB-ID, length 2, the word little-endian) only from a

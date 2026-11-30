@@ -32,6 +32,9 @@
   host interface fact; it is published only after a recovery restarted the controller at it (O-L7).
 - **Changed (examples):** the `rpdo` console text says that `0006` by its generic CiA 402 meaning disables and
   is not a stop, and that the drive's reaction is unmeasured (F-L5).
+- **Documentation:** the RPDO configuration order is described as the measured TPDO1 order extended by the
+  new identifier in the disabling write and the transmission-type and event-timer writes while disabled
+  (F-L1); backlog S24 to S28 record F-L2, F-L3, F-L6, F-L7 and F-L9.
 
 ### Fix round slice f1 (prompt 61, stage (c), 2026-11-30)
 
