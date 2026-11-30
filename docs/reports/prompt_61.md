@@ -188,3 +188,20 @@ helper at the default capacities and is tested in the library. Checks: full veri
 `planning_validator_contract`, held maxon files, main checkout only), package, strict Doxygen, documentation,
 `check_repository.py`, `check_promptset.py`, firmware gate; each new regression fails without its fix except the
 length-mismatch and the two SDK-failure cases (coverage only).
+
+### Fix round slice f2 (2026-11-30)
+
+`4fa87c5c` (console: F-H1 factory restore refused unless `2100` reports released, O-L6 only admitted saves counted,
+O-L7 bitrate reported from `TwaiAdapter::startedEpoch` after the reopen, F-L5 `0006` text), `eda0ebcf` (bench: `Tf`
+refuses `PREREQUISITE released`, prints the backup values and holds up to 2 s before the `2300` download, a backup
+whose restore may have taken effect is replaced only with `--replace-backup`, read-only compare route `Tc`, F-L8
+route check in `compareBackup`, the runner refuses to record a `Tf` without the complete backup print; route protocol
+stays 16), `5fdf7b82` (F-L1 wording, backlog S24 to S28). The print hold can make `prepareFactoryRestore` refuse a
+stale prerequisite before TX, which fails safe. Checks: full verify 181 of 182 (only `planning_validator_contract`,
+held maxon files), `bench_probe_cli` timed out once in quick verify under load and passes alone and in the full run,
+package, strict Doxygen, `check_repository.py`, `s2_bench_test.py` (75), `check_promptset.py`, firmware gate; each
+behaviour regression fails without its fix. CI on the pushed head is recorded in the handoff and stage (d).
+
+Stage (c) is complete; stage (d) remains: final checks on the pushed head, PROGRESS row, coverage and roadmap, the
+trial dispositions (S0 unattended if run; every other trial deferred to the owner), `sizeof(TwaiAdapter)` and console
+RAM to prompt 76, and the prompt's state.
