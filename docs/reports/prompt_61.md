@@ -1,6 +1,6 @@
 # Prompt 61 report: node setting, bitrate procedure, command-PDO maps and save trials
 
-State: In progress; stages (a) and (b) complete, stage (c) review next. Run by the unattended Claude loop of 2026-11-23
+State: Partial (2026-11-30). Software scope delivered and checked; every bench trial deferred (see Remaining). Run by the unattended Claude loop of 2026-11-23
 ([COMMON "Owner absence", Schedule](../prompts/COMMON.md#owner-absence-20-november-to-about-4-december-2026)).
 
 ## Starting point
@@ -202,6 +202,50 @@ held maxon files), `bench_probe_cli` timed out once in quick verify under load a
 package, strict Doxygen, `check_repository.py`, `s2_bench_test.py` (75), `check_promptset.py`, firmware gate; each
 behaviour regression fails without its fix. CI on the pushed head is recorded in the handoff and stage (d).
 
-Stage (c) is complete; stage (d) remains: final checks on the pushed head, PROGRESS row, coverage and roadmap, the
-trial dispositions (S0 unattended if run; every other trial deferred to the owner), `sizeof(TwaiAdapter)` and console
-RAM to prompt 76, and the prompt's state.
+## Stage (d) acceptance (2026-11-30)
+
+The final code is `5fdf7b82`; `1c7434f0` and later commits change only reports, PROGRESS and documents.
+
+Checks:
+
+- On `1c7434f0` in the main checkout: `verify.py --mode full` (configure, C++11 gcc build, registration, 181 of 182
+  tests; the only failure is `planning_validator_contract`, `361 != 338`, which counts the untracked maxon EPOS4
+  files held for the owner and fails only in this checkout; the verifier stops at that step), then the later steps
+  separately: `test/package_test.py`, strict `doxygen Doxyfile` (0 warnings) and `test/documentation_test.py`;
+  `check_firmware.py --target all` (every firmware, storage-size and isolated-component gate, `.build\p61-fw`);
+  `check_promptset.py`, `check_repository.py`, `git diff --check`.
+- CI `verify.yml` run 46417259802 succeeded on `1c7434f0` in every job, including `planning_validator_contract`
+  (earlier: 46403603055 on `73f4e103`, the b1 to b5 runs in the stage (b) table).
+
+Acceptance against "Verify and exit":
+
+| Item | Evidence |
+| --- | --- |
+| Save: ACK, abort, lost reply, boot-up during a save, no retry, never `2300=0` | `persistence_test` (`commandsAndKnowledge`, `lostReplyDoesNotBecomeSuccess`, `realOwnerLostReplyAndReset`); `probe_commissioning_app_test` (`lostSaveReplyCannotBeReplayed`, `bootAfterPossibleSavePreservesNativeFailure`, `consoleSaveFailuresAreNotRepeated`); `bench_route_test` `testSave` (`2300` read before and after, one write) |
+| Optional save cap set and clear | `bench_route_test` `testSave` (`RouteCaps::persistencePerNode`); `probe_commissioning_app_test` `consoleSaveFailuresAreNotRepeated` (the per-node console cap; refused commands are not counted); `persistence_test` `optionalGuards`; `s2_bench_test.py` `test_save_line_requires_persistent_and_reads_its_record` |
+| Factory-restore backup guard set (refused before TX without a backup record) and clear (admitted explicitly) | `persistence_test` `optionalGuards`; `probe_commissioning_app_test` `restoreBackupGuard`; `bench_route_test` `testRestore` (`Tf`: released prerequisite, backup printed before the download, `--replace-backup`); `s2_bench_test.py` `test_restore_line_requires_persistent_and_backup_guard`, `test_restore_backup_flag_compare_route_and_lines`, `test_restore_without_printed_backup_is_not_recorded` |
+| A backup record lists its unknown fields and is never complete; comparison and typed re-apply | `configuration_restore_test` `backupRecordAndCompare` (`compareBackup`, `prepareBackupReapply`); the read-only compare route `Tc` in `bench_route_test` and `s2_bench_test.py` |
+| Node-setting refusals; one write with readback; two-slot confirmation; baseline restore | `node_setting_test` (`refusals`, `writeReadbackAndConfirmation`, `lostReplyAndNeitherCandidate`, `baselineDipAndRestore`); `probe_commissioning_app_test` `consoleNodeSetting` |
+| Bitrate: DIP procedure documented, host reopen, 50 kbit/s refused | Commissioning guide (b3, b6); `twai_adapter_test` `recoveryReopensAtTheSelectedBitrate`; `firmware_probe_test` `bitrateFactsFollowTheReopen`; `probe_console_test` `bitrateReopen` |
+| RPDO allowlist and collision refusals; TPDO1 write order with full readback | `pdo_configuration_test` `rpdoAllowlistAndCollisions`, `rpdoSequenceReadbackAndFailures`; `probe_commissioning_app_test` `consoleRpdo` |
+| One-shot host RPDO send, refused without a confirmed controlword-only map, after boot-up and outside the RPDO ranges | `twai_adapter_test` (`rpdoOneShotFrame`, `rpdoAdmitsOnlyRpdoIdentifiersAndCancels`, `rpdoHeldFrameKeepsCutoffEpochAndPriority`); `probe_commissioning_app_test` `rpdoSendAfterBootupIsRefused`, `consoleRpdo` |
+| Native, firmware, stack and documentation gates; CI on the final commit | Above |
+| Trials S0 to S3, S5, N0 to N3, B1, R1, R2 with raw evidence | NOT RUN (Remaining) |
+| Commissioning, persistence and CANopen services guides, CLI contract, coverage, backlog (D09, Q13, Q15-Q17, M09), CHANGELOG, Doxygen | b6 and the stage (c) fix rounds f1 and f2; coverage rows for save, restore, backup, node setting, bitrate reopen and RPDO |
+| A stronger reviewer challenges the save, node-change and RPDO allowlist rules | Stage (c), Fable (high) and Opus (xhigh); every finding has a disposition above |
+
+## Remaining
+
+- S0 (reads of `2203` and `2300` and a passive watch) changes nothing persistent or communication-related, so COMMON's
+  owner-absence rules allow it unattended. It was not run in this host-only prompt. Prompt 66 (hardware
+  qualification, item 3, "pending trials from prompts 59, 61 and 62") owns it.
+- Deferred to the owner (rows already in the README "Deferred to owner return" table): S1 to S3 ("39, 57, 61", the
+  save, power cycle and read back); S5 ("Prompt 61", the factory-restore decision); N0 to N3 ("38, 61", DIP and
+  `2203` activation); B1 ("Prompt 61", SW6/7 and a power cycle); R1 and R2 ("51, 54, 61", RPDO map and the `000B`
+  trial with the event-timer watch).
+- Device unknowns stay open, with no device evidence added: Q13, Q15 (what a save stores, completion, reboot,
+  endurance), Q16 (DIP precedence and `2203` activation) and Q17 (RPDO reaction and event-timer behavior).
+- `node-setting confirm requested` needs a host route switch and stays refused (backlog F-L9).
+- Backlog: S24 to S28 and the stage (c) items F-L2, F-L3, F-L6, F-L7 and F-L9.
+- RAM: `sizeof(TwaiAdapter)` grew from 616 to 680 bytes (host build); the console additions are host estimates.
+  Prompt 76 measures storage placement.
