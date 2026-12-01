@@ -86,29 +86,41 @@ def bodies(text, qualified=False):
     return found
 
 
+@lru_cache(maxsize=128)
+def _source_call_graph(text):
+    """Analyze exact file contents so a changed declaration or call always gets rescanned."""
+    graph = defaultdict(set)
+    assertions = set()
+    for name, body in bodies(text):
+        graph[name].update(set(CALL.findall(body)) - NON_CALLS)
+        # Existing action tests deliberately invoke each named scenario
+        # through this simple diagnostic macro. Only its real invocations
+        # in a reachable function count, not the macro definition.
+        graph[name].update(re.findall(r"\bRUN\(\s*(\w+)\s*\)", body))
+        if re.search(r"\b(?:CHECK|assert|REQUIRE|EXPECT_[A-Z_]+)\s*\(", body):
+            assertions.add(name)
+        elif re.search(r"\breturn\s+[1-9][0-9]*\s*;", body) and "if" in body:
+            assertions.add(name)  # Installed consumer exits nonzero on failure.
+        elif re.search(r"\breturn\b[\s\S]*?\?\s*0\s*:\s*1\s*;", body):
+            assertions.add(name)
+    # Constant-expression tests execute at compile time. Follow the actual
+    # initialized value into a static assertion instead of accepting a
+    # commented function name or an unused namespace-scope expression.
+    code = code_only(text)
+    for variable, expression in re.findall(r"\bconstexpr\s+[^;=]+?\b(\w+)\s*=\s*([^;]+);", code):
+        if re.search(r"\bstatic_assert\s*\([^;]*\b" + re.escape(variable) + r"\b", code):
+            graph["main"].update(CALL.findall(expression))
+    return graph, assertions
+
+
 def call_graph(texts):
     graph = defaultdict(set)
     assertions = set()
     for text in texts:
-        for name, body in bodies(text):
-            graph[name].update(set(CALL.findall(body)) - NON_CALLS)
-            # Existing action tests deliberately invoke each named scenario
-            # through this simple diagnostic macro. Only its real invocations
-            # in a reachable function count, not the macro definition.
-            graph[name].update(re.findall(r"\bRUN\(\s*(\w+)\s*\)", body))
-            if re.search(r"\b(?:CHECK|assert|REQUIRE|EXPECT_[A-Z_]+)\s*\(", body):
-                assertions.add(name)
-            elif re.search(r"\breturn\s+[1-9][0-9]*\s*;", body) and "if" in body:
-                assertions.add(name)  # Installed consumer exits nonzero on failure.
-            elif re.search(r"\breturn\b[\s\S]*?\?\s*0\s*:\s*1\s*;", body):
-                assertions.add(name)
-        # Constant-expression tests execute at compile time. Follow the actual
-        # initialized value into a static assertion instead of accepting a
-        # commented function name or an unused namespace-scope expression.
-        code = code_only(text)
-        for variable, expression in re.findall(r"\bconstexpr\s+[^;=]+?\b(\w+)\s*=\s*([^;]+);", code):
-            if re.search(r"\bstatic_assert\s*\([^;]*\b" + re.escape(variable) + r"\b", code):
-                graph["main"].update(CALL.findall(expression))
+        source_graph, source_assertions = _source_call_graph(text)
+        for name, calls in source_graph.items():
+            graph[name].update(calls)
+        assertions.update(source_assertions)
     return graph, assertions
 
 

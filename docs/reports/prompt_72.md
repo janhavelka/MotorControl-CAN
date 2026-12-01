@@ -29,6 +29,8 @@ FF05 and boot-up when both arrive between application polls, stop selection afte
 fifteen, and uncertainty after a lost release reply. The lead integrated the changes and
 checked the combined suite. All five capacity configurations acquired each axis's own `2201`.
 The transcript fixture signed its simulated host commands with the bench CRC encoder.
+The operation-ledger mutation suite took 141 seconds locally and exceeded CTest's 90-second
+limit. Caching the call graph by exact source contents brought all 47 cases down to 24 seconds.
 
 Host regressions cover pulse limits, evidence age and invalidation, motion changes, a queued
 fifteen withdrawn before handoff, controller handoff, confirmed transmission and reply loss.
