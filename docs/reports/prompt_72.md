@@ -20,7 +20,15 @@ have independent outcomes. The session gives up on stale or superseded evidence.
 | EN86/ZH86 pp11-13, 16-19 and the original LC_StepDriverCAN V1.1 EDS | `2201` is a U16 subdivision. Page 11 gives 0..65535 and p18 gives 400..51200. The profile uses the shared supported range. The EDS declares `6040` U16, `606C` I32, `2500` U16, `6081` U32 and `60FF` I32. The mode table on p13 instead labels the velocity target unsigned. Word fifteen in mode 3 can start the motor. No manual establishes the ceiling, the fault-state signature, a 100 ms recovery window or a release from an unmeasured row. |
 | [November 13 bench report](2026-11-13_enable_fault_state.md) and [source audit](2026-11-13_enable_pull_sources.md) | Two CL86-C specimens, fingerprint `00040192/000C/0020`. At subdivision 51200 one was clean at 2.56 MHz and faulted at 2.73 MHz. The nominal command rate is inferred from rpm and subdivision. The 2.5 MHz margin is project policy. Trial 5991 supplies the switched-on release row. A position-counter step at seven supplies no fault signature. |
 
-## Verification and hardware
+## Review and verification
+
+Three GPT-6 workers covered pulse admission and its native fixtures, application admission
+and console tests, and independent review of the word-seven guard. The precise worker variants
+and reasoning settings were unavailable at handoff. The reviewer challenged the ordering of
+FF05 and boot-up when both arrive between application polls, stop selection after an unsent
+fifteen, and uncertainty after a lost release reply. The lead integrated the changes and
+checked the combined suite. All five capacity configurations acquired each axis's own `2201`.
+The transcript fixture signed its simulated host commands with the bench CRC encoder.
 
 Host regressions cover pulse limits, evidence age and invalidation, motion changes, a queued
 fifteen withdrawn before handoff, controller handoff, confirmed transmission and reply loss.
