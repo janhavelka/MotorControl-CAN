@@ -45,6 +45,8 @@ targets. The pinned ESP32-S2/S3 cooperative port is built by the firmware
 gates; arbitrary SDK/ISR/multithreaded entry remains unsupported. A controller must not
 call its native callbacks independently of the application receive owner.
 
+Use the [bus package](../../packaging/bus/README.md) for version-matched source archives and installed targets.
+
 ## Build in a full checkout
 
 Use CMake 3.19+, a C99/C++11 toolchain and Ninja. No SDK, Python, network or

@@ -171,8 +171,9 @@ real controller I/O and physical qualification remain application work.
 ## Optional CANopenNode application adapter
 
 The separate [CANopenNode application adapter](https://github.com/janhavelka/MotorControl-CAN/blob/main/adapters/canopennode/README.md)
-can be built explicitly in a full checkout. Its selected stack/port is omitted
-from the exported/installed core. `<MotorControlCAN/canopen/SdoTransfer.h>`
+is available in the optional `MotorControl-CAN-Bus` archive together with the owner,
+axis binding and TWAI driver. Follow the [bus package guide](https://github.com/janhavelka/MotorControl-CAN/blob/main/packaging/bus/README.md) for native,
+ESP-IDF and PlatformIO installations. `<MotorControlCAN/canopen/SdoTransfer.h>`
 contains portable service values without either dependency. Native fake-node
 tests do not establish an SDK/controller port or firmware build.
 

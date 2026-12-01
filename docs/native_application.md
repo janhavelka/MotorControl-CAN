@@ -11,8 +11,9 @@ creates qualification, receives CAN or duplicates a native operation state machi
 ## Using the common axis session
 
 Include `<MotorControlCAN/AxisSession.h>` in machine code. In the application's
-Lichuan integration, link the source target `MotorControlCAN::CanBusOwner`
-with `MOTORCONTROLCAN_BUILD_CANOPENNODE=ON`. Include `LichuanAxisProfile.h`.
+Lichuan integration, select `CanBusOwner` with `find_package(MotorControlCANBus CONFIG REQUIRED COMPONENTS CanBusOwner)`,
+link `MotorControlCAN::CanBusOwner` and include `LichuanAxisProfile.h`. The
+[bus package guide](../packaging/bus/README.md) covers source installation and capacity.
 Open a `MotorControlCANOwner::LichuanAxisSession` on the current binding and the application's sole owner.
 Keep that native session, its selected evidence, the profile and any read
 storage stationary. Route every operation on the axis through the same session while a read or command is live. The native session's `preflight` remains the callback

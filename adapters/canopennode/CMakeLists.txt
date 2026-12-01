@@ -5,7 +5,9 @@ if(NOT TARGET canopennode_sdo)
         message(FATAL_ERROR "Set MOTORCONTROLCAN_CANOPENNODE_DIR to the documented CANopenNode source pin")
     endif()
     # Reuse the retained provenance inventory rather than maintaining a second pin/hash list.
-    set(pin_manifest "${CMAKE_CURRENT_SOURCE_DIR}/../../experiments/canopen_service_fit/UPSTREAM.json")
+    if(NOT DEFINED pin_manifest)
+        set(pin_manifest "${CMAKE_CURRENT_SOURCE_DIR}/../../experiments/canopen_service_fit/UPSTREAM.json")
+    endif()
     get_filename_component(pin_manifest "${pin_manifest}" REALPATH)
     file(READ "${pin_manifest}" pin)
     string(JSON revision GET "${pin}" revision)
@@ -32,7 +34,9 @@ if(NOT TARGET canopennode_sdo)
         "${MOTORCONTROLCAN_CANOPENNODE_DIR}/301/CO_ODinterface.c"
         "${MOTORCONTROLCAN_CANOPENNODE_DIR}/301/CO_fifo.c")
     target_include_directories(canopennode_sdo PUBLIC
-        "${MOTORCONTROLCAN_CANOPENNODE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}")
+        "$<BUILD_INTERFACE:${MOTORCONTROLCAN_CANOPENNODE_DIR}>" "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>"
+        "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/MotorControlCANBus/stack>"
+        "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/MotorControlCANBus/canopennode>")
     set_target_properties(canopennode_sdo PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
 endif()
 # Keep the port symbols with the C engine archive so ordinary static link order resolves them.
@@ -41,7 +45,9 @@ set_target_properties(canopennode_sdo PROPERTIES
     CXX_STANDARD 11 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS OFF)
 add_library(MotorControlCANCanopenNode STATIC SdoClient.cpp Network.cpp Nmt.cpp Pdo.cpp)
 add_library(MotorControlCAN::CanopenNode ALIAS MotorControlCANCanopenNode)
-target_include_directories(MotorControlCANCanopenNode PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_include_directories(MotorControlCANCanopenNode PUBLIC
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>"
+    "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/MotorControlCANBus/canopennode>")
 # One capacity set for the whole application (Capacity.h). PUBLIC, so the owner, the TWAI adapter,
 # the examples and every consumer compile with the same values; never set them on one target.
 set(MOTORCONTROLCAN_SDO_CHANNELS "2" CACHE STRING "SDO channels (axis routes) on one CAN interface")

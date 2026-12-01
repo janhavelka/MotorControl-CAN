@@ -20,6 +20,8 @@ import time
 from urllib.parse import unquote, urlsplit
 import zipfile
 
+from bus_package import check_bus
+
 ROOT = Path(__file__).resolve().parents[1]
 HEADERS = {"MotorControlCAN/Capabilities.h", "MotorControlCAN/Native.h", "MotorControlCAN/profiles/lichuan_c/Communication.h", "MotorControlCAN/Discovery.h", "MotorControlCAN/Status.h", "MotorControlCAN/AxisSession.h", "MotorControlCAN/Axis.h", "MotorControlCAN/Units.h", "MotorControlCAN/Endpoint.h",
            "MotorControlCAN/ActionOperation.h", "MotorControlCAN/MoveOperation.h", "MotorControlCAN/VelocityOperation.h", "MotorControlCAN/HomeOperation.h", "MotorControlCAN/profiles/lichuan_c/Actions.h",
@@ -65,7 +67,7 @@ def check_package(args, work, summary):
     ninja = shutil.which("ninja")
     require(ninja, "Ninja is required for the package consumer check")
     env = os.environ.copy()
-    for name in ("CPATH", "CPLUS_INCLUDE_PATH", "CMAKE_PREFIX_PATH", "CMAKE_TOOLCHAIN_FILE",
+    for name in ("CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "CMAKE_PREFIX_PATH", "CMAKE_TOOLCHAIN_FILE",
                  "CMAKE_PROJECT_TOP_LEVEL_INCLUDES", "PYTHONPATH", "IDF_PATH"):
         env.pop(name, None)
     # Keep only compiler/runtime tool directories; CMake also disables Python lookup.
@@ -230,11 +232,10 @@ def check_package(args, work, summary):
     module_exe = module_build / ("fieldcore_consumer.exe" if os.name == "nt" else "fieldcore_consumer")
     run(str(module_exe))
 
-    # Copy only the application/adapter fixture and its pinned stack. Portable
-    # headers/library must come from the relocated install, never the checkout.
+    bus = check_bus(run, base, work, relocated, version, strict, check_archive_links)
+    # Copy only application front ends. Every library comes from a relocated install.
     probe = work / "native probe consumer"
     copied = {
-        "owner": ("adapters/owner", ["LichuanAxisSession.h", "LichuanAxisSession.cpp", "LichuanAxisProfile.h", "LichuanAxisProfile.cpp", "CanBusTypes.h", "CanBusOwner.h", "CanBusOwner.cpp", "CanBusDiagnostics.cpp", "OwnerCounters.h"]),
         "common": ("examples/common", ["AxisSession.h", "ProbeApp.h", "ProbeApp.cpp", "ProbeAppLocal.cpp", "ProbeConsole.h", "ProbeConsole.cpp", "ProbeSync.h", "ProbeSync.cpp", "GroupStop.h", "GroupStop.cpp", "WiredStopOutput.h", "WiredStopOutput.cpp", "ProbeConsoleMotion.cpp", "ProbeConsoleRecords.cpp", "RecordStore.h", "RecordStore.cpp", "ProbeConsoleText.h", "ProbeMotion.h", "ProbeMotion.cpp", "SelectedAxis.h", "MotionIntent.h", "MotionIntent.cpp", "ProbeDevice.h", "ProbeDevice.cpp", "ProbeSettings.h", "ProbeSettings.cpp", "ProbeCommissioning.h", "ProbeCommissioning.cpp", "ProbePlatform.h", "ProbePlatform.cpp",
                     "DeviceEvidence.h", "DeviceEvidence.cpp", "DiscoveryScan.h", "DiscoveryScan.cpp",
                     "ConfigurationRestore.h", "ConfigurationRestore.cpp"]),
@@ -248,29 +249,18 @@ def check_package(args, work, summary):
         "reads": ("examples/reads_preview", ["main.cpp"]),
         "pdo": ("examples/pdo_configuration_preview", ["main.cpp"]),
         "action": ("examples/action_preview", ["main.cpp"]),
-        "adapter": ("adapters/canopennode", ["Capacity.h", "SdoClient.h", "SdoClient.cpp", "NetworkState.h", "Network.cpp",
-                     "Nmt.h", "Nmt.cpp", "PdoState.h", "Pdo.cpp", "CO_driver_target.h", "Driver.cpp"]),
     }
     for destination, (relative, names) in copied.items():
         (probe / destination).mkdir(parents=True)
         for name in names:
             shutil.copyfile(ROOT / relative / name, probe / destination / name)
-    shutil.copytree(ROOT / "experiments/canopen_service_fit/vendor/CANopenNode", probe / "stack")
     (probe / "CMakeLists.txt").write_text('''cmake_minimum_required(VERSION 3.19)
-project(IsolatedProbe LANGUAGES C CXX)
+project(IsolatedProbe LANGUAGES CXX)
 find_package(MotorControlCAN CONFIG REQUIRED)
-add_library(stack STATIC stack/301/CO_SDOclient.c stack/301/CO_NMT_Heartbeat.c
-    stack/301/CO_ODinterface.c stack/301/CO_fifo.c adapter/Driver.cpp)
-target_include_directories(stack PUBLIC stack adapter)
-add_library(adapter STATIC adapter/SdoClient.cpp adapter/Network.cpp adapter/Nmt.cpp adapter/Pdo.cpp)
-target_include_directories(adapter PUBLIC adapter)
-target_link_libraries(adapter PUBLIC MotorControlCAN::MotorControlCAN stack)
-add_library(owner STATIC owner/LichuanAxisSession.cpp owner/LichuanAxisProfile.cpp owner/CanBusOwner.cpp owner/CanBusDiagnostics.cpp)
-target_include_directories(owner PUBLIC owner)
-target_link_libraries(owner PUBLIC adapter)
+find_package(MotorControlCANBus CONFIG REQUIRED COMPONENTS CanBusOwner)
 add_library(app STATIC common/ProbeApp.cpp common/ProbeAppLocal.cpp common/ProbeConsole.cpp common/ProbeSync.cpp common/GroupStop.cpp common/WiredStopOutput.cpp common/ProbeConsoleMotion.cpp common/ProbeConsoleRecords.cpp common/RecordStore.cpp common/ProbeMotion.cpp common/MotionIntent.cpp common/ProbeDevice.cpp common/ProbeSettings.cpp common/ProbeCommissioning.cpp common/ProbePlatform.cpp common/DeviceEvidence.cpp common/DiscoveryScan.cpp common/ConfigurationRestore.cpp)
 target_include_directories(app PUBLIC common)
-target_link_libraries(app PUBLIC owner)
+target_link_libraries(app PUBLIC MotorControlCAN::CanBusOwner)
 add_executable(native_probe native/main.cpp native/FakeTransport.cpp)
 target_link_libraries(native_probe PRIVATE app)
 add_executable(device_evidence evidence/main.cpp native/FakeTransport.cpp)
@@ -302,7 +292,7 @@ add_library(probe_headers OBJECT "${CMAKE_CURRENT_BINARY_DIR}/app_header.cpp"
     "${CMAKE_CURRENT_BINARY_DIR}/platform_header.cpp" "${CMAKE_CURRENT_BINARY_DIR}/console_header.cpp"
     "${CMAKE_CURRENT_BINARY_DIR}/motion_header.cpp" "${CMAKE_CURRENT_BINARY_DIR}/intent_header.cpp")
 target_link_libraries(probe_headers PRIVATE app)
-foreach(target stack adapter owner app native_probe device_evidence discovery_preview units_preview position_preview angle_preview velocity_preview reads_preview
+foreach(target app native_probe device_evidence discovery_preview units_preview position_preview angle_preview velocity_preview reads_preview
         pdo_configuration_preview action_preview probe_headers)
     set_target_properties(${target} PROPERTIES CXX_STANDARD 11 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS OFF)
     if(MSVC)
@@ -328,7 +318,7 @@ set_tests_properties(native_probe device_evidence discovery_preview units_previe
     pdo_configuration_preview action_preview PROPERTIES TIMEOUT 10)
 ''', encoding="utf-8")
     probe_build = work / "native probe build"
-    run(*base, "-S", str(probe), "-B", str(probe_build), "-DCMAKE_PREFIX_PATH=" + str(relocated))
+    run(*base, "-S", str(probe), "-B", str(probe_build), "-DCMAKE_PREFIX_PATH=" + str(relocated) + ";" + str(bus))
     run(cmake, "--build", str(probe_build))
     run(str(Path(cmake).with_name("ctest.exe" if os.name == "nt" else "ctest")),
         "--test-dir", str(probe_build), "--output-on-failure", "--no-tests=error")
@@ -364,7 +354,7 @@ set_tests_properties(native_probe device_evidence discovery_preview units_previe
     run(cmake, "--build", str(work / "idf build"))
     print("PASS: exported source/Markdown links, README workflow, independent headers, "
           "C++11/C++17/no-RTTI, relocated install, "
-          "isolated native applications, missing dependency, IDF CMake boundary")
+          "bus component installs, isolated native applications, capacity mismatch, missing dependency, IDF CMake boundary")
 
 
 def main():

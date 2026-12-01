@@ -1,0 +1,8 @@
+MotorControl-CAN-Bus
+
+The MotorControl-CAN adapters and build files are distributed under the MIT
+license in LICENSE. The CANopenNode subset in stack/ is distributed under the
+Apache License, Version 2.0, reproduced in stack/LICENSE (LICENSE-CANopenNode
+in a binary installation). Original authorship and license headers are retained
+in the upstream files. UPSTREAM.json records their repository, revision, hashes
+and provenance. The upstream revision contains no separate NOTICE file.

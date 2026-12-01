@@ -1,5 +1,5 @@
 if(NOT TARGET MotorControlCAN::CanBusOwner)
-    message(FATAL_ERROR "The shared application requires the optional application owner")
+    find_package(MotorControlCANBus CONFIG REQUIRED COMPONENTS CanBusOwner)
 endif()
 # Application/platform code is optional and never installed with the portable core.
 add_library(MotorControlCANProbeApp STATIC ProbeApp.cpp ProbeAppLocal.cpp ProbeConsole.cpp ProbeSync.cpp ProbeConsoleMotion.cpp ProbeConsoleRecords.cpp RecordStore.cpp ProbeMotion.cpp MotionIntent.cpp ProbeDevice.cpp ProbeSettings.cpp ProbeCommissioning.cpp ProbePlatform.cpp

@@ -16,7 +16,7 @@ measurements, diagnostic fixes and the exact remaining motion/fixture gates.
 
 | Topic | Maintained guide |
 | --- | --- |
-| Native use and example application | [Package use](getting_started.md), [shared application](native_application.md) |
+| Native use and example application | [Core installation](getting_started.md), [bus and axis package](../packaging/bus/README.md), [shared application](native_application.md) |
 | Exact intent and references | [Units/status](units_status.md), [axis contract](axis_contract.md), [speed and ramp units](speed_units.md) |
 | Typed native observations | [Reads](reads.md), [driver settings](driver_settings.md), [I/O](io_settings.md), [tuning](tuning.md) |
 | Explicit actions | [Drive state/enable](drive_actions.md), [stop](stop_actions.md), [fault/counter clear](fault_reference_actions.md) |

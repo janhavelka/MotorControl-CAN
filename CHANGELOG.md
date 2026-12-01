@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Optional bus package (prompt 65)
+
+- Added a separately installable, version-matched source package for CANopenNode,
+  the CAN owner, the Lichuan axis binding and TWAI. Native CMake consumers select
+  components. ESP-IDF and PlatformIO consumers can use the same sources and
+  capacity settings without the example application.
+
 ### Common axis interface (prompt 64)
 
 - Added a portable per-axis interface for enable, release, mode selection,

@@ -1,0 +1,20 @@
+{
+  "name": "MotorControl-CAN-Bus",
+  "version": "0.1.0",
+  "description": "CANopenNode services, bounded CAN bus owner, Lichuan axis binding and ESP-IDF TWAI transport for MotorControl-CAN.",
+  "license": "MIT AND Apache-2.0",
+  "frameworks": ["arduino"],
+  "platforms": ["espressif32"],
+  "dependencies": {"MotorControl-CAN": "0.1.0"},
+  "headers": ["CanBusOwner.h", "LichuanAxisProfile.h", "IdfTwaiDriver.h"],
+  "build": {
+    "srcDir": ".",
+    "includeDir": "owner",
+    "flags": ["-Icanopennode", "-Iowner", "-Itwai", "-Istack"],
+    "srcFilter": [
+      "-<*>", "+<canopennode/*.cpp>", "+<owner/*.cpp>", "+<twai/*.cpp>",
+      "+<stack/301/CO_SDOclient.c>", "+<stack/301/CO_NMT_Heartbeat.c>",
+      "+<stack/301/CO_ODinterface.c>", "+<stack/301/CO_fifo.c>"
+    ]
+  }
+}

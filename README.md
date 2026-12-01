@@ -14,7 +14,7 @@ proprietary CAN and CAN FD need additional implementations.
 | Layer | Available scope | Limit |
 | --- | --- | --- |
 | Installed core | Common typed axis session with static profile selection, exact units, axis/reference conversion, CAN/SDO/PDO values, finite caller-timed SYNC, typed reads/settings, conditional actions, position/angle, finite velocity and gated in-motion changes, homing, discovery and persistence | Per-operation prerequisites and firmware gates apply |
-| Optional application layer | Lichuan session and profile table, one CANopen owner with finite SYNC service, CANopenNode adapter, ESP TWAI adapter, shared CLI and bounded Python runners | Full repository required; not installed with the core |
+| Optional MotorControl-CAN-Bus package | Lichuan axis binding, one CANopen owner with finite SYNC service, pinned CANopenNode adapter and ESP TWAI driver | Requires the matching core version. Board setup, CLI and bench runners live in the examples. |
 | Firmware | S3 Arduino/IDF and S2 IDF build paths | Arduino S2 is blocked by the pinned package; P4 has isolated core/component evidence only |
 | Hardware | Retained S2/two-CL86-C communication and conditional motion trials | Physical motion/stop, failure/load and related-model qualification remain incomplete |
 
@@ -106,6 +106,21 @@ cmake --build .build/consumer
 The prefix above is relative to the consumer source directory. For another
 directory layout, pass the absolute installation prefix. The
 [native package guide](docs/getting_started.md) covers custom/relocated installs.
+
+## Install the bus and axis binding
+
+From the checkout, export a matched pair of source packages:
+
+```text
+python scripts/export_package.py MotorControlCAN-0.1.0.zip
+python scripts/export_package.py --component bus MotorControlCANBus-0.1.0.zip
+```
+
+Another firmware can build directly from these two archives. Use
+`MotorControlCAN::CanBusOwner` for the Lichuan binding and common session,
+or add the TWAI component for ESP firmware.
+The [bus installation guide](https://github.com/janhavelka/MotorControl-CAN/blob/main/packaging/bus/README.md) lists the CMake targets, PlatformIO
+manifest, ESP-IDF dependencies, capacity settings and licence files.
 
 ## Read, move and stop with supplied evidence
 

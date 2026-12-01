@@ -40,6 +40,10 @@ Distinct contracts own distinct facts:
 - [CANopen services](canopen_services.md): one selected engine, wire evidence and adapter limits.
 - [CAN owner](can_owner.md): the single capacity table, scheduling, lifetimes and retirement.
 
+The optional [bus package](../packaging/bus/README.md) exports separate targets for CANopen services,
+the bus owner with the concrete Lichuan session, and TWAI. The portable axis operations
+stay with the core. Firmware components select the SDK driver, and the example owns board setup and scheduling.
+
 The root `MotorControlCAN` target contains the installed common core and the
 Lichuan C profile, always built together. No selected-profile option exists; its
 only options select examples and the optional CANopenNode adapter. A core-only
