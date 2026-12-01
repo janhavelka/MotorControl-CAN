@@ -53,10 +53,8 @@ def check_trial_transcript(path, every=False):
         head, _, body = part.partition(b"\n")
         line = head.decode("ascii")
         fields = line[1:].split(",")
-        meta = {"command": NAMES[line[0]], "node": int(fields[0]), "trial": int(fields[1]), "line": "T" + line,
-                "status": "captured"}
-        if line[0] == "n":
-            meta["line"] = bench.sign_line(meta["line"])
+        meta = {"command": NAMES[line[0]], "node": int(fields[0]), "trial": int(fields[1]),
+                "line": bench.sign_line("T" + line), "status": "captured"}
         report = evidence.replay_bytes(body, meta)
         # A lost reply on node 1, and a move on node 2 whose copied traffic overflowed. Home is refused before
         # any write by design, and one velocity line names 61 rpm without the range probe (the field before the

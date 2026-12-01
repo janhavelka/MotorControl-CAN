@@ -280,36 +280,39 @@ struct Rig {
         CHECK(done);
         return output;
     }
-    void readState(unsigned node) {
-        E::AxisSession& s = axis(node).a;
-        L::ReadContext& into = axis(node).state;
-        const uint32_t operation = s.beginOperation(now + LEAD, now);
-        CHECK(operation);
-        CHECK(L::prepareState(into, current(node), operation, now, now + LEAD, reads(), MoveRig::STATE_MASK));
-        while (into.state == M::ReadState::ACTIVE) {
-            L::PreparedRead work;
-            CHECK(L::nextRead(into, now, work) && work.ready);
-            CHECK(s.admitPrepared(work.transfer, now) == O::BusAdmission::ACCEPTED);
-            const C::SdoCompletion terminal = settled(node); // Advances now: never in one expression.
-            CHECK(L::advanceRead(into, terminal, now));
-        }
-        CHECK(into.state == M::ReadState::SUCCEEDED);
-    }
-    void readIdentity(unsigned node) {
-        static L::ReadContext read;
-        E::AxisSession& s = axis(node).a;
-        const uint32_t operation = s.beginOperation(now + LEAD, now);
-        CHECK(operation);
-        CHECK(L::prepareIdentity(read, current(node), operation, now, now + LEAD, reads()));
+    void completeRead(unsigned node, L::ReadContext& read) {
         while (read.state == M::ReadState::ACTIVE) {
             L::PreparedRead work;
             CHECK(L::nextRead(read, now, work) && work.ready);
-            CHECK(s.admitPrepared(work.transfer, now) == O::BusAdmission::ACCEPTED);
-            const C::SdoCompletion terminal = settled(node);
+            CHECK(axis(node).a.admitPrepared(work.transfer, now) == O::BusAdmission::ACCEPTED);
+            const C::SdoCompletion terminal = settled(node); // Advances now: never in one expression.
             CHECK(L::advanceRead(read, terminal, now));
         }
         CHECK(read.state == M::ReadState::SUCCEEDED);
+    }
+    void readState(unsigned node) {
+        L::ReadContext& into = axis(node).state;
+        const uint32_t operation = axis(node).a.beginOperation(now + LEAD, now);
+        CHECK(operation);
+        CHECK(L::prepareState(into, current(node), operation, now, now + LEAD, reads(), MoveRig::STATE_MASK));
+        completeRead(node, into);
+    }
+    void readIdentity(unsigned node) {
+        static L::ReadContext read;
+        const uint32_t operation = axis(node).a.beginOperation(now + LEAD, now);
+        CHECK(operation);
+        CHECK(L::prepareIdentity(read, current(node), operation, now, now + LEAD, reads()));
+        completeRead(node, read);
         CHECK(L::getIdentity(read, current(node), now, LEAD, axis(node).identity));
+    }
+    void readDriver(unsigned node) {
+        static L::DriverContext driver;
+        E::AxisSession& session = axis(node).a;
+        const uint32_t operation = session.beginOperation(now + LEAD, now);
+        CHECK(operation);
+        CHECK(L::prepareDriverRead(driver, current(node), operation, now, now + LEAD, reads(), L::DriverGroup::DRIVER));
+        completeRead(node, driver.read);
+        CHECK(session.reservation().subdivision.value == drive(node).subdivision);
     }
     // An explicit acknowledged 000F stands in for the enable, as in support/MoveRig.h.
     void writeControl(unsigned node, uint16_t word) {
@@ -699,13 +702,17 @@ void concurrentMovesWithOneHalt() {
     scenario = "concurrent moves, one halt";
     std::unique_ptr<Rig> r(new Rig);
     const unsigned halted = (unsigned(N) + 1) / 2;
-    for (unsigned node = 1; node <= unsigned(N); ++node)
+    for (unsigned node = 1; node <= unsigned(N); ++node) {
         r->drive(node).travelReads = node == halted ? 1000000 : 6;
+        r->drive(node).subdivision = uint16_t(1000 + node); // Distinct synthetic 2201 per reservation.
+    }
     for (unsigned node = 1; node <= unsigned(N); ++node)
         r->ready(node);
     // Fresh admission reads: the first axes' reads aged while the later ones were made ready.
-    for (unsigned node = 1; node <= unsigned(N); ++node)
+    for (unsigned node = 1; node <= unsigned(N); ++node) {
+        r->readDriver(node);
         r->readState(node);
+    }
     const size_t start = r->wire.sent.size();
     for (unsigned node = 1; node <= unsigned(N); ++node)
         CHECK(r->relative(node, node % 2 ? 4000 : -4000).isOk());
