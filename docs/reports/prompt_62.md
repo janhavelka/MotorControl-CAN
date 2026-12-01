@@ -1,6 +1,6 @@
 # Prompt 62 report: wired stop line and host-loss watchdog
 
-State: In progress (stage (b) implemented, 2026-12-01). Run by the unattended Claude loop of 2026-11-23
+State: Partial (stage (d), 2026-12-01): software complete and checked; trials deferred to the owner. Run by the unattended Claude loop of 2026-11-23
 ([COMMON "Owner absence", Schedule](../prompts/COMMON.md#owner-absence-20-november-to-about-4-december-2026)).
 
 ## Starting point
@@ -123,3 +123,55 @@ and a Fable 5.2 high read-only reviewer. Both found the same main gap. The lead 
 Unresolved (not software): a 706-type nWDO is not a latch, so a permit that drops and returns between samples is not
 seen by the firmware; the [host-loss guide](../host_loss.md) records that the circuit needs a latch or MCU reset for
 that case (prompt 69).
+
+## Stage (d) acceptance (2026-12-01)
+
+The final code is `01b2bd78` (the stage (b) and (c) work, cherry-picked onto `8e25cdc6` from the other PC; the
+CHANGELOG and console command table conflicts kept both sides). The following commit changes only this report
+and PROGRESS.
+
+Checks:
+
+- On `01b2bd78` in a clean worktree: native build and all 188 registered tests. `repository_contract`,
+  `planning_validator_contract` and `bench_probe_cli` timed out under `ctest -j 8` while other work on the machine
+  held the CPU near 98 %; each passes when run alone without the ctest limit (186 s, 305 s and 28 s).
+  `test/package_test.py` PASS, `check_promptset.py` and `git diff --check` clean.
+- In the main checkout on `01b2bd78`: `verify.py --mode full` passed configure, the C++11 GCC build, registration
+  and 185 of 187 contract tests. `planning_validator_contract` failed with `361 != 338` because it counts the
+  untracked maxon EPOS4 files held for the owner; it fails only in that checkout and passes in the clean worktree
+  and in CI. `repository_contract` timed out under the same load and passes alone. The verifier stops at that
+  step, so strict `doxygen Doxyfile` (Doxygen 1.13.2) and `test/documentation_test.py` were run separately
+  afterwards: 0 warnings, and the documentation test passes.
+- Firmware: `check_firmware.py --target all` passed on the stage (c) tree before the rebase (`.build/fw62`); on the
+  final commit the firmware is covered by CI.
+- CI `verify.yml` run 46696186621 succeeded on `01b2bd78` in every job: quick GCC on Windows, full GCC and clang with
+  ASan and UBSan (strict Doxygen 1.13.2), Arduino 3.3.11, ESP-IDF 5.5.5 firmware (S3 and S2 images, the OPTAK S2
+  image, isolated component, storage and stack measurement).
+- Not compiled by any gate: a firmware image with the stop-line pins set. The default images leave the line unfitted;
+  the fitted path is host-tested through `StopLine` and its ESP hooks compile in every image.
+
+Acceptance against "Verify and exit":
+
+| Item | Evidence |
+| --- | --- |
+| Boot state, explicit release and stop | `stop_line_test` `configuration`, `bootAndRelease`, `requestsAndFailures`, `begunUnknown` |
+| A trip whose watchdog output returns to the run level leaves the line STOPPED | `stop_line_test` `trips` (every trip cause, including the permit at stop and a failed permit read; when health, permit and pulse return the line stays STOPPED until an explicit release) |
+| Watchdog timing | `stop_line_test` `trips` (gap), `gapBelowLimit`, `edgeAge`, `timeAcrossCalls`, `unhealthyRefusal`, `releasedTripWithFailedStop` |
+| Undocumented function or polarity values refused | `stop_input_test` `refusals`, `candidate`, `assignment`, `capability`; `probe_settings_app_test` `consoleStopInputKeepsOtherTerminals` |
+| No enable or fault clear on release | `StopLine` reaches no drive; `multi_axis_console_test` `stopLineCommandsAndTrip` checks that `stopline release` sends no frame |
+| Group stop under a refused or lost axis | `group_stop_test` `lineFirst` (line drops when the group is refused; a failed line write never blocks the per-axis stops) and the lost-response case; `multi_axis_console_test` `stopLineCommandsAndTrip` (a trip while the group slot is held waits, then starts) |
+| Native, firmware (S2, S3, Arduino), stack and documentation gates; CI on the final commit | Above |
+| Trials of item 5 per drive and per function | NOT RUN (Remaining) |
+| I/O, stop, firmware and CLI guides with wiring; coverage; backlog M15 and D10; CHANGELOG; Doxygen | Stage (b) and the stage (c) fixes |
+| A stronger reviewer challenges the fail-safe and release rules | Stage (c): OpenAI (complex) and Fable 5.2 (high); each finding has a disposition above |
+
+## Remaining
+
+- Item 5 trials (per drive and per function 5 and 6: release, line drop while moving and still, watchdog timeout,
+  controller reset and power-off, CAN unplug) need the owner's optocoupler and watchdog wiring and DI writes that
+  change the drive's input configuration. They are deferred to the owner (README "Deferred to owner return", row
+  "62, 69, 71"); bench sequences are in the bench scenarios.
+- What CL86-C does when a stop DI drops or returns, and whether functions 5 and 6 differ, stays unmeasured (backlog
+  M15).
+- Stage (c) minors in backlog M15, not fixed under the relaxed audit scope.
+- A 706-type nWDO is not a latch; the latch or MCU-reset circuit belongs to prompt 69.
