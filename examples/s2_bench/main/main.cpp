@@ -873,7 +873,9 @@ bool workStorage(E::BenchRoute& route, const E::RoutePlan& plan) {
     const bool needed = plan.kind == E::RouteKind::SETTINGS_2202 || plan.kind == E::RouteKind::IO_DI3 ||
                         plan.kind == E::RouteKind::SUBDIVISION || plan.kind == E::RouteKind::LOOP ||
                         plan.kind == E::RouteKind::VELOCITY || plan.kind == E::RouteKind::VELOCITY_CHANGE ||
-                        plan.kind == E::RouteKind::HOME || plan.kind == E::RouteKind::SAVE || plan.kind == E::RouteKind::RESTORE ||
+                        plan.kind == E::RouteKind::HOME || plan.kind == E::RouteKind::LIMITS_SNAPSHOT ||
+                        plan.kind == E::RouteKind::INPUT_TRIAL ||
+                        plan.kind == E::RouteKind::SAVE || plan.kind == E::RouteKind::RESTORE ||
                         (plan.kind == E::RouteKind::MOVE && plan.observer);
     if (!needed && !benchMemory.blocks[RESERVE_WORK].memory)
         return true;
@@ -1150,7 +1152,7 @@ void ownerTask(void*) {
     // The trial request is the other multi-byte command: `T` then text up to a line end. It is
     // drained whole each turn, because it can be longer than the platform's 64-byte input ring; a
     // move line is the longest, within E::ROUTE_LINE with its integrity field. A longer one is
-    // refused whole, never cut. `routes=17` in PONG names this line protocol: the CRC-32 field (3), the
+    // refused whole, never cut. `routes=18` in PONG names this line protocol: the CRC-32 field (3), the
     // rearm's predecessor, the move's relative base and the Q, W and L routes (4), then the D and J
     // settings routes and the move's observer node (5), then the N, V and O routes of prompts 35 and
     // 36 (6), then the V line without the host's start and stop flags, run as the library's attended
@@ -1162,7 +1164,8 @@ void ownerTask(void*) {
     // no capital is left), one 2500 loop selector write on a released drive (13), and explicit
     // mode-display / finite position-change / velocity-change experiments m/p/v (14), and
     // the finite velocity NMT Stop/Pre-operational experiment n (15), then the paired armings a and e, whose
-    // terminal record prints one TRIAL_PAIR summary and waits for `d` (16), and attended enable guard flags (17).
+    // terminal record prints one TRIAL_PAIR summary and waits for `d` (16), attended enable guard flags (17),
+    // and the read-only snapshot `Ti` and volatile input trial `Tj` (18).
     E::BenchRoute* route = nullptr;
     // The arena's current occupant, refreshed each turn and after each acquisition. D and K never
     // download, so the dispatcher below asks only for the raw, PDO and H collectors: a download of
@@ -1468,7 +1471,8 @@ void ownerTask(void*) {
         // The policy is BenchConsole.h's, which the native console suite drives too.
         E::BenchHolds holds;
         holds.trial = trialRecord;
-        holds.records = record || rawRecord || pdoRecord || commissionHeld;
+        holds.records = record || rawRecord || pdoRecord || commissionHeld ||
+                        (route && route->inputReviewNode());
         holds.soak = soakActive;
         holds.nmt = nmtRequest.owner != nullptr;
         holds.nmtUnreported = !nmtReported;
@@ -1905,6 +1909,15 @@ void ownerTask(void*) {
                         line(firmware, output);
                     }
                 }
+            } else if (route && route->inputReviewNode() && !route->active() &&
+                       command != 'T' && command != 'p' && command != 'd' && command != 'r' &&
+                       command != 'A' && command != 'M' && command != 'n') {
+                // An uncertain input edit fences new console/PDO/bench work until an operator reviews
+                // the retained baseline. Consume multi-byte requests whole so their payload cannot dispatch.
+                lineDiscard = command == '@' || command == 'S' || command == 'N' || command == 'P' ||
+                              command == 'R' || command == 'W' || command == 'E' || command == 'C' ||
+                              command == 'D' || command == 'K' || command == 'H' || command == 'J';
+                line(firmware, "REFUSED reason=input-review; no work\n");
             } else if (command == '@') {
                 // A console line, in every bench state: before any hold below could refuse its first
                 // byte and then serve the rest of the line as bench commands.
@@ -2209,7 +2222,7 @@ void ownerTask(void*) {
                     formatLine(hash + i * 2, 3, "%02x", unsigned(app->app_elf_sha256[i]));
                 formatLine(output, sizeof(output),
                            "PONG target=esp32s2 base=%s elf=%s sdk=%s running=%u active=%u "
-                           "silent=%u pinsReady=%u soak=%u t=%llu routes=17 trial=%u motion=%u pdo=8 "
+                           "silent=%u pinsReady=%u soak=%u t=%llu routes=18 trial=%u motion=%u pdo=8 "
                            "watch=%u capture=%u\n",
                            MOTORCONTROLCAN_SOURCE_REVISION, hash, app->idf_ver,
                            unsigned(firmware.running()), unsigned(controllerReady),

@@ -282,7 +282,13 @@ const char* outcomeName(M::ActionOutcome outcome) {
                            "DRIVE_FAULT",
                            "ITERATION_EXHAUSTED",
                            "STOP_SENT_UNCONFIRMED",
-                           "SERVICE_TIMEOUT"};
+                           "SERVICE_TIMEOUT",
+                           "LIMIT_INPUT",
+                           "STOP_INPUT",
+                           "SOFT_LIMIT",
+                           "STOPPED_SHORT",
+                           "STOPPED_EARLY",
+                           "HOST_TRAVEL_LIMIT"};
     const unsigned n = static_cast<unsigned>(outcome);
     return n < sizeof names / sizeof names[0] ? names[n] : "UNKNOWN";
 }
@@ -641,6 +647,120 @@ void ProbeConsole::dispatchEnableFault(const ConsoleLine& line) noexcept {
     text.string(hold->signal() == L::EnableFaultSignal::NONE ? "none" : L::enableFaultMessage(hold->signal()));
     text.end(line.json);
     enqueue(text.bytes, false, line.id);
+}
+
+void ProbeConsole::dispatchLimits(const ConsoleLine& line, uint64_t now) noexcept {
+    const char* name = line.token(0);
+    ProbeMotion* motion = selectedMotion();
+    if (!motion || !motion->current()) {
+        error(line.id, line.json, name, "current_axis_required");
+        return;
+    }
+    const char* action = line.token(1);
+    const bool io = eq(name, "io");
+    const bool home = eq(name, "home");
+    const bool change = line.count == 3 && (eq(line.token(2), "on") || eq(line.token(2), "off"));
+    constexpr uint64_t age = 1000000;
+    motion->retainLimitRead(now, age);
+    ConsoleText text;
+    text.start(line.json, line.id, "reply", name);
+    text.add(line.json ? ",\"ok\":true" : "OK");
+    if (io && eq(action, "wiring") && line.count == 4) {
+        const char* terminal = line.token(2);
+        const char* state = line.token(3);
+        const bool numbered = terminal[0] >= '0' && terminal[0] <= '6' && !terminal[1];
+        const M::InputWiring wiring = eq(state, "connected") ? M::InputWiring::CONNECTED
+                                      : eq(state, "unconnected") ? M::InputWiring::UNCONNECTED
+                                                                : M::InputWiring::UNKNOWN;
+        if (!numbered || (wiring == M::InputWiring::UNKNOWN && !eq(state, "unknown")) ||
+            !motion->setInputWiring(uint8_t(terminal[0] - '0'), wiring)) {
+            error(line.id, line.json, name, "expected idle axis and DI 0..6 unknown|unconnected|connected");
+            return;
+        }
+        text.add(line.json ? ",\"di\":%u,\"wiring\":\"%s\"" : " DI%u %s",
+                 unsigned(terminal[0] - '0'), state);
+    } else if (io && eq(action, "inputs") && line.count == 2) {
+        L::StopInputAssignment assignment;
+        L::DriveInputFacts inputs;
+        const bool assigned = motion->inputAssignment(now, age, assignment);
+        const bool effective = motion->inputFacts(now, age, inputs).isOk();
+        text.add(line.json ? ",\"wiring\":[" : " wiring=");
+        for (uint8_t i = 0; i < 7; ++i)
+            text.add("%s%u", i ? "," : "", unsigned(motion->inputWiring(i)));
+        text.add(line.json ? "],\"functions\":" : " functions=");
+        if (assigned) {
+            text.add(line.json ? "[" : "");
+            for (unsigned i = 0; i < 7; ++i)
+                text.add("%s%u", i ? "," : "", unsigned(assignment.rawFunctions[i]));
+            text.add(line.json ? "],\"polarity\":%u,\"assignment_age_us\":\"%llu\""
+                               : " polarity=%u assignment-age-us=%llu",
+                     unsigned(assignment.invertedInputs),
+                     static_cast<unsigned long long>(now - assignment.window.earliestUs));
+        } else {
+            text.add("null");
+        }
+        text.add(line.json ? ",\"effective_2101\":" : " effective-2101=");
+        if (effective)
+            text.add(line.json ? "%u,\"level_age_us\":\"%llu\"" : "%u level-age-us=%llu",
+                     unsigned(inputs.logicalInputs),
+                     static_cast<unsigned long long>(now - inputs.levels.earliestUs));
+        else
+            text.add("null");
+        text.add(line.json ? ",\"raw_60fd\":" : " raw-60fd=");
+        if (effective && inputs.digitalInputsKnown)
+            text.add(line.json ? "%lu,\"raw_age_us\":\"%llu\"" : "%lu raw-age-us=%llu",
+                     static_cast<unsigned long>(inputs.digitalInputs),
+                     static_cast<unsigned long long>(now - inputs.digitalLevels.earliestUs));
+        else
+            text.add("null");
+    } else if (home && line.count == 3) {
+        uint64_t method = 0;
+        if (!positiveInteger(line.token(2), method) ||
+            (method != 17 && method != 18 && method != 24 && method != 29)) {
+            error(line.id, line.json, name, "expected home check 17|18|24|29");
+            return;
+        }
+        L::DriveInputFacts inputs;
+        M::Status status = motion->inputFacts(now, age, inputs);
+        if (status)
+            status = L::checkHomeInputs(static_cast<L::HomingMethod>(method), inputs);
+        if (!status || motion->softLimitState(now, age) != L::SoftLimitState::KNOWN_DISABLED) {
+            error(line.id, line.json, name, status ? "drive_soft_limits_must_be_known_disabled" : status.msg,
+                  false, M::Err::INVALID_CONFIG, int32_t(M::HomeError::INPUT));
+            return;
+        }
+        text.add(line.json ? ",\"inputs_ready\":true,\"qualification\":\"CLOSED\""
+                           : " inputs ready, qualification CLOSED");
+    } else if (!io && ((eq(action, "status") && line.count == 2) ||
+                       (change && (eq(action, "guard") || eq(action, "travel"))))) {
+        if (change) {
+            const bool enabled = eq(line.token(2), "on");
+            const bool changed = eq(action, "guard") ? motion->setLimitGuard(enabled)
+                                                      : motion->setTravelGuard(enabled);
+            if (!changed) {
+                error(line.id, line.json, name, "idle_axis_required");
+                return;
+            }
+        }
+        const L::SoftLimitState drive = motion->softLimitState(now, age);
+        const char* state = drive == L::SoftLimitState::KNOWN_DISABLED ? "KNOWN_DISABLED"
+                           : drive == L::SoftLimitState::BOUND ? "BOUND" : "UNKNOWN";
+        const M::AxisConfig& axis = motion->axisConfig();
+        text.add(line.json ? ",\"drive\":\"%s\",\"input_guard\":%s,\"travel_guard\":%s,\"host_limits\":"
+                           : " drive=%s input-guard=%s travel-guard=%s host-limits=",
+                 state, truth(motion->limitGuard()), truth(motion->travelGuard()));
+        if (axis.softLimitsKnown)
+            text.add(line.json ? "[\"%lld\",\"%lld\"]" : "[%lld,%lld]",
+                     static_cast<long long>(axis.softMinimum), static_cast<long long>(axis.softMaximum));
+        else
+            text.add("null");
+    } else {
+        error(line.id, line.json, name, "invalid_arguments");
+        return;
+    }
+    text.end(line.json);
+    if (text.valid)
+        enqueue(text.bytes, false, line.id);
 }
 
 void ProbeConsole::dispatchMotion(const ConsoleLine& line, uint64_t now) noexcept {
@@ -1046,8 +1166,19 @@ void ProbeConsole::motionAccepted(Operation& op) noexcept {
                      stopLineStateName(group.lineState), stopLineCauseName(group.lineCause),
                      M::errToString(group.line.code));
     }
-    else
+    else {
         text.add(op.json ? ",\"axis_id\":%lu" : " axis=%lu", static_cast<unsigned long>(op.axisId));
+        if (op.attachment && !op.stop) {
+            const MotionResult* result = op.attachment->normalResult(op.nativeOperation);
+            if (result && (result->kind == MotionKind::MOVE || result->kind == MotionKind::VELOCITY)) {
+                text.add(op.json ? ",\"input_guard_off\":%s" : " input-guard-off=%s",
+                         truth(result->inputGuardOff));
+                if (result->travelGuard)
+                    text.add(op.json ? ",\"travel_poll_increments\":\"%llu\"" : " travel-poll-increments=%llu",
+                             static_cast<unsigned long long>(result->travelPollDistance));
+            }
+        }
+    }
     text.end(op.json);
     if (!(op.groupStop ? enqueueGroupStop(text.bytes, op.request)
           : op.stop ? enqueueStop(text.bytes, op.attachment, op.stop, op.request)

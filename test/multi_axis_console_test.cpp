@@ -67,7 +67,7 @@ struct ConsoleRig : Rig {
             opt.maximumAgeUs = 100000;
             opt.observationIntervalUs = 10000;
             CHECK((node == 1 ? motionOne : motionTwo).setMovePrerequisites(
-                x.state, x.identity, evidence(), profile(), nullptr, opt));
+                x.state, x.identity, evidence(), profile(), nullptr, moveOptions(opt, node)));
             L::MoveReplacementEvidence replacement;
             replacement.gate = L::MoveChangeGate::MEASURED;
             replacement.record = 5301;

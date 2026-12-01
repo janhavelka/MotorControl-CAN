@@ -147,7 +147,9 @@ velocity setup does the same for `60FF`, `6083` and `6084`. `60FF` now retires t
 snapshot conservatively, and either mode's shared ramp writes retire the other
 mode's retained parameters. This does not advance the configuration generation
 or prove that the write happened. `607A` alone changes no field in this group.
-Homing rows are accepted conservatively at their declared widths. Prompt 36
+Homing rows use their declared widths by default. An explicit
+`CountWidths::MEASURED_U16` request changes only `6099:00` for a fixture
+with the measured two-byte reply. Prompt 36
 adds the [conditional home lifecycle](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/homing.md) and raw `DriverGroup::HOMING`
 readback; `607C` write order, units, sign and final-coordinate effect remain
 exact-firmware evidence gates. These operation writes retire retained motion
@@ -184,6 +186,15 @@ moves: `nextDriver`, `noteDriverTransmission` and `getDriver` refuse it, so read
 result through `getDriver`, not `state`.
 
 ## The 2202 selector
+
+Motion preparation uses `getSoftLimitState` with a current `SOFT_LIMITS` read
+and a current monitor acquisition. Selector 0 establishes `KNOWN_DISABLED`
+when no drive soft-limit bits are set. Selector 1 is `UNKNOWN` unless a
+qualified home, the application's acknowledged selector write and matching
+readback, and the same-axis host window all establish `BOUND`. The
+`607D` coordinate domain (Q05) and qualified home remain open evidence gates.
+Unknown, stale and changed-epoch evidence refuses starts. Homing requires
+`KNOWN_DISABLED`. A successful typed settings write alone cannot open a gate.
 
 `prepareSoftLimitSettings` writes this one selector. The other group fields are
 retained and compared at readback, so a write that disturbs `607D` fails rather than

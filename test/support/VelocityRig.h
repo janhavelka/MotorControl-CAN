@@ -6,6 +6,7 @@
 #error "Define the suite's checks counter and CHECK before including VelocityRig.h"
 #endif
 #include "LichuanAxisSession.h"
+#include "MotionLimitsRig.h"
 #include "OwnerRig.h"
 #include <cstring>
 
@@ -317,6 +318,7 @@ struct Rig {
     Drive drive, other;
     L::ReadContext state, identityRead;
     L::IdentityObservation identity;
+    MotionLimitsRig::Evidence limits;
     M::AxisConfig axis = axisConfig();
     uint64_t now = 0;
     unsigned served = 0, startFrame = 0, stamped = 0;
@@ -419,11 +421,15 @@ struct Rig {
         }
         CHECK(into.read.state == M::ReadState::SUCCEEDED);
     }
+    L::VelocityOptions velocityOptions(const L::VelocityOptions& initial = options()) {
+        return limits.attach(initial, state);
+    }
     M::Status start(const L::VelocityEvidence& proof = evidence(),
                     const M::FiniteVelocityRequest& intent = request(),
                     const L::VelocityOptions& policy = options(), uint64_t lead = DEADLINE) {
         startFrame = wire.sentCount;
-        return session.requestVelocity(state, identity, proof, intent, profile(), axis, policy,
+        return session.requestVelocity(state, identity, proof, intent, profile(), axis,
+                                       velocityOptions(policy),
                                        now + lead, now);
     }
     unsigned writes(uint16_t index, uint32_t value, bool matchValue = true) const {

@@ -61,6 +61,10 @@ struct StopInputAssignment {
     uint8_t invertedInputs = 0;  ///< Bit n: 2400:01 bit n set, for every terminal.
     uint8_t unknownInputs = 0;   ///< Bit n: DIn holds an undocumented code; its meaning is unknown.
     ReadWindow window;           ///< The observation's acquisition interval.
+    uint8_t originInputs = 0;    ///< Bit n: DIn holds ORIGIN (1).
+    uint8_t positiveLimits = 0;  ///< Bit n: DIn holds POSITIVE_LIMIT (2).
+    uint8_t negativeLimits = 0;  ///< Bit n: DIn holds NEGATIVE_LIMIT (3).
+    uint16_t rawFunctions[7] = {}; ///< Raw 2400:02..08 including unknown assignments.
 };
 /** Decode the stop terminals of a current input-configuration observation.
  * @param[in] fresh Observation from getIo, group IO_INPUT_CONFIGURATION, complete.

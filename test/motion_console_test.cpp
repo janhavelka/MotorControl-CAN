@@ -82,7 +82,7 @@ struct ConsoleRig : Rig {
         L::MoveEvidence synthetic = evidence();
         synthetic.relativeBase = L::RelativeBase::ACTUAL;
         CHECK(
-            motion.setMovePrerequisites(state, identity, synthetic, profile(), nullptr, options()));
+            motion.setMovePrerequisites(state, identity, synthetic, profile(), nullptr, moveOptions()));
     }
     void tick() {
         now += TICK;
@@ -616,7 +616,8 @@ void urgentStopAtEveryPhaseUnderPressure() {
         r.prepare();
         L::MoveOptions policy = options();
         policy.observationIntervalUs = 4000; // Leave a service turn between complete cycles.
-        CHECK(r.motion.setMovePrerequisites(r.state, r.identity, evidence(), profile(), nullptr, policy));
+        CHECK(r.motion.setMovePrerequisites(r.state, r.identity, evidence(), profile(), nullptr,
+                                            r.moveOptions(policy)));
         const unsigned first = r.wire.sentCount;
         r.line("@31 move absolute 16000 steps native 120 configured");
         CHECK(r.motion.retained() && r.motion.normalResult().state == M::ActionState::ACTIVE);
@@ -859,7 +860,7 @@ void replacedNativeContextCannotBeCancelledOrReleased() {
     r.readIdentity();
     r.readState(r.state);
     CHECK(r.a.requestMove(r.state, r.identity, evidence(), moveRequest(20000), profile(), nullptr,
-                          r.one.coordinates, nullptr, options(), r.now + LEAD, r.now));
+                          r.one.coordinates, nullptr, r.moveOptions(), r.now + LEAD, r.now));
     CHECK(r.a.moveAction().operation != owned && r.a.moveActive());
     const Saved<L::MoveContext> unrelated(r.a.moveAction());
     CHECK(!r.motion.cancelNormal(r.now));
@@ -1199,6 +1200,98 @@ void releaseAndMotorReleaseNeverMix() {
     CHECK(reads > 0);
 }
 
+void switchReadinessConsoleIsPassive() {
+    scenario = "host-only switch readiness, drive evidence gates and exact bounds";
+    ConsoleRig r;
+    const unsigned sent = r.wire.sentCount;
+    const std::string defaults = r.command("@4100 limits status");
+    contains(defaults, "\"drive\":\"UNKNOWN\"");
+    contains(defaults, "\"input_guard\":true");
+    contains(defaults, "\"travel_guard\":false");
+    contains(defaults, "\"host_limits\":null");
+
+    contains(r.command("@4101 io wiring 7 connected"), "\"ok\":false");
+    contains(r.command("@4102 io wiring 2 guessed"), "\"ok\":false");
+    contains(r.command("@4103 io wiring 2 unconnected"), "\"wiring\":\"unconnected\"");
+    contains(r.command("@4104 io wiring 0 connected"), "\"wiring\":\"connected\"");
+    const std::string inputs = r.command("@4105 io inputs");
+    contains(inputs, "\"wiring\":[2,0,1,0,0,0,0]");
+    contains(inputs, "\"functions\":null");
+    contains(inputs, "\"effective_2101\":null");
+    contains(inputs, "\"raw_60fd\":null");
+
+    contains(r.command("@4106 limits guard off"), "\"input_guard\":false");
+    contains(r.command("@4107 limits travel on"), "\"travel_guard\":true");
+    contains(r.command("@4108 limits guard true"), "\"ok\":false");
+    contains(r.command("@4109 limits status"), "\"input_guard\":false");
+    contains(r.command("@4110 limits guard on"), "\"input_guard\":true");
+    contains(r.command("@4111 limits travel off"), "\"travel_guard\":false");
+    contains(r.command("@4112 axis config set soft-limits 1/2 100"),
+             "integer_absolute_command_limits_required");
+    contains(r.command("@4150 axis config set soft-limits -100 100"), "\"ok\":false");
+    CHECK(r.wire.sentCount == sent);
+    r.prepare(); // A witnessed idle position, required before assigning absolute host limits.
+    const unsigned prepared = r.wire.sentCount;
+    contains(r.command("@4113 axis config set soft-limits -100 100"), "\"ok\":true");
+    contains(r.command("@4114 limits status"), "\"host_limits\":[\"-100\",\"100\"]");
+    contains(r.command("@4115 axis config set soft-limits 100 -100"), "\"ok\":false");
+    contains(r.command("@4116 limits status"), "\"host_limits\":[\"-100\",\"100\"]");
+    contains(r.command("@4117 axis config set soft-limits none"), "\"ok\":true");
+    contains(r.command("@4118 limits status"), "\"host_limits\":null");
+
+    contains(r.command("@4119 home check 99"), "expected home check 17|18|24|29");
+    for (unsigned method : {17u, 18u, 24u, 29u}) {
+        const auto reply = r.command("@" + std::to_string(4200 + method) +
+                                     " home check " + std::to_string(method));
+        contains(reply, "\"ok\":false");
+        const auto detail = "\"detail\":" + std::to_string(int(M::HomeError::INPUT));
+        contains(reply, detail.c_str());
+    }
+    contains(r.command("@4121 io snapshot"), "Q20_external_fresh_prerequisites_and_handoff_guard_required");
+    CHECK(r.wire.sentCount == prepared && !r.motion.retained() && !r.a.busy());
+}
+
+void switchReadinessConsoleUsesCheckedEvidence() {
+    scenario = "checked input configuration and limits remain separate from effective levels";
+    ConsoleRig r;
+    L::DriverContext inputConfiguration, softLimits;
+    const uint16_t functions[7] = {1}; // DI0 is assigned origin, independently of the wiring.
+    CHECK(MotionLimitsRig::readDefaults(inputConfiguration, r.live,
+                                         L::DriverGroup::IO_INPUT_CONFIGURATION, r.now, functions));
+    CHECK(MotionLimitsRig::readDefaults(softLimits, r.live, L::DriverGroup::SOFT_LIMITS, r.now));
+    CHECK(r.motion.setLimitPrerequisites(inputConfiguration, softLimits, r.now, LEAD));
+    contains(r.command("@4300 io inputs"), "\"functions\":[1,0,0,0,0,0,0]");
+    contains(r.command("@4301 io inputs"), "\"effective_2101\":null");
+    contains(r.command("@4302 limits status"), "\"drive\":\"UNKNOWN\"");
+    CHECK(!r.wire.sentCount);
+
+    r.drive.logicalInputs = 1u << 3; // A raw active level, even though no function is assigned.
+    const std::string read = r.command("@4303 read state monitors");
+    contains(read, "\"result\":\"accepted\"");
+    contains(read, "\"outcome\":\"SUCCESS\"");
+    CHECK(r.wire.sentCount == 3);
+    const std::string report = r.command("@4304 io inputs");
+    contains(report, "\"functions\":[1,0,0,0,0,0,0]");
+    contains(report, "\"effective_2101\":8");
+    contains(report, "\"level_age_us\":\"");
+    contains(report, "\"raw_60fd\":null"); // No inference from 2101.
+    contains(r.command("@4305 limits status"), "\"drive\":\"KNOWN_DISABLED\"");
+    const std::string refused = r.command("@4306 home check 29");
+    contains(refused, "\"ok\":false");
+    contains(refused, "DI0");
+    contains(r.command("@4310 io wiring 0 connected"), "\"ok\":true");
+    const std::string home = r.command("@4311 home check 29");
+    contains(home, "\"inputs_ready\":true");
+    contains(home, "\"qualification\":\"CLOSED\"");
+    CHECK(r.wire.sentCount == 3);
+
+    r.now += 1000001; // One microsecond after the maximum diagnostic age, with no new evidence.
+    contains(r.command("@4307 io inputs"), "\"functions\":null");
+    contains(r.command("@4308 io inputs"), "\"effective_2101\":null");
+    contains(r.command("@4309 limits status"), "\"drive\":\"UNKNOWN\"");
+    CHECK(r.wire.sentCount == 3);
+}
+
 int main(int argc, char** argv) {
     if (argc != 1 && (argc != 3 || std::strcmp(argv[1], "--transcript")))
         return 2;
@@ -1225,6 +1318,8 @@ int main(int argc, char** argv) {
     simpleCoordinatesPreserveMotorAndLoadMeaning();
     regularActionsThroughTheConsole();
     releaseAndMotorReleaseNeverMix();
+    switchReadinessConsoleIsPassive();
+    switchReadinessConsoleUsesCheckedEvidence();
     if (argc == 3) {
         FILE* output = std::fopen(argv[2], "wb");
         CHECK(output);

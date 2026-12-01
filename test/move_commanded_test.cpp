@@ -129,12 +129,14 @@ struct Direct {
     L::AxisReservation live;
     L::ReadTarget here;
     C::SdoCompletion control;
+    L::MoveOptions policy;
     uint32_t operation = 0;
     Direct() {
         r.ready();
         live = r.reservation();
         here = r.current();
         control = *r.a.latestControl();
+        policy = r.moveOptions();
         operation = r.a.nextOperation();
         CHECK(r.owner.beginOperation(r.a.sequence(), operation, r.now + LEAD, r.now));
     }
@@ -171,10 +173,10 @@ L::MoveContext& output() {
 M::Status check(const Direct& d, const Inputs& in, bool publish) {
     return publish ? L::prepareMoveRelative(output(), d.live, in.current, *in.state, in.control, in.identity,
                                             in.evidence, in.request, profile(), nullptr, in.axis, in.witness,
-                                            d.operation, d.r.now, d.r.now + LEAD, options())
+                                            d.operation, d.r.now, d.r.now + LEAD, d.policy)
                    : L::validateMoveRelative(output(), d.live, in.current, *in.state, in.control, in.identity,
                                              in.evidence, in.request, profile(), nullptr, in.axis, in.witness,
-                                             d.operation, d.r.now, d.r.now + LEAD, options());
+                                             d.operation, d.r.now, d.r.now + LEAD, d.policy);
 }
 void refusedDirect(const Direct& d, const Inputs& in, M::Err code, int32_t detail) {
     const Saved<L::MoveContext> before(output());

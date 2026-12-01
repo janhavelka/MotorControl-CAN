@@ -503,7 +503,7 @@ void runVelocity(const L::VelocityProfile& profile, bool compare, const M::Finit
     r.ready();
     r.startFrame = r.wire.sentCount;
     CHECK(r.session.requestVelocity(r.state, r.identity, VelocityRig::evidence(), run, profile, r.axis,
-                                    VelocityRig::options(), r.now + VelocityRig::DEADLINE, r.now).isOk());
+                                    r.velocityOptions(), r.now + VelocityRig::DEADLINE, r.now).isOk());
     r.finish();
     CHECK(r.writes(0x6083, profile.rampUpTimeMs) == 1 && r.writes(0x6084, profile.rampDownTimeMs) == 1);
     const unsigned count = r.wire.sentCount - r.startFrame;
@@ -546,7 +546,7 @@ void velocityTraffic() {
     wide.rampSource = ramp.source;
     const unsigned before = r.wire.sentCount;
     const M::Status s = r.session.requestVelocity(r.state, r.identity, VelocityRig::evidence(), fast, wide, r.axis,
-                                                  VelocityRig::options(), r.now + VelocityRig::DEADLINE, r.now);
+                                                  r.velocityOptions(), r.now + VelocityRig::DEADLINE, r.now);
     CHECK(!s && s.detail == int32_t(M::VelocityError::RANGE));
     CHECK(r.wire.sentCount == before);
 }
@@ -582,7 +582,7 @@ void velocityPlacement() {
         r.ready();
         const unsigned before = r.wire.sentCount;
         const M::Status s = r.session.requestVelocity(r.state, r.identity, VelocityRig::evidence(), run, *cases[i],
-                                                      r.axis, VelocityRig::options(), r.now + VelocityRig::DEADLINE,
+                                                      r.axis, r.velocityOptions(), r.now + VelocityRig::DEADLINE,
                                                       r.now);
         CHECK(!s && s.code == M::Err::INVALID_CONFIG && s.detail == int32_t(M::VelocityError::RAMP_SOURCE));
         CHECK(r.wire.sentCount == before && !r.session.velocityActive());
@@ -590,7 +590,7 @@ void velocityPlacement() {
     VelocityRig::Rig r;
     r.ready();
     CHECK(r.session.requestVelocity(r.state, r.identity, VelocityRig::evidence(), run, good, r.axis,
-                                    VelocityRig::options(), r.now + VelocityRig::DEADLINE, r.now));
+                                    r.velocityOptions(), r.now + VelocityRig::DEADLINE, r.now));
     const L::RampSource& kept = r.session.velocityAction().profile.rampSource;
     CHECK(kept.acceleration && kept.use == L::RampUse::VELOCITY_START && kept.effectiveMs == 200);
     r.finish();

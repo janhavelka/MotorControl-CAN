@@ -298,6 +298,22 @@ once: two `AxisSession`s 71504, `BenchRoute` 42896 (route record 37592), `Firmwa
 
 ## Tool and physical gates
 
+### Prompt 77 deferred switch and limit work
+
+Q01/D16 gained a third scoped width observation. The two CL86-C cans replied
+with U16-width zero at `6099:00` in 7701/7702. The count has an explicit
+fixture-width read option. Internal storage and the meaning of zero remain
+unresolved. See the [captures](bench/20261201-p77-fixture/README.md#protocol-18-acquisition).
+
+| Step | Action on owner return | Evidence owed |
+| --- | --- | --- |
+| O1 | Power-cycle both nodes and reacquire identity, DI, monitor, raw inputs, home parameters and software-limit baseline. | Compare B1 to the November 4 and 9 records. Establish released and stationary state. |
+| O2 | Emulate held DI1, DI2, then DI0 on one node at rest, with a power cycle available. Restore each polarity, then observe limited toward/away starts and a mid-run assertion. | Effective `2101`, raw `60FD`, `2100`, `6041`, `603F`, EMCY, direction and recovery. |
+| O3 | Wire three switches per EN86 p. 7, record DICOM, pinout and switch type, then check polarity. | Qualified external input facts and observable broken-wire policy. |
+| O4 | Observe wired limit stops, away starts, release, four homing methods and eventual `2202=1` with independently established `607D`; restore selector 0. | Q04/Q11/Q14/Q21 and Q05. The motion waiver does not establish a B4 coordinate witness. |
+
+See the [bench preflight and case disposition](reports/prompt_77.md#bench).
+
 | ID | Current limit | Owner / next action |
 | --- | --- | --- |
 | T01 | Minimal native package, registered proofs and verification workflow exist | Current quick/full and package gates validate software; the planning checker validates original evidence. See the [maintained gate table](verification.md). |

@@ -108,7 +108,8 @@ struct RecordRig : Rig {
     // Velocity prerequisites with CLOSED evidence: only a bound record can open the gate.
     void armVelocity() {
         acquireIdentityAndState();
-        CHECK(motion.setVelocityPrerequisites(state, identity, L::VelocityEvidence(), profile(), options()));
+        CHECK(motion.setVelocityPrerequisites(state, identity, L::VelocityEvidence(), profile(),
+                                              velocityOptions()));
         startFrame = wire.sentCount;
     }
 };
@@ -332,7 +333,8 @@ void boundRecordLimitsAndOpensVelocity() {
     loadAndUse(fresh, velocityRecord(), E::RecordSlot::VELOCITY);
     CHECK(fresh.motion.dropRecord(E::RecordSlot::VELOCITY));
     fresh.acquireIdentityAndState();
-    CHECK(fresh.motion.setVelocityPrerequisites(fresh.state, fresh.identity, evidence(), profile(), options()));
+    CHECK(fresh.motion.setVelocityPrerequisites(fresh.state, fresh.identity, evidence(), profile(),
+                                               fresh.velocityOptions()));
     CHECK(fresh.motion.requestVelocity(fresh.run(120), L::StopKind::HALT, fresh.now, fresh.now + DEADLINE));
     fresh.finish();
     CHECK(fresh.motion.normalResult().state == M::ActionState::SUCCEEDED);
@@ -357,7 +359,7 @@ void configurationAndRecoveryInvalidate() {
         CHECK(r.motion.showRecord(E::RecordSlot::VELOCITY, view) && view.state == E::RecordState::INVALIDATED);
         // Requests of that slot are refused, never run on other evidence, until it is used again.
         r.armVelocity();
-        CHECK(r.motion.setVelocityPrerequisites(r.state, r.identity, evidence(), profile(), options()));
+        CHECK(r.motion.setVelocityPrerequisites(r.state, r.identity, evidence(), profile(), r.velocityOptions()));
         const unsigned sent = r.wire.sentCount;
         const M::Status s = r.motion.requestVelocity(r.run(60), L::StopKind::HALT, r.now, r.now + DEADLINE);
         CHECK(!s && s.detail == int32_t(M::ActionError::STATE) && r.wire.sentCount == sent);
@@ -435,7 +437,9 @@ void boundEnableAndMoveRecordsNarrow() {
     moveOptions.maximumAgeUs = DEADLINE;
     L::MoveProfile moveProfile;
     moveProfile.rampUpTimeMs = moveProfile.rampDownTimeMs = 100;
-    CHECK(r.motion.setMovePrerequisites(r.state, r.identity, L::MoveEvidence(), moveProfile, nullptr, moveOptions));
+    MotionLimitsRig::Evidence moveLimits;
+    CHECK(r.motion.setMovePrerequisites(r.state, r.identity, L::MoveEvidence(), moveProfile, nullptr,
+                                        moveLimits.attach(moveOptions, r.state)));
     M::MoveRequest move;
     move.position.value = M::Rational(1000);
     move.position.configurationGeneration = r.axis.binding.configurationGeneration;
@@ -470,11 +474,13 @@ void attendedTrialTakesPrecedence() {
         r.motion.attachRecords(r.records);
         r.acquireIdentityAndState();
         if (order == 1)
-            CHECK(r.motion.setVelocityPrerequisites(r.state, r.identity, attended(), profile(), options()));
+            CHECK(r.motion.setVelocityPrerequisites(r.state, r.identity, attended(), profile(),
+                                                    r.velocityOptions()));
         // The record admits 6..20 rpm: under it a 30 rpm run would be refused (SPEED).
         loadAndUse(r, velocityRecord(20), E::RecordSlot::VELOCITY);
         if (order == 0)
-            CHECK(r.motion.setVelocityPrerequisites(r.state, r.identity, attended(), profile(), options()));
+            CHECK(r.motion.setVelocityPrerequisites(r.state, r.identity, attended(), profile(),
+                                                    r.velocityOptions()));
         r.startFrame = r.wire.sentCount;
         CHECK(r.motion.requestVelocity(r.run(30), L::StopKind::HALT, r.now, r.now + DEADLINE));
         const L::VelocityContext* native = r.motion.nativeVelocity();
@@ -494,7 +500,7 @@ void attendedTrialTakesPrecedence() {
         RecordRig r;
         r.motion.attachRecords(r.records);
         r.acquireIdentityAndState();
-        CHECK(r.motion.setVelocityPrerequisites(r.state, r.identity, evidence(), profile(), options()));
+        CHECK(r.motion.setVelocityPrerequisites(r.state, r.identity, evidence(), profile(), r.velocityOptions()));
         loadAndUse(r, velocityRecord(20), E::RecordSlot::VELOCITY);
         const unsigned sent = r.wire.sentCount;
         const M::Status s = r.motion.requestVelocity(r.run(30), L::StopKind::HALT, r.now, r.now + DEADLINE);
@@ -552,7 +558,7 @@ void nodeRebootInvalidates() {
     RecordRig r;
     r.motion.attachRecords(r.records);
     r.acquireIdentityAndState();
-    CHECK(r.motion.setVelocityPrerequisites(r.state, r.identity, evidence(), profile(), options()));
+    CHECK(r.motion.setVelocityPrerequisites(r.state, r.identity, evidence(), profile(), r.velocityOptions()));
     loadAndUse(r, velocityRecord(), E::RecordSlot::VELOCITY);
     M::Generation before = 0, after = 0;
     uint32_t sessions = 0;

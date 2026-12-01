@@ -6,6 +6,8 @@
 #include <cstring>
 #include <initializer_list>
 
+#include "support/MotionLimitsRig.h"
+
 namespace M = MotorControlCAN;
 namespace C = MotorControlCAN::CANOPEN;
 namespace L = MotorControlCAN::LICHUAN_C;
@@ -56,6 +58,7 @@ struct Rig {
     L::HomeEvidence evidence;
     L::HomeRequest request;
     L::HomeOptions options;
+    MotionLimitsRig::Evidence limits;
     L::HomeContext home;
     uint64_t now = START;
     uint8_t mode = 6;
@@ -190,6 +193,12 @@ struct Rig {
         CHECK(L::prepareDriverRead(driver, target, 4, 400, 900, options.service,
                                    L::DriverGroup::DRIVER));
         acquireRead(driver.read, 400);
+        M::InputWiring wiring[7];
+        for (unsigned i = 0; i < 7; ++i)
+            wiring[i] = (evidence.wiredInputs & (1u << i)) ? M::InputWiring::CONNECTED
+                                                         : M::InputWiring::UNCONNECTED;
+        limits.capture(initial, &inputs, wiring);
+        options.limits = &limits.options;
     }
     M::Status prepare() {
         const M::Status s = L::prepareHome(home, live, target, initial, control, identity, inputs,
@@ -445,7 +454,8 @@ void validation() {
     active.logical = 1;
     active.evidence.startOnActiveSwitchQualified = true;
     active.acquire();
-    CHECK(active.prepare());
+    CHECK(active.prepare().detail == int32_t(M::HomeError::INPUT));
+    active.reject();
     Rig qualifiedOffset;
     qualifiedOffset.evidence.offsetNative = qualifiedOffset.request.offsetNative = -1000000;
     CHECK(qualifiedOffset.prepare());
@@ -481,6 +491,10 @@ void validationAndStorageReset() {
     CHECK(L::validateHome(r.home, r.live, r.target, r.initial, r.control, r.identity, r.inputs,
                           r.driver, r.evidence, r.request, r.axis, 42, r.now, DEADLINE, r.options));
     before.unchanged(r); // Validation admits no write and changes no context or prerequisite.
+    r.options.limits = nullptr;
+    CHECK(r.prepare().detail == int32_t(M::HomeError::INPUT));
+    r.reject();
+    r.options.limits = &r.limits.options;
     r.evidence.gate = L::HomeGate::CLOSED;
     const Saved<Rig> refused(r);
     const M::Status validation = L::validateHome(

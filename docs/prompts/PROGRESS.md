@@ -130,7 +130,7 @@ A prompt with an audit-confirmed defect in its owned scope is reopened and Parti
 | 74 | [Reference self-repair example: presence, retries, reconciliation and recovery](74_reference_self_repair_example.md) | Pending | 55, 57, 68, 73; FieldCore-node audit done; one unplug action by the user; the only policy implementation; resumes the policy parts of 66 and 71 | - |
 | 75 | [Runtime node table, monitor-only drives and a flexible bench](75_runtime_node_table.md) | Pending | 53, 70, 73; capacity stays a compile-time bound | - |
 | 76 | [PSRAM-aware storage placement, stacks and memory reporting](76_psram_storage_placement.md) | Pending | 53, 56, 75; S3 board trials stay with prompt 67 | - |
-| 77 | [Switch-ready limits and homing: input facts, limit admission, soft-limit state and deferred switch trials](77_switch_ready_homing_limits.md) | Pending | 21, 36, 42; switch trials deferred to the owner's return (about 2026-12-04); unattended input writes RAM only on DI3..DI6 | - |
+| 77 | [Switch-ready limits and homing: input facts, limit admission, soft-limit state and deferred switch trials](77_switch_ready_homing_limits.md) | Partial | Typed input/limit admission, host travel guard, reversible DI settings and protocol 18 snapshot/edit tooling. The protocol 16 preflight refused both read-only identity requests. B1–B4 require a current safe baseline, and O1–O4 require the owner. Drive reaction, sign and soft-limit domain remain gated. | [Report](../reports/prompt_77.md) |
 | 78 | [Receive throughput up to the S2's practical limit](78_receive_throughput.md) | Pending | 54, 55, 56; the user's 2026-11-19 question; bench load limited to the two drives (about 2000 to 2500 frames/s), a full-bus generator test deferred | - |
 
 ## Next ready

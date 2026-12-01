@@ -7,6 +7,8 @@
 #include <cstring>
 #include <initializer_list>
 
+#include "support/MotionLimitsRig.h"
+
 namespace M = MotorControlCAN;
 namespace C = MotorControlCAN::CANOPEN;
 namespace L = MotorControlCAN::LICHUAN_C;
@@ -55,6 +57,7 @@ struct Rig {
     M::FiniteVelocityRequest request;
     L::VelocityProfile profile;
     L::VelocityOptions options;
+    MotionLimitsRig::Evidence limits;
     M::AxisConfig axis;
     L::VelocityContext context;
     uint8_t mode = 3;
@@ -66,6 +69,9 @@ struct Rig {
     uint16_t lagStatus = 0x8033, lagMonitor = 0x0001, runningStatus = 0x4007;
     int32_t lagPosition = 0, lagVelocity = 0;
     int32_t runningVelocity = 0; // Nonzero: 606C after word 15 instead of the commanded rpm.
+    uint16_t runningMonitor = L::MONITOR_RUNNING, logicalInputs = 0;
+    int32_t feedbackPosition = 0, runningDisplacement = 0;
+    bool stoppedEarly = false;
     // Backlog S18: the admission reports the release a moving quick stop left, 2100 latchedMonitor (0015,
     // running latched) with 6041 latchedStatus; 2100 0015 stays in the cycles of words below
     // latchClearedBy. 6064 reads latchedPosition, plus creep from word 6's cycle on; 606C reads
@@ -144,6 +150,8 @@ struct Rig {
     uint32_t value(uint16_t index) const {
         if (index == 0x6061)
             return mode;
+        if (index == 0x2101)
+            return logicalInputs;
         if ((lag || lagCycles) && control == 15)
             return index == 0x6041   ? lagStatus
                    : index == 0x2100 ? lagMonitor
@@ -154,18 +162,20 @@ struct Rig {
         if (index == 0x6041)
             return control == 15 ? runningStatus : control == 7 ? 3u : control == 6 || !latched ? 1u : latchedStatus;
         if (index == 0x2100)
-            return control == 15 ? L::MONITOR_RUNNING
+            return control == 15 ? runningMonitor
                    : !latched    ? L::MONITOR_RELEASED
                    : !control    ? latchedMonitor
                    : latch       ? 0x0015u
                                  : L::MONITOR_RELEASED;
         if (index == 0x6064)
-            return uint32_t((latched ? latchedPosition + (control ? creep : 0) : 0) +
-                            (control == 7 || control == 15 ? pull : 0));
+            return uint32_t(feedbackPosition + (latched ? latchedPosition + (control ? creep : 0) : 0) +
+                            (control == 7 || control == 15 ? pull : 0) +
+                            (control == 15 ? runningDisplacement : 0));
         // Running reports the commanded whole rpm, as both specimens did at cruise, so the over-speed check
         // (VELOCITY_OVERSPEED_MARGIN_RPM) is not what a test meets unless it sets runningVelocity.
         if (index == 0x606c)
-            return control == 15 ? uint32_t(runningVelocity ? runningVelocity
+            return stoppedEarly ? 0u
+                   : control == 15 ? uint32_t(runningVelocity ? runningVelocity
                                                             : int32_t(request.velocity.value.numerator /
                                                                       int64_t(request.velocity.value.denominator)))
                    : latched && !control ? uint32_t(latchedVelocity)
@@ -181,6 +191,8 @@ struct Rig {
                                  time));
             ++time;
         }
+        limits.capture(initial);
+        options.limits = &limits.options;
     }
     M::Status prepare(uint64_t deadline = DEADLINE) {
         const M::Status s = L::prepareVelocity(context, live, target, initial, identity, evidence,
@@ -1638,6 +1650,11 @@ void refusedAs(Rig& r, M::Err code, M::VelocityError detail) {
 }
 void rangeProbeScope() {
     {
+        Rig r;
+        r.options.limits = nullptr;
+        refusedAs(r, M::Err::INVALID_CONFIG, M::VelocityError::STATE);
+    }
+    {
         // Without the probe the experiment keeps its 60 rpm cap, and its ramps keep only the 1..2000 ms rule.
         Rig r;
         experiment(r);
@@ -2279,6 +2296,105 @@ void recordWindowStaysLimitedByLibrary() {
         before.unchanged(r.context);
     }
 }
+void switchAndSoftLimitOutcomes() {
+    const uint16_t functions[7] = {2, 6};
+    const M::InputWiring wiring[7] = {M::InputWiring::CONNECTED, M::InputWiring::CONNECTED};
+    struct Vector { uint16_t activeInputs, monitor; M::ActionOutcome outcome; };
+    const Vector vectors[] = {
+        {0, 0, M::ActionOutcome::STOPPED_EARLY},
+        {1, 0, M::ActionOutcome::LIMIT_INPUT},
+        {2, 0, M::ActionOutcome::STOP_INPUT},
+        {0, L::MONITOR_POSITIVE_SOFT_LIMIT, M::ActionOutcome::SOFT_LIMIT},
+        {0, L::MONITOR_NEGATIVE_SOFT_LIMIT, M::ActionOutcome::SOFT_LIMIT},
+    };
+    for (const Vector& test : vectors) {
+        Rig r;
+        L::DriverContext inputConfiguration;
+        CHECK(MotionLimitsRig::readDefaults(inputConfiguration, r.target,
+              L::DriverGroup::IO_INPUT_CONFIGURATION, r.initial.startedUs, functions));
+        r.limits.capture(r.initial, &inputConfiguration, wiring);
+        r.reachRunning();
+        r.runningMonitor = test.monitor;
+        r.logicalInputs = test.activeInputs;
+        r.runningStatus = 7;
+        r.stoppedEarly = true;
+        for (unsigned i = 0; i < 80 && !r.context.stopRequested; ++i)
+            r.serveOne();
+        CHECK(r.context.phase == L::VelocityPhase::STOPPING && r.context.stopRequested &&
+              r.context.needsStop && r.context.firstFailure == test.outcome &&
+              r.context.completion == M::ActionCompletion::NOT_OBSERVED);
+        L::ActionContext stop;
+        CHECK(L::prepareVelocityStop(stop, r.context, r.live, r.target, r.context.commandHistory[2],
+                                     L::StopKind::HALT, 43, r.now, DEADLINE, stopOptions(r)));
+    }
+}
+
+M::AxisReference travelWitness(Rig& r, int32_t position) {
+    r.axis.softLimitsKnown = true;
+    r.axis.softMinimum = -100;
+    r.axis.softMaximum = 100;
+    r.axis.units.commandStepsPerMotorTurn = M::UnitScale(1200, 1, M::ScaleSource::QUALIFIED);
+    r.feedbackPosition = position;
+    r.acquireInitial();
+    L::StateObservation feedback;
+    CHECK(L::getStateBlock(r.initial, L::StateBlock::FEEDBACK, r.target, r.now,
+                           r.options.maximumAgeUs, feedback));
+    M::AxisReference witness;
+    witness.binding = r.axis.binding;
+    witness.referenceGeneration = r.axis.referenceGeneration;
+    witness.nativeKnown = witness.idle = witness.stationary = true;
+    witness.source = M::ScaleSource::QUALIFIED;
+    witness.nativePosition = position;
+    witness.observedUs = feedback.fields[0].latestUs;
+    witness.nowUs = r.now;
+    witness.maximumAgeUs = r.options.maximumAgeUs;
+    return witness;
+}
+
+void hostTravelGuard() {
+    for (int direction : {-1, 1}) {
+        Rig r;
+        r.request.velocity.value = M::Rational(direction * 120);
+        r.evidence.reverseQualified = true;
+        r.evidence.maximumReverseRpm = 300;
+        M::AxisReference witness = travelWitness(r, direction * 100);
+        r.options.travelGuard = &witness;
+        refusedAs(r, M::Err::INVALID_CONFIG, M::VelocityError::RANGE);
+        witness = travelWitness(r, direction * 101);
+        refusedAs(r, M::Err::INVALID_CONFIG, M::VelocityError::RANGE);
+        witness = travelWitness(r, -direction * 101);
+        CHECK(r.prepare()); // Same outside distance, directed into the reviewed window.
+        CHECK(r.context.travelGuard && r.context.travelPollDistance == 28);
+    }
+    for (unsigned timing = 0; timing < 3; ++timing) {
+        Rig r;
+        M::AxisReference witness = travelWitness(r, 99);
+        if (timing < 2)
+            r.options.travelGuard = &witness;
+        if (timing == 0) {
+            r.runningDisplacement = 2; // The first post-enable 6064 is already outside.
+            CHECK(r.prepare());
+        } else {
+            r.reachRunning();
+            r.runningDisplacement = 2; // Cross during a later cycle, with or without the guard.
+        }
+        for (unsigned i = 0; i < 100 && !r.context.stopRequested; ++i)
+            r.serveOne();
+        if (timing == 2) {
+            CHECK(!r.context.travelGuard && !r.context.travelPollDistance && !r.context.stopRequested &&
+                  r.context.latest.position == 101);
+        } else {
+            CHECK(r.context.travelGuard && r.context.travelPollDistance == 28 &&
+                  r.context.stopRequested && r.context.needsStop && r.context.latest.position == 101 &&
+                  r.context.firstFailure == M::ActionOutcome::HOST_TRAVEL_LIMIT &&
+                  r.context.completion == M::ActionCompletion::NOT_OBSERVED);
+            CHECK(r.context.runningPolls == (timing == 0 ? 0u : 1u));
+            L::ActionContext stop;
+            CHECK(L::prepareVelocityStop(stop, r.context, r.live, r.target, r.context.commandHistory[2],
+                                         L::StopKind::HALT, 43, r.now, DEADLINE, stopOptions(r)));
+        }
+    }
+}
 } // namespace
 int main() {
     commandPulseAdmission();
@@ -2308,5 +2424,7 @@ int main() {
     overSpeedEndsTheRun();
     reverseProbeScope();
     reverseProbeRuns();
+    switchAndSoftLimitOutcomes();
+    hostTravelGuard();
     std::printf("finite velocity: %u checks passed\n", checks);
 }

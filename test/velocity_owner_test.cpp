@@ -33,7 +33,7 @@ void pulseGuardAndFaultReadback() {
         const unsigned before = r.wire.sentCount;
         const auto start = [&]() {
             return r.session.requestVelocity(r.state, r.identity, e, request(3300), ramps, r.axis,
-                                             options(), r.now + DEADLINE, r.now);
+                                             r.velocityOptions(), r.now + DEADLINE, r.now);
         };
         const auto refused = start();
         CHECK(refused.code == M::Err::ILLEGAL_VALUE && refused.detail == 2816000 && r.wire.sentCount == before);
@@ -1101,7 +1101,9 @@ template <class D> struct BenchOf {
             options.enableSpacingUs = 300000;
         }
         startFrame = wire.sentCount;
-        return session.requestVelocity(state, identity, evidence, request, profile, axis, options,
+        MotionLimitsRig::Evidence limits;
+        return session.requestVelocity(state, identity, evidence, request, profile, axis,
+                                       limits.attach(options, state),
                                        now + (deadlineAfterUs ? deadlineAfterUs : windowed ? 15500000 : 18000000),
                                        now);
     }

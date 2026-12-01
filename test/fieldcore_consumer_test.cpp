@@ -97,10 +97,10 @@ bool correlationAndRetention() {
     result.operation = 999;
     CHECK(!F::takeResult(module, 99, result));
     CHECK(result.operation == 999 && module.resultReady);
-    CHECK(F::takeResult(module, 5, result));
+    CHECK(F::takeResult(module, F::MOVE_OPERATION, result));
     CHECK(result.binding.logicalAxisId == 42 && result.binding.endpoint.address == 9);
     CHECK(result.wire == F::WireSettlement::SETTLED);
-    CHECK(!F::takeResult(module, 5, result));
+    CHECK(!F::takeResult(module, F::MOVE_OPERATION, result));
     return true;
 }
 
@@ -129,7 +129,7 @@ bool interruptedTriggerStaysUnknown() {
     CHECK(F::service(module, fixture.live, owner, now));
     CHECK(module.resultReady && !module.outstanding && !owner.pending);
     F::MoveResult result;
-    CHECK(F::takeResult(module, 5, result));
+    CHECK(F::takeResult(module, F::MOVE_OPERATION, result));
     CHECK(result.state == M::ActionState::FAILED);
     CHECK(result.outcome == M::ActionOutcome::CANCELLED);
     CHECK(result.execution == M::ActionExecution::UNKNOWN);
@@ -156,7 +156,7 @@ bool configurationChangeRejectsUnsentWork() {
     CHECK(!module.outstanding && !owner.pending && owner.submitted == submitted);
     CHECK(F::interrupt(module, fixture.live, M::MoveInterruption::INVALIDATED, now));
     F::MoveResult result;
-    CHECK(F::takeResult(module, 5, result));
+    CHECK(F::takeResult(module, F::MOVE_OPERATION, result));
     CHECK(result.outcome == M::ActionOutcome::INVALIDATED);
     CHECK(result.execution == M::ActionExecution::NOT_TRANSMITTED);
     CHECK(result.wire == F::WireSettlement::NOT_SENT && !result.uncertain);
@@ -176,7 +176,7 @@ bool expiredUnsentMovePublishesItsTerminal() {
     CHECK(module.resultReady && !module.outstanding && !owner.pending);
     CHECK(owner.submitted == submitted);
     F::MoveResult result;
-    CHECK(F::takeResult(module, 5, result));
+    CHECK(F::takeResult(module, F::MOVE_OPERATION, result));
     CHECK(result.state == M::ActionState::FAILED && result.outcome == M::ActionOutcome::DEADLINE);
     CHECK(result.execution == M::ActionExecution::NOT_TRANSMITTED && !result.uncertain);
     CHECK(result.wire == F::WireSettlement::NOT_SENT);
@@ -206,7 +206,7 @@ bool pendingTriggerSettlesAtDeadline() {
     CHECK(module.resultReady && !module.outstanding && !owner.pending);
     CHECK(owner.submitted == submitted);
     F::MoveResult result;
-    CHECK(F::takeResult(module, 5, result));
+    CHECK(F::takeResult(module, F::MOVE_OPERATION, result));
     CHECK(result.state == M::ActionState::FAILED && result.outcome == M::ActionOutcome::DEADLINE);
     CHECK(result.execution == M::ActionExecution::ACKNOWLEDGED && result.uncertain);
     CHECK(result.completion == M::ActionCompletion::NOT_OBSERVED);
@@ -258,7 +258,7 @@ bool invalidOwnerTimeLeavesTheLaneRecoverable() {
     // Rejected time never entered either clock history. The genuine cutoff can still terminate.
     CHECK(F::service(module, fixture.live, owner, module.move.deadlineUs));
     F::MoveResult result;
-    CHECK(F::takeResult(module, 5, result));
+    CHECK(F::takeResult(module, F::MOVE_OPERATION, result));
     CHECK(result.outcome == M::ActionOutcome::DEADLINE &&
           result.execution == M::ActionExecution::NOT_TRANSMITTED && !result.uncertain);
     return true;
@@ -279,7 +279,7 @@ bool invalidTimePreservesOutputsAndPendingTerminal() {
     CHECK(std::memcmp(saved, &module, sizeof module) == 0);
     CHECK(!F::prepareMove(module, fixture.live, fixture.stateRead, fixture.control,
                          fixture.identity, fixture.evidence, fixture.request, fixture.profile,
-                         fixture.options, 5, now, invalid));
+                         fixture.options, F::MOVE_OPERATION, now, invalid));
     CHECK(std::memcmp(saved, &module, sizeof module) == 0);
     CHECK(F::start(module, fixture, now));
     CHECK(F::service(module, fixture.live, owner, now));
@@ -317,7 +317,7 @@ bool invalidTimePreservesOutputsAndPendingTerminal() {
     CHECK(F::service(module, fixture.live, owner, uint64_t(INT64_MAX)));
     CHECK(std::memcmp(saved, &module, sizeof module) == 0);
     F::MoveResult result;
-    CHECK(F::takeResult(module, 5, result));
+    CHECK(F::takeResult(module, F::MOVE_OPERATION, result));
     std::memcpy(saved, &module, sizeof module);
     CHECK(F::service(module, fixture.live, owner, uint64_t(INT64_MAX)));
     CHECK(std::memcmp(saved, &module, sizeof module) == 0);
@@ -380,7 +380,7 @@ bool invalidatedPendingExchangeRetires() {
             CHECK(module.resultReady && !module.outstanding && !owner.pending);
             CHECK(owner.submitted == submitted);
             F::MoveResult result;
-            CHECK(F::takeResult(module, 5, result));
+            CHECK(F::takeResult(module, F::MOVE_OPERATION, result));
             CHECK(result.state == M::ActionState::FAILED);
             CHECK(result.outcome == (expired ? M::ActionOutcome::DEADLINE
                                              : M::ActionOutcome::INVALIDATED));

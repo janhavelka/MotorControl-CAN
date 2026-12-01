@@ -230,6 +230,7 @@ struct Axis {
     L::IdentityObservation identity;
     M::AxisConfig coordinates;
     M::AxisReference witness;
+    MotionLimitsRig::Evidence limits;
     explicit Axis(O::CanBusOwner& owner) : a(owner) {}
 };
 
@@ -357,7 +358,8 @@ struct Rig {
         request.position.relative = true;
         request.position.basis = M::RelativeBasis::ACTUAL;
         return x.a.requestMoveRelative(x.state, x.identity, evidence, request, MoveRig::profile(), nullptr,
-                                       x.coordinates, x.witness, moveOptions(), now + LEAD, now);
+                                       x.coordinates, x.witness, x.limits.attach(moveOptions(), x.state),
+                                       now + LEAD, now);
     }
 };
 

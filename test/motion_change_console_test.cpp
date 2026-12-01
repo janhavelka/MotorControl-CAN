@@ -53,7 +53,7 @@ struct ConsoleRig : Rig {
         readProfile(driver, L::DriverGroup::DRIVER);
         readState();
         CHECK(console.attachMotion(motion));
-        CHECK(motion.setVelocityPrerequisites(state, identity, evidence(), profile(), options()));
+        CHECK(motion.setVelocityPrerequisites(state, identity, evidence(), profile(), velocityOptions()));
         if (changeOpen) {
             L::VelocityChangeEvidence proof;
             proof.gate = L::VelocityGate::MEASURED;
@@ -184,7 +184,8 @@ void velocityAccelerationForm() {
     ConsoleRig native(false);
     L::VelocityProfile equal;
     equal.rampUpTimeMs = equal.rampDownTimeMs = 200;
-    CHECK(native.motion.setVelocityPrerequisites(native.state, native.identity, evidence(), equal, options()));
+    CHECK(native.motion.setVelocityPrerequisites(native.state, native.identity, evidence(), equal,
+                                                    native.velocityOptions()));
     const std::string expected = velocityFrames(native, "@1 velocity 120 rpm native 120 configured normal", output);
     CHECK(native.writes(0x6083, 200) == 1 && native.writes(0x6084, 200) == 1);
     // The named profile is 100/200 ms here; 120 rpm at 600 rpm/s is 200 ms for both ramps.
@@ -242,7 +243,7 @@ void accelerationFormRunAdmitsNoChange() {
 
     ConsoleRig reverse(false);
     CHECK(reverse.motion.setVelocityPrerequisites(reverse.state, reverse.identity, evidence(true), profile(),
-                                                  options()));
+                                                  reverse.velocityOptions()));
     std::string record;
     velocityFrames(reverse, "@1 velocity -120 rpm native 120 accel 600 rpm/s native configured normal", record);
     contains(record, "\"type\":\"ramp_value\",\"id\":1,\"command\":\"velocity\",\"operation_id\":1,"

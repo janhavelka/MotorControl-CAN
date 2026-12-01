@@ -30,7 +30,8 @@ L::ReadOptions ProbeDevice::readOptions(L::ReadKind kind) const noexcept {
     L::ReadOptions result = readOptions_;
     if (kind != L::ReadKind::IDENTITY)
         result.identityWidths = L::IdentityWidths::DECLARED_U16;
-    if (kind != L::ReadKind::DRIVER_SOFT_LIMITS && kind != L::ReadKind::IO_OUTPUT_COMMAND)
+    if (kind != L::ReadKind::DRIVER_SOFT_LIMITS && kind != L::ReadKind::IO_OUTPUT_COMMAND &&
+        kind != L::ReadKind::HOMING)
         result.countWidths = L::CountWidths::DECLARED_U8;
     return result;
 }

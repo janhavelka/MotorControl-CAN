@@ -656,7 +656,8 @@ void staleReports() {
         CHECK(r.request(evidence(), moveRequest(), profile(), nullptr, axisConfig(), 60000).isOk());
         r.finishMove();
         const L::MoveContext& c = moveOf(r);
-        CHECK(c.outcome == M::ActionOutcome::DEADLINE && c.completion == M::ActionCompletion::NOT_OBSERVED);
+        CHECK(c.outcome == M::ActionOutcome::STOPPED_SHORT &&
+              c.completion == M::ActionCompletion::NOT_OBSERVED);
         CHECK(!c.acceptance.present && c.absence.present && r.a.moveFenced());
     }
     {   // An alarm reported mid-move ends the observation scope; its raw cycle is kept.
@@ -670,6 +671,96 @@ void staleReports() {
         CHECK(c.outcome == M::ActionOutcome::OBSERVATION_SCOPE && (c.latest.monitor & L::MONITOR_ALARM));
         CHECK(c.uncertain && !wordsFrom(r, r.startFrame, 0x000f));
     }
+}
+
+void switchAndSoftLimitOutcomes() {
+    scenario = "switch and drive limit outcomes";
+    struct Case {
+        uint16_t input, monitor, status;
+        int32_t position;
+        M::ActionOutcome outcome;
+        bool staleCompletion;
+    };
+    const uint16_t accepted = uint16_t(0x0037 | ACCEPT_BIT);
+    const Case cases[] = {
+        {0, 0, accepted, TARGET - 1, M::ActionOutcome::STOPPED_SHORT, false},
+        {1, 0, accepted, TARGET - 1, M::ActionOutcome::LIMIT_INPUT, false},
+        {2, 0, accepted, TARGET - 1, M::ActionOutcome::STOP_INPUT, false},
+        {0, L::MONITOR_POSITIVE_SOFT_LIMIT, accepted, TARGET - 1, M::ActionOutcome::SOFT_LIMIT, false},
+        {0, L::MONITOR_NEGATIVE_SOFT_LIMIT, accepted, TARGET - 1, M::ActionOutcome::SOFT_LIMIT, false},
+        {0, 0, uint16_t(accepted | COMPLETE_BIT), TARGET - 1, M::ActionOutcome::STOPPED_SHORT, true},
+        {0, L::MONITOR_POSITION_COMPLETE, uint16_t(accepted | COMPLETE_BIT), TARGET,
+         M::ActionOutcome::OBSERVED, false},
+    };
+    for (const Case& test : cases) {
+        Rig r;
+        r.ready();
+        const uint16_t functions[7] = {2, 5};
+        const M::InputWiring wiring[7] = {M::InputWiring::CONNECTED, M::InputWiring::CONNECTED};
+        L::DriverContext inputConfiguration;
+        CHECK(MotionLimitsRig::readDefaults(inputConfiguration, r.current(),
+              L::DriverGroup::IO_INPUT_CONFIGURATION, r.state.startedUs, functions));
+        MotionLimitsRig::Evidence limits;
+        const auto policy = limits.attach(options(), r.state, &inputConfiguration, wiring);
+        const Report reports[] = {
+            {L::MONITOR_RUNNING, uint16_t(accepted | (test.staleCompletion ? COMPLETE_BIT : 0)),
+             TARGET / 2, 120},
+            {test.monitor, test.status, test.position, 0},
+        };
+        r.drive.script = reports;
+        r.drive.scriptLength = 2;
+        CHECK(r.request(evidence(), moveRequest(), profile(), nullptr, axisConfig(), LEAD, policy));
+        for (unsigned i = 0; i < 100 && !moveOf(r).latest.cycle; ++i)
+            r.step();
+        CHECK(moveOf(r).latest.cycle == 1 && (moveOf(r).latest.monitor & L::MONITOR_RUNNING));
+        r.drive.logicalInputs = test.input;
+        r.finishMove();
+        const auto& result = moveOf(r);
+        CHECK(result.outcome == test.outcome && result.latest.position == test.position);
+        if (test.outcome == M::ActionOutcome::OBSERVED) {
+            CHECK(result.completion == M::ActionCompletion::OBSERVED && !result.needsStop);
+            CHECK(wordsFrom(r, r.startFrame, 0x000f) == 1);
+        } else {
+            CHECK(result.completion == M::ActionCompletion::NOT_OBSERVED && result.needsStop);
+            CHECK(!wordsFrom(r, r.startFrame, 0x000f));
+        }
+    }
+}
+
+void awayStartRequiresActualEvidence() {
+    scenario = "held limit needs qualified actual direction";
+    Rig r;
+    r.drive.logicalInputs = 1;
+    r.ready();
+    const uint16_t functions[7] = {2};
+    const M::InputWiring wiring[7] = {M::InputWiring::CONNECTED};
+    L::DriverContext inputConfiguration;
+    CHECK(MotionLimitsRig::readDefaults(inputConfiguration, r.current(),
+          L::DriverGroup::IO_INPUT_CONFIGURATION, r.state.startedUs, functions));
+    MotionLimitsRig::Evidence facts;
+    const auto policy = facts.attach(options(), r.state, &inputConfiguration, wiring);
+    L::LimitDirection direction;
+    direction.target = r.current();
+    direction.positiveToward = 1;
+    direction.awayStartQualified = true;
+    facts.options.direction = &direction;
+    auto axis = axisConfig();
+    M::AxisReference known = witness(r, TARGET + 1);
+    M::AxisReference assumed = known;
+    assumed.source = M::ScaleSource::ASSUMED;
+    L::MoveContext output;
+    const auto validate = [&](const M::AxisReference* reference) {
+        return L::validateMoveAbsolute(output, r.reservation(), r.current(), r.state,
+                                       *r.a.latestControl(), r.identity, evidence(), moveRequest(),
+                                       profile(), nullptr, axis, reference, r.a.nextOperation(),
+                                       r.now, r.now + LEAD, policy);
+    };
+    const unsigned sent = r.wire.sentCount;
+    CHECK(!validate(nullptr) && !validate(&assumed));
+    CHECK(validate(&known));
+    known.nativePosition = TARGET - 1;
+    CHECK(!validate(&known));
+    CHECK(r.wire.sentCount == sent);
 }
 
 // 10. Each phase interrupted by cancel, fault, deadline, reboot and a stop.
@@ -1095,7 +1186,7 @@ void atomicity() {
     const M::MoveRequest request = moveRequest();
     const L::MoveProfile p = profile();
     const M::AxisConfig axis = axisConfig();
-    const L::MoveOptions o = options();
+    const L::MoveOptions o = r.moveOptions();
     const L::MoveEvidence e = evidence();
     const C::SdoCompletion control = *r.a.latestControl();
     {
@@ -1110,6 +1201,11 @@ void atomicity() {
         before.unchanged(c);
         CHECK(L::validateMoveAbsolute(c, live, here, r.state, control, r.identity, e, request, p, nullptr,
                                       axis, nullptr, operation, r.now, r.now + LEAD, o));
+        const M::Status missing = L::prepareMoveAbsolute(
+            c, live, here, r.state, control, r.identity, e, request, p, nullptr, axis, nullptr,
+            operation, r.now, r.now + LEAD, options());
+        CHECK(!missing && missing.detail == int32_t(M::MoveError::STATE));
+        before.unchanged(c);
         // The identity read belongs to the boot it was taken in: another node epoch is not this firmware.
         static L::IdentityObservation rebooted;
         rebooted = r.identity;
@@ -1245,7 +1341,8 @@ void counterZeroInvalidates() {
     CHECK(r.owner.beginOperation(r.a.sequence(), operation, r.now + LEAD, r.now));
     const M::MoveRequest request = moveRequest();
     CHECK(L::prepareMoveAbsolute(move, live, here, r.state, control, r.identity, evidence(), request,
-                                 profile(), nullptr, axis, nullptr, operation, r.now, r.now + LEAD, options()));
+                                 profile(), nullptr, axis, nullptr, operation, r.now, r.now + LEAD,
+                                 r.moveOptions()));
     L::ActionOptions budgets;
     budgets.service = reads();
     budgets.observationIntervalUs = 1000;
@@ -1278,13 +1375,13 @@ void counterZeroInvalidates() {
     static L::MoveContext again;
     CHECK(L::validateMoveAbsolute(again, live, here, r.state, control, r.identity, evidence(), request,
                                   profile(), nullptr, axis, nullptr, operation + 2, r.now, r.now + LEAD,
-                                  options())
+                                  r.moveOptions())
               .detail == int32_t(M::MoveError::TARGET));
     L::AxisReservation renewed = live;
     renewed.target = here;
     const M::Status stale = L::validateMoveAbsolute(again, renewed, here, r.state, control, r.identity,
                                                     evidence(), request, profile(), nullptr, axis, nullptr,
-                                                    operation + 2, r.now, r.now + LEAD, options());
+                                                    operation + 2, r.now, r.now + LEAD, r.moveOptions());
     CHECK(!stale);
 }
 
@@ -1544,6 +1641,8 @@ void runAll() {
     stateGates();
     profileReuse();
     staleReports();
+    switchAndSoftLimitOutcomes();
+    awayStartRequiresActualEvidence();
     interruptions();
     unconfirmedTriggerNotOffered();
     lostTrigger();

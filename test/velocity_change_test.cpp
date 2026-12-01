@@ -24,6 +24,7 @@ struct Rig {
     M::AxisConfig axis = axisConfig();
     L::ReadContext initial, observation, identityRead;
     L::IdentityObservation identity;
+    MotionLimitsRig::Evidence limits;
     L::VelocityContext run;
     L::VelocityChangeEvidence proof;
     M::VelocityRequest replacement = request(180).velocity;
@@ -73,7 +74,7 @@ struct Rig {
         }
         CHECK(L::prepareVelocity(run, live, current, initial, identity, evidence(),
                                   initialRequest, ramps, axis, 4, now,
-                                  now + DEADLINE, options()));
+                                  now + DEADLINE, limits.attach(options(), initial)));
         proof.gate = L::VelocityGate::MEASURED;
         proof.record = 5201;
         proof.model = live.model;

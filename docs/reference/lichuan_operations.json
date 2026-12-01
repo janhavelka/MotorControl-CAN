@@ -123,7 +123,7 @@
           "implementation": [
             "examples/common/ProbeApp.cpp"
           ],
-          "api": "prepareDriverRead/ProbeSettings::requestIo/requestStopInput",
+          "api": "prepareDriverRead/ProbeSettings::requestIo/requestStopInput/requestInputEdit/requestInputRestore/ProbeMotion::inputFacts/setInputWiring",
           "dispatch": "ProbeApp::requestOrdinaryRead",
           "console_dispatch": {
             "path": "examples/common/ProbeConsole.cpp",
@@ -299,7 +299,7 @@
           "implementation": [
             "examples/common/ProbeSettings.cpp"
           ],
-          "api": "prepareDriverRead/ProbeSettings::requestIo/requestStopInput",
+          "api": "prepareDriverRead/ProbeSettings::requestIo/requestStopInput/requestInputEdit/requestInputRestore/ProbeMotion::inputFacts/setInputWiring",
           "dispatch": "ProbeSettings::requestIo",
           "console_dispatch": {
             "path": "examples/common/ProbeConsole.cpp",
@@ -357,7 +357,7 @@
           "implementation": [
             "examples/common/ProbeSettings.cpp"
           ],
-          "api": "prepareDriverRead/ProbeSettings::requestIo/requestStopInput",
+          "api": "prepareDriverRead/ProbeSettings::requestIo/requestStopInput/requestInputEdit/requestInputRestore/ProbeMotion::inputFacts/setInputWiring",
           "dispatch": "ProbeSettings::requestStopInput",
           "console_dispatch": {
             "path": "examples/common/ProbeConsole.cpp",
@@ -803,7 +803,8 @@
         "noteHomeWithdrawal": 1,
         "advanceHomeStop": 2,
         "getHomeReference": 1,
-        "resetHome": 1
+        "resetHome": 1,
+        "checkHomeInputs": 1
       },
       "implementation": [
         "src/profiles/lichuan_c/Homing.cpp",
@@ -842,11 +843,24 @@
             "examples/common/ProbeMotion.cpp",
             "adapters/owner/LichuanAxisSession.cpp"
           ],
-          "api": "ProbeMotion::requestHome/prepareDriverRead",
+          "api": "ProbeMotion::requestHome/prepareDriverRead/checkHomeInputs",
           "dispatch": "ProbeMotion::requestHome",
           "console_dispatch": {
             "path": "examples/common/ProbeConsoleMotion.cpp",
             "function": "ProbeConsole::dispatchMotion"
+          }
+        },
+        {
+          "command": "home",
+          "entry": "checkHomeInputs",
+          "implementation": [
+            "examples/common/ProbeConsoleMotion.cpp"
+          ],
+          "api": "ProbeMotion::requestHome/prepareDriverRead/checkHomeInputs",
+          "dispatch": "ProbeConsole::dispatchLimits",
+          "console_dispatch": {
+            "path": "examples/common/ProbeConsoleMotion.cpp",
+            "function": "ProbeConsole::dispatchLimits"
           }
         }
       ],
@@ -1663,6 +1677,105 @@
         }
       ],
       "python_api_only_reason": "The existing s2_bench_console runner sends finite explicit SYNC commands and retains raw JSONL; no separate automatic SYNC campaign or hardware qualification is claimed."
+    },
+    {
+      "id": "MotionLimits",
+      "header": "include/MotorControlCAN/profiles/lichuan_c/MotionLimits.h",
+      "functions": {
+        "getDriveInputFacts": 2,
+        "getSoftLimitObservation": 1,
+        "getSoftLimitState": 2,
+        "checkMotionLimits": 1
+      },
+      "implementation": [
+        "src/profiles/lichuan_c/MotionLimits.cpp"
+      ],
+      "tests": [
+        {
+          "path": "test/motion_limits_test.cpp",
+          "ctest": "motion_limits"
+        }
+      ],
+      "api_only_reason": "Read projections and start checks use supplied evidence only. They neither acquire new observations nor perform motion.",
+      "console": [
+        {
+          "command": "limits",
+          "entry": "getSoftLimitState",
+          "implementation": [
+            "examples/common/ProbeMotion.cpp"
+          ],
+          "api": "ProbeMotion::softLimitState/setLimitGuard/setTravelGuard",
+          "dispatch": "ProbeMotion::softLimitState",
+          "console_dispatch": {
+            "path": "examples/common/ProbeConsoleMotion.cpp",
+            "function": "ProbeConsole::dispatchLimits"
+          }
+        },
+        {
+          "command": "io",
+          "entry": "getDriveInputFacts",
+          "implementation": [
+            "examples/common/ProbeMotion.cpp"
+          ],
+          "api": "prepareDriverRead/ProbeSettings::requestIo/requestStopInput/requestInputEdit/requestInputRestore/ProbeMotion::inputFacts/setInputWiring",
+          "dispatch": "ProbeMotion::inputFacts",
+          "console_dispatch": {
+            "path": "examples/common/ProbeConsoleMotion.cpp",
+            "function": "ProbeConsole::dispatchLimits"
+          }
+        }
+      ],
+      "python_api_only_reason": "The protocol 18 bench runner checks its separate finite transcript. These API paths are exercised by native tests."
+    },
+    {
+      "id": "InputSettings",
+      "header": "include/MotorControlCAN/profiles/lichuan_c/InputSettings.h",
+      "functions": {
+        "captureInputSettings": 1,
+        "checkInputSettings": 1,
+        "nextInputRestore": 1,
+        "prepareInputEdit": 1,
+        "advanceInputSettings": 1
+      },
+      "implementation": [
+        "src/profiles/lichuan_c/InputSettings.cpp"
+      ],
+      "tests": [
+        {
+          "path": "test/input_settings_test.cpp",
+          "ctest": "input_settings"
+        }
+      ],
+      "api_only_reason": "The one-field edit and restore preparations reuse the ordinary typed DI service. Snapshot helpers perform no wire work.",
+      "console": [
+        {
+          "command": "io",
+          "entry": "prepareInputEdit",
+          "implementation": [
+            "examples/common/ProbeSettings.cpp"
+          ],
+          "api": "prepareDriverRead/ProbeSettings::requestIo/requestStopInput/requestInputEdit/requestInputRestore/ProbeMotion::inputFacts/setInputWiring",
+          "dispatch": "ProbeSettings::requestInputEdit",
+          "console_dispatch": {
+            "path": "examples/common/ProbeConsole.cpp",
+            "function": "ProbeConsole::dispatchDevice"
+          }
+        },
+        {
+          "command": "io",
+          "entry": "nextInputRestore",
+          "implementation": [
+            "examples/common/ProbeSettings.cpp"
+          ],
+          "api": "prepareDriverRead/ProbeSettings::requestIo/requestStopInput/requestInputEdit/requestInputRestore/ProbeMotion::inputFacts/setInputWiring",
+          "dispatch": "ProbeSettings::requestInputRestore",
+          "console_dispatch": {
+            "path": "examples/common/ProbeConsole.cpp",
+            "function": "ProbeConsole::dispatchDevice"
+          }
+        }
+      ],
+      "python_api_only_reason": "The protocol 18 bench runner checks its separate finite transcript. These API paths are exercised by native tests."
     }
   ],
   "ledger_bindings": {

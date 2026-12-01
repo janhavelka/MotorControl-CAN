@@ -266,6 +266,7 @@ Status checkSpeed(const PreparedVelocityTarget& v) {
     return Ok();
 }
 struct Checked {
+    MotionInputAdmission inputAdmission;
     PreparedPositionParameters parameters;
     PreparedVelocityTarget speed;
     MoveSample admission;
@@ -453,6 +454,17 @@ Status checkMove(const MoveContext& output, const AxisReservation& r, const Read
                              "effective displacement is zero; nothing is written",
                              Err::ILLEGAL_VALUE);
     }
+    if (!options.limits)
+        return moveError(MoveError::STATE, "checked DI and soft-limit evidence required");
+    // A commanded base or an assumed reference cannot establish travel away from a held switch.
+    const AxisReference& witness = target.retainedReference;
+    const bool directionKnown = result.known && witness.basis == RelativeBasis::ACTUAL &&
+                                witness.source == ScaleSource::QUALIFIED;
+    const int8_t direction = directionKnown ? (result.displacement < 0 ? -1 : 1) : 0;
+    s = checkMotionLimits(*options.limits, state, current, now, options.maximumAgeUs,
+                          direction, false, result.inputAdmission);
+    if (!s)
+        return s;
     result.mask = 0xf;
     if (profile.setup == MoveSetup::REUSE_STORED) {
         s = checkStored(stored, r, now, options.maximumAgeUs, settings, result.mask);
@@ -501,7 +513,7 @@ Status shape(const MoveContext& c, uint64_t now) {
     if (!validReservation(c.reservation) || !c.operation || !c.step ||
         c.state == ActionState::EMPTY || c.state > ActionState::FAILED ||
         c.phase > MovePhase::CLEAR_EDGE || c.outcome == ActionOutcome::STOP_SENT_UNCONFIRMED ||
-        c.outcome > ActionOutcome::SERVICE_TIMEOUT || c.interruption > MoveInterruption::DEADLINE ||
+        c.outcome > ActionOutcome::HOST_TRAVEL_LIMIT || c.interruption > MoveInterruption::DEADLINE ||
         c.withdrawal > MoveInterruption::DEADLINE || c.evidence.gate != MoveGate::MEASURED ||
         c.setup > ActionExecution::UNKNOWN || c.execution > ActionExecution::UNKNOWN ||
         c.rearm > ActionExecution::UNKNOWN || c.completion > ActionCompletion::OBSERVED ||
@@ -633,11 +645,13 @@ void settleEffects(MoveContext& c) {
             uncertain |= e->effectUncertain;
         }
     const bool triggerPossible =
-        c.execution == ActionExecution::UNKNOWN || c.execution == ActionExecution::ACKNOWLEDGED;
+        c.execution == ActionExecution::UNKNOWN || c.execution == ActionExecution::ACKNOWLEDGED ||
+        (c.triggerPresent && c.trigger.transmissionPossible);
     c.effectsPossible = possible;
+    c.needsStop = (triggerPossible || c.relation.originalOperationId) &&
+                  c.completion != ActionCompletion::OBSERVED;
     c.uncertain = uncertain || c.readUncertain ||
-                  ((triggerPossible || c.relation.originalOperationId) &&
-                   c.completion != ActionCompletion::OBSERVED);
+                  c.needsStop;
 }
 void fail(MoveContext& c, ActionOutcome reason, uint64_t now, const char* message) {
     c.state = ActionState::FAILED;
@@ -679,13 +693,20 @@ void finishCycle(MoveContext& c, const ReadContext& read, uint64_t now, bool ano
     s.statusword = uint16_t(raw(read, StateBlock::STATUS, 0));
     s.modeRaw = uint8_t(raw(read, StateBlock::STATUS, 1));
     s.monitor = uint16_t(raw(read, StateBlock::MONITORS, 0));
+    s.logicalInputs = uint16_t(raw(read, StateBlock::MONITORS, 1));
     s.position = signed32(raw(read, StateBlock::FEEDBACK, 0));
     s.velocity = signed32(raw(read, StateBlock::FEEDBACK, 1));
     s.earliestUs = monitors.earliestUs;
     s.latestUs = monitors.latestUs;
     bound(s, status);
     bound(s, feedback);
+    const bool previouslyRunning = c.latest.present &&
+                                   ((c.latest.monitor & MONITOR_RUNNING) || c.latest.velocity);
     c.latest = s;
+    if (s.monitor & (MONITOR_POSITIVE_SOFT_LIMIT | MONITOR_NEGATIVE_SOFT_LIMIT)) {
+        fail(c, ActionOutcome::SOFT_LIMIT, now, "drive reported a software limit");
+        return;
+    }
     if (s.modeRaw != 1 || (s.statusword & STATUS_LOW_BITS) != STATUS_LOW_BITS ||
         (s.monitor & SCOPE_MONITOR_BITS) || (s.monitor & uint16_t(~MONITOR_DOCUMENTED_BITS))) {
         fail(c, ActionOutcome::OBSERVATION_SCOPE, now,
@@ -721,7 +742,20 @@ void finishCycle(MoveContext& c, const ReadContext& read, uint64_t now, bool ano
     const bool fresh = c.evidence.rule == CompletionRule::AFTER_ABSENCE
                            ? c.absence.present && c.absence.cycle < s.cycle
                            : c.acceptance.cycle < s.cycle;
-    if (!observeOnly && complete && c.acceptance.present && fresh) {
+    const bool arrived = !observeOnly && complete && c.acceptance.present && fresh;
+    if (c.inputMonitoring && previouslyRunning && !(s.monitor & MONITOR_RUNNING) &&
+        !s.velocity && c.triggerPresent && !observeOnly) {
+        const auto& masks = c.inputAdmission;
+        const bool stop = (s.logicalInputs & masks.stopInputs) != 0;
+        const bool limit = (s.logicalInputs & masks.limitInputs) != 0;
+        if (stop || limit || !arrived) {
+            fail(c, stop ? ActionOutcome::STOP_INPUT :
+                    limit ? ActionOutcome::LIMIT_INPUT : ActionOutcome::STOPPED_SHORT, now,
+                 "drive reported stationary before qualified move arrival");
+            return;
+        }
+    }
+    if (arrived) {
         c.completion = ActionCompletion::OBSERVED;
         c.completed = s;
         if (!anotherStep) {
@@ -759,6 +793,9 @@ void publishMove(MoveContext& output, const Checked& result, const AxisReservati
     c.evidence = evidence;
     c.profile = profile;
     c.options = options;
+    c.options.limits = nullptr;
+    c.inputMonitoring = options.limits != nullptr;
+    c.inputAdmission = result.inputAdmission;
     c.parameters = result.parameters;
     c.speed = result.speed;
     c.displacement = result.known ? MoveDisplacement::KNOWN : MoveDisplacement::UNKNOWN;
@@ -1044,6 +1081,8 @@ Status checkReplacement(const MoveContext& output, const MoveContext& original,
         (original.latest.monitor & uint16_t(~MONITOR_DOCUMENTED_BITS)))
         return moveError(MoveError::STATE,
                          "replacement needs a fresh complete running original cycle");
+    if (original.latest.logicalInputs & original.inputAdmission.guardedInputs)
+        return moveError(MoveError::STATE, "assigned protective input is active during the move");
     if (original.deadlineUs - now <= serviceBudget(original.options, MOVE_SERVICE_STEPS + 8))
         return moveError(MoveError::TIME, "replacement services do not fit the original deadline");
     const bool measured = e.gate == MoveChangeGate::MEASURED;
@@ -1120,6 +1159,7 @@ Status checkReplacement(const MoveContext& output, const MoveContext& original,
                          Err::ILLEGAL_VALUE);
     checked.mask = request.fields;
     checked.admission = original.latest;
+    checked.inputAdmission = original.inputAdmission;
     return Ok();
 }
 } // namespace
@@ -1155,6 +1195,7 @@ Status prepareMoveReplacement(MoveContext& output, const MoveContext& original,
         return s;
     publishMove(output, checked, live, original.trigger, original.evidence, request.profile,
                 operation, now, original.deadlineUs, original.options);
+    output.inputMonitoring = original.inputMonitoring;
     output.pulseAdmissionUs = original.pulseAdmissionUs;
     output.relation.originalOperationId = original.operation;
     output.relation.replacementOperationId = operation;
@@ -1279,7 +1320,13 @@ Status recheckAdmission(const MoveContext& c, const AxisConfig& axis,
     const MoveSample& admission = c.relation.originalOperationId ? c.latest : c.admission;
     if (admission.earliestUs > now || now - admission.earliestUs > c.options.maximumAgeUs)
         return moveError(MoveError::STATE, "the admission state read is older than its age cap");
+    if (!c.relation.originalOperationId &&
+        (c.inputAdmission.earliestUs > now ||
+         now - c.inputAdmission.earliestUs > c.options.maximumAgeUs))
+        return moveError(MoveError::STATE, "motion limit evidence expired before move handoff");
     if (c.relation.originalOperationId) {
+        if (admission.logicalInputs & c.inputAdmission.guardedInputs)
+            return moveError(MoveError::STATE, "assigned protective input is active before retrigger");
         if (!exchangeFits(c.deadlineUs, now, c.options.service.queueTimeoutUs,
                           c.options.service.responseTimeoutUs))
             return moveError(MoveError::TIME,

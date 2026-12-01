@@ -7,6 +7,7 @@
 #error "Define the suite's checks counter, scenario and CHECK macro before including BenchDrive.h"
 #endif
 #include "FirmwareProbe.h"
+#include <MotorControlCAN/profiles/lichuan_c/MotionLimits.h>
 #include <MotorControlCAN/profiles/lichuan_c/State.h>
 #include <cstdio>
 #include <cstdlib>
@@ -173,12 +174,13 @@ struct Drive {
     uint16_t heartbeatTime = 0; // 1017:00 as this fake stores it: written by the H line's download.
     uint16_t io[9] = {0x0f, 0x0101, 1, 2, 3, 0x0105, 0x0106, 0x0107, 0x0108};
     uint32_t digitalInputs = 0x00010000; // 60FD.
+    bool inputTrialLevels = false; // Synthetic open terminals: mirror configured polarity in effective 2101.
     bool lateHeld = false;
     M::Frame late;
     unsigned downloads = 0;
     unsigned width(uint16_t index, uint8_t sub) const {
         switch (index) {
-        case 0x1001: case 0x6061: case 0x1009: case 0x100a:
+        case 0x1001: case 0x6061: case 0x1009: case 0x100a: case 0x6098:
             return 1;
         case 0x1018:
             return sub ? 4 : 1;
@@ -188,8 +190,10 @@ struct Drive {
             return sub ? 4 : 1;
         case 0x607d:
             return sub ? 4 : countWidth;
+        case 0x6099:
+            return sub ? 4 : countWidth;
         case 0x1000: case 0x6064: case 0x606c: case 0x607a: case 0x60ff: case 0x6081: case 0x6083: case 0x6084:
-        case 0x60fd: case 0x1005: case 0x1014:
+        case 0x60fd: case 0x1005: case 0x1014: case 0x607c: case 0x609a:
             return 4;
         case 0x1200:
             return sub ? 4 : 1;
@@ -231,7 +235,7 @@ struct Drive {
                 return uint16_t(monitor | L::MONITOR_RUNNING) & ~L::MONITOR_POSITION_COMPLETE;
             }
             return monitor;
-        case 0x2101: return 0xa580;
+        case 0x2101: return inputTrialLevels ? io[1] & 0x7fu : 0xa580;
         case 0x2102: return 0xf008;
         case 0x6041: return status;
         case 0x6061: return mode;
@@ -254,6 +258,7 @@ struct Drive {
         case 0x2201: return subdivision;
         case 0x2202: return limitSelector;
         case 0x607d: return sub == 0 ? limitEntries : sub == 1 ? uint32_t(limitMinimum) : uint32_t(limitMaximum);
+        case 0x6099: return sub == 0 ? 2 : 0;
         case 0x60fd: return digitalInputs;
         case 0x60fe: return sub == 0 ? outputEntries : 0;
         default:
@@ -580,4 +585,28 @@ struct Driver {
             push(reply);
     }
 };
+// Legacy traffic vectors predate the limit snapshot route. Supply explicit synthetic configuration
+// and soft-limit observations at the current fake target without changing those vectors.
+template <typename Route>
+void primeLimits(Route& route, const C::SdoClient& services, const Drive& drive,
+                 unsigned node, uint64_t now) {
+    const uint8_t slot = uint8_t(node - 1);
+    L::IoObservation io;
+    io.fieldCount = 9;
+    io.target.channel = *services.channel(slot);
+    io.target.nodeGeneration = services.node(slot)->route.generation;
+    io.window.earliestUs = io.window.latestUs = now;
+    L::StopInputAssignment assignment;
+    CHECK(L::getStopInputs(io, assignment));
+    L::DriverObservation read;
+    read.group = L::DriverGroup::SOFT_LIMITS;
+    read.fieldCount = 4;
+    read.target = io.target;
+    read.window = io.window;
+    read.softLimitSelectorRaw = drive.limitSelector;
+    read.minimumNative = drive.limitMinimum;
+    read.maximumNative = drive.limitMaximum;
+    L::SoftLimitObservation soft;
+    CHECK(L::getSoftLimitObservation(read, soft) && route.rememberLimits(node, assignment, soft));
+}
 } // namespace BenchDrive

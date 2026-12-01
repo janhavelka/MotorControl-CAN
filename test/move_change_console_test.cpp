@@ -53,7 +53,7 @@ struct ConsoleRig : Rig {
         one.coordinates.originKnown = true;
         one.coordinates.originSource = M::ScaleSource::QUALIFIED;
         one.witness = witness(*this, drive.position);
-        CHECK(motion.setMovePrerequisites(state, identity, evidence(), profile(), nullptr, options()));
+        CHECK(motion.setMovePrerequisites(state, identity, evidence(), profile(), nullptr, moveOptions()));
         if (gate) {
             L::MoveReplacementEvidence proof;
             proof.gate = L::MoveChangeGate::MEASURED;

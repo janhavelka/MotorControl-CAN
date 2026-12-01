@@ -210,6 +210,14 @@ Before copying `MoveRequest`, `MoveRamp`, `PreparedVelocityTarget` or `ReadTarge
 
 ## CLI parity
 
+Prompt 77 routes use `getDriveInputFacts` (`io inputs`), per-axis application
+`InputWiring` declarations (`io wiring`), `getSoftLimitState` (`limits status`),
+and `checkHomeInputs` (`home check`). They inspect or change host facts without
+device traffic. `io snapshot` uses `captureInputSettings`. Explicit `io di`,
+`io polarity` and `io restore` use the ordinary typed DI service with
+`prepareInputEdit` and `nextInputRestore`. Each edit has its own confirmation.
+See the [grammar and acquisition prerequisites](cli_contract.md#switch-ready-inputs-and-limits).
+
 Current RS console protocol is **3**, with plain human output and `@ID` correlated JSONL. Reuse its correlation/framing model, bounded output and naming; include explicit library/profile identity and a documented CAN schema version so a Python client cannot mistake one protocol for the other. RS protocol number alone does not prove wire/schema compatibility.
 
 Two inventory states apply to every route. **Implemented**: in help and dispatch, backed by a tested public path. **Gated**: listed by `caps` with an exact reason, absent from dispatch and working help, and not counted as implemented coverage. The owner column names the prompt that delivers the route; `P40` to `P42` below mean prompts 40 to 42. Prompt 40 ships a compiled-profile inventory for `profile list` and `caps` without prompt 37's `getDiscovery*`; prompt 41 adds discovery-backed fields.

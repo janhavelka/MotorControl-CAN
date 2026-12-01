@@ -195,7 +195,7 @@ GRAMMAR = (
         "route:s node:u trial:u attended:b cycles:u? interval:u? start:u? shaft:u? status:x? pt:i? vt:i? "
         "deadline:u? kind:u? be:u? sp:i? target:i? rpm:u? up:u? down:u? after:u? sd:u? si:u? pred:u? c6:u? "
         "rel:u? base:i? code:u? case:u? obs:u? dur:u? method:u? search:u? creep:u? ramp:u? offset:i? value:i? "
-        "probe:u? reverse:b? word:x? mode:u? replacement:i? duration:u? stop:u? changes:b? experiment:b?"),
+        "probe:u? reverse:b? word:x? mode:u? replacement:i? duration:u? stop:u? changes:b? experiment:b? di:u? edit:u?"),
     Row("TRIAL_NMT", "TRIAL_NMT ", "summary",
         "offered:b phase:u failure:u start:u stopEnd:u preopEnd:u resume:u due:u end:u"),
     Row("TRIAL_NMT_STEP", "TRIAL_NMT_STEP ", "summary",
@@ -222,6 +222,10 @@ GRAMMAR = (
     Row("TRIAL_HISTORY", "TRIAL_HISTORY ", "summary", "count:u e1:x? e2:x? e3:x? e4:x?"),
     Row("TRIAL_EMCY", "TRIAL_EMCY ", "summary", "data:h", signals=(("health", "data"),), per_node=True),
     Row("TRIAL_STATUS", "TRIAL_STATUS ", "summary", "code:u detail:i"),
+    Row("TRIAL_LIMIT_CHECK", "TRIAL_LIMIT_CHECK ", "summary",
+        "soft:u guard:u home17:u detail17:i switch17:x home18:u detail18:i switch18:x "
+        "home24:u detail24:i switch24:x home29:u detail29:i switch29:x"),
+    Row("TRIAL_INPUT_EDIT", "TRIAL_INPUT_EDIT ", "summary", "edited:b restored:b review:b samples:u"),
     # The enable, stop and move summaries publish their results under names of their own: one record can
     # hold a move and its planned stop, and the transition log keys on (category, signal, node).
     Row("TRIAL_ENABLE", "TRIAL_ENABLE ", "summary",
@@ -727,7 +731,8 @@ TRIAL_ROUTES = {"readiness-actions": "actions", "readiness-io": "io", "readiness
                 "loop": "loop", "mode-probe": "mode-probe", "position-change": "position-change",
                 "velocity-change": "velocity-change", "velocity-nmt": "velocity-nmt", "motor-release": "release",
                 "save": "save", "restore": "restore",
-                "backup-compare": "backup-compare"}
+                "backup-compare": "backup-compare", "limits-snapshot": "limits-snapshot",
+                "input-trial": "input-trial"}
 for _command, _route in TRIAL_ROUTES.items():
     EXPECTED[_command] = Expect("TRIAL", "TRIAL admitted", 0, "trial_" + _route, _TRIAL_RESPONSES)
 
@@ -757,6 +762,15 @@ _TRIAL_IO = (_IMAGE + tuple((0x2400, sub, 2) for sub in range(9)) +
              tuple((index, 0, 2) for index in range(0x2401, 0x2408)) +
              ((0x60FE, 0, 1), (0x60FE, 1, 4), (0x60FE, 2, 4)) + _IMAGE)
 _TRIAL_TUNING = _IMAGE + tuple((index, 0, 2) for index in range(0x2502, 0x2521)) + _IMAGE
+_TRIAL_LIMITS_SNAPSHOT = (
+    (_IDENTITY[0], (0x1009, 0, 1), (0x100A, 0, 1)) + _IDENTITY[3:] +
+    tuple((0x2400, sub, 2) for sub in range(9)) + _FULL + ((0x60FD, 0, 4),) +
+    ((0x607C, 0, 4), (0x6098, 0, 1), (0x6099, 0, 2), (0x6099, 1, 4), (0x6099, 2, 4), (0x609A, 0, 4),
+     (0x2202, 0, 2), (0x607D, 0, 2), (0x607D, 1, 4), (0x607D, 2, 4)))
+_INPUT_IDENTITY = _TRIAL_LIMITS_SNAPSHOT[:9]
+_INPUT_CONFIG = tuple((0x2400, sub, 2) for sub in range(9))
+_INPUT_STATE = _FULL + ((0x60FD, 0, 4),)
+_INPUT_WRITES = (28, 87)
 _ERRORS = ((0x1001, 0, 1), (0x603F, 0, 2))
 _HISTORY_ENTRIES = tuple((0x1003, subindex, 4) for subindex in range(1, 5))
 # velocity-target: two full reads, the 60FF download and, only after its acknowledgement, its upload and one
@@ -801,6 +815,7 @@ INVENTORIES = {
     "trial_actions": (_TRIAL_ACTIONS, (22,)),
     "trial_io": (_TRIAL_IO, (37,)),
     "trial_tuning": (_TRIAL_TUNING, (45,)),
+    "trial_limits-snapshot": (_TRIAL_LIMITS_SNAPSHOT, (38,)),
     "trial_history": _trial_history,
     "trial_velocity-target": (_TRIAL_VELOCITY_TARGET, (29,)),
     "trial_controlword": _trial_controlword,
@@ -1296,7 +1311,7 @@ def _check_terminal(report, result, position, rows, previous):
 # field at that field's slot and reads back from slot 10, and a state read that includes 1003 skips the
 # entry slots its count leaves unread. Their steps rise with gaps; the header's terminal count still
 # shows a missing RESULT line.
-SLOT_STEP_ROUTES = frozenset(("settings-2202", "io-di3", "clear-alarm", "subdivision", "loop"))
+SLOT_STEP_ROUTES = frozenset(("settings-2202", "io-di3", "clear-alarm", "subdivision", "loop", "input-trial"))
 # Backlog S16: a velocity record may hold stop work after its first failed terminal, the run's own stop
 # after a failure or the route's fallback QUICK_STOP after a run that ended needing a stop with none sent
 # (BenchRoute::serviceAction). Only a 6040 download of 010F or 000B and the stop cycle's MONITORS, STATUS
@@ -1620,7 +1635,17 @@ def _check_record(report, records, expect):
     # its own node; the observer's failures stay listed.
     nodes = sorted({result.values.get("node", node) for result in results} | {node})
     route = values.get("route")
+    if route == "limits-snapshot":
+        if nodes != [node]:
+            report.error("wrong_node", header.number, "limits-snapshot accepts only its selected node")
+        summaries = [r for r in records if r.kind == "TRIAL_LIMIT_CHECK" and r.status == "parsed"]
+        if len(summaries) > 1 or (not values["failure"] and len(summaries) != 1):
+            report.error("limits_summary_count", header.number, "expected one local admission summary on success")
     plan = next((r for r in records if r.kind == "TRIAL_PLAN" and r.status == "parsed"), None)
+    if route == "input-trial":
+        rows = _check_input_trial(report, header, plan, records, results, traffic, node, nodes)
+        inventory = (rows, (107,)) if rows else None
+        report.inventory_checked = rows is not None
     stop_after_failure = header.kind == "TRIAL" and (
         route in STOP_AFTER_FAILURE_ROUTES or
         (route in STOP_AFTER_FAILURE_STARTS and plan is not None and
@@ -1670,6 +1695,12 @@ def _check_node_terminals(report, results, frames, node, rows, stop_after_failur
         documented = _check_terminal(report, result, position, rows, previous)
         previous = result
         data = result.values
+        if route in ("limits-snapshot", "input-trial"):
+            direction = int(route == "input-trial" and position in _INPUT_WRITES)
+            if data.get("dir") != direction:
+                report.error("wrong_direction", result.number, "direction differs from the fixed input route")
+        if route == "limits-snapshot" and documented is not None and not data["outcome"] and data["size"] != documented:
+            report.error("wrong_typed_width", result.number, "limits-snapshot width differs from its fixed read")
         if terminal_failure is not None and result.number not in guard_work and not (
                 stop_after_failure and
                 _stop_work(result, windows[cursor] if data["possible"] and cursor < len(windows) else None)):
@@ -1704,6 +1735,54 @@ def _check_node_terminals(report, results, frames, node, rows, stop_after_failur
             (report.warn if position == cursor - 1 else report.error)(
                 "tx_report_not_copied", window["tx"].number)
     return terminal_failure
+
+
+def _check_input_trial(report, header, plan, records, results, traffic, node, nodes):
+    """Verify the route's exact one-field write, readbacks and settled restoration."""
+    summaries = [r for r in records if r.kind == "TRIAL_INPUT_EDIT" and r.status == "parsed"]
+    if plan is None or len(summaries) != 1 or nodes != [node]:
+        report.error("input_trial_summary", header.number, "expected one plan and result for the selected node")
+        return None
+    di, kind, value = (plan.values.get(key) for key in ("di", "edit", "value"))
+    if di not in range(3, 7) or kind not in (0, 1) or value not in ((0, 1) if kind else (0, 1, 2, 3, 7, 8, 9, 10, 11, 12, 13)):
+        report.error("input_trial_plan", plan.number, "unsupported input experiment")
+        return None
+    sub = 1 if kind else di + 2
+    write = ((0x2400, sub, 2),)
+    rows = (_INPUT_IDENTITY + _INPUT_CONFIG + _INPUT_STATE + write + _INPUT_CONFIG + 3 * _INPUT_STATE +
+            _INPUT_CONFIG + _INPUT_STATE + write + _INPUT_CONFIG + _INPUT_STATE)
+    state = summaries[0].values
+    if not header.values["failure"] and (not state["edited"] or not state["restored"] or
+                                         state["review"] or state["samples"] != 3):
+        report.error("input_trial_not_restored", summaries[0].number, "missing edit, samples or restore")
+    if state["restored"] and (not state["edited"] or state["review"] or len(results) < 97):
+        report.error("input_trial_not_restored", summaries[0].number, "restore contradicts retained evidence")
+
+    def words(first, count):
+        selected = results[first:first + count]
+        if len(selected) != count or any(r.values["outcome"] or r.values.get("dir") or r.values["size"] != 2
+                                         for r in selected):
+            return None
+        return [int.from_bytes(bytes.fromhex(r.values["data"])[:2], "little") for r in selected]
+
+    baseline = words(9, 9)
+    if baseline is not None:
+        original = baseline[sub]
+        candidate = baseline[:]
+        candidate[sub] = ((original & ~(1 << di)) | (value << di)) if kind else value
+        expected = [candidate[sub], original]
+        downloads = [r for r in traffic if r.kind == "TRAFFIC" and _frame_node(r) == node and
+                     r.values.get("k") == 1 and r.values.get("dlc") == 8 and
+                     bytes.fromhex(r.values["data"])[0] not in (0x40, 0x80)]
+        for i, frame in enumerate(downloads):
+            payload = bytes.fromhex(frame.values["data"])
+            if i >= len(expected) or payload != bytes((0x2B, 0, 0x24, sub)) + expected[i].to_bytes(2, "little") + b"\0\0":
+                report.error("input_trial_write", frame.number, "unexpected input download")
+        if state["edited"] and words(29, 9) != candidate:
+            report.error("input_trial_edit_readback", summaries[0].number)
+        if state["restored"] and (words(68, 9) != candidate or words(88, 9) != baseline):
+            report.error("input_trial_restore_readback", summaries[0].number)
+    return rows
 
 
 def _check_record_outcome(report, header, results, terminal_failure, inventory):
@@ -1820,6 +1899,8 @@ def _check_trial(report, records, meta):
     if header["route"] == "clear-alarm":
         _check_clear_method(report, records, meta)
     _check_change_request(report, records, meta)
+    if header["route"] == "input-trial" and meta.get("line"):
+        _check_input_request(report, records, meta["line"])
     if header["route"] == "velocity-nmt":
         _check_nmt_velocity(report, records, meta)
     requested = {"route": TRIAL_ROUTES.get(meta.get("command")), "node": meta.get("node"),
@@ -1830,6 +1911,34 @@ def _check_trial(report, records, meta):
         for name, wanted in requested.items():
             if wanted is not None and start.values[name] != wanted:
                 report.error("wrong_procedure", start.number, "%s requested %s" % (name, wanted))
+
+
+def _check_input_request(report, records, line):
+    """Pin typed input results to the nine baseline words supplied before handoff."""
+    import zlib
+
+    plan = next((r for r in records if r.kind == "TRIAL_PLAN" and r.status == "parsed"), None)
+    if plan is None:
+        return
+    try:
+        body, separator, crc = line.strip().rpartition(",K")
+        if not separator or len(crc) != 8 or int(crc, 16) != zlib.crc32(body.encode("ascii")):
+            raise ValueError("CRC")
+        if not body.startswith("Tj"):
+            raise ValueError("route")
+        fields = [int(field) for field in body[2:].split(",")]
+        if len(fields) != 15 or tuple(fields[:6]) != tuple(plan.values.get(key) for key in
+                                                          ("node", "trial", "attended", "di", "edit", "value")):
+            raise ValueError("selected terminal or edit differs")
+        if any(not 0 <= word <= 65535 for word in fields[6:]):
+            raise ValueError("baseline word outside U16")
+        results = [r.values for r in records if r.kind == "RESULT" and r.status == "parsed"]
+        if any(v.get("dir") and v["possible"] for v in results):
+            image = [int.from_bytes(bytes.fromhex(v["data"])[:2], "little") for v in results[9:18]]
+            if image != fields[6:]:
+                raise ValueError("fresh preimage differs from the requested baseline")
+    except (AttributeError, TypeError, UnicodeError, ValueError) as error:
+        report.error("request_byte_mismatch", plan.number, str(error))
 
 
 def _check_guard_request(report, guard, route, meta):

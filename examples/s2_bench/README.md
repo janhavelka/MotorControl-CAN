@@ -418,7 +418,7 @@ the route's. The
 line is drained whole each turn, because it can be longer than the platform's 64-byte input ring,
 and it ends in `,K` and the CRC-32 of every byte before it, which the firmware checks before parsing
 (`TRIAL_REFUSED reason=crc`). `BenchRoute` and one `AxisSession` per node are allocated from internal
-heap on first use and never freed; `PONG` reports `routes=17` (this line protocol), `trial` and
+heap on first use and never freed; `PONG` reports `routes=18` (this line protocol), `trial` and
 `motion`. While a velocity runs the firmware refuses `A`: its own stop at the due time is its only
 software bound, and the attendant's cutoff is the immediate control. A run that ends needing a stop
 with none of its own sent, as when word 15's reply is lost, gets one fallback QUICK_STOP (best-effort
@@ -427,6 +427,46 @@ record whose run still needs a stop and in which no stop left, `s2_bench.py` pri
 `ALERT: node N MAY BE RUNNING` and exits 4 (backlog S16, trial 1009). Routes, prerequisites, records and the runner are in
 [hardware_bench.md](../../docs/hardware_bench.md#attended-bench-routes). `MotionPreview` stays an
 offline review artifact, and its `executionReady` stays false.
+
+Protocol 18 adds `Ti<node>,<trial>` with the usual line checksum. Use
+`scripts/s2_bench.py --command limits-snapshot` with the selected node and
+explicit fixture options. It issues 38 typed uploads of identity,
+`2400:00..08`, state including effective `2101` and raw `60FD`,
+homing parameters and soft-limit settings. The fixture uses the observed
+two-byte `607D:00` and `6099:00` widths. `TRIAL_LIMIT_CHECK` records the local soft-limit and input
+admission checks and the switch witness results for methods 17, 18, 24 and 29.
+Each switch mask uses bit n for DIn. The fixture declarations name all seven
+external DI terminals as unconnected. The snapshot issues no settings download
+and does not open the homing gate.
+
+The typed `move`, `velocity`, `velocity-change` and `velocity-nmt` routes
+need this snapshot for the same node before their ordinary admission reads.
+Those reads provide current effective levels. The original assignment and
+soft-limit observation must still be fresh, with matching binding,
+configuration and node generations.
+The shared console's arming can copy that same snapshot without renewing
+its timestamp. Keep the console's per-axis wiring declarations explicit.
+
+`Tj` is one volatile input trial on DI3 through DI6. The runner command
+`input-trial` takes `--input-baseline` pointing to an earlier complete
+`limits-snapshot` capture for this node and image, `--input`, `--input-edit
+function|polarity` and `--value`, plus the usual settings campaign options.
+It reads the configuration again and requires the same nine words and a
+released standstill. It sends at most one typed edit and one typed restore,
+each with a full matched readback. The three observation cycles start at
+100 ms intervals after the edit readback and retain effective `2101` and raw
+`60FD` separately. A deadline, changed state or EMCY ends the series.
+An uncertain or unverified change blocks further bench work and retains the
+original capture for review. A read-only snapshot and an explicit stop on
+the same node remain available under their ordinary prerequisites. No
+mutation is retried.
+
+Prompt 77's B4 physical host-limit campaign remains deferred. There is no
+dedicated S2 route for the four admission cases and crossing stop. It needs
+current fixture identity, released/still state and matching B1 images first,
+plus a current written waiver explicitly covering motion for an unattended
+run. The defined scope is at most 60 rpm and a few seconds with the route's
+own stop, final stopped observations and a fresh B1 equality comparison.
 
 The shared console's arming lines `TY`, `TB` and `TX` are routes of the same object, with no write; they
 are described with the console below.

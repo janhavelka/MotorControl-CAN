@@ -141,7 +141,8 @@ Status getDriver(const DriverContext& c, const ReadTarget& target, uint64_t now,
     case DriverGroup::HOMING:
         candidate.homeOffsetRaw = signed32(v[0].raw);
         candidate.homeMethodRaw = uint8_t(v[1].raw);
-        candidate.homeSpeedEntries = uint8_t(v[2].raw);
+        candidate.homeSpeedEntries = uint16_t(v[2].raw);
+        candidate.homeSpeedEntriesWidth = v[2].object.widthBytes;
         candidate.homeSearchSpeedRpm = v[3].raw;
         candidate.homeCreepSpeedRpm = v[4].raw;
         candidate.homeRampTimeMs = v[5].raw;

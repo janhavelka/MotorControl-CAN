@@ -1,5 +1,13 @@
 # Live source and responsibility map
 
+## Switch-ready limits and input settings (prompt 77)
+
+`MotionLimits.h/.cpp` joins typed DI, `2101`, raw `60FD` and software-limit
+facts for the installed profile. `InputSettings.h/.cpp` adds a same-axis
+DI snapshot and one-field edits to the ordinary settings boundary. The shared
+`ProbeMotion` and console supply declared wiring and guard settings.
+`BenchRoute` and `scripts/s2_bench.py` implement the explicit protocol 18 trials.
+
 ## Extension qualification diagnostics (prompt 54)
 
 | Responsibility | Implementation | Actual check / boundary |

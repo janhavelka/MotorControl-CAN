@@ -17,7 +17,7 @@ int main() {
         nowUs += 500;
     }
     F::MoveResult result;
-    if (!F::takeResult(module, 5, result))
+    if (!F::takeResult(module, F::MOVE_OPERATION, result))
         return 3;
     std::printf("Synthetic consumer: axis %lu, target %ld, admitted=%u, wire=%u, execution=%u, "
                 "completion=%u, uncertain=%u\n",

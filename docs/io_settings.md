@@ -84,6 +84,25 @@ and an operation's required input are independent facts. Prompt 19's state
 `MONITORS` block exposes `2101/2102` logical words separately; no `60FD` bit
 layout or physical voltage is inferred from them. Configuration/value/mask reads
 leave `wiringKnown`, `electricalLevelsKnown` and `outputMappingKnown` false.
+
+### Motion input facts and reversible DI edits
+
+`getStopInputs` decodes origin, positive and negative limit, stop and emergency
+stop assignments. `getDriveInputFacts` joins that acquisition with the same
+axis's fresh `2101`, seven explicit `InputWiring` declarations and optional
+raw `60FD`. The two monitor ages remain independent. An open terminal with an
+assigned function can still report effective, especially when inverted.
+
+`captureInputSettings` retains `2400:00..08` and the target and acquisition
+epochs. `prepareInputEdit` uses that image and a fresh stationary report to
+change one DI3–DI6 field through the ordinary settings service. It accepts a
+nonzero function only with polarity zero, and a polarity change only with
+function zero. Codes 4–6 and DI0–DI2 are outside this policy. Each edit and
+restore step requires full matching readback, including the other fields and
+reserved bits. `nextInputRestore` chooses one needed field on that same node.
+A lost reply or contradictory readback retains the original image for explicit
+reconciliation and refuses further edits. See the
+[console commands](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/cli_contract.md#switch-ready-inputs-and-limits).
 An application may leave an input unused. A method that needs an origin signal
 requires its own current, applicable known/active evidence; a fake fixture does
 not qualify that evidence on hardware.

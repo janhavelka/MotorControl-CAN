@@ -188,12 +188,15 @@ const ConsoleCommand commands[] = {
      C::ASYNCHRONOUS, "Finite velocity; RAMP=accel VALUE ACCEL FRAME sets both ramps; native means the "
                       "configured rate dimension.",
      nullptr, 60},
-    {"home", "home methods | home read | home METHOD SPEED SPEED RAMP_MS zero",
-     "ProbeMotion::requestHome/prepareDriverRead",
+    {"home", "home methods | home read | home check METHOD | home METHOD SPEED SPEED RAMP_MS zero",
+     "ProbeMotion::requestHome/prepareDriverRead/checkHomeInputs",
      "exact method, input, parameter and completion qualification", E::DEVICE_ACTION,
      C::ASYNCHRONOUS, "Inspect methods or request qualified zero-offset homing; SPEED=RPM|speed VALUE RATE "
                       "FRAME [round POLICY ERROR]; a ramp in acceleration form is refused.",
      nullptr, 60},
+    {"limits", "limits status | limits guard on|off | limits travel on|off",
+     "ProbeMotion::softLimitState/setLimitGuard/setTravelGuard", "selected live host axis",
+     E::HOST_CONFIGURATION, C::REPLY, "Inspect drive and host limits, or set a host-only guard.", nullptr, 77},
     {"mode", "mode AXIS_ID 1|3|6", "ProbeMotion::requestModeSelect/prepareModeSelect",
      "named fresh not-enabled or power-up report", E::DEVICE_ACTION, C::ASYNCHRONOUS,
      "Select a documented mode with one 6060 write; never enables.", nullptr, 57},
@@ -227,11 +230,13 @@ const ConsoleCommand commands[] = {
      "external fresh prerequisites; Q20 ordinary reads", E::DEVICE_SETTING, C::ASYNCHRONOUS,
      "Typed native groups; writes require an attached reviewed settings session.", nullptr, 41},
     {"io", "io read inputs|outputs|filters|command | io set POLARITY F0 F1 F2 F3 F4 F5 F6 | "
-           "io stop-input DI 5|6 0|1",
-     "prepareDriverRead/ProbeSettings::requestIo/requestStopInput",
+           "io stop-input DI 5|6 0|1 | io inputs | io wiring DI STATE | io snapshot | io di DI CODE | "
+           "io polarity DI 0|1 | io restore",
+     "prepareDriverRead/ProbeSettings::requestIo/requestStopInput/requestInputEdit/requestInputRestore/"
+     "ProbeMotion::inputFacts/setInputWiring",
      "full DI candidate; external fresh prerequisites; DO actions gated", E::DEVICE_SETTING,
-     C::ASYNCHRONOUS, "Read raw groups, explicitly assign all DI functions/polarity, or assign one "
-                      "stop input (5 stop, 6 emergency) keeping the other terminals; volatile.", nullptr,
+     C::ASYNCHRONOUS, "Read raw groups, assign DI or stop functions, or use a retained snapshot for "
+                      "one volatile DI3..DI6 edit or restore step at a time.", nullptr,
      41},
     {"control", "control read | control set 0|1|2",
      "prepareControlRead/ProbeSettings::requestControl",
@@ -1165,7 +1170,7 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                     outcome = "INVALIDATED";
                     uncertain = true;
                 } else {
-                    settings_->service(now);
+                    const M::Status progress = settings_->service(now);
                     if (settings_->active())
                         continue;
                     const auto& result = settings_->context();
@@ -1177,6 +1182,13 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                     completed = result.servicedUs;
                     abortKnown = result.evidencePresent && result.evidence.abortValid;
                     abortCode = result.evidence.abortCode;
+                    if (!progress && settings_->inputSnapshot().operation == op.nativeOperation) {
+                        succeeded = false;
+                        outcome = "INPUT_EDIT_NOT_CONFIRMED";
+                        status = M::errToString(progress.code);
+                        detail = progress.detail;
+                        uncertain = uncertain || result.effectsPossible;
+                    }
                 }
             } else if (op.commissioning) {
                 if (!commissioning_ || !commissioning_->retained() ||
@@ -1329,6 +1341,12 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                     outcome = "INVALIDATED";
                     uncertain = true;
                 } else {
+                    if (read.state == M::ReadState::SUCCEEDED &&
+                        (read.kind == L::ReadKind::IO_INPUT_CONFIGURATION ||
+                         read.kind == L::ReadKind::DRIVER_SOFT_LIMITS)) {
+                        if (ProbeMotion* axis = selectedMotion())
+                            axis->retainLimitRead(now, 1000000);
+                    }
                     if ((op.automatic || op.capture) && !readValues(op, now))
                         continue;
                     if (op.monitor && device_ && device_->nextMonitor(now))
@@ -1602,6 +1620,12 @@ void ProbeConsole::dispatch(const ConsoleLine& line, uint64_t now) noexcept {
     }
     if (equal(name, "enable-fault")) {
         dispatchEnableFault(line);
+        return;
+    }
+    if (equal(name, "limits") ||
+        (equal(name, "io") && (equal(line.token(1), "inputs") || equal(line.token(1), "wiring"))) ||
+        (equal(name, "home") && equal(line.token(1), "check"))) {
+        dispatchLimits(line, now);
         return;
     }
     if (equal(name, "motion") || equal(name, "move") || equal(name, "moveby") ||
@@ -2175,6 +2199,21 @@ void ProbeConsole::dispatchLocal(const ConsoleLine& line, uint64_t now, size_t i
         if (!axisCommand(line, request)) {
             reject("invalid_arguments");
             return;
+        }
+        if (request.kind == HostAxisCommandKind::CONFIGURE &&
+            request.field == HostAxisField::SOFT_LIMITS && selectedMotion()) {
+            if (request.value.denominator != 1 || request.secondValue.denominator != 1) {
+                reject("integer_absolute_command_limits_required");
+                return;
+            }
+            const M::Status status = selectedMotion()->configureHostLimits(
+                !request.clear, request.value.numerator, request.secondValue.numerator, now);
+            if (!status) {
+                error(id, json, name, status.msg, false, status.code, status.detail);
+                return;
+            }
+            ok();
+            break;
         }
         HostAxisView view;
         const M::Status status = app_.executeHostAxis(request, now, view);
@@ -3154,6 +3193,62 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             op->automatic = true;
             op->readOperation = app_.readContext().operation;
             admit(*op);
+        } else if (equal(name, "io") &&
+                   (equal(line.token(1), "snapshot") || equal(line.token(1), "restore") ||
+                    equal(line.token(1), "di") || equal(line.token(1), "polarity"))) {
+            const char* action = line.token(1);
+            const bool snapshot = equal(action, "snapshot"), restore = equal(action, "restore");
+            const bool polarity = equal(action, "polarity");
+            uint32_t terminal = 0, value = 0;
+            if ((snapshot || restore) ? count != 2
+                : count != 4 || !unsignedDecimal(line.token(2), terminal) ||
+                      !unsignedDecimal(line.token(3), value) || terminal < 3 || terminal > 6 ||
+                      value > (polarity ? 1u : 13u)) {
+                reject("io_snapshot_restore_or_single_DI3_to_DI6_edit_required");
+                return;
+            }
+            if (!settings_ || !app_.selected() || !sameReadTarget(*app_.selected(), settings_->target()) ||
+                now > uint64_t(INT64_MAX) - 1000000) {
+                reject("Q20_external_fresh_prerequisites_and_handoff_guard_required");
+                return;
+            }
+            if (snapshot) {
+                const M::Status captured = settings_->captureInputs(now);
+                if (!captured) {
+                    rejectStatus(captured);
+                    return;
+                }
+                ok();
+                text.add(json ? ",\"input_snapshot\":true,\"configuration_generation\":%lu"
+                              : "captured input snapshot generation %lu",
+                         static_cast<unsigned long>(settings_->target().channel.binding.configurationGeneration));
+            } else {
+                Operation* op = available();
+                if (!op) {
+                    reject("retained_results_full");
+                    return;
+                }
+                L::InputEdit edit;
+                edit.input = uint8_t(terminal);
+                edit.kind = polarity ? L::InputEditKind::POLARITY : L::InputEditKind::FUNCTION;
+                edit.value = uint16_t(value);
+                bool started = true;
+                const M::Status requested = restore ? settings_->requestInputRestore(now, now + 1000000, started)
+                                                   : settings_->requestInputEdit(edit, now, now + 1000000);
+                if (!requested) {
+                    rejectStatus(requested);
+                    return;
+                }
+                if (started) {
+                    *op = Operation();
+                    op->settings = true;
+                    op->nativeOperation = settings_->context().operation;
+                    admit(*op);
+                } else {
+                    ok();
+                    text.add(json ? ",\"input_snapshot_restored\":true" : "fresh input image matches snapshot");
+                }
+            }
         } else if (equal(name, "io") && equal(line.token(1), "stop-input")) {
             // Prompt 62: one terminal to stop (5) or emergency stop (6), the others kept from the fresh
             // input-configuration read; the same volatile write and readback as `io set`.

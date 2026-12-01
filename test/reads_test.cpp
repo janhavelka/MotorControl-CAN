@@ -1399,7 +1399,7 @@ void countWidthVariants() {
         CHECK(L::getIo(d, target(), 10, 1000, io) && io.outputEntries == 2 && io.outputEntriesWidth == 1);
     }
 }
-// MEASURED_U16 is refused on every kind but its two groups, and an unknown value on all of them.
+// MEASURED_U16 is scoped to the three reviewed groups. Unknown options always refuse.
 void countWidthOptionRejectsAtomically() {
     const C::PdoMapEvidence map = mapEvidence();
     const L::CountWidths values[] = {L::CountWidths::MEASURED_U16, static_cast<L::CountWidths>(2),
@@ -1435,7 +1435,8 @@ void countWidthOptionRejectsAtomically() {
         beforeDriver.unchanged(driver);
         checkArgument(L::prepareTuningRead(driver, target(), 2, 0, 10000, o, L::TuningGroup::EDS_GAINS));
         beforeDriver.unchanged(driver);
-        const L::ReadKind kinds[] = {L::ReadKind::DRIVER_SOFT_LIMITS, L::ReadKind::IO_OUTPUT_COMMAND};
+        const L::ReadKind kinds[] = {L::ReadKind::DRIVER_SOFT_LIMITS, L::ReadKind::IO_OUTPUT_COMMAND,
+                                     L::ReadKind::HOMING};
         for (L::ReadKind kind : kinds) {
             const M::Status checked = L::validateRead(kind, target(), 2, 0, 10000, o);
             CHECK(bool(checked) == (value == L::CountWidths::MEASURED_U16));
@@ -1445,6 +1446,8 @@ void countWidthOptionRejectsAtomically() {
             beforeDriver.unchanged(driver);
             checkArgument(L::prepareDriverRead(driver, target(), 2, 0, 10000, o, L::DriverGroup::IO_OUTPUT_COMMAND));
             beforeDriver.unchanged(driver);
+            checkArgument(L::prepareDriverRead(driver, target(), 2, 0, 10000, o, L::DriverGroup::HOMING));
+            beforeDriver.unchanged(driver);
         }
         checkArgument(L::validateRead(L::ReadKind::DRIVER_MOTION_PARAMETERS, target(), 2, 0, 10000, o));
     }
@@ -1453,6 +1456,7 @@ void countWidthOptionRejectsAtomically() {
     both.countWidths = L::CountWidths::MEASURED_U16;
     both.identityWidths = L::IdentityWidths::MEASURED_U8;
     checkArgument(L::prepareDriverRead(driver, target(), 2, 0, 10000, both, L::DriverGroup::SOFT_LIMITS));
+    checkArgument(L::prepareDriverRead(driver, target(), 2, 0, 10000, both, L::DriverGroup::HOMING));
     checkArgument(L::prepareIdentity(c, target(), 2, 0, 10000, both));
     beforeDriver.unchanged(driver);
     before.unchanged(c);

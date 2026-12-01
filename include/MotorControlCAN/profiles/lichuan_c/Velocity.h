@@ -6,6 +6,7 @@
  * SPDX-License-Identifier: MIT
  */
 #pragma once
+#include <MotorControlCAN/profiles/lichuan_c/MotionLimits.h>
 #include <MotorControlCAN/VelocityOperation.h>
 #include <MotorControlCAN/profiles/lichuan_c/Actions.h>
 #include <MotorControlCAN/profiles/lichuan_c/DriverSettings.h>
@@ -176,6 +177,8 @@ struct VelocityOptions {
      * VELOCITY_ENABLE_WINDOW_MAXIMUM_CYCLES, the most extra cycles the window can add. */
     uint64_t enableSpacingUs = 0;
     ReleaseExperiment wordSevenRelease; ///< Optional release experiment for this enable alone.
+    const MotionLimitOptions* limits = nullptr; ///< Required call-only checked input and drive limit policy.
+    const AxisReference* travelGuard = nullptr; ///< Optional qualified ACTUAL witness in the 6064 coordinate domain.
 };
 /** Direct phases; there is one SDO engine and no internal motion scheduler. */
 enum class VelocityPhase : uint8_t {
@@ -199,6 +202,7 @@ struct VelocitySample {
     uint32_t cycle = 0;      ///< Nonwrapping cycle count; zero identifies admission.
     uint16_t statusword = 0; ///< Raw 6041, interpreted only with evidence.layout.
     uint16_t monitor = 0;    ///< Raw 2100; never merged into statusword.
+    uint16_t logicalInputs = 0; ///< Effective 2101 word from the same observation cycle.
     uint8_t modeRaw = 0;     ///< Raw 6061.
     int32_t position = 0;    ///< Raw 6064; no scale or home claim.
     int32_t velocity = 0;    ///< Signed 606C; used for direction and zero observations.
@@ -246,6 +250,10 @@ struct PreparedVelocity {
  * A failure after acknowledged 0007 with 000F definitely unsent returns FAILED with the prefix
  * effects retained. Its owning session considers the word-seven release on that specific cycle. */
 struct VelocityContext {
+    MotionInputAdmission inputAdmission; ///< Frozen input masks and drive soft-limit state.
+    bool inputMonitoring = false; ///< True when preparation consumed the checked policy.
+    bool travelGuard = false; ///< Enabled only by a qualified command/feedback relation.
+    uint64_t travelPollDistance = 0; ///< Rounded-up requested travel per poll interval, command increments.
     EnableFaultSignal enableFault = EnableFaultSignal::NONE; ///< Historical advisory, independent of stop/outcome.
     uint64_t enableFaultObservedUs = 0; ///< Latest ingress/observation bound of the first advisory in this run.
     AxisReservation reservation;            ///< Frozen logical/wire/configuration/node identity.

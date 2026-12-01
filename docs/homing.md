@@ -28,7 +28,7 @@ Method 29 is not a reversed method 24. No retained source supplies a numeric
 withdrawal distance, a maximum search time, an encoder-index method or a
 current-position homing method. Starting with the required switch active and
 meeting a limit during an origin search have no documented behavior. Those
-conditions need separate evidence before admission.
+conditions refuse admission or continued homing under the current policy.
 
 Read `2400:01..08` and `2101` before admission. `2400:01` bits 0..6 select the
 default or reversed level of X0..X6; `2400:02..08` assign their functions.
@@ -36,12 +36,28 @@ default or reversed level of X0..X6; `2400:02..08` assign their functions.
 0 ineffective (EN86 p17, ZH86 p18). Do not invert these logical flags again.
 Requiring function 3 for method 17, 2 for 18 and 1 for 24/29 is host policy
 inferred from the matching signal names, not an explicit manufacturer rule.
-Only the selected method's switch is required. Configured stop, emergency-stop
-and other protective inputs still matter even when a terminal is unconnected.
+Exactly one assigned terminal must serve the selected method's switch, and its
+wiring declaration must be `CONNECTED`. It must be inactive at start.
+Other limit inputs, stop and emergency-stop inputs remain subject to the
+effective-level checks during each poll. Method 29 must observe the origin
+active and then inactive. The drive soft-limit state must be `KNOWN_DISABLED`.
 The operation never reassigns them. `60FD` has no documented layout and cannot
 replace `2101`.
 
+`checkHomeInputs` and `home check METHOD` let an application inspect the
+switch prerequisites without preparing work. The CLI reports the live
+qualification gate as CLOSED even when these prerequisites pass. This does
+not qualify mode 6 or permit starting without a switch.
+
 ## Parameters and transition
+
+The two CL86-C specimens answered `6099:00` with the two-byte value 0 in
+December 1 trials 7701 and 7702. The EDS declares U8 and default 2.
+Select `CountWidths::MEASURED_U16` only for a fixture with that evidence.
+The read still checks both speed fields at their declared widths.
+`homeSpeedEntries` and `homeSpeedEntriesWidth` keep the raw count and width.
+The [capture](bench/20261201-p77-fixture/README.md) leaves the meaning of
+zero and homing qualification open.
 
 | Object | Wire representation and documentary range | Admission boundary |
 | --- | --- | --- |

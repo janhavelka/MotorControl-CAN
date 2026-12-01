@@ -186,10 +186,20 @@ struct Rig {
         return n;
     }
     // The bench route suite's helpers: a route through BenchRoute, its release, a pre-operational heartbeat.
+    const char* begin(const E::RoutePlan& plan) {
+        if (E::isArming(plan.kind)) {
+            primeLimits(route, services, driver.drives[plan.node - 1], plan.node, uart.now);
+            if (plan.kind == E::RouteKind::ARM_MOVE_PAIR || plan.kind == E::RouteKind::ARM_VELOCITY_PAIR) {
+                const unsigned other = 3u - plan.node;
+                primeLimits(route, services, driver.drives[other - 1], other, uart.now);
+            }
+        }
+        return route.begin(plan, uart.now);
+    }
     const char* start(const std::string& text) {
         E::RoutePlan plan;
         CHECK(E::parseRouteCommand(text.data(), text.size(), plan));
-        return route.begin(plan, uart.now);
+        return begin(plan);
     }
     const E::RouteRecord& run(const std::string& text) {
         const char* refusal = start(text);
@@ -1453,7 +1463,7 @@ struct Image {
         const char* refusal = E::trialLineRefusal(holds());
         if (!refusal) {
             E::RoutePlan plan;
-            refusal = E::parseRouteCommand(text.data(), text.size(), plan) ? r.route.begin(plan, r.uart.now) : "syntax";
+            refusal = E::parseRouteCommand(text.data(), text.size(), plan) ? r.begin(plan) : "syntax";
         }
         if (refusal)
             line(std::string("TRIAL_REFUSED reason=") + refusal + "; no work\n");

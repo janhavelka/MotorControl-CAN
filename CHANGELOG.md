@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Switch-ready CL86-C motion (prompt 77)
+
+- Position, finite velocity and homing now require fresh, same-axis DI and drive soft-limit evidence.
+  The input guard defaults on. An explicit opt-out is retained with the start, and a stop never needs
+  that admission evidence. The existing monitor cycles report protective inputs, drive soft limits
+  and early standstill separately.
+- Added checked DI configuration snapshots and one-field volatile restoration, and an optional
+  host-coordinate velocity travel guard. The console exposes input facts, wiring declarations, limit
+  policy and a non-transmitting home check. Homing and the drive soft-limit coordinate domain remain
+  qualification-gated.
+- The explicit measured-count read option now accepts the observed two-byte `6099:00` response.
+  The declared one-byte default and the two child speed widths remain unchanged.
+
 ### Wired stop line (prompt 62)
 
 - Added `LICHUAN_C::prepareStopInput`, `getStopInputs` and `getStopInputLevels` (`StopInput.h`): assign one DI to

@@ -18,6 +18,7 @@ static const char* scenario = "replacement";
 
 namespace {
 using namespace MoveRig;
+enum class Limit { NONE, CLEAR, ACTIVE };
 struct Fixture {
     Rig rig;
     L::MoveContext original, changed;
@@ -29,7 +30,7 @@ struct Fixture {
     L::MoveReplacementRequest request;
     // flagged: the original's record names another firmware (1009), so the original runs firmware unqualified.
     // acceleration: the original's 6083 comes from 300 rpm/s (prepareAccelerationRamp, 100 ms).
-    explicit Fixture(bool flagged = false, bool acceleration = false) {
+    explicit Fixture(bool flagged = false, bool acceleration = false, Limit limit = Limit::NONE) {
         rig.ready();
         rig.drive.travelReads = 100;
         rig.drive.velocity = 30;
@@ -50,7 +51,18 @@ struct Fixture {
             ramps.rampUpTimeMs = ramp.time.effectiveMs;
             ramps.rampSource = ramp.source;
         }
-        CHECK(rig.request(first, moveRequest(TARGET, 30), ramps));
+        L::MoveOptions policy = options();
+        if (limit != Limit::NONE) {
+            L::DriverContext inputConfiguration;
+            const uint16_t functions[7] = {0, 2}; // DI1 positive limit.
+            const M::InputWiring wiring[7] = {M::InputWiring::UNKNOWN, M::InputWiring::CONNECTED};
+            CHECK(MotionLimitsRig::readDefaults(inputConfiguration, rig.current(),
+                                                 L::DriverGroup::IO_INPUT_CONFIGURATION, rig.now, functions));
+            policy = rig.one.limits.attach(policy, rig.state, &inputConfiguration, wiring);
+        }
+        CHECK(rig.request(first, moveRequest(TARGET, 30), ramps, nullptr, axisConfig(), LEAD, policy));
+        if (limit == Limit::ACTIVE)
+            rig.drive.logicalInputs = 1u << 1; // Assert only after admission, during the original move.
         for (unsigned i = 0; i < 300 && !rig.a.moveAction().latest.present; ++i)
             rig.step();
         CHECK(rig.a.moveAction().phase == L::MovePhase::WAITING &&
@@ -336,6 +348,22 @@ void accelerationFormOriginalAdmitsNoReplacement() {
     s = g.prepare();
     CHECK(!s && s.code == M::Err::INVALID_CONFIG && s.detail == int32_t(M::MoveError::RAMP_SOURCE));
 }
+void replacementRetainsConnectedInputGuard() {
+    scenario = "replacement retains input masks and refuses an active configured limit";
+    Fixture clear(false, false, Limit::CLEAR);
+    CHECK(clear.original.inputAdmission.limitInputs == (1u << 1));
+    CHECK(clear.prepare());
+    CHECK(clear.changed.inputMonitoring);
+    CHECK(clear.changed.inputAdmission.limitInputs == (1u << 1));
+
+    Fixture active(false, false, Limit::ACTIVE);
+    CHECK(active.original.latest.logicalInputs == (1u << 1));
+    const unsigned sent = active.rig.wire.sentCount;
+    const Saved<L::MoveContext> previous(active.changed);
+    CHECK(!active.prepare());
+    previous.unchanged(active.changed);
+    CHECK(active.rig.wire.sentCount == sent);
+}
 } // namespace
 
 int main() {
@@ -348,5 +376,6 @@ int main() {
     failedWriteAndNoReplay();
     measuredBuffered();
     replacementKeepsTheFirmwareFlag();
+    replacementRetainsConnectedInputGuard();
     std::printf("move replacement: %u checks\n", checks);
 }

@@ -56,7 +56,8 @@ struct DriverObservation {
     int32_t velocityTargetRpm = 0;
     int32_t homeOffsetRaw = 0; ///< HOMING: 607C I32; units/sign/application point unqualified.
     uint8_t homeMethodRaw = 0; ///< HOMING: 6098 byte; U8/I8 conflict, no high-bit interpretation.
-    uint8_t homeSpeedEntries = 0;    ///< HOMING: 6099:00 U8, never a discovery/iteration bound.
+    uint16_t homeSpeedEntries = 0;   ///< HOMING: 6099:00 raw entry count, never an iteration bound.
+    uint8_t homeSpeedEntriesWidth = 0; ///< HOMING: actual 6099:00 reply bytes, see CountWidths.
     uint32_t homeSearchSpeedRpm = 0; ///< HOMING: 6099:01 native U32 rpm, not permission to move.
     uint32_t homeCreepSpeedRpm = 0;  ///< HOMING: 6099:02 U32 rpm; table's "time" is editorial.
     uint32_t homeRampTimeMs = 0;     ///< HOMING: 609A U32 ms, zero/effect unqualified.
@@ -73,7 +74,7 @@ struct DriverObservation {
  * @param[in] nowUs Nonwrapping monotonic microseconds, zero valid.
  * @param[in] deadlineUs Exclusive immutable cutoff, strictly after nowUs.
  * @param[in] options Nonzero queue/response budgets, clamped by the owner. identityWidths stays
- * DECLARED_U16; countWidths may be MEASURED_U16 for SOFT_LIMITS and IO_OUTPUT_COMMAND only.
+ * DECLARED_U16; countWidths may be MEASURED_U16 for SOFT_LIMITS, IO_OUTPUT_COMMAND and HOMING only.
  * @param[in] group One declared finite native group; no 6060 upload or catalogue sweep.
  * VELOCITY_TARGET, HOMING and PERSISTENCE are outside DEC-1 and remain UNQUALIFIED/Q20:
  * request only as an explicitly reviewed acquisition, not ordinary polling or an

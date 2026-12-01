@@ -49,7 +49,7 @@ M::Status request(Rig& r, const M::AxisReference& w, const M::MoveRequest& move,
     if (!r.a.moveActive())
         r.one.witness = w;
     return r.a.requestMoveAngle(r.state, r.identity, e, move, profile(), nullptr, r.one.coordinates,
-                                r.one.witness, options(), r.now + LEAD, r.now);
+                                r.one.witness, r.moveOptions(), r.now + LEAD, r.now);
 }
 void noTraffic(Rig& r, const M::Status& status) {
     CHECK(!status && !r.a.moveActive() && !r.a.busy());
@@ -373,7 +373,7 @@ void atomicityAndCutoff() {
     const C::SdoCompletion control = *r.a.latestControl();
     const M::AxisReference w = witness(r, 350);
     const uint32_t operation = r.a.nextOperation();
-    L::MoveOptions o = options();
+    L::MoveOptions o = r.moveOptions();
     o.maximumAgeUs = LEAD * 2; // State and witness remain fresh at the deadline equality check.
     static L::MoveContext context;
     L::resetMove(context);

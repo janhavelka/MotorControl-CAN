@@ -192,7 +192,7 @@ void originalEvidenceAndLostIdentity() {
     r.one.coordinates.originSource = M::ScaleSource::QUALIFIED;
     r.one.witness = witness(r, r.drive.position);
     CHECK(r.motion1.setMovePrerequisites(r.state, r.identity, evidence(), profile(), nullptr,
-                                         options()));
+                                         r.moveOptions()));
     r.drive.travelReads = 10000;
     CHECK(r.motion1.requestMove(moveRequest(), r.now, r.now + LEAD));
     for (unsigned i = 0; i < 300 && !r.a.moveAction().latest.present; ++i) {

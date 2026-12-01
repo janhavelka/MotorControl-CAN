@@ -28,6 +28,7 @@ static const char* scenario = "";
         }                                                                                          \
     } while (false)
 #include "support/Identity.h"
+#include "support/MotionLimitsRig.h"
 #include "support/OwnerRig.h"
 namespace {
 using OwnerRig::budget;
@@ -4426,9 +4427,10 @@ void rejectedFinalZeroBlocks() {
             M::MoveRequest request;
             L::MoveProfile profile;
             L::MoveOptions options;
+            MotionLimitsRig::Evidence limits;
             checkBlocked(r.a,
                          r.a.requestMove(fresh, identity, evidence, request, profile, nullptr, run.axis, nullptr,
-                                         options, deadline, r.now),
+                                         limits.attach(options, fresh), deadline, r.now),
                          int32_t(M::MoveError::STATE));
             session.unchanged(r.a);
         }

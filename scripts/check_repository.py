@@ -58,6 +58,8 @@ REQUIRED = {
     "include/MotorControlCAN/profiles/lichuan_c/Communication.h",
     "src/profiles/lichuan_c/Communication.cpp", "src/profiles/lichuan_c/HeartbeatCommunication.cpp",
     "src/profiles/lichuan_c/NodeSetting.cpp", "test/node_setting_test.cpp",
+    "include/MotorControlCAN/profiles/lichuan_c/MotionLimits.h", "src/profiles/lichuan_c/MotionLimits.cpp", "test/motion_limits_test.cpp",
+    "include/MotorControlCAN/profiles/lichuan_c/InputSettings.h", "src/profiles/lichuan_c/InputSettings.cpp", "test/input_settings_test.cpp",
     "include/MotorControlCAN/profiles/lichuan_c/StopInput.h", "src/profiles/lichuan_c/StopInput.cpp", "test/stop_input_test.cpp",
     "test/communication_test.cpp", "test/heartbeat_communication_test.cpp",
     "CMakeLists.txt", "cmake/MotorControlCANConfig.cmake.in", "library.json",

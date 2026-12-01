@@ -86,6 +86,9 @@ struct MotionResult {
     MotorControlCAN::ActionCompletion completion =
         MotorControlCAN::ActionCompletion::NOT_OBSERVED; ///< Qualified controller observation only.
     bool uncertain = false;   ///< Retained possible write/read/motion effects.
+    bool inputGuardOff = false; ///< Input-limit admission was explicitly disabled for this request.
+    bool travelGuard = false; ///< Velocity request used the command-coordinate host guard.
+    uint64_t travelPollDistance = 0; ///< Rounded-up requested travel during one host observation interval.
     /** The operation compared a current identity read (prompt 57): moves, velocity, homing, enable, a mode
      * select and a release that sent their word. False for a clear or stop, which compare none, and for an
      * already selected or released answer made without a current identity. */
@@ -229,6 +232,64 @@ class ProbeMotion {
     const MotorControlCAN::LICHUAN_C::ReadTarget& target() const noexcept { return current_; }
     /** @return Borrowed live conversion facts; no implied origin or geometry. */
     const MotorControlCAN::AxisConfig& axisConfig() const noexcept { return axis_; }
+    /** Declare one physical DI on this axis. Never writes the drive.
+     * @param terminal DI0..DI6. @param wiring Caller-declared installation fact.
+     * @return True only for a valid current idle axis and declaration.
+     */
+    bool setInputWiring(uint8_t terminal, MotorControlCAN::InputWiring wiring) noexcept;
+    /** @param terminal DI0..DI6. @return Current declaration, UNKNOWN for an invalid terminal. */
+    MotorControlCAN::InputWiring inputWiring(uint8_t terminal) const noexcept;
+    /** @param enabled True to guard limit input admission. @return False for a busy or invalid axis. */
+    bool setLimitGuard(bool enabled) noexcept;
+    /** @param enabled True to require an eligible ACTUAL witness on the next velocity run.
+     * @return False for a busy or invalid axis. No wire work.
+     */
+    bool setTravelGuard(bool enabled) noexcept;
+    /** @return Current per-axis host admission setting. */
+    bool limitGuard() const noexcept { return limitGuard_; }
+    /** @return Current per-axis optional velocity travel guard. */
+    bool travelGuard() const noexcept { return travelGuard_; }
+    /** Copy the selected terminal DI or soft-limit read if current. Keeps its original time.
+     * @param nowUs Supplied microseconds. @param ageUs Nonzero inclusive observation age.
+     */
+    void retainLimitRead(uint64_t nowUs, uint64_t ageUs) noexcept;
+    /** Retain explicit external typed acquisitions without expanding the ordinary read grant.
+     * @param inputs Checked IO_INPUT_CONFIGURATION context.
+     * @param softLimits Checked SOFT_LIMITS context.
+     * @param nowUs Supplied microseconds. @param ageUs Nonzero inclusive observation age.
+     * @return Both projections copied atomically on success. No borrowed context or renewed time.
+     */
+    MotorControlCAN::Status setLimitPrerequisites(
+        const MotorControlCAN::LICHUAN_C::DriverContext& inputs,
+        const MotorControlCAN::LICHUAN_C::DriverContext& softLimits,
+        uint64_t nowUs, uint64_t ageUs) noexcept;
+    /** Retain compact projections of explicit checked acquisitions.
+     * @param assignment Decoded DI configuration with exact target and original acquisition window.
+     * @param limits Decoded SOFT_LIMITS read with that same target and its own acquisition window.
+     * @param nowUs Supplied monotonic microseconds.
+     * @param ageUs Nonzero inclusive age bound on both original windows.
+     * @return Both projections copied atomically on success. No I/O, retained pointer or renewed timestamp.
+     */
+    MotorControlCAN::Status setLimitObservations(
+        const MotorControlCAN::LICHUAN_C::StopInputAssignment& assignment,
+        const MotorControlCAN::LICHUAN_C::SoftLimitObservation& limits,
+        uint64_t nowUs, uint64_t ageUs) noexcept;
+    /** @param nowUs Supplied microseconds. @param ageUs Nonzero inclusive observation age.
+     * @param output Owned decoded assignment, unchanged if no current assignment.
+     * @return True for a matching recent read, independent of effective levels.
+     */
+    bool inputAssignment(uint64_t nowUs, uint64_t ageUs,
+                         MotorControlCAN::LICHUAN_C::StopInputAssignment& output) const noexcept;
+    /** @param nowUs Supplied microseconds. @param ageUs Nonzero inclusive observation age.
+     * @param output Owned input facts, unchanged on refusal.
+     * @return Status of joining the assignment with the currently held state read. No I/O.
+     */
+    MotorControlCAN::Status inputFacts(uint64_t nowUs, uint64_t ageUs,
+                                       MotorControlCAN::LICHUAN_C::DriveInputFacts& output) const noexcept;
+    /** @param nowUs Supplied microseconds. @param ageUs Nonzero inclusive observation age.
+     * @return Current drive software-limit state from held reads. No I/O.
+     */
+    MotorControlCAN::LICHUAN_C::SoftLimitState softLimitState(uint64_t nowUs, uint64_t ageUs) const noexcept;
     /** Change explicit live command scale with the core's stationary witness checks.
      * @param scale Exact increments per motor turn and caller provenance.
      * @param nowUs Nondecreasing microseconds; original observation time is never renewed.
@@ -237,6 +298,13 @@ class ProbeMotion {
      * An armed stop keeps its actual older state and fixed fallback policy. */
     MotorControlCAN::Status configureCommandScale(const MotorControlCAN::UnitScale& scale,
                                                   uint64_t nowUs) noexcept;
+    /** Change inclusive host-only absolute command boundaries with a stationary witness.
+     * @param known False removes the host bounds. @param minimum Lower command boundary.
+     * @param maximum Upper command boundary. @param nowUs Supplied microseconds.
+     * @return Checked host change. Never writes the drive's soft limits or renews an observation.
+     */
+    MotorControlCAN::Status configureHostLimits(bool known, int64_t minimum, int64_t maximum,
+                                                 uint64_t nowUs) noexcept;
     /** Establish explicit live host origin, never device zero/save.
      * @param native Native command coordinate of host zero. @param nowUs Supplied microseconds.
      * @return Same atomic host-change contract; consumed reference is withdrawn after success. */
@@ -561,6 +629,12 @@ class ProbeMotion {
     MotorControlCAN::LICHUAN_C::ReadTarget& current_;
     MotorControlCAN::AxisConfig& axis_;
     MotorControlCAN::AxisReference& reference_;
+    MotorControlCAN::InputWiring inputWiring_[7] = {};
+    MotorControlCAN::Generation wiringBinding_ = 0;
+    MotorControlCAN::LICHUAN_C::StopInputAssignment limitAssignment_;
+    MotorControlCAN::LICHUAN_C::SoftLimitObservation limitObservation_;
+    bool limitGuard_ = true;
+    bool travelGuard_ = false;
     MotionResult normal_;
     MotionResult originalMove_;
     MotionStopResult stops_[2];
@@ -624,6 +698,12 @@ class ProbeMotion {
     MotorControlCAN::Status prerequisite() const noexcept;
     MotorControlCAN::Status admission(uint64_t nowUs, uint64_t deadlineUs, bool motion = false) const noexcept;
     MotorControlCAN::Status hostChange(uint64_t nowUs) const noexcept;
+    MotorControlCAN::Status configureHostAxis(const MotorControlCAN::AxisConfig& candidate,
+                                               uint64_t nowUs) noexcept;
+    void limitPolicy(const MotorControlCAN::LICHUAN_C::ReadContext& state, uint64_t nowUs, uint64_t ageUs,
+                     const MotorControlCAN::LICHUAN_C::MotionLimitOptions* supplied,
+                     MotorControlCAN::LICHUAN_C::DriveInputFacts& inputs,
+                     MotorControlCAN::LICHUAN_C::MotionLimitOptions& options) const noexcept;
     void forgetPrerequisites() noexcept;
     void followCoordinates() noexcept;
     void accept(MotionKind kind, uint32_t nativeOperation, uint64_t nowUs) noexcept;

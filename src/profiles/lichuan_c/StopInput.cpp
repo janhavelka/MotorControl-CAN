@@ -61,10 +61,17 @@ Status getStopInputs(const IoObservation& fresh, StopInputAssignment& output) no
     for (unsigned i = 0; i < STOP_INPUT_TERMINALS; ++i) {
         const uint8_t bit = uint8_t(1u << i);
         const uint16_t code = fresh.inputFunctionRaw[i];
+        result.rawFunctions[i] = code;
         if (code == uint16_t(InputFunction::STOP))
             result.stopInputs = uint8_t(result.stopInputs | bit);
         else if (code == uint16_t(InputFunction::EMERGENCY_STOP))
             result.emergencyInputs = uint8_t(result.emergencyInputs | bit);
+        else if (code == 1)
+            result.originInputs = uint8_t(result.originInputs | bit);
+        else if (code == 2)
+            result.positiveLimits = uint8_t(result.positiveLimits | bit);
+        else if (code == 3)
+            result.negativeLimits = uint8_t(result.negativeLimits | bit);
         else if (!documented(code))
             result.unknownInputs = uint8_t(result.unknownInputs | bit);
         if (fresh.inputPolarityRaw & bit)
@@ -86,7 +93,8 @@ Status getStopInputLevels(const StopInputAssignment& assignment, const StateInte
     const ReadProvenance& inputs = state.fields[3]; // Order 6041, 6061, 2100, 2101, 2102.
     if (inputs.index != 0x2101 || inputs.subindex || inputs.nodeGeneration != state.target.nodeGeneration)
         return error(ReadError::STATE, "state read has no 2101 field");
-    if (now < inputs.latestUs || now - inputs.earliestUs > maximumAge)
+    if (inputs.earliestUs > inputs.latestUs || now < inputs.latestUs ||
+        now - inputs.earliestUs > maximumAge)
         return error(ReadError::TIME, "2101 read is in the future or too old");
     StopInputLevels result;
     result.target = assignment.target;

@@ -476,6 +476,11 @@ const char* BenchConsole::arm(BenchAxis& x, uint64_t now) noexcept {
     }
     x.axis.nativeRateBasis = M::NativeRateBasis::MOTOR_TURNS;
     x.axis.nativeVelocityTime = M::TimeUnit::MINUTE;
+    L::StopInputAssignment assignment;
+    L::SoftLimitObservation soft;
+    if (route_ && route_->copyLimits(p.node, assignment, soft))
+        x.motion.setLimitObservations(assignment, soft, now,
+                                      9 * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US));
     x.reference = M::AxisReference();
     M::Status status;
     if (p.kind == RouteKind::ARM_MOVE) {

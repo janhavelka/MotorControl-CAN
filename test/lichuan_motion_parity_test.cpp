@@ -65,7 +65,7 @@ void triggerFailureParity(bool lostReply) {
     }
     const auto proof = MoveRig::evidence();
     const auto settings = MoveRig::profile();
-    const auto options = MoveRig::options();
+    const auto options = selected.moveOptions();
     const auto move = MoveRig::moveRequest();
     O::LichuanAxisInputs inputs;
     inputs.state = &selected.state;
@@ -99,7 +99,7 @@ void moveParity(Op op) {
     selected.ready();
     L::MoveEvidence proof = MoveRig::evidence();
     const auto settings = MoveRig::profile();
-    const auto options = MoveRig::options();
+    const auto options = selected.moveOptions();
     M::MoveRequest move = MoveRig::moveRequest();
     O::LichuanAxisInputs inputs;
     inputs.state = &selected.state;
@@ -131,7 +131,8 @@ void moveParity(Op op) {
             move.position.frame = M::CoordinateFrame::MOTOR;
             move.position.wrapped = true;
             CHECK(direct.a.requestMoveAngle(direct.state, direct.identity, proof, move, settings, nullptr,
-                                            direct.one.coordinates, direct.one.witness, options, deadline, direct.now));
+                                            direct.one.coordinates, direct.one.witness, direct.moveOptions(),
+                                            deadline, direct.now));
             CHECK(axis.prepareMoveAngle(move, deadline, selected.now));
         }
     }
@@ -192,7 +193,7 @@ void velocityParity(L::StopKind stop) {
     direct.ready();
     selected.ready();
     const auto proof = VelocityRig::evidence(false, stop);
-    const auto policy = VelocityRig::options(stop);
+    const auto policy = selected.velocityOptions(VelocityRig::options(stop));
     const auto setup = VelocityRig::profile();
     const auto run = VelocityRig::request();
     O::LichuanAxisInputs inputs;
@@ -204,7 +205,7 @@ void velocityParity(L::StopKind stop) {
     inputs.velocityProfile = &setup;
     O::LichuanAxisProfile profile(selected.session, inputs);
     M::AxisSession axis(profile);
-    CHECK(direct.start(proof, run, policy));
+    CHECK(direct.start(proof, run, VelocityRig::options(stop)));
     CHECK(axis.prepareVelocity(run, selected.now + VelocityRig::DEADLINE, selected.now));
     compareThroughTerminal(direct, selected, axis, Op::VELOCITY,
                            direct.session.velocityAction(), selected.session.velocityAction());

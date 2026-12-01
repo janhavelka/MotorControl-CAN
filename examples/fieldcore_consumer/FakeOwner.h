@@ -56,6 +56,9 @@ struct FakeOwner {
             switch (t.index) {
             case 0x1000: value = 0x12345678; break;
             case 0x1018: value = t.subindex == 0 ? 3 : 0x300 + t.subindex; break;
+            case 0x2202: value = 0; break;
+            case 0x2400: value = t.subindex == 0 ? 16 : 0; break;
+            case 0x607d: value = t.subindex == 0 ? 2 : t.subindex == 1 ? 0x80000000u : 0x7fffffffu; break;
             case 0x2201: value = 3200; break;
             case 0x2100:
                 if (triggered)
@@ -94,6 +97,8 @@ struct FakeOwner {
 struct Fixture {
     LiveAxis live;
     L::DriverContext driver;
+    L::DriverContext inputRead;
+    L::DriverContext softRead;
     L::ReadContext identityRead;
     L::ReadContext stateRead;
     L::IdentityObservation identity;
@@ -103,6 +108,7 @@ struct Fixture {
     L::MoveProfile profile;
     L::MoveOptions options;
 };
+constexpr uint32_t MOVE_OPERATION = 8; // Preceded by the explicitly acquired fixture reads.
 
 inline bool runRead(L::ReadContext& read, FakeOwner& owner, uint64_t& nowUs) {
     for (unsigned i = 0; i < L::READ_FIELDS && read.state == M::ReadState::ACTIVE; ++i) {
@@ -169,6 +175,13 @@ inline bool initialize(Fixture& f, FakeOwner& owner, uint64_t& nowUs) {
     if (!L::prepareState(f.stateRead, f.live.target, 4, nowUs, nowUs + 100000,
                          f.options.service, blocks) || !runRead(f.stateRead, owner, nowUs))
         return false;
+    if (!L::prepareDriverRead(f.inputRead, f.live.target, 6, nowUs, nowUs + 100000,
+                             f.options.service, L::DriverGroup::IO_INPUT_CONFIGURATION) ||
+        !runRead(f.inputRead.read, owner, nowUs) ||
+        !L::prepareDriverRead(f.softRead, f.live.target, 7, nowUs, nowUs + 100000,
+                             f.options.service, L::DriverGroup::SOFT_LIMITS) ||
+        !runRead(f.softRead.read, owner, nowUs))
+        return false;
 
     // This gate is valid only inside this invented world. It is not a reviewed hardware grant.
     auto& e = f.evidence;
@@ -198,8 +211,20 @@ inline bool initialize(Fixture& f, FakeOwner& owner, uint64_t& nowUs) {
 }
 
 inline M::Status start(MotorModule& module, const Fixture& f, uint64_t nowUs) {
+    const M::InputWiring wiring[7] = {};
+    L::DriveInputFacts inputs;
+    const M::Status checked =
+        L::getDriveInputFacts(f.inputRead, f.stateRead, f.live.target, wiring,
+                             nowUs, f.options.maximumAgeUs, inputs);
+    if (!checked)
+        return checked;
+    L::MotionLimitOptions limits;
+    limits.inputs = &inputs;
+    limits.softLimits = &f.softRead;
+    L::MoveOptions options = f.options;
+    options.limits = &limits;
     return prepareMove(module, f.live, f.stateRead, f.control, f.identity, f.evidence, f.request,
-                       f.profile, f.options, 5, nowUs, nowUs + 400000);
+                       f.profile, options, MOVE_OPERATION, nowUs, nowUs + 400000);
 }
 
 // One cooperative owner turn. Other heartbeat/PDO/EMCY dispatch belongs beside this in real code.

@@ -1,0 +1,1 @@
+PONG target=esp32s2 base=3ee32e8b2e5c3f62285db65f0d6945c558273b3d elf=7933a5f38f739f377bbf39dcb6ce11ceb19e6f3634d1bda12444c042cc78c454 sdk=v5.5.5-dirty running=0 active=0 silent=1 pinsReady=1 soak=0 t=0 routes=18 trial=0 motion=0 pdo=8 watch=0 capture=0

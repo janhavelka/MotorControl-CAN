@@ -48,6 +48,7 @@ struct ConsoleRig : Rig {
     E::ProbeMotion motion;
     E::ProbeConsole console;
     L::DriverContext inputs, driver;
+    MotionLimitsRig::Evidence homeLimits;
     bool home = false, triggered = false, muteTrigger = false;
     unsigned homeCycles = 0;
     bool reportWordSevenSpeed = false;
@@ -194,7 +195,7 @@ struct ConsoleRig : Rig {
         acquire(driver.read);
         acquiredIdentityAndState();
         CHECK(motion.setVelocityPrerequisites(state, identity, evidence(reverse), profile(),
-                                              options()));
+                                              velocityOptions()));
         startFrame = wire.sentCount;
     }
     void armHome() {
@@ -254,7 +255,9 @@ struct ConsoleRig : Rig {
         policy.pollIntervalUs = 10000;
         policy.maxPolls = 10;
         policy.maximumAgeUs = DEADLINE;
-        CHECK(motion.setHomePrerequisites(state, identity, inputs, driver, proof, policy));
+        const M::InputWiring wiring[7] = {M::InputWiring::CONNECTED};
+        CHECK(motion.setHomePrerequisites(state, identity, inputs, driver, proof,
+                                           homeLimits.attach(policy, state, &inputs, wiring)));
         startFrame = wire.sentCount;
     }
 };
@@ -335,7 +338,7 @@ void lateVelocityFaultAdvisesAfterTerminal() {
         e.maximumForwardRpm = 3300;
         L::VelocityProfile ramps = profile();
         ramps.rampUpTimeMs = ramps.rampDownTimeMs = 500;
-        CHECK(r.motion.setVelocityPrerequisites(r.state, r.identity, e, ramps, options()));
+        CHECK(r.motion.setVelocityPrerequisites(r.state, r.identity, e, ramps, r.velocityOptions()));
         CHECK(r.motion.requestVelocity(request(3300), L::StopKind::HALT, r.now, r.now + DEADLINE));
         for (unsigned i = 0; !r.session.velocityAction().runningObserved && i < 300; ++i)
             r.tick();

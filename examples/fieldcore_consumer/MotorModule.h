@@ -87,7 +87,8 @@ struct MotorModule {
  * @param[in] evidence Explicit firmware-scoped acceptance/completion qualification; defaults refuse.
  * @param[in] request Exact unwrapped absolute position and positive profile-speed intent.
  * @param[in] profile Explicit native ramps in milliseconds and parameter-write policy.
- * @param[in] options Caller queue/response, observation-interval and maximum-age budgets in us.
+ * @param[in] options Caller queue/response, observation-interval and maximum-age budgets in us,
+ * plus checked current input and drive software-limit facts.
  * @param[in] operation Nonzero application identity, not reused while old owner work exists.
  * @param[in] nowUs Supplied nondecreasing monotonic microseconds, 0..INT64_MAX, in one owner domain.
  * @param[in] deadlineUs Immutable exclusive processing cutoff in the same domain; no clock is read.

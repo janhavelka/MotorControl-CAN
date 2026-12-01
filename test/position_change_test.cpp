@@ -137,6 +137,8 @@ struct Rig {
     const char* start(const std::string& text) {
         E::RoutePlan plan;
         CHECK(E::parseRouteCommand(text.data(), text.size(), plan));
+        if (plan.kind == E::RouteKind::VELOCITY || plan.kind == E::RouteKind::VELOCITY_CHANGE)
+            primeLimits(route, services, driver.drives[plan.node - 1], plan.node, console.now);
         return route.begin(plan, console.now);
     }
     const E::RouteRecord& run(const std::string& text, unsigned limit = 80000) {

@@ -1,0 +1,75 @@
+# Prompt 77 — Switch-ready limits and homing
+
+Status is **Partial**. The host implementation does not supply the physical
+direction, switch reaction, homing or drive soft-limit domain evidence.
+
+## Installed and application behavior
+
+- `getDriveInputFacts` joins checked native DI assignments and effective
+  `2101` with the application's per-axis wiring. Optional `60FD` stays raw.
+  Move, velocity and homing preparation require same-epoch, current input and
+  drive-limit facts. The input guard defaults on. An explicit opt-out only
+  bypasses limit admission and is retained with motion results.
+- Connected protective input reports, drive soft-limit bits, early stationary
+  reports and host velocity travel-window crossings have separate terminal
+  reasons. The ordinary cycle already reads `2101` (zero additional SDO
+  exchanges). Stop handling keeps its independent evidence and explicit
+  retirement. Controller reports do not establish physical cause.
+- Software limits are UNKNOWN, KNOWN_DISABLED or BOUND. Native fakes cover
+  the BOUND contract. The shipped profile has no qualifying Q05 domain or
+  measured home. Each method requires its own connected, inactive switch.
+  Method 29 requires an active-to-inactive observation during homing.
+- Typed DI snapshots and edits use the ordinary settings and readback
+  boundary. Rule 5 limits each unattended edit to one DI3–DI6 field. The
+  original image and any uncertain effect survive a failed attempt.
+- The shared console exposes the input facts, wiring, limit policy, local
+  home check and snapshot/restore routes with an attached axis/settings
+  bridge. It accepts externally acquired checked contexts without changing
+  Q20. See the [CLI contract](../cli_contract.md#switch-ready-inputs-and-limits).
+  S2 protocol 18 implements `Ti` and `Tj` in the same bounded owner.
+
+## Source review
+
+| Source | Revision and state | Relevant decision |
+| --- | --- | --- |
+| MotorControl-RS | `8618f493199d96df3729ddbfbad35113fb4c5cfc`; clean ESS seam, separate LC57BK work present | `IoQualificationApp::settingsInputFacts` and `scripts/bench_records.py::restoration_plan` supply the freshness and same-target restoration patterns (7f95e46, 852ea51). `IoStatusRecord::RECORDED_INPUT_MAPPINGS` is ESS-specific (05c02d4). `MotionReadinessApp::stopInputs/limitInputs` preserves explicit stops and conservative admission (b977ea0, 93f8f36). `InputStartApp::armPreflight` supplies the exact-target recheck shape (dd2fb1c, bae5048, 9942181, 54b6b04), with no ESS trigger imported. `SoftLimitApp::softLimitState` and e4d0e3d supply the evidence state and pair validation. `docs/ess_homing.md` supplies the per-method input shape (29ca5bf). The method-18 implementation at 1250448, ESS word layout and measured reactions are excluded. |
+| FieldCore-node | `b5ab02a9a0246bd258a9c61031bf96f216e3163e`; clean, unchanged since prompt 62 | `Rs485MotorModule::beginRead` and `contracts/MotorControl.h` keep wiring and limit ownership with the caller. |
+| Lichuan EN86/ZH86 and retained EDS | Original PDF pp. 7–8, 13–15 and 17–19 reviewed | The documented DI numbering links `2400` with effective `2101`. The two-byte `607D:00` acquisition is specimen-specific (Q01). `2202` codes 0/1 and the EDS default 10 remain distinct. The `607D` frame and drive response to asserted limit/stop inputs remain unestablished. Positive/negative are native labels until the direction mapping is measured. |
+
+## Bench
+
+The [December 1 preflight](../bench/20261201-p77-fixture/README.md) found the
+running S2 image `d89fddd4` (route protocol 16). Both read-only identity requests
+returned `IDENTITY refused; no work`. The separate readiness acquisition
+completed on both nodes, with explicit release of the first retained record.
+Both showed released, zero velocity, DI functions 1/2/3/0/0/0/0, zero polarity,
+inactive `2101`, raw `60FD=0` and `2202=0`. These agree with the corresponding
+November observations and establish the controller-report preflight only.
+
+| Case | Result |
+| --- | --- |
+| B1, both nodes | Trials 7701/7702 reached 31 of 38 terminals. Both returned two-byte zero at `6099:00`, causing the U8 client check to abort. Added the explicit measured count option, keeping the EDS default and child widths. The documented markers reopened both routes. |
+| B2, DI3–DI6 edit and restore, both nodes | Pending a complete, checked B1 baseline. The one-edit `Tj` route and transcript checks were host-tested. No settings write occurred in 7701/7702. |
+| B3, live no-motion checks | Pending a complete protocol 18 acquisition. The native `Ti` fake covers the four home checks, drive limit state and guard admission. |
+| B4, limited motion and host travel | NOT RUN. A qualified ACTUAL travel witness and command/feedback relation are still missing. No dedicated B4 campaign route is shipped. The finite target and travel-guard cases run in native fakes. |
+
+## Verification
+
+The strict native build and focused motion, homing, settings, owner, console,
+FieldCore consumer and transcript checks passed. The Python S2 runner, evidence,
+PDO and console contracts also passed. Doxygen 1.13.2 ran with strict warnings.
+The S2 and Arduino compile/link checks passed during development. Full native
+verification and exact-commit firmware and CI checks are tracked separately
+from the physical results.
+
+## Deferred to owner return
+
+| Step | Exact owner action | Trials unlocked |
+| --- | --- | --- |
+| O1 | Power-cycle both drives. Reacquire B1 on both, compare identity, complete DI configuration and current stopped/released evidence before any writes. | Fresh baseline and explicit B1–B3; B4 only after all its own evidence gates. |
+| O2 | On one isolated node with a power cycle available, at standstill set and restore open-terminal polarity on DI1, DI2, then DI0. Record `2101`, raw `60FD`, `2100`, `6041`, `603F` and EMCY. Then observe slow starts toward and away from an effective limit and one mid-run assertion. Restore polarity and observe recovery. | Drive reaction, sign-to-limit mapping, held-limit away admission and explicit recovery. |
+| O3 | Wire 24 V switches on DI0 origin, DI1 positive, DI2 negative per EN86 p. 7. Record DICOM, actual pins and switch type on each drive. Choose normally open at polarity 0 or normally closed with explicit volatile inversion. | Repeatable connected-switch observations and electrical polarity. A broken-wire response still needs a measured check. |
+| O4 | Check each switch polarity. Observe limit stops in both directions for moves and velocity, held-limit away starts, and behavior after release. Run 17/18/24/29 from admitted starts and record direction versus `2200`, completion and `607C` effect. With a qualified home and known domain, test `2202=1` against a `607D` window and restore `2202=0`. | Q04/Q11/Q14/Q21 homing and Q05 drive soft-limit enforcement. The separate prompt 62 stop-line trials can share the fixture. |
+
+No instrument software was installed. The optional offline PCAN and UART
+export work remains separate from the delivered switch-preparation path.

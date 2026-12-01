@@ -6,6 +6,12 @@
 #include <MotorControlCAN/Status.h>
 
 namespace MotorControlCAN {
+/** Caller declaration of wiring. An unconnected terminal still has a configured function. */
+enum class InputWiring : uint8_t {
+    UNKNOWN,     ///< Wiring has not been established.
+    UNCONNECTED, ///< The terminal is known to have no connected device.
+    CONNECTED   ///< External device and wiring are established by the application.
+};
 /** Caller-owned read phase; local OK does not mean a completed observation. */
 enum class ReadState : uint8_t {
     EMPTY,     ///< Unprepared.

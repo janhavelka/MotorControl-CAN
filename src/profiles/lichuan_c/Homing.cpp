@@ -104,9 +104,9 @@ Status inputsReady(const HomeEvidence& e, uint16_t rawInputs, bool admission) {
     if (rawInputs & ~uint16_t(0x7f))
         return error(HomeError::INPUT, "2101 contains unqualified logical input bits");
     const uint8_t required = requiredInputs(e);
-    if (!required || (required & e.wiredInputs) != required)
+    if (!required || (required & (required - 1u)) || (required & e.wiredInputs) != required)
         return error(HomeError::INPUT, "method-specific assigned physical input unavailable");
-    if (admission && (rawInputs & required) && !e.startOnActiveSwitchQualified)
+    if (admission && (rawInputs & required))
         return error(HomeError::INPUT, "starting on an active homing switch is unqualified");
     for (unsigned i = 0; i < 7; ++i) {
         const uint16_t function = e.inputFunctions[i];
@@ -116,8 +116,7 @@ Status inputsReady(const HomeEvidence& e, uint16_t rawInputs, bool admission) {
             continue;
         if (function >= 4 && function <= 6)
             return error(HomeError::INPUT, "enable/stop input is active during homing");
-        if ((function == 2 || function == 3) && !(required & (1u << i)) &&
-            !(functionFor(e.method) == 1 && e.originLimitEncounterQualified))
+        if ((function == 2 || function == 3) && !(required & (1u << i)))
             return error(HomeError::INPUT, "unexpected limit input during homing");
     }
     return Ok();
@@ -174,6 +173,8 @@ Status check(const HomeContext& output, const AxisReservation& live, const ReadT
         e.layout > StatusLayout::OP86 || e.layout == StatusLayout::ZH57 ||
         e.method != request.method || (e.wiredInputs & ~0x7fu))
         return error(HomeError::ARGUMENT, "invalid exact home qualification");
+    if (e.startOnActiveSwitchQualified || e.originLimitEncounterQualified)
+        return error(HomeError::INPUT, "active-start and other-limit overrides are unqualified");
     if (!validReservation(live) || !sameTarget(live.target, current) ||
         !sameBinding(axis.binding, current.channel.binding) || axis.exhausted ||
         !axis.referenceGeneration || axis.referenceGeneration == UINT32_MAX ||
@@ -235,7 +236,20 @@ Status check(const HomeContext& output, const AxisReservation& live, const ReadT
     s = inputsReady(e, checked.admission.logicalInputs, true);
     if (!s)
         return s;
+    if (!options.limits)
+        return error(HomeError::INPUT, "checked DI and soft-limit evidence required");
+    MotionInputAdmission limits;
+    s = checkMotionLimits(*options.limits, state, current, now, options.maximumAgeUs, 0, true, limits);
+    if (!s)
+        return error(HomeError::INPUT, s.msg);
+    s = checkHomeInputs(request.method, *options.limits->inputs);
+    if (!s)
+        return s;
+    if ((requiredInputs(e) & options.limits->inputs->connected) != requiredInputs(e))
+        return error(HomeError::INPUT, "method wiring differs from the qualified home");
     checked.prerequisiteUs = checked.admission.earliestUs;
+    if (limits.earliestUs < checked.prerequisiteUs)
+        checked.prerequisiteUs = limits.earliestUs;
     if (io.window.earliestUs < checked.prerequisiteUs)
         checked.prerequisiteUs = io.window.earliestUs;
     if (native.window.earliestUs < checked.prerequisiteUs)
@@ -476,6 +490,29 @@ Status yield(const HomeContext& c, const ReadContext& read, const AxisReservatio
 }
 } // namespace
 
+Status checkHomeInputs(HomingMethod method, const DriveInputFacts& facts) noexcept {
+    const auto& a = facts.assignment;
+    const uint8_t function = functionFor(method);
+    const uint8_t required = function == 1 ? a.originInputs
+                             : function == 2 ? a.positiveLimits
+                             : function == 3 ? a.negativeLimits : 0;
+    if (!required || (required & (required - 1u)))
+        return error(HomeError::INPUT, "one method-specific switch assignment required");
+    const uint8_t guarded = uint8_t(required | a.positiveLimits | a.negativeLimits |
+                                     a.stopInputs | a.emergencyInputs);
+    const uint8_t refused = uint8_t((required & ~facts.connected) | (facts.logicalInputs & guarded) |
+                                     (facts.wiringUnknown & guarded) | a.unknownInputs);
+    static const char* const messages[] = {"DI0 home input refused", "DI1 home input refused",
+        "DI2 home input refused", "DI3 home input refused", "DI4 home input refused",
+        "DI5 home input refused", "DI6 home input refused"};
+    for (unsigned i = 0; i < 7; ++i)
+        if (refused & (1u << i))
+            return error(HomeError::INPUT, messages[i]);
+    if (facts.logicalInputs & ~uint16_t(0x7f))
+        return error(HomeError::INPUT, "2101 contains unqualified logical input bits");
+    return Ok();
+}
+
 Status validateHome(const HomeContext& output, const AxisReservation& live,
                     const ReadTarget& current, const ReadContext& state,
                     const CANOPEN::SdoCompletion& control, const IdentityObservation& identity,
@@ -504,6 +541,7 @@ Status prepareHome(HomeContext& output, const AxisReservation& live, const ReadT
     output.request = request;
     output.axis = axis;
     output.options = options;
+    output.options.limits = nullptr;
     output.searchSpeed = checked.search;
     output.creepSpeed = checked.creep;
     output.identity = checked.identity;

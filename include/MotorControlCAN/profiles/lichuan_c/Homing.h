@@ -8,6 +8,7 @@
  * cancellation is not a motor stop. Contexts and external observation storage remain caller-owned.
  */
 #pragma once
+#include <MotorControlCAN/profiles/lichuan_c/MotionLimits.h>
 #include <MotorControlCAN/HomeOperation.h>
 #include <MotorControlCAN/profiles/lichuan_c/Actions.h>
 #include <MotorControlCAN/profiles/lichuan_c/IoSettings.h>
@@ -22,6 +23,14 @@ enum class HomingMethod : uint8_t {
     POSITIVE_ORIGIN = 24, ///< Positive origin search.
     NEGATIVE_ORIGIN = 29  ///< Negative search; completion on leaving origin during positive creep.
 };
+/** Check the switch prerequisites of one home without preparing or transmitting work.
+ * @param[in] method One reviewed Lichuan method.
+ * @param[in] facts Fresh getDriveInputFacts result for the chosen drive.
+ * @return OK only when exactly one required switch is assigned, declared CONNECTED and inactive,
+ * with no other effective limit or stop. Refusal uses HomeError::INPUT and names the terminal when
+ * known. This check does not open the firmware qualification gate.
+ */
+Status checkHomeInputs(HomingMethod method, const DriveInputFacts& facts) noexcept;
 /** Capability gate; simulated handshakes and documentary ranges do not open it. */
 enum class HomeGate : uint8_t {
     CLOSED,  ///< Default: admission refuses without changing output.
@@ -69,10 +78,8 @@ struct HomeEvidence {
      * applies 607C immediately cannot use this lifecycle or retain its pre-trigger reference. */
     bool parametersQualified = false;
     bool inputsQualified = false; ///< Logical input interpretation, polarity and wiring qualified.
-    bool startOnActiveSwitchQualified =
-        false; ///< Explicitly permits an active required input at start.
-    bool originLimitEncounterQualified =
-        false;                       ///< Qualified limit encounter during an origin search.
+    bool startOnActiveSwitchQualified = false; ///< Historical evidence field; must be false.
+    bool originLimitEncounterQualified = false; ///< Historical evidence field; must be false.
     bool referenceQualified = false; ///< Final feedback relation below independently established.
     int32_t finalFeedbackNative = 0; ///< Exact expected 6064 at qualified completion.
     int64_t referenceNative = 0;     ///< Actual command coordinate corresponding to that feedback.
@@ -95,6 +102,7 @@ struct HomeOptions {
     uint32_t maxPolls =
         0; ///< At least two complete cycles for fresh low/high, no counter wrapping.
     uint64_t maximumAgeUs = 0; ///< Positive inclusive age cap from earliest acquisition bounds.
+    const MotionLimitOptions* limits = nullptr; ///< Required call-only drive input and software-limit evidence.
 };
 /** Explicit lifecycle; no position-style rearm interrupts an active home. */
 enum class HomePhase : uint8_t {

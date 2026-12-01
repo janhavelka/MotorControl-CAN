@@ -137,7 +137,7 @@ bool widthsFit(ReadKind kind, const ReadOptions& o) {
            (o.identityWidths == IdentityWidths::DECLARED_U16 || kind == ReadKind::IDENTITY) &&
            o.countWidths <= CountWidths::MEASURED_U16 &&
            (o.countWidths == CountWidths::DECLARED_U8 || kind == ReadKind::DRIVER_SOFT_LIMITS ||
-            kind == ReadKind::IO_OUTPUT_COMMAND);
+            kind == ReadKind::IO_OUTPUT_COMMAND || kind == ReadKind::HOMING);
 }
 bool shape(const ReadContext& c) {
     if (!validTarget(c.target) || !c.operation || !c.count || c.count > READ_FIELDS ||
@@ -383,7 +383,8 @@ uint8_t measuredWidth(ReadKind kind, uint16_t index, uint8_t subindex, const Rea
         return 1;
     if (o.countWidths == CountWidths::MEASURED_U16 &&
         ((kind == ReadKind::DRIVER_SOFT_LIMITS && index == 0x607d) ||
-         (kind == ReadKind::IO_OUTPUT_COMMAND && index == 0x60fe)))
+         (kind == ReadKind::IO_OUTPUT_COMMAND && index == 0x60fe) ||
+         (kind == ReadKind::HOMING && index == 0x6099)))
         return 2;
     return 0;
 }

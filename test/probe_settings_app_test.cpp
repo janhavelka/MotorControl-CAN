@@ -778,6 +778,88 @@ void consoleStopInputKeepsOtherTerminals() {
           rig.drive.find(0x2400, 4).raw == 3); // Origin and limits kept.
     CHECK(rig.drive.downloads == 2); // Polarity, then function; nothing else changed.
 }
+void consoleInputSnapshotRestoresOneReviewedFieldAtATime() {
+    ConsoleFixture fixture;
+    Rig& rig = fixture.rig;
+    L::DriverContext prior;
+    L::ReadContext state;
+    rig.prerequisites(prior, state, L::DriverGroup::IO_INPUT_CONFIGURATION);
+    unsigned sent = rig.wire.sentCount;
+    fixture.command("@546 io di 3 2");
+    fixture.drain();
+    fixture.record(546, "\"ok\":false");
+    fixture.command("@547 io snapshot");
+    fixture.drain();
+    fixture.record(547, "\"input_snapshot\":true");
+    fixture.command("@548 io di 3 5");
+    fixture.drain();
+    fixture.record(548, "\"ok\":false");
+    CHECK(rig.wire.sentCount == sent && !rig.settings.retained());
+
+    fixture.command("@549 io di 3 2");
+    fixture.drain();
+    fixture.terminal(549, "\"outcome\":\"SETTINGS_READBACK_MATCHED\"");
+    CHECK(rig.drive.downloads == 1 && rig.drive.find(0x2400, 5).raw == 2);
+    CHECK(unsigned(rig.settings.inputSnapshot().confirmed.functions[3]) == 2);
+    CHECK(rig.settings.finishBinding(rig.now) && fixture.app.select(rig.current));
+    fixture.command("@550 release 1");
+    fixture.drain();
+    fixture.record(550, "\"ok\":true");
+    rig.prerequisites(prior, state, L::DriverGroup::IO_INPUT_CONFIGURATION);
+
+    sent = rig.wire.sentCount;
+    fixture.command("@551 io polarity 3 1");
+    fixture.drain();
+    fixture.record(551, "\"ok\":false");
+    fixture.command("@552 io snapshot");
+    fixture.drain();
+    fixture.record(552, "\"ok\":false");
+    CHECK(rig.wire.sentCount == sent && !rig.settings.retained());
+    fixture.command("@553 io restore");
+    fixture.drain();
+    fixture.terminal(553, "\"outcome\":\"SETTINGS_READBACK_MATCHED\"");
+    CHECK(rig.drive.downloads == 2 && rig.drive.find(0x2400, 5).raw == 0);
+    CHECK(rig.drive.find(0x2400, 1).raw == 0xa500);
+    for (uint8_t input = 0; input < 3; ++input)
+        CHECK(rig.drive.find(0x2400, uint8_t(2 + input)).raw == unsigned(input) + 1);
+    CHECK(rig.settings.finishBinding(rig.now) && fixture.app.select(rig.current));
+    fixture.command("@554 release 2");
+    fixture.drain();
+    fixture.record(554, "\"ok\":true");
+    rig.prerequisites(prior, state, L::DriverGroup::IO_INPUT_CONFIGURATION);
+    sent = rig.wire.sentCount;
+    fixture.command("@555 io restore");
+    fixture.drain();
+    fixture.record(555, "\"input_snapshot_restored\":true");
+    CHECK(rig.wire.sentCount == sent && !rig.settings.retained());
+}
+
+void consoleInputSettingsRefuseRestorationAfterUnknownEffect() {
+    ConsoleFixture fixture;
+    Rig& rig = fixture.rig;
+    L::DriverContext prior;
+    L::ReadContext state;
+    rig.prerequisites(prior, state, L::DriverGroup::IO_INPUT_CONFIGURATION);
+    fixture.command("@556 io snapshot");
+    fixture.drain();
+    fixture.record(556, "\"input_snapshot\":true");
+    rig.drive.lostIndex = 0x2400;
+    rig.drive.lostSubindex = 5;
+    rig.drive.lostDownload = true;
+    fixture.command("@557 io di 3 2");
+    fixture.drain();
+    fixture.terminal(557, "\"uncertain\":true");
+    CHECK(rig.settings.inputSnapshot().uncertain && rig.drive.downloads == 1);
+    fixture.command("@558 release 1");
+    fixture.drain();
+    fixture.record(558, "\"ok\":true");
+    const unsigned sent = rig.wire.sentCount;
+    fixture.command("@559 io restore");
+    fixture.drain();
+    fixture.record(559, "\"ok\":false");
+    CHECK(rig.wire.sentCount == sent && rig.drive.downloads == 1);
+}
+
 void consoleCancelledSettingsRetainTheirNativeReasonWithoutTraffic() {
     ConsoleFixture fixture;
     Rig& rig = fixture.rig;
@@ -906,6 +988,8 @@ int main() {
     consoleSettingsRejectBeforeAdmissionAndRetainMatchedResult();
     consolePartialWriteKeepsUncertaintyThroughLookupAndRelease();
     consoleStopInputKeepsOtherTerminals();
+    consoleInputSnapshotRestoresOneReviewedFieldAtATime();
+    consoleInputSettingsRefuseRestorationAfterUnknownEffect();
     consoleCancelledSettingsRetainTheirNativeReasonWithoutTraffic();
     consoleDriverCandidateUsesTypedUnitsAndReadback();
     consoleControlCandidatePreservesEncoderAndRejectsInvalidInput();

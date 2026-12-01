@@ -451,6 +451,7 @@ class ProbeConsole {
     void reportEnableFaults() noexcept;
     void dispatchEnableFault(const ConsoleLine& line) noexcept;
     void dispatchMotion(const ConsoleLine& line, uint64_t now) noexcept;
+    void dispatchLimits(const ConsoleLine& line, uint64_t now) noexcept;
     void velocityChangeAccepted(const ConsoleLine& line, uint32_t operation) noexcept;
     void motionIntentReply(const ConsoleLine& line, bool inspect) noexcept;
     void motionAccepted(Operation& operation) noexcept;

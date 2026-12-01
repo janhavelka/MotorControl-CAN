@@ -5666,7 +5666,7 @@ Read ownership is separate from whole-object ownership. Only Prompt 19/20/21/22/
 | Effect | Observe the declared entry count; not the physical semantics of its children. |
 | Prerequisites | ["Raw acquisition retains route, source and observation provenance; it may precede exact-model binding.", "Model-specific interpretation or effects require a selected model/firmware binding and only the applicable feature gates."] |
 | Edge behavior | Not specified by the retained source. |
-| Documentary review | {"gate_ids": ["Q01", "Q20"], "generation_type": "resolved", "read_effect": "not_established", "status": "complete", "type_policy": "Retain exact EDS wire width and signedness; no conversion to another profile type.", "value_policy": "Count2.", "write_policy": "not_writable"} |
+| Documentary review | {"gate_ids": ["Q01", "Q20"], "generation_type": "resolved", "read_effect": "not_established", "status": "complete", "type_policy": "Retain exact EDS wire width and signedness; no conversion to another profile type.", "value_policy": "Count2. Fixture observation 2026-12-01: two CL86-C specimens (1000=0x00040192, 1009=0x0C, 100A=0x20, 1018:01..03=0x1000/1/0, 2000=0x0400, 2001=0x0200) answered an expedited two-byte 0 (4B 99 60 00 00 00 00 00), contradicting the EDS U8/default 2. Trials 7701 and 7702 in docs/bench/20261201-p77-fixture ended at the client abort 06070010. CountWidths::MEASURED_U16 is explicit for this HOMING read. Internal storage and the meaning of 0 are unresolved. The count never changes the reviewed child read plan or home permission.", "write_policy": "not_writable"} |
 | Conflicts | [] |
 | Owner prompt | 36 |
 | Read owner prompt | 36 |

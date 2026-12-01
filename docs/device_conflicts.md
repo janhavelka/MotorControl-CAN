@@ -1,5 +1,18 @@
 # Device evidence questions and acquisition gates
 
+**Q01 update, December 1.** Both CL86-C specimens returned
+`4B 99 60 00 00 00 00 00` for `6099:00`, which the EDS declares U8/default 2.
+The strict declared-width acquisition sent client abort `06070010`.
+The explicit fixture option requests two bytes for this subindex only.
+Child widths and the unknown meaning of count zero remain separate.
+See the [bench evidence](bench/20261201-p77-fixture/README.md).
+
+Prompt 77 added checked host behavior around Q04/Q05/Q14 and Q21. The
+[December 1 preflight](bench/20261201-p77-fixture/README.md) retained the
+same DI configuration and inactive levels on both specimens. Sign mapping,
+held-limit away behavior, drive soft-limit coordinates and switch reactions
+remain open.
+
 Reviewed 2026-11-02 for prompt 29. Subsequent [live S2 acquisition](reports/2026-11-02_s2_live_connection.md)
 confirmed both CL86-C nodes and captured 20 replies per node. One-byte
 `1009=0x0C` / `100A=0x20` contradict the EDS U16 declarations; identity count 5

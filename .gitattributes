@@ -4,6 +4,8 @@
 /docs/baseline/MotorControl-RS/** -text
 /docs/audit/evidence/** -text
 /docs/bench/** -text
+# Runner metadata on Windows uses CRLF. Preserve those original capture bytes.
+/docs/bench/20261201-p77-fixture/** whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
 /experiments/canopen_service_fit/vendor/** -text
 /experiments/canopen_service_fit/UPSTREAM.json text eol=lf
 # Generated object headers are compared byte-for-byte by their freshness check.

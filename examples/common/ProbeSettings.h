@@ -5,6 +5,7 @@
 #pragma once
 #include <LichuanAxisSession.h>
 #include "ConfigurationRestore.h"
+#include <MotorControlCAN/profiles/lichuan_c/InputSettings.h>
 #include <MotorControlCAN/profiles/lichuan_c/IoSettings.h>
 #include <MotorControlCAN/profiles/lichuan_c/StopInput.h>
 #include <MotorControlCAN/profiles/lichuan_c/Tuning.h>
@@ -101,6 +102,32 @@ class ProbeSettings {
      */
     MotorControlCAN::Status requestStopInput(const MotorControlCAN::LICHUAN_C::StopInput& request,
                                              uint64_t nowUs, uint64_t deadlineUs) noexcept;
+    /** Retain the current, already acquired input configuration before any limited edit.
+     * @param[in] nowUs Supplied monotonic microseconds as in requestDriver.
+     * @return Local status. A pending, uncertain or unrestored snapshot cannot be replaced.
+     * This uses the attached prerequisites only and admits no work.
+     */
+    MotorControlCAN::Status captureInputs(uint64_t nowUs) noexcept;
+    /** Prepare a one-field volatile edit under the retained input snapshot policy.
+     * @param[in] edit One DI3..DI6 function or polarity edit, as in prepareInputEdit.
+     * @param[in] nowUs As requestDriver. @param[in] deadlineUs As requestDriver.
+     * @return Local admission status. The snapshot follows only checked terminal readback.
+     */
+    MotorControlCAN::Status requestInputEdit(const MotorControlCAN::LICHUAN_C::InputEdit& edit,
+                                             uint64_t nowUs, uint64_t deadlineUs) noexcept;
+    /** Request at most one differing field of an explicit restore.
+     * @param[in] nowUs As requestDriver. @param[in] deadlineUs As requestDriver.
+     * @param[out] started True on admission, false if fresh evidence already matches the original.
+     * Unchanged on refusal.
+     * @return Local status. Repeat only after matching readback, binding follow, release and new
+     * prerequisites. A possibly applied edit with failed readback prevents further restore work.
+     */
+    MotorControlCAN::Status requestInputRestore(uint64_t nowUs, uint64_t deadlineUs,
+                                                bool& started) noexcept;
+    /** @return Borrowed snapshot, valid once capturedTarget.nodeGeneration is nonzero. */
+    const MotorControlCAN::LICHUAN_C::InputSettingsSnapshot& inputSnapshot() const noexcept {
+        return inputSnapshot_;
+    }
     /** Prepare explicit 2500 loop selection through prepareControlSettings.
      * @param[in] settings Complete documented selector, copied on success.
      * @param[in] nowUs As requestDriver. @param[in] deadlineUs As requestDriver.
@@ -206,6 +233,7 @@ class ProbeSettings {
     MotorControlCAN::LICHUAN_C::ReadOptions options_;
     uint64_t maximumAgeUs_ = 0;
     MotorControlCAN::LICHUAN_C::DriverSettingsContext context_;
+    MotorControlCAN::LICHUAN_C::InputSettingsSnapshot inputSnapshot_;
     MotorControlCAN::LICHUAN_C::AxisReservation live_;
     MotorControlCANOwner::SequenceId sequence_;
     MotorControlCAN::CANOPEN::SdoTransfer expected_;
@@ -228,5 +256,6 @@ class ProbeSettings {
                                         uint32_t& operation) const noexcept;
     MotorControlCAN::Status accept(uint64_t nowUs) noexcept;
     MotorControlCAN::Status followOwner(uint64_t nowUs) noexcept;
+    MotorControlCAN::Status serviceSettings(uint64_t nowUs) noexcept;
 };
 } // namespace MotorControlCANExample

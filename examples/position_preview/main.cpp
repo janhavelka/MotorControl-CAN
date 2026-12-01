@@ -20,6 +20,10 @@ struct Simulated {
         switch (index) {
         case 0x1018: return sub == 0 ? 3 : 0x300 + sub;
         case 0x2100: return monitor;
+        case 0x2101:
+        case 0x2202: return 0;
+        case 0x2400: return sub == 0 ? 16 : 0;
+        case 0x607d: return sub == 0 ? 2 : sub == 1 ? 0x80000000u : 0x7fffffffu;
         case 0x2201: return 3200;
         case 0x6041:
             if (moving && !travel--) {
@@ -158,6 +162,21 @@ int main() {
     if (!L::prepareState(state, target, 4, now, now + 100000, service, blocks) ||
         !run(state, drive, now, target.nodeGeneration))
         return 3;
+    static L::DriverContext inputRead, softRead;
+    if (!L::prepareDriverRead(inputRead, target, 6, now, now + 100000, service,
+                             L::DriverGroup::IO_INPUT_CONFIGURATION) ||
+        !run(inputRead.read, drive, now, target.nodeGeneration) ||
+        !L::prepareDriverRead(softRead, target, 7, now, now + 100000, service,
+                             L::DriverGroup::SOFT_LIMITS) ||
+        !run(softRead.read, drive, now, target.nodeGeneration))
+        return 3;
+    const M::InputWiring wiring[7] = {};
+    L::DriveInputFacts inputs;
+    if (!L::getDriveInputFacts(inputRead, state, target, wiring, now, 40000, inputs))
+        return 3;
+    L::MotionLimitOptions limits;
+    limits.inputs = &inputs;
+    limits.softLimits = &softRead;
     M::MoveRequest move;
     move.position = request;
     move.speed.value = M::Rational(120);
@@ -170,6 +189,7 @@ int main() {
     options.service = service;
     options.observationIntervalUs = 1000;
     options.maximumAgeUs = 40000;
+    options.limits = &limits;
     static L::MoveContext context;
 
     // Without the reviewed measurement of acceptance and completion the gate stays closed.

@@ -30,6 +30,7 @@
  * copied onto the stack.
  */
 #pragma once
+#include <MotorControlCAN/profiles/lichuan_c/MotionLimits.h>
 #include <MotorControlCAN/MoveOperation.h>
 #include <MotorControlCAN/profiles/lichuan_c/Settings.h>
 
@@ -291,6 +292,7 @@ struct MoveOptions {
     /** Nonzero inclusive age cap for the admission read and each cycle, at least seven fields at the
      * queue plus response budgets. */
     uint64_t maximumAgeUs = 0;
+    const MotionLimitOptions* limits = nullptr; ///< Required call-only checked input and drive limit policy.
 };
 /** One explicit in-motion experiment or independently measured capability. */
 enum class MoveChangeGate : uint8_t {
@@ -378,6 +380,7 @@ struct MoveSample {
     uint32_t cycle = 0;      ///< Post-trigger cycle, from 1; 0 is the admission read.
     uint16_t statusword = 0; ///< 6041 raw.
     uint16_t monitor = 0;    ///< 2100 raw.
+    uint16_t logicalInputs = 0; ///< Effective 2101 word from the same observation cycle.
     uint8_t modeRaw = 0;     ///< 6061 raw.
     bool feedback = false;   ///< position and velocity were read; false for the admission read.
     int32_t position = 0;    ///< 6064 signed raw, no scale or command-coordinate relation.
@@ -399,6 +402,9 @@ struct MoveSample {
  * A completion report never establishes that endpoint.
  */
 struct MoveContext {
+    MotionInputAdmission inputAdmission; ///< Frozen input masks and drive soft-limit state.
+    bool inputMonitoring = false; ///< True when preparation consumed the checked policy.
+    bool needsStop = false; ///< A reported limit/short stop requires a separately checked stop.
     AxisReservation reservation; ///< Frozen route, model, epochs and continuous exclusion.
     MoveEvidence evidence;       ///< Frozen capability evidence: the dialect, and the native base.
     /** Frozen identity comparison of the admission: outcome CONFIRMED, the expected record tuple, the

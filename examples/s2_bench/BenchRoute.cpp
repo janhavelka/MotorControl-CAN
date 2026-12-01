@@ -54,6 +54,10 @@ static_assert(ALARM_STATE == (FULL | HISTORY_STATE), "ALARM_STATE is FULL and ER
 constexpr uint64_t SETTINGS_AGE_US = 14 * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US);
 // IO_DI3 changes DI3: 2400:05 is its function (group field 5), and bit 3 of 2400:01 its polarity.
 constexpr unsigned DI3 = 3;
+constexpr uint64_t INPUT_POLL_US = 100000; // Acquisition spacing for this experiment, not a drive timing claim.
+constexpr M::InputWiring FIXTURE_WIRING[7] = {M::InputWiring::UNCONNECTED, M::InputWiring::UNCONNECTED,
+    M::InputWiring::UNCONNECTED, M::InputWiring::UNCONNECTED, M::InputWiring::UNCONNECTED,
+    M::InputWiring::UNCONNECTED, M::InputWiring::UNCONNECTED};
 // 6041 bits 0..6 of every measured release: 0x50, low bits 000 with bits 4 and 6 set (8050 at the end of
 // trials 1704, 1883 and 1903; C050 in the checks of 1862 and 1902; 4050 in trial 308's, after 213).
 // MODE_ONE's released start requires it.
@@ -114,8 +118,8 @@ const char* const names[] = {"none",   "actions", "io",       "tuning", "mode1",
                              "counter-zero", "clear-alarm", "mode3", "velocity", "home", "velocity-target",
                              "arm-move", "arm-velocity", "arm-witness", "subdivision", "controlword", "loop", "mode-probe",
                              "position-change", "velocity-change", "velocity-nmt", "arm-move-pair", "arm-velocity-pair",
-                             "save", "release", "restore", "backup-compare"};
-static_assert(sizeof names / sizeof names[0] == unsigned(RouteKind::BACKUP_COMPARE) + 1, "one name per route");
+                             "save", "release", "restore", "backup-compare", "limits-snapshot", "input-trial"};
+static_assert(sizeof names / sizeof names[0] == unsigned(RouteKind::INPUT_TRIAL) + 1, "one name per route");
 // The 2300 commands (prompt 61): an explicit save or factory restore, counted and capped per node together.
 bool isPersistence(RouteKind kind) { return kind == RouteKind::SAVE || kind == RouteKind::RESTORE; }
 // MODE_ONE..MOVE and RELEASED_QUICK..RELATIVE: READ_HISTORY is a read, and the settings routes after
@@ -139,7 +143,7 @@ bool isClear(RouteKind kind) { return kind == RouteKind::COUNTER_ZERO || kind ==
 // epoch advance. SUBDIVISION is prompt 59's 2201 write, LOOP protocol 13's 2500 write.
 bool isSettings(RouteKind kind) {
     return kind == RouteKind::SETTINGS_2202 || kind == RouteKind::IO_DI3 || kind == RouteKind::SUBDIVISION ||
-           kind == RouteKind::LOOP;
+           kind == RouteKind::LOOP || kind == RouteKind::INPUT_TRIAL;
 }
 // The console's arming: reads only, attended, no motion weight of its own.
 bool isArm(RouteKind kind) { return isArming(kind); }
@@ -155,6 +159,7 @@ int attendedCase(RouteKind kind) {
            : kind == RouteKind::LOOP            ? 5
            : kind == RouteKind::SAVE            ? 16 // After MODE_PROBE's rows 6..15.
            : kind == RouteKind::RESTORE         ? 17
+           : kind == RouteKind::INPUT_TRIAL     ? 18
                                                 : -1;
 }
 // The two isolated experiments that write 607A, 6081, 6083, 6084 and a trigger themselves.
@@ -251,6 +256,13 @@ static_assert(L::OBJECT_2500_00.widthBytes == 2 && L::OBJECT_2501_00.widthBytes 
 // One fixed field list per route letter, in flash and in line order. The parser stores each field
 // through it and routePlanValid reads the same fields back, so both judge the same ranges.
 constexpr Field READ_FIELDS[] = {ROUTE_FIELD(node, NODE), ROUTE_FIELD(trial, TRIAL)};
+constexpr Range INPUT_TERMINAL = {3, 6}, INPUT_VALUE = {0, 13};
+constexpr Field INPUT_TRIAL_FIELDS[] = {
+    ROUTE_FIELD(node, NODE), ROUTE_FIELD(trial, TRIAL), ROUTE_FIELD(attended, FLAG),
+    ROUTE_FIELD(input, INPUT_TERMINAL), ROUTE_FIELD(inputEdit, FLAG), ROUTE_FIELD(inputValue, INPUT_VALUE),
+    ROUTE_FIELD(inputBaseline[0], U16), ROUTE_FIELD(inputBaseline[1], U16), ROUTE_FIELD(inputBaseline[2], U16),
+    ROUTE_FIELD(inputBaseline[3], U16), ROUTE_FIELD(inputBaseline[4], U16), ROUTE_FIELD(inputBaseline[5], U16),
+    ROUTE_FIELD(inputBaseline[6], U16), ROUTE_FIELD(inputBaseline[7], U16), ROUTE_FIELD(inputBaseline[8], U16)};
 constexpr Field MODE_FIELDS[] = {ROUTE_FIELD(node, NODE), ROUTE_FIELD(trial, TRIAL), ROUTE_FIELD(attended, FLAG),
                                  ROUTE_FIELD(cycles, MODE_CYCLES), ROUTE_FIELD(intervalMs, MODE_INTERVAL)};
 constexpr Range PROBE_MODE = {1, 10};
@@ -568,8 +580,10 @@ constexpr Grammar GRAMMARS[] = {{'A', RouteKind::READ_ACTIONS, READ_FIELDS, coun
                                 // The optional last field replaceBackup (fix round f2), as TY's allowChanges.
                                 {'f', RouteKind::RESTORE, SAVE_FIELDS, countOf(SAVE_FIELDS)},
                                 // Fix round f2: `Tc`, the read-only backup compare; a read's fields.
-                                {'c', RouteKind::BACKUP_COMPARE, READ_FIELDS, countOf(READ_FIELDS)}};
-static_assert(sizeof GRAMMARS / sizeof GRAMMARS[0] == unsigned(RouteKind::BACKUP_COMPARE), "one grammar per route");
+                                {'c', RouteKind::BACKUP_COMPARE, READ_FIELDS, countOf(READ_FIELDS)},
+                                {'i', RouteKind::LIMITS_SNAPSHOT, READ_FIELDS, countOf(READ_FIELDS)},
+                                {'j', RouteKind::INPUT_TRIAL, INPUT_TRIAL_FIELDS, countOf(INPUT_TRIAL_FIELDS)}};
+static_assert(sizeof GRAMMARS / sizeof GRAMMARS[0] == unsigned(RouteKind::INPUT_TRIAL), "one grammar per route");
 // The host line numbers these as the library declares them.
 static_assert(unsigned(L::StatusLayout::EN86) == 1 && unsigned(L::StatusLayout::ZH86) == 2 &&
                   unsigned(L::StatusLayout::ZH57) == 3 && unsigned(L::StatusLayout::OP86) == 4 &&
@@ -785,6 +799,11 @@ unsigned terminalBound(const RoutePlan& p) {
     case RouteKind::BACKUP_COMPARE:
         // DRIVER, SOFT_LIMITS, IO_INPUT_CONFIGURATION, CONTROL, MOTION_PARAMETERS; no write.
         return 2 + 4 + 9 + 2 + 3;
+    case RouteKind::LIMITS_SNAPSHOT:
+        // Identity, IO_INPUT_CONFIGURATION, full state plus raw 60FD, HOMING and SOFT_LIMITS.
+        return 9 + 9 + 10 + 6 + 4;
+    case RouteKind::INPUT_TRIAL:
+        return 9 + 9 + 10 + 10 + 3 * 10 + 9 + 10 + 10 + 10;
     case RouteKind::RELEASE:
         // Identity, CONTROL, the full read, the one word, at most the stated seven-field cycles and one of
         // margin.
@@ -944,6 +963,8 @@ bool routePlanValid(const RoutePlan& p) noexcept {
         (p.triggerResponseUs < ROUTE_TRIGGER_RESPONSE_MINIMUM_US || p.triggerResponseUs > ROUTE_RESPONSE_US))
         return false;
     switch (p.kind) {
+    case RouteKind::INPUT_TRIAL:
+        return p.attended && (p.inputEdit ? p.inputValue <= 1 : p.inputValue <= 3 || p.inputValue >= 7);
     case RouteKind::POSITION_CHANGE: {
         const bool field = p.changeCase == 1 || p.changeCase == 5 ? p.changeValue >= 1 && p.changeValue <= 3000
                            : p.changeCase == 2 || p.changeCase == 3 ? p.changeValue >= 1 && p.changeValue <= 2000
@@ -1111,7 +1132,8 @@ bool BenchRoute::preflight(SequenceId sequence, const C::SdoTransfer& transfer,
 bool BenchRoute::unhandledFault(uint8_t slot) const noexcept {
     const C::NodeSnapshot* node = active() ? services_.node(slot) : nullptr;
     return node && node->emcyCount != emcyBaseline_[slot] &&
-           (node->emcyCount != emcyBaseline_[slot] + 1 || node->emcy.errorCode != 0);
+           (node->emcyCount != emcyBaseline_[slot] + 1 || node->emcy.errorCode != 0 ||
+            ((inputRecoveryNode_ || record_->inputEdited) && record_->plan.kind == RouteKind::INPUT_TRIAL));
 }
 void BenchRoute::noteEmcyHandled() noexcept {
     for (uint8_t slot = 0; slot < BENCH_NODES; ++slot)
@@ -1130,7 +1152,13 @@ bool BenchRoute::noteSettings(SequenceId sequence, const C::SdoTransfer& transfe
     if (sequence.owner != own.owner || sequence.slot != own.slot || sequence.generation != own.generation ||
         transfer.direction != C::SdoDirection::DOWNLOAD || transfer.operation != tx.operation)
         return false;
-    return L::noteDriverTransmission(tx, work_->live, work_->binding, now).isOk();
+    if (!L::noteDriverTransmission(tx, work_->live, work_->binding, now))
+        return false;
+    if (record_->plan.kind == RouteKind::INPUT_TRIAL) {
+        inputRecoveryNode_ = record_->plan.node;
+        record_->inputNeedsReview = true;
+    }
+    return true;
 }
 bool BenchRoute::attach(unsigned node, AxisSession& session) noexcept {
     if (node < 1 || node > BENCH_NODES || sessions_[node - 1] || session.isOpen() ||
@@ -1326,9 +1354,43 @@ bool BenchRoute::currentTarget(L::ReadTarget& output) const noexcept {
     output.nodeGeneration = node->route.generation;
     return true;
 }
+bool BenchRoute::rememberLimits(unsigned node, const L::StopInputAssignment& assignment,
+                                const L::SoftLimitObservation& soft) noexcept {
+    if (!node || node > BENCH_NODES)
+        return false;
+    const unsigned slot = node - 1;
+    const C::SdoChannel* channel = services_.channel(uint8_t(slot));
+    const C::NodeSnapshot* state = services_.node(uint8_t(slot));
+    if (!channel || !state || state->exhausted ||
+        !M::sameBinding(assignment.target.channel.binding, channel->binding) ||
+        !M::sameBinding(soft.target.channel.binding, channel->binding) ||
+        assignment.target.nodeGeneration != state->route.generation || soft.target.nodeGeneration != state->route.generation)
+        return false;
+    limitAssignment_[slot] = assignment;
+    softObservation_[slot] = soft;
+    return true;
+}
+bool BenchRoute::copyLimits(unsigned node, L::StopInputAssignment& assignment,
+                            L::SoftLimitObservation& soft) const noexcept {
+    if (!node || node > BENCH_NODES || !limitAssignment_[node - 1].target.nodeGeneration)
+        return false;
+    assignment = limitAssignment_[node - 1];
+    soft = softObservation_[node - 1];
+    return true;
+}
+void BenchRoute::fixtureLimitOptions(const L::ReadTarget& target, const L::ReadContext& state,
+                                     uint64_t now, uint64_t age, L::DriveInputFacts& facts,
+                                     L::MotionLimitOptions& options) const noexcept {
+    if (L::getDriveInputFacts(limitAssignment_[slot()], state, target, FIXTURE_WIRING, now, age, facts))
+        options.inputs = &facts;
+    options.softObservation = &softObservation_[slot()];
+}
 const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
     if (occupied_)
         return "busy";
+    if (inputRecoveryNode_ && (plan.node != inputRecoveryNode_ ||
+        (plan.kind != RouteKind::LIMITS_SNAPSHOT && plan.kind != RouteKind::STOP)))
+        return "input-review";
     if (!record_)
         return "memory";
     // A plan built in code is judged as the parser judges a line, before any bound divides by it.
@@ -1375,7 +1437,8 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
         return "budget";
     // HOME keeps its input mapping, state read and request in RouteWork, as a settings route keeps its
     // prior; VELOCITY keeps its request there, off BenchRoute's own block. VELOCITY_TARGET needs none.
-    if ((isSettings(plan.kind) || plan.kind == RouteKind::HOME || isVelocity(plan.kind)) && !work_)
+    if ((isSettings(plan.kind) || plan.kind == RouteKind::HOME || plan.kind == RouteKind::LIMITS_SNAPSHOT ||
+         isVelocity(plan.kind)) && !work_)
         return "memory";
     // SAVE holds its reservation and binding in RouteWork, its reads and context in SaveWork.
     if (isPersistence(plan.kind) && (!work_ || !save_))
@@ -1404,6 +1467,10 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
         return "session";
     if (session->busy() || !owner.sequence(session->sequence()))
         return "session";
+    if (plan.kind == RouteKind::INPUT_TRIAL &&
+        (session->velocityNeedsStop() || session->homeNeedsStop() || session->moveFenced() ||
+         session->faultBlocked() || holds_[index].signal() != L::EnableFaultSignal::NONE))
+        return "fenced";
     // MODE_ONE keeps no per-boot history rule since prompt 57: the library's fresh not-enabled check decides.
     // Start 1, the measured power-up enable, also keeps the session's own write record as this route's
     // policy (the power-up report after this library's own word 15 cannot be told apart); start 2 is the
@@ -1528,6 +1595,7 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
     r.terminalCount = r.tailCount = 0;
     r.trafficCount = 0;
     r.checkPresent = r.checkPassed = r.firstPresent = r.pairCheckPresent = false;
+    r.limitsChecked = r.inputEdited = r.inputRestored = r.inputNeedsReview = false;
     r.first = r.check = r.last = r.pairCheck = RouteSnapshot();
     r.historyPresent = false;
     r.historyCount = 0;
@@ -1816,12 +1884,28 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
         {STEP_POSITION_WRITES, 0}, {STEP_OBSERVE, OBSERVE_BEFORE_CHANGE}, driver, {STEP_STATE, IMAGE},
         {STEP_CHANGE_FALL, 0}, {STEP_OBSERVE, OBSERVE_AFTER_FALL},
         {STEP_CHANGE_WRITES, 0}, {STEP_OBSERVE, OBSERVE_ALL}};
+    static const Step limitsSnapshot[] = {{STEP_IDENTITY, 0},
+                                          {STEP_PRIOR, uint8_t(L::DriverGroup::IO_INPUT_CONFIGURATION)},
+                                          {STEP_HOME_STATE, FULL | INPUTS_STATE},
+                                          {STEP_GROUP, uint8_t(L::DriverGroup::HOMING)},
+                                          {STEP_GROUP, uint8_t(L::DriverGroup::SOFT_LIMITS)},
+                                          {STEP_CHECK_LIMITS, 0},
+                                          {STEP_END, 0}};
+    static const Step inputTrial[] = {{STEP_IDENTITY, 0},
+                                      {STEP_PRIOR, uint8_t(L::DriverGroup::IO_INPUT_CONFIGURATION)},
+                                      {STEP_INPUT_BASE, FULL | INPUTS_STATE}, {STEP_SETTINGS, 0},
+                                      {STEP_INPUT_POLL, FULL | INPUTS_STATE}, {STEP_INPUT_POLL, FULL | INPUTS_STATE},
+                                      {STEP_INPUT_POLL, FULL | INPUTS_STATE},
+                                      {STEP_PRIOR, uint8_t(L::DriverGroup::IO_INPUT_CONFIGURATION)},
+                                      {STEP_INPUT_STATE, FULL | INPUTS_STATE}, {STEP_SETTINGS, 1},
+                                      {STEP_INPUT_STATE, FULL | INPUTS_STATE}, {STEP_END, 0}};
     const Step* const tables[] = {nullptr, actions, io,    tuning, mode,     enable, stopSteps, position, rearm,
                                   move,    history, quick, words,  position, limits, di3,       counter,  alarm,
                                   modeThree, velocity, home, velocityTarget, armMove, armVelocity, armWitness,
                                   subdivision, controlword, loop, modeProbe, positionChange, velocity, velocity,
-                                  armMovePair, armVelocityPair, save, release, restore, compare};
-    static_assert(sizeof tables / sizeof tables[0] == unsigned(RouteKind::BACKUP_COMPARE) + 1,
+                                  armMovePair, armVelocityPair, save, release, restore, compare, limitsSnapshot,
+                                  inputTrial};
+    static_assert(sizeof tables / sizeof tables[0] == unsigned(RouteKind::INPUT_TRIAL) + 1,
                   "one table per route");
     const Step* const moves[] = {move, moveRelative, moveObserved, moveRelativeObserved};
     steps_ = plan.kind == RouteKind::MOVE       ? moves[(plan.relativeBase ? 1 : 0) + (plan.observer ? 2 : 0)]
@@ -1948,8 +2032,10 @@ void BenchRoute::capture(bool tail) noexcept {
         }
         copyTraffic(d, tail);
         // A nonzero EMCY error code from this node ends the route. Zero is the no-error form.
+        const bool inputEvent = (inputRecoveryNode_ || record_->inputEdited) &&
+                                record_->plan.kind == RouteKind::INPUT_TRIAL && d.frame.dlc == 8;
         const bool fault = !tail && d.kind == DiagnosticKind::RX && !d.frame.extended && !d.frame.rtr &&
-                           d.frame.dlc >= 2 && (d.frame.data[0] | d.frame.data[1]);
+                           d.frame.dlc >= 2 && ((d.frame.data[0] | d.frame.data[1]) || inputEvent);
         // A paired arming acquires on both nodes: a nonzero EMCY from either ends it.
         const bool pairNode = isArmingPair(record_->plan.kind) &&
                               d.frame.id == 0x80u + (BENCH_NODES + 1u - record_->plan.node);
@@ -2536,13 +2622,22 @@ void BenchRoute::advanceStep(uint64_t now) noexcept {
     case STEP_STATE:
     case STEP_SECOND:
     case STEP_HOME_STATE:
+    case STEP_INPUT_BASE:
+    case STEP_INPUT_POLL:
+    case STEP_INPUT_STATE:
     case STEP_GROUP:
     case STEP_PRIOR:
     case STEP_TUNING:
     case STEP_SINGLE:
     case STEP_IDENTITY: {
         const bool second = step.kind == STEP_SECOND;
-        const uint8_t mode = step.kind == STEP_STATE || second || step.kind == STEP_HOME_STATE ? READ_STATE
+        const bool inputState = step.kind == STEP_INPUT_BASE || step.kind == STEP_INPUT_POLL ||
+                                step.kind == STEP_INPUT_STATE;
+        if (step.kind == STEP_INPUT_POLL && now < nextCycleUs_)
+            return;
+        if (step.kind == STEP_INPUT_POLL && now - nextCycleUs_ >= INPUT_POLL_US)
+            return finish(RouteFailure::DEADLINE, "input-sample", now);
+        const uint8_t mode = step.kind == STEP_STATE || second || step.kind == STEP_HOME_STATE || inputState ? READ_STATE
                              : step.kind == STEP_GROUP || step.kind == STEP_PRIOR ? READ_GROUP
                              : step.kind == STEP_TUNING                        ? READ_TUNING
                              : step.kind == STEP_IDENTITY                      ? READ_IDENTITY
@@ -2683,6 +2778,9 @@ void BenchRoute::advanceStep(uint64_t now) noexcept {
     case STEP_HOME:
         startHome(now);
         return;
+    case STEP_CHECK_LIMITS:
+        checkLimitsSnapshot(now);
+        return;
     case STEP_OBSERVE:
         serviceObserve(now);
         return;
@@ -2720,10 +2818,10 @@ bool BenchRoute::startRead(uint8_t mode, uint8_t arg, uint64_t now) noexcept {
         prepared = L::prepareIdentity(context_.read, target, operation, now, deadline, options);
         break;
     case READ_GROUP:
-        // Both bench specimens answer 607D:00 and 60FE:00 in two bytes (2026-11-04, trials 303, 304,
-        // 313 and 315). Only SETTINGS_2202 reads SOFT_LIMITS and only READ_IO reads IO_OUTPUT_COMMAND;
-        // every other group keeps its declared widths. A one-byte reply then fails.
-        if (arg == uint8_t(L::DriverGroup::SOFT_LIMITS) || arg == uint8_t(L::DriverGroup::IO_OUTPUT_COMMAND))
+        // The two bench specimens answer these counts in two bytes (2026-11-04 trials 303, 304,
+        // 313, 315 and 2026-12-01 trials 7701, 7702). Child widths remain declared.
+        if (arg == uint8_t(L::DriverGroup::SOFT_LIMITS) || arg == uint8_t(L::DriverGroup::IO_OUTPUT_COMMAND) ||
+            arg == uint8_t(L::DriverGroup::HOMING))
             options.countWidths = L::CountWidths::MEASURED_U16;
         prepared = L::prepareDriverRead(context_, target, operation, now, deadline, options,
                                         static_cast<L::DriverGroup>(arg));
@@ -2853,7 +2951,27 @@ void BenchRoute::readDone(uint64_t now) noexcept {
         (record_->plan.kind == RouteKind::SUBDIVISION || record_->plan.kind == RouteKind::LOOP))
         publishGroup(2, &context_, now); // The DRIVER or CONTROL read after the transaction, at the new epoch.
     if (steps_[stepIndex_].kind == STEP_HOME_STATE)
-        work_->observer = context_.read; // HOME's state, kept while DRIVER is read into context_.
+        work_->observer = context_.read; // Keep fresh state while context_ is reused for later group reads.
+    const uint8_t step = steps_[stepIndex_].kind;
+    if (step == STEP_INPUT_BASE) {
+        const RouteSnapshot& s = record_->last;
+        if (s.errorRegister || s.errorCode || s.velocity || (s.statusword & CONTROLWORD_ENABLED_BITS) ||
+            !(s.monitor & L::MONITOR_RELEASED) || (s.monitor & (L::MONITOR_RUNNING | L::MONITOR_ALARM)))
+            return finish(RouteFailure::PREREQUISITE, "released-still", now);
+        record_->first = s;
+        record_->firstPresent = true;
+    } else if (step == STEP_INPUT_POLL || step == STEP_INPUT_STATE) {
+        const RouteSnapshot& a = record_->first;
+        const RouteSnapshot& b = record_->last;
+        if (a.monitor != b.monitor || a.statusword != b.statusword ||
+            a.errorCode != b.errorCode || a.errorRegister != b.errorRegister || a.position != b.position ||
+            a.mode != b.mode || b.velocity)
+            return finish(RouteFailure::OBSERVATION, "input-state-changed", now);
+        if (step == STEP_INPUT_POLL) {
+            ++record_->cycles;
+            nextCycleUs_ += INPUT_POLL_US;
+        }
+    }
     if (steps_[stepIndex_].kind == STEP_OBSERVE)
         observeDone(now);
     else
@@ -3776,6 +3894,10 @@ void BenchRoute::startMove(uint64_t now) noexcept {
     options.service.responseTimeoutUs = ROUTE_RESPONSE_US;
     options.observationIntervalUs = uint64_t(p.intervalMs) * 1000;
     options.maximumAgeUs = 9 * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US);
+    L::DriveInputFacts inputFacts;
+    L::MotionLimitOptions limits;
+    fixtureLimitOptions(target, context_.read, now, options.maximumAgeUs, inputFacts, limits);
+    options.limits = &limits;
     // The planned stop is asked for before the move's deadline. Refused for the cutoff it would leave the
     // move running on, so refuse here, before any move write, unless its whole span fits behind that.
     const uint64_t deadline = now + uint64_t(p.deadlineMs) * 1000;
@@ -3896,6 +4018,10 @@ void BenchRoute::startVelocity(uint64_t now) noexcept {
     // The attended experiment's chosen enable report window (S17), the application's bounded wait.
     options.enableWindowUs = uint64_t(ROUTE_VELOCITY_WINDOW_MS) * 1000;
     options.enableSpacingUs = uint64_t(ROUTE_VELOCITY_SPACING_MS) * 1000;
+    L::DriveInputFacts inputFacts;
+    L::MotionLimitOptions limits;
+    fixtureLimitOptions(target, context_.read, now, options.maximumAgeUs, inputFacts, limits);
+    options.limits = &limits;
     const uint64_t deadline = now + uint64_t(p.deadlineMs) * 1000;
     if (deadline > cutoffUs_) {
         finish(RouteFailure::REFUSED, "deadline", now);
@@ -3979,6 +4105,68 @@ void BenchRoute::startHome(uint64_t now) noexcept {
     record_->statusMessage = status.msg ? status.msg : "";
     finish(RouteFailure::REFUSED, "home", now);
 }
+// The retained S2 fixture has no external DI wiring on either identified CL86-C. This is a local check
+// of the acquired image. Checking input witnesses cannot open the separately closed homing gate.
+void BenchRoute::checkLimitsSnapshot(uint64_t now) noexcept {
+    L::ReadTarget target;
+    if (!currentTarget(target))
+        return finish(RouteFailure::INVALIDATED, "route", now);
+    constexpr uint64_t age = 38 * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US);
+    L::DriveInputFacts facts;
+    const L::ReadContext& state = work_->observer;
+    if (!L::getDriveInputFacts(work_->prior, state, target, FIXTURE_WIRING, now, age, facts) || !facts.digitalInputsKnown)
+        return finish(RouteFailure::CORRELATION, "input-facts", now);
+    L::SoftLimitObservation soft;
+    if (!L::getDriver(context_, target, now, age, work_->limits) ||
+        !L::getSoftLimitObservation(work_->limits, soft) || !rememberLimits(record_->plan.node, facts.assignment, soft))
+        return finish(RouteFailure::CORRELATION, "soft-limits", now);
+    L::MotionLimitOptions options;
+    options.inputs = &facts;
+    options.softLimits = &context_;
+    L::MotionInputAdmission admission;
+    record_->softLimitState = uint8_t(L::getSoftLimitState(context_, state, target, now, age));
+    record_->limitCheckCode = uint8_t(L::checkMotionLimits(options, state, target, now, age, 0, false, admission).code);
+    const L::HomingMethod methods[] = {L::HomingMethod::NEGATIVE_LIMIT, L::HomingMethod::POSITIVE_LIMIT,
+        L::HomingMethod::POSITIVE_ORIGIN, L::HomingMethod::NEGATIVE_ORIGIN};
+    const uint8_t masks[] = {facts.assignment.negativeLimits, facts.assignment.positiveLimits,
+        facts.assignment.originInputs, facts.assignment.originInputs};
+    for (unsigned i = 0; i < 4; ++i) {
+        const M::Status result = L::checkHomeInputs(methods[i], facts);
+        record_->homeCheckCode[i] = uint8_t(result.code);
+        record_->homeCheckDetail[i] = result.detail;
+        record_->homeSwitchMask[i] = masks[i];
+    }
+    record_->limitsChecked = true;
+    nextStep(now);
+}
+M::Status BenchRoute::prepareInputTrial(const L::ReadTarget& target, uint32_t operation,
+                                       uint64_t now, uint64_t deadline, const L::ReadOptions& options) noexcept {
+    RouteWork& w = *work_;
+    const RoutePlan& p = record_->plan;
+    L::InputEdit edit;
+    if (steps_[stepIndex_].arg) {
+        bool changed = false;
+        const M::Status status = L::nextInputRestore(w.inputs, edit, changed);
+        if (!status || !changed)
+            return status ? M::Status(M::Err::INVALID_CONFIG, 0, "input restore has no matching edit") : status;
+    } else {
+        const uint16_t* baseline = p.inputBaseline;
+        if (w.io.ioEntries != baseline[0] || w.io.inputPolarityRaw != baseline[1] ||
+            std::memcmp(w.io.inputFunctionRaw, baseline + 2, sizeof w.io.inputFunctionRaw))
+            return M::Status(M::Err::INVALID_CONFIG, 0, "fresh DI image differs from the retained baseline");
+        const M::Status status = L::captureInputSettings(w.prior, target, now, SETTINGS_AGE_US, w.inputs);
+        if (!status)
+            return status;
+        edit.input = p.input;
+        edit.kind = static_cast<L::InputEditKind>(p.inputEdit);
+        edit.value = p.inputValue;
+        const uint16_t existing = p.inputEdit ? uint16_t((baseline[1] >> p.input) & 1u) : baseline[p.input + 2];
+        if (existing == edit.value)
+            return M::Status(M::Err::INVALID_CONFIG, 0, "input experiment must change one field");
+    }
+    return L::prepareInputEdit(w.inputs, w.transaction, w.live, target, w.prior, context_.read,
+                               edit, operation, now, deadline, options, SETTINGS_AGE_US);
+}
 // SETTINGS_2202 and IO_DI3: the one candidate through the library, on the session's reservation, from
 // the prior group and the clean STATUS and MONITORS read the two earlier steps left.
 void BenchRoute::startSettings(uint64_t now) noexcept {
@@ -4001,6 +4189,10 @@ void BenchRoute::startSettings(uint64_t now) noexcept {
     live.generation = id.generation;
     live.acquiredUs = held->acquiredUs;
     w.binding = target.channel.binding;
+    if (p.kind == RouteKind::INPUT_TRIAL) {
+        settingsSettled_ = ownerFollowed_ = record_->settingsPrepared = false;
+        record_->configurationFollowed = false;
+    }
     record_->configurationBefore = record_->configurationAfter = uint32_t(w.binding.configurationGeneration);
     publishGroup(0, &w.prior, now);
     if (!record_->groupPresent[0]) {
@@ -4066,6 +4258,8 @@ void BenchRoute::startSettings(uint64_t now) noexcept {
         control.loopMode = static_cast<L::LoopMode>(p.loopMode);
         status = L::prepareControlSettings(w.transaction, live, target, w.prior, context_.read, control, operation,
                                            now, deadline, options, SETTINGS_AGE_US);
+    } else if (p.kind == RouteKind::INPUT_TRIAL) {
+        status = prepareInputTrial(target, operation, now, deadline, options);
     } else {
         status = L::prepareIoSettings(w.transaction, live, target, w.prior, context_.read, io, operation, now, deadline,
                                       options, SETTINGS_AGE_US);
@@ -4103,8 +4297,11 @@ void BenchRoute::serviceSettings(uint64_t now) noexcept {
             finish(RouteFailure::INVALIDATED, "configuration", now);
         else if (record_->settingsNoop)
             finish(RouteFailure::NONE, "unchanged", now); // Nothing was sent, and nothing follows.
-        else
+        else {
+            if (record_->plan.kind == RouteKind::INPUT_TRIAL && !steps_[stepIndex_].arg)
+                nextCycleUs_ = now + INPUT_POLL_US;
             nextStep(now);
+        }
         return;
     }
     // The readback is at the new epoch, after the write's result was released: the owner's reservation
@@ -4146,6 +4343,29 @@ bool BenchRoute::settleSettings(uint64_t now) noexcept {
     record_->configurationAfter = uint32_t(w.binding.configurationGeneration);
     if (tx.state == L::SettingsState::SUCCEEDED)
         publishGroup(1, nullptr, now);
+    if (record_->plan.kind == RouteKind::INPUT_TRIAL) {
+        L::ReadTarget current;
+        const bool matched = currentTarget(current) &&
+                             L::advanceInputSettings(w.inputs, tx, w.live, current, now, SETTINGS_AGE_US);
+        if (matched && tx.state == L::SettingsState::SUCCEEDED) {
+            if (!steps_[stepIndex_].arg) {
+                record_->inputEdited = true;
+            } else {
+                L::InputEdit next;
+                bool changed = true;
+                if (!L::nextInputRestore(w.inputs, next, changed) || changed)
+                    return false;
+                record_->inputRestored = true;
+                record_->inputNeedsReview = false;
+                inputRecoveryNode_ = 0;
+            }
+        } else if (tx.state == L::SettingsState::SUCCEEDED) {
+            return false;
+        } else if (!tx.effectsPossible && !record_->inputEdited) {
+            record_->inputNeedsReview = false;
+            inputRecoveryNode_ = 0;
+        }
+    }
     if (record_->configurationAfter == record_->configurationBefore)
         return true;
     record_->configurationFollowed = followConfiguration(now);
@@ -4853,7 +5073,8 @@ unsigned BenchRoute::summaryCount() const noexcept {
     const RouteRecord& r = *record_;
     // TRIAL_PAIR_CHECK: a paired arming's first node's checked read.
     unsigned count = 2 + r.pairCheckPresent + r.firstPresent + r.checkPresent + (r.last.blocks != 0) +
-                     r.historyPresent + r.emcy + r.statusPresent;
+                     r.historyPresent + r.emcy + r.statusPresent + r.limitsChecked +
+                     (r.plan.kind == RouteKind::INPUT_TRIAL);
     // TRIAL_REARM, or TRIAL_CONTROL; then TRIAL_BASE.
     if (r.plan.kind == RouteKind::REARM || r.plan.kind == RouteKind::RELEASED_QUICK || r.plan.kind == RouteKind::WORD67 ||
         r.plan.kind == RouteKind::MODE_THREE || r.plan.kind == RouteKind::VELOCITY_TARGET ||
@@ -4942,6 +5163,10 @@ bool BenchRoute::formatSummary(unsigned index, char* out, size_t size) const noe
             return put(out, size, "TRIAL_PLAN route=%s node=%u trial=%lu attended=%u value=%u\n", routeName(p.kind),
                        unsigned(p.node), static_cast<unsigned long>(p.trial), unsigned(p.attended),
                        unsigned(p.loopMode));
+        case RouteKind::INPUT_TRIAL:
+            return put(out, size, "TRIAL_PLAN route=%s node=%u trial=%lu attended=%u di=%u edit=%u value=%u\n",
+                       routeName(p.kind), unsigned(p.node), static_cast<unsigned long>(p.trial),
+                       unsigned(p.attended), unsigned(p.input), unsigned(p.inputEdit), unsigned(p.inputValue));
         case RouteKind::CONTROLWORD:
             return put(out, size, "TRIAL_PLAN route=%s node=%u trial=%lu attended=%u word=%04x cycles=%u interval=%lu\n",
                        routeName(p.kind), unsigned(p.node), static_cast<unsigned long>(p.trial),
@@ -5186,6 +5411,20 @@ bool BenchRoute::formatSummary(unsigned index, char* out, size_t size) const noe
     if (r.statusPresent && !index--)
         return put(out, size, "TRIAL_STATUS code=%u detail=%ld; %s\n", unsigned(r.statusCode),
                    static_cast<long>(r.statusDetail), r.statusMessage);
+    if (r.limitsChecked && !index--)
+        return put(out, size,
+                   "TRIAL_LIMIT_CHECK soft=%u guard=%u home17=%u detail17=%ld switch17=%02x "
+                   "home18=%u detail18=%ld switch18=%02x home24=%u detail24=%ld switch24=%02x "
+                   "home29=%u detail29=%ld switch29=%02x\n",
+                   unsigned(r.softLimitState), unsigned(r.limitCheckCode),
+                   unsigned(r.homeCheckCode[0]), long(r.homeCheckDetail[0]), unsigned(r.homeSwitchMask[0]),
+                   unsigned(r.homeCheckCode[1]), long(r.homeCheckDetail[1]), unsigned(r.homeSwitchMask[1]),
+                   unsigned(r.homeCheckCode[2]), long(r.homeCheckDetail[2]), unsigned(r.homeSwitchMask[2]),
+                   unsigned(r.homeCheckCode[3]), long(r.homeCheckDetail[3]), unsigned(r.homeSwitchMask[3]));
+    if (p.kind == RouteKind::INPUT_TRIAL && !index--)
+        return put(out, size, "TRIAL_INPUT_EDIT edited=%u restored=%u review=%u samples=%u\n",
+                   unsigned(r.inputEdited), unsigned(r.inputRestored), unsigned(r.inputNeedsReview),
+                   unsigned(r.cycles));
     // The session's latest word now: a lost word write leaves none.
     const C::SdoCompletion* latest = axis().latestControl();
     const unsigned latestWord =

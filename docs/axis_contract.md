@@ -157,6 +157,15 @@ and origin changes otherwise reject exhausted generations atomically.
 
 ## Signed velocity and the native-rate destination
 
+The Lichuan profile consumes an established absolute command window from
+`AxisConfig::softLimitsKnown`, `softMinimum` and `softMaximum`. An application
+can explicitly enable the [velocity travel guard](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/velocity.md#admission-and-source-boundary)
+with a qualified same-coordinate ACTUAL witness. Host limits and unknown
+drive-side `607D` coordinates remain separate. The live console's
+`axis config set soft-limits MIN MAX` takes integer command increments and
+requires the ordinary idle axis and stationary witness. Changing that window
+advances the configuration epoch and requires fresh drive evidence before motion.
+
 `prepareVelocityTarget` consumes exact signed velocity, including zero, and
 quantizes it once into the configured destination: `nativeRateBasis` units per
 `nativeVelocityTime`. Select the basis from reviewed evidence for the target object.

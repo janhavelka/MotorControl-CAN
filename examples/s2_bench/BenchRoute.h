@@ -374,6 +374,8 @@
 #include "ProbeMotion.h"
 #include "ConfigurationRestore.h"
 #include "FirmwareProbe.h"
+#include <MotorControlCAN/profiles/lichuan_c/InputSettings.h>
+#include <MotorControlCAN/profiles/lichuan_c/MotionLimits.h>
 #include <MotorControlCAN/profiles/lichuan_c/Persistence.h>
 #include <MotorControlCAN/profiles/lichuan_c/Tuning.h>
 
@@ -452,7 +454,10 @@ enum class RouteKind : uint8_t {
     RESTORE,
     /** Fix round f2: the read-only re-read of the backup's groups and its compareBackup with the node's
      * backup and prepareBackupReapply plan; `Tc`. No write. */
-    BACKUP_COMPARE
+    BACKUP_COMPARE,
+    /** Prompt 77, one typed snapshot of identity, inputs, homing and soft limits; `Ti`. Uploads only. */
+    LIMITS_SNAPSHOT, ///< Read-only input, homing and drive soft-limit evidence.
+    INPUT_TRIAL     ///< One verified volatile DI edit and its explicit same-node restoration.
 };
 /** One parsed host request. Fields a route does not use are zero. Ranges are host campaign
  * policy and the documentary native ranges, never a drive timing or safety claim. */
@@ -583,6 +588,10 @@ struct RoutePlan {
     /** SUBDIVISION: the 2201 candidate, SUBDIVISION_MINIMUM..SUBDIVISION_MAXIMUM (400..51200, the range both
      * EN86/ZH86 claims admit). Command pulses per turn at another value than 1000 are unmeasured (Q04). */
     uint16_t subdivision = 0;
+    uint8_t input = 0xff; ///< INPUT_TRIAL: DI3..DI6.
+    uint8_t inputEdit = 0; ///< INPUT_TRIAL: 0 function or 1 polarity.
+    uint16_t inputValue = 0; ///< INPUT_TRIAL: documented function code or one polarity bit.
+    uint16_t inputBaseline[9] = {}; ///< INPUT_TRIAL: caller's retained 2400:00..08 read in order.
     uint8_t method = 0;          ///< HOME: Lichuan HomingMethod 17, 18, 24 or 29.
     /** CLEAR_ALARM (protocol 10): the reset requestClearAlarm writes, 1 AlarmClearMethod::OBJECT_2301 (2301 1,
      * then 0) or 2 CONTROLWORD_BIT7 (6040 0x0080, then 0x0000). No default: the line always names it. */
@@ -805,6 +814,7 @@ struct RouteWork {
     MotorControlCAN::LICHUAN_C::DriverObservation limits; ///< Scratch for getDriver.
     MotorControlCAN::LICHUAN_C::IoObservation io;         ///< Scratch for getIo.
     MotorControlCAN::LICHUAN_C::ControlObservation control; ///< LOOP: scratch for getControl.
+    MotorControlCAN::LICHUAN_C::InputSettingsSnapshot inputs; ///< INPUT_TRIAL: original and checked current image.
     /** MOVE with an observer: the other node's state reads, on that node's own route and session. HOME:
      * its full state read, kept for requestHome while DRIVER is read after it. */
     MotorControlCAN::LICHUAN_C::ReadContext observer;
@@ -919,6 +929,15 @@ struct RouteRecord {
     RouteTraffic tail[ROUTE_TAIL];            ///< Diagnostics after the terminal.
     bool checkPresent = false; ///< A prerequisite check ran on snapshot below.
     bool checkPassed = false;  ///< That check passed.
+    bool limitsChecked = false; ///< LIMITS_SNAPSHOT: local input, soft-limit and homing witness checks ran.
+    uint8_t softLimitState = 0; ///< LIMITS_SNAPSHOT: numeric LICHUAN_C::SoftLimitState.
+    uint8_t limitCheckCode = 0; ///< LIMITS_SNAPSHOT: local guard Err, never a motion admission.
+    uint8_t homeCheckCode[4] = {}; ///< LIMITS_SNAPSHOT: input witness Err for methods 17, 18, 24 and 29.
+    int32_t homeCheckDetail[4] = {}; ///< LIMITS_SNAPSHOT: input witness detail for each method.
+    uint8_t homeSwitchMask[4] = {}; ///< LIMITS_SNAPSHOT: bit n identifies DIn assigned for that method.
+    bool inputEdited = false; ///< INPUT_TRIAL: edit matched its full readback.
+    bool inputRestored = false; ///< INPUT_TRIAL: baseline restored with matched full readback.
+    bool inputNeedsReview = false; ///< INPUT_TRIAL: a possible change not yet verified restored.
     /** RELEASED_QUICK, WORD67 and a relative MOVE read the state twice before their check: the second
      * read has begun, and `first` holds the first. The check judges both. */
     bool firstPresent = false;
@@ -1263,6 +1282,22 @@ class BenchRoute {
                    const MotorControlCAN::CANOPEN::SdoTransfer& transfer, uint64_t now) noexcept;
     /** @return Motion admissions this boot, the shared console's included. */
     uint8_t motionAdmissions() const noexcept { return motionTotal_; }
+    /** @return Nonzero node whose input trial needs review before further bench work. */
+    uint8_t inputReviewNode() const noexcept { return inputRecoveryNode_; }
+    /** Retain compact observed input mapping and drive limits at their original epoch and time.
+     * @param node Fixture node 1 or 2.
+     * @param assignment Checked input configuration projection.
+     * @param soft Checked SOFT_LIMITS projection. Inputs are copied.
+     * @return True only if both projections name the current exact target. Freshness is checked
+     * separately against the state's original windows before any motion admission.
+     */
+    bool rememberLimits(unsigned node, const MotorControlCAN::LICHUAN_C::StopInputAssignment& assignment,
+                        const MotorControlCAN::LICHUAN_C::SoftLimitObservation& soft) noexcept;
+    /** @param node Fixture node 1 or 2. @param assignment Copied input mapping projection.
+     * @param soft Copied soft-limit projection. Both retain acquisition times and epochs.
+     * @return True when a snapshot is held. Callers still check target and freshness. */
+    bool copyLimits(unsigned node, MotorControlCAN::LICHUAN_C::StopInputAssignment& assignment,
+                    MotorControlCAN::LICHUAN_C::SoftLimitObservation& soft) const noexcept;
     /** Set the optional per-boot caps (RouteCaps; all off by default). Counts made so far stay and are judged
      * against the new caps from the next admission on. @param caps Copied. */
     void setCaps(const RouteCaps& caps) noexcept { caps_ = caps; }
@@ -1346,7 +1381,11 @@ class BenchRoute {
         STEP_MODE_SELECT, ///< MODE_ONE and MODE_THREE: the session's typed mode select request.
         STEP_SAVE,        ///< SAVE: prepareSave from SaveWork's reads, its one 2300 download and its terminal.
         STEP_RELEASE,     ///< RELEASE: the session's release request from the measured table.
-        STEP_COMPARE      ///< BACKUP_COMPARE: compareBackup and prepareBackupReapply; no I/O.
+        STEP_COMPARE,     ///< BACKUP_COMPARE: compareBackup and prepareBackupReapply; no I/O.
+        STEP_CHECK_LIMITS, ///< LIMITS_SNAPSHOT: evaluate acquired evidence locally without admitting any work.
+        STEP_INPUT_BASE, ///< INPUT_TRIAL: fresh stopped state at the original 2400 image.
+        STEP_INPUT_POLL, ///< INPUT_TRIAL: one scheduled sample with effective 2101 and raw 60FD.
+        STEP_INPUT_STATE ///< INPUT_TRIAL: immediate state and input read before or after restore.
     };
     struct Step {
         uint8_t kind;
@@ -1417,7 +1456,10 @@ class BenchRoute {
     // SUBDIVISION, LOOP) and node, then MODE_PROBE rows 5 + modeRaw.
     // MODE_PROBE has a separate bounded row per candidate, so one sweep need not reset the MCU.
     /** Rows 16 and 17: SAVE and RESTORE, counted, never capped by settingsPerCase. */
-    uint8_t settingsCases_[18][BENCH_NODES] = {};
+    uint8_t settingsCases_[19][BENCH_NODES] = {};
+    uint8_t inputRecoveryNode_ = 0; ///< Nonzero while an edit may have changed this node's input image.
+    MotorControlCAN::LICHUAN_C::StopInputAssignment limitAssignment_[BENCH_NODES];
+    MotorControlCAN::LICHUAN_C::SoftLimitObservation softObservation_[BENCH_NODES];
     uint8_t persistence_[BENCH_NODES] = {}; ///< SAVE and RESTORE admissions per node, capped by persistencePerNode.
     // MOVE with an observer: node B's reads, apart from the route's own on node A.
     bool observerPending_ = false, observerActive_ = false;
@@ -1493,6 +1535,14 @@ class BenchRoute {
     bool markControlword(const RouteSnapshot& snapshot, uint8_t which, uint64_t nowUs) noexcept;
     void startVelocity(uint64_t nowUs) noexcept;
     void startHome(uint64_t nowUs) noexcept;
+    void checkLimitsSnapshot(uint64_t nowUs) noexcept;
+    void fixtureLimitOptions(const MotorControlCAN::LICHUAN_C::ReadTarget& target,
+                             const MotorControlCAN::LICHUAN_C::ReadContext& state, uint64_t nowUs,
+                             uint64_t maximumAgeUs, MotorControlCAN::LICHUAN_C::DriveInputFacts& facts,
+                             MotorControlCAN::LICHUAN_C::MotionLimitOptions& options) const noexcept;
+    MotorControlCAN::Status prepareInputTrial(const MotorControlCAN::LICHUAN_C::ReadTarget& target,
+                                             uint32_t operation, uint64_t nowUs, uint64_t deadlineUs,
+                                             const MotorControlCAN::LICHUAN_C::ReadOptions& options) noexcept;
     bool rearmable(uint8_t slot, const AxisSession& session, uint8_t predecessor) const noexcept;
     void noteEnd(uint64_t nowUs) noexcept;
     bool noteSave(MotorControlCANOwner::SequenceId sequence, const MotorControlCAN::CANOPEN::SdoTransfer& transfer,

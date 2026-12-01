@@ -1266,7 +1266,7 @@ void atomicity() {
     M::AxisConfig axis = axisConfig();
     M::AxisReference w = witness(r, 0);
     const C::SdoCompletion control = *r.a.latestControl();
-    const L::MoveOptions o = options();
+    const L::MoveOptions o = r.moveOptions();
     struct Refusal {
         L::MoveEvidence evidence;
         M::MoveRequest request;
@@ -1374,7 +1374,8 @@ void counterZeroInvalidates() {
     const uint32_t operation = r.a.nextOperation();
     CHECK(r.owner.beginOperation(r.a.sequence(), operation, r.now + LEAD, r.now));
     CHECK(L::prepareMoveRelative(move, live, here, r.state, control, r.identity, relEvidence(), relRequest(400),
-                                 profile(), nullptr, axis, frozen, operation, r.now, r.now + LEAD, options()));
+                                 profile(), nullptr, axis, frozen, operation, r.now, r.now + LEAD,
+                                 r.moveOptions()));
     L::ActionOptions budgets;
     budgets.service = reads();
     budgets.observationIntervalUs = 1000;
@@ -1403,7 +1404,7 @@ void counterZeroInvalidates() {
     renewed.target = here;
     CHECK(!L::validateMoveRelative(again, renewed, here, r.state, control, r.identity, relEvidence(),
                                    relRequest(400), profile(), nullptr, axis, frozen, operation + 2, r.now,
-                                   r.now + LEAD, options()));
+                                   r.now + LEAD, r.moveOptions()));
 }
 
 // The trigger noted at its admission, the frame still queued for the next owner turn.

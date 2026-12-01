@@ -184,6 +184,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import sys
 import zlib
@@ -262,6 +263,8 @@ TRIALS = {
     # Fix round f2 (F-M6): the read-only re-read of the restore's backup groups, compareBackup against the node's
     # backup in firmware RAM and the typed prepareBackupReapply plan. No write; not attended.
     "backup-compare": ("c", False, "fix round f2 read-only backup compare"),
+    "limits-snapshot": ("i", False, "prompt 77 read-only input, homing and soft-limit snapshot"),
+    "input-trial": ("j", False, "prompt 77 one volatile DI change and same-node restore"),
 }
 # Read routes whose read effect on the drive is unknown, so an attendant may watch the fault LED before
 # and after: --fault-led prompt asks, unobserved records that nobody looked.
@@ -270,7 +273,7 @@ FAULT_LED_ROUTES = ("readiness-actions", "readiness-history", "settings-2202", "
 # writes, and home, which writes nothing. Their send entries carry "settings": 1, the ledger's name for
 # this class since the settings routes, kept so that earlier ledgers still read.
 SETTINGS_ROUTES = ("settings-2202", "io-di3", "home", "velocity-target", "subdivision", "loop", "mode-probe",
-                   "save", "restore")
+                   "save", "restore", "input-trial")
 # The 2300 commands (prompt 61), counted together per node against CAMPAIGN_SAVES_PER_NODE.
 PERSISTENCE_LETTERS = ("s", "f")
 # release's experiment words, as LICHUAN_C::ReleaseExperiment admits them: 0x0000 and 0x0006, nothing else.
@@ -287,7 +290,7 @@ SETTINGS_LETTERS = frozenset(TRIALS[command][0] for command in SETTINGS_ROUTES)
 # (one reviewed non-enabling 6040 word), 12 the V line's last field, prompt 59's reverse probe, 13 the l route (one
 # 2500 loop selector write), 14 the explicit m/p/v change experiments, 15 the n moving NMT experiment, 16 the console's
 # paired armings a and e (s2_bench_console.py), whose record waits for `d`. Other images refuse.
-ROUTE_PROTOCOL = 17
+ROUTE_PROTOCOL = 18  # Prompt 77 adds the read-only Ti and one-edit Tj.
 MOTION_ROUTES = frozenset(letter for letter, motion, _ in TRIALS.values() if motion)
 # Routes whose line ends in a planned-stop tail of five fields, the first its kind.
 STOP_ROUTES = ("position", "relative", "move")
@@ -479,12 +482,57 @@ def _signal(parser, args, name):
     return [SIGNAL_SOURCES[source], mask, value]
 
 
+def input_baseline(path, node, serial):
+    """Load a completed read-only capture and its exact original 2400 words."""
+    import s2_evidence
+
+    with (path / "request.json").open("rb") as source:
+        request = source.read(32769)
+    with (path / "rx.bin").open("rb") as source:
+        data = source.read(CAPTURE_LIMIT + 1)
+    if len(request) > 32768 or len(data) > CAPTURE_LIMIT:
+        raise ValueError("the baseline exceeds the capture size bound")
+    meta = json.loads(request)
+    if not isinstance(meta, dict) or not isinstance(meta.get("image"), dict):
+        raise ValueError("the baseline lacks its capture and firmware metadata")
+    if (meta.get("command"), meta.get("node"), meta.get("serial")) != ("limits-snapshot", node, serial):
+        raise ValueError("the baseline must be a limits-snapshot of the same fixture and node")
+    image = meta.get("image", {}).get("elf")
+    if not isinstance(image, str) or re.fullmatch(r"[a-fA-F0-9]{64}", image) is None:
+        raise ValueError("the baseline must identify its firmware image")
+    report = s2_evidence.replay_bytes(data, meta, str(path))
+    if report.verdict != "complete" or report.trace_lost or report.tail_lost:
+        raise ValueError("the baseline must contain complete verified evidence")
+    state = next((r.values for r in report.records if r.kind == "TRIAL_LAST" and r.status == "parsed"), {})
+    if (not state or state["1001"] or state["603f"] or state["606c"] or state["6041"] & 6 or
+            not state["2100"] & 16 or state["2100"] & 12):
+        raise ValueError("the baseline must show released standstill without a current error")
+    fields = [r.values for r in report.records if r.kind == "RESULT" and r.status == "parsed" and
+              r.values["object"][0] == 0x2400]
+    if [v["object"][1] for v in fields] != list(range(9)):
+        raise ValueError("the baseline lacks the nine original 2400 words")
+    return [int.from_bytes(bytes.fromhex(value["data"])[:2], "little") for value in fields], image.lower()
+
+
 def trial_line(args, parser):
     """The firmware's parseRouteCommand text, with the same ranges, from explicit arguments only."""
     node = _within(parser, "node", args.node, 1, 2)
     trial = _within(parser, "trial", args.trial, 1, 0xFFFFFFFF)
     fields = [node, trial]
-    if args.command in ("mode1", "mode3"):
+    if args.command == "input-trial":
+        terminal = _within(parser, "input", args.input, 3, 6)
+        if args.input_baseline is None or args.input_edit is None:
+            parser.error("input-trial requires --input-baseline and --input-edit")
+        kind = int(args.input_edit == "polarity")
+        value = _within(parser, "value", args.value, 0, 1 if kind else 13)
+        if not kind and 4 <= value <= 6:
+            parser.error("input-trial does not assign function codes 4..6")
+        try:
+            baseline, args.input_image = input_baseline(args.input_baseline, node, args.serial)
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            parser.error("input-trial baseline: %s" % error)
+        fields += [1, terminal, kind, value, *baseline]
+    elif args.command in ("mode1", "mode3"):
         fields += [1, _within(parser, "cycles", args.cycles, 1, 10), _within(parser, "interval-ms", args.interval_ms, 100, 5000)]
     elif args.command == "mode-probe":
         mode = _within(parser, "mode-raw", args.mode_raw, 1, 10)
@@ -744,8 +792,8 @@ def trial_line(args, parser):
         parser.error("--search-rpm, --creep-rpm, --ramp-ms and --offset belong to home")
     if args.command not in ("home", "clear-alarm") and args.method is not None:
         parser.error("--method belongs to home and clear-alarm")
-    if args.command not in ("velocity-target", "subdivision", "loop") and args.value is not None:
-        parser.error("--value belongs to velocity-target, subdivision and loop")
+    if args.command not in ("velocity-target", "subdivision", "loop", "input-trial") and args.value is not None:
+        parser.error("--value belongs to velocity-target, subdivision, loop or input-trial")
     if args.command not in ("controlword", "motor-release") and args.word is not None:
         parser.error("--word belongs to controlword and motor-release")
     if args.command != "motor-release" and args.experiment:
@@ -820,6 +868,10 @@ def plan_bounds(command, fields):
         return 4 + 5 + 1 + 4, 0  # SOFT_LIMITS, STATUS and MONITORS, the write, the readback.
     if command == "io-di3":
         return 9 + 5 + 1 + 9 + 4, 0  # The input group, the state, the write, the readback, 2101 and 60FD.
+    if command == "limits-snapshot":
+        return 9 + 9 + 10 + 6 + 4, 0  # Identity, DI config, state with 60FD, homing, soft limits.
+    if command == "input-trial":
+        return 107, 300
     if command == "subdivision":
         return 2 + 5 + 1 + 2 + 2, 0  # DRIVER, STATUS and MONITORS, the 2201 write, the readback, DRIVER again.
     if command == "loop":
@@ -1193,6 +1245,13 @@ class Campaign:
         """Refuse before anything is sent: a reused trial identity, or a motion line over a cap."""
         letter, node, trial = TRIALS[command][0], fields[0], fields[1]
         sends = [entry for entry in self.entries if entry["event"] in ("send", "paired_reservation")]
+        settled = {entry["trial"] for entry in self.entries if entry["event"] == "result" and
+                   entry.get("input_settled")}
+        for entry in sends:
+            if entry.get("command") == "input-trial" and entry["trial"] not in settled:
+                if command not in ("limits-snapshot", "stop") or node != entry["node"]:
+                    raise Refused("input trial %d on node %d has no verified settlement; review its retained baseline"
+                                  % (entry["trial"], entry["node"]))
         highest = max((entry["trial"] for entry in sends), default=0)
         if trial <= highest:
             raise Refused("trial %d is not above every trial of this campaign (highest %d)" % (trial, highest))
@@ -1619,6 +1678,8 @@ def run_trial(args, fields, port, clock, meta, record=None):
             reason = "trial_record_held"
         elif values.get("active") != "1" or values.get("running") != "1":
             reason = "can_not_started"
+        elif args.command == "input-trial" and args.input_image != values.get("elf", "").lower():
+            reason = "input_baseline_image_mismatch"
     if reason is None:
         line = encode(args.command, fields)
         meta.update(line=line.decode("ascii").strip(), tx_hex=line.hex())
@@ -1808,6 +1869,13 @@ def dry_run(args, fields):
             print("  fix round f2: DRIVER, SOFT_LIMITS, IO_INPUT_CONFIGURATION, CONTROL and MOTION_PARAMETERS read "
                   "again, then compareBackup against this node's backup in firmware RAM and the typed "
                   "prepareBackupReapply plan; no write, refused without a backup since the firmware started")
+        if args.command == "limits-snapshot":
+            print("  38 typed uploads on the selected node: identity, 2400:00..08, full state with raw 60FD, "
+                  "homing and soft limits with observed two-byte 607D:00; no settings download, enable or motion")
+        if args.command == "input-trial":
+            print("  same node and firmware as the retained baseline; compare all nine fresh input words, require "
+                  "released standstill, one typed DI change, three 100 ms samples, then typed same-node restore "
+                  "and matched full readback; on uncertainty stop and retain the baseline without retry")
         if args.command == "save":
             print("  prompt 57: one fresh identity read, a clean STATUS and MONITORS read and one MOTION_PARAMETERS "
                   "read, then the library's prepareSave with no review guard: one download 2B 00 23 00 02 00 00 00 "
@@ -1938,6 +2006,9 @@ def arguments(argv):
                         help="Optional guard: refuse past %d motion admissions in the campaign, or %d per route and "
                              "node" % (CAMPAIGN_MOTION_TOTAL, CAMPAIGN_PER_CASE))
     trial.add_argument("--fault-led", choices=("prompt", "unobserved"))
+    trial.add_argument("--input-baseline", type=Path, help="input-trial: prior complete limits-snapshot directory")
+    trial.add_argument("--input", type=int, help="input-trial: terminal number DI3..DI6")
+    trial.add_argument("--input-edit", choices=("function", "polarity"), help="input-trial: meaning of --value")
     trial.add_argument("--no-motion-write-recorded", action="store_true",
                        help="The trial log shows no motion write since power-up apart from one acknowledged 6060=1")
     trial.add_argument("--released", action="store_true",
@@ -1958,6 +2029,8 @@ def arguments(argv):
     trial.add_argument("--relayed-shaft-source", metavar="TEXT",
                        help="Where and when the user gave the relayed shaft observation, verbatim")
     args = parser.parse_args(argv)
+    if args.command != "input-trial" and (args.input_baseline or args.input is not None or args.input_edit is not None):
+        parser.error("--input-baseline, --input and --input-edit belong to input-trial")
     is_trial = args.command in TRIALS
     if args.start_qualified is not None or args.stop_qualified is not None:
         parser.error("--start-qualified and --stop-qualified are refused: no record of this fixture measured a mode 3 "
@@ -2083,6 +2156,9 @@ def capture_request(args, argv, fields, backend, clock, ask, usb, operator, camp
             meta["clear_method"] = args.method
         if args.command == "controlword":
             meta["controlword"] = "0x%04X" % fields[3]
+        if args.command == "input-trial":
+            meta["input_baseline"] = {"capture": str(args.input_baseline), "elf": args.input_image,
+                                      "words": fields[6:], "terminal": fields[3], "edit": fields[4], "value": fields[5]}
         if args.command == "enable":
             meta["enable_start"] = "RELEASED" if released_start(args) else "NO_MOTION_WRITE_RECORDED"
             if args.released:
@@ -2134,6 +2210,18 @@ def capture_request(args, argv, fields, backend, clock, ask, usb, operator, camp
                     unrecorded = restore_unrecorded(args.command, fields, body, meta["backup"])
                     if unrecorded:
                         meta["backup_unrecorded"] = unrecorded
+                if args.command == "input-trial":
+                    import s2_evidence
+                    report = s2_evidence.replay_bytes(data, meta)
+                    result = next((r.values for r in report.records if r.kind == "TRIAL_INPUT_EDIT" and
+                                   r.status == "parsed"), {})
+                    submitted = any(r.kind == "RESULT" and r.status == "parsed" and r.values.get("dir") and
+                                    r.values.get("possible") for r in report.records)
+                    meta["input_settled"] = ((reason == "refused" and report.verdict == "refused") or
+                                             (reason == "ended" and bool(result) and
+                                              report.verdict in ("complete", "failed-evidence") and
+                                              not report.trace_lost and not report.tail_lost and not result["review"] and
+                                              (result["restored"] or not submitted)))
                 for key, check in (("velocity_alert", velocity_alert), ("enable_alert", enable_alert),
                                    ("controlword_alert", controlword_alert), ("position_change_alert", position_change_alert)):
                     alert = check(args.command, fields, body)
@@ -2166,9 +2254,12 @@ def capture_request(args, argv, fields, backend, clock, ask, usb, operator, camp
         if campaign is not None and "line" in meta and \
                 meta.get("reason") not in ("campaign_unwritten", "campaign_refused"):
             try:  # The send entry already counts it; this records how it ended.
-                campaign.append({"event": "result", "utc": meta["ended_utc"], "trial": fields[1],
-                                 "node": fields[0], "reason": meta.get("reason"), "status": meta.get("status"),
-                                 "aborted": meta.get("aborted", False), "output": str(args.output)})
+                result = {"event": "result", "utc": meta["ended_utc"], "trial": fields[1],
+                          "node": fields[0], "reason": meta.get("reason"), "status": meta.get("status"),
+                          "aborted": meta.get("aborted", False), "output": str(args.output)}
+                if args.command == "input-trial":
+                    result["input_settled"] = meta.get("input_settled", False)
+                campaign.append(result)
             except OSError as error:
                 meta["campaign_error"] = str(error)
         if is_trial and meta.get("status") == "captured":

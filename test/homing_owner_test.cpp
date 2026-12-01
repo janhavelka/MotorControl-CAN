@@ -161,6 +161,7 @@ struct Rig {
     L::ReadContext state, identityRead;
     L::IdentityObservation identity;
     L::DriverContext inputs, driver;
+    MotionLimitsRig::Evidence limits;
     M::AxisConfig axis = VelocityRig::axisConfig();
     M::AxisReference reference;
     uint64_t now = 0;
@@ -293,13 +294,14 @@ struct Rig {
         q.rampTimeMs = 100;
         return q;
     }
-    L::HomeOptions options() const {
+    L::HomeOptions options() {
         L::HomeOptions o;
         o.service = reads();
         o.pollIntervalUs = 10000;
         o.maxPolls = 10;
         o.maximumAgeUs = DEADLINE;
-        return o;
+        const M::InputWiring wiring[7] = {M::InputWiring::CONNECTED};
+        return limits.attach(o, state, &inputs, wiring);
     }
     M::Status start() {
         const unsigned first = wire.sentCount;

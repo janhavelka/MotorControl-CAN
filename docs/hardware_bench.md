@@ -1,5 +1,11 @@
 # CAN bench facts and evidence gaps
 
+The [December 1 preflight](bench/20261201-p77-fixture/README.md) observed
+route protocol 16 on COM15 with CAN active. Its separate readiness
+acquisition completed on both nodes and reported released and stationary
+state. The [prompt 77 report](reports/prompt_77.md#bench) tracks the later
+protocol 18 checks. The preflight did not observe physical wiring or motion.
+
 Prompt54's [campaign and raw records](bench/20261116-p54/README.md) supersede
 the live-session portion below. Final image ELF is
 `96d81d97f62471950bfa4589c2bb21cd8bb2eda0f97b150d8bef26ceb4b8c469`,
@@ -127,6 +133,14 @@ must not transmit or change the bus; its presence and electrical effect belong
 in the fixture record.
 
 ## Documentary wiring facts, not fixture settings
+
+For switch trials use the EN86 p. 7 DI and DICOM wiring diagram. Record
+DICOM reference, voltage, actual pins and normally-open or normally-closed
+switch type for each drive. The proposed function assignment is DI0 origin,
+DI1 positive limit, DI2 negative limit. Current reports of unconnected
+terminals are fixture declarations. They establish neither electrical level
+nor drive reaction. The [deferred owner checklist](reports/prompt_77.md#deferred-to-owner-return)
+covers the power cycle, polarity emulation, wiring and attended trials.
 
 Original sources are in [SOURCES.json](reference/SOURCES.json). These are
 one-based PDF pages. The independent page review is recorded in

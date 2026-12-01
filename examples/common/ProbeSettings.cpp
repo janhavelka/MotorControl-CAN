@@ -214,6 +214,52 @@ M::Status ProbeSettings::requestStopInput(const L::StopInput& request, uint64_t 
     status = L::prepareStopInput(fresh, request, candidate);
     return status ? requestIo(candidate, now, deadline) : status;
 }
+M::Status ProbeSettings::captureInputs(uint64_t now) noexcept {
+    if (!timeValid(now) || !prior_ || retained_ || !session_.isOpen() || session_.busy())
+        return refused(M::ReadError::STATE, "idle settings session and fresh input configuration required");
+    if (inputSnapshot_.capturedTarget.nodeGeneration) {
+        L::InputEdit edit;
+        bool changed = false;
+        if (!L::nextInputRestore(inputSnapshot_, edit, changed) || changed)
+            return refused(M::ReadError::STATE, "retain the unrestored input snapshot");
+    }
+    return L::captureInputSettings(*prior_, current_, now, maximumAgeUs_, inputSnapshot_);
+}
+M::Status ProbeSettings::requestInputEdit(const L::InputEdit& edit, uint64_t now,
+                                          uint64_t deadline) noexcept {
+    L::AxisReservation reservation;
+    uint32_t operation = 0;
+    M::Status status = preparation(now, deadline, reservation, operation);
+    if (!status)
+        return status;
+    L::InputSettingsSnapshot snapshot = inputSnapshot_;
+    status = L::prepareInputEdit(snapshot, context_, reservation, current_, *prior_, *state_, edit,
+                                 operation, now, deadline, options_, maximumAgeUs_);
+    if (!status)
+        return status;
+    status = accept(now);
+    if (status)
+        inputSnapshot_ = snapshot;
+    return status;
+}
+M::Status ProbeSettings::requestInputRestore(uint64_t now, uint64_t deadline,
+                                             bool& started) noexcept {
+    L::InputEdit edit;
+    bool changed = false;
+    M::Status status = L::nextInputRestore(inputSnapshot_, edit, changed);
+    if (!status)
+        return status;
+    if (changed) {
+        status = requestInputEdit(edit, now, deadline);
+    } else {
+        if (!timeValid(now) || !prior_ || retained_ || !session_.isOpen() || session_.busy())
+            return refused(M::ReadError::STATE, "fresh input configuration required to confirm restore");
+        status = L::checkInputSettings(inputSnapshot_, *prior_, current_, now, maximumAgeUs_);
+    }
+    if (status)
+        started = changed;
+    return status;
+}
 M::Status ProbeSettings::requestControl(const L::ControlSettings& settings, uint64_t now,
                                         uint64_t deadline) noexcept {
     L::AxisReservation reservation;
@@ -290,6 +336,27 @@ M::Status ProbeSettings::service(uint64_t now) noexcept {
     if (!timeValid(now))
         return refused(M::ReadError::TIME,
                        "settings service time precedes application or owner time");
+    const M::Status progressed = serviceSettings(now);
+    if (retained_ && !active() && inputSnapshot_.operation == context_.operation) {
+        // Only a live reservation may confirm an image. Failure can itself retire the
+        // reservation, so correlate that terminal against the original admitted reservation.
+        if (context_.state == L::SettingsState::SUCCEEDED && !reservationCurrent()) {
+            inputSnapshot_.uncertain = context_.effectsPossible;
+            bindingStatus_ = refused(M::ReadError::TARGET, "input edit settlement lost its reservation");
+            return bindingStatus_;
+        }
+        const M::Status settled = L::advanceInputSettings(inputSnapshot_, context_, live_, current_,
+                                                          now, maximumAgeUs_);
+        if (!settled) {
+            inputSnapshot_.uncertain = context_.effectsPossible || context_.uncertain;
+            bindingStatus_ = settled;
+            return settled;
+        }
+    }
+    return progressed;
+}
+
+M::Status ProbeSettings::serviceSettings(uint64_t now) noexcept {
     if (!retained_)
         return M::Ok();
     lastUs_ = now;

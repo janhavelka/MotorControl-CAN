@@ -1,5 +1,13 @@
 # Lichuan native position parameters and finite moves
 
+Finite position starts also require same-epoch `MotionLimitOptions` containing
+decoded DI assignments, wiring and effective `2101`, plus checked drive
+soft-limit evidence. Unknown or active assigned limits refuse both directions
+until the axis has measured sign and away-start evidence. An absolute target
+without a usable current position witness cannot establish an away direction.
+The host absolute window remains inclusive. It checks the destination so an
+inward target inside the window remains possible from outside it.
+
 Acquire the DRIVER group in the move's current reservation before its final state read.
 Absolute, relative and replacement moves use the effective `6081` motor rpm and the observed
 `2201` subdivision for pulse-rate admission. A refusal leaves the move unsubmitted.

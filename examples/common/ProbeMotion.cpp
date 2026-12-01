@@ -200,12 +200,136 @@ void ProbeMotion::forgetPrerequisites() noexcept {
     moveFeedbackPresent_ = false;
     velocityChangeEvidence_ = L::VelocityChangeEvidence();
 }
+bool ProbeMotion::setInputWiring(uint8_t terminal, M::InputWiring wiring) noexcept {
+    if (terminal >= L::STOP_INPUT_TERMINALS || wiring > M::InputWiring::CONNECTED ||
+        !current() || session_.busy())
+        return false;
+    if (wiringBinding_ != current_.channel.binding.bindingGeneration) {
+        for (auto& previous : inputWiring_)
+            previous = M::InputWiring::UNKNOWN;
+        wiringBinding_ = current_.channel.binding.bindingGeneration;
+    }
+    inputWiring_[terminal] = wiring;
+    return true;
+}
+M::InputWiring ProbeMotion::inputWiring(uint8_t terminal) const noexcept {
+    return terminal < L::STOP_INPUT_TERMINALS && current() &&
+                   wiringBinding_ == current_.channel.binding.bindingGeneration
+               ? inputWiring_[terminal] : M::InputWiring::UNKNOWN;
+}
+bool ProbeMotion::setLimitGuard(bool enabled) noexcept {
+    if (!current() || session_.busy())
+        return false;
+    limitGuard_ = enabled;
+    return true;
+}
+bool ProbeMotion::setTravelGuard(bool enabled) noexcept {
+    if (!current() || session_.busy())
+        return false;
+    travelGuard_ = enabled;
+    return true;
+}
+void ProbeMotion::retainLimitRead(uint64_t now, uint64_t age) noexcept {
+    const L::ReadTarget* selected = app_.selected();
+    if (!selected || !sameTarget(*selected, current_) || !current())
+        return;
+    if (app_.readContext().kind == L::ReadKind::IO_INPUT_CONFIGURATION) {
+        L::IoObservation io;
+        if (app_.getIo(now, age, io))
+            L::getStopInputs(io, limitAssignment_);
+    } else if (app_.readContext().kind == L::ReadKind::DRIVER_SOFT_LIMITS) {
+        L::DriverObservation limits;
+        if (app_.getDriver(now, age, limits))
+            L::getSoftLimitObservation(limits, limitObservation_);
+    }
+}
+M::Status ProbeMotion::setLimitPrerequisites(const L::DriverContext& inputs,
+                                            const L::DriverContext& softLimits,
+                                            uint64_t now, uint64_t age) noexcept {
+    if (!current() || session_.busy() || !timeValid(now))
+        return refused(M::ActionError::STATE, "idle current axis required for limit observations");
+    L::IoObservation io;
+    L::DriverObservation driver;
+    L::StopInputAssignment assignment;
+    L::SoftLimitObservation limit;
+    M::Status status = L::getIo(inputs, current_, now, age, io);
+    if (status)
+        status = L::getStopInputs(io, assignment);
+    if (status)
+        status = L::getDriver(softLimits, current_, now, age, driver);
+    if (status)
+        status = L::getSoftLimitObservation(driver, limit);
+    return status ? setLimitObservations(assignment, limit, now, age) : status;
+}
+M::Status ProbeMotion::setLimitObservations(const L::StopInputAssignment& assignment,
+                                           const L::SoftLimitObservation& limits,
+                                           uint64_t now, uint64_t age) noexcept {
+    if (!current() || session_.busy() || !timeValid(now))
+        return refused(M::ActionError::STATE, "idle current axis required for limit observations");
+    if (!sameTarget(assignment.target, current_) || !sameTarget(limits.target, current_))
+        return refused(M::ActionError::STATE, "limit observation target changed");
+    const auto fresh = [now, age](const L::ReadWindow& window) {
+        return age && window.earliestUs <= window.latestUs && window.latestUs <= now &&
+               now - window.earliestUs <= age;
+    };
+    if (!fresh(assignment.window) || !fresh(limits.window))
+        return refused(M::ActionError::STATE, "limit observations are stale");
+    limitAssignment_ = assignment;
+    limitObservation_ = limits;
+    return M::Ok();
+}
+bool ProbeMotion::inputAssignment(uint64_t now, uint64_t age,
+                                   L::StopInputAssignment& output) const noexcept {
+    const L::ReadWindow& window = limitAssignment_.window;
+    if (!current() || !sameTarget(limitAssignment_.target, current_) || !age ||
+        window.earliestUs > window.latestUs || window.latestUs > now ||
+        now - window.earliestUs > age)
+        return false;
+    output = limitAssignment_;
+    return true;
+}
+M::Status ProbeMotion::inputFacts(uint64_t now, uint64_t age, L::DriveInputFacts& output) const noexcept {
+    if (!current())
+        return refused(M::ActionError::TARGET, "selected motion axis is not current");
+    const M::InputWiring unknown[7] = {};
+    const auto& wiring = wiringBinding_ == current_.channel.binding.bindingGeneration ? inputWiring_ : unknown;
+    return L::getDriveInputFacts(limitAssignment_, app_.readContext(), current_, wiring, now, age, output);
+}
+L::SoftLimitState ProbeMotion::softLimitState(uint64_t now, uint64_t age) const noexcept {
+    return current() ? L::getSoftLimitState(limitObservation_, app_.readContext(), current_, now, age)
+                     : L::SoftLimitState::UNKNOWN;
+}
+void ProbeMotion::limitPolicy(const L::ReadContext& state, uint64_t now, uint64_t age,
+                              const L::MotionLimitOptions* supplied, L::DriveInputFacts& inputs,
+                              L::MotionLimitOptions& options) const noexcept {
+    if (supplied)
+        options = *supplied;
+    options.inputGuard = options.inputGuard && limitGuard_;
+    const M::InputWiring unknown[7] = {};
+    const auto& wiring = wiringBinding_ == current_.channel.binding.bindingGeneration ? inputWiring_ : unknown;
+    if (!options.inputs &&
+        L::getDriveInputFacts(limitAssignment_, state, current_, wiring, now, age, inputs))
+        options.inputs = &inputs;
+    if (!options.softLimits && !options.softObservation)
+        options.softObservation = &limitObservation_;
+}
 M::Status ProbeMotion::configureCommandScale(const M::UnitScale& scale, uint64_t now) noexcept {
+    M::AxisConfig candidate = axis_;
+    candidate.units.commandStepsPerMotorTurn = scale;
+    return configureHostAxis(candidate, now);
+}
+M::Status ProbeMotion::configureHostLimits(bool known, int64_t minimum, int64_t maximum,
+                                           uint64_t now) noexcept {
+    M::AxisConfig candidate = axis_;
+    candidate.softLimitsKnown = known;
+    candidate.softMinimum = known ? minimum : 0;
+    candidate.softMaximum = known ? maximum : 0;
+    return configureHostAxis(candidate, now);
+}
+M::Status ProbeMotion::configureHostAxis(const M::AxisConfig& candidate, uint64_t now) noexcept {
     const M::Status valid = hostChange(now);
     if (!valid)
         return valid;
-    M::AxisConfig candidate = axis_;
-    candidate.units.commandStepsPerMotorTurn = scale;
     M::AxisConfig changed = axis_;
     M::AxisReference witness = reference_;
     witness.nowUs = now;
@@ -503,7 +627,12 @@ M::Status ProbeMotion::requestMove(const M::MoveRequest& request, const L::MoveP
     facts.state = moveState_;
     facts.identity = moveIdentity_;
     facts.move = &evidence;
-    facts.moveOptions = &moveOptions_;
+    L::DriveInputFacts inputs;
+    L::MotionLimitOptions limits;
+    L::MoveOptions options = moveOptions_;
+    limitPolicy(*moveState_, now, options.maximumAgeUs, options.limits, inputs, limits);
+    options.limits = &limits;
+    facts.moveOptions = &options;
     facts.moveProfile = &profile;
     facts.stored = stored_;
     facts.axis = &axis_;
@@ -550,6 +679,7 @@ M::Status ProbeMotion::requestMoveReplacement(uint32_t id, const L::MoveReplacem
     originalMove_.execution = original.execution;
     originalMove_.completion = original.completion;
     originalMove_.uncertain = original.uncertain;
+    originalMove_.inputGuardOff = original.inputAdmission.guardOff;
     originalMove_.completedUs = original.servicedUs;
     targetValue(originalMove_.target, original.parameters.target);
     rateValue(originalMove_.rate, original.speed);
@@ -576,6 +706,12 @@ M::Status ProbeMotion::requestVelocity(const M::FiniteVelocityRequest& request,
                        "velocity prerequisites or stop selection missing");
     L::VelocityOptions options = velocityOptions_;
     options.stopKind = kind;
+    L::DriveInputFacts inputs;
+    L::MotionLimitOptions limits;
+    limitPolicy(*velocityState_, now, options.maximumAgeUs, options.limits, inputs, limits);
+    options.limits = &limits;
+    if (travelGuard_)
+        options.travelGuard = &reference_;
     // An attended experiment the setter named runs as named: unmeasured ranges stay under it (prompt 58).
     // Otherwise a bound velocity record supplies the evidence for this stop kind and narrows the run.
     const bool attended = velocityEvidence_.gate == L::VelocityGate::ATTENDED_EXPERIMENT;
@@ -642,7 +778,12 @@ M::Status ProbeMotion::requestHome(const L::HomeRequest& request, uint64_t now,
     facts.inputs = inputs_;
     facts.driver = driver_;
     facts.home = &homeEvidence_;
-    facts.homeOptions = &homeOptions_;
+    L::DriveInputFacts inputs;
+    L::MotionLimitOptions limits;
+    L::HomeOptions options = homeOptions_;
+    limitPolicy(*homeState_, now, options.maximumAgeUs, options.limits, inputs, limits);
+    options.limits = &limits;
+    facts.homeOptions = &options;
     facts.homeParameters = &request;
     facts.axis = &axis_;
     facts.reference = &reference_;
@@ -1087,6 +1228,7 @@ void ProbeMotion::snapshotNormal() noexcept {
     if (!retained() || terminal(normal_.state) || preparing_)
         return;
     if (const L::MoveContext* c = nativeMove()) {
+        normal_.inputGuardOff = c->inputAdmission.guardOff;
         normal_.retryClass = c->retryClass;
         normal_.state = c->state;
         normal_.outcome = c->outcome;
@@ -1111,6 +1253,9 @@ void ProbeMotion::snapshotNormal() noexcept {
         if (c->observationEvidencePresent)
             abortEvidence(normal_, c->observationEvidence);
     } else if (const L::VelocityContext* c = nativeVelocity()) {
+        normal_.inputGuardOff = c->inputAdmission.guardOff;
+        normal_.travelGuard = c->travelGuard;
+        normal_.travelPollDistance = c->travelPollDistance;
         normal_.enableFault = c->enableFault;
         normal_.retryClass = c->retryClass;
         normal_.state = c->state;

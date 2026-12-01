@@ -12,6 +12,7 @@
 #include "LichuanAxisSession.h"
 #include <MotorControlCAN/profiles/lichuan_c/State.h>
 #include <cstring>
+#include "MotionLimitsRig.h"
 #include "OwnerRig.h"
 
 namespace MoveRig {
@@ -123,6 +124,7 @@ struct Report {
 struct FakeDrive {
     uint16_t subdivision = 1000;
     uint16_t status = IDLE_STATUS, monitor = 1;
+    uint16_t logicalInputs = 0xa580;
     uint8_t mode = 1;
     int32_t target = 5000, position = 0, velocity = 0, endpoint = 0, commanded = 0;
     uint32_t speed = 60, rampUp = 100, rampDown = 100;
@@ -336,7 +338,7 @@ inline bool replyTo(const M::Frame& sent, FakeDrive& drive, M::Frame& out) {
         drive.nextReport(); // A move cycle's first field.
         raw = drive.monitor;
         break;
-    case 0x2101: raw = 0xa580; break;
+    case 0x2101: raw = drive.logicalInputs; break;
     case 0x2102: raw = 0xf008; break;
     case 0x6041:
         ++drive.statusReads;
@@ -435,6 +437,7 @@ struct Axis {
     L::IdentityObservation identity;
     M::AxisConfig coordinates;
     M::AxisReference witness;
+    MotionLimitsRig::Evidence limits;
     explicit Axis(O::CanBusOwner& owner) : a(owner) {}
 };
 struct Rig {
@@ -691,6 +694,10 @@ struct Rig {
         const E::AxisSession& s = node == 2 ? two.a : one.a;
         return s.reservation();
     }
+    L::MoveOptions moveOptions(const L::MoveOptions& initial = options(), unsigned node = 1) {
+        Axis& selected = axis(node);
+        return selected.limits.attach(initial, selected.state);
+    }
     // A move borrows its axis and witness until it is terminal, so they are copied into the axis's
     // own storage, and only while no move of that axis is active.
     M::Status request(const L::MoveEvidence& e = evidence(), const M::MoveRequest& r = moveRequest(),
@@ -704,7 +711,7 @@ struct Rig {
                 one.witness = *reference;
         }
         return a.requestMove(state, identity, e, r, p, stored, one.coordinates,
-                             reference ? &one.witness : nullptr, o, now + lead, now);
+                             reference ? &one.witness : nullptr, moveOptions(o), now + lead, now);
     }
     M::Status relative(const M::AxisReference& reference, const L::MoveEvidence& e,
                        const M::MoveRequest& r, unsigned node = 1, const L::MoveProfile& p = profile(),
@@ -715,7 +722,7 @@ struct Rig {
         if (!x.a.moveActive())
             x.witness = reference;
         return x.a.requestMoveRelative(x.state, x.identity, e, r, p, stored, x.coordinates, x.witness,
-                                       o, now + lead, now);
+                                       moveOptions(o, node), now + lead, now);
     }
 };
 inline bool frameIs(const Rig& r, unsigned i, const uint8_t (&expected)[8], unsigned node = 1) {

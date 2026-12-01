@@ -374,16 +374,32 @@ void homingRead() {
             raw <= INT32_MAX ? int64_t(raw) : int64_t(raw) - INT64_C(4294967296);
         CHECK(o.group == L::DriverGroup::HOMING && o.fieldCount == 6 && !o.interpreted);
         CHECK(o.homeOffsetRaw == signedRaw && o.homeMethodRaw == uint8_t(raw) &&
-              o.homeSpeedEntries == uint8_t(raw) && o.homeSearchSpeedRpm == raw &&
+              o.homeSpeedEntries == uint8_t(raw) && o.homeSpeedEntriesWidth == 1 &&
+              o.homeSearchSpeedRpm == raw &&
               o.homeCreepSpeedRpm == raw && o.homeRampTimeMs == raw);
     }
     // The observed count never suppresses uploads of the two declared speed fields.
     L::DriverContext c = prepared(4);
-    L::ReadOptions wrong = options();
-    wrong.countWidths = L::CountWidths::MEASURED_U16;
-    const Saved<L::DriverContext> before(c);
-    CHECK(!L::prepareDriverRead(c, target(), 19, 0, 1000, wrong, L::DriverGroup::HOMING));
-    before.unchanged(c);
+    L::ReadOptions measured = options();
+    measured.countWidths = L::CountWidths::MEASURED_U16;
+    L::DriverContext wider;
+    CHECK(L::prepareDriverRead(wider, target(), 19, 0, 1000, measured, L::DriverGroup::HOMING));
+    for (unsigned i = 0; i < 6; ++i) {
+        const auto plan = next(wider, 0);
+        CHECK(plan.transfer.index == homing[i].index && plan.transfer.subindex == homing[i].subindex);
+        CHECK(plan.transfer.size == (i == 2 ? 2 : homing[i].width));
+        if (i == 2) {
+            const Saved<L::DriverContext> before(wider);
+            auto oneByte = success(wider, 0, 0, 0);
+            oneByte.size = 1;
+            CHECK(!L::advanceDriver(wider, oneByte, 0));
+            before.unchanged(wider);
+        }
+        accept(wider, i == 2 ? 0x1234 : 0, 0);
+    }
+    L::DriverObservation observed;
+    CHECK(L::getDriver(wider, target(), 0, 1, observed));
+    CHECK(observed.homeSpeedEntries == 0x1234 && observed.homeSpeedEntriesWidth == 2);
     C::SdoClient owner;
     CHECK(owner.configure(0, target().channel, false, true));
     C::SdoRequestId id;

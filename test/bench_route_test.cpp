@@ -154,10 +154,21 @@ struct Rig {
         driver.push(beat);
         turns(3);
     }
+    // Historical traffic tests already have synthetic drives. Give them separate, explicit
+    // unconnected/no-assignment declarations and the fake's own soft-limit registers, without
+    // rewriting the historical motion traces. testLimitsSnapshot exercises real typed acquisition.
+    bool primeMotionLimits = true;
+    const char* begin(const E::RoutePlan& plan) {
+        if (primeMotionLimits &&
+            (plan.kind == E::RouteKind::MOVE || plan.kind == E::RouteKind::VELOCITY ||
+             plan.kind == E::RouteKind::VELOCITY_CHANGE || plan.kind == E::RouteKind::VELOCITY_NMT))
+            primeLimits(route, services, driver.drives[plan.node - 1], plan.node, console.now);
+        return route.begin(plan, console.now);
+    }
     const char* start(const std::string& text) {
         E::RoutePlan plan;
         CHECK(E::parseRouteCommand(text.data(), text.size(), plan));
-        return route.begin(plan, console.now);
+        return begin(plan);
     }
     const E::RouteRecord& run(const std::string& text, unsigned limit = 80000) {
         const char* refusal = start(text);
@@ -414,6 +425,120 @@ void testIoAndTuningReads() {
     const uint8_t abort[8] = {0x80, 0xfe, 0x60, 0x00, 0x10, 0x00, 0x07, 0x06};
     CHECK(download(n->driver.requests.back(), 1, abort));
     CHECK(has(n->dump(), "id=581 ext=0 rtr=0 dlc=8 data=4ffe600000000000 ok=1"));
+}
+void testLimitsSnapshot() {
+    scenario = "limits-snapshot";
+    std::unique_ptr<Rig> r(new Rig);
+    const Address tail[] = {{0x60fd, 0}, {0x607c, 0}, {0x6098, 0}, {0x6099, 0}, {0x6099, 1}, {0x6099, 2},
+                            {0x609a, 0}, {0x2202, 0}, {0x607d, 0}, {0x607d, 1}, {0x607d, 2}};
+    size_t at = 0;
+    for (unsigned node = 1; node <= 2; ++node) {
+        Drive& drive = r->driver.drives[node - 1];
+        const uint16_t configured[] = {0, 0, 1, 2, 3, 0, 0, 0, 0};
+        std::memcpy(drive.io, configured, sizeof configured);
+        const E::RouteRecord& record = r->run(node == 1 ? "i1,1" : "i2,2");
+        CHECK(record.failure == E::RouteFailure::NONE && record.terminalCount == 38);
+        CHECK(record.limitsChecked && record.softLimitState == 1 && record.limitCheckCode == 0);
+        const uint8_t masks[] = {4, 2, 1, 1};
+        for (unsigned method = 0; method < 4; ++method)
+            CHECK(record.homeCheckCode[method] && record.homeSwitchMask[method] == masks[method]);
+        expectUploads(*r, at, node, IDENTITY, 9);
+        for (uint8_t sub = 0; sub <= 8; ++sub, ++at)
+            CHECK(upload(r->driver.requests[at], node, 0x2400, sub));
+        expectUploads(*r, at, node, FULL, 9);
+        expectUploads(*r, at, node, tail, unsigned(sizeof tail / sizeof tail[0]));
+        CHECK(at == r->driver.requests.size() && r->downloadsFrom(0) == 0);
+        CHECK(record.terminals[34].index == 0x2202 && record.terminals[34].size == 2);
+        CHECK(record.terminals[35].index == 0x607d && record.terminals[35].subindex == 0 &&
+              record.terminals[35].size == 2);
+        CHECK(has(r->dump(), "TRIAL_LIMIT_CHECK soft=1 guard=0"));
+        r->release();
+    }
+
+    scenario = "limits-snapshot-no-later-reads";
+    std::unique_ptr<Rig> lost(new Rig);
+    lost->driver.drives[0].silentIndex = 0x60fd;
+    const E::RouteRecord& record = lost->run("i1,1");
+    CHECK(record.failure == E::RouteFailure::SERVICE && record.terminalCount == 28);
+    lost->turns(5);
+    CHECK(lost->downloadsFrom(0) == 0);
+    // The failed object ends this plan. The owner may run its normal timeout abort and read-only
+    // retirement marker. Neither continues to the homing or limit reads.
+    CHECK(lost->driver.requests.size() == 30 && upload(lost->driver.requests[27], 1, 0x60fd) &&
+          timeoutAbort(lost->driver.requests[28], 1, 0x60fd) && upload(lost->driver.requests[29], 1, 0x1000));
+}
+const char* INPUT_TRIAL = "j1,2,1,3,1,1,16,0,1,2,3,0,0,0,0";
+void inputTrialDrive(Drive& drive) {
+    const uint16_t configured[] = {16, 0, 1, 2, 3, 0, 0, 0, 0};
+    std::memcpy(drive.io, configured, sizeof configured);
+    drive.monitor = L::MONITOR_RELEASED;
+    drive.status = 0x8050;
+    drive.digitalInputs = 0;
+    drive.inputTrialLevels = true;
+}
+void testInputTrial() {
+    scenario = "input trial restore";
+    std::unique_ptr<Rig> r(new Rig);
+    Drive& drive = r->driver.drives[0];
+    inputTrialDrive(drive);
+    const E::RouteRecord& record = r->run(INPUT_TRIAL);
+    CHECK(record.failure == E::RouteFailure::NONE && record.terminalCount == 107);
+    CHECK(record.inputEdited && record.inputRestored && !record.inputNeedsReview);
+    CHECK(record.cycles == 3 && !r->route.inputReviewNode() && drive.io[1] == 0);
+    CHECK(r->downloadsFrom(0) == 2);
+    const uint8_t edit[] = {0x2b, 0, 0x24, 1, 8, 0, 0, 0};
+    const uint8_t restore[] = {0x2b, 0, 0x24, 1, 0, 0, 0, 0};
+    CHECK(download(r->driver.requests[28], 1, edit) && download(r->driver.requests[87], 1, restore));
+    for (unsigned index : {41u, 51u, 61u}) {
+        CHECK(record.terminals[index].index == 0x2101 && record.terminals[index].data[0] == 8);
+        CHECK(record.terminals[index + 6].index == 0x60fd && record.terminals[index + 6].data[0] == 0);
+    }
+    CHECK(has(r->dump(), "TRIAL_INPUT_EDIT edited=1 restored=1 review=0 samples=3"));
+    r->release();
+
+    scenario = "input trial fresh baseline disagreement";
+    drive.io[7] = 7;
+    const E::RouteRecord& mismatch = r->run("j1,3,1,3,1,1,16,0,1,2,3,0,0,0,0");
+    CHECK(mismatch.failure == E::RouteFailure::REFUSED && mismatch.terminalCount == 28 &&
+          !mismatch.inputEdited && !mismatch.inputNeedsReview && r->downloadsFrom(0) == 2);
+    r->release();
+
+    scenario = "input function and restore on node two";
+    Drive& other = r->driver.drives[1];
+    inputTrialDrive(other);
+    const size_t first = r->driver.requests.size();
+    const E::RouteRecord& function = r->run("j2,4,1,3,0,7,16,0,1,2,3,0,0,0,0");
+    const uint8_t assign[] = {0x2b, 0, 0x24, 5, 7, 0, 0, 0};
+    const uint8_t unassign[] = {0x2b, 0, 0x24, 5, 0, 0, 0, 0};
+    CHECK(function.failure == E::RouteFailure::NONE && function.inputRestored && other.io[5] == 0);
+    CHECK(r->downloadsFrom(first) == 2 && download(r->driver.requests[first + 28], 2, assign) &&
+          download(r->driver.requests[first + 87], 2, unassign));
+
+    scenario = "lost input write acknowledgement";
+    std::unique_ptr<Rig> lost(new Rig);
+    Drive& silent = lost->driver.drives[0];
+    inputTrialDrive(silent);
+    silent.silentIndex = 0x2400;
+    silent.writesOnly = true;
+    const E::RouteRecord& uncertain = lost->run(INPUT_TRIAL);
+    CHECK(uncertain.failure == E::RouteFailure::SERVICE && uncertain.inputNeedsReview &&
+          !uncertain.inputEdited && !uncertain.inputRestored && lost->downloadsFrom(0) == 1);
+    lost->release();
+    CHECK(std::strcmp(lost->start("i2,3"), "input-review") == 0);
+
+    scenario = "changed 6041 after acknowledged input write";
+    std::unique_ptr<Rig> changed(new Rig);
+    inputTrialDrive(changed->driver.drives[0]);
+    CHECK(!changed->start(INPUT_TRIAL));
+    for (unsigned i = 0; i < 500 && !changed->downloadsFrom(0); ++i)
+        changed->turns(1);
+    CHECK(changed->downloadsFrom(0) == 1);
+    changed->driver.drives[0].status = 0x8010;
+    for (unsigned i = 0; i < 500 && changed->route.active(); ++i)
+        changed->turns(1);
+    const E::RouteRecord& drift = *changed->route.record();
+    CHECK(drift.terminal && drift.failure == E::RouteFailure::OBSERVATION && drift.inputNeedsReview &&
+          !drift.inputRestored && changed->downloadsFrom(0) == 1);
 }
 // Packet 4 and packet 22 step 2: the full read, 1003:00 and only the entries its count names, then
 // 1001 and 603F again. Uploads only, each through its own grant; every value is this fake's.
@@ -1468,7 +1593,8 @@ void testMoveFailures() {
         first = s->driver.requests.size();
         const E::RouteRecord& m = s->run(move(1, trial, spec));
         const L::MoveContext& c = s->one.moveAction();
-        CHECK(m.failure == E::RouteFailure::ACTION && c.outcome == M::ActionOutcome::DEADLINE &&
+        CHECK(m.failure == E::RouteFailure::ACTION &&
+              c.outcome == (k ? M::ActionOutcome::STOPPED_SHORT : M::ActionOutcome::DEADLINE) &&
               c.completion == M::ActionCompletion::NOT_OBSERVED && s->one.moveFenced());
         CHECK(c.acceptance.present == (k == 1) && !c.completed.present);
         CHECK(s->downloadsFrom(first) == 5 && wordsFrom(*s, first, 1, 0x000f) == 0); // No rearm.
@@ -3737,6 +3863,25 @@ void testVelocityRefusals() {
         if (k.code >= 0)
             CHECK(has(text, "TRIAL_STATUS code="));
     }
+}
+void testVelocityFixtureLimits() {
+    scenario = "velocity needs fresh acquired fixture limits";
+    std::unique_ptr<Rig> r(new Rig);
+    inputTrialDrive(r->driver.drives[0]);
+    releasedModeThree(r->driver.drives[0]);
+    r->primeMotionLimits = false;
+    uint32_t trial = 0;
+    qualified(*r, trial);
+    const size_t baseline = r->driver.requests.size();
+    const E::RouteRecord& refused = r->run(velocityLine(1, trial));
+    CHECK(refused.failure == E::RouteFailure::REFUSED && r->downloadsFrom(baseline) == 0);
+    r->release();
+
+    const std::string snapshot = "i1," + id(trial);
+    CHECK(r->run(snapshot).failure == E::RouteFailure::NONE);
+    r->release();
+    CHECK(r->run(velocityLine(1, trial)).failure == E::RouteFailure::NONE);
+    CHECK(r->downloadsFrom(baseline) > 0);
 }
 // The failure and uncertainty paths: abort refused while running, an EMCY, a lost stop reply, a setup
 // abort, a lost enable word, running never reported by the statusword, and lost evidence.
@@ -6875,6 +7020,12 @@ void writeTranscript(const char* path, bool all) {
     CHECK(c->run(clear).failure == E::RouteFailure::NONE);
     append(*c, clear);
     if (all) {
+        std::unique_ptr<Rig> snapshot(new Rig);
+        inputTrialDrive(snapshot->driver.drives[0]);
+        CHECK(snapshot->run("i1,1").failure == E::RouteFailure::NONE);
+        append(*snapshot, "i1,1");
+        CHECK(snapshot->run(INPUT_TRIAL).failure == E::RouteFailure::NONE);
+        append(*snapshot, INPUT_TRIAL);
         // Protocol 10: the controlword method's clear in mode 3, on a fake that reports what trial 5323 read
         // after its 2301 clear. Its two downloads are 6040 0x0080 and 0x0000.
         std::unique_ptr<Rig> w(new Rig);
@@ -8500,6 +8651,8 @@ int main(int argc, char** argv) {
     testPassiveAndRefusals();
     testActionsReads();
     testIoAndTuningReads();
+    testLimitsSnapshot();
+    testInputTrial();
     testHistoryReads();
     testModeEnableStop();
     testPosition();
@@ -8550,6 +8703,7 @@ int main(int argc, char** argv) {
     testModeThree();
     testVelocity();
     testVelocityRefusals();
+    testVelocityFixtureLimits();
     testVelocityLatchedStart();
     testVelocityFailures();
     testVelocityFallbackStop();

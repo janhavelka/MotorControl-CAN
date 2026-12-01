@@ -403,6 +403,12 @@ profile or common motion API is added merely to represent a group.
 
 ## Prompt 62 wired stop line
 
+Prompt 77 reuses the typed DI and `2101` facts for finite starts, homing checks
+and terminal observations. Snapshot/edit/restore uses the existing `2400`
+typed setting. No new vendor meaning, generic raw-write route or hardware
+qualification is assigned to these rows. The [prompt 77 report](reports/prompt_77.md)
+records software checks and specimen blockers.
+
 | Feature | Implementation and host checks | Device evidence |
 | --- | --- | --- |
 | One DI stop input (function 5 or 6, polarity bit) | `prepareStopInput`, `getStopInputs`, `getStopInputLevels` (`StopInput.h`), through the ordinary `prepareIoSettings`; console `io stop-input`; `stop_input_test`, `settings_write_test`, `probe_settings_app_test` | None: writes of codes 4 to 6 wait for the owner (COMMON); the polarity rule rests on one DI3 reading |

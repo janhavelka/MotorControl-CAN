@@ -136,6 +136,14 @@ confirmation; controller TX success or CAN ACK alone cannot establish it.
 `OBSERVED` means the documented controller evidence was observed, not an
 independent physical measurement of standstill or electrical safety.
 
+Lichuan move and velocity contexts use `ActionOutcome::LIMIT_INPUT` and
+`STOP_INPUT` for early stationary reports with a connected, assigned effective
+input, and `STOPPED_SHORT` (position) or `STOPPED_EARLY` (velocity) without one.
+`SOFT_LIMIT` records drive monitor bits 5/6. `HOST_TRAVEL_LIMIT` records a
+qualified velocity feedback sample crossing the host window. Each is a terminal
+reason, separate from completion and any subsequent checked stop. An effective
+input does not establish why the drive stopped. `InputWiring` is a caller fact.
+
 **Deadline cutoff.** Every operation applies one processing-time cutoff:
 `now >= deadlineUs` expires, even if the frame was received earlier. The deadline
 instant itself has expired, and evidence with `completedUs >= deadlineUs` also

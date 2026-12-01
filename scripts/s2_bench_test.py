@@ -19,16 +19,17 @@ NAMES = {"A": "readiness-actions", "I": "readiness-io", "U": "readiness-tuning",
          "S": "stop", "P": "position", "R": "rearm", "G": "move", "H": "readiness-history",
          "Q": "released-quick", "W": "word67", "L": "relative", "D": "settings-2202", "J": "io-di3",
          "Z": "counter-zero", "C": "clear-alarm", "N": "mode3", "V": "velocity", "O": "home",
-         "F": "velocity-target", "K": "subdivision", "T": "controlword", "l": "loop", "n": "velocity-nmt"}
+         "F": "velocity-target", "K": "subdivision", "T": "controlword", "l": "loop", "n": "velocity-nmt",
+         "i": "limits-snapshot", "j": "input-trial"}
 ROUTES = {"A": "actions", "I": "io", "U": "tuning", "M": "mode1", "E": "enable", "S": "stop", "P": "position",
           "R": "rearm", "G": "move", "H": "history", "Q": "released-quick", "W": "word67", "L": "relative",
           "D": "settings-2202", "J": "io-di3", "Z": "counter-zero", "C": "clear-alarm", "N": "mode3",
           "V": "velocity", "O": "home", "F": "velocity-target", "K": "subdivision", "T": "controlword", "l": "loop", "n": "velocity-nmt",
-          "r": "release"}
+          "r": "release", "i": "limits-snapshot", "j": "input-trial"}
 # Protocol 6's routes, protocol 8's F, protocol 9's K, protocol 11's T and protocol 13's l. `bench_route_test --transcript` prints
 # the earlier ones only; `--transcript-all` adds these, which scripts/s2_evidence.py reads once its grammar names
 # them (see check_trial_transcript).
-NEW_LETTERS = frozenset("NVOFKTln")
+NEW_LETTERS = frozenset("NVOFKTlnij")
 
 
 def check_trial_transcript(path, every=False):
@@ -86,6 +87,44 @@ def check_trial_transcript(path, every=False):
                   enable_stop or marked or wrong_sign or unreleased or failed_preop or nmt_unprepared else "complete")
         if report.verdict != wanted or report.family != "TRIAL":
             problems.append("%s: %s %s %s" % (line, report.verdict, report.family, report.errors[:3]))
+        if line[0] == "i":
+            # A corrupted local summary or direction is not accepted as a good read-only baseline.
+            without_summary = b"\n".join(row for row in body.split(b"\n") if not row.startswith(b"TRIAL_LIMIT_CHECK "))
+            for corrupted, code in ((without_summary, "limits_summary_count"),
+                                    (body.replace(b"object=2400:00 dir=0", b"object=2400:00 dir=1", 1),
+                                     "wrong_direction")):
+                errors = evidence.replay_bytes(corrupted, meta).errors
+                if code not in {e["code"] for e in errors}:
+                    problems.append("%s: missing %s in corrupted snapshot" % (line, code))
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                serial = bench.FIXTURE["usb_serial"]
+                image = "a" * 64
+                (root / "rx.bin").write_bytes(body)
+                (root / "request.json").write_text(json.dumps(dict(meta, serial=serial, image={"elf": image})))
+                baseline, identity = bench.input_baseline(root, meta["node"], serial)
+                if baseline != [16, 0, 1, 2, 3, 0, 0, 0, 0] or identity != image:
+                    problems.append("%s: retained input baseline differs from its capture" % line)
+                try:
+                    bench.input_baseline(root, 3 - meta["node"], serial)
+                except ValueError:
+                    pass
+                else:
+                    problems.append("%s: accepted a baseline for another node" % line)
+                args, fields = bench.arguments(["--port", bench.FIXTURE["port"], "--serial", serial,
+                                                "--command", "input-trial", "--node", str(meta["node"]),
+                                                "--trial", "2", "--input", "3", "--input-edit", "polarity",
+                                                "--value", "1", "--input-baseline", directory,
+                                                "--campaign", str(root / "campaign"), "--dry-run"])
+                board = Board()  # Its PONG ELF differs from this retained snapshot's.
+                _, refusal = bench.run_trial(args, fields, board, Clock(), {})
+                if refusal != "input_baseline_image_mismatch" or board.writes != [b"p"]:
+                    problems.append("%s: runner did work with another firmware image" % line)
+        if line[0] == "j":
+            rest = b"TRIAL_INPUT_EDIT edited=1 restored=1 review=0 samples=3"
+            corrupted = body.replace(rest, b"TRIAL_INPUT_EDIT edited=1 restored=0 review=1 samples=3", 1)
+            if "input_trial_not_restored" not in {e["code"] for e in evidence.replay_bytes(corrupted, meta).errors}:
+                problems.append("%s: incomplete input restoration passed replay" % line)
         if line[0] == "n":
             nmt = [r.values for r in report.records if r.kind == "TRIAL_NMT" and r.status == "parsed"]
             steps = [r.values for r in report.records if r.kind == "TRIAL_NMT_STEP" and r.status == "parsed"]
@@ -1289,7 +1328,7 @@ class BenchTest(unittest.TestCase):
                                      ("readiness-io", ["--command", "readiness-io", "--node", "1", "--trial", "30"],
                                       None)):
             # Older images, protocols 7 to 12 among them, and one this runner does not know.
-            for routes in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18):
+            for routes in (*range(1, bench.ROUTE_PROTOCOL), bench.ROUTE_PROTOCOL + 1):
                 self.clear_output()
                 board = Board()
                 board.routes = routes
@@ -2082,7 +2121,7 @@ class BenchTest(unittest.TestCase):
                      "two fresh full reads both report released standstill in mode 3",
                      "one download 23 FF 60 00 FA FF FF FF (value -6, four bytes two's complement)",
                      "only if it is acknowledged one 60FF upload", "never 6040, 6060 or another object",
-                     "routes=17", repr(signed("TF1,50,1,-6").encode("ascii"))):
+                     "routes=18", repr(signed("TF1,50,1,-6").encode("ascii"))):
             self.assertIn(part, text)
         self.assertFalse(self.output.exists())
         self.assertEqual(self.ledger.read_bytes(), b"")
@@ -2126,7 +2165,7 @@ class BenchTest(unittest.TestCase):
         # Protocol 9 added the V line's range probe field and the K route: an image that speaks 8 would read a V
         # line one field long and know no K, so nothing is sent to it. Protocol 10 changed only the C line, 11
         # added T, 12 the V line's reverse field, 13 the l route.
-        self.assertEqual(bench.ROUTE_PROTOCOL, 17)
+        self.assertEqual(bench.ROUTE_PROTOCOL, 18)
         for argv, trial in ((VELOCITY, "30"), (["--command", "subdivision", "--node", "1", "--trial", "40",
                                                  "--value", "10000"], "40")):
             self.clear_output()
@@ -2160,7 +2199,7 @@ class BenchTest(unittest.TestCase):
                                 Untouchable(), Clock(), Operator())
         self.assertEqual(status, 0)
         for part in ("clear method controlword: after the library's admission, 2B 40 60 00 80 00 00 00, then "
-                     "2B 40 60 00 00 00 00 00 only after the first one's acknowledgement", "routes=17",
+                     "2B 40 60 00 00 00 00 00 only after the first one's acknowledgement", "routes=18",
                      repr(signed("TC1,9,1,3000,500,2").encode("ascii"))):
             self.assertIn(part, out.getvalue())
         self.assertFalse(self.output.exists())
@@ -2255,7 +2294,7 @@ class BenchTest(unittest.TestCase):
                      "one download 2B 40 60 00 80 00 00 00 (0x0080, fault reset, a bit 7 edge from 0), 3 "
                      "STATUS/MONITORS/FEEDBACK cycles 500 ms apart and one more full read",
                      "no second word, no retry, no enable, no 6060, 60FF or 2301 write", "runner prints ALERT and exits 4",
-                     "routes=17", repr(signed("TT1,40,1,128,3,500").encode("ascii"))):
+                     "routes=18", repr(signed("TT1,40,1,128,3,500").encode("ascii"))):
             self.assertIn(part, text)
         self.assertFalse(self.output.exists())
         self.assertEqual(self.ledger.read_bytes(), b"")
@@ -2419,7 +2458,7 @@ class BenchTest(unittest.TestCase):
                        Operator())
         self.assertIn("range probe (prompt 59): VelocityEvidence::rangeProbe, rate cap 6000 rpm", out.getvalue())
         self.assertIn("no reverse probe: a positive rate, 60FF 3000", out.getvalue())
-        self.assertIn("routes=17", out.getvalue())
+        self.assertIn("routes=18", out.getvalue())
         self.clear_output()
         self.ledger.write_bytes(b"")
         board = Board()
@@ -2501,7 +2540,7 @@ class BenchTest(unittest.TestCase):
         for text in ("reverse probe (prompt 59 item 4): VelocityEvidence::reverseProbe, rate -6 rpm, 60FF written "
                      "23 FF 60 00 FA FF FF FF (two's complement I32; Q03 open",
                      "a 606C against the command by more than 2 rpm ends the run with its own stop",
-                     "reverseQualified stays 0", "no range probe: the experiment's 60 rpm cap", "routes=17",
+                     "reverseQualified stays 0", "no range probe: the experiment's 60 rpm cap", "routes=18",
                      repr(signed("TV1,30,1,6,200,200,12000,5000,15500,1,%s,0,1" % tail).encode("ascii"))):
             self.assertIn(text, out.getvalue())
         # The record and the send entry keep it.
@@ -2576,7 +2615,7 @@ class BenchTest(unittest.TestCase):
                            (subdivision(0), "--value must be 400..51200"),
                            (subdivision(65535), "--value must be 400..51200"),
                            (subdivision(1000)[:-2], "--value is required for this route"),
-                           (MODE3 + ["--value", "1000"], "--value belongs to velocity-target, subdivision and loop"),
+                           (MODE3 + ["--value", "1000"], "--value belongs to velocity-target, subdivision, loop or input-trial"),
                            (subdivision(1000) + ["--range-probe"], "--range-probe belongs to velocity"),
                            (subdivision(1000) + ["--fault-led", "prompt"], "--fault-led belongs to"),
                            (subdivision(1000, node="3"), "--node must be 1..2")):
@@ -2597,7 +2636,7 @@ class BenchTest(unittest.TestCase):
         for part in ("require the operator to type: ATTENDED 40", "at most 12 terminals of 128 and 0 ms",
                      "must report released (2100 bit 4, no running or alarm)",
                      "one download 2B 01 22 00 10 27 00 00 (2201 = 10000)", "2200 never written",
-                     "no 6040, no enable, no save", "routes=17", repr(signed("TK1,40,1,10000").encode("ascii"))):
+                     "no 6040, no enable, no save", "routes=18", repr(signed("TK1,40,1,10000").encode("ascii"))):
             self.assertIn(part, text)
         self.assertFalse(self.output.exists())
         self.assertEqual(self.ledger.read_bytes(), b"")
@@ -2817,7 +2856,7 @@ class BenchTest(unittest.TestCase):
                            (loop(-1), "--value must be 0..2"),
                            (loop(255), "--value must be 0..2"),
                            (loop(1)[:-2], "--value is required for this route"),
-                           (MODE3 + ["--value", "1"], "--value belongs to velocity-target, subdivision and loop"),
+                           (MODE3 + ["--value", "1"], "--value belongs to velocity-target, subdivision, loop or input-trial"),
                            (loop(1) + ["--range-probe"], "--range-probe belongs to velocity"),
                            (loop(1) + ["--word", "6"], "--word belongs to controlword"),
                            (loop(1) + ["--fault-led", "prompt"], "--fault-led belongs to"),
@@ -2839,7 +2878,7 @@ class BenchTest(unittest.TestCase):
         for part in ("require the operator to type: ATTENDED 40", "at most 12 terminals of 128 and 0 ms",
                      "route refuses unless 2100 reports released (bit 4)", "closed loop while 2501 reads 0",
                      "one download 2B 00 25 00 01 00 00 00 (2500 = 1, open loop)", "2501 never written",
-                     "no 6040, no enable, no save", "routes=17", repr(signed("Tl1,40,1,1").encode("ascii"))):
+                     "no 6040, no enable, no save", "routes=18", repr(signed("Tl1,40,1,1").encode("ascii"))):
             self.assertIn(part, text)
         self.assertFalse(self.output.exists())
         self.assertEqual(self.ledger.read_bytes(), b"")
@@ -2931,7 +2970,7 @@ class BenchTest(unittest.TestCase):
         text = out.getvalue()
         for part in ("require the operator to type: ATTENDED 40", "at most 49 terminals of 128 and 3400 ms",
                      "the library's release table chooses the word", "experiment: word 0x0006",
-                     "never a stop, never a standstill claim", "routes=17",
+                     "never a stop, never a standstill claim", "routes=18",
                      repr(signed("Tr1,40,1,1,6,3,200").encode("ascii"))):
             self.assertIn(part, text)
         self.assertFalse(self.output.exists())

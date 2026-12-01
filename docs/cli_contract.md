@@ -390,6 +390,34 @@ separate nullable observations: unavailable matching capability never means a
 measured mismatch. The current compiled family reports both capabilities false
 and both observations null.
 
+## Switch-ready inputs and limits
+
+These routes use the selected attached axis. `io inputs` shows the seven raw
+function codes, application wiring (0 unknown, 1 unconnected, 2 connected),
+polarity, effective `2101`, raw `60FD` and original ages. Missing or expired
+observations appear as null. `io wiring 1 unconnected` declares wiring locally.
+`limits status` reports drive state, the host window and both guards.
+`limits guard on|off` changes the per-axis input-limit guard, on by default.
+`limits travel on|off` changes the optional velocity travel guard, off by default.
+Accepted finite motion reports `input_guard_off`; guarded velocity also reports
+the exact decimal string `travel_poll_increments`. `home check 17|18|24|29`
+checks current switch and soft-limit facts without admitting any work.
+
+`axis config set soft-limits MIN MAX` uses inclusive integer absolute command
+increments. With a live attachment it changes the host window under the
+stationary axis policy. `axis config set soft-limits none` removes it.
+An application supplies reviewed acquisitions through
+`ProbeMotion::setLimitPrerequisites` when ordinary Q20 policy gates them.
+It must also provide the current typed state. These commands create no
+new acquisition permission.
+
+With an attached settings bridge, `io snapshot` captures the current checked
+input image. `io di DI CODE` and `io polarity DI 0|1` change a single allowed
+DI3–DI6 field. `io restore` advances one differing field and its matching
+readback. Release the terminal and supply fresh state and a matching full
+configuration before another step. A lost write acknowledgement leaves the
+baseline retained for explicit reconciliation. See the [DI rules](io_settings.md#motion-input-facts-and-reversible-di-edits).
+
 ## Finite motion and actions (prompt 42)
 
 The same `ProbeConsole` inventory and parser compile in `native_probe`, Arduino

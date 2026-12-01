@@ -70,6 +70,7 @@ Status sample(const ReadContext& read, const AxisReservation& r, uint64_t now, u
     VelocitySample s;
     s.present = true;
     s.monitor = uint16_t(raw(read, StateBlock::MONITORS, 0));
+    s.logicalInputs = uint16_t(raw(read, StateBlock::MONITORS, 1));
     s.statusword = uint16_t(raw(read, StateBlock::STATUS, 0));
     s.modeRaw = uint8_t(raw(read, StateBlock::STATUS, 1));
     s.position = signed32(raw(read, StateBlock::FEEDBACK, 0));
@@ -156,6 +157,8 @@ struct Checked {
     PreparedVelocityTarget rate;
     VelocitySample admission;
     IdentityCheck identity;
+    MotionInputAdmission inputAdmission;
+    uint64_t travelPollDistance = 0;
 };
 Status check(const VelocityContext& output, const AxisReservation& r, const ReadTarget& current,
              const ReadContext& state, const IdentityObservation& identity,
@@ -267,6 +270,37 @@ Status check(const VelocityContext& output, const AxisReservation& r, const Read
     s = velocityPulseRate(r, result.rate.effectiveNative, e, now, o.maximumAgeUs);
     if (!s)
         return s;
+    const int8_t direction = result.rate.effectiveNative < 0 ? -1 : 1;
+    if (!o.limits)
+        return error(VelocityError::STATE, "checked DI and soft-limit evidence required");
+    s = checkMotionLimits(*o.limits, state, current, now, o.maximumAgeUs, direction,
+                          false, result.inputAdmission);
+    if (!s)
+        return s;
+    if (o.travelGuard) {
+        const AxisReference& witness = *o.travelGuard;
+        const UnitScale& scale = axis.units.commandStepsPerMotorTurn;
+        if (!axis.softLimitsKnown || !witness.nativeKnown || !witness.stationary || !witness.idle ||
+            witness.source != ScaleSource::QUALIFIED || witness.basis != RelativeBasis::ACTUAL ||
+            !sameBinding(witness.binding, axis.binding) ||
+            witness.referenceGeneration != axis.referenceGeneration || !witness.maximumAgeUs ||
+            witness.observedUs < result.admission.earliestUs || witness.observedUs > now ||
+            now - witness.observedUs > witness.maximumAgeUs ||
+            witness.nativePosition != result.admission.position ||
+            !scale.numerator || !scale.denominator || scale.source != ScaleSource::QUALIFIED)
+            return error(VelocityError::STATE, "host travel needs qualified scale and matching 6064 witness");
+        if ((direction > 0 && witness.nativePosition >= axis.softMaximum) ||
+            (direction < 0 && witness.nativePosition <= axis.softMinimum))
+            return error(VelocityError::RANGE, "velocity would leave the host travel window");
+        const uint64_t speed = uint64_t(direction * result.rate.effectiveNative) * scale.numerator;
+        const uint64_t cycleBudget = budget(o, 7);
+        if (o.pollIntervalUs > UINT64_MAX - cycleBudget ||
+            speed > UINT64_MAX / (o.pollIntervalUs + cycleBudget))
+            return error(VelocityError::RANGE, "host travel polling distance overflows");
+        const uint64_t numerator = speed * (o.pollIntervalUs + cycleBudget);
+        const uint64_t denominator = uint64_t(scale.denominator) * 60000000u;
+        result.travelPollDistance = numerator / denominator + (numerator % denominator != 0);
+    }
     // Acceleration-form ramps hold only for the start they were computed for (prompt 60 stage (c)).
     const RampSource& source = profile.rampSource;
     if (source.acceleration &&
@@ -524,6 +558,25 @@ void finishCycle(VelocityContext& c, const ReadContext& read, uint64_t now) {
         failure(c, ActionOutcome::OBSERVATION_SCOPE, now, "speed reported at enable without a command", false);
         return;
     }
+    if (s.monitor & (MONITOR_POSITIVE_SOFT_LIMIT | MONITOR_NEGATIVE_SOFT_LIMIT)) {
+        failure(c, ActionOutcome::SOFT_LIMIT, now, "drive reported a software limit", true);
+        return;
+    }
+    if ((c.observation == VelocityObservation::RUNNING ||
+         (c.observation == VelocityObservation::ENABLE && c.commandCursor == 2)) && c.travelGuard &&
+        ((c.rate.effectiveNative > 0 && s.position > c.axis.softMaximum) ||
+         (c.rate.effectiveNative < 0 && s.position < c.axis.softMinimum))) {
+        failure(c, ActionOutcome::HOST_TRAVEL_LIMIT, now, "feedback crossed host travel window", true);
+        return;
+    }
+    if (c.inputMonitoring && c.observation == VelocityObservation::RUNNING &&
+        c.runningObserved && !(s.monitor & MONITOR_RUNNING) && !s.velocity) {
+        const auto& masks = c.inputAdmission;
+        failure(c, (s.logicalInputs & masks.stopInputs) ? ActionOutcome::STOP_INPUT :
+                   (s.logicalInputs & masks.limitInputs) ? ActionOutcome::LIMIT_INPUT :
+                   ActionOutcome::STOPPED_EARLY, now, "velocity reported stationary early", true);
+        return;
+    }
     if (!clean(s, c.evidence.layout) || s.modeRaw != 3) {
         failure(c, ActionOutcome::OBSERVATION_SCOPE, now,
                 "velocity mode/alarm/monitor scope changed", true);
@@ -647,6 +700,9 @@ Status checkChange(const VelocityContext& c, const AxisReservation& live,
                    const ReadTarget& current, const AxisConfig& axis,
                    const VelocityRequest& request, const VelocityChangeEvidence& e,
                    uint64_t now, PreparedVelocityTarget& rate) {
+    if (c.travelGuard)
+        return error(VelocityError::CAPABILITY, "rate change requires a new host travel polling bound",
+                     Err::UNSUPPORTED);
     const void* inputs[] = {&live, &current, &axis, &request, &e};
     const size_t sizes[] = {sizeof live, sizeof current, sizeof axis, sizeof request, sizeof e};
     for (unsigned i = 0; i < 5; ++i)
@@ -701,6 +757,8 @@ Status checkChange(const VelocityContext& c, const AxisReservation& live,
         c.latest.latestUs < c.latest.earliestUs || c.latest.latestUs > now ||
         now - c.latest.earliestUs > c.options.maximumAgeUs)
         return error(VelocityError::STATE, "velocity change requires fresh acknowledged running evidence");
+    if (c.latest.logicalInputs & c.inputAdmission.guardedInputs)
+        return error(VelocityError::STATE, "assigned protective input is active during the run");
     if (now >= c.stopDueUs || budget(c.options, CYCLE_FIELDS + 1) >= c.stopDueUs - now ||
         c.runningPolls >= c.options.maxPolls || c.observations == UINT32_MAX ||
         c.step > UINT32_MAX - (CYCLE_FIELDS + 1))
@@ -842,6 +900,12 @@ Status prepareVelocity(VelocityContext& output, const AxisReservation& r, const 
     output.request = request;
     output.profile = profile;
     output.options = options;
+    output.options.limits = nullptr;
+    output.options.travelGuard = nullptr;
+    output.inputMonitoring = options.limits != nullptr;
+    output.inputAdmission = result.inputAdmission;
+    output.travelGuard = options.travelGuard != nullptr;
+    output.travelPollDistance = result.travelPollDistance;
     output.axis = axis;
     output.rate = result.rate;
     output.identity = result.identity;
@@ -964,6 +1028,9 @@ Status validateVelocityAdmission(const VelocityContext& c, const AxisReservation
     if (now - c.latest.earliestUs > c.options.maximumAgeUs)
         return error(c.phase == VelocityPhase::CHANGE ? VelocityError::TIME : VelocityError::STATE,
                      "velocity prerequisite observation expired");
+    if (!started && (c.inputAdmission.earliestUs > now ||
+                     now - c.inputAdmission.earliestUs > c.options.maximumAgeUs))
+        return error(VelocityError::STATE, "motion limit evidence expired before velocity handoff");
     return Ok();
 }
 Status noteVelocityTransmission(VelocityContext& c, const AxisReservation& live,

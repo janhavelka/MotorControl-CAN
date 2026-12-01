@@ -1,5 +1,12 @@
 # Lichuan stop commands and reported stopping
 
+The motion input and software-limit admission policy applies to starts only.
+Explicit individual and group stops keep their own evidence and fallback
+rules even when DI assignment, levels or `2202` are unavailable. A move ending
+with `LIMIT_INPUT`, `STOP_INPUT`, `STOPPED_SHORT` or `SOFT_LIMIT` retains
+the stop obligation whenever its trigger may have reached the drive. The
+reported input level does not establish the drive's physical reaction.
+
 The finite stop path uses `prepareStop`, `nextAction` and `advanceAction` in
 `MotorControlCAN/profiles/lichuan_c/Actions.h`. The caller owns the context,
 continuous sequence reservation, time and ordinary CAN owner. This is a narrow
