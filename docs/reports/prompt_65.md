@@ -65,3 +65,26 @@ the independent Windows and sanitized Linux native suites.
 
 Run-specific evidence is retained by the [verification workflow](https://github.com/janhavelka/MotorControl-CAN/actions/workflows/verify.yml)
 for the actual commit.
+
+## Independent package audit
+
+The reviewers compared native and firmware package entry points with the full
+prompt and archive inventories. Sibling packaging seams are **unchanged since
+prompt 65** at the revisions recorded above. The stronger package reviewer
+checked dependency resolution, both licensing paths and the actual installed
+examples. The lead reviewed the package changes alongside the revised axis API.
+
+PlatformIO accepted adjacent local libraries even when the core version differed
+from the bus declaration. The bus build now checks the version of the core
+header it compiles against. Both firmware package gates exercise a mismatched
+installed core. The native consumer also checks the examples' own CMake target
+declarations. Package discovery preserves application variables and rejects a
+partial installation with no usable component.
+The same pinned CANopenNode files, Apache-2.0 text, project licence and notice
+remain in the bus distribution. The core retains its original export allowlist.
+
+The audit ran 57 isolated native package commands, including 14 installed-example
+checks. The packed S3 builds checked 105 Arduino and 526 ESP-IDF compiler
+entries. Both firmware gates rejected the intentionally mismatched core. The
+strict Doxygen gate extracted all 53 project headers. Compiler stack checks
+covered S2 and S3 at both optimization settings.

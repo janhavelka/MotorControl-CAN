@@ -3,6 +3,7 @@
 #include "LichuanAxisProfile.h"
 #include <cstdio>
 #include <cstdlib>
+#include <type_traits>
 static unsigned checks = 0;
 #define CHECK(condition) do { ++checks; if (!(condition)) { \
     std::fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #condition); std::abort(); } } while (false)
@@ -11,6 +12,9 @@ static unsigned checks = 0;
 
 namespace {
 namespace E = MotorControlCANExample;
+static_assert(!std::is_constructible<O::LichuanAxisProfile, O::LichuanAxisSession&,
+                                     O::LichuanAxisInputs&&>::value,
+              "a profile borrows stationary inputs");
 struct Fixture {
     Rig r;
     E::AxisSession native;
@@ -20,6 +24,7 @@ struct Fixture {
     L::ReadContext read;
     L::IdentityObservation identity;
     L::ActionOptions action;
+    O::LichuanFeedbackCalibration calibration;
     unsigned answered = 0;
     uint8_t mode = 1;
     uint16_t monitor = 0x0011;
@@ -39,6 +44,16 @@ struct Fixture {
         facts.readOptions = &action.service;
         facts.readStorage = &read;
         facts.maximumReadAgeUs = 100;
+        calibration.record = 1; // Synthetic qualification, unrelated to command settings.
+        calibration.binding = r.current.channel.binding;
+        calibration.nodeGeneration = r.current.nodeGeneration;
+        calibration.qualifiedUs = r.now;
+        calibration.expiresUs = r.deadline;
+        calibration.motorTurnsPerPositionUnit.numerator = -2;
+        calibration.motorTurnsPerPositionUnit.denominator = 7;
+        calibration.motorTurnsPerSecondPerRateUnit.numerator = 3;
+        calibration.motorTurnsPerSecondPerRateUnit.denominator = 8;
+        facts.feedbackCalibration = &calibration;
     }
     void turn(bool throughCommon, bool abortWrite = false) {
         r.turn(r.now + 1);
@@ -110,25 +125,37 @@ void typedReads() {
     CHECK(!f.common.getFeedback(feedback) && feedback.actualPosition.numerator == 123);
     f.r.feedbackVelocity = -22;
     unsigned before = f.answered;
+    const O::LichuanFeedbackCalibration original = f.calibration;
     CHECK(f.common.prepareReadFeedback(f.r.deadline, f.r.now));
+    f.calibration.motorTurnsPerPositionUnit.numerator = 5; // A later selection cannot reinterpret this read.
+    f.calibration.record = 22;
+    ++f.calibration.qualifiedUs;
+    f.facts.feedbackCalibration = nullptr;
     CHECK(!f.common.prepareReadMode(f.r.deadline, f.r.now));
     for (unsigned i = 0; i < 10 && f.read.state == M::ReadState::ACTIVE; ++i)
         f.turn(true);
     CHECK(f.r.wire.sentCount == before + 2 && frameIndex(f.r.wire.sent[before]) == 0x6064 &&
           frameIndex(f.r.wire.sent[before + 1]) == 0x606c);
     CHECK(f.common.getFeedback(feedback));
-    CHECK(feedback.actualPosition.numerator == -49 && feedback.actualVelocity.numerator == -22 &&
-          feedback.actualVelocity.denominator == 1 && feedback.actualPosition.denominator == 1);
+    CHECK(feedback.actualPosition.numerator == 14 && feedback.actualPosition.denominator == 1 &&
+          feedback.actualVelocity.numerator == -33 && feedback.actualVelocity.denominator == 4);
     M::AxisOperationResult result;
     CHECK(f.common.inspect(M::AxisOperation::READ_FEEDBACK, result));
     CHECK(result.native.get<L::ReadContext>() == &f.read && result.completion == M::ActionCompletion::OBSERVED &&
           result.execution == M::ActionExecution::ACKNOWLEDGED);
+    const uint32_t feedbackId = result.operationId;
+    const O::LichuanFeedbackCalibration* captured = f.profile.feedbackCalibration(feedbackId);
+    CHECK(captured && captured != &f.calibration && captured->record == original.record &&
+          captured->qualifiedUs == original.qualifiedUs && captured->expiresUs == original.expiresUs &&
+          captured->motorTurnsPerPositionUnit.numerator == original.motorTurnsPerPositionUnit.numerator);
+    CHECK(!f.profile.feedbackCalibration(feedbackId + 1));
     f.r.turn(f.r.now + 101);
     feedback.actualVelocity = M::Rational(777);
     CHECK(!f.common.getFeedback(feedback) && feedback.actualVelocity.numerator == 777);
     before = f.answered;
     f.mode = 0xff; // Unknown byte is retained by the native context.
     CHECK(f.common.prepareReadMode(f.r.deadline, f.r.now));
+    CHECK(!f.profile.feedbackCalibration(feedbackId) && !f.profile.feedbackCalibration(f.read.operation));
     for (unsigned i = 0; i < 10 && f.read.state == M::ReadState::ACTIVE; ++i)
         f.turn(true);
     CHECK(f.r.wire.sentCount == before + 2 && frameIndex(f.r.wire.sent[before]) == 0x6041 &&
@@ -142,6 +169,56 @@ void typedReads() {
     CHECK(refused.code == M::Err::UNSUPPORTED && refused.detail == static_cast<int32_t>(M::HomeError::CAPABILITY));
     f.turn(true);
     CHECK(f.r.wire.sentCount == sent && f.native.nextOperation() == next);
+}
+void requireCurrentFeedbackCalibration() {
+    Fixture f;
+    const unsigned before = f.r.wire.sentCount;
+    const uint32_t next = f.native.nextOperation();
+    const O::LichuanFeedbackCalibration valid = f.calibration;
+    const auto refuse = [&]() {
+        CHECK(!f.common.prepareReadFeedback(f.r.deadline, f.r.now));
+        CHECK(f.read.state == M::ReadState::EMPTY && f.native.nextOperation() == next);
+        f.turn(true);
+        CHECK(f.r.wire.sentCount == before);
+        f.calibration = valid;
+    };
+    f.facts.feedbackCalibration = nullptr;
+    CHECK(f.common.supports(M::AxisOperation::READ_FEEDBACK).code == M::Err::UNSUPPORTED);
+    refuse();
+    f.facts.feedbackCalibration = &f.calibration;
+    f.calibration.record = 0;
+    refuse();
+    ++f.calibration.binding.configurationGeneration;
+    refuse();
+    ++f.calibration.nodeGeneration;
+    refuse();
+    f.calibration.qualifiedUs = f.r.now + 1;
+    refuse();
+    f.calibration.expiresUs = f.r.now;
+    refuse();
+    f.calibration.motorTurnsPerPositionUnit.numerator = 0;
+    refuse();
+    f.calibration.motorTurnsPerSecondPerRateUnit.denominator = 0;
+    refuse();
+
+    f.r.feedbackPosition = INT32_MIN;
+    f.r.feedbackVelocity = INT32_MAX;
+    f.calibration.motorTurnsPerPositionUnit.numerator = INT32_MIN;
+    f.calibration.motorTurnsPerPositionUnit.denominator = UINT32_MAX;
+    f.calibration.motorTurnsPerSecondPerRateUnit.numerator = INT32_MIN;
+    f.calibration.motorTurnsPerSecondPerRateUnit.denominator = 1;
+    const uint64_t expires = f.r.now + 25;
+    f.calibration.expiresUs = expires;
+    CHECK(f.common.prepareReadFeedback(f.r.deadline, f.r.now));
+    CHECK(f.read.deadlineUs == expires);
+    for (unsigned i = 0; i < 10 && f.read.state == M::ReadState::ACTIVE; ++i)
+        f.turn(true);
+    M::AxisFeedback value;
+    CHECK(f.common.getFeedback(value) && value.actualPosition.numerator == INT64_C(4611686018427387904) &&
+          value.actualPosition.denominator == UINT32_MAX &&
+          value.actualVelocity.numerator == -INT64_C(4611686016279904256) && value.actualVelocity.denominator == 1);
+    f.r.turn(expires);
+    CHECK(!f.common.getFeedback(value) && value.actualPosition.denominator == UINT32_MAX);
 }
 void abortPartialRead() {
     Fixture f;
@@ -171,6 +248,37 @@ E::StopPolicy policy(const Fixture& f) {
     result.deadlineUs = f.r.now + 3000;
     result.bestEffortDeadlineUs = result.deadlineUs;
     return result;
+}
+void missingStopInputsWithdrawOrdinaryWork(bool missingState) {
+    Fixture f;
+    const E::StopPolicy stop = policy(f);
+    const unsigned before = f.r.wire.sentCount;
+    CHECK(f.common.prepareModeSelect(M::AxisMode::VELOCITY, f.r.deadline, f.r.now));
+    f.common.service(f.r.now); // Mode write is still queued locally.
+    if (missingState) {
+        f.facts.state = nullptr;
+        f.facts.stop = &stop;
+    }
+    CHECK(!f.common.prepareStop(M::AxisStopKind::HALT, stop.deadlineUs, f.r.now));
+    f.turn(true);
+    CHECK(f.r.wire.sentCount == before && !f.native.stopActive());
+    M::AxisOperationResult interrupted;
+    CHECK(f.common.inspect(M::AxisOperation::SELECT_VELOCITY, interrupted) &&
+          interrupted.state == M::ActionState::FAILED && interrupted.outcome == M::ActionOutcome::CANCELLED &&
+          interrupted.execution == M::ActionExecution::NOT_TRANSMITTED);
+    CHECK(!f.common.inspect(M::AxisOperation::HALT, interrupted));
+}
+void missingStopPolicyDuringRead() {
+    Fixture f;
+    const unsigned before = f.r.wire.sentCount;
+    CHECK(f.common.prepareReadFeedback(f.r.deadline, f.r.now));
+    f.common.service(f.r.now);
+    f.turn(true); // First upload reached the wire, its response is still pending.
+    CHECK(!f.common.prepareStop(M::AxisStopKind::QUICK_STOP, f.r.deadline, f.r.now));
+    f.turn(true);
+    f.turn(true);
+    CHECK(f.r.wire.sentCount == before + 1 && f.read.state == M::ReadState::FAILED &&
+          f.read.outcome == M::ReadOutcome::CANCELLED && f.read.values[0].valid && !f.read.values[1].valid);
 }
 void stopDuringRead(bool transmitted) {
     Fixture f;
@@ -287,7 +395,11 @@ int main() {
     compareModeTraffic(false);
     compareModeTraffic(true);
     typedReads();
+    requireCurrentFeedbackCalibration();
     abortPartialRead();
+    missingStopInputsWithdrawOrdinaryWork(true);
+    missingStopInputsWithdrawOrdinaryWork(false);
+    missingStopPolicyDuringRead();
     stopDuringRead(false);
     stopDuringRead(true);
     sameBindingReopenEndsReadLifetime();

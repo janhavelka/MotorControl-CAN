@@ -1,8 +1,16 @@
 cmake_minimum_required(VERSION 3.19)
 project(InstalledBusConsumer LANGUAGES CXX)
 
+set(targets first second)
+set(component my_application)
 find_package(MotorControlCANBus ${EXPECTED_VERSION} EXACT CONFIG REQUIRED
     COMPONENTS ${COMPONENT} PATHS "${BUS_PREFIX}" NO_DEFAULT_PATH)
+if(NOT targets STREQUAL "first;second" OR NOT component STREQUAL "my_application")
+    message(FATAL_ERROR "MotorControlCANBus changed the application's target or component variables")
+endif()
+if(NOT COMPONENT)
+    return() # Package discovery without a requested component.
+endif()
 if(FORBIDDEN_COMPONENT AND TARGET MotorControlCAN::${FORBIDDEN_COMPONENT})
     message(FATAL_ERROR "Imported absent component ${FORBIDDEN_COMPONENT}")
 endif()

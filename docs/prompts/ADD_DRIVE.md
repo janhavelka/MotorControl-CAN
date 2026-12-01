@@ -34,6 +34,10 @@ For a CAN FD requirement, implement and test a concrete bounded FD frame/adapter
 - Test consumers of each installed profile and consumers using several profiles in the one library, plus CMake source/install/PlatformIO and optional adapters. The current library always builds Lichuan; do not invent profile-selection build options for this check. Common headers must remain framework-independent. No public SDK/stack/FieldCore types.
 - Default to isolated protocol domains per physical bus. If coexistence is requested, verify identifiers/format/bitrate/broadcasts/filtering/bus load and response matching before enabling it; node-number differences alone do not prove safety.
 
+For the common feedback getter, translate each reported field using its own qualified
+scale. Check motor turns from the feedback zero and motor turns per second against
+independent expected values. Retain the original samples in the native evidence.
+
 ## Acceptance and handoff
 
 Write a per-profile report and coverage matrix linking each native function to evidence, API, CLI/rationale, tests and qualification. Record dependency pins and public compatibility changes. Host tests and a contract fixture do not establish hardware support. Qualify actual model/firmware/motor/configuration/fixture with the procedures in prompts 29 and 47-48 before making physical claims.

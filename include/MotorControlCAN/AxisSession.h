@@ -5,6 +5,7 @@
 #pragma once
 #include <MotorControlCAN/MoveOperation.h>
 #include <MotorControlCAN/VelocityOperation.h>
+#include <type_traits>
 
 namespace MotorControlCAN {
 /** Semantic mode selection. Native mode encodings belong to the profile. */
@@ -42,12 +43,11 @@ struct AxisHomeRequest {
     VelocityRequest searchSpeed; ///< Search rate including frame, unit and rounding.
     VelocityRequest creepSpeed;  ///< Approach rate with its own conversion policy.
 };
-/** Controller readings in the profile's native feedback position and rate units.
- * Each value requires the profile's sourced scale before conversion to physical units.
- * The accompanying native read context retains provenance and acquisition times. */
+/** Exact motor-shaft feedback. The profile qualifies each reported scale and direction.
+ * The native read context retains the original measurements and their acquisition times. */
 struct AxisFeedback {
-    Rational actualPosition; ///< Reported position, independent of the command-coordinate scale.
-    Rational actualVelocity; ///< Reported rate, independent of the command-rate scale.
+    Rational actualPosition; ///< Motor turns relative to the drive's feedback zero.
+    Rational actualVelocity; ///< Signed motor turns per second, in the same physical direction.
 };
 /** Type-checked, read-only view of evidence owned by the selected profile. Copying
  * this view does not extend the native result's lifetime. Inspect or copy the typed
@@ -93,7 +93,7 @@ struct AxisInvocation {
     const MoveRequest* move; ///< Non-null only for absolute, relative and wrapped moves.
     const FiniteVelocityRequest* velocity; ///< Non-null only for finite velocity.
     const AxisHomeRequest* home; ///< Non-null only for homing.
-    uint64_t deadlineUs; ///< Caller-supplied exclusive cutoff in microseconds.
+    uint64_t deadlineUs; ///< Exclusive cutoff in microseconds for this sequence. See prepareStop for fallback.
     uint64_t nowUs; ///< Caller-supplied monotonic processing time in microseconds.
 };
 /** Static table for one profile type. Each callback receives the same stationary instance.
@@ -119,7 +119,10 @@ class AxisSession {
      */
     template <class Profile, class = decltype(Profile::table())>
     explicit AxisSession(Profile& profile) noexcept
-        : profile_(&profile), table_(profile.table()) {}
+        : profile_(&profile), table_(Profile::table()) {
+        static_assert(std::is_same<decltype(Profile::table()), const AxisProfileTable&>::value,
+                      "Profile::table() must return a reference to the immutable profile table");
+    }
     /** Check the selected axis's declared support without admitting work.
      * @param operation Requested capability. @return Local status with refusal reason.
      */
@@ -190,7 +193,8 @@ class AxisSession {
     Status prepareModeSelect(AxisMode mode, uint64_t deadlineUs, uint64_t nowUs) noexcept;
     /** Request the chosen stop. A supported native stop can withdraw active motion even
      * when its evidence later refuses the stop. Unsupported stop kinds never reach the profile's preparation.
-     * @param kind Requested stop. @param deadlineUs Exclusive cutoff in microseconds.
+     * A profile can use a separately authorized fallback with its own cutoff (LichuanStopPolicy).
+     * @param kind Requested stop. @param deadlineUs Exclusive cutoff for the requested sequence in microseconds.
      * @param nowUs Supplied processing time in microseconds. @return Local preparation status.
      */
     Status prepareStop(AxisStopKind kind, uint64_t deadlineUs, uint64_t nowUs) noexcept;

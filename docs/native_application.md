@@ -24,6 +24,7 @@ MotorControlCANOwner::LichuanAxisInputs facts;
 facts.readOptions = &readOptions;       // caller-selected queue/response budgets
 facts.readStorage = &feedbackRead;      // caller-owned Lichuan ReadContext
 facts.maximumReadAgeUs = maximumAgeUs;
+facts.feedbackCalibration = &calibration; // measured scales for this binding and node generation
 MotorControlCANOwner::LichuanAxisProfile selected(nativeSession, facts);
 MotorControlCAN::AxisSession axis(selected);
 const auto admitted = axis.prepareReadFeedback(deadlineUs, nowUs);
@@ -31,10 +32,14 @@ const auto admitted = axis.prepareReadFeedback(deadlineUs, nowUs);
 
 After successful preparation, call `axis.service(nowUs)` on every service turn
 after the owner. Read the result with `axis.getFeedback(feedback)`. A successful
-getter supplies the two native reported values. Obtain the retained
+getter supplies motor turns from the feedback zero and signed motor turns per second.
+Supply independently qualified scales for the two measurements. Unqualified axes
+can still acquire raw feedback through the native state reader. Obtain the retained
 `LICHUAN_C::ReadContext` through `inspect(AxisOperation::READ_FEEDBACK, result)`
 and `result.native.get<LICHUAN_C::ReadContext>()` for the field acquisition
-windows. A stale or incomplete read leaves the output unchanged. Supply
+windows. `selected.feedbackCalibration(result.operationId)` returns the calibration
+captured for that read, including the originating record ID. Copy both records
+before reusing the read slot. A stale or incomplete read leaves the output unchanged. Supply
 the appropriate profile evidence before calling a motion operation. The
 example's `ProbeMotion` shows how measured records narrow move and velocity
 admission. Applications with several axes service each session once per owner

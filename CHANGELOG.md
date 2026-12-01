@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Common feedback and firmware package audit (prompts 64?65)
+
+- `AxisSession::getFeedback` returns exact motor turns from the feedback zero
+  and motor turns per second. Lichuan applications supply separate position
+  and rate calibration for the observed binding. For native 6064/606C values
+  use the typed Lichuan state reader or the retained read evidence.
+- PlatformIO builds check the bus version against the core header used by
+  the compiler, including when both libraries are installed locally.
+
 ### Optional bus package (prompt 65)
 
 - Added a separately installable, version-matched source package for CANopenNode,

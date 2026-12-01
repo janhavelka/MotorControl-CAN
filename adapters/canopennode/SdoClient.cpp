@@ -3,6 +3,13 @@
 #include "SdoClient.h"
 #include <cstring>
 
+#ifdef MOTORCONTROLCAN_BUS_VERSION_CODE
+// PlatformIO can select a project-local library even when its version differs from lib_deps.
+#include <MotorControlCAN/Version.h>
+static_assert(MotorControlCAN::VERSION_CODE == MOTORCONTROLCAN_BUS_VERSION_CODE,
+              "MotorControl-CAN-Bus requires the matching MotorControl-CAN core version");
+#endif
+
 namespace MotorControlCAN {
 namespace CANOPEN {
 // The one definition of the capacity link tag (Capacity.h): only units compiled with this

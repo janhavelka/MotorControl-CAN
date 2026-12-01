@@ -248,6 +248,13 @@ class AxisSession {
      * @return False while no terminal is available, or while an enable owns the request.
      */
     bool settle(MotorControlCAN::CANOPEN::SdoCompletion& output) noexcept;
+    /** Withdraw further ordinary action steps after an explicit stop intent. requestStop
+     * does this before validating the stop. An adapter that lacks its required stop
+     * inputs can perform the same withdrawal while retaining any admitted work's
+     * settlement. This sends no stop and makes no claim about standstill.
+     * @param nowUs Supplied processing time, clamped to the latest owner/session time.
+     */
+    void withdrawForStop(uint64_t nowUs) noexcept;
     /** Request a stop on this axis.
      * Upward only: QUICK_STOP may replace a running HALT, and nothing else replaces a
      * running stop. Queued work retires with explicit results; in-flight work settles.

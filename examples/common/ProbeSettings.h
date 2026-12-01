@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 #pragma once
-#include "AxisSession.h"
+#include <LichuanAxisSession.h>
 #include "ConfigurationRestore.h"
 #include <MotorControlCAN/profiles/lichuan_c/Tuning.h>
 

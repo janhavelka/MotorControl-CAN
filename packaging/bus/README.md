@@ -54,7 +54,8 @@ dependencies. Select capacities in menuconfig. For Arduino 3.3.11 with the
 pioarduino 55.03.311 platform, extract the archives into separate library
 directories under the project's `lib/`, each with its own root `library.json`. The bus manifest
 selects the driver and the pinned CANopenNode sources. Define any explicit
-capacity overrides in environment-wide `build_flags`.
+capacity overrides in environment-wide `build_flags`. The PlatformIO build checks the
+core version in the compiler's include path against the bus manifest version.
 
 ## Capacity, compatibility and redistribution
 

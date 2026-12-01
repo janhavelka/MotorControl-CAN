@@ -16,7 +16,8 @@ describes intended layout, not an inventory of delivered files.
 The installed `MotorControlCAN::AxisSession` routes exact requests through a
 static table selected when the application binds an axis. The optional
 `MotorControlCAN::CanBusOwner` build target contains the Lichuan binding and
-its native session. Each profile services its own axis after the application's
+its native session. Common feedback uses motor turns from the feedback zero and motor turns per second.
+The profile validates each scale and retains the original measurements. Each profile services its own axis after the application's
 single bus dispatch. [Common operations and profile responsibilities](profile_contract.md#common-axis-operations).
 
 | Layer | Owns | Dependencies allowed |

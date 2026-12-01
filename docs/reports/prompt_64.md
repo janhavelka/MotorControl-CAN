@@ -85,3 +85,35 @@ before compiling. Local downloads of the GitHub asset and Espressif's mirror
 both matched the pin in the reviewed IDF tools manifest. A failed toolchain
 installation now retries through IDF's own Espressif mirror option. Both paths
 use the same reviewed checkout, tool manifest, target list and archive hashes.
+
+## Independent audit after prompt 65
+
+The audit compared the two original prompts with the changes from `c6c8228c`
+through `d551c45f` and the installed entry points. A stronger reviewer traced
+the Lichuan implementation and owner transitions. A separate coding reviewer
+exercised the contrast profiles, native parity and mixed-owner cases.
+The lead checked the findings against the implementation and integrated the changes.
+
+| Source | Decision |
+| --- | --- |
+| MotorControl-RS `3dfa4c6f6230e77f64b8bdfc9f6bce79b4918fca`, clean `main` | `src/Discovery.cpp::getDiscoveryCapabilities` checks the selected profile before publishing facts. `examples/probe_cli/ProbeApp.cpp` prepares velocity with caller-owned inputs. Adopted the separate capability and preparation steps. |
+| FieldCore-node `4e24a8559334b498483cb56fe6717cb9c010e90b`, clean `develop` | `src/devices/rs485_motor/Rs485MotorModule.cpp` correlates a step, observation and terminal through `takeStep`, `acceptObservation` and `takeMotorResult`. Retained that distinction for a rejected trigger and a lost reply. |
+| CL86-C English manual pp. 3, 11 and 16 and `LC_StepDriverCAN_V1.1.eds` entries 6064/606C | The EDS identifies signed 32-bit observations. Neither source establishes both physical scale factors for an arbitrary installed axis. Common reads require explicit calibration for the current binding and node generation. No hardware experiment or new wire value was needed. |
+
+The former common getter returned raw numbers whose physical meanings differed
+between profiles. It now reports motor turns from the feedback zero and motor
+turns per second. The Lichuan path checks two independent calibration factors
+before admission and retains the complete calibration with the acquisition.
+The profile exposes it by operation ID alongside the original raw read context. The contrast tests check exact fractional feedback, independent rate
+dimensions, refusal without traffic and preservation of an interrupted operation.
+
+A supported stop could return early when its policy or state pointer was absent,
+leaving an earlier command eligible for transmission. The common adapter now
+applies the native stop withdrawal before returning that refusal. The original
+operation retains its execution evidence. The stop deadline applies to the
+sequenced operation; a separately authorized fallback has its own cutoff.
+
+Host regressions exercise a drive rejecting the trigger versus loss of the reply, mixed-axis
+traffic while one observation is pending, exact native/common traffic and stop
+refusal before a queued command can leave. The S2 and S3 examples include the
+installed session header directly. Hardware and profile support claims are unchanged.

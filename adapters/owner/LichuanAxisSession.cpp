@@ -1747,11 +1747,8 @@ const L::ReadContext& AxisSession::freshestStopState(const L::ReadContext& state
     }
     return *best;
 }
-StopPath AxisSession::requestStop(L::StopKind kind, const L::ReadContext& requestedState,
-                                  const StopPolicy& requested, uint64_t now) noexcept {
-    // Even a stop refused below ends the enable, the move and the clear. Asking for a stop means no
-    // further word, so a time that moved backward still ends them, at the last valid time: the later of
-    // this session's and the owner's, at which the owner can still cancel a queued download.
+void AxisSession::withdrawForStop(uint64_t now) noexcept {
+    // The owner can still cancel a queued download at its latest valid time.
     const uint64_t latest = latestUs();
     const uint64_t at = now < latest ? latest : now;
     if (open_ && ((enableActive() && enableWithdrawn_ == M::ActionOutcome::NONE) ||
@@ -1768,6 +1765,11 @@ StopPath AxisSession::requestStop(L::StopKind kind, const L::ReadContext& reques
         withdrawClear(M::ActionOutcome::CANCELLED, at);
         lastUs_ = at;
     }
+}
+StopPath AxisSession::requestStop(L::StopKind kind, const L::ReadContext& requestedState,
+                                  const StopPolicy& requested, uint64_t now) noexcept {
+    const uint64_t latest = latestUs();
+    withdrawForStop(now);
     // These widths concern identity and group reads. A stop reads neither, so they cannot refuse a stop.
     StopPolicy policy = requested;
     policy.options.service.identityWidths = L::IdentityWidths::DECLARED_U16;

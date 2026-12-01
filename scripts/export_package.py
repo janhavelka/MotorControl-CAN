@@ -33,7 +33,7 @@ def bus_files():
     package = ROOT / "packaging/bus"
     files = {name: package / name for name in (
         "CMakeLists.txt", "install.cmake", "MotorControlCANBusConfig.cmake.in",
-        "library.json", "idf.cmake", "Kconfig", "NOTICE", "README.md")}
+        "library.json", "idf.cmake", "pio_version.py", "Kconfig", "NOTICE", "README.md")}
     files["LICENSE"] = ROOT / "LICENSE"
     core = json.loads((ROOT / "library.json").read_text(encoding="utf-8"))
     bus = json.loads(files["library.json"].read_text(encoding="utf-8"))

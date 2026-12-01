@@ -57,7 +57,7 @@ class Runner:
         (self.directory / "summary.json").write_text(content, encoding="utf-8")
         (self.base / "summary.json").write_text(content, encoding="utf-8")
 
-    def run(self, name, command, timeout=120, cwd=ROOT, env=None):
+    def run(self, name, command, timeout=120, cwd=ROOT, env=None, expected_error=None):
         command = [str(part) for part in command]
         log = self.directory / ("{:02d}_{}.log".format(len(self.summary["steps"]), name))
         step = {"name": name, "command": command, "cwd": str(cwd), "log": str(log)}
@@ -68,7 +68,11 @@ class Runner:
                                     stderr=subprocess.STDOUT, text=True, errors="replace",
                                     timeout=timeout, check=False)
             output = result.stdout
-            step.update(returncode=result.returncode, status="passed" if result.returncode == 0 else "failed")
+            passed = result.returncode == 0
+            if expected_error is not None:
+                step["expected_error"] = expected_error
+                passed = result.returncode > 0 and bool(expected_error) and expected_error in output
+            step.update(returncode=result.returncode, status="passed" if passed else "failed")
         except FileNotFoundError as error:
             output = str(error)
             step.update(returncode=None, status="unavailable")

@@ -21,7 +21,9 @@ using Op = M::AxisOperation;
 
 template <typename Rig, typename Context>
 void compareThroughTerminal(Rig& direct, Rig& selected, M::AxisSession& axis, Op op,
-                            const Context& expected, const Context& viaTable) {
+                            const Context& expected, const Context& viaTable,
+                            M::ActionState terminal = M::ActionState::SUCCEEDED,
+                            M::ActionCompletion completion = M::ActionCompletion::OBSERVED) {
     selected.serviceSession = false;
     unsigned next = direct.wire.sentCount;
     const unsigned first = next;
@@ -45,8 +47,50 @@ void compareThroughTerminal(Rig& direct, Rig& selected, M::AxisSession& axis, Op
             CHECK(!std::memcmp(a.data, b.data, a.payloadLength) && direct.sentAt[next] == selected.sentAt[next]);
         }
     }
-    CHECK(first < next && expected.state == M::ActionState::SUCCEEDED &&
-          expected.completion == M::ActionCompletion::OBSERVED);
+    CHECK(first < next && expected.state == terminal && expected.completion == completion);
+}
+
+void triggerFailureParity(bool lostReply) {
+    MoveRig::Rig direct, selected;
+    direct.ready();
+    selected.ready();
+    for (auto* r : {&direct, &selected}) {
+        if (lostReply) {
+            r->drive.silentIndex = 0x6040;
+            r->drive.silentWord = 0x001f;
+        } else {
+            r->drive.abortIndex = 0x6040;
+            r->drive.abortWord = 0x001f;
+        }
+    }
+    const auto proof = MoveRig::evidence();
+    const auto settings = MoveRig::profile();
+    const auto options = MoveRig::options();
+    const auto move = MoveRig::moveRequest();
+    O::LichuanAxisInputs inputs;
+    inputs.state = &selected.state;
+    inputs.identity = &selected.identity;
+    inputs.move = &proof;
+    inputs.moveProfile = &settings;
+    inputs.moveOptions = &options;
+    inputs.axis = &selected.one.coordinates;
+    O::LichuanAxisProfile profile(selected.a, inputs);
+    M::AxisSession axis(profile);
+    CHECK(direct.request(proof, move));
+    CHECK(axis.prepareMoveAbsolute(move, selected.now + MoveRig::LEAD, selected.now));
+    const auto& expected = direct.a.moveAction();
+    const auto& actual = selected.a.moveAction();
+    compareThroughTerminal(direct, selected, axis, Op::MOVE_ABSOLUTE, expected, actual,
+                           M::ActionState::FAILED, M::ActionCompletion::NOT_OBSERVED);
+    CHECK(expected.triggerPresent && actual.triggerPresent);
+    CHECK(expected.trigger.transfer.index == 0x6040 && actual.trigger.transfer.index == 0x6040);
+    CHECK(actual.trigger.outcome == expected.trigger.outcome);
+    CHECK(actual.execution == (lostReply ? M::ActionExecution::UNKNOWN : M::ActionExecution::REJECTED));
+    CHECK(actual.outcome == (lostReply ? M::ActionOutcome::SERVICE_TIMEOUT : M::ActionOutcome::PROTOCOL_REJECTED));
+    if (lostReply)
+        CHECK(actual.trigger.transmissionPossible && !actual.trigger.protocolAcknowledged && actual.uncertain);
+    else
+        CHECK(actual.trigger.abortValid && actual.trigger.abortCode == 0x08000023);
 }
 
 void moveParity(Op op) {
@@ -193,6 +237,8 @@ int main() {
     moveParity(Op::MOVE_ABSOLUTE);
     moveParity(Op::MOVE_RELATIVE);
     moveParity(Op::MOVE_ANGLE);
+    triggerFailureParity(false);
+    triggerFailureParity(true);
     enableOrReleaseParity(true);
     enableOrReleaseParity(false);
     velocityParity(L::StopKind::HALT);

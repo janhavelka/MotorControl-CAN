@@ -2,6 +2,7 @@
 """Link a standalone S3 application against the two exported source packages."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -14,6 +15,7 @@ from check_firmware import (
     check_compiler, check_description, check_inputs, check_sdkconfig, compiled_inputs,
     idf_build, sdk_environment, sdk_roots, sdkconfig_values,
 )
+from generate_version import version_header
 from verify import ROOT, Runner, VerificationFailure
 
 
@@ -57,6 +59,18 @@ def pio_build(args, runner, project, env):
     if not any(path.as_posix().endswith("/cores/esp32/main.cpp") for path, _ in rows):
         raise VerificationFailure("Arduino core entry missing")
     return database
+
+
+def check_wrong_core(runner, project, core, command, env, diagnostic):
+    """Relabel the isolated core as another version and require the package's own refusal."""
+    manifest = core / "library.json"
+    metadata = json.loads(manifest.read_text(encoding="utf-8"))
+    matching_version = metadata["version"]
+    metadata["version"] = "0.0.9" if matching_version != "0.0.9" else "0.0.8"
+    manifest.write_text(json.dumps(metadata), encoding="utf-8")
+    (core / "include/MotorControlCAN/Version.h").write_text(version_header(metadata), encoding="utf-8")
+    runner.run("reject_wrong_core", command, cwd=project, timeout=180, env=env,
+               expected_error=diagnostic.format(required=matching_version, found=metadata["version"]))
 
 
 def verify_inputs(database, project, core, bus, build, env):
@@ -123,6 +137,13 @@ def main():
                 database = pio_build(args, runner, project, env)
                 build = project / ".pio/build"
             runner.summary["compile_entries"] = verify_inputs(database, project, core, bus, build, env)
+            if args.target == "idf":
+                check_wrong_core(runner, project, core, [*command, "-C", project, "-B", build, "reconfigure"],
+                                 env, "MotorControlCANBus requires MotorControl-CAN {required}, found {found}")
+            else:
+                check_wrong_core(runner, project, core, [args.pio, "run", "-e", "packed"], env,
+                                 "static assertion failed: MotorControl-CAN-Bus requires the matching "
+                                 "MotorControl-CAN core version")
         runner.summary["status"] = "passed"
     except (VerificationFailure, OSError, ValueError, KeyError, zipfile.BadZipFile) as error:
         runner.summary.update(status=getattr(error, "status", "failed"), error=str(error))

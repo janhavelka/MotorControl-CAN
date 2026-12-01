@@ -79,7 +79,7 @@ CONTEXT_TYPES = (
     ("HomeContext", "MotorControlCAN/profiles/lichuan_c/Homing.h", "MotorControlCAN::LICHUAN_C::HomeContext"),
     ("VelocityContext", "MotorControlCAN/profiles/lichuan_c/Velocity.h", "MotorControlCAN::LICHUAN_C::VelocityContext"),
     ("SdoCompletion", "MotorControlCAN/canopen/SdoTransfer.h", "MotorControlCAN::CANOPEN::SdoCompletion"),
-    ("AxisSession", "AxisSession.h", "MotorControlCANExample::AxisSession"),
+    ("AxisSession", "LichuanAxisSession.h", "MotorControlCANOwner::LichuanAxisSession"),
     ("ProbeApp", "ProbeApp.h", "MotorControlCANExample::ProbeApp"),
     ("ProbeConsole", "ProbeConsole.h", "MotorControlCANExample::ProbeConsole"),
     ("ProbeMotion", "ProbeMotion.h", "MotorControlCANExample::ProbeMotion"),

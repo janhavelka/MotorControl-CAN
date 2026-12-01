@@ -32,6 +32,8 @@ struct Wire {
     unsigned answered = 0;
     bool holdObservation = false;
     bool hasHeldReply = false;
+    bool rejectCommand = false;
+    bool omitObservation = false;
     M::Frame heldReply;
 
     Wire() : owner(stack, transport.plumbing(), 91) {}
@@ -59,9 +61,11 @@ struct Wire {
             const M::Frame& tx = transport.sent[answered++];
             // Only the fake object's transfers get replies. A Lichuan best-effort stop
             // settles with its own controller TX evidence.
-            if (tx.data[1] > 1 || tx.data[2] != 0x2e)
+            if (tx.data[0] == 0x80 || tx.data[1] > 1 || tx.data[2] != 0x2e)
                 continue;
             const uint16_t index = uint16_t(0x2e00 + tx.data[1]);
+            if (omitObservation && index == 0x2e01)
+                continue;
             const uint32_t report = index == 0x2e01 ? 0xac000000u + tx.data[3]
                                   : tx.data[3] == 0xf0 ? 0xfffe0011u : 0x67u;
             M::Frame reply = OwnerRig::uploadReply4(tx.id - 0x80, index, tx.data[3], report);
@@ -69,6 +73,11 @@ struct Wire {
                 reply.data[0] = 0x60;
                 for (unsigned i = 4; i < 8; ++i)
                     reply.data[i] = 0;
+                if (rejectCommand) {
+                    reply.data[0] = 0x80;
+                    reply.data[4] = 0x30;
+                    reply.data[7] = 0x06;
+                }
             }
             if (holdObservation && index == 0x2e01) {
                 CHECK(!hasHeldReply);
@@ -208,11 +217,23 @@ struct FakeProfile {
         const auto completed = terminal->service;
         CHECK(p.bus.owner.release(p.pending));
         p.pending = O::RequestId();
-        CHECK(completed.protocolAcknowledged);
         p.result.native.set(p.evidence);
-        p.result.execution = M::ActionExecution::ACKNOWLEDGED;
         if (completed.transfer.step == 1)
             p.evidence.command = completed;
+        else
+            p.evidence.observation = completed;
+        if (!completed.protocolAcknowledged) {
+            p.result.state = M::ActionState::FAILED;
+            if (completed.transfer.step == 1)
+                p.result.execution = completed.outcome == C::SdoOutcome::SERVER_ABORT
+                    ? M::ActionExecution::REJECTED : completed.transmissionPossible
+                    ? M::ActionExecution::UNKNOWN : M::ActionExecution::NOT_TRANSMITTED;
+            p.result.outcome = completed.outcome == C::SdoOutcome::SERVER_ABORT
+                ? M::ActionOutcome::PROTOCOL_REJECTED : completed.outcome == C::SdoOutcome::TIMEOUT
+                ? M::ActionOutcome::SERVICE_TIMEOUT : M::ActionOutcome::TRANSPORT_ERROR;
+            return;
+        }
+        p.result.execution = M::ActionExecution::ACKNOWLEDGED;
         if (completed.transfer.direction == C::SdoDirection::DOWNLOAD) {
             // Even a matching SDO acknowledgement cannot settle an action. The synthetic
             // server exposes a separate operation-specific controller report.
@@ -246,8 +267,9 @@ struct FakeProfile {
         if (p.last != Op::READ_FEEDBACK || p.result.state != M::ActionState::SUCCEEDED)
             return invalid("no test feedback");
         const auto& d = p.evidence.observation.data;
-        out.actualPosition = M::Rational(int16_t(d[0] | uint16_t(d[1]) << 8));
-        out.actualVelocity = M::Rational(int16_t(d[2] | uint16_t(d[3]) << 8));
+        // Synthetic read scales are independent of position and velocity command scales.
+        out.actualPosition = M::Rational(int16_t(d[0] | uint16_t(d[1]) << 8), 64);
+        out.actualVelocity = M::Rational(int16_t(d[2] | uint16_t(d[3]) << 8), 4);
         return M::Ok();
     }
 
@@ -375,7 +397,14 @@ void everyOperation() {
     CHECK(!axis.getFeedback(feedback) && feedback.actualPosition.numerator == 99);
     settle(w, axis, Op::READ_FEEDBACK, tx, 0xf0, 0, true);
     CHECK(axis.getFeedback(feedback));
-    CHECK(feedback.actualPosition.numerator == 17 && feedback.actualVelocity.numerator == -2);
+    CHECK(feedback.actualPosition.numerator == 17 && feedback.actualPosition.denominator == 64);
+    CHECK(feedback.actualVelocity.numerator == -2 && feedback.actualVelocity.denominator == 4);
+    M::AxisOperationResult feedbackResult;
+    CHECK(axis.inspect(Op::READ_FEEDBACK, feedbackResult));
+    const auto* feedbackNative = feedbackResult.native.get<FakeEvidence>();
+    CHECK(feedbackNative && feedbackNative->observation.data[0] == 0x11 &&
+          feedbackNative->observation.data[1] == 0 && feedbackNative->observation.data[2] == 0xfe &&
+          feedbackNative->observation.data[3] == 0xff);
     M::AxisMode mode = M::AxisMode::HOMING;
     CHECK(!axis.getMode(mode) && mode == M::AxisMode::HOMING);
     CHECK(axis.prepareReadMode(deadline, w.now));
@@ -398,19 +427,82 @@ void contrastConfigurations() {
     const AxisContrast::Configuration configs[] = {AxisContrast::n5Stepper, AxisContrast::n5Bldc,
                                                   AxisContrast::epos};
     // Exact quarter turn and half turn/second through the same synthetic wire profile.
-    // These inputs exercise configured scales. No N5 or EPOS4 command is implemented.
-    const uint32_t expected[] = {0x07080384, 0x07080384, 0x10000800};
+    // Position uses the selected contrast scale, but the synthetic speed is independently
+    // selected in motor turns/minute (not command increments per second). No vendor
+    // command or default is implemented; N5 pp64-65 explicitly allow independent units.
+    const uint32_t position[] = {900, 900, 2048};
     for (unsigned i = 0; i < 3; ++i) {
         Wire w;
         FakeProfile profile(w, 1, configs[i]);
+        profile.coordinates.nativeRateBasis = M::NativeRateBasis::MOTOR_TURNS;
+        profile.coordinates.nativeVelocityTime = M::TimeUnit::MINUTE;
         M::AxisSession axis(profile);
-        CHECK(axis.prepareMoveAbsolute(move(profile.coordinates), 100, w.now));
+        auto target = move(profile.coordinates);
+        CHECK(axis.prepareMoveAbsolute(target, 100, w.now));
         unsigned from = 0;
-        settle(w, axis, Op::MOVE_ABSOLUTE, from, 0x20, expected[i]);
+        settle(w, axis, Op::MOVE_ABSOLUTE, from, 0x20, 0x001e0000 | position[i]);
+        target.position.relative = true;
+        target.position.value = M::Rational(-1, 4);
+        CHECK(axis.prepareMoveRelative(target, 100, w.now));
+        settle(w, axis, Op::MOVE_RELATIVE, from, 0x21, 0x001e0000 | uint16_t(-int(position[i])));
+        target.position.relative = false;
+        target.position.wrapped = true;
+        target.position.value = M::Rational(3, 4);
+        CHECK(axis.prepareMoveAngle(target, 100, w.now));
+        settle(w, axis, Op::MOVE_ANGLE, from, 0x22, 0x001e0000 | uint16_t(-int(position[i])));
+        M::FiniteVelocityRequest run;
+        run.velocity = turnsPerSecond(profile.coordinates, -3, 2);
+        run.durationUs = 100;
+        CHECK(axis.prepareVelocity(run, 100, w.now));
+        settle(w, axis, Op::VELOCITY, from, 0x30, 0x0064ffa6);
     }
 }
 
-void independentStops() {
+void terminalFailures(bool rejectCommand) {
+    Wire w;
+    FakeProfile profile(w, 1, AxisContrast::epos);
+    M::AxisSession axis(profile);
+    CHECK(OwnerRig::keepQuarantine(w.owner, profile.route, w.now));
+    w.rejectCommand = rejectCommand;
+    w.omitObservation = !rejectCommand;
+    CHECK(axis.prepareEnable(150, w.now));
+    M::AxisOperationResult result;
+    for (unsigned i = 0; i < 100; ++i) {
+        w.tick();
+        axis.service(w.now);
+        CHECK(axis.inspect(Op::ENABLE, result));
+        if (result.state != M::ActionState::ACTIVE)
+            break;
+    }
+    CHECK(result.state == M::ActionState::FAILED && result.completion == M::ActionCompletion::NOT_OBSERVED);
+    const auto* native = result.native.get<FakeEvidence>();
+    CHECK(native && native->command.replyValid);
+    if (rejectCommand) {
+        CHECK(result.execution == M::ActionExecution::REJECTED && result.outcome == M::ActionOutcome::PROTOCOL_REJECTED);
+        CHECK(native->command.abortValid && native->command.abortCode == 0x06000030);
+        CHECK(w.transport.sentCount == 1);
+    } else {
+        CHECK(result.execution == M::ActionExecution::ACKNOWLEDGED && result.outcome == M::ActionOutcome::SERVICE_TIMEOUT);
+        CHECK(native->command.protocolAcknowledged && !native->observation.protocolAcknowledged);
+        CHECK(native->observation.outcome == C::SdoOutcome::TIMEOUT);
+    }
+    // Neither a refused capability nor additional service turns can replace a terminal or replay it.
+    const auto saved = result;
+    profile.homeAvailable = false;
+    CHECK(axis.prepareModeSelect(M::AxisMode::HOMING, 150, w.now).code == M::Err::UNSUPPORTED);
+    for (unsigned i = 0; i < 5; ++i) {
+        w.tick();
+        axis.service(w.now);
+    }
+    CHECK(axis.inspect(Op::ENABLE, result) && result.operationId == saved.operationId &&
+          result.state == saved.state && result.execution == saved.execution &&
+          result.outcome == saved.outcome && result.completion == saved.completion);
+    CHECK(w.transport.sentCount == (rejectCommand ? 1u : 3u));
+    if (!rejectCommand)
+        CHECK(OwnerRig::isTimeoutAbort(w.transport.sent[2], 0x601, 0x2e01, 0x10));
+}
+
+void independentStops(bool activeMove) {
     if (C::SdoClient::CHANNELS < 2)
         return;
     Wire w;
@@ -432,41 +524,76 @@ void independentStops() {
     M::AxisSession axis1(lichuan);
     FakeProfile fake(w, 2, AxisContrast::epos);
     M::AxisSession axis2(fake);
-    CHECK(axis1.prepareStop(M::AxisStopKind::QUICK_STOP, 500, w.now));
-    CHECK(axis2.prepareStop(M::AxisStopKind::HALT, 400, w.now));
+    const Op secondOperation = activeMove ? Op::MOVE_ABSOLUTE : Op::HALT;
+    const uint8_t selector = activeMove ? 0x20 : 0x71;
     w.holdObservation = true;
     M::AxisOperationResult first, second;
+    if (activeMove) {
+        CHECK(axis2.prepareMoveAbsolute(move(fake.coordinates), 400, w.now));
+        for (unsigned i = 0; i < 8; ++i) {
+            w.tick();
+            axis2.service(w.now);
+        }
+        CHECK(w.hasHeldReply);
+        CHECK(axis2.inspect(secondOperation, second) && second.state == M::ActionState::ACTIVE);
+        CHECK(second.execution == M::ActionExecution::ACKNOWLEDGED);
+    } else {
+        CHECK(axis2.prepareStop(M::AxisStopKind::HALT, 400, w.now));
+    }
+    CHECK(axis1.prepareStop(M::AxisStopKind::QUICK_STOP, 500, w.now));
     for (unsigned i = 0; i < 12; ++i) {
         w.tick();
         axis1.service(w.now);
         axis2.service(w.now);
     }
     CHECK(w.transport.sentCount == 3);
-    const auto& a = w.transport.sent[w.transport.sent[0].id == 0x601 ? 0 : 1];
-    const auto& b = w.transport.sent[w.transport.sent[0].id == 0x602 ? 0 : 1];
+    unsigned stopFrame = 0;
+    for (unsigned i = 0; i < 3; ++i)
+        if (w.transport.sent[i].id == 0x601)
+            stopFrame = i;
+    const auto& a = w.transport.sent[stopFrame];
+    const auto& b = w.transport.sent[stopFrame == 0 ? 1 : 0];
     CHECK(OwnerRig::sdoFrame(a, 0x601, 0x2b, 0x6040, 0) && a.data[4] == 0x0b && !a.data[5]);
-    CHECK(OwnerRig::sdoFrame(b, 0x602, 0x23, 0x2e00, 0x71) && b.data[4] == 0x12 && b.data[5] == 0xd0);
+    CHECK(OwnerRig::sdoFrame(b, 0x602, 0x23, 0x2e00, selector));
+    CHECK(b.data[4] == (activeMove ? 0x00 : 0x12) && b.data[5] == (activeMove ? 0x08 : 0xd0));
     CHECK(axis1.inspect(Op::QUICK_STOP, first));
     CHECK(first.execution == M::ActionExecution::UNKNOWN && first.completion == M::ActionCompletion::NOT_OBSERVED);
     CHECK(first.outcome == M::ActionOutcome::STOP_SENT_UNCONFIRMED);
-    CHECK(axis2.inspect(Op::HALT, second) && second.state == M::ActionState::ACTIVE);
+    CHECK(axis2.inspect(secondOperation, second) && second.state == M::ActionState::ACTIVE);
     CHECK(second.execution == M::ActionExecution::ACKNOWLEDGED && second.completion == M::ActionCompletion::NOT_OBSERVED);
     CHECK(w.hasHeldReply);
     w.holdObservation = false;
     w.tick();
     axis1.service(w.now);
     axis2.service(w.now);
-    CHECK(axis2.inspect(Op::HALT, second) && second.state == M::ActionState::SUCCEEDED);
+    CHECK(axis2.inspect(secondOperation, second) && second.state == M::ActionState::SUCCEEDED);
     const auto* acknowledged = second.native.get<FakeEvidence>();
     CHECK(acknowledged && acknowledged->command.transfer.channel.binding.logicalAxisId == 102);
     CHECK(second.completion == M::ActionCompletion::OBSERVED && second.outcome == M::ActionOutcome::OBSERVED);
     CHECK(axis1.inspect(Op::QUICK_STOP, first) && first.outcome == M::ActionOutcome::STOP_SENT_UNCONFIRMED);
     CHECK(w.transport.sentCount == 3);
+    if (activeMove) {
+        // A subsequent stop on the second profile neither replays nor retires node 1's stop.
+        CHECK(axis2.prepareStop(M::AxisStopKind::HALT, 400, w.now));
+        for (unsigned i = 0; i < 8; ++i) {
+            w.tick();
+            axis1.service(w.now);
+            axis2.service(w.now);
+        }
+        CHECK(axis2.inspect(Op::HALT, second) && second.state == M::ActionState::SUCCEEDED);
+        CHECK(axis1.inspect(Op::QUICK_STOP, first) && first.outcome == M::ActionOutcome::STOP_SENT_UNCONFIRMED);
+        CHECK(w.transport.sentCount == 5);
+        CHECK(OwnerRig::sdoFrame(w.transport.sent[3], 0x602, 0x23, 0x2e00, 0x71));
+        CHECK(OwnerRig::sdoFrame(w.transport.sent[4], 0x602, 0x40, 0x2e01, 0x71));
+    }
 }
 } // namespace
 
 int main() {
     everyOperation();
     contrastConfigurations();
-    independentStops();
+    terminalFailures(true);
+    terminalFailures(false);
+    independentStops(false);
+    independentStops(true);
 }

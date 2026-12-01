@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 #pragma once
-#include "../common/AxisSession.h"
+#include <LichuanAxisSession.h>
 
 namespace MotorControlCANExample {
 /** Fixed experiment policy, in microseconds; not a drive timing guarantee. */

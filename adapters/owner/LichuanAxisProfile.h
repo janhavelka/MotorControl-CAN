@@ -7,6 +7,24 @@
 #include <MotorControlCAN/AxisSession.h>
 
 namespace MotorControlCANOwner {
+/** Signed physical quantity per native feedback unit. Its bounded factors keep
+ * every product with a signed 32-bit drive report exactly representable. */
+struct LichuanFeedbackFactor {
+    int32_t numerator = 0; ///< Signed nonzero scale numerator, including polarity.
+    uint32_t denominator = 0; ///< Positive exact denominator.
+};
+/** Application-qualified physical scales for this binding, configuration and drive boot.
+ * The retained measurement must establish both scales independently of command settings.
+ * Position is relative to the drive's reported zero. */
+struct LichuanFeedbackCalibration {
+    MotorControlCAN::Binding binding; ///< Exact logical axis, endpoint and configuration generations.
+    MotorControlCAN::Generation nodeGeneration = 0; ///< Node generation of the qualification.
+    uint32_t record = 0; ///< Nonzero identity of the application's qualification record.
+    uint64_t qualifiedUs = 0; ///< Earliest valid monotonic time, inclusive.
+    uint64_t expiresUs = 0; ///< Future exclusive cutoff for acquisition and publication.
+    LichuanFeedbackFactor motorTurnsPerPositionUnit; ///< Motor turns per signed 6064 unit.
+    LichuanFeedbackFactor motorTurnsPerSecondPerRateUnit; ///< Motor turns/second per signed 606C unit.
+};
 /** Selected Lichuan facts for the next preparation. A null required input refuses
  * that operation. The application can replace pointers between calls. The native
  * session keeps its documented axis, reference and settings borrows until terminal.
@@ -35,6 +53,7 @@ struct LichuanAxisInputs {
     const LichuanStopPolicy* stop = nullptr; ///< Native stop policy including fallback deadline.
     MotorControlCAN::LICHUAN_C::ReadContext* readStorage = nullptr; ///< Exclusive storage for common typed acquisitions.
     const MotorControlCAN::LICHUAN_C::ReadOptions* readOptions = nullptr; ///< Read queue and response budgets.
+    const LichuanFeedbackCalibration* feedbackCalibration = nullptr; ///< Required only for common feedback acquisition.
     uint64_t maximumReadAgeUs = 0; ///< Inclusive age cap for the earliest read field, in microseconds.
 };
 
@@ -47,23 +66,35 @@ struct LichuanAxisInputs {
  * A result borrows its native context until that slot is reused. For a typed
  * acquisition, ACKNOWLEDGED covers all selected uploads, REJECTED records a
  * checked abort and UNKNOWN covers a partial or possibly transmitted acquisition.
- * A stop withdraws further uploads while an admitted upload settles through the owner. */
+ * Feedback preparation copies the full calibration record and limits acquisition
+ * to the earlier of the requested deadline and the calibration expiry. Publication
+ * requires both the acquisition and calibration to remain current.
+ * A supported stop withdraws further ordinary work even when missing stop inputs
+ * prevent stop admission. An admitted upload settles through the owner. */
 class LichuanAxisProfile {
   public:
     /** @param native Open Lichuan session on the sole CAN owner, borrowed throughout.
      * @param inputs Application-selected facts, borrowed throughout. */
     LichuanAxisProfile(LichuanAxisSession& native, const LichuanAxisInputs& inputs) noexcept
         : native_(native), inputs_(inputs) {}
+    LichuanAxisProfile(LichuanAxisSession&, const LichuanAxisInputs&&) = delete; ///< Inputs must outlive the binding.
     LichuanAxisProfile(const LichuanAxisProfile&) = delete; ///< One service owner for pending read work.
     LichuanAxisProfile& operator=(const LichuanAxisProfile&) = delete; ///< Stationary borrowed storage.
     /** @return The statically linked Lichuan dispatch table. */
     static const MotorControlCAN::AxisProfileTable& table() noexcept;
+    /** Inspect the calibration used for one retained feedback read, including after
+     * expiry. This historical record does not establish current feedback validity.
+     * @param operationId Identity returned by inspecting READ_FEEDBACK.
+     * @return Borrowed record until the next accepted read or destruction, or null
+     * when the requested feedback operation is absent or has been replaced. */
+    const LichuanFeedbackCalibration* feedbackCalibration(uint32_t operationId) const noexcept;
 
   private:
     LichuanAxisSession& native_;
     const LichuanAxisInputs& inputs_;
     MotorControlCAN::LICHUAN_C::ReadContext* read_ = nullptr;
     uint64_t readAgeUs_ = 0;
+    LichuanFeedbackCalibration readCalibration_;
     bool readPending_ = false;
     bool withdrawRead_ = false;
     uint32_t stopIds_[2] = {};

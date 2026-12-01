@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "CommunicationBench.h"
-#include "AxisSession.h"
+#include <LichuanAxisSession.h>
 #include <cstdio>
 #include <cstring>
 #include <new>

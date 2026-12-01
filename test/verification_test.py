@@ -68,6 +68,16 @@ class VerificationTests(unittest.TestCase):
                 summary = json.loads((runner.directory / "summary.json").read_text(encoding="utf-8"))
                 self.assertEqual(summary["omitted_gates"], expected)
 
+    def test_expected_error_requires_diagnostic_and_failed_exit(self):
+        command = [sys.executable, "-c", "import sys; print('wrong core version'); sys.exit(2)"]
+        self.runner.run("wrong_version", command, expected_error="wrong core version")
+        self.assertEqual(self.last()["returncode"], 2)
+        with self.assertRaises(verify.VerificationFailure):
+            self.runner.run("wrong_diagnostic", command, expected_error="capacity mismatch")
+        with self.assertRaises(verify.VerificationFailure):
+            self.runner.run("unexpected_success", [sys.executable, "-c", "print('wrong core version')"],
+                            expected_error="wrong core version")
+
     def test_timeout_retains_failure_and_command(self):
         with self.assertRaises(verify.VerificationFailure):
             self.runner.run("timeout", [sys.executable, "-c", "import time; time.sleep(10)"], timeout=0.1)

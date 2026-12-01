@@ -235,88 +235,16 @@ def check_package(args, work, summary):
     bus = check_bus(run, base, work, relocated, version, strict, check_archive_links)
     # Copy only application front ends. Every library comes from a relocated install.
     probe = work / "native probe consumer"
-    copied = {
-        "common": ("examples/common", ["AxisSession.h", "ProbeApp.h", "ProbeApp.cpp", "ProbeAppLocal.cpp", "ProbeConsole.h", "ProbeConsole.cpp", "ProbeSync.h", "ProbeSync.cpp", "GroupStop.h", "GroupStop.cpp", "WiredStopOutput.h", "WiredStopOutput.cpp", "ProbeConsoleMotion.cpp", "ProbeConsoleRecords.cpp", "RecordStore.h", "RecordStore.cpp", "ProbeConsoleText.h", "ProbeMotion.h", "ProbeMotion.cpp", "SelectedAxis.h", "MotionIntent.h", "MotionIntent.cpp", "ProbeDevice.h", "ProbeDevice.cpp", "ProbeSettings.h", "ProbeSettings.cpp", "ProbeCommissioning.h", "ProbeCommissioning.cpp", "ProbePlatform.h", "ProbePlatform.cpp",
-                    "DeviceEvidence.h", "DeviceEvidence.cpp", "DiscoveryScan.h", "DiscoveryScan.cpp",
-                    "ConfigurationRestore.h", "ConfigurationRestore.cpp"]),
-        "native": ("examples/native_probe", ["FakeTransport.h", "FakeTransport.cpp", "main.cpp"]),
-        "evidence": ("examples/device_evidence", ["main.cpp"]),
-        "discovery": ("examples/discovery_preview", ["main.cpp"]),
-        "units": ("examples/units_preview", ["main.cpp"]),
-        "position": ("examples/position_preview", ["main.cpp"]),
-        "angle": ("examples/angle_preview", ["main.cpp"]),
-        "velocity": ("examples/velocity_preview", ["main.cpp"]),
-        "reads": ("examples/reads_preview", ["main.cpp"]),
-        "pdo": ("examples/pdo_configuration_preview", ["main.cpp"]),
-        "action": ("examples/action_preview", ["main.cpp"]),
-    }
-    for destination, (relative, names) in copied.items():
-        (probe / destination).mkdir(parents=True)
-        for name in names:
-            shutil.copyfile(ROOT / relative / name, probe / destination / name)
-    (probe / "CMakeLists.txt").write_text('''cmake_minimum_required(VERSION 3.19)
-project(IsolatedProbe LANGUAGES CXX)
-find_package(MotorControlCAN CONFIG REQUIRED)
-find_package(MotorControlCANBus CONFIG REQUIRED COMPONENTS CanBusOwner)
-add_library(app STATIC common/ProbeApp.cpp common/ProbeAppLocal.cpp common/ProbeConsole.cpp common/ProbeSync.cpp common/GroupStop.cpp common/WiredStopOutput.cpp common/ProbeConsoleMotion.cpp common/ProbeConsoleRecords.cpp common/RecordStore.cpp common/ProbeMotion.cpp common/MotionIntent.cpp common/ProbeDevice.cpp common/ProbeSettings.cpp common/ProbeCommissioning.cpp common/ProbePlatform.cpp common/DeviceEvidence.cpp common/DiscoveryScan.cpp common/ConfigurationRestore.cpp)
-target_include_directories(app PUBLIC common)
-target_link_libraries(app PUBLIC MotorControlCAN::CanBusOwner)
-add_executable(native_probe native/main.cpp native/FakeTransport.cpp)
-target_link_libraries(native_probe PRIVATE app)
-add_executable(device_evidence evidence/main.cpp native/FakeTransport.cpp)
-target_include_directories(device_evidence PRIVATE native)
-target_link_libraries(device_evidence PRIVATE app)
-add_executable(discovery_preview discovery/main.cpp native/FakeTransport.cpp)
-target_include_directories(discovery_preview PRIVATE native)
-target_link_libraries(discovery_preview PRIVATE app)
-add_executable(units_preview units/main.cpp)
-target_link_libraries(units_preview PRIVATE MotorControlCAN::MotorControlCAN)
-add_executable(position_preview position/main.cpp)
-target_link_libraries(position_preview PRIVATE MotorControlCAN::MotorControlCAN)
-add_executable(angle_preview angle/main.cpp)
-target_link_libraries(angle_preview PRIVATE MotorControlCAN::MotorControlCAN)
-add_executable(velocity_preview velocity/main.cpp)
-target_link_libraries(velocity_preview PRIVATE MotorControlCAN::MotorControlCAN)
-add_executable(reads_preview reads/main.cpp)
-target_link_libraries(reads_preview PRIVATE MotorControlCAN::MotorControlCAN)
-add_executable(pdo_configuration_preview pdo/main.cpp)
-target_link_libraries(pdo_configuration_preview PRIVATE MotorControlCAN::MotorControlCAN)
-add_executable(action_preview action/main.cpp)
-target_link_libraries(action_preview PRIVATE app)
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/app_header.cpp" "#include <ProbeApp.h>\\n")
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/console_header.cpp" "#include <ProbeConsole.h>\\n")
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/motion_header.cpp" "#include <ProbeMotion.h>\\n")
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/intent_header.cpp" "#include <MotionIntent.h>\\n")
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/platform_header.cpp" "#include <ProbePlatform.h>\\n")
-add_library(probe_headers OBJECT "${CMAKE_CURRENT_BINARY_DIR}/app_header.cpp"
-    "${CMAKE_CURRENT_BINARY_DIR}/platform_header.cpp" "${CMAKE_CURRENT_BINARY_DIR}/console_header.cpp"
-    "${CMAKE_CURRENT_BINARY_DIR}/motion_header.cpp" "${CMAKE_CURRENT_BINARY_DIR}/intent_header.cpp")
-target_link_libraries(probe_headers PRIVATE app)
-foreach(target app native_probe device_evidence discovery_preview units_preview position_preview angle_preview velocity_preview reads_preview
-        pdo_configuration_preview action_preview probe_headers)
-    set_target_properties(${target} PROPERTIES CXX_STANDARD 11 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS OFF)
-    if(MSVC)
-        target_compile_options(${target} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W4;/WX>)
-    else()
-        target_compile_options(${target} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Wpedantic;-Werror;-pedantic-errors>)
-    endif()
-endforeach()
-enable_testing()
-add_test(NAME native_probe COMMAND native_probe --fake)
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/console.txt" "@1 version\n@2 axis config set command 1\n@3 prepare absolute 9007199254740993 steps native\n")
-add_test(NAME native_console COMMAND native_probe --console-fake "${CMAKE_CURRENT_BINARY_DIR}/console.txt")
-add_test(NAME device_evidence COMMAND device_evidence --fake-only)
-add_test(NAME discovery_preview COMMAND discovery_preview)
-add_test(NAME units_preview COMMAND units_preview)
-add_test(NAME position_preview COMMAND position_preview)
-add_test(NAME angle_preview COMMAND angle_preview)
-add_test(NAME velocity_preview COMMAND velocity_preview)
-add_test(NAME reads_preview COMMAND reads_preview)
-add_test(NAME pdo_configuration_preview COMMAND pdo_configuration_preview)
-add_test(NAME action_preview COMMAND action_preview)
-set_tests_properties(native_probe device_evidence discovery_preview units_preview position_preview angle_preview velocity_preview reads_preview
-    pdo_configuration_preview action_preview PROPERTIES TIMEOUT 10)
-''', encoding="utf-8")
+    for directory in ("common", "native_probe", "device_evidence", "discovery_preview", "units_preview",
+                      "position_preview", "angle_preview", "velocity_preview", "reads_preview",
+                      "pdo_configuration_preview", "action_preview", "driver_settings_preview",
+                      "io_settings_preview", "owner_preview"):
+        destination = probe / directory
+        destination.mkdir(parents=True)
+        for path in (ROOT / "examples" / directory).iterdir():
+            if path.name == "CMakeLists.txt" or path.suffix in (".h", ".cpp"):
+                shutil.copyfile(path, destination / path.name)
+    shutil.copyfile(ROOT / "test/installed_examples/CMakeLists.txt", probe / "CMakeLists.txt")
     probe_build = work / "native probe build"
     run(*base, "-S", str(probe), "-B", str(probe_build), "-DCMAKE_PREFIX_PATH=" + str(relocated) + ";" + str(bus))
     run(cmake, "--build", str(probe_build))

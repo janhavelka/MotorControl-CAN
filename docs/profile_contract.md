@@ -28,13 +28,14 @@ runtime plugin.
 | `prepareVelocity` | Exact signed rate and finite duration in microseconds | Native units, ramp, stop policy and observation |
 | `prepareHome` | Exact search and creep rates for the selected homing configuration | Method, direction, qualified switch wiring, offset, ramp, reference establishment |
 | `prepareStop` | Controlled halt or quick stop for the addressed axis | Eligible predecessors, escalation, fallback and uncertainty |
-| `prepareReadFeedback`, `getFeedback` | Checked actual position and velocity in the profile's reported feedback units | Acquisition, native scale, provenance and validity window |
+| `prepareReadFeedback`, `getFeedback` | Actual motor turns relative to the feedback zero and signed motor turns per second | Acquisition, native scale, provenance and validity window |
 
 `inspect(operation, result)` distinguishes local progress, execution and
 observed completion. `result.native.get<T>()` returns the typed retained record
 when the type matches. Copy required evidence before replacing its native
 slot. A stop has its own operation identity. A native stop can withdraw active
-motion even when the drive state subsequently refuses that stop.
+motion even when the drive state subsequently refuses that stop. The common stop deadline
+bounds the selected sequence. An explicitly configured Lichuan fallback can have its own later cutoff.
 
 Alarm clear, device counter zero, in-motion replacements, parameter records,
 tuning, PDO mapping, commissioning and persistence remain native. Each

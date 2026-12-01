@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 #pragma once
-#include "AxisSession.h"
+#include <LichuanAxisSession.h>
 #include "CanBusOwner.h"
 #include "ProbePlatform.h"
 #include <MotorControlCAN/Axis.h>

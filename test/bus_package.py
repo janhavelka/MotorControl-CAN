@@ -33,7 +33,7 @@ def unpack_bus(run, work, version, check_links):
     manifest = ROOT / "experiments/canopen_service_fit/UPSTREAM.json"
     pin = json.loads(manifest.read_bytes())
     expected = set("""CMakeLists.txt MotorControlCANBusConfig.cmake.in install.cmake library.json
-        LICENSE README.md NOTICE UPSTREAM.json idf.cmake Kconfig""".split())
+        LICENSE README.md NOTICE UPSTREAM.json idf.cmake pio_version.py Kconfig""".split())
     for directory, files in ADAPTER_FILES.items():
         expected.update(f"{directory}/{name}" for name in files)
     expected.update("stack/" + entry["upstream_path"] for entry in pin["files"])
@@ -130,6 +130,7 @@ def check_bus(run, base, work, core, version, strict, check_links):
     incomplete = work / "twai alone"
     run(cmake, "--install", str(build), "--component", "Twai", "--prefix", str(incomplete))
     configure("missing twai dependencies", "Twai", "-DBUS_PREFIX=" + str(incomplete), success=False)
+    configure("empty bus package", "", "-DBUS_PREFIX=" + str(incomplete), success=False)
     for index, component in enumerate(COMPONENTS):
         run(cmake, "--install", str(build), "--component", component)
         check_install(prefix, source, component, strict == "/WX")

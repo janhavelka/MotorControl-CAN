@@ -8,6 +8,7 @@
   "dependencies": {"MotorControl-CAN": "0.1.0"},
   "headers": ["CanBusOwner.h", "LichuanAxisProfile.h", "IdfTwaiDriver.h"],
   "build": {
+    "extraScript": "pio_version.py",
     "srcDir": ".",
     "includeDir": "owner",
     "flags": ["-Icanopennode", "-Iowner", "-Itwai", "-Istack"],

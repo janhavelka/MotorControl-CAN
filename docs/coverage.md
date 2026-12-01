@@ -413,3 +413,5 @@ Every row is host-tested; none has a hardware result. The
 H04 and T04 keep their open physical obligations.
 
 The [optional bus package](../packaging/bus/README.md) exposes the CANopen services, owner, Lichuan axis binding and TWAI outside the examples. Its package tests cover installation and linking. Drive and firmware qualification use the existing operation evidence.
+
+The common feedback tests cover independent position and rate calibration, stale or mismatched evidence and preservation of the original measurements. Contrast fixtures exercise absolute, relative, wrapped and finite-velocity requests with independent position and speed scales.

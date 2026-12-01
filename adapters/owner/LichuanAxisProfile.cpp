@@ -12,6 +12,28 @@ M::Status missing(const char* why) {
 }
 uint8_t mask(L::StateBlock block) { return uint8_t(1u << static_cast<unsigned>(block)); }
 bool isStop(Op op) { return op == Op::HALT || op == Op::QUICK_STOP; }
+M::Status noFeedbackScale() {
+    return {M::Err::UNSUPPORTED, static_cast<int32_t>(M::UnitError::MISSING_SCALE),
+            "physical feedback requires qualified position and rate scales"};
+}
+M::Status checkCalibration(const LichuanFeedbackCalibration& calibration, const L::ReadTarget& target,
+                           uint64_t now) {
+    if (!calibration.record || !calibration.motorTurnsPerPositionUnit.numerator ||
+        !calibration.motorTurnsPerPositionUnit.denominator || !calibration.motorTurnsPerSecondPerRateUnit.numerator ||
+        !calibration.motorTurnsPerSecondPerRateUnit.denominator)
+        return noFeedbackScale();
+    if (!M::sameBinding(calibration.binding, target.channel.binding) ||
+        calibration.nodeGeneration != target.nodeGeneration)
+        return {M::Err::INVALID_CONFIG, static_cast<int32_t>(M::ReadError::TARGET),
+                "feedback calibration is for a different binding or node generation"};
+    if (now < calibration.qualifiedUs || now >= calibration.expiresUs)
+        return {M::Err::INVALID_CONFIG, static_cast<int32_t>(M::ReadError::TIME),
+                "feedback calibration is outside its qualification interval"};
+    return M::Ok();
+}
+M::Status scaleFeedback(int32_t raw, LichuanFeedbackFactor scale, M::Rational& output) {
+    return M::reduceRational(M::Rational(int64_t(raw) * scale.numerator, scale.denominator), output);
+}
 uint8_t modeByte(Op op) {
     const L::ObservedMode mode = op == Op::SELECT_POSITION ? L::ObservedMode::PROFILE_POSITION
                                  : op == Op::SELECT_VELOCITY ? L::ObservedMode::PROFILE_VELOCITY
@@ -41,13 +63,16 @@ M::Status supports(const LichuanAxisInputs& in, Op op) {
         if (!in.home)
             return {M::Err::UNSUPPORTED, static_cast<int32_t>(M::HomeError::CAPABILITY), "homing gate closed"};
         break;
+    case Op::READ_FEEDBACK:
+        if (!in.feedbackCalibration)
+            return noFeedbackScale();
+        break;
     case Op::RELEASE:
     case Op::SELECT_POSITION:
     case Op::SELECT_VELOCITY:
     case Op::SELECT_HOMING:
     case Op::HALT:
     case Op::QUICK_STOP:
-    case Op::READ_FEEDBACK:
     case Op::READ_MODE:
         break;
     default:
@@ -94,12 +119,22 @@ const M::AxisProfileTable& LichuanAxisProfile::table() noexcept {
             return static_cast<const LichuanAxisProfile*>(p)->inspect(op, out);
         },
         [](const void* p, M::AxisFeedback& out) {
+            const auto& profile = *static_cast<const LichuanAxisProfile*>(p);
             L::StateObservation observation;
-            const M::Status status = static_cast<const LichuanAxisProfile*>(p)->block(L::StateBlock::FEEDBACK, observation);
-            if (status) {
-                out.actualPosition = M::Rational(observation.actualPosition);
-                out.actualVelocity = M::Rational(observation.actualVelocity);
-            }
+            M::Status status = profile.block(L::StateBlock::FEEDBACK, observation);
+            if (!status)
+                return status;
+            if (profile.native_.currentTimeUs() >= profile.readCalibration_.expiresUs)
+                return M::Status(M::Err::INVALID_CONFIG, static_cast<int32_t>(M::ReadError::TIME),
+                                 "feedback calibration expired");
+            M::AxisFeedback feedback;
+            status = scaleFeedback(observation.actualPosition, profile.readCalibration_.motorTurnsPerPositionUnit,
+                                   feedback.actualPosition);
+            if (status)
+                status = scaleFeedback(observation.actualVelocity, profile.readCalibration_.motorTurnsPerSecondPerRateUnit,
+                                       feedback.actualVelocity);
+            if (status)
+                out = feedback;
             return status;
         },
         [](const void* p, M::AxisMode& out) {
@@ -126,20 +161,22 @@ M::Status LichuanAxisProfile::prepare(const M::AxisInvocation& call) noexcept {
         return missing("axis read in progress");
     if (op == Op::READ_MODE || op == Op::READ_FEEDBACK)
         return startRead(call);
-    if (!in.state)
-        return missing("Lichuan state report required");
     if (isStop(op)) {
-        if (!in.stop)
-            return missing("explicit stop policy required");
+        withdrawRead_ = true;
+        if (!in.state || !in.stop) {
+            native_.withdrawForStop(now);
+            return missing("Lichuan state report and explicit stop policy required");
+        }
         LichuanStopPolicy policy = *in.stop;
         policy.deadlineUs = deadline;
         const L::StopKind kind = op == Op::HALT ? L::StopKind::HALT : L::StopKind::QUICK_STOP;
         if (native_.requestStop(kind, *in.state, policy, now) == LichuanStopPath::NONE)
             return missing("native stop refused; inspect interrupted operation");
         stopIds_[static_cast<unsigned>(kind)] = native_.stopRequestOperation();
-        withdrawRead_ = true;
         return M::Ok();
     }
+    if (!in.state)
+        return missing("Lichuan state report required");
     if (!in.identity)
         return missing("Lichuan identity observation required");
     switch (op) {
@@ -202,19 +239,33 @@ M::Status LichuanAxisProfile::startRead(const M::AxisInvocation& call) noexcept 
         !native_.currentReadTarget(target))
         return missing("read requires storage, current reservation, budgets and age limit");
     const L::StateBlock selected = call.operation == Op::READ_FEEDBACK ? L::StateBlock::FEEDBACK : L::StateBlock::STATUS;
+    uint64_t deadline = call.deadlineUs;
+    const LichuanFeedbackCalibration* calibration = nullptr;
+    if (selected == L::StateBlock::FEEDBACK) {
+        calibration = inputs_.feedbackCalibration;
+        if (!calibration)
+            return noFeedbackScale();
+        const M::Status qualified = checkCalibration(*calibration, target, call.nowUs);
+        if (!qualified)
+            return qualified;
+        if (calibration->expiresUs < deadline)
+            deadline = calibration->expiresUs;
+    }
     const uint32_t next = native_.nextOperation();
     // Copy the policy before validation. The caller may have selected the previous read's options.
     const L::ReadOptions options = *inputs_.readOptions;
     const M::Status status = L::validateRead(L::ReadKind::STATE, target, next, call.nowUs,
-                                              call.deadlineUs, options, mask(selected));
+                                              deadline, options, mask(selected));
     if (!status)
         return status;
-    if (native_.beginOperation(call.deadlineUs, call.nowUs) != next)
+    if (native_.beginOperation(deadline, call.nowUs) != next)
         return missing("owner refused read reservation");
     const M::Status prepared = L::prepareState(*inputs_.readStorage, target, next, call.nowUs,
-                                               call.deadlineUs, options, mask(selected));
+                                               deadline, options, mask(selected));
     if (prepared) {
         read_ = inputs_.readStorage;
+        if (calibration)
+            readCalibration_ = *calibration;
         readAgeUs_ = inputs_.maximumReadAgeUs;
         readPending_ = withdrawRead_ = false;
     }
@@ -258,6 +309,11 @@ void LichuanAxisProfile::service(uint64_t now) noexcept {
         readPending_ = true;
     else if (admitted != BusAdmission::RESULTS_FULL)
         L::advanceRead(*read_, M::ReadOutcome::INVALIDATED, now);
+}
+
+const LichuanFeedbackCalibration* LichuanAxisProfile::feedbackCalibration(uint32_t operationId) const noexcept {
+    return read_ && read_->operation == operationId && read_->blockMask == mask(L::StateBlock::FEEDBACK)
+               ? &readCalibration_ : nullptr;
 }
 
 M::Status LichuanAxisProfile::block(L::StateBlock selected, L::StateObservation& observation) const noexcept {
