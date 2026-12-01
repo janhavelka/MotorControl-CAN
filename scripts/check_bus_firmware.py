@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Link a standalone S3 application against the two exported source packages."""
+
+import argparse
+import os
+from pathlib import Path
+import re
+import shutil
+import sys
+import tempfile
+import zipfile
+
+from check_firmware import (
+    check_compiler, check_description, check_inputs, check_sdkconfig, compiled_inputs,
+    idf_build, sdk_environment, sdk_roots, sdkconfig_values,
+)
+from verify import ROOT, Runner, VerificationFailure
+
+
+def install(runner, project, target):
+    """Populate the external project from its independent fixture and the two ZIPs."""
+    shutil.copytree(ROOT / "test/bus_firmware_consumer", project)
+    packages = project / ("lib" if target == "arduino" else "components")
+    locations = []
+    for component, name in (("core", "MotorControlCAN"), ("bus", "MotorControlCANBus")):
+        archive = runner.directory / (name + ".zip")
+        command = [sys.executable, ROOT / "scripts/export_package.py", archive]
+        if component == "bus":
+            command.extend(["--component", "bus"])
+        runner.run("export_" + component, command)
+        location = packages / name
+        with zipfile.ZipFile(archive) as package:
+            package.extractall(location)
+        locations.append(location)
+    return locations
+
+
+def pio_build(args, runner, project, env):
+    version = runner.run("platformio_version", [args.pio, "--version"])
+    if "6.1.19" not in version:
+        raise VerificationFailure("Firmware requires PlatformIO 6.1.19")
+    cmd = [args.pio, "run", "-e", "packed"]
+    env["PLATFORMIO_BUILD_DIR"] = str(project / ".pio/build")
+    env["PLATFORMIO_LIBDEPS_DIR"] = str(project / ".pio/libdeps")
+    output_log = runner.run("arduino", cmd, cwd=project, timeout=600, env=env)
+    for framework in ("framework-arduinoespressif32 @ 3.3.11",
+                      "framework-arduinoespressif32-libs @ 5.5.5+sha.b774170ff46"):
+        if framework not in output_log:
+            raise VerificationFailure("Missing pinned " + framework)
+    runner.run("arduino_inputs", [*cmd, "-t", "compiledb"], cwd=project, timeout=180, env=env)
+    output = project / ".pio/build/packed"
+    for name in ("firmware.bin", "firmware.elf"):
+        shutil.copy2(output / name, runner.directory / name)
+    database = project / "compile_commands.json"
+    shutil.copy2(database, runner.directory / database.name)
+    rows = compiled_inputs(database)
+    if not any(path.as_posix().endswith("/cores/esp32/main.cpp") for path, _ in rows):
+        raise VerificationFailure("Arduino core entry missing")
+    return database
+
+
+def verify_inputs(database, project, core, bus, build, env):
+    expected = [project / "src/consumer.cpp", *(core / "src").rglob("*.cpp")]
+    adapters = [p for part in ("canopennode", "owner", "twai") for p in (bus / part).glob("*.cpp")]
+    engine = [bus / "stack/301" / (name + ".c") for name in
+              ("CO_SDOclient", "CO_NMT_Heartbeat", "CO_ODinterface", "CO_fifo")]
+    for path in (bus / "owner/CanBusOwner.cpp", bus / "owner/LichuanAxisProfile.cpp",
+                 bus / "twai/IdfTwaiDriver.cpp", core / "src/AxisSession.cpp"):
+        if not path.is_file():
+            raise VerificationFailure("Missing packaged implementation " + str(path))
+    expected.extend(adapters + engine)
+    count = check_inputs(database, expected, forbidden=[ROOT], owned=project,
+                         outside=[build], sdk=sdk_roots(env))
+    check_compiler(database, "esp32s3")
+    required = sdkconfig_values(project / "sdkconfig.defaults")
+    capacity_rows = set(adapters + engine + [project / "src/consumer.cpp"])
+    project_rows = set(expected)
+    for path, row in compiled_inputs(database):
+        if path not in project_rows:
+            continue
+        cmd = row.get("command") or " ".join(row["arguments"])
+        paths = cmd.replace("\\", "/").lower()
+        for sdk in sdk_roots(env):
+            if ROOT in sdk.parents:
+                pattern = re.escape(sdk.as_posix().lower()) + r"""(?=/|=|\s|["']|$)"""
+                paths = re.sub(pattern, "<sdk>", paths)
+        if ROOT.as_posix().lower() + "/" in paths:
+            raise VerificationFailure("Compiler received checkout path for " + str(path))
+        if path not in capacity_rows:
+            continue
+        for key, value in required.items():
+            name = key[len("CONFIG_"):]
+            if re.findall(r"-D" + name + r"=(\d+)\b", cmd) != [value]:
+                raise VerificationFailure("Mismatched or missing {} for {}".format(name, path))
+    return count
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--target", required=True, choices=("arduino", "idf"))
+    parser.add_argument("--build-dir", type=Path, default=ROOT / ".build/firmware-bus")
+    parser.add_argument("--pio", default="pio")
+    parser.add_argument("--idf-path", type=Path, default=os.environ.get("IDF_PATH"))
+    parser.add_argument("--idf-python", type=Path, default=Path(sys.executable))
+    parser.add_argument("--temporary-root", type=Path, help="Short build location outside the checkout")
+    args = parser.parse_args()
+    runner = Runner(args.build_dir, "bus-firmware-" + args.target)
+    try:
+        with tempfile.TemporaryDirectory(prefix="mcb-", dir=args.temporary_root) as folder:
+            project = Path(folder).resolve() / "app"
+            if ROOT in project.parents:
+                raise VerificationFailure("Package consumer must be outside the checkout")
+            core, bus = install(runner, project, args.target)
+            if args.target == "idf":
+                command, env = sdk_environment(args, runner, manifests=("twai_sources.json",))
+                build = project / "build"
+                idf_build(runner, command, env, "idf", project, build)
+                check_description(build, "esp32s3")
+                check_sdkconfig(build / "sdkconfig", sdkconfig_values(project / "sdkconfig.defaults"))
+                database = build / "compile_commands.json"
+            else:
+                env = os.environ.copy()
+                database = pio_build(args, runner, project, env)
+                build = project / ".pio/build"
+            runner.summary["compile_entries"] = verify_inputs(database, project, core, bus, build, env)
+        runner.summary["status"] = "passed"
+    except (VerificationFailure, OSError, ValueError, KeyError, zipfile.BadZipFile) as error:
+        runner.summary.update(status=getattr(error, "status", "failed"), error=str(error))
+        print(str(error), file=sys.stderr)
+    finally:
+        runner.save()
+    return 0 if runner.summary["status"] == "passed" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

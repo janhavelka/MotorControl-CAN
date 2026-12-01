@@ -411,3 +411,5 @@ profile or common motion API is added merely to represent a group.
 Every row is host-tested; none has a hardware result. The
 [prompt 55 bench section](hardware_bench.md) lists the pending trials. Backlog D14,
 H04 and T04 keep their open physical obligations.
+
+The [optional bus package](../packaging/bus/README.md) exposes the CANopen services, owner, Lichuan axis binding and TWAI outside the examples. Its package tests cover installation and linking. Drive and firmware qualification use the existing operation evidence.

@@ -272,7 +272,7 @@ class DriftTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "compile_commands.json"
             for target, opt in (("esp32s2", "-Os"), ("esp32s3", "-Og")):
-                rows = [{"file": "C:/repo/" + source,
+                rows = [{"file": "C:/build/published/" + checker.package_member(source).as_posix(),
                          "command": "gcc " + " ".join(checker.compile_flags(source, opt, []))}
                         for source in checker.DRIFT_SAMPLES]
                 database.write_text(json.dumps(rows), encoding="utf-8")

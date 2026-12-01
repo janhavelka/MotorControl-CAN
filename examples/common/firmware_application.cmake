@@ -1,0 +1,13 @@
+# The library components own all bus, core and third-party translation units.
+set(manifest "${can_root}/examples/common/firmware_sources.json")
+file(READ "${manifest}" source_manifest)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${manifest}")
+string(JSON count LENGTH "${source_manifest}" sources)
+math(EXPR last "${count} - 1")
+foreach(index RANGE 0 ${last})
+    string(JSON relative GET "${source_manifest}" sources ${index})
+    if(relative MATCHES "^examples/common/")
+        list(APPEND firmware_sources "${can_root}/${relative}")
+    endif()
+endforeach()
+set(firmware_include_dirs "${can_root}/examples/common")

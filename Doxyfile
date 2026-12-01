@@ -56,4 +56,4 @@ INPUT += examples/common/SelectedAxis.h
 INPUT += examples/fieldcore_consumer/MotorModule.h
 INPUT += examples/common/GroupStop.h examples/common/WiredStopOutput.h examples/common/StartupColdStorage.h docs/multi_axis.md
 
-INPUT += packaging/bus/README.md
+INPUT += packaging/bus/README.md adapters/canopennode/CO_driver_target.h adapters/owner/OwnerCounters.h

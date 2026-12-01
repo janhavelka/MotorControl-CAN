@@ -26,3 +26,4 @@ motorcontrolcan_capacity_definitions(${COMPONENT_LIB})
 set_target_properties(${COMPONENT_LIB} PROPERTIES
     CXX_STANDARD 11 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS OFF
     C_STANDARD 99 C_STANDARD_REQUIRED YES)
+target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra -Werror)

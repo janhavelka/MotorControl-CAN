@@ -78,7 +78,9 @@ jobs:
           python -m pip install platformio==6.1.19
           pio pkg install -e probe_cli_compile
       - name: Compile and inspect actual shared inputs
-        run: python scripts/check_firmware.py --target arduino --build-dir .build/firmware
+        run: |
+          python scripts/check_firmware.py --target arduino --build-dir .build/firmware
+          python scripts/check_bus_firmware.py --target arduino --build-dir .build/firmware-bus-arduino
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -88,6 +90,10 @@ jobs:
             .build/firmware/**/*.json
             .build/firmware/**/*.elf
             .build/firmware/**/*.bin
+            .build/firmware-bus-arduino/**/*.log
+            .build/firmware-bus-arduino/**/*.json
+            .build/firmware-bus-arduino/**/*.elf
+            .build/firmware-bus-arduino/**/*.bin
           include-hidden-files: true
           if-no-files-found: warn
   idf:
@@ -124,6 +130,7 @@ jobs:
           python scripts/check_firmware.py --target idf-s2-optak --build-dir .build/firmware-idf-s2-optak
           python scripts/check_firmware.py --target s2 --build-dir .build/firmware-s2
           python scripts/check_firmware.py --target component --build-dir .build/firmware-component
+          python scripts/check_bus_firmware.py --target idf --build-dir .build/firmware-bus-idf
           python scripts/check_firmware.py --target storage --build-dir .build/firmware-storage
       - name: Measure stack frames and call chains with the same compiler options
         shell: bash
@@ -153,6 +160,10 @@ jobs:
             .build/firmware-s2/**/*.json
             .build/firmware-s2/**/*.elf
             .build/firmware-s2/**/*.bin
+            .build/firmware-bus-idf/**/*.log
+            .build/firmware-bus-idf/**/*.json
+            .build/firmware-bus-idf/**/*.elf
+            .build/firmware-bus-idf/**/*.bin
             .build/firmware-component/**/*.log
             .build/firmware-component/**/*.json
             .build/firmware-component/**/*.elf

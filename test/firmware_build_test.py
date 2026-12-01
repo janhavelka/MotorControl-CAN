@@ -69,6 +69,34 @@ class FirmwareBuildTests(unittest.TestCase):
     def expected(self):
         return [self.root / path for path in SHARED_SOURCES]
 
+    def packed_inputs(self, files, build):
+        """Model what IDF/PIO actually compile from the unpacked source distributions."""
+        result = []
+        for path in files:
+            if self.root in path.parents:
+                member = checker.package_member(path.relative_to(self.root))
+                if member is not None:
+                    destination = build / "published" / member
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(path, destination)
+                    path = destination
+            result.append(path)
+        return result
+
+    def test_packaged_compiler_evidence_checks_content_and_rejects_checkout_substitution(self):
+        original = self.root / "adapters/owner/CanBusOwner.cpp"
+        build = self.database.parent
+        packed, = self.packed_inputs([original], build)
+        options = {"owned": self.root, "published": build / "published"}
+        self.write_database([{"file": str(packed)}])
+        self.assertEqual(checker.check_inputs(self.database, [original], **options), 1)
+        packed.write_text("// stale source", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "differs"):
+            checker.check_inputs(self.database, [original], **options)
+        self.write_database([{"file": str(original)}])
+        with self.assertRaisesRegex(ValueError, "omitted"):
+            checker.check_inputs(self.database, [original], **options)
+
     def test_minimum_shared_inventory_accepts_paths_with_spaces(self):
         self.assertEqual(checker.firmware_inventory(self.root), self.inventory)
 
@@ -295,7 +323,7 @@ class FirmwareBuildTests(unittest.TestCase):
             expected = (self.expected() + [core] + ([] if omit_main else [entry]) +
                         ([] if omit_raw else [raw]) + [self.root / item for item in extra])
             (build / "compile_commands.json").write_text(json.dumps(
-                [{"file": str(path), "command": compiler + " -c " + str(path)} for path in expected]),
+                [{"file": str(path), "command": compiler + " -c " + str(path)} for path in self.packed_inputs(expected, build)]),
                 encoding="utf-8")
             (build / "project_description.json").write_text(
                 json.dumps({"target": linked_target}), encoding="utf-8")
@@ -844,7 +872,7 @@ class FirmwareBuildTests(unittest.TestCase):
                 self.expected() + [self.root / "src/core.cpp", project / "main/main.cpp"] +
                 ([self.root / "examples/common/FirmwareSmoke.cpp"] if target == "idf-s2-optak" else []))
             (build / "compile_commands.json").write_text(json.dumps(
-                [{"file": str(path), "command": compiler + " -c " + str(path)} for path in files]),
+                [{"file": str(path), "command": compiler + " -c " + str(path)} for path in self.packed_inputs(files, build)]),
                 encoding="utf-8")
             (build / "project_description.json").write_text(json.dumps({"target": linked}), encoding="utf-8")
             (build / "sdkconfig").write_text(sdkconfig, encoding="utf-8")
@@ -1055,7 +1083,7 @@ class FirmwareBuildTests(unittest.TestCase):
                 output.mkdir(parents=True, exist_ok=True)
                 (output / "compile_commands.json").write_text(json.dumps(
                     [{"file": str(path), "command": "xtensa-esp32s3-elf-g++ -c " + str(path)}
-                     for path in compiled]), encoding="utf-8")
+                     for path in self.packed_inputs(compiled, output)]), encoding="utf-8")
                 (output / "firmware.elf").write_bytes(b"synthetic ELF")
                 (output / "firmware.bin").write_bytes(b"synthetic BIN")
             return "synthetic"

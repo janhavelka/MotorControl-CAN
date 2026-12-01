@@ -14,8 +14,8 @@ image for s2_flash.py and s2_console.py and is not part of all.
 
 Every gate checks its linked ELF/BIN, the target in project_description.json (SDK
 builds), the cross compiler of every compiled file, the reviewed resolved sdkconfig
-values (SDK builds) and the exact set of checkout files it compiled; SDK, toolchain
-and build-directory files are outside that set. The s2 gate leaves the bench
+values (SDK builds) and the exact project-owned compiler inputs. Example builds
+verify the packed library translations against the reviewed checkout bytes. The s2 gate leaves the bench
 project's own source list to its CMakeLists and requires only its entry and raw
 collector there.
 """
@@ -30,6 +30,7 @@ import shutil
 import sys
 import tempfile
 
+from stage_firmware_packages import package_member
 from verify import ROOT, Runner, VerificationFailure
 
 
@@ -101,7 +102,7 @@ def sdk_roots(env):
     return roots
 
 
-def check_inputs(database, expected, forbidden=(), owned=None, outside=(), sdk=()):
+def check_inputs(database, expected, forbidden=(), owned=None, outside=(), sdk=(), published=None):
     """Inspect actual compiler inputs, independently of build-list success messages.
 
     forbidden names files or directories that must not be compiled into this image,
@@ -116,6 +117,21 @@ def check_inputs(database, expected, forbidden=(), owned=None, outside=(), sdk=(
     rows = compiled_inputs(database)
     actual = {path for path, _ in rows}
     wanted = {Path(p).resolve() for p in expected}
+    if published is not None:
+        package_root = Path(published).resolve()
+        checkout = Path(owned).resolve()
+        for source in tuple(wanted):
+            member = package_member(source.relative_to(checkout))
+            if member is None:
+                continue
+            packaged = package_root / member
+            wanted.remove(source)
+            wanted.add(packaged)
+            if packaged in actual and packaged.read_bytes() != source.read_bytes():
+                raise ValueError("Packaged firmware input differs from checkout: " + str(member))
+        extras = sorted(p for p in actual - wanted if package_root in p.parents)
+        if extras:
+            raise ValueError("Unexpected packaged compiler inputs: " + ", ".join(map(str, extras)))
     missing = wanted - actual
     if missing:
         raise ValueError("Actual build omitted required inputs: " + ", ".join(str(p) for p in sorted(missing)))
@@ -400,7 +416,7 @@ def arduino_build(runner, pio, name, expected):
     # Exact checkout inputs: the shared inventory, the core and the thin Arduino entry.
     runner.summary[name.replace("-", "_") + "_compile_entries"] = check_inputs(
         database, list(expected) + [ROOT / ARDUINO_ENTRY], [ROOT / BENCH_PROJECT, ROOT / SMOKE_SOURCE],
-        owned=ROOT, outside=[pio_build], sdk=sdk_roots(env))
+        owned=ROOT, outside=[pio_build], sdk=sdk_roots(env), published=output / "published")
     check_compiler(database, target)
     if not any(path.as_posix().endswith("cores/esp32/main.cpp") for path, _ in compiled_inputs(database)):
         raise VerificationFailure(name + " did not compile the Arduino core entry")
@@ -428,7 +444,7 @@ def shared_idf_build(runner, command, env, name, temporary_root, expected):
         runner.summary[name.replace("-", "_") + "_compile_entries"] = check_inputs(
             database, expected + [project / "main/main.cpp"] + [ROOT / item for item in spec["extra"]],
             [ROOT / BENCH_PROJECT] + [ROOT / item for item in spec["forbidden"]], owned=ROOT,
-            outside=[build], sdk=sdk_roots(env))
+            outside=[build], sdk=sdk_roots(env), published=build / "published")
         check_compiler(database, spec["target"])
         check_sdkconfig(build / "sdkconfig", spec["sdkconfig"])
         runner.summary.setdefault("firmware_targets", {})[name] = check_description(build, spec["target"])
@@ -449,7 +465,7 @@ def storage_idf_build(runner, command, env, name, temporary_root, core):
         database = build / "compile_commands.json"
         runner.summary[name.replace("-", "_") + "_compile_entries"] = check_inputs(
             database, core + [project / "main/main.cpp"], [ROOT / BENCH_PROJECT, ROOT / SHARED_IDF],
-            owned=ROOT, outside=[build], sdk=sdk_roots(env))
+            owned=ROOT, outside=[build], sdk=sdk_roots(env), published=build / "published")
         check_compiler(database, spec["target"])
         required = storage_sdkconfig(spec["target"], spec["psram"])
         check_sdkconfig(build / "sdkconfig", required)
@@ -522,7 +538,8 @@ def main():
                 if name in SHARED_IDF_BUILDS:
                     shared_idf_build(runner, command, env, name, args.temporary_root, common + core)
                 elif name in STORAGE_IDF_BUILDS:
-                    storage_idf_build(runner, command, env, name, args.temporary_root, core)
+                    storage_idf_build(runner, command, env, name, args.temporary_root,
+                                      core + [path for path in common if package_member(path.relative_to(ROOT))])
             if "s2" in selected:
                 with tempfile.TemporaryDirectory(prefix="mccan-s2-", dir=args.temporary_root) as temporary:
                     build = Path(temporary) / "build"
@@ -532,7 +549,7 @@ def main():
                     # Exact outside the bench project, whose own source list it owns.
                     runner.summary["s2_compile_entries"] = check_inputs(
                         database, common + core + [project / "main/main.cpp", project / "RawEvidence.cpp"],
-                        owned=ROOT, outside=[build, project], sdk=sdk_roots(env))
+                        owned=ROOT, outside=[build, project], sdk=sdk_roots(env), published=build / "published")
                     check_compiler(database, "esp32s2")
                     check_sdkconfig(build / "sdkconfig", BENCH_SDKCONFIG)
                     runner.summary["s2_target"] = check_description(build, "esp32s2")

@@ -2,26 +2,21 @@
  * @brief Compile-time capacity set of the optional application adapters and examples.
  * SPDX-License-Identifier: MIT
  *
- * Not installed core: the portable core has no axis, node or channel capacity. These values size
- * caller-owned adapter and example objects (`SdoClient`, `CanBusOwner`, `TwaiAdapter`, `ProbeApp`,
- * `DiscoveryPlan`), which every application compiles from source. Nothing here allocates: the
- * application decides where those objects live (static internal RAM, a startup heap block or
- * PSRAM).
+ * These values size caller-owned bus and example objects, including `SdoClient`, `CanBusOwner`,
+ * `TwaiAdapter`, `ProbeApp` and `DiscoveryPlan`. The application chooses their storage.
+ * The portable core has no axis, node or channel capacity.
  *
- * One program uses one capacity set. Override a value only in the build of the whole application,
- * never on a single target or source file:
- * - CMake: cache variables of the same names (`adapters/canopennode/CMakeLists.txt`), applied as
- *   PUBLIC compile definitions of `MotorControlCAN::CanopenNode`, so the owner, the TWAI adapter,
- *   the examples and the tests inherit them;
- * - ESP-IDF: the integers in the application's `Kconfig.projbuild`
- *   (`adapters/canopennode/Kconfig.capacity`), applied to the application component that compiles
- *   the adapter sources;
- * - PlatformIO: `build_flags = -DMOTORCONTROLCAN_SDO_CHANNELS=8`, which reach every source of the
- *   environment.
+ * One program uses one capacity set.
+ * - CMake applies the chosen cache variables as PUBLIC compile definitions of the installed
+ *   `MotorControlCAN::CanopenNode` target. Consumers inherit the set used to build the library.
+ * - ESP-IDF reads the bus component's Kconfig values. The component applies its selected
+ *   values as PUBLIC compile definitions, which also size the application's objects.
+ * - PlatformIO applies environment-wide `build_flags` to both libraries and the application.
+ *   For eight channels add `-DMOTORCONTROLCAN_SDO_CHANNELS=8`.
  *
- * The defaults reproduce the two-channel layout of earlier releases byte for byte. Each limit is
- * checked here by `static_assert`. Translation units compiled with different values refuse to
- * link on GCC and Clang (CapacityLinkTag) instead of running with different object layouts.
+ * The defaults reproduce the earlier two-channel layout. Each limit is checked by `static_assert`.
+ * CapacityLinkTag checks for mixtures of native object layouts on GCC and Clang when the linker
+ * retains its reference.
  *
  * Optional macros, each derived from the channel count when left undefined:
  * - `MOTORCONTROLCAN_OWNER_REQUESTS`: shared ordinary owner request/result slots. Default
@@ -102,7 +97,7 @@ static_assert(int(AdapterCapacity::DISCOVERY_TARGETS) * 9 <= 255,
  * reference that names that unit's set, instead of running with two layouts of the same object.
  * This guards native builds that combine separately compiled static libraries. A linker that
  * discards unreferenced sections (`--gc-sections`, as ESP-IDF links) may drop the reference
- * unchecked; those builds compile every adapter source in one component with one set of values.
+ * unchecked. ESP-IDF's bus component exports its capacity definitions to dependent components.
  * @tparam Channels SDO channels. @tparam Requests Ordinary owner slots.
  * @tparam Producers Owner producers. @tparam PdoRoutes PDO routes.
  * @tparam DiscoveryTargets Targets of one discovery scan.

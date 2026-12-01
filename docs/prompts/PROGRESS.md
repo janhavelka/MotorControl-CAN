@@ -118,7 +118,7 @@ A prompt with an audit-confirmed defect in its owned scope is reopened and Parti
 | 62 | [Wired stop line and host-loss watchdog](62_stop_line.md) | Pending | 21, 42, 53; trials wait for the user's optocoupler wiring | - |
 | 63 | [Other CAN protocols on the same bus as CANopen](63_mixed_protocols.md) | Pending | 46, 55; Lichuan 29-bit behavior measured first | - |
 | 64 | [Common axis interface for several drive brands](64_common_axis_interface.md) | Software implemented | Common typed operations and Lichuan owner session. Synthetic second profile and N5/EPOS4 scale contrasts. | [Report 64](../reports/prompt_64.md) |
-| 65 | [Optional library package for the bus code and the axis API](65_application_package.md) | Pending | 49, 64; vendor material excluded from packages | - |
+| 65 | [Optional library package for the bus code and the axis API](65_application_package.md) | Software implemented | Version-matched core and bus archives, installed native targets and isolated firmware consumers. | [Report 65](../reports/prompt_65.md) |
 | 66 | [Hardware qualification of self-repair, regular operations and configuration](66_hardware_regular_operation.md) | Pending | 54-63; written waiver for an unattended night; prompt 74's result is an evidence gate for the policy segment (item 5), which resumes after 74 | - |
 | 67 | [ESP32-S3, PSRAM and further MCU qualification](67_s3_psram_qualification.md) | Pending | 53, 56, 65; waits for the user's S3 boards | - |
 | 68 | [Application task structure and headless operation examples](68_application_task_structure.md) | Pending | 55, 56, 57, 64; library gaps closed in the API, not in the example; supervisor call site empty until 74 | - |

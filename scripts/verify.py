@@ -117,10 +117,7 @@ def check_documentation(root):
     xml = root / ".build/doxygen/xml"
     index = ET.parse(xml / "index.xml").getroot()
     expected = {p.relative_to(root).as_posix() for p in (root / "include/MotorControlCAN").rglob("*.h")}
-    # These two headers implement the port ABI and private owner arithmetic.
-    internal = {"CO_driver_target.h", "OwnerCounters.h"}
-    expected.update(p.relative_to(root).as_posix() for p in (root / "adapters").glob("*/*.h")
-                    if p.name not in internal)
+    expected.update(p.relative_to(root).as_posix() for p in (root / "adapters").glob("*/*.h"))
     found = set()
     members = set()
     functions = set()

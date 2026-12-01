@@ -22,6 +22,8 @@ import shutil
 import subprocess
 import sys
 
+from stage_firmware_packages import package_member
+
 ROOT = Path(__file__).resolve().parents[1]
 FRAME_LIMIT = 2048
 CHAIN_LIMIT = 8192  # Half of FIRMWARE_STACK_BYTES (16384 since 2026-11-17).
@@ -768,7 +770,11 @@ def effective_flags(command):
 def flag_drift(database, source, opt="-Og"):
     """Compare this script's options with one real compile; returns differences, empty when equal."""
     entries = json.loads(Path(database).read_text(encoding="utf-8"))
-    rows = [item for item in entries if item.get("file", "").replace("\\", "/").endswith("/" + source)]
+    # Firmware gates already matched the SHA-checked packed translations against the
+    # checkout. IDF retains the packed path in its database after the build is removed.
+    member = package_member(source)
+    suffixes = ("/" + source, "/published/" + member.as_posix()) if member else ("/" + source,)
+    rows = [item for item in entries if item.get("file", "").replace("\\", "/").endswith(suffixes)]
     if not rows:
         return ["{} has no entry for {}".format(database, source)]
     real = effective_flags(rows[0]["command"])

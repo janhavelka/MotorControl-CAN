@@ -1,4 +1,5 @@
 cmake_minimum_required(VERSION 3.19)
+include("${CMAKE_CURRENT_LIST_DIR}/../common/firmware_packages.cmake")
 set(COMPONENTS main)
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(motorcontrol_can_probe)

@@ -91,18 +91,16 @@ compile-time defaults reproduce the two-channel layout byte for byte:
 `TRACE_CAPACITY`, the per-turn limits and the TWAI RX ring stay fixed: they bound one
 turn's work or one diagnostic history, not the number of axes.
 
-One program uses one capacity set. Set it for the whole application build, never on one
-target or source file:
+One program uses one capacity set across the library and its consumers.
 
-- CMake: the cache variables of the same names, for example
-  `-DMOTORCONTROLCAN_SDO_CHANNELS=8`. They are PUBLIC compile definitions of
-  `MotorControlCAN::CanopenNode`, so the owner, the TWAI adapter, the examples and every
-  consumer inherit them. An empty value keeps the derived default.
-- ESP-IDF: the integers of [Kconfig.capacity](../adapters/canopennode/Kconfig.capacity),
-  sourced by the application's `Kconfig.projbuild` and applied by `capacity.cmake` to the
-  component that compiles the adapter and example sources. Zero keeps a derived default.
-- PlatformIO: `build_flags = ${env.build_flags} -DMOTORCONTROLCAN_SDO_CHANNELS=8`, which
-  reach every source of the environment.
+- With CMake, configure the bus library using the cache variables of the same names, for example
+  `-DMOTORCONTROLCAN_SDO_CHANNELS=8`. Consumers inherit the built values through the
+  installed `MotorControlCAN::CanopenNode` target. Leave derived options empty for their defaults.
+- ESP-IDF's `MotorControlCANBus` component declares the capacity menu and exports the selections
+  as public compile definitions to its dependent components. Set an optional derived count to
+  zero to keep its default. [Capacity options](../adapters/canopennode/Kconfig.capacity)
+- PlatformIO applies environment-wide `build_flags` to the libraries and application.
+  Eight channels require `-DMOTORCONTROLCAN_SDO_CHANNELS=8`.
 
 Every unit that includes the header references the link tag
 `CapacityLinkTag<channels, requests, producers, PDO routes, discovery targets>`, and
@@ -110,8 +108,8 @@ Every unit that includes the header references the link tag
 to link with an undefined reference that names its own set, instead of running with two
 layouts of one object. This guards
 native builds of separate static libraries on GCC and Clang. A linker that drops
-unreferenced sections (`--gc-sections`, as ESP-IDF links) may drop the check; those builds
-compile all adapter sources in one component with one set. MSVC is not a supported
+unreferenced sections (`--gc-sections`, as ESP-IDF links) may drop the check. ESP-IDF
+propagates the bus component's selected values to its consumers. MSVC is not a supported
 compiler here and has no equivalent check.
 
 The application still owns placement: every sized object is caller-owned, so a larger set

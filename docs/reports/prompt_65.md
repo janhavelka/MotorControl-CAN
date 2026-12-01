@@ -1,0 +1,60 @@
+# Prompt 65 ? Installable bus and axis integration
+
+The optional `MotorControl-CAN-Bus` 0.1.0 archive contains the CANopenNode
+services, bus owner, concrete Lichuan axis session and TWAI adapters. A firmware
+application can install the two matching archives and supply its own board
+configuration, scheduling and axis evidence. The portable core keeps its
+existing file allowlist and dependencies. Work started on synchronized
+`main` at `6f7f23c` after prompt 64. The local VS Code settings belong to
+other work.
+
+## Component decision
+
+The [package guide](../../packaging/bus/README.md) gives the full header,
+target, dependency, installation and capacity contract. Native CMake exports
+three components so an application that needs only SDO services can select
+just those archives. ESP-IDF and PlatformIO compile the TWAI SDK driver from
+the same versioned source package. The portable TWAI policy has its own native
+target. The common axis operations are in the core. The Lichuan table and
+its native session depend on the owner and ship with it. Examples retain CLI
+grammar, board setup, fixture wiring and application storage.
+
+The source exporter checks the upstream files against the retained CANopenNode
+hash manifest. The port and 301 headers are dependencies of concrete service
+storage. The private owner counter header accompanies source builds only. The
+binary components install both licence texts, provenance and the package notice.
+Development builds require matching versions and one capacity set. Rebuild
+consumers with the library after changing a capacity or toolchain.
+
+## Sibling audit
+
+| Checkout and state | Behavior adopted |
+| --- | --- |
+| MotorControl-RS `3dfa4c6f6230e77f64b8bdfc9f6bce79b4918fca`, clean `main` | Adopt the explicit `library.json` export allowlist, the `CMakeLists.txt` ESP-IDF registration and installed CMake export, and `test/installed_consumer/CMakeLists.txt`'s `strict_consumer` exact-version lookup in isolation. |
+| FieldCore-node `4e24a8559334b498483cb56fe6717cb9c010e90b`, clean `develop` | `platformio.profiles.generated.ini` pins libraries in `lib_deps`. `src/devices/i2c/Ads1115Module.h` includes the published library header and binds its application transport in `Ads1115Module::bind`. Retain that split for motor firmware. |
+
+## Verification and review
+
+The native package contract checks both source archives, hashes and binary
+inventories, installed licences, exact dependency versions, relocation, partial
+installs, custom capacities and a consumer with a mismatched layout. The native
+probe links the installed owner. `scripts/check_bus_firmware.py` builds a separate
+application outside the checkout with the two archives and checks the actual
+compiler inputs. The ordinary firmware and stack gates also use the published
+implementation. Strict Doxygen checks the core and optional public headers.
+
+The independent surface and licence review identified the CANopenNode
+transitive headers, the native versus SDK TWAI split, and the two distribution
+licences. Host and firmware consumers were implemented independently and
+integrated on the same branch. Packaging changes add no vendor objects,
+transactions or hardware qualification. No bench run was required.
+
+Local GNU 15.2 executed all three installed native consumers, partial-install and
+capacity rejection tests, and the native probe (56 package commands). Pinned
+PlatformIO built and linked the isolated S3 consumer with all five capacities
+overridden and 105 compiler entries. The ordinary S3 Arduino build used both
+archives with 128 compiler entries. The S2/S3 compiler stack gate passed at
+`-Os` and `-Og`. Strict Doxygen checks include the project-owned port and source-only helper headers.
+
+Run-specific evidence is retained by the [verification workflow](https://github.com/janhavelka/MotorControl-CAN/actions/workflows/verify.yml)
+for the actual commit.

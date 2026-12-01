@@ -51,8 +51,8 @@ For ESP-IDF 5.5.5 extract the archives to `components/MotorControlCAN` and
 `components/MotorControlCANBus`. Add `REQUIRES MotorControlCANBus` to the
 consuming component. The package registers its native driver and its SDK
 dependencies. Select capacities in menuconfig. For Arduino 3.3.11 with the
-pioarduino 55.03.311 platform, install both archives as local PlatformIO
-libraries, or extract them into the project's `lib/` directory. The bus manifest
+pioarduino 55.03.311 platform, extract the archives into separate library
+directories under the project's `lib/`, each with its own root `library.json`. The bus manifest
 selects the driver and the pinned CANopenNode sources. Define any explicit
 capacity overrides in environment-wide `build_flags`.
 

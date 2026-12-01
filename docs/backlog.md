@@ -263,7 +263,7 @@ library API, and the examples consume it.
 | Wired stop line with optocoupled MCU outputs and a host-loss watchdog (M15, D10) | [62](prompts/62_stop_line.md) |
 | Other CAN protocols on the same bus as CANopen | [63](prompts/63_mixed_protocols.md) |
 | One common axis interface for several drive brands | [64](prompts/64_common_axis_interface.md) |
-| The bus code and the axis API as an optional installable package | [65](prompts/65_application_package.md) |
+| Optional bus and axis package delivered | [65](reports/prompt_65.md) |
 | Hardware qualification of the above on the S2 bench | [66](prompts/66_hardware_regular_operation.md) |
 | ESP32-S3 boards, PSRAM placement and further MCUs | [67](prompts/67_s3_psram_qualification.md) |
 

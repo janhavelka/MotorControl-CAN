@@ -29,8 +29,11 @@ the connected S2 or treat core compilation as a functioning hardware adapter.
 The S2 shared image and the S2 bench image are different programs; a result of
 one is not evidence for the other. Arduino/IDF parity is **not** claimed for S2.
 
-Every firmware build compiles the same [source inventory](../examples/common/firmware_sources.json),
-`ProbeApp`, `DeviceEvidence`, `CanBusOwner`, TWAI node driver and platform. S3
+Arduino and ESP-IDF stage both published source packages inside the build directory.
+The shared probe and S2 bench use the bus package for `CanBusOwner` and the TWAI
+driver. The examples compile their board, console and fixture code from the
+checkout. Firmware verification compares the compiled package sources against the
+[reviewed inventory](../examples/common/firmware_sources.json) byte for byte. S3
 uses USB Serial/JTAG; S2 uses exclusive UART0 on GPIO43 TX/GPIO44 RX at 115200
 8N1, with the SDK console disabled. The installed core remains SDK-free C++11.
 The shared entry points admit no startup work. The separate S2 bench image adds
@@ -444,13 +447,12 @@ Both firmware builds use the one capacity set of the adapters and examples
 [owner guide](can_owner.md#capacity-set)). The defaults keep two SDO channels and the
 sizes the S2 memory report measured. Set another count for the whole image only:
 
-- ESP-IDF: the `MotorControl-CAN adapter capacity` menu, which both applications'
-  `Kconfig.projbuild` source from `adapters/canopennode/Kconfig.capacity`, for example
-  `CONFIG_MOTORCONTROLCAN_SDO_CHANNELS=8` in an `sdkconfig.defaults` fragment. Each
-  application applies it to its `main` component, which compiles every adapter and example
-  source, beside the `MOTORCONTROLCAN_CAN_*` board definitions.
-- PlatformIO: `build_flags = ${env.build_flags} -DMOTORCONTROLCAN_SDO_CHANNELS=8` in the
-  environment. `build_flags` reach the shared sources that `scripts/pio_firmware.py` adds.
+- ESP-IDF reads the `MotorControl-CAN adapter capacity` menu from the installed bus
+  component. For eight channels, set `CONFIG_MOTORCONTROLCAN_SDO_CHANNELS=8` in an
+  `sdkconfig.defaults` fragment. The component exports its capacity definitions to
+  `main`, where the example applies its own `MOTORCONTROLCAN_CAN_*` board definitions.
+- PlatformIO applies environment-wide `build_flags` to the library and application.
+  Set `build_flags = ${env.build_flags} -DMOTORCONTROLCAN_SDO_CHANNELS=8` for eight channels.
 
 More channels need more internal RAM: each added channel costs about 2.7 KB in the adapters
 and owner on S2/S3, before any per-axis session the application places. The S2 bench keeps
