@@ -2283,6 +2283,9 @@ def capture_request(args, argv, fields, backend, clock, ask, usb, operator, camp
         return VELOCITY_ALERT_STATUS
     if meta["reason"] != "ended":
         return 1 if meta["reason"] == "no_end" else 2
+    if args.command == "input-trial" and not meta.get("input_settled"):
+        print("INPUT TRIAL UNSETTLED: review the retained baseline and trial evidence", file=sys.stderr)
+        return 1
     if meta.get("backup_unrecorded"):
         print("BACKUP UNRECORDED: " + meta["backup_unrecorded"], file=sys.stderr)
         return 1

@@ -456,6 +456,9 @@ released standstill. It sends at most one typed edit and one typed restore,
 each with a full matched readback. The three observation cycles start at
 100 ms intervals after the edit readback and retain effective `2101` and raw
 `60FD` separately. A deadline, changed state or EMCY ends the series.
+The 32-frame post-terminal diagnostic tail covers the two 1 Hz producer
+heartbeats observed during the roughly ten-second edit record dump. If the
+tail fills, the runner retains the incomplete capture and exits with failure.
 An uncertain or unverified change blocks further bench work and retains the
 original capture for review. A read-only snapshot and an explicit stop on
 the same node remain available under their ordinary prerequisites. No

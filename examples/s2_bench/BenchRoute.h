@@ -769,7 +769,9 @@ struct RouteCaps {
 enum {
     ROUTE_TERMINALS = 128,      ///< Copied owner terminals; a plan that could exceed it is refused.
     ROUTE_TRAFFIC = 448,        ///< Copied wire and controller records; overflow is evidence loss.
-    ROUTE_TAIL = 16,            ///< Records copied after the terminal, until release.
+    // At 115200 baud the 107-terminal input edit/restore record took 9.5 s to dump.
+    // Keep room for both 1 Hz producer heartbeats and separate asynchronous events.
+    ROUTE_TAIL = 32,            ///< Bounded diagnostic records copied after the terminal.
     ROUTE_CUTOFF_MS = 60000,    ///< Route cutoff after admission (packet 22: sixty seconds a case).
     ROUTE_QUEUE_US = 100000,    ///< Queue budget per service, host policy.
     ROUTE_RESPONSE_US = 250000, ///< Response budget per service, host policy as for the soak.

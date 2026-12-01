@@ -494,6 +494,9 @@ void testInputTrial() {
         CHECK(record.terminals[index + 6].index == 0x60fd && record.terminals[index + 6].data[0] == 0);
     }
     CHECK(has(r->dump(), "TRIAL_INPUT_EDIT edited=1 restored=1 review=0 samples=3"));
+    for (unsigned i = 0; i < 20; ++i)
+        r->heartbeat(1 + i % 2);
+    CHECK(record.tailCount == 20 && !record.tailOverflow);
     r->release();
 
     scenario = "input trial fresh baseline disagreement";

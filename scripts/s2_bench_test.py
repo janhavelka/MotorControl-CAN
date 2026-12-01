@@ -40,6 +40,7 @@ def check_trial_transcript(path, every=False):
     protocol 12's reverse-probe velocity records and protocol 13's loop records."""
     data = Path(path).read_bytes()
     problems = []
+    baselines = {}
     parts = data.split(b"=== ")[1:]
     wanted_count = 51 if every else 26
     if len(parts) < wanted_count:
@@ -88,6 +89,7 @@ def check_trial_transcript(path, every=False):
         if report.verdict != wanted or report.family != "TRIAL":
             problems.append("%s: %s %s %s" % (line, report.verdict, report.family, report.errors[:3]))
         if line[0] == "i":
+            baselines[meta["node"]] = (body, meta)
             # A corrupted local summary or direction is not accepted as a good read-only baseline.
             without_summary = b"\n".join(row for row in body.split(b"\n") if not row.startswith(b"TRIAL_LIMIT_CHECK "))
             for corrupted, code in ((without_summary, "limits_summary_count"),
@@ -125,6 +127,7 @@ def check_trial_transcript(path, every=False):
             corrupted = body.replace(rest, b"TRIAL_INPUT_EDIT edited=1 restored=0 review=1 samples=3", 1)
             if "input_trial_not_restored" not in {e["code"] for e in evidence.replay_bytes(corrupted, meta).errors}:
                 problems.append("%s: incomplete input restoration passed replay" % line)
+            problems.extend(_check_input_trial_settlement(line, body, meta, baselines.get(meta["node"])))
         if line[0] == "n":
             nmt = [r.values for r in report.records if r.kind == "TRIAL_NMT" and r.status == "parsed"]
             steps = [r.values for r in report.records if r.kind == "TRIAL_NMT_STEP" and r.status == "parsed"]
@@ -391,6 +394,41 @@ def _check_loop_record(line, fields, body, report, unreleased):
     if b"TRIAL_LOOP requested=%d written=1 outcome=0 ack=1 " % value not in body or \
             [(v["present"], v["2500"]) for v in groups][1:] != [(True, value), (True, value)]:
         problems.append("%s: not an acknowledged write with its readback and the read after it" % line)
+    return problems
+
+
+def _check_input_trial_settlement(line, body, meta, baseline):
+    """Run the actual bench runner with a complete record and with only the tail lost."""
+    if baseline is None:
+        return ["%s: missing same-node transcript baseline" % line]
+    problems = []
+    baseline_body, baseline_meta = baseline
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        prior = root / "baseline"
+        prior.mkdir()
+        (prior / "rx.bin").write_bytes(baseline_body)
+        (prior / "request.json").write_text(json.dumps(dict(baseline_meta, serial=bench.FIXTURE["usb_serial"],
+                                                           image={"elf": "b" * 64})), encoding="utf-8")
+        for tail_lost in (False, True):
+            output = root / str(tail_lost)
+            ledger = root / ("%s.jsonl" % tail_lost)
+            board = Board()
+            board.answer = (body.replace(b"tailLost=0", b"tailLost=1") if tail_lost else body).decode("ascii")
+            args = BASE + ["--command", "input-trial", "--node", str(meta["node"]), "--trial", str(meta["trial"]),
+                           "--input", "3", "--input-edit", "polarity", "--value", "1",
+                           "--input-baseline", str(prior), "--campaign", str(ledger), "--new-campaign",
+                           "--unattended-waiver", "synthetic input trial", "--output", str(output)]
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                status = bench.main(args, Backend(board), Clock(), Operator())
+            request = json.loads((output / "request.json").read_text(encoding="utf-8"))
+            result = json.loads(ledger.read_text(encoding="utf-8").splitlines()[-1])
+            settled = not tail_lost
+            if (request["reason"] != "ended" or status != int(tail_lost) or
+                    request.get("input_settled") != settled or result.get("input_settled") != settled or
+                    ("INPUT TRIAL UNSETTLED" in err.getvalue()) != tail_lost):
+                problems.append("%s: lost tail=%u: exit status, metadata and ledger disagree" % (line, tail_lost))
     return problems
 
 
