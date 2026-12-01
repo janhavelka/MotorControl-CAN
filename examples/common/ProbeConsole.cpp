@@ -47,6 +47,7 @@ enum Command {
     MODE,
     ENABLE,
     STOP,
+    ENABLE_FAULT,
     MOTOR_RELEASE,
     SUBDIVISION,
     DRIVER,
@@ -201,6 +202,9 @@ const ConsoleCommand commands[] = {
     {"stop", "stop normal|fast | stop ID|all [normal|fast]", "ProbeMotion::requestStop/GroupStop",
      "explicit bounded stop policy", E::DEVICE_ACTION, C::ASYNCHRONOUS,
      "Request HALT or QUICK_STOP per axis; ID/all default fast, each result stays independent.", nullptr, 53},
+    {"enable-fault", "enable-fault AXIS_ID status|ack", "ProbeMotion::enableFaultHold",
+     "explicit attached axis", E::HOST_CONFIGURATION, C::REPLY,
+     "Inspect or acknowledge the axis enable-fault hold without any drive traffic.", nullptr, 72},
     {"motor-release", "motor-release AXIS_ID", "ProbeMotion::requestRelease/prepareRelease",
      "named fresh report; the measured release table", E::DEVICE_ACTION, C::ASYNCHRONOUS,
      "Free the shaft with the table's one word; not a stop, no standstill claim. release ID frees a result.",
@@ -1507,6 +1511,7 @@ void ProbeConsole::service(uint64_t now) noexcept {
     if (groupStop_)
         groupStop_->service(now);
     poll(now);
+    reportEnableFaults();
     diagnostic(now);
     int stopSlot = -1;
     for (unsigned kind = 0; kind < 2 && stopSlot < 0; ++kind)
@@ -1581,6 +1586,10 @@ void ProbeConsole::dispatch(const ConsoleLine& line, uint64_t now) noexcept {
     if ((equal(name, "home") || equal(name, "velocity")) && line.count == 2 &&
         equal(line.token(1), "read")) {
         dispatchDevice(line, now);
+        return;
+    }
+    if (equal(name, "enable-fault")) {
+        dispatchEnableFault(line);
         return;
     }
     if (equal(name, "motion") || equal(name, "move") || equal(name, "moveby") ||

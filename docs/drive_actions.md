@@ -1,5 +1,17 @@
 # Lichuan state interpretation, enable and action boundary
 
+A failed enable can leave the drive energized at word seven. Service the axis until
+`wordSevenGuard()` reaches a terminal disposition. With an acknowledged seven and a
+definitely unsent fifteen, the session retains the failed cycle, obtains any missing ERRORS
+fields and a fresh `2500`, then offers that evidence to `prepareRelease`. Its measured
+switched-on row permits one `0000` from `8033/0001`, mode 3, open loop and zero reported
+speed. Outside the table, inspect the guard refusal and `reportedSwitchedOn`. A caller may
+explicitly supply `wordSevenRelease` for an experiment. The bench uses word zero for it.
+Inspect the original enable, the guard's release operation ID and its separate terminal for
+execution and uncertainty. If fifteen reached controller handoff, its lost reply leaves the
+enable outcome unknown. The application then decides whether to request a stop.
+See the [enable-fault investigation](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reports/2026-11-13_enable_fault_state.md).
+
 `MotorControlCAN/profiles/lichuan_c/State.h` provides the passive
 `getStateInterpretation` getter in `MotorControlCAN::LICHUAN_C`. It interprets
 already acquired STATUS and MONITORS blocks through the existing checked

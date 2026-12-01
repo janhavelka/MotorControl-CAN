@@ -228,6 +228,10 @@ GRAMMAR = (
         "own:b state:u outcome:u>enableOutcome exec:u completion:u uncertain:b>enableUncertain effects:b mask:x "
         "cursor:u observations:u op:u pt:i vt:i s0:x m0:x p0:i",
         signals=(("health", "enableOutcome"), ("health", "enableUncertain")), per_node=True),
+    Row("TRIAL_GUARD", "TRIAL_GUARD ", "summary", "state:u enableOp:u releaseOp:u code:u detail:i "
+        "releaseOutcome:u releaseExec:u uncertain:b experiments:u switchedOn:b", per_node=True),
+    Row("TRIAL_ENABLE_FAULT", "TRIAL_ENABLE_FAULT ", "summary", "signal:u>enableFault",
+        signals=(("health", "enableFault"),), per_node=True),
     Row("TRIAL_ENABLE_STEP", "TRIAL_ENABLE_STEP ", "summary",
         "word:u present:b status:x monitor:x position:i velocity:i history:b outcome:u ack:b possible:b "
         "uncertain:b"),
@@ -1315,6 +1319,165 @@ def _stop_work(result, window):
     return target in _STOP_READS and values.get("dir") == 0
 
 
+# An enable/velocity word-seven cycle, in the order of the native state read.
+_GUARD_CYCLE = ((0x2100, 2), (0x2101, 2), (0x2102, 2), (0x6041, 2),
+                (0x6061, 1), (0x6064, 4), (0x606c, 4))
+_GUARD_SUPPLEMENT = ((0x1001, 1), (0x603f, 2), (0x2500, 2))
+
+
+def _guard_upload(result, field):
+    v = result.values
+    index, width = field
+    return (v.get("dir") == 0 and tuple(v["object"]) == (index, 0) and
+            (v["outcome"] or (v["ack"] and v["possible"] and v["size"] == width)))
+
+
+def _guard_word(result, wire):
+    v = result.values
+    if v.get("dir") != 1 or tuple(v["object"]) != (0x6040, 0) or not wire:
+        return None
+    data = bytes.fromhex(wire["tx"].values["data"])
+    if len(data) != 8 or data[:4] != b"\x2b\x40\x60\x00" or data[6:] != b"\x00\x00":
+        return None
+    return int.from_bytes(data[4:6], "little")
+
+
+def _guard_after_failure(report, records, route, results, windows):
+    """Prove the narrow post-failure exception from the original prefix, both identities and raw wire.
+    A local word-seven refusal may have no failed SDO. Ordinary wire checks run in both cases.
+    """
+    guards = [r for r in records if r.kind == "TRIAL_GUARD" and r.status == "parsed"]
+    if not guards or not any(r.values["enableOp"] for r in guards):
+        return set()
+
+    def invalid(reason):
+        report.error("guard_evidence", guards[0].number, reason)
+        return set()
+
+    if len(guards) != 1 or route not in ("enable", "velocity", "velocity-change", "velocity-nmt"):
+        return invalid("guard scope")
+    guard = guards[0].values
+    parent, release = guard["enableOp"], guard["releaseOp"]
+    if guard["experiments"] > 3 or (guard["experiments"] and not any(
+            r.kind == "TRIAL_PLAN" and r.status == "parsed" and r.values.get("attended") for r in records)):
+        return invalid("guard experiment requires an attended plan")
+    parents = [r for r in records if r.kind in ("TRIAL_ENABLE", "TRIAL_VELOCITY") and
+               r.status == "parsed" and r.values.get("own") and r.values["op"] == parent]
+    if len(parents) != 1 or guard["state"] not in (2, 4):
+        return invalid("missing parent or terminal guard state")
+    positions = [i for i, result in enumerate(results) if result.values.get("op") == parent]
+    if not positions:
+        return invalid("missing parent transfers")
+    if any(r.values["outcome"] for r in results[:positions[0]]):
+        return set()  # A failed earlier operation cannot authorize this enable.
+    end = positions[-1] + 1
+    if end == len(results) and not release and guard["state"] == 2:
+        return set()  # Expired, interrupted or incomplete original cycle; no follow-up was sent.
+    final = results[end - 1].values
+    attempted = tuple(final["object"]) == (0x6040, 0) and final.get("dir") == 1
+    first = end - int(attempted)
+    if attempted and (not final["outcome"] or final["possible"] or final["ack"] or final["uncertain"]):
+        return invalid("final enable word not proved unsent")
+    expected_mask = 7 if attempted else 3
+    if parents[0].kind == "TRIAL_ENABLE":
+        steps = [r.values for r in records if r.kind == "TRIAL_ENABLE_STEP" and r.status == "parsed"
+                 and r.values["word"] == 15]
+        if (parents[0].values["mask"] != expected_mask or len(steps) != 1 or steps[0]["history"] != attempted or
+                steps[0]["possible"] or steps[0]["ack"] or steps[0]["uncertain"] or
+                (attempted and steps[0]["outcome"] != final["outcome"])):
+            return invalid("000F history does not match the enable terminal")
+    else:
+        times = [r.values for r in records if r.kind == "TRIAL_VELOCITY_TIME" and r.status == "parsed"]
+        if len(times) != 1 or times[0]["cmask"] != expected_mask or parents[0].values["exec"] != 0:
+            return invalid("final velocity enable execution not proved unsent")
+
+    # A possible transfer consumes one window. The general checker verifies each window's mux,
+    # timing, response bytes and terminal flags, and rejects any unmatched wire request.
+    wires = iter(windows)
+    wire = [next(wires, None) if r.values["possible"] else None for r in results]
+    words = [(n, _guard_word(r, wire[n])) for n, r in enumerate(results[:first])
+             if r.values.get("op") == parent and r.values.get("dir") == 1 and
+             tuple(r.values["object"]) == (0x6040, 0)]
+    if [w for _, w in words] != [6, 7] or not results[words[-1][0]].values["ack"]:
+        return invalid("missing acknowledged 0007 prefix or an intervening word")
+    observations = results[words[-1][0] + 1:first]
+    has_errors = bool(observations and tuple(observations[0].values["object"]) == (0x1001, 0))
+    fields = _GUARD_SUPPLEMENT[:2] + _GUARD_CYCLE if has_errors else _GUARD_CYCLE
+    supplement = _GUARD_SUPPLEMENT[2:] if has_errors else _GUARD_SUPPLEMENT
+    if (not observations or len(observations) % len(fields) or
+            any(r.values.get("op") != parent or r.values["outcome"] or
+                not _guard_upload(r, fields[i % len(fields)]) for i, r in enumerate(observations))):
+        return invalid("missing complete word-seven cycle")
+    cycle = observations[-len(_GUARD_CYCLE):]
+    def raw(r):
+        return int.from_bytes(bytes.fromhex(r.values["data"]), "little")
+    monitor, status, mode, velocity = (raw(cycle[i]) for i in (0, 3, 4, 6))
+    low = status & 7
+    if guard["switchedOn"] != (low == 3 and not monitor & 16):
+        return invalid("switched-on summary differs from refusing cycle")
+    suffix = results[end:]
+    probe = [r for r in suffix if r.values.get("op") == parent + 1]
+    if (not probe or probe != suffix[:len(probe)] or len(probe) > len(supplement) or
+            any(not _guard_upload(r, field) for r, field in zip(probe, supplement)) or
+            any(r.values["outcome"] for r in probe[:-1])):
+        return invalid("unexpected guard reads")
+    later = suffix[len(probe):]
+    if not release:
+        if guard["state"] != 2 or not guard["code"] or later:
+            return invalid("unexpected work after guard refusal")
+        return {r.number for r in probe}
+    if (guard["state"] != 4 or release != parent + 2 or len(probe) != len(supplement) or
+            probe[-1].values["outcome"] or any(r.values.get("op") != release for r in later)):
+        return invalid("separate release lacks its own complete prerequisites")
+    if (monitor & 16) and low <= 1:
+        if later or guard["releaseOutcome"] != 1 or guard["releaseExec"]:
+            return invalid("already released row may send nothing")
+        return {r.number for r in probe}
+    if attempted and velocity:
+        return invalid("attempted 000F after speed was reported at 0007")
+    faults = observations[-len(fields):][:2] if has_errors else probe[:2]
+    if any(raw(r) for r in faults) or monitor & (4 | 8 | 16) or status & (8 | 128):
+        return invalid("release despite alarm, running or released report")
+    expected = None
+    if monitor == 1 and not velocity:
+        if mode == 1 and low == 7:
+            expected = 6
+        elif mode == 3 and low == 3 and raw(probe[-1]) == 1:
+            expected = 0
+        elif mode == 3 and low == 0:
+            expected = 0x80
+    if guard["experiments"] & 2:  # Bench experiment option specifies precisely 0000.
+        expected = 0
+    if expected is None:
+        return invalid("no measured or requested experimental release word")
+    if later:
+        write = later[0].values
+        sent = _guard_word(later[0], wire[end + len(probe)])
+        if (write.get("dir") != 1 or tuple(write["object"]) != (0x6040, 0) or
+                (write["possible"] and sent != expected) or
+                guard["releaseExec"] != (1 if write["ack"] else 2 if write["outcome"] == 1
+                                          else 3 if write["possible"] else 0)):
+            return invalid("release word or execution differs from wire")
+        if any(r.values["uncertain"] for r in later) and not guard["uncertain"]:
+            return invalid("release uncertainty missing from summary")
+        if write["outcome"] and len(later) != 1:
+            return invalid("work after failed release write")
+    elif guard["releaseExec"] or guard["releaseOutcome"] == 1:
+        return invalid("missing release transfer")
+    for i, r in enumerate(later[1:]):
+        if (not _guard_upload(r, _GUARD_CYCLE[i % len(_GUARD_CYCLE)]) or
+                (r.values["outcome"] and r is not later[-1])):
+            return invalid("unexpected release observation or work after its failure")
+    for start in range(1, len(later) - len(_GUARD_CYCLE), len(_GUARD_CYCLE)):
+        if not later[start + 6].values["outcome"] and raw(later[start]) & 16 and (raw(later[start + 3]) & 7) == (1 if expected == 6 else 0):
+            return invalid("extra work after the release was observed")
+    if guard["releaseOutcome"] == 1:
+        if (len(later) < 8 or (len(later) - 1) % len(_GUARD_CYCLE) or later[-1].values["outcome"] or
+                not raw(later[-7]) & 16 or (raw(later[-4]) & 7) != (1 if expected == 6 else 0)):
+            return invalid("observed release lacks its settlement cycle")
+    return {r.number for r in suffix}
+
+
 def _check_steps(report, results, gaps=False):
     """Identities step 1..N, restarting per operation in a multi-operation record; with gaps, rising
     from at least 1 instead."""
@@ -1470,7 +1633,8 @@ def _check_record(report, records, expect):
         _check_epochs(report, records if len(nodes) == 1 else
                       [r for r in records if r.role != "terminal" or r.values.get("node", node) == each])
         failure = _check_node_terminals(report, own, frames, each, rows if len(nodes) == 1 else None,
-                                        stop_after_failure)
+                                        stop_after_failure, records if each == node and header.kind == "TRIAL" else (),
+                                        route)
         if each == node:
             terminal_failure = failure
     if report.trace_lost:
@@ -1494,10 +1658,11 @@ def _frame_node(record):
     return None
 
 
-def _check_node_terminals(report, results, frames, node, rows, stop_after_failure=False):
+def _check_node_terminals(report, results, frames, node, rows, stop_after_failure=False, records=(), route=None):
     """One node's terminals against that node's own copied frames; returns its first failed terminal.
     stop_after_failure: the route may send stop work after a failed terminal (STOP_AFTER_FAILURE_ROUTES)."""
     windows = _windows(report, frames, node)
+    guard_work = _guard_after_failure(report, records, route, results, windows) if records else set()
     cursor = 0
     previous = None
     terminal_failure = None
@@ -1505,7 +1670,7 @@ def _check_node_terminals(report, results, frames, node, rows, stop_after_failur
         documented = _check_terminal(report, result, position, rows, previous)
         previous = result
         data = result.values
-        if terminal_failure is not None and not (
+        if terminal_failure is not None and result.number not in guard_work and not (
                 stop_after_failure and
                 _stop_work(result, windows[cursor] if data["possible"] and cursor < len(windows) else None)):
             report.error("result_after_failure", result.number)
@@ -1650,6 +1815,8 @@ def _check_trial(report, records, meta):
             _check_velocity_target(report, summary, records)
         if summary.kind == "TRIAL_CONTROLWORD":
             _check_controlword(report, summary, records)
+    for guard in (r for r in summaries if r.kind == "TRIAL_GUARD"):
+        _check_guard_request(report, guard, header["route"], meta)
     if header["route"] == "clear-alarm":
         _check_clear_method(report, records, meta)
     _check_change_request(report, records, meta)
@@ -1663,6 +1830,27 @@ def _check_trial(report, records, meta):
         for name, wanted in requested.items():
             if wanted is not None and start.values[name] != wanted:
                 report.error("wrong_procedure", start.number, "%s requested %s" % (name, wanted))
+
+
+def _check_guard_request(report, guard, route, meta):
+    """Compare the explicit experiment option with the saved CRC-protected E or V request."""
+    line = meta.get("line")
+    if route not in ("enable", "velocity") or not line:
+        return  # Raw-only capture: TRIAL_GUARD retains the option reported by the board.
+    import zlib
+    letter, count = ("E", 10) if route == "enable" else ("V", 22)
+    try:
+        body, separator, crc = line.strip().rpartition(",K")
+        if not separator or len(crc) != 8 or int(crc, 16) != zlib.crc32(body.encode("ascii")):
+            raise ValueError("CRC")
+        fields = body[2:].split(",")
+        if not body.startswith("T" + letter) or len(fields) not in (count, count + 1):
+            raise ValueError("route or field count")
+        flags = int(fields[-1]) if len(fields) == count + 1 else 0
+        if flags not in range(4) or flags != guard.values["experiments"]:
+            raise ValueError("guard experiment differs")
+    except (AttributeError, TypeError, ValueError) as exc:
+        report.error("request_byte_mismatch", guard.number, str(exc))
 
 
 def _check_nmt_velocity(report, records, meta):

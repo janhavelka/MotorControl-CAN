@@ -247,7 +247,9 @@
         "advanceDriver": 2,
         "getDriver": 1,
         "getIo": 1,
-        "retireMotionParameters": 1
+        "retireMotionParameters": 1,
+        "rememberPulseSubdivision": 1,
+        "checkPulseRate": 1
       },
       "implementation": [
         "src/profiles/lichuan_c/Settings.cpp",
@@ -270,9 +272,13 @@
         {
           "path": "test/probe_device_console_test.cpp",
           "ctest": "probe_device_console"
+        },
+        {
+          "path": "test/velocity_test.cpp",
+          "ctest": "velocity"
         }
       ],
-      "api_only_reason": "The native validation, transmission, readback and retirement phases are composed by ProbeSettings. Subdivision remains source-gated and has no working general setter route.",
+      "api_only_reason": "The native validation, transmission, readback and retirement phases are composed by ProbeSettings. Subdivision remains source-gated and has no working general setter route. Native motion admission consumes the reserved subdivision read and checks the effective command pulse rate.",
       "console": [
         {
           "command": "driver",
@@ -367,7 +373,8 @@
         "prepareBestEffortStop": 1,
         "nextBestEffortStop": 1,
         "noteBestEffortAdmission": 1,
-        "advanceBestEffortStop": 2
+        "advanceBestEffortStop": 2,
+        "enableFaultMessage": 1
       },
       "implementation": [
         "src/profiles/lichuan_c/Actions.cpp",
@@ -521,7 +528,7 @@
         "resetMove": 1,
         "nextMove": 1,
         "beginMoveObservation": 1,
-        "validateMoveAdmission": 1,
+        "validateMoveAdmission": 2,
         "noteMoveTransmission": 1,
         "noteMoveWithdrawal": 1,
         "advanceMove": 2,
@@ -667,7 +674,8 @@
         "prepareHaltedVelocityQuickStop": 1,
         "resetVelocity": 1,
         "validateVelocityChange": 1,
-        "prepareVelocityChange": 1
+        "prepareVelocityChange": 1,
+        "noteVelocityFault": 1
       },
       "implementation": [
         "src/profiles/lichuan_c/Velocity.cpp",

@@ -202,6 +202,15 @@ void refusals() {
         unchanged.unchanged(f.changed);
     }
 }
+void changedSubdivision() {
+    Fixture f;
+    CHECK(f.prepare());
+    ++f.live.subdivision.value;
+    CHECK(!L::validateMoveAdmission(f.changed, f.live, f.rig.one.coordinates, nullptr, f.rig.now));
+    Fixture fresh;
+    ++fresh.live.subdivision.completedUs;
+    CHECK(!fresh.prepare());
+}
 void changedTarget() {
     Fixture f;
     f.request.request = moveRequest(TARGET + 100, 60);
@@ -330,6 +339,7 @@ void accelerationFormOriginalAdmitsNoReplacement() {
 } // namespace
 
 int main() {
+    changedSubdivision();
     accelerationFormOriginalAdmitsNoReplacement();
     qualificationAndValidationAreAtomic();
     experimentModes();

@@ -709,7 +709,7 @@ void agesBeforeTrigger() {
     const M::Status again = r.relative(commanded(r), commandedEvidence(), commandedRequest(STEP));
     CHECK(!again && again.detail == moveDetail(M::MoveError::STATE) && !r.a.latestControl());
     quiet(r, 4);
-    CHECK(r.wire.sentCount == sent + 5 && !r.drive.edges); // Only the state read.
+    CHECK(r.wire.sentCount == sent + 7 && !r.drive.edges); // Only the DRIVER and state reads.
 }
 
 // 9. Generation change after preparation: a reference loss on the borrowed axis, or a node boot-up,

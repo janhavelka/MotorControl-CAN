@@ -138,9 +138,9 @@ struct BenchAxis {
      * xtensa-esp32s2, the same as the host build), placed with the node's BenchAxis block on its first
      * arming; a compile-time size, not a heap measurement on a board. */
     AxisRecords records;
-    /** @param firmware The assembly. @param session The route's session of this node, attached to it. */
-    BenchAxis(FirmwareProbe& firmware, AxisSession& session) noexcept
-        : motion(firmware.app(), firmware.owner(), session, target, axis, reference) {
+    /** @param firmware The assembly. @param session The route's session of this node. @param hold Shared operator hold for this node. */
+    BenchAxis(FirmwareProbe& firmware, AxisSession& session, EnableFaultHold* hold = nullptr) noexcept
+        : motion(firmware.app(), firmware.owner(), session, target, axis, reference, hold) {
         motion.attachRecords(records);
     }
     BenchAxis(const BenchAxis&) = delete;            ///< ProbeMotion borrows the members.

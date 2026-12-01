@@ -224,6 +224,15 @@ bool BenchConsole::attachRoute(BenchRoute& route) noexcept {
     if (route_ && route_ != &route)
         return false;
     route_ = &route;
+    console_.setFaultHoldLookup(this, [](void* context, uint32_t axis) -> EnableFaultHold* {
+        auto& bench = *static_cast<BenchConsole*>(context);
+        for (unsigned node = 1; node <= BENCH_NODES; ++node) {
+            const auto* channel = bench.firmware_.services().channel(uint8_t(node - 1));
+            if (channel && channel->binding.logicalAxisId == axis)
+                return &bench.route_->enableFaultHold(node);
+        }
+        return nullptr;
+    });
     return true;
 }
 bool BenchConsole::attachCommissioning(unsigned node, ProbeCommissioning& commissioning) noexcept {

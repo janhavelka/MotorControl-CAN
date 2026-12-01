@@ -8,6 +8,10 @@
 namespace MotorControlCAN {
 namespace LICHUAN_C {
 using namespace Detail;
+const char* enableFaultMessage(EnableFaultSignal signal) noexcept {
+    return signal == EnableFaultSignal::NONE ? "" :
+        "the drive may need a power cycle; verify with a short slow enable";
+}
 namespace {
 Status error(ActionError reason, const char* message) {
     return Status(Err::INVALID_CONFIG, static_cast<int32_t>(reason), message);
@@ -620,6 +624,8 @@ void finishCycle(ActionContext& c, uint64_t now, bool anotherStepAvailable) {
         done = c.extraObservation.actualPosition == 0;
         break;
     case ActionKind::ENABLE:
+        if (c.commandCursor == 1 && c.extraObservation.actualVelocity)
+            c.enableFault = EnableFaultSignal::WORD_SEVEN_SPEED;
         outsideScope = !enableScopeHolds(c);
         done = (c.statusObservation.statusword & STATUS_LOW_BITS) == ENABLE_LOW_BITS[c.commandCursor] &&
                (c.commandCursor + 1u < commandCount(c) || (monitor & MONITOR_RELEASED) == 0);
@@ -650,7 +656,8 @@ void finishCycle(ActionContext& c, uint64_t now, bool anotherStepAvailable) {
     }
     if (outsideScope)
         fail(c, ActionOutcome::OBSERVATION_SCOPE, now,
-             movedAfterWordFifteen(c) ? "6064 or 606C changed after word 15 from a release: the drive may be "
+             c.enableFault == EnableFaultSignal::WORD_SEVEN_SPEED ? "speed reported at enable without a command"
+             : movedAfterWordFifteen(c) ? "6064 or 606C changed after word 15 from a release: the drive may be "
                                         "moving to a retained target; stop it"
              : selectingMode(c) && c.statusObservation.modeRaw != c.modeSelect.startModeRaw &&
                      c.statusObservation.modeRaw != c.modeSelect.requestedModeRaw
@@ -1018,6 +1025,8 @@ Status validateEnable(const ActionContext& output, const AxisReservation& r, con
         overlaps(&output, sizeof output, &evidence, sizeof evidence) ||
         overlaps(&output, sizeof output, &options, sizeof options))
         return error(ActionError::OVERLAP, "enable preparation overlaps input");
+    if (options.wordSevenRelease.enabled && options.wordSevenRelease.word != 0 && options.wordSevenRelease.word != 6)
+        return error(ActionError::ARGUMENT, "a word-seven release experiment writes 0x0000 or 0x0006 only");
     if (evidence.gate == EnableGate::CLOSED)
         return Status(Err::UNSUPPORTED, static_cast<int32_t>(ActionError::STATE),
                       "enable is gated: not qualified and no pending-motion rule is known");
@@ -1343,10 +1352,13 @@ Status classifyRelease(const ReleaseReport& report, const ReleaseExperiment& exp
 Status prepareRelease(ActionContext& output, const AxisReservation& r, const ReadContext& state,
                       const IdentityObservation& identity, const ControlObservation* loop,
                       const ReleaseExperiment& experiment, uint32_t operation, uint64_t now, uint64_t deadline,
-                      const ActionOptions& options) noexcept {
+                      const ActionOptions& options, const ReadContext* supplementalErrors,
+                      const CANOPEN::SdoCompletion* selector) noexcept {
     if (overlaps(&output, sizeof output, &r, sizeof r) ||
         overlaps(&output, sizeof output, &state, sizeof state) ||
         overlaps(&output, sizeof output, &identity, sizeof identity) ||
+        (supplementalErrors && overlaps(&output, sizeof output, supplementalErrors, sizeof *supplementalErrors)) ||
+        (selector && overlaps(&output, sizeof output, selector, sizeof *selector)) ||
         (loop && overlaps(&output, sizeof output, loop, sizeof *loop)) ||
         overlaps(&output, sizeof output, &experiment, sizeof experiment) ||
         overlaps(&output, sizeof output, &options, sizeof options))
@@ -1362,24 +1374,44 @@ Status prepareRelease(ActionContext& output, const AxisReservation& r, const Rea
         return error(ActionError::STATE, "release needs a complete SDO state read under this reservation");
     const StateBlock blocks[] = {StateBlock::ERRORS, StateBlock::MONITORS, StateBlock::STATUS,
                                  StateBlock::FEEDBACK};
+    const ReadContext& errors = supplementalErrors ? *supplementalErrors : state;
+    if (supplementalErrors &&
+        ((state.blockMask & (1u << unsigned(StateBlock::ERRORS))) ||
+         errors.source != ReadSource::SDO || errors.state != ReadState::SUCCEEDED || errors.uncertain ||
+         errors.startedUs < state.servicedUs))
+        return error(ActionError::STATE, "release supplement must follow the cycle missing ERRORS");
     ReadWindow window;
     for (StateBlock block : blocks)
-        if (!validateStateBlock(state, block, r.target, now, age, window) ||
+        if (!validateStateBlock(block == StateBlock::ERRORS ? errors : state, block, r.target, now, age, window) ||
             window.earliestUs < r.acquiredUs)
             return error(ActionError::STATE, "release needs fresh ERRORS, MONITORS, STATUS and FEEDBACK");
     if (loop && (!sameTarget(loop->target, r.target) || loop->window.earliestUs < r.acquiredUs ||
                  loop->window.earliestUs > now || now - loop->window.earliestUs > age ||
                  loop->window.latestUs > now))
         return error(ActionError::STATE, "the 2500 read is not fresh under this reservation");
+    if (selector) {
+        const CANOPEN::SdoTransfer& t = selector->transfer;
+        ReadTarget source;
+        source.channel = t.channel;
+        source.nodeGeneration = selector->nodeGeneration;
+        if (loop || !sameTarget(source, r.target) || t.direction != CANOPEN::SdoDirection::UPLOAD ||
+            t.index != OBJECT_2500_00.index || t.subindex || t.size != 2 ||
+            t.uploadSize != CANOPEN::SdoUploadSize::EXACT || selector->outcome != CANOPEN::SdoOutcome::SUCCESS ||
+            !CANOPEN::checkUploadTerminal(*selector, 2) || selector->admittedUs < state.servicedUs ||
+            selector->admittedUs > selector->completedUs || selector->completedUs > now ||
+            now - selector->admittedUs > age)
+            return error(ActionError::STATE, "release needs a fresh successful 2500 upload after the state cycle");
+    }
     ReleaseReport report;
     report.modeRaw = uint8_t(raw(state, StateBlock::STATUS, 1));
     report.statusword = uint16_t(raw(state, StateBlock::STATUS, 0));
     report.monitor = uint16_t(raw(state, StateBlock::MONITORS, 0));
-    report.errorRegister = uint8_t(raw(state, StateBlock::ERRORS, 0));
-    report.errorCode = uint16_t(raw(state, StateBlock::ERRORS, 1));
+    report.errorRegister = uint8_t(raw(errors, StateBlock::ERRORS, 0));
+    report.errorCode = uint16_t(raw(errors, StateBlock::ERRORS, 1));
     report.velocity = signed32(raw(state, StateBlock::FEEDBACK, 1));
-    report.loopKnown = loop != nullptr;
-    report.loopModeRaw = loop ? loop->loopModeRaw : 0;
+    report.loopKnown = loop || selector;
+    report.loopModeRaw = selector ? uint16_t(selector->data[0] | uint16_t(selector->data[1]) << 8)
+                                  : loop ? loop->loopModeRaw : 0;
     ReleaseDecision decision;
     classifyRelease(report, experiment, decision); // The experiment word was checked above.
     if (decision.row == ReleaseRow::REFUSED) {

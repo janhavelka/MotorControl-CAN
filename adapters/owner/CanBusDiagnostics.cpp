@@ -133,6 +133,23 @@ void CanBusOwner::observePresence(const ReceivedFrame& input, bool accepted, uin
     for (unsigned c = 0; c < C::SdoClient::CHANNELS; ++c) {
         const auto* route = services_.channel(uint8_t(c));
         const auto* node = services_.node(uint8_t(c));
+        if (accepted && node && f.id == node->route.emcyId && f.payloadLength == 8 &&
+            (input.receivedTimeKnown || input.receiveBoundsKnown)) {
+            const uint16_t code = uint16_t(f.data[0] | (uint16_t(f.data[1]) << 8));
+            const uint64_t first = input.receivedTimeKnown ? input.receivedUs : input.receivedEarliestUs;
+            const uint64_t last = input.receivedTimeKnown ? input.receivedUs : input.receivedLatestUs;
+            for (Reservation& r : sequences_) {
+                Sequence& s = r.value;
+                if (r.occupied && !r.invalidated && code && s.watchedEmergencyCode == code &&
+                    s.nodeGeneration == node->route.generation && sameBinding(s.binding, node->route.binding) &&
+                    first >= s.acquiredUs && (!s.emergencyObserved || first >= s.emergencyEarliestUs)) {
+                    s.emergencyObserved = true;
+                    s.emergencyEarliestUs = first;
+                    s.emergencyLatestUs = last;
+                }
+            }
+            return; // EMCY does not establish the heartbeat/SDO presence used below.
+        }
         const bool response = route && f.id == route->serverToClientId;
         // The adapter accepted it as a checked boot-up (state byte 0) or heartbeat.
         const bool network = !response && node && accepted && f.id == node->route.heartbeatId &&

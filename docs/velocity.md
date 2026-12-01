@@ -1,5 +1,14 @@
 # Finite Lichuan velocity
 
+A finite CL86-C velocity run needs a recent DRIVER upload of `2201:00` under its axis reservation.
+The profile compares the absolute effective motor rpm times the observed subdivision against
+`60 * COMMAND_PULSE_LIMIT_HZ` before writing. A changed setting, a new reservation or an expired
+upload requires another acquisition. In an attended range probe, the caller must set both
+`rangeProbe` and `allowPulseLimitExperiment` to request a command above the project margin.
+During the same continuously reserved run, an in-run change can reuse the original valid
+upload. The profile rechecks its identity and epoch and applies the limit to the new rate. See [speed units](speed_units.md#pulse-rate-and-pulse-limits)
+and [enable-fault reporting](fault_reference_actions.md).
+
 The native speed, ramp and position units, their whole-rpm and ramp-time limits and the measured delivered rate are
 explained in [Speed, ramp and position units](speed_units.md).
 

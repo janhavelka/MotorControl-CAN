@@ -1,5 +1,11 @@
 # Lichuan native position parameters and finite moves
 
+Acquire the DRIVER group in the move's current reservation before its final state read.
+Absolute, relative and replacement moves use the effective `6081` motor rpm and the observed
+`2201` subdivision for pulse-rate admission. A refusal leaves the move unsubmitted.
+Position has no over-limit experiment option. The nominal pulse frequency and measured
+scope are in the [speed units guide](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/speed_units.md#pulse-rate-and-pulse-limits).
+
 The native speed, ramp and position units, their whole-rpm and ramp-time limits and the measured delivered rate are
 explained in [Speed, ramp and position units](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/speed_units.md).
 

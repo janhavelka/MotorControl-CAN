@@ -1,5 +1,15 @@
 # ESP32-S2 board evidence harness
 
+Protocol 17 acquires DRIVER before position and velocity trials. The host runner accepts
+`--allow-pulse-limit-experiment` only for an attended `velocity --range-probe`.
+An attended `enable` or `velocity` can request the guard's experimental word zero with
+`--word-seven-release-experiment`. Both options are refused under the unattended waiver.
+The optional final E/V field is a bit mask (1 for over-limit, 2 for release). In a dump
+`TRIAL_GUARD` identifies the original enable, separate release and its outcome. Inspect the
+word-seven acknowledgement, `2500` upload and release TX timestamps in the transfer trace to
+measure the interval. `TRIAL_ENABLE_FAULT` reports the advisory. The shared console's
+`enable-fault AXIS_ID status|ack` accesses the same per-node hold.
+
 This is the OPTAK_FGI_2025 fixture, with ESP-Prog2 UART0 on GPIO43/44,
 TJA1051 CAN TX17/RX16 and active-high silent GPIO18. The reported drive nodes
 are 1 and 2 at 1 Mbit/s. These are explicit fixture facts, not library defaults.
@@ -408,7 +418,7 @@ the route's. The
 line is drained whole each turn, because it can be longer than the platform's 64-byte input ring,
 and it ends in `,K` and the CRC-32 of every byte before it, which the firmware checks before parsing
 (`TRIAL_REFUSED reason=crc`). `BenchRoute` and one `AxisSession` per node are allocated from internal
-heap on first use and never freed; `PONG` reports `routes=16` (this line protocol), `trial` and
+heap on first use and never freed; `PONG` reports `routes=17` (this line protocol), `trial` and
 `motion`. While a velocity runs the firmware refuses `A`: its own stop at the due time is its only
 software bound, and the attendant's cutoff is the immediate control. A run that ends needing a stop
 with none of its own sent, as when word 15's reply is lost, gets one fallback QUICK_STOP (best-effort

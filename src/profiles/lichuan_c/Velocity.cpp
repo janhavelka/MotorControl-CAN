@@ -42,7 +42,8 @@ uint32_t windowCycles(const VelocityOptions& o) {
     return o.enableWindowUs ? uint32_t(o.enableWindowUs / o.enableSpacingUs) : 0;
 }
 bool optionsValid(const VelocityOptions& o) {
-    return windowValid(o) && o.service.queueTimeoutUs && o.service.responseTimeoutUs &&
+    return (!o.wordSevenRelease.enabled || o.wordSevenRelease.word == 0 || o.wordSevenRelease.word == 6) &&
+           windowValid(o) && o.service.queueTimeoutUs && o.service.responseTimeoutUs &&
            o.service.identityWidths <= IdentityWidths::MEASURED_U8 &&
            o.service.countWidths <= CountWidths::MEASURED_U16 && o.pollIntervalUs &&
            o.maxPolls && o.pollIntervalUs <= uint64_t(INT64_MAX) / o.maxPolls &&
@@ -111,6 +112,14 @@ bool runningReport(const VelocitySample& s, StatusLayout layout) {
     return s.present && s.modeRaw == 3 && (s.statusword & STATUS_LOW_BITS) == STATUS_LOW_BITS &&
            (s.monitor & MONITOR_RUNNING) && !(s.monitor & MONITOR_RELEASED) && clean(s, layout);
 }
+Status velocityPulseRate(const AxisReservation& r, int64_t rpm, const VelocityEvidence& e,
+                         uint64_t now, uint64_t maxAge) {
+    const Status rate = checkPulseRate(r, rpm, now, maxAge);
+    if (rate.code == Err::ILLEGAL_VALUE && e.gate == VelocityGate::ATTENDED_EXPERIMENT &&
+        e.rangeProbe && e.allowPulseLimitExperiment)
+        return Ok();
+    return rate;
+}
 Status rateRange(const PreparedVelocityTarget& rate, const VelocityEvidence& e) {
     if (rate.rateBasis != NativeRateBasis::MOTOR_TURNS || rate.rateTime != TimeUnit::MINUTE ||
         rate.representation != NativeRepresentation::INTEGER)
@@ -173,7 +182,8 @@ Status check(const VelocityContext& output, const AxisReservation& r, const Read
     // magnitude has the experiment's own cap, and it claims nothing, so reverseQualified stays MEASURED's.
     const bool reverse = e.reverseQualified || e.reverseProbe;
     if ((e.gate != VelocityGate::MEASURED && !experiment) || !e.record ||
-        ((e.rangeProbe || e.reverseProbe) && !experiment) || e.layout == StatusLayout::UNSPECIFIED ||
+        ((e.rangeProbe || e.reverseProbe) && !experiment) || (e.allowPulseLimitExperiment && !probe) ||
+        e.layout == StatusLayout::UNSPECIFIED ||
         e.layout > StatusLayout::OP86 || e.layout == StatusLayout::ZH57 || !e.maximumForwardRpm ||
         e.maximumForwardRpm > (probe ? VELOCITY_RANGE_PROBE_MAXIMUM_RPM : 3000) ||
         (reverse ? !e.maximumReverseRpm || e.maximumReverseRpm > (e.reverseProbe ? cap : 3000)
@@ -252,6 +262,9 @@ Status check(const VelocityContext& output, const AxisReservation& r, const Read
         return s;
     }
     s = rateRange(result.rate, e);
+    if (!s)
+        return s;
+    s = velocityPulseRate(r, result.rate.effectiveNative, e, now, o.maximumAgeUs);
     if (!s)
         return s;
     // Acceleration-form ramps hold only for the start they were computed for (prompt 60 stage (c)).
@@ -425,7 +438,13 @@ void failure(VelocityContext& c, ActionOutcome reason, uint64_t now, const char*
     }
     c.outcome = c.firstFailure;
     c.servicedUs = now;
-    if (allowStop && c.needsStop && now < c.deadlineUs) {
+    // Once 0007 was acknowledged, the session may consider a release on that cycle only
+    // if 000F never crossed the controller boundary. Keep the prefix effects and stop debt.
+    const bool wordSevenOnly = (c.commandEvidenceMask & 2u) &&
+        c.commandHistory[1].protocolAcknowledged &&
+        (!(c.commandEvidenceMask & 4u) || !c.commandHistory[2].transmissionPossible) &&
+        !c.transmissionNoted;
+    if (allowStop && !wordSevenOnly && c.needsStop && now < c.deadlineUs) {
         c.phase = VelocityPhase::STOPPING;
         c.stopRequested = true;
         c.stopRequestedUs = now;
@@ -488,10 +507,21 @@ void finishCycle(VelocityContext& c, const ReadContext& read, uint64_t now) {
             c.change.firstPostChange = s;
         c.change.latestPostChange = s;
     }
+    if (c.observation == VelocityObservation::ENABLE && c.commandCursor == 1 && s.velocity) {
+        c.enableFault = EnableFaultSignal::WORD_SEVEN_SPEED;
+        c.enableFaultObservedUs = now;
+    }
     StatusIndications interpreted;
     interpretStatusword(s.statusword, c.evidence.layout, interpreted);
     if ((s.monitor & MONITOR_ALARM) || interpreted.alarm == StateIndication::YES) {
-        failure(c, ActionOutcome::DRIVE_FAULT, now, "velocity observation reports an alarm", true);
+        failure(c, ActionOutcome::DRIVE_FAULT, now,
+                c.enableFault == EnableFaultSignal::WORD_SEVEN_SPEED
+                    ? "speed reported at enable without a command; velocity observation reports an alarm"
+                    : "velocity observation reports an alarm", true);
+        return;
+    }
+    if (c.enableFault == EnableFaultSignal::WORD_SEVEN_SPEED) {
+        failure(c, ActionOutcome::OBSERVATION_SCOPE, now, "speed reported at enable without a command", false);
         return;
     }
     if (!clean(s, c.evidence.layout) || s.modeRaw != 3) {
@@ -703,6 +733,11 @@ Status checkChange(const VelocityContext& c, const AxisReservation& live,
     s = rateRange(rate, changeRange);
     if (!s)
         return s;
+    if (!samePulseSubdivision(c.reservation, live))
+        return error(VelocityError::TARGET, "the run's 2201 acquisition is no longer current");
+    s = checkPulseRate(live, rate.effectiveNative, c.startedUs, c.options.maximumAgeUs);
+    if (!s)
+        return s;
     if (rate.effectiveNative <= 0 || rate.effectiveNative > 3000 ||
         rate.effectiveNative > e.maximumForwardRpm)
         return error(VelocityError::RANGE, "velocity changes admit only positive replacement rates in scope",
@@ -757,6 +792,29 @@ Status yield(const VelocityContext& c, const ReadContext& read, const AxisReserv
     return Ok();
 }
 } // namespace
+
+bool noteVelocityFault(VelocityContext& c, const ReadTarget& current, uint16_t code,
+                       uint64_t earliest, uint64_t latest) noexcept {
+    if (latest < earliest || code != 0xff05 || !sameTarget(c.reservation.target, current) ||
+        !(c.commandEvidenceMask & 4u) || c.execution != ActionExecution::ACKNOWLEDGED ||
+        !c.commandHistory[2].protocolAcknowledged ||
+        earliest < c.commandHistory[2].completedUs ||
+        (c.state != ActionState::ACTIVE && latest > c.servicedUs &&
+         c.firstFailure != ActionOutcome::DRIVE_FAULT && c.outcome != ActionOutcome::DRIVE_FAULT))
+        return false;
+    if (checkPulseRate(c.reservation, c.rate.effectiveNative, c.startedUs,
+                       c.options.maximumAgeUs).code != Err::ILLEGAL_VALUE)
+        return false;
+    // A later change took the drive back below the cap. Its completion brackets the end
+    // of the original command; never attribute a subsequent alarm to that original rate.
+    if (c.change.serviceEvidencePresent && c.change.serviceEvidence.transmissionPossible &&
+        latest >= c.change.serviceEvidence.admittedUs)
+        return false;
+    if (c.enableFault == EnableFaultSignal::NONE)
+        c.enableFaultObservedUs = latest;
+    c.enableFault = EnableFaultSignal::OVER_LIMIT_FF05;
+    return true;
+}
 
 Status validateVelocity(const VelocityContext& output, const AxisReservation& r,
                         const ReadTarget& current, const ReadContext& state,
@@ -882,6 +940,18 @@ Status validateVelocityAdmission(const VelocityContext& c, const AxisReservation
          c.change.request.configurationGeneration != axis.binding.configurationGeneration ||
          c.stopRequested || c.firstFailure != ActionOutcome::NONE || c.readUncertain))
         return error(VelocityError::TARGET, "velocity change provenance changed");
+    const bool change = c.phase == VelocityPhase::CHANGE;
+    // The first actual handoff still needs fresh evidence. Once this exclusive run
+    // has started, the frozen value remains valid while the configuration is unchanged.
+    const bool started = c.setupEvidenceMask || c.modeEvidencePresent;
+    const int64_t rpm = change ? c.change.rate.effectiveNative : c.rate.effectiveNative;
+    if (!samePulseSubdivision(c.reservation, live))
+        return error(VelocityError::TARGET, "the run's 2201 acquisition is no longer current");
+    const Status pulse = change ? checkPulseRate(live, rpm, c.startedUs, c.options.maximumAgeUs)
+                                : velocityPulseRate(live, rpm, c.evidence, started ? c.startedUs : now,
+                                                    c.options.maximumAgeUs);
+    if (!pulse)
+        return pulse;
     if (now >= c.stopDueUs)
         return error(c.phase == VelocityPhase::CHANGE ? VelocityError::TIME : VelocityError::STATE,
                      "no velocity download at or after stop due");

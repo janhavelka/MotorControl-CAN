@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### CL86-C enable-fault guards
+
+- Move and finite velocity admission check the measured subdivision against a 2.5 MHz project margin.
+- Failed enables retain independent release evidence when word seven was acknowledged and fifteen
+  stayed unsent. Applications receive a typed advisory for unexpected speed at seven or an associated
+  over-limit FF05. The example holds that axis until acknowledgement or a later boot-up.
+- Bench route protocol 17 adds explicit attended flags for over-limit probes and a word-zero release
+  experiment. Existing position and velocity routes collect the DRIVER group before motion.
+
 ### Common feedback and firmware package audit (prompts 64?65)
 
 - `AxisSession::getFeedback` returns exact motor turns from the feedback zero

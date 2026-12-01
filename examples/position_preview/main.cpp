@@ -20,6 +20,7 @@ struct Simulated {
         switch (index) {
         case 0x1018: return sub == 0 ? 3 : 0x300 + sub;
         case 0x2100: return monitor;
+        case 0x2201: return 3200;
         case 0x6041:
             if (moving && !travel--) {
                 moving = false;
@@ -70,14 +71,17 @@ C::SdoCompletion answer(const C::SdoTransfer& t, Simulated& drive, uint64_t admi
     return c;
 }
 // Runs one ordinary read to its end against the simulation.
-bool run(L::ReadContext& read, Simulated& drive, uint64_t& now, M::Generation node) {
+bool run(L::ReadContext& read, Simulated& drive, uint64_t& now, M::Generation node,
+         L::AxisReservation* reservation = nullptr) {
     while (read.state == M::ReadState::ACTIVE) {
         L::PreparedRead work;
         if (!L::nextRead(read, now, work) || !work.ready)
             return false;
         const uint64_t admitted = now;
         now += 500;
-        if (!L::advanceRead(read, answer(work.transfer, drive, admitted, now, node), now))
+        const auto terminal = answer(work.transfer, drive, admitted, now, node);
+        if (!L::advanceRead(read, terminal, now) ||
+            (reservation && work.transfer.index == 0x2201 && !L::rememberPulseSubdivision(*reservation, terminal)))
             return false;
     }
     return read.state == M::ReadState::SUCCEEDED;
@@ -145,9 +149,13 @@ int main() {
         !run(identityRead, drive, now, target.nodeGeneration) ||
         !L::getIdentity(identityRead, target, now, 100000, identity))
         return 2;
+    static L::DriverContext driver;
+    if (!L::prepareDriverRead(driver, target, 3, now, now + 100000, service, L::DriverGroup::DRIVER) ||
+        !run(driver.read, drive, now, target.nodeGeneration, &reservation))
+        return 3;
     const uint8_t blocks = uint8_t((1u << unsigned(L::StateBlock::MONITORS)) |
                                    (1u << unsigned(L::StateBlock::STATUS)));
-    if (!L::prepareState(state, target, 3, now, now + 100000, service, blocks) ||
+    if (!L::prepareState(state, target, 4, now, now + 100000, service, blocks) ||
         !run(state, drive, now, target.nodeGeneration))
         return 3;
     M::MoveRequest move;
@@ -167,7 +175,7 @@ int main() {
     // Without the reviewed measurement of acceptance and completion the gate stays closed.
     const M::Status gated = L::prepareMoveAbsolute(
         context, reservation, target, state, control, identity, L::MoveEvidence(), move, profile,
-        nullptr, axis, nullptr, 4, now, now + 400000, options);
+        nullptr, axis, nullptr, 5, now, now + 400000, options);
     std::printf("Closed gate: %s (UNSUPPORTED is expected; this example has no measured move record)\n",
                 gated.msg);
     if (gated.code != M::Err::UNSUPPORTED)
@@ -210,7 +218,7 @@ int main() {
     relative.position.basis = M::RelativeBasis::ACTUAL;
     const M::Status unmeasured = L::prepareMoveRelative(
         context, reservation, target, state, control, identity, simulated, relative, profile,
-        nullptr, relativeAxis, witness, 4, now, now + 400000, options);
+        nullptr, relativeAxis, witness, 5, now, now + 400000, options);
     std::printf("Relative move: %s (UNSUPPORTED is expected; this example has no measured relative base)\n",
                 unmeasured.msg);
     if (unmeasured.code != M::Err::UNSUPPORTED ||
@@ -218,7 +226,7 @@ int main() {
         return 11;
 
     if (!L::prepareMoveAbsolute(context, reservation, target, state, control, identity, simulated,
-                                move, profile, nullptr, axis, nullptr, 4, now, now + 400000, options))
+                                move, profile, nullptr, axis, nullptr, 5, now, now + 400000, options))
         return 5;
     C::SdoCompletion latestControl = control;
     while (context.state == M::ActionState::ACTIVE) {

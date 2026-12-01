@@ -1521,7 +1521,19 @@ void trial706() {
     CHECK(c.completed.position == -999 && r.one.witness.nativePosition == 1000);
 }
 
+void pulseCeiling() {
+    scenario = "position speed uses this reservation's 2201";
+    Rig r;
+    r.drive.subdivision = 51200;
+    r.ready();
+    const auto before = r.wire.sentCount;
+    const auto high = r.request(evidence(), moveRequest(TARGET, 2930));
+    CHECK(high.code == M::Err::ILLEGAL_VALUE && high.detail == 2500267);
+    CHECK(!r.a.moveActive() && r.wire.sentCount == before);
+    CHECK(r.request(evidence(), moveRequest(TARGET, 2929)));
+}
 void runAll() {
+    pulseCeiling();
     golden();
     trial706();
     enableChain();

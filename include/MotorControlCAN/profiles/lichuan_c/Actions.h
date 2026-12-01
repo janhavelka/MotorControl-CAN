@@ -92,6 +92,22 @@ enum class StopKind : uint8_t {
     HALT, ///< Modes 1/3: 010F; mode 6: 000F bit4 falling from acknowledged 001F (derived word).
     QUICK_STOP ///< EN86/ZH86 p12 and OP86 p10 000F to 000B example, no certified safety claim.
 };
+/** The caller's explicit, unmeasured release experiment, off by default. When enabled, word (0x0000 or
+ * 0x0006, nothing else) is sent from a report outside the measured rows whose refusal is MOVING, MODE,
+ * LOOP or PATTERN, or from a row 1 to 3 report whose row names another word. The result is marked as an
+ * experiment; only a reviewed measured result adds a row. */
+struct ReleaseExperiment {
+    bool enabled = false; ///< Explicitly requested by the caller.
+    uint16_t word = 0;    ///< 0x0000 or 0x0006; never 0x0080 outside row 3, never bits 0..2 all set.
+};
+/** Application advisory from measured CL86-C fault behavior. No action is implied. */
+enum class EnableFaultSignal : uint8_t {
+    NONE,            ///< No qualifying evidence.
+    WORD_SEVEN_SPEED, ///< Fresh nonzero 606C after acknowledged 0007, before 000F.
+    OVER_LIMIT_FF05  ///< FF05 during an explicitly over-limit run.
+};
+/** @param signal Evidence from this operation. @return Static operator guidance, empty for NONE. */
+const char* enableFaultMessage(EnableFaultSignal signal) noexcept;
 /** Caller policy, not manufacturer response/stop timing. Defaults intentionally reject. */
 struct ActionOptions {
     ReadOptions service;                ///< Nonzero queue/response budgets for each service.
@@ -107,6 +123,7 @@ struct ActionOptions {
      * on. Its product fields admit like that reference's; firmwareUnqualified still compares with
      * measuredIdentity(). Absent by default; other actions ignore it. */
     IdentityReference identityReference;
+    ReleaseExperiment wordSevenRelease; ///< Optional release experiment for this enable alone.
 };
 /** Concrete action's active phase. */
 enum class ActionPhase : uint8_t {
@@ -487,14 +504,6 @@ struct ReleaseReport {
     bool loopKnown = false;    ///< loopModeRaw holds a fresh 2500 read; needed for row 2 only.
     uint16_t loopModeRaw = 0;  ///< 2500 raw: 1 open loop, 2 closed loop (Tuning.h LoopMode).
 };
-/** The caller's explicit, unmeasured release experiment, off by default. When enabled, word (0x0000 or
- * 0x0006, nothing else) is sent from a report outside the measured rows whose refusal is MOVING, MODE,
- * LOOP or PATTERN, or from a row 1 to 3 report whose row names another word. The result is marked as an
- * experiment; only a reviewed measured result adds a row. */
-struct ReleaseExperiment {
-    bool enabled = false; ///< Explicitly requested by the caller.
-    uint16_t word = 0;    ///< 0x0000 or 0x0006; never 0x0080 outside row 3, never bits 0..2 all set.
-};
 /** The release table's answer for one report. */
 struct ReleaseDecision {
     ReleaseRow row = ReleaseRow::NONE;                 ///< The row, EXPERIMENT for an experiment word.
@@ -622,6 +631,7 @@ struct ActionContext {
     uint8_t commandCursor = 0;
     AlarmIncident incident; ///< CLEAR_ALARM only: the prerequisite, kept after later cycles.
     CounterBaseline baseline; ///< SET_DEVICE_POSITION only: admission feedback, kept after later cycles.
+    EnableFaultSignal enableFault = EnableFaultSignal::NONE; ///< Historical word-seven advisory.
     EnableRecord enable;    ///< ENABLE only: evidence, targets and per-step observations.
     ModeSelectRecord modeSelect; ///< SELECT_MODE only: the request and its admission report.
     /** RELEASE only: the table's answer, the admission report and the settling cycle's 606C. */
@@ -1046,6 +1056,10 @@ Status prepareModeSelect(ActionContext& output, const AxisReservation& reservati
  * 100A, 1018:03, 2001) that differ admit the word and set output.release.identity.firmwareUnqualified.
  * Row 4 sends nothing and is answered without it: a current observation is still compared and recorded,
  * any other leaves the record's outcome NONE.
+ * @param[in] supplementalErrors Optional fresh SDO ERRORS from the same reservation after the state
+ * cycle. Supplies missing ERRORS only. STATUS, MONITORS and FEEDBACK always come from state.
+ * @param[in] selector Optional successful single U16 2500 upload following state under this reservation,
+ * in place of loop. Carries its own channel, node epoch and acquisition interval.
  * @param[in] loop Optional fresh CONTROL observation (getControl) whose 2500 decides row 2; null leaves
  * row 2's report refused as LOOP. When given it must be current for the reservation's target, begun
  * under the reservation and within options.maximumAgeUs, or STATE is returned.
@@ -1064,7 +1078,9 @@ Status prepareModeSelect(ActionContext& output, const AxisReservation& reservati
 Status prepareRelease(ActionContext& output, const AxisReservation& reservation, const ReadContext& state,
                       const IdentityObservation& identity, const ControlObservation* loop,
                       const ReleaseExperiment& experiment, uint32_t operation, uint64_t nowUs,
-                      uint64_t deadlineUs, const ActionOptions& options) noexcept;
+                      uint64_t deadlineUs, const ActionOptions& options,
+                      const ReadContext* supplementalErrors = nullptr,
+                      const CANOPEN::SdoCompletion* selector = nullptr) noexcept;
 /** Record a local withdrawal while this action's admitted work is still in flight, so that its
  * terminal is consumed as evidence and cannot complete the action. Sends nothing and stops nothing.
  * @param[in,out] context Active context with no earlier withdrawal; unchanged on refusal.

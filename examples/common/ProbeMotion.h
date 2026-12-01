@@ -39,7 +39,39 @@ struct MotionValue {
     MotorControlCAN::TimeUnit rateTime =
         MotorControlCAN::TimeUnit::SECOND; ///< Rate destination time denominator.
 };
-/** Owned status projection, frozen at terminal. Never a physical standstill claim. */
+/** Per-axis operator hold. A signal records advice without admitting a device operation. */
+class EnableFaultHold {
+  public:
+    /** @param session This axis's native session. A later fault read can identify an already terminated run. */
+    void observe(const AxisSession& session) noexcept;
+    /** @param health Health of this exact axis. Only a later observed boot-up clears the hold. */
+    void observeBoot(const MotorControlCANOwner::Health& health) noexcept {
+        if (health.lastBootUpKnown && health.lastBootUpUs > observedUs_)
+            acknowledge();
+    }
+    /** Acknowledge the reported condition locally. Sends no frame. */
+    void acknowledge() noexcept {
+        reason_ = MotorControlCAN::LICHUAN_C::EnableFaultSignal::NONE;
+        pending_ = false;
+    }
+    /** @return Whether this application finding still needs an operator notice. */
+    bool noticePending() const noexcept { return pending_; }
+    /** The application successfully delivered or queued a notice of this finding. */
+    void noticeQueued() noexcept { pending_ = false; }
+    /** @return The unacknowledged finding or NONE. */
+    MotorControlCAN::LICHUAN_C::EnableFaultSignal signal() const noexcept { return reason_; }
+  private:
+    MotorControlCAN::LICHUAN_C::EnableFaultSignal reason_ = MotorControlCAN::LICHUAN_C::EnableFaultSignal::NONE;
+    struct Source {
+        uint32_t operation = 0;
+        uint64_t startedUs = 0;
+    } enable_, velocity_;
+    uint64_t observedUs_ = 0;
+    bool pending_ = false;
+    void record(Source& source, MotorControlCAN::LICHUAN_C::EnableFaultSignal signal,
+                uint32_t operation, uint64_t startedUs, uint64_t observedUs) noexcept;
+};
+/** Owned status projection. A later correlated fault read can add an advisory to a terminal result. */
 struct MotionResult {
     MotionKind kind = MotionKind::NONE; ///< Actual requested operation.
     uint32_t id = 0; ///< Stable helper identity; independent of console and native operation IDs.
@@ -67,6 +99,7 @@ struct MotionResult {
     bool abortKnown = false;  ///< Full unsigned abortCode is meaningful.
     uint32_t abortCode = 0;   ///< Never narrowed into Status::detail.
     uint64_t completedUs = 0; ///< Native last processing time; zero is valid.
+    MotorControlCAN::LICHUAN_C::EnableFaultSignal enableFault = MotorControlCAN::LICHUAN_C::EnableFaultSignal::NONE; ///< Correlated native advisory.
     MotionValue target;       ///< Move target, in command increments.
     MotionValue rate;      ///< Move/velocity rate or home search rate, with destination dimensions.
     MotionValue creepRate; ///< Home creep rate only.
@@ -181,10 +214,11 @@ class ProbeMotion {
      * @param app Stationary application. @param owner Its sole owner.
      * @param session Session registered through app.openAxis.
      * @param current Mutable actual route. @param axis Live conversion facts.
-     * @param reference Actual qualified witness storage, never synthesized. */
+     * @param reference Actual qualified witness storage, never synthesized.
+     * @param shared Stationary application hold shared by other front ends for this same axis, if supplied. */
     ProbeMotion(ProbeApp& app, MotorControlCANOwner::CanBusOwner& owner, AxisSession& session,
                 MotorControlCAN::LICHUAN_C::ReadTarget& current, MotorControlCAN::AxisConfig& axis,
-                MotorControlCAN::AxisReference& reference) noexcept;
+                MotorControlCAN::AxisReference& reference, EnableFaultHold* shared = nullptr) noexcept;
     ProbeMotion(const ProbeMotion&) = delete;            ///< Live storage cannot be copied.
     ProbeMotion& operator=(const ProbeMotion&) = delete; ///< Live storage cannot be copied.
     /** @param app Expected application. @param owner Expected owner.
@@ -207,7 +241,11 @@ class ProbeMotion {
      * @param native Native command coordinate of host zero. @param nowUs Supplied microseconds.
      * @return Same atomic host-change contract; consumed reference is withdrawn after success. */
     MotorControlCAN::Status setOrigin(int64_t native, uint64_t nowUs) noexcept;
-    /** @return Actual borrowed session, for evidence inspection only. */
+    /** @return This axis's application hold for local operator acknowledgement. */
+    EnableFaultHold& enableFaultHold() noexcept { return hold_; }
+    /** @return Guard of this retained enable or velocity attempt, or nullptr without an eligible refusal. */
+    const WordSevenGuard* wordSevenGuard() const noexcept;
+    /** @return The native session for this axis. */
     const AxisSession& session() const noexcept { return session_; }
     /** @return True only for registered session and complete current route/configuration facts. */
     bool current() const noexcept;
@@ -469,7 +507,7 @@ class ProbeMotion {
      * Follows only this helper's home/counter operation's already completed owner configuration
      * advance into the borrowed target and matching selection; retained reads keep old provenance.
      * @param nowUs Supplied microseconds, at least owner time.
-     * @return False unchanged on backward time; active results remain live, terminals freeze. */
+     * @return False unchanged on backward time. Terminal command outcomes stay frozen while later fault reads can add advice. */
     bool service(uint64_t nowUs) noexcept;
     /** Exact motion-owned download guard. Call inside owner.beforeTransmit with the actual
      * per-node unhandled/maybe-fault decision. False must not fall through to a permissive guard.
@@ -518,6 +556,8 @@ class ProbeMotion {
     ProbeApp& app_;
     MotorControlCANOwner::CanBusOwner& owner_;
     AxisSession& session_;
+    EnableFaultHold localHold_;
+    EnableFaultHold& hold_;
     MotorControlCAN::LICHUAN_C::ReadTarget& current_;
     MotorControlCAN::AxisConfig& axis_;
     MotorControlCAN::AxisReference& reference_;
@@ -582,7 +622,7 @@ class ProbeMotion {
                                   RecordSlot& slot) noexcept;
     bool graph() const noexcept;
     MotorControlCAN::Status prerequisite() const noexcept;
-    MotorControlCAN::Status admission(uint64_t nowUs, uint64_t deadlineUs) const noexcept;
+    MotorControlCAN::Status admission(uint64_t nowUs, uint64_t deadlineUs, bool motion = false) const noexcept;
     MotorControlCAN::Status hostChange(uint64_t nowUs) const noexcept;
     void forgetPrerequisites() noexcept;
     void followCoordinates() noexcept;

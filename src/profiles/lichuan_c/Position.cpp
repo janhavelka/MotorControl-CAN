@@ -410,6 +410,9 @@ Status checkMove(const MoveContext& output, const AxisReservation& r, const Read
     s = checkSpeed(result.speed);
     if (!s)
         return s;
+    s = checkPulseRate(r, result.speed.effectiveNative, now, options.maximumAgeUs);
+    if (!s)
+        return s;
     // An acceleration-form 6083 holds only for the start it was computed for (prompt 60 stage (c)).
     const RampSource& source = profile.rampSource;
     if (source.acceleration &&
@@ -764,6 +767,7 @@ void publishMove(MoveContext& output, const Checked& result, const AxisReservati
     c.retryClass = RetryClass::MOTION_LIKE;
     c.phase = MovePhase::PARAMETERS;
     c.operation = operation;
+    c.pulseAdmissionUs = nowUs;
     c.startedUs = c.servicedUs = c.eligibleUs = c.stepStartedUs = nowUs;
     c.deadlineUs = deadlineUs;
     c.setupMask = result.mask;
@@ -1068,6 +1072,11 @@ Status checkReplacement(const MoveContext& output, const MoveContext& original,
     s = checkSpeed(checked.speed);
     if (!s)
         return s;
+    if (!samePulseSubdivision(original.reservation, live))
+        return moveError(MoveError::TARGET, "the move's 2201 acquisition is no longer current");
+    s = checkPulseRate(live, checked.speed.effectiveNative, original.pulseAdmissionUs, original.options.maximumAgeUs);
+    if (!s)
+        return s;
     DriverSettings settings;
     settings.positionSpeedRpm = uint32_t(checked.speed.effectiveNative);
     settings.rampUpTimeMs = request.profile.rampUpTimeMs;
@@ -1146,6 +1155,7 @@ Status prepareMoveReplacement(MoveContext& output, const MoveContext& original,
         return s;
     publishMove(output, checked, live, original.trigger, original.evidence, request.profile,
                 operation, now, original.deadlineUs, original.options);
+    output.pulseAdmissionUs = original.pulseAdmissionUs;
     output.relation.originalOperationId = original.operation;
     output.relation.replacementOperationId = operation;
     output.replacementEvidence = evidence;
@@ -1252,6 +1262,10 @@ namespace {
 // was prepared, and again when the frame is handed over.
 Status recheckAdmission(const MoveContext& c, const AxisConfig& axis,
                         const AxisReference* reference, uint64_t now) {
+    const uint64_t pulseAt = c.setupEvidenceMask || c.relation.originalOperationId ? c.pulseAdmissionUs : now;
+    const Status pulse = checkPulseRate(c.reservation, c.speed.effectiveNative, pulseAt, c.options.maximumAgeUs);
+    if (!pulse)
+        return pulse;
     Status s = validatePreparedTarget(c.parameters.target, axis, reference, now);
     if (!s) {
         s.detail += int32_t(PositionParameterError::AXIS_ERROR_BASE) +
@@ -1293,6 +1307,15 @@ Status validateMoveAdmission(const MoveContext& c, const AxisConfig& axis,
     return recheckAdmission(c, axis, reference, now);
 }
 
+Status validateMoveAdmission(const MoveContext& c, const AxisReservation& live, const AxisConfig& axis,
+                             const AxisReference* reference, uint64_t now) noexcept {
+    if (overlaps(&c, sizeof c, &live, sizeof live))
+        return moveError(MoveError::OVERLAP, "move handoff recheck requires the live reservation");
+    if (!samePulseSubdivision(c.reservation, live))
+        return moveError(MoveError::TARGET, "the admitted 2201 subdivision changed");
+    return validateMoveAdmission(c, axis, reference, now);
+}
+
 Status noteMoveTransmission(MoveContext& c, const AxisReservation& live, const ReadTarget& current,
                             const AxisConfig& axis, const AxisReference* reference,
                             DriverContext* const* retained, uint8_t count, uint64_t now) noexcept {
@@ -1315,7 +1338,7 @@ Status noteMoveTransmission(MoveContext& c, const AxisReservation& live, const R
     if (c.phase != MovePhase::REARM) {
         // The actual admission of a parameter or trigger write. The rearm follows an observed
         // completion and takes no recheck.
-        s = recheckAdmission(c, axis, reference, now);
+        s = validateMoveAdmission(c, live, axis, reference, now);
         if (!s)
             return s;
     }

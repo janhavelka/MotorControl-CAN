@@ -217,6 +217,7 @@ struct Address {
     uint8_t sub;
 };
 const Address IMAGE[] = {{0x2100, 0}, {0x2101, 0}, {0x2102, 0}, {0x6041, 0}, {0x6061, 0}, {0x6064, 0}, {0x606c, 0}};
+const Address DRIVER_GROUP[] = {{0x2200, 0}, {0x2201, 0}};
 const Address FULL[] = {{0x1001, 0}, {0x603f, 0}, {0x2100, 0}, {0x2101, 0}, {0x2102, 0},
                         {0x6041, 0}, {0x6061, 0}, {0x6064, 0}, {0x606c, 0}};
 const Address IDENTITY[] = {{0x1000, 0}, {0x1009, 0}, {0x100a, 0}, {0x1018, 0}, {0x1018, 1},
@@ -306,11 +307,12 @@ void testPassiveAndRefusals() {
     r->turns(200);
     CHECK(r->driver.requests.empty() && r->console.output.empty() && !r->route.record());
     CHECK(std::strcmp(r->start("M1,1,0,3,250"), "unattended") == 0);
-    CHECK(std::strcmp(r->start("E1,1,0,1,1,32823,5000,120,10000,800"), "unattended") == 0);
+    CHECK(std::strcmp(r->start("E1,1,0,1,1,32823,5000,120,10000,900"), "unattended") == 0);
     CHECK(std::strcmp(r->start("S1,1,0,1,2000,0,100"), "unattended") == 0);
     CHECK(std::strcmp(r->start("P1,1,1,0,16,1,1000,1000,8,250,0,0,0,0,0"), "control") == 0);
     // A deadline whose polls would not fit the record is refused before anything is sent.
     CHECK(std::strcmp(r->start("E1,1,1,1,1,32823,5000,120,55000,100"), "capacity") == 0);
+    CHECK(std::strcmp(r->start("E1,1,1,1,1,32823,5000,120,10000,800"), "capacity") == 0);
     CHECK(std::strcmp(r->start("S1,1,1,1,55000,0,10"), "capacity") == 0);
     CHECK(std::strcmp(r->start("P1,1,1,0,16,1,1000,1000,16,500,0,0,0,0,0"), "capacity") == 0);
     CHECK(std::strcmp(r->start("P1,1,1,0,16,1,1000,1000,12,5000,0,0,0,0,0"), "duration") == 0);
@@ -551,7 +553,7 @@ void testModeEnableStop() {
 
     scenario = "enable";
     const size_t enableStart = r->driver.requests.size();
-    const E::RouteRecord& enable = r->run("E1,12,1,1,1,32823,5000,120,10000,800");
+    const E::RouteRecord& enable = r->run("E1,12,1,1,1,32823,5000,120,10000,900");
     CHECK(enable.failure == E::RouteFailure::NONE && enable.enableRequested);
     const L::ActionContext& c = r->one.enableAction();
     CHECK(c.state == M::ActionState::SUCCEEDED && c.outcome == M::ActionOutcome::OBSERVED);
@@ -605,13 +607,14 @@ void testPosition() {
     r->run("M1,1,1,1,200");
     r->release();
     r->heartbeat(1);
-    r->run("E1,2,1,1,1,32823,5000,120,10000,800");
+    r->run("E1,2,1,1,1,32823,5000,120,10000,900");
     r->release();
     const size_t first = r->driver.requests.size();
     const E::RouteRecord& p = r->run("P1,3,1,0,16,1,1000,1000,6,100,1,2,2000,0,250");
     CHECK(p.failure == E::RouteFailure::NONE && p.checkPassed && p.cycles == 2 && p.stopRequested);
     CHECK(p.motionTotal == 4 && p.caseCount == 1);
     size_t at = first;
+    expectUploads(*r, at, 1, DRIVER_GROUP, 2);
     expectUploads(*r, at, 1, FULL, 9);
     const Address before[] = {{0x6081, 0}, {0x6083, 0}, {0x6084, 0}, {0x607a, 0}};
     expectUploads(*r, at, 1, before, 4);
@@ -634,7 +637,7 @@ void testPosition() {
     CHECK(has(text, "TRIAL_LAST passed=1 blocks=1c 1001=00 603f=0000 2100=0004")); // Running, as reported.
     r->release();
     // The session wrote motion: no new enable on it, and no second experiment without a new 000F.
-    CHECK(std::strcmp(r->start("E1,4,1,1,1,32823,16,120,10000,800"), "history") == 0);
+    CHECK(std::strcmp(r->start("E1,4,1,1,1,32823,16,120,10000,900"), "history") == 0);
     CHECK(std::strcmp(r->start("P1,4,1,16,16,1,1000,1000,4,250,0,0,0,0,0"), "control") == 0);
 }
 // Prerequisites refuse before any write; a lost reply ends the route with nothing after it.
@@ -686,7 +689,7 @@ void testPrerequisitesAndLostReplies() {
     // The mode may have changed unacknowledged: the session's record refuses any enable, also on
     // the reopened route, so no repair replays or builds on the uncertain write.
     CHECK(lost->two.motionHistoryWritten());
-    CHECK(lost->start("E2,2,1,1,1,32823,5000,120,10000,800") != nullptr);
+    CHECK(lost->start("E2,2,1,1,1,32823,5000,120,10000,900") != nullptr);
     CHECK(lost->downloadsFrom(0) == 1);
 
     scenario = "position-prerequisite";
@@ -694,7 +697,7 @@ void testPrerequisitesAndLostReplies() {
     p->run("M1,1,1,1,200");
     p->release();
     p->heartbeat(1);
-    p->run("E1,2,1,1,1,32823,5000,120,10000,800");
+    p->run("E1,2,1,1,1,32823,5000,120,10000,900");
     p->release();
     const size_t first = p->driver.requests.size();
     const E::RouteRecord& wrong = p->run("P1,3,1,5,16,1,1000,1000,4,100,0,0,0,0,0");
@@ -724,7 +727,7 @@ void testEnableWithdrawals() {
     r->release();
     r->heartbeat(1);
     const size_t first = r->driver.requests.size();
-    const E::RouteRecord& measured = r->run("E1,2,1,1,0,32822,5001,120,10000,800");
+    const E::RouteRecord& measured = r->run("E1,2,1,1,0,32822,5001,120,10000,900");
     CHECK(measured.failure == E::RouteFailure::NONE && measured.enableRequested && r->downloadsFrom(first) == 3);
     CHECK(r->one.enableAction().enable.evidence.gate == L::EnableGate::MEASURED &&
           r->one.enableAction().enable.start == L::EnableStart::POWER_UP);
@@ -741,7 +744,7 @@ void testEnableWithdrawals() {
     f->driver.drives[0].monitor = 0x0011; // Released and in place: the released standstill.
     f->driver.drives[0].status = 0x8050;
     const size_t before = f->driver.requests.size();
-    const E::RouteRecord& refused = f->run("E1,3,1,1,1,32807,5000,120,10000,800");
+    const E::RouteRecord& refused = f->run("E1,3,1,1,1,32807,5000,120,10000,900");
     CHECK(refused.failure == E::RouteFailure::REFUSED && refused.statusPresent && f->downloadsFrom(before) == 0);
     CHECK(has(f->dump(), "TRIAL_STATUS code="));
     f->release();
@@ -752,7 +755,7 @@ void testEnableWithdrawals() {
     e->release();
     e->heartbeat(1);
     const size_t start = e->driver.requests.size();
-    CHECK(!e->start("E1,2,1,1,1,32823,5000,120,10000,800"));
+    CHECK(!e->start("E1,2,1,1,1,32823,5000,120,10000,900"));
     for (unsigned i = 0; i < 4000 && e->downloadsFrom(start) < 1; ++i)
         e->turn();
     M::Frame emcy = frame(0x81, 8);
@@ -774,7 +777,7 @@ void testEnableWithdrawals() {
     a->release();
     a->heartbeat(1);
     const size_t mark = a->driver.requests.size();
-    CHECK(!a->start("E1,2,1,1,1,32823,5000,120,10000,800"));
+    CHECK(!a->start("E1,2,1,1,1,32823,5000,120,10000,900"));
     for (unsigned i = 0; i < 4000 && a->downloadsFrom(mark) < 1; ++i)
         a->turn();
     CHECK(!a->route.abort(a->console.now));
@@ -841,14 +844,14 @@ void testMotionBudget() {
         r->driver.drives[node].status = 0x8050;
     }
     for (unsigned i = 0; i < 3; ++i) {
-        CHECK(r->run("E1," + id() + ",1,1,1,32823,5001,120,10000,800").failure == E::RouteFailure::REFUSED);
+        CHECK(r->run("E1," + id() + ",1,1,1,32823,5001,120,10000,900").failure == E::RouteFailure::REFUSED);
         r->release();
     }
-    CHECK(std::strcmp(r->start("E1," + id() + ",1,1,1,32823,5001,120,10000,800"), "budget") == 0);
-    CHECK(r->run("E2," + id() + ",1,1,1,32823,5001,120,10000,800").failure == E::RouteFailure::REFUSED);
+    CHECK(std::strcmp(r->start("E1," + id() + ",1,1,1,32823,5001,120,10000,900"), "budget") == 0);
+    CHECK(r->run("E2," + id() + ",1,1,1,32823,5001,120,10000,900").failure == E::RouteFailure::REFUSED);
     r->release();
     CHECK(r->route.motionAdmissions() == 12);
-    CHECK(std::strcmp(r->start("E2," + id() + ",1,1,1,32823,5001,120,10000,800"), "budget") == 0);
+    CHECK(std::strcmp(r->start("E2," + id() + ",1,1,1,32823,5001,120,10000,900"), "budget") == 0);
     CHECK(r->downloadsFrom(0) == 2); // The two 6060 writes.
     // Reads are not motion admissions.
     CHECK(r->run("A1," + id()).failure == E::RouteFailure::NONE);
@@ -901,7 +904,7 @@ void enabled(Rig& r, uint32_t& trial, unsigned node = 1) {
     CHECK(r.run("M" + n + "," + id(trial) + ",1,1,200").failure == E::RouteFailure::NONE);
     r.release();
     r.heartbeat(node);
-    CHECK(r.run("E" + n + "," + id(trial) + ",1,1,1,32823,5000,120,10000,800").failure == E::RouteFailure::NONE);
+    CHECK(r.run("E" + n + "," + id(trial) + ",1,1,1,32823,5000,120,10000,900").failure == E::RouteFailure::NONE);
     r.release();
     CHECK(r.session(node).latestControl() && r.session(node).latestControl()->transfer.data[0] == 0x0f);
 }
@@ -1320,6 +1323,7 @@ void testMove() {
     CHECK(!r->one.moveFenced() && c.evidence.record == 19 && c.evidence.firmware.firmwareCode == FIRMWARE);
     size_t at = first;
     expectUploads(*r, at, 1, IDENTITY, 9);
+    expectUploads(*r, at, 1, DRIVER_GROUP, 2);
     expectUploads(*r, at, 1, FULL, 9);
     const uint8_t writes[5][8] = {{0x23, 0x7a, 0x60, 0, 16, 0, 0, 0},
                                   {0x23, 0x81, 0x60, 0, 1, 0, 0, 0},
@@ -1365,7 +1369,7 @@ void testMoveRefusals() {
     r->release();
     r->heartbeat(1);
     CHECK(std::strcmp(r->start(move(1, trial)), "control") == 0); // No enable: no 000F.
-    CHECK(r->run("E1," + id(trial) + ",1,1,1,32823,5000,120,10000,800").failure == E::RouteFailure::NONE);
+    CHECK(r->run("E1," + id(trial) + ",1,1,1,32823,5000,120,10000,900").failure == E::RouteFailure::NONE);
     r->release();
     const size_t first = r->driver.requests.size();
     MoveSpec firmware;
@@ -1583,7 +1587,7 @@ void testLostEvidence() {
     e->release();
     e->heartbeat(1);
     first = e->driver.requests.size();
-    CHECK(!e->start("E1," + id(trial) + ",1,1,1,32823,5000,120,10000,800"));
+    CHECK(!e->start("E1," + id(trial) + ",1,1,1,32823,5000,120,10000,900"));
     atLoss = floodUntilEnd(*e, first, 1, wordSent);
     const E::RouteRecord& n = *e->route.record();
     CHECK(n.failure == E::RouteFailure::EVIDENCE_LOSS && n.lossCancel && n.enableRequested);
@@ -1718,7 +1722,7 @@ void testPlanValidation() {
     scenario = "plan";
     std::unique_ptr<Rig> r(new Rig);
     E::RoutePlan enable, stop, move, mode;
-    const std::string e = "E1,1,1,1,1,32823,5000,120,10000,800", s = "S1,1,1,1,2000,0,200", g = "G1,1,1,0,16,1,1000,"
+    const std::string e = "E1,1,1,1,1,32823,5000,120,10000,900", s = "S1,1,1,1,2000,0,200", g = "G1,1,1,0,16,1,1000,"
                           "1000,10000,1000,19,1,4096,4096,1,32768,32768,1,262546,18,52,4096,1,65537,1024,291,0,0,0,1,2,"
                           "2000,0,500";
     CHECK(E::parseRouteCommand(e.data(), e.size(), enable) && E::routePlanValid(enable));
@@ -1782,7 +1786,7 @@ void testIntegrity() {
     CHECK(!E::checkRouteIntegrity(nullptr, 14, body));
     uint32_t trial = 40;
     const std::string lines[] = {move(1, trial), position(1, trial, 0, 16, 4, 100, "1,2,2000,0,200"),
-                                 "E1,7,1,1,2,32823,-5000,120,10000,800", rearm(2, trial)};
+                                 "E1,7,1,1,2,32823,-5000,120,10000,900", rearm(2, trial)};
     unsigned parsed = 0;
     for (const std::string& line : lines) {
         const std::string sent = signLine(line);
@@ -2471,6 +2475,7 @@ void testRelative() {
     CHECK(v.targetReadPresent && v.targetRead == 16 && v.commandedKnown && v.commanded == 16 &&
           v.commandedTrial == positionTrial && !v.commandedRelative);
     size_t at = first;
+    expectUploads(*r, at, 1, DRIVER_GROUP, 2);
     expectUploads(*r, at, 1, FULL, 9);
     const Address before[] = {{0x6081, 0}, {0x6083, 0}, {0x6084, 0}, {0x607a, 0}};
     expectUploads(*r, at, 1, before, 4);
@@ -2565,6 +2570,7 @@ void testMoveRelative() {
           c.parameters.target.retainedReference.source == M::ScaleSource::READBACK);
     size_t at = first;
     expectUploads(*r, at, 1, IDENTITY, 9);
+    expectUploads(*r, at, 1, DRIVER_GROUP, 2);
     expectUploads(*r, at, 1, FULL, 9);
     expectUploads(*r, at, 1, FULL, 9);
     const uint8_t writes[5][8] = {{0x23, 0x7a, 0x60, 0, 16, 0, 0, 0},
@@ -3351,7 +3357,7 @@ void testParseVelocityHome() {
     w = v;
     w.attended = 2;
     bad.push_back(velocityLine(1, trial, w));
-    bad.push_back(velocityLine(1, trial, v) + ",0"); // One field too many.
+    bad.push_back(velocityLine(1, trial, v) + ",0,0"); // One field beyond the optional guard experiment.
     for (const std::string& text : bad) {
         E::RoutePlan untouched;
         if (E::parseRouteCommand(text.data(), text.size(), untouched))
@@ -3595,6 +3601,7 @@ void testVelocity() {
     CHECK(!r->one.velocityNeedsStop() && !r->one.faultBlocked());
     size_t at = first;
     expectUploads(*r, at, 1, IDENTITY, 9);
+    expectUploads(*r, at, 1, DRIVER_GROUP, 2);
     expectUploads(*r, at, 1, FULL, 9);
     const std::vector<M::Frame> sent = downloads(*r, first, 1);
     const uint8_t target[8] = {0x23, 0xff, 0x60, 0, 6, 0, 0, 0}, up[8] = {0x23, 0x83, 0x60, 0, 0xc8, 0, 0, 0},
@@ -3986,7 +3993,7 @@ void testVelocityEnableWindow() {
 void testVelocityJointRunningStopBound() {
     const unsigned deadlines[] = {20000, 20001, 23000, 25000, 25001, 22000};
     const unsigned intervals[] = {5000, 5000, 5000, 5000, 5000, 4000};
-    const unsigned bounds[] = {118, 125, 125, 125, 132, 132};
+    const unsigned bounds[] = {120, 127, 127, 127, 134, 134};
     for (unsigned test = 0; test < 6; ++test) {
         scenario = "velocity-joint-early-stop-bound";
         std::unique_ptr<Rig> r(new Rig);
@@ -4027,9 +4034,9 @@ void testVelocityJointRunningStopBound() {
         CHECK(run.stopExecution == M::ActionExecution::ACKNOWLEDGED);
         CHECK(wordsFrom(*r, 0, 1, 0x000b) == 1 && !record.stopRequested);
         CHECK(record.terminalCount <= bounds[test]);
-        // For23s the five nonsettling stop cycles plus all setup reach123 terminals.
+        // For 23 s the five nonsettling stop cycles plus all setup reach 125 terminals.
         if (deadlines[test] == 23000)
-            CHECK(record.terminalCount == 123);
+            CHECK(record.terminalCount == 125);
     }
 }
 
@@ -4086,7 +4093,7 @@ void testHome() {
                          " search=60 creep=6 ramp=200 offset=0\n").c_str()));
         CHECK(has(text, "TRIAL_IO which=0 present=1 entries=8 polarity=0000 di0=0001 di1=0002 di2=0003 di3=0000 "));
         CHECK(has(text, ("TRIAL_HOME method=" + std::to_string(method) +
-                         " gate=0 identity=1 io=1 state=1 driver=1 2101=a580 2200=0000 2201=0000 admitted=0\n")
+                         " gate=0 identity=1 io=1 state=1 driver=1 2101=a580 2200=0000 2201=03e8 admitted=0\n")
                             .c_str()));
         CHECK(has(text, "TRIAL_STATUS code=3 detail=7; homing needs exact selected-firmware qualification\n"));
     }
@@ -4117,7 +4124,7 @@ void testVelocityHomePlan() {
         CHECK(r->run("M" + n + "," + id(trial) + ",1,5,500").failure == E::RouteFailure::NONE);
         r->release();
         r->heartbeat(node);
-        CHECK(r->run("E" + n + "," + id(trial) + ",1,1,1,32823,5000,120,10000,800").failure == E::RouteFailure::NONE);
+        CHECK(r->run("E" + n + "," + id(trial) + ",1,1,1,32823,5000,120,10000,900").failure == E::RouteFailure::NONE);
         r->release();
         const E::RouteRecord& q = r->run("S" + n + "," + id(trial) + ",1,2,2000,0,250");
         CHECK(q.failure == E::RouteFailure::NONE && q.stopPathRequested == uint8_t(E::StopPath::CONFIRMED));
@@ -4378,7 +4385,7 @@ void testCloseKeepsHistory() {
     CHECK(std::strcmp(r->start(position(1, trial, 0, 16)), "control") == 0);
     CHECK(std::strcmp(r->start(rearm(1, trial)), "control") == 0);
     CHECK(std::strcmp(r->start(move(1, trial)), "control") == 0);
-    CHECK(std::strcmp(r->start("E1," + id(trial) + ",1,1,1,32823,5000,120,10000,800"), "history") == 0);
+    CHECK(std::strcmp(r->start("E1," + id(trial) + ",1,1,1,32823,5000,120,10000,900"), "history") == 0);
     CHECK(r->driver.requests.size() == sent && r->route.motionAdmissions() == 2);
     // HOME reopens the session and now refuses on the missing controlword, never reserved.
     const E::RouteRecord& after = r->run(homeLine(1, trial));
@@ -4465,7 +4472,7 @@ void testCloseKeepsFaultFence() {
     // the session until the explicit close (`x`), which sends nothing; the reopened session then reserves.
     CHECK(refusedAs(d->start("A1," + id(trial)), "session"));
     CHECK(closeAll(*d) == 1 && d->route.kept(1) == E::KEPT_WRITTEN);
-    CHECK(d->start("E1," + id(trial) + ",1,1,1,32823,5000,120,10000,800") != nullptr);
+    CHECK(d->start("E1," + id(trial) + ",1,1,1,32823,5000,120,10000,900") != nullptr);
     CHECK(d->run("A1," + id(trial)).failure == E::RouteFailure::NONE && d->downloadsFrom(0) == 1);
     CHECK(d->one.motionHistoryWritten());
 }
@@ -4671,7 +4678,7 @@ void testVelocityTarget() {
           has(text, " size=4 data=faffffff "));
     r->release();
     // The write is this session's own: the enable refuses after it in this boot.
-    CHECK(std::strcmp(r->start("E1," + id(trial) + ",1,1,1,32823,5000,120,10000,800"), "history") == 0);
+    CHECK(std::strcmp(r->start("E1," + id(trial) + ",1,1,1,32823,5000,120,10000,900"), "history") == 0);
     // 6, the restore, and 3001, which this fake stores unchecked: its own bytes and readback.
     const struct {
         long value;
@@ -4922,7 +4929,7 @@ void testReleasedModeOneChain() {
     CHECK(!E::parseRouteCommand(holding.data(), holding.size(), plan));
     // Start 2 reserves its own stop's terminals: 10000/800, enough for start 1, no longer fits the record.
     // With the identity read every enable compares (prompt 57), 10000/1250 no longer fits either.
-    for (const char* tight : {"E1,99,1,2,1,32848,5000,6,10000,800", "E1,99,1,2,1,32848,5000,6,10000,1100",
+    for (const char* tight : {"E1,99,1,2,1,32848,5000,6,10000,900", "E1,99,1,2,1,32848,5000,6,10000,1100",
                               "E1,99,1,2,1,32848,5000,6,10000,1250"}) {
         const char* why = r->start(tight);
         CHECK(why && std::strcmp(why, "capacity") == 0);
@@ -5369,6 +5376,52 @@ void testParseRangeProbe() {
     CHECK(line.size() + 10 <= E::ROUTE_LINE && E::parseRouteCommand(line.data(), line.size(), p) && p.rangeProbe &&
           p.reverse);
 }
+void testEnableFaultGuardRoutes() {
+    scenario = "attended guard options are explicit and independently scoped";
+    E::RoutePlan plan;
+    uint32_t trial = 0;
+    VelocitySpec spec;
+    const auto parse = [&](const std::string& line) {
+        return E::parseRouteCommand(line.data(), line.size(), plan);
+    };
+    const std::string enable = "E1,7,1,1,0,0,0,0,10000,900";
+    CHECK(parse(enable) && plan.guardExperiments == 0);
+    CHECK(parse(enable + ",2") && plan.guardExperiments == 2);
+    CHECK(!parse(enable + ",1") && !parse(enable + ",3"));
+    CHECK(!parse(velocityLine(1, trial, spec) + ",1"));
+    spec.probe = 1;
+    CHECK(parse(velocityLine(1, trial, spec) + ",3") && plan.guardExperiments == 3);
+    spec.attended = 0;
+    CHECK(!parse(velocityLine(1, trial, spec) + ",1") && !parse(velocityLine(1, trial, spec) + ",2"));
+    spec.attended = 1;
+    spec.rpm = 3300;
+    std::unique_ptr<Rig> r(new Rig);
+    Drive& d = r->driver.drives[0];
+    releasedModeThree(d);
+    d.subdivision = 51200;
+    qualified(*r, trial);
+    const size_t first = r->driver.requests.size();
+    const E::RouteRecord& refused = r->run(velocityLine(1, trial, spec));
+    CHECK(refused.failure == E::RouteFailure::REFUSED && refused.statusPresent &&
+          refused.statusDetail == 2816000 && downloads(*r, first, 1).empty());
+    CHECK(has(r->dump(), "command pulse rate exceeds the project ceiling"));
+    r->release();
+    d.trapWord = 7;
+    d.trapVelocity = 27;
+    const E::RouteRecord& fault = r->run(velocityLine(1, trial, spec) + ",1");
+    CHECK(fault.failure != E::RouteFailure::NONE && fault.velocityRequested);
+    CHECK(r->one.velocityAction().enableFault == L::EnableFaultSignal::WORD_SEVEN_SPEED);
+    CHECK(r->route.enableFaultHold(1).signal() == L::EnableFaultSignal::WORD_SEVEN_SPEED);
+    CHECK(r->route.enableFaultHold(2).signal() == L::EnableFaultSignal::NONE);
+    const auto& guard = r->one.wordSevenGuard();
+    CHECK(guard.state == E::WordSevenGuardState::REFUSED && !guard.releaseOperation);
+    const std::string text = r->dump();
+    CHECK(has(text, "TRIAL_ENABLE_FAULT signal=1") && has(text, "the drive may need a power cycle"));
+    r->release();
+    const size_t held = r->driver.requests.size();
+    CHECK(std::strcmp(r->start(velocityLine(1, trial, spec) + ",1"), "enable-fault") == 0);
+    CHECK(r->driver.requests.size() == held);
+}
 // A range probe through the route and the library on this fake's mode 3, which turns at whatever 60FF it
 // was given: the run is the library's attended experiment with VelocityEvidence::rangeProbe, claims
 // nothing, and its 60FF is the line's rate. Every value is this fake's, never a drive's.
@@ -5487,7 +5540,7 @@ void testParseReverse() {
         const std::string current = velocityLine(1, trial, reverse);
         bad.push_back(current.substr(0, current.rfind(',')));
         bad.push_back(current.substr(0, current.rfind(',')) + ",-1");
-        bad.push_back(current + ",0");
+        bad.push_back(current + ",0,0");
     }
     for (const std::string& text : bad) {
         E::RoutePlan untouched;
@@ -5626,8 +5679,7 @@ void testVelocityReverse() {
 std::string subdivisionLine(unsigned node, uint32_t& trial, unsigned value, unsigned attended = 1) {
     return "K" + std::to_string(node) + "," + id(trial) + "," + std::to_string(attended) + "," + std::to_string(value);
 }
-const Address DRIVER_GROUP[] = {{0x2200, 0}, {0x2201, 0}};
-// This fake keeps no 2201 of its own (it reads 0 and ignores a download), so a route that needs one takes
+// The synthetic drive ignores 2201 downloads. A setting experiment that checks a new value takes
 // its uploads from this script, in the route's order: DRIVER (2200 0 and the prior 2201), STATUS and
 // MONITORS of a released drive (2100 as given, 6041 8050, mode 3), the readback and the read after it.
 // Every value is this test's own.
@@ -6031,6 +6083,7 @@ void testRestore() {
 void testSubdivisionFailures() {
     scenario = "subdivision-unreleased";
     std::unique_ptr<Rig> r(new Rig); // This fake's 2100 reads 0001: not released.
+    r->driver.drives[0].subdivision = 0; // Deliberately return zero even after a download.
     uint32_t trial = 0;
     const E::RouteRecord& held = r->run(subdivisionLine(1, trial, 10000));
     CHECK(held.failure == E::RouteFailure::REFUSED && std::strcmp(held.why, "settings") == 0 && held.statusPresent &&
@@ -6046,7 +6099,7 @@ void testSubdivisionFailures() {
     const E::RouteRecord& alarm = r->run(subdivisionLine(1, trial, 10000));
     CHECK(alarm.failure == E::RouteFailure::REFUSED && r->downloadsFrom(0) == 0 && configuration(*r, 1) == 1);
     r->release();
-    // This fake keeps no 2201, so its readback reads 0: the transaction fails, the 0 stays on record raw,
+    // This fake keeps its configured zero after the download: the transaction fails, the raw zero stays on record,
     // no DRIVER read follows, and the epoch the notice reached is followed.
     scenario = "subdivision-readback-differs";
     d.monitor = 0x0011;
@@ -6456,7 +6509,7 @@ void testControlword() {
     CHECK(has(text, " object=6040:00 dir=1 outcome=0 ack=1 "));
     r->release();
     // The word is the session's own write: the enable refuses after it in this boot.
-    CHECK(refusedAs(r->start("E1," + id(trial) + ",1,1,1,32823,5000,120,10000,800"), "history"));
+    CHECK(refusedAs(r->start("E1," + id(trial) + ",1,1,1,32823,5000,120,10000,900"), "history"));
     // Two more on node 1 reach the per-case cap of three; the fourth is refused before anything is sent.
     lowBitsZero(d);
     for (unsigned i = 0; i < 2; ++i) {
@@ -6722,9 +6775,9 @@ void writeTranscript(const char* path, bool all) {
         rig.turns(5);
         rig.route.release();
     };
-    const std::string lines[] = {"A1,1", "I1,2", "U1,3", "M1,4,1,2,200", "E1,5,1,1,1,32823,5000,120,10000,800",
+    const std::string lines[] = {"A1,1", "I1,2", "U1,3", "M1,4,1,2,200", "E1,5,1,1,1,32823,5000,120,10000,900",
                                  "P1,6,1,0,16,1,1000,1000,4,100,1,2,2000,0,200", "S1,7,1,1,2000,0,200",
-                                 "M2,8,1,1,200", "E2,9,1,1,1,32823,5000,120,10000,800",
+                                 "M2,8,1,1,200", "E2,9,1,1,1,32823,5000,120,10000,900",
                                  "P2,10,1,0,16,1,1000,1000,4,100,0,0,0,0,0", "R2,11,1,1,3,100", ""};
     const unsigned count = sizeof lines / sizeof lines[0];
     for (unsigned i = 0; i < count; ++i) {
@@ -8512,6 +8565,7 @@ int main(int argc, char** argv) {
     testReleasedLatchedEnable();
     testReleasedModeOneRefusals();
     testParseRangeProbe();
+    testEnableFaultGuardRoutes();
     testVelocityRangeProbe();
     testParseReverse();
     testVelocityReverse();

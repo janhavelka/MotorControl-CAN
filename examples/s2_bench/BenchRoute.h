@@ -371,6 +371,7 @@
 #pragma once
 #include "BenchRouteNmt.h"
 #include "BenchNodes.h"
+#include "ProbeMotion.h"
 #include "ConfigurationRestore.h"
 #include "FirmwareProbe.h"
 #include <MotorControlCAN/profiles/lichuan_c/Persistence.h>
@@ -456,6 +457,7 @@ enum class RouteKind : uint8_t {
 /** One parsed host request. Fields a route does not use are zero. Ranges are host campaign
  * policy and the documentary native ranges, never a drive timing or safety claim. */
 struct RoutePlan {
+    uint8_t guardExperiments = 0; ///< Attended only. Bit 0 permits an over-limit V range probe, bit 1 permits guard release word zero.
     bool allowChanges = false; ///< Explicit TY/TB attended change experiment; omitted means closed.
 
     RouteKind kind = RouteKind::NONE; ///< Selected route.
@@ -1181,6 +1183,8 @@ class BenchRoute {
      * @return False when the node is invalid or already has one.
      */
     bool attach(unsigned node, AxisSession& session) noexcept;
+    /** @param node Attached bench node (1 or 2). @return Its shared operator hold. */
+    EnableFaultHold& enableFaultHold(unsigned node) noexcept { return holds_[node - 1]; }
     /** Attach the stationary settings storage, before the first settings route.
      * @param work Outliving this object; written only while a settings route runs.
      * @return False when one is already attached.
@@ -1355,6 +1359,8 @@ class BenchRoute {
     MotorControlCAN::CANOPEN::SdoClient& services_;
     RouteCallbacks callbacks_;
     AxisSession* sessions_[BENCH_NODES] = {};
+    EnableFaultHold holds_[BENCH_NODES];
+    void observeEnableFaults() noexcept;
     const Step* steps_ = nullptr;
     // Scratch and work outside RouteRecord: too large for the task stack.
     MotorControlCAN::LICHUAN_C::DriverContext context_;
@@ -1461,6 +1467,7 @@ class BenchRoute {
     void readDone(uint64_t nowUs) noexcept;
     bool snapshot(uint8_t mask, uint64_t nowUs) noexcept;
     void admit(const MotorControlCAN::CANOPEN::SdoTransfer& transfer, uint64_t nowUs) noexcept;
+    bool checkPositionPulse(uint64_t now) noexcept;
     bool startWrite(uint64_t nowUs) noexcept;
     void serviceWrite(uint64_t nowUs) noexcept;
     bool writeTransfer(MotorControlCAN::CANOPEN::SdoTransfer& output) const noexcept;

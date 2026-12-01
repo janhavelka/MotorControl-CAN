@@ -193,6 +193,48 @@ Status validateStopped(const AxisReservation& r, const ReadTarget& currentTarget
 }
 } // namespace
 
+Status rememberPulseSubdivision(AxisReservation& r, const CANOPEN::SdoCompletion& e) noexcept {
+    const CANOPEN::SdoTransfer& t = e.transfer;
+    if (!validReservation(r) || !CANOPEN::sameSdoChannel(t.channel, r.target.channel) ||
+        e.nodeGeneration != r.target.nodeGeneration || t.index != 0x2201 || t.subindex ||
+        t.direction != CANOPEN::SdoDirection::UPLOAD || t.uploadSize != CANOPEN::SdoUploadSize::EXACT ||
+        t.size != 2 || !t.operation || !t.request || !t.step || !t.queueTimeoutUs || !t.responseTimeoutUs ||
+        e.outcome != CANOPEN::SdoOutcome::SUCCESS || !CANOPEN::checkUploadTerminal(e, 2) ||
+        e.admittedUs < r.acquiredUs || e.completedUs < e.admittedUs || e.completedUs >= t.deadlineUs)
+        return error(ReadError::STATE, "a checked 2201 upload in this reservation is required");
+    const uint16_t value = uint16_t(e.data[0] | (uint16_t(e.data[1]) << 8));
+    if (value < SUBDIVISION_MINIMUM || value > SUBDIVISION_MAXIMUM)
+        return error(ReadError::STATE, "2201 subdivision outside the supported evidence range");
+    r.subdivision.admittedUs = e.admittedUs;
+    r.subdivision.completedUs = e.completedUs;
+    r.subdivision.value = value;
+    r.subdivision.configuration = r.target.channel.binding.configurationGeneration;
+    r.subdivision.node = r.target.nodeGeneration;
+    r.subdivision.generation = r.generation;
+    r.subdivision.owner = r.owner;
+    r.subdivision.sequence = r.sequence;
+    return Ok();
+}
+
+Status checkPulseRate(const AxisReservation& r, int64_t rpm, uint64_t now, uint64_t maxAge) noexcept {
+    const PulseSubdivision& p = r.subdivision;
+    if (!validReservation(r) || p.value < SUBDIVISION_MINIMUM || p.value > SUBDIVISION_MAXIMUM ||
+        p.configuration != r.target.channel.binding.configurationGeneration ||
+        p.node != r.target.nodeGeneration || p.generation != r.generation || p.owner != r.owner ||
+        p.sequence != r.sequence || !maxAge || p.admittedUs < r.acquiredUs ||
+        p.completedUs < p.admittedUs || p.completedUs > now || now - p.admittedUs > maxAge)
+        return error(ReadError::STATE, "motion needs a fresh 2201 subdivision from this reservation");
+    if (rpm < INT32_MIN || rpm > INT32_MAX)
+        return error(ReadError::STATE, "native motor rpm outside the signed 32-bit range");
+    const uint64_t pulsesPerMinute = uint64_t(rpm < 0 ? -rpm : rpm) * p.value;
+    if (pulsesPerMinute > uint64_t(COMMAND_PULSE_LIMIT_HZ) * 60) {
+        const uint64_t hz = (pulsesPerMinute + 59) / 60;
+        return Status(Err::ILLEGAL_VALUE, int32_t(hz > INT32_MAX ? INT32_MAX : hz),
+                      "command pulse rate exceeds the project ceiling (Hz rounded up)");
+    }
+    return Ok();
+}
+
 Status prepareDriverSettings(DriverSettingsContext& output, const AxisReservation& r,
                              const ReadTarget& currentTarget, const DriverContext& prior,
                              const ReadContext& state,

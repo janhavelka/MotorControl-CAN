@@ -115,6 +115,14 @@ at word 7 is a routine counter switch and is not the cause. Clearing the alarm i
 can be enabled again: check with a short slow run, and keep `rpm × 2201 / 60` below about 2.5 MHz
 ([investigation](reports/2026-11-13_enable_fault_state.md)).
 
+The native action result publishes `EnableFaultSignal::WORD_SEVEN_SPEED` for nonzero
+`606C` at seven before a command and `OVER_LIMIT_FF05` for a correlated FF05 on an
+over-limit velocity run. The application prints "the drive may need a power cycle; verify
+with a short slow enable" and holds motion on that axis. Inspect or acknowledge it with
+`enable-fault AXIS_ID status|ack`. An acknowledgement sends no frame. A subsequent observed
+boot-up also clears the application hold. Stop, release, alarm handling and permission to
+enable remain separate decisions. A position-counter change alone has no such meaning.
+
 **Measured on 2026-11-13** ([bench report](reports/2026-11-13_velocity_limits_and_fault_recovery.md), FF05 raised by
 velocity runs at the speed or acceleration limit, two specimens, one firmware): `CONTROLWORD_BIT7` cleared the alarm
 and separate later `p1` acquisitions reported the drive released (`6041=8050`, `2100=0011`) 11 of 11 times.

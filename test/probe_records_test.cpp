@@ -70,6 +70,10 @@ struct RecordRig : Rig {
     }
     // A fresh identity and a full ERRORS, MONITORS, STATUS and FEEDBACK read of the live target.
     void acquireIdentityAndState() {
+        L::DriverContext driver;
+        const uint32_t driverOp = session.beginOperation(now + DEADLINE, now);
+        CHECK(driverOp && L::prepareDriverRead(driver, live, driverOp, now, now + DEADLINE, reads(), L::DriverGroup::DRIVER));
+        acquire(driver.read);
         uint32_t operation = session.beginOperation(now + DEADLINE, now);
         CHECK(operation && L::prepareIdentity(identityRead, live, operation, now, now + DEADLINE, reads()));
         acquire(identityRead);

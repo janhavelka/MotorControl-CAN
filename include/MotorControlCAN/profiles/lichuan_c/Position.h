@@ -442,6 +442,7 @@ struct MoveContext {
     uint32_t operation = 0;   ///< Nonzero live operation identity, kept for every result.
     uint32_t step = 1;        ///< Nonwrapping identity across every download and observation upload.
     uint32_t observations = 0; ///< Complete post-trigger cycles.
+    uint64_t pulseAdmissionUs = 0; ///< When this continuous move's 2201 was checked fresh; a replacement keeps it.
     uint64_t startedUs = 0;   ///< Caller preparation time, zero valid.
     uint64_t servicedUs = 0;  ///< Last local mutation time.
     uint64_t deadlineUs = 0;  ///< Immutable exclusive cutoff; `now >= deadlineUs` expires.
@@ -489,6 +490,8 @@ struct MoveContext {
 Status prepareStoredPositionQualification(StoredPositionQualification& output,
                                           const MoveContext& original, uint64_t nowUs) noexcept;
 /** Validate a replacement without changing any context or performing owner work.
+ * Check the new effective rpm against the unchanged 2201 upload that was fresh for the original
+ * continuous move. Changing that acquisition, reservation or epoch invalidates the replacement.
  * @param[in] output Destination used only for overlap checks. @param[in] original Active retained original.
  * @param[in] stored Independently derived original setup witness. @param[in] live Continuous owner reservation.
  * @param[in] current Actual current route/epochs. @param[in] evidence Explicit per-field/edge capability.
@@ -565,6 +568,8 @@ Status validateMoveAbsolute(const MoveContext& output, const AxisReservation& re
  * control acknowledgement and the state read.
  * @param[in] current Actual current route and epochs; must equal reservation.target, so a token left
  * from a finished or uncertain transaction is refused.
+ * The reservation must also hold a fresh checked DRIVER 2201:00. At the effective integer motor rpm,
+ * checkPulseRate refuses speeds over COMMAND_PULSE_LIMIT_HZ with the rounded-up pulse rate in detail.
  * @param[in] state Complete fresh SDO read under the reservation, after control completed, with
  * STATUS and MONITORS: mode 1, 6041 low bits 111, and 2100 with no running, alarm, released, soft-limit
  * or undocumented bit. Fresh flags alone cannot show an enable (specimens read 111 at power-up), so
@@ -787,6 +792,15 @@ Status beginMoveObservation(MoveContext& context, ReadContext& observation,
  */
 Status validateMoveAdmission(const MoveContext& context, const AxisConfig& axis,
                              const AxisReference* reference, uint64_t nowUs) noexcept;
+/** Recheck the pending download at controller handoff against the actual live reservation.
+ * @param[in] context Active move; the original or replacement's pulse basis must still be current.
+ * @param[in] live Actual owner reservation with the same checked 2201 acquisition.
+ * @param[in] axis Current coordinate configuration as for the coordinate-only overload.
+ * @param[in] reference Current witness if the move used one.
+ * @param[in] nowUs Monotonic handoff time in microseconds.
+ * @return OK only while both the subdivision and the existing coordinate/state guard hold. */
+Status validateMoveAdmission(const MoveContext& context, const AxisReservation& live,
+                             const AxisConfig& axis, const AxisReference* reference, uint64_t nowUs) noexcept;
 /** Record that the current download may now be transmitted. Call after owner admission and
  * preflight, before the next owner turn. A parameter or trigger download is the move's actual
  * admission, so it is rechecked here first with validateMoveAdmission: validatePreparedTarget

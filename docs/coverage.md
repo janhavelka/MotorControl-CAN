@@ -1,5 +1,10 @@
 # Requirement and implementation coverage
 
+[Prompt 72](reports/prompt_72.md) adds CL86-C command pulse admission, a guarded release
+after a definitely unsent final enable word, and per-axis reporting of the measured enable-fault
+signature. Software coverage includes controller handoff and lost replies. The physical
+100 ms release experiment and a new two-node regression remain open.
+
 [Prompt54](reports/prompt_54.md) adds bounded qualification diagnostics and a
 specimen campaign. Compact RX evidence, cached SYNC processing metrics and the
 explicit NMT experiment have native tests; these do not promote Q27/Q28, M09,

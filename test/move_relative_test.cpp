@@ -676,7 +676,7 @@ void matrixCase(Point p, bool handedOff, Cut cut) {
             CHECK(r.a.latestControl() && r.a.latestControl()->transfer.operation == moveOperation);
             r.readState(r.state);
             reads = r.wire.sentCount - before;
-            CHECK(reads == 5 && !downloadsFrom(r, before, 0x6040));
+            CHECK(reads == 7 && !downloadsFrom(r, before, 0x6040)); // DRIVER and admission state.
             CHECK(r.relative(witness(r, 1700), relEvidence(), relRequest(1000)).isOk());
             CHECK(r.a.cancelMove(r.now)); // Ended before any service: nothing of it can leave.
         }
@@ -1931,6 +1931,8 @@ void faultFence() {
         CHECK(downloadsFrom(r, clearAt, 0x2301) == 2 && !r.a.clearBlocked());
         CHECK(r.a.faultBlocked());
         expectFenced(r);
+        CHECK(!wordsFrom(r, start, 0x005f) && !wordsFrom(r, start, 0x001f) && !r.drive.edges);
+        r.compact(); // Finish checking the settled prefix before reusing the bounded wire log.
         // Release, close and open change nothing.
         CHECK(r.a.close());
         r.open();
@@ -2336,6 +2338,8 @@ void counterZeroAfterMove() {
         }
         CHECK(L::getIdentity(read, onSession(r), r.now, LEAD, r.identity));
     }
+    static L::DriverContext driver;
+    r.readProfile(driver, L::DriverGroup::DRIVER); // The clear invalidated the old coordinate epoch's 2201.
     readOnSession(r, r.state, STATE_MASK);
     M::MoveRequest request = relRequest(400);
     request.position.configurationGeneration = request.speed.configurationGeneration = r.a.binding().configurationGeneration;

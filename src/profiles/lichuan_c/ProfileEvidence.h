@@ -24,6 +24,16 @@ inline bool sameReservation(const AxisReservation& a, const AxisReservation& b) 
            a.model == b.model && a.owner == b.owner && a.sequence == b.sequence &&
            a.generation == b.generation && a.acquiredUs == b.acquiredUs;
 }
+// In-run changes keep the exact 2201 upload that was fresh at the original admission.
+// A new setting, reacquisition or reservation boundary cannot change the active run's basis.
+inline bool samePulseSubdivision(const AxisReservation& frozen, const AxisReservation& live) noexcept {
+    const PulseSubdivision& prior = frozen.subdivision;
+    const PulseSubdivision& current = live.subdivision;
+    return sameReservation(frozen, live) && prior.value && prior.value == current.value &&
+           prior.admittedUs == current.admittedUs && prior.completedUs == current.completedUs &&
+           prior.configuration == current.configuration && prior.node == current.node &&
+           prior.generation == current.generation && prior.owner == current.owner && prior.sequence == current.sequence;
+}
 inline uint16_t controlWord(const CANOPEN::SdoTransfer& t) noexcept {
     return uint16_t(t.data[0] | (uint16_t(t.data[1]) << 8));
 }

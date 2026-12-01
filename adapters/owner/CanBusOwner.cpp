@@ -185,6 +185,15 @@ bool CanBusOwner::nodeEpochs(const Binding& binding, MotorControlCAN::Generation
     serverSessions = node->serverSessions;
     return true;
 }
+bool CanBusOwner::watchEmergency(SequenceId id, uint16_t code) noexcept {
+    if (entered_ || !sequence(id))
+        return false;
+    Sequence& s = sequences_[id.slot].value;
+    s.watchedEmergencyCode = code;
+    s.emergencyObserved = false;
+    s.emergencyEarliestUs = s.emergencyLatestUs = 0;
+    return true;
+}
 bool CanBusOwner::matchesChannel(const C::SdoChannel& route,
                                  MotorControlCAN::Generation nodeGeneration) const noexcept {
     const int slot = channel(route);
@@ -1896,6 +1905,8 @@ bool CanBusOwner::advanceConfiguration(SequenceId id, const Binding& current,
     }
     if (!changed)
         return false;
+    s.value.watchedEmergencyCode = 0;
+    s.value.emergencyObserved = false;
     s.value.binding = next;
     lastUs_ = now;
     refreshHealth(now);

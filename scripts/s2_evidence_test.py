@@ -732,6 +732,100 @@ def history_record(count, entries=(), extra=(), failure=0, why="none", summary=N
     return join(rows)
 
 
+class WordSevenEvidence(unittest.TestCase):
+    @staticmethod
+    def capture(*, possible=False, release_op=43, release_word=0, extra=False, speed=0,
+                experiment=False, supplemental_failure=False, acknowledged_seven=True, refused=False,
+                host_flags=None, lost_release=False, lost_uncertainty=False):
+        terminals, traffic = [], []
+        seq = {}
+        def transfer(op, index, width, value, download=False, failed=False, sent=True):
+            step = seq[op] = seq.get(op, 0) + 1
+            at = (len(terminals) + 1) * 1000
+            payload = value.to_bytes(4, "little").hex()
+            mux = "%02x%02x00" % (index & 255, index >> 8)
+            raw = result(step, "%04x:00" % index, outcome=3 if failed else 0, ack=int(not failed),
+                         possible=int(sent), uncertain=int(failed and sent), size=0 if failed or download else width,
+                         data="00000000" if download or failed else payload, admitted=at, completed=at + 500)
+            terminals.append(raw.replace("RESULT ", "RESULT op=%d req=%d dir=%d node=1 " % (op, op, download)))
+            if sent:
+                form = "2b" if download else "40"
+                traffic.extend([request(at, form + mux + (payload if download else "00000000")), report_frame(at + 500)])
+                if not failed:
+                    answer = "60" if download else "%02x" % (0x43 | (4 - width) << 2)
+                    traffic.append(reply(at + 500, answer + mux + ("00000000" if download else payload), at))
+        def cycle(op, status, monitor, rpm=0):
+            for (index, _, width, _), value in zip(_HISTORY_FULL[2:], (monitor, 0, 0, status, 3, 42, rpm)):
+                transfer(op, index, width, value)
+        transfer(41, 0x6040, 2, 6, download=True)
+        cycle(41, 0x8031, 0x11)
+        transfer(41, 0x6040, 2, 7 if acknowledged_seven else 6, download=True)
+        cycle(41, 0x8033, 1, speed)
+        if not speed:
+            transfer(41, 0x6040, 2, 15, download=True, failed=True, sent=possible)
+        transfer(42, 0x1001, 1, 0)
+        transfer(42, 0x603f, 2, 0, failed=supplemental_failure)
+        transfer(42, 0x2500, 2, 1)
+        if not refused:
+            transfer(release_op, 0x6040, 2, release_word, download=True, failed=lost_release)
+            if not lost_release:
+                cycle(release_op, 0x8050, 0x11, 1711)
+        if extra:
+            transfer(release_op, 0x6040, 2, 0, download=True)
+        summaries = [
+            "TRIAL_PLAN route=velocity node=1 trial=5 attended=1",
+            "TRIAL_VELOCITY own=1 state=3 phase=3 outcome=5 first=5 int=1 setup=1 exec=%d completion=0 "
+            "stop=0 sexec=0 uncertain=1 effects=1 needs=1 fenced=1 running=0 cycles=2 polls=0 "
+            "op=41 sop=0 rpm=60 code=1 detail=1" % (3 if possible else 0),
+            "TRIAL_VELOCITY_TIME started=1 due=300000 deadline=600000 stopAt=0 serviced=17100 smask=7 cmask=%d" % (3 if speed else 7),
+            "TRIAL_GUARD state=4 enableOp=41 releaseOp=43 code=0 detail=0 releaseOutcome=1 "
+            "releaseExec=1 uncertain=0 experiments=%d switchedOn=1" % (2 if experiment else 0),
+        ]
+        if lost_release:
+            summaries[-1] = ("TRIAL_GUARD state=4 enableOp=41 releaseOp=43 code=1 detail=2 releaseOutcome=12 "
+                             "releaseExec=3 uncertain=%d experiments=0 switchedOn=1" % (not lost_uncertainty))
+        if refused:
+            summaries[-1] = ("TRIAL_GUARD state=2 enableOp=41 releaseOp=0 code=1 detail=3 releaseOutcome=0 "
+                             "releaseExec=0 uncertain=0 experiments=0 switchedOn=1")
+        rows = ["TRIAL id=5 node=1 route=velocity failure=3 why=velocity lost=0 terminals=%d traffic=%d "
+                "tail=0 tailLost=0 summaries=%d step=3 cycles=2 motion=1 case=0 unsettled=0 gap=1000" %
+                (len(terminals), len(traffic), len(summaries))]
+        rows += summaries + terminals + traffic
+        rows.append("END trial terminals=%d traffic=%d tail=0 tailLost=0 lost=0; r=release" %
+                    (len(terminals), len(traffic)))
+        meta = {}
+        if host_flags is not None:
+            import zlib
+            fields = ["1", "5", "1"] + ["0"] * 19 + ([str(host_flags)] if host_flags else [])
+            body = "TV" + ",".join(fields)
+            meta["line"] = "%s,K%08x" % (body, zlib.crc32(body.encode("ascii")))
+        return evidence.replay_bytes(join(rows), meta)
+
+    def test_separate_release_after_proved_unsent_word_fifteen(self):
+        report = self.capture()
+        self.assertEqual(report.verdict, "failed-evidence", report.errors)
+        self.assertEqual(len(report.failed), 1)  # The release does not promote the failed enable.
+
+    def test_no_other_work_or_possible_final_enable_is_excused(self):
+        for changes in ({"possible": True}, {"release_op": 45}, {"release_word": 6}, {"extra": True},
+                        {"acknowledged_seven": False}, {"supplemental_failure": True}, {"speed": 171}):
+            with self.subTest(changes=changes):
+                self.assertIn("guard_evidence", codes(self.capture(**changes)))
+
+    def test_lost_release_remains_a_separate_uncertain_failure(self):
+        report = self.capture(lost_release=True)
+        self.assertEqual(report.verdict, "failed-evidence", report.errors)
+        self.assertEqual([r["possible"] for r in report.failed], [False, True])
+        self.assertIn("guard_evidence", codes(self.capture(lost_release=True, lost_uncertainty=True)))
+
+    def test_word_zero_with_reported_speed_requires_experiment(self):
+        report = self.capture(speed=171, experiment=True, host_flags=2)
+        self.assertEqual(report.verdict, "failed-evidence", report.errors)
+        self.assertIn("request_byte_mismatch", codes(self.capture(speed=171, experiment=True, host_flags=0)))
+        refused = self.capture(speed=171, refused=True)
+        self.assertEqual(refused.verdict, "failed-evidence", refused.errors)
+
+
 class TrialHistory(unittest.TestCase):
     """The history route: a plan as long as its own 1003:00 says, and a summary that is its terminals."""
 

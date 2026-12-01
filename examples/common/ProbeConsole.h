@@ -210,6 +210,14 @@ class ProbeConsole {
      * @param motion Stationary same application/owner attachment; outlives this console.
      * @return False unchanged for duplicate logical axis ID, another graph or full storage. */
     bool attachMotion(ProbeMotion& motion) noexcept;
+    /** Application lookup for drives available before the console's motion attachment is armed. */
+    using FaultHoldLookup = EnableFaultHold* (*)(void*, uint32_t);
+    /** @param context Stationary application owning the axis holds.
+     * @param lookup Return the requested logical axis's hold, or null for an unknown axis. */
+    void setFaultHoldLookup(void* context, FaultHoldLookup lookup) noexcept {
+        faultContext_ = context;
+        faultLookup_ = lookup;
+    }
     /** Inspect a registered logical axis, independently of node IDs or the current selection.
      * @param axisId Nonzero logical identity. @return Borrowed registered helper or null. */
     ProbeMotion* motionForAxis(uint32_t axisId) const noexcept;
@@ -333,6 +341,7 @@ class ProbeConsole {
         ProbeMotion* attachment = nullptr; ///< Frozen actual helper; selection changes cannot redirect results.
         uint8_t stop = 0; ///< Zero ordinary, one HALT, two QUICK_STOP; per-axis retained slots.
         uint8_t valueCursor = 0;
+        bool guardReported = false;
         char command[24] = "read";
         char terminalRecord[RECORD_CAPACITY] = {};
     } operations_[TOTAL_OPERATION_CAPACITY];
@@ -360,6 +369,8 @@ class ProbeConsole {
         ProbeMotion* motion = nullptr;
         SimpleMoveIntent intent;
     } motions_[MOTION_CAPACITY];
+    FaultHoldLookup faultLookup_ = nullptr;
+    void* faultContext_ = nullptr;
     ProbeSync* sync_ = nullptr;
     GroupStop* groupStop_ = nullptr;
     ProbeMotion* groupMembers_[MOTION_CAPACITY] = {};
@@ -417,6 +428,8 @@ class ProbeConsole {
                int32_t detail = 0) noexcept;
     void poll(uint64_t now) noexcept;
     void dispatchDevice(const ConsoleLine& line, uint64_t now) noexcept;
+    void reportEnableFaults() noexcept;
+    void dispatchEnableFault(const ConsoleLine& line) noexcept;
     void dispatchMotion(const ConsoleLine& line, uint64_t now) noexcept;
     void velocityChangeAccepted(const ConsoleLine& line, uint32_t operation) noexcept;
     void motionIntentReply(const ConsoleLine& line, bool inspect) noexcept;

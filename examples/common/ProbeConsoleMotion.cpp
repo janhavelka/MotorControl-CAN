@@ -511,6 +511,54 @@ ProbeMotion* ProbeConsole::motionForChange(const ConsoleLine& line) const noexce
     return nullptr;
 }
 
+void ProbeConsole::reportEnableFaults() noexcept {
+    for (const MotionAttachment& attachment : motions_) {
+        if (!attachment.motion || ordinaryCount_ == ORDINARY_REPLIES)
+            continue;
+        EnableFaultHold& hold = attachment.motion->enableFaultHold();
+        if (!hold.noticePending())
+            continue;
+        // A correlated FF05 can arrive after the operator has released the run result.
+        ConsoleText text;
+        text.start(true, 0, "axis_fault", "enable-fault");
+        text.add(",\"axis_id\":%lu,\"signal\":%u,\"advice\":",
+                 static_cast<unsigned long>(attachment.motion->target().channel.binding.logicalAxisId),
+                 unsigned(hold.signal()));
+        text.string(L::enableFaultMessage(hold.signal()));
+        text.end(true);
+        if (text.valid && enqueue(text.bytes, false))
+            hold.noticeQueued();
+    }
+}
+
+void ProbeConsole::dispatchEnableFault(const ConsoleLine& line) noexcept {
+    uint64_t axis = 0;
+    const bool ack = eq(line.token(2), "ack");
+    EnableFaultHold* hold = nullptr;
+    if (positiveInteger(line.token(1), axis) && axis <= UINT32_MAX) {
+        if (ProbeMotion* motion = motionForAxis(uint32_t(axis)))
+            hold = &motion->enableFaultHold();
+        else if (faultLookup_)
+            hold = faultLookup_(faultContext_, uint32_t(axis));
+    }
+    if (!hold || line.count != 3 || (!ack && !eq(line.token(2), "status"))) {
+        if (stats_.invalid != UINT32_MAX)
+            ++stats_.invalid;
+        error(line.id, line.json, line.token(0), "expected an attached axis and status or ack");
+        return;
+    }
+    if (ack)
+        hold->acknowledge();
+    ConsoleText text;
+    text.start(line.json, line.id, "reply", line.token(0));
+    text.add(line.json ? ",\"ok\":true,\"axis_id\":%lu,\"enable_fault\":%u,\"advice\":" :
+                         "OK axis=%lu enable-fault=%u advice=",
+             static_cast<unsigned long>(axis), unsigned(hold->signal()));
+    text.string(hold->signal() == L::EnableFaultSignal::NONE ? "none" : L::enableFaultMessage(hold->signal()));
+    text.end(line.json);
+    enqueue(text.bytes, false, line.id);
+}
+
 void ProbeConsole::dispatchMotion(const ConsoleLine& line, uint64_t now) noexcept {
     ProbeMotion* motion = selectedMotion();
     const char* name = line.token(0);
@@ -1078,6 +1126,41 @@ bool ProbeConsole::motionValues(Operation& op) noexcept {
     if (!correlated)
         return true;
     const auto& result = *correlated;
+    if (!op.guardReported) {
+        const WordSevenGuard* guard = motion->wordSevenGuard();
+        if (guard && (guard->state == WordSevenGuardState::READING || guard->state == WordSevenGuardState::RELEASE))
+            return false;
+        if (guard || result.enableFault != L::EnableFaultSignal::NONE) {
+            if (ordinaryCount_ == ORDINARY_REPLIES)
+                return false;
+            const auto& release = motion->session().clearAction();
+            ConsoleText text;
+            text.start(op.json, op.request, "enable_fault", op.command);
+            text.add(op.json ? ",\"operation_id\":%lu,\"signal\":%u,\"advice\":" : "operation=%lu signal=%u advice=",
+                     static_cast<unsigned long>(op.id), unsigned(result.enableFault));
+            text.string(result.enableFault == L::EnableFaultSignal::NONE ? "none" : L::enableFaultMessage(result.enableFault));
+            if (guard) {
+                text.add(op.json ? ",\"guard\":%u,\"release_operation\":%lu,\"guard_reason\":" :
+                                   " guard=%u release-operation=%lu guard-reason=", unsigned(guard->state),
+                         static_cast<unsigned long>(guard->releaseOperation));
+                text.string(guard->status.msg);
+                if (guard->state == WordSevenGuardState::REFUSED && guard->reportedSwitchedOn)
+                    text.add(op.json ? ",\"disposition\":\"last report switched on; no release sent\"" :
+                                       " last report switched on; no release sent");
+                if (guard->releaseOperation && release.operation == guard->releaseOperation)
+                    text.add(op.json ? ",\"release_outcome\":%u,\"release_execution\":%u,\"release_uncertain\":%s" :
+                                       " release-outcome=%u release-execution=%u release-uncertain=%s",
+                             unsigned(release.outcome), unsigned(release.execution), truth(release.uncertain));
+            }
+            text.end(op.json);
+            if (text.valid && enqueue(text.bytes, false, op.request)) {
+                op.guardReported = true;
+                if (result.enableFault == motion->enableFaultHold().signal())
+                    motion->enableFaultHold().noticeQueued();
+            }
+            return false;
+        }
+    }
     const MotionValue* values[] = {&result.target, &result.rate, &result.creepRate};
     const char* fields[] = {"target", "speed", "creep_speed"};
     while (op.valueCursor < 3 && !values[op.valueCursor]->present)

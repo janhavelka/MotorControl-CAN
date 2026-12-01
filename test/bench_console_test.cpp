@@ -71,7 +71,7 @@ struct Rig {
     Rig()
         : firmware(services, driver.callbacks(), uart.callbacks(), &evidenceRecord), one(firmware.owner()), two(firmware.owner()),
           route(firmware, services, E::RouteCallbacks(), &routeRecord), console(firmware, services, storage()),
-          axis1(firmware, one), axis2(firmware, two) {
+          axis1(firmware, one, &route.enableFaultHold(1)), axis2(firmware, two, &route.enableFaultHold(2)) {
         driver.console = &uart;
         driver.drives[0].node = 1;
         driver.drives[1].node = 2;
@@ -236,7 +236,7 @@ void enabled(Rig& r, uint32_t& trial, unsigned node = 1) {
     CHECK(r.run("M" + n + "," + id(trial) + ",1,1,200").failure == E::RouteFailure::NONE);
     r.release();
     r.heartbeat(node);
-    CHECK(r.run("E" + n + "," + id(trial) + ",1,1,1,32823,5000,120,10000,800").failure == E::RouteFailure::NONE);
+    CHECK(r.run("E" + n + "," + id(trial) + ",1,1,1,32823,5000,120,10000,900").failure == E::RouteFailure::NONE);
     r.release();
     const C::SdoCompletion* control = (node == 1 ? r.one : r.two).latestControl();
     CHECK(control && control->transfer.data[0] == 0x0f);
@@ -411,6 +411,40 @@ void testInputLoss() {
     // The next whole line is the console's as before.
     CHECK(has(r->command("@13 version", 100), "\"id\":13,\"command\":\"version\",\"ok\":true"));
     CHECK(r->console.console().stats().lines == 1);
+}
+void testEnableFaultBeforeArming() {
+    scenario = "T-line word-seven advisory is accessible before the console is armed";
+    std::unique_ptr<Rig> r(new Rig);
+    r->open();
+    CHECK(r->run("M1,1,1,1,200").failure == E::RouteFailure::NONE);
+    r->release();
+    r->heartbeat(1);
+    r->driver.drives[0].trapWord = 7;
+    r->driver.drives[0].trapVelocity = 123;
+    const E::RouteRecord& failed = r->run("E1,2,1,1,1,32823,5000,120,10000,900,2");
+    CHECK(failed.failure != E::RouteFailure::NONE);
+    const auto& guard = r->one.wordSevenGuard();
+    CHECK(guard.state == E::WordSevenGuardState::FINISHED && guard.releaseOperation);
+    unsigned releaseWords = 0;
+    for (const M::Frame& frame : r->driver.requests) {
+        if (frame.id == 0x601 && frame.data[0] == 0x2b && frame.data[1] == 0x40 && frame.data[2] == 0x60) {
+            const unsigned word = unsigned(frame.data[4]) | (unsigned(frame.data[5]) << 8);
+            CHECK(word != 15);
+            if (!word)
+                ++releaseWords;
+        }
+    }
+    CHECK(releaseWords == 1);
+    CHECK(r->route.enableFaultHold(1).signal() == L::EnableFaultSignal::WORD_SEVEN_SPEED);
+    r->release();
+    CHECK(!r->console.armedNode());
+    const size_t before = r->driver.requests.size();
+    CHECK(has(r->command("@41 enable-fault 1 status"), "\"enable_fault\":1"));
+    CHECK(has(r->command("@42 enable-fault 2 ack"), "\"enable_fault\":0"));
+    CHECK(r->route.enableFaultHold(1).signal() == L::EnableFaultSignal::WORD_SEVEN_SPEED);
+    CHECK(has(r->command("@43 enable-fault 1 ack"), "\"enable_fault\":0"));
+    CHECK(has(r->command("@44 enable-fault 1 status"), "\"enable_fault\":0"));
+    CHECK(r->driver.requests.size() == before);
 }
 void testConsoleReads() {
     scenario = "reads";
@@ -602,7 +636,7 @@ void testArmingAndMove() {
     const uint8_t routes = r->route.motionAdmissions(); // MODE_ONE and ENABLE.
     size_t first = r->driver.requests.size();
     armed(*r, trial);
-    CHECK(r->driver.requests.size() - first == 27); // Identity and two full reads, as a relative MOVE.
+    CHECK(r->driver.requests.size() - first == 29); // Identity, DRIVER and two full reads, as a relative MOVE.
     CHECK(has(r->notices, "CONSOLE armed node=1 trial=") &&
           has(r->notices, "route=arm-move relative=1 witness=1 scale=0 origin=0 changes=0 changeRecord=0; ") &&
           has(r->notices, "prerequisites named, nothing sent"));
@@ -724,7 +758,7 @@ void testScaleAndMoveby() {
     CHECK(r->axis1.axis.originKnown && r->axis1.axis.originNative == 0);
     r->release();
     // The enable after the host coordinates: their configuration advances dropped no word that mattered.
-    CHECK(r->run("E1," + id(trial) + ",1,1,1,32823,5000,120,10000,800").failure == E::RouteFailure::NONE);
+    CHECK(r->run("E1," + id(trial) + ",1,1,1,32823,5000,120,10000,900").failure == E::RouteFailure::NONE);
     r->release();
     CHECK(has(r->command("@6 speed 1", 100), "\"ok\":true") && has(r->command("@7 accel 1000", 100), "\"ok\":true") &&
           has(r->command("@8 decel 1000", 100), "\"ok\":true"));
@@ -1044,7 +1078,7 @@ void testVelocityArming() {
     size_t first = r->driver.requests.size();
     const E::RouteRecord& a = r->run(line);
     CHECK(a.failure == E::RouteFailure::NONE && a.checkPassed && r->downloadsFrom(first) == 0);
-    CHECK(r->driver.requests.size() - first == 18);
+    CHECK(r->driver.requests.size() - first == 20);
     r->turns(2);
     CHECK(has(r->notices, "route=arm-velocity relative=0 witness=0"));
     // The run's stop kind is the arming line's, HALT: the library refuses the other.
@@ -1830,7 +1864,7 @@ void testPairedVelocity() {
     for (unsigned i = 0; i < 5000 && !has(r->notices, "CONSOLE "); ++i)
         m.turn();
     CHECK(has(r->notices, "CONSOLE armed pair nodes=1,2") && r->downloadsFrom(requests) == 0);
-    CHECK(r->driver.requests.size() - requests == 36); // Identity and two full reads per node, as ARM_VELOCITY.
+    CHECK(r->driver.requests.size() - requests == 40); // Identity, DRIVER and a full read on each participant.
     for (unsigned node = 1; node <= 2; ++node) {
         std::string tag = "\"id\":" + std::to_string(++request) + ",";
         CHECK(has(m.console("@" + std::to_string(request) + " useaddr " + std::to_string(node), tag, 400), "\"ok\":true"));
@@ -1887,6 +1921,7 @@ int main() {
     testGate();
     testInputAndOutput();
     testInputLoss();
+    testEnableFaultBeforeArming();
     testConsoleReads();
     testExclusion();
     testArmingParse();

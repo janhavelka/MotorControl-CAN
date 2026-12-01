@@ -51,9 +51,20 @@ struct Rig {
         read(identityRead);
         CHECK(L::getIdentity(identityRead, current, now, 1000000, identity));
         CHECK(owner.beginOperation(sequence, 2, 1000000, now));
-        CHECK(L::prepareState(initial, current, 2, now, 1000000, reads(), BLOCKS));
+        static L::DriverContext driver;
+        CHECK(L::prepareDriverRead(driver, current, 2, now, 1000000, reads(), L::DriverGroup::DRIVER));
+        while (driver.read.state == M::ReadState::ACTIVE) {
+            L::PreparedRead work;
+            CHECK(L::nextDriver(driver, now, work) && work.ready);
+            const C::SdoCompletion result = transfer(work.transfer);
+            CHECK(L::advanceDriver(driver, result, now));
+            if (result.transfer.index == 0x2201)
+                CHECK(L::rememberPulseSubdivision(live, result));
+        }
+        CHECK(owner.beginOperation(sequence, 3, 1000000, now));
+        CHECK(L::prepareState(initial, current, 3, now, 1000000, reads(), BLOCKS));
         read(initial);
-        CHECK(owner.beginOperation(sequence, 3, now + DEADLINE, now));
+        CHECK(owner.beginOperation(sequence, 4, now + DEADLINE, now));
         axis.units.commandPolarity = polarity;
         M::FiniteVelocityRequest initialRequest = request(initialRate);
         if (polarity < 0) {
@@ -61,7 +72,7 @@ struct Rig {
             initialRequest.velocity.value = M::Rational(-initialRate);
         }
         CHECK(L::prepareVelocity(run, live, current, initial, identity, evidence(),
-                                  initialRequest, ramps, axis, 3, now,
+                                  initialRequest, ramps, axis, 4, now,
                                   now + DEADLINE, options()));
         proof.gate = L::VelocityGate::MEASURED;
         proof.record = 5201;
@@ -213,7 +224,7 @@ void changedRateUsesOneWriteAndOriginalStop() {
     }
 }
 void refusalsAreAtomic() {
-    for (unsigned bad = 0; bad < 21; ++bad) {
+    for (unsigned bad = 0; bad < 23; ++bad) {
         Rig r;
         r.running();
         switch (bad) {
@@ -239,6 +250,8 @@ void refusalsAreAtomic() {
         case 19: CHECK(L::beginVelocityObservation(r.run, r.observation, r.live, r.current, r.run.eligibleUs));
                  r.now = r.run.servicedUs; break;
         case 20: r.run.latest.earliestUs = 0; r.run.options.maximumAgeUs = 20000; break;
+        case 21: ++r.live.subdivision.value; break;
+        case 22: ++r.live.subdivision.completedUs; break;
         }
         r.reject();
     }

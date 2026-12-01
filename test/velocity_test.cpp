@@ -92,6 +92,7 @@ struct Rig {
         live.sequence = 3;
         live.generation = 2;
         live.acquiredUs = 100;
+        setSubdivision(1000);
         axis.binding = target.channel.binding;
         axis.nativeRateBasis = M::NativeRateBasis::MOTOR_TURNS;
         axis.nativeVelocityTime = M::TimeUnit::MINUTE;
@@ -129,6 +130,16 @@ struct Rig {
         identity.modelCode = evidence.firmware.modelCode;
         identity.firmwareCode = evidence.firmware.firmwareCode;
         acquireInitial();
+    }
+    void setSubdivision(uint16_t raw) {
+        C::SdoTransfer subdivision;
+        subdivision.channel = target.channel;
+        subdivision.operation = subdivision.request = subdivision.step = 1;
+        subdivision.index = 0x2201;
+        subdivision.size = 2;
+        subdivision.queueTimeoutUs = subdivision.responseTimeoutUs = 100;
+        subdivision.deadlineUs = DEADLINE;
+        CHECK(L::rememberPulseSubdivision(live, reply(subdivision, live.acquiredUs, START, raw)));
     }
     uint32_t value(uint16_t index) const {
         if (index == 0x6061)
@@ -613,8 +624,12 @@ void finalEnableCannotOutliveDuration() {
         CHECK(r.context.commandHistory[2].transfer.deadlineUs == r.context.stopDueUs);
         CHECK(r.context.execution ==
               (possible ? M::ActionExecution::UNKNOWN : M::ActionExecution::NOT_TRANSMITTED));
-        CHECK(r.context.firstFailure == M::ActionOutcome::SERVICE_TIMEOUT && r.context.needsStop &&
-              r.context.stopRequested && r.context.phase == L::VelocityPhase::STOPPING);
+        CHECK(r.context.firstFailure == M::ActionOutcome::SERVICE_TIMEOUT && r.context.needsStop);
+        CHECK(r.context.stopRequested == possible);
+        if (possible)
+            CHECK(r.context.phase == L::VelocityPhase::STOPPING);
+        else
+            CHECK(r.context.state == M::ActionState::FAILED); // Session may consider the 0007 release.
         CHECK(r.context.deadlineUs == DEADLINE && !r.next(r.context.stopDueUs).ready);
     }
 }
@@ -1385,7 +1400,7 @@ void latchedReleaseAdmitsAVelocityStart() {
         r.reject();
     }
     {
-        // The latch still reported in word 7's cycle fails the prefix, with the run's stop requested.
+        // A refused word-seven cycle ends this run; its session may evaluate the separate release.
         Rig r;
         experiment(r);
         r.latched = true;
@@ -1394,7 +1409,7 @@ void latchedReleaseAdmitsAVelocityStart() {
         CHECK(r.prepare());
         serveUntil(r, false);
         const L::VelocityContext& c = r.context;
-        CHECK(c.phase == L::VelocityPhase::STOPPING && c.stopRequested && c.needsStop && c.commandCursor == 1 &&
+        CHECK(c.state == M::ActionState::FAILED && !c.stopRequested && c.needsStop && c.commandCursor == 1 &&
               c.firstFailure == M::ActionOutcome::OBSERVATION_SCOPE && c.latest.monitor == 0x0015 &&
               std::strcmp(c.status.msg, "enable prefix not freshly confirmed") == 0);
     }
@@ -1572,6 +1587,45 @@ void probe(Rig& r, int64_t rpm = L::VELOCITY_RANGE_PROBE_MAXIMUM_RPM) {
     r.evidence.maximumForwardRpm = L::VELOCITY_RANGE_PROBE_MAXIMUM_RPM;
     r.request.velocity.value = M::Rational(rpm);
     r.profile.rampUpTimeMs = r.profile.rampDownTimeMs = L::VELOCITY_RANGE_PROBE_MINIMUM_RAMP_MS;
+}
+void commandPulseAdmission() {
+    Rig r;
+    struct Boundary { uint16_t subdivision; int32_t top; int32_t refusedHz; };
+    const Boundary boundaries[] = {{1000, 150000, 2500017}, {25600, 5859, 2500267}, {51200, 2929, 2500267}};
+    for (const Boundary& b : boundaries) {
+        r.setSubdivision(b.subdivision);
+        for (int sign : {-1, 1}) {
+            CHECK(L::checkPulseRate(r.live, sign * b.top, START, START));
+            const M::Status high = L::checkPulseRate(r.live, sign * (b.top + 1), START, START);
+            CHECK(high.code == M::Err::ILLEGAL_VALUE && high.detail == b.refusedHz);
+        }
+    }
+    const L::AxisReservation original = r.live;
+    ++r.live.target.channel.binding.configurationGeneration;
+    CHECK(!L::checkPulseRate(r.live, 1, START, START));
+    r.live = original;
+    ++r.live.generation;
+    CHECK(!L::checkPulseRate(r.live, 1, START, START));
+    r.live = original;
+    CHECK(!L::checkPulseRate(r.live, 1, START + 1, START - original.subdivision.admittedUs));
+    r.live.subdivision = L::PulseSubdivision();
+    CHECK(!r.prepare());
+    r.setSubdivision(51200);
+    probe(r, 2930);
+    CHECK(r.prepare().detail == 2500267 && !r.context.operation);
+    r.evidence.allowPulseLimitExperiment = true;
+    r.reachRunning();
+    const uint64_t word15 = r.context.commandHistory[2].completedUs;
+    CHECK(!L::noteVelocityFault(r.context, r.target, 0xff05, word15 - 1, word15 - 1));
+    CHECK(!L::noteVelocityFault(r.context, r.target, 0xff01, word15, word15));
+    L::ReadTarget other = r.target;
+    ++other.nodeGeneration;
+    CHECK(!L::noteVelocityFault(r.context, other, 0xff05, word15, word15));
+    CHECK(L::noteVelocityFault(r.context, r.target, 0xff05, word15, word15));
+    CHECK(r.context.enableFault == L::EnableFaultSignal::OVER_LIMIT_FF05 && r.context.runningObserved);
+    Rig slow;
+    slow.reachRunning();
+    CHECK(!L::noteVelocityFault(slow.context, slow.target, 0xff05, slow.now, slow.now));
 }
 // Refused by both validation and preparation with exactly this status, the candidate unchanged.
 void refusedAs(Rig& r, M::Err code, M::VelocityError detail) {
@@ -2227,6 +2281,7 @@ void recordWindowStaysLimitedByLibrary() {
 }
 } // namespace
 int main() {
+    commandPulseAdmission();
     measuredEnableWindow();
     recordWindowStaysLimitedByLibrary();
     windowReferenceIsWord7sCycle();

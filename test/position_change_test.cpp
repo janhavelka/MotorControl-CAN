@@ -185,7 +185,7 @@ std::string transcript;
 void enabled(Rig& r) {
     CHECK(r.run("M1,1,1,1,100").failure == E::RouteFailure::NONE);
     r.release(); r.heartbeat(1);
-    CHECK(r.run("E1,2,1,1,1,32823,5000,120,10000,800").failure == E::RouteFailure::NONE);
+    CHECK(r.run("E1,2,1,1,1,32823,5000,120,10000,900").failure == E::RouteFailure::NONE);
     r.release();
     r.driver.drives[0].travelReads = 100;
     r.driver.drives[0].releaseWords = true;
@@ -335,7 +335,7 @@ void testDirectBareTicketBoundaries() {
         C::SdoTransfer transfer = parameter(*rig);
         rig->externalWord = &transfer;
         if (unknown) rig->driver.drives[0].silentIndex = 0x6081;
-        CHECK((unknown ? rig->one.admitPositionChangeParameter(transfer, 4, rig->console.now)
+        CHECK((unknown ? rig->one.admitPositionChangeParameter(transfer, 4, rig->console.now, 5000000)
                        : rig->one.admitPrepared(transfer, rig->console.now)) == O::BusAdmission::ACCEPTED);
         C::SdoCompletion done;
         bool settled = false;
@@ -345,7 +345,7 @@ void testDirectBareTicketBoundaries() {
         const size_t before = rig->driver.requests.size();
         // Same current operation and otherwise exact shape: the missing prior acknowledged controlword
         // alone must prevent this later explicit call from resurrecting it.
-        CHECK(rig->one.admitPositionChangeParameter(transfer, 5, rig->console.now) == O::BusAdmission::INVALID);
+        CHECK(rig->one.admitPositionChangeParameter(transfer, 5, rig->console.now, 5000000) == O::BusAdmission::INVALID);
         CHECK(rig->driver.requests.size() == before && !rig->one.latestControl());
     }
     {
@@ -355,22 +355,23 @@ void testDirectBareTicketBoundaries() {
         const uint32_t prior = rig->one.latestControl()->transfer.operation;
         for (uint16_t index : {uint16_t(0x6040), uint16_t(0x6060), uint16_t(0x60ff), uint16_t(0x2500)}) {
             C::SdoTransfer wrong = transfer; wrong.index = index;
-            CHECK(rig->one.admitPositionChangeParameter(wrong, 4, rig->console.now) == O::BusAdmission::INVALID);
+            CHECK(rig->one.admitPositionChangeParameter(wrong, 4, rig->console.now, 5000000) == O::BusAdmission::INVALID);
         }
         C::SdoTransfer wrong = transfer; wrong.size = 2;
-        CHECK(rig->one.admitPositionChangeParameter(wrong, 4, rig->console.now) == O::BusAdmission::INVALID);
+        CHECK(rig->one.admitPositionChangeParameter(wrong, 4, rig->console.now, 5000000) == O::BusAdmission::INVALID);
         wrong = transfer; wrong.subindex = 1;
-        CHECK(rig->one.admitPositionChangeParameter(wrong, 4, rig->console.now) == O::BusAdmission::INVALID);
+        CHECK(rig->one.admitPositionChangeParameter(wrong, 4, rig->console.now, 5000000) == O::BusAdmission::INVALID);
         wrong = transfer; wrong.direction = C::SdoDirection::UPLOAD;
-        CHECK(rig->one.admitPositionChangeParameter(wrong, 4, rig->console.now) == O::BusAdmission::INVALID);
-        CHECK(rig->one.admitPositionChangeParameter(transfer, 0, rig->console.now) == O::BusAdmission::INVALID);
+        CHECK(rig->one.admitPositionChangeParameter(wrong, 4, rig->console.now, 5000000) == O::BusAdmission::INVALID);
+        CHECK(rig->one.admitPositionChangeParameter(transfer, 4, rig->console.now) == O::BusAdmission::INVALID);
+        CHECK(rig->one.admitPositionChangeParameter(transfer, 0, rig->console.now, 5000000) == O::BusAdmission::INVALID);
         CHECK(rig->one.latestControl() && rig->one.latestControl()->transfer.operation == prior);
     }
     {
         scenario = "stop-supersedes-ticket-before-parameter-ack";
         std::unique_ptr<Rig> rig(new Rig); holdInitialTrigger(*rig);
         C::SdoTransfer transfer = parameter(*rig); rig->externalWord = &transfer;
-        CHECK(rig->one.admitPositionChangeParameter(transfer, 4, rig->console.now) == O::BusAdmission::ACCEPTED);
+        CHECK(rig->one.admitPositionChangeParameter(transfer, 4, rig->console.now, 5000000) == O::BusAdmission::ACCEPTED);
         rig->turn(); // Parameter submitted; its ACK is delivered only after the stop request below.
         CHECK(rig->driver.active && indexOf(rig->driver.current) == 0x6081);
         E::StopPolicy policy;

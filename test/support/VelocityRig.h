@@ -109,12 +109,15 @@ inline uint32_t valueOf(const M::Frame& value) {
 // No trajectory or position simulation. The fake reports only the chosen mode/enable/running rules.
 // mute suppresses replies after applying writes, preserving genuine unknown-write scenarios.
 struct Drive {
+    uint16_t subdivision = 1000, errorCode = 0;
     uint8_t mode = 3;
     uint16_t status = 1, monitor = L::MONITOR_RELEASED;
     int32_t targetRpm = 777, velocity = 0;
     uint32_t rampUp = 50, rampDown = 50;
     uint16_t muteIndex = 0, muteWord = 0, abortIndex = 0;
     bool stopWorks = true, releaseOnStop = false;
+    bool switchedOnReport = false; // Use trial 5991's mode-3 row and product fields.
+    int32_t wordSevenSpeed = 0;
     // Client aborts this server received (prompt 55: one 0x05040000 abort follows a response
     // timeout after possible TX). An abort is no download and a server never answers it.
     unsigned clientAborts = 0;
@@ -153,8 +156,12 @@ struct Drive {
                     status = 1;
                     monitor = L::MONITOR_RELEASED;
                 } else if (value == 7) {
-                    status = 3;
-                    monitor = 0;
+                    status = switchedOnReport ? 0x8033 : 3;
+                    monitor = switchedOnReport ? 1 : 0;
+                    velocity = wordSevenSpeed;
+                } else if (value == 0 && switchedOnReport) {
+                    status = 0x8050;
+                    monitor = 0x0011;
                 } else if (value == 15) {
                     status = 0x4007;
                     monitor = L::MONITOR_RUNNING;
@@ -179,6 +186,8 @@ struct Drive {
         uint32_t raw = 0;
         unsigned size = 2;
         switch (index) {
+        case 0x2200: break;
+        case 0x2201: raw = subdivision; break;
         case 0x1000:
             raw = DEVICE_TYPE;
             size = 4;
@@ -191,10 +200,12 @@ struct Drive {
             break;
         case 0x1018:
             size = sub ? 4 : 1;
-            raw = !sub ? 3 : sub == 1 ? VENDOR : sub == 2 ? PRODUCT : REVISION;
+            raw = !sub ? 3 : sub == 1 ? (switchedOnReport ? L::measuredIdentity().vendorId : VENDOR)
+                                  : sub == 2 ? (switchedOnReport ? L::measuredIdentity().productCode : PRODUCT)
+                                             : REVISION;
             break;
         case 0x2000:
-            raw = MODEL;
+            raw = switchedOnReport ? L::measuredIdentity().modelCode : MODEL;
             break;
         case 0x2001:
             raw = FIRMWARE;
@@ -202,7 +213,10 @@ struct Drive {
         case 0x1001:
             size = 1;
             break;
-        case 0x603f:
+        case 0x603f: raw = errorCode; break;
+        case 0x1003: size = sub ? 4 : 1; break;
+        case 0x2500:
+            raw = 1;
             break;
         case 0x2100:
             raw = monitor;
@@ -386,13 +400,14 @@ struct Rig {
         CHECK(L::prepareIdentity(identityRead, target(), operation, now, now + DEADLINE, reads()));
         read(identityRead);
         CHECK(L::getIdentity(identityRead, target(), now, DEADLINE, identity));
+        static L::DriverContext driver;
+        readProfile(driver, L::DriverGroup::DRIVER);
         readState();
     }
-    void readProfile(L::DriverContext& into) {
+    void readProfile(L::DriverContext& into, L::DriverGroup group = L::DriverGroup::MOTION_PARAMETERS) {
         const uint32_t operation = session.beginOperation(now + DEADLINE, now);
         CHECK(operation);
-        CHECK(L::prepareDriverRead(into, target(), operation, now, now + DEADLINE, reads(),
-                                   L::DriverGroup::MOTION_PARAMETERS));
+        CHECK(L::prepareDriverRead(into, target(), operation, now, now + DEADLINE, reads(), group));
         for (unsigned i = 0; into.read.state == M::ReadState::ACTIVE && i < 10; ++i) {
             L::PreparedRead work;
             CHECK(L::nextDriver(into, now, work) && work.ready);

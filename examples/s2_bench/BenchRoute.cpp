@@ -690,14 +690,14 @@ unsigned terminalBound(const RoutePlan& p) {
         // Identity (prompt 57: the enable compares it), the full read, 607A and 60FF, three words and their
         // cycles.
         return 9 + 9 + 2 + 3 + 7 * (3 + p.deadlineMs / p.intervalMs) +
-               (enableStopPlanned(p) ? stopTerminals(ENABLE_STOP_MS, ENABLE_STOP_INTERVAL_MS) : 0);
+               (enableStopPlanned(p) ? stopTerminals(ENABLE_STOP_MS, ENABLE_STOP_INTERVAL_MS) : 3);
     case RouteKind::STOP:
         return 5 + stopTerminals(p.deadlineMs, p.intervalMs);
     case RouteKind::POSITION_CHANGE:
-        return 9 + 3 + 1 + 5 + 4 + 7u * p.cycles + stopTerminals(p.stopDeadlineMs, p.stopIntervalMs);
+        return 2 + 9 + 3 + 1 + 5 + 2 + 7 + 4 + 7u * p.cycles + stopTerminals(p.stopDeadlineMs, p.stopIntervalMs);
     case RouteKind::POSITION:
     case RouteKind::RELATIVE:
-        return 9 + 3 + 1 + 5 + 7u * p.cycles +
+        return 2 + 9 + 3 + 1 + 5 + 7u * p.cycles +
                (p.stopKind ? stopTerminals(p.stopDeadlineMs, p.stopIntervalMs) : 0);
     case RouteKind::REARM:
         return 9 + 1 + 7u * p.cycles;
@@ -725,7 +725,7 @@ unsigned terminalBound(const RoutePlan& p) {
         // cycles (one begins at most every interval, plus one cut short at the deadline) and its rearm.
         // An observer node adds its check read and one image cycle at most every interval while the
         // move or its planned stop runs, plus one cut short at the end.
-        return 9 + 9 + (p.relativeBase ? 9 : 0) + 4 + 1 + 7 * (2 + p.deadlineMs / p.intervalMs) + 1 +
+        return 2 + 9 + 9 + (p.relativeBase ? 9 : 0) + 4 + 1 + 7 * (2 + p.deadlineMs / p.intervalMs) + 1 +
                (p.stopKind ? stopTerminals(p.stopDeadlineMs, p.stopIntervalMs) : 0) +
                (p.observer ? 9 + 7 * (2 + (p.deadlineMs + uint32_t(stopSpanUs(p) / 1000)) / p.intervalMs) : 0);
     case RouteKind::COUNTER_ZERO:
@@ -753,7 +753,7 @@ unsigned terminalBound(const RoutePlan& p) {
         // Up to five unsent stop attempts instead have no stop cycles: admitting the first drops
         // 000F evidence, and one unused seven-field cycle covers the two extra attempts. The drive
         // already reads mode 3, so no mode write or mode cycle. Runtime maxPolls is unchanged.
-        return (p.kind == RouteKind::VELOCITY_CHANGE ? 8u : 0u) + 9 + 9 + 3 + 3 + 7 * 3 + 7 * ROUTE_VELOCITY_WINDOW_CYCLES +
+        return (p.kind == RouteKind::VELOCITY_CHANGE ? 8u : 0u) + 2 + 9 + 9 + 3 + 3 + 7 * 3 + 7 * ROUTE_VELOCITY_WINDOW_CYCLES +
                7 * ((p.deadlineMs + p.intervalMs - 1) / p.intervalMs) + 3;
     case RouteKind::HOME:
         // Identity, IO_INPUT_CONFIGURATION (2400:00..08), the full read and DRIVER (2200, 2201). No write.
@@ -763,15 +763,15 @@ unsigned terminalBound(const RoutePlan& p) {
         return 9 + 9 + 1 + 1 + 9;
     case RouteKind::ARM_MOVE:
         // MOVE's identity and full read, two for a relative base; nothing else.
-        return 9 + 9 + (p.relativeBase ? 9 : 0);
+        return 2 + 9 + 9 + (p.relativeBase ? 9 : 0);
     case RouteKind::ARM_VELOCITY:
-        return 9 + 9;
+        return 2 + 9 + 9;
     case RouteKind::ARM_WITNESS:
         return 9 + 9;
     case RouteKind::ARM_MOVE_PAIR:
     case RouteKind::ARM_VELOCITY_PAIR:
         // Each node's identity and full read; absolute moves only, so one full read each.
-        return 2 * (9 + 9);
+        return 2 * (2 + 9 + 9);
     case RouteKind::CONTROLWORD:
         // The full read, the one word, seven-field cycles, the final full read.
         return 9 + 1 + 7u * p.cycles + 9;
@@ -876,7 +876,8 @@ bool parseRouteCommand(const char* text, size_t size, RoutePlan& output) noexcep
     for (const char* q = p; q != end; ++q)
         commas += *q == ',';
     const bool restore = plan.kind == RouteKind::RESTORE;
-    const bool extra = (arm || position || restore) && commas == grammar->count;
+    const bool guard = plan.kind == RouteKind::ENABLE || plan.kind == RouteKind::VELOCITY;
+    const bool extra = (arm || position || restore || guard) && commas == grammar->count;
     for (unsigned i = 0; i < grammar->count; ++i) {
         int64_t value = 0;
         if (!field(p, end, grammar->fields[i], i + 1 == grammar->count && !extra, value))
@@ -891,6 +892,12 @@ bool parseRouteCommand(const char* text, size_t size, RoutePlan& output) noexcep
         if (!field(p, end, trigger, true, value))
             return false;
         store(plan, trigger, value);
+    } else if (extra && guard) {
+        int64_t value = 0;
+        const Field flags = {uint16_t(offsetof(RoutePlan, guardExperiments)), 1, 0, 3};
+        if (!field(p, end, flags, true, value))
+            return false;
+        store(plan, flags, value);
     } else if (extra && restore) {
         int64_t value = 0;
         const Field replace = {uint16_t(offsetof(RoutePlan, replaceBackup)), uint8_t(sizeof(plan.replaceBackup)), 0, 1};
@@ -923,6 +930,10 @@ bool routePlanValid(const RoutePlan& p) noexcept {
         if (value < f.low || value > f.high)
             return false;
     }
+    if (p.guardExperiments &&
+        (!p.attended || p.guardExperiments > 3 || (p.kind != RouteKind::VELOCITY && p.kind != RouteKind::ENABLE) ||
+         ((p.guardExperiments & 1u) && (p.kind != RouteKind::VELOCITY || !p.rangeProbe))))
+        return false;
     if (p.allowChanges && p.kind != RouteKind::ARM_MOVE && p.kind != RouteKind::ARM_VELOCITY)
         return false;
     if (p.replaceBackup && p.kind != RouteKind::RESTORE)
@@ -1074,6 +1085,8 @@ bool BenchRoute::preflight(SequenceId sequence, const C::SdoTransfer& transfer,
         if (!routeWork && !actionWork)
             return false;
         if (!session->preflight(sequence, transfer, now, unhandledFault(slot)))
+            return false;
+        if (routeWork && !checkPositionPulse(now))
             return false;
         if (routeWork && record_->plan.kind == RouteKind::POSITION_CHANGE) {
             if (now >= record_->changeStopDueUs)
@@ -1331,6 +1344,13 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
     if (now < lastUs_ || now < owner.lastTimeUs() || !firmware_.running() || firmware_.progressionFailed() ||
         firmware_.app().readContext().state != M::ReadState::EMPTY || firmware_.app().pendingRequest().owner)
         return "state";
+    observeEnableFaults();
+    const bool drivesAxis = isVelocity(plan.kind) || plan.kind == RouteKind::ENABLE || plan.kind == RouteKind::HOME ||
+                            plan.kind == RouteKind::MOVE || plan.kind == RouteKind::POSITION ||
+                            plan.kind == RouteKind::RELATIVE || plan.kind == RouteKind::POSITION_CHANGE ||
+                            plan.kind == RouteKind::REARM || plan.kind == RouteKind::WORD67;
+    if (drivesAxis && holds_[index].signal() != L::EnableFaultSignal::NONE)
+        return "enable-fault";
     const bool motion = isMotion(plan.kind);
     // The settings writes and HOME: attended, counted per route and node, with no motion weight.
     const int attendedRow = plan.kind == RouteKind::MODE_PROBE ? 5 + plan.modeRaw : attendedCase(plan.kind);
@@ -1654,7 +1674,8 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
                                 {STEP_MODE_SELECT, 0}};
     static const Step enable[] = {{STEP_IDENTITY, 0}, {STEP_STATE, FULL}, {STEP_ENABLE, 0}};
     static const Step stopSteps[] = {{STEP_STATE, STOP_STATE}, {STEP_STOP, 0}};
-    static const Step position[] = {{STEP_STATE, FULL},
+    static const Step driver = {STEP_GROUP, uint8_t(L::DriverGroup::DRIVER)};
+    static const Step position[] = {driver, {STEP_STATE, FULL},
                                     {STEP_CHECK_POSITION, 0},
                                     {STEP_GROUP, uint8_t(L::DriverGroup::MOTION_PARAMETERS)},
                                     {STEP_SINGLE, 1},
@@ -1662,17 +1683,17 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
                                     {STEP_OBSERVE, 0}};
     static const Step rearm[] = {
         {STEP_STATE, FULL}, {STEP_CHECK_REARM, 0}, {STEP_WORD_WRITE, WORD_REARM}, {STEP_OBSERVE, OBSERVE_ALL}};
-    static const Step move[] = {{STEP_IDENTITY, 0}, {STEP_STATE, FULL}, {STEP_CHECK_MOVE, 0}, {STEP_MOVE, 0}};
+    static const Step move[] = {{STEP_IDENTITY, 0}, driver, {STEP_STATE, FULL}, {STEP_CHECK_MOVE, 0}, {STEP_MOVE, 0}};
     // A relative witness says the drive is stationary: two fresh reads must show the same idle state.
     static const Step moveObserved[] = {
-        {STEP_IDENTITY, 0}, {STEP_OBSERVER_CHECK, 0}, {STEP_STATE, FULL}, {STEP_CHECK_MOVE, 0}, {STEP_MOVE, 0}};
-    static const Step moveRelativeObserved[] = {{STEP_IDENTITY, 0}, {STEP_OBSERVER_CHECK, 0}, {STEP_STATE, FULL},
+        {STEP_IDENTITY, 0}, {STEP_OBSERVER_CHECK, 0}, driver, {STEP_STATE, FULL}, {STEP_CHECK_MOVE, 0}, {STEP_MOVE, 0}};
+    static const Step moveRelativeObserved[] = {{STEP_IDENTITY, 0}, {STEP_OBSERVER_CHECK, 0}, driver, {STEP_STATE, FULL},
                                                 {STEP_SECOND, FULL}, {STEP_CHECK_MOVE, 0},      {STEP_MOVE, 0}};
     // The library's own prerequisite reads, then its request; CLEAR_ALARM first needs the alarm.
     static const Step counter[] = {{STEP_STATE, IMAGE}, {STEP_CLEAR, 0}};
     static const Step alarm[] = {{STEP_STATE, ALARM_STATE}, {STEP_CHECK_ALARM, 0}, {STEP_CLEAR, 0}};
     static const Step moveRelative[] = {
-        {STEP_IDENTITY, 0}, {STEP_STATE, FULL}, {STEP_SECOND, FULL}, {STEP_CHECK_MOVE, 0}, {STEP_MOVE, 0}};
+        {STEP_IDENTITY, 0}, driver, {STEP_STATE, FULL}, {STEP_SECOND, FULL}, {STEP_CHECK_MOVE, 0}, {STEP_MOVE, 0}};
     // 1001 and 603F before and after the first 1003 read; the history is read alone between them.
     static const Step history[] = {
         {STEP_STATE, FULL}, {STEP_STATE, HISTORY_STATE}, {STEP_STATE, ERROR_STATE}, {STEP_END, 0}};
@@ -1718,7 +1739,7 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
                                      {STEP_CHECK_MODE_THREE, 0},
                                      {STEP_MODE_SELECT, 0}};
     // The identity and full read requestVelocity judges, the route's own check, then the request.
-    static const Step velocity[] = {{STEP_IDENTITY, 0}, {STEP_STATE, FULL}, {STEP_CHECK_VELOCITY, 0}, {STEP_VELOCITY, 0}};
+    static const Step velocity[] = {{STEP_IDENTITY, 0}, driver, {STEP_STATE, FULL}, {STEP_CHECK_VELOCITY, 0}, {STEP_VELOCITY, 0}};
     // What requestHome consumes: identity, input mapping, a full read with 2101, then 2200. The DRIVER group
     // is read last because its context is the one context_ still holds at the request.
     static const Step home[] = {{STEP_IDENTITY, 0},
@@ -1733,17 +1754,17 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
                                           {STEP_SINGLE, 2},             {STEP_STATE, FULL},
                                           {STEP_CHECK_TARGET_AFTER, 0}, {STEP_END, 0}};
     // The console's arming: the reads and check of MOVE or VELOCITY, then the end, with no write.
-    static const Step armMove[] = {{STEP_IDENTITY, 0}, {STEP_STATE, FULL}, {STEP_CHECK_MOVE, 0}, {STEP_END, 0}};
+    static const Step armMove[] = {{STEP_IDENTITY, 0}, driver, {STEP_STATE, FULL}, {STEP_CHECK_MOVE, 0}, {STEP_END, 0}};
     static const Step armMoveRelative[] = {
-        {STEP_IDENTITY, 0}, {STEP_STATE, FULL}, {STEP_SECOND, FULL}, {STEP_CHECK_MOVE, 0}, {STEP_END, 0}};
-    static const Step armVelocity[] = {{STEP_IDENTITY, 0}, {STEP_STATE, FULL}, {STEP_CHECK_VELOCITY, 0}, {STEP_END, 0}};
+        {STEP_IDENTITY, 0}, driver, {STEP_STATE, FULL}, {STEP_SECOND, FULL}, {STEP_CHECK_MOVE, 0}, {STEP_END, 0}};
+    static const Step armVelocity[] = {{STEP_IDENTITY, 0}, driver, {STEP_STATE, FULL}, {STEP_CHECK_VELOCITY, 0}, {STEP_END, 0}};
     static const Step armWitness[] = {{STEP_STATE, FULL}, {STEP_SECOND, FULL}, {STEP_CHECK_WITNESS, 0}, {STEP_END, 0}};
     // A paired arming: the line's node, then the other node, each exactly as its single arming; no write.
-    static const Step armMovePair[] = {{STEP_IDENTITY, 0}, {STEP_STATE, FULL}, {STEP_CHECK_MOVE, 0},
-                                       {STEP_PAIR_NEXT, 0}, {STEP_IDENTITY, 0}, {STEP_STATE, FULL},
+    static const Step armMovePair[] = {{STEP_IDENTITY, 0}, driver, {STEP_STATE, FULL}, {STEP_CHECK_MOVE, 0},
+                                       {STEP_PAIR_NEXT, 0}, {STEP_IDENTITY, 0}, driver, {STEP_STATE, FULL},
                                        {STEP_CHECK_MOVE, 0}, {STEP_END, 0}};
-    static const Step armVelocityPair[] = {{STEP_IDENTITY, 0}, {STEP_STATE, FULL}, {STEP_CHECK_VELOCITY, 0},
-                                           {STEP_PAIR_NEXT, 0}, {STEP_IDENTITY, 0}, {STEP_STATE, FULL},
+    static const Step armVelocityPair[] = {{STEP_IDENTITY, 0}, driver, {STEP_STATE, FULL}, {STEP_CHECK_VELOCITY, 0},
+                                           {STEP_PAIR_NEXT, 0}, {STEP_IDENTITY, 0}, driver, {STEP_STATE, FULL},
                                            {STEP_CHECK_VELOCITY, 0}, {STEP_END, 0}};
     // One fresh full read and its check, the one line word, the cycles (each marked), one more full read
     // (marked too), then the end.
@@ -1790,9 +1811,9 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
                                    {STEP_GROUP, uint8_t(L::DriverGroup::MOTION_PARAMETERS)},
                                    {STEP_COMPARE, 0},
                                    {STEP_END, 0}};
-    static const Step positionChange[] = {{STEP_STATE, FULL}, {STEP_CHECK_POSITION, 0},
+    static const Step positionChange[] = {driver, {STEP_STATE, FULL}, {STEP_CHECK_POSITION, 0},
         {STEP_GROUP, uint8_t(L::DriverGroup::MOTION_PARAMETERS)}, {STEP_SINGLE, 1},
-        {STEP_POSITION_WRITES, 0}, {STEP_OBSERVE, OBSERVE_BEFORE_CHANGE},
+        {STEP_POSITION_WRITES, 0}, {STEP_OBSERVE, OBSERVE_BEFORE_CHANGE}, driver, {STEP_STATE, IMAGE},
         {STEP_CHANGE_FALL, 0}, {STEP_OBSERVE, OBSERVE_AFTER_FALL},
         {STEP_CHANGE_WRITES, 0}, {STEP_OBSERVE, OBSERVE_ALL}};
     const Step* const tables[] = {nullptr, actions, io,    tuning, mode,     enable, stopSteps, position, rearm,
@@ -2067,7 +2088,21 @@ uint64_t BenchRoute::withdrawalTime(uint64_t now) const noexcept {
         at = firmware_.owner().lastTimeUs();
     return at;
 }
+void BenchRoute::observeEnableFaults() noexcept {
+    for (unsigned i = 0; i < BENCH_NODES; ++i) {
+        if (!sessions_[i])
+            continue;
+        const AxisSession& session = *sessions_[i];
+        holds_[i].observe(session);
+        if (holds_[i].signal() != L::EnableFaultSignal::NONE) {
+            MotorControlCANOwner::Health health;
+            if (firmware_.owner().health(session.binding(), health))
+                holds_[i].observeBoot(health);
+        }
+    }
+}
 void BenchRoute::service(uint64_t now) noexcept {
+    observeEnableFaults();
     if (!occupied_ || now < lastUs_)
         return;
     if (record_->plan.kind == RouteKind::VELOCITY_NMT && record_->velocityRequested) {
@@ -2924,7 +2959,7 @@ void BenchRoute::admit(const C::SdoTransfer& transfer, uint64_t now) noexcept {
         steps_[stepIndex_].kind == STEP_CHANGE_WRITES &&
         (record_->plan.changeCase <= 3 || record_->plan.changeCase == 8);
     const BusAdmission admission = bareParameter
-        ? axis().admitPositionChangeParameter(transfer, record_->plan.trial, now)
+        ? axis().admitPositionChangeParameter(transfer, record_->plan.trial, now, SETTINGS_AGE_US)
         : axis().admitPrepared(transfer, now);
     if (admission == BusAdmission::RESULTS_FULL)
         return; // Unsent: the same work, under the same grant, is offered again.
@@ -2946,7 +2981,27 @@ void BenchRoute::admit(const C::SdoTransfer& transfer, uint64_t now) noexcept {
     if (readMode_ == READ_SINGLE && transfer.direction == C::SdoDirection::UPLOAD)
         singleAdmitted_ = true;
 }
+bool BenchRoute::checkPositionPulse(uint64_t now) noexcept {
+    const auto step = steps_[stepIndex_].kind;
+    if (step != STEP_POSITION_WRITES && step != STEP_CHANGE_WRITES && step != STEP_CHANGE_FALL)
+        return true;
+    const RoutePlan& plan = record_->plan;
+    const uint32_t rpm = (plan.changeCase == 1 || plan.changeCase == 5) && plan.changeValue > plan.rpm
+                             ? plan.changeValue : plan.rpm;
+    const auto status = L::checkPulseRate(axis().reservation(), rpm, now, SETTINGS_AGE_US);
+    if (!status) {
+        record_->statusPresent = true;
+        record_->statusCode = uint8_t(status.code);
+        record_->statusDetail = status.detail;
+        record_->statusMessage = status.msg;
+    }
+    return status.isOk();
+}
 bool BenchRoute::startWrite(uint64_t now) noexcept {
+    if (!checkPositionPulse(now)) {
+        finish(RouteFailure::REFUSED, "pulse-rate", now);
+        return false;
+    }
     // A planned stop refused for the cutoff would leave the trigger's motion running: refuse before
     // the first write unless the stop still fits when it is asked for at its latest.
     if (record_->plan.kind != RouteKind::POSITION_CHANGE && steps_[stepIndex_].kind == STEP_POSITION_WRITES && record_->plan.stopKind &&
@@ -3594,6 +3649,7 @@ void BenchRoute::startEnable(uint64_t now) noexcept {
     options.service.responseTimeoutUs = ROUTE_RESPONSE_US;
     options.observationIntervalUs = uint64_t(p.intervalMs) * 1000;
     options.maximumAgeUs = 9 * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US);
+    options.wordSevenRelease.enabled = (p.guardExperiments & 2u) != 0;
     options.commandIntervalUs = L::ENABLE_WORD_INTERVAL_US;
     const uint64_t deadline = now + uint64_t(p.deadlineMs) * 1000;
     if (deadline > cutoffUs_) {
@@ -3808,6 +3864,7 @@ void BenchRoute::startVelocity(uint64_t now) noexcept {
     // Prompt 59's range probe, from the line only: the library then admits up to 6000 rpm with ramps of at
     // least 200 ms and still claims nothing. Without it the experiment's 60 rpm cap applies.
     evidence.rangeProbe = p.rangeProbe;
+    evidence.allowPulseLimitExperiment = (p.guardExperiments & 1u) != 0;
     // Prompt 59 item 4's reverse probe, from the line only (protocol 12): the rate is then -rpm, which the
     // library writes as 60FF's two's complement I32, with the line's rpm as the reverse range; the library
     // ends the run on a 606C of the other sign from the enable report on. It claims nothing (Q03 open).
@@ -3833,6 +3890,7 @@ void BenchRoute::startVelocity(uint64_t now) noexcept {
     // reserve is its own minimum, eight services, and every enable word waits its 10 ms.
     options.maximumAgeUs = 9 * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US);
     options.requiredStopBudgetUs = 8 * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US);
+    options.wordSevenRelease.enabled = (p.guardExperiments & 2u) != 0;
     options.commandIntervalUs = L::ENABLE_WORD_INTERVAL_US;
     options.stopKind = evidence.stopKind;
     // The attended experiment's chosen enable report window (S17), the application's bounded wait.
@@ -4494,6 +4552,10 @@ void BenchRoute::serviceObserver(uint64_t now) noexcept {
 }
 // The session advances its own action in ProbeApp::service; this only waits for it to end.
 void BenchRoute::serviceAction(uint64_t now) noexcept {
+    const WordSevenGuard& guard = axis().wordSevenGuard();
+    if ((record_->enableRequested || record_->velocityRequested) &&
+        (guard.state == WordSevenGuardState::READING || guard.state == WordSevenGuardState::RELEASE))
+        return;
     if (record_->releaseRequested) {
         const L::ActionContext& c = axis().clearAction();
         // As the mode select: at most the stated cycles, then a local withdrawal (no motor command); the word
@@ -4603,7 +4665,8 @@ void BenchRoute::serviceAction(uint64_t now) noexcept {
         // 1109, all in mode 1; none was measured in mode 3). The deadline is the plan's stop span after the
         // duration, cut to the time left before the cutoff so that startStop never refuses it for that.
         // A run withdrawn for the drive's own fault report keeps the EMCY policy: no stop follows it.
-        if (!stopAttempted_ && v.startedUs >= record_->velocityRequestedUs && axis().velocityNeedsStop() &&
+        if (!stopAttempted_ && guard.enableOperation != v.operation &&
+            v.startedUs >= record_->velocityRequestedUs && axis().velocityNeedsStop() &&
             v.stopExecution == M::ActionExecution::NOT_TRANSMITTED &&
             v.interruption != M::VelocityInterruption::DRIVE_FAULT) {
             const uint32_t span = record_->plan.deadlineMs - record_->plan.durationMs;
@@ -4841,6 +4904,8 @@ unsigned BenchRoute::summaryCount() const noexcept {
         ++count;
     if (r.plan.kind == RouteKind::MOVE)
         count += 1 + (r.moveRequested ? 1 + MOVE_SAMPLES : 0);
+    if (r.enableRequested || r.velocityRequested)
+        count += 2;
     if (r.enableRequested)
         count += 4;
     // TRIAL_STOP and both TRIAL_BEST_EFFORT: a requested stop, or the stop a velocity asked for itself.
@@ -5651,6 +5716,25 @@ bool BenchRoute::formatSummary(unsigned index, char* out, size_t size) const noe
                        static_cast<unsigned long long>(s.latestUs));
         }
         index -= MOVE_SAMPLES;
+    }
+    if (r.enableRequested || r.velocityRequested) {
+        const uint32_t parent = r.enableRequested ? axis().enableAction().operation : axis().velocityAction().operation;
+        const auto& saved = axis().wordSevenGuard();
+        const WordSevenGuard guard = saved.enableOperation == parent ? saved : WordSevenGuard();
+        const auto& release = axis().clearAction();
+        const auto signal = r.enableRequested ? axis().enableAction().enableFault : axis().velocityAction().enableFault;
+        const bool own = guard.releaseOperation && release.operation == guard.releaseOperation;
+        if (!index--)
+            return put(out, size, "TRIAL_GUARD state=%u enableOp=%lu releaseOp=%lu code=%u detail=%ld "
+                       "releaseOutcome=%u releaseExec=%u uncertain=%u experiments=%u switchedOn=%u; %s\n",
+                       unsigned(guard.state), static_cast<unsigned long>(guard.enableOperation),
+                       static_cast<unsigned long>(guard.releaseOperation), unsigned(guard.status.code),
+                       static_cast<long>(guard.status.detail), own ? unsigned(release.outcome) : 0u,
+                       own ? unsigned(release.execution) : 0u, unsigned(own && release.uncertain),
+                       unsigned(p.guardExperiments), unsigned(guard.reportedSwitchedOn), guard.status.msg ? guard.status.msg : "");
+        if (!index--)
+            return put(out, size, "TRIAL_ENABLE_FAULT signal=%u; %s\n",
+                       unsigned(signal), L::enableFaultMessage(signal));
     }
     if (r.enableRequested) {
         const L::ActionContext& c = axis().enableAction();

@@ -161,6 +161,7 @@ struct Drive {
     bool spins = false, spinBit = true, reverseSpin = false;
     // 2202, 607D and 2400:00..08 as this fake stores them: written by downloads, read back as written.
     // The 2400 defaults keep what earlier suites read: undocumented codes on DI3..DI6 and polarity 0101.
+    uint16_t subdivision = 1000; // Synthetic 2201 upload in pulses/turn. Tests may override it.
     uint16_t limitSelector = 0;
     int32_t limitMinimum = -1000, limitMaximum = 1000;
     // 607D:00 and 60FE:00: both specimens answered `4B 7D 60 00 00 00 00 00` and `4B FE 60 00 00 00 00 00`
@@ -250,6 +251,7 @@ struct Drive {
         case 0x1014: return 0x80 + node;
         case 0x1200: return sub == 0 ? 2 : sub == 1 ? 0x600 + node : 0x580 + node;
         case 0x2400: return sub < 9 ? io[sub] : 0x100u + sub;
+        case 0x2201: return subdivision;
         case 0x2202: return limitSelector;
         case 0x607d: return sub == 0 ? limitEntries : sub == 1 ? uint32_t(limitMinimum) : uint32_t(limitMaximum);
         case 0x60fd: return digitalInputs;

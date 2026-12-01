@@ -151,6 +151,8 @@ bool replyTo(const M::Frame& sent, FakeDrive& drive, M::Frame& out) {
             if (drive.followWords) {
                 const uint16_t low = word == 6 ? 1 : word == 7 ? 3 : word == 15 ? 7 : 0;
                 drive.status = uint16_t((drive.status & ~L::STATUS_LOW_BITS) | low);
+                if (word == 0)
+                    drive.monitor = uint16_t(drive.monitor | L::MONITOR_RELEASED);
                 if (word == 15)
                     drive.monitor = uint16_t(drive.monitor & ~L::MONITOR_RELEASED);
                 if (drive.measuredRelease && word == 6) {
@@ -309,7 +311,8 @@ struct Rig {
             step();
     }
     void finishEnable(unsigned limit = 400) {
-        for (unsigned i = 0; i < limit && a.enableActive(); ++i)
+        for (unsigned i = 0; i < limit && (a.enableActive() || a.wordSevenGuard().state == E::WordSevenGuardState::READING ||
+                                           a.wordSevenGuard().state == E::WordSevenGuardState::RELEASE); ++i)
             step();
         CHECK(!a.enableActive());
     }
@@ -971,7 +974,13 @@ void outOfScopeAtEachStep() {
             CHECK(c.execution == M::ActionExecution::ACKNOWLEDGED && c.effectsPossible && c.uncertain);
             CHECK(c.completion == M::ActionCompletion::NOT_OBSERVED);
             CHECK(c.commandEvidenceMask == uint8_t((1u << at) - 1u));
-            CHECK(wordsFrom(r, r.startFrame) == at); // Prefix retained, and nothing follows.
+            CHECK(wordsFrom(r, r.startFrame) == at); // No release word matches these synthetic reports.
+            CHECK((c.enableFault == L::EnableFaultSignal::WORD_SEVEN_SPEED) == (at == 2 && k.velocityChange));
+            if (at == 2 && k.velocityChange) {
+                CHECK(!std::strcmp(c.status.msg, "speed reported at enable without a command"));
+                CHECK(r.a.wordSevenGuard().state == E::WordSevenGuardState::REFUSED);
+                CHECK(r.a.wordSevenGuard().reportedSwitchedOn && !r.a.wordSevenGuard().releaseOperation);
+            }
             for (unsigned s = 0; s < 3; ++s)
                 CHECK(c.enable.steps[s].present == (s + 1 < at));
             CHECK(downloadsFrom(r, r.startFrame) == at); // No fault clear, mode fix or stop.
@@ -2324,6 +2333,55 @@ void exactEnableFrames(const Rig& r, unsigned sevenCycles = 1) {
     }
     CHECK(i == r.wire.sentCount && downloadsFrom(r, r.startFrame) == 3);
 }
+// Both position-mode enable gates have the same word-seven report and separate release path.
+void wordSevenReleaseOnPositionEnables() {
+    for (unsigned gate = 0; gate < 2; ++gate) {
+        for (unsigned failure = 0; failure < 3; ++failure) {
+            Rig r;
+            L::ReadContext state;
+            admittedRig(r, state);
+            L::EnableEvidence e = gate ? measured() : r.bound(evidence());
+            L::ActionOptions o = options();
+            o.wordSevenRelease.enabled = true; // Mode 1 switched on is outside the measured release rows.
+            if (failure == 0) {
+                r.drive.changeAfterWord = 2;
+                r.drive.velocityChange = 123; // The motor has received no motion command.
+            } else if (failure == 2) {
+                r.drive.silentIndex = 0x6040;
+                r.drive.silentWord = 15;
+            }
+            e.operation = r.a.nextOperation();
+            const M::Status accepted = r.a.requestEnable(state, r.identity(), e, o, r.now + 400000, r.now);
+            if (!accepted)
+                std::fprintf(stderr, "gate %u failure %u: %s\n", gate, failure, accepted.msg);
+            CHECK(accepted);
+            if (failure == 1) {
+                for (unsigned i = 0; i < 150 && !(r.a.enableAction().commandCursor == 2 &&
+                         r.a.enableAction().transmissionNoted); ++i)
+                    r.step();
+                CHECK(r.a.enableAction().transmissionNoted && wordsFrom(r, r.startFrame) == 2);
+                CHECK(r.a.cancelEnable(r.now));
+            }
+            r.finishEnable();
+            const L::ActionContext& enable = r.a.enableAction();
+            const E::WordSevenGuard& guard = r.a.wordSevenGuard();
+            CHECK(enable.state == M::ActionState::FAILED && enable.commandHistory[1].protocolAcknowledged);
+            if (failure == 2) {
+                CHECK(enable.execution == M::ActionExecution::UNKNOWN && enable.commandHistory[2].transmissionPossible);
+                CHECK(guard.state == E::WordSevenGuardState::NONE && !guard.releaseOperation);
+            } else {
+                CHECK(guard.enableOperation == enable.operation && guard.reportedSwitchedOn);
+                CHECK(guard.releaseOperation && guard.state == E::WordSevenGuardState::FINISHED);
+                const L::ActionContext& release = r.a.clearAction();
+                CHECK(release.operation == guard.releaseOperation && release.commandHistory[0].protocolAcknowledged);
+                CHECK(release.release.decision.row == L::ReleaseRow::EXPERIMENT && release.release.decision.word == 0);
+                CHECK((enable.enableFault == L::EnableFaultSignal::WORD_SEVEN_SPEED) == (failure == 0));
+                CHECK(!enable.commandHistory[2].transmissionPossible);
+            }
+            CHECK(wordsFrom(r, r.startFrame) == 3);
+        }
+    }
+}
 void measuredEnable() {
     {   // The power-up report (this fake's 8037 with 2100=0001): no shaft, trial or reviewed value, and a
         // 607A that differs from anything reviewed is kept, not compared.
@@ -2592,6 +2650,7 @@ void allScenarios() {
     RUN(releasedByRecordedStop);
     RUN(latchedRelease);
     RUN(directLifecycle);
+    RUN(wordSevenReleaseOnPositionEnables);
     RUN(measuredEnable);
     RUN(identityPolicy);
 }

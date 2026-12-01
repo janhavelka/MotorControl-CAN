@@ -287,7 +287,7 @@ SETTINGS_LETTERS = frozenset(TRIALS[command][0] for command in SETTINGS_ROUTES)
 # (one reviewed non-enabling 6040 word), 12 the V line's last field, prompt 59's reverse probe, 13 the l route (one
 # 2500 loop selector write), 14 the explicit m/p/v change experiments, 15 the n moving NMT experiment, 16 the console's
 # paired armings a and e (s2_bench_console.py), whose record waits for `d`. Other images refuse.
-ROUTE_PROTOCOL = 16
+ROUTE_PROTOCOL = 17
 MOTION_ROUTES = frozenset(letter for letter, motion, _ in TRIALS.values() if motion)
 # Routes whose line ends in a planned-stop tail of five fields, the first its kind.
 STOP_ROUTES = ("position", "relative", "move")
@@ -766,6 +766,13 @@ def trial_line(args, parser):
         parser.error("--fault-led belongs to %s" % " and ".join(FAULT_LED_ROUTES))
     if args.command in FAULT_LED_ROUTES and args.fault_led is None:
         parser.error("--fault-led is required: prompt, or unobserved when nobody can see the drive")
+    flags = int(args.allow_pulse_limit_experiment) | (int(args.word_seven_release_experiment) << 1)
+    if flags:
+        if args.command not in ("velocity", "enable") or args.unattended_waiver:
+            parser.error("guard experiments require an attendant at an enable or velocity trial")
+        if args.allow_pulse_limit_experiment and (args.command != "velocity" or not args.range_probe):
+            parser.error("--allow-pulse-limit-experiment requires velocity --range-probe")
+        fields.append(flags)
     return fields
 
 
@@ -846,7 +853,7 @@ def plan_bounds(command, fields):
         # Identity (prompt 57), two full reads, then the typed mode select, bounded as mode1's.
         return 9 + 9 + 9 + 1 + 7 * (cycles + 1), MODE_SELECT_BUDGET_MS + cycles * interval
     if command == "position-change":
-        return (9 + 3 + 1 + 5 + 4 + 7 * fields[13] + _stop_terminals(fields[16], fields[18]),
+        return (2 + 9 + 3 + 1 + 5 + 2 + 7 + 4 + 7 * fields[13] + _stop_terminals(fields[16], fields[18]),
                 fields[12] + fields[17])
     if command == "velocity-change":
         terminals, duration = plan_bounds("velocity", fields[:-2])
@@ -858,7 +865,7 @@ def plan_bounds(command, fields):
         # no-observation path can use five unsent stop attempts: its unused seven-field cycle plus
         # the three reserved stop terminals cover these. Runtime maxPolls stays ceil(duration/interval).
         cycles = -(-deadline // interval)
-        return (9 + 9 + 3 + 3 + 7 * 3 + 7 * VELOCITY_WINDOW_CYCLES + 7 * cycles +
+        return (2 + 9 + 9 + 3 + 3 + 7 * 3 + 7 * VELOCITY_WINDOW_CYCLES + 7 * cycles +
                 3, deadline)
     if command == "home":
         return 9 + 9 + 9 + 2, 0  # Identity, 2400:00..08, the full read, 2200 and 2201. No write.
@@ -873,7 +880,7 @@ def plan_bounds(command, fields):
         stop = start == ENABLE_STARTS["RELEASED"]
         # Identity (prompt 57: the enable compares it), the full read, 607A and 60FF, three words, cycles.
         return (9 + 9 + 2 + 3 + 7 * (3 + deadline // interval) +
-                (_stop_terminals(ENABLE_STOP_MS, ENABLE_STOP_INTERVAL_MS) if stop else 0),
+                (_stop_terminals(ENABLE_STOP_MS, ENABLE_STOP_INTERVAL_MS) if stop else 3),
                 deadline + (ENABLE_STOP_MS if stop else 0))
     if command == "stop":
         deadline, best, interval = fields[4:7]
@@ -887,7 +894,7 @@ def plan_bounds(command, fields):
         # The writes' one operation deadline, then each cycle before the stop at most an interval or one
         # read's operation deadline, then the stop's whole span.
         planned = ROUTE_OPERATION_MS + after * max(interval, ROUTE_OPERATION_MS) + stop_span if stop_kind else 0
-        return 18 + 7 * cycles + stop_terminals, max(cycles * interval + stop_span, planned)
+        return 20 + 7 * cycles + stop_terminals, max(cycles * interval + stop_span, planned)
     if command == "rearm":
         cycles, interval = fields[4:6]
         return 9 + 1 + 7 * cycles, cycles * interval
@@ -901,7 +908,7 @@ def plan_bounds(command, fields):
         deadline, interval, relative, observer = fields[8], fields[9], fields[26], fields[28]
         # An observer adds its check read and an image cycle per interval while the move or its stop runs.
         watched = 9 + 7 * (2 + (deadline + stop_span) // interval) if observer else 0
-        return (9 + 9 + (9 if relative else 0) + 4 + 1 + 7 * (2 + deadline // interval) + 1 + stop_terminals +
+        return (2 + 9 + 9 + (9 if relative else 0) + 4 + 1 + 7 * (2 + deadline // interval) + 1 + stop_terminals +
                 watched, deadline + stop_span)
     if command == "counter-zero":
         deadline, interval = fields[3:5]
@@ -936,7 +943,7 @@ def check_bounds(command, fields):
             raise Refused("velocity-nmt requires 6..30 rpm, interval>=4000ms, quick stop and no range/reverse probe")
     if command in ("velocity", "velocity-nmt"):
         rpm, up, down, duration, deadline, probe, reverse = (fields[3], fields[4], fields[5], fields[6], fields[8],
-                                                             fields[-2], fields[-1])
+                                                             fields[20], fields[21])
         cap = VELOCITY_RANGE_PROBE_RPM if probe else VELOCITY_EXPERIMENT_RPM
         if rpm > cap:
             raise Refused("velocity rpm: %s%d is over the %s scope's %d rpm%s" % (
@@ -1028,7 +1035,7 @@ def _send_problem(entry):
     # Protocol 12: a V entry names its reverse probe, the line's last (22nd) field; earlier V lines had 21 fields
     # and their entries no such name.
     if route == "V" and "reverse_probe" in entry and \
-            (len(fields) != 22 or entry["reverse_probe"] is not (fields[-1] == "1")):
+            (len(fields) not in (22, 23) or entry["reverse_probe"] is not (fields[21] == "1")):
         return "reverse_probe %r does not match the line's reverse field" % (entry["reverse_probe"],)
     return None
 
@@ -1699,6 +1706,10 @@ def dry_run(args, fields):
             print("  start 1 NO_MOTION_WRITE_RECORDED: the library's measured power-up enable (EnableGate::MEASURED, "
                   "EnableStart::POWER_UP) on the fresh report alone; no shaft question: field 5 is %d"
                   % fields[4])
+        if args.allow_pulse_limit_experiment:
+            print("  attended over-limit experiment: the 2.5 MHz margin may be exceeded; a power cycle may be needed")
+        if args.word_seven_release_experiment:
+            print("  attended word-seven experiment: offer release word 0000 to the guard outside a measured row")
         if args.command == "mode1":
             print("  two full reads; the first decides the start: mode 0, the power-up check on both; mode 3, both "
                   "released (2100 bit 4, alarm clear, 6041 bits 0..6 0x50, 606C 0, 1001 and 603F 0, the same 6064, "
@@ -1933,6 +1944,10 @@ def arguments(argv):
                        help="enable, instead of --no-motion-write-recorded: start 2 on the drive's own fresh released "
                             "standstill report, which the firmware and library check; the operator owns the premise "
                             "that no earlier command is pending (no record needed)")
+    trial.add_argument("--allow-pulse-limit-experiment", action="store_true",
+                       help="attended velocity --range-probe only: permit a command above 2.5 MHz")
+    trial.add_argument("--word-seven-release-experiment", action="store_true",
+                       help="attended enable or velocity only: request guard word 0000 outside a measured release row")
     trial.add_argument("--unattended-waiver", metavar="TEXT",
                        help="The user's own written acceptance of a trial with nobody at the bench, verbatim")
     trial.add_argument("--waiver-covers-motion", action="store_true",

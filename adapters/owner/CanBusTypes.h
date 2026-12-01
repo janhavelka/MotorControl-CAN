@@ -538,5 +538,9 @@ struct Sequence {
     uint64_t acquiredUs = 0;     ///< Reservation acquisition before prerequisite reads; zero valid.
     uint32_t operation = 0;  ///< Explicit current operation, strictly increasing per reservation.
     uint64_t deadlineUs = 0; ///< Immutable exclusive deadline for this operation.
+    uint16_t watchedEmergencyCode = 0; ///< Optional nonzero CANopen EMCY to retain across RX batches.
+    bool emergencyObserved = false; ///< A checked same-node, same-epoch matching EMCY has capture bounds.
+    uint64_t emergencyEarliestUs = 0; ///< Inclusive lower bound of that frame's ingress time.
+    uint64_t emergencyLatestUs = 0;   ///< Inclusive upper bound (equal for exact capture).
 };
 } // namespace MotorControlCANOwner

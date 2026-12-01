@@ -2,6 +2,7 @@
 // End-to-end finite velocity through the real owner. All firmware qualification is synthetic.
 #include <cstdio>
 #include <cstdlib>
+#include <initializer_list>
 static unsigned checks = 0;
 static const char* scenario = "";
 #define CHECK(condition)                                                                           \
@@ -16,6 +17,51 @@ static const char* scenario = "";
 namespace {
 using namespace VelocityRig;
 
+void pulseGuardAndFaultReadback() {
+    scenario = "2201 admission, passive FF05 and same-reservation error readback";
+    for (bool emergency : {false, true}) {
+        Rig r;
+        r.drive.subdivision = 51200;
+        r.ready();
+        L::VelocityEvidence e = evidence();
+        e.gate = L::VelocityGate::ATTENDED_EXPERIMENT;
+        e.startQualified = e.stopQualified = e.modeChangeQualified = false;
+        e.rangeProbe = true;
+        e.maximumForwardRpm = 3300;
+        L::VelocityProfile ramps = profile();
+        ramps.rampUpTimeMs = ramps.rampDownTimeMs = 500;
+        const unsigned before = r.wire.sentCount;
+        const auto start = [&]() {
+            return r.session.requestVelocity(r.state, r.identity, e, request(3300), ramps, r.axis,
+                                             options(), r.now + DEADLINE, r.now);
+        };
+        const auto refused = start();
+        CHECK(refused.code == M::Err::ILLEGAL_VALUE && refused.detail == 2816000 && r.wire.sentCount == before);
+        e.allowPulseLimitExperiment = true;
+        CHECK(start());
+        r.running();
+        if (emergency) {
+            M::Frame fault = OwnerRig::frame(0x81, 8);
+            fault.data[0] = 5;
+            fault.data[1] = 0xff;
+            r.wire.push(fault, r.now, r.owner.controllerEpoch());
+            fault.data[0] = fault.data[1] = 0;
+            r.wire.push(fault, r.now + 1, r.owner.controllerEpoch()); // Clear arrives in the same RX budget.
+            r.step();
+        } else {
+            CHECK(r.session.cancelVelocity(r.now, M::VelocityInterruption::DRIVE_FAULT));
+            r.finish();
+            CHECK(r.session.velocityAction().enableFault == L::EnableFaultSignal::NONE);
+            r.drive.errorCode = 0xff05;
+            const auto op = r.session.beginOperation(r.now + DEADLINE, r.now);
+            CHECK(op && L::prepareState(r.state, target(), op, r.now, r.now + DEADLINE, reads(),
+                                        uint8_t(1u << unsigned(L::StateBlock::ERRORS))));
+            r.read(r.state);
+        }
+        CHECK(r.session.velocityAction().enableFault == L::EnableFaultSignal::OVER_LIMIT_FF05);
+        CHECK(r.writes(0x6040, 15) == 1 && !r.writes(0x2301, 0, false));
+    }
+}
 void completeRunsKeepPreparationAnchor() {
     scenario = "complete velocity and explicit stop";
     for (unsigned kind = 0; kind < 2; ++kind) {
@@ -417,6 +463,118 @@ void waitBeforeFinalEnable(Rig& r) {
           c.commandEvidenceMask == 3 && c.commandHistory[0].protocolAcknowledged &&
           c.commandHistory[1].protocolAcknowledged && !r.writes(0x6040, 15));
 }
+L::VelocityEvidence switchedOnEvidence() {
+    L::VelocityEvidence result = evidence();
+    const L::IdentityValues known = L::measuredIdentity();
+    result.firmware.vendorId = known.vendorId;
+    result.firmware.productCode = known.productCode;
+    result.firmware.modelCode = known.modelCode;
+    return result;
+}
+void wordSevenGuardUsesOnlyTheFailedPrefix() {
+    scenario = "0007 guard across the owner handoff";
+    for (unsigned trial = 0; trial != 7; ++trial) {
+        Rig r;
+        r.drive.switchedOnReport = true;
+        r.drive.wordSevenSpeed = trial == 1 || trial == 2 ? 171 : 0;
+        L::VelocityOptions o = options();
+        o.wordSevenRelease.enabled = trial == 2;
+        r.ready();
+        CHECK(r.start(switchedOnEvidence(), request(), o));
+        if (!r.drive.wordSevenSpeed) {
+            waitBeforeFinalEnable(r);
+            r.turn(r.session.velocityAction().eligibleUs);
+            CHECK(r.session.velocityAction().transmissionNoted && !r.writes(0x6040, 15));
+            if (trial == 3) { // Controller holds 15; no physical TX evidence ever arrives.
+                r.wire.autoReport = r.wire.retirement = false;
+                r.step();
+            } else if (trial == 4 || trial == 5) {
+                r.drive.muteIndex = 0x6040;
+                r.drive.muteWord = 15;
+                r.step(); // Handed to the controller.
+                r.step(); // Confirm physical TX. The drive applied 15 and withholds its reply.
+            }
+            if (trial != 5)
+                CHECK(r.session.cancelVelocity(r.now));
+        }
+        if (trial == 6) { // An explicit stop intent preempts the queued supplementary reads.
+            r.session.withdrawForStop(r.now);
+        }
+        r.finish();
+        const L::VelocityContext& run = r.session.velocityAction();
+        const E::WordSevenGuard& guard = r.session.wordSevenGuard();
+        CHECK(run.state == M::ActionState::FAILED && run.commandHistory[1].protocolAcknowledged);
+        unsigned selectors = 0, errors = 0;
+        for (unsigned i = r.startFrame; i < r.wire.sentCount; ++i)
+            if (r.wire.sent[i].data[0] == 0x40) {
+                selectors += indexOf(r.wire.sent[i]) == 0x2500;
+                errors += indexOf(r.wire.sent[i]) == 0x603f || indexOf(r.wire.sent[i]) == 0x1001;
+            }
+        if (trial <= 2) {
+            CHECK(guard.enableOperation == run.operation && guard.reportedSwitchedOn && selectors == 1 && errors == 2);
+            CHECK(!r.writes(0x6040, 15) && !r.writes(0x6040, 0x000b) && !r.writes(0x6040, 0x010f));
+            CHECK((run.enableFault == L::EnableFaultSignal::WORD_SEVEN_SPEED) == (trial != 0));
+            if (trial == 1) {
+                CHECK(guard.state == E::WordSevenGuardState::REFUSED && !guard.status);
+                CHECK(!guard.releaseOperation && !r.writes(0x6040, 0));
+            } else {
+                const L::ActionContext& released = r.session.clearAction();
+                CHECK(guard.state == E::WordSevenGuardState::FINISHED && guard.status &&
+                      guard.releaseOperation == released.operation && released.operation != run.operation);
+                CHECK(released.release.decision.row == (trial == 0 ? L::ReleaseRow::SWITCHED_ON_OPEN_LOOP
+                                                                  : L::ReleaseRow::EXPERIMENT));
+                CHECK(released.commandHistory[0].protocolAcknowledged && r.writes(0x6040, 0) == 1);
+                CHECK(released.completion == M::ActionCompletion::OBSERVED && run.needsStop);
+            }
+        } else {
+            CHECK(!selectors && !errors && !r.writes(0x6040, 0));
+            if (trial != 6) {
+                CHECK(guard.state == E::WordSevenGuardState::NONE && !guard.releaseOperation);
+                CHECK(run.commandHistory[2].transmissionPossible && run.execution == M::ActionExecution::UNKNOWN);
+                CHECK(run.commandHistory[2].transmissionConfirmed == (trial != 3));
+            }
+        }
+    }
+}
+void supplementaryFailureAndReleaseUncertainty() {
+    scenario = "word-seven release owns its failure, epoch and age";
+    for (unsigned trial = 0; trial < 4; ++trial) {
+        Rig r;
+        r.drive.switchedOnReport = true;
+        r.ready();
+        CHECK(r.start(switchedOnEvidence(), request(), options()));
+        waitBeforeFinalEnable(r);
+        if (trial == 0)
+            r.drive.abortIndex = 0x603f;
+        CHECK(r.session.cancelVelocity(r.now));
+        const Saved<L::VelocityContext> original(r.session.velocityAction());
+        if (trial == 1)
+            r.wire.push(frame(0x701, 1), r.now + TICK, r.owner.controllerEpoch());
+        if (trial >= 2) {
+            for (unsigned i = 0; i < 30 && r.session.wordSevenGuard().state == E::WordSevenGuardState::READING; ++i)
+                r.step();
+            CHECK(r.session.wordSevenGuard().state == E::WordSevenGuardState::RELEASE);
+            CHECK(!r.writes(0x6040, 0));
+            if (trial == 2)
+                r.drive.muteIndex = 0x6040; // Drive applies the release, reply is lost.
+            else
+                r.turn(r.session.velocityObservation().startedUs + options().maximumAgeUs + 1);
+        }
+        r.finish();
+        original.unchanged(r.session.velocityAction());
+        const E::WordSevenGuard& guard = r.session.wordSevenGuard();
+        if (trial <= 1) {
+            CHECK(guard.state == E::WordSevenGuardState::REFUSED && !guard.releaseOperation);
+            CHECK(!r.writes(0x6040, 0));
+        } else {
+            const L::ActionContext& release = r.session.clearAction();
+            CHECK(guard.state == E::WordSevenGuardState::FINISHED && !guard.status);
+            CHECK(guard.releaseOperation == release.operation && release.commandEvidenceMask == 1);
+            CHECK(r.writes(0x6040, 0) == (trial == 2 ? 1u : 0u));
+            CHECK(release.execution == (trial == 2 ? M::ActionExecution::UNKNOWN : M::ActionExecution::NOT_TRANSMITTED));
+        }
+    }
+}
 void finalEnableLosesBudgetBeforeHandover() {
     scenario = "queued final 15 loses one microsecond of its full service budget";
     Rig r;
@@ -439,7 +597,7 @@ void finalEnableLosesBudgetBeforeHandover() {
           c.needsStop && r.session.velocityNeedsStop());
     CHECK(r.wire.preflightRefusals == 1 && !r.writes(0x6040, 15));
     const Saved<L::VelocityContext> terminal(c);
-    r.turn(due + 1);
+    r.turn(r.now + 1); // The guard has already consumed supplemental reads after the prefix failed.
     terminal.unchanged(r.session.velocityAction());
     CHECK(!r.writes(0x6040, 15));
 }
@@ -764,6 +922,8 @@ struct Drive {
         uint32_t raw = 0;
         unsigned size = 2;
         switch (index) {
+        case 0x2200: raw = 0; break;
+        case 0x2201: raw = 1000; break; // Synthetic pulse guard acquisition for this replay.
         case 0x1000: raw = 0x00040192; size = 4; break;               // Line 16.
         case 0x1009: raw = 0x0c; size = 1; break;                     // Line 17.
         case 0x100a: raw = 0x20; size = 1; break;                     // Line 18.
@@ -873,6 +1033,12 @@ template <class D> struct BenchOf {
     }
     // A full read, as the route's STEP_STATE FULL: ERRORS, MONITORS, STATUS and FEEDBACK (blocks 1d).
     void readState(L::ReadContext& into) {
+        static L::DriverContext driver;
+        const uint32_t driverOp = session.beginOperation(now + 20 * SERVICE_US, now);
+        CHECK(driverOp);
+        CHECK(L::prepareDriverRead(driver, target(), driverOp, now, now + 20 * SERVICE_US,
+                                   service(), L::DriverGroup::DRIVER));
+        read(driver.read);
         const uint32_t operation = session.beginOperation(now + 20 * SERVICE_US, now);
         CHECK(operation);
         const uint8_t mask = uint8_t((1u << unsigned(L::StateBlock::ERRORS)) |
@@ -1334,6 +1500,8 @@ struct ScriptDrive {
         uint32_t raw = 0;
         unsigned size = 2;
         switch (index) {
+        case 0x2200: raw = 0; break;
+        case 0x2201: raw = 1000; break; // Synthetic pulse guard acquisition for this replay.
         case 0x1000: raw = 0x00040192; size = 4; break; // TRIAL_VELOCITY_EVIDENCE of both trials.
         case 0x1009: raw = 0x0c; size = 1; break;
         case 0x100a: raw = 0x20; size = 1; break;
@@ -1652,6 +1820,9 @@ void unqualifiedQuickStopKeepsTheFence() {
 } // namespace Replay1009
 } // namespace
 int main() {
+    pulseGuardAndFaultReadback();
+    wordSevenGuardUsesOnlyTheFailedPrefix();
+    supplementaryFailureAndReleaseUncertainty();
     completeRunsKeepPreparationAnchor();
     attendedExperimentThroughSession();
     exactPollBudgetCoversSetupAndTheWholeDuration();

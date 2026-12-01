@@ -121,6 +121,7 @@ struct Report {
 // the next report, and that cycle's 6041, 6064 and 606C reads return it, so a captured trial
 // replays value for value. The last report stays once the script is used up.
 struct FakeDrive {
+    uint16_t subdivision = 1000;
     uint16_t status = IDLE_STATUS, monitor = 1;
     uint8_t mode = 1;
     int32_t target = 5000, position = 0, velocity = 0, endpoint = 0, commanded = 0;
@@ -314,6 +315,8 @@ inline bool replyTo(const M::Frame& sent, FakeDrive& drive, M::Frame& out) {
     uint32_t raw = 0;
     unsigned size = 2;
     switch (index) {
+    case 0x2200: break;
+    case 0x2201: raw = drive.subdivision; break;
     case 0x1000: raw = DEVICE_TYPE; size = 4; break;
     case 0x1009: raw = drive.measuredFirmware ? L::measuredIdentity().hardwareVersion : HARDWARE; break;
     case 0x100a: raw = drive.measuredFirmware ? L::measuredIdentity().softwareVersion : SOFTWARE; break;
@@ -601,6 +604,10 @@ struct Rig {
     }
     void readState(L::ReadContext& into, uint8_t mask = STATE_MASK, unsigned node = 1) {
         E::AxisSession& s = axis(node).a;
+        if (mask == STATE_MASK || !s.reservation().subdivision.value) {
+            static L::DriverContext driver;
+            readProfile(driver, L::DriverGroup::DRIVER, node);
+        }
         const uint64_t deadline = now + LEAD;
         const uint32_t operation = s.beginOperation(deadline, now);
         CHECK(operation);
@@ -633,18 +640,18 @@ struct Rig {
         CHECK(read.state == M::ReadState::SUCCEEDED);
         CHECK(L::getIdentity(read, current(node), now, LEAD, axis(node).identity));
     }
-    void readProfile(L::DriverContext& into) {
+    void readProfile(L::DriverContext& into, L::DriverGroup group = L::DriverGroup::MOTION_PARAMETERS, unsigned node = 1) {
+        E::AxisSession& session = axis(node).a;
         const uint64_t deadline = now + LEAD;
-        const uint32_t operation = a.beginOperation(deadline, now);
+        const uint32_t operation = session.beginOperation(deadline, now);
         CHECK(operation);
-        CHECK(L::prepareDriverRead(into, current(), operation, now, deadline, reads(),
-                                   L::DriverGroup::MOTION_PARAMETERS));
+        CHECK(L::prepareDriverRead(into, session.reservation().target, operation, now, deadline, reads(), group));
         while (into.read.state == M::ReadState::ACTIVE) {
             L::PreparedRead work;
             CHECK(L::nextDriver(into, now, work) && work.ready);
-            CHECK(a.admitPrepared(work.transfer, now) == O::BusAdmission::ACCEPTED);
+            CHECK(session.admitPrepared(work.transfer, now) == O::BusAdmission::ACCEPTED);
             steps(2);
-            const C::SdoCompletion terminal = settled();
+            const C::SdoCompletion terminal = settled(node);
             CHECK(L::advanceDriver(into, terminal, now));
         }
         CHECK(into.read.state == M::ReadState::SUCCEEDED);
@@ -682,17 +689,7 @@ struct Rig {
     }
     L::AxisReservation reservation(unsigned node = 1) const {
         const E::AxisSession& s = node == 2 ? two.a : one.a;
-        L::AxisReservation value;
-        const O::SequenceId id = s.sequence();
-        const O::Sequence* live = owner.sequence(id);
-        CHECK(live);
-        value.target = current(node);
-        value.model = L::SettingsModel::CL86_C;
-        value.owner = owner.identity();
-        value.sequence = uint32_t(id.slot) + 1;
-        value.generation = id.generation;
-        value.acquiredUs = live->acquiredUs;
-        return value;
+        return s.reservation();
     }
     // A move borrows its axis and witness until it is terminal, so they are copied into the axis's
     // own storage, and only while no move of that axis is active.

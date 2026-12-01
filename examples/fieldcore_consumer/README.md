@@ -40,7 +40,8 @@ otherwise the production move gate stays closed.
 
 The implemented lane is direct:
 
-1. `prepareMove` calls production `prepareMoveAbsolute`; exact 250 native
+1. The synthetic owner acquires DRIVER under the reservation and passes the successful
+   `2201` terminal to `rememberPulseSubdivision`. `prepareMove` calls production `prepareMoveAbsolute`; exact 250 native
    increments and 120 motor turns/minute are prepared with 100/200-ms native
    ramp times. Refusal preserves the module. Success records application
    admission, with execution still `NOT_TRANSMITTED`.

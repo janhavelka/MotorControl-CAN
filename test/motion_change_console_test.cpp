@@ -49,6 +49,8 @@ struct ConsoleRig : Rig {
         CHECK(L::prepareIdentity(identityRead, target(), operation, now, now + DEADLINE, reads()));
         read(identityRead);
         CHECK(L::getIdentity(identityRead, target(), now, DEADLINE, identity));
+        L::DriverContext driver;
+        readProfile(driver, L::DriverGroup::DRIVER);
         readState();
         CHECK(console.attachMotion(motion));
         CHECK(motion.setVelocityPrerequisites(state, identity, evidence(), profile(), options()));

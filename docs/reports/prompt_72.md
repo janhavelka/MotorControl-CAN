@@ -1,0 +1,41 @@
+# Prompt 72 | CL86-C enable-fault guards
+
+The profile now checks the effective velocity or position speed against a fresh, reserved
+`2201:00` upload before admitting motion. An explicitly attended finite velocity range probe
+can exceed the margin. An associated FF05, or nonzero speed reported after enable word seven,
+raises an application advisory. The operator hold is per axis. An acknowledgement sends no
+frames and a later observed boot-up clears the hold.
+
+The original enable terminal survives its follow-up. Only an acknowledged seven and a
+definitely unsent fifteen allow the session to offer that cycle, missing ERRORS and a fresh
+`2500` to the measured release table. A refused release and a release with a lost reply
+have independent outcomes. The session gives up on stale or superseded evidence.
+
+## Evidence and sibling audit
+
+| Source | Behavior adopted or rejected |
+| --- | --- |
+| MotorControl-RS, main `3dfa4c6f`, clean | `src/profiles/ess_rs/Velocity.cpp::prepareVelocity` checks configuration and the finite stop budget at admission. `Position.cpp::prepareMoveAbsolute` validates the requested target before preparation. `Actions.cpp::advanceAction` correlates transport and execution evidence. Adopt those boundaries and keep pulse arithmetic in the Lichuan profile. |
+| FieldCore-node, develop `f3db91bf`, clean at final refresh (initially `4e24a855` with local edits; motor module unchanged between the two) | `src/devices/rs485_motor/Rs485MotorModule.cpp::takeMotorResult` delivers the retained result independently from module health. Adopt application ownership of operator disposition. The consumer supplies no Lichuan power-cycle rule. |
+| EN86/ZH86 pp11-13, 16-19 and the original LC_StepDriverCAN V1.1 EDS | `2201` is a U16 subdivision. Page 11 gives 0..65535 and p18 gives 400..51200. The profile uses the shared supported range. The EDS declares `6040` U16, `606C` I32, `2500` U16, `6081` U32 and `60FF` I32. The mode table on p13 instead labels the velocity target unsigned. Word fifteen in mode 3 can start the motor. No manual establishes the ceiling, the fault-state signature, a 100 ms recovery window or a release from an unmeasured row. |
+| [November 13 bench report](2026-11-13_enable_fault_state.md) and [source audit](2026-11-13_enable_pull_sources.md) | Two CL86-C specimens, fingerprint `00040192/000C/0020`. At subdivision 51200 one was clean at 2.56 MHz and faulted at 2.73 MHz. The nominal command rate is inferred from rpm and subdivision. The 2.5 MHz margin is project policy. Trial 5991 supplies the switched-on release row. A position-counter step at seven supplies no fault signature. |
+
+## Verification and hardware
+
+Host regressions cover pulse limits, evidence age and invalidation, motion changes, a queued
+fifteen withdrawn before handoff, controller handoff, confirmed transmission and reply loss.
+The application and bench fixtures check that no release, enable or clear is inferred from a
+power-cycle advisory. The strict verifier runs host, package, firmware, stack and documentation
+gates on each pushed revision. The integrated focus run passed the native motion, ownership,
+console, bench route and installed-consumer scenarios. The S2 capture verifier passed 159 tests,
+including a lost release reply and a forged guard suffix. The operation map reconciled 246 public
+overloads. Doxygen 1.13.2 passed with warnings treated as errors. The Arduino compile/link gate
+passed, and the strict Xtensa stack check found zero breaches for ESP32-S2 and ESP32-S3 at
+`-Os` and `-Og`. The pinned ESP-IDF 5.5.5 builds run in the firmware CI job.
+
+| Physical acceptance item | Disposition |
+| --- | --- |
+| Unsaved subdivision and loop selector | Previously measured volatile on the named specimens. [November 16 campaign](2026-11-16_hil_campaign.md) |
+| Fault-state mode 1 enable and experimental release within 100 ms of seven | Deferred: owner away. Requires a witnessed power cycle and observation of pull and FF05. Protocol 17 exposes both experiment options and retains the individual transfer timestamps. No new release row is qualified. |
+| 3000 rpm, 500 ms ramp, subdivision 51200 | Node 1 previously completed cleanly. Node 2 has no repeated discriminator result. [November 16 campaign](2026-11-16_hil_campaign.md) |
+| Short two-node regression on this implementation | The checked host exposed COM3, COM4, COM10 and COM13 as Bluetooth ports. The recorded ESP-Prog2 was absent. No physical execution or flash was performed. |

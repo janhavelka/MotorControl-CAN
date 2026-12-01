@@ -56,6 +56,7 @@ struct FakeOwner {
             switch (t.index) {
             case 0x1000: value = 0x12345678; break;
             case 0x1018: value = t.subindex == 0 ? 3 : 0x300 + t.subindex; break;
+            case 0x2201: value = 3200; break;
             case 0x2100:
                 if (triggered)
                     ++cycles;
@@ -92,6 +93,7 @@ struct FakeOwner {
 
 struct Fixture {
     LiveAxis live;
+    L::DriverContext driver;
     L::ReadContext identityRead;
     L::ReadContext stateRead;
     L::IdentityObservation identity;
@@ -158,9 +160,13 @@ inline bool initialize(Fixture& f, FakeOwner& owner, uint64_t& nowUs) {
         !runRead(f.identityRead, owner, nowUs) ||
         !L::getIdentity(f.identityRead, f.live.target, nowUs, 100000, f.identity))
         return false;
+    if (!L::prepareDriverRead(f.driver, f.live.target, 3, nowUs, nowUs + 100000, f.options.service,
+                              L::DriverGroup::DRIVER) || !runRead(f.driver.read, owner, nowUs) ||
+        !L::rememberPulseSubdivision(f.live.reservation, owner.terminal))
+        return false;
     const uint8_t blocks = uint8_t((1u << unsigned(L::StateBlock::MONITORS)) |
                                    (1u << unsigned(L::StateBlock::STATUS)));
-    if (!L::prepareState(f.stateRead, f.live.target, 3, nowUs, nowUs + 100000,
+    if (!L::prepareState(f.stateRead, f.live.target, 4, nowUs, nowUs + 100000,
                          f.options.service, blocks) || !runRead(f.stateRead, owner, nowUs))
         return false;
 
@@ -193,7 +199,7 @@ inline bool initialize(Fixture& f, FakeOwner& owner, uint64_t& nowUs) {
 
 inline M::Status start(MotorModule& module, const Fixture& f, uint64_t nowUs) {
     return prepareMove(module, f.live, f.stateRead, f.control, f.identity, f.evidence, f.request,
-                       f.profile, f.options, 4, nowUs, nowUs + 400000);
+                       f.profile, f.options, 5, nowUs, nowUs + 400000);
 }
 
 // One cooperative owner turn. Other heartbeat/PDO/EMCY dispatch belongs beside this in real code.

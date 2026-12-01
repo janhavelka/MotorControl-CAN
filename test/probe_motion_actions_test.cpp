@@ -50,6 +50,7 @@ struct ConsoleRig : Rig {
     L::DriverContext inputs, driver;
     bool home = false, triggered = false, muteTrigger = false;
     unsigned homeCycles = 0;
+    bool reportWordSevenSpeed = false;
     ConsoleRig()
         : platform(bytes.callbacks()), app(owner, platform), live(target()),
           motion(app, owner, session, live, axis, reference), console(app, owner, platform) {
@@ -65,6 +66,17 @@ struct ConsoleRig : Rig {
         const uint16_t index = indexOf(sent);
         const unsigned sub = sent.data[3];
         // A client abort (prompt 55's timeout cleanup) is no download: the server counts it, never answers.
+        if (reportWordSevenSpeed && sent.data[0] == 0x40 && index == 0x606c && drive.status == 3)
+            drive.velocity = 123; // Encoder report after word 7 and before any word 15.
+        if (!home && sent.data[0] == 0x40 && index == 0x2500) {
+            reply = frame(sent.id - 0x600 + 0x580, 8);
+            reply.data[0] = 0x4b;
+            reply.data[1] = sent.data[1];
+            reply.data[2] = sent.data[2];
+            reply.data[3] = sent.data[3];
+            reply.data[4] = 1; // Open loop in this synthetic fixture.
+            return true;
+        }
         if (!home || sent.data[0] == 0x80)
             return drive.respond(sent, reply);
         const bool download = sent.data[0] != 0x40;
@@ -177,6 +189,9 @@ struct ConsoleRig : Rig {
             tick();
     }
     void armVelocity(bool reverse = false) {
+        const uint32_t op = session.beginOperation(now + DEADLINE, now);
+        CHECK(op && L::prepareDriverRead(driver, live, op, now, now + DEADLINE, reads(), L::DriverGroup::DRIVER));
+        acquire(driver.read);
         acquiredIdentityAndState();
         CHECK(motion.setVelocityPrerequisites(state, identity, evidence(reverse), profile(),
                                               options()));
@@ -279,6 +294,95 @@ void finiteVelocity() {
         contains(r.command("@53 release 1"), "\"ok\":true");
         CHECK(!r.motion.retained());
     }
+}
+void enableFaultAdmission() {
+    scenario = "word-seven speed reaches the application and holds only the named axis";
+    ConsoleRig r;
+    r.reportWordSevenSpeed = true;
+    r.armVelocity();
+    contains(r.command("@51 velocity 120 rpm native 120 configured normal"), "\"ok\":true");
+    r.finish();
+    CHECK(r.writes(0x6040, 7) == 1);
+    CHECK(!r.writes(0x6040, 15) && !r.writes(0x6040, 0));
+    CHECK(r.motion.normalResult().enableFault == L::EnableFaultSignal::WORD_SEVEN_SPEED);
+    contains(r.bytes.text, "the drive may need a power cycle; verify with a short slow enable");
+    contains(r.bytes.text, "\"guard_reason\":");
+    contains(r.command("@52 release 1"), "\"ok\":true");
+    const unsigned before = r.wire.sentCount;
+    contains(r.command("@53 enable-fault 101 status"), "\"enable_fault\":1");
+    contains(r.command("@54 enable-fault 102 ack"), "\"ok\":false");
+    contains(r.command("@55 enable 101"), "the drive may need a power cycle");
+    CHECK(!r.motion.requestVelocity(request(), L::StopKind::HALT, r.now, r.now + DEADLINE));
+    CHECK(!r.motion.requestMove(M::MoveRequest(), r.now, r.now + DEADLINE));
+    CHECK(!r.motion.requestHome(L::HomeRequest(), r.now, r.now + DEADLINE));
+    CHECK(std::strcmp(L::enableFaultMessage(r.motion.enableFaultHold().signal()),
+                      "the drive may need a power cycle; verify with a short slow enable") == 0);
+    CHECK(r.motion.enableFaultHold().signal() == L::EnableFaultSignal::WORD_SEVEN_SPEED);
+    contains(r.command("@56 enable-fault 101 ack"), "\"enable_fault\":0");
+    CHECK(r.wire.sentCount == before && !r.motion.retained());
+    CHECK(r.motion.enableFaultHold().signal() == L::EnableFaultSignal::NONE);
+}
+void lateVelocityFaultAdvisesAfterTerminal() {
+    scenario = "late 603F pins the advisory to a terminated run even after application result release";
+    for (unsigned release = 0; release < 2; ++release) {
+        ConsoleRig r;
+        r.drive.subdivision = 51200;
+        r.armVelocity();
+        L::VelocityEvidence e = evidence();
+        e.gate = L::VelocityGate::ATTENDED_EXPERIMENT;
+        e.startQualified = e.stopQualified = e.modeChangeQualified = false;
+        e.rangeProbe = e.allowPulseLimitExperiment = true;
+        e.maximumForwardRpm = 3300;
+        L::VelocityProfile ramps = profile();
+        ramps.rampUpTimeMs = ramps.rampDownTimeMs = 500;
+        CHECK(r.motion.setVelocityPrerequisites(r.state, r.identity, e, ramps, options()));
+        CHECK(r.motion.requestVelocity(request(3300), L::StopKind::HALT, r.now, r.now + DEADLINE));
+        for (unsigned i = 0; !r.session.velocityAction().runningObserved && i < 300; ++i)
+            r.tick();
+        CHECK(r.session.velocityAction().runningObserved);
+        CHECK(r.session.cancelVelocity(r.now, M::VelocityInterruption::DRIVE_FAULT));
+        r.finish();
+        CHECK(r.motion.normalResult().enableFault == L::EnableFaultSignal::NONE);
+        if (release)
+            CHECK(r.motion.releaseNormal());
+        r.drive.errorCode = 0xff05;
+        const uint32_t op = r.session.beginOperation(r.now + DEADLINE, r.now);
+        CHECK(op && L::prepareState(r.state, r.live, op, r.now, r.now + DEADLINE, reads(),
+                                    uint8_t(1u << unsigned(L::StateBlock::ERRORS))));
+        r.acquire(r.state);
+        r.tick();
+        CHECK(r.motion.enableFaultHold().signal() == L::EnableFaultSignal::OVER_LIMIT_FF05);
+        if (!release)
+            CHECK(r.motion.normalResult().enableFault == L::EnableFaultSignal::OVER_LIMIT_FF05);
+        const unsigned quiet = r.wire.sentCount;
+        contains(r.command("@61 enable-fault 101 ack"), "\"enable_fault\":0");
+        contains(r.bytes.text, "\"type\":\"axis_fault\"");
+        CHECK(r.wire.sentCount == quiet && r.motion.enableFaultHold().signal() == L::EnableFaultSignal::NONE);
+    }
+}
+void enableFaultReboot() {
+    scenario = "only a later boot-up of the affected node clears its hold, with no enable or clear";
+    ConsoleRig r;
+    r.reportWordSevenSpeed = true;
+    r.armVelocity();
+    contains(r.command("@51 velocity 120 rpm native 120 configured normal"), "\"ok\":true");
+    r.finish();
+    CHECK(r.motion.enableFaultHold().signal() == L::EnableFaultSignal::WORD_SEVEN_SPEED);
+    const unsigned before = r.wire.sentCount;
+    if (RIG_NODES == 2) {
+        r.wire.push(frame(0x702, 1), r.now + TICK, r.owner.controllerEpoch());
+        r.tick();
+        CHECK(r.motion.enableFaultHold().signal() == L::EnableFaultSignal::WORD_SEVEN_SPEED);
+    }
+    M::Frame heartbeat = frame(0x701, 1);
+    heartbeat.data[0] = 5;
+    r.wire.push(heartbeat, r.now + TICK, r.owner.controllerEpoch());
+    r.tick();
+    CHECK(r.motion.enableFaultHold().signal() == L::EnableFaultSignal::WORD_SEVEN_SPEED);
+    r.wire.push(frame(0x701, 1), r.now + TICK, r.owner.controllerEpoch());
+    r.tick();
+    CHECK(r.motion.enableFaultHold().signal() == L::EnableFaultSignal::NONE);
+    CHECK(r.wire.sentCount == before);
 }
 void velocityRejectionAndLostReply() {
     scenario = "velocity preflight, stale source and unconfirmed write";
@@ -424,6 +528,9 @@ void sharedMotionStorage() {
 } // namespace
 int main() {
     finiteVelocity();
+    enableFaultAdmission();
+    enableFaultReboot();
+    lateVelocityFaultAdvisesAfterTerminal();
     velocityRejectionAndLostReply();
     homing();
     typedReadRoutesKeepTheOrdinaryGate();

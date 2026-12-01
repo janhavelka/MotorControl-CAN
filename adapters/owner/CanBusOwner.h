@@ -134,6 +134,13 @@ class CanBusOwner {
      */
     bool nodeEpochs(const Binding& binding, MotorControlCAN::Generation& nodeGeneration,
                     uint32_t& serverSessions) const noexcept;
+    /** Start or replace a reservation's passive watch for one CANopen emergency code. A matching
+     * accepted frame with known ingress bounds survives later unrelated EMCYs in the same RX batch.
+     * Configuration changes clear it. Lifecycle invalidation makes the sequence inaccessible.
+     * @param[in] id Current exclusive reservation, accessed outside owner service.
+     * @param[in] code Raw nonzero EMCY code to watch, or zero to withdraw.
+     * @return True when installed. Read the captured bounds through sequence(); no I/O is issued. */
+    bool watchEmergency(SequenceId id, uint16_t code) noexcept;
     /** Check cached exact route/node provenance without reservation, I/O or eligibility claims.
      * @param channel Already configured SDO route, including both COB-IDs.
      * @param nodeGeneration Expected nonzero current node epoch.

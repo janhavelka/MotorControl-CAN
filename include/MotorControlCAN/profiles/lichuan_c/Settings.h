@@ -61,6 +61,17 @@ struct RampSource {
     int64_t speedNative = 0;           ///< Effective native speed it was computed for, motor rpm.
     uint32_t effectiveMs = 0;          ///< The native ramp time, ms.
 };
+/** Exact 2201:00 U16 upload belonging to the reservation that admitted it. */
+struct PulseSubdivision {
+    uint64_t admittedUs = 0;      ///< Conservative earliest acquisition bound, microseconds.
+    uint64_t completedUs = 0;     ///< Owner time at successful retirement of the upload.
+    Generation configuration = 0; ///< Coordinate epoch in which the upload was admitted.
+    Generation node = 0;          ///< Boot/lifecycle epoch of the successful upload.
+    Generation generation = 0;    ///< Owner reservation generation of that upload.
+    uint32_t owner = 0;           ///< Owner that exclusively acquired this evidence.
+    uint32_t sequence = 0;        ///< Slot identity within that owner.
+    uint16_t value = 0;           ///< Observed subdivision. Zero supplies no evidence.
+};
 /** Actual continuous exclusion of one axis, held by the sole application owner.
  * It records exclusion that already exists; it is not a permission a profile can
  * construct, and it is never carried on the wire. The owner establishes it before
@@ -71,6 +82,7 @@ struct RampSource {
  * not establish exclusion.
  */
 struct AxisReservation {
+    PulseSubdivision subdivision; ///< Clear on a possible 2201 write; reacquire under the new epoch.
     ReadTarget target; ///< Frozen pre-transaction service route, binding/config/node epochs.
     SettingsModel model = SettingsModel::UNKNOWN; ///< Actual application/nameplate model binding.
     uint32_t owner = 0;                           ///< Nonzero stable local owner identity.
@@ -99,6 +111,26 @@ struct SoftLimitSettings {
 constexpr uint16_t SUBDIVISION_MINIMUM = 400;
 /** Highest 2201 subdivision a candidate may name; same source as SUBDIVISION_MINIMUM. */
 constexpr uint16_t SUBDIVISION_MAXIMUM = 51200;
+/** Project ceiling in command pulses/s. CL86-C 1000=00040192, 1009=0C, 100A=20
+ * ran clean at 2.56 MHz and raised FF05 at 2.73 MHz with 2201=51200. The 2.5 MHz
+ * margin is project admission policy, not a vendor rating or a guarantee below it. */
+constexpr uint32_t COMMAND_PULSE_LIMIT_HZ = 2500000;
+/** Retain the successful exact 2201:00 U16 upload from a DRIVER acquisition under
+ * this exclusive reservation; the owner must correlate it to the operation it admitted.
+ * @param[in,out] reservation Unchanged on failure. Revoke prior evidence on a possible 2201 write
+ * or a contradictory read before attempting to install its replacement.
+ * @param[in] upload Owner terminal, including actual target, epochs and acquisition time.
+ * @return OK for a correlated, documented-range subdivision; other inputs supply no evidence. */
+Status rememberPulseSubdivision(AxisReservation& reservation, const CANOPEN::SdoCompletion& upload) noexcept;
+/** Check absolute effective integer motor rpm times the observed subdivision divided by 60.
+ * @param[in] reservation Same live exclusive reservation, with its checked 2201 upload.
+ * @param[in] rpm Effective native command in motor rpm, restricted to signed 32-bit representation.
+ * @param[in] nowUs Current monotonic time in microseconds.
+ * @param[in] maximumAgeUs Inclusive maximum age from upload admission, in microseconds.
+ * @return OK at or below the project ceiling. Over-limit ILLEGAL_VALUE detail gives Hz rounded up
+ * (saturated to INT32_MAX). Missing, expired or revoked evidence gives INVALID_CONFIG. */
+Status checkPulseRate(const AxisReservation& reservation, int64_t rpm, uint64_t nowUs,
+                      uint64_t maximumAgeUs) noexcept;
 /** Explicit 2201 candidate; the default 0 is invalid. 2200 has no typed write and is never changed. */
 struct SubdivisionSettings {
     /** Requested 2201, SUBDIVISION_MINIMUM..SUBDIVISION_MAXIMUM. Command pulses per motor turn was

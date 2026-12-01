@@ -24,6 +24,23 @@ enum class StopPath : uint8_t {
     HELD,        ///< This 000B has not been admitted; it waits for the owner or one recovery.
     FINISHED     ///< Terminal; contexts keep every outcome. Only a new request can stop again.
 };
+/** Disposition of the release considered after an acknowledged enable word seven. */
+enum class WordSevenGuardState : uint8_t {
+    NONE,     ///< No eligible failed prefix. A possibly submitted 000F always stays here.
+    READING,  ///< Obtaining the missing ERRORS and one 2500 under the same reservation.
+    REFUSED,  ///< No release was admitted. The retained status gives the reason.
+    RELEASE,  ///< Separate ordinary release in progress.
+    FINISHED  ///< Separate release terminal is available.
+};
+/** The original enable terminal and the release terminal have independent identities. */
+struct WordSevenGuard {
+    WordSevenGuardState state = WordSevenGuardState::NONE; ///< Current disposition.
+    uint32_t enableOperation = 0;  ///< Source enable or finite velocity operation.
+    uint32_t releaseOperation = 0; ///< Nonzero only for the release in clearAction().
+    bool reportedSwitchedOn = false; ///< The refusing cycle read low bits 011 and 2100 released clear.
+    ///< With REFUSED, no release was sent and this remains the last qualified report.
+    MotorControlCAN::Status status; ///< Admission refusal or separate release terminal status.
+};
 /** Caller limits for one stop request, fixed for its whole life. */
 struct StopPolicy {
     MotorControlCAN::LICHUAN_C::ActionOptions options; ///< Nonzero service and observation budgets.
@@ -66,6 +83,15 @@ struct StopPolicy {
  * 6). That record lasts as long as this object, across close and open, because reopening cannot retire
  * earlier drive work. A new object knows nothing, as after an MCU restart, so the caller's
  * EnableEvidence must speak for that time.
+ *
+ * A failed enable after acknowledged 0007 can leave the drive switched on. Only while 000F is
+ * definitely unsent, the same reservation still holds, and the original deadline and refusing
+ * cycle remain fresh, service() obtains any missing ERRORS and reads 2500 once. The ordinary
+ * release table decides the separate release, including any experiment requested for this enable.
+ * Continue servicing while busy(), including after enableActive() or velocityActive() ends.
+ * wordSevenGuard() identifies the separate release in clearAction(); neither operation erases or
+ * settles the other. A stop intent preempts the guard. The owner callback to preflight() checks
+ * age again before the release word can leave local staging.
  *
  * The absolute and relative moves are gated too. They share one member, one request path, one
  * service branch and one advance; only the trigger word differs. Observation cycles run in two
@@ -147,6 +173,10 @@ class AxisSession {
     const MotorControlCAN::Binding& binding() const noexcept { return target_.channel.binding; }
     /** @return The reservation this session uses; meaningful only while open. */
     MotorControlCANOwner::SequenceId sequence() const noexcept { return sequence_; }
+    /** Borrow the current reservation and its observed subdivision for read-only native views.
+     * @return Current native reservation, valid only while the session owns its sequence.
+     * Never retain across session operations. */
+    const MotorControlCAN::LICHUAN_C::AxisReservation& reservation() const noexcept { return reservation_; }
     /** Follow an explicit idle host coordinate change without closing/reopening the session.
      * @param next Same binding with exactly the next configuration epoch.
      * @param nowUs Supplied monotonic microseconds, at least owner/session time.
@@ -187,6 +217,9 @@ class AxisSession {
     bool stopActive() const noexcept {
         return path_ != StopPath::NONE && path_ != StopPath::FINISHED;
     }
+    /** @return Latest eligible guard outcome. REFUSED leaves the drive in its last reported state.
+     * FINISHED reports the release alone and never establishes standstill. */
+    const WordSevenGuard& wordSevenGuard() const noexcept { return guard_; }
     /** @return True while an enable is neither finished nor failed. */
     bool enableActive() const noexcept {
         return enable_.state == MotorControlCAN::ActionState::ACTIVE;
@@ -213,7 +246,7 @@ class AxisSession {
     /** @return True with a stop, enable, move or clear in progress or a request unsettled, which excludes
      * new operations and reads: starting one would orphan that terminal's history. */
     bool busy() const noexcept {
-        return stopActive() || enableActive() || moveActive() || velocityActive() || homeActive() ||
+        return guard_.state == WordSevenGuardState::READING || stopActive() || enableActive() || moveActive() || velocityActive() || homeActive() ||
                clearActive() || pending_.owner || urgent_.owner || superseded_.owner;
     }
     /** Start a new operation for the next commands on this reservation.
@@ -238,10 +271,13 @@ class AxisSession {
      * Unknown, aborted, superseded or epoch-invalid work never restores it. The caller retains fresh
      * moving-state, native-value, direction and finite-stop checks and the exact experiment grant.
      * @param transfer Exact current-operation work. @param experiment Nonzero retained experiment record.
-     * @param nowUs Nondecreasing processing microseconds. @return Owner admission; refusal sends nothing. */
+     * @param nowUs Nondecreasing processing microseconds.
+     * @param maximumSubdivisionAgeUs Inclusive age of the reservation's checked 2201 read, in microseconds.
+     * A 6081 write requires a nonzero bound, including at handoff.
+     * @return Owner admission; refusal sends nothing. */
     MotorControlCANOwner::BusAdmission
     admitPositionChangeParameter(const MotorControlCAN::CANOPEN::SdoTransfer& transfer,
-                                 uint32_t experiment, uint64_t nowUs) noexcept;
+                                 uint32_t experiment, uint64_t nowUs, uint64_t maximumSubdivisionAgeUs = 0) noexcept;
     /** Consume the terminal of the admitted command and release its slot.
      * A 6040 acknowledgement of the current operation becomes the latest controlword.
      * @param[out] output Owned copy, published only when true.
@@ -894,6 +930,15 @@ class AxisSession {
     }
 
   private:
+    WordSevenGuard guard_;
+    MotorControlCAN::LICHUAN_C::IdentityObservation guardIdentity_;
+    uint32_t guardParent_ = 0; // Armed only until that specific enable ends or a stop supersedes it.
+    bool guardVelocity_ = false, guardWithdrawn_ = false;
+    uint64_t guardEarliestUs_ = 0; // Earliest field of the release prerequisite, for TX preflight.
+    void armWordSevenGuard(const MotorControlCAN::LICHUAN_C::IdentityObservation& identity,
+                           uint32_t parent, bool velocity) noexcept;
+    void serviceWordSevenGuard(uint64_t nowUs) noexcept;
+    void refuseWordSevenGuard(const char* reason) noexcept;
     uint32_t stopRequest_ = 0; // Initial accepted stop identity; fallback does not replace it.
     uint32_t bestEffortRequest_ = 0;
     bool sequencedFallback_[2] = {}; // Belongs to the sequenced slot even after its fallback is overwritten.
@@ -905,6 +950,7 @@ class AxisSession {
     MotorControlCANOwner::RequestId pending_, urgent_, superseded_;
     MotorControlCANOwner::RequestId
         positionParameter_; ///< Exact explicitly admitted bare experiment ticket.
+    uint64_t positionSubdivisionAgeUs_ = 0; // Preflight limit for that ticket's 6081 write.
     MotorControlCAN::CANOPEN::SdoTransfer pendingWork_, urgentWork_;
     // The admitted download that withdrew a present control_; if it closes provably unsent, control_
     // is the latest again. Cleared by any other change of the latest word.
@@ -991,6 +1037,7 @@ class AxisSession {
     bool clearBlocked_ = false;
     // A move or enable was withdrawn for a reported drive fault; lasts for this object's life.
     bool faultBlocked_ = false;
+    bool velocityFaultWindow_ = false; // A subsequent independent command ends alarm attribution.
 
     bool usable() const noexcept;
     bool motionStorageReusable() const noexcept;

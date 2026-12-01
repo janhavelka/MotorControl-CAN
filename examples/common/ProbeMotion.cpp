@@ -114,10 +114,27 @@ void invalidateStop(MotionStopResult& result, uint64_t now) {
 }
 } // namespace
 
+void EnableFaultHold::record(Source& source, L::EnableFaultSignal signal, uint32_t operation,
+                             uint64_t startedUs, uint64_t observedUs) noexcept {
+    if (signal == L::EnableFaultSignal::NONE || !operation ||
+        (operation == source.operation && startedUs == source.startedUs))
+        return;
+    source.operation = operation;
+    source.startedUs = startedUs;
+    reason_ = signal;
+    observedUs_ = observedUs;
+    pending_ = true;
+}
+void EnableFaultHold::observe(const AxisSession& session) noexcept {
+    const L::ActionContext& enable = session.enableAction();
+    record(enable_, enable.enableFault, enable.operation, enable.startedUs, enable.servicedUs);
+    const L::VelocityContext& velocity = session.velocityAction();
+    record(velocity_, velocity.enableFault, velocity.operation, velocity.startedUs, velocity.enableFaultObservedUs);
+}
 ProbeMotion::ProbeMotion(ProbeApp& app, O::CanBusOwner& owner, AxisSession& session,
                          L::ReadTarget& current, M::AxisConfig& axis,
-                         M::AxisReference& reference) noexcept
-    : app_(app), owner_(owner), session_(session), current_(current), axis_(axis),
+                         M::AxisReference& reference, EnableFaultHold* shared) noexcept
+    : app_(app), owner_(owner), session_(session), hold_(shared ? *shared : localHold_), current_(current), axis_(axis),
       reference_(reference) {}
 bool ProbeMotion::matches(const ProbeApp& app, const O::CanBusOwner& owner) const noexcept {
     return &app == &app_ && &owner == &owner_ && app_.usesOwner(owner_) &&
@@ -144,7 +161,9 @@ M::Status ProbeMotion::prerequisite() const noexcept {
                        "motion needs the registered session and exact live target");
     return M::Ok();
 }
-M::Status ProbeMotion::admission(uint64_t now, uint64_t deadline) const noexcept {
+M::Status ProbeMotion::admission(uint64_t now, uint64_t deadline, bool motion) const noexcept {
+    if (motion && hold_.signal() != L::EnableFaultSignal::NONE)
+        return refused(M::ActionError::STATE, L::enableFaultMessage(hold_.signal()));
     const M::Status valid = prerequisite();
     if (!valid)
         return valid;
@@ -458,7 +477,7 @@ M::Status ProbeMotion::requestMove(const M::MoveRequest& request, uint64_t now,
 }
 M::Status ProbeMotion::requestMove(const M::MoveRequest& request, const L::MoveProfile& profile,
                                    uint64_t now, uint64_t deadline) noexcept {
-    const M::Status valid = admission(now, deadline);
+    const M::Status valid = admission(now, deadline, true);
     if (!valid)
         return valid;
     if (!moveState_ || !moveIdentity_)
@@ -507,6 +526,8 @@ M::Status ProbeMotion::requestMove(const M::MoveRequest& request, const L::MoveP
 }
 M::Status ProbeMotion::requestMoveReplacement(uint32_t id, const L::MoveReplacementRequest& request,
                                              uint64_t now) noexcept {
+    if (hold_.signal() != L::EnableFaultSignal::NONE)
+        return refused(M::ActionError::STATE, L::enableFaultMessage(hold_.signal()));
     if (!timeValid(now) || !current())
         return refused(M::ActionError::TARGET, "replacement needs the current live motion graph and time");
     if (!id || normal_.id != id || normal_.kind != MotionKind::MOVE ||
@@ -547,7 +568,7 @@ M::Status ProbeMotion::requestVelocity(const M::FiniteVelocityRequest& request, 
 M::Status ProbeMotion::requestVelocity(const M::FiniteVelocityRequest& request,
                                        const L::VelocityProfile& profile, L::StopKind kind,
                                        uint64_t now, uint64_t deadline) noexcept {
-    const M::Status valid = admission(now, deadline);
+    const M::Status valid = admission(now, deadline, true);
     if (!valid)
         return valid;
     if (!velocityState_ || !velocityIdentity_ || kind > L::StopKind::QUICK_STOP)
@@ -590,6 +611,8 @@ M::Status ProbeMotion::requestVelocity(const M::FiniteVelocityRequest& request,
 }
 M::Status ProbeMotion::requestVelocityChange(uint32_t id, const M::VelocityRequest& request,
                                             uint64_t now) noexcept {
+    if (hold_.signal() != L::EnableFaultSignal::NONE)
+        return refused(M::ActionError::STATE, L::enableFaultMessage(hold_.signal()));
     if (!timeValid(now) || !current())
         return refused(M::ActionError::TARGET, "velocity change needs the current live motion graph and time");
     if (!id || normal_.id != id || normal_.kind != MotionKind::VELOCITY ||
@@ -608,7 +631,7 @@ M::Status ProbeMotion::requestVelocityChange(uint32_t id, const M::VelocityReque
 }
 M::Status ProbeMotion::requestHome(const L::HomeRequest& request, uint64_t now,
                                    uint64_t deadline) noexcept {
-    const M::Status valid = admission(now, deadline);
+    const M::Status valid = admission(now, deadline, true);
     if (!valid)
         return valid;
     if (!homeState_ || !homeIdentity_ || !inputs_ || !driver_)
@@ -656,6 +679,8 @@ M::Status ProbeMotion::setActionPrerequisites(const L::ReadContext& state,
 // successful request consumes. The caller accepts or updates the result.
 M::Status ProbeMotion::issueAction(MotionKind kind, uint8_t modeRaw, uint64_t now, uint64_t deadline) noexcept {
     if (kind == MotionKind::ENABLE) {
+        if (hold_.signal() != L::EnableFaultSignal::NONE)
+            return refused(M::ActionError::STATE, L::enableFaultMessage(hold_.signal()));
         // Explicit evidence first (an attended trial); otherwise the regular measured enable from the named
         // action report, which binds to the session's next operation and nothing else.
         const bool regular = !enableState_ || !enableIdentity_;
@@ -742,7 +767,7 @@ M::Status ProbeMotion::issueAction(MotionKind kind, uint8_t modeRaw, uint64_t no
     return status;
 }
 M::Status ProbeMotion::requestEnable(uint64_t now, uint64_t deadline) noexcept {
-    const M::Status valid = admission(now, deadline);
+    const M::Status valid = admission(now, deadline, true);
     if (!valid)
         return valid;
     const M::Status status = issueAction(MotionKind::ENABLE, 0, now, deadline);
@@ -781,7 +806,7 @@ PreparationRead preparationRead(MotionKind kind, uint8_t step) {
 } // namespace
 M::Status ProbeMotion::startAction(MotionKind kind, uint8_t modeRaw, const L::ReadOptions& reads,
                                    const L::ActionOptions& options, uint64_t now, uint64_t deadline) noexcept {
-    const M::Status valid = admission(now, deadline);
+    const M::Status valid = admission(now, deadline, kind == MotionKind::ENABLE);
     if (!valid)
         return valid;
     if (kind != MotionKind::ENABLE && kind != MotionKind::MODE_SELECT && kind != MotionKind::RELEASE)
@@ -1086,6 +1111,7 @@ void ProbeMotion::snapshotNormal() noexcept {
         if (c->observationEvidencePresent)
             abortEvidence(normal_, c->observationEvidence);
     } else if (const L::VelocityContext* c = nativeVelocity()) {
+        normal_.enableFault = c->enableFault;
         normal_.retryClass = c->retryClass;
         normal_.state = c->state;
         normal_.outcome = c->outcome;
@@ -1132,6 +1158,7 @@ void ProbeMotion::snapshotNormal() noexcept {
         if (c->observationEvidencePresent)
             abortEvidence(normal_, c->observationEvidence);
     } else if (const L::ActionContext* c = nativeAction()) {
+        normal_.enableFault = c->enableFault;
         normal_.retryClass = c->retryClass;
         actionResult(normal_, *c);
         // Enable, mode select and release compare the identity (prompt 57); the clears make none.
@@ -1247,6 +1274,16 @@ bool ProbeMotion::service(uint64_t now) noexcept {
     followCoordinates();
     snapshotNormal();
     snapshotStops();
+    hold_.observe(session_);
+    if (terminal(normal_.state)) {
+        if (const L::VelocityContext* c = nativeVelocity())
+            normal_.enableFault = c->enableFault; // A correlated 603F may follow the terminal snapshot.
+    }
+    if (hold_.signal() != L::EnableFaultSignal::NONE) {
+        O::Health health;
+        if (owner_.health(current_.channel.binding, health))
+            hold_.observeBoot(health);
+    }
     return true;
 }
 bool ProbeMotion::cancelNormal(uint64_t now) noexcept {
@@ -1284,11 +1321,19 @@ bool ProbeMotion::cancelNormal(uint64_t now) noexcept {
     }
     return cancelled;
 }
+const WordSevenGuard* ProbeMotion::wordSevenGuard() const noexcept {
+    const WordSevenGuard& guard = session_.wordSevenGuard();
+    return retained() && (normal_.kind == MotionKind::ENABLE || normal_.kind == MotionKind::VELOCITY) &&
+           normal_.nativeOperation && guard.enableOperation == normal_.nativeOperation ? &guard : nullptr;
+}
 bool ProbeMotion::ownsDownload(O::SequenceId sequence,
                                const C::SdoTransfer& transfer) const noexcept {
     if (!graph() || !session_.ownsDownload(sequence, transfer))
         return false;
     if (retained() && transfer.operation == normal_.nativeOperation)
+        return true;
+    const WordSevenGuard* guard = wordSevenGuard();
+    if (guard && guard->state == WordSevenGuardState::RELEASE && transfer.operation == guard->releaseOperation)
         return true;
     if (nativeVelocity() && session_.velocityActive() && session_.stopActive()) {
         const L::ActionContext& halt = session_.stopAction(L::StopKind::HALT);
@@ -1309,7 +1354,9 @@ bool ProbeMotion::preflight(O::SequenceId sequence, const C::SdoTransfer& transf
            session_.preflight(sequence, transfer, now, driveFault);
 }
 bool ProbeMotion::releaseNormal() noexcept {
-    if (!retained() || !terminal(normal_.state) || originalMove_.id)
+    const WordSevenGuard* guard = wordSevenGuard();
+    if (!retained() || !terminal(normal_.state) || originalMove_.id ||
+        (guard && (guard->state == WordSevenGuardState::READING || guard->state == WordSevenGuardState::RELEASE)))
         return false;
     new (&normal_) MotionResult();
     return true;

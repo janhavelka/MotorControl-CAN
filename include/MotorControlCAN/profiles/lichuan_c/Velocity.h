@@ -91,6 +91,7 @@ struct VelocityEvidence {
      * least VELOCITY_RANGE_PROBE_MINIMUM_RAMP_MS. A probe run qualifies nothing, as every experiment;
      * any other gate refuses it. */
     bool rangeProbe = false;
+    bool allowPulseLimitExperiment = false; ///< Explicit attended range probe above COMMAND_PULSE_LIMIT_HZ.
     /** ATTENDED_EXPERIMENT only: the reverse probe, the run that measures what a negative 60FF
      * does. No source states a direction rule: the EDS and the p17 dictionaries declare 60FF I32, while
      * the EN86/ZH86 p13 mode tables give it as UNSIGNED32 0~3000 (ledger conflict Q03, open). With it a
@@ -174,6 +175,7 @@ struct VelocityOptions {
      * 0 without a window; with one, 1..enableWindowUs, and enableWindowUs / enableSpacingUs at most
      * VELOCITY_ENABLE_WINDOW_MAXIMUM_CYCLES, the most extra cycles the window can add. */
     uint64_t enableSpacingUs = 0;
+    ReleaseExperiment wordSevenRelease; ///< Optional release experiment for this enable alone.
 };
 /** Direct phases; there is one SDO engine and no internal motion scheduler. */
 enum class VelocityPhase : uint8_t {
@@ -240,8 +242,12 @@ struct PreparedVelocity {
  * only during calls; external ReadContext storage remains the caller's. No result getter is needed.
  * needsStop survives cancellation, failure and recovery while any enable word may have left.
  * Proved non-transmission can refine its provisional notice; otherwise only this operation's
- * checked stop settles it. A separate later operation cannot rewrite this terminal. */
+ * checked stop settles it. A separate later operation cannot rewrite this terminal.
+ * A failure after acknowledged 0007 with 000F definitely unsent returns FAILED with the prefix
+ * effects retained. Its owning session considers the word-seven release on that specific cycle. */
 struct VelocityContext {
+    EnableFaultSignal enableFault = EnableFaultSignal::NONE; ///< Historical advisory, independent of stop/outcome.
+    uint64_t enableFaultObservedUs = 0; ///< Latest ingress/observation bound of the first advisory in this run.
     AxisReservation reservation;            ///< Frozen logical/wire/configuration/node identity.
     VelocityEvidence evidence;              ///< Selected-firmware capability record.
     /** Frozen identity comparison of the admission: CONFIRMED, the record and observed tuples, and
@@ -327,9 +333,24 @@ struct VelocityContext {
     VelocitySample enableReport;
 };
 
+/** Record a current observed FF05 only when it follows an acknowledged above-ceiling
+ * run. A fresh 603F following a terminal alarm can resolve that alarm while the same
+ * reservation remains uninterrupted. This advisory initiates no drive work.
+ * @param[in,out] run Retained run; only enableFault can change.
+ * @param[in] current Current live route and epochs of the checked fault evidence.
+ * @param[in] code Raw EMCY or 603F U16 from the same axis.
+ * @param[in] earliestUs Earliest possible observation time, in monotonic microseconds.
+ * @param[in] latestUs Latest possible observation time; equal to earliestUs for exact capture.
+ * @return True when the over-limit fault advisory is present for this evidence. */
+bool noteVelocityFault(VelocityContext& run, const ReadTarget& current, uint16_t code,
+                       uint64_t earliestUs, uint64_t latestUs) noexcept;
+
 /** Atomically prepare a finite selected-firmware run. All references are borrowed for the call.
  * Non-enabled stationary admission, exact identity, integer rpm, nonzero rate, supported ramps,
  * duration coverage and fixed stop budget are checked before publication. No I/O occurs.
+ * A fresh checked DRIVER 2201:00 under the reservation is required. checkPulseRate reports the
+ * rounded-up Hz in detail for an over-limit command; only an explicit allowPulseLimitExperiment
+ * on an ATTENDED_EXPERIMENT rangeProbe permits it for the initial run.
  * CLOSED, a MEASURED record without both start and stop facts, an ATTENDED_EXPERIMENT that
  * claims any qualification or exceeds its rate or duration bound, and a nonzero enable report window,
  * a range probe or a reverse probe under any gate but ATTENDED_EXPERIMENT are refused. A negative rate
@@ -370,7 +391,9 @@ Status validateVelocity(const VelocityContext& output, const AxisReservation& re
                         const AxisConfig& axis, uint32_t operation, uint64_t nowUs,
                         uint64_t deadlineUs, const VelocityOptions& options) noexcept;
 /** Validate one positive mid-run rate change without mutation or I/O. Q25 remains closed unless
- * explicitly opened by evidence. Requires a fresh clean running cycle after acknowledged word15,
+ * explicitly opened by evidence. The original run's 2201 upload remains valid only under the same
+ * continuous reservation, configuration and unchanged acquisition. The replacement rpm must respect
+ * COMMAND_PULSE_LIMIT_HZ. Requires a fresh clean running cycle after acknowledged word15,
  * WAITING between cycles, no unresolved service/read, withdrawal, requested stop or earlier change,
  * and full write plus seven-field observation budgets before the original stopDueUs. Initial and
  * replacement rates must be positive integer motor rpm in 1..3000 and both evidence ranges. The

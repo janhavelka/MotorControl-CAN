@@ -134,6 +134,14 @@ may differ on another firmware.
 
 ### Pulse rate and pulse limits
 
+The CL86-C policy limit is **2,500,000 nominal command pulses per second**, inclusive.
+Multiply the magnitude of the effective integer motor rpm by the observed `2201` before
+dividing by 60. At 51200 subdivisions, 2929 rpm gives approximately 2,499,413 Hz and
+2930 rpm gives approximately 2,500,267 Hz. The second request is refused with
+`Status.detail=2500267` (Hz rounded up). This margin comes from the measurements below
+on firmware `1000=00040192, 1009=000C, 100A=0020`. Admission on another firmware uses
+the same conservative project policy without extending the measurement to that firmware.
+
 No retained Lichuan document states a pulse or step frequency limit for this drive (documented absence: all five
 manuals, the EDS and the product page were searched). The CL86-C has no pulse input; the 200 kHz or 500 kHz limits
 typical of pulse-input drives describe their input stage and are not in any retained source for this model. The

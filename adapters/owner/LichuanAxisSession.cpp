@@ -47,6 +47,14 @@ bool isPositionParameter(const C::SdoTransfer& t) {
     return t.direction == C::SdoDirection::DOWNLOAD && !t.subindex && t.size == 4 &&
            (t.index == 0x607a || t.index == 0x6081 || t.index == 0x6083 || t.index == 0x6084);
 }
+bool positionPulseAllowed(const L::AxisReservation& reservation, const C::SdoTransfer& t,
+                          uint64_t now, uint64_t maxAge) {
+    if (t.index != 0x6081)
+        return true;
+    const uint32_t rpm = uint32_t(t.data[0]) | (uint32_t(t.data[1]) << 8) |
+                         (uint32_t(t.data[2]) << 16) | (uint32_t(t.data[3]) << 24);
+    return L::checkPulseRate(reservation, rpm, now, maxAge).isOk();
+}
 uint16_t word(const C::SdoTransfer& t) {
     return uint16_t(t.data[0] | (uint16_t(t.data[1]) << 8));
 }
@@ -142,6 +150,7 @@ bool AxisSession::open(const L::ReadTarget& target, L::SettingsModel model, uint
     }
     target_ = target;
     sequence_ = s ? held : SequenceId();
+    velocityFaultWindow_ = false;
     reservation_ = L::AxisReservation();
     reservation_.target = target;
     reservation_.model = model;
@@ -159,6 +168,8 @@ bool AxisSession::open(const L::ReadTarget& target, L::SettingsModel model, uint
     L::resetAction(stops_[0]);
     L::resetAction(stops_[1]);
     L::resetAction(enable_);
+    guard_ = WordSevenGuard();
+    guardParent_ = 0;
     enableWithdrawn_ = M::ActionOutcome::NONE;
     // moveFenced_ stays: reopening cannot show that an earlier move's motion ended. Only a checked stop
     // or acknowledgeStandstill after this reopen clears it.
@@ -246,18 +257,22 @@ BusAdmission AxisSession::admitPrepared(const C::SdoTransfer& transfer, uint64_t
     return admitWork(transfer, now);
 }
 BusAdmission AxisSession::admitPositionChangeParameter(const C::SdoTransfer& transfer,
-                                                        uint32_t experiment, uint64_t now) noexcept {
+                                                        uint32_t experiment, uint64_t now,
+                                                        uint64_t maximumSubdivisionAgeUs) noexcept {
     const Sequence* sequence = usable() ? owner_.sequence(sequence_) : nullptr;
     if (!experiment || now < latestUs() || !open_ || busy() || !sequence ||
-        !isPositionParameter(transfer) || transfer.operation != sequence->operation ||
+        !isPositionParameter(transfer) || !positionPulseAllowed(reservation_, transfer, now, maximumSubdivisionAgeUs) ||
+        transfer.operation != sequence->operation ||
         !controlPresent_ || !isControlWrite(control_.transfer) || word(control_.transfer) != 0x001f ||
         control_.outcome != C::SdoOutcome::SUCCESS || !control_.protocolAcknowledged ||
         !control_.transmissionPossible || control_.effectUncertain ||
         control_.nodeGeneration != target_.nodeGeneration || owner_.controllerEpoch() != controllerEpoch_)
         return BusAdmission::INVALID;
     const BusAdmission admitted = admitPrepared(transfer, now);
-    if (admitted == BusAdmission::ACCEPTED)
+    if (admitted == BusAdmission::ACCEPTED) {
         positionParameter_ = pending_;
+        positionSubdivisionAgeUs_ = maximumSubdivisionAgeUs;
+    }
     return admitted;
 }
 BusAdmission AxisSession::admitWork(const C::SdoTransfer& transfer, uint64_t now) noexcept {
@@ -271,6 +286,11 @@ BusAdmission AxisSession::admitWork(const C::SdoTransfer& transfer, uint64_t now
         pendingWork_ = transfer;
         lastUs_ = now;
         if (transfer.direction == C::SdoDirection::DOWNLOAD) {
+            if (motionKind_ == MotionStorageKind::VELOCITY && transfer.operation != motion_.velocity.operation &&
+                !scheduledVelocityStop_)
+                velocityFaultWindow_ = false;
+            if (transfer.index == 0x2201 && !transfer.subindex)
+                reservation_.subdivision = L::PulseSubdivision();
             lastWriteUs_ = now;
             const bool present = controlPresent_;
             dropControl();
@@ -282,7 +302,7 @@ BusAdmission AxisSession::admitWork(const C::SdoTransfer& transfer, uint64_t now
     return admission;
 }
 bool AxisSession::settle(C::SdoCompletion& output) noexcept {
-    return !enableActive() && !moveActive() && !velocityActive() && !homeActive() &&
+    return guard_.state != WordSevenGuardState::READING && !enableActive() && !moveActive() && !velocityActive() && !homeActive() &&
            !clearActive() && takeTerminal(output);
 }
 bool AxisSession::takeTerminal(C::SdoCompletion& output) noexcept {
@@ -319,6 +339,19 @@ bool AxisSession::takeTerminal(C::SdoCompletion& output) noexcept {
     if (copy.transfer.direction == C::SdoDirection::DOWNLOAD && copy.completedUs > lastWriteUs_)
         lastWriteUs_ = copy.completedUs;
     const Sequence* s = owner_.sequence(sequence_);
+    if (copy.transfer.index == 0x2201 && !copy.transfer.subindex &&
+        copy.transfer.direction == C::SdoDirection::UPLOAD && s && s->operation == copy.transfer.operation) {
+        reservation_.subdivision = L::PulseSubdivision();
+        L::rememberPulseSubdivision(reservation_, copy);
+    }
+    if (velocityFaultWindow_ && motionKind_ == MotionStorageKind::VELOCITY && usable() &&
+        copy.transfer.index == 0x603f && !copy.transfer.subindex &&
+        copy.transfer.direction == C::SdoDirection::UPLOAD && copy.transfer.uploadSize == C::SdoUploadSize::EXACT &&
+        copy.transfer.size == 2 && copy.outcome == C::SdoOutcome::SUCCESS && copy.protocolAcknowledged &&
+        copy.transmissionPossible && copy.size == 2 && copy.nodeGeneration == target_.nodeGeneration &&
+        owner_.matchesChannel(copy.transfer.channel, target_.nodeGeneration))
+        L::noteVelocityFault(motion_.velocity, target_, uint16_t(copy.data[0] | (uint16_t(copy.data[1]) << 8)),
+                             copy.admittedUs, copy.completedUs);
     // A write settling after a stop was admitted is older intent, not the latest word.
     if (copy.outcome == C::SdoOutcome::SUCCESS && isControlWrite(copy.transfer) && s &&
         s->operation == copy.transfer.operation && !stopActive()) {
@@ -379,7 +412,9 @@ M::Status AxisSession::requestEnable(const L::ReadContext& state, const L::Ident
     if (!checked)
         return checked;
     if (L::alreadyEnabled(reservation_, state, evidence, control, now)) {
-        // Answered from the report alone: terminal already, with no work for an owner operation to hold.
+        // Answered from the report alone. This new result has no word-seven follow-up.
+        guard_ = WordSevenGuard();
+        guardParent_ = 0;
         L::prepareEnable(enable_, reservation_, state, identity, evidence, last + 1, now, deadline, options, control);
         enableWithdrawn_ = M::ActionOutcome::NONE;
         lastUs_ = now;
@@ -394,6 +429,7 @@ M::Status AxisSession::requestEnable(const L::ReadContext& state, const L::Ident
     // Same values as the check above, and only the owner moved, so this cannot refuse.
     L::prepareEnable(enable_, reservation_, state, identity, evidence, last + 1, now, deadline, options, control);
     operation_ = last + 1;
+    armWordSevenGuard(identity, operation_, false);
     if (!measured)
         lastTrial_ = evidence.trial;
     enableWithdrawn_ = M::ActionOutcome::NONE;
@@ -414,6 +450,7 @@ bool AxisSession::cancelEnable(uint64_t now, M::ActionOutcome reason) noexcept {
     lastUs_ = now;
     faultBlocked_ |= reason == M::ActionOutcome::DRIVE_FAULT;
     withdrawEnable(reason, now);
+    serviceWordSevenGuard(now);
     return true;
 }
 // A request in flight keeps the slot and settles into this context, so that its evidence survives.
@@ -423,6 +460,8 @@ void AxisSession::withdrawEnable(M::ActionOutcome reason, uint64_t now) noexcept
     if (!enableActive() || enableWithdrawn_ != M::ActionOutcome::NONE)
         return;
     enableWithdrawn_ = reason;
+    if (pending_.owner && pendingWork_.direction == C::SdoDirection::DOWNLOAD && !owner_.result(pending_) && !owner_.mayHaveTransmitted(pending_))
+        owner_.cancel(pending_, now);
     if (!pending_.owner)
         L::advanceAction(enable_, reservation_, reservation_.target, reason, now);
     else if (!L::noteActionWithdrawal(enable_, reservation_, reservation_.target, reason, now).isOk())
@@ -781,7 +820,11 @@ M::Status AxisSession::requestVelocity(const L::ReadContext& state,
         return M::Status(M::Err::INVALID_CONFIG, error, "owner refused a new velocity operation");
     L::prepareVelocity(motion_.velocity, reservation_, target_, state, identity, evidence, request,
                        profile, axis, next, now, deadline, options);
+    armWordSevenGuard(identity, next, true);
     motionKind_ = MotionStorageKind::VELOCITY;
+    velocityFaultWindow_ = L::checkPulseRate(reservation_, motion_.velocity.rate.effectiveNative, now,
+                                           options.maximumAgeUs).code == M::Err::ILLEGAL_VALUE;
+    owner_.watchEmergency(sequence_, velocityFaultWindow_ ? 0xff05 : 0);
     L::resetRead(moveReads_[0]);
     L::resetRead(moveReads_[1]);
     moveRead_ = 0;
@@ -854,6 +897,7 @@ bool AxisSession::cancelVelocity(uint64_t now, M::VelocityInterruption reason) n
     lastUs_ = now;
     faultBlocked_ |= reason == M::VelocityInterruption::DRIVE_FAULT;
     withdrawVelocity(reason, now);
+    serviceWordSevenGuard(now);
     return true;
 }
 void AxisSession::afterVelocity() noexcept {
@@ -1631,11 +1675,18 @@ bool AxisSession::preflight(SequenceId sequence, const C::SdoTransfer& transfer,
         return true;
     // A session time ahead of the owner's can only have aged the inputs further.
     const uint64_t at = now < lastUs_ ? lastUs_ : now;
+    if (positionParameter_.owner && sameRequest(positionParameter_, pending_) &&
+        sameDownload(pendingWork_, transfer) && !positionPulseAllowed(reservation_, transfer, at, positionSubdivisionAgeUs_))
+        return false;
     if (driveFault && holdForFault(transfer, at))
         return false;
     // A withdrawn action's word must not leave after its withdrawal, though it waited in the owner.
     if (enableActive() && transfer.operation == enable_.operation)
         return enableWithdrawn_ == M::ActionOutcome::NONE;
+    if (clearActive() && guard_.state == WordSevenGuardState::RELEASE &&
+        transfer.operation == guard_.releaseOperation &&
+        (at < guardEarliestUs_ || at - guardEarliestUs_ > clear_.options.maximumAgeUs))
+        return false;
     if (clearActive() && transfer.operation == clear_.operation)
         return clearWithdrawn_ ==
                M::ActionOutcome::NONE; // Withdrawn while it waited; its cancel lost.
@@ -1668,7 +1719,7 @@ bool AxisSession::preflight(SequenceId sequence, const C::SdoTransfer& transfer,
     // The library's own admission recheck, which noteMoveTransmission ran at admission, now at the
     // handover.
     const M::Status checked =
-        L::validateMoveAdmission(activeMove(), *moveAxis_, moveReference_, at);
+        L::validateMoveAdmission(activeMove(), reservation_, *moveAxis_, moveReference_, at);
     if (checked.isOk())
         return true;
     moveRefusal_ = checked;
@@ -1751,6 +1802,12 @@ void AxisSession::withdrawForStop(uint64_t now) noexcept {
     // The owner can still cancel a queued download at its latest valid time.
     const uint64_t latest = latestUs();
     const uint64_t at = now < latest ? latest : now;
+    if (open_ && (guardParent_ || guard_.state == WordSevenGuardState::READING)) {
+        guardWithdrawn_ = true;
+        if (guard_.state == WordSevenGuardState::READING && pending_.owner &&
+            !owner_.result(pending_) && !owner_.mayHaveTransmitted(pending_))
+            owner_.cancel(pending_, at);
+    }
     if (open_ && ((enableActive() && enableWithdrawn_ == M::ActionOutcome::NONE) ||
                   (moveActive() && moveWithdrawn_ == M::MoveInterruption::NONE) ||
                   (velocityActive() && !requestingVelocityStop_ &&
@@ -1901,6 +1958,157 @@ StopPath AxisSession::requestStop(L::StopKind kind, const L::ReadContext& reques
     }
     return path_;
 }
+void AxisSession::armWordSevenGuard(const L::IdentityObservation& identity, uint32_t parent,
+                                   bool velocity) noexcept {
+    guard_ = WordSevenGuard();
+    guardIdentity_ = identity;
+    guardParent_ = parent;
+    guardVelocity_ = velocity;
+    guardWithdrawn_ = false;
+}
+void AxisSession::refuseWordSevenGuard(const char* reason) noexcept {
+    guard_.state = WordSevenGuardState::REFUSED;
+    guard_.status = M::Status(M::Err::INVALID_CONFIG, static_cast<int32_t>(M::ActionError::STATE), reason);
+}
+void AxisSession::serviceWordSevenGuard(uint64_t now) noexcept {
+    if (!guardParent_ && guard_.state != WordSevenGuardState::READING)
+        return;
+    const L::VelocityContext& velocity = velocityAction();
+    const uint32_t parent = guardVelocity_ ? velocity.operation : enable_.operation;
+    const M::ActionState state = guardVelocity_ ? velocity.state : enable_.state;
+    if (state == M::ActionState::ACTIVE)
+        return; // The original transfer must first settle with its own possible-TX evidence.
+    const uint8_t mask = guardVelocity_ ? velocity.commandEvidenceMask : enable_.commandEvidenceMask;
+    const C::SdoCompletion* history = guardVelocity_ ? velocity.commandHistory : enable_.commandHistory;
+    const L::ReadContext& cycle = guardVelocity_ ? velocityObservation() : enable_.read;
+    const uint64_t deadline = guardVelocity_ ? velocity.deadlineUs : enable_.deadlineUs;
+    L::ActionOptions options;
+    if (guardVelocity_) {
+        options.service = velocity.options.service;
+        options.service.identityWidths = L::IdentityWidths::DECLARED_U16;
+        options.service.countWidths = L::CountWidths::DECLARED_U8;
+        options.maximumAgeUs = velocity.options.maximumAgeUs;
+        options.observationIntervalUs = velocity.options.pollIntervalUs;
+        options.wordSevenRelease = velocity.options.wordSevenRelease;
+    } else
+        options = enable_.options;
+    const uint8_t errorsMask = uint8_t(1u << unsigned(L::StateBlock::ERRORS));
+    const bool needErrors = !(cycle.blockMask & errorsMask);
+    // Preserve the last complete motion cycle and the enable's entire terminal. A supplementary
+    // ERRORS read uses the unused motion observation slot under this exclusive reservation.
+    L::ReadContext& errors = moveReads_[1u - moveComplete_];
+    if (guardParent_) {
+        const uint32_t armed = guardParent_;
+        guardParent_ = 0;
+        if (state != M::ActionState::FAILED || parent != armed || !(mask & 2u) ||
+            !history[1].protocolAcknowledged ||
+            ((mask & 4u) && history[2].transmissionPossible) ||
+            ((guardVelocity_ ? velocity.transmissionNoted : enable_.transmissionNoted) && !(mask & 4u)))
+            return;
+        guard_.enableOperation = parent;
+        // No report from word 6, failed read, or report from a prior operation can stand in for this cycle.
+        if (cycle.state != M::ReadState::SUCCEEDED || cycle.operation != parent ||
+            cycle.startedUs < history[1].completedUs) {
+            refuseWordSevenGuard("no complete refusing word-seven cycle; no release was sent");
+            return;
+        }
+        L::ReadWindow window;
+        const L::StateBlock blocks[] = {L::StateBlock::STATUS, L::StateBlock::MONITORS, L::StateBlock::FEEDBACK};
+        guardEarliestUs_ = now;
+        for (L::StateBlock block : blocks) {
+            if (!L::validateStateBlock(cycle, block, target_, now, options.maximumAgeUs, window)) {
+                refuseWordSevenGuard("word-seven cycle is stale or incomplete; no release was sent");
+                return;
+            }
+            if (window.earliestUs < guardEarliestUs_)
+                guardEarliestUs_ = window.earliestUs;
+        }
+        const unsigned status = cycle.blockStart[unsigned(L::StateBlock::STATUS)];
+        const unsigned monitor = cycle.blockStart[unsigned(L::StateBlock::MONITORS)];
+        guard_.reportedSwitchedOn = (cycle.values[status].raw & L::STATUS_LOW_BITS) == 3 &&
+                                    !(cycle.values[monitor].raw & L::MONITOR_RELEASED);
+        guard_.state = WordSevenGuardState::READING;
+        if (needErrors)
+            L::resetRead(errors);
+    }
+    C::SdoCompletion terminal;
+    const bool settled = pending_.owner && takeTerminal(terminal);
+    if (pending_.owner)
+        return;
+    const Sequence* sequence = usable() ? owner_.sequence(sequence_) : nullptr;
+    if (guardWithdrawn_ || stopActive() || faultBlocked_ || clearBlocked_ || !sequence ||
+        sequence->operation != operation_ || owner_.controllerEpoch() != controllerEpoch_ ||
+        !controlPresent_ || control_.transfer.operation != parent ||
+        word(control_.transfer) != 7 || control_.completedUs != history[1].completedUs ||
+        now >= deadline || now < guardEarliestUs_ || now - guardEarliestUs_ > options.maximumAgeUs) {
+        refuseWordSevenGuard("word-seven report expired, superseded or invalidated; no release was sent");
+        return;
+    }
+    if (settled && terminal.transfer.index == 0x2500) {
+        // The prior velocity may retain stop debt solely from words six and seven. Its definite
+        // unsent 000F and the exact latest 0007 above allow this release alone, never a standstill claim.
+        guard_.state = WordSevenGuardState::REFUSED;
+        uint32_t next = 0;
+        guard_.status = refuseSlot(!guardVelocity_, false, now, next);
+        if (!guard_.status)
+            return;
+        guard_.status = L::prepareRelease(clear_, reservation_, cycle, guardIdentity_, nullptr,
+                                         options.wordSevenRelease, next, now, deadline, options,
+                                         needErrors ? &errors : nullptr, &terminal);
+        if (!guard_.status)
+            return;
+        guard_.releaseOperation = next;
+        if (!clear_.release.decision.send) {
+            // No owner work, but this retained local answer consumes its identity.
+            operation_ = next;
+            guard_.state = WordSevenGuardState::FINISHED;
+            return;
+        }
+        guard_.status = beginSlot(next, deadline, now, nullptr, nullptr);
+        if (!guard_.status)
+            operation_ = next; // beginSlot retained a distinct, unsubmitted failed release.
+        guard_.state = guard_.status ? WordSevenGuardState::RELEASE : WordSevenGuardState::FINISHED;
+        return;
+    }
+    if (settled && (!L::advanceRead(errors, terminal, now) || errors.state == M::ReadState::FAILED)) {
+        refuseWordSevenGuard("word-seven ERRORS read failed; no release was sent");
+        return;
+    }
+    if (operation_ == parent) {
+        const uint32_t next = nextOperation();
+        if (!next || !owner_.beginOperation(sequence_, next, deadline, now)) {
+            refuseWordSevenGuard("owner refused the word-seven observation operation");
+            return;
+        }
+        operation_ = next;
+        if (needErrors && !L::prepareState(errors, target_, next, now, deadline, options.service, errorsMask)) {
+            refuseWordSevenGuard("could not prepare the missing ERRORS fields; no release was sent");
+            return;
+        }
+    }
+    C::SdoTransfer transfer;
+    if (needErrors && errors.state != M::ReadState::SUCCEEDED) {
+        L::PreparedRead work;
+        if (!L::nextRead(errors, now, work) || !work.ready) {
+            refuseWordSevenGuard("word-seven ERRORS fields unavailable; no release was sent");
+            return;
+        }
+        transfer = work.transfer;
+    } else {
+        // The guard needs only the U16 selector, never 2501. Keep the ledger's unqualified read effect.
+        transfer.channel = target_.channel;
+        transfer.operation = transfer.request = operation_;
+        transfer.step = needErrors ? uint32_t(errors.count) + 1u : 1u;
+        transfer.index = L::OBJECT_2500_00.index;
+        transfer.size = 2;
+        transfer.deadlineUs = deadline;
+        transfer.queueTimeoutUs = options.service.queueTimeoutUs;
+        transfer.responseTimeoutUs = options.service.responseTimeoutUs;
+    }
+    const BusAdmission admitted = admitWork(transfer, now);
+    if (admitted != BusAdmission::ACCEPTED && admitted != BusAdmission::RESULTS_FULL)
+        refuseWordSevenGuard("owner refused the word-seven observation; no release was sent");
+}
 void AxisSession::service(uint64_t now) noexcept {
     if (!open_ || now < latestUs())
         return;
@@ -1910,8 +2118,19 @@ void AxisSession::service(uint64_t now) noexcept {
     serviceEnable(now);
     serviceMove(now);
     serviceVelocity(now);
+    if (velocityFaultWindow_ && motionKind_ == MotionStorageKind::VELOCITY) {
+        const Sequence* s = owner_.sequence(sequence_);
+        if (s && s->emergencyObserved)
+            L::noteVelocityFault(motion_.velocity, target_, s->watchedEmergencyCode,
+                                 s->emergencyEarliestUs, s->emergencyLatestUs);
+    }
     serviceHome(now);
+    serviceWordSevenGuard(now);
     serviceClear(now);
+    if (guard_.state == WordSevenGuardState::RELEASE && !clearActive()) {
+        guard_.state = WordSevenGuardState::FINISHED;
+        guard_.status = clear_.status;
+    }
     switch (path_) {
     case StopPath::CONFIRMED:
         serviceConfirmed(now);

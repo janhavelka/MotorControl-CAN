@@ -839,7 +839,7 @@ bool sessionStorage(E::FirmwareProbe& firmware, E::BenchRoute& route, unsigned n
 }
 // One node's console motion attachment, on that node's first arming route: one allocation, never freed,
 // beside the console's own blocks. A failure refuses the arming; nothing else depends on it.
-bool axisStorage(E::FirmwareProbe& firmware, E::BenchConsole& console, unsigned node) {
+bool axisStorage(E::FirmwareProbe& firmware, E::BenchConsole& console, E::BenchRoute& route, unsigned node) {
     if (console.hasAxis(node))
         return true;
     E::AxisSession* session = placedSessions[node - 1];
@@ -848,7 +848,7 @@ bool axisStorage(E::FirmwareProbe& firmware, E::BenchConsole& console, unsigned 
                            : nullptr;
     if (!memory)
         return false;
-    E::BenchAxis& axis = *new (memory) E::BenchAxis(firmware, *session);
+    E::BenchAxis& axis = *new (memory) E::BenchAxis(firmware, *session, &route.enableFaultHold(node));
     if (!console.attachAxis(node, axis))
         return false;
     // Prompt 57: the console's persistence commands act on the first armed node, over its route session and
@@ -929,8 +929,8 @@ const char* startRoute(E::FirmwareProbe& firmware, C::SdoClient& services, E::Id
         return "console";
     if (console)
         console->attachRoute(*route);
-    if (arming && (!axisStorage(firmware, *console, plan.node) ||
-                   (pair && !axisStorage(firmware, *console, 3 - plan.node))))
+    if (arming && (!axisStorage(firmware, *console, *route, plan.node) ||
+                   (pair && !axisStorage(firmware, *console, *route, 3 - plan.node))))
         return "memory";
     return route->begin(plan, now);
 }
@@ -992,7 +992,7 @@ bool dumpCapture(E::FirmwareProbe& firmware, const E::SilentCapture& capture, un
 // and refuses the console;
 // nothing else depends on it, and an image that never sees either byte allocates nothing and attaches
 // no device.
-E::BenchConsole* consoleStorage(E::FirmwareProbe& firmware, C::SdoClient& services) {
+E::BenchConsole* consoleStorage(E::FirmwareProbe& firmware, C::SdoClient& services, E::BenchRoute* route) {
     static E::BenchConsole* console = nullptr;
     if (console)
         return console;
@@ -1017,6 +1017,8 @@ E::BenchConsole* consoleStorage(E::FirmwareProbe& firmware, C::SdoClient& servic
         return nullptr;
     }
     console = new (memory) E::BenchConsole(firmware, services, storage);
+    if (route)
+        console->attachRoute(*route);
     // Prompt 58: record lines in NVS, on `record save` and `record restore` only; attaching touches no
     // flash and nothing is restored at boot.
     static E::EspRecordStore recordStore;
@@ -1148,7 +1150,7 @@ void ownerTask(void*) {
     // The trial request is the other multi-byte command: `T` then text up to a line end. It is
     // drained whole each turn, because it can be longer than the platform's 64-byte input ring; a
     // move line is the longest, within E::ROUTE_LINE with its integrity field. A longer one is
-    // refused whole, never cut. `routes=16` in PONG names this line protocol: the CRC-32 field (3), the
+    // refused whole, never cut. `routes=17` in PONG names this line protocol: the CRC-32 field (3), the
     // rearm's predecessor, the move's relative base and the Q, W and L routes (4), then the D and J
     // settings routes and the move's observer node (5), then the N, V and O routes of prompts 35 and
     // 36 (6), then the V line without the host's start and stop flags, run as the library's attended
@@ -1160,7 +1162,7 @@ void ownerTask(void*) {
     // no capital is left), one 2500 loop selector write on a released drive (13), and explicit
     // mode-display / finite position-change / velocity-change experiments m/p/v (14), and
     // the finite velocity NMT Stop/Pre-operational experiment n (15), then the paired armings a and e, whose
-    // terminal record prints one TRIAL_PAIR summary and waits for `d` (16).
+    // terminal record prints one TRIAL_PAIR summary and waits for `d` (16), and attended enable guard flags (17).
     E::BenchRoute* route = nullptr;
     // The arena's current occupant, refreshed each turn and after each acquisition. D and K never
     // download, so the dispatcher below asks only for the raw, PDO and H collectors: a download of
@@ -1907,7 +1909,7 @@ void ownerTask(void*) {
                 // A console line, in every bench state: before any hold below could refuse its first
                 // byte and then serve the rest of the line as bench commands.
                 if (!commands)
-                    commands = consoleStorage(firmware, services);
+                    commands = consoleStorage(firmware, services, route);
                 if (commands)
                     commands->take(command, now, activity);
                 else
@@ -2015,7 +2017,7 @@ void ownerTask(void*) {
                     refusal = "route";
                     if (ensureFixtureRoutes(services, configured, now)) {
                         if (!commands)
-                            commands = consoleStorage(firmware, services);
+                            commands = consoleStorage(firmware, services, route);
                         refusal = !commands                       ? "memory"
                                   : !commands->open(BENCH_BITRATE) ? "facts"
                                                                    : nullptr;
@@ -2207,7 +2209,7 @@ void ownerTask(void*) {
                     formatLine(hash + i * 2, 3, "%02x", unsigned(app->app_elf_sha256[i]));
                 formatLine(output, sizeof(output),
                            "PONG target=esp32s2 base=%s elf=%s sdk=%s running=%u active=%u "
-                           "silent=%u pinsReady=%u soak=%u t=%llu routes=16 trial=%u motion=%u pdo=8 "
+                           "silent=%u pinsReady=%u soak=%u t=%llu routes=17 trial=%u motion=%u pdo=8 "
                            "watch=%u capture=%u\n",
                            MOTORCONTROLCAN_SOURCE_REVISION, hash, app->idf_ver,
                            unsigned(firmware.running()), unsigned(controllerReady),
