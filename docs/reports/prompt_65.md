@@ -45,7 +45,7 @@ implementation. Strict Doxygen checks the core and optional public headers.
 
 The independent surface and licence review identified the CANopenNode
 transitive headers, the native versus SDK TWAI split, and the two distribution
-licences. Host and firmware consumers were implemented independently and
+licences. The stronger reviewer examined public headers and licensing. Host and firmware consumers were implemented independently and
 integrated on the same branch. Packaging changes add no vendor objects,
 transactions or hardware qualification. No bench run was required.
 
@@ -53,8 +53,15 @@ Local GNU 15.2 executed all three installed native consumers, partial-install an
 capacity rejection tests, and the native probe (56 package commands). Pinned
 PlatformIO built and linked the isolated S3 consumer with all five capacities
 overridden and 105 compiler entries. The ordinary S3 Arduino build used both
-archives with 128 compiler entries. The S2/S3 compiler stack gate passed at
-`-Os` and `-Og`. Strict Doxygen checks include the project-owned port and source-only helper headers.
+archives with 128 compiler entries. A separate ESP-IDF 5.5.5 project built the
+S3 firmware from the two packages with 526 compiler entries. Its CMake project
+selects only `main` and its declared dependencies. An installed core labelled
+0.0.9 was rejected during configuration with the required and actual versions.
+The S2/S3 compiler stack gate passed at
+`-Os` and `-Og`. Doxygen 1.13.2 extracted all 53 project headers, including the port and source-only helper.
+The local Windows verifier reached its 600-second build limit. The same Ninja tree
+was continued with additional compiler jobs. The exact-commit workflow runs
+the independent Windows and sanitized Linux native suites.
 
 Run-specific evidence is retained by the [verification workflow](https://github.com/janhavelka/MotorControl-CAN/actions/workflows/verify.yml)
 for the actual commit.
