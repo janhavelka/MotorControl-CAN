@@ -68,3 +68,20 @@ optimization levels with no stack-limit allowance. Indirect edges remain lower
 bounds. The repository workflow runs the native/package suites, sanitizers,
 pinned IDF/component builds and stack checks against actual firmware compile
 databases on the pushed commit.
+
+## Refusal-order regression
+
+The Windows check on `066158a5` exposed a changed diagnostic in
+`probe_records_test.cpp`. With a position record bound only to the absolute
+slot, the relative request lacked both an acknowledged predecessor and
+qualified move evidence. A duplicate check in the table hid the native
+session's earlier controlword refusal. The table now refuses an omitted
+capability and passes supplied evidence to the native validator, which checks
+both prerequisites before it admits owner work. The original regression
+assertion and its zero-traffic check remain in place.
+
+The same run's IDF installer received HTTP 618 for the pinned ROM ELF archive
+before compiling. Local downloads of the GitHub asset and Espressif's mirror
+both matched the pin in the reviewed IDF tools manifest. A failed toolchain
+installation now retries through IDF's own Espressif mirror option. Both paths
+use the same reviewed checkout, tool manifest, target list and archive hashes.

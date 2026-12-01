@@ -19,27 +19,26 @@ uint8_t modeByte(Op op) {
     return static_cast<uint8_t>(mode);
 }
 M::Status supports(const LichuanAxisInputs& in, Op op) {
-    // The profile only knows its explicit operation gates. Identity, current state,
-    // exact units, and every request-dependent capability are checked by native preparation.
+    // The binding can omit a capability altogether. When evidence is supplied, its
+    // contents belong to the native validator, which checks the current reservation
+    // and command history before the evidence gate, all before owner admission.
     switch (op) {
     case Op::ENABLE:
-        if (!in.enable || in.enable->gate == L::EnableGate::CLOSED)
+        if (!in.enable)
             return {M::Err::UNSUPPORTED, static_cast<int32_t>(M::ActionError::STATE), "enable gate closed"};
         break;
     case Op::MOVE_ABSOLUTE:
     case Op::MOVE_RELATIVE:
     case Op::MOVE_ANGLE:
-        if (!in.move || in.move->gate == L::MoveGate::CLOSED)
+        if (!in.move)
             return {M::Err::UNSUPPORTED, static_cast<int32_t>(M::MoveError::CAPABILITY), "move gate closed"};
-        if (op == Op::MOVE_RELATIVE && in.move->relativeBase == L::RelativeBase::UNMEASURED)
-            return {M::Err::UNSUPPORTED, static_cast<int32_t>(M::MoveError::RELATIVE_BASIS), "relative base unmeasured"};
         break;
     case Op::VELOCITY:
-        if (!in.velocity || in.velocity->gate == L::VelocityGate::CLOSED)
+        if (!in.velocity)
             return {M::Err::UNSUPPORTED, static_cast<int32_t>(M::VelocityError::CAPABILITY), "velocity gate closed"};
         break;
     case Op::HOME:
-        if (!in.home || in.home->gate == L::HomeGate::CLOSED)
+        if (!in.home)
             return {M::Err::UNSUPPORTED, static_cast<int32_t>(M::HomeError::CAPABILITY), "homing gate closed"};
         break;
     case Op::RELEASE:

@@ -110,7 +110,11 @@ jobs:
           git -C .build/esp-idf checkout --detach FETCH_HEAD
           test "$(git -C .build/esp-idf rev-parse HEAD)" = b774170ff46c393eeb5e495ea37936038d3f4f4f
           git -C .build/esp-idf submodule update --init --recursive --depth 1
-          .build/esp-idf/install.sh esp32s2 esp32s3
+          # GitHub release redirects can expire during runner downloads. IDF
+          # checks the same pinned sizes and hashes when using Espressif's mirror.
+          if ! .build/esp-idf/install.sh esp32s2 esp32s3; then
+            IDF_GITHUB_ASSETS=dl.espressif.com/github_assets .build/esp-idf/install.sh esp32s2 esp32s3
+          fi
       - name: Build standalone firmware and separate portable component
         shell: bash
         run: |
