@@ -318,7 +318,7 @@ of unmeasured combinations before TX. P72 consumes the same reviewed table.
 It describes an MCU limit/home input mapped to a CAN stop as one CAN round trip
 slower than a drive input. The actual path includes debounce, task scheduling,
 in-flight service settlement, queue/arbitration and drive reaction.
-[AxisSession.cpp](../../examples/common/AxisSession.cpp), `requestStop`, preserves
+[LichuanAxisSession.cpp](../../adapters/owner/LichuanAxisSession.cpp), `requestStop`, preserves
 these phases. Communication failure can prevent delivery entirely.
 
 **Fix:** describe the additional application/CAN path without a fixed latency

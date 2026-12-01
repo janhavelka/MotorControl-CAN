@@ -303,6 +303,8 @@ cover clock failure, pressure, routing and recovery. Installed headers acquire n
 SDK dependency, no device command occurs at startup, and hardware qualification
 remains absent. Command/schema parity is still assigned to 40-42.
 
+The [common axis interface](profile_contract.md#common-axis-operations) covers typed motion and observations over the Lichuan owner session. Host fixtures exercise a second dispatch table and N5/EPOS4 scale contrasts. Production and hardware coverage remain limited to the previously recorded scopes.
+
 ## Prompt42 native/API/console integration
 
 | Feature | Implementation and host checks | Device evidence |

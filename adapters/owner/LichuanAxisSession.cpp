@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "AxisSession.h"
+#include "LichuanAxisSession.h"
 #include <MotorControlCAN/profiles/lichuan_c/State.h>
 #include <type_traits>
 
@@ -202,6 +202,9 @@ bool AxisSession::open(const L::ReadTarget& target, L::SettingsModel model, uint
     clearReference_ = nullptr;
     clearWithdrawn_ = M::ActionOutcome::NONE;
     bestEffort_ = firstBestEffort_ = L::BestEffortStop();
+    bestEffortRequest_ = 0;
+    sequencedFallback_[0] = sequencedFallback_[1] = false;
+    openedAfterOperation_ = operation_;
     path_ = StopPath::NONE;
     ownsReservation_ = taken;
     open_ = true;
@@ -1886,6 +1889,7 @@ StopPath AxisSession::requestStop(L::StopKind kind, const L::ReadContext& reques
     lastUs_ = now;
     if (sequenced) {
         activeKind_ = kind;
+        sequencedFallback_[static_cast<unsigned>(kind)] = false;
         path_ = StopPath::CONFIRMED;
         serviceConfirmed(now);
     } else {
@@ -2062,6 +2066,10 @@ bool AxisSession::prepareHeld(uint64_t now, uint64_t deadline) noexcept {
         return false;
     ++operation_;
     bestEffort_ = candidate;
+    bestEffortRequest_ = stopRequest_;
+    const unsigned slot = static_cast<unsigned>(activeKind_);
+    if (stops_[slot].operation == stopRequest_)
+        sequencedFallback_[slot] = true;
     path_ = StopPath::HELD;
     return true;
 }

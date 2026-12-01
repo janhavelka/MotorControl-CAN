@@ -5,7 +5,7 @@
 #ifndef CHECK
 #error "Define the suite's checks counter and CHECK before including VelocityRig.h"
 #endif
-#include "AxisSession.h"
+#include "LichuanAxisSession.h"
 #include "OwnerRig.h"
 #include <cstring>
 

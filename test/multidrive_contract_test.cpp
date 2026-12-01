@@ -14,6 +14,7 @@
 #include <MotorControlCAN/canopen/Sdo.h>
 #include <MotorControlCAN/profiles/lichuan_c/Objects.h>
 #include <MotorControlCAN/profiles/lichuan_c/Pdo.h>
+#include "support/AxisContrast.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -75,11 +76,11 @@ void motorKindsAndOptionalGeometry() {
     // They are not profile IDs: bit3 is open-loop current reduction; bit6 BLDC;
     // bit0 is closed/open loop. Slow-speed bit7 requires closed loop. No writes.
     const uint32_t submodeExamples[] = {0x08, 0x40};
-    const M::MotorKind kinds[] = {M::MotorKind::STEPPER, M::MotorKind::BLDC};
+    const AxisContrast::Configuration configurations[] = {AxisContrast::n5Stepper, AxisContrast::n5Bldc};
     for (unsigned i = 0; i < 2; ++i) {
-        M::AxisConfig configuration = axis();
+        M::AxisConfig configuration = AxisContrast::axis(configurations[i], binding());
         M::Capabilities facts;
-        facts.motor = kinds[i];
+        facts.motor = configurations[i].motor;
         facts.feedback = M::FeedbackKind::ENCODER;
         facts.position = true;
         facts.velocity = true;
@@ -158,8 +159,7 @@ void motorKindsAndOptionalGeometry() {
 
     // EPOS4 rel13740 pp221,234: selected 8192 command increments/turn is abstract,
     // not a factory default. A servo needs no full-step geometry.
-    M::AxisConfig servo = axis(23);
-    servo.units.commandStepsPerMotorTurn = scale(8192);
+    M::AxisConfig servo = AxisContrast::axis(AxisContrast::epos, binding());
     M::PreparedTarget target;
     CHECK(M::preparePosition(turns(servo, 3, 2), servo, nullptr, target));
     CHECK(target.endpointNative == 12288);

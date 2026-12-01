@@ -423,7 +423,7 @@
           "entry": "prepareStop",
           "implementation": [
             "examples/common/ProbeMotion.cpp",
-            "examples/common/AxisSession.cpp"
+            "adapters/owner/LichuanAxisSession.cpp"
           ],
           "api": "ProbeMotion::requestStop/GroupStop",
           "dispatch": "ProbeMotion::requestStop",
@@ -437,7 +437,7 @@
           "entry": "prepareModeSelect",
           "implementation": [
             "examples/common/ProbeMotion.cpp",
-            "examples/common/AxisSession.cpp"
+            "adapters/owner/LichuanAxisSession.cpp"
           ],
           "api": "ProbeMotion::requestModeSelect/prepareModeSelect",
           "dispatch": "ProbeMotion::requestModeSelect",
@@ -451,7 +451,7 @@
           "entry": "prepareEnable",
           "implementation": [
             "examples/common/ProbeMotion.cpp",
-            "examples/common/AxisSession.cpp"
+            "adapters/owner/LichuanAxisSession.cpp"
           ],
           "api": "ProbeMotion::requestEnable/prepareEnable",
           "dispatch": "ProbeMotion::requestEnable",
@@ -465,7 +465,7 @@
           "entry": "prepareRelease",
           "implementation": [
             "examples/common/ProbeMotion.cpp",
-            "examples/common/AxisSession.cpp"
+            "adapters/owner/LichuanAxisSession.cpp"
           ],
           "api": "ProbeMotion::requestRelease/prepareRelease",
           "dispatch": "ProbeMotion::requestRelease",
@@ -479,7 +479,7 @@
           "entry": "prepareClearAlarm",
           "implementation": [
             "examples/common/ProbeMotion.cpp",
-            "examples/common/AxisSession.cpp"
+            "adapters/owner/LichuanAxisSession.cpp"
           ],
           "api": "ProbeMotion::requestAlarmClear",
           "dispatch": "ProbeMotion::requestAlarmClear",
@@ -493,7 +493,7 @@
           "entry": "prepareSetDevicePosition",
           "implementation": [
             "examples/common/ProbeMotion.cpp",
-            "examples/common/AxisSession.cpp"
+            "adapters/owner/LichuanAxisSession.cpp"
           ],
           "api": "ProbeMotion::requestPositionClear",
           "dispatch": "ProbeMotion::requestPositionClear",
@@ -592,7 +592,7 @@
           "entry": "prepareMoveAbsolute",
           "implementation": [
             "examples/common/ProbeMotion.cpp",
-            "examples/common/AxisSession.cpp"
+            "adapters/owner/LichuanAxisSession.cpp"
           ],
           "api": "ProbeMotion::requestMove/requestMoveReplacement/AxisSession",
           "dispatch": "ProbeMotion::requestMove",
@@ -606,7 +606,7 @@
           "entry": "prepareMoveReplacement",
           "implementation": [
             "examples/common/ProbeMotion.cpp",
-            "examples/common/AxisSession.cpp"
+            "adapters/owner/LichuanAxisSession.cpp"
           ],
           "api": "ProbeMotion::requestMove/requestMoveReplacement/AxisSession",
           "dispatch": "ProbeMotion::requestMoveReplacement",
@@ -708,7 +708,7 @@
           "entry": "prepareVelocity",
           "implementation": [
             "examples/common/ProbeMotion.cpp",
-            "examples/common/AxisSession.cpp"
+            "adapters/owner/LichuanAxisSession.cpp"
           ],
           "api": "makeFiniteVelocity/ProbeMotion::requestVelocity/requestVelocityChange",
           "dispatch": "ProbeMotion::requestVelocity",
@@ -722,7 +722,7 @@
           "entry": "prepareVelocityChange",
           "implementation": [
             "examples/common/ProbeMotion.cpp",
-            "examples/common/AxisSession.cpp"
+            "adapters/owner/LichuanAxisSession.cpp"
           ],
           "api": "makeFiniteVelocity/ProbeMotion::requestVelocity/requestVelocityChange",
           "dispatch": "ProbeMotion::requestVelocityChange",
@@ -788,7 +788,7 @@
           "entry": "prepareHome",
           "implementation": [
             "examples/common/ProbeMotion.cpp",
-            "examples/common/AxisSession.cpp"
+            "adapters/owner/LichuanAxisSession.cpp"
           ],
           "api": "ProbeMotion::requestHome/prepareDriverRead",
           "dispatch": "ProbeMotion::requestHome",

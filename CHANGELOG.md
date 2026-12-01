@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Common axis interface (prompt 64)
+
+- Added a portable per-axis interface for enable, release, mode selection,
+  absolute/relative/angle moves, finite velocity, homing, stops and typed reads.
+  Applications can inspect native operation evidence through the selected profile.
+- Moved the existing Lichuan session into the optional owner target. The shared
+  firmware application uses common requests with its existing native evidence.
+  Lichuan C remains the sole production family.
+
 ### Fix round slice f2 (prompt 61, stage (c), 2026-11-30)
 
 - **Fixed (examples):** the factory restore is refused unless the drive's own MONITORS read reports 2100

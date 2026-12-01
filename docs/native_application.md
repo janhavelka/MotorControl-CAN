@@ -8,6 +8,37 @@ native prerequisites. `MotionIntent` supplies reusable pure host intent; neither
 creates qualification, receives CAN or duplicates a native operation state machine.
 
 
+## Using the common axis session
+
+Include `<MotorControlCAN/AxisSession.h>` in machine code. In the application's
+Lichuan integration, link the source target `MotorControlCAN::CanBusOwner`
+with `MOTORCONTROLCAN_BUILD_CANOPENNODE=ON`. Include `LichuanAxisProfile.h`.
+Open a `MotorControlCANOwner::LichuanAxisSession` on the current binding and the application's sole owner.
+Keep that native session, its selected evidence, the profile and any read
+storage stationary. Route every operation on the axis through the same session while a read or command is live. The native session's `preflight` remains the callback
+for a pending download immediately before transmission.
+
+```cpp
+MotorControlCANOwner::LichuanAxisInputs facts;
+facts.readOptions = &readOptions;       // caller-selected queue/response budgets
+facts.readStorage = &feedbackRead;      // caller-owned Lichuan ReadContext
+facts.maximumReadAgeUs = maximumAgeUs;
+MotorControlCANOwner::LichuanAxisProfile selected(nativeSession, facts);
+MotorControlCAN::AxisSession axis(selected);
+const auto admitted = axis.prepareReadFeedback(deadlineUs, nowUs);
+```
+
+After successful preparation, call `axis.service(nowUs)` on every service turn
+after the owner. Read the result with `axis.getFeedback(feedback)`. A successful
+getter supplies the two native reported values. Obtain the retained
+`LICHUAN_C::ReadContext` through `inspect(AxisOperation::READ_FEEDBACK, result)`
+and `result.native.get<LICHUAN_C::ReadContext>()` for the field acquisition
+windows. A stale or incomplete read leaves the output unchanged. Supply
+the appropriate profile evidence before calling a motion operation. The
+example's `ProbeMotion` shows how measured records narrow move and velocity
+admission. Applications with several axes service each session once per owner
+turn and inspect stops separately by axis and kind.
+
 The shared [console](cli_contract.md) now uses this application. Offline
 axis facts live in ProbeAppLocal.cpp, separately from the selected live route;
 ProbeConsole performs parsing/correlation/formatting, never target arithmetic or

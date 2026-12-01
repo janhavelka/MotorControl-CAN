@@ -21,6 +21,11 @@ For a CAN FD requirement, implement and test a concrete bounded FD frame/adapter
 
 ## Implement and verify
 
+- Bind caller-owned native state to the installed `AxisSession` through one immutable
+  `AxisProfileTable`. Check each selected operation before admitting it. Preserve the
+  exact native record through checked result access; define read units, freshness
+  and result lifetime. Exercise mixed sessions under one owner and compare native
+  and common frame traces. See the [common operations](../profile_contract.md#common-axis-operations).
 - Map supported common reads, exact targets, finite moves/velocity, home, enable/release/fault-clear and stop into typed profile operations. Unsupported common features reject before TX with evidence-based capability reasons.
 - Preserve commanded/actual/estimated feedback, scale/reference generations, mode/calibration requirements, brake/stop differences and no-replay uncertainty. Audit watchdog/deadline service for every active operation, including finite onboard trajectories. Any required refresh must preserve current intent under a bounded lease and must not retrigger a relative move/restart a trajectory; never disable the watchdog implicitly. Do not fake CANopen state or acknowledgements for another protocol.
 - Implement documented native settings/functions through typed APIs. Torque/current/impedance/cyclic capabilities require explicit units, reference/scaling, duration/deadline/service requirements and stop/watchdog semantics. Current limits do not count as effort motion.

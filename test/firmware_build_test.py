@@ -27,6 +27,7 @@ SHARED_SOURCES = [
     "examples/common/MotionIntent.cpp", "examples/common/ProbeDevice.cpp", "examples/common/ProbeSettings.cpp", "examples/common/ProbeCommissioning.cpp", "examples/common/ConfigurationRestore.cpp",
     "examples/common/ProbePlatform.cpp",
     "examples/common/DeviceEvidence.cpp", "examples/common/DiscoveryScan.cpp",
+    "adapters/owner/LichuanAxisSession.cpp", "adapters/owner/LichuanAxisProfile.cpp",
     "adapters/owner/CanBusOwner.cpp",
     "examples/common/FirmwareProbe.cpp",
     "examples/common/EspProbePlatform.cpp",

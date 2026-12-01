@@ -12,6 +12,7 @@
 #include <MotorControlCAN/Native.h>
 #include <MotorControlCAN/Units.h>
 #include <MotorControlCAN/Axis.h>
+#include <MotorControlCAN/AxisSession.h>
 #include <MotorControlCAN/Endpoint.h>
 #include <MotorControlCAN/Discovery.h>
 #include <MotorControlCAN/ReadOperation.h>

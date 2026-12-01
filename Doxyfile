@@ -49,7 +49,7 @@ INPUT += examples/common/ProbeDevice.h examples/common/ProbeSettings.h
 
 INPUT += examples/common/ProbeCommissioning.h
 
-INPUT += examples/common/ProbeMotion.h examples/common/MotionIntent.h examples/common/AxisSession.h
+INPUT += examples/common/ProbeMotion.h examples/common/MotionIntent.h adapters/owner/LichuanAxisSession.h adapters/owner/LichuanAxisProfile.h
 INPUT += examples/common/RecordStore.h examples/common/EspRecordStore.h
 INPUT += examples/common/SelectedAxis.h
 

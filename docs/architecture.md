@@ -13,6 +13,12 @@ ramp and outcome contracts; [the profile contract](profile_contract.md) separate
 those checks from the retained prototype fixtures. The [architecture plan](architecture_plan.md)
 describes intended layout, not an inventory of delivered files.
 
+The installed `MotorControlCAN::AxisSession` routes exact requests through a
+static table selected when the application binds an axis. The optional
+`MotorControlCAN::CanBusOwner` build target contains the Lichuan binding and
+its native session. Each profile services its own axis after the application's
+single bus dispatch. [Common operations and profile responsibilities](profile_contract.md#common-axis-operations).
+
 | Layer | Owns | Dependencies allowed |
 | --- | --- | --- |
 | Common values | Exact intent, logical identity, immutable binding/configuration generations, capabilities | Standard integer types only |

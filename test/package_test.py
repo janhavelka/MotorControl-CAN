@@ -21,7 +21,7 @@ from urllib.parse import unquote, urlsplit
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-HEADERS = {"MotorControlCAN/Capabilities.h", "MotorControlCAN/Native.h", "MotorControlCAN/profiles/lichuan_c/Communication.h", "MotorControlCAN/Discovery.h", "MotorControlCAN/Status.h", "MotorControlCAN/Axis.h", "MotorControlCAN/Units.h", "MotorControlCAN/Endpoint.h",
+HEADERS = {"MotorControlCAN/Capabilities.h", "MotorControlCAN/Native.h", "MotorControlCAN/profiles/lichuan_c/Communication.h", "MotorControlCAN/Discovery.h", "MotorControlCAN/Status.h", "MotorControlCAN/AxisSession.h", "MotorControlCAN/Axis.h", "MotorControlCAN/Units.h", "MotorControlCAN/Endpoint.h",
            "MotorControlCAN/ActionOperation.h", "MotorControlCAN/MoveOperation.h", "MotorControlCAN/VelocityOperation.h", "MotorControlCAN/HomeOperation.h", "MotorControlCAN/profiles/lichuan_c/Actions.h",
            "MotorControlCAN/profiles/lichuan_c/Position.h", "MotorControlCAN/profiles/lichuan_c/Velocity.h", "MotorControlCAN/profiles/lichuan_c/Homing.h",
            "MotorControlCAN/profiles/lichuan_c/PdoConfiguration.h", "MotorControlCAN/profiles/lichuan_c/Persistence.h",
@@ -123,7 +123,7 @@ def check_package(args, work, summary):
         "src/canopen/SdoEvidence.h", "src/profiles/lichuan_c/ProfileEvidence.h", "src/profiles/lichuan_c/ReadPlan.h",
         "src/profiles/lichuan_c/DriverReads.cpp", "src/profiles/lichuan_c/Tuning.cpp",
         "src/ExactArithmetic.h", "src/canopen/PdoState.cpp",
-        "src/Capabilities.cpp", "src/Native.cpp", "src/ActionOperation.cpp", "src/Endpoint.cpp", "src/Discovery.cpp", "src/can/Frame.cpp", "src/Units.cpp", "src/Axis.cpp", "src/canopen/Sdo.cpp", "src/canopen/Network.cpp", "src/canopen/Sync.cpp", "src/canopen/Pdo.cpp", "src/profiles/lichuan_c/Reads.cpp", "src/profiles/lichuan_c/Settings.cpp", "src/profiles/lichuan_c/State.cpp", "src/profiles/lichuan_c/Actions.cpp", "src/profiles/lichuan_c/Position.cpp", "src/profiles/lichuan_c/Velocity.cpp", "src/profiles/lichuan_c/Homing.cpp", "CMakeLists.txt", "library.json",
+        "src/Capabilities.cpp", "src/Native.cpp", "src/ActionOperation.cpp", "src/Endpoint.cpp", "src/Discovery.cpp", "src/can/Frame.cpp", "src/Units.cpp", "src/Axis.cpp", "src/AxisSession.cpp", "src/canopen/Sdo.cpp", "src/canopen/Network.cpp", "src/canopen/Sync.cpp", "src/canopen/Pdo.cpp", "src/profiles/lichuan_c/Reads.cpp", "src/profiles/lichuan_c/Settings.cpp", "src/profiles/lichuan_c/State.cpp", "src/profiles/lichuan_c/Actions.cpp", "src/profiles/lichuan_c/Position.cpp", "src/profiles/lichuan_c/Velocity.cpp", "src/profiles/lichuan_c/Homing.cpp", "CMakeLists.txt", "library.json",
         "cmake/MotorControlCANConfig.cmake.in", "LICENSE", "README.md", "CHANGELOG.md",
         "docs/getting_started.md", "docs/commissioning.md", "docs/units_status.md", "docs/axis_contract.md", "docs/canopen_services.md", "docs/sync.md", "docs/reads.md", "docs/drive_actions.md", "docs/position_parameters.md", "docs/driver_settings.md", "docs/io_settings.md", "docs/tuning.md"}
     with zipfile.ZipFile(archive) as package:
@@ -234,8 +234,8 @@ def check_package(args, work, summary):
     # headers/library must come from the relocated install, never the checkout.
     probe = work / "native probe consumer"
     copied = {
-        "owner": ("adapters/owner", ["CanBusTypes.h", "CanBusOwner.h", "CanBusOwner.cpp", "CanBusDiagnostics.cpp", "OwnerCounters.h"]),
-        "common": ("examples/common", ["AxisSession.h", "AxisSession.cpp", "ProbeApp.h", "ProbeApp.cpp", "ProbeAppLocal.cpp", "ProbeConsole.h", "ProbeConsole.cpp", "ProbeSync.h", "ProbeSync.cpp", "GroupStop.h", "GroupStop.cpp", "WiredStopOutput.h", "WiredStopOutput.cpp", "ProbeConsoleMotion.cpp", "ProbeConsoleRecords.cpp", "RecordStore.h", "RecordStore.cpp", "ProbeConsoleText.h", "ProbeMotion.h", "ProbeMotion.cpp", "SelectedAxis.h", "MotionIntent.h", "MotionIntent.cpp", "ProbeDevice.h", "ProbeDevice.cpp", "ProbeSettings.h", "ProbeSettings.cpp", "ProbeCommissioning.h", "ProbeCommissioning.cpp", "ProbePlatform.h", "ProbePlatform.cpp",
+        "owner": ("adapters/owner", ["LichuanAxisSession.h", "LichuanAxisSession.cpp", "LichuanAxisProfile.h", "LichuanAxisProfile.cpp", "CanBusTypes.h", "CanBusOwner.h", "CanBusOwner.cpp", "CanBusDiagnostics.cpp", "OwnerCounters.h"]),
+        "common": ("examples/common", ["AxisSession.h", "ProbeApp.h", "ProbeApp.cpp", "ProbeAppLocal.cpp", "ProbeConsole.h", "ProbeConsole.cpp", "ProbeSync.h", "ProbeSync.cpp", "GroupStop.h", "GroupStop.cpp", "WiredStopOutput.h", "WiredStopOutput.cpp", "ProbeConsoleMotion.cpp", "ProbeConsoleRecords.cpp", "RecordStore.h", "RecordStore.cpp", "ProbeConsoleText.h", "ProbeMotion.h", "ProbeMotion.cpp", "SelectedAxis.h", "MotionIntent.h", "MotionIntent.cpp", "ProbeDevice.h", "ProbeDevice.cpp", "ProbeSettings.h", "ProbeSettings.cpp", "ProbeCommissioning.h", "ProbeCommissioning.cpp", "ProbePlatform.h", "ProbePlatform.cpp",
                     "DeviceEvidence.h", "DeviceEvidence.cpp", "DiscoveryScan.h", "DiscoveryScan.cpp",
                     "ConfigurationRestore.h", "ConfigurationRestore.cpp"]),
         "native": ("examples/native_probe", ["FakeTransport.h", "FakeTransport.cpp", "main.cpp"]),
@@ -265,10 +265,10 @@ target_include_directories(stack PUBLIC stack adapter)
 add_library(adapter STATIC adapter/SdoClient.cpp adapter/Network.cpp adapter/Nmt.cpp adapter/Pdo.cpp)
 target_include_directories(adapter PUBLIC adapter)
 target_link_libraries(adapter PUBLIC MotorControlCAN::MotorControlCAN stack)
-add_library(owner STATIC owner/CanBusOwner.cpp owner/CanBusDiagnostics.cpp)
+add_library(owner STATIC owner/LichuanAxisSession.cpp owner/LichuanAxisProfile.cpp owner/CanBusOwner.cpp owner/CanBusDiagnostics.cpp)
 target_include_directories(owner PUBLIC owner)
 target_link_libraries(owner PUBLIC adapter)
-add_library(app STATIC common/AxisSession.cpp common/ProbeApp.cpp common/ProbeAppLocal.cpp common/ProbeConsole.cpp common/ProbeSync.cpp common/GroupStop.cpp common/WiredStopOutput.cpp common/ProbeConsoleMotion.cpp common/ProbeConsoleRecords.cpp common/RecordStore.cpp common/ProbeMotion.cpp common/MotionIntent.cpp common/ProbeDevice.cpp common/ProbeSettings.cpp common/ProbeCommissioning.cpp common/ProbePlatform.cpp common/DeviceEvidence.cpp common/DiscoveryScan.cpp common/ConfigurationRestore.cpp)
+add_library(app STATIC common/ProbeApp.cpp common/ProbeAppLocal.cpp common/ProbeConsole.cpp common/ProbeSync.cpp common/GroupStop.cpp common/WiredStopOutput.cpp common/ProbeConsoleMotion.cpp common/ProbeConsoleRecords.cpp common/RecordStore.cpp common/ProbeMotion.cpp common/MotionIntent.cpp common/ProbeDevice.cpp common/ProbeSettings.cpp common/ProbeCommissioning.cpp common/ProbePlatform.cpp common/DeviceEvidence.cpp common/DiscoveryScan.cpp common/ConfigurationRestore.cpp)
 target_include_directories(app PUBLIC common)
 target_link_libraries(app PUBLIC owner)
 add_executable(native_probe native/main.cpp native/FakeTransport.cpp)

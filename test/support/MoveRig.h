@@ -9,7 +9,7 @@
 #ifndef CHECK
 #error "Define the suite's checks counter and CHECK macro before including MoveRig.h"
 #endif
-#include "AxisSession.h"
+#include "LichuanAxisSession.h"
 #include <MotorControlCAN/profiles/lichuan_c/State.h>
 #include <cstring>
 #include "OwnerRig.h"

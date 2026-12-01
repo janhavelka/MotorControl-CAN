@@ -14,7 +14,7 @@ Refresh RS action/position terminal evidence, INA228 hardware validity and
 FieldCore's separate ordinary/stop histories read-only.
 
 Read actual `Reads.h`, `Reads.cpp::expectedWidth`, `Actions.cpp`, `Position.cpp`
-under the Lichuan profile and `examples/common/AxisSession.cpp`, with callers
+under the Lichuan profile and `adapters/owner/LichuanAxisSession.cpp`, with callers
 and tests. The original/manual conflict tables remain applicable evidence.
 
 ## Implement

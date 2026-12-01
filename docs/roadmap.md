@@ -10,6 +10,10 @@ fresh server session before further SDO or motion. Independent raw SYNC traffic
 measurement preserves that quarantine. Q27 sample provenance, M09/Q28 shared
 RPDO semantics and the missing wired-stop fixture remain separate obligations.
 
+Prompt 64 provides common operations and the source-build Lichuan owner binding.
+Prompt 65 owns separate installable owner/adapter components. Selection of a
+second production family follows the [new-drive playbook](prompts/ADD_DRIVE.md).
+
 ## Changes during motion
 
 Prompt52 implements the finite change paths and explicit measurement harness.

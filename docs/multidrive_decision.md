@@ -97,6 +97,18 @@ ODrive's CANSimple uses its own identifiers/messages and parameter-access protoc
 
 One library can control different protocols on separate CAN interfaces. Sharing the same physical bus additionally requires an explicit compatibility analysis: bitrate/frame format, identifier ownership and collisions, broadcasts, responses, bus load and watchdog timing. Different numerical node IDs do not prove non-overlap between protocols. Default to one selected protocol domain per interface; reject overlapping routes. Never broadcast or probe unknown devices with another protocol's frame patterns.
 
+## Implemented dispatch decision (prompt 64)
+
+One immutable function-pointer table per compiled profile lets a single machine
+store heterogeneous axis views in an array. The common session validates the
+operation selector, checks profile support, and passes a typed request by borrow
+during preparation. The profile remains responsible for command progression,
+admission, units and terminal evidence. Lichuan uses its existing owner session
+for both common and native calls so its two paths share one reservation, one
+controlword history and the same transmit guard. See the [operation decision
+table](profile_contract.md#common-axis-operations) and [firmware integration
+example](native_application.md#using-the-common-axis-session).
+
 ## What readiness must prove
 
 Prompts 2–10 compare Lichuan with the actual N5 manual and EPOS4 evidence before API freeze. Prompt 6 builds bounded **test-only contrast fixtures** expressing N5 stepper/BLDC and source-backed EPOS4 capabilities through the same common intent/ownership types, with documented widths, units and outcomes where available. They are not installed drivers or advertised support; missing native-sequence evidence is not invented. Prompt 46 verifies these contrasts plus a non-CANopen routing/representation fixture, using real documented protocol shapes without emulating unsupported capabilities.

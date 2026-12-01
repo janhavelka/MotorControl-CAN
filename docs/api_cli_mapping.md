@@ -14,7 +14,7 @@ discovery/monitoring and passive diagnostics now call the public application pat
 `ProbeDevice`, `ProbeSettings` and `ProbeCommissioning` retain their concrete
 contexts over the same owner; the parser contains no profile sequence. No route
 creates a read grant, fixture review, model match or hardware qualification.
-Motion/actions now use `ProbeMotion` and the same real `AxisSession`; source-conflicted capabilities remain visible
+Common motion routes call the installed `MotorControlCAN::AxisSession` through `ProbeMotion` and the Lichuan profile table. Native-only commands share the same owner session. Source-conflicted capabilities remain visible
 through `caps`, absent from working help/dispatch. `config` is host-only inspection;
 `host`/`useaddr` select established host bindings without wire work. Without a motion attachment `axis` remains an offline workspace. With an actual
 attachment, `axis origin` and `stepsperturn` use the qualified live host-coordinate

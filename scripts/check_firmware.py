@@ -55,6 +55,7 @@ def firmware_inventory(root=ROOT):
                 "examples/common/ProbeConsoleMotion.cpp", "examples/common/ProbeMotion.cpp",
                 "examples/common/MotionIntent.cpp", "examples/common/ProbeDevice.cpp", "examples/common/ProbeSettings.cpp", "examples/common/ProbeCommissioning.cpp", "examples/common/ConfigurationRestore.cpp", "examples/common/ProbePlatform.cpp",
                 "examples/common/DeviceEvidence.cpp", "examples/common/DiscoveryScan.cpp",
+                "adapters/owner/LichuanAxisSession.cpp", "adapters/owner/LichuanAxisProfile.cpp",
                 "adapters/owner/CanBusOwner.cpp", "examples/common/FirmwareProbe.cpp",
                 "examples/common/EspProbePlatform.cpp", "examples/common/EspProbeMain.cpp",
                 "examples/common/EspTransceiverPin.cpp",

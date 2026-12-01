@@ -7,7 +7,7 @@ fact dispositions. Originals 31 and 33; no hardware required.
 
 Read original 31/33, `docs/reports/handoff_19_33/packet_21.md`, then actual
 `include/MotorControlCAN/profiles/lichuan_c/Position.h`, its implementation,
-`examples/common/AxisSession.cpp` and `test/support/MoveRig.h`. Trace
+`adapters/owner/LichuanAxisSession.cpp` and `test/support/MoveRig.h`. Trace
 `noteMoveTransmission`, `recheckMove`, `preflight`, `withdrawMove`,
 `bothNodesUrgent` and `commandedBase`, including their actual owner calls.
 Refresh RS `Position.cpp` relative-basis/witness admission, BME280 partial-setting

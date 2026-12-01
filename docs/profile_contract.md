@@ -9,6 +9,40 @@ Common axes require no CANopen service, statusword or full-step geometry.
 Profiles own native permissions, values, staging/trigger order and interpretation.
 The portable core performs no I/O or scheduling; [the owner](can_owner.md) does.
 
+## Common axis operations
+
+Machine code holds a `MotorControlCAN::AxisSession` for each logical axis.
+Its two references select a caller-owned profile instance and that type's static
+`AxisProfileTable`. The table has six callbacks shared by all axes of the type.
+Typed entry points call the capability check before the profile can prepare or
+admit work. Native preparation checks the current binding, request, evidence
+and deadlines. Construction is passive. A new drive supplies a table and
+concrete storage without changing the machine's motion calls or registering a
+runtime plugin.
+
+| Common call | Intent and result | Selected profile owns |
+| --- | --- | --- |
+| `prepareEnable`, `prepareRelease` | Explicit state change and controller-reported outcome | Eligible starting states, native words, release behavior |
+| `prepareModeSelect`, `prepareReadMode`, `getMode` | Position, velocity or homing selection and checked mode observation | Supported modes, native encoding, unknown display values |
+| `prepareMoveAbsolute`, `prepareMoveRelative`, `prepareMoveAngle` | Exact target or displacement, speed, frame, rounding, angle path and tie policy | Conversion evidence, relative base, setup, trigger and completion |
+| `prepareVelocity` | Exact signed rate and finite duration in microseconds | Native units, ramp, stop policy and observation |
+| `prepareHome` | Exact search and creep rates for the selected homing configuration | Method, direction, qualified switch wiring, offset, ramp, reference establishment |
+| `prepareStop` | Controlled halt or quick stop for the addressed axis | Eligible predecessors, escalation, fallback and uncertainty |
+| `prepareReadFeedback`, `getFeedback` | Checked actual position and velocity in the profile's reported feedback units | Acquisition, native scale, provenance and validity window |
+
+`inspect(operation, result)` distinguishes local progress, execution and
+observed completion. `result.native.get<T>()` returns the typed retained record
+when the type matches. Copy required evidence before replacing its native
+slot. A stop has its own operation identity. A native stop can withdraw active
+motion even when the drive state subsequently refuses that stop.
+
+Alarm clear, device counter zero, in-motion replacements, parameter records,
+tuning, PDO mapping, commissioning and persistence remain native. Each
+depends on an evidenced effect or protocol service beyond these common
+requests. New profiles document which capabilities they implement and supply
+their own reasons for refusal. A peer without feedback can refuse the feedback
+read independently of its position command capability.
+
 ## Production type owners
 
 | Contract | Production owner | Limit |

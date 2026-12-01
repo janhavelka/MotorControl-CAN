@@ -13,6 +13,7 @@ static const char* scenario = "";
         }                                                                                          \
     } while (false)
 #include "support/VelocityRig.h"
+#include "LichuanAxisProfile.h"
 namespace {
 namespace M = MotorControlCAN;
 namespace C = MotorControlCAN::CANOPEN;
@@ -178,7 +179,7 @@ struct Rig {
         reference.binding = axis.binding;
         reference.referenceGeneration = axis.referenceGeneration;
     }
-    void step() {
+    void step(M::AxisSession* common = nullptr) {
         now += 500;
         if (wire.rxRead == wire.rxWrite)
             wire.rxRead = wire.rxWrite = 0;
@@ -190,7 +191,10 @@ struct Rig {
                 wire.push(reply, now, owner.controllerEpoch());
         }
         CHECK(owner.service(now, OwnerRig::budget()));
-        session.service(now);
+        if (common)
+            common->service(now);
+        else
+            session.service(now);
     }
     L::ReadTarget current() const {
         L::ReadTarget t = target();
@@ -334,6 +338,56 @@ struct Rig {
         return p;
     }
 };
+void commonHomingMatchesNative() {
+    scenario = "common and native homing traffic and reference epochs";
+    Rig direct, selected;
+    direct.ready();
+    selected.ready();
+    auto parameters = selected.request();
+    M::AxisHomeRequest request;
+    request.searchSpeed = parameters.searchSpeed;
+    request.creepSpeed = parameters.creepSpeed;
+    // These two native input fields must be supplied by the common caller.
+    parameters.searchSpeed.value = parameters.creepSpeed.value = M::Rational(0);
+    const auto evidence = selected.evidence();
+    const auto options = selected.options();
+    O::LichuanAxisInputs facts;
+    facts.state = &selected.state;
+    facts.identity = &selected.identity;
+    facts.axis = &selected.axis;
+    facts.reference = &selected.reference;
+    facts.home = &evidence;
+    facts.homeOptions = &options;
+    facts.homeParameters = &parameters;
+    facts.inputs = &selected.inputs;
+    facts.driver = &selected.driver;
+    O::LichuanAxisProfile profile(selected.session, facts);
+    M::AxisSession common(profile);
+    CHECK(direct.start());
+    CHECK(common.prepareHome(request, selected.now + DEADLINE, selected.now));
+    unsigned compared = direct.startFrame;
+    for (unsigned i = 0; i < 1000 && direct.session.busy(); ++i) {
+        direct.step();
+        selected.step(&common);
+        M::AxisOperationResult result;
+        CHECK(common.inspect(M::AxisOperation::HOME, result));
+        CHECK(result.native.get<L::HomeContext>() == &selected.session.homeAction());
+        const auto& action = direct.session.homeAction();
+        CHECK(result.state == action.state && result.outcome == action.outcome &&
+              result.execution == action.execution && result.completion == action.completion);
+        CHECK(selected.wire.sentCount == direct.wire.sentCount);
+        for (; compared < direct.wire.sentCount; ++compared) {
+            const M::Frame& a = direct.wire.sent[compared];
+            const M::Frame& b = selected.wire.sent[compared];
+            CHECK(a.id == b.id && a.extended == b.extended && a.rtr == b.rtr && a.fd == b.fd &&
+                  a.brs == b.brs && a.esi == b.esi && a.dlc == b.dlc && a.payloadLength == b.payloadLength);
+            CHECK(!std::memcmp(a.data, b.data, a.payloadLength));
+        }
+    }
+    CHECK(compared > direct.startFrame && selected.session.homeAction().state == M::ActionState::SUCCEEDED);
+    CHECK(selected.axis.binding.configurationGeneration == direct.axis.binding.configurationGeneration &&
+          selected.axis.referenceGeneration == direct.axis.referenceGeneration);
+}
 void completeHomeHasRealNewEpochEvidence() {
     scenario = "method29 real owner and reference";
     Rig r;
@@ -597,6 +651,7 @@ void deadlineAfterStartCannotPublishReference() {
 }
 } // namespace
 int main() {
+    commonHomingMatchesNative();
     completeHomeHasRealNewEpochEvidence();
     explicitStopKeepsHomeAndStopSeparate();
     cancelledQueuedTriggerKeepsWithdrawalWithoutMotion();

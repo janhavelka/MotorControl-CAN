@@ -7,6 +7,13 @@ The caller owns configuration, qualified evidence, time and serialization.
 [Units](units_status.md) owns reusable arithmetic; [architecture](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/architecture.md)
 and the [owner contract](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/can_owner.md) own integration boundaries.
 
+Machine code uses the installed [AxisSession.h](../include/MotorControlCAN/AxisSession.h)
+for typed operations on a selected logical axis. It passes the same exact
+`MoveRequest` and `FiniteVelocityRequest` to every profile. Firmware supplies
+one profile context per axis and services its owner on the application clock.
+The [profile contract](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/profile_contract.md#common-axis-operations)
+lists the supported entry points, result lifetimes and native evidence.
+
 Wrapped intent can enter the [finite angle API](position_parameters.md#wrapped-angle-moves)
 through `prepareMoveAngle`. Pure `preparePosition` remains the single owner of
 path, tie, origin, exact conversion and quantization. Exact wrapped endpoints

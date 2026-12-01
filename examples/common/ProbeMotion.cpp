@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "ProbeMotion.h"
+#include "LichuanAxisProfile.h"
+#include <MotorControlCAN/profiles/lichuan_c/State.h>
 #include <new>
 
 namespace MotorControlCANExample {
@@ -461,7 +463,7 @@ M::Status ProbeMotion::requestMove(const M::MoveRequest& request, const L::MoveP
         return valid;
     if (!moveState_ || !moveIdentity_)
         return refused(M::ActionError::STATE, "explicit move prerequisites are missing");
-    const M::AxisReference* reference = reference_.nativeKnown ? &reference_ : nullptr;
+    M::AxisReference* reference = reference_.nativeKnown ? &reference_ : nullptr;
     // A bound record of the move's slot (prompt 58) supplies the evidence and narrows the request first;
     // the session's own preparation still applies every library limit.
     const bool relative = request.position.relative && !request.position.wrapped;
@@ -478,17 +480,20 @@ M::Status ProbeMotion::requestMove(const M::MoveRequest& request, const L::MoveP
     if (!checked)
         return checked;
     const L::MoveEvidence& evidence = record ? recordEvidence : moveEvidence_;
-    const M::Status status =
-        request.position.wrapped
-            ? session_.requestMoveAngle(*moveState_, *moveIdentity_, evidence, request,
-                                        profile, stored_, axis_, reference_, moveOptions_, deadline,
-                                        now)
-        : request.position.relative
-            ? session_.requestMoveRelative(*moveState_, *moveIdentity_, evidence, request,
-                                           profile, stored_, axis_, reference_, moveOptions_,
-                                           deadline, now)
-            : session_.requestMove(*moveState_, *moveIdentity_, evidence, request, profile,
-                                   stored_, axis_, reference, moveOptions_, deadline, now);
+    O::LichuanAxisInputs facts;
+    facts.state = moveState_;
+    facts.identity = moveIdentity_;
+    facts.move = &evidence;
+    facts.moveOptions = &moveOptions_;
+    facts.moveProfile = &profile;
+    facts.stored = stored_;
+    facts.axis = &axis_;
+    facts.reference = request.position.wrapped || relative ? &reference_ : reference;
+    O::LichuanAxisProfile selected(session_, facts);
+    M::AxisSession axis(selected);
+    const M::Status status = request.position.wrapped ? axis.prepareMoveAngle(request, deadline, now)
+                             : relative ? axis.prepareMoveRelative(request, deadline, now)
+                                        : axis.prepareMoveAbsolute(request, deadline, now);
     if (status) {
         moveState_ = nullptr;
         moveIdentity_ = nullptr;
@@ -564,10 +569,15 @@ M::Status ProbeMotion::requestVelocity(const M::FiniteVelocityRequest& request,
                                          *velocityState_, current_, now, options);
     if (!checked)
         return checked;
-    const M::Status status =
-        session_.requestVelocity(*velocityState_, *velocityIdentity_,
-                                 record ? recordEvidence : velocityEvidence_, request,
-                                 profile, axis_, options, deadline, now);
+    O::LichuanAxisInputs facts;
+    facts.state = velocityState_;
+    facts.identity = velocityIdentity_;
+    facts.velocity = record ? &recordEvidence : &velocityEvidence_;
+    facts.velocityProfile = &profile;
+    facts.velocityOptions = &options;
+    facts.axis = &axis_;
+    O::LichuanAxisProfile selected(session_, facts);
+    const M::Status status = M::AxisSession(selected).prepareVelocity(request, deadline, now);
     if (status) {
         velocityState_ = nullptr;
         velocityIdentity_ = nullptr;
@@ -603,9 +613,21 @@ M::Status ProbeMotion::requestHome(const L::HomeRequest& request, uint64_t now,
         return valid;
     if (!homeState_ || !homeIdentity_ || !inputs_ || !driver_)
         return refused(M::ActionError::STATE, "method-specific home prerequisites are missing");
-    const M::Status status =
-        session_.requestHome(*homeState_, *homeIdentity_, *inputs_, *driver_, homeEvidence_,
-                             request, axis_, reference_, homeOptions_, deadline, now);
+    O::LichuanAxisInputs facts;
+    facts.state = homeState_;
+    facts.identity = homeIdentity_;
+    facts.inputs = inputs_;
+    facts.driver = driver_;
+    facts.home = &homeEvidence_;
+    facts.homeOptions = &homeOptions_;
+    facts.homeParameters = &request;
+    facts.axis = &axis_;
+    facts.reference = &reference_;
+    O::LichuanAxisProfile selected(session_, facts);
+    M::AxisHomeRequest rates;
+    rates.searchSpeed = request.searchSpeed;
+    rates.creepSpeed = request.creepSpeed;
+    const M::Status status = M::AxisSession(selected).prepareHome(rates, deadline, now);
     if (status) {
         homeState_ = nullptr;
         homeIdentity_ = nullptr;
@@ -662,10 +684,13 @@ M::Status ProbeMotion::issueAction(MotionKind kind, uint8_t modeRaw, uint64_t no
                                            regular ? *actionIdentity_ : *enableIdentity_, current_, now);
         if (!checked)
             return checked;
-        const M::Status status = regular ? session_.requestEnable(*actionState_, *actionIdentity_, evidence,
-                                                                  options, deadline, now)
-                                         : session_.requestEnable(*enableState_, *enableIdentity_, evidence,
-                                                                  options, deadline, now);
+        O::LichuanAxisInputs facts;
+        facts.state = regular ? actionState_ : enableState_;
+        facts.identity = regular ? actionIdentity_ : enableIdentity_;
+        facts.enable = &evidence;
+        facts.actionOptions = &options;
+        O::LichuanAxisProfile selected(session_, facts);
+        const M::Status status = M::AxisSession(selected).prepareEnable(deadline, now);
         if (status && regular) {
             actionState_ = nullptr;
             actionIdentity_ = nullptr;
@@ -681,11 +706,34 @@ M::Status ProbeMotion::issueAction(MotionKind kind, uint8_t modeRaw, uint64_t no
     }
     if (!actionState_ || !actionIdentity_)
         return refused(M::ActionError::STATE, "explicit action prerequisites are missing");
-    const M::Status status =
-        kind == MotionKind::MODE_SELECT
-            ? session_.requestModeSelect(*actionState_, *actionIdentity_, modeRaw, actionOptions_, deadline, now)
-            : session_.requestRelease(*actionState_, *actionIdentity_, actionLoopPresent_ ? &actionLoop_ : nullptr,
-                                      L::ReleaseExperiment(), actionOptions_, deadline, now);
+    O::LichuanAxisInputs facts;
+    facts.state = actionState_;
+    facts.identity = actionIdentity_;
+    facts.loop = actionLoopPresent_ ? &actionLoop_ : nullptr;
+    facts.actionOptions = &actionOptions_;
+    O::LichuanAxisProfile selected(session_, facts);
+    M::AxisSession axis(selected);
+    M::Status status;
+    if (kind == MotionKind::MODE_SELECT) {
+        switch (static_cast<L::ObservedMode>(modeRaw)) {
+        case L::ObservedMode::PROFILE_POSITION:
+            status = axis.prepareModeSelect(M::AxisMode::POSITION, deadline, now);
+            break;
+        case L::ObservedMode::PROFILE_VELOCITY:
+            status = axis.prepareModeSelect(M::AxisMode::VELOCITY, deadline, now);
+            break;
+        case L::ObservedMode::HOMING:
+            status = axis.prepareModeSelect(M::AxisMode::HOMING, deadline, now);
+            break;
+        default:
+            // Preserve the native CLI's validation order and diagnostic for an unknown raw code.
+            status = session_.requestModeSelect(*actionState_, *actionIdentity_, modeRaw,
+                                                actionOptions_, deadline, now);
+            break;
+        }
+    } else {
+        status = axis.prepareRelease(deadline, now);
+    }
     if (status) {
         actionState_ = nullptr;
         actionIdentity_ = nullptr;
@@ -945,7 +993,13 @@ M::Status ProbeMotion::requestStop(L::StopKind kind, uint64_t now) noexcept {
         return refused(M::ActionError::STATE, "only fast may supersede a running normal stop");
     const uint32_t oldSequence = session_.stopAction(kind).operation;
     const uint32_t oldBest = session_.bestEffort().operation;
-    const StopPath path = session_.requestStop(kind, *state, stopPolicy_, now);
+    O::LichuanAxisInputs facts;
+    facts.state = state;
+    facts.stop = &stopPolicy_;
+    O::LichuanAxisProfile selected(session_, facts);
+    const M::AxisStopKind stop = kind == L::StopKind::HALT ? M::AxisStopKind::HALT : M::AxisStopKind::QUICK_STOP;
+    const M::Status admission = M::AxisSession(selected).prepareStop(stop, stopPolicy_.deadlineUs, now);
+    const StopPath path = admission ? session_.stopPath() : StopPath::NONE;
     lastUs_ = now;
     // Native refusal may still have withdrawn the ordinary operation. Its own eventual
     // terminal, not this call's boolean, establishes whether any frame could have left.
