@@ -1,0 +1,166 @@
+PONG target=esp32s2 base=0a95ed287df56b75597f53e856de786019202dda elf=aa85b36f1a8d304c444cc80e6a38d845737e20b19fd2323b5de523524705be77 sdk=v5.5.5-dirty running=1 active=1 silent=0 pinsReady=1 soak=0 t=147183046 routes=18 trial=0 motion=0 pdo=8 watch=0 capture=0
+TRIAL admitted route=limits-snapshot node=2 trial=7752 motion=0 case=0; finite typed route, no retry
+TRIAL id=7752 node=2 route=limits-snapshot failure=0 why=none lost=0 terminals=38 traffic=114 tail=0 tailLost=0 summaries=4 step=6 cycles=0 motion=0 case=0 unsettled=0 gap=4566 lossCancel=0
+TRIAL_PLAN route=limits-snapshot node=2 trial=7752 attended=0
+TRIAL_RES stack0=11008 stack1=11008 heap0=71632 heap1=71632 heapMin=67192 largest=55296 gap=4566 dropped=0 admission=0 started=147224991 completed=147462058 tec0=0 rec0=0 tec1=0 rec1=0
+TRIAL_LAST passed=1 blocks=3d 1001=00 603f=0000 2100=0010 6041=0050 6061=01 6064=1275 606c=0
+TRIAL_LIMIT_CHECK soft=1 guard=0 home17=1 detail17=10 switch17=04 home18=1 detail18=10 switch18=02 home24=1 detail24=10 switch24=01 home29=1 detail29=10 switch29=01
+RESULT op=28 req=28 oreq=771 step=1 object=1000:00 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=4 data=92010400 admitted=147230061 completed=147232604 ne=1 reason=0 st=3f node=2
+RESULT op=28 req=28 oreq=772 step=2 object=1009:00 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=1 data=0c000000 admitted=147236056 completed=147238586 ne=1 reason=0 st=3f node=2
+RESULT op=28 req=28 oreq=773 step=3 object=100a:00 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=1 data=20000000 admitted=147242056 completed=147244589 ne=1 reason=0 st=3f node=2
+RESULT op=28 req=28 oreq=774 step=4 object=1018:00 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=1 data=05000000 admitted=147248056 completed=147250490 ne=1 reason=0 st=3f node=2
+RESULT op=28 req=28 oreq=775 step=5 object=1018:01 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=4 data=00100000 admitted=147254056 completed=147256492 ne=1 reason=0 st=3f node=2
+RESULT op=28 req=28 oreq=776 step=6 object=1018:02 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=4 data=01000000 admitted=147260056 completed=147262492 ne=1 reason=0 st=3f node=2
+RESULT op=28 req=28 oreq=777 step=7 object=1018:03 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=4 data=00000000 admitted=147266056 completed=147268490 ne=1 reason=0 st=3f node=2
+RESULT op=28 req=28 oreq=778 step=8 object=2000:00 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=2 data=00040000 admitted=147272056 completed=147274492 ne=1 reason=0 st=3f node=2
+RESULT op=28 req=28 oreq=779 step=9 object=2001:00 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=2 data=00020000 admitted=147278056 completed=147280492 ne=1 reason=0 st=3f node=2
+RESULT op=29 req=29 oreq=780 step=1 object=2400:00 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=2 data=10000000 admitted=147285058 completed=147287528 ne=1 reason=0 st=3f node=2
+RESULT op=29 req=29 oreq=781 step=2 object=2400:01 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=2 data=00000000 admitted=147291056 completed=147293519 ne=1 reason=0 st=3f node=2
+RESULT op=29 req=29 oreq=782 step=3 object=2400:02 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=2 data=01000000 admitted=147297056 completed=147299523 ne=1 reason=0 st=3f node=2
+RESULT op=29 req=29 oreq=783 step=4 object=2400:03 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=2 data=02000000 admitted=147303056 completed=147305519 ne=1 reason=0 st=3f node=2
+RESULT op=29 req=29 oreq=784 step=5 object=2400:04 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=2 data=03000000 admitted=147309056 completed=147311516 ne=1 reason=0 st=3f node=2
+RESULT op=29 req=29 oreq=785 step=6 object=2400:05 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=2 data=00000000 admitted=147315056 completed=147317510 ne=1 reason=0 st=3f node=2
+RESULT op=29 req=29 oreq=786 step=7 object=2400:06 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=2 data=00000000 admitted=147321056 completed=147323514 ne=1 reason=0 st=3f node=2
+RESULT op=29 req=29 oreq=787 step=8 object=2400:07 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=2 data=00000000 admitted=147327056 completed=147329512 ne=1 reason=0 st=3f node=2
+RESULT op=29 req=29 oreq=788 step=9 object=2400:08 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=2 data=00000000 admitted=147333056 completed=147335512 ne=1 reason=0 st=3f node=2
+RESULT op=30 req=30 oreq=789 step=1 object=1001:00 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=1 data=00000000 admitted=147340058 completed=147342517 ne=1 reason=0 st=3f node=2
+RESULT op=30 req=30 oreq=790 step=2 object=603f:00 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=2 data=00000000 admitted=147346056 completed=147348516 ne=1 reason=0 st=3f node=2
+RESULT op=30 req=30 oreq=791 step=3 object=2100:00 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=2 data=10000000 admitted=147352056 completed=147354496 ne=1 reason=0 st=3f node=2
+RESULT op=30 req=30 oreq=792 step=4 object=2101:00 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=2 data=00000000 admitted=147358056 completed=147360498 ne=1 reason=0 st=3f node=2
+RESULT op=30 req=30 oreq=793 step=5 object=2102:00 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=2 data=00000000 admitted=147364056 completed=147366492 ne=1 reason=0 st=3f node=2
+RESULT op=30 req=30 oreq=794 step=6 object=6041:00 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=2 data=50000000 admitted=147370056 completed=147372494 ne=1 reason=0 st=3f node=2
+RESULT op=30 req=30 oreq=795 step=7 object=6061:00 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=1 data=01000000 admitted=147376056 completed=147378492 ne=1 reason=0 st=3f node=2
+RESULT op=30 req=30 oreq=796 step=8 object=6064:00 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=4 data=fb040000 admitted=147382056 completed=147384492 ne=1 reason=0 st=3f node=2
+RESULT op=30 req=30 oreq=797 step=9 object=606c:00 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=4 data=00000000 admitted=147388056 completed=147390492 ne=1 reason=0 st=3f node=2
+RESULT op=30 req=30 oreq=798 step=10 object=60fd:00 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=4 data=00000000 admitted=147394056 completed=147396516 ne=1 reason=0 st=3f node=2
+RESULT op=31 req=31 oreq=799 step=1 object=607c:00 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=4 data=00000000 admitted=147401058 completed=147403527 ne=1 reason=0 st=3f node=2
+RESULT op=31 req=31 oreq=800 step=2 object=6098:00 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=1 data=18000000 admitted=147407056 completed=147409520 ne=1 reason=0 st=3f node=2
+RESULT op=31 req=31 oreq=801 step=3 object=6099:00 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=2 data=00000000 admitted=147413056 completed=147415518 ne=1 reason=0 st=3f node=2
+RESULT op=31 req=31 oreq=802 step=4 object=6099:01 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=4 data=78000000 admitted=147419056 completed=147421520 ne=1 reason=0 st=3f node=2
+RESULT op=31 req=31 oreq=803 step=5 object=6099:02 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=4 data=3c000000 admitted=147425056 completed=147427518 ne=1 reason=0 st=3f node=2
+RESULT op=31 req=31 oreq=804 step=6 object=609a:00 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=4 data=64000000 admitted=147431056 completed=147433523 ne=1 reason=0 st=3f node=2
+RESULT op=32 req=32 oreq=805 step=1 object=2202:00 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=2 data=00000000 admitted=147437058 completed=147439517 ne=1 reason=0 st=3f node=2
+RESULT op=32 req=32 oreq=806 step=2 object=607d:00 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=2 data=00000000 admitted=147443056 completed=147445512 ne=1 reason=0 st=3f node=2
+RESULT op=32 req=32 oreq=807 step=3 object=607d:01 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=4 data=00000080 admitted=147449056 completed=147451512 ne=1 reason=0 st=3f node=2
+RESULT op=32 req=32 oreq=808 step=4 object=607d:02 dir=0 outcome=0 ack=1 possible=1 uncertain=0 abort=00000000 cleanup=0 size=4 data=ffffff7f admitted=147455056 completed=147457514 ne=1 reason=0 st=3f node=2
+TRAFFIC k=1 p=147230061 id=602 ext=0 rtr=0 dlc=8 data=4000100000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=253 txf=1 txc=1
+TRAFFIC k=2 p=147232604 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=253 txf=1 txc=1
+TRAFFIC k=0 p=147232604 id=582 ext=0 rtr=0 dlc=8 data=4300100092010400 ok=1 exact=0 t=0 bounds=1 lo=147230302 hi=147232051 epoch=1
+TRAFFIC k=1 p=147236056 id=602 ext=0 rtr=0 dlc=8 data=4009100000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=254 txf=1 txc=1
+TRAFFIC k=2 p=147238586 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=254 txf=1 txc=1
+TRAFFIC k=0 p=147238586 id=582 ext=0 rtr=0 dlc=8 data=4f0910000c000000 ok=1 exact=0 t=0 bounds=1 lo=147236289 hi=147238047 epoch=1
+TRAFFIC k=1 p=147242056 id=602 ext=0 rtr=0 dlc=8 data=400a100000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=255 txf=1 txc=1
+TRAFFIC k=2 p=147244589 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=255 txf=1 txc=1
+TRAFFIC k=0 p=147244589 id=582 ext=0 rtr=0 dlc=8 data=4f0a100020000000 ok=1 exact=0 t=0 bounds=1 lo=147242289 hi=147244043 epoch=1
+TRAFFIC k=1 p=147248056 id=602 ext=0 rtr=0 dlc=8 data=4018100000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=256 txf=1 txc=1
+TRAFFIC k=2 p=147250490 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=256 txf=1 txc=1
+TRAFFIC k=0 p=147250490 id=582 ext=0 rtr=0 dlc=8 data=4f18100005000000 ok=1 exact=0 t=0 bounds=1 lo=147248287 hi=147249948 epoch=1
+TRAFFIC k=1 p=147254056 id=602 ext=0 rtr=0 dlc=8 data=4018100100000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=257 txf=1 txc=1
+TRAFFIC k=2 p=147256492 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=257 txf=1 txc=1
+TRAFFIC k=0 p=147256492 id=582 ext=0 rtr=0 dlc=8 data=4318100100100000 ok=1 exact=0 t=0 bounds=1 lo=147254295 hi=147255945 epoch=1
+TRAFFIC k=1 p=147260056 id=602 ext=0 rtr=0 dlc=8 data=4018100200000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=258 txf=1 txc=1
+TRAFFIC k=2 p=147262492 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=258 txf=1 txc=1
+TRAFFIC k=0 p=147262492 id=582 ext=0 rtr=0 dlc=8 data=4318100201000000 ok=1 exact=0 t=0 bounds=1 lo=147260293 hi=147261943 epoch=1
+TRAFFIC k=1 p=147266056 id=602 ext=0 rtr=0 dlc=8 data=4018100300000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=259 txf=1 txc=1
+TRAFFIC k=2 p=147268490 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=259 txf=1 txc=1
+TRAFFIC k=0 p=147268490 id=582 ext=0 rtr=0 dlc=8 data=4318100300000000 ok=1 exact=0 t=0 bounds=1 lo=147266295 hi=147267943 epoch=1
+TRAFFIC k=1 p=147272056 id=602 ext=0 rtr=0 dlc=8 data=4000200000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=260 txf=1 txc=1
+TRAFFIC k=2 p=147274492 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=260 txf=1 txc=1
+TRAFFIC k=0 p=147274492 id=582 ext=0 rtr=0 dlc=8 data=4b00200000040000 ok=1 exact=0 t=0 bounds=1 lo=147272293 hi=147273940 epoch=1
+TRAFFIC k=1 p=147278056 id=602 ext=0 rtr=0 dlc=8 data=4001200000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=261 txf=1 txc=1
+TRAFFIC k=2 p=147280492 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=261 txf=1 txc=1
+TRAFFIC k=0 p=147280492 id=582 ext=0 rtr=0 dlc=8 data=4b01200000020000 ok=1 exact=0 t=0 bounds=1 lo=147278295 hi=147279937 epoch=1
+TRAFFIC k=1 p=147285058 id=602 ext=0 rtr=0 dlc=8 data=4000240000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=262 txf=1 txc=1
+TRAFFIC k=2 p=147287528 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=262 txf=1 txc=1
+TRAFFIC k=0 p=147287528 id=582 ext=0 rtr=0 dlc=8 data=4b00240010000000 ok=1 exact=0 t=0 bounds=1 lo=147285293 hi=147286988 epoch=1
+TRAFFIC k=1 p=147291056 id=602 ext=0 rtr=0 dlc=8 data=4000240100000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=263 txf=1 txc=1
+TRAFFIC k=2 p=147293519 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=263 txf=1 txc=1
+TRAFFIC k=0 p=147293519 id=582 ext=0 rtr=0 dlc=8 data=4b00240100000000 ok=1 exact=0 t=0 bounds=1 lo=147291294 hi=147292984 epoch=1
+TRAFFIC k=1 p=147297056 id=602 ext=0 rtr=0 dlc=8 data=4000240200000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=264 txf=1 txc=1
+TRAFFIC k=2 p=147299523 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=264 txf=1 txc=1
+TRAFFIC k=0 p=147299523 id=582 ext=0 rtr=0 dlc=8 data=4b00240201000000 ok=1 exact=0 t=0 bounds=1 lo=147297291 hi=147298981 epoch=1
+TRAFFIC k=1 p=147303056 id=602 ext=0 rtr=0 dlc=8 data=4000240300000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=265 txf=1 txc=1
+TRAFFIC k=2 p=147305519 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=265 txf=1 txc=1
+TRAFFIC k=0 p=147305519 id=582 ext=0 rtr=0 dlc=8 data=4b00240302000000 ok=1 exact=0 t=0 bounds=1 lo=147303294 hi=147304978 epoch=1
+TRAFFIC k=1 p=147309056 id=602 ext=0 rtr=0 dlc=8 data=4000240400000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=266 txf=1 txc=1
+TRAFFIC k=2 p=147311516 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=266 txf=1 txc=1
+TRAFFIC k=0 p=147311516 id=582 ext=0 rtr=0 dlc=8 data=4b00240403000000 ok=1 exact=0 t=0 bounds=1 lo=147309291 hi=147310976 epoch=1
+TRAFFIC k=1 p=147315056 id=602 ext=0 rtr=0 dlc=8 data=4000240500000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=267 txf=1 txc=1
+TRAFFIC k=2 p=147317510 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=267 txf=1 txc=1
+TRAFFIC k=0 p=147317510 id=582 ext=0 rtr=0 dlc=8 data=4b00240500000000 ok=1 exact=0 t=0 bounds=1 lo=147315294 hi=147316972 epoch=1
+TRAFFIC k=1 p=147321056 id=602 ext=0 rtr=0 dlc=8 data=4000240600000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=268 txf=1 txc=1
+TRAFFIC k=2 p=147323514 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=268 txf=1 txc=1
+TRAFFIC k=0 p=147323514 id=582 ext=0 rtr=0 dlc=8 data=4b00240600000000 ok=1 exact=0 t=0 bounds=1 lo=147321294 hi=147322971 epoch=1
+TRAFFIC k=1 p=147327056 id=602 ext=0 rtr=0 dlc=8 data=4000240700000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=269 txf=1 txc=1
+TRAFFIC k=2 p=147329512 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=269 txf=1 txc=1
+TRAFFIC k=0 p=147329512 id=582 ext=0 rtr=0 dlc=8 data=4b00240700000000 ok=1 exact=0 t=0 bounds=1 lo=147327294 hi=147328966 epoch=1
+TRAFFIC k=1 p=147333056 id=602 ext=0 rtr=0 dlc=8 data=4000240800000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=270 txf=1 txc=1
+TRAFFIC k=2 p=147335512 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=270 txf=1 txc=1
+TRAFFIC k=0 p=147335512 id=582 ext=0 rtr=0 dlc=8 data=4b00240800000000 ok=1 exact=0 t=0 bounds=1 lo=147333294 hi=147334965 epoch=1
+TRAFFIC k=1 p=147340058 id=602 ext=0 rtr=0 dlc=8 data=4001100000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=271 txf=1 txc=1
+TRAFFIC k=2 p=147342517 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=271 txf=1 txc=1
+TRAFFIC k=0 p=147342517 id=582 ext=0 rtr=0 dlc=8 data=4f01100000000000 ok=1 exact=0 t=0 bounds=1 lo=147340302 hi=147341967 epoch=1
+TRAFFIC k=1 p=147346056 id=602 ext=0 rtr=0 dlc=8 data=403f600000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=272 txf=1 txc=1
+TRAFFIC k=2 p=147348516 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=272 txf=1 txc=1
+TRAFFIC k=0 p=147348516 id=582 ext=0 rtr=0 dlc=8 data=4b3f600000000000 ok=1 exact=0 t=0 bounds=1 lo=147346294 hi=147347964 epoch=1
+TRAFFIC k=1 p=147352056 id=602 ext=0 rtr=0 dlc=8 data=4000210000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=273 txf=1 txc=1
+TRAFFIC k=2 p=147354496 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=273 txf=1 txc=1
+TRAFFIC k=0 p=147354496 id=582 ext=0 rtr=0 dlc=8 data=4b00210010000000 ok=1 exact=0 t=0 bounds=1 lo=147352291 hi=147353961 epoch=1
+TRAFFIC k=1 p=147358056 id=602 ext=0 rtr=0 dlc=8 data=4001210000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=274 txf=1 txc=1
+TRAFFIC k=2 p=147360498 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=274 txf=1 txc=1
+TRAFFIC k=0 p=147360498 id=582 ext=0 rtr=0 dlc=8 data=4b01210000000000 ok=1 exact=0 t=0 bounds=1 lo=147358287 hi=147359958 epoch=1
+TRAFFIC k=1 p=147364056 id=602 ext=0 rtr=0 dlc=8 data=4002210000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=275 txf=1 txc=1
+TRAFFIC k=2 p=147366492 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=275 txf=1 txc=1
+TRAFFIC k=0 p=147366492 id=582 ext=0 rtr=0 dlc=8 data=4b02210000000000 ok=1 exact=0 t=0 bounds=1 lo=147364289 hi=147365955 epoch=1
+TRAFFIC k=1 p=147370056 id=602 ext=0 rtr=0 dlc=8 data=4041600000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=276 txf=1 txc=1
+TRAFFIC k=2 p=147372494 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=276 txf=1 txc=1
+TRAFFIC k=0 p=147372494 id=582 ext=0 rtr=0 dlc=8 data=4b41600050000000 ok=1 exact=0 t=0 bounds=1 lo=147370289 hi=147371952 epoch=1
+TRAFFIC k=1 p=147376056 id=602 ext=0 rtr=0 dlc=8 data=4061600000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=277 txf=1 txc=1
+TRAFFIC k=2 p=147378492 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=277 txf=1 txc=1
+TRAFFIC k=0 p=147378492 id=582 ext=0 rtr=0 dlc=8 data=4f61600001000000 ok=1 exact=0 t=0 bounds=1 lo=147376289 hi=147377950 epoch=1
+TRAFFIC k=1 p=147382056 id=602 ext=0 rtr=0 dlc=8 data=4064600000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=278 txf=1 txc=1
+TRAFFIC k=2 p=147384492 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=278 txf=1 txc=1
+TRAFFIC k=0 p=147384492 id=582 ext=0 rtr=0 dlc=8 data=43646000fb040000 ok=1 exact=0 t=0 bounds=1 lo=147382289 hi=147383946 epoch=1
+TRAFFIC k=1 p=147388056 id=602 ext=0 rtr=0 dlc=8 data=406c600000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=279 txf=1 txc=1
+TRAFFIC k=2 p=147390492 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=279 txf=1 txc=1
+TRAFFIC k=0 p=147390492 id=582 ext=0 rtr=0 dlc=8 data=436c600000000000 ok=1 exact=0 t=0 bounds=1 lo=147388291 hi=147389947 epoch=1
+TRAFFIC k=1 p=147394056 id=602 ext=0 rtr=0 dlc=8 data=40fd600000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=280 txf=1 txc=1
+TRAFFIC k=2 p=147396516 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=280 txf=1 txc=1
+TRAFFIC k=0 p=147396516 id=582 ext=0 rtr=0 dlc=8 data=43fd600000000000 ok=1 exact=0 t=0 bounds=1 lo=147394294 hi=147395974 epoch=1
+TRAFFIC k=1 p=147401058 id=602 ext=0 rtr=0 dlc=8 data=407c600000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=281 txf=1 txc=1
+TRAFFIC k=2 p=147403527 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=281 txf=1 txc=1
+TRAFFIC k=0 p=147403527 id=582 ext=0 rtr=0 dlc=8 data=437c600000000000 ok=1 exact=0 t=0 bounds=1 lo=147401299 hi=147402995 epoch=1
+TRAFFIC k=1 p=147407056 id=602 ext=0 rtr=0 dlc=8 data=4098600000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=282 txf=1 txc=1
+TRAFFIC k=2 p=147409520 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=282 txf=1 txc=1
+TRAFFIC k=0 p=147409520 id=582 ext=0 rtr=0 dlc=8 data=4f98600018000000 ok=1 exact=0 t=0 bounds=1 lo=147407291 hi=147408992 epoch=1
+TRAFFIC k=1 p=147413056 id=602 ext=0 rtr=0 dlc=8 data=4099600000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=283 txf=1 txc=1
+TRAFFIC k=2 p=147415518 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=283 txf=1 txc=1
+TRAFFIC k=0 p=147415518 id=582 ext=0 rtr=0 dlc=8 data=4b99600000000000 ok=1 exact=0 t=0 bounds=1 lo=147413294 hi=147414990 epoch=1
+TRAFFIC k=1 p=147419056 id=602 ext=0 rtr=0 dlc=8 data=4099600100000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=284 txf=1 txc=1
+TRAFFIC k=2 p=147421520 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=284 txf=1 txc=1
+TRAFFIC k=0 p=147421520 id=582 ext=0 rtr=0 dlc=8 data=4399600178000000 ok=1 exact=0 t=0 bounds=1 lo=147419291 hi=147420988 epoch=1
+TRAFFIC k=1 p=147425056 id=602 ext=0 rtr=0 dlc=8 data=4099600200000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=285 txf=1 txc=1
+TRAFFIC k=2 p=147427518 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=285 txf=1 txc=1
+TRAFFIC k=0 p=147427518 id=582 ext=0 rtr=0 dlc=8 data=439960023c000000 ok=1 exact=0 t=0 bounds=1 lo=147425294 hi=147426986 epoch=1
+TRAFFIC k=1 p=147431056 id=602 ext=0 rtr=0 dlc=8 data=409a600000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=286 txf=1 txc=1
+TRAFFIC k=2 p=147433523 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=286 txf=1 txc=1
+TRAFFIC k=0 p=147433523 id=582 ext=0 rtr=0 dlc=8 data=439a600064000000 ok=1 exact=0 t=0 bounds=1 lo=147431291 hi=147432983 epoch=1
+TRAFFIC k=1 p=147437058 id=602 ext=0 rtr=0 dlc=8 data=4002220000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=287 txf=1 txc=1
+TRAFFIC k=2 p=147439517 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=287 txf=1 txc=1
+TRAFFIC k=0 p=147439517 id=582 ext=0 rtr=0 dlc=8 data=4b02220000000000 ok=1 exact=0 t=0 bounds=1 lo=147437295 hi=147438967 epoch=1
+TRAFFIC k=1 p=147443056 id=602 ext=0 rtr=0 dlc=8 data=407d600000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=288 txf=1 txc=1
+TRAFFIC k=2 p=147445512 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=288 txf=1 txc=1
+TRAFFIC k=0 p=147445512 id=582 ext=0 rtr=0 dlc=8 data=4b7d600000000000 ok=1 exact=0 t=0 bounds=1 lo=147443293 hi=147444964 epoch=1
+TRAFFIC k=1 p=147449056 id=602 ext=0 rtr=0 dlc=8 data=407d600100000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=289 txf=1 txc=1
+TRAFFIC k=2 p=147451512 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=289 txf=1 txc=1
+TRAFFIC k=0 p=147451512 id=582 ext=0 rtr=0 dlc=8 data=437d600100000080 ok=1 exact=0 t=0 bounds=1 lo=147449296 hi=147450962 epoch=1
+TRAFFIC k=1 p=147455056 id=602 ext=0 rtr=0 dlc=8 data=407d600200000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=290 txf=1 txc=1
+TRAFFIC k=2 p=147457514 id=0 ext=0 rtr=0 dlc=0 data=0000000000000000 ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1 txk=0 txr=290 txf=1 txc=1
+TRAFFIC k=0 p=147457514 id=582 ext=0 rtr=0 dlc=8 data=437d6002ffffff7f ok=1 exact=0 t=0 bounds=1 lo=147455294 hi=147456961 epoch=1
+TAIL k=0 p=147606785 id=701 ext=0 rtr=0 dlc=1 data=7f00000000000000 ok=1 exact=0 t=0 bounds=1 lo=147605230 hi=147605817 epoch=1
+TAIL k=0 p=147986774 id=702 ext=0 rtr=0 dlc=1 data=7f00000000000000 ok=1 exact=0 t=0 bounds=1 lo=147985220 hi=147985908 epoch=1
+TAIL k=0 p=148606818 id=701 ext=0 rtr=0 dlc=1 data=7f00000000000000 ok=1 exact=0 t=0 bounds=1 lo=148605228 hi=148606609 epoch=1
+TAIL k=0 p=148986816 id=702 ext=0 rtr=0 dlc=1 data=7f00000000000000 ok=1 exact=0 t=0 bounds=1 lo=148985224 hi=148986700 epoch=1
+TAIL k=0 p=149608834 id=701 ext=0 rtr=0 dlc=1 data=7f00000000000000 ok=1 exact=0 t=0 bounds=1 lo=149607227 hi=149607401 epoch=1
+TAIL k=0 p=149988824 id=702 ext=0 rtr=0 dlc=1 data=7f00000000000000 ok=1 exact=0 t=0 bounds=1 lo=149987221 hi=149987490 epoch=1
+END trial terminals=38 traffic=114 tail=6 tailLost=0 lost=0; r=release

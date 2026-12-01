@@ -1,0 +1,116 @@
+{
+  "started_utc": "2026-12-01T20:36:22.361436+00:00",
+  "port": "COM15",
+  "serial": "94A990398B40",
+  "usb": {
+    "port": "COM15",
+    "serial": "94A990398B40",
+    "vid": 12346,
+    "pid": 4098
+  },
+  "baud": 115200,
+  "command": "input-trial",
+  "seconds": 22.0,
+  "reset": false,
+  "retry": false,
+  "node": 1,
+  "trial": 7721,
+  "plan": "prompt 77 one volatile DI change and same-node restore",
+  "fields": [
+    1,
+    7721,
+    1,
+    3,
+    1,
+    1,
+    16,
+    0,
+    1,
+    2,
+    3,
+    0,
+    0,
+    0,
+    0
+  ],
+  "operator": {
+    "attended": {
+      "unattended": true,
+      "waiver": "Yes, unattended motion: Enables, moves, velocity runs and stops within the library's limits, with nobody at the bench; I accept the risk.",
+      "accepted": true
+    }
+  },
+  "argv": [
+    "--port",
+    "COM15",
+    "--serial",
+    "94A990398B40",
+    "--command",
+    "input-trial",
+    "--node",
+    "1",
+    "--trial",
+    "7721",
+    "--input",
+    "3",
+    "--input-edit",
+    "polarity",
+    "--value",
+    "1",
+    "--input-baseline",
+    ".build/p77-fixture/measured-b1-n1",
+    "--campaign",
+    ".build/p77-fixture/input-campaign.jsonl",
+    "--new-campaign",
+    "--unattended-waiver",
+    "Yes, unattended motion: Enables, moves, velocity runs and stops within the library's limits, with nobody at the bench; I accept the risk.",
+    "--seconds",
+    "22",
+    "--output",
+    ".build/p77-fixture/b2-n1-polarity-di3"
+  ],
+  "input_baseline": {
+    "capture": ".build\\p77-fixture\\measured-b1-n1",
+    "elf": "1aa0436221bd50a17969cbb35388efdc5ce39730351971a522bcf82c46336a09",
+    "words": [
+      16,
+      0,
+      1,
+      2,
+      3,
+      0,
+      0,
+      0,
+      0
+    ],
+    "terminal": 3,
+    "edit": 1,
+    "value": 1
+  },
+  "host_revision": "d20d3274f43bd23936b261976c5e2810cb7552fc",
+  "host_dirty": true,
+  "campaign": {
+    "path": ".build\\p77-fixture\\input-campaign.jsonl",
+    "motion_total": 0,
+    "cases": {},
+    "before": true
+  },
+  "prefix_bytes": 0,
+  "sent": [
+    "70",
+    "546a312c373732312c312c332c312c312c31362c302c312c322c332c302c302c302c302c4b66356466323139650a"
+  ],
+  "image": {
+    "base": "d20d3274f43bd23936b261976c5e2810cb7552fc",
+    "elf": "1aa0436221bd50a17969cbb35388efdc5ce39730351971a522bcf82c46336a09",
+    "sdk": "v5.5.5-dirty",
+    "target": "esp32s2"
+  },
+  "line": "Tj1,7721,1,3,1,1,16,0,1,2,3,0,0,0,0,Kf5df219e",
+  "tx_hex": "546a312c373732312c312c332c312c312c31362c302c312c322c332c302c302c302c302c4b66356466323139650a",
+  "aborted": false,
+  "reason": "ended",
+  "input_settled": false,
+  "status": "captured",
+  "ended_utc": "2026-12-01T20:36:32.410603+00:00"
+}

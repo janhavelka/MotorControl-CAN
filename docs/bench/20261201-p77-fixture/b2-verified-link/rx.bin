@@ -1,0 +1,5 @@
+LINK interface lifetime=100000 noListener=0 expiredPending=0 txExpired=0 markers=0 reuseStopped=0 recoveries=0 inhibited=0 t=567584028 state=available offlineSince=0 receiveLost=0
+LINK node=1 reuse=marker unresolved=0 stopped=0 pending=0 accepted=0 responded=1 lastResponse=150170516 heartbeat=1 lastHeartbeat=566703100 bootUps=0 noResponse=0 answered=183 errors=0 misses=0 notObserved=0
+LINK node=2 reuse=marker unresolved=0 stopped=0 pending=0 accepted=0 responded=1 lastResponse=37199510 heartbeat=1 lastHeartbeat=567082030 bootUps=0 noResponse=0 answered=38 errors=0 misses=0 notObserved=0
+LINK bus read=1 t=567595024 known=1 state=active tec=0 rec=0 busErrors=0 arbLost=0 prev=0 prevT=0 dBusErrors=0 dArbLost=0 deltas=0 prevState=unknown dTec=0 dRec=0
+LINK counters busOff=0 recoveriesStarted=0 recoveries=0 recoveriesFailed=0 rxOverflows=0 abortsSent=0 abortsReceived=0 resyncs=0

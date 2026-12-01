@@ -48,19 +48,27 @@ November observations and establish the controller-report preflight only.
 
 | Case | Result |
 | --- | --- |
-| B1, both nodes | Trials 7701/7702 reached 31 of 38 terminals. Both returned two-byte zero at `6099:00`, causing the U8 client check to abort. Added the explicit measured count option, keeping the EDS default and child widths. The documented markers reopened both routes. |
-| B2, DI3–DI6 edit and restore, both nodes | Pending a complete, checked B1 baseline. The one-edit `Tj` route and transcript checks were host-tested. No settings write occurred in 7701/7702. |
-| B3, live no-motion checks | Pending a complete protocol 18 acquisition. The native `Ti` fake covers the four home checks, drive limit state and guard admission. |
+| B1, both nodes | Trials 7701/7702 reached 31 of 38 terminals. Both returned two-byte zero at `6099:00`, causing the U8 client check to abort. The documented markers reopened both routes. With the explicit measured width, [7711](../bench/20261201-p77-fixture/measured-b1-n1/rx.txt) and [7712](../bench/20261201-p77-fixture/measured-b1-n2/rx.txt) completed all 38 uploads. The input configuration matches November 4 and November 9. Both read method 24, offset 0, speed words 120/60, ramp word 100, `2202=0` and `607D:01/:02` at the I32 extremes. The native travel domain remains unresolved. |
+| B2, DI3–DI6 edit and restore | [7721](../bench/20261201-p77-fixture/b2-n1-polarity-di3/rx.txt) confirmed edit and restore of node 1 DI3 polarity. The console dump overflowed the diagnostic tail and fenced the original campaign. The read-only [7722](../bench/20261201-p77-fixture/b2-verified-n1/rx.txt) matched all 38 original values. With a 32-frame tail and fresh equal baselines, trials 7741–7746 each captured 107/107 terminals without loss and confirmed their restores. Node 1 DI3–DI6 and node 2 DI3 took function 7 and returned to 0. Both DI3 polarity trials observed `2101` bit 3 effective, with raw `60FD` unchanged. The final snapshots matched all 38 baseline values on both nodes. [Captures and timing](../bench/20261201-p77-fixture/README.md#settled-input-trials). |
+| B3, live no-motion checks | Both nodes reported `KNOWN_DISABLED` and accepted the guard check with the declared unconnected inputs inactive. Methods 17, 18, 24 and 29 refused with `HomeError::INPUT`, naming DI2, DI1, DI0 and DI0 respectively. No homing command was sent. |
 | B4, limited motion and host travel | NOT RUN. A qualified ACTUAL travel witness and command/feedback relation are still missing. No dedicated B4 campaign route is shipped. The finite target and travel-guard cases run in native fakes. |
 
 ## Verification
 
 The strict native build and focused motion, homing, settings, owner, console,
-FieldCore consumer and transcript checks passed. The Python S2 runner, evidence,
-PDO and console contracts also passed. Doxygen 1.13.2 ran with strict warnings.
-The S2 and Arduino compile/link checks passed during development. Full native
-verification and exact-commit firmware and CI checks are tracked separately
-from the physical results.
+FieldCore consumer, bench and transcript checks passed. Strict Doxygen 1.13.2
+passed. The Xtensa 14.2.0 stack gate passed for S2 and S3 at `-Og` and `-Os`,
+with zero violations of the frame and known-chain limits. Indirect calls
+and SDK frames remain outside those size estimates. On the final S2 polarity
+trial the task reported at least 11,008 bytes of free stack, 67,192 bytes of
+minimum free heap and a 5,544 μs maximum service gap.
+
+The [implementation CI run](https://github.com/janhavelka/MotorControl-CAN/actions/runs/46738749149)
+passed Windows quick, Linux GCC and Clang full with ASan/UBSan, Arduino 3.3.11
+and ESP-IDF 5.5.5 firmware/component builds on `d20d3274`. The [diagnostic fix
+CI run](https://github.com/janhavelka/MotorControl-CAN/actions/runs/46741121374)
+tracks the software revision actually used for the final bench campaign,
+`0a95ed28`.
 
 ## Deferred to owner return
 

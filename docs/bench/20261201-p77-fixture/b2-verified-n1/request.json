@@ -1,0 +1,69 @@
+{
+  "started_utc": "2026-12-01T20:37:50.572374+00:00",
+  "port": "COM15",
+  "serial": "94A990398B40",
+  "usb": {
+    "port": "COM15",
+    "serial": "94A990398B40",
+    "vid": 12346,
+    "pid": 4098
+  },
+  "baud": 115200,
+  "command": "limits-snapshot",
+  "seconds": 22.0,
+  "reset": false,
+  "retry": false,
+  "node": 1,
+  "trial": 7722,
+  "plan": "prompt 77 read-only input, homing and soft-limit snapshot",
+  "fields": [
+    1,
+    7722
+  ],
+  "operator": {},
+  "argv": [
+    "--port",
+    "COM15",
+    "--serial",
+    "94A990398B40",
+    "--command",
+    "limits-snapshot",
+    "--node",
+    "1",
+    "--trial",
+    "7722",
+    "--seconds",
+    "22",
+    "--output",
+    ".build/p77-fixture/b2-verified-n1",
+    "--campaign",
+    ".build/p77-fixture/input-campaign.jsonl"
+  ],
+  "host_revision": "d20d3274f43bd23936b261976c5e2810cb7552fc",
+  "host_dirty": true,
+  "campaign": {
+    "path": ".build\\p77-fixture\\input-campaign.jsonl",
+    "motion_total": 0,
+    "cases": {
+      "j1": 1
+    },
+    "before": true
+  },
+  "prefix_bytes": 0,
+  "sent": [
+    "70",
+    "5469312c373732322c4b30383038306239320a"
+  ],
+  "image": {
+    "base": "d20d3274f43bd23936b261976c5e2810cb7552fc",
+    "elf": "1aa0436221bd50a17969cbb35388efdc5ce39730351971a522bcf82c46336a09",
+    "sdk": "v5.5.5-dirty",
+    "target": "esp32s2"
+  },
+  "line": "Ti1,7722,K08080b92",
+  "tx_hex": "5469312c373732322c4b30383038306239320a",
+  "aborted": false,
+  "reason": "ended",
+  "status": "captured",
+  "ended_utc": "2026-12-01T20:37:54.656957+00:00"
+}

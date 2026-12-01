@@ -1,10 +1,11 @@
 # CAN bench facts and evidence gaps
 
-The [December 1 preflight](bench/20261201-p77-fixture/README.md) observed
-route protocol 16 on COM15 with CAN active. Its separate readiness
-acquisition completed on both nodes and reported released and stationary
-state. The [prompt 77 report](reports/prompt_77.md#bench) tracks the later
-protocol 18 checks. The preflight did not observe physical wiring or motion.
+The December 1 prompt 77 campaign ended with S2 route protocol 18 and CAN
+active on COM15. Both nodes reported released and zero velocity. Volatile
+DI trials settled with matching restores and final equal 38-field snapshots.
+The final link had no pending or unresolved request. Physical wiring and
+motion remain unobserved for this campaign. [Captures](bench/20261201-p77-fixture/README.md)
+and [prompt 77 disposition](reports/prompt_77.md#bench).
 
 Prompt54's [campaign and raw records](bench/20261116-p54/README.md) supersede
 the live-session portion below. Final image ELF is

@@ -1,0 +1,59 @@
+{
+  "started_utc": "2026-12-01T20:47:35.438937+00:00",
+  "port": "COM15",
+  "serial": "94A990398B40",
+  "usb": {
+    "port": "COM15",
+    "serial": "94A990398B40",
+    "vid": 12346,
+    "pid": 4098
+  },
+  "baud": 115200,
+  "command": "limits-snapshot",
+  "seconds": 22.0,
+  "reset": false,
+  "retry": false,
+  "node": 2,
+  "trial": 7732,
+  "plan": "prompt 77 read-only input, homing and soft-limit snapshot",
+  "fields": [
+    2,
+    7732
+  ],
+  "operator": {},
+  "argv": [
+    "--port",
+    "COM15",
+    "--serial",
+    "94A990398B40",
+    "--command",
+    "limits-snapshot",
+    "--seconds",
+    "22",
+    "--output",
+    ".build\\p77-fixture\\tail-b1-n2",
+    "--node",
+    "2",
+    "--trial",
+    "7732"
+  ],
+  "host_revision": "0a95ed287df56b75597f53e856de786019202dda",
+  "host_dirty": true,
+  "prefix_bytes": 0,
+  "sent": [
+    "70",
+    "5469322c373733322c4b39373837343837640a"
+  ],
+  "image": {
+    "base": "0a95ed287df56b75597f53e856de786019202dda",
+    "elf": "aa85b36f1a8d304c444cc80e6a38d845737e20b19fd2323b5de523524705be77",
+    "sdk": "v5.5.5-dirty",
+    "target": "esp32s2"
+  },
+  "line": "Ti2,7732,K9787487d",
+  "tx_hex": "5469322c373733322c4b39373837343837640a",
+  "aborted": false,
+  "reason": "ended",
+  "status": "captured",
+  "ended_utc": "2026-12-01T20:47:39.679301+00:00"
+}
