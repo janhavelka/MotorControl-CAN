@@ -167,6 +167,8 @@ The [source audit](audit/PROMPT_41_SOURCES.md) records the refreshed originals.
 | `io read inputs\|outputs\|filters\|command`; `control read`; `tuning current-holding\|filter-position\|loop-gains\|eds-gains read` | Existing native group plans and typed getters | Q20-gated acquisition; no inferred write permission or units. |
 | `driver set RPM UP_MS DOWN_MS`; `driver limits 0\|1` | `ProbeSettings`, `prepareDriverSettings/prepareSoftLimitSettings` | Explicit settings, complete candidate validation and retained readback/partial effects. RPM 0..3000; ramp times 0..2000 ms, not acceleration. |
 | `io set POLARITY F0 F1 F2 F3 F4 F5 F6` | `ProbeSettings`, `prepareIoSettings` | Complete DI0..6 configuration: polarity 0..127; all function codes 0..13 explicitly supplied. Code0 does not prove an input disabled. |
+| `io stop-input DI 5\|6 0\|1` | `ProbeSettings::requestStopInput`, `LICHUAN_C::prepareStopInput`, `prepareIoSettings` | Prompt 62: one terminal to stop (5) or emergency stop (6) with its polarity bit, the other six kept from the fresh input-configuration read; same volatile write and readback as `io set`. Refused before work for DI above 6, another function, polarity above 1 (`stop_input_di_0_6_function_5_or_6_polarity_0_or_1_required`), a terminal holding origin, a limit or enable, or any undocumented code. The drive's reaction is unmeasured. |
+| `stopline status\|stop\|release` | `StopLine::status/stop/release` | Prompt 62, application-fitted line only (`stop_line_not_fitted` otherwise). `stop` always writes and is never refused for reply pressure; `release` raises RUN only from a written STOP with a healthy recent service, two watchdog edges and the readback at run, else refuses with `detail` = `StopLineRefusal`. The reply carries `state`, `cause`, `changed_us`, `driven`, `last_write`, `trips`, `healthy`, `pulse_run`, `permit`. Release never enables, clears a fault or moves. |
 | `control set 0\|1\|2` | `ProbeSettings`, `prepareControlSettings` | Explicit native `2500` loop selection, not `6060` motion mode; model/encoder/state prerequisites retained. |
 | `motion-profile read\|inspect\|restore\|forget` | Checked three-field `ConfigurationRecord`, `prepareConfigurationRestore`, `ProbeSettings` | Read remains Q20-gated. Inspect/forget are host-only. Restore consumes an exact externally prepared reconciliation, never save or rollback. |
 | `discover passive\|probe\|identity TIMEOUT_MS SLOT [SLOT]` | Existing `DiscoveryScan` | Explicit finite current-bitrate scan, at most two already configured slots; no automatic selection or slot recycling. |
@@ -594,6 +596,16 @@ attached `GroupStop`. Its reserved `group_stop_axis` records retain every member
 admission/terminal result. One refused member does not stop dispatch to others.
 The group succeeds only when every member's own stopped observation qualifies;
 an acknowledged command alone does not qualify. See [multi-axis](multi_axis.md).
+With a wired stop line attached (prompt 62), `stop all` writes the line to stop
+first, even when the group or console storage then refuses, and its accepted
+reply adds `cause`, `line`, `line_cause` and `line_status`. A line trip the
+application did not request (gap, health, readback, pulse, time) starts the same
+fast group with request `id` 0 and `cause` `line-trip`, in the form of the last
+`stopline` command. While an earlier group still holds the group slot (until its
+`release ID`) the trip waits: one `stop_line_trip` record with `pending` true says
+so, nothing is sent, and the group starts once the slot frees. A refusal by the
+group itself emits one `stop_line_trip` record with `pending` false and is not
+retried. A line write is no axis evidence.
 `AXIS_ID` is not a retained operation ID or a required CAN node address.
 
 ## Finite SYNC commands (prompt 51)

@@ -59,7 +59,7 @@ def firmware_inventory(root=ROOT):
                 "adapters/owner/LichuanAxisSession.cpp", "adapters/owner/LichuanAxisProfile.cpp",
                 "adapters/owner/CanBusOwner.cpp", "examples/common/FirmwareProbe.cpp",
                 "examples/common/EspProbePlatform.cpp", "examples/common/EspProbeMain.cpp",
-                "examples/common/EspTransceiverPin.cpp",
+                "examples/common/EspTransceiverPin.cpp", "examples/common/EspStopLine.cpp",
                 "adapters/twai/TwaiAdapter.cpp", "adapters/twai/IdfTwaiDriver.cpp"}
     if not required.issubset(data["sources"]):
         raise ValueError("Firmware inventory omits shared application/owner/platform/adapter")

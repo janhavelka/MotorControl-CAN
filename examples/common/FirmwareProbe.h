@@ -76,6 +76,19 @@ struct TransceiverConfig {
     int silentPin = -1;                        ///< GPIO wired to the silent input; -1 none.
     SilentLevel silentLevel = SilentLevel::NONE; ///< Board fact: which level means silent.
 };
+/** Optional wired stop line (prompt 62, examples/common/StopLine.h, docs/host_loss.md). Board facts
+ * only, no defaults: runPin -1 means no line. With a run pin every level is 0 or 1; a pulse pin needs
+ * both times with tripGapUs above pulseHalfPeriodUs; a permit pin needs its level. FirmwareBoard.h
+ * checks the pins against the target at compile time; the firmware drives nothing else from it. */
+struct StopLineBoard {
+    int runPin = -1;     ///< GPIO that energizes the line (optocoupler LED) at runLevel; -1 none.
+    int runLevel = -1;   ///< Electrical level (0 or 1) of the run state.
+    int pulsePin = -1;   ///< Watchdog input GPIO (for example SP706 WDI); -1 none.
+    int permitPin = -1;  ///< Readback GPIO (for example the watchdog's output); -1 none.
+    int permitLevel = -1; ///< Electrical level (0 or 1) at which the readback permits run.
+    uint64_t pulseHalfPeriodUs = 0; ///< Time between pulse edges; zero without a pulse pin.
+    uint64_t tripGapUs = 0; ///< Owner-turn gap that latches stop; with the half period, at most the chip's minimum timeout.
+};
 /** Application-owned GPIO used for the silent input; the core and adapters never drive it. */
 struct SilentPin {
     void* context = nullptr; ///< Stationary; outlives the assembly.
@@ -91,6 +104,7 @@ struct FirmwareConfig {
     FirmwareTarget target = FirmwareTarget::UNSPECIFIED; ///< Console pin policy to apply.
     TwaiConfig controller;   ///< Pins, bitrate, queue depths and timing; no usable defaults.
     TransceiverConfig transceiver; ///< Optional silent input; NONE keeps the transceiver uncontrolled.
+    StopLineBoard stopLine; ///< Optional wired stop line; runPin -1 leaves it absent.
 };
 /** Board-level reason a configuration is refused; controller timing/queue values are
  * checked separately by TwaiAdapter and the SDK when the controller starts. */

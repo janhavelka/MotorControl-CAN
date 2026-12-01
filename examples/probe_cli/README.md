@@ -65,6 +65,11 @@ For an actual application use `probe_cli` with explicit build definitions
 `MOTORCONTROLCAN_COMPILE_FIXTURE=0`. A transceiver silent input adds
 `MOTORCONTROLCAN_CAN_SILENT_PIN` and its `MOTORCONTROLCAN_CAN_SILENT_LEVEL` (0 or 1).
 Supply them in that environment's `build_flags`, retaining `${env.build_flags}`.
+An optional [wired stop line](../../docs/firmware_examples.md#wired-stop-line-prompt-62)
+uses the same definitions as the ESP-IDF image: `MOTORCONTROLCAN_STOP_RUN_PIN` and
+`MOTORCONTROLCAN_STOP_RUN_LEVEL`, optionally `MOTORCONTROLCAN_STOP_PULSE_PIN`,
+`MOTORCONTROLCAN_STOP_PULSE_HALF_US` and `MOTORCONTROLCAN_STOP_TRIP_GAP_US`, and
+`MOTORCONTROLCAN_STOP_PERMIT_PIN` with `MOTORCONTROLCAN_STOP_PERMIT_LEVEL`; no defaults.
 The same `build_flags` set the image's [capacity set](../../docs/can_owner.md#capacity-set),
 for example `-DMOTORCONTROLCAN_SDO_CHANNELS=8`; they reach every shared source, so the
 whole image sees one set. No working pin/bitrate defaults exist. Pins are checked against the SDK capability

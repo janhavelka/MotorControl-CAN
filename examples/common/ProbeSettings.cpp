@@ -202,6 +202,18 @@ M::Status ProbeSettings::requestIo(const L::IoSettings& settings, uint64_t now,
                                   operation, now, deadline, options_, maximumAgeUs_);
     return status ? accept(now) : status;
 }
+M::Status ProbeSettings::requestStopInput(const L::StopInput& request, uint64_t now,
+                                          uint64_t deadline) noexcept {
+    if (!prior_)
+        return refused(M::ReadError::STATE, "supply actual fresh reserved settings and state reads first");
+    L::IoObservation fresh;
+    M::Status status = L::getIo(*prior_, current_, now, maximumAgeUs_, fresh);
+    if (!status)
+        return status;
+    L::IoSettings candidate;
+    status = L::prepareStopInput(fresh, request, candidate);
+    return status ? requestIo(candidate, now, deadline) : status;
+}
 M::Status ProbeSettings::requestControl(const L::ControlSettings& settings, uint64_t now,
                                         uint64_t deadline) noexcept {
     L::AxisReservation reservation;

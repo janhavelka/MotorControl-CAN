@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.19)
 
-set(MOTORCONTROLCAN_SOURCES src/Endpoint.cpp src/Discovery.cpp src/Capabilities.cpp src/AxisSession.cpp src/Native.cpp src/ActionOperation.cpp src/can/Frame.cpp src/Units.cpp src/Axis.cpp src/canopen/Sdo.cpp src/canopen/Network.cpp src/canopen/Sync.cpp src/canopen/Pdo.cpp src/canopen/PdoState.cpp src/profiles/lichuan_c/Reads.cpp src/profiles/lichuan_c/Communication.cpp src/profiles/lichuan_c/HeartbeatCommunication.cpp src/profiles/lichuan_c/NodeSetting.cpp src/profiles/lichuan_c/DriverReads.cpp src/profiles/lichuan_c/Tuning.cpp src/profiles/lichuan_c/Settings.cpp src/profiles/lichuan_c/State.cpp src/profiles/lichuan_c/Actions.cpp src/profiles/lichuan_c/Position.cpp src/profiles/lichuan_c/Velocity.cpp src/profiles/lichuan_c/Homing.cpp src/profiles/lichuan_c/PdoConfiguration.cpp)
+set(MOTORCONTROLCAN_SOURCES src/Endpoint.cpp src/Discovery.cpp src/Capabilities.cpp src/AxisSession.cpp src/Native.cpp src/ActionOperation.cpp src/can/Frame.cpp src/Units.cpp src/Axis.cpp src/canopen/Sdo.cpp src/canopen/Network.cpp src/canopen/Sync.cpp src/canopen/Pdo.cpp src/canopen/PdoState.cpp src/profiles/lichuan_c/Reads.cpp src/profiles/lichuan_c/Communication.cpp src/profiles/lichuan_c/HeartbeatCommunication.cpp src/profiles/lichuan_c/NodeSetting.cpp src/profiles/lichuan_c/DriverReads.cpp src/profiles/lichuan_c/Tuning.cpp src/profiles/lichuan_c/Settings.cpp src/profiles/lichuan_c/StopInput.cpp src/profiles/lichuan_c/State.cpp src/profiles/lichuan_c/Actions.cpp src/profiles/lichuan_c/Position.cpp src/profiles/lichuan_c/Velocity.cpp src/profiles/lichuan_c/Homing.cpp src/profiles/lichuan_c/PdoConfiguration.cpp)
 
 list(APPEND MOTORCONTROLCAN_SOURCES src/profiles/lichuan_c/Persistence.cpp src/profiles/lichuan_c/Records.cpp src/profiles/lichuan_c/RecordChecks.cpp)
 
@@ -116,6 +116,7 @@ install(FILES include/MotorControlCAN/profiles/lichuan_c/Types.h
     include/MotorControlCAN/profiles/lichuan_c/PdoConfiguration.h
     include/MotorControlCAN/profiles/lichuan_c/DriverSettings.h
     include/MotorControlCAN/profiles/lichuan_c/IoSettings.h
+    include/MotorControlCAN/profiles/lichuan_c/StopInput.h
     include/MotorControlCAN/profiles/lichuan_c/Settings.h
     include/MotorControlCAN/profiles/lichuan_c/Tuning.h
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/MotorControlCAN/profiles/lichuan_c")

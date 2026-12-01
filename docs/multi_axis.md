@@ -99,10 +99,15 @@ proposed stop. No shared-RPDO sender is exposed until the exact mapping and
 applicable firmware procedure are reviewed and qualified. Per-axis stops remain
 available independently of that experiment.
 
-`WiredStopOutput` is a small application callback helper for an explicitly wired
-signal. Construction is passive; assertion and release each perform one requested
-electrical write with a retained outcome. Existing `prepareIoSettings` supplies
-the documented DI function 5 or 6 assignment, separately and without saving.
-The caller establishes wiring and active level; callback success proves neither
-the drive input nor stopped motion. The current bench has no wired stop fixture.
-Prompt54/62 own those observations; the installed core never drives GPIOs.
+`StopLine` (prompt 62) replaced the stateless `WiredStopOutput`. It is the example
+firmware side of an energized-to-run stop line with a watchdog pulse and an optional
+readback: STOP at construction and boot, latched STOP on every trip, RUN only on an
+explicit `release`, UNKNOWN after a failed write ([host-loss guide](host_loss.md#what-the-library-does)).
+With a line attached, `GroupStop::request` writes it to stop before it validates the
+member list, so even a refused group drops it, then fans out the per-axis stops as
+before; the result records the line write, state, cause and time and whether the
+group came from a request or a line trip. A dropped line is no axis evidence: group
+success still needs every member's own observed stop. `LICHUAN_C::prepareStopInput`
+supplies the DI function 5 or 6 assignment for the ordinary volatile `prepareIoSettings`
+write. The current bench has no wired stop fixture; the trials are deferred and the
+installed core never drives GPIOs.

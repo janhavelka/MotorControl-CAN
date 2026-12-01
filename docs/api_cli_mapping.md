@@ -312,7 +312,8 @@ parsing a request. Q22-Q26 qualification is separate from host implementation.
 | Register actual axis | `ProbeApp::openAxis`, `ProbeConsole::attachMotion` | Existing explicit host/node selection selects an already registered binding |
 | Stop one logical axis | That axis's `ProbeMotion::requestStop` | `stop ID [normal\|fast]`; no selection change |
 | Stop an explicit group | `GroupStop::request/service/release` with reserved member storage | `stop all [normal\|fast]`, per-axis `group_stop_axis` records, group `result/release` |
-| Explicit wired stop signal | `WiredStopOutput::setAsserted` | Application GPIO callback, no invented console pin command |
+| Wired stop line (prompt 62) | `StopLine::begin/service/stop/release`, `GroupStop::attachLine` | `stopline status\|stop\|release`; a line trip starts `stop all fast` with cause `line-trip` |
+| Assign one DI stop input (prompt 62) | `LICHUAN_C::prepareStopInput`, `ProbeSettings::requestStopInput` | `io stop-input DI 5\|6 0\|1`, then the ordinary `io` readback |
 
 These are application helpers over existing typed operations. No group API is
 claimed as an RS precedent, no NMT command substitutes for a stop, and no new

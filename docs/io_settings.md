@@ -166,6 +166,44 @@ changed subset of the eight words. A partial write stays written: a later explic
 operation on a fresh read sends only what still differs. No test asserts a device fact,
 and a fake signal in a method fixture does not qualify hardware.
 
+## Stop input (prompt 62)
+
+[`StopInput.h`](../include/MotorControlCAN/profiles/lichuan_c/StopInput.h) assigns one DI to stop (function 5) or
+emergency stop (function 6) without touching the other six terminals. `prepareStopInput` takes the current
+`IO_INPUT_CONFIGURATION` observation from `getIo` (the same read later passed as `prior`), copies the other functions
+and polarity bits 0..6, replaces this terminal's function and bit, and returns the complete `IoSettings` candidate. The
+caller applies it with the ordinary `prepareIoSettings` above: same volatile write, readback, retained effects and
+state rule, nothing saved. Because fields go in ascending subindex order, the polarity bit lands before the function:
+on an unwired terminal with the fail-safe bit, the stop becomes effective as soon as the function lands.
+
+| Refusal | Reason |
+| --- | --- |
+| `ARGUMENT` | DI outside 0..6, or a function other than 5 or 6 |
+| `STATE` | Another group, an incomplete observation or one without a node epoch |
+| `VALUE` | Any terminal holds an undocumented code (the candidate cannot carry it), or the chosen terminal holds origin, a limit or enable (1..4): reassigning it would silently drop that function, so the application frees it with its own `io set` first (project policy, not a vendor rule) |
+| `OVERLAP` | Aliased storage |
+
+`getStopInputs` decodes which terminals hold function 5 or 6, every polarity bit and any undocumented code, with the
+observation's target and window. An application sets `Capabilities::stopInput` (checked by
+`requireCapability(..., Capability::STOP_INPUT)`, independent of motor kind and calibration) from a nonzero result and
+withdraws it at boot-up, rebinding or any configuration change. `getStopInputLevels` joins that assignment with a
+`getStateInterpretation` result on the same route, binding, configuration and node epoch and reports which assigned
+terminals read 1 in `2101` ("effective input level", EN86 p17), within a caller age bound.
+
+Evidence and limits:
+
+- Polarity: the one measurement above (node 1, DI3, one firmware) made the open terminal read effective with the bit
+  set. An unlit optocoupler leaves the terminal open, so `inverted = true` is the fail-safe candidate for an
+  energized-to-run line. That the bit means the same on every terminal and firmware, and how DICOM wiring (EN86/ZH86
+  p7, 24 V or 0 V common) changes it, is inferred until the prompt 62 trials.
+- `2101` bit n is DIn by the shared numbering, measured for DI3 only.
+- What the drive does when function 5 or 6 becomes effective (ramp, final state, alarm, what running again needs) is
+  undocumented and unmeasured ([backlog M15](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/backlog.md)). An effective level is not a stopped drive.
+- Nothing here is safety-rated; see [When the host MCU fails](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/host_loss.md).
+
+Console (selected axis, same fresh prerequisites as `io set`): `io stop-input DI 5|6 0|1`. During the owner's absence
+COMMON forbids assigning codes 4 to 6 and writing DI0..DI2 on the bench, so it is host-tested only.
+
 ## Per-field decisions for DO, filters and output commands
 
 No typed write exists for any field here. A raw accessor would not close one. Pages are

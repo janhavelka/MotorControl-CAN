@@ -14,7 +14,6 @@ static const char* scenario = "";
         }                                                                                          \
     } while (false)
 #include "GroupStop.h"
-#include "WiredStopOutput.h"
 #include "support/MoveRig.h"
 
 namespace {
@@ -233,38 +232,60 @@ void originalEvidenceAndLostIdentity() {
     CHECK(stolen.group.result().state == M::ActionState::FAILED && stolen.group.result().uncertain);
     CHECK(stolen.group.release());
 }
-struct Output {
-    unsigned calls = 0;
-    bool high = false, fail = false;
-    static M::Status write(void* p, bool high) {
-        Output& o = *static_cast<Output*>(p);
-        ++o.calls;
-        o.high = high;
-        return o.fail ? M::Status(M::Err::INVALID_CONFIG, 17, "host write uncertain") : M::Ok();
+struct Line {
+    unsigned writes = 0;
+    bool run = false, fail = false;
+    static M::Status write(void* p, bool run) {
+        Line& l = *static_cast<Line*>(p);
+        ++l.writes;
+        if (l.fail)
+            return M::Status(M::Err::INVALID_CONFIG, 17, "host write uncertain");
+        l.run = run;
+        return M::Ok();
     }
 };
-void wired() {
-    scenario = "wired signal needs explicit facts and action, never implies stopped";
-    Output out;
-    E::WiredStopSignal signal;
-    signal.context = &out;
-    signal.writeLevel = Output::write;
-    E::WiredStopOutput unknown(signal);
-    CHECK(!unknown.setAsserted(true) && out.calls == 0);
-    CHECK(!unknown.result().attempted);
-    signal.wiringKnown = true;
-    for (unsigned active = 0; active != 2; ++active) {
-        signal.activeHigh = bool(active);
-        E::WiredStopOutput stop(signal);
-        const unsigned before = out.calls;
-        CHECK(stop.setAsserted(true) && out.high == bool(active));
-        CHECK(stop.setAsserted(false) && out.high != bool(active));
-        CHECK(out.calls == before + 2);
-        out.fail = true;
-        CHECK(!stop.setAsserted(true) && stop.result().uncertain);
-        CHECK(out.calls == before + 3); // No hidden retry, including destruction.
-        out.fail = false;
-    }
+// Prompt 62: the line drops before the member list is validated, and the result records it.
+void lineFirst() {
+    scenario = "an attached line drops even when the group is refused";
+    Line out;
+    E::StopLinePins pins;
+    pins.context = &out;
+    pins.writeRun = Line::write;
+    E::StopLine line(pins, E::StopLineConfig());
+    E::StopLine other(pins, E::StopLineConfig());
+    GroupRig r;
+    CHECK(!r.group.line() && r.group.dropLine(r.now));
+    CHECK(r.group.attachLine(line) && r.group.attachLine(line) && !r.group.attachLine(other));
+    CHECK(line.begin(r.now) && line.service(r.now, true) && line.release(r.now) && out.run);
+    CHECK(!r.group.request(r.members, 0, L::StopKind::HALT, r.now)); // Empty list refused.
+    CHECK(!out.run && line.status().state == E::StopLineState::STOPPED);
+    CHECK(line.status().cause == E::StopLineCause::GROUP_STOP && r.group.result().id == 0);
+
+    scenario = "an admitted group carries the line write and its cause; members still decide";
+    CHECK(line.service(r.now, true) && line.release(r.now) && out.run);
+    r.arm(1);
+    const unsigned writes = out.writes;
+    CHECK(r.group.request(r.members, 1, L::StopKind::HALT, r.now, E::GroupStopCause::LINE_TRIP));
+    CHECK(!out.run && out.writes == writes + 1);
+    const E::GroupStopResult& g = r.group.result();
+    CHECK(g.cause == E::GroupStopCause::LINE_TRIP && g.lineAttached && g.line && g.lineUs == r.now);
+    CHECK(g.lineState == E::StopLineState::STOPPED && g.lineCause == E::StopLineCause::GROUP_STOP);
+    CHECK(g.state == M::ActionState::ACTIVE && g.uncertain); // A dropped line is no axis evidence.
+    r.finish();
+    CHECK(r.group.result().state == M::ActionState::SUCCEEDED);
+    CHECK(r.group.release() && !r.group.result().lineAttached);
+
+    scenario = "a failed line write is recorded and never blocks the per-axis stops";
+    GroupRig f; // Fresh prerequisites: the first group consumed this rig's stop evidence.
+    E::StopLine failing(pins, E::StopLineConfig());
+    CHECK(f.group.attachLine(failing) && failing.begin(f.now));
+    out.fail = true;
+    f.arm(1);
+    CHECK(f.group.request(f.members, 1, L::StopKind::HALT, f.now));
+    CHECK(!f.group.result().line && f.group.result().lineState == E::StopLineState::UNKNOWN);
+    CHECK(f.group.member(0)->accepted);
+    f.finish();
+    CHECK(f.group.release());
 }
 } // namespace
 int main() {
@@ -273,6 +294,6 @@ int main() {
     atomicListAndCapacity();
     faultAndOrdinaryPressure();
     originalEvidenceAndLostIdentity();
-    wired();
+    lineFirst();
     std::printf("group stop: %u checks\n", checks);
 }

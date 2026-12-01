@@ -750,6 +750,34 @@ void consolePartialWriteKeepsUncertaintyThroughLookupAndRelease() {
     CHECK(!rig.owner.matchesChannel(rig.current.channel, rig.current.nodeGeneration));
     CHECK(rig.drive.find(0x2400, 3).raw == 2 && rig.drive.downloads == 2);
 }
+// Prompt 62: `io stop-input` builds the candidate from the fresh read, keeping the other terminals.
+void consoleStopInputKeepsOtherTerminals() {
+    ConsoleFixture fixture;
+    Rig& rig = fixture.rig;
+    L::DriverContext prior;
+    L::ReadContext state;
+    rig.prerequisites(prior, state, L::DriverGroup::IO_INPUT_CONFIGURATION);
+    const unsigned sent = rig.wire.sentCount;
+    const char* const invalid[] = {"@540 io stop-input 7 5 1", "@541 io stop-input 5 4 1",
+                                   "@542 io stop-input 5 6 2", "@543 io stop-input 5 6"};
+    for (unsigned n = 0; n < 4; ++n) {
+        fixture.command(invalid[n]);
+        fixture.drain();
+        fixture.record(540 + n, "stop_input_di_0_6_function_5_or_6_polarity_0_or_1_required");
+    }
+    fixture.command("@544 io stop-input 0 5 1"); // DI0 holds origin: freed explicitly first.
+    fixture.drain();
+    fixture.record(544, "terminal holds origin, a limit or enable");
+    CHECK(rig.wire.sentCount == sent && !rig.settings.retained());
+    fixture.command("@545 io stop-input 5 6 1");
+    fixture.drain();
+    fixture.record(545, "\"result\":\"accepted\",\"operation_id\":1");
+    fixture.terminal(545, "\"outcome\":\"SETTINGS_READBACK_MATCHED\"");
+    CHECK(rig.drive.find(0x2400, 1).raw == 0xa520 && rig.drive.find(0x2400, 7).raw == 6);
+    CHECK(rig.drive.find(0x2400, 2).raw == 1 && rig.drive.find(0x2400, 3).raw == 2 &&
+          rig.drive.find(0x2400, 4).raw == 3); // Origin and limits kept.
+    CHECK(rig.drive.downloads == 2); // Polarity, then function; nothing else changed.
+}
 void consoleCancelledSettingsRetainTheirNativeReasonWithoutTraffic() {
     ConsoleFixture fixture;
     Rig& rig = fixture.rig;
@@ -877,6 +905,7 @@ int main() {
     recordedReapplicationRequiresExactHelperPreparation();
     consoleSettingsRejectBeforeAdmissionAndRetainMatchedResult();
     consolePartialWriteKeepsUncertaintyThroughLookupAndRelease();
+    consoleStopInputKeepsOtherTerminals();
     consoleCancelledSettingsRetainTheirNativeReasonWithoutTraffic();
     consoleDriverCandidateUsesTypedUnitsAndReadback();
     consoleControlCandidatePreservesEncoderAndRejectsInvalidInput();

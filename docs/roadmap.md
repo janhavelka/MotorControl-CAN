@@ -9,6 +9,9 @@ its bounded diagnostics. Node1's uncertain stop needs an externally established
 fresh server session before further SDO or motion. Independent raw SYNC traffic
 measurement preserves that quarantine. Q27 sample provenance, M09/Q28 shared
 RPDO semantics and the missing wired-stop fixture remain separate obligations.
+[Prompt 62](reports/prompt_62.md) implements the stop-input API and the example
+stop line on the host; its drive trials wait for the owner's optocoupler wiring
+([deferred table](prompts/README.md#deferred-to-owner-return)).
 
 Prompt 64 provides common operations and the source-build Lichuan owner binding.
 Prompt 65 delivers [installable owner and adapter components](../packaging/bus/README.md). Selection of a

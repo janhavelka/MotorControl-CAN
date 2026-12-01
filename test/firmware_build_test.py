@@ -33,6 +33,7 @@ SHARED_SOURCES = [
     "examples/common/EspProbePlatform.cpp",
     "examples/common/EspProbeMain.cpp",
     "examples/common/EspTransceiverPin.cpp",
+    "examples/common/EspStopLine.cpp",
     "adapters/twai/TwaiAdapter.cpp",
     "adapters/twai/IdfTwaiDriver.cpp",
 ]

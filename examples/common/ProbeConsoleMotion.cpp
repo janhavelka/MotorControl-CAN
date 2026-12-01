@@ -394,31 +394,115 @@ void ProbeConsole::dispatchGroupStop(const ConsoleLine& line, uint64_t now) noex
         error(line.id, line.json, "stop", "invalid_group_stop_arguments");
         return;
     }
+    const M::Status status = startGroupStop(line.json, line.id,
+        eq(kind, "normal") ? L::StopKind::HALT : L::StopKind::QUICK_STOP, GroupStopCause::REQUEST, now);
+    if (!status)
+        error(line.id, line.json, "stop", status.msg ? status.msg : M::errToString(status.code),
+              false, status.code, status.detail);
+}
+M::Status ProbeConsole::startGroupStop(bool json, uint32_t request, L::StopKind kind,
+                                       GroupStopCause cause, uint64_t now) noexcept {
+    // An attached line drops inside GroupStop::request, before its own refusals; it never waits
+    // for console storage, so a full console still drops the line.
     Operation& op = operations_[GROUP_OPERATION_SLOT];
-    if (!groupStop_ || op.used || groupReplyUsed_ || nextOperation_ == UINT32_MAX) {
-        error(line.id, line.json, "stop", "group_stop_storage_unavailable");
-        return;
+    if (!groupStop_)
+        return M::Status(M::Err::INVALID_CONFIG, 0, "group_stop_storage_unavailable");
+    if (op.used || groupReplyUsed_ || nextOperation_ == UINT32_MAX) {
+        (void)groupStop_->dropLine(now);
+        return M::Status(M::Err::INVALID_CONFIG, 0, "group_stop_storage_unavailable");
     }
     size_t count = 0;
     for (const MotionAttachment& attachment : motions_)
         if (attachment.motion)
             groupMembers_[count++] = attachment.motion;
-    const M::Status status = groupStop_->request(groupMembers_, count,
-        eq(kind, "normal") ? L::StopKind::HALT : L::StopKind::QUICK_STOP, now);
-    if (!status) {
-        error(line.id, line.json, "stop", status.msg ? status.msg : M::errToString(status.code),
-              false, status.code, status.detail);
-        return;
-    }
+    const M::Status status = groupStop_->request(groupMembers_, count, kind, now, cause);
+    if (!status)
+        return status;
     op.used = op.groupStop = true;
-    op.json = line.json;
-    op.request = line.id;
+    op.json = json;
+    op.request = request;
     op.id = ++nextOperation_;
     op.nativeOperation = groupStop_->result().id;
     std::snprintf(op.command, sizeof op.command, "stop");
     for (bool& printed : groupMemberPrinted_)
         printed = false;
     motionAccepted(op);
+    return M::Ok();
+}
+// Prompt 62: the wired stop line. The application services it; this only reads, stops or releases.
+void ProbeConsole::dispatchStopLine(const ConsoleLine& line, uint64_t now) noexcept {
+    const char* action = line.count == 2 ? line.token(1) : "";
+    if (!eq(action, "status") && !eq(action, "stop") && !eq(action, "release")) {
+        error(line.id, line.json, "stopline", "stopline_status_stop_or_release_required");
+        return;
+    }
+    if (!stopLine_) {
+        error(line.id, line.json, "stopline", "stop_line_not_fitted");
+        return;
+    }
+    stopLineJson_ = line.json;
+    M::Status status;
+    if (eq(action, "stop"))
+        status = stopLine_->stop(StopLineCause::REQUEST, now);
+    else if (eq(action, "release"))
+        status = stopLine_->release(now);
+    if (!status && !eq(action, "stop")) {
+        error(line.id, line.json, "stopline", status.msg ? status.msg : M::errToString(status.code), false,
+              status.code, status.detail);
+        return;
+    }
+    const StopLineStatus& s = stopLine_->status();
+    ConsoleText text;
+    text.start(line.json, line.id, "reply", "stopline");
+    text.add(line.json ? ",\"ok\":%s,\"status\":\"%s\",\"detail\":%ld,\"state\":\"%s\",\"cause\":\"%s\","
+                         "\"changed_us\":\"%llu\",\"driven\":%s,\"last_write\":\"%s\",\"trips\":%lu,"
+                         "\"healthy\":%s,\"pulse_run\":%lu,\"permit\":%s"
+                       : "%s %s detail=%ld state=%s cause=%s changed-us=%llu driven=%s last-write=%s trips=%lu "
+                         "healthy=%s pulse-run=%lu permit=%s",
+             line.json ? truth(bool(status)) : status ? "OK" : "FAILED", M::errToString(status.code),
+             static_cast<long>(status.detail), stopLineStateName(s.state), stopLineCauseName(s.cause),
+             static_cast<unsigned long long>(s.changedUs), truth(s.driven), M::errToString(s.lastWrite.code),
+             static_cast<unsigned long>(s.trips), truth(s.serviced && s.healthy),
+             static_cast<unsigned long>(s.pulseRun),
+             !s.permitKnown ? (line.json ? "null" : "unknown") : truth(s.permit));
+    text.end(line.json);
+    if ((!text.valid || !enqueue(text.bytes, false, line.id)) && stats_.outputDropped != UINT32_MAX)
+        ++stats_.outputDropped;
+}
+// A trip the application did not ask for (gap, health, readback, pulse, time) stops every attached
+// axis with its own fast stop. The line is already down; GroupStop writes it again first.
+void ProbeConsole::serviceStopLine(uint64_t now) noexcept {
+    if (!stopLine_)
+        return;
+    if (stopLine_->status().trips != stopLineTrips_) {
+        stopLineTrips_ = stopLine_->status().trips;
+        stopLinePending_ = true;
+        stopLineReported_ = false;
+    }
+    if (!stopLinePending_)
+        return;
+    // An earlier group holds the slot until its release: keep the trip and say so once. Nothing
+    // is sent to a drive meanwhile; the line itself is already dropped.
+    const bool busy = groupStop_ && (operations_[GROUP_OPERATION_SLOT].used || groupReplyUsed_);
+    M::Status status = M::Status(M::Err::INVALID_CONFIG, 0, "group_stop_storage_unavailable");
+    if (!busy) {
+        stopLinePending_ = false;
+        status = startGroupStop(stopLineJson_, 0, L::StopKind::QUICK_STOP, GroupStopCause::LINE_TRIP, now);
+    }
+    if (!status && !stopLineReported_) {
+        ConsoleText text;
+        text.start(stopLineJson_, 0, "stop_line_trip", "stopline");
+        text.add(stopLineJson_ ? ",\"cause\":\"%s\",\"group_stop\":\"%s\",\"pending\":%s"
+                               : "cause=%s group-stop=%s pending=%s",
+                 stopLineCauseName(stopLine_->status().cause),
+                 status.msg ? status.msg : M::errToString(status.code), busy ? "true" : "false");
+        text.end(stopLineJson_);
+        // A waiting trip retries its record each turn until it is queued; a final refusal has one try.
+        if (text.valid && enqueue(text.bytes, false, 0))
+            stopLineReported_ = busy;
+        else if (!busy && stats_.outputDropped != UINT32_MAX)
+            ++stats_.outputDropped;
+    }
 }
 bool ProbeConsole::groupStopTerminal(Operation& op) noexcept {
     const bool matching = groupStop_ && groupStop_->result().id == op.nativeOperation;
@@ -952,8 +1036,16 @@ void ProbeConsole::motionAccepted(Operation& op) noexcept {
     text.add(op.json ? ",\"ok\":true,\"status\":\"OK\",\"result\":\"accepted\",\"operation_id\":%lu"
                      : "accepted operation %lu",
              static_cast<unsigned long>(op.id));
-    if (op.groupStop)
+    if (op.groupStop) {
         text.add(op.json ? ",\"axis_count\":%lu" : " axes=%lu", static_cast<unsigned long>(groupStop_->memberCount()));
+        const GroupStopResult& group = groupStop_->result();
+        if (group.lineAttached) // Prompt 62: the line was written before the per-axis stops.
+            text.add(op.json ? ",\"cause\":\"%s\",\"line\":\"%s\",\"line_cause\":\"%s\",\"line_status\":\"%s\""
+                             : " cause=%s line=%s line-cause=%s line-status=%s",
+                     group.cause == GroupStopCause::LINE_TRIP ? "line-trip" : "request",
+                     stopLineStateName(group.lineState), stopLineCauseName(group.lineCause),
+                     M::errToString(group.line.code));
+    }
     else
         text.add(op.json ? ",\"axis_id\":%lu" : " axis=%lu", static_cast<unsigned long>(op.axisId));
     text.end(op.json);

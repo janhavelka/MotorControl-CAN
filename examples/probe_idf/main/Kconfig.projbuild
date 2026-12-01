@@ -36,6 +36,42 @@ config MOTORCONTROLCAN_CAN_SILENT_LEVEL
     help
         Board fact from the transceiver datasheet and schematic, never a default.
         A silent pin with level -1 fails compilation.
+config MOTORCONTROLCAN_STOP_RUN_PIN
+    int "Wired stop line run GPIO (-1 none)"
+    default -1
+    range -1 48
+    help
+        Output that energizes the stop line (optocoupler LED feeding each drive's stop
+        DI). The board's pull resistor holds it at stop until startup writes stop; only
+        `stopline release` raises it. See docs/host_loss.md. Not safety-rated.
+config MOTORCONTROLCAN_STOP_RUN_LEVEL
+    int "Level that energizes the stop line (-1 none)"
+    default -1
+    range -1 1
+config MOTORCONTROLCAN_STOP_PULSE_PIN
+    int "Stop line watchdog input GPIO (-1 none)"
+    default -1
+    range -1 48
+config MOTORCONTROLCAN_STOP_PULSE_HALF_US
+    int "Microseconds between watchdog edges (0 without a pulse)"
+    default 0
+    range 0 10000000
+config MOTORCONTROLCAN_STOP_TRIP_GAP_US
+    int "Last-edge age in microseconds that latches stop (0 none)"
+    default 0
+    range 0 10000000
+    help
+        With a pulse pin: required, longer than the half period plus the longest
+        normal owner turn, and no longer than the watchdog chip's minimum timeout
+        (1.00 s for SP706R). Without a pulse: the owner-turn gap that latches stop.
+config MOTORCONTROLCAN_STOP_PERMIT_PIN
+    int "Stop line readback GPIO (-1 none)"
+    default -1
+    range -1 48
+config MOTORCONTROLCAN_STOP_PERMIT_LEVEL
+    int "Level at which the readback permits run (-1 none)"
+    default -1
+    range -1 1
 config MOTORCONTROLCAN_SMOKE_HOOK
     bool "Test-only finite smoke check on the owner task"
     default n

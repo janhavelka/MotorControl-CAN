@@ -158,6 +158,32 @@ so reset and boot cannot be assumed silent. `prepare` requests silence after the
 owner task starts; neither that request nor the GPIO return values measure it.
 Before `start`, no firmware routes the controller to the CAN TX pin.
 
+## Wired stop line (prompt 62)
+
+The shared firmware can drive the example [`StopLine`](../examples/common/StopLine.h) through
+[`EspStopLine`](../examples/common/EspStopLine.h), in both the ESP-IDF and Arduino builds. The circuit and its
+reasons are in [When the host MCU fails](host_loss.md#wiring-sketch-practice). Every value is a board fact with no
+default; the build refuses inconsistent ones (`FirmwareBoard.h` static assertions):
+
+| Macro (`CONFIG_` in Kconfig) | Meaning |
+| --- | --- |
+| `MOTORCONTROLCAN_STOP_RUN_PIN`, `_RUN_LEVEL` | Output that energizes the line, and its run level 0 or 1; -1 means no line, and then every other stop macro stays unset |
+| `MOTORCONTROLCAN_STOP_PULSE_PIN`, `_PULSE_HALF_US` | Watchdog WDI and the time between edges |
+| `MOTORCONTROLCAN_STOP_TRIP_GAP_US` | Age of the last pulse edge (without a pulse: owner-turn gap) that latches stop. Required with a pulse; longer than the half period plus the longest normal owner turn, and no longer than the chip's minimum timeout (1.00 s for SP706R), so a chip timeout is latched before edges resume |
+| `MOTORCONTROLCAN_STOP_PERMIT_PIN`, `_PERMIT_LEVEL` | Readback input (for example nWDO) and the level that permits run |
+
+Pins must be free SDK GPIOs distinct from CAN TX/RX and the silent pin, and distinct from each other. The output hooks
+latch the level before enabling the output, as the silent pin does; the readback input is pulled toward its stop
+level. A fitted line with inconsistent pins is refused at boot with a message and left unfitted. Startup writes stop
+right after `prepare`; until then the board must bias RUN to its stop level (a warm reset can keep the previous output
+level). Each owner turn services the line before the console, with a fresh time and health meaning "the owner's
+progression has not failed", so each edge is written at its stamped time and a release sees this turn's health; a turn
+that never comes (a stalled task, a test hook, a clock fault) stops the pulse, so the chip drops the line. While a
+failed RUN write leaves the level unknown, no pulse is written. A trip the console sees starts one fast group stop over
+every attached axis; while an earlier group still holds the group slot the trip waits and starts after that group's
+`release`. `stopline release` is the only way to raise RUN. The line, its trials and the drive's reaction are not
+measured here.
+
 ## Startup
 
 Both entry points call `startProbeFirmware(firmwareBoardConfig())`. One static

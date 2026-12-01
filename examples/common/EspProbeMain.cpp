@@ -2,6 +2,7 @@
 #include "EspProbeMain.h"
 #include "EspProbePlatform.h"
 #include "EspRecordStore.h"
+#include "EspStopLine.h"
 #include "EspTransceiverPin.h"
 #include "IdfTwaiDriver.h"
 #include "ProbeConsole.h"
@@ -70,6 +71,17 @@ void ownerTask(void*) {
     static DRAM_ATTR GroupStopMember groupRows[MotorControlCAN::CANOPEN::SdoClient::CHANNELS];
     static DRAM_ATTR GroupStop groupStop(firmware.app(), firmware.owner(), groupRows,
                                           MotorControlCAN::CANOPEN::SdoClient::CHANNELS);
+    // Prompt 62: the optional wired stop line. The board's bias resistor holds it at stop until
+    // begin() writes stop below (a warm reset can keep the old level until then); only
+    // `stopline release` raises it.
+    static DRAM_ATTR EspStopLine lineHooks;
+    lineHooks = espStopLine(configuration.stopLine);
+    static DRAM_ATTR StopLine line(lineHooks.pins, lineHooks.config);
+    const bool lineFitted = line.configured();
+    if (lineFitted) {
+        groupStop.attachLine(line);
+        commands.attachStopLine(line);
+    }
     commands.attachSync(sync);
     commands.attachGroupStop(groupStop);
     commands.attachDevice(device);
@@ -99,6 +111,11 @@ void ownerTask(void*) {
     bool selectedRefused = false;
     // Silence a configured transceiver before anything else; the controller stays closed.
     firmware.prepare(configuration);
+    if (lineFitted) {
+        uint64_t startUs = 0;
+        (void)firmware.platform().nowUs(startUs);
+        (void)line.begin(startUs); // A failure leaves UNKNOWN; every service writes stop again.
+    }
     if (firmware.prepared()) {
         HostInterfaceFacts facts;
         facts.interfaceKnown = true;
@@ -120,6 +137,8 @@ void ownerTask(void*) {
           : status == FirmwareBootStatus::PLATFORM_FAILED
               ? "MotorControl-CAN: platform refused; CAN disabled.\n"
               : "MotorControl-CAN: board configuration refused; CAN disabled.\n");
+    if (lineHooks.fitted && !lineFitted)
+        write(firmware, "MotorControl-CAN: stop line pins or timing refused; no stop line.\n");
     bool failureReported = false;
     for (;;) {
         firmware.service();
@@ -130,6 +149,12 @@ void ownerTask(void*) {
             // share this console, including while CAN remains explicitly inactive.
             uint64_t now = 0;
             if (firmware.platform().nowUs(now)) {
+                // The line's health decision: the owner's progression has not failed. It runs before
+                // console work, so each edge is written at its stamped time and a release in this
+                // turn sees this turn's health. A turn that never comes (stalled task, test hook,
+                // clock fault) stops the pulse instead.
+                if (lineFitted)
+                    line.service(now, !firmware.progressionFailed());
                 commands.service(now);
                 if (!selected.axis && !selectedRefused && firmware.app().selected()) {
                     void* memory = heap_caps_aligned_alloc(alignof(SelectedAxis), sizeof(SelectedAxis),

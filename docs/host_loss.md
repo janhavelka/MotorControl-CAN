@@ -15,8 +15,8 @@ drive fact), **practice** (general engineering practice, not Lichuan evidence).
 - The standard CANopen tool for this, a drive-side heartbeat consumer with a reaction, does not exist in this drive's
   object dictionary (documented, EDS).
 - The usual protection is a wired stop line that is energized to run, gated by a hardware watchdog, into each drive's
-  stop input (practice). [Prompt 62](prompts/62_stop_line.md) implements the drive-side API and an example;
-  [prompt 69](prompts/69_application_io_watchdog.md) adds the watchdog-chip and I/O examples.
+  stop input (practice). [Prompt 62](prompts/62_stop_line.md) added the drive-side API and the `StopLine` example
+  (host-tested; the bench trials wait for the wiring); [prompt 69](prompts/69_application_io_watchdog.md) adds the watchdog-chip and I/O examples.
 - The ESP32's own watchdogs reset the MCU, but a reset alone does not stop a drive.
 
 ## What the Lichuan drive offers
@@ -153,11 +153,25 @@ Not verified: ESP32-S2/S3 boot time and each pin's reset-default pull; the SP706
 
 - The installed core drives no pins, owns no timers and runs no background task. It never enables, replays motion or
   clears a fault after a boot-up, a reset or a recovery, and it keeps an unconfirmed command uncertain.
-- Planned library API ([prompt 62](prompts/62_stop_line.md)): configure a drive's DI as a stop input (function 5 or 6,
-  polarity) with readback, read the input states (`2101`), and report per axis that a stop input is configured.
-- Planned examples: the `StopLine` with a watchdog pulse (prompt 62), the dedicated CAN task that toggles the watchdog
-  from its health ([prompt 68](prompts/68_application_task_structure.md)), and the watchdog-chip, MCU input and output
-  examples with their trials ([prompt 69](prompts/69_application_io_watchdog.md)).
+- Library API ([prompt 62](prompts/62_stop_line.md), host-tested): `LICHUAN_C::prepareStopInput` builds the complete
+  DI candidate that puts function 5 or 6 and its polarity bit on one terminal and keeps the other six, for the
+  ordinary volatile `prepareIoSettings` write and readback; `getStopInputs` decodes which terminals hold a stop
+  function; `getStopInputLevels` joins that with a state read's `2101` on the same node epoch. The application sets
+  `Capabilities::stopInput` from that readback (`Capability::STOP_INPUT`). The [I/O guide](io_settings.md#stop-input-prompt-62)
+  has the details and the polarity evidence. None of it says what the drive does when the input is effective.
+- Example `StopLine` ([StopLine.h](../examples/common/StopLine.h), prompt 62, host-tested): the firmware side of the
+  sketch above. STOP at construction and after `begin`; `service(now, healthy)` toggles WDI only when the application
+  reports healthy, the level is known and the half period is due, and latches STOP when the last edge is at least
+  the trip gap old (the trip gap no longer than the chip's minimum timeout), on an unhealthy report, an nWDO readback
+  at stop or a failed read, a failed pulse write or time earlier than any previous call; only an explicit `release`
+  raises RUN, and only with a healthy current service, two pulse edges after a baseline write and the readback at
+  run. A failed RUN write leaves the state UNKNOWN, withholds the pulse and every service writes stop again. Releasing never touches a drive. The shared
+  firmware ([firmware guide](firmware_examples.md#wired-stop-line-prompt-62)) drives it from board settings, with
+  health meaning "the owner's progression has not failed", and `GroupStop` drops the line before its per-axis stops.
+  Console: `stopline status|stop|release` and `io stop-input DI 5|6 0|1` ([CLI contract](cli_contract.md)).
+- Planned: the dedicated CAN task that toggles the watchdog from its health
+  ([prompt 68](prompts/68_application_task_structure.md)), and the watchdog-chip, MCU input and output examples with
+  their trials ([prompt 69](prompts/69_application_io_watchdog.md)).
 
 ## Open measurements
 

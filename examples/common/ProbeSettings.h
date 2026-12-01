@@ -5,6 +5,8 @@
 #pragma once
 #include <LichuanAxisSession.h>
 #include "ConfigurationRestore.h"
+#include <MotorControlCAN/profiles/lichuan_c/IoSettings.h>
+#include <MotorControlCAN/profiles/lichuan_c/StopInput.h>
 #include <MotorControlCAN/profiles/lichuan_c/Tuning.h>
 
 namespace MotorControlCANExample {
@@ -89,6 +91,16 @@ class ProbeSettings {
      */
     MotorControlCAN::Status requestIo(const MotorControlCAN::LICHUAN_C::IoSettings& settings,
                                       uint64_t nowUs, uint64_t deadlineUs) noexcept;
+    /** Prompt 62: assign one stop input through requestIo. The candidate comes from
+     * LICHUAN_C::prepareStopInput over getIo of the supplied fresh prior read (which must be the
+     * IO_INPUT_CONFIGURATION group, within the age bound), so every other terminal keeps its function.
+     * @param[in] request Terminal, function 5 or 6, polarity bit. @param[in] nowUs As requestDriver.
+     * @param[in] deadlineUs As requestDriver.
+     * @return getIo or prepareStopInput refusal unchanged; otherwise requestIo's result. Volatile:
+     * nothing is saved. The drive's reaction to the stop input is unmeasured (backlog M15).
+     */
+    MotorControlCAN::Status requestStopInput(const MotorControlCAN::LICHUAN_C::StopInput& request,
+                                             uint64_t nowUs, uint64_t deadlineUs) noexcept;
     /** Prepare explicit 2500 loop selection through prepareControlSettings.
      * @param[in] settings Complete documented selector, copied on success.
      * @param[in] nowUs As requestDriver. @param[in] deadlineUs As requestDriver.

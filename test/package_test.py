@@ -23,7 +23,7 @@ import zipfile
 from bus_package import check_bus
 
 ROOT = Path(__file__).resolve().parents[1]
-HEADERS = {"MotorControlCAN/Capabilities.h", "MotorControlCAN/Native.h", "MotorControlCAN/profiles/lichuan_c/Communication.h", "MotorControlCAN/Discovery.h", "MotorControlCAN/Status.h", "MotorControlCAN/AxisSession.h", "MotorControlCAN/Axis.h", "MotorControlCAN/Units.h", "MotorControlCAN/Endpoint.h",
+HEADERS = {"MotorControlCAN/Capabilities.h", "MotorControlCAN/Native.h", "MotorControlCAN/profiles/lichuan_c/Communication.h", "MotorControlCAN/profiles/lichuan_c/StopInput.h", "MotorControlCAN/Discovery.h", "MotorControlCAN/Status.h", "MotorControlCAN/AxisSession.h", "MotorControlCAN/Axis.h", "MotorControlCAN/Units.h", "MotorControlCAN/Endpoint.h",
            "MotorControlCAN/ActionOperation.h", "MotorControlCAN/MoveOperation.h", "MotorControlCAN/VelocityOperation.h", "MotorControlCAN/HomeOperation.h", "MotorControlCAN/profiles/lichuan_c/Actions.h",
            "MotorControlCAN/profiles/lichuan_c/Position.h", "MotorControlCAN/profiles/lichuan_c/Velocity.h", "MotorControlCAN/profiles/lichuan_c/Homing.h",
            "MotorControlCAN/profiles/lichuan_c/PdoConfiguration.h", "MotorControlCAN/profiles/lichuan_c/Persistence.h",
@@ -119,7 +119,7 @@ def check_package(args, work, summary):
     source = work / "exported source"
     expected = {"include/" + h for h in HEADERS} | {
         "src/profiles/lichuan_c/Communication.cpp", "src/profiles/lichuan_c/HeartbeatCommunication.cpp",
-        "src/profiles/lichuan_c/NodeSetting.cpp",
+        "src/profiles/lichuan_c/NodeSetting.cpp", "src/profiles/lichuan_c/StopInput.cpp",
         "src/profiles/lichuan_c/PdoConfiguration.cpp", "src/profiles/lichuan_c/Persistence.cpp",
         "src/profiles/lichuan_c/Records.cpp", "src/profiles/lichuan_c/RecordChecks.cpp",
         "src/canopen/SdoEvidence.h", "src/profiles/lichuan_c/ProfileEvidence.h", "src/profiles/lichuan_c/ReadPlan.h",

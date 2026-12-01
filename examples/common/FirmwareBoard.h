@@ -103,6 +103,71 @@ static_assert(MOTORCONTROLCAN_CAN_SILENT_PIN == -1
                   ? MOTORCONTROLCAN_CAN_SILENT_LEVEL == -1
                   : MOTORCONTROLCAN_CAN_SILENT_LEVEL == 0 || MOTORCONTROLCAN_CAN_SILENT_LEVEL == 1,
               "A silent pin needs its explicit silent level 0 or 1, and no pin needs none");
+#ifndef MOTORCONTROLCAN_STOP_RUN_PIN
+/** Wired stop line run output (prompt 62); -1 means the board has no line. */
+#define MOTORCONTROLCAN_STOP_RUN_PIN -1
+#endif
+#ifndef MOTORCONTROLCAN_STOP_RUN_LEVEL
+/** Electrical level (0 or 1) that energizes the line; -1 with no run pin. */
+#define MOTORCONTROLCAN_STOP_RUN_LEVEL -1
+#endif
+#ifndef MOTORCONTROLCAN_STOP_PULSE_PIN
+/** Watchdog input of the line; -1 none. */
+#define MOTORCONTROLCAN_STOP_PULSE_PIN -1
+#endif
+#ifndef MOTORCONTROLCAN_STOP_PULSE_HALF_US
+/** Microseconds between watchdog edges; 0 without a pulse pin. */
+#define MOTORCONTROLCAN_STOP_PULSE_HALF_US 0
+#endif
+#ifndef MOTORCONTROLCAN_STOP_TRIP_GAP_US
+/** Owner-turn gap in microseconds that latches stop; at most the chip's minimum timeout. */
+#define MOTORCONTROLCAN_STOP_TRIP_GAP_US 0
+#endif
+#ifndef MOTORCONTROLCAN_STOP_PERMIT_PIN
+/** Line readback input (for example the watchdog output); -1 none. */
+#define MOTORCONTROLCAN_STOP_PERMIT_PIN -1
+#endif
+#ifndef MOTORCONTROLCAN_STOP_PERMIT_LEVEL
+/** Electrical level (0 or 1) at which the readback permits run; -1 with no readback pin. */
+#define MOTORCONTROLCAN_STOP_PERMIT_LEVEL -1
+#endif
+namespace MotorControlCANExample {
+namespace board {
+/** Stop line pin check for the static assertions below.
+ * @param gpio Pin number, or -1 for none. @param output True for an output pin.
+ * @return True for -1 or a free pin distinct from CAN TX/RX and the silent pin. */
+constexpr bool stopLinePin(int gpio, bool output) noexcept {
+    return gpio == -1 ||
+           ((output ? sdkOutput(gpio) : sdkGpio(gpio)) && freePin(gpio) &&
+            gpio != MOTORCONTROLCAN_CAN_TX_PIN && gpio != MOTORCONTROLCAN_CAN_RX_PIN &&
+            gpio != MOTORCONTROLCAN_CAN_SILENT_PIN);
+}
+} // namespace board
+} // namespace MotorControlCANExample
+static_assert(::MotorControlCANExample::board::stopLinePin(MOTORCONTROLCAN_STOP_RUN_PIN, true) &&
+                  ::MotorControlCANExample::board::stopLinePin(MOTORCONTROLCAN_STOP_PULSE_PIN, true) &&
+                  ::MotorControlCANExample::board::stopLinePin(MOTORCONTROLCAN_STOP_PERMIT_PIN, false),
+              "Stop line pins must be free SDK GPIOs distinct from the CAN and silent pins");
+static_assert((MOTORCONTROLCAN_STOP_RUN_PIN == -1 ||
+               (MOTORCONTROLCAN_STOP_RUN_PIN != MOTORCONTROLCAN_STOP_PULSE_PIN &&
+                MOTORCONTROLCAN_STOP_RUN_PIN != MOTORCONTROLCAN_STOP_PERMIT_PIN)) &&
+                  (MOTORCONTROLCAN_STOP_PULSE_PIN == -1 ||
+                   MOTORCONTROLCAN_STOP_PULSE_PIN != MOTORCONTROLCAN_STOP_PERMIT_PIN),
+              "Stop line run, pulse and permit pins must differ");
+static_assert(MOTORCONTROLCAN_STOP_RUN_PIN == -1
+                  ? MOTORCONTROLCAN_STOP_RUN_LEVEL == -1 && MOTORCONTROLCAN_STOP_PULSE_PIN == -1 &&
+                        MOTORCONTROLCAN_STOP_PERMIT_PIN == -1 && MOTORCONTROLCAN_STOP_TRIP_GAP_US == 0
+                  : MOTORCONTROLCAN_STOP_RUN_LEVEL == 0 || MOTORCONTROLCAN_STOP_RUN_LEVEL == 1,
+              "A stop line needs its run pin and run level 0 or 1; no run pin needs no other stop pin");
+static_assert(MOTORCONTROLCAN_STOP_PULSE_PIN == -1
+                  ? MOTORCONTROLCAN_STOP_PULSE_HALF_US == 0
+                  : MOTORCONTROLCAN_STOP_PULSE_HALF_US > 0 &&
+                        MOTORCONTROLCAN_STOP_TRIP_GAP_US > MOTORCONTROLCAN_STOP_PULSE_HALF_US,
+              "A watchdog pulse needs a half period and a longer trip gap");
+static_assert(MOTORCONTROLCAN_STOP_PERMIT_PIN == -1
+                  ? MOTORCONTROLCAN_STOP_PERMIT_LEVEL == -1
+                  : MOTORCONTROLCAN_STOP_PERMIT_LEVEL == 0 || MOTORCONTROLCAN_STOP_PERMIT_LEVEL == 1,
+              "A permit readback needs its level 0 or 1, and no readback needs none");
 #endif
 
 namespace MotorControlCANExample {
@@ -124,6 +189,13 @@ inline FirmwareConfig firmwareBoardConfig() noexcept {
     config.transceiver.silentLevel = MOTORCONTROLCAN_CAN_SILENT_LEVEL == 1   ? SilentLevel::HIGH
                                      : MOTORCONTROLCAN_CAN_SILENT_LEVEL == 0 ? SilentLevel::LOW
                                                                              : SilentLevel::NONE;
+    config.stopLine.runPin = MOTORCONTROLCAN_STOP_RUN_PIN;
+    config.stopLine.runLevel = MOTORCONTROLCAN_STOP_RUN_LEVEL;
+    config.stopLine.pulsePin = MOTORCONTROLCAN_STOP_PULSE_PIN;
+    config.stopLine.permitPin = MOTORCONTROLCAN_STOP_PERMIT_PIN;
+    config.stopLine.permitLevel = MOTORCONTROLCAN_STOP_PERMIT_LEVEL;
+    config.stopLine.pulseHalfPeriodUs = MOTORCONTROLCAN_STOP_PULSE_HALF_US;
+    config.stopLine.tripGapUs = MOTORCONTROLCAN_STOP_TRIP_GAP_US;
 #endif
     return config;
 }

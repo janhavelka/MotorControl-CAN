@@ -543,6 +543,11 @@ target_link_libraries(io_settings_test PRIVATE MotorControlCAN::CanopenNode)
 strict_test(io_settings_test)
 add_test(NAME io_settings COMMAND io_settings_test)
 set_tests_properties(io_settings io_settings_preview PROPERTIES TIMEOUT 10)
+add_executable(stop_input_test stop_input_test.cpp)
+target_link_libraries(stop_input_test PRIVATE MotorControlCAN::CanopenNode)
+strict_test(stop_input_test)
+add_test(NAME stop_input COMMAND stop_input_test)
+
 add_executable(settings_write_test settings_write_test.cpp)
 target_link_libraries(settings_write_test PRIVATE MotorControlCAN::CanopenNode)
 strict_test(settings_write_test)
@@ -824,6 +829,11 @@ set_tests_properties(probe_records PROPERTIES TIMEOUT 30)
 set_tests_properties(probe_motion_actions PROPERTIES TIMEOUT 30)
 
 # Multi-axis application ownership and startup storage placement.
+add_executable(stop_line_test stop_line_test.cpp)
+target_link_libraries(stop_line_test PRIVATE MotorControlCANProbeApp)
+strict_test(stop_line_test)
+add_test(NAME stop_line COMMAND stop_line_test)
+
 add_executable(group_stop_test group_stop_test.cpp)
 target_link_libraries(group_stop_test PRIVATE MotorControlCANProbeApp)
 strict_test(group_stop_test)

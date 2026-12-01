@@ -48,6 +48,7 @@ enum Command {
     ENABLE,
     STOP,
     ENABLE_FAULT,
+    STOPLINE,
     MOTOR_RELEASE,
     SUBDIVISION,
     DRIVER,
@@ -205,6 +206,12 @@ const ConsoleCommand commands[] = {
     {"enable-fault", "enable-fault AXIS_ID status|ack", "ProbeMotion::enableFaultHold",
      "explicit attached axis", E::HOST_CONFIGURATION, C::REPLY,
      "Inspect or acknowledge the axis enable-fault hold without any drive traffic.", nullptr, 72},
+    {"stopline", "stopline status|stop|release", "StopLine::status/stop/release",
+     "application-fitted wired stop line; release needs a healthy service and the pulse running",
+     E::DEVICE_ACTION, C::REPLY,
+     "Inspect, drop or explicitly raise the wired stop line. Release never enables, clears a fault or "
+     "moves; a line trip starts a fast group stop. Not safety-rated.",
+     nullptr, 62},
     {"motor-release", "motor-release AXIS_ID", "ProbeMotion::requestRelease/prepareRelease",
      "named fresh report; the measured release table", E::DEVICE_ACTION, C::ASYNCHRONOUS,
      "Free the shaft with the table's one word; not a stop, no standstill claim. release ID frees a result.",
@@ -219,10 +226,12 @@ const ConsoleCommand commands[] = {
      "prepareDriverRead/ProbeSettings::requestDriver/requestSoftLimits",
      "external fresh prerequisites; Q20 ordinary reads", E::DEVICE_SETTING, C::ASYNCHRONOUS,
      "Typed native groups; writes require an attached reviewed settings session.", nullptr, 41},
-    {"io", "io read inputs|outputs|filters|command | io set POLARITY F0 F1 F2 F3 F4 F5 F6",
-     "prepareDriverRead/ProbeSettings::requestIo",
+    {"io", "io read inputs|outputs|filters|command | io set POLARITY F0 F1 F2 F3 F4 F5 F6 | "
+           "io stop-input DI 5|6 0|1",
+     "prepareDriverRead/ProbeSettings::requestIo/requestStopInput",
      "full DI candidate; external fresh prerequisites; DO actions gated", E::DEVICE_SETTING,
-     C::ASYNCHRONOUS, "Read raw groups or explicitly assign all DI functions/polarity.", nullptr,
+     C::ASYNCHRONOUS, "Read raw groups, explicitly assign all DI functions/polarity, or assign one "
+                      "stop input (5 stop, 6 emergency) keeping the other terminals; volatile.", nullptr,
      41},
     {"control", "control read | control set 0|1|2",
      "prepareControlRead/ProbeSettings::requestControl",
@@ -1510,6 +1519,7 @@ void ProbeConsole::service(uint64_t now) noexcept {
         sync_->service(now);
     if (groupStop_)
         groupStop_->service(now);
+    serviceStopLine(now);
     poll(now);
     reportEnableFaults();
     diagnostic(now);
@@ -1569,7 +1579,9 @@ void ProbeConsole::dispatch(const ConsoleLine& line, uint64_t now) noexcept {
         return;
     }
     const bool stop = equal(name, "stop");
-    if (!stop &&
+    // A line drop, like a stop, is never refused for reply pressure; only its reply can be lost.
+    const bool lineStop = equal(name, "stopline") && line.count == 2 && equal(line.token(1), "stop");
+    if (!stop && !lineStop &&
         (control ? controlCount_ == CONTROL_REPLIES : ordinaryCount_ == ORDINARY_REPLIES)) {
         increment(stats_.outputDropped);
         return;
@@ -1608,6 +1620,10 @@ void ProbeConsole::dispatch(const ConsoleLine& line, uint64_t now) noexcept {
     }
     if (equal(name, "record")) {
         dispatchRecord(line, now);
+        return;
+    }
+    if (equal(name, "stopline")) {
+        dispatchStopLine(line, now);
         return;
     }
     if (index > MEMORY) {
@@ -3137,6 +3153,40 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             *op = Operation();
             op->automatic = true;
             op->readOperation = app_.readContext().operation;
+            admit(*op);
+        } else if (equal(name, "io") && equal(line.token(1), "stop-input")) {
+            // Prompt 62: one terminal to stop (5) or emergency stop (6), the others kept from the fresh
+            // input-configuration read; the same volatile write and readback as `io set`.
+            uint32_t values[3] = {};
+            if (count != 5 || !unsignedDecimal(line.token(2), values[0]) ||
+                !unsignedDecimal(line.token(3), values[1]) || !unsignedDecimal(line.token(4), values[2]) ||
+                values[0] >= L::STOP_INPUT_TERMINALS || (values[1] != 5 && values[1] != 6) || values[2] > 1) {
+                reject("stop_input_di_0_6_function_5_or_6_polarity_0_or_1_required");
+                return;
+            }
+            Operation* op = available();
+            if (!op) {
+                reject("retained_results_full");
+                return;
+            }
+            if (!settings_ || !app_.selected() ||
+                !sameReadTarget(*app_.selected(), settings_->target()) ||
+                now > uint64_t(INT64_MAX) - 1000000) {
+                reject("Q20_external_fresh_prerequisites_and_handoff_guard_required");
+                return;
+            }
+            L::StopInput request;
+            request.input = uint8_t(values[0]);
+            request.function = static_cast<L::InputFunction>(values[1]);
+            request.inverted = values[2] == 1;
+            const M::Status status = settings_->requestStopInput(request, now, now + 1000000);
+            if (!status) {
+                rejectStatus(status);
+                return;
+            }
+            *op = Operation();
+            op->settings = true;
+            op->nativeOperation = settings_->context().operation;
             admit(*op);
         } else {
             uint32_t values[8] = {};

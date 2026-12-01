@@ -401,6 +401,17 @@ they do not qualify a physical group stop. [The multi-axis guide](multi_axis.md)
 keeps M09 shared-RPDO and Q28 synchronous-start gates visible. No installed
 profile or common motion API is added merely to represent a group.
 
+## Prompt 62 wired stop line
+
+| Feature | Implementation and host checks | Device evidence |
+| --- | --- | --- |
+| One DI stop input (function 5 or 6, polarity bit) | `prepareStopInput`, `getStopInputs`, `getStopInputLevels` (`StopInput.h`), through the ordinary `prepareIoSettings`; console `io stop-input`; `stop_input_test`, `settings_write_test`, `probe_settings_app_test` | None: writes of codes 4 to 6 wait for the owner (COMMON); the polarity rule rests on one DI3 reading |
+| Stop input capability fact | `Capabilities::stopInput`, `Capability::STOP_INPUT`; `stop_input_test` | Not a device fact: the application sets it from a readback |
+| Example `StopLine` and its ESP GPIO hooks | `StopLine`, `EspStopLine`, board macros and Kconfig, shared firmware startup and service; console `stopline`; `stop_line_test`, `multi_axis_console_test`, firmware builds | None: wiring, watchdog chip and drive reaction wait for the owner (deferred table) |
+| Line first in a group stop, line-trip group | `GroupStop::attachLine/dropLine`, `GroupStopCause`, console trip service; `group_stop_test`, `multi_axis_console_test` | None |
+
+Every row is host-tested only; the reaction to function 5 or 6 stays backlog M15.
+
 ## Prompt 55 communication self-repair primitives
 
 | Feature | Implementation and host checks | Device evidence |

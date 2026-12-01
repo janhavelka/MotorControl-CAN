@@ -237,6 +237,21 @@ class ProbeConsole {
         groupStop_ = &group;
         return true;
     }
+    /** Borrow the application's wired stop line for `stopline` and line-trip group stops (prompt 62).
+     * The application services the line; the console only reads its status, stops or releases it on
+     * command, and starts a fast group stop (GroupStopCause::LINE_TRIP) over every attached axis when
+     * the line's trip count grows. While the group slot holds an earlier group (until its `release`)
+     * the trip stays pending, reported once by a `stop_line_trip` record, and starts when the slot
+     * frees; a refusal by GroupStop itself is reported and not retried. No I/O here. @param line Stationary; outlives this console.
+     * @return False unchanged for a replacement attachment. */
+    bool attachStopLine(StopLine& line) noexcept {
+        if (stopLine_ && stopLine_ != &line)
+            return false;
+        if (!stopLine_)
+            stopLineTrips_ = line.status().trips;
+        stopLine_ = &line;
+        return true;
+    }
     /** Borrow a finite SYNC helper; no arm, producer grant or traffic is created.
      * @param sync Stationary same-owner helper, outlives this console.
      * @return False unchanged for replacement attachment or a different owner graph. */
@@ -373,6 +388,11 @@ class ProbeConsole {
     void* faultContext_ = nullptr;
     ProbeSync* sync_ = nullptr;
     GroupStop* groupStop_ = nullptr;
+    StopLine* stopLine_ = nullptr;
+    uint32_t stopLineTrips_ = 0;  // Trip count already answered with a group stop.
+    bool stopLineJson_ = true;    // Output form of line-trip records: the last `stopline` command's.
+    bool stopLinePending_ = false;  // A trip waits for the group slot.
+    bool stopLineReported_ = false; // Its waiting record was emitted.
     ProbeMotion* groupMembers_[MOTION_CAPACITY] = {};
     bool groupMemberPrinted_[MOTION_CAPACITY] = {};
     Record groupReply_;
@@ -442,6 +462,11 @@ class ProbeConsole {
     bool motionValues(Operation& operation) noexcept;
     bool motionTerminal(Operation& operation) noexcept;
     void dispatchGroupStop(const ConsoleLine& line, uint64_t now) noexcept;
+    MotorControlCAN::Status startGroupStop(bool json, uint32_t request,
+                                           MotorControlCAN::LICHUAN_C::StopKind kind,
+                                           GroupStopCause cause, uint64_t now) noexcept;
+    void dispatchStopLine(const ConsoleLine& line, uint64_t now) noexcept;
+    void serviceStopLine(uint64_t now) noexcept;
     bool groupStopTerminal(Operation& operation) noexcept;
     bool enqueueGroupStop(const char* text, uint32_t request, uint32_t terminal = 0) noexcept;
     unsigned motionSlot(const ProbeMotion* motion) const noexcept;

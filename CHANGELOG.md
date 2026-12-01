@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Wired stop line (prompt 62)
+
+- Added `LICHUAN_C::prepareStopInput`, `getStopInputs` and `getStopInputLevels` (`StopInput.h`): assign one DI to
+  stop (5) or emergency stop (6) with its polarity bit while keeping the other terminals, through the ordinary
+  volatile DI write and readback, and read the assignment and its `2101` level. Added `Capabilities::stopInput` and
+  `Capability::STOP_INPUT`. The drive's reaction to either function is still unmeasured.
+- **Changed (examples):** `StopLine` replaces `WiredStopOutput`: boot in STOP, a watchdog pulse toggled only on a
+  healthy service with a known RUN level, STOP latched on an old last edge or service gap, unhealthy report,
+  readback, pulse failure or time earlier than any previous call, RUN only on an explicit release after two edges,
+  UNKNOWN after a failed write (no pulse until a stop write succeeds). The shared firmware drives it from new board macros and
+  Kconfig options through `EspStopLine`. `GroupStop::request` writes an attached line to stop before it validates the
+  members; its result records the line write and the cause. Console: `stopline status|stop|release`,
+  `io stop-input DI 5|6 0|1`, and a line trip starts a fast group stop, waiting while an earlier group holds the
+  slot. Host-tested only; the trials wait for the wiring.
+
 ### CL86-C enable-fault guards
 
 - Move and finite velocity admission check the measured subdivision against a 2.5 MHz project margin.

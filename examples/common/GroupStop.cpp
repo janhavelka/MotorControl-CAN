@@ -32,7 +32,9 @@ const GroupStopMember* GroupStop::member(std::size_t index) const noexcept {
     return index < count_ ? &rows_[index] : nullptr;
 }
 M::Status GroupStop::request(ProbeMotion* const* members, std::size_t count, L::StopKind kind,
-                             uint64_t now) noexcept {
+                             uint64_t now, GroupStopCause cause) noexcept {
+    // The line drops first and unconditionally: no refusal below may delay it.
+    const M::Status line = line_ ? line_->stop(StopLineCause::GROUP_STOP, now) : M::Ok();
     if (result_.id || !rows_ || !members || !count || count > capacity_ ||
         kind > L::StopKind::QUICK_STOP || nextId_ == UINT32_MAX || now < lastUs_ ||
         now < owner_.lastTimeUs())
@@ -51,6 +53,14 @@ M::Status GroupStop::request(ProbeMotion* const* members, std::size_t count, L::
     result_.kind = kind;
     result_.state = M::ActionState::ACTIVE;
     result_.uncertain = true;
+    result_.cause = cause;
+    if (line_) {
+        result_.lineAttached = true;
+        result_.line = line;
+        result_.lineState = line_->status().state;
+        result_.lineCause = line_->status().cause;
+        result_.lineUs = now;
+    }
     lastUs_ = now;
     for (std::size_t i = 0; i < count_; ++i) {
         GroupStopMember& row = rows_[i];

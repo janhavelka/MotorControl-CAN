@@ -11,6 +11,10 @@ Status requireCapability(const Capabilities& facts, Capability requested) noexce
     case Capability::VELOCITY: available = facts.velocity; break;
     case Capability::TORQUE: available = facts.torque; break;
     case Capability::HOLDING_BRAKE: available = facts.holdingBrake; break;
+    case Capability::STOP_INPUT:
+        return facts.stopInput ? Ok()
+                               : Status(Err::UNSUPPORTED, int32_t(CapabilityError::UNAVAILABLE),
+                                        "no configured stop input");
     default:
         return Status(Err::INVALID_CONFIG, int32_t(CapabilityError::ARGUMENT), "invalid capability selection");
     }

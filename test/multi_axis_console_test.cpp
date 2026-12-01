@@ -266,7 +266,84 @@ void ambiguousSelectionNeverChoosesFirstAxis() {
     CHECK(wordsFrom(r, before, 0x000b, 2) == 1);
 }
 }
+// Prompt 62: `stopline` and a line trip. The console reads, drops or releases the line; a trip
+// the application did not ask for starts one fast group stop over every attached axis.
+struct FakeLine {
+    bool run = false;
+    static M::Status write(void* p, bool level) {
+        static_cast<FakeLine*>(p)->run = level;
+        return M::Ok();
+    }
+};
+void stopLineCommandsAndTrip() {
+    ConsoleRig r;
+    contains(r.command("@30 stopline status"), "\"error\":\"stop_line_not_fitted\"");
+    FakeLine out;
+    E::StopLinePins pins;
+    pins.context = &out;
+    pins.writeRun = FakeLine::write;
+    E::StopLineConfig timing; // No pulse or gap: this rig's moves span many unserviced turns.
+    E::StopLine line(pins, timing);
+    E::StopLine other(pins, timing);
+    CHECK(r.console.attachStopLine(line) && !r.console.attachStopLine(other));
+    CHECK(r.group.attachLine(line));
+    CHECK(line.begin(r.now));
+    contains(r.command("@31 stopline"), "\"error\":\"stopline_status_stop_or_release_required\"");
+    contains(r.command("@32 stopline release"), "\"detail\":3"); // UNHEALTHY: never serviced.
+    CHECK(!out.run);
+    CHECK(line.service(r.now, true));
+    const std::string released = r.command("@33 stopline release");
+    contains(released, "\"ok\":true");
+    contains(released, "\"state\":\"released\"");
+    CHECK(out.run);
+    contains(r.command("@34 stopline stop"), "\"state\":\"stopped\",\"cause\":\"request\"");
+    CHECK(!out.run && !r.group.result().id); // An explicit line stop starts no group.
+    CHECK(line.service(r.now, true));
+    const unsigned beforeRelease = r.wire.sentCount;
+    contains(r.command("@35 stopline release"), "\"ok\":true");
+    r.turns(10);
+    CHECK(r.wire.sentCount == beforeRelease); // Releasing sends nothing: no enable, clear or motion.
+    // Both axes move; axis one has stop prerequisites, axis two deliberately not.
+    r.startBoth();
+    CHECK(r.motionOne.setStopPrerequisites(r.one.a.moveObservation(), r.policy()));
+    CHECK(out.run && line.service(r.now, true));
+    const unsigned start = r.wire.sentCount;
+    CHECK(line.service(r.now, false)); // The application reports itself unhealthy: a trip.
+    CHECK(!out.run && line.status().trips == 1);
+    r.turns(50);
+    CHECK(r.group.memberCount() == 2 && r.group.result().cause == E::GroupStopCause::LINE_TRIP);
+    CHECK(r.group.member(0)->accepted && !r.group.member(1)->accepted);
+    CHECK(wordsFrom(r, start, 0x000b, 1) == 1); // Fast stop on axis one only.
+    contains(r.bytes.output, "\"cause\":\"line-trip\",\"line\":\"stopped\",\"line_cause\":\"unhealthy\"");
+    // The trip is answered once: health returning neither releases nor stops again.
+    CHECK(line.service(r.now, true));
+    r.turns(20);
+    CHECK(!out.run && line.status().state == E::StopLineState::STOPPED);
+    CHECK(wordsFrom(r, start, 0x000b, 1) == 1);
+    // A second trip while the first group still holds the slot waits, reported once, sends nothing.
+    // End axis two's unrelated synthetic curve so the finite wire capture stays bounded.
+    r.two.drive.remaining = 0;
+    const size_t idAt = r.bytes.output.rfind("\"operation_id\":", r.bytes.output.find("\"cause\":\"line-trip\""));
+    CHECK(idAt != std::string::npos);
+    const unsigned long groupId = std::strtoul(r.bytes.output.c_str() + idAt + 15, nullptr, 10);
+    const auto firstGroup = r.group.result().id;
+    contains(r.command("@36 stopline release"), "\"ok\":true");
+    CHECK(line.service(r.now, false) && line.status().trips == 2 && !out.run);
+    r.turns(400);
+    contains(r.bytes.output, "\"type\":\"stop_line_trip\"");
+    contains(r.bytes.output, "\"group_stop\":\"group_stop_storage_unavailable\",\"pending\":true");
+    CHECK(r.bytes.output.find("stop_line_trip") == r.bytes.output.rfind("stop_line_trip"));
+    CHECK(wordsFrom(r, start, 0x000b, 1) == 1);
+    // Releasing the first group lets the pending trip start its own group stop.
+    char release[32];
+    std::snprintf(release, sizeof release, "@37 release %lu", groupId);
+    contains(r.command(release), "\"ok\":true");
+    r.turns(50);
+    CHECK(r.group.result().cause == E::GroupStopCause::LINE_TRIP && r.group.result().id != firstGroup);
+    CHECK(r.group.memberCount() == 2);
+}
 int main() {
+    stopLineCommandsAndTrip();
     independentStopAndSelection();
     groupHasIndependentOutputAndResults();
     changeAndCancelFollowCapturedAxis();

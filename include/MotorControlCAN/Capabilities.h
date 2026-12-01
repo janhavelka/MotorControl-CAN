@@ -31,6 +31,11 @@ struct Capabilities {
     bool velocity = false; ///< Velocity intent available under this configuration.
     bool torque = false; ///< Torque capability, not inferred from current settings.
     bool holdingBrake = false; ///< Mechanical holding brake, distinct from electrical braking modes.
+    /** A drive input is assigned the stop or emergency-stop function, set by the application from a current
+     * readback (Lichuan C: LICHUAN_C::getStopInputs) and withdrawn at boot-up, rebinding or any configuration
+     * change. Independent of motor kind. It is an assignment fact: not wiring, not an effective stop and
+     * not safety-rated. */
+    bool stopInput = false;
     bool calibrationRequired = false; ///< This intent requires caller-qualified calibration.
     bool calibrationQualified = false; ///< Required calibration evidence supplied by the caller.
 };
@@ -39,7 +44,8 @@ enum class Capability : uint8_t {
     POSITION,      ///< Position intent.
     VELOCITY,      ///< Velocity intent.
     TORQUE,        ///< Torque intent.
-    HOLDING_BRAKE  ///< Mechanical holding-brake capability.
+    HOLDING_BRAKE, ///< Mechanical holding-brake capability.
+    STOP_INPUT     ///< Configured drive stop input; calibration does not apply.
 };
 /** Local capability-check details, never a native error or application health. */
 enum class CapabilityError : int32_t {

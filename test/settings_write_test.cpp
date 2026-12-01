@@ -3,6 +3,7 @@
 #include "SdoClient.h"
 #include <MotorControlCAN/Axis.h>
 #include <MotorControlCAN/profiles/lichuan_c/Settings.h>
+#include <MotorControlCAN/profiles/lichuan_c/StopInput.h>
 #include <MotorControlCAN/profiles/lichuan_c/Tuning.h>
 #include <cstdio>
 #include <cstdlib>
@@ -152,12 +153,13 @@ struct Owner {
         work.queueTimeoutUs = work.responseTimeoutUs = 100;
         return exchange(work, 0);
     }
-    L::ReadContext state(uint32_t monitor = 0, uint32_t statusword = 7, uint32_t mode = 1) {
+    L::ReadContext state(uint32_t monitor = 0, uint32_t statusword = 7, uint32_t mode = 1,
+                         uint32_t inputs = 0) {
         L::ReadContext out;
         const uint8_t mask = uint8_t((1u << unsigned(L::StateBlock::MONITORS)) |
                                      (1u << unsigned(L::StateBlock::STATUS)));
         CHECK(L::prepareState(out, reservation.target, 32, now, 5000, options(), mask));
-        const uint32_t words[] = {monitor, 0, 0, statusword, mode};
+        const uint32_t words[] = {monitor, inputs, 0, statusword, mode};
         for (unsigned i = 0; i < 5; ++i) {
             L::PreparedRead work;
             CHECK(L::nextRead(out, now, work) && work.ready);
@@ -1357,7 +1359,82 @@ void moveParameterRetirement() {
     }
 }
 
+// Prompt 62: the stop-input candidate travels the ordinary DI path, writing only its two fields in
+// ascending subindex order (polarity before function) and keeping every other terminal and bit.
+void stopInputThroughSettings() {
+    Fixture f(true); // oldIo: polarity 0xa500, DI0..DI6 = 0, 1, 2, 3, 4, 5, 6.
+    L::IoObservation prior;
+    CHECK(L::getIo(f.prior, f.owner.currentTarget(), f.owner.now, 100, prior));
+    L::StopInput request;
+    request.input = 0;
+    request.function = L::InputFunction::EMERGENCY_STOP;
+    request.inverted = true;
+    L::IoSettings candidate;
+    CHECK(L::prepareStopInput(prior, request, candidate));
+    L::DriverSettingsContext c;
+    CHECK(L::prepareIoSettings(c, f.owner.live(), f.owner.currentTarget(), f.prior, f.state,
+                               candidate, 41, f.owner.now, 1000, options(), 100));
+    CHECK(c.changed == 0x6); // 2400:01 and 2400:02 only.
+    CHECK(c.requested[1] == 0xa501 && c.requested[2] == 6);
+    for (unsigned i = 1; i < 7; ++i)
+        CHECK(c.requested[i + 2] == i);
+    write(f, c, 1);
+    write(f, c, 2);
+    readback(f, c);
+    CHECK(c.state == L::SettingsState::SUCCEEDED && !c.uncertain);
+    L::IoObservation after;
+    CHECK(L::getIo(c, f.owner.live(), f.owner.currentTarget(), f.owner.now, 100, after));
+    L::StopInputAssignment assignment;
+    CHECK(L::getStopInputs(after, assignment));
+    CHECK(assignment.emergencyInputs == 0x41 && assignment.stopInputs == 0x20 &&
+          assignment.invertedInputs == 0x01 && !assignment.unknownInputs);
+    CHECK(assignment.target.channel.binding.configurationGeneration == 8);
+    // The state read before the write names the old configuration epoch: no join across it.
+    L::StateInterpretation old;
+    CHECK(L::getStateInterpretation(f.state, f.owner.reservation.target, f.owner.now, 100,
+                                    L::StatusLayout::UNSPECIFIED, old));
+    L::StopInputLevels levels;
+    const Saved<L::StopInputLevels> untouched(levels);
+    CHECK(!L::getStopInputLevels(assignment, old, f.owner.now, 100, levels));
+    untouched.unchanged(levels);
+
+    // A terminal holding the origin is never reassigned silently; nothing is prepared.
+    request.input = 1;
+    const Saved<L::IoSettings> held(candidate);
+    CHECK(!L::prepareStopInput(prior, request, candidate));
+    held.unchanged(candidate);
+}
+// Levels join the assignment and 2101 on one epoch; 2101 stays raw, bits beyond the assignment
+// included, and only assigned effective bits count as a reported stop input.
+void stopInputLevels() {
+    Fixture f(true);
+    f.state = f.owner.state(0, 7, 1, 0x00a1); // 2101: bits 0, 5 and 7.
+    L::IoObservation prior;
+    CHECK(L::getIo(f.prior, f.owner.currentTarget(), f.owner.now, 100, prior));
+    L::StopInputAssignment assignment;
+    CHECK(L::getStopInputs(prior, assignment));
+    CHECK(assignment.stopInputs == 0x20 && assignment.emergencyInputs == 0x40);
+    L::StateInterpretation state;
+    CHECK(L::getStateInterpretation(f.state, f.owner.currentTarget(), f.owner.now, 100,
+                                    L::StatusLayout::UNSPECIFIED, state));
+    L::StopInputLevels levels;
+    CHECK(L::getStopInputLevels(assignment, state, f.owner.now, 100, levels));
+    CHECK(levels.assigned == 0x60 && levels.emergencyInputs == 0x40 && levels.effective == 0x20 &&
+          levels.logicalInputs == 0x00a1);
+    const Saved<L::StopInputLevels> kept(levels);
+    CHECK(!L::getStopInputLevels(assignment, state, levels.earliestUs + 101, 100, levels));
+    CHECK(!L::getStopInputLevels(assignment, state, f.owner.now, 0, levels));
+    if (levels.latestUs)
+        CHECK(!L::getStopInputLevels(assignment, state, levels.latestUs - 1, 100, levels));
+    L::StopInputAssignment rebooted = assignment;
+    ++rebooted.target.nodeGeneration;
+    CHECK(!L::getStopInputLevels(rebooted, state, f.owner.now, 100, levels));
+    kept.unchanged(levels);
+}
+
 int main() {
+    stopInputThroughSettings();
+    stopInputLevels();
     moveParameterRetirement();
     preparation();
     successfulTransactions();

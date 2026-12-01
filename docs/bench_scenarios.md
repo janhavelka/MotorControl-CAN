@@ -141,3 +141,28 @@ terminal does not establish physical standstill, electrical timing or restoratio
 If artifact closure fails, invalidating an independently writable report ZIP does
 not depend on repairing the failed summary file. The original failure and streamed
 evidence remain retained; a storage error never becomes a passing campaign.
+
+## Prompt 62 stop-line trials (deferred)
+
+These trials wait for the owner's optocoupler wiring and the end of the owner absence
+(the [deferred table](prompts/README.md#deferred-to-owner-return)); during the absence
+`io stop-input` is not sent to a drive. They are console sequences on the ordinary
+paths, not a scripted route, and each needs the actual board, line pins, drive, motor,
+firmware and wiring recorded first. Per drive and per function 5 and 6:
+
+1. `io read inputs`, then `io stop-input DI 5|6 1` on the wired terminal (volatile; a
+   power cycle restores the stored assignment) and `io read inputs` again.
+2. `stopline status` until the pulse has run two edges, then `stopline release`;
+   `read state` shows whether the input level in `2101` and the drive state changed.
+3. A slow `velocity ... configured normal` run, then `stopline stop`. Record the time
+   from the line change to standstill from the drive's reports (`monitor`), the final
+   CiA402 state, any alarm or EMCY, and what running again needs.
+4. The same during a `move relative ...`.
+5. Stop the watchdog pulse (the application reports unhealthy or stalls its owner task)
+   and observe the drop in `stopline status` (`trips`, `cause`) and in the drive.
+6. Disconnect the line while released to prove the fail-safe polarity.
+
+No step clears a fault, enables or restarts motion on release; the operator issues
+those explicitly. The [I/O guide](io_settings.md#stop-input-prompt-62) holds the
+polarity rule and the [firmware guide](firmware_examples.md#wired-stop-line-prompt-62)
+the wiring.

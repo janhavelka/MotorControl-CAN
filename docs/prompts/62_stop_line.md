@@ -59,7 +59,8 @@ uncertainty or verification rules. Reopen EN86/ZH86 p8 and OP86 p7 for the DI fu
 3. Group-stop integration (prompt 53): when the application enables it, the group stop drops the line first, still
    sends every per-axis stop and settles each axis from its own observation; the line state is part of the group
    result. Losing the line during motion is reported per axis like any other stop cause.
-4. Console and bench: `stopline status|stop|release`, an explicit volatile `io stop-input ID DI FUNCTION POLARITY`, and
+4. Console and bench: `stopline status|stop|release`, an explicit volatile `io stop-input DI FUNCTION POLARITY` on
+   the selected axis (corrected 2026-12-01 from `ID DI ...`, [report](../reports/prompt_62.md) decision 5), and
    bench routes for the trials below.
 5. Trials, run only when the user has wired the optocoupler (a physical action by the user), per drive and per
    function 5 and 6: drop the line during a slow velocity run and during a move; record the time from the line change

@@ -54,6 +54,15 @@ flash layout, target board, transceiver and bus prerequisites separately. Local
 controller setup issues no device command. Explicit public C++ requests require
 established profile/binding/session evidence; Q20 is not bypassed.
 
+A [wired stop line](../../docs/firmware_examples.md#wired-stop-line-prompt-62) is
+optional and has no default pin. `CONFIG_MOTORCONTROLCAN_STOP_RUN_PIN` with its
+`STOP_RUN_LEVEL` (the electrical level that energizes the line) fits it;
+`STOP_PULSE_PIN` with `STOP_PULSE_HALF_US` and `STOP_TRIP_GAP_US` adds the watchdog
+pulse, and `STOP_PERMIT_PIN` with `STOP_PERMIT_LEVEL` the permit readback. Keep
+`STOP_TRIP_GAP_US` within the watchdog chip's minimum timeout and above the half period
+plus the longest normal owner turn.
+Without a run pin the image has no line and `stopline` replies `stop_line_not_fitted`.
+
 The OPTAK_FGI_2025 S2 board configuration is
 [`sdkconfig.optak_s2`](sdkconfig.optak_s2): TX17, RX16, TJA1051 silent input
 GPIO18 at level 1, 1 Mbit/s, RX depth 16. A configured image boots `INACTIVE`:
