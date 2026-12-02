@@ -73,7 +73,7 @@ struct JobStatus {
     JobReason reason = JobReason::NONE; ///< First interruption.
     uint32_t runId = 0; ///< Never reused within this job.
     uint32_t stepIndex = 0; ///< Zero-based step, or count at table end.
-    uint8_t startedAxes = 0; ///< Bit for each lane whose motion was admitted.
+    uint8_t startedAxes = 0; ///< Bit for each lane the job moved or whose pending motion may have started.
     uint8_t stopAttempted = 0; ///< Abort stops requested or adopted.
     uint8_t stopConfirmed = 0; ///< Abort stops with checked standstill.
     uint8_t stopUnconfirmed = 0; ///< Refused or unconfirmed abort stops.
@@ -121,6 +121,7 @@ class HeadlessJob {
     struct Pending {
         CanIdentity id;
         uint32_t step = 0;
+        bool laneWasStarted = false; // Earlier job motion still determines abort scope after a later refusal.
     };
     CanRuntimeDetail::IngressState& runtime_;
     const JobStep* steps_ = nullptr;

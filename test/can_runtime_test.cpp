@@ -499,6 +499,47 @@ void deferredEffectStillHonorsStopAndIdentity() {
     CHECK(!retired.uncertain && retired.execution == M::ActionExecution::NOT_TRANSMITTED && !retired.nativeOperation);
     CHECK(!E::canRuntimeMayDispatch(r.state, motion, r.now, refusal) && refusal.outcome == E::CanOutcome::REFUSED);
 }
+void withdrawalProvesNoNativeDispatch(bool external) {
+    Rig r(external);
+    auto move = r.command(1, 0, E::CanCommandKind::MOVE_ABSOLUTE);
+    const auto queued = r.submit(move);
+    E::CanIdentity wrong = queued;
+    ++wrong.token;
+    CHECK(!E::canRuntimeWithdrawBeforeDispatch(r.state, wrong));
+    CHECK(E::canRuntimeCancel(r.state, queued));
+    CHECK(E::canRuntimeWithdrawBeforeDispatch(r.state, queued)); // Exact receipt stays conclusive.
+    CHECK(E::canRuntimeStats(r.state).command.depth == 1);
+    r.step();
+    CHECK(r.started.empty() && r.queue.empty() && !E::canRuntimeStats(r.state).command.depth);
+    CHECK(!E::canRuntimeWithdrawBeforeDispatch(r.state, queued));
+    const auto terminal = r.take(queued, E::CanOutcome::CANCELLED);
+    CHECK(!terminal.uncertain && terminal.execution == M::ActionExecution::NOT_TRANSMITTED);
+
+    deferConsoleLine(r);
+    const auto deferred = r.submit(r.command(2, 0, E::CanCommandKind::CONSOLE_LINE));
+    r.step();
+    CHECK(E::canRuntimeWithdrawBeforeDispatch(r.state, deferred));
+    CHECK(E::canRuntimeWithdrawBeforeDispatch(r.state, deferred));
+    r.ready = true;
+    r.step();
+    CHECK(!r.resumptions && !r.lineEffects);
+    r.take(deferred, E::CanOutcome::CANCELLED);
+
+    r.executor.start = [](void* p, const E::CanCommand& c, uint64_t, E::CanTerminal&) {
+        auto& self = *static_cast<Rig*>(p);
+        CHECK(!E::canRuntimeWithdrawBeforeDispatch(self.state, c.id)); // Already handed to the executor.
+        return false;
+    };
+    const auto active = r.submit(move);
+    r.step();
+    CHECK(!E::canRuntimeWithdrawBeforeDispatch(r.state, active));
+    r.executor.poll = [](void*, const E::CanCommand&, uint64_t, E::CanTerminal& out) {
+        out.outcome = E::CanOutcome::SUCCEEDED;
+        return true;
+    };
+    r.step();
+    r.take(active, E::CanOutcome::SUCCEEDED);
+}
 void deferredCancellationAndDeadline() {
     for (unsigned reason = 0; reason < 3; ++reason) {
         Rig r;
@@ -688,6 +729,8 @@ int main() {
     olderStopCannotClearNewerUncertainty();
     heldStopExcludesQueuedDeviceWork();
     deferredEffectStillHonorsStopAndIdentity();
+    withdrawalProvesNoNativeDispatch(false);
+    withdrawalProvesNoNativeDispatch(true);
     deferredCancellationAndDeadline();
     deferredDispatchRotationAndSupervision();
     deferredRecoverySharesTurns();

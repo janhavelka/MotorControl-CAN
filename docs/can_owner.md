@@ -913,6 +913,12 @@ rotates by channel and preserves FIFO order on that channel. A checked standstil
 explicit acknowledgement with fresh evidence can clear a motion inhibit. Execution uncertainty
 stays in the original result.
 
+`canRuntimeWithdrawBeforeDispatch` checks the exact request identity under the ingress lock.
+Success prevents that request from starting native work. Its caller still takes the cancellation
+terminal. On abort a job withdraws its waiting commands and stops axes where its own motion began
+or may have begun. A move refused before native admission gives the job no claim on another
+producer's active motion.
+
 Each worker pass polls up to two active results, publishes one coherent status, and calls the optional
 supervisor once with the owner, per-node observations and settled results. It then dispatches one
 command. Immediate dispatch results reach the supervisor before the next dispatch. The default has

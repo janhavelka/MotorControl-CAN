@@ -8,6 +8,8 @@
   and task watchdog reporting to the ESP examples. The native runtime uses the same service function.
 - Added the one-axis common API example and caller-owned job tables for finite motion, input and
   standstill waits, dwell and operator acknowledgement. The console can load and control a two-axis job.
+- A job withdraws its undispatched moves on abort and stops axes where its own motion may have
+  started. The shared firmware observes an attached axis's EMCY during job waits.
 
 ### Configurable motion timing
 

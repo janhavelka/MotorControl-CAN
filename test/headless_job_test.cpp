@@ -16,6 +16,7 @@ struct Rig {
     bool complete[2] = {}, uncertain[2] = {}, stopFails = false;
     unsigned delayInterruptedResult = 0;
     bool interruptAtHalt = false;
+    bool refuseSecondMove = false;
     uint32_t inputs = 0;
     Rig() : job(runtime) {
         status.controllerReady = true;
@@ -52,6 +53,10 @@ struct Rig {
                 return true;
             }
             ++r.moves[c.channel];
+            if (r.refuseSecondMove && r.moves[c.channel] == 2) {
+                out.outcome = E::CanOutcome::REFUSED;
+                return true;
+            }
             return false;
         };
         executor.poll = [](void* p, const E::CanCommand& c, uint64_t, E::CanTerminal& out) {
@@ -152,6 +157,21 @@ void explicitStopWithoutPreviousJobMotion() {
     CHECK(r.job.status().stopConfirmed == 1 && r.stops[0] == 1 && !r.stops[1]);
     CHECK(E::canRuntimeStats(r.runtime).results.depth == 0);
 }
+void laterRefusalPreservesEarlierJobMotion() {
+    Rig r;
+    r.refuseSecondMove = true;
+    r.complete[0] = true;
+    E::JobStep steps[2];
+    for (auto& step : steps) {
+        step.action = E::JobAction::MOVE_TO;
+        step.speedRpm = 1;
+    }
+    CHECK(r.job.load(steps,2) && r.job.start(r.now));
+    r.pass(12);
+    const auto& result = r.job.status();
+    CHECK(result.state == E::JobState::WAITING && result.motion[0].outcome == E::CanOutcome::REFUSED);
+    CHECK(result.startedAxes == 1 && result.stopConfirmed == 1 && r.stops[0] == 1 && !r.stops[1]);
+}
 void checkedHaltBeforeInterruptedMoveTerminal() {
     Rig r;
     r.interruptAtHalt = true;
@@ -171,5 +191,6 @@ int main() {
     expiryAndInvalidInput();
     explicitStopWithoutPreviousJobMotion();
     checkedHaltBeforeInterruptedMoveTerminal();
+    laterRefusalPreservesEarlierJobMotion();
     std::puts("Headless job: waits, exact acknowledgements, fault, presence, uncertainty and stop settlement passed");
 }

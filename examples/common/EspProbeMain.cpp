@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "EspProbeMain.h"
 #include "EspCanRuntime.h"
+#include "CanRuntimeMotion.h"
 #include "EspProbePlatform.h"
 #include "EspRecordStore.h"
 #include "EspStopLine.h"
@@ -42,16 +43,8 @@ void write(FirmwareProbe& firmware, const char* message) {
 // selection, never at boot, and never freed; when it cannot be placed those commands keep refusing.
 struct SelectedDispatch {
     SelectedAxis* axis = nullptr;
-    const MotorControlCAN::CANOPEN::NodeSnapshot* node = nullptr; ///< Its node, captured on attachment.
-    uint32_t emcyBaseline = 0;                                    ///< That node's EMCY count then.
+    SelectedAxisFault fault;
 };
-// The application's maybe-fault decision for the attached axis, as the bench console's: more than one
-// EMCY since attachment, or one with a nonzero error code. A fault refuses the motion helper's downloads.
-bool attachedFault(const SelectedDispatch& d) {
-    return !d.node ||
-           (d.node->emcyCount != d.emcyBaseline &&
-            (d.node->emcyCount != d.emcyBaseline + 1 || d.node->emcy.errorCode != 0));
-}
 void ownerTask(void*) {
     // Lifetime continues even after failed initialization/deletion. SDK callback
     // storage never resides in optional PSRAM or on a returning task stack.
@@ -85,7 +78,11 @@ void ownerTask(void*) {
     commands.attachSync(sync);
     commands.attachGroupStop(groupStop);
     commands.attachDevice(device);
-    espCanAttach(commands, firmware);
+    static DRAM_ATTR SelectedDispatch selected;
+    CanRuntimeMotion::Board policy;
+    policy.context = &selected.fault;
+    policy.fault = SelectedAxisFault::sample;
+    espCanAttach(commands, firmware).setBoard(policy);
     ConsoleBusSource bus; // `drv bus`: the TWAI error counters, bus evidence.
     bus.context = &firmware;
     bus.read = readConsoleBus;
@@ -99,14 +96,13 @@ void ownerTask(void*) {
     static EspRecordStore recordStore;
     commands.attachRecordStore(recordStore.store());
     // Every ordinary download is the attached axis's or refused unsent: no other producer downloads here.
-    static DRAM_ATTR SelectedDispatch selected;
     DownloadPreflight preflight;
     preflight.context = &selected;
     preflight.check = [](void* context, MotorControlCANOwner::SequenceId sequence,
                          const MotorControlCAN::CANOPEN::SdoTransfer& transfer, uint64_t now) {
         SelectedDispatch& d = *static_cast<SelectedDispatch*>(context);
         return d.axis && d.axis->ownsDownload(sequence, transfer) &&
-               d.axis->preflight(sequence, transfer, now, attachedFault(d));
+               d.axis->preflight(sequence, transfer, now, SelectedAxisFault::sample(&d.fault, transfer.channel.binding));
     };
     firmware.setPreflight(preflight);
     bool selectedRefused = false;
@@ -170,8 +166,7 @@ void ownerTask(void*) {
                     }
                 }
                 if (selected.axis && !selected.axis->attached() && selected.axis->follow(now)) {
-                    selected.node = device.node();
-                    selected.emcyBaseline = selected.node ? selected.node->emcyCount : 0;
+                    selected.fault.attach(selected.axis->target().channel.binding, device.node());
                 }
             }
         }

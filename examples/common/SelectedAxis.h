@@ -6,6 +6,34 @@
 #include "ProbeConsole.h"
 
 namespace MotorControlCANExample {
+/** Worker-local EMCY evidence for the axis attached by the Arduino and ESP-IDF examples. */
+class SelectedAxisFault {
+  public:
+    /** Capture the attachment boundary.
+     * @param binding Selected axis binding, copied. @param node Its stationary live network snapshot, possibly absent. */
+    void attach(const MotorControlCAN::Binding& binding, const MotorControlCAN::CANOPEN::NodeSnapshot* node) noexcept {
+        binding_ = binding;
+        node_ = node;
+        baseline_ = node ? node->emcyCount : 0;
+    }
+    /** Sample the attached axis even while no download is pending. One newly received zero-code
+     * EMCY is a reset indication; multiple EMCYs may include a fault preceding that reset.
+     * @param context This observation. @param binding Binding queried by the worker.
+     * @return True for an attached axis with missing route evidence or a possible fault. */
+    static bool sample(void* context, const MotorControlCAN::Binding& binding) noexcept {
+        const auto& self = *static_cast<const SelectedAxisFault*>(context);
+        if (!self.binding_.logicalAxisId || !MotorControlCAN::sameBinding(self.binding_, binding)) return false;
+        const auto* node = self.node_;
+        return !node || !MotorControlCAN::sameBinding(node->route.binding, binding) ||
+               (node->emcyCount != self.baseline_ &&
+                (node->emcyCount != self.baseline_ + 1 || node->emcy.errorCode != 0));
+    }
+  private:
+    MotorControlCAN::Binding binding_;
+    const MotorControlCAN::CANOPEN::NodeSnapshot* node_ = nullptr;
+    uint32_t baseline_ = 0;
+};
+
 /** One application-declared axis for a shipped console: one AxisSession, one ProbeMotion and one
  * ProbeCommissioning over one live target, so that `enable AXIS_ID`, `mode AXIS_ID 1|3|6`,
  * `motor-release AXIS_ID` and `persistence save parameters` reach the library with their own fresh reads

@@ -10,6 +10,7 @@ static const char* scenario = "runtime motion";
 #define CHECK(c) do { ++checks; if (!(c)) { std::fprintf(stderr,"%s:%d: %s [%s]\n",__FILE__,__LINE__,#c,scenario); std::abort(); } } while (false)
 #include "CanRuntimeMotion.h"
 #include "HeadlessJob.h"
+#include "SelectedAxis.h"
 #include "support/MoveRig.h"
 
 namespace {
@@ -177,6 +178,61 @@ void haltWhileBothAxesRun() {
     CHECK(status.axes[0].configured && status.axes[1].configured && status.axes[0].uncertaintyGeneration);
     CHECK(!status.axes[1].uncertaintyGeneration && r.two.drive.position == 9000);
 }
+enum class UnstartedJobMove { REFUSED, FAULT_AFTER_REFUSAL, WITHDRAWN };
+void unstartedJobDoesNotStopApplicationMove(UnstartedJobMove interruption) {
+    Fixture r;
+    r.arm();
+    r.drive.travelReads = 8;
+    auto applicationMove = r.move();
+    E::CanIdentity application;
+    CHECK(applicationMove.id.source == E::CanSource::APPLICATION);
+    CHECK(E::canRuntimeSubmit(r.ingress,applicationMove,r.now,application) == E::CanAdmission::ACCEPTED);
+    for (unsigned i = 0; i < 200 && !(r.motion.nativeMove() && r.motion.nativeMove()->acceptance.present); ++i) r.tick();
+    CHECK(r.motion.nativeMove() && r.motion.nativeMove()->acceptance.present);
+    E::StopPolicy stop;
+    stop.deadlineUs = r.now + LEAD;
+    stop.options.service = reads();
+    stop.options.observationIntervalUs = 1000;
+    CHECK(r.motion.setStopPrerequisites(r.a.moveObservation(),stop));
+    E::JobStep step;
+    step.action = E::JobAction::MOVE_TO;
+    step.speedRpm = 120;
+    step.targetSteps = 8000;
+    CHECK(r.job.load(&step,1) && r.job.start(r.now));
+    const unsigned before = r.wire.sentCount;
+    if (interruption == UnstartedJobMove::WITHDRAWN) {
+        r.line("@9 version"); // Older ordinary work delays the new job ticket by one pass.
+        r.tick();
+        CHECK(r.job.status().motion[0].id.token && E::canRuntimeStats(r.ingress).command.depth == 1);
+        CHECK(r.job.stop(r.now));
+    } else if (interruption == UnstartedJobMove::FAULT_AFTER_REFUSAL) {
+        r.tick();
+        E::CanTerminal refusal;
+        CHECK(E::canRuntimeInspect(r.ingress,r.job.status().motion[0].id,refusal) &&
+              refusal.outcome == E::CanOutcome::REFUSED);
+        E::CanRuntimeMotion::Board board;
+        board.fault = [](void*, const M::Binding&) { return true; };
+        r.executor.setBoard(board);
+    }
+    for (unsigned i = 0; i < 400 && r.job.status().state != E::JobState::WAITING; ++i) r.tick();
+    const auto& job = r.job.status();
+    const auto expected = interruption == UnstartedJobMove::WITHDRAWN ? E::CanOutcome::CANCELLED : E::CanOutcome::REFUSED;
+    CHECK(job.state == E::JobState::WAITING && job.motion[0].outcome == expected);
+    CHECK(!job.motion[0].nativeOperation && !job.motion[0].uncertain);
+    CHECK(!job.startedAxes && !job.stopAttempted && !job.stop[0].id.token);
+    E::CanTerminal end;
+    for (unsigned i = 0; i < 400 && !E::canRuntimeInspect(r.ingress,application,end); ++i) r.tick();
+    CHECK(E::canRuntimeTake(r.ingress,application,end) && end.outcome == E::CanOutcome::SUCCEEDED && !end.uncertain);
+    CHECK(r.drive.position == 16000 && r.drive.edges == 1);
+    CHECK(E::canRuntimeStats(r.ingress).results.depth == 0);
+    for (unsigned i = before; i < r.wire.sentCount; ++i) {
+        const auto& tx = r.wire.sent[i];
+        if (tx.id == 0x601 && tx.data[0] == 0x2b && tx.data[1] == 0x40 && tx.data[2] == 0x60) {
+            const uint16_t word = uint16_t(tx.data[4]) | (uint16_t(tx.data[5]) << 8);
+            CHECK(word != 0x000b && word != 0x010f);
+        }
+    }
+}
 void realHeadlessJobStopsBothDuringBlockedBulk() {
     if (C::SdoClient::CHANNELS < 2) return;
     Fixture r(true);
@@ -336,6 +392,31 @@ void supervisorPrecedesOpeningConsoleReplySlot() {
     const auto reply = r.output.text.substr(offset,r.output.text.find('\n',offset)-offset);
     CHECK(reply.find("withdrawn") != std::string::npos);
 }
+void selectedAxisEmcyDuringDwell() {
+    Fixture r(true);
+    E::SelectedAxisFault selected;
+    E::CanRuntimeMotion::Board board;
+    board.context = &selected;
+    board.fault = E::SelectedAxisFault::sample;
+    r.executor.setBoard(board);
+    selected.attach(r.live.channel.binding, r.services.node(0));
+    r.tick();
+    E::JobStep wait;
+    wait.action = E::JobAction::DWELL;
+    wait.durationMs = 1000;
+    wait.timeoutMs = 2000;
+    CHECK(r.job.load(&wait, 1) && r.job.start(r.now));
+    const unsigned sent = r.wire.sentCount;
+    r.later(emcyFrame(2, 0x8100));
+    r.tick();
+    CHECK(r.services.node(1)->emcyCount == 1 && r.job.status().state == E::JobState::RUNNING);
+    r.later(emcyFrame(1, 0x8100));
+    r.tick();
+    const auto status = E::canRuntimeStatus(r.ingress);
+    CHECK(r.services.node(0)->emcyCount == 1 && status.axes[0].fault && !status.axes[1].fault);
+    CHECK(r.job.status().state == E::JobState::WAITING && r.job.status().reason == E::JobReason::FAULT);
+    CHECK(!r.job.status().stopAttempted && r.wire.sentCount == sent);
+}
 void queuedConsoleExpiresWithoutMotion() {
     Fixture r;
     r.arm();
@@ -356,10 +437,14 @@ int main() {
     retainedRealMoveWithBlockedOutput();
     consoleTerminalBeforeBulkDelivery();
     haltWhileBothAxesRun();
+    unstartedJobDoesNotStopApplicationMove(UnstartedJobMove::REFUSED);
+    unstartedJobDoesNotStopApplicationMove(UnstartedJobMove::FAULT_AFTER_REFUSAL);
+    unstartedJobDoesNotStopApplicationMove(UnstartedJobMove::WITHDRAWN);
     realHeadlessJobStopsBothDuringBlockedBulk();
     withheldConsoleMoveCannotCrossLaterStop(false);
     withheldConsoleMoveCannotCrossLaterStop(true);
     supervisorPrecedesOpeningConsoleReplySlot();
+    selectedAxisEmcyDuringDwell();
     queuedConsoleExpiresWithoutMotion();
     std::printf("runtime motion: %u checks passed\n",checks);
 }

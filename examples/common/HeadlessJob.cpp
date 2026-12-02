@@ -6,6 +6,12 @@ namespace {
 bool moving(JobAction a) {
     return a == JobAction::MOVE_TO || a == JobAction::MOVE_BY || a == JobAction::VELOCITY;
 }
+bool refusedBeforeMotion(const CanTerminal& terminal) {
+    if (terminal.nativeOperation || terminal.uncertain || terminal.execution != MotorControlCAN::ActionExecution::NOT_TRANSMITTED)
+        return false;
+    return terminal.outcome == CanOutcome::REFUSED || terminal.outcome == CanOutcome::INHIBITED ||
+           terminal.outcome == CanOutcome::EXPIRED || terminal.outcome == CanOutcome::CANCELLED;
+}
 bool usesAxis(JobAction a) {
     return a != JobAction::DWELL && a != JobAction::OPERATOR_ACK;
 }
@@ -132,6 +138,20 @@ void HeadlessJob::abort(JobReason why) noexcept {
         return;
     status_.state = JobState::STOPPING;
     status_.reason = why;
+    // Withdraw only this job's tickets that still cannot have touched an axis. A
+    // pending native operation can already be moving and still needs its urgent stop.
+    for (uint8_t lane = 0; lane < CAN_RUNTIME_AXES; ++lane) {
+        Pending& motion = motion_[lane];
+        if (!motion.id.token)
+            continue;
+        const bool withdrawn = canRuntimeWithdrawBeforeDispatch(runtime_, motion.id);
+        if (!motion.laneWasStarted) {
+            CanTerminal settled;
+            // A refusal can arrive on the same pass as the fault that triggered this abort.
+            if (withdrawn || (canRuntimeInspect(runtime_, motion.id, settled) && refusedBeforeMotion(settled)))
+                status_.startedAxes &= uint8_t(~(1u << lane));
+        }
+    }
     // A held stop has its own terminal. Adopt it rather than issuing another stop after a lost reply.
     if (control_.id.token && steps_[control_.step].action == JobAction::STOP) {
         uint8_t lane = steps_[control_.step].channel;
@@ -176,10 +196,13 @@ void HeadlessJob::collect(Pending& pending, uint64_t now) noexcept {
         return;
     if (!canRuntimeTake(runtime_, pending.id, result))
         return;
-    pending = Pending();
-    if (moving(step.action))
+    if (moving(step.action)) {
+        if (!pending.laneWasStarted && refusedBeforeMotion(result))
+            status_.startedAxes &= uint8_t(~(1u << step.channel));
         settled(status_.motion[step.channel], result);
-    else if (step.action == JobAction::STOP)
+    }
+    pending = Pending();
+    if (step.action == JobAction::STOP)
         settled(status_.stop[step.channel], result);
     if (status_.state != JobState::RUNNING) {
         if (result.uncertain && status_.terminal == CanOutcome::PENDING)
@@ -220,6 +243,7 @@ void HeadlessJob::stopStarted(uint64_t now) noexcept {
     bool pending = control_.id.token != 0;
     for (uint8_t lane = 0; lane < CAN_RUNTIME_AXES; ++lane) {
         const uint8_t bit = uint8_t(1u << lane);
+        pending |= motion_[lane].id.token != 0; // Even an unsent withdrawal owns its eventual terminal.
         if (!(status_.startedAxes & bit) && !abortStops_[lane].token)
             continue;
         if (!(status_.stopAttempted & bit)) {
@@ -245,7 +269,7 @@ void HeadlessJob::stopStarted(uint64_t now) noexcept {
                 status_.stopUnconfirmed |= bit;
             abortStops_[lane] = CanIdentity();
         }
-        pending |= motion_[lane].id.token || abortStops_[lane].token || !(status_.stopAttempted & bit);
+        pending |= abortStops_[lane].token || !(status_.stopAttempted & bit);
     }
     if (!pending)
         status_.state = JobState::WAITING;
@@ -288,8 +312,11 @@ void HeadlessJob::submitStep(const JobStep& step, uint64_t now) noexcept {
         return;
     }
     pending.step = status_.stepIndex;
-    if (moving(step.action))
-        status_.startedAxes |= uint8_t(1u << step.channel);
+    if (moving(step.action)) {
+        const uint8_t bit = uint8_t(1u << step.channel);
+        pending.laneWasStarted = (status_.startedAxes & bit) != 0;
+        status_.startedAxes |= bit;
+    }
     if (step.background)
         advance();
 }
