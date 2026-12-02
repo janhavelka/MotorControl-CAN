@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Exercise the actual S2 branch; these are SDK fakes, not hardware evidence.
 #include "EspProbePlatform.h"
+#include "ConsoleBaud.h"
 #include "EspTransceiverPin.h"
 #include "driver/gpio.h"
 #include "driver/uart.h"
@@ -209,7 +210,7 @@ bool uart_is_driver_installed(uart_port_t port) {
     return sdk.installed;
 }
 esp_err_t uart_param_config(uart_port_t port, const uart_config_t* c) {
-    CHECK(port == UART_NUM_0 && c && c->baud_rate == 115200 && c->data_bits == UART_DATA_8_BITS &&
+    CHECK(port == UART_NUM_0 && c && c->baud_rate == MOTORCONTROLCAN_CONSOLE_BAUD && c->data_bits == UART_DATA_8_BITS &&
           c->parity == UART_PARITY_DISABLE && c->stop_bits == UART_STOP_BITS_1 &&
           c->flow_ctrl == UART_HW_FLOWCTRL_DISABLE && c->source_clk == UART_SCLK_DEFAULT);
     ++sdk.params;
