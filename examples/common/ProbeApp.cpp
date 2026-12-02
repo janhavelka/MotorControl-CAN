@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "ProbeApp.h"
 #include "ProbeDevice.h"
+#include <MotorControlCAN/profiles/lichuan_c/Communication.h>
 
 namespace MotorControlCANExample {
 using MotorControlCANOwner::BusAdmission;
@@ -43,6 +44,23 @@ struct ReadPreparation {
     const L::ReadOptions& options;
     uint8_t mask;
 };
+// The public communication context owns exactly the same read lifecycle. Keep its
+// bounded preparation frame out of requestAt, which holds the owner reservation.
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline))
+#elif defined(_MSC_VER)
+__declspec(noinline)
+#endif
+M::Status prepareMappingRead(L::DriverContext& output, const ReadPreparation& request) {
+    L::CommunicationReadContext candidate;
+    const auto group = request.kind == L::ReadKind::RPDO_MAPPING ? L::CommunicationGroup::RPDO_MAPPING
+                                                                : L::CommunicationGroup::TPDO_MAPPING;
+    const auto status = L::prepareCommunicationRead(candidate, request.target, request.operation,
+            request.now, request.deadline, request.options, group);
+    if (status)
+        output.read = candidate.read;
+    return status;
+}
 M::Status prepareRead(L::DriverContext& output, const ReadPreparation& request) {
     const L::ReadKind kind = request.kind;
     const L::ReadTarget& target = request.target;
@@ -59,6 +77,9 @@ M::Status prepareRead(L::DriverContext& output, const ReadPreparation& request) 
     case L::ReadKind::STATE:
         return L::prepareState(output.read, target, operation, now, deadline, options,
                                request.mask);
+    case L::ReadKind::RPDO_MAPPING:
+    case L::ReadKind::TPDO_MAPPING:
+        return prepareMappingRead(output, request);
     default:
         break;
     }
@@ -227,6 +248,21 @@ bool ProbeApp::requestState(uint64_t now, uint64_t deadline, const L::ReadOption
 M::Status ProbeApp::requestOrdinaryRead(L::ReadKind kind, uint64_t now, uint64_t deadline,
                                         const L::ReadOptions& options, uint8_t mask) noexcept {
     return request(kind, now, deadline, options, mask, true);
+}
+M::Status ProbeApp::requestStartupReadAt(L::ReadKind kind, const L::ReadTarget& target,
+                                       uint64_t now, uint64_t deadline, const L::ReadOptions& options,
+                                       uint8_t mask) noexcept {
+    switch (kind) {
+    case L::ReadKind::STATE:
+    case L::ReadKind::CONFIG:
+    case L::ReadKind::DRIVER_MOTION_PARAMETERS:
+    case L::ReadKind::IO_INPUT_CONFIGURATION:
+    case L::ReadKind::RPDO_MAPPING:
+    case L::ReadKind::TPDO_MAPPING:
+        return requestAt(kind, target, now, deadline, options, mask, false);
+    default:
+        return M::Status(M::Err::UNSUPPORTED, 0, "startup read group required");
+    }
 }
 M::Status ProbeApp::request(L::ReadKind kind, uint64_t now, uint64_t deadline,
                             const L::ReadOptions& options, uint8_t mask, bool ordinary) noexcept {

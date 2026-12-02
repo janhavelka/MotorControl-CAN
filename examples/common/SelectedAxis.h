@@ -43,7 +43,8 @@ class SelectedAxisFault {
  * session with the application's declared model and attaches both helpers to the console. Opening a
  * session and attaching send nothing: no read, enable, mode write, release, save, NMT command or retry
  * happens here or on any later selection, and a later selection of another target leaves this
- * attachment as it is (the commands then name this axis's ID only). The declared model selects the
+ * attachment as it is (the commands then name this axis's ID only). A checked reboot may retire the session;
+ * after acknowledgment an explicit current selection of the same axis can reopen it with stop fences intact. The declared model selects the
  * profile; the commands' own identity reads only confirm it, and a product that differs is refused
  * before any write. Stationary: the helpers borrow its members, so it is never copied or moved, and
  * the application, owner, service store and console outlive it. Serialize with the owner's turns.
@@ -75,24 +76,39 @@ class SelectedAxis {
      * cannot open (capacity, a stale target) or the console refuses the motion attachment, each retried
      * only by the application's next call. */
     bool follow(uint64_t nowUs) noexcept {
-        if (attached_)
+        if (attached_ && session_.isOpen())
             return true;
         const MotorControlCAN::LICHUAN_C::ReadTarget* selected = app_.selected();
         if (!selected || !selected->channel.binding.logicalAxisId)
             return false;
+        if (attached_ && (selected->channel.binding.logicalAxisId != live_.channel.binding.logicalAxisId ||
+                          !console_.startupMotionAllowed(selected->channel.binding) || motion_.retained()))
+            return false;
         if (!session_.isOpen()) {
             live_ = *selected;
             axis_ = MotorControlCAN::AxisConfig();
+            reference_ = MotorControlCAN::AxisReference();
             axis_.binding = live_.channel.binding;
+            if (const auto* settings = console_.startupAxisSettings(axis_.binding)) {
+                axis_.units = settings->units;
+                axis_.nativeMinimum = settings->minimumSteps;
+                axis_.nativeMaximum = settings->maximumSteps;
+                if (!MotorControlCAN::validateAxisConfig(axis_)) return false;
+            }
             if (app_.openAxis(session_, live_, model_, nowUs) != &session_)
                 return false;
         }
+        // Reopening the existing session preserves its stop fences and the console's
+        // registered motion helper. The operator still has to request an explicit enable.
+        if (attached_) return true;
         if (!console_.attachMotion(motion_))
             return false;
         console_.attachCommissioning(commissioning_); // False only for another one already attached.
         attached_ = true;
         return true;
     }
+    /** @return True when a first attachment or an explicitly reselected retired session needs follow(). */
+    bool needsFollow() const noexcept { return !attached_ || !session_.isOpen(); }
     /** @return True once follow() attached both helpers. */
     bool attached() const noexcept { return attached_; }
     /** @param sequence Actual reservation. @param transfer Exact borrowed pending download.

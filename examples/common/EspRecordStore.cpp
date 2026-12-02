@@ -14,16 +14,11 @@ namespace MotorControlCANExample {
 namespace {
 constexpr size_t LINE_BYTES = MotorControlCAN::LICHUAN_C::RECORD_TEXT_CAPACITY + 1;
 #if !defined(ARDUINO)
-// Open the namespace, initializing the default partition on first use. A partition that needs erasing
-// (no free pages, a newer format) fails: erasing it here would destroy whatever else it holds.
+// Open the namespace after platform initialization. A partition that needs erasing fails.
 esp_err_t openNamespace(nvs_open_mode_t mode, nvs_handle_t& handle) {
-    esp_err_t error = nvs_open(RECORD_NAMESPACE, mode, &handle);
-    if (error == ESP_ERR_NVS_NOT_INITIALIZED) {
-        error = nvs_flash_init();
-        if (error == ESP_OK)
-            error = nvs_open(RECORD_NAMESPACE, mode, &handle);
-    }
-    return error;
+    // The board initializes NVS before opening CAN. Never initialize or erase from
+    // an active controller's record-restore path.
+    return nvs_open(RECORD_NAMESPACE, mode, &handle);
 }
 #endif
 } // namespace

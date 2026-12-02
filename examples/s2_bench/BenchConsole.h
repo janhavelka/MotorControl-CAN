@@ -260,6 +260,7 @@ class BenchConsole {
     void attachRuntimeMotion(CanRuntimeMotion&) noexcept;
     /** @return The device helper, for inspection. */
     const ProbeDevice& device() const noexcept { return device_; }
+    ProbeDevice& device() noexcept { return device_; } ///< Worker-local application attachment.
     /** @return The node whose motion the console's motion routes act on, 0 before any arming. */
     unsigned armedNode() const noexcept { return attached_; }
 

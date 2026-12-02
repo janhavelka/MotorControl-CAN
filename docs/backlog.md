@@ -332,3 +332,11 @@ independent assigned work. Commit and sync complete checked chunks on the
 recorded execution branch. A raw accessor, UNSUPPORTED stub, simulated reply
 or passing compile does not close an unimplemented semantic function or a
 hardware question.
+
+## Prompt 70 remaining qualification
+
+The checked startup application, A/B store and event history are example-owned.
+Owner-return trials must establish the already-powered silent-node startup, persistent
+application table save/load across MCU reset, reset reason for software and task watchdog,
+and attended released-drive reboot/recheck and acknowledgement. Automatic startup
+volatile settings/NMT/PDO write opt-ins and persisted unit-scale integration with the legacy bench arming routes remain open. See [report 70](reports/prompt_70.md).

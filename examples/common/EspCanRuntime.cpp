@@ -5,6 +5,7 @@
 #include "HeadlessJob.h"
 #include "IdfTwaiDriver.h"
 #include "esp_attr.h"
+#include "esp_system.h"
 #include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/queue.h"
@@ -179,4 +180,14 @@ CanWatchdogStatus espCanWatchdogStatus() noexcept {
     return watchdog;
 }
 void espCanWithholdWatchdogForTest(bool enabled) noexcept { g_withhold.store(enabled); }
+bool espCanResetTest(bool watchdog) noexcept {
+    if (!watchdog) esp_restart();
+#if CONFIG_ESP_TASK_WDT_EN && CONFIG_ESP_TASK_WDT_PANIC
+    if (!espCanWatchdogStatus().subscribed) return false;
+    espCanWithholdWatchdogForTest(true);
+    return true;
+#else
+    return false;
+#endif
+}
 } // namespace MotorControlCANExample

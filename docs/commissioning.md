@@ -617,3 +617,13 @@ a previous acknowledgement as untransmitted. Original persistence outcome and
 independent verification stay separate. Default firmware supplies no broad review
 or permission. Physical configuration, power cycling and qualification remain
 separately recorded bench procedures.
+
+## Startup verification recipe
+
+The optional [checked startup example](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/firmware_examples.md#checked-startup-application-settings-and-reset-history)
+uses explicit finite PROBE and IDENTITY scans followed by typed state, configuration,
+ramp, DI and PDO-map readback. The application compares its table against the observed
+product and raw fields, including 1017 as found. A silent node is still probed; no
+response, unresolved channel, identity mismatch and configuration mismatch are separate
+report outcomes. Startup does not apply a configuration. Use existing reviewed
+commissioning commands independently, and repeat the check after verified changes.

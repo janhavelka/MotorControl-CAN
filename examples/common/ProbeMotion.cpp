@@ -703,6 +703,30 @@ M::Status ProbeMotion::estimateMoveDeadline(const M::MoveRequest& request, const
     return L::estimateMoveDeadline(position, speed, axis_, actual.nativeKnown ? &actual : nullptr,
                                    profile, timing.estimateFactorPercent, timing.estimateMarginUs, now, cutoff);
 }
+M::Status ProbeMotion::applicationRate(const M::VelocityRequest& request) const noexcept {
+    if (!applicationMaximumRpm_) return M::Ok();
+    if (axis_.nativeRateBasis != M::NativeRateBasis::MOTOR_TURNS || axis_.nativeVelocityTime != M::TimeUnit::MINUTE)
+        return refused(M::ActionError::ARGUMENT, "application RPM bound requires motor RPM interpretation");
+    M::PreparedVelocityTarget prepared;
+    const auto status = M::prepareVelocityTarget(request, axis_, prepared);
+    if (!status) return status;
+    if (prepared.representation != M::NativeRepresentation::INTEGER ||
+        prepared.effectiveNative > applicationMaximumRpm_ || prepared.effectiveNative < -int64_t(applicationMaximumRpm_))
+        return refused(M::ActionError::ARGUMENT, "application RPM bound exceeded");
+    return M::Ok();
+}
+M::Status ProbeMotion::applicationPosition(const M::PositionRequest& request, uint64_t now) const noexcept {
+    if (!applicationMaximumRpm_) return M::Ok();
+    M::PreparedTarget prepared;
+    M::AxisReference witness = reference_;
+    witness.nowUs = now;
+    const auto status = M::preparePosition(request, axis_, witness.nativeKnown ? &witness : nullptr, prepared);
+    if (!status) return status;
+    if (prepared.representation != M::NativeRepresentation::INTEGER ||
+        prepared.endpointNative < applicationMinimum_ || prepared.endpointNative > applicationMaximum_)
+        return refused(M::ActionError::ARGUMENT, "application coordinate bound exceeded");
+    return M::Ok();
+}
 M::Status ProbeMotion::requestMove(const M::MoveRequest& request, uint64_t now,
                                    uint64_t deadline, bool noDeadline) noexcept {
     return requestMove(request, moveProfile_, now, deadline, noDeadline);
@@ -712,6 +736,9 @@ M::Status ProbeMotion::requestMove(const M::MoveRequest& request, const L::MoveP
     const M::Status valid = admission(now, deadline, true, noDeadline);
     if (!valid)
         return valid;
+    auto appLimit = applicationRate(request.speed);
+    if (appLimit) appLimit = applicationPosition(request.position, now);
+    if (!appLimit) return appLimit;
     if (!moveState_ || !moveIdentity_)
         return refused(M::ActionError::STATE, "explicit move prerequisites are missing");
     M::AxisReference* reference = reference_.nativeKnown ? &reference_ : nullptr;
@@ -785,6 +812,9 @@ M::Status ProbeMotion::requestMoveReplacement(uint32_t id, const L::MoveReplacem
     if (normal_.record)
         return refused(M::ActionError::STATE,
                        "a move under a measured record admits no change; the record measured none");
+    auto appLimit = applicationRate(request.request.speed);
+    if (appLimit) appLimit = applicationPosition(request.request.position, now);
+    if (!appLimit) return appLimit;
     const M::Status status = session_.requestMoveReplacement(
         request, moveReplacementEvidence_, moveFeedbackPresent_ ? &moveFeedback_ : nullptr, now);
     if (!status)
@@ -820,6 +850,8 @@ M::Status ProbeMotion::requestVelocity(const M::FiniteVelocityRequest& request,
     const M::Status valid = admission(now, deadline, true);
     if (!valid)
         return valid;
+    const auto appLimit = applicationRate(request.velocity);
+    if (!appLimit) return appLimit;
     if (!velocityState_ || !velocityIdentity_ || kind > L::StopKind::QUICK_STOP)
         return refused(M::ActionError::ARGUMENT,
                        "velocity prerequisites or stop selection missing");
@@ -888,6 +920,8 @@ M::Status ProbeMotion::requestVelocityChange(uint32_t id, const M::VelocityReque
     if (normal_.record)
         return refused(M::ActionError::STATE,
                        "a run under a measured record admits no change; the record measured none");
+    const auto appLimit = applicationRate(request);
+    if (!appLimit) return appLimit;
     const M::Status status = session_.requestVelocityChange(request, velocityChangeEvidence_, now);
     if (status) {
         lastUs_ = now;
@@ -900,6 +934,9 @@ M::Status ProbeMotion::requestHome(const L::HomeRequest& request, uint64_t now,
     const M::Status valid = admission(now, deadline, true, noDeadline);
     if (!valid)
         return valid;
+    auto appLimit = applicationRate(request.searchSpeed);
+    if (appLimit) appLimit = applicationRate(request.creepSpeed);
+    if (!appLimit) return appLimit;
     if (!homeState_ || !homeIdentity_ || !inputs_ || !driver_)
         return refused(M::ActionError::STATE, "method-specific home prerequisites are missing");
     L::HomeOptions options = homeOptions_;

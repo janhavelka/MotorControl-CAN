@@ -1,0 +1,552 @@
+// SPDX-License-Identifier: MIT
+#include "StartupChecks.h"
+#include <MotorControlCAN/profiles/lichuan_c/State.h>
+#include <new>
+
+namespace MotorControlCANExample {
+namespace M = MotorControlCAN;
+namespace L = M::LICHUAN_C;
+namespace C = M::CANOPEN;
+namespace {
+constexpr uint8_t allAxes = (1u << AXIS_SETTINGS_CAPACITY) - 1u;
+constexpr uint8_t stateMask = (1u << unsigned(L::StateBlock::STATUS)) |
+                              (1u << unsigned(L::StateBlock::MONITORS));
+uint8_t bit(unsigned channel) { return uint8_t(1u << channel); }
+}
+const char* startupOutcomeName(StartupOutcome outcome) noexcept {
+    switch (outcome) {
+    case StartupOutcome::PENDING: return "pending";
+    case StartupOutcome::PASSED: return "passed";
+    case StartupOutcome::UNAVAILABLE: return "unavailable";
+    case StartupOutcome::IDENTITY_MISMATCH: return "identity_mismatch";
+    case StartupOutcome::CONFIG_MISMATCH: return "config_mismatch";
+    case StartupOutcome::UNRESOLVED: return "unresolved";
+    case StartupOutcome::ACK_REQUIRED: return "ack_required";
+    }
+    return "unknown";
+}
+StartupChecks::StartupChecks(ProbeApp& app, ProbeDevice& device, CanBusOwner& owner,
+                             C::SdoClient& services) noexcept
+    : app_(app), device_(device), owner_(owner), services_(services) {}
+
+bool StartupChecks::ensureRoutes(const AxisSettingsTable& table, uint64_t now) noexcept {
+    const auto facts = app_.hostInterfaceFacts();
+    if (!facts.interfaceKnown || !facts.bitrateKnown || !facts.bitrateBitsPerSecond ||
+        AXIS_SETTINGS_CAPACITY > C::SdoClient::CHANNELS)
+        return false;
+    // Validate existing slots before adding any new routes. Do not reinterpret a configured axis.
+    for (unsigned ch = 0; ch < AXIS_SETTINGS_CAPACITY; ++ch) {
+        const auto node = table.axes[ch].nodeId;
+        const auto* route = services_.channel(uint8_t(ch));
+        if (route) {
+            const auto& binding = route->binding;
+            if (binding.logicalAxisId != ch + 1 || binding.endpoint.address != node ||
+                binding.endpoint.bus != facts.interfaceId || binding.endpoint.profile != 1 ||
+                !services_.node(uint8_t(ch)))
+                return false;
+        } else if (services_.node(uint8_t(ch))) {
+            return false;
+        }
+    }
+    for (unsigned ch = 0; ch < AXIS_SETTINGS_CAPACITY; ++ch) {
+        if (services_.channel(uint8_t(ch)))
+            continue;
+        const auto node = table.axes[ch].nodeId;
+        C::SdoChannel channel;
+        channel.binding.logicalAxisId = ch + 1;
+        channel.binding.endpoint.bus = facts.interfaceId;
+        channel.binding.endpoint.profile = 1;
+        channel.binding.endpoint.address = node;
+        channel.binding.bindingGeneration = channel.binding.configurationGeneration = 1;
+        channel.clientToServerId = 0x600u + node;
+        channel.serverToClientId = 0x580u + node;
+        C::NetworkRoute network;
+        network.binding = channel.binding;
+        network.generation = 1;
+        network.heartbeatId = 0x700u + node;
+        network.emcyId = 0x80u + node;
+        // Explicit example premise (same as FirmwareSmoke): the board owns an exclusive,
+        // initially unused SDO session. PROBE must still confirm that route.
+        if (!services_.configure(uint8_t(ch), channel, false, true) ||
+            !services_.configureNetwork(uint8_t(ch), network, C::NetworkObserver(), now))
+            return false;
+    }
+    return true;
+}
+bool StartupChecks::begin(const AxisSettingsTable& table, uint64_t now, uint64_t passiveUs,
+                          uint64_t axisBudgetUs, bool stopOthers) noexcept {
+    if (busy() || !validAxisSettings(table) || !passiveUs || !axisBudgetUs || now < lastUs_ || now < owner_.lastTimeUs() ||
+        now > uint64_t(INT64_MAX) || passiveUs > uint64_t(INT64_MAX) - now ||
+        axisBudgetUs > uint64_t(INT64_MAX) - now - passiveUs ||
+        app_.readContext().state != M::ReadState::EMPTY || device_.discovery().active() ||
+        device_.discovery().complete() || !ensureRoutes(table, now))
+        return false;
+    for (uint8_t ch = 0; ch < AXIS_SETTINGS_CAPACITY; ++ch)
+        if (!services_.setServiceAge(ch, passiveUs, now))
+            return false;
+    table_ = table;
+    bootRepair_ = 0;
+    unsigned row = 0;
+    for (auto& report : reports_) {
+        // Re-running the same recipe cannot grant the operator acknowledgement.
+        const bool needsAck = report.rebooted;
+        new (&report) StartupAxisReport();
+        report.rebooted = needsAck;
+        if (needsAck) bootRepair_ |= bit(row);
+        ++row;
+    }
+    previous_ = CanRuntimeStatus();
+    for (auto& count : previousBootUps_)
+        count = 0;
+    started_ = initial_ = true;
+    initialReady_ = false;
+    stopOthers_ = stopOthers;
+    stopMask_ = rebootMask_ = lost_ = 0;
+    pending_ = allAxes;
+    lastUs_ = startedUs_ = now;
+    controllerEpoch_ = owner_.controllerEpoch();
+    passiveUntil_ = now + passiveUs;
+    budgetUs_ = axisBudgetUs;
+    phase_ = Phase::PASSIVE;
+    return true;
+}
+bool StartupChecks::ready() const noexcept {
+    if (!started_ || busy() || !previous_.controllerReady || owner_.resources().inhibited)
+        return false;
+    for (unsigned ch = 0; ch < AXIS_SETTINGS_CAPACITY; ++ch) {
+        if (reports_[ch].outcome == StartupOutcome::PASSED && !currentRoute(ch))
+            return false;
+        if (reports_[ch].outcome != StartupOutcome::PASSED &&
+            (table_.axes[ch].required || reports_[ch].outcome != StartupOutcome::UNAVAILABLE))
+            return false;
+    }
+    return true;
+}
+bool StartupChecks::currentRoute(unsigned ch) const noexcept {
+    L::ReadTarget target;
+    return owner_.controllerEpoch() == controllerEpoch_ && device_.target(ch, target) &&
+           !services_.unresolved(uint8_t(ch)) &&
+           target.nodeGeneration == previous_.axes[ch].nodeGeneration &&
+           M::sameBinding(target.channel.binding, previous_.axes[ch].binding);
+}
+bool StartupChecks::allowsMotion(unsigned ch) const noexcept {
+    return started_ && initialReady_ && previous_.controllerReady && !owner_.resources().inhibited && ch < AXIS_SETTINGS_CAPACITY &&
+           reports_[ch].outcome == StartupOutcome::PASSED && currentRoute(ch);
+}
+bool StartupChecks::acknowledge(unsigned ch) noexcept {
+    if (ch >= AXIS_SETTINGS_CAPACITY || reports_[ch].outcome != StartupOutcome::ACK_REQUIRED ||
+        ((lost_ | pending_) & bit(ch)) || !previous_.controllerReady || owner_.resources().inhibited || !currentRoute(ch))
+        return false;
+    reports_[ch].outcome = StartupOutcome::PASSED;
+    reports_[ch].rebooted = false;
+    if (ready())
+        initialReady_ = true;
+    return true;
+}
+bool StartupChecks::allReleased() const noexcept {
+    if (!started_ || busy() || !previous_.controllerReady || owner_.resources().inhibited)
+        return false;
+    const auto now = owner_.lastTimeUs();
+    for (unsigned ch = 0; ch < AXIS_SETTINGS_CAPACITY; ++ch) {
+        const auto& r = reports_[ch];
+        if (!currentRoute(ch) || !r.released || r.unresolved || now < r.releaseUs || now - r.releaseUs > budgetUs_)
+            return false;
+    }
+    return true;
+}
+void StartupChecks::invalidateRelease(unsigned ch) noexcept {
+    if (ch < AXIS_SETTINGS_CAPACITY)
+        reports_[ch].released = false;
+}
+uint8_t StartupChecks::takeStopOthersMask() noexcept { const auto mask = stopMask_; stopMask_ = 0; return mask; }
+uint8_t StartupChecks::takeRebootMask() noexcept { const auto mask = rebootMask_; rebootMask_ = 0; return mask; }
+void StartupChecks::reboot(unsigned ch, bool returned, bool reportEvent) noexcept {
+    auto& r = reports_[ch];
+    const bool newLoss = !r.rebooted || r.outcome == StartupOutcome::PASSED || r.outcome == StartupOutcome::ACK_REQUIRED;
+    r.released = false;
+    r.rebooted = true;
+    r.outcome = StartupOutcome::UNAVAILABLE;
+    lost_ |= bit(ch);
+    if (returned) {
+        lost_ &= uint8_t(~bit(ch));
+        pending_ |= bit(ch);
+    }
+    if (newLoss) {
+        if (reportEvent)
+            rebootMask_ |= bit(ch);
+        if (reportEvent && stopOthers_)
+            stopMask_ |= allAxes & uint8_t(~bit(ch));
+    }
+}
+void StartupChecks::observe(uint64_t, const CanRuntimeStatus& status) noexcept {
+    const bool controllerChanged = controllerEpoch_ != owner_.controllerEpoch();
+    controllerEpoch_ = owner_.controllerEpoch();
+    for (unsigned ch = 0; ch < AXIS_SETTINGS_CAPACITY; ++ch) {
+        const auto old = previous_.axes[ch];
+        auto axis = status.axes[ch];
+        const auto* native = services_.node(uint8_t(ch));
+        // Observe the configured owner route even if a motion session was never attached (for
+        // example a missing optional drive that returns). No second receiver or health policy.
+        L::ReadTarget target;
+        MotorControlCANOwner::Health health;
+        bool observedBoot = false;
+        if (device_.target(ch, target) && owner_.health(target.channel.binding, health)) {
+            axis.binding = target.channel.binding;
+            axis.nodeGeneration = target.nodeGeneration;
+            axis.bootKnown = health.lastBootUpKnown; axis.bootUs = health.lastBootUpUs;
+            axis.noResponseKnown = health.noResponseGeneration != 0;
+            axis.noResponseGeneration = health.noResponseGeneration; axis.noResponseUs = health.lastNoResponseUs;
+            axis.responseKnown = health.lastResponseKnown; axis.responseUs = health.lastResponseUs;
+            axis.heartbeatKnown = health.lastHeartbeatKnown; axis.heartbeatUs = health.lastHeartbeatUs;
+            observedBoot = health.bootUps > previousBootUps_[ch];
+            previousBootUps_[ch] = health.bootUps;
+        }
+        previous_.axes[ch] = axis;
+        // During the initial passive window collect accepted heartbeat/boot observations whether
+        // or not an axis session was opened. Silent nodes still receive an explicit probe.
+        if (phase_ == Phase::PASSIVE && native) {
+            auto& report = reports_[ch];
+            report.heard |= (native->heartbeat.present && native->heartbeat.processedUs >= startedUs_) ||
+                            (axis.heartbeatKnown && axis.heartbeatUs >= startedUs_) ||
+                            (axis.bootKnown && axis.bootUs >= startedUs_) ||
+                            (native->nmtTime.present && native->nmtTime.processedUs >= startedUs_ &&
+                             native->nmt == C::NmtState::INITIALIZING);
+        }
+        if (controllerChanged || !status.controllerReady)
+            invalidateRelease(ch);
+        if (axis.fault)
+            invalidateRelease(ch);
+        const bool boot = axis.bootKnown && (!old.bootKnown || axis.bootUs != old.bootUs || observedBoot);
+        if (boot && axis.bootUs >= startedUs_)
+            bootRepair_ |= bit(ch);
+        const bool lifecycleChanged = old.nodeGeneration && axis.nodeGeneration &&
+            (axis.nodeGeneration != old.nodeGeneration || !M::sameBinding(axis.binding, old.binding));
+        if (initial_) {
+            // A startup boot during passive listening is expected. Once reads start, a later
+            // controller or drive epoch must retire both current and earlier completed checks.
+            if (phase_ != Phase::PASSIVE && (boot || controllerChanged || lifecycleChanged)) {
+                auto& report = reports_[ch];
+                report.heard |= boot;
+                if (report.outcome == StartupOutcome::PASSED || report.outcome == StartupOutcome::ACK_REQUIRED) {
+                    report.rebooted = true;
+                    if (boot)
+                        rebootMask_ |= bit(ch);
+                }
+                report.outcome = StartupOutcome::PENDING;
+                invalidateRelease(ch);
+                pending_ |= bit(ch);
+            }
+            continue;
+        }
+        const bool miss = axis.noResponseKnown && (!old.noResponseKnown ||
+                         axis.noResponseGeneration != old.noResponseGeneration || axis.noResponseUs != old.noResponseUs);
+        const bool returned = (axis.responseKnown && (!old.responseKnown || axis.responseUs != old.responseUs)) ||
+                              (axis.heartbeatKnown && (!old.heartbeatKnown || axis.heartbeatUs != old.heartbeatUs));
+        // During a recheck a failed read is already classified by its own terminal. A boot can
+        // arrive during it: never publish that old epoch's successful prefix as a new pass.
+        if (boot || controllerChanged || lifecycleChanged) {
+            reports_[ch].heard |= boot;
+            reboot(ch, true, boot);
+        } else if (miss && !(busy() && ch == channel_)) {
+            const bool afterMiss = returned && ((axis.responseKnown && axis.responseUs > axis.noResponseUs) ||
+                                               (axis.heartbeatKnown && axis.heartbeatUs > axis.noResponseUs));
+            reboot(ch, afterMiss);
+        } else if ((lost_ & bit(ch)) && returned) {
+            reports_[ch].heard |= axis.heartbeatKnown && (!old.heartbeatKnown || axis.heartbeatUs != old.heartbeatUs);
+            reboot(ch, true);
+        }
+    }
+    previous_.controllerReady = status.controllerReady;
+    previous_.publishedUs = status.publishedUs;
+}
+void StartupChecks::finish(StartupOutcome outcome) noexcept {
+    auto& r = reports_[channel_];
+    r.unresolved = services_.unresolved(channel_);
+    if (outcome == StartupOutcome::PASSED && r.rebooted)
+        outcome = StartupOutcome::ACK_REQUIRED;
+    r.outcome = outcome;
+    if (outcome != StartupOutcome::PASSED && outcome != StartupOutcome::ACK_REQUIRED &&
+        outcome != StartupOutcome::CONFIG_MISMATCH)
+        r.released = false;
+    if (outcome == StartupOutcome::UNAVAILABLE || r.unresolved)
+        lost_ |= bit(channel_);
+    else if (r.answered)
+        lost_ &= uint8_t(~bit(channel_));
+    phase_ = Phase::START_AXIS;
+}
+void StartupChecks::compare(uint16_t index, uint8_t subindex, uint32_t expected, uint32_t observed) noexcept {
+    auto& r = reports_[channel_];
+    if (expected == observed || r.mismatchCount == StartupAxisReport::MAX_MISMATCHES)
+        return;
+    auto& m = r.mismatches[r.mismatchCount++];
+    m.index = index; m.subindex = subindex; m.expected = expected; m.observed = observed;
+}
+void StartupChecks::startStep(uint64_t now) noexcept {
+    L::ReadTarget target;
+    if (now >= cutoffUs_ || !device_.target(channel_, target)) {
+        finish(StartupOutcome::UNRESOLVED);
+        return;
+    }
+    // A lifecycle withdrawal never makes the old session or its result current. Let its
+    // ordinary terminal settle, then retire its stale reservation before standalone reads.
+    if (auto* session = app_.axis(target.channel.binding)) {
+        if (session->busy() || (!owner_.sequence(session->sequence()) && !session->close())) {
+            phase_ = Phase::WAIT_STEP;
+            return;
+        }
+    }
+    if (services_.unresolved(channel_)) {
+        if (step_ == 0 && (bootRepair_ & bit(channel_))) {
+            startDrain(target, now);
+        } else {
+            phase_ = Phase::WAIT_STEP; // An existing timeout resync may still retire its route.
+        }
+        return;
+    }
+    const auto& a = table_.axes[channel_];
+    if (step_ < 2) {
+        const auto* node = services_.node(channel_);
+        C::ServiceEligibility eligibility;
+        // A fresh INITIALIZING observation inhibits SDOs. Wait for current service
+        // eligibility within this check's original budget, without changing NMT or 1017.
+        if (node && C::serviceEligibility(*node, now, eligibility) && !eligibility.probeUpload) {
+            phase_ = Phase::WAIT_STEP;
+            return;
+        }
+        const auto mode = step_ == 0 ? DiscoveryMode::PROBE : DiscoveryMode::IDENTITY;
+        const auto kind = step_ == 0 ? L::ReadKind::PROBE : L::ReadKind::IDENTITY;
+        if (!device_.discover(mode, &channel_, 1, now, cutoffUs_, device_.readOptions(kind, false))) {
+            finish(StartupOutcome::UNRESOLVED);
+            return;
+        }
+        phase_ = Phase::DISCOVERY;
+        return;
+    }
+    L::ReadKind kind = L::ReadKind::STATE;
+    uint8_t mask = 0, pdo = 0;
+    // Skip unchecked fields where the application has no explicit expected values. Always
+    // read STATUS/MONITORS and heartbeat so the report retains their observed values.
+    for (; step_ < 14; ++step_) {
+        if (step_ == 2) { kind = L::ReadKind::STATE; mask = stateMask; break; }
+        if (step_ == 3) { kind = L::ReadKind::CONFIG; break; }
+        if (step_ == 4 && a.expectRamps) { kind = L::ReadKind::DRIVER_MOTION_PARAMETERS; break; }
+        if (step_ == 5 && a.expectInputs) { kind = L::ReadKind::IO_INPUT_CONFIGURATION; break; }
+        if (step_ >= 6 && step_ < 10 && (a.expectRpdoMask & bit(step_ - 6))) {
+            kind = L::ReadKind::RPDO_MAPPING; pdo = step_ - 5; break;
+        }
+        if (step_ >= 10 && (a.expectTpdoMask & bit(step_ - 10))) {
+            kind = L::ReadKind::TPDO_MAPPING; pdo = step_ - 9; break;
+        }
+    }
+    if (step_ == 14) {
+        finish(reports_[channel_].mismatchCount ? StartupOutcome::CONFIG_MISMATCH : StartupOutcome::PASSED);
+        return;
+    }
+    auto options = device_.readOptions(kind, false);
+    options.pdoNumber = pdo;
+    M::TimingPolicy timing;
+    if (owner_.timingConfigured(target.channel.binding) && owner_.timing(target.channel.binding, timing))
+        options.responseTimeoutUs = timing.responseTimeoutUs;
+    if (!app_.requestStartupReadAt(kind, target, now, cutoffUs_, options, mask)) {
+        finish(StartupOutcome::UNRESOLVED);
+        return;
+    }
+    phase_ = Phase::READBACK;
+    if (!grantNext(now))
+        app_.cancelRead(now);
+}
+void StartupChecks::startDrain(const L::ReadTarget& target, uint64_t now) noexcept {
+    MotorControlCANOwner::SdoReuse reuse;
+    if (!owner_.sdoReuse(target.channel.binding, reuse) ||
+        reuse.policy == MotorControlCANOwner::SdoReusePolicy::NONE || services_.reuseRefused(channel_) ||
+        markerSerial_ == UINT32_MAX) {
+        finish(StartupOutcome::UNRESOLVED);
+        return;
+    }
+    // A new boot quarantines the previous session. This is the application's single explicit
+    // marker attempt, using the configured accepted-risk policy; no timeout or motion is replayed.
+    C::SdoTransfer marker;
+    marker.channel = target.channel;
+    marker.operation = marker.request = marker.step = markerSerial_ + 1;
+    marker.direction = C::SdoDirection::UPLOAD;
+    marker.readEffect = C::SdoReadEffect::ACCEPTED_UNQUALIFIED;
+    marker.uploadSize = C::SdoUploadSize::EXACT;
+    marker.allowSegmentedUpload = false;
+    marker.deadlineUs = cutoffUs_;
+    marker.responseTimeoutUs = reuse.markerResponseTimeoutUs ? reuse.markerResponseTimeoutUs :
+                              device_.readOptions(L::ReadKind::PROBE, false).responseTimeoutUs;
+    C::SdoDrainPremises accepted;
+    accepted.soleClient = accepted.orderedServer = true; // Existing policy's stated, unproved risk.
+    phase_ = Phase::WAIT_STEP;
+    for (unsigned i = 0; i < reuse.markerCount; ++i) {
+        marker.index = reuse.markers[i].index;
+        marker.subindex = reuse.markers[i].subindex;
+        marker.size = reuse.markers[i].size;
+        if (!services_.checkDrain(channel_, marker, accepted, now))
+            continue;
+        if (owner_.admitDrainMarker(marker, now, marker_) == MotorControlCANOwner::BusAdmission::ACCEPTED) {
+            bootRepair_ &= uint8_t(~bit(channel_));
+            ++markerSerial_;
+            phase_ = Phase::DRAIN;
+        }
+        return;
+    }
+}
+void StartupChecks::finishDrain(uint64_t now) noexcept {
+    const auto* result = owner_.result(marker_);
+    if (!result)
+        return;
+    const bool success = result->service.outcome == C::SdoOutcome::SUCCESS;
+    if (!owner_.release(marker_))
+        return;
+    marker_ = RequestId();
+    if (!success) {
+        finish(StartupOutcome::UNRESOLVED);
+        return;
+    }
+    phase_ = Phase::WAIT_STEP;
+    startStep(now);
+}
+void StartupChecks::finishDiscovery(uint64_t now) noexcept {
+    auto& scan = device_.discovery();
+    if (!scan.complete())
+        return;
+    const auto* finding = scan.result(0);
+    auto& r = reports_[channel_];
+    r.heard |= (finding->heartbeat.present && finding->heartbeat.processedUs >= startedUs_) ||
+               (finding->bootup.present && finding->bootup.processedUs >= startedUs_);
+    r.readOutcome = finding->read.outcome;
+    const auto outcome = finding->outcome;
+    bool passed = outcome == DiscoveryOutcome::PRESENCE || outcome == DiscoveryOutcome::GENERIC_IDENTITY;
+    StartupOutcome failure = outcome == DiscoveryOutcome::NO_RESPONSE ? StartupOutcome::UNAVAILABLE : StartupOutcome::UNRESOLVED;
+    if (passed && step_ == 0)
+        r.answered = true;
+    if (passed && step_ == 1) {
+        L::ReadTarget current;
+        L::IdentityObservation observed;
+        passed = device_.target(channel_, current) &&
+                 L::getIdentity(finding->read, current, now, budgetUs_, observed) &&
+                 L::checkIdentity(r.identity, observed, current, table_.axes[channel_].expectedIdentity,
+                                  L::IdentityBasis::MEASURED, now);
+        if (passed && r.identity.outcome != L::IdentityOutcome::CONFIRMED) {
+            passed = false;
+            failure = StartupOutcome::IDENTITY_MISMATCH;
+        }
+    }
+    scan.release();
+    if (!passed) {
+        finish(failure);
+        return;
+    }
+    ++step_;
+    startStep(now);
+}
+bool StartupChecks::grantNext(uint64_t now) noexcept {
+    L::PreparedRead next;
+    const auto& read = app_.readContext();
+    if (!L::nextRead(read, now, next) || !next.ready)
+        return false;
+    return !next.transfer.requireUploadReview ||
+           (review_ && review_(reviewContext_, next.transfer, read.target.nodeGeneration, channel_, now));
+}
+void StartupChecks::finishReadback(uint64_t now) noexcept {
+    if (app_.pendingRequest().owner && owner_.result(app_.pendingRequest())) {
+        if (!app_.advanceRead(now))
+            return;
+        if (app_.readContext().state == M::ReadState::ACTIVE && !grantNext(now))
+            app_.cancelRead(now);
+    }
+    const auto& read = app_.readContext();
+    if (read.state == M::ReadState::ACTIVE)
+        return;
+    auto& r = reports_[channel_];
+    r.readOutcome = read.outcome;
+    const auto& a = table_.axes[channel_];
+    L::ReadTarget current;
+    bool passed = read.state == M::ReadState::SUCCEEDED && !read.invalidated &&
+                 device_.target(channel_, current) && owner_.matchesChannel(read.target.channel, read.target.nodeGeneration) &&
+                 M::sameBinding(read.target.channel.binding, current.channel.binding) && read.target.nodeGeneration == current.nodeGeneration;
+    if (passed) {
+        if (step_ == 2) {
+            L::StateObservation status, monitors;
+            passed = L::getStateBlock(read, L::StateBlock::STATUS, current, now, budgetUs_, status) &&
+                     L::getStateBlock(read, L::StateBlock::MONITORS, current, now, budgetUs_, monitors);
+            if (passed) {
+                r.released = (monitors.monitor & L::MONITOR_RELEASED) != 0 &&
+                             (status.statusword & L::STATUS_LOW_BITS) <= 1;
+                r.releaseUs = monitors.window.earliestUs < status.window.earliestUs ?
+                              monitors.window.earliestUs : status.window.earliestUs;
+                if (a.expectMode) compare(0x6061, 0, uint8_t(a.mode), status.modeRaw);
+            }
+        } else {
+            // These values came from a completed, current, finite typed group. The comparison
+            // is raw equality only; it cannot qualify a live PDO map or electrical input.
+            for (unsigned i = 0; i < read.count; ++i) {
+                const auto& v = read.values[i];
+                if (step_ == 3 && v.object.index == 0x1017) {
+                    r.heartbeatKnown = true; r.heartbeat = uint16_t(v.raw);
+                    if (a.expectHeartbeat) compare(v.object.index, v.object.subindex, a.heartbeat, v.raw);
+                } else if (step_ == 4 && (v.object.index == 0x6083 || v.object.index == 0x6084)) {
+                    compare(v.object.index, 0, v.object.index == 0x6083 ? a.accelerationMs : a.decelerationMs, v.raw);
+                } else if (step_ == 5 && v.object.subindex) {
+                    compare(v.object.index, v.object.subindex, v.object.subindex == 1 ? a.inputPolarity : a.inputFunctions[v.object.subindex - 2], v.raw);
+                } else if (step_ >= 6) {
+                    const auto& map = step_ < 10 ? a.rpdo[step_ - 6] : a.tpdo[step_ - 10];
+                    compare(v.object.index, v.object.subindex, v.object.subindex ? map.words[v.object.subindex - 1] : map.countRaw, v.raw);
+                }
+            }
+        }
+    }
+    if (!app_.releaseRead())
+        return;
+    if (!passed) {
+        finish(StartupOutcome::UNRESOLVED);
+        return;
+    }
+    ++step_;
+    startStep(now);
+}
+void StartupChecks::advance(uint64_t now, const CanRuntimeStatus& status) noexcept {
+    if (!started_ || now < lastUs_ || now != owner_.lastTimeUs())
+        return;
+    lastUs_ = now;
+    observe(now, status);
+    if (phase_ == Phase::PASSIVE) {
+        if (now < passiveUntil_)
+            return;
+        phase_ = Phase::START_AXIS;
+    }
+    if (phase_ == Phase::IDLE && pending_)
+        phase_ = Phase::START_AXIS;
+    if (phase_ == Phase::START_AXIS) {
+        // A foreign retained result may exist when a reboot is noticed. Wait for its ordinary
+        // settlement; never consume or clear somebody else's read or discovery context.
+        if (app_.readContext().state != M::ReadState::EMPTY || device_.discovery().active() || device_.discovery().complete())
+            return;
+        if (!pending_) {
+            phase_ = Phase::IDLE;
+            initial_ = false;
+            if (ready()) initialReady_ = true;
+            return;
+        }
+        for (channel_ = 0; channel_ < AXIS_SETTINGS_CAPACITY; ++channel_)
+            if (pending_ & bit(channel_)) break;
+        pending_ &= uint8_t(~bit(channel_));
+        auto& r = reports_[channel_];
+        const bool heard = r.heard, rebooted = r.rebooted;
+        new (&r) StartupAxisReport();
+        r.heard = heard; r.rebooted = rebooted;
+        cutoffUs_ = budgetUs_ <= uint64_t(INT64_MAX) - now ? now + budgetUs_ : uint64_t(INT64_MAX);
+        step_ = 0;
+        startStep(now);
+    } else if (phase_ == Phase::WAIT_STEP) {
+        startStep(now);
+    } else if (phase_ == Phase::DRAIN) {
+        finishDrain(now);
+    } else if (phase_ == Phase::DISCOVERY) {
+        finishDiscovery(now);
+    } else if (phase_ == Phase::READBACK) {
+        finishReadback(now);
+    }
+}
+} // namespace MotorControlCANExample

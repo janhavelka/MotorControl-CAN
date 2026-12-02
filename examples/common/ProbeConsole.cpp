@@ -104,8 +104,8 @@ const ConsoleCommand commands[] = {
      "[RADIAN_ERROR]]]",
      "preparePosition via ProbeApp::executeHostAxis", "explicit scales and required reference",
      E::PURE, C::REPLY, "Preview exact checked targets; never executes motion.", nullptr, 40},
-    {"config", "config", "ProbeApp::hostInterfaceFacts/selected", "host facts", E::CACHE, C::REPLY,
-     "Show supplied host interface and selection facts.", nullptr, 40},
+    {"config", "config | config show [AXIS [SECTION]] | config set AXIS FIELD VALUE | config save|load|defaults", "ProbeApp::hostInterfaceFacts/AxisSettingsStore", "application settings storage", E::HOST_CONFIGURATION, C::REPLY,
+     "Inspect host facts or explicitly manage the startup axis table.", nullptr, 70},
     {"wiring", "wiring [di0..di6|do0..do2 unknown|unconnected|connected]",
      "ProbeApp::setWiring/wiring", "host declarations only", E::HOST_CONFIGURATION, C::REPLY,
      "Declare wiring use without changing terminal functions.", nullptr, 40},
@@ -345,6 +345,10 @@ const ConsoleCommand commands[] = {
     {"job", "job load [TARGET1 RPM1 TARGET2 RPM2 [HALT_DELAY_MS]] | job start|stop | job status [0|1] | job ack RUN STEP",
      "HeadlessJob", "runtime and explicitly configured axes", E::HOST_CONFIGURATION, C::REPLY,
      "Load an explicit two-axis demonstration, start, stop, acknowledge or inspect it.", nullptr, 68},
+    {"startup", "startup start [continue|stop] | startup show [AXIS] | startup identity AXIS | startup mismatch AXIS INDEX | startup ack AXIS", "StartupChecks", "application configuration and controller", E::HOST_CONFIGURATION, C::REPLY,
+     "Run read-only startup checks, inspect results, or acknowledge a checked reboot.", nullptr, 70},
+    {"log", "log show [INDEX] | log clear|save | log reset-test software|task-watchdog", "ApplicationEventLog", "application RAM history", E::HOST_CONFIGURATION, C::REPLY,
+     "Inspect or clear RAM events; explicitly copy only with release evidence.", nullptr, 70},
     {"record",
      "record load LINE | record show|use|drop|save|restore enable|absolute|relative|velocity",
      "ProbeMotion::loadRecord/showRecord/useRecord/dropRecord; RecordStore save/restore",
@@ -1687,6 +1691,10 @@ void ProbeConsole::dispatch(ConsoleLine& line, uint64_t now) noexcept {
     if ((equal(name, "home") || equal(name, "velocity")) && line.count == 2 &&
         equal(line.token(1), "read")) {
         dispatchDevice(line, now);
+        return;
+    }
+    if (equal(name, "startup") || equal(name, "log") || (equal(name, "config") && line.count > 1)) {
+        dispatchStartup(line, now);
         return;
     }
     if (equal(name, "job")) {

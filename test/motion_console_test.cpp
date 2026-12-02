@@ -189,6 +189,57 @@ void retainedNativeMove() {
     CHECK(!r.motion.releaseNormal());
 }
 
+void applicationStartupLimits() {
+    scenario = "startup coordinate and RPM limits apply before native admission";
+    ConsoleRig r;
+    r.drive.position = 10000;
+    r.prepare();
+    r.motion.setApplicationLimits(-1000, 16000, 120);
+    const unsigned sent = r.wire.sentCount;
+    const auto expectRejected = [&](const M::MoveRequest& request, const char* reason) {
+        const auto status = r.motion.requestMove(request, r.now, r.now + LEAD);
+        CHECK(!status && std::strcmp(status.msg, reason) == 0);
+        CHECK(!r.motion.retained() && !r.a.busy());
+    };
+    expectRejected(moveRequest(16001), "application coordinate bound exceeded");
+    expectRejected(moveRequest(-1001), "application coordinate bound exceeded");
+    expectRejected(moveRequest(12000, 121), "application RPM bound exceeded");
+
+    // The displacement itself is inside the bounds, but the current command endpoint is not.
+    auto relative = moveRequest(7000);
+    relative.position.relative = true;
+    expectRejected(relative, "application coordinate bound exceeded");
+
+    // Native motor RPM after gearing, not the number in the request, is constrained.
+    auto loadRate = moveRequest(12000, 25);
+    loadRate.speed.frame = M::CoordinateFrame::LOAD;
+    expectRejected(loadRate, "application RPM bound exceeded");
+    M::FiniteVelocityRequest reverse;
+    reverse.velocity = moveRequest(0, -121).speed;
+    reverse.durationUs = 100000;
+    const auto refused = r.motion.requestVelocity(reverse, L::StopKind::HALT, r.now, r.now + LEAD);
+    CHECK(!refused && std::strcmp(refused.msg, "application RPM bound exceeded") == 0);
+    CHECK(!r.motion.retained() && !r.a.busy());
+    r.drain(5);
+    CHECK(r.wire.sentCount == sent);
+
+    // The policy is inclusive and leaves the ordinary qualified native path intact.
+    CHECK(r.motion.requestMove(moveRequest(16000, 120), r.now, r.now + LEAD));
+    r.drain();
+    CHECK(r.motion.normalResult().state == M::ActionState::SUCCEEDED);
+    CHECK(r.motion.normalResult().target.native == 16000 && r.motion.normalResult().rate.native == 120);
+    CHECK(downloadAt(r, sent, 0x607a, 4, 16000));
+    CHECK(downloadAt(r, sent + 1, 0x6081, 4, 120));
+
+    // A zero RPM cap explicitly disables the application policy, as in the default constructor.
+    ConsoleRig disabled;
+    disabled.prepare();
+    disabled.motion.setApplicationLimits(-1, 1, 0);
+    CHECK(disabled.motion.requestMove(moveRequest(16000), disabled.now, disabled.now + LEAD));
+    disabled.drain();
+    CHECK(disabled.motion.normalResult().state == M::ActionState::SUCCEEDED);
+}
+
 void startupAndRejectedGrammar() {
     scenario = "attachment and command rejection produce no traffic";
     ConsoleRig r;
@@ -1293,6 +1344,7 @@ int main(int argc, char** argv) {
     if (argc != 1 && (argc != 3 || std::strcmp(argv[1], "--transcript")))
         return 2;
     retainedNativeMove();
+    applicationStartupLimits();
     startupAndRejectedGrammar();
     consoleMoveRoutes();
     simpleIntentNeverUsesDefaults();

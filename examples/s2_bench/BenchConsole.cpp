@@ -137,6 +137,10 @@ const char* dumpRefusal(const BenchHolds& h, bool terminal) noexcept {
 ConsoleGate benchConsoleGate(const ConsoleLine& line) noexcept {
     const char* name = line.token(0);
     const char* first = line.token(1);
+    if ((is(name, "startup") && is(first, "start")) ||
+        ((is(name, "config") || is(name, "log")) && is(first, "save")) ||
+        (is(name, "log") && is(first, "reset-test")))
+        return ConsoleGate::IDLE_BENCH;
     if (is(name,"job"))
         return is(first,"start") ? ConsoleGate::IDLE_BENCH : ConsoleGate::ALWAYS;
     if (is(name, "sync"))
@@ -838,7 +842,7 @@ void BenchConsole::service(uint64_t now, const BenchActivity& bench) noexcept {
 }
 bool BenchConsole::holds() const noexcept {
     return (runtime_ && (runtime_->pendingConsole() || runtime_->pendingTyped() || runtime_->jobActive())) || console_.retainsOperation() || console_.tracing() || device_.monitoring() ||
-           device_.discovery().active();
+           device_.discovery().active() || console_.startupBusy();
 }
 bool BenchConsole::fault(unsigned node) const noexcept {
     const C::NodeSnapshot* n = firmware_.services().node(uint8_t(node - 1));

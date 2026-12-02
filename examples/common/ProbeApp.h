@@ -219,6 +219,31 @@ class ProbeApp {
     requestOrdinaryRead(MotorControlCAN::LICHUAN_C::ReadKind kind, uint64_t nowUs,
                         uint64_t deadlineUs, const MotorControlCAN::LICHUAN_C::ReadOptions& options,
                         uint8_t stateMask = 0) noexcept;
+    /** Prepare a checked ordinary read for an explicit current axis without changing selection.
+     * Parameters and failure atomicity match requestOrdinaryRead and requestOrdinaryStateAt.
+     * The read remains subject to the same reviewed ordinary-read policy.
+     * @param kind Explicit finite read kind available through the ordinary application.
+     * @param target Explicit configured route with current node and binding generations.
+     * @param nowUs Owner monotonic admission time in microseconds.
+     * @param deadlineUs Absolute operation cutoff in the same clock.
+     * @param options Per-service timing and read permissions.
+     * @param mask Requested STATE blocks, zero for other read kinds.
+     * @return Admission status; rejection preserves the preceding read. */
+    MotorControlCAN::Status requestOrdinaryReadAt(MotorControlCAN::LICHUAN_C::ReadKind kind,
+            const MotorControlCAN::LICHUAN_C::ReadTarget& target, uint64_t nowUs, uint64_t deadlineUs,
+            const MotorControlCAN::LICHUAN_C::ReadOptions& options, uint8_t mask = 0) noexcept {
+        return requestAt(kind, target, nowUs, deadlineUs, options, mask, true);
+    }
+    /** Prepare an explicitly selected startup readback group on a current route. The caller owns
+     * the configured review intent and any exact upload grant required by the owner. Does not
+     * change the ordinary read policy or establish harmless effects. No selection change.
+     * @param kind STATE, CONFIG, DRIVER_MOTION_PARAMETERS, IO_INPUT_CONFIGURATION or PDO mapping.
+     * @param target Current explicit target. @param nowUs Owner time in microseconds.
+     * @param deadlineUs Exclusive operation cutoff. @param options Service policy, including PDO number.
+     * @param mask STATE block selection, zero otherwise. @return Local preparation status. */
+    MotorControlCAN::Status requestStartupReadAt(MotorControlCAN::LICHUAN_C::ReadKind kind,
+            const MotorControlCAN::LICHUAN_C::ReadTarget& target, uint64_t nowUs, uint64_t deadlineUs,
+            const MotorControlCAN::LICHUAN_C::ReadOptions& options, uint8_t mask = 0) noexcept;
     /** Prepare a checked state read for an explicit current axis without changing console selection.
      * @param target Explicit configured route with current node and binding generations.
      * @param nowUs Owner monotonic admission time in microseconds.

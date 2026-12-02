@@ -104,3 +104,7 @@ Historical audit and implementation reports remain linked from
 [progress](prompts/PROGRESS.md) and [the documentation index](README.md).
 The former stage numbering is retained in [SPLIT_MAP](prompts/SPLIT_MAP.md);
 do not restore its old catch-all assignments.
+
+Prompt 70 adds the checked application startup recipe, application-owned persistent
+axis table and reset/event history. The physical trials remain assigned to the owner
+return table; runtime table edits and monitor-only lanes remain Prompt 75.

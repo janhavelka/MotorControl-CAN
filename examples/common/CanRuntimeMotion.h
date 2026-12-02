@@ -92,6 +92,10 @@ class CanRuntimeMotion {
     CanRuntimeDetail::IngressState& ingress_;
     HeadlessJob& job_;
     Board board_;
+    CanIdentity rebootStops_[CAN_RUNTIME_AXES];
+    uint32_t rebootRequest_ = 0;
+    void superviseStartup(const CanRuntimeStatus&, const CanTerminal*, unsigned, uint64_t) noexcept;
+
     void* readyContext_ = nullptr;
     bool (*ready_)(void*) = nullptr;
     Line lines_[CAN_RUNTIME_SLOTS];

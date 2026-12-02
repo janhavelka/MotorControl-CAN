@@ -455,3 +455,12 @@ H04 and T04 keep their open physical obligations.
 The [optional bus package](../packaging/bus/README.md) exposes the CANopen services, owner, Lichuan axis binding and TWAI outside the examples. Its package tests cover installation and linking. Drive and firmware qualification use the existing operation evidence.
 
 The common feedback tests cover independent position and rate calibration, stale or mismatched evidence and preservation of the original measurements. Contrast fixtures exercise absolute, relative, wrapped and finite-velocity requests with independent position and speed scales.
+
+## Prompt 70 application startup and persistence
+
+| Feature | Software path | Device evidence |
+| --- | --- | --- |
+| Versioned CRC A/B axis table | `AxisSettingsStore`, `prompt70_settings_test` | Persistent save/reset trial deferred |
+| Checked read-only startup and reboot acknowledgment | `StartupChecks`, `startup_checks_test` | Prior raw readback provides expectations; startup image trial pending |
+| MCU reset history and guarded snapshot | `ApplicationEventLog`, `EspApplicationStore`, `application_event_log_test` | Software reset/watchdog trial pending |
+| Console application settings and reports | `ProbeConsoleStartup`, shared runtime and board hooks | S2 placement and hardware behavior pending |

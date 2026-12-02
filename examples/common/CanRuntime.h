@@ -22,6 +22,7 @@ enum class CanSource : uint8_t {
     JOB, ///< Headless job table executor.
     APPLICATION, ///< Upper firmware caller.
     CONSOLE_HUMAN, ///< Generated request ID for a console line without a caller-supplied ID.
+    SUPERVISOR, ///< Startup/reboot policy stop requests.
 };
 /** Typed upper-firmware requests and the original console protocol. */
 enum class CanCommandKind : uint8_t {

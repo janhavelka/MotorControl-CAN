@@ -12,6 +12,9 @@
 #include "ProbeSettings.h"
 #include "ProbeSync.h"
 #include "RecordStore.h"
+#include "AxisSettingsStore.h"
+#include "ApplicationEventLog.h"
+#include "StartupChecks.h"
 
 namespace MotorControlCANExample {
 /** Effect classification used by this inventory and later device routes. */
@@ -296,6 +299,43 @@ class ProbeConsole {
         recordStore_ = store;
         return true;
     }
+    /** Attach application-owned startup settings, checks and event history. Reads storage only.
+     * @param checks Stationary startup checker. @param table Pending RAM table, replaced by load.
+     * @param store Stationary A/B store. @param events Stationary history.
+     * @param eventStore Borrowed optional snapshot callback.
+     * @return True if attached to the worker runtime; false unchanged for duplicate or absent runtime. */
+    bool attachStartup(StartupChecks& checks, AxisSettingsTable& table, AxisSettingsStore& store,
+                       ApplicationEventLog& events, const ApplicationEventStore& eventStore) noexcept;
+    /** Start an explicit checked startup after the application has opened the controller.
+     * @param nowUs Supplied monotonic microseconds. @param passiveUs Passive observation interval.
+     * @param axisBudgetUs Finite per-axis read budget in microseconds.
+     * @param stopOthers Request one stop on other axes after reboot or loss when true.
+     * @return True when a finite verification was started; no drive command is sent here. */
+    bool beginStartup(uint64_t nowUs, uint64_t passiveUs = 500000, uint64_t axisBudgetUs = 10000000, bool stopOthers = true) noexcept;
+    /** Attach the boot log even when the larger startup recipe is placed on demand.
+     * @param events Stationary history. @param store Optional snapshot hook. */
+    void attachApplicationLog(ApplicationEventLog& events, const ApplicationEventStore& store) noexcept {
+        eventLog_ = &events; eventStore_ = store;
+    }
+    /** Install a worker-local lazy placement callback for a constrained example.
+     * @param context Stationary application context. @param place Callback to construct and attach once. */
+    void setStartupPlacement(void* context, bool (*place)(void*)) noexcept { startupPlacement_ = context; placeStartup_ = place; }
+    /** Install an explicit local-controller opening hook for the checked recipe.
+     * @param context Stationary board assembly. @param open Open or confirm the configured local controller. */
+    void setStartupOpen(void* context, bool (*open)(void*)) noexcept { startupOpenContext_ = context; startupOpen_ = open; }
+    /** Attach an explicitly authorized MCU reset test hook; no reset at attachment.
+     * @param test Function returning true when the test was armed; true argument requests TWDT expiry. */
+    void setResetTest(bool (*test)(bool)) noexcept { resetTest_ = test; }
+    /** Enforce the checked startup gate even before local controller installation succeeds. */
+    void requireStartup() noexcept { if (startup_) startupEngaged_ = true; }
+    /** @return True after the application has selected the checked-startup policy. */
+    bool startupEngaged() const noexcept { return startupEngaged_; }
+    /** @param binding Current selected binding. @return True outside checked startup or after this axis passes and is acknowledged. */
+    bool startupMotionAllowed(const MotorControlCAN::Binding& binding) const noexcept;
+    /** @param binding Current exact application lane. @return Frozen selected table entry, or null. */
+    const AxisSettings* startupAxisSettings(const MotorControlCAN::Binding& binding) const noexcept;
+    /** @return True while the startup application owns the shared read workspace. */
+    bool startupBusy() const noexcept { return startupEngaged_ && startup_->busy(); }
     /** Withdraw the selected attachment, or the sole attachment when none is selected.
      * No traffic; the attachment's own results and native contexts stay as they are.
      * @return False unchanged while its console correlation is retained or selection is ambiguous. */
@@ -379,6 +419,26 @@ class ProbeConsole {
     ConsoleBusSource bus_;
     ConsoleBitrateSource bitrate_; // `bitrate reopen`'s controller selection (prompt 61).
     RecordStore recordStore_;
+    StartupChecks* startup_ = nullptr;
+    AxisSettingsTable* axisSettings_ = nullptr;
+    AxisSettingsStore* axisSettingsStore_ = nullptr;
+    ApplicationEventLog* eventLog_ = nullptr;
+    ApplicationEventStore eventStore_;
+    AxisSettingsLoadReport startupLoad_;
+    bool startupEngaged_ = false;
+    bool resetTestPending_ = false;
+    bool (*resetTest_)(bool) = nullptr;
+    void* startupPlacement_ = nullptr;
+    bool (*placeStartup_)(void*) = nullptr;
+    void* startupOpenContext_ = nullptr;
+    bool (*startupOpen_)(void*) = nullptr;
+    uint32_t eventEmcy_[CAN_RUNTIME_AXES] = {}, eventRepair_[CAN_RUNTIME_AXES] = {};
+    CanAxisStatus eventAxes_[CAN_RUNTIME_AXES];
+    bool eventLost_[CAN_RUNTIME_AXES] = {};
+    void dispatchStartup(const ConsoleLine&, uint64_t) noexcept;
+    bool startupAllowsDispatch(const CanCommand&, const ConsoleLine*) noexcept;
+    void observeApplication(const CanRuntimeStatus&, const CanTerminal*, unsigned, uint64_t) noexcept;
+
     /** `record show`'s canonical line, emitted after its reply as record_line parts of at most
      * RECORD_LINE_PART bytes, each a complete record; save and restore use the same buffer. */
     struct RecordLine {

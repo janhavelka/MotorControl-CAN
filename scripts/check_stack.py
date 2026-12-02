@@ -67,6 +67,7 @@ SDK_ONLY = {
     "examples/common/EspProbePlatform.cpp": "includes FreeRTOS, esp_timer and console driver headers",
     "examples/common/EspTransceiverPin.cpp": "includes ESP-IDF GPIO driver headers",
     "examples/common/EspStopLine.cpp": "includes ESP-IDF GPIO driver headers",
+    "examples/common/EspApplicationStore.cpp": "includes ESP-IDF NVS or Arduino Preferences headers",
     "examples/common/EspRecordStore.cpp": "includes ESP-IDF NVS or Arduino Preferences headers",
     "examples/s2_bench/main/main.cpp": "includes FreeRTOS and console driver headers",
     "examples/probe_idf/main/main.cpp": "includes FreeRTOS headers through EspProbeMain.h",

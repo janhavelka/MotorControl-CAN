@@ -75,4 +75,9 @@ CanWatchdogStatus espCanWatchdogStatus() noexcept;
 /** Fault-injection hook for a separately authorized watchdog trial.
  * @param enabled True suppresses feeding on future passes until cleared. A real TWDT may expire. */
 void espCanWithholdWatchdogForTest(bool enabled) noexcept;
+/** Explicit reset test callback for a checked, released application; never invoked at startup.
+ * @param watchdog True selects actual task watchdog expiry; false requests esp_restart.
+ * @return True when an enabled panic-on-timeout watchdog was armed, false if unavailable.
+ * Software reset does not return; caller must have checked release and absence of SYNC. */
+bool espCanResetTest(bool watchdog) noexcept;
 } // namespace MotorControlCANExample

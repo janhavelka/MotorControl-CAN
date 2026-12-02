@@ -59,6 +59,9 @@ class ProbeDevice {
      * @return Status; ambiguous/missing matches fail without device traffic.
      */
     MotorControlCAN::Status selectAddress(uint32_t address, uint32_t subaxis) noexcept;
+    /** Inspect the current native node snapshot at a configured slot, without selecting it.
+     * @param slot Configured channel ordinal. @return Borrowed snapshot or null if unavailable. */
+    const MotorControlCAN::CANOPEN::NodeSnapshot* nodeAt(uint8_t slot) const noexcept { return services_.node(slot); }
     /** @return Cached selected node, null for no/currently invalid selection. No I/O. */
     const MotorControlCAN::CANOPEN::NodeSnapshot* node() const noexcept;
     /** @param slot PDO storage slot. @return Borrowed cached map/sample, or null. No readback. */

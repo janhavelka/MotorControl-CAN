@@ -55,6 +55,7 @@ def firmware_inventory(root=ROOT):
     required = {"examples/common/ProbeApp.cpp", "examples/common/ProbeAppLocal.cpp", "examples/common/ProbeConsole.cpp",
                 "examples/common/CanRuntime.cpp", "examples/common/CanRuntimeMotion.cpp",
                 "examples/common/ProbeConsoleRuntime.cpp", "examples/common/HeadlessJob.cpp",
+                "examples/common/AxisSettingsStore.cpp", "examples/common/ApplicationEventLog.cpp", "examples/common/StartupChecks.cpp", "examples/common/ProbeConsoleStartup.cpp", "examples/common/EspApplicationStore.cpp",
                 "examples/common/EspCanRuntime.cpp",
                 "examples/common/ProbeConsoleMotion.cpp", "examples/common/ProbeMotion.cpp",
                 "examples/common/MotionIntent.cpp", "examples/common/ProbeDevice.cpp", "examples/common/ProbeSettings.cpp", "examples/common/ProbeCommissioning.cpp", "examples/common/ConfigurationRestore.cpp", "examples/common/ProbePlatform.cpp",

@@ -1,0 +1,146 @@
+/** @file StartupChecks.h
+ * @brief Bounded application startup verification and reboot acknowledgment.
+ * SPDX-License-Identifier: MIT
+ */
+#pragma once
+#include "AxisSettingsStore.h"
+#include "CanRuntime.h"
+#include "ProbeDevice.h"
+
+namespace MotorControlCANExample {
+/** Per-axis check disposition; passive hearing and native read failures are separate facts. */
+enum class StartupOutcome : uint8_t {
+    PENDING,           ///< Scheduled or checking; no positive current verdict.
+    PASSED,            ///< Required startup reads and configured comparisons succeeded.
+    UNAVAILABLE,       ///< The explicit presence probe timed out; absence is not established.
+    IDENTITY_MISMATCH, ///< Current product identity differs from the table's reference.
+    CONFIG_MISMATCH,   ///< One or more configured raw field comparisons differ.
+    UNRESOLVED,        ///< Readback, route eligibility, correlation or other prerequisites failed.
+    ACK_REQUIRED       ///< Recheck passed but explicit operator acknowledgement is still required.
+};
+/** Exact expected and acquired raw configuration field. */
+struct StartupMismatch {
+    uint16_t index = 0;   ///< Native object index.
+    uint8_t subindex = 0; ///< Native object subindex.
+    uint32_t expected = 0; ///< Table's expected raw object representation.
+    uint32_t observed = 0; ///< Acquired raw value from the same typed read group.
+};
+/** Last complete check for one table lane, including unavailable or unresolved evidence. */
+struct StartupAxisReport {
+    StartupOutcome outcome = StartupOutcome::PENDING; ///< Current application readback disposition.
+    bool heard = false; ///< Boot-up or heartbeat during the passive observation or scan.
+    bool answered = false; ///< Explicit PROBE succeeded.
+    bool unresolved = false; ///< Channel quarantine observed, independent of outcome.
+    bool rebooted = false; ///< Revalidation needs an operator acknowledgement.
+    bool released = false; ///< Positive current-boot released observation, withdrawn on command or lifecycle change.
+    uint64_t releaseUs = 0; ///< Earliest STATUS/MONITORS observation, meaningful while released.
+    bool heartbeatKnown = false; ///< True when the producer heartbeat value was read successfully.
+    uint16_t heartbeat = 0; ///< Raw 1017 readback, also reported on mismatch.
+    MotorControlCAN::ReadOutcome readOutcome = MotorControlCAN::ReadOutcome::NONE; ///< Latest typed read's terminal outcome.
+    MotorControlCAN::LICHUAN_C::IdentityCheck identity; ///< Checked prompt 57 product and firmware comparison.
+    static constexpr unsigned MAX_MISMATCHES = 52; ///< Mode, two ramps, eight DI words, heartbeat and eight five-word maps.
+    StartupMismatch mismatches[MAX_MISMATCHES]; ///< Owned mismatch records, valid through mismatchCount only.
+    uint8_t mismatchCount = 0; ///< Number of retained mismatched fields, bounded by MAX_MISMATCHES.
+};
+/** @param outcome Retained disposition. @return Stable report name. */
+const char* startupOutcomeName(StartupOutcome outcome) noexcept;
+
+/** Single owner-task startup recipe. No receiver, controller, retry, downloads or automatic enable.
+ * The caller drives the stop line to STOP before begin(), establishes the exclusive initial route
+ * premise, and continues normal ProbeApp/ProbeConsole service between advance() calls. The caller
+ * prevents foreign reads from taking the shared read slot while busy and gates every motion path. */
+class StartupChecks {
+  public:
+    /** All borrowed objects must outlive this worker-local application.
+     * @param app Shared application read workspace.
+     * @param device Attached discovery and configured target owner.
+     * @param owner Sole CAN interface owner.
+     * @param services Owner's existing CANopen service storage. */
+    StartupChecks(ProbeApp& app, ProbeDevice& device, CanBusOwner& owner,
+                  MotorControlCAN::CANOPEN::SdoClient& services) noexcept;
+    /** Copy an explicit table and start bounded passive listening, then a per-axis read budget.
+     * passiveUs is also the board's host evidence-age cap: an INITIALIZING frame must not be
+     * treated as current forever when the drive's producer heartbeat is disabled.
+     * Empty slots receive the board's explicitly selected predefined CANopen identifiers; existing
+     * routes must match the table. No network request is generated here.
+     * @param table Validated application table, copied on admission.
+     * @param nowUs Nondecreasing supplied owner time in microseconds.
+     * @param passiveUs Board-selected nonzero passive window and host evidence-age cap, microseconds.
+     * @param axisBudgetUs Nonzero maximum check budget per axis, also the cap on positive release evidence age.
+     * @param stopOthers True requests an explicit stop of other axes on a later reboot or loss; false leaves their policy unchanged.
+     * @return True when the passive verification started. False for invalid/busy storage or route setup failure. */
+    bool begin(const AxisSettingsTable& table, uint64_t nowUs, uint64_t passiveUs,
+               uint64_t axisBudgetUs, bool stopOthers = true) noexcept;
+    /** Advance once after the ordinary owner and device pass; no nested receive or service call.
+     * @param nowUs Same monotonic processing microseconds as the completed owner turn.
+     * @param status Latest runtime observations, copied for change detection during this call. */
+    void advance(uint64_t nowUs, const CanRuntimeStatus& status) noexcept;
+    /** @return True while the startup sequence reserves its shared read workspace. */
+    bool busy() const noexcept { return phase_ != Phase::IDLE; }
+    /** @return True after a valid startup table was selected at least once. */
+    bool started() const noexcept { return started_; }
+    /** @return True once every required axis has passed and any optional missing axis is excluded. */
+    bool ready() const noexcept;
+    /** @param channel Zero-based fixed lane index.
+     * @return True only when the initial required gate and current per-axis pass permit motion admission. */
+    bool allowsMotion(unsigned channel) const noexcept;
+    /** Accept only an explicitly passed reboot check for this current lane. No motor I/O.
+     * @param channel Zero-based fixed lane index.
+     * @return True once a passed current recheck has been acknowledged. */
+    bool acknowledge(unsigned channel) noexcept;
+    /** @param channel Zero-based lane index, caller must provide a value less than AXIS_SETTINGS_CAPACITY.
+     * @return Borrowed lane report, valid until next mutation. */
+    const StartupAxisReport& report(unsigned channel) const noexcept { return reports_[channel]; }
+    /** @return Borrowed frozen table, valid until a later successful begin. */
+    const AxisSettingsTable& table() const noexcept { return table_; }
+    /** @return True only with positive, current and recent released evidence for every configured axis. */
+    bool allReleased() const noexcept;
+    /** Withdraw positive release evidence before admitting a command that may change it.
+     * @param channel Zero-based lane index; values outside the table are ignored. */
+    void invalidateRelease(unsigned channel) noexcept;
+    /** @return One-shot mask of other lanes requested to stop; the caller owns stop execution and evidence. */
+    uint8_t takeStopOthersMask() noexcept;
+    /** @return One-shot mask of lanes with new boot or presence events. */
+    uint8_t takeRebootMask() noexcept;
+    /** Install an external review hook for exact single-use PDO map upload grants. The hook must
+     * record the actual reviewed fixture and finite intent and authorize only the supplied transfer.
+     * Null or refusal leaves the requested PDO readback unresolved. */
+    using PdoReadReview = bool (*)(void*, const MotorControlCAN::CANOPEN::SdoTransfer&,
+                                  MotorControlCAN::Generation, uint8_t, uint64_t);
+    /** @param review Callback authorizing exactly the selected current-epoch upload; null removes it.
+     * @param context Borrowed stationary callback state, which must outlive the registered hook. */
+    void setPdoReadReview(PdoReadReview review, void* context) noexcept { review_ = review; reviewContext_ = context; }
+  private:
+    enum class Phase : uint8_t { IDLE, PASSIVE, START_AXIS, WAIT_STEP, DRAIN, DISCOVERY, READBACK };
+    ProbeApp& app_;
+    ProbeDevice& device_;
+    CanBusOwner& owner_;
+    MotorControlCAN::CANOPEN::SdoClient& services_;
+    AxisSettingsTable table_;
+    StartupAxisReport reports_[AXIS_SETTINGS_CAPACITY];
+    CanRuntimeStatus previous_;
+    uint32_t previousBootUps_[AXIS_SETTINGS_CAPACITY] = {};
+    Phase phase_ = Phase::IDLE;
+    bool started_ = false, initial_ = true, initialReady_ = false, stopOthers_ = true;
+    uint8_t channel_ = 0, step_ = 0, pending_ = 0, lost_ = 0, stopMask_ = 0, rebootMask_ = 0;
+    uint8_t bootRepair_ = 0; // An observed boot permits one explicit marker under the existing reuse policy.
+    RequestId marker_;
+    uint32_t markerSerial_ = 0;
+    uint32_t controllerEpoch_ = 0;
+    uint64_t lastUs_ = 0, startedUs_ = 0, passiveUntil_ = 0, budgetUs_ = 0, cutoffUs_ = 0;
+    PdoReadReview review_ = nullptr;
+    void* reviewContext_ = nullptr;
+    bool ensureRoutes(const AxisSettingsTable&, uint64_t nowUs) noexcept;
+    bool currentRoute(unsigned channel) const noexcept;
+    void observe(uint64_t nowUs, const CanRuntimeStatus&) noexcept;
+    void reboot(unsigned channel, bool returned, bool reportEvent = true) noexcept;
+    void finish(StartupOutcome) noexcept;
+    void startStep(uint64_t nowUs) noexcept;
+    void startDrain(const MotorControlCAN::LICHUAN_C::ReadTarget&, uint64_t nowUs) noexcept;
+    void finishDrain(uint64_t nowUs) noexcept;
+    void finishDiscovery(uint64_t nowUs) noexcept;
+    void finishReadback(uint64_t nowUs) noexcept;
+    bool grantNext(uint64_t nowUs) noexcept;
+    void compare(uint16_t index, uint8_t subindex, uint32_t expected, uint32_t observed) noexcept;
+};
+} // namespace MotorControlCANExample

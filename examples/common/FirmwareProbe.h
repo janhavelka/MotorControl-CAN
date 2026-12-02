@@ -104,6 +104,7 @@ struct FirmwareConfig {
     FirmwareTarget target = FirmwareTarget::UNSPECIFIED; ///< Console pin policy to apply.
     TwaiConfig controller;   ///< Pins, bitrate, queue depths and timing; no usable defaults.
     TransceiverConfig transceiver; ///< Optional silent input; NONE keeps the transceiver uncontrolled.
+    bool startupChecks = false; ///< Explicit board opt-in for the two-axis checked startup recipe.
     StopLineBoard stopLine; ///< Optional wired stop line; runPin -1 leaves it absent.
 };
 /** Board-level reason a configuration is refused; controller timing/queue values are

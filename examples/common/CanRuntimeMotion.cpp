@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "CanRuntimeMotion.h"
 #include "HeadlessJob.h"
+#include <cstring>
 #include <MotorControlCAN/profiles/lichuan_c/State.h>
 
 namespace MotorControlCANExample {
@@ -49,6 +50,10 @@ CanExecutor CanRuntimeMotion::executor() noexcept {
     };
     e.cancel = [](void* p, const CanCommand& c, uint64_t now) { static_cast<CanRuntimeMotion*>(p)->cancel(c, now); };
     e.snapshot = [](void* p, uint64_t now, CanRuntimeStatus& out) { static_cast<CanRuntimeMotion*>(p)->snapshot(now, out); };
+    e.supervise = [](void* p, O::CanBusOwner*, const CanRuntimeStatus& status,
+                     const CanTerminal* terminals, unsigned count, uint64_t now) {
+        static_cast<CanRuntimeMotion*>(p)->superviseStartup(status, terminals, count, now);
+    };
     return e;
 }
 ProbeMotion* CanRuntimeMotion::motion(unsigned channel) const noexcept {
@@ -113,6 +118,8 @@ bool CanRuntimeMotion::start(const CanCommand& c, uint64_t now, CanTerminal& out
     if (axis && (!m || !m->current() || !M::sameBinding(c.binding, m->target().channel.binding) ||
                  (c.nodeGeneration && c.nodeGeneration != m->target().nodeGeneration)))
         return finish(out, CanOutcome::REFUSED, refused("axis_binding_changed"));
+    if (!console_.startupAllowsDispatch(c, nullptr))
+        return finish(out, CanOutcome::REFUSED, refused("startup_check_required"));
     if (board_.check) {
         const char* blocked = board_.check(board_.context, c, nullptr, now, out.guardUs);
         if (blocked)
@@ -311,6 +318,40 @@ bool CanRuntimeMotion::acknowledgeStandstill(unsigned channel, const L::ReadCont
     if (!session || !session->acknowledgeStandstill(state, age, now)) return false;
     ++standstillGeneration_[channel];
     return true;
+}
+void CanRuntimeMotion::superviseStartup(const CanRuntimeStatus& status, const CanTerminal* terminals,
+                                        unsigned count, uint64_t now) noexcept {
+    console_.observeApplication(status, terminals, count, now);
+    if (console_.eventLog_) {
+        for (unsigned i = 0; i < count; ++i) {
+            const auto* line = findLine(terminals[i].id);
+            if (line && terminals[i].kind == CanCommandKind::CONSOLE_LINE &&
+                (!std::strcmp(line->name, "stop") || !std::strcmp(line->name, "stopline")))
+                console_.eventLog_->append(ApplicationEventKind::STOP, now, terminals[i].channel, unsigned(terminals[i].outcome));
+        }
+    }
+    for (unsigned i = 0; i < CAN_RUNTIME_AXES; ++i) {
+        CanTerminal result;
+        if (rebootStops_[i].token && canRuntimeTake(ingress_, rebootStops_[i], result))
+            rebootStops_[i] = CanIdentity();
+    }
+    if (!console_.startupEngaged_) return;
+    const uint8_t mask = console_.startup_->takeStopOthersMask();
+    for (unsigned i = 0; i < CAN_RUNTIME_AXES; ++i) {
+        if (!(mask & (1u << i)) || rebootStops_[i].token) continue;
+        CanCommand stop;
+        stop.kind = CanCommandKind::STOP;
+        stop.id.source = CanSource::SUPERVISOR;
+        stop.id.requestId = rebootRequest_ == UINT32_MAX ? 0 : ++rebootRequest_;
+        stop.channel = uint8_t(i);
+        stop.binding = status.axes[i].binding;
+        stop.nodeGeneration = status.axes[i].nodeGeneration;
+        stop.fast = true;
+        stop.deadlineUs = now <= uint64_t(INT64_MAX) - 10000000 ? now + 10000000 : uint64_t(INT64_MAX);
+        const auto admission = canRuntimeSubmit(ingress_, stop, now, rebootStops_[i]);
+        if (console_.eventLog_ && admission != CanAdmission::ACCEPTED)
+            console_.eventLog_->append(ApplicationEventKind::STOP, now, uint8_t(i), unsigned(admission));
+    }
 }
 void CanRuntimeMotion::snapshot(uint64_t, CanRuntimeStatus& out) noexcept {
     out.controllerReady = !owner_.resources().inhibited && (!ready_ || ready_(readyContext_));

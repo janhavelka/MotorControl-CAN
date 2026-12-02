@@ -74,7 +74,7 @@ void CanRuntimeMotion::submitLine(const ConsoleLine& line, const char* bytes, si
         (is(name,"velocity") && !is(first,"read"));
     c.inspectOnly = is(name,"release") || is(name,"result") || is(name,"cancel") || is(name,"job") ||
         is(name,"help") || is(name,"caps") || is(name,"version") || is(name,"status") || is(name,"health") ||
-        is(name,"timing") || is(name,"stats") || is(name,"drv") || is(name,"memory") || is(name,"profile");
+        is(name,"startup") || is(name,"config") || is(name,"log") || is(name,"timing") || is(name,"stats") || is(name,"drv") || is(name,"memory") || is(name,"profile");
     if (is(name,"stop")) {
         c.priority = is(first,"all") ? CanPriority::GROUP_STOP : CanPriority::AXIS_STOP;
         c.fast = !(is(first,"normal") || is(line.token(2),"normal"));
@@ -289,7 +289,8 @@ bool CanRuntimeMotion::startLine(const CanCommand& c, Line& pending, ConsoleLine
             return true;
         }
     }
-    const char* blocked = board_.check ? board_.check(board_.context, c, &line, now, out.guardUs) : nullptr;
+    const char* blocked = !console_.startupAllowsDispatch(c, &line) ? "startup_check_required" :
+        board_.check ? board_.check(board_.context, c, &line, now, out.guardUs) : nullptr;
     const auto drops = console_.stats_.outputDropped;
     pending.dispatched = true;
     textOwners_[slot] = 0;

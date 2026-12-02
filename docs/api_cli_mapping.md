@@ -353,3 +353,12 @@ counterpart. The evidence classes, interface state and counters follow the
 console settings call these APIs only, and `drv bus` only reads the board's
 counter source; the [CLI contract](cli_contract.md) gives the fields and their
 record-size reasons.
+
+## Prompt 70 example application
+
+| Intent | Application API | Console |
+| --- | --- | --- |
+| Verify selected axis table | `StartupChecks::begin/advance/report` | `startup start/show/mismatch` |
+| Explicit reboot acknowledgement | `StartupChecks::acknowledge` | `startup ack AXIS` |
+| Application axis table | `AxisSettingsStore::load/save`, `validAxisSettings` | `config show/set/save/load/defaults` |
+| Application event history | `ApplicationEventLog::append/recordReset/event/clear/save` | `log show/clear/save` |

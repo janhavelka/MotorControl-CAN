@@ -180,6 +180,9 @@ inline FirmwareConfig firmwareBoardConfig() noexcept {
     config.target = MOTORCONTROLCAN_FIRMWARE_TARGET;
 #if !MOTORCONTROLCAN_COMPILE_FIXTURE
     config.configured = true;
+#if defined(CONFIG_MOTORCONTROLCAN_STARTUP_CHECKS) || defined(MOTORCONTROLCAN_STARTUP_CHECKS)
+    config.startupChecks = true;
+#endif
     config.controller.txPin = MOTORCONTROLCAN_CAN_TX_PIN;
     config.controller.rxPin = MOTORCONTROLCAN_CAN_RX_PIN;
     config.controller.bitrate = MOTORCONTROLCAN_CAN_BITRATE;

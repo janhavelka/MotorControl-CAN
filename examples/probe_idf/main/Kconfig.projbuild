@@ -15,6 +15,13 @@ config MOTORCONTROLCAN_COMPILE_FIXTURE
     help
         This build fixture establishes no actual board, transceiver or bus.
         Disabling it requires explicit verified controller configuration below.
+config MOTORCONTROLCAN_STARTUP_CHECKS
+    bool "Run the explicitly selected two-axis checked startup at boot"
+    depends on !MOTORCONTROLCAN_COMPILE_FIXTURE && !MOTORCONTROLCAN_SMOKE_HOOK
+    default n
+    help
+        Only select this for the reviewed exclusive CL86-C fixture and table.
+        Opens CAN, listens, then verifies by readback. Never enables or moves.
 config MOTORCONTROLCAN_CAN_TX_PIN
     int "CAN TX GPIO (-1 unknown)"
     default -1

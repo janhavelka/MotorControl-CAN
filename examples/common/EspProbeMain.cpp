@@ -4,6 +4,8 @@
 #include "CanRuntimeMotion.h"
 #include "EspProbePlatform.h"
 #include "EspRecordStore.h"
+#include "EspApplicationStore.h"
+#include <cstdio>
 #include "EspStopLine.h"
 #include "EspTransceiverPin.h"
 #include "IdfTwaiDriver.h"
@@ -121,11 +123,51 @@ void ownerTask(void*) {
         facts.bitrateBitsPerSecond = configuration.controller.bitrate;
         firmware.app().setHostInterfaceFacts(facts);
     }
+    static EspApplicationStore applicationStore;
+    static AxisSettingsStore settingsStore(applicationStore.settings());
+    static AxisSettingsTable axisTable;
+    static ApplicationEventLog eventLog;
+    static StartupChecks startup(firmware.app(), device, firmware.owner(), services);
+    EspApplicationStore::recordReset(eventLog, uint64_t(esp_timer_get_time()));
+    // Initialize before starting CAN. No automatic record write or erase is attempted.
+    if (!turnHook.turn && configuration.configured) applicationStore.initialize();
+    if (!turnHook.turn) {
+        commands.attachStartup(startup, axisTable, settingsStore, eventLog, applicationStore.events());
+        commands.setResetTest(espCanResetTest);
+    }
+    if (!turnHook.turn && configuration.configured) {
+        struct StartupBoard { FirmwareProbe* firmware; ProbeDevice* device; };
+        static StartupBoard startupBoard = {&firmware, &device};
+        commands.setStartupOpen(&startupBoard, [](void* p) {
+            auto& board = *static_cast<StartupBoard*>(p);
+            MotorControlCAN::LICHUAN_C::ReadOptions reads;
+            reads.identityWidths = MotorControlCAN::LICHUAN_C::IdentityWidths::MEASURED_U8;
+            return board.device->setReadOptions(reads) && (board.firmware->running() || board.firmware->start());
+        });
+        startup.setPdoReadReview([](void* context, const MotorControlCAN::CANOPEN::SdoTransfer& transfer,
+                                   MotorControlCAN::Generation generation, uint8_t channel, uint64_t now) {
+            auto& client = *static_cast<MotorControlCAN::CANOPEN::SdoClient*>(context);
+            // The measured two-specimen PDO map records supply this narrow read review.
+            if (!((transfer.index >= 0x1600 && transfer.index <= 0x1603) ||
+                  (transfer.index >= 0x1a00 && transfer.index <= 0x1a03)) || transfer.subindex > 4) return false;
+            uint32_t serial = 0, operation = 0;
+            client.lastExperiment(channel, serial, operation);
+            return serial != UINT32_MAX && client.authorizeUploadExperiment(channel, transfer, generation, serial + 1, now);
+        }, &services);
+    }
     const bool platformReady = console.begin();
+    if (configuration.startupChecks && !turnHook.turn) {
+        commands.requireStartup();
+    }
+    if (configuration.startupChecks && platformReady && firmware.prepared() && !turnHook.turn) {
+        commands.beginStartup(uint64_t(esp_timer_get_time()));
+    }
     FirmwareBootStatus status = firmwareStatus(firmware, platformReady);
     boot.store(status);
     write(firmware,
-          status == FirmwareBootStatus::INACTIVE
+          status == FirmwareBootStatus::RUNNING
+              ? "MotorControl-CAN: checked startup running.\n"
+              : status == FirmwareBootStatus::INACTIVE
               ? "MotorControl-CAN: board accepted; CAN inactive until explicit start.\n"
           : status == FirmwareBootStatus::CONFIGURATION_REQUIRED
               ? "MotorControl-CAN: compile fixture; CAN disabled, configuration required.\n"
@@ -134,6 +176,10 @@ void ownerTask(void*) {
           : status == FirmwareBootStatus::PLATFORM_FAILED
               ? "MotorControl-CAN: platform refused; CAN disabled.\n"
               : "MotorControl-CAN: board configuration refused; CAN disabled.\n");
+    char resetText[96];
+    std::snprintf(resetText, sizeof resetText, "MotorControl-CAN: reset reason=%s raw=%lu\n",
+                  mcuResetReasonName(eventLog.resetReason()), (unsigned long)eventLog.rawResetReason());
+    write(firmware, resetText);
     if (lineHooks.fitted && !lineFitted)
         write(firmware, "MotorControl-CAN: stop line pins or timing refused; no stop line.\n");
     bool failureReported = false;
@@ -165,7 +211,7 @@ void ownerTask(void*) {
                         write(firmware, "MotorControl-CAN: no memory for the selected axis; its commands refuse.\n");
                     }
                 }
-                if (selected.axis && !selected.axis->attached() && selected.axis->follow(now)) {
+                if (selected.axis && selected.axis->needsFollow() && selected.axis->follow(now)) {
                     selected.fault.attach(selected.axis->target().channel.binding, device.node());
                 }
             }

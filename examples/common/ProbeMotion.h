@@ -233,6 +233,14 @@ class ProbeMotion {
     const MotorControlCAN::LICHUAN_C::ReadTarget& target() const noexcept { return current_; }
     /** @return Borrowed live conversion facts; no implied origin or geometry. */
     const MotorControlCAN::AxisConfig& axisConfig() const noexcept { return axis_; }
+    /** Supply startup application's additional native coordinate and motor-RPM bounds.
+     * Call between owner turns, before admission; the bounds never widen native qualification.
+     * @param minimum Inclusive absolute command-coordinate minimum.
+     * @param maximum Inclusive absolute command-coordinate maximum.
+     * @param maximumRpm Positive motor RPM ceiling, zero disables this optional application policy. */
+    void setApplicationLimits(int32_t minimum, int32_t maximum, uint32_t maximumRpm) noexcept {
+        applicationMinimum_ = minimum; applicationMaximum_ = maximum; applicationMaximumRpm_ = maximumRpm;
+    }
     /** Declare one physical DI on this axis. Never writes the drive.
      * @param terminal DI0..DI6. @param wiring Caller-declared installation fact.
      * @return True only for a valid current idle axis and declaration.
@@ -645,6 +653,10 @@ class ProbeMotion {
     const MotorControlCAN::LICHUAN_C::ActionContext* nativeAction() const noexcept;
 
   private:
+    int32_t applicationMinimum_ = INT32_MIN, applicationMaximum_ = INT32_MAX;
+    uint32_t applicationMaximumRpm_ = 0;
+    MotorControlCAN::Status applicationRate(const MotorControlCAN::VelocityRequest&) const noexcept;
+    MotorControlCAN::Status applicationPosition(const MotorControlCAN::PositionRequest&, uint64_t nowUs) const noexcept;
     ProbeApp& app_;
     MotorControlCANOwner::CanBusOwner& owner_;
     AxisSession& session_;

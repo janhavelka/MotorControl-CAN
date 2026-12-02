@@ -36,7 +36,7 @@ checkout. Firmware verification compares the compiled package sources against th
 [reviewed inventory](../examples/common/firmware_sources.json) byte for byte. S3
 uses USB Serial/JTAG; S2 uses exclusive UART0 on GPIO43 TX/GPIO44 RX at 115200
 8N1, with the SDK console disabled. The installed core remains SDK-free C++11.
-The shared entry points admit no startup work. The separate S2 bench image adds
+By default the shared entry points admit no startup work. An explicit `startup start` or the optional boot recipe opens CAN and performs finite reads. The separate S2 bench image adds
 fixed evidence controls and its own `RawEvidence` collector, plus `BenchConsole`
 over the shared `ProbeConsole`. Its explicit arming routes supply measured motion
 prerequisites; the ordinary shared S2 console image attaches none and keeps CAN
@@ -571,3 +571,53 @@ remain internal. [The storage report](reports/prompt_53_storage.md) records reso
 configuration and sizes. [Concurrent axes](multi_axis.md) use the same owner and
 application on both firmware paths. Their physical timing qualification belongs
 to prompt54; compile success is not a board measurement.
+
+## Checked startup, application settings and reset history
+
+For the reviewed exclusive two-CL86-C fixture, an explicitly configured board can select
+`CONFIG_MOTORCONTROLCAN_STARTUP_CHECKS` in ESP-IDF or `MOTORCONTROLCAN_STARTUP_CHECKS`
+in the Arduino board build. A compile-only fixture stays inactive. The checked application
+requests STOP on a fitted line, initializes its own NVS store before CAN opens, loads the
+newest valid axis table, and opens the local controller. A 500 ms passive window and a
+10 s per-axis acquisition budget are board policy. Every configured axis is probed even
+when no boot-up or heartbeat has arrived. A boot-up fact ceases to qualify current NMT
+state after the configured observation age.
+
+The table's compiled recipe uses the measured CL86-C product, observed mode/ramp, DI
+assignments, heartbeat and all eight raw PDO mappings. This is an expected configuration,
+not a claim of current or production-qualified firmware. The reviewed narrow PDO uploads
+receive exact one-use read grants. Product mismatch prevents READY; firmware differences
+are reported. Each required axis must pass. A missing optional axis is reported and excluded.
+No startup download, NMT Start, enable, fault clear or move is issued. Configuration
+changes must use explicit reviewed existing commissioning workflows. Startup write opt-ins
+remain unsupported in this example.
+
+`config set` edits a pending table, `config load` selects persistent contents and
+`config defaults` selects the compiled recipe in RAM. They do not rebind live slots.
+Applying a changed route requires a new boot with exclusive route premises. The table
+contains independent command/gear/feedback scales and limits. Initial shared selected-axis
+attachment uses the supplied units and native command bounds. The typed runtime checks
+the configured motor RPM cap and absolute native bounds. The shared motion helper checks converted rates and position endpoints, including relative/replacement requests. Existing measured operation
+qualification remains required.
+
+`config save` and `log save` require positive, recent released observations for all axes,
+quiet owner work and no active/pending SYNC. The record-save route has the same guard.
+An unknown or unreachable axis prevents a flash write. Firmware NVS uses `mcc_app`, keys
+`axis_a`, `axis_b` and `events`; writes are committed explicitly or through Arduino
+Preferences, and errors never trigger partition erase. A/B records have a magic, record
+and schema version, monotonically increasing serial and CRC-32. Invalid records are
+reported, defaults are used when neither record is usable, and no automatic save occurs.
+
+On a reboot or a lost-and-returning axis, the startup application fences that lane,
+requests one stop of the other lane if selected by policy, and repeats the read check
+through the same owner. When a boot invalidates the SDO channel the configured reuse
+policy controls reopening; the application never replays a drive write. A fresh pass
+requires explicit `startup ack AXIS` before motion admission. The stop or continue choice
+is frozen at `startup start`. The MCU reset reason is printed and retained with the
+newest sixteen events in RAM. The optional event snapshot is an explicit diagnostic
+copy. A software or watchdog reset does not restore a commanded motor state. The attached `log reset-test` route requires the same released/no-SYNC guard. The task-watchdog form requires an SDK subscription and panic-on-timeout enabled; otherwise it refuses.
+
+The S2 bench exposes the same commands after `c` and `o`; the startup storage is placed
+on demand to preserve the legacy fixture's constrained internal RAM. Once checked
+startup is selected, raw bench commands that could bypass its gate are refused; use
+the shared console. A failed placement reports unavailable startup storage.

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Checked application startup and storage
+
+- Added the versioned, checksummed two-slot application axis table, guarded ESP NVS/Preferences
+  storage, finite read-only startup checks and per-field reports.
+- Added reboot invalidation/recheck with explicit operator acknowledgment, retained MCU reset
+  reason and bounded application event history.
+- Added shared `config`, `startup` and `log` routes, with a release/SYNC guard for flash copies.
+
 ### Application CAN task and headless jobs
 
 - Added static command and result storage, independent stop and recovery admission, queue health

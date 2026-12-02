@@ -183,3 +183,13 @@ Not verified: ESP32-S2/S3 boot time and each pin's reset-default pull; the SP706
 - The built watchdog circuit with WDI high-impedance, an MCU reset, power returning after a loss and, if fitted, WDO
   tied to MR: the line must stay at STOP until an explicit release (prompt 69 trials; the chip behavior above is
   documented, not measured).
+
+## MCU and drive restart observations
+
+The checked application prints and retains `esp_reset_reason()` at boot (power-on,
+brownout, panic, task/interrupt watchdog, software or other SDK category). `log show`
+includes the original SDK reason, and the bounded event ring records subsequent bus and
+application observations. Neither a reset reason nor a stop event proves physical
+standstill. A drive boot-up or presence loss/return invalidates that lane's readiness;
+readback and explicit acknowledgement precede a new enable request. No previous motion
+command is replayed. See [checked startup](firmware_examples.md#checked-startup-application-settings-and-reset-history).

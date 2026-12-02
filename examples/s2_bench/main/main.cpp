@@ -9,6 +9,7 @@
 #include "EspCanRuntime.h"
 #include "EspProbePlatform.h"
 #include "EspRecordStore.h"
+#include "EspApplicationStore.h"
 #include "EspTransceiverPin.h"
 #include "FirmwareProbe.h"
 #include "IdfTwaiDriver.h"
@@ -1007,6 +1008,27 @@ bool dumpCapture(E::FirmwareProbe& firmware, const E::SilentCapture& capture, un
 // and refuses the console;
 // nothing else depends on it, and an image that never sees either byte allocates nothing and attaches
 // no device.
+// Application persistence is initialized once before CAN opens. The legacy bench
+// does not execute the startup recipe until an explicit console request.
+E::EspApplicationStore applicationStore;
+E::ApplicationEventLog applicationEvents;
+struct BenchStartup {
+    E::AxisSettingsStore store;
+    E::AxisSettingsTable table;
+    E::StartupChecks checks;
+    BenchStartup(E::FirmwareProbe& firmware, E::ProbeDevice& device, C::SdoClient& services)
+        : store(applicationStore.settings()), checks(firmware.app(), device, firmware.owner(), services) {
+        checks.setPdoReadReview([](void* p, const C::SdoTransfer& transfer, MotorControlCAN::Generation generation,
+                                   uint8_t slot, uint64_t now) {
+            auto& client = *static_cast<C::SdoClient*>(p);
+            if (!((transfer.index >= 0x1600 && transfer.index <= 0x1603) ||
+                  (transfer.index >= 0x1a00 && transfer.index <= 0x1a03)) || transfer.subindex > 4) return false;
+            uint32_t serial = 0, operation = 0;
+            client.lastExperiment(slot, serial, operation);
+            return serial != UINT32_MAX && client.authorizeUploadExperiment(slot, transfer, generation, serial + 1, now);
+        }, &services);
+    }
+};
 E::BenchConsole* consoleStorage(E::FirmwareProbe& firmware, C::SdoClient& services, E::BenchRoute* route) {
     static E::BenchConsole* console = nullptr;
     if (console)
@@ -1039,6 +1061,21 @@ E::BenchConsole* consoleStorage(E::FirmwareProbe& firmware, C::SdoClient& servic
     // flash and nothing is restored at boot.
     static E::EspRecordStore recordStore;
     console->attachRecordStore(recordStore.store());
+    console->console().attachApplicationLog(applicationEvents, applicationStore.events());
+    console->console().setResetTest(E::espCanResetTest);
+    struct Placement { E::FirmwareProbe* firmware; E::BenchConsole* console; C::SdoClient* services; };
+    static Placement placement = {&firmware, console, &services};
+    console->console().setStartupPlacement(&placement, [](void* context) {
+        auto& p = *static_cast<Placement*>(context);
+        void* memory = heap_caps_aligned_alloc(alignof(BenchStartup), sizeof(BenchStartup), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        if (!memory) return false;
+        auto* startup = new (memory) BenchStartup(*p.firmware, p.console->device(), *p.services);
+        if (p.console->console().attachStartup(startup->checks, startup->table, startup->store, applicationEvents, applicationStore.events()))
+            return true;
+        startup->~BenchStartup();
+        heap_caps_free(memory);
+        return false;
+    });
     return console;
 }
 // One record line per turn, only when it fits the output queue whole.
@@ -1147,6 +1184,8 @@ void ownerTask(void*) {
     reserveBenchHeap(arena);
     // TJA1051 S=1 requests silence. espSilentPin latches the level before enabling the output.
     const bool silentReady = driveSilent(nullptr, SILENT_GPIO, true);
+    E::EspApplicationStore::recordReset(applicationEvents, uint64_t(esp_timer_get_time()));
+    applicationStore.initialize();
     if (!console.begin()) {
         for (;;) {
             const uint64_t now = uint64_t(esp_timer_get_time());
@@ -1157,6 +1196,10 @@ void ownerTask(void*) {
     }
     line(firmware, "S2_BENCH ready; UART115200; CAN disabled; p=ping c=start s=stats 3/4=raw "
                    "v/b=motion-reads S=soak X=soak-stop T=trial A=trial-abort\n");
+    char resetText[96];
+    formatLine(resetText, sizeof resetText, "MCU reset reason=%s raw=%lu\n", E::mcuResetReasonName(applicationEvents.resetReason()),
+               (unsigned long)applicationEvents.rawResetReason());
+    line(firmware, resetText);
     bool attempted = false, configured[E::BENCH_NODES] = {}, used[E::BENCH_NODES] = {},
          heartbeatUsed[E::BENCH_NODES] = {}, readinessUsed[E::BENCH_NODES] = {}, dumping = false, reported = false,
          pairUndumped = false; // A terminal paired arming record that `d` has not dumped yet.
@@ -1970,6 +2013,15 @@ void ownerTask(void*) {
                     commands->take(command, now, activity);
                 else
                     consoleDiscard = true;
+            } else if (commands && commands->console().startupEngaged() && command != 'p' && command != 's' &&
+                       command != 'L' && command != 'o' && command != '\r' && command != '\n') {
+                // Checked application mode uses the shared runtime only. Do not let the raw
+                // experimental bench producer bypass its startup/reboot gate.
+                lineDiscard = command == 'T' || command == 'S' || command == 'N' || command == 'P' ||
+                              command == 'R' || command == 'W' || command == 'E' || command == 'C' ||
+                              command == 'D' || command == 'K' || command == 'H' || command == 'J';
+                lineDiscardUs = now;
+                line(firmware, "REFUSED reason=startup-policy; use shared console\n");
             } else if (command == 'X') {
                 line(firmware, soak && soak->requestStop()
                                    ? "SOAK_STOPPING; a started read settles first\n"

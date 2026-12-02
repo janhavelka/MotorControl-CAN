@@ -58,7 +58,7 @@ bool inspectOnly(const CanCommand& c) {
     return c.kind == CanCommandKind::CONSOLE_LINE && c.inspectOnly && !c.motion;
 }
 bool valid(const CanCommand& c, uint64_t now) {
-    if (!c.id.requestId || c.id.token || c.id.source > CanSource::CONSOLE_HUMAN ||
+    if (!c.id.requestId || c.id.token || c.id.source > CanSource::SUPERVISOR ||
         c.kind > CanCommandKind::CONSOLE_LINE || priority(c) > CanPriority::RECOVERY ||
         c.channel >= CAN_RUNTIME_AXES)
         return false;

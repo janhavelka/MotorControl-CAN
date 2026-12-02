@@ -84,7 +84,7 @@ pressure counters.
 prompt 55's (below). The compiled profile inventory lists Lichuan C
 only; it claims no detected model, firmware match or hardware qualification.
 
-`config` inspects host facts only. Interface/bitrate configuration comes from the
+Bare `config` inspects host facts. Its application-table subcommands are described in the checked startup section. Interface/bitrate configuration comes from the
 application, not guessed board settings. `wiring` records host declarations;
 labels do not establish terminal existence, function assignment or electrical
 level. `stats reset` clears documented counters only. `result` and `release` cover all
@@ -941,3 +941,31 @@ The command's time budget starts when the console receives it. A request can the
 expiry while the output queue is full, before any CAN frame is sent. Estimated moves retain
 the original cutoff. If a queued speed or ramp change invalidates the move intent used for
 that estimate, the console reports `move_intent_changed_while_queued`.
+
+## Checked startup and application storage (prompt 70)
+
+With the optional worker-local startup application attached, axis arguments below are
+zero-based application lanes, independent of node IDs. Bare `config` still displays
+interface facts. The table projection is pending until a checked startup uses it.
+
+| Command | Meaning |
+| --- | --- |
+| `config show [AXIS [SECTION]]` | Lane 0 by default; `identity`, `units`, `io`, `rpdo1` through `rpdo4` and `tpdo1` through `tpdo4` give bounded detail. Unsectioned output includes the A/B load report. |
+| `config set AXIS FIELD VALUE` | Validated pending-table edit. Fields include `name`, `node`, `profile` (`lichuan_c`), `required` (0/1), `minimum`, `maximum`, `rpm`, `steps-per-turn`, `gear`, `full-steps`, `mm-per-turn`, `command-polarity`, `encoder-source`, `encoder-scale`, `encoder-basis`, `encoder-polarity`, `mode`, `accel`, `decel`, `heartbeat`, `polarity`, `di0` through `di6`, identity tuple and PDO fields (`rpdo1-0` through `tpdo4-4`). Expectation flags use `expect-mode`, `expect-ramps`, `expect-inputs`, `expect-heartbeat`, `expect-rpdo`, `expect-tpdo` (the last two are bit masks). |
+| `config save` | Explicit guarded A/B store, checked by readback. No drive download. |
+| `config load` / `config defaults` | Change the pending RAM table. No drive or live-route mutation. |
+| `startup start [stop\|continue]` | Start the bounded read-only recipe; default stop-other-axis reboot policy. |
+| `startup show [AXIS]` | Ready, busy, per-axis outcome, heard/answered, unresolved/released, heartbeat as found, firmware difference, mismatch count. |
+| `startup identity AXIS` | Retained observed product/firmware tuple and comparison. |
+| `startup mismatch AXIS INDEX` | One indexed expected/observed raw field difference. |
+| `startup ack AXIS` | Acknowledge a current passed reboot check. Does not enable. |
+| `log show [INDEX]` | MCU reset reason, raw code, ring count, overwrite count, one oldest-first event (index 0 by default). |
+| `log clear` | Clear RAM events while retaining the MCU reset reason. |
+| `log save` | Explicit guarded diagnostic snapshot. |
+| `log reset-test software\|task-watchdog` | Explicit released-axis/no-SYNC test hook, if attached. Software reset reboots immediately and may interrupt the reply; task-watchdog requires actual SDK panic-on-timeout and subscription. |
+
+The board must supply reviewed routes, acquisition permissions and a suitable stop-line
+configuration. Release proof and absence of active/pending SYNC are required for flash
+writes. A check can report a configuration mismatch while retaining independent released
+state evidence, permitting a corrected pending-table save. Reboot acknowledgements are
+independent of repeated startup checks and do not restore motion qualification.
