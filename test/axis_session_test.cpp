@@ -42,9 +42,32 @@ constexpr bool PAIRED_CHANNELS = C::SdoClient::CHANNELS >= 2;
 constexpr unsigned FIXTURE_NODES = PAIRED_CHANNELS ? 2 : 1;
 template <class T> struct Saved {
     unsigned char bytes[sizeof(T)];
+    // Detect any change to the same retained object across a refused operation.
     explicit Saved(const T& value) { std::memcpy(bytes, static_cast<const void*>(&value), sizeof value); }
+    Saved(const T&&) = delete;
     void unchanged(const T& value) const {
         CHECK(!std::memcmp(bytes, static_cast<const void*>(&value), sizeof value));
+    }
+    void unchanged(const T&&) const = delete;
+};
+// resources() constructs a fresh value each time. Every field is observable, while
+// the alignment bytes before offlineSinceUs and at the end can differ between calls.
+template <> struct Saved<O::OwnerResources> {
+    O::OwnerResources before;
+    explicit Saved(const O::OwnerResources& value) : before(value) {}
+    void unchanged(const O::OwnerResources& after) const {
+        CHECK(before.queued == after.queued && before.active == after.active && before.retained == after.retained);
+        CHECK(before.reservations == after.reservations);
+        CHECK(before.traceUsed == after.traceUsed && before.traceHighWater == after.traceHighWater);
+        CHECK(before.inhibited == after.inhibited && before.recoveryPending == after.recoveryPending);
+        CHECK(before.syncArmed == after.syncArmed && before.syncConflict == after.syncConflict &&
+              before.syncPending == after.syncPending && before.syncRetained == after.syncRetained &&
+              before.syncTxPending == after.syncTxPending);
+        CHECK(before.nmtPending == after.nmtPending && before.nmtRetained == after.nmtRetained &&
+              before.nmtTxPending == after.nmtTxPending);
+        CHECK(before.noListener == after.noListener && before.receiveLost == after.receiveLost);
+        CHECK(before.interfaceState == after.interfaceState && before.offlineSinceUs == after.offlineSinceUs);
+        CHECK(before.txExpired == after.txExpired);
     }
 };
 const uint16_t WORD_ENABLE = 0x000f, WORD_TRIGGER = 0x001f, WORD_HALT = 0x010f, WORD_QUICK = 0x000b;

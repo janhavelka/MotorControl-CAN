@@ -62,6 +62,9 @@ motion workspace to 7,600 bytes within its existing 7,680-byte budget.
 Clang AddressSanitizer exposed a host test stack overflow when one recovery
 scenario constructed several simulated buses. The fixture now owns each bus
 on the heap and runs the same recovery and asynchronous-traffic assertions.
+The refusal checks compare every field of the two independently returned owner
+resource snapshots. Only existing retained objects are checked byte for byte,
+because a fresh snapshot can have different padding with identical field values.
 
 The finite velocity recipe starts from released and can supply a nonzero target
 before it reports enabled. It refuses an axis with a fitted brake. Stationary
