@@ -73,7 +73,7 @@ observations, absent SYNC and quiet owner work.
 Focused Release C++11 fake tests cover A/B corruption, version/CRC, write guard,
 ring overwrite, silent powered drives, optional/required missing nodes, no-response
 quarantine, product and configuration mismatch, boot/recheck policy and ack. The
-console test exercises shared runtime dispatch and fake storage. Combined Release GCC build and the 12 focused tests passed on the final source; prior broader focused run passed 16 tests. The integrated moving fixture exercised 65,544 checks including real boot-up with active native operations, old queued work, peer stop/continue and event observations. Repository, planning integrity, generated version/catalogue and operations checks passed. Pinned Doxygen 1.13.2 and local Arduino S3 compile/link and exact shared inputs passed on the preceding integrated code. Local IDF gate is unavailable because the pinned IDF_PATH is absent. Full native/package and exact-commit remote checks are in progress.
+console test exercises shared runtime dispatch and fake storage. Combined Release GCC build and the 12 focused tests passed on the final source; prior broader focused run passed 16 tests. The integrated moving fixture exercised 65,544 checks including real boot-up with active native operations, old queued work, peer stop/continue and event observations. Repository, planning integrity, generated version/catalogue and operations checks passed. Pinned Doxygen 1.13.2 and local Arduino S3 compile/link and exact shared inputs passed on the preceding integrated code. Local IDF gate is unavailable because the pinned IDF_PATH is absent. The local package gate and final exact-commit remote results are below.
 
 Bench: no hardware or flash trial was run during this stage. Both Windows PnP and Python serial enumeration showed only Bluetooth COM3/4/10/13; the documented ESP-Prog2 COM15 fixture was absent. Owner absence forbids
 persistent changes and requires the owner for NMT Reset Node/power cycle. Startup
@@ -100,5 +100,26 @@ S2/S3 `-Os`/`-Og` strict configurations then passed with maximum frame 2016 byte
 The 4 affected native application/console/startup tests and strict pinned Doxygen
 passed after this correction. The full native run passed 193 of 198 tests; the
 package link to the excluded firmware guide and repository mutation fixture order
-were corrected, and the three under-load test timeouts are being rerun independently.
+were corrected. The four repository, planning, ledger and bench CLI tests passed on sequential isolated reruns (51.75, 112.01, 31.16 and 15.13 seconds). The separate package gate then passed export links, installed consumers, C++11/C++17/no-RTTI, bus package, isolated applications, capacity and IDF CMake boundary.
 The repository checker and actual CTest registration inventory passed.
+
+## Final handoff
+
+The exact implementation revision `e9310c4cb0c548f74b79f09e22980e474fe4b2f8`
+passed all five jobs of the [verification run 46925414108](https://github.com/janhavelka/MotorControl-CAN/actions/runs/46925414108):
+Windows quick GCC, full Linux GCC and Clang with ASan/UBSan, Arduino 3.3.11,
+and ESP-IDF 5.5.5 including S2/S3 shared firmware, S2 bench, isolated component
+and bus/storage consumers, and strict stack verification using actual compile
+commands. Both full native CI jobs include package and pinned Doxygen 1.13.2.
+The earlier run 46924364163 on `b6577bb3` failed the repository mutation fixture
+and stack gate; the subsequent source/test corrections were verified rather than
+waiving those failures. The implementation revision was pushed to `origin/main`
+and a fresh fetch showed zero ahead/behind. Documentation handoff follows as a
+small separate commit.
+
+The reset test route is explicitly guarded by the same released/no-SYNC evidence.
+Software reset can interrupt its own reply. The task-watchdog hook refuses when
+SDK panic-on-timeout or subscription is unavailable. No actual resets, flash
+settings writes or motor operations were performed on the bench. Prompt 70 remains
+Partial for the unavailable physical trials and the startup write opt-in/legacy
+bench interpretation gaps stated above.
