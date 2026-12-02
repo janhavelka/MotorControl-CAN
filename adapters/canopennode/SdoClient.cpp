@@ -2,6 +2,7 @@
 #define OD_DEFINITION
 #include "SdoClient.h"
 #include <cstring>
+#include <new>
 
 #ifdef MOTORCONTROLCAN_BUS_VERSION_CODE
 // PlatformIO can select a project-local library even when its version differs from lib_deps.
@@ -81,7 +82,14 @@ bool sameExperiment(const SdoTransfer& a, const SdoTransfer& b) {
 } // namespace
 
 bool SdoClient::configure(uint8_t slot, const SdoChannel& route, bool confirmed, bool fresh) {
-    if (nmtOccupied_ || slot >= CHANNELS || channels_[slot].configured || !fresh || !validateSdoChannel(route) ||
+    return !nmtOccupied_ && configureService(slot, route, confirmed, fresh);
+}
+
+bool SdoClient::configureService(uint8_t slot, const SdoChannel& route, bool confirmed, bool fresh) {
+    for (unsigned i = 0; i < CHANNELS; ++i)
+        if (restrictedNodes_[i] && restrictedNodes_[i] == route.binding.endpoint.address &&
+            (i != slot || !channels_[i].networkConfigured)) return false;
+    if (slot >= CHANNELS || channels_[slot].configured || !fresh || !validateSdoChannel(route) ||
         pdoIdentifier(route.clientToServerId, false) || pdoIdentifier(route.serverToClientId, false))
         return false;
     if (channels_[slot].networkConfigured &&
@@ -135,6 +143,79 @@ bool SdoClient::configure(uint8_t slot, const SdoChannel& route, bool confirmed,
             c.unanchoredService = evidence;
         }
     }
+    return true;
+}
+
+bool SdoClient::permitsNodeWrite(unsigned address) const {
+    for (auto restricted : restrictedNodes_)
+        if (restricted && (!address || address == restricted)) return false;
+    return true;
+}
+
+bool SdoClient::nmtHoldsAddress(unsigned address) const {
+    return nmtOccupied_ && (nmtCompletion_.transfer.broadcast ||
+        nmtCompletion_.transfer.target.binding.endpoint.address == address);
+}
+
+bool SdoClient::canReplaceNode(uint8_t slot, const NetworkRoute* next, uint64_t now) const {
+    if (slot >= CHANNELS || now < lastUs_) return false;
+    const Channel& old = channels_[slot];
+    if (old.occupied || old.unresolved || old.unconfirmedWrite || old.txLive || old.handoffLive || old.cleanup ||
+        old.drainActive || old.experimentArmed || old.network.transitionPending || old.network.exhausted)
+        return false;
+    const unsigned oldAddress = old.configured ? old.route.binding.endpoint.address :
+        old.networkConfigured ? old.network.route.binding.endpoint.address : restrictedNodes_[slot];
+    if (nmtHoldsAddress(oldAddress) || (next && nmtHoldsAddress(next->binding.endpoint.address))) return false;
+    if (next && (!validateNetworkRoute(*next) || next->heartbeatId != 0x700u + next->binding.endpoint.address ||
+                 next->emcyId != 0x80u + next->binding.endpoint.address)) return false;
+    for (unsigned i = 0; i < CHANNELS; ++i) {
+        if (i == slot) continue;
+        if (next && restrictedNodes_[i] == next->binding.endpoint.address) return false;
+        const Channel& other = channels_[i];
+        if (!other.networkConfigured && !other.configured) continue;
+        const Binding& b = other.configured ? other.route.binding : other.network.route.binding;
+        if (b.endpoint.address == oldAddress) return false;
+        if (!next) continue;
+        if (b.endpoint.bus != next->binding.endpoint.bus || b.endpoint.address == next->binding.endpoint.address)
+            return false;
+        const uint32_t ids[] = {next->heartbeatId, next->emcyId, 0x600u + next->binding.endpoint.address,
+                                0x580u + next->binding.endpoint.address};
+        for (auto id : ids)
+            if ((other.configured && (id == other.route.clientToServerId || id == other.route.serverToClientId)) ||
+                (other.networkConfigured && (id == other.network.route.heartbeatId || id == other.network.route.emcyId)))
+                return false;
+    }
+    return !next || (!pdoIdentifier(next->heartbeatId, false) && !pdoIdentifier(next->emcyId, false) &&
+                     !pdoIdentifier(0x600u + next->binding.endpoint.address, false) &&
+                     !pdoIdentifier(0x580u + next->binding.endpoint.address, false));
+}
+
+bool SdoClient::replaceNode(uint8_t slot, const NetworkRoute* next, uint8_t restricted, uint64_t now) {
+    if (restricted > 127 || (next && restricted && restricted != next->binding.endpoint.address) ||
+        nmtHoldsAddress(restricted) || !canReplaceNode(slot, next, now)) return false;
+    // A caller can pass its borrowed current route. Retirement invalidates that pointer.
+    const NetworkRoute replacement = next ? *next : NetworkRoute();
+    Channel& c = channels_[slot];
+    if (c.networkConfigured) invalidateNode(slot, NetworkInvalidation::BINDING, now);
+    const uint32_t requestGeneration = c.generation;
+    c.~Channel();
+    new (&c) Channel();
+    c.generation = requestGeneration;
+    restrictedNodes_[slot] = restricted;
+    if (next) {
+        c.networkConfigured = true;
+        c.network.route = replacement;
+        c.network.boundaryUs = now;
+        SdoChannel service;
+        service.binding = replacement.binding;
+        service.clientToServerId = 0x600u + service.binding.endpoint.address;
+        service.serverToClientId = 0x580u + service.binding.endpoint.address;
+        // All wire identifiers were checked before retirement. The CANopenNode initializer
+        // receives the same fixed local OD and stationary port as first-time configuration.
+        if (!configureService(slot, service, false, true)) return false;
+        c.network.strictBoundary = replacement.binding.bindingGeneration > 1;
+    }
+    lastUs_ = now;
     return true;
 }
 
@@ -465,6 +546,8 @@ bool SdoClient::admitBestEffortStop(uint8_t slot, const SdoTransfer& work, uint6
     return true;
 }
 bool SdoClient::checkShape(const Channel& c, const SdoTransfer& work, uint64_t now) const {
+    if (!permitsNodeWrite(work.channel.binding.endpoint.address) &&
+        (work.direction != SdoDirection::UPLOAD || !repeatableReadEffect(work.readEffect))) return false;
     const uint8_t slot = static_cast<uint8_t>(&c - channels_);
     if (!c.configured || c.generation == UINT32_MAX ||
         !sameBinding(work.channel.binding, c.route.binding) ||
@@ -553,6 +636,7 @@ void SdoClient::finish(Channel& c, SdoOutcome outcome, uint64_t now, int32_t ret
         (c.work.direction == SdoDirection::DOWNLOAD ||
          c.work.readEffect != SdoReadEffect::REVIEWED_NON_CHANGING);
     out.effectUncertain = out.effectPossible && outcome != SdoOutcome::SUCCESS;
+    if (out.effectUncertain && c.work.direction == SdoDirection::DOWNLOAD) c.unconfirmedWrite = true;
     out.stackReturn = returned;
     out.abortValid = abortValid;
     out.abortCode = abortCode;

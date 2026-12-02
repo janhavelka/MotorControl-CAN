@@ -173,6 +173,8 @@ struct Rig {
     void begin(bool stopOthers = true) {
         CHECK(startup.begin(table, now, 5, 10000, stopOthers));
         for (unsigned i = 0; i < 2; ++i) {
+            if (!table.axes[i].nodeId || !table.axes[i].enabled || table.axes[i].role == E::NodeRole::MONITOR_ONLY)
+                continue;
             if (wire.silent[i])
                 CHECK(OwnerRig::keepQuarantine(owner, *services.channel(uint8_t(i)), now));
             CHECK(services.setServiceAge(uint8_t(i), 120, now));
@@ -187,7 +189,10 @@ struct Rig {
         status.publishedUs = now;
         for (unsigned i = 0; i < 2; ++i) {
             L::ReadTarget target;
-            CHECK(device.target(i, target));
+            if (!device.target(i, target)) {
+                CHECK(!table.axes[i].nodeId || !table.axes[i].enabled);
+                continue;
+            }
             auto& axis = status.axes[i];
             axis.binding = target.channel.binding;
             axis.nodeGeneration = target.nodeGeneration;
@@ -236,6 +241,30 @@ void silentStartup() {
     CHECK(r.grants[0] == 40 && r.grants[1] == 40);
     r.now += 10001; r.turn();
     CHECK(!r.startup.allReleased()); // Old positive release observations cannot authorize flash.
+}
+void skippedBindings() {
+    for (unsigned type = 0; type < 3; ++type) {
+        Rig r;
+        E::RuntimeNodeTable nodes(r.owner, r.services, r.app);
+        auto row = static_cast<E::RuntimeNodeEntry>(r.table.axes[1]);
+        if (type == 0) CHECK(nodes.remove(1, 0));
+        if (type == 1) CHECK(nodes.setEnabled(1, false, 0));
+        if (type == 2) CHECK(nodes.setRole(1, E::NodeRole::MONITOR_ONLY, 0));
+        row = nodes.entry(1) ? *nodes.entry(1) : E::RuntimeNodeEntry();
+        CHECK(E::setAxisSettingsNode(r.table, 1, row));
+        r.begin();
+        CHECK(r.startup.holdsNode(0) && !r.startup.holdsNode(1));
+        r.finish();
+        CHECK(r.startup.ready() && r.startup.allReleased() && !r.startup.allowsMotion(1));
+        CHECK(r.startup.report(1).outcome == E::StartupOutcome::SKIPPED && !r.startup.report(1).answered);
+        r.boot(2);
+        r.turn();
+        CHECK(!r.startup.busy() && !r.startup.takeRebootMask() && !r.startup.takeStopOthersMask());
+        r.boot(1);
+        r.turn();
+        CHECK(!r.startup.takeStopOthersMask());
+        CHECK(r.wire.uploads[0] && !r.wire.uploads[1] && !r.wire.writes[1]);
+    }
 }
 void unavailable(bool required) {
     Rig r;
@@ -535,7 +564,7 @@ void rebootWhileMoving(bool stopOthers) {
 }
 int main() {
     if (C::SdoClient::CHANNELS >= 2) {
-        silentStartup(); unavailable(true); unavailable(false); mismatches(); reboot(true); reboot(false);
+        silentStartup(); skippedBindings(); unavailable(true); unavailable(false); mismatches(); reboot(true); reboot(false);
         bootDuringStartup(); reviewRequired(); controllerLossDuringStartup();
         rebootWhileMoving(true); rebootWhileMoving(false);
     }

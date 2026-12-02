@@ -165,7 +165,7 @@ void explicitStopWithoutPreviousJobMotion() {
     r.pass(); // The job's own HALT has a result which still belongs to this run.
     CHECK(r.job.stop(r.now));
     r.pass(8);
-    CHECK(r.job.status().state == E::JobState::WAITING && !r.job.status().startedAxes);
+    CHECK(r.job.status().state == E::JobState::WAITING && !E::canAxisAny(r.job.status().startedAxes));
     CHECK(r.job.status().stopConfirmed == 1 && r.stops[0] == 1 && !r.stops[1]);
     CHECK(E::canRuntimeStats(r.runtime).results.depth == 0);
 }
@@ -193,7 +193,7 @@ void checkedHaltBeforeInterruptedMoveTerminal() {
     const E::JobStatus& job = r.job.status();
     CHECK(job.state == E::JobState::WAITING && job.reason == E::JobReason::UNCERTAIN);
     CHECK(job.motion[0].outcome == E::CanOutcome::CANCELLED && job.motion[0].uncertain);
-    CHECK(job.stopConfirmed == 3 && !job.stopUnconfirmed);
+    CHECK(job.stopConfirmed == 3 && !E::canAxisAny(job.stopUnconfirmed));
     CHECK(!job.stop[0].fast && job.stop[1].fast && r.stops[0] == 1 && r.stops[1] == 1);
 }
 } // namespace

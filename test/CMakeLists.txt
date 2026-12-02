@@ -854,6 +854,11 @@ set_tests_properties(probe_records PROPERTIES TIMEOUT 30)
 set_tests_properties(probe_motion_actions PROPERTIES TIMEOUT 30)
 
 # Multi-axis application ownership and startup storage placement.
+add_executable(runtime_node_table_test runtime_node_table_test.cpp)
+target_link_libraries(runtime_node_table_test PRIVATE MotorControlCANProbeApp)
+strict_test(runtime_node_table_test)
+add_test(NAME runtime_node_table COMMAND runtime_node_table_test)
+
 add_executable(hardware_watchdog_test hardware_watchdog_test.cpp)
 target_link_libraries(hardware_watchdog_test PRIVATE MotorControlCANProbeApp)
 strict_test(hardware_watchdog_test)

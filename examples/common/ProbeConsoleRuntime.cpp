@@ -75,19 +75,22 @@ void CanRuntimeMotion::submitLine(const ConsoleLine& line, const char* bytes, si
     c.inspectOnly = (is(name,"watchdog") && is(first,"status")) ||
         (is(name,"board-io") && (is(first,"input") || is(first,"output"))) || is(name,"release") || is(name,"result") || is(name,"cancel") || is(name,"job") ||
         is(name,"help") || is(name,"caps") || is(name,"version") || is(name,"status") || is(name,"health") ||
-        is(name,"startup") || is(name,"config") || is(name,"log") || is(name,"timing") || is(name,"stats") || is(name,"drv") || is(name,"memory") || is(name,"profile");
+        is(name,"nodes") || is(name,"startup") || is(name,"config") || is(name,"log") || is(name,"timing") || is(name,"stats") || is(name,"drv") || is(name,"memory") || is(name,"profile");
     if (is(name,"stop")) {
         c.priority = is(first,"all") ? CanPriority::GROUP_STOP : CanPriority::AXIS_STOP;
         c.fast = !(is(first,"normal") || is(line.token(2),"normal"));
     } else if (is(name,"stopline") && is(first,"stop")) c.priority = CanPriority::GROUP_STOP;
     else if (is(name,"recover") || (is(name,"bitrate") && is(first,"reopen"))) c.priority = CanPriority::RECOVERY;
-    if (const auto* target = lineTarget(line, c)) {
+    bool laneFound = false;
+    const auto* target = lineTarget(line, c);
+    if (target) {
         c.binding = target->channel.binding;
         c.nodeGeneration = target->nodeGeneration;
         for (unsigned i = 0; i < CAN_RUNTIME_AXES; ++i) {
             L::ReadTarget configured;
             if (boundTarget(i, configured) && M::sameBinding(c.binding, configured.channel.binding)) {
                 c.channel = uint8_t(i);
+                laneFound = true;
                 break;
             }
         }
@@ -97,6 +100,13 @@ void CanRuntimeMotion::submitLine(const ConsoleLine& line, const char* bytes, si
         console_.error(line.id, line.json, name, reason, c.priority != CanPriority::ORDINARY);
         if (console_.stats_.outputDropped != drops) canRuntimeNoteOutputLoss(ingress_, true);
     };
+    if ((!laneFound && (c.priority == CanPriority::AXIS_STOP ||
+          (console_.nodes_ && c.priority != CanPriority::GROUP_STOP && usesMotionAttachment(c, name)))) ||
+        (target && !laneFound && !c.inspectOnly && c.priority != CanPriority::RECOVERY &&
+         c.priority != CanPriority::GROUP_STOP && !is(name, "host") && !is(name, "useaddr"))) {
+        reject("runtime_axis_lane_unavailable");
+        return;
+    }
     if (line.json)
         for (const auto& waiting : lines_)
             if (waiting.id.token && waiting.json && waiting.id.requestId == line.id) { reject("duplicate_id"); return; }
@@ -146,7 +156,7 @@ void CanRuntimeMotion::submitLine(const ConsoleLine& line, const char* bytes, si
         std::memcpy(text, bytes, size);
         text[size] = 0;
     }
-    c.textSlot = uint8_t(slot);
+    c.textSlot = uint16_t(slot);
     CanIdentity assigned;
     const auto admission = canRuntimeSubmit(ingress_, c, now, assigned);
     if (admission != CanAdmission::ACCEPTED) { reject(admissionName(admission)); return; }
@@ -162,7 +172,7 @@ void CanRuntimeMotion::submitLine(const ConsoleLine& line, const char* bytes, si
         const auto effect = commands[i].effect;
         const bool deviceWork = effect == ConsoleEffect::DEVICE_READ || effect == ConsoleEffect::DEVICE_SETTING ||
                                 effect == ConsoleEffect::DEVICE_ACTION;
-        const bool independent = is(name, "discover") || is(name, "sync") || is(name, "stopline") || is(name, "board-io") || is(name, "watchdog") ||
+        const bool independent = is(name, "nodes") || is(name, "memory") || is(name, "discover") || is(name, "sync") || is(name, "stopline") || is(name, "board-io") || is(name, "watchdog") ||
                                  (is(name, "nmt") && is(line.token(2), "broadcast"));
         receiver->checkTarget = !independent && (c.binding.logicalAxisId || deviceWork || is(name, "timing"));
         break;
@@ -201,11 +211,11 @@ void CanRuntimeMotion::rememberTerminal(const ProbeConsole::Operation& op) noexc
                 for (unsigned n = 0; n < console_.groupStop_->memberCount(); ++n) {
                     const auto* member = console_.groupStop_->member(n);
                     if (member->logicalAxisId != ingress_.groupBindings[i].logicalAxisId) continue;
-                    pending.affectedMask |= uint8_t(1u << i);
+                    pending.affectedMask |= canAxisBit(i);
                     if (member->accepted && member->finished && !member->stop.result.uncertain &&
                         member->stop.sequenced.completion == M::ActionCompletion::OBSERVED)
-                        pending.checkedMask |= uint8_t(1u << i);
-                    if (member->accepted && member->stop.result.uncertain) pending.uncertainMask |= uint8_t(1u << i);
+                        pending.checkedMask |= canAxisBit(i);
+                    if (member->accepted && member->stop.result.uncertain) pending.uncertainMask |= canAxisBit(i);
                 }
         } else if (!op.monitor && !op.ioSample && op.readOperation) {
             const auto& read = console_.app_.readContext();
@@ -303,7 +313,9 @@ bool CanRuntimeMotion::startLine(const CanCommand& c, Line& pending, ConsoleLine
     else {
         console_.queuedUs_ = now - c.submittedUs;
         console_.queuedDeadlineUs_ = c.deadlineUs;
+        console_.executingLine_ = c.id;
         console_.dispatch(line, now);
+        console_.executingLine_ = CanIdentity();
         console_.queuedDeadlineUs_ = 0;
         console_.queuedUs_ = 0;
     }
@@ -406,12 +418,25 @@ void CanRuntimeMotion::dispatchJob(const ConsoleLine& line, uint64_t now) noexce
     const auto& job = job_.status();
     ConsoleText reply;
     reply.start(line.json,line.id,"reply","job");
-    reply.add(line.json ? ",\"ok\":true,\"job_state\":\"%s\",\"reason\":\"%s\",\"run_id\":%lu,\"step\":%lu,\"started_axes\":%u,"
-                          "\"stop_attempted\":%u,\"stop_confirmed\":%u,\"stop_unconfirmed\":%u"
-                        : "state=%s reason=%s run=%lu step=%lu started=%u stop-attempted=%u confirmed=%u unconfirmed=%u",
+    reply.add(line.json ? ",\"ok\":true,\"job_state\":\"%s\",\"reason\":\"%s\",\"run_id\":%lu,\"step\":%lu"
+                        : "state=%s reason=%s run=%lu step=%lu",
               jobStateName(job.state),jobReasonName(job.reason),static_cast<unsigned long>(job.runId),
-              static_cast<unsigned long>(job.stepIndex),unsigned(job.startedAxes),unsigned(job.stopAttempted),
-              unsigned(job.stopConfirmed),unsigned(job.stopUnconfirmed));
+              static_cast<unsigned long>(job.stepIndex));
+    const auto mask = [&](const char* jsonName, const char* humanName, const CanAxisMask& bits) {
+        reply.add(line.json ? ",\"%s\":" : " %s=", line.json ? jsonName : humanName);
+#if MOTORCONTROLCAN_SDO_CHANNELS > 32
+        reply.add(line.json ? "\"0x" : "0x");
+        for (unsigned word = (CAN_RUNTIME_AXES + 31) / 32; word > 0; --word)
+            reply.add("%08lx", static_cast<unsigned long>(canAxisWord(bits, word - 1)));
+        if (line.json) reply.add("\"");
+#else
+        reply.add("%u", unsigned(bits));
+#endif
+    };
+    mask("started_axes", "started", job.startedAxes);
+    mask("stop_attempted", "stop-attempted", job.stopAttempted);
+    mask("stop_confirmed", "confirmed", job.stopConfirmed);
+    mask("stop_unconfirmed", "unconfirmed", job.stopUnconfirmed);
     if (!job.terminalStatus) {
         if (job.guardUs)
             reply.add(line.json ? ",\"guard_us\":\"%llu\"" : " guard-us=%llu",

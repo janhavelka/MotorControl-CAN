@@ -141,7 +141,7 @@ class Backend:
     def comports(self):
         return self.ports
 
-    def open(self, device):
+    def open(self, device, baud):
         self.opened.append(device)
         if isinstance(self.board, Exception):
             raise self.board
@@ -152,7 +152,7 @@ class Untouchable:
     def comports(self):
         raise AssertionError("enumerated ports")
 
-    def open(self, device):
+    def open(self, device, baud):
         raise AssertionError("opened %s" % device)
 
 

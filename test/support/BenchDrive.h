@@ -500,7 +500,7 @@ struct Driver {
             CHECK(value.dlc == 2 && value.data[1] == 1 &&
                   (value.data[0] == 2 || value.data[0] == 0x80));
         } else {
-            CHECK(value.id == 0x601 || value.id == 0x602);
+            CHECK(value.id == 0x600u + d.drives[0].node || value.id == 0x600u + d.drives[1].node);
             CHECK(value.dlc == 8);
             CHECK(!d.nmtEnabled || d.nmtState != 4); // No SDO may be handed off in Stopped.
         }
@@ -581,8 +581,8 @@ struct Driver {
             return; // A client abort is local cleanup.
         const unsigned node = unsigned(current.id - 0x600);
         M::Frame reply = frame(0x580 + node, 8);
-        if (drives[node - 1].answer(current, reply))
-            push(reply);
+        for (auto& drive : drives)
+            if (drive.node == node && drive.answer(current, reply)) push(reply);
     }
 };
 // Legacy traffic vectors predate the limit snapshot route. Supply explicit synthetic configuration

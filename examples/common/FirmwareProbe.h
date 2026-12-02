@@ -7,6 +7,7 @@
 #include "HardwareWatchdog.h"
 #include "DeviceEvidence.h"
 #include "ProbeApp.h"
+#include "RuntimeNodeTable.h"
 #include "TwaiAdapter.h"
 
 namespace MotorControlCANExample {
@@ -278,6 +279,8 @@ class FirmwareProbe {
     bool faultRetired() const noexcept { return faultRetired_; }
     /** @return Existing concrete application; calls are explicit, never startup actions. */
     ProbeApp& app() noexcept { return app_; }
+    /** @return Runtime inventory on this interface. Local declarations alone transmit nothing. */
+    RuntimeNodeTable& nodes() noexcept { return nodes_; }
     /** @return Same typed application evidence collector, fixed DEVICE provenance.
      * Requests require explicit fixture/authorization review; construction/startup
      * never selects a drive or starts acquisition. Service collects after ordinary work.
@@ -346,6 +349,7 @@ class FirmwareProbe {
     CanBusOwner owner_;
     ProbePlatform platform_;
     ProbeApp app_;
+    RuntimeNodeTable nodes_;
     DeviceEvidence evidence_;
     uint64_t lastUs_ = 0;
     uint64_t busReadUs_ = 0; // Time of the latest readBusCounters reading.

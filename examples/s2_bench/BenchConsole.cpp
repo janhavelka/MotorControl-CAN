@@ -111,10 +111,14 @@ BENCH_CONSOLE_NOINLINE M::Status changePrerequisites(BenchAxis& axis, const Rout
 BenchActivity benchActivity(const BenchHolds& h) noexcept {
     BenchActivity activity;
     const RouteRecord* r = h.trial;
-    const bool armingHeld = r && r->terminal && !r->unsettled && isArming(r->plan.kind);
-    activity.wire = h.soak || (r && !armingHeld) || h.records || h.nmt || h.capture;
+    activity.wire = h.soak || h.records || h.nmt || h.capture || (r && r->unsettled);
+    if (r && !r->terminal) {
+        activity.routeNode = r->plan.node;
+        activity.observerNode = r->plan.observer;
+        activity.pairedNode = r->pairedNode;
+    }
     activity.listing = h.listing;
-    activity.holdOutput = h.retained || h.dumping || h.listing || (h.nmt && h.nmtUnreported);
+    activity.holdOutput = h.retained || (h.nmt && h.nmtUnreported);
     return activity;
 }
 const char* trialLineRefusal(const BenchHolds& h) noexcept {
@@ -129,8 +133,6 @@ const char* trialLineRefusal(const BenchHolds& h) noexcept {
 const char* dumpRefusal(const BenchHolds& h, bool terminal) noexcept {
     if (!terminal || h.dumping)
         return "unavailable";
-    if (h.trial && isArmingPair(h.trial->plan.kind) && h.console)
-        return "console";
     return nullptr;
 }
 
@@ -178,7 +180,8 @@ BenchConsole::BenchConsole(FirmwareProbe& firmware, MotorControlCAN::CANOPEN::Sd
     : firmware_(firmware), platform_(consoleCallbacks(this, clock, write)),
       device_(*new (storage.device) ProbeDevice(firmware.app(), firmware.owner(), services, &firmware.evidence())),
       console_(*new (storage.console) ProbeConsole(firmware.app(), firmware.owner(), platform_)),
-      sync_(firmware.owner()), groupStop_(firmware.app(), firmware.owner(), groupRows_, BENCH_NODES) {
+      sync_(firmware.owner()), groupStop_(firmware.app(), firmware.owner(), groupRows_, BENCH_ROUTE_SLOTS) {
+    console_.attachNodeTable(firmware.nodes());
     console_.attachSync(sync_);
     console_.attachGroupStop(groupStop_);
     console_.attachDevice(device_);
@@ -231,10 +234,14 @@ bool BenchConsole::attachRoute(BenchRoute& route) noexcept {
     if (route_ && route_ != &route)
         return false;
     route_ = &route;
+    route.setDiagnosticTap(&console_, [](void* context, const MotorControlCANOwner::Diagnostic& copy) {
+        static_cast<ProbeConsole*>(context)->observeDiagnostic(copy);
+    });
     console_.setFaultHoldLookup(this, [](void* context, uint32_t axis) -> EnableFaultHold* {
         auto& bench = *static_cast<BenchConsole*>(context);
-        for (unsigned node = 1; node <= BENCH_NODES; ++node) {
-            const auto* channel = bench.firmware_.services().channel(uint8_t(node - 1));
+        for (unsigned slot = 0; slot < BENCH_ROUTE_SLOTS; ++slot) {
+            const unsigned node = bench.nodeAt(slot);
+            const auto* channel = bench.firmware_.services().channel(uint8_t(slot));
             if (channel && channel->binding.logicalAxisId == axis)
                 return &bench.route_->enableFaultHold(node);
         }
@@ -243,7 +250,7 @@ bool BenchConsole::attachRoute(BenchRoute& route) noexcept {
     return true;
 }
 bool BenchConsole::attachCommissioning(unsigned node, ProbeCommissioning& commissioning) noexcept {
-    if (commissioning_ || node < 1 || node > BENCH_NODES || !axes_[node - 1] ||
+    if (commissioning_ || slotFor(node) >= BENCH_ROUTE_SLOTS || !axes_[slotFor(node)] ||
         !commissioning.usesOwner(firmware_.owner()) || !console_.attachCommissioning(commissioning))
         return false;
     commissioning_ = &commissioning;
@@ -251,16 +258,16 @@ bool BenchConsole::attachCommissioning(unsigned node, ProbeCommissioning& commis
     return true;
 }
 bool BenchConsole::attachAxis(unsigned node, BenchAxis& axis) noexcept {
-    if (node < 1 || node > BENCH_NODES || axes_[node - 1] || !axis.motion.matches(firmware_.app(), firmware_.owner()))
+    if (slotFor(node) >= BENCH_ROUTE_SLOTS || axes_[slotFor(node)] || !axis.motion.matches(firmware_.app(), firmware_.owner()))
         return false;
-    axes_[node - 1] = &axis;
+    axes_[slotFor(node)] = &axis;
     return true;
 }
 BenchAxis* BenchConsole::placeAxis(unsigned node, AxisSession& session, EnableFaultHold& hold,
                                    const BenchAllocator& allocator) noexcept {
-    if (node < 1 || node > BENCH_NODES || !session.usesOwner(firmware_.owner()))
+    if (slotFor(node) >= CAN_RUNTIME_AXES || slotFor(node) >= BENCH_ROUTE_SLOTS || !session.usesOwner(firmware_.owner()))
         return nullptr;
-    BenchAxis*& axis = axes_[node - 1];
+    BenchAxis*& axis = axes_[slotFor(node)];
     if (axis)
         return &axis->motion.session() == &session ? axis : nullptr;
     if (!allocator.allocate || !allocator.release)
@@ -312,15 +319,15 @@ void BenchConsole::refuse(const ConsoleLine& line, const char* reason, uint64_t 
 }
 // The applied arming's reads are still the route's, of the attached node and this kind.
 bool BenchConsole::armingCurrent(unsigned node, RouteKind kind) noexcept {
-    const BenchAxis* axis = node ? axes_[node - 1] : nullptr;
+    const BenchAxis* axis = hasAxis(node) ? axes_[slotFor(node)] : nullptr;
     return axis && axis->armedTrial && axis->armedKind == kind && axis->motion.current();
 }
 unsigned BenchConsole::selectedNode() const noexcept {
     const L::ReadTarget* selected = firmware_.app().selected();
     if (selected)
-        for (unsigned i = 0; i < BENCH_NODES; ++i)
+        for (unsigned i = 0; i < BENCH_ROUTE_SLOTS; ++i)
             if (axes_[i] && M::sameBinding(axes_[i]->target.channel.binding, selected->channel.binding))
-                return i + 1;
+                return nodeAt(i);
     return attached_;
 }
 BENCH_CONSOLE_NOINLINE const char* BenchConsole::motionRefusal(const ConsoleLine& line, uint64_t now, uint64_t& guardUs) noexcept {
@@ -328,9 +335,9 @@ BENCH_CONSOLE_NOINLINE const char* BenchConsole::motionRefusal(const ConsoleLine
     unsigned node = attached_;
     if (const ProbeMotion* changed = console_.motionForChange(line)) {
         node = 0;
-        for (unsigned i = 0; i < BENCH_NODES; ++i)
+        for (unsigned i = 0; i < BENCH_ROUTE_SLOTS; ++i)
             if (axes_[i] && &axes_[i]->motion == changed)
-                node = i + 1;
+                node = nodeAt(i);
     }
     return motionRefusal(node, kind, console_.motionForChange(line) != nullptr, now, guardUs);
 }
@@ -347,7 +354,7 @@ const char* BenchConsole::motionRefusal(unsigned node, RouteKind kind, bool chan
         (kind == RouteKind::VELOCITY && !armingCurrent(node, RouteKind::ARM_VELOCITY)))
         return "arming_reads_replaced_arm_again";
     if ((kind == RouteKind::MOVE || kind == RouteKind::VELOCITY) && !change) {
-        const BenchAxis& axis = *axes_[node - 1];
+        const BenchAxis& axis = *axes_[slotFor(node)];
         M::TimingPolicy settings;
         if (!firmware_.owner().timing(axis.target.channel.binding, settings))
             return "invalid_binding";
@@ -366,12 +373,12 @@ const char* BenchConsole::motionRefusal(unsigned node, RouteKind kind, bool chan
 // empty read, which leaves only the policy's best-effort fallback. The policy's deadlines run from this
 // request, as BenchRoute::startStop sets them.
 BENCH_CONSOLE_NOINLINE void BenchConsole::nameStop(unsigned node, uint64_t now) noexcept {
-    if (!node || node > BENCH_NODES || !axes_[node - 1])
+    if (slotFor(node) >= BENCH_ROUTE_SLOTS || !axes_[slotFor(node)])
         return;
-    const StopBudget& budget = budgets_[node - 1];
+    const StopBudget& budget = budgets_[slotFor(node)];
     if (!budget.named || now > UINT64_MAX - 55000000ull * 2)
         return;
-    BenchAxis& axis = *axes_[node - 1];
+    BenchAxis& axis = *axes_[slotFor(node)];
     ProbeMotion& motion = axis.motion;
     const L::ReadContext* state = &motion.session().moveObservation();
     if (state->state != M::ReadState::SUCCEEDED && axis.armedTrial && motion.current())
@@ -393,9 +400,15 @@ const char* BenchConsole::lineGate(const ConsoleLine& parsed, uint64_t now, cons
     attached_ = selectedNode();
     const bool stop = is(parsed.token(0), "stop");
     const ConsoleGate gate = benchConsoleGate(parsed);
+    const bool global = is(parsed.token(0), "sync") || is(parsed.token(0), "startup") ||
+                        is(parsed.token(0), "job") || is(parsed.token(0), "discover");
+    const unsigned selected = firmware_.app().selected() ?
+        unsigned(firmware_.app().selected()->channel.binding.endpoint.address) : attached_;
+    const bool routeBusy = bench.routeNode && !is(parsed.token(0), "useaddr") &&
+                           (global || selected == bench.routeNode || selected == bench.observerNode || selected == bench.pairedNode);
     const char* reason = gate == ConsoleGate::NEVER && !firmware_.recoverableInstall() ? "bench_image_has_no_host_recovery"
                          : !stop && route_ && route_->inputReviewNode() ? "input-review"
-                         : gate != ConsoleGate::ALWAYS && bench.wire ? "bench_wire_work_active"
+                         : !stop && gate != ConsoleGate::ALWAYS && (bench.wire || routeBusy) ? "bench_wire_work_active"
                          : gate == ConsoleGate::IDLE_LISTING && bench.listing
                              ? "bench_network_listing_active"
                              : nullptr;
@@ -435,8 +448,8 @@ void BenchConsole::attachRuntimeMotion(CanRuntimeMotion& runtime) noexcept {
     };
     policy.fault = [](void* p, const M::Binding& b) {
         auto& self = *static_cast<BenchConsole*>(p);
-        for (unsigned i = 0; i < BENCH_NODES; ++i)
-            if (self.axes_[i] && M::sameBinding(self.axes_[i]->target.channel.binding, b)) return self.fault(i+1);
+        for (unsigned i = 0; i < BENCH_ROUTE_SLOTS; ++i)
+            if (self.axes_[i] && M::sameBinding(self.axes_[i]->target.channel.binding, b)) return self.fault(self.nodeAt(i));
         return false;
     };
     runtime.setBoard(policy);
@@ -449,29 +462,34 @@ const char* BenchConsole::checkRuntime(const CanCommand& c, const ConsoleLine* l
         if (refusal) return refusal;
     } else {
         if (c.kind == CanCommandKind::RECOVER && !firmware_.recoverableInstall()) return "bench_image_has_no_host_recovery";
-        if (!stop && activity_.wire) return "bench_wire_work_active";
+        const unsigned node = nodeAt(c.channel);
+        if (!stop && (activity_.wire || (activity_.routeNode &&
+                (node == activity_.routeNode || node == activity_.observerNode || node == activity_.pairedNode))))
+            return "bench_wire_work_active";
         if (!stop && route_ && route_->inputReviewNode()) return "input-review";
-        if (const char* refusal = motionRefusal(unsigned(c.channel)+1, typedRoute(c.kind), false, now, guardUs)) return refusal;
+        if (const char* refusal = motionRefusal(nodeAt(c.channel), typedRoute(c.kind), false, now, guardUs)) return refusal;
     }
-    for (unsigned node = 1; node <= BENCH_NODES; ++node) {
-        const auto before = admitted(axes_[node-1]);
-        previousOrdinary_[node-1] = before.normal;
-        previousHalt_[node-1] = before.halt;
-        previousFast_[node-1] = before.fast;
+    for (unsigned slot = 0; slot < BENCH_ROUTE_SLOTS; ++slot) {
+        const unsigned node = nodeAt(slot);
+        if (!node) continue;
+        const auto before = admitted(axes_[slotFor(node)]);
+        previousOrdinary_[slotFor(node)] = before.normal;
+        previousHalt_[slotFor(node)] = before.halt;
+        previousFast_[slotFor(node)] = before.fast;
         if (stop && (c.kind == CanCommandKind::GROUP_STOP || c.priority == CanPriority::GROUP_STOP ||
-                      (axes_[node-1] && M::sameBinding(axes_[node-1]->target.channel.binding, c.binding))))
+                      (axes_[slotFor(node)] && M::sameBinding(axes_[slotFor(node)]->target.channel.binding, c.binding))))
             nameStop(node, c.submittedUs);
     }
     return nullptr;
 }
 void BenchConsole::acceptedRuntime(const CanCommand& c, const ConsoleLine* line) noexcept {
     const RouteKind kind = line ? admissionKind(*line) : typedRoute(c.kind);
-    for (unsigned i = 0; route_ && i < BENCH_NODES; ++i) {
+    for (unsigned i = 0; route_ && i < BENCH_ROUTE_SLOTS; ++i) {
         const auto after = admitted(axes_[i]);
         if (kind != RouteKind::NONE && after.normal && after.normal != previousOrdinary_[i])
-            route_->countConsoleMotion(i+1,kind);
+            route_->countConsoleMotion(nodeAt(i),kind);
         if ((after.halt && after.halt != previousHalt_[i]) || (after.fast && after.fast != previousFast_[i]))
-            route_->countConsoleMotion(i+1,RouteKind::STOP);
+            route_->countConsoleMotion(nodeAt(i),RouteKind::STOP);
     }
     if (line && benchConsoleGate(*line) != ConsoleGate::ALWAYS) remember();
 }
@@ -519,12 +537,14 @@ ConsoleInput BenchConsole::take(uint8_t byte, uint64_t now, const BenchActivity&
         }
         kind = admissionKind(parsed);
         if (stop) {
-            for (unsigned node = 1; node <= BENCH_NODES; ++node) {
-                if (!axes_[node - 1])
+            for (unsigned slot = 0; slot < BENCH_ROUTE_SLOTS; ++slot) {
+                const unsigned node = nodeAt(slot);
+                if (!node) continue;
+                if (!axes_[slotFor(node)])
                     continue;
                 char axisId[11];
                 std::snprintf(axisId, sizeof axisId, "%lu",
-                              static_cast<unsigned long>(axes_[node - 1]->target.channel.binding.logicalAxisId));
+                              static_cast<unsigned long>(axes_[slotFor(node)]->target.channel.binding.logicalAxisId));
                 if (is(parsed.token(1), "all") || is(parsed.token(1), axisId) ||
                     (node == attached_ && (parsed.count == 1 || is(parsed.token(1), "normal") ||
                                            is(parsed.token(1), "fast"))))
@@ -532,21 +552,21 @@ ConsoleInput BenchConsole::take(uint8_t byte, uint64_t now, const BenchActivity&
             }
         }
     }
-    Admitted before[BENCH_NODES];
-    for (unsigned node = 0; node < BENCH_NODES; ++node)
+    Admitted before[BENCH_ROUTE_SLOTS];
+    for (unsigned node = 0; node < BENCH_ROUTE_SLOTS; ++node)
         before[node] = admitted(axes_[node]);
     for (uint16_t n = 0; n < used_; ++n)
         console_.feed(uint8_t(line_[n]), now);
     console_.feed('\n', now);
     // Each admission counts against the bench's per-boot caps as a route of its kind; a stop is
     // counted and was never refused for them.
-    for (unsigned node = 0; node < BENCH_NODES; ++node) {
+    for (unsigned node = 0; node < BENCH_ROUTE_SLOTS; ++node) {
         const Admitted after = admitted(axes_[node]);
         if (route_ && kind != RouteKind::NONE && after.normal && after.normal != before[node].normal)
-            route_->countConsoleMotion(node + 1, kind);
+            route_->countConsoleMotion(nodeAt(node), kind);
         if (route_ && stop && ((after.halt && after.halt != before[node].halt) ||
                               (after.fast && after.fast != before[node].fast)))
-            route_->countConsoleMotion(node + 1, RouteKind::STOP);
+            route_->countConsoleMotion(nodeAt(node), RouteKind::STOP);
     }
     // host, useaddr, stepsperturn and axis origin move the selection; every other gated line passed
     // with the remembered one. An inspection line never adopts a selection the bench made.
@@ -591,7 +611,7 @@ bool BenchConsole::expire(uint64_t now) noexcept {
 // them from a MOVE or VELOCITY line; nothing is acquired, defaulted or sent here. @return Refusal or null.
 const char* BenchConsole::arm(BenchAxis& x, uint64_t now) noexcept {
     const RoutePlan& p = arming_.plan;
-    const uint8_t slot = uint8_t(p.node - 1);
+    const uint8_t slot = uint8_t(slotFor(p.node));
     // Never replace borrowed prerequisites of this axis's retained operation.
     // Other axes have independent evidence and may remain attached.
     if (x.motion.retained() || x.motion.stopRetained(L::StopKind::HALT) ||
@@ -607,6 +627,11 @@ const char* BenchConsole::arm(BenchAxis& x, uint64_t now) noexcept {
         return "invalid_binding";
     x.target.channel = *channel;
     x.target.nodeGeneration = node->route.generation;
+    if (p.kind == RouteKind::ARM_MOVE || p.kind == RouteKind::ARM_VELOCITY) {
+        if (!arming_.identity ||
+            !firmware_.app().checkDeclaredProduct(x.target, *arming_.identity, now, settings.armingAgeUs))
+            return "product-identity";
+    }
     // A scale or origin set through ProbeMotion stays with its own binding epoch; a session at another
     // epoch starts from no host coordinates. Exact integer rpm needs no scale (60FF, 6081: A-01).
     if (!M::sameBinding(x.axis.binding, session.binding())) {
@@ -751,16 +776,25 @@ const char* BenchConsole::arm(BenchAxis& x, uint64_t now) noexcept {
     return nullptr;
 }
 BENCH_CONSOLE_NOINLINE void BenchConsole::applyArming(uint64_t now) noexcept {
+    for (unsigned slot = 0; slot < BENCH_ROUTE_SLOTS; ++slot) {
+        const auto* row = firmware_.nodes().entry(slot);
+        const uint32_t generation = row ? row->generation : 0;
+        if (generation == generation_[slot]) continue;
+        generation_[slot] = generation;
+        consumedTrial_[slot] = 0;
+        budgets_[slot] = StopBudget();
+        if (axes_[slot]) axes_[slot]->armedTrial = 0;
+    }
     if (route_ && route_->armedPair(arming_, pairArming_)) {
-        if (arming_.plan.trial == consumedTrial_)
+        if (arming_.plan.trial == consumedTrial_[slotFor(arming_.plan.node)])
             return;
-        consumedTrial_ = arming_.plan.trial; // Once per paired record, as for a single arming.
+        consumedTrial_[slotFor(arming_.plan.node)] = arming_.plan.trial; // Once per paired record, as for a single arming.
         // Both axes, each exactly as from its own TY or TB line: nothing is sent and nothing starts. A
         // retained operation on either axis refuses both before anything is named.
         const unsigned first = arming_.plan.node, second = pairArming_.plan.node;
         const uint32_t trial = arming_.plan.trial;
-        BenchAxis* a = axes_[first - 1];
-        BenchAxis* b = axes_[second - 1];
+        BenchAxis* a = axes_[slotFor(first)];
+        BenchAxis* b = axes_[slotFor(second)];
         const auto retains = [](const BenchAxis* x) {
             return x->motion.retained() || x->motion.stopRetained(L::StopKind::HALT) ||
                    x->motion.stopRetained(L::StopKind::QUICK_STOP);
@@ -800,11 +834,11 @@ BENCH_CONSOLE_NOINLINE void BenchConsole::applyArming(uint64_t now) noexcept {
                                                                              : RouteKind::ARM_VELOCITY_PAIR));
         return;
     }
-    if (!route_ || !route_->armed(arming_) || arming_.plan.trial == consumedTrial_)
+    if (!route_ || !route_->armed(arming_) || arming_.plan.trial == consumedTrial_[slotFor(arming_.plan.node)])
         return;
-    consumedTrial_ = arming_.plan.trial; // Once per arming record; applied only on success (arm).
+    consumedTrial_[slotFor(arming_.plan.node)] = arming_.plan.trial; // Once per arming record; applied only on success (arm).
     const unsigned node = arming_.plan.node;
-    BenchAxis* axis = axes_[node - 1];
+    BenchAxis* axis = axes_[slotFor(node)];
     const char* refusal = axis ? arm(*axis, now) : "memory";
     if (refusal) {
         // Nothing of it was applied: armingCurrent refuses its reads, and the attachment, its budgets and its
@@ -827,6 +861,7 @@ void BenchConsole::service(uint64_t now, const BenchActivity& bench) noexcept {
     activity_ = bench;
     hold_ = bench.holdOutput;
     applyArming(now);
+    console_.setDiagnosticOutputReady(!stagedSize_ && !firmware_.platform().stats().outputUsed);
     console_.service(now);
     // In memory and bounded: at most one record's bytes reach the UART queue per turn.
     for (unsigned n = 0; n < DRAIN_TURNS && platform_.stats().outputUsed; ++n) {
@@ -840,13 +875,19 @@ void BenchConsole::service(uint64_t now, const BenchActivity& bench) noexcept {
     if (holds())
         remember();
 }
+bool BenchConsole::axisHeld(unsigned node) const noexcept {
+    if (!hasAxis(node)) return false;
+    const ProbeMotion& motion = axes_[slotFor(node)]->motion;
+    return motion.retained() || motion.stopRetained(L::StopKind::HALT) ||
+           motion.stopRetained(L::StopKind::QUICK_STOP) || motion.session().busy();
+}
 bool BenchConsole::holds() const noexcept {
     return (runtime_ && (runtime_->pendingConsole() || runtime_->pendingTyped() || runtime_->jobActive())) || console_.retainsOperation() || console_.tracing() || device_.monitoring() ||
            device_.discovery().active() || console_.startupBusy();
 }
 bool BenchConsole::fault(unsigned node) const noexcept {
-    const C::NodeSnapshot* n = firmware_.services().node(uint8_t(node - 1));
-    const uint32_t base = emcyBaseline_[node - 1];
+    const C::NodeSnapshot* n = firmware_.services().node(uint8_t(slotFor(node)));
+    const uint32_t base = emcyBaseline_[slotFor(node)];
     return n && n->emcyCount != base && (n->emcyCount != base + 1 || n->emcy.errorCode != 0);
 }
 bool BenchConsole::ownsDownload(MotorControlCANOwner::SequenceId sequence,
@@ -855,13 +896,15 @@ bool BenchConsole::ownsDownload(MotorControlCANOwner::SequenceId sequence,
         if (axis && axis->motion.ownsDownload(sequence, transfer))
             return true;
     // The commissioning helper's one write, on its node's session under the operation it holds.
-    return commissioning_ && commissioning_->retained() && transfer.operation == commissioning_->heldOperation() &&
-           axes_[commissioningNode_ - 1]->motion.session().ownsDownload(sequence, transfer);
+    return commissioning_ && hasAxis(commissioningNode_) && commissioning_->retained() && transfer.operation == commissioning_->heldOperation() &&
+           axes_[slotFor(commissioningNode_)]->motion.session().ownsDownload(sequence, transfer);
 }
 bool BenchConsole::preflight(MotorControlCANOwner::SequenceId sequence,
                              const MotorControlCAN::CANOPEN::SdoTransfer& transfer, uint64_t now) noexcept {
-    for (unsigned node = 1; node <= BENCH_NODES; ++node) {
-        BenchAxis* axis = axes_[node - 1];
+    for (unsigned slot = 0; slot < BENCH_ROUTE_SLOTS; ++slot) {
+        const unsigned node = nodeAt(slot);
+        if (!node) continue;
+        BenchAxis* axis = axes_[slotFor(node)];
         if (axis && axis->motion.ownsDownload(sequence, transfer))
             return axis->motion.preflight(sequence, transfer, now, fault(node));
     }

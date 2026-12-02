@@ -13,23 +13,15 @@
  * LINE_CAPACITY - 1 bytes, or one still incomplete after COLLECT_TIMEOUT_US, is dropped unseen by
  * the console: a partial command is never dispatched.
  *
- * Output. The console writes complete records into its own ProbePlatform; this object collects
- * each record's bytes and hands the whole record, newline included, to the firmware's UART output
- * queue in one ProbePlatform::writeOutput call. Every bench line is queued the same way, so a
- * console record and a bench line never interleave: each line appears whole, in queue order. A
- * record waits while BenchActivity::holdOutput (a bench record dump, network listing, one-shot
- * response or NMT result waiting for room), so bench multi-line records stay contiguous apart from
- * the one-shot responses the bench already prints between their lines. The console counts a
- * record delivered once its newline has been queued for the UART.
+ * Output. Each JSONL row is copied whole to the platform queue. Console and urgent replies
+ * have priority over low-priority bench dumps. While a trial consumes owner diagnostics it
+ * forwards a copy to the console's bounded trace queue.
+
  *
- * Exclusion. While BenchActivity::wire, every line except the inspection set is refused here with
- * a console-format reply and reaches nothing; `discover` is also refused during a bench network
- * listing, which drains the same network observations; `recover` is always refused, because this
- * image has no host recovery path. While holds() the bench refuses every command that would admit
- * owner work (main.cpp). Except for inspection, `host`/`useaddr` and explicit stops, a line is also
- * refused when the application's selection differs from the console's last line, as after a
- * bench identity read selected another node. A named stop uses its own axis attachment and budget;
- * it does not need to change selection or wait for unrelated selection repair.
+ * Each active trial owns its primary address and any partner or observer. Console operations
+ * on another controlled row can proceed. Interface-wide captures and discovery share the owner.
+ * An explicit stop uses its own axis attachment and budget. A changed console selection must
+ * be selected again before a new ordinary operation.
  *
  * Paired arming (2026-11-16). ARM_MOVE_PAIR (`Ta`) and ARM_VELOCITY_PAIR (`Te`) acquire both nodes' reads in
  * one record; service() then arms each axis exactly as from its own TY or TB, the first node and then
@@ -68,6 +60,7 @@ namespace MotorControlCANExample {
 struct BenchActivity {
     /** A bench record (route, raw, PDO, D, K, H, identity), retained NMT request, soak or capture
      * holds or may use the owner. A terminal settled arming record does not. */
+    unsigned routeNode = 0, observerNode = 0, pairedNode = 0; ///< Active trial addresses, zero if absent.
     bool wire = false;
     bool listing = false;    ///< A bench network listing (`n`) drains network observations.
     bool holdOutput = false; ///< A bench record dump, listing, response or NMT result waits for room.
@@ -90,14 +83,9 @@ struct BenchHolds {
 /** @return What the console sees of the bench in this turn. A terminal settled arming record, single or
  * paired, holds only its dump: the console's motion it armed may run. Pure. */
 BenchActivity benchActivity(const BenchHolds& holds) noexcept;
-/** @return Why a whole T line is refused before it is parsed ("console", "capture" or "state"), or null
- * when the route may begin. Pure. "console" refuses every T line while the console retains an operation
- * on any axis, a move of the other axis included: a paired arming (Ta, Te) prepares both axes first, so
- * no arming has to pass that guard while an axis moves. */
+/** @return Refusal for the incoming trial's addressed rows and any interface-wide collector. */
 const char* trialLineRefusal(const BenchHolds& holds) noexcept;
-/** @param terminal A bench record is terminal. @return Why `d` is refused ("unavailable", or "console"
- * for a paired arming's record while the console retains an operation), or null. That dump waits for
- * the console's results to be released, so it never holds a motion or stop reply. Pure. */
+/** @return Refusal when another dump owns the single UART cursor or there is no terminal. */
 const char* dumpRefusal(const BenchHolds& holds, bool terminal) noexcept;
 /** How a complete console line may pass the bench. */
 enum class ConsoleGate : uint8_t {
@@ -191,8 +179,19 @@ class BenchConsole {
      * @param hold Its shared operator hold. @param allocator Supplies both allocation and partial-failure release.
      * @return Attached axis, or null with no new attachment or retained allocation. */
     BenchAxis* placeAxis(unsigned node, AxisSession& session, EnableFaultHold& hold, const BenchAllocator& allocator) noexcept;
-    /** @param node 1 or 2. @return Whether that node has a motion attachment. */
-    bool hasAxis(unsigned node) const noexcept { return node >= 1 && node <= BENCH_NODES && axes_[node - 1]; }
+    /** @return Adapter slot of the wire address or an out-of-range value if absent. */
+    unsigned slotFor(unsigned node) const noexcept { return unsigned(firmware_.nodes().slotFor(node)); }
+    /** @return Configured CANopen address for a slot, or zero when empty. */
+    unsigned nodeAt(unsigned slot) const noexcept {
+        const auto* entry = firmware_.nodes().entry(slot);
+        return entry ? entry->nodeId : 0;
+    }
+    /** @return True when arming this wire address would replace evidence still held by its console worker. */
+    bool axisHeld(unsigned node) const noexcept;
+    /** @return True while a console publication is waiting for transport capacity. */
+    bool outputPending() const noexcept { return stagedSize_ || platform_.stats().outputUsed; }
+    /** @return Whether this wire address has a motion attachment in its current table slot. */
+    bool hasAxis(unsigned node) const noexcept { return slotFor(node) < BENCH_ROUTE_SLOTS && axes_[slotFor(node)]; }
     /** Borrow the console's one commissioning helper (prompt 57), over node's route session and that node's
      * BenchAxis target, once, and attach it to the console: `persistence save parameters` and `persistence
      * restore factory settings` then read their own prerequisites on that node. Sends nothing. Without it
@@ -283,14 +282,14 @@ class BenchConsole {
     void acceptedRuntime(const CanCommand&, const ConsoleLine*) noexcept;
     CanRuntimeMotion* runtime_ = nullptr;
     BenchActivity activity_;
-    uint32_t previousOrdinary_[BENCH_NODES] = {}, previousHalt_[BENCH_NODES] = {}, previousFast_[BENCH_NODES] = {};
+    uint32_t previousOrdinary_[BENCH_ROUTE_SLOTS] = {}, previousHalt_[BENCH_ROUTE_SLOTS] = {}, previousFast_[BENCH_ROUTE_SLOTS] = {};
     bool armingCurrent(unsigned node, RouteKind kind) noexcept;
     FirmwareProbe& firmware_;
     ProbePlatform platform_; // The console's own byte queue; never the UART's.
     ProbeDevice& device_;
     ProbeConsole& console_;
     ProbeSync sync_; // Same sole owner; construction is passive.
-    GroupStopMember groupRows_[BENCH_NODES]; // Reserved independently of normal console pressure.
+    GroupStopMember groupRows_[BENCH_ROUTE_SLOTS]; // Reserved independently of normal console pressure.
     GroupStop groupStop_;
     char line_[LINE_CAPACITY] = {};
     uint16_t used_ = 0;
@@ -308,17 +307,18 @@ class BenchConsole {
     // Motion: the route whose arming records are consumed, one attachment per node, the node the
     // console's motion routes act on, the last arming consumed and its line, scratch for armed().
     BenchRoute* route_ = nullptr;
-    BenchAxis* axes_[BENCH_NODES] = {};
+    BenchAxis* axes_[BENCH_ROUTE_SLOTS] = {};
     ProbeCommissioning* commissioning_ = nullptr; ///< attachCommissioning's helper, over commissioningNode_.
     unsigned commissioningNode_ = 0;
     unsigned attached_ = 0;
-    uint32_t consumedTrial_ = 0; // The last arming record looked at, whatever its outcome.
+    uint32_t generation_[BENCH_ROUTE_SLOTS] = {};
+    uint32_t consumedTrial_[BENCH_ROUTE_SLOTS] = {}; // The last arming record looked at, whatever its outcome.
     struct StopBudget {
         bool named = false; // A successful move or velocity arming of this node gave them.
         uint32_t deadlineMs = 0, bestEffortMs = 0, intervalMs = 0;
-    } budgets_[BENCH_NODES];
+    } budgets_[BENCH_ROUTE_SLOTS];
     RouteArming arming_;
     RouteArming pairArming_; // A paired arming's second node, off the stack.
-    uint32_t emcyBaseline_[BENCH_NODES] = {};
+    uint32_t emcyBaseline_[BENCH_ROUTE_SLOTS] = {};
 };
 } // namespace MotorControlCANExample

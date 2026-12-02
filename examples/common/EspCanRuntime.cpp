@@ -5,6 +5,7 @@
 #include "HeadlessJob.h"
 #include "IdfTwaiDriver.h"
 #include "esp_attr.h"
+#include "esp_heap_caps.h"
 #include "esp_system.h"
 #include "esp_task_wdt.h"
 #include "esp_timer.h"
@@ -98,6 +99,24 @@ void run(void*) {
 }
 }
 
+bool espReadMemory(MemorySample& sample) noexcept {
+    const auto heap = [](uint32_t caps, MemorySample::Heap& result) {
+        multi_heap_info_t info = {};
+        heap_caps_get_info(&info, caps);
+        result.total = heap_caps_get_total_size(caps);
+        result.free = info.total_free_bytes;
+        result.low = info.minimum_free_bytes;
+        result.largest = info.largest_free_block;
+    };
+    heap(MALLOC_CAP_INTERNAL, sample.internal);
+    heap(MALLOC_CAP_8BIT, sample.byteAccessible);
+    const auto task = g_workerHandle.load();
+    if (task) {
+        sample.canTaskStack = kWorkerStackBytes;
+        sample.canTaskMinimumFree = uxTaskGetStackHighWaterMark(task);
+    }
+    return true;
+}
 bool startEspCanTask(TaskFunction_t worker, CanWorkerBoard board) noexcept {
     if (g_worker || !worker || board.core < 0 || board.core >= portNUM_PROCESSORS ||
         !board.priority || board.priority >= configMAX_PRIORITIES)

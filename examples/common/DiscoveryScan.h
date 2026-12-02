@@ -167,6 +167,13 @@ class DiscoveryScan {
     bool cancel(uint64_t nowUs) noexcept;
     /** @return True while scan is active, including cancellation settlement. */
     bool active() const noexcept { return active_; }
+    /** @param slot Zero-based logical slot. @return Whether a queued target or retained finding still owns it. */
+    bool holdsSlot(unsigned slot) const noexcept {
+        if (!occupied_) return false;
+        for (unsigned i = 0; i < plan_.count; ++i)
+            if (findings_[i].requested.target.channel.binding.logicalAxisId == slot + 1) return true;
+        return false;
+    }
     /** @return True only after all selected findings have settled. */
     bool complete() const noexcept { return occupied_ && !active_; }
     /** @param index Selected target ordinal. @return Non-consuming retained result until release,

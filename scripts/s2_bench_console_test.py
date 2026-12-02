@@ -10,6 +10,7 @@ import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import s2_bench_console as tool  # noqa: E402
+import s2_uart_trial as uart
 
 HEAD = '{"schema":"motorcontrolcan.console/1","protocol":3,"profile":"lichuan_c","type":"%s","id":%d,"command":"%s"'
 
@@ -58,7 +59,7 @@ class Backend:
     def comports(self):
         return [Item("COM15", self.serial)]
 
-    def open(self, device):
+    def open(self, device, baud):
         self.opened = device
         return self.port
 
@@ -76,6 +77,43 @@ ARM = "TY1,7,1,0,100,19,1,4096,4096,1,32768,32768,1,262546,18,52,768,34309,65537
 
 
 class Tests(unittest.TestCase):
+    def test_addressed_dump_and_release_require_matching_node_and_trial(self):
+        body = "T!d37,900"
+        release = "T!r37,900"
+        wire = lambda text: (tool.sign_line(text) + "\n").encode()
+        pong = b"PONG routes=20 baud=2000000 records=37:900,2:900 controlled=2,37\n"
+        answers = {b"p": pong, wire(body): b"DUMP trial node=37 trial=900\nEND trial node=2 trial=900; r=release\n",
+                   wire(release): b"RELEASED trial node=37 trial=900\n"}
+        code, port, _, _ = self.run_tool([body, release], answers, args=["--baud", "2000000"])
+        self.assertEqual((code, port.sent), (1, [b"p", wire(body)]))
+        answers[wire(body)] += b"END trial node=37 trial=900; r=release\n"
+        code, port, _, _ = self.run_tool([body, release], answers, args=["--baud", "2000000"])
+        self.assertEqual((code, port.sent), (0, [b"p", wire(body), b"p", wire(release)]))
+        for response in (pong.replace(b"20 ", b"19 "), pong.replace(b"2000000", b"921600")):
+            code, port, _, _ = self.run_tool([release], {b"p": response}, args=["--baud", "2000000"])
+            self.assertEqual((code, port.sent), (2, [b"p"]))
+
+    def test_uart_trial_requires_two_long_complete_dumps_and_no_loss(self):
+        pong = b"PONG routes=20 baud=3000000 elf=" + b"a" * 64 + b"\n"
+        header = (b"TRIAL id=42 node=37 route=readiness-io failure=0 why=none lost=0 terminals=0 traffic=64 "
+                  b"tail=0 tailLost=0 summaries=0 step=1 cycles=0 motion=0 case=0 unsettled=0 gap=1000\n")
+        frames = [("TRAFFIC kind=0 time=%d id=725 ext=0 rtr=0 dlc=1 data=05 accepted=1 captureKnown=0\n"
+                   % n).encode() for n in range(64)]
+        end = b"END trial terminals=0 traffic=64 tail=0 tailLost=0 lost=0 node=37 trial=42; r=release\n"
+        dump = header + b"".join(frames) + end
+        counters = ',"ok":true,"inputDropped":0,"consoleDropped":0,"outputRejected":2'
+        before, after = [record("reply", n, "drv", counters) for n in (uart.BEFORE, uart.AFTER)]
+        bench_stats = b"STATS benchDiscard=0\n"
+        data = bench_stats + before + pong + dump + pong + dump + after.replace(b'outputRejected":2', b'outputRejected":5') + bench_stats
+        good = uart.assess(data, 3000000, 37, 42)
+        self.assertTrue(good["clean"], good)
+        self.assertTrue(uart.assess(data + b"TIMING pa", 3000000, 37, 42)["clean"])
+        for bad in (data.replace(frames[3], b""), data.replace(frames[3], b"", 1), data[:-1],
+                    data.replace(b'"consoleDropped":0', b'"consoleDropped":1', 1),
+                    data.replace(bench_stats, b"STATS benchDiscard=2\n", 1),
+                    data.replace(b'node=37 trial=42;', b'node=38 trial=42;')):
+            self.assertFalse(uart.assess(bad, 3000000, 37, 42)["clean"])
+
     def run_tool(self, steps, answers, **extra):
         port = Port(answers)
         lines = []

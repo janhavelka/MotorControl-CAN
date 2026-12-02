@@ -233,7 +233,7 @@ class Backend:
             return []
         return self.ports
 
-    def open(self, device):
+    def open(self, device, baud):
         self.opened.append(device)
         return FakePort(self.board)
 
@@ -244,7 +244,7 @@ class Forbidden:
     def comports(self):
         raise AssertionError("dry run enumerated")
 
-    def open(self, device):
+    def open(self, device, baud):
         raise AssertionError("dry run opened " + device)
 
 

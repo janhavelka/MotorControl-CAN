@@ -66,7 +66,7 @@ void CanRuntimeMotion::collectInputStops(uint64_t now) noexcept {
     for (unsigned i = 0; i < 6; ++i) {
         CanTerminal terminal;
         if (!inputStops_[i].token || !canRuntimeTake(ingress_, inputStops_[i], terminal)) continue;
-        const bool observed = terminal.checkedStandstill || (terminal.affectedMask &&
+        const bool observed = terminal.checkedStandstill || (canAxisAny(terminal.affectedMask) &&
             terminal.checkedMask == terminal.affectedMask && terminal.outcome == CanOutcome::SUCCEEDED);
         console_.boardIo_->recordTerminal(static_cast<AppInput>(i), inputStops_[i].token, observed, now);
         inputStops_[i] = CanIdentity();
@@ -95,13 +95,8 @@ bool CanRuntimeMotion::boardAxisBlocked() const noexcept {
 }
 
 bool CanRuntimeMotion::brakeChannelReady(const L::ReadTarget& target) const noexcept {
-    const CanRuntimeStatus status = canRuntimeStatus(ingress_);
-    if (!status.controllerReady || (board_.fault && board_.fault(board_.context, target.channel.binding))) return false;
-    for (const auto& axis : status.axes)
-        if (axis.configured && axis.nodeGeneration == target.nodeGeneration &&
-            M::sameBinding(axis.binding, target.channel.binding))
-            return !axis.fault && !axis.motionInhibited;
-    return false;
+    return canRuntimeBrakeReady(ingress_, target.channel.binding, target.nodeGeneration) &&
+           (!board_.fault || !board_.fault(board_.context, target.channel.binding));
 }
 
 void CanRuntimeMotion::updateBoardLeds(bool healthy, uint64_t now) noexcept {

@@ -281,7 +281,7 @@ void testParse() {
         E::RoutePlan untouched;
         CHECK(!E::parseRouteCommand(text, std::strlen(text), untouched) && untouched.kind == E::RouteKind::NONE);
     }
-    const char* const bad[] = {"", "A", "A1", "A1,", "A0,5", "A3,5", "A1,0", "A1,5,", "A1,5,1", "X1,5",
+    const char* const bad[] = {"", "A", "A1", "A1,", "A0,5", "A128,5", "A1,0", "A1,5,", "A1,5,1", "X1,5",
                                "a1,5", "A1, 5", "A+1,5", "A1,-5", "A1,99999999999", "A1,4294967296",
                                "M1,6,1,0,250", "M1,6,1,11,250", "M1,6,1,3,99", "M1,6,2,3,250", "M1,6,1,3",
                                "E1,7,1,0,1,0,0,0,10000,800", "E1,7,1,2,0,0,0,0,10000,800",
@@ -298,7 +298,7 @@ void testParse() {
                                "P1,9,1,0,16,1,1000,1000,8,250,1,4,0,0,100",
                                "P1,9,1,0,16,1,1000,1000,8,250,1,4,2000,1000,100",
                                "P1,9,1,0,16,1,1000,1000,8,250,0,4,0,0,0",
-                               "P1,9,1,0,16,1,1000,1000,8,250,0,0,0,0,100", "H0,5", "H3,5", "H1,0",
+                               "P1,9,1,0,16,1,1000,1000,8,250,0,0,0,0,100", "H0,5", "H128,5", "H1,0",
                                "H1,5,", "H1,5,1", "h1,5", "H1"};
     for (const char* text : bad) {
         E::RoutePlan untouched;
@@ -1895,7 +1895,7 @@ void testPlanValidation() {
     bad[3] = move;
     bad[3].stopIntervalMs = 0; // The planned stop's bound divides by it.
     bad[4] = mode;
-    bad[4].node = 3;
+    bad[4].node = 128;
     bad[5].kind = E::RouteKind::NONE;
     bad[6].kind = static_cast<E::RouteKind>(42);
     bad[7].deadlineMs = 55001;
@@ -3216,7 +3216,8 @@ void testMoveObserver() {
     CHECK(!E::parseRouteCommand(line.data(), line.size(), p));
     MoveSpec none = observed(3);
     const std::string three = move(1, trial, none);
-    CHECK(!E::parseRouteCommand(three.data(), three.size(), p));
+    CHECK(E::parseRouteCommand(three.data(), three.size(), p) && p.observer == 3);
+    CHECK(a->firmware.nodes().slotFor(p.observer) < 0);
 }
 // The session's counter zero: 2302 0, 1, 0, then cycles until 6064 reads 0; motion class.
 void testCounterZero() {
@@ -4903,7 +4904,7 @@ void testParseVelocityTarget() {
     const char* const bad[] = {"F1,5,1,-3001", "F1,5,1,3002",  "F1,5,1,2147483647", "F1,5,1,-2147483648",
                                "F1,5,1,4294967290", "F1,5,1",  "F1,5,1,6,0",        "F1,5,2,6",
                                "F1,5,1,+6",   "F1,5,1,--6",    "F1,5,1,6.0",        "F0,5,1,6",
-                               "F3,5,1,6",    "F1,0,1,6",      "f1,5,1,6",          "F1,5,1,",
+                               "F128,5,1,6",    "F1,0,1,6",      "f1,5,1,6",          "F1,5,1,",
                                "F1,5,1,-",    "F1,5,-1,6"};
     for (const char* text : bad) {
         E::RoutePlan untouched;
@@ -6003,7 +6004,7 @@ void testParseSubdivision() {
     // Outside 400..51200 (0..399 and 51201..65535 stay untested on a drive), and every malformed form.
     const char* const bad[] = {"K1,5,1,399", "K1,5,1,0",   "K1,5,1,51201", "K1,5,1,65535", "K1,5,1,65536",
                                "K1,5,1,-1",  "K1,5,2,1000", "K1,5,1",       "K1,5,1,1000,0", "k1,5,1,1000",
-                               "K0,5,1,1000", "K3,5,1,1000", "K1,0,1,1000",  "K1,5,1,+1000"};
+                               "K0,5,1,1000", "K128,5,1,1000", "K1,0,1,1000",  "K1,5,1,+1000"};
     for (const char* text : bad) {
         E::RoutePlan untouched;
         if (E::parseRouteCommand(text, std::strlen(text), untouched))
@@ -6468,7 +6469,7 @@ void testParseLoop() {
     // Only the documented 0..2 (EN86/ZH86 p19), and every malformed form. The capital L is RELATIVE's longer line.
     const char* const bad[] = {"l1,5,1,3",   "l1,5,1,255", "l1,5,1,256", "l1,5,1,65535", "l1,5,1,-1",
                                "l1,5,2,1",   "l1,5,1",     "l1,5,1,1,0", "L1,5,1,1",     "l0,5,1,1",
-                               "l3,5,1,1",   "l1,0,1,1",   "l1,5,1,+1",  "l1,5,1,",      "l1,5,1,0x1"};
+                               "l128,5,1,1",   "l1,0,1,1",   "l1,5,1,+1",  "l1,5,1,",      "l1,5,1,0x1"};
     for (const char* text : bad) {
         E::RoutePlan untouched;
         if (E::parseRouteCommand(text, std::strlen(text), untouched))
@@ -6723,7 +6724,7 @@ void testParseControlword() {
                                "T1,5,1,134,3,100", "T1,5,1,6,0,100",   "T1,5,1,6,11,100",  "T1,5,1,6,3,99",
                                "T1,5,1,6,3,2001",  "T1,5,2,6,3,100",   "T1,5,1,6,3",       "T1,5,1,6,3,100,0",
                                "T1,5,1,-6,3,100",  "T1,5,1,0x6,3,100", "T1,5,1,+6,3,100",  "T0,5,1,6,3,100",
-                               "T3,5,1,6,3,100",   "T1,0,1,6,3,100",   "t1,5,1,6,3,100",   "T1,5,1,,3,100"};
+                               "T128,5,1,6,3,100",   "T1,0,1,6,3,100",   "t1,5,1,6,3,100",   "T1,5,1,,3,100"};
     for (const char* text : bad) {
         E::RoutePlan untouched;
         if (E::parseRouteCommand(text, std::strlen(text), untouched))
@@ -7499,8 +7500,19 @@ void expectCaptured(const Rig& r, const char* const* captured, size_t count) {
             wanted.push_back(captured[i]);
     const std::vector<std::string> got = replayed(r.dump());
     CHECK(got.size() == wanted.size());
-    for (size_t i = 0; i < got.size() && i < wanted.size(); ++i)
-        CHECK(sameLine(got[i], wanted[i], replaySkip(got[i])));
+    for (size_t i = 0; i < got.size() && i < wanted.size(); ++i) {
+        std::string rendered = got[i];
+        if (rendered.compare(0, 10, "END trial ") == 0) {
+            // The retained fixture capture predates addressed END records. Verify the protocol-20
+            // fields against the admitted request, then compare every field present on the old wire.
+            const auto& plan = r.route.record()->plan;
+            const std::string identity = " node=" + std::to_string(plan.node) + " trial=" + std::to_string(plan.trial);
+            const size_t pos = rendered.find(identity + ";");
+            CHECK(pos != std::string::npos);
+            rendered.erase(pos, identity.size());
+        }
+        CHECK(sameLine(rendered, wanted[i], replaySkip(rendered)));
+    }
 }
 // The 29 admission replies of each homing record, from its RESULT lines 10-38: identity (1000, 1009,
 // 100A, 1018:00..03, 2000, 2001), the input configuration 2400:00..08, the full state (1001, 603F,
@@ -8797,6 +8809,51 @@ void testNmtAndArmingGrammar() {
     }
 }
 
+// A retained terminal and all its raw rows remain independently printable while a newly bound
+// wire address uses the same executor/arena and trial number. A refused allocation changes nothing.
+void testRuntimeNodeTrials() {
+    scenario = "runtime-node-records";
+    std::unique_ptr<Rig> r(new Rig);
+    auto update = *r->firmware.nodes().entry(1);
+    update.nodeId = 37;
+    CHECK(r->firmware.nodes().rebind(1, update, r->console.now));
+    r->driver.drives[1].node = 37;
+    const auto& first = r->run("A1,70");
+    CHECK(first.terminal && !r->route.rowIdle(0) && r->route.rowIdle(1));
+    r->turns(120);
+    const std::string expected = r->dump();
+    E::BenchTrialArchive archived;
+    E::BenchAllocator alloc;
+    alloc.release = [](void*, void* p) { std::free(p); };
+    alloc.allocate = [](void*, size_t, size_t) -> void* { return nullptr; };
+    CHECK(!r->route.archive(archived, alloc) && !archived.memory && r->route.record());
+    alloc.allocate = [](void*, size_t, size_t bytes) { return std::malloc(bytes); };
+    CHECK(r->route.archive(archived, alloc) && !r->route.record());
+    CHECK(archived.rows.node == 1 && archived.rows.trial == 70 && archived.bytes < sizeof(E::RouteRecord));
+    E::RoutePlan next;
+    CHECK(E::parseRouteCommand("A37,70",6,next));
+    CHECK(!r->route.begin(next, r->console.now));
+    const size_t previous = r->driver.requests.size();
+    std::string copy;
+    char line[256];
+    bool end = false;
+    for (unsigned cursor = 0; archived.formatLine(cursor, line, sizeof line, &end); ++cursor) {
+        copy += line;
+        r->turn();
+        if (end) break;
+    }
+    CHECK(end && copy == expected);
+    while (r->route.active()) r->turn();
+    CHECK(r->route.record()->plan.node == 37 && r->route.record()->terminalCount);
+    for (size_t i = previous; i < r->driver.requests.size(); ++i) CHECK(r->driver.requests[i].id == 0x625);
+    archived.release(alloc);
+    CHECK(!archived.memory && r->route.record()->plan.node == 37 && r->route.release());
+    char action = 0;
+    unsigned node = 0;
+    uint32_t trial = 0;
+    CHECK(E::parseTrialControl("!d37,70",7,action,node,trial) && action == 'd' && node == 37 && trial == 70);
+    CHECK(!E::parseTrialControl("!r37,4294967296",15,action,node,trial) && action == 'd' && trial == 70);
+}
 int main(int argc, char** argv) {
     // --transcript-all adds the mode3, velocity and home records, which scripts/s2_evidence.py reads
     // only once its grammar names them.
@@ -8811,6 +8868,7 @@ int main(int argc, char** argv) {
     testVelocityNmt();
     testParse();
     testPassiveAndRefusals();
+    testRuntimeNodeTrials();
     testActionsReads();
     testIoAndTuningReads();
     testLimitsSnapshot();

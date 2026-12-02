@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Runtime node table and bench console
+
+- Added local inventory edits, persisted per-node roles and expected identities, and passive heartbeat, EMCY and qualified TPDO monitoring.
+- Added addressed S2 record dump/release, a shared configurable application UART baud and per-node memory reporting.
+
 ### Application I/O and external watchdog
 
 - Added shared board GPIO, SP706 supervision, mapped limit and group-stop examples

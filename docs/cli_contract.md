@@ -1014,3 +1014,18 @@ configuration. Release proof and absence of active/pending SYNC are required for
 writes. A check can report a configuration mismatch while retaining independent released
 state evidence, permitting a corrected pending-table save. Reboot acknowledgements are
 independent of repeated startup checks and do not restore motion qualification.
+
+## Runtime node table
+
+`nodes` reports occupied slots and compiled capacity. `nodes slot SLOT` accepts a zero-based slot. The remaining node commands address a CANopen wire ID in 1..127. Numeric arguments are decimal.
+
+| Command | Result |
+| --- | --- |
+| `nodes show NODE` | Slot, profile, role, enabled state, binding generation, product expectation and observation timing |
+| `nodes add NODE controlled\|monitor-only [VENDOR PRODUCT]` | Declare a local route up to capacity. A full table returns `requested N, fits M`. |
+| `nodes remove NODE`, `nodes rebind NODE NEW` | Retire the idle binding and its dependent evidence. |
+| `nodes role NODE controlled\|monitor-only`, `nodes enable NODE on\|off` | Replace an idle declaration. Disabled entries remain visible. |
+| `nodes observe NODE PERIOD_MS STALE_MS`, `nodes health NODE` | Set two positive intervals in milliseconds and inspect independently timed passive observations. |
+| `memory`, `memory node SLOT` | ESP heap capabilities and CanTask stack, or per-node compiled and placed bytes. |
+
+Input consumes at most one command per service poll. Deferred S2 route dumps are paged by complete rows through the bounded output path. Stops and retained command replies take precedence at row boundaries. Link backpressure can delay physical delivery of any reply. The runtime keeps admission and terminal identity across that delay. A diagnostic or an unadmitted refusal may be discarded whole, with a counter.

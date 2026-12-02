@@ -215,6 +215,8 @@ struct RecordView {
  */
 class ProbeMotion {
   public:
+    /** @return Byte size of this application's per-axis operator record storage. */
+    static size_t recordStorageBytes() noexcept { return sizeof(AxisRecords); }
     /** Recheck a board interlock when the adapter is about to submit an ordinary download.
      * @param transfer Exact staged operation. @param now Current worker time, in microseconds.
      * @return False when its permit, switches or brake no longer allow the effect. */

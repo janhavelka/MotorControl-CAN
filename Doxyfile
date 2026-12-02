@@ -9,6 +9,7 @@ INPUT                  = examples/common/FirmwareProbe.h examples/common/Firmwar
 INPUT                 += examples/common/DiscoveryScan.h docs/commissioning.md
 INPUT                 += examples/common/ConfigurationRestore.h
 INPUT                 += examples/common/ProbeConsole.h examples/common/ProbeSync.h docs/cli_contract.md
+INPUT                 += examples/common/RuntimeCapacity.h examples/common/RuntimeNodeTable.h examples/common/ConsoleBaud.h
 INPUT                 += examples/common/AxisSettingsStore.h examples/common/StartupChecks.h examples/common/ApplicationEventLog.h examples/common/EspApplicationStore.h
 FILE_PATTERNS          = *.h *.md
 FILTER_PATTERNS        = *.md="python scripts/doxygen_filter.py"

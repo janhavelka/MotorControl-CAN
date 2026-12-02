@@ -31,12 +31,36 @@ Build with the pinned ESP-IDF 5.5.5 tool environment:
 python scripts/check_firmware.py --target s2 --idf-path PATH_TO_IDF --idf-python PATH_TO_IDF_PYTHON
 ```
 
-The image sets `CONFIG_MOTORCONTROLCAN_SDO_CHANNELS=3` in its `sdkconfig.defaults` (the library default stays
-2, and the gate checks the resolved value): the fixture keeps its two drives on slots 0 and 1, and the third
-channel serves only prompt 55's absent node 3 in a soak that names it. On the 2026-11-18 build the third
-channel adds 2904 bytes of static DRAM (`.dram0.data`, `_heap_start` 0x3FFC8270 to 0x3FFC8DC8) and 3936 bytes
-of image; the heap plan's reserved blocks keep their sizes. The boot heap after the reservations is measured
-only on the board (`M`).
+The shipped bench image has three adapter slots (`CONFIG_MOTORCONTROLCAN_SDO_CHANNELS=3`).
+It loads the saved axis declarations before the first CAN command. An empty store declares
+controlled nodes 1 and 2 and leaves the third slot free. `nodes` lists the inventory and
+`nodes slot S` reports a zero-based slot. Adding an absent node or changing a role sends no
+CAN frame. A disabled row remains visible. The legacy absent-node soak requires an enabled
+controlled declaration for node 3 in slot 2.
+
+Typed trial lines take CANopen addresses 1?127 and resolve them through the table. The owner
+serializes bench execution. Paired arming uses the sole other enabled controlled entry and
+refuses an ambiguous pair. An active trial reserves its addressed rows. A separate controlled
+row can run console operations and independent stop requests. The historical raw/PDO fixture
+recipes retain their recorded addresses and slot assumptions.
+
+Protocol 20 reports enabled controlled addresses in `PONG controlled=` and occupied trials as
+`records=NODE:TRIAL,...`; a dash means empty. A new request for another row can move a settled
+terminal out of the execution arena after its summaries are sealed. The archive owns an exact
+copy of its header, summaries, operation terminals, CAN traffic and tail. The next request is
+refused if storage is unavailable or the first route is still settling. Its existing record
+is preserved. A node and trial ID together identify a record, so different nodes can use the
+same trial ID. Request a dump with `T!dNODE,TRIAL,Kxxxxxxxx` and release with
+`T!rNODE,TRIAL,Kxxxxxxxx`. The CRC covers the literal T and all bytes before `,K`.
+`END trial` names both identifiers. Use addressed controls whenever several records exist.
+
+The `memory` console command reports the internal and 8-bit heap and task stacks.
+`memory node SLOT` reports the row's allocated session, motion, axis, result and archived
+evidence bytes. These blocks use internal 8-bit RAM on this S2. The full route arena is
+shared. Each archived record stores its actual rows and summary text. At boot the image reserves
+up to two session-sized blocks for enabled controlled entries. Any runtime slot can claim an
+unused reservation. An additional session requires one contiguous internal heap block when
+explicitly requested.
 
 This checks compilation and never flashes. Add `--temporary-root C:/Temp` when
 that existing short path is needed for Windows compiler dependency files. For
@@ -443,7 +467,7 @@ the route's. The
 line is drained whole each turn, because it can be longer than the platform's 64-byte input ring,
 and it ends in `,K` and the CRC-32 of every byte before it, which the firmware checks before parsing
 (`TRIAL_REFUSED reason=crc`). `BenchRoute` and one `AxisSession` per node are allocated from internal
-heap on first use and never freed; `PONG` reports `routes=19` (this line protocol), `trial` and
+heap on first use and never freed; `PONG` reports `routes=20` (this line protocol), `trial` and
 `motion`. While a velocity runs the firmware refuses `A`: its own stop at the due time is its only
 software bound, and the attendant's cutoff is the immediate control. A run that ends needing a stop
 with none of its own sent, as when word 15's reply is lost, gets one fallback QUICK_STOP (best-effort
@@ -556,40 +580,20 @@ registry and must not be used as current heap measurements. See the
 layouts and [report54](../../docs/reports/prompt_54.md) for this image's gates and
 physical observations.
 
-**Exclusion.** The sole owner is never shared between a running bench activity and console work:
+**Owner access.** An active typed trial holds its primary node and its arming partner or observer.
+The console can work on another enabled controlled row. An explicit stop uses its own admission path.
+Raw/PDO and commissioning captures, a soak, NMT work and interface-wide scans also use shared owner
+resources. The console reports an occupied resource if the requested operation needs it. Commands
+that inspect cached state and explicitly release delivered operations remain available. A console
+selection changed by another producer must be selected again. An ordinary operation retains its
+admission and terminal until explicit release.
 
-- While the bench holds owner work (a route record, active or held, other than a settled arming record; a raw, PDO, `D`,
-  `K`, `H` or identity record; a retained NMT request; a soak; a capture) the console takes only inspection and its own
-  retained results: `help`, `version`, `profile`, `caps`, `config`, `status`, `health` (all forms), `stats`, `stats times`,
-  `drv`, `drv bus` (reads the controller's error counters, shared with `L`), `memory`, `load`,
-  `network`, `heartbeat`, `pdo SLOT`, `sync inspect|timing|disarm`, `debug`/`debug off`, `result`, `release`, `cancel`, `monitor off`,
-  `discover inspect|cancel` and the host intent commands (`wiring`, `prepare`, `axis config`, `speed`, `accel`, `decel`,
-  `motion`, `home methods`). Everything else, `host` and `useaddr` included, answers `bench_wire_work_active`. So does
-  `stop`: during a bench route its own planned stop, `A` (local, sends no stop) and the attendant's independent power
-  cutoff stay the controls, as before.
-- `discover` is also refused (`bench_network_listing_active`) while the bench's `n` listing runs, because both drain the
-  same network observations; `n` in turn answers `NETWORK refused reason=discovery` while a console scan runs.
-- `recover` is always refused (`bench_image_has_no_host_recovery`): host recovery invalidates every reservation, session
-  and epoch, and this image has no recovery path.
-- While the console retains an operation (from admission until `release ID`, active or terminal, delivered or not), has
-  `debug raw|decoded` on (it would drain the owner's diagnostic copies that every bench record keeps) or monitors or
-  scans, the bench refuses every command that admits owner work: `T`, `S`, a `C` capture, the `D`/`K`/`H`/`E`/`J`/`N`/`R`/`W`
-  lines (`PDO_LINE refused reason=console`), `1` to `4`, `v`/`b`, `h`/`j`, `m`, `q`/`w` and `x`, each with its own
-  refusal line and reason `console` where it has one. `p`, `s`, `M`, `n`, `d`, `r`, `A`, `X`, `P`, `C0` and `o` are served.
-  A held console read also holds the application's read context, which `BenchRoute::begin` refuses (`state`) by itself.
-- A gated console line other than `host`/`useaddr` or explicit `stop` is refused (`selection_changed_outside_console_select_again`) when
-  the application's selection is no longer the one the console's last such line left, as after a bench `1` selected
-  node 1 for its own identity read: the console never reads or acts on a node it did not select. Select again.
-
-**Output.** The console writes its complete records into its own `ProbePlatform`; `BenchConsole` hands each record,
-newline included, to the UART queue in one `writeOutput` call, exactly as every bench line is queued. A console record
-and a bench line therefore never interleave: each appears whole, in queue order. A console record also waits while the
-bench prints a record dump or `n` listing, or holds a one-shot response or an unreported NMT result, so a bench record's
-lines stay contiguous apart from the one-shot responses the bench already prints between them (the watch's rule). The
-console counts a record delivered, which `release` requires, once its newline is in the UART queue. A bench stream that
-keeps the 512-byte queue full delays console records; they wait and are not lost, and the console then refuses ordinary
-commands for output pressure as its contract says (`consoleDropped`). Each attached axis has reserved normal and fast stop output, independent of ordinary
-result pressure; group stop retains its own member records.
+**Output.** The console offers ordinary and reserved stop results before the bench attempts a dump.
+The bench queues at most one complete dump line per turn when its UART queue is empty, the console
+has no pending bytes and input is clear. Console replies and control results may appear between
+dump lines. A blocked or interrupted dump keeps its cursor and its record. The compact trace queue
+counts discarded diagnostic records. `s` reports `benchDiscard` for discarded bench notices or
+unadmitted refusals. The console reports `trace_dropped` under `debug`.
 
 ### Console motion and arming
 
@@ -705,8 +709,9 @@ python scripts/s2_bench_console.py --send "@4 speed 30" --send "@5 accel 500" --
     --send "TY1,503,1,0,100,<record>,...,1,0,2000,3000,100" --send "@7 moveby 800" --send "@8 release 1" --send r
 ```
 
-Each `r` releases the arming record before the next `T` line or `scripts/s2_bench.py` run, which checks `PONG trial=0`
-first; the helper sends it only after that record's `END trial` line.
+Each `r` in this single-node sequence releases the arming record after its `END trial` line.
+Protocol 20 can retain another node's record while the selected node takes a new trial.
+Use the [addressed record commands](#application-uart-rate-and-route-records) when both nodes have records.
 
 `scripts/s2_bench_console.py` sends each step only after the previous one was answered (a console line's reply and,
 when admitted, its terminal; a `T` line's `TRIAL admitted` and, for an arming, its notice; a bench byte's own reply,
@@ -722,9 +727,7 @@ the first download, scale, origin, `moveby` and `moveto` in the order above, and
 mode 3 standstill with the console's finite run and its own stop); `scripts/s2_bench_console_test.py`
 (the helper offline). Nothing here has run on a drive: console motion on the bench is unqualified until a bench run.
 
-Prompt53 adds per-axis motion attachments and owned arming copies. Release each
-arming route record before acquiring the other axis; its original observation
-timestamp and consumed/generation checks remain unchanged. `stop ID [normal|fast]`
+Each axis owns its motion attachment and arming copy, including observation timestamps and generation checks. `stop ID [normal|fast]`
 addresses a logical axis independently of selection; `stop all [normal|fast]`
 retains separate member results. Both forms default to fast. Existing selected
 `stop normal`/`stop fast` remain available.
@@ -759,3 +762,56 @@ previous `s`; the window then restarts. They are diagnostics only and change no 
   to the TX-done callback; `reply*` from a successful TX done to the next reception's callback, which
   is the SDO reply only when no other frame arrives in between (no PDO, heartbeat or other node).
   `rxHigh` is the most frames held in the driver's RX copy FIFO at once.
+
+## Application UART rate and route records
+
+The S2 and ESP-Prog-2 exchange UART0 bytes at the rate in
+[ConsoleBaud.h](../common/ConsoleBaud.h), 8N1. The fixture CAN bitrate is 1 Mbit/s.
+The ROM flash tool uses its independently measured 115200 baud. S3 uses USB
+Serial/JTAG. ESP-IDF 5.5.5 declares a 5,000,000 bit/s S2 peripheral limit in
+`components/soc/esp32s2/include/soc/soc_caps.h` (`SOC_UART_BITRATE_MAX`).
+The matrix below measures the complete MCU, bridge and PC path.
+Override the application rate with `--baud` on both the S2 builder
+and runner. Direct IDF builds accept `-DMOTORCONTROLCAN_CONSOLE_BAUD=921600`.
+The 2026-11-17 campaign recorded the earlier 115200-baud firmware. Preserve the
+rate on each capture when comparing it with a new run.
+
+Route protocol 20 reports the enabled controlled node IDs in `PONG controlled=`,
+and the retained `node:trial` pairs in `records=`. An empty list prints `-`.
+Use an addressed dump or release when another record is present. For example,
+`--send "T!d37,501"` waits for node 37's trial 501 through its matching END.
+`--send "T!r37,501"` releases that exact record. The runner adds the CRC,
+checks protocol and baud, and preserves intervening console replies in the raw
+capture. Ordinary T routes use the physical node ID from the runtime table.
+
+For the baud matrix, start a fresh bench image at **each** of 921600, 2000000
+and 3000000. These PowerShell commands show one rate for the recorded fixture.
+Choose fresh output directories for each attempt. A readiness I/O trial uses
+typed reads and supplies a long retained record. The ordinary flash, image
+identity and controller-start checks still apply.
+
+```powershell
+$rate = 921600
+$trial = 501
+$sdk = "C:/esp/v5.5.5"
+$idfTools = "$sdk/tools"
+$env:PATH = "$idfTools/tools/xtensa-esp-elf/esp-14.2.0_20260121/xtensa-esp-elf/bin;$idfTools/tools/cmake/3.30.2/bin;$idfTools/tools/ninja/1.12.1;$env:PATH"
+$idf = @("--idf-path", "$sdk/esp-idf", "--idf-tools-path", $idfTools, "--idf-python", "$idfTools/python_env/idf5.5_py3.12_env/Scripts/python.exe")
+python scripts/s2_flash.py @idf --flash --baud $rate --port COM15 --serial 94A990398B40 --build-dir "C:/esp/build/mcc75-$rate" --output ".build/p75-flash-$rate"
+python scripts/s2_bench.py --baud $rate --port COM15 --serial 94A990398B40 --command ping --seconds 2 --output ".build/p75-ping-$rate"
+python scripts/s2_flash.py --check-ping ".build/p75-ping-$rate" --artifact ".build/p75-flash-$rate"
+python scripts/s2_bench_console.py --baud $rate --port COM15 --send c --send o
+python scripts/s2_bench.py --baud $rate --port COM15 --serial 94A990398B40 --command readiness-io --node 1 --trial $trial --seconds 45 --output ".build/p75-io-$rate"
+python scripts/s2_uart_trial.py --baud $rate --port COM15 --node 1 --trial $trial --output ".build/p75-uart-$rate"
+python scripts/s2_bench_console.py --baud $rate --port COM15 --send "T!r1,$trial"
+```
+
+Inspect each command's exit status before the next step. The UART trial stores
+`rx.bin`, host-timed transcript, request and summary in a new directory. A clean
+trial requires two byte-identical complete dumps of at least 4096 bytes with the
+expected node, trial and row counts. Use the same quiet retained record for both
+dumps. The two cached `drv` replies must show stable input and console loss
+counters. The enclosing bench `STATS` snapshots must also agree on
+`benchDiscard`. The summary records any rise in `outputRejected`, which counts whole
+queue submissions that could not fit at that instant. It also reports the bytes,
+time and hash for each dump. Select the highest rate with a clean fixture run.

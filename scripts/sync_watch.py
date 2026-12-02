@@ -9,6 +9,7 @@ qualified same-cycle identities. Raw SYNC TX is represented by retained aggregat
 """
 from __future__ import annotations
 import argparse
+from console_baud import add_baud
 import binascii
 from collections import deque
 import json
@@ -462,6 +463,7 @@ def main(argv=None):
     parser.add_argument("--duration-s", type=int, default=1800)
     parser.add_argument("--period-ms", type=int, default=10)
     parser.add_argument("--expected-elf")
+    add_baud(parser)
     parser.add_argument("--port", default=bench.FIXTURE["port"])
     parser.add_argument("--output", type=Path)
     parser.add_argument("--dry-run", action="store_true")
@@ -478,7 +480,7 @@ def main(argv=None):
     if args.output is None or args.expected_elf is None or re.fullmatch(r"[0-9a-f]{64}", args.expected_elf) is None:
         parser.error("new output directory and exact expected ELF SHA256 required")
     args.output.mkdir(parents=False, exist_ok=False)
-    plan.update(expected_elf=args.expected_elf, port=args.port, fixture=bench.FIXTURE,
+    plan.update(expected_elf=args.expected_elf, port=args.port, baud=args.baud, fixture=bench.FIXTURE,
                 tool_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
     (args.output / "request.json").write_text(json.dumps(plan, indent=2) + "\n")
     result, port, stream = dict(ok=False, plan=plan), None, None
@@ -486,7 +488,7 @@ def main(argv=None):
     try:
         backend = bench.RealBackend()
         bench.check_identity(args.port, backend.comports())
-        port = backend.open(args.port)
+        port = backend.open(args.port, args.baud)
         with (args.output / "rx.bin").open("xb") as raw:
             stream = Stream(port, raw, analysis)
             try:

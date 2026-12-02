@@ -4,27 +4,28 @@
  */
 #pragma once
 #include "RecordStore.h"
+#include "RuntimeNodeTable.h"
+#include <array>
 #include <MotorControlCAN/Discovery.h>
 #include <MotorControlCAN/Units.h>
 #include <MotorControlCAN/profiles/lichuan_c/Communication.h>
 
 namespace MotorControlCANExample {
-constexpr unsigned AXIS_SETTINGS_CAPACITY = 2; ///< Fixed example capacity, no runtime binding changes.
+constexpr unsigned AXIS_SETTINGS_CAPACITY = 2; ///< Rich startup/readback recipes on the two motion lanes.
 constexpr uint16_t AXIS_SETTINGS_RECORD_VERSION = 1; ///< Little-endian envelope version.
-constexpr uint16_t AXIS_SETTINGS_SCHEMA_VERSION = 1; ///< Field order and interpretation version.
-constexpr size_t AXIS_SETTINGS_RECORD_SIZE = 640; ///< Fixed record bytes including zero tail and CRC.
+constexpr uint16_t AXIS_SETTINGS_SCHEMA_VERSION = 2; ///< Schema 1 loads as enabled controlled nodes.
+constexpr unsigned EXTRA_NODE_SETTINGS = RuntimeNodeTable::CAPACITY > AXIS_SETTINGS_CAPACITY ?
+    RuntimeNodeTable::CAPACITY - AXIS_SETTINGS_CAPACITY : 0; ///< Compact declarations after the motion lanes.
+constexpr size_t AXIS_SETTINGS_RECORD_SIZE = 640 + 36 * EXTRA_NODE_SETTINGS; ///< Includes reserved tail and CRC.
 
 /** Expected application configuration, independent from observations or qualification. */
-struct AxisSettings {
+struct AxisSettings : RuntimeNodeEntry {
     char name[16] = {}; ///< Unique nonempty ASCII token, NUL terminated and zero padded.
-    uint8_t nodeId = 0; ///< CANopen node 1..127, unique in this table.
-    MotorControlCAN::DriveProfile profile = MotorControlCAN::DriveProfile::LICHUAN_C; ///< Explicit family.
     bool required = true; ///< Missing required axis prevents application readiness.
     MotorControlCAN::UnitConfig units; ///< Explicit scale/gearing and provenance, unknown by default.
     int32_t minimumSteps = INT32_MIN; ///< Host command-coordinate lower bound, native increments.
     int32_t maximumSteps = INT32_MAX; ///< Host command-coordinate upper bound, native increments.
     uint32_t maximumRpm = 3000; ///< Application speed cap in motor RPM, never a motion qualification.
-    MotorControlCAN::LICHUAN_C::IdentityValues expectedIdentity; ///< Specimen product and firmware reference.
     int8_t mode = 0; ///< Expected 6061 raw mode report.
     uint32_t accelerationMs = 0; ///< Expected 6083 ramp time, milliseconds.
     uint32_t decelerationMs = 0; ///< Expected 6084 ramp time, milliseconds.
@@ -40,10 +41,19 @@ struct AxisSettings {
     uint8_t expectRpdoMask = 0; ///< Bits 0..3 select which RPDO map records to compare.
     uint8_t expectTpdoMask = 0; ///< Bits 0..3 select which TPDO map records to compare.
 };
-/** Exactly two application lanes in the example. Entries do not bind or select a drive. */
+/** Saved declarations in stable slot order. No row represents live evidence or permission to operate. */
 struct AxisSettingsTable {
-    AxisSettings axes[AXIS_SETTINGS_CAPACITY]; ///< Indexed by the application's fixed channel ordinal.
+    AxisSettings axes[AXIS_SETTINGS_CAPACITY]; ///< Includes each motion lane's expected configuration.
+    std::array<RuntimeNodeEntry, EXTRA_NODE_SETTINGS> extra; ///< Other slots store declarations alone.
 };
+/** @param table Stored declarations. @param slot Runtime table slot. @param out Copied declaration,
+ * including an empty slot as nodeId zero. @return False outside capacity, with output unchanged. */
+bool axisSettingsNode(const AxisSettingsTable& table, unsigned slot, RuntimeNodeEntry& out) noexcept;
+/** Copy a declaration into the pending table. The boot-local generation is discarded. A changed
+ * address or product starts with a fresh motion recipe requiring explicit machine configuration.
+ * @param table Pending settings. @param slot Runtime slot. @param row Declaration, nodeId zero to clear.
+ * @return False unchanged for an invalid declaration or slot. Check validAxisSettings before use or save. */
+bool setAxisSettingsNode(AxisSettingsTable& table, unsigned slot, const RuntimeNodeEntry& row) noexcept;
 /** @return The two-node example recipe with measured product identity and reviewed readback expectations.
  * No device observation, configuration or permission to operate is created. */
 AxisSettingsTable defaultAxisSettings() noexcept;

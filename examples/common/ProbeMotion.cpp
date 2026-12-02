@@ -769,6 +769,8 @@ M::Status ProbeMotion::requestMove(const M::MoveRequest& request, const L::MoveP
         options.maximumAgeUs = timing.moveAgeUs;
     }
     const L::ReadContext& decision = session_.decisionState(*moveState_, L::DECISION_STOP | L::DECISION_INPUTS, now, options.maximumAgeUs);
+    const auto product = app_.checkDeclaredProduct(current_, *moveIdentity_, now, options.maximumAgeUs);
+    if (!product) return product;
     O::LichuanAxisInputs facts;
     facts.state = &decision;
     facts.identity = moveIdentity_;
@@ -872,6 +874,8 @@ M::Status ProbeMotion::requestVelocity(const M::FiniteVelocityRequest& request,
     if (!options.requiredStopBudgetUs)
         options.requiredStopBudgetUs = 8 * M::serviceBudgetUs(options.service.responseTimeoutUs);
     const L::ReadContext& decision = session_.decisionState(*velocityState_, L::DECISION_MOTION | L::DECISION_INPUTS, now, options.maximumAgeUs);
+    const auto product = app_.checkDeclaredProduct(current_, *velocityIdentity_, now, options.maximumAgeUs);
+    if (!product) return product;
     options.stopKind = kind;
     L::DriveInputFacts inputs;
     L::MotionLimitOptions limits;
@@ -958,6 +962,8 @@ M::Status ProbeMotion::requestHome(const L::HomeRequest& request, uint64_t now,
         options.maximumAgeUs = timing.homeAgeUs;
     }
     const L::ReadContext& decision = session_.decisionState(*homeState_, L::DECISION_MOTION | L::DECISION_INPUTS, now, options.maximumAgeUs);
+    const auto product = app_.checkDeclaredProduct(current_, *homeIdentity_, now, options.maximumAgeUs);
+    if (!product) return product;
     O::LichuanAxisInputs facts;
     facts.state = &decision;
     facts.identity = homeIdentity_;
@@ -1063,6 +1069,9 @@ M::Status ProbeMotion::issueAction(MotionKind kind, uint8_t modeRaw, uint64_t no
             evidence.operation = session_.nextOperation();
         }
         L::ActionOptions options = regular ? actionOptions_ : enableOptions_;
+        const auto product = app_.checkDeclaredProduct(current_, regular ? *actionIdentity_ : *enableIdentity_,
+                                                        now, options.maximumAgeUs);
+        if (!product) return product;
         // An attended trial named for this enable runs as named (prompt 58). Otherwise a bound enable record
         // replaces the evidence with its own MEASURED evidence and identity reference, and narrows the start
         // report first, on the same named report.
@@ -1100,6 +1109,8 @@ M::Status ProbeMotion::issueAction(MotionKind kind, uint8_t modeRaw, uint64_t no
     }
     if (!actionState_ || !actionIdentity_)
         return refused(M::ActionError::STATE, "explicit action prerequisites are missing");
+    const auto product = app_.checkDeclaredProduct(current_, *actionIdentity_, now, actionOptions_.maximumAgeUs);
+    if (!product) return product;
     O::LichuanAxisInputs facts;
     facts.state = actionState_;
     facts.identity = actionIdentity_;

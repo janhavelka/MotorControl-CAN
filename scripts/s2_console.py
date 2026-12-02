@@ -2,7 +2,7 @@
 """One bounded console session with the shared S2 image that s2_flash.py --app probe-idf-optak-console wrote.
 
 The image (examples/probe_idf with sdkconfig.optak_s2 and no smoke hook) runs the shared
-ProbeConsole on UART0 at 115200 8N1 (docs/cli_contract.md). It prints one startup line per boot,
+ProbeConsole on UART0 at the selected baud, 8N1 (docs/cli_contract.md). It prints one startup line per boot,
 
   MotorControl-CAN: board accepted; CAN inactive until explicit start.
 
@@ -51,6 +51,7 @@ have been). --dry-run reads the script and prints each line's framing; it opens 
 """
 
 import argparse
+from console_baud import add_baud
 from array import array
 from collections import OrderedDict, deque
 import hashlib
@@ -61,7 +62,7 @@ import re
 import sys
 
 from console_jsonl import RECORD_LIMIT, record_problems, is_uint32, motion_change_problem
-from s2_bench import BAUD, FIXTURE, RealBackend, RealClock, Refused, check_identity, repository_state
+from s2_bench import FIXTURE, RealBackend, RealClock, Refused, check_identity, repository_state
 from s2_smoke import BENCH_READY, PASSIVE, pulse_en
 
 CONSOLE_APP = "probe-idf-optak-console"
@@ -852,6 +853,7 @@ def evaluate(tracker, meta, args):
 # ---------------------------------------------------------------- command line
 def arguments(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    add_baud(parser)
     parser.add_argument("--port", required=True, help="Must be the recorded %s" % FIXTURE["port"])
     parser.add_argument("--serial", required=True, help="Exact ESP-Prog2 USB serial number")
     parser.add_argument("--script", type=Path, required=True)
@@ -945,7 +947,7 @@ def main(argv=None, backend=None, clock=None):
         print("REFUSED: %s exists; nothing opened or sent" % args.output, file=sys.stderr)
         return 2
     meta = {"tool": "s2_console", "schema": 1, "started_utc": clock.utc(), "port": args.port, "usb": usb,
-            "baud": BAUD, "fixture": dict(FIXTURE), "arguments": {k: (str(v) if isinstance(v, Path) else v)
+            "baud": args.baud, "fixture": dict(FIXTURE), "arguments": {k: (str(v) if isinstance(v, Path) else v)
                                                                   for k, v in sorted(vars(args).items())},
             "script": {key: script[key] for key in ("path", "sha256", "lf_sha256")}, "artifact": artifact,
             "dtr_rts": "deasserted before open", "reset": "en_pulse" if args.reset_en else False,
@@ -957,7 +959,7 @@ def main(argv=None, backend=None, clock=None):
     tracker = Tracker(keep=args.soak is None)
     session = None
     try:
-        port = backend.open(args.port)
+        port = backend.open(args.port, args.baud)
         try:
             session = Session(port, clock, args.output, tracker)
             meta["opened_monotonic_s"] = session.opened

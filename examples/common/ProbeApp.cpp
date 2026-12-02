@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "ProbeApp.h"
+#include "RuntimeNodeTable.h"
 #include "ProbeDevice.h"
 #include <MotorControlCAN/profiles/lichuan_c/Communication.h>
 
@@ -155,6 +156,63 @@ ordinaryReadPolicy(const ReadPreparation& request) {
 } // namespace
 ProbeApp::ProbeApp(CanBusOwner& owner, ProbePlatform& platform) noexcept
     : owner_(owner), platform_(platform) {}
+M::Status checkNodeProduct(const L::IdentityObservation& observed, const L::ReadTarget& current,
+                           const L::IdentityValues& expected, uint64_t now, uint64_t maximumAge) noexcept {
+    L::IdentityCheck comparison;
+    const auto checked = L::checkIdentity(comparison, observed, current, expected, L::IdentityBasis::MEASURED, now);
+    if (!checked) return checked;
+    if (maximumAge && now - observed.window.earliestUs > maximumAge)
+        return M::Status(M::Err::INVALID_CONFIG, 0, "table_product_identity_stale");
+    return comparison.expectedMatch ? M::Ok() : M::Status(M::Err::UNSUPPORTED, 0, "table_product_identity_mismatch");
+}
+void ProbeApp::setNodeTable(const RuntimeNodeTable& table) noexcept {
+    if (nodeTable_ == &table) return;
+    for (auto& witness : products_) witness = ProductWitness();
+    nodeTable_ = &table;
+}
+bool ProbeApp::declaredTarget(const L::ReadTarget& current) const noexcept {
+    const auto& binding = current.channel.binding;
+    const unsigned slot = binding.logicalAxisId - 1;
+    const auto* row = nodeTable_->entry(slot);
+    return row && nodeTable_->controlled(slot) && row->nodeId == binding.endpoint.address &&
+        row->generation == binding.bindingGeneration && owner_.matchesChannel(current.channel, current.nodeGeneration);
+}
+M::Status ProbeApp::checkDeclaredProduct(const L::ReadTarget& current, const L::IdentityObservation& observed,
+                                         uint64_t now, uint64_t maximumAge) noexcept {
+    if (!nodeTable_) return M::Ok();
+    if (!declaredTarget(current))
+        return M::Status(M::Err::INVALID_CONFIG, 0, "table_controlled_binding_required");
+    const auto& binding = current.channel.binding;
+    const unsigned slot = binding.logicalAxisId - 1;
+    const auto checked = checkNodeProduct(observed, current, nodeTable_->entry(slot)->expectedIdentity, now, maximumAge);
+    ProductWitness& witness = products_[slot];
+    witness = ProductWitness();
+    if (checked) {
+        witness.earliestUs = observed.window.earliestUs;
+        witness.binding = binding.bindingGeneration;
+        witness.configuration = binding.configurationGeneration;
+        witness.boot = current.nodeGeneration;
+        witness.controller = owner_.controllerEpoch();
+    }
+    return checked;
+}
+M::Status ProbeApp::requireDeclaredProduct(const L::ReadTarget& current, uint64_t now, uint64_t maximumAge) const noexcept {
+    if (!nodeTable_) return M::Ok();
+    if (!declaredTarget(current)) return M::Status(M::Err::INVALID_CONFIG, 0, "table_controlled_binding_required");
+    const auto& binding = current.channel.binding;
+    const ProductWitness& witness = products_[binding.logicalAxisId-1];
+    if (witness.binding != binding.bindingGeneration || witness.configuration != binding.configurationGeneration ||
+        witness.boot != current.nodeGeneration || witness.controller != owner_.controllerEpoch() ||
+        now < witness.earliestUs || (maximumAge && now - witness.earliestUs > maximumAge))
+        return M::Status(M::Err::INVALID_CONFIG, 0, "fresh_table_product_identity_required");
+    return M::Ok();
+}
+void ProbeApp::observeProduct(uint64_t now) noexcept {
+    const auto& read = driverRead_.read;
+    L::IdentityObservation observed;
+    if (L::getIdentity(read, read.target, now, 0, observed))
+        checkDeclaredProduct(read.target, observed, now, 0);
+}
 bool ProbeApp::attachDevice(ProbeDevice& device) noexcept {
     if ((device_ && device_ != &device) || !device.usesGraph(*this, owner_))
         return false;
@@ -166,6 +224,11 @@ AxisSession* ProbeApp::axis(const M::Binding& binding) noexcept {
         if (session && session->isOpen() && M::sameBinding(session->binding(), binding))
             return session;
     return nullptr;
+}
+bool ProbeApp::forgetClosedAxis(AxisSession& session) noexcept {
+    if (session.isOpen()) return false;
+    for (AxisSession*& held : axes_) if (held == &session) held = nullptr;
+    return true;
 }
 uint8_t ProbeApp::producerFor(const M::Binding& binding) const noexcept {
     SequenceId existing;
@@ -225,6 +288,12 @@ bool ProbeApp::select(const L::ReadTarget& target) noexcept {
 }
 const L::ReadTarget* ProbeApp::selected() const noexcept {
     return selected_ ? &target_ : nullptr;
+}
+void ProbeApp::forgetSelection(const M::Binding& previous) noexcept {
+    if (selected_ && M::sameBinding(previous, target_.channel.binding)) {
+        selected_ = false;
+        target_ = L::ReadTarget();
+    }
 }
 bool ProbeApp::requestIdentity(uint64_t now, uint64_t deadline,
                                const L::ReadOptions& options) noexcept {
@@ -427,6 +496,8 @@ bool ProbeApp::advanceRead(uint64_t now) noexcept {
     pending_ = RequestId();
     if (readWithdrawn_ && driverRead_.read.state == M::ReadState::ACTIVE)
         L::advanceRead(driverRead_.read, M::ReadOutcome::CANCELLED, now);
+    if (nodeTable_ && driverRead_.read.kind == L::ReadKind::IDENTITY && driverRead_.read.state == M::ReadState::SUCCEEDED)
+        observeProduct(now);
     lastUs_ = now;
     return true;
 }

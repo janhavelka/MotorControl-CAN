@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 #pragma once
+#include "Capacity.h"
 #include "NetworkState.h"
 #include <MotorControlCAN/ActionOperation.h>
 
@@ -53,7 +54,7 @@ struct NmtCompletion {
     bool transmissionPossible = false; ///< Bytes crossed the application handoff boundary.
     bool transmissionConfirmed = false; ///< Actual controller TX report, never exact remote state.
     uint8_t affectedCount = 0; ///< Number of meaningful affected entries, at most two.
-    NmtAffected affected[2]; ///< Copied local bindings/epochs; broadcast may also affect unbound remote nodes.
+    NmtAffected affected[AdapterCapacity::SDO_CHANNELS]; ///< Copied local bindings/epochs; broadcast may also affect unbound remote nodes.
 };
 /** Separate decisions for ordinary service and first possible passive PDO evidence. */
 struct ServiceEligibility {

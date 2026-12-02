@@ -3,14 +3,49 @@
  * SPDX-License-Identifier: MIT
  */
 #pragma once
+#include "RuntimeCapacity.h"
 #include <MotorControlCAN/ActionOperation.h>
 #include <MotorControlCAN/Endpoint.h>
 #include <MotorControlCAN/Status.h>
 #include <stdint.h>
+#include <type_traits>
+#if MOTORCONTROLCAN_SDO_CHANNELS > 32
+#include <bitset>
+#endif
 
 namespace MotorControlCANOwner { class CanBusOwner; }
 namespace MotorControlCANExample {
-constexpr unsigned CAN_RUNTIME_AXES = 2; ///< Two independent fixture channels per runtime.
+/** One command/stop lane per physical channel, with the original two-lane executor minimum. */
+constexpr unsigned CAN_RUNTIME_AXES = CAN_CONTROL_LANES < 2 ? 2 : CAN_CONTROL_LANES;
+#if MOTORCONTROLCAN_SDO_CHANNELS <= 32
+using CanAxisMask = std::conditional<CAN_RUNTIME_AXES <= 8, uint8_t, uint32_t>::type; ///< Runtime lane bits.
+/** @param lane Runtime slot below CAN_RUNTIME_AXES. @return Just that lane's bit. */
+inline CanAxisMask canAxisBit(unsigned lane) noexcept { return CanAxisMask(uint32_t(1) << lane); }
+/** @return All and only representable runtime lanes. */
+inline CanAxisMask canAllAxes() noexcept { return CanAxisMask(UINT32_MAX >> (32u - CAN_RUNTIME_AXES)); }
+/** @param lanes Selected lanes. @return True when at least one lane is present. */
+inline bool canAxisAny(CanAxisMask lanes) noexcept { return lanes != 0; }
+/** @param lanes Selected lanes. @param word Zero-based group of 32 bits, low word first.
+ * @return Raw word, zero for an absent word. */
+inline uint32_t canAxisWord(CanAxisMask lanes, unsigned word) noexcept { return word ? 0 : lanes; }
+#else
+using CanAxisMask = std::bitset<CAN_RUNTIME_AXES>; ///< One bit per physical channel, including slots above 31.
+/** @param lane Runtime slot below CAN_RUNTIME_AXES. @return Just that lane's bit. */
+inline CanAxisMask canAxisBit(unsigned lane) noexcept { CanAxisMask one; one[lane] = true; return one; }
+/** @return All and only representable runtime lanes. */
+inline CanAxisMask canAllAxes() noexcept { return CanAxisMask().set(); }
+/** @param lanes Selected lanes. @return True when at least one lane is present. */
+inline bool canAxisAny(const CanAxisMask& lanes) noexcept { return lanes.any(); }
+/** @param lanes Selected lanes. @param word Zero-based group of 32 bits, low word first.
+ * @return Raw word, zero for an absent word. */
+inline uint32_t canAxisWord(const CanAxisMask& lanes, unsigned word) noexcept {
+    if (word > (CAN_RUNTIME_AXES - 1) / 32) return 0;
+    uint32_t result = 0;
+    for (unsigned bit = 0; bit < 32 && 32 * word + bit < CAN_RUNTIME_AXES; ++bit)
+        if (lanes[32 * word + bit]) result |= uint32_t(1) << bit;
+    return result;
+}
+#endif
 constexpr unsigned CAN_COMMAND_CAPACITY = 4; ///< Ordinary commands queued for their first worker turn. Deferred work stays in its result slot.
 constexpr unsigned CAN_EVENT_CAPACITY = 8; ///< Lossy notification capacity.
 constexpr unsigned CAN_ORDINARY_RESULTS = 6; ///< Ordinary result reservations, including pending work.
@@ -86,7 +121,7 @@ struct CanCommand {
     int32_t speedRpm = 0; ///< Positive native move speed or signed native finite velocity.
     uint32_t durationMs = 0; ///< Nonzero finite velocity duration, milliseconds.
     bool fast = false; ///< Explicit fast stop, otherwise normal; also applies to a finite velocity's stop.
-    uint8_t textSlot = 0; ///< CONSOLE_LINE only. Keep immutable until the worker consumes the line or a queued terminal retires it.
+    uint16_t textSlot = 0; ///< CONSOLE_LINE only. Keep immutable until the worker consumes the line or a queued terminal retires it.
     CanPriority priority = CanPriority::ORDINARY; ///< Original console line classification; other kinds imply priority.
     bool inspectOnly = false; ///< Local console control/inspection can run while a stop is held.
     bool motion = false; ///< CONSOLE_LINE classified as motion by its own parser (including enable).
@@ -109,9 +144,9 @@ struct CanTerminal {
     uint32_t abortCode = 0; ///< Native abort when abortKnown.
     bool uncertain = false; ///< Possible effects without sufficient confirmation.
     bool checkedStandstill = false; ///< This named stop's own qualifying observation.
-    uint8_t affectedMask = 0; ///< Group member lanes addressed.
-    uint8_t uncertainMask = 0; ///< Group member lanes with possible unresolved effects.
-    uint8_t checkedMask = 0; ///< Group member lanes with their own checked standstill.
+    CanAxisMask affectedMask = 0; ///< Group member lanes addressed.
+    CanAxisMask uncertainMask = 0; ///< Group member lanes with possible unresolved effects.
+    CanAxisMask checkedMask = 0; ///< Group member lanes with their own checked standstill.
     bool standstillKnown = false; ///< A fresh READ_STATE reported standstill evidence.
     bool standstill = false; ///< Meaningful only with standstillKnown.
     bool inputKnown = false; ///< A fresh READ_STATE acquired logical input levels.
@@ -247,6 +282,9 @@ struct IngressState {
     Slot slots[CAN_RUNTIME_SLOTS];
     CanEvent events[CAN_EVENT_CAPACITY];
     CanRuntimeStatus status;
+#if MOTORCONTROLCAN_SDO_CHANNELS > 4
+    CanRuntimeStatus workerSnapshot; // Bounded worker stack in large-capacity builds.
+#endif
     CanRuntimeStats stats;
     bool configured = false, serviced = false, yieldDeferredRecovery = false;
     uint64_t lastToken = 0, stopCut[CAN_RUNTIME_AXES] = {}, fastCut[CAN_RUNTIME_AXES] = {};
@@ -257,7 +295,8 @@ struct IngressState {
     unsigned pollCursor = 0, ordinaryCursor = 0, stopCursor = 0, eventHead = 0;
     MotorControlCAN::Binding groupBindings[CAN_RUNTIME_AXES];
     uint32_t groupNodes[CAN_RUNTIME_AXES] = {};
-    uint8_t groupSuperseded = 0;
+    CanAxisMask groupSuperseded = 0;
+    unsigned editingNode = UINT32_MAX;
     CanTerminal lastDispatch;
     bool dispatchTerminal = false;
     /** @endcond */
@@ -273,6 +312,24 @@ bool canRuntimeConfigure(CanRuntimeDetail::IngressState& state, const CanRuntime
  * @return Immediate reservation outcome. No motor work occurs in this caller. */
 CanAdmission canRuntimeSubmit(CanRuntimeDetail::IngressState& state, const CanCommand& command,
                               uint64_t nowUs, CanIdentity& id) noexcept;
+/** Inspect the ingress reservations and unresolved effects that a node-table edit must preserve.
+ * @param state Stationary ingress. @param channel Zero-based runtime table slot. Extra monitor
+ * slots can have addressed console work and share the controller recovery boundary.
+ * @param editing Optional exact identity of the ordinary console edit currently dispatching.
+ * @return True when no applicable work, unread terminal or motion inhibit is held at the instant
+ * of the check. The caller serializes the edit with further admissions and checks other owners.
+ */
+bool canRuntimeNodeIdle(CanRuntimeDetail::IngressState& state, unsigned channel,
+                        const CanIdentity& editing = CanIdentity()) noexcept;
+/** Atomically check idleness and reserve a short node-table edit against new admissions.
+ * The owner checks all other application and native state outside the ingress lock.
+ * @param state Stationary ingress. @param channel Zero-based node table slot.
+ * @param editing Optional exact dispatching console edit. @return True when reserved. */
+bool canRuntimeBeginNodeEdit(CanRuntimeDetail::IngressState& state, unsigned channel,
+                             const CanIdentity& editing = CanIdentity()) noexcept;
+/** Release a successful begin after the edit or a later refusal. @param state Same ingress.
+ * @param channel Exact slot passed to the successful begin. */
+void canRuntimeEndNodeEdit(CanRuntimeDetail::IngressState& state, unsigned channel) noexcept;
 /** Inspect a retained terminal. @param state Ingress. @param id Exact admitted identity.
  * @param result Copied terminal; unchanged on failure. @return True while this exact terminal is retained. */
 bool canRuntimeInspect(CanRuntimeDetail::IngressState& state, const CanIdentity& id, CanTerminal& result) noexcept;
@@ -315,6 +372,14 @@ bool canRuntimeService(CanRuntimeDetail::IngressState& state, const CanExecutor&
 CanRuntimeStats canRuntimeStats(CanRuntimeDetail::IngressState& state) noexcept;
 /** @param state Ingress. @return Atomic copy of the last worker-published status, including inhibits. */
 CanRuntimeStatus canRuntimeStatus(CanRuntimeDetail::IngressState& state) noexcept;
+/** Copy a whole status snapshot atomically into caller-owned storage.
+ * @param state Stationary ingress. @param out Destination, distinct from its published status. */
+void canRuntimeStatus(CanRuntimeDetail::IngressState& state, CanRuntimeStatus& out) noexcept;
+/** Inspect one current binding for application brake release without copying every axis.
+ * @param state Stationary ingress. @param binding Requested configured binding. @param node Current boot.
+ * @return True only for a ready controller and a current lane with no motion inhibit or fault. */
+bool canRuntimeBrakeReady(CanRuntimeDetail::IngressState& state, const MotorControlCAN::Binding& binding,
+                          uint32_t node) noexcept;
 /** Consume the oldest notification. @param state Ingress. @param event Unchanged when empty.
  * @return True when a notification was available. No result slot is touched. */
 bool canRuntimeTakeEvent(CanRuntimeDetail::IngressState& state, CanEvent& event) noexcept;

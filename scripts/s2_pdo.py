@@ -36,6 +36,7 @@ their outcomes), rx.bin and rx.txt (identical bytes). The directory must not exi
 """
 
 import argparse
+from console_baud import add_baud
 from datetime import datetime, timezone
 import json
 import os
@@ -48,7 +49,6 @@ import s2_evidence as evidence
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = {"port": "COM15", "usb_serial": "94A990398B40", "vid": 0x303A, "pid": 0x1002}
-BAUD = 115200
 CAPTURE_LIMIT = 64 << 20
 PING_TIMEOUT_S = 3.0
 DEFAULT_TIMEOUT_S = 3.0
@@ -830,9 +830,9 @@ class RealBackend:
         from serial.tools import list_ports
         return list_ports.comports()
 
-    def open(self, device):
+    def open(self, device, baud):
         import serial
-        port = serial.Serial(port=None, baudrate=BAUD, timeout=0.05, write_timeout=1)
+        port = serial.Serial(port=None, baudrate=baud, timeout=0.05, write_timeout=1)
         port.dtr = port.rts = False  # Set before opening, so that opening drives neither EN nor BOOT.
         port.port = device
         port.open()
@@ -857,9 +857,9 @@ def run(args, backend=None, clock=None):
     output.mkdir(parents=True)
     (output / "plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
     session = {"command": "pdo-session", "started_utc": clock.utc(), "usb": usb, "argv": sys.argv[1:],
-               "plan_file": str(args.plan), "reset": False, "retry": False, "tools": tool_digests(),
+               "plan_file": str(args.plan), "baud": args.baud, "reset": False, "retry": False, "tools": tool_digests(),
                **repository_state()}
-    port = backend.open(usb["port"])
+    port = backend.open(usb["port"], args.baud)
     capture = Capture(port, clock)
     try:
         pong, refusal = preflight(capture, steps)
@@ -1167,6 +1167,7 @@ def arguments(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="action", required=True)
     r = sub.add_parser("run", help="Run one plan on the bench")
+    add_baud(r)
     r.add_argument("--port", required=True)
     r.add_argument("--serial", required=True, help="Exact ESP-Prog2 USB serial number")
     r.add_argument("--plan", required=True, help="JSON plan: purpose, authorization, steps")

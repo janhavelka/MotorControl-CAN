@@ -13,6 +13,7 @@ directory replays offline through scripts/s2_evidence.py.
 """
 
 import argparse
+from console_baud import add_baud
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 import json
@@ -31,7 +32,6 @@ ROOT = Path(__file__).resolve().parents[1]
 # The recorded fixture; the same facts as the table in s2_flash.py. A changed fixture needs a
 # reviewed edit here, not an argument.
 FIXTURE = {"port": "COM15", "usb_serial": "94A990398B40", "vid": 0x303A, "pid": 0x1002}
-BAUD = 115200
 READS = {"state": 0, "monitors": 1, "identity": 2, "full": 3}
 # The read set with its disposition in docs/reference/lichuan_objects.json, for the record.
 # read_effect stays not_established: accepted is the owner's risk decision (DEC-1).
@@ -73,9 +73,9 @@ class RealBackend:
         from serial.tools import list_ports
         return list_ports.comports()
 
-    def open(self, device):
+    def open(self, device, baud):
         import serial
-        port = serial.Serial(port=None, baudrate=BAUD, timeout=READ_TIMEOUT_S, write_timeout=1)
+        port = serial.Serial(port=None, baudrate=baud, timeout=READ_TIMEOUT_S, write_timeout=1)
         # Set before opening, so that opening drives neither EN nor BOOT.
         port.dtr = port.rts = False
         port.port = device
@@ -220,7 +220,7 @@ class Trial:
         self.port = None
         self.meta = {"command": "soak", "trial": identity, "trial_number": number,
                      "started_utc": run.clock.utc(), "port": run.args.port, "serial": run.args.serial,
-                     "baud": BAUD, "reset": False, "retry": False, "status": "running"}
+                     "baud": run.args.baud, "reset": False, "retry": False, "status": "running"}
         self.write_meta()
 
     def write_meta(self):
@@ -483,7 +483,7 @@ def run_trials(run, args):
         trial = Trial(run, number, base + number - 1)
         run.trials.append(trial)
         try:
-            trial.port = run.backend.open(args.port)
+            trial.port = run.backend.open(args.port, args.baud)
             refusal = start_soak(trial, args)
             if refusal:
                 outcome = ("failed", refusal)
@@ -541,7 +541,7 @@ def execute(args, backend, clock):
     check_identity(args.port, args.serial, backend.comports())
     run = Run(args, backend, clock, directory, end_wall)
     request = {"command": "soak-run", "started_utc": clock.utc(), "fixture": FIXTURE, "port": args.port,
-               "serial": args.serial, "baud": BAUD, "until": args.until, "duration_s": args.duration_s,
+               "serial": args.serial, "baud": args.baud, "until": args.until, "duration_s": args.duration_s,
                "end_local": end_wall.isoformat(), "interval_ms": args.interval_ms, "summary_s": args.summary_s,
                "reads": args.reads, "max_trials": args.max_trials, "objects": OBJECTS, "reset": False,
                "retry": False, "argv": sys.argv[1:], "time_basis": evidence.TIME_BASIS}
@@ -595,6 +595,7 @@ def dry_run(args, directory, end_wall, remaining):
 
 def arguments(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    add_baud(parser)
     parser.add_argument("--port", default=FIXTURE["port"])
     parser.add_argument("--serial", default=FIXTURE["usb_serial"], help="Exact ESP-Prog2 USB serial number")
     when = parser.add_mutually_exclusive_group(required=True)

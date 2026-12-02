@@ -103,7 +103,7 @@ M::Status CanRuntimeMotion::requestGroup(L::StopKind kind, uint64_t now, uint64_
         ProbeMotion* member = motion(lane);
         const bool current = member && member->current() && M::sameBinding(member->target().channel.binding, binding) &&
                              member->target().nodeGeneration == ingress_.groupNodes[lane];
-        members[count] = current && !(ingress_.groupSuperseded & (1u << lane)) ? member : nullptr;
+        members[count] = current && !canAxisAny(ingress_.groupSuperseded & canAxisBit(lane)) ? member : nullptr;
         axisIds[count++] = binding.logicalAxisId;
     }
     return console_.groupStop_->request(members, count, kind, now, GroupStopCause::REQUEST, deadline, axisIds);
@@ -228,9 +228,9 @@ bool CanRuntimeMotion::poll(const CanCommand& c, uint64_t now, CanTerminal& out)
                 for (unsigned n = 0; n < group->memberCount(); ++n) {
                     const auto* row = group->member(n);
                     if (row->logicalAxisId != ingress_.groupBindings[i].logicalAxisId) continue;
-                    out.affectedMask |= uint8_t(1u << i);
-                    if (row->accepted && checked(&row->stop)) out.checkedMask |= uint8_t(1u << i);
-                    if (row->accepted && row->stop.result.uncertain) out.uncertainMask |= uint8_t(1u << i);
+                    out.affectedMask |= canAxisBit(i);
+                    if (row->accepted && checked(&row->stop)) out.checkedMask |= canAxisBit(i);
+                    if (row->accepted && row->stop.result.uncertain) out.uncertainMask |= canAxisBit(i);
                 }
             }
             if (c.id.source == CanSource::BOARD_IO)
@@ -343,7 +343,7 @@ void CanRuntimeMotion::superviseStartup(const CanRuntimeStatus& status, const Ca
     }
     if (!console_.startupEngaged_) return;
     const uint8_t mask = console_.startup_->takeStopOthersMask();
-    for (unsigned i = 0; i < CAN_RUNTIME_AXES; ++i) {
+    for (unsigned i = 0; i < AXIS_SETTINGS_CAPACITY; ++i) {
         if (!(mask & (1u << i)) || rebootStops_[i].token) continue;
         CanCommand stop;
         stop.kind = CanCommandKind::STOP;
@@ -368,7 +368,7 @@ void CanRuntimeMotion::snapshot(uint64_t, CanRuntimeStatus& out) noexcept {
         if (!boundTarget(i, target)) continue;
         axis.binding = target.channel.binding;
         axis.nodeGeneration = target.nodeGeneration;
-        axis.configured = m && m->current();
+        axis.configured = m && m->current() && (!console_.nodes_ || console_.nodes_->controlled(i));
         axis.fault = (m && (m->session().faultBlocked() || m->enableFaultHold().signal() != L::EnableFaultSignal::NONE)) ||
                      (board_.fault && board_.fault(board_.context, axis.binding));
         axis.motionInhibited = m && (m->session().moveFenced() || m->session().velocityNeedsStop() || m->session().homeNeedsStop());

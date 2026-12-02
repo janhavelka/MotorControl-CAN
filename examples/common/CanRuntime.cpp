@@ -17,7 +17,7 @@ constexpr unsigned FAST_SLOT = CAN_ORDINARY_RESULTS;
 constexpr unsigned HALT_SLOT = FAST_SLOT + CAN_RUNTIME_AXES;
 constexpr unsigned GROUP_SLOT = HALT_SLOT + CAN_RUNTIME_AXES;
 constexpr unsigned RECOVERY_SLOT = GROUP_SLOT + 1;
-constexpr uint8_t ALL_AXES = (1u << CAN_RUNTIME_AXES) - 1u;
+
 class Guard {
   public:
     explicit Guard(IngressState& state) : hooks_(state.hooks) {
@@ -94,6 +94,10 @@ bool held(const IngressState& s, unsigned channel) {
     return s.slots[GROUP_SLOT].phase != Phase::FREE ||
            s.slots[FAST_SLOT + channel].phase != Phase::FREE || s.slots[HALT_SLOT + channel].phase != Phase::FREE;
 }
+bool addressesSlot(CanCommandKind kind, unsigned lane, const M::Binding& binding, unsigned channel) {
+    return lane == channel || (kind == CanCommandKind::CONSOLE_LINE && binding.logicalAxisId &&
+                               binding.logicalAxisId - 1 == channel);
+}
 CanAdmission reserve(IngressState& s, const CanCommand& c, uint64_t now, CanIdentity& out) {
     if (!valid(c, now)) return CanAdmission::INVALID;
     if (s.lastToken == UINT64_MAX) return CanAdmission::IDS_EXHAUSTED;
@@ -101,6 +105,9 @@ CanAdmission reserve(IngressState& s, const CanCommand& c, uint64_t now, CanIden
         if (slot.phase != Phase::FREE && c.id.source == slot.identity().source &&
             c.id.requestId == slot.identity().requestId) return CanAdmission::DUPLICATE;
     const CanPriority p = priority(c);
+    if (s.editingNode != UINT32_MAX &&
+        (p == CanPriority::RECOVERY || (p == CanPriority::GROUP_STOP ? s.editingNode < CAN_RUNTIME_AXES :
+         addressesSlot(c.kind, c.channel, c.binding, s.editingNode)))) return CanAdmission::INHIBITED;
     unsigned idx = RECOVERY_SLOT;
     if (p == CanPriority::ORDINARY) {
         if (held(s, c.channel) && !inspectOnly(c))
@@ -228,7 +235,7 @@ bool dispatchAllowed(IngressState& s, Slot& slot, uint64_t now, CanTerminal& res
         s.groupSuperseded = 0;
         for (unsigned lane = 0; lane < CAN_RUNTIME_AXES; ++lane)
             if (!command.fast && command.id.token < s.fastCut[lane])
-                s.groupSuperseded |= uint8_t(1u << lane);
+                s.groupSuperseded |= canAxisBit(lane);
     }
     slot.overtakenBeforeDispatch = p == CanPriority::AXIS_STOP && !command.fast &&
                                          command.id.token < s.fastCut[ch];
@@ -295,27 +302,27 @@ void finish(IngressState& s, const CanCommand& c, CanTerminal& t, uint64_t now) 
     const CanPriority p = priority(c);
     const bool group = p == CanPriority::GROUP_STOP;
     const bool stop = group || p == CanPriority::AXIS_STOP;
-    uint8_t affected = uint8_t(1u << c.channel);
-    if (p == CanPriority::RECOVERY) affected = t.affectedMask & ALL_AXES;
+    CanAxisMask affected = canAxisBit(c.channel);
+    if (p == CanPriority::RECOVERY) affected = t.affectedMask & canAllAxes();
     if (group) {
-        affected = t.affectedMask & ALL_AXES;
-        if (!affected)
+        affected = t.affectedMask & canAllAxes();
+        if (!canAxisAny(affected))
             for (unsigned ch = 0; ch < CAN_RUNTIME_AXES; ++ch)
-                if (s.groupBindings[ch].logicalAxisId) affected |= uint8_t(1u << ch);
+                if (s.groupBindings[ch].logicalAxisId) affected |= canAxisBit(ch);
     }
     t.affectedMask = affected;
     // A group cannot use one observed or uncertain member as evidence about a different member.
-    const uint8_t checked = group ? t.checkedMask & affected :
-                            (stop && t.outcome == CanOutcome::SUCCEEDED && t.checkedStandstill ? affected : 0);
-    const uint8_t uncertain = group ? t.uncertainMask & affected : (t.uncertain ? affected : 0);
+    const CanAxisMask checked = group ? t.checkedMask & affected :
+                            (stop && t.outcome == CanOutcome::SUCCEEDED && t.checkedStandstill ? affected : CanAxisMask());
+    const CanAxisMask uncertain = group ? t.uncertainMask & affected : (t.uncertain ? affected : CanAxisMask());
     t.checkedMask = checked;
     t.uncertainMask = uncertain;
-    t.uncertain = t.uncertain || uncertain;
+    t.uncertain = t.uncertain || canAxisAny(uncertain);
     for (unsigned ch = 0; ch < CAN_RUNTIME_AXES; ++ch) {
-        const uint8_t bit = uint8_t(1u << ch);
-        if (!(affected & bit)) continue;
+        const CanAxisMask bit = canAxisBit(ch);
+        if (!canAxisAny(affected & bit)) continue;
         CanAxisStatus& axis = s.status.axes[ch];
-        if (uncertain & bit) count(axis.uncertaintyGeneration);
+        if (canAxisAny(uncertain & bit)) count(axis.uncertaintyGeneration);
         // A terminal from an old binding cannot establish standstill on its replacement.
         const uint32_t node = group ? s.groupNodes[ch] : c.nodeGeneration;
         const bool same = axis.configured && M::sameBinding(group ? s.groupBindings[ch] : c.binding, axis.binding) &&
@@ -326,12 +333,12 @@ void finish(IngressState& s, const CanCommand& c, CanTerminal& t, uint64_t now) 
         const bool covered = same && !s.nativeInhibit[ch] && (moves(c) || stop) &&
                              slot->work.dispatchPass < s.checkedStopPass[ch];
         const bool superseded = group ? (s.groupSuperseded & bit) != 0 : slot->overtakenBeforeDispatch;
-        if ((uncertain & bit) || (stop && !superseded && !(checked & bit))) {
+        if (canAxisAny(uncertain & bit) || (stop && !superseded && !canAxisAny(checked & bit))) {
             if (!covered) {
                 if (!axis.motionInhibited) count(axis.inhibitGeneration);
                 s.inhibitAfterPass[ch] = std::max(s.inhibitAfterPass[ch], slot->work.dispatchPass);
             }
-        } else if (stop && (checked & bit) && same) {
+        } else if (stop && canAxisAny(checked & bit) && same) {
             // An earlier HALT can be polled after a newer fast stop with unknown effects.
             // That older standstill cannot clear the newer operation's inhibit.
             if (slot->work.dispatchPass > s.inhibitAfterPass[ch]) s.inhibitAfterPass[ch] = 0;
@@ -373,6 +380,48 @@ bool canRuntimeInspect(IngressState& s, const CanIdentity& id, CanTerminal& out)
     if (!slot || slot->phase != Phase::DONE) return false;
     out = slot->result;
     return true;
+}
+namespace {
+bool nodeIdle(const IngressState& s, unsigned channel, const CanIdentity& editing) {
+    if (channel == s.editingNode) return false;
+    if (channel < CAN_RUNTIME_AXES && s.status.axes[channel].motionInhibited)
+        return false;
+    for (unsigned i = 0; i < CAN_RUNTIME_SLOTS; ++i) {
+        const Slot& slot = s.slots[i];
+        if (slot.phase == Phase::FREE) continue;
+        if (i == RECOVERY_SLOT) return false;
+        if (i == GROUP_SLOT) {
+            if (channel < CAN_RUNTIME_AXES &&
+                (s.groupBindings[channel].logicalAxisId ||
+                 (slot.phase == Phase::DONE && canAxisAny(slot.result.affectedMask & canAxisBit(channel)))))
+                return false;
+            continue;
+        }
+        const bool done = slot.phase == Phase::DONE;
+        const CanCommandKind kind = done ? slot.result.kind : slot.work.command.kind;
+        if (slot.phase == Phase::DISPATCHING && kind == CanCommandKind::CONSOLE_LINE &&
+            i < CAN_ORDINARY_RESULTS && equal(editing, slot.identity()))
+            continue;
+        const auto& binding = done ? slot.result.binding : slot.work.command.binding;
+        const unsigned lane = done ? slot.result.channel : slot.work.command.channel;
+        if (addressesSlot(kind, lane, binding, channel)) return false;
+    }
+    return true;
+}
+} // namespace
+bool canRuntimeNodeIdle(IngressState& s, unsigned channel, const CanIdentity& editing) noexcept {
+    Guard lock(s);
+    return nodeIdle(s, channel, editing);
+}
+bool canRuntimeBeginNodeEdit(IngressState& s, unsigned channel, const CanIdentity& editing) noexcept {
+    Guard lock(s);
+    if (s.editingNode != UINT32_MAX || !nodeIdle(s, channel, editing)) return false;
+    s.editingNode = channel;
+    return true;
+}
+void canRuntimeEndNodeEdit(IngressState& s, unsigned channel) noexcept {
+    Guard lock(s);
+    if (s.editingNode == channel) s.editingNode = UINT32_MAX;
 }
 bool canRuntimeTake(IngressState& s, const CanIdentity& id, CanTerminal& out) noexcept {
     Guard lock(s);
@@ -481,7 +530,12 @@ bool canRuntimeService(IngressState& s, const CanExecutor& executor, uint64_t no
             ++terminalCount;
         }
     }
+#if MOTORCONTROLCAN_SDO_CHANNELS > 4
+    CanRuntimeStatus& latest = s.workerSnapshot;
+    new (&latest) CanRuntimeStatus();
+#else
     CanRuntimeStatus latest;
+#endif
     if (executor.snapshot) executor.snapshot(executor.context, now, latest);
     {
         Guard lock(s);
@@ -529,10 +583,10 @@ bool canRuntimeService(IngressState& s, const CanExecutor& executor, uint64_t no
     if (!ended) return true;
     // A synchronous backend action can change the state its terminal describes.
     if (executor.snapshot) {
-        CanRuntimeStatus after;
-        executor.snapshot(executor.context, now, after);
+        new (&latest) CanRuntimeStatus();
+        executor.snapshot(executor.context, now, latest);
         Guard lock(s);
-        publishStatus(s, after, now);
+        publishStatus(s, latest, now);
     }
     {
         Guard lock(s);
@@ -549,6 +603,18 @@ CanRuntimeStats canRuntimeStats(IngressState& s) noexcept {
 CanRuntimeStatus canRuntimeStatus(IngressState& s) noexcept {
     Guard lock(s);
     return s.status;
+}
+void canRuntimeStatus(IngressState& s, CanRuntimeStatus& out) noexcept {
+    Guard lock(s);
+    out = s.status;
+}
+bool canRuntimeBrakeReady(IngressState& s, const M::Binding& binding, uint32_t node) noexcept {
+    Guard lock(s);
+    if (!s.status.controllerReady) return false;
+    for (const auto& axis : s.status.axes)
+        if (axis.configured && axis.nodeGeneration == node && M::sameBinding(axis.binding, binding))
+            return !axis.fault && !axis.motionInhibited;
+    return false;
 }
 bool canRuntimeTakeEvent(IngressState& s, CanEvent& out) noexcept {
     Guard lock(s);

@@ -1,5 +1,7 @@
 # Prompt execution progress
 
+[Prompt 75](../reports/prompt_75.md) introduces runtime node registration, per-node observation, S2 bench record addressing and UART rate measurement. The report distinguishes software coverage and specimen measurements.
+
 [Prompt 73](../reports/prompt_73.md) changes service timing and motion evidence. Its report records the
 integration checks and fixture qualification separately.
 

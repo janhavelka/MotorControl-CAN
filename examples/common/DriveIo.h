@@ -13,6 +13,10 @@ namespace MotorControlCANExample {
  */
 class DriveIo {
   public:
+    /** @param nowUs Owner time. @return Matching current product within the DI configuration age policy. */
+    bool productCurrent(uint64_t nowUs) const noexcept;
+    /** @return Additional live heap bytes owned by this slot's sampled configuration and state. */
+    size_t allocatedBytes() const noexcept;
     /** Borrow the selected axis's stationary resources. All must outlive this helper.
      * @param app Shared application. @param owner Its sole CAN owner.
      * @param services Owner's SDO store. @param session Registered axis session.

@@ -109,9 +109,9 @@ const ConsoleCommand commands[] = {
     {"wiring", "wiring [di0..di6|do0..do2 unknown|unconnected|connected]",
      "ProbeApp::setWiring/wiring", "host declarations only", E::HOST_CONFIGURATION, C::REPLY,
      "Declare wiring use without changing terminal functions.", nullptr, 40},
-    {"memory", "memory", "sizeof application/owner/console; owner.resources",
-     "static capacities; runtime high-water unknown", E::CACHE, C::REPLY,
-     "Show storage sizes; no invented free-heap measurement.", nullptr, 40},
+    {"memory", "memory [node SLOT]", "ESP heap capabilities, CanTask stack and per-node storage",
+     "platform measurement source when attached", E::CACHE, C::REPLY,
+     "Show byte counts and measured heap and task high-water marks.", nullptr, 40},
     {"useaddr", "useaddr NODE [SUBAXIS]", "ProbeDevice::selectAddress",
      "existing CANopen binding only", E::HOST_CONFIGURATION, C::REPLY,
      "Select an established endpoint without wire work.", nullptr, 41},
@@ -347,6 +347,9 @@ const ConsoleCommand commands[] = {
      "interface-wide TX lifetime; 0 disables", E::HOST_CONFIGURATION, C::REPLY,
      "Inspect or set when an unreported frame counts as expired; nothing is resent.", nullptr,
      55},
+    {"nodes", "nodes [slot SLOT|show NODE|health NODE|add NODE ROLE [VENDOR PRODUCT]|remove NODE|rebind NODE NEW|enable NODE on|off|role NODE ROLE|observe NODE PERIOD_MS STALE_MS]",
+     "RuntimeNodeTable", "compiled CI-tested node slots", E::HOST_CONFIGURATION, C::REPLY,
+     "Inspect and edit idle host bindings; controlled and monitor-only roles.", nullptr, 75},
     {"job", "job load [TARGET1 RPM1 TARGET2 RPM2 [HALT_DELAY_MS]] | job start|stop | job status [0|1] | job ack RUN STEP",
      "HeadlessJob", "runtime and explicitly configured axes", E::HOST_CONFIGURATION, C::REPLY,
      "Load an explicit two-axis demonstration, start, stop, acknowledge or inspect it.", nullptr, 68},
@@ -840,6 +843,21 @@ bool ProbeConsole::attachMotion(ProbeMotion& motion) noexcept {
             return true;
         }
     return false;
+}
+bool ProbeConsole::selectAxisServices(ProbeCommissioning* commissioning, DriveIo* io) noexcept {
+    if (commissioning_ == commissioning && driveIo_ == io) return true;
+    if (bool(commissioning) != bool(io) || (commissioning && !commissioning->usesOwner(owner_)) ||
+        (io && !io->uses(app_, owner_)) || (commissioning_ && commissioning_->retained()) ||
+        (settings_ && settings_->retained())) return false;
+    for (const auto& op : operations_)
+        if (op.used && (op.commissioning || op.settings || op.ioAssignment || op.ioSample)) return false;
+    if (driveIo_ && settings_ == driveIo_->settings()) settings_ = nullptr;
+    commissioning_ = commissioning;
+    driveIo_ = io;
+    return true;
+}
+bool ProbeConsole::forgetAxisServices(DriveIo& io) noexcept {
+    return driveIo_ != &io || selectAxisServices(nullptr, nullptr);
 }
 SimpleMoveIntent& ProbeConsole::motionIntent() noexcept {
     const unsigned slot = motionSlot(selectedMotion());
@@ -1626,6 +1644,7 @@ void ProbeConsole::service(uint64_t now) noexcept {
         if (!platform_.takeInput(byte))
             break;
         feed(byte, now);
+        if (byte == '\n' || byte == '\r') break; // At most one command terminator per turn.
     }
     if (runtime_ && !runtime_->pendingConsole()) {
         listNext();
@@ -1716,6 +1735,8 @@ void ProbeConsole::dispatch(ConsoleLine& line, uint64_t now) noexcept {
         dispatchStartup(line, now);
         return;
     }
+    if (equal(name, "memory") && (readMemory_ || line.count > 1)) { dispatchMemory(line); return; }
+    if (equal(name, "nodes")) { dispatchNodes(line, now); return; }
     if (equal(name, "job")) {
         if (runtime_)
             runtime_->dispatchJob(line, now);
@@ -2740,52 +2761,56 @@ void ProbeConsole::captureDiagnostics() noexcept {
         return;
     O::Diagnostic copy;
     // Capture is independent of UART pressure and never progresses the CAN owner.
-    for (unsigned n = 0; n < O::CanBusOwner::TRACE_CAPACITY && device_->diagnostic(copy); ++n) {
-        if (traceCount_ == TRACE_CAPACITY) {
-            increment(traceDropped_);
-            continue;
-        }
-        TraceRecord& saved = trace_[(unsigned(traceHead_) + traceCount_) % TRACE_CAPACITY];
-        saved.processedUs = copy.processedUs;
-        saved.id = copy.frame.id;
-        std::memcpy(saved.data, copy.frame.data, sizeof saved.data);
-        // Kinds without a frame keep their own fields in the unused bytes (prompt 55): the resync
-        // step and channel, the NO_LISTENER edge, the recovery outcome and its causes.
-        if (copy.kind == O::DiagnosticKind::RESYNC) {
-            saved.data[0] = uint8_t(copy.resync);
-            saved.data[1] = copy.channel;
-        } else if (copy.kind == O::DiagnosticKind::LISTENER) {
-            saved.data[0] = copy.noListener ? 1 : 0;
-        } else if (copy.kind == O::DiagnosticKind::RECOVERY) {
-            saved.data[0] = uint8_t(copy.recovery);
-            saved.data[1] = uint8_t(unsigned(copy.recoveryCauses.busOff) |
-                                    unsigned(copy.recoveryCauses.receiveLost) << 1 |
-                                    unsigned(copy.recoveryCauses.txExpired) << 2);
-        } else if (copy.kind == O::DiagnosticKind::TX_EXPIRED) {
-            saved.data[0] = uint8_t(copy.txId.kind);
-            saved.data[1] = copy.txId.sdo.request.channel;
-        } else if (copy.kind == O::DiagnosticKind::TERMINAL) {
-            saved.data[0] = uint8_t(copy.completion.evidence);
-            saved.data[1] = uint8_t(copy.completion.service.outcome);
-            saved.data[2] = copy.completion.service.transfer.channel.binding.endpoint.address <= 0xff
-                                ? uint8_t(copy.completion.service.transfer.channel.binding.endpoint.address)
-                                : 0;
-        }
-        saved.kind = uint8_t(copy.kind);
-        saved.dlc = copy.frame.dlc;
-        saved.payloadLength = copy.frame.payloadLength;
-        saved.flags = uint8_t(unsigned(copy.accepted) | unsigned(copy.frame.extended) << 1 |
-                              unsigned(copy.frame.rtr) << 2 | unsigned(copy.frame.fd) << 3 |
-                              unsigned(copy.frame.brs) << 4 | unsigned(copy.frame.esi) << 5 |
-                              unsigned(debug_ == 2) << 6);
-        ++traceCount_;
+    for (unsigned n = 0; n < O::CanBusOwner::TRACE_CAPACITY && device_->diagnostic(copy); ++n)
+        observeDiagnostic(copy);
+}
+void ProbeConsole::observeDiagnostic(const O::Diagnostic& copy) noexcept {
+    if (!debug_) return;
+    if (traceCount_ == TRACE_CAPACITY) {
+        increment(traceDropped_);
+        return;
     }
+    TraceRecord& saved = trace_[(unsigned(traceHead_) + traceCount_) % TRACE_CAPACITY];
+    saved.processedUs = copy.processedUs;
+    saved.id = copy.frame.id;
+    std::memcpy(saved.data, copy.frame.data, sizeof saved.data);
+    // Kinds without a frame keep their own fields in the unused bytes (prompt 55): the resync
+    // step and channel, the NO_LISTENER edge, the recovery outcome and its causes.
+    if (copy.kind == O::DiagnosticKind::RESYNC) {
+        saved.data[0] = uint8_t(copy.resync);
+        saved.data[1] = copy.channel;
+    } else if (copy.kind == O::DiagnosticKind::LISTENER) {
+        saved.data[0] = copy.noListener ? 1 : 0;
+    } else if (copy.kind == O::DiagnosticKind::RECOVERY) {
+        saved.data[0] = uint8_t(copy.recovery);
+        saved.data[1] = uint8_t(unsigned(copy.recoveryCauses.busOff) |
+                                unsigned(copy.recoveryCauses.receiveLost) << 1 |
+                                unsigned(copy.recoveryCauses.txExpired) << 2);
+    } else if (copy.kind == O::DiagnosticKind::TX_EXPIRED) {
+        saved.data[0] = uint8_t(copy.txId.kind);
+        saved.data[1] = copy.txId.sdo.request.channel;
+    } else if (copy.kind == O::DiagnosticKind::TERMINAL) {
+        saved.data[0] = uint8_t(copy.completion.evidence);
+        saved.data[1] = uint8_t(copy.completion.service.outcome);
+        saved.data[2] = copy.completion.service.transfer.channel.binding.endpoint.address <= 0xff
+                            ? uint8_t(copy.completion.service.transfer.channel.binding.endpoint.address)
+                            : 0;
+    }
+    saved.kind = uint8_t(copy.kind);
+    saved.dlc = copy.frame.dlc;
+    saved.payloadLength = copy.frame.payloadLength;
+    saved.flags = uint8_t(unsigned(copy.accepted) | unsigned(copy.frame.extended) << 1 |
+                          unsigned(copy.frame.rtr) << 2 | unsigned(copy.frame.fd) << 3 |
+                          unsigned(copy.frame.brs) << 4 | unsigned(copy.frame.esi) << 5 |
+                          unsigned(debug_ == 2) << 6);
+    ++traceCount_;
 }
 void ProbeConsole::diagnostic(uint64_t) noexcept {
     captureDiagnostics();
     // Explicit off stops capture, but already copied records still follow its FIFO reply.
-    // Traces keep one ordinary slot free for a real command reply (especially off).
-    if (!traceCount_ || ordinaryCount_ >= ORDINARY_REPLIES - 1)
+    // Publish a diagnostic only into idle transport capacity. A slow sink cannot fill the
+    // ordinary reply FIFO with trace lines ahead of the next control reply.
+    if (!traceCount_ || ordinaryCount_ || controlCount_ || platform_.stats().outputUsed || !diagnosticOutputReady_)
         return;
     const TraceRecord& copy = trace_[traceHead_];
     M::Frame frame;
@@ -3661,6 +3686,11 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             (count == 3 && !unsignedDecimal(line.token(2), subaxis))) {
             reject("configured_device_interface_and_valid_target_required");
             return;
+        }
+        if (nodes_) {
+            const int slot = equal(name,"host") && address < RuntimeNodeTable::CAPACITY ? int(address) :
+                             equal(name,"useaddr") ? nodes_->slotFor(address) : -1;
+            if (slot < 0 || !nodes_->ensure(unsigned(slot),now)) { reject("unknown_or_disabled_node"); return; }
         }
         const M::Status selected = equal(name, "host") ? device_->selectSlot(address)
                                                        : device_->selectAddress(address, subaxis);

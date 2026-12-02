@@ -38,7 +38,7 @@ class SelectedAxisFault {
     uint32_t baseline_ = 0;
 };
 
-/** One application-declared axis for a shipped console: one AxisSession, one ProbeMotion and one
+/** One runtime table slot of a shipped console: one AxisSession, one ProbeMotion and one
  * ProbeCommissioning over one live target, so that `enable AXIS_ID`, `mode AXIS_ID 1|3|6`,
  * `motor-release AXIS_ID` and `persistence save parameters` reach the library with their own fresh reads
  * (ProbeMotion::startAction, ProbeCommissioning::startPersistence) and no externally set prerequisites.
@@ -46,8 +46,9 @@ class SelectedAxisFault {
  * follow() attaches it on the first selection (`useaddr`, `host`): it copies that target, opens the
  * session with the application's declared model and attaches both helpers to the console. Opening a
  * session and attaching send nothing: no read, enable, mode write, release, save, NMT command or retry
- * happens here or on any later selection, and a later selection of another target leaves this
- * attachment as it is (the commands then name this axis's ID only). A checked reboot may retire the session;
+ * happens here or on any later selection. Motion registrations remain independent across slots.
+ * The selected slot supplies its commissioning and I/O helpers after previous work is released.
+ * A checked reboot may retire the session;
  * after acknowledgment an explicit current selection of the same axis can reopen it with stop fences intact. The declared model selects the
  * profile; the commands' own identity reads only confirm it, and a product that differs is refused
  * before any write. Stationary: the helpers borrow its members, so it is never copied or moved, and
@@ -81,12 +82,14 @@ class SelectedAxis {
      * cannot open (capacity, a stale target) or the console refuses the motion attachment, each retried
      * only by the application's next call. */
     bool follow(uint64_t nowUs) noexcept {
-        if (attached_ && session_.isOpen())
-            return true;
         const MotorControlCAN::LICHUAN_C::ReadTarget* selected = app_.selected();
         if (!selected || !selected->channel.binding.logicalAxisId)
             return false;
-        if (attached_ && (selected->channel.binding.logicalAxisId != live_.channel.binding.logicalAxisId ||
+        if (attached_ && session_.isOpen())
+            return MotorControlCAN::sameBinding(selected->channel.binding, live_.channel.binding) &&
+                   selected->nodeGeneration == live_.nodeGeneration &&
+                   console_.selectAxisServices(&commissioning_, &driveIo_);
+        if (attached_ && (!MotorControlCAN::sameBinding(selected->channel.binding, live_.channel.binding) ||
                           !console_.startupMotionAllowed(selected->channel.binding) || motion_.retained()))
             return false;
         if (!session_.isOpen()) {
@@ -105,13 +108,25 @@ class SelectedAxis {
         }
         // Reopening the existing session preserves its stop fences and the console's
         // registered motion helper. The operator still has to request an explicit enable.
-        if (attached_) return true;
-        if (!console_.attachMotion(motion_))
+        if (!attached_ && !console_.attachMotion(motion_))
             return false;
-        console_.attachCommissioning(commissioning_); // False only for another one already attached.
-        console_.attachDriveIo(driveIo_);
         attached_ = true;
-        return true;
+        return console_.selectAxisServices(&commissioning_, &driveIo_);
+    }
+    /** @return True when all helper-owned effects/results on this slot are settled and released. */
+    bool idleForEdit() noexcept {
+        using MotorControlCAN::LICHUAN_C::StopKind;
+        return !motion_.retained() && !motion_.stopRetained(StopKind::HALT) &&
+            !motion_.stopRetained(StopKind::QUICK_STOP) && !commissioning_.retained() &&
+            (!driveIo_.settings() || !driveIo_.settings()->retained());
+    }
+    /** After structural table retirement, drop borrowed console/app registrations before destruction.
+     * @return True when the caller can release this storage. Sends nothing. */
+    bool retire() noexcept {
+        if (session_.isOpen() || !idleForEdit() || !console_.forgetAxisServices(driveIo_)) return false;
+        if (attached_ && !console_.detachMotion(live_.channel.binding.logicalAxisId)) return false;
+        attached_ = false;
+        return app_.forgetClosedAxis(session_);
     }
     /** @return True when a first attachment or an explicitly reselected retired session needs follow(). */
     bool needsFollow() const noexcept { return !attached_ || !session_.isOpen(); }
@@ -138,7 +153,23 @@ class SelectedAxis {
         if (motion_.ownsDownload(sequence, transfer))
             return motion_.preflight(sequence, transfer, nowUs, driveFault);
         if (driveIo_.ownsDownload(sequence, transfer))
-            return !driveFault && driveIo_.settings()->preflight(sequence, transfer, nowUs);
+            return !driveFault && driveIo_.productCurrent(nowUs) &&
+                   driveIo_.settings()->preflight(sequence, transfer, nowUs);
+        if (const auto* persistence = commissioning_.persistence()) {
+            if (!app_.checkDeclaredProduct(live_, persistence->before.identity, nowUs, persistence->maximumAgeUs)) return false;
+        } else {
+            const auto* communication = commissioning_.communication();
+            const auto* node = commissioning_.nodeSetting();
+            const auto* pdo = commissioning_.pdo();
+            const auto* rpdo = commissioning_.rpdo();
+            const uint64_t age = communication ? communication->maximumAgeUs : node ? node->maximumAgeUs :
+                                 pdo ? pdo->maximumAgeUs : rpdo ? rpdo->maximumAgeUs : 0;
+            // A multi-download configuration withdraws its future readback epoch on its first
+            // write. Every remaining download still targets the originally reserved wire route.
+            MotorControlCAN::LICHUAN_C::ReadTarget submitted = live_;
+            submitted.channel = transfer.channel;
+            if (!age || !app_.requireDeclaredProduct(submitted, nowUs, age)) return false;
+        }
         return commissioning_.preflight(sequence, transfer, nowUs);
     }
     /** @return The live target the helpers act on; meaningful once attached(). */
@@ -150,6 +181,8 @@ class SelectedAxis {
     ProbeMotion& motion() noexcept { return motion_; }
     /** @return The attached commissioning helper, for an application's own inspection. */
     const ProbeCommissioning& commissioning() const noexcept { return commissioning_; }
+    /** @return Allocated commissioning and DI evidence bytes for the per-node memory report. */
+    size_t evidenceBytes() const noexcept { return sizeof commissioning_ + driveIo_.allocatedBytes(); }
 
   private:
     ProbeApp& app_;

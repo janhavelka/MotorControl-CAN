@@ -180,7 +180,7 @@ GRAMMAR = (
     # Attended bench routes (examples/s2_bench/BenchRoute.h). The admission row precedes the
     # header row, whose prefix it shares. Summaries sit between the header and the terminals.
     Row("ADMITTED", "TRIAL admitted", "start", "route:s node:u trial:u motion:u case:u"),
-    Row("REFUSED", "TRIAL_REFUSED ", "refused", "reason:s"),
+    Row("REFUSED", "TRIAL_REFUSED ", "refused", "reason:s node:u? trial:u?"),
     Row("TRIAL_ABORTING", "TRIAL_ABORTING", "response"),
     Row("TRIAL_ABORT_REFUSED", "TRIAL_ABORT refused", "response", "reason:s"),
     # lossCancel: lost evidence withdrew an active enable or move locally (no stop, nothing sent).
@@ -281,7 +281,7 @@ GRAMMAR = (
     Row("TRIAL_OBSERVER_LAST", "TRIAL_OBSERVER_LAST ", "summary", _TRIAL_SNAPSHOT),
     Row("TRIAL_NODES", "TRIAL_NODES ", "summary",
         "gap:u n1rx:u n1unmatched:u n2rx:u n2unmatched:u dropped0:u dropped1:u unmatched0:u unmatched1:u "
-        "lost0:u lost1:u"),
+        "lost0:u lost1:u n1:u? n2:u?"),
     # counter-zero and clear-alarm: the session's clear context, each write by slot, the alarm incident
     # or the counter baseline, and the extra observation, all raw. method (protocol 10): the context's
     # AlarmClearMethod, 0 for 2301 and 1 for 6040 bit 7; TRIAL_PLAN's method is the line's 1 or 2.
@@ -406,7 +406,7 @@ GRAMMAR = (
         "word:x tx:h written:b outcome:u ack:b uncertain:b abort:x cycles:u marked:u enabled:b moving:b alert:b"),
     Row("TRIAL_CONTROLWORD_CYCLE", "TRIAL_CONTROLWORD_CYCLE ", "summary",
         "which:u us:u blocks:x 2100:x 6041:x 6061:x 6064:i 606c:i enabled:b moving:b"),
-    Row("END", "END trial ", "end", "terminals:u traffic:u tail:u tailLost:b lost:b"),
+    Row("END", "END trial ", "end", "terminals:u traffic:u tail:u tailLost:b lost:b node:u? trial:u?"),
     Row("RELEASED", "TRIAL record released", "response"),
     Row("RELEASE_REFUSED", "TRIAL release refused", "response"),
     Row("ADMITTED", "MOTION_READINESS admitted", "start"),
@@ -491,10 +491,10 @@ GRAMMAR = (
     Row("END_NETWORK", "END network", "response"),
     Row("PONG", "PONG ", "response",
         "target:s base:s elf:s sdk:s running:b active:b silent:b pinsReady:b soak:b? t:u? routes:u? trial:b? "
-        "motion:u? pdo:u? watch:b? capture:b? response1Us:u? response2Us:u?", "t", _PONG + (("controller", "trial"), ("health", "motion"))),
+        "motion:u? pdo:u? watch:b? capture:b? response1Us:u? response2Us:u? baud:u? controlled:s? records:s?", "t", _PONG + (("controller", "trial"), ("health", "motion"))),
     Row("STATS", "STATS ", "response",
         "running:b inhibited:b rx:u tx:u dropped:u errors:u flags:x stackFree:u t:u? txRej:u? rxLost:u? "
-        "unmatched:u? traceOver:u? ownerGap:u? conRej:u?", "t", _STATS),
+        "unmatched:u? traceOver:u? ownerGap:u? conRej:u? benchDiscard:u?", "t", _STATS),
     Row("CAN_READY", "CAN ready ", "response", "bitrate:u reuse:s? lifetime:u?",
         signals=(("controller", "bitrate"),)),
     # Prompt 55 (PONG pdo=8): `L`, the owner's cached link facts, and `U`, the unplug watch
@@ -1878,6 +1878,32 @@ def _verdict(report, records):
     return "control"
 
 
+def _selected_trial(records, node, trial):
+    """Keep local evidence, removing only fully delimited dumps belonging to another route."""
+    selected, foreign = [], []
+    for row in records:
+        key = (row.values.get("node"), row.values.get("trial"))
+        if row.status == "parsed" and row.role in ("start", "refused") and all(key) and key != (node, trial):
+            continue
+        if row.kind == "TRIAL" and row.status == "parsed":
+            selected.extend(foreign)  # Preserve an unterminated or overlapping dump as a replay error.
+            foreign = []
+            if (row.values["node"], row.values["id"]) != (node, trial):
+                foreign.append(row)
+                continue
+        if foreign and row.role in ("summary", "terminal", "traffic", "tail", "end"):
+            foreign.append(row)
+            if row.role == "end":
+                header = foreign[0].values
+                if key != (header["node"], header["id"]) or any(r.status != "parsed" for r in foreign):
+                    selected.extend(foreign)
+                foreign = []
+            continue
+        selected.append(row)
+    selected.extend(foreign)
+    return selected
+
+
 def replay_bytes(data, meta=None, path="<bytes>", expect_operation=None):
     """Replay one capture's bytes and optional request.json fields; pure function."""
     meta = meta or {}
@@ -1888,6 +1914,8 @@ def replay_bytes(data, meta=None, path="<bytes>", expect_operation=None):
     if report.command == "soak":
         report.soak = {"requested_trial": meta.get("trial")}
     records, unterminated = parse_bytes(data)
+    if meta.get("route_protocol") == 20 and meta.get("node") and meta.get("trial"):
+        records = _selected_trial(records, meta["node"], meta["trial"])
     report.records = records
     for record in records:
         report.kinds[record.kind] += 1
@@ -1935,6 +1963,10 @@ def _check_trial(report, records, meta):
     if not headers:
         return
     header = headers[0].values
+    for end in (r for r in records if r.role == "end" and r.status == "parsed"):
+        if "node" in end.values or "trial" in end.values or meta.get("route_protocol") == 20:
+            if (end.values.get("node"), end.values.get("trial")) != (header["node"], header["id"]):
+                report.error("end_differs_from_header", end.number, "node/trial identity")
     summaries = [r for r in records if r.role == "summary" and r.status == "parsed"]
     if len(summaries) != header["summaries"]:
         code = "count_short" if len(summaries) < header["summaries"] else "count_excess"
@@ -3062,6 +3094,8 @@ def check_image(report, build):
         return ["expected exactly one PONG, found %d" % len(pongs)]
     values = pongs[0].values
     problems = []
+    if "console_baud" in build and values.get("baud") != build["console_baud"]:
+        problems.append("baud: image reports %s, build record has %s" % (values.get("baud"), build["console_baud"]))
     elf = build.get("image_sha256", {}).get(build.get("app_elf", "motorcontrol_can_s2_bench.elf"))
     for name, wanted, required in (("base", build.get("base_commit"), True), ("elf", elf, True),
                                    ("target", build.get("target"), False),

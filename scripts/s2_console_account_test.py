@@ -240,6 +240,15 @@ class AccountTest(unittest.TestCase):
 
 
 class CommandTest(unittest.TestCase):
+    def test_capture_keeps_recorded_rate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / "rx.bin"
+            path.with_name("request.json").write_text('{"baud":921600}', encoding="utf-8")
+            self.assertEqual(account.capture_baud(path, None), 921600)
+            self.assertEqual(account.capture_baud(path, 921600), 921600)
+            with self.assertRaisesRegex(ValueError, "differs"):
+                account.capture_baud(path, 2000000)
+
     def test_xz_input_json_output_and_exit_status(self):
         stream = burst()
         with tempfile.TemporaryDirectory() as directory:

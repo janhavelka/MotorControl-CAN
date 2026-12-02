@@ -353,9 +353,9 @@ void testInputAndOutput() {
     const std::string version = r->command("@7 version");
     CHECK(has(version, "\"type\":\"reply\",\"id\":7,\"command\":\"version\",\"ok\":true"));
     wholeLines(version);
-    // Without the premise no slot exists: the console refuses the selection itself, sends nothing.
+    // An explicit host selection can bind a declared row locally.
     const std::string early = r->command("@8 host 0");
-    CHECK(has(early, "\"id\":8") && has(early, "\"ok\":false"));
+    CHECK(has(early, "\"id\":8") && has(early, "\"ok\":true") && r->driver.requests.empty());
     // An overlong line and an incomplete one reach nothing.
     std::string longLine = "@9 help ";
     longLine.append(E::BenchConsole::LINE_CAPACITY, 'x');
@@ -368,11 +368,11 @@ void testInputAndOutput() {
     // A line that does not parse goes to the console, which refuses it with its own record.
     const std::string bad = r->command("@0 version");
     CHECK(has(bad, "rejected (invalid_line)") || has(bad, "invalid_line"));
-    // Held output: a console reply waits behind a bench record dump, then appears whole after it.
+    // Console replies use the reserved path while a low-priority bench record is being dumped.
     r->bench.dumping = true;
     const size_t mark = r->uart.output.size();
     r->send("@10 caps");
-    CHECK(r->activity.holdOutput);
+    CHECK(!r->activity.holdOutput);
     for (unsigned i = 0; i < 50; ++i) {
         r->uart.now += 1000;
         r->firmware.service();
@@ -382,7 +382,7 @@ void testInputAndOutput() {
             r->firmware.platform().writeOutput(reinterpret_cast<const uint8_t*>(bench), sizeof bench - 1);
         }
     }
-    CHECK(r->uart.output.find("{\"schema\"", mark) == std::string::npos);
+    CHECK(r->uart.output.find("{\"schema\"", mark) != std::string::npos);
     r->bench.dumping = false;
     r->derive();
     CHECK(!r->activity.holdOutput);
@@ -532,7 +532,7 @@ void testExclusion() {
     r->turns(2);
     CHECK(r->route.active());
     const unsigned routeUploads = 22; // READ_ACTIONS: nine, six, then the seven-field image.
-    for (const char* text : {"@2 read state", "@3 probe", "@4 host 1", "@5 monitor 50 2", "@6 stop fast",
+    for (const char* text : {"@2 read state", "@3 probe", "@4 host 1", "@5 monitor 50 2",
                              "@7 stats reset", "@8 debug raw", "@9 discover passive 200 0", "@10 nmt preop addressed"}) {
         const size_t mark = r->uart.output.size();
         CHECK(r->send(text) == E::ConsoleInput::REFUSED);
@@ -548,9 +548,8 @@ void testExclusion() {
         r->turn();
     CHECK(r->route.record() && r->route.record()->terminal);
     CHECK(r->route.record()->failure == E::RouteFailure::NONE && r->uploads() == routeUploads);
-    // Still held until released.
-    CHECK(r->send("@13 read state") == E::ConsoleInput::REFUSED);
-    r->turns(5);
+    // A settled record stays readable while a fresh console operation uses that address.
+    CHECK(has(r->command("@13 version"), "\"ok\":true") && r->route.record());
     CHECK(r->route.release());
     const std::string state = r->command("@14 read state", 600);
     CHECK(has(state, "\"outcome\":\"SUCCESS\"") && r->uploads() == routeUploads + 2);
@@ -1519,13 +1518,13 @@ struct Image {
                 cursor = 0;
             }
         }
-        if (dumping)
-            dumping = dumpTrial();
         if (!retained.empty() && written(retained))
             retained.clear();
         r.bench = holds();
         r.derive();
         r.console.service(r.uart.now, r.activity);
+        if (dumping && retained.empty() && !r.console.outputPending() && !r.firmware.platform().stats().outputUsed)
+            dumping = dumpTrial();
         if (r.console.notice() && retained.empty()) {
             r.notices += r.console.notice();
             line(r.console.notice());
@@ -1546,11 +1545,12 @@ struct Image {
     std::string trial(const std::string& text) {
         room();
         const size_t mark = r.uart.output.size();
-        const char* refusal = E::trialLineRefusal(holds());
-        if (!refusal) {
-            E::RoutePlan plan;
-            refusal = E::parseRouteCommand(text.data(), text.size(), plan) ? r.begin(plan) : "syntax";
-        }
+        E::RoutePlan plan;
+        auto scope = holds();
+        const bool parsed = E::parseRouteCommand(text.data(), text.size(), plan);
+        scope.console = parsed && r.console.axisHeld(plan.node);
+        const char* refusal = E::trialLineRefusal(scope);
+        if (!refusal) refusal = parsed ? r.begin(plan) : "syntax";
         if (refusal)
             line(std::string("TRIAL_REFUSED reason=") + refusal + "; no work\n");
         else {
@@ -1582,8 +1582,10 @@ struct Image {
                                                  : "TRIAL release refused\n");
         }
         // Its first whole line, at the UART's rate: the reply, or a dump's first line.
-        for (unsigned i = 0; i < 400 && r.uart.output.find('\n', mark) == std::string::npos; ++i)
+        for (unsigned i = 0; i < 400 && (r.uart.output.find('\n', mark) == std::string::npos ||
+             (c == 'r' && r.uart.output.find("TRIAL ", mark) == std::string::npos)); ++i)
             turn();
+        turns(20);
         return r.uart.output.substr(mark);
     }
     // One console line, then turns until `until` is printed or `limit` turns have passed.
@@ -1643,9 +1645,7 @@ void releaseAll(Image& m, unsigned& request) {
     }
     CHECK(!m.r.console.holds());
 }
-// The order that failed on the bench (2026-11-16 HM1, 115200 baud): one axis armed, then its dump, which every
-// console reply waits behind, then its move; the other axis's arming line then meets the image's guard,
-// because the console retains the first move. Nothing of that line is parsed or sent.
+// The first console move stays live while a second axis arms and a slow dump yields to replies.
 void testSingleArmingGuard() {
     scenario = "single-arming-guard";
     std::unique_ptr<Rig> r(new Rig);
@@ -1668,10 +1668,10 @@ void testSingleArmingGuard() {
     for (unsigned i = 0; i < 5000 && !m.dumping; ++i)
         m.turn();
     CHECK(m.dumping && r->axis1.armedTrial == trial);
-    // The console's reply is admitted at once but printed only after the whole dump.
+    // The reply arrives before END even at the historical 115200 baud throughput.
     const std::string accel = m.console("@" + std::to_string(++request) + " accel 1000", "\"id\":2,", 30000);
-    CHECK(has(accel, "\"ok\":true") && !m.dumping);
-    CHECK(has(accel, "TRIAL_PLAN") && accel.rfind("TRIAL_") < accel.find("\"id\":2,") && m.lastTurns > 100);
+    CHECK(has(accel, "\"ok\":true") && m.dumping && m.lastTurns < 100);
+    for (unsigned i = 0; i < 30000 && m.dumping; ++i) m.turn();
     CHECK(has(m.key('r'), "TRIAL record released"));
     CHECK(has(m.console("@" + std::to_string(++request) + " decel 1000", "\"id\":3,"), "\"ok\":true"));
     CHECK(has(m.console("@" + std::to_string(++request) + " move absolute 800 steps native 30 configured deadline 10000", "\"id\":4,"),
@@ -1679,10 +1679,13 @@ void testSingleArmingGuard() {
     CHECK(r->one.moveActive() && r->console.holds());
     const size_t requests = r->driver.requests.size();
     spec.sp = r->driver.drives[1].position;
-    CHECK(has(m.trial(arm(2, trial, spec)), "TRIAL_REFUSED reason=console; no work"));
-    CHECK(!r->route.record() && r->axis2.armedTrial == 0);
+    CHECK(has(m.trial(arm(2, trial, spec)), "TRIAL admitted route=arm-move node=2"));
+    for (unsigned i = 0; i < 5000 && r->axis2.armedTrial != trial; ++i) m.turn();
+    CHECK(r->axis2.armedTrial == trial && r->one.moveActive());
+    bool reads = false;
     for (size_t i = requests; i < r->driver.requests.size(); ++i)
-        CHECK(r->driver.requests[i].id != 0x602);
+        if (r->driver.requests[i].id == 0x602) reads = true;
+    CHECK(reads);
     CHECK(has(m.console("@" + std::to_string(++request) + " stop 1 normal", "\"id\":5,"), "\"result\":\"accepted\""));
     m.turns(3000);
     CHECK(!r->one.moveActive());
@@ -1739,14 +1742,22 @@ void testPairedArming() {
     }
     CHECK(r->one.moveActive() && r->two.moveActive() && r->route.motionAdmissions() == admissions + 2);
     CHECK(r->uart.now - armedUs < 9 * MotorControlCAN::serviceBudgetUs(E::ROUTE_RESPONSE_US));
-    // The full record waits for the console's results; `r` waits for `d`.
-    CHECK(has(m.key('d'), "DUMP refused reason=console"));
-    CHECK(has(m.key('r'), "TRIAL release refused reason=undumped; d first") && r->route.record());
+    const std::string debugTag = "\"id\":" + std::to_string(++request) + ",";
+    CHECK(has(m.console("@" + std::to_string(request) + " debug raw", debugTag, 400), "\"mode\":1"));
+    // The terminal keeps collecting a bounded tail. Trace copies go to the console while its
+    // output is blocked. More records than its diagnostic capacity give a measured whole-row discard.
+    // A dump may start while moves are live. Explicit release waits until its dump completes.
+    CHECK(!has(m.key('d'), "refused") && m.dumping);
+    CHECK(has(m.key('r'), "TRIAL release refused") && r->route.record());
     // One axis stopped by address while the UART takes nothing: the stop is admitted and sent at once, the
     // other axis keeps moving, and the reply follows when output resumes.
     size_t first = r->driver.requests.size();
     std::string tag = "\"id\":" + std::to_string(++request) + ",";
     r->uart.blocked = true;
+    for (unsigned turn = 0; turn < 300; ++turn) {
+        r->driver.push(frame(0x781, 0));
+        m.turn();
+    }
     CHECK(!has(m.console("@" + std::to_string(request) + " stop 2 normal", tag, 200), "\"id\""));
     bool halted = false;
     for (size_t i = first; i < r->driver.requests.size(); ++i)
@@ -1774,7 +1785,30 @@ void testPairedArming() {
     for (size_t i = first; i < r->driver.requests.size(); ++i)
         quick = quick || sameFrame(r->driver.requests[i], 1, QUICK_WORD);
     CHECK(quick);
+    tag = "\"id\":" + std::to_string(++request) + ",";
+    const std::string diagnostics = m.console("@" + std::to_string(request) + " debug off", tag, 1000);
+    const auto dropped = diagnostics.find("\"trace_dropped\":");
+    CHECK(dropped != std::string::npos && std::strtoul(diagnostics.c_str()+dropped+16, nullptr, 10) > 0);
+    CHECK(r->axis1.motion.retained() && r->axis2.motion.retained());
+    CHECK(r->axis2.motion.stopRetained(L::StopKind::HALT));
+    const auto accepted = operations(r->uart.output);
+    CHECK(accepted.size() == 4); // Both moves, the addressed stop and the group stop.
+    for (unsigned long operation : accepted) {
+        const std::string key = "\"operation_id\":" + std::to_string(operation);
+        unsigned terminals = 0;
+        size_t begin = 0;
+        for (auto end = r->uart.output.find('\n'); end != std::string::npos;
+             end = r->uart.output.find('\n', begin)) {
+            const auto row = r->uart.output.substr(begin, end - begin);
+            begin = end + 1;
+            if (has(row, "\"type\":\"terminal\"") && has(row, key.c_str())) ++terminals;
+        }
+        CHECK(terminals == 1);
+    }
     releaseAll(m, request);
+    for (unsigned i = 0; i < 60000 && m.dumping; ++i) m.turn();
+    CHECK(!m.dumping);
+    m.turns(100);
     // Exported after the motion: the plan, both checks, then `r`.
     const size_t mark = r->uart.output.size();
     CHECK(!has(m.key('d'), "DUMP"));

@@ -9,7 +9,10 @@ namespace M = MotorControlCAN;
 namespace L = MotorControlCAN::LICHUAN_C;
 namespace {
 constexpr uint32_t MAGIC = 0x3153434d; // MCS1, little endian.
-constexpr uint32_t PAYLOAD_SIZE = 552;
+constexpr uint32_t LEGACY_PAYLOAD = 552;
+constexpr size_t LEGACY_SIZE = 640;
+constexpr uint32_t BASE_PAYLOAD = LEGACY_PAYLOAD + 20;
+constexpr uint32_t PAYLOAD_SIZE = BASE_PAYLOAD + 36 * EXTRA_NODE_SETTINGS;
 constexpr size_t HEADER_SIZE = 16, CRC_AT = AXIS_SETTINGS_RECORD_SIZE - 4;
 static_assert(HEADER_SIZE + PAYLOAD_SIZE <= CRC_AT, "Settings payload fits record");
 
@@ -110,8 +113,28 @@ template <typename Codec, typename Settings> void transferAxis(Codec& c, Setting
     c.field(a.expectRpdoMask);
     c.field(a.expectTpdoMask);
 }
-uint32_t checksum(const uint8_t* bytes) {
-    return L::crc32Ieee(0, reinterpret_cast<const char*>(bytes), CRC_AT);
+template <typename Codec, typename Node> void transferPolicy(Codec& c, Node& row) {
+    c.field(row.role);
+    c.field(row.enabled);
+    c.field(row.periodMs);
+    c.field(row.staleMs);
+}
+template <typename Codec, typename Node> void transferNode(Codec& c, Node& row) {
+    c.field(row.nodeId);
+    c.field(row.profile);
+    transferPolicy(c, row);
+    auto& id = row.expectedIdentity;
+    c.field(id.deviceType);
+    c.field(id.hardwareVersion);
+    c.field(id.softwareVersion);
+    c.field(id.vendorId);
+    c.field(id.productCode);
+    c.field(id.revision);
+    c.field(id.modelCode);
+    c.field(id.firmwareCode);
+}
+uint32_t checksum(const uint8_t* bytes, size_t count = CRC_AT) {
+    return L::crc32Ieee(0, reinterpret_cast<const char*>(bytes), count);
 }
 bool uniform(const uint8_t* bytes, size_t size, uint8_t value) {
     for (size_t i = 0; i < size; ++i)
@@ -134,12 +157,27 @@ bool validName(const char (&name)[16]) {
     }
     return ended;
 }
-} // namespace
-
-AxisSettingsTable defaultAxisSettings() noexcept {
-    AxisSettingsTable table;
+bool validNode(const RuntimeNodeEntry& n) {
+    return n.nodeId <= 127 && n.profile == M::DriveProfile::LICHUAN_C && n.role <= NodeRole::MONITOR_ONLY &&
+        n.periodMs && n.staleMs && (!n.nodeId || (n.expectedIdentity.deviceType && n.expectedIdentity.vendorId));
+}
+bool validRecipe(const AxisSettings& a) {
+    return validNode(a) && (!a.nodeId || (validName(a.name) && M::validateUnitConfig(a.units) &&
+        a.minimumSteps <= a.maximumSteps && a.maximumRpm && !(a.expectRpdoMask & 0xf0) && !(a.expectTpdoMask & 0xf0)));
+}
+bool uniqueNode(uint8_t (&seen)[16], uint8_t node) {
+    if (!node) return true;
+    const uint8_t bit = uint8_t(1u << (node % 8));
+    if (seen[node / 8] & bit) return false;
+    seen[node / 8] |= bit;
+    return true;
+}
+void defaults(AxisSettingsTable& table) {
+    for (auto& row : table.extra) row = RuntimeNodeEntry();
     for (unsigned i = 0; i < AXIS_SETTINGS_CAPACITY; ++i) {
         AxisSettings& a = table.axes[i];
+        a = AxisSettings();
+        if (i >= RuntimeNodeTable::CAPACITY) continue;
         std::memcpy(a.name, "axis1", 6);
         a.name[4] = char('1' + i);
         a.nodeId = uint8_t(i + 1);
@@ -167,21 +205,52 @@ AxisSettingsTable defaultAxisSettings() noexcept {
         a.tpdo[0].words[1] = 0x60610008;
         a.tpdo[0].words[2] = 0x60640020;
     }
+}
+} // namespace
+
+AxisSettingsTable defaultAxisSettings() noexcept {
+    AxisSettingsTable table;
+    defaults(table);
     return table;
 }
+bool axisSettingsNode(const AxisSettingsTable& table, unsigned slot, RuntimeNodeEntry& out) noexcept {
+    if (slot >= RuntimeNodeTable::CAPACITY) return false;
+    out = slot < AXIS_SETTINGS_CAPACITY ? static_cast<const RuntimeNodeEntry&>(table.axes[slot]) :
+        table.extra[slot - AXIS_SETTINGS_CAPACITY];
+    out.generation = 0;
+    return true;
+}
+bool setAxisSettingsNode(AxisSettingsTable& table, unsigned slot, const RuntimeNodeEntry& row) noexcept {
+    if (slot >= RuntimeNodeTable::CAPACITY || !validNode(row)) return false;
+    RuntimeNodeEntry next = row.nodeId ? row : RuntimeNodeEntry();
+    next.generation = 0;
+    if (slot >= AXIS_SETTINGS_CAPACITY) {
+        table.extra[slot - AXIS_SETTINGS_CAPACITY] = next;
+        return true;
+    }
+    AxisSettings& a = table.axes[slot];
+    const auto& id = a.expectedIdentity;
+    const auto& changed = next.expectedIdentity;
+    if (!next.nodeId || a.nodeId != next.nodeId || id.deviceType != changed.deviceType ||
+        id.vendorId != changed.vendorId || id.productCode != changed.productCode || id.modelCode != changed.modelCode) {
+        a = AxisSettings();
+        if (next.nodeId) {
+            std::memcpy(a.name, "axis1", 6);
+            a.name[4] = char('1' + slot);
+        }
+    }
+    static_cast<RuntimeNodeEntry&>(a) = next;
+    return true;
+}
 bool validAxisSettings(const AxisSettingsTable& table) noexcept {
+    uint8_t seen[16] = {};
     for (unsigned i = 0; i < AXIS_SETTINGS_CAPACITY; ++i) {
         const AxisSettings& a = table.axes[i];
-        if (!validName(a.name) || !a.nodeId || a.nodeId > 127 ||
-            a.profile != M::DriveProfile::LICHUAN_C || !M::validateUnitConfig(a.units) ||
-            a.minimumSteps > a.maximumSteps || !a.maximumRpm ||
-            !a.expectedIdentity.deviceType || !a.expectedIdentity.vendorId ||
-            (a.expectRpdoMask & 0xf0) || (a.expectTpdoMask & 0xf0))
+        if (!validRecipe(a) || !uniqueNode(seen, a.nodeId) || (i >= RuntimeNodeTable::CAPACITY && a.nodeId))
             return false;
-        for (unsigned j = 0; j < i; ++j)
-            if (a.nodeId == table.axes[j].nodeId || !std::strcmp(a.name, table.axes[j].name))
-                return false;
+        if (i && a.nodeId && table.axes[0].nodeId && !std::strcmp(a.name, table.axes[0].name)) return false;
     }
+    for (const auto& n : table.extra) if (!validNode(n) || !uniqueNode(seen, n.nodeId)) return false;
     return true;
 }
 bool encodeAxisSettings(const AxisSettingsTable& table, uint32_t generation,
@@ -195,31 +264,70 @@ bool encodeAxisSettings(const AxisSettingsTable& table, uint32_t generation,
     c.field(generation);
     c.field(PAYLOAD_SIZE);
     for (const AxisSettings& a : table.axes) transferAxis(c, a);
+    for (const AxisSettings& a : table.axes) transferPolicy(c, a);
+    for (const auto& row : table.extra) transferNode(c, row);
     // The fixed schema includes a zero reserved tail; the CRC covers every preceding byte.
     Writer crc(bytes + CRC_AT);
     crc.field(checksum(bytes));
     return true;
 }
+namespace {
+// The first pass validates the entire record with one rich row's scratch. Only a second,
+// infallible pass publishes fields. Storage on the worker stack is independent of capacity.
+bool readPayload(const uint8_t* payload, bool legacy, unsigned extras, AxisSettingsTable* output) {
+    Reader recipe(payload), policy(payload + LEGACY_PAYLOAD), nodes(payload + BASE_PAYLOAD);
+    uint8_t seen[16] = {};
+    char firstName[16] = {};
+    for (unsigned lane = 0; lane < AXIS_SETTINGS_CAPACITY; ++lane) {
+        AxisSettings row;
+        transferAxis(recipe, row);
+        if (!legacy) transferPolicy(policy, row);
+        if (!recipe.valid || !policy.valid || !validRecipe(row) || (legacy && !row.nodeId) ||
+            (row.nodeId && lane >= RuntimeNodeTable::CAPACITY) || !uniqueNode(seen, row.nodeId))
+            return false;
+        if (row.nodeId) {
+            if (!lane) std::memcpy(firstName, row.name, sizeof firstName);
+            else if (!std::strcmp(firstName, row.name)) return false;
+        }
+        if (output) output->axes[lane] = row;
+    }
+    for (unsigned i = 0; i < EXTRA_NODE_SETTINGS; ++i) {
+        RuntimeNodeEntry row;
+        if (i < extras) transferNode(nodes, row);
+        if (!nodes.valid || !validNode(row) || !uniqueNode(seen, row.nodeId)) return false;
+        if (output) output->extra[i] = row;
+    }
+    return true;
+}
+bool overlaps(const void* a, size_t aSize, const void* b, size_t bSize) {
+    const uintptr_t x = reinterpret_cast<uintptr_t>(a), y = reinterpret_cast<uintptr_t>(b);
+    return x <= y ? y - x < aSize : x - y < bSize;
+}
+}
 AxisSettingsRecordStatus decodeAxisSettings(const uint8_t* bytes, size_t size,
                                             AxisSettingsTable& table, uint32_t& generation) noexcept {
     using Result = AxisSettingsRecordStatus;
-    if (!bytes || size != AXIS_SETTINGS_RECORD_SIZE) return Result::INVALID_SIZE;
+    if (!bytes || size < LEGACY_SIZE || size > AXIS_SETTINGS_RECORD_SIZE || (size - LEGACY_SIZE) % 36)
+        return Result::INVALID_SIZE;
     if (uniform(bytes, size, 0) || uniform(bytes, size, 0xff)) return Result::MISSING;
     Reader c(bytes);
     if (c.word(4) != MAGIC) return Result::INVALID_MAGIC;
-    if (c.word(2) != AXIS_SETTINGS_RECORD_VERSION || c.word(2) != AXIS_SETTINGS_SCHEMA_VERSION)
-        return Result::INVALID_VERSION;
+    if (c.word(2) != AXIS_SETTINGS_RECORD_VERSION) return Result::INVALID_VERSION;
+    const unsigned schema = c.word(2);
+    if (schema != 1 && schema != AXIS_SETTINGS_SCHEMA_VERSION) return Result::INVALID_VERSION;
+    if (schema == 1 && size != LEGACY_SIZE) return Result::INVALID_SIZE;
     const uint32_t serial = c.word(4), payload = c.word(4);
-    Reader crc(bytes + CRC_AT);
-    if (crc.word(4) != checksum(bytes)) return Result::INVALID_CHECKSUM;
-    if (!serial || payload != PAYLOAD_SIZE || !uniform(bytes + HEADER_SIZE + PAYLOAD_SIZE,
-                                                         CRC_AT - HEADER_SIZE - PAYLOAD_SIZE, 0))
+    const size_t crcAt = size - 4;
+    Reader crc(bytes + crcAt);
+    if (crc.word(4) != checksum(bytes, crcAt)) return Result::INVALID_CHECKSUM;
+    const unsigned extras = unsigned((size - LEGACY_SIZE) / 36);
+    const uint32_t expected = schema == 1 ? LEGACY_PAYLOAD : BASE_PAYLOAD + 36 * extras;
+    if (!serial || payload != expected || !uniform(bytes + HEADER_SIZE + expected, crcAt - HEADER_SIZE - expected, 0) ||
+        overlaps(bytes, size, &table, sizeof table) || overlaps(bytes, size, &generation, sizeof generation) ||
+        overlaps(&generation, sizeof generation, &table, sizeof table) ||
+        !readPayload(bytes + HEADER_SIZE, schema == 1, extras, nullptr))
         return Result::INVALID_TABLE;
-    AxisSettingsTable candidate;
-    for (AxisSettings& a : candidate.axes) transferAxis(c, a);
-    if (!c.valid || c.cursor != bytes + HEADER_SIZE + PAYLOAD_SIZE || !validAxisSettings(candidate))
-        return Result::INVALID_TABLE;
-    table = candidate;
+    readPayload(bytes + HEADER_SIZE, schema == 1, extras, &table);
     generation = serial;
     return Result::OK;
 }
@@ -275,7 +383,7 @@ AxisSettingsLoadReport AxisSettingsStore::scan() noexcept {
             report.generation = 0;
         }
     }
-    if (report.selectedSlot < 0) selected_ = defaultAxisSettings();
+    if (report.selectedSlot < 0) defaults(selected_);
     return report;
 }
 AxisSettingsLoadReport AxisSettingsStore::load(AxisSettingsTable& output) noexcept {

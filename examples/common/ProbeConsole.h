@@ -18,6 +18,30 @@
 #include "StartupChecks.h"
 
 namespace MotorControlCANExample {
+/** Actual per-slot placement in bytes. A contained member can also appear in its parent's size. */
+struct NodeMemory {
+    size_t session = 0; ///< Placed native session.
+    size_t motion = 0; ///< Placed motion helper.
+    size_t axis = 0; ///< Board-specific axis attachment.
+    size_t records = 0; ///< Placed operator arming records.
+    size_t evidence = 0; ///< Placed bench archive or commissioning workspace.
+};
+/** ESP heap capability views overlap. Stack sizes and minimum free quantities are in bytes. */
+struct MemorySample {
+    /** ESP-IDF allocation capability measurements, in bytes. */
+    struct Heap {
+        size_t total = 0; ///< Total allocatable heap.
+        size_t free = 0; ///< Current unallocated bytes.
+        size_t low = 0; ///< Minimum free over the measurement lifetime.
+        size_t largest = 0; ///< Largest contiguous allocatable block.
+    };
+    Heap internal; ///< Internal-memory capability.
+    Heap byteAccessible; ///< Byte-accessible capability.
+    size_t canTaskStack = 0; ///< Configured application task stack.
+    size_t canTaskMinimumFree = 0; ///< Measured minimum free stack.
+
+};
+class RuntimeNodeTable;
 class ApplicationIo;
 class HardwareWatchdog;
 /** Effect classification used by this inventory and later device routes. */
@@ -225,6 +249,14 @@ class ProbeConsole {
      * @param motion Stationary same application/owner attachment; outlives this console.
      * @return False unchanged for duplicate logical axis ID, another graph or full storage. */
     bool attachMotion(ProbeMotion& motion) noexcept;
+    /** Select one stationary axis's commissioning and input-assignment helpers. Their shared
+     * retained console work pins the previous pair until explicit release. Motion remains per axis.
+     * @param commissioning Selected commissioning helper, null to detach. @param io Its same-owner
+     * input helper, null to detach. @return True only if both are selected together. */
+    bool selectAxisServices(ProbeCommissioning* commissioning, DriveIo* io) noexcept;
+    /** @param io Previously registered helper. @return True if the pair can be retired or another
+     * axis currently provides these services. Refuses an occupied pair without losing ownership. */
+    bool forgetAxisServices(DriveIo& io) noexcept;
     /** Application lookup for drives available before the console's motion attachment is armed. */
     using FaultHoldLookup = EnableFaultHold* (*)(void*, uint32_t);
     /** @param context Stationary application owning the axis holds.
@@ -352,6 +384,14 @@ class ProbeConsole {
     bool startupMotionAllowed(const MotorControlCAN::Binding& binding) const noexcept;
     /** @param binding Current exact application lane. @return Frozen selected table entry, or null. */
     const AxisSettings* startupAxisSettings(const MotorControlCAN::Binding& binding) const noexcept;
+    /** Bind the stationary runtime inventory. @param table Owner-serialized table, borrowed for this console's lifetime. */
+    void attachNodeTable(RuntimeNodeTable& table) noexcept;
+    /** @param read Optional nonblocking heap/task measurement source. */
+    void setMemorySource(bool (*read)(MemorySample&)) noexcept { readMemory_ = read; }
+    /** @param context Borrowed board placement state. @param read Nonblocking per-slot measurement callback. */
+    void setNodeMemorySource(void* context, bool (*read)(void*, unsigned, NodeMemory&)) noexcept {
+        memoryContext_ = context; readNodeMemory_ = read;
+    }
     /** @return True while the startup application owns the shared read workspace. */
     bool startupBusy() const noexcept { return startupEngaged_ && startup_->busy(); }
     /** Withdraw the selected attachment, or the sole attachment when none is selected.
@@ -392,6 +432,11 @@ class ProbeConsole {
     /** @return True while capturing or retaining copied diagnostics for output.
      * Other diagnostic consumers must wait; no I/O or mutation. */
     bool tracing() const noexcept { return debug_ != 0 || traceCount_ != 0; }
+    /** Copy one owner diagnostic from an application collector. Disabled tracing ignores it.
+     * A full diagnostic queue counts the discarded record. @param copy Diagnostic observed by the owner. */
+    void observeDiagnostic(const MotorControlCANOwner::Diagnostic& copy) noexcept;
+    /** @param ready Downstream transport can accept a diagnostic before this service turn. Capture continues while output waits. */
+    void setDiagnosticOutputReady(bool ready) noexcept { diagnosticOutputReady_ = ready; }
 
   private:
     struct Record {
@@ -424,6 +469,15 @@ class ProbeConsole {
         char terminalRecord[RECORD_CAPACITY] = {};
     } operations_[TOTAL_OPERATION_CAPACITY];
     class CanRuntimeMotion* runtime_ = nullptr;
+    bool (*readMemory_)(MemorySample&) = nullptr;
+    void* memoryContext_ = nullptr;
+    bool (*readNodeMemory_)(void*, unsigned, NodeMemory&) = nullptr;
+    void dispatchMemory(const ConsoleLine&) noexcept;
+    RuntimeNodeTable* nodes_ = nullptr;
+    CanIdentity executingLine_;
+    void dispatchNodes(const ConsoleLine&, uint64_t) noexcept;
+    bool beginNodeEdit(unsigned slot) noexcept;
+    void finishNodeEdit(unsigned slot) noexcept;
     bool dispatchError_ = false;
     uint64_t queuedUs_ = 0; // Time already spent waiting by the current runtime command.
     uint64_t queuedDeadlineUs_ = 0; // Original cutoff of the command being dispatched.
@@ -506,6 +560,7 @@ class ProbeConsole {
     uint8_t traceHead_ = 0;
     uint16_t traceCount_ = 0;
     uint32_t traceDropped_ = 0;
+    bool diagnosticOutputReady_ = true;
     ProbeApp& app_;
     CanBusOwner& owner_;
     ProbePlatform& platform_;

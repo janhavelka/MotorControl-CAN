@@ -87,7 +87,7 @@ class CanRuntimeMotion {
         // An estimated move depends on the host intent for this channel (one-based).
         // UINT8_MAX latches a settings change while the original text is queued.
         uint8_t estimatedChannel = 0;
-        uint8_t affectedMask = 0, checkedMask = 0, uncertainMask = 0;
+        CanAxisMask affectedMask = 0, checkedMask = 0, uncertainMask = 0;
         const char* name = "input";
     };
     struct Active {

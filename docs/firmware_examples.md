@@ -34,7 +34,7 @@ The shared probe and S2 bench use the bus package for `CanBusOwner` and the TWAI
 driver. The examples compile their board, console and fixture code from the
 checkout. Firmware verification compares the compiled package sources against the
 [reviewed inventory](../examples/common/firmware_sources.json) byte for byte. S3
-uses USB Serial/JTAG; S2 uses exclusive UART0 on GPIO43 TX/GPIO44 RX at 115200
+uses USB Serial/JTAG; S2 uses exclusive UART0 on GPIO43 TX/GPIO44 RX at the shared application baud,
 8N1, with the SDK console disabled. The installed core remains SDK-free C++11.
 By default the shared entry points admit no startup work. An explicit `startup start` or the optional boot recipe opens CAN and performs finite reads. The separate S2 bench image adds
 fixed evidence controls and its own `RawEvidence` collector, plus `BenchConsole`
@@ -685,3 +685,9 @@ The S2 bench exposes the same commands after `c` and `o`; the startup storage is
 on demand to preserve the legacy fixture's constrained internal RAM. Once checked
 startup is selected, raw bench commands that could bypass its gate are refused; use
 the shared console. A failed placement reports unavailable startup storage.
+
+## Runtime inventory and memory
+
+The applications share the fixed-capacity `RuntimeNodeTable` and the `nodes` commands. Inspect capacity with `nodes` and enumerate slots from zero with `nodes slot SLOT`. Use `nodes add 42 monitor-only` for a passive declaration, then `nodes remove 42` when its slot is idle. Both operations are local. `memory` reports internal and 8-bit-capable heap total, free, minimum free and largest allocatable block, plus configured and minimum-free bytes for the application's CanTask. Heap capabilities overlap. `memory node SLOT` reports the compiled per-node costs and the storage actually placed for that slot.
+
+The S2 uses UART0 between the MCU and host bridge. Set `MOTORCONTROLCAN_CONSOLE_BAUD` for the firmware and pass the same `--baud` to the host. The S3 uses its USB Serial/JTAG interface. The CAN controller bitrate has its own setting.

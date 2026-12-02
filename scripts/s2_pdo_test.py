@@ -75,7 +75,7 @@ class Backend:
     def comports(self):
         return self.ports
 
-    def open(self, device):
+    def open(self, device, baud):
         return self.board
 
 
@@ -139,6 +139,7 @@ def plan(*steps):
 
 class Args:
     def __init__(self, plan_path, output, dry_run=False):
+        self.baud = 921600
         self.plan, self.output, self.dry_run = str(plan_path), str(output), dry_run
         self.port, self.serial, self.tail_s = "COM15", "94A990398B40", 0.05
 
@@ -432,7 +433,7 @@ class RunTest(unittest.TestCase):
             def comports(self):
                 raise AssertionError("enumerated")
 
-            def open(self, device):
+            def open(self, device, baud):
                 raise AssertionError("opened")
         root = Path(tempfile.mkdtemp())
         path = root / "plan.json"
@@ -1070,17 +1071,21 @@ class FirmwareTextTest(unittest.TestCase):
     def test_pong_fits_its_buffers(self):
         text = (REPOSITORY / "examples/s2_bench/main/main.cpp").read_text(encoding="utf-8")
         body = self.literal(re.search(r'"PONG (.*?)\\n"\s*,', text, re.S).group(1))
-        retained = int(re.search(r"char retainedResponse\[(\d+)\];", text).group(1))
+        platform = (REPOSITORY / "examples/common/ProbePlatform.h").read_text(encoding="utf-8")
+        self.assertIn("char retainedResponse[E::ProbePlatform::OUTPUT_CAPACITY]", text)
+        retained = int(re.search(r"OUTPUT_CAPACITY = (\d+)", platform).group(1))
         self.assertIn("char output[sizeof retainedResponse]", text)
         output = retained
         # Booleans print one digit; motion is an unsigned count; idf_ver is esp_app_desc_t's 32-byte text.
-        widths = {"base": 40, "elf": 64, "sdk": 31, "t": 20, "motion": 10, "response1Us": 10, "response2Us": 10}
+        controlled, records = re.search(r"char controlled\[(\d+)\], records\[(\d+)\]", text).groups()
+        widths = {"base": 40, "elf": 64, "sdk": 31, "t": 20, "motion": 10, "response1Us": 10, "response2Us": 10,
+                  "controlled": int(controlled) - 1, "records": int(records) - 1, "baud": 7}
         widest = "PONG " + body
         for name, spec in re.findall(r"(\w+)=%(l{0,2}[us])", body):
             widest = widest.replace("%s=%%%s" % (name, spec), "%s=%s" % (name, "9" * widths.get(name, 1)), 1)
         self.assertNotIn("%", widest)
         self.assertIn("pdo=8", widest)
-        self.assertIn("routes=19", widest)
+        self.assertIn("routes=20", widest)
         self.assertIn("capture=9", widest)
         self.assertLess(len(widest) + 1, output)
         self.assertLess(len(widest) + 1, retained)  # line() keeps only a response shorter than the buffer.
@@ -1217,10 +1222,12 @@ class FirmwareTextTest(unittest.TestCase):
         single = main[soak_start:]
         # The T line's gate is BenchConsole.h's trialLineRefusal over main.cpp's holds (route protocol 16), whose
         # records field carries the D, K and H records.
-        self.assertIn("E::trialLineRefusal(holds)", trial)
+        self.assertIn("E::BenchHolds scope = holds;", trial)
+        self.assertNotIn("scope.records =", trial)
+        self.assertIn("E::trialLineRefusal(scope)", trial)
         self.assertIn("holds.records = record || rawRecord || pdoRecord || commissionHeld;", main)
         route = main[main.index("const char* startRoute("):main.index("bool dumpTrial(")]
-        self.assertLess(route.index("inputReviewAllows(plan)"), route.index("ensureRoute("))
+        self.assertLess(route.index("inputReviewAllows(plan)"), route.index("ensure(plan.node)"))
         console = (REPOSITORY / "examples/s2_bench/BenchConsole.cpp").read_text(encoding="utf-8")
         gate = console[console.index("const char* trialLineRefusal("):console.index("const char* dumpRefusal(")]
         self.assertIn("h.records", gate)

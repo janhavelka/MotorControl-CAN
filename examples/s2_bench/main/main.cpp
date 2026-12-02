@@ -4,6 +4,7 @@
 #include "BenchHeap.h"
 #include "BenchRoute.h"
 #include "CommunicationBench.h"
+#include "ConsoleBaud.h"
 #include "DiscoveryBench.h"
 #include "EspProbeMain.h"
 #include "EspCanRuntime.h"
@@ -65,10 +66,11 @@ void formatLine(char* output, size_t capacity, const char* pattern, ...) {
 // waits for serial output. A one-shot response that does not fit waits here, and no
 // further command is taken until it has gone, so a response is not silently lost.
 // Includes both bindings' maximum-width decimal timeout fields in PONG.
-DRAM_ATTR char retainedResponse[384];
+DRAM_ATTR char retainedResponse[E::ProbePlatform::OUTPUT_CAPACITY];
 // Prompt 55's unplug check window (`U`), host policy: the user's 10 s unplug fits it with room to replug.
 const uint32_t UNPLUG_WATCH_SECONDS = 120;
 size_t retainedSize = 0;
+uint32_t benchDiscards = 0;
 uint32_t bindingTimeout(E::FirmwareProbe& firmware, uint8_t slot) {
     MotorControlCAN::TimingPolicy policy;
     const C::SdoChannel* channel = firmware.services().channel(slot);
@@ -86,6 +88,8 @@ void line(E::FirmwareProbe& firmware, const char* text) {
     if (!retainedSize && size < sizeof retainedResponse) {
         std::memcpy(retainedResponse, text, size);
         retainedSize = size;
+    } else if (benchDiscards != UINT32_MAX) {
+        ++benchDiscards;
     }
 }
 void flushResponse(E::FirmwareProbe& firmware) {
@@ -107,42 +111,15 @@ bool driveSilent(void*, int gpio, bool high) {
                             : E::TransceiverState::NORMAL_REQUESTED;
     return accepted;
 }
-L::ReadTarget target(unsigned node) {
-    L::ReadTarget result;
-    result.channel.binding.logicalAxisId = node;
-    result.channel.binding.endpoint.profile = 1;
-    result.channel.binding.endpoint.address = node;
-    result.channel.binding.bindingGeneration = 1;
-    result.channel.binding.configurationGeneration = 1;
-    result.channel.clientToServerId = 0x600 + node;
-    result.channel.serverToClientId = 0x580 + node;
-    result.nodeGeneration = 1;
-    return result;
+// Legacy raw/commissioning recipes carry measured physical fixture slot assumptions.
+bool ensureRoute(E::FirmwareProbe& firmware, unsigned node, bool& configured, uint64_t now) {
+    const unsigned slot = unsigned(firmware.nodes().slotFor(node));
+    configured = node && slot == node - 1 && firmware.nodes().controlled(slot) && firmware.nodes().ensure(slot, now);
+    return configured;
 }
-bool ensureRoute(C::SdoClient& services, unsigned node, bool& configured, uint64_t now) {
-    if (configured)
-        return true;
-    // Explicit bench premise: exclusive, initially unused server session.
-    // This is NOT service confirmation. An accepted upload (DEC-1) can confirm
-    // the route when it succeeds. Any other upload needs an exact finite
-    // experiment grant before ordinary owner admission.
-    const L::ReadTarget selected = target(node);
-    if (!services.configure(node - 1, selected.channel, false, true))
-        return false;
-    C::NetworkRoute route;
-    route.binding = selected.channel.binding;
-    route.generation = 1;
-    route.heartbeatId = 0x700 + node;
-    route.emcyId = 0x80 + node;
-    if (!services.configureNetwork(node - 1, route, C::NetworkObserver(), now))
-        return false;
-    configured = true;
-    return true;
-}
-// Every fixture node's route, in node order, as each command configures its node on first use.
-bool ensureFixtureRoutes(C::SdoClient& services, bool (&configured)[E::BENCH_NODES], uint64_t now) {
+bool ensureFixtureRoutes(E::FirmwareProbe& firmware, bool (&configured)[E::BENCH_NODES], uint64_t now) {
     for (unsigned node = 1; node <= E::BENCH_NODES; ++node)
-        if (!ensureRoute(services, node, configured[node - 1], now))
+        if (!ensureRoute(firmware, node, configured[node - 1], now))
             return false;
     return true;
 }
@@ -162,13 +139,11 @@ bool identity(E::FirmwareProbe& firmware, C::SdoClient& services, E::RawEvidence
     if (!firmware.running() || firmware.evidence().record() || (rawPlan && !raw) ||
         (raw && raw->record()))
         return false;
-    L::ReadTarget selected = target(node);
-    if (configured && services.channel(node - 1) && services.node(node - 1)) {
-        selected.channel = *services.channel(node - 1);
-        selected.nodeGeneration = services.node(node - 1)->route.generation;
-    }
-    if (!ensureRoute(services, node, configured, now))
+    if (!ensureRoute(firmware, node, configured, now))
         return false;
+    L::ReadTarget selected;
+    selected.channel = *services.channel(node - 1);
+    selected.nodeGeneration = services.node(node - 1)->route.generation;
     if (!firmware.app().select(selected))
         return false;
     E::RawEvidencePlan& plan = *new (planStorage) E::RawEvidencePlan();
@@ -449,7 +424,8 @@ bool startMap(E::FirmwareProbe& firmware, C::SdoClient& services, E::PdoExperime
               uint32_t operation, uint64_t now) {
     const auto* channel = services.channel(0);
     const auto* node = services.node(0);
-    if (!pdo || !channel || !node || now > UINT64_MAX - 8000000)
+    if (firmware.nodes().slotFor(1) != 0 || !firmware.nodes().controlled(0) ||
+        !pdo || !channel || !node || now > UINT64_MAX - 8000000)
         return false;
     E::PdoExperimentPlan& plan = *new (planStorage) E::PdoExperimentPlan();
     auto& r = plan.review;
@@ -504,7 +480,7 @@ bool startConfig(E::FirmwareProbe& firmware, C::SdoClient& services, E::PdoExper
     if (!pdo || !firmware.running() || now > UINT64_MAX - 8000000 ||
         (transmissionType ? (eventTimer != 1 && eventTimer != 255)
                           : (eventTimer != 0 && eventTimer != 100)) ||
-        !ensureRoute(services, node, configured, now))
+        !ensureRoute(firmware, node, configured, now))
         return false;
     const auto* channel = services.channel(slot);
     const auto* state = services.node(slot);
@@ -639,13 +615,13 @@ const char* startSoak(E::FirmwareProbe& firmware, C::SdoClient& services, E::Soa
     E::SoakPlan plan;
     if (!E::parseSoakCommand(text, size, plan))
         return "parse";
-    if (!ensureFixtureRoutes(services, configured, now))
+    if (!ensureFixtureRoutes(firmware, configured, now))
         return "route";
     // Prompt 55's absent node 3 (nodes bit 2) on the image's third SDO channel, configured on the first plan
     // that names it and only then, like the fixture routes: no drive answers it on this fixture.
     static bool absentConfigured = false;
     if ((plan.nodes & 4) && unsigned(C::SdoClient::CHANNELS) > unsigned(E::BENCH_NODES) &&
-        !ensureRoute(services, E::SOAK_ABSENT_NODE, absentConfigured, now))
+        !ensureRoute(firmware, E::SOAK_ABSENT_NODE, absentConfigured, now))
         return "route";
     soak = soakStorage(firmware, services, tap, driver);
     if (!soak)
@@ -683,7 +659,7 @@ E::PdoWatch* watchStorage(E::FirmwareProbe& firmware, E::SoakTwaiTap& tap) {
 bool admitNmt(E::FirmwareProbe& firmware, C::SdoClient& services, unsigned slot,
               C::NmtCommand command, uint32_t id, C::NmtRequestId& output, uint64_t& admittedUs) {
     const auto* node = services.node(slot);
-    if (!node)
+    if (!node || firmware.nodes().slotFor(slot + 1) != int(slot) || !firmware.nodes().controlled(slot))
         return false;
     C::NmtTransfer work;
     work.target = node->route;
@@ -725,9 +701,7 @@ const size_t ARENA_ALIGN =
            larger(alignof(E::AcquisitionRecord), alignof(E::RouteRecord)));
 // Bit order of BenchMemory::granted and HEAP reserved=: route, session 1, session 2, arena, work.
 enum { RESERVE_ROUTE, RESERVE_SESSION1, RESERVE_SESSION2, RESERVE_ARENA, RESERVE_WORK, RESERVE_COUNT };
-// One session block per fixture node, node n at RESERVE_SESSION1 + n - 1.
-static_assert(int(RESERVE_SESSION1) + int(E::BENCH_NODES) == int(RESERVE_ARENA),
-              "One reserved session block per fixture node");
+// Two large boot reservations match the measured S2 heap. Either may serve any runtime slot.
 struct BenchMemory {
     E::BenchBlock blocks[RESERVE_COUNT];
     uint32_t granted = 0;
@@ -736,12 +710,16 @@ BenchMemory benchMemory;
 void* internalAllocate(void*, size_t alignment, size_t size) {
     return heap_caps_aligned_alloc(alignment, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
 }
-void reserveBenchHeap(E::BenchArena& arena) {
+void reserveBenchHeap(E::BenchArena& arena, const E::RuntimeNodeTable& nodes) {
     E::BenchBlock* b = benchMemory.blocks;
     b[RESERVE_ROUTE].size = sizeof(E::BenchRoute);
     b[RESERVE_ROUTE].alignment = alignof(E::BenchRoute);
-    b[RESERVE_SESSION1].size = b[RESERVE_SESSION2].size = sizeof(E::AxisSession);
-    b[RESERVE_SESSION1].alignment = b[RESERVE_SESSION2].alignment = alignof(E::AxisSession);
+    unsigned reservation = RESERVE_SESSION1;
+    for (unsigned slot = 0; slot < E::BENCH_ROUTE_SLOTS && reservation <= RESERVE_SESSION2; ++slot) {
+        if (!nodes.controlled(slot)) continue;
+        b[reservation].size = sizeof(E::AxisSession);
+        b[reservation++].alignment = alignof(E::AxisSession);
+    }
     b[RESERVE_ARENA].size = ARENA_BYTES;
     b[RESERVE_ARENA].alignment = ARENA_ALIGN;
     b[RESERVE_WORK].size = sizeof(E::RouteWork);
@@ -835,16 +813,23 @@ E::BenchRoute* routeStorage(E::FirmwareProbe& firmware, C::SdoClient& services, 
     return route;
 }
 // Each node's session as placed, for that node's console motion attachment (BenchConsole.h).
-E::AxisSession* placedSessions[E::BENCH_NODES] = {};
+E::AxisSession* placedSessions[E::BENCH_ROUTE_SLOTS] = {};
+E::BenchTrialArchive archives[E::BENCH_ROUTE_SLOTS];
 bool sessionStorage(E::FirmwareProbe& firmware, E::BenchRoute& route, unsigned node) {
     if (route.attached(node))
         return true;
-    void* memory = benchBlock(RESERVE_SESSION1 + (node - 1), alignof(E::AxisSession),
-                              sizeof(E::AxisSession));
+    const unsigned slot = unsigned(firmware.nodes().slotFor(node));
+    if (slot >= E::BENCH_ROUTE_SLOTS) return false;
+    void* memory = nullptr;
+    for (unsigned i = RESERVE_SESSION1; !memory && i <= RESERVE_SESSION2; ++i) {
+        memory = benchMemory.blocks[i].memory;
+        benchMemory.blocks[i].memory = nullptr;
+    }
+    if (!memory) memory = internalAllocate(nullptr, alignof(E::AxisSession), sizeof(E::AxisSession));
     if (!memory)
         return false;
     E::AxisSession* session = new (memory) E::AxisSession(firmware.owner());
-    placedSessions[node - 1] = session;
+    placedSessions[slot] = session;
     return route.attach(node, *session);
 }
 // After the first TY on 27b439ea the allocator reported 7,680 bytes available. The next
@@ -854,7 +839,7 @@ static_assert(sizeof(E::ProbeMotion) <= 7680 && sizeof(E::BenchAxis) <= 4352 && 
 bool axisStorage(E::FirmwareProbe& firmware, E::BenchConsole& console, E::BenchRoute& route, unsigned node) {
     if (console.hasAxis(node))
         return true;
-    E::AxisSession* session = placedSessions[node - 1];
+    E::AxisSession* session = placedSessions[firmware.nodes().slotFor(node)];
     if (!session)
         return false;
     E::BenchAllocator allocator;
@@ -905,37 +890,27 @@ bool saveStorage(E::BenchRoute& route, const E::RoutePlan& plan) {
     return memory && route.attachSaveWork(*new (memory) E::SaveWork());
 }
 const char* startRoute(E::FirmwareProbe& firmware, C::SdoClient& services, E::IdfTwaiDriver& driver,
-                       E::BenchRoute*& route, E::BenchConsole* console, bool (&configured)[E::BENCH_NODES], const char* text,
-                       size_t size, uint64_t now, E::RouteRecord* recordStorage) {
-    // The host's CRC-32 of the whole line first: a corrupted digit can still parse as another plan.
-    size_t body = 0;
-    if (!E::checkRouteIntegrity(text, size, body))
-        return "crc";
-    E::RoutePlan plan;
-    if (!E::parseRouteCommand(text, body, plan))
-        return "parse";
-    if (route && !route->inputReviewAllows(plan))
-        return "input-review";
-    if (!ensureRoute(services, plan.node, configured[plan.node - 1], now))
-        return "route";
-    // A paired arming acquires on both nodes: the other node's route first, as an observer's.
-    const bool pair = E::isArmingPair(plan.kind);
-    if (pair && !ensureRoute(services, 3 - plan.node, configured[2 - plan.node], now))
-        return "route";
-    // An observed move reads the other node on its own route and session too.
-    const unsigned observer = plan.kind == E::RouteKind::MOVE ? plan.observer : 0;
-    if (observer && !ensureRoute(services, observer, configured[observer - 1], now))
-        return "route";
+                       E::BenchRoute*& route, E::BenchConsole* console, const E::RoutePlan& plan,
+                       uint64_t now, E::RouteRecord* recordStorage) {
+    if (route && !route->inputReviewAllows(plan)) return "input-review";
+    const auto ensure = [&](unsigned node) {
+        const unsigned slot = unsigned(firmware.nodes().slotFor(node));
+        return firmware.nodes().controlled(slot) && firmware.nodes().ensure(slot, now);
+    };
+    if (!ensure(plan.node)) return "route";
     route = routeStorage(firmware, services, driver);
-    // Both nodes' sessions on the first route, from their reservations: a later two-node route or
-    // observed move never depends on what else the heap has given away meanwhile.
-    static_assert(E::BENCH_NODES == 2, "3 - node is the other node of the two-node fixture");
-    if (route && !route->attached(3 - plan.node))
-        sessionStorage(firmware, *route, 3 - plan.node);
+    if (!route) return "memory";
+    const bool pair = E::isArmingPair(plan.kind);
+    const unsigned partner = pair ? route->pairNode(plan.node) : 0;
+    const unsigned observer = plan.kind == E::RouteKind::MOVE ? plan.observer : 0;
+    if (pair && (!partner || !ensure(partner))) return "pair";
+    if (observer && !ensure(observer)) return "observer";
+    if (console && (console->axisHeld(plan.node) || (partner && console->axisHeld(partner)) ||
+                    (observer && console->axisHeld(observer)))) return "console";
     if (!route || !route->bindRecordStorage(recordStorage) || !recordStorage ||
         !sessionStorage(firmware, *route, plan.node) ||
         (observer && !sessionStorage(firmware, *route, observer)) ||
-        (pair && !sessionStorage(firmware, *route, 3 - plan.node)) || !workStorage(*route, plan) ||
+        (pair && !sessionStorage(firmware, *route, partner)) || !workStorage(*route, plan) ||
         !saveStorage(*route, plan))
         return "memory";
     // An arming hands its reads to the shared console (BenchConsole.h): it needs the console (`o`) and
@@ -946,12 +921,12 @@ const char* startRoute(E::FirmwareProbe& firmware, C::SdoClient& services, E::Id
     if (console)
         console->attachRoute(*route);
     if (arming && (!axisStorage(firmware, *console, *route, plan.node) ||
-                   (pair && !axisStorage(firmware, *console, *route, 3 - plan.node))))
+                   (pair && !axisStorage(firmware, *console, *route, partner))))
         return "memory";
     return route->begin(plan, now);
 }
 // One record line per turn, only when it fits the output queue whole.
-bool dumpTrial(E::FirmwareProbe& firmware, const E::BenchRoute& route, unsigned& cursor) {
+template<class Record> bool dumpTrial(E::FirmwareProbe& firmware, const Record& route, unsigned& cursor) {
     char out[256];
     bool lastLine = false;
     if (!route.formatLine(cursor, out, sizeof out, &lastLine))
@@ -1012,6 +987,22 @@ bool dumpCapture(E::FirmwareProbe& firmware, const E::SilentCapture& capture, un
 // does not execute the startup recipe until an explicit console request.
 E::EspApplicationStore applicationStore;
 E::ApplicationEventLog applicationEvents;
+// These A/B decoder buffers live only during boot, before reservations fragment internal memory.
+bool loadBootNodes(E::FirmwareProbe& firmware) {
+    struct Settings {
+        E::AxisSettingsStore store;
+        E::AxisSettingsTable table;
+        Settings() : store(applicationStore.settings()) {}
+    };
+    void* memory = internalAllocate(nullptr, alignof(Settings), sizeof(Settings));
+    if (!memory) return false;
+    auto* settings = new (memory) Settings;
+    settings->store.load(settings->table);
+    const bool ready = firmware.nodes().loadStartup(settings->table, uint64_t(esp_timer_get_time()));
+    settings->~Settings();
+    heap_caps_free(memory);
+    return ready;
+}
 struct BenchStartup {
     E::AxisSettingsStore store;
     E::AxisSettingsTable table;
@@ -1055,6 +1046,18 @@ E::BenchConsole* consoleStorage(E::FirmwareProbe& firmware, C::SdoClient& servic
     }
     console = new (memory) E::BenchConsole(firmware, services, storage);
     console->attachRuntimeMotion(E::espCanAttach(console->console(), firmware));
+    console->console().setMemorySource(E::espReadMemory);
+    console->console().setNodeMemorySource(console, [](void* context, unsigned slot, E::NodeMemory& out) {
+        if (slot >= E::BENCH_ROUTE_SLOTS) return false;
+        const auto& bench = *static_cast<E::BenchConsole*>(context);
+        const bool axis = bench.hasAxis(bench.nodeAt(slot));
+        out.session = placedSessions[slot] ? sizeof(E::AxisSession) : 0;
+        out.motion = axis ? sizeof(E::ProbeMotion) : 0;
+        out.axis = axis ? sizeof(E::BenchAxis) : 0;
+        out.records = axis ? sizeof(E::AxisRecords) : 0;
+        out.evidence = archives[slot].bytes;
+        return true;
+    });
     if (route)
         console->attachRoute(*route);
     // Prompt 58: record lines in NVS, on `record save` and `record restore` only; attaching touches no
@@ -1181,11 +1184,12 @@ void ownerTask(void*) {
     unsigned linkNext = E::LINK_LINES;
     // Mutually exclusive large records share one reserved block (the heap plan above).
     static E::BenchArena arena;
-    reserveBenchHeap(arena);
     // TJA1051 S=1 requests silence. espSilentPin latches the level before enabling the output.
     const bool silentReady = driveSilent(nullptr, SILENT_GPIO, true);
     E::EspApplicationStore::recordReset(applicationEvents, uint64_t(esp_timer_get_time()));
     applicationStore.initialize();
+    const bool bootNodesReady = loadBootNodes(firmware);
+    reserveBenchHeap(arena, firmware.nodes());
     if (!console.begin()) {
         for (;;) {
             const uint64_t now = uint64_t(esp_timer_get_time());
@@ -1194,7 +1198,9 @@ void ownerTask(void*) {
             vTaskDelay(1);
         }
     }
-    line(firmware, "S2_BENCH ready; UART115200; CAN disabled; p=ping c=start s=stats 3/4=raw "
+    #define BENCH_STRINGIFY_I(value) #value
+#define BENCH_STRINGIFY(value) BENCH_STRINGIFY_I(value)
+    line(firmware, "S2_BENCH ready; UART" BENCH_STRINGIFY(MOTORCONTROLCAN_CONSOLE_BAUD) "; CAN disabled; p=ping c=start s=stats 3/4=raw "
                    "v/b=motion-reads S=soak X=soak-stop T=trial A=trial-abort\n");
     char resetText[96];
     formatLine(resetText, sizeof resetText, "MCU reset reason=%s raw=%lu\n", E::mcuResetReasonName(applicationEvents.resetReason()),
@@ -1237,7 +1243,7 @@ void ownerTask(void*) {
     // The trial request is the other multi-byte command: `T` then text up to a line end. It is
     // drained whole each turn, because it can be longer than the platform's 64-byte input ring; a
     // move line is the longest, within E::ROUTE_LINE with its integrity field. A longer one is
-    // refused whole, never cut. `routes=19` in PONG names this line protocol: the CRC-32 field (3), the
+    // refused whole, never cut. `routes=20` in PONG names this line protocol: the CRC-32 field (3), the
     // rearm's predecessor, the move's relative base and the Q, W and L routes (4), then the D and J
     // settings routes and the move's observer node (5), then the N, V and O routes of prompts 35 and
     // 36 (6), then the V line without the host's start and stop flags, run as the library's attended
@@ -1274,7 +1280,13 @@ void ownerTask(void*) {
     // `@` belongs to it whole; consoleDiscard swallows such a line when the console has no memory, so
     // that none of its bytes is ever taken as a bench command.
     E::BenchConsole* commands = nullptr;
+    E::BenchTrialArchive* archivedDump = nullptr;
+    E::BenchAllocator archiveAllocator;
+    archiveAllocator.allocate = internalAllocate;
+    archiveAllocator.release = [](void*, void* p) { heap_caps_free(p); };
     bool consoleDiscard = false;
+    bool pendingByte = false;
+    uint8_t heldByte = 0;
     // One bounded dispatcher owns ordinary download authorization. Constructing a later
     // route cannot replace it or silently authorize another producer's work.
     struct DownloadDispatch {
@@ -1282,6 +1294,26 @@ void ownerTask(void*) {
         E::BenchRoute** route;
         E::BenchConsole** console;
     } downloads = {&arena, &route, &commands};
+    auto rowIdle = [&](unsigned slot) {
+        const auto* row = firmware.nodes().entry(slot);
+        if (!row) return true;
+        const unsigned node = row->nodeId;
+        if (archives[slot].memory || (route && !route->rowIdle(slot)) || (commands && commands->axisHeld(node)))
+            return false;
+        const auto* sample = firmware.evidence().record();
+        if (sample && sample->plan.target.channel.binding.endpoint.address == node) return false;
+        if (raw && raw->record() && raw->record()->plan.slot == slot) return false;
+        if (pdo && pdo->record() && pdo->record()->plan.slot == slot) return false;
+        if (comm && comm->record() && comm->record()->request.node == node) return false;
+        if (heartbeat && heartbeat->record() && heartbeat->record()->request.node == node) return false;
+        // These captures drain interface-wide traffic, and the fixture scan owns both specimen slots.
+        return !(soak && soak->active()) && !(capture && capture->blocking()) &&
+               (slot >= E::BENCH_NODES || (!(watch && watch->active()) && !(discovery && discovery->record()) &&
+                                           !nmtRequest.owner));
+    };
+    firmware.nodes().setEditGuard(&rowIdle, [](void* context, unsigned slot) {
+        return (*static_cast<decltype(rowIdle)*>(context))(slot);
+    });
     E::DownloadPreflight preflight;
     preflight.context = &downloads;
     preflight.check = [](void* context, MotorControlCANOwner::SequenceId sequence,
@@ -1494,10 +1526,12 @@ void ownerTask(void*) {
         if (((record && record->terminal) || (rawRecord && rawRecord->terminal) ||
              (pdoRecord && pdoRecord->terminal) || (trialRecord && trialRecord->terminal) ||
              (captureRecord && captureRecord->terminal) || commissionTerminal) &&
-            !reported && !(pairRecord && retainedSize)) {
+            !reported && !dumping && !(pairRecord && retainedSize)) {
             reported = true;
-            services.clearUploadExperiment(0);
-            services.clearUploadExperiment(1);
+            if (!trialRecord) {
+                services.clearUploadExperiment(0);
+                services.clearUploadExperiment(1);
+            }
             // A paired arming (Ta, Te): one summary line now, and the record retained for `d`. Its dump would
             // hold every console reply behind it for seconds, while both armings' age caps run (2026-11-16:
             // a single arming's dump took about 2.7 s against a 3.15 s cap). Nothing of it is discarded:
@@ -1510,7 +1544,7 @@ void ownerTask(void*) {
                            "TRIAL_PAIR id=%lu nodes=%u,%u route=%s failure=%u why=%s terminals=%u traffic=%u "
                            "lost=%u; full record retained: d dumps it, r only after that\n",
                            static_cast<unsigned long>(trialRecord->plan.trial), unsigned(trialRecord->plan.node),
-                           unsigned(3 - trialRecord->plan.node), E::routeName(trialRecord->plan.kind),
+                           unsigned(trialRecord->pairedNode), E::routeName(trialRecord->plan.kind),
                            unsigned(trialRecord->failure), trialRecord->why, unsigned(trialRecord->terminalCount),
                            unsigned(trialRecord->trafficCount), unsigned(trialRecord->evidenceLost));
                 line(firmware, summary);
@@ -1519,17 +1553,6 @@ void ownerTask(void*) {
                 dumpCursor = 0;
             }
         }
-        if (dumping)
-            dumping = trialRecord       ? dumpTrial(firmware, *route, dumpCursor)
-                      : pdoRecord       ? dumpPdo(firmware, *pdo, dumpCursor)
-                      : rawRecord       ? dumpRaw(firmware, *raw, dumpCursor)
-                      : captureRecord   ? dumpCapture(firmware, *capture, dumpCursor)
-                      : discoveryRecord ? dumpLines(firmware, *discovery, dumpCursor)
-                      : commRecord      ? dumpLines(firmware, *comm, dumpCursor)
-                      : heartbeatRecord ? dumpLines(firmware, *heartbeat, dumpCursor)
-                                        : dump(firmware, dumpCursor);
-        else if (networkDump)
-            networkDump = dumpNetwork(firmware, services, networkCursor);
         flushResponse(firmware);
         uint8_t command = 0;
         const bool soakActive = soak && soak->active();
@@ -1578,6 +1601,22 @@ void ownerTask(void*) {
             }
         }
         // The console retains an operation, traces or scans: the bench admits no owner work of its own.
+        const auto io = firmware.platform().stats();
+        if (!retainedSize && !io.inputUsed && !io.outputUsed && (!commands || !commands->outputPending())) {
+            if (dumping)
+                dumping = archivedDump      ? dumpTrial(firmware, *archivedDump, dumpCursor)
+                          : trialRecord       ? dumpTrial(firmware, *route, dumpCursor)
+                          : pdoRecord       ? dumpPdo(firmware, *pdo, dumpCursor)
+                          : rawRecord       ? dumpRaw(firmware, *raw, dumpCursor)
+                          : captureRecord   ? dumpCapture(firmware, *capture, dumpCursor)
+                          : discoveryRecord ? dumpLines(firmware, *discovery, dumpCursor)
+                          : commRecord      ? dumpLines(firmware, *comm, dumpCursor)
+                          : heartbeatRecord ? dumpLines(firmware, *heartbeat, dumpCursor)
+                                            : dump(firmware, dumpCursor);
+            else if (networkDump)
+                networkDump = dumpNetwork(firmware, services, networkCursor);
+            if (!dumping) archivedDump = nullptr;
+        }
         const bool consoleHeld = commands && commands->holds();
         holds.console = consoleHeld;
         // An input loss: the platform's ring was full and dropped the newest bytes. As ProbeConsole does
@@ -1585,6 +1624,7 @@ void ownerTask(void*) {
         // boundary is dropped with its own refusal, and input is discarded through the next line end. A
         // console line's refusal names its @ID when that prefix arrived whole (BenchConsole::abandon).
         if (firmware.platform().nowUs(now) && firmware.platform().takeInputLoss()) {
+            pendingByte = false;
             char open = consoleDiscard ? '#'
                         : commands && commands->collecting() ? '@'
                         : trialCollecting                    ? 'T'
@@ -1623,12 +1663,17 @@ void ownerTask(void*) {
         }
         if (lineDiscard && firmware.platform().nowUs(now) && now - lineDiscardUs > 2000000)
             lineDiscard = false;
-        if (!retainedSize && !lossReport && firmware.platform().takeInput(command)) {
+        // The shared console has independent reserved result storage. Its stops can enter while
+        // a bench response is retained. A new bench command waits for its own reply reservation.
+        if (!pendingByte) pendingByte = firmware.platform().takeInput(heldByte);
+        if (pendingByte && !lossReport && (!retainedSize || heldByte == '@' || (commands && commands->collecting()))) {
+            command = heldByte;
+            pendingByte = false;
             // Typed sessions and raw collectors share each channel's retained grant history.
             // Releasing their records never makes an earlier operation identity reusable.
             for (unsigned node = 1; node <= E::BENCH_NODES; ++node)
                 E::refreshExperimentIds(services, node, acquisition, pdoGrant[node - 1]);
-            char output[sizeof retainedResponse] = {};
+            static char output[sizeof retainedResponse];
             if (lineDiscard) {
                 uint8_t byte = command;
                 do {
@@ -1666,27 +1711,79 @@ void ownerTask(void*) {
                 } while (firmware.platform().takeInput(byte));
                 if (ended) {
                     trialCollecting = false;
-                    const char* refusal = "length";
-                    if (trialLength <= sizeof trialText) {
-                        refusal = E::trialLineRefusal(holds);
+                    size_t body = 0;
+                    E::RoutePlan plan;
+                    char action = 0;
+                    unsigned node = 0;
+                    uint32_t trial = 0;
+                    const char* refusal = trialLength > sizeof trialText ? "length" :
+                        !E::checkRouteIntegrity(trialText, trialLength, body) ? "crc" : nullptr;
+                    if (!refusal && E::parseTrialControl(trialText, body, action, node, trial)) {
+                        const unsigned slot = unsigned(firmware.nodes().slotFor(node));
+                        auto* archive = slot < E::BENCH_ROUTE_SLOTS && archives[slot].memory ? &archives[slot] : nullptr;
+                        const bool live = trialRecord && trialRecord->terminal && trialRecord->plan.node == node &&
+                                          trialRecord->plan.trial == trial;
+                        const bool saved = archive && archive->rows.trial == trial;
+                        refusal = "record";
+                        if ((live || saved) && action == 'd' && !dumping) {
+                            dumping = true;
+                            archivedDump = saved ? archive : nullptr;
+                            dumpCursor = 0;
+                            if (live) pairUndumped = false;
+                            refusal = nullptr;
+                        } else if (saved && action == 'r' && archivedDump != archive) {
+                            archive->release(archiveAllocator);
+                            refusal = nullptr;
+                        } else if (live && action == 'r' && !pairUndumped && (!dumping || archivedDump) && route->release()) {
+                            refusal = nullptr;
+                        }
+                        if (!refusal)
+                            formatLine(output, sizeof output, "%s trial node=%u trial=%lu\n",
+                                       action == 'd' ? "DUMP" : "RELEASED", node, static_cast<unsigned long>(trial));
+                    } else if (!refusal && !E::parseRouteCommand(trialText, body, plan)) {
+                        refusal = "parse";
+                    } else if (!refusal) {
+                        node = plan.node;
+                        trial = plan.trial;
+                        const unsigned slot = unsigned(firmware.nodes().slotFor(node));
+                        E::BenchHolds scope = holds;
+                        scope.console = commands && (commands->scanning() || commands->axisHeld(node));
+                        scope.trial = nullptr;
+                        scope.dumping = dumping && !archivedDump && !trialRecord;
+                        refusal = commands && commands->console().startupEngaged() ? "startup-policy" :
+                                  E::trialLineRefusal(scope);
+                        if (!refusal && (!firmware.nodes().controlled(slot) || archives[slot].memory))
+                            refusal = "record";
+                        if (!refusal && E::isArmingPair(plan.kind))
+                            for (const auto& saved : archives)
+                                if (saved.memory) refusal = "record";
+                        if (!refusal && trialRecord) {
+                            const unsigned old = unsigned(firmware.nodes().slotFor(trialRecord->plan.node));
+                            if (slot == old || !trialRecord->terminal || pairUndumped || E::isArmingPair(plan.kind))
+                                refusal = "record";
+                            else if (!route->archive(archives[old], archiveAllocator)) refusal = "record-memory-or-busy";
+                            else if (dumping && !archivedDump) archivedDump = &archives[old];
+                        }
                         if (!refusal)
                             refusal = firmware.platform().nowUs(now)
-                                          ? startRoute(firmware, services, driver, route, commands, configured,
-                                                       trialText, trialLength, now, routeRecordStorage())
+                                          ? startRoute(firmware, services, driver, route, commands, plan, now, routeRecordStorage())
                                           : "state";
+                        if (!refusal) {
+                            reported = false;
+                            const E::RouteRecord& admitted = *route->record();
+                            formatLine(output, sizeof output,
+                                       "TRIAL admitted route=%s node=%u trial=%lu motion=%u case=%u; "
+                                       "finite typed route, no retry\n",
+                                       E::routeName(admitted.plan.kind), unsigned(admitted.plan.node),
+                                       static_cast<unsigned long>(admitted.plan.trial),
+                                       unsigned(admitted.motionTotal), unsigned(admitted.caseCount));
+                        }
                     }
                     if (refusal) {
-                        formatLine(output, sizeof output, "TRIAL_REFUSED reason=%s; no work\n",
-                                   refusal);
-                    } else {
-                        reported = false;
-                        const E::RouteRecord& admitted = *route->record();
-                        formatLine(output, sizeof output,
-                                   "TRIAL admitted route=%s node=%u trial=%lu motion=%u case=%u; "
-                                   "finite typed route, no retry\n",
-                                   E::routeName(admitted.plan.kind), unsigned(admitted.plan.node),
-                                   static_cast<unsigned long>(admitted.plan.trial),
-                                   unsigned(admitted.motionTotal), unsigned(admitted.caseCount));
+                        if (node)
+                            formatLine(output, sizeof output, "TRIAL_REFUSED reason=%s node=%u trial=%lu; no work\n",
+                                       refusal, node, static_cast<unsigned long>(trial));
+                        else formatLine(output, sizeof output, "TRIAL_REFUSED reason=%s; no work\n", refusal);
                     }
                     line(firmware, output);
                 }
@@ -1797,7 +1894,7 @@ void ownerTask(void*) {
                             !record && !rawRecord && !pdoRecord && acquisition != UINT32_MAX &&
                             firmware.platform().nowUs(now)) {
                             refusal = "route";
-                            if (ensureFixtureRoutes(services, configured, now)) {
+                            if (ensureFixtureRoutes(firmware, configured, now)) {
                                 discovery = prepareArena(ARENA_DISCOVERY) ? arena.acquire<E::DiscoveryBench>(
                                     ARENA_DISCOVERY, arenaIdle, firmware.app(), firmware.owner(),
                                     services) : nullptr;
@@ -1843,7 +1940,7 @@ void ownerTask(void*) {
                             pdoGrant[slot] <= UINT32_MAX - fields && firmware.platform().nowUs(now) &&
                             now <= UINT64_MAX - window) {
                             refusal = "route";
-                            if (ensureRoute(services, parsed.node, configured[slot], now)) {
+                            if (ensureRoute(firmware, parsed.node, configured[slot], now)) {
                                 refusal = "memory";
                                 if (reads && prepareArena(ARENA_COMM) && (comm = arena.acquire<E::CommunicationReads>(
                                                   ARENA_COMM, arenaIdle, firmware.owner(), services))) {
@@ -2013,7 +2110,7 @@ void ownerTask(void*) {
                     commands->take(command, now, activity);
                 else
                     consoleDiscard = true;
-            } else if (commands && commands->console().startupEngaged() && command != 'p' && command != 's' &&
+            } else if (commands && commands->console().startupEngaged() && command != 'p' && command != 's' && command != 'T' &&
                        command != 'L' && command != 'o' && command != '\r' && command != '\n') {
                 // Checked application mode uses the shared runtime only. Do not let the raw
                 // experimental bench producer bypass its startup/reboot gate.
@@ -2057,7 +2154,9 @@ void ownerTask(void*) {
                 // Prompt 55: one explicit marker read on node 1 (y) or 2 (z), for a route no owner resync
                 // step reopens (after a best-effort stop or a client abort). Single bytes with no digit,
                 // so that an older image answers UNKNOWN and never reads an identity.
-                const char* refusal = consoleHeld        ? "console"
+                const unsigned slot = command == 'y' ? 0u : 1u;
+                const char* refusal = firmware.nodes().slotFor(slot + 1) != int(slot) || !firmware.nodes().controlled(slot)
+                                          ? "route" : consoleHeld        ? "console"
                                       : captureBlock     ? "capture"
                                       : trialHeld        ? "trial"
                                       : commissionHeld   ? "record"
@@ -2090,14 +2189,14 @@ void ownerTask(void*) {
                        command != '\n') {
                 formatLine(output, sizeof output, "CAP refused reason=%s; no work\n", captureBlock);
                 line(firmware, output);
-            } else if (soakActive && command != 'p' && command != 's' && command != '\r' &&
+            } else if (soakActive && command != 'p' && command != 's' && command != 'T' && command != '\r' &&
                        command != '\n') {
                 line(firmware, "SOAK_REFUSED reason=active; no work\n");
                 // A refused T opens a line: its rest is discarded, never served byte by byte.
                 lineDiscard = command == 'T';
                 lineDiscardUs = now;
             } else if (trialHeld && command != 'p' && command != 's' && command != 'd' &&
-                       command != 'r' && command != 'A' && command != '\r' && command != '\n') {
+                       command != 'r' && command != 'A' && command != 'T' && command != '\r' && command != '\n') {
                 line(firmware, "TRIAL_REFUSED reason=active; no work\n");
                 lineDiscard = command == 'T';
                 lineDiscardUs = now;
@@ -2123,7 +2222,12 @@ void ownerTask(void*) {
                 const char* refusal = "state";
                 if (controllerReady && firmware.platform().nowUs(now)) {
                     refusal = "route";
-                    if (ensureFixtureRoutes(services, configured, now)) {
+                    bool ready = true;
+                    for (unsigned slot = 0; slot < E::BENCH_ROUTE_SLOTS; ++slot) {
+                        const auto* row = firmware.nodes().entry(slot);
+                        if (row && row->enabled && !firmware.nodes().ensure(slot, now)) ready = false;
+                    }
+                    if (ready) {
                         if (!commands)
                             commands = consoleStorage(firmware, services, route);
                         refusal = !commands                       ? "memory"
@@ -2135,7 +2239,7 @@ void ownerTask(void*) {
                     formatLine(output, sizeof output, "CONSOLE refused reason=%s; no work\n", refusal);
                 else
                     formatLine(output, sizeof output,
-                               "CONSOLE open slot0=node1 slot1=node2 bitrate=%lu; routes configured, "
+                               "CONSOLE open bitrate=%lu; routes configured, "
                                "nothing sent or selected\n",
                                static_cast<unsigned long>(BENCH_BITRATE));
                 line(firmware, output);
@@ -2226,6 +2330,25 @@ void ownerTask(void*) {
                 line(firmware, accepted
                                    ? "IDENTITY admitted; finite experimental uploads; no retry\n"
                                    : "IDENTITY refused; no work\n");
+            } else if ((command == 'd' || command == 'r') && !record && !rawRecord && !pdoRecord &&
+                       !captureRecord && !commissionHeld && !nmtRequest.owner &&
+                       [&]() { for (const auto& archive : archives) if (archive.memory) return true; return false; }()) {
+                unsigned count = trialRecord ? 1u : 0u;
+                E::BenchTrialArchive* only = nullptr;
+                for (auto& saved : archives)
+                    if (saved.memory) { only = &saved; ++count; }
+                if (count != 1)
+                    line(firmware, "TRIAL_REFUSED reason=select-record; use T!d or T!r with node and trial\n");
+                else if (dumping)
+                    line(firmware, "TRIAL_REFUSED reason=dumping; no work\n");
+                else if (command == 'd') {
+                    archivedDump = only;
+                    dumping = true;
+                    dumpCursor = 0;
+                } else {
+                    only->release(archiveAllocator);
+                    line(firmware, "TRIAL record released; sessions and uncertainty retained\n");
+                }
             } else if (command == 'd') {
                 const char* refusal = E::dumpRefusal(
                     holds, (record && record->terminal) || (rawRecord && rawRecord->terminal) ||
@@ -2303,27 +2426,51 @@ void ownerTask(void*) {
                 char hash[65] = {};
                 for (unsigned i = 0; i < 32; ++i)
                     formatLine(hash + i * 2, 3, "%02x", unsigned(app->app_elf_sha256[i]));
+                static char controlled[12], records[45];
+                bool listed = true;
+                controlled[0] = records[0] = 0;
+                bool anyTrial = trialHeld;
+                for (unsigned slot = 0; slot < E::BENCH_ROUTE_SLOTS; ++slot) {
+                    const auto* entry = firmware.nodes().entry(slot);
+                    if (!entry) continue;
+                    if (firmware.nodes().controlled(slot)) {
+                        const size_t n = std::strlen(controlled);
+                        const int count = std::snprintf(controlled+n, sizeof controlled-n, "%s%u",
+                                                        n ? "," : "", unsigned(entry->nodeId));
+                        listed = listed && count > 0 && size_t(count) < sizeof controlled - n;
+                    }
+                    const uint32_t trial = archives[slot].memory ? archives[slot].rows.trial :
+                        trialRecord && trialRecord->plan.node == entry->nodeId ? trialRecord->plan.trial : 0;
+                    if (trial) {
+                        anyTrial = true;
+                        const size_t n = std::strlen(records);
+                        const int count = std::snprintf(records+n, sizeof records-n, "%s%u:%lu", n ? "," : "",
+                                                        unsigned(entry->nodeId), static_cast<unsigned long>(trial));
+                        listed = listed && count > 0 && size_t(count) < sizeof records - n;
+                    }
+                }
                 formatLine(output, sizeof(output),
                            "PONG target=esp32s2 base=%s elf=%s sdk=%s running=%u active=%u "
-                           "silent=%u pinsReady=%u soak=%u t=%llu routes=19 trial=%u motion=%u pdo=8 "
-                           "watch=%u capture=%u response1Us=%lu response2Us=%lu\n",
+                           "silent=%u pinsReady=%u soak=%u t=%llu routes=20 trial=%u motion=%u pdo=8 "
+                           "watch=%u capture=%u response1Us=%lu response2Us=%lu controlled=%s records=%s baud=%u\n",
                            MOTORCONTROLCAN_SOURCE_REVISION, hash, app->idf_ver,
                            unsigned(firmware.running()), unsigned(controllerReady),
                            unsigned(silentLevel != E::TransceiverState::NORMAL_REQUESTED),
                            unsigned(silentReady), unsigned(soakActive),
                            static_cast<unsigned long long>(firmware.owner().lastTimeUs()),
-                           unsigned(trialHeld), unsigned(route ? route->motionAdmissions() : 0),
+                           unsigned(anyTrial), unsigned(route ? route->motionAdmissions() : 0),
                            unsigned(watch && watch->active()), unsigned(captureBlock != nullptr),
                            static_cast<unsigned long>(bindingTimeout(firmware, 0)),
-                           static_cast<unsigned long>(bindingTimeout(firmware, 1)));
-                line(firmware, output);
+                           static_cast<unsigned long>(bindingTimeout(firmware, 1)),
+                           controlled[0] ? controlled : "-", records[0] ? records : "-", MOTORCONTROLCAN_CONSOLE_BAUD);
+                line(firmware, listed ? output : "PONG_REFUSED reason=capacity; use nodes slot for inventory\n");
             } else if (command == 'M') {
                 // Heap only: no CAN traffic, no allocation, no record.
                 heapLine(output, sizeof output, arena);
                 line(firmware, output);
             } else if (command == 'c') {
                 bool ready = false;
-                if (!attempted && silentReady) {
+                if (!attempted && silentReady && bootNodesReady) {
                     attempted = true;
                     E::FirmwareConfig config;
                     config.configured = true;
@@ -2359,7 +2506,7 @@ void ownerTask(void*) {
                 formatLine(output, sizeof(output),
                            "STATS running=%u inhibited=%u rx=%lu tx=%lu dropped=%lu errors=%lu "
                            "flags=%08lx stackFree=%lu t=%llu txRej=%lu rxLost=%lu unmatched=%lu "
-                           "traceOver=%lu ownerGap=%llu conRej=%lu\n",
+                           "traceOver=%lu ownerGap=%llu conRej=%lu benchDiscard=%lu\n",
                            unsigned(firmware.running()), unsigned(diagnostics.inhibited),
                            static_cast<unsigned long>(stats.rxFrames),
                            static_cast<unsigned long>(stats.txFrames),
@@ -2373,7 +2520,8 @@ void ownerTask(void*) {
                            static_cast<unsigned long>(stats.unmatchedFrames),
                            static_cast<unsigned long>(stats.traceOverwritten),
                            static_cast<unsigned long long>(stats.maxServiceGapUs),
-                           static_cast<unsigned long>(firmware.platform().stats().outputRejected));
+                           static_cast<unsigned long>(firmware.platform().stats().outputRejected),
+                           static_cast<unsigned long>(benchDiscards));
                 line(firmware, output);
                 // The TIMING lines follow, one per turn; the windows restart here.
                 timing.pass = passMeter;

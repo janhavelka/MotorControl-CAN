@@ -40,6 +40,7 @@ the capture ended early; 2 nothing was sent.
 """
 
 import argparse
+from console_baud import add_baud
 import hashlib
 import json
 from pathlib import Path
@@ -47,7 +48,7 @@ import re
 import sys
 
 from check_firmware import sdkconfig_values
-from s2_bench import BAUD, FIXTURE, Capture, RealBackend, RealClock, Refused, check_identity, repository_state
+from s2_bench import FIXTURE, Capture, RealBackend, RealClock, Refused, check_identity, repository_state
 
 SMOKE_APP = "probe-idf-optak-smoke"
 PASSIVE = "MotorControl-CAN: board accepted; CAN inactive until explicit start."
@@ -363,6 +364,7 @@ def dry_run(args, expected):
 
 def arguments(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    add_baud(parser)
     parser.add_argument("--port", required=True)
     parser.add_argument("--serial", required=True, help="Exact ESP-Prog2 USB serial number")
     parser.add_argument("--artifact", type=Path, required=True,
@@ -406,14 +408,14 @@ def main(argv=None, backend=None, clock=None):
         print("REFUSED: %s exists; nothing opened or sent" % args.output, file=sys.stderr)
         return 2
     meta = {"tool": "s2_smoke", "started_utc": clock.utc(), "port": args.port, "serial": args.serial, "usb": usb,
-            "baud": BAUD, "artifact": str(args.artifact), "expected": expected, "boot_seconds": args.boot_seconds,
+            "baud": args.baud, "artifact": str(args.artifact), "expected": expected, "boot_seconds": args.boot_seconds,
             "seconds": args.seconds, "settle_seconds": SETTLE_S, "tail_seconds": TAIL_S,
             "dtr_rts": "deasserted before open", "reset": "en_pulse" if args.reset_en else False,
             "retry": False, "sent": [], "times": {}}
     meta.update(repository_state())
     capture = None
     try:
-        port = backend.open(args.port)
+        port = backend.open(args.port, args.baud)
         try:
             capture = Capture(port, clock)
             if args.reset_en:

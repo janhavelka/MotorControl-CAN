@@ -107,4 +107,4 @@ do not restore its old catch-all assignments.
 
 Prompt 70 adds the checked application startup recipe, application-owned persistent
 axis table and reset/event history. The physical trials remain assigned to the owner
-return table; runtime table edits and monitor-only lanes remain Prompt 75.
+return table. Prompt 75 adds runtime table edits, monitor-only routes and addressed S2 bench records. Its qualification status is in [report 75](reports/prompt_75.md).

@@ -7,6 +7,7 @@
 #define CHECK(c) do { if (!(c)) { std::fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #c); std::abort(); } } while (false)
 #include "CanRuntimeMotion.h"
 #include "HeadlessJob.h"
+#include "RuntimeNodeTable.h"
 #include "StartupChecks.h"
 #include "support/OwnerRig.h"
 
@@ -143,6 +144,7 @@ struct Storage {
 };
 struct Rig {
     std::string output;
+    bool outputBlocked = false;
     C::SdoClient services;
     Wire wire;
     E::ProbePlatform platform;
@@ -185,7 +187,12 @@ struct Rig {
     E::ProbeCallbacks callbacks() {
         E::ProbeCallbacks cb;
         cb.context = this;
-        cb.writeByte = [](void* p, uint8_t byte) { static_cast<Rig*>(p)->output += char(byte); return true; };
+        cb.writeByte = [](void* p, uint8_t byte) {
+            Rig& rig = *static_cast<Rig*>(p);
+            if (rig.outputBlocked) return false;
+            rig.output += char(byte);
+            return true;
+        };
         return cb;
     }
     void turn() {
@@ -197,10 +204,13 @@ struct Rig {
         CHECK(E::canRuntimeService(ingress, executor.executor(), now));
         wire.compact();
     }
-    std::string command(const char* line) {
-        const size_t start = output.size();
+    void send(const char* line) {
         for (const char* c = line; *c; ++c) console.feed(uint8_t(*c), now);
         console.feed('\n', now);
+    }
+    std::string command(const char* line) {
+        const size_t start = output.size();
+        send(line);
         for (unsigned i = 0; i < 20; ++i) turn();
         const auto result = output.substr(start);
         CHECK(!result.empty());
@@ -212,7 +222,95 @@ struct Rig {
             std::fprintf(stderr, "command: %s\nexpected: %s\nactual: %s\n", line, expected, result.c_str());
         CHECK(result.find(expected) != std::string::npos);
     }
+    void drain() {
+        for (unsigned i = 0; i < 4000; ++i) {
+            turn();
+            if (console.drained() && !platform.stats().outputUsed) return;
+        }
+        CHECK(console.drained() && !platform.stats().outputUsed);
+    }
 };
+void nodeConsole() {
+    Rig r;
+    E::RuntimeNodeTable nodes(r.owner, r.services, r.app);
+    r.console.attachNodeTable(nodes);
+    const unsigned capacity = E::RuntimeNodeTable::CAPACITY;
+    for (unsigned node = nodes.size() + 1; node <= capacity; ++node) {
+        const std::string add = "@1 nodes add " + std::to_string(node) + " controlled";
+        r.includes(add.c_str(), "\"wire_work\":false");
+    }
+    const std::string full = "requested " + std::to_string(capacity + 1) + ", fits " + std::to_string(capacity);
+    r.includes("@2 nodes add 127 monitor-only", full.c_str());
+    CHECK(nodes.size() == capacity && nodes.slotFor(127) == -1);
+    r.includes("@3 nodes role 1 monitor-only", "\"wire_work\":false");
+    r.includes("@4 nodes observe 1 1 100", "\"ok\":true");
+    auto beat = OwnerRig::frame(0x701, 1);
+    beat.data[0] = 5;
+    const auto arrived = r.now;
+    r.wire.push(beat, arrived);
+    r.turn();
+    nodes.observe(r.now);
+    r.includes("@5 nodes health 1", ("\"heartbeat_fresh\":true,\"heartbeat_us\":\"" + std::to_string(arrived) + "\"").c_str());
+    for (unsigned i = 0; i < 101; ++i) r.turn();
+    r.includes("@6 nodes health 1", "\"heartbeat_seen\":true,\"heartbeat_fresh\":false");
+
+    r.drain();
+    r.outputBlocked = true;
+    r.send("@7 caps");
+    for (unsigned i = 0; i < 80; ++i) r.turn();
+    const size_t blockedAt = r.output.size();
+    r.send("@8 nodes enable 1 off");
+    for (unsigned i = 0; i < 20; ++i) r.turn();
+    CHECK(nodes.entry(0)->enabled && r.output.size() == blockedAt);
+    r.outputBlocked = false;
+    r.drain();
+    const std::string reply = "\"id\":8,\"command\":\"nodes\",\"ok\":true,\"wire_work\":false}\n";
+    const size_t found = r.output.find(reply, blockedAt);
+    CHECK(found != std::string::npos && r.output.find(reply, found + 1) == std::string::npos);
+    CHECK(!nodes.entry(0)->enabled);
+    r.includes("@9 nodes health 1", "disabled_or_invalid_time");
+    r.includes("@10 nodes remove 1", "\"wire_work\":false");
+    r.includes("@11 nodes slot 0", "\"occupied\":false");
+    r.includes("@12 nodes health 1", "unknown_node");
+    CHECK(r.wire.uploads == 0);
+}
+
+void memoryConsole() {
+    Rig r;
+    r.console.setMemorySource([](E::MemorySample&) { return false; });
+    r.includes("@31 memory", "platform_measurements_unavailable");
+    r.console.setMemorySource([](E::MemorySample& sample) {
+        sample.internal.total = 10000;
+        sample.internal.free = 4000;
+        sample.internal.low = 3000;
+        sample.internal.largest = 2700;
+        sample.byteAccessible.total = 50000;
+        sample.byteAccessible.free = 24000;
+        sample.byteAccessible.low = 15000;
+        sample.byteAccessible.largest = 12000;
+        sample.canTaskStack = 8192;
+        sample.canTaskMinimumFree = 3380;
+        return true;
+    });
+    r.send("@32 memory");
+    r.drain();
+    CHECK(r.output.find("\"internal\":{\"total\":10000,\"free\":4000,\"low\":3000,\"largest\":2700}") != std::string::npos);
+    CHECK(r.output.find("\"8bit\":{\"total\":50000,\"free\":24000,\"low\":15000,\"largest\":12000}") != std::string::npos);
+    CHECK(r.output.find("\"CanTask\":{\"stack\":8192,\"minimum_free\":3380}") != std::string::npos);
+    r.console.setNodeMemorySource(nullptr, [](void*, unsigned slot, E::NodeMemory& used) {
+        CHECK(slot == 0);
+        used.axis = 2107;
+        used.evidence = 311;
+        return true;
+    });
+    r.send("@33 memory node 0");
+    r.drain();
+    CHECK(r.output.find("\"entry\":" + std::to_string(sizeof(E::RuntimeNodeEntry)) + ",") != std::string::npos);
+    CHECK(r.output.find("\"monitor\":" + std::to_string(sizeof(E::NodeMonitor)) + ",") != std::string::npos);
+    CHECK(r.output.find("\"placement_known\":true") != std::string::npos);
+    CHECK(r.output.find("\"allocated_axis\":2107,\"allocated_records\":0,\"allocated_evidence\":311") != std::string::npos);
+    CHECK(r.wire.uploads == 0);
+}
 void configAndLog() {
     Rig r;
     CHECK(r.storage.settingsWrites == 0 && r.storage.eventWrites == 0 && r.wire.uploads == 0);
@@ -256,4 +354,4 @@ void configAndLog() {
     CHECK(r.storage.settingsWrites == 1 && r.storage.eventWrites == 1);
 }
 } // namespace
-int main() { configAndLog(); }
+int main() { configAndLog(); nodeConsole(); memoryConsole(); }

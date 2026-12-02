@@ -20,7 +20,7 @@ proprietary CAN and CAN FD need additional implementations.
 | --- | --- | --- |
 | Installed core | Common typed axis session with static profile selection, exact units, axis/reference conversion, CAN/SDO/PDO values, finite caller-timed SYNC, typed reads/settings, conditional actions, position/angle, finite velocity and gated in-motion changes, homing, discovery and persistence | Per-operation prerequisites and firmware gates apply |
 | Optional MotorControl-CAN-Bus package | Lichuan axis binding, one CANopen owner with finite SYNC service, pinned CANopenNode adapter and ESP TWAI driver | Requires the matching core version. Board setup, CLI and bench runners live in the examples. |
-| Firmware | S3 Arduino/IDF and S2 IDF build paths | Arduino S2 is blocked by the pinned package; P4 has isolated core/component evidence only |
+| Firmware | S3 Arduino/IDF and S2 IDF build paths, runtime node inventory, monitor-only routes and per-node diagnostics | Arduino S2 is blocked by the pinned package; P4 has isolated core/component evidence only |
 | Hardware | Retained S2/two-CL86-C communication and conditional motion trials | Physical motion/stop, failure/load and related-model qualification remain incomplete |
 
 See the [candidate scope and migration notes](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/releases/0.1.0.md)

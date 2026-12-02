@@ -184,7 +184,7 @@ class Backend:
     def comports(self):
         return self.ports
 
-    def open(self, device):
+    def open(self, device, baud):
         self.opened.append(device)
         return self.board
 

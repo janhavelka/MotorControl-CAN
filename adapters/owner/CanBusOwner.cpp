@@ -217,6 +217,35 @@ bool CanBusOwner::findSequence(const Binding& binding, SequenceId& output) const
     }
     return false;
 }
+bool CanBusOwner::nodeEditIdle(uint8_t slot, SequenceId session, uint8_t newAddress) const noexcept {
+    if (slot >= C::SdoClient::CHANNELS || entered_ || recoveryOccupied_ || syncArmed_ || syncOccupied_ ||
+        syncExternal_.pending || syncExternal_.blocked || ((nmtOccupied_ || nmtExternal_.pending || nmtExternal_.blocked) && nmtTransfer_.broadcast) ||
+        active_[slot] >= 0 || external_[slot].pending || external_[slot].blocked ||
+        resync_[slot].pending || resync_[slot].settling || resync_[slot].possible) return false;
+    const auto* channel = services_.channel(slot);
+    const auto affected = [&](unsigned address) {
+        return address && (newAddress == address || (channel && channel->binding.endpoint.address == address));
+    };
+    if ((rpdoOccupied_ || rpdoExternal_.pending || rpdoExternal_.blocked) &&
+        (affected(rpdo_.work.binding.endpoint.address) || affected(rpdo_.work.frame.id & 0x7fu))) return false;
+    if ((nmtOccupied_ || nmtExternal_.pending || nmtExternal_.blocked) &&
+        affected(nmtTransfer_.target.binding.endpoint.address)) return false;
+    if (!channel) return true;
+    const Binding& b = channel->binding;
+    for (const Slot& s : slots_)
+        if (s.occupied && s.request.transfer.channel.binding.endpoint.address == b.endpoint.address) return false;
+    for (unsigned i = 0; i < SEQUENCES; ++i) {
+        const Reservation& r = sequences_[i];
+        if (r.occupied && r.value.binding.endpoint.address == b.endpoint.address &&
+            !(session.owner == this && session.slot == i && session.generation == r.generation)) return false;
+    }
+    return true;
+}
+void CanBusOwner::forgetNodePolicy(uint8_t slot) noexcept {
+    if (slot >= C::SdoClient::CHANNELS) return;
+    resync_[slot] = Resync();
+    health_[slot] = HealthRecord();
+}
 bool CanBusOwner::releaseSequence(SequenceId id) noexcept {
     if (entered_)
         return false;
@@ -1504,6 +1533,8 @@ BusAdmission CanBusOwner::admitRpdo(const RpdoWork& work, uint64_t now, RpdoRequ
         work.frame.dlc != work.frame.payloadLength || !rpdoIdentifier(work.frame.id) || !work.nodeGeneration ||
         rpdoGeneration_ == UINT32_MAX)
         return BusAdmission::INVALID;
+    if (!services_.permitsNodeWrite(work.binding.endpoint.address) ||
+        !services_.permitsNodeWrite(work.frame.id & 0x7fu)) return BusAdmission::INHIBITED;
     if (inhibited_ || rpdoExternal_.pending || rpdoExternal_.blocked)
         return BusAdmission::INHIBITED;
     if (rpdoOccupied_)

@@ -4,8 +4,8 @@
 Single-byte commands send their byte once and capture for --seconds. Trial commands run one named
 firmware route (examples/s2_bench/BenchRoute.h): they check the recorded USB identity, require every
 route parameter explicitly, require the operator to type the attended confirmation and, for an
-enable, the attendant's own shaft observation, then ping, refuse unless the image speaks this
-runner's route protocol and nothing else is running, send one T line and capture until the record's
+enable, the attendant's own shaft observation, then ping, check the image protocol, rate, soak and selected
+controlled node's record, send one T line and capture until that node and trial's matching
 END. Each T line ends in ",K" and the CRC-32 (zlib.crc32) of every byte before it, which the firmware
 checks before parsing. Capacity and fixed route bounds are checked offline. After the ping,
 the selected node's reported SDO timeout supplies the move, velocity and mode-selection budgets
@@ -188,6 +188,8 @@ import signal
 import sys
 import zlib
 
+from console_baud import DEFAULT_BAUD as BAUD, add_baud
+
 COMMANDS = {"ping": b"p", "start": b"c", "stats": b"s",
             "identity1": b"1", "identity2": b"2", "raw1": b"3", "raw2": b"4",
             "dump": b"d", "release": b"r", "network": b"n",
@@ -203,7 +205,6 @@ REPLIES = {"close-sessions": (("SESSIONS closed ", 0), ("SESSIONS refused ", 2))
 VELOCITY_ALERT_STATUS = 4
 # The recorded fixture, as in s2_soak.py and s2_flash.py. A changed fixture needs a reviewed edit.
 FIXTURE = {"port": "COM15", "usb_serial": "94A990398B40", "vid": 0x303A, "pid": 0x1002}
-BAUD = 115200
 # Route letter after T, whether it moves state, and the packet plan it serves.
 TRIALS = {
     "readiness-actions": ("A", False, "packet 15 P1"),
@@ -289,7 +290,7 @@ SETTINGS_LETTERS = frozenset(TRIALS[command][0] for command in SETTINGS_ROUTES)
 # (one reviewed non-enabling 6040 word), 12 the V line's last field, prompt 59's reverse probe, 13 the l route (one
 # 2500 loop selector write), 14 the explicit m/p/v change experiments, 15 the n moving NMT experiment, 16 the console's
 # paired armings a and e (s2_bench_console.py), whose record waits for `d`. Other images refuse.
-ROUTE_PROTOCOL = 19  # B4 host-window suffixes on the existing move and velocity routes.
+ROUTE_PROTOCOL = 20  # Runtime physical node IDs and addressed retained records.
 TRAVEL_CASES = {"inside": 1, "outside": 2, "inward": 3, "outward-velocity": 4, "crossing": 5}
 MOTION_ROUTES = frozenset(letter for letter, motion, _ in TRIALS.values() if motion)
 # Routes whose line ends in a planned-stop tail of five fields, the first its kind.
@@ -406,9 +407,9 @@ class RealBackend:
         from serial.tools import list_ports
         return list_ports.comports()
 
-    def open(self, device):
+    def open(self, device, baud=BAUD):
         import serial
-        port = serial.Serial(port=None, baudrate=BAUD, timeout=0.05, write_timeout=1)
+        port = serial.Serial(port=None, baudrate=baud, timeout=0.05, write_timeout=1)
         # Set before opening, so that opening drives neither EN nor BOOT.
         port.dtr = port.rts = False
         port.port = device
@@ -519,7 +520,7 @@ def check_b4_final(path, node, serial, values, image):
 
 def trial_line(args, parser):
     """The firmware's parseRouteCommand text, with the same ranges, from explicit arguments only."""
-    node = _within(parser, "node", args.node, 1, 2)
+    node = _within(parser, "node", args.node, 1, 127)
     trial = _within(parser, "trial", args.trial, 1, 0xFFFFFFFF)
     fields = [node, trial]
     if args.command == "input-trial":
@@ -766,7 +767,7 @@ def trial_line(args, parser):
                            ("vendor-id", 0xFFFFFFFF), ("product-code", 0xFFFFFFFF), ("revision", 0xFFFFFFFF),
                            ("model-code", 0xFFFF), ("firmware-code", 0xFFFF)):
             fields.append(_within(parser, name, getattr(args, name.replace("-", "_")), 0, high))
-        observer = 0 if args.observer is None else _within(parser, "observer", args.observer, 1, 2)
+        observer = 0 if args.observer is None else _within(parser, "observer", args.observer, 1, 127)
         if observer == node:
             parser.error("--observer is the other node, never the moving one")
         fields += [base, witness, observer]
@@ -1071,7 +1072,7 @@ def _send_problem(entry):
     settings = entry.get("settings", 0)  # Entries before the settings routes have none.
     if not _integer(settings, 0, 1) or bool(settings) != (route in SETTINGS_LETTERS):
         return "settings %r does not match route %s" % (settings, route)
-    if route not in {letter for letter, _, _ in TRIALS.values()} or not _integer(node, 1, 2):
+    if route not in {letter for letter, _, _ in TRIALS.values()} or not _integer(node, 1, 127):
         return "route or node"
     if not _integer(trial, 1, 0xFFFFFFFF):
         return "trial is not an integer 1..4294967295"
@@ -1144,7 +1145,7 @@ def _paired_problem(entry):
     for axis in axes:
         if type(axis) is not dict or set(axis) != {"axis_id", "node", "target", "rpm", "ramp_up_ms", "ramp_down_ms"}:
             return "paired axis fields"
-        if (not _integer(axis["axis_id"], 1, 0xFFFFFFFF) or not _integer(axis["node"], 1, 2) or
+        if (not _integer(axis["axis_id"], 1, 0xFFFFFFFF) or not _integer(axis["node"], 1, 127) or
                 not _integer(axis["target"], -1000000, 1000000) or
                 not _integer(axis["rpm"], 1, 60) or not _integer(axis["ramp_up_ms"], 1, 2000) or
                 not _integer(axis["ramp_down_ms"], 1, 2000)):
@@ -1514,6 +1515,30 @@ def pong_values(line):
     return dict(word.split("=", 1) for word in line.split()[1:] if "=" in word)
 
 
+def route_refusal(values, node, baud):
+    """Check the protocol-20 node inventory and ownership before a trial line is sent."""
+    controlled, occupied = set(), set()
+    for key, nodes in (("controlled", controlled), ("records", occupied)):
+        text = values.get(key, "")
+        if text == "-":
+            continue
+        pattern = r"([1-9][0-9]{0,2})" if key == "controlled" else r"([1-9][0-9]{0,2}):([1-9][0-9]{0,9})"
+        for field in text.split(","):
+            item = re.fullmatch(pattern, field)
+            if not item or int(item[1]) > 127 or int(item[1]) in nodes:
+                return "invalid_route_inventory"
+            if key == "records" and int(item[2]) > 0xffffffff:
+                return "invalid_route_inventory"
+            nodes.add(int(item[1]))
+    if values.get("trial") != str(int(bool(occupied))):
+        return "invalid_route_inventory"
+    if values.get("baud") != str(baud):
+        return "console_baud_mismatch"
+    if node not in controlled:
+        return "node_not_controlled"
+    return "trial_record_held" if node in occupied else None
+
+
 def backup_values(trial, data):
     """The Tf backup's typed values as the firmware printed them before the restore's download (fix round f2,
     F-M6): the TRIAL_BACKUP_VALUES header of this trial and its BACKUP_FIELD lines, before the record's TRIAL
@@ -1710,14 +1735,15 @@ def run_trial(args, fields, port, clock, meta, record=None):
             reason = "image_route_version"  # Another line protocol, older or newer; nothing is sent.
         elif values.get("soak") != "0":
             reason = "soak_running"
-        elif values.get("trial") != "0":
-            reason = "trial_record_held"
         elif values.get("active") != "1" or values.get("running") != "1":
             reason = "can_not_started"
         elif args.command == "input-trial" and args.input_image != values.get("elf", "").lower():
             reason = "input_baseline_image_mismatch"
         elif args.b4_baseline and args.b4_image != values.get("elf", "").lower():
             reason = "b4_baseline_image_mismatch"
+        else:
+            meta["route_protocol"] = ROUTE_PROTOCOL
+            reason = route_refusal(values, fields[0], args.baud)
     if reason is None:
         reported = values.get("response%dUs" % fields[0])
         if reported is not None:
@@ -1759,7 +1785,14 @@ def run_trial(args, fields, port, clock, meta, record=None):
         except ValueError:
             pass  # Not the main thread, as under a test runner.
         try:
-            end = capture.until(args.seconds, lambda text: text.startswith(("END trial ", "TRIAL_REFUSED ")))
+            def finished(text):
+                facts = pong_values(text)
+                same = facts.get("node") == str(fields[0]) and facts.get("trial", "").rstrip(";") == str(fields[1])
+                if text.startswith("END trial "):
+                    return same
+                return text.startswith("TRIAL_REFUSED ") and ("node" not in facts or same)
+
+            end = capture.until(args.seconds, finished)
         finally:
             if previous is not None:
                 signal.signal(signal.SIGINT, previous)
@@ -1948,7 +1981,7 @@ def dry_run(args, fields):
                   "and one more 2500/2501 read at the advanced configuration epoch; 2501 never written; no 6040, no "
                   "enable, no save, no retry; a read-back selector is register acceptance only" %
                   (fields[3], fields[3], LOOP_MODES[fields[3]]))
-        print("  send p; refuse unless PONG has routes=%d soak=0 trial=0 active=1 running=1" % ROUTE_PROTOCOL)
+        print("  send p; require routes=%d soak=0 active=1 running=1 and this controlled node free" % ROUTE_PROTOCOL)
         print("  then send once: %r (%s)" % (encode(args.command, fields), plan))
         print("  capture until END trial or TRIAL_REFUSED, at most %s s; Ctrl-C sends one A" % args.seconds)
     else:
@@ -1961,6 +1994,7 @@ def dry_run(args, fields):
 
 def arguments(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    add_baud(parser)
     parser.add_argument("--port", required=True)
     parser.add_argument("--serial", required=True, help="Exact ESP-Prog2 USB serial number")
     parser.add_argument("--command", choices=sorted(set(COMMANDS) | set(TRIALS)), required=True)
@@ -2198,7 +2232,7 @@ def capture_request(args, argv, fields, backend, clock, ask, usb, operator, camp
     """Everything after the refusals: the evidence directory, the one request, the ledger entries."""
     is_trial = args.command in TRIALS
     args.output.mkdir(parents=True, exist_ok=False)
-    meta.update({"started_utc": clock.utc(), "port": args.port, "serial": args.serial, "usb": usb, "baud": BAUD,
+    meta.update({"started_utc": clock.utc(), "port": args.port, "serial": args.serial, "usb": usb, "baud": args.baud,
                  "command": args.command, "seconds": args.seconds, "reset": False, "retry": False})
     if is_trial:
         meta.update(node=fields[0], trial=fields[1], plan=TRIALS[args.command][2], fields=list(fields),
@@ -2273,7 +2307,7 @@ def capture_request(args, argv, fields, backend, clock, ask, usb, operator, camp
         campaign.append(entry)
     data = bytearray()
     try:
-        port = backend.open(args.port)
+        port = backend.open(args.port, args.baud)
         try:
             if is_trial:
                 capture, reason = run_trial(args, fields, port, clock, meta, record if campaign else None)

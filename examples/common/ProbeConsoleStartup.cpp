@@ -95,6 +95,16 @@ bool ProbeConsole::attachStartup(StartupChecks& checks, AxisSettingsTable& table
     eventLog_ = &events;
     eventStore_ = eventStore;
     startupLoad_ = store.load(table);
+    if (nodes_) {
+        if (!nodes_->edited() && app_.hostInterfaceFacts().interfaceKnown)
+            nodes_->loadStartup(table,owner_.lastTimeUs());
+        if (nodes_->edited()) {
+            for (unsigned i = 0; i < RuntimeNodeTable::CAPACITY; ++i) {
+                const auto* row = nodes_->entry(i);
+                setAxisSettingsNode(table,i,row ? *row : RuntimeNodeEntry());
+            }
+        }
+    }
     return true;
 }
 bool ProbeConsole::startupMotionAllowed(const M::Binding& binding) const noexcept {
@@ -109,6 +119,7 @@ const AxisSettings* ProbeConsole::startupAxisSettings(const M::Binding& binding)
 bool ProbeConsole::beginStartup(uint64_t now, uint64_t passive, uint64_t budget, bool stopOthers) noexcept {
     if (!startup_ || retainsOperation() || (runtime_ && (runtime_->jobActive() || runtime_->pendingTyped())) ||
         owner_.resources().syncArmed || startup_->busy()) return false;
+    if (nodes_ && !nodes_->matchesSettings(*axisSettings_)) return false;
     if (stopLine_ && !stopLine_->stop(StopLineCause::REQUEST, now)) return false;
     if (startupOpen_ && !startupOpen_(startupOpenContext_)) return false;
     const bool began = startup_->begin(*axisSettings_, now, passive, budget, stopOthers);
@@ -173,7 +184,7 @@ void ProbeConsole::observeApplication(const CanRuntimeStatus& status, const CanT
     if (startupEngaged_) {
         startup_->advance(owner_.lastTimeUs(), status);
         const uint8_t reboots = startup_->takeRebootMask();
-        for (unsigned i = 0; i < CAN_RUNTIME_AXES; ++i)
+        for (unsigned i = 0; i < AXIS_SETTINGS_CAPACITY; ++i)
             if (reboots & (1u << i)) eventLog_->append(ApplicationEventKind::DRIVE_REBOOT, now, uint8_t(i));
     }
     for (unsigned i = 0; i < CAN_RUNTIME_AXES; ++i) {

@@ -12,6 +12,8 @@
     "examples/common/DriveIo.cpp",
     "examples/common/ApplicationIo.cpp",
     "examples/common/HardwareWatchdog.cpp",
+    "examples/common/RuntimeNodeTable.cpp",
+    "examples/common/ProbeConsoleNodes.cpp",
     "examples/common/EspApplicationIo.cpp",
     "examples/common/EspWatchdog.cpp",
     "examples/common/CanRuntime.cpp",

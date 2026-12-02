@@ -8,10 +8,10 @@ namespace M = MotorControlCAN;
 namespace L = M::LICHUAN_C;
 namespace C = M::CANOPEN;
 namespace {
-constexpr uint8_t allAxes = (1u << AXIS_SETTINGS_CAPACITY) - 1u;
 constexpr uint8_t stateMask = (1u << unsigned(L::StateBlock::STATUS)) |
                               (1u << unsigned(L::StateBlock::MONITORS));
 uint8_t bit(unsigned channel) { return uint8_t(1u << channel); }
+bool controlled(const RuntimeNodeEntry& row) { return row.nodeId && row.enabled && row.role == NodeRole::CONTROLLED; }
 }
 const char* startupOutcomeName(StartupOutcome outcome) noexcept {
     switch (outcome) {
@@ -22,6 +22,7 @@ const char* startupOutcomeName(StartupOutcome outcome) noexcept {
     case StartupOutcome::CONFIG_MISMATCH: return "config_mismatch";
     case StartupOutcome::UNRESOLVED: return "unresolved";
     case StartupOutcome::ACK_REQUIRED: return "ack_required";
+    case StartupOutcome::SKIPPED: return "skipped";
     }
     return "unknown";
 }
@@ -31,11 +32,12 @@ StartupChecks::StartupChecks(ProbeApp& app, ProbeDevice& device, CanBusOwner& ow
 
 bool StartupChecks::ensureRoutes(const AxisSettingsTable& table, uint64_t now) noexcept {
     const auto facts = app_.hostInterfaceFacts();
-    if (!facts.interfaceKnown || !facts.bitrateKnown || !facts.bitrateBitsPerSecond ||
-        AXIS_SETTINGS_CAPACITY > C::SdoClient::CHANNELS)
+    if (!facts.interfaceKnown || !facts.bitrateKnown || !facts.bitrateBitsPerSecond)
         return false;
     // Validate existing slots before adding any new routes. Do not reinterpret a configured axis.
     for (unsigned ch = 0; ch < AXIS_SETTINGS_CAPACITY; ++ch) {
+        if (!controlled(table.axes[ch])) continue;
+        if (ch >= C::SdoClient::CHANNELS) return false;
         const auto node = table.axes[ch].nodeId;
         const auto* route = services_.channel(uint8_t(ch));
         if (route) {
@@ -49,7 +51,7 @@ bool StartupChecks::ensureRoutes(const AxisSettingsTable& table, uint64_t now) n
         }
     }
     for (unsigned ch = 0; ch < AXIS_SETTINGS_CAPACITY; ++ch) {
-        if (services_.channel(uint8_t(ch)))
+        if (!controlled(table.axes[ch]) || services_.channel(uint8_t(ch)))
             continue;
         const auto node = table.axes[ch].nodeId;
         C::SdoChannel channel;
@@ -82,27 +84,30 @@ bool StartupChecks::begin(const AxisSettingsTable& table, uint64_t now, uint64_t
         device_.discovery().complete() || !ensureRoutes(table, now))
         return false;
     for (uint8_t ch = 0; ch < AXIS_SETTINGS_CAPACITY; ++ch)
-        if (!services_.setServiceAge(ch, passiveUs, now))
+        if (controlled(table.axes[ch]) && !services_.setServiceAge(ch, passiveUs, now))
             return false;
     table_ = table;
-    bootRepair_ = 0;
+    checkedLanes_ = bootRepair_ = 0;
     unsigned row = 0;
     for (auto& report : reports_) {
         // Re-running the same recipe cannot grant the operator acknowledgement.
         const bool needsAck = report.rebooted;
         new (&report) StartupAxisReport();
-        report.rebooted = needsAck;
-        if (needsAck) bootRepair_ |= bit(row);
+        if (controlled(table.axes[row])) {
+            checkedLanes_ |= bit(row);
+            report.rebooted = needsAck;
+            if (needsAck) bootRepair_ |= bit(row);
+        } else report.outcome = StartupOutcome::SKIPPED;
         ++row;
     }
-    previous_ = CanRuntimeStatus();
+    previous_ = PreviousChecks();
     for (auto& count : previousBootUps_)
         count = 0;
     started_ = initial_ = true;
     initialReady_ = false;
     stopOthers_ = stopOthers;
     stopMask_ = rebootMask_ = lost_ = 0;
-    pending_ = allAxes;
+    pending_ = checkedLanes_;
     lastUs_ = startedUs_ = now;
     controllerEpoch_ = owner_.controllerEpoch();
     passiveUntil_ = now + passiveUs;
@@ -110,10 +115,30 @@ bool StartupChecks::begin(const AxisSettingsTable& table, uint64_t now, uint64_t
     phase_ = Phase::PASSIVE;
     return true;
 }
+bool StartupChecks::holdsNode(unsigned channel) const noexcept {
+    if (!started_ || channel >= AXIS_SETTINGS_CAPACITY) return false;
+    return (pending_ & bit(channel)) || (channel_ == channel &&
+        (phase_ == Phase::WAIT_STEP || phase_ == Phase::DRAIN || phase_ == Phase::DISCOVERY ||
+         phase_ == Phase::READBACK));
+}
+void StartupChecks::nodeEdited(unsigned ch, const RuntimeNodeEntry& after) noexcept {
+    if (!started_ || holdsNode(ch) || !setAxisSettingsNode(table_, ch, after) || ch >= AXIS_SETTINGS_CAPACITY) return;
+    const uint8_t keep = uint8_t(~bit(ch));
+    checkedLanes_ &= keep;
+    lost_ &= keep;
+    bootRepair_ &= keep;
+    rebootMask_ &= keep;
+    stopMask_ &= keep;
+    previousBootUps_[ch] = 0;
+    previous_.axes[ch] = CanAxisStatus();
+    new (&reports_[ch]) StartupAxisReport();
+    reports_[ch].outcome = controlled(after) ? StartupOutcome::PENDING : StartupOutcome::SKIPPED;
+}
 bool StartupChecks::ready() const noexcept {
     if (!started_ || busy() || !previous_.controllerReady || owner_.resources().inhibited)
         return false;
     for (unsigned ch = 0; ch < AXIS_SETTINGS_CAPACITY; ++ch) {
+        if (!controlled(table_.axes[ch])) continue;
         if (reports_[ch].outcome == StartupOutcome::PASSED && !currentRoute(ch))
             return false;
         if (reports_[ch].outcome != StartupOutcome::PASSED &&
@@ -147,7 +172,9 @@ bool StartupChecks::allReleased() const noexcept {
     if (!started_ || busy() || !previous_.controllerReady || owner_.resources().inhibited)
         return false;
     const auto now = owner_.lastTimeUs();
+    for (const auto& entry : table_.extra) if (controlled(entry)) return false;
     for (unsigned ch = 0; ch < AXIS_SETTINGS_CAPACITY; ++ch) {
+        if (!controlled(table_.axes[ch])) continue;
         const auto& r = reports_[ch];
         if (!currentRoute(ch) || !r.released || r.unresolved || now < r.releaseUs || now - r.releaseUs > budgetUs_)
             return false;
@@ -175,13 +202,14 @@ void StartupChecks::reboot(unsigned ch, bool returned, bool reportEvent) noexcep
         if (reportEvent)
             rebootMask_ |= bit(ch);
         if (reportEvent && stopOthers_)
-            stopMask_ |= allAxes & uint8_t(~bit(ch));
+            stopMask_ |= checkedLanes_ & uint8_t(~bit(ch));
     }
 }
 void StartupChecks::observe(uint64_t, const CanRuntimeStatus& status) noexcept {
     const bool controllerChanged = controllerEpoch_ != owner_.controllerEpoch();
     controllerEpoch_ = owner_.controllerEpoch();
     for (unsigned ch = 0; ch < AXIS_SETTINGS_CAPACITY; ++ch) {
+        if (!(checkedLanes_ & bit(ch))) continue;
         const auto old = previous_.axes[ch];
         auto axis = status.axes[ch];
         const auto* native = services_.node(uint8_t(ch));
@@ -257,7 +285,6 @@ void StartupChecks::observe(uint64_t, const CanRuntimeStatus& status) noexcept {
         }
     }
     previous_.controllerReady = status.controllerReady;
-    previous_.publishedUs = status.publishedUs;
 }
 void StartupChecks::finish(StartupOutcome outcome) noexcept {
     auto& r = reports_[channel_];

@@ -935,3 +935,9 @@ borrowed until their active native work settles.
 Each node's no-response observation has a generation and completion time. Resetting diagnostic
 totals preserves this evidence, so the runner can detect a miss even when successive misses have
 the same timestamp.
+
+## Monitoring a runtime entry
+
+The example owner can receive heartbeat, EMCY and confirmed, qualified TPDO traffic for a monitor-only node while another node runs an SDO transaction. Passive sampling originates no traffic. Each observation carries its own ingress time. The owner evaluates the configured observation period and stale threshold separately. A fresh heartbeat can coexist with a stale TPDO. Read `nodes health NODE` for timestamps and the last observed EMCY code and count.
+
+A monitor-only entry allows explicitly requested bounded, reviewed SDO uploads. The TWAI owner submits at most one frame per service turn. Polling throughput therefore depends on available host turns, server responses and physical bus time. Changing the passive sample cadence never starts an SDO poll. Monitor-only restrictions also apply to addressed downloads, default or declared RPDO routes, and NMT broadcasts which could affect a protected node. A disabled binding has no active local service route.

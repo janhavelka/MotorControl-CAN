@@ -371,6 +371,7 @@
 #pragma once
 #include "BenchRouteNmt.h"
 #include "BenchNodes.h"
+#include "BenchHeap.h"
 #include "ProbeMotion.h"
 #include "ConfigurationRestore.h"
 #include "FirmwareProbe.h"
@@ -382,6 +383,8 @@
 namespace MotorControlCANExample {
 static_assert(unsigned(BENCH_NODES) <= unsigned(MotorControlCAN::CANOPEN::SdoClient::CHANNELS),
               "The bench needs one SDO channel per fixture node: MOTORCONTROLCAN_SDO_CHANNELS >= BENCH_NODES");
+/// Maximum simultaneous row bindings supported by this image's compiled adapter.
+constexpr unsigned BENCH_ROUTE_SLOTS = MotorControlCAN::CANOPEN::SdoClient::CHANNELS;
 /** Fixed route selection; not an object selector. */
 enum class RouteKind : uint8_t {
     NONE,         ///< Unparsed or empty plan; refused.
@@ -486,7 +489,7 @@ struct RoutePlan {
     uint8_t changeAfterCycle = 0; ///< POSITION_CHANGE: completed running cycle after which the change begins.
     uint32_t changeValue = 0; ///< POSITION_CHANGE: positive native RPM for cases 1/5, positive ms for 2/3.
     int32_t replacementTarget = 0; ///< POSITION_CHANGE cases 6/7/8: forward absolute native endpoint.
-    uint8_t node = 0;                 ///< Node 1..BENCH_NODES, adapter slot node - 1; a pair's first node.
+    uint8_t node = 0;                 ///< CANopen wire address 1..127; a pair's first node.
     /** ARM_MOVE_PAIR: the exact reviewed 6064 the other node's fresh read must show, as startPosition is the
      * first node's. */
     int32_t pairStartPosition = 0;
@@ -706,6 +709,8 @@ uint32_t routeLineCrc(const char* text, size_t size) noexcept;
  * @return False when the field is absent, malformed or does not match.
  */
 bool checkRouteIntegrity(const char* text, size_t size, size_t& body) noexcept;
+/** Parse an integrity-checked record-control body, !dNODE,TRIAL or !rNODE,TRIAL. */
+bool parseTrialControl(const char* body, size_t size, char& action, unsigned& node, uint32_t& trial) noexcept;
 /** @param kind Route. @return Static lowercase name printed in records; "none" for NONE. */
 const char* routeName(RouteKind kind) noexcept;
 /** Why a route ended, as printed in its header. Device facts stay in the terminals. */
@@ -841,10 +846,10 @@ struct SaveWork {
     MotorControlCAN::LICHUAN_C::PersistencePrerequisites prior; ///< Identity, STATUS/MONITORS, MOTION_PARAMETERS.
     MotorControlCAN::LICHUAN_C::PersistenceContext persistence; ///< The one save or restore and its terminal.
     /** RESTORE: each node's backup record (prompt 61), replaced by that node's next RESTORE. Never complete. */
-    PersistenceBackup backup[BENCH_NODES];
+    PersistenceBackup backup[BENCH_ROUTE_SLOTS];
     /** Per node: a RESTORE whose download may have taken effect holds this backup; only a RESTORE with
      * RoutePlan::replaceBackup replaces it (fix round f2). */
-    bool restoreEffects[BENCH_NODES] = {};
+    bool restoreEffects[BENCH_ROUTE_SLOTS] = {};
     PersistenceBackup after;     ///< BACKUP_COMPARE: the re-read, the route's trial its identity.
     BackupComparison comparison; ///< BACKUP_COMPARE: compareBackup's output, valid when the record says so.
     BackupReapply reapply;       ///< BACKUP_COMPARE: prepareBackupReapply's typed candidates; never written.
@@ -905,6 +910,7 @@ struct RouteSnapshot {
 /** Owned record of one route; only count prefixes are valid. Terminal fields never change after
  * the terminal; tail copies continue until release. */
 struct RouteRecord {
+    uint8_t pairedNode = 0; ///< Partner address frozen at admission, zero for single-axis routes.
     uint32_t travelRecord = 0; ///< B4 qualification used at preparation; zero if refused before qualification.
     RoutePlan plan;                            ///< Copied host request.
     RouteFailure failure = RouteFailure::NONE; ///< First terminal cause.
@@ -1049,14 +1055,14 @@ struct RouteRecord {
     /** Raw group values, 0 the prior read and 1 the matched readback; present only when published.
      * SUBDIVISION: the same two facts; its DRIVER values are in driverPresent and the fields after it. LOOP:
      * the same; its CONTROL values are in controlPresent and the fields after it. */
-    bool groupPresent[BENCH_NODES] = {};
-    uint16_t limitSelector[BENCH_NODES] = {}; ///< SETTINGS_2202: 2202.
-    uint16_t limitEntries[BENCH_NODES] = {};  ///< SETTINGS_2202: 607D:00, raw as read (two bytes, MEASURED_U16).
-    int32_t limitMinimum[BENCH_NODES] = {};   ///< SETTINGS_2202: 607D:01.
-    int32_t limitMaximum[BENCH_NODES] = {};   ///< SETTINGS_2202: 607D:02.
-    uint16_t ioEntries[BENCH_NODES] = {};     ///< IO_DI3: 2400:00.
-    uint16_t ioPolarity[BENCH_NODES] = {};    ///< IO_DI3: 2400:01, every bit.
-    uint16_t ioFunctions[BENCH_NODES][7] = {};    ///< IO_DI3: 2400:02..08, DI0..6 raw.
+    bool groupPresent[BENCH_ROUTE_SLOTS] = {};
+    uint16_t limitSelector[BENCH_ROUTE_SLOTS] = {}; ///< SETTINGS_2202: 2202.
+    uint16_t limitEntries[BENCH_ROUTE_SLOTS] = {};  ///< SETTINGS_2202: 607D:00, raw as read (two bytes, MEASURED_U16).
+    int32_t limitMinimum[BENCH_ROUTE_SLOTS] = {};   ///< SETTINGS_2202: 607D:01.
+    int32_t limitMaximum[BENCH_ROUTE_SLOTS] = {};   ///< SETTINGS_2202: 607D:02.
+    uint16_t ioEntries[BENCH_ROUTE_SLOTS] = {};     ///< IO_DI3: 2400:00.
+    uint16_t ioPolarity[BENCH_ROUTE_SLOTS] = {};    ///< IO_DI3: 2400:01, every bit.
+    uint16_t ioFunctions[BENCH_ROUTE_SLOTS][7] = {};    ///< IO_DI3: 2400:02..08, DI0..6 raw.
     /** IO_DI3: one fresh MONITORS and INPUTS read after the readback; the next two fields hold it. */
     bool inputsPresent = false;
     uint16_t logicalInputs = 0; ///< 2101 raw.
@@ -1077,7 +1083,7 @@ struct RouteRecord {
     RouteSnapshot observerCheck;       ///< The observer's check read.
     RouteSnapshot observerLast;        ///< Its latest complete cycle.
     /** Copied RX frames per node, 1 and 2, and those the owner's dispatch did not accept. */
-    uint16_t nodeRx[BENCH_NODES] = {}, nodeUnmatched[BENCH_NODES] = {};
+    uint16_t nodeRx[BENCH_ROUTE_SLOTS] = {}, nodeUnmatched[BENCH_ROUTE_SLOTS] = {};
     /** The owner's whole-interface counters at admission and at the terminal: rxDropped,
      * unmatchedFrames and rxLost. A dropped frame has no node. */
     uint32_t droppedBefore = 0, droppedAfter = 0, unmatchedBefore = 0, unmatchedAfter = 0;
@@ -1191,7 +1197,29 @@ struct TravelQualification {
     uint64_t qualifiedUs = 0, expiresUs = 0;
     uint32_t responseUs = 0;
 };
-/** One attended route at a time over borrowed sessions. Large and stationary; allocates nothing.
+/** Immutable terminal rows retained for a wire address after another node takes the execution arena. */
+struct BenchTrialRows {
+    unsigned node = 0, terminalCount = 0, trafficCount = 0, tailCount = 0;
+    uint32_t trial = 0;
+    bool tailOverflow = false, evidenceLost = false;
+    const RouteTerminal* terminals = nullptr;
+    const RouteTraffic* traffic = nullptr;
+    const RouteTraffic* tail = nullptr;
+};
+/** Compact terminal evidence. Header and summary text plus only the occupied binary rows are stored.
+ * A failed transfer preserves the live record. The caller supplies and releases storage explicitly. */
+struct BenchTrialArchive {
+    BenchTrialRows rows;
+    const char* prefix = nullptr;
+    unsigned prefixCount = 0;
+    size_t bytes = 0;
+    void* memory = nullptr;
+    /** Copy one complete line into out. Set last on the END record. Return false past the end. */
+    bool formatLine(unsigned cursor, char* out, size_t size, bool* last = nullptr) const noexcept;
+    /** Release the archive using the allocator that supplied its storage. */
+    void release(const BenchAllocator& allocator) noexcept;
+};
+/** One attended route at a time over borrowed sessions. Large and stationary; uses caller-owned execution storage.
  * The caller places it, attaches one session per node before that node's first route, services the
  * firmware and then this object each turn, and prints records with formatLine.
  */
@@ -1219,8 +1247,17 @@ class BenchRoute {
      * @return False when the node is invalid or already has one.
      */
     bool attach(unsigned node, AxisSession& session) noexcept;
-    /** @param node Attached bench node (1 or 2). @return Its shared operator hold. */
-    EnableFaultHold& enableFaultHold(unsigned node) noexcept { return holds_[node - 1]; }
+    /** Forward each consumed owner diagnostic copy to the shared console on the same task. */
+    void setDiagnosticTap(void* context, void (*tap)(void*, const MotorControlCANOwner::Diagnostic&)) noexcept {
+        tapContext_ = context;
+        tap_ = tap;
+    }
+    /** @return Adapter slot for this wire address, or UINT8_MAX when absent. */
+    uint8_t slotFor(unsigned node) const noexcept { return uint8_t(firmware_.nodes().slotFor(node)); }
+    /** @return The sole other enabled controlled wire address, or zero when absent or ambiguous. */
+    uint8_t pairNode(unsigned node) const noexcept;
+    /** @param node Attached wire address. @return Its shared operator hold. */
+    EnableFaultHold& enableFaultHold(unsigned node) noexcept { return holds_[slotFor(node)]; }
     /** Attach the stationary settings storage, before the first settings route.
      * @param work Outliving this object; written only while a settings route runs.
      * @return False when one is already attached.
@@ -1235,11 +1272,11 @@ class BenchRoute {
     bool workAttached() const noexcept { return work_ != nullptr; }
     /** @param node Node 1 or 2. @return Whether that node has a session attached. */
     bool attached(unsigned node) const noexcept {
-        return node >= 1 && node <= BENCH_NODES && sessions_[node - 1] != nullptr;
+        return slotFor(node) < BENCH_ROUTE_SLOTS && sessions_[slotFor(node)] != nullptr;
     }
     /** @param node Node 1 or 2. @return The attached session, or null. */
     const AxisSession* session(unsigned node) const noexcept {
-        return attached(node) ? sessions_[node - 1] : nullptr;
+        return attached(node) ? sessions_[slotFor(node)] : nullptr;
     }
     /** Admit one route. Sends nothing during this call.
      * @param plan Copied request; routePlanValid judges it again, however it was built.
@@ -1334,9 +1371,9 @@ class BenchRoute {
     void setCaps(const RouteCaps& caps) noexcept { caps_ = caps; }
     /** @return The caps in force. */
     const RouteCaps& caps() const noexcept { return caps_; }
-    /** @param node 1..BENCH_NODES. @return SAVE and RESTORE admissions on that node this boot; 0 for another. */
+    /** @param node 1..BENCH_ROUTE_SLOTS. @return SAVE and RESTORE admissions on that node this boot; 0 for another. */
     uint8_t persistenceAdmissions(uint8_t node) const noexcept {
-        return node >= 1 && node <= BENCH_NODES ? persistence_[node - 1] : 0;
+        return slotFor(node) < BENCH_ROUTE_SLOTS ? persistence_[slotFor(node)] : 0;
     }
     /** The last route's arming, while nothing has replaced its reads.
      * @param output Set on true. @return True after a successful arming terminal (isArming), until
@@ -1366,6 +1403,10 @@ class BenchRoute {
      * later RX can grow the tail and move the END index, so a later cursor is not a terminator.
      * @return False past the END line or before the terminal; output is then untouched.
      */
+    /** Preserve a settled record in the caller's archive and free the execution arena for another row. */
+    bool archive(BenchTrialArchive& output, const BenchAllocator& allocator) noexcept;
+    /** A slot may be edited only after dependent bench evidence and uncertainty are settled. */
+    bool rowIdle(unsigned slot) const noexcept;
     bool formatLine(unsigned cursor, char* output, size_t size, bool* lastLine = nullptr) const noexcept;
     /** RESTORE (fix round f2): true while the route holds before its download until the backup is printed.
      * Print formatBackupLine's lines in order, then call noteBackupPrinted once the output has drained. */
@@ -1428,8 +1469,8 @@ class BenchRoute {
     FirmwareProbe& firmware_;
     MotorControlCAN::CANOPEN::SdoClient& services_;
     RouteCallbacks callbacks_;
-    AxisSession* sessions_[BENCH_NODES] = {};
-    EnableFaultHold holds_[BENCH_NODES];
+    AxisSession* sessions_[BENCH_ROUTE_SLOTS] = {};
+    EnableFaultHold holds_[BENCH_ROUTE_SLOTS];
     void observeEnableFaults() noexcept;
     const Step* steps_ = nullptr;
     // Scratch and work outside RouteRecord: too large for the task stack.
@@ -1441,8 +1482,8 @@ class BenchRoute {
     // and relative witness, which the session borrows until that node's move is terminal. Written only
     // while that node's move is idle.
     MotorControlCAN::LICHUAN_C::IdentityObservation identity_;
-    MotorControlCAN::AxisConfig moveAxes_[BENCH_NODES];
-    MotorControlCAN::AxisReference moveReferences_[BENCH_NODES];
+    MotorControlCAN::AxisConfig moveAxes_[BENCH_ROUTE_SLOTS];
+    MotorControlCAN::AxisReference moveReferences_[BENCH_ROUTE_SLOTS];
     const TravelQualification* travel_ = nullptr;
     bool prepareTravel(const MotorControlCAN::LICHUAN_C::ReadTarget& target, uint64_t nowUs) noexcept;
     // requestMove's other inputs, borrowed for that call only; kept here, off the owner task's stack.
@@ -1453,29 +1494,31 @@ class BenchRoute {
     RouteRecord* record_ = nullptr;
     uint64_t lastUs_ = 0, cutoffUs_ = 0, nextCycleUs_ = 0, cycleStartUs_ = 0, writeDeadlineUs_ = 0;
     uint64_t backupPrintDueUs_ = 0; ///< RESTORE: the end of the backup print hold, 0 before it starts.
-    uint32_t lastTrial_ = 0, grant_ = ROUTE_GRANT_BASE - 1, grantedOperation_ = 0, grantedStep_ = 0;
+    uint32_t lastTrial_[BENCH_ROUTE_SLOTS] = {}, generation_[BENCH_ROUTE_SLOTS] = {};
+    uint32_t grant_ = ROUTE_GRANT_BASE - 1, grantedOperation_ = 0, grantedStep_ = 0;
     uint32_t writeOperation_ = 0, overwritten_ = 0, rxLost_ = 0;
     // Each node's latest acknowledged POSITION or RELATIVE trigger, 001F or 005F, and the 010F of a
     // finished POSITION's planned HALT: the only words a REARM may follow.
-    uint32_t triggerOperation_[BENCH_NODES] = {}, haltOperation_[BENCH_NODES] = {};
-    uint64_t triggerUs_[BENCH_NODES] = {}, haltUs_[BENCH_NODES] = {};
+    uint32_t triggerOperation_[BENCH_ROUTE_SLOTS] = {}, haltOperation_[BENCH_ROUTE_SLOTS] = {};
+    uint64_t triggerUs_[BENCH_ROUTE_SLOTS] = {}, haltUs_[BENCH_ROUTE_SLOTS] = {};
     // The acknowledged word write of the active route, for WORD67's 0007 to follow its own 0006.
     uint32_t writtenOperation_ = 0;
     uint64_t writtenUs_ = 0;
     // Earliest bound of the latest fresh read's 6064 and 606C: a relative witness's observation time.
     uint64_t feedbackUs_ = 0;
     // Each node's latest acknowledged 607A download of this object, for TRIAL_BASE; never authority.
-    int32_t commanded_[BENCH_NODES] = {};
-    uint32_t commandedTrial_[BENCH_NODES] = {}, commandedEpoch_[BENCH_NODES] = {};
-    bool commandedKnown_[BENCH_NODES] = {}, commandedRelative_[BENCH_NODES] = {};
+    int32_t commanded_[BENCH_ROUTE_SLOTS] = {};
+    uint32_t commandedTrial_[BENCH_ROUTE_SLOTS] = {}, commandedEpoch_[BENCH_ROUTE_SLOTS] = {};
+    bool commandedKnown_[BENCH_ROUTE_SLOTS] = {}, commandedRelative_[BENCH_ROUTE_SLOTS] = {};
     // Motion admissions per motion route and node; read routes, READ_HISTORY included, have none. Indexed by
     // RouteKind up to VELOCITY_CHANGE, the last motion route.
     RouteCaps caps_; // Optional per-boot caps, all off by default (2026-11-17).
-    uint8_t motionTotal_ = 0, motionCases_[unsigned(RouteKind::BACKUP_COMPARE) + 1][BENCH_NODES] = {};
-    uint8_t positionChangeCases_[8][BENCH_NODES] = {}; ///< Per experimental position case and node.
+    uint8_t motionTotal_ = 0, motionCases_[unsigned(RouteKind::BACKUP_COMPARE) + 1][BENCH_ROUTE_SLOTS] = {};
+    uint8_t positionChangeCases_[8][BENCH_ROUTE_SLOTS] = {}; ///< Per experimental position case and node.
     // An arming route: a successful terminal whose reads context_ and identity_ still hold.
     bool armed_ = false;
     RoutePlan armedPlan_;
+    uint8_t armedPartner_ = 0;
     int32_t armedPosition_ = 0;
     uint64_t armedFeedbackUs_ = 0;
     // A paired arming: the node the steps act on now (the line's node, then the other one), and the first
@@ -1489,11 +1532,11 @@ class BenchRoute {
     // SUBDIVISION, LOOP) and node, then MODE_PROBE rows 5 + modeRaw.
     // MODE_PROBE has a separate bounded row per candidate, so one sweep need not reset the MCU.
     /** Rows 16 and 17: SAVE and RESTORE, counted, never capped by settingsPerCase. */
-    uint8_t settingsCases_[19][BENCH_NODES] = {};
+    uint8_t settingsCases_[19][BENCH_ROUTE_SLOTS] = {};
     uint8_t inputRecoveryNode_ = 0; ///< Nonzero while an edit may have changed this node's input image.
-    MotorControlCAN::LICHUAN_C::StopInputAssignment limitAssignment_[BENCH_NODES];
-    MotorControlCAN::LICHUAN_C::SoftLimitObservation softObservation_[BENCH_NODES];
-    uint8_t persistence_[BENCH_NODES] = {}; ///< SAVE and RESTORE admissions per node, capped by persistencePerNode.
+    MotorControlCAN::LICHUAN_C::StopInputAssignment limitAssignment_[BENCH_ROUTE_SLOTS];
+    MotorControlCAN::LICHUAN_C::SoftLimitObservation softObservation_[BENCH_ROUTE_SLOTS];
+    uint8_t persistence_[BENCH_ROUTE_SLOTS] = {}; ///< SAVE and RESTORE admissions per node, capped by persistencePerNode.
     // MOVE with an observer: node B's reads, apart from the route's own on node A.
     bool observerPending_ = false, observerActive_ = false;
     MotorControlCAN::CANOPEN::SdoTransfer observerExpected_;
@@ -1511,7 +1554,7 @@ class BenchRoute {
     /// QUICK_STOP after a run that ended needing a stop with none sent (backlog S16).
     bool stopAttempted_ = false;
     RouteFailure endFailure_ = RouteFailure::NONE; ///< Abort or EMCY, applied once work settles.
-    uint32_t emcyBaseline_[BENCH_NODES] = {}; ///< Each node's emcyCount when this route last handled it.
+    uint32_t emcyBaseline_[BENCH_ROUTE_SLOTS] = {}; ///< Each node's emcyCount when this route last handled it.
     const char* endWhy_ = "none";
 
     bool continueOperations(AxisSession& session, uint8_t slot, uint64_t nowUs) noexcept;
@@ -1521,9 +1564,9 @@ class BenchRoute {
     MotorControlCAN::TimingPolicy timing() const noexcept { return timing(slot()); }
     uint64_t settingsAgeUs() const noexcept { return 14 * MotorControlCAN::serviceBudgetUs(timing().responseTimeoutUs); }
     uint8_t node() const noexcept { return activeNode_ ? activeNode_ : record_->plan.node; }
-    AxisSession& axis() noexcept { return *sessions_[node() - 1]; }
-    const AxisSession& axis() const noexcept { return *sessions_[node() - 1]; }
-    uint8_t slot() const noexcept { return uint8_t(node() - 1); }
+    AxisSession& axis() noexcept { return *sessions_[slot()]; }
+    const AxisSession& axis() const noexcept { return *sessions_[slot()]; }
+    uint8_t slot() const noexcept { return slotFor(node()); }
     // The reviewed 6064 the active node's check judges: a paired move arming's other node has its own.
     int32_t startPosition() const noexcept {
         return activeNode_ && activeNode_ != record_->plan.node ? record_->plan.pairStartPosition
@@ -1595,7 +1638,7 @@ class BenchRoute {
     bool settleSettings(uint64_t nowUs) noexcept;
     bool followConfiguration(uint64_t nowUs) noexcept;
     void publishGroup(unsigned which, const MotorControlCAN::LICHUAN_C::DriverContext* read, uint64_t nowUs) noexcept;
-    AxisSession& observerAxis() noexcept { return *sessions_[record_->plan.observer - 1]; }
+    AxisSession& observerAxis() noexcept { return *sessions_[slotFor(record_->plan.observer)]; }
     bool startObserverRead(uint8_t mask, uint64_t nowUs) noexcept;
     void serviceObserverRead(uint64_t nowUs) noexcept;
     void observerReadDone(uint64_t nowUs) noexcept;
@@ -1610,6 +1653,12 @@ class BenchRoute {
     void serviceAction(uint64_t nowUs) noexcept;
     void serviceObserve(uint64_t nowUs) noexcept;
     void observeDone(uint64_t nowUs) noexcept;
+    void refreshBindings() noexcept;
+    void* tapContext_ = nullptr;
+    void (*tap_)(void*, const MotorControlCANOwner::Diagnostic&) = nullptr;
+    unsigned frozenSummaries_ = 0;
+    size_t frozenBytes_ = 0;
+    void freezeSummary() noexcept;
     unsigned summaryCount() const noexcept;
     bool formatSummary(unsigned index, char* output, size_t size) const noexcept;
 };

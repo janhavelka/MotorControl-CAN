@@ -8,11 +8,11 @@ Each --send is one step, sent only after the previous one was answered:
   T...             a bench route line; ",K" and the CRC-32 (zlib) of every byte before it are added as
                    scripts/s2_bench.py adds them; waits for TRIAL admitted or TRIAL_REFUSED, and after an
                    arming route (TY, TB, TX, Ta, Te) for its CONSOLE armed or CONSOLE arm refused notice
-  c o p s M r x A n d  one bench byte; waits for its own reply line. `r` is sent only after the route record
-                   this session saw admitted has printed its END trial line (release is refused while the
-                   record is dumped); the next T line needs that `r` first. A paired arming (Ta, Te) prints
-                   one TRIAL_PAIR line instead of its dump: `d` dumps it, and only once the console's results
-                   are released; `r` before that `d` is sent at once and refused by the firmware
+  T!dN,T or T!rN,T  dump or release node N's exact retained trial T on protocol 20. The dump waits
+                   for that record's END, even if another node's END arrives first.
+  c o p s M r x A n d  one bench byte; waits for its reply. The legacy d/r forms select a single
+                   unambiguous record. A paired arming (Ta, Te) prints TRIAL_PAIR and requires a dump
+                   before release. Console operations keep their own reply, terminal and release.
   wait ID          waits for the terminal record of console request ID, ok or not; with --no-terminal this
                    lets two axes' moves run while later steps (a stop) are sent
   pause MS         reads and records for MS milliseconds, sending nothing
@@ -20,8 +20,8 @@ Each --send is one step, sent only after the previous one was answered:
                    a new ID above every ID sent so far; a refused release ends the run
 
 A console motion line must follow its arming within the arming's age cap (about 3 s on the bench), so
-give both in one invocation. For two axes, arm both with one Ta or Te line before either moves: the
-firmware refuses every T line while the console retains an operation, the first axis's move included. Opening the port drives neither EN nor BOOT, and the port must be the
+give both in one invocation. A paired Ta or Te prepares both axes. Single-axis arming can also
+prepare an idle peer while the first axis retains a console operation. Opening the port drives neither EN nor BOOT, and the port must be the
 recorded ESP-Prog2. Nothing is retried or replayed: a refusal, an ok:false record or a timeout ends the
 run with the remaining steps unsent. Every received byte goes to --output exactly as received; the
 console lines are printed with their receive time. --dry-run prints the framed bytes and opens nothing.
@@ -34,6 +34,8 @@ Exit codes: 0 every step answered and admitted, 2 a step was refused, 1 timeout,
 """
 
 import argparse
+from console_baud import add_baud
+from s2_bench import ROUTE_PROTOCOL, pong_values
 import json
 import os
 from pathlib import Path
@@ -44,7 +46,6 @@ import zlib
 
 # The recorded fixture, as in s2_bench.py, s2_soak.py and s2_flash.py. A changed fixture needs a reviewed edit.
 FIXTURE = {"port": "COM15", "usb_serial": "94A990398B40", "vid": 0x303A, "pid": 0x1002}
-BAUD = 115200
 SCHEMA = "motorcontrolcan.console/1"
 ARMING = frozenset("YBXae")
 # Each bench byte's reply lines: (prefix, refused).
@@ -58,8 +59,8 @@ BYTE_REPLIES = {
     "A": (("TRIAL_ABORTING", False), ("TRIAL_ABORT refused", True)),
     "n": (("NETWORK ", False),),
     # A route record's dump starts with its header; a paired arming's waits for the console's results.
-    "d": (("TRIAL id=", False), ("DUMP unavailable", True), ("DUMP refused ", True)),
-    "r": (("TRIAL record released", False), ("TRIAL release refused", True), ("RELEASED record", False),
+    "d": (("TRIAL id=", False), ("DUMP unavailable", True), ("DUMP refused ", True), ("TRIAL_REFUSED ", True)),
+    "r": (("TRIAL record released", False), ("TRIAL release refused", True), ("TRIAL_REFUSED ", True), ("RELEASED record", False),
           ("RELEASE refused", True), ("PDO record released", False), ("PDO release refused", True),
           ("NMT result released", False), ("NMT release refused", True), ("CAP record released", False),
           ("CAP release refused", True), ("DISC record released", False), ("DISC release refused", True),
@@ -117,6 +118,14 @@ def frame(step):
         signed = sign_line(step)
         if len(signed) - 1 > 256:
             raise Failure("step %r: longer than the firmware's route line" % step, 1)
+        if step.startswith("T!"):
+            record = re.fullmatch(r"T!([dr])([1-9][0-9]{0,2}),([1-9][0-9]{0,9})", step)
+            if not record or int(record[2]) > 127 or int(record[3]) > 0xffffffff:
+                raise Failure("record command needs d or r, node 1..127 and trial 1..4294967295", 1)
+            return (signed + "\n").encode("ascii"), ("record", (record[1], record[2], record[3]))
+        route = re.match(r"T[A-Za-z]([1-9][0-9]{0,2}),([1-9][0-9]{0,9})(?:,|$)", step)
+        if not route or int(route[1]) > 127 or int(route[2]) > 0xffffffff:
+            raise Failure("route needs a physical node 1..127 and trial 1..4294967295", 1)
         return (signed + "\n").encode("ascii"), ("route", step[1] in ARMING)
     if len(step) == 1 and step in BYTE_REPLIES:
         return step.encode("ascii"), ("byte", step)
@@ -146,8 +155,9 @@ class Session:
     def __init__(self, port, clock, transcript, echo):
         self.port, self.clock, self.transcript, self.echo = port, clock, transcript, echo
         self.pending = b""
-        self.record_open = False  # A route record admitted in this session has not printed its END yet.
+        self.record_open = set()  # (node, trial) admissions still awaiting END on this wire.
         self.pair_undumped = False  # A paired arming's TRIAL_PAIR line came, and no dump has started.
+        self.pair = None  # The latest TRIAL_PAIR's trial and both physical nodes.
         self.terminals = {}  # Console request ID -> its terminal record, as seen.
         self.operations = []  # Operation IDs of accepted replies, in order, once each.
         self.highest = 0  # The highest console request ID sent.
@@ -165,11 +175,18 @@ class Session:
                 line = raw.decode("ascii", "replace").rstrip("\r")
                 self.echo("%.3f %s" % (self.clock(), line))
                 if line.startswith("TRIAL admitted "):
-                    self.record_open = True
+                    fields = pong_values(line)
+                    self.record_open.add((fields.get("node"), fields.get("trial")))
                 elif line.startswith("END trial "):
-                    self.record_open = False
+                    fields = pong_values(line)
+                    if "node" in fields and "trial" in fields:
+                        self.record_open.discard((fields["node"], fields["trial"].rstrip(";")))
+                    elif len(self.record_open) == 1:  # Older firmware's single untagged END.
+                        self.record_open.clear()
                 elif line.startswith("TRIAL_PAIR "):
                     self.pair_undumped = True
+                    fields = pong_values(line)
+                    self.pair = (fields.get("id"), fields.get("nodes", "").split(","))
                 elif line.startswith("TRIAL id="):
                     self.pair_undumped = False
                 record = console_record(line)
@@ -214,9 +231,30 @@ def run_step(session, step, args):
         return
     if kind == "console":
         session.highest = max(session.highest, key)
-    if kind == "byte" and key == "r" and session.record_open and not session.pair_undumped:
+    if kind == "byte" and key == "r" and len(session.record_open) == 1 and not session.pair_undumped:
         # The record is dumped whole after it ends, and released only then.
         session.until(lambda line: None if session.record_open else True, args.terminal_timeout)
+    if kind == "record":
+        action, node, trial = key
+        session.send(b"p")
+        pong = session.until(lambda line: pong_values(line) if line.startswith("PONG ") else None, args.timeout)
+        if pong.get("routes") != str(ROUTE_PROTOCOL) or pong.get("baud") != str(args.baud):
+            raise Failure("record operation requires matching route protocol and UART rate", 2)
+        session.send(data)
+        prefix = "DUMP trial " if action == "d" else "RELEASED trial "
+
+        def exact(line, expected):
+            fields = dict(word.rstrip(";").split("=", 1) for word in line.split() if "=" in word)
+            match = fields.get("node") == node and fields.get("trial") == trial
+            if line.startswith("TRIAL_REFUSED ") and ("node" not in fields or match):
+                return False
+            return True if match and line.startswith(expected) else None
+
+        if not session.until(lambda line: exact(line, prefix), args.timeout):
+            raise Failure("refused: %s" % step, 2)
+        if action == "d" and not session.until(lambda line: exact(line, "END trial "), args.terminal_timeout):
+            raise Failure("dump refused: %s" % step, 2)
+        return
     session.send(data)
     if kind == "byte":
         def reply(line):
@@ -228,19 +266,31 @@ def run_step(session, step, args):
             raise Failure("refused: %s" % step, 2)
         return
     if kind == "route":
-        def admitted(line):
-            if line.startswith("TRIAL admitted "):
+        node, trial = step[2:].split(",")[:2]
+
+        def matches(line):
+            fields = pong_values(line)
+            nodes = fields.get("nodes", fields.get("node", "")).split(",")
+            if fields.get("trial", "").rstrip(";") != trial:
+                return False
+            if node in nodes:
                 return True
-            if line.startswith("TRIAL_REFUSED "):
+            return (step[1] in "ae" and session.pair and session.pair[0] == trial and node in session.pair[1]
+                    and fields.get("node") in session.pair[1])
+
+        def admitted(line):
+            if line.startswith("TRIAL admitted ") and matches(line):
+                return True
+            if line.startswith("TRIAL_REFUSED ") and ("node=" not in line or matches(line)):
                 return False
             return None
         if not session.until(admitted, args.timeout):
             raise Failure("refused: %s" % step, 2)
         if key:
             def armed(line):
-                if line.startswith("CONSOLE armed "):
+                if line.startswith("CONSOLE armed ") and matches(line):
                     return True
-                if line.startswith("CONSOLE arm refused "):
+                if line.startswith("CONSOLE arm refused ") and matches(line):
                     return False
                 return None
             if not session.until(armed, args.timeout):
@@ -272,9 +322,9 @@ class RealBackend:
         from serial.tools import list_ports
         return list_ports.comports()
 
-    def open(self, device):
+    def open(self, device, baud):
         import serial
-        port = serial.Serial(port=None, baudrate=BAUD, timeout=0.05, write_timeout=1)
+        port = serial.Serial(port=None, baudrate=baud, timeout=0.05, write_timeout=1)
         # Set before opening, so that opening drives neither EN nor BOOT.
         port.dtr = port.rts = False
         port.port = device
@@ -291,6 +341,7 @@ def check_identity(device, ports):
 
 def main(argv=None, backend=None, clock=time.monotonic, out=print):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    add_baud(parser)
     parser.add_argument("--port", default=FIXTURE["port"])
     parser.add_argument("--send", action="append", required=True, metavar="STEP", help="One step, in order")
     parser.add_argument("--output", type=Path, help="Raw received bytes, appended exactly as received")
@@ -307,12 +358,14 @@ def main(argv=None, backend=None, clock=time.monotonic, out=print):
         steps = [change_arming(step, args.allow_changes) for step in args.send]
         framed = [frame(step) for step in steps]
         if args.dry_run:
-            for data, _ in framed:
+            for data, (kind, _) in framed:
+                if kind == "record":
+                    out(repr(b"p"))
                 out(repr(data))
             return 0
         backend = backend or RealBackend()
         check_identity(args.port, backend.comports())
-        port = backend.open(args.port)
+        port = backend.open(args.port, args.baud)
         transcript = args.output.open("ab") if args.output else open(os.devnull, "wb")
         try:
             session = Session(port, clock, transcript, out)

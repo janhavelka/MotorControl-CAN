@@ -474,3 +474,5 @@ delayed or failed stop delivery, permit loss and brake sequencing. Drive-side
 assignment uses volatile register readback. DO and 60FE writes retain their
 per-field gates. Electrical behavior, switch latency under load, brake timing and
 drive response to loss of CAN remain unqualified. [Stage report](reports/prompt_69.md)
+
+Prompt 75 adds application-owned runtime declarations, passive per-node observation and protected monitor-only routes. The S2 protocol addresses retained records by node and trial. Fixture qualification, tested capacities and UART rate results are recorded separately in [report 75](reports/prompt_75.md).

@@ -623,6 +623,19 @@ class CanBusOwner {
     bool takeDiagnostic(Diagnostic& output) noexcept;
     /** @return Fixed-scan resource copy; no I/O, clocks, callbacks or mutable view. */
     OwnerResources resources() const noexcept;
+    /** @return Bytes of one channel's reservation, urgent result, TX, reuse, active index and health blocks. */
+    static size_t channelStorageBytes() noexcept {
+        return sizeof(sequences_[0]) + sizeof(slots_[0]) + sizeof(external_[0]) +
+               sizeof(resync_[0]) + sizeof(active_[0]) + sizeof(health_[0]);
+    }
+    /** @param slot Zero-based channel. @param session Optional idle axis reservation to exempt.
+     * @param newAddress Optional proposed wire address. Pending frames for either endpoint prevent replacement.
+     * @return True when changing this inventory slot cannot lose an owner result, reservation,
+     * unresolved transfer, recovery, SYNC obligation, or outgoing frame. An application may
+     * name its own idle axis reservation, which it closes before replacing the route. */
+    bool nodeEditIdle(uint8_t slot, SequenceId session, uint8_t newAddress = 0) const noexcept;
+    /** @param slot Successfully rebound slot whose old timing, health and reuse policy must retire. */
+    void forgetNodePolicy(uint8_t slot) noexcept;
     /** @return Explicit application owner identity, not a wire token. */
     uint32_t identity() const noexcept { return identity_; }
     /** Verify the stationary native-store graph without I/O or progress.

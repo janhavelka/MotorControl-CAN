@@ -1148,6 +1148,15 @@ class TraceLoss(unittest.TestCase):
 
 
 class Grammar(unittest.TestCase):
+    def test_trial_node_counters_preserve_rebound_ids(self):
+        prefix = ("TRIAL_NODES gap=20 n1rx=3 n1unmatched=1 n2rx=5 n2unmatched=0 "
+                  "dropped0=0 dropped1=0 unmatched0=0 unmatched1=1 lost0=0 lost1=0")
+        for suffix, nodes in (("", (None, None)), (" n1=7 n2=41", (7, 41))):
+            row = evidence.parse_line(1, prefix + suffix)
+            self.assertEqual((row.status, row.extra), ("parsed", {}))
+            self.assertEqual((row.values.get("n1"), row.values.get("n2")), nodes)
+            self.assertEqual((row.values["n1rx"], row.values["n2rx"]), (3, 5))
+
     def test_unknown_kind_is_preserved_and_counted(self):
         rows = lines()
         rows.insert(3, "TWAI_ISR depth=3 lost=0")
@@ -1429,6 +1438,15 @@ class TransitionLog(unittest.TestCase):
 
 
 class Image(unittest.TestCase):
+    def test_application_baud_matches_only_when_both_records_agree(self):
+        image = dict(self.build, console_baud=2000000)
+        self.assertIn("baud", evidence.check_image(self.report, image)[0])
+        pong = next(row for row in self.report.records if row.kind == "PONG")
+        pong.values["baud"] = 921600
+        self.assertIn("baud", evidence.check_image(self.report, image)[0])
+        pong.values["baud"] = 2000000
+        self.assertEqual(evidence.check_image(self.report, image), [])
+
     def setUp(self):
         self.build = json.loads((BENCH / "20261102T173312Z-s2-upload/build.json").read_text(encoding="utf-8"))
         self.report = evidence.replay_capture(BENCH / "20261102-final-ping")

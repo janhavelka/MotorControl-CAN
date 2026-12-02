@@ -43,12 +43,59 @@ void write(FirmwareProbe& firmware, const char* message) {
         ++length; // Fixed bounded messages, each shorter than 96 bytes.
     firmware.platform().writeOutput(reinterpret_cast<const uint8_t*>(message), length);
 }
-// Prompt 57: the console's regular commands and persistence act on the first selected axis. Its storage
-// (session, motion and commissioning helpers, about 60 KB) is placed in internal RAM on that first
-// selection, never at boot, and never freed; when it cannot be placed those commands keep refusing.
 struct SelectedDispatch {
-    SelectedAxis* axis = nullptr;
-    SelectedAxisFault fault;
+    struct Slot {
+        SelectedAxis* axis = nullptr;
+        SelectedAxisFault fault;
+        uint32_t generation = 0;
+        bool placementRefused = false;
+    } slots[RuntimeNodeTable::CAPACITY];
+    static bool fault(void* context, const MotorControlCAN::Binding& binding) {
+        if (!binding.logicalAxisId || binding.logicalAxisId > RuntimeNodeTable::CAPACITY) return true;
+        auto& slot = static_cast<SelectedDispatch*>(context)->slots[binding.logicalAxisId - 1];
+        return SelectedAxisFault::sample(&slot.fault, binding);
+    }
+    SelectedAxis* forBinding(const MotorControlCAN::Binding& binding) const {
+        if (!binding.logicalAxisId || binding.logicalAxisId > RuntimeNodeTable::CAPACITY) return nullptr;
+        const auto& slot = slots[binding.logicalAxisId - 1];
+        return slot.generation == binding.bindingGeneration ? slot.axis : nullptr;
+    }
+    void follow(FirmwareProbe& firmware, MotorControlCAN::CANOPEN::SdoClient& services,
+                ProbeConsole& console, uint64_t now) {
+        const auto* target = firmware.app().selected();
+        for (unsigned i = 0; i < RuntimeNodeTable::CAPACITY; ++i) {
+            auto& slot = slots[i];
+            const auto* row = firmware.nodes().entry(i);
+            if (slot.axis && (!row || slot.generation != row->generation || !firmware.nodes().controlled(i))) {
+                if (!slot.axis->retire()) continue;
+                slot.axis->~SelectedAxis();
+                heap_caps_free(slot.axis);
+                slot = Slot();
+            }
+            if (i >= CAN_RUNTIME_AXES || !target || !row || !firmware.nodes().controlled(i) || target->channel.binding.logicalAxisId != i + 1 ||
+                target->channel.binding.endpoint.address != row->nodeId || target->channel.binding.bindingGeneration != row->generation) {
+                slot.placementRefused = false; // Another explicit selection can retry after memory becomes available.
+                continue;
+            }
+            if (!slot.axis) {
+                if (slot.placementRefused && slot.generation == row->generation) continue;
+                slot.generation = row->generation;
+                void* memory = heap_caps_aligned_alloc(alignof(SelectedAxis), sizeof(SelectedAxis),
+                                                      MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+                if (!memory) {
+                    slot.placementRefused = true;
+                    write(firmware, "MotorControl-CAN: no memory for selected axis helpers.\n");
+                    continue;
+                }
+                slot.axis = new (memory) SelectedAxis(firmware.app(), firmware.owner(), services, console,
+                                                      MotorControlCAN::LICHUAN_C::SettingsModel::CL86_C);
+            }
+            const bool opening = slot.axis->needsFollow();
+            slot.axis->follow(now);
+            if (opening && slot.axis->attached() && !slot.axis->needsFollow())
+                slot.fault.attach(target->channel.binding, services.node(uint8_t(i)));
+        }
+    }
 };
 // Inspect every role before any GPIO is changed, including a board-header override.
 bool validBoardPins(const FirmwareConfig& cfg, bool& hasIo) {
@@ -143,8 +190,8 @@ void ownerTask(void*) {
     commands.attachDevice(device);
     static DRAM_ATTR SelectedDispatch selected;
     CanRuntimeMotion::Board policy;
-    policy.context = &selected.fault;
-    policy.fault = SelectedAxisFault::sample;
+    policy.context = &selected;
+    policy.fault = SelectedDispatch::fault;
     auto& backend = espCanAttach(commands, firmware);
     backend.setBoard(policy);
     ConsoleBusSource bus; // `drv bus`: the TWAI error counters, bus evidence.
@@ -165,18 +212,19 @@ void ownerTask(void*) {
     preflight.check = [](void* context, MotorControlCANOwner::SequenceId sequence,
                          const MotorControlCAN::CANOPEN::SdoTransfer& transfer, uint64_t now) {
         SelectedDispatch& d = *static_cast<SelectedDispatch*>(context);
-        return d.axis && d.axis->ownsDownload(sequence, transfer) &&
-               d.axis->preflight(sequence, transfer, now, SelectedAxisFault::sample(&d.fault, transfer.channel.binding));
+        auto* axis = d.forBinding(transfer.channel.binding);
+        return axis && axis->ownsDownload(sequence, transfer) &&
+               axis->preflight(sequence, transfer, now, SelectedDispatch::fault(context, transfer.channel.binding));
     };
     firmware.setPreflight(preflight);
     if (hasIo) {
         firmware.transport().setDownloadInterlock(&selected, [](void* context,
             const MotorControlCAN::CANOPEN::SdoTransfer& transfer, uint64_t now) {
             const auto& d = *static_cast<const SelectedDispatch*>(context);
-            return d.axis && d.axis->motion().boardAllowsDownload(transfer, now);
+            auto* axis = d.forBinding(transfer.channel.binding);
+            return axis && axis->motion().boardAllowsDownload(transfer, now);
         });
     }
-    bool selectedRefused = false;
     // Silence a configured transceiver before anything else; the controller stays closed.
     firmware.prepare(configuration);
     if (firmware.prepared()) {
@@ -195,6 +243,24 @@ void ownerTask(void*) {
     // Initialize before starting CAN. No automatic record write or erase is attempted.
     if (!turnHook.turn && configuration.configured) applicationStore.initialize();
     if (!turnHook.turn) {
+        commands.setMemorySource(espReadMemory);
+        commands.setNodeMemorySource(&selected, [](void* context, unsigned i, NodeMemory& out) {
+            if (i >= RuntimeNodeTable::CAPACITY) return false;
+            const auto* axis = static_cast<SelectedDispatch*>(context)->slots[i].axis;
+            if (axis) {
+                out.axis = sizeof(SelectedAxis);
+                out.session = sizeof(AxisSession);
+                out.motion = sizeof(ProbeMotion);
+                out.records = sizeof(AxisRecords);
+                out.evidence = axis->evidenceBytes();
+            }
+            return true;
+        });
+        firmware.nodes().setEditGuard(&selected, [](void* context, unsigned i) {
+            auto* axis = static_cast<SelectedDispatch*>(context)->slots[i].axis;
+            return !axis || axis->idleForEdit();
+        });
+        commands.attachNodeTable(firmware.nodes());
         commands.attachStartup(startup, axisTable, settingsStore, eventLog, applicationStore.events());
         commands.setResetTest(espCanResetTest);
     }
@@ -265,20 +331,7 @@ void ownerTask(void*) {
             uint64_t now = 0;
             if (firmware.platform().nowUs(now)) {
                 commands.service(now);
-                if (!selected.axis && !selectedRefused && firmware.app().selected()) {
-                    void* memory = heap_caps_aligned_alloc(alignof(SelectedAxis), sizeof(SelectedAxis),
-                                                           MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-                    if (memory) {
-                        selected.axis = new (memory) SelectedAxis(firmware.app(), firmware.owner(), services,
-                                                                 commands, MotorControlCAN::LICHUAN_C::SettingsModel::CL86_C);
-                    } else {
-                        selectedRefused = true;
-                        write(firmware, "MotorControl-CAN: no memory for the selected axis; its commands refuse.\n");
-                    }
-                }
-                if (selected.axis && selected.axis->needsFollow() && selected.axis->follow(now)) {
-                    selected.fault.attach(selected.axis->target().channel.binding, device.node());
-                }
+                selected.follow(firmware, services, commands, now);
             }
         }
         // The application, console, runtime and job share one owner. Install failure stays

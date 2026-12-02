@@ -11,6 +11,15 @@
 
 namespace MotorControlCANExample {
 class ProbeDevice;
+class RuntimeNodeTable;
+/** Check the four product fields of a typed observation against an explicit table declaration.
+ * @param observed Product identity and original read window. @param current Current route and boot.
+ * @param expected Declared product. Firmware comparison remains the native action's responsibility.
+ * @param nowUs Current owner time. @param maximumAgeUs Maximum age of earliest field, zero disables age only.
+ * @return Local refusal for another target, stale evidence or product mismatch. */
+MotorControlCAN::Status checkNodeProduct(const MotorControlCAN::LICHUAN_C::IdentityObservation& observed,
+    const MotorControlCAN::LICHUAN_C::ReadTarget& current, const MotorControlCAN::LICHUAN_C::IdentityValues& expected,
+    uint64_t nowUs, uint64_t maximumAgeUs) noexcept;
 using MotorControlCANOwner::CanBusOwner;
 using MotorControlCANOwner::Health;
 using MotorControlCANOwner::RequestId;
@@ -85,6 +94,21 @@ class ProbeApp {
      * @param device Stationary same-owner helper. Existing different attachment is refused.
      * @return True for the sole attachment; borrowed until app destruction. */
     bool attachDevice(ProbeDevice& device) noexcept;
+    /** @param table Sole application node table, borrowed until its destructor clears this attachment. */
+    void setNodeTable(const RuntimeNodeTable& table) noexcept;
+    /** @param table Table about to end its lifetime. Other attachments remain intact. */
+    void clearNodeTable(const RuntimeNodeTable& table) noexcept { if (nodeTable_ == &table) nodeTable_ = nullptr; }
+    /** @param current Native target. @param observed Checked identity acquired for that target.
+     * @param nowUs Owner time. @param maximumAgeUs Inclusive native age guard, zero disables age only.
+     * @return Table product check for a controlled binding. An application without a table uses its native gates. */
+    MotorControlCAN::Status checkDeclaredProduct(const MotorControlCAN::LICHUAN_C::ReadTarget& current,
+        const MotorControlCAN::LICHUAN_C::IdentityObservation& observed, uint64_t nowUs, uint64_t maximumAgeUs) noexcept;
+    /** Check the last matching typed identity on this exact controlled slot and controller epoch.
+     * @param current Current route, binding, configuration and boot. @param nowUs Owner time.
+     * @param maximumAgeUs Inclusive age from the first observed field, zero disables age only.
+     * @return OK for fresh matching evidence or for a graph without a node table. */
+    MotorControlCAN::Status requireDeclaredProduct(const MotorControlCAN::LICHUAN_C::ReadTarget& current,
+            uint64_t nowUs, uint64_t maximumAgeUs) const noexcept;
     /** @param owner Expected sole owner. @return True only for this stationary owner graph. */
     bool usesOwner(const CanBusOwner& owner) const noexcept { return &owner == &owner_; }
     ProbeApp(const ProbeApp&) = delete;            ///< No copying live reservation/result handles.
@@ -171,6 +195,8 @@ class ProbeApp {
                                  const MotorControlCAN::LICHUAN_C::ReadTarget& current) noexcept;
     /** @return Borrowed selection until successful select/destruction; null before selection. */
     const MotorControlCAN::LICHUAN_C::ReadTarget* selected() const noexcept;
+    /** @param previous Retired binding to deselect. Copied results keep their provenance. */
+    void forgetSelection(const MotorControlCAN::Binding& previous) noexcept;
     /** Explicitly prepare finite raw identity reads, without transmitting.
      * @param[in] nowUs Nondecreasing supplied monotonic us; zero valid.
      * @param[in] deadlineUs Exclusive immutable overall cutoff, greater than nowUs.
@@ -327,6 +353,9 @@ class ProbeApp {
      * @return Open session of that binding, or null. Sessions advance in service.
      */
     AxisSession* axis(const MotorControlCAN::Binding& binding) noexcept;
+    /** Forget a closed session before its caller-owned storage is released or reconstructed.
+     * @param session Stationary session from this graph. @return False while it remains open. */
+    bool forgetClosedAxis(AxisSession& session) noexcept;
     /** @return Current owner request handle by value; default invalid between fields. */
     RequestId pendingRequest() const noexcept { return pending_; }
     /** Evidence class of the latest owner terminal the current read consumed (prompt 55, guide rule
@@ -423,6 +452,13 @@ class ProbeApp {
   private:
     uint8_t producerFor(const MotorControlCAN::Binding& binding) const noexcept;
     ProbeDevice* device_ = nullptr;
+    const RuntimeNodeTable* nodeTable_ = nullptr;
+    struct ProductWitness {
+        uint64_t earliestUs = 0;
+        uint32_t binding = 0, configuration = 0, boot = 0, controller = 0;
+    } products_[MotorControlCAN::CANOPEN::SdoClient::CHANNELS];
+    bool declaredTarget(const MotorControlCAN::LICHUAN_C::ReadTarget& current) const noexcept;
+    void observeProduct(uint64_t nowUs) noexcept;
     CanBusOwner& owner_;
     ProbePlatform& platform_;
     MotorControlCAN::AxisConfig hostAxis_;

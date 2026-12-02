@@ -57,6 +57,8 @@ def firmware_inventory(root=ROOT):
                 "examples/common/ProbeConsoleRuntime.cpp", "examples/common/HeadlessJob.cpp",
                 "examples/common/AxisSettingsStore.cpp", "examples/common/ApplicationEventLog.cpp", "examples/common/StartupChecks.cpp", "examples/common/ProbeConsoleStartup.cpp", "examples/common/EspApplicationStore.cpp",
                 "examples/common/HardwareWatchdog.cpp",
+                "examples/common/RuntimeNodeTable.cpp",
+                "examples/common/ProbeConsoleNodes.cpp",
                 "examples/common/ApplicationIo.cpp",
                 "examples/common/DriveIo.cpp",
                 "examples/common/ProbeConsoleBoardIo.cpp",

@@ -597,6 +597,23 @@ public:
      * null for invalid/unconfigured slots. Copy retained provenance.
      */
     const SdoChannel* channel(uint8_t slot) const;
+    /** @return Bytes of an adapter channel including its native engine, network evidence and write policy. */
+    static size_t channelStorageBytes() { return sizeof(channels_[0]) + sizeof(restrictedNodes_[0]); }
+    /** Preflight an application inventory edit without changing evidence. Replacement, when
+     * supplied, uses the standard SDO/heartbeat/EMCY identifiers. Refuses unresolved work,
+     * live or retained services, other bindings on the same node, and identifier conflicts.
+     * @param slot Host channel index. @param replacement New local route, or null to remove.
+     * @param nowUs Monotonic owner time. @return True if the edit can proceed unchanged at this time. */
+    bool canReplaceNode(uint8_t slot, const NetworkRoute* replacement, uint64_t nowUs) const;
+    /** Commit a preflighted edit on the serialized owner. Revokes dependent observations,
+     * preserves request generations and retired PDO identifiers, and sends nothing. A zero
+     * restricted address permits writes. Otherwise the address refuses NMT/RPDO and downloads.
+     * @param slot Host channel index. @param replacement New local route, or null to remove.
+     * @param restrictedAddress Node protected against writes, or zero. @param nowUs Monotonic owner time.
+     * @return True after the new local route and write policy have been installed. */
+    bool replaceNode(uint8_t slot, const NetworkRoute* replacement, uint8_t restrictedAddress, uint64_t nowUs);
+    /** @param address Destination node, or zero for broadcast. @return Whether inventory policy allows device-changing traffic. */
+    bool permitsNodeWrite(unsigned address) const;
     /** At most one initiation, two engine progression calls and one FIFO drain per channel.
      * Overall expiry wins at equality, before queue/response work. All subcutoffs
      * use remaining-budget subtraction, so UINT64_MAX cannot overflow additions.
@@ -773,11 +790,14 @@ public:
     const CO_CANmodule_t* port(uint8_t slot) const;
 
 private:
+    bool configureService(uint8_t slot, const SdoChannel& route, bool confirmed, bool fresh);
+    bool nmtHoldsAddress(unsigned address) const;
     struct Channel {
         CO_CANmodule_t port = {};
         CO_SDOclient_t engine = {};
         SdoChannel route;
         bool configured = false, confirmed = false, unresolved = false;
+        bool unconfirmedWrite = false; // Survives terminal release and local SDO resynchronization.
         bool occupied = false, terminal = false, started = false, awaiting = false;
         bool queued = false, possible = false, txConfirmed = false, cleanup = false;
         bool unsizedExpedited = false;
@@ -831,6 +851,7 @@ private:
         NodeSnapshot network;
         NetworkObserver observer;
     } channels_[CHANNELS];
+    uint8_t restrictedNodes_[CHANNELS] = {};
     uint64_t lastUs_ = 0;
     ControllerState controllerState_ = ControllerState::UNKNOWN;
     NetworkObservation networkHistory_[NETWORK_HISTORY];

@@ -16,7 +16,8 @@ enum class StartupOutcome : uint8_t {
     IDENTITY_MISMATCH, ///< Current product identity differs from the table's reference.
     CONFIG_MISMATCH,   ///< One or more configured raw field comparisons differ.
     UNRESOLVED,        ///< Readback, route eligibility, correlation or other prerequisites failed.
-    ACK_REQUIRED       ///< Recheck passed but explicit operator acknowledgement is still required.
+    ACK_REQUIRED,      ///< Recheck passed but explicit operator acknowledgement is still required.
+    SKIPPED            ///< Empty, disabled or monitor-only declaration has no active startup check.
 };
 /** Exact expected and acquired raw configuration field. */
 struct StartupMismatch {
@@ -77,6 +78,13 @@ class StartupChecks {
     void advance(uint64_t nowUs, const CanRuntimeStatus& status) noexcept;
     /** @return True while the startup sequence reserves its shared read workspace. */
     bool busy() const noexcept { return phase_ != Phase::IDLE; }
+    /** @param channel Runtime node slot. @return True while this startup pass owns a pending
+     * or executing check on that slot, including time spent listening or awaiting a reply. */
+    bool holdsNode(unsigned channel) const noexcept;
+    /** Withdraw the previous binding's startup and release evidence after an idle table edit.
+     * A new controlled entry requires a new explicit startup check. No traffic is scheduled here.
+     * @param channel Edited slot. @param after Valid committed declaration, empty for removal. */
+    void nodeEdited(unsigned channel, const RuntimeNodeEntry& after) noexcept;
     /** @return True after a valid startup table was selected at least once. */
     bool started() const noexcept { return started_; }
     /** @return True once every required axis has passed and any optional missing axis is excluded. */
@@ -118,12 +126,16 @@ class StartupChecks {
     MotorControlCAN::CANOPEN::SdoClient& services_;
     AxisSettingsTable table_;
     StartupAxisReport reports_[AXIS_SETTINGS_CAPACITY];
-    CanRuntimeStatus previous_;
+    struct PreviousChecks {
+        CanAxisStatus axes[AXIS_SETTINGS_CAPACITY];
+        bool controllerReady = false;
+    } previous_;
     uint32_t previousBootUps_[AXIS_SETTINGS_CAPACITY] = {};
     Phase phase_ = Phase::IDLE;
     bool started_ = false, initial_ = true, initialReady_ = false, stopOthers_ = true;
     uint8_t channel_ = 0, step_ = 0, pending_ = 0, lost_ = 0, stopMask_ = 0, rebootMask_ = 0;
     uint8_t bootRepair_ = 0; // An observed boot permits one explicit marker under the existing reuse policy.
+    uint8_t checkedLanes_ = 0; // Controlled lanes included in this boot's explicit startup recipe.
     RequestId marker_;
     uint32_t markerSerial_ = 0;
     uint32_t controllerEpoch_ = 0;

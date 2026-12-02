@@ -43,6 +43,7 @@ DriveIo::DriveIo(ProbeApp& app, CanBusOwner& owner, C::SdoClient& services, Axis
     : app_(app), owner_(owner), services_(services), session_(session), target_(target),
       axis_(axis), reference_(reference) {}
 DriveIo::~DriveIo() { delete work_; }
+size_t DriveIo::allocatedBytes() const noexcept { return work_ ? sizeof(Workspace) : 0; }
 ProbeSettings* DriveIo::settings() noexcept { return work_ ? &work_->settings : nullptr; }
 
 M::Status DriveIo::sample(bool configuration, uint64_t now, uint64_t deadline,
@@ -79,10 +80,18 @@ bool DriveIo::capture(uint32_t operation) noexcept {
     (configuration ? work_->configuration.read : work_->state) = read;
     return true;
 }
+bool DriveIo::productCurrent(uint64_t now) const noexcept {
+    // The original reservation remains on the physical route through every download. The
+    // first possible write already advanced target_'s configuration for the later readback.
+    return work_ && app_.requireDeclaredProduct(work_->settings.context().reservation.target, now,
+                                                CONFIGURATION_AGE_US).isOk();
+}
 M::Status DriveIo::assign(uint32_t input, uint32_t function, uint32_t inverted,
                           uint64_t now, uint64_t deadline) noexcept {
     if (input >= 7 || inverted > 1 || !(function == 1 || function == 2 || function == 3 || function == 5 || function == 6))
         return M::Status(M::Err::ILLEGAL_VALUE, 0, "DI 0..6, function 1,2,3,5,6 and polarity 0 or 1 required");
+    const auto product = app_.requireDeclaredProduct(target_, now, CONFIGURATION_AGE_US);
+    if (!product) return product;
     if (!work_ || !selected(app_, target_) || app_.readContext().state != M::ReadState::EMPTY ||
         !session_.isOpen() || !sameSequence(work_->configurationSequence, session_.sequence()) ||
         !sameSequence(work_->stateSequence, session_.sequence()) || work_->state.state != M::ReadState::SUCCEEDED ||

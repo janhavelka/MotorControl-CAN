@@ -174,6 +174,11 @@ class AxisSession {
     const MotorControlCAN::Binding& binding() const noexcept { return target_.channel.binding; }
     /** @return The reservation this session uses; meaningful only while open. */
     MotorControlCANOwner::SequenceId sequence() const noexcept { return sequence_; }
+    /** @return True when this session can relinquish its binding without losing a stop or write fence. */
+    bool canRetireBinding() const noexcept {
+        return !busy() && ownsReservation_ && !moveFenced_ && !clearBlocked_ && !faultBlocked_ &&
+               !velocityNeedsStop_ && !homeNeedsStop_ && !unqualifiedStop_;
+    }
     /** Borrow the current reservation and its observed subdivision for read-only native views.
      * @return Current native reservation, valid only while the session owns its sequence.
      * Never retain across session operations. */

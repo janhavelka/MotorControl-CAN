@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "BenchRoute.h"
+#include "CanRuntime.h"
 #include <MotorControlCAN/profiles/lichuan_c/Records.h>
 #include <MotorControlCAN/profiles/lichuan_c/State.h>
 #include <cstdarg>
@@ -208,7 +209,7 @@ struct Range {
         uint16_t(offsetof(RoutePlan, member)),                                                      \
             uint8_t(sizeof(static_cast<RoutePlan*>(nullptr)->member)), range.low, range.high        \
     }
-constexpr Range NODE = {1, BENCH_NODES}, TRIAL = {1, UINT32_MAX}, FLAG = {0, 1}, SIGNED32 = {INT32_MIN, INT32_MAX};
+constexpr Range NODE = {1, 127}, TRIAL = {1, UINT32_MAX}, FLAG = {0, 1}, SIGNED32 = {INT32_MIN, INT32_MAX};
 constexpr Range ACTION_MS = {1, 55000}, OPTIONAL_MS = {0, 55000}, ACTION_INTERVAL = {10, 10000};
 constexpr Range U16 = {0, UINT16_MAX}, MASK = {1, UINT16_MAX}, U32 = {0, UINT32_MAX}, SOURCE = {1, 2};
 constexpr Range TARGET = {-1000000, 1000000}, CYCLE_MS = {20, 5000}, STOP_KIND = {0, 2};
@@ -217,7 +218,7 @@ constexpr Range STOP_AFTER = {0, 16}, STOP_INTERVAL = {0, 10000}, MODE_CYCLES = 
 constexpr Range MODE_INTERVAL = {100, 5000}, CYCLES = {1, 16}, START = {1, 2}, SHAFT = {0, 2}, KIND = {1, 2};
 constexpr Range WORD_CYCLES = {1, 4}, PREDECESSOR = {1, 3}, RELATIVE_BASE = {0, 2};
 // 2202 codes 0 and 1 only (EN86/ZH86 p18); the EDS default 10 is not a documented code. DI3 cases 1..4.
-constexpr Range LIMIT_CODE = {0, 1}, DI3_CASE = {1, 4}, OBSERVER = {0, BENCH_NODES};
+constexpr Range LIMIT_CODE = {0, 1}, DI3_CASE = {1, 4}, OBSERVER = {0, 127};
 // Documentary native ranges (EN86/ZH86 p11). A move admits what prepareMoveAbsolute does (Q11).
 constexpr Range RPM = {0, 3000}, RAMP_MS = {0, 2000}, MOVE_RPM = {1, 3000}, MOVE_RAMP_MS = {1, 2000};
 // VELOCITY's StatusLayout numbers, 1 EN86 to 4 OP86 (routePlanValid refuses 3, ZH57). HOME's Lichuan
@@ -1094,9 +1095,32 @@ bool checkRouteIntegrity(const char* text, size_t size, size_t& body) noexcept {
     return true;
 }
 
+bool parseTrialControl(const char* text, size_t size, char& action, unsigned& node, uint32_t& trial) noexcept {
+    if (!text || size < 5 || text[0] != '!' || (text[1] != 'd' && text[1] != 'r')) return false;
+    const char* p = text + 2;
+    const char* end = text + size;
+    int64_t address = 0, id = 0;
+    const Field addressField = {0, 0, 1, 127}, trialField = {0, 0, 1, UINT32_MAX};
+    if (!field(p, end, addressField, false, address) || !field(p, end, trialField, true, id)) return false;
+    action = text[1];
+    node = unsigned(address);
+    trial = uint32_t(id);
+    return true;
+}
 BenchRoute::BenchRoute(FirmwareProbe& firmware, C::SdoClient& services,
                        const RouteCallbacks& callbacks, RouteRecord* storage) noexcept
     : firmware_(firmware), services_(services), callbacks_(callbacks) { bindRecordStorage(storage); }
+uint8_t BenchRoute::pairNode(unsigned node) const noexcept {
+    uint8_t other = 0;
+    for (unsigned slot = 0; slot < BENCH_ROUTE_SLOTS; ++slot) {
+        const auto* entry = firmware_.nodes().entry(slot);
+        if (entry && entry->nodeId != node && firmware_.nodes().controlled(slot)) {
+            if (other) return 0;
+            other = entry->nodeId;
+        }
+    }
+    return other;
+}
 bool BenchRoute::bindRecordStorage(RouteRecord* storage) noexcept {
     if (storage == record_)
         return true;
@@ -1107,7 +1131,7 @@ bool BenchRoute::bindRecordStorage(RouteRecord* storage) noexcept {
          storageOverlaps(storage, sizeof *storage, &services_, sizeof services_) ||
          (work_ && storageOverlaps(storage, sizeof *storage, work_, sizeof *work_)))))
         return false;
-    for (unsigned i = 0; storage && i < BENCH_NODES; ++i)
+    for (unsigned i = 0; storage && i < BENCH_ROUTE_SLOTS; ++i)
         if (sessions_[i] && storageOverlaps(storage, sizeof *storage, sessions_[i], sizeof *sessions_[i]))
             return false;
     record_ = storage;
@@ -1117,7 +1141,7 @@ bool BenchRoute::preflight(SequenceId sequence, const C::SdoTransfer& transfer,
                            uint64_t now) noexcept {
     // Positive ownership precedes the session's permissive preflight. An unrelated producer
     // cannot borrow a session's default acceptance to send an unnotified settings write.
-    for (unsigned slot = 0; slot < BENCH_NODES; ++slot) {
+    for (unsigned slot = 0; slot < BENCH_ROUTE_SLOTS; ++slot) {
         AxisSession* session = sessions_[slot];
         if (!session || !session->ownsDownload(sequence, transfer))
             continue;
@@ -1167,7 +1191,7 @@ bool BenchRoute::unhandledFault(uint8_t slot) const noexcept {
             ((inputRecoveryNode_ || record_->inputEdited) && record_->plan.kind == RouteKind::INPUT_TRIAL));
 }
 void BenchRoute::noteEmcyHandled() noexcept {
-    for (uint8_t slot = 0; slot < BENCH_NODES; ++slot)
+    for (uint8_t slot = 0; slot < BENCH_ROUTE_SLOTS; ++slot)
         if (const C::NodeSnapshot* node = services_.node(slot))
             emcyBaseline_[slot] = node->emcyCount;
 }
@@ -1192,10 +1216,10 @@ bool BenchRoute::noteSettings(SequenceId sequence, const C::SdoTransfer& transfe
     return true;
 }
 bool BenchRoute::attach(unsigned node, AxisSession& session) noexcept {
-    if (node < 1 || node > BENCH_NODES || sessions_[node - 1] || session.isOpen() ||
+    if (slotFor(node) >= CAN_RUNTIME_AXES || slotFor(node) >= BENCH_ROUTE_SLOTS || sessions_[slotFor(node)] || session.isOpen() ||
         (record_ && storageOverlaps(record_, sizeof *record_, &session, sizeof session)))
         return false;
-    sessions_[node - 1] = &session;
+    sessions_[slotFor(node)] = &session;
     return true;
 }
 bool BenchRoute::attachSaveWork(SaveWork& work) noexcept {
@@ -1386,9 +1410,9 @@ bool BenchRoute::currentTarget(L::ReadTarget& output) const noexcept {
 }
 bool BenchRoute::rememberLimits(unsigned node, const L::StopInputAssignment& assignment,
                                 const L::SoftLimitObservation& soft) noexcept {
-    if (!node || node > BENCH_NODES)
+    if (slotFor(node) >= BENCH_ROUTE_SLOTS)
         return false;
-    const unsigned slot = node - 1;
+    const unsigned slot = slotFor(node);
     const C::SdoChannel* channel = services_.channel(uint8_t(slot));
     const C::NodeSnapshot* state = services_.node(uint8_t(slot));
     if (!channel || !state || state->exhausted ||
@@ -1402,10 +1426,10 @@ bool BenchRoute::rememberLimits(unsigned node, const L::StopInputAssignment& ass
 }
 bool BenchRoute::copyLimits(unsigned node, L::StopInputAssignment& assignment,
                             L::SoftLimitObservation& soft) const noexcept {
-    if (!node || node > BENCH_NODES || !limitAssignment_[node - 1].target.nodeGeneration)
+    if (slotFor(node) >= BENCH_ROUTE_SLOTS || !limitAssignment_[slotFor(node)].target.nodeGeneration)
         return false;
-    assignment = limitAssignment_[node - 1];
-    soft = softObservation_[node - 1];
+    assignment = limitAssignment_[slotFor(node)];
+    soft = softObservation_[slotFor(node)];
     return true;
 }
 void BenchRoute::fixtureLimitOptions(const L::ReadTarget& target, const L::ReadContext& state,
@@ -1421,7 +1445,30 @@ M::TimingPolicy BenchRoute::timing(uint8_t channel) const noexcept {
         firmware_.owner().timing(route->binding, policy);
     return policy;
 }
+void BenchRoute::refreshBindings() noexcept {
+    for (unsigned slot = 0; slot < BENCH_ROUTE_SLOTS; ++slot) {
+        const auto* row = firmware_.nodes().entry(slot);
+        const uint32_t generation = row ? row->generation : 0;
+        if (generation_[slot] == generation) continue;
+        generation_[slot] = generation;
+        lastTrial_[slot] = 0;
+        triggerOperation_[slot] = haltOperation_[slot] = 0;
+        commandedKnown_[slot] = false;
+        limitAssignment_[slot] = L::StopInputAssignment();
+        softObservation_[slot] = L::SoftLimitObservation();
+        moveAxes_[slot] = M::AxisConfig();
+        moveReferences_[slot] = M::AxisReference();
+        holds_[slot] = EnableFaultHold();
+        if (save_) {
+            save_->backup[slot].recordId = 0;
+            save_->restoreEffects[slot] = false;
+        }
+        if (armed_ && (!row || slotFor(armedPlan_.node) == slot || slotFor(armedPlan_.node) >= BENCH_ROUTE_SLOTS ||
+                       isArmingPair(armedPlan_.kind))) armed_ = false;
+    }
+}
 const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
+    refreshBindings();
     if (occupied_)
         return "busy";
     if (!inputReviewAllows(plan))
@@ -1431,15 +1478,19 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
     // A plan built in code is judged as the parser judges a line, before any bound divides by it.
     if (!routePlanValid(plan))
         return "plan";
-    const uint8_t index = uint8_t(plan.node - 1);
+    const uint8_t index = slotFor(plan.node);
+    if (index >= CAN_RUNTIME_AXES || !firmware_.nodes().controlled(index)) return "route";
+    if (plan.observer && !firmware_.nodes().controlled(slotFor(plan.observer))) return "observer";
+    if (isArmingPair(plan.kind) && !pairNode(plan.node)) return "pair";
     AxisSession* session = sessions_[index];
     if (!session)
         return "session";
-    if (plan.trial <= lastTrial_)
+    if (plan.trial <= lastTrial_[index])
         return "trial";
     MotorControlCANOwner::CanBusOwner& owner = firmware_.owner();
     if (now < lastUs_ || now < owner.lastTimeUs() || !firmware_.running() || firmware_.progressionFailed() ||
-        firmware_.app().readContext().state != M::ReadState::EMPTY || firmware_.app().pendingRequest().owner)
+        (firmware_.app().readContext().state != M::ReadState::EMPTY &&
+         firmware_.app().readContext().target.channel.binding.endpoint.address == plan.node))
         return "state";
     observeEnableFaults();
     const bool drivesAxis = isVelocity(plan.kind) || plan.kind == RouteKind::ENABLE || plan.kind == RouteKind::HOME ||
@@ -1532,7 +1583,7 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
         return "eligibility";
     // The observer is read on its own route and session, opened here if this is its first route.
     if (plan.kind == RouteKind::MOVE && plan.observer) {
-        const uint8_t other = uint8_t(plan.observer - 1);
+        const uint8_t other = slotFor(plan.observer);
         AxisSession* watcher = sessions_[other];
         const C::SdoChannel* otherChannel = services_.channel(other);
         const C::NodeSnapshot* otherNode = services_.node(other);
@@ -1566,8 +1617,7 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
     // 000F for a move, and fence. Nothing of either node is changed by a refusal here.
     AxisSession* pair = nullptr;
     if (isArmingPair(plan.kind)) {
-        static_assert(BENCH_NODES == 2, "a pair is both nodes of the two-node fixture");
-        const uint8_t other = uint8_t(BENCH_NODES - 1 - index);
+        const uint8_t other = slotFor(pairNode(plan.node));
         pair = sessions_[other];
         const C::SdoChannel* otherChannel = services_.channel(other);
         const C::NodeSnapshot* otherNode = services_.node(other);
@@ -1592,11 +1642,13 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
     }
     // Last, so that a refusal above leaves every reservation's numbering as it was.
     if (!continueOperations(*session, index, now) ||
-        (pair && !continueOperations(*pair, uint8_t(BENCH_NODES - 1 - index), now)) ||
+        (pair && !continueOperations(*pair, slotFor(pairNode(plan.node)), now)) ||
         (plan.kind == RouteKind::MOVE && plan.observer &&
-         !continueOperations(*sessions_[plan.observer - 1], uint8_t(plan.observer - 1), now)))
+         !continueOperations(*sessions_[slotFor(plan.observer)], slotFor(plan.observer), now)))
         return "session";
-    lastTrial_ = plan.trial;
+    frozenSummaries_ = 0;
+    frozenBytes_ = 0;
+    lastTrial_[index] = plan.trial;
     backupPrintDueUs_ = 0;
     if (plan.kind == RouteKind::BACKUP_COMPARE)
         save_->after = PersistenceBackup(); // This route's re-read only.
@@ -1616,6 +1668,7 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
         ++persistence_[index];
     RouteRecord& r = *record_;
     r.plan = plan;
+    r.pairedNode = pair ? pairNode(plan.node) : 0;
     r.failure = RouteFailure::NONE;
     r.why = "none";
     r.terminal = r.evidenceLost = r.lossCancel = r.tailOverflow = r.unsettled = false;
@@ -1701,7 +1754,8 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
     r.observerMonitors = 0;
     std::memset(r.observerEmcyData, 0, sizeof r.observerEmcyData);
     r.observerCheck = r.observerLast = RouteSnapshot();
-    r.nodeRx[0] = r.nodeRx[1] = r.nodeUnmatched[0] = r.nodeUnmatched[1] = 0;
+    std::memset(r.nodeRx, 0, sizeof r.nodeRx);
+    std::memset(r.nodeUnmatched, 0, sizeof r.nodeUnmatched);
     const MotorControlCANOwner::Stats counters = owner.stats();
     r.droppedBefore = r.droppedAfter = counters.rxDropped;
     r.unmatchedBefore = r.unmatchedAfter = counters.unmatchedFrames;
@@ -1742,6 +1796,7 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
     // Older copies belong to earlier work; this record starts with an empty owner trace.
     for (unsigned i = 0; i < MotorControlCANOwner::CanBusOwner::TRACE_CAPACITY && owner.takeDiagnostic(diagnostic_);
          ++i) {
+        if (tap_) tap_(tapContext_, diagnostic_);
     }
     overwritten_ = owner.stats().traceOverwritten;
     rxLost_ = owner.stats().rxLost;
@@ -2040,9 +2095,9 @@ void BenchRoute::copyTraffic(const Diagnostic& in, bool tail) noexcept {
     // their node in the low seven bits.
     const unsigned from = in.frame.id & 0x7fu;
     if (!tail && in.kind == DiagnosticKind::RX && !in.frame.extended && in.frame.id >= 0x80 && in.frame.id < 0x780 &&
-        from >= 1 && from <= BENCH_NODES) {
-        ++record_->nodeRx[from - 1];
-        record_->nodeUnmatched[from - 1] = uint16_t(record_->nodeUnmatched[from - 1] + !in.accepted);
+        slotFor(from) < BENCH_ROUTE_SLOTS) {
+        ++record_->nodeRx[slotFor(from)];
+        record_->nodeUnmatched[slotFor(from)] = uint16_t(record_->nodeUnmatched[slotFor(from)] + !in.accepted);
     }
     std::memcpy(out.data, in.frame.data, sizeof out.data);
     out.kind = uint8_t(in.kind);
@@ -2076,6 +2131,7 @@ void BenchRoute::capture(bool tail) noexcept {
                          firmware_.owner().takeDiagnostic(diagnostic_);
          ++i) {
         const Diagnostic& d = diagnostic_;
+        if (tap_) tap_(tapContext_, d);
         if (d.kind == DiagnosticKind::TERMINAL) {
             if (!tail)
                 copyTerminal(d.completion);
@@ -2094,7 +2150,7 @@ void BenchRoute::capture(bool tail) noexcept {
                            d.frame.dlc >= 2 && ((d.frame.data[0] | d.frame.data[1]) || inputEvent);
         // A paired arming acquires on both nodes: a nonzero EMCY from either ends it.
         const bool pairNode = isArmingPair(record_->plan.kind) &&
-                              d.frame.id == 0x80u + (BENCH_NODES + 1u - record_->plan.node);
+                              d.frame.id == 0x80u + record_->pairedNode;
         if (fault && !record_->emcy && (d.frame.id == emcyId || pairNode)) {
             record_->emcy = true;
             std::memcpy(record_->emcyData, d.frame.data, sizeof record_->emcyData);
@@ -2151,12 +2207,13 @@ void BenchRoute::finish(RouteFailure failure, const char* why, uint64_t now) noe
         callbacks_.sample(callbacks_.context, record_->after);
     services_.clearUploadExperiment(slot());
     if (isArmingPair(record_->plan.kind))
-        services_.clearUploadExperiment(uint8_t(record_->plan.node - 1));
+        services_.clearUploadExperiment(slotFor(record_->plan.node));
     noteEnd(now);
     // A successful arming leaves its checked reads in context_ and identity_ for armed().
     if (isArm(record_->plan.kind) && failure == RouteFailure::NONE) {
         armed_ = true;
         armedPlan_ = record_->plan;
+        armedPartner_ = record_->pairedNode;
         armedPosition_ = record_->check.position;
         armedFeedbackUs_ = feedbackUs_;
     }
@@ -2238,7 +2295,7 @@ uint64_t BenchRoute::withdrawalTime(uint64_t now) const noexcept {
     return at;
 }
 void BenchRoute::observeEnableFaults() noexcept {
-    for (unsigned i = 0; i < BENCH_NODES; ++i) {
+    for (unsigned i = 0; i < BENCH_ROUTE_SLOTS; ++i) {
         if (!sessions_[i])
             continue;
         const AxisSession& session = *sessions_[i];
@@ -2251,6 +2308,7 @@ void BenchRoute::observeEnableFaults() noexcept {
     }
 }
 void BenchRoute::service(uint64_t now) noexcept {
+    refreshBindings();
     observeEnableFaults();
     if (!occupied_ || now < lastUs_)
         return;
@@ -2260,6 +2318,7 @@ void BenchRoute::service(uint64_t now) noexcept {
             endAfterSettling(RouteFailure::OBSERVATION, "velocity-nmt");
     }
     if (record_->terminal) {
+        freezeSummary();
         capture(true);
         noteEmcyHandled();
         // Only a firmware failure ends a record with this route's request unsettled.
@@ -2411,7 +2470,7 @@ const char* BenchRoute::closeSessions(uint8_t& closed) noexcept {
     if (firmware_.app().readContext().state != M::ReadState::EMPTY || firmware_.app().pendingRequest().owner)
         return "state";
     // Every check before the first close, so that a refusal closes nothing.
-    for (uint8_t slot = 0; slot < BENCH_NODES; ++slot) {
+    for (uint8_t slot = 0; slot < BENCH_ROUTE_SLOTS; ++slot) {
         const AxisSession* s = sessions_[slot];
         if (!s || !s->isOpen())
             continue;
@@ -2420,13 +2479,13 @@ const char* BenchRoute::closeSessions(uint8_t& closed) noexcept {
         if (configurationOwed(*s))
             return "configuration";
     }
-    for (uint8_t slot = 0; slot < BENCH_NODES; ++slot) {
+    for (uint8_t slot = 0; slot < BENCH_ROUTE_SLOTS; ++slot) {
         AxisSession* s = sessions_[slot];
         if (!s || !s->isOpen())
             continue;
         if (!s->close())
             return "owner";
-        closed = uint8_t(closed | 1u << slot);
+        if (slot < 8) closed = uint8_t(closed | 1u << slot);
         armed_ = false;
     }
     return nullptr;
@@ -2456,7 +2515,7 @@ bool BenchRoute::armedPair(RouteArming& first, RouteArming& second) const noexce
     first.plan = second.plan = armedPlan_;
     first.plan.kind = second.plan.kind = single;
     first.plan.pairStartPosition = second.plan.pairStartPosition = 0;
-    second.plan.node = uint8_t(BENCH_NODES + 1 - armedPlan_.node);
+    second.plan.node = armedPartner_;
     second.plan.startPosition = armedPlan_.pairStartPosition;
     first.state = &pairRead_;
     first.identity = &pairIdentity_;
@@ -2470,9 +2529,9 @@ bool BenchRoute::armedPair(RouteArming& first, RouteArming& second) const noexce
 }
 // The console's motion counts as a route of the same kind: begin's caps, nothing else.
 bool BenchRoute::consoleMotionAllowed(unsigned node, RouteKind kind) const noexcept {
-    if (node < 1 || node > BENCH_NODES || !isMotion(kind) || kind == RouteKind::STOP)
+    if (slotFor(node) >= BENCH_ROUTE_SLOTS || !isMotion(kind) || kind == RouteKind::STOP)
         return false;
-    const unsigned index = node - 1, stop = kind == RouteKind::VELOCITY ? 1 : 0;
+    const unsigned index = slotFor(node), stop = kind == RouteKind::VELOCITY ? 1 : 0;
     const unsigned stopCase = unsigned(RouteKind::STOP);
     const auto within = [](unsigned count, unsigned add, uint8_t cap) { return !cap || count + add <= cap; };
     return within(motionTotal_, 1u + stop, caps_.motionTotal) &&
@@ -2480,13 +2539,13 @@ bool BenchRoute::consoleMotionAllowed(unsigned node, RouteKind kind) const noexc
            within(motionCases_[stopCase][index], stop, caps_.motionPerCase);
 }
 void BenchRoute::countConsoleMotion(unsigned node, RouteKind kind) noexcept {
-    if (node < 1 || node > BENCH_NODES || !isMotion(kind))
+    if (slotFor(node) >= BENCH_ROUTE_SLOTS || !isMotion(kind))
         return;
     const auto add = [](uint8_t& value) {
         if (value != UINT8_MAX)
             ++value;
     };
-    const unsigned index = node - 1;
+    const unsigned index = slotFor(node);
     add(motionTotal_);
     add(motionCases_[unsigned(kind)][index]);
     if (kind == RouteKind::VELOCITY) { // Its own stop, as begin counts a velocity route's.
@@ -2759,7 +2818,7 @@ void BenchRoute::advanceStep(uint64_t now) noexcept {
         record_->checkPresent = record_->checkPassed = record_->firstPresent = false;
         record_->first = record_->check = record_->last = RouteSnapshot();
         services_.clearUploadExperiment(slot());
-        activeNode_ = uint8_t(BENCH_NODES + 1 - record_->plan.node);
+        activeNode_ = record_->pairedNode;
         nextStep(now);
         return;
     }
@@ -2959,6 +3018,13 @@ void BenchRoute::readDone(uint64_t now) noexcept {
         (!currentTarget(target) || !L::getIdentity(context_.read, target, now, ROUTE_OPERATION_US, identity_))) {
         finish(RouteFailure::CORRELATION, "identity", now);
         return;
+    }
+    if (readMode_ == READ_IDENTITY) {
+        const auto product = firmware_.app().checkDeclaredProduct(target, identity_, now, ROUTE_OPERATION_US);
+        if (!product && (isArming(record_->plan.kind) || isMotion(record_->plan.kind) || isSettings(record_->plan.kind))) {
+            finish(RouteFailure::PREREQUISITE, "product-identity", now);
+            return;
+        }
     }
     readActive_ = false;
     if (record_->plan.travelCase && readMode_ == READ_GROUP && readArg_ == uint8_t(L::DriverGroup::SOFT_LIMITS)) {
@@ -4726,7 +4792,7 @@ void BenchRoute::startModeSelect(uint64_t now) noexcept {
 }
 // The observer node's state reads: its own read context, its own session and grants, never node A's.
 bool BenchRoute::startObserverRead(uint8_t mask, uint64_t now) noexcept {
-    const uint8_t other = uint8_t(record_->plan.observer - 1);
+    const uint8_t other = slotFor(record_->plan.observer);
     const C::SdoChannel* channel = services_.channel(other);
     const C::NodeSnapshot* node = services_.node(other);
     if (!work_ || !channel || !node || node->exhausted)
@@ -4761,7 +4827,7 @@ void BenchRoute::serviceObserverRead(uint64_t now) noexcept {
     };
     L::ReadContext& read = work_->observer;
     AxisSession& watcher = observerAxis();
-    const uint8_t other = uint8_t(record_->plan.observer - 1);
+    const uint8_t other = slotFor(record_->plan.observer);
     if (observerPending_) {
         C::SdoCompletion done;
         if (!watcher.settle(done))
@@ -4824,7 +4890,7 @@ void BenchRoute::serviceObserverRead(uint64_t now) noexcept {
     observerPending_ = true;
 }
 void BenchRoute::observerReadDone(uint64_t now) noexcept {
-    const uint8_t other = uint8_t(record_->plan.observer - 1);
+    const uint8_t other = slotFor(record_->plan.observer);
     const C::SdoChannel* channel = services_.channel(other);
     const C::NodeSnapshot* node = services_.node(other);
     RouteSnapshot s;
@@ -5410,7 +5476,7 @@ bool BenchRoute::formatSummary(unsigned index, char* out, size_t size) const noe
             if (p.triggerResponseUs) {
                 // Prompt 55's forced trigger timeout: the line's budget and the route's reuse policy.
                 MotorControlCANOwner::SdoReuse reuse;
-                const C::SdoChannel* channel = services_.channel(uint8_t(p.node - 1));
+                const C::SdoChannel* channel = services_.channel(slotFor(p.node));
                 const bool known = channel && firmware_.owner().sdoReuse(channel->binding, reuse);
                 const char* const policies[] = {"none", "marker", "nomarker"};
                 return put(out, size,
@@ -5477,7 +5543,7 @@ bool BenchRoute::formatSummary(unsigned index, char* out, size_t size) const noe
             return put(out, size,
                        "TRIAL_PLAN route=%s node=%u pair=%u trial=%lu attended=%u sp=%ld sp2=%ld interval=%lu "
                        "record=%lu as=%u am=%04x av=%04x cs=%u cm=%04x cv=%04x rule=%u sd=%lu be=%lu si=%lu\n",
-                       routeName(p.kind), unsigned(p.node), unsigned(BENCH_NODES + 1 - p.node),
+                       routeName(p.kind), unsigned(p.node), unsigned(r.pairedNode),
                        static_cast<unsigned long>(p.trial), unsigned(p.attended), static_cast<long>(p.startPosition),
                        static_cast<long>(p.pairStartPosition), static_cast<unsigned long>(p.intervalMs),
                        static_cast<unsigned long>(p.record), unsigned(p.acceptSource), unsigned(p.acceptMask),
@@ -5488,7 +5554,7 @@ bool BenchRoute::formatSummary(unsigned index, char* out, size_t size) const noe
             return put(out, size,
                        "TRIAL_PLAN route=%s node=%u pair=%u trial=%lu attended=%u rpm=%lu up=%lu down=%lu "
                        "interval=%lu record=%lu layout=%u kind=%u sd=%lu be=%lu si=%lu\n",
-                       routeName(p.kind), unsigned(p.node), unsigned(BENCH_NODES + 1 - p.node),
+                       routeName(p.kind), unsigned(p.node), unsigned(r.pairedNode),
                        static_cast<unsigned long>(p.trial), unsigned(p.attended), static_cast<unsigned long>(p.rpm),
                        static_cast<unsigned long>(p.rampUpMs), static_cast<unsigned long>(p.rampDownMs),
                        static_cast<unsigned long>(p.intervalMs), static_cast<unsigned long>(p.record),
@@ -5541,7 +5607,7 @@ bool BenchRoute::formatSummary(unsigned index, char* out, size_t size) const noe
     // After a paired arming's STEP_PAIR_NEXT these are the other node's reads, and say so.
     char pairNode[8] = "";
     if (r.pairCheckPresent)
-        put(pairNode, sizeof pairNode, " node=%u", unsigned(BENCH_NODES + 1 - r.plan.node));
+        put(pairNode, sizeof pairNode, " node=%u", unsigned(r.pairedNode));
     for (unsigned i = 0; i < 3; ++i) {
         if (!shots[i])
             continue;
@@ -5855,17 +5921,24 @@ bool BenchRoute::formatSummary(unsigned index, char* out, size_t size) const noe
                        static_cast<long>(s.position), static_cast<long>(s.velocity));
         }
         index -= 2;
-        if (!index--)
+        if (!index--) {
             // Both nodes' copied RX frames and those dispatch did not accept, and the interface's own
             // counters at admission and terminal: a dropped frame has no node.
+            const unsigned first = p.node < p.observer ? p.node : p.observer;
+            const unsigned second = p.node < p.observer ? p.observer : p.node;
+            const unsigned one = slotFor(first), two = slotFor(second);
+            if (one >= BENCH_ROUTE_SLOTS || two >= BENCH_ROUTE_SLOTS) return false;
+            char ids[20] = {};
+            if (first != 1 || second != 2) put(ids, sizeof ids, " n1=%u n2=%u", first, second);
             return put(out, size,
                        "TRIAL_NODES gap=%llu n1rx=%u n1unmatched=%u n2rx=%u n2unmatched=%u dropped0=%lu dropped1=%lu "
-                       "unmatched0=%lu unmatched1=%lu lost0=%lu lost1=%lu\n",
-                       static_cast<unsigned long long>(r.maxServiceGapUs), unsigned(r.nodeRx[0]),
-                       unsigned(r.nodeUnmatched[0]), unsigned(r.nodeRx[1]), unsigned(r.nodeUnmatched[1]),
+                       "unmatched0=%lu unmatched1=%lu lost0=%lu lost1=%lu%s\n",
+                       static_cast<unsigned long long>(r.maxServiceGapUs), unsigned(r.nodeRx[one]),
+                       unsigned(r.nodeUnmatched[one]), unsigned(r.nodeRx[two]), unsigned(r.nodeUnmatched[two]),
                        static_cast<unsigned long>(r.droppedBefore), static_cast<unsigned long>(r.droppedAfter),
                        static_cast<unsigned long>(r.unmatchedBefore), static_cast<unsigned long>(r.unmatchedAfter),
-                       static_cast<unsigned long>(r.lostBefore), static_cast<unsigned long>(r.lostAfter));
+                       static_cast<unsigned long>(r.lostBefore), static_cast<unsigned long>(r.lostAfter), ids);
+        }
     }
     if (r.clearRequested) {
         const L::ActionContext& c = axis().clearAction();
@@ -6196,28 +6269,22 @@ bool BenchRoute::formatSummary(unsigned index, char* out, size_t size) const noe
     }
     return false;
 }
-bool BenchRoute::formatLine(unsigned cursor, char* out, size_t size, bool* lastLine) const noexcept {
-    if (lastLine)
-        *lastLine = false;
-    if (!occupied_ || !record_->terminal || !out || !size)
-        return false;
-    const RouteRecord& r = *record_;
-    const unsigned summaries = summaryCount();
-    if (cursor == 0)
-        return put(out, size,
-                   "TRIAL id=%lu node=%u route=%s failure=%u why=%s lost=%u terminals=%u traffic=%u tail=%u "
-                   "tailLost=%u summaries=%u step=%u cycles=%u motion=%u case=%u unsettled=%u gap=%llu "
-                   "lossCancel=%u\n",
-                   static_cast<unsigned long>(r.plan.trial), unsigned(r.plan.node), routeName(r.plan.kind),
-                   unsigned(r.failure), r.why, unsigned(r.evidenceLost), unsigned(r.terminalCount),
-                   unsigned(r.trafficCount), unsigned(r.tailCount), unsigned(r.tailOverflow), summaries,
-                   unsigned(r.step), unsigned(r.cycles), unsigned(r.motionTotal), unsigned(r.caseCount),
-                   unsigned(r.unsettled), static_cast<unsigned long long>(r.maxServiceGapUs),
-                   unsigned(r.lossCancel));
-    unsigned index = cursor - 1;
-    if (index < summaries)
-        return formatSummary(index, out, size);
-    index -= summaries;
+namespace {
+BenchTrialRows rowsOf(const RouteRecord& r) {
+    BenchTrialRows rows;
+    rows.node = r.plan.node;
+    rows.trial = r.plan.trial;
+    rows.terminalCount = r.terminalCount;
+    rows.trafficCount = r.trafficCount;
+    rows.tailCount = r.tailCount;
+    rows.tailOverflow = r.tailOverflow;
+    rows.evidenceLost = r.evidenceLost;
+    rows.terminals = r.terminals;
+    rows.traffic = r.traffic;
+    rows.tail = r.tail;
+    return rows;
+}
+bool formatRows(const BenchTrialRows& r, unsigned index, char* out, size_t size, bool* lastLine) {
     if (index < r.terminalCount) {
         const RouteTerminal& t = r.terminals[index];
         return put(out, size,
@@ -6241,9 +6308,10 @@ bool BenchRoute::formatLine(unsigned cursor, char* out, size_t size, bool* lastL
     if (tail && index >= r.tailCount) {
         if (index != r.tailCount)
             return false;
-        const bool formatted = put(out, size, "END trial terminals=%u traffic=%u tail=%u tailLost=%u lost=%u; r=release\n",
+        const bool formatted = put(out, size, "END trial terminals=%u traffic=%u tail=%u tailLost=%u lost=%u node=%u trial=%lu; r=release\n",
                    unsigned(r.terminalCount), unsigned(r.trafficCount), unsigned(r.tailCount),
-                   unsigned(r.tailOverflow), unsigned(r.evidenceLost));
+                   unsigned(r.tailOverflow), unsigned(r.evidenceLost), unsigned(r.node),
+                   static_cast<unsigned long>(r.trial));
         if (lastLine)
             *lastLine = formatted && size > 10 && std::strncmp(out, "END trial ", 10) == 0;
         return formatted;
@@ -6277,5 +6345,111 @@ bool BenchRoute::formatLine(unsigned cursor, char* out, size_t size, bool* lastL
                static_cast<unsigned long long>(t.receivedUs), unsigned((t.flags >> 4) & 1u),
                static_cast<unsigned long long>(t.earliestUs), static_cast<unsigned long long>(t.latestUs),
                static_cast<unsigned long>(t.epoch), suffix);
+}
+}
+bool BenchRoute::formatLine(unsigned cursor, char* out, size_t size, bool* lastLine) const noexcept {
+    if (lastLine)
+        *lastLine = false;
+    if (!occupied_ || !record_->terminal || !out || !size)
+        return false;
+    const RouteRecord& r = *record_;
+    const unsigned summaries = summaryCount();
+    if (cursor == 0)
+        return put(out, size,
+                   "TRIAL id=%lu node=%u route=%s failure=%u why=%s lost=%u terminals=%u traffic=%u tail=%u "
+                   "tailLost=%u summaries=%u step=%u cycles=%u motion=%u case=%u unsettled=%u gap=%llu "
+                   "lossCancel=%u\n",
+                   static_cast<unsigned long>(r.plan.trial), unsigned(r.plan.node), routeName(r.plan.kind),
+                   unsigned(r.failure), r.why, unsigned(r.evidenceLost), unsigned(r.terminalCount),
+                   unsigned(r.trafficCount), unsigned(r.tailCount), unsigned(r.tailOverflow), summaries,
+                   unsigned(r.step), unsigned(r.cycles), unsigned(r.motionTotal), unsigned(r.caseCount),
+                   unsigned(r.unsettled), static_cast<unsigned long long>(r.maxServiceGapUs),
+                   unsigned(r.lossCancel));
+    unsigned index = cursor - 1;
+    if (index < frozenSummaries_) {
+        const char* text = reinterpret_cast<const char*>(r.traffic + r.trafficCount);
+        for (unsigned i = 0; i < index; ++i) text += std::strlen(text) + 1;
+        return put(out, size, "%s", text);
+    }
+    if (index < summaries) return formatSummary(index, out, size);
+    index -= summaries;
+    return formatRows(rowsOf(r), index, out, size, lastLine);
+}
+void BenchRoute::freezeSummary() noexcept {
+    const unsigned count = summaryCount();
+    if (frozenSummaries_ >= count) return;
+    // The executing route stops writing ordinary traffic at terminal. Its unused suffix can hold
+    // summary bytes while late diagnostics continue in the independent tail array.
+    const size_t room = sizeof(record_->traffic) - sizeof(RouteTraffic) * record_->trafficCount;
+    if (frozenBytes_ >= room) return;
+    char* buffer = reinterpret_cast<char*>(record_->traffic + record_->trafficCount);
+    char line[256];
+    if (!formatSummary(frozenSummaries_, line, sizeof line)) return;
+    const size_t n = std::strlen(line) + 1;
+    if (n > room - frozenBytes_) return;
+    std::memcpy(buffer + frozenBytes_, line, n);
+    frozenBytes_ += n;
+    ++frozenSummaries_;
+}
+bool BenchRoute::archive(BenchTrialArchive& out, const BenchAllocator& allocator) noexcept {
+    const RouteRecord* r = record();
+    if (!r || !r->terminal || r->unsettled || out.memory || !allocator.allocate || !allocator.release ||
+        frozenSummaries_ != summaryCount()) return false;
+    char header[256];
+    if (!formatLine(0, header, sizeof header)) return false;
+    const size_t headerBytes = std::strlen(header) + 1;
+    const size_t termBytes = r->terminalCount * sizeof(RouteTerminal);
+    const size_t trafficBytes = (r->trafficCount + r->tailCount) * sizeof(RouteTraffic);
+    const size_t bytes = trafficBytes + termBytes + headerBytes + frozenBytes_;
+    void* memory = allocator.allocate(allocator.context, alignof(RouteTraffic), bytes);
+    if (!memory) return false;
+    if (!release()) {
+        allocator.release(allocator.context, memory);
+        return false;
+    }
+    static_assert(alignof(RouteTraffic) >= alignof(RouteTerminal), "archive alignment");
+    RouteTraffic* traffic = static_cast<RouteTraffic*>(memory);
+    RouteTraffic* tail = traffic + r->trafficCount;
+    RouteTerminal* terminals = reinterpret_cast<RouteTerminal*>(tail + r->tailCount);
+    for (unsigned i = 0; i < r->trafficCount; ++i) new (traffic + i) RouteTraffic(r->traffic[i]);
+    for (unsigned i = 0; i < r->tailCount; ++i) new (tail + i) RouteTraffic(r->tail[i]);
+    for (unsigned i = 0; i < r->terminalCount; ++i) new (terminals + i) RouteTerminal(r->terminals[i]);
+    char* prefix = reinterpret_cast<char*>(terminals + r->terminalCount);
+    std::memcpy(prefix, header, headerBytes);
+    std::memcpy(prefix + headerBytes, r->traffic + r->trafficCount, frozenBytes_);
+    out.rows = rowsOf(*r);
+    out.rows.traffic = traffic;
+    out.rows.tail = tail;
+    out.rows.terminals = terminals;
+    out.prefix = prefix;
+    out.prefixCount = frozenSummaries_ + 1;
+    out.bytes = bytes;
+    out.memory = memory;
+    return true;
+}
+bool BenchTrialArchive::formatLine(unsigned cursor, char* out, size_t size, bool* last) const noexcept {
+    if (last) *last = false;
+    if (!memory || !out || !size) return false;
+    if (cursor >= prefixCount) return formatRows(rows, cursor - prefixCount, out, size, last);
+    const char* line = prefix;
+    for (unsigned i = 0; i < cursor; ++i) line += std::strlen(line) + 1;
+    const size_t n = std::strlen(line) + 1;
+    if (n > size) return false;
+    std::memcpy(out, line, n);
+    return true;
+}
+void BenchTrialArchive::release(const BenchAllocator& allocator) noexcept {
+    if (!memory || !allocator.release) return;
+    allocator.release(allocator.context, memory);
+    *this = BenchTrialArchive();
+}
+bool BenchRoute::rowIdle(unsigned slot) const noexcept {
+    const auto* row = firmware_.nodes().entry(slot);
+    if (!row) return true;
+    if (record() && (record_->plan.node == row->nodeId || record_->plan.observer == row->nodeId ||
+        record_->pairedNode == row->nodeId)) return false;
+    const auto* session = sessions_[slot];
+    return inputRecoveryNode_ != row->nodeId && (!session || (!session->busy() && !session->moveFenced() &&
+            !session->velocityNeedsStop() && !session->homeNeedsStop() && !session->faultBlocked()));
 }
 } // namespace MotorControlCANExample

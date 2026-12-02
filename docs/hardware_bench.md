@@ -1653,3 +1653,9 @@ flight when the connector comes out. Start the controller first with `c` (`--com
 when PONG reports it inactive. Add every retained run to `docs/bench/SHA256SUMS.json`, as with any other evidence.
 D14, H04 and T04 in the [backlog](backlog.md) keep the obligations these runs cannot meet
 (Q18 and an independent observer).
+
+## Runtime inventory and UART qualification
+
+The S2 exposes its compiled capacity and occupied node IDs over the shared console. Protocol 20 PONG reports the application UART baud, controlled node IDs and retained route records. Use addressed dump/release with the exact node and trial ID. A peer can retain a record while another node runs, subject to available internal memory. The pre-existing paired arming recipe still requires two independently checked axes.
+
+The rate trial takes two full dumps of the same retained long record and compares wire bytes, row accounting and the firmware's input/output counters. Preserve the actual capture baud with each record. The released-fixture observations and rate trials are tracked in [report 75](reports/prompt_75.md).

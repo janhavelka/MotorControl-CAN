@@ -73,10 +73,10 @@ struct JobStatus {
     JobReason reason = JobReason::NONE; ///< First interruption.
     uint32_t runId = 0; ///< Never reused within this job.
     uint32_t stepIndex = 0; ///< Zero-based step, or count at table end.
-    uint8_t startedAxes = 0; ///< Bit for each lane the job moved or whose pending motion may have started.
-    uint8_t stopAttempted = 0; ///< Abort stops requested or adopted.
-    uint8_t stopConfirmed = 0; ///< Abort stops with checked standstill.
-    uint8_t stopUnconfirmed = 0; ///< Refused or unconfirmed abort stops.
+    CanAxisMask startedAxes = 0; ///< Bit for each lane the job moved or whose pending motion may have started.
+    CanAxisMask stopAttempted = 0; ///< Abort stops requested or adopted.
+    CanAxisMask stopConfirmed = 0; ///< Abort stops with checked standstill.
+    CanAxisMask stopUnconfirmed = 0; ///< Refused or unconfirmed abort stops.
     CanAdmission admission = CanAdmission::ACCEPTED; ///< Most recent command admission.
     CanOutcome terminal = CanOutcome::PENDING; ///< Outcome which stopped the job, if available.
     MotorControlCAN::Status terminalStatus; ///< Native or board reason supplied with that terminal.
@@ -119,6 +119,10 @@ class HeadlessJob {
     void service(uint64_t nowUs) noexcept;
     /** @return Borrowed status until the next control or service call. */
     const JobStatus& status() const noexcept { return status_; }
+    /** @param channel Zero-based runtime lane.
+     * @return True while the running or stopping job monitors this binding's original identity.
+     * Includes dwell and operator waits, when there may be no runtime command to inspect. */
+    bool holdsNode(unsigned channel) const noexcept;
   private:
     struct Pending {
         CanIdentity id;
@@ -133,6 +137,9 @@ class HeadlessJob {
     uint64_t lastUs_ = 0, stepDueUs_ = 0, dwellDueUs_ = 0, nextReadUs_ = 0;
     uint32_t nextRequest_ = 0;
     CanRuntimeStatus baseline_;
+#if MOTORCONTROLCAN_SDO_CHANNELS > 4
+    CanRuntimeStatus live_; // A large table does not borrow the worker stack for each supervision poll.
+#endif
     JobStatus status_;
     Pending motion_[CAN_RUNTIME_AXES], control_;
     CanIdentity abortStops_[CAN_RUNTIME_AXES];

@@ -421,7 +421,7 @@ void unstartedJobDoesNotStopApplicationMove(UnstartedJobMove interruption) {
     const auto expected = interruption == UnstartedJobMove::WITHDRAWN ? E::CanOutcome::CANCELLED : E::CanOutcome::REFUSED;
     CHECK(job.state == E::JobState::WAITING && job.motion[0].outcome == expected);
     CHECK(!job.motion[0].nativeOperation && !job.motion[0].uncertain);
-    CHECK(!job.startedAxes && !job.stopAttempted && !job.stop[0].id.token);
+    CHECK(!E::canAxisAny(job.startedAxes) && !E::canAxisAny(job.stopAttempted) && !job.stop[0].id.token);
     E::CanTerminal end;
     for (unsigned i = 0; i < 400 && !E::canRuntimeInspect(r.ingress,application,end); ++i) r.tick();
     CHECK(E::canRuntimeTake(r.ingress,application,end) && end.outcome == E::CanOutcome::SUCCEEDED && !end.uncertain);
@@ -473,9 +473,9 @@ void realHeadlessJobStopsBothDuringBlockedBulk() {
         std::fprintf(stderr,"job %s %s step %u motion %u/%u stop %u/%u mask %u/%u edges %u/%u\n",
             E::jobStateName(job.state),E::jobReasonName(job.reason),unsigned(job.stepIndex),
             unsigned(job.motion[0].outcome),unsigned(job.motion[1].outcome),unsigned(job.stop[0].outcome),
-            unsigned(job.stop[1].outcome),unsigned(job.stopConfirmed),unsigned(job.stopUnconfirmed),r.drive.edges,r.two.drive.edges);
+            unsigned(job.stop[1].outcome),unsigned(E::canAxisWord(job.stopConfirmed, 0)),unsigned(E::canAxisWord(job.stopUnconfirmed, 0)),r.drive.edges,r.two.drive.edges);
     CHECK(job.state == E::JobState::WAITING && job.reason == E::JobReason::UNCERTAIN);
-    CHECK(job.stopAttempted == 3 && job.stopConfirmed == 3 && !job.stopUnconfirmed);
+    CHECK(job.stopAttempted == 3 && job.stopConfirmed == 3 && !E::canAxisAny(job.stopUnconfirmed));
     CHECK(r.drive.edges == 1 && r.two.drive.edges == 1);
     for (unsigned lane=0; lane<2; ++lane) {
         const auto& move = job.motion[lane];
@@ -673,7 +673,8 @@ void queuedReadKeepsTheSelectedNodeWithoutMotion() {
     CHECK(r.output.text.find("console_axis_changed_while_queued") != std::string::npos);
 }
 void selectedAxisEmcyDuringDwell() {
-    Fixture r(true);
+    const bool paired = C::SdoClient::CHANNELS > 1;
+    Fixture r(paired);
     E::SelectedAxisFault selected;
     E::CanRuntimeMotion::Board board;
     board.context = &selected;
@@ -687,15 +688,17 @@ void selectedAxisEmcyDuringDwell() {
     wait.timeoutMs = 2000;
     CHECK(r.job.load(&wait, 1) && r.job.start(r.now));
     const unsigned sent = r.wire.sentCount;
-    r.later(emcyFrame(2, 0x8100));
-    r.tick();
-    CHECK(r.services.node(1)->emcyCount == 1 && r.job.status().state == E::JobState::RUNNING);
+    if (paired) {
+        r.later(emcyFrame(2, 0x8100));
+        r.tick();
+        CHECK(r.services.node(1)->emcyCount == 1 && r.job.status().state == E::JobState::RUNNING);
+    }
     r.later(emcyFrame(1, 0x8100));
     r.tick();
     const auto status = E::canRuntimeStatus(r.ingress);
     CHECK(r.services.node(0)->emcyCount == 1 && status.axes[0].fault && !status.axes[1].fault);
     CHECK(r.job.status().state == E::JobState::WAITING && r.job.status().reason == E::JobReason::FAULT);
-    CHECK(!r.job.status().stopAttempted && r.wire.sentCount == sent);
+    CHECK(!E::canAxisAny(r.job.status().stopAttempted) && r.wire.sentCount == sent);
 }
 void queuedConsoleExpiresWithoutMotion() {
     Fixture r;

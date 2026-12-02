@@ -340,3 +340,7 @@ Owner-return trials must establish the already-powered silent-node startup, pers
 application table save/load across MCU reset, reset reason for software and task watchdog,
 and attended released-drive reboot/recheck and acknowledgement. Automatic startup
 volatile settings/NMT/PDO write opt-ins and persisted unit-scale integration with the legacy bench arming routes remain open. See [report 70](reports/prompt_70.md).
+
+## Runtime node and UART qualification
+
+[Report 75](reports/prompt_75.md) tracks the physical rate matrix and two-drive checks. Throughput measurements apply to the tested cable, bridge, host and firmware. Scaling the compiled inventory does not establish a sustained polling rate, enough contiguous RAM for another motion session, or a synchronized multi-drive stop. Earlier UART burst-loss investigations in H04 retain their own capture rates.

@@ -111,3 +111,11 @@ success still needs every member's own observed stop. `LICHUAN_C::prepareStopInp
 supplies the DI function 5 or 6 assignment for the ordinary volatile `prepareIoSettings`
 write. The current bench has no wired stop fixture; the trials are deferred and the
 installed core never drives GPIOs.
+
+## Changing the inventory
+
+`FirmwareProbe::nodes()` owns the runtime declarations on one interface. The portable core still has no inventory. The initial fixture declarations are wire nodes 1 and 2, up to the compiled channel count. A logical axis is the occupied slot's one-based index. Rebinding that slot can change its CANopen node ID. Read the host binding generation as well as the address before using a retained selection.
+
+Add a compiled Lichuan C profile, choose `controlled` or `monitor-only`, and supply the expected identity. An addition installs local routes and sends no CAN frames. A disabled entry keeps its slot and identity. Changing a binding, role or enabled state requires that slot to be idle. An admitted request, retained terminal, active arming or unresolved write can prevent an edit. Release settled work explicitly. A successful edit retires the old host evidence. An old TPDO arriving on a reused identifier still needs an applicable wire qualification boundary.
+
+The application settings table stores declarations, roles, product expectations and monitor intervals. Runtime edits update the RAM copy. Explicit guarded `config` storage operations control persistence. An older two-axis settings record loads as controlled entries.

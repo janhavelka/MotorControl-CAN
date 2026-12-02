@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "SdoClient.h"
 #include <cstring>
+#include <new>
 
 namespace MotorControlCAN {
 namespace CANOPEN {
@@ -77,6 +78,7 @@ bool SdoClient::validNmt(NmtRequestId id) const {
     return id.owner == this && id.generation && nmtOccupied_ && id.generation == nmtGeneration_;
 }
 bool SdoClient::admitNmt(const NmtTransfer& input, uint64_t now, NmtRequestId& id) {
+    if (!permitsNodeWrite(input.broadcast ? 0 : input.target.binding.endpoint.address)) return false;
     if (nmtOccupied_ || nmtGeneration_ == UINT32_MAX || now < lastUs_ ||
         controllerState_ == ControllerState::BUS_OFF || controllerState_ == ControllerState::RECOVERING ||
         overlap(&id, sizeof id, this, sizeof *this) || overlap(&id, sizeof id, &input, sizeof input)) return false;
@@ -87,8 +89,11 @@ bool SdoClient::admitNmt(const NmtTransfer& input, uint64_t now, NmtRequestId& i
         !work.request || !work.queueTimeoutUs || work.deadlineUs <= now ||
         work.retryClass != RetryClass::MOTION_LIKE ||
         (!work.broadcast && (!validateNetworkRoute(work.target) || work.target.binding.endpoint.bus != work.bus))) return false;
-    NmtCompletion candidate;
-    candidate.transfer = work;
+    // The slot is free and inaccessible to callers until admission publishes its generation.
+    // Construct in place so broadcast capacity does not add a channel-sized stack frame.
+    nmtCompletion_.~NmtCompletion();
+    new (&nmtCompletion_) NmtCompletion();
+    nmtCompletion_.transfer = work;
     bool found = false;
     for (unsigned i = 0; i < CHANNELS; ++i) {
         const Channel& c = channels_[i];
@@ -102,13 +107,12 @@ bool SdoClient::admitNmt(const NmtTransfer& input, uint64_t now, NmtRequestId& i
              work.target.generation != node.route.generation || work.target.heartbeatId != node.route.heartbeatId ||
              work.target.emcyId != node.route.emcyId)) || node.exhausted ||
             (node.transitionPending && now < node.transitionDeadlineUs)) return false;
-        NmtAffected& affected = candidate.affected[candidate.affectedCount++];
+        NmtAffected& affected = nmtCompletion_.affected[nmtCompletion_.affectedCount++];
         affected.binding = c.configured ? c.route.binding : node.route.binding;
         affected.previousGeneration = affected.generation = node.route.generation;
         found = true;
     }
     if (!found) return false;
-    nmtCompletion_ = candidate;
     nmtOccupied_ = true; nmtTerminal_ = false; nmtHeld_ = false; ++nmtGeneration_;
     nmtQueueCutoff_ = now + ((work.deadlineUs - now < work.queueTimeoutUs) ?
                            work.deadlineUs - now : work.queueTimeoutUs);

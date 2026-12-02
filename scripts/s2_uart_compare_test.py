@@ -582,7 +582,7 @@ class Inputs(Runner):
         self.assertEqual(status, compare.UNAVAILABLE)
         self.assertEqual(report["verdict"], "external_unavailable")
         self.assertIn("does not exist", report["error"])
-        for needed in ("GPIO43", "GND", "115200 8N1", "--format raw"):
+        for needed in ("GPIO43", "GND", "%d 8N1" % compare.DEFAULT_BAUD, "--format raw"):
             self.assertIn(needed, text)
         self.assertEqual(report["parser"]["host"]["parsed"], len(stream_lines()))
         status, report, text, _ = self.run_tool(data, b"")
@@ -641,7 +641,7 @@ class Inputs(Runner):
         result = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True,
                                 timeout=60, check=False)
         self.assertEqual(result.returncode, 0)
-        for needed in ("GPIO43", "GND", "115200 baud by default, 8 data bits, no parity, 1 stop bit", "--format",
+        for needed in ("GPIO43", "GND", "%d baud by default, 8 data bits, no parity, 1 stop bit" % compare.DEFAULT_BAUD, "--format",
                        "offset, bytes", "monotonic_s", "Exit status"):
             self.assertIn(needed, result.stdout)
 

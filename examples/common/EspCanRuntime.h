@@ -53,6 +53,10 @@ struct CanWatchdogStatus {
     int sdkError = 0; ///< Raw ESP-IDF status or zero when no SDK call failed.
     uint32_t feeds = 0; ///< Lifetime successful feeds, saturating at UINT32_MAX.
 };
+struct MemorySample;
+/** @param sample Receives heap capability and CanTask stack measurements, in bytes.
+ * @return True after a running task was sampled. */
+bool espReadMemory(MemorySample& sample) noexcept;
 /** Create the sole named task and its static FreeRTOS command queue once from serialized startup.
  * @param worker Non-returning board service loop, run on the pinned CanTask.
  * @param board Explicit valid core and priority. @return True only after task creation. */

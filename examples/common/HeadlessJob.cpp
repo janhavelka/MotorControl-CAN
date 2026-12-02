@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "HeadlessJob.h"
+#include <new>
 
 namespace MotorControlCANExample {
 namespace {
@@ -53,6 +54,9 @@ const char* jobReasonName(JobReason reason) noexcept {
 bool HeadlessJob::busy() const noexcept {
     return status_.state == JobState::RUNNING || status_.state == JobState::STOPPING;
 }
+bool HeadlessJob::holdsNode(unsigned channel) const noexcept {
+    return channel < CAN_RUNTIME_AXES && busy() && baseline_.axes[channel].configured;
+}
 bool HeadlessJob::load(const JobStep* steps, size_t count) noexcept {
     if (busy() || !steps || !count || count > 32)
         return false;
@@ -94,7 +98,8 @@ bool HeadlessJob::reloadDemo() noexcept { return demoDefined_ && load(demo_, 4);
 bool HeadlessJob::start(uint64_t now) noexcept {
     if (status_.state != JobState::LOADED || status_.runId == UINT32_MAX || now < lastUs_)
         return false;
-    const CanRuntimeStatus live = canRuntimeStatus(runtime_);
+    auto& live = baseline_;
+    canRuntimeStatus(runtime_, live);
     if (!live.controllerReady || now < live.publishedUs)
         return false;
     for (const auto& axis : live.axes)
@@ -107,10 +112,9 @@ bool HeadlessJob::start(uint64_t now) noexcept {
             return false;
     }
     const uint32_t run = status_.runId + 1;
-    status_ = JobStatus();
+    new (&status_) JobStatus();
     status_.runId = run;
     status_.state = JobState::RUNNING;
-    baseline_ = live;
     lastUs_ = now;
     stepOpen_ = operatorAck_ = false;
     return true;
@@ -149,14 +153,14 @@ void HeadlessJob::abort(JobReason why) noexcept {
             CanTerminal settled;
             // A refusal can arrive on the same pass as the fault that triggered this abort.
             if (withdrawn || (canRuntimeInspect(runtime_, motion.id, settled) && refusedBeforeMotion(settled)))
-                status_.startedAxes &= uint8_t(~(1u << lane));
+                status_.startedAxes &= ~canAxisBit(lane);
         }
     }
     // A held stop has its own terminal. Adopt it rather than issuing another stop after a lost reply.
     if (control_.id.token && steps_[control_.step].action == JobAction::STOP) {
         uint8_t lane = steps_[control_.step].channel;
         abortStops_[lane] = control_.id;
-        status_.stopAttempted |= uint8_t(1u << lane);
+        status_.stopAttempted |= canAxisBit(lane);
         control_ = Pending();
     } else if (control_.id.token) {
         canRuntimeCancel(runtime_, control_.id);
@@ -198,7 +202,7 @@ void HeadlessJob::collect(Pending& pending, uint64_t now) noexcept {
         return;
     if (moving(step.action)) {
         if (!pending.laneWasStarted && refusedBeforeMotion(result))
-            status_.startedAxes &= uint8_t(~(1u << step.channel));
+            status_.startedAxes &= ~canAxisBit(step.channel);
         settled(status_.motion[step.channel], result);
     }
     pending = Pending();
@@ -216,7 +220,7 @@ void HeadlessJob::collect(Pending& pending, uint64_t now) noexcept {
         return;
     if (failed) {
         if (step.action == JobAction::STOP) {
-            const uint8_t bit = uint8_t(1u << step.channel);
+            const CanAxisMask bit = canAxisBit(step.channel);
             status_.stopAttempted |= bit;
             status_.stopUnconfirmed |= bit;
         }
@@ -245,11 +249,11 @@ void HeadlessJob::collect(Pending& pending, uint64_t now) noexcept {
 void HeadlessJob::stopStarted(uint64_t now) noexcept {
     bool pending = control_.id.token != 0;
     for (uint8_t lane = 0; lane < CAN_RUNTIME_AXES; ++lane) {
-        const uint8_t bit = uint8_t(1u << lane);
+        const CanAxisMask bit = canAxisBit(lane);
         pending |= motion_[lane].id.token != 0; // Even an unsent withdrawal owns its eventual terminal.
-        if (!(status_.startedAxes & bit) && !abortStops_[lane].token)
+        if (!canAxisAny(status_.startedAxes & bit) && !abortStops_[lane].token)
             continue;
-        if (!(status_.stopAttempted & bit)) {
+        if (!canAxisAny(status_.stopAttempted & bit)) {
             CanCommand cmd;
             cmd.channel = lane;
             cmd.kind = CanCommandKind::STOP;
@@ -272,7 +276,7 @@ void HeadlessJob::stopStarted(uint64_t now) noexcept {
                 status_.stopUnconfirmed |= bit;
             abortStops_[lane] = CanIdentity();
         }
-        pending |= abortStops_[lane].token || !(status_.stopAttempted & bit);
+        pending |= abortStops_[lane].token || !canAxisAny(status_.stopAttempted & bit);
     }
     if (!pending)
         status_.state = JobState::WAITING;
@@ -316,7 +320,7 @@ void HeadlessJob::submitStep(const JobStep& step, uint64_t now) noexcept {
     }
     pending.step = status_.stepIndex;
     if (moving(step.action)) {
-        const uint8_t bit = uint8_t(1u << step.channel);
+        const CanAxisMask bit = canAxisBit(step.channel);
         pending.laneWasStarted = (status_.startedAxes & bit) != 0;
         status_.startedAxes |= bit;
     }
@@ -331,7 +335,12 @@ void HeadlessJob::service(uint64_t now) noexcept {
         return;
     }
     lastUs_ = now;
-    const CanRuntimeStatus live = canRuntimeStatus(runtime_);
+#if MOTORCONTROLCAN_SDO_CHANNELS > 4
+    auto& live = live_;
+#else
+    CanRuntimeStatus live;
+#endif
+    canRuntimeStatus(runtime_, live);
     if (!live.controllerReady)
         abort(JobReason::CONTROLLER_DOWN);
     for (uint8_t lane = 0; lane < CAN_RUNTIME_AXES; ++lane) {
@@ -360,8 +369,8 @@ void HeadlessJob::service(uint64_t now) noexcept {
     if (status_.state != JobState::RUNNING)
         return;
     if (status_.stepIndex == count_) {
-        if (!motion_[0].id.token && !motion_[1].id.token)
-            status_.state = JobState::COMPLETE;
+        for (const auto& pending : motion_) if (pending.id.token) return;
+        status_.state = JobState::COMPLETE;
         return;
     }
     const JobStep& step = steps_[status_.stepIndex];
