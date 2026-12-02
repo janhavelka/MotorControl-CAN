@@ -11,7 +11,7 @@
 namespace MotorControlCANOwner { class CanBusOwner; }
 namespace MotorControlCANExample {
 constexpr unsigned CAN_RUNTIME_AXES = 2; ///< Two independent fixture channels per runtime.
-constexpr unsigned CAN_COMMAND_CAPACITY = 4; ///< Maximum unstarted ordinary commands.
+constexpr unsigned CAN_COMMAND_CAPACITY = 4; ///< Ordinary commands queued for their first worker turn. Deferred work stays in its result slot.
 constexpr unsigned CAN_EVENT_CAPACITY = 8; ///< Lossy notification capacity.
 constexpr unsigned CAN_ORDINARY_RESULTS = 6; ///< Ordinary result reservations, including pending work.
 constexpr unsigned CAN_RUNTIME_SLOTS = CAN_ORDINARY_RESULTS + 2 * CAN_RUNTIME_AXES + 2; ///< Includes urgent reservations.
@@ -201,7 +201,7 @@ struct CanExecutor {
     void* context = nullptr; ///< Stationary backend/supervisor state.
     void (*service)(void*, uint64_t) = nullptr; ///< Optional owner pass if the outer worker does not already perform it.
     bool (*start)(void*, const CanCommand&, uint64_t, CanTerminal&) = nullptr; ///< Dispatch once outside the ingress lock.
-    bool (*poll)(void*, const CanCommand&, uint64_t, CanTerminal&) = nullptr; ///< Check an active command's original identity.
+    bool (*poll)(void*, const CanCommand&, uint64_t, CanTerminal&) = nullptr; ///< Settle dispatched native work or resume a declared pre-effect wait after supervision.
     void (*cancel)(void*, const CanCommand&, uint64_t) = nullptr; ///< Withdraw locally and retain settlement.
     void (*snapshot)(void*, uint64_t, CanRuntimeStatus&) = nullptr; ///< Copy current backend observations.
     void* applicationContext = nullptr; ///< Stationary application-step context.
@@ -214,7 +214,7 @@ struct CanExecutor {
 /** Storage shared by submitters and the sole worker. */
 namespace CanRuntimeDetail {
 /** @cond INTERNAL */
-enum class Phase : uint8_t { FREE, ENQUEUED, READY, ACTIVE, DONE };
+enum class Phase : uint8_t { FREE, ENQUEUED, READY, DEFERRED, DISPATCHING, ACTIVE, DONE };
 struct Slot {
     // At active settlement the terminal takes over this same reservation. A DONE slot no
     // longer needs the payload, and taking it constructs fresh command storage for reuse.
@@ -243,7 +243,7 @@ struct IngressState {
     CanEvent events[CAN_EVENT_CAPACITY];
     CanRuntimeStatus status;
     CanRuntimeStats stats;
-    bool configured = false, serviced = false;
+    bool configured = false, serviced = false, yieldDeferredRecovery = false;
     uint64_t lastToken = 0, stopCut[CAN_RUNTIME_AXES] = {}, fastCut[CAN_RUNTIME_AXES] = {};
     uint64_t checkedStopPass[CAN_RUNTIME_AXES] = {}, inhibitAfterPass[CAN_RUNTIME_AXES] = {};
     uint64_t rateStartUs = 0;
@@ -276,8 +276,8 @@ bool canRuntimeTake(CanRuntimeDetail::IngressState& state, const CanIdentity& id
 /** Request local withdrawal. Active commands keep their own settlement and uncertainty.
  * @param state Ingress. @param id Exact admitted identity. @return True on the first pending withdrawal. */
 bool canRuntimeCancel(CanRuntimeDetail::IngressState& state, const CanIdentity& id) noexcept;
-/** Recheck an ACTIVE command immediately before its first native effect. A backend waiting for
- * output capacity must call this again on resumption. Once a native request exists, settle it
+/** Recheck the selected dispatch immediately before its first native effect. A deferred backend
+ * calls this again when the worker selects it after supervision. Once a native request exists, settle it
  * normally so that later cancellation cannot discard an in-flight command's uncertainty.
  * @param state Worker ingress. @param command Unmodified command supplied by start/poll.
  * @param nowUs Current worker time, microseconds. @param refusal Unchanged on success; on
@@ -286,7 +286,13 @@ bool canRuntimeCancel(CanRuntimeDetail::IngressState& state, const CanIdentity& 
  * live controller, binding and drive prerequisites as usual. */
 bool canRuntimeMayDispatch(CanRuntimeDetail::IngressState& state, const CanCommand& command,
                            uint64_t nowUs, CanTerminal& refusal) noexcept;
-/** One owner service, at most two pending polls, one supervisor call, one optional application step, then at most one start (stop first).
+/** Declare that dispatch is waiting on a local prerequisite and has admitted no native work.
+ * Call only from the selected start/resumption and then return pending. The worker resumes it
+ * through poll in a later post-supervisor dispatch slot with the original cutoff and priority.
+ * @param state Worker ingress. @param id Exact dispatch being deferred.
+ * @return True when deferred. A native operation already in flight cannot be deferred. */
+bool canRuntimeDeferDispatch(CanRuntimeDetail::IngressState& state, const CanIdentity& id) noexcept;
+/** One owner service, at most two pending polls, one supervisor call, one optional application step, then at most one first-effect dispatch or resumption (stop first).
  * Only the worker calls this function. Foreground operations use the short configured lock.
  * @param state Ingress. @param executor Backend, stable while work is pending.
  * @param nowUs Supplied monotonic processing time, microseconds. @return False on time reversal. */

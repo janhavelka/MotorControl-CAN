@@ -24,6 +24,7 @@ struct Rig {
     std::vector<E::CanIdentity> queue;
     std::vector<uint32_t> started, cancelled, supervised;
     E::CanIdentity jobTicket;
+    unsigned resumptions = 0, lineEffects = 0;
     std::vector<E::CanRuntimeStatus> observed;
     E::CanTerminal nextResult;
     uint64_t now = 0;
@@ -442,35 +443,58 @@ void olderStopCannotClearNewerUncertainty() {
     CHECK(r.take(normal, E::CanOutcome::SUCCEEDED).checkedStandstill);
     CHECK(E::canRuntimeStatus(r.state).axes[0].motionInhibited);
 }
+void deferConsoleLine(Rig& r) {
+    r.executor.start = [](void* p, const E::CanCommand& c, uint64_t now, E::CanTerminal& out) {
+        Rig& rig = *static_cast<Rig*>(p);
+        CHECK(!rig.locks && rig.supervisorCalls == rig.passes);
+        rig.started.push_back(c.id.requestId);
+        if (c.kind != E::CanCommandKind::CONSOLE_LINE) {
+            out = rig.nextResult;
+            return true;
+        }
+        E::CanCommand foreign = c;
+        foreign.id.source = E::CanSource::CONSOLE_HUMAN;
+        CHECK(!E::canRuntimeMayDispatch(rig.state, foreign, now, out) && out.id.source == foreign.id.source);
+        CHECK(!E::canRuntimeDeferDispatch(rig.state, foreign.id));
+        out.nativeOperation = UINT32_MAX;
+        CHECK(E::canRuntimeMayDispatch(rig.state, c, now, out) && out.nativeOperation == UINT32_MAX);
+        CHECK(E::canRuntimeDeferDispatch(rig.state, c.id));
+        return false;
+    };
+    r.executor.poll = [](void* p, const E::CanCommand& c, uint64_t now, E::CanTerminal& out) {
+        Rig& rig = *static_cast<Rig*>(p);
+        ++rig.resumptions;
+        CHECK(!rig.locks && rig.supervisorCalls == rig.passes); // Never first dispatch during terminal collection.
+        if (!E::canRuntimeMayDispatch(rig.state, c, now, out)) return true;
+        if (!rig.ready) {
+            CHECK(E::canRuntimeDeferDispatch(rig.state, c.id));
+            return false;
+        }
+        ++rig.lineEffects;
+        out = rig.nextResult;
+        return true;
+    };
+}
 void deferredEffectStillHonorsStopAndIdentity() {
     Rig r;
-    r.asynchronous = true; // start retained a line, but no output room or native effect yet.
+    deferConsoleLine(r);
     auto motion = r.command(35, 0, E::CanCommandKind::CONSOLE_LINE);
     motion.motion = true;
     motion.id = r.submit(motion);
     E::CanTerminal refusal;
     CHECK(!E::canRuntimeMayDispatch(r.state, motion, r.now, refusal) && refusal.outcome == E::CanOutcome::REFUSED);
+    CHECK(!E::canRuntimeDeferDispatch(r.state, motion.id));
     r.step();
-    refusal.nativeOperation = UINT32_MAX;
-    CHECK(E::canRuntimeMayDispatch(r.state, motion, r.now, refusal) && refusal.nativeOperation == UINT32_MAX);
-    auto foreign = motion;
-    foreign.id.source = E::CanSource::CONSOLE_HUMAN;
-    CHECK(!E::canRuntimeMayDispatch(r.state, foreign, r.now, refusal) && refusal.id.source == foreign.id.source);
-
-    r.asynchronous = false;
+    CHECK(!r.lineEffects && !r.resumptions);
     auto stop = r.submit(r.command(36, 0, E::CanCommandKind::STOP));
     r.nextResult.outcome = E::CanOutcome::REFUSED;
     r.step();
     r.take(stop, E::CanOutcome::REFUSED); // Refused at the backend, but accepted into the runtime stop lane.
     r.bus.axes[0].standstillGeneration = 1;
+    r.ready = true;
     r.step();
     CHECK(!E::canRuntimeStatus(r.state).axes[0].motionInhibited);
-    r.executor.poll = [](void* p, const E::CanCommand& c, uint64_t now, E::CanTerminal& out) {
-        Rig& rig = *static_cast<Rig*>(p);
-        CHECK(!E::canRuntimeMayDispatch(rig.state, c, now, out)); // Reopening output cannot send the old command.
-        return true;
-    };
-    r.step();
+    CHECK(!r.lineEffects && !r.resumptions); // Reopening output cannot send the old command.
     const auto retired = r.take(motion.id, E::CanOutcome::CANCELLED);
     CHECK(!retired.uncertain && retired.execution == M::ActionExecution::NOT_TRANSMITTED && !retired.nativeOperation);
     CHECK(!E::canRuntimeMayDispatch(r.state, motion, r.now, refusal) && refusal.outcome == E::CanOutcome::REFUSED);
@@ -478,23 +502,87 @@ void deferredEffectStillHonorsStopAndIdentity() {
 void deferredCancellationAndDeadline() {
     for (unsigned reason = 0; reason < 3; ++reason) {
         Rig r;
-        r.asynchronous = true;
+        deferConsoleLine(r);
         auto c = r.command(50, 0, E::CanCommandKind::CONSOLE_LINE);
         c.motion = true;
         c.deadlineUs = r.now + (reason == 1 ? 2 : 20);
         c.id = r.submit(c);
         r.step();
         if (reason == 0) CHECK(E::canRuntimeCancel(r.state, c.id));
-        if (reason == 2) {
-            ++r.bus.axes[0].binding.configurationGeneration;
-            r.step(); // Sample the replacement before the waiting producer resumes.
-        }
-        E::CanTerminal out;
-        CHECK(!E::canRuntimeMayDispatch(r.state, c, r.now + 1, out));
-        CHECK(out.outcome == (reason == 0 ? E::CanOutcome::CANCELLED :
-                              reason == 1 ? E::CanOutcome::EXPIRED : E::CanOutcome::REFUSED));
+        if (reason == 2) ++r.bus.axes[0].binding.configurationGeneration;
+        r.ready = true;
+        r.step();
+        auto out = r.take(c.id, reason == 0 ? E::CanOutcome::CANCELLED :
+                                reason == 1 ? E::CanOutcome::EXPIRED : E::CanOutcome::REFUSED);
         CHECK(out.id.token == c.id.token && !out.uncertain && !out.nativeOperation && M::sameBinding(out.binding, c.binding));
+        CHECK(!r.lineEffects && !r.resumptions);
     }
+}
+void deferredDispatchRotationAndSupervision() {
+    Rig r;
+    deferConsoleLine(r);
+    auto c = r.command(1, 0, E::CanCommandKind::CONSOLE_LINE);
+    c.motion = true;
+    const auto blocked = r.submit(c);
+    auto same = r.submit(r.command(2, 0));
+    auto other = r.submit(r.command(3, 1));
+    r.step(); r.step(); r.step();
+    CHECK(r.started == std::vector<uint32_t>({1,3}) && r.resumptions == 1 && !r.lineEffects);
+    r.take(other, E::CanOutcome::SUCCEEDED);
+    r.ready = true;
+    r.step(); r.step();
+    CHECK(r.started == std::vector<uint32_t>({1,3,2}) && r.resumptions == 2 && r.lineEffects == 1);
+    r.take(blocked, E::CanOutcome::SUCCEEDED);
+    r.take(same, E::CanOutcome::SUCCEEDED);
+    CHECK(E::canRuntimeStats(r.state).command.depth == 0);
+    c.id.requestId = 4;
+    const auto waiting = r.submit(c);
+    r.step();
+    // A foreign-axis fault arrives on the pass when the old line could finally issue.
+    r.bus.axes[1].fault = true;
+    r.executor.supervise = [](void* p, MotorControlCANOwner::CanBusOwner*, const E::CanRuntimeStatus& status,
+                              const E::CanTerminal*, unsigned, uint64_t now) {
+        Rig& rig = *static_cast<Rig*>(p);
+        CHECK(!rig.locks && status.publishedUs == now && status.axes[1].fault);
+        ++rig.supervisorCalls;
+        if (!rig.jobTicket.token) {
+            CHECK(rig.lineEffects == 1);
+            rig.jobTicket = rig.submit(rig.command(5, 0, E::CanCommandKind::STOP));
+        }
+    };
+    r.nextResult.checkedStandstill = true;
+    r.step();
+    r.take(r.jobTicket, E::CanOutcome::SUCCEEDED);
+    r.step();
+    r.take(waiting, E::CanOutcome::CANCELLED);
+    CHECK(r.lineEffects == 1 && r.started.back() == 5);
+}
+void deferredRecoverySharesTurns() {
+    Rig r;
+    deferConsoleLine(r);
+    auto first = r.submit(r.command(1, 0));
+    auto second = r.submit(r.command(2, 1));
+    auto c = r.command(3, 0, E::CanCommandKind::CONSOLE_LINE);
+    c.priority = E::CanPriority::RECOVERY;
+    auto recovery = r.submit(c);
+    // Fresh recovery bypasses both normal lanes, then its full control bank cannot occupy
+    // every dispatch turn. An explicit stop still overtakes all three.
+    r.step();
+    CHECK(r.started == std::vector<uint32_t>({3}) && !r.resumptions);
+    auto stop = r.submit(r.command(4, 1, E::CanCommandKind::STOP));
+    r.nextResult.checkedStandstill = true;
+    r.step();
+    r.take(stop, E::CanOutcome::SUCCEEDED);
+    r.step();
+    r.take(first, E::CanOutcome::SUCCEEDED);
+    r.step();
+    CHECK(r.resumptions == 1 && !r.lineEffects);
+    r.step();
+    r.take(second, E::CanOutcome::SUCCEEDED);
+    r.ready = true;
+    r.step();
+    r.take(recovery, E::CanOutcome::SUCCEEDED);
+    CHECK(r.started == std::vector<uint32_t>({3,4,1,2}) && r.resumptions == 2 && r.lineEffects == 1);
 }
 void oppositeBootBeforeNewDispatch() {
     Rig r;
@@ -601,6 +689,8 @@ int main() {
     heldStopExcludesQueuedDeviceWork();
     deferredEffectStillHonorsStopAndIdentity();
     deferredCancellationAndDeadline();
+    deferredDispatchRotationAndSupervision();
+    deferredRecoverySharesTurns();
     oppositeBootBeforeNewDispatch();
     concurrentProducerDuringStart();
     std::printf("can_runtime: %u checks, ingress %zu bytes\n", checks, sizeof(E::CanRuntimeDetail::IngressState));

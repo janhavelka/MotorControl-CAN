@@ -279,6 +279,63 @@ void withheldConsoleMoveCannotCrossLaterStop(bool armStop) {
     const auto reply=r.output.text.substr(start,r.output.text.find('\n',start)-start);
     CHECK(reply.find("withdrawn") != std::string::npos && reply.find("\"ok\":false") != std::string::npos);
 }
+void supervisorPrecedesOpeningConsoleReplySlot() {
+    Fixture r;
+    r.arm();
+    r.line("@5 accel 100 ms");
+    for (unsigned i = 0; i < 30; ++i) r.tick();
+    r.line("@6 decel 100 ms");
+    for (unsigned i = 0; i < 30; ++i) r.tick();
+    r.output.blocked = true;
+    r.line("@7 caps");
+    for (unsigned i = 0; i < 60; ++i) r.tick();
+    CHECK(r.console.stats().queued == E::ProbeConsole::ORDINARY_REPLIES);
+    r.line("@8 move absolute 16000 steps native 120 configured deadline 400");
+    r.tick();
+    CHECK(r.executor.pendingConsole() && !r.motion.retained());
+
+    // Drain only the UART and shared console until the move's reply fits. A board fault
+    // will be sampled for the first time on this next CAN pass.
+    r.output.blocked = false;
+    for (unsigned i = 0; i < 100 && r.console.stats().queued == E::ProbeConsole::ORDINARY_REPLIES; ++i) {
+        r.step();
+        r.platform.service();
+        r.console.service(r.now);
+    }
+    CHECK(r.console.stats().queued < E::ProbeConsole::ORDINARY_REPLIES);
+    CHECK(!E::canRuntimeStatus(r.ingress).axes[0].fault);
+    E::CanRuntimeMotion::Board board;
+    board.fault = [](void*, const M::Binding&) { return true; };
+    r.executor.setBoard(board);
+    struct Supervisor {
+        Fixture& fixture;
+        E::CanIdentity stop;
+        bool moveStarted = false;
+        explicit Supervisor(Fixture& f) : fixture(f) {}
+    } supervisor(r);
+    static Supervisor* observing;
+    observing = &supervisor;
+    auto executor = r.executor.executor();
+    executor.supervise = [](void*, O::CanBusOwner* owner, const E::CanRuntimeStatus& status,
+                            const E::CanTerminal*, unsigned, uint64_t now) {
+        auto& probe = *observing;
+        CHECK(owner == &probe.fixture.owner && status.axes[0].fault);
+        probe.moveStarted = probe.fixture.motion.retained();
+        auto stop = probe.fixture.move();
+        stop.kind = E::CanCommandKind::STOP;
+        stop.id.requestId = 19;
+        CHECK(E::canRuntimeSubmit(probe.fixture.ingress,stop,now,probe.stop) == E::CanAdmission::ACCEPTED);
+    };
+    CHECK(E::canRuntimeService(r.ingress,executor,r.now));
+    observing = nullptr;
+    CHECK(supervisor.stop.token && !supervisor.moveStarted && !r.motion.retained());
+    for (unsigned i = 0; i < 500; ++i) r.tick();
+    CHECK(r.drive.edges == 0 && !r.motion.retained());
+    const size_t offset = r.output.text.find("\"id\":8,");
+    CHECK(offset != std::string::npos);
+    const auto reply = r.output.text.substr(offset,r.output.text.find('\n',offset)-offset);
+    CHECK(reply.find("withdrawn") != std::string::npos);
+}
 void queuedConsoleExpiresWithoutMotion() {
     Fixture r;
     r.arm();
@@ -302,6 +359,7 @@ int main() {
     realHeadlessJobStopsBothDuringBlockedBulk();
     withheldConsoleMoveCannotCrossLaterStop(false);
     withheldConsoleMoveCannotCrossLaterStop(true);
+    supervisorPrecedesOpeningConsoleReplySlot();
     queuedConsoleExpiresWithoutMotion();
     std::printf("runtime motion: %u checks passed\n",checks);
 }

@@ -45,6 +45,11 @@ there was room for its reply. The worker now checks cancellation, the original s
 epochs, motion inhibit and deadline again at that deferred admission. A checked HALT and a
 refused stop each withdraw the older move before its trigger.
 
+Waiting for reply capacity also keeps the line in a separate pre-dispatch state. When capacity
+returns, the worker takes its new owner snapshot and runs the supervisor and job before it can
+start that line. A second regression raises a fault on the peer on the same pass that output
+reopens and verifies the queued move never reaches the native profile.
+
 ## Verification
 
 The initial read-only S2 regression used ESP-Prog2 serial `94A990398B40` on COM15 with image
@@ -57,3 +62,11 @@ For the simultaneous travel trial, each node was staged on its own and returned 
 its saved target. The original five RAM settings and released standstill were verified on that
 node before selecting its peer. The resulting actual positions were −1447 and 1865, leaving
 73 and 2135 command increments of available travel. Both drives retained their original targets.
+
+On the first integrated image (`d1866a11`), a ping matched the flashed ELF. Before the
+console opened, the active controller correctly reported both routes unconfigured. An earlier
+regression script expected configured routes at this point and stopped before sending a request.
+Opening the console established the two routes; both nodes then passed the 44-upload regression,
+with zero bus-off, RX overflow or failed recovery. The task reported a subscribed watchdog,
+474 passes/s in its last rate window, a 3524 µs maximum service gap and 10732 bytes minimum
+free stack. These readings were taken before job motion.

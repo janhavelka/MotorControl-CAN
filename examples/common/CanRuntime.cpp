@@ -167,33 +167,43 @@ void drain(IngressState& s) {
         if (slot && slot->phase == Phase::ENQUEUED) slot->phase = Phase::READY;
     }
 }
+bool selectable(const Slot& slot) {
+    return slot.phase == Phase::READY || slot.phase == Phase::DEFERRED;
+}
 Slot* next(IngressState& s) {
     for (unsigned kind = 0; kind < 2; ++kind) {
         const bool fast = kind == 0;
         for (unsigned i = 0; i <= CAN_RUNTIME_AXES; ++i) {
             const unsigned lane = (s.stopCursor + i) % (CAN_RUNTIME_AXES + 1);
             Slot& slot = s.slots[lane == CAN_RUNTIME_AXES ? GROUP_SLOT : (fast ? FAST_SLOT : HALT_SLOT) + lane];
-            if (slot.phase == Phase::READY && slot.work.command.fast == fast) {
+            if (selectable(slot) && slot.work.command.fast == fast) {
                 s.stopCursor = (lane + 1) % (CAN_RUNTIME_AXES + 1);
                 return &slot;
             }
         }
     }
-    if (s.slots[RECOVERY_SLOT].phase == Phase::READY) return &s.slots[RECOVERY_SLOT];
+    Slot& recovery = s.slots[RECOVERY_SLOT];
+    if (recovery.phase == Phase::READY || (recovery.phase == Phase::DEFERRED && !s.yieldDeferredRecovery)) {
+        s.yieldDeferredRecovery = true;
+        return &recovery;
+    }
     for (unsigned i = 0; i < CAN_RUNTIME_AXES; ++i) {
         unsigned ch = (s.ordinaryCursor + i) % CAN_RUNTIME_AXES;
         Slot* first = nullptr;
         for (unsigned j = 0; j < CAN_ORDINARY_RESULTS; ++j) {
             Slot& slot = s.slots[j];
-            if (slot.phase == Phase::READY && slot.work.command.channel == ch &&
+            if (selectable(slot) && slot.work.command.channel == ch &&
                 (!first || slot.work.command.id.token < first->work.command.id.token)) first = &slot;
         }
         if (first) {
             s.ordinaryCursor = (ch + 1) % CAN_RUNTIME_AXES;
+            // A recovery waiting for its own control-reply space shares turns with ordinary
+            // work. A newly submitted recovery and explicit stops retain their priority.
+            s.yieldDeferredRecovery = false;
             return first;
         }
     }
-    return nullptr;
+    return recovery.phase == Phase::DEFERRED ? &recovery : nullptr;
 }
 void local(CanTerminal& t, CanOutcome outcome, const char* message) {
     t.outcome = outcome;
@@ -379,9 +389,16 @@ bool canRuntimeCancel(IngressState& s, const CanIdentity& id) noexcept {
 bool canRuntimeMayDispatch(IngressState& s, const CanCommand& c, uint64_t now, CanTerminal& refusal) noexcept {
     Guard lock(s);
     Slot* slot = find(s, c.id);
-    if (!slot || slot->phase != Phase::ACTIVE)
-        return refuseDispatch(c, now, refusal, CanOutcome::REFUSED, "command has no active reservation");
+    if (!slot || slot->phase != Phase::DISPATCHING)
+        return refuseDispatch(c, now, refusal, CanOutcome::REFUSED, "command is outside its dispatch turn");
     return dispatchAllowed(s, *slot, now, refusal);
+}
+bool canRuntimeDeferDispatch(IngressState& s, const CanIdentity& id) noexcept {
+    Guard lock(s);
+    Slot* slot = find(s, id);
+    if (!slot || slot->phase != Phase::DISPATCHING) return false;
+    slot->phase = Phase::DEFERRED;
+    return true;
 }
 bool canRuntimeService(IngressState& s, const CanExecutor& executor, uint64_t now) noexcept {
     CanTerminal terminals[3]; // A previous immediate terminal plus this pass's two native polls.
@@ -454,22 +471,33 @@ bool canRuntimeService(IngressState& s, const CanExecutor& executor, uint64_t no
     if (executor.beforeDispatch) executor.beforeDispatch(executor.applicationContext, now);
     CanCommand command;
     CanTerminal result;
+    bool resuming = false;
+    Slot* selected = nullptr;
     {
         Guard lock(s);
         drain(s);
-        Slot* slot = next(s);
-        if (!slot) return true;
-        command = slot->work.command;
-        const CanPriority p = priority(command);
-        if (p == CanPriority::ORDINARY) --s.stats.command.depth;
-        slot->work.dispatchPass = s.stats.heartbeat;
-        slot->phase = Phase::ACTIVE; // Dispatch linearizes here. Producers can now request withdrawal.
-        dispatchAllowed(s, *slot, now, result);
+        selected = next(s);
+        if (!selected) return true;
+        resuming = selected->phase == Phase::DEFERRED;
+        command = selected->work.command;
+        if (!resuming && priority(command) == CanPriority::ORDINARY) --s.stats.command.depth;
+        selected->work.dispatchPass = s.stats.heartbeat;
+        selected->phase = Phase::DISPATCHING;
+        dispatchAllowed(s, *selected, now, result);
     }
+    bool ended = true;
     if (result.outcome == CanOutcome::PENDING) {
-        if (!executor.start) local(result, CanOutcome::REFUSED, "no command executor");
-        else if (!executor.start(executor.context, command, now, result)) return true;
+        const auto dispatch = resuming ? executor.poll : executor.start;
+        if (!dispatch) local(result, CanOutcome::REFUSED, "no command executor");
+        else ended = dispatch(executor.context, command, now, result);
     }
+    {
+        Guard lock(s);
+        // Only a callback with no native work may explicitly defer. Other pending work is
+        // settled on the normal poll path, including effects withdrawn by a later stop.
+        if (ended || selected->phase == Phase::DISPATCHING) selected->phase = Phase::ACTIVE;
+    }
+    if (!ended) return true;
     // A synchronous backend action can change the state its terminal describes.
     if (executor.snapshot) {
         CanRuntimeStatus after;

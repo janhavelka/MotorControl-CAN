@@ -211,8 +211,8 @@ bool CanRuntimeMotion::dispatchLine(const CanCommand& c, uint64_t now, CanTermin
     return true;
 }
 bool CanRuntimeMotion::startLine(const CanCommand& c, Line& pending, ConsoleLine& line, uint64_t now, CanTerminal& out) noexcept {
-    // A line may have waited in ACTIVE solely for reply capacity. No native request exists yet:
-    // a newer stop or cancellation still withdraws it at the actual dispatch boundary.
+    // Recheck the original reservation after supervision, immediately before dispatch.
+    // A deferred command has not yet created a native operation.
     if (!canRuntimeMayDispatch(ingress_, c, now, out)) return true;
     const unsigned slot = c.textSlot;
     if (slot >= TEXT_SLOTS || textOwners_[slot] != c.id.token) {
@@ -229,8 +229,12 @@ bool CanRuntimeMotion::startLine(const CanCommand& c, Line& pending, ConsoleLine
     const char* name = line.token(0);
     const bool control = is(name,"cancel") || is(name,"recover") || (is(name,"sync") && is(line.token(1),"disarm"));
     if (c.priority != CanPriority::AXIS_STOP && c.priority != CanPriority::GROUP_STOP &&
-        (control ? console_.controlCount_ == ProbeConsole::CONTROL_REPLIES : console_.ordinaryCount_ == ProbeConsole::ORDINARY_REPLIES))
-        return false; // The CAN worker keeps progressing; no command effect until its reply fits.
+        (control ? console_.controlCount_ == ProbeConsole::CONTROL_REPLIES : console_.ordinaryCount_ == ProbeConsole::ORDINARY_REPLIES)) {
+        if (canRuntimeDeferDispatch(ingress_, c.id)) return false;
+        out.outcome = CanOutcome::FAILED;
+        out.status = M::Status(M::Err::INVALID_CONFIG, 0, "console_dispatch_reservation_lost");
+        return true;
+    }
     if (c.binding.logicalAxisId && c.priority != CanPriority::GROUP_STOP) {
         const auto* m = lineAxis(line);
         if (!m || !M::sameBinding(c.binding, m->target().channel.binding) ||
