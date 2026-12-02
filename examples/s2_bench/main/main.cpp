@@ -757,7 +757,7 @@ void* benchBlock(unsigned which, size_t alignment, size_t size) {
     b.memory = nullptr;
     return memory ? memory : internalAllocate(nullptr, alignment, size);
 }
-// One HEAP line: totals, then each internal region in the SDK's allocation order as
+// One HEAP line: totals, then each internal region in SDK heap-walk order as
 // start:size:free:largest-free-block, the reservation mask and the arena's occupant.
 struct HeapRegions {
     enum { CAPACITY = 4 }; // Four regions at their widest still fit the 320-byte line.
@@ -846,9 +846,9 @@ bool sessionStorage(E::FirmwareProbe& firmware, E::BenchRoute& route, unsigned n
     placedSessions[node - 1] = session;
     return route.attach(node, *session);
 }
-// Each lazy attachment fits in two internal regions. Measured largest allocatable block after the
-// first arming was 7,680 bytes on this image; the next region's largest block was 5,768 bytes.
-static_assert(sizeof(E::ProbeMotion) <= 7680 && sizeof(E::BenchAxis) <= 5768,
+// After the first TY on 27b439ea the allocator reported 7,680 bytes available. The next
+// two regions' largest unrounded extents were 4,436 and 2,532 bytes. Allow for allocator overhead.
+static_assert(sizeof(E::ProbeMotion) <= 7680 && sizeof(E::BenchAxis) <= 4352 && sizeof(E::AxisRecords) <= 2432,
               "The second S2 console axis must fit its measured fragmented heap");
 bool axisStorage(E::FirmwareProbe& firmware, E::BenchConsole& console, E::BenchRoute& route, unsigned node) {
     if (console.hasAxis(node))

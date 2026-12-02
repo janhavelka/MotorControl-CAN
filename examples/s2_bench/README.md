@@ -346,7 +346,7 @@ and `E`. Lines, refusal reasons, runner checks and plans are in
 
 ### Heap plan
 
-The S2 internal heap is a few regions, allocated first-fit; the one after `.bss` is the only one large enough for the
+The S2 allocator tries eligible regions in SDK capability-priority order. The region after `.bss` is the only one large enough for the
 route or a session. On 2026-11-09 the image at `8293b3e` refused a node-2 route after a node-1 one
 (`TRIAL_REFUSED reason=memory`): after `BenchRoute` (42624 bytes) and the first `AxisSession` (35592) the largest free
 block was 34816. [`BenchHeap.h`](BenchHeap.h) and `main.cpp` now (1) keep the raw, PDO, `D`, `K` and `H` collectors in one
@@ -356,9 +356,16 @@ from `0x3FFDDC20` to `0x3FFD2800` (that region from 123872 to 169984 bytes), and
 the controller or any command allocates. The first route then attaches both nodes' sessions and the work block from
 their reservations; a refused reservation falls back to the ordinary heap on first use, as before. The soak, watch and
 capture stay lazy. Replacing the arena's occupant restarts that collector's own last-identity check; the firmware's
-identities still increase. `M` prints one `HEAP` line: totals, each internal region as `start:size:free:largest` in
-allocation order, the reservation mask (bits route, session 1, session 2, arena, work) and the arena's occupant
-(0 none, 1 raw, 2 PDO, 3 `D`, 4 `K`, 5 `H`). It sends nothing.
+identities still increase. `M` prints the totals and each internal region as `start:size:free:largest` in
+heap-walk order, the reservation mask (bits route, session 1, session 2, arena, work) and the arena's occupant
+(0 none, 1 raw, 2 PDO, 3 `D`, 4 `K`, 5 `H`, 6 typed acquisition, 7 route). It sends nothing.
+
+On image `27b439ea` the second independent console arming refused with 18,340 bytes free. The first
+arming had left one extent large enough for the 7,424-byte motion object. The next largest extent was
+4,436 bytes and the combined arming evidence and record slots needed 4,512. Each axis now allocates its
+motion object, 3,104-byte arming state and 1,408-byte record storage separately, largest first. An
+allocation failure returns every new block before publishing the attachment. Existing per-axis
+observations and retained results keep their original storage and lifetime.
 
 ## Communication soak
 

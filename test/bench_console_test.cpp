@@ -61,6 +61,7 @@ struct Rig {
     } blocks;
     E::BenchConsole console;
     alignas(E::ProbeMotion) unsigned char motionStorage[2][sizeof(E::ProbeMotion)];
+    E::AxisRecords records[2];
     E::BenchAxis axis1, axis2;
     E::BenchActivity activity;
     E::BenchConsoleStorage storage() {
@@ -72,7 +73,8 @@ struct Rig {
     explicit Rig(bool attachAxes = true)
         : firmware(services, driver.callbacks(), uart.callbacks(), &evidenceRecord), one(firmware.owner()), two(firmware.owner()),
           route(firmware, services, E::RouteCallbacks(), &routeRecord), console(firmware, services, storage()),
-          axis1(firmware, one, motionStorage[0], &route.enableFaultHold(1)), axis2(firmware, two, motionStorage[1], &route.enableFaultHold(2)) {
+          axis1(firmware, one, motionStorage[0], records[0], &route.enableFaultHold(1)),
+          axis2(firmware, two, motionStorage[1], records[1], &route.enableFaultHold(2)) {
         driver.console = &uart;
         driver.drives[0].node = 1;
         driver.drives[1].node = 2;
@@ -1328,12 +1330,14 @@ void testFaultHoldsBack() {
     CHECK(has(moved, "\"result\":\"accepted\"") && has(moved, "\"type\":\"terminal\",\"id\":4,\"command\":\"move\",\"ok\":false"));
     CHECK(r->downloadsFrom(first) == 0 && r->one.faultBlocked());
 }
-// The second S2 arming had a 7,680-byte allocation available and a separate 5,768-byte
-// block. The test lends exactly two blocks and can withdraw the smaller one before placement.
+// On 27b439ea, TY2 obtained the 7,424-byte motion slot, then the old 4,512-byte combined
+// evidence/record block refused. Model usable sizes below the measured free extents of
+// 7,780 (RTC), 4,436 and 2,532 (ordinary RAM); ordinary RAM has priority on this S2.
 struct FragmentedAxisHeap {
     alignas(E::ProbeMotion) unsigned char large[7680];
-    alignas(E::BenchAxis) unsigned char small[5768];
-    bool largeHeld = false, smallHeld = false, allowSmall = false;
+    alignas(E::BenchAxis) unsigned char medium[4352];
+    alignas(E::AxisRecords) unsigned char small[2432];
+    bool largeHeld = false, mediumHeld = false, smallHeld = false, allowSmall = false;
     unsigned releases = 0, calls = 0;
     E::BenchAllocator allocator() {
         E::BenchAllocator result;
@@ -1341,20 +1345,30 @@ struct FragmentedAxisHeap {
         result.allocate = [](void* context, size_t alignment, size_t size) -> void* {
             FragmentedAxisHeap& h = *static_cast<FragmentedAxisHeap*>(context);
             ++h.calls;
+            if (h.allowSmall && !h.smallHeld && size <= sizeof(h.small) && alignment <= alignof(E::AxisRecords)) {
+                h.smallHeld = true;
+                return h.small;
+            }
+            if (!h.mediumHeld && size <= sizeof(h.medium) && alignment <= alignof(E::BenchAxis)) {
+                h.mediumHeld = true;
+                return h.medium;
+            }
             if (!h.largeHeld && size <= sizeof(h.large) && alignment <= alignof(E::ProbeMotion)) {
                 h.largeHeld = true;
                 return h.large;
-            }
-            if (h.allowSmall && !h.smallHeld && size <= sizeof(h.small) && alignment <= alignof(E::BenchAxis)) {
-                h.smallHeld = true;
-                return h.small;
             }
             return nullptr;
         };
         result.release = [](void* context, void* memory) {
             FragmentedAxisHeap& h = *static_cast<FragmentedAxisHeap*>(context);
-            CHECK(memory == h.large && h.largeHeld);
-            h.largeHeld = false;
+            if (memory == h.large && h.largeHeld)
+                h.largeHeld = false;
+            else if (memory == h.medium && h.mediumHeld)
+                h.mediumHeld = false;
+            else if (memory == h.small && h.smallHeld)
+                h.smallHeld = false;
+            else
+                CHECK(false);
             ++h.releases;
         };
         return result;
@@ -1381,14 +1395,25 @@ void testTwoArmedAxes() {
     const uint32_t firstTrial = r->axis1.armedTrial;
     r->release();
     const E::BenchAllocator allocator = heap.allocator();
+    CHECK(sizeof(E::BenchAxis) + sizeof(E::AxisRecords) > sizeof(heap.medium));
+    E::RecordSlot slot;
+    L::RecordRefusal refusal;
+    CHECK(r->axis1.motion.loadRecord(fakePositionRecord(), refusal, slot));
     CHECK(!r->console.placeAxis(2, r->two, r->route.enableFaultHold(2), allocator));
-    CHECK(!r->console.hasAxis(2) && !heap.largeHeld && !heap.smallHeld && heap.releases == 1);
+    CHECK(!r->console.hasAxis(2) && !heap.largeHeld && !heap.mediumHeld && !heap.smallHeld && heap.releases == 2);
     CHECK(r->axis1.armedTrial == firstTrial && r->axis1.armedState.servicedUs == firstReadUs);
     heap.allowSmall = true;
     E::BenchAxis* second = r->console.placeAxis(2, r->two, r->route.enableFaultHold(2), allocator);
-    CHECK(second && heap.largeHeld && heap.smallHeld && heap.calls == 4);
-    CHECK(r->console.placeAxis(2, r->two, r->route.enableFaultHold(2), allocator) == second && heap.calls == 4);
-    CHECK(!r->console.placeAxis(2, r->one, r->route.enableFaultHold(1), allocator) && heap.calls == 4);
+    CHECK(second && heap.largeHeld && heap.mediumHeld && heap.smallHeld && heap.calls == 6);
+    CHECK(r->console.placeAxis(2, r->two, r->route.enableFaultHold(2), allocator) == second && heap.calls == 6);
+    CHECK(!r->console.placeAxis(2, r->one, r->route.enableFaultHold(1), allocator) && heap.calls == 6);
+    E::RecordView view;
+    CHECK(!second->motion.showRecord(slot, view));
+    auto peerRecord = fakePositionRecord();
+    peerRecord.position.maximumDistance = 80;
+    CHECK(second->motion.loadRecord(peerRecord, refusal, slot));
+    CHECK(second->motion.showRecord(slot, view) && view.record.position.maximumDistance == 80);
+    CHECK(r->axis1.motion.showRecord(slot, view) && view.record.position.maximumDistance == 100);
     CHECK(r->run(arm(2, trial, spec)).failure == E::RouteFailure::NONE);
     r->turns(2);
     CHECK(r->axis1.armedTrial == firstTrial && r->axis1.armedState.servicedUs == firstReadUs);

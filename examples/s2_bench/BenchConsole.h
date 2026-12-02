@@ -133,17 +133,12 @@ struct BenchAxis {
      * ATTENDED_EXPERIMENT change prerequisites, scoped to that fresh arming trial/firmware;
      * every ordinary rearming closes both change kinds. No feedback relation is invented. */
     ProbeMotion& motion;
-    /** This node's measured record slots (prompt 58), attached to motion at construction: the console's
-     * `record` commands load and bind them while this node is the attached axis, and a bound record then
-     * narrows the arming's move or velocity prerequisites (ProbeMotion::requestMove, requestVelocity). RAM
-     * only, empty after every restart: sizeof(AxisRecords), 1408 bytes per node in the S2 build (GCC 14.2,
-     * xtensa-esp32s2, the same as the host build), placed with the node's BenchAxis block on its first
-     * arming; a compile-time size, not a heap measurement on a board. */
-    AxisRecords records;
     /** @param firmware The assembly. @param session The route's session of this node.
      * @param motionStorage Stationary storage aligned and sized for ProbeMotion; borrowed for this object's life.
+     * @param records This node's separate stationary record slots, borrowed for the same lifetime.
      * @param hold Shared operator hold for this node. */
-    BenchAxis(FirmwareProbe& firmware, AxisSession& session, void* motionStorage, EnableFaultHold* hold = nullptr) noexcept
+    BenchAxis(FirmwareProbe& firmware, AxisSession& session, void* motionStorage, AxisRecords& records,
+              EnableFaultHold* hold = nullptr) noexcept
         : motion(*new (motionStorage) ProbeMotion(firmware.app(), firmware.owner(), session, target, axis, reference, hold)) {
         motion.attachRecords(records);
     }
@@ -191,7 +186,7 @@ class BenchConsole {
     /** Borrow one node's motion attachment, once. @param node 1 or 2. @param axis Stationary, over
      * that node's route session. @return False for an invalid node or a second attachment. */
     bool attachAxis(unsigned node, BenchAxis& axis) noexcept;
-    /** Return the existing attachment or place its two stationary blocks on this node's first arming.
+    /** Return the existing attachment or place its motion, arming evidence and record slots separately.
      * @param node Fixture node 1 or 2. @param session Its stationary session over this firmware owner.
      * @param hold Its shared operator hold. @param allocator Supplies both allocation and partial-failure release.
      * @return Attached axis, or null with no new attachment or retained allocation. */

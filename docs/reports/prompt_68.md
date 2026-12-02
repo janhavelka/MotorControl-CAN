@@ -13,6 +13,10 @@ and job runner on the host, Arduino and ESP-IDF. All slots and queues have fixed
 | FieldCore-node, clean `b5ab02a9`, `src/rs485/Rs485RuntimeIngress.h` (`IngressState::reserveMotor`), `src/rs485/Rs485Diagnostics.cpp` | Reserve a terminal before enqueue, compare exact identities and retain results through pressure. CAN needs independent lanes per axis and continues receiving asynchronous traffic while an SDO is active. The ESP port uses static internal RAM. |
 | FieldCore-node, `src/system/WatchdogRuntime.cpp` (`hardwareBegin`, `hardwareFeed`) | Check TWDT state, configure or reconfigure, subscribe, and feed the CAN task itself. FieldCore subscribes its main loop. CAN initialization failures await explicit recovery. |
 
+During integration the local RS checkout advanced to `207231d1` with unrelated console work.
+The three inspected owner, watchdog and idle seams had no changes relative to the initial audit.
+FieldCore-node remained at `b5ab02a9` on its clean `rodtester` branch.
+
 This change adds application sequencing, ownership and measurement. Existing CL86-C operations
 retain their native preflight, exact units, model and firmware gates. No new vendor object or timing
 was inferred. Source-confirmed behavior includes the native interruption fence and the checked-stop
@@ -70,3 +74,31 @@ Opening the console established the two routes; both nodes then passed the 44-up
 with zero bus-off, RX overflow or failed recovery. The task reported a subscribed watchdog,
 474 passes/s in its last rate window, a 3524 µs maximum service gap and 10732 bytes minimum
 free stack. These readings were taken before job motion.
+
+The local native build registered 194 tests. A combined run passed 186, and the package,
+firmware verifier, ledger, operation map and bench CLI gates passed individually. The planning
+integrity gate, its 22 mutation tests and the 22 repository checker tests passed on a tracked
+snapshot; the shared checkout also contains unrelated untracked reference material. The
+deferred-dispatch regressions additionally passed optimized C++11 builds and repeated
+combined runtime, motion and job runs.
+
+Strict Doxygen 1.13.2 passed. The S2 and S3 stack checks used the actual ESP-IDF 5.5.5 compile
+commands at both optimization settings. The largest known direct call chain was 7344 bytes
+against an 8192-byte limit, with no waivers. The firmware task has 16384 bytes. An Arduino S3
+firmware and its source-parity check also passed. Physical watchdog expiry and wired I/O trials
+belong to prompt 69.
+
+On `27b439ea` the configured console passed the 44-upload regression. Its released TA read
+records still owned the node sessions, so the first raw readiness request was refused before
+transmission. The documented `x` command retired both idle reservations without any CAN traffic.
+Both raw 30-upload readiness checks then passed. The first independent TY motion arming succeeded.
+The second returned `TRIAL_REFUSED reason=memory; no work`. After the two explicit guarded stops,
+the drives reported released standstill at −1440 and 1859 with all five original RAM settings.
+No job move had been admitted. Heap inspection reported 18340 bytes free, a largest allocation of
+7680 bytes and largest free blocks of 7780, 2532 and 4436 bytes in the three regions.
+
+The S2 ELF sized `ProbeMotion` at 7424 bytes and the original `BenchAxis` at 4512 bytes.
+Only one of the free regions could hold either object. Placing the 1408-byte axis records
+independently allows all three pieces to use separate existing regions. Every placed axis
+still owns its records for its whole lifetime. A failed reservation returns all its blocks
+before publishing an attachment.

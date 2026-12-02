@@ -261,18 +261,21 @@ BenchAxis* BenchConsole::placeAxis(unsigned node, AxisSession& session, EnableFa
         return &axis->motion.session() == &session ? axis : nullptr;
     if (!allocator.allocate || !allocator.release)
         return nullptr;
-    BenchBlock blocks[2];
+    BenchBlock blocks[3];
     blocks[0].size = sizeof(ProbeMotion);
     blocks[0].alignment = alignof(ProbeMotion);
     blocks[1].size = sizeof(BenchAxis);
     blocks[1].alignment = alignof(BenchAxis);
-    if (reserveLargestFirst(allocator, blocks, 2) != 3u) {
+    blocks[2].size = sizeof(AxisRecords);
+    blocks[2].alignment = alignof(AxisRecords);
+    if (reserveLargestFirst(allocator, blocks, 3) != 7u) {
         for (const auto& block : blocks)
             if (block.memory)
                 allocator.release(allocator.context, block.memory);
         return nullptr;
     }
-    axis = new (blocks[1].memory) BenchAxis(firmware_, session, blocks[0].memory, &hold);
+    AxisRecords* records = new (blocks[2].memory) AxisRecords();
+    axis = new (blocks[1].memory) BenchAxis(firmware_, session, blocks[0].memory, *records, &hold);
     return axis;
 }
 void BenchConsole::remember() noexcept {
