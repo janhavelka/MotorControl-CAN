@@ -351,6 +351,35 @@ void highSlotConsoleStop(Rig& r) {
     CHECK(!E::canRuntimeNodeIdle(*ingress, 0) && !r.wire.sentCount);
 }
 
+void groupEditOwnership(Rig& r) {
+    if (E::RuntimeNodeTable::CAPACITY < 2) return;
+    std::unique_ptr<E::ProbeConsole> console(new E::ProbeConsole(r.app, r.owner, r.platform));
+    console->attachNodeTable(r.table);
+    E::GroupStopMember member;
+    E::GroupStop group(r.app, r.owner, &member, 1);
+    CHECK(console->attachGroupStop(group));
+    CHECK(r.table.ensure(0, 0) && r.app.select(r.target(0)));
+    E::SelectedAxis first(r.app, r.owner, r.services, *console, L::SettingsModel::CL86_C);
+    CHECK(first.follow(0));
+    for (const char* c = "@47 stop all fast\n"; *c; ++c) console->feed(uint8_t(*c), 0);
+    CHECK(group.memberCount() == 1 && group.member(0)->logicalAxisId == 1);
+    CHECK(r.table.remove(1, 0) && !r.table.remove(0, 0));
+    auto peer = *r.table.entry(0);
+    peer.nodeId = 37;
+    CHECK(r.table.add(peer, 0) && r.table.slotFor(37) == 1);
+    CHECK(group.release());
+
+    // A native caller can own the same coordinator without a matching console operation.
+    // The queued peer's helper vanished before fan-out. Its named refusal stays addressable.
+    E::ProbeMotion* absent = nullptr;
+    const uint32_t logicalAxis = 2;
+    CHECK(group.request(&absent, 1, L::StopKind::QUICK_STOP, 1, E::GroupStopCause::REQUEST, 0, &logicalAxis));
+    CHECK(group.memberCount() == 1 && !group.member(0)->accepted && group.member(0)->logicalAxisId == 2);
+    CHECK(r.table.remove(0, 1) && !r.table.remove(1, 1));
+    CHECK(group.release() && r.table.remove(1, 1));
+    CHECK(!r.wire.sentCount);
+}
+
 void broadcastMembers(Rig& r) {
     const unsigned count = E::RuntimeNodeTable::CAPACITY < 8 ? E::RuntimeNodeTable::CAPACITY : 8;
     for (unsigned slot = 0; slot < count; ++slot) {
@@ -533,6 +562,7 @@ int main() {
     uncertainWriteAfterResync(*std::unique_ptr<Rig>(new Rig));
     selectedProduct(*std::unique_ptr<Rig>(new Rig));
     highSlotConsoleStop(*std::unique_ptr<Rig>(new Rig));
+    groupEditOwnership(*std::unique_ptr<Rig>(new Rig));
     broadcastMembers(*std::unique_ptr<Rig>(new Rig));
     ingressOwnership();
     std::printf("runtime node table checks %u\n", checks);

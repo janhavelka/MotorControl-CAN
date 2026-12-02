@@ -555,6 +555,7 @@ class Board:
         self.trial = 0
         self.active = 1
         self.answer = None  # Text for the T line; default a complete record.
+        self.readiness = b""
         # The reply to x (BenchRoute::closeSessions through formatSessionsLine); None: an image without it.
         self.sessions = ("SESSIONS closed node1=1 node2=0 kept1=60 kept2=00 motion=2; nothing sent; latest "
                          "controlwords dropped; fences, trials and caps kept\n")
@@ -585,6 +586,8 @@ class Board:
             self.queue.extend(b"TRIAL_ABORTING; local only, no stop sent; a request on its way settles first\n")
         elif data == b"x":
             self.queue.extend((self.sessions or "UNKNOWN command; no action\n").encode("ascii"))
+        elif data in (b"v", b"b"):
+            self.queue.extend(self.readiness)
         return len(data)
 
     def close(self):
@@ -3425,6 +3428,24 @@ class BenchTest(unittest.TestCase):
         self.assertEqual(lines[2].values["requested"], 10000)
         self.assertEqual(lines[3].values["probe"], 1)
         self.assertIn("subdivision", evidence.SLOT_STEP_ROUTES)
+
+    def test_motion_readiness_single_byte_reports_fresh_admission_or_refusal(self):
+        admitted = b"MOTION_READINESS admitted: thirty uploads only; no enable/target/stop/save/retry\n"
+        refused = b"MOTION_READINESS refused; no work\n"
+        for node, wire in ((1, b"v"), (2, b"b")):
+            for reply, expected in ((refused, 2), (admitted, 0), (b"", 1)):
+                with self.subTest(node=node, expected=expected):
+                    self.clear_output()
+                    board = Board()
+                    board.queue = bytearray(admitted if reply != admitted else refused)
+                    stale = bytes(board.queue)
+                    board.readiness = reply
+                    status, _, _ = self.run_main(["--command", "motion-readiness%d" % node,
+                                                  "--seconds", "1"], Backend(board))
+                    meta = self.meta()
+                    self.assertEqual((status, meta["reply_status"], board.writes), (expected, expected, [wire]))
+                    self.assertEqual(meta["reply"], reply.decode().strip() or None)
+                    self.assertEqual((self.output / "rx.bin").read_bytes(), stale + reply)
 
     def test_close_sessions_reply_decides_the_status(self):
         board = Board()

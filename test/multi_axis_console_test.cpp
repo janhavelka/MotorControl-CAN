@@ -8,6 +8,7 @@ static unsigned checks = 0;
 static bool asyncTraffic = false;
 #define CHECK(value) do { ++checks; if (!(value)) { std::fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #value); std::abort(); } } while (false)
 #include "ProbeConsole.h"
+#include "RuntimeNodeTable.h"
 #include "support/MoveRig.h"
 
 namespace {
@@ -188,6 +189,8 @@ void independentStopAndSelection() {
 void groupHasIndependentOutputAndResults() {
     ConsoleRig r;
     r.startBoth();
+    E::RuntimeNodeTable table(r.owner, r.services, r.app);
+    r.console.attachNodeTable(table);
     CHECK(r.motionOne.setStopPrerequisites(r.one.a.moveObservation(), r.policy()));
     // Axis two deliberately lacks stop prerequisites. Its refusal cannot delay axis one.
     r.bytes.blocked = true;
@@ -200,6 +203,14 @@ void groupHasIndependentOutputAndResults() {
     r.line("@22 stop all");
     CHECK(r.group.memberCount() == 2);
     CHECK(r.group.member(0)->accepted && !r.group.member(1)->accepted);
+    if (E::RuntimeNodeTable::CAPACITY >= 3) {
+        auto idle = *table.entry(0);
+        idle.nodeId = 37;
+        CHECK(r.group.result().state == M::ActionState::ACTIVE);
+        CHECK(table.add(idle, r.now) && table.slotFor(37) == 2);
+        CHECK(table.setRole(2, E::NodeRole::MONITOR_ONLY, r.now));
+        CHECK(table.remove(2, r.now));
+    }
     r.turns(50);
     CHECK(wordsFrom(r, start, 0x000b, 1) == 1);
     CHECK(!wordsFrom(r, start, 0x000b, 2));

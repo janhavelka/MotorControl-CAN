@@ -46,6 +46,7 @@ struct Rig {
         config.controller.rxQueueDepth = 16;
         CHECK(firmware.begin(config));
         for (unsigned node = 1; node <= 2; ++node) {
+            driver.drives[node - 1].node = node;
             CHECK(services.configure(uint8_t(node - 1), channel(node), false, true));
             C::NetworkRoute network;
             network.binding = channel(node).binding;

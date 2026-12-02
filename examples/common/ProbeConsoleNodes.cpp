@@ -105,7 +105,10 @@ bool ProbeConsole::beginNodeEdit(unsigned slot) noexcept {
     if (device_ && device_->evidence() && device_->evidence()->record() &&
         device_->evidence()->record()->plan.target.channel.binding.logicalAxisId == axis) return false;
     for (const auto& operation : operations_)
-        if (operation.used && (operation.axisId == axis || operation.groupStop)) return false;
+        if (operation.used && operation.axisId == axis) return false;
+    if (groupStop_)
+        for (size_t i = 0; i < groupStop_->memberCount(); ++i)
+            if (groupStop_->member(i)->logicalAxisId == axis) return false;
     for (const auto& attachment : motions_) {
         const auto* motion = attachment.motion;
         if (motion && motion->target().channel.binding.logicalAxisId == axis && motion->retained()) return false;

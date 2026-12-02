@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """One bounded S2 bench-console request; preserves raw bytes and never resets/retries.
 
-Single-byte commands send their byte once and capture for --seconds. Trial commands run one named
+Single-byte commands send their byte once and capture for --seconds. For motion-readiness1/2,
+exit 0 records an admission reply, 2 an explicit refusal and 1 a missing reply. Replay the raw capture
+to check completion and individual reads. Trial commands run one named
 firmware route (examples/s2_bench/BenchRoute.h): they check the recorded USB identity, require every
 route parameter explicitly, require the operator to type the attended confirmation and, for an
 enable, the attendant's own shaft observation, then ping, check the image protocol, rate, soak and selected
@@ -200,7 +202,9 @@ COMMANDS = {"ping": b"p", "start": b"c", "stats": b"s",
             # explicit marker read on node 1 or 2 for a route that no owner resync step reopens.
             "link": b"L", "marker1": b"y", "marker2": b"z"}
 # Single-byte commands whose reply line decides the exit status: (prefix, status) in order; no such line is 1.
-REPLIES = {"close-sessions": (("SESSIONS closed ", 0), ("SESSIONS refused ", 2))}
+READINESS_REPLIES = (("MOTION_READINESS admitted:", 0), ("MOTION_READINESS refused; no work", 2))
+REPLIES = {"close-sessions": (("SESSIONS closed ", 0), ("SESSIONS refused ", 2)),
+           "motion-readiness1": READINESS_REPLIES, "motion-readiness2": READINESS_REPLIES}
 # A trial's exit status after a velocity record that may have left its node turning (velocity_alert).
 VELOCITY_ALERT_STATUS = 4
 # The recorded fixture, as in s2_soak.py and s2_flash.py. A changed fixture needs a reviewed edit.
