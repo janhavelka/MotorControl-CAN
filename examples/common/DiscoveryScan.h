@@ -75,7 +75,7 @@ struct DiscoveryPlan {
     DiscoveryMode mode =
         DiscoveryMode::PASSIVE; ///< No traffic unless PROBE/IDENTITY explicitly selected.
     MotorControlCAN::LICHUAN_C::ReadOptions
-        options; ///< Queue/response/width policy for active reads.
+        options; ///< Active read widths and default service interval for targets without a binding override.
     uint8_t maximumServices =
         0; ///< Finite admitted-service budget; identity needs nine per target.
     uint64_t maximumAgeUs =
@@ -186,6 +186,7 @@ class DiscoveryScan {
     DiscoveryFinding findings_[DiscoveryPlan::CAPACITY];
     DiscoverySummary summary_;
     uint32_t serverSessions_[DiscoveryPlan::CAPACITY] = {};
+    uint32_t responseTimeoutUs_[DiscoveryPlan::CAPACITY] = {}; ///< Each target's interval at admission.
     uint32_t controllerEpoch_ = 0;
     uint32_t historyDropsAtStart_ = 0;
     MotorControlCANOwner::RequestId countedRequest_; ///< Latest field counted at advancement.

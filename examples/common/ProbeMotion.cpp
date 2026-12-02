@@ -137,7 +137,7 @@ ProbeMotion::ProbeMotion(ProbeApp& app, O::CanBusOwner& owner, AxisSession& sess
                          L::ReadTarget& current, M::AxisConfig& axis,
                          M::AxisReference& reference, EnableFaultHold* shared) noexcept
     : app_(app), owner_(owner), session_(session), hold_(shared ? *shared : localHold_), current_(current), axis_(axis),
-      reference_(reference) {}
+      reference_(reference), ownIdentity_() {}
 bool ProbeMotion::matches(const ProbeApp& app, const O::CanBusOwner& owner) const noexcept {
     return &app == &app_ && &owner == &owner_ && app_.usesOwner(owner_) &&
            session_.usesOwner(owner_);
@@ -747,7 +747,7 @@ M::Status ProbeMotion::requestMoveReplacement(uint32_t id, const L::MoveReplacem
     if (!timeValid(now) || !current())
         return refused(M::ActionError::TARGET, "replacement needs the current live motion graph and time");
     if (!id || normal_.id != id || normal_.kind != MotionKind::MOVE ||
-        normal_.state != M::ActionState::ACTIVE || !nativeMove() || originalMove_.id ||
+        normal_.state != M::ActionState::ACTIVE || !nativeMove() || originalMovePresent_ ||
         nextId_ == UINT32_MAX || session_.stopActive())
         return refused(M::ActionError::STATE, "replacement ID is not an unused active move");
     // A move under a bound measured record admits no replacement: the records measured none (prompt 58).
@@ -758,7 +758,8 @@ M::Status ProbeMotion::requestMoveReplacement(uint32_t id, const L::MoveReplacem
         request, moveReplacementEvidence_, moveFeedbackPresent_ ? &moveFeedback_ : nullptr, now);
     if (!status)
         return status;
-    originalMove_ = normal_;
+    new (&originalMove_) MotionResult(normal_);
+    originalMovePresent_ = true;
     const L::MoveContext& original = session_.originalMoveAction();
     originalMove_.state = original.state;
     originalMove_.outcome = original.outcome;
@@ -1625,7 +1626,7 @@ bool ProbeMotion::preflight(O::SequenceId sequence, const C::SdoTransfer& transf
 }
 bool ProbeMotion::releaseNormal() noexcept {
     const WordSevenGuard* guard = wordSevenGuard();
-    if (!retained() || !terminal(normal_.state) || originalMove_.id ||
+    if (!retained() || !terminal(normal_.state) || originalMovePresent_ ||
         (guard && (guard->state == WordSevenGuardState::READING || guard->state == WordSevenGuardState::RELEASE)))
         return false;
     new (&normal_) MotionResult();
@@ -1633,13 +1634,14 @@ bool ProbeMotion::releaseNormal() noexcept {
 }
 const MotionResult* ProbeMotion::normalResult(uint32_t id) const noexcept {
     return id && normal_.id == id ? &normal_
-           : id && originalMove_.id == id ? &originalMove_ : nullptr;
+           : id && originalMovePresent_ && originalMove_.id == id ? &originalMove_ : nullptr;
 }
 bool ProbeMotion::releaseNormal(uint32_t id) noexcept {
-    if (id && originalMove_.id == id) {
+    if (id && originalMovePresent_ && originalMove_.id == id) {
         if (!terminal(originalMove_.state))
             return false;
-        new (&originalMove_) MotionResult();
+        new (&ownIdentity_) L::IdentityObservation();
+        originalMovePresent_ = false;
         return true;
     }
     return id && normal_.id == id && releaseNormal();

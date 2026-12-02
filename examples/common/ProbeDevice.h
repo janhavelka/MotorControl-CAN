@@ -39,10 +39,12 @@ class ProbeDevice {
      * @return False unchanged during acquisition or for invalid policy. The caller establishes
      * measured applicability; the console never detects or guesses it. */
     bool setReadOptions(const MotorControlCAN::LICHUAN_C::ReadOptions& options) noexcept;
-    /** @param kind Exact finite read intent. @return Copied policy, width overrides scoped to
+    /** @param kind Exact finite read intent. @param selectedTiming Use the selected binding's timing.
+     * A multi-node scan passes false and resolves timing for each target at admission.
+     * @return Copied policy, width overrides scoped to
      * their applicable read kind. Unknown read effects remain subject to the ordinary gate. */
     MotorControlCAN::LICHUAN_C::ReadOptions
-    readOptions(MotorControlCAN::LICHUAN_C::ReadKind kind) const noexcept;
+    readOptions(MotorControlCAN::LICHUAN_C::ReadKind kind, bool selectedTiming = true) const noexcept;
     /** Select one already configured slot; never configure a route or infer session freshness.
      * @param slot Existing slot, below CHANNELS. @return Status, no mutation on rejection.
      */

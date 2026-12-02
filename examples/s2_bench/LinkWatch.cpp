@@ -114,7 +114,9 @@ MotorControlCANOwner::BusAdmission admitExplicitMarker(FirmwareProbe& firmware, 
                                                        uint32_t& object) noexcept {
     const C::SdoChannel* channel = services.channel(uint8_t(slot));
     SdoReuse reuse;
-    if (!channel || !firmware.owner().sdoReuse(channel->binding, reuse))
+    MotorControlCAN::TimingPolicy timing;
+    if (!channel || !firmware.owner().sdoReuse(channel->binding, reuse) ||
+        !firmware.owner().timing(channel->binding, timing))
         return MotorControlCANOwner::BusAdmission::INVALID;
     C::SdoTransfer marker;
     marker.channel = *channel;
@@ -123,8 +125,10 @@ MotorControlCANOwner::BusAdmission admitExplicitMarker(FirmwareProbe& firmware, 
     marker.uploadSize = C::SdoUploadSize::EXACT;
     marker.allowSegmentedUpload = false;
     marker.size = 4;
-    marker.responseTimeoutUs = 250000; // Host policy, the bench routes' own.
-    marker.deadlineUs = now + 500000;
+    marker.responseTimeoutUs = reuse.markerResponseTimeoutUs ? reuse.markerResponseTimeoutUs
+                                                            : timing.responseTimeoutUs;
+    const uint64_t budget = MotorControlCAN::serviceBudgetUs(marker.responseTimeoutUs);
+    marker.deadlineUs = now > UINT64_MAX - budget ? UINT64_MAX : now + budget;
     marker.operation = marker.request = marker.step = identity;
     // The binding's marker list in order; the owner refuses an object that is retained on the route or
     // its last completed pair, and the next one is tried.

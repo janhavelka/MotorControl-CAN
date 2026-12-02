@@ -115,7 +115,7 @@ class PdoExperiment {
      * EVENT_TIMER needs node 1 or 2, FIXTURE_QUALIFIED and a RAW_0 or RAW_100 literal.
      * TRANSMISSION_TYPE needs node 1 or 2, ISOLATED_EXPERIMENT, timer RAW_0 and type RAW_1 or
      * RAW_255. Existing map/timer plans require transmissionType RAW_255.
-     * Queue/response budgets must be 250000 us.
+     * The reviewed service timeout is 250000 us for the shared TX queue cutoff and for the reply.
      * @param nowUs Supplied nondecreasing monotonic microseconds before deadline.
      * @return ACCEPTED locally only. Waits for a current qualified Pre-operational
      * observation after reservation acquisition, then nine exact baseline reads.

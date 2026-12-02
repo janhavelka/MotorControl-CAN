@@ -185,11 +185,41 @@ void replacementRoutesRetainBothResults() {
             CHECK(downloadsFrom(r, first, 0x607a) == 1);
         contains(r.command("@3 result 1"), "\"operation_id\":1");
         contains(r.command("@4 result 2"), "\"operation_id\":2");
+        if (row == 0) {
+            // The replacement owns the ordinary slot; starting action preparation cannot overwrite
+            // the original move result (its storage is reused only after explicit release).
+            const unsigned sent = r.wire.sentCount;
+            CHECK(!r.motion.startAction(E::MotionKind::MODE_SELECT, 1, reads(), L::ActionOptions(),
+                                        r.now, r.now + 1000000));
+            CHECK(sent == r.wire.sentCount);
+            original.unchanged(*r.motion.normalResult(oldHelper));
+        }
         contains(r.command("@5 release 2"), "\"ok\":false");
         contains(r.command("@6 release 1"), "\"ok\":true");
         CHECK(!r.motion.normalResult(oldHelper));
         contains(r.command("@7 release 2"), "\"ok\":true");
         CHECK(!r.motion.retained());
+        if (row == 0) {
+            // Supply a released standstill. A change to mode 3 must compare the newly read
+            // identity, write 6060 and observe 6061 through the normal owner.
+            r.drive.velocity = 0;
+            r.drive.status = 0x8050;
+            r.drive.monitor = 0x0011;
+            r.drive.measuredFirmware = r.drive.followMode = true;
+            L::ActionOptions options;
+            options.service = reads();
+            options.maximumAgeUs = 1000000;
+            options.observationIntervalUs = 10000;
+            options.commandIntervalUs = L::ENABLE_WORD_INTERVAL_US;
+            CHECK(r.motion.startAction(E::MotionKind::MODE_SELECT, 3, reads(), options, r.now, r.now + 1000000));
+            for (unsigned i = 0; i < 2000 && r.motion.normalResult().state == M::ActionState::ACTIVE; ++i)
+                r.tick();
+            if (r.motion.normalResult().state != M::ActionState::SUCCEEDED)
+                std::fprintf(stderr, "mode result: %s (%u)\n", r.motion.normalResult().status.msg, unsigned(r.motion.normalResult().outcome));
+            CHECK(r.motion.normalResult().state == M::ActionState::SUCCEEDED);
+            CHECK(r.motion.normalResult().identityCompared && r.drive.mode == 3);
+            CHECK(!r.motion.normalResult(oldHelper));
+        }
     }
 }
 void closedWrongAndUnmappedChangesRefuseBeforeWrites() {

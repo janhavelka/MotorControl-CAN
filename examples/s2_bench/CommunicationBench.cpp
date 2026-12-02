@@ -14,8 +14,7 @@ namespace M = MotorControlCAN;
 namespace C = MotorControlCAN::CANOPEN;
 namespace L = MotorControlCAN::LICHUAN_C;
 namespace {
-// Host policies of both records, not device timing: queue/response budgets and evidence age.
-const uint32_t BUDGET_US = 250000;
+// Maximum age of a retained typed commissioning observation, in microseconds.
 const uint64_t AGE_US = 3000000;
 struct GroupStep {
     L::CommunicationGroup group;
@@ -99,7 +98,9 @@ const char* CommunicationReads::begin(const CommunicationBenchRequest& r, uint64
     const uint8_t s = uint8_t(r.node - 1);
     const C::SdoChannel* channel = services_.channel(s);
     const C::NodeSnapshot* node = services_.node(s);
-    if (!channel || !node || node->exhausted || channel->binding.endpoint.address != r.node)
+    M::TimingPolicy timing;
+    if (!channel || !node || node->exhausted || channel->binding.endpoint.address != r.node ||
+        !owner_.timing(channel->binding, timing))
         return "route";
     // An unresolved route admits nothing; refuse before reserving rather than fail at the first read.
     if (services_.unresolved(s))
@@ -113,6 +114,7 @@ const char* CommunicationReads::begin(const CommunicationBenchRequest& r, uint64
     target_.channel = *channel;
     target_.nodeGeneration = node->route.generation;
     record_.request = r;
+    record_.responseTimeoutUs = timing.responseTimeoutUs;
     record_.startedUs = now;
     record_.completedUs = record_.maxServiceGapUs = 0;
     record_.terminal = false;
@@ -255,7 +257,7 @@ bool CommunicationReads::service(uint64_t now) noexcept {
         const GroupStep& step = GROUPS[record_.group];
         const uint32_t operation = record_.request.id + record_.group;
         L::ReadOptions options;
-        options.responseTimeoutUs = BUDGET_US;
+        options.responseTimeoutUs = record_.responseTimeoutUs;
         options.pdoNumber = step.pdo;
         if (!owner_.beginOperation(sequence_, operation, deadline, now)) {
             finish(CommunicationBenchFailure::PREPARATION, now);
@@ -442,8 +444,9 @@ const char* HeartbeatCommission::begin(const HeartbeatBenchRequest& r, uint64_t 
     const uint8_t s = uint8_t(r.node - 1);
     const C::SdoChannel* channel = services_.channel(s);
     const C::NodeSnapshot* node = services_.node(s);
+    M::TimingPolicy timing;
     if (!channel || !node || node->exhausted || channel->binding.endpoint.address != r.node ||
-        channel->binding.configurationGeneration == UINT32_MAX)
+        channel->binding.configurationGeneration == UINT32_MAX || !owner_.timing(channel->binding, timing))
         return "route";
     if (services_.unresolved(s))
         return "unresolved";
@@ -463,6 +466,7 @@ const char* HeartbeatCommission::begin(const HeartbeatBenchRequest& r, uint64_t 
     }
     sequence_ = sequence;
     record_.request = r;
+    record_.responseTimeoutUs = timing.responseTimeoutUs;
     // The continuous exclusion the baseline and every later step run under.
     record_.reservation.target.channel = *channel;
     record_.reservation.target.nodeGeneration = node->route.generation;
@@ -717,7 +721,7 @@ bool HeartbeatCommission::service(uint64_t now) noexcept {
         work.readEffect = C::SdoReadEffect::UNQUALIFIED;
         work.requirePreOperational = nmt.known;
         work.deadlineUs = deadline;
-        work.responseTimeoutUs = BUDGET_US;
+        work.responseTimeoutUs = record_.responseTimeoutUs;
     } else {
         if (!record_.prepared) {
             // Every candidate, epoch, baseline value and NMT premise is checked before any write.
@@ -728,7 +732,7 @@ bool HeartbeatCommission::service(uint64_t now) noexcept {
             L::CommunicationRequest request;
             request.producerTimeRaw = record_.request.producerTimeRaw;
             L::ReadOptions options;
-            options.responseTimeoutUs = BUDGET_US;
+            options.responseTimeoutUs = record_.responseTimeoutUs;
             record_.nmt = nmt;
             const M::Status prepared = L::prepareCommunication(
                 record_.context, record_.reservation, record_.review, request, baseline_, nmt,

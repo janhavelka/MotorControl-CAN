@@ -175,7 +175,9 @@ bool identity(E::FirmwareProbe& firmware, C::SdoClient& services, E::RawEvidence
     review.plan.target = selected;
     review.plan.kind = L::ReadKind::IDENTITY;
     review.plan.deadlineUs = now + 5000000;
-    review.plan.options.responseTimeoutUs = 250000;
+    // RawEvidence checks an exact reviewed plan. The typed identity service uses its binding.
+    review.plan.options.responseTimeoutUs =
+        rawPlan ? 250000 : bindingTimeout(firmware, uint8_t(node - 1));
     // Both bench specimens answer 1009 and 100A in one byte (packet 4). Nothing detects this.
     review.plan.options.identityWidths = L::IdentityWidths::MEASURED_U8;
     label(review.sourceReview, "EDS 1000/1009/100A/1018:0..3/2000/2001; Q20 remains open");
@@ -843,19 +845,21 @@ bool sessionStorage(E::FirmwareProbe& firmware, E::BenchRoute& route, unsigned n
     placedSessions[node - 1] = session;
     return route.attach(node, *session);
 }
-// One node's console motion attachment, on that node's first arming route: one allocation, never freed,
-// beside the console's own blocks. A failure refuses the arming; nothing else depends on it.
+// Each lazy attachment fits in two internal regions. Measured largest allocatable block after the
+// first arming was 7,680 bytes on this image; the next region's largest block was 5,768 bytes.
+static_assert(sizeof(E::ProbeMotion) <= 7680 && sizeof(E::BenchAxis) <= 5768,
+              "The second S2 console axis must fit its measured fragmented heap");
 bool axisStorage(E::FirmwareProbe& firmware, E::BenchConsole& console, E::BenchRoute& route, unsigned node) {
     if (console.hasAxis(node))
         return true;
     E::AxisSession* session = placedSessions[node - 1];
-    void* memory = session ? heap_caps_aligned_alloc(alignof(E::BenchAxis), sizeof(E::BenchAxis),
-                                                     MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)
-                           : nullptr;
-    if (!memory)
+    if (!session)
         return false;
-    E::BenchAxis& axis = *new (memory) E::BenchAxis(firmware, *session, &route.enableFaultHold(node));
-    if (!console.attachAxis(node, axis))
+    E::BenchAllocator allocator;
+    allocator.allocate = internalAllocate;
+    allocator.release = [](void*, void* memory) { heap_caps_free(memory); };
+    E::BenchAxis* axis = console.placeAxis(node, *session, route.enableFaultHold(node), allocator);
+    if (!axis)
         return false;
     // Prompt 57: the console's persistence commands act on the first armed node, over its route session and
     // axis target: one more block, placed with that first axis and never freed. Only console arming reaches
@@ -867,7 +871,7 @@ bool axisStorage(E::FirmwareProbe& firmware, E::BenchConsole& console, E::BenchR
                                               MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
         if (block)
             console.attachCommissioning(
-                node, *new (block) E::ProbeCommissioning(firmware.owner(), firmware.services(), *session, axis.target));
+                node, *new (block) E::ProbeCommissioning(firmware.owner(), firmware.services(), *session, axis->target));
     }
     return true;
 }

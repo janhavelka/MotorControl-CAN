@@ -40,6 +40,7 @@ bool DiscoveryScan::begin(const DiscoveryPlan& p, const DiscoveryInterface& actu
         return false;
     uint8_t slots[DiscoveryPlan::CAPACITY] = {};
     uint32_t sessions[DiscoveryPlan::CAPACITY] = {};
+    uint32_t timeouts[DiscoveryPlan::CAPACITY] = {};
     // p.count <= CAPACITY is checked above; the second bound lets GCC see it at CAPACITY 1
     // (-Warray-bounds with sanitizers and -O3 otherwise flags slots[i] in the duplicate check).
     for (uint8_t i = 0; i < p.count && i < uint8_t(DiscoveryPlan::CAPACITY); ++i) {
@@ -72,11 +73,17 @@ bool DiscoveryScan::begin(const DiscoveryPlan& p, const DiscoveryInterface& actu
         for (uint8_t j = 0; j < i; ++j)
             if (slots[j] == slots[i])
                 return false;
-        if (p.mode != DiscoveryMode::PASSIVE &&
-            !L::validateRead(p.mode == DiscoveryMode::PROBE ? L::ReadKind::PROBE
-                                                            : L::ReadKind::IDENTITY,
-                             wanted.target, 1, now, deadline, p.options))
-            return false;
+        if (p.mode != DiscoveryMode::PASSIVE) {
+            L::ReadOptions options = p.options;
+            M::TimingPolicy timing;
+            if (owner_.timingConfigured(route.binding) && owner_.timing(route.binding, timing))
+                options.responseTimeoutUs = timing.responseTimeoutUs;
+            if (!L::validateRead(p.mode == DiscoveryMode::PROBE ? L::ReadKind::PROBE
+                                                                : L::ReadKind::IDENTITY,
+                                 wanted.target, 1, now, deadline, options))
+                return false;
+            timeouts[i] = options.responseTimeoutUs;
+        }
     }
     plan_ = p;
     summary_ = DiscoverySummary();
@@ -90,6 +97,7 @@ bool DiscoveryScan::begin(const DiscoveryPlan& p, const DiscoveryInterface& actu
         findings_[i].requested = p.targets[i];
         findings_[i].slot = slots[i];
         serverSessions_[i] = sessions[i];
+        responseTimeoutUs_[i] = timeouts[i];
     }
     startedUs_ = lastUs_ = now;
     deadlineUs_ = deadline;
@@ -319,9 +327,11 @@ bool DiscoveryScan::advance(const DiscoveryInterface& actual, uint64_t now) noex
         }
     } else if (cursor_ < plan_.count && !startedRead_) {
         const auto& t = plan_.targets[cursor_].target;
+        L::ReadOptions options = plan_.options;
+        options.responseTimeoutUs = responseTimeoutUs_[cursor_];
         const bool prepared = app_.requestDiscoveryRead(
             plan_.mode == DiscoveryMode::PROBE ? L::ReadKind::PROBE : L::ReadKind::IDENTITY, t,
-            now, deadlineUs_, plan_.options);
+            now, deadlineUs_, options);
         ++summary_.attempted;
         if (!prepared) {
             finish(cursor_, DiscoveryOutcome::LOCAL_REJECTION, now);

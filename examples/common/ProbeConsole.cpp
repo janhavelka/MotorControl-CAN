@@ -3602,7 +3602,7 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
                 return;
             }
             const auto options = device_->readOptions(
-                mode == DiscoveryMode::IDENTITY ? L::ReadKind::IDENTITY : L::ReadKind::PROBE);
+                mode == DiscoveryMode::IDENTITY ? L::ReadKind::IDENTITY : L::ReadKind::PROBE, false);
             const auto status =
                 device_->discover(mode, slots, uint8_t(count - 3), now, cutoff, options);
             if (!status) {

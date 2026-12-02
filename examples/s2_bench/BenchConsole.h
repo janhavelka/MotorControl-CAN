@@ -58,6 +58,7 @@
  * stands, else the session's empty read, which leaves only the policy's best-effort fallback.
  */
 #pragma once
+#include "BenchHeap.h"
 #include "BenchRoute.h"
 #include "ProbeConsole.h"
 
@@ -130,7 +131,7 @@ struct BenchAxis {
     /** Over the bench route's own session. Only an explicit TY/TB allowChanges flag installs
      * ATTENDED_EXPERIMENT change prerequisites, scoped to that fresh arming trial/firmware;
      * every ordinary rearming closes both change kinds. No feedback relation is invented. */
-    ProbeMotion motion;
+    ProbeMotion& motion;
     /** This node's measured record slots (prompt 58), attached to motion at construction: the console's
      * `record` commands load and bind them while this node is the attached axis, and a bound record then
      * narrows the arming's move or velocity prerequisites (ProbeMotion::requestMove, requestVelocity). RAM
@@ -138,11 +139,14 @@ struct BenchAxis {
      * xtensa-esp32s2, the same as the host build), placed with the node's BenchAxis block on its first
      * arming; a compile-time size, not a heap measurement on a board. */
     AxisRecords records;
-    /** @param firmware The assembly. @param session The route's session of this node. @param hold Shared operator hold for this node. */
-    BenchAxis(FirmwareProbe& firmware, AxisSession& session, EnableFaultHold* hold = nullptr) noexcept
-        : motion(firmware.app(), firmware.owner(), session, target, axis, reference, hold) {
+    /** @param firmware The assembly. @param session The route's session of this node.
+     * @param motionStorage Stationary storage aligned and sized for ProbeMotion; borrowed for this object's life.
+     * @param hold Shared operator hold for this node. */
+    BenchAxis(FirmwareProbe& firmware, AxisSession& session, void* motionStorage, EnableFaultHold* hold = nullptr) noexcept
+        : motion(*new (motionStorage) ProbeMotion(firmware.app(), firmware.owner(), session, target, axis, reference, hold)) {
         motion.attachRecords(records);
     }
+    ~BenchAxis() { motion.~ProbeMotion(); }
     BenchAxis(const BenchAxis&) = delete;            ///< ProbeMotion borrows the members.
     BenchAxis& operator=(const BenchAxis&) = delete; ///< ProbeMotion borrows the members.
 };
@@ -186,6 +190,11 @@ class BenchConsole {
     /** Borrow one node's motion attachment, once. @param node 1 or 2. @param axis Stationary, over
      * that node's route session. @return False for an invalid node or a second attachment. */
     bool attachAxis(unsigned node, BenchAxis& axis) noexcept;
+    /** Return the existing attachment or place its two stationary blocks on this node's first arming.
+     * @param node Fixture node 1 or 2. @param session Its stationary session over this firmware owner.
+     * @param hold Its shared operator hold. @param allocator Supplies both allocation and partial-failure release.
+     * @return Attached axis, or null with no new attachment or retained allocation. */
+    BenchAxis* placeAxis(unsigned node, AxisSession& session, EnableFaultHold& hold, const BenchAllocator& allocator) noexcept;
     /** @param node 1 or 2. @return Whether that node has a motion attachment. */
     bool hasAxis(unsigned node) const noexcept { return node >= 1 && node <= BENCH_NODES && axes_[node - 1]; }
     /** Borrow the console's one commissioning helper (prompt 57), over node's route session and that node's

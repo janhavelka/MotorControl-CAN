@@ -138,8 +138,9 @@ class RawEvidence {
     RawEvidence& operator=(const RawEvidence&) = delete;
     /** Reserve producer 2 and one operation, without sending or granting a field.
      * Caller supplies nondecreasing monotonic microseconds, a future exclusive
-     * deadline, nonzero increasing operation/review IDs and explicit 250000 us
-     * queue/response budgets. Rejection retains any existing result unchanged.
+     * deadline, nonzero increasing operation/review IDs and an explicit 250000 us
+     * service timeout for the shared TX queue cutoff and for the reply.
+     * Rejection retains any existing result unchanged.
      * Field counts, and so grant identities: IDENTITY_NETWORK 18, 20 or 26,
      * heartbeat 3, MOTION_READINESS 30, PDO_RECORD 9, PDO_COMM_WRITE 3.
      * PDO plans need set 0..3. PDO_COMM_WRITE also needs transmit, subindex 1, 2, 3

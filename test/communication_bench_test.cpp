@@ -522,6 +522,9 @@ void readAbortMidSequence() {
 // abort follows the timeout, and the owner sends no marker.
 void readLostReplyKeepsUncertainty() {
     Rig rig;
+    M::TimingPolicy timing;
+    timing.responseTimeoutUs = 4000;
+    CHECK(rig.owner.setTiming(rig.services.channel(0)->binding, timing, rig.now));
     O::SdoReuse none;
     none.policy = O::SdoReusePolicy::NONE;
     CHECK(rig.owner.setSdoReuse(rig.services.channel(0)->binding, none, rig.now));
@@ -533,6 +536,9 @@ void readLostReplyKeepsUncertainty() {
     const E::CommunicationBenchRecord& r = *rig.reads.record();
     CHECK(r.failure == E::CommunicationBenchFailure::SERVICE && r.uncertain);
     CHECK(r.outcome == M::ReadOutcome::SERVICE_TIMEOUT && r.published == 0 && r.terminalCount == 4);
+    // The failed field expires on the binding's interval, including turn and TX retirement overhead.
+    const uint64_t duration = r.terminals[3].completedUs - r.terminals[3].admittedUs;
+    CHECK(duration >= timing.responseTimeoutUs && duration <= timing.responseTimeoutUs + 500);
     for (unsigned i = 0; i < 200; ++i)
         rig.turn();
     CHECK(rig.wire.sentCount == 5 && rig.wire.aborts[1] == 1 && !rig.wire.markers[1]);

@@ -60,6 +60,7 @@ struct Rig {
         alignas(E::ProbeConsole) unsigned char console[sizeof(E::ProbeConsole)];
     } blocks;
     E::BenchConsole console;
+    alignas(E::ProbeMotion) unsigned char motionStorage[2][sizeof(E::ProbeMotion)];
     E::BenchAxis axis1, axis2;
     E::BenchActivity activity;
     E::BenchConsoleStorage storage() {
@@ -68,10 +69,10 @@ struct Rig {
         value.console = blocks.console;
         return value;
     }
-    Rig()
+    explicit Rig(bool attachAxes = true)
         : firmware(services, driver.callbacks(), uart.callbacks(), &evidenceRecord), one(firmware.owner()), two(firmware.owner()),
           route(firmware, services, E::RouteCallbacks(), &routeRecord), console(firmware, services, storage()),
-          axis1(firmware, one, &route.enableFaultHold(1)), axis2(firmware, two, &route.enableFaultHold(2)) {
+          axis1(firmware, one, motionStorage[0], &route.enableFaultHold(1)), axis2(firmware, two, motionStorage[1], &route.enableFaultHold(2)) {
         driver.console = &uart;
         driver.drives[0].node = 1;
         driver.drives[1].node = 2;
@@ -95,8 +96,11 @@ struct Rig {
         CHECK(firmware.begin(config));
         CHECK(route.attach(1, one) && route.attach(2, two) && route.attachWork(work));
         route.setCaps(E::RouteCaps::campaign()); // The optional guard, which testArmingAndMove exercises.
-        CHECK(console.attachRoute(route) && console.attachAxis(1, axis1) && console.attachAxis(2, axis2));
-        CHECK(!console.attachAxis(1, axis2) && console.hasAxis(1) && console.hasAxis(2));
+        CHECK(console.attachRoute(route));
+        if (attachAxes) {
+            CHECK(console.attachAxis(1, axis1) && console.attachAxis(2, axis2));
+            CHECK(!console.attachAxis(1, axis2) && console.hasAxis(1) && console.hasAxis(2));
+        }
     }
     // The bench's `o`: main.cpp's ensureRoute for both nodes, then the console's host facts.
     void open() {
@@ -1324,9 +1328,43 @@ void testFaultHoldsBack() {
     CHECK(has(moved, "\"result\":\"accepted\"") && has(moved, "\"type\":\"terminal\",\"id\":4,\"command\":\"move\",\"ok\":false"));
     CHECK(r->downloadsFrom(first) == 0 && r->one.faultBlocked());
 }
+// The second S2 arming had a 7,680-byte allocation available and a separate 5,768-byte
+// block. The test lends exactly two blocks and can withdraw the smaller one before placement.
+struct FragmentedAxisHeap {
+    alignas(E::ProbeMotion) unsigned char large[7680];
+    alignas(E::BenchAxis) unsigned char small[5768];
+    bool largeHeld = false, smallHeld = false, allowSmall = false;
+    unsigned releases = 0, calls = 0;
+    E::BenchAllocator allocator() {
+        E::BenchAllocator result;
+        result.context = this;
+        result.allocate = [](void* context, size_t alignment, size_t size) -> void* {
+            FragmentedAxisHeap& h = *static_cast<FragmentedAxisHeap*>(context);
+            ++h.calls;
+            if (!h.largeHeld && size <= sizeof(h.large) && alignment <= alignof(E::ProbeMotion)) {
+                h.largeHeld = true;
+                return h.large;
+            }
+            if (h.allowSmall && !h.smallHeld && size <= sizeof(h.small) && alignment <= alignof(E::BenchAxis)) {
+                h.smallHeld = true;
+                return h.small;
+            }
+            return nullptr;
+        };
+        result.release = [](void* context, void* memory) {
+            FragmentedAxisHeap& h = *static_cast<FragmentedAxisHeap*>(context);
+            CHECK(memory == h.large && h.largeHeld);
+            h.largeHeld = false;
+            ++h.releases;
+        };
+        return result;
+    }
+};
 void testTwoArmedAxes() {
     scenario = "two-owned-armings-independent-stop";
-    std::unique_ptr<Rig> r(new Rig);
+    FragmentedAxisHeap heap;
+    std::unique_ptr<Rig> r(new Rig(false));
+    CHECK(r->console.attachAxis(1, r->axis1));
     r->open();
     for (auto& drive : r->driver.drives) {
         drive.statusBits = true;
@@ -1342,12 +1380,21 @@ void testTwoArmedAxes() {
     const uint64_t firstReadUs = r->axis1.armedState.servicedUs;
     const uint32_t firstTrial = r->axis1.armedTrial;
     r->release();
+    const E::BenchAllocator allocator = heap.allocator();
+    CHECK(!r->console.placeAxis(2, r->two, r->route.enableFaultHold(2), allocator));
+    CHECK(!r->console.hasAxis(2) && !heap.largeHeld && !heap.smallHeld && heap.releases == 1);
+    CHECK(r->axis1.armedTrial == firstTrial && r->axis1.armedState.servicedUs == firstReadUs);
+    heap.allowSmall = true;
+    E::BenchAxis* second = r->console.placeAxis(2, r->two, r->route.enableFaultHold(2), allocator);
+    CHECK(second && heap.largeHeld && heap.smallHeld && heap.calls == 4);
+    CHECK(r->console.placeAxis(2, r->two, r->route.enableFaultHold(2), allocator) == second && heap.calls == 4);
+    CHECK(!r->console.placeAxis(2, r->one, r->route.enableFaultHold(1), allocator) && heap.calls == 4);
     CHECK(r->run(arm(2, trial, spec)).failure == E::RouteFailure::NONE);
     r->turns(2);
     CHECK(r->axis1.armedTrial == firstTrial && r->axis1.armedState.servicedUs == firstReadUs);
-    CHECK(r->axis2.armedTrial != firstTrial);
+    CHECK(second->armedTrial != firstTrial);
     CHECK(r->console.console().motionForAxis(1) == &r->axis1.motion);
-    CHECK(r->console.console().motionForAxis(2) == &r->axis2.motion);
+    CHECK(r->console.console().motionForAxis(2) == &second->motion);
     CHECK(has(r->command("@2 useaddr 1", 20), "\"ok\":true"));
     CHECK(has(r->command("@3 accel 1000", 20), "\"ok\":true"));
     CHECK(has(r->command("@4 decel 1000", 20), "\"ok\":true"));
@@ -1382,6 +1429,7 @@ void testTwoArmedAxes() {
     CHECK(has(group, "\"type\":\"group_stop_axis\""));
     CHECK(!r->one.moveActive() && r->route.motionAdmissions() == admissions + 4);
     wholeLines(r->uart.output);
+    second->~BenchAxis();
 }
 // main.cpp's loop around the rig, in main.cpp's order and through the image's own policy (benchActivity,
 // trialLineRefusal, dumpRefusal in BenchConsole.h): its T lines, record report and dump (dumpTrial), its

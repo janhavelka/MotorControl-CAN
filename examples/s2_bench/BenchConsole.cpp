@@ -187,10 +187,8 @@ bool BenchConsole::policy() noexcept {
         return true;
     // Both specimens answer 1009 and 100A in one byte (packet 4; sdkconfig.optak_s2_smoke and
     // FirmwareSmoke read them so). ProbeDevice scopes the width to identity reads; nothing detects
-    // it. Budgets: the bench routes' own queue and response budgets, host policy. The device refuses
-    // a change while any read is retained, so a bench record can postpone this until it is released.
+    // it. Each binding supplies its service timeout. Retained work can postpone the width change.
     L::ReadOptions options;
-    options.responseTimeoutUs = ROUTE_RESPONSE_US;
     options.identityWidths = L::IdentityWidths::MEASURED_U8;
     policySet_ = device_.setReadOptions(options);
     return policySet_;
@@ -251,6 +249,29 @@ bool BenchConsole::attachAxis(unsigned node, BenchAxis& axis) noexcept {
         return false;
     axes_[node - 1] = &axis;
     return true;
+}
+BenchAxis* BenchConsole::placeAxis(unsigned node, AxisSession& session, EnableFaultHold& hold,
+                                   const BenchAllocator& allocator) noexcept {
+    if (node < 1 || node > BENCH_NODES || !session.usesOwner(firmware_.owner()))
+        return nullptr;
+    BenchAxis*& axis = axes_[node - 1];
+    if (axis)
+        return &axis->motion.session() == &session ? axis : nullptr;
+    if (!allocator.allocate || !allocator.release)
+        return nullptr;
+    BenchBlock blocks[2];
+    blocks[0].size = sizeof(ProbeMotion);
+    blocks[0].alignment = alignof(ProbeMotion);
+    blocks[1].size = sizeof(BenchAxis);
+    blocks[1].alignment = alignof(BenchAxis);
+    if (reserveLargestFirst(allocator, blocks, 2) != 3u) {
+        for (const auto& block : blocks)
+            if (block.memory)
+                allocator.release(allocator.context, block.memory);
+        return nullptr;
+    }
+    axis = new (blocks[1].memory) BenchAxis(firmware_, session, blocks[0].memory, &hold);
+    return axis;
 }
 void BenchConsole::remember() noexcept {
     const L::ReadTarget* current = firmware_.app().selected();

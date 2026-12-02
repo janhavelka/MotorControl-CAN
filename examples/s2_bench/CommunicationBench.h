@@ -50,6 +50,7 @@ struct CommunicationGroupResult {
 };
 /** Owned K record, held until release. */
 struct CommunicationBenchRecord {
+    uint32_t responseTimeoutUs = 0; ///< Binding service interval copied at admission, in microseconds.
     CommunicationBenchRequest request; ///< Exact admitted request.
     uint64_t startedUs = 0, completedUs = 0, maxServiceGapUs = 0; ///< Owner times.
     bool terminal = false;                                        ///< Immutable until release.
@@ -147,6 +148,7 @@ enum {
 };
 /** Owned H record, held until release. */
 struct HeartbeatBenchRecord {
+    uint32_t responseTimeoutUs = 0; ///< Binding service interval copied before commissioning, in microseconds.
     HeartbeatBenchRequest request; ///< Exact admitted request.
     MotorControlCAN::LICHUAN_C::AxisReservation reservation; ///< Built from the held sequence.
     MotorControlCAN::LICHUAN_C::CommunicationReview review; ///< Fixed bench attestations.

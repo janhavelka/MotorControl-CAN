@@ -179,8 +179,14 @@ it does not establish a safe enable predecessor, motion scale or physical
 input state. It has its own one-attempt latch per node, so it may follow a
 released baseline inventory without repeating it.
 
-Queue/response budgets are 250 ms and the inventory/heartbeat deadline is 5 seconds; the PDO deadline is 8 seconds, all
-host policies. The fixture requires exclusive ownership and an externally
+Typed identity, each active discovery target, the communication reads and typed heartbeat commissioning
+copy the selected node's service timeout at admission. An explicit drain marker uses the node's
+marker override when set, otherwise its service timeout.
+
+The fixed raw inventory, raw heartbeat and reviewed PDO experiment plans retain their explicit
+250 ms service timeout. They use that interval for the shared TX queue cutoff and for the reply.
+The inventory and raw heartbeat deadline is 5 seconds and the PDO deadline is 8 seconds.
+These are host policies. The fixture requires exclusive ownership and an externally
 established fresh SDO server session. Restarting the MCU does not establish a
 fresh remote session after an uncertain transfer.
 

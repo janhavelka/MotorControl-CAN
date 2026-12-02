@@ -25,11 +25,12 @@ bool ProbeDevice::setReadOptions(const L::ReadOptions& options) noexcept {
     readOptions_ = options;
     return true;
 }
-L::ReadOptions ProbeDevice::readOptions(L::ReadKind kind) const noexcept {
+L::ReadOptions ProbeDevice::readOptions(L::ReadKind kind, bool selectedTiming) const noexcept {
     L::ReadOptions result = readOptions_;
     M::TimingPolicy timing;
     const auto* selected = app_.selected();
-    if (selected && owner_.timingConfigured(selected->channel.binding) && owner_.timing(selected->channel.binding, timing))
+    if (selectedTiming && selected && owner_.timingConfigured(selected->channel.binding) &&
+        owner_.timing(selected->channel.binding, timing))
         result.responseTimeoutUs = timing.responseTimeoutUs;
     if (kind != L::ReadKind::IDENTITY)
         result.identityWidths = L::IdentityWidths::DECLARED_U16;

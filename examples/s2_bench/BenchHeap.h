@@ -2,8 +2,7 @@
  * @brief The bench image's permanent heap plan: one reservation pass at boot, largest block first,
  * and one shared arena for the records that never coexist.
  * SPDX-License-Identifier: MIT
- * Application only: no I/O, clock or SDK call; the caller supplies the allocator. Nothing here
- * frees memory. On the S2 the internal heap is a few regions, and the SDK allocates first-fit
+ * Application only: no I/O, clock or SDK call; the caller supplies the allocator. A failed lazy attachment can return its unconstructed blocks through the allocator. On the S2 the internal heap is a few regions, and the SDK allocates first-fit
  * across them, so a large block allocated after smaller ones can find no region left that holds
  * it. Reserving the large, always-needed blocks first, before the console, the controller or any
  * command allocates, keeps the layout of every boot the same and measurable.
@@ -18,6 +17,7 @@ namespace MotorControlCANExample {
 struct BenchAllocator {
     void* context = nullptr; ///< Borrowed by allocate.
     void* (*allocate)(void* context, size_t alignment, size_t size) = nullptr; ///< Null refuses all.
+    void (*release)(void* context, void* memory) = nullptr; ///< Return a granted block after a failed lazy attachment.
 };
 /** One requested permanent block. */
 struct BenchBlock {

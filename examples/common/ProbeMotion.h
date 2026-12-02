@@ -23,17 +23,16 @@ enum class MotionKind : uint8_t {
 };
 /** Small owned arithmetic projection. Native getters retain the complete typed preparation. */
 struct MotionValue {
-    bool present = false; ///< False means every following field is inactive.
-    int64_t native = 0;   ///< Integer destination value, never converted through floating point.
+    int64_t native = 0; ///< Integer destination value, never converted through floating point.
     MotorControlCAN::NativeQuantity
         requested; ///< Exact endpoint for position; exact destination rate otherwise.
-    bool relative =
-        false; ///< Position only: native is a displacement, requested is still an endpoint.
     int64_t endpointNative =
         0; ///< Position only: quantized absolute endpoint in command increments.
     MotorControlCAN::IntegerQuantization quantization; ///< Signed exact destination error.
-    bool exact = true;     ///< Whether requested and quantization are exact evidence.
     double errorBound = 0; ///< Absolute error in command increments or the named native rate.
+    bool present = false; ///< False means the other fields are inactive.
+    bool relative = false; ///< Position only: native is a displacement, requested is still an endpoint.
+    bool exact = true; ///< Whether requested and quantization are exact evidence.
     MotorControlCAN::NativeRateBasis rateBasis = MotorControlCAN::NativeRateBasis::
         COMMAND_INCREMENTS; ///< Rate destination spatial dimension.
     MotorControlCAN::TimeUnit rateTime =
@@ -650,7 +649,13 @@ class ProbeMotion {
     bool limitGuard_ = true;
     bool travelGuard_ = false;
     MotionResult normal_;
-    MotionResult originalMove_;
+    // startAction needs an empty ordinary slot. A replaced move retains that slot until both
+    // results are released, so its original result and the private preparation identity never coexist.
+    union {
+        MotorControlCAN::LICHUAN_C::IdentityObservation ownIdentity_;
+        MotionResult originalMove_;
+    };
+    bool originalMovePresent_ = false;
     MotionStopResult stops_[2];
     uint32_t nextId_ = 0;
     uint32_t coordinateOperation_ = 0;
@@ -691,7 +696,6 @@ class ProbeMotion {
     uint32_t issuedRecord_ = 0;   // The latest admitted request's bound record id, zero for none.
     /** startAction's reads, one context reused in turn: the identity, CONTROL, then the state it judges. */
     MotorControlCAN::LICHUAN_C::DriverContext ownRead_;
-    MotorControlCAN::LICHUAN_C::IdentityObservation ownIdentity_;
     MotorControlCAN::LICHUAN_C::ReadOptions plannedReads_;
     MotorControlCAN::LICHUAN_C::ActionOptions plannedOptions_;
     uint64_t plannedDeadlineUs_ = 0;

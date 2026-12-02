@@ -64,7 +64,6 @@ const char* DiscoveryBench::begin(const DiscoveryBenchRequest& r, uint64_t now) 
     plan.interface.bus = plan.targets[0].target.channel.binding.endpoint.bus;
     plan.interface.bitrate = r.bitrate;
     plan.mode = r.mode;
-    plan.options.responseTimeoutUs = 250000;
     // Both specimens answer 1009/100A in one byte (packet 4); a probe keeps the declared default.
     plan.options.identityWidths = r.mode == DiscoveryMode::IDENTITY
                                       ? L::IdentityWidths::MEASURED_U8

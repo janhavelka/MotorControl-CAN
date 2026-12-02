@@ -209,7 +209,18 @@ void activeReadsAndRetention() {
             CHECK(rig.services.setProducerInterval(i, rig.services.node(i)->route, 0, 0));
         E::DiscoveryPlan p =
             rig.plan(identity ? E::DiscoveryMode::IDENTITY : E::DiscoveryMode::PROBE);
+        M::TimingPolicy timing;
+        timing.responseTimeoutUs = 13;
+        CHECK(rig.owner.setTiming(target(1).channel.binding, timing, 0));
+        if (identity) {
+            timing.responseTimeoutUs = 23;
+            CHECK(rig.owner.setTiming(target(2).channel.binding, timing, 0));
+        }
         CHECK(rig.scan.begin(p, rig.actual, 0, 100));
+        // A later configuration change must not change either target in an admitted scan.
+        timing.responseTimeoutUs = 37;
+        CHECK(rig.owner.setTiming(target(1).channel.binding, timing, 0));
+        CHECK(rig.owner.setTiming(target(2).channel.binding, timing, 0));
         CHECK(!rig.wire.sentCount && !rig.scan.result(0) && !rig.scan.release());
         p.count = 0;
         p.maximumServices = 0;
@@ -229,6 +240,7 @@ void activeReadsAndRetention() {
             CHECK(f->confidence == (identity ? E::DiscoveryConfidence::RAW_IDENTITY
                                              : E::DiscoveryConfidence::RESPONDER_ONLY));
             CHECK(f->read.state == M::ReadState::SUCCEEDED && f->read.evidencePresent);
+            CHECK(f->read.evidence.transfer.responseTimeoutUs == (i == 0 ? 13u : (identity ? 23u : 5u)));
             CHECK(!f->unresolved && f->read.values[0].raw == 0x12345678);
             // DEC-1 admits unknown read effects; success cannot turn them into NON_CHANGING.
             CHECK(f->read.evidence.effectPossible && !f->read.evidence.effectUncertain);

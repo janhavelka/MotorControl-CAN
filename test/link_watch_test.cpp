@@ -243,7 +243,7 @@ void probesAreBounded() {
 // Prompt 55's 2026-11-04 cases without an MCU restart (bench item b): a best-effort stop leaves its route
 // unresolved and starts no owner resync (reopening after a stop is explicit intent), as trial 503 did. The
 // bench's explicit marker (`y`) then reopens it; a resolved route refuses one; nothing else is sent.
-void explicitMarkerAfterBestEffortStop() {
+void explicitMarkerAfterBestEffortStop(bool direct = false, uint32_t markerUs = 0) {
     scenario = "explicit-marker";
     std::unique_ptr<Rig> r(new Rig);
     std::unique_ptr<E::AxisSession> session(new E::AxisSession(r->firmware.owner()));
@@ -256,6 +256,15 @@ void explicitMarkerAfterBestEffortStop() {
     L::ReadTarget target;
     target.channel = *r->services.channel(0);
     target.nodeGeneration = r->services.node(0)->route.generation;
+    M::TimingPolicy timing;
+    timing.responseTimeoutUs = 21000;
+    CHECK(r->firmware.owner().setTiming(target.channel.binding, timing, r->console.now));
+    if (markerUs) {
+        O::SdoReuse reuse;
+        CHECK(r->firmware.owner().sdoReuse(target.channel.binding, reuse));
+        reuse.markerResponseTimeoutUs = markerUs;
+        CHECK(r->firmware.owner().setSdoReuse(target.channel.binding, reuse, r->console.now));
+    }
     CHECK(r->firmware.app().openAxis(*session, target, L::SettingsModel::CL86_C, r->console.now));
     E::StopPolicy policy;
     policy.options.service.responseTimeoutUs = 250000;
@@ -274,6 +283,20 @@ void explicitMarkerAfterBestEffortStop() {
     CHECK(r->services.unresolved(0) && !r->firmware.owner().stats().markers); // No owner resync after a stop.
     CHECK(session->close());
     const size_t before = r->driver.requests.size();
+    if (direct) {
+        O::RequestId id;
+        uint32_t object = 0;
+        const uint64_t start = r->console.now;
+        CHECK(E::admitExplicitMarker(r->firmware, r->services, 0, start, 700, id, object) == O::BusAdmission::ACCEPTED);
+        r->turns(20);
+        const O::Completion* result = r->firmware.owner().result(id);
+        CHECK(result && result->service.outcome == C::SdoOutcome::SUCCESS && object == 0x100000);
+        const uint32_t expected = markerUs ? markerUs : timing.responseTimeoutUs;
+        CHECK(result->service.transfer.responseTimeoutUs == expected);
+        CHECK(result->service.transfer.deadlineUs == start + M::serviceBudgetUs(expected));
+        CHECK(r->driver.requests.size() == before + 1 && r->firmware.owner().release(id));
+        return;
+    }
     CHECK(marker.begin(1, r->console.now, line, sizeof line) && marker.active());
     CHECK(std::string(line) == "MARKER admitted node=1 object=1000:00; one explicit read, policy premises accepted\n");
     CHECK(!marker.begin(2, r->console.now, line, sizeof line) && std::strstr(line, "reason=active"));
@@ -294,6 +317,8 @@ int main() {
     unplugAndReplug();
     probesAreBounded();
     explicitMarkerAfterBestEffortStop();
+    explicitMarkerAfterBestEffortStop(true);
+    explicitMarkerAfterBestEffortStop(true, 37000);
     std::printf("link_watch_test: %u checks\n", checks);
     return 0;
 }

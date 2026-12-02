@@ -41,7 +41,7 @@ enum {
     LINK_WATCH_RECOVERY_US = 1000000,
     LINK_WATCH_PROBES = 4, ///< Most explicit marker probes per node in one window, host policy.
     LINK_LINES = BENCH_NODES + 3, ///< `L` lines: interface, one per fixture node, bus, counters.
-    /** Least spacing of a node's probes, in microseconds, host policy: above a probe's 500 ms budget. */
+    /** Least spacing of a node's probes, in microseconds. An outstanding probe must also retire. */
     LINK_WATCH_PROBE_INTERVAL_US = 1000000
 };
 /** Format link line `index` (0 the interface, then one per fixture node, 1..BENCH_NODES, then the
@@ -59,8 +59,8 @@ bool formatLink(FirmwareProbe& firmware, const MotorControlCAN::CANOPEN::SdoClie
 /** Admit one explicit drain marker read on a fixture node's unresolved route through the policy form of
  * CanBusOwner::admitDrainMarker: the first object of the binding's SdoReuse marker list (default 1000:00,
  * 1018:01, 1018:02, 1018:03, accepted DEC-1 U32 reads) that the owner admits, which skips retained and
- * last completed pairs, with the bench routes' 250 ms queue and response budgets. The application's
- * explicit decision, as after a best-effort stop or a client abort, where no owner resync step runs.
+ * last completed pairs. It uses the binding's marker interval if configured, otherwise its service
+ * timeout. The application can request this after a best-effort stop or client abort.
  * Sends at most one marker; nothing else.
  * @param firmware Assembly whose owner admits it. @param services Its service store.
  * @param slot Adapter slot, node - 1. @param nowUs Owner-monotonic microseconds.
