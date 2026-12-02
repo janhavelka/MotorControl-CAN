@@ -320,6 +320,9 @@ M::Status LichuanAxisProfile::block(L::StateBlock selected, L::StateObservation&
     L::ReadTarget current;
     if (!read_ || !native_.inCurrentOpen(read_->operation) || !native_.currentReadTarget(current))
         return missing("no read on a current native reservation");
+    if (selected == L::StateBlock::STATUS && read_->operation <= native_.lastModeWriteOperation())
+        return {M::Err::INVALID_CONFIG, static_cast<int32_t>(M::ReadError::STATE),
+                "mode observation predates a mode write"};
     return L::getStateBlock(*read_, selected, current, native_.currentTimeUs(), readAgeUs_, observation);
 }
 

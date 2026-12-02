@@ -45,6 +45,12 @@ example's `ProbeMotion` shows how measured records narrow move and velocity
 admission. Applications with several axes service each session once per owner
 turn and inspect stops separately by axis and kind.
 
+After the native session admits a `6060:00` write, acquire the mode again with
+`prepareReadMode`. Both an explicit mode selection and finite velocity setup can
+write this object. `getMode` refuses the earlier display even if its age is within
+budget or the drive's reply was lost. Its original read remains available through
+`inspect(AxisOperation::READ_MODE, result)` until another read replaces it.
+
 The shared [console](cli_contract.md) now uses this application. Offline
 axis facts live in ProbeAppLocal.cpp, separately from the selected live route;
 ProbeConsole performs parsing/correlation/formatting, never target arithmetic or

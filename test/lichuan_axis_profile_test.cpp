@@ -317,6 +317,32 @@ void sameBindingReopenEndsReadLifetime() {
     CHECK(f.native.open(f.r.current, L::SettingsModel::CL86_C, 1, f.r.now));
     CHECK(!f.common.getMode(mode) && mode == M::AxisMode::POSITION);
 }
+void modeWriteRetiresEarlierDisplay(bool abortWrite) {
+    Fixture f;
+    CHECK(f.common.prepareReadMode(f.r.deadline, f.r.now));
+    for (unsigned i = 0; i < 16 && f.read.state == M::ReadState::ACTIVE; ++i)
+        f.turn(true);
+    M::AxisMode mode = M::AxisMode::UNKNOWN;
+    CHECK(!f.common.prepareModeSelect(M::AxisMode::UNKNOWN, f.r.deadline, f.r.now));
+    CHECK(f.common.getMode(mode) && mode == M::AxisMode::POSITION);
+    const uint32_t original = f.read.operation;
+    CHECK(f.common.prepareModeSelect(M::AxisMode::VELOCITY, f.r.deadline, f.r.now));
+    f.common.service(f.r.now); // The write is queued, with no reply or clock tick since the old read.
+    mode = M::AxisMode::HOMING;
+    CHECK(!f.common.getMode(mode) && mode == M::AxisMode::HOMING);
+    for (unsigned i = 0; i < 64 && f.native.clearActive(); ++i)
+        f.turn(true, abortWrite);
+    CHECK(f.native.clearAction().outcome ==
+          (abortWrite ? M::ActionOutcome::PROTOCOL_REJECTED : M::ActionOutcome::OBSERVED));
+    CHECK(!f.common.getMode(mode) && mode == M::AxisMode::HOMING);
+    M::AxisOperationResult history;
+    CHECK(f.common.inspect(M::AxisOperation::READ_MODE, history) && history.operationId == original &&
+          history.native.get<L::ReadContext>() == &f.read && history.outcome == M::ActionOutcome::OBSERVED);
+    CHECK(f.common.prepareReadMode(f.r.deadline, f.r.now));
+    for (unsigned i = 0; i < 16 && f.read.state == M::ReadState::ACTIVE; ++i)
+        f.turn(true);
+    CHECK(f.common.getMode(mode) && mode == (abortWrite ? M::AxisMode::POSITION : M::AxisMode::VELOCITY));
+}
 void establishPredecessor(Fixture& f) {
     // Establish the fixture's separate acknowledged predecessor and take fresh state on that reservation.
     C::SdoTransfer word;
@@ -403,6 +429,8 @@ int main() {
     stopDuringRead(false);
     stopDuringRead(true);
     sameBindingReopenEndsReadLifetime();
+    modeWriteRetiresEarlierDisplay(false);
+    modeWriteRetiresEarlierDisplay(true);
     subsequentSequencedStop();
     overwrittenFallback();
     std::printf("%u checks passed\n", checks);

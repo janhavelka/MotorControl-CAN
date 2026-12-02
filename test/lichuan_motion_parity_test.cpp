@@ -211,6 +211,38 @@ void velocityParity(L::StopKind stop) {
                            direct.session.velocityAction(), selected.session.velocityAction());
 }
 
+void velocityModeWriteRetiresDisplayBeforeReply() {
+    VelocityRig::Rig rig;
+    rig.drive.mode = 1;
+    rig.ready();
+    rig.serviceSession = false;
+    L::ReadContext read;
+    const auto options = VelocityRig::reads();
+    O::LichuanAxisInputs inputs;
+    inputs.readOptions = &options;
+    inputs.readStorage = &read;
+    inputs.maximumReadAgeUs = VelocityRig::DEADLINE;
+    O::LichuanAxisProfile profile(rig.session, inputs);
+    M::AxisSession axis(profile);
+    CHECK(axis.prepareReadMode(rig.now + VelocityRig::DEADLINE, rig.now));
+    for (unsigned i = 0; i < 16 && read.state == M::ReadState::ACTIVE; ++i) {
+        rig.step();
+        axis.service(rig.now);
+    }
+    M::AxisMode mode = M::AxisMode::UNKNOWN;
+    CHECK(axis.getMode(mode) && mode == M::AxisMode::POSITION);
+    rig.drive.muteIndex = 0x6060;
+    CHECK(rig.start());
+    axis.service(rig.now);
+    CHECK(!axis.getMode(mode) && mode == M::AxisMode::POSITION);
+    for (unsigned i = 0; i < 32 && rig.session.velocityActive(); ++i) {
+        rig.step();
+        axis.service(rig.now);
+    }
+    CHECK(rig.drive.mode == 3 && rig.writes(0x6060, 3) == 1);
+    CHECK(rig.session.velocityAction().state == M::ActionState::FAILED && !axis.getMode(mode));
+}
+
 void stopParity(L::StopKind stop) {
     MoveRig::Rig direct, selected;
     direct.ready();
@@ -244,6 +276,7 @@ int main() {
     enableOrReleaseParity(false);
     velocityParity(L::StopKind::HALT);
     velocityParity(L::StopKind::QUICK_STOP);
+    velocityModeWriteRetiresDisplayBeforeReply();
     stopParity(L::StopKind::HALT);
     stopParity(L::StopKind::QUICK_STOP);
 }

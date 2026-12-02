@@ -203,6 +203,9 @@ class AxisSession {
     bool inCurrentOpen(uint32_t operation) const noexcept {
         return open_ && operation > openedAfterOperation_ && operation <= operation_;
     }
+    /** @return Operation of the most recently admitted 6060:00 download, or zero before one.
+     * An older mode observation is historical once this write can go to the controller. */
+    uint32_t lastModeWriteOperation() const noexcept { return lastModeWriteOperation_; }
     /** @return Initial native identity of the latest accepted stop request, or zero before one.
      * Unlike a service operation ID, this stays fixed across fallback and held recovery.
      * It is local correlation only and never disambiguates a CANopen reply. */
@@ -964,6 +967,7 @@ class AxisSession {
     StopPath path_ = StopPath::NONE;
     uint64_t lastUs_ = 0;
     uint32_t operation_ = 0;
+    uint32_t lastModeWriteOperation_ = 0;
     uint32_t controllerEpoch_ = 0, epochLimit_ = 0;
     uint32_t serverSessions_ = 0;
     bool open_ = false, ownsReservation_ = false, controlPresent_ = false, recoveryUsed_ = false;

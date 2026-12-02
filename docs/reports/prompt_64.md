@@ -117,3 +117,24 @@ Host regressions exercise a drive rejecting the trigger versus loss of the reply
 traffic while one observation is pending, exact native/common traffic and stop
 refusal before a queued command can leave. The S2 and S3 examples include the
 installed session header directly. Hardware and profile support claims are unchanged.
+
+## December 2 independent audit
+
+The host regression first read position mode, then selected velocity and observed
+its confirmation through the same owner. The common getter still returned position.
+The session now records the operation that admitted each `6060:00` download.
+The getter requires a later acquisition and preserves the earlier terminal for
+inspection. The same check applies when velocity setup changes mode and the peer
+applies the write but its reply never arrives. The CL86-C English manual p11
+identifies `6060` as the selector and `6061` as the display. The V1.1 EDS lists
+those objects as write-only and read-only, respectively.
+
+| Sibling checked | Decision |
+| --- | --- |
+| MotorControl-RS `97d61147`, clean `main` | `src/Discovery.cpp::getDiscoveryCapabilities` returns the selected profile's capabilities. `examples/probe_cli/ProbeApp.cpp` uses `ESS::prepareVelocity` with caller-owned data and checks its status before publication. Retained the separate capability and native admission checks. |
+| FieldCore-node `b5ab02a9`, clean `rodtester` | `src/devices/rs485_motor/Rs485MotorModule.cpp::takeStep` and `acceptObservation` correlate pending steps and retain uncertain execution when observations disagree. Kept historical read evidence independently of current publication after a mode write. |
+
+`common_axis_session`, `lichuan_axis_profile`, `lichuan_motion_parity`,
+`homing_owner` and `multidrive_contract` passed locally. Regressions covered a
+refused selection, queued write, acknowledged selection, rejected write and
+lost velocity-setup reply using the real owner with a synthetic peer.

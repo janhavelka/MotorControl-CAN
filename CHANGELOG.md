@@ -57,6 +57,8 @@
 
 ### Common axis interface (prompt 64)
 
+- The checked Lichuan mode getter now requires a new display read after the session
+  admits a mode write, including the mode change in finite velocity setup.
 - Added a portable per-axis interface for enable, release, mode selection,
   absolute/relative/angle moves, finite velocity, homing, stops and typed reads.
   Applications can inspect native operation evidence through the selected profile.

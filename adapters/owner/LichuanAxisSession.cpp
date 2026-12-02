@@ -286,6 +286,8 @@ BusAdmission AxisSession::admitWork(const C::SdoTransfer& transfer, uint64_t now
         pendingWork_ = transfer;
         lastUs_ = now;
         if (transfer.direction == C::SdoDirection::DOWNLOAD) {
+            if (transfer.index == 0x6060 && !transfer.subindex)
+                lastModeWriteOperation_ = transfer.operation;
             if (motionKind_ == MotionStorageKind::VELOCITY && transfer.operation != motion_.velocity.operation &&
                 !scheduledVelocityStop_)
                 velocityFaultWindow_ = false;
