@@ -176,9 +176,9 @@ struct VelocityOptions {
      * 0 without a window; with one, 1..enableWindowUs, and enableWindowUs / enableSpacingUs at most
      * VELOCITY_ENABLE_WINDOW_MAXIMUM_CYCLES, the most extra cycles the window can add. */
     uint64_t enableSpacingUs = 0;
-    ReleaseExperiment wordSevenRelease; ///< Optional release experiment for this enable alone.
+    ReleaseExperiment wordSevenRelease; ///< Fallback for an unmeasured word-seven report. A measured row always uses its recorded word.
     const MotionLimitOptions* limits = nullptr; ///< Required call-only checked input and drive limit policy.
-    const AxisReference* travelGuard = nullptr; ///< Optional qualified ACTUAL witness in the 6064 coordinate domain.
+    const AxisReference* travelGuard = nullptr; ///< Optional qualified ACTUAL witness. Setup rechecks the start direction and each run cycle checks both 6064 bounds.
 };
 /** Direct phases; there is one SDO engine and no internal motion scheduler. */
 enum class VelocityPhase : uint8_t {
@@ -344,7 +344,7 @@ struct VelocityContext {
 /** Record a current observed FF05 only when it follows an acknowledged above-ceiling
  * run. A fresh 603F following a terminal alarm can resolve that alarm while the same
  * reservation remains uninterrupted. This advisory initiates no drive work.
- * @param[in,out] run Retained run; only enableFault can change.
+ * @param[in,out] run Retained run. Sets the advisory and its first observation time.
  * @param[in] current Current live route and epochs of the checked fault evidence.
  * @param[in] code Raw EMCY or 603F U16 from the same axis.
  * @param[in] earliestUs Earliest possible observation time, in monotonic microseconds.
@@ -367,6 +367,7 @@ bool noteVelocityFault(VelocityContext& run, const ReadTarget& current, uint16_t
  * except in mode 3 together with the release, 6041 low bits 000 and 606C zero: the latch a moving quick
  * stop left on both specimens (2100 0015, 6041 C050; reads 1514 and 1608, backlog S18). Word 6's cycle
  * must then repeat the admission's 6064, and from word 7's cycle on the latch must be clear.
+ * Mode and word-six/seven observations recheck the effective protective inputs before 000F.
  * @param[out] output Candidate unchanged on failure. @param[in] reservation Continuous exclusion.
  * @param[in] current Current target. @param[in] state Fresh complete state read.
  * @param[in] identity Current identity read of this boot (checkIdentity). Product fields that differ

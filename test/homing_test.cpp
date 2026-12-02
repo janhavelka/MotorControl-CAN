@@ -315,6 +315,23 @@ void methodsAndReference() {
     }
 }
 void validation() {
+    {
+        Rig r;
+        // The switch has the same assignment in both acquisitions, but DI6 has changed.
+        // A connected method switch alone cannot reconcile the two configuration images.
+        uint16_t functions[7] = {};
+        functions[0] = r.evidence.inputFunctions[0];
+        functions[6] = 7;
+        L::DriverContext changed;
+        CHECK(MotionLimitsRig::readDefaults(changed, r.target, L::DriverGroup::IO_INPUT_CONFIGURATION,
+                                           r.inputs.read.startedUs, functions));
+        const M::InputWiring wiring[7] = {M::InputWiring::CONNECTED};
+        r.limits.capture(r.initial, &changed, wiring);
+        const M::Status refused = r.prepare();
+        CHECK(!refused && refused.detail == int32_t(M::HomeError::INPUT) &&
+              std::strstr(refused.msg, "DI6"));
+        r.reject();
+    }
     for (unsigned bad = 0; bad < 26; ++bad) {
         Rig r;
         switch (bad) {

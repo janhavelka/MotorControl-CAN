@@ -14,6 +14,10 @@
   qualification-gated.
 - The explicit measured-count read option now accepts the observed two-byte `6099:00` response.
   The declared one-byte default and the two child speed widths remain unchanged.
+- Move handoff rechecks the input evidence age. Velocity setup rechecks the
+  direction-specific blocking inputs before start, and homing compares the complete DI
+  assignment and polarity with its fresh configuration. A function edit requires the
+  terminal's effective input to be inactive.
 
 ### Wired stop line (prompt 62)
 

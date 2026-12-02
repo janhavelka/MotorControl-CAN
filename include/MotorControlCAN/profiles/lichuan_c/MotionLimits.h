@@ -60,6 +60,7 @@ struct MotionInputAdmission {
     uint8_t limitInputs = 0; ///< Connected terminals assigned either limit function.
     uint8_t stopInputs = 0; ///< Connected terminals assigned stop or emergency stop.
     uint8_t guardedInputs = 0; ///< Limit/stop assignments checked even if declared unconnected.
+    uint8_t startBlockedInputs = 0; ///< Effective inputs that forbid starting in the admitted direction.
     bool guardOff = false; ///< True if the caller explicitly disabled the limit admission guard.
     SoftLimitState softLimits = SoftLimitState::UNKNOWN; ///< State established at admission.
     uint64_t earliestUs = 0; ///< Oldest governing evidence before the initial handoff.

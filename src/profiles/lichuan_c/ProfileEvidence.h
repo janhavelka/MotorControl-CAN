@@ -11,6 +11,9 @@ namespace LICHUAN_C {
 namespace Detail {
 using CANOPEN::overlaps;
 
+// Name the first affected terminal when several protective inputs refuse the same start.
+const char* inputTerminalMessage(uint8_t mask) noexcept;
+
 inline bool sameTarget(const ReadTarget& a, const ReadTarget& b) noexcept {
     return a.nodeGeneration == b.nodeGeneration && CANOPEN::sameSdoChannel(a.channel, b.channel);
 }

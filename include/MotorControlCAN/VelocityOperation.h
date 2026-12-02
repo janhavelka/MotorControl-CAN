@@ -38,6 +38,7 @@ enum class VelocityError : int32_t {
     /** The run's ramps came from the acceleration form, so its rate cannot be changed: on the measured
      * drive a change takes the whole ramp time, which would silently change the acceleration. */
     RAMP_CHANGE,
+    HOST_TRAVEL_LIMIT, ///< A guarded start points outward at or beyond its host command-coordinate window.
     RATE_ERROR_BASE = 5000 ///< Offset for errors from pure exact rate preparation.
 };
 } // namespace MotorControlCAN

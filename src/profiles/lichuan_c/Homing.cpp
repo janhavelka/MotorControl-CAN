@@ -105,19 +105,20 @@ Status inputsReady(const HomeEvidence& e, uint16_t rawInputs, bool admission) {
         return error(HomeError::INPUT, "2101 contains unqualified logical input bits");
     const uint8_t required = requiredInputs(e);
     if (!required || (required & (required - 1u)) || (required & e.wiredInputs) != required)
-        return error(HomeError::INPUT, "method-specific assigned physical input unavailable");
+        return error(HomeError::INPUT, required ? inputTerminalMessage(required) :
+                                                 "method-specific switch is unassigned");
     if (admission && (rawInputs & required))
-        return error(HomeError::INPUT, "starting on an active homing switch is unqualified");
+        return error(HomeError::INPUT, inputTerminalMessage(required));
     for (unsigned i = 0; i < 7; ++i) {
         const uint16_t function = e.inputFunctions[i];
         if (function > 13)
-            return error(HomeError::INPUT, "input assignment contains an unreviewed function");
+            return error(HomeError::INPUT, inputTerminalMessage(uint8_t(1u << i)));
         if (!(rawInputs & (1u << i)))
             continue;
         if (function >= 4 && function <= 6)
-            return error(HomeError::INPUT, "enable/stop input is active during homing");
+            return error(HomeError::INPUT, inputTerminalMessage(uint8_t(1u << i)));
         if ((function == 2 || function == 3) && !(required & (1u << i)))
-            return error(HomeError::INPUT, "unexpected limit input during homing");
+            return error(HomeError::INPUT, inputTerminalMessage(uint8_t(1u << i)));
     }
     return Ok();
 }
@@ -245,8 +246,16 @@ Status check(const HomeContext& output, const AxisReservation& live, const ReadT
     s = checkHomeInputs(request.method, *options.limits->inputs);
     if (!s)
         return s;
-    if ((requiredInputs(e) & options.limits->inputs->connected) != requiredInputs(e))
-        return error(HomeError::INPUT, "method wiring differs from the qualified home");
+    for (unsigned i = 0; i < 7; ++i)
+        if (options.limits->inputs->assignment.rawFunctions[i] != io.inputFunctionRaw[i])
+            return error(HomeError::INPUT, inputTerminalMessage(uint8_t(1u << i)));
+    const uint8_t polarityDifference = uint8_t(options.limits->inputs->assignment.invertedInputs ^
+                                               (io.inputPolarityRaw & 0x7fu));
+    if (polarityDifference)
+        return error(HomeError::INPUT, inputTerminalMessage(polarityDifference));
+    const uint8_t disconnected = uint8_t(requiredInputs(e) & ~options.limits->inputs->connected);
+    if (disconnected)
+        return error(HomeError::INPUT, inputTerminalMessage(disconnected));
     checked.prerequisiteUs = checked.admission.earliestUs;
     if (limits.earliestUs < checked.prerequisiteUs)
         checked.prerequisiteUs = limits.earliestUs;
@@ -502,12 +511,8 @@ Status checkHomeInputs(HomingMethod method, const DriveInputFacts& facts) noexce
                                      a.stopInputs | a.emergencyInputs);
     const uint8_t refused = uint8_t((required & ~facts.connected) | (facts.logicalInputs & guarded) |
                                      (facts.wiringUnknown & guarded) | a.unknownInputs);
-    static const char* const messages[] = {"DI0 home input refused", "DI1 home input refused",
-        "DI2 home input refused", "DI3 home input refused", "DI4 home input refused",
-        "DI5 home input refused", "DI6 home input refused"};
-    for (unsigned i = 0; i < 7; ++i)
-        if (refused & (1u << i))
-            return error(HomeError::INPUT, messages[i]);
+    if (refused)
+        return error(HomeError::INPUT, inputTerminalMessage(refused));
     if (facts.logicalInputs & ~uint16_t(0x7f))
         return error(HomeError::INPUT, "2101 contains unqualified logical input bits");
     return Ok();

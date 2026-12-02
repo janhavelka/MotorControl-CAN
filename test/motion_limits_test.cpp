@@ -449,7 +449,10 @@ void softLimitState() {
     proof.domainQualified = true;
     CHECK(classify(homed) == L::SoftLimitState::BOUND);
     CHECK(classify(released) == L::SoftLimitState::UNKNOWN);
-    CHECK(L::getSoftLimitState(armed, homed, t, 300, 180, &proof) == L::SoftLimitState::UNKNOWN);
+    // The historical selector write stays proven in this epoch. Only the current selector and
+    // monitor reads must meet the caller's age limit on each subsequent admission.
+    CHECK(L::getSoftLimitState(armed, homed, t, 300, 100, &proof) == L::SoftLimitState::BOUND);
+    CHECK(L::getSoftLimitState(armed, homed, t, 300, 99, &proof) == L::SoftLimitState::UNKNOWN);
     const uint16_t assignments[7] = {1, 2, 3};
     const auto io = readInputs(t, assignments, 0, 170);
     M::InputWiring wiring[7] = {M::InputWiring::CONNECTED, M::InputWiring::CONNECTED,

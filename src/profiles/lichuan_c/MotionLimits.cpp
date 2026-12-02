@@ -13,17 +13,6 @@ bool fresh(const ReadWindow& window, uint64_t now, uint64_t age) {
     return age && now <= uint64_t(INT64_MAX) && window.earliestUs <= window.latestUs &&
            window.latestUs <= now && now - window.earliestUs <= age;
 }
-const char* terminalName(uint8_t mask) {
-    static const char* const messages[] = {
-        "DI0 input admission refused", "DI1 input admission refused", "DI2 input admission refused",
-        "DI3 input admission refused", "DI4 input admission refused", "DI5 input admission refused",
-        "DI6 input admission refused"
-    };
-    for (unsigned i = 0; i < 7; ++i)
-        if (mask & (1u << i))
-            return messages[i];
-    return "input evidence unavailable";
-}
 uint8_t contradictoryInputs(const DriveInputFacts& facts) {
     const StopInputAssignment& a = facts.assignment;
     const uint8_t masks[] = {a.originInputs, a.positiveLimits, a.negativeLimits,
@@ -38,6 +27,18 @@ uint8_t contradictoryInputs(const DriveInputFacts& facts) {
     return conflicting;
 }
 } // namespace
+
+const char* Detail::inputTerminalMessage(uint8_t mask) noexcept {
+    static const char* const messages[] = {
+        "DI0 input admission refused", "DI1 input admission refused", "DI2 input admission refused",
+        "DI3 input admission refused", "DI4 input admission refused", "DI5 input admission refused",
+        "DI6 input admission refused"
+    };
+    for (unsigned i = 0; i < 7; ++i)
+        if (mask & (1u << i))
+            return messages[i];
+    return "input evidence unavailable";
+}
 
 Status getDriveInputFacts(const DriverContext& configuration, const ReadContext& state,
                           const ReadTarget& current, const InputWiring (&wiring)[7],
@@ -83,7 +84,7 @@ Status getDriveInputFacts(const StopInputAssignment& assignment, const ReadConte
     candidate.wiringUnknown = 0;
     for (unsigned i = 0; i < 7; ++i) {
         if (wiring[i] > InputWiring::CONNECTED)
-            return limitError(ReadError::ARGUMENT, terminalName(uint8_t(1u << i)));
+            return limitError(ReadError::ARGUMENT, inputTerminalMessage(uint8_t(1u << i)));
         if (wiring[i] == InputWiring::UNKNOWN)
             candidate.wiringUnknown = uint8_t(candidate.wiringUnknown | (1u << i));
         if (wiring[i] == InputWiring::CONNECTED)
@@ -151,7 +152,7 @@ SoftLimitState getSoftLimitState(const SoftLimitObservation& selector, const Rea
     DriverObservation confirmed;
     if (!sameBinding(axis.binding, current.channel.binding) || !validateAxisConfig(axis) ||
         !axis.softLimitsKnown || axis.softMinimum != selector.minimum ||
-        axis.softMaximum != selector.maximum || !home.nativeKnown || !home.stationary ||
+        axis.softMaximum != selector.maximum || !home.nativeKnown || !home.stationary || !home.idle ||
         home.source != ScaleSource::QUALIFIED || home.basis != RelativeBasis::ACTUAL ||
         home.referenceGeneration != axis.referenceGeneration || !sameBinding(home.binding, axis.binding) ||
         home.observedUs > write.startedUs || write.state != SettingsState::SUCCEEDED ||
@@ -160,7 +161,8 @@ SoftLimitState getSoftLimitState(const SoftLimitObservation& selector, const Rea
         !write.operation || write.readback.read.operation != write.operation ||
         write.changed != 1u || write.confirmed != 1u || write.requested[0] != 1u ||
         !write.effectsPossible || write.acknowledgedUs[0] < write.startedUs ||
-        !getDriver(write.readback, current, now, age, confirmed) ||
+        write.servicedUs > now ||
+        !getDriver(write.readback, current, write.servicedUs, UINT64_MAX, confirmed) ||
         confirmed.group != DriverGroup::SOFT_LIMITS || confirmed.softLimitSelectorRaw != 1 ||
         confirmed.window.earliestUs < write.acknowledgedUs[0] ||
         confirmed.minimumNative != selector.minimum || confirmed.maximumNative != selector.maximum ||
@@ -192,33 +194,31 @@ Status checkMotionLimits(const MotionLimitOptions& options, const ReadContext& s
         const auto& inputs = *options.inputs;
         const auto& assignment = inputs.assignment;
         if (const uint8_t conflicting = contradictoryInputs(inputs))
-            return limitError(ReadError::VALUE, terminalName(conflicting));
+            return limitError(ReadError::VALUE, inputTerminalMessage(conflicting));
         const uint8_t limits = uint8_t(assignment.positiveLimits | assignment.negativeLimits);
         const uint8_t stops = uint8_t(assignment.stopInputs | assignment.emergencyInputs);
         const uint8_t guarded = uint8_t(stops | (candidate.guardOff ? 0 : limits));
         if (!sameTarget(assignment.target, target))
-            return limitError(ReadError::TARGET, terminalName(guarded));
+            return limitError(ReadError::TARGET, inputTerminalMessage(guarded));
         if (!fresh(assignment.window, now, age) || !fresh(inputs.levels, now, age))
-            return limitError(ReadError::TIME, terminalName(guarded));
+            return limitError(ReadError::TIME, inputTerminalMessage(guarded));
         uint8_t refused = uint8_t(inputs.wiringUnknown & guarded);
         refused = uint8_t(refused | assignment.unknownInputs);
         StateObservation monitor;
         if (!getStateBlock(state, StateBlock::MONITORS, target, now, age, monitor))
-            return limitError(ReadError::TIME, terminalName(guarded));
+            return limitError(ReadError::TIME, inputTerminalMessage(guarded));
         const uint16_t levels = uint16_t(inputs.logicalInputs | monitor.logicalInputs);
-        refused = uint8_t(refused | (levels & stops));
-        if (!candidate.guardOff) {
-            uint8_t active = uint8_t(levels & limits);
-            if (!home && options.direction && options.direction->awayStartQualified &&
-                sameTarget(target, options.direction->target) &&
-                (options.direction->positiveToward == 1 || options.direction->positiveToward == -1) &&
-                nativeDirection)
-                active = uint8_t(active & (nativeDirection == options.direction->positiveToward
-                                                    ? assignment.positiveLimits : assignment.negativeLimits));
-            refused = uint8_t(refused | active);
-        }
+        uint8_t blockedLimits = candidate.guardOff ? 0 : limits;
+        if (blockedLimits && !home && options.direction && options.direction->awayStartQualified &&
+            sameTarget(target, options.direction->target) &&
+            (options.direction->positiveToward == 1 || options.direction->positiveToward == -1) &&
+            nativeDirection)
+            blockedLimits = nativeDirection == options.direction->positiveToward
+                                ? assignment.positiveLimits : assignment.negativeLimits;
+        candidate.startBlockedInputs = uint8_t(stops | blockedLimits);
+        refused = uint8_t(refused | (levels & candidate.startBlockedInputs));
         if (refused)
-            return limitError(ReadError::VALUE, terminalName(refused));
+            return limitError(ReadError::VALUE, inputTerminalMessage(refused));
         candidate.limitInputs = uint8_t(limits & inputs.connected);
         candidate.stopInputs = uint8_t(stops & inputs.connected);
         candidate.guardedInputs = guarded;

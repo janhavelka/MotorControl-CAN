@@ -691,6 +691,10 @@ void switchAndSoftLimitOutcomes() {
         {0, 0, uint16_t(accepted | COMPLETE_BIT), TARGET - 1, M::ActionOutcome::STOPPED_SHORT, true},
         {0, L::MONITOR_POSITION_COMPLETE, uint16_t(accepted | COMPLETE_BIT), TARGET,
          M::ActionOutcome::OBSERVED, false},
+        {1, L::MONITOR_POSITION_COMPLETE, uint16_t(accepted | COMPLETE_BIT), TARGET,
+         M::ActionOutcome::OBSERVED, false},
+        {2, L::MONITOR_POSITION_COMPLETE, uint16_t(accepted | COMPLETE_BIT), TARGET,
+         M::ActionOutcome::OBSERVED, false},
     };
     for (const Case& test : cases) {
         Rig r;
@@ -716,7 +720,8 @@ void switchAndSoftLimitOutcomes() {
         r.drive.logicalInputs = test.input;
         r.finishMove();
         const auto& result = moveOf(r);
-        CHECK(result.outcome == test.outcome && result.latest.position == test.position);
+        CHECK(result.outcome == test.outcome && result.latest.position == test.position &&
+              result.latest.logicalInputs == test.input);
         if (test.outcome == M::ActionOutcome::OBSERVED) {
             CHECK(result.completion == M::ActionCompletion::OBSERVED && !result.needsStop);
             CHECK(wordsFrom(r, r.startFrame, 0x000f) == 1);

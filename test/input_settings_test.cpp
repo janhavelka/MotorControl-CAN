@@ -43,6 +43,7 @@ L::InputEdit polarity(uint8_t input, uint16_t bit) {
 struct Fixture {
     // DI3 undefined and inverted; DI4 a user input. Other terminals are retained.
     uint16_t words[9] = {16, 0x8008, 1, 2, 3, 0, 7, 0, 13};
+    uint16_t logicalInputs = 0;
     L::ReadTarget target;
     L::AxisReservation reservation;
     L::DriverContext prior;
@@ -104,7 +105,7 @@ struct Fixture {
         const uint8_t mask = uint8_t((1u << unsigned(L::StateBlock::MONITORS)) |
                                      (1u << unsigned(L::StateBlock::STATUS)));
         CHECK(L::prepareState(state, target, ++operation, now, now + 100, budgets(), mask));
-        const uint32_t observed[] = {0, 0, 0, 7, 1};
+        const uint32_t observed[] = {0, logicalInputs, 0, 7, 1};
         for (auto raw : observed) {
             L::PreparedRead next;
             CHECK(L::nextRead(state, now, next) && next.ready);
@@ -202,6 +203,16 @@ void checkedRestoration() {
 }
 
 void policyAndProvenance() {
+    {
+        Fixture held;
+        held.logicalInputs = (1u << 3) | (1u << 4);
+        held.capture();
+        const Saved<L::InputSettingsSnapshot> baseline(held.snapshot);
+        const auto refused = held.prepare(function(4, 2));
+        CHECK(!refused && std::strstr(refused.msg, "DI4") && !held.writes);
+        baseline.unchanged(held.snapshot);
+        CHECK(held.prepare(polarity(3, 0))); // DI3 is inverted and undefined.
+    }
     Fixture f;
     f.capture();
     const Saved<L::DriverSettingsContext> original(f.edit);

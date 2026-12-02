@@ -2329,6 +2329,44 @@ void switchAndSoftLimitOutcomes() {
     }
 }
 
+void protectiveInputsDuringEnable() {
+    const uint16_t functions[7] = {2, 3, 5};
+    const M::InputWiring wiring[7] = {M::InputWiring::CONNECTED, M::InputWiring::CONNECTED,
+                                       M::InputWiring::CONNECTED};
+    struct Vector { uint16_t word, active; bool qualifiedAway, guardOff, starts; };
+    const Vector vectors[] = {
+        {6, 1, false, false, false}, {7, 2, false, false, false},
+        {7, 1, true, false, false}, {7, 2, true, false, true},
+        {7, 1, false, true, true}, {7, 4, false, true, false},
+    };
+    for (const Vector& v : vectors) {
+        Rig r;
+        L::DriverContext configuration;
+        CHECK(MotionLimitsRig::readDefaults(configuration, r.target,
+              L::DriverGroup::IO_INPUT_CONFIGURATION, r.initial.startedUs, functions));
+        r.limits.capture(r.initial, &configuration, wiring);
+        L::LimitDirection direction;
+        direction.positiveToward = 1;
+        direction.awayStartQualified = true;
+        direction.target = r.target;
+        r.limits.options.direction = v.qualifiedAway ? &direction : nullptr;
+        r.limits.options.inputGuard = !v.guardOff;
+        CHECK(r.prepare());
+        for (unsigned i = 0; i < 100 && r.control != 15 &&
+             r.context.firstFailure == M::ActionOutcome::NONE; ++i) {
+            if (r.control == v.word)
+                r.logicalInputs = v.active;
+            r.serveOne();
+        }
+        if (v.starts) {
+            CHECK(r.control == 15 && r.context.firstFailure == M::ActionOutcome::NONE);
+        } else {
+            CHECK(r.control == v.word && r.context.firstFailure == M::ActionOutcome::OBSERVATION_SCOPE);
+            CHECK(std::strstr(r.context.status.msg, v.active == 1 ? "DI0" : v.active == 2 ? "DI1" : "DI2"));
+        }
+    }
+}
+
 M::AxisReference travelWitness(Rig& r, int32_t position) {
     r.axis.softLimitsKnown = true;
     r.axis.softMinimum = -100;
@@ -2359,12 +2397,38 @@ void hostTravelGuard() {
         r.evidence.maximumReverseRpm = 300;
         M::AxisReference witness = travelWitness(r, direction * 100);
         r.options.travelGuard = &witness;
-        refusedAs(r, M::Err::INVALID_CONFIG, M::VelocityError::RANGE);
+        refusedAs(r, M::Err::INVALID_CONFIG, M::VelocityError::HOST_TRAVEL_LIMIT);
         witness = travelWitness(r, direction * 101);
-        refusedAs(r, M::Err::INVALID_CONFIG, M::VelocityError::RANGE);
+        refusedAs(r, M::Err::INVALID_CONFIG, M::VelocityError::HOST_TRAVEL_LIMIT);
         witness = travelWitness(r, -direction * 101);
         CHECK(r.prepare()); // Same outside distance, directed into the reviewed window.
         CHECK(r.context.travelGuard && r.context.travelPollDistance == 28);
+        for (unsigned i = 0; i < 100 && !r.context.runningObserved; ++i)
+            r.serveOne();
+        CHECK(r.context.runningObserved && !r.context.stopRequested);
+        r.runningDisplacement = direction * 2;
+        for (unsigned i = 0; i < 100 && !r.context.runningPolls; ++i)
+            r.serveOne();
+        CHECK(r.context.latest.position == -direction * 99 && !r.context.stopRequested);
+        r.runningDisplacement = 0; // Cross the opposite edge against the commanded sign.
+        for (unsigned i = 0; i < 100 && r.context.runningPolls < 2; ++i)
+            r.serveOne();
+        CHECK(r.context.firstFailure == M::ActionOutcome::HOST_TRAVEL_LIMIT && r.context.stopRequested);
+    }
+    for (int direction : {-1, 1}) {
+        Rig r;
+        r.request.velocity.value = M::Rational(direction * 120);
+        r.evidence.reverseQualified = true;
+        r.evidence.maximumReverseRpm = 300;
+        M::AxisReference witness = travelWitness(r, direction * 99);
+        r.pull = direction;
+        r.options.travelGuard = &witness;
+        CHECK(r.prepare());
+        for (unsigned i = 0; i < 100 && r.context.firstFailure == M::ActionOutcome::NONE &&
+             r.control != 15; ++i)
+            r.serveOne();
+        CHECK(r.control == 7 && r.context.latest.position == direction * 100 &&
+              r.context.firstFailure == M::ActionOutcome::HOST_TRAVEL_LIMIT);
     }
     for (unsigned timing = 0; timing < 3; ++timing) {
         Rig r;
@@ -2425,6 +2489,7 @@ int main() {
     reverseProbeScope();
     reverseProbeRuns();
     switchAndSoftLimitOutcomes();
+    protectiveInputsDuringEnable();
     hostTravelGuard();
     std::printf("finite velocity: %u checks passed\n", checks);
 }

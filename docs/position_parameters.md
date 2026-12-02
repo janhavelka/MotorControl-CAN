@@ -216,9 +216,12 @@ witness survives a `POSITION` loss, as `validatePreparedTarget` defines.
 
 Observations run in a borrowed `ReadContext`, never inside the move context, so
 the application can keep the last complete cycle for a stop. Each cycle must
-report mode 1, low bits 111, and `2100` alarm, released, soft-limit and
-undocumented bits clear, or the move ends `OBSERVATION_SCOPE` with that raw
-cycle kept.
+report mode 1, low bits 111, and clear alarm, release and undocumented monitor
+bits. A change ends the move with `OBSERVATION_SCOPE`. Either drive soft-limit
+bit ends it with `SOFT_LIMIT`. The result retains the raw cycle in both cases.
+On a moving-to-stationary transition, an effective connected input identifies an
+early stop only when the qualified completion rule is still unmet. A completed
+move retains any simultaneously effective inputs in its last sample.
 
 ### Acceptance and completion
 

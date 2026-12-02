@@ -178,6 +178,14 @@ Status prepareInputEdit(InputSettingsSnapshot& snapshot, DriverSettingsContext& 
         const auto requested = static_cast<InputFunction>(edit.value);
         if (inverted(candidate, input) || !editable(candidate.functions[input]) || !editable(requested))
             return error(ReadError::VALUE, "function edit requires zero polarity and allowed assignments");
+        if (requested != candidate.functions[input]) {
+            StateObservation monitor;
+            const Status levels = getStateBlock(state, StateBlock::MONITORS, current, now, age, monitor);
+            if (!levels)
+                return levels;
+            if (monitor.logicalInputs & (1u << input))
+                return error(ReadError::VALUE, inputTerminalMessage(uint8_t(1u << input)));
+        }
         candidate.functions[input] = requested;
     } else {
         if (edit.value > 1 || candidate.functions[input] != InputFunction::UNDEFINED)

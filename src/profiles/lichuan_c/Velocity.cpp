@@ -121,6 +121,9 @@ Status velocityPulseRate(const AxisReservation& r, int64_t rpm, const VelocityEv
         return Ok();
     return rate;
 }
+bool outwardStart(const AxisConfig& axis, int64_t rpm, int64_t position) {
+    return rpm > 0 ? position >= axis.softMaximum : position <= axis.softMinimum;
+}
 Status rateRange(const PreparedVelocityTarget& rate, const VelocityEvidence& e) {
     if (rate.rateBasis != NativeRateBasis::MOTOR_TURNS || rate.rateTime != TimeUnit::MINUTE ||
         rate.representation != NativeRepresentation::INTEGER)
@@ -289,11 +292,10 @@ Status check(const VelocityContext& output, const AxisReservation& r, const Read
             witness.nativePosition != result.admission.position ||
             !scale.numerator || !scale.denominator || scale.source != ScaleSource::QUALIFIED)
             return error(VelocityError::STATE, "host travel needs qualified scale and matching 6064 witness");
-        if ((direction > 0 && witness.nativePosition >= axis.softMaximum) ||
-            (direction < 0 && witness.nativePosition <= axis.softMinimum))
-            return error(VelocityError::RANGE, "velocity would leave the host travel window");
+        if (outwardStart(axis, result.rate.effectiveNative, witness.nativePosition))
+            return error(VelocityError::HOST_TRAVEL_LIMIT, "velocity would leave the host travel window");
         const uint64_t speed = uint64_t(direction * result.rate.effectiveNative) * scale.numerator;
-        const uint64_t cycleBudget = budget(o, 7);
+        const uint64_t cycleBudget = budget(o, CYCLE_FIELDS);
         if (o.pollIntervalUs > UINT64_MAX - cycleBudget ||
             speed > UINT64_MAX / (o.pollIntervalUs + cycleBudget))
             return error(VelocityError::RANGE, "host travel polling distance overflows");
@@ -534,7 +536,8 @@ void finishCycle(VelocityContext& c, const ReadContext& read, uint64_t now) {
         ++c.runningPolls;
     // Before word 15's first cycle replaces it, latest is word 7's cycle; every later window cycle equals
     // pendingFirst, which equalled it.
-    const int32_t word7Position = c.enablePending ? c.pendingFirst.position : c.latest.position;
+    const int32_t previousPosition = c.latest.position;
+    const int32_t word7Position = c.enablePending ? c.pendingFirst.position : previousPosition;
     c.latest = s;
     if (changed && c.observation == VelocityObservation::RUNNING) {
         if (!c.change.firstPostChange.present)
@@ -562,12 +565,27 @@ void finishCycle(VelocityContext& c, const ReadContext& read, uint64_t now) {
         failure(c, ActionOutcome::SOFT_LIMIT, now, "drive reported a software limit", true);
         return;
     }
-    if ((c.observation == VelocityObservation::RUNNING ||
-         (c.observation == VelocityObservation::ENABLE && c.commandCursor == 2)) && c.travelGuard &&
-        ((c.rate.effectiveNative > 0 && s.position > c.axis.softMaximum) ||
-         (c.rate.effectiveNative < 0 && s.position < c.axis.softMinimum))) {
-        failure(c, ActionOutcome::HOST_TRAVEL_LIMIT, now, "feedback crossed host travel window", true);
-        return;
+    const bool beforeStart = c.observation == VelocityObservation::MODE ||
+                             (c.observation == VelocityObservation::ENABLE && c.commandCursor < 2);
+    if (beforeStart) {
+        const uint8_t blocked = uint8_t(s.logicalInputs & c.inputAdmission.startBlockedInputs);
+        if (blocked) {
+            failure(c, ActionOutcome::OBSERVATION_SCOPE, now, inputTerminalMessage(blocked), false);
+            return;
+        }
+    }
+    if (c.travelGuard) {
+        // An inward run may start outside the window. Stop if feedback crosses either
+        // boundary or moves farther out, including motion opposite the commanded sign.
+        const bool leaving = (s.position > c.axis.softMaximum && s.position > previousPosition) ||
+                             (s.position < c.axis.softMinimum && s.position < previousPosition);
+        if (beforeStart ? outwardStart(c.axis, c.rate.effectiveNative, s.position) : leaving) {
+            failure(c, ActionOutcome::HOST_TRAVEL_LIMIT, now,
+                    beforeStart ? "velocity would leave the host travel window" :
+                                  "feedback crossed or moved farther outside the host travel window",
+                    !beforeStart);
+            return;
+        }
     }
     if (c.inputMonitoring && c.observation == VelocityObservation::RUNNING &&
         c.runningObserved && !(s.monitor & MONITOR_RUNNING) && !s.velocity) {

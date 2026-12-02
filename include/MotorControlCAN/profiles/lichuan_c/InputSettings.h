@@ -81,7 +81,8 @@ Status nextInputRestore(const InputSettingsSnapshot& snapshot, InputEdit& output
  * @param[in] prior Fresh full input configuration, equal to the last confirmed snapshot image.
  * @param[in] state Fresh stopped STATUS and MONITORS context, as for prepareIoSettings.
  * @param[in] edit One DI3..DI6 field. Codes 4..6 cannot be assigned or displaced under this policy.
- * Assignments need polarity zero. Polarity edits need function zero.
+ * A changed assignment needs polarity zero and an inactive effective 2101 bit.
+ * Polarity edits need function zero, including withdrawal of inversion from an open terminal.
  * @param[in] operation Unique nonzero live operation identity.
  * @param[in] nowUs Supplied nonwrapping time in microseconds.
  * @param[in] deadlineUs Exclusive cutoff in the same time domain.

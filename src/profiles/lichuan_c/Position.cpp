@@ -743,17 +743,15 @@ void finishCycle(MoveContext& c, const ReadContext& read, uint64_t now, bool ano
                            ? c.absence.present && c.absence.cycle < s.cycle
                            : c.acceptance.cycle < s.cycle;
     const bool arrived = !observeOnly && complete && c.acceptance.present && fresh;
-    if (c.inputMonitoring && previouslyRunning && !(s.monitor & MONITOR_RUNNING) &&
+    if (!arrived && c.inputMonitoring && previouslyRunning && !(s.monitor & MONITOR_RUNNING) &&
         !s.velocity && c.triggerPresent && !observeOnly) {
         const auto& masks = c.inputAdmission;
         const bool stop = (s.logicalInputs & masks.stopInputs) != 0;
         const bool limit = (s.logicalInputs & masks.limitInputs) != 0;
-        if (stop || limit || !arrived) {
-            fail(c, stop ? ActionOutcome::STOP_INPUT :
-                    limit ? ActionOutcome::LIMIT_INPUT : ActionOutcome::STOPPED_SHORT, now,
-                 "drive reported stationary before qualified move arrival");
-            return;
-        }
+        fail(c, stop ? ActionOutcome::STOP_INPUT :
+                limit ? ActionOutcome::LIMIT_INPUT : ActionOutcome::STOPPED_SHORT, now,
+             "drive reported stationary before qualified move arrival");
+        return;
     }
     if (arrived) {
         c.completion = ActionCompletion::OBSERVED;

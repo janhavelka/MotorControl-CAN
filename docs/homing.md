@@ -38,6 +38,9 @@ Requiring function 3 for method 17, 2 for 18 and 1 for 24/29 is host policy
 inferred from the matching signal names, not an explicit manufacturer rule.
 Exactly one assigned terminal must serve the selected method's switch, and its
 wiring declaration must be `CONNECTED`. It must be inactive at start.
+The decoded motion-input assignment must match all seven function codes and
+the low seven polarity bits of the home operation's fresh `2400` read.
+Matching the required terminal alone cannot establish what the other inputs do.
 Other limit inputs, stop and emergency-stop inputs remain subject to the
 effective-level checks during each poll. Method 29 must observe the origin
 active and then inactive. The drive soft-limit state must be `KNOWN_DISABLED`.

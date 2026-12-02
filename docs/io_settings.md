@@ -96,8 +96,8 @@ assigned function can still report effective, especially when inverted.
 `captureInputSettings` retains `2400:00..08` and the target and acquisition
 epochs. `prepareInputEdit` uses that image and a fresh stationary report to
 change one DI3–DI6 field through the ordinary settings service. It accepts a
-nonzero function only with polarity zero, and a polarity change only with
-function zero. Codes 4–6 and DI0–DI2 are outside this policy. Each edit and
+change of function only with zero polarity and an inactive effective input.
+A polarity change requires function zero. Codes 4–6 and DI0–DI2 are outside this policy. Each edit and
 restore step requires full matching readback, including the other fields and
 reserved bits. `nextInputRestore` chooses one needed field on that same node.
 A lost reply or contradictory readback retains the original image for explicit

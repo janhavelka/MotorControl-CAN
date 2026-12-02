@@ -26,14 +26,17 @@ first write. A guarded start refuses an unknown, stale or active assigned limit.
 A fresh connected stop input remains an admission check when the input-limit
 guard is explicitly off. The retained result records the opt-out. The existing
 seven-exchange monitor cycle already includes `2101`, so checking inputs adds
-zero wire exchanges. The observed moving-to-stationary transition and effective
+zero wire exchanges. A newly active protective input in the mode, word-six or
+word-seven report can still refuse the start before word fifteen. The observed moving-to-stationary transition and effective
 input masks stay separate from a conclusion about physical cause.
 
 The optional `VelocityOptions::travelGuard` takes a qualified ACTUAL witness in
 the current absolute command domain, a qualified command scale, and a fresh
 `6064` report matching the witness. It refuses a command directed out of the
-window at or beyond an edge. A fresh report crossing the edge ends the run
-with `HOST_TRAVEL_LIMIT` and requests its own stop. The retained
+window at or beyond an edge, including when a setup report first reaches that
+edge. An inward run may start outside. After word fifteen, feedback crossing
+either edge or moving farther outside ends the run with `HOST_TRAVEL_LIMIT`
+and requests its own stop. The retained
 `travelPollDistance` rounds up requested speed multiplied by the poll delay
 plus seven queue and response budgets. This is the distance budget for host
 observation latency. Drive speed variation and stop distance require separate
