@@ -86,3 +86,19 @@ startup state machine/fake tests on the same main checkout. Independent log-agen
 review found ack bypass on recheck, boot-only freshness, incomplete release
 invalidation and repeated presence events; these were addressed in the integrated
 application. The lead owns shared integration, verification and Git.
+
+## Integration verification correction
+
+The first integrated commit was `b6577bb3`. The local pinned Xtensa 14.2.0
+stack gate found a 2080-byte console frame and a worst 8752-byte known call
+chain, caused by placing a second complete table in the console and nesting a
+communication read context beneath ordinary-read policy validation. The correction
+restores only the edited row on validation failure and keeps the reviewed mapping
+preparation outside ordinary-read policy preparation. All four local pinned
+S2/S3 `-Os`/`-Og` strict configurations then passed with maximum frame 2016 bytes
+(2048 limit) and maximum known chain 7248 bytes (8192 limit), no waivers.
+The 4 affected native application/console/startup tests and strict pinned Doxygen
+passed after this correction. The full native run passed 193 of 198 tests; the
+package link to the excluded firmware guide and repository mutation fixture order
+were corrected, and the three under-load test timeouts are being rerun independently.
+The repository checker and actual CTest registration inventory passed.

@@ -76,6 +76,15 @@ bool edit(AxisSettings& row, const char* field, const char* value) {
     } else return false;
     return true;
 }
+// The pending row is worker-owned. Restore it on failed whole-table validation,
+// avoiding a second complete table in the console's bounded formatting frame.
+bool editPendingRow(AxisSettingsTable& table, unsigned lane, const char* field, const char* value) {
+    AxisSettings& row = table.axes[lane];
+    const AxisSettings previous = row;
+    if (edit(row, field, value) && validAxisSettings(table)) return true;
+    row = previous;
+    return false;
+}
 }
 bool ProbeConsole::attachStartup(StartupChecks& checks, AxisSettingsTable& table, AxisSettingsStore& store,
                                  ApplicationEventLog& events, const ApplicationEventStore& eventStore) noexcept {
@@ -267,9 +276,9 @@ void ProbeConsole::dispatchStartup(const ConsoleLine& line, uint64_t now) noexce
                 int(startupLoad_.selectedSlot), (unsigned long)startupLoad_.generation,
                 axisSettingsRecordStatusName(startupLoad_.slotStatus[0]), axisSettingsRecordStatusName(startupLoad_.slotStatus[1]));
         } else if (is(action, "set") && line.count == 5 && integer(line.token(2), 0, 1, lane)) {
-            AxisSettingsTable candidate = *axisSettings_;
-            if (!edit(candidate.axes[lane], line.token(3), line.token(4)) || !validAxisSettings(candidate)) { reject("invalid_axis_setting"); return; }
-            *axisSettings_ = candidate;
+            if (!editPendingRow(*axisSettings_, unsigned(lane), line.token(3), line.token(4))) {
+                reject("invalid_axis_setting"); return;
+            }
             text.add(line.json ? ",\"ok\":true,\"pending\":true" : "OK pending startup table");
         } else if (line.count == 2 && is(action, "save")) {
             const auto result = axisSettingsStore_->save(*axisSettings_, released, sync);

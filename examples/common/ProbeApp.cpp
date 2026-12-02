@@ -77,9 +77,6 @@ M::Status prepareRead(L::DriverContext& output, const ReadPreparation& request) 
     case L::ReadKind::STATE:
         return L::prepareState(output.read, target, operation, now, deadline, options,
                                request.mask);
-    case L::ReadKind::RPDO_MAPPING:
-    case L::ReadKind::TPDO_MAPPING:
-        return prepareMappingRead(output, request);
     default:
         break;
     }
@@ -324,7 +321,12 @@ M::Status ProbeApp::requestAt(L::ReadKind kind, const L::ReadTarget& target, uin
     sequence_ = sequence;
     readOwnsSequence_ = !session;
     // Whole-plan validation already succeeded; owner reservation changes none of these inputs.
-    prepareRead(driverRead_, preparation);
+    // Mapping acquisition is an explicit reviewed route. Keeping it out of prepareRead
+    // avoids nesting its large typed context under ordinaryReadPolicy's own candidate.
+    if (kind == L::ReadKind::RPDO_MAPPING || kind == L::ReadKind::TPDO_MAPPING)
+        prepareMappingRead(driverRead_, preparation);
+    else
+        prepareRead(driverRead_, preparation);
     readWithdrawn_ = false;
     readEvidenceKnown_ = false;
     operation_ = last + 1;
