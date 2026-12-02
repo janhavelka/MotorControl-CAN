@@ -449,7 +449,7 @@ configuration with the same UART0 pins.
 | USB callbacks | One zero-tick single-byte read/write attempt; no flush or host wait |
 | S2 UART | RX 256 bytes / TX FIFO only; one-byte callbacks, exclusive UART0; no SDK console or event queue |
 | Silent input | One application GPIO, two SDK calls per request; requested level only |
-| CAN ingress/TX | Application-selected RX depth 1..16, one copied TX slot per SDO channel plus two for NMT and SYNC (four by default), one active SDK frame |
+| CAN ingress/TX | Application-selected RX depth 1..16. SDO, NMT, SYNC and RPDO share a pool of SDO channel count + 2 copied TX slots (four by default), with one active SDK frame. |
 | SDO channels and sessions | `MOTORCONTROLCAN_SDO_CHANNELS`, default 2: one channel, reservation, urgent slot and `ProbeApp` session per axis route |
 | Owner turn | RX 8, TX 2, reports 8, starts 2, recovery poll 1 maximum |
 | Console line and records (prompt 58) | 832-byte input line with its NUL; one 769-byte record line buffer for `record show`, `save` and `restore`; `EspRecordStore` keeps one NVS string per axis and slot in the namespace `mcc_records` (Arduino: Preferences over the same NVS), written or read only on `record save` or `record restore`; nothing restored at boot. Sizes are host estimates |

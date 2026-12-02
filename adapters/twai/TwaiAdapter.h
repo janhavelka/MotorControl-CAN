@@ -128,8 +128,8 @@ struct TwaiDiagnostics {
 class TwaiAdapter {
   public:
     enum {
-        /// Total waiting/active/report slots: one per SDO channel plus independent NMT and SYNC frames,
-        /// the most the owner can have outstanding. No unread report eviction.
+        /// Shared slots for queued SDO, NMT, SYNC and RPDO frames, the active frame and unread reports.
+        /// A full adapter refuses the next handoff and preserves its unread reports.
         TX_CAPACITY = MotorControlCAN::CANOPEN::SdoClient::CHANNELS + 2
     };
     /** Borrow stationary resources; construction performs no I/O.

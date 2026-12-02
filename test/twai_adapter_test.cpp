@@ -356,8 +356,7 @@ void startupValidationAndOwnedCapacity() {
     CHECK(t.transmit(t.context, original, arbitraryId(r.services, 1), 1));
     original.data[0] = 0xff;
     CHECK(t.transmit(t.context, original, arbitraryId(r.services, 2), 1));
-    // Capacity is one slot per SDO channel plus independent NMT and SYNC frames, the most the
-    // owner can have outstanding, so ordinary work is never refused for capacity.
+    // Queued frames and unread reports occupy the same slots. The next handoff must be refused.
     CHECK(E::TwaiAdapter::TX_CAPACITY == C::SdoClient::CHANNELS + 2);
     for (uint32_t n = 3; n <= E::TwaiAdapter::TX_CAPACITY; ++n)
         CHECK(t.transmit(t.context, original, arbitraryId(r.services, n), 1));

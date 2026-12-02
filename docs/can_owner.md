@@ -60,7 +60,7 @@ brackets are the defaults, which keep the earlier two-channel layout.
 | Ordinary request/results | `REQUESTS` = max(6, N + 4) [6] total | Queued, active and unread terminals share ordinary slots; admission reserves result storage before TX |
 | Urgent request/result | `URGENT_REQUESTS` = N: 1 separate slot per channel | Ordinary work cannot use it, and one axis's unread result cannot block another's. Urgent work uses an existing reservation; a best-effort stop or drain marker needs none |
 | Recovery result | 1 separate slot | Pending or unread recovery blocks another recovery independently of request/result pressure |
-| External TX tracking | 1 frame per service channel plus 1 NMT frame | Tagged exact handoff/epoch retained until final controller report, proven retirement or successful whole-controller recovery; includes cleanup aborts |
+| External TX tracking | One per SDO channel, plus one each for NMT, SYNC and RPDO | Tracks the handoff and epoch through its final report, proven retirement or successful controller recovery. Includes cleanup aborts. The TWAI adapter has its own shared slot limit. |
 | NMT request/result | 1 separate retained slot | Explicit manager intent; TX outcome and observed network transition remain independent |
 | Producer identities | `PRODUCERS` = max(4, N + 2) [4], numbered 1..PRODUCERS | Cyclic eligible-producer selection, independent of CAN node/subaxis or motor kind |
 | Active associations | N [2] slot indexes/native handles, one per channel | Refer to existing channels and canonical result slots; no second client or node state |

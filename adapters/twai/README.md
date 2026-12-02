@@ -40,7 +40,7 @@ identifiers/DLC and unsupported frame metadata before SDK admission.
 
 | Storage | Bound and owner |
 | --- | --- |
-| Adapter TX slots | `TX_CAPACITY` = SDO channels + 1 (three with the default [capacity set](../../docs/can_owner.md#capacity-set)), including waiting, SDK active and retained reports: the most the owner can have outstanding |
+| Adapter TX slots | `TX_CAPACITY` = SDO channels + 2 (four with the default [capacity set](../../docs/can_owner.md#capacity-set)). SDO, NMT, SYNC and RPDO share these slots for queued frames, the active SDK frame and retained reports. A full adapter refuses the next handoff. |
 | Active SDK TX | At most one of those slots; immutable owned frame and payload |
 | ISR RX ring | Sixteen entries of storage; active application-selected depth 1..16 |
 | TX completion mailbox | One copied result awaiting cooperative consumption |

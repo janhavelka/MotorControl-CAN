@@ -97,8 +97,9 @@ ordinary slots it restored the derived slot count. Both layouts compile
 against the public header. The packaged menu now permits either dimension
 up to 254. The public header checks their combined limit of 255. The isolated
 IDF gate resolves both extreme configurations with the real configuration
-generator. The capacity and firmware guides now count both NMT and SYNC in
-the TWAI queue, bringing its default to four slots.
+generator. The TWAI adapter shares four slots at the default capacity across
+SDO, NMT, SYNC and RPDO. The owner tracks one external handoff per SDO
+channel and one per other service. A full adapter can refuse a handoff.
 
 Section garbage collection previously allowed a translation unit with nine
 ordinary slots to link against an adapter built with six. The supported Linux
