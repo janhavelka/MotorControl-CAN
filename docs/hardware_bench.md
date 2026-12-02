@@ -1,5 +1,11 @@
 # CAN bench facts and evidence gaps
 
+The [December 2 audit](bench/20261202-prompt-audit/README.md) verified the
+running protocol 19 image at `83d90d2c`. Both nodes ended released at zero
+reported velocity, with all 38 baseline fields restored. The final controller
+and node queues were clear. Physical travel and switch qualification remain
+open.
+
 The December 1 prompt 77 campaign ended with S2 route protocol 18 and CAN
 active on COM15. Both nodes reported released and zero velocity. Volatile
 DI trials settled with matching restores and final equal 38-field snapshots.

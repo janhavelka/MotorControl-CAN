@@ -48,7 +48,7 @@ passed, and the strict Xtensa stack check found zero breaches for ESP32-S2 and E
 | Unsaved subdivision and loop selector | Previously measured volatile on the named specimens. [November 16 campaign](2026-11-16_hil_campaign.md) |
 | Fault-state mode 1 enable and experimental release within 100 ms of seven | Deferred: owner away. Requires a witnessed power cycle and observation of pull and FF05. Protocol 17 exposes both experiment options and retains the individual transfer timestamps. No new release row is qualified. |
 | 3000 rpm, 500 ms ramp, subdivision 51200 | Node 1 previously completed cleanly. Node 2 has no repeated discriminator result. [November 16 campaign](2026-11-16_hil_campaign.md) |
-| Short two-node regression on this implementation | The checked host exposed COM3, COM4, COM10 and COM13 as Bluetooth ports. The recorded ESP-Prog2 was absent. No physical execution or flash was performed. |
+| Short two-node regression | On December 2 the recorded ESP-Prog2 was available. The actions and tuning readiness acquisitions passed on both released nodes at `83d90d2c`. The fault-state enable and timed release still require an attended fixture with a power cycle. [Raw records](../bench/20261202-prompt-audit/README.md) |
 
 ## Independent audit, 2 December 2026
 

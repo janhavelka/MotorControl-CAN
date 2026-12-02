@@ -108,6 +108,12 @@ The review reopened both original manuals at pp. 7-8, 13-15 and 17-19.
 They establish the assignment and effective-level fields. The physical sign
 toward either switch, held-limit behavior and the `607D` frame remain unknown.
 
+On the [December 2 bench](../bench/20261202-prompt-audit/README.md), B1 and
+B3 passed on both nodes, and seven B2 trials each retained 107 completed
+results with zero capture loss. Both B4 preflights refused before CAN work.
+The final snapshots matched all 38 original values per node. The unresolved
+physical B4 witness and the O1–O4 trials keep this prompt Partial.
+
 ## Deferred to owner return
 
 | Step | Exact owner action | Trials unlocked |
