@@ -36,7 +36,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import s2_evidence  # noqa: E402
-from console_baud import DEFAULT_BAUD, baud_rate, capture_baud
+from console_baud import HISTORICAL_BAUD, baud_rate, capture_baud
 
 CHUNK = 1 << 16
 WRAP = 1 << 32
@@ -88,7 +88,7 @@ def counters(line):
     return values["n"], values["t"], (values["uartBytes"] + values["queued"]) % WRAP
 
 
-def account(stream, baud=DEFAULT_BAUD, max_report=1000):
+def account(stream, baud=HISTORICAL_BAUD, max_report=1000):
     """Return the accounting summary of one capture as a JSON-ready dict."""
     wire_per_s = baud / 10.0  # 8N1: ten bit times per byte.
     summary = {"baud": baud, "soak_con": 0, "without_counters": 0, "windows": 0, "compared": 0,
@@ -159,6 +159,8 @@ def text(summary):
            % (summary["soak_con"], summary["without_counters"], summary["windows"], summary["compared"],
               summary["balanced"], summary["short"], summary["missing_bytes"], summary["long"],
               summary["extra_bytes"], summary["not_compared"]["boot"], summary["not_compared"]["implausible"])]
+    if "baud_source" in summary:
+        out.insert(0, "UART %d baud (%s)" % (summary["baud"], summary["baud_source"]))
     for w in summary["reported"]:
         out.append("  n %d..%d host offset %d: host %d, S2 %d, difference %+d%s%s"
                    % (w["from_n"], w["to_n"], w["host_offset"], w["host_bytes"], w["s2_bytes"], w["difference"],
@@ -172,7 +174,8 @@ def text(summary):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("capture", help="host rx.bin, or rx.bin.xz")
-    parser.add_argument("--baud", type=baud_rate, help="UART0 rate for an unlabeled capture, 8N1")
+    parser.add_argument("--baud", type=baud_rate, help="UART0 rate for an unlabeled capture, 8N1 "
+                        "(otherwise reported as an assumption of 115200)")
     parser.add_argument("--max-report", type=int, default=1000, help="windows listed at most (default 1000)")
     parser.add_argument("--json", help="also write the summary as JSON to this new file")
     args = parser.parse_args(argv)
@@ -180,7 +183,9 @@ def main(argv=None):
         parser.error("--max-report must not be negative")
     try:
         with open_capture(args.capture) as stream:
-            summary = account(stream, capture_baud(args.capture, args.baud), args.max_report)
+            rate, source = capture_baud(args.capture, args.baud)
+            summary = account(stream, rate, args.max_report)
+            summary["baud_source"] = source
     except (OSError, ValueError, lzma.LZMAError, EOFError) as error:
         print("cannot read %s: %s" % (args.capture, error), file=sys.stderr)
         return 2

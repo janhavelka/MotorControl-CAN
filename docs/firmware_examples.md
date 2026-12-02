@@ -694,4 +694,6 @@ The applications share the fixed-capacity `RuntimeNodeTable` and the `nodes` com
 
 `memory node SLOT` reports compiled channel and table costs and the slot's allocated session, motion, axis and record store. `memory node SLOT blocks` breaks out commissioning, the drive-terminal helper and its separate workspace, compact archive and any separately allocated live export, archive descriptor and board dispatch slot. The generic probe's axis allocation contains its session, motion, record store, commissioning and drive-terminal helpers (`axis_composite=true`). The S2 places those supported helpers separately. The detailed `placed_total` counts these board-specific blocks once. Fixed core arrays, shared route/console storage, unassigned reservations and allocator overhead are outside this total.
 
-The S2 uses UART0 between the MCU and host bridge. Set `MOTORCONTROLCAN_CONSOLE_BAUD` for the firmware and pass the same `--baud` to the host. The S3 uses its USB Serial/JTAG interface. The CAN controller bitrate has its own setting.
+The S2 defaults to 3,000,000 baud on UART0 between the MCU and the ESP-Prog-2. The two-drive fixture also passed at 921600 and 2,000,000 baud. [Rate measurements](bench/20261202-p75-runtime/README.md)
+
+Set `MOTORCONTROLCAN_CONSOLE_BAUD` for the firmware and pass the same `--baud` to the host. The S3 uses its USB Serial/JTAG interface. The CAN controller bitrate has its own setting.

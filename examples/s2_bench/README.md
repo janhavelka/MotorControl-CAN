@@ -774,7 +774,7 @@ The S2 and ESP-Prog-2 exchange UART0 bytes at the rate in
 The ROM flash tool uses its independently measured 115200 baud. S3 uses USB
 Serial/JTAG. ESP-IDF 5.5.5 declares a 5,000,000 bit/s S2 peripheral limit in
 `components/soc/esp32s2/include/soc/soc_caps.h` (`SOC_UART_BITRATE_MAX`).
-The matrix below measures the complete MCU, bridge and PC path.
+The application defaults to **3,000,000 baud**, the highest rate with two identical long dumps and zero loss or rejection counters on this fixture. Tests also passed at 921600 and 2,000,000 baud. [Recorded measurements](../../docs/bench/20261202-p75-runtime/README.md)
 Override the application rate with `--baud` on both the S2 builder
 and runner. Direct IDF builds accept `-DMOTORCONTROLCAN_CONSOLE_BAUD=921600`.
 The 2026-11-17 campaign recorded the earlier 115200-baud firmware. Preserve the

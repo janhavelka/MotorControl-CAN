@@ -1,6 +1,6 @@
 # Prompt execution progress
 
-[Prompt 75](../reports/prompt_75.md) introduces runtime node registration, per-node observation, S2 bench record addressing and UART rate measurement. The report distinguishes software coverage and specimen measurements.
+[Prompt 75](../reports/prompt_75.md) completed runtime node registration, per-node observation and addressed S2 bench records. The S2 monitored node 2 while node 1 moved. Both drives passed the readback regression. The three-rate UART test selected 3,000,000 baud for the application default. [Fixture measurements](../bench/20261202-p75-runtime/README.md)
 
 [Prompt 73](../reports/prompt_73.md) changes service timing and motion evidence. Its report records the
 integration checks and fixture qualification separately.

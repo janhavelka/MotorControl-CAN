@@ -4983,5 +4983,7 @@
   "20261119T1050Z-s2-upload/version_compiler.log": "a9ed2a0c4f6547efe0884b67d87b72a9527a5bba1d6cfae762e527cb9c001b7d",
   "20261119T1050Z-s2-upload/version_esptool.log": "330342cdc9711b0916fba62637245aaead6c0c8eca2be6d867e1e9876bf20e68",
   "20261119T1050Z-s2-upload/version_ninja.log": "ca0bc79c4cde0ad64e1ec9df2882425197b5ba85704a4ac6bd67f8f99936eb25",
-  "20261119T1050Z-s2-upload/version_python.log": "9dcfe8b0cd3c0e7dc319ce79c66bba0bef6c1928973103b72d03f57bf32bb412"
+  "20261119T1050Z-s2-upload/version_python.log": "9dcfe8b0cd3c0e7dc319ce79c66bba0bef6c1928973103b72d03f57bf32bb412",
+  "20261202-p75-runtime/README.md": "cd1cfd9dcc98a13ae6571f786c9ab7ef6f5cf75e7e32ef1cefec404c2183560a",
+  "20261202-p75-runtime/fixture-records.zip": "a3067c0fe5be94e40f07726ac89e62b55bb6194bc53e8ef69f7305a78f4c778a"
 }

@@ -94,7 +94,7 @@ from pathlib import Path
 import sys
 
 import s2_evidence as evidence
-from console_baud import DEFAULT_BAUD, baud_rate, capture_baud
+from console_baud import baud_rate, capture_baud
 
 
 IDENTICAL, DIVERGENT, INPUT_ERROR, INCONCLUSIVE, UNAVAILABLE = 0, 1, 2, 3, 4
@@ -179,7 +179,7 @@ def _sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def read_capture(path, limit, max_lines, role, baud=DEFAULT_BAUD):
+def read_capture(path, limit, max_lines, role, baud):
     """Return (bytes, description). Reads at most limit+1 bytes; never writes."""
     path = Path(path)
     if not path.exists():
@@ -1299,9 +1299,10 @@ def build_report(host, ext, comparison, settings, markers, bounds):
     }
 
 
-def host_only_report(host, message, baud=DEFAULT_BAUD):
+def host_only_report(host, message, baud, source):
     return {"tool": "s2_uart_compare", "schema": SCHEMA, "verdict": "external_unavailable",
             "exit_status": UNAVAILABLE, "error": message, "requirements": REQUIREMENTS % baud, "baud": baud,
+            "baud_source": source,
             "inputs": {"host": dict(host.info, times=host.times.describe() if host.times else None)},
             "parser": {"host": host.summary()}}
 
@@ -1309,6 +1310,7 @@ def host_only_report(host, message, baud=DEFAULT_BAUD):
 def render(report):
     """Plain text summary of a report; deterministic."""
     out = ["s2_uart_compare: %s (exit %d)" % (report["verdict"].upper(), report["exit_status"])]
+    out.append("UART %d baud (%s)" % (report["baud"], report["baud_source"]))
     for role in ("host", "external"):
         if role not in report["inputs"]:
             continue
@@ -1444,10 +1446,11 @@ def _bounds(text):
 
 
 def parser():
-    result = argparse.ArgumentParser(description=__doc__.replace("The capture's baud", "%d baud by default" % DEFAULT_BAUD), formatter_class=argparse.RawDescriptionHelpFormatter)
+    result = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     result.add_argument("--format", required=True, choices=FORMATS,
                         help="Capture format of both byte files; only raw decoded bytes are supported")
-    result.add_argument("--baud", type=baud_rate, help="UART rate for an unlabeled capture, 8N1")
+    result.add_argument("--baud", type=baud_rate, help="UART rate for an unlabeled capture, 8N1 "
+                        "(otherwise reported as an assumption of 115200)")
     result.add_argument("--host", required=True, type=Path, help="Host capture, e.g. trial-01/rx.bin or rx.bin.xz")
     result.add_argument("--external", required=True, type=Path, help="Independent capture of GPIO43")
     result.add_argument("--host-times", type=Path, help="Host chunk times CSV (rx.times.csv shape)")
@@ -1478,7 +1481,7 @@ def main(argv=None):
     args_parser = parser()
     args = args_parser.parse_args(argv)
     try:
-        baud = capture_baud(args.host, args.baud)
+        baud, source = capture_baud(args.host, args.baud)
     except (ValueError, OSError) as error:
         args_parser.error(str(error))
     if not 1 <= args.max_bytes <= HARD_MAX_BYTES:
@@ -1500,7 +1503,7 @@ def main(argv=None):
             args_parser.error("--json must not name an input")
     host = None
     try:
-        data, info = read_capture(args.host, args.max_bytes, args.max_lines, "host")
+        data, info = read_capture(args.host, args.max_bytes, args.max_lines, "host", baud)
         times = read_times(args.host_times, args.time_column, len(data), "host") if args.host_times else None
         host = Side("host", data, info, times)
         data, info = read_capture(args.external, args.max_bytes, args.max_lines, "external", baud)
@@ -1510,15 +1513,16 @@ def main(argv=None):
     except Unavailable as error:
         # Only the external side raises this, so the host is loaded and still worth summarizing.
         print("s2_uart_compare: %s" % error, file=sys.stderr)
-        _emit(host_only_report(host, str(error), baud), args.json)
+        _emit(host_only_report(host, str(error), baud, source), args.json)
         return error.status
     except InputError as error:
         print("s2_uart_compare: %s" % error, file=sys.stderr)
         return error.status
     comparison = Comparison(host, ext, args.window_bytes, args.diff_budget).run()
     status, report = build_report(host, ext, comparison, {
-        "format": args.format, "baud": baud, "max_bytes": args.max_bytes, "max_lines": args.max_lines,
+        "format": args.format, "max_bytes": args.max_bytes, "max_lines": args.max_lines,
         "diff_budget": args.diff_budget}, args.marker, args.offset_bounds)
+    report.update(baud=baud, baud_source=source)
     _emit(report, args.json)
     return status
 

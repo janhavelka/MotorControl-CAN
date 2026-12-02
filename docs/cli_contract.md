@@ -1031,3 +1031,5 @@ independent of repeated startup checks and do not restore motion qualification.
 | `memory node SLOT`, `memory node SLOT blocks` | Compiled and placed per-node bytes, then additional blocks and a placed total that counts composite members once. |
 
 Input consumes at most one command per service poll. Deferred S2 route dumps are paged by complete rows through the bounded output path. Stops and retained command replies take precedence at row boundaries. Link backpressure can delay physical delivery of any reply. The runtime keeps admission and terminal identity across that delay. A diagnostic or an unadmitted refusal may be discarded whole, with a counter.
+
+On the S2, UART0 defaults to 3,000,000 baud for the application console. The host runner's `--baud` must match the image. S3 uses USB Serial/JTAG. [Measured S2 UART rates](bench/20261202-p75-runtime/README.md)

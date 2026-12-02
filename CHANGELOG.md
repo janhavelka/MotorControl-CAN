@@ -5,7 +5,7 @@
 ### Runtime node table and bench console
 
 - Added local inventory edits, persisted per-node roles and expected identities, and passive heartbeat, EMCY and qualified TPDO monitoring.
-- Added addressed S2 record dump/release, a shared configurable application UART baud and per-node memory reporting.
+- Added addressed S2 record dump/release, per-node memory reporting and a configurable S2 UART0 rate. The new application default is 3,000,000 baud. Pass `--baud 115200` for older images configured at that rate.
 
 ### Application I/O and external watchdog
 

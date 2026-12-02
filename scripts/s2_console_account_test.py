@@ -244,10 +244,23 @@ class CommandTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = pathlib.Path(directory) / "rx.bin"
             path.with_name("request.json").write_text('{"baud":921600}', encoding="utf-8")
-            self.assertEqual(account.capture_baud(path, None), 921600)
-            self.assertEqual(account.capture_baud(path, 921600), 921600)
+            self.assertEqual(account.capture_baud(path, None), (921600, "request.json"))
+            self.assertEqual(account.capture_baud(path, 921600), (921600, "request.json"))
             with self.assertRaisesRegex(ValueError, "differs"):
                 account.capture_baud(path, 2000000)
+            path.with_name("request.json").write_text("{}", encoding="utf-8")
+            self.assertEqual(account.capture_baud(path, None), (115200, "assumed for unlabeled capture"))
+            self.assertEqual(account.capture_baud(path, 2000000), (2000000, "--baud"))
+            path.with_name("request.json").write_text('{"baud":null}', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "invalid baud"):
+                account.capture_baud(path, None)
+
+    def test_identified_historical_capture_uses_its_fixed_rate(self):
+        bench = pathlib.Path(__file__).resolve().parents[1] / "docs/bench"
+        capture = bench / "20261115-p48/07-D-host-pause/rx.bin"
+        self.assertEqual(account.capture_baud(capture, None), (115200, "historical capture procedure"))
+        with self.assertRaisesRegex(ValueError, "differs"):
+            account.capture_baud(capture, 921600)
 
     def test_xz_input_json_output_and_exit_status(self):
         stream = burst()
@@ -256,7 +269,9 @@ class CommandTest(unittest.TestCase):
             path.write_bytes(lzma.compress(bytes(stream.data)))
             out = pathlib.Path(directory) / "summary.json"
             self.assertEqual(account.main([str(path), "--json", str(out)]), 0)
-            self.assertEqual(json.loads(out.read_text(encoding="utf-8"))["balanced"], 5)
+            summary = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual((summary["balanced"], summary["baud"], summary["baud_source"]),
+                             (5, 115200, "assumed for unlabeled capture"))
             with self.assertRaises(FileExistsError):
                 account.main([str(path), "--json", str(out)])  # Never overwrites.
             damaged = pathlib.Path(directory) / "damaged.bin"

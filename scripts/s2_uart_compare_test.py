@@ -162,6 +162,8 @@ class SyntheticEdits(Runner):
         status, report, text, _ = self.run_tool(data, data)
         self.assertEqual(status, compare.IDENTICAL)
         self.assertEqual(report["verdict"], "identical")
+        self.assertEqual((report["baud"], report["baud_source"]), (115200, "assumed for unlabeled capture"))
+        self.assertIn("UART 115200 baud (assumed for unlabeled capture)", text)
         self.assertEqual(report["findings"], [])
         self.assertIsNone(report["first_divergence"])
         self.assertEqual(report["coverage"]["host_identical"], len(data))
@@ -582,7 +584,8 @@ class Inputs(Runner):
         self.assertEqual(status, compare.UNAVAILABLE)
         self.assertEqual(report["verdict"], "external_unavailable")
         self.assertIn("does not exist", report["error"])
-        for needed in ("GPIO43", "GND", "%d 8N1" % compare.DEFAULT_BAUD, "--format raw"):
+        self.assertEqual((report["baud"], report["baud_source"]), (115200, "assumed for unlabeled capture"))
+        for needed in ("GPIO43", "GND", "115200 8N1", "--format raw"):
             self.assertIn(needed, text)
         self.assertEqual(report["parser"]["host"]["parsed"], len(stream_lines()))
         status, report, text, _ = self.run_tool(data, b"")
@@ -637,11 +640,21 @@ class Inputs(Runner):
                           "--json", str(self.root / "first.json")])
         self.assertEqual((self.root / "first.json").read_bytes(), reports[0])
 
+    def test_labeled_and_explicit_capture_rate_reach_the_report(self):
+        data = stream()
+        host = self.write("rx.bin", data)
+        self.write("request.json", '{"baud":3000000}')
+        for extra, expected in ((["--host", str(host)], (3000000, "request.json")),
+                                (["--baud", "2000000"], (2000000, "--baud"))):
+            status, report, _, _ = self.run_tool(data, data, *extra)
+            self.assertEqual(status, compare.IDENTICAL)
+            self.assertEqual((report["baud"], report["baud_source"]), expected)
+
     def test_command_line_help_documents_connection_and_format(self):
         result = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True,
                                 timeout=60, check=False)
         self.assertEqual(result.returncode, 0)
-        for needed in ("GPIO43", "GND", "%d baud by default, 8 data bits, no parity, 1 stop bit" % compare.DEFAULT_BAUD, "--format",
+        for needed in ("GPIO43", "GND", "The capture's baud, 8 data bits, no parity, 1 stop bit", "--format",
                        "offset, bytes", "monotonic_s", "Exit status"):
             self.assertIn(needed, result.stdout)
 
