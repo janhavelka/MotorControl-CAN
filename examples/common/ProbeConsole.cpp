@@ -5,6 +5,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 
 namespace MotorControlCANExample {
 namespace M = MotorControlCAN;
@@ -423,12 +424,13 @@ void increment(uint32_t& value) {
     if (value != UINT32_MAX)
         ++value;
 }
-bool unsignedDecimal(const char* text, uint32_t& output) {
+template <typename UInt> bool unsignedDecimal(const char* text, UInt& output) {
     if (!*text)
         return false;
-    uint32_t candidate = 0;
+    UInt candidate = 0;
     for (; *text; ++text) {
-        if (*text < '0' || *text > '9' || candidate > (UINT32_MAX - unsigned(*text - '0')) / 10)
+        if (*text < '0' || *text > '9' ||
+            candidate > (std::numeric_limits<UInt>::max() - unsigned(*text - '0')) / 10)
             return false;
         candidate = candidate * 10 + unsigned(*text - '0');
     }
@@ -1677,7 +1679,7 @@ void ProbeConsole::dispatchTiming(const ConsoleLine& line, uint64_t now) noexcep
     }
     if (equal(command, "timing") && line.count != 1) {
         const char* field = line.token(1);
-        uint32_t value = 0;
+        uint64_t value = 0;
         const bool off = equal(line.token(2), "off");
         if (line.count != 3 || (!off && !unsignedDecimal(line.token(2), value))) {
             error(line.id, line.json, command, "invalid_timing_value");
@@ -1689,8 +1691,10 @@ void ProbeConsole::dispatchTiming(const ConsoleLine& line, uint64_t now) noexcep
         else if (equal(field, "stop-age")) policy.stopAgeUs = value;
         else if (equal(field, "arming-age")) policy.armingAgeUs = value;
         else if (equal(field, "pdo-age")) policy.pdoAgeUs = value;
-        else if (equal(field, "response") && value) policy.responseTimeoutUs = value;
-        else if (equal(field, "factor") && value) policy.estimateFactorPercent = value;
+        else if (equal(field, "response") && value && value <= UINT32_MAX)
+            policy.responseTimeoutUs = static_cast<uint32_t>(value);
+        else if (equal(field, "factor") && value && value <= UINT32_MAX)
+            policy.estimateFactorPercent = static_cast<uint32_t>(value);
         else if (equal(field, "margin") && !off) policy.estimateMarginUs = value;
         else {
             error(line.id, line.json, command, "invalid_timing_setting_or_value");

@@ -593,7 +593,9 @@ Finite velocity keeps its duration plus ten seconds for preparation and settleme
 `timing` or `health timing` reports the selected node's host policy. Set one
 field per line, for example `timing response 20000`, `timing velocity-age 300000`,
 `timing arming-age off`, `timing factor 150`, or `timing margin 5000000`.
-All durations here are microseconds. The estimate factor is an integer percent.
+All durations here are microseconds. The response timeout and the integer
+percentage factor each accept 1 through 4,294,967,295. Age caps and the
+estimate margin accept the full unsigned 64-bit range.
 Age settings are `move-age`, `velocity-age`, `home-age`, `stop-age`, `arming-age`
 and `pdo-age`. Zero or `off` disables the individual age check. Route, epoch,
 capture ordering and stop predecessor checks still apply. A reply is local to

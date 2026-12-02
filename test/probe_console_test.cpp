@@ -956,6 +956,15 @@ void selfRepairSettings() {
     contains(rig.command("@107 timing factor 150"), "\"factor_percent\":150");
     contains(rig.command("@108 timing margin 0"), "\"margin_us\":\"0\"");
     contains(rig.command("@109 timing"), "\"response_us\":20000");
+    // At the longest per-service timeout the minimum positive stop guard exceeds 32 bits.
+    contains(rig.command("@110 timing response 4294967295"), "\"response_us\":4294967295");
+    contains(rig.command("@111 timing stop-age 42949672949"), "requires at least 42949672950");
+    contains(rig.command("@112 timing stop-age 42949672950"), "\"stop_age_us\":\"42949672950\"");
+    contains(rig.command("@113 timing margin 18446744073709551615"), "\"margin_us\":\"18446744073709551615\"");
+    contains(rig.command("@114 timing margin 18446744073709551616"), "\"ok\":false");
+    contains(rig.command("@115 timing response 4294967296"), "\"ok\":false");
+    contains(rig.command("@116 timing factor 4294967296"), "\"ok\":false");
+    contains(rig.command("@117 health timing"), "\"response_us\":4294967295");
     std::string out = rig.command("@2 reuse");
     reply(out, true);
     contains(out, "\"reuse_policy\":\"ACCEPTED_RISK_WITH_MARKER\",\"markers\":[\"1000:00\",\"1018:01\","
