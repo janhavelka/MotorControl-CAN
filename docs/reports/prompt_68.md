@@ -163,3 +163,18 @@ Stack checks using the S2 and S3 ESP-IDF compiler commands passed at both optimi
 levels, with a maximum known chain of 7232 bytes against the 8192-byte limit and no waivers.
 The ten offline bench CLI tests exceeded CTest's 30-second limit during concurrent builds.
 They passed directly, then passed under the same CTest limit in 24.25 s.
+
+### Integrated verification
+
+Three parallel reviewers examined timing, state evidence, and the job and queue
+implementation. Their findings were checked against the source and diffs. On the
+integrated firmware revision `868a5c47`, all five CI jobs passed, covering Windows GCC,
+Linux GCC and Clang with ASan and UBSan, Arduino, and ESP-IDF with S2 and S3 stack
+checks. [CI results](https://github.com/janhavelka/MotorControl-CAN/actions/runs/46902844098)
+
+All 194 registered native tests passed locally across the full run and two reruns.
+The repository test timed out on its first run and passed in 30.68 s on rerun. The
+documentation test picked up Doxygen 1.15.0 on PATH and passed with the pinned 1.13.2.
+Package consumers, strict Doxygen extraction, and the pinned Arduino compile and
+source-parity check passed. An earlier local full verifier hit its 600 s build limit.
+The integrated GCC Release build and its tests were verified directly.

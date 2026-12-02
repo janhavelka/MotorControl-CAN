@@ -108,3 +108,6 @@ Changing the binding timeout after velocity arming now updates the automatic eig
 stop reserve at admission. The fake bench exercised a 110,000 µs timeout and retained a
 1,760,000 µs reserve. Typed commands and jobs retain named guard refusals and their effective
 caps. Replacement refusals report the original operation's cap.
+
+The [integrated verification](prompt_68.md#integrated-verification) covers both audits.
+HM5 still requires the attended velocity-mode change recorded in the promptset.
