@@ -418,7 +418,7 @@ the route's. The
 line is drained whole each turn, because it can be longer than the platform's 64-byte input ring,
 and it ends in `,K` and the CRC-32 of every byte before it, which the firmware checks before parsing
 (`TRIAL_REFUSED reason=crc`). `BenchRoute` and one `AxisSession` per node are allocated from internal
-heap on first use and never freed; `PONG` reports `routes=18` (this line protocol), `trial` and
+heap on first use and never freed; `PONG` reports `routes=19` (this line protocol), `trial` and
 `motion`. While a velocity runs the firmware refuses `A`: its own stop at the due time is its only
 software bound, and the attendant's cutoff is the immediate control. A run that ends needing a stop
 with none of its own sent, as when word 15's reply is lost, gets one fallback QUICK_STOP (best-effort
@@ -451,6 +451,8 @@ its timestamp. Keep the console's per-axis wiring declarations explicit.
 `input-trial` takes `--input-baseline` pointing to an earlier complete
 `limits-snapshot` capture for this node and image, `--input`, `--input-edit
 function|polarity` and `--value`, plus the usual settings campaign options.
+Use this route for all DI edits under an unattended waiver. The legacy
+`io-di3` route requires an attendant and performs a single edit.
 It reads the configuration again and requires the same nine words and a
 released standstill. It sends at most one typed edit and one typed restore,
 each with a full matched readback. The three observation cycles start at
@@ -459,17 +461,44 @@ each with a full matched readback. The three observation cycles start at
 The 32-frame post-terminal diagnostic tail covers the two 1 Hz producer
 heartbeats observed during the roughly ten-second edit record dump. If the
 tail fills, the runner retains the incomplete capture and exits with failure.
+An EMCY from the edited node in the tail also ends the unattended series.
 An uncertain or unverified change blocks further bench work and retains the
-original capture for review. A read-only snapshot and an explicit stop on
-the same node remain available under their ordinary prerequisites. No
+original capture for review. A read-only snapshot on the affected node and
+an explicit stop on either node remain available under their ordinary prerequisites. No
 mutation is retried.
 
-Prompt 77's B4 physical host-limit campaign remains deferred. There is no
-dedicated S2 route for the four admission cases and crossing stop. It needs
-current fixture identity, released/still state and matching B1 images first,
-plus a current written waiver explicitly covering motion for an unattended
-run. The defined scope is at most 60 rpm and a few seconds with the route's
-own stop, final stopped observations and a fresh B1 equality comparison.
+Protocol 19 adds a B4 case and inclusive command-step window to the existing
+`move` and `velocity` commands. Take a `limits-snapshot` of each released,
+stationary node first. Supply the selected node's capture as `--b4-baseline`,
+the owner's `--unattended-waiver` text and `--waiver-covers-motion`. Keep the
+ordinary route's explicit identity, timing, evidence, stop and campaign options.
+
+| Route | `--travel-case` | `--travel-window MIN MAX` and observation |
+| --- | --- | --- |
+| move | inside | Start and endpoint inside, with observed endpoint and owned stop |
+| move | outside | Start inside and endpoint outside. The typed preparation must refuse before any motion download |
+| move | inward | Start outside and endpoint inside, with observed endpoint and owned stop |
+| velocity | outward-velocity | Positive velocity from the upper boundary or beyond must refuse before any motion download |
+| velocity | crossing | Start inside. A later 6064 beyond MAX must end the run through its own checked stop |
+
+The firmware acquires the identity, DI configuration, soft-limit registers,
+2201 and two stationary state reads. It bounds every requested move and the
+distance to the crossing by one quarter motor turn. Each motion phase and its
+stop have at most 3000 ms. Velocity also limits rpm times the complete deadline
+to one quarter turn at the requested rate. The speed cap is 60 rpm.
+Actual stopping distance remains a fixture measurement.
+
+The stock board refuses all five cases before any CAN request. A future
+qualified fixture can attach an immutable `TravelQualification` with its exact
+binding, firmware, boot, 2201, command steps per turn, validity interval and
+measured service budgets. The calibration must demonstrate the sign, origin
+and scale relating raw 6064 to the absolute command coordinate across enable.
+The physical bench still lacks that record. No runner argument supplies it.
+
+After the final stopped observations, run `limits-snapshot --b4-baseline
+ORIGINAL_NODE_CAPTURE` separately on both nodes. The runner compares all 38
+raw values, widths and addresses and checks released standstill. A difference
+fails verification and retains the captures without issuing a corrective write.
 
 The shared console's arming lines `TY`, `TB` and `TX` are routes of the same object, with no write; they
 are described with the console below.

@@ -189,10 +189,11 @@ result through `getDriver`, not `state`.
 
 Motion preparation uses `getSoftLimitState` with a current `SOFT_LIMITS` read
 and a current monitor acquisition. Selector 0 establishes `KNOWN_DISABLED`
-when no drive soft-limit bits are set. Selector 1 is `UNKNOWN` unless a
-qualified, idle and stationary ACTUAL home reference predates the application's
-acknowledged selector write. Its confirmed readback and the same-axis host
-window must agree with the current `607D` values. On each start the separate
+when no drive soft-limit bits are set. Selector 1 is `UNKNOWN` by default.
+`BOUND` requires a qualified, idle and stationary ACTUAL home reference
+observed by the time the application started its acknowledged selector write.
+The write's confirmed readback and the same-axis host window must agree with
+the current `607D` values. On each start the separate
 `SOFT_LIMITS` and monitor reads must still meet the age limit. The earlier
 write and its matched readback establish who armed the selector in that
 configuration epoch. The `607D` coordinate domain (Q05) and qualified home

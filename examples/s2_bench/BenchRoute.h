@@ -462,6 +462,8 @@ enum class RouteKind : uint8_t {
 /** One parsed host request. Fields a route does not use are zero. Ranges are host campaign
  * policy and the documentary native ranges, never a drive timing or safety claim. */
 struct RoutePlan {
+    uint8_t travelCase = 0; ///< B4 only: inside, outside, inward, outward velocity refusal or velocity crossing (1..5).
+    int32_t travelMin = 0, travelMax = 0; ///< Inclusive host command coordinates for this trial.
     uint8_t guardExperiments = 0; ///< Attended only. Bit 0 permits an over-limit V range probe, bit 1 permits guard release word zero.
     bool allowChanges = false; ///< Explicit TY/TB attended change experiment; omitted means closed.
 
@@ -802,6 +804,8 @@ constexpr uint32_t ROUTE_GRANT_BASE = 100000;
  * add to that block. Written only while such a route runs; its contents are history afterwards.
  */
 struct RouteWork {
+    MotorControlCAN::AxisConfig travelAxis; ///< B4 axis and witness remain stationary until its terminal.
+    MotorControlCAN::AxisReference travelWitness;
     /** The fresh group read the candidate is built and checked against: SOFT_LIMITS, IO_INPUT_CONFIGURATION
      * DRIVER (SUBDIVISION) or CONTROL (LOOP). HOME: its IO_INPUT_CONFIGURATION read, requestHome's input
      * mapping. */
@@ -902,6 +906,7 @@ struct RouteSnapshot {
 /** Owned record of one route; only count prefixes are valid. Terminal fields never change after
  * the terminal; tail copies continue until release. */
 struct RouteRecord {
+    uint32_t travelRecord = 0; ///< B4 qualification used at preparation; zero if refused before qualification.
     RoutePlan plan;                            ///< Copied host request.
     RouteFailure failure = RouteFailure::NONE; ///< First terminal cause.
     const char* why = "none";                  ///< Static token naming the condition.
@@ -1176,6 +1181,17 @@ struct RouteArming {
  */
 bool formatSessionsLine(const BenchRoute* route, const char* refusal, uint8_t closed, char* output,
                         size_t size) noexcept;
+/** Board-supplied B4 qualification. The reviewed record must demonstrate that raw 6064 is
+ * the absolute command coordinate, including sign, zero and enable-time counter changes,
+ * for this binding, firmware, subdivision and boot. It also supplies measured service budgets. */
+struct TravelQualification {
+    MotorControlCAN::LICHUAN_C::ReadTarget target;
+    MotorControlCAN::LICHUAN_C::IdentityValues firmware;
+    MotorControlCAN::UnitScale commandStepsPerTurn;
+    uint32_t record = 0, subdivision = 0;
+    uint64_t qualifiedUs = 0, expiresUs = 0;
+    uint32_t queueUs = 0, responseUs = 0;
+};
 /** One attended route at a time over borrowed sessions. Large and stationary; allocates nothing.
  * The caller places it, attaches one session per node before that node's first route, services the
  * firmware and then this object each turn, and prints records with formatLine.
@@ -1286,6 +1302,11 @@ class BenchRoute {
     uint8_t motionAdmissions() const noexcept { return motionTotal_; }
     /** @return Nonzero node whose input trial needs review before further bench work. */
     uint8_t inputReviewNode() const noexcept { return inputRecoveryNode_; }
+    /** While a DI edit needs review, allow explicit stops and a read-only snapshot of that node. */
+    bool inputReviewAllows(const RoutePlan& plan) const noexcept {
+        return !inputRecoveryNode_ || plan.kind == RouteKind::STOP ||
+               (plan.kind == RouteKind::LIMITS_SNAPSHOT && plan.node == inputRecoveryNode_);
+    }
     /** Retain compact observed input mapping and drive limits at their original epoch and time.
      * @param node Fixture node 1 or 2.
      * @param assignment Checked input configuration projection.
@@ -1300,6 +1321,15 @@ class BenchRoute {
      * @return True when a snapshot is held. Callers still check target and freshness. */
     bool copyLimits(unsigned node, MotorControlCAN::LICHUAN_C::StopInputAssignment& assignment,
                     MotorControlCAN::LICHUAN_C::SoftLimitObservation& soft) const noexcept;
+    /** Supply a reviewed fixture record in stationary board storage. The current stock fixture
+     * has no record. There is no serial setter.
+     * @param record Borrowed until removed, null removes it. @return False while a record is held. */
+    bool setTravelQualification(const TravelQualification* record) noexcept {
+        if (occupied_)
+            return false;
+        travel_ = record;
+        return true;
+    }
     /** Set the optional per-boot caps (RouteCaps; all off by default). Counts made so far stay and are judged
      * against the new caps from the next admission on. @param caps Copied. */
     void setCaps(const RouteCaps& caps) noexcept { caps_ = caps; }
@@ -1414,6 +1444,8 @@ class BenchRoute {
     MotorControlCAN::LICHUAN_C::IdentityObservation identity_;
     MotorControlCAN::AxisConfig moveAxes_[BENCH_NODES];
     MotorControlCAN::AxisReference moveReferences_[BENCH_NODES];
+    const TravelQualification* travel_ = nullptr;
+    bool prepareTravel(const MotorControlCAN::LICHUAN_C::ReadTarget& target, uint64_t nowUs) noexcept;
     // requestMove's other inputs, borrowed for that call only; kept here, off the owner task's stack.
     MotorControlCAN::LICHUAN_C::MoveEvidence moveEvidence_;
     MotorControlCAN::MoveRequest moveRequest_;

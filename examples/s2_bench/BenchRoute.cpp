@@ -529,6 +529,9 @@ constexpr Field CONTROLWORD_FIELDS[] = {ROUTE_FIELD(node, NODE),
                                         ROUTE_FIELD(controlword, CONTROLWORD_WORD),
                                         ROUTE_FIELD(cycles, CONTROLWORD_CYCLES),
                                         ROUTE_FIELD(intervalMs, CONTROLWORD_INTERVAL)};
+constexpr Range TRAVEL_CASE = {1, 5};
+constexpr Field TRAVEL_FIELDS[] = {ROUTE_FIELD(travelCase, TRAVEL_CASE), ROUTE_FIELD(travelMin, SIGNED32),
+                                   ROUTE_FIELD(travelMax, SIGNED32)};
 #undef ROUTE_FIELD
 struct Grammar {
     char letter;
@@ -739,7 +742,7 @@ unsigned terminalBound(const RoutePlan& p) {
         // cycles (one begins at most every interval, plus one cut short at the deadline) and its rearm.
         // An observer node adds its check read and one image cycle at most every interval while the
         // move or its planned stop runs, plus one cut short at the end.
-        return 2 + 9 + 9 + (p.relativeBase ? 9 : 0) + 4 + 1 + 7 * (2 + p.deadlineMs / p.intervalMs) + 1 +
+        return 2 + 9 + 9 + (p.travelCase ? 31 : p.relativeBase ? 9 : 0) + 4 + 1 + 7 * (2 + p.deadlineMs / p.intervalMs) + 1 +
                (p.stopKind ? stopTerminals(p.stopDeadlineMs, p.stopIntervalMs) : 0) +
                (p.observer ? 9 + 7 * (2 + (p.deadlineMs + uint32_t(stopSpanUs(p) / 1000)) / p.intervalMs) : 0);
     case RouteKind::COUNTER_ZERO:
@@ -767,7 +770,8 @@ unsigned terminalBound(const RoutePlan& p) {
         // Up to five unsent stop attempts instead have no stop cycles: admitting the first drops
         // 000F evidence, and one unused seven-field cycle covers the two extra attempts. The drive
         // already reads mode 3, so no mode write or mode cycle. Runtime maxPolls is unchanged.
-        return (p.kind == RouteKind::VELOCITY_CHANGE ? 8u : 0u) + 2 + 9 + 9 + 3 + 3 + 7 * 3 + 7 * ROUTE_VELOCITY_WINDOW_CYCLES +
+        return (p.kind == RouteKind::VELOCITY_CHANGE ? 8u : 0u) + (p.travelCase ? 22u : 0u) +
+               2 + 9 + 9 + 3 + 3 + 7 * 3 + 7 * ROUTE_VELOCITY_WINDOW_CYCLES +
                7 * ((p.deadlineMs + p.intervalMs - 1) / p.intervalMs) + 3;
     case RouteKind::HOME:
         // Identity, IO_INPUT_CONFIGURATION (2400:00..08), the full read and DRIVER (2200, 2201). No write.
@@ -896,14 +900,23 @@ bool parseRouteCommand(const char* text, size_t size, RoutePlan& output) noexcep
         commas += *q == ',';
     const bool restore = plan.kind == RouteKind::RESTORE;
     const bool guard = plan.kind == RouteKind::ENABLE || plan.kind == RouteKind::VELOCITY;
-    const bool extra = (arm || position || restore || guard) && commas == grammar->count;
+    const bool travel = (plan.kind == RouteKind::MOVE || plan.kind == RouteKind::VELOCITY) &&
+                        commas == unsigned(grammar->count) + 2;
+    const bool extra = travel || ((arm || position || restore || guard) && commas == grammar->count);
     for (unsigned i = 0; i < grammar->count; ++i) {
         int64_t value = 0;
         if (!field(p, end, grammar->fields[i], i + 1 == grammar->count && !extra, value))
             return false;
         store(plan, grammar->fields[i], value);
     }
-    if (extra && position) {
+    if (travel) {
+        for (unsigned i = 0; i < 3; ++i) {
+            int64_t value = 0;
+            if (!field(p, end, TRAVEL_FIELDS[i], i == 2, value))
+                return false;
+            store(plan, TRAVEL_FIELDS[i], value);
+        }
+    } else if (extra && position) {
         int64_t value = 0;
         const Field trigger = {uint16_t(offsetof(RoutePlan, triggerResponseUs)),
                                uint8_t(sizeof(plan.triggerResponseUs)), ROUTE_TRIGGER_RESPONSE_MINIMUM_US,
@@ -943,6 +956,22 @@ bool routePlanValid(const RoutePlan& p) noexcept {
             grammar = &g;
     if (!grammar)
         return false;
+    if (p.travelCase) {
+        const bool move = p.kind == RouteKind::MOVE;
+        if ((!move && p.kind != RouteKind::VELOCITY) || p.travelCase > 5 || move != (p.travelCase <= 3) ||
+            p.travelMin > p.travelMax || !p.stopKind || p.rpm > 60 || p.guardExperiments || p.rangeProbe ||
+            p.reverse || p.relativeBase || p.observer ||
+            (move ? p.deadlineMs > 3000 || p.stopDeadlineMs > 3000 || p.bestEffortMs > 3000
+                  : p.durationMs > 3000 || p.deadlineMs - p.durationMs > 3000 ||
+                    uint64_t(p.rpm) * p.deadlineMs > 15000))
+            return false;
+        if (move) {
+            const bool inside = p.target >= p.travelMin && p.target <= p.travelMax;
+            const bool startInside = p.startPosition >= p.travelMin && p.startPosition <= p.travelMax;
+            if (inside != (p.travelCase != 2) || startInside != (p.travelCase != 3) || p.target == p.startPosition)
+                return false;
+        }
+    }
     for (unsigned i = 0; i < grammar->count; ++i) {
         const Field& f = grammar->fields[i];
         const int64_t value = load(p, f);
@@ -1105,6 +1134,9 @@ bool BenchRoute::preflight(SequenceId sequence, const C::SdoTransfer& transfer,
               transfer.operation == session->stopAction(L::StopKind::QUICK_STOP).operation));
         if (!routeWork && !actionWork)
             return false;
+        if (active() && (record_->plan.travelCase == 2 || record_->plan.travelCase == 4) &&
+            (session->moveActive() || session->velocityActive()) && !session->stopActive())
+            return false; // Negative B4 cases must never hand a motion download to the controller.
         if (!session->preflight(sequence, transfer, now, unhandledFault(slot)))
             return false;
         if (routeWork && !checkPositionPulse(now))
@@ -1388,8 +1420,7 @@ void BenchRoute::fixtureLimitOptions(const L::ReadTarget& target, const L::ReadC
 const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
     if (occupied_)
         return "busy";
-    if (inputRecoveryNode_ && (plan.node != inputRecoveryNode_ ||
-        (plan.kind != RouteKind::LIMITS_SNAPSHOT && plan.kind != RouteKind::STOP)))
+    if (!inputReviewAllows(plan))
         return "input-review";
     if (!record_)
         return "memory";
@@ -1437,7 +1468,7 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
         return "budget";
     // HOME keeps its input mapping, state read and request in RouteWork, as a settings route keeps its
     // prior; VELOCITY keeps its request there, off BenchRoute's own block. VELOCITY_TARGET needs none.
-    if ((isSettings(plan.kind) || plan.kind == RouteKind::HOME || plan.kind == RouteKind::LIMITS_SNAPSHOT ||
+    if ((isSettings(plan.kind) || plan.travelCase || plan.kind == RouteKind::HOME || plan.kind == RouteKind::LIMITS_SNAPSHOT ||
          isVelocity(plan.kind)) && !work_)
         return "memory";
     // SAVE holds its reservation and binding in RouteWork, its reads and context in SaveWork.
@@ -1462,6 +1493,11 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
     L::ReadTarget target;
     target.channel = *channel;
     target.nodeGeneration = node->route.generation;
+    if (plan.travelCase && (!travel_ || !travel_->record ||
+        !M::sameBinding(travel_->target.channel.binding, target.channel.binding) ||
+        travel_->target.nodeGeneration != target.nodeGeneration || travel_->qualifiedUs > now ||
+        travel_->expiresUs <= now))
+        return "travel-qualification";
     // The user confirmed both drives read CL86-C on their labels (docs/hardware_bench.md).
     if (!session->isOpen() && !firmware_.app().openAxis(*session, target, L::SettingsModel::CL86_C, now))
         return "session";
@@ -1609,6 +1645,7 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
     r.velocityChangeAttempted = r.velocityChangeAccepted = false;
     r.changeTriggerPossible = r.changeStarted = false;
     r.changeWrites = 0;
+    r.travelRecord = 0;
     r.enableRequested = r.stopRequested = false;
     r.stopRequestKind = r.stopPathRequested = 0;
     r.actionRequestedUs = 0;
@@ -1808,6 +1845,13 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
                                      {STEP_MODE_SELECT, 0}};
     // The identity and full read requestVelocity judges, the route's own check, then the request.
     static const Step velocity[] = {{STEP_IDENTITY, 0}, driver, {STEP_STATE, FULL}, {STEP_CHECK_VELOCITY, 0}, {STEP_VELOCITY, 0}};
+    static const Step inputs = {STEP_PRIOR, uint8_t(L::DriverGroup::IO_INPUT_CONFIGURATION)};
+    static const Step soft = {STEP_GROUP, uint8_t(L::DriverGroup::SOFT_LIMITS)};
+    static const Step travelMove[] = {{STEP_IDENTITY, 0}, inputs, soft, driver, {STEP_STATE, FULL},
+                                      {STEP_SECOND, FULL}, {STEP_CHECK_MOVE, 0}, {STEP_MOVE, 0},
+                                      {STEP_STATE, FULL}, {STEP_STOP, 0}};
+    static const Step travelVelocity[] = {{STEP_IDENTITY, 0}, inputs, soft, driver, {STEP_STATE, FULL},
+                                          {STEP_SECOND, FULL}, {STEP_CHECK_VELOCITY, 0}, {STEP_VELOCITY, 0}};
     // What requestHome consumes: identity, input mapping, a full read with 2101, then 2200. The DRIVER group
     // is read last because its context is the one context_ still holds at the request.
     static const Step home[] = {{STEP_IDENTITY, 0},
@@ -1908,7 +1952,8 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
     static_assert(sizeof tables / sizeof tables[0] == unsigned(RouteKind::INPUT_TRIAL) + 1,
                   "one table per route");
     const Step* const moves[] = {move, moveRelative, moveObserved, moveRelativeObserved};
-    steps_ = plan.kind == RouteKind::MOVE       ? moves[(plan.relativeBase ? 1 : 0) + (plan.observer ? 2 : 0)]
+    steps_ = plan.travelCase ? (plan.kind == RouteKind::MOVE ? travelMove : travelVelocity)
+             : plan.kind == RouteKind::MOVE       ? moves[(plan.relativeBase ? 1 : 0) + (plan.observer ? 2 : 0)]
              : plan.kind == RouteKind::ARM_MOVE && plan.relativeBase ? armMoveRelative
                                                                       : tables[unsigned(plan.kind)];
     stepIndex_ = subStep_ = 0;
@@ -1931,6 +1976,8 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
 void BenchRoute::lose(uint32_t count, bool tail) noexcept {
     if (tail) {
         record_->tailOverflow = true;
+        if (record_->plan.kind == RouteKind::INPUT_TRIAL && record_->inputEdited)
+            inputRecoveryNode_ = record_->plan.node;
         return;
     }
     record_->evidenceLost = true;
@@ -2034,6 +2081,11 @@ void BenchRoute::capture(bool tail) noexcept {
         // A nonzero EMCY error code from this node ends the route. Zero is the no-error form.
         const bool inputEvent = (inputRecoveryNode_ || record_->inputEdited) &&
                                 record_->plan.kind == RouteKind::INPUT_TRIAL && d.frame.dlc == 8;
+        // The published terminal stays frozen. A same-node EMCY observed while its record
+        // is held still ends the unattended series, including a zero error code.
+        if (tail && inputEvent && d.kind == DiagnosticKind::RX && d.frame.id == emcyId &&
+            !d.frame.extended && !d.frame.rtr && !d.frame.fd)
+            inputRecoveryNode_ = record_->plan.node;
         const bool fault = !tail && d.kind == DiagnosticKind::RX && !d.frame.extended && !d.frame.rtr &&
                            d.frame.dlc >= 2 && ((d.frame.data[0] | d.frame.data[1]) || inputEvent);
         // A paired arming acquires on both nodes: a nonzero EMCY from either ends it.
@@ -2073,6 +2125,13 @@ void BenchRoute::finish(RouteFailure failure, const char* why, uint64_t now) noe
     } else if (failure == RouteFailure::NONE && record_->evidenceLost) {
         failure = RouteFailure::EVIDENCE_LOSS;
         why = "lost";
+    }
+    if (failure == RouteFailure::NONE && record_->plan.kind == RouteKind::INPUT_TRIAL &&
+        record_->inputRestored) {
+        // The baseline readback alone cannot settle the trial. Its final state must also
+        // match and every diagnostic through this terminal must have been accounted for.
+        record_->inputNeedsReview = false;
+        inputRecoveryNode_ = 0;
     }
     record_->failure = failure;
     record_->why = why;
@@ -2730,8 +2789,12 @@ void BenchRoute::advanceStep(uint64_t now) noexcept {
         startEnable(now);
         return;
     case STEP_STOP:
-        startStop(record_->plan.stopKind, record_->plan.deadlineMs, record_->plan.bestEffortMs,
-                  record_->plan.intervalMs, context_.read, now);
+        if (record_->plan.travelCase)
+            startStop(record_->plan.stopKind, record_->plan.stopDeadlineMs, record_->plan.bestEffortMs,
+                      record_->plan.stopIntervalMs, context_.read, now);
+        else
+            startStop(record_->plan.stopKind, record_->plan.deadlineMs, record_->plan.bestEffortMs,
+                      record_->plan.intervalMs, context_.read, now);
         return;
     case STEP_MOVE:
         startMove(now);
@@ -2896,6 +2959,15 @@ void BenchRoute::readDone(uint64_t now) noexcept {
         return;
     }
     readActive_ = false;
+    if (record_->plan.travelCase && readMode_ == READ_GROUP && readArg_ == uint8_t(L::DriverGroup::SOFT_LIMITS)) {
+        L::StopInputAssignment assignment;
+        L::SoftLimitObservation soft;
+        if (!currentTarget(target) || !L::getIo(work_->prior, target, now, ROUTE_OPERATION_US, work_->io) ||
+            !L::getStopInputs(work_->io, assignment) ||
+            !L::getDriver(context_, target, now, ROUTE_OPERATION_US, work_->limits) ||
+            !L::getSoftLimitObservation(work_->limits, soft) || !rememberLimits(record_->plan.node, assignment, soft))
+            return finish(RouteFailure::CORRELATION, "travel-inputs", now);
+    }
     if (record_->plan.kind == RouteKind::RELEASE && steps_[stepIndex_].kind == STEP_GROUP) {
         // The loop selector for the table's row 2; a failed or unpublished read leaves it absent, and that row
         // then refuses.
@@ -3418,7 +3490,7 @@ const char* BenchRoute::checkRearm() const noexcept {
 const char* BenchRoute::checkMove() const noexcept {
     if (axis().moveFenced())
         return "fenced";
-    if (record_->plan.relativeBase) {
+    if (record_->plan.relativeBase || record_->plan.travelCase) {
         if (!record_->firstPresent)
             return "snapshot";
         if (const char* why = checkIdle(record_->first))
@@ -3790,14 +3862,20 @@ void BenchRoute::startEnable(uint64_t now) noexcept {
 void BenchRoute::startStop(uint8_t kind, uint32_t deadlineMs, uint32_t bestEffortMs, uint32_t intervalMs,
                            const L::ReadContext& state, uint64_t now) noexcept {
     StopPolicy policy;
-    policy.options.service.queueTimeoutUs = ROUTE_QUEUE_US;
-    policy.options.service.responseTimeoutUs = ROUTE_RESPONSE_US;
+    policy.options.service.queueTimeoutUs = record_->plan.travelCase ? travel_->queueUs : uint32_t(ROUTE_QUEUE_US);
+    policy.options.service.responseTimeoutUs = record_->plan.travelCase ? travel_->responseUs : uint32_t(ROUTE_RESPONSE_US);
     policy.options.observationIntervalUs = uint64_t(intervalMs) * 1000;
     // Seven fields at the queue and response budgets: the library offers a QUICK_STOP's standstill
     // observation by 6064 and 606C only with an age cap that covers a seven-field cycle.
     policy.options.maximumAgeUs = 7 * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US);
     policy.deadlineUs = now + uint64_t(deadlineMs) * 1000;
     policy.bestEffortDeadlineUs = bestEffortMs ? now + uint64_t(bestEffortMs) * 1000 : 0;
+    if (record_->plan.travelCase) {
+        if (policy.deadlineUs > cutoffUs_)
+            policy.deadlineUs = cutoffUs_;
+        if (policy.bestEffortDeadlineUs > cutoffUs_)
+            policy.bestEffortDeadlineUs = cutoffUs_;
+    }
     if (record_->plan.kind == RouteKind::POSITION_CHANGE) {
         if (policy.deadlineUs > record_->changeStopEndUs)
             policy.deadlineUs = record_->changeStopEndUs;
@@ -3843,6 +3921,54 @@ void BenchRoute::startStop(uint8_t kind, uint32_t deadlineMs, uint32_t bestEffor
     record_->stopRequested = true;
     actionStarted_ = true;
 }
+bool BenchRoute::prepareTravel(const L::ReadTarget& target, uint64_t now) noexcept {
+    const RoutePlan& p = record_->plan;
+    const TravelQualification* q = travel_;
+    const RouteSnapshot& a = record_->first;
+    const RouteSnapshot& b = record_->last;
+    const uint64_t span = uint64_t(p.deadlineMs) * 1000 + stopSpanUs(p);
+    if (!q || !q->record || !M::sameBinding(q->target.channel.binding, target.channel.binding) ||
+        q->target.channel.clientToServerId != target.channel.clientToServerId ||
+        q->target.channel.serverToClientId != target.channel.serverToClientId ||
+        q->target.nodeGeneration != target.nodeGeneration || q->qualifiedUs > now ||
+        q->expiresUs <= now || q->expiresUs - now <= span ||
+        !q->subdivision || q->subdivision != axis().reservation().subdivision.value ||
+        q->commandStepsPerTurn.source != M::ScaleSource::QUALIFIED || !q->commandStepsPerTurn.numerator ||
+        !q->commandStepsPerTurn.denominator || !q->queueUs || q->queueUs > ROUTE_QUEUE_US ||
+        !q->responseUs || q->responseUs > ROUTE_RESPONSE_US)
+        return false;
+    L::IdentityCheck identity;
+    if (!L::checkIdentity(identity, identity_, target, q->firmware, L::IdentityBasis::MEASURED, now) ||
+        !identity.expectedMatch || identity.firmwareUnqualified || !record_->firstPresent ||
+        a.blocks != b.blocks || a.errorRegister || a.errorCode || a.velocity || a.position != b.position ||
+        a.monitor != b.monitor || a.mode != b.mode || a.statusword != b.statusword)
+        return false;
+    const int64_t endpoint = p.kind == RouteKind::MOVE ? p.target : p.travelMax;
+    const int64_t delta = endpoint - b.position;
+    const uint64_t distance = uint64_t(delta < 0 ? -delta : delta);
+    const uint64_t quarterTurn = q->commandStepsPerTurn.numerator / (4ull * q->commandStepsPerTurn.denominator);
+    if (distance > quarterTurn || (p.travelCase == 4 && b.position < p.travelMax) ||
+        (p.travelCase == 5 && (b.position < p.travelMin || b.position >= p.travelMax)))
+        return false;
+    M::AxisConfig& coordinates = work_->travelAxis;
+    coordinates.binding = target.channel.binding;
+    coordinates.units.commandStepsPerMotorTurn = q->commandStepsPerTurn;
+    coordinates.softLimitsKnown = true;
+    coordinates.softMinimum = p.travelMin;
+    coordinates.softMaximum = p.travelMax;
+    M::AxisReference& witness = work_->travelWitness;
+    witness.binding = coordinates.binding;
+    witness.referenceGeneration = coordinates.referenceGeneration;
+    witness.basis = M::RelativeBasis::ACTUAL;
+    witness.nativeKnown = witness.idle = witness.stationary = true;
+    witness.nativePosition = b.position;
+    witness.source = M::ScaleSource::QUALIFIED;
+    witness.observedUs = feedbackUs_;
+    witness.nowUs = now;
+    witness.maximumAgeUs = 9 * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US);
+    record_->travelRecord = q->record;
+    return true;
+}
 void BenchRoute::startMove(uint64_t now) noexcept {
     const RoutePlan& p = record_->plan;
     L::ReadTarget target;
@@ -3857,7 +3983,9 @@ void BenchRoute::startMove(uint64_t now) noexcept {
     // admits only the basis the host's record measured; an absolute move admits none, as before.
     const bool relative = p.relativeBase != 0;
     const M::RelativeBasis basis = p.relativeBase == 2 ? M::RelativeBasis::COMMANDED : M::RelativeBasis::ACTUAL;
-    M::AxisConfig& axisConfig = moveAxes_[slot()];
+    if (p.travelCase && !prepareTravel(target, now))
+        return finish(RouteFailure::PREREQUISITE, "travel-qualification", now);
+    M::AxisConfig& axisConfig = p.travelCase ? work_->travelAxis : moveAxes_[slot()];
     axisConfig.binding = axis().binding();
     axisConfig.nativeRateBasis = M::NativeRateBasis::MOTOR_TURNS;
     axisConfig.nativeVelocityTime = M::TimeUnit::MINUTE;
@@ -3890,8 +4018,8 @@ void BenchRoute::startMove(uint64_t now) noexcept {
     profile.rampUpTimeMs = p.rampUpMs;
     profile.rampDownTimeMs = p.rampDownMs;
     L::MoveOptions& options = moveOptions_;
-    options.service.queueTimeoutUs = ROUTE_QUEUE_US;
-    options.service.responseTimeoutUs = ROUTE_RESPONSE_US;
+    options.service.queueTimeoutUs = p.travelCase ? travel_->queueUs : uint32_t(ROUTE_QUEUE_US);
+    options.service.responseTimeoutUs = p.travelCase ? travel_->responseUs : uint32_t(ROUTE_RESPONSE_US);
     options.observationIntervalUs = uint64_t(p.intervalMs) * 1000;
     options.maximumAgeUs = 9 * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US);
     L::DriveInputFacts inputFacts;
@@ -3929,16 +4057,25 @@ void BenchRoute::startMove(uint64_t now) noexcept {
                                             witness, options, deadline, now);
     } else {
         status = axis().requestMove(context_.read, identity_, evidence, request, profile, nullptr, axisConfig,
-                                    nullptr, options, deadline, now);
+                                    p.travelCase ? &work_->travelWitness : nullptr, options, deadline, now);
     }
     if (!status) {
         record_->statusPresent = true;
         record_->statusCode = uint8_t(status.code);
         record_->statusDetail = status.detail;
         record_->statusMessage = status.msg ? status.msg : "";
+        if (p.travelCase == 2 && status.code == M::Err::ILLEGAL_VALUE && status.detail == int32_t(M::MoveError::PARAMETER_ERROR_BASE) +
+            int32_t(L::PositionParameterError::AXIS_ERROR_BASE) + int32_t(M::AxisError::LIMIT))
+            return finish(RouteFailure::NONE, "travel-refused", now);
         finish(RouteFailure::REFUSED, "move", now);
         return;
     }
+    if (p.travelCase == 2) {
+        axis().cancelMove(now); // No owner service turn has occurred since preparation.
+        return finish(RouteFailure::ACTION, "travel-accepted", now);
+    }
+    if (p.travelCase)
+        cutoffUs_ = deadline + stopSpanUs(p);
     commandedKnown_[slot()] = false; // The move's 607A may reach the drive unacknowledged.
     observerNextUs_ = now;           // The observer's first cycle at once.
     record_->moveRequested = true;
@@ -3958,7 +4095,9 @@ void BenchRoute::startVelocity(uint64_t now) noexcept {
         return;
     }
     // Exact integer rpm needs no scale: 60FF is motor turns per minute (A-01), so none is claimed.
-    M::AxisConfig& axisConfig = moveAxes_[slot()];
+    if (p.travelCase && !prepareTravel(target, now))
+        return finish(RouteFailure::PREREQUISITE, "travel-qualification", now);
+    M::AxisConfig& axisConfig = p.travelCase ? work_->travelAxis : moveAxes_[slot()];
     axisConfig.binding = axis().binding();
     axisConfig.nativeRateBasis = M::NativeRateBasis::MOTOR_TURNS;
     axisConfig.nativeVelocityTime = M::TimeUnit::MINUTE;
@@ -4003,15 +4142,16 @@ void BenchRoute::startVelocity(uint64_t now) noexcept {
     profile.rampUpTimeMs = p.rampUpMs;
     profile.rampDownTimeMs = p.rampDownMs;
     L::VelocityOptions& options = w.velocityOptions;
-    options.service.queueTimeoutUs = ROUTE_QUEUE_US;
-    options.service.responseTimeoutUs = ROUTE_RESPONSE_US;
+    options.service.queueTimeoutUs = p.travelCase ? travel_->queueUs : uint32_t(ROUTE_QUEUE_US);
+    options.service.responseTimeoutUs = p.travelCase ? travel_->responseUs : uint32_t(ROUTE_RESPONSE_US);
+    options.travelGuard = p.travelCase ? &w.travelWitness : nullptr;
     options.pollIntervalUs = uint64_t(p.intervalMs) * 1000;
     // The scheduled change adds one immediate observation cycle; reserve it before preparation.
     options.maxPolls = velocityPolls(p) + (p.kind == RouteKind::VELOCITY_CHANGE ? 1u : 0u);
     // The admission read is nine fields at the route budgets, and each cycle seven; the library's stop
     // reserve is its own minimum, eight services, and every enable word waits its 10 ms.
     options.maximumAgeUs = 9 * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US);
-    options.requiredStopBudgetUs = 8 * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US);
+    options.requiredStopBudgetUs = 8 * (options.service.queueTimeoutUs + uint64_t(options.service.responseTimeoutUs));
     options.wordSevenRelease.enabled = (p.guardExperiments & 2u) != 0;
     options.commandIntervalUs = L::ENABLE_WORD_INTERVAL_US;
     options.stopKind = evidence.stopKind;
@@ -4034,9 +4174,17 @@ void BenchRoute::startVelocity(uint64_t now) noexcept {
         record_->statusCode = uint8_t(status.code);
         record_->statusDetail = status.detail;
         record_->statusMessage = status.msg ? status.msg : "";
+        if (p.travelCase == 4 && status.code == M::Err::INVALID_CONFIG && status.detail == int32_t(M::VelocityError::HOST_TRAVEL_LIMIT))
+            return finish(RouteFailure::NONE, "travel-refused", now);
         finish(RouteFailure::REFUSED, "velocity", now);
         return;
     }
+    if (p.travelCase == 4) {
+        axis().cancelVelocity(now);
+        return finish(RouteFailure::ACTION, "travel-accepted", now);
+    }
+    if (p.travelCase)
+        cutoffUs_ = deadline;
     // The stop the run asks for at its due time is the session's stop context of this kind.
     record_->stopRequestKind = p.stopKind;
     record_->velocityRequested = true;
@@ -4204,17 +4352,14 @@ void BenchRoute::startSettings(uint64_t now) noexcept {
     // the rotor (docs/tuning.md), so the write goes only to a drive whose clean read reports released.
     if (p.kind == RouteKind::LOOP && !(record_->last.monitor & L::MONITOR_RELEASED))
         return finish(RouteFailure::PREREQUISITE, "released", now);
-    L::IoSettings io;
+    L::InputEdit di3;
     if (p.kind == RouteKind::IO_DI3) {
         // One thing changes; every other field is the prior readback's. A stored undocumented function
         // code cannot be named by a candidate, so the library would replace it: refused instead.
         const L::IoObservation& prior = w.io;
-        for (unsigned i = 0; i < 7; ++i) {
+        for (unsigned i = 0; i < 7; ++i)
             if (prior.inputFunctions[i] == L::InputFunction::UNKNOWN)
                 return finish(RouteFailure::PREREQUISITE, "undocumented", now);
-            io.functions[i] = prior.inputFunctions[i];
-        }
-        io.invertedInputs = uint16_t(prior.inputPolarityRaw & L::INPUT_POLARITY_BITS);
         const bool user0 = prior.inputFunctions[DI3] == L::InputFunction::USER0;
         const bool undefined = prior.inputFunctions[DI3] == L::InputFunction::UNDEFINED;
         const bool inverted = (prior.inputPolarityRaw >> DI3) & 1u;
@@ -4222,10 +4367,14 @@ void BenchRoute::startSettings(uint64_t now) noexcept {
         if ((p.code == 1 && !undefined) || (p.code == 2 && !user0) || (p.code == 3 && inverted) ||
             (p.code == 4 && !inverted))
             return finish(RouteFailure::PREREQUISITE, "di3", now);
-        if (p.code <= 2)
-            io.functions[DI3] = p.code == 1 ? L::InputFunction::USER0 : L::InputFunction::UNDEFINED;
-        else
-            io.invertedInputs = uint16_t(p.code == 3 ? io.invertedInputs | 1u << DI3 : io.invertedInputs & ~(1u << DI3));
+        di3.input = DI3;
+        if (p.code <= 2) {
+            di3.kind = L::InputEditKind::FUNCTION;
+            di3.value = uint16_t(p.code == 1 ? L::InputFunction::USER0 : L::InputFunction::UNDEFINED);
+        } else {
+            di3.kind = L::InputEditKind::POLARITY;
+            di3.value = p.code == 3 ? 1 : 0;
+        }
     }
     uint64_t deadline = now + ROUTE_OPERATION_US < cutoffUs_ ? now + ROUTE_OPERATION_US : cutoffUs_;
     if (record_->plan.kind == RouteKind::POSITION_CHANGE && record_->changeStopDueUs < deadline)
@@ -4261,8 +4410,10 @@ void BenchRoute::startSettings(uint64_t now) noexcept {
     } else if (p.kind == RouteKind::INPUT_TRIAL) {
         status = prepareInputTrial(target, operation, now, deadline, options);
     } else {
-        status = L::prepareIoSettings(w.transaction, live, target, w.prior, context_.read, io, operation, now, deadline,
-                                      options, SETTINGS_AGE_US);
+        status = L::captureInputSettings(w.prior, target, now, SETTINGS_AGE_US, w.inputs);
+        if (status)
+            status = L::prepareInputEdit(w.inputs, w.transaction, live, target, w.prior, context_.read, di3,
+                                         operation, now, deadline, options, SETTINGS_AGE_US);
     }
     if (!status) {
         record_->statusPresent = true;
@@ -4356,8 +4507,6 @@ bool BenchRoute::settleSettings(uint64_t now) noexcept {
                 if (!L::nextInputRestore(w.inputs, next, changed) || changed)
                     return false;
                 record_->inputRestored = true;
-                record_->inputNeedsReview = false;
-                inputRecoveryNode_ = 0;
             }
         } else if (tx.state == L::SettingsState::SUCCEEDED) {
             return false;
@@ -4907,7 +5056,11 @@ void BenchRoute::serviceAction(uint64_t now) noexcept {
             return;
         }
         // SUCCEEDED needs the run's own checked stop observation; a controller report only.
-        const bool ok = v.startedUs >= record_->velocityRequestedUs && v.state == M::ActionState::SUCCEEDED;
+        const bool ok = record_->plan.travelCase == 5 ?
+            v.startedUs >= record_->velocityRequestedUs && v.outcome == M::ActionOutcome::HOST_TRAVEL_LIMIT &&
+            v.latest.present && v.latest.position > record_->plan.travelMax &&
+            v.stopOutcome == M::ActionOutcome::OBSERVED && !v.needsStop && !axis().velocityNeedsStop() :
+            v.startedUs >= record_->velocityRequestedUs && v.state == M::ActionState::SUCCEEDED;
         finish(ok ? RouteFailure::NONE : RouteFailure::ACTION, ok ? "none" : "velocity", now);
         return;
     }
@@ -4963,6 +5116,18 @@ void BenchRoute::serviceAction(uint64_t now) noexcept {
     if (!record_->stopRequested) {
         // The move's own terminal, its rearm included. A completion is a controller report only.
         const L::MoveContext& m = axis().moveAction();
+        if (record_->plan.travelCase && !stopAttempted_ && m.state == M::ActionState::SUCCEEDED) {
+            // The rearm 000F superseded the move's last observation. The stop needs a later state.
+            actionStarted_ = false;
+            nextStep(now);
+            return;
+        }
+        if (record_->plan.travelCase && !stopAttempted_ && m.effectsPossible) {
+            const RoutePlan& p = record_->plan;
+            startStop(p.stopKind, p.stopDeadlineMs, p.bestEffortMs, p.stopIntervalMs,
+                      axis().moveObservation(), now);
+            return;
+        }
         const bool ok = m.startedUs >= record_->moveRequestedUs && m.state == M::ActionState::SUCCEEDED;
         finish(ok ? RouteFailure::NONE : RouteFailure::ACTION, ok ? "none" : "move", now);
         return;
@@ -4972,7 +5137,11 @@ void BenchRoute::serviceAction(uint64_t now) noexcept {
     const L::BestEffortStop& b = axis().bestEffort();
     const bool own = c.state != M::ActionState::EMPTY && c.startedUs >= at;
     const bool fallback = b.state != M::ActionState::EMPTY && b.startedUs >= at;
-    const bool ok = own && c.state == M::ActionState::SUCCEEDED && !fallback;
+    const L::MoveContext& move = axis().moveAction();
+    const bool arrived = !record_->plan.travelCase ||
+        (move.state == M::ActionState::SUCCEEDED && move.completion == M::ActionCompletion::OBSERVED &&
+         record_->last.position == record_->plan.target && !record_->last.velocity);
+    const bool ok = own && c.state == M::ActionState::SUCCEEDED && !fallback && arrived;
     finish(ok ? RouteFailure::NONE : RouteFailure::ACTION, ok ? "none" : fallback ? "best-effort" : "stop",
            now);
 }
@@ -5074,7 +5243,7 @@ unsigned BenchRoute::summaryCount() const noexcept {
     // TRIAL_PAIR_CHECK: a paired arming's first node's checked read.
     unsigned count = 2 + r.pairCheckPresent + r.firstPresent + r.checkPresent + (r.last.blocks != 0) +
                      r.historyPresent + r.emcy + r.statusPresent + r.limitsChecked +
-                     (r.plan.kind == RouteKind::INPUT_TRIAL);
+                     (r.plan.kind == RouteKind::INPUT_TRIAL) + (r.plan.travelCase != 0);
     // TRIAL_REARM, or TRIAL_CONTROL; then TRIAL_BASE.
     if (r.plan.kind == RouteKind::REARM || r.plan.kind == RouteKind::RELEASED_QUICK || r.plan.kind == RouteKind::WORD67 ||
         r.plan.kind == RouteKind::MODE_THREE || r.plan.kind == RouteKind::VELOCITY_TARGET ||
@@ -5425,6 +5594,10 @@ bool BenchRoute::formatSummary(unsigned index, char* out, size_t size) const noe
         return put(out, size, "TRIAL_INPUT_EDIT edited=%u restored=%u review=%u samples=%u\n",
                    unsigned(r.inputEdited), unsigned(r.inputRestored), unsigned(r.inputNeedsReview),
                    unsigned(r.cycles));
+    if (p.travelCase && !index--)
+        return put(out, size, "TRIAL_TRAVEL case=%u min=%ld max=%ld qualification=%lu\n",
+                   unsigned(p.travelCase), long(p.travelMin), long(p.travelMax),
+                   static_cast<unsigned long>(r.travelRecord));
     // The session's latest word now: a lost word write leaves none.
     const C::SdoCompletion* latest = axis().latestControl();
     const unsigned latestWord =

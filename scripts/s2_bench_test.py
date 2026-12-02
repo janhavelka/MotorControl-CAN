@@ -6,9 +6,11 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import s2_bench as bench  # noqa: E402
@@ -51,6 +53,8 @@ def check_trial_transcript(path, every=False):
             problems.append("no %s record" % NAMES[letter])
     if every and sum(part.startswith(b"n") for part in parts) != 3:
         problems.append("expected actual NMT success, failed PREOP and preparation refusal producer records")
+    if every and sorted(re.findall(rb"^TRIAL_TRAVEL case=(\d+) ", data, re.M)) != [b"1", b"2", b"3", b"4", b"5"]:
+        problems.append("expected all five B4 firmware records")
     for part in parts:
         head, _, body = part.partition(b"\n")
         line = head.decode("ascii")
@@ -58,6 +62,15 @@ def check_trial_transcript(path, every=False):
         meta = {"command": NAMES[line[0]], "node": int(fields[0]), "trial": int(fields[1]),
                 "line": bench.sign_line("T" + line), "status": "captured"}
         report = evidence.replay_bytes(body, meta)
+        if b"TRIAL_TRAVEL " in body:
+            if report.verdict != "complete":
+                problems.append("%s: B4 firmware record %s %s" % (line, report.verdict, report.errors[:3]))
+            dropped = body.replace(b"qualification=77", b"qualification=0", 1)
+            wrong = dict(meta, line=bench.sign_line("T" + line.rsplit(",", 1)[0] + "," + str(int(fields[-1]) + 1)))
+            for record, request in ((dropped, meta), (body, wrong)):
+                if "travel_evidence" not in {e["code"] for e in evidence.replay_bytes(record, request).errors}:
+                    problems.append("%s: B4 accepted damaged evidence" % line)
+            continue
         # A lost reply on node 1, and a move on node 2 whose copied traffic overflowed. Home is refused before
         # any write by design, and one velocity line names 61 rpm without the range probe (the field before the
         # last), over the attended experiment's 60, which the library refuses. A subdivision of 25600 on a drive
@@ -105,6 +118,15 @@ def check_trial_transcript(path, every=False):
                 (root / "rx.bin").write_bytes(body)
                 (root / "request.json").write_text(json.dumps(dict(meta, serial=serial, image={"elf": image})))
                 baseline, identity = bench.input_baseline(root, meta["node"], serial)
+                full, firmware = bench.input_baseline(root, meta["node"], serial, whole_snapshot=True)
+                bench.check_b4_final(root, meta["node"], serial, full, firmware)
+                for values, elf in ((full[:-1], firmware), (full, "0" * 64)):
+                    try:
+                        bench.check_b4_final(root, meta["node"], serial, values, elf)
+                    except ValueError:
+                        pass
+                    else:
+                        problems.append("%s: B4 final verification ignored a B1 difference" % line)
                 if baseline != [16, 0, 1, 2, 3, 0, 0, 0, 0] or identity != image:
                     problems.append("%s: retained input baseline differs from its capture" % line)
                 try:
@@ -127,6 +149,26 @@ def check_trial_transcript(path, every=False):
             corrupted = body.replace(rest, b"TRIAL_INPUT_EDIT edited=1 restored=0 review=1 samples=3", 1)
             if "input_trial_not_restored" not in {e["code"] for e in evidence.replay_bytes(corrupted, meta).errors}:
                 problems.append("%s: incomplete input restoration passed replay" % line)
+            status = [row for row in body.splitlines() if row.startswith(b"RESULT ") and b"object=6041:00 " in row][-1]
+            changed = re.sub(rb" data=[0-9a-f]{8}", b" data=ffffffff", status)
+            errors = evidence.replay_bytes(body.replace(status, changed), meta).errors
+            if "input_trial_state_changed" not in {error["code"] for error in errors}:
+                problems.append("%s: ignored a final status change after restore" % line)
+            # Preserve the agreement between every upload and its raw reply. A stable
+            # statusword can still prohibit the first edit.
+            enabled = re.sub(rb"(object=6041:00 [^\n]*? data=)50800000", rb"\g<1>56800000", body)
+            enabled = enabled.replace(b"data=4b41600050800000", b"data=4b41600056800000")
+            enabled = enabled.replace(b"6041=8050", b"6041=8056")
+            if "input_trial_preflight" not in {e["code"] for e in evidence.replay_bytes(enabled, meta).errors}:
+                problems.append("%s: accepted an input write with the drive already enabled" % line)
+            # The claimed edit and restore cannot both have succeeded without a request.
+            missing = re.sub(rb"(^RESULT [^\n]+ dir=1 [^\n]*?)possible=1", rb"\g<1>possible=0", body, flags=re.M)
+            missing, removed = re.subn(rb"^TRAFFIC k=1 [^\n]+ data=2b0024[^\n]*\nTRAFFIC k=2 [^\n]*\n"
+                                       rb"TRAFFIC k=0 [^\n]*\n", b"", missing, flags=re.M)
+            missing = re.sub(rb"\btraffic=(\d+)", lambda m: b"traffic=%d" % (int(m[1]) - 3 * removed), missing)
+            if removed != 2 or "terminal_incoherent" not in {
+                    e["code"] for e in evidence.replay_bytes(missing, meta).errors}:
+                problems.append("%s: accepted two acknowledged input writes without a possible transmission" % line)
             problems.extend(_check_input_trial_settlement(line, body, meta, baselines.get(meta["node"])))
         if line[0] == "n":
             nmt = [r.values for r in report.records if r.kind == "TRIAL_NMT" and r.status == "parsed"]
@@ -397,8 +439,22 @@ def _check_loop_record(line, fields, body, report, unreleased):
     return problems
 
 
+def _input_trial_emcy(body, node, code, tail):
+    """Insert a received classic EMCY after the edit acknowledgement or in the held record's tail."""
+    frames = [row for row in body.splitlines() if row.startswith(b"TRAFFIC k=0 ")]
+    anchor = frames[-1] if tail else next(row for row in frames if b" data=600024" in row)
+    emcy = re.sub(rb" id=[0-9a-f]+ ", b" id=%x " % (0x80 + node), anchor)
+    emcy = re.sub(rb" data=[0-9a-f]+ ", b" data=" + code.to_bytes(2, "little").hex().encode() + b"000000000000 ", emcy)
+    field = b"traffic"
+    if tail:
+        emcy = emcy.replace(b"TRAFFIC ", b"TAIL ", 1)
+        field = b"tail"
+    body = body.replace(anchor + b"\n", anchor + b"\n" + emcy + b"\n", 1)
+    return re.sub(rb"\b" + field + rb"=(\d+)", lambda m: field + b"=%d" % (int(m[1]) + 1), body)
+
+
 def _check_input_trial_settlement(line, body, meta, baseline):
-    """Run the actual bench runner with a complete record and with only the tail lost."""
+    """Run the bench runner on the native transcript, lost tail and post-write EMCYs."""
     if baseline is None:
         return ["%s: missing same-node transcript baseline" % line]
     problems = []
@@ -410,11 +466,23 @@ def _check_input_trial_settlement(line, body, meta, baseline):
         (prior / "rx.bin").write_bytes(baseline_body)
         (prior / "request.json").write_text(json.dumps(dict(baseline_meta, serial=bench.FIXTURE["usb_serial"],
                                                            image={"elf": "b" * 64})), encoding="utf-8")
-        for tail_lost in (False, True):
-            output = root / str(tail_lost)
-            ledger = root / ("%s.jsonl" % tail_lost)
+        cases = [("complete", body, True), ("lost-tail", body.replace(b"tailLost=0", b"tailLost=1"), False)]
+        for tail in (False, True):
+            for node in (meta["node"], 3 - meta["node"]):
+                for code in (0, 0x1234):
+                    name = "%s-node%d-emcy%04x" % ("tail" if tail else "post-write", node, code)
+                    modified = _input_trial_emcy(body, node, code, tail)
+                    replay = evidence.replay_bytes(modified, meta)
+                    blocked = node == meta["node"]
+                    if ({e["code"] for e in replay.errors} != ({"input_trial_emcy"} if blocked else set()) or
+                            replay.verdict != ("inconsistent" if blocked else "complete")):
+                        problems.append("%s: %s replay gave %s %s" % (line, name, replay.verdict, replay.errors))
+                    cases.append((name, modified, not blocked))
+        for name, capture, settled in cases:
+            output = root / name
+            ledger = root / (name + ".jsonl")
             board = Board()
-            board.answer = (body.replace(b"tailLost=0", b"tailLost=1") if tail_lost else body).decode("ascii")
+            board.answer = capture.decode("ascii")
             args = BASE + ["--command", "input-trial", "--node", str(meta["node"]), "--trial", str(meta["trial"]),
                            "--input", "3", "--input-edit", "polarity", "--value", "1",
                            "--input-baseline", str(prior), "--campaign", str(ledger), "--new-campaign",
@@ -424,11 +492,22 @@ def _check_input_trial_settlement(line, body, meta, baseline):
                 status = bench.main(args, Backend(board), Clock(), Operator())
             request = json.loads((output / "request.json").read_text(encoding="utf-8"))
             result = json.loads(ledger.read_text(encoding="utf-8").splitlines()[-1])
-            settled = not tail_lost
-            if (request["reason"] != "ended" or status != int(tail_lost) or
+            if (request["reason"] != "ended" or status != int(not settled) or
                     request.get("input_settled") != settled or result.get("input_settled") != settled or
-                    ("INPUT TRIAL UNSETTLED" in err.getvalue()) != tail_lost):
-                problems.append("%s: lost tail=%u: exit status, metadata and ledger disagree" % (line, tail_lost))
+                    ("INPUT TRIAL UNSETTLED" in err.getvalue()) != (not settled)):
+                problems.append("%s: %s exit status, metadata and ledger disagree" % (line, name))
+            if not settled:
+                campaign = bench.Campaign(ledger, False)
+                campaign.load()
+                other = 3 - meta["node"]
+                campaign.check("stop", [other, meta["trial"] + 1, 1, 2, 2000, 3000, 100])
+                with_unsettled_edit = [other, meta["trial"] + 1]
+                try:
+                    campaign.check("limits-snapshot", with_unsettled_edit)
+                except bench.Refused:
+                    pass
+                else:
+                    problems.append("%s: unresolved input change allowed selection of another node" % line)
     return problems
 
 
@@ -635,6 +714,46 @@ def chain(entries):
 
 
 class BenchTest(unittest.TestCase):
+    def test_b4_runner_case_and_stop_bounds(self):
+        baseline = ([], "a" * 64)
+        waiver = ["--unattended-waiver", "synthetic motion waiver", "--waiver-covers-motion"]
+        common = BASE + LEDGER + ["--dry-run", "--b4-baseline", "fixture"]
+        for case, (lo, hi) in zip(bench.TRAVEL_CASES, ((-16, 16), (-4, 4), (10, 20), (-16, 0), (-16, 16))):
+            which = bench.TRAVEL_CASES[case]
+            command = list(MOVE if which <= 3 else VELOCITY)
+            if which <= 3:
+                command += ["--deadline-ms", "2000", "--interval-ms", "500", "--stop-kind", "quick",
+                            "--stop-after", "8", "--stop-deadline-ms", "1000", "--stop-best-effort-ms", "1000",
+                            "--stop-interval-ms", "500"]
+            else:
+                command += ["--rpm", "3", "--duration-ms", "2900", "--interval-ms", "2500", "--deadline-ms", "4500"]
+            args = common + command + ["--travel-case", case, "--travel-window", str(lo), str(hi)]
+            with self.subTest(case=case), patch.object(bench, "input_baseline", return_value=baseline):
+                plan, fields = bench.arguments(args + waiver)
+                self.assertEqual(fields[-3:], [which, lo, hi])
+                bench.check_bounds(plan.command, fields)
+                self.assertTrue(bench.encode(plan.command, fields).decode().split(",K")[0].endswith(
+                    ",%s,%s,%s" % (which, lo, hi)))
+                for tail in ([], waiver + ["--rpm", "61"], waiver + ["--deadline-ms", "9000"]):
+                    with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                        bench.arguments(args + tail)
+
+    def test_input_trial_checks_baseline_before_opening_port(self):
+        baseline = [16, 0, 1, 2, 3, 0, 0, 0, 0]
+        for polarity, existing, edit, value, reason in (
+                (8, 0, "function", 7, "zero polarity"), (0, 7, "polarity", 1, "undefined terminal"),
+                (0, 6, "function", 0, "allowed assignments"), (0, 7, "function", 7, "must change")):
+            baseline[1], baseline[5] = polarity, existing
+            errors = io.StringIO()
+            with self.subTest(edit=edit, polarity=polarity, existing=existing), \
+                    patch.object(bench, "input_baseline", return_value=(baseline, "a" * 64)), \
+                    contextlib.redirect_stderr(errors), self.assertRaises(SystemExit):
+                bench.arguments(BASE + ["--command", "input-trial", "--input", "3",
+                                        "--input-edit", edit, "--value", str(value), "--node", "1",
+                                        "--trial", "1", "--input-baseline", "baseline",
+                                        "--campaign", str(self.ledger), "--dry-run"])
+            self.assertIn(reason, errors.getvalue())
+
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.output = Path(self.directory.name) / "capture"
@@ -1726,6 +1845,7 @@ class BenchTest(unittest.TestCase):
         bad = [limits[:6] + limits[8:], di3[:6] + di3[8:],  # No code, no change.
                ["--command", "settings-2202", "--node", "1", "--trial", "5", "--soft-limit-code", "after-homing"],
                limits + ["--di3-change", "polarity-set"], di3 + ["--soft-limit-code", "limits-off"],
+               di3 + ["--unattended-waiver", "one volatile input experiment"],
                counter[:-2], alarm[:6] + ["--deadline-ms", "55001", "--interval-ms", "500"],
                MOVE + ["--observer", "1"], MOVE + ["--observer", "3"],
                ["--command", "stop", "--node", "1", "--trial", "1", "--kind", "halt", "--deadline-ms", "2000",
@@ -2159,7 +2279,7 @@ class BenchTest(unittest.TestCase):
                      "two fresh full reads both report released standstill in mode 3",
                      "one download 23 FF 60 00 FA FF FF FF (value -6, four bytes two's complement)",
                      "only if it is acknowledged one 60FF upload", "never 6040, 6060 or another object",
-                     "routes=18", repr(signed("TF1,50,1,-6").encode("ascii"))):
+                     "routes=19", repr(signed("TF1,50,1,-6").encode("ascii"))):
             self.assertIn(part, text)
         self.assertFalse(self.output.exists())
         self.assertEqual(self.ledger.read_bytes(), b"")
@@ -2203,7 +2323,7 @@ class BenchTest(unittest.TestCase):
         # Protocol 9 added the V line's range probe field and the K route: an image that speaks 8 would read a V
         # line one field long and know no K, so nothing is sent to it. Protocol 10 changed only the C line, 11
         # added T, 12 the V line's reverse field, 13 the l route.
-        self.assertEqual(bench.ROUTE_PROTOCOL, 18)
+        self.assertEqual(bench.ROUTE_PROTOCOL, 19)
         for argv, trial in ((VELOCITY, "30"), (["--command", "subdivision", "--node", "1", "--trial", "40",
                                                  "--value", "10000"], "40")):
             self.clear_output()
@@ -2237,7 +2357,7 @@ class BenchTest(unittest.TestCase):
                                 Untouchable(), Clock(), Operator())
         self.assertEqual(status, 0)
         for part in ("clear method controlword: after the library's admission, 2B 40 60 00 80 00 00 00, then "
-                     "2B 40 60 00 00 00 00 00 only after the first one's acknowledgement", "routes=18",
+                     "2B 40 60 00 00 00 00 00 only after the first one's acknowledgement", "routes=19",
                      repr(signed("TC1,9,1,3000,500,2").encode("ascii"))):
             self.assertIn(part, out.getvalue())
         self.assertFalse(self.output.exists())
@@ -2332,7 +2452,7 @@ class BenchTest(unittest.TestCase):
                      "one download 2B 40 60 00 80 00 00 00 (0x0080, fault reset, a bit 7 edge from 0), 3 "
                      "STATUS/MONITORS/FEEDBACK cycles 500 ms apart and one more full read",
                      "no second word, no retry, no enable, no 6060, 60FF or 2301 write", "runner prints ALERT and exits 4",
-                     "routes=18", repr(signed("TT1,40,1,128,3,500").encode("ascii"))):
+                     "routes=19", repr(signed("TT1,40,1,128,3,500").encode("ascii"))):
             self.assertIn(part, text)
         self.assertFalse(self.output.exists())
         self.assertEqual(self.ledger.read_bytes(), b"")
@@ -2496,7 +2616,7 @@ class BenchTest(unittest.TestCase):
                        Operator())
         self.assertIn("range probe (prompt 59): VelocityEvidence::rangeProbe, rate cap 6000 rpm", out.getvalue())
         self.assertIn("no reverse probe: a positive rate, 60FF 3000", out.getvalue())
-        self.assertIn("routes=18", out.getvalue())
+        self.assertIn("routes=19", out.getvalue())
         self.clear_output()
         self.ledger.write_bytes(b"")
         board = Board()
@@ -2578,7 +2698,7 @@ class BenchTest(unittest.TestCase):
         for text in ("reverse probe (prompt 59 item 4): VelocityEvidence::reverseProbe, rate -6 rpm, 60FF written "
                      "23 FF 60 00 FA FF FF FF (two's complement I32; Q03 open",
                      "a 606C against the command by more than 2 rpm ends the run with its own stop",
-                     "reverseQualified stays 0", "no range probe: the experiment's 60 rpm cap", "routes=18",
+                     "reverseQualified stays 0", "no range probe: the experiment's 60 rpm cap", "routes=19",
                      repr(signed("TV1,30,1,6,200,200,12000,5000,15500,1,%s,0,1" % tail).encode("ascii"))):
             self.assertIn(text, out.getvalue())
         # The record and the send entry keep it.
@@ -2674,7 +2794,7 @@ class BenchTest(unittest.TestCase):
         for part in ("require the operator to type: ATTENDED 40", "at most 12 terminals of 128 and 0 ms",
                      "must report released (2100 bit 4, no running or alarm)",
                      "one download 2B 01 22 00 10 27 00 00 (2201 = 10000)", "2200 never written",
-                     "no 6040, no enable, no save", "routes=18", repr(signed("TK1,40,1,10000").encode("ascii"))):
+                     "no 6040, no enable, no save", "routes=19", repr(signed("TK1,40,1,10000").encode("ascii"))):
             self.assertIn(part, text)
         self.assertFalse(self.output.exists())
         self.assertEqual(self.ledger.read_bytes(), b"")
@@ -2916,7 +3036,7 @@ class BenchTest(unittest.TestCase):
         for part in ("require the operator to type: ATTENDED 40", "at most 12 terminals of 128 and 0 ms",
                      "route refuses unless 2100 reports released (bit 4)", "closed loop while 2501 reads 0",
                      "one download 2B 00 25 00 01 00 00 00 (2500 = 1, open loop)", "2501 never written",
-                     "no 6040, no enable, no save", "routes=18", repr(signed("Tl1,40,1,1").encode("ascii"))):
+                     "no 6040, no enable, no save", "routes=19", repr(signed("Tl1,40,1,1").encode("ascii"))):
             self.assertIn(part, text)
         self.assertFalse(self.output.exists())
         self.assertEqual(self.ledger.read_bytes(), b"")
@@ -3008,7 +3128,7 @@ class BenchTest(unittest.TestCase):
         text = out.getvalue()
         for part in ("require the operator to type: ATTENDED 40", "at most 49 terminals of 128 and 3400 ms",
                      "the library's release table chooses the word", "experiment: word 0x0006",
-                     "never a stop, never a standstill claim", "routes=18",
+                     "never a stop, never a standstill claim", "routes=19",
                      repr(signed("Tr1,40,1,1,6,3,200").encode("ascii"))):
             self.assertIn(part, text)
         self.assertFalse(self.output.exists())

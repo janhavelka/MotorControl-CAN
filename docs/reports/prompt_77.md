@@ -26,7 +26,8 @@ direction, switch reaction, homing or drive soft-limit domain evidence.
   home check and snapshot/restore routes with an attached axis/settings
   bridge. It accepts externally acquired checked contexts without changing
   Q20. See the [CLI contract](../cli_contract.md#switch-ready-inputs-and-limits).
-  S2 protocol 18 implements `Ti` and `Tj` in the same bounded owner.
+  S2 implements `Ti` and `Tj` in the same bounded owner. Protocol 19 adds
+  the five B4 cases to the existing move and velocity routes.
 
 ## Source review
 
@@ -51,7 +52,7 @@ November observations and establish the controller-report preflight only.
 | B1, both nodes | Trials 7701/7702 reached 31 of 38 terminals. Both returned two-byte zero at `6099:00`, causing the U8 client check to abort. The documented markers reopened both routes. With the explicit measured width, [7711](../bench/20261201-p77-fixture/measured-b1-n1/rx.txt) and [7712](../bench/20261201-p77-fixture/measured-b1-n2/rx.txt) completed all 38 uploads. The input configuration matches November 4 and November 9. Both read method 24, offset 0, speed words 120/60, ramp word 100, `2202=0` and `607D:01/:02` at the I32 extremes. The native travel domain remains unresolved. |
 | B2, DI3–DI6 edit and restore | [7721](../bench/20261201-p77-fixture/b2-n1-polarity-di3/rx.txt) confirmed edit and restore of node 1 DI3 polarity. The console dump overflowed the diagnostic tail and fenced the original campaign. The read-only [7722](../bench/20261201-p77-fixture/b2-verified-n1/rx.txt) matched all 38 original values. With a 32-frame tail and fresh equal baselines, trials 7741–7746 each captured 107/107 terminals without loss and confirmed their restores. Node 1 DI3–DI6 and node 2 DI3 took function 7 and returned to 0. Both DI3 polarity trials observed `2101` bit 3 effective, with raw `60FD` unchanged. The final snapshots matched all 38 baseline values on both nodes. [Captures and timing](../bench/20261201-p77-fixture/README.md#settled-input-trials). |
 | B3, live no-motion checks | Both nodes reported `KNOWN_DISABLED` and accepted the guard check with the declared unconnected inputs inactive. Methods 17, 18, 24 and 29 refused with `HomeError::INPUT`, naming DI2, DI1, DI0 and DI0 respectively. No homing command was sent. |
-| B4, limited motion and host travel | NOT RUN. A qualified ACTUAL travel witness and command/feedback relation are still missing. No dedicated B4 campaign route is shipped. The finite target and travel-guard cases run in native fakes. |
+| B4, limited motion and host travel | NOT RUN. A qualified ACTUAL travel witness and command/feedback relation are still missing. The original protocol 18 campaign lacked a B4 route. The protocol 19 route now runs all five cases through the real owner with a synthetic peer. |
 
 ## Verification
 
@@ -69,6 +70,43 @@ and ESP-IDF 5.5.5 firmware/component builds on `d20d3274`. The [diagnostic fix
 CI run](https://github.com/janhavelka/MotorControl-CAN/actions/runs/46741121374)
 tracks the software revision actually used for the final bench campaign,
 `0a95ed28`.
+
+## December 2 independent audit
+
+The profile tests reproduced a limit becoming effective between velocity admission
+and word fifteen, a position report that satisfied arrival at the same time as an
+input assertion, and a velocity run crossing the opposite host boundary after
+an inward start. The profile now uses the fresh setup samples, preserves qualified
+arrival, and asks for the run's own stop at either crossing. The soft-limit
+selector's acknowledged readback belongs to its configuration epoch. A start
+still requires fresh selector and monitor reads. Homing checks both checked DI
+images and names the terminal when their data disagree.
+
+The unattended input trial now checks the terminal's effective level before
+changing its function. The firmware retains the review requirement through the
+last state acquisition. A changed drive report, same-node EMCY or lost evidence
+keeps it in review, including an event during the captured terminal tail.
+An explicit stop remains available on either node and a snapshot on the edited
+node can still collect evidence. The runner compares the B1 summary against the
+raw uploads before admitting an edit. The legacy one-write route requires an
+attendant. The bounded edit-and-restore route records all three monitor samples.
+
+Protocol 19 sends the five B4 cases through the existing move and finite
+velocity paths. It requires a fixture record matching the binding, generation,
+firmware, command scale, measured subdivision, response bounds and coordinate
+relation before using fresh position reports as a travel witness. The shipping
+fixture has no such record. The two negative cases require refusal at admission.
+The native fixture exercises inside and inward moves, an outside target, an
+outward velocity start and a crossing with the run's own stop.
+
+MotorControl-RS `97d61147`, clean, retains the same input qualification,
+stop and limit admission, restoration and soft-limit seams reviewed above.
+`MotionReadinessApp::limitInputs` and `IoQualificationApp::settingsInputFacts`
+still distinguish the assigned function, input level and evidence age.
+FieldCore-node `b5ab02a9`, clean, is unchanged since prompt 77.
+The review reopened both original manuals at pp. 7-8, 13-15 and 17-19.
+They establish the assignment and effective-level fields. The physical sign
+toward either switch, held-limit behavior and the `607D` frame remain unknown.
 
 ## Deferred to owner return
 

@@ -155,6 +155,10 @@ ConsoleGate benchConsoleGate(const ConsoleLine& line) noexcept {
                                        "stepsperturn", "mode",         "motor-release"};
     if (oneOf(name, work, sizeof work / sizeof work[0]))
         return ConsoleGate::IDLE_BENCH;
+    if ((is(name, "limits") && (is(first, "guard") || is(first, "travel"))) ||
+        (is(name, "axis") && is(first, "config") && is(line.token(2), "set") &&
+         is(line.token(3), "soft-limits")))
+        return ConsoleGate::IDLE_BENCH;
     if ((is(name, "home") && !is(first, "methods")) || (is(name, "monitor") && !is(first, "off")) ||
         (is(name, "pdo") && is(first, "apply")) || (is(name, "axis") && is(first, "origin")) ||
         (is(name, "stats") && line.count > 1 && !is(first, "times")) || (is(name, "debug") && line.count > 1 && !is(first, "off")) ||
@@ -364,6 +368,7 @@ ConsoleInput BenchConsole::take(uint8_t byte, uint64_t now, const BenchActivity&
         stop = is(parsed.token(0), "stop");
         gate = benchConsoleGate(parsed);
         const char* reason = gate == ConsoleGate::NEVER ? "bench_image_has_no_host_recovery"
+                             : !stop && route_ && route_->inputReviewNode() ? "input-review"
                              : gate != ConsoleGate::ALWAYS && bench.wire ? "bench_wire_work_active"
                              : gate == ConsoleGate::IDLE_LISTING && bench.listing
                                  ? "bench_network_listing_active"

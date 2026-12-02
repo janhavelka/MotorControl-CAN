@@ -516,6 +516,13 @@ void testInputTrial() {
     CHECK(function.failure == E::RouteFailure::NONE && function.inputRestored && other.io[5] == 0);
     CHECK(r->downloadsFrom(first) == 2 && download(r->driver.requests[first + 28], 2, assign) &&
           download(r->driver.requests[first + 87], 2, unassign));
+    r->driver.push(frame(0x81, 8));
+    r->turns(1);
+    CHECK(!r->route.inputReviewNode());
+    r->driver.push(frame(0x82, 8)); // Same node, after the published terminal.
+    r->turns(1);
+    CHECK(r->route.inputReviewNode() == 2 && function.failure == E::RouteFailure::NONE &&
+          !function.inputNeedsReview);
 
     scenario = "lost input write acknowledgement";
     std::unique_ptr<Rig> lost(new Rig);
@@ -528,6 +535,8 @@ void testInputTrial() {
           !uncertain.inputEdited && !uncertain.inputRestored && lost->downloadsFrom(0) == 1);
     lost->release();
     CHECK(std::strcmp(lost->start("i2,3"), "input-review") == 0);
+    CHECK(!lost->start("S2,3,1,2,2000,3000,500"));
+    CHECK(lost->route.inputReviewNode() == 1);
 
     scenario = "changed 6041 after acknowledged input write";
     std::unique_ptr<Rig> changed(new Rig);
@@ -542,6 +551,26 @@ void testInputTrial() {
     const E::RouteRecord& drift = *changed->route.record();
     CHECK(drift.terminal && drift.failure == E::RouteFailure::OBSERVATION && drift.inputNeedsReview &&
           !drift.inputRestored && changed->downloadsFrom(0) == 1);
+    for (bool emergency : {false, true}) {
+        std::unique_ptr<Rig> late(new Rig);
+        inputTrialDrive(late->driver.drives[0]);
+        CHECK(!late->start(INPUT_TRIAL));
+        for (unsigned i = 0; i < 2000 && !late->route.record()->inputRestored; ++i)
+            late->turns(1);
+        CHECK(late->route.record()->inputRestored && late->route.active());
+        if (emergency)
+            late->driver.push(frame(0x81, 8)); // Even the no-error EMCY ends this input series.
+        else
+            late->driver.drives[0].status = 0x8010;
+        for (unsigned i = 0; i < 500 && late->route.active(); ++i)
+            late->turns(1);
+        const E::RouteRecord& affected = *late->route.record();
+        CHECK(affected.terminal && affected.failure == E::RouteFailure::OBSERVATION &&
+              affected.inputRestored && affected.inputNeedsReview && late->route.inputReviewNode() == 1);
+        CHECK(affected.emcy == emergency && late->downloadsFrom(0) == 2);
+        late->release();
+        CHECK(std::strcmp(late->start(INPUT_TRIAL), "input-review") == 0);
+    }
 }
 // Packet 4 and packet 22 step 2: the full read, 1003:00 and only the entries its count names, then
 // 1001 and 603F again. Uploads only, each through its own grant; every value is this fake's.
@@ -2988,6 +3017,16 @@ void testIoDi3() {
     u->driver.drives[0].monitor = uint16_t(1 | L::MONITOR_ALARM);
     const E::RouteRecord& y = u->run(di3Line(1, trial, 1));
     CHECK(y.failure == E::RouteFailure::REFUSED && y.statusPresent && u->downloadsFrom(0) == 0);
+
+    // Both paths to an assigned, inverted DI3 must refuse before the first download.
+    for (unsigned change : {1u, 3u}) {
+        std::unique_ptr<Rig> invalid(new Rig);
+        Drive& drive = invalid->driver.drives[0];
+        documentedInputs(drive, change == 1 ? 8 : 0);
+        drive.io[5] = change == 1 ? 0 : 7;
+        const E::RouteRecord& blocked = invalid->run(di3Line(1, trial, change));
+        CHECK(blocked.failure == E::RouteFailure::REFUSED && !invalid->downloadsFrom(0));
+    }
 }
 // No route exchange starts once its queue and response budget no longer fits before its deadline or the
 // route cutoff; the route then ends with nothing in flight. A 000B is a stop word and is exempt.
@@ -3525,6 +3564,102 @@ void testParseVelocityHome() {
     uint32_t big = 4294967294u;
     const std::string line = velocityLine(2, big, longest);
     CHECK(line.size() + 10 <= E::ROUTE_LINE && E::parseRouteCommand(line.data(), line.size(), p));
+}
+// Exercise the signed firmware grammar and the normal owner with a record supplied only by the fake board.
+// The production assembly has no qualified relation between 6064 and command coordinates.
+std::string runTravel(Rig& r, unsigned which, E::TravelQualification& q,
+                      void (*invalidate)(E::TravelQualification&) = nullptr) {
+    uint32_t trial = 700;
+    Drive& d = r.driver.drives[0];
+    r.primeMotionLimits = false;
+    d.statusBits = true;
+    const uint16_t configured[] = {16, 0, 1, 2, 3, 0, 0, 0, 0};
+    std::memcpy(d.io, configured, sizeof configured);
+    d.releaseWords = d.releasePattern = true;
+    if (which <= 3)
+        enabled(r, trial);
+    else {
+        releasedModeThree(d);
+        qualified(r, trial);
+    }
+    MoveSpec m;
+    m.interval = 500;
+    m.deadline = 2000;
+    m.stop = "2,8,1000,1000,500";
+    VelocitySpec v;
+    v.rpm = 3;
+    v.interval = 2500;
+    v.duration = 2900;
+    v.deadline = 4500;
+    const char* const windows[] = {"", "1,-16,16", "2,-4,4", "3,10,20", "4,-16,0", "5,-16,16"};
+    std::string line = (which <= 3 ? move(1, trial, m) : velocityLine(1, trial, v)) + "," + windows[which];
+    const size_t first = r.driver.requests.size();
+    const char* absent = r.start(line);
+    CHECK(absent && std::strcmp(absent, "travel-qualification") == 0 && r.driver.requests.size() == first);
+    q.record = 77;
+    q.target.channel = *r.services.channel(0);
+    q.target.nodeGeneration = r.services.node(0)->route.generation;
+    q.firmware.deviceType = DEVICE_TYPE;
+    q.firmware.hardwareVersion = HARDWARE;
+    q.firmware.softwareVersion = SOFTWARE;
+    q.firmware.vendorId = VENDOR;
+    q.firmware.productCode = PRODUCT;
+    q.firmware.revision = REVISION;
+    q.firmware.modelCode = MODEL;
+    q.firmware.firmwareCode = FIRMWARE;
+    q.commandStepsPerTurn = M::UnitScale(1000, 1, M::ScaleSource::QUALIFIED);
+    q.subdivision = d.subdivision;
+    q.qualifiedUs = r.console.now;
+    q.expiresUs = r.console.now + 15000000;
+    q.queueUs = q.responseUs = 10000;
+    if (invalidate)
+        invalidate(q);
+    CHECK(r.route.setTravelQualification(&q));
+    const char* rejected = r.start(line);
+    if (rejected) std::fprintf(stderr, "B4 case %u: %s\n", which, rejected);
+    CHECK(!rejected && !r.route.setTravelQualification(nullptr));
+    for (unsigned i = 0; i < 10000 && r.route.active(); ++i) {
+        if (which == 5 && d.velocity > 0)
+            d.position = 17;
+        r.turn();
+    }
+    const E::RouteRecord& record = *r.route.record();
+    if (invalidate) {
+        CHECK(record.terminal && record.failure == E::RouteFailure::PREREQUISITE &&
+              !std::strcmp(record.why, "travel-qualification") && !r.downloadsFrom(first));
+        return line;
+    }
+    if (record.failure != E::RouteFailure::NONE)
+        std::fprintf(stderr, "B4 case %u %s: %s\n", which, record.why, record.statusMessage);
+    CHECK(record.terminal && record.failure == E::RouteFailure::NONE && record.travelRecord == q.record);
+    if (which == 2 || which == 4) {
+        CHECK(!std::strcmp(record.why, "travel-refused") && !r.downloadsFrom(first));
+        CHECK(!record.moveRequested && !record.velocityRequested && r.driver.requests.size() > first);
+    } else if (which == 5) {
+        CHECK(wordsFrom(r, first, 1, 0x000f) == 1 && r.one.velocityAction().firstFailure == M::ActionOutcome::HOST_TRAVEL_LIMIT);
+        CHECK(!r.one.velocityNeedsStop() && r.one.velocityAction().stopOutcome == M::ActionOutcome::OBSERVED);
+    } else {
+        CHECK(wordsFrom(r, first, 1, 0x001f) == 1 && d.position == m.target && record.stopRequested);
+    }
+    return line;
+}
+void testTravelRoutes() {
+    scenario = "B4 qualified host travel";
+    for (unsigned which = 1; which <= 5; ++which) {
+        E::TravelQualification qualification;
+        std::unique_ptr<Rig> rig(new Rig);
+        runTravel(*rig, which, qualification);
+    }
+    void (*const invalid[])(E::TravelQualification&) = {
+        [](E::TravelQualification& q) { ++q.firmware.firmwareCode; },
+        [](E::TravelQualification& q) { ++q.subdivision; },
+        [](E::TravelQualification& q) { q.expiresUs = q.qualifiedUs + 250000; },
+        [](E::TravelQualification& q) { q.commandStepsPerTurn = M::UnitScale(32, 1, M::ScaleSource::QUALIFIED); }};
+    for (auto invalidate : invalid) {
+        E::TravelQualification qualification;
+        std::unique_ptr<Rig> rig(new Rig);
+        runTravel(*rig, 3, qualification, invalidate);
+    }
 }
 // MODE_THREE: two released, stationary reads, then the typed mode select (one 6060=3 and its cycles until
 // 6061 reads 3); refused before the write otherwise.
@@ -7023,6 +7158,12 @@ void writeTranscript(const char* path, bool all) {
     CHECK(c->run(clear).failure == E::RouteFailure::NONE);
     append(*c, clear);
     if (all) {
+        for (unsigned which = 1; which <= 5; ++which) {
+            E::TravelQualification qualification;
+            std::unique_ptr<Rig> travel(new Rig);
+            const std::string line = runTravel(*travel, which, qualification);
+            append(*travel, line);
+        }
         std::unique_ptr<Rig> snapshot(new Rig);
         inputTrialDrive(snapshot->driver.drives[0]);
         CHECK(snapshot->run("i1,1").failure == E::RouteFailure::NONE);
@@ -8646,6 +8787,7 @@ int main(int argc, char** argv) {
         writeTranscript(argv[2], std::strcmp(argv[1], "--transcript-all") == 0);
         return 0;
     }
+    testTravelRoutes();
     testNmtObservationCutoffs();
     testNmtFixedCutoffs();
     testNmtAndArmingGrammar();

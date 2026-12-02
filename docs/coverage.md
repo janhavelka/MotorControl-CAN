@@ -409,6 +409,14 @@ typed setting. No new vendor meaning, generic raw-write route or hardware
 qualification is assigned to these rows. The [prompt 77 report](reports/prompt_77.md)
 records software checks and specimen blockers.
 
+For prompt 77 the retained B1–B3 records cover readback, reversible DI edits
+and no-motion admission checks on both specimens. Host regressions also cover
+conflicting home assignments, an input becoming active during velocity setup,
+and aged evidence before a move download. Protocol 19 exercises the B4 host
+window through the existing move and velocity routes in a native fixture.
+Physical B4 still needs a qualified relation between command and reported
+position. Connected-switch reactions and homing remain owner trials.
+
 | Feature | Implementation and host checks | Device evidence |
 | --- | --- | --- |
 | One DI stop input (function 5 or 6, polarity bit) | `prepareStopInput`, `getStopInputs`, `getStopInputLevels` (`StopInput.h`), through the ordinary `prepareIoSettings`; console `io stop-input`; `stop_input_test`, `settings_write_test`, `probe_settings_app_test` | None: writes of codes 4 to 6 wait for the owner (COMMON); the polarity rule rests on one DI3 reading |

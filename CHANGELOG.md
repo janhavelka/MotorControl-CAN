@@ -18,6 +18,9 @@
   direction-specific blocking inputs before start, and homing compares the complete DI
   assignment and polarity with its fresh configuration. A function edit requires the
   terminal's effective input to be inactive.
+- S2 protocol 19 adds qualified host-window cases to the move and velocity routes. An
+  unresolved DI edit permits an explicit stop on either node and a snapshot of the
+  affected node. Physical host-window and wired-switch trials remain open.
 
 ### Wired stop line (prompt 62)
 

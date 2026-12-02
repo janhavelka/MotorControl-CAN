@@ -418,6 +418,23 @@ readback. Release the terminal and supply fresh state and a matching full
 configuration before another step. A lost write acknowledgement leaves the
 baseline retained for explicit reconciliation. See the [DI rules](io_settings.md#motion-input-facts-and-reversible-di-edits).
 
+On the S2, an unresolved DI edit holds new bench work. `Ti` can read the
+affected node's snapshot. An explicit stop on either node still uses its
+ordinary prerequisites. Use `Tj` for an unattended single-field edit. The
+runner checks the preceding snapshot against its uploaded values and treats
+an EMCY from the edited node in the retained post-trial tail as a failed trial.
+
+Bench route protocol 19 adds `--travel-case` and `--travel-window MIN MAX`
+to the existing `TG` absolute move and `TV` finite velocity routes. The move
+cases are `inside`, `outside` and `inward`. Velocity accepts
+`outward-velocity` and `crossing`. Each needs a planned stop, at most 60 rpm
+and a current fixture record for the exact route, boot, firmware, subdivision,
+command-to-feedback scale and measured service budgets. The route checks two
+stationary reports, restricts the distance to a quarter turn and records the
+case, window and qualification record ID in `TRIAL_TRAVEL`. A missing
+qualification refuses the route before acquisition. An unattended run also
+requires the explicit motion waiver. Physical B4 results remain open.
+
 ## Finite motion and actions (prompt 42)
 
 The same `ProbeConsole` inventory and parser compile in `native_probe`, Arduino

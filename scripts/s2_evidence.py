@@ -24,7 +24,7 @@ import re
 import sys
 from typing import NamedTuple
 
-from s2_bench import COMMANDS
+from s2_bench import COMMANDS, sign_line
 from console_jsonl import record_problems
 
 
@@ -267,6 +267,7 @@ GRAMMAR = (
         signals=(("health", "settingsOutcome"), ("health", "settingsUncertain"), ("status", "configuration")),
         per_node=True),
     Row("TRIAL_LIMITS", "TRIAL_LIMITS ", "summary", "which:u present:b 2202:x entries:u min:i max:i"),
+    Row("TRIAL_TRAVEL", "TRIAL_TRAVEL ", "summary", "case:u min:i max:i qualification:u"),
     Row("TRIAL_IO", "TRIAL_IO ", "summary",
         "which:u present:b entries:u polarity:x di0:x di1:x di2:x di3:x di4:x di5:x di6:x"),
     Row("TRIAL_INPUTS", "TRIAL_INPUTS ", "summary", "present:b 2101:x 60fd:x",
@@ -1643,7 +1644,7 @@ def _check_record(report, records, expect):
             report.error("limits_summary_count", header.number, "expected one local admission summary on success")
     plan = next((r for r in records if r.kind == "TRIAL_PLAN" and r.status == "parsed"), None)
     if route == "input-trial":
-        rows = _check_input_trial(report, header, plan, records, results, traffic, node, nodes)
+        rows = _check_input_trial(report, header, plan, records, results, traffic + tail, node, nodes)
         inventory = (rows, (107,)) if rows else None
         report.inventory_checked = rows is not None
     stop_after_failure = header.kind == "TRIAL" and (
@@ -1699,8 +1700,10 @@ def _check_node_terminals(report, results, frames, node, rows, stop_after_failur
             direction = int(route == "input-trial" and position in _INPUT_WRITES)
             if data.get("dir") != direction:
                 report.error("wrong_direction", result.number, "direction differs from the fixed input route")
-        if route == "limits-snapshot" and documented is not None and not data["outcome"] and data["size"] != documented:
-            report.error("wrong_typed_width", result.number, "limits-snapshot width differs from its fixed read")
+            if not data["outcome"] and not data["possible"]:
+                report.error("terminal_incoherent", result.number, "input transfer succeeded without a possible transmission")
+        if route in ("limits-snapshot", "input-trial") and documented is not None and not data.get("dir") and not data["outcome"] and data["size"] != documented:
+            report.error("wrong_typed_width", result.number, "input route width differs from its fixed read")
         if terminal_failure is not None and result.number not in guard_work and not (
                 stop_after_failure and
                 _stop_work(result, windows[cursor] if data["possible"] and cursor < len(windows) else None)):
@@ -1737,6 +1740,34 @@ def _check_node_terminals(report, results, frames, node, rows, stop_after_failur
     return terminal_failure
 
 
+def input_released_still(state):
+    """The B1/B2 fixture precondition, from its error, velocity, monitor and status uploads."""
+    return (all(state.get(field) == 0 for field in ("1001", "603f", "606c")) and
+            state.get("2100", 0) & 0x1C == 0x10 and state.get("6041", 6) & 6 == 0)
+
+
+def input_trial_candidate(words, di, kind, value):
+    """Derive the one permissible changed 2400 image from a checked nine-word baseline."""
+    if len(words) != 9 or di not in range(3, 7) or kind not in (0, 1):
+        raise ValueError("input trial needs nine words and one DI3..DI6 edit")
+    polarity = words[1]
+    for terminal, function in enumerate(words[2:]):
+        if function not in range(14) or (function and polarity & (1 << terminal)):
+            raise ValueError("baseline contains an undocumented or inverted assigned terminal")
+    candidate = words[:]
+    if kind:
+        if words[di + 2] or value not in (0, 1):
+            raise ValueError("polarity edit requires an undefined terminal and a bit value")
+        candidate[1] = (polarity & ~(1 << di)) | (value << di)
+    else:
+        if polarity & (1 << di) or words[di + 2] in (4, 5, 6) or value not in (0, 1, 2, 3, 7, 8, 9, 10, 11, 12, 13):
+            raise ValueError("function edit requires zero polarity and allowed assignments")
+        candidate[di + 2] = value
+    if candidate == words:
+        raise ValueError("input trial must change one field")
+    return candidate
+
+
 def _check_input_trial(report, header, plan, records, results, traffic, node, nodes):
     """Verify the route's exact one-field write, readbacks and settled restoration."""
     summaries = [r for r in records if r.kind == "TRIAL_INPUT_EDIT" and r.status == "parsed"]
@@ -1755,7 +1786,7 @@ def _check_input_trial(report, header, plan, records, results, traffic, node, no
     if not header.values["failure"] and (not state["edited"] or not state["restored"] or
                                          state["review"] or state["samples"] != 3):
         report.error("input_trial_not_restored", summaries[0].number, "missing edit, samples or restore")
-    if state["restored"] and (not state["edited"] or state["review"] or len(results) < 97):
+    if state["restored"] and (not state["edited"] or len(results) < 97):
         report.error("input_trial_not_restored", summaries[0].number, "restore contradicts retained evidence")
 
     def words(first, count):
@@ -1768,12 +1799,39 @@ def _check_input_trial(report, header, plan, records, results, traffic, node, no
     baseline = words(9, 9)
     if baseline is not None:
         original = baseline[sub]
-        candidate = baseline[:]
-        candidate[sub] = ((original & ~(1 << di)) | (value << di)) if kind else value
+        try:
+            candidate = input_trial_candidate(baseline, di, kind, value)
+        except ValueError as error:
+            if not header.values["failure"] or any(r.values.get("dir") and r.values["possible"] for r in results):
+                report.error("input_trial_policy", plan.number, str(error))
+            return rows
         expected = [candidate[sub], original]
-        downloads = [r for r in traffic if r.kind == "TRAFFIC" and _frame_node(r) == node and
+        downloads = [r for r in traffic if _frame_node(r) == node and
                      r.values.get("k") == 1 and r.values.get("dlc") == 8 and
                      bytes.fromhex(r.values["data"])[0] not in (0x40, 0x80)]
+        before = {"%04x" % r.values["object"][0]: int.from_bytes(bytes.fromhex(r.values["data"]), "little")
+                  for r in results[18:28] if not r.values["outcome"]}
+        if downloads and not input_released_still(before):
+            report.error("input_trial_preflight", downloads[0].number, "input write without released standstill")
+        if not kind:
+            for frame, start in zip(downloads, (18, 77)):
+                level = next((r.values for r in results[start:start + len(_INPUT_STATE)]
+                              if r.values["object"] == [0x2101, 0] and not r.values["outcome"]), None)
+                if level is None or int.from_bytes(bytes.fromhex(level["data"])[:2], "little") & (1 << di):
+                    report.error("input_trial_policy", frame.number, "function changed without an inactive terminal")
+        if downloads and not header.values["failure"]:
+            # Compare the same native fields as the firmware on every complete state read.
+            stable = {"1001", "603f", "2100", "6041", "6061", "6064", "606c"}
+            for result in results[29:]:
+                index = "%04x" % result.values["object"][0]
+                value = int.from_bytes(bytes.fromhex(result.values["data"]), "little")
+                if index in stable and value != before.get(index):
+                    report.error("input_trial_state_changed", result.number, "state changed after DI edit")
+            for frame in traffic:
+                v = frame.values
+                if (frame.number > downloads[0].number and v["k"] == RX and v["id"] == 0x80 + node
+                        and not v["ext"] and not v["rtr"] and v["dlc"] == 8):
+                    report.error("input_trial_emcy", frame.number, "EMCY after DI edit")
         for i, frame in enumerate(downloads):
             payload = bytes.fromhex(frame.values["data"])
             if i >= len(expected) or payload != bytes((0x2B, 0, 0x24, sub)) + expected[i].to_bytes(2, "little") + b"\0\0":
@@ -1899,6 +1957,8 @@ def _check_trial(report, records, meta):
     if header["route"] == "clear-alarm":
         _check_clear_method(report, records, meta)
     _check_change_request(report, records, meta)
+    if header["route"] in ("move", "velocity"):
+        _check_travel_request(report, records, header, meta.get("line", ""))
     if header["route"] == "input-trial" and meta.get("line"):
         _check_input_request(report, records, meta["line"])
     if header["route"] == "velocity-nmt":
@@ -1911,6 +1971,68 @@ def _check_trial(report, records, meta):
         for name, wanted in requested.items():
             if wanted is not None and start.values[name] != wanted:
                 report.error("wrong_procedure", start.number, "%s requested %s" % (name, wanted))
+
+
+def _check_travel_request(report, records, header, line):
+    """Compare B4's exact signed intent with its safety refusal or the move and checked stop."""
+    move = header["route"] == "move"
+    body = line.partition(",K")[0] if isinstance(line, str) else ""
+    fields = body[2:].split(",")
+    rows = {r.kind: r.values for r in records if r.status == "parsed"}
+    travel = rows.get("TRIAL_TRAVEL")
+    requested = len(fields) == (37 if move else 25)
+    if travel is None and not requested:
+        return
+    try:
+        if not travel or (line and (not requested or line != sign_line(body) or
+                                    not body.startswith("TG" if move else "TV"))):
+            raise ValueError("signed request and B4 summary differ")
+        case, lower, upper = [travel[k] for k in ("case", "min", "max")]
+        if line and [int(v) for v in fields[-3:]] != [case, lower, upper]:
+            raise ValueError("case or window differs")
+        if case not in ((1, 2, 3) if move else (4, 5)) or lower > upper:
+            raise ValueError("invalid case or window")
+        plan = rows.get("TRIAL_PLAN", {})
+        if line:
+            names = (("node", "trial", "attended", "sp", "target", "rpm", "up", "down", "deadline", "interval")
+                     if move else ("node", "trial", "attended", "rpm", "up", "down", "dur", "interval",
+                                   "deadline", "kind"))
+            if any(plan.get(name) != int(value) for name, value in zip(names, fields)) or (
+                    move and any(plan.get(key) != int(value) for key, value in zip(
+                        ("rel", "base", "obs", "kind", "after", "sd", "be", "si"), fields[26:34]))):
+                raise ValueError("motion or stop plan differs from signed fields")
+        if header["failure"]:
+            return
+        if not travel["qualification"]:
+            raise ValueError("no board qualification")
+        results = [r.values for r in records if r.status == "parsed" and r.kind == "RESULT"]
+        downloads = [v for v in results if v.get("dir")]
+        if case in (2, 4):
+            status = rows.get("TRIAL_STATUS", {})
+            expected = (2, 2010) if move else (1, 12)  # AxisError::LIMIT, VelocityError::HOST_TRAVEL_LIMIT.
+            if (header["why"] != "travel-refused" or (status.get("code"), status.get("detail")) != expected or
+                    downloads or len(results) != 42 or "TRIAL_MOVE" in rows or "TRIAL_VELOCITY" in rows):
+                raise ValueError("expected typed refusal with only its prerequisite reads")
+            return
+        stop = rows.get("TRIAL_STOP", {})
+        if not downloads or not stop.get("own") or stop.get("stopOutcome") != 1 or stop.get("completion") != 1:
+            raise ValueError("missing observed stop")
+        if move:
+            operation = rows.get("TRIAL_MOVE", {})
+            final = rows.get("TRIAL_LAST", {})
+            target = plan.get("target")
+            if not lower <= target <= upper or not operation.get("own") or (
+                    operation.get("moveCompletion") != 1 or final.get("6064") != target or final.get("606c") != 0):
+                raise ValueError("move did not reach its declared endpoint")
+        else:
+            run = rows.get("TRIAL_VELOCITY", {})
+            latest = next((r.values for r in records if r.kind == "TRIAL_VELOCITY_SAMPLE" and
+                           r.status == "parsed" and r.values["which"] == 1), {})
+            if (run.get("first") != 18 or run.get("stop") != 1 or run.get("needs") or
+                    run.get("velocityFenced") or not latest.get("present") or latest.get("position", lower) <= upper):
+                raise ValueError("missing crossing feedback or settled stop")
+    except (KeyError, TypeError, UnicodeError, ValueError) as error:
+        report.error("travel_evidence", None, str(error))
 
 
 def _check_input_request(report, records, line):
@@ -1953,7 +2075,8 @@ def _check_guard_request(report, guard, route, meta):
         if not separator or len(crc) != 8 or int(crc, 16) != zlib.crc32(body.encode("ascii")):
             raise ValueError("CRC")
         fields = body[2:].split(",")
-        if not body.startswith("T" + letter) or len(fields) not in (count, count + 1):
+        b4 = route == "velocity" and len(fields) == count + 3
+        if not body.startswith("T" + letter) or (not b4 and len(fields) not in (count, count + 1)):
             raise ValueError("route or field count")
         flags = int(fields[-1]) if len(fields) == count + 1 else 0
         if flags not in range(4) or flags != guard.values["experiments"]:

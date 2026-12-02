@@ -290,7 +290,8 @@ SETTINGS_LETTERS = frozenset(TRIALS[command][0] for command in SETTINGS_ROUTES)
 # (one reviewed non-enabling 6040 word), 12 the V line's last field, prompt 59's reverse probe, 13 the l route (one
 # 2500 loop selector write), 14 the explicit m/p/v change experiments, 15 the n moving NMT experiment, 16 the console's
 # paired armings a and e (s2_bench_console.py), whose record waits for `d`. Other images refuse.
-ROUTE_PROTOCOL = 18  # Prompt 77 adds the read-only Ti and one-edit Tj.
+ROUTE_PROTOCOL = 19  # B4 host-window suffixes on the existing move and velocity routes.
+TRAVEL_CASES = {"inside": 1, "outside": 2, "inward": 3, "outward-velocity": 4, "crossing": 5}
 MOTION_ROUTES = frozenset(letter for letter, motion, _ in TRIALS.values() if motion)
 # Routes whose line ends in a planned-stop tail of five fields, the first its kind.
 STOP_ROUTES = ("position", "relative", "move")
@@ -482,8 +483,8 @@ def _signal(parser, args, name):
     return [SIGNAL_SOURCES[source], mask, value]
 
 
-def input_baseline(path, node, serial):
-    """Load a completed read-only capture and its exact original 2400 words."""
+def input_baseline(path, node, serial, whole_snapshot=False):
+    """Load a verified, released B1 capture and its input words or complete read-only image."""
     import s2_evidence
 
     with (path / "request.json").open("rb") as source:
@@ -504,14 +505,26 @@ def input_baseline(path, node, serial):
     if report.verdict != "complete" or report.trace_lost or report.tail_lost:
         raise ValueError("the baseline must contain complete verified evidence")
     state = next((r.values for r in report.records if r.kind == "TRIAL_LAST" and r.status == "parsed"), {})
-    if (not state or state["1001"] or state["603f"] or state["606c"] or state["6041"] & 6 or
-            not state["2100"] & 16 or state["2100"] & 12):
+    results = [r.values for r in report.records if r.kind == "RESULT" and r.status == "parsed"]
+    for field in ("1001", "603f", "2100", "6041", "6061", "6064", "606c"):
+        observed = next((r for r in results if r["object"] == [int(field, 16), 0]), None)
+        if observed is None or state.get(field) != int.from_bytes(
+                bytes.fromhex(observed["data"])[:observed["size"]], "little", signed=field in ("6064", "606c")):
+            raise ValueError("the baseline state summary differs from its upload of " + field)
+    if not s2_evidence.input_released_still(state):
         raise ValueError("the baseline must show released standstill without a current error")
-    fields = [r.values for r in report.records if r.kind == "RESULT" and r.status == "parsed" and
-              r.values["object"][0] == 0x2400]
+    fields = [r for r in results if r["object"][0] == 0x2400]
     if [v["object"][1] for v in fields] != list(range(9)):
         raise ValueError("the baseline lacks the nine original 2400 words")
+    if whole_snapshot:
+        return [(v["object"], v["size"], v["data"]) for v in results], image.lower()
     return [int.from_bytes(bytes.fromhex(value["data"])[:2], "little") for value in fields], image.lower()
+
+
+def check_b4_final(path, node, serial, values, image):
+    observed, firmware = input_baseline(path, node, serial, whole_snapshot=True)
+    if observed != values or firmware != image:
+        raise ValueError("the B1 readback changed")
 
 
 def trial_line(args, parser):
@@ -528,7 +541,9 @@ def trial_line(args, parser):
         if not kind and 4 <= value <= 6:
             parser.error("input-trial does not assign function codes 4..6")
         try:
+            from s2_evidence import input_trial_candidate
             baseline, args.input_image = input_baseline(args.input_baseline, node, args.serial)
+            input_trial_candidate(baseline, terminal, kind, value)
         except (OSError, ValueError, TypeError, KeyError) as error:
             parser.error("input-trial baseline: %s" % error)
         fields += [1, terminal, kind, value, *baseline]
@@ -821,6 +836,27 @@ def trial_line(args, parser):
         if args.allow_pulse_limit_experiment and (args.command != "velocity" or not args.range_probe):
             parser.error("--allow-pulse-limit-experiment requires velocity --range-probe")
         fields.append(flags)
+    if args.travel_case:
+        case = TRAVEL_CASES[args.travel_case]
+        if args.command != ("move" if case <= 3 else "velocity") or args.travel_window is None:
+            parser.error("--travel-case requires its motion route and --travel-window MIN MAX")
+        if not args.unattended_waiver or not args.waiver_covers_motion or args.b4_baseline is None:
+            parser.error("B4 needs --unattended-waiver, --waiver-covers-motion and --b4-baseline")
+        lo, hi = args.travel_window
+        if not -2**31 <= lo <= hi < 2**31 or args.rpm > 60 or flags or args.reverse or args.range_probe:
+            parser.error("B4 needs an ordered I32 window and 1..60 rpm without experiment overrides")
+        if case <= 3:
+            if (args.stop_kind == "none" or args.move_base not in (None, "absolute") or args.observer or
+                    args.deadline_ms > 3000 or max(fields[-3:-1]) > 3000 or args.target == args.start_position or
+                    (lo <= args.target <= hi) != (case != 2) or (lo <= args.start_position <= hi) != (case != 3)):
+                parser.error("B4 move needs the case's absolute start and endpoint, a planned stop and at most 3000 ms each")
+        elif (args.duration_ms > 3000 or args.deadline_ms - args.duration_ms > 3000 or
+              args.rpm * args.deadline_ms > 15000):
+            parser.error("B4 velocity needs at most 3000 ms each for run and stop, and at most a quarter "
+                         "motor turn at the requested speed through the final cutoff")
+        fields.extend((case, lo, hi))
+    elif args.travel_window is not None:
+        parser.error("--travel-window requires --travel-case")
     return fields
 
 
@@ -840,7 +876,9 @@ def encode(command, fields):
 def _stop_tail(command, fields):
     """The planned-stop tail of a position, relative or move line: its last five fields, before position's
     and relative's optional trigger response field (prompt 55) when the line has one."""
-    return fields[10:15] if command in ("position", "relative") else fields[-5:]
+    if command in ("position", "relative") and len(fields) > 10:
+        return fields[10:15]
+    return fields[-8:-3] if command == "move" and len(fields) == 37 else fields[-5:]
 
 
 def motion_weight(command, fields):
@@ -862,6 +900,9 @@ def plan_bounds(command, fields):
     """(terminals, milliseconds) at most, as BenchRoute's terminalBound and durationBound count them, so
     that a plan the firmware would refuse as capacity or duration is refused here before it is sent and
     counted. fields is the line after T and its letter, without the integrity field."""
+    if (command == "move" and len(fields) == 37) or (command == "velocity" and len(fields) == 25):
+        terminals, duration = plan_bounds(command, fields[:-3])
+        return terminals + (31 if command == "move" else 22), duration
     if command in ("readiness-actions", "readiness-io", "readiness-tuning", "readiness-history"):
         return {"readiness-actions": 22, "readiness-io": 37, "readiness-tuning": 45, "readiness-history": 16}[command], 0
     if command == "settings-2202":
@@ -983,6 +1024,12 @@ def check_bounds(command, fields):
     if duration > ROUTE_DURATION_MS:
         raise Refused("duration: this plan can need %d ms, over %d inside the route cutoff" %
                       (duration, ROUTE_DURATION_MS))
+    if (command == "move" and len(fields) == 37) or (command == "velocity" and len(fields) == 25):
+        # B4 takes queue and response bounds from the board's physical qualification.
+        # The native operation compares those budgets with the actual deadline before its first download.
+        if command == "velocity" and fields[6] <= VELOCITY_WINDOW_MS + 2 * VELOCITY_WORD_MS:
+            raise Refused("B4 duration cannot cover the mandatory enable window and word intervals")
+        return
     services = MOVE_SERVICE_STEPS * (ROUTE_QUEUE_MS + ROUTE_RESPONSE_MS)
     if command == "move" and fields[8] <= services:
         raise Refused("move deadline: %d ms does not cover the library's %d services at %d + %d ms; it needs over "
@@ -1054,9 +1101,10 @@ def _send_problem(entry):
     fields = body[2:].split(",")
     if body[:2] != "T" + route or fields[:2] != [str(node), str(trial)]:
         return "line names another route, node or trial"
-    kind = fields[10] if route in ("P", "L") and len(fields) > 10 else fields[-5]
-    if route in STOP_LETTERS and (kind != "0") != bool(stop):
-        return "line's stop kind does not match stop %d" % stop
+    if route in STOP_LETTERS:
+        kind = _stop_tail({"P": "position", "L": "relative", "G": "move"}[route], fields)
+        if not kind or (kind[0] != "0") != bool(stop):
+            return "line's stop kind does not match stop %d" % stop
     if route in ("m", "p", "v", "n"):
         count = {"m": 6, "p": 19, "v": 24, "n": 22}[route]
         try:
@@ -1087,7 +1135,7 @@ def _send_problem(entry):
     # Protocol 12: a V entry names its reverse probe, the line's last (22nd) field; earlier V lines had 21 fields
     # and their entries no such name.
     if route == "V" and "reverse_probe" in entry and \
-            (len(fields) not in (22, 23) or entry["reverse_probe"] is not (fields[21] == "1")):
+            (len(fields) not in (22, 23, 25) or entry["reverse_probe"] is not (fields[21] == "1")):
         return "reverse_probe %r does not match the line's reverse field" % (entry["reverse_probe"],)
     return None
 
@@ -1249,7 +1297,7 @@ class Campaign:
                    entry.get("input_settled")}
         for entry in sends:
             if entry.get("command") == "input-trial" and entry["trial"] not in settled:
-                if command not in ("limits-snapshot", "stop") or node != entry["node"]:
+                if command != "stop" and (command != "limits-snapshot" or node != entry["node"]):
                     raise Refused("input trial %d on node %d has no verified settlement; review its retained baseline"
                                   % (entry["trial"], entry["node"]))
         highest = max((entry["trial"] for entry in sends), default=0)
@@ -1680,6 +1728,8 @@ def run_trial(args, fields, port, clock, meta, record=None):
             reason = "can_not_started"
         elif args.command == "input-trial" and args.input_image != values.get("elf", "").lower():
             reason = "input_baseline_image_mismatch"
+        elif args.b4_baseline and args.b4_image != values.get("elf", "").lower():
+            reason = "b4_baseline_image_mismatch"
     if reason is None:
         line = encode(args.command, fields)
         meta.update(line=line.decode("ascii").strip(), tx_hex=line.hex())
@@ -2007,6 +2057,11 @@ def arguments(argv):
                              "node" % (CAMPAIGN_MOTION_TOTAL, CAMPAIGN_PER_CASE))
     trial.add_argument("--fault-led", choices=("prompt", "unobserved"))
     trial.add_argument("--input-baseline", type=Path, help="input-trial: prior complete limits-snapshot directory")
+    trial.add_argument("--travel-case", choices=TRAVEL_CASES, help="B4 case on a qualified fixture")
+    trial.add_argument("--b4-baseline", type=Path, help="Same-node pre-campaign B1 capture. With "
+                       "limits-snapshot, verify the final released standstill and compare all 38 raw values.")
+    trial.add_argument("--travel-window", nargs=2, type=int, metavar=("MIN", "MAX"),
+                       help="B4 inclusive host window in absolute command steps")
     trial.add_argument("--input", type=int, help="input-trial: terminal number DI3..DI6")
     trial.add_argument("--input-edit", choices=("function", "polarity"), help="input-trial: meaning of --value")
     trial.add_argument("--no-motion-write-recorded", action="store_true",
@@ -2032,6 +2087,15 @@ def arguments(argv):
     if args.command != "input-trial" and (args.input_baseline or args.input is not None or args.input_edit is not None):
         parser.error("--input-baseline, --input and --input-edit belong to input-trial")
     is_trial = args.command in TRIALS
+    if (args.travel_case or args.travel_window) and args.command not in ("move", "velocity"):
+        parser.error("--travel-case and --travel-window belong to B4 move or velocity")
+    if args.b4_baseline is not None:
+        if not args.travel_case and args.command != "limits-snapshot":
+            parser.error("--b4-baseline belongs to a B4 case or its final limits-snapshot")
+        try:
+            args.b4_values, args.b4_image = input_baseline(args.b4_baseline, args.node, args.serial, whole_snapshot=True)
+        except (OSError, ValueError, TypeError) as error:
+            parser.error("invalid B4 baseline: " + str(error))
     if args.start_qualified is not None or args.stop_qualified is not None:
         parser.error("--start-qualified and --stop-qualified are refused: no record of this fixture measured a mode 3 "
                      "start or stop, and velocity runs as the library's %s, which claims neither" % VELOCITY_SCOPE)
@@ -2040,6 +2104,8 @@ def arguments(argv):
             parser.error("--unattended-waiver belongs to trial commands")
         if not args.unattended_waiver.strip():
             parser.error("--unattended-waiver needs the user's statement")
+        if args.command == "io-di3":
+            parser.error("unattended input edits require input-trial with a snapshot and restore")
         if released_start(args) and not args.waiver_covers_motion:
             parser.error("--unattended-waiver refuses a released enable: word 7 moves the rotor to "
                          "the drive's internal command with no bound known, so the attendant with the independent "
@@ -2159,6 +2225,8 @@ def capture_request(args, argv, fields, backend, clock, ask, usb, operator, camp
         if args.command == "input-trial":
             meta["input_baseline"] = {"capture": str(args.input_baseline), "elf": args.input_image,
                                       "words": fields[6:], "terminal": fields[3], "edit": fields[4], "value": fields[5]}
+        if args.b4_baseline:
+            meta["b4_baseline"] = {"capture": str(args.b4_baseline), "elf": args.b4_image}
         if args.command == "enable":
             meta["enable_start"] = "RELEASED" if released_start(args) else "NO_MOTION_WRITE_RECORDED"
             if args.released:
@@ -2219,9 +2287,9 @@ def capture_request(args, argv, fields, backend, clock, ask, usb, operator, camp
                                     r.values.get("possible") for r in report.records)
                     meta["input_settled"] = ((reason == "refused" and report.verdict == "refused") or
                                              (reason == "ended" and bool(result) and
-                                              report.verdict in ("complete", "failed-evidence") and
                                               not report.trace_lost and not report.tail_lost and not result["review"] and
-                                              (result["restored"] or not submitted)))
+                                              ((report.verdict == "complete" and result["restored"]) or
+                                               (report.verdict == "failed-evidence" and not submitted))))
                 for key, check in (("velocity_alert", velocity_alert), ("enable_alert", enable_alert),
                                    ("controlword_alert", controlword_alert), ("position_change_alert", position_change_alert)):
                     alert = check(args.command, fields, body)
@@ -2291,6 +2359,12 @@ def capture_request(args, argv, fields, backend, clock, ask, usb, operator, camp
         return 1
     if report.verdict in ("incomplete", "inconsistent"):
         return 1
+    if args.command == "limits-snapshot" and args.b4_baseline:
+        try:
+            check_b4_final(args.output, args.node, args.serial, args.b4_values, args.b4_image)
+        except (OSError, ValueError, TypeError) as error:
+            print("B4 final verification failed:", error, file=sys.stderr)
+            return 1
     return 3 if report.verdict == "failed-evidence" else 0
 
 
