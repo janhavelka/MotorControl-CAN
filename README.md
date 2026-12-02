@@ -5,6 +5,11 @@ over Classical CANopen. The installed core uses caller-owned contexts and suppli
 events. It performs no I/O, allocation, clock reads, sleeps or automatic retries.
 Applications own the controller, time, scheduling and retained results.
 
+Start with the [one-axis program](https://github.com/janhavelka/MotorControl-CAN/blob/main/examples/minimal_axis/main.cpp).
+It binds one common axis, reads its mode, enables, moves, halts and releases, checking each
+admission and terminal. The [native application guide](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/native_application.md)
+shows how to run it and how to submit work from another task.
+
 This is a **development software candidate**, version **0.1.0**, not a published
 or physically qualified release. Lichuan C is the only implemented profile.
 CL86-C specimen observations do not establish support for every firmware or the
