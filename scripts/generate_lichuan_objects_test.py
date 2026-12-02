@@ -756,7 +756,10 @@ class GenerationTests(unittest.TestCase):
         self.assertNotIn("const char*", header)
         self.assertIn("profile.sets = 4", header)
         self.assertIn("profile.slots = 4", header)
-        self.assertEqual(header.count("CANOPEN::PdoObject("), 10)
+        self.assertEqual(header.count("CANOPEN::PdoObject("), 12)
+        for index in ("2100", "2101"):
+            self.assertIn("PdoObject(0x" + index + ", 0x00, 2, CANOPEN::PdoSign::UNSIGNED, "
+                          "CANOPEN::PdoRole::RAW, false, true)", header)
         for word in ("60400010", "60FF0020", "60600008", "607A0020", "60810020",
                      "60410010", "60FD0020", "60610008", "60640020", "606C0020"):
             self.assertIn("0x" + word + "u", header)

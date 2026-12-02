@@ -9296,7 +9296,31 @@
               "Q02",
               "Q20"
             ],
-            "generation_type": "resolved"
+            "generation_type": "resolved",
+            "pdo_observation": {
+              "directions": [
+                "TPDO"
+              ],
+              "role": "RAW",
+              "representation": "UNSIGNED",
+              "source_refs": [
+                {
+                  "id": "EDS",
+                  "section": "2100",
+                  "line_start": 1247,
+                  "line_end": 1255
+                },
+                {
+                  "id": "EN86",
+                  "page": 17
+                },
+                {
+                  "id": "ZH86",
+                  "page": 18
+                }
+              ],
+              "live_qualification_required": true
+            }
           },
           "read_owner_prompt": 19,
           "read_disposition": "accepted_not_qualified",
@@ -9406,7 +9430,31 @@
               "Q01",
               "Q20"
             ],
-            "generation_type": "resolved"
+            "generation_type": "resolved",
+            "pdo_observation": {
+              "directions": [
+                "TPDO"
+              ],
+              "role": "RAW",
+              "representation": "UNSIGNED",
+              "source_refs": [
+                {
+                  "id": "EDS",
+                  "section": "2101",
+                  "line_start": 1256,
+                  "line_end": 1264
+                },
+                {
+                  "id": "EN86",
+                  "page": 17
+                },
+                {
+                  "id": "ZH86",
+                  "page": 18
+                }
+              ],
+              "live_qualification_required": true
+            }
           },
           "read_owner_prompt": 19,
           "read_disposition": "accepted_not_qualified",

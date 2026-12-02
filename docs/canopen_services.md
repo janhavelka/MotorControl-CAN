@@ -798,6 +798,12 @@ only standard Classical data.
 
 ### Source templates versus actual-map evidence
 
+A confirmed TPDO layout may also describe `2100:00` and `2101:00` as two-byte
+status fields. The EDS marks them mappable. EN86 PDF p17 and ZH86 PDF p18
+describe read-only motion status and input status. The EDS RW spelling stays
+in the ledger. Passive layout validation confers no write permission or
+sample provenance. Neither word appears in the original default TPDOs.
+
 Generated `profiles/lichuan_c/Pdo.h` exposes `LICHUAN_C::pdoProfile(profileId)`
 and `pdoTemplate(direction, number, output)`. These come from the single reviewed
 ledger, without linking catalogue strings. Lichuan source facts describe four

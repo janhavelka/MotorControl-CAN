@@ -557,10 +557,10 @@ class LedgerTests(unittest.TestCase):
                     entry(data, key)["read_disposition"] = value
                     self.reject(data, "read disposition must match the DEC-1 accepted list")
 
-    def test_pdo_observation_is_exactly_ten_passive_default_targets(self):
+    def test_pdo_observation_covers_default_targets_and_passive_status_words(self):
         facts = [value for obj in LEDGER["objects"] for value in obj["entries"]
                  if "pdo_observation" in value["review"]]
-        self.assertEqual(len(facts), 10)
+        self.assertEqual(len(facts), 12)
         for value in facts:
             fact = value["review"]["pdo_observation"]
             self.assertIs(fact["live_qualification_required"], True)
@@ -572,6 +572,7 @@ class LedgerTests(unittest.TestCase):
 
     def test_pdo_metadata_mutations_rejected(self):
         cases = [
+            ("0x2100:00", "directions", ["RPDO"], "directions differ"),
             ("0x6064:00", "directions", ["RPDO"], "directions differ"),
             ("0x6064:00", "representation", "UNSIGNED", "representation conflicts"),
             ("0x6061:00", "representation", "SIGNED", "representation conflicts"),

@@ -339,7 +339,7 @@ def pdo_header(objects, rows):
              '/** Portable library value contracts; no device I/O. */\nnamespace MotorControlCAN {\n',
              '/** Lichuan documentary PDO layouts; model/firmware and live evidence remain unqualified. */\n',
              'namespace LICHUAN_C {\n\n', r'''/** Return reviewed raw-layout facts without authorizing any service or action.
- * The returned table has static lifetime and contains ten default-mapped objects.
+ * The returned table has static lifetime and includes the ten EDS default targets and two passive status words.
  * Unresolved mode/velocity signedness remains raw-only. No time, I/O or allocation.
  * @param[in] profileId Caller-selected profile identity, nonzero for subsequent validation.
  * Zero remains invalid; this constructor does not establish a model binding.

@@ -281,6 +281,10 @@ def pdo_observation_errors(objects):
                 claim["bits"].append(value & 255)
     if len(claims) != 10:
         errors.append("PDO observation: expected ten original default-mapped targets")
+    # The monitor and digital-input words are EDS-mappable U16 status on EN86 p17
+    # and ZH86 p18. Accept only passive TPDO decoding on a confirmed map.
+    for key in ("0x2100:00", "0x2101:00"):
+        claims[key] = {"directions": {"TPDO"}, "refs": [], "bits": [16]}
     for key, row in rows.items():
         review = row.get("review", {})
         observation = review.get("pdo_observation") if isinstance(review, dict) else None

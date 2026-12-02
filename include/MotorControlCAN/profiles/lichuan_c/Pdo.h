@@ -15,7 +15,7 @@ namespace MotorControlCAN {
 namespace LICHUAN_C {
 
 /** Return reviewed raw-layout facts without authorizing any service or action.
- * The returned table has static lifetime and contains ten default-mapped objects.
+ * The returned table has static lifetime and includes the ten EDS default targets and two passive status words.
  * Unresolved mode/velocity signedness remains raw-only. No time, I/O or allocation.
  * @param[in] profileId Caller-selected profile identity, nonzero for subsequent validation.
  * Zero remains invalid; this constructor does not establish a model binding.
@@ -24,6 +24,8 @@ namespace LICHUAN_C {
  */
 inline CANOPEN::PdoProfile pdoProfile(uint32_t profileId) noexcept {
     static const CANOPEN::PdoObject objects[] = {
+        CANOPEN::PdoObject(0x2100, 0x00, 2, CANOPEN::PdoSign::UNSIGNED, CANOPEN::PdoRole::RAW, false, true),
+        CANOPEN::PdoObject(0x2101, 0x00, 2, CANOPEN::PdoSign::UNSIGNED, CANOPEN::PdoRole::RAW, false, true),
         CANOPEN::PdoObject(0x6040, 0x00, 2, CANOPEN::PdoSign::UNSIGNED, CANOPEN::PdoRole::RAW, true, false),
         CANOPEN::PdoObject(0x6041, 0x00, 2, CANOPEN::PdoSign::UNSIGNED, CANOPEN::PdoRole::RAW, false, true),
         CANOPEN::PdoObject(0x6060, 0x00, 1, CANOPEN::PdoSign::RAW, CANOPEN::PdoRole::RAW, true, false),

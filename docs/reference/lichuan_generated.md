@@ -3398,7 +3398,7 @@ Read ownership is separate from whole-object ownership. Only Prompt 19/20/21/22/
 | Effect | Read monitor only despite EDS RW. |
 | Prerequisites | ["Raw acquisition retains route, source and observation provenance; it may precede exact-model binding.", "Model-specific interpretation or effects require a selected model/firmware binding and only the applicable feature gates."] |
 | Edge behavior | Not specified by the retained source. |
-| Documentary review | {"gate_ids": ["Q01", "Q02", "Q20"], "generation_type": "resolved", "read_effect": "not_established", "status": "complete", "type_policy": "Retain exact EDS wire width and signedness; no conversion to another profile type.", "value_policy": "Bits 0 in-position, 1 homed, 2 running, 3 alarm, 4 released (0 enabled, 1 released), 5 positive and 6 negative software limit.", "write_policy": "not_writable"} |
+| Documentary review | {"gate_ids": ["Q01", "Q02", "Q20"], "generation_type": "resolved", "pdo_observation": {"directions": ["TPDO"], "live_qualification_required": true, "representation": "UNSIGNED", "role": "RAW", "source_refs": [{"id": "EDS", "line_end": 1255, "line_start": 1247, "section": "2100"}, {"id": "EN86", "page": 17}, {"id": "ZH86", "page": 18}]}, "read_effect": "not_established", "status": "complete", "type_policy": "Retain exact EDS wire width and signedness; no conversion to another profile type.", "value_policy": "Bits 0 in-position, 1 homed, 2 running, 3 alarm, 4 released (0 enabled, 1 released), 5 positive and 6 negative software limit.", "write_policy": "not_writable"} |
 | Conflicts | ["C06"] |
 | Owner prompt | 19 |
 | Read owner prompt | 19 |
@@ -3425,7 +3425,7 @@ Read ownership is separate from whole-object ownership. Only Prompt 19/20/21/22/
 | Effect | Read monitor only despite EDS RW. |
 | Prerequisites | ["Raw acquisition retains route, source and observation provenance; it may precede exact-model binding.", "Model-specific interpretation or effects require a selected model/firmware binding and only the applicable feature gates."] |
 | Edge behavior | Not specified by the retained source. |
-| Documentary review | {"gate_ids": ["Q01", "Q20"], "generation_type": "resolved", "read_effect": "not_established", "status": "complete", "type_policy": "Retain exact EDS wire width and signedness; no conversion to another profile type.", "value_policy": "Bits 0..6 logical DI0..6 active state; not physical voltage.", "write_policy": "not_writable"} |
+| Documentary review | {"gate_ids": ["Q01", "Q20"], "generation_type": "resolved", "pdo_observation": {"directions": ["TPDO"], "live_qualification_required": true, "representation": "UNSIGNED", "role": "RAW", "source_refs": [{"id": "EDS", "line_end": 1264, "line_start": 1256, "section": "2101"}, {"id": "EN86", "page": 17}, {"id": "ZH86", "page": 18}]}, "read_effect": "not_established", "status": "complete", "type_policy": "Retain exact EDS wire width and signedness; no conversion to another profile type.", "value_policy": "Bits 0..6 logical DI0..6 active state; not physical voltage.", "write_policy": "not_writable"} |
 | Conflicts | ["C06"] |
 | Owner prompt | 19 |
 | Read owner prompt | 19 |
