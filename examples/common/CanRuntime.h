@@ -229,7 +229,7 @@ struct Slot {
     Slot() noexcept : work() {}
     const CanIdentity& identity() const noexcept { return phase == Phase::DONE ? result.id : work.command.id; }
     Phase phase = Phase::FREE;
-    bool cancel = false, cancelSent = false;
+    bool cancel = false, cancelSent = false, overtakenBeforeDispatch = false;
 };
 /** @endcond */
 /** Stationary caller-owned storage; use the free functions after construction. Do not copy/reset live work. */
@@ -276,6 +276,16 @@ bool canRuntimeTake(CanRuntimeDetail::IngressState& state, const CanIdentity& id
 /** Request local withdrawal. Active commands keep their own settlement and uncertainty.
  * @param state Ingress. @param id Exact admitted identity. @return True on the first pending withdrawal. */
 bool canRuntimeCancel(CanRuntimeDetail::IngressState& state, const CanIdentity& id) noexcept;
+/** Recheck an ACTIVE command immediately before its first native effect. A backend waiting for
+ * output capacity must call this again on resumption. Once a native request exists, settle it
+ * normally so that later cancellation cannot discard an in-flight command's uncertainty.
+ * @param state Worker ingress. @param command Unmodified command supplied by start/poll.
+ * @param nowUs Current worker time, microseconds. @param refusal Unchanged on success; on
+ * failure the exact local terminal to return, including identity and frozen binding.
+ * @return True when the current reservation still permits first dispatch. The executor checks
+ * live controller, binding and drive prerequisites as usual. */
+bool canRuntimeMayDispatch(CanRuntimeDetail::IngressState& state, const CanCommand& command,
+                           uint64_t nowUs, CanTerminal& refusal) noexcept;
 /** One owner service, at most two pending polls, one supervisor call, one optional application step, then at most one start (stop first).
  * Only the worker calls this function. Foreground operations use the short configured lock.
  * @param state Ingress. @param executor Backend, stable while work is pending.

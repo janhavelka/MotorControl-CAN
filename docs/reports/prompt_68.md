@@ -39,6 +39,12 @@ The stop bypass applies until ordinary work enters the native session. An in-fli
 still reach the drive, and the original operation keeps that transmission evidence. The job
 observes newly published faults and terminals before the worker selects another command.
 
+The blocked-console regression reproduced a move reaching the fake drive after a later stop had
+already settled. The console had reserved a runtime slot, then deferred native admission until
+there was room for its reply. The worker now checks cancellation, the original stop cut, binding
+epochs, motion inhibit and deadline again at that deferred admission. A checked HALT and a
+refused stop each withdraw the older move before its trigger.
+
 ## Verification
 
 The initial read-only S2 regression used ESP-Prog2 serial `94A990398B40` on COM15 with image

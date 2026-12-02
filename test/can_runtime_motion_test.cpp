@@ -177,6 +177,108 @@ void haltWhileBothAxesRun() {
     CHECK(status.axes[0].configured && status.axes[1].configured && status.axes[0].uncertaintyGeneration);
     CHECK(!status.axes[1].uncertaintyGeneration && r.two.drive.position == 9000);
 }
+void realHeadlessJobStopsBothDuringBlockedBulk() {
+    if (C::SdoClient::CHANNELS < 2) return;
+    Fixture r(true);
+    r.arm(1);
+    r.arm(2);
+    r.compact();
+    r.drive.travelReads = r.two.drive.travelReads = 100;
+    E::CanRuntimeMotion::Board board;
+    board.context = &r;
+    board.check = [](void* context, const E::CanCommand& c, const E::ConsoleLine*, uint64_t now, char (&)[80]) -> const char* {
+        if (c.kind != E::CanCommandKind::STOP) return nullptr;
+        auto& f = *static_cast<Fixture*>(context);
+        auto& motor = c.channel == 0 ? f.motion : f.other;
+        E::StopPolicy stop;
+        stop.deadlineUs = now + LEAD;
+        stop.options.service = reads();
+        stop.options.observationIntervalUs = 1000;
+        stop.options.maximumAgeUs = 0;
+        const auto& observed = motor.session().moveObservation();
+        const auto& state = observed.state == M::ReadState::SUCCEEDED ? observed : f.axis(c.channel+1).state;
+        return motor.setStopPrerequisites(state,stop) ? nullptr : "stop_policy_refused";
+    };
+    r.executor.setBoard(board);
+    r.tick();
+    CHECK(r.job.loadDemo(16000,120,9000,120,40) && r.job.start(r.now));
+    r.output.blocked = true;
+    r.line("@420 caps");
+    for (unsigned i=0; i<=E::CAN_EVENT_CAPACITY; ++i) E::canRuntimeNotify(r.ingress,E::CanEvent());
+    for (unsigned i=0; i<500 && r.job.status().state != E::JobState::WAITING; ++i) {
+        r.tick();
+        if (r.wire.sentCount >= 100 && r.served == r.wire.sentCount && r.stamped == r.served &&
+            r.wire.reportRead == r.wire.reportWrite && r.wire.rxRead == r.wire.rxWrite) r.compact();
+    }
+    const auto& job = r.job.status();
+    if (job.state != E::JobState::WAITING || job.stopConfirmed != 3)
+        std::fprintf(stderr,"job %s %s step %u motion %u/%u stop %u/%u mask %u/%u edges %u/%u\n",
+            E::jobStateName(job.state),E::jobReasonName(job.reason),unsigned(job.stepIndex),
+            unsigned(job.motion[0].outcome),unsigned(job.motion[1].outcome),unsigned(job.stop[0].outcome),
+            unsigned(job.stop[1].outcome),unsigned(job.stopConfirmed),unsigned(job.stopUnconfirmed),r.drive.edges,r.two.drive.edges);
+    CHECK(job.state == E::JobState::WAITING && job.reason == E::JobReason::UNCERTAIN);
+    CHECK(job.stopAttempted == 3 && job.stopConfirmed == 3 && !job.stopUnconfirmed);
+    CHECK(r.drive.edges == 1 && r.two.drive.edges == 1);
+    for (unsigned lane=0; lane<2; ++lane) {
+        const auto& move = job.motion[lane];
+        const auto& stop = job.stop[lane];
+        CHECK(move.id.source == E::CanSource::JOB && move.nativeOperation && move.outcome == E::CanOutcome::CANCELLED && move.uncertain);
+        CHECK(stop.id.source == E::CanSource::JOB && stop.id.token != move.id.token && stop.nativeOperation);
+        CHECK(stop.fast == (lane == 1) && stop.outcome == E::CanOutcome::SUCCEEDED && stop.checkedStandstill && !stop.uncertain);
+    }
+    CHECK(E::canRuntimeStats(r.ingress).event.overflow && r.output.text.empty() && !r.console.drained());
+    r.output.blocked=false;
+    for (unsigned i=0;i<1000;++i) r.tick();
+    r.line("@421 job status 0");
+    for (unsigned i=0;i<50;++i) r.tick();
+    r.line("@422 job status 1");
+    for (unsigned i=0;i<80;++i) r.tick();
+    for (unsigned lane=0;lane<2;++lane) {
+        const std::string start = "\"lane\":"+std::to_string(lane);
+        const size_t offset = r.output.text.find(start);
+        CHECK(offset != std::string::npos);
+        const std::string row=r.output.text.substr(offset,r.output.text.find('\n',offset)-offset);
+        CHECK(row.find("\"token\":\""+std::to_string(job.motion[lane].id.token)+"\"")!=std::string::npos);
+        CHECK(row.find("\"token\":\""+std::to_string(job.stop[lane].id.token)+"\"")!=std::string::npos);
+    }
+    CHECK(r.drive.edges == 1 && r.two.drive.edges == 1 && job.state == E::JobState::WAITING);
+}
+void withheldConsoleMoveCannotCrossLaterStop(bool armStop) {
+    Fixture r;
+    r.arm();
+    r.line("@5 accel 100 ms");
+    for (unsigned i=0;i<30;++i) r.tick();
+    r.line("@6 decel 100 ms");
+    for (unsigned i=0;i<30;++i) r.tick();
+    r.output.blocked = true;
+    r.line("@7 caps");
+    for (unsigned i=0;i<60;++i) r.tick();
+    CHECK(r.console.stats().queued == E::ProbeConsole::ORDINARY_REPLIES);
+    r.line("@8 move absolute 16000 steps native 120 configured deadline 400");
+    r.tick();
+    CHECK(r.executor.pendingConsole() && !r.motion.retained() && E::canRuntimeStats(r.ingress).command.depth == 0);
+    E::StopPolicy policy;
+    policy.deadlineUs = r.now + LEAD;
+    policy.options.service = reads();
+    policy.options.observationIntervalUs = 1000;
+    policy.options.maximumAgeUs = 0;
+    if (armStop) CHECK(r.motion.setStopPrerequisites(r.state,policy));
+    auto halt = r.move();
+    halt.kind = E::CanCommandKind::STOP;
+    halt.id.requestId = 19;
+    E::CanIdentity id;
+    CHECK(E::canRuntimeSubmit(r.ingress,halt,r.now,id) == E::CanAdmission::ACCEPTED);
+    E::CanTerminal stopped;
+    for (unsigned i=0;i<150 && !E::canRuntimeInspect(r.ingress,id,stopped); ++i) r.tick();
+    CHECK(E::canRuntimeTake(r.ingress,id,stopped) && stopped.checkedStandstill == armStop);
+    r.output.blocked = false;
+    for (unsigned i=0;i<500;++i) r.tick();
+    CHECK(r.drive.edges == 0 && !r.motion.retained());
+    const size_t start=r.output.text.find("\"id\":8,");
+    CHECK(start != std::string::npos);
+    const auto reply=r.output.text.substr(start,r.output.text.find('\n',start)-start);
+    CHECK(reply.find("withdrawn") != std::string::npos && reply.find("\"ok\":false") != std::string::npos);
+}
 void queuedConsoleExpiresWithoutMotion() {
     Fixture r;
     r.arm();
@@ -197,6 +299,9 @@ int main() {
     retainedRealMoveWithBlockedOutput();
     consoleTerminalBeforeBulkDelivery();
     haltWhileBothAxesRun();
+    realHeadlessJobStopsBothDuringBlockedBulk();
+    withheldConsoleMoveCannotCrossLaterStop(false);
+    withheldConsoleMoveCannotCrossLaterStop(true);
     queuedConsoleExpiresWithoutMotion();
     std::printf("runtime motion: %u checks passed\n",checks);
 }

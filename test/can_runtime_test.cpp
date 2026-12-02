@@ -442,6 +442,60 @@ void olderStopCannotClearNewerUncertainty() {
     CHECK(r.take(normal, E::CanOutcome::SUCCEEDED).checkedStandstill);
     CHECK(E::canRuntimeStatus(r.state).axes[0].motionInhibited);
 }
+void deferredEffectStillHonorsStopAndIdentity() {
+    Rig r;
+    r.asynchronous = true; // start retained a line, but no output room or native effect yet.
+    auto motion = r.command(35, 0, E::CanCommandKind::CONSOLE_LINE);
+    motion.motion = true;
+    motion.id = r.submit(motion);
+    E::CanTerminal refusal;
+    CHECK(!E::canRuntimeMayDispatch(r.state, motion, r.now, refusal) && refusal.outcome == E::CanOutcome::REFUSED);
+    r.step();
+    refusal.nativeOperation = UINT32_MAX;
+    CHECK(E::canRuntimeMayDispatch(r.state, motion, r.now, refusal) && refusal.nativeOperation == UINT32_MAX);
+    auto foreign = motion;
+    foreign.id.source = E::CanSource::CONSOLE_HUMAN;
+    CHECK(!E::canRuntimeMayDispatch(r.state, foreign, r.now, refusal) && refusal.id.source == foreign.id.source);
+
+    r.asynchronous = false;
+    auto stop = r.submit(r.command(36, 0, E::CanCommandKind::STOP));
+    r.nextResult.outcome = E::CanOutcome::REFUSED;
+    r.step();
+    r.take(stop, E::CanOutcome::REFUSED); // Refused at the backend, but accepted into the runtime stop lane.
+    r.bus.axes[0].standstillGeneration = 1;
+    r.step();
+    CHECK(!E::canRuntimeStatus(r.state).axes[0].motionInhibited);
+    r.executor.poll = [](void* p, const E::CanCommand& c, uint64_t now, E::CanTerminal& out) {
+        Rig& rig = *static_cast<Rig*>(p);
+        CHECK(!E::canRuntimeMayDispatch(rig.state, c, now, out)); // Reopening output cannot send the old command.
+        return true;
+    };
+    r.step();
+    const auto retired = r.take(motion.id, E::CanOutcome::CANCELLED);
+    CHECK(!retired.uncertain && retired.execution == M::ActionExecution::NOT_TRANSMITTED && !retired.nativeOperation);
+    CHECK(!E::canRuntimeMayDispatch(r.state, motion, r.now, refusal) && refusal.outcome == E::CanOutcome::REFUSED);
+}
+void deferredCancellationAndDeadline() {
+    for (unsigned reason = 0; reason < 3; ++reason) {
+        Rig r;
+        r.asynchronous = true;
+        auto c = r.command(50, 0, E::CanCommandKind::CONSOLE_LINE);
+        c.motion = true;
+        c.deadlineUs = r.now + (reason == 1 ? 2 : 20);
+        c.id = r.submit(c);
+        r.step();
+        if (reason == 0) CHECK(E::canRuntimeCancel(r.state, c.id));
+        if (reason == 2) {
+            ++r.bus.axes[0].binding.configurationGeneration;
+            r.step(); // Sample the replacement before the waiting producer resumes.
+        }
+        E::CanTerminal out;
+        CHECK(!E::canRuntimeMayDispatch(r.state, c, r.now + 1, out));
+        CHECK(out.outcome == (reason == 0 ? E::CanOutcome::CANCELLED :
+                              reason == 1 ? E::CanOutcome::EXPIRED : E::CanOutcome::REFUSED));
+        CHECK(out.id.token == c.id.token && !out.uncertain && !out.nativeOperation && M::sameBinding(out.binding, c.binding));
+    }
+}
 void oppositeBootBeforeNewDispatch() {
     Rig r;
     auto c = r.command(100, 0, E::CanCommandKind::MOVE_ABSOLUTE);
@@ -545,6 +599,8 @@ int main() {
     checkedStopPrecedesInterruptedMovePublication();
     olderStopCannotClearNewerUncertainty();
     heldStopExcludesQueuedDeviceWork();
+    deferredEffectStillHonorsStopAndIdentity();
+    deferredCancellationAndDeadline();
     oppositeBootBeforeNewDispatch();
     concurrentProducerDuringStart();
     std::printf("can_runtime: %u checks, ingress %zu bytes\n", checks, sizeof(E::CanRuntimeDetail::IngressState));

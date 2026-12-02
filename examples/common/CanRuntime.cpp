@@ -128,6 +128,7 @@ CanAdmission reserve(IngressState& s, const CanCommand& c, uint64_t now, CanIden
     }
     Slot& slot = s.slots[idx];
     slot.work.command = c;
+    slot.overtakenBeforeDispatch = false;
     slot.work.command.id.token = ++s.lastToken;
     slot.work.command.submittedUs = now;
     const CanAxisStatus& axis = s.status.axes[c.channel];
@@ -198,6 +199,38 @@ void local(CanTerminal& t, CanOutcome outcome, const char* message) {
     t.outcome = outcome;
     t.status = M::Status(M::Err::INVALID_CONFIG, int32_t(outcome), message);
 }
+bool refuseDispatch(const CanCommand& command, uint64_t now, CanTerminal& result,
+                    CanOutcome outcome, const char* message) {
+    result = CanTerminal();
+    result.id = command.id;
+    result.kind = command.kind;
+    result.channel = command.channel;
+    result.binding = command.binding;
+    result.completedUs = now;
+    local(result, outcome, message);
+    return false;
+}
+bool dispatchAllowed(IngressState& s, Slot& slot, uint64_t now, CanTerminal& result) {
+    const CanCommand& command = slot.work.command;
+    const CanPriority p = priority(command);
+    const unsigned ch = command.channel;
+    slot.overtakenBeforeDispatch = p == CanPriority::AXIS_STOP && !command.fast &&
+                                         command.id.token < s.fastCut[ch];
+    if (slot.cancel || slot.overtakenBeforeDispatch || (moves(command) && command.id.token < s.stopCut[ch]))
+        return refuseDispatch(command, now, result, CanOutcome::CANCELLED, "withdrawn before dispatch");
+    if (!command.noDeadline && now >= command.deadlineUs)
+        return refuseDispatch(command, now, result, CanOutcome::EXPIRED, "command expired in the queue");
+    if (p == CanPriority::ORDINARY && held(s, ch) && !inspectOnly(command))
+        return refuseDispatch(command, now, result, CanOutcome::REFUSED, "stop held before dispatch");
+    if (p == CanPriority::ORDINARY && moves(command) && s.status.axes[ch].motionInhibited)
+        return refuseDispatch(command, now, result, CanOutcome::INHIBITED, "axis motion inhibited before dispatch");
+    const CanAxisStatus& axis = s.status.axes[ch];
+    if (p != CanPriority::GROUP_STOP && p != CanPriority::RECOVERY && command.binding.logicalAxisId &&
+        axis.configured && !inspectOnly(command) && (!M::sameBinding(command.binding, axis.binding) ||
+        (command.nodeGeneration && command.nodeGeneration != axis.nodeGeneration)))
+        return refuseDispatch(command, now, result, CanOutcome::REFUSED, "command binding or lifecycle changed before dispatch");
+    return true;
+}
 void publishStatus(IngressState& s, const CanRuntimeStatus& snapshot, uint64_t now) {
     if (s.status.controllerReady != snapshot.controllerReady) notify(s, CanEventKind::STATE, 0, now);
     for (unsigned ch = 0; ch < CAN_RUNTIME_AXES; ++ch) {
@@ -230,7 +263,7 @@ void publishStatus(IngressState& s, const CanRuntimeStatus& snapshot, uint64_t n
     s.status.publishedUs = now;
     s.status.controllerReady = snapshot.controllerReady;
 }
-void finish(IngressState& s, const CanCommand& c, CanTerminal& t, uint64_t now, bool overtaken = false) {
+void finish(IngressState& s, const CanCommand& c, CanTerminal& t, uint64_t now) {
     Slot* slot = find(s, c.id);
     if (!slot || slot->phase != Phase::ACTIVE) return;
     if (t.outcome == CanOutcome::PENDING || t.outcome > CanOutcome::INHIBITED) {
@@ -275,7 +308,7 @@ void finish(IngressState& s, const CanCommand& c, CanTerminal& t, uint64_t now, 
         // covers that earlier dispatch, only on the same live axis, as long as its native fence is clear.
         const bool covered = same && !s.nativeInhibit[ch] && (moves(c) || stop) &&
                              slot->work.dispatchPass < s.checkedStopPass[ch];
-        if ((uncertain & bit) || (stop && !overtaken && !(checked & bit))) {
+        if ((uncertain & bit) || (stop && !slot->overtakenBeforeDispatch && !(checked & bit))) {
             if (!covered) {
                 if (!axis.motionInhibited) count(axis.inhibitGeneration);
                 s.inhibitAfterPass[ch] = std::max(s.inhibitAfterPass[ch], slot->work.dispatchPass);
@@ -342,6 +375,13 @@ bool canRuntimeCancel(IngressState& s, const CanIdentity& id) noexcept {
     }
     if (s.hooks.wake) s.hooks.wake(s.hooks.context);
     return true;
+}
+bool canRuntimeMayDispatch(IngressState& s, const CanCommand& c, uint64_t now, CanTerminal& refusal) noexcept {
+    Guard lock(s);
+    Slot* slot = find(s, c.id);
+    if (!slot || slot->phase != Phase::ACTIVE)
+        return refuseDispatch(c, now, refusal, CanOutcome::REFUSED, "command has no active reservation");
+    return dispatchAllowed(s, *slot, now, refusal);
 }
 bool canRuntimeService(IngressState& s, const CanExecutor& executor, uint64_t now) noexcept {
     CanTerminal terminals[3]; // A previous immediate terminal plus this pass's two native polls.
@@ -414,7 +454,6 @@ bool canRuntimeService(IngressState& s, const CanExecutor& executor, uint64_t no
     if (executor.beforeDispatch) executor.beforeDispatch(executor.applicationContext, now);
     CanCommand command;
     CanTerminal result;
-    bool overtaken = false;
     {
         Guard lock(s);
         drain(s);
@@ -425,21 +464,7 @@ bool canRuntimeService(IngressState& s, const CanExecutor& executor, uint64_t no
         if (p == CanPriority::ORDINARY) --s.stats.command.depth;
         slot->work.dispatchPass = s.stats.heartbeat;
         slot->phase = Phase::ACTIVE; // Dispatch linearizes here. Producers can now request withdrawal.
-        overtaken = p == CanPriority::AXIS_STOP && !command.fast && command.id.token < s.fastCut[command.channel];
-        if (slot->cancel || overtaken || (moves(command) && command.id.token < s.stopCut[command.channel]))
-            local(result, CanOutcome::CANCELLED, "withdrawn before dispatch");
-        else if (!command.noDeadline && now >= command.deadlineUs)
-            local(result, CanOutcome::EXPIRED, "command expired in the queue");
-        else if (p == CanPriority::ORDINARY && held(s, command.channel) && !inspectOnly(command))
-            local(result, CanOutcome::REFUSED, "stop held before dispatch");
-        else if (p == CanPriority::ORDINARY && moves(command) && s.status.axes[command.channel].motionInhibited)
-            local(result, CanOutcome::INHIBITED, "axis motion inhibited before dispatch");
-        else if (p != CanPriority::GROUP_STOP && p != CanPriority::RECOVERY &&
-                 command.binding.logicalAxisId && s.status.axes[command.channel].configured &&
-                 !inspectOnly(command) &&
-                 (!M::sameBinding(command.binding, s.status.axes[command.channel].binding) ||
-                  (command.nodeGeneration && command.nodeGeneration != s.status.axes[command.channel].nodeGeneration)))
-            local(result, CanOutcome::REFUSED, "command binding or lifecycle changed before dispatch");
+        dispatchAllowed(s, *slot, now, result);
     }
     if (result.outcome == CanOutcome::PENDING) {
         if (!executor.start) local(result, CanOutcome::REFUSED, "no command executor");
@@ -454,7 +479,7 @@ bool canRuntimeService(IngressState& s, const CanExecutor& executor, uint64_t no
     }
     {
         Guard lock(s);
-        finish(s, command, result, now, overtaken);
+        finish(s, command, result, now);
         s.lastDispatch = result;
         s.dispatchTerminal = true;
     }

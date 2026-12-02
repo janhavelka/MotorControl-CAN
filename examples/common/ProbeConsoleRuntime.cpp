@@ -211,11 +211,9 @@ bool CanRuntimeMotion::dispatchLine(const CanCommand& c, uint64_t now, CanTermin
     return true;
 }
 bool CanRuntimeMotion::startLine(const CanCommand& c, Line& pending, ConsoleLine& line, uint64_t now, CanTerminal& out) noexcept {
-    if (!c.noDeadline && now >= c.deadlineUs) {
-        out.outcome = CanOutcome::EXPIRED;
-        out.status = M::Status(M::Err::INVALID_CONFIG, 0, "expired_in_console_queue");
-        return true;
-    }
+    // A line may have waited in ACTIVE solely for reply capacity. No native request exists yet:
+    // a newer stop or cancellation still withdraws it at the actual dispatch boundary.
+    if (!canRuntimeMayDispatch(ingress_, c, now, out)) return true;
     const unsigned slot = c.textSlot;
     if (slot >= TEXT_SLOTS || textOwners_[slot] != c.id.token) {
         out.outcome = CanOutcome::FAILED;
