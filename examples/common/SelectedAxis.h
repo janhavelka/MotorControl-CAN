@@ -22,7 +22,11 @@ class SelectedAxisFault {
      * @return True for an attached axis with missing route evidence or a possible fault. */
     static bool sample(void* context, const MotorControlCAN::Binding& binding) noexcept {
         const auto& self = *static_cast<const SelectedAxisFault*>(context);
-        if (!self.binding_.logicalAxisId || !MotorControlCAN::sameBinding(self.binding_, binding)) return false;
+        // A confirmed local settings edit advances configuration on this same node. Keep the
+        // EMCY baseline from the original attachment across that change.
+        MotorControlCAN::Binding attachment = self.binding_;
+        attachment.configurationGeneration = binding.configurationGeneration;
+        if (!attachment.logicalAxisId || !MotorControlCAN::sameBinding(attachment, binding)) return false;
         const auto* node = self.node_;
         return !node || !MotorControlCAN::sameBinding(node->route.binding, binding) ||
                (node->emcyCount != self.baseline_ &&
@@ -65,7 +69,8 @@ class SelectedAxis {
                  MotorControlCAN::LICHUAN_C::SettingsModel model) noexcept
         : app_(app), console_(console), model_(model), session_(owner),
           motion_(app, owner, session_, live_, axis_, reference_),
-          commissioning_(owner, services, session_, live_) {
+          commissioning_(owner, services, session_, live_),
+          driveIo_(app, owner, services, session_, live_, axis_, reference_) {
         motion_.attachRecords(records_);
     }
     SelectedAxis(const SelectedAxis&) = delete;            ///< The helpers borrow the members.
@@ -104,6 +109,7 @@ class SelectedAxis {
         if (!console_.attachMotion(motion_))
             return false;
         console_.attachCommissioning(commissioning_); // False only for another one already attached.
+        console_.attachDriveIo(driveIo_);
         attached_ = true;
         return true;
     }
@@ -116,7 +122,7 @@ class SelectedAxis {
      * operation on this session: route it to preflight and never fall through to another check. */
     bool ownsDownload(MotorControlCANOwner::SequenceId sequence,
                       const MotorControlCAN::CANOPEN::SdoTransfer& transfer) const noexcept {
-        return attached_ && (motion_.ownsDownload(sequence, transfer) ||
+        return attached_ && (motion_.ownsDownload(sequence, transfer) || driveIo_.ownsDownload(sequence, transfer) ||
                              (commissioning_.retained() && transfer.operation == commissioning_.heldOperation() &&
                               session_.ownsDownload(sequence, transfer)));
     }
@@ -131,6 +137,8 @@ class SelectedAxis {
             return false;
         if (motion_.ownsDownload(sequence, transfer))
             return motion_.preflight(sequence, transfer, nowUs, driveFault);
+        if (driveIo_.ownsDownload(sequence, transfer))
+            return !driveFault && driveIo_.settings()->preflight(sequence, transfer, nowUs);
         return commissioning_.preflight(sequence, transfer, nowUs);
     }
     /** @return The live target the helpers act on; meaningful once attached(). */
@@ -154,6 +162,7 @@ class SelectedAxis {
     AxisSession session_;
     ProbeMotion motion_;
     ProbeCommissioning commissioning_;
+    DriveIo driveIo_;
     bool attached_ = false;
 };
 } // namespace MotorControlCANExample

@@ -171,6 +171,17 @@ class TwaiAdapter {
     uint32_t startedEpoch() const noexcept { return initialized_ ? epoch_ : 0; }
     /** @return Copied callbacks borrowing this stationary adapter for owner lifetime. */
     Transport transport() noexcept;
+    /** Install a board interlock to sample on the owner task before each SDK submission attempt
+     * of an ordinary SDO download, including attempts after DEFERRED. A refusal withdraws the
+     * staged frame as proved unsent. An already submitted frame keeps its possible effects.
+     * @param context Borrowed application storage for the callback lifetime.
+     * @param check Optional check of the exact borrowed transfer at supplied monotonic microseconds.
+     */
+    void setDownloadInterlock(void* context,
+                              bool (*check)(void*, const MotorControlCAN::CANOPEN::SdoTransfer&, uint64_t)) noexcept {
+        interlockContext_ = context;
+        downloadInterlock_ = check;
+    }
     /** First half of a turn, before owner.service: copy ISR facts and publish TX reports.
      * Backward time inhibits and invalidates owner evidence at its last accepted
      * supplied time. It cannot retire an active SDK frame or settle its remote effect.
@@ -209,6 +220,8 @@ class TwaiAdapter {
     } slots_[TX_CAPACITY];
     MotorControlCAN::CANOPEN::SdoClient& services_;
     TwaiDriver driver_;
+    void* interlockContext_ = nullptr;
+    bool (*downloadInterlock_)(void*, const MotorControlCAN::CANOPEN::SdoTransfer&, uint64_t) = nullptr;
     TwaiConfig config_;
     TwaiDiagnostics diagnostics_;
     TwaiErrorCounters lastRead_;

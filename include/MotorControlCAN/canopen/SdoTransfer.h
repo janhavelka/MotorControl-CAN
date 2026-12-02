@@ -95,6 +95,7 @@ struct SdoCompletion {
     Generation nodeGeneration = 0; ///< Passive node lifecycle epoch at admission, zero if no anchor was configured then.
     bool queued = false; ///< A request frame entered retirable local staging; no TX is implied.
     bool transmissionPossible = false; ///< At least one request frame crossed the application boundary.
+    uint64_t firstTxReportUs = 0; ///< First accepted positive controller TX report processing time; valid only with transmissionConfirmed.
     bool transmissionConfirmed = false; ///< Application confirmed a frame TX/ACK; not SDO success.
     bool protocolAcknowledged = false; ///< Matching complete SDO success only.
     bool effectPossible = false; ///< Possible device-changing effect, including a successful unqualified read.

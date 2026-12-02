@@ -133,7 +133,7 @@ registered [I/O suite](https://github.com/janhavelka/MotorControl-CAN/blob/main/
 through the actual fake SDO owner, tests failures and checks that only uploads
 are emitted. Isolated installed/exported consumers exercise output-register
 readback without catalogue strings, vendor files, Python or the optional stack.
-Typed device CLI routes remain planned under prompts 40-42.
+The shared console provides the explicit sampling and assignment commands below.
 
 ## Explicit DI settings
 
@@ -222,6 +222,39 @@ Evidence and limits:
 
 Console (selected axis, same fresh prerequisites as `io set`): `io stop-input DI 5|6 0|1`. During the owner's absence
 COMMON forbids assigning codes 4 to 6 and writing DI0..DI2 on the bench, so it is host-tested only.
+
+## Sampling and assigning inputs from upper firmware
+
+The shared Arduino and ESP-IDF console uses `DriveIo` on its first explicitly selected Lichuan axis.
+The following sequence samples the live drive before an operator assigns one terminal. Wait for the
+terminal result and issue `release ID` with that command's operation ID after each sample.
+
+1. Run `io sample configuration`. Inspect the count, polarity and seven function words at
+   `2400:00..08`. The finite plan uses the documented input group already read on both CL86-C specimens.
+   The drive must be reachable over its current confirmed channel.
+2. Run `io sample state`. The MONITORS and STATUS blocks include logical inputs at `2101` (bits 0..6),
+   logical outputs at `2102` (bits 0..2) and the stationary/fault evidence required for an edit.
+   Each value carries its acquisition times. Repeat this command for another live sample, or use
+   `read state monitors` for the monitor block alone.
+3. Use `io assign DI FUNCTION POLARITY` on the same axis. Choose the terminal and polarity from
+   the actual wiring. As independent examples on verified free terminals, `io assign 3 5 1` selects
+   stop with reversed polarity, `io assign 4 2 0` selects positive limit, and `io assign 5 1 0`
+   selects origin. Negative limit is 3 and emergency-stop input is 6. Reacquire both samples before
+   each new edit. The example accepts configuration up to 30 seconds old and a state acquisition
+   started within the past second. These are application timing choices.
+
+Only documented values are accepted. To preserve active protection, the example refuses to replace
+or reverse an existing origin, limit, enable or stop assignment. Every other terminal and the
+unexplained polarity bits keep their observed values. The native operation writes changed fields
+and compares the complete `2400:00..08` readback. An unchanged candidate uses the fresh configuration
+sample directly. A successful edit advances the local configuration generation and retires old
+motion evidence. The console reports partial acknowledgements and uncertain effects on failure.
+An edit is explicit and volatile. Startup, release, recovery and the example trials never perform it.
+
+`io do` and `io 60fe` report the applicable closed write gate before issuing any CAN work. The
+terminal/function map, conflicting addresses and output value/mask truth table still need the
+measurements below. A `2102` bit records the drive's reported logical output. Verify the physical
+terminal separately with the documented load and wiring.
 
 ## Per-field decisions for DO, filters and output commands
 

@@ -464,3 +464,13 @@ The common feedback tests cover independent position and rate calibration, stale
 | Checked read-only startup and reboot acknowledgment | `StartupChecks`, `startup_checks_test` | Prior raw readback provides expectations; startup image trial pending |
 | MCU reset history and guarded snapshot | `ApplicationEventLog`, `EspApplicationStore`, `application_event_log_test` | Software reset/watchdog trial pending |
 | Console application settings and reports | `ProbeConsoleStartup`, shared runtime and board hooks | S2 placement and hardware behavior pending |
+
+## Prompt 69 application I/O
+
+The shared Arduino/ESP-IDF worker supports an SP706-gated stop line, a debounced stop
+button and mapped axis switches, enable permit, supply relay, per-axis brake and
+four status LEDs. Fake GPIO and native CAN tests exercise health loss, resumed WDI,
+delayed or failed stop delivery, permit loss and brake sequencing. Drive-side
+assignment uses volatile register readback. DO and 60FE writes retain their
+per-field gates. Electrical behavior, switch latency under load, brake timing and
+drive response to loss of CAN remain unqualified. [Stage report](reports/prompt_69.md)

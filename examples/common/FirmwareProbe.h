@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: MIT
  */
 #pragma once
+#include "ApplicationIo.h"
+#include "HardwareWatchdog.h"
 #include "DeviceEvidence.h"
 #include "ProbeApp.h"
 #include "TwaiAdapter.h"
@@ -76,19 +78,6 @@ struct TransceiverConfig {
     int silentPin = -1;                        ///< GPIO wired to the silent input; -1 none.
     SilentLevel silentLevel = SilentLevel::NONE; ///< Board fact: which level means silent.
 };
-/** Optional wired stop line (prompt 62, examples/common/StopLine.h, docs/host_loss.md). Board facts
- * only, no defaults: runPin -1 means no line. With a run pin every level is 0 or 1; a pulse pin needs
- * both times with tripGapUs above pulseHalfPeriodUs; a permit pin needs its level. FirmwareBoard.h
- * checks the pins against the target at compile time; the firmware drives nothing else from it. */
-struct StopLineBoard {
-    int runPin = -1;     ///< GPIO that energizes the line (optocoupler LED) at runLevel; -1 none.
-    int runLevel = -1;   ///< Electrical level (0 or 1) of the run state.
-    int pulsePin = -1;   ///< Watchdog input GPIO (for example SP706 WDI); -1 none.
-    int permitPin = -1;  ///< Readback GPIO (for example the watchdog's output); -1 none.
-    int permitLevel = -1; ///< Electrical level (0 or 1) at which the readback permits run.
-    uint64_t pulseHalfPeriodUs = 0; ///< Time between pulse edges; zero without a pulse pin.
-    uint64_t tripGapUs = 0; ///< Owner-turn gap that latches stop; with the half period, at most the chip's minimum timeout.
-};
 /** Application-owned GPIO used for the silent input; the core and adapters never drive it. */
 struct SilentPin {
     void* context = nullptr; ///< Stationary; outlives the assembly.
@@ -105,6 +94,9 @@ struct FirmwareConfig {
     TwaiConfig controller;   ///< Pins, bitrate, queue depths and timing; no usable defaults.
     TransceiverConfig transceiver; ///< Optional silent input; NONE keeps the transceiver uncontrolled.
     bool startupChecks = false; ///< Explicit board opt-in for the two-axis checked startup recipe.
+    HardwareWatchdogBoard watchdog; ///< External supervisor wiring and timeout, absent by default.
+    ApplicationIoBoard applicationIo; ///< MCU input/output pins and mechanical timings from the board.
+    uint64_t ioObservationAgeUs = 0; ///< Maximum age of drive feedback used for brake release and LEDs; required with a brake.
     StopLineBoard stopLine; ///< Optional wired stop line; runPin -1 leaves it absent.
 };
 /** Board-level reason a configuration is refused; controller timing/queue values are
@@ -339,7 +331,7 @@ class FirmwareProbe {
     // The owner holds one context for every transport callback, so it gets this assembly and
     // each callback forwards to the adapter's own. Only beforeTransmit adds anything.
     MotorControlCANOwner::Transport ownerTransport() noexcept;
-    bool controlled() const noexcept { return config_.transceiver.silentLevel != SilentLevel::NONE; }
+    bool controlled() const noexcept { return transceiverConfig_.silentLevel != SilentLevel::NONE; }
     bool requestSilent(bool silent) noexcept;
     void publishSelectedBitrate() noexcept;
     bool invalidate() noexcept;
@@ -349,7 +341,8 @@ class FirmwareProbe {
     MotorControlCANOwner::Transport adapter_; // The adapter's callbacks, copied once.
     DownloadPreflight preflight_;
     SilentPin silent_;
-    FirmwareConfig config_;
+    TwaiConfig controller_;
+    TransceiverConfig transceiverConfig_;
     CanBusOwner owner_;
     ProbePlatform platform_;
     ProbeApp app_;

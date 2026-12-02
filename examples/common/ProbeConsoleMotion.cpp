@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Grammar follows MotorControl-RS ProbeConsole; native policies remain in the typed CAN APIs.
+#include "ApplicationIo.h"
+#include "HardwareWatchdog.h"
 #include "ProbeConsoleText.h"
 #include "CanRuntimeMotion.h"
 #include <new>
@@ -458,7 +460,9 @@ void ProbeConsole::dispatchStopLine(const ConsoleLine& line, uint64_t now) noexc
     if (eq(action, "stop"))
         status = stopLine_->stop(StopLineCause::REQUEST, now);
     else if (eq(action, "release"))
-        status = stopLine_->release(now);
+        status = boardIo_ && !boardIo_->stopButtonClear()
+            ? M::Status(M::Err::INVALID_CONFIG, 0, "stop_button_active_or_unknown")
+            : watchdog_ ? watchdog_->release(now) : stopLine_->release(now);
     if (!status && !eq(action, "stop")) {
         error(line.id, line.json, "stopline", status.msg ? status.msg : M::errToString(status.code), false,
               status.code, status.detail);

@@ -39,6 +39,12 @@ Each axis can be selected, changed or stopped while another axis retains work.
 Optional PSRAM storage is for application-owned cold records; the core remains
 heap-free and live transport/stop storage stays internal.
 
+The shared firmware includes examples for an external SP706 watchdog, a wired stop
+button, axis switches, permit, supply relay and brakes. Drive input assignments
+are volatile and explicitly requested. The board supplies its own wiring and
+timing. [Application I/O guide](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/firmware_examples.md) and [attended trials](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/hardware_bench.md)
+
+
 ## Install and use the native core
 
 Requirements: CMake 3.19+, Ninja and a C++11 compiler. From the repository or

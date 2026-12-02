@@ -128,8 +128,8 @@ MotorControlCANOwner::Transport FirmwareProbe::ownerTransport() noexcept {
     return t;
 }
 bool FirmwareProbe::requestSilent(bool silent) noexcept {
-    const bool high = (config_.transceiver.silentLevel == SilentLevel::HIGH) == silent;
-    const bool accepted = silent_.drive(silent_.context, config_.transceiver.silentPin, high);
+    const bool high = (transceiverConfig_.silentLevel == SilentLevel::HIGH) == silent;
+    const bool accepted = silent_.drive(silent_.context, transceiverConfig_.silentPin, high);
     transceiver_ = !accepted ? TransceiverState::FAILED
                    : silent  ? TransceiverState::SILENT_REQUESTED
                              : TransceiverState::NORMAL_REQUESTED;
@@ -143,7 +143,8 @@ bool FirmwareProbe::prepare(const FirmwareConfig& config) noexcept {
     check_ = callbacksValid_ ? checkFirmwareConfig(config, silent_.drive != nullptr)
                              : FirmwareConfigCheck::INVALID_PLATFORM;
     if (check_ == FirmwareConfigCheck::OK) {
-        config_ = config;
+        controller_ = config.controller;
+        transceiverConfig_ = config.transceiver;
         // Silence first, so no later step can make the transceiver drive the bus before the
         // explicit start. Without a silent input the stopped controller is the only inhibitor.
         prepared_ = !controlled() || requestSilent(true);
@@ -158,7 +159,7 @@ bool FirmwareProbe::start() noexcept {
         return false;
     started_ = true;
     retired_ = false; // Even a refused SDK start can leave a partial node to delete.
-    running_ = transport_.start(config_.controller, owner_.controllerEpoch());
+    running_ = transport_.start(controller_, owner_.controllerEpoch());
     installFailed_ = !running_ && transport_.diagnostics().installFailures != 0;
     if (running_ && (!controlled() || requestSilent(false)))
         return true;
@@ -274,7 +275,7 @@ bool FirmwareProbe::selectBitrate(uint32_t bitrate, uint32_t& previous) noexcept
     const uint32_t before = transport_.bitrate();
     if (!running_ || !transport_.selectRecoveryBitrate(bitrate))
         return false;
-    config_.controller.bitrate = bitrate;
+    controller_.bitrate = bitrate;
     // The facts change only when the controller runs at it (publishSelectedBitrate).
     selectedBitrate_ = bitrate;
     selectedEpoch_ = transport_.startedEpoch();

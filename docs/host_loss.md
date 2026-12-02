@@ -67,7 +67,7 @@ These are common industrial patterns (practice), listed simplest first.
 5. **Start in STOP after every boot.** The line is STOP until the application has checked the drives and the operator
    or the application releases it explicitly. Releasing it never enables a drive, clears a fault or restarts motion.
    Every trip the circuit or the application can see (a watchdog timeout, an MCU reset, and a supply dip where RESET
-   drives EN or WDO is read back) ends in this state: a watchdog output that returns to the run
+   drives EN or the low WDO level is actually sampled) ends in this state: a watchdog output that returns to the run
    level, or toggling that resumes, never releases the line by itself.
 6. **Certified safety where people are at risk.** An emergency-stop button with a safety relay or contactor removes
    motor power. The DI stop line and every CAN command are functional stops, not safety functions.
@@ -99,11 +99,15 @@ chips below). Q1 holds STOP in those cases: RUN floats to its pull-down while th
 keeps it low after boot. The firmware also drops RUN and latches STOP whenever it stops toggling or sees a trip: a gap
 since its last toggle that reached the chip's minimum timeout, a readback of nWDO on an MCU input, or the reset
 reason. It raises RUN only on an explicit release while WDI is driven and toggling. A supply dip that the MCU survives
-returns nWDO high without a WDI edge, so the board needs either RESET to EN or an nWDO readback to see it (inferred
-from the datasheet).
+returns nWDO high without a WDI edge. Without RESET to EN or a WDO readback, the MCU has no evidence of that dip.
+A polled WDO input can also miss a low pulse entirely between samples. If the machine must retain every such trip,
+route RESET to EN with a RUN pin that really loses drive, or use a physical latch with explicit reset. Check both the
+pin and the effective drive input on the finished board. A WDO readback taken upstream of the optocoupler cannot
+detect an open drive-side wire. Reclosing that wire needs its own latched trip or downstream return if the line must
+stay at STOP through reconnection.
 
-The [prompt 69](prompts/69_application_io_watchdog.md) trials prove each failure path on the wired board: unplug, MCU
-reset, stopped toggling, a frozen pin and power returning after a loss.
+The [attended trial record](hardware_bench.md#application-io-and-external-watchdog-trials) covers each failure path,
+including unplugging the line, MCU reset, stopped toggling, a frozen pin and power returning after a loss.
 
 ### Watchdog chips
 
@@ -167,11 +171,33 @@ Not verified: ESP32-S2/S3 boot time and each pin's reset-default pull; the SP706
   raises RUN, and only with a healthy current service, two pulse edges after a baseline write and the readback at
   run. A failed RUN write leaves the state UNKNOWN, withholds the pulse and every service writes stop again. Releasing never touches a drive. The shared
   firmware ([firmware guide](firmware_examples.md#wired-stop-line-prompt-62)) drives it from board settings, with
-  health meaning "the owner's progression has not failed", and `GroupStop` drops the line before its per-axis stops.
+  and `GroupStop` drops the line before its per-axis stops.
   Console: `stopline status|stop|release` and `io stop-input DI 5|6 0|1` ([CLI contract](cli_contract.md)).
-- Planned: the dedicated CAN task that toggles the watchdog from its health
-  ([prompt 68](prompts/68_application_task_structure.md)), and the watchdog-chip, MCU input and output examples with
-  their trials ([prompt 69](prompts/69_application_io_watchdog.md)).
+
+### External SP706 on the CAN owner
+
+The board selects `WatchdogChip::SP706REN_L_TR` in its `MOTORCONTROLCAN_APPLICATION_IO_HEADER`. Supply the RUN and
+WDI pins, the optional WDO readback pin and level, the pulse interval, the trip gap, the chip's minimum timeout,
+and the three wiring facts `resetToEn`, `wdoToMr` and `wdoReadback`. GPIO assignments and the healthy service
+interval come from this board. Table 3 gives the SP706R watchdog timeout as 1.00 s minimum, 1.60 s typical and
+2.25 s maximum for VCC below 3.6 V under its stated operating conditions. Choose a trip gap at or below the
+guaranteed minimum, with margin over the WDI edge interval plus the longest healthy owner turn. With a fixed-level
+WDI the actual silicon may take up to its specified maximum to pull WDO low. [MaxLinear datasheet, PDF pp. 7, 10,
+14–15](https://www.maxlinear.com/ds/sp706r_sp706s_sp706t_sp708s_sp708t.pdf)
+
+`HardwareWatchdog` feeds the existing `StopLine` from completed CAN service with no stuck channel or unrecoverable
+axis. A repeated service timestamp cannot manufacture another edge. The first good turn after a timeout writes STOP
+before restarting WDI. Reboot, WDO returning high, recovery of the supply, and `watchdog resume` all leave RUN low.
+Use `watchdog status` for chip, wiring and trial state. A WDO-to-MR connection without RESET-to-EN can only pulse
+the stop line while the MCU is frozen. The example reports this and refuses `stopline release`.
+
+An attended firmware build with `MOTORCONTROLCAN_WATCHDOG_TRIALS=1` accepts `watchdog test` (drop RUN and hold
+WDI at its driven level), `watchdog high-z` (confirm RUN dropped before floating WDI), and `watchdog freeze`
+(spin on the CAN task with an already released RUN and the last WDI level held). The freeze tests the independent
+hardware gate. Observe WDO separately in the hold test since software also drops RUN. After resuming or rebooting,
+read the pin status and drive first. `stopline release` requires a fresh healthy owner pass and qualified WDI edges.
+No release command in this module enables a drive or clears a fault. See the [firmware configuration](firmware_examples.md)
+and [application I/O commands](cli_contract.md).
 
 ## Open measurements
 

@@ -72,7 +72,8 @@ void CanRuntimeMotion::submitLine(const ConsoleLine& line, const char* bytes, si
     c.motion = is(name,"move") || is(name,"moveby") || is(name,"moveto") || is(name,"enable") ||
         (is(name,"home") && !is(first,"methods") && !is(first,"check") && !is(first,"read")) ||
         (is(name,"velocity") && !is(first,"read"));
-    c.inspectOnly = is(name,"release") || is(name,"result") || is(name,"cancel") || is(name,"job") ||
+    c.inspectOnly = (is(name,"watchdog") && is(first,"status")) ||
+        (is(name,"board-io") && (is(first,"input") || is(first,"output"))) || is(name,"release") || is(name,"result") || is(name,"cancel") || is(name,"job") ||
         is(name,"help") || is(name,"caps") || is(name,"version") || is(name,"status") || is(name,"health") ||
         is(name,"startup") || is(name,"config") || is(name,"log") || is(name,"timing") || is(name,"stats") || is(name,"drv") || is(name,"memory") || is(name,"profile");
     if (is(name,"stop")) {
@@ -161,7 +162,7 @@ void CanRuntimeMotion::submitLine(const ConsoleLine& line, const char* bytes, si
         const auto effect = commands[i].effect;
         const bool deviceWork = effect == ConsoleEffect::DEVICE_READ || effect == ConsoleEffect::DEVICE_SETTING ||
                                 effect == ConsoleEffect::DEVICE_ACTION;
-        const bool independent = is(name, "discover") || is(name, "sync") || is(name, "stopline") ||
+        const bool independent = is(name, "discover") || is(name, "sync") || is(name, "stopline") || is(name, "board-io") || is(name, "watchdog") ||
                                  (is(name, "nmt") && is(line.token(2), "broadcast"));
         receiver->checkTarget = !independent && (c.binding.logicalAxisId || deviceWork || is(name, "timing"));
         break;
@@ -206,7 +207,7 @@ void CanRuntimeMotion::rememberTerminal(const ProbeConsole::Operation& op) noexc
                         pending.checkedMask |= uint8_t(1u << i);
                     if (member->accepted && member->stop.result.uncertain) pending.uncertainMask |= uint8_t(1u << i);
                 }
-        } else if (!op.monitor && op.readOperation) {
+        } else if (!op.monitor && !op.ioSample && op.readOperation) {
             const auto& read = console_.app_.readContext();
             if (read.operation == op.readOperation && read.state != M::ReadState::EMPTY && read.state != M::ReadState::ACTIVE) {
                 pending.succeeded = read.state == M::ReadState::SUCCEEDED;

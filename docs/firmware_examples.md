@@ -172,17 +172,81 @@ default; the build refuses inconsistent ones (`FirmwareBoard.h` static assertion
 | `MOTORCONTROLCAN_STOP_TRIP_GAP_US` | Age of the last pulse edge (without a pulse: owner-turn gap) that latches stop. Required with a pulse; longer than the half period plus the longest normal owner turn, and no longer than the chip's minimum timeout (1.00 s for SP706R), so a chip timeout is latched before edges resume |
 | `MOTORCONTROLCAN_STOP_PERMIT_PIN`, `_PERMIT_LEVEL` | Readback input (for example nWDO) and the level that permits run |
 
-Pins must be free SDK GPIOs distinct from CAN TX/RX and the silent pin, and distinct from each other. The output hooks
-latch the level before enabling the output, as the silent pin does; the readback input is pulled toward its stop
-level. A fitted line with inconsistent pins is refused at boot with a message and left unfitted. Startup writes stop
-right after `prepare`; until then the board must bias RUN to its stop level (a warm reset can keep the previous output
-level). Each owner turn services the line before the console, with a fresh time and health meaning "the owner's
-progression has not failed", so each edge is written at its stamped time and a release sees this turn's health; a turn
-that never comes (a stalled task, a test hook, a clock fault) stops the pulse, so the chip drops the line. While a
-failed RUN write leaves the level unknown, no pulse is written. A trip the console sees starts one fast group stop over
-every attached axis; while an earlier group still holds the group slot the trip waits and starts after that group's
-`release`. `stopline release` is the only way to raise RUN. The line, its trials and the drive's reaction are not
-measured here.
+All fitted pins must be usable GPIOs separate from CAN, the transceiver control, system and console pins.
+Startup checks for conflicts and writes STOP before opening the controller. Bias RUN to STOP externally during reset
+and power loss. The GPIO hook sets the latch before enabling the output. The optional WDO readback pulls toward
+STOP on an open wire. Invalid board wiring or a failed initial output write inhibits CAN startup.
+An observed line trip requests a fast group stop for the attached axes. If the preceding group still owns its
+result, the trip waits for release of that result. Raising RUN requires an explicit `stopline release`.
+
+### Upper-firmware inputs, outputs and external watchdog
+
+The shared board hook runs in both Arduino and ESP-IDF real-board builds. Define
+`MOTORCONTROLCAN_APPLICATION_IO_HEADER` as a quoted include name visible to the firmware build. That header defines
+`MotorControlCANExample::configureApplicationIo(FirmwareConfig&)`. Keep GPIO numbers, electrical levels and
+measured timing in the board's own pin map. The fragment below shows how to connect its constants for a normally
+closed stop button, an enable permit, a limit and a spring-applied brake. The remaining roles follow the same
+input/output arrays. Unfitted pins keep their `-1` defaults.
+
+```cpp
+namespace MotorControlCANExample {
+inline void configureApplicationIo(FirmwareConfig& config) {
+    auto& io = config.applicationIo;
+    const unsigned stop = unsigned(AppInput::STOP_BUTTON);
+    const unsigned permit = unsigned(AppInput::ENABLE_PERMIT);
+    const unsigned limit = unsigned(AppInput::LIMIT_0);
+    io.inputs[stop] = AppIoPin(fixture::stopPin, fixture::stopOpenLevel);
+    io.debounceUs[stop] = fixture::stopDebounceUs;
+    io.inputs[permit] = AppIoPin(fixture::permitPin, fixture::permitClosedLevel);
+    io.debounceUs[permit] = fixture::permitDebounceUs;
+    io.inputs[limit] = AppIoPin(fixture::limitPin, fixture::limitOpenLevel);
+    io.debounceUs[limit] = fixture::limitDebounceUs;
+    io.logicalAxisId[0] = fixture::axisId;
+    io.responseBudgetUs[0] = fixture::limitResponseBudgetUs;
+    io.outputs[unsigned(AppOutput::BRAKE_0)] = AppIoPin(fixture::brakePin, fixture::brakeReleasedLevel);
+    io.brakeEngageUs[0] = fixture::brakeEngageUs;
+    io.brakeReleaseUs[0] = fixture::brakeReleaseUs;
+    config.ioObservationAgeUs = fixture::feedbackAgeUs;
+
+    // The stop-line configuration above supplies RUN, WDI, optional WDO and the edge/trip intervals.
+    config.watchdog.chip = WatchdogChip::SP706REN_L_TR;
+    config.watchdog.minimumTimeoutUs = fixture::watchdogMinimumUs;
+    config.watchdog.resetToEn = fixture::resetToEn;
+    config.watchdog.wdoToMr = fixture::wdoToMr;
+    config.watchdog.wdoReadback = fixture::wdoReadback;
+}
+}
+```
+
+Wire normally closed stop, limit and home contacts so an open circuit reads asserted. Wire the enable permit so
+an open circuit denies enable. The ESP input hooks select the corresponding pull direction. Set debounce for every
+fitted input, use distinct nonzero logical axis IDs for mapped axes, and set both mechanical intervals and a nonzero
+observation age for each board with a brake. Size external drivers for the actual relay and brake load, and bias
+the relay off and the brake engaged while GPIOs are unpowered. The example initializes all outputs inactive.
+
+The finite-velocity recipe starts with the drive released and supplies a nonzero target before its
+6/7/15 enable sequence. It refuses an axis with a fitted brake because motion could start before the
+drive reports enabled and the brake releases. Use a supported brakeless axis for the attended watchdog
+velocity trials. Test a fitted brake with a stationary enable and fresh drive feedback.
+
+The board permit gates explicit enable, velocity setup and the homing trigger through the last
+application check before SDK submission. A permit opening during velocity setup withdraws queued
+work. The run can still issue its stop. An active velocity run or home can owe a checked stop while
+its owner continues to feed WDI. An unresolved stop obligation after that operation ends withholds WDI.
+
+The stop button drops RUN and requests a fast group stop. Each MCU limit/home switch requests its mapped axis's stop.
+MCU reaction adds contact debounce, task scheduling, settlement of the current service, queueing and bus arbitration.
+A host or CAN failure can prevent delivery. A limit that must act without the host belongs on a drive input or the
+wired stop line. Record edge, request, confirmed local TX and observed standstill under the trial's actual load.
+There is no established latency for the unwired fixture.
+
+Gate RUN in hardware with SP706 WDO and provide a RUN pull-down. The CAN task supplies WDI edges only after recent
+healthy service without a stuck channel or unrecoverable axis. RESET, a WDI edge, floating WDI and recovery from
+a supply dip can each clear WDO. Returning WDO or WDI to normal leaves the software STOP latched. Tying WDO to MR
+without routing RESET to MCU EN can create only a brief STOP pulse with the MCU frozen. The example refuses release
+for this wiring. For attended trials, compile the firmware sources with `MOTORCONTROLCAN_WATCHDOG_TRIALS=1`.
+Qualification of wiring, fail-safe polarity and drive reaction is pending. See the [wiring and chip evidence](host_loss.md#external-sp706-on-the-can-owner),
+[shared controls](cli_contract.md#application-io-and-watchdog) and [bench trials](hardware_bench.md).
 
 ## Startup
 

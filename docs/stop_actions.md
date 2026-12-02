@@ -371,3 +371,20 @@ requires monitor running clear plus zero `606C`. This is controller evidence,
 not a physical standstill/reference guarantee. No enabling preamble is sent.
 A confirmed mode-6 quick-stop/escalation has no reviewed transition; the existing
 explicit DEC-2 unknown-state path remains unconfirmed. See [homing](homing.md).
+
+## MCU switches and the stop line
+
+A debounced normally closed button drops the board RUN output and requests a fast
+group stop. A mapped MCU limit or home switch requests a quick stop only for its
+declared logical axis. Each input retains its latest assertion, request, first
+positive controller TX report and observed standstill separately. A failed
+delivery or an unconfirmed best-effort stop leaves standstill unknown. A later
+assertion replaces that input's displayed row, including when its stop slot is busy.
+
+An MCU limit adds debounce, task scheduling, settlement of the current in-flight
+transfer, queueing and bus arbitration before the drive can react. Host or bus loss
+can prevent delivery altogether. Use a drive input or a physical stop circuit for a
+limit that must act without the host. Measure under the intended load and compare the
+edge-to-observation interval with the board budget. A quick stop commands a fitted
+brake to engage without delaying the line or the CAN stop. The stop line, mechanical
+brake and drive response require the [attended tests](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/hardware_bench.md).

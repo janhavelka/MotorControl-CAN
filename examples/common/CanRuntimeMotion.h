@@ -24,6 +24,15 @@ class CanRuntimeMotion {
     /** Get callbacks for the application's single owner pass.
      * @return Callbacks borrowing this executor, the native owner and the job. */
     CanExecutor executor() noexcept;
+    /** Sample debounced board inputs before the owner can transmit. Publish each new stop once.
+     * @param nowUs Current worker time, in microseconds. */
+    void sampleBoardInputs(uint64_t nowUs) noexcept;
+    /** Drive status LEDs from current board and axis evidence. @param healthy CAN worker health.
+     * @param nowUs Worker time in microseconds. */
+    void updateBoardLeds(bool healthy, uint64_t nowUs) noexcept;
+    /** @return True when a currently attached axis has failed, lost its binding or needs reconciliation.
+     * Sample after owner service, including newly arrived EMCYs. */
+    bool boardAxisBlocked() const noexcept;
     /** Optional worker-local board integration. Pointed-to objects outlive the executor. */
     struct Board {
         void* context = nullptr; ///< Caller-owned board object supplied to each callback.
@@ -92,6 +101,10 @@ class CanRuntimeMotion {
     CanRuntimeDetail::IngressState& ingress_;
     HeadlessJob& job_;
     Board board_;
+    CanIdentity inputStops_[6];
+    bool brakeChannelReady(const MotorControlCAN::LICHUAN_C::ReadTarget& target) const noexcept;
+    void collectInputStops(uint64_t now) noexcept;
+    void recordInputAttempt(const CanCommand& command, const MotionStopResult& stop) noexcept;
     CanIdentity rebootStops_[CAN_RUNTIME_AXES];
     uint32_t rebootRequest_ = 0;
     void superviseStartup(const CanRuntimeStatus&, const CanTerminal*, unsigned, uint64_t) noexcept;

@@ -158,9 +158,7 @@ M::Status ProbeSettings::accept(uint64_t now) noexcept {
     bindingStatus_ = M::Ok();
     lastUs_ = now;
     // Admitted work owns every candidate byte; prerequisite borrowing ends here.
-    prior_ = nullptr;
-    state_ = nullptr;
-    control_ = nullptr;
+    forgetPrerequisites();
     return M::Ok();
 }
 
@@ -465,9 +463,7 @@ bool ProbeSettings::release() noexcept {
     completion_ = C::SdoCompletion();
     completionPresent_ = retained_ = pending_ = withdrawn_ = ownerFollowed_ = sessionFollowed_ =
         false;
-    prior_ = nullptr;
-    state_ = nullptr;
-    control_ = nullptr;
+    forgetPrerequisites();
     return true;
 }
 } // namespace MotorControlCANExample

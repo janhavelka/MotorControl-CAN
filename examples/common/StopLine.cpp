@@ -105,7 +105,7 @@ Status StopLine::release(uint64_t nowUs) noexcept {
     return raised;
 }
 
-bool StopLine::service(uint64_t nowUs, bool healthy) noexcept {
+bool StopLine::service(uint64_t nowUs, bool healthy, bool newPass) noexcept {
     if (!configured())
         return false;
     if (status_.timed && nowUs < status_.latestUs) {
@@ -138,7 +138,7 @@ bool StopLine::service(uint64_t nowUs, bool healthy) noexcept {
     if (status_.state == StopLineState::UNKNOWN) // Keep trying to reach a known stop level.
         (void)stop(status_.cause, nowUs);
     // No pulse while the RUN level is unknown: the chip is the remaining way to drop it.
-    if (pins_.writePulse && healthy && status_.state != StopLineState::UNKNOWN &&
+    if (pins_.writePulse && newPass && healthy && status_.state != StopLineState::UNKNOWN &&
         (status_.pulseRun == 0 || nowUs - status_.lastPulseUs >= config_.pulseHalfPeriodUs)) {
         const bool level = !status_.pulseLevel;
         if (pins_.writePulse(pins_.context, level)) {

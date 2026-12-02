@@ -2331,9 +2331,45 @@ void syncSdkFailuresAndActiveRetirement() {
     CHECK(!deadline.owner.syncResult(late)->service.transmissionConfirmed);
     CHECK(deadline.owner.stats().txFrames == 1 && !deadline.owner.resources().syncTxPending);
 }
+// A healthy owner can hand off a download while the SDK defers it. Opening the permit between
+// attempts must withdraw the same frame without affecting independent read traffic.
+void downloadInterlockAfterDriverDeferral() {
+    struct Permit {
+        bool closed = true;
+        unsigned checks = 0;
+        uint64_t checkedUs = 0;
+    } permit;
+    Rig r;
+    r.adapter.setDownloadInterlock(&permit, [](void* context, const C::SdoTransfer& work, uint64_t now) {
+        auto& p = *static_cast<Permit*>(context);
+        ++p.checks;
+        p.checkedUs = now;
+        CHECK(work.channel.binding.logicalAxisId == route(1).binding.logicalAxisId);
+        CHECK(work.index == 0x6040 && work.subindex == 0 && work.size == 2);
+        CHECK(work.data[0] == 0x34 && work.data[1] == 0x12);
+        return p.closed;
+    });
+    const auto download = r.request(1, true);
+    r.sdk.submitResult = E::TwaiSubmit::DEFERRED;
+    r.turn(0);
+    CHECK(permit.checks == 1 && r.sdk.attempts == 1 && r.sdk.submits == 0);
+    permit.closed = false;
+    r.sdk.submitResult = E::TwaiSubmit::SENT;
+    r.turn(1);
+    CHECK(permit.checks == 2 && permit.checkedUs == 1 && r.sdk.attempts == 1);
+    r.turn(2);
+    const auto& result = r.done(download).service;
+    CHECK(r.tap.count == 1 && r.tap.log[0].provedUnsent && !r.tap.log[0].transmitted);
+    CHECK(!result.transmissionPossible && !result.effectUncertain && !r.services.unresolved(0));
+    CHECK(r.owner.release(download) && r.owner.releaseSequence(r.lastSequence));
+    r.request(1, false);
+    r.turn(3);
+    CHECK(permit.checks == 2 && r.sdk.submits == 1 && r.sdk.sent[0].data[0] == 0x40);
+}
 } // namespace
 
 int main() {
+    downloadInterlockAfterDriverDeferral();
     syncQueuedBehindSdoRemainsUnsent();
     urgentArrivingAfterSyncStagingWinsSdkPriority();
     foreignSyncBeforePromotionWithdrawsQueuedFrame();

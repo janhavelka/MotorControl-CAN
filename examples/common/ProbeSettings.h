@@ -42,6 +42,8 @@ class ProbeSettings {
     }
     ProbeSettings(const ProbeSettings&) = delete;            ///< Stationary borrowed resources.
     ProbeSettings& operator=(const ProbeSettings&) = delete; ///< No copying live work.
+    /** End borrowing of external preparation samples. An admitted settings context owns its data. */
+    void forgetPrerequisites() noexcept { prior_ = nullptr; state_ = nullptr; control_ = nullptr; }
 
     /** Name actual externally acquired prerequisites, without acquiring or qualifying them.
      * @param[in] prior Successful complete native group under the session's current reservation;

@@ -7,6 +7,7 @@
 #include <MotorControlCAN/profiles/lichuan_c/Records.h>
 
 namespace MotorControlCANExample {
+class ApplicationIo;
 /** Concrete retained operation; stop results have their own two slots. */
 enum class MotionKind : uint8_t {
     NONE,           ///< No retained ordinary operation.
@@ -214,6 +215,18 @@ struct RecordView {
  */
 class ProbeMotion {
   public:
+    /** Recheck a board interlock when the adapter is about to submit an ordinary download.
+     * @param transfer Exact staged operation. @param now Current worker time, in microseconds.
+     * @return False when its permit, switches or brake no longer allow the effect. */
+    bool boardAllowsDownload(const MotorControlCAN::CANOPEN::SdoTransfer& transfer, uint64_t now) const noexcept;
+    /** @param now Current worker time, microseconds. @param age Maximum feedback age, positive.
+     * @param lineChangedUs Last transition of the fitted RUN output, microseconds. Zero without a line.
+     * @return True for an unfenced idle binding with fresh enabled evidence after the last controlword
+     * and fitted relay transition, with alarms clear under the EN86 and ZH86 layouts. */
+    bool brakeReleaseEvidence(uint64_t now, uint64_t age, uint64_t lineChangedUs = 0) const noexcept;
+    /** Install optional MCU interlocks before this axis is used. @param io Stationary board I/O or null. */
+    void setApplicationIo(ApplicationIo* io) noexcept { boardIo_ = io; }
+
     /** Borrow the actual stationary graph; construction does not open a session or perform I/O.
      * @param app Stationary application. @param owner Its sole owner.
      * @param session Session registered through app.openAxis.
@@ -320,6 +333,8 @@ class ProbeMotion {
     MotorControlCAN::Status setOrigin(int64_t native, uint64_t nowUs) noexcept;
     /** @return This axis's application hold for local operator acknowledgement. */
     EnableFaultHold& enableFaultHold() noexcept { return hold_; }
+    /** @return Current application enable-fault evidence without changing the hold. */
+    const EnableFaultHold& enableFaultHold() const noexcept { return hold_; }
     /** @return Guard of this retained enable or velocity attempt, or nullptr without an eligible refusal. */
     const WordSevenGuard* wordSevenGuard() const noexcept;
     /** @return The native session for this axis. */
@@ -653,6 +668,10 @@ class ProbeMotion {
     const MotorControlCAN::LICHUAN_C::ActionContext* nativeAction() const noexcept;
 
   private:
+    uint64_t boardControlUs_ = 0;
+    ApplicationIo* boardIo_ = nullptr;
+    MotorControlCAN::Status checkBoardAction(MotionKind kind, uint64_t now) const noexcept;
+
     int32_t applicationMinimum_ = INT32_MIN, applicationMaximum_ = INT32_MAX;
     uint32_t applicationMaximumRpm_ = 0;
     MotorControlCAN::Status applicationRate(const MotorControlCAN::VelocityRequest&) const noexcept;

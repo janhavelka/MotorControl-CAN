@@ -3,6 +3,7 @@
 // this finite scalar dictionary is synthetic traffic, never device qualification.
 #include "ProbeConsole.h"
 #include "ProbeSettings.h"
+#include "SelectedAxis.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -101,10 +102,13 @@ struct Dictionary {
 struct Wire : OwnerRig::WireBase {
     E::ProbeSettings* settings = nullptr;
     E::AxisSession* session = nullptr;
+    E::SelectedAxis* selected = nullptr;
     unsigned settingsGuards = 0;
     static bool guard(void* context, O::SequenceId sequence, const C::SdoTransfer& work,
                       uint64_t now) {
         Wire& wire = static_cast<Wire&>(*static_cast<OwnerRig::WireBase*>(context));
+        if (wire.selected)
+            return wire.selected->ownsDownload(sequence, work) && wire.selected->preflight(sequence, work, now, false);
         if (wire.settings && wire.settings->retained()) {
             ++wire.settingsGuards;
             return wire.settings->preflight(sequence, work, now);
@@ -169,12 +173,15 @@ struct Rig {
     void turn() {
         ++now;
         CHECK(owner.service(now, OwnerRig::budget()));
+        answer();
+        session.service(now);
+    }
+    void answer() {
         for (; served < wire.sentCount; ++served) {
             M::Frame reply;
             if (drive.answer(wire.sent[served], reply))
                 wire.push(reply, now + 1);
         }
-        session.service(now);
     }
     C::SdoCompletion exchange(const C::SdoTransfer& work) {
         grant(work);
@@ -312,10 +319,11 @@ struct ConsoleFixture {
     E::ProbePlatform platform;
     E::ProbeApp app;
     E::ProbeConsole console;
-    ConsoleFixture()
+    explicit ConsoleFixture(bool selectedAxis = false)
         : platform(bytes.callbacks()), app(rig.owner, platform), console(app, rig.owner, platform) {
         CHECK(app.select(rig.current));
-        console.attachSettings(rig.settings);
+        if (selectedAxis) CHECK(rig.session.close());
+        else CHECK(console.attachSettings(rig.settings));
     }
     void command(const char* text) {
         for (const char* p = text; *p; ++p)
@@ -323,15 +331,24 @@ struct ConsoleFixture {
         console.feed('\n', rig.now);
     }
     void turn() {
+        if (rig.wire.selected) {
+            bytes.now = ++rig.now;
+            CHECK(app.service(rig.now));
+            rig.answer();
+            console.service(rig.now);
+            return;
+        }
         rig.grantReadback();
         rig.turn(); // Sole CAN service and session progression, independent of console output.
         bytes.now = rig.now;
         platform.service();
         console.service(rig.now); // The production console owns bridge progression in this path.
     }
-    void drain() {
-        for (unsigned i = 0; i < 200; ++i)
+    void drain(unsigned turns = 200) {
+        for (unsigned i = 0; i < turns; ++i)
             turn();
+        if (!console.drained() || platform.stats().outputUsed)
+            std::fprintf(stderr, "Undrained console at %llu us:\n%s\n", static_cast<unsigned long long>(rig.now), bytes.output);
         CHECK(console.drained() && platform.stats().outputUsed == 0);
         CHECK(console.stats().outputDropped == 0);
         const char* begin = bytes.output;
@@ -975,6 +992,89 @@ void consoleControlCandidatePreservesEncoderAndRejectsInvalidInput() {
     fixture.record(613, "\"command_id\":612,\"operation_id\":1");
     CHECK(rig.wire.sentCount == completedSent);
 }
+void sampledAssignmentsUseTheSelectedFirmwareAxis() {
+    const unsigned functions[] = {1, 2, 3, 5, 6};
+    for (unsigned function : functions) {
+        ConsoleFixture fixture(true);
+        Rig& rig = fixture.rig;
+        E::SelectedAxis axis(fixture.app, rig.owner, rig.services, fixture.console, L::SettingsModel::CL86_C);
+        CHECK(axis.follow(rig.now));
+        rig.wire.selected = &axis;
+        fixture.command("@1 io do 1 1");
+        fixture.drain();
+        fixture.command("@2 io 60fe 65536 65536");
+        fixture.drain();
+        fixture.command("@3 io assign 3 14 0");
+        fixture.drain();
+        fixture.record(1, "DO_write_gated_terminal_check_function_addresses_and_codes");
+        fixture.record(2, "60FE_write_gated_terminal_check_function_addresses_value_and_mask");
+        fixture.record(3, "\"ok\":false");
+        CHECK(!rig.drive.downloads && !rig.drive.uploads);
+
+        fixture.command("@4 io sample configuration");
+        fixture.drain(350); // Nine separate value records precede the terminal over the bounded UART.
+        fixture.terminal(4, "\"outcome\":\"SUCCESS\"");
+        CHECK(rig.drive.uploads == 9);
+        fixture.command("@5 release 1");
+        fixture.drain();
+        fixture.bytes.used = 0;
+        fixture.command("@6 io sample state");
+        fixture.drain();
+        fixture.terminal(6, "\"outcome\":\"SUCCESS\"");
+        CHECK(std::strstr(fixture.bytes.output, "\"signal\":\"logical_inputs\"") &&
+              std::strstr(fixture.bytes.output, "\"signal\":\"logical_outputs\""));
+        fixture.command("@7 release 2");
+        fixture.drain();
+        fixture.command("@8 io assign 0 5 1"); // Do not repurpose the existing origin input.
+        fixture.drain();
+        fixture.record(8, "existing motion input");
+        CHECK(!rig.drive.downloads);
+
+        if (function == 6) {
+            rig.now += 1000001; // The configuration remains fresh but the state no longer qualifies.
+            fixture.command("@81 io assign 3 6 1");
+            fixture.drain();
+            fixture.record(81, "stationary state first");
+            CHECK(!rig.drive.downloads);
+            fixture.bytes.used = 0;
+            fixture.command("@82 io sample state");
+            fixture.drain();
+            fixture.terminal(82, "\"outcome\":\"SUCCESS\"");
+            fixture.command("@83 release 3");
+            fixture.drain();
+        }
+
+        const unsigned uploadsBefore = rig.drive.uploads;
+        char command[40];
+        std::snprintf(command, sizeof command, "@9 io assign 3 %u 1", function);
+        fixture.command(command);
+        fixture.drain();
+        fixture.terminal(9, "SETTINGS_READBACK_MATCHED");
+        CHECK(rig.drive.downloads == 2 && rig.drive.uploads == uploadsBefore + 9);
+        CHECK(rig.drive.find(0x2400, 5).raw == function && rig.drive.find(0x2400, 1).raw == 0xa508);
+        CHECK(rig.drive.find(0x2400, 2).raw == 1 && rig.drive.find(0x2400, 3).raw == 2 &&
+              rig.drive.find(0x2400, 4).raw == 3 && rig.drive.find(0x6040).raw == 0);
+        CHECK(fixture.app.selected()->channel.binding.configurationGeneration ==
+              rig.current.channel.binding.configurationGeneration + 1);
+        fixture.command(function == 6 ? "@10 release 4" : "@10 release 3");
+        fixture.drain();
+        fixture.command("@11 io assign 4 5 1");
+        fixture.drain();
+        fixture.record(11, "\"ok\":false"); // Both original samples are now from a retired epoch.
+        CHECK(rig.drive.downloads == 2);
+    }
+}
+void settingsEpochKeepsFaultEvidence() {
+    C::NodeSnapshot node;
+    node.route.binding = OwnerRig::route().binding;
+    E::SelectedAxisFault fault;
+    fault.attach(node.route.binding, &node);
+    ++node.route.binding.configurationGeneration;
+    CHECK(!E::SelectedAxisFault::sample(&fault, node.route.binding));
+    ++node.emcyCount;
+    node.emcy.errorCode = 0x1000;
+    CHECK(E::SelectedAxisFault::sample(&fault, node.route.binding));
+}
 } // namespace
 int main() {
     invalidWholeCandidatesDoNotStartWork();
@@ -993,5 +1093,7 @@ int main() {
     consoleCancelledSettingsRetainTheirNativeReasonWithoutTraffic();
     consoleDriverCandidateUsesTypedUnitsAndReadback();
     consoleControlCandidatePreservesEncoderAndRejectsInvalidInput();
+    sampledAssignmentsUseTheSelectedFirmwareAxis();
+    settingsEpochKeepsFaultEvidence();
     std::printf("probe_settings_app: %u checks passed (HOST_FAKE only)\n", checks);
 }

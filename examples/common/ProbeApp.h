@@ -244,6 +244,16 @@ class ProbeApp {
     MotorControlCAN::Status requestStartupReadAt(MotorControlCAN::LICHUAN_C::ReadKind kind,
             const MotorControlCAN::LICHUAN_C::ReadTarget& target, uint64_t nowUs, uint64_t deadlineUs,
             const MotorControlCAN::LICHUAN_C::ReadOptions& options, uint8_t mask = 0) noexcept;
+    /** Sample the nine documented input configuration fields on an explicitly selected Lichuan
+     * axis. Uses the same reviewed finite plan as the checked startup recipe. Requires a usable
+     * channel. Effects remain unqualified and no upload permission is granted by this call.
+     * @param target Current axis. @param nowUs Owner time. @param deadlineUs Exclusive cutoff.
+     * @param options Per-service timing. @return Local admission status. */
+    MotorControlCAN::Status requestInputConfigurationAt(const MotorControlCAN::LICHUAN_C::ReadTarget& target,
+            uint64_t nowUs, uint64_t deadlineUs, const MotorControlCAN::LICHUAN_C::ReadOptions& options) noexcept {
+        return requestAt(MotorControlCAN::LICHUAN_C::ReadKind::IO_INPUT_CONFIGURATION, target, nowUs,
+                         deadlineUs, options, 0, false);
+    }
     /** Prepare a checked state read for an explicit current axis without changing console selection.
      * @param target Explicit configured route with current node and binding generations.
      * @param nowUs Owner monotonic admission time in microseconds.

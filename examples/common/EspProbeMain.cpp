@@ -7,6 +7,9 @@
 #include "EspApplicationStore.h"
 #include <cstdio>
 #include "EspStopLine.h"
+#include "EspApplicationIo.h"
+#include "EspWatchdog.h"
+#include "driver/gpio.h"
 #include "EspTransceiverPin.h"
 #include "IdfTwaiDriver.h"
 #include "ProbeConsole.h"
@@ -47,6 +50,43 @@ struct SelectedDispatch {
     SelectedAxis* axis = nullptr;
     SelectedAxisFault fault;
 };
+// Inspect every role before any GPIO is changed, including a board-header override.
+bool validBoardPins(const FirmwareConfig& cfg, bool& hasIo) {
+    const auto& io = cfg.applicationIo;
+    const auto& line = cfg.stopLine;
+    auto valid = [&](int pin, bool output) {
+        return pin >= 0 && pin < GPIO_NUM_MAX &&
+            (output ? GPIO_IS_VALID_OUTPUT_GPIO(pin) : GPIO_IS_VALID_GPIO(pin)) &&
+            !firmwareConsolePin(cfg.target, pin) && !firmwareSystemPin(cfg.target, pin) &&
+            pin != cfg.controller.txPin && pin != cfg.controller.rxPin && pin != cfg.transceiver.silentPin;
+    };
+    const int pins[] = {line.runPin, line.pulsePin, line.permitPin};
+    for (unsigned i = 0; i < 3; ++i) {
+        if (pins[i] == -1) continue;
+        if (!valid(pins[i], i < 2) || io.usesPin(pins[i])) return false;
+        for (unsigned j = 0; j < i; ++j) if (pins[i] == pins[j]) return false;
+    }
+    for (unsigned i = 0; i < 13; ++i) {
+        const auto& p = i < 6 ? io.inputs[i] : io.outputs[i-6];
+        if (p.gpio == -1 && p.activeLevel == -1) continue;
+        hasIo = true;
+        if (!valid(p.gpio, i >= 6)) return false;
+    }
+    return cfg.ioObservationAgeUs || (io.outputs[1].gpio < 0 && io.outputs[2].gpio < 0);
+}
+WatchdogHealth workerHealth(FirmwareProbe& firmware, const MotorControlCAN::CANOPEN::SdoClient& services,
+                            const CanRuntimeMotion& backend, bool progressed) {
+    WatchdogHealth health;
+    const auto resources = firmware.owner().resources();
+    health.serviced = progressed && firmware.running() && !resources.inhibited && !resources.noListener &&
+                      !resources.recoveryPending && !resources.receiveLost;
+    health.lastServiceUs = firmware.owner().lastTimeUs();
+    health.stuckChannel = resources.txExpired != 0;
+    for (uint8_t i = 0; i < services.CHANNELS; ++i)
+        if (services.channel(i) && services.unresolved(i)) health.stuckChannel = true;
+    health.unrecoverableAxis = backend.boardAxisBlocked();
+    return health;
+}
 void ownerTask(void*) {
     // Lifetime continues even after failed initialization/deletion. SDK callback
     // storage never resides in optional PSRAM or on a returning task stack.
@@ -72,7 +112,28 @@ void ownerTask(void*) {
     static DRAM_ATTR EspStopLine lineHooks;
     lineHooks = espStopLine(configuration.stopLine);
     static DRAM_ATTR StopLine line(lineHooks.pins, lineHooks.config);
-    const bool lineFitted = line.configured();
+    bool hasIo = false;
+    const bool pinsValid = validBoardPins(configuration, hasIo) &&
+        (!configuration.configured || checkFirmwareConfig(configuration, true) == FirmwareConfigCheck::OK);
+    const bool lineFitted = pinsValid && line.configured();
+    static HardwareWatchdog watchdog(line, configuration.stopLine, configuration.watchdog,
+                                     espWatchdogTrialHooks(configuration.stopLine));
+    const bool hasWatchdog = configuration.watchdog.chip != WatchdogChip::NONE;
+    static ApplicationIo boardIo;
+    static ApplicationEventLog eventLog;
+    const uint64_t bootUs = uint64_t(esp_timer_get_time());
+    EspApplicationStore::recordReset(eventLog, bootUs);
+    const bool lineReady = pinsValid && (hasWatchdog
+        ? bool(watchdog.begin(bootUs, eventLog.resetReason() != McuResetReason::POWER_ON))
+        : !lineHooks.fitted || (lineFitted && line.begin(bootUs)));
+    const bool ioReady = lineReady && (!hasIo || (configuration.configured &&
+        boardIo.begin(configuration.applicationIo, espApplicationIoHooks(), bootUs)));
+    if (!ioReady || !lineReady) {
+        configuration.configured = false;
+        write(firmware, "MotorControl-CAN: board I/O configuration refused; CAN disabled.\n");
+    }
+    commands.attachApplicationIo(hasIo ? &boardIo : nullptr, hasWatchdog ? &watchdog : nullptr,
+                                 configuration.ioObservationAgeUs);
     if (lineFitted) {
         groupStop.attachLine(line);
         commands.attachStopLine(line);
@@ -84,7 +145,8 @@ void ownerTask(void*) {
     CanRuntimeMotion::Board policy;
     policy.context = &selected.fault;
     policy.fault = SelectedAxisFault::sample;
-    espCanAttach(commands, firmware).setBoard(policy);
+    auto& backend = espCanAttach(commands, firmware);
+    backend.setBoard(policy);
     ConsoleBusSource bus; // `drv bus`: the TWAI error counters, bus evidence.
     bus.context = &firmware;
     bus.read = readConsoleBus;
@@ -107,14 +169,16 @@ void ownerTask(void*) {
                d.axis->preflight(sequence, transfer, now, SelectedAxisFault::sample(&d.fault, transfer.channel.binding));
     };
     firmware.setPreflight(preflight);
+    if (hasIo) {
+        firmware.transport().setDownloadInterlock(&selected, [](void* context,
+            const MotorControlCAN::CANOPEN::SdoTransfer& transfer, uint64_t now) {
+            const auto& d = *static_cast<const SelectedDispatch*>(context);
+            return d.axis && d.axis->motion().boardAllowsDownload(transfer, now);
+        });
+    }
     bool selectedRefused = false;
     // Silence a configured transceiver before anything else; the controller stays closed.
     firmware.prepare(configuration);
-    if (lineFitted) {
-        uint64_t startUs = 0;
-        (void)firmware.platform().nowUs(startUs);
-        (void)line.begin(startUs); // A failure leaves UNKNOWN; every service writes stop again.
-    }
     if (firmware.prepared()) {
         HostInterfaceFacts facts;
         facts.interfaceKnown = true;
@@ -126,9 +190,8 @@ void ownerTask(void*) {
     static EspApplicationStore applicationStore;
     static AxisSettingsStore settingsStore(applicationStore.settings());
     static AxisSettingsTable axisTable;
-    static ApplicationEventLog eventLog;
     static StartupChecks startup(firmware.app(), device, firmware.owner(), services);
-    EspApplicationStore::recordReset(eventLog, uint64_t(esp_timer_get_time()));
+
     // Initialize before starting CAN. No automatic record write or erase is attempted.
     if (!turnHook.turn && configuration.configured) applicationStore.initialize();
     if (!turnHook.turn) {
@@ -185,7 +248,15 @@ void ownerTask(void*) {
     bool failureReported = false;
     for (;;) {
         const uint64_t passStartUs = uint64_t(esp_timer_get_time());
-        firmware.service();
+        backend.sampleBoardInputs(passStartUs);
+        const bool progressed = firmware.service();
+        if (hasWatchdog || hasIo || lineFitted) {
+            const uint64_t now = uint64_t(esp_timer_get_time());
+            const WatchdogHealth health = workerHealth(firmware, services, backend, progressed);
+            if (hasWatchdog) watchdog.service(now, health);
+            else if (lineFitted) line.service(now, progressed && !firmware.progressionFailed());
+            backend.updateBoardLeds(health.serviced && !health.stuckChannel && !health.unrecoverableAxis, now);
+        }
         if (turnHook.turn)
             turnHook.turn(turnHook.context, firmware);
         else {
@@ -193,12 +264,6 @@ void ownerTask(void*) {
             // share this console, including while CAN remains explicitly inactive.
             uint64_t now = 0;
             if (firmware.platform().nowUs(now)) {
-                // The line's health decision: the owner's progression has not failed. It runs before
-                // console work, so each edge is written at its stamped time and a release in this
-                // turn sees this turn's health. A turn that never comes (stalled task, test hook,
-                // clock fault) stops the pulse instead.
-                if (lineFitted)
-                    line.service(now, !firmware.progressionFailed());
                 commands.service(now);
                 if (!selected.axis && !selectedRefused && firmware.app().selected()) {
                     void* memory = heap_caps_aligned_alloc(alignof(SelectedAxis), sizeof(SelectedAxis),

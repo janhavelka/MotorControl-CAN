@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "ApplicationIo.h"
 #include "ProbeMotion.h"
 #include "LichuanAxisProfile.h"
 #include <MotorControlCAN/profiles/lichuan_c/State.h>
@@ -733,6 +734,8 @@ M::Status ProbeMotion::requestMove(const M::MoveRequest& request, uint64_t now,
 }
 M::Status ProbeMotion::requestMove(const M::MoveRequest& request, const L::MoveProfile& profile,
                                    uint64_t now, uint64_t deadline, bool noDeadline) noexcept {
+    const M::Status board = checkBoardAction(MotionKind::MOVE, now);
+    if (!board) return board;
     const M::Status valid = admission(now, deadline, true, noDeadline);
     if (!valid)
         return valid;
@@ -800,6 +803,8 @@ M::Status ProbeMotion::requestMove(const M::MoveRequest& request, const L::MoveP
 }
 M::Status ProbeMotion::requestMoveReplacement(uint32_t id, const L::MoveReplacementRequest& request,
                                              uint64_t now) noexcept {
+    const auto board = checkBoardAction(MotionKind::MOVE, now);
+    if (!board) return board;
     if (hold_.signal() != L::EnableFaultSignal::NONE)
         return refused(M::ActionError::STATE, L::enableFaultMessage(hold_.signal()));
     if (!timeValid(now) || !current())
@@ -847,6 +852,8 @@ M::Status ProbeMotion::requestVelocity(const M::FiniteVelocityRequest& request, 
 M::Status ProbeMotion::requestVelocity(const M::FiniteVelocityRequest& request,
                                        const L::VelocityProfile& profile, L::StopKind kind,
                                        uint64_t now, uint64_t deadline) noexcept {
+    const M::Status board = checkBoardAction(MotionKind::VELOCITY, now);
+    if (!board) return board;
     const M::Status valid = admission(now, deadline, true);
     if (!valid)
         return valid;
@@ -909,6 +916,8 @@ M::Status ProbeMotion::requestVelocity(const M::FiniteVelocityRequest& request,
 }
 M::Status ProbeMotion::requestVelocityChange(uint32_t id, const M::VelocityRequest& request,
                                             uint64_t now) noexcept {
+    const auto board = checkBoardAction(MotionKind::VELOCITY, now);
+    if (!board) return board;
     if (hold_.signal() != L::EnableFaultSignal::NONE)
         return refused(M::ActionError::STATE, L::enableFaultMessage(hold_.signal()));
     if (!timeValid(now) || !current())
@@ -931,6 +940,8 @@ M::Status ProbeMotion::requestVelocityChange(uint32_t id, const M::VelocityReque
 }
 M::Status ProbeMotion::requestHome(const L::HomeRequest& request, uint64_t now,
                                    uint64_t deadline, bool noDeadline) noexcept {
+    const M::Status board = checkBoardAction(MotionKind::HOME, now);
+    if (!board) return board;
     const M::Status valid = admission(now, deadline, true, noDeadline);
     if (!valid)
         return valid;
@@ -995,7 +1006,47 @@ M::Status ProbeMotion::setActionPrerequisites(const L::ReadContext& state,
 }
 // The three regular requests after admission (prompt 57): the session request on the named report, which a
 // successful request consumes. The caller accepts or updates the result.
+bool ProbeMotion::brakeReleaseEvidence(uint64_t now, uint64_t age, uint64_t lineChangedUs) const noexcept {
+    if (!age || !current() || session_.busy() || session_.faultBlocked() ||
+        session_.moveFenced() || session_.velocityNeedsStop() || session_.homeNeedsStop() ||
+        normal_.state == M::ActionState::ACTIVE || hold_.signal() != L::EnableFaultSignal::NONE ||
+        owner_.resources().inhibited) return false;
+    L::StateInterpretation report;
+    if (!L::getStateInterpretation(app_.readContext(), current_, now, age, L::StatusLayout::EN86, report))
+        return false;
+    // Both CL86-C manuals call their bit an alarm (EN86 p12 bit 7, ZH86 p12 bit 3).
+    // A brake release needs a clear report under both readings, including monitor 2100.
+    L::StatusIndications zh;
+    if (!L::interpretStatusword(report.statusword, L::StatusLayout::ZH86, zh) ||
+        report.alarm != L::StateIndication::NO || zh.alarm != L::StateIndication::NO) return false;
+    const AppOutputState relay = boardIo_ ? boardIo_->output(AppOutput::SUPPLY_RELAY) : AppOutputState();
+    if (relay.fitted && (!relay.known || !relay.active)) return false;
+    for (const auto& field : report.fields)
+        if (field.acceptedCorrelation || field.earliestUs <= boardControlUs_ || field.earliestUs <= lineChangedUs ||
+            (relay.fitted && field.earliestUs <= relay.changedUs)) return false;
+    return report.lowStatusBits == L::STATUS_LOW_BITS && !report.monitorAlarm && !report.monitorReleased;
+}
+M::Status ProbeMotion::checkBoardAction(MotionKind kind, uint64_t now) const noexcept {
+    if (!boardIo_) return M::Ok();
+    const int slot = boardIo_->slotForAxis(current_.channel.binding.logicalAxisId);
+    if ((kind == MotionKind::ENABLE || kind == MotionKind::VELOCITY || kind == MotionKind::HOME) &&
+        !boardIo_->enablePermitted())
+        return refused(M::ActionError::STATE, "enable_permit_open_or_unknown");
+    // The native finite run starts released with a nonzero target and then sends 6/7/15.
+    // It has no point to verify torque, release a brake and wait before movement begins.
+    if (kind == MotionKind::VELOCITY && slot >= 0 &&
+        boardIo_->output(slot == 0 ? AppOutput::BRAKE_0 : AppOutput::BRAKE_1).fitted)
+        return refused(M::ActionError::STATE, "released_start_velocity_cannot_sequence_fitted_brake");
+    if (kind == MotionKind::RELEASE && slot >= 0 && !boardIo_->beforeDisable(unsigned(slot), now))
+        return refused(M::ActionError::STATE, "brake_engagement_not_settled");
+    if ((kind == MotionKind::MOVE || kind == MotionKind::VELOCITY || kind == MotionKind::HOME) &&
+        (!boardIo_->stopButtonClear() || (slot >= 0 && !boardIo_->motionPermitted(unsigned(slot), now))))
+        return refused(M::ActionError::STATE, "axis_input_active_or_brake_not_released");
+    return M::Ok();
+}
 M::Status ProbeMotion::issueAction(MotionKind kind, uint8_t modeRaw, uint64_t now, uint64_t deadline) noexcept {
+    const M::Status interlock = checkBoardAction(kind, now);
+    if (!interlock) return interlock;
     if (kind == MotionKind::ENABLE) {
         if (hold_.signal() != L::EnableFaultSignal::NONE)
             return refused(M::ActionError::STATE, L::enableFaultMessage(hold_.signal()));
@@ -1124,6 +1175,8 @@ PreparationRead preparationRead(MotionKind kind, uint8_t step) {
 } // namespace
 M::Status ProbeMotion::startAction(MotionKind kind, uint8_t modeRaw, const L::ReadOptions& reads,
                                    const L::ActionOptions& options, uint64_t now, uint64_t deadline) noexcept {
+    const M::Status interlock = checkBoardAction(kind, now);
+    if (!interlock) return interlock;
     const M::Status valid = admission(now, deadline, kind == MotionKind::ENABLE);
     if (!valid)
         return valid;
@@ -1303,6 +1356,10 @@ const MotionStopResult* ProbeMotion::stopResult(L::StopKind kind) const noexcept
     return stopRetained(kind) ? &stops_[static_cast<unsigned>(kind)] : nullptr;
 }
 M::Status ProbeMotion::requestStop(L::StopKind kind, uint64_t now, uint64_t deadline) noexcept {
+    if (boardIo_ && kind == L::StopKind::QUICK_STOP) {
+        const int slot = boardIo_->slotForAxis(current_.channel.binding.logicalAxisId);
+        if (slot >= 0) boardIo_->engageBrake(unsigned(slot), now);
+    }
     if (!graph() || !M::sameBinding(current_.channel.binding, session_.binding()))
         return refused(M::ActionError::TARGET, "INVALID_BINDING: stop needs the attached axis");
     // A controller recovery may have advanced nodeGeneration. Verify the actual route at its
@@ -1331,7 +1388,21 @@ M::Status ProbeMotion::requestStop(L::StopKind kind, uint64_t now, uint64_t dead
         return refused(M::ActionError::STATE, "IDS_EXHAUSTED");
     if (stopRetained(kind))
         return refused(M::ActionError::STATE, "RESULTS_FULL: stop result is retained");
-    if (!timeValid(now) || !state || stopPolicy_.deadlineUs <= now || (deadline && now >= deadline))
+    StopPolicy policy = stopPolicy_;
+    if (boardIo_ && deadline && (!state || policy.deadlineUs <= now)) {
+        // A switch can arrive while a different operation owns the channel. The native
+        // stop chooses retained evidence or schedules its own acquisition after settlement.
+        M::TimingPolicy timing;
+        if (!owner_.timing(current_.channel.binding, timing))
+            return refused(M::ActionError::TIME, "board_stop_channel_timing_unavailable");
+        policy = StopPolicy();
+        policy.options.service.responseTimeoutUs = timing.responseTimeoutUs;
+        policy.options.maximumAgeUs = timing.stopAgeUs;
+        policy.options.observationIntervalUs = 10000; // Application observation cadence, microseconds.
+        policy.deadlineUs = policy.bestEffortDeadlineUs = deadline;
+        state = &app_.readContext();
+    }
+    if (!timeValid(now) || !state || policy.deadlineUs <= now || (deadline && now >= deadline))
         return refused(M::ActionError::TIME,
                        "explicit fresh stop policy and nondecreasing time required");
     snapshotStops();
@@ -1341,7 +1412,6 @@ M::Status ProbeMotion::requestStop(L::StopKind kind, uint64_t now, uint64_t dead
     const uint32_t oldBest = session_.bestEffort().operation;
     O::LichuanAxisInputs facts;
     facts.state = state;
-    StopPolicy policy = stopPolicy_;
     if (deadline && policy.deadlineUs > deadline) policy.deadlineUs = deadline;
     if (deadline && policy.bestEffortDeadlineUs > deadline) policy.bestEffortDeadlineUs = deadline;
     M::TimingPolicy timing;
@@ -1691,8 +1761,20 @@ bool ProbeMotion::ownsDownload(O::SequenceId sequence,
             return true;
     return false;
 }
+bool ProbeMotion::boardAllowsDownload(const C::SdoTransfer& transfer, uint64_t now) const noexcept {
+    if (!boardIo_) return true;
+    if (!M::sameBinding(session_.binding(), transfer.channel.binding)) return false;
+    // A queued enable or disable can outlive the input state sampled at admission.
+    if (normal_.nativeOperation == transfer.operation && !checkBoardAction(normal_.kind, now)) return false;
+    const auto* guard = wordSevenGuard();
+    if (guard && guard->releaseOperation == transfer.operation && !checkBoardAction(MotionKind::RELEASE, now))
+        return false;
+    return true;
+}
 bool ProbeMotion::preflight(O::SequenceId sequence, const C::SdoTransfer& transfer, uint64_t now,
                             bool driveFault) noexcept {
+    if (boardIo_ && transfer.index == 0x6040) boardControlUs_ = now;
+    if (!boardAllowsDownload(transfer, now)) return false;
     return timeValid(now) && ownsDownload(sequence, transfer) &&
            session_.preflight(sequence, transfer, now, driveFault);
 }

@@ -233,6 +233,9 @@ bool CanRuntimeMotion::poll(const CanCommand& c, uint64_t now, CanTerminal& out)
                     if (row->accepted && row->stop.result.uncertain) out.uncertainMask |= uint8_t(1u << i);
                 }
             }
+            if (c.id.source == CanSource::BOARD_IO)
+                for (unsigned n = 0; n < group->memberCount(); ++n)
+                    if (group->member(n)->accepted) recordInputAttempt(c, group->member(n)->stop);
             group->release();
             if (!ok) status = refused("group_stop_unconfirmed");
         }
@@ -272,6 +275,8 @@ bool CanRuntimeMotion::poll(const CanCommand& c, uint64_t now, CanTerminal& out)
         const auto* stopped = stop ? m->stopResult(stopKind(c)) : nullptr;
         const auto* result = stopped ? &stopped->result : m->normalResult(work->operation);
         if (result && result->id == work->operation) {
+            if (stopped && c.id.source == CanSource::BOARD_IO)
+                recordInputAttempt(c, *stopped);
             if (!complete(*result)) return false;
             matched = true;
             ok = result->state == M::ActionState::SUCCEEDED;
@@ -321,6 +326,7 @@ bool CanRuntimeMotion::acknowledgeStandstill(unsigned channel, const L::ReadCont
 }
 void CanRuntimeMotion::superviseStartup(const CanRuntimeStatus& status, const CanTerminal* terminals,
                                         unsigned count, uint64_t now) noexcept {
+    collectInputStops(now);
     console_.observeApplication(status, terminals, count, now);
     if (console_.eventLog_) {
         for (unsigned i = 0; i < count; ++i) {

@@ -170,6 +170,11 @@ static_assert(MOTORCONTROLCAN_STOP_PERMIT_PIN == -1
               "A permit readback needs its level 0 or 1, and no readback needs none");
 #endif
 
+// A board header may define configureApplicationIo(FirmwareConfig&) in MotorControlCANExample.
+#ifdef MOTORCONTROLCAN_APPLICATION_IO_HEADER
+#include MOTORCONTROLCAN_APPLICATION_IO_HEADER
+#endif
+
 namespace MotorControlCANExample {
 /** Build configuration only, without probing a board or opening a controller.
  * @return The compile fixture's disabled configuration, or the explicitly supplied
@@ -199,6 +204,9 @@ inline FirmwareConfig firmwareBoardConfig() noexcept {
     config.stopLine.permitLevel = MOTORCONTROLCAN_STOP_PERMIT_LEVEL;
     config.stopLine.pulseHalfPeriodUs = MOTORCONTROLCAN_STOP_PULSE_HALF_US;
     config.stopLine.tripGapUs = MOTORCONTROLCAN_STOP_TRIP_GAP_US;
+#ifdef MOTORCONTROLCAN_APPLICATION_IO_HEADER
+    configureApplicationIo(config);
+#endif
 #endif
     return config;
 }

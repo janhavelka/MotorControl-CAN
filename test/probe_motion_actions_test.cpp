@@ -17,6 +17,9 @@ static const char* scenario = "";
     } while (false)
 #include "ProbeConsole.h"
 #include "ProbeMotion.h"
+#include "ApplicationIo.h"
+#include "CanRuntimeMotion.h"
+#include "HeadlessJob.h"
 #include "support/VelocityRig.h"
 
 namespace {
@@ -471,6 +474,110 @@ L::HomeRequest storageHomeRequest(const ConsoleRig& r) {
     q.rampTimeMs = 100;
     return q;
 }
+struct BoardInputs {
+    bool permit = false;
+    E::ApplicationIo io;
+    BoardInputs(ConsoleRig& rig, bool brake) {
+        E::ApplicationIoBoard b;
+        b.logicalAxisId[0] = rig.live.channel.binding.logicalAxisId;
+        b.inputs[1] = E::AppIoPin(10, 1);
+        b.debounceUs[1] = 0;
+        if (brake) {
+            b.outputs[1] = E::AppIoPin(11, 1);
+            b.brakeEngageUs[0] = b.brakeReleaseUs[0] = 100;
+        }
+        E::AppIoHooks h;
+        h.context = this;
+        h.valid = [](void*, int, bool) { return true; };
+        h.configureInput = [](void*, int, bool) { return true; };
+        h.read = [](void* p, int, bool& high) { high = static_cast<BoardInputs*>(p)->permit; return true; };
+        h.write = [](void*, int, bool) { return true; };
+        CHECK(io.begin(b, h, rig.now));
+        io.sample(rig.now);
+        rig.motion.setApplicationIo(&io);
+        rig.wire.boardContext = &rig.motion;
+        rig.wire.boardAllowsDownload = [](void* p, const C::SdoTransfer& t, uint64_t now) {
+            return static_cast<E::ProbeMotion*>(p)->boardAllowsDownload(t, now);
+        };
+    }
+};
+void boardSupervisedRun(bool home, bool lostTrigger) {
+    scenario = home ? "home with a board permit and watchdog" : "finite velocity with a board permit and watchdog";
+    ConsoleRig r;
+    if (home) r.armHome();
+    else r.armVelocity();
+    BoardInputs inputs(r, false);
+    E::CanRuntimeDetail::IngressState ingress;
+    E::HeadlessJob job(ingress);
+    E::CanRuntimeMotion worker(r.console, r.owner, ingress, job);
+    auto admit = [&]() {
+        return home ? r.motion.requestHome(storageHomeRequest(r), r.now, r.now + DEADLINE)
+                    : r.motion.requestVelocity(request(), L::StopKind::HALT, r.now, r.now + DEADLINE);
+    };
+    CHECK(!admit() && !r.motion.retained() && r.wire.sentCount == r.startFrame);
+    inputs.permit = true;
+    inputs.io.sample(r.now);
+    r.muteTrigger = lostTrigger;
+    CHECK(admit());
+    bool activeStopObligation = false;
+    for (unsigned i = 0; i < 1500 && r.session.busy(); ++i) {
+        r.tick();
+        if ((r.session.velocityActive() && r.session.velocityNeedsStop()) ||
+            (r.session.homeActive() && r.session.homeNeedsStop())) {
+            CHECK(!worker.boardAxisBlocked());
+            activeStopObligation = true;
+        }
+        if (!home && r.session.velocityAction().runningObserved) {
+            inputs.permit = false;
+            inputs.io.sample(r.now); // Opening the permit cannot obstruct the run's ordinary stop.
+        }
+    }
+    CHECK(activeStopObligation && !r.session.busy());
+    CHECK(worker.boardAxisBlocked() == lostTrigger);
+    CHECK((r.motion.normalResult().state == M::ActionState::FAILED) == lostTrigger);
+    if (!home) CHECK(r.writes(0x6040, 0x010f) == 1);
+}
+void boardVelocitySetup() {
+    scenario = "permit lost during the velocity enable sequence";
+    ConsoleRig r;
+    r.armVelocity();
+    BoardInputs inputs(r, false);
+    inputs.permit = true;
+    inputs.io.sample(r.now);
+    CHECK(r.motion.requestVelocity(request(), L::StopKind::HALT, r.now, r.now + DEADLINE));
+    for (unsigned i = 0; i < 300 && !r.writes(0x6040, 6); ++i) r.tick();
+    CHECK(r.writes(0x6040, 6) == 1 && !r.writes(0x6040, 7));
+    inputs.permit = false;
+    inputs.io.sample(r.now);
+    r.finish();
+    CHECK(r.wire.preflightRefusals && !r.writes(0x6040, 7) && !r.writes(0x6040, 15));
+    CHECK(r.motion.normalResult().state == M::ActionState::FAILED);
+
+    ConsoleRig braked;
+    braked.armVelocity();
+    BoardInputs fitted(braked, true);
+    fitted.permit = true;
+    fitted.io.sample(braked.now);
+    const auto refusal = braked.motion.requestVelocity(request(), L::StopKind::HALT, braked.now, braked.now + DEADLINE);
+    CHECK(!refusal && std::strstr(refusal.msg, "cannot_sequence_fitted_brake"));
+    CHECK(!braked.motion.retained() && braked.wire.sentCount == braked.startFrame);
+}
+void permitOpensBeforeHomingTrigger() {
+    scenario = "permit lost after the final homing parameter";
+    ConsoleRig r;
+    r.armHome();
+    BoardInputs inputs(r, false);
+    inputs.permit = true;
+    inputs.io.sample(r.now);
+    CHECK(r.motion.requestHome(storageHomeRequest(r), r.now, r.now + DEADLINE));
+    for (unsigned i = 0; i < 300 && !r.writes(0x607c, 0); ++i) r.tick();
+    CHECK(r.writes(0x607c, 0) == 1 && !r.writes(0x6040, 31));
+    inputs.permit = false;
+    inputs.io.sample(r.now);
+    r.finish();
+    CHECK(r.wire.preflightRefusals && !r.writes(0x6040, 31));
+    CHECK(r.motion.normalResult().state == M::ActionState::FAILED);
+}
 void sharedMotionStorage() {
     scenario = "home and velocity share storage only after successful cross-kind admission";
     ConsoleRig r;
@@ -530,6 +637,11 @@ void sharedMotionStorage() {
 }
 } // namespace
 int main() {
+    boardSupervisedRun(false, false);
+    boardSupervisedRun(true, false);
+    boardSupervisedRun(true, true);
+    boardVelocitySetup();
+    permitOpensBeforeHomingTrigger();
     finiteVelocity();
     enableFaultAdmission();
     enableFaultReboot();

@@ -547,6 +547,7 @@ void SdoClient::finish(Channel& c, SdoOutcome outcome, uint64_t now, int32_t ret
     out.queued = c.queued;
     out.transmissionPossible = c.possible;
     out.transmissionConfirmed = c.txConfirmed;
+    out.firstTxReportUs = c.txConfirmed ? c.firstTxReportUs : 0;
     out.protocolAcknowledged = outcome == SdoOutcome::SUCCESS;
     out.effectPossible = c.possible &&
         (c.work.direction == SdoDirection::DOWNLOAD ||
@@ -959,6 +960,15 @@ bool SdoClient::canTransmit(SdoTxId id, uint64_t now) const {
            ((!c.occupied || c.terminal) || workEligible(id.request.channel, c, now));
 }
 
+const SdoTransfer* SdoClient::heldDownload(SdoTxId id) const {
+    if (!valid(id.request)) return nullptr;
+    const Channel& c = channels_[id.request.channel];
+    if (c.terminal || !c.handoffLive || !c.held || !id.frame || id.frame != c.frame ||
+        c.bestEffort || c.port.lastHandoff.data[0] == 0x80 || c.work.direction != SdoDirection::DOWNLOAD)
+        return nullptr;
+    return &c.work;
+}
+
 bool SdoClient::holdHandoff(SdoTxId id) {
     if (!valid(id.request)) return false;
     Channel& c = channels_[id.request.channel];
@@ -1025,6 +1035,7 @@ bool SdoClient::confirmTx(SdoTxId id, uint64_t now) {
     Channel& c = channels_[id.request.channel];
     expire(c, now);
     if (c.terminal || id.frame == 0 || id.frame != c.frame || !c.possible) return false;
+    if (!c.txConfirmed) c.firstTxReportUs = now;
     c.txConfirmed = c.frameConfirmed = true;
     c.handoffLive = false;
     if (c.bestEffort) finish(c, SdoOutcome::UNCONFIRMED_SENT, now);

@@ -108,6 +108,14 @@ class StopLine {
     StopLine& operator=(const StopLine&) = delete;
     /** @return True when the hooks and timing are complete and consistent. */
     bool configured() const noexcept;
+    /** @param halfPeriodUs Board interval between WDI edges in microseconds.
+     * @param tripGapUs Board threshold for missed WDI edges in microseconds.
+     * @param requireReadback Whether this board declares a sampled WDO.
+     * @return True when the actual installed hooks and timing support these watchdog facts. */
+    bool hasWatchdog(uint64_t halfPeriodUs, uint64_t tripGapUs, bool requireReadback) const noexcept {
+        return configured() && pins_.writePulse && (!requireReadback || pins_.readPermit) &&
+               config_.pulseHalfPeriodUs == halfPeriodUs && config_.tripGapUs == tripGapUs;
+    }
     /** Drive the line to stop once at startup; the cause stays BOOT.
      * @param nowUs Supplied time. @return The write result; INVALID_CONFIG with NOT_CONFIGURED when
      * not configured. */
@@ -129,8 +137,10 @@ class StopLine {
      * when due (healthy and not UNKNOWN only; the baseline write after the pulse stopped is immediate).
      * Any trip drops a released line. It never raises RUN. @param nowUs Supplied time. @param healthy The application's decision
      * that it may keep the line (for example its CAN task ran and no axis is unrecoverable).
+     * @param newPass Whether a new completed owner pass may feed WDI. Rechecking old evidence
+     * still checks edge age and readback and retries an unknown STOP output.
      * @return False when not configured; true otherwise. */
-    bool service(uint64_t nowUs, bool healthy) noexcept;
+    bool service(uint64_t nowUs, bool healthy, bool newPass = true) noexcept;
     /** @return Owned status. */
     const StopLineStatus& status() const noexcept { return status_; }
 

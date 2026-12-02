@@ -10,6 +10,7 @@
 #include "ProbeDevice.h"
 #include "ProbeMotion.h"
 #include "ProbeSettings.h"
+#include "DriveIo.h"
 #include "ProbeSync.h"
 #include "RecordStore.h"
 #include "AxisSettingsStore.h"
@@ -17,6 +18,8 @@
 #include "StartupChecks.h"
 
 namespace MotorControlCANExample {
+class ApplicationIo;
+class HardwareWatchdog;
 /** Effect classification used by this inventory and later device routes. */
 enum class ConsoleEffect : uint8_t {
     CACHE,              ///< Inspect existing evidence; no device or host mutation.
@@ -193,6 +196,13 @@ class ProbeConsole {
         settings_ = &settings;
         return true;
     }
+    /** Borrow the selected axis's ordinary DI assignment example. Attaching acquires no samples.
+     * @param io Stationary helper sharing this graph. @return False for a foreign or replacement helper. */
+    bool attachDriveIo(DriveIo& io) noexcept {
+        if (!io.uses(app_, owner_) || (driveIo_ && driveIo_ != &io)) return false;
+        driveIo_ = &io;
+        return true;
+    }
     /** Set the optional per-node cap on the `persistence` route's save and restore commands (prompt 61,
      * decision 2): project policy against unknown flash endurance, never a manufacturer limit. Counts made so
      * far stay and are judged against the new cap from the next command on. @param perNode 0 turns it off. */
@@ -241,6 +251,14 @@ class ProbeConsole {
             return false;
         groupStop_ = &group;
         return true;
+    }
+    /** Borrow the board's optional I/O on the sole worker before attaching axes.
+     * @param io Input and output policy, or null on boards without it.
+     * @param watchdog External WDI supervisor or null. @param ageUs Board feedback validity in microseconds. */
+    void attachApplicationIo(ApplicationIo* io, HardwareWatchdog* watchdog, uint64_t ageUs) noexcept {
+        boardIo_ = io;
+        watchdog_ = watchdog;
+        feedbackAgeUs_ = ageUs;
     }
     /** Borrow the application's wired stop line for `stopline` and line-trip group stops (prompt 62).
      * The application services the line; the console only reads its status, stops or releases it on
@@ -395,6 +413,7 @@ class ProbeConsole {
         MotorControlCAN::CANOPEN::NmtRequestId nmtId;
         bool groupStop = false, automatic = false, discovery = false, capture = false, monitor = false,
              settings = false, commissioning = false, motion = false, sync = false;
+        bool ioSample = false, ioAssignment = false;
         uint32_t axisId = 0; ///< Captured logical identity, independent of address and selection.
         ProbeMotion* attachment = nullptr; ///< Frozen actual helper; selection changes cannot redirect results.
         uint8_t stop = 0; ///< Zero ordinary, one HALT, two QUICK_STOP; per-axis retained slots.
@@ -410,6 +429,7 @@ class ProbeConsole {
     uint64_t queuedDeadlineUs_ = 0; // Original cutoff of the command being dispatched.
     ProbeDevice* device_ = nullptr;
     ProbeSettings* settings_ = nullptr;
+    DriveIo* driveIo_ = nullptr;
     ProbeCommissioning* commissioning_ = nullptr;
     /** Save and restore commands this object admitted, per server node 1..127 (prompt 61): the cumulative
      * attempt number of a self-prepared command. A command refused before its first read or request is not
@@ -456,6 +476,10 @@ class ProbeConsole {
     void* faultContext_ = nullptr;
     ProbeSync* sync_ = nullptr;
     GroupStop* groupStop_ = nullptr;
+    ApplicationIo* boardIo_ = nullptr;
+    HardwareWatchdog* watchdog_ = nullptr;
+    uint64_t feedbackAgeUs_ = 0;
+    void dispatchBoardIo(const ConsoleLine&, uint64_t) noexcept;
     StopLine* stopLine_ = nullptr;
     uint32_t stopLineTrips_ = 0;  // Trip count already answered with a group stop.
     bool stopLineJson_ = true;    // Output form of line-trip records: the last `stopline` command's.

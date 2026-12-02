@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Application I/O and external watchdog
+
+- Added shared board GPIO, SP706 supervision, mapped limit and group-stop examples
+  with independently recorded stop request, TX report and standstill times.
+- Added brake, permit and supply sequencing and explicit volatile drive DI assignment
+  with monitor readback. Physical watchdog and switch trials await wiring.
+
 ### Checked application startup and storage
 
 - Added the versioned, checksummed two-slot application axis table, guarded ESP NVS/Preferences

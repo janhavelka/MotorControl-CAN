@@ -141,6 +141,8 @@ bool ProbeConsole::startupAllowsDispatch(const CanCommand& command, const Consol
     if (startup_->busy() && command.priority == CanPriority::ORDINARY && !urgentStop && command.kind != CanCommandKind::RECOVER) {
         if (!line || !(is(line->token(0), "startup") || is(line->token(0), "config") ||
                        is(line->token(0), "log") || is(line->token(0), "help") ||
+                       (is(line->token(0), "watchdog") && is(line->token(1), "status")) ||
+                       (is(line->token(0), "board-io") && (is(line->token(1), "input") || is(line->token(1), "output"))) ||
                        is(line->token(0), "status") || is(line->token(0), "health") ||
                        is(line->token(0), "job") || is(line->token(0), "result") || is(line->token(0), "release")))
             return false;

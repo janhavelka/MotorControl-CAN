@@ -671,6 +671,12 @@ public:
      * retirement evidence; this function cannot recall bytes outside the adapter.
      */
     bool canTransmit(SdoTxId id, uint64_t nowUs) const;
+    /** Identify the application download held short of the controller for a final interlock check.
+     * @param id Exact staged frame, including channel, request generation and frame number.
+     * @return Borrowed transfer until the next client mutation, or null for a stale handoff,
+     * upload, abort cleanup or best-effort stop. Use canTransmit() separately for time and route validity.
+     */
+    const SdoTransfer* heldDownload(SdoTxId id) const;
     /** Mark the current handoff as held by a controller adapter, short of its SDK.
      * Called by an adapter that queues a handoff itself. While held the frame has no
      * possible effect, so this restores the earlier possible-TX fact, stops the response
@@ -795,6 +801,7 @@ private:
         bool marked = false, markedAtAdmission = false;
         uint32_t markSessions = 0;
         uint32_t requalifications = 0;
+        uint64_t firstTxReportUs = 0;
         uint64_t txStartUs = 0; // Handoff, or SDK submission when an adapter reported it.
         // Evidence of the latest request frame (rule C3): a positive TX report, a server frame.
         bool frameConfirmed = false, frameAnswered = false;

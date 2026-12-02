@@ -23,6 +23,7 @@ enum class CanSource : uint8_t {
     APPLICATION, ///< Upper firmware caller.
     CONSOLE_HUMAN, ///< Generated request ID for a console line without a caller-supplied ID.
     SUPERVISOR, ///< Startup/reboot policy stop requests.
+    BOARD_IO, ///< Stop button and machine-axis limit/home inputs.
 };
 /** Typed upper-firmware requests and the original console protocol. */
 enum class CanCommandKind : uint8_t {

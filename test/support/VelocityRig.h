@@ -271,6 +271,8 @@ struct Wire : OwnerRig::WireBase {
     E::AxisSession* session = nullptr;
     C::SdoClient* services = nullptr;
     bool driveFault = false;
+    void* boardContext = nullptr;
+    bool (*boardAllowsDownload)(void*, const C::SdoTransfer&, uint64_t) = nullptr;
     uint16_t provedUnsentWord =
         0; // A controller proof that this exact 6040 word never reached its SDK.
     unsigned preflightRefusals = 0;
@@ -297,7 +299,8 @@ struct Wire : OwnerRig::WireBase {
         if (held.owner != sequence.owner || held.slot != sequence.slot ||
             held.generation != sequence.generation)
             return true;
-        if (w.session->preflight(sequence, work, now, w.driveFault))
+        if ((!w.boardAllowsDownload || w.boardAllowsDownload(w.boardContext, work, now)) &&
+            w.session->preflight(sequence, work, now, w.driveFault))
             return true;
         ++w.preflightRefusals;
         return false;

@@ -189,13 +189,17 @@ void TwaiAdapter::promote(CanBusOwner& owner, uint64_t now) noexcept {
     if (!next)
         return;
     const TransportTxId id = next->report.id;
-    const bool eligible = id.kind == TransportTxId::Kind::SYNC
+    bool eligible = id.kind == TransportTxId::Kind::SYNC
         ? owner.canTransmitSync(id.sync, now)
         : id.kind == TransportTxId::Kind::RPDO
         ? owner.canTransmitRpdo(id.rpdo, now)
         : id.kind == TransportTxId::Kind::NMT
         ? services_.canTransmitNmt(id.nmt, now)
         : id.kind == TransportTxId::Kind::SDO && services_.canTransmit(id.sdo, now);
+    if (eligible && downloadInterlock_ && id.kind == TransportTxId::Kind::SDO) {
+        const auto* work = services_.heldDownload(id.sdo);
+        if (work) eligible = downloadInterlock_(interlockContext_, *work, now);
+    }
     if (!eligible) {
         next->report.provedUnsent = true;
         next->state = State::REPORT;

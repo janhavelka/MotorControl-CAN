@@ -211,6 +211,12 @@ const ConsoleCommand commands[] = {
     {"enable-fault", "enable-fault AXIS_ID status|ack", "ProbeMotion::enableFaultHold",
      "explicit attached axis", E::HOST_CONFIGURATION, C::REPLY,
      "Inspect or acknowledge the axis enable-fault hold without any drive traffic.", nullptr, 72},
+    {"watchdog", "watchdog status|test|resume|high-z|freeze", "HardwareWatchdog::service/trial",
+     "external supervisor, attended trial build for fault injection", E::HOST_CONFIGURATION, C::REPLY,
+     "Inspect the fitted chip, wiring and latched STOP or run an attended fault trial.", nullptr, 69},
+    {"board-io", "board-io input NAME | output NAME | relay on|off | brake 0|1 engage|release",
+     "ApplicationIo", "application-declared pins and polarities", E::HOST_CONFIGURATION, C::REPLY,
+     "Inspect MCU pins and stop timing, switch the motor relay or control a fitted brake.", nullptr, 69},
     {"stopline", "stopline status|stop|release", "StopLine::status/stop/release",
      "application-fitted wired stop line; release needs a healthy service and the pulse running",
      E::DEVICE_ACTION, C::REPLY,
@@ -233,12 +239,11 @@ const ConsoleCommand commands[] = {
      "Typed native groups; writes require an attached reviewed settings session.", nullptr, 41},
     {"io", "io read inputs|outputs|filters|command | io set POLARITY F0 F1 F2 F3 F4 F5 F6 | "
            "io stop-input DI 5|6 0|1 | io inputs | io wiring DI STATE | io snapshot | io di DI CODE | "
-           "io polarity DI 0|1 | io restore",
+           "io polarity DI 0|1 | io restore | io sample configuration|state | io assign DI FUNCTION POLARITY | io do | io 60fe",
      "prepareDriverRead/ProbeSettings::requestIo/requestStopInput/requestInputEdit/requestInputRestore/"
      "ProbeMotion::inputFacts/setInputWiring",
      "full DI candidate; external fresh prerequisites; DO actions gated", E::DEVICE_SETTING,
-     C::ASYNCHRONOUS, "Read raw groups, assign DI or stop functions, or use a retained snapshot for "
-                      "one volatile DI3..DI6 edit or restore step at a time.", nullptr,
+     C::ASYNCHRONOUS, "Sample live I/O or assign a volatile DI with readback.", nullptr,
      41},
     {"control", "control read | control set 0|1|2",
      "prepareControlRead/ProbeSettings::requestControl",
@@ -829,6 +834,7 @@ bool ProbeConsole::attachMotion(ProbeMotion& motion) noexcept {
         return existing == &motion;
     for (MotionAttachment& attachment : motions_)
         if (!attachment.motion) {
+            motion.setApplicationIo(boardIo_);
             attachment.motion = &motion;
             attachment.intent = intent_;
             return true;
@@ -1206,6 +1212,14 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                         detail = progress.detail;
                         uncertain = uncertain || result.effectsPossible;
                     }
+                    if (op.ioAssignment && succeeded) {
+                        const M::Status followed = driveIo_->finish(now);
+                        if (!followed) {
+                            succeeded = false;
+                            outcome = "DI_READBACK_MATCHED_BINDING_UNRESOLVED";
+                            status = M::errToString(followed.code);
+                        }
+                    }
                 }
             } else if (op.commissioning) {
                 if (!commissioning_ || !commissioning_->retained() ||
@@ -1381,6 +1395,11 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                     const unsigned index = static_cast<unsigned>(read.outcome);
                     outcome = index < sizeof labels / sizeof labels[0] ? labels[index] : "unknown";
                     status = M::errToString(read.status.code);
+                    if (succeeded && op.ioSample && !driveIo_->capture(op.readOperation)) {
+                        succeeded = false;
+                        outcome = "DI_SAMPLE_TARGET_CHANGED";
+                        status = "INVALID_CONFIG";
+                    }
                     detail = read.status.detail;
                     uncertain = read.uncertain;
                     completed = read.servicedUs;
@@ -1734,6 +1753,10 @@ void ProbeConsole::dispatch(ConsoleLine& line, uint64_t now) noexcept {
     }
     if (equal(name, "record")) {
         dispatchRecord(line, now);
+        return;
+    }
+    if (equal(name, "watchdog") || equal(name, "board-io")) {
+        dispatchBoardIo(line, now);
         return;
     }
     if (equal(name, "stopline")) {
@@ -2655,6 +2678,9 @@ bool ProbeConsole::readValues(Operation& op, uint64_t now) noexcept {
     } else if (read.kind == L::ReadKind::CONFIG) {
         L::ConfigObservation value;
         current = app_.getConfig(now, 1000000, value);
+    } else if (op.ioSample && read.kind == L::ReadKind::IO_INPUT_CONFIGURATION) {
+        L::IoObservation value;
+        current = app_.getIo(now, 30000000, value);
     } else if (read.kind == L::ReadKind::STATE) {
         current = true;
         for (unsigned b = 0; b < 6; ++b)
@@ -2682,6 +2708,9 @@ bool ProbeConsole::readValues(Operation& op, uint64_t now) noexcept {
         text.add(op.json ? "\"%lu\"" : "%lu", static_cast<unsigned long>(value.raw));
     else
         text.add("null");
+    if (op.ioSample && (value.object.index == 0x2101 || value.object.index == 0x2102))
+        text.add(op.json ? ",\"signal\":\"%s\"" : " %s",
+                 value.object.index == 0x2101 ? "logical_inputs" : "logical_outputs");
     if (op.json) {
         text.add(",\"native_signed\":");
         if (value.valid && value.object.representation == L::ReadRepresentation::SIGNED &&
@@ -3294,6 +3323,46 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
         *op = Operation();
         op->commissioning = true;
         op->nativeOperation = commissioning_->heldOperation();
+        admit(*op);
+    } else if (equal(name, "io") && (equal(line.token(1), "do") || equal(line.token(1), "60fe"))) {
+        error(id, json, name, equal(line.token(1), "do")
+                  ? "DO_write_gated_terminal_check_function_addresses_and_codes"
+                  : "60FE_write_gated_terminal_check_function_addresses_value_and_mask",
+              false, M::Err::UNSUPPORTED);
+        return;
+    } else if (equal(name, "io") && (equal(line.token(1), "sample") || equal(line.token(1), "assign"))) {
+        const bool sampling = equal(line.token(1), "sample");
+        const bool configuration = equal(line.token(2), "configuration");
+        uint32_t input = 0, function = 0, inverted = 0;
+        if (sampling ? count != 3 || (!configuration && !equal(line.token(2), "state"))
+                     : count != 5 || !unsignedDecimal(line.token(2), input) ||
+                           !unsignedDecimal(line.token(3), function) || !unsignedDecimal(line.token(4), inverted)) {
+            reject("io_sample_configuration_or_state_or_assign_DI_FUNCTION_POLARITY");
+            return;
+        }
+        uint64_t cutoff = 0;
+        Operation* op = available();
+        if (!op || !driveIo_ || !deadline(cutoff) || (settings_ && settings_ != driveIo_->settings())) {
+            reject("selected_drive_io_workspace_and_available_operation_required");
+            return;
+        }
+        L::ReadOptions options;
+        options.responseTimeoutUs = responseTimeout();
+        const M::Status prepared = sampling ? driveIo_->sample(configuration, now, cutoff, options)
+                                            : driveIo_->assign(input, function, inverted, now, cutoff);
+        if (!prepared) {
+            rejectStatus(prepared);
+            return;
+        }
+        *op = Operation();
+        if (sampling) {
+            op->automatic = op->ioSample = true;
+            op->readOperation = app_.readContext().operation;
+        } else {
+            settings_ = driveIo_->settings();
+            op->settings = op->ioAssignment = true;
+            op->nativeOperation = settings_->context().operation;
+        }
         admit(*op);
     } else if (equal(name, "driver") || equal(name, "io") || equal(name, "control") ||
                equal(name, "tuning") || equal(name, "home") || equal(name, "velocity")) {

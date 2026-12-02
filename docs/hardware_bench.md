@@ -1405,6 +1405,41 @@ hardware does not prevent independent software work, and no fake result closes
 a physical qualification requirement. Follow [COMMON](prompts/COMMON.md) and
 retain the precise feature gates in [the backlog](backlog.md).
 
+## Application I/O and external watchdog trials
+
+**Pending owner wiring and attendance.** There is no measured stop latency, brake timing, external watchdog trip or
+host-loss reaction for this circuit. The [wiring sketch](host_loss.md#wiring-sketch-practice) and
+[I/O settings](io_settings.md) give the electrical and drive assumptions. Record the board revision and image SHA,
+chip marking and supply, pins and polarities, RESET-to-EN, WDO-to-MR and WDO readback wiring, motor/load, selected
+drive identity and firmware, node/bitrate and all relevant DI assignments as read. Identify the de-energized stop
+path, external RUN pull-down and independent manual cutoff. Use a secured horizontal load for initial trials.
+Establish each response with supplies isolated or the axis stationary before a slow one-node run. Keep limits,
+stop assignments, hardware protection and the manual cutoff in service throughout.
+
+Capture RUN, WDI, WDO, RESET/EN, drive-side DI, and the changed input or output together with timestamped CAN traffic
+and feedback. Record scope/host clock alignment and its error. At each trip distinguish the electrical line dropping,
+the drive's reported state and the independently observed shaft stop. A GPIO write, ACK or deasserted enable is
+insufficient evidence of standstill. Check for any unsolicited release, enable, fault clear or motion after the
+trigger is removed. Read `watchdog status`, `stopline status` and the drive after reconnection; retain raw traffic and
+the reset reason. Releasing the line is a separate operator action on a stationary axis. For each velocity trial,
+start from freshly checked state and make a new explicit enable and motion request.
+
+| Trial | Operator action and evidence to retain |
+| --- | --- |
+| Boot and wire break | Confirm relay off, RUN at STOP and any fitted brake engaged from power-up through boot, then qualify WDI and explicitly release the line. During a slow run open the drive stop-line wire and measure DI and standstill. Verify a latched STOP before reconnecting. A WDO readback upstream of the break cannot prove that the wire opened. Where downstream continuity cannot latch the break, keep the line open, command STOP and record the reconnection guarantee as unavailable. |
+| MCU reset and power loss | Reset the MCU with the supervisor powered, then in a separate run remove MCU board power while the drive remains powered. Measure RUN reaching its pull-down with MCU outputs undriven. Restore power. Record WDO, RUN and DI through WDI restart and until explicit release. Check for boot glitches or held pads. |
+| Stopped toggling | In an attended image built with `MOTORCONTROLCAN_WATCHDOG_TRIALS=1`, issue `watchdog test`. Record the last WDI edge, RUN drop and actual WDO timeout. After `watchdog resume`, check WDI edges resume and the line stays at STOP until `stopline release`. |
+| Frozen RUN | With RUN first explicitly released, issue `watchdog freeze`. The CAN task spins with the pin held. Capture the external WDO trip, RUN, EN, effective DI and the MCU task watchdog reset if it occurs. If the MCU resets before external expiry, only the MCU reset path was exercised. After recovery verify STOP through resumed toggling. |
+| High-impedance WDI and supervisor reset | Use `watchdog high-z`; record RUN dropping before WDI floats. WDO may rise immediately. Resume WDI and verify no release. With WDO tied to MR, capture WDO, MR, RESET, EN and RUN through the timeout. First check with the motor supply isolated. WDO-to-MR without RESET-to-EN cannot hold STOP against frozen RUN; the example refuses release. For supervisor supply-dip/recovery, record whether EN actually reset the MCU and whether a WDO-low sample could have been missed. |
+| NC stop, limit, home, permit | Exercise the NC stop switch and open its wire; confirm both the line and group stop. On each mapped axis, operate its limit and home switch with the ordinary CAN channel both idle and occupied. Record the electrical edge, first changed GPIO sample, accepted debounced stop request, first confirmed stop-frame TX, and observed standstill. Include debounce interval, bus traffic, owner service gaps, channel delay, failed or missing TX, and the configured edge-to-standstill budget. Missing TX or feedback leaves delivery or standstill unknown. With the permit open verify an enable is refused, then close it and verify no drive command follows. |
+| Relay, brake and indicators | Confirm the supply relay changes only after an explicit request. With the load mechanically supported, test refusal of brake release before fresh operation-enabled feedback, coil voltage and actual brake travel on release, the delay before allowing motion, and brake engagement and settling before drive torque or supply is removed. Check ready, moving, fault and CAN health LEDs against their observations. A coil command alone cannot qualify brake travel. |
+| Drive terminals | Preserve initial functions and polarities. With the drive stationary, explicitly assign stop, limit or home to the intended spare DI under the reviewed volatile procedure, verify full readback, then exercise that terminal. Record `2101`, `2102`, electrical level, function, polarity and reaction. Keep existing protective assignments intact. Exercise the console refusal for DO writes and `60FE`; expect zero downloads. Record the final DI configuration and any operator-approved restoration. |
+| Host CAN loss at 6 rpm (D10) | With independent observation and the wired stop available to the operator as backup, explicitly establish a steady 6 rpm run on one node. Unplug only the MCU's CAN connector. Record whether the drive keeps turning while its stop DI still permits RUN. Measure velocity independently during the disconnect, drop the wired stop to end the trial, confirm physical standstill and read drive state, velocity, faults and DI after reconnecting. If the stop line dropped automatically first, report that event and leave the CAN-loss-only reaction unresolved. Never bypass it to obtain a result. |
+
+If the expected line or drive reaction fails, operate the independent cutoff, retain waveforms, timing and uncertain
+commands, and account for the drive and load before another trial. Leave the failed path open until the cause is
+identified. Each evidence record names the exact wiring and load it qualified. [M15 and D10](backlog.md)
+
 ## P51 SYNC bench refresh, 2026-11-16
 
 The [P51 report](reports/prompt_51.md) records a new S2 image flashed through

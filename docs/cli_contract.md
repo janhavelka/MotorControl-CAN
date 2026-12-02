@@ -195,8 +195,9 @@ and re-application additionally require the actual still-latest acknowledged
 `6040=000F`, then the fresh prerequisite observations. The console never enables
 a drive to obtain them. Whole-candidate range checks precede even local admission;
 core APIs recheck model, state, freshness, reservation and cross-field rules.
-Q20 snapshots/readback require external one-use reviewed acquisition authority;
-the ordinary firmware console supplies none. Changing a setting withdraws its
+The generic settings routes still require externally acquired prerequisites and
+any exact upload grant required by the channel. The selected firmware axis also
+supports the finite DI sampling and assignment commands below. Changing a setting withdraws its
 configuration generation at possible TX, migrates the owner only after exact
 terminal retirement and retains acknowledged prefixes on failure. `finishBinding`
 is explicit application work; result release cannot reconcile an uncertain route.
@@ -389,6 +390,50 @@ Compiled matching capabilities are `can_match_exact_model` and
 separate nullable observations: unavailable matching capability never means a
 measured mismatch. The current compiled family reports both capabilities false
 and both observations null.
+
+## Application I/O and watchdog
+
+The Arduino and ESP-IDF examples run these commands on the CAN owner. Board GPIO numbers, levels, timing,
+logical axis IDs and fitted peripherals come from the firmware board configuration. Output inspection reports
+the last known software-controlled level. Electrical response needs a measurement.
+
+| Command | Result |
+| --- | --- |
+| `watchdog status` | Shows the configured SP706REN-L/TR minimum timeout, RUN/WDI/WDO pins, RESET-to-EN, WDO-to-MR, WDO readback, reset indication, trial mode and line state. `dip_unobserved` identifies an unobservable dip when the MCU survives without RESET-to-EN or WDO feedback. `frozen_run_pulses` identifies wiring where a frozen MCU can hold RUN high after WDO pulses. |
+| `watchdog test` | An attended trial latches STOP and withholds WDI edges while leaving WDI driven. Observe the actual hardware trip. |
+| `watchdog high-z` | Drops RUN, then disconnects WDI and its internal pulls. Floating WDI disables the SP706 timer and can raise WDO. |
+| `watchdog freeze` | Requires an already released line and a wiring configuration able to hold STOP. Spins the owner task with the output latches unchanged. The operator observes the hardware trip and reset. The frozen task cannot deliver an ordinary terminal reply. |
+| `watchdog resume` | Ends an attended hold or high-impedance test. Healthy CAN passes can feed WDI again. Explicitly request `stopline release` to raise RUN after recovery. |
+| `board-io input stop\|permit\|limit0\|home0\|limit1\|home1` | Shows fitted, known, raw and debounced active states. The stop button requests a fast group stop and drops RUN. Limit and home switches request a fast stop on their board-mapped logical axis. An open permit blocks enable. |
+| `board-io output relay\|brake0\|brake1\|ready\|moving\|fault\|can` | Shows whether the output is fitted and its last known active state. For a brake, active means release energized. Ready, moving, fault and CAN health LEDs follow the owner's observations. |
+| `board-io relay on\|off` | Explicitly controls the motor-supply relay. Off at boot. An off request engages fitted brakes first and refuses while the configured engagement interval is still running. |
+| `board-io brake SLOT engage\|release` | Slot 0 or 1 maps through the board's logical axis ID. Engage de-energizes the release coil. Release requires a clear stop button and switches, an active permit, the relay on if fitted, and a fresh enabled-axis report. |
+| `io sample configuration\|state` | Reads the complete input configuration or the STATUS and MONITORS groups on the selected drive. The state sample labels `2101` logical inputs and `2102` logical outputs. Values include their original acquisition times. |
+| `io assign DI FUNCTION POLARITY` | Applies one explicit volatile assignment with full register readback. Use DI 0..6, function 1 (origin), 2/3 (positive/negative limit) or 5/6 (stop/emergency-stop), and polarity 0 (default) or 1 (reversed). |
+| `io do`, `io 60fe` | Refuse writes with the gate for terminal verification, function addresses and codes, or output value and mask. Both paths emit zero CAN frames. |
+
+Use the four watchdog trial commands only on the wired, attended fixture with the trial firmware. A reset boots at
+STOP. A restored supply, resumed WDI, reclosed permit or relay change never enables the drive, clears a fault or
+starts motion. The board's normally closed stop button must be clear before `stopline release`.
+
+For brake release, keep the successful `io sample state` result retained while issuing `board-io brake SLOT release`.
+The observed status and monitor fields must be current for the mapped axis and newer than the last controlword
+handoff and fitted relay change. Motion waits for the configured brake-release interval. Before removing torque,
+use `board-io brake SLOT engage` and allow the configured engagement interval. A refused disable or relay request
+can be issued again explicitly after that interval.
+
+For a DI assignment, first sample configuration and state, inspecting and releasing each operation ID. The
+configuration age limit is 30 s. The state acquisition must have started within the last second. Each new edit needs
+fresh evidence on the same open reservation. The selected terminal cannot silently replace or reverse an existing
+origin, limit, enable or stop. Terminal readback describes the stored assignment. The physical response to the
+switch remains a separate trial. [DI assignments and readback](io_settings.md#sampling-and-assigning-inputs-from-upper-firmware)
+
+For a mapped switch, `edge_us` records the first sample of its stable assertion. `request_us` records the local stop
+request and `token` identifies an admitted request. `tx_report_us` requires a confirmed local transmission.
+`terminal_us` can record a refusal or a failed delivery. Only observed standstill supplies `standstill_us` and an
+edge-to-standstill `latency_us`. Unknown timestamps appear as null. Each contact shows its latest assertion.
+Record the bus/task load with each latency and compare it with the optional board `budget_us`. A busy service,
+queued stop, bus arbitration or failed delivery changes the result. [Board configuration and wiring](firmware_examples.md#upper-firmware-inputs-outputs-and-external-watchdog)
 
 ## Switch-ready inputs and limits
 
