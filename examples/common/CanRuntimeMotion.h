@@ -1,0 +1,122 @@
+/** @file CanRuntimeMotion.h
+ * @brief Owner-task executor for explicit typed requests and the shared console.
+ * SPDX-License-Identifier: MIT
+ */
+#pragma once
+#include "CanRuntime.h"
+#include "ProbeConsole.h"
+
+namespace MotorControlCANExample {
+class HeadlessJob;
+/** Sole-worker example backend. Construct only after its stationary console, owner, ingress and job.
+ * The worker services the owner and console, then calls the runtime. Its before-dispatch hook advances the job.
+ * Board callbacks preserve the same arming and per-boot budgets for every producer.
+ */
+class CanRuntimeMotion {
+  public:
+    /** Attach a stationary worker-owned executor to the console. Construction performs no device I/O.
+     * @param console Existing command parser, axis registry and retained output.
+     * @param owner Sole owner for the physical interface used by the console.
+     * @param ingress Shared command ingress. Producers submit here from their allowed contexts.
+     * @param job Stationary application runner using the same ingress. */
+    CanRuntimeMotion(ProbeConsole& console, CanBusOwner& owner, CanRuntimeDetail::IngressState& ingress,
+                     HeadlessJob& job) noexcept;
+    /** Get callbacks for the application's single owner pass.
+     * @return Callbacks borrowing this executor, the native owner and the job. */
+    CanExecutor executor() noexcept;
+    /** Optional worker-local board integration. Pointed-to objects outlive the executor. */
+    struct Board {
+        void* context = nullptr; ///< Caller-owned board object supplied to each callback.
+        /** Check actual board configuration and arming immediately before dispatch.
+         * The line is null for typed commands. The clock uses owner microseconds.
+         * Return null to admit or a reason string valid through the call; detail supplies scratch. */
+        const char* (*check)(void*, const CanCommand&, const ConsoleLine*, uint64_t, char (&)[80]) = nullptr;
+        /** Account for a successfully dispatched request on its actual route. The optional
+         * console line is valid during the callback only. The clock uses owner microseconds. */
+        void (*accepted)(void*, const CanCommand&, const ConsoleLine*, uint64_t) = nullptr;
+        /** Sample a board-held fault for the supplied current binding. */
+        bool (*fault)(void*, const MotorControlCAN::Binding&) = nullptr;
+    };
+    /** Install stationary board callbacks on the owner task.
+     * @param board Callback table copied by value; the board retains ownership of its context. */
+    void setBoard(const Board& board) noexcept { board_ = board; }
+    /** Acknowledge a new checked post-command standstill report on the worker.
+     * @param channel Runtime lane index below CAN_RUNTIME_AXES.
+     * @param state Original qualified acquisition for the bound axis.
+     * @param ageUs Freshness ceiling in microseconds; zero disables only the age check.
+     * @param nowUs Current owner clock in microseconds.
+     * @return True only after native acknowledgement succeeds and its generation advances. */
+    bool acknowledgeStandstill(unsigned channel, const MotorControlCAN::LICHUAN_C::ReadContext& state,
+                              uint64_t ageUs, uint64_t nowUs) noexcept;
+    /** Install an additional passive board/controller readiness check.
+     * @param context Borrowed stationary callback context.
+     * @param ready Return true when the driver is ready; null uses the owner's inhibit state alone. */
+    void setControllerReady(void* context, bool (*ready)(void*)) noexcept { readyContext_ = context; ready_ = ready; }
+    /** @return True when a received line still occupies immutable ingress text. Call on the worker. */
+    bool pendingConsole() const noexcept;
+    /** @return True while typed work has a retained native identity to service. Call on the worker. */
+    bool pendingTyped() const noexcept;
+    /** @return True during job execution or settlement of its stop requests. Call on the worker. */
+    bool jobActive() const noexcept;
+  private:
+    friend class ProbeConsole;
+    static constexpr unsigned ORDINARY_LINES = 2;
+    static constexpr unsigned COMPACT_BYTES = 192;
+    static constexpr unsigned TEXT_SLOTS = ORDINARY_LINES + 2 * CAN_RUNTIME_AXES + 2;
+    static constexpr unsigned SHORT_BYTES = 48;
+    struct Line {
+        CanIdentity id;
+        uint32_t operation = 0;
+        uint32_t nativeOperation = 0, abortCode = 0;
+        MotorControlCAN::ActionOutcome nativeOutcome = MotorControlCAN::ActionOutcome::NONE;
+        MotorControlCAN::ActionExecution execution = MotorControlCAN::ActionExecution::NOT_TRANSMITTED;
+        MotorControlCAN::ActionCompletion completion = MotorControlCAN::ActionCompletion::NOT_OBSERVED;
+        bool abortKnown = false;
+        bool json = false, dispatched = false, responded = false;
+        bool settled = false, succeeded = false, uncertain = false, checked = false;
+        uint8_t affectedMask = 0, checkedMask = 0, uncertainMask = 0;
+        const char* name = "input";
+    };
+    struct Active {
+        CanIdentity id;
+        uint32_t operation = 0; // ProbeMotion's retained ID, the app's read ID or the group's ID.
+        MotorControlCANOwner::RecoveryId recovery;
+    };
+    ProbeConsole& console_;
+    CanBusOwner& owner_;
+    CanRuntimeDetail::IngressState& ingress_;
+    HeadlessJob& job_;
+    Board board_;
+    void* readyContext_ = nullptr;
+    bool (*ready_)(void*) = nullptr;
+    Line lines_[CAN_RUNTIME_SLOTS];
+    uint64_t textOwners_[TEXT_SLOTS] = {};
+    char longLine_[CONSOLE_LINE_CAPACITY] = {};
+    char compactLine_[COMPACT_BYTES] = {};
+    char urgent_[TEXT_SLOTS - ORDINARY_LINES][SHORT_BYTES] = {};
+    char* textBuffer(unsigned slot) noexcept {
+        return slot == 0 ? longLine_ : slot == 1 ? compactLine_ : urgent_[slot - ORDINARY_LINES];
+    }
+    Active active_[CAN_RUNTIME_SLOTS];
+    uint32_t nextLine_ = 0;
+    uint32_t standstillGeneration_[CAN_RUNTIME_AXES] = {};
+    uint32_t lastMisses_[CAN_RUNTIME_AXES] = {};
+    uint64_t lastMissUs_[CAN_RUNTIME_AXES] = {};
+    bool missKnown_[CAN_RUNTIME_AXES] = {};
+    MotorControlCAN::Binding healthBindings_[CAN_RUNTIME_AXES];
+    void submitLine(const ConsoleLine&, const char*, size_t, uint64_t) noexcept;
+    void deliverConsole() noexcept;
+    void rememberTerminal(const ProbeConsole::Operation&) noexcept;
+    void dispatchJob(const ConsoleLine&, uint64_t) noexcept;
+    Active* find(const CanIdentity&) noexcept;
+    Line* findLine(const CanIdentity&) noexcept;
+    ProbeMotion* lineAxis(const ConsoleLine&) const noexcept;
+    ProbeMotion* motion(unsigned channel) const noexcept;
+    bool start(const CanCommand&, uint64_t, CanTerminal&) noexcept;
+    bool poll(const CanCommand&, uint64_t, CanTerminal&) noexcept;
+    bool dispatchLine(const CanCommand&, uint64_t, CanTerminal&) noexcept;
+    bool startLine(const CanCommand&, Line&, ConsoleLine&, uint64_t, CanTerminal&) noexcept;
+    void cancel(const CanCommand&, uint64_t) noexcept;
+    void snapshot(uint64_t, CanRuntimeStatus&) noexcept;
+};
+} // namespace MotorControlCANExample

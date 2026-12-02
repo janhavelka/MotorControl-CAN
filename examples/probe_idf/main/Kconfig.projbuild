@@ -1,4 +1,14 @@
 menu "MotorControl-CAN example"
+config MOTORCONTROLCAN_WORKER_CORE
+    int "CanTask core"
+    range 0 0 if IDF_TARGET_ESP32S2 || FREERTOS_UNICORE
+    range 0 1
+    default 0 if IDF_TARGET_ESP32S2 || FREERTOS_UNICORE
+    default 1
+config MOTORCONTROLCAN_WORKER_PRIORITY
+    int "CanTask priority"
+    range 1 24
+    default 1
 config MOTORCONTROLCAN_COMPILE_FIXTURE
     bool "Compile-only fixture: keep CAN disabled"
     default y

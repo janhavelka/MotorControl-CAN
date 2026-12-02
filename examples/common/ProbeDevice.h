@@ -45,6 +45,11 @@ class ProbeDevice {
      * their applicable read kind. Unknown read effects remain subject to the ordinary gate. */
     MotorControlCAN::LICHUAN_C::ReadOptions
     readOptions(MotorControlCAN::LICHUAN_C::ReadKind kind, bool selectedTiming = true) const noexcept;
+    /** Inspect a configured route and node epoch without selecting an axis or performing I/O.
+     * @param slot Configured controller channel.
+     * @param output Destination for the complete current target.
+     * @return True when the current target was published. */
+    bool target(uint32_t slot, MotorControlCAN::LICHUAN_C::ReadTarget& output) const noexcept;
     /** Select one already configured slot; never configure a route or infer session freshness.
      * @param slot Existing slot, below CHANNELS. @return Status, no mutation on rejection.
      */
@@ -176,7 +181,7 @@ class ProbeDevice {
     MotorControlCAN::LICHUAN_C::ReadTarget monitorTarget_;
     uint64_t monitorInterval_ = 0, monitorNextUs_ = 0, monitorDeadline_ = 0;
     bool startMonitorSample(uint64_t nowUs) noexcept;
-    bool target(uint32_t slot, MotorControlCAN::LICHUAN_C::ReadTarget& output) const noexcept;
+
     DiscoveryInterface interface() const noexcept;
 };
 } // namespace MotorControlCANExample

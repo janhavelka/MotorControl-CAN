@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Application CAN task and headless jobs
+
+- Added static command and result storage, independent stop and recovery admission, queue health
+  and task watchdog reporting to the ESP examples. The native runtime uses the same service function.
+- Added the one-axis common API example and caller-owned job tables for finite motion, input and
+  standstill waits, dwell and operator acknowledgement. The console can load and control a two-axis job.
+
 ### Configurable motion timing
 
 - Added binding-specific SDO response timeouts with finite queue, pending transmit and reply cutoffs.

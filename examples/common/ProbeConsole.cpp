@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "ProbeConsole.h"
+#include "CanRuntimeMotion.h"
 #include "ProbeConsoleText.h"
 #include <MotorControlCAN/Version.h>
 #include <cstdarg>
@@ -341,6 +342,9 @@ const ConsoleCommand commands[] = {
      "interface-wide TX lifetime; 0 disables", E::HOST_CONFIGURATION, C::REPLY,
      "Inspect or set when an unreported frame counts as expired; nothing is resent.", nullptr,
      55},
+    {"job", "job load [TARGET1 RPM1 TARGET2 RPM2 [HALT_DELAY_MS]] | job start|stop | job status [0|1] | job ack RUN STEP",
+     "HeadlessJob", "runtime and explicitly configured axes", E::HOST_CONFIGURATION, C::REPLY,
+     "Load an explicit two-axis demonstration, start, stop, acknowledge or inspect it.", nullptr, 68},
     {"record",
      "record load LINE | record show|use|drop|save|restore enable|absolute|relative|velocity",
      "ProbeMotion::loadRecord/showRecord/useRecord/dropRecord; RecordStore save/restore",
@@ -764,7 +768,7 @@ ConsoleStats ProbeConsole::stats() const noexcept {
     return result;
 }
 bool ProbeConsole::drained() const noexcept {
-    if (used_ || discard_ || listing_.active || recordLine_.active || ordinaryCount_ || controlCount_ ||
+    if ((runtime_ && runtime_->pendingConsole()) || used_ || discard_ || listing_.active || recordLine_.active || ordinaryCount_ || controlCount_ ||
         traceCount_ || groupReplyUsed_)
         return false;
     for (bool used : stopReplyUsed_)
@@ -875,6 +879,7 @@ bool ProbeConsole::enqueue(const char* text, bool control, uint32_t request,
 }
 void ProbeConsole::error(uint32_t id, bool json, const char* command, const char* reason,
                          bool control, M::Err code, int32_t detail, const char* guard, uint64_t guardUs) noexcept {
+    dispatchError_ = true;
     Text text;
     text.start(json, id, "reply", command);
     if (json) {
@@ -966,7 +971,7 @@ void ProbeConsole::feed(uint8_t byte, uint64_t now) noexcept {
         if (!used_ && !discard_)
             return;
         increment(stats_.lines);
-        ConsoleLine parsed;
+        ConsoleLine& parsed = parsed_;
         if (discard_ || !parseConsoleLine(line_, used_, parsed)) {
             uint32_t id = 0;
             char prefix[12] = {};
@@ -981,7 +986,9 @@ void ProbeConsole::feed(uint8_t byte, uint64_t now) noexcept {
             }
             increment(stats_.invalid);
             error(id, id != 0, "input", "invalid_line");
-        } else
+        } else if (runtime_)
+            runtime_->submitLine(parsed, line_, used_, now);
+        else
             dispatch(parsed, now);
         used_ = 0;
         discard_ = false;
@@ -1501,6 +1508,8 @@ void ProbeConsole::poll(uint64_t now) noexcept {
             if (!body.valid)
                 continue;
             std::memcpy(op.terminalRecord, body.bytes, body.used + 1);
+            op.succeeded = succeeded;
+            op.uncertain = uncertain;
             op.terminal = true;
         }
         if (!op.queuedTerminal && !op.delivered && ordinaryCount_ < ORDINARY_REPLIES) {
@@ -1547,7 +1556,10 @@ void ProbeConsole::service(uint64_t now) noexcept {
     serviceStopLine(now);
     poll(now);
     reportEnableFaults();
-    diagnostic(now);
+    if (runtime_)
+        runtime_->deliverConsole();
+    else
+        diagnostic(now);
     int stopSlot = -1;
     for (unsigned kind = 0; kind < 2 && stopSlot < 0; ++kind)
         for (unsigned n = 0; n < MOTION_CAPACITY; ++n) {
@@ -1583,13 +1595,20 @@ void ProbeConsole::service(uint64_t now) noexcept {
             nextStopReply_ = (unsigned(stopSlot) / 2 + 1) % MOTION_CAPACITY;
         }
     }
-    listNext();
-    recordLineNext();
+    if (!runtime_) {
+        listNext();
+        recordLineNext();
+    }
     for (unsigned n = 0; n < INPUT_BUDGET; ++n) {
         uint8_t byte = 0;
         if (!platform_.takeInput(byte))
             break;
         feed(byte, now);
+    }
+    if (runtime_ && !runtime_->pendingConsole()) {
+        listNext();
+        recordLineNext();
+        diagnostic(now);
     }
 }
 
@@ -1623,6 +1642,13 @@ void ProbeConsole::dispatch(ConsoleLine& line, uint64_t now) noexcept {
     if ((equal(name, "home") || equal(name, "velocity")) && line.count == 2 &&
         equal(line.token(1), "read")) {
         dispatchDevice(line, now);
+        return;
+    }
+    if (equal(name, "job")) {
+        if (runtime_)
+            runtime_->dispatchJob(line, now);
+        else
+            error(id, json, name, "runtime_not_attached");
         return;
     }
     if (equal(name, "enable-fault")) {
@@ -2379,7 +2405,7 @@ void ProbeConsole::dispatchLocal(const ConsoleLine& line, uint64_t now, size_t i
             return;
         }
         O::RecoveryId recovery;
-        if (!owner_.recover(now, now + 1000000, recovery)) {
+        if (!owner_.recover(now, now - queuedUs_ + 1000000, recovery)) {
             reject("recovery_rejected");
             return;
         }
@@ -2470,6 +2496,7 @@ void ProbeConsole::dispatchLocal(const ConsoleLine& line, uint64_t now, size_t i
             const bool originalCapture =
                 device_ && device_->evidence() && device_->evidence()->record() &&
                 device_->evidence()->record()->plan.id == op->nativeOperation;
+            if (runtime_) runtime_->rememberTerminal(*op);
             if (!op->terminal || !op->delivered ||
                 (op->motion ? originalMotion &&
                                   (op->stop ? !op->attachment->releaseStop(op->stop == 1
@@ -2784,8 +2811,8 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             return false;
         if (!ms || ms > 60000 || now > uint64_t(INT64_MAX) - uint64_t(ms) * 1000)
             return false;
-        result = now + uint64_t(ms) * 1000;
-        return true;
+        result = now - queuedUs_ + uint64_t(ms) * 1000;
+        return result > now;
     };
     if (equal(name, "sync")) {
         if (!sync_) {
@@ -3007,7 +3034,7 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             return;
         }
         O::RecoveryId recovery;
-        if (!owner_.recover(now, now + 1000000, recovery)) {
+        if (!owner_.recover(now, now - queuedUs_ + 1000000, recovery)) {
             uint32_t ignored = 0;
             bitrate_.select(bitrate_.context, previous, ignored); // Undone: no later recovery inherits it.
             reject("recovery_rejected");
@@ -3282,7 +3309,7 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
                 options = device_->readOptions(kind);
             else
                 options.responseTimeoutUs = responseTimeout();
-            const auto status = app_.requestOrdinaryRead(kind, now, now + 1000000, options);
+            const auto status = app_.requestOrdinaryRead(kind, now, now - queuedUs_ + 1000000, options);
             if (!status) {
                 rejectStatus(status);
                 return;
@@ -3331,8 +3358,8 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
                 edit.kind = polarity ? L::InputEditKind::POLARITY : L::InputEditKind::FUNCTION;
                 edit.value = uint16_t(value);
                 bool started = true;
-                const M::Status requested = restore ? settings_->requestInputRestore(now, now + 1000000, started)
-                                                   : settings_->requestInputEdit(edit, now, now + 1000000);
+                const M::Status requested = restore ? settings_->requestInputRestore(now, now - queuedUs_ + 1000000, started)
+                                                   : settings_->requestInputEdit(edit, now, now - queuedUs_ + 1000000);
                 if (!requested) {
                     rejectStatus(requested);
                     return;
@@ -3372,7 +3399,7 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             request.input = uint8_t(values[0]);
             request.function = static_cast<L::InputFunction>(values[1]);
             request.inverted = values[2] == 1;
-            const M::Status status = settings_->requestStopInput(request, now, now + 1000000);
+            const M::Status status = settings_->requestStopInput(request, now, now - queuedUs_ + 1000000);
             if (!status) {
                 rejectStatus(status);
                 return;
@@ -3424,23 +3451,23 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             if (soft) {
                 L::SoftLimitSettings candidate;
                 candidate.enable = static_cast<L::SoftLimitEnable>(values[0]);
-                status = settings_->requestSoftLimits(candidate, now, now + 1000000);
+                status = settings_->requestSoftLimits(candidate, now, now - queuedUs_ + 1000000);
             } else if (equal(name, "driver")) {
                 L::DriverSettings candidate;
                 candidate.positionSpeedRpm = values[0];
                 candidate.rampUpTimeMs = values[1];
                 candidate.rampDownTimeMs = values[2];
-                status = settings_->requestDriver(candidate, now, now + 1000000);
+                status = settings_->requestDriver(candidate, now, now - queuedUs_ + 1000000);
             } else if (equal(name, "io")) {
                 L::IoSettings candidate;
                 candidate.invertedInputs = static_cast<uint16_t>(values[0]);
                 for (unsigned n = 0; n < 7; ++n)
                     candidate.functions[n] = static_cast<L::InputFunction>(values[n + 1]);
-                status = settings_->requestIo(candidate, now, now + 1000000);
+                status = settings_->requestIo(candidate, now, now - queuedUs_ + 1000000);
             } else {
                 L::ControlSettings candidate;
                 candidate.loopMode = static_cast<L::LoopMode>(values[0]);
-                status = settings_->requestControl(candidate, now, now + 1000000);
+                status = settings_->requestControl(candidate, now, now - queuedUs_ + 1000000);
             }
             if (!status) {
                 rejectStatus(status);
@@ -3799,7 +3826,7 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             L::ReadOptions options;
             options.responseTimeoutUs = responseTimeout();
             const auto status = app_.requestOrdinaryRead(L::ReadKind::DRIVER_MOTION_PARAMETERS, now,
-                                                         now + 1000000, options);
+                                                         now - queuedUs_ + 1000000, options);
             if (!status) {
                 rejectStatus(status);
                 return;
@@ -3820,7 +3847,7 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
                 reject("retained_results_full");
                 return;
             }
-            const auto status = device_->restoreMotionProfile(*settings_, now, now + 1000000);
+            const auto status = device_->restoreMotionProfile(*settings_, now, now - queuedUs_ + 1000000);
             if (!status) {
                 rejectStatus(status);
                 return;

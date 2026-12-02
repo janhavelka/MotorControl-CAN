@@ -16,6 +16,15 @@ are 1 and 2 at 1 Mbit/s. These are explicit fixture facts, not library defaults.
 The normal installed core, application, receive owner and CANopenNode adapter
 are shared with the other examples. P4 is not supported by this firmware.
 
+The fixture's single CanTask runs both the evidence routes and the shared console on core 0.
+After `s`, the three existing `TIMING` records are followed by `CAN_TASK` and six `CAN_QUEUE`
+records. The task record reports passes, passes per second over the last completed window, last
+service time, worst gap and execution time in microseconds, passes over 2 ms, minimum stack in bytes,
+driver install attempts/failures and the task watchdog subscription, block code, SDK error and feeds.
+The six queues are commands, retained results, event notifications, TWAI TX slots, driver RX frame
+copies and owner diagnostic trace. Each reports current depth, capacity, high-water mark and overflow.
+The console and headless job use the same runtime after `o`; firmware startup issues no drive command.
+
 Build with the pinned ESP-IDF 5.5.5 tool environment:
 
 ```text

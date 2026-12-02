@@ -1,5 +1,9 @@
 # Requirement and implementation coverage
 
+[Prompt 68](reports/prompt_68.md) covers the common one-axis example, retained runtime commands,
+urgent stop and recovery, queue measurements, headless job steps and console integration. Its
+report distinguishes fake transport, firmware builds and individual S2 observations.
+
 [Prompt 73](reports/prompt_73.md) records the binding timeout, optional move and home deadlines, per-kind
 age guards and qualified TPDO decision coverage. Specimen TPDO1 lacks 2100 and 606C, so this fixture uses
 the ordinary SDO path. The default EDS map and an observed SYNC cannot qualify an incomplete report.

@@ -147,6 +147,8 @@ struct ConsoleStats {
  * All borrowed resources outlive this stationary object; callbacks cannot reenter.
  */
 class ProbeConsole {
+    friend class CanRuntimeMotion;
+    friend class BenchConsole;
   public:
     enum {
         LINE_CAPACITY = int(CONSOLE_LINE_CAPACITY), ///< Includes NUL; at most 831 input text bytes.
@@ -343,6 +345,7 @@ class ProbeConsole {
         bool used = false, json = false, terminal = false, delivered = false, recovery = false,
              queuedTerminal = false, deliveryPending = false;
         uint32_t request = 0, id = 0, readOperation = 0, nativeOperation = 0;
+        bool succeeded = false, uncertain = false;
         uint32_t originalMotion = 0, replacementMotion = 0; ///< Retained console relation, not wire tags.
         uint32_t deliveryEnd =
             0; ///< Modulo outputWritten position after the complete terminal line.
@@ -361,6 +364,9 @@ class ProbeConsole {
         char command[24] = "read";
         char terminalRecord[RECORD_CAPACITY] = {};
     } operations_[TOTAL_OPERATION_CAPACITY];
+    class CanRuntimeMotion* runtime_ = nullptr;
+    bool dispatchError_ = false;
+    uint64_t queuedUs_ = 0; // Time already spent waiting by the current runtime command.
     ProbeDevice* device_ = nullptr;
     ProbeSettings* settings_ = nullptr;
     ProbeCommissioning* commissioning_ = nullptr;
@@ -419,6 +425,7 @@ class ProbeConsole {
     CanBusOwner& owner_;
     ProbePlatform& platform_;
     char line_[LINE_CAPACITY] = {};
+    ConsoleLine parsed_; // Worker-only scratch shared by the console and its deferred dispatcher.
     uint16_t used_ = 0;
     bool discard_ = false, previousCr_ = false;
     uint64_t lastUs_ = 0;
@@ -462,6 +469,8 @@ class ProbeConsole {
                                      const MotorControlCAN::VelocityRequest& speed,
                                      const MotorControlCAN::AxisConfig& axis,
                                      MotorControlCAN::LICHUAN_C::MoveProfile& profile) noexcept;
+    MotorControlCAN::Status requestAction(ProbeMotion& motion, MotionKind kind, uint8_t mode,
+                                         uint64_t nowUs, uint64_t deadlineUs) noexcept;
     bool motionValues(Operation& operation) noexcept;
     bool motionTerminal(Operation& operation) noexcept;
     void dispatchGroupStop(const ConsoleLine& line, uint64_t now) noexcept;

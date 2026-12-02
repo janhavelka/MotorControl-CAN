@@ -897,3 +897,25 @@ space on a quarantined channel. The console reserves per-axis normal/fast result
 and output plus a separate group result. See [multi-axis](multi_axis.md) for the
 full contract and synchronous/shared-RPDO evidence gates. The measured host
 N=32 cost and firmware storage figures belong in [report53](reports/prompt_53.md).
+## Application command ingress
+
+The example's `CanTask` is the only worker that services the CAN interface. Producers submit a copy
+of each command with its original cutoff and binding. A successful submission reserves the terminal
+before the command becomes visible. A refused enqueue releases the reservation and consumes the
+unused owner token. A caller identifies a result by source, request ID and token. It can inspect
+repeatedly and take it once. Each source owns its request ID namespace.
+
+Four ordinary commands may wait. Six ordinary result slots allow active and completed requests
+to coexist. HALT and fast stop have separate reserved slots on each of the two axes. Group stop
+and controller recovery each have their own slot. A stop cuts off older queued motion on its axis
+even if its result has already been taken. After stop and recovery selection, ordinary dispatch
+rotates by channel and preserves FIFO order on that channel. A checked standstill or the application's
+explicit acknowledgement with fresh evidence can clear a motion inhibit. Execution uncertainty
+stays in the original result.
+
+Each worker pass polls up to two active results, publishes one coherent status, and calls the optional
+supervisor once with the owner, per-node observations and settled results. It then dispatches one
+command. Immediate dispatch results reach the supervisor before the next dispatch. The default has
+no scheduled recovery. Command, result, event, TX, RX and trace metrics expose depth, capacity, peak
+and overflow. The eight-event queue evicts the oldest notification on overflow. Retained terminals
+survive event loss and deferred console dumps. [Command interface](../examples/common/CanRuntime.h)

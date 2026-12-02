@@ -1,5 +1,35 @@
 # Native examples and shared application
 
+Build the [one-axis example](../examples/minimal_axis/main.cpp) from the repository root.
+
+```sh
+cmake -S . -B build -DMOTORCONTROLCAN_BUILD_CANOPENNODE=ON -DMOTORCONTROLCAN_BUILD_EXAMPLES=ON
+cmake --build build --target minimal_axis
+ctest --test-dir build -R "^minimal_axis$" --output-on-failure
+```
+
+The desktop port supplies the qualified inputs, clock and fake CAN server. The program binds the
+real Lichuan profile, reads position mode, explicitly enables, commands an absolute move, requests
+a checked HALT and releases. Each request has a deadline. Returning an error leaves the retained
+operation evidence available to the board's owner. An embedded port must acquire its own binding,
+drive identity, drive state, limits and arming evidence. The example's desktop values describe its
+simulator. [Board port](../test/support/MinimalAxisBoard.cpp)
+
+For applications with several producers, place one `CanRuntimeDetail::IngressState` beside the
+interface owner. Copy a `CanCommand` with its exact binding, source, caller request ID and absolute
+deadline into `canRuntimeSubmit`. Keep the returned identity. Inspect or take that identity to obtain
+the terminal and uncertainty. Only a successful take releases its slot. Service `CanRuntimeMotion`
+from the owner task. A native test loop supplies the same increasing microseconds on each pass.
+[Command API](../examples/common/CanRuntime.h)
+
+A `HeadlessJob` borrows an immutable array of up to 32 steps until the next load. Start explicitly
+after arming the axes. A background move keeps its own identity while the runner advances to the
+next row. Each ordinary step has an exclusive timeout. Dwell and operator acknowledgement use no
+CAN traffic. Input and standstill waits request fresh typed reads. On interruption the runner retains
+the first reason and the masks of started axes, attempted stops, checked stops and unconfirmed stops.
+The waiting state requires a new load and start. Inspect the machine before deciding what to do next.
+[Table and job interface](../examples/common/HeadlessJob.h)
+
 The shared console now connects typed reads, conditional settings/network work
 and finite motion/actions through the same owner. [The CLI contract](cli_contract.md)
 owns exact grammar, supplied deadlines, result lifetimes and evidence gates.

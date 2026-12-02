@@ -137,6 +137,8 @@ const char* dumpRefusal(const BenchHolds& h, bool terminal) noexcept {
 ConsoleGate benchConsoleGate(const ConsoleLine& line) noexcept {
     const char* name = line.token(0);
     const char* first = line.token(1);
+    if (is(name,"job"))
+        return is(first,"start") ? ConsoleGate::IDLE_BENCH : ConsoleGate::ALWAYS;
     if (is(name, "sync"))
         return is(first, "inspect") || is(first, "timing") || is(first, "disarm") ? ConsoleGate::ALWAYS
                                                            : ConsoleGate::IDLE_BENCH;
@@ -318,6 +320,10 @@ BENCH_CONSOLE_NOINLINE const char* BenchConsole::motionRefusal(const ConsoleLine
             if (axes_[i] && &axes_[i]->motion == changed)
                 node = i + 1;
     }
+    return motionRefusal(node, kind, console_.motionForChange(line) != nullptr, now, reason);
+}
+const char* BenchConsole::motionRefusal(unsigned node, RouteKind kind, bool change, uint64_t now,
+                                        char (&reason)[80]) noexcept {
     // Without an attachment the console refuses the line itself and nothing is admitted.
     if (kind == RouteKind::NONE || !node || !route_)
         return nullptr;
@@ -328,7 +334,7 @@ BENCH_CONSOLE_NOINLINE const char* BenchConsole::motionRefusal(const ConsoleLine
     if ((kind == RouteKind::MOVE && !armingCurrent(node, RouteKind::ARM_MOVE)) ||
         (kind == RouteKind::VELOCITY && !armingCurrent(node, RouteKind::ARM_VELOCITY)))
         return "arming_reads_replaced_arm_again";
-    if ((kind == RouteKind::MOVE || kind == RouteKind::VELOCITY) && !console_.motionForChange(line)) {
+    if ((kind == RouteKind::MOVE || kind == RouteKind::VELOCITY) && !change) {
         const BenchAxis& axis = *axes_[node - 1];
         M::TimingPolicy settings;
         if (!firmware_.owner().timing(axis.target.channel.binding, settings))
@@ -370,6 +376,93 @@ BENCH_CONSOLE_NOINLINE void BenchConsole::nameStop(unsigned node, uint64_t now) 
     policy.bestEffortDeadlineUs = budget.bestEffortMs ? now + uint64_t(budget.bestEffortMs) * 1000 : 0;
     motion.setStopPrerequisites(*state, policy);
 }
+const char* BenchConsole::lineGate(const ConsoleLine& parsed, uint64_t now, const BenchActivity& bench,
+                                   char (&ageReason)[80]) noexcept {
+    attached_ = selectedNode();
+    const bool stop = is(parsed.token(0), "stop");
+    const ConsoleGate gate = benchConsoleGate(parsed);
+    const char* reason = gate == ConsoleGate::NEVER && !firmware_.recoverableInstall() ? "bench_image_has_no_host_recovery"
+                         : !stop && route_ && route_->inputReviewNode() ? "input-review"
+                         : gate != ConsoleGate::ALWAYS && bench.wire ? "bench_wire_work_active"
+                         : gate == ConsoleGate::IDLE_LISTING && bench.listing
+                             ? "bench_network_listing_active"
+                             : nullptr;
+    if (!reason && !stop && gate != ConsoleGate::ALWAYS && !is(parsed.token(0), "host") &&
+        !is(parsed.token(0), "useaddr") && !sameSelection())
+        reason = "selection_changed_outside_console_select_again";
+    // The measured width is for identity reads only; nothing else, a stop least of all, waits for it.
+    if (!reason && is(parsed.token(1), "identity") &&
+        (is(parsed.token(0), "read") || is(parsed.token(0), "discover")) && !policy())
+        reason = "read_width_policy_pending_release_bench_record";
+    if (!reason)
+        reason = motionRefusal(parsed, now, ageReason);
+    return reason;
+}
+
+namespace {
+RouteKind typedRoute(CanCommandKind kind) {
+    switch (kind) {
+    case CanCommandKind::MOVE_ABSOLUTE:
+    case CanCommandKind::MOVE_RELATIVE: return RouteKind::MOVE;
+    case CanCommandKind::VELOCITY: return RouteKind::VELOCITY;
+    case CanCommandKind::ENABLE: return RouteKind::ENABLE;
+    case CanCommandKind::RELEASE: return RouteKind::RELEASE;
+    default: return RouteKind::NONE;
+    }
+}
+}
+void BenchConsole::attachRuntimeMotion(CanRuntimeMotion& runtime) noexcept {
+    runtime_ = &runtime;
+    CanRuntimeMotion::Board policy;
+    policy.context = this;
+    policy.check = [](void* p, const CanCommand& c, const ConsoleLine* line, uint64_t now, char (&detail)[80]) {
+        return static_cast<BenchConsole*>(p)->checkRuntime(c, line, now, detail);
+    };
+    policy.accepted = [](void* p,const CanCommand& c,const ConsoleLine* line,uint64_t) {
+        static_cast<BenchConsole*>(p)->acceptedRuntime(c, line);
+    };
+    policy.fault = [](void* p, const M::Binding& b) {
+        auto& self = *static_cast<BenchConsole*>(p);
+        for (unsigned i = 0; i < BENCH_NODES; ++i)
+            if (self.axes_[i] && M::sameBinding(self.axes_[i]->target.channel.binding, b)) return self.fault(i+1);
+        return false;
+    };
+    runtime.setBoard(policy);
+}
+const char* BenchConsole::checkRuntime(const CanCommand& c, const ConsoleLine* line, uint64_t now, char (&detail)[80]) noexcept {
+    const bool stop = c.kind == CanCommandKind::STOP || c.kind == CanCommandKind::GROUP_STOP ||
+                      (line && is(line->token(0),"stop"));
+    if (line) {
+        const char* refusal = lineGate(*line, now, activity_, detail);
+        if (refusal) return refusal;
+    } else {
+        if (c.kind == CanCommandKind::RECOVER && !firmware_.recoverableInstall()) return "bench_image_has_no_host_recovery";
+        if (!stop && activity_.wire) return "bench_wire_work_active";
+        if (!stop && route_ && route_->inputReviewNode()) return "input-review";
+        if (const char* refusal = motionRefusal(unsigned(c.channel)+1, typedRoute(c.kind), false, now, detail)) return refusal;
+    }
+    for (unsigned node = 1; node <= BENCH_NODES; ++node) {
+        const auto before = admitted(axes_[node-1]);
+        previousOrdinary_[node-1] = before.normal;
+        previousHalt_[node-1] = before.halt;
+        previousFast_[node-1] = before.fast;
+        if (stop && (c.kind == CanCommandKind::GROUP_STOP || c.priority == CanPriority::GROUP_STOP ||
+                      (axes_[node-1] && M::sameBinding(axes_[node-1]->target.channel.binding, c.binding))))
+            nameStop(node, c.submittedUs);
+    }
+    return nullptr;
+}
+void BenchConsole::acceptedRuntime(const CanCommand& c, const ConsoleLine* line) noexcept {
+    const RouteKind kind = line ? admissionKind(*line) : typedRoute(c.kind);
+    for (unsigned i = 0; route_ && i < BENCH_NODES; ++i) {
+        const auto after = admitted(axes_[i]);
+        if (kind != RouteKind::NONE && after.normal && after.normal != previousOrdinary_[i])
+            route_->countConsoleMotion(i+1,kind);
+        if ((after.halt && after.halt != previousHalt_[i]) || (after.fast && after.fast != previousFast_[i]))
+            route_->countConsoleMotion(i+1,RouteKind::STOP);
+    }
+    if (line && benchConsoleGate(*line) != ConsoleGate::ALWAYS) remember();
+}
 ConsoleInput BenchConsole::take(uint8_t byte, uint64_t now, const BenchActivity& bench) noexcept {
     reply_[0] = 0;
     if (!collecting_) {
@@ -391,33 +484,23 @@ ConsoleInput BenchConsole::take(uint8_t byte, uint64_t now, const BenchActivity&
         std::memcpy(reply_, refusal, sizeof refusal);
         return ConsoleInput::REFUSED;
     }
-    // A member, not a local: its 312 bytes would sit under the console's deepest dispatch chain.
-    ConsoleLine& parsed = parsed_;
+    ConsoleLine& parsed = console_.parsed_;
     // A line that does not parse goes to the console as it is: the console refuses it with its own
     // record and admits nothing.
     ConsoleGate gate = ConsoleGate::ALWAYS;
     RouteKind kind = RouteKind::NONE;
     bool stop = false;
+    if (runtime_) {
+        activity_ = bench;
+        for (uint16_t n = 0; n < used_; ++n) console_.feed(uint8_t(line_[n]), now);
+        console_.feed('\n', now);
+        return ConsoleInput::FORWARDED;
+    }
     if (parseConsoleLine(line_, used_, parsed)) {
-        attached_ = selectedNode();
-        stop = is(parsed.token(0), "stop");
         gate = benchConsoleGate(parsed);
-        const char* reason = gate == ConsoleGate::NEVER ? "bench_image_has_no_host_recovery"
-                             : !stop && route_ && route_->inputReviewNode() ? "input-review"
-                             : gate != ConsoleGate::ALWAYS && bench.wire ? "bench_wire_work_active"
-                             : gate == ConsoleGate::IDLE_LISTING && bench.listing
-                                 ? "bench_network_listing_active"
-                                 : nullptr;
-        if (!reason && !stop && gate != ConsoleGate::ALWAYS && !is(parsed.token(0), "host") &&
-            !is(parsed.token(0), "useaddr") && !sameSelection())
-            reason = "selection_changed_outside_console_select_again";
-        // The measured width is for identity reads only; nothing else, a stop least of all, waits for it.
-        if (!reason && is(parsed.token(1), "identity") &&
-            (is(parsed.token(0), "read") || is(parsed.token(0), "discover")) && !policy())
-            reason = "read_width_policy_pending_release_bench_record";
+        stop = is(parsed.token(0), "stop");
         char ageReason[80] = {};
-        if (!reason)
-            reason = motionRefusal(parsed, now, ageReason);
+        const char* reason = lineGate(parsed, now, bench, ageReason);
         if (reason) {
             refuse(parsed, reason);
             return ConsoleInput::REFUSED;
@@ -730,6 +813,7 @@ BENCH_CONSOLE_NOINLINE void BenchConsole::applyArming(uint64_t now) noexcept {
                   static_cast<unsigned long>(arming_.plan.allowChanges ? arming_.plan.trial : 0));
 }
 void BenchConsole::service(uint64_t now, const BenchActivity& bench) noexcept {
+    activity_ = bench;
     hold_ = bench.holdOutput;
     applyArming(now);
     console_.service(now);
@@ -746,7 +830,7 @@ void BenchConsole::service(uint64_t now, const BenchActivity& bench) noexcept {
         remember();
 }
 bool BenchConsole::holds() const noexcept {
-    return console_.retainsOperation() || console_.tracing() || device_.monitoring() ||
+    return (runtime_ && (runtime_->pendingConsole() || runtime_->pendingTyped() || runtime_->jobActive())) || console_.retainsOperation() || console_.tracing() || device_.monitoring() ||
            device_.discovery().active();
 }
 bool BenchConsole::fault(unsigned node) const noexcept {

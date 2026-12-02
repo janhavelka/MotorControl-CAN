@@ -87,12 +87,13 @@ class GroupStop {
      * @param count Nonzero count no greater than reserved capacity.
      * @param kind HALT or QUICK_STOP, independently admitted on every member.
      * @param nowUs Nondecreasing microseconds, at least owner time.
+     * @param deadlineUs Optional absolute upper bound on every member stop; zero uses its named policy.
      * @param cause Recorded in the result.
      * @return Admission of the group fan-out, independent of each member's admission and of the
      * line write, whose result is in result() when admitted and in the line's status always. */
     MotorControlCAN::Status request(ProbeMotion* const* members, std::size_t count,
                                     MotorControlCAN::LICHUAN_C::StopKind kind, uint64_t nowUs,
-                                    GroupStopCause cause = GroupStopCause::REQUEST) noexcept;
+                                    GroupStopCause cause = GroupStopCause::REQUEST, uint64_t deadlineUs = 0) noexcept;
     /** Snapshot at nondecreasing caller time; no bus service or command retry.
      * @param nowUs Monotonic microseconds, at least owner time.
      * @return False unchanged on backward time; true otherwise, including empty/terminal groups. */

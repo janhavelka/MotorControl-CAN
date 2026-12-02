@@ -52,6 +52,8 @@ INPUT += examples/common/ProbeCommissioning.h
 INPUT += examples/common/ProbeMotion.h examples/common/MotionIntent.h adapters/owner/LichuanAxisSession.h adapters/owner/LichuanAxisProfile.h
 INPUT += examples/common/RecordStore.h examples/common/EspRecordStore.h
 INPUT += examples/common/SelectedAxis.h
+INPUT += examples/common/CanRuntime.h examples/common/CanRuntimeMotion.h examples/common/EspCanRuntime.h examples/common/HeadlessJob.h
+INPUT += examples/common/EspCanRuntime.h
 
 INPUT += examples/fieldcore_consumer/MotorModule.h
 INPUT += examples/common/GroupStop.h examples/common/StopLine.h examples/common/StartupColdStorage.h docs/multi_axis.md

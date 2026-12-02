@@ -1,0 +1,510 @@
+// SPDX-License-Identifier: MIT
+#include "CanRuntime.h"
+#include <algorithm>
+#include <new>
+#include <type_traits>
+
+namespace MotorControlCANExample {
+using CanRuntimeDetail::IngressState;
+using CanRuntimeDetail::Phase;
+using CanRuntimeDetail::Slot;
+namespace {
+namespace M = MotorControlCAN;
+static_assert(std::is_trivially_destructible<Slot::Work>::value &&
+              std::is_trivially_destructible<CanTerminal>::value,
+              "Replacing the reserved command or terminal must not discard a resource");
+constexpr unsigned FAST_SLOT = CAN_ORDINARY_RESULTS;
+constexpr unsigned HALT_SLOT = FAST_SLOT + CAN_RUNTIME_AXES;
+constexpr unsigned GROUP_SLOT = HALT_SLOT + CAN_RUNTIME_AXES;
+constexpr unsigned RECOVERY_SLOT = GROUP_SLOT + 1;
+constexpr uint8_t ALL_AXES = (1u << CAN_RUNTIME_AXES) - 1u;
+class Guard {
+  public:
+    explicit Guard(IngressState& state) : hooks_(state.hooks) {
+        if (hooks_.lock) hooks_.lock(hooks_.context);
+    }
+    ~Guard() { if (hooks_.unlock) hooks_.unlock(hooks_.context); }
+  private:
+    const CanRuntimeHooks& hooks_;
+};
+void count(uint32_t& v) { if (v != UINT32_MAX) ++v; }
+void acquire(CanQueueStats& q) {
+    ++q.depth;
+    q.highWater = std::max(q.highWater, q.depth);
+}
+bool equal(const CanIdentity& a, const CanIdentity& b) {
+    return a.token && a.token == b.token && a.source == b.source && a.requestId == b.requestId;
+}
+Slot* find(IngressState& s, const CanIdentity& id) {
+    for (auto& slot : s.slots)
+        if (slot.phase != Phase::FREE && equal(slot.identity(), id)) return &slot;
+    return nullptr;
+}
+CanPriority priority(const CanCommand& c) {
+    switch (c.kind) {
+    case CanCommandKind::CONSOLE_LINE: return c.priority;
+    case CanCommandKind::STOP: return CanPriority::AXIS_STOP;
+    case CanCommandKind::GROUP_STOP: return CanPriority::GROUP_STOP;
+    case CanCommandKind::RECOVER: return CanPriority::RECOVERY;
+    default: return CanPriority::ORDINARY;
+    }
+}
+bool moves(const CanCommand& c) {
+    return c.kind == CanCommandKind::ENABLE || c.kind == CanCommandKind::MOVE_ABSOLUTE ||
+           c.kind == CanCommandKind::MOVE_RELATIVE || c.kind == CanCommandKind::VELOCITY ||
+           (c.kind == CanCommandKind::CONSOLE_LINE && c.motion);
+}
+bool inspectOnly(const CanCommand& c) {
+    return c.kind == CanCommandKind::CONSOLE_LINE && c.inspectOnly && !c.motion;
+}
+bool valid(const CanCommand& c, uint64_t now) {
+    if (!c.id.requestId || c.id.token || c.id.source > CanSource::CONSOLE_HUMAN ||
+        c.kind > CanCommandKind::CONSOLE_LINE || priority(c) > CanPriority::RECOVERY ||
+        c.channel >= CAN_RUNTIME_AXES)
+        return false;
+    if (c.noDeadline) {
+        if (c.deadlineUs || (c.kind != CanCommandKind::MOVE_RELATIVE &&
+            c.kind != CanCommandKind::MOVE_ABSOLUTE && c.kind != CanCommandKind::CONSOLE_LINE))
+            return false;
+    } else if (now >= c.deadlineUs) return false;
+    if (c.kind != CanCommandKind::CONSOLE_LINE && c.kind != CanCommandKind::GROUP_STOP &&
+        c.kind != CanCommandKind::RECOVER && !M::validateBinding(c.binding))
+        return false;
+    if (c.kind == CanCommandKind::MOVE_ABSOLUTE || c.kind == CanCommandKind::MOVE_RELATIVE)
+        return c.speedRpm > 0;
+    return c.kind != CanCommandKind::VELOCITY || (c.speedRpm && c.durationMs);
+}
+void notify(IngressState& s, CanEventKind kind, uint8_t channel, uint64_t now,
+            const CanIdentity& id = CanIdentity()) {
+    CanQueueStats& q = s.stats.event;
+    if (q.depth == CAN_EVENT_CAPACITY) {
+        s.eventHead = (s.eventHead + 1) % CAN_EVENT_CAPACITY;
+        --q.depth;
+        count(q.overflow);
+        count(s.stats.lostDiagnostics);
+    }
+    CanEvent& event = s.events[(s.eventHead + q.depth) % CAN_EVENT_CAPACITY];
+    event.kind = kind;
+    event.channel = channel;
+    event.atUs = now;
+    event.id = id;
+    acquire(q);
+}
+bool held(const IngressState& s, unsigned channel) {
+    return s.slots[GROUP_SLOT].phase != Phase::FREE ||
+           s.slots[FAST_SLOT + channel].phase != Phase::FREE || s.slots[HALT_SLOT + channel].phase != Phase::FREE;
+}
+CanAdmission reserve(IngressState& s, const CanCommand& c, uint64_t now, CanIdentity& out) {
+    if (!valid(c, now)) return CanAdmission::INVALID;
+    if (s.lastToken == UINT64_MAX) return CanAdmission::IDS_EXHAUSTED;
+    for (const auto& slot : s.slots)
+        if (slot.phase != Phase::FREE && c.id.source == slot.identity().source &&
+            c.id.requestId == slot.identity().requestId) return CanAdmission::DUPLICATE;
+    const CanPriority p = priority(c);
+    unsigned idx = RECOVERY_SLOT;
+    if (p == CanPriority::ORDINARY) {
+        if (held(s, c.channel) && !inspectOnly(c))
+            return CanAdmission::STOP_HELD;
+        if (moves(c) && s.status.axes[c.channel].motionInhibited) return CanAdmission::INHIBITED;
+        if (s.stats.command.depth == CAN_COMMAND_CAPACITY) {
+            count(s.stats.command.overflow);
+            return CanAdmission::QUEUE_FULL;
+        }
+        for (idx = 0; idx < CAN_ORDINARY_RESULTS && s.slots[idx].phase != Phase::FREE; ++idx) {}
+        if (idx == CAN_ORDINARY_RESULTS) {
+            count(s.stats.results.overflow);
+            return CanAdmission::RESULTS_FULL;
+        }
+    } else {
+        if (p == CanPriority::AXIS_STOP) {
+            if (!c.fast && s.slots[FAST_SLOT + c.channel].phase != Phase::FREE) return CanAdmission::STOP_HELD;
+            idx = (c.fast ? FAST_SLOT : HALT_SLOT) + c.channel;
+        }
+        if (p == CanPriority::GROUP_STOP) idx = GROUP_SLOT;
+        if (s.slots[idx].phase != Phase::FREE) {
+            count(s.stats.results.overflow);
+            return CanAdmission::RESULTS_FULL;
+        }
+    }
+    Slot& slot = s.slots[idx];
+    slot.work.command = c;
+    slot.work.command.id.token = ++s.lastToken;
+    slot.work.command.submittedUs = now;
+    const CanAxisStatus& axis = s.status.axes[c.channel];
+    if (!c.nodeGeneration && axis.configured && M::sameBinding(c.binding, axis.binding))
+        slot.work.command.nodeGeneration = axis.nodeGeneration;
+    const bool external = p == CanPriority::ORDINARY && s.hooks.enqueue;
+    slot.phase = external ? Phase::ENQUEUED : Phase::READY;
+    if (external && !s.hooks.enqueue(s.hooks.context, slot.work.command.id)) {
+        slot.phase = Phase::FREE; // Burn the token even though no ticket was published.
+        count(s.stats.command.overflow);
+        return CanAdmission::QUEUE_FULL;
+    }
+    if (p == CanPriority::ORDINARY) acquire(s.stats.command);
+    if (p == CanPriority::AXIS_STOP) {
+        s.stopCut[c.channel] = slot.work.command.id.token;
+        if (c.fast) s.fastCut[c.channel] = slot.work.command.id.token;
+    }
+    if (p == CanPriority::GROUP_STOP)
+        for (unsigned ch = 0; ch < CAN_RUNTIME_AXES; ++ch) {
+            s.stopCut[ch] = slot.work.command.id.token;
+            if (c.fast) s.fastCut[ch] = slot.work.command.id.token;
+            s.groupBindings[ch] = s.status.axes[ch].binding;
+            s.groupNodes[ch] = s.status.axes[ch].nodeGeneration;
+        }
+    acquire(s.stats.results);
+    slot.cancel = slot.cancelSent = false;
+    out = slot.work.command.id;
+    return CanAdmission::ACCEPTED;
+}
+void drain(IngressState& s) {
+    if (!s.hooks.dequeue) return;
+    for (unsigned i = 0; i < CAN_COMMAND_CAPACITY; ++i) {
+        CanIdentity id;
+        if (!s.hooks.dequeue(s.hooks.context, id)) break;
+        Slot* slot = find(s, id);
+        if (slot && slot->phase == Phase::ENQUEUED) slot->phase = Phase::READY;
+    }
+}
+Slot* next(IngressState& s) {
+    for (unsigned kind = 0; kind < 2; ++kind) {
+        const bool fast = kind == 0;
+        for (unsigned i = 0; i <= CAN_RUNTIME_AXES; ++i) {
+            const unsigned lane = (s.stopCursor + i) % (CAN_RUNTIME_AXES + 1);
+            Slot& slot = s.slots[lane == CAN_RUNTIME_AXES ? GROUP_SLOT : (fast ? FAST_SLOT : HALT_SLOT) + lane];
+            if (slot.phase == Phase::READY && slot.work.command.fast == fast) {
+                s.stopCursor = (lane + 1) % (CAN_RUNTIME_AXES + 1);
+                return &slot;
+            }
+        }
+    }
+    if (s.slots[RECOVERY_SLOT].phase == Phase::READY) return &s.slots[RECOVERY_SLOT];
+    for (unsigned i = 0; i < CAN_RUNTIME_AXES; ++i) {
+        unsigned ch = (s.ordinaryCursor + i) % CAN_RUNTIME_AXES;
+        Slot* first = nullptr;
+        for (unsigned j = 0; j < CAN_ORDINARY_RESULTS; ++j) {
+            Slot& slot = s.slots[j];
+            if (slot.phase == Phase::READY && slot.work.command.channel == ch &&
+                (!first || slot.work.command.id.token < first->work.command.id.token)) first = &slot;
+        }
+        if (first) {
+            s.ordinaryCursor = (ch + 1) % CAN_RUNTIME_AXES;
+            return first;
+        }
+    }
+    return nullptr;
+}
+void local(CanTerminal& t, CanOutcome outcome, const char* message) {
+    t.outcome = outcome;
+    t.status = M::Status(M::Err::INVALID_CONFIG, int32_t(outcome), message);
+}
+void publishStatus(IngressState& s, const CanRuntimeStatus& snapshot, uint64_t now) {
+    if (s.status.controllerReady != snapshot.controllerReady) notify(s, CanEventKind::STATE, 0, now);
+    for (unsigned ch = 0; ch < CAN_RUNTIME_AXES; ++ch) {
+        CanAxisStatus fresh = snapshot.axes[ch];
+        const CanAxisStatus& old = s.status.axes[ch];
+        const bool same = old.configured && fresh.configured && M::sameBinding(old.binding, fresh.binding) &&
+                          old.nodeGeneration == fresh.nodeGeneration;
+        if (!same) s.checkedStopPass[ch] = 0;
+        if (fresh.configured != old.configured || fresh.bootKnown != old.bootKnown || fresh.bootUs != old.bootUs ||
+            fresh.noResponseKnown != old.noResponseKnown || fresh.noResponseUs != old.noResponseUs)
+            notify(s, CanEventKind::PRESENCE, uint8_t(ch), now);
+        const bool fault = fresh.fault && (!old.fault || !same);
+        if (fault || fresh.faultGeneration > old.faultGeneration) notify(s, CanEventKind::FAULT, uint8_t(ch), now);
+        if (fault && fresh.faultGeneration <= old.faultGeneration) {
+            fresh.faultGeneration = old.faultGeneration;
+            count(fresh.faultGeneration);
+        }
+        fresh.faultGeneration = std::max(fresh.faultGeneration, old.faultGeneration);
+        fresh.uncertaintyGeneration = old.uncertaintyGeneration;
+        fresh.inhibitGeneration = old.inhibitGeneration;
+        if (same && fresh.standstillGeneration > old.standstillGeneration && !fresh.motionInhibited) {
+            s.inhibitAfterPass[ch] = 0;
+            s.checkedStopPass[ch] = s.stats.heartbeat;
+        }
+        s.nativeInhibit[ch] = fresh.motionInhibited;
+        fresh.motionInhibited = fresh.motionInhibited || s.inhibitAfterPass[ch];
+        if (fresh.motionInhibited && !old.motionInhibited) count(fresh.inhibitGeneration);
+        s.status.axes[ch] = fresh;
+    }
+    s.status.publishedUs = now;
+    s.status.controllerReady = snapshot.controllerReady;
+}
+void finish(IngressState& s, const CanCommand& c, CanTerminal& t, uint64_t now, bool overtaken = false) {
+    Slot* slot = find(s, c.id);
+    if (!slot || slot->phase != Phase::ACTIVE) return;
+    if (t.outcome == CanOutcome::PENDING || t.outcome > CanOutcome::INHIBITED) {
+        local(t, CanOutcome::FAILED, "executor returned an empty terminal");
+        t.uncertain = true;
+    }
+    t.id = c.id;
+    t.kind = c.kind;
+    t.channel = c.channel;
+    t.binding = c.binding;
+    t.completedUs = now;
+    const CanPriority p = priority(c);
+    const bool group = p == CanPriority::GROUP_STOP;
+    const bool stop = group || p == CanPriority::AXIS_STOP;
+    uint8_t affected = uint8_t(1u << c.channel);
+    if (p == CanPriority::RECOVERY) affected = t.affectedMask & ALL_AXES;
+    if (group) {
+        affected = t.affectedMask & ALL_AXES;
+        if (!affected)
+            for (unsigned ch = 0; ch < CAN_RUNTIME_AXES; ++ch)
+                if (s.groupBindings[ch].logicalAxisId) affected |= uint8_t(1u << ch);
+    }
+    t.affectedMask = affected;
+    // A group cannot use one observed or uncertain member as evidence about a different member.
+    const uint8_t checked = group ? t.checkedMask & affected :
+                            (stop && t.outcome == CanOutcome::SUCCEEDED && t.checkedStandstill ? affected : 0);
+    const uint8_t uncertain = group ? t.uncertainMask & affected : (t.uncertain ? affected : 0);
+    t.checkedMask = checked;
+    t.uncertainMask = uncertain;
+    t.uncertain = t.uncertain || uncertain;
+    for (unsigned ch = 0; ch < CAN_RUNTIME_AXES; ++ch) {
+        const uint8_t bit = uint8_t(1u << ch);
+        if (!(affected & bit)) continue;
+        CanAxisStatus& axis = s.status.axes[ch];
+        if (uncertain & bit) count(axis.uncertaintyGeneration);
+        // A terminal from an old binding cannot establish standstill on its replacement.
+        const uint32_t node = group ? s.groupNodes[ch] : c.nodeGeneration;
+        const bool same = axis.configured && M::sameBinding(group ? s.groupBindings[ch] : c.binding, axis.binding) &&
+                          (!node || node == axis.nodeGeneration);
+        // Poll order can deliver the interrupted move's terminal after its checked stop.
+        // Its uncertainty remains in the result and occurrence counter. The later stop still
+        // covers that earlier dispatch, only on the same live axis, as long as its native fence is clear.
+        const bool covered = same && !s.nativeInhibit[ch] && (moves(c) || stop) &&
+                             slot->work.dispatchPass < s.checkedStopPass[ch];
+        if ((uncertain & bit) || (stop && !overtaken && !(checked & bit))) {
+            if (!covered) {
+                if (!axis.motionInhibited) count(axis.inhibitGeneration);
+                s.inhibitAfterPass[ch] = std::max(s.inhibitAfterPass[ch], slot->work.dispatchPass);
+            }
+        } else if (stop && (checked & bit) && same) {
+            // An earlier HALT can be polled after a newer fast stop with unknown effects.
+            // That older standstill cannot clear the newer operation's inhibit.
+            if (slot->work.dispatchPass > s.inhibitAfterPass[ch]) s.inhibitAfterPass[ch] = 0;
+            s.checkedStopPass[ch] = std::max(s.checkedStopPass[ch], slot->work.dispatchPass);
+        }
+        axis.motionInhibited = s.nativeInhibit[ch] || s.inhibitAfterPass[ch];
+    }
+    s.status.publishedUs = now;
+    new (&slot->result) CanTerminal(t);
+    slot->phase = Phase::DONE;
+    notify(s, CanEventKind::TERMINAL, t.channel, now, t.id);
+}
+} // namespace
+CanRuntimeDetail::IngressState::IngressState() noexcept {
+    stats.command.capacity = CAN_COMMAND_CAPACITY;
+    stats.results.capacity = CAN_RUNTIME_SLOTS;
+    stats.event.capacity = CAN_EVENT_CAPACITY;
+}
+bool canRuntimeConfigure(IngressState& s, const CanRuntimeHooks& h) noexcept {
+    if (s.configured || s.serviced || s.lastToken || bool(h.lock) != bool(h.unlock) ||
+        bool(h.enqueue) != bool(h.dequeue)) return false;
+    s.hooks = h;
+    s.configured = true;
+    return true;
+}
+CanAdmission canRuntimeSubmit(IngressState& s, const CanCommand& c, uint64_t now, CanIdentity& id) noexcept {
+    CanAdmission a;
+    {
+        Guard lock(s);
+        a = reserve(s, c, now, id);
+        if (a != CanAdmission::ACCEPTED) count(s.stats.refused);
+    }
+    if (a == CanAdmission::ACCEPTED && s.hooks.wake) s.hooks.wake(s.hooks.context);
+    return a;
+}
+bool canRuntimeInspect(IngressState& s, const CanIdentity& id, CanTerminal& out) noexcept {
+    Guard lock(s);
+    Slot* slot = find(s, id);
+    if (!slot || slot->phase != Phase::DONE) return false;
+    out = slot->result;
+    return true;
+}
+bool canRuntimeTake(IngressState& s, const CanIdentity& id, CanTerminal& out) noexcept {
+    Guard lock(s);
+    Slot* slot = find(s, id);
+    if (!slot || slot->phase != Phase::DONE) return false;
+    out = slot->result;
+    new (&slot->work) Slot::Work();
+    slot->phase = Phase::FREE;
+    --s.stats.results.depth;
+    return true;
+}
+bool canRuntimeCancel(IngressState& s, const CanIdentity& id) noexcept {
+    {
+        Guard lock(s);
+        Slot* slot = find(s, id);
+        if (!slot || slot->phase == Phase::DONE || slot->cancel) return false;
+        slot->cancel = true;
+    }
+    if (s.hooks.wake) s.hooks.wake(s.hooks.context);
+    return true;
+}
+bool canRuntimeService(IngressState& s, const CanExecutor& executor, uint64_t now) noexcept {
+    CanTerminal terminals[3]; // A previous immediate terminal plus this pass's two native polls.
+    unsigned terminalCount = 0;
+    {
+        Guard lock(s);
+        if (s.serviced && now < s.status.publishedUs) return false;
+        if (s.serviced) s.stats.worstServiceGapUs = std::max(s.stats.worstServiceGapUs, now - s.stats.lastServiceUs);
+        if (!s.serviced) s.rateStartUs = now;
+        else count(s.ratePasses);
+        const uint64_t window = now - s.rateStartUs;
+        if (window >= 1000000) {
+            s.stats.passesPerSecond = uint32_t(uint64_t(s.ratePasses) * 1000000 / window);
+            s.ratePasses = 0;
+            s.rateStartUs = now;
+        }
+        s.serviced = true;
+        s.stats.lastServiceUs = now;
+        if (s.stats.heartbeat != UINT64_MAX) ++s.stats.heartbeat;
+        if (s.dispatchTerminal) {
+            terminals[terminalCount++] = s.lastDispatch;
+            s.dispatchTerminal = false;
+        }
+    }
+    if (executor.service) executor.service(executor.context, now);
+    const unsigned priorCount = terminalCount;
+    unsigned polls = 0;
+    for (unsigned scanned = 0; scanned < CAN_RUNTIME_SLOTS && polls < 2; ++scanned) {
+        CanCommand command;
+        bool cancel = false;
+        {
+            Guard lock(s);
+            Slot& slot = s.slots[s.pollCursor];
+            s.pollCursor = (s.pollCursor + 1) % CAN_RUNTIME_SLOTS;
+            if (slot.phase != Phase::ACTIVE) continue;
+            command = slot.work.command;
+            cancel = slot.cancel && !slot.cancelSent;
+            if (cancel) slot.cancelSent = true;
+        }
+        ++polls;
+        if (cancel && executor.cancel) executor.cancel(executor.context, command, now);
+        CanTerminal& terminal = terminals[terminalCount];
+        terminal = CanTerminal();
+        bool settled = false;
+        if (executor.poll) settled = executor.poll(executor.context, command, now, terminal);
+        else {
+            local(terminal, CanOutcome::FAILED, "pending command has no executor poll");
+            terminal.uncertain = true;
+            settled = true;
+        }
+        if (settled) {
+            terminal.id = command.id;
+            ++terminalCount;
+        }
+    }
+    CanRuntimeStatus latest;
+    if (executor.snapshot) executor.snapshot(executor.context, now, latest);
+    {
+        Guard lock(s);
+        if (executor.snapshot) publishStatus(s, latest, now);
+        else s.status.publishedUs = now;
+        for (unsigned i = priorCount; i < terminalCount; ++i) {
+            Slot* slot = find(s, terminals[i].id);
+            if (slot) finish(s, slot->work.command, terminals[i], now);
+        }
+        latest = s.status;
+    }
+    if (executor.supervise)
+        executor.supervise(executor.context, executor.owner, latest, terminals, terminalCount, now);
+    if (executor.beforeDispatch) executor.beforeDispatch(executor.applicationContext, now);
+    CanCommand command;
+    CanTerminal result;
+    bool overtaken = false;
+    {
+        Guard lock(s);
+        drain(s);
+        Slot* slot = next(s);
+        if (!slot) return true;
+        command = slot->work.command;
+        const CanPriority p = priority(command);
+        if (p == CanPriority::ORDINARY) --s.stats.command.depth;
+        slot->work.dispatchPass = s.stats.heartbeat;
+        slot->phase = Phase::ACTIVE; // Dispatch linearizes here. Producers can now request withdrawal.
+        overtaken = p == CanPriority::AXIS_STOP && !command.fast && command.id.token < s.fastCut[command.channel];
+        if (slot->cancel || overtaken || (moves(command) && command.id.token < s.stopCut[command.channel]))
+            local(result, CanOutcome::CANCELLED, "withdrawn before dispatch");
+        else if (!command.noDeadline && now >= command.deadlineUs)
+            local(result, CanOutcome::EXPIRED, "command expired in the queue");
+        else if (p == CanPriority::ORDINARY && held(s, command.channel) && !inspectOnly(command))
+            local(result, CanOutcome::REFUSED, "stop held before dispatch");
+        else if (p == CanPriority::ORDINARY && moves(command) && s.status.axes[command.channel].motionInhibited)
+            local(result, CanOutcome::INHIBITED, "axis motion inhibited before dispatch");
+        else if (p != CanPriority::GROUP_STOP && p != CanPriority::RECOVERY &&
+                 command.binding.logicalAxisId && s.status.axes[command.channel].configured &&
+                 !inspectOnly(command) &&
+                 (!M::sameBinding(command.binding, s.status.axes[command.channel].binding) ||
+                  (command.nodeGeneration && command.nodeGeneration != s.status.axes[command.channel].nodeGeneration)))
+            local(result, CanOutcome::REFUSED, "command binding or lifecycle changed before dispatch");
+    }
+    if (result.outcome == CanOutcome::PENDING) {
+        if (!executor.start) local(result, CanOutcome::REFUSED, "no command executor");
+        else if (!executor.start(executor.context, command, now, result)) return true;
+    }
+    // A synchronous backend action can change the state its terminal describes.
+    if (executor.snapshot) {
+        CanRuntimeStatus after;
+        executor.snapshot(executor.context, now, after);
+        Guard lock(s);
+        publishStatus(s, after, now);
+    }
+    {
+        Guard lock(s);
+        finish(s, command, result, now, overtaken);
+        s.lastDispatch = result;
+        s.dispatchTerminal = true;
+    }
+    return true;
+}
+CanRuntimeStats canRuntimeStats(IngressState& s) noexcept {
+    Guard lock(s);
+    return s.stats;
+}
+CanRuntimeStatus canRuntimeStatus(IngressState& s) noexcept {
+    Guard lock(s);
+    return s.status;
+}
+bool canRuntimeTakeEvent(IngressState& s, CanEvent& out) noexcept {
+    Guard lock(s);
+    if (!s.stats.event.depth) return false;
+    out = s.events[s.eventHead];
+    s.eventHead = (s.eventHead + 1) % CAN_EVENT_CAPACITY;
+    --s.stats.event.depth;
+    return true;
+}
+void canRuntimeNotify(IngressState& s, const CanEvent& event) noexcept {
+    if (event.kind == CanEventKind::TERMINAL || event.kind > CanEventKind::SELF_REPAIR ||
+        event.channel >= CAN_RUNTIME_AXES) return; // Terminal notifications belong to the result publisher.
+    Guard lock(s);
+    notify(s, event.kind, event.channel, event.atUs, event.id);
+}
+void canRuntimeQueueHealth(IngressState& s, const CanQueueStats& tx, const CanQueueStats& rx,
+                           const CanQueueStats& trace) noexcept {
+    Guard lock(s);
+    s.stats.tx = tx;
+    s.stats.rx = rx;
+    s.stats.trace = trace;
+}
+void canRuntimeServiceHealth(IngressState& s, uint64_t start, uint64_t end, uint32_t stackFree,
+                             uint32_t threshold) noexcept {
+    if (end < start) return;
+    Guard lock(s);
+    const uint64_t elapsed = end - start;
+    s.stats.maximumPassUs = std::max(s.stats.maximumPassUs, elapsed);
+    s.stats.minimumStackFreeBytes = std::min(s.stats.minimumStackFreeBytes, stackFree);
+    if (threshold && elapsed > threshold) count(s.stats.slowPasses);
+}
+void canRuntimeNoteInit(IngressState& s, bool succeeded) noexcept {
+    Guard lock(s);
+    count(s.stats.initAttempts);
+    if (!succeeded) count(s.stats.initFailures);
+}
+void canRuntimeNoteOutputLoss(IngressState& s, bool refusal) noexcept {
+    Guard lock(s);
+    count(refusal ? s.stats.lostRefusals : s.stats.lostDiagnostics);
+}
+} // namespace MotorControlCANExample

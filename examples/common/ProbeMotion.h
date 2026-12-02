@@ -573,9 +573,10 @@ class ProbeMotion {
      * An owned running HALT may escalate using its retained native evidence and original policy
      * after the borrowed prerequisite was consumed; neither deadline nor evidence age is renewed.
      * @param kind Explicit normal/fast selection. @param nowUs Supplied microseconds.
+     * @param deadlineUs Optional absolute upper bound on both named stop cutoffs; zero uses the named policy.
      * @return OK only for an accepted path. */
     MotorControlCAN::Status requestStop(MotorControlCAN::LICHUAN_C::StopKind kind,
-                                        uint64_t nowUs) noexcept;
+                                        uint64_t nowUs, uint64_t deadlineUs = 0) noexcept;
     /** Withdraw the retained ordinary operation locally; in-flight services settle, no stop is sent.
      * A finite velocity is never withdrawn: its own stop at the due time is its only software bound,
      * and withdrawing it would remove that stop while the run may already turn. Use requestStop.

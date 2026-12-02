@@ -455,6 +455,7 @@ struct OwnerResources {
     uint8_t retained = 0;         ///< Unreleased SDO terminals, ordinary plus urgent.
     uint8_t reservations = 0;     ///< Occupied logical sequence slots.
     uint8_t traceUsed = 0;        ///< Retained diagnostic copies, at most TRACE_CAPACITY.
+    uint8_t traceHighWater = 0;   ///< Largest retained diagnostic count since owner construction.
     bool inhibited = false;       ///< Actual controller/recovery interlock, independent of Health.
     bool recoveryPending = false; ///< Explicit recovery awaiting its terminal.
     bool syncArmed = false; ///< Explicit production permission; recovery never restores it.

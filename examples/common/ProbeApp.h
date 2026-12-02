@@ -219,6 +219,18 @@ class ProbeApp {
     requestOrdinaryRead(MotorControlCAN::LICHUAN_C::ReadKind kind, uint64_t nowUs,
                         uint64_t deadlineUs, const MotorControlCAN::LICHUAN_C::ReadOptions& options,
                         uint8_t stateMask = 0) noexcept;
+    /** Prepare a checked state read for an explicit current axis without changing console selection.
+     * @param target Explicit configured route with current node and binding generations.
+     * @param nowUs Owner monotonic admission time in microseconds.
+     * @param deadlineUs Absolute operation cutoff in the same clock.
+     * @param options Per-service timing and read permissions.
+     * @param mask Requested state blocks.
+     * @return Admission status; rejection preserves the preceding read. */
+    MotorControlCAN::Status requestOrdinaryStateAt(const MotorControlCAN::LICHUAN_C::ReadTarget& target,
+            uint64_t nowUs, uint64_t deadlineUs, const MotorControlCAN::LICHUAN_C::ReadOptions& options,
+            uint8_t mask) noexcept {
+        return requestAt(MotorControlCAN::LICHUAN_C::ReadKind::STATE, target, nowUs, deadlineUs, options, mask, true);
+    }
     /** Prepare an explicitly requested discovery read without changing host selection.
      * @param kind PROBE or IDENTITY; other read kinds are rejected before reservation.
      * @param target Copied configured route/node epochs, independent of selected().

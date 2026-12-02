@@ -387,12 +387,18 @@ void actualReceiveCallbacksValidateBeforePublishing() {
     sdk.receive(0x123, 8);
     sdk.receive(0x456, 1); // Configured capacity two, despite sixteen physical slots.
     CHECK(driver.events(driver.context).rxDropped == 1);
+    uint8_t depth = 0, capacity = 0, highWater = 0;
+    uint32_t full = 0;
+    instance.rxQueueHealth(depth, capacity, highWater, full);
+    CHECK(depth == 2 && capacity == 2 && highWater == 2 && full == 1);
     CHECK(driver.receive(driver.context, result, UINT64_MAX));
     CHECK(result.controllerEpoch == 7 && result.frame.id == 0x1fffffff);
     CHECK(result.frame.extended && result.frame.rtr && result.frame.dlc == 8);
     CHECK(result.frame.payloadLength == 0 && !result.receivedTimeKnown && result.receivedUs == 0);
     CHECK(driver.receive(driver.context, result, UINT64_MAX));
     CHECK(result.frame.id == 0x123 && result.frame.payloadLength == 8 && result.frame.data[7] == 8);
+    instance.rxQueueHealth(depth, capacity, highWater, full);
+    CHECK(!depth && capacity == 2 && highWater == 2 && full == 1);
     CHECK(!driver.receive(driver.context, result, UINT64_MAX));
     for (unsigned i = 0; i < 20; ++i) {
         sdk.receive(0x100 + i, 1);

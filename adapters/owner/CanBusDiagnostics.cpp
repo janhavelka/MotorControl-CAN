@@ -346,6 +346,8 @@ void CanBusOwner::trace(const Diagnostic& record) noexcept {
     }
     trace_[(traceHead_ + traceCount_) % TRACE_CAPACITY] = record;
     ++traceCount_;
+    if (traceCount_ > traceHighWater_)
+        traceHighWater_ = traceCount_;
 }
 bool CanBusOwner::takeDiagnostic(Diagnostic& output) noexcept {
     if (entered_ || !traceCount_ || overlap(&output, sizeof output, this, sizeof *this) ||
@@ -371,6 +373,7 @@ OwnerResources CanBusOwner::resources() const noexcept {
         if (sequence.occupied)
             ++value.reservations;
     value.traceUsed = traceCount_;
+    value.traceHighWater = traceHighWater_;
     value.inhibited = inhibited_;
     value.recoveryPending = recoveryOccupied_ && !recoveryTerminal_;
     value.syncArmed = syncArmed_;

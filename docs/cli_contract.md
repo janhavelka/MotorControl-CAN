@@ -915,3 +915,19 @@ record opens the regular `enable`, and the relative position record the bench
 console's armed relative moves; the velocity record loads and binds, but every
 `velocity` request under it is refused with `RecordCheckError::BASIS`, because its
 `2201` is INFERRED (see its review note). Homing has no record and no `record` slot.
+## Headless job control
+
+`job load TARGET1 RPM1 TARGET2 RPM2 [HALT_DELAY_MS]` loads two absolute targets in native
+command increments and positive native RPM. The default delay is 1000 ms, and the accepted range
+is 1 through 59999 ms. Each axis uses its own selected configuration, arming, ramps and input
+evidence. Loading a table sends no CAN command. Bare `job load` reloads the last configured demo.
+
+`job start` starts the loaded table. The runner admits one move per axis, dwells, then requests
+HALT on the first axis. If interrupting that move leaves its execution uncertain, the runner
+settles the targeted stop, requests a stop on the peer, and waits. `job stop` requests termination
+of the job and a stop on each axis it started. `job status` reports state, first reason, run ID,
+step and per-axis stop masks. `job status 0` and `job status 1` give the lane's motion and stop
+records, including request ID, owner token, native operation, completion time in microseconds,
+uncertainty and checked standstill. A zero token means that kind of work was never admitted.
+A caller-provided operator wait accepts `job ack RUN STEP` exactly
+once. Neither fault clearance nor restored communication restarts a job. [Application guide](native_application.md)

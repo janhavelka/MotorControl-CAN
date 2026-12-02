@@ -103,6 +103,10 @@ struct TwaiDriver {
 };
 /** Cached adapter diagnostics; no hardware queries and no inferred wire completion. */
 struct TwaiDiagnostics {
+    uint32_t installAttempts = 0; ///< Actual driver start calls, including explicitly requested recovery.
+    uint32_t installFailures = 0; ///< Driver start calls that returned false.
+    uint32_t txFull = 0; ///< Valid submissions refused because every TX slot was occupied.
+    uint8_t txHighWater = 0; ///< Maximum simultaneously occupied TX slots, including pending reports.
     uint32_t rxDropped = 0; ///< Observed software/invalid-frame drops, saturating.
     uint32_t busErrors = 0; ///< Raw error callback count, saturating. The SDK raises one callback for a bus error, an arbitration loss or both.
     uint32_t arbitrationLost = 0; ///< Error callbacks carrying the arbitration-lost flag, saturating; a subset of busErrors.
@@ -182,6 +186,8 @@ class TwaiAdapter {
     void promote(CanBusOwner& owner, uint64_t nowUs) noexcept;
     /** @return Cached saturating diagnostics, without I/O. */
     TwaiDiagnostics diagnostics() const noexcept { return diagnostics_; }
+    /** @return Current occupied TX slots including completed, unconsumed handoff reports. */
+    uint8_t txDepth() const noexcept;
     /** Read the controller error counters as bus evidence (guide rule C5): error state, TEC and
      * REC through TwaiDriver::status at nowUs, the cumulative error-callback counts as of the
      * last pollEvents, and each one's change since the previous read. Never node evidence; no

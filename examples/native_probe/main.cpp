@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "FakeTransport.h"
+#include "CanRuntimeMotion.h"
+#include "HeadlessJob.h"
 #include "ProbeApp.h"
 #include "ProbeConsole.h"
 #include "RecordStore.h"
@@ -110,6 +112,11 @@ int runConsoleFake(const char* path, const char* recordDirectory) {
     E::ProbePlatform platform(callbacks);
     E::ProbeApp app(owner, platform);
     E::ProbeConsole console(app, owner, platform);
+    E::CanRuntimeDetail::IngressState runtime;
+    if (!E::canRuntimeConfigure(runtime, E::CanRuntimeHooks())) return 1;
+    E::HeadlessJob job(runtime);
+    E::CanRuntimeMotion backend(console, owner, runtime, job);
+    const auto executor = backend.executor();
     E::ProbeDevice device(app, owner, services);
     E::ProbeSync sync(owner);
     console.attachSync(sync);
@@ -153,6 +160,7 @@ int runConsoleFake(const char* path, const char* recordDirectory) {
         }
         console.service(fake.nowUs());
         selectedAxis.follow(fake.nowUs());
+        if (!E::canRuntimeService(runtime, executor, fake.nowUs())) break;
         if (consumed == batch.inputSize && console.drained() && !platform.stats().outputUsed) {
             complete = true;
             break;

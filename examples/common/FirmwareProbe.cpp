@@ -89,16 +89,32 @@ MotorControlCANOwner::Transport FirmwareProbe::ownerTransport() noexcept {
         t.beginRecovery = [](void* p, uint32_t epoch) {
             const auto& self = *static_cast<FirmwareProbe*>(p);
             const auto& a = self.adapter_;
-            // Adapter recovery restarts its controller. Only an explicitly running assembly
-            // permits that; recovery cannot substitute for start or undo a later stop.
-            return self.running_ && a.beginRecovery(a.context, epoch);
+            return (self.running_ || self.recoverableInstall()) && a.beginRecovery(a.context, epoch);
         };
     if (adapter_.pollRecovery)
         t.pollRecovery = [](void* p, uint32_t epoch) {
-            const auto& self = *static_cast<FirmwareProbe*>(p);
+            auto& self = *static_cast<FirmwareProbe*>(p);
             const auto& a = self.adapter_;
-            return self.running_ ? a.pollRecovery(a.context, epoch)
-                                 : MotorControlCANOwner::RecoveryProgress::FAILED;
+            if (self.running_)
+                return a.pollRecovery(a.context, epoch);
+            using MotorControlCANOwner::RecoveryProgress;
+            if (!self.recoverableInstall())
+                return RecoveryProgress::FAILED;
+            const RecoveryProgress result = a.pollRecovery(a.context, epoch);
+            if (result == RecoveryProgress::FAILED)
+                self.retired_ = false; // A partially installed driver can still need retirement.
+            if (result != RecoveryProgress::RETIRED)
+                return result;
+            self.retired_ = false;
+            self.installFailed_ = false;
+            if (self.controlled() && !self.requestSilent(false)) {
+                self.requestSilent(true);
+                self.retired_ = self.transport_.shutdown();
+                return RecoveryProgress::FAILED;
+            }
+            self.invalidated_ = false;
+            self.running_ = true;
+            return RecoveryProgress::RETIRED;
         };
     t.beforeTransmit = [](void* p, MotorControlCANOwner::SequenceId sequence,
                           const MotorControlCAN::CANOPEN::SdoTransfer& transfer, uint64_t now) {
@@ -143,6 +159,7 @@ bool FirmwareProbe::start() noexcept {
     started_ = true;
     retired_ = false; // Even a refused SDK start can leave a partial node to delete.
     running_ = transport_.start(config_.controller, owner_.controllerEpoch());
+    installFailed_ = !running_ && transport_.diagnostics().installFailures != 0;
     if (running_ && (!controlled() || requestSilent(false)))
         return true;
     // A refused start kept the silent level requested. A refused normal level leaves the
@@ -154,7 +171,7 @@ bool FirmwareProbe::start() noexcept {
     return false;
 }
 bool FirmwareProbe::invalidate() noexcept {
-    // Once per lifetime. Public app/owner calls can advance time between firmware turns:
+    // Once per controller retirement. Public app/owner calls can advance time between turns:
     // never report this at an older timestamp or invent a newer one.
     if (!invalidated_) {
         const uint64_t now = owner_.lastTimeUs();
@@ -183,8 +200,8 @@ bool FirmwareProbe::stop() noexcept {
 }
 bool FirmwareProbe::service() noexcept {
     if (!running_) {
-        // Settle an explicitly accepted recovery even after the assembly stopped. All
-        // device-work budgets stay zero; the callback above cannot restart this controller.
+        // Service explicit recovery without granting a device-work budget. An install refusal
+        // may recover; an explicitly stopped controller stays stopped.
         if (owner_.recoveryActive()) {
             uint64_t now = 0;
             if (platform_.nowUs(now) && now >= lastUs_ && now >= owner_.lastTimeUs()) {

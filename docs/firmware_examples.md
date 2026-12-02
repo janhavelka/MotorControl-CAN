@@ -186,10 +186,25 @@ measured here.
 
 ## Startup
 
-Both entry points call `startProbeFirmware(firmwareBoardConfig())`. One static
-16384-byte internal stack (12288 until 2026-11-17) and task record run on core 1 for S3 and core 0 for S2;
-`EspProbeMain.cpp` checks that rule in each target build. SDK-facing context and
-queues stay internal. Construction has no I/O.
+Both entry points call `startProbeFirmware(firmwareBoardConfig())`. The pinned `CanTask` uses one
+16384-byte internal stack. Board defaults are priority 1, core 0 on S2 and core 1 on a dual-core S3.
+An IDF board selects `MOTORCONTROLCAN_WORKER_CORE` and `MOTORCONTROLCAN_WORKER_PRIORITY` in
+menuconfig. An Arduino board can supply those names as build definitions. Invalid core or priority
+refuses task creation. The S2 bench runs its existing evidence parser on the same worker.
+
+Other tasks obtain the ingress from `espCanRuntime()` after the worker starts. They submit a
+`CanCommand` and inspect or take the retained result by the returned identity. The zero-wait
+FreeRTOS command queue holds identities, while the static ingress stores the complete admitted
+commands, per-axis stops, terminals and lossy event notifications. A submit wakes the worker only
+after releasing the ingress lock. The worker calls the owner, the console backend, the runtime and
+the headless job. Only this worker receives CAN frames.
+
+CanTask queries the task watchdog, initializes or reconfigures it with the board SDK's idle-core
+mask and panic policy, and subscribes itself. Every completed pass feeds it, reports stack minimum in
+bytes and publishes execution time and queue measurements. `espCanWatchdogStatus()` returns the
+subscription state, feed count, SDK error and blocked stage. `espCanWithholdWatchdogForTest(true)`
+deliberately withholds the feed. A board configured to panic can reset when the interval expires.
+This hook is separate from the external wired stop line. [Shared firmware runtime](../examples/common/EspCanRuntime.h)
 
 The owner task runs `FirmwareProbe::prepare`, then the console, then the service
 loop. **Startup never starts the controller**, on any target: a configured image
@@ -219,12 +234,14 @@ local progression only.
 
 Each turn obtains checked signed-64-bit `esp_timer_get_time()` microseconds, runs
 `ProbeApp::service` (and its sole receive owner), then TWAI promotion, then
-`DeviceEvidence::service`, then the optional hook, then yields one scheduler
-tick. The platform callback's `idle` is null. Unread CAN ingress
+`DeviceEvidence::service`, then the optional hook, runtime and job. RX and TX completion callbacks and
+producer submissions wake the worker. Its idle wait lasts at most one tick. The platform callback's `idle` is null. Unread CAN ingress
 defers TX. Time zero/equality and crossing the 32-bit microsecond boundary are
 valid. Negative/backward/failed time latches a fatal local fault: owner evidence
 is invalidated using its last accepted time and controller retirement is attempted
-once. Nothing automatically restarts, retries or replays. Failed retirement keeps
+once. Following a failed initial TWAI install, explicit owner recovery retires the partial driver before a
+new install at the recovery epoch. It requests normal transceiver level only after a successful install.
+Work cannot reopen a controller after explicit stop or a progression failure. Failed retirement keeps
 storage alive and effects uncertain. Actual service gaps and stack high-water
 marks require the physical fixture. The [S2 bench example](../examples/s2_bench/README.md)
 adds fixed, explicitly requested evidence controls and the shared console over
@@ -443,7 +460,7 @@ configuration with the same UART0 pins.
 
 | Resource | Current bound / evidence |
 | --- | --- |
-| Owner task | One static pinned task; 16384-byte internal stack, priority 1; core 1 S3 / core 0 S2 |
+| Owner task | One static pinned task with a 16384-byte internal stack. Board defaults select priority 1 and core 1 on S3 or core 0 on S2. |
 | Shared application I/O | 64 input bytes / 512 output bytes; 8 reads / 16 writes per turn |
 | USB SDK rings | RX 256 / TX 1024 bytes, plus SDK internal allocations |
 | USB callbacks | One zero-tick single-byte read/write attempt; no flush or host wait |

@@ -553,6 +553,8 @@ bool ProbeConsole::groupStopTerminal(Operation& op) noexcept {
         if (!body.valid)
             return false;
         std::memcpy(op.terminalRecord, body.bytes, body.used + 1);
+        op.succeeded = success;
+        op.uncertain = !matching || groupStop_->result().uncertain;
         op.terminal = true;
     }
     if (!op.queuedTerminal && !op.delivered) {
@@ -764,6 +766,35 @@ void ProbeConsole::dispatchLimits(const ConsoleLine& line, uint64_t now) noexcep
         enqueue(text.bytes, false, line.id);
 }
 
+M::Status ProbeConsole::requestAction(ProbeMotion& motion, MotionKind kind, uint8_t mode,
+                                      uint64_t now, uint64_t cutoff) noexcept {
+    if (now >= cutoff)
+        return M::Status(M::Err::INVALID_CONFIG, 0, "action_deadline_expired");
+    if (motion.actionReportNamed()) {
+        if (kind == MotionKind::ENABLE) return motion.requestEnable(now, cutoff);
+        if (kind == MotionKind::RELEASE) return motion.requestRelease(now, cutoff);
+        return motion.requestModeSelect(mode, now, cutoff);
+    }
+    L::ReadOptions reads;
+    L::ActionOptions options;
+    if (device_) {
+        reads = device_->readOptions(L::ReadKind::IDENTITY, false);
+        options.service = device_->readOptions(L::ReadKind::STATE, false);
+    } else {
+        reads.responseTimeoutUs = M::TimingPolicy().responseTimeoutUs;
+        options.service = reads;
+    }
+    M::TimingPolicy timing;
+    if (owner_.timingConfigured(motion.target().channel.binding) && owner_.timing(motion.target().channel.binding,timing))
+        reads.responseTimeoutUs = options.service.responseTimeoutUs = timing.responseTimeoutUs;
+    options.service.identityWidths = L::IdentityWidths::DECLARED_U16;
+    options.service.countWidths = L::CountWidths::DECLARED_U8;
+    options.service.pdoNumber = 0;
+    options.observationIntervalUs = REGULAR_ACTION_INTERVAL_US;
+    options.commandIntervalUs = L::ENABLE_WORD_INTERVAL_US;
+    options.maximumAgeUs = cutoff - now;
+    return motion.startAction(kind, mode, reads, options, now, cutoff);
+}
 void ProbeConsole::dispatchMotion(ConsoleLine& line, uint64_t now) noexcept {
     ProbeMotion* motion = selectedMotion();
     const char* name = line.token(0);
@@ -983,7 +1014,7 @@ void ProbeConsole::dispatchMotion(ConsoleLine& line, uint64_t now) noexcept {
                     reject(M::Status(M::Err::ILLEGAL_VALUE, 0, "deadline_requires_positive_ms_or_none"));
                     return;
                 }
-                cutoff = noDeadline ? 0 : now + 1000 * ms;
+                cutoff = noDeadline ? 0 : now - queuedUs_ + 1000 * ms;
                 deadlineSource = noDeadline ? "none" : "explicit";
                 line.count -= 2;
             } else if (replacement) {
@@ -997,7 +1028,7 @@ void ProbeConsole::dispatchMotion(ConsoleLine& line, uint64_t now) noexcept {
                     reject(syntax);
                     return;
                 }
-                cutoff = now + actionWindowUs;
+                cutoff = now - queuedUs_ + actionWindowUs;
                 if (home)
                     deadlineSource = "default";
             }
@@ -1006,6 +1037,7 @@ void ProbeConsole::dispatchMotion(ConsoleLine& line, uint64_t now) noexcept {
                     const M::Status estimate = motion->estimateMoveDeadline(request, profile, now, cutoff);
                     if (!estimate)
                         return estimate;
+                    cutoff -= queuedUs_;
                 }
                 return motion->requestMove(request, profile, now, cutoff, noDeadline);
             };
@@ -1118,30 +1150,8 @@ void ProbeConsole::dispatchMotion(ConsoleLine& line, uint64_t now) noexcept {
                     : eq(name, "mode") && line.count == 3 && positiveInteger(line.token(2), mode) && mode <= 255
                         ? MotionKind::MODE_SELECT
                         : MotionKind::NONE;
-                if (kind != MotionKind::NONE && motion->actionReportNamed()) {
-                    // The application's named report (setActionPrerequisites or explicit enable evidence).
-                    status = kind == MotionKind::ENABLE    ? motion->requestEnable(now, cutoff)
-                             : kind == MotionKind::RELEASE ? motion->requestRelease(now, cutoff)
-                                                           : motion->requestModeSelect(uint8_t(mode), now, cutoff);
-                } else if (kind != MotionKind::NONE) {
-                    // Otherwise the command's own fresh reads (prompt 57), as `persistence save parameters`.
-                    L::ReadOptions reads;
-                    L::ActionOptions options;
-                    if (device_) {
-                        reads = device_->readOptions(L::ReadKind::IDENTITY);
-                        options.service = device_->readOptions(L::ReadKind::STATE);
-                    } else {
-                        reads.responseTimeoutUs = M::TimingPolicy().responseTimeoutUs;
-                        options.service = reads;
-                    }
-                    options.service.identityWidths = L::IdentityWidths::DECLARED_U16;
-                    options.service.countWidths = L::CountWidths::DECLARED_U8;
-                    options.service.pdoNumber = 0;
-                    options.observationIntervalUs = REGULAR_ACTION_INTERVAL_US;
-                    options.commandIntervalUs = L::ENABLE_WORD_INTERVAL_US;
-                    options.maximumAgeUs = cutoff - now; // The command's own window, console policy.
-                    status = motion->startAction(kind, uint8_t(mode), reads, options, now, cutoff);
-                }
+                if (kind != MotionKind::NONE)
+                    status = requestAction(*motion,kind,uint8_t(mode),now,cutoff);
             } else if (line.count == 1) {
                 if (eq(name, "alarm-clear"))
                     status = motion->requestAlarmClear(now, cutoff);
@@ -1585,6 +1595,8 @@ bool ProbeConsole::motionTerminal(Operation& op) noexcept {
         if (!body.valid)
             return false;
         std::memcpy(op.terminalRecord, body.bytes, body.used + 1);
+        op.succeeded = matched && result->state == M::ActionState::SUCCEEDED;
+        op.uncertain = !matched || result->uncertain;
         op.terminal = true;
     }
     if (!op.queuedTerminal && !op.delivered) {

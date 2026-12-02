@@ -61,6 +61,7 @@
 #include "BenchHeap.h"
 #include "BenchRoute.h"
 #include "ProbeConsole.h"
+#include "CanRuntimeMotion.h"
 
 namespace MotorControlCANExample {
 /** What the bench holds in this turn, as main.cpp derives it from its own flags. */
@@ -260,6 +261,8 @@ class BenchConsole {
                    const MotorControlCAN::CANOPEN::SdoTransfer& transfer, uint64_t nowUs) noexcept;
     /** @return The shared console, for inspection. */
     const ProbeConsole& console() const noexcept { return console_; }
+    ProbeConsole& console() noexcept { return console_; }
+    void attachRuntimeMotion(CanRuntimeMotion&) noexcept;
     /** @return The device helper, for inspection. */
     const ProbeDevice& device() const noexcept { return device_; }
     /** @return The node whose motion the console's motion routes act on, 0 before any arming. */
@@ -273,11 +276,18 @@ class BenchConsole {
     bool sameSelection() const noexcept;
     bool policy() noexcept;
     const char* motionRefusal(const ConsoleLine& line, uint64_t now, char (&reason)[80]) noexcept;
+    const char* motionRefusal(unsigned node, RouteKind kind, bool change, uint64_t now, char (&reason)[80]) noexcept;
     void nameStop(unsigned node, uint64_t nowUs) noexcept;
     unsigned selectedNode() const noexcept;
     void applyArming(uint64_t nowUs) noexcept;
     const char* arm(BenchAxis& axis, uint64_t nowUs) noexcept;
     bool fault(unsigned node) const noexcept;
+    const char* lineGate(const ConsoleLine&, uint64_t, const BenchActivity&, char (&)[80]) noexcept;
+    const char* checkRuntime(const CanCommand&, const ConsoleLine*, uint64_t, char (&)[80]) noexcept;
+    void acceptedRuntime(const CanCommand&, const ConsoleLine*) noexcept;
+    CanRuntimeMotion* runtime_ = nullptr;
+    BenchActivity activity_;
+    uint32_t previousOrdinary_[BENCH_NODES] = {}, previousHalt_[BENCH_NODES] = {}, previousFast_[BENCH_NODES] = {};
     bool armingCurrent(unsigned node, RouteKind kind) noexcept;
     FirmwareProbe& firmware_;
     ProbePlatform platform_; // The console's own byte queue; never the UART's.
@@ -288,7 +298,6 @@ class BenchConsole {
     GroupStop groupStop_;
     char line_[LINE_CAPACITY] = {};
     uint16_t used_ = 0;
-    ConsoleLine parsed_; // The classified line; here, not on the stack under the console's dispatch.
     bool collecting_ = false, overlong_ = false, hold_ = false;
     bool policySet_ = false; // The measured identity width policy reached the device helper.
     uint64_t startedUs_ = 0;

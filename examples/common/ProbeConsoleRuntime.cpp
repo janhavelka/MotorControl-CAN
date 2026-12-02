@@ -1,0 +1,346 @@
+// SPDX-License-Identifier: MIT
+#include "CanRuntimeMotion.h"
+#include "HeadlessJob.h"
+#include "ProbeConsoleText.h"
+#include <cstring>
+
+namespace MotorControlCANExample {
+namespace M = MotorControlCAN;
+namespace L = M::LICHUAN_C;
+namespace {
+bool is(const char* x, const char* y) { return !std::strcmp(x, y); }
+bool identity(const CanIdentity& a, const CanIdentity& b) {
+    return a.token && a.token == b.token && a.source == b.source && a.requestId == b.requestId;
+}
+bool whole(const char* text, int64_t minimum, int64_t maximum, int64_t& value) {
+    M::Rational n;
+    if (!M::parseExactNumber(text, n) || n.denominator != 1 || n.numerator < minimum || n.numerator > maximum) return false;
+    value = n.numerator;
+    return true;
+}
+const char* admissionName(CanAdmission a) {
+    switch (a) {
+    case CanAdmission::DUPLICATE: return "duplicate_id";
+    case CanAdmission::QUEUE_FULL: return "runtime_queue_full";
+    case CanAdmission::RESULTS_FULL: return "runtime_results_full";
+    case CanAdmission::STOP_HELD: return "runtime_stop_held";
+    case CanAdmission::INHIBITED: return "runtime_motion_inhibited";
+    case CanAdmission::IDS_EXHAUSTED: return "IDS_EXHAUSTED";
+    default: return "runtime_command_invalid";
+    }
+}
+}
+ProbeMotion* CanRuntimeMotion::lineAxis(const ConsoleLine& line) const noexcept {
+    if (auto* change = console_.motionForChange(line)) return change;
+    const char* name = line.token(0);
+    int64_t axis;
+    if (is(name, "enable") || is(name, "motor-release") || is(name,"mode") ||
+        (is(name,"stop") && whole(line.token(1), 1, UINT32_MAX, axis))) {
+        return whole(line.token(1), 1, UINT32_MAX, axis) ? console_.motionForAxis(uint32_t(axis)) : nullptr;
+    }
+    return console_.selectedMotion();
+}
+CanRuntimeMotion::Line* CanRuntimeMotion::findLine(const CanIdentity& id) noexcept {
+    for (auto& line : lines_) if (identity(line.id, id)) return &line;
+    return nullptr;
+}
+bool CanRuntimeMotion::pendingConsole() const noexcept {
+    for (const auto owner : textOwners_) if (owner) return true;
+    return false;
+}
+void CanRuntimeMotion::submitLine(const ConsoleLine& line, const char* bytes, size_t size, uint64_t now) noexcept {
+    const char* name = line.token(0);
+    const char* first = line.token(1);
+    CanCommand c;
+    c.kind = CanCommandKind::CONSOLE_LINE;
+    // Numbered commands retain their caller ID. Human input uses its own producer namespace.
+    c.id.source = line.json ? CanSource::CONSOLE : CanSource::CONSOLE_HUMAN;
+    c.id.requestId = line.json ? line.id : nextLine_ < UINT32_MAX ? ++nextLine_ : 0;
+    c.noDeadline = true;
+    c.motion = is(name,"move") || is(name,"moveby") || is(name,"moveto") || is(name,"enable") ||
+        (is(name,"home") && !is(first,"methods") && !is(first,"check") && !is(first,"read")) ||
+        (is(name,"velocity") && !is(first,"read"));
+    c.inspectOnly = is(name,"release") || is(name,"result") || is(name,"cancel") || is(name,"job") ||
+        is(name,"help") || is(name,"caps") || is(name,"version") || is(name,"status") || is(name,"health") ||
+        is(name,"timing") || is(name,"stats") || is(name,"drv") || is(name,"memory") || is(name,"profile");
+    if (is(name,"stop")) {
+        c.priority = is(first,"all") ? CanPriority::GROUP_STOP : CanPriority::AXIS_STOP;
+        c.fast = !(is(first,"normal") || is(line.token(2),"normal"));
+    } else if (is(name,"stopline") && is(first,"stop")) c.priority = CanPriority::GROUP_STOP;
+    else if (is(name,"recover") || (is(name,"bitrate") && is(first,"reopen"))) c.priority = CanPriority::RECOVERY;
+    if (auto* m = lineAxis(line)) {
+        for (unsigned i = 0; i < CAN_RUNTIME_AXES; ++i) if (motion(i) == m) c.channel = uint8_t(i);
+        c.binding = m->target().channel.binding;
+        c.nodeGeneration = m->target().nodeGeneration;
+    }
+    int64_t ms;
+    if (line.count >= 3 && is(line.token(line.count-2),"deadline") &&
+        whole(line.token(line.count-1), 1, INT64_MAX/1000, ms) && uint64_t(ms) <= (uint64_t(INT64_MAX)-now)/1000) {
+        c.noDeadline = false;
+        c.deadlineUs = now + uint64_t(ms)*1000;
+    }
+    const auto reject = [&](const char* reason) {
+        const auto drops = console_.stats_.outputDropped;
+        console_.error(line.id, line.json, name, reason, c.priority != CanPriority::ORDINARY);
+        if (console_.stats_.outputDropped != drops) canRuntimeNoteOutputLoss(ingress_, true);
+    };
+    if (line.json)
+        for (const auto& waiting : lines_)
+            if (waiting.id.token && waiting.json && waiting.id.requestId == line.id) { reject("duplicate_id"); return; }
+    if (!c.id.requestId) { reject("IDS_EXHAUSTED"); return; }
+    unsigned slot;
+    if (c.priority == CanPriority::ORDINARY) {
+        // Preserve the large record slot for the commands which actually need it.
+        slot = size < COMPACT_BYTES && !textOwners_[1] ? 1 : 0;
+        if (textOwners_[slot]) { reject("runtime_line_queue_full"); return; }
+    } else {
+        slot = c.priority == CanPriority::AXIS_STOP ? ORDINARY_LINES + 2 * c.channel + c.fast :
+               c.priority == CanPriority::GROUP_STOP ? TEXT_SLOTS - 2 : TEXT_SLOTS - 1;
+        if (textOwners_[slot]) { reject("runtime_control_held"); return; }
+    }
+    Line* receiver = nullptr;
+    for (auto& pending : lines_) if (!pending.id.token) { receiver = &pending; break; }
+    if (!receiver) { reject("runtime_results_full"); return; }
+    char* text = textBuffer(slot);
+    if (slot >= ORDINARY_LINES && size >= SHORT_BYTES) {
+        // Keep valid stop/recovery commands with long runs of separator whitespace compact.
+        size_t used = 0;
+        if (line.json) used = size_t(std::snprintf(text, SHORT_BYTES, "@%lu ", static_cast<unsigned long>(line.id)));
+        for (unsigned n = 0; n < line.count; ++n) {
+            const size_t length = std::strlen(line.token(n));
+            if (used + length + (n != 0) >= SHORT_BYTES) { reject("invalid_arguments"); return; }
+            if (n) text[used++] = ' ';
+            std::memcpy(text + used, line.token(n), length); used += length;
+        }
+        text[used] = 0;
+    } else {
+        std::memcpy(text, bytes, size);
+        text[size] = 0;
+    }
+    c.textSlot = uint8_t(slot);
+    CanIdentity assigned;
+    const auto admission = canRuntimeSubmit(ingress_, c, now, assigned);
+    if (admission != CanAdmission::ACCEPTED) { reject(admissionName(admission)); return; }
+    receiver->id = assigned;
+    textOwners_[slot] = assigned.token;
+    receiver->json = line.json;
+    size_t count = 0;
+    const auto* commands = consoleCommands(count);
+    for (size_t i = 0; i < count; ++i)
+        if (is(name, commands[i].name)) { receiver->name = commands[i].name; break; }
+}
+void CanRuntimeMotion::rememberTerminal(const ProbeConsole::Operation& op) noexcept {
+    for (auto& pending : lines_) {
+        if (!pending.id.token || pending.operation != op.id || pending.settled) continue;
+        pending.succeeded = op.succeeded;
+        pending.uncertain = op.uncertain;
+        pending.nativeOperation = op.nativeOperation ? op.nativeOperation : op.readOperation;
+        if (op.motion && op.attachment) {
+            const auto* stop = op.stop ? op.attachment->stopResult(op.stop == 1 ? L::StopKind::HALT : L::StopKind::QUICK_STOP) : nullptr;
+            const auto* result = stop ? &stop->result : op.attachment->normalResult(op.nativeOperation);
+            if (result && result->id == op.nativeOperation) {
+                if (result->state == M::ActionState::ACTIVE) return;
+                pending.succeeded = result->state == M::ActionState::SUCCEEDED;
+                pending.uncertain = result->uncertain;
+                pending.nativeOperation = result->nativeOperation;
+                pending.nativeOutcome = result->outcome;
+                pending.execution = result->execution;
+                pending.completion = result->completion;
+                pending.abortCode = result->abortCode;
+                pending.abortKnown = result->abortKnown;
+                pending.checked = stop && pending.succeeded && !pending.uncertain && stop->sequenced.present &&
+                                  stop->sequenced.completion == M::ActionCompletion::OBSERVED;
+                pending.settled = true;
+            }
+        } else if (op.groupStop && console_.groupStop_ && console_.groupStop_->result().id == op.nativeOperation) {
+            const auto& group = console_.groupStop_->result();
+            if (group.state == M::ActionState::ACTIVE) return;
+            pending.succeeded = group.state == M::ActionState::SUCCEEDED;
+            pending.uncertain = group.uncertain;
+            pending.settled = true;
+            for (unsigned i = 0; i < CAN_RUNTIME_AXES; ++i)
+                for (unsigned n = 0; n < console_.groupStop_->memberCount(); ++n) {
+                    const auto* member = console_.groupStop_->member(n);
+                    if (member->motion != motion(i)) continue;
+                    pending.affectedMask |= uint8_t(1u << i);
+                    if (member->accepted && member->finished && !member->stop.result.uncertain &&
+                        member->stop.sequenced.completion == M::ActionCompletion::OBSERVED)
+                        pending.checkedMask |= uint8_t(1u << i);
+                    if (member->accepted && member->stop.result.uncertain) pending.uncertainMask |= uint8_t(1u << i);
+                }
+        } else if (!op.monitor && op.readOperation) {
+            const auto& read = console_.app_.readContext();
+            if (read.operation == op.readOperation && read.state != M::ReadState::EMPTY && read.state != M::ReadState::ACTIVE) {
+                pending.succeeded = read.state == M::ReadState::SUCCEEDED;
+                pending.uncertain = read.uncertain;
+                pending.abortKnown = read.evidencePresent && read.evidence.abortValid;
+                pending.abortCode = read.evidence.abortCode;
+                pending.settled = true;
+            }
+        }
+        pending.settled |= op.terminal;
+        break;
+    }
+}
+bool CanRuntimeMotion::dispatchLine(const CanCommand& c, uint64_t now, CanTerminal& out) noexcept {
+    Line* pending = findLine(c.id);
+    if (!pending) {
+        out.outcome = CanOutcome::FAILED;
+        out.status = M::Status(M::Err::INVALID_CONFIG, 0, "console_identity_missing");
+        return true;
+    }
+    if (!pending->dispatched)
+        return startLine(c, *pending, console_.parsed_, now, out);
+    const auto* op = console_.operation(pending->operation);
+    if (op) rememberTerminal(*op);
+    if (!pending->settled) return false;
+    out.nativeOperation = pending->nativeOperation;
+    out.nativeOutcome = pending->nativeOutcome;
+    out.execution = pending->execution;
+    out.completion = pending->completion;
+    out.abortKnown = pending->abortKnown;
+    out.abortCode = pending->abortCode;
+    out.uncertain = pending->uncertain;
+    out.checkedStandstill = pending->checked;
+    out.checkedMask = pending->checkedMask;
+    out.uncertainMask = pending->uncertainMask;
+    out.affectedMask = pending->affectedMask;
+    out.outcome = pending->succeeded ? CanOutcome::SUCCEEDED :
+        pending->nativeOutcome == M::ActionOutcome::CANCELLED ? CanOutcome::CANCELLED : CanOutcome::FAILED;
+    if (!pending->succeeded) out.status = M::Status(M::Err::PROTOCOL_ERROR,0,"see_retained_console_terminal");
+    return true;
+}
+bool CanRuntimeMotion::startLine(const CanCommand& c, Line& pending, ConsoleLine& line, uint64_t now, CanTerminal& out) noexcept {
+    if (!c.noDeadline && now >= c.deadlineUs) {
+        out.outcome = CanOutcome::EXPIRED;
+        out.status = M::Status(M::Err::INVALID_CONFIG, 0, "expired_in_console_queue");
+        return true;
+    }
+    const unsigned slot = c.textSlot;
+    if (slot >= TEXT_SLOTS || textOwners_[slot] != c.id.token) {
+        out.outcome = CanOutcome::FAILED;
+        out.status = M::Status(M::Err::INVALID_CONFIG, 0, "console_text_identity_missing");
+        return true;
+    }
+    const char* text = textBuffer(slot);
+    if (!parseConsoleLine(text, std::strlen(text), line)) {
+        out.outcome = CanOutcome::REFUSED;
+        out.status = M::Status(M::Err::ILLEGAL_VALUE, 0, "invalid_line");
+        return true;
+    }
+    const char* name = line.token(0);
+    const bool control = is(name,"cancel") || is(name,"recover") || (is(name,"sync") && is(line.token(1),"disarm"));
+    if (c.priority != CanPriority::AXIS_STOP && c.priority != CanPriority::GROUP_STOP &&
+        (control ? console_.controlCount_ == ProbeConsole::CONTROL_REPLIES : console_.ordinaryCount_ == ProbeConsole::ORDINARY_REPLIES))
+        return false; // The CAN worker keeps progressing; no command effect until its reply fits.
+    if (c.binding.logicalAxisId && c.priority != CanPriority::GROUP_STOP) {
+        const auto* m = lineAxis(line);
+        if (!m || !M::sameBinding(c.binding, m->target().channel.binding) ||
+            (c.nodeGeneration && c.nodeGeneration != m->target().nodeGeneration)) {
+            out.outcome = CanOutcome::REFUSED;
+            out.status = M::Status(M::Err::INVALID_CONFIG, 0, "console_axis_changed_while_queued");
+            return true;
+        }
+    }
+    char reason[80] = {};
+    const char* blocked = board_.check ? board_.check(board_.context, c, &line, now, reason) : nullptr;
+    const auto drops = console_.stats_.outputDropped;
+    pending.dispatched = true;
+    textOwners_[slot] = 0;
+    console_.dispatchError_ = false;
+    const uint32_t previous = console_.nextOperation_;
+    if (blocked) console_.error(line.id, line.json, name, blocked);
+    else {
+        console_.queuedUs_ = now - c.submittedUs;
+        console_.dispatch(line, now);
+        console_.queuedUs_ = 0;
+    }
+    pending.responded = console_.stats_.outputDropped == drops;
+    if (console_.nextOperation_ != previous) pending.operation = console_.nextOperation_;
+    if (!console_.dispatchError_ && board_.accepted) board_.accepted(board_.context, c, &line, now);
+    if (!pending.operation) {
+        out.outcome = console_.dispatchError_ ? CanOutcome::REFUSED : CanOutcome::SUCCEEDED;
+        if (console_.dispatchError_) out.status = M::Status(M::Err::INVALID_CONFIG, 0,"console_command_refused");
+        return true;
+    }
+    return false;
+}
+void CanRuntimeMotion::deliverConsole() noexcept {
+    for (auto& pending : lines_) {
+        if (!pending.id.token) continue;
+        CanTerminal result;
+        if (!canRuntimeInspect(ingress_, pending.id, result) || result.outcome == CanOutcome::PENDING) continue;
+        if (!pending.responded) {
+            if (console_.controlCount_ == ProbeConsole::CONTROL_REPLIES) continue;
+            console_.error(pending.json ? pending.id.requestId : 0, pending.json, pending.name, result.status.msg, true, result.status.code, result.status.detail);
+            pending.responded = true;
+        }
+        for (auto& owner : textOwners_) if (owner == pending.id.token) owner = 0;
+        if (canRuntimeTake(ingress_, pending.id, result)) pending = Line();
+    }
+}
+void CanRuntimeMotion::dispatchJob(const ConsoleLine& line, uint64_t now) noexcept {
+    const char* sub = line.token(1);
+    if (is(sub, "status") && line.count == 3) {
+        int64_t lane;
+        if (!whole(line.token(2), 0, CAN_RUNTIME_AXES - 1, lane)) {
+            console_.error(line.id, line.json, "job", "invalid_job_lane");
+            return;
+        }
+        const auto& job = job_.status();
+        const JobCommandEvidence& move = job.motion[lane];
+        const JobCommandEvidence& stop = job.stop[lane];
+        ConsoleText reply;
+        reply.start(line.json, line.id, "reply", "job");
+        reply.add(line.json ? ",\"ok\":true,\"lane\":%u,\"run_id\":%lu" : "lane=%u run=%lu",
+                  unsigned(lane), static_cast<unsigned long>(job.runId));
+        const JobCommandEvidence* records[] = {&move, &stop};
+        for (const auto* record : records) {
+            const char* name = record == &move ? "motion" : "stop";
+            reply.add(line.json ? ",\"%s\":{\"id\":%lu,\"token\":\"%llu\",\"native\":%lu,\"outcome\":%u,"
+                                  "\"uncertain\":%s,\"standstill\":%s,\"fast\":%s,\"us\":\"%llu\"}"
+                                : " %s id=%lu token=%llu native=%lu outcome=%u uncertain=%s standstill=%s fast=%s us=%llu",
+                      name, static_cast<unsigned long>(record->id.requestId),
+                      static_cast<unsigned long long>(record->id.token), static_cast<unsigned long>(record->nativeOperation),
+                      unsigned(record->outcome), record->uncertain ? "true" : "false",
+                      record->checkedStandstill ? "true" : "false", record->fast ? "true" : "false",
+                      static_cast<unsigned long long>(record->completedUs));
+        }
+        reply.end(line.json);
+        if (reply.valid) console_.enqueue(reply.bytes, false, line.id);
+        return;
+    }
+    bool ok = false;
+    if (line.count == 2) {
+        if (is(sub,"status")) ok = true;
+        else if (is(sub,"load")) ok = job_.reloadDemo();
+        else if (is(sub,"start")) ok = job_.start(now);
+        else if (is(sub,"stop")) ok = job_.stop(now);
+    } else if (is(sub,"load") && (line.count == 6 || line.count == 7)) {
+        int64_t p1, p2, rpm1, rpm2, delay = 1000;
+        ok = whole(line.token(2), INT32_MIN, INT32_MAX, p1) && whole(line.token(3), 1, INT32_MAX, rpm1) &&
+             whole(line.token(4), INT32_MIN, INT32_MAX, p2) && whole(line.token(5), 1, INT32_MAX, rpm2) &&
+             (line.count == 6 || whole(line.token(6), 1, UINT32_MAX, delay)) &&
+             job_.loadDemo(int32_t(p1), uint32_t(rpm1), int32_t(p2), uint32_t(rpm2), uint32_t(delay));
+    } else if (is(sub,"ack") && line.count == 4) {
+        int64_t run, step;
+        ok = whole(line.token(2),1,UINT32_MAX,run) && whole(line.token(3),0,UINT32_MAX,step) &&
+             job_.acknowledge(uint32_t(run), uint32_t(step));
+    }
+    if (!ok) {
+        console_.error(line.id,line.json,"job","job_arguments_configuration_or_state");
+        return;
+    }
+    const auto& job = job_.status();
+    ConsoleText reply;
+    reply.start(line.json,line.id,"reply","job");
+    reply.add(line.json ? ",\"ok\":true,\"job_state\":\"%s\",\"reason\":\"%s\",\"run_id\":%lu,\"step\":%lu,\"started_axes\":%u,"
+                          "\"stop_attempted\":%u,\"stop_confirmed\":%u,\"stop_unconfirmed\":%u"
+                        : "state=%s reason=%s run=%lu step=%lu started=%u stop-attempted=%u confirmed=%u unconfirmed=%u",
+              jobStateName(job.state),jobReasonName(job.reason),static_cast<unsigned long>(job.runId),
+              static_cast<unsigned long>(job.stepIndex),unsigned(job.startedAxes),unsigned(job.stopAttempted),
+              unsigned(job.stopConfirmed),unsigned(job.stopUnconfirmed));
+    reply.end(line.json);
+    if (reply.valid) console_.enqueue(reply.bytes, false, line.id);
+}
+} // namespace MotorControlCANExample

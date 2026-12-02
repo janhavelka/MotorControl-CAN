@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "EspProbeMain.h"
+#include "EspCanRuntime.h"
 #include "EspProbePlatform.h"
 #include "EspRecordStore.h"
 #include "EspStopLine.h"
@@ -9,6 +10,7 @@
 #include "SelectedAxis.h"
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
 #include "sdkconfig.h"
 #include <atomic>
 #include <new>
@@ -16,17 +18,15 @@
 #if !configSUPPORT_STATIC_ALLOCATION || portNUM_PROCESSORS < 1
 #error "This example requires static task allocation and an owner core"
 #endif
-// The console platform's core rule, checked in each real target build.
-#if CONFIG_IDF_TARGET_ESP32S2
-static_assert(MotorControlCANExample::FIRMWARE_OWNER_CORE == 0, "S2 owner uses its sole core");
+// Check the target defaults independently of explicit board placement.
+#if CONFIG_IDF_TARGET_ESP32S2 || CONFIG_FREERTOS_UNICORE
+static_assert(MotorControlCANExample::FIRMWARE_OWNER_CORE == 0, "Single-core boards default to core 0");
 #elif CONFIG_IDF_TARGET_ESP32S3
-static_assert(MotorControlCANExample::FIRMWARE_OWNER_CORE == 1, "S3 owner keeps core 1");
+static_assert(MotorControlCANExample::FIRMWARE_OWNER_CORE == 1, "S3 owner defaults to core 1");
 #endif
 
 namespace MotorControlCANExample {
 namespace {
-DRAM_ATTR StackType_t stack[FIRMWARE_STACK_BYTES / sizeof(StackType_t)];
-DRAM_ATTR StaticTask_t taskState;
 DRAM_ATTR FirmwareConfig configuration;
 FirmwareTurnHook turnHook;
 std::atomic<FirmwareBootStatus> boot(FirmwareBootStatus::NOT_STARTED);
@@ -85,6 +85,7 @@ void ownerTask(void*) {
     commands.attachSync(sync);
     commands.attachGroupStop(groupStop);
     commands.attachDevice(device);
+    espCanAttach(commands, firmware);
     ConsoleBusSource bus; // `drv bus`: the TWAI error counters, bus evidence.
     bus.context = &firmware;
     bus.read = readConsoleBus;
@@ -141,6 +142,7 @@ void ownerTask(void*) {
         write(firmware, "MotorControl-CAN: stop line pins or timing refused; no stop line.\n");
     bool failureReported = false;
     for (;;) {
+        const uint64_t passStartUs = uint64_t(esp_timer_get_time());
         firmware.service();
         if (turnHook.turn)
             turnHook.turn(turnHook.context, firmware);
@@ -173,7 +175,9 @@ void ownerTask(void*) {
                 }
             }
         }
-        // Explicit start/stop happen only through the hook; startup itself never moves on.
+        // The application, console, runtime and job share one owner. Install failure stays
+        // serviceable for an explicit recovery, and queue deadlines progress with the bus down.
+        espCanService(uint64_t(esp_timer_get_time()));
         const FirmwareBootStatus next = firmwareStatus(firmware, platformReady);
         if (next != status) {
             status = next;
@@ -189,6 +193,7 @@ void ownerTask(void*) {
                       : "MotorControl-CAN: evidence service rejected; controller inhibited.\n");
         }
         // ProbeCallbacks.idle is null. Scheduling follows owner + transport.
+        espCanEndPass(passStartUs, firmware, driver);
         if (platformReady)
             console.idle();
         else
@@ -202,8 +207,7 @@ bool startProbeFirmware(const FirmwareConfig& config, const FirmwareTurnHook& ho
     attempted = true;
     configuration = config;
     turnHook = hook;
-    if (!xTaskCreateStaticPinnedToCore(ownerTask, "can_owner", sizeof(stack), nullptr, 1, stack,
-                                       &taskState, FIRMWARE_OWNER_CORE)) {
+    if (!startEspCanTask(ownerTask, CanWorkerBoard())) {
         boot.store(FirmwareBootStatus::TASK_FAILED);
         return false;
     }

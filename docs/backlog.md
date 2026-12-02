@@ -275,7 +275,7 @@ hardware exists; the trials wait for the user's wiring. The PC USB-CAN adapter i
 | Pulse-rate boundaries (200 kHz, 500 kHz and beyond) through a five-point subdivision grid; keep exploring after the first plateau, stall or resettable alarm (Q04) | [59](prompts/59_velocity_range_direction.md) |
 | Units documented, the rpm problem re-audited against the manuals | [speed units guide](speed_units.md), [re-audit](reports/2026-11-13_units_reaudit.md), [60](prompts/60_user_units.md) |
 | What happens when the MCU dies, and the usual protection (D10, M15) | [host-loss guide](host_loss.md), [62](prompts/62_stop_line.md), [69](prompts/69_application_io_watchdog.md) |
-| Own CAN task with bounded queues, headless job runner, minimal integration example | [68](prompts/68_application_task_structure.md) |
+| CAN task, bounded ingress, headless job and minimal integration example | [Implementation and fixture evidence](reports/prompt_68.md). Prompts 69 and 74 own the watchdog trial and scheduled recovery policy. |
 | Hardware watchdog IC, MCU inputs and outputs, drive DI and DO through the API | [69](prompts/69_application_io_watchdog.md) |
 | Startup checks, application settings storage, drive reboot handling, MCU reset reason and event log | [70](prompts/70_startup_settings_reboot.md) |
 | Hardware qualification of the application examples | [71](prompts/71_hardware_application_examples.md) |

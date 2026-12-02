@@ -1,0 +1,53 @@
+# Prompt 68 — CAN application task and headless operation
+
+The [one-axis program](../../examples/minimal_axis/main.cpp) exercises the common axis API using the
+real Lichuan profile on a native fake CAN server. The larger assembly runs the same command service
+and job runner on the host, Arduino and ESP-IDF. All slots and queues have fixed capacities.
+[Native application guide](../native_application.md) · [Firmware guide](../firmware_examples.md)
+
+## Application and source boundaries
+
+| Source inspected | Decision |
+| --- | --- |
+| MotorControl-RS, clean `7976d867`, `examples/common/RtuBusOwner.cpp` (`service`), `examples/probe_cli/OwnerWatchdog.h` (`begin`, `completed`) | One service owner and feed after its pass. The native application supplies time. CAN uses event wake in place of the RS example's tick delay in `examples/probe_idf/main/IdfPlatform.cpp`. |
+| FieldCore-node, clean `b5ab02a9`, `src/rs485/Rs485RuntimeIngress.h` (`IngressState::reserveMotor`), `src/rs485/Rs485Diagnostics.cpp` | Reserve a terminal before enqueue, compare exact identities and retain results through pressure. CAN needs independent lanes per axis and continues receiving asynchronous traffic while an SDO is active. The ESP port uses static internal RAM. |
+| FieldCore-node, `src/system/WatchdogRuntime.cpp` (`hardwareBegin`, `hardwareFeed`) | Check TWDT state, configure or reconfigure, subscribe, and feed the CAN task itself. FieldCore subscribes its main loop. CAN initialization failures await explicit recovery. |
+
+This change adds application sequencing, ownership and measurement. Existing CL86-C operations
+retain their native preflight, exact units, model and firmware gates. No new vendor object or timing
+was inferred. Source-confirmed behavior includes the native interruption fence and the checked-stop
+observation that can clear it. An interrupted transmitted move can have acknowledged execution and
+uncertain arrival. Its retained result still describes that move after a later checked stop.
+
+## Bounds and failure behavior
+
+The GUI-free runner and the console use the same command ingress. Every accepted request has a source,
+caller ID, owner token, original binding and deadline. Admission can fail before work with a full queue
+or exhausted result storage. Taking an event releases no result. Execution, uncertainty, and
+checked standstill travel with the retained terminal. Each pass considers urgent stops, recovery,
+then ordinary work. The empty supervisor schedules no restart, retry, enable or fault clearance.
+[Runtime contract](../can_owner.md#application-command-ingress)
+
+One job can have background motion on two lanes. A fault, loss of presence, changed binding or
+uncertain result aborts the table. The runner requests urgent stops for axes it started and waits
+for their outcomes. If its own stop was in flight, it adopts that result. It never repeats an
+ambiguous stop. The job reports an unconfirmed stop when admission or observation failed. Full
+result slots, event loss, original queue deadlines, exact result transfer, headless waits and
+stopped-peer behavior have native regression coverage.
+
+The stop bypass applies until ordinary work enters the native session. An in-flight frame can
+still reach the drive, and the original operation keeps that transmission evidence. The job
+observes newly published faults and terminals before the worker selects another command.
+
+## Verification
+
+The initial read-only S2 regression used ESP-Prog2 serial `94A990398B40` on COM15 with image
+`3ada5d1e`. Both nodes completed 22 read-only SDOs. Both reported `2100=0011`, `6041=8050`
+and zero velocity. Positions were −1520 and 4001. The stored targets were −1520 and 4000,
+with native speeds 1 and 30 RPM. The two drives had acceleration/deceleration times of 1000/1000 ms
+and 500/500 ms respectively. These are specimen readings, independent of the native tests.
+
+For the simultaneous travel trial, each node was staged on its own and returned partway toward
+its saved target. The original five RAM settings and released standstill were verified on that
+node before selecting its peer. The resulting actual positions were −1447 and 1865, leaving
+73 and 2135 command increments of available travel. Both drives retained their original targets.

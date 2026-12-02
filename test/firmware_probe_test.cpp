@@ -1435,12 +1435,45 @@ void phaseTiming() {
     const E::FirmwarePhaseTiming next = r.firmware.takePhaseTiming();
     CHECK(next.turns == 0 && next.sum[0] == 0 && next.max[0] == 0);
 }
+void explicitRecoveryAfterInstallFailure() {
+    Rig r(true);
+    r.driver.startOk = false;
+    CHECK(!r.firmware.begin(silentConfig(E::SilentLevel::HIGH)));
+    CHECK(r.driver.starts == 1 && r.firmware.retired());
+    r.driver.startOk = true;
+    for (unsigned now = 1; now < 10; ++now) {
+        r.bytes.now = now;
+        CHECK(!r.firmware.service());
+    }
+    CHECK(r.driver.starts == 1 && r.driver.submits == 0);
+    O::RecoveryId id;
+    CHECK(r.firmware.owner().recover(10, 100, id));
+    for (unsigned now = 10; now < 20 && !r.firmware.owner().recoveryResult(id); ++now) {
+        r.bytes.now = now;
+        r.firmware.service();
+    }
+    const O::RecoveryCompletion* result = r.firmware.owner().recoveryResult(id);
+    CHECK(result && result->outcome == O::RecoveryOutcome::RETIRED && r.firmware.running());
+    CHECK(!r.firmware.retired() && r.firmware.transceiver() == E::TransceiverState::NORMAL_REQUESTED);
+    const auto diagnostics = r.firmware.transport().diagnostics();
+    CHECK(diagnostics.installAttempts == 2 && diagnostics.installFailures == 1 && r.driver.submits == 0);
+    CHECK(r.firmware.owner().releaseRecovery(id) && r.firmware.stop());
+    CHECK(r.firmware.owner().recover(20, 100, id));
+    for (unsigned now = 20; now < 30 && !r.firmware.owner().recoveryResult(id); ++now) {
+        r.bytes.now = now;
+        r.firmware.service();
+    }
+    result = r.firmware.owner().recoveryResult(id);
+    CHECK(result && result->outcome == O::RecoveryOutcome::FAILED && !r.firmware.running());
+    CHECK(r.driver.starts == 2 && r.driver.submits == 0);
+}
 int main() {
     startup();
     phaseTiming();
     clockBoundariesAndRetirement();
     typedReadUnderPressure();
     saturationAndExplicitRecovery();
+    explicitRecoveryAfterInstallFailure();
     bitrateFactsFollowTheReopen();
     firmwareEvidenceAdmissionAndCollection();
     firmwareEvidenceFailuresNeverReplay();

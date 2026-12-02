@@ -65,6 +65,10 @@ class IdfTwaiDriver {
     /** Copy the timing window and start a new one. On the pinned task only; diagnostics only.
      * @param[out] output The window since the previous call. @return False off the pinned task. */
     bool takeTiming(TwaiTiming& output) noexcept;
+    /** Sample the FIFO under the ISR's lock without consuming frames or resetting counters.
+     * @param[out] depth Current frame count. @param[out] capacity Configured frame capacity.
+     * @param[out] highWater Largest count since construction. @param[out] overflow Frames dropped at capacity. */
+    void rxQueueHealth(uint8_t& depth, uint8_t& capacity, uint8_t& highWater, uint32_t& overflow) noexcept;
     /** Prompt 56 event wake, off by default. When on, the TX-done and RX callbacks give the
      * task that started the driver one task notification (index 0) after their critical
      * section, and return the SDK's yield request; the error and state callbacks never do.
@@ -93,6 +97,8 @@ class IdfTwaiDriver {
     TwaiEvents events_;
     TwaiTiming timing_;              // Guarded by mux_.
     int64_t submittedUs_ = -1;       // The pending frame's submission time; -1 none.
+    uint8_t rxHighWater_ = 0;
+    uint32_t rxFull_ = 0;
     int64_t awaitingReplyUs_ = -1;   // The last successful TX done awaiting a reception; -1 none.
     portMUX_TYPE mux_ = portMUX_INITIALIZER_UNLOCKED;
     bool taskValid() const noexcept;

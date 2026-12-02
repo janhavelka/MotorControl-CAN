@@ -1232,7 +1232,7 @@ bool ProbeMotion::stopRetained(L::StopKind kind) const noexcept {
 const MotionStopResult* ProbeMotion::stopResult(L::StopKind kind) const noexcept {
     return stopRetained(kind) ? &stops_[static_cast<unsigned>(kind)] : nullptr;
 }
-M::Status ProbeMotion::requestStop(L::StopKind kind, uint64_t now) noexcept {
+M::Status ProbeMotion::requestStop(L::StopKind kind, uint64_t now, uint64_t deadline) noexcept {
     if (!graph() || !M::sameBinding(current_.channel.binding, session_.binding()))
         return refused(M::ActionError::TARGET, "INVALID_BINDING: stop needs the attached axis");
     // A controller recovery may have advanced nodeGeneration. Verify the actual route at its
@@ -1261,7 +1261,7 @@ M::Status ProbeMotion::requestStop(L::StopKind kind, uint64_t now) noexcept {
         return refused(M::ActionError::STATE, "IDS_EXHAUSTED");
     if (stopRetained(kind))
         return refused(M::ActionError::STATE, "RESULTS_FULL: stop result is retained");
-    if (!timeValid(now) || !state || stopPolicy_.deadlineUs <= now)
+    if (!timeValid(now) || !state || stopPolicy_.deadlineUs <= now || (deadline && now >= deadline))
         return refused(M::ActionError::TIME,
                        "explicit fresh stop policy and nondecreasing time required");
     snapshotStops();
@@ -1272,6 +1272,8 @@ M::Status ProbeMotion::requestStop(L::StopKind kind, uint64_t now) noexcept {
     O::LichuanAxisInputs facts;
     facts.state = state;
     StopPolicy policy = stopPolicy_;
+    if (deadline && policy.deadlineUs > deadline) policy.deadlineUs = deadline;
+    if (deadline && policy.bestEffortDeadlineUs > deadline) policy.bestEffortDeadlineUs = deadline;
     M::TimingPolicy timing;
     if (owner_.timingConfigured(axis_.binding) && owner_.timing(axis_.binding, timing)) {
         policy.options.maximumAgeUs = timing.stopAgeUs;
@@ -1280,7 +1282,7 @@ M::Status ProbeMotion::requestStop(L::StopKind kind, uint64_t now) noexcept {
     facts.stop = &policy;
     O::LichuanAxisProfile selected(session_, facts);
     const M::AxisStopKind stop = kind == L::StopKind::HALT ? M::AxisStopKind::HALT : M::AxisStopKind::QUICK_STOP;
-    const M::Status admission = M::AxisSession(selected).prepareStop(stop, stopPolicy_.deadlineUs, now);
+    const M::Status admission = M::AxisSession(selected).prepareStop(stop, policy.deadlineUs, now);
     const StopPath path = admission ? session_.stopPath() : StopPath::NONE;
     lastUs_ = now;
     // Native refusal may still have withdrawn the ordinary operation. Its own eventual

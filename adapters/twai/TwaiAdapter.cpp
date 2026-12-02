@@ -19,7 +19,10 @@ bool TwaiAdapter::start(const TwaiConfig& config, uint32_t epoch) noexcept {
     config_ = config;
     attempted_ = true;
     epoch_ = epoch;
+    diagnostics_.installAttempts = add(diagnostics_.installAttempts, 1);
     initialized_ = driver_.start(driver_.context, config_, epoch_);
+    if (!initialized_)
+        diagnostics_.installFailures = add(diagnostics_.installFailures, 1);
     diagnostics_.inhibited = !initialized_;
     return initialized_;
 }
@@ -83,6 +86,9 @@ bool TwaiAdapter::enqueue(const MotorControlCAN::Frame& frame, TransportTxId id,
             slot.report.controllerEpoch = epoch;
             slot.serial = ++serial_;
             slot.state = State::QUEUED;
+            const uint8_t used = txDepth();
+            if (used > diagnostics_.txHighWater)
+                diagnostics_.txHighWater = used;
             // Queued here means no SDK contact yet: no possible effect or response clock.
             if (id.kind == TransportTxId::Kind::SYNC)
                 const_cast<CanBusOwner*>(id.sync.owner)->holdSyncHandoff(id.sync);
@@ -94,7 +100,15 @@ bool TwaiAdapter::enqueue(const MotorControlCAN::Frame& frame, TransportTxId id,
                 services_.holdHandoff(id.sdo);
             return true;
         }
+    diagnostics_.txFull = add(diagnostics_.txFull, 1);
     return false;
+}
+uint8_t TwaiAdapter::txDepth() const noexcept {
+    uint8_t used = 0;
+    for (const auto& slot : slots_)
+        if (slot.state != State::FREE)
+            ++used;
+    return used;
 }
 bool TwaiAdapter::retire(TransportTxId id, uint32_t epoch) noexcept {
     for (auto& slot : slots_)
@@ -272,7 +286,9 @@ RecoveryProgress TwaiAdapter::pollRecovery(uint32_t epoch) noexcept {
         return RecoveryProgress::PENDING;
     }
     if (recovery_ == Recovery::START) {
+        diagnostics_.installAttempts = add(diagnostics_.installAttempts, 1);
         if (!driver_.start(driver_.context, config_, epoch)) {
+            diagnostics_.installFailures = add(diagnostics_.installFailures, 1);
             recovery_ = Recovery::FAILED;
             return RecoveryProgress::FAILED;
         }

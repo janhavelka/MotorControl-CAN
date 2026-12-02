@@ -6,6 +6,7 @@
 #include "CommunicationBench.h"
 #include "DiscoveryBench.h"
 #include "EspProbeMain.h"
+#include "EspCanRuntime.h"
 #include "EspProbePlatform.h"
 #include "EspRecordStore.h"
 #include "EspTransceiverPin.h"
@@ -29,6 +30,7 @@
 #include <cstdio>
 #include <cstring>
 #include <new>
+#include <type_traits>
 
 #if !CONFIG_IDF_TARGET_ESP32S2
 #error "This fixture is the user's ESP32-S2 board"
@@ -39,8 +41,6 @@ namespace O = MotorControlCANOwner;
 namespace C = MotorControlCAN::CANOPEN;
 namespace L = MotorControlCAN::LICHUAN_C;
 namespace {
-DRAM_ATTR StackType_t stack[E::FIRMWARE_STACK_BYTES / sizeof(StackType_t)];
-DRAM_ATTR StaticTask_t task;
 template <size_t N, size_t M> void label(char (&output)[N], const char (&value)[M]) {
     static_assert(M <= N, "Bench metadata must fit without truncation");
     std::memcpy(output, value, M);
@@ -145,6 +145,14 @@ bool ensureFixtureRoutes(C::SdoClient& services, bool (&configured)[E::BENCH_NOD
             return false;
     return true;
 }
+// The sole task builds one reviewed experiment per admission. Both collectors copy
+// their plan before returning. Reuse that temporary storage without sharing retained records.
+constexpr size_t planBytes = sizeof(E::RawEvidencePlan) > sizeof(E::PdoExperimentPlan)
+                                 ? sizeof(E::RawEvidencePlan) : sizeof(E::PdoExperimentPlan);
+alignas(E::RawEvidencePlan) alignas(E::PdoExperimentPlan) unsigned char planStorage[planBytes];
+static_assert(std::is_trivially_destructible<E::RawEvidencePlan>::value &&
+                  std::is_trivially_destructible<E::PdoExperimentPlan>::value,
+              "Changing the active temporary must not leave owned resources");
 bool identity(E::FirmwareProbe& firmware, C::SdoClient& services, E::RawEvidence* raw, bool rawPlan,
               unsigned node, bool& configured, uint32_t id, uint64_t now, bool heartbeat = false,
               bool motionReadiness = false, const E::PdoCommand* pdoCommand = nullptr,
@@ -162,8 +170,8 @@ bool identity(E::FirmwareProbe& firmware, C::SdoClient& services, E::RawEvidence
         return false;
     if (!firmware.app().select(selected))
         return false;
-    // Static scratch avoids stacking the acquisition plan on top of typed reads.
-    static E::ReadExperiment review;
+    E::RawEvidencePlan& plan = *new (planStorage) E::RawEvidencePlan();
+    E::ReadExperiment& review = plan.review;
     review.plan.id = id;
     label(review.plan.fixtureId, "OPTAK-S2-20261102-two-CL86");
     label(review.plan.softwareRevision, MOTORCONTROLCAN_SOURCE_REVISION);
@@ -190,14 +198,11 @@ bool identity(E::FirmwareProbe& firmware, C::SdoClient& services, E::RawEvidence
     label(review.reconciliation,
           "Inspect retained outcome; unresolved SDO stays inhibited; no reset/replay");
     if (rawPlan) {
-        static E::RawEvidencePlan plan;
         label(review.sourceReview,
               "EDS identity/1800/1A00/6041/6061; actual width retained; Q01/Q17/Q20 open");
         label(review.independentControl,
               "User confirms drive power cutoff and bolted free shafts; no motion writes");
-        plan.review = review;
         plan.slot = node - 1;
-        plan.pdo = decltype(plan.pdo)(); // The plan is static: no earlier selection may survive.
         plan.inventory = motionReadiness ? E::RawEvidenceInventory::MOTION_READINESS
                                          : E::RawEvidenceInventory::IDENTITY_NETWORK;
         plan.firstAuthorizationId = motionReadiness ? 4000 : heartbeat ? 2000 : 1000;
@@ -211,13 +216,11 @@ bool identity(E::FirmwareProbe& firmware, C::SdoClient& services, E::RawEvidence
                   "EDS motion/feedback/DI; EN86 p11/16-19; Q20 raw unknown effects");
             label(review.plan.observations, "Thirty raw uploads; retain widths/config/input state; "
                                             "no motion or scale inference");
-            plan.review = review;
         } else if (heartbeat) {
             label(review.plan.authorization,
                   "user: NMT, heartbeat evidence and limited TPDO experiment");
             label(review.sourceReview,
                   "EDS1017 U16 RW; CANopen heartbeat ms; exact0->1000 experiment");
-            plan.review = review;
         } else if (pdoCommand) {
             // The supplied PDO floor shares the channel history with every fixed raw inventory;
             // reserveRawExperimentIds raises it above grants retained from other producers.
@@ -244,7 +247,6 @@ bool identity(E::FirmwareProbe& firmware, C::SdoClient& services, E::RawEvidence
                 label(review.plan.observations,
                       "Nine raw uploads of one PDO set; map and timing as read, unqualified");
             }
-            plan.review = review;
         }
         const uint32_t count = motionReadiness ? 30
                                : pdoCommand ? (pdoCommand->kind == E::PdoCommandKind::WRITE ? 3 : 9)
@@ -448,7 +450,7 @@ bool startMap(E::FirmwareProbe& firmware, C::SdoClient& services, E::PdoExperime
     const auto* node = services.node(0);
     if (!pdo || !channel || !node || now > UINT64_MAX - 8000000)
         return false;
-    static E::PdoExperimentPlan plan;
+    E::PdoExperimentPlan& plan = *new (planStorage) E::PdoExperimentPlan();
     auto& r = plan.review;
     r.plan.id = operation;
     r.plan.target.channel = *channel;
@@ -507,8 +509,7 @@ bool startConfig(E::FirmwareProbe& firmware, C::SdoClient& services, E::PdoExper
     const auto* state = services.node(slot);
     if (!channel || !state)
         return false;
-    // Static, set whole on every call: no field of an earlier request survives.
-    static E::PdoExperimentPlan plan;
+    E::PdoExperimentPlan& plan = *new (planStorage) E::PdoExperimentPlan();
     auto& r = plan.review;
     r.plan.id = operation;
     r.plan.target.channel = *channel;
@@ -1031,6 +1032,7 @@ E::BenchConsole* consoleStorage(E::FirmwareProbe& firmware, C::SdoClient& servic
         return nullptr;
     }
     console = new (memory) E::BenchConsole(firmware, services, storage);
+    console->attachRuntimeMotion(E::espCanAttach(console->console(), firmware));
     if (route)
         console->attachRoute(*route);
     // Prompt 58: record lines in NVS, on `record save` and `record restore` only; attaching touches no
@@ -1054,9 +1056,11 @@ struct TimingWindow {
     E::PassMeter pass;
     E::FirmwarePhaseTiming phase;
     E::TwaiTiming twai;
+    E::CanRuntimeStats runtime;
+    E::CanWatchdogStatus watchdog;
     uint64_t atUs = 0;
 };
-enum { TIMING_LINES = 3 };
+enum { TIMING_LINES = 10 }; // Three timing windows, one worker row, six queue rows.
 unsigned long mean(uint64_t sum, uint32_t count) {
     return count ? static_cast<unsigned long>(sum / count) : 0ul;
 }
@@ -1089,7 +1093,7 @@ void formatTiming(const TimingWindow& w, unsigned index, char* out, size_t size)
                    mean(f.sum[F::APP], f.turns), static_cast<unsigned long>(f.max[F::APP]),
                    mean(f.sum[F::PROMOTE], f.turns), static_cast<unsigned long>(f.max[F::PROMOTE]),
                    mean(f.sum[F::EVIDENCE], f.turns), static_cast<unsigned long>(f.max[F::EVIDENCE]));
-    } else {
+    } else if (index == 2) {
         const E::TwaiTiming& d = w.twai;
         formatLine(out, size,
                    "TIMING twai txDone=%lu submitMin=%lu submitMean=%lu submitMax=%lu replies=%lu "
@@ -1099,6 +1103,26 @@ void formatTiming(const TimingWindow& w, unsigned index, char* out, size_t size)
                    static_cast<unsigned long>(d.replies), least(d.doneToReplyMinUs),
                    mean(d.doneToReplySumUs, d.replies), static_cast<unsigned long>(d.doneToReplyMaxUs),
                    unsigned(d.rxHighWater));
+    } else if (index == 3) {
+        const auto& s = w.runtime;
+        const auto& d = w.watchdog;
+        formatLine(out, size,
+                   "CAN_TASK name=CanTask passes=%llu hz=%lu lastUs=%llu maxGapUs=%llu maxPassUs=%llu slow=%lu "
+                   "stackMin=%lu init=%lu initFailed=%lu wdt=%u blocked=%u sdk=%d feeds=%lu\n",
+                   static_cast<unsigned long long>(s.heartbeat), static_cast<unsigned long>(s.passesPerSecond),
+                   static_cast<unsigned long long>(s.lastServiceUs),
+                   static_cast<unsigned long long>(s.worstServiceGapUs), static_cast<unsigned long long>(s.maximumPassUs),
+                   static_cast<unsigned long>(s.slowPasses), static_cast<unsigned long>(s.minimumStackFreeBytes),
+                   static_cast<unsigned long>(s.initAttempts), static_cast<unsigned long>(s.initFailures),
+                   unsigned(d.subscribed), unsigned(d.blocked), d.sdkError, static_cast<unsigned long>(d.feeds));
+    } else {
+        const auto& s = w.runtime;
+        const char* names[] = {"command", "result", "event", "tx", "rx", "trace"};
+        const E::CanQueueStats* queues[] = {&s.command, &s.results, &s.event, &s.tx, &s.rx, &s.trace};
+        const auto& q = *queues[index - 4];
+        formatLine(out, size, "CAN_QUEUE name=%s depth=%lu capacity=%lu high=%lu overflow=%lu\n",
+                   names[index - 4], static_cast<unsigned long>(q.depth), static_cast<unsigned long>(q.capacity),
+                   static_cast<unsigned long>(q.highWater), static_cast<unsigned long>(q.overflow));
     }
 }
 void ownerTask(void*) {
@@ -1109,7 +1133,9 @@ void ownerTask(void*) {
     // notifications.
     driver.setOwnerWake(true);
     static DRAM_ATTR E::SoakTwaiTap tap(driver.driver());
-    static DRAM_ATTR E::FirmwareProbe firmware(services, tap.driver(), console.callbacks(), nullptr);
+    E::SilentPin silent;
+    silent.drive = driveSilent;
+    static DRAM_ATTR E::FirmwareProbe firmware(services, tap.driver(), console.callbacks(), nullptr, silent);
     // Prompt 55's unplug check (`U`): one restart on TX lifetime expiry, in a bounded window.
     static E::LinkWatch linkWatch(firmware, services);
     // Prompt 55's explicit marker (`y` node 1, `z` node 2): the application's own repair decision.
@@ -1122,8 +1148,12 @@ void ownerTask(void*) {
     // TJA1051 S=1 requests silence. espSilentPin latches the level before enabling the output.
     const bool silentReady = driveSilent(nullptr, SILENT_GPIO, true);
     if (!console.begin()) {
-        for (;;)
+        for (;;) {
+            const uint64_t now = uint64_t(esp_timer_get_time());
+            E::espCanService(now);
+            E::espCanEndPass(now, firmware, driver);
             vTaskDelay(1);
+        }
     }
     line(firmware, "S2_BENCH ready; UART115200; CAN disabled; p=ping c=start s=stats 3/4=raw "
                    "v/b=motion-reads S=soak X=soak-stop T=trial A=trial-abort\n");
@@ -1270,6 +1300,7 @@ void ownerTask(void*) {
             }
         }
         firmware.service();
+        controllerReady = firmware.running();
         occupant();
         // After the firmware turn, as every record: each consumes at most one terminal per turn.
         if (raw)
@@ -2162,71 +2193,59 @@ void ownerTask(void*) {
                     line(firmware, !dumping && capture->release()
                                        ? "CAP record released; level, gate and SDO state unchanged\n"
                                        : "CAP release refused\n");
-                    continue;
-                }
-                if (trialRecord) {
+                } else if (trialRecord) {
                     line(firmware, pairUndumped ? "TRIAL release refused reason=undumped; d first\n"
                                    : !dumping && route->release()
                                        ? "TRIAL record released; sessions and uncertainty retained\n"
                                        : "TRIAL release refused\n");
-                    continue;
-                }
-                if (pdoRecord) {
+                } else if (pdoRecord) {
                     line(firmware, !dumping && pdo->release()
                                        ? "PDO record released; configuration/uncertainty retained\n"
                                        : "PDO release refused\n");
-                    continue;
-                }
-                if (discoveryRecord) {
+                } else if (discoveryRecord) {
                     line(firmware, !dumping && discovery->release()
                                        ? "DISC record released; routes, epochs and quarantine "
                                          "unchanged\n"
                                        : "DISC release refused\n");
-                    continue;
-                }
-                if (commRecord) {
+                } else if (commRecord) {
                     line(firmware, !dumping && comm->release()
                                        ? "COMM record released; channel uncertainty unchanged\n"
                                        : "COMM release refused\n");
-                    continue;
-                }
-                if (heartbeatRecord) {
+                } else if (heartbeatRecord) {
                     line(firmware, !dumping && heartbeat->release()
                                        ? "HB record released; configuration and uncertainty "
                                          "retained, producer interval stays withdrawn\n"
                                        : "HB release refused\n");
-                    continue;
-                }
-                if (nmtRequest.owner) {
+                } else if (nmtRequest.owner) {
                     if (firmware.owner().releaseNmt(nmtRequest)) {
                         nmtRequest = C::NmtRequestId();
                         line(firmware, "NMT result released; state/uncertainty retained\n");
                     } else
                         line(firmware, "NMT release refused\n");
-                    continue;
-                }
-                if (rawRecord && rawRecord->terminal &&
-                    rawRecord->failure == E::RawEvidenceFailure::NONE) {
-                    for (unsigned i = 0; i < rawRecord->terminalCount; ++i) {
-                        const auto& done = rawRecord->terminals[i].service;
-                        if (done.transfer.index == 0x1017 &&
-                            done.transfer.direction == C::SdoDirection::UPLOAD && done.size == 2) {
-                            const unsigned slot = rawRecord->plan.slot;
-                            const auto* node = services.node(slot);
-                            if (node && done.nodeGeneration == node->route.generation &&
-                                MotorControlCAN::sameBinding(done.transfer.channel.binding,
-                                                             node->route.binding))
-                                services.setProducerInterval(
-                                    slot, node->route,
-                                    uint16_t(done.data[0] | uint16_t(done.data[1]) << 8),
-                                    firmware.owner().lastTimeUs());
+                } else {
+                    if (rawRecord && rawRecord->terminal &&
+                        rawRecord->failure == E::RawEvidenceFailure::NONE) {
+                        for (unsigned i = 0; i < rawRecord->terminalCount; ++i) {
+                            const auto& done = rawRecord->terminals[i].service;
+                            if (done.transfer.index == 0x1017 &&
+                                done.transfer.direction == C::SdoDirection::UPLOAD && done.size == 2) {
+                                const unsigned slot = rawRecord->plan.slot;
+                                const auto* node = services.node(slot);
+                                if (node && done.nodeGeneration == node->route.generation &&
+                                    MotorControlCAN::sameBinding(done.transfer.channel.binding,
+                                                                 node->route.binding))
+                                    services.setProducerInterval(
+                                        slot, node->route,
+                                        uint16_t(done.data[0] | uint16_t(done.data[1]) << 8),
+                                        firmware.owner().lastTimeUs());
+                            }
                         }
                     }
+                    line(firmware,
+                         !dumping && (rawRecord ? raw->release() : firmware.evidence().release())
+                             ? "RELEASED record; channel uncertainty unchanged\n"
+                             : "RELEASE refused\n");
                 }
-                line(firmware,
-                     !dumping && (rawRecord ? raw->release() : firmware.evidence().release())
-                         ? "RELEASED record; channel uncertainty unchanged\n"
-                         : "RELEASE refused\n");
             } else if (command == 'p') {
                 const esp_app_desc_t* app = esp_app_get_description();
                 char hash[65] = {};
@@ -2261,11 +2280,9 @@ void ownerTask(void*) {
                     config.controller.bitrate = BENCH_BITRATE;
                     config.controller.sdkTxQueueDepth = 1;
                     config.controller.rxQueueDepth = 16;
+                    config.transceiver.silentPin = SILENT_GPIO;
+                    config.transceiver.silentLevel = E::SilentLevel::HIGH;
                     ready = firmware.begin(config);
-                    if (ready && !driveSilent(nullptr, SILENT_GPIO, false)) {
-                        firmware.transport().shutdown();
-                        ready = false;
-                    }
                     controllerReady = ready;
                 }
                 // Prompt 55: the image names its reuse policy, read back from the owner for the first bench
@@ -2312,6 +2329,8 @@ void ownerTask(void*) {
                 timing.phase = firmware.takePhaseTiming();
                 timing.twai = E::TwaiTiming();
                 driver.takeTiming(timing.twai);
+                timing.runtime = E::canRuntimeStats(*E::espCanRuntime());
+                timing.watchdog = E::espCanWatchdogStatus();
                 timing.atUs = firmware.owner().lastTimeUs();
                 timingNext = 0;
             } else if (command != '\r' && command != '\n') {
@@ -2319,8 +2338,10 @@ void ownerTask(void*) {
             }
         }
         {
+            E::espCanService(uint64_t(esp_timer_get_time()));
             const O::OwnerResources resources = firmware.owner().resources();
             passMeter.sample(resources.queued, resources.active, resources.retained);
+            E::espCanEndPass(uint64_t(passStartUs), firmware, driver);
             passMeter.record(uint64_t(passStartUs), uint64_t(esp_timer_get_time()));
         }
         console.idle();
@@ -2328,6 +2349,5 @@ void ownerTask(void*) {
 }
 } // namespace
 extern "C" void app_main() {
-    xTaskCreateStaticPinnedToCore(ownerTask, "can_bench", sizeof(stack), nullptr, 1, stack, &task,
-                                  0);
+    E::startEspCanTask(ownerTask, E::CanWorkerBoard());
 }

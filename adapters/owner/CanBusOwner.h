@@ -710,7 +710,7 @@ class CanBusOwner {
     } health_[MotorControlCAN::CANOPEN::SdoClient::CHANNELS];
     Stats stats_;
     Diagnostic trace_[TRACE_CAPACITY];
-    uint8_t traceHead_ = 0, traceCount_ = 0;
+    uint8_t traceHead_ = 0, traceCount_ = 0, traceHighWater_ = 0;
     bool serviceTimeKnown_ = false;
     uint64_t serviceTimeUs_ = 0;
     bool peersResolved(const Binding& binding) const noexcept;

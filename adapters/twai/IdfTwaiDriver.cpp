@@ -332,12 +332,16 @@ bool IdfTwaiDriver::rxDone(twai_node_handle_t node, const twai_rx_done_event_dat
     received.receiveBoundsKnown = self.receiveBoundaryKnown_ && observed >= 0;
     received.receivedEarliestUs = self.receiveBoundaryUs_;
     received.receivedLatestUs = observed < 0 ? 0 : static_cast<uint64_t>(observed);
+    if (self.count_ == self.capacity_)
+        increment(self.rxFull_);
     if (!read || !validDlc || !MotorControlCAN::validateFrame(received.frame) ||
         self.count_ == self.capacity_ || self.retiring_ || self.events_.fault)
         increment(self.events_.rxDropped);
     else {
         self.rx_[(self.head_ + self.count_) % RX_CAPACITY] = received;
         ++self.count_;
+        if (self.count_ > self.rxHighWater_)
+            self.rxHighWater_ = self.count_;
         if (self.count_ > self.timing_.rxHighWater)
             self.timing_.rxHighWater = self.count_;
     }
@@ -365,6 +369,15 @@ bool IdfTwaiDriver::wakeOwner() noexcept {
     BaseType_t woken = pdFALSE;
     vTaskNotifyGiveFromISR(task_, &woken);
     return woken == pdTRUE;
+}
+void IdfTwaiDriver::rxQueueHealth(uint8_t& depth, uint8_t& capacity, uint8_t& highWater,
+                                  uint32_t& overflow) noexcept {
+    portENTER_CRITICAL(&mux_);
+    depth = count_;
+    capacity = capacity_;
+    highWater = rxHighWater_;
+    overflow = rxFull_;
+    portEXIT_CRITICAL(&mux_);
 }
 bool IdfTwaiDriver::takeTiming(TwaiTiming& output) noexcept {
     if (!taskValid())

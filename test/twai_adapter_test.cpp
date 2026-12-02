@@ -360,6 +360,9 @@ void startupValidationAndOwnedCapacity() {
         CHECK(t.transmit(t.context, original, arbitraryId(r.services, n), 1));
     const uint32_t beyond = E::TwaiAdapter::TX_CAPACITY + 1;
     CHECK(!t.transmit(t.context, original, arbitraryId(r.services, beyond), 1));
+    CHECK(r.adapter.txDepth() == E::TwaiAdapter::TX_CAPACITY &&
+          r.adapter.diagnostics().txHighWater == E::TwaiAdapter::TX_CAPACITY &&
+          r.adapter.diagnostics().txFull == 1);
     // Unqualified direct IDs reach negative reports, never the SDK. Reports
     // retain the same capacity slots until explicitly consumed.
     CHECK(r.owner.service(1, O::ServiceBudget()));
@@ -367,6 +370,9 @@ void startupValidationAndOwnedCapacity() {
     CHECK(!t.transmit(t.context, original, arbitraryId(r.services, beyond), 1));
     O::TxReport report;
     CHECK(t.takeTxReport(t.context, report) && !report.transmitted && report.provedUnsent);
+    CHECK(r.adapter.txDepth() == E::TwaiAdapter::TX_CAPACITY - 1 &&
+          r.adapter.diagnostics().txHighWater == E::TwaiAdapter::TX_CAPACITY &&
+          r.adapter.diagnostics().txFull == 2);
     CHECK(report.id.sdo.request.generation == 1);
     CHECK(t.transmit(t.context, original, arbitraryId(r.services, beyond), 1));
     CHECK(r.sdk.submits == 0);

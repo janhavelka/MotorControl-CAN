@@ -62,6 +62,7 @@ HEADER_GLOBS = ("include/**/*.h", "adapters/**/*.h", "examples/common/*.h", "exa
                 "experiments/canopen_service_fit/vendor/CANopenNode/**/*.h")
 SDK_ONLY = {
     "adapters/twai/IdfTwaiDriver.cpp": "includes ESP-IDF TWAI driver headers",
+    "examples/common/EspCanRuntime.cpp": "includes the FreeRTOS static queue, task and ESP-IDF watchdog headers",
     "examples/common/EspProbeMain.cpp": "includes FreeRTOS and esp_attr headers",
     "examples/common/EspProbePlatform.cpp": "includes FreeRTOS, esp_timer and console driver headers",
     "examples/common/EspTransceiverPin.cpp": "includes ESP-IDF GPIO driver headers",
@@ -84,6 +85,9 @@ CONTEXT_TYPES = (
     ("ProbeApp", "ProbeApp.h", "MotorControlCANExample::ProbeApp"),
     ("ProbeConsole", "ProbeConsole.h", "MotorControlCANExample::ProbeConsole"),
     ("ProbeMotion", "ProbeMotion.h", "MotorControlCANExample::ProbeMotion"),
+    ("CanRuntimeIngress", "CanRuntime.h", "MotorControlCANExample::CanRuntimeDetail::IngressState"),
+    ("CanRuntimeMotion", "CanRuntimeMotion.h", "MotorControlCANExample::CanRuntimeMotion"),
+    ("HeadlessJob", "HeadlessJob.h", "MotorControlCANExample::HeadlessJob"),
     ("SimpleMoveIntent", "MotionIntent.h", "MotorControlCANExample::SimpleMoveIntent"),
     ("ProbeDevice", "ProbeDevice.h", "MotorControlCANExample::ProbeDevice"),
     ("ProbeSettings", "ProbeSettings.h", "MotorControlCANExample::ProbeSettings"),

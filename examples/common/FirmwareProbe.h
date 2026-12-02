@@ -139,8 +139,8 @@ enum class TransceiverState : uint8_t {
                       ///< if its shutdown succeeded (FirmwareProbe::retired).
 };
 /** Local startup and progression diagnostics, never drive or communication health.
- * After a refused prepare, any start that did not run, any stop and any progression
- * failure, the controller never runs again in this boot and the owner refuses new work.
+ * A failed driver install permits explicit recovery. A refused prepare, transceiver
+ * failure, stop or progression failure prevents further controller startup in this boot.
  */
 enum class FirmwareBootStatus : uint8_t {
     NOT_STARTED,     ///< No task creation attempted.
@@ -217,8 +217,9 @@ class FirmwareProbe {
      * failed controller start keeps the silent level requested; a refused normal level
      * requests silence again first. Then the owner is invalidated at its last time (it
      * refuses new work and settles what it held) and the controller shutdown is attempted
-     * once; retired reports whether it was confirmed. No automatic retry; a later start
-     * returns false.
+     * once; retired reports whether it was confirmed. A later start returns false.
+     * After a driver install failure the application's explicit owner recovery retires the
+     * old driver before a new install. Stop, invalid configuration and GPIO failures stay closed.
      */
     bool start() noexcept;
     /** prepare then start, for callers that open the controller in one explicit step.
@@ -238,18 +239,22 @@ class FirmwareProbe {
      */
     bool stop() noexcept;
     /** Acquire checked monotonic microseconds and perform one shared service turn.
-     * @return True for a valid running turn. False drains bounded platform I/O
-     * only when not running. A failed/backward clock or rejected app turn latches
+     * @return True for a valid running turn. Inactive turns return false and drain
+     * bounded platform I/O; after an install failure they also progress an explicitly
+     * requested local recovery. A failed/backward clock or rejected running app turn latches
      * failure, requests a configured transceiver silent, invalidates owner evidence
      * at the last valid time and attempts controller shutdown once. No guessed time or
      * automatic restart is used.
      * Caller invokes its scheduling idle after this call, including failure.
      */
-    // Inactive turns progress only bounded host recovery and platform I/O; recovery
-    // fails without starting/restarting a controller, including after explicit stop.
     bool service() noexcept;
     /** @return Local controller/application progression only; never drive readiness. */
     bool running() const noexcept { return running_; }
+    /** @return True only after a failed driver install on a prepared board, while explicit owner
+     * recovery may retire the partial driver and attempt to install it again. */
+    bool recoverableInstall() const noexcept {
+        return installFailed_ && !stopped_ && failure_ == FirmwareFailure::NONE;
+    }
     /** @return Reason of the last prepare refusal; OK before prepare or after acceptance. */
     FirmwareConfigCheck lastCheck() const noexcept { return check_; }
     /** @return Last requested silent-input level; never a measured bus state. */
@@ -357,6 +362,7 @@ class FirmwareProbe {
     bool running_ = false, stopped_ = false, stopConfirmed_ = false, faultRetired_ = false;
     bool retired_ = true;      // No controller resources outstanding.
     bool invalidated_ = false; // The owner accepted the final RECOVERING report.
+    bool installFailed_ = false; // A driver install, not GPIO or board configuration, failed.
     FirmwareConfigCheck check_ = FirmwareConfigCheck::OK;
     TransceiverState transceiver_ = TransceiverState::NOT_CONTROLLED;
     FirmwareFailure failure_ = FirmwareFailure::NONE;

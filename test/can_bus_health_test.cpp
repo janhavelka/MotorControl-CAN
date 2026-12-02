@@ -742,7 +742,8 @@ void fullTraceDoesNotDelayOrdinaryOrUrgentWork() {
     CHECK(r.owner.stats().rxFrames == 22 && r.owner.stats().txFrames == 2);
     // Contract change (C-06): capacity grew from 8 to 24; 28 records still overflow it.
     CHECK(r.owner.stats().traceOverwritten == 28 - O::CanBusOwner::TRACE_CAPACITY &&
-          r.owner.resources().traceUsed == O::CanBusOwner::TRACE_CAPACITY);
+          r.owner.resources().traceUsed == O::CanBusOwner::TRACE_CAPACITY &&
+          r.owner.resources().traceHighWater == O::CanBusOwner::TRACE_CAPACITY);
     CHECK(r.owner.resources().retained == 2 && r.owner.resources().active == 0 &&
           r.owner.resources().queued == 0 && r.owner.resources().reservations == 2);
     O::Diagnostic diagnostic;

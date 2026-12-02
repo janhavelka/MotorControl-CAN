@@ -4,6 +4,10 @@ The [progress table](prompts/PROGRESS.md) owns each numbered prompt's current
 state and report. This roadmap lists the next work and its dependencies;
 dated implementation and bench history stays in those reports.
 
+[Prompt 68](reports/prompt_68.md) supplies the task, command interface and headless job runner.
+Prompt 69 can use the existing task-health and watchdog controls. Prompt 74 supplies the recovery
+policy at the runtime's single supervisor callback.
+
 [Prompt 73](reports/prompt_73.md) adds qualified multi-route TPDO state and per-binding timing.
 Additional live coverage requires a suitable confirmed map and a route-retirement boundary.
 Q27 still requires a device-level sample marker or independent timing evidence.
