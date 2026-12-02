@@ -486,16 +486,27 @@ void realHeadlessJobStopsBothDuringBlockedBulk() {
     }
     CHECK(E::canRuntimeStats(r.ingress).event.overflow && r.output.text.empty() && !r.console.drained());
     r.output.blocked=false;
-    for (unsigned i=0;i<1000;++i) r.tick();
-    r.line("@421 job status 0");
-    for (unsigned i=0;i<50;++i) r.tick();
-    r.line("@422 job status 1");
-    for (unsigned i=0;i<80;++i) r.tick();
+    const auto drain = [&](size_t records) {
+        const unsigned turnsPerRecord = E::ProbeConsole::RECORD_CAPACITY / E::ProbePlatform::OUTPUT_BUDGET + 2;
+        for (size_t i = 0; i < records * turnsPerRecord; ++i) {
+            r.tick();
+            if (r.console.drained() && !r.platform.stats().outputUsed) return;
+        }
+        CHECK(r.console.drained() && !r.platform.stats().outputUsed);
+    };
+    size_t commands = 0;
+    E::consoleCommands(commands);
+    drain(commands + 2); // One capability record per command, plus the listing replies.
     for (unsigned lane=0;lane<2;++lane) {
-        const std::string start = "\"lane\":"+std::to_string(lane);
+        r.line(lane == 0 ? "@421 job status 0" : "@422 job status 1");
+        drain(2);
+        const std::string start = "\"id\":" + std::to_string(421 + lane) +
+            ",\"command\":\"job\",\"ok\":true,\"lane\":" + std::to_string(lane);
         const size_t offset = r.output.text.find(start);
         CHECK(offset != std::string::npos);
-        const std::string row=r.output.text.substr(offset,r.output.text.find('\n',offset)-offset);
+        const size_t end = r.output.text.find('\n', offset);
+        CHECK(end != std::string::npos);
+        const std::string row = r.output.text.substr(offset, end - offset);
         CHECK(row.find("\"token\":\""+std::to_string(job.motion[lane].id.token)+"\"")!=std::string::npos);
         CHECK(row.find("\"token\":\""+std::to_string(job.stop[lane].id.token)+"\"")!=std::string::npos);
     }

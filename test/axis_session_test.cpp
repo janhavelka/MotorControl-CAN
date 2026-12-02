@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 
 namespace M = MotorControlCAN;
 namespace C = MotorControlCAN::CANOPEN;
@@ -160,16 +161,28 @@ struct Wire : OwnerRig::WireBase {
     }
 };
 struct Rig {
-    C::SdoClient services;
-    Wire wire;
-    O::CanBusOwner owner;
-    E::AxisSession a, b;
+    // The synthetic bus retains frame history and two complete native axis contexts.
+    // Own it off the test stack, including when several fixtures share one scenario.
+    struct Bus {
+        Bus() : owner(services, wire.callbacks(), 73), first(owner), second(owner) {}
+        C::SdoClient services;
+        Wire wire;
+        O::CanBusOwner owner;
+        E::AxisSession first, second;
+    };
+    std::unique_ptr<Bus> bus;
+    C::SdoClient& services;
+    Wire& wire;
+    O::CanBusOwner& owner;
+    E::AxisSession& a;
+    E::AxisSession& b;
     E::ProbeApp* app = nullptr;
     FakeDrive drive[2];
     uint64_t now = 0, opDeadline = 0, window = 4000;
     unsigned served = 0;
     bool serviceA = true;
-    Rig() : owner(services, wire.callbacks(), 73), a(owner), b(owner) {
+    Rig() : bus(new Bus), services(bus->services), wire(bus->wire), owner(bus->owner),
+            a(bus->first), b(bus->second) {
         for (unsigned node = 1; node <= FIXTURE_NODES; ++node) {
             const L::ReadTarget t = target(node);
             CHECK(services.configure(uint8_t(node - 1), t.channel, true, true));

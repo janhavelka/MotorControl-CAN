@@ -89,13 +89,13 @@ inline uint64_t serviceCutoff(const SdoTransfer& work, uint64_t nowUs) noexcept 
 /** Immutable first terminal, retained until explicit release by its stationary adapter owner. */
 struct SdoCompletion {
     SdoTransfer transfer; ///< Complete admission copy, including payload, target and local identities.
-    SdoOutcome outcome = SdoOutcome::TRANSPORT_ERROR; ///< Service cause, never application health.
     uint64_t completedUs = 0; ///< Supplied processing time at terminal publication; zero is valid.
     uint64_t admittedUs = 0; ///< Supplied admission processing time; not a wire timestamp.
+    uint64_t firstTxReportUs = 0; ///< First accepted positive controller TX report processing time; valid only with transmissionConfirmed.
     Generation nodeGeneration = 0; ///< Passive node lifecycle epoch at admission, zero if no anchor was configured then.
+    SdoOutcome outcome = SdoOutcome::TRANSPORT_ERROR; ///< Service cause, never application health.
     bool queued = false; ///< A request frame entered retirable local staging; no TX is implied.
     bool transmissionPossible = false; ///< At least one request frame crossed the application boundary.
-    uint64_t firstTxReportUs = 0; ///< First accepted positive controller TX report processing time; valid only with transmissionConfirmed.
     bool transmissionConfirmed = false; ///< Application confirmed a frame TX/ACK; not SDO success.
     bool protocolAcknowledged = false; ///< Matching complete SDO success only.
     bool effectPossible = false; ///< Possible device-changing effect, including a successful unqualified read.

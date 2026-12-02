@@ -49,9 +49,19 @@ owner's wired fixture. D10 and M15 retain those obligations.
 The combined native build and focused regressions passed on Windows GCC. ESP-IDF
 5.5.5 linked the S2 bench and S3 shared image. The S2/S3 compiler stack check
 passed at both optimization levels with no waivers. Doxygen 1.13.2, promptset
-integrity and repository checks passed. The first local Arduino compile linked,
-then its compilation-database step exceeded the 120-second limit during parallel
-builds. Exact-commit CI verifies the final shared image and package consumers.
+integrity and the package contract passed. The Arduino build, compilation database
+and source-parity checks passed on rerun after an initial compilation-database
+timeout during parallel builds.
+
+The repository mutation test exposed missing GPIO files in the required-file
+inventory. The verifier and its independent fixture now cover the new sources,
+headers and native regressions. The backpressure test now waits for both output
+queues to drain and checks a complete job status record for each request. Grouping
+timestamps in `SdoCompletion` keeps the positive TX evidence and brings the host
+motion workspace to 7,600 bytes within its existing 7,680-byte budget.
+Clang AddressSanitizer exposed a host test stack overflow when one recovery
+scenario constructed several simulated buses. The fixture now owns each bus
+on the heap and runs the same recovery and asynchronous-traffic assertions.
 
 The finite velocity recipe starts from released and can supply a nonzero target
 before it reports enabled. It refuses an axis with a fitted brake. Stationary
