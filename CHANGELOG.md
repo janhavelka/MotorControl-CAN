@@ -52,6 +52,8 @@
 
 ### Optional bus package (prompt 65)
 
+- ESP-IDF accepts the portable capacity range. ESP32-S2, ESP32-S3 and Linux ELF builds
+  retain the link-time capacity check when the linker discards unused sections.
 - Added a separately installable, version-matched source package for CANopenNode,
   the CAN owner, the Lichuan axis binding and TWAI. Native CMake consumers select
   components. ESP-IDF and PlatformIO consumers can use the same sources and

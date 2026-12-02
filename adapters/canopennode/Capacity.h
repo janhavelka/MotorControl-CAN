@@ -15,8 +15,8 @@
  *   For eight channels add `-DMOTORCONTROLCAN_SDO_CHANNELS=8`.
  *
  * The defaults reproduce the earlier two-channel layout. Each limit is checked by `static_assert`.
- * CapacityLinkTag checks for mixtures of native object layouts on GCC and Clang when the linker
- * retains its reference.
+ * CapacityLinkTag checks for mixed layouts, including links with section garbage collection on
+ * the supported Xtensa firmware and Linux ELF toolchains.
  *
  * Optional macros, each derived from the channel count when left undefined:
  * - `MOTORCONTROLCAN_OWNER_REQUESTS`: shared ordinary owner request/result slots. Default
@@ -38,7 +38,7 @@
 #ifndef MOTORCONTROLCAN_SDO_CHANNELS
 /** SDO channels on one physical interface, one per drive axis route. Default 2.
  * Sizes `SdoClient::CHANNELS`, and with it the owner's reservations (`SEQUENCES`) and urgent
- * slots (`URGENT_REQUESTS`), the TWAI TX slots (`CHANNELS + 1`) and the `ProbeApp` sessions.
+ * slots (`URGENT_REQUESTS`), the TWAI TX slots (`CHANNELS + 2`) and the `ProbeApp` sessions.
  * Range 1 and up, with channels + `MOTORCONTROLCAN_OWNER_REQUESTS` at most 255.
  */
 #define MOTORCONTROLCAN_SDO_CHANNELS 2
@@ -96,8 +96,8 @@ static_assert(int(AdapterCapacity::DISCOVERY_TARGETS) * 9 <= 255,
  * of the values it saw, so linking a unit built with other values fails with an undefined
  * reference that names that unit's set, instead of running with two layouts of the same object.
  * This guards native builds that combine separately compiled static libraries. A linker that
- * discards unreferenced sections (`--gc-sections`, as ESP-IDF links) may drop the reference
- * unchecked. ESP-IDF's bus component exports its capacity definitions to dependent components.
+ * discards unreferenced sections needs a retained reference. The supported Xtensa firmware and
+ * Linux ELF builds retain it. Other toolchains may require consistent build flags alone.
  * @tparam Channels SDO channels. @tparam Requests Ordinary owner slots.
  * @tparam Producers Owner producers. @tparam PdoRoutes PDO routes.
  * @tparam DiscoveryTargets Targets of one discovery scan.
@@ -118,11 +118,25 @@ extern template struct CapacityLinkTag<
     unsigned(AdapterCapacity::DISCOVERY_TARGETS)>;
 /// @cond INTERNAL
 namespace {
-// Emitted in every unit, though nothing reads it, so the reference reaches the linker.
+#if defined(__XTENSA__) && defined(__ELF__) && defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 14
+// The supported Xtensa GCC ignores the retain attribute. Its ELF assembler supports the same
+// retain flag (R). Emit one read-only pointer per distinct capacity tag (G/comdat). Nothing
+// calls this emitter. The link can discard its code while still checking the pointer.
+__attribute__((used)) void emitCapacityReference() {
+    asm volatile(".pushsection .rodata.mccan_capacity,\"aGR\",@progbits,mccan_%c0,comdat\n"
+                 ".balign 4\n.word %c0\n.popsection" : : "i" (&ConfiguredCapacityTag::check));
+}
+#else
+#if defined(__linux__) && defined(__ELF__) && defined(__has_attribute)
+#if __has_attribute(retain)
+__attribute__((retain))
+#endif
+#endif
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((used))
 #endif
 void (*const capacityLinkReference)() = &ConfiguredCapacityTag::check;
+#endif
 } // namespace
 /// @endcond
 } // namespace CANOPEN

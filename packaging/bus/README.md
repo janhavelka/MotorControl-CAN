@@ -70,5 +70,10 @@ dependency. Rebuild the bus and all consumers together when changing capacity,
 version, SDK or toolchain. The development API has no cross-version binary ABI
 guarantee.
 
+Channels and ordinary requests each need at least one slot and share a maximum of
+255. ESP-IDF accepts either count up to 254 when the other is one and the remaining
+capacities fit. The supported S2, S3 and Linux ELF linkers reject a mixed layout even
+when removing unused sections.
+
 The project license is in LICENSE. NOTICE identifies the selected CANopenNode
 code and its Apache-2.0 license. UPSTREAM.json lists the original file hashes.

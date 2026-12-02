@@ -1,12 +1,10 @@
-# Capacity set of the adapters and examples (Capacity.h) for one ESP-IDF application. Each
-# application's Kconfig.projbuild sources this file with rsource, and its component that compiles the
-# adapter and example sources applies the values with motorcontrolcan_capacity_definitions
-# (capacity.cmake). Zero selects the value Capacity.h derives from the channel count.
+# The bus component exports these settings to its consumers. Capacity.h checks
+# the combined layout and derives the optional zero-valued settings.
 menu "MotorControl-CAN adapter capacity"
 config MOTORCONTROLCAN_SDO_CHANNELS
     int "SDO channels (drive axis routes) on the CAN interface"
     default 2
-    range 1 125
+    range 1 254
     help
         One channel per axis route. Sizes the SDO store, the owner's reservations and urgent
         slots, the TWAI TX slots and the application's sessions. A storage count only: the TWAI
@@ -15,7 +13,7 @@ config MOTORCONTROLCAN_SDO_CHANNELS
 config MOTORCONTROLCAN_OWNER_REQUESTS
     int "Ordinary owner request slots (0: channels + 4, at least 6)"
     default 0
-    range 0 250
+    range 0 254
     help
         Shared queued, active and unread ordinary requests. Channels plus requests must not
         exceed 255; Capacity.h refuses other values at compile time.

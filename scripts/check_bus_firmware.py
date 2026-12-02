@@ -73,6 +73,36 @@ def check_wrong_core(runner, project, core, command, env, diagnostic):
                expected_error=diagnostic.format(required=matching_version, found=metadata["version"]))
 
 
+def check_idf_capacity_range(runner, bus, python, env):
+    """Resolve the largest valid channel and request counts using the packed menu."""
+    for channels, requests in ((254, 1), (1, 254)):
+        name = f"capacity_{channels}_{requests}"
+        defaults = runner.directory / (name + ".defaults")
+        resolved = runner.directory / (name + ".config")
+        defaults.write_text(f"CONFIG_MOTORCONTROLCAN_SDO_CHANNELS={channels}\n"
+                            f"CONFIG_MOTORCONTROLCAN_OWNER_REQUESTS={requests}\n"
+                            "CONFIG_MOTORCONTROLCAN_OWNER_PRODUCERS=1\n", encoding="utf-8")
+        runner.run(name, [python, "-m", "kconfgen", "--kconfig", bus / "Kconfig", "--defaults", defaults,
+                          "--output", "config", resolved], env=env)
+        check_sdkconfig(resolved, sdkconfig_values(defaults))
+
+
+def check_wrong_layout(runner, project, bus, command, env):
+    """Rebuild one linked package source with a different layout and require the linker to refuse it."""
+    unit = bus / "owner/LichuanAxisSession.cpp"
+    original = unit.read_bytes()
+    try:
+        unit.write_bytes(b"#undef MOTORCONTROLCAN_OWNER_REQUESTS\n#define MOTORCONTROLCAN_OWNER_REQUESTS 10\n"
+                         + original)
+        output = runner.run("reject_wrong_layout", command, cwd=project, env=env, timeout=180,
+                            expected_error="undefined reference")
+        if not any("undefined reference" in line and "CapacityLinkTag<3u, 10u," in line
+                   for line in output.splitlines()):
+            raise VerificationFailure("The linker did not report the incompatible capacity set")
+    finally:
+        unit.write_bytes(original)
+
+
 def verify_inputs(database, project, core, bus, build, env):
     expected = [project / "src/consumer.cpp", *(core / "src").rglob("*.cpp")]
     adapters = [p for part in ("canopennode", "owner", "twai") for p in (bus / part).glob("*.cpp")]
@@ -127,6 +157,7 @@ def main():
             core, bus = install(runner, project, args.target)
             if args.target == "idf":
                 command, env = sdk_environment(args, runner, manifests=("twai_sources.json",))
+                check_idf_capacity_range(runner, bus, command[0], env)
                 build = project / "build"
                 idf_build(runner, command, env, "idf", project, build)
                 check_description(build, "esp32s3")
@@ -138,10 +169,13 @@ def main():
                 build = project / ".pio/build"
             runner.summary["compile_entries"] = verify_inputs(database, project, core, bus, build, env)
             if args.target == "idf":
+                check_wrong_layout(runner, project, bus, [*command, "-C", project, "-B", build, "build"], env)
                 check_wrong_core(runner, project, core, [*command, "-C", project, "-B", build, "reconfigure"],
                                  env, "MotorControlCANBus requires MotorControl-CAN {required}, found {found}")
             else:
-                check_wrong_core(runner, project, core, [args.pio, "run", "-e", "packed"], env,
+                command = [args.pio, "run", "-e", "packed"]
+                check_wrong_layout(runner, project, bus, command, env)
+                check_wrong_core(runner, project, core, command, env,
                                  "static assertion failed: MotorControl-CAN-Bus requires the matching "
                                  "MotorControl-CAN core version")
         runner.summary["status"] = "passed"

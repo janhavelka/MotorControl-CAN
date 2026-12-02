@@ -88,3 +88,34 @@ checks. The packed S3 builds checked 105 Arduino and 526 ESP-IDF compiler
 entries. Both firmware gates rejected the intentionally mismatched core. The
 strict Doxygen gate extracted all 53 project headers. Compiler stack checks
 covered S2 and S3 at both optimization settings.
+
+## December 2 package audit
+
+The ESP-IDF 5.5.5 configuration parser replaced a request for 126 channels
+and one ordinary request slot with two channels. For one channel and 254
+ordinary slots it restored the derived slot count. Both layouts compile
+against the public header. The packaged menu now permits either dimension
+up to 254. The public header checks their combined limit of 255. The isolated
+IDF gate resolves both extreme configurations with the real configuration
+generator. The capacity and firmware guides now count both NMT and SYNC in
+the TWAI queue, bringing its default to four slots.
+
+Section garbage collection previously allowed a translation unit with nine
+ordinary slots to link against an adapter built with six. The supported Linux
+and Xtensa ELF builds now retain the reference to the configured capacity tag.
+Xtensa retains one four-byte read-only pointer for a matching program. The
+S2 and S3 compilers each linked matching application and adapter objects and
+rejected the same build with one mismatching application object. The isolated
+firmware gate changes the capacity of one package source and checks the exact
+missing tag at link time.
+
+The local packed S3 consumers passed with 108 Arduino compiler entries and
+529 ESP-IDF entries. Both linked the matching application and rejected the
+incompatible layout and core version. Each linked map contains one four-byte
+capacity reference. Neither ELF retains the assembly emitter. PlatformIO's
+packed bus tarball and the source ZIP contained the same 54 files.
+
+| Checkout and state | Packaging seam inspected |
+| --- | --- |
+| MotorControl-RS `97d61147d25eca77f46147b88e605539ceb59b5a`, clean `main` | `library.json` excludes repository-only material through its export allowlist. `CMakeLists.txt` registers the ESP-IDF component and installs its native CMake targets. Both conventions still apply. |
+| FieldCore-node `b5ab02a9a0246bd258a9c61031bf96f216e3163e`, clean `rodtester` | `platformio.profiles.generated.ini` pins ADS1115 in `lib_deps`. `Ads1115Module::bind` in `src/devices/i2c/Ads1115Module.cpp` supplies the application transport. The CAN package retains this consumer boundary. |

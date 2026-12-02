@@ -80,7 +80,7 @@ compile-time defaults reproduce the two-channel layout byte for byte:
 
 | Macro | Default | Checked range | Sizes |
 | --- | --- | --- | --- |
-| `MOTORCONTROLCAN_SDO_CHANNELS` | 2 | at least 1; channels + requests at most 255 | `SdoClient::CHANNELS`, and with it `SEQUENCES`, `URGENT_REQUESTS`, `TwaiAdapter::TX_CAPACITY` (N + 1) and the `ProbeApp` sessions |
+| `MOTORCONTROLCAN_SDO_CHANNELS` | 2 | at least 1; channels + requests at most 255 | `SdoClient::CHANNELS`, and with it `SEQUENCES`, `URGENT_REQUESTS`, `TwaiAdapter::TX_CAPACITY` (N + 2) and the `ProbeApp` sessions |
 | `MOTORCONTROLCAN_OWNER_REQUESTS` | max(6, channels + 4) | at least 1 | `CanBusOwner::REQUESTS` |
 | `MOTORCONTROLCAN_OWNER_PRODUCERS` | max(4, channels + 2) | 1..255 | `CanBusOwner::PRODUCERS` |
 | `MOTORCONTROLCAN_PDO_ROUTES` | 8 | 1..255 | `SdoClient::PDO_ROUTES`, independent of the channel count |
@@ -106,11 +106,9 @@ Every unit that includes the header references the link tag
 `CapacityLinkTag<channels, requests, producers, PDO routes, discovery targets>`, and
 `SdoClient.cpp` defines only its own set. A unit compiled with other values therefore fails
 to link with an undefined reference that names its own set, instead of running with two
-layouts of one object. This guards
-native builds of separate static libraries on GCC and Clang. A linker that drops
-unreferenced sections (`--gc-sections`, as ESP-IDF links) may drop the check. ESP-IDF
-propagates the bus component's selected values to its consumers. MSVC is not a supported
-compiler here and has no equivalent check.
+layouts of one object. The supported S2, S3 and Linux ELF builds retain the reference
+with section garbage collection enabled. Each Xtensa firmware image retains one read-only
+pointer per capacity set. On other toolchains, use consistent build flags across all units.
 
 The application still owns placement: every sized object is caller-owned, so a larger set
 can live in static internal RAM or in a block reserved at startup. A capacity is a storage

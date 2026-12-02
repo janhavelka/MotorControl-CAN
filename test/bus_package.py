@@ -151,7 +151,9 @@ def check_bus(run, base, work, core, version, strict, check_links):
         run(cmake, "--build", str(directory))
         run(str(directory / ("bus_consumer.exe" if os.name == "nt" else "bus_consumer")))
 
-    bad = configure("inconsistent capacity", "Twai", "-DMISMATCH=ON")
+    gc_flags = (["-DCMAKE_CXX_FLAGS=" + strict + " -ffunction-sections -fdata-sections",
+                 "-DCMAKE_EXE_LINKER_FLAGS=-Wl,--gc-sections"] if sys.platform.startswith("linux") else [])
+    bad = configure("inconsistent capacity", "Twai", "-DMISMATCH=ON", *gc_flags)
     failure = run(cmake, "--build", str(bad), success=False)
     require("CapacityLinkTag" in failure and any(reason in failure.lower() for reason in
             ("undefined reference", "undefined symbol", "unresolved external")), failure)
