@@ -478,7 +478,9 @@ void wordSevenGuardUsesOnlyTheFailedPrefix() {
         r.drive.switchedOnReport = true;
         r.drive.wordSevenSpeed = trial == 1 || trial == 2 ? 171 : 0;
         L::VelocityOptions o = options();
-        o.wordSevenRelease.enabled = trial == 2;
+        // A declared experiment can select a word only when no measured release row applies.
+        o.wordSevenRelease.enabled = trial == 0 || trial == 2;
+        o.wordSevenRelease.word = trial == 0 ? 6 : 0;
         r.ready();
         CHECK(r.start(switchedOnEvidence(), request(), o));
         if (!r.drive.wordSevenSpeed) {

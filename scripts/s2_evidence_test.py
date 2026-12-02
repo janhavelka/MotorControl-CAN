@@ -736,7 +736,7 @@ class WordSevenEvidence(unittest.TestCase):
     @staticmethod
     def capture(*, possible=False, release_op=43, release_word=0, extra=False, speed=0,
                 experiment=False, supplemental_failure=False, acknowledged_seven=True, refused=False,
-                host_flags=None, lost_release=False, lost_uncertainty=False):
+                host_flags=None, lost_release=False, lost_uncertainty=False, word_seven_status=0x8033):
         terminals, traffic = [], []
         seq = {}
         def transfer(op, index, width, value, download=False, failed=False, sent=True):
@@ -760,8 +760,10 @@ class WordSevenEvidence(unittest.TestCase):
         transfer(41, 0x6040, 2, 6, download=True)
         cycle(41, 0x8031, 0x11)
         transfer(41, 0x6040, 2, 7 if acknowledged_seven else 6, download=True)
-        cycle(41, 0x8033, 1, speed)
-        if not speed:
+        cycle(41, word_seven_status, 1, speed)
+        switched_on = (word_seven_status & 7) == 3
+        attempted = switched_on and not speed
+        if attempted:
             transfer(41, 0x6040, 2, 15, download=True, failed=True, sent=possible)
         transfer(42, 0x1001, 1, 0)
         transfer(42, 0x603f, 2, 0, failed=supplemental_failure)
@@ -777,9 +779,9 @@ class WordSevenEvidence(unittest.TestCase):
             "TRIAL_VELOCITY own=1 state=3 phase=3 outcome=5 first=5 int=1 setup=1 exec=%d completion=0 "
             "stop=0 sexec=0 uncertain=1 effects=1 needs=1 fenced=1 running=0 cycles=2 polls=0 "
             "op=41 sop=0 rpm=60 code=1 detail=1" % (3 if possible else 0),
-            "TRIAL_VELOCITY_TIME started=1 due=300000 deadline=600000 stopAt=0 serviced=17100 smask=7 cmask=%d" % (3 if speed else 7),
+            "TRIAL_VELOCITY_TIME started=1 due=300000 deadline=600000 stopAt=0 serviced=17100 smask=7 cmask=%d" % (7 if attempted else 3),
             "TRIAL_GUARD state=4 enableOp=41 releaseOp=43 code=0 detail=0 releaseOutcome=1 "
-            "releaseExec=1 uncertain=0 experiments=%d switchedOn=1" % (2 if experiment else 0),
+            "releaseExec=1 uncertain=0 experiments=%d switchedOn=%d" % (2 if experiment else 0, switched_on),
         ]
         if lost_release:
             summaries[-1] = ("TRIAL_GUARD state=4 enableOp=41 releaseOp=43 code=1 detail=2 releaseOutcome=12 "
@@ -824,6 +826,12 @@ class WordSevenEvidence(unittest.TestCase):
         self.assertIn("request_byte_mismatch", codes(self.capture(speed=171, experiment=True, host_flags=0)))
         refused = self.capture(speed=171, refused=True)
         self.assertEqual(refused.verdict, "failed-evidence", refused.errors)
+
+    def test_matched_release_word_precedes_experiment(self):
+        options = dict(word_seven_status=0x8010, experiment=True, host_flags=2)
+        report = self.capture(release_word=0x0080, **options)
+        self.assertEqual(report.verdict, "failed-evidence", report.errors)
+        self.assertIn("guard_evidence", codes(self.capture(release_word=0, **options)))
 
 
 class TrialHistory(unittest.TestCase):

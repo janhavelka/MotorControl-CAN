@@ -2054,9 +2054,16 @@ void AxisSession::serviceWordSevenGuard(uint64_t now) noexcept {
         guard_.status = refuseSlot(!guardVelocity_, false, now, next);
         if (!guard_.status)
             return;
-        guard_.status = L::prepareRelease(clear_, reservation_, cycle, guardIdentity_, nullptr,
-                                         options.wordSevenRelease, next, now, deadline, options,
-                                         needErrors ? &errors : nullptr, &terminal);
+        const auto prepare = [&](const L::ReleaseExperiment& experiment) {
+            return L::prepareRelease(clear_, reservation_, cycle, guardIdentity_, nullptr, experiment,
+                                     next, now, deadline, options, needErrors ? &errors : nullptr, &terminal);
+        };
+        // A matched row determines the guard's word. An explicit experiment is a fallback
+        // for an unmeasured report. Both checks use the same observations and perform no I/O.
+        guard_.status = prepare(L::ReleaseExperiment());
+        if (!guard_.status && options.wordSevenRelease.enabled &&
+            guard_.status.detail == static_cast<int32_t>(M::ActionError::STATE))
+            guard_.status = prepare(options.wordSevenRelease);
         if (!guard_.status)
             return;
         guard_.releaseOperation = next;

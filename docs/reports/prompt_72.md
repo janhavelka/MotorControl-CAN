@@ -49,3 +49,26 @@ passed, and the strict Xtensa stack check found zero breaches for ESP32-S2 and E
 | Fault-state mode 1 enable and experimental release within 100 ms of seven | Deferred: owner away. Requires a witnessed power cycle and observation of pull and FF05. Protocol 17 exposes both experiment options and retains the individual transfer timestamps. No new release row is qualified. |
 | 3000 rpm, 500 ms ramp, subdivision 51200 | Node 1 previously completed cleanly. Node 2 has no repeated discriminator result. [November 16 campaign](2026-11-16_hil_campaign.md) |
 | Short two-node regression on this implementation | The checked host exposed COM3, COM4, COM10 and COM13 as Bluetooth ports. The recorded ESP-Prog2 was absent. No physical execution or flash was performed. |
+
+## Independent audit, 2 December 2026
+
+The owner fixture reproduced a cancelled word fifteen followed by experimental `0006` on
+the measured open-loop switched-on row. The follow-up now asks the ordinary release table
+first and uses the experiment only on a refused report. The fixture confirms exactly one
+`0000` release. The offline S2 verifier also allowed the bench's experimental zero to
+replace a measured word. A synthetic capture now checks that it accepts the measured
+`0080` on its row and rejects a substituted zero. The measured rows and their firmware
+scope are unchanged. Trial 5991's fresh `8033/0001` predecessor and `8050/0011` release
+were rechecked against the [original bench log](../bench/20261113-ladder/night.log).
+
+MotorControl-RS `97d61147`, clean, retains operation-local route, step and TX evidence
+in `src/profiles/ess_rs/Actions.cpp::advanceAction`. Its `Velocity.cpp::prepareVelocity`
+and `Position.cpp::prepareMoveAbsolute` validate the requested command before admission.
+FieldCore-node `b5ab02a9`, clean, retains the separate application result through
+`src/devices/rs485_motor/Rs485MotorModule.cpp::takeMotorResult`. These boundaries apply
+to the CAN release and advisory. The pulse margin and release words remain CL86-C policy
+and specimen evidence. The review reopened EN86/ZH86 pp11–13 and 16–19 and the original EDS.
+
+The native enable, release, velocity, velocity owner, probe motion actions, bench console
+and bench route tests passed. The S2 evidence suite passed 160 tests and the runner
+passed 76. The power-cycle experiment remains deferred to the owner's return.

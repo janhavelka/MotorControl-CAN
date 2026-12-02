@@ -123,7 +123,7 @@ struct ActionOptions {
      * on. Its product fields admit like that reference's; firmwareUnqualified still compares with
      * measuredIdentity(). Absent by default; other actions ignore it. */
     IdentityReference identityReference;
-    ReleaseExperiment wordSevenRelease; ///< Optional release experiment for this enable alone.
+    ReleaseExperiment wordSevenRelease; ///< Fallback for an unmeasured word-seven report. A measured row always uses its recorded word.
 };
 /** Concrete action's active phase. */
 enum class ActionPhase : uint8_t {

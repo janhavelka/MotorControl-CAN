@@ -473,7 +473,9 @@ released; `606C` is recorded with it (`ReleaseRecord::settledVelocity`) and a no
 as in trial 5991. Each cycle must keep the admission's mode, `2100` alarm clear and running set only
 where the admission read it; anything else ends `OBSERVATION_SCOPE`. A release never claims standstill,
 holding torque or a reference. A refused or unacknowledged word is not repeated; a lost reply stays
-`UNKNOWN` and uncertain, and a new attempt is a new operation from a new fresh read. The acknowledged word
+`UNKNOWN` and uncertain, and a new attempt is a new operation from a new fresh read. For a word-seven
+follow-up the session always uses the matching row's word. Its experiment option applies only when
+the fresh report falls outside those rows. The acknowledged word
 becomes the session's latest controlword, which no stop follows.
 
 The experiment option (`ReleaseExperiment`, off by default) admits `0x0000` or `0x0006` only: never

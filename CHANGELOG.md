@@ -36,6 +36,8 @@
 - Failed enables retain independent release evidence when word seven was acknowledged and fifteen
   stayed unsent. Applications receive a typed advisory for unexpected speed at seven or an associated
   over-limit FF05. The example holds that axis until acknowledgement or a later boot-up.
+- The word-seven follow-up and its bench replay now preserve the measured release word even when an
+  experiment was requested. The experimental word applies only to an eligible unmeasured report.
 - Bench route protocol 17 adds explicit attended flags for over-limit probes and a word-zero release
   experiment. Existing position and velocity routes collect the DRIVER group before motion.
 

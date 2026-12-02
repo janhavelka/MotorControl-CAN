@@ -1461,7 +1461,7 @@ def _guard_after_failure(report, records, route, results, windows):
             expected = 0
         elif mode == 3 and low == 0:
             expected = 0x80
-    if guard["experiments"] & 2:  # Bench experiment option specifies precisely 0000.
+    if expected is None and guard["experiments"] & 2:  # The bench fallback specifies precisely 0000.
         expected = 0
     if expected is None:
         return invalid("no measured or requested experimental release word")
