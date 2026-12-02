@@ -9,12 +9,14 @@ and job runner on the host, Arduino and ESP-IDF. All slots and queues have fixed
 
 | Source inspected | Decision |
 | --- | --- |
-| MotorControl-RS, clean `7976d867`, `examples/common/RtuBusOwner.cpp` (`service`), `examples/probe_cli/OwnerWatchdog.h` (`begin`, `completed`) | One service owner and feed after its pass. The native application supplies time. CAN uses event wake in place of the RS example's tick delay in `examples/probe_idf/main/IdfPlatform.cpp`. |
+| MotorControl-RS, clean `7976d867`, `examples/common/RtuBusOwner.cpp` (`BusOwner::service`), `examples/probe_cli/OwnerWatchdog.h` (`begin`, `completed`) | One service owner and feed after its pass. The native application supplies time. CAN uses event wake in place of the RS example's tick delay in `examples/probe_idf/main/IdfPlatform.cpp`. |
 | FieldCore-node, clean `b5ab02a9`, `src/rs485/Rs485RuntimeIngress.h` (`IngressState::reserveMotor`), `src/rs485/Rs485Diagnostics.cpp` | Reserve a terminal before enqueue, compare exact identities and retain results through pressure. CAN needs independent lanes per axis and continues receiving asynchronous traffic while an SDO is active. The ESP port uses static internal RAM. |
 | FieldCore-node, `src/system/WatchdogRuntime.cpp` (`hardwareBegin`, `hardwareFeed`) | Check TWDT state, configure or reconfigure, subscribe, and feed the CAN task itself. FieldCore subscribes its main loop. CAN initialization failures await explicit recovery. |
 
-During integration the local RS checkout advanced to `207231d1` with unrelated console work.
-The three inspected owner, watchdog and idle seams had no changes relative to the initial audit.
+During integration the local RS checkout advanced through `207231d1` to `6eeadcca`, with
+unrelated working-tree changes. The owner, watchdog and idle implementations above matched the
+initial audit, including local edits in the comparison. The RS loop throttles its watchdog feed
+to 100 ms. The dedicated CAN task feeds after each completed pass.
 FieldCore-node remained at `b5ab02a9` on its clean `rodtester` branch.
 
 This change adds application sequencing, ownership and measurement. Existing CL86-C operations
@@ -103,6 +105,25 @@ independently allows all three pieces to use separate existing regions. Every pl
 still owns its records for its whole lifetime. A failed reservation returns all its blocks
 before publishing an attachment.
 
+The corrected S2 image `e6b81b10` passed two independent armings and the two-axis demo.
+Node 1 moved from −1440 to −1454 before its scheduled HALT. Node 2 moved from 1859 to 2209
+before the job stopped it. Both original moves retained cancelled, uncertain results. Both
+urgent stops retained checked standstill. The runner waited with the original reason and
+issued no replay. The final read-only verification confirmed both releases, unchanged positions
+and all five original settings. Node 2's latched running bit after a moving QUICK_STOP tripped
+the first host check. Subsequent position and velocity reads confirmed the native stop's
+two-sample evidence without another command. The worker sustained 303 passes/s across the
+stop interval. Its peak gap was 9557 µs and minimum free stack was 6716 of 16384 bytes.
+[Fixture records, image hashes and retained identities](../bench/20261202-p68-runtime/README.md)
+
+The mixed-producer test on the real native profile reproduced a job issuing QUICK_STOP on
+another producer's move after the job's own request was refused. An abort now withdraws
+undispatched job requests by exact identity, retains their cancellation results and stops
+only lanes on which job motion began or may have begun. A previous job move on the same
+lane still counts. A separate fake-CAN test delivers a nonzero EMCY during a job dwell
+without another download. The shared Arduino/ESP-IDF worker observes the bound node's fault
+and aborts the job on the same pass.
+
 ## Independent audit
 
 The native worker reproduced an input wait that failed before its first frame. Its state
@@ -131,3 +152,14 @@ For this audit MotorControl-RS was clean at `42730d58`. Its
 request waits. FieldCore-node at `890adee6` had local changes outside the RS485 ingress.
 Its `IngressState::reserveMotor` reserves a result before the command is handed to its
 worker. CAN retains independent stop capacity on each axis.
+
+The final integrated firmware at `868a5c47` passed the 44-upload two-node S2 regression
+after a matching flash/ping and explicitly requested controller start. Both drives retained
+their released positions, zero velocity and original settings. Two read-only coordinate
+witnesses placed both complete axis attachments on the integrated S2 firmware. After its
+second successful attachment the board had 5900 bytes free, largest block 2816 bytes.
+Strict Doxygen passed.
+Stack checks using the S2 and S3 ESP-IDF compiler commands passed at both optimization
+levels, with a maximum known chain of 7232 bytes against the 8192-byte limit and no waivers.
+The ten offline bench CLI tests exceeded CTest's 30-second limit during concurrent builds.
+They passed directly, then passed under the same CTest limit in 24.25 s.
