@@ -23,6 +23,7 @@ static const char* scenario = "";
         }                                                                                          \
     } while (false)
 #include "support/MoveRig.h"
+#include "support/MotionPdoRig.h"
 namespace {
 using namespace MoveRig;
 
@@ -87,6 +88,32 @@ void golden() {
     CHECK(r.a.moveObservation().state == M::ReadState::SUCCEEDED && !r.a.moveFenced());
     CHECK(r.a.moveObservation().startedUs == c.observationStartedUs);
     CHECK(r.a.close());
+}
+
+void sdoCompletionAfterAdmissionRouteWithdrawal() {
+    scenario = "move completion falls back to SDO after the trigger";
+    Rig r;
+    r.ready();
+    MotionPdoRig::install(r.services, r.current(), r.now, 1);
+    auto idle = frame(0x181, 7);
+    idle.data[4] = uint8_t(IDLE_STATUS);
+    idle.data[5] = uint8_t(IDLE_STATUS >> 8);
+    idle.data[6] = 1;
+    r.later(idle);
+    r.step();
+    const auto& sample = r.a.decisionState(r.state, L::DECISION_STOP | L::DECISION_INPUTS, r.now, 0);
+    const auto opts = r.one.limits.attach(options(), sample);
+    CHECK(r.request(evidence(), moveRequest(), profile(), nullptr, axisConfig(), LEAD, opts));
+    const auto& move = moveOf(r);
+    CHECK(move.admission.source == L::ReadSource::TPDO_DECISION);
+    for (unsigned i = 0; i < 100 && !move.triggerPresent; ++i)
+        r.step();
+    CHECK(move.triggerPresent && move.trigger.protocolAcknowledged);
+    CHECK(r.services.invalidatePdo(0, false, r.now));
+    r.finishMove();
+    CHECK(move.completed.present && move.completed.source == L::ReadSource::SDO);
+    CHECK(move.state == M::ActionState::SUCCEEDED && move.rearm == M::ActionExecution::ACKNOWLEDGED);
+    CHECK(wordsFrom(r, r.startFrame, 0x001f) == 1 && wordsFrom(r, r.startFrame, 0x000f) == 1);
 }
 
 // 2. The chain with the real gated enable: its acknowledged 000F is the move's predecessor.
@@ -1676,6 +1703,7 @@ void pulseCeiling() {
     CHECK(r.request(evidence(), moveRequest(TARGET, 2929)));
 }
 void runAll() {
+    sdoCompletionAfterAdmissionRouteWithdrawal();
     pulseCeiling();
     golden();
     trial706();

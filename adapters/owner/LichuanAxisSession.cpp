@@ -708,12 +708,21 @@ bool AxisSession::decisionCurrent(const L::ReadContext& report, uint64_t now) co
     return L::decisionRoutesCurrent(report, target_, records, count, now);
 }
 
-bool AxisSession::decisionReusable(const L::ReadContext& report, uint64_t now) const noexcept {
-    if (report.source != L::ReadSource::TPDO_DECISION)
-        return true;
+M::Status AxisSession::checkPdoAge(L::ReadSource source, uint64_t earliest, uint64_t now,
+                                   int32_t error) const noexcept {
+    if (source != L::ReadSource::TPDO_DECISION)
+        return M::Ok();
     M::TimingPolicy timing;
-    return owner_.timing(target_.channel.binding, timing) && report.startedUs <= now &&
-           !M::ageGuardExceeded(report.startedUs, now, timing.pdoAgeUs) && decisionCurrent(report, now);
+    if (!owner_.timing(target_.channel.binding, timing) || earliest > now)
+        return M::Status(M::Err::INVALID_CONFIG, error, "TPDO timing unavailable");
+    if (M::ageGuardExceeded(earliest, now, timing.pdoAgeUs))
+        return M::Status(M::Err::INVALID_CONFIG, error, "pdoAgeUs exceeded by decision evidence");
+    return M::Ok();
+}
+M::Status AxisSession::decisionReusable(const L::ReadContext& report, uint64_t now, int32_t error) const noexcept {
+    if (!decisionCurrent(report, now))
+        return M::Status(M::Err::INVALID_CONFIG, error, "TPDO decision route was withdrawn");
+    return checkPdoAge(report.source, report.startedUs, now, error);
 }
 
 const L::ReadContext& AxisSession::decisionState(const L::ReadContext& fallback, uint8_t fields,
@@ -967,9 +976,9 @@ M::Status AxisSession::requestVelocityChange(const M::VelocityRequest& request,
         velocityWithdrawn_ != M::VelocityInterruption::NONE || faultBlocked_ || clearBlocked_)
         return M::Status(M::Err::INVALID_CONFIG, static_cast<int32_t>(M::VelocityError::STATE),
                          "rate change requires a clean running boundary without a stop");
-    if (!decisionReusable(moveReads_[moveComplete_], now))
-        return M::Status(M::Err::INVALID_CONFIG, static_cast<int32_t>(M::VelocityError::STATE),
-                         "velocity change needs a current qualified observation");
+    const M::Status decision = decisionReusable(moveReads_[moveComplete_], now, static_cast<int32_t>(M::VelocityError::STATE));
+    if (!decision)
+        return decision;
     const M::Status status = L::prepareVelocityChange(motion_.velocity, reservation_, target_,
                                                       *velocityAxis_, request, evidence, now);
     if (status)
@@ -986,8 +995,9 @@ M::Status AxisSession::requestMoveReplacement(const L::MoveReplacementRequest& r
         faultBlocked_ || clearBlocked_ || activeMove().phase != L::MovePhase::WAITING)
         return M::Status(M::Err::INVALID_CONFIG, error,
                          "replacement requires an unused slot and a clean moving boundary");
-    if (!decisionReusable(moveReads_[moveComplete_], now))
-        return M::Status(M::Err::INVALID_CONFIG, error, "replacement needs a current qualified observation");
+    const M::Status decision = decisionReusable(moveReads_[moveComplete_], now, error);
+    if (!decision)
+        return decision;
     L::StoredPositionQualification stored;
     M::Status status = L::prepareStoredPositionQualification(stored, move_, now);
     if (!status)
@@ -1434,8 +1444,10 @@ void AxisSession::serviceHome(uint64_t now) noexcept {
         return;
     }
     if (work.prepareTrigger) {
-        const M::Status prepared = L::beginHomeTrigger(motion_.home, homeReservation_, homeTarget_,
-                                                       *homeAxis_, *homeReference_, now);
+        const auto& sample = motion_.home.admission;
+        M::Status prepared = checkPdoAge(sample.source, sample.earliestUs, now, static_cast<int32_t>(M::HomeError::TIME));
+        if (prepared)
+            prepared = L::beginHomeTrigger(motion_.home, homeReservation_, homeTarget_, *homeAxis_, *homeReference_, now);
         if (!prepared) {
             homeRefusal_ = prepared;
             endHome(M::HomeInterruption::INVALIDATED, now);
@@ -1840,9 +1852,14 @@ bool AxisSession::preflight(SequenceId sequence, const C::SdoTransfer& transfer,
     if (stopAdmissionPdo_ && urgent_.owner && sameDownload(urgentWork_, transfer) &&
         !decisionCurrent(pdoRead_, at))
         return false;
-    if ((moveActive() || homeActive() || velocityActive()) && !urgent_.owner &&
-        ((admissionPdo_ && !decisionCurrent(pdoRead_, at)) || !decisionCurrent(moveReads_[moveComplete_], at)))
-        return false;
+    if ((moveActive() || homeActive() || velocityActive()) && !urgent_.owner) {
+        // A completed observation supplies the next decision, even if it came by SDO after
+        // the TPDO used at admission was withdrawn. Before that, the admission still governs.
+        const auto& latest = moveReads_[moveComplete_];
+        const auto& report = latest.state != M::ReadState::SUCCEEDED && admissionPdo_ ? pdoRead_ : latest;
+        if (!decisionCurrent(report, at))
+            return false;
+    }
     if (driveFault && holdForFault(transfer, at))
         return false;
     // A withdrawn action's word must not leave after its withdrawal, though it waited in the owner.
@@ -1858,8 +1875,10 @@ bool AxisSession::preflight(SequenceId sequence, const C::SdoTransfer& transfer,
     if (homeActive() && transfer.operation == motion_.home.operation) {
         if (homeWithdrawn_ != M::HomeInterruption::NONE)
             return false;
-        const M::Status checked =
-            L::validateHomeAdmission(motion_.home, homeReservation_, homeTarget_, *homeAxis_, at);
+        const auto& sample = motion_.home.admission;
+        M::Status checked = checkPdoAge(sample.source, sample.earliestUs, at, static_cast<int32_t>(M::HomeError::TIME));
+        if (checked)
+            checked = L::validateHomeAdmission(motion_.home, homeReservation_, homeTarget_, *homeAxis_, at);
         if (checked)
             return true;
         homeRefusal_ = checked;
@@ -1868,8 +1887,10 @@ bool AxisSession::preflight(SequenceId sequence, const C::SdoTransfer& transfer,
     if (velocityActive() && transfer.operation == motion_.velocity.operation) {
         if (velocityWithdrawn_ != M::VelocityInterruption::NONE)
             return false;
-        const M::Status checked = L::validateVelocityAdmission(
-            motion_.velocity, reservation_, reservation_.target, *velocityAxis_, at);
+        const auto& sample = motion_.velocity.latest;
+        M::Status checked = checkPdoAge(sample.source, sample.earliestUs, at, static_cast<int32_t>(M::VelocityError::TIME));
+        if (checked)
+            checked = L::validateVelocityAdmission(motion_.velocity, reservation_, reservation_.target, *velocityAxis_, at);
         if (checked.isOk())
             return true;
         velocityRefusal_ = checked;
@@ -1879,12 +1900,11 @@ bool AxisSession::preflight(SequenceId sequence, const C::SdoTransfer& transfer,
         return true;
     if (moveWithdrawn_ != M::MoveInterruption::NONE)
         return false; // Withdrawn while it waited, and its cancel did not win.
-    if (activeMove().phase == L::MovePhase::REARM)
-        return true; // As at its notice: the rearm follows an observed completion.
-    // The library's own admission recheck, which noteMoveTransmission ran at admission, now at the
-    // handover.
-    const M::Status checked =
-        L::validateMoveAdmission(activeMove(), reservation_, *moveAxis_, moveReference_, at);
+    const bool rearm = activeMove().phase == L::MovePhase::REARM;
+    const auto& sample = rearm || replacementActive_ ? activeMove().latest : activeMove().admission;
+    M::Status checked = checkPdoAge(sample.source, sample.earliestUs, at, static_cast<int32_t>(M::MoveError::TIME));
+    if (checked && !rearm)
+        checked = L::validateMoveAdmission(activeMove(), reservation_, *moveAxis_, moveReference_, at);
     if (checked.isOk())
         return true;
     moveRefusal_ = checked;
@@ -1922,7 +1942,7 @@ bool AxisSession::acknowledgeStandstill(const L::ReadContext& fallback, uint64_t
     if (!open_ || busy() || now < latestUs())
         return false;
     const L::ReadContext& state = decisionState(fallback, L::DECISION_MONITOR | L::DECISION_VELOCITY, now, maximumAgeUs);
-    if (!decisionReusable(state, now) || state.state != M::ReadState::SUCCEEDED || state.invalidated || state.uncertain)
+    if (!decisionReusable(state, now, 0) || state.state != M::ReadState::SUCCEEDED || state.invalidated || state.uncertain)
         return false;
     L::StateObservation monitors, feedback;
     if (!L::getDecisionBlock(state, L::StateBlock::MONITORS, target_, now, maximumAgeUs, monitors, L::DECISION_MONITOR) ||

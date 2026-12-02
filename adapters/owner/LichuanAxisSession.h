@@ -796,6 +796,10 @@ class AxisSession {
      * withdrawal's reason, and moveRefusal() keeps why. A word of a withdrawn enable and a write of
      * a withdrawn clear are refused the same way, and the action ends with its withdrawal's reason.
      *
+     * A move, velocity or home download that reuses a TPDO decision also rechecks the binding's
+     * inclusive PDO age cap at handoff. A home's own coordinate change preserves the original
+     * capture time for this check.
+     *
      * The application's obligation for faults: the owner receives before it transmits in one turn,
      * so an EMCY received in a turn does not by itself stop a download queued before it from
      * leaving in that same turn, before any application code runs. The application therefore
@@ -1023,7 +1027,10 @@ class AxisSession {
     void serviceStopRead(uint64_t nowUs) noexcept;
     void endStopRead(MotorControlCAN::ActionOutcome reason, MotorControlCAN::Status status, uint64_t nowUs) noexcept;
     bool decisionCurrent(const MotorControlCAN::LICHUAN_C::ReadContext& report, uint64_t nowUs) const noexcept;
-    bool decisionReusable(const MotorControlCAN::LICHUAN_C::ReadContext& report, uint64_t nowUs) const noexcept;
+    MotorControlCAN::Status checkPdoAge(MotorControlCAN::LICHUAN_C::ReadSource source, uint64_t earliestUs,
+                                        uint64_t nowUs, int32_t error) const noexcept;
+    MotorControlCAN::Status decisionReusable(const MotorControlCAN::LICHUAN_C::ReadContext& report,
+                                             uint64_t nowUs, int32_t error) const noexcept;
     uint8_t decisionRecords(const MotorControlCAN::CANOPEN::PdoRecord* (&records)[4]) const noexcept;
     bool pdoCycle(MotorControlCAN::LICHUAN_C::ReadContext& output, uint8_t fields, uint32_t operation,
                   const MotorControlCAN::LICHUAN_C::ReadContext* previous, uint64_t nowUs,

@@ -97,3 +97,9 @@ as a duration and validates reference provenance. FieldCore-node was at `890adee
 with local changes outside the RS485 motor module. Its `Rs485MotorModule::applyRuntimeConfig`
 validates the per-device timeout and rejects automatic motor retries. Neither change
 to the CAN age checks alters the device protocol.
+
+Two fake-transport cases exercised decisions at transmit handoff. A home setup or trigger
+that waited past the binding's PDO age cap was refused before transmission, including
+after the coordinate-generation change. A move that switched to SDO after its TPDO route
+was withdrawn completed both observation cycles and sent its final rearm once. The
+handoff uses the most recent completed decision cycle for this check.

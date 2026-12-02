@@ -14,7 +14,7 @@ static const char* scenario = "";
     } while (false)
 #include "support/VelocityRig.h"
 #include "LichuanAxisProfile.h"
-#include <MotorControlCAN/profiles/lichuan_c/Pdo.h>
+#include "support/MotionPdoRig.h"
 namespace {
 namespace M = MotorControlCAN;
 namespace C = MotorControlCAN::CANOPEN;
@@ -391,48 +391,15 @@ void commonHomingMatchesNative() {
     CHECK(selected.axis.binding.configurationGeneration == direct.axis.binding.configurationGeneration &&
           selected.axis.referenceGeneration == direct.axis.referenceGeneration);
 }
-void homeFromTwoQualifiedRoutes(bool withdrawBeforeTrigger) {
+enum class HomePdoCase { COMPLETE, WITHDRAW_ROUTE, EXPIRE_SETUP, EXPIRE_TRIGGER };
+void homeFromTwoQualifiedRoutes(HomePdoCase trial) {
     scenario = "qualified admission and the home's own coordinate invalidation";
     if (C::SdoClient::PDO_ROUTES < 2)
         return;
     Rig r;
     r.ready();
     const auto t = r.current();
-    for (unsigned n = 0; n < 2; ++n) {
-        C::PdoMap map;
-        map.number = uint16_t(n + 1);
-        map.count = n ? 2 : 4;
-        if (n) {
-            map.words[0] = 0x60640020;
-            map.words[1] = 0x606c0020;
-        } else {
-            map.words[0] = 0x21000010;
-            map.words[1] = 0x21010010;
-            map.words[2] = 0x60410010;
-            map.words[3] = 0x60610008;
-        }
-        C::PdoMapEvidence e;
-        e.route.binding = t.channel.binding;
-        e.route.generation = 1;
-        e.route.cobId = n ? 0x281 : 0x181;
-        const auto profile = L::pdoProfile(t.channel.binding.endpoint.profile);
-        CHECK(C::validatePdoMap(map, profile, e.route.layout));
-        e.nodeGeneration = t.nodeGeneration;
-        e.startedUs = e.observedUs = r.now;
-        e.source = C::PdoMapSource::REVIEWED_CONFIGURATION;
-        e.evidenceId = 51 + n;
-        e.communicationKnown = true;
-        e.cobIdParameter = e.route.cobId;
-        e.transmissionType = 255;
-        CHECK(r.services.configurePdo(uint8_t(n), 0, e, profile, C::PdoObserver(), r.now));
-        C::PdoQualification q;
-        q.route = e.route;
-        q.nodeGeneration = t.nodeGeneration;
-        q.establishedUs = r.now;
-        q.basis = C::PdoSampleBasis::PRODUCER_AND_INGRESS_RETIRED;
-        q.evidenceId = 53 + n;
-        CHECK(r.services.qualifyPdo(uint8_t(n), q, r.now));
-    }
+    MotionPdoRig::install(r.services, t, r.now, 2);
     auto status = OwnerRig::frame(0x181, 7);
     status.data[4] = 7;
     status.data[6] = 6;
@@ -442,6 +409,11 @@ void homeFromTwoQualifiedRoutes(bool withdrawBeforeTrigger) {
     auto options = r.options();
     options.noDeadline = true;
     options.service.responseTimeoutUs = 100000;
+    M::TimingPolicy timing;
+    if (trial == HomePdoCase::EXPIRE_SETUP || trial == HomePdoCase::EXPIRE_TRIGGER) {
+        timing.pdoAgeUs = trial == HomePdoCase::EXPIRE_SETUP ? 500 : 100000;
+        CHECK(r.owner.setTiming(t.channel.binding, timing, r.now));
+    }
     const auto attempt = [&]() {
         return r.session.requestHome(r.state, r.identity, r.inputs, r.driver, r.evidence(), r.request(),
                                      r.axis, r.reference, options, 0, r.now);
@@ -449,12 +421,29 @@ void homeFromTwoQualifiedRoutes(bool withdrawBeforeTrigger) {
     options.maximumAgeUs = r.now - r.identity.window.earliestUs - 1;
     const auto expired = attempt();
     CHECK(!expired && std::strstr(expired.msg, "maximumAgeUs"));
-    options.maximumAgeUs = 100000; // Smaller than one whole-service allowance, yet the actual evidence fits.
+    // A positive operation cap can be smaller than one service allowance. With it off, PDO age still applies.
+    options.maximumAgeUs = timing.pdoAgeUs ? 0 : 100000;
     r.startFrame = r.wire.sentCount;
     CHECK(attempt());
     const auto& home = r.session.homeAction();
     CHECK(home.admission.source == L::ReadSource::TPDO_DECISION);
-    if (withdrawBeforeTrigger) {
+    if (timing.pdoAgeUs) {
+        if (trial == HomePdoCase::EXPIRE_TRIGGER) {
+            for (unsigned i = 0; i < 100 && !home.coordinatesInvalidated; ++i)
+                r.step();
+            CHECK(home.coordinatesInvalidated && !r.writes(0x6040, 0x001f));
+            CHECK(r.now < home.admission.earliestUs + timing.pdoAgeUs);
+            r.now = home.admission.earliestUs + timing.pdoAgeUs;
+        } else {
+            r.step(); // At the inclusive age limit the axis may queue the first parameter.
+        }
+        r.finish();
+        CHECK(home.state == M::ActionState::FAILED && !r.writes(0x6040, 0x001f));
+        CHECK(r.writes(0x6098, 29) == (trial == HomePdoCase::EXPIRE_TRIGGER ? 1u : 0u));
+        CHECK(std::strstr(r.session.homeRefusal().msg, "pdoAgeUs"));
+        return;
+    }
+    if (trial == HomePdoCase::WITHDRAW_ROUTE) {
         CHECK(r.services.invalidatePdo(0, false, r.now));
         r.finish();
         CHECK(home.state == M::ActionState::FAILED && !r.writes(0x6040, 0x001f));
@@ -755,8 +744,10 @@ int main() {
     commonHomingMatchesNative();
     completeHomeHasRealNewEpochEvidence();
     unboundedHomeExhaustsOwnerRequests();
-    homeFromTwoQualifiedRoutes(false);
-    homeFromTwoQualifiedRoutes(true);
+    homeFromTwoQualifiedRoutes(HomePdoCase::COMPLETE);
+    homeFromTwoQualifiedRoutes(HomePdoCase::WITHDRAW_ROUTE);
+    homeFromTwoQualifiedRoutes(HomePdoCase::EXPIRE_SETUP);
+    homeFromTwoQualifiedRoutes(HomePdoCase::EXPIRE_TRIGGER);
     explicitStopKeepsHomeAndStopSeparate();
     cancelledQueuedTriggerKeepsWithdrawalWithoutMotion();
     escalationRetainsTheFirstStopFailure();
