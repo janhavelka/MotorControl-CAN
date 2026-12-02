@@ -15,6 +15,11 @@ operation evidence available to the board's owner. An embedded port must acquire
 drive identity, drive state, limits and arming evidence. The example's desktop values describe its
 simulator. [Board port](../test/support/MinimalAxisBoard.cpp)
 
+For the Lichuan implementation, a job's `WAIT_INPUT` mask selects the effective levels of X0
+through X6 in `2101:00`. Standstill requires both the running bit in `2100:00` to be clear and
+actual velocity in `606C:00` to be zero. The worker obtains those fields through the ordinary
+state-read API. A failed read retains its native abort code and uncertainty.
+
 For applications with several producers, place one `CanRuntimeDetail::IngressState` beside the
 interface owner. Copy a `CanCommand` with its exact binding, source, caller request ID and absolute
 deadline into `canRuntimeSubmit`. Keep the returned identity. Inspect or take that identity to obtain

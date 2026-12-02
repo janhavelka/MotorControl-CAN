@@ -119,6 +119,8 @@ struct Health {
     uint32_t bootUps = 0; ///< Saturating boot-up frames the adapter accepted; each still invalidates the node as before.
     uint64_t lastBootUpUs = 0; ///< Processing time of the latest of them.
     bool lastBootUpKnown = false; ///< Makes lastBootUpUs meaningful, including zero.
+    uint32_t noResponseGeneration = 0; ///< Saturating node NO_ANSWER occurrences, preserved across clearStats.
+    uint64_t lastNoResponseUs = 0; ///< Processing time of the latest NO_ANSWER, valid when its generation is nonzero.
     uint8_t consecutiveNoResponse =
         0; ///< Miss streak: saturating NO_ANSWER services of this node. An ANSWERED or ANSWERED_WITH_ERROR service, any frame on the node's SDO response identifier and a heartbeat (not a boot-up or EMCY) clear it; LOCAL_END changes it neither way.
     // Node counters (guide rule C13), from node-level evidence of this binding's node only. Each

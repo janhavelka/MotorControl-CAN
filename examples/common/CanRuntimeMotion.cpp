@@ -65,6 +65,13 @@ CanRuntimeMotion::Active* CanRuntimeMotion::find(const CanIdentity& id) noexcept
         if (a.id.token == id.token && a.id.source == id.source && a.id.requestId == id.requestId) return &a;
     return nullptr;
 }
+bool CanRuntimeMotion::boundTarget(unsigned channel, L::ReadTarget& target) const noexcept {
+    if (console_.device_) return console_.device_->target(channel, target);
+    const auto* attachment = motion(channel);
+    if (!attachment) return false;
+    target = attachment->target();
+    return true;
+}
 bool CanRuntimeMotion::jobActive() const noexcept {
     const auto state = job_.status().state;
     return state == JobState::RUNNING || state == JobState::STOPPING;
@@ -72,6 +79,29 @@ bool CanRuntimeMotion::jobActive() const noexcept {
 bool CanRuntimeMotion::pendingTyped() const noexcept {
     for (const auto& a : active_) if (a.id.token) return true;
     return false;
+}
+bool CanRuntimeMotion::holdsMotion(const ProbeMotion& motion) const noexcept {
+    for (const auto& work : active_)
+        if (work.id.token && work.motion == &motion) return true;
+    return false;
+}
+M::Status CanRuntimeMotion::requestGroup(L::StopKind kind, uint64_t now, uint64_t deadline) noexcept {
+    if (!console_.groupStop_) return refused("group_stop_not_attached");
+    ProbeMotion* members[CAN_RUNTIME_AXES];
+    uint32_t axisIds[CAN_RUNTIME_AXES];
+    unsigned count = 0;
+    // The reserved group owns its frozen destinations through settlement. Preserve a refused
+    // row when a destination has changed while still issuing every unaffected axis's stop.
+    for (unsigned lane = 0; lane < CAN_RUNTIME_AXES; ++lane) {
+        const M::Binding& binding = ingress_.groupBindings[lane];
+        if (!binding.logicalAxisId) continue;
+        ProbeMotion* member = motion(lane);
+        const bool current = member && member->current() && M::sameBinding(member->target().channel.binding, binding) &&
+                             member->target().nodeGeneration == ingress_.groupNodes[lane];
+        members[count] = current && !(ingress_.groupSuperseded & (1u << lane)) ? member : nullptr;
+        axisIds[count++] = binding.logicalAxisId;
+    }
+    return console_.groupStop_->request(members, count, kind, now, GroupStopCause::REQUEST, deadline, axisIds);
 }
 bool CanRuntimeMotion::start(const CanCommand& c, uint64_t now, CanTerminal& out) noexcept {
     if (c.kind == CanCommandKind::CONSOLE_LINE) return dispatchLine(c, now, out);
@@ -83,9 +113,11 @@ bool CanRuntimeMotion::start(const CanCommand& c, uint64_t now, CanTerminal& out
     if (axis && (!m || !m->current() || !M::sameBinding(c.binding, m->target().channel.binding) ||
                  (c.nodeGeneration && c.nodeGeneration != m->target().nodeGeneration)))
         return finish(out, CanOutcome::REFUSED, refused("axis_binding_changed"));
-    char detail[80] = {};
-    if (board_.check && board_.check(board_.context, c, nullptr, now, detail))
-        return finish(out, CanOutcome::REFUSED, refused("board_prerequisite_refused"));
+    if (board_.check) {
+        const char* blocked = board_.check(board_.context, c, nullptr, now, out.guardUs);
+        if (blocked)
+            return finish(out, CanOutcome::REFUSED, refused(blocked));
+    }
     M::Status status;
     switch (c.kind) {
     case CanCommandKind::MOVE_ABSOLUTE:
@@ -108,7 +140,8 @@ bool CanRuntimeMotion::start(const CanCommand& c, uint64_t now, CanTerminal& out
             profile.rampUpTimeMs = intent.rampUpMs;
             profile.rampDownTimeMs = intent.rampDownMs;
             if (intent.accelerationKnown)
-                status = console_.moveRamp(1, intent.acceleration, request.speed, m->axisConfig(), profile);
+                status = console_.moveRamp(1, intent.acceleration, request.speed, m->axisConfig(), profile,
+                                           console_.ramp_, console_.rampField_);
             if (status) status = m->requestMove(request, profile, now, c.deadlineUs, c.noDeadline);
         } else status = m->requestMove(request, now, c.deadlineUs, c.noDeadline);
         break;
@@ -122,18 +155,10 @@ bool CanRuntimeMotion::start(const CanCommand& c, uint64_t now, CanTerminal& out
     case CanCommandKind::ENABLE: status = console_.requestAction(*m, MotionKind::ENABLE, 0, now, c.deadlineUs); break;
     case CanCommandKind::RELEASE: status = console_.requestAction(*m, MotionKind::RELEASE, 0, now, c.deadlineUs); break;
     case CanCommandKind::STOP: status = m->requestStop(stopKind(c), now, c.deadlineUs); break;
-    case CanCommandKind::GROUP_STOP: {
-        ProbeMotion* members[CAN_RUNTIME_AXES];
-        unsigned count = 0;
-        for (unsigned i = 0; i < CAN_RUNTIME_AXES; ++i)
-            if (ProbeMotion* member = motion(i)) members[count++] = member;
-        status = console_.groupStop_ ? console_.groupStop_->request(members, count, stopKind(c), now, GroupStopCause::REQUEST, c.deadlineUs)
-                                     : refused("group_stop_not_attached");
-        break;
-    }
+    case CanCommandKind::GROUP_STOP: status = requestGroup(stopKind(c), now, c.deadlineUs); break;
     case CanCommandKind::READ_STATE: {
         const uint8_t mask = uint8_t((1u << unsigned(L::StateBlock::MONITORS)) |
-                                     (1u << unsigned(L::StateBlock::FEEDBACK)) | (1u << unsigned(L::StateBlock::INPUTS)));
+                                     (1u << unsigned(L::StateBlock::FEEDBACK)));
         L::ReadOptions reads;
         if (console_.device_) reads = console_.device_->readOptions(L::ReadKind::STATE, false);
         M::TimingPolicy timing;
@@ -146,8 +171,19 @@ bool CanRuntimeMotion::start(const CanCommand& c, uint64_t now, CanTerminal& out
         break;
     default: return finish(out, CanOutcome::REFUSED, refused("unsupported_runtime_command"));
     }
-    if (!status) return finish(out, CanOutcome::REFUSED, status);
+    if (!status) {
+        if (m) {
+            MotionKind kind = MotionKind::NONE;
+            if (c.kind == CanCommandKind::MOVE_ABSOLUTE || c.kind == CanCommandKind::MOVE_RELATIVE)
+                kind = MotionKind::MOVE;
+            else if (c.kind == CanCommandKind::VELOCITY) kind = MotionKind::VELOCITY;
+            else if (c.kind == CanCommandKind::STOP) kind = MotionKind::STOP_NORMAL;
+            m->refusedAgeGuard(status, kind, false, out.guardUs);
+        }
+        return finish(out, CanOutcome::REFUSED, status);
+    }
     work->id = c.id;
+    work->motion = axis ? m : nullptr;
     if (c.kind == CanCommandKind::RECOVER) work->operation = work->recovery.generation;
     else if (c.kind == CanCommandKind::READ_STATE) work->operation = console_.app_.readContext().operation;
     else if (c.kind == CanCommandKind::GROUP_STOP) work->operation = console_.groupStop_->result().id;
@@ -160,7 +196,7 @@ bool CanRuntimeMotion::poll(const CanCommand& c, uint64_t now, CanTerminal& out)
     if (c.kind == CanCommandKind::CONSOLE_LINE) return dispatchLine(c, now, out);
     Active* work = find(c.id);
     if (!work) return finish(out, CanOutcome::FAILED, refused("backend_identity_missing"));
-    ProbeMotion* m = motion(c.channel);
+    ProbeMotion* m = work->motion;
     bool matched = false;
     bool ok = false;
     M::Status status;
@@ -184,7 +220,7 @@ bool CanRuntimeMotion::poll(const CanCommand& c, uint64_t now, CanTerminal& out)
             for (unsigned i = 0; i < CAN_RUNTIME_AXES; ++i) {
                 for (unsigned n = 0; n < group->memberCount(); ++n) {
                     const auto* row = group->member(n);
-                    if (row->motion != motion(i)) continue;
+                    if (row->logicalAxisId != ingress_.groupBindings[i].logicalAxisId) continue;
                     out.affectedMask |= uint8_t(1u << i);
                     if (row->accepted && checked(&row->stop)) out.checkedMask |= uint8_t(1u << i);
                     if (row->accepted && row->stop.result.uncertain) out.uncertainMask |= uint8_t(1u << i);
@@ -201,6 +237,8 @@ bool CanRuntimeMotion::poll(const CanCommand& c, uint64_t now, CanTerminal& out)
             if (read.state == M::ReadState::ACTIVE) return false;
             matched = true;
             out.uncertain = read.uncertain;
+            out.abortKnown = read.evidencePresent && read.evidence.abortValid;
+            if (out.abortKnown) out.abortCode = read.evidence.abortCode;
             status = read.status;
             bool acceptedCorrelation = false;
             for (unsigned i = 0; i < read.count; ++i)
@@ -210,12 +248,15 @@ bool CanRuntimeMotion::poll(const CanCommand& c, uint64_t now, CanTerminal& out)
                 L::StateObservation obs;
                 const bool monitorKnown = L::getStateBlock(read, L::StateBlock::MONITORS, m->target(), now, 0, obs).isOk();
                 const bool running = (obs.monitor & L::MONITOR_RUNNING) != 0;
+                out.inputKnown = monitorKnown;
+                if (monitorKnown) {
+                    out.inputs = obs.logicalInputs;
+                    out.knownInputsMask = (1u << L::STOP_INPUT_TERMINALS) - 1u;
+                }
                 const bool speedKnown = L::getStateBlock(read, L::StateBlock::FEEDBACK, m->target(), now, 0, obs).isOk();
                 out.standstillKnown = monitorKnown && speedKnown;
                 out.standstill = out.standstillKnown && !running && obs.actualVelocity == 0;
-                out.inputKnown = L::getStateBlock(read, L::StateBlock::INPUTS, m->target(), now, 0, obs).isOk();
-                if (out.inputKnown) out.inputs = obs.digitalInputs;
-                ok = out.standstillKnown && out.inputKnown;
+                ok = out.standstillKnown;
             }
             console_.app_.releaseRead();
         }
@@ -259,7 +300,7 @@ void CanRuntimeMotion::cancel(const CanCommand& c, uint64_t now) noexcept {
         console_.app_.cancelRead(now);
     } else if (c.kind == CanCommandKind::MOVE_ABSOLUTE || c.kind == CanCommandKind::MOVE_RELATIVE ||
                c.kind == CanCommandKind::ENABLE || c.kind == CanCommandKind::RELEASE) {
-        ProbeMotion* m = motion(c.channel);
+        ProbeMotion* m = work->motion;
         if (m && m->retained() && m->normalResult().id == work->operation) m->cancelNormal(now);
     }
 }
@@ -271,16 +312,15 @@ bool CanRuntimeMotion::acknowledgeStandstill(unsigned channel, const L::ReadCont
     ++standstillGeneration_[channel];
     return true;
 }
-void CanRuntimeMotion::snapshot(uint64_t now, CanRuntimeStatus& out) noexcept {
+void CanRuntimeMotion::snapshot(uint64_t, CanRuntimeStatus& out) noexcept {
     out.controllerReady = !owner_.resources().inhibited && (!ready_ || ready_(readyContext_));
     for (unsigned i = 0; i < CAN_RUNTIME_AXES; ++i) {
         auto& axis = out.axes[i];
         ProbeMotion* m = motion(i);
         L::ReadTarget target;
-        if (console_.device_ && console_.device_->target(i, target)) axis.binding = target.channel.binding;
-        else if (m) axis.binding = m->target().channel.binding;
-        else continue;
-        axis.nodeGeneration = console_.device_ ? target.nodeGeneration : (m ? m->target().nodeGeneration : 0);
+        if (!boundTarget(i, target)) continue;
+        axis.binding = target.channel.binding;
+        axis.nodeGeneration = target.nodeGeneration;
         axis.configured = m && m->current();
         axis.fault = (m && (m->session().faultBlocked() || m->enableFaultHold().signal() != L::EnableFaultSignal::NONE)) ||
                      (board_.fault && board_.fault(board_.context, axis.binding));
@@ -289,8 +329,6 @@ void CanRuntimeMotion::snapshot(uint64_t now, CanRuntimeStatus& out) noexcept {
         if (!owner_.health(axis.binding, health)) continue;
         if (!M::sameBinding(healthBindings_[i], axis.binding)) {
             healthBindings_[i] = axis.binding;
-            lastMisses_[i] = 0;
-            missKnown_[i] = false;
             standstillGeneration_[i] = 0;
         }
         axis.standstillGeneration = standstillGeneration_[i];
@@ -300,13 +338,9 @@ void CanRuntimeMotion::snapshot(uint64_t now, CanRuntimeStatus& out) noexcept {
         axis.heartbeatUs = health.lastHeartbeatUs;
         axis.responseKnown = health.lastResponseKnown;
         axis.responseUs = health.lastResponseUs;
-        if (health.totalMisses > lastMisses_[i]) {
-            missKnown_[i] = true;
-            lastMissUs_[i] = now;
-        }
-        lastMisses_[i] = health.totalMisses;
-        axis.noResponseKnown = missKnown_[i];
-        axis.noResponseUs = lastMissUs_[i];
+        axis.noResponseGeneration = health.noResponseGeneration;
+        axis.noResponseKnown = health.noResponseGeneration != 0;
+        axis.noResponseUs = health.lastNoResponseUs;
     }
 }
 } // namespace MotorControlCANExample

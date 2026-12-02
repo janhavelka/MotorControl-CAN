@@ -181,14 +181,17 @@ void HeadlessJob::collect(Pending& pending, uint64_t now) noexcept {
         settled(status_.motion[step.channel], result);
     else if (step.action == JobAction::STOP)
         settled(status_.stop[step.channel], result);
-    if (status_.state != JobState::RUNNING) {
-        if (result.uncertain && status_.terminal == CanOutcome::PENDING)
-            status_.terminal = result.outcome;
-        return;
-    }
-    if (result.uncertain || result.outcome != CanOutcome::SUCCEEDED ||
-        (step.action == JobAction::STOP && !result.checkedStandstill)) {
+    const bool failed = result.uncertain || result.outcome != CanOutcome::SUCCEEDED ||
+                        (step.action == JobAction::STOP && !result.checkedStandstill);
+    const bool running = status_.state == JobState::RUNNING;
+    if (status_.terminal == CanOutcome::PENDING && (running ? failed : result.uncertain)) {
         status_.terminal = result.outcome;
+        status_.terminalStatus = result.status;
+        status_.guardUs = result.guardUs;
+    }
+    if (!running)
+        return;
+    if (failed) {
         if (step.action == JobAction::STOP) {
             const uint8_t bit = uint8_t(1u << step.channel);
             status_.stopAttempted |= bit;
@@ -205,7 +208,7 @@ void HeadlessJob::collect(Pending& pending, uint64_t now) noexcept {
             return;
         }
         const bool inputs = step.action == JobAction::WAIT_INPUT;
-        if (inputs ? !result.inputKnown : !result.standstillKnown) {
+        if (inputs ? (!result.inputKnown || (step.inputMask & ~result.knownInputsMask)) : !result.standstillKnown) {
             abort(JobReason::COMMAND_FAILED);
             return;
         }
@@ -310,7 +313,8 @@ void HeadlessJob::service(uint64_t now) noexcept {
         if (axis.fault || axis.faultGeneration != before.faultGeneration)
             abort(JobReason::FAULT);
         if ((axis.bootKnown && (!before.bootKnown || axis.bootUs != before.bootUs)) ||
-            (axis.noResponseKnown && (!before.noResponseKnown || axis.noResponseUs != before.noResponseUs)))
+            (axis.noResponseKnown && (!before.noResponseKnown || axis.noResponseUs != before.noResponseUs ||
+                                      axis.noResponseGeneration != before.noResponseGeneration)))
             abort(JobReason::PRESENCE_LOST);
         if (before.configured && (!axis.configured || axis.nodeGeneration != before.nodeGeneration ||
             !MotorControlCAN::sameBinding(axis.binding, before.binding)))

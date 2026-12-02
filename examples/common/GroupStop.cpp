@@ -32,7 +32,7 @@ const GroupStopMember* GroupStop::member(std::size_t index) const noexcept {
     return index < count_ ? &rows_[index] : nullptr;
 }
 M::Status GroupStop::request(ProbeMotion* const* members, std::size_t count, L::StopKind kind,
-                             uint64_t now, GroupStopCause cause, uint64_t deadline) noexcept {
+                             uint64_t now, GroupStopCause cause, uint64_t deadline, const uint32_t* axisIds) noexcept {
     // The line drops first and unconditionally: no refusal below may delay it.
     const M::Status line = line_ ? line_->stop(StopLineCause::GROUP_STOP, now) : M::Ok();
     if (result_.id || !rows_ || !members || !count || count > capacity_ ||
@@ -40,12 +40,12 @@ M::Status GroupStop::request(ProbeMotion* const* members, std::size_t count, L::
         now < owner_.lastTimeUs())
         return invalid("group storage, identity, kind or time unavailable");
     for (std::size_t i = 0; i < count; ++i) {
-        if (!members[i] || !members[i]->matches(app_, owner_) ||
-            !members[i]->target().channel.binding.logicalAxisId)
+        const uint32_t axis = members[i] ? members[i]->target().channel.binding.logicalAxisId :
+                              axisIds ? axisIds[i] : 0;
+        if (!axis || (axisIds && axisIds[i] != axis) || (members[i] && !members[i]->matches(app_, owner_)))
             return invalid("group member has no matching application graph or logical axis");
         for (std::size_t j = 0; j < i; ++j)
-            if (members[i] == members[j] || members[i]->target().channel.binding.logicalAxisId ==
-                                                members[j]->target().channel.binding.logicalAxisId)
+            if (axis == (axisIds ? axisIds[j] : members[j]->target().channel.binding.logicalAxisId))
                 return invalid("group members must name distinct axes");
     }
     count_ = count;
@@ -66,8 +66,9 @@ M::Status GroupStop::request(ProbeMotion* const* members, std::size_t count, L::
         GroupStopMember& row = rows_[i];
         new (&row) GroupStopMember();
         row.motion = members[i];
-        row.logicalAxisId = row.motion->target().channel.binding.logicalAxisId;
-        row.admission = row.motion->requestStop(kind, now, deadline);
+        row.logicalAxisId = axisIds ? axisIds[i] : row.motion->target().channel.binding.logicalAxisId;
+        row.admission = row.motion ? row.motion->requestStop(kind, now, deadline) :
+                        invalid("queued group member changed or was superseded before dispatch");
         row.accepted = bool(row.admission);
         if (row.accepted) {
             const MotionStopResult* stop = row.motion->stopResult(kind);
@@ -121,8 +122,8 @@ bool GroupStop::release() noexcept {
         return false;
     for (std::size_t i = 0; i < count_; ++i) {
         GroupStopMember& row = rows_[i];
-        const MotionStopResult* stop = row.motion->stopResult(result_.kind);
-        if (row.accepted && stop && stop->result.id == row.stop.result.id &&
+        const MotionStopResult* stop = row.accepted ? row.motion->stopResult(result_.kind) : nullptr;
+        if (stop && stop->result.id == row.stop.result.id &&
             !row.motion->releaseStop(result_.kind))
             return false;
     }

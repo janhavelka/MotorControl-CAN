@@ -103,3 +103,8 @@ that waited past the binding's PDO age cap was refused before transmission, incl
 after the coordinate-generation change. A move that switched to SDO after its TPDO route
 was withdrawn completed both observation cycles and sent its final rearm once. The
 handoff uses the most recent completed decision cycle for this check.
+
+Changing the binding timeout after velocity arming now updates the automatic eight-exchange
+stop reserve at admission. The fake bench exercised a 110,000 µs timeout and retained a
+1,760,000 µs reserve. Typed commands and jobs retain named guard refusals and their effective
+caps. Replacement refusals report the original operation's cap.

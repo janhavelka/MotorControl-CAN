@@ -603,6 +603,37 @@ void oppositeBootBeforeNewDispatch() {
     CHECK(r.started.empty());
     r.take(r.jobTicket, E::CanOutcome::CANCELLED);
 }
+void producerPublishesAfterPassClock() {
+    Rig r(true);
+    r.executor.applicationContext = &r;
+    r.executor.beforeDispatch = [](void* context, uint64_t now) {
+        Rig& rig = *static_cast<Rig*>(context);
+        auto command = rig.command(101, 0);
+        CHECK(E::canRuntimeSubmit(rig.state, command, now + 1, rig.jobTicket) == E::CanAdmission::ACCEPTED);
+    };
+    r.step();
+    CHECK(r.started.empty() && E::canRuntimeStats(r.state).command.depth == 1);
+    r.executor.beforeDispatch = nullptr;
+    r.step();
+    CHECK(r.started == std::vector<uint32_t>({101}));
+    CHECK(r.take(r.jobTicket, E::CanOutcome::SUCCEEDED).completedUs == r.now);
+}
+void admittedStopAndVelocityKeepTheirSettlement() {
+    for (auto kind : {E::CanCommandKind::VELOCITY, E::CanCommandKind::STOP, E::CanCommandKind::GROUP_STOP,
+                      E::CanCommandKind::RECOVER, E::CanCommandKind::CONSOLE_LINE}) {
+        Rig r;
+        auto command = r.command(1, 0, kind);
+        command.durationMs = 1;
+        r.asynchronous = true;
+        const auto id = r.submit(command);
+        r.step();
+        CHECK(!E::canRuntimeCancel(r.state, id));
+        r.ready = true;
+        r.step();
+        r.take(id, E::CanOutcome::SUCCEEDED);
+        CHECK(r.cancelled.empty() && r.started.size() == 1);
+    }
+}
 // The backend deliberately holds an active command across a producer call. If worker callbacks
 // retain the ingress lock, the producer cannot reserve its fast stop before the timeout.
 void concurrentProducerDuringStart() {
@@ -692,6 +723,8 @@ int main() {
     deferredDispatchRotationAndSupervision();
     deferredRecoverySharesTurns();
     oppositeBootBeforeNewDispatch();
+    producerPublishesAfterPassClock();
+    admittedStopAndVelocityKeepTheirSettlement();
     concurrentProducerDuringStart();
     std::printf("can_runtime: %u checks, ingress %zu bytes\n", checks, sizeof(E::CanRuntimeDetail::IngressState));
     return 0;

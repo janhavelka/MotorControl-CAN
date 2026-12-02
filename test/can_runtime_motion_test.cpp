@@ -79,6 +79,60 @@ struct Fixture : Rig {
         return cmd;
     }
 };
+void retainedBoardRefusal() {
+    Fixture r;
+    r.arm();
+    uint64_t cap = UINT64_MAX;
+    E::CanRuntimeMotion::Board board;
+    board.context = &cap;
+    board.check = [](void* context, const E::CanCommand&, const E::ConsoleLine*, uint64_t, uint64_t& guardUs) {
+        guardUs = *static_cast<const uint64_t*>(context);
+        return guardUs ? "arming_age_us" : "bench_motion_budget_spent";
+    };
+    r.executor.setBoard(board);
+    for (unsigned i = 0; i < 2; ++i) {
+        auto command = r.move();
+        command.id.requestId += i;
+        E::CanIdentity id;
+        CHECK(E::canRuntimeSubmit(r.ingress, command, r.now, id) == E::CanAdmission::ACCEPTED);
+        r.tick();
+        cap = 0;
+        E::CanTerminal result;
+        CHECK(E::canRuntimeTake(r.ingress, id, result));
+        CHECK(result.outcome == E::CanOutcome::REFUSED && !result.uncertain && !result.nativeOperation);
+        CHECK(result.guardUs == (i ? 0 : UINT64_MAX));
+        CHECK(!std::strcmp(result.status.msg, i ? "bench_motion_budget_spent" : "arming_age_us"));
+    }
+    cap = UINT64_MAX;
+    E::JobStep move;
+    move.action = E::JobAction::MOVE_TO;
+    move.speedRpm = 120;
+    move.targetSteps = 16000;
+    CHECK(r.job.load(&move, 1) && r.job.start(r.now));
+    for (unsigned i = 0; i < 20; ++i) r.tick();
+    const auto& job = r.job.status();
+    CHECK(job.state == E::JobState::WAITING && job.terminal == E::CanOutcome::REFUSED);
+    CHECK(job.guardUs == cap && !std::strcmp(job.terminalStatus.msg, "arming_age_us"));
+    r.executor.setBoard(E::CanRuntimeMotion::Board());
+    r.line("@44 job status");
+    for (unsigned i = 0; i < 500; ++i) r.tick();
+    CHECK(r.output.text.find("\"guard_us\":\"18446744073709551615\",\"terminal_error\":\"arming_age_us\"") != std::string::npos);
+}
+void retainedNativeAgeRefusal() {
+    Fixture r;
+    r.arm();
+    M::TimingPolicy policy;
+    policy.responseTimeoutUs = RESPONSE;
+    policy.moveAgeUs = 1;
+    CHECK(r.owner.setTiming(r.live.channel.binding, policy, r.now));
+    E::CanIdentity id;
+    CHECK(E::canRuntimeSubmit(r.ingress, r.move(), r.now, id) == E::CanAdmission::ACCEPTED);
+    r.tick();
+    E::CanTerminal result;
+    CHECK(E::canRuntimeTake(r.ingress, id, result));
+    CHECK(result.outcome == E::CanOutcome::REFUSED && result.guardUs == 1 && !result.nativeOperation);
+    CHECK(std::strstr(result.status.msg, "maximumAgeUs exceeded"));
+}
 void retainedRealMoveWithBlockedOutput() {
     Fixture r;
     r.arm();
@@ -103,6 +157,153 @@ void retainedRealMoveWithBlockedOutput() {
     r.output.blocked=false;
     for (unsigned i=0;i<1000;++i) r.tick();
     CHECK(r.output.text.find("\"id\":5")!=std::string::npos && r.output.text.find("\"id\":6")!=std::string::npos);
+}
+void queuedGroupKeepsItsOriginalMembers(bool consoleLine) {
+    if (C::SdoClient::CHANNELS < 2) return;
+    Fixture r(true);
+    E::GroupStopMember rows[2];
+    E::GroupStop group(r.app, r.owner, rows, 2);
+    CHECK(r.console.attachGroupStop(group));
+    r.arm(1);
+    r.arm(2);
+    E::StopPolicy policy;
+    policy.deadlineUs = r.now + LEAD;
+    policy.options.service = reads();
+    policy.options.observationIntervalUs = 1000;
+    CHECK(r.other.setStopPrerequisites(r.two.state, policy));
+    r.tick(); // Publish the two original bindings before group ingress.
+    E::CanIdentity ticket;
+    if (consoleLine) {
+        r.line("@23 stop all normal");
+    } else {
+        auto command = r.move();
+        command.kind = E::CanCommandKind::GROUP_STOP;
+        CHECK(E::canRuntimeSubmit(r.ingress, command, r.now, ticket) == E::CanAdmission::ACCEPTED);
+    }
+    const auto first = r.live.channel.binding.logicalAxisId;
+    const auto second = r.second.channel.binding.logicalAxisId;
+    CHECK(r.console.detachMotion(first));
+    const unsigned start = r.wire.sentCount;
+    r.tick();
+    CHECK(group.memberCount() == 2);
+    CHECK(group.member(0)->logicalAxisId == first && !group.member(0)->accepted && group.member(0)->finished);
+    CHECK(group.member(1)->logicalAxisId == second && group.member(1)->accepted);
+    CHECK(!r.console.detachMotion(second));
+    for (unsigned i = 0; i < 300; ++i) r.tick();
+    CHECK(!downloadsFrom(r, start, 0x6040, 1) && downloadsFrom(r, start, 0x6040, 2) == 1);
+    if (consoleLine) {
+        CHECK(r.output.text.find("\"axis_count\":2") != std::string::npos);
+    } else {
+        E::CanTerminal result;
+        CHECK(E::canRuntimeTake(r.ingress, ticket, result));
+        CHECK(result.outcome == E::CanOutcome::FAILED && result.affectedMask == 3 && result.checkedMask == 2);
+        CHECK(r.console.detachMotion(second));
+    }
+}
+void typedReadPreservesServerAbort() {
+    Fixture r;
+    r.drive.abortIndex = 0x2100;
+    auto read = r.move();
+    read.kind = E::CanCommandKind::READ_STATE;
+    E::CanIdentity id;
+    CHECK(E::canRuntimeSubmit(r.ingress, read, r.now, id) == E::CanAdmission::ACCEPTED);
+    E::CanTerminal result;
+    for (unsigned i = 0; i < 100 && !E::canRuntimeInspect(r.ingress, id, result); ++i) {
+        r.tick();
+        CHECK(r.app.service(r.now));
+    }
+    CHECK(E::canRuntimeTake(r.ingress, id, result));
+    CHECK(result.outcome == E::CanOutcome::FAILED);
+    CHECK(result.abortKnown && result.abortCode == 0x08000023 && result.uncertain);
+}
+void jobWaitsOnOrdinaryDriveReads() {
+    Fixture r;
+    r.drive.logicalInputs = 0x0082; // X1 effective, plus an undocumented high bit.
+    r.tick();
+    E::JobStep steps[2];
+    steps[0].action = E::JobAction::WAIT_INPUT;
+    steps[0].inputMask = steps[0].inputValue = 2;
+    steps[1].action = E::JobAction::WAIT_STANDSTILL;
+    CHECK(r.job.load(steps, 2) && r.job.start(r.now));
+    for (unsigned i = 0; i < 300 && r.job.status().state == E::JobState::RUNNING; ++i) {
+        r.tick();
+        CHECK(r.app.service(r.now));
+    }
+    CHECK(r.job.status().state == E::JobState::COMPLETE);
+    steps[0].inputMask = steps[0].inputValue = 0x80;
+    CHECK(r.job.load(steps, 1) && r.job.start(r.now));
+    for (unsigned i = 0; i < 300 && r.job.status().state == E::JobState::RUNNING; ++i) {
+        r.tick();
+        CHECK(r.app.service(r.now));
+    }
+    CHECK(r.job.status().state == E::JobState::WAITING && r.job.status().reason == E::JobReason::COMMAND_FAILED);
+    unsigned logicalReads = 0;
+    for (unsigned i = 0; i < r.wire.sentCount; ++i) {
+        const auto& f = r.wire.sent[i];
+        CHECK(frameIndex(f) != 0x60fd);
+        if (frameIndex(f) == 0x2101) ++logicalReads;
+    }
+    CHECK(logicalReads == 3);
+}
+void lineTripWaitsForTypedGroup() {
+    Fixture r;
+    E::GroupStopMember rows[1];
+    E::GroupStop group(r.app, r.owner, rows, 1);
+    E::StopLinePins pins;
+    pins.writeRun = [](void*, bool) { return M::Ok(); };
+    E::StopLine line(pins, E::StopLineConfig());
+    CHECK(line.begin(r.now) && group.attachLine(line));
+    CHECK(r.console.attachGroupStop(group) && r.console.attachStopLine(line));
+    r.arm();
+    E::StopPolicy policy;
+    policy.deadlineUs = r.now + LEAD;
+    policy.options.service = reads();
+    policy.options.observationIntervalUs = 1000;
+    CHECK(r.motion.setStopPrerequisites(r.one.state, policy));
+    r.tick();
+    auto command = r.move();
+    command.kind = E::CanCommandKind::GROUP_STOP;
+    E::CanIdentity id;
+    CHECK(E::canRuntimeSubmit(r.ingress, command, r.now, id) == E::CanAdmission::ACCEPTED);
+    r.tick();
+    CHECK(group.result().state == M::ActionState::ACTIVE);
+    CHECK(line.service(r.now, true) && line.release(r.now) && line.service(r.now, false));
+    CHECK(line.status().trips == 1);
+    for (unsigned i = 0; i < 300 && group.result().cause != E::GroupStopCause::LINE_TRIP; ++i) r.tick();
+    E::CanTerminal result;
+    CHECK(E::canRuntimeTake(r.ingress, id, result) && result.checkedMask == 1);
+    CHECK(group.result().id && group.result().cause == E::GroupStopCause::LINE_TRIP);
+}
+void fastStopOvertakesOneGroupMember() {
+    if (C::SdoClient::CHANNELS < 2) return;
+    Fixture r(true);
+    E::GroupStopMember rows[2];
+    E::GroupStop group(r.app, r.owner, rows, 2);
+    CHECK(r.console.attachGroupStop(group));
+    r.arm(1);
+    r.arm(2);
+    E::StopPolicy policy;
+    policy.deadlineUs = r.now + LEAD;
+    policy.options.service = reads();
+    policy.options.observationIntervalUs = 1000;
+    CHECK(r.motion.setStopPrerequisites(r.one.state, policy) && r.other.setStopPrerequisites(r.two.state, policy));
+    r.tick();
+    const unsigned start = r.wire.sentCount;
+    auto command = r.move();
+    command.kind = E::CanCommandKind::GROUP_STOP;
+    E::CanIdentity normal, fast;
+    CHECK(E::canRuntimeSubmit(r.ingress, command, r.now, normal) == E::CanAdmission::ACCEPTED);
+    command.kind = E::CanCommandKind::STOP;
+    command.fast = true;
+    ++command.id.requestId;
+    CHECK(E::canRuntimeSubmit(r.ingress, command, r.now, fast) == E::CanAdmission::ACCEPTED);
+    for (unsigned i = 0; i < 300; ++i) r.tick();
+    E::CanTerminal result;
+    CHECK(E::canRuntimeTake(r.ingress, normal, result) && result.outcome == E::CanOutcome::FAILED &&
+          result.checkedMask == 2 && result.affectedMask == 3);
+    CHECK(E::canRuntimeTake(r.ingress, fast, result) && result.checkedStandstill);
+    CHECK(!E::canRuntimeStatus(r.ingress).axes[0].motionInhibited);
+    CHECK(downloadsFrom(r, start, 0x6040, 1) == 1 && downloadsFrom(r, start, 0x6040, 2) == 1);
 }
 void consoleTerminalBeforeBulkDelivery() {
     Fixture r;
@@ -153,6 +354,7 @@ void haltWhileBothAxesRun() {
          r.other.nativeMove() && r.other.nativeMove()->acceptance.present); ++i) r.tick();
     CHECK(r.motion.nativeMove() && r.motion.nativeMove()->acceptance.present);
     CHECK(r.other.nativeMove() && r.other.nativeMove()->acceptance.present);
+    CHECK(!r.console.detachMotion(first.binding.logicalAxisId) && !r.console.detachMotion(second.binding.logicalAxisId));
     E::StopPolicy policy;
     policy.deadlineUs = r.now + LEAD;
     policy.options.service = reads();
@@ -186,7 +388,7 @@ void realHeadlessJobStopsBothDuringBlockedBulk() {
     r.drive.travelReads = r.two.drive.travelReads = 100;
     E::CanRuntimeMotion::Board board;
     board.context = &r;
-    board.check = [](void* context, const E::CanCommand& c, const E::ConsoleLine*, uint64_t now, char (&)[80]) -> const char* {
+    board.check = [](void* context, const E::CanCommand& c, const E::ConsoleLine*, uint64_t now, uint64_t&) -> const char* {
         if (c.kind != E::CanCommandKind::STOP) return nullptr;
         auto& f = *static_cast<Fixture*>(context);
         auto& motor = c.channel == 0 ? f.motion : f.other;
@@ -336,6 +538,73 @@ void supervisorPrecedesOpeningConsoleReplySlot() {
     const auto reply = r.output.text.substr(offset,r.output.text.find('\n',offset)-offset);
     CHECK(reply.find("withdrawn") != std::string::npos);
 }
+void wiredStopRetainsItsResult(bool fail) {
+    Fixture r;
+    struct Pin { bool fail; unsigned writes; } pin{false, 0};
+    E::StopLinePins pins;
+    pins.context = &pin;
+    pins.writeRun = [](void* context, bool) {
+        auto& pin = *static_cast<Pin*>(context);
+        ++pin.writes;
+        return pin.fail ? M::Status(M::Err::INVALID_CONFIG, 77, "pin write failed") : M::Ok();
+    };
+    E::StopLine line(pins, E::StopLineConfig{});
+    CHECK(line.begin(r.now) && r.console.attachStopLine(line));
+    r.output.blocked = true;
+    r.line("@7 caps");
+    for (unsigned i = 0; i < 100; ++i) r.tick();
+    CHECK(r.console.stats().queued == E::ProbeConsole::ORDINARY_REPLIES);
+    pin.fail = fail;
+    r.line("@8 stopline stop");
+    r.tick();
+    E::CanEvent event;
+    E::CanTerminal result;
+    while (E::canRuntimeTakeEvent(r.ingress, event)) {
+        if (event.kind == E::CanEventKind::TERMINAL && event.id.requestId == 8) {
+            CHECK(E::canRuntimeInspect(r.ingress, event.id, result));
+            break;
+        }
+    }
+    CHECK(result.outcome == (fail ? E::CanOutcome::FAILED : E::CanOutcome::SUCCEEDED));
+    CHECK(result.uncertain == fail && pin.writes == 2);
+    // A later physical write must not change the reply already owed to this caller.
+    pin.fail = !fail;
+    (void)line.stop(E::StopLineCause::REQUEST, r.now);
+    r.output.blocked = false;
+    for (unsigned i = 0; i < 500; ++i) r.tick();
+    const size_t start = r.output.text.find("\"id\":8,");
+    CHECK(start != std::string::npos);
+    const auto reply = r.output.text.substr(start, r.output.text.find('\n', start) - start);
+    CHECK(reply.find(fail ? "\"state\":\"unknown\"" : "\"state\":\"stopped\"") != std::string::npos);
+    CHECK(reply.find(fail ? "\"ok\":false" : "\"ok\":true") != std::string::npos);
+    CHECK(pin.writes == 3);
+}
+void queuedEnableCannotAcquireANewAttachment() {
+    Fixture r;
+    const auto axis = r.live.channel.binding.logicalAxisId;
+    CHECK(r.console.detachMotion(axis));
+    const std::string command = "@14 enable " + std::to_string(axis);
+    r.line(command.c_str());
+    CHECK(r.console.attachMotion(r.motion));
+    const unsigned before = r.wire.sentCount;
+    for (unsigned i = 0; i < 100; ++i) r.tick();
+    CHECK(r.wire.sentCount == before);
+    CHECK(r.output.text.find("console_axis_changed_while_queued") != std::string::npos);
+}
+void queuedReadKeepsTheSelectedNodeWithoutMotion() {
+    if (C::SdoClient::CHANNELS < 2) return;
+    Fixture r(true);
+    E::ProbeDevice device(r.app, r.owner, r.services);
+    CHECK(r.console.attachDevice(device));
+    CHECK(r.console.detachMotion(r.live.channel.binding.logicalAxisId));
+    CHECK(r.console.detachMotion(r.second.channel.binding.logicalAxisId));
+    r.line("@15 probe");
+    CHECK(device.selectSlot(1));
+    const unsigned before = r.wire.sentCount;
+    for (unsigned i = 0; i < 100; ++i) r.tick();
+    CHECK(r.wire.sentCount == before);
+    CHECK(r.output.text.find("console_axis_changed_while_queued") != std::string::npos);
+}
 void queuedConsoleExpiresWithoutMotion() {
     Fixture r;
     r.arm();
@@ -351,8 +620,106 @@ void queuedConsoleExpiresWithoutMotion() {
     for (unsigned i=0;i<50;++i) r.tick();
     CHECK(r.output.text.find("\"job_state\":\"loaded\"") != std::string::npos);
 }
+void positionalAndDefaultConsoleDeadlines() {
+    struct Case { const char* line; uint64_t durationUs; };
+    const Case cases[] = {
+        {"@22 probe 1", 1000}, {"@22 read state monitors 1", 1000},
+        {"@22 communication heartbeat 1000 1", 1000}, {"@22 read identity", 1000000},
+        {"@22 bitrate reopen 125000", 1000000}, {"@22 enable 101", 10000000}
+    };
+    for (const auto& item : cases) {
+        Fixture r;
+        r.output.blocked = true;
+        r.line("@10 caps");
+        for (unsigned i = 0; i < 60; ++i) r.tick();
+        CHECK(r.console.stats().queued == E::ProbeConsole::ORDINARY_REPLIES);
+        r.line(item.line);
+        E::CanIdentity id;
+        for (const auto& slot : r.ingress.slots)
+            if (slot.identity().source == E::CanSource::CONSOLE && slot.identity().requestId == 22)
+                id = slot.identity();
+        CHECK(id.token);
+        const unsigned sent = r.wire.sentCount;
+        const uint64_t cutoff = r.now + item.durationUs;
+        CHECK(E::canRuntimeService(r.ingress, r.executor.executor(), r.now));
+        CHECK(E::canRuntimeService(r.ingress, r.executor.executor(), cutoff));
+        E::CanTerminal terminal;
+        CHECK(E::canRuntimeInspect(r.ingress, id, terminal) && terminal.outcome == E::CanOutcome::EXPIRED);
+        CHECK(!terminal.nativeOperation && !terminal.uncertain && r.wire.sentCount == sent);
+    }
+}
+void estimatedMoveRejectsQueuedIntentChange() {
+    struct Case { const char* setter; const char* move; };
+    const Case cases[] = {
+        {"@4 speed 120 rpm", "@5 moveby 3200 steps"},
+        {"@4 accel 300 ms", "@5 move relative 3200 steps native 60 configured"}
+    };
+    for (const auto& test : cases) {
+        Fixture r;
+        r.arm();
+        const char* initial[] = {"@1 speed 60 rpm", "@2 accel 100 ms", "@3 decel 100 ms"};
+        for (const char* setting : initial) {
+            r.line(setting);
+            for (unsigned i = 0; i < 30; ++i) r.tick();
+        }
+        r.one.witness = witness(r, 0);
+        r.line(test.setter);
+        r.line(test.move);
+        E::CanIdentity id;
+        for (const auto& slot : r.ingress.slots)
+            if (slot.identity().source == E::CanSource::CONSOLE && slot.identity().requestId == 5)
+                id = slot.identity();
+        CHECK(id.token);
+        const auto sent = r.wire.sentCount;
+        for (unsigned i = 0; i < 30; ++i) r.tick();
+        CHECK(r.output.text.find("move_intent_changed_while_queued") != std::string::npos);
+        CHECK(!r.motion.retained() && r.wire.sentCount == sent);
+    }
+}
+void estimatedConsoleMoveKeepsReceiptDeadline() {
+    Fixture r;
+    r.arm();
+    r.line("@1 accel 100 ms");
+    for (unsigned i = 0; i < 30; ++i) r.tick();
+    r.line("@2 decel 100 ms");
+    for (unsigned i = 0; i < 30; ++i) r.tick();
+    M::TimingPolicy policy;
+    policy.estimateFactorPercent = 100;
+    policy.estimateMarginUs = 0;
+    CHECK(r.owner.setTiming(r.live.channel.binding, policy, r.now));
+    r.one.witness = witness(r, 0);
+    r.line("@3 move relative 3200 steps native 60 configured");
+    E::CanIdentity id;
+    for (const auto& slot : r.ingress.slots)
+        if (slot.identity().source == E::CanSource::CONSOLE && slot.identity().requestId == 3)
+            id = slot.identity();
+    CHECK(id.token);
+    // One turn at 60 rpm and 100 ms in each ramp. A later change to the margin cannot extend this command.
+    const uint64_t cutoff = r.now + 1200000;
+    policy.estimateMarginUs = 5000000;
+    CHECK(r.owner.setTiming(r.live.channel.binding, policy, r.now));
+    CHECK(E::canRuntimeService(r.ingress, r.executor.executor(), cutoff));
+    E::CanTerminal terminal;
+    CHECK(E::canRuntimeInspect(r.ingress, id, terminal) && terminal.outcome == E::CanOutcome::EXPIRED);
+    CHECK(!terminal.nativeOperation && !r.motion.retained());
+}
 }
 int main() {
+    estimatedMoveRejectsQueuedIntentChange();
+    estimatedConsoleMoveKeepsReceiptDeadline();
+    retainedNativeAgeRefusal();
+    positionalAndDefaultConsoleDeadlines();
+    queuedReadKeepsTheSelectedNodeWithoutMotion();
+    retainedBoardRefusal();
+    wiredStopRetainsItsResult(false);
+    wiredStopRetainsItsResult(true);
+    queuedGroupKeepsItsOriginalMembers(false);
+    queuedGroupKeepsItsOriginalMembers(true);
+    lineTripWaitsForTypedGroup();
+    typedReadPreservesServerAbort();
+    jobWaitsOnOrdinaryDriveReads();
+    fastStopOvertakesOneGroupMember();
+    queuedEnableCannotAcquireANewAttachment();
     retainedRealMoveWithBlockedOutput();
     consoleTerminalBeforeBulkDelivery();
     haltWhileBothAxesRun();

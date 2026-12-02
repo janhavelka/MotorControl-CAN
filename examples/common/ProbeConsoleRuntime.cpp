@@ -29,6 +29,11 @@ const char* admissionName(CanAdmission a) {
     default: return "runtime_command_invalid";
     }
 }
+bool usesMotionAttachment(const CanCommand& command, const char* name) {
+    return command.motion || command.priority == CanPriority::AXIS_STOP ||
+           is(name, "mode") || is(name, "motor-release") || is(name, "alarm-clear") ||
+           is(name, "position-clear");
+}
 }
 ProbeMotion* CanRuntimeMotion::lineAxis(const ConsoleLine& line) const noexcept {
     if (auto* change = console_.motionForChange(line)) return change;
@@ -39,6 +44,12 @@ ProbeMotion* CanRuntimeMotion::lineAxis(const ConsoleLine& line) const noexcept 
         return whole(line.token(1), 1, UINT32_MAX, axis) ? console_.motionForAxis(uint32_t(axis)) : nullptr;
     }
     return console_.selectedMotion();
+}
+const L::ReadTarget* CanRuntimeMotion::lineTarget(const ConsoleLine& line, const CanCommand& command) const noexcept {
+    // Reads and settings can address a selected node without a motion attachment.
+    if (!usesMotionAttachment(command, line.token(0))) return console_.app_.selected();
+    const auto* attachment = lineAxis(line);
+    return attachment ? &attachment->target() : nullptr;
 }
 CanRuntimeMotion::Line* CanRuntimeMotion::findLine(const CanIdentity& id) noexcept {
     for (auto& line : lines_) if (identity(line.id, id)) return &line;
@@ -56,7 +67,8 @@ void CanRuntimeMotion::submitLine(const ConsoleLine& line, const char* bytes, si
     // Numbered commands retain their caller ID. Human input uses its own producer namespace.
     c.id.source = line.json ? CanSource::CONSOLE : CanSource::CONSOLE_HUMAN;
     c.id.requestId = line.json ? line.id : nextLine_ < UINT32_MAX ? ++nextLine_ : 0;
-    c.noDeadline = true;
+    c.deadlineUs = console_.lineDeadline(line, now);
+    c.noDeadline = !c.deadlineUs;
     c.motion = is(name,"move") || is(name,"moveby") || is(name,"moveto") || is(name,"enable") ||
         (is(name,"home") && !is(first,"methods") && !is(first,"check") && !is(first,"read")) ||
         (is(name,"velocity") && !is(first,"read"));
@@ -68,16 +80,16 @@ void CanRuntimeMotion::submitLine(const ConsoleLine& line, const char* bytes, si
         c.fast = !(is(first,"normal") || is(line.token(2),"normal"));
     } else if (is(name,"stopline") && is(first,"stop")) c.priority = CanPriority::GROUP_STOP;
     else if (is(name,"recover") || (is(name,"bitrate") && is(first,"reopen"))) c.priority = CanPriority::RECOVERY;
-    if (auto* m = lineAxis(line)) {
-        for (unsigned i = 0; i < CAN_RUNTIME_AXES; ++i) if (motion(i) == m) c.channel = uint8_t(i);
-        c.binding = m->target().channel.binding;
-        c.nodeGeneration = m->target().nodeGeneration;
-    }
-    int64_t ms;
-    if (line.count >= 3 && is(line.token(line.count-2),"deadline") &&
-        whole(line.token(line.count-1), 1, INT64_MAX/1000, ms) && uint64_t(ms) <= (uint64_t(INT64_MAX)-now)/1000) {
-        c.noDeadline = false;
-        c.deadlineUs = now + uint64_t(ms)*1000;
+    if (const auto* target = lineTarget(line, c)) {
+        c.binding = target->channel.binding;
+        c.nodeGeneration = target->nodeGeneration;
+        for (unsigned i = 0; i < CAN_RUNTIME_AXES; ++i) {
+            L::ReadTarget configured;
+            if (boundTarget(i, configured) && M::sameBinding(c.binding, configured.channel.binding)) {
+                c.channel = uint8_t(i);
+                break;
+            }
+        }
     }
     const auto reject = [&](const char* reason) {
         const auto drops = console_.stats_.outputDropped;
@@ -101,6 +113,22 @@ void CanRuntimeMotion::submitLine(const ConsoleLine& line, const char* bytes, si
     Line* receiver = nullptr;
     for (auto& pending : lines_) if (!pending.id.token) { receiver = &pending; break; }
     if (!receiver) { reject("runtime_results_full"); return; }
+    const bool newMove = is(name, "moveby") || is(name, "moveto") ||
+        (is(name, "move") && (is(first, "absolute") || is(first, "relative") || is(first, "angle")));
+    uint8_t estimatedChannel = 0;
+    if (newMove && !(line.count >= 3 && is(line.token(line.count - 2), "deadline"))) {
+        if (auto* motion = lineAxis(line)) {
+            const auto estimate = console_.estimateLineDeadline(line, *motion, now, c.deadlineUs);
+            if (!estimate) {
+                const auto drops = console_.stats_.outputDropped;
+                console_.error(line.id, line.json, name, estimate.msg, false, estimate.code, estimate.detail);
+                if (console_.stats_.outputDropped != drops) canRuntimeNoteOutputLoss(ingress_, true);
+                return;
+            }
+            c.noDeadline = false;
+            estimatedChannel = uint8_t(c.channel + 1);
+        }
+    }
     char* text = textBuffer(slot);
     if (slot >= ORDINARY_LINES && size >= SHORT_BYTES) {
         // Keep valid stop/recovery commands with long runs of separator whitespace compact.
@@ -122,12 +150,22 @@ void CanRuntimeMotion::submitLine(const ConsoleLine& line, const char* bytes, si
     const auto admission = canRuntimeSubmit(ingress_, c, now, assigned);
     if (admission != CanAdmission::ACCEPTED) { reject(admissionName(admission)); return; }
     receiver->id = assigned;
+    receiver->estimatedChannel = estimatedChannel;
     textOwners_[slot] = assigned.token;
     receiver->json = line.json;
     size_t count = 0;
     const auto* commands = consoleCommands(count);
-    for (size_t i = 0; i < count; ++i)
-        if (is(name, commands[i].name)) { receiver->name = commands[i].name; break; }
+    for (size_t i = 0; i < count; ++i) {
+        if (!is(name, commands[i].name)) continue;
+        receiver->name = commands[i].name;
+        const auto effect = commands[i].effect;
+        const bool deviceWork = effect == ConsoleEffect::DEVICE_READ || effect == ConsoleEffect::DEVICE_SETTING ||
+                                effect == ConsoleEffect::DEVICE_ACTION;
+        const bool independent = is(name, "discover") || is(name, "sync") || is(name, "stopline") ||
+                                 (is(name, "nmt") && is(line.token(2), "broadcast"));
+        receiver->checkTarget = !independent && (c.binding.logicalAxisId || deviceWork || is(name, "timing"));
+        break;
+    }
 }
 void CanRuntimeMotion::rememberTerminal(const ProbeConsole::Operation& op) noexcept {
     for (auto& pending : lines_) {
@@ -161,7 +199,7 @@ void CanRuntimeMotion::rememberTerminal(const ProbeConsole::Operation& op) noexc
             for (unsigned i = 0; i < CAN_RUNTIME_AXES; ++i)
                 for (unsigned n = 0; n < console_.groupStop_->memberCount(); ++n) {
                     const auto* member = console_.groupStop_->member(n);
-                    if (member->motion != motion(i)) continue;
+                    if (member->logicalAxisId != ingress_.groupBindings[i].logicalAxisId) continue;
                     pending.affectedMask |= uint8_t(1u << i);
                     if (member->accepted && member->finished && !member->stop.result.uncertain &&
                         member->stop.sequenced.completion == M::ActionCompletion::OBSERVED)
@@ -220,6 +258,11 @@ bool CanRuntimeMotion::startLine(const CanCommand& c, Line& pending, ConsoleLine
         out.status = M::Status(M::Err::INVALID_CONFIG, 0, "console_text_identity_missing");
         return true;
     }
+    if (pending.estimatedChannel == UINT8_MAX) {
+        out.outcome = CanOutcome::REFUSED;
+        out.status = M::Status(M::Err::INVALID_CONFIG, 0, "move_intent_changed_while_queued");
+        return true;
+    }
     const char* text = textBuffer(slot);
     if (!parseConsoleLine(text, std::strlen(text), line)) {
         out.outcome = CanOutcome::REFUSED;
@@ -235,34 +278,53 @@ bool CanRuntimeMotion::startLine(const CanCommand& c, Line& pending, ConsoleLine
         out.status = M::Status(M::Err::INVALID_CONFIG, 0, "console_dispatch_reservation_lost");
         return true;
     }
-    if (c.binding.logicalAxisId && c.priority != CanPriority::GROUP_STOP) {
-        const auto* m = lineAxis(line);
-        if (!m || !M::sameBinding(c.binding, m->target().channel.binding) ||
-            (c.nodeGeneration && c.nodeGeneration != m->target().nodeGeneration)) {
+    // A queued device command cannot acquire an axis that was absent at submission.
+    if (c.priority != CanPriority::GROUP_STOP && pending.checkTarget) {
+        const auto* target = lineTarget(line, c);
+        const bool same = target ? M::sameBinding(c.binding, target->channel.binding) &&
+                                   c.nodeGeneration == target->nodeGeneration : !c.binding.logicalAxisId;
+        if (!same) {
             out.outcome = CanOutcome::REFUSED;
             out.status = M::Status(M::Err::INVALID_CONFIG, 0, "console_axis_changed_while_queued");
             return true;
         }
     }
-    char reason[80] = {};
-    const char* blocked = board_.check ? board_.check(board_.context, c, &line, now, reason) : nullptr;
+    const char* blocked = board_.check ? board_.check(board_.context, c, &line, now, out.guardUs) : nullptr;
     const auto drops = console_.stats_.outputDropped;
     pending.dispatched = true;
     textOwners_[slot] = 0;
     console_.dispatchError_ = false;
+    lineStopExecuted_ = false;
     const uint32_t previous = console_.nextOperation_;
-    if (blocked) console_.error(line.id, line.json, name, blocked);
+    if (blocked) console_.error(line.id, line.json, name, blocked, false, M::Err::INVALID_CONFIG, 0,
+                                out.guardUs ? blocked : nullptr, out.guardUs);
     else {
         console_.queuedUs_ = now - c.submittedUs;
+        console_.queuedDeadlineUs_ = c.deadlineUs;
         console_.dispatch(line, now);
+        console_.queuedDeadlineUs_ = 0;
         console_.queuedUs_ = 0;
     }
     pending.responded = console_.stats_.outputDropped == drops;
     if (console_.nextOperation_ != previous) pending.operation = console_.nextOperation_;
+    if (!console_.dispatchError_ && line.count > 1 &&
+        (is(name, "speed") || is(name, "accel") || is(name, "decel") || is(name, "motion"))) {
+        for (auto& waiting : lines_)
+            if (waiting.id.token && !waiting.dispatched && waiting.estimatedChannel == c.channel + 1)
+                waiting.estimatedChannel = UINT8_MAX;
+    }
     if (!console_.dispatchError_ && board_.accepted) board_.accepted(board_.context, c, &line, now);
     if (!pending.operation) {
+        if (lineStopExecuted_) {
+            pending.lineStopReply = true;
+            out.status = lineStopResult_;
+            out.outcome = lineStopResult_ ? CanOutcome::SUCCEEDED : CanOutcome::FAILED;
+            out.uncertain = lineStopState_.state == StopLineState::UNKNOWN;
+            return true;
+        }
         out.outcome = console_.dispatchError_ ? CanOutcome::REFUSED : CanOutcome::SUCCEEDED;
-        if (console_.dispatchError_) out.status = M::Status(M::Err::INVALID_CONFIG, 0,"console_command_refused");
+        if (console_.dispatchError_) out.status = M::Status(M::Err::INVALID_CONFIG, 0,
+                                                            blocked ? blocked : "console_command_refused");
         return true;
     }
     return false;
@@ -272,9 +334,15 @@ void CanRuntimeMotion::deliverConsole() noexcept {
         if (!pending.id.token) continue;
         CanTerminal result;
         if (!canRuntimeInspect(ingress_, pending.id, result) || result.outcome == CanOutcome::PENDING) continue;
-        if (!pending.responded) {
+        if (pending.lineStopReply) {
+            if (console_.controlCount_ == ProbeConsole::CONTROL_REPLIES ||
+                !console_.stopLineReply(pending.json, pending.json ? pending.id.requestId : 0,
+                                        lineStopState_, result.status, true)) continue;
+        } else if (!pending.responded) {
             if (console_.controlCount_ == ProbeConsole::CONTROL_REPLIES) continue;
-            console_.error(pending.json ? pending.id.requestId : 0, pending.json, pending.name, result.status.msg, true, result.status.code, result.status.detail);
+            console_.error(pending.json ? pending.id.requestId : 0, pending.json, pending.name, result.status.msg,
+                           true, result.status.code, result.status.detail, result.guardUs ? result.status.msg : nullptr,
+                           result.guardUs);
             pending.responded = true;
         }
         for (auto& owner : textOwners_) if (owner == pending.id.token) owner = 0;
@@ -342,6 +410,20 @@ void CanRuntimeMotion::dispatchJob(const ConsoleLine& line, uint64_t now) noexce
               jobStateName(job.state),jobReasonName(job.reason),static_cast<unsigned long>(job.runId),
               static_cast<unsigned long>(job.stepIndex),unsigned(job.startedAxes),unsigned(job.stopAttempted),
               unsigned(job.stopConfirmed),unsigned(job.stopUnconfirmed));
+    if (!job.terminalStatus) {
+        if (job.guardUs)
+            reply.add(line.json ? ",\"guard_us\":\"%llu\"" : " guard-us=%llu",
+                      static_cast<unsigned long long>(job.guardUs));
+        reply.add(line.json ? ",\"terminal_error\":" : " terminal-error=");
+        const size_t errorStart = reply.used;
+        reply.string(job.terminalStatus.msg);
+        // A board callback may supply more text than fits alongside the fixed job fields.
+        if (!reply.valid || reply.used + 3 > sizeof reply.bytes) {
+            reply.used = errorStart;
+            reply.valid = true;
+            reply.string(M::errToString(job.terminalStatus.code));
+        }
+    }
     reply.end(line.json);
     if (reply.valid) console_.enqueue(reply.bytes, false, line.id);
 }

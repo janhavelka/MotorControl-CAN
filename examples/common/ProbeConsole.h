@@ -367,6 +367,7 @@ class ProbeConsole {
     class CanRuntimeMotion* runtime_ = nullptr;
     bool dispatchError_ = false;
     uint64_t queuedUs_ = 0; // Time already spent waiting by the current runtime command.
+    uint64_t queuedDeadlineUs_ = 0; // Original cutoff of the command being dispatched.
     ProbeDevice* device_ = nullptr;
     ProbeSettings* settings_ = nullptr;
     ProbeCommissioning* commissioning_ = nullptr;
@@ -446,6 +447,7 @@ class ProbeConsole {
     bool enqueue(const char* text, bool control = false, uint32_t request = 0,
                  uint32_t terminal = 0) noexcept;
     void dispatch(ConsoleLine& line, uint64_t now) noexcept;
+    static uint64_t lineDeadline(const ConsoleLine& line, uint64_t receivedUs) noexcept;
     void dispatchLocal(const ConsoleLine& line, uint64_t now, size_t index) noexcept;
     void dispatchTiming(const ConsoleLine& line, uint64_t now) noexcept;
     void dispatchLink(const ConsoleLine& line, uint64_t now) noexcept;
@@ -460,6 +462,12 @@ class ProbeConsole {
     void reportEnableFaults() noexcept;
     void dispatchEnableFault(const ConsoleLine& line) noexcept;
     void dispatchMotion(ConsoleLine& line, uint64_t now) noexcept;
+    MotorControlCAN::Status prepareMoveLine(const ConsoleLine& line, const SimpleMoveIntent& intent,
+        const MotorControlCAN::AxisConfig& axis, MotorControlCAN::MoveRequest& request,
+        MotorControlCAN::LICHUAN_C::MoveProfile& profile, MotorControlCAN::LICHUAN_C::PreparedAccelerationRamp& convertedRamp,
+        uint8_t& rampField) noexcept;
+    MotorControlCAN::Status estimateLineDeadline(const ConsoleLine& line, ProbeMotion& motion,
+                                                 uint64_t now, uint64_t& cutoff) noexcept;
     void dispatchLimits(const ConsoleLine& line, uint64_t now) noexcept;
     void velocityChangeAccepted(const ConsoleLine& line, uint32_t operation) noexcept;
     void motionIntentReply(const ConsoleLine& line, bool inspect) noexcept;
@@ -468,7 +476,9 @@ class ProbeConsole {
     MotorControlCAN::Status moveRamp(uint8_t kind, const MotorControlCAN::AccelerationRequest& acceleration,
                                      const MotorControlCAN::VelocityRequest& speed,
                                      const MotorControlCAN::AxisConfig& axis,
-                                     MotorControlCAN::LICHUAN_C::MoveProfile& profile) noexcept;
+                                     MotorControlCAN::LICHUAN_C::MoveProfile& profile,
+                                     MotorControlCAN::LICHUAN_C::PreparedAccelerationRamp& convertedRamp,
+                                     uint8_t& rampField) noexcept;
     MotorControlCAN::Status requestAction(ProbeMotion& motion, MotionKind kind, uint8_t mode,
                                          uint64_t nowUs, uint64_t deadlineUs) noexcept;
     bool motionValues(Operation& operation) noexcept;
@@ -478,6 +488,8 @@ class ProbeConsole {
                                            MotorControlCAN::LICHUAN_C::StopKind kind,
                                            GroupStopCause cause, uint64_t now) noexcept;
     void dispatchStopLine(const ConsoleLine& line, uint64_t now) noexcept;
+    bool stopLineReply(bool json, uint32_t id, const StopLineStatus& state,
+                       MotorControlCAN::Status status, bool control) noexcept;
     void serviceStopLine(uint64_t now) noexcept;
     bool groupStopTerminal(Operation& operation) noexcept;
     bool enqueueGroupStop(const char* text, uint32_t request, uint32_t terminal = 0) noexcept;

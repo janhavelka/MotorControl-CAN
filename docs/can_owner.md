@@ -919,3 +919,13 @@ command. Immediate dispatch results reach the supervisor before the next dispatc
 no scheduled recovery. Command, result, event, TX, RX and trace metrics expose depth, capacity, peak
 and overflow. The eight-event queue evicts the oldest notification on overflow. Retained terminals
 survive event loss and deferred console dumps. [Command interface](../examples/common/CanRuntime.h)
+
+A submission timestamp later than the current worker pass leaves that request queued until the
+worker catches up. A group stop freezes the configured members at submission. If a member changes
+binding or reboots before dispatch, its result records the refusal and the other members can still
+stop. A newer fast stop supersedes an older group HALT only on that lane. Attachments remain
+borrowed until their active native work settles.
+
+Each node's no-response observation has a generation and completion time. Resetting diagnostic
+totals preserves this evidence, so the runner can detect a miss even when successive misses have
+the same timestamp.

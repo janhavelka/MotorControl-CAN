@@ -288,12 +288,17 @@ bool BenchConsole::sameSelection() const noexcept {
     const L::ReadTarget* current = firmware_.app().selected();
     return current ? selected_ && sameTarget(*current, selection_) : !selected_;
 }
-void BenchConsole::refuse(const ConsoleLine& line, const char* reason) noexcept {
+void BenchConsole::refuse(const ConsoleLine& line, const char* reason, uint64_t guardUs) noexcept {
     // The console's own refusal form (ProbeConsole::error), so a JSONL client correlates it by id.
     ConsoleText text;
     text.start(true, line.id, "reply", line.token(0));
     text.add(",\"ok\":false,\"status\":\"%s\",\"detail\":0,\"error\":", M::errToString(M::Err::INVALID_CONFIG));
-    text.string(reason);
+    if (guardUs) {
+        char message[80];
+        std::snprintf(message, sizeof message, "%s=%llu", reason, static_cast<unsigned long long>(guardUs));
+        text.string(message);
+    } else
+        text.string(reason);
     text.end(true);
     static const char fallback[] = "CONSOLE_REFUSED reason=bench; no work\n";
     if (text.valid && text.used < sizeof reply_)
@@ -314,7 +319,7 @@ unsigned BenchConsole::selectedNode() const noexcept {
                 return i + 1;
     return attached_;
 }
-BENCH_CONSOLE_NOINLINE const char* BenchConsole::motionRefusal(const ConsoleLine& line, uint64_t now, char (&reason)[80]) noexcept {
+BENCH_CONSOLE_NOINLINE const char* BenchConsole::motionRefusal(const ConsoleLine& line, uint64_t now, uint64_t& guardUs) noexcept {
     const RouteKind kind = admissionKind(line);
     unsigned node = attached_;
     if (const ProbeMotion* changed = console_.motionForChange(line)) {
@@ -323,10 +328,10 @@ BENCH_CONSOLE_NOINLINE const char* BenchConsole::motionRefusal(const ConsoleLine
             if (axes_[i] && &axes_[i]->motion == changed)
                 node = i + 1;
     }
-    return motionRefusal(node, kind, console_.motionForChange(line) != nullptr, now, reason);
+    return motionRefusal(node, kind, console_.motionForChange(line) != nullptr, now, guardUs);
 }
 const char* BenchConsole::motionRefusal(unsigned node, RouteKind kind, bool change, uint64_t now,
-                                        char (&reason)[80]) noexcept {
+                                        uint64_t& guardUs) noexcept {
     // Without an attachment the console refuses the line itself and nothing is admitted.
     if (kind == RouteKind::NONE || !node || !route_)
         return nullptr;
@@ -346,8 +351,8 @@ const char* BenchConsole::motionRefusal(unsigned node, RouteKind kind, bool chan
         if (now < first)
             return "arming_acquisition_after_command";
         if (M::ageGuardExceeded(first, now, settings.armingAgeUs)) {
-            std::snprintf(reason, sizeof reason, "arming_age_us=%llu", static_cast<unsigned long long>(settings.armingAgeUs));
-            return reason;
+            guardUs = settings.armingAgeUs;
+            return "arming_age_us";
         }
     }
     return nullptr;
@@ -380,7 +385,7 @@ BENCH_CONSOLE_NOINLINE void BenchConsole::nameStop(unsigned node, uint64_t now) 
     motion.setStopPrerequisites(*state, policy);
 }
 const char* BenchConsole::lineGate(const ConsoleLine& parsed, uint64_t now, const BenchActivity& bench,
-                                   char (&ageReason)[80]) noexcept {
+                                   uint64_t& guardUs) noexcept {
     attached_ = selectedNode();
     const bool stop = is(parsed.token(0), "stop");
     const ConsoleGate gate = benchConsoleGate(parsed);
@@ -398,7 +403,7 @@ const char* BenchConsole::lineGate(const ConsoleLine& parsed, uint64_t now, cons
         (is(parsed.token(0), "read") || is(parsed.token(0), "discover")) && !policy())
         reason = "read_width_policy_pending_release_bench_record";
     if (!reason)
-        reason = motionRefusal(parsed, now, ageReason);
+        reason = motionRefusal(parsed, now, guardUs);
     return reason;
 }
 
@@ -418,8 +423,8 @@ void BenchConsole::attachRuntimeMotion(CanRuntimeMotion& runtime) noexcept {
     runtime_ = &runtime;
     CanRuntimeMotion::Board policy;
     policy.context = this;
-    policy.check = [](void* p, const CanCommand& c, const ConsoleLine* line, uint64_t now, char (&detail)[80]) {
-        return static_cast<BenchConsole*>(p)->checkRuntime(c, line, now, detail);
+    policy.check = [](void* p, const CanCommand& c, const ConsoleLine* line, uint64_t now, uint64_t& guardUs) {
+        return static_cast<BenchConsole*>(p)->checkRuntime(c, line, now, guardUs);
     };
     policy.accepted = [](void* p,const CanCommand& c,const ConsoleLine* line,uint64_t) {
         static_cast<BenchConsole*>(p)->acceptedRuntime(c, line);
@@ -432,17 +437,17 @@ void BenchConsole::attachRuntimeMotion(CanRuntimeMotion& runtime) noexcept {
     };
     runtime.setBoard(policy);
 }
-const char* BenchConsole::checkRuntime(const CanCommand& c, const ConsoleLine* line, uint64_t now, char (&detail)[80]) noexcept {
+const char* BenchConsole::checkRuntime(const CanCommand& c, const ConsoleLine* line, uint64_t now, uint64_t& guardUs) noexcept {
     const bool stop = c.kind == CanCommandKind::STOP || c.kind == CanCommandKind::GROUP_STOP ||
                       (line && is(line->token(0),"stop"));
     if (line) {
-        const char* refusal = lineGate(*line, now, activity_, detail);
+        const char* refusal = lineGate(*line, now, activity_, guardUs);
         if (refusal) return refusal;
     } else {
         if (c.kind == CanCommandKind::RECOVER && !firmware_.recoverableInstall()) return "bench_image_has_no_host_recovery";
         if (!stop && activity_.wire) return "bench_wire_work_active";
         if (!stop && route_ && route_->inputReviewNode()) return "input-review";
-        if (const char* refusal = motionRefusal(unsigned(c.channel)+1, typedRoute(c.kind), false, now, detail)) return refusal;
+        if (const char* refusal = motionRefusal(unsigned(c.channel)+1, typedRoute(c.kind), false, now, guardUs)) return refusal;
     }
     for (unsigned node = 1; node <= BENCH_NODES; ++node) {
         const auto before = admitted(axes_[node-1]);
@@ -502,10 +507,10 @@ ConsoleInput BenchConsole::take(uint8_t byte, uint64_t now, const BenchActivity&
     if (parseConsoleLine(line_, used_, parsed)) {
         gate = benchConsoleGate(parsed);
         stop = is(parsed.token(0), "stop");
-        char ageReason[80] = {};
-        const char* reason = lineGate(parsed, now, bench, ageReason);
+        uint64_t guardUs = 0;
+        const char* reason = lineGate(parsed, now, bench, guardUs);
         if (reason) {
-            refuse(parsed, reason);
+            refuse(parsed, reason, guardUs);
             return ConsoleInput::REFUSED;
         }
         kind = admissionKind(parsed);
@@ -708,7 +713,6 @@ const char* BenchConsole::arm(BenchAxis& x, uint64_t now) noexcept {
         options.maxPolls = uint32_t((L::VELOCITY_EXPERIMENT_MAXIMUM_DURATION_US + options.pollIntervalUs - 1) /
                                     options.pollIntervalUs);
         options.maximumAgeUs = settings.velocityAgeUs;
-        options.requiredStopBudgetUs = 8 * M::serviceBudgetUs(settings.responseTimeoutUs);
         options.commandIntervalUs = L::ENABLE_WORD_INTERVAL_US;
         options.stopKind = evidence.stopKind;
         options.enableWindowUs = uint64_t(ROUTE_VELOCITY_WINDOW_MS) * 1000;

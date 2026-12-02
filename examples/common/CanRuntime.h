@@ -97,6 +97,7 @@ struct CanTerminal {
     MotorControlCAN::Binding binding; ///< Original frozen axis binding.
     CanOutcome outcome = CanOutcome::PENDING; ///< Service outcome.
     MotorControlCAN::Status status; ///< Native/local reason, with static diagnostic text.
+    uint64_t guardUs = 0; ///< Positive age cap named by the board or motion refusal, in microseconds.
     uint64_t completedUs = 0; ///< Worker publication time, microseconds.
     uint32_t nativeOperation = 0; ///< Native operation identity, if one was created.
     MotorControlCAN::ActionOutcome nativeOutcome = MotorControlCAN::ActionOutcome::NONE; ///< Retained native cause.
@@ -111,8 +112,9 @@ struct CanTerminal {
     uint8_t checkedMask = 0; ///< Group member lanes with their own checked standstill.
     bool standstillKnown = false; ///< A fresh READ_STATE reported standstill evidence.
     bool standstill = false; ///< Meaningful only with standstillKnown.
-    bool inputKnown = false; ///< A fresh READ_STATE acquired the requested input mask.
-    uint32_t inputs = 0; ///< READ_STATE raw input mask when inputKnown.
+    bool inputKnown = false; ///< A fresh READ_STATE acquired logical input levels.
+    uint32_t inputs = 0; ///< Reported logical input word when inputKnown; CL86-C supplies 2101:00.
+    uint32_t knownInputsMask = UINT32_MAX; ///< Bits the backend defines when inputKnown; CL86-C defines X0..X6.
 };
 /** Whole queue observation; counters saturate. */
 struct CanQueueStats {
@@ -137,6 +139,7 @@ struct CanAxisStatus {
     uint64_t heartbeatUs = 0; ///< Most recent observed heartbeat.
     uint64_t responseUs = 0; ///< Most recent native response.
     uint32_t faultGeneration = 0; ///< Saturating fault occurrence count or observed rising edges.
+    uint32_t noResponseGeneration = 0; ///< Native no-response occurrences, independent of resettable diagnostic totals.
     uint32_t uncertaintyGeneration = 0; ///< Saturating count of uncertain terminals affecting this lane.
     uint32_t inhibitGeneration = 0; ///< Saturating count of transitions to inhibited.
     uint32_t standstillGeneration = 0; ///< Advances only on explicit successful acknowledgement for this binding.
@@ -252,6 +255,7 @@ struct IngressState {
     unsigned pollCursor = 0, ordinaryCursor = 0, stopCursor = 0, eventHead = 0;
     MotorControlCAN::Binding groupBindings[CAN_RUNTIME_AXES];
     uint32_t groupNodes[CAN_RUNTIME_AXES] = {};
+    uint8_t groupSuperseded = 0;
     CanTerminal lastDispatch;
     bool dispatchTerminal = false;
     /** @endcond */
@@ -273,7 +277,8 @@ bool canRuntimeInspect(CanRuntimeDetail::IngressState& state, const CanIdentity&
 /** Release exactly one retained terminal. @param state Ingress. @param id Exact admitted identity.
  * @param result Copied terminal; unchanged on failure. @return True when the terminal was transferred. */
 bool canRuntimeTake(CanRuntimeDetail::IngressState& state, const CanIdentity& id, CanTerminal& result) noexcept;
-/** Request local withdrawal. Active commands keep their own settlement and uncertainty.
+/** Request local withdrawal. Dispatched finite velocity, stop and recovery retain their own
+ * settlement. Dispatched console operations use the console's native cancellation command.
  * @param state Ingress. @param id Exact admitted identity. @return True on the first pending withdrawal. */
 bool canRuntimeCancel(CanRuntimeDetail::IngressState& state, const CanIdentity& id) noexcept;
 /** Recheck the selected dispatch immediately before its first native effect. A deferred backend

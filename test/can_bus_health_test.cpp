@@ -629,6 +629,7 @@ void statisticsResetPreservesUncertaintyHistoryAndLiveWork() {
     auto h = r.health();
     CHECK(h.totalFailures == 0 && h.totalSuccess == 0 && h.consecutiveFailures == 1);
     CHECK(h.totalMisses == 0 && h.consecutiveNoResponse == 1); // Streaks survive the reset.
+    CHECK(h.noResponseGeneration == 1 && h.lastNoResponseUs == r.done(write).service.completedUs);
     CHECK(h.state == O::DriverState::DEGRADED && h.lastErrorKnown &&
           h.lastErrorUs == before.lastErrorUs);
     CHECK(h.lastError.code == before.lastError.code &&

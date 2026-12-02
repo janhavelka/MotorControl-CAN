@@ -249,9 +249,11 @@ void CanBusOwner::recordTerminal(Slot& slot) noexcept {
         for (HealthRecord& record : health_)
             if (record.bound &&
                 sameNode(record.binding, completion.service.transfer.channel.binding)) {
-                if (completion.evidence == EvidenceClass::NO_ANSWER)
+                if (completion.evidence == EvidenceClass::NO_ANSWER) {
                     detail::add(record.value.consecutiveNoResponse);
-                else
+                    detail::add(record.value.noResponseGeneration);
+                    record.value.lastNoResponseUs = completion.service.completedUs;
+                } else
                     record.value.consecutiveNoResponse = 0;
             }
     }

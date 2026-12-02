@@ -1071,11 +1071,12 @@ Status validateVelocityAdmission(const VelocityContext& c, const AxisReservation
          budget(c.options, CYCLE_FIELDS + 1) >= c.stopDueUs - now))
         return error(VelocityError::TIME,
                      "velocity download budget no longer fits before stop due");
+    if (c.latest.earliestUs > now || (!started && c.inputAdmission.earliestUs > now))
+        return error(VelocityError::STATE, "velocity evidence is after the processing time");
     if (ageGuardExceeded(c.latest.earliestUs, now, c.options.maximumAgeUs))
         return error(c.phase == VelocityPhase::CHANGE ? VelocityError::TIME : VelocityError::STATE,
                      "velocity maximumAgeUs exceeded by the prerequisite observation");
-    if (!started && (c.inputAdmission.earliestUs > now ||
-                     ageGuardExceeded(c.inputAdmission.earliestUs, now, c.options.maximumAgeUs)))
+    if (!started && ageGuardExceeded(c.inputAdmission.earliestUs, now, c.options.maximumAgeUs))
         return error(VelocityError::STATE, "velocity maximumAgeUs exceeded by motion limit evidence");
     return Ok();
 }

@@ -343,7 +343,9 @@ class ProbeMotion {
      * @param evidence Copied qualification. A bound VELOCITY record (useRecord) replaces it, unless it is
      * an ATTENDED_EXPERIMENT, which takes precedence over the record.
      * @param profile Copied native ramps.
-     * @param options Copied finite budgets. @return Same atomic setter contract as moves. */
+     * @param options Copied budgets. A zero stop reserve selects eight exchanges at the binding timeout
+     * in effect when the run is requested. A positive reserve is used as supplied.
+     * @return Same atomic setter contract as moves. */
     MotorControlCAN::Status
     setVelocityPrerequisites(const MotorControlCAN::LICHUAN_C::ReadContext& state,
                              const MotorControlCAN::LICHUAN_C::IdentityObservation& identity,
@@ -451,6 +453,14 @@ class ProbeMotion {
     /** Effective age guard for the next move, velocity, home or stop admission.
      * @param kind Requested motion kind. @return Inclusive microseconds, or zero when off or inapplicable. */
     uint64_t evidenceAgeUs(MotionKind kind) const noexcept;
+    /** Identify the age setting behind a refused motion request.
+     * @param status Native or profile refusal.
+     * @param kind Requested motion kind.
+     * @param change True for a change to an admitted motion with frozen options.
+     * @param[out] capUs Applicable positive microseconds, zero for a different refusal.
+     * @return Static guard field name or null. */
+    const char* refusedAgeGuard(MotorControlCAN::Status status, MotionKind kind, bool change,
+                                uint64_t& capUs) const noexcept;
     /** Estimate a move cutoff using the binding's timing policy and current admitted evidence.
      * @param request Exact position and speed. @param profile Both ramp times.
      * @param nowUs Supplied decision time. @param[out] cutoff Estimated exclusive time on success.

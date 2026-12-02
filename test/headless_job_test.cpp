@@ -140,6 +140,18 @@ void expiryAndInvalidInput() {
     CHECK(r.job.status().reason == E::JobReason::DEADLINE && r.job.status().state == E::JobState::WAITING);
     CHECK(!r.stops[0] && !r.stops[1]);
 }
+void anotherMissAtSameTimestamp() {
+    Rig r;
+    r.status.axes[1].noResponseKnown = true;
+    r.status.axes[1].noResponseUs = r.now;
+    r.status.axes[1].noResponseGeneration = 1;
+    r.pass();
+    r.startPair();
+    ++r.status.axes[1].noResponseGeneration;
+    r.pass(30);
+    CHECK(r.job.status().state == E::JobState::WAITING && r.job.status().reason == E::JobReason::PRESENCE_LOST);
+    CHECK(r.job.status().stopConfirmed == 3 && r.stops[0] == 1 && r.stops[1] == 1);
+}
 void explicitStopWithoutPreviousJobMotion() {
     Rig r;
     E::JobStep step;
@@ -169,6 +181,7 @@ int main() {
     waitsAndAcknowledgement();
     for (unsigned i = 0; i < 4; ++i) asynchronousFailure(i);
     expiryAndInvalidInput();
+    anotherMissAtSameTimestamp();
     explicitStopWithoutPreviousJobMotion();
     checkedHaltBeforeInterruptedMoveTerminal();
     std::puts("Headless job: waits, exact acknowledgements, fault, presence, uncertainty and stop settlement passed");

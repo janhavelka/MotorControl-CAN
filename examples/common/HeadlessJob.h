@@ -15,12 +15,12 @@ enum class JobAction : uint8_t {
     STOP, ///< Explicit HALT or fast stop.
     WAIT_STANDSTILL, ///< Check a fresh native motion report.
     DWELL, ///< Wait until the supplied duration elapses.
-    WAIT_INPUT, ///< Check selected raw input bits.
+    WAIT_INPUT, ///< Check selected effective logical input levels.
     OPERATOR_ACK ///< Wait for this run and step's acknowledgement.
 };
 /** A table is immutable from load until the run has finished and another table is loaded.
  * Positions use native command increments and rates use the armed profile's native RPM.
- * WAIT_INPUT tests the raw input mask from a successful READ_STATE. */
+ * WAIT_INPUT uses the backend's documented logical inputs from a successful READ_STATE. */
 struct JobStep {
     JobAction action = JobAction::DWELL; ///< Operation to perform.
     uint8_t channel = 0; ///< Zero-based runtime lane.
@@ -79,6 +79,8 @@ struct JobStatus {
     uint8_t stopUnconfirmed = 0; ///< Refused or unconfirmed abort stops.
     CanAdmission admission = CanAdmission::ACCEPTED; ///< Most recent command admission.
     CanOutcome terminal = CanOutcome::PENDING; ///< Outcome which stopped the job, if available.
+    MotorControlCAN::Status terminalStatus; ///< Native or board reason supplied with that terminal.
+    uint64_t guardUs = 0; ///< Positive age cap named by the terminal, in microseconds.
     JobCommandEvidence motion[CAN_RUNTIME_AXES]; ///< Latest admitted motion per lane.
     JobCommandEvidence stop[CAN_RUNTIME_AXES]; ///< Latest admitted stop per lane.
 };

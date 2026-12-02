@@ -1111,12 +1111,14 @@ void testVelocityArming() {
     // The run's stop kind is the arming line's, HALT: the library refuses the other.
     CHECK(has(r->command("@2 velocity 6 rpm native 12000 configured fast", 100), "\"ok\":false"));
     CHECK(r->route.motionAdmissions() == before);
+    CHECK(has(r->command("@51 timing response 110000", 100), "\"response_us\":110000"));
     first = r->driver.requests.size();
     const std::string run = r->command("@3 velocity 6 rpm native 12000 configured normal", 30000);
     CHECK(has(run, "\"id\":3,\"command\":\"velocity\",\"ok\":true,\"status\":\"OK\",\"result\":\"accepted\""));
     CHECK(has(run, "\"type\":\"terminal\",\"id\":3,\"command\":\"velocity\",\"ok\":true"));
     const L::VelocityContext& c = r->one.velocityAction();
     CHECK(c.state == M::ActionState::SUCCEEDED && c.rate.effectiveNative == 6 && !c.needsStop);
+    CHECK(c.options.service.responseTimeoutUs == 110000 && c.options.requiredStopBudgetUs == 1760000);
     const uint8_t halt[8] = {0x2b, 0x40, 0x60, 0, 0x0f, 0x01, 0, 0};
     bool stopped = false;
     for (size_t i = first; i < r->driver.requests.size(); ++i)

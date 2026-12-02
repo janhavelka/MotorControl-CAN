@@ -837,15 +837,14 @@ SimpleMoveIntent& ProbeConsole::motionIntent() noexcept {
 }
 bool ProbeConsole::detachMotion(uint32_t axisId) noexcept {
     ProbeMotion* motion = motionForAxis(axisId);
-    if (!motion)
+    if (!motion || (runtime_ && runtime_->holdsMotion(*motion)))
         return false;
+    if (groupStop_)
+        for (size_t i = 0; i < groupStop_->memberCount(); ++i)
+            if (groupStop_->member(i)->motion == motion) return false;
     for (const Operation& op : operations_) {
         if (op.used && op.attachment == motion)
             return false;
-        if (op.used && op.groupStop && groupStop_)
-            for (size_t n = 0; n < groupStop_->memberCount(); ++n)
-                if (groupStop_->member(n)->motion == motion)
-                    return false;
     }
     motions_[motionSlot(motion)] = MotionAttachment();
     return true;
@@ -1610,6 +1609,52 @@ void ProbeConsole::service(uint64_t now) noexcept {
         recordLineNext();
         diagnostic(now);
     }
+}
+
+uint64_t ProbeConsole::lineDeadline(const ConsoleLine& line, uint64_t receivedUs) noexcept {
+    const char* name = line.token(0);
+    const char* action = line.token(1);
+    uint64_t ms = 1000;
+    size_t token = line.count; // Fixed one-second service window unless the command names another.
+    if (line.count >= 3 && equal(line.token(line.count - 2), "deadline")) {
+        if (!unsignedDecimal(line.token(line.count - 1), ms) || !ms)
+            return 0; // Includes the explicit "none". The dispatcher diagnoses malformed lines.
+    } else if (equal(name, "probe")) {
+        token = 1;
+    } else if (equal(name, "read")) {
+        uint32_t timeout = 0;
+        token = equal(action, "state") && line.count > 2 && !decimal(line.token(2), timeout) ? 3 : 2;
+    } else if (equal(name, "discover") && (equal(action, "probe") || equal(action, "identity") || equal(action, "passive"))) {
+        token = 2;
+    } else if (equal(name, "nmt") || (equal(name, "monitor") && !equal(action, "off")) || equal(name, "communication")) {
+        token = 3;
+    } else if (equal(name, "persistence")) {
+        token = equal(action, "save") ? 3 : equal(line.token(4), "without-backup") ? 5 : 4;
+    } else if (equal(name, "pdo") && equal(action, "apply")) {
+        token = equal(line.token(2), "timer") ? 4 : 3;
+    } else if (equal(name, "rpdo")) {
+        token = equal(action, "send") ? 4 : 9;
+    } else if (equal(name, "node-setting")) {
+        token = equal(action, "confirm") ? 3 : 6;
+    } else if (equal(name, "enable") || equal(name, "mode") || equal(name, "motor-release") ||
+               equal(name, "position-clear") || equal(name, "alarm-clear") ||
+               (equal(name, "home") && !equal(action, "methods") && !equal(action, "read") && !equal(action, "check"))) {
+        ms = 10000;
+    } else if (equal(name, "velocity") && !equal(action, "read")) {
+        uint64_t duration = 0;
+        if (equal(action, "change") || !unsignedDecimal(line.token(4), duration) || duration > UINT64_MAX - 10000)
+            return 0;
+        ms = 10000 + duration;
+    } else if (!(equal(name, "recover") || equal(name, "bitrate") || equal(name, "driver") ||
+                 equal(name, "control") || equal(name, "tuning") ||
+                 (equal(name, "io") && !equal(action, "inputs") && !equal(action, "snapshot") && !equal(action, "wiring")) ||
+                 (equal(name, "motion-profile") && (equal(action, "read") || equal(action, "restore"))) ||
+                 ((equal(name, "home") || equal(name, "velocity")) && equal(action, "read")))) {
+        return 0;
+    }
+    if (token < line.count && (!unsignedDecimal(line.token(token), ms) || !ms || ms > 60000))
+        return 0;
+    return ms <= (UINT64_MAX - receivedUs) / 1000 ? receivedUs + 1000 * ms : 0;
 }
 
 void ProbeConsole::dispatch(ConsoleLine& line, uint64_t now) noexcept {
@@ -2395,7 +2440,7 @@ void ProbeConsole::dispatchLocal(const ConsoleLine& line, uint64_t now, size_t i
             reject("invalid_arguments");
             return;
         }
-        if (now > UINT64_MAX - 1000000 || nextOperation_ == UINT32_MAX) {
+        if (now - queuedUs_ > UINT64_MAX - 1000000 || nextOperation_ == UINT32_MAX) {
             reject("time_or_id_exhausted");
             return;
         }
@@ -2805,14 +2850,9 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
         text.add(json ? ",\"result\":\"accepted\",\"operation_id\":%lu" : "accepted operation %lu",
                  static_cast<unsigned long>(op.id));
     };
-    const auto deadline = [&](size_t token, uint64_t& result) -> bool {
-        uint32_t ms = 1000;
-        if (token < count && !decimal(line.token(token), ms))
-            return false;
-        if (!ms || ms > 60000 || now > uint64_t(INT64_MAX) - uint64_t(ms) * 1000)
-            return false;
-        result = now - queuedUs_ + uint64_t(ms) * 1000;
-        return result > now;
+    const auto deadline = [&](uint64_t& result) {
+        result = lineDeadline(line, now - queuedUs_);
+        return result > now && result <= uint64_t(INT64_MAX);
     };
     if (equal(name, "sync")) {
         if (!sync_) {
@@ -2947,7 +2987,7 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             return;
         }
         uint64_t cutoff = 0;
-        if (count < end || count > end + 1 || !deadline(end, cutoff)) {
+        if (count < end || count > end + 1 || !deadline(cutoff)) {
             reject("invalid_workflow_deadline");
             return;
         }
@@ -3024,7 +3064,7 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             }
         if (!bitrate_.select || owner_.recoveryActive() || app_.readContext().state != M::ReadState::EMPTY ||
             (settings_ && settings_->active()) || (commissioning_ && commissioning_->retained()) ||
-            now > UINT64_MAX - 1000000 || nextOperation_ == UINT32_MAX) {
+            now - queuedUs_ > UINT64_MAX - 1000000 || nextOperation_ == UINT32_MAX) {
             reject("bitrate_reopen_unavailable");
             return;
         }
@@ -3074,7 +3114,7 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             return;
         }
         uint64_t cutoff = 0;
-        if (count < end || count > end + 1 || !deadline(end, cutoff)) {
+        if (count < end || count > end + 1 || !deadline(cutoff)) {
             reject("invalid_workflow_deadline");
             return;
         }
@@ -3152,7 +3192,7 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             }
         }
         uint64_t cutoff = 0;
-        if (count < end || count > end + 1 || !deadline(end, cutoff)) {
+        if (count < end || count > end + 1 || !deadline(cutoff)) {
             reject("invalid_workflow_deadline");
             return;
         }
@@ -3295,7 +3335,7 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             if (count != (equal(name, "control") || equal(name, "home") || equal(name, "velocity")
                               ? 2u
                               : 3u) ||
-                kind == L::ReadKind::PROBE || now > uint64_t(INT64_MAX) - 1000000) {
+                kind == L::ReadKind::PROBE || now - queuedUs_ > uint64_t(INT64_MAX) - 1000000) {
                 reject("invalid_native_read_group");
                 return;
             }
@@ -3333,7 +3373,7 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
                 return;
             }
             if (!settings_ || !app_.selected() || !sameReadTarget(*app_.selected(), settings_->target()) ||
-                now > uint64_t(INT64_MAX) - 1000000) {
+                now - queuedUs_ > uint64_t(INT64_MAX) - 1000000) {
                 reject("Q20_external_fresh_prerequisites_and_handoff_guard_required");
                 return;
             }
@@ -3391,7 +3431,7 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             }
             if (!settings_ || !app_.selected() ||
                 !sameReadTarget(*app_.selected(), settings_->target()) ||
-                now > uint64_t(INT64_MAX) - 1000000) {
+                now - queuedUs_ > uint64_t(INT64_MAX) - 1000000) {
                 reject("Q20_external_fresh_prerequisites_and_handoff_guard_required");
                 return;
             }
@@ -3443,7 +3483,7 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             }
             if (!settings_ || !app_.selected() ||
                 !sameReadTarget(*app_.selected(), settings_->target()) ||
-                now > uint64_t(INT64_MAX) - 1000000) {
+                now - queuedUs_ > uint64_t(INT64_MAX) - 1000000) {
                 reject("Q20_external_fresh_prerequisites_and_handoff_guard_required");
                 return;
             }
@@ -3509,7 +3549,7 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             ++end;
         }
         uint64_t cutoff = 0;
-        if (count < end || count > end + 1 || !deadline(end, cutoff)) {
+        if (count < end || count > end + 1 || !deadline(cutoff)) {
             reject("invalid_arguments");
             return;
         }
@@ -3610,7 +3650,7 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             }
             uint64_t cutoff = 0;
             uint8_t slots[DiscoveryPlan::CAPACITY] = {};
-            if (count < 4 || count > 3 + DiscoveryPlan::CAPACITY || !deadline(2, cutoff)) {
+            if (count < 4 || count > 3 + DiscoveryPlan::CAPACITY || !deadline(cutoff)) {
                 reject("explicit_targets_and_deadline_required");
                 return;
             }
@@ -3660,7 +3700,7 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
         const bool broadcast = equal(line.token(2), "broadcast");
         uint64_t cutoff = 0;
         if (!device_ || count < 3 || count > 4 ||
-            (!broadcast && !equal(line.token(2), "addressed")) || !deadline(3, cutoff)) {
+            (!broadcast && !equal(line.token(2), "addressed")) || !deadline(cutoff)) {
             reject("explicit_canopen_target_scope_and_deadline_required");
             return;
         }
@@ -3766,7 +3806,7 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             uint64_t cutoff = 0;
             if (!device_ || count < 3 || count > 4 || !decimal(line.token(1), interval) ||
                 !interval || interval > 60000 || !decimal(line.token(2), samples) || !samples ||
-                samples > 16 || !deadline(3, cutoff)) {
+                samples > 16 || !deadline(cutoff)) {
                 reject("invalid_finite_monitor_bounds");
                 return;
             }
@@ -3814,7 +3854,7 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             return;
         }
         if (equal(line.token(1), "read")) {
-            if (now > uint64_t(INT64_MAX) - 1000000) {
+            if (now - queuedUs_ > uint64_t(INT64_MAX) - 1000000) {
                 reject("invalid_time");
                 return;
             }
@@ -3838,7 +3878,7 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
         } else if (equal(line.token(1), "restore")) {
             if (!settings_ || !app_.selected() ||
                 !sameReadTarget(*app_.selected(), settings_->target()) ||
-                now > uint64_t(INT64_MAX) - 1000000) {
+                now - queuedUs_ > uint64_t(INT64_MAX) - 1000000) {
                 reject("fresh_external_restore_plan_and_settings_bridge_required");
                 return;
             }

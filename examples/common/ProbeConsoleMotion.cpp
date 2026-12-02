@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Grammar follows MotorControl-RS ProbeConsole; native policies remain in the typed CAN APIs.
 #include "ProbeConsoleText.h"
+#include "CanRuntimeMotion.h"
 #include <new>
 
 namespace MotorControlCANExample {
@@ -418,11 +419,16 @@ M::Status ProbeConsole::startGroupStop(bool json, uint32_t request, L::StopKind 
         (void)groupStop_->dropLine(now);
         return M::Status(M::Err::INVALID_CONFIG, 0, "group_stop_storage_unavailable");
     }
-    size_t count = 0;
-    for (const MotionAttachment& attachment : motions_)
-        if (attachment.motion)
-            groupMembers_[count++] = attachment.motion;
-    const M::Status status = groupStop_->request(groupMembers_, count, kind, now, cause);
+    M::Status status;
+    if (runtime_ && cause == GroupStopCause::REQUEST) {
+        status = runtime_->requestGroup(kind, now, 0);
+    } else {
+        size_t count = 0;
+        for (const MotionAttachment& attachment : motions_)
+            if (attachment.motion)
+                groupMembers_[count++] = attachment.motion;
+        status = groupStop_->request(groupMembers_, count, kind, now, cause);
+    }
     if (!status)
         return status;
     op.used = op.groupStop = true;
@@ -459,22 +465,33 @@ void ProbeConsole::dispatchStopLine(const ConsoleLine& line, uint64_t now) noexc
         return;
     }
     const StopLineStatus& s = stopLine_->status();
+    if (runtime_ && eq(action, "stop")) {
+        dispatchError_ = !status;
+        runtime_->lineStopState_ = s;
+        runtime_->lineStopResult_ = status;
+        runtime_->lineStopExecuted_ = true;
+        return;
+    }
+    if (!stopLineReply(line.json, line.id, s, status, false) && stats_.outputDropped != UINT32_MAX)
+        ++stats_.outputDropped;
+}
+bool ProbeConsole::stopLineReply(bool json, uint32_t id, const StopLineStatus& s,
+                                 M::Status status, bool control) noexcept {
     ConsoleText text;
-    text.start(line.json, line.id, "reply", "stopline");
-    text.add(line.json ? ",\"ok\":%s,\"status\":\"%s\",\"detail\":%ld,\"state\":\"%s\",\"cause\":\"%s\","
+    text.start(json, id, "reply", "stopline");
+    text.add(json ? ",\"ok\":%s,\"status\":\"%s\",\"detail\":%ld,\"state\":\"%s\",\"cause\":\"%s\","
                          "\"changed_us\":\"%llu\",\"driven\":%s,\"last_write\":\"%s\",\"trips\":%lu,"
                          "\"healthy\":%s,\"pulse_run\":%lu,\"permit\":%s"
                        : "%s %s detail=%ld state=%s cause=%s changed-us=%llu driven=%s last-write=%s trips=%lu "
                          "healthy=%s pulse-run=%lu permit=%s",
-             line.json ? truth(bool(status)) : status ? "OK" : "FAILED", M::errToString(status.code),
+             json ? truth(bool(status)) : status ? "OK" : "FAILED", M::errToString(status.code),
              static_cast<long>(status.detail), stopLineStateName(s.state), stopLineCauseName(s.cause),
              static_cast<unsigned long long>(s.changedUs), truth(s.driven), M::errToString(s.lastWrite.code),
              static_cast<unsigned long>(s.trips), truth(s.serviced && s.healthy),
              static_cast<unsigned long>(s.pulseRun),
-             !s.permitKnown ? (line.json ? "null" : "unknown") : truth(s.permit));
-    text.end(line.json);
-    if ((!text.valid || !enqueue(text.bytes, false, line.id)) && stats_.outputDropped != UINT32_MAX)
-        ++stats_.outputDropped;
+             !s.permitKnown ? (json ? "null" : "unknown") : truth(s.permit));
+    text.end(json);
+    return text.valid && enqueue(text.bytes, control, id);
 }
 // A trip the application did not ask for (gap, health, readback, pulse, time) stops every attached
 // axis with its own fast stop. The line is already down; GroupStop writes it again first.
@@ -490,7 +507,7 @@ void ProbeConsole::serviceStopLine(uint64_t now) noexcept {
         return;
     // An earlier group holds the slot until its release: keep the trip and say so once. Nothing
     // is sent to a drive meanwhile; the line itself is already dropped.
-    const bool busy = groupStop_ && (operations_[GROUP_OPERATION_SLOT].used || groupReplyUsed_);
+    const bool busy = groupStop_ && (groupStop_->result().id || operations_[GROUP_OPERATION_SLOT].used || groupReplyUsed_);
     M::Status status = M::Status(M::Err::INVALID_CONFIG, 0, "group_stop_storage_unavailable");
     if (!busy) {
         stopLinePending_ = false;
@@ -766,6 +783,45 @@ void ProbeConsole::dispatchLimits(const ConsoleLine& line, uint64_t now) noexcep
         enqueue(text.bytes, false, line.id);
 }
 
+M::Status ProbeConsole::prepareMoveLine(const ConsoleLine& line, const SimpleMoveIntent& intent,
+                                       const M::AxisConfig& axis, M::MoveRequest& request,
+                                       L::MoveProfile& profile, L::PreparedAccelerationRamp& convertedRamp,
+                                       uint8_t& rampField) noexcept {
+    const M::Status syntax(M::Err::ILLEGAL_VALUE, 0, "invalid_arguments_or_gated_policy");
+    if (eq(line.token(0), "move")) {
+        uint8_t rampKind = 0;
+        M::AccelerationRequest ramp;
+        return parseMove(line, axis, intent, request, profile, rampKind, ramp)
+            ? moveRamp(rampKind, ramp, request.speed, axis, profile, convertedRamp, rampField) : syntax;
+    }
+    M::PositionRequest position;
+    position.relative = eq(line.token(0), "moveby");
+    if ((line.count != 2 && line.count != 3) || !M::parseExactNumber(line.token(1), position.value) ||
+        (line.count == 3 && (!spatialUnit(line.token(2), position.unit) ||
+            position.unit == M::PositionUnit::FULL_STEPS || position.unit == M::PositionUnit::ENCODER_COUNTS ||
+            position.unit == M::PositionUnit::RADIANS)))
+        return syntax;
+    M::Status status = makeSimplePosition(position.value, position.unit, position.relative,
+                                         axis.binding.configurationGeneration, position);
+    if (status)
+        status = buildSimpleMove(intent, position, axis, !position.relative, request, profile, &convertedRamp);
+    if (status && intent.accelerationKnown)
+        rampField = 1;
+    return status;
+}
+
+M::Status ProbeConsole::estimateLineDeadline(const ConsoleLine& line, ProbeMotion& motion,
+                                            uint64_t now, uint64_t& cutoff) noexcept {
+    const unsigned slot = motionSlot(&motion);
+    const auto& intent = slot < MOTION_CAPACITY ? motions_[slot].intent : intent_;
+    M::MoveRequest request;
+    L::MoveProfile profile;
+    L::PreparedAccelerationRamp convertedRamp;
+    uint8_t rampField = 0;
+    const M::Status parsed = prepareMoveLine(line, intent, motion.axisConfig(), request, profile, convertedRamp, rampField);
+    return parsed ? motion.estimateMoveDeadline(request, profile, now, cutoff) : parsed;
+}
+
 M::Status ProbeConsole::requestAction(ProbeMotion& motion, MotionKind kind, uint8_t mode,
                                       uint64_t now, uint64_t cutoff) noexcept {
     if (now >= cutoff)
@@ -820,7 +876,8 @@ void ProbeConsole::dispatchMotion(ConsoleLine& line, uint64_t now) noexcept {
         axisNamed = positiveInteger(line.token(1), axisId) && axisId <= UINT32_MAX;
         motion = axisNamed ? motionForAxis(uint32_t(axisId)) : nullptr;
     }
-    if (ProbeMotion* changed = motionForChange(line))
+    ProbeMotion* changed = motionForChange(line);
+    if (changed)
         motion = changed;
     const unsigned intentSlot = motionSlot(motion);
     SimpleMoveIntent& intent = intentSlot < MOTION_CAPACITY ? motions_[intentSlot].intent : intent_;
@@ -828,16 +885,12 @@ void ProbeConsole::dispatchMotion(ConsoleLine& line, uint64_t now) noexcept {
     const auto reject = [&](const M::Status& status) {
         if (status.code == M::Err::ILLEGAL_VALUE && stats_.invalid != UINT32_MAX)
             ++stats_.invalid;
-        const char* guard = nullptr;
-        MotionKind kind = MotionKind::NONE;
-        if (motion && status.msg && std::strstr(status.msg, "maximumAgeUs")) {
-            if (stop) { guard = "stop_age_us"; kind = MotionKind::STOP_NORMAL; }
-            else if (eq(name, "velocity")) { guard = "velocity_age_us"; kind = MotionKind::VELOCITY; }
-            else if (eq(name, "home")) { guard = "home_age_us"; kind = MotionKind::HOME; }
-            else { guard = "move_age_us"; kind = MotionKind::MOVE; }
-        }
+        uint64_t guardUs = 0;
+        const MotionKind kind = stop ? MotionKind::STOP_NORMAL : eq(name, "velocity") ? MotionKind::VELOCITY
+                              : eq(name, "home") ? MotionKind::HOME : MotionKind::MOVE;
+        const char* guard = motion ? motion->refusedAgeGuard(status, kind, changed != nullptr, guardUs) : nullptr;
         error(line.id, line.json, name, status.msg ? status.msg : M::errToString(status.code),
-              false, status.code, status.detail, guard, guard ? motion->evidenceAgeUs(kind) : 0);
+              false, status.code, status.detail, guard, guardUs);
     };
     const M::Status syntax(M::Err::ILLEGAL_VALUE, 0, "invalid_arguments_or_gated_policy");
     rampField_ = 0;
@@ -1006,11 +1059,13 @@ void ProbeConsole::dispatchMotion(ConsoleLine& line, uint64_t now) noexcept {
             const char* deadlineSource = nullptr;
             uint64_t cutoff = 0;
             bool noDeadline = false;
-            if ((moving || home) && !replacement && line.count >= 3 && eq(line.token(line.count - 2), "deadline")) {
+            const bool explicitDeadline = (moving || home) && !replacement && line.count >= 3 &&
+                                          eq(line.token(line.count - 2), "deadline");
+            if (explicitDeadline) {
                 const char* value = line.token(line.count - 1);
                 noDeadline = eq(value, "none");
                 uint64_t ms = 0;
-                if (!noDeadline && (!positiveInteger(value, ms) || ms > (UINT64_MAX - now) / 1000)) {
+                if (!noDeadline && (!positiveInteger(value, ms) || ms > (UINT64_MAX - (now - queuedUs_)) / 1000)) {
                     reject(M::Status(M::Err::ILLEGAL_VALUE, 0, "deadline_requires_positive_ms_or_none"));
                     return;
                 }
@@ -1024,7 +1079,7 @@ void ProbeConsole::dispatchMotion(ConsoleLine& line, uint64_t now) noexcept {
             } else if (!stop) {
                 // Finite observation window for regular actions and velocity settlement.
                 constexpr uint64_t actionWindowUs = 10000000;
-                if (now > uint64_t(INT64_MAX) - actionWindowUs) {
+                if (now - queuedUs_ > uint64_t(INT64_MAX) - actionWindowUs) {
                     reject(syntax);
                     return;
                 }
@@ -1032,52 +1087,21 @@ void ProbeConsole::dispatchMotion(ConsoleLine& line, uint64_t now) noexcept {
                 if (home)
                     deadlineSource = "default";
             }
-            const auto submitMove = [&](const M::MoveRequest& request, const L::MoveProfile& profile) {
-                if (eq(deadlineSource, "estimated")) {
-                    const M::Status estimate = motion->estimateMoveDeadline(request, profile, now, cutoff);
-                    if (!estimate)
-                        return estimate;
-                    cutoff -= queuedUs_;
-                }
-                return motion->requestMove(request, profile, now, cutoff, noDeadline);
-            };
             M::Status status = syntax;
-            if (eq(name, "moveby") || eq(name, "moveto")) {
-                M::PositionRequest position;
-                position.relative = eq(name, "moveby");
-                position.configurationGeneration = axis.binding.configurationGeneration;
-                if ((line.count == 2 || line.count == 3) &&
-                    M::parseExactNumber(line.token(1), position.value) &&
-                    (line.count == 2 || (spatialUnit(line.token(2), position.unit) &&
-                                         position.unit != M::PositionUnit::FULL_STEPS &&
-                                         position.unit != M::PositionUnit::ENCODER_COUNTS &&
-                                         position.unit != M::PositionUnit::RADIANS))) {
-                    M::MoveRequest request;
-                    L::MoveProfile profile;
-                    status = makeSimplePosition(position.value, position.unit, position.relative,
-                        axis.binding.configurationGeneration, position);
-                    if (status)
-                        status = buildSimpleMove(intent, position, axis, !position.relative, request, profile,
-                                                 &ramp_);
-                    if (status && intent.accelerationKnown)
-                        rampField_ = 1;
-                    if (status)
-                        status = submitMove(request, profile);
+            if (replacement) {
+                status = requestReplacement(line, intent, *motion, original->nativeOperation, now);
+            } else if (moving) {
+                M::MoveRequest request;
+                L::MoveProfile profile;
+                status = prepareMoveLine(line, intent, axis, request, profile, ramp_, rampField_);
+                if (status && !explicitDeadline) {
+                    if (queuedDeadlineUs_)
+                        cutoff = queuedDeadlineUs_;
+                    else
+                        status = motion->estimateMoveDeadline(request, profile, now, cutoff);
                 }
-            } else if (eq(name, "move")) {
-                if (replacement) {
-                    status = requestReplacement(line, intent, *motion, original->nativeOperation, now);
-                } else {
-                    M::MoveRequest request;
-                    L::MoveProfile profile;
-                    uint8_t rampKind = 0;
-                    M::AccelerationRequest ramp;
-                    if (parseMove(line, axis, intent, request, profile, rampKind, ramp)) {
-                        status = moveRamp(rampKind, ramp, request.speed, axis, profile);
-                        if (status)
-                            status = submitMove(request, profile);
-                    }
-                }
+                if (status)
+                    status = motion->requestMove(request, profile, now, cutoff, noDeadline);
             } else if (eq(name, "velocity")) {
                 M::VelocityRequest rate;
                 uint64_t duration = 0;
@@ -1258,17 +1282,18 @@ __declspec(noinline)
 #endif
 M::Status ProbeConsole::moveRamp(uint8_t kind, const M::AccelerationRequest& acceleration,
                                  const M::VelocityRequest& speed, const M::AxisConfig& axis,
-                                 L::MoveProfile& profile) noexcept {
+                                 L::MoveProfile& profile, L::PreparedAccelerationRamp& convertedRamp,
+                                 uint8_t& rampField) noexcept {
     if (!kind)
         return M::Ok();
     if (kind != 1)
         return refuseRamp(L::RampUse::MOVE_DECELERATION, acceleration, speed, axis);
-    const M::Status status = L::prepareAccelerationRamp(ramp_, L::RampUse::MOVE_START, acceleration, speed, axis);
+    const M::Status status = L::prepareAccelerationRamp(convertedRamp, L::RampUse::MOVE_START, acceleration, speed, axis);
     if (!status)
         return status;
-    profile.rampUpTimeMs = ramp_.time.effectiveMs; // 6083 only; 6084 stays the intent's milliseconds.
-    profile.rampSource = ramp_.source;
-    rampField_ = 1;
+    profile.rampUpTimeMs = convertedRamp.time.effectiveMs; // 6083 only; 6084 stays the intent's milliseconds.
+    profile.rampSource = convertedRamp.source;
+    rampField = 1;
     return M::Ok();
 }
 #if defined(__GNUC__) || defined(__clang__)

@@ -150,7 +150,7 @@ CanAdmission reserve(IngressState& s, const CanCommand& c, uint64_t now, CanIden
         for (unsigned ch = 0; ch < CAN_RUNTIME_AXES; ++ch) {
             s.stopCut[ch] = slot.work.command.id.token;
             if (c.fast) s.fastCut[ch] = slot.work.command.id.token;
-            s.groupBindings[ch] = s.status.axes[ch].binding;
+            s.groupBindings[ch] = s.status.axes[ch].configured ? s.status.axes[ch].binding : M::Binding();
             s.groupNodes[ch] = s.status.axes[ch].nodeGeneration;
         }
     acquire(s.stats.results);
@@ -224,6 +224,12 @@ bool dispatchAllowed(IngressState& s, Slot& slot, uint64_t now, CanTerminal& res
     const CanCommand& command = slot.work.command;
     const CanPriority p = priority(command);
     const unsigned ch = command.channel;
+    if (p == CanPriority::GROUP_STOP) {
+        s.groupSuperseded = 0;
+        for (unsigned lane = 0; lane < CAN_RUNTIME_AXES; ++lane)
+            if (!command.fast && command.id.token < s.fastCut[lane])
+                s.groupSuperseded |= uint8_t(1u << lane);
+    }
     slot.overtakenBeforeDispatch = p == CanPriority::AXIS_STOP && !command.fast &&
                                          command.id.token < s.fastCut[ch];
     if (slot.cancel || slot.overtakenBeforeDispatch || (moves(command) && command.id.token < s.stopCut[ch]))
@@ -250,7 +256,8 @@ void publishStatus(IngressState& s, const CanRuntimeStatus& snapshot, uint64_t n
                           old.nodeGeneration == fresh.nodeGeneration;
         if (!same) s.checkedStopPass[ch] = 0;
         if (fresh.configured != old.configured || fresh.bootKnown != old.bootKnown || fresh.bootUs != old.bootUs ||
-            fresh.noResponseKnown != old.noResponseKnown || fresh.noResponseUs != old.noResponseUs)
+            fresh.noResponseKnown != old.noResponseKnown || fresh.noResponseUs != old.noResponseUs ||
+            fresh.noResponseGeneration != old.noResponseGeneration || (fresh.configured && !same))
             notify(s, CanEventKind::PRESENCE, uint8_t(ch), now);
         const bool fault = fresh.fault && (!old.fault || !same);
         if (fault || fresh.faultGeneration > old.faultGeneration) notify(s, CanEventKind::FAULT, uint8_t(ch), now);
@@ -318,7 +325,8 @@ void finish(IngressState& s, const CanCommand& c, CanTerminal& t, uint64_t now) 
         // covers that earlier dispatch, only on the same live axis, as long as its native fence is clear.
         const bool covered = same && !s.nativeInhibit[ch] && (moves(c) || stop) &&
                              slot->work.dispatchPass < s.checkedStopPass[ch];
-        if ((uncertain & bit) || (stop && !slot->overtakenBeforeDispatch && !(checked & bit))) {
+        const bool superseded = group ? (s.groupSuperseded & bit) != 0 : slot->overtakenBeforeDispatch;
+        if ((uncertain & bit) || (stop && !superseded && !(checked & bit))) {
             if (!covered) {
                 if (!axis.motionInhibited) count(axis.inhibitGeneration);
                 s.inhibitAfterPass[ch] = std::max(s.inhibitAfterPass[ch], slot->work.dispatchPass);
@@ -381,6 +389,15 @@ bool canRuntimeCancel(IngressState& s, const CanIdentity& id) noexcept {
         Guard lock(s);
         Slot* slot = find(s, id);
         if (!slot || slot->phase == Phase::DONE || slot->cancel) return false;
+        if (slot->phase == Phase::ACTIVE || slot->phase == Phase::DISPATCHING) {
+            const auto kind = slot->work.command.kind;
+            // An admitted velocity owns its due-time stop. Stops and controller recovery
+            // also settle natively. Dispatched console operations use their own cancel command.
+            if (kind == CanCommandKind::VELOCITY || kind == CanCommandKind::STOP ||
+                kind == CanCommandKind::GROUP_STOP || kind == CanCommandKind::RECOVER ||
+                kind == CanCommandKind::CONSOLE_LINE)
+                return false;
+        }
         slot->cancel = true;
     }
     if (s.hooks.wake) s.hooks.wake(s.hooks.context);
@@ -477,7 +494,9 @@ bool canRuntimeService(IngressState& s, const CanExecutor& executor, uint64_t no
         Guard lock(s);
         drain(s);
         selected = next(s);
-        if (!selected) return true;
+        // A producer can publish after the worker sampled this pass's clock. Leave the
+        // winning request queued until the next pass can account for its residence.
+        if (!selected || selected->work.command.submittedUs > now) return true;
         resuming = selected->phase == Phase::DEFERRED;
         command = selected->work.command;
         if (!resuming && priority(command) == CanPriority::ORDINARY) --s.stats.command.depth;

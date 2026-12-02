@@ -133,6 +133,19 @@ struct ConsoleRig : Rig {
         return bytes.output.substr(begin);
     }
 };
+void replacementReportsOriginalAgePolicy() {
+    ConsoleRig r;
+    r.start();
+    const auto& move = r.a.moveAction();
+    const uint64_t originalCap = move.options.maximumAgeUs;
+    CHECK(originalCap > 0);
+    M::TimingPolicy newer;
+    CHECK(r.owner.setTiming(r.live.channel.binding, newer, r.now));
+    r.now = move.latest.earliestUs + originalCap + 1;
+    const std::string reply = r.command("@2 move speed 1 60");
+    contains(reply, "maximumAgeUs exceeded");
+    CHECK(reply.find("\"move_age_us\":" + std::to_string(originalCap)) != std::string::npos);
+}
 void replacementRoutesRetainBothResults() {
     const char* commands[] = {
         "@2 move speed 1 60",
@@ -318,6 +331,7 @@ void accelerationFormMoveAdmitsNoChange() {
 }
 } // namespace
 int main() {
+    replacementReportsOriginalAgePolicy();
     accelerationFormMoveAdmitsNoChange();
     replacementRoutesRetainBothResults();
     closedWrongAndUnmappedChangesRefuseBeforeWrites();

@@ -2,6 +2,7 @@
 #include "ProbeMotion.h"
 #include "LichuanAxisProfile.h"
 #include <MotorControlCAN/profiles/lichuan_c/State.h>
+#include <cstring>
 #include <new>
 
 namespace MotorControlCANExample {
@@ -621,6 +622,36 @@ uint64_t ProbeMotion::evidenceAgeUs(MotionKind kind) const noexcept {
     default: return 0;
     }
 }
+const char* ProbeMotion::refusedAgeGuard(M::Status status, MotionKind kind, bool change,
+                                         uint64_t& capUs) const noexcept {
+    capUs = 0;
+    if (status || !status.msg)
+        return nullptr;
+    if (std::strstr(status.msg, "pdoAgeUs exceeded")) {
+        M::TimingPolicy policy;
+        if (owner_.timing(axis_.binding, policy))
+            capUs = policy.pdoAgeUs;
+        return capUs ? "pdo_age_us" : nullptr;
+    }
+    if (!std::strstr(status.msg, "maximumAgeUs exceeded") &&
+        !std::strstr(status.msg, "maximumAgeUs below"))
+        return nullptr;
+    if (std::strstr(status.msg, "reference maximumAgeUs exceeded")) {
+        capUs = reference_.maximumAgeUs;
+        return capUs ? "reference_age_us" : nullptr;
+    }
+    const char* name;
+    switch (kind) {
+    case MotionKind::MOVE: name = "move_age_us"; break;
+    case MotionKind::VELOCITY: name = "velocity_age_us"; break;
+    case MotionKind::HOME: name = "home_age_us"; break;
+    case MotionKind::STOP_NORMAL:
+    case MotionKind::STOP_FAST: name = "stop_age_us"; break;
+    default: return nullptr;
+    }
+    capUs = change ? normal_.maximumAgeUs : evidenceAgeUs(kind);
+    return capUs ? name : nullptr;
+}
 M::Status ProbeMotion::estimateMoveDeadline(const M::MoveRequest& request, const L::MoveProfile& profile,
                                              uint64_t now, uint64_t& cutoff) noexcept {
     M::TimingPolicy timing;
@@ -799,6 +830,8 @@ M::Status ProbeMotion::requestVelocity(const M::FiniteVelocityRequest& request,
         options.service.responseTimeoutUs = timing.responseTimeoutUs;
         options.maximumAgeUs = timing.velocityAgeUs;
     }
+    if (!options.requiredStopBudgetUs)
+        options.requiredStopBudgetUs = 8 * M::serviceBudgetUs(options.service.responseTimeoutUs);
     const L::ReadContext& decision = session_.decisionState(*velocityState_, L::DECISION_MOTION | L::DECISION_INPUTS, now, options.maximumAgeUs);
     options.stopKind = kind;
     L::DriveInputFacts inputs;

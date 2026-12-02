@@ -1426,11 +1426,12 @@ Status recheckAdmission(const MoveContext& c, const AxisConfig& axis,
         return moveError(MoveError::REFERENCE,
                          "the move's witness is no longer idle and stationary");
     const MoveSample& admission = c.relation.originalOperationId ? c.latest : c.admission;
-    if (admission.earliestUs > now || ageGuardExceeded(admission.earliestUs, now, c.options.maximumAgeUs))
+    if (admission.earliestUs > now || (!c.relation.originalOperationId && c.inputAdmission.earliestUs > now))
+        return moveError(MoveError::STATE, "move evidence is after the processing time");
+    if (ageGuardExceeded(admission.earliestUs, now, c.options.maximumAgeUs))
         return moveError(MoveError::STATE, "move maximumAgeUs exceeded by the admission report");
     if (!c.relation.originalOperationId &&
-        (c.inputAdmission.earliestUs > now ||
-         ageGuardExceeded(c.inputAdmission.earliestUs, now, c.options.maximumAgeUs)))
+        ageGuardExceeded(c.inputAdmission.earliestUs, now, c.options.maximumAgeUs))
         return moveError(MoveError::STATE, "move maximumAgeUs exceeded by motion limit evidence");
     if (c.relation.originalOperationId) {
         if (admission.logicalInputs & c.inputAdmission.guardedInputs)

@@ -652,12 +652,13 @@ void presenceOfTwoNodes() {
         CHECK(h2.consecutiveNoResponse == 2 && !h2.lastResponseKnown && !h2.lastHeartbeatKnown);
         CHECK(h2.consecutiveFailures == 2 && r.wire.sentCount == 5); // Read, abort, marker, abort.
         CHECK(h2.totalMisses == 2 && h2.totalErrors == 0);
+        CHECK(h2.noResponseGeneration == 2 && h2.lastNoResponseUs == 2011);
         // Both cleanup aborts were confirmed: node 2's, never node 1's.
         CHECK(h2.abortsSent == 2 && h2.lastAbortSentUs == 2012 && r.owner.stats().abortsSent == 2);
         CHECK(r.health(1).abortsSent == 0 && h2.abortsReceived == 0);
         // Node 1 is unaffected throughout.
         const O::Health same = r.health(1);
-        CHECK(same.consecutiveNoResponse == 0 && same.lastResponseUs == 5 && same.lastHeartbeatUs == 7);
+        CHECK(same.consecutiveNoResponse == 0 && !same.noResponseGeneration && same.lastResponseUs == 5 && same.lastHeartbeatUs == 7);
         // Any frame on node 2's response identifier ends its streak, even a late one.
         r.push(r.upload(2, 0x6041, 1));
         r.turn(3000);

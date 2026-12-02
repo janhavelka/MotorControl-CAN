@@ -29,8 +29,9 @@ class CanRuntimeMotion {
         void* context = nullptr; ///< Caller-owned board object supplied to each callback.
         /** Check actual board configuration and arming immediately before dispatch.
          * The line is null for typed commands. The clock uses owner microseconds.
-         * Return null to admit or a reason string valid through the call; detail supplies scratch. */
-        const char* (*check)(void*, const CanCommand&, const ConsoleLine*, uint64_t, char (&)[80]) = nullptr;
+         * Return null to admit or static reason text to retain. For an age refusal return the guard
+         * name and set the final argument to its positive cap in microseconds. */
+        const char* (*check)(void*, const CanCommand&, const ConsoleLine*, uint64_t, uint64_t&) = nullptr;
         /** Account for a successfully dispatched request on its actual route. The optional
          * console line is valid during the callback only. The clock uses owner microseconds. */
         void (*accepted)(void*, const CanCommand&, const ConsoleLine*, uint64_t) = nullptr;
@@ -72,13 +73,17 @@ class CanRuntimeMotion {
         MotorControlCAN::ActionExecution execution = MotorControlCAN::ActionExecution::NOT_TRANSMITTED;
         MotorControlCAN::ActionCompletion completion = MotorControlCAN::ActionCompletion::NOT_OBSERVED;
         bool abortKnown = false;
-        bool json = false, dispatched = false, responded = false;
+        bool json = false, dispatched = false, responded = false, lineStopReply = false, checkTarget = false;
         bool settled = false, succeeded = false, uncertain = false, checked = false;
+        // An estimated move depends on the host intent for this channel (one-based).
+        // UINT8_MAX latches a settings change while the original text is queued.
+        uint8_t estimatedChannel = 0;
         uint8_t affectedMask = 0, checkedMask = 0, uncertainMask = 0;
         const char* name = "input";
     };
     struct Active {
         CanIdentity id;
+        ProbeMotion* motion = nullptr; // Borrowed attachment pinned until this native result transfers.
         uint32_t operation = 0; // ProbeMotion's retained ID, the app's read ID or the group's ID.
         MotorControlCANOwner::RecoveryId recovery;
     };
@@ -90,6 +95,10 @@ class CanRuntimeMotion {
     void* readyContext_ = nullptr;
     bool (*ready_)(void*) = nullptr;
     Line lines_[CAN_RUNTIME_SLOTS];
+    // A wired stop owns the group reservation until its original reply fits.
+    StopLineStatus lineStopState_;
+    MotorControlCAN::Status lineStopResult_;
+    bool lineStopExecuted_ = false;
     uint64_t textOwners_[TEXT_SLOTS] = {};
     char longLine_[CONSOLE_LINE_CAPACITY] = {};
     char compactLine_[COMPACT_BYTES] = {};
@@ -100,18 +109,20 @@ class CanRuntimeMotion {
     Active active_[CAN_RUNTIME_SLOTS];
     uint32_t nextLine_ = 0;
     uint32_t standstillGeneration_[CAN_RUNTIME_AXES] = {};
-    uint32_t lastMisses_[CAN_RUNTIME_AXES] = {};
-    uint64_t lastMissUs_[CAN_RUNTIME_AXES] = {};
-    bool missKnown_[CAN_RUNTIME_AXES] = {};
     MotorControlCAN::Binding healthBindings_[CAN_RUNTIME_AXES];
     void submitLine(const ConsoleLine&, const char*, size_t, uint64_t) noexcept;
     void deliverConsole() noexcept;
     void rememberTerminal(const ProbeConsole::Operation&) noexcept;
     void dispatchJob(const ConsoleLine&, uint64_t) noexcept;
     Active* find(const CanIdentity&) noexcept;
+    bool holdsMotion(const ProbeMotion&) const noexcept;
+    MotorControlCAN::Status requestGroup(MotorControlCAN::LICHUAN_C::StopKind, uint64_t now,
+                                         uint64_t deadline) noexcept;
     Line* findLine(const CanIdentity&) noexcept;
     ProbeMotion* lineAxis(const ConsoleLine&) const noexcept;
+    const MotorControlCAN::LICHUAN_C::ReadTarget* lineTarget(const ConsoleLine&, const CanCommand&) const noexcept;
     ProbeMotion* motion(unsigned channel) const noexcept;
+    bool boundTarget(unsigned channel, MotorControlCAN::LICHUAN_C::ReadTarget& target) const noexcept;
     bool start(const CanCommand&, uint64_t, CanTerminal&) noexcept;
     bool poll(const CanCommand&, uint64_t, CanTerminal&) noexcept;
     bool dispatchLine(const CanCommand&, uint64_t, CanTerminal&) noexcept;

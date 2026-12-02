@@ -102,3 +102,32 @@ Only one of the free regions could hold either object. Placing the 1408-byte axi
 independently allows all three pieces to use separate existing regions. Every placed axis
 still owns its records for its whole lifetime. A failed reservation returns all its blocks
 before publishing an attachment.
+
+## Independent audit
+
+The native worker reproduced an input wait that failed before its first frame. Its state
+read included `60FD`, outside the ordinary read policy. The runner now uses the existing
+`2101` logical input field (X0 through X6) and the `2100` running bit with `606C` for
+standstill. The original English CL86-C manual, PDF page 17 (printed page 15), defines
+those seven effective-level bits and calls `2101` read-only. The EDS entry is U16 and
+lists RW. The job reads the object. A native test records the uploads for both waits
+and another checks the abort code and uncertainty on failure.
+
+Group-stop regressions change a member's binding before dispatch and issue a faster stop
+on one lane. The original peer still receives its stop. Typed work retains its borrowed
+attachments through settlement. A submitted console enable cannot acquire a new axis while
+queued, and an ordinary probe can retain its destination without a motion attachment.
+Wired-stop tests hold console output, change the pin after the stop, and check that the
+first result is delivered exactly once. Other cases cover a producer submitting after the
+worker sampled its clock, a missed reply across statistics reset, and a headless failure
+whose cause survives the job's remaining stops.
+
+The positional-timeout, default-timeout and estimated-move tests fill the output queue, then
+advance the owner's clock to the original cutoff. Each request produces an expired terminal
+before device work. An intervening change to the move intent also refuses the old estimate.
+
+For this audit MotorControl-RS was clean at `42730d58`. Its
+`examples/common/RtuBusOwner.cpp::BusOwner::service` checks the original cutoff while a
+request waits. FieldCore-node at `890adee6` had local changes outside the RS485 ingress.
+Its `IngressState::reserveMotor` reserves a result before the command is handed to its
+worker. CAN retains independent stop capacity on each axis.

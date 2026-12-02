@@ -8,6 +8,8 @@
   and task watchdog reporting to the ESP examples. The native runtime uses the same service function.
 - Added the one-axis common API example and caller-owned job tables for finite motion, input and
   standstill waits, dwell and operator acknowledgement. The console can load and control a two-axis job.
+- Job waits now read the drive's qualified input and standstill fields. Queued commands retain their
+  original axis and cutoff, and group stops continue on unaffected peers after a member changes.
 
 ### Configurable motion timing
 

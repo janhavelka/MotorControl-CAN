@@ -931,3 +931,13 @@ records, including request ID, owner token, native operation, completion time in
 uncertainty and checked standstill. A zero token means that kind of work was never admitted.
 A caller-provided operator wait accepts `job ack RUN STEP` exactly
 once. Neither fault clearance nor restored communication restarts a job. [Application guide](native_application.md)
+
+After an admitted job operation fails, `job status` reports its first terminal cause in
+`terminal_error` and its guard duration in `guard_us` when applicable. A wired
+`stopline stop` retains the outcome of its single output write while the console drains.
+Its reply describes the state at that write, including an unknown output state on failure.
+
+The command's time budget starts when the console receives it. A request can therefore report
+expiry while the output queue is full, before any CAN frame is sent. Estimated moves retain
+the original cutoff. If a queued speed or ramp change invalidates the move intent used for
+that estimate, the console reports `move_intent_changed_while_queued`.

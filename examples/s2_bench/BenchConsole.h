@@ -266,19 +266,19 @@ class BenchConsole {
   private:
     static bool clock(void* context, uint64_t& output); ///< The firmware platform's clock.
     static bool write(void* context, uint8_t byte);
-    void refuse(const ConsoleLine& line, const char* reason) noexcept;
+    void refuse(const ConsoleLine& line, const char* reason, uint64_t guardUs) noexcept;
     void remember() noexcept;
     bool sameSelection() const noexcept;
     bool policy() noexcept;
-    const char* motionRefusal(const ConsoleLine& line, uint64_t now, char (&reason)[80]) noexcept;
-    const char* motionRefusal(unsigned node, RouteKind kind, bool change, uint64_t now, char (&reason)[80]) noexcept;
+    const char* motionRefusal(const ConsoleLine& line, uint64_t now, uint64_t& guardUs) noexcept;
+    const char* motionRefusal(unsigned node, RouteKind kind, bool change, uint64_t now, uint64_t& guardUs) noexcept;
     void nameStop(unsigned node, uint64_t nowUs) noexcept;
     unsigned selectedNode() const noexcept;
     void applyArming(uint64_t nowUs) noexcept;
     const char* arm(BenchAxis& axis, uint64_t nowUs) noexcept;
     bool fault(unsigned node) const noexcept;
-    const char* lineGate(const ConsoleLine&, uint64_t, const BenchActivity&, char (&)[80]) noexcept;
-    const char* checkRuntime(const CanCommand&, const ConsoleLine*, uint64_t, char (&)[80]) noexcept;
+    const char* lineGate(const ConsoleLine&, uint64_t, const BenchActivity&, uint64_t&) noexcept;
+    const char* checkRuntime(const CanCommand&, const ConsoleLine*, uint64_t, uint64_t&) noexcept;
     void acceptedRuntime(const CanCommand&, const ConsoleLine*) noexcept;
     CanRuntimeMotion* runtime_ = nullptr;
     BenchActivity activity_;
