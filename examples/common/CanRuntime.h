@@ -281,6 +281,13 @@ bool canRuntimeTake(CanRuntimeDetail::IngressState& state, const CanIdentity& id
  * settlement. Dispatched console operations use the console's native cancellation command.
  * @param state Ingress. @param id Exact admitted identity. @return True on the first pending withdrawal. */
 bool canRuntimeCancel(CanRuntimeDetail::IngressState& state, const CanIdentity& id) noexcept;
+/** Withdraw an exact command while queued or deferred before its first native dispatch.
+ * The worker publishes the reserved CANCELLED terminal through normal service. Repeating
+ * the call while the command remains queued or deferred confirms the same withdrawal.
+ * @param state Ingress. @param id Exact admitted identity.
+ * @return True when the worker cannot have started this command's native operation and
+ * cannot start it later. False leaves active dispatch, native work and retained results alone. */
+bool canRuntimeWithdrawBeforeDispatch(CanRuntimeDetail::IngressState& state, const CanIdentity& id) noexcept;
 /** Recheck the selected dispatch immediately before its first native effect. A deferred backend
  * calls this again when the worker selects it after supervision. Once a native request exists, settle it
  * normally so that later cancellation cannot discard an in-flight command's uncertainty.

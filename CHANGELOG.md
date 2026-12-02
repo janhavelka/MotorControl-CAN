@@ -10,6 +10,8 @@
   standstill waits, dwell and operator acknowledgement. The console can load and control a two-axis job.
 - Job waits now read the drive's qualified input and standstill fields. Queued commands retain their
   original axis and cutoff, and group stops continue on unaffected peers after a member changes.
+- A job withdraws its undispatched moves on abort and stops axes where its own motion may have
+  started. The shared firmware observes an attached axis's EMCY during job waits.
 
 ### Configurable motion timing
 

@@ -199,6 +199,10 @@ commands, per-axis stops, terminals and lossy event notifications. A submit wake
 after releasing the ingress lock. The worker calls the owner, the console backend, the runtime and
 the headless job. Only this worker receives CAN frames.
 
+The shared Arduino and ESP-IDF worker checks the attached binding's EMCY evidence on every
+pass, including while a job is dwelling or waiting for input. Its download preflight uses
+the same fault observation.
+
 CanTask queries the task watchdog, initializes or reconfigures it with the board SDK's idle-core
 mask and panic policy, and subscribes itself. Every completed pass feeds it, reports stack minimum in
 bytes and publishes execution time and queue measurements. `espCanWatchdogStatus()` returns the

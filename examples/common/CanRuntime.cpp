@@ -384,11 +384,14 @@ bool canRuntimeTake(IngressState& s, const CanIdentity& id, CanTerminal& out) no
     --s.stats.results.depth;
     return true;
 }
-bool canRuntimeCancel(IngressState& s, const CanIdentity& id) noexcept {
+namespace {
+bool withdraw(IngressState& s, const CanIdentity& id, bool beforeDispatchOnly) noexcept {
     {
         Guard lock(s);
         Slot* slot = find(s, id);
-        if (!slot || slot->phase == Phase::DONE || slot->cancel) return false;
+        if (!slot || slot->phase == Phase::DONE) return false;
+        if (beforeDispatchOnly && slot->phase != Phase::ENQUEUED && !selectable(*slot)) return false;
+        if (slot->cancel) return beforeDispatchOnly;
         if (slot->phase == Phase::ACTIVE || slot->phase == Phase::DISPATCHING) {
             const auto kind = slot->work.command.kind;
             // An admitted velocity owns its due-time stop. Stops and controller recovery
@@ -402,6 +405,13 @@ bool canRuntimeCancel(IngressState& s, const CanIdentity& id) noexcept {
     }
     if (s.hooks.wake) s.hooks.wake(s.hooks.context);
     return true;
+}
+} // namespace
+bool canRuntimeCancel(IngressState& s, const CanIdentity& id) noexcept {
+    return withdraw(s, id, false);
+}
+bool canRuntimeWithdrawBeforeDispatch(IngressState& s, const CanIdentity& id) noexcept {
+    return withdraw(s, id, true);
 }
 bool canRuntimeMayDispatch(IngressState& s, const CanCommand& c, uint64_t now, CanTerminal& refusal) noexcept {
     Guard lock(s);
