@@ -65,7 +65,7 @@ static_assert(int(O::CanBusOwner::REQUESTS) >= int(N), "This suite queues one or
 enum { REQUESTS = O::CanBusOwner::REQUESTS, TOTAL = O::CanBusOwner::TOTAL_REQUESTS };
 // Generous budgets: N axes share two frames per turn, so each waits about N/2 turns for its next one.
 const uint64_t TICK = 500;
-const uint32_t QUEUE = 100000, RESPONSE = 100000;
+const uint32_t RESPONSE = 100000;
 const uint64_t LEAD = 30000000;
 
 L::ReadOptions reads() {

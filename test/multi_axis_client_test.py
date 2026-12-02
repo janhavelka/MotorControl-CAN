@@ -30,6 +30,17 @@ class MultiAxisClient(unittest.TestCase):
         while port.buffer:
             console.pump()
 
+    def test_timing_snapshot_uses_the_retained_operation_id(self):
+        self.assertEqual(campaign_form("result 4294967295 timing"), "reply")
+        self.assertIsNone(campaign_form("result 4294967296 timing"))
+        console, port = self.client()
+        port.handler = lambda identity, command: reply(identity, "result", operation_id=7,
+            response_timeout_us=20000, maximum_age_us=0, deadline_source="none")
+        handle = console.begin("result 7 timing")
+        self.assertEqual(console.wait(handle)["operation_id"], 7)
+        with self.assertRaises(BenchError):
+            console.wait(console.begin("result 8 timing"))
+
     def test_advertised_capacity_allows_two_axes_and_separate_stop_reserves(self):
         console, port = self.client()
         operation = 0

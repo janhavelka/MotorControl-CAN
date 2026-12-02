@@ -145,6 +145,9 @@ def campaign_form(command):
             r"timing (?:(?:move|velocity|home|stop|arming|pdo)-age (?:off|[0-9]+)|"
             r"(?:response|factor) [1-9][0-9]*|margin [0-9]+)", command):
         return "reply"
+    timing_result = re.fullmatch(r"result ([1-9][0-9]{0,9}) timing", command)
+    if timing_result and int(timing_result[1]) <= ID_MAX:
+        return "reply"
     if command == "axis config":
         return "axis"
     number = r"-?(?:0|[1-9][0-9]*)"
@@ -497,6 +500,14 @@ class Console:
                         campaign_form(handle.command) not in ("reply", "axis")):
                     self._fail("asynchronous route returned success without admission/terminal")
                 # Cached result inspection has a new request ID, but original command_id.
+                if family == "result" and handle.command.endswith(" timing") and item["ok"]:
+                    if (not is_uint32(item.get("operation_id"), 1) or
+                            item["operation_id"] != int(handle.command.split()[1]) or
+                            not is_uint32(item.get("response_timeout_us")) or
+                            type(item.get("maximum_age_us")) is not int or
+                            not 0 <= item["maximum_age_us"] < 2**64 or
+                            item.get("deadline_source") not in (None, "estimated", "explicit", "default", "none")):
+                        self._fail("invalid retained timing snapshot")
                 if family == "result" and "outcome" in item:
                     self._terminal_fields(item)
                     tokens = handle.command.split()

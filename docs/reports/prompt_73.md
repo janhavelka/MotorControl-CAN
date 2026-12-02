@@ -42,3 +42,9 @@ accepts a measured 100 ms evidence cap with a 100 ms response timeout. Withdrawa
 prevents 001F. After the trigger, fresh SDO captures establish the observation in the new generation.
 A separate stop regression observes HALT on a qualified TPDO after an aged SDO report, with exactly
 one controlword write. These are native tests.
+
+Node 1 completed a 38.156 s, 1 rpm move at 1000 native increments per revolution. A separate
+18 s return accepted its replacement 10.844 s after issuing the return command. The sequenced HALT and the
+QUICK_STOP requested 5.328 s after its observed terminal both completed. The retained evidence
+includes the two earlier admission refusals and the independent same-node restoration.
+[Raw bench evidence](../bench/20261202-p73-timing/README.md)

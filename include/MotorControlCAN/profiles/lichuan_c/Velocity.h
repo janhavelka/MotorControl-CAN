@@ -149,7 +149,7 @@ struct VelocityOptions {
     /** Positive bound on interval-spaced running cycles; setup adds at most four, plus at most
      * enableWindowUs / enableSpacingUs final-enable cycles with a window. */
     uint32_t maxPolls = 0;
-    uint64_t maximumAgeUs = 0; ///< Inclusive earliest-bound age cap for seven fields; zero disables expiry.
+    uint64_t maximumAgeUs = 0; ///< Inclusive age limit for the earliest required field; zero disables expiry.
     uint64_t requiredStopBudgetUs =
         0; ///< Positive caller reserve after due, at least eight services.
     uint64_t commandIntervalUs =
@@ -590,11 +590,10 @@ Status validateHaltedVelocityReport(const ReadContext& state, const ReadTarget& 
  * the drive was idle before the stop.
  * @param[in] output Context prepareHaltedVelocityQuickStop would write; read only for overlap checks.
  * @param[in] run The finished run. @param[in] live Current reservation, the run's.
- * @param[in] current Target. @param[in] state Fresh complete SDO MONITORS and STATUS after control.
+ * @param[in] current Target. @param[in] state One complete SDO or qualified TPDO stop report after control.
  * @param[in] control The application's actual latest acknowledged 6040 terminal: the run's own 010F.
  * @param[in] operation New identity above the run's stop. @param[in] nowUs Preparation time.
- * @param[in] deadlineUs Exclusive cutoff. @param[in] options Stop budgets, as prepareStop's, with a
- * maximumAgeUs covering seven fields.
+ * @param[in] deadlineUs Exclusive cutoff. @param[in] options Stop budgets as prepareStop's. Zero disables age expiry.
  * @return Exactly prepareHaltedVelocityQuickStop's status; all inputs unchanged. */
 Status validateHaltedVelocityQuickStop(const ActionContext& output, const VelocityContext& run,
                                        const AxisReservation& live, const ReadTarget& current,
