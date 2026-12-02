@@ -108,6 +108,14 @@ class Tests(unittest.TestCase):
         good = uart.assess(data, 3000000, 37, 42)
         self.assertTrue(good["clean"], good)
         self.assertTrue(uart.assess(data + b"TIMING pa", 3000000, 37, 42)["clean"])
+        for flag in ("lost", "tailLost"):
+            marker = (flag + "=0").encode()
+            lost = (flag + "=1").encode()
+            for boundary in (header, end):
+                # Both identical dumps report the same source loss. Their row counts still match.
+                damaged = data.replace(boundary, boundary.replace(marker, lost))
+                report = uart.assess(damaged, 3000000, 37, 42)
+                self.assertEqual(report["errors"], ["retained record reports " + flag])
         for bad in (data.replace(frames[3], b""), data.replace(frames[3], b"", 1), data[:-1],
                     data.replace(b'"consoleDropped":0', b'"consoleDropped":1', 1),
                     data.replace(bench_stats, b"STATS benchDiscard=2\n", 1),

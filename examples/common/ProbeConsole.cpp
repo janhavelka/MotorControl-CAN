@@ -109,7 +109,7 @@ const ConsoleCommand commands[] = {
     {"wiring", "wiring [di0..di6|do0..do2 unknown|unconnected|connected]",
      "ProbeApp::setWiring/wiring", "host declarations only", E::HOST_CONFIGURATION, C::REPLY,
      "Declare wiring use without changing terminal functions.", nullptr, 40},
-    {"memory", "memory [node SLOT]", "ESP heap capabilities, CanTask stack and per-node storage",
+    {"memory", "memory [task INDEX|node SLOT [blocks]]", "ESP heap, task stacks and per-node storage",
      "platform measurement source when attached", E::CACHE, C::REPLY,
      "Show byte counts and measured heap and task high-water marks.", nullptr, 40},
     {"useaddr", "useaddr NODE [SUBAXIS]", "ProbeDevice::selectAddress",

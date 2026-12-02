@@ -7,12 +7,17 @@
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_system.h"
+#include "esp_task.h"
 #include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/queue.h"
+#include "freertos/timers.h"
 #include "sdkconfig.h"
 #include <atomic>
 #include <type_traits>
+#ifdef ARDUINO
+#include <Arduino.h>
+#endif
 
 namespace MotorControlCANExample {
 namespace {
@@ -116,6 +121,37 @@ bool espReadMemory(MemorySample& sample) noexcept {
         sample.canTaskMinimumFree = uxTaskGetStackHighWaterMark(task);
     }
     return true;
+}
+void espReadTaskMemory(unsigned index, TaskMemory& sample) noexcept {
+    sample = TaskMemory();
+    sample.total = uxTaskGetNumberOfTasks();
+    const auto visit = [&](TaskHandle_t handle, size_t bytes) {
+        sample.visit(index,handle,bytes,pcTaskGetName,uxTaskGetStackHighWaterMark);
+    };
+    visit(g_workerHandle.load(),kWorkerStackBytes);
+    for (unsigned core = 0; core < portNUM_PROCESSORS; ++core)
+        visit(xTaskGetIdleTaskHandleForCore(core),configMINIMAL_STACK_SIZE);
+#if configUSE_TIMERS
+    visit(xTimerGetTimerDaemonTaskHandle(),configTIMER_TASK_STACK_DEPTH);
+#endif
+#if CONFIG_ESP_IPC_ENABLE
+    // esp_system/esp_ipc.c reserves 256 extra bytes in unoptimized SDK builds.
+#if CONFIG_COMPILER_OPTIMIZATION_NONE
+    constexpr size_t ipcStack = CONFIG_ESP_IPC_TASK_STACK_SIZE + 256;
+#else
+    constexpr size_t ipcStack = CONFIG_ESP_IPC_TASK_STACK_SIZE;
+#endif
+    for (unsigned core = 0; core < portNUM_PROCESSORS; ++core) {
+        char name[] = "ipc0";
+        name[3] = char('0' + core);
+        visit(xTaskGetHandle(name),ipcStack);
+    }
+#endif
+    // Only linked timer services create this persistent task. Reading the clock alone does not.
+    visit(xTaskGetHandle("esp_timer"),ESP_TASK_TIMER_STACK);
+#ifdef ARDUINO
+    visit(xTaskGetHandle("loopTask"),getArduinoLoopTaskStackSize());
+#endif
 }
 bool startEspCanTask(TaskFunction_t worker, CanWorkerBoard board) noexcept {
     if (g_worker || !worker || board.core < 0 || board.core >= portNUM_PROCESSORS ||

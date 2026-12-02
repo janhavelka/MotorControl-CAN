@@ -814,6 +814,7 @@ E::BenchRoute* routeStorage(E::FirmwareProbe& firmware, C::SdoClient& services, 
 }
 // Each node's session as placed, for that node's console motion attachment (BenchConsole.h).
 E::AxisSession* placedSessions[E::BENCH_ROUTE_SLOTS] = {};
+int commissioningSlot = -1; // Physical allocation survives table edits.
 E::BenchTrialArchive archives[E::BENCH_ROUTE_SLOTS];
 bool sessionStorage(E::FirmwareProbe& firmware, E::BenchRoute& route, unsigned node) {
     if (route.attached(node))
@@ -856,9 +857,15 @@ bool axisStorage(E::FirmwareProbe& firmware, E::BenchConsole& console, E::BenchR
         commissioningPlaced = true;
         void* block = heap_caps_aligned_alloc(alignof(E::ProbeCommissioning), sizeof(E::ProbeCommissioning),
                                               MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-        if (block)
-            console.attachCommissioning(
-                node, *new (block) E::ProbeCommissioning(firmware.owner(), firmware.services(), *session, axis->target));
+        if (block) {
+            auto* helper = new (block) E::ProbeCommissioning(firmware.owner(), firmware.services(), *session, axis->target);
+            if (console.attachCommissioning(node, *helper))
+                commissioningSlot = firmware.nodes().slotFor(node);
+            else {
+                helper->~ProbeCommissioning();
+                heap_caps_free(block);
+            }
+        }
     }
     return true;
 }
@@ -1047,15 +1054,21 @@ E::BenchConsole* consoleStorage(E::FirmwareProbe& firmware, C::SdoClient& servic
     console = new (memory) E::BenchConsole(firmware, services, storage);
     console->attachRuntimeMotion(E::espCanAttach(console->console(), firmware));
     console->console().setMemorySource(E::espReadMemory);
+    console->console().setTaskMemorySource(E::espReadTaskMemory);
     console->console().setNodeMemorySource(console, [](void* context, unsigned slot, E::NodeMemory& out) {
         if (slot >= E::BENCH_ROUTE_SLOTS) return false;
         const auto& bench = *static_cast<E::BenchConsole*>(context);
-        const bool axis = bench.hasAxis(bench.nodeAt(slot));
+        const bool axis = bench.axisPlaced(slot);
         out.session = placedSessions[slot] ? sizeof(E::AxisSession) : 0;
         out.motion = axis ? sizeof(E::ProbeMotion) : 0;
         out.axis = axis ? sizeof(E::BenchAxis) : 0;
         out.records = axis ? sizeof(E::AxisRecords) : 0;
         out.evidence = archives[slot].bytes;
+        out.commissioning = commissioningSlot == int(slot) ? sizeof(E::ProbeCommissioning) : 0;
+        out.archive = archives[slot].bytes;
+        out.exportBytes = bench.exportStorageBytes(slot);
+        out.archiveDescriptor = sizeof(archives[slot]);
+        out.boardSlot = sizeof(placedSessions[slot]);
         return true;
     });
     if (route)
@@ -1725,7 +1738,9 @@ void ownerTask(void*) {
                                           trialRecord->plan.trial == trial;
                         const bool saved = archive && archive->rows.trial == trial;
                         refusal = "record";
-                        if ((live || saved) && action == 'd' && !dumping) {
+                        if (live && action == 'd' && !dumping && !route->sealExport(node, trial, archiveAllocator)) {
+                            refusal = "record-export-storage";
+                        } else if ((live || saved) && action == 'd' && !dumping) {
                             dumping = true;
                             archivedDump = saved ? archive : nullptr;
                             dumpCursor = 0;

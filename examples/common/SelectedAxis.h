@@ -183,6 +183,8 @@ class SelectedAxis {
     const ProbeCommissioning& commissioning() const noexcept { return commissioning_; }
     /** @return Allocated commissioning and DI evidence bytes for the per-node memory report. */
     size_t evidenceBytes() const noexcept { return sizeof commissioning_ + driveIo_.allocatedBytes(); }
+    /** @return Additional independent workspace bytes beyond this composite axis allocation. */
+    size_t driveIoWorkspaceBytes() const noexcept { return driveIo_.allocatedBytes(); }
 
   private:
     ProbeApp& app_;

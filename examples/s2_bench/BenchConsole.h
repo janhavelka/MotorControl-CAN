@@ -192,6 +192,12 @@ class BenchConsole {
     bool outputPending() const noexcept { return stagedSize_ || platform_.stats().outputUsed; }
     /** @return Whether this wire address has a motion attachment in its current table slot. */
     bool hasAxis(unsigned node) const noexcept { return slotFor(node) < BENCH_ROUTE_SLOTS && axes_[slotFor(node)]; }
+    /** @param slot Physical slot, independent of the current declaration. @return Whether its blocks were placed. */
+    bool axisPlaced(unsigned slot) const noexcept { return slot < BENCH_ROUTE_SLOTS && axes_[slot]; }
+    /** @param slot Physical slot. @return Additional independently allocated live export storage. */
+    size_t exportStorageBytes(unsigned slot) const noexcept {
+        return route_ ? route_->exportStorageBytes(nodeAt(slot)) : 0;
+    }
     /** Borrow the console's one commissioning helper (prompt 57), over node's route session and that node's
      * BenchAxis target, once, and attach it to the console: `persistence save parameters` and `persistence
      * restore factory settings` then read their own prerequisites on that node. Sends nothing. Without it

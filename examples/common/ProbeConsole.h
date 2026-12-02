@@ -18,13 +18,46 @@
 #include "StartupChecks.h"
 
 namespace MotorControlCANExample {
-/** Actual per-slot placement in bytes. A contained member can also appear in its parent's size. */
+/** Actual per-slot storage in bytes. Core fixed-capacity arrays are reported separately. */
 struct NodeMemory {
     size_t session = 0; ///< Placed native session.
     size_t motion = 0; ///< Placed motion helper.
     size_t axis = 0; ///< Board-specific axis attachment.
     size_t records = 0; ///< Placed operator arming records.
-    size_t evidence = 0; ///< Placed bench archive or commissioning workspace.
+    size_t evidence = 0; ///< Legacy summary of board-specific evidence, overlapping the detailed fields.
+    bool composite = false; ///< Axis allocation includes session, motion, records, commissioning and DriveIo helper.
+    size_t commissioning = 0; ///< Placed commissioning helper.
+    size_t driveIo = 0; ///< Placed drive-terminal helper.
+    size_t driveIoWork = 0; ///< Additional independently allocated drive-terminal workspace.
+    size_t archive = 0; ///< Independently allocated compact bench result.
+    size_t exportBytes = 0; ///< Additional frozen live export bytes when the shared route buffer was full.
+    size_t archiveDescriptor = 0; ///< Fixed per-slot bench archive metadata, even before a result exists.
+    size_t boardSlot = 0; ///< Fixed board dispatch slot or session pointer, outside helper allocations.
+    /** @return Bytes of placed blocks plus fixed archive metadata, counting each byte once. */
+    size_t total() const noexcept {
+        return boardSlot + axis + driveIoWork + archive + exportBytes + archiveDescriptor +
+               (composite ? 0 : session + motion + records + commissioning + driveIo);
+    }
+};
+/** One requested task page and the coverage of the running image's known task handles. */
+struct TaskMemory {
+    unsigned total = 0; ///< SDK task count, including any transient or unrecognized task.
+    unsigned pages = 0; ///< Number of live named tasks this board can measure.
+    const char* name = nullptr; ///< Stable SDK task name for the requested page, null outside the range.
+    size_t stack = 0; ///< Configured task stack in bytes.
+    size_t minimumFree = 0; ///< Measured lifetime minimum free stack in bytes.
+    /** Count a present stationary SDK handle. Read its name and scan its stack only on its requested page.
+     * @param index Requested zero-based page, or UINT32_MAX to count only.
+     * @param handle SDK handle or null when the optional task is absent.
+     * @param bytes Configured stack bytes. @param nameOf SDK name reader. @param minimum SDK high-water reader. */
+    template<class Handle, class Name, class Minimum>
+    void visit(unsigned index, Handle handle, size_t bytes, Name nameOf, Minimum minimum) noexcept {
+        if (handle && pages++ == index) {
+            name = nameOf(handle);
+            stack = bytes;
+            minimumFree = minimum(handle);
+        }
+    }
 };
 /** ESP heap capability views overlap. Stack sizes and minimum free quantities are in bytes. */
 struct MemorySample {
@@ -388,6 +421,8 @@ class ProbeConsole {
     void attachNodeTable(RuntimeNodeTable& table) noexcept;
     /** @param read Optional nonblocking heap/task measurement source. */
     void setMemorySource(bool (*read)(MemorySample&)) noexcept { readMemory_ = read; }
+    /** @param read Optional board task inventory. UINT32_MAX counts handles without scanning any stack. */
+    void setTaskMemorySource(void (*read)(unsigned, TaskMemory&)) noexcept { readTaskMemory_ = read; }
     /** @param context Borrowed board placement state. @param read Nonblocking per-slot measurement callback. */
     void setNodeMemorySource(void* context, bool (*read)(void*, unsigned, NodeMemory&)) noexcept {
         memoryContext_ = context; readNodeMemory_ = read;
@@ -470,6 +505,7 @@ class ProbeConsole {
     } operations_[TOTAL_OPERATION_CAPACITY];
     class CanRuntimeMotion* runtime_ = nullptr;
     bool (*readMemory_)(MemorySample&) = nullptr;
+    void (*readTaskMemory_)(unsigned, TaskMemory&) = nullptr;
     void* memoryContext_ = nullptr;
     bool (*readNodeMemory_)(void*, unsigned, NodeMemory&) = nullptr;
     void dispatchMemory(const ConsoleLine&) noexcept;

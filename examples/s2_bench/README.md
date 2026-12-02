@@ -52,7 +52,11 @@ refused if storage is unavailable or the first route is still settling. Its exis
 is preserved. A node and trial ID together identify a record, so different nodes can use the
 same trial ID. Request a dump with `T!dNODE,TRIAL,Kxxxxxxxx` and release with
 `T!rNODE,TRIAL,Kxxxxxxxx`. The CRC covers the literal T and all bytes before `,K`.
-`END trial` names both identifiers. Use addressed controls whenever several records exist.
+`END trial` names both identifiers. The first accepted addressed dump seals the complete
+export, including the tail count and loss flags. Repeating it yields the same bytes across
+later CAN traffic and transfer to the archive. Automatic and single-key dumps can collect
+additional tail frames until an addressed dump seals the record. The owner and input recovery
+checks continue observing traffic throughout. Use addressed controls whenever several records exist.
 
 The `memory` console command reports the internal and 8-bit heap and task stacks.
 `memory node SLOT` reports the row's allocated session, motion, axis, result and archived

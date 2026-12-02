@@ -1110,6 +1110,9 @@ bool parseTrialControl(const char* text, size_t size, char& action, unsigned& no
 BenchRoute::BenchRoute(FirmwareProbe& firmware, C::SdoClient& services,
                        const RouteCallbacks& callbacks, RouteRecord* storage) noexcept
     : firmware_(firmware), services_(services), callbacks_(callbacks) { bindRecordStorage(storage); }
+BenchRoute::~BenchRoute() {
+    if (summaryStorage_) summaryAllocator_.release(summaryAllocator_.context, summaryStorage_);
+}
 uint8_t BenchRoute::pairNode(unsigned node) const noexcept {
     uint8_t other = 0;
     for (unsigned slot = 0; slot < BENCH_ROUTE_SLOTS; ++slot) {
@@ -1648,6 +1651,7 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
         return "session";
     frozenSummaries_ = 0;
     frozenBytes_ = 0;
+    exportTail_ = ROUTE_TAIL + 1;
     lastTrial_[index] = plan.trial;
     backupPrintDueUs_ = 0;
     if (plan.kind == RouteKind::BACKUP_COMPARE)
@@ -2425,6 +2429,10 @@ const char* BenchRoute::abort(uint64_t now) noexcept {
 bool BenchRoute::release() noexcept {
     if (!occupied_ || !record_->terminal || record_->velocityNmt.pending.owner || pending_ || observerPending_ || !firmware_.owner().localTxRetired(slot()))
         return false;
+    if (summaryStorage_) {
+        summaryAllocator_.release(summaryAllocator_.context, summaryStorage_);
+        summaryStorage_ = nullptr;
+    }
     occupied_ = false;
     return true;
 }
@@ -5299,6 +5307,7 @@ constexpr unsigned MOVE_SAMPLES = 5;
 // report inside the enable report window, and the cycle that reported the enable.
 constexpr unsigned VELOCITY_SAMPLES = 5;
 unsigned BenchRoute::summaryCount() const noexcept {
+    if (exportTail_ <= ROUTE_TAIL) return frozenSummaries_;
     const RouteRecord& r = *record_;
     // TRIAL_PAIR_CHECK: a paired arming's first node's checked read.
     unsigned count = 2 + r.pairCheckPresent + r.firstPresent + r.checkPresent + (r.last.blocks != 0) +
@@ -6269,21 +6278,23 @@ bool BenchRoute::formatSummary(unsigned index, char* out, size_t size) const noe
     }
     return false;
 }
-namespace {
-BenchTrialRows rowsOf(const RouteRecord& r) {
+BenchTrialRows BenchRoute::exportRows() const noexcept {
+    const RouteRecord& r = *record_;
     BenchTrialRows rows;
     rows.node = r.plan.node;
     rows.trial = r.plan.trial;
     rows.terminalCount = r.terminalCount;
     rows.trafficCount = r.trafficCount;
-    rows.tailCount = r.tailCount;
-    rows.tailOverflow = r.tailOverflow;
+    const bool sealed = exportTail_ <= ROUTE_TAIL;
+    rows.tailCount = sealed ? exportTail_ : r.tailCount;
+    rows.tailOverflow = sealed ? exportTailOverflow_ : r.tailOverflow;
     rows.evidenceLost = r.evidenceLost;
     rows.terminals = r.terminals;
     rows.traffic = r.traffic;
     rows.tail = r.tail;
     return rows;
 }
+namespace {
 bool formatRows(const BenchTrialRows& r, unsigned index, char* out, size_t size, bool* lastLine) {
     if (index < r.terminalCount) {
         const RouteTerminal& t = r.terminals[index];
@@ -6354,6 +6365,7 @@ bool BenchRoute::formatLine(unsigned cursor, char* out, size_t size, bool* lastL
         return false;
     const RouteRecord& r = *record_;
     const unsigned summaries = summaryCount();
+    const auto rows = exportRows();
     if (cursor == 0)
         return put(out, size,
                    "TRIAL id=%lu node=%u route=%s failure=%u why=%s lost=%u terminals=%u traffic=%u tail=%u "
@@ -6361,19 +6373,22 @@ bool BenchRoute::formatLine(unsigned cursor, char* out, size_t size, bool* lastL
                    "lossCancel=%u\n",
                    static_cast<unsigned long>(r.plan.trial), unsigned(r.plan.node), routeName(r.plan.kind),
                    unsigned(r.failure), r.why, unsigned(r.evidenceLost), unsigned(r.terminalCount),
-                   unsigned(r.trafficCount), unsigned(r.tailCount), unsigned(r.tailOverflow), summaries,
+                   rows.trafficCount, rows.tailCount, unsigned(rows.tailOverflow), summaries,
                    unsigned(r.step), unsigned(r.cycles), unsigned(r.motionTotal), unsigned(r.caseCount),
                    unsigned(r.unsettled), static_cast<unsigned long long>(r.maxServiceGapUs),
                    unsigned(r.lossCancel));
     unsigned index = cursor - 1;
     if (index < frozenSummaries_) {
-        const char* text = reinterpret_cast<const char*>(r.traffic + r.trafficCount);
+        const char* text = frozenText();
         for (unsigned i = 0; i < index; ++i) text += std::strlen(text) + 1;
         return put(out, size, "%s", text);
     }
     if (index < summaries) return formatSummary(index, out, size);
     index -= summaries;
-    return formatRows(rowsOf(r), index, out, size, lastLine);
+    return formatRows(rows, index, out, size, lastLine);
+}
+const char* BenchRoute::frozenText() const noexcept {
+    return summaryStorage_ ? summaryStorage_ : reinterpret_cast<const char*>(record_->traffic + record_->trafficCount);
 }
 void BenchRoute::freezeSummary() noexcept {
     const unsigned count = summaryCount();
@@ -6391,6 +6406,47 @@ void BenchRoute::freezeSummary() noexcept {
     frozenBytes_ += n;
     ++frozenSummaries_;
 }
+bool BenchRoute::sealExport(unsigned node, uint32_t trial, const BenchAllocator& allocator) noexcept {
+    const auto* r = record();
+    if (!r || !r->terminal || r->plan.node != node || r->plan.trial != trial) return false;
+    if (exportTail_ <= ROUTE_TAIL) return true;
+    const unsigned count = summaryCount();
+    while (frozenSummaries_ < count) {
+        const unsigned before = frozenSummaries_;
+        freezeSummary();
+        if (frozenSummaries_ == before) break;
+    }
+    if (frozenSummaries_ < count) {
+        // A traffic-saturated record can still be exported. Allocate only the formatted summaries.
+        if (!allocator.allocate || !allocator.release) return false;
+        size_t bytes = frozenBytes_;
+        char line[256];
+        for (unsigned i = frozenSummaries_; i < count; ++i) {
+            if (!formatSummary(i, line, sizeof line)) return false;
+            bytes += std::strlen(line) + 1;
+        }
+        auto* storage = static_cast<char*>(allocator.allocate(allocator.context, alignof(RouteTraffic), bytes));
+        if (!storage) return false;
+        std::memcpy(storage, frozenText(), frozenBytes_);
+        size_t used = frozenBytes_;
+        for (unsigned i = frozenSummaries_; i < count; ++i) {
+            if (!formatSummary(i, line, sizeof line) || std::strlen(line) + 1 > bytes - used) {
+                allocator.release(allocator.context, storage);
+                return false;
+            }
+            const size_t n = std::strlen(line) + 1;
+            std::memcpy(storage + used, line, n);
+            used += n;
+        }
+        summaryStorage_ = storage;
+        summaryAllocator_ = allocator;
+        frozenBytes_ = used;
+        frozenSummaries_ = count;
+    }
+    exportTail_ = r->tailCount;
+    exportTailOverflow_ = r->tailOverflow;
+    return true;
+}
 bool BenchRoute::archive(BenchTrialArchive& out, const BenchAllocator& allocator) noexcept {
     const RouteRecord* r = record();
     if (!r || !r->terminal || r->unsettled || out.memory || !allocator.allocate || !allocator.release ||
@@ -6399,25 +6455,26 @@ bool BenchRoute::archive(BenchTrialArchive& out, const BenchAllocator& allocator
     if (!formatLine(0, header, sizeof header)) return false;
     const size_t headerBytes = std::strlen(header) + 1;
     const size_t termBytes = r->terminalCount * sizeof(RouteTerminal);
-    const size_t trafficBytes = (r->trafficCount + r->tailCount) * sizeof(RouteTraffic);
+    auto rows = exportRows();
+    const size_t trafficBytes = (rows.trafficCount + rows.tailCount) * sizeof(RouteTraffic);
     const size_t bytes = trafficBytes + termBytes + headerBytes + frozenBytes_;
     void* memory = allocator.allocate(allocator.context, alignof(RouteTraffic), bytes);
     if (!memory) return false;
+    static_assert(alignof(RouteTraffic) >= alignof(RouteTerminal), "archive alignment");
+    RouteTraffic* traffic = static_cast<RouteTraffic*>(memory);
+    RouteTraffic* tail = traffic + r->trafficCount;
+    RouteTerminal* terminals = reinterpret_cast<RouteTerminal*>(tail + rows.tailCount);
+    for (unsigned i = 0; i < r->trafficCount; ++i) new (traffic + i) RouteTraffic(r->traffic[i]);
+    for (unsigned i = 0; i < rows.tailCount; ++i) new (tail + i) RouteTraffic(r->tail[i]);
+    for (unsigned i = 0; i < r->terminalCount; ++i) new (terminals + i) RouteTerminal(r->terminals[i]);
+    char* prefix = reinterpret_cast<char*>(terminals + r->terminalCount);
+    std::memcpy(prefix, header, headerBytes);
+    std::memcpy(prefix + headerBytes, frozenText(), frozenBytes_);
     if (!release()) {
         allocator.release(allocator.context, memory);
         return false;
     }
-    static_assert(alignof(RouteTraffic) >= alignof(RouteTerminal), "archive alignment");
-    RouteTraffic* traffic = static_cast<RouteTraffic*>(memory);
-    RouteTraffic* tail = traffic + r->trafficCount;
-    RouteTerminal* terminals = reinterpret_cast<RouteTerminal*>(tail + r->tailCount);
-    for (unsigned i = 0; i < r->trafficCount; ++i) new (traffic + i) RouteTraffic(r->traffic[i]);
-    for (unsigned i = 0; i < r->tailCount; ++i) new (tail + i) RouteTraffic(r->tail[i]);
-    for (unsigned i = 0; i < r->terminalCount; ++i) new (terminals + i) RouteTerminal(r->terminals[i]);
-    char* prefix = reinterpret_cast<char*>(terminals + r->terminalCount);
-    std::memcpy(prefix, header, headerBytes);
-    std::memcpy(prefix + headerBytes, r->traffic + r->trafficCount, frozenBytes_);
-    out.rows = rowsOf(*r);
+    out.rows = rows;
     out.rows.traffic = traffic;
     out.rows.tail = tail;
     out.rows.terminals = terminals;

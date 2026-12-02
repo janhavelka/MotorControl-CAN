@@ -1737,6 +1737,26 @@ void testLostEvidence() {
     std::string text = r->dump();
     CHECK(has(text, "route=move failure=5 why=lost lost=1 ") && has(text, " lossCancel=1\n"));
     CHECK(has(text, "TRIAL_MOVE own=1 state=3 ") && has(text, " int=1 "));
+    // Every ordinary traffic slot contains evidence. Export the original loss, even when a
+    // refused allocation is followed by enough storage for the completed motion summaries.
+    CHECK(m.trafficCount == E::ROUTE_TRAFFIC);
+    E::BenchAllocator alloc;
+    CHECK(!r->route.sealExport(m.plan.node, m.plan.trial, alloc) && r->dump() == text);
+    alloc.allocate = [](void*, size_t, size_t bytes) { return std::malloc(bytes); };
+    alloc.release = [](void*, void* p) { std::free(p); };
+    CHECK(r->route.sealExport(m.plan.node, m.plan.trial, alloc));
+    CHECK(r->route.exportStorageBytes(1) > 0 && !r->route.exportStorageBytes(2));
+    for (unsigned i = 0; i <= E::ROUTE_TAIL; ++i) r->heartbeat(1);
+    CHECK(m.tailOverflow && r->dump() == text);
+    E::BenchTrialArchive saturated;
+    CHECK(r->route.archive(saturated, alloc));
+    std::string copied;
+    char archivedLine[256];
+    for (unsigned cursor = 0; saturated.formatLine(cursor, archivedLine, sizeof archivedLine); ++cursor)
+        copied += archivedLine;
+    CHECK(copied == text);
+    saturated.release(alloc);
+    CHECK(!r->route.exportStorageBytes(1));
 
     scenario = "lost-enable";
     std::unique_ptr<Rig> e(new Rig);
@@ -8820,10 +8840,29 @@ void testRuntimeNodeTrials() {
     r->driver.drives[1].node = 37;
     const auto& first = r->run("A1,70");
     CHECK(first.terminal && !r->route.rowIdle(0) && r->route.rowIdle(1));
-    r->turns(120);
-    const std::string expected = r->dump();
     E::BenchTrialArchive archived;
     E::BenchAllocator alloc;
+    const std::string legacy = r->dump();
+    CHECK(!r->route.sealExport(37, 70, alloc) && !r->route.sealExport(1, 71, alloc));
+    r->heartbeat(1);
+    const std::string expected = r->dump();
+    CHECK(legacy != expected && first.tailCount > 0 && !first.tailOverflow);
+    CHECK(r->route.sealExport(1, 70, alloc));
+    CHECK(!r->route.exportStorageBytes(1));
+    // One line per turn, as on the S2. Heartbeats saturate the underlying tail while the
+    // header and END of this first addressed dump must still describe the identical prefix.
+    const uint64_t beforePrint = r->services.node(0)->heartbeat.processedUs;
+    std::string live;
+    char line[256];
+    bool end = false;
+    for (unsigned cursor = 0; r->route.formatLine(cursor, line, sizeof line, &end); ++cursor) {
+        live += line;
+        r->heartbeat(1);
+        if (end) break;
+    }
+    CHECK(end && live == expected && first.tailCount == E::ROUTE_TAIL && first.tailOverflow);
+    CHECK(r->services.node(0)->heartbeat.processedUs > beforePrint);
+    CHECK(r->route.sealExport(1, 70, alloc) && r->dump() == expected);
     alloc.release = [](void*, void* p) { std::free(p); };
     alloc.allocate = [](void*, size_t, size_t) -> void* { return nullptr; };
     CHECK(!r->route.archive(archived, alloc) && !archived.memory && r->route.record());
@@ -8835,8 +8874,7 @@ void testRuntimeNodeTrials() {
     CHECK(!r->route.begin(next, r->console.now));
     const size_t previous = r->driver.requests.size();
     std::string copy;
-    char line[256];
-    bool end = false;
+    end = false;
     for (unsigned cursor = 0; archived.formatLine(cursor, line, sizeof line, &end); ++cursor) {
         copy += line;
         r->turn();
@@ -8845,6 +8883,9 @@ void testRuntimeNodeTrials() {
     CHECK(end && copy == expected);
     while (r->route.active()) r->turn();
     CHECK(r->route.record()->plan.node == 37 && r->route.record()->terminalCount);
+    const auto newTail = r->route.record()->tailCount;
+    r->heartbeat(37);
+    CHECK(r->route.record()->tailCount > newTail);
     for (size_t i = previous; i < r->driver.requests.size(); ++i) CHECK(r->driver.requests[i].id == 0x625);
     archived.release(alloc);
     CHECK(!archived.memory && r->route.record()->plan.node == 37 && r->route.release());

@@ -277,6 +277,19 @@ void nodeConsole() {
 
 void memoryConsole() {
     Rig r;
+    r.includes("@27 memory task 0", "task_measurements_unavailable");
+    r.includes("@28 memory node 0 blocks", "placement_unavailable");
+    static unsigned scans;
+    scans = 0;
+    r.console.setTaskMemorySource([](unsigned index, E::TaskMemory& sample) {
+        sample.total = 3; // Two known running tasks, one unnamed SDK extension.
+        const auto nameOf = [](const char* name) { return name; };
+        const auto minimum = [](const char* name) { ++scans; return strcmp(name,"CanTask") ? 68u : 492u; };
+        const char* absent = nullptr;
+        sample.visit(index, "CanTask", 16384, nameOf, minimum);
+        sample.visit(index, absent, 8192, nameOf, minimum);
+        sample.visit(index, "Tmr Svc", 2048, nameOf, minimum);
+    });
     r.console.setMemorySource([](E::MemorySample&) { return false; });
     r.includes("@31 memory", "platform_measurements_unavailable");
     r.console.setMemorySource([](E::MemorySample& sample) {
@@ -297,10 +310,26 @@ void memoryConsole() {
     CHECK(r.output.find("\"internal\":{\"total\":10000,\"free\":4000,\"low\":3000,\"largest\":2700}") != std::string::npos);
     CHECK(r.output.find("\"8bit\":{\"total\":50000,\"free\":24000,\"low\":15000,\"largest\":12000}") != std::string::npos);
     CHECK(r.output.find("\"CanTask\":{\"stack\":8192,\"minimum_free\":3380}") != std::string::npos);
+    CHECK(r.output.find("\"task_total\":3,\"task_pages\":2") != std::string::npos && scans == 0);
+    r.includes("@34 memory task 1", "\"name\":\"Tmr Svc\",\"stack\":2048,\"minimum_free\":68");
+    r.includes("@35 memory task 0", "\"name\":\"CanTask\",\"stack\":16384,\"minimum_free\":492");
+    r.includes("@36 memory task 2", "task_index_out_of_range");
+    r.includes("@37 memory task -1", "invalid_arguments");
+    CHECK(scans == 2);
     r.console.setNodeMemorySource(nullptr, [](void*, unsigned slot, E::NodeMemory& used) {
-        CHECK(slot == 0);
+        CHECK(slot < 2);
         used.axis = 2107;
         used.evidence = 311;
+        used.session = 1024;
+        used.motion = 40;
+        used.composite = slot == 1;
+        used.commissioning = 50;
+        used.driveIo = 9;
+        used.driveIoWork = 38;
+        used.archive = 100;
+        used.exportBytes = 13;
+        used.archiveDescriptor = 52;
+        used.boardSlot = 4;
         return true;
     });
     r.send("@33 memory node 0");
@@ -309,6 +338,8 @@ void memoryConsole() {
     CHECK(r.output.find("\"monitor\":" + std::to_string(sizeof(E::NodeMonitor)) + ",") != std::string::npos);
     CHECK(r.output.find("\"placement_known\":true") != std::string::npos);
     CHECK(r.output.find("\"allocated_axis\":2107,\"allocated_records\":0,\"allocated_evidence\":311") != std::string::npos);
+    r.includes("@38 memory node 0 blocks", "\"axis_composite\":false,\"commissioning\":50,\"drive_io\":9,\"drive_io_workspace\":38,\"archive\":100,\"export\":13,\"archive_descriptor\":52,\"board_slot\":4,\"placed_total\":3437");
+    r.includes("@39 memory node 1 blocks", "\"placed_total\":2314");
     CHECK(r.wire.uploads == 0);
 }
 void configAndLog() {

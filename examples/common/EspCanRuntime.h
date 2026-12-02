@@ -54,6 +54,10 @@ struct CanWatchdogStatus {
     uint32_t feeds = 0; ///< Lifetime successful feeds, saturating at UINT32_MAX.
 };
 struct MemorySample;
+struct TaskMemory;
+/** Count live board task handles and sample at most one stack, on demand.
+ * @param index Page, or UINT32_MAX for counts only. @param sample Receives counts and the selected row. */
+void espReadTaskMemory(unsigned index, TaskMemory& sample) noexcept;
 /** @param sample Receives heap capability and CanTask stack measurements, in bytes.
  * @return True after a running task was sampled. */
 bool espReadMemory(MemorySample& sample) noexcept;

@@ -244,15 +244,21 @@ void ownerTask(void*) {
     if (!turnHook.turn && configuration.configured) applicationStore.initialize();
     if (!turnHook.turn) {
         commands.setMemorySource(espReadMemory);
+        commands.setTaskMemorySource(espReadTaskMemory);
         commands.setNodeMemorySource(&selected, [](void* context, unsigned i, NodeMemory& out) {
             if (i >= RuntimeNodeTable::CAPACITY) return false;
             const auto* axis = static_cast<SelectedDispatch*>(context)->slots[i].axis;
+            out.composite = true;
+            out.boardSlot = sizeof(SelectedDispatch::Slot);
             if (axis) {
                 out.axis = sizeof(SelectedAxis);
                 out.session = sizeof(AxisSession);
                 out.motion = sizeof(ProbeMotion);
                 out.records = sizeof(AxisRecords);
                 out.evidence = axis->evidenceBytes();
+                out.commissioning = sizeof(ProbeCommissioning);
+                out.driveIo = sizeof(DriveIo);
+                out.driveIoWork = axis->driveIoWorkspaceBytes();
             }
             return true;
         });

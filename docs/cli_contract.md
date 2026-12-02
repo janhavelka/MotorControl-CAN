@@ -1026,6 +1026,8 @@ independent of repeated startup checks and do not restore motion qualification.
 | `nodes remove NODE`, `nodes rebind NODE NEW` | Retire the idle binding and its dependent evidence. |
 | `nodes role NODE controlled\|monitor-only`, `nodes enable NODE on\|off` | Replace an idle declaration. Disabled entries remain visible. |
 | `nodes observe NODE PERIOD_MS STALE_MS`, `nodes health NODE` | Set two positive intervals in milliseconds and inspect independently timed passive observations. |
-| `memory`, `memory node SLOT` | ESP heap capabilities and CanTask stack, or per-node compiled and placed bytes. |
+| `memory` | ESP heap capabilities, CanTask stack, measured task pages and live SDK task count. |
+| `memory task INDEX` | One live task's name, configured stack bytes and minimum free stack bytes. The first page is 0. |
+| `memory node SLOT`, `memory node SLOT blocks` | Compiled and placed per-node bytes, then additional blocks and a placed total that counts composite members once. |
 
 Input consumes at most one command per service poll. Deferred S2 route dumps are paged by complete rows through the bounded output path. Stops and retained command replies take precedence at row boundaries. Link backpressure can delay physical delivery of any reply. The runtime keeps admission and terminal identity across that delay. A diagnostic or an unadmitted refusal may be discarded whole, with a counter.

@@ -32,7 +32,30 @@ void ProbeConsole::dispatchMemory(const ConsoleLine& line) noexcept {
     ConsoleText text;
     text.start(line.json, line.id, "reply", "memory");
     uint32_t slot = 0;
-    if (line.count == 3 && is(line.token(1),"node") && number(line.token(2),slot) && slot < RuntimeNodeTable::CAPACITY) {
+    if (line.count == 3 && is(line.token(1),"task") && number(line.token(2),slot)) {
+        TaskMemory sample;
+        if (!readTaskMemory_) { error(line.id,line.json,"memory","task_measurements_unavailable"); return; }
+        readTaskMemory_(slot,sample);
+        if (!sample.name) { error(line.id,line.json,"memory","task_index_out_of_range"); return; }
+        text.add(line.json ? ",\"ok\":true,\"index\":%u,\"task_total\":%u,\"task_pages\":%u,\"name\":" :
+                 "index=%u task_total=%u task_pages=%u name=", unsigned(slot),sample.total,sample.pages);
+        if (line.json) text.string(sample.name);
+        else text.add("%s",sample.name);
+        text.add(line.json ? ",\"stack\":%u,\"minimum_free\":%u" : " stack=%u minimum_free=%u",
+                 unsigned(sample.stack),unsigned(sample.minimumFree));
+    } else if (line.count == 4 && is(line.token(1),"node") && number(line.token(2),slot) &&
+               slot < RuntimeNodeTable::CAPACITY && is(line.token(3),"blocks")) {
+        NodeMemory allocated;
+        if (!readNodeMemory_ || !readNodeMemory_(memoryContext_,slot,allocated)) {
+            error(line.id,line.json,"memory","placement_unavailable"); return;
+        }
+        text.add(line.json ? ",\"ok\":true,\"slot\":%u,\"axis_composite\":%s,\"commissioning\":%u,\"drive_io\":%u,\"drive_io_workspace\":%u,\"archive\":%u,\"export\":%u,\"archive_descriptor\":%u,\"board_slot\":%u,\"placed_total\":%u" :
+                 "slot=%u axis_composite=%s commissioning=%u drive_io=%u drive_io_workspace=%u archive=%u export=%u archive_descriptor=%u board_slot=%u placed_total=%u",
+                 unsigned(slot),flag(allocated.composite),unsigned(allocated.commissioning),unsigned(allocated.driveIo),
+                 unsigned(allocated.driveIoWork),unsigned(allocated.archive),unsigned(allocated.exportBytes),
+                 unsigned(allocated.archiveDescriptor),unsigned(allocated.boardSlot),
+                 unsigned(allocated.total()));
+    } else if (line.count == 3 && is(line.token(1),"node") && number(line.token(2),slot) && slot < RuntimeNodeTable::CAPACITY) {
         NodeMemory allocated;
         const bool known = readNodeMemory_ && readNodeMemory_(memoryContext_,slot,allocated);
         text.add(line.json ? ",\"ok\":true,\"slot\":%u,\"sdo_channel\":%u,\"owner_slot\":%u,\"entry\":%u,\"monitor\":%u,\"axis_session\":%u,\"motion\":%u,\"axis_records\":%u" :
@@ -52,6 +75,12 @@ void ProbeConsole::dispatchMemory(const ConsoleLine& line) noexcept {
                  unsigned(sample.internal.total),unsigned(sample.internal.free),unsigned(sample.internal.low),unsigned(sample.internal.largest),
                  unsigned(sample.byteAccessible.total),unsigned(sample.byteAccessible.free),unsigned(sample.byteAccessible.low),unsigned(sample.byteAccessible.largest),
                  unsigned(sample.canTaskStack),unsigned(sample.canTaskMinimumFree));
+        if (readTaskMemory_) {
+            TaskMemory tasks;
+            readTaskMemory_(UINT32_MAX,tasks);
+            text.add(line.json ? ",\"task_total\":%u,\"task_pages\":%u" : " task_total=%u task_pages=%u",
+                     tasks.total,tasks.pages);
+        }
     } else { error(line.id,line.json,"memory","invalid_arguments"); return; }
     text.end(line.json);
     if (!text.valid || !enqueue(text.bytes,false,line.id)) error(line.id,line.json,"memory","reply_unavailable");

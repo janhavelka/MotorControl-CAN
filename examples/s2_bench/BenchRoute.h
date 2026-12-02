@@ -1234,6 +1234,8 @@ class BenchRoute {
      */
     BenchRoute(FirmwareProbe& firmware, MotorControlCAN::CANOPEN::SdoClient& services,
                const RouteCallbacks& callbacks, RouteRecord* storage) noexcept;
+    /** Return optional export storage to its allocator. */
+    ~BenchRoute();
     /** Bind or detach an idle caller-owned record without constructing or destroying it.
      * @param storage Live record object, or null to detach; must not overlap this collector.
      * @return False unchanged while any record is held or for overlap; the same pointer succeeds.
@@ -1394,19 +1396,28 @@ class BenchRoute {
     /** Count one admitted console motion of this kind, as begin counts a route; a console STOP is counted
      * too, saturating, and never refused. @param node 1 or 2. @param kind As above, or STOP. */
     void countConsoleMotion(unsigned node, RouteKind kind) noexcept;
+    /** Seal the addressed terminal's printable summaries, tail and loss counters on the first dump.
+     * Later diagnostics still reach the owner, tap and input recovery checks. Normally uses the
+     * unused traffic suffix. A full record may borrow the allocator for additional summary storage
+     * until release. A refusal preserves the record and starts no dump. */
+    bool sealExport(unsigned node, uint32_t trial, const BenchAllocator& allocator) noexcept;
+    /** Extra heap bytes holding this node's sealed summaries. Zero when the shared arena suffices. */
+    size_t exportStorageBytes(unsigned node) const noexcept {
+        return occupied_ && summaryStorage_ && record_->plan.node == node ? frozenBytes_ : 0;
+    }
+    /** Preserve a settled record in the caller's archive and free the execution arena for another row. */
+    bool archive(BenchTrialArchive& output, const BenchAllocator& allocator) noexcept;
+    /** A slot may be edited only after dependent bench evidence and uncertainty are settled. */
+    bool rowIdle(unsigned slot) const noexcept;
     /** Format one line of the terminal record: header, summaries, RESULT, TRAFFIC, TAIL, END.
      * @param cursor Zero-based line index.
      * @param output Destination.
      * @param size Its capacity, at least 256 bytes for every line to fit.
      * @param lastLine Optional output, true only for a successfully formatted END.
      * Reset false on failure. Stop a dump after that whole line queues successfully;
-     * later RX can grow the tail and move the END index, so a later cursor is not a terminator.
+     * before an addressed dump seals the export, RX can grow the tail and move the END index.
      * @return False past the END line or before the terminal; output is then untouched.
      */
-    /** Preserve a settled record in the caller's archive and free the execution arena for another row. */
-    bool archive(BenchTrialArchive& output, const BenchAllocator& allocator) noexcept;
-    /** A slot may be edited only after dependent bench evidence and uncertainty are settled. */
-    bool rowIdle(unsigned slot) const noexcept;
     bool formatLine(unsigned cursor, char* output, size_t size, bool* lastLine = nullptr) const noexcept;
     /** RESTORE (fix round f2): true while the route holds before its download until the backup is printed.
      * Print formatBackupLine's lines in order, then call noteBackupPrinted once the output has drained. */
@@ -1658,6 +1669,12 @@ class BenchRoute {
     void (*tap_)(void*, const MotorControlCANOwner::Diagnostic&) = nullptr;
     unsigned frozenSummaries_ = 0;
     size_t frozenBytes_ = 0;
+    uint8_t exportTail_ = ROUTE_TAIL + 1; // Above capacity until the first addressed dump.
+    bool exportTailOverflow_ = false;
+    char* summaryStorage_ = nullptr;
+    BenchAllocator summaryAllocator_;
+    const char* frozenText() const noexcept;
+    BenchTrialRows exportRows() const noexcept;
     void freezeSummary() noexcept;
     unsigned summaryCount() const noexcept;
     bool formatSummary(unsigned index, char* output, size_t size) const noexcept;

@@ -79,6 +79,9 @@ def assess(data, baud, node, trial):
             counts = Counter(row.role for row in rows)
             if end.get("node") != node or end.get("trial") != trial:
                 errors.append("wrong dump terminal identity")
+            for flag in ("lost", "tailLost"):
+                if start.get(flag) != 0 or end.get(flag) != 0:
+                    errors.append("retained record reports %s" % flag)
             for role, name in (("summary", "summaries"), ("terminal", "terminals"), ("traffic", "traffic"),
                                ("tail", "tail")):
                 if counts[role] != start.get(name) or (role != "summary" and counts[role] != end.get(name)):
