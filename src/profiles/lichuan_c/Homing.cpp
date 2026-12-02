@@ -47,7 +47,7 @@ uint8_t requiredInputs(const HomeEvidence& e) {
 }
 bool validOptions(const HomeOptions& o) {
     return validResponseTimeout(o.service.responseTimeoutUs) && o.pollIntervalUs &&
-           (o.maxPolls >= 2 || (o.noDeadline && !o.maxPolls)) && o.maximumAgeUs <= uint64_t(INT64_MAX) &&
+           (o.maxPolls >= 2 || (o.noDeadline && !o.maxPolls)) &&
            o.pollIntervalUs <= uint64_t(INT64_MAX) &&
            o.service.identityWidths == IdentityWidths::DECLARED_U16 &&
            o.service.countWidths == CountWidths::DECLARED_U8;
@@ -182,11 +182,12 @@ Status check(const HomeContext& output, const AxisReservation& live, const ReadT
                      Err::UNSUPPORTED);
     // Prompt 57: the product fields refuse; a firmware difference only flags the home. checkIdentity
     // orders the window before the age is taken.
-    if (!checkIdentity(checked.identity, identity, current, identityValues(e.firmware),
-                       IdentityBasis::MEASURED, now) ||
-        ageGuardExceeded(identity.window.earliestUs, now, options.maximumAgeUs))
-        return error(HomeError::CAPABILITY, "home requires a current identity within maximumAgeUs",
-                     Err::UNSUPPORTED);
+    Status s = checkIdentity(checked.identity, identity, current, identityValues(e.firmware),
+                             IdentityBasis::MEASURED, now);
+    if (!s)
+        return error(HomeError::CAPABILITY, s.msg, Err::UNSUPPORTED);
+    if (ageGuardExceeded(identity.window.earliestUs, now, options.maximumAgeUs))
+        return error(HomeError::CAPABILITY, "home identity maximumAgeUs exceeded", Err::UNSUPPORTED);
     if (!checked.identity.expectedMatch)
         return error(HomeError::CAPABILITY,
                      "identity product fields (1000, 1018:01, 1018:02, 2000) differ from the home record",
@@ -202,8 +203,7 @@ Status check(const HomeContext& output, const AxisReservation& live, const ReadT
     if (!acknowledgedControlWrite(control, live, now) || controlWord(control.transfer) != 0x000f ||
         control.transfer.operation >= operation)
         return error(HomeError::STATE, "home needs latest reserved acknowledged 000F");
-    Status s =
-        sample(state, current, now, options.maximumAgeUs, control.completedUs, checked.admission);
+    s = sample(state, current, now, options.maximumAgeUs, control.completedUs, checked.admission);
     if (!s)
         return s;
     StatusIndications admissionStatus;
@@ -214,10 +214,14 @@ Status check(const HomeContext& output, const AxisReservation& live, const ReadT
                      "home requires enabled stationary mode6; no implicit enable/mode change");
     IoObservation io;
     DriverObservation native;
-    if (!getIo(inputs, current, now, options.maximumAgeUs, io) ||
-        io.group != DriverGroup::IO_INPUT_CONFIGURATION ||
-        !getDriver(driver, current, now, options.maximumAgeUs, native) ||
-        native.group != DriverGroup::DRIVER || native.directionRaw != e.directionRaw ||
+    s = getIo(inputs, current, now, options.maximumAgeUs, io);
+    if (!s)
+        return error(HomeError::INPUT, s.msg);
+    s = getDriver(driver, current, now, options.maximumAgeUs, native);
+    if (!s)
+        return error(HomeError::INPUT, s.msg);
+    if (io.group != DriverGroup::IO_INPUT_CONFIGURATION || native.group != DriverGroup::DRIVER ||
+        native.directionRaw != e.directionRaw ||
         io.inputPolarityRaw != e.inputPolarityRaw || io.window.earliestUs < live.acquiredUs ||
         native.window.earliestUs < live.acquiredUs)
         return error(HomeError::INPUT, "fresh matching 2400 and 2200 acquisitions required");
@@ -963,7 +967,7 @@ Status getHomeReference(const HomeContext& c, const ReadTarget& current, const A
         !sameTarget(expectedTarget(c), current) ||
         !sameBinding(axis.binding, current.channel.binding) ||
         axis.referenceGeneration != c.axis.referenceGeneration + 1u || axis.exhausted ||
-        !validateAxisConfig(axis) || age > uint64_t(INT64_MAX) ||
+        !validateAxisConfig(axis) ||
         now < c.completed.earliestUs || (age && now - c.completed.earliestUs > age) ||
         c.evidence.referenceNative < axis.nativeMinimum ||
         c.evidence.referenceNative > axis.nativeMaximum)

@@ -236,11 +236,14 @@ Status checkStored(const DriverContext* stored, const AxisReservation& r, uint64
                    uint64_t age, const DriverSettings& settings, uint8_t& mask) {
     DriverObservation observed;
     if (!stored || stored->read.kind != ReadKind::DRIVER_MOTION_PARAMETERS ||
-        stored->read.startedUs < r.acquiredUs ||
-        !getDriver(*stored, r.target, now, age, observed) ||
-        observed.group != DriverGroup::MOTION_PARAMETERS || observed.window.earliestUs < r.acquiredUs)
+        stored->read.startedUs < r.acquiredUs)
         return moveError(MoveError::STATE,
                          "profile reuse needs a fresh unretired MOTION_PARAMETERS read on this route");
+    const Status status = getDriver(*stored, r.target, now, age, observed);
+    if (!status)
+        return moveError(MoveError::STATE, status.msg);
+    if (observed.window.earliestUs < r.acquiredUs)
+        return moveError(MoveError::STATE, "profile acquisition predates the move reservation");
     uint8_t m = 0xf;
     if (observed.positionSpeedRpm == settings.positionSpeedRpm)
         m &= uint8_t(~2u);

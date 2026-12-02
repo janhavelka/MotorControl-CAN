@@ -123,7 +123,7 @@ struct AxisReference {
     ScaleSource source = ScaleSource::UNKNOWN; ///< Qualified provenance, not a lifecycle state.
     uint64_t observedUs = 0; ///< Original position observation time.
     uint64_t nowUs = 0; ///< Supplied preparation/reconfiguration time.
-    uint64_t maximumAgeUs = 0; ///< Inclusive maximum age; zero disables expiry, never future checks.
+    uint64_t maximumAgeUs = 0; ///< Inclusive age cap through UINT64_MAX; zero disables age expiry.
 };
 /** Exact position intent. Absolute MOTOR/LOAD requests add the appropriate
  * origin before quantization; relative requests quantize displacement first.

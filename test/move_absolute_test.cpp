@@ -541,6 +541,10 @@ void profileReuse() {
                 M::Err::INVALID_CONFIG, M::MoveError::STATE);
         L::DriverContext* list[] = {&stored};
         CHECK(r.a.retainSettings(list, 1));
+        L::MoveOptions capped = options();
+        capped.maximumAgeUs = r.now - stored.read.values[0].provenance.earliestUs - 1;
+        const M::Status stale = r.request(evidence(), moveRequest(), p, nullptr, axisConfig(), LEAD, capped, &stored);
+        CHECK(!stale && stale.detail == int32_t(M::MoveError::STATE) && std::strstr(stale.msg, "maximumAgeUs"));
         CHECK(r.request(evidence(), moveRequest(), p, nullptr, axisConfig(), LEAD, options(), &stored).isOk());
         CHECK(moveOf(r).setupMask == 1);
         r.finishMove();

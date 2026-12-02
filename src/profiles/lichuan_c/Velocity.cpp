@@ -47,7 +47,6 @@ bool optionsValid(const VelocityOptions& o) {
            o.service.identityWidths <= IdentityWidths::MEASURED_U8 &&
            o.service.countWidths <= CountWidths::MEASURED_U16 && o.pollIntervalUs &&
            o.maxPolls && o.pollIntervalUs <= uint64_t(INT64_MAX) / o.maxPolls &&
-           o.maximumAgeUs <= uint64_t(INT64_MAX) &&
            o.requiredStopBudgetUs >= budget(o, CYCLE_FIELDS + 1) &&
            o.requiredStopBudgetUs <= uint64_t(INT64_MAX) &&
            o.commandIntervalUs >= ENABLE_WORD_INTERVAL_US &&

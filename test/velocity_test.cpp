@@ -298,6 +298,7 @@ void preparationBoundaries() {
     }
     for (int64_t rate : {int64_t(1), int64_t(3000), int64_t(-1), int64_t(-3000)}) {
         Rig r;
+        r.options.maximumAgeUs = UINT64_MAX;
         r.evidence.reverseQualified = true;
         r.evidence.maximumReverseRpm = 3000;
         r.request.velocity.value = M::Rational(rate);

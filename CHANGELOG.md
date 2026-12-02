@@ -16,6 +16,8 @@
   deadlines and independent evidence age settings. The console exposes the binding policy through `timing`.
 - Qualified TPDO fields can supply decisions with their actual acquisition window. Incomplete evidence
   falls back to SDO. An explicit HALT keeps its own stop kind.
+- Homing, velocity and axis-reference checks accept the full unsigned microsecond age range.
+  Reused position and homing inputs report which prerequisite failed.
 
 ### Switch-ready CL86-C motion (prompt 77)
 

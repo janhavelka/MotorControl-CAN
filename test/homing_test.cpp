@@ -307,13 +307,15 @@ void methodsAndReference() {
          {L::HomingMethod::NEGATIVE_LIMIT, L::HomingMethod::POSITIVE_LIMIT,
           L::HomingMethod::POSITIVE_ORIGIN, L::HomingMethod::NEGATIVE_ORIGIN}) {
         Rig r(method);
+        r.options.maximumAgeUs = UINT64_MAX;
         r.complete();
         CHECK(!r.home.needsStop && !r.home.uncertain);
         CHECK(!r.next().ready && !r.next().observe);
         CHECK(r.home.control.transfer.data[0] == 31); // No position-style 000F rearm.
         M::AxisReference ref;
-        CHECK(L::getHomeReference(r.home, r.target, r.axis, r.now, 1000, ref));
+        CHECK(L::getHomeReference(r.home, r.target, r.axis, r.now, UINT64_MAX, ref));
         CHECK(ref.nativeKnown && ref.nativePosition == 20 && ref.referenceGeneration == 2 &&
+              ref.maximumAgeUs == UINT64_MAX &&
               ref.binding.configurationGeneration == 8 &&
               ref.observedUs == r.home.completed.earliestUs);
         M::PositionRequest move;
@@ -468,8 +470,23 @@ void validation() {
     }
     {
         Rig r;
-        r.now = r.identity.window.earliestUs + r.options.maximumAgeUs + 1;
-        r.reject();
+        r.options.maximumAgeUs = r.now - r.identity.window.earliestUs - 1;
+        const M::Status stale = r.prepare();
+        CHECK(!stale && std::strstr(stale.msg, "maximumAgeUs"));
+        ++r.identity.target.nodeGeneration;
+        r.options.maximumAgeUs = 0;
+        const M::Status wrongBoot = r.prepare();
+        CHECK(!wrongBoot && !std::strstr(wrongBoot.msg, "maximumAgeUs"));
+    }
+    {
+        Rig r;
+        CHECK(L::prepareDriverRead(r.inputs, r.target, 3, 120, 900, r.options.service,
+                                   L::DriverGroup::IO_INPUT_CONFIGURATION));
+        r.acquireRead(r.inputs.read, 120);
+        r.options.maximumAgeUs = r.now - 121;
+        const M::Status stale = r.prepare();
+        CHECK(!stale && stale.detail == int32_t(M::HomeError::INPUT) &&
+              std::strstr(stale.msg, "maximumAgeUs"));
     }
     {
         Rig r; // The record's own tuple: confirmed, not flagged.

@@ -83,3 +83,17 @@ one drive in mode 3 while selecting the other. The historical fault-injection
 cases also retain their existing fixture limitations. The installed map cannot
 qualify a complete stop report on hardware. The corresponding TPDO paths passed
 native tests. [Raw records and measured positions](../bench/20261202-p73-timing/README.md)
+
+## Independent audit
+
+Native regressions reproduced a homing and velocity admission failure at the largest
+configurable age, `UINT64_MAX`. Age is an unsigned duration. Timestamp ordering and
+the monotonic clock domain are checked separately. The corrected homing result can also
+be used as an axis reference with this age. Additional tests distinguish age expiry in
+reused position and homing inputs from a change of node generation.
+
+MotorControl-RS was clean at `42730d58`. Its `src/Axis.cpp::evidence` checks the age
+as a duration and validates reference provenance. FieldCore-node was at `890adee6`
+with local changes outside the RS485 motor module. Its `Rs485MotorModule::applyRuntimeConfig`
+validates the per-device timeout and rejects automatic motor retries. Neither change
+to the CAN age checks alters the device protocol.
