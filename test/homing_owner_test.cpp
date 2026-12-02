@@ -167,7 +167,7 @@ struct Rig {
     M::AxisReference reference;
     uint64_t now = 0;
     unsigned served = 0, startFrame = 0;
-    Rig() : owner(services, wire.callbacks(), 73), session(owner) {
+    explicit Rig(uint32_t lastIssued = 0) : owner(services, wire.callbacks(), 73, lastIssued), session(owner) {
         wire.session = &session;
         wire.services = &services;
         CHECK(services.configure(0, target().channel, true, true));
@@ -467,6 +467,34 @@ void homeFromTwoQualifiedRoutes(bool withdrawBeforeTrigger) {
     CHECK(home.completed.source == L::ReadSource::SDO && home.completed.present);
 }
 
+void unboundedHomeExhaustsOwnerRequests() {
+    scenario = "unbounded active home retains trigger on owner request identity exhaustion";
+    unsigned framesUntilRunning;
+    {
+        Rig baseline;
+        baseline.ready();
+        CHECK(baseline.start());
+        baseline.running();
+        framesUntilRunning = baseline.wire.sentCount;
+    }
+    // Opening consumes one sequence identity. Each acknowledged transfer then uses one request.
+    Rig r(UINT32_MAX - 1 - framesUntilRunning);
+    r.ready();
+    auto options = r.options();
+    options.noDeadline = true;
+    options.maxPolls = 0;
+    r.startFrame = r.wire.sentCount;
+    CHECK(r.session.requestHome(r.state, r.identity, r.inputs, r.driver, r.evidence(), r.request(),
+                                r.axis, r.reference, options, 0, r.now));
+    r.running();
+    r.finish();
+    const auto& home = r.session.homeAction();
+    CHECK(home.state == M::ActionState::FAILED && home.outcome == M::ActionOutcome::IDS_EXHAUSTED);
+    CHECK(home.trigger.transfer.noDeadline && home.completion == M::ActionCompletion::NOT_OBSERVED);
+    CHECK(home.activity.present && r.session.homeNeedsStop() && r.writes(0x6040, 31) == 1);
+    CHECK(r.wire.sentCount == framesUntilRunning);
+}
+
 void completeHomeHasRealNewEpochEvidence() {
     scenario = "method29 real owner and reference";
     Rig r;
@@ -726,6 +754,7 @@ void deadlineAfterStartCannotPublishReference() {
 int main() {
     commonHomingMatchesNative();
     completeHomeHasRealNewEpochEvidence();
+    unboundedHomeExhaustsOwnerRequests();
     homeFromTwoQualifiedRoutes(false);
     homeFromTwoQualifiedRoutes(true);
     explicitStopKeepsHomeAndStopSeparate();

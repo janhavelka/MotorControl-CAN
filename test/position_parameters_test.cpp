@@ -454,6 +454,13 @@ void deadlineEstimates() {
         CHECK(L::estimateMoveDeadline(p.target, rate, c, &ref, ramps, 150, 1000000, 110, deadline));
         CHECK(deadline == (direction ? 91450110u : 1450110u));
         CHECK(!L::estimateMoveDeadline(p.target, rate, c, nullptr, ramps, 100, 0, 110, deadline));
+        const uint64_t expected = deadline;
+        for (M::ScaleSource source : {M::ScaleSource::ASSUMED, M::ScaleSource::DOCUMENTED}) {
+            M::AxisReference unobserved = ref;
+            unobserved.source = source;
+            CHECK(!L::estimateMoveDeadline(p.target, rate, c, &unobserved, ramps, 100, 0, 110, deadline));
+            CHECK(deadline == expected);
+        }
     }
     L::PreparedPositionParameters p;
     M::PositionRequest relative = request(c, -3, 2);
@@ -463,6 +470,31 @@ void deadlineEstimates() {
     CHECK(prepare(p, relative, c, &ref));
     CHECK(L::estimateMoveDeadline(p.target, rate, c, nullptr, ramps, 100, 0, 110, deadline));
     CHECK(deadline == 360110); // Two quantized increments at 2 rpm, plus 300 ms of ramps.
+    // An irreducible numerator exceeds a 64-bit word while the final duration is 984 seconds.
+    c.units.commandStepsPerMotorTurn = M::UnitScale(4294967291u, 4294967u, M::ScaleSource::QUALIFIED);
+    speed.value = M::Rational(61);
+    CHECK(M::prepareVelocityTarget(speed, c, rate));
+    relative.value = M::Rational(999999);
+    ref = reference(c, 0);
+    CHECK(prepare(p, relative, c, &ref));
+    CHECK(L::estimateMoveDeadline(p.target, rate, c, nullptr, ramps, 100, 0, 0, deadline));
+    CHECK(deadline == 983905508u);
+    // Apply the factor before rounding travel to a whole microsecond.
+    c.units.commandStepsPerMotorTurn = M::UnitScale(1000, 1, M::ScaleSource::QUALIFIED);
+    speed.value = M::Rational(7);
+    CHECK(M::prepareVelocityTarget(speed, c, rate));
+    relative.value = M::Rational(1);
+    CHECK(prepare(p, relative, c, &ref));
+    CHECK(L::estimateMoveDeadline(p.target, rate, c, nullptr, ramps, 250, 0, 0, deadline));
+    CHECK(deadline == 771429);
+    // Even the unscaled duration can exceed one word when a small percentage brings it into range.
+    c.units.commandStepsPerMotorTurn = M::UnitScale(1, 4000000007u, M::ScaleSource::QUALIFIED);
+    speed.value = M::Rational(1);
+    CHECK(M::prepareVelocityTarget(speed, c, rate));
+    relative.value = M::Rational(100);
+    CHECK(prepare(p, relative, c, &ref));
+    CHECK(L::estimateMoveDeadline(p.target, rate, c, nullptr, ramps, 1, 0, 0, deadline));
+    CHECK(deadline == UINT64_C(240000000420003000));
     const uint64_t before = deadline;
     c.units.commandStepsPerMotorTurn = M::UnitScale();
     CHECK(prepare(p, relative, c, &ref)); // Native motion arithmetic does not require the estimate.

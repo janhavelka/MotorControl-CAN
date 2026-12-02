@@ -192,19 +192,26 @@ void staleAndMismatchedInputFacts() {
     L::DriveInputFacts facts;
     CHECK(L::getDriveInputFacts(io, state, t, wiring, 50, 50, facts)); // Boundary is inclusive.
     CHECK(!facts.digitalInputsKnown);
-    const Saved<L::DriveInputFacts> saved(facts);
+    const Saved<L::DriveInputFacts> guarded(facts);
     CHECK(!L::getDriveInputFacts(io, state, t, wiring, 50, 49, facts));
+    guarded.unchanged(facts);
     CHECK(!L::getDriveInputFacts(io, state, t, wiring, 31, 50, facts));
-    CHECK(L::getDriveInputFacts(io, state, t, wiring, 50, 0, facts));
+    guarded.unchanged(facts);
+    wiring[6] = M::InputWiring::UNCONNECTED;
+    CHECK(L::getDriveInputFacts(io, state, t, wiring, 51, 0, facts));
+    CHECK(!(facts.wiringUnknown & (1u << 6)));
+    const Saved<L::DriveInputFacts> guardOff(facts);
     auto other = t;
     ++other.nodeGeneration;
-    CHECK(!L::getDriveInputFacts(io, state, other, wiring, 50, 50, facts));
+    CHECK(!L::getDriveInputFacts(io, state, other, wiring, 51, 51, facts));
+    guardOff.unchanged(facts);
     other = t;
     ++other.channel.binding.configurationGeneration;
-    CHECK(!L::getDriveInputFacts(io, state, other, wiring, 50, 50, facts));
+    CHECK(!L::getDriveInputFacts(io, state, other, wiring, 51, 51, facts));
+    guardOff.unchanged(facts);
     wiring[6] = static_cast<M::InputWiring>(7);
-    CHECK(!L::getDriveInputFacts(io, state, t, wiring, 50, 50, facts));
-    saved.unchanged(facts);
+    CHECK(!L::getDriveInputFacts(io, state, t, wiring, 51, 51, facts));
+    guardOff.unchanged(facts);
 
     wiring[6] = M::InputWiring::UNKNOWN;
     const auto freshIo = readInputs(t, assignments, 0, 60);
@@ -218,6 +225,7 @@ void staleAndMismatchedInputFacts() {
     const Saved<L::MotionInputAdmission> noAdmission(out);
     const auto staleLevel = L::checkMotionLimits(options, freshState, t, 100, 50, 1, false, out);
     CHECK(!staleLevel && std::strstr(staleLevel.msg, "DI1") && std::strstr(staleLevel.msg, "maximumAgeUs"));
+    noAdmission.unchanged(out);
     CHECK(L::getDriveInputFacts(freshIo, freshState, t, wiring, 100, 50, facts));
     const auto futureLevel = L::checkMotionLimits(options, freshState, t, 91, 50, 1, false, out);
     CHECK(!futureLevel && std::strstr(futureLevel.msg, "DI1"));

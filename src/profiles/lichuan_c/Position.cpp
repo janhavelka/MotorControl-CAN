@@ -15,6 +15,26 @@ constexpr int64_t TARGET_MAXIMUM = 1000000;
 constexpr uint32_t MAXIMUM_POSITION_SPEED_RPM = 3000;
 constexpr uint32_t MAXIMUM_RAMP_TIME_MS = 2000;
 
+// The high word is already below the divisor, so the quotient fits one word. Here the
+// largest divisor is 100 * 3000 rpm * UINT32_MAX, so doubling a remainder fits too.
+uint64_t divideDuration(uint64_t high, uint64_t low, uint64_t divisor, uint64_t& remainder) {
+    if (!high) {
+        remainder = low % divisor;
+        return low / divisor;
+    }
+    uint64_t quotient = 0;
+    remainder = high;
+    for (unsigned bit = 64; bit > 0; --bit) {
+        remainder = (remainder << 1) | ((low >> (bit - 1)) & 1);
+        quotient <<= 1;
+        if (remainder >= divisor) {
+            remainder -= divisor;
+            ++quotient;
+        }
+    }
+    return quotient;
+}
+
 Status error(PositionParameterError detail, const char* message, Err code = Err::INVALID_CONFIG) {
     return Status(code, static_cast<int32_t>(detail), message);
 }
@@ -833,7 +853,8 @@ Status estimateMoveDeadline(const PreparedTarget& position, const PreparedVeloci
     if (!position.requested.relative) {
         if (!actual || !actual->nativeKnown || actual->basis != RelativeBasis::ACTUAL ||
             !sameBinding(actual->binding, axis.binding) || actual->referenceGeneration != axis.referenceGeneration ||
-            actual->source == ScaleSource::UNKNOWN || actual->observedUs > nowUs ||
+            (actual->source != ScaleSource::READBACK && actual->source != ScaleSource::QUALIFIED) ||
+            actual->observedUs > nowUs ||
             (actual->maximumAgeUs && nowUs - actual->observedUs > actual->maximumAgeUs))
             return moveError(MoveError::REFERENCE, "estimate needs current same-basis 6064; give deadline MS|none");
         // Unsigned subtraction represents even INT64_MAX minus INT64_MIN exactly.
@@ -844,30 +865,30 @@ Status estimateMoveDeadline(const PreparedTarget& position, const PreparedVeloci
                                    Err::ILLEGAL_VALUE);
     if (!factorPercent || nowUs > uint64_t(INT64_MAX) || marginUs > uint64_t(INT64_MAX) - nowUs)
         return range;
-    // Cancel the travel numerator against rpm and scale before multiplying.
-    uint64_t factors[] = {distance, 60000000, scale.denominator};
-    uint64_t divisor = uint64_t(scale.numerator) * uint64_t(speed.effectiveNative);
-    uint64_t travel = 1;
-    for (uint64_t factor : factors) {
-        const uint64_t common = MotorControlCAN::Detail::gcd(factor, divisor);
-        divisor /= common;
-        factor /= common;
-        if (factor && travel > UINT64_MAX / factor)
-            return range;
-        travel *= factor;
-    }
-    // Round travel up by less than one microsecond before scaling. Split off full hundreds
-    // of microseconds so the percent product cannot overflow before a representable division.
-    const uint64_t travelUs = travel / divisor + (travel % divisor != 0);
+    // Keep the full rational duration until the final rounding:
+    // factor * (distance * 60000000 * scale.denominator + rampUs * rate) / (100 * rate).
+    const uint64_t rate = uint64_t(scale.numerator) * uint64_t(speed.effectiveNative);
     const uint64_t rampUs = uint64_t(profile.rampUpTimeMs + profile.rampDownTimeMs) * 1000;
-    if (travelUs > UINT64_MAX - rampUs)
+    uint64_t travelHigh, travelLow, rampHigh, rampLow;
+    MotorControlCAN::Detail::multiplyWide(distance, UINT64_C(60000000) * scale.denominator, travelHigh, travelLow);
+    MotorControlCAN::Detail::multiplyWide(rampUs, rate, rampHigh, rampLow);
+    const uint64_t totalLow = travelLow + rampLow;
+    // Travel has at most 122 bits and the ramps at most 66, so their sum fits two words.
+    const uint64_t totalHigh = travelHigh + rampHigh + (totalLow < travelLow);
+    uint64_t scaledHigh, scaledLow;
+    MotorControlCAN::Detail::multiplyWide(totalLow, factorPercent, scaledHigh, scaledLow);
+    if (totalHigh > (UINT64_MAX - scaledHigh) / factorPercent)
         return range;
-    const uint64_t total = travelUs + rampUs;
+    scaledHigh += totalHigh * factorPercent;
+    const uint64_t divisor = 100 * rate;
+    if (scaledHigh >= divisor)
+        return range;
+    uint64_t remainder;
+    const uint64_t duration = divideDuration(scaledHigh, scaledLow, divisor, remainder);
     const uint64_t available = uint64_t(INT64_MAX) - nowUs - marginUs;
-    const uint64_t tail = ((total % 100) * factorPercent + 99) / 100;
-    if (tail > available || total / 100 > (available - tail) / factorPercent)
+    if (duration > available || (duration == available && remainder))
         return range;
-    deadlineUs = nowUs + marginUs + (total / 100) * factorPercent + tail;
+    deadlineUs = nowUs + marginUs + duration + (remainder != 0);
     return Ok();
 }
 

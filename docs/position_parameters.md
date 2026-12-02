@@ -521,7 +521,9 @@ A reported `6064` alone does not establish that relation across enable.
 At a declared number of command increments per turn and a nonzero motor speed,
 travel time is displacement divided by increments per turn and turns per second.
 The estimate adds the two specified ramp durations, multiplies by the configured
-percent, then adds a margin. Zero displacement still includes ramps and margin.
+percent, rounds up once to a whole microsecond, then adds the margin. The
+calculation retains fractional travel time even for large rational scales.
+Zero displacement still includes ramps and margin.
 The estimate is host policy. Ramp-down time at the requested speed remains an
 inference for this use. A missing input or arithmetic overflow returns a named
 refusal. Supply an explicit duration or no deadline to use native units without
