@@ -46,6 +46,7 @@ smoke image with s2_smoke.py, and for the console image with s2_console.py.
 """
 
 import argparse
+from console_baud import DEFAULT_BAUD, add_baud
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -85,7 +86,7 @@ DEFAULT_APP = "s2-bench"
 PROJECT = ROOT / APPS[DEFAULT_APP]["project"]
 APP = APPS[DEFAULT_APP]["name"]
 ESP32S2_CHIP_ID = 2  # esptool/IDF image header chip id.
-BAUD = 115200
+FLASH_BAUD = 115200  # ROM programmer rate measured on this fixture, independent of application UART0.
 
 # Recorded facts from docs/hardware_bench.md and the retained flash logs; a changed
 # fixture needs a reviewed new record here, not a command-line override.
@@ -254,9 +255,9 @@ def recommended_compiler(idf):
 
 
 # ---------------------------------------------------------------- command guards
-def build_command(tools, build, app=DEFAULT_APP):
+def build_command(tools, build, app=DEFAULT_APP, baud=DEFAULT_BAUD):
     command = [str(tools["paths"]["idf_python"]), str(Path(tools["paths"]["idf"]) / "tools/idf.py"),
-               "-C", str(project_dir(app)), "-B", str(build), "-DIDF_TARGET=" + TARGET,
+               "-C", str(project_dir(app)), "-B", str(build), "-DIDF_TARGET=" + TARGET, "-DMOTORCONTROLCAN_CONSOLE_BAUD=" + str(baud),
                "-DSDKCONFIG=" + (Path(build) / "sdkconfig").as_posix()]
     if APPS[app]["defaults"]:
         # The gate's own argument (check_firmware.shared_idf_build), so the image is that build.
@@ -266,7 +267,7 @@ def build_command(tools, build, app=DEFAULT_APP):
 
 def esptool_command(tools, port, verb, *arguments, after="hard_reset"):
     command = [str(tools["paths"]["idf_python"]), "-m", "esptool", "--chip", TARGET, "--port", port,
-               "--baud", str(BAUD), "--before", "default_reset", "--after", after, verb, *arguments]
+               "--baud", str(FLASH_BAUD), "--before", "default_reset", "--after", after, verb, *arguments]
     assert_safe_esptool(command)
     return command
 
@@ -651,7 +652,7 @@ class Artifact:
         self.directory.mkdir(parents=True, exist_ok=False)
         self.record = {"schema": 1, "mode": mode, "status": "running", "phases": [], "app": app_record(app),
                        "started_utc": datetime.now(timezone.utc).isoformat(), "fixture": dict(FIXTURE),
-                       "baud": BAUD, "erase_all": False, "efuse": False, "retry": False}
+                       "baud": FLASH_BAUD, "erase_all": False, "efuse": False, "retry": False}
         self.save()
 
     def save(self):
@@ -682,16 +683,18 @@ def ping_instructions(port, serial_number, artifact):
             "python scripts/s2_flash.py --check-ping %s --artifact %s" % (stamp, artifact)]
 
 
-def verify_instructions(app, port, serial_number, artifact):
+def verify_instructions(app, port, serial_number, artifact, baud=DEFAULT_BAUD):
     """The separate check of the running image: a ping for the bench, else the app's own runner."""
     if not APPS[app]["gate"]:
-        return ping_instructions(port, serial_number, artifact)
+        lines = ping_instructions(port, serial_number, artifact)
+        lines[0] += " --baud %d" % baud
+        return lines
     if APPS[app]["verify"] == "s2_console.py":
         return ["python scripts/s2_console.py --port %s --serial %s --artifact %s --reset-en "
                 "--script scripts/console_scripts/local_routes.txt --output NEW_CONSOLE_DIRECTORY" % (
-                    port, serial_number, artifact)]
+                    port, serial_number, artifact) + " --baud %d" % baud]
     return ["python scripts/s2_smoke.py --port %s --serial %s --artifact %s --output NEW_SMOKE_DIRECTORY" % (
-        port, serial_number, artifact)]
+        port, serial_number, artifact) + " --baud %d" % baud]
 
 
 # ---------------------------------------------------------------- modes
@@ -715,7 +718,7 @@ def dry_run(args):
     print("  1 create a new artifact directory; retain the selection, revision, dirty hashes, tool versions")
     print("  2 require USB %(usb_serial)s %(vid)04X:%(pid)04X on %(port)s" % FIXTURE)
     if not tools["missing"]:
-        print("  3 build: " + " ".join(build_command(tools, build, app)))
+        print("  3 build: " + " ".join(build_command(tools, build, app, args.baud)))
     print("  4 validate project %s at %s, applied defaults, target, the only ELF, images, ELF hash, sdkconfig" % (
         spec["name"], spec["project"]))
     print("    and the layout in flash_args and flasher_args.json: %s, %s" % (
@@ -737,7 +740,7 @@ def dry_run(args):
         print("  5 target identity: " + " ".join(read_mac))
         print("  6 write once from %s: %s" % (build, " ".join(write)))
     print("  7 verify separately:")
-    for line in verify_instructions(app, port, args.serial or FIXTURE["usb_serial"], "<ARTIFACT>"):
+    for line in verify_instructions(app, port, args.serial or FIXTURE["usb_serial"], "<ARTIFACT>", args.baud):
         print("      " + line)
     try:
         check_build_dir(build, app)
@@ -792,7 +795,7 @@ def _build(artifact, tools, env, build, app=DEFAULT_APP):
     artifact.record.update(before)
     artifact.phase("source_identity", dirty_files=len(before["dirty_sha256"]))
     Path(build).mkdir(parents=True, exist_ok=True)
-    command = build_command(tools, build, app)
+    command = build_command(tools, build, app, artifact.record["console_baud"])
     artifact.record["build_command"] = command
     code, _ = execute(command, ROOT, artifact.directory / "build.log", env, 900)
     if code != 0:
@@ -884,6 +887,7 @@ def build_or_flash(args, flash):
         print("Refused: artifact directory already exists: %s" % error.filename, file=sys.stderr)
         return 2
     artifact.record["build_dir"] = str(build)
+    artifact.record["console_baud"] = args.baud
     try:
         env = _record_tools(artifact, args, tools)
         _build(artifact, tools, env, build, app)
@@ -902,7 +906,7 @@ def build_or_flash(args, flash):
     if artifact.record["status"] == "flashed":
         print("Flashing restarted the MCU; that establishes no fresh SDO session and clears no uncertainty.")
         print("Verify the running image with these separate steps:")
-        for line in verify_instructions(app, args.port, args.serial, artifact.directory):
+        for line in verify_instructions(app, args.port, args.serial, artifact.directory, args.baud):
             print("  " + line)
     return 0 if artifact.record["status"] in ("built", "flashed") else 1
 
@@ -937,6 +941,7 @@ def parse_args(argv=None):
     parser.add_argument("--app", choices=sorted(APPS), default=DEFAULT_APP,
                         help="Reviewed application (default %s)" % DEFAULT_APP)
     parser.add_argument("--artifact", type=Path, help="Retained build record for --check-ping")
+    add_baud(parser)
     parser.add_argument("--port", help="Required with --flash; checked against the recorded USB identity")
     parser.add_argument("--serial", help="Required with --flash: the exact USB serial")
     parser.add_argument("--build-dir", type=Path,

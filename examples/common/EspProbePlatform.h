@@ -19,7 +19,8 @@ struct EspProbeDiagnostics {
  * before releasing this object. A failed stop preserves ownership for a later
  * same-task retry. No destructor performs teardown. SDK-owned rings allocate at
  * begin; this class creates no task and never receives CAN. S3 reserves GPIO19/20
- * for USB. S2 exclusively owns UART0 on GPIO43 TX / GPIO44 RX at 115200 8N1;
+ * for USB. S2 exclusively owns UART0 on GPIO43 TX / GPIO44 RX at the application
+ * rate in ConsoleBaud.h, 8N1;
  * SDK console is disabled and no other UART0 user is permitted. All calls and
  * cached observers require owner serialization.
  */

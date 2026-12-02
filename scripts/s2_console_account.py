@@ -36,6 +36,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import s2_evidence  # noqa: E402
+from console_baud import DEFAULT_BAUD, baud_rate, capture_baud
 
 CHUNK = 1 << 16
 WRAP = 1 << 32
@@ -87,7 +88,7 @@ def counters(line):
     return values["n"], values["t"], (values["uartBytes"] + values["queued"]) % WRAP
 
 
-def account(stream, baud=115200, max_report=1000):
+def account(stream, baud=DEFAULT_BAUD, max_report=1000):
     """Return the accounting summary of one capture as a JSON-ready dict."""
     wire_per_s = baud / 10.0  # 8N1: ten bit times per byte.
     summary = {"baud": baud, "soak_con": 0, "without_counters": 0, "windows": 0, "compared": 0,
@@ -171,16 +172,16 @@ def text(summary):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("capture", help="host rx.bin, or rx.bin.xz")
-    parser.add_argument("--baud", type=int, default=115200, help="console baud rate, 8N1 (default 115200)")
+    parser.add_argument("--baud", type=baud_rate, help="UART0 rate for an unlabeled capture, 8N1")
     parser.add_argument("--max-report", type=int, default=1000, help="windows listed at most (default 1000)")
     parser.add_argument("--json", help="also write the summary as JSON to this new file")
     args = parser.parse_args(argv)
-    if args.baud <= 0 or args.max_report < 0:
-        parser.error("--baud must be positive and --max-report not negative")
+    if args.max_report < 0:
+        parser.error("--max-report must not be negative")
     try:
         with open_capture(args.capture) as stream:
-            summary = account(stream, args.baud, args.max_report)
-    except (OSError, lzma.LZMAError, EOFError) as error:
+            summary = account(stream, capture_baud(args.capture, args.baud), args.max_report)
+    except (OSError, ValueError, lzma.LZMAError, EOFError) as error:
         print("cannot read %s: %s" % (args.capture, error), file=sys.stderr)
         return 2
     print(text(summary))

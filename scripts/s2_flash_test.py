@@ -703,10 +703,10 @@ class Selection(unittest.TestCase):
             args = flash.parse_args(argv)
             self.assertEqual(args.app, "s2-bench")
             self.assertEqual(args.build_dir, ROOT / ".build/s2-bench-live")
-        # The command this tool ran before --app existed, word for word.
+        # Always select the application rate, including on a reused build directory.
         self.assertEqual(flash.build_command(TOOLS, "b"), [
             "python", str(Path("idf") / "tools/idf.py"), "-C", str(ROOT / "examples/s2_bench"), "-B", "b",
-            "-DIDF_TARGET=esp32s2", "-DSDKCONFIG=b/sdkconfig", "reconfigure", "build"])
+            "-DIDF_TARGET=esp32s2", "-DMOTORCONTROLCAN_CONSOLE_BAUD=" + str(flash.DEFAULT_BAUD), "-DSDKCONFIG=b/sdkconfig", "reconfigure", "build"])
         self.assertEqual(flash.build_command(TOOLS, "b", "s2-bench"), flash.build_command(TOOLS, "b"))
         self.assertEqual((flash.APP, flash.PROJECT), ("motorcontrol_can_s2_bench", ROOT / "examples/s2_bench"))
         self.assertEqual(flash.FLASH_LAYOUT, {0x1000: "bootloader/bootloader.bin",

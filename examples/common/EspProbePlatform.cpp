@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "EspProbePlatform.h"
+#include "ConsoleBaud.h"
 #include "esp_idf_version.h"
 #include "esp_timer.h"
 #include "esp_cpu.h"
@@ -42,7 +43,7 @@ bool EspProbePlatform::begin() noexcept {
     if (uart_is_driver_installed(UART_NUM_0))
         return false;
     uart_config_t config = {};
-    config.baud_rate = 115200;
+    config.baud_rate = MOTORCONTROLCAN_CONSOLE_BAUD;
     config.data_bits = UART_DATA_8_BITS;
     config.parity = UART_PARITY_DISABLE;
     config.stop_bits = UART_STOP_BITS_1;

@@ -10,7 +10,7 @@ no port, starts no capture and never modifies or writes into its inputs.
 Connection for the independent capture (receive only):
   signal    S2 UART0 TX, GPIO43: the line the ESP-Prog-2 bridge receives. 3.3 V logic.
   ground    receiver GND to S2 GND.
-  line      115200 baud, 8 data bits, no parity, 1 stop bit, no flow control (8N1).
+  line      The capture's baud, 8 data bits, no parity, 1 stop bit, no flow control (8N1).
   receiver  preferably a logic analyzer sampling at 1 MS/s or more that decodes 8N1 and
             reports framing, parity and break errors. A second 3.3 V USB-UART on the same
             host shows whether bytes left the S2, but it shares the host's USB stack and
@@ -94,6 +94,7 @@ from pathlib import Path
 import sys
 
 import s2_evidence as evidence
+from console_baud import DEFAULT_BAUD, baud_rate, capture_baud
 
 
 IDENTICAL, DIVERGENT, INPUT_ERROR, INCONCLUSIVE, UNAVAILABLE = 0, 1, 2, 3, 4
@@ -154,7 +155,7 @@ MEANING = {
 }
 REQUIREMENTS = ("Independent capture needed: S2 UART0 TX GPIO43 and GND to a receive-only 3.3 V input, "
                 "preferably a logic analyzer that reports framing and parity errors (a USB-UART on the same "
-                "host cannot separate host-side causes), 115200 8N1, no flow control, started before the host "
+                "host cannot separate host-side causes), %d 8N1, no flow control, started before the host "
                 "opens its port and stopped after it closes it; saved as raw decoded data bytes (--format raw), "
                 "optionally with a times CSV in the rx.times.csv shape. See --help.")
 
@@ -178,7 +179,7 @@ def _sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def read_capture(path, limit, max_lines, role):
+def read_capture(path, limit, max_lines, role, baud=DEFAULT_BAUD):
     """Return (bytes, description). Reads at most limit+1 bytes; never writes."""
     path = Path(path)
     if not path.exists():
@@ -212,7 +213,7 @@ def read_capture(path, limit, max_lines, role):
         data = packed
     if role == "external" and not data:
         raise Unavailable("external capture unavailable: %s holds no bytes; check the GPIO43 and GND "
-                          "connection and the receiver at 115200 8N1" % path)
+                          "connection and the receiver at %d 8N1" % (path, baud))
     # Memory follows the line count as much as the byte count; refuse before splitting.
     lines = data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
     if lines > max_lines:
@@ -1298,9 +1299,9 @@ def build_report(host, ext, comparison, settings, markers, bounds):
     }
 
 
-def host_only_report(host, message):
+def host_only_report(host, message, baud=DEFAULT_BAUD):
     return {"tool": "s2_uart_compare", "schema": SCHEMA, "verdict": "external_unavailable",
-            "exit_status": UNAVAILABLE, "error": message, "requirements": REQUIREMENTS,
+            "exit_status": UNAVAILABLE, "error": message, "requirements": REQUIREMENTS % baud, "baud": baud,
             "inputs": {"host": dict(host.info, times=host.times.describe() if host.times else None)},
             "parser": {"host": host.summary()}}
 
@@ -1443,9 +1444,10 @@ def _bounds(text):
 
 
 def parser():
-    result = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    result = argparse.ArgumentParser(description=__doc__.replace("The capture's baud", "%d baud by default" % DEFAULT_BAUD), formatter_class=argparse.RawDescriptionHelpFormatter)
     result.add_argument("--format", required=True, choices=FORMATS,
                         help="Capture format of both byte files; only raw decoded bytes are supported")
+    result.add_argument("--baud", type=baud_rate, help="UART rate for an unlabeled capture, 8N1")
     result.add_argument("--host", required=True, type=Path, help="Host capture, e.g. trial-01/rx.bin or rx.bin.xz")
     result.add_argument("--external", required=True, type=Path, help="Independent capture of GPIO43")
     result.add_argument("--host-times", type=Path, help="Host chunk times CSV (rx.times.csv shape)")
@@ -1475,6 +1477,10 @@ def parser():
 def main(argv=None):
     args_parser = parser()
     args = args_parser.parse_args(argv)
+    try:
+        baud = capture_baud(args.host, args.baud)
+    except (ValueError, OSError) as error:
+        args_parser.error(str(error))
     if not 1 <= args.max_bytes <= HARD_MAX_BYTES:
         args_parser.error("--max-bytes must be 1..%d" % HARD_MAX_BYTES)
     if not 1 <= args.max_lines <= HARD_MAX_LINES:
@@ -1497,21 +1503,21 @@ def main(argv=None):
         data, info = read_capture(args.host, args.max_bytes, args.max_lines, "host")
         times = read_times(args.host_times, args.time_column, len(data), "host") if args.host_times else None
         host = Side("host", data, info, times)
-        data, info = read_capture(args.external, args.max_bytes, args.max_lines, "external")
+        data, info = read_capture(args.external, args.max_bytes, args.max_lines, "external", baud)
         times = (read_times(args.external_times, args.time_column, len(data), "external")
                  if args.external_times else None)
         ext = Side("external", data, info, times)
     except Unavailable as error:
         # Only the external side raises this, so the host is loaded and still worth summarizing.
         print("s2_uart_compare: %s" % error, file=sys.stderr)
-        _emit(host_only_report(host, str(error)), args.json)
+        _emit(host_only_report(host, str(error), baud), args.json)
         return error.status
     except InputError as error:
         print("s2_uart_compare: %s" % error, file=sys.stderr)
         return error.status
     comparison = Comparison(host, ext, args.window_bytes, args.diff_budget).run()
     status, report = build_report(host, ext, comparison, {
-        "format": args.format, "max_bytes": args.max_bytes, "max_lines": args.max_lines,
+        "format": args.format, "baud": baud, "max_bytes": args.max_bytes, "max_lines": args.max_lines,
         "diff_budget": args.diff_budget}, args.marker, args.offset_bounds)
     _emit(report, args.json)
     return status

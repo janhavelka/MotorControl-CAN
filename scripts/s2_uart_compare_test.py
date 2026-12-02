@@ -641,7 +641,7 @@ class Inputs(Runner):
         result = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True,
                                 timeout=60, check=False)
         self.assertEqual(result.returncode, 0)
-        for needed in ("GPIO43", "GND", "115200 baud, 8 data bits, no parity, 1 stop bit", "--format",
+        for needed in ("GPIO43", "GND", "115200 baud by default, 8 data bits, no parity, 1 stop bit", "--format",
                        "offset, bytes", "monotonic_s", "Exit status"):
             self.assertIn(needed, result.stdout)
 
