@@ -19,6 +19,7 @@ Physical sampling time and physical completion remain separate from host observa
 | Other console operations | Regular action polling is 10 ms. The regular action observation window and default home cutoff are 10 s. Explicit read, scan, NMT and monitor windows follow the CLI contract. UART waits and output budgets affect delivery independently of native completion. |
 | Bench route and arming | Route lifetime 60 s, individual read/write operations capped at 5 s, and backup-print wait 2 s. The binding's timeout drives derived move, mode and stop budgets. Single-axis armings persist independently. The paired route remains available. The optional arming guard measures each axis's own evidence. |
 | Soak and negative tests | Soak interval 20 to 60,000 ms, separate operation budget 2 s, dump/final output waits 5 s and last finish bound 10 s. The diagnostic can choose a response or marker timeout to provoke and measure failure. No motor command is replayed. |
+| Discovery, commissioning and retained evidence | Active discovery snapshots each target's service timeout separately. Typed identity, communication readback and heartbeat commissioning use the selected binding. An explicit drain marker uses its configured override or the binding timeout. The reviewed raw and PDO experiments validate their fixed 250 ms grants. NMT's 250 ms queue budget bounds transport handoff. |
 | Python runners | Command and capture timeouts, keepalive, re-enumeration, paired handoff cutoff and planned stop time belong to the host. An unscaled native move supplies its own explicit command cutoff. The S2 preflight uses the selected binding's advertised timeout when available. It cannot change a binding by checking it. |
 
 ## Source and applicability
@@ -48,3 +49,37 @@ Node 1 completed a 38.156 s, 1 rpm move at 1000 native increments per revolution
 QUICK_STOP requested 5.328 s after its observed terminal both completed. The retained evidence
 includes the two earlier admission refusals and the independent same-node restoration.
 [Raw bench evidence](../bench/20261202-p73-timing/README.md)
+
+The deadline estimator matched an independent integer-rational calculation in 5,000
+cases, including 2,380 representable deadlines. The tests cover checked 6064 provenance,
+fractional travel time, wide scale products and named request-ID exhaustion after a
+confirmed home trigger. The console accepts a 64-bit stop cap large enough to cover
+five exchanges at the maximum supported service timeout.
+
+On the corrected firmware sources, 187 local CTest targets passed together, including
+package consumers. The three remaining registered commands passed on a clean archive
+of `3ada5d1e`: 22 planning-validator tests, 22 repository tests and 10 offline bench CLI
+tests. The archive excludes the unrelated untracked Maxon references in the working
+directory. Strict Doxygen 1.13.2 and both ESP32-S2 and ESP32-S3 stack gates
+passed. The Linux Clang sanitizer originally caught an unused test constant, then an
+atomicity assertion that compared output bytes across a successful evidence read.
+The test now checks each refusal against the immediately preceding output.
+The corrected firmware commit passed all five CI jobs, including GCC and
+Clang under ASan/UBSan, Windows GCC, Arduino and ESP-IDF.
+[CI for the flashed revision](https://github.com/janhavelka/MotorControl-CAN/actions/runs/46875301211)
+
+The S2 initially refused its second independent arming before motion. Splitting
+the axis attachment into two bounded allocations allowed both drives to arm with
+their own evidence. HM1 completed two overlapping moves, HM2 halted one while
+its peer completed, and HM3 confirmed both group stops 5.359 s apart from the
+HALT terminal to the QUICK_STOP request. With a target of 4000, node 2 reported
+4001 on HM1 both while enabled and after release. A separate HM2 repeat reported
+4000 at both reads. No position tolerance was inferred.
+
+The subsequent 44-upload, two-node regression verified released standstill and
+the five original settings on each drive. HM5 remains deferred to owner return:
+both saved modes are 1, and simultaneous velocity operation would require keeping
+one drive in mode 3 while selecting the other. The historical fault-injection
+cases also retain their existing fixture limitations. The installed map cannot
+qualify a complete stop report on hardware. The corresponding TPDO paths passed
+native tests. [Raw records and measured positions](../bench/20261202-p73-timing/README.md)
