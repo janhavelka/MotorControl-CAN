@@ -96,8 +96,11 @@ def check_wrong_layout(runner, project, bus, command, env):
                          + original)
         output = runner.run("reject_wrong_layout", command, cwd=project, env=env, timeout=180,
                             expected_error="undefined reference")
-        if not any("undefined reference" in line and "CapacityLinkTag<3u, 10u," in line
-                   for line in output.splitlines()):
+        # Xtensa ld can print either the C++ name or the corresponding ELF symbol.
+        missing = ("MotorControlCAN::CANOPEN::CapacityLinkTag<3u, 10u, 6u, 11u, 3u>::check()",
+                   "_ZN15MotorControlCAN7CANOPEN15CapacityLinkTagILj3ELj10ELj6ELj11ELj3EE5checkEv")
+        if not any(symbol in line.partition("undefined reference to")[2]
+                   for line in output.splitlines() for symbol in missing):
             raise VerificationFailure("The linker did not report the incompatible capacity set")
     finally:
         unit.write_bytes(original)

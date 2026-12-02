@@ -115,6 +115,13 @@ incompatible layout and core version. Each linked map contains one four-byte
 capacity reference. Neither ELF retains the assembly emitter. PlatformIO's
 packed bus tarball and the source ZIP contained the same 54 files.
 
+The Linux-hosted firmware checks on `1570bbee` both linked the normal
+application and correctly refused the incompatible layout. The verifier
+expected the demangled diagnostic emitted on Windows. It now checks the
+exact missing specialization in either linker spelling. Replaying all four
+captured diagnostics passed, and changing the slot count, PDO route count
+or undefined-reference diagnostic made each capture fail verification.
+
 | Checkout and state | Packaging seam inspected |
 | --- | --- |
 | MotorControl-RS `97d61147d25eca77f46147b88e605539ceb59b5a`, clean `main` | `library.json` excludes repository-only material through its export allowlist. `CMakeLists.txt` registers the ESP-IDF component and installs its native CMake targets. Both conventions still apply. |
