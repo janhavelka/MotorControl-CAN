@@ -123,7 +123,7 @@ struct Rig {
         r.transfer.size = 2;
         r.transfer.direction = C::SdoDirection::UPLOAD;
         r.transfer.readEffect = C::SdoReadEffect::ACCEPTED_UNQUALIFIED;
-        r.transfer.queueTimeoutUs = r.transfer.responseTimeoutUs = 1000;
+        r.transfer.responseTimeoutUs = 1000;
         r.transfer.deadlineUs = q->deadlineUs;
         return r;
     }
@@ -166,7 +166,7 @@ struct Rig {
         out.size = 2;
         out.direction = C::SdoDirection::DOWNLOAD;
         out.data[0] = 0x0b;
-        out.queueTimeoutUs = out.responseTimeoutUs = 1000;
+        out.responseTimeoutUs = 1000;
         out.deadlineUs = now + 5000;
         return out;
     }
@@ -179,7 +179,7 @@ struct Rig {
         out.direction = C::SdoDirection::UPLOAD;
         out.readEffect = C::SdoReadEffect::ACCEPTED_UNQUALIFIED;
         out.allowSegmentedUpload = false;
-        out.queueTimeoutUs = out.responseTimeoutUs = 1000;
+        out.responseTimeoutUs = 1000;
         out.deadlineUs = now + 5000;
         return out;
     }
@@ -294,7 +294,7 @@ void lifetimeSettingAndReportRaces() {
         stuck(r);
         const O::SequenceId other = r.reserve(2);
         O::BusRequest queuedRead = r.read(other, 2);
-        queuedRead.transfer.queueTimeoutUs = 200000;
+        queuedRead.transfer.responseTimeoutUs = 200000;
         const O::RequestId queued = r.admit(queuedRead);
         r.turn(LIFETIME, budget(8, 2, 8, 0)); // The expiry turn, with no start budget.
         CHECK(r.owner.noListener() && r.wire.sentCount == 1);
@@ -312,7 +312,7 @@ void lifetimeSettingAndReportRaces() {
         stuck(r);
         r.turn(LIFETIME);
         O::RequestId blocked;
-        CHECK(r.owner.admitBestEffortStop(r.stop(1), r.now, blocked) == O::BusAdmission::INHIBITED);
+        CHECK(r.owner.admitBestEffortStop(r.stop(1), r.now, blocked) == O::BusAdmission::ROUTE_BLOCKED);
         O::RequestId stop;
         CHECK(r.owner.admitBestEffortStop(r.stop(2), r.now, stop) == O::BusAdmission::ACCEPTED);
         r.turn(r.now + 1);
@@ -345,7 +345,7 @@ void lifetimeStartsAtSubmission() {
     Rig r(false);
     r.wire.holder = &r.services;
     O::BusRequest held = r.read(r.reserve(1), 1);
-    held.transfer.queueTimeoutUs = 200000; // It may wait in the adapter's queue that long.
+    held.transfer.responseTimeoutUs = 200000; // It may wait in the adapter's queue that long.
     const O::RequestId id = r.admit(held);
     r.turn(0);
     CHECK(r.wire.sentCount == 1);
@@ -357,6 +357,8 @@ void lifetimeStartsAtSubmission() {
     CHECK(!r.owner.noListener() && r.owner.stats().txExpired == 0);
     r.turn(submitted + LIFETIME);
     CHECK(r.owner.noListener() && r.owner.stats().txExpired == 1);
+    CHECK(!r.owner.result(id)); // Link lifetime and the configured reply interval expire independently.
+    r.turn(submitted + held.transfer.responseTimeoutUs);
     CHECK(r.done(id).service.transmissionPossible);
 }
 

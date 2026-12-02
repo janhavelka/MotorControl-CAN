@@ -54,7 +54,6 @@ int main() {
         "Route, epochs, time, values and qualified service terminals below are fixture premises.");
     const Reads::ReadTarget target = syntheticTarget();
     Reads::ReadOptions options;
-    options.queueTimeoutUs = 100;
     options.responseTimeoutUs = 100;
 
     // One upload of 1000:00 on the owner's accepted list. Acceptance is recorded risk, so the

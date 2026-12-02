@@ -195,7 +195,8 @@ void rejectedInputs() {
             bad.nativeKnown = false;
             break;
         case 3:
-            bad.maximumAgeUs = 0;
+            bad.maximumAgeUs = 0; // Guard off, the future is still invalid.
+            bad.observedUs = r.now + 1;
             break;
         case 4:
             bad.basis = M::RelativeBasis::COMMANDED;

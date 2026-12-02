@@ -73,7 +73,7 @@ Status current(const Tpdo1ConfigurationContext& c, const AxisReservation& live,
         return error(ReadError::TARGET, "PDO configuration reservation or binding changed");
     if (c.state == PdoConfigurationState::EMPTY || c.state > PdoConfigurationState::FAILED ||
         !validRequest(c.request) || !c.operation || !c.maximumAgeUs ||
-        !c.options.queueTimeoutUs || !c.options.responseTimeoutUs || now < c.servicedUs ||
+        c.options.noDeadline || !validResponseTimeout(c.options.responseTimeoutUs) || now < c.servicedUs ||
         c.deadlineUs <= c.startedUs ||
         c.reservation.target.channel.binding.configurationGeneration == UINT32_MAX ||
         (c.state == PdoConfigurationState::WRITING && c.cursor >= writes(c)) ||
@@ -111,8 +111,8 @@ bool validBaseline(const CANOPEN::SdoCompletion& e, const AxisReservation& r, un
            t.index == kReadIndex[slot] && t.subindex == kReadSub[slot] &&
            t.size == kReadWidth[slot] && t.direction == CANOPEN::SdoDirection::UPLOAD &&
            t.requirePreOperational && t.uploadSize == CANOPEN::SdoUploadSize::EXACT &&
-           t.readEffect <= CANOPEN::SdoReadEffect::ACCEPTED_UNQUALIFIED && t.queueTimeoutUs &&
-           t.responseTimeoutUs && e.admittedUs >= earliest && e.admittedUs <= e.completedUs &&
+           t.readEffect <= CANOPEN::SdoReadEffect::ACCEPTED_UNQUALIFIED && !t.noDeadline &&
+           validResponseTimeout(t.responseTimeoutUs) && e.admittedUs >= earliest && e.admittedUs <= e.completedUs &&
            e.completedUs <= now && e.completedUs < t.deadlineUs && now - e.admittedUs <= age &&
            e.outcome == CANOPEN::SdoOutcome::SUCCESS && consistent(e);
 }
@@ -171,7 +171,7 @@ CANOPEN::SdoTransfer work(const Tpdo1ConfigurationContext& c) {
     t.requirePreOperational = true;
     t.operation = t.request = c.operation;
     t.deadlineUs = c.deadlineUs;
-    t.queueTimeoutUs = c.options.queueTimeoutUs;
+
     t.responseTimeoutUs = c.options.responseTimeoutUs;
     t.step = step(c);
     if (c.state == PdoConfigurationState::READING_BACK) {
@@ -257,7 +257,7 @@ Status prepareTpdo1Configuration(Tpdo1ConfigurationContext& output, const AxisRe
         return error(ReadError::OVERLAP, "PDO preparation overlaps input");
     if (!validRequest(request) || !validReservation(r) ||
         r.target.channel.binding.configurationGeneration == UINT32_MAX || !operation ||
-        deadline <= now || !options.queueTimeoutUs || !options.responseTimeoutUs ||
+        deadline <= now || options.noDeadline || !validResponseTimeout(options.responseTimeoutUs) ||
         !sameTarget(review.target, r.target) ||
         (review.scope != PdoConfigurationScope::ISOLATED_EXPERIMENT &&
          review.scope != PdoConfigurationScope::FIXTURE_QUALIFIED) ||
@@ -580,7 +580,7 @@ CANOPEN::SdoTransfer rpdoWork(const RpdoConfigurationContext& c) {
     t.requirePreOperational = true;
     t.operation = t.request = c.operation;
     t.deadlineUs = c.deadlineUs;
-    t.queueTimeoutUs = c.options.queueTimeoutUs;
+
     t.responseTimeoutUs = c.options.responseTimeoutUs;
     t.step = rpdoStep(c);
     t.index = item.index;
@@ -646,9 +646,9 @@ Status prepareRpdoConfiguration(RpdoConfigurationContext& output, const AxisRese
     if (!validReservation(r) || (r.model != SettingsModel::CL86_C && r.model != SettingsModel::OL86_C) ||
         !sameTarget(review.target, r.target) || !scoped || !review.fixtureRecord || !review.firmwareRecord ||
         !review.procedureRecord || !review.authorizationRecord || request.number < 1 || request.number > 4 ||
-        !operation || !age || !options.queueTimeoutUs || !options.responseTimeoutUs ||
+        !operation || !age || options.noDeadline || !validResponseTimeout(options.responseTimeoutUs) ||
         r.target.channel.binding.configurationGeneration == UINT32_MAX ||
-        !exchangeFits(deadline, now, options.queueTimeoutUs, options.responseTimeoutUs) ||
+        !exchangeFits(deadline, now, options.responseTimeoutUs) ||
         !preOperational(r, nmt, preOp, now, age) || ids.pdoCount > RPDO_DECLARED_PDO_IDS)
         return error(ReadError::ARGUMENT, "unreviewed RPDO request, state, budget or identifier list");
     if (!rpdoRequestValues(request))

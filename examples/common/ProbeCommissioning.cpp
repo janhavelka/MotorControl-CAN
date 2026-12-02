@@ -358,7 +358,7 @@ M::Status ProbeCommissioning::startPersistence(const PersistencePlan& plan, uint
     const M::Status currentReservation = sessionReservation(actual);
     if (!currentReservation)
         return currentReservation;
-    if (!plan.maximumAgeUs || !plan.attemptOrdinal || !plan.reads.queueTimeoutUs ||
+    if (!plan.maximumAgeUs || !plan.attemptOrdinal ||
         !plan.reads.responseTimeoutUs)
         return refused(M::ReadError::ARGUMENT, "persistence plan needs budgets, an age cap and an attempt number");
     const uint32_t first = session_.nextOperation();
@@ -389,7 +389,7 @@ M::Status ProbeCommissioning::startNodeSetting(const NodeSettingPlan& plan, uint
     // Every statement named before anything is read: the library checks them again at preparation.
     if (!plan.review.dipAttestationRecord || plan.review.dipState > 31 || !plan.review.routeBackRecord ||
         (!plan.request.restore && !plan.request.node) || plan.request.node > 127 || !plan.maximumAgeUs ||
-        !plan.reads.queueTimeoutUs || !plan.reads.responseTimeoutUs)
+        !plan.reads.responseTimeoutUs)
         return refused(M::ReadError::ARGUMENT, "node setting needs its node, DIP and route-back records and budgets");
     if (plan.request.restore && !recordedBaseline_.known)
         return refused(M::ReadError::ARGUMENT, "a restore needs the baseline of an earlier released node setting");

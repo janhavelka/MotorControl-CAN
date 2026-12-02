@@ -176,8 +176,8 @@ Status prepareAccelerationRamp(PreparedAccelerationRamp& output, RampUse use,
                                const AxisConfig& axis) noexcept;
 
 /** Services one absolute or relative move schedules at least: up to four parameter downloads, the
- * trigger, one seven-field observation cycle and the rearm. Both preparations need a deadline beyond
- * this many queue-and-response budgets. Further cycles are not counted, so it guarantees no completion. */
+ * trigger, one seven-field observation cycle and the rearm. A finite deadline must cover
+ * this many serviceBudgetUs intervals. Further cycles are not counted, so it guarantees no completion. */
 constexpr uint64_t MOVE_SERVICE_STEPS = 13;
 /** Fields of one move observation cycle: MONITORS 2100..2102, STATUS 6041 and 6061, FEEDBACK 6064
  * and 606C, read in that order, sequentially and not as an atomic snapshot. */
@@ -285,12 +285,29 @@ struct MoveProfile {
      * (MoveError::RAMP_CHANGE). rampDownTimeMs stays native. */
     RampSource rampSource;
 };
+/** Estimate an application cutoff from quantized travel at constant speed plus both ramp times.
+ * The two ramps are assumed to span rest to the requested speed. This is host policy under Q11.
+ * @param[in] position Prepared integer command coordinate or quantized relative displacement.
+ * @param[in] speed Prepared positive native motor rpm. @param[in] axis Matching command scale.
+ * @param[in] actual Absolute moves require an actual position from a complete, same-basis 6064 report.
+ * Relative moves use their prepared displacement and ignore this witness.
+ * @param[in] profile Both declared ramp times in ms. @param[in] factorPercent Positive percentage
+ * applied to travel plus both ramps, rounded upwards to whole microseconds.
+ * @param[in] marginUs Additional application margin after scaling.
+ * @param[in] nowUs Current monotonic time through INT64_MAX.
+ * @param[out] deadlineUs Exclusive estimated cutoff, unchanged on failure.
+ * @return Diagnostic naming unavailable inputs or arithmetic range. Explicit deadlines bypass estimation.
+ */
+Status estimateMoveDeadline(const PreparedTarget& position, const PreparedVelocityTarget& speed,
+                            const AxisConfig& axis, const AxisReference* actual, const MoveProfile& profile,
+                            uint32_t factorPercent, uint64_t marginUs, uint64_t nowUs,
+                            uint64_t& deadlineUs) noexcept;
 /** Caller policy, not manufacturer timing. Defaults refuse. */
 struct MoveOptions {
-    ReadOptions service; ///< Nonzero queue and response budgets per service; both widths DECLARED.
+    bool noDeadline = false; ///< True explicitly removes the overall cutoff and requires deadlineUs = 0.
+    ReadOptions service; ///< Finite per-attempt SDO timeout; both widths DECLARED.
     uint64_t observationIntervalUs = 0; ///< Nonzero delay from one finished cycle to the next.
-    /** Nonzero inclusive age cap for the admission read and each cycle, at least seven fields at the
-     * queue plus response budgets. */
+    /** Inclusive earliest-field age cap; zero disables expiry. */
     uint64_t maximumAgeUs = 0;
     const MotionLimitOptions* limits = nullptr; ///< Required call-only checked input and drive limit policy.
 };
@@ -376,6 +393,8 @@ enum class MovePhase : uint8_t {
 };
 /** One observation the move kept, raw. Not an interpretation, standstill or position claim. */
 struct MoveSample {
+    ReadSource source = ReadSource::SDO; ///< Acquisition source of this complete decision.
+    bool acceptedCorrelation = false; ///< Contains service evidence from an accepted-risk route.
     bool present = false;    ///< This record holds an observation.
     uint32_t cycle = 0;      ///< Post-trigger cycle, from 1; 0 is the admission read.
     uint16_t statusword = 0; ///< 6041 raw.
@@ -402,6 +421,7 @@ struct MoveSample {
  * A completion report never establishes that endpoint.
  */
 struct MoveContext {
+    uint64_t decisionCapturesUs[6] = {}; ///< Last used acquisition bound per DecisionField for duplicate rejection.
     MotionInputAdmission inputAdmission; ///< Frozen input masks and drive soft-limit state.
     bool inputMonitoring = false; ///< True when preparation consumed the checked policy.
     bool needsStop = false; ///< A reported limit/short stop requires a separately checked stop.
@@ -451,7 +471,7 @@ struct MoveContext {
     uint64_t pulseAdmissionUs = 0; ///< When this continuous move's 2201 was checked fresh; a replacement keeps it.
     uint64_t startedUs = 0;   ///< Caller preparation time, zero valid.
     uint64_t servicedUs = 0;  ///< Last local mutation time.
-    uint64_t deadlineUs = 0;  ///< Immutable exclusive cutoff; `now >= deadlineUs` expires.
+    uint64_t deadlineUs = 0;  ///< Immutable exclusive cutoff, zero when options.noDeadline.
     uint64_t eligibleUs = 0;  ///< Earliest time for the current work.
     uint64_t stepStartedUs = 0;        ///< Earliest admission for the current service.
     uint64_t observationStartedUs = 0; ///< Preparation time of the borrowed read now in use.
@@ -605,9 +625,8 @@ Status validateMoveAbsolute(const MoveContext& output, const AxisReservation& re
  * zero. Without one the displacement stays UNKNOWN and an absolute zero is an ordinary target.
  * @param[in] operation Nonzero identity, unique while old owner work exists.
  * @param[in] nowUs Nondecreasing monotonic microseconds, 0..INT64_MAX.
- * @param[in] deadlineUs Immutable exclusive cutoff, beyond MOVE_SERVICE_STEPS queue-and-response
- * budgets. That cannot guarantee completion.
- * @param[in] options Nonzero budgets and interval; maximumAgeUs covering seven fields.
+ * @param[in] deadlineUs Immutable exclusive cutoff beyond MOVE_SERVICE_STEPS service budgets, or zero with options.noDeadline.
+ * @param[in] options Nonzero budgets and interval; maximumAgeUs bounds the actual earliest field, zero disables it.
  * @return Local validation only. 607A and the speed must fit their documented ranges both as requested
  * and as quantized: 607A -1000000..1000000 pulses, 6081 1..3000 rpm. Details use MoveError; position
  * failures add PARAMETER_ERROR_BASE to a PositionParameterError and speed failures add RATE_ERROR_BASE
@@ -670,7 +689,7 @@ Status validateMoveRelative(const MoveContext& output, const AxisReservation& re
  * The displacement must fit -1000000..1000000 pulses requested and quantized, and both endpoints must
  * fit the axis's native and soft limits.
  * @param[in] reference Required host witness of the request's basis: known, idle, stationary, fresh,
- * with a nonzero age cap, observed at or after control completed. Its snapshot is frozen, and every
+ * with optional age guard, observed at or after control completed. Its snapshot is frozen, and every
  * parameter and trigger notice rechecks it against the caller's current witness.
  * @param[in] operation As prepareMoveAbsolute.
  * @param[in] nowUs As prepareMoveAbsolute.
@@ -708,7 +727,7 @@ Status prepareMoveRelative(MoveContext& output, const AxisReservation& reservati
  * @param[in] axis Confirmed command scale, origin, limits and generations; supportedRelativeBases
  * must explicitly admit ACTUAL. Encoder lines or an EDS subdivision default establish no scale.
  * @param[in] reference Required idle, stationary ACTUAL command-coordinate witness, fresh with a
- * nonzero age cap and observed at/after control. Frozen and rechecked at every parameter/trigger
+ * optional age guard and observed at/after control. Frozen and rechecked at every parameter/trigger
  * admission; later observations cannot renew it.
  * @param[in] operation As prepareMoveAbsolute.
  * @param[in] nowUs As prepareMoveAbsolute.
@@ -777,6 +796,15 @@ Status nextMove(const MoveContext& context, const ReadContext& observation,
 Status beginMoveObservation(MoveContext& context, ReadContext& observation,
                             const AxisReservation& live, const ReadTarget& current,
                             uint64_t nowUs) noexcept;
+/** Consume a qualified TPDO report during a due observation. Stale, pre-command or repeated
+ * components refuse atomically so the owner can still initiate its ordinary SDO cycle.
+ * @param[in,out] context Active operation waiting for its next observation.
+ * @param[in] read Complete decision report, with live route proofs rechecked by the bus owner.
+ * @param[in] live Current continuous reservation. @param[in] current Current target/generations.
+ * @param[in] nowUs Nondecreasing processing time. @return Local acceptance of the cycle.
+ */
+Status advanceMove(MoveContext& context, const ReadContext& read, const AxisReservation& live,
+                   const ReadTarget& current, uint64_t nowUs) noexcept;
 /** Recheck, changing nothing, the actual admission of the move's pending parameter or trigger
  * download: validatePreparedTarget of the frozen target against the caller's current axis and
  * witness, a used witness still idle and stationary, and the admission state read no older than

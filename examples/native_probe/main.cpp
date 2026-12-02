@@ -218,7 +218,7 @@ int runFake() {
     if (!app.select(target) || !app.health(health) || fake.transmitCalls())
         return 1;
     L::ReadOptions options;
-    options.queueTimeoutUs = options.responseTimeoutUs = 100;
+    options.responseTimeoutUs = 100;
     if (!app.requestIdentity(0, 1000, options) || fake.transmitCalls() ||
         !finishRead(app, owner, fake, platform))
         return 1;

@@ -83,14 +83,15 @@ class CanBusOwner {
      * @param[in] id Exact current non-invalidated reservation with no nonterminal requests.
      * Old retained terminals do not prevent a new operation and remain unchanged.
      * @param[in] operation Strictly greater nonzero operation identity than its predecessor.
-     * @param[in] deadlineUs Immutable absolute deadline, strictly after nowUs. The operation's work
+     * @param[in] deadlineUs Immutable absolute deadline, strictly after nowUs when enabled. The operation's work
      * expires once processing time reaches it, `now >= deadlineUs`, even if a frame for it was
      * received earlier.
      * @param[in] nowUs Supplied nondecreasing microseconds.
+     * @param[in] noDeadline True selects an unbounded operation with deadlineUs zero; services remain finite.
      * @return False unchanged on invalid input; step sequence restarts only on success.
      */
     bool beginOperation(SequenceId id, uint32_t operation, uint64_t deadlineUs,
-                        uint64_t nowUs) noexcept;
+                        uint64_t nowUs, bool noDeadline = false) noexcept;
     /** Borrow current reservation facts without consuming them.
      * @param[in] id Exact current reservation.
      * @return Null if stale, foreign, invalidated or underlying route is unresolved/changed.
@@ -169,9 +170,9 @@ class CanBusOwner {
      * @param[in] transfer The exact stop with its own finite deadline.
      * @param[in] nowUs Nondecreasing processing microseconds.
      * @param[out] output Published only on acceptance.
-     * @return INVALID for any other transfer or a past deadline; INHIBITED while the
-     * controller, external TX or network state cannot send it; RESULTS_FULL while that
-     * channel's urgent slot holds other work or an unread result.
+     * @return checkStop's named admission reason, or INVALID for another transfer or
+     * an expired deadline. An occupied urgent slot gives URGENT_FULL while live and
+     * RESULTS_FULL while retaining its terminal.
      */
     BusAdmission admitBestEffortStop(const MotorControlCAN::CANOPEN::SdoTransfer& transfer,
                                      uint64_t nowUs, RequestId& output) noexcept;
@@ -216,6 +217,33 @@ class CanBusOwner {
     BusAdmission admitDrainMarker(const MotorControlCAN::CANOPEN::SdoTransfer& transfer,
                                   const MotorControlCAN::CANOPEN::SdoDrainPremises& premises,
                                   uint64_t nowUs, RequestId& output) noexcept;
+    /** Set application timing defaults for subsequent work on an exact binding.
+     * @param[in] binding Configured SDO binding.
+     * @param[in] policy Copied settings. Timeout and estimate factor must be positive.
+     * An enabled stop age cap must cover five complete service budgets at this timeout.
+     * @param[in] nowUs Nondecreasing owner time in microseconds.
+     * @return True on success. A rejected setting changes nothing. */
+    bool setTiming(const Binding& binding, const MotorControlCAN::TimingPolicy& policy, uint64_t nowUs) noexcept;
+    /** Retrieve current timing defaults without performing I/O.
+     * @param[in] binding Configured SDO binding.
+     * @param[out] output Copied on success only.
+     * @return False for a foreign binding or overlapping output. */
+    bool timing(const Binding& binding, MotorControlCAN::TimingPolicy& output) const noexcept;
+    /** Check whether the application explicitly set this binding's timing.
+     * @param[in] binding Configured SDO binding.
+     * @return True after setTiming for this identity, including an explicit selection of default values. */
+    bool timingConfigured(const Binding& binding) const noexcept;
+    /** Inspect a TPDO route sampled by this owner, without consuming it.
+     * @param[in] slot Adapter PDO route slot.
+     * @return Borrowed route record or null for an unconfigured slot. Read in the cooperative owner context. */
+    const MotorControlCAN::CANOPEN::PdoRecord* pdo(uint8_t slot) const noexcept { return services_.pdo(slot); }
+    /** Check whether this binding can admit a stop with the reserved urgent capacity.
+     * @param[in] route Exact SDO route of the requested stop.
+     * @param[in] nowUs Current nondecreasing owner time.
+     * @param[in] bestEffort True only for an explicitly selected unconfirmed stop.
+     * @return Specific local reason on refusal. Earlier TX pending retirement merely queues the stop. */
+    BusAdmission checkStop(const MotorControlCAN::CANOPEN::SdoChannel& route, uint64_t nowUs,
+                           bool bestEffort = false) const noexcept;
     /** Set one binding's SDO route reuse policy and marker objects (prompt 55).
      * The default, before any call, is SdoReuse(): ACCEPTED_RISK_WITH_MARKER, markers 1000:00,
      * 1018:01, 1018:02 and 1018:03 tried in order, no expected values, marker budgets inherited
@@ -638,7 +666,7 @@ class CanBusOwner {
         bool possible = false;   // Possible TX when a controller event struck; re-armed when retired.
         bool settling = false;   // A marker succeeded; the reopening has not happened yet.
         uint32_t sessions = 0;
-        uint32_t queueTimeoutUs = 0, responseTimeoutUs = 0; // Last request's budgets on the route.
+        uint32_t responseTimeoutUs = 0; // Last service timeout on the route.
     } resync_[MotorControlCAN::CANOPEN::SdoClient::CHANNELS];
     uint64_t txLifetimeUs_ = DEFAULT_TX_LIFETIME_US;
     bool noListener_ = false;
@@ -674,6 +702,7 @@ class CanBusOwner {
     int active_[MotorControlCAN::CANOPEN::SdoClient::CHANNELS]; ///< In-flight slot per channel; -1 none, set by the constructor.
     bool entered_ = false;
     struct HealthRecord {
+        bool timingConfigured = false;
         Binding binding;
         Health value;
         uint64_t heartbeatMaximumAgeUs = 0;

@@ -61,7 +61,6 @@ C::SdoTransfer download() {
     t.size = 2;
     t.data[0] = 0x0f;
     t.deadlineUs = 100;
-    t.queueTimeoutUs = 5;
     t.responseTimeoutUs = 6;
     return t;
 }
@@ -89,7 +88,7 @@ void workIdentity() {
         case 13: other.allowSegmentedUpload = false; break;
         case 14: other.requirePreOperational = true; break;
         case 15: ++other.deadlineUs; break;
-        case 16: ++other.queueTimeoutUs; break;
+        case 16: other.noDeadline = true; break;
         default: ++other.responseTimeoutUs; break;
         }
         CHECK(!C::sameSdoWork(other, base));

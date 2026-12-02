@@ -1,5 +1,9 @@
 # Requirement and implementation coverage
 
+[Prompt 73](reports/prompt_73.md) records the binding timeout, optional move and home deadlines, per-kind
+age guards and qualified TPDO decision coverage. Specimen TPDO1 lacks 2100 and 606C, so this fixture uses
+the ordinary SDO path. The default EDS map and an observed SYNC cannot qualify an incomplete report.
+
 [Prompt 72](reports/prompt_72.md) adds CL86-C command pulse admission, a guarded release
 after a definitely unsent final enable word, and per-axis reporting of the measured enable-fault
 signature. Software coverage includes controller handoff and lost replies. The physical

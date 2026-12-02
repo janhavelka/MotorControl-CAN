@@ -79,7 +79,7 @@ int main() {
     profile.rampUpTimeMs = settings.rampUpTimeMs;
     profile.rampDownTimeMs = settings.rampDownTimeMs;
     L::MoveOptions options;
-    options.service.queueTimeoutUs = options.service.responseTimeoutUs = 2000;
+    options.service.responseTimeoutUs = 2000;
     options.observationIntervalUs = 1000;
     options.maximumAgeUs = 40000;
 

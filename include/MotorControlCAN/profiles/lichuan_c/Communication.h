@@ -87,7 +87,7 @@ Status advanceCommunication(CommunicationReadContext& context, ReadOutcome reaso
  * @param[in] context Successful correctly typed group; partial failure remains raw history there.
  * @param[in] current Exact current target/configuration/node epochs.
  * @param[in] nowUs Supplied publication us, no clock read.
- * @param[in] maximumAgeUs Nonzero inclusive earliest-evidence age cap.
+ * @param[in] maximumAgeUs Inclusive earliest-evidence age cap. Zero disables the age guard.
  * @param[out] output Unchanged on wrong kind, overlap, incomplete, stale, invalidated or failed read.
  * @return Local checked publication only. Stored settings are not actual routes, persistent values,
  * DIP position, qualified maps or sample provenance; no I/O, write, NMT or implicit reconciliation.

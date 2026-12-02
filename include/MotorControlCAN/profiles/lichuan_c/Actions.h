@@ -110,10 +110,10 @@ enum class EnableFaultSignal : uint8_t {
 const char* enableFaultMessage(EnableFaultSignal signal) noexcept;
 /** Caller policy, not manufacturer response/stop timing. Defaults intentionally reject. */
 struct ActionOptions {
-    ReadOptions service;                ///< Nonzero queue/response budgets for each service.
+    ReadOptions service;                ///< Finite per-attempt SDO timeout.
     uint64_t observationIntervalUs = 0; ///< Nonzero delay between complete observation cycles.
     uint64_t maximumAgeUs =
-        0; ///< Nonzero inclusive earliest-bound age cap for prerequisite/result blocks.
+        0; ///< Inclusive earliest-field age guard. Zero disables it for motion and stop; reference-changing actions require a cap.
     /** ENABLE only: least time from one word's acknowledgement to the next word's eligibility, at
      * least ENABLE_WORD_INTERVAL_US. Other actions ignore it. A later word is also held for that
      * step's observation, so the actual spacing can be longer; commandHistory keeps the times. */
@@ -559,6 +559,7 @@ Status classifyRelease(const ReleaseReport& report, const ReleaseExperiment& exp
  * during calls only. Every yielded/advanced service needs the actual live reservation.
  */
 struct ActionContext {
+    uint64_t decisionCapturesUs[6] = {}; ///< Last used field times for stop cycle qualification.
     AxisReservation reservation; ///< Frozen route, model and continuous exclusion.
     ActionKind actionKind =
         ActionKind::STOP;                   ///< Explicit operation; kind remains the stop selector.
@@ -697,7 +698,7 @@ struct BestEffortStop {
 bool stopPredecessorAllowed(uint16_t word, StopKind kind) noexcept;
 /** Check budgets for prepareStop or prepareEscalation, before any work is retired.
  * @param[in] options Caller policies.
- * @return True with nonzero budgets, a maximumAgeUs covering five fields, and DECLARED_U16
+ * @return True with valid budgets, maximumAgeUs off or covering five fields, and DECLARED_U16
  * identity widths: an action's reads are state reads, which take no other setting.
  */
 bool stopOptionsValid(const ActionOptions& options) noexcept;
@@ -733,16 +734,18 @@ Status validateEscalation(const ActionContext& output, const ActionContext& runn
 /** Prepare only the DEC-8 stop transitions; all failures leave output unchanged.
  * @param[out] output Owned context; must not overlap any input.
  * @param[in] reservation Actual continuous exclusive owner reservation, not a fresh replacement.
- * @param[in] state Fresh complete SDO STATUS/MONITORS after control; mode 1 or 3, low7,
- * alarm/release clear. Mode 3 also needs running set and predecessor 000F; it is project policy.
+ * @param[in] state STATUS/MONITORS from one complete SDO cycle, or a qualified TPDO report
+ * containing 2100, 6041 and 6061. Each field must follow control and meet the requested age.
+ * The drive must report enabled, alarm and release clear. Mode 3 requires running after 000F.
+ * Mode 6 allows HALT from 001F. Mode 1 follows the reviewed transition for the chosen kind.
  * @param[in] control Actual last acknowledged 6040:00 U16 under the same reservation/history, of
  * any age. Only the read blocks expire. The word must be an allowed predecessor of kind.
  * @param[in] kind Native HALT or QUICK_STOP; no option-code interpretation.
  * @param[in] operation Nonzero identity unique while old owner work exists.
  * @param[in] nowUs Supplied nonwrapping monotonic microseconds, zero valid.
  * @param[in] deadlineUs Immutable exclusive future cutoff for command and observations.
- * @param[in] options Explicit nonzero caller service/observation/freshness policies. maximumAgeUs
- * must cover five fields at the queue plus response budgets, or no cycle could ever qualify. A mode 3
+ * @param[in] options Finite service timeout and positive observation interval. A nonzero maximumAgeUs
+ * must cover five times serviceBudgetUs(responseTimeoutUs); zero disables age expiry. A mode 3
  * QUICK_STOP whose maximumAgeUs covers seven fields observes standstill from its first cycle
  * (ActionContext::standstillObserving); with five it ends outside its scope on a release.
  * service.identityWidths must stay DECLARED_U16 and service.countWidths DECLARED_U8.
@@ -752,6 +755,14 @@ Status prepareStop(ActionContext& output, const AxisReservation& reservation,
                    const ReadContext& state, const CANOPEN::SdoCompletion& control, StopKind kind,
                    uint32_t operation, uint64_t nowUs, uint64_t deadlineUs,
                    const ActionOptions& options) noexcept;
+/** Consume a due stop observation from qualified TPDOs before any SDO of this cycle is admitted.
+ * @param[in,out] context Active stop awaiting its cycle.
+ * @param[in] read Complete decision projection, requalified by its owner.
+ * @param[in] live Current reservation. @param[in] target Current binding and node epoch.
+ * @param[in] nowUs Nondecreasing processing time. @return Atomic refusal or accepted observation.
+ */
+Status advanceAction(ActionContext& context, const ReadContext& read, const AxisReservation& live,
+                     const ReadTarget& target, uint64_t nowUs) noexcept;
 /** Prepare QUICK_STOP from a running HALT, using its own acknowledgement and latest cycle.
  * No separate read can run during a stop, so this is that path's fresh state. The
  * word is 010F, a project decision, so predecessorDocumented is false. The observed mode must

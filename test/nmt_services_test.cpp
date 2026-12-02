@@ -57,7 +57,7 @@ C::SdoTransfer transfer(bool download = false, unsigned node = 1, unsigned subch
     out.index = 0x6041; out.size = 2;
     out.direction = download ? C::SdoDirection::DOWNLOAD : C::SdoDirection::UPLOAD;
     out.readEffect = C::SdoReadEffect::REVIEWED_NON_CHANGING;
-    out.deadlineUs = 90; out.queueTimeoutUs = 20; out.responseTimeoutUs = 50;
+    out.deadlineUs = 90; out.responseTimeoutUs = 50;
     out.data[0] = 0x35; out.data[1] = 0xa2;
     return out;
 }

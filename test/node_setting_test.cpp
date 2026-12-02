@@ -72,7 +72,7 @@ struct Fixture {
         review.routeBackRecord = 6;
         review.configured.words[0] = 1u << 1 | 1u << 2; // Nodes 1 and 2 on this interface.
         request.node = 5;
-        options.queueTimeoutUs = options.responseTimeoutUs = 100;
+        options.responseTimeoutUs = 100;
         CHECK(L::prepareState(state, reservation.target, 1, now, 5000, options,
                               uint8_t(1u << unsigned(L::StateBlock::MONITORS) | 1u << unsigned(L::StateBlock::STATUS))));
         for (;;) {

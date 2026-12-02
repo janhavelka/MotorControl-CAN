@@ -51,7 +51,6 @@ static_assert(INPUTS_STATE == (1u << unsigned(L::StateBlock::MONITORS) | 1u << u
 static_assert(ALARM_STATE == (FULL | HISTORY_STATE), "ALARM_STATE is FULL and ERROR_HISTORY");
 // The settings prerequisites, the prior group and then the state, must both be younger than this when
 // the candidate is prepared and published: fourteen exchanges at the route budgets.
-constexpr uint64_t SETTINGS_AGE_US = 14 * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US);
 // IO_DI3 changes DI3: 2400:05 is its function (group field 5), and bit 3 of 2400:01 its polarity.
 constexpr unsigned DI3 = 3;
 constexpr uint64_t INPUT_POLL_US = 100000; // Acquisition spacing for this experiment, not a drive timing claim.
@@ -683,8 +682,8 @@ bool enableStopPlanned(const RoutePlan& p) { return p.kind == RouteKind::ENABLE 
 // MODE_ONE and MODE_THREE: the typed mode select's deadline after its request, in milliseconds. Its write and
 // one seven-field cycle at the full route budgets always fit, then the stated cycles of intervals; the route
 // withdraws it locally once the stated cycles reported no mode change (serviceAction).
-uint32_t modeSelectSpanMs(const RoutePlan& p) {
-    return 8u * (uint32_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US) / 1000u + uint32_t(p.cycles) * p.intervalMs;
+uint64_t modeSelectSpanMs(const RoutePlan& p, uint32_t timeoutUs) {
+    return 8 * M::serviceBudgetUs(timeoutUs) / 1000u + uint32_t(p.cycles) * p.intervalMs;
 }
 uint64_t stopSpanUs(const RoutePlan& p);
 unsigned terminalBound(const RoutePlan& p) {
@@ -830,7 +829,7 @@ uint64_t positionStopUs(const RoutePlan& p) {
     return ROUTE_OPERATION_US + p.stopAfter * cycle + stopSpanUs(p);
 }
 // Longest time a plan's own steps or session action can need after admission, in milliseconds.
-uint32_t durationBound(const RoutePlan& p) {
+uint64_t durationBound(const RoutePlan& p, uint32_t timeoutUs) {
     const uint32_t stop = uint32_t(stopSpanUs(p) / 1000);
     switch (p.kind) {
     case RouteKind::ENABLE:
@@ -856,7 +855,7 @@ uint32_t durationBound(const RoutePlan& p) {
     case RouteKind::MODE_ONE:
     case RouteKind::MODE_THREE:
     case RouteKind::RELEASE:
-        return modeSelectSpanMs(p);
+        return modeSelectSpanMs(p, timeoutUs);
     case RouteKind::MODE_PROBE:
     case RouteKind::REARM:
     case RouteKind::RELEASED_QUICK:
@@ -920,7 +919,7 @@ bool parseRouteCommand(const char* text, size_t size, RoutePlan& output) noexcep
         int64_t value = 0;
         const Field trigger = {uint16_t(offsetof(RoutePlan, triggerResponseUs)),
                                uint8_t(sizeof(plan.triggerResponseUs)), ROUTE_TRIGGER_RESPONSE_MINIMUM_US,
-                               ROUTE_RESPONSE_US};
+                               ROUTE_TRIGGER_RESPONSE_MAXIMUM_US};
         if (!field(p, end, trigger, true, value))
             return false;
         store(plan, trigger, value);
@@ -989,7 +988,7 @@ bool routePlanValid(const RoutePlan& p) noexcept {
     if (p.triggerResponseUs && (p.kind != RouteKind::POSITION && p.kind != RouteKind::RELATIVE))
         return false;
     if (p.triggerResponseUs &&
-        (p.triggerResponseUs < ROUTE_TRIGGER_RESPONSE_MINIMUM_US || p.triggerResponseUs > ROUTE_RESPONSE_US))
+        (p.triggerResponseUs < ROUTE_TRIGGER_RESPONSE_MINIMUM_US || p.triggerResponseUs > ROUTE_TRIGGER_RESPONSE_MAXIMUM_US))
         return false;
     switch (p.kind) {
     case RouteKind::INPUT_TRIAL:
@@ -1281,13 +1280,12 @@ void BenchRoute::serviceSave(uint64_t now) noexcept {
                 b.recordId == record_->plan.trial && b.groupsRead == BACKUP_GROUPS_SUPPORTED ? b.recordId : 0;
         }
         L::ReadOptions options;
-        options.queueTimeoutUs = ROUTE_QUEUE_US;
-        options.responseTimeoutUs = ROUTE_RESPONSE_US;
+        options.responseTimeoutUs = timing().responseTimeoutUs;
         const M::Status status =
             restore ? L::prepareFactoryRestore(c, live, target, review, save_->prior, operation, record_->plan.trial,
-                                               now, deadline, options, SETTINGS_AGE_US)
+                                               now, deadline, options, settingsAgeUs())
                     : L::prepareSave(c, live, target, review, save_->prior, operation, record_->plan.trial, now,
-                                     deadline, options, SETTINGS_AGE_US);
+                                     deadline, options, settingsAgeUs());
         if (!status) {
             record_->statusPresent = true;
             record_->statusCode = uint8_t(status.code);
@@ -1417,6 +1415,12 @@ void BenchRoute::fixtureLimitOptions(const L::ReadTarget& target, const L::ReadC
         options.inputs = &facts;
     options.softObservation = &softObservation_[slot()];
 }
+M::TimingPolicy BenchRoute::timing(uint8_t channel) const noexcept {
+    M::TimingPolicy policy;
+    if (const C::SdoChannel* route = services_.channel(channel))
+        firmware_.owner().timing(route->binding, policy);
+    return policy;
+}
 const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
     if (occupied_)
         return "busy";
@@ -1484,7 +1488,7 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
         return "backup";
     if (terminalBound(plan) > ROUTE_TERMINALS)
         return "capacity";
-    if (durationBound(plan) > ROUTE_CUTOFF_MS - 5000)
+    if (durationBound(plan, timing(index).responseTimeoutUs) > ROUTE_CUTOFF_MS - 5000)
         return "duration";
     const C::SdoChannel* channel = services_.channel(index);
     const C::NodeSnapshot* node = services_.node(index);
@@ -2867,8 +2871,7 @@ bool BenchRoute::startRead(uint8_t mode, uint8_t arg, uint64_t now) noexcept {
         return false;
     }
     L::ReadOptions options;
-    options.queueTimeoutUs = ROUTE_QUEUE_US;
-    options.responseTimeoutUs = ROUTE_RESPONSE_US;
+    options.responseTimeoutUs = timing().responseTimeoutUs;
     M::Status prepared;
     switch (mode) {
     case READ_STATE:
@@ -2908,7 +2911,6 @@ bool BenchRoute::startRead(uint8_t mode, uint8_t arg, uint64_t now) noexcept {
         t.direction = C::SdoDirection::UPLOAD;
         t.readEffect = C::SdoReadEffect::UNQUALIFIED; // A one-use grant, never the accepted list.
         t.deadlineUs = deadline;
-        t.queueTimeoutUs = options.queueTimeoutUs;
         t.responseTimeoutUs = options.responseTimeoutUs;
         singleAdmitted_ = false;
         break;
@@ -3123,7 +3125,7 @@ void BenchRoute::admit(const C::SdoTransfer& transfer, uint64_t now) noexcept {
     // nothing in flight. A 000B is a stop word, and a stop word sent late is better than none.
     const bool stopWord = transfer.direction == C::SdoDirection::DOWNLOAD && transfer.index == 0x6040 &&
                           transfer.size == 2 && transfer.data[0] == 0x0b && transfer.data[1] == 0;
-    const uint64_t budget = uint64_t(transfer.queueTimeoutUs) + transfer.responseTimeoutUs;
+    const uint64_t budget = M::serviceBudgetUs(transfer.responseTimeoutUs);
     if (!stopWord && (transfer.deadlineUs <= now || transfer.deadlineUs - now < budget)) {
         finish(RouteFailure::DEADLINE, transfer.deadlineUs >= cutoffUs_ ? "cutoff" : "operation", now);
         return;
@@ -3149,7 +3151,7 @@ void BenchRoute::admit(const C::SdoTransfer& transfer, uint64_t now) noexcept {
         steps_[stepIndex_].kind == STEP_CHANGE_WRITES &&
         (record_->plan.changeCase <= 3 || record_->plan.changeCase == 8);
     const BusAdmission admission = bareParameter
-        ? axis().admitPositionChangeParameter(transfer, record_->plan.trial, now, SETTINGS_AGE_US)
+        ? axis().admitPositionChangeParameter(transfer, record_->plan.trial, now, settingsAgeUs())
         : axis().admitPrepared(transfer, now);
     if (admission == BusAdmission::RESULTS_FULL)
         return; // Unsent: the same work, under the same grant, is offered again.
@@ -3178,7 +3180,7 @@ bool BenchRoute::checkPositionPulse(uint64_t now) noexcept {
     const RoutePlan& plan = record_->plan;
     const uint32_t rpm = (plan.changeCase == 1 || plan.changeCase == 5) && plan.changeValue > plan.rpm
                              ? plan.changeValue : plan.rpm;
-    const auto status = L::checkPulseRate(axis().reservation(), rpm, now, SETTINGS_AGE_US);
+    const auto status = L::checkPulseRate(axis().reservation(), rpm, now, settingsAgeUs());
     if (!status) {
         record_->statusPresent = true;
         record_->statusCode = uint8_t(status.code);
@@ -3295,8 +3297,7 @@ bool BenchRoute::writeTransfer(C::SdoTransfer& output) const noexcept {
     for (unsigned i = 0; i < t.size; ++i)
         t.data[i] = uint8_t(value >> (8 * i));
     t.deadlineUs = writeDeadlineUs_;
-    t.queueTimeoutUs = ROUTE_QUEUE_US;
-    t.responseTimeoutUs = ROUTE_RESPONSE_US;
+    t.responseTimeoutUs = timing().responseTimeoutUs;
     // Prompt 55's forced trigger timeout: only the POSITION or RELATIVE trigger word takes the line's budget.
     const bool triggerWord = steps_[stepIndex_].kind != STEP_CHANGE_FALL &&
                              steps_[stepIndex_].kind != STEP_CHANGE_WRITES &&
@@ -3573,7 +3574,7 @@ const char* BenchRoute::checkPositionChange(uint64_t now) noexcept {
     const L::StateBlock blocks[] = {L::StateBlock::MONITORS, L::StateBlock::STATUS, L::StateBlock::FEEDBACK};
     for (L::StateBlock block : blocks)
         if (!L::getStateBlock(context_.read, block, target, now,
-                             7 * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US), block_))
+                             7 * M::serviceBudgetUs(timing().responseTimeoutUs), block_))
             return "stale-change";
     const RouteSnapshot& s = record_->last;
     const RoutePlan& p = record_->plan;
@@ -3835,10 +3836,9 @@ void BenchRoute::startEnable(uint64_t now) noexcept {
     evidence.reviewedPositionTarget = p.reviewedPositionTarget;
     evidence.reviewedVelocityTarget = p.reviewedVelocityTarget;
     L::ActionOptions options;
-    options.service.queueTimeoutUs = ROUTE_QUEUE_US;
-    options.service.responseTimeoutUs = ROUTE_RESPONSE_US;
+    options.service.responseTimeoutUs = timing().responseTimeoutUs;
     options.observationIntervalUs = uint64_t(p.intervalMs) * 1000;
-    options.maximumAgeUs = 9 * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US);
+    options.maximumAgeUs = 9 * M::serviceBudgetUs(timing().responseTimeoutUs);
     options.wordSevenRelease.enabled = (p.guardExperiments & 2u) != 0;
     options.commandIntervalUs = L::ENABLE_WORD_INTERVAL_US;
     const uint64_t deadline = now + uint64_t(p.deadlineMs) * 1000;
@@ -3862,12 +3862,9 @@ void BenchRoute::startEnable(uint64_t now) noexcept {
 void BenchRoute::startStop(uint8_t kind, uint32_t deadlineMs, uint32_t bestEffortMs, uint32_t intervalMs,
                            const L::ReadContext& state, uint64_t now) noexcept {
     StopPolicy policy;
-    policy.options.service.queueTimeoutUs = record_->plan.travelCase ? travel_->queueUs : uint32_t(ROUTE_QUEUE_US);
-    policy.options.service.responseTimeoutUs = record_->plan.travelCase ? travel_->responseUs : uint32_t(ROUTE_RESPONSE_US);
+    policy.options.service.responseTimeoutUs = record_->plan.travelCase ? travel_->responseUs : timing().responseTimeoutUs;
     policy.options.observationIntervalUs = uint64_t(intervalMs) * 1000;
-    // Seven fields at the queue and response budgets: the library offers a QUICK_STOP's standstill
-    // observation by 6064 and 606C only with an age cap that covers a seven-field cycle.
-    policy.options.maximumAgeUs = 7 * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US);
+    policy.options.maximumAgeUs = timing().stopAgeUs;
     policy.deadlineUs = now + uint64_t(deadlineMs) * 1000;
     policy.bestEffortDeadlineUs = bestEffortMs ? now + uint64_t(bestEffortMs) * 1000 : 0;
     if (record_->plan.travelCase) {
@@ -3897,16 +3894,21 @@ void BenchRoute::startStop(uint8_t kind, uint32_t deadlineMs, uint32_t bestEffor
             finish(RouteFailure::REFUSED, "deadline", now);
         return;
     }
+    M::Status refusal;
     StopPath path = axis().requestStop(kind == 1 ? L::StopKind::HALT : L::StopKind::QUICK_STOP,
-                                      state, policy, now);
+                                      state, policy, now, &refusal);
     if (path == StopPath::NONE && record_->plan.kind == RouteKind::POSITION_CHANGE && kind == 1) {
         // The explicit pre-reserved fallback is one 000B when a failed/read-uncertain change prevents HALT.
         // Its deadline is the same fixed upper bound; neither a new enable nor a replay is involved.
         record_->stopRequestKind = 2;
-        path = axis().requestStop(L::StopKind::QUICK_STOP, state, policy, now);
+        path = axis().requestStop(L::StopKind::QUICK_STOP, state, policy, now, &refusal);
     }
     record_->stopPathRequested = uint8_t(path);
     if (path == StopPath::NONE) {
+        record_->statusPresent = true;
+        record_->statusCode = uint8_t(refusal.code);
+        record_->statusDetail = refusal.detail;
+        record_->statusMessage = refusal.msg ? refusal.msg : "";
         // Even a refused stop ends an active move; its in-flight request settles into the move.
         if (duringMove)
             endAfterSettling(RouteFailure::REFUSED, "stop");
@@ -3934,8 +3936,8 @@ bool BenchRoute::prepareTravel(const L::ReadTarget& target, uint64_t now) noexce
         q->expiresUs <= now || q->expiresUs - now <= span ||
         !q->subdivision || q->subdivision != axis().reservation().subdivision.value ||
         q->commandStepsPerTurn.source != M::ScaleSource::QUALIFIED || !q->commandStepsPerTurn.numerator ||
-        !q->commandStepsPerTurn.denominator || !q->queueUs || q->queueUs > ROUTE_QUEUE_US ||
-        !q->responseUs || q->responseUs > ROUTE_RESPONSE_US)
+        !q->commandStepsPerTurn.denominator ||
+        !q->responseUs || q->responseUs > timing().responseTimeoutUs)
         return false;
     L::IdentityCheck identity;
     if (!L::checkIdentity(identity, identity_, target, q->firmware, L::IdentityBasis::MEASURED, now) ||
@@ -3965,7 +3967,7 @@ bool BenchRoute::prepareTravel(const L::ReadTarget& target, uint64_t now) noexce
     witness.source = M::ScaleSource::QUALIFIED;
     witness.observedUs = feedbackUs_;
     witness.nowUs = now;
-    witness.maximumAgeUs = 9 * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US);
+    witness.maximumAgeUs = timing().moveAgeUs;
     record_->travelRecord = q->record;
     return true;
 }
@@ -4018,10 +4020,9 @@ void BenchRoute::startMove(uint64_t now) noexcept {
     profile.rampUpTimeMs = p.rampUpMs;
     profile.rampDownTimeMs = p.rampDownMs;
     L::MoveOptions& options = moveOptions_;
-    options.service.queueTimeoutUs = p.travelCase ? travel_->queueUs : uint32_t(ROUTE_QUEUE_US);
-    options.service.responseTimeoutUs = p.travelCase ? travel_->responseUs : uint32_t(ROUTE_RESPONSE_US);
+    options.service.responseTimeoutUs = p.travelCase ? travel_->responseUs : timing().responseTimeoutUs;
     options.observationIntervalUs = uint64_t(p.intervalMs) * 1000;
-    options.maximumAgeUs = 9 * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US);
+    options.maximumAgeUs = timing().moveAgeUs;
     L::DriveInputFacts inputFacts;
     L::MotionLimitOptions limits;
     fixtureLimitOptions(target, context_.read, now, options.maximumAgeUs, inputFacts, limits);
@@ -4142,16 +4143,15 @@ void BenchRoute::startVelocity(uint64_t now) noexcept {
     profile.rampUpTimeMs = p.rampUpMs;
     profile.rampDownTimeMs = p.rampDownMs;
     L::VelocityOptions& options = w.velocityOptions;
-    options.service.queueTimeoutUs = p.travelCase ? travel_->queueUs : uint32_t(ROUTE_QUEUE_US);
-    options.service.responseTimeoutUs = p.travelCase ? travel_->responseUs : uint32_t(ROUTE_RESPONSE_US);
+    options.service.responseTimeoutUs = p.travelCase ? travel_->responseUs : timing().responseTimeoutUs;
     options.travelGuard = p.travelCase ? &w.travelWitness : nullptr;
     options.pollIntervalUs = uint64_t(p.intervalMs) * 1000;
     // The scheduled change adds one immediate observation cycle; reserve it before preparation.
     options.maxPolls = velocityPolls(p) + (p.kind == RouteKind::VELOCITY_CHANGE ? 1u : 0u);
     // The admission read is nine fields at the route budgets, and each cycle seven; the library's stop
     // reserve is its own minimum, eight services, and every enable word waits its 10 ms.
-    options.maximumAgeUs = 9 * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US);
-    options.requiredStopBudgetUs = 8 * (options.service.queueTimeoutUs + uint64_t(options.service.responseTimeoutUs));
+    options.maximumAgeUs = timing().velocityAgeUs;
+    options.requiredStopBudgetUs = 8 * (M::serviceBudgetUs(options.service.responseTimeoutUs));
     options.wordSevenRelease.enabled = (p.guardExperiments & 2u) != 0;
     options.commandIntervalUs = L::ENABLE_WORD_INTERVAL_US;
     options.stopKind = evidence.stopKind;
@@ -4205,7 +4205,7 @@ void BenchRoute::startHome(uint64_t now) noexcept {
     // The raw input mapping and 2200 for the record, through the library's own getters.
     publishGroup(0, &w.prior, now);
     L::DriverObservation& driver = w.limits;
-    if (L::getDriver(context_, target, now, SETTINGS_AGE_US, driver) && driver.group == L::DriverGroup::DRIVER) {
+    if (L::getDriver(context_, target, now, settingsAgeUs(), driver) && driver.group == L::DriverGroup::DRIVER) {
         record_->homeDriverPresent = true;
         record_->homeDirection = driver.directionRaw;
         record_->homeSubdivision = driver.subdivisionRaw;
@@ -4223,11 +4223,10 @@ void BenchRoute::startHome(uint64_t now) noexcept {
     request.rampTimeMs = p.homeRampMs;
     request.offsetNative = p.offset;
     L::HomeOptions& options = w.homeOptions;
-    options.service.queueTimeoutUs = ROUTE_QUEUE_US;
-    options.service.responseTimeoutUs = ROUTE_RESPONSE_US;
+    options.service.responseTimeoutUs = timing().responseTimeoutUs;
     options.pollIntervalUs = ROUTE_OPERATION_US / 10;
     options.maxPolls = 2;
-    options.maximumAgeUs = SETTINGS_AGE_US;
+    options.maximumAgeUs = settingsAgeUs();
     // The session's coordinates, borrowed only by an admitted home, which the closed gate never gives.
     M::AxisConfig& axisConfig = moveAxes_[slot()];
     axisConfig.binding = axis().binding();
@@ -4259,7 +4258,7 @@ void BenchRoute::checkLimitsSnapshot(uint64_t now) noexcept {
     L::ReadTarget target;
     if (!currentTarget(target))
         return finish(RouteFailure::INVALIDATED, "route", now);
-    constexpr uint64_t age = 38 * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US);
+    const uint64_t age = 38 * M::serviceBudgetUs(timing().responseTimeoutUs);
     L::DriveInputFacts facts;
     const L::ReadContext& state = work_->observer;
     if (!L::getDriveInputFacts(work_->prior, state, target, FIXTURE_WIRING, now, age, facts) || !facts.digitalInputsKnown)
@@ -4302,7 +4301,7 @@ M::Status BenchRoute::prepareInputTrial(const L::ReadTarget& target, uint32_t op
         if (w.io.ioEntries != baseline[0] || w.io.inputPolarityRaw != baseline[1] ||
             std::memcmp(w.io.inputFunctionRaw, baseline + 2, sizeof w.io.inputFunctionRaw))
             return M::Status(M::Err::INVALID_CONFIG, 0, "fresh DI image differs from the retained baseline");
-        const M::Status status = L::captureInputSettings(w.prior, target, now, SETTINGS_AGE_US, w.inputs);
+        const M::Status status = L::captureInputSettings(w.prior, target, now, settingsAgeUs(), w.inputs);
         if (!status)
             return status;
         edit.input = p.input;
@@ -4313,7 +4312,7 @@ M::Status BenchRoute::prepareInputTrial(const L::ReadTarget& target, uint32_t op
             return M::Status(M::Err::INVALID_CONFIG, 0, "input experiment must change one field");
     }
     return L::prepareInputEdit(w.inputs, w.transaction, w.live, target, w.prior, context_.read,
-                               edit, operation, now, deadline, options, SETTINGS_AGE_US);
+                               edit, operation, now, deadline, options, settingsAgeUs());
 }
 // SETTINGS_2202 and IO_DI3: the one candidate through the library, on the session's reservation, from
 // the prior group and the clean STATUS and MONITORS read the two earlier steps left.
@@ -4385,35 +4384,34 @@ void BenchRoute::startSettings(uint64_t now) noexcept {
         return;
     }
     L::ReadOptions options;
-    options.queueTimeoutUs = ROUTE_QUEUE_US;
-    options.responseTimeoutUs = ROUTE_RESPONSE_US;
+    options.responseTimeoutUs = timing().responseTimeoutUs;
     M::Status status;
     if (p.kind == RouteKind::SETTINGS_2202) {
         L::SoftLimitSettings limits;
         limits.enable = static_cast<L::SoftLimitEnable>(p.code);
         options.countWidths = L::CountWidths::MEASURED_U16; // The readback's 607D:00, as the prior read it.
         status = L::prepareSoftLimitSettings(w.transaction, live, target, w.prior, context_.read, limits, operation, now,
-                                             deadline, options, SETTINGS_AGE_US);
+                                             deadline, options, settingsAgeUs());
     } else if (p.kind == RouteKind::SUBDIVISION) {
         // The library's own rule decides: released, clean, and the value in 400..51200. No save follows.
         L::SubdivisionSettings subdivision;
         subdivision.subdivisionRaw = p.subdivision;
         status = L::prepareSubdivisionSettings(w.transaction, live, target, w.prior, context_.read, subdivision,
-                                               operation, now, deadline, options, SETTINGS_AGE_US);
+                                               operation, now, deadline, options, settingsAgeUs());
     } else if (p.kind == RouteKind::LOOP) {
         // The library's own rules decide the rest: a clean state with no running, alarm or undocumented 2100
         // bit, a documented selector, and closed loop only while 2501 reads nonzero. No save follows.
         L::ControlSettings control;
         control.loopMode = static_cast<L::LoopMode>(p.loopMode);
         status = L::prepareControlSettings(w.transaction, live, target, w.prior, context_.read, control, operation,
-                                           now, deadline, options, SETTINGS_AGE_US);
+                                           now, deadline, options, settingsAgeUs());
     } else if (p.kind == RouteKind::INPUT_TRIAL) {
         status = prepareInputTrial(target, operation, now, deadline, options);
     } else {
-        status = L::captureInputSettings(w.prior, target, now, SETTINGS_AGE_US, w.inputs);
+        status = L::captureInputSettings(w.prior, target, now, settingsAgeUs(), w.inputs);
         if (status)
             status = L::prepareInputEdit(w.inputs, w.transaction, live, target, w.prior, context_.read, di3,
-                                         operation, now, deadline, options, SETTINGS_AGE_US);
+                                         operation, now, deadline, options, settingsAgeUs());
     }
     if (!status) {
         record_->statusPresent = true;
@@ -4497,7 +4495,7 @@ bool BenchRoute::settleSettings(uint64_t now) noexcept {
     if (record_->plan.kind == RouteKind::INPUT_TRIAL) {
         L::ReadTarget current;
         const bool matched = currentTarget(current) &&
-                             L::advanceInputSettings(w.inputs, tx, w.live, current, now, SETTINGS_AGE_US);
+                             L::advanceInputSettings(w.inputs, tx, w.live, current, now, settingsAgeUs());
         if (matched && tx.state == L::SettingsState::SUCCEEDED) {
             if (!steps_[stepIndex_].arg) {
                 record_->inputEdited = true;
@@ -4548,8 +4546,8 @@ void BenchRoute::publishGroup(unsigned which, const L::DriverContext* read, uint
         return;
     RouteRecord& r = *record_;
     if (r.plan.kind == RouteKind::SUBDIVISION) {
-        const M::Status ok = read ? L::getDriver(*read, target, now, SETTINGS_AGE_US, w.limits)
-                                  : L::getDriver(w.transaction, w.live, target, now, SETTINGS_AGE_US, w.limits);
+        const M::Status ok = read ? L::getDriver(*read, target, now, settingsAgeUs(), w.limits)
+                                  : L::getDriver(w.transaction, w.live, target, now, settingsAgeUs(), w.limits);
         if (!ok || w.limits.group != L::DriverGroup::DRIVER)
             return;
         if (which != 1) {
@@ -4563,8 +4561,8 @@ void BenchRoute::publishGroup(unsigned which, const L::DriverContext* read, uint
     }
     if (r.plan.kind == RouteKind::LOOP) {
         // The same three entries for CONTROL (2500, 2501).
-        const M::Status ok = read ? L::getControl(*read, target, now, SETTINGS_AGE_US, w.control)
-                                  : L::getControl(w.transaction, w.live, target, now, SETTINGS_AGE_US, w.control);
+        const M::Status ok = read ? L::getControl(*read, target, now, settingsAgeUs(), w.control)
+                                  : L::getControl(w.transaction, w.live, target, now, settingsAgeUs(), w.control);
         if (!ok)
             return;
         if (which != 1) {
@@ -4577,8 +4575,8 @@ void BenchRoute::publishGroup(unsigned which, const L::DriverContext* read, uint
         return;
     }
     if (r.plan.kind == RouteKind::SETTINGS_2202) {
-        const M::Status ok = read ? L::getDriver(*read, target, now, SETTINGS_AGE_US, w.limits)
-                                  : L::getDriver(w.transaction, w.live, target, now, SETTINGS_AGE_US, w.limits);
+        const M::Status ok = read ? L::getDriver(*read, target, now, settingsAgeUs(), w.limits)
+                                  : L::getDriver(w.transaction, w.live, target, now, settingsAgeUs(), w.limits);
         if (!ok || w.limits.group != L::DriverGroup::SOFT_LIMITS)
             return;
         r.limitSelector[which] = w.limits.softLimitSelectorRaw;
@@ -4586,8 +4584,8 @@ void BenchRoute::publishGroup(unsigned which, const L::DriverContext* read, uint
         r.limitMinimum[which] = w.limits.minimumNative;
         r.limitMaximum[which] = w.limits.maximumNative;
     } else {
-        const M::Status ok = read ? L::getIo(*read, target, now, SETTINGS_AGE_US, w.io)
-                                  : L::getIo(w.transaction, w.live, target, now, SETTINGS_AGE_US, w.io);
+        const M::Status ok = read ? L::getIo(*read, target, now, settingsAgeUs(), w.io)
+                                  : L::getIo(w.transaction, w.live, target, now, settingsAgeUs(), w.io);
         if (!ok || w.io.group != L::DriverGroup::IO_INPUT_CONFIGURATION)
             return;
         r.ioEntries[which] = w.io.ioEntries;
@@ -4614,11 +4612,10 @@ void BenchRoute::serviceMove(uint64_t now) noexcept {
 void BenchRoute::startClear(uint64_t now) noexcept {
     const RoutePlan& p = record_->plan;
     L::ActionOptions options;
-    options.service.queueTimeoutUs = ROUTE_QUEUE_US;
-    options.service.responseTimeoutUs = ROUTE_RESPONSE_US;
+    options.service.responseTimeoutUs = timing().responseTimeoutUs;
     options.observationIntervalUs = uint64_t(p.intervalMs) * 1000;
     // The library's own floor: five fields of a clear's cycle, seven of a counter's.
-    options.maximumAgeUs = (p.kind == RouteKind::COUNTER_ZERO ? 7 : 5) * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US);
+    options.maximumAgeUs = (p.kind == RouteKind::COUNTER_ZERO ? 7 : 5) * M::serviceBudgetUs(timing().responseTimeoutUs);
     const uint64_t deadline = now + uint64_t(p.deadlineMs) * 1000;
     if (deadline > cutoffUs_) {
         finish(RouteFailure::REFUSED, "deadline", now);
@@ -4665,11 +4662,10 @@ void BenchRoute::startRelease(uint64_t now) noexcept {
     if (!node || !C::serviceEligibility(*node, now, eligibility) || !eligibility.ordinarySdo)
         return finish(RouteFailure::REFUSED, "eligibility", now);
     L::ActionOptions options;
-    options.service.queueTimeoutUs = ROUTE_QUEUE_US;
-    options.service.responseTimeoutUs = ROUTE_RESPONSE_US;
+    options.service.responseTimeoutUs = timing().responseTimeoutUs;
     options.observationIntervalUs = uint64_t(p.intervalMs) * 1000;
-    options.maximumAgeUs = 7 * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US); // The library's floor.
-    const uint64_t deadline = now + uint64_t(modeSelectSpanMs(p)) * 1000;
+    options.maximumAgeUs = 7 * M::serviceBudgetUs(timing().responseTimeoutUs); // The library's floor.
+    const uint64_t deadline = now + uint64_t(modeSelectSpanMs(p, timing().responseTimeoutUs)) * 1000;
     if (deadline > cutoffUs_)
         return finish(RouteFailure::REFUSED, "deadline", now);
     L::ReleaseExperiment experiment;
@@ -4705,12 +4701,11 @@ void BenchRoute::startModeSelect(uint64_t now) noexcept {
         return;
     }
     L::ActionOptions options;
-    options.service.queueTimeoutUs = ROUTE_QUEUE_US;
-    options.service.responseTimeoutUs = ROUTE_RESPONSE_US;
+    options.service.responseTimeoutUs = timing().responseTimeoutUs;
     options.observationIntervalUs = uint64_t(p.intervalMs) * 1000;
     // The library's floor: seven fields a cycle.
-    options.maximumAgeUs = 7 * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US);
-    const uint64_t deadline = now + uint64_t(modeSelectSpanMs(p)) * 1000;
+    options.maximumAgeUs = 7 * M::serviceBudgetUs(timing().responseTimeoutUs);
+    const uint64_t deadline = now + uint64_t(modeSelectSpanMs(p, timing().responseTimeoutUs)) * 1000;
     if (deadline > cutoffUs_) {
         finish(RouteFailure::REFUSED, "deadline", now);
         return;
@@ -4746,8 +4741,7 @@ bool BenchRoute::startObserverRead(uint8_t mask, uint64_t now) noexcept {
     if (!operation)
         return false;
     L::ReadOptions options;
-    options.queueTimeoutUs = ROUTE_QUEUE_US;
-    options.responseTimeoutUs = ROUTE_RESPONSE_US;
+    options.responseTimeoutUs = timing(other).responseTimeoutUs;
     if (!L::prepareState(work_->observer, target, operation, now, deadline, options, mask))
         return false;
     observerActive_ = true;
@@ -4808,7 +4802,7 @@ void BenchRoute::serviceObserverRead(uint64_t now) noexcept {
     if (!firmware_.owner().localTxRetired(other))
         return;
     // The route's hold-back: no exchange whose budget does not fit before its deadline.
-    const uint64_t budget = uint64_t(transfer.queueTimeoutUs) + transfer.responseTimeoutUs;
+    const uint64_t budget = M::serviceBudgetUs(transfer.responseTimeoutUs);
     if (transfer.deadlineUs <= now || transfer.deadlineUs - now < budget)
         return fail(RouteFailure::DEADLINE, transfer.deadlineUs >= cutoffUs_ ? "cutoff" : "operation");
     if (transfer.readEffect == C::SdoReadEffect::UNQUALIFIED &&
@@ -4978,7 +4972,7 @@ void BenchRoute::serviceAction(uint64_t now) noexcept {
             running.runningPolls > 0 && running.latest.present &&
             running.latest.latestUs >= running.startedUs + uint64_t(record_->plan.changeAfterMs) * 1000 &&
             running.latest.earliestUs <= now && running.latest.latestUs <= now &&
-            now - running.latest.earliestUs <= running.options.maximumAgeUs && now < running.stopDueUs) {
+            (!running.options.maximumAgeUs || now - running.latest.earliestUs <= running.options.maximumAgeUs) && now < running.stopDueUs) {
             // WAITING also follows the final-enable observation. With a long poll interval that sample
             // can be stale when the requested change time arrives: wait for a new complete RUNNING
             // cycle at/after that time before consuming the one permitted change attempt.

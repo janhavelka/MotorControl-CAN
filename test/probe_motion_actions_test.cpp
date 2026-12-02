@@ -213,7 +213,7 @@ struct ConsoleRig : Rig {
         word.direction = C::SdoDirection::DOWNLOAD;
         word.data[0] = 15;
         word.deadlineUs = now + DEADLINE;
-        word.queueTimeoutUs = word.responseTimeoutUs = 1000;
+        word.responseTimeoutUs = 1000;
         CHECK(op && session.admitPrepared(word, now) == O::BusAdmission::ACCEPTED);
         tick();
         tick();

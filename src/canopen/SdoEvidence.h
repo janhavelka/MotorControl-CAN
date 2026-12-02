@@ -32,7 +32,7 @@ inline bool sameSdoWork(const SdoTransfer& a, const SdoTransfer& b) noexcept {
         a.allowSegmentedUpload != b.allowSegmentedUpload ||
         a.requirePreOperational != b.requirePreOperational ||
         a.requireUploadReview != b.requireUploadReview || a.deadlineUs != b.deadlineUs ||
-        a.queueTimeoutUs != b.queueTimeoutUs || a.responseTimeoutUs != b.responseTimeoutUs)
+        a.noDeadline != b.noDeadline || a.responseTimeoutUs != b.responseTimeoutUs)
         return false;
     if (a.direction == SdoDirection::DOWNLOAD)
         for (size_t i = 0; i < a.size && i < sizeof a.data; ++i)

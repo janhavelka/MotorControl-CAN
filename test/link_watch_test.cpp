@@ -86,7 +86,7 @@ struct Rig {
         target.nodeGeneration = services.node(uint8_t(node - 1))->route.generation;
         CHECK(firmware.app().select(target));
         L::ReadOptions options;
-        options.queueTimeoutUs = options.responseTimeoutUs = 250000;
+        options.responseTimeoutUs = 250000;
         CHECK(firmware.app().requestProbe(console.now, console.now + 2000000, options));
     }
     std::string link(unsigned index) {
@@ -258,7 +258,7 @@ void explicitMarkerAfterBestEffortStop() {
     target.nodeGeneration = r->services.node(0)->route.generation;
     CHECK(r->firmware.app().openAxis(*session, target, L::SettingsModel::CL86_C, r->console.now));
     E::StopPolicy policy;
-    policy.options.service.queueTimeoutUs = policy.options.service.responseTimeoutUs = 250000;
+    policy.options.service.responseTimeoutUs = 250000;
     policy.options.observationIntervalUs = 100000;
     policy.options.maximumAgeUs = 2500000;
     policy.deadlineUs = r->console.now + 2000000;

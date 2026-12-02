@@ -229,7 +229,7 @@ void admissionRefusals() {
     // A busy app read refuses the scan itself.
     CHECK(rig.app.select(target(1)));
     L::ReadOptions o;
-    o.queueTimeoutUs = o.responseTimeoutUs = 250000;
+    o.responseTimeoutUs = 250000;
     CHECK(rig.app.requestProbe(rig.now, rig.now + 1000000, o));
     CHECK(refused(rig.bench.begin(rig.request(E::DiscoveryMode::PROBE), rig.now), "scan"));
     CHECK(!rig.bench.record());

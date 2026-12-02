@@ -43,7 +43,7 @@ int main() {
               "fixtures.");
     const L::ReadTarget target = syntheticTarget();
     L::ReadOptions options;
-    options.queueTimeoutUs = options.responseTimeoutUs = 100;
+    options.responseTimeoutUs = 100;
     L::DriverContext context;
     if (!checked(L::prepareDriverRead(context, target, 1, 0, 1000, options,
                                       L::DriverGroup::IO_INPUT_CONFIGURATION),

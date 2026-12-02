@@ -53,7 +53,7 @@ L::ReadTarget target() {
 }
 L::ReadOptions options() {
     L::ReadOptions o;
-    o.queueTimeoutUs = o.responseTimeoutUs = 100;
+    o.responseTimeoutUs = 100;
     return o;
 }
 const uint64_t ACQUIRED = 1000, DEADLINE = 900000;
@@ -158,7 +158,7 @@ struct Mutant {
         MUTANT("command byte 1", DOWNLOAD_ONLY, e.transfer.data[1] ^= 0x80),                       \
         MUTANT("deadline later", BOTH, ++e.transfer.deadlineUs),                                   \
         MUTANT("deadline earlier", BOTH, --e.transfer.deadlineUs),                                 \
-        MUTANT("queue budget", BOTH, ++e.transfer.queueTimeoutUs),                                 \
+        MUTANT("deadline policy", BOTH, e.transfer.noDeadline = true),                                 \
         MUTANT("response budget", BOTH, ++e.transfer.responseTimeoutUs),                           \
         MUTANT("upload size mode", BOTH,                                                           \
                e.transfer.uploadSize = C::SdoUploadSize::SERVER_INDICATED),                        \
@@ -561,7 +561,7 @@ C::SdoCompletion controlWord(uint16_t word, uint64_t& now, uint64_t deadline = D
     work.data[0] = uint8_t(word);
     work.data[1] = uint8_t(word >> 8);
     work.deadlineUs = deadline;
-    work.queueTimeoutUs = work.responseTimeoutUs = 100;
+    work.responseTimeoutUs = 100;
     ++now;
     const uint64_t admitted = now;
     ++now;
@@ -813,7 +813,7 @@ const Mutant bestEffortMutants[] = {
     MUTANT("no effect possible", BOTH, e.effectPossible = false),
     MUTANT("step", BOTH, ++e.transfer.step),
     MUTANT("request", BOTH, ++e.transfer.request),
-    MUTANT("queue budget", BOTH, ++e.transfer.queueTimeoutUs),
+    MUTANT("deadline policy", BOTH, e.transfer.noDeadline = true),
     MUTANT("response budget", BOTH, ++e.transfer.responseTimeoutUs),
     MUTANT("node epoch later", BOTH, ++e.nodeGeneration),
     MUTANT("no node epoch", BOTH, e.nodeGeneration = 0),
@@ -838,7 +838,7 @@ void bestEffortEntry() {
     CHECK(refused(L::prepareBestEffortStop(blank, current, 0, start, DEADLINE, options())));
     CHECK(refused(L::prepareBestEffortStop(blank, current, 41, start, start, options())));
     L::ReadOptions zero = options();
-    zero.queueTimeoutUs = 0;
+    zero.responseTimeoutUs = 0;
     CHECK(refused(L::prepareBestEffortStop(blank, current, 41, start, DEADLINE, zero)));
     CHECK(empty.same(blank));
 
@@ -895,7 +895,7 @@ const Mutant controlMutants[] = {
     MUTANT("upload", BOTH, e.transfer.direction = C::SdoDirection::UPLOAD),
     MUTANT("cutoff at completion", BOTH, e.transfer.deadlineUs = e.completedUs),
     MUTANT("cutoff earlier", BOTH, e.transfer.deadlineUs = e.completedUs - 1),
-    MUTANT("no queue budget", BOTH, e.transfer.queueTimeoutUs = 0),
+    MUTANT("wrong deadline policy", BOTH, e.transfer.noDeadline = true),
     MUTANT("no response budget", BOTH, e.transfer.responseTimeoutUs = 0),
     MUTANT("timeout", BOTH, e.outcome = C::SdoOutcome::TIMEOUT),
     MUTANT("server abort", BOTH, e.outcome = C::SdoOutcome::SERVER_ABORT),

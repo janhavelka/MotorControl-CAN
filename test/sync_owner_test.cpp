@@ -77,7 +77,7 @@ struct Rig {
         value.transfer.index = 0x6041;
         value.transfer.size = 2;
         value.transfer.readEffect = C::SdoReadEffect::REVIEWED_NON_CHANGING;
-        value.transfer.queueTimeoutUs = value.transfer.responseTimeoutUs = 100;
+        value.transfer.responseTimeoutUs = 100;
         value.transfer.deadlineUs = 1000;
         return value;
     }

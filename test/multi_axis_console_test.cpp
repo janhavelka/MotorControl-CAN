@@ -117,6 +117,7 @@ struct ConsoleRig : Rig {
             if (reply != std::string::npos && output.find('\n', reply) != std::string::npos)
                 return output;
         }
+        std::fprintf(stderr, "No reply to %s. Output since command: %s\n", text.c_str(), bytes.output.substr(start).c_str());
         CHECK(false);
         return "";
     }
@@ -137,9 +138,9 @@ struct ConsoleRig : Rig {
         command("@3 accel 100 ms");
         command("@4 decel 200 ms");
         CHECK(app.select(first));
-        line("@11 move absolute 16000 steps native 120 configured");
+        line("@11 move absolute 16000 steps native 120 configured deadline 10000");
         CHECK(app.select(second));
-        line("@12 move absolute 24000 steps native 90 configured");
+        line("@12 move absolute 24000 steps native 90 configured deadline 10000");
         for (unsigned n = 0; n < 300 && (!one.drive.edges || !two.drive.edges ||
                 one.a.moveObservation().state != M::ReadState::SUCCEEDED ||
                 two.a.moveObservation().state != M::ReadState::SUCCEEDED); ++n) tick();
@@ -327,6 +328,7 @@ void stopLineCommandsAndTrip() {
     CHECK(idAt != std::string::npos);
     const unsigned long groupId = std::strtoul(r.bytes.output.c_str() + idAt + 15, nullptr, 10);
     const auto firstGroup = r.group.result().id;
+    for (unsigned n = 0; n < 4000 && !r.console.drained(); ++n) r.tick();
     contains(r.command("@36 stopline release"), "\"ok\":true");
     CHECK(line.service(r.now, false) && line.status().trips == 2 && !out.run);
     r.turns(400);

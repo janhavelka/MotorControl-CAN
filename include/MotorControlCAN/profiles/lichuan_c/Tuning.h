@@ -107,7 +107,7 @@ Status prepareTuningRead(DriverContext& output, const ReadTarget& target, uint32
  * @param[in] context Successful CONTROL context only.
  * @param[in] current Actual current target and epochs.
  * @param[in] nowUs Supplied time at least delivery times.
- * @param[in] maximumAgeUs Nonzero inclusive cap from each earliest acquisition bound.
+ * @param[in] maximumAgeUs Inclusive cap from each earliest acquisition bound. Zero disables the age guard.
  * @param[out] output Owned observation, unchanged on failure.
  * @return OK establishes raw acquisition, not encoder scale or physical loop transition.
  */
@@ -117,7 +117,7 @@ Status getControl(const DriverContext& context, const ReadTarget& current, uint6
  * @param[in] context Successful finite TUNING context only.
  * @param[in] current Actual target and binding/configuration/node epochs.
  * @param[in] nowUs Supplied time at least delivery times.
- * @param[in] maximumAgeUs Nonzero inclusive age cap from earliest acquisition.
+ * @param[in] maximumAgeUs Inclusive age cap from earliest acquisition. Zero disables the age guard.
  * @param[out] output Owned observation, unchanged on failure; no input overlap.
  * @return OK is raw acquisition, not qualification of unknown ranges or units.
  */

@@ -114,7 +114,7 @@ Status advanceDriver(DriverContext& context, ReadOutcome outcome, uint64_t nowUs
  * @param[in] context Successful non-I/O native group read; I/O groups use getIo.
  * @param[in] current Actual current target/epochs, not obsolete copied provenance.
  * @param[in] nowUs Supplied time at least all retained delivery times.
- * @param[in] maximumAgeUs Nonzero inclusive age cap for each earliest observation bound.
+ * @param[in] maximumAgeUs Inclusive age cap for each earliest observation bound. Zero disables the age guard.
  * @param[out] output Owned raw group, unchanged on failure; no overlap with inputs.
  * @return OK proves acquisition/currentness only, not interpretation or write permission.
  */

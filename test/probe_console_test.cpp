@@ -177,7 +177,6 @@ struct Wire {
 };
 L::ReadOptions options() {
     L::ReadOptions value;
-    value.queueTimeoutUs = 50;
     value.responseTimeoutUs = 20;
     return value;
 }
@@ -932,10 +931,11 @@ void axisListingOwnsItsSnapshot() {
     contains(snapshot,
              (std::string("\"configuration_generation\":") + std::to_string(generation)).c_str());
     contains(snapshot, "\"result\":\"complete\"");
-    const std::string help = rig.command("@132 help");
+    const std::string help = rig.command("@132 help", 2000);
+    CHECK(rig.console.drained());
     contains(help, "\"type\":\"help\"");
     CHECK(help.find("\"type\":\"axis\"") == std::string::npos);
-    const std::string caps = rig.command("@133 caps");
+    const std::string caps = rig.command("@133 caps", 2000);
     contains(caps, "\"type\":\"capability\"");
     CHECK(caps.find("\"type\":\"axis\"") == std::string::npos);
     CHECK(!rig.wire.fake.transmitCalls());
@@ -947,23 +947,32 @@ void selfRepairSettings() {
     contains(rig.command("@1 reuse"), "\"error\":\"no_binding\"");
     CHECK(rig.app.select(E::FakeTransport::target()));
     const M::Binding binding = E::FakeTransport::target().channel.binding;
+    contains(rig.command("@101 timing"), "\"response_us\":100000");
+    contains(rig.command("@102 timing response 20000"), "\"response_us\":20000");
+    contains(rig.command("@103 timing arming-age 91000"), "\"arming_age_us\":\"91000\"");
+    contains(rig.command("@104 health timing"), "\"arming_age_us\":\"91000\"");
+    contains(rig.command("@105 timing arming-age off"), "\"arming_age_us\":\"0\"");
+    contains(rig.command("@106 timing response 0"), "\"ok\":false");
+    contains(rig.command("@107 timing factor 150"), "\"factor_percent\":150");
+    contains(rig.command("@108 timing margin 0"), "\"margin_us\":\"0\"");
+    contains(rig.command("@109 timing"), "\"response_us\":20000");
     std::string out = rig.command("@2 reuse");
     reply(out, true);
     contains(out, "\"reuse_policy\":\"ACCEPTED_RISK_WITH_MARKER\",\"markers\":[\"1000:00\",\"1018:01\","
-                  "\"1018:02\",\"1018:03\"],\"marker_queue_us\":\"0\",\"marker_response_us\":\"0\","
+                  "\"1018:02\",\"1018:03\"],\"marker_response_us\":\"0\","
                   "\"reuse_stopped\":false,\"resync_pending\":false,\"accepted_correlation\":false");
     contains(rig.command("@3 reuse none"), "\"reuse_policy\":\"NONE\"");
     O::SdoReuse reuse;
     CHECK(rig.owner.sdoReuse(binding, reuse) && reuse.policy == O::SdoReusePolicy::NONE &&
           reuse.markerCount == 4 && reuse.markers[0].index == 0x1000 && reuse.markers[1].index == 0x1018);
     // The marker budgets: API only, zero inherits the route's last request's budget.
-    contains(rig.command("@20 reuse budget 250000 200000"),
-             "\"marker_queue_us\":\"250000\",\"marker_response_us\":\"200000\"");
-    CHECK(rig.owner.sdoReuse(binding, reuse) && reuse.markerQueueTimeoutUs == 250000 &&
+    contains(rig.command("@20 reuse budget 200000"),
+             "\"marker_response_us\":\"200000\"");
+    CHECK(rig.owner.sdoReuse(binding, reuse) &&
           reuse.markerResponseTimeoutUs == 200000 && reuse.policy == O::SdoReusePolicy::NONE);
     contains(rig.command("@21 reuse budget 1 x"), "\"error\":\"invalid_arguments\"");
-    contains(rig.command("@22 reuse budget 60000001 0"), "\"error\":\"invalid_arguments\"");
-    contains(rig.command("@23 reuse budget 0 0"), "\"marker_queue_us\":\"0\",\"marker_response_us\":\"0\"");
+    contains(rig.command("@22 reuse budget 60000001"), "\"error\":\"invalid_arguments\"");
+    contains(rig.command("@23 reuse budget 0"), "\"marker_response_us\":\"0\"");
     contains(rig.command("@4 reuse nomarker"), "\"reuse_policy\":\"ACCEPTED_RISK_WITHOUT_MARKER\"");
     contains(rig.command("@5 reuse marker"), "\"reuse_policy\":\"ACCEPTED_RISK_WITH_MARKER\"");
     // Nothing refused reuse, so there is nothing to re-accept: an owner refusal, not a success.

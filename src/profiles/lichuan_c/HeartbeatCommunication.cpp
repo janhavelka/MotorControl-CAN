@@ -41,7 +41,7 @@ bool active(const CommunicationContext& c) {
 }
 bool workEligible(const CommunicationContext& c, const AxisReservation& live,
                   const CommunicationNmt& nmt, uint64_t now) {
-    return exchangeFits(c.deadlineUs, now, c.options.queueTimeoutUs, c.options.responseTimeoutUs) &&
+    return exchangeFits(c.deadlineUs, now, c.options.responseTimeoutUs) &&
            nmtEligible(live, c.review, c.requirePreOperational, nmt, now, c.maximumAgeUs) &&
            (c.state != CommunicationState::WRITING ||
             (now >= c.baseline.admittedUs && now - c.baseline.admittedUs <= c.maximumAgeUs));
@@ -53,7 +53,7 @@ Status current(const CommunicationContext& c, const AxisReservation& live, const
     if (c.state == CommunicationState::EMPTY || c.state > CommunicationState::FAILED ||
         c.request.producerTimeRaw != 1000 || !reviewed(c.review, c.reservation) ||
         c.reservation.model != SettingsModel::CL86_C || !c.operation || !c.maximumAgeUs ||
-        !c.options.queueTimeoutUs || !c.options.responseTimeoutUs ||
+        c.options.noDeadline || !validResponseTimeout(c.options.responseTimeoutUs) ||
         c.options.identityWidths != IdentityWidths::DECLARED_U16 ||
         c.options.countWidths != CountWidths::DECLARED_U8 || c.options.pdoNumber ||
         now < c.servicedUs || c.deadlineUs <= c.startedUs ||
@@ -79,7 +79,7 @@ CANOPEN::SdoTransfer work(const CommunicationContext& c, bool confirmation) {
     t.index = 0x1017;
     t.size = 2;
     t.deadlineUs = c.deadlineUs;
-    t.queueTimeoutUs = c.options.queueTimeoutUs;
+
     t.responseTimeoutUs = c.options.responseTimeoutUs;
     t.requirePreOperational = c.requirePreOperational;
     if (confirmation) {
@@ -131,10 +131,10 @@ Status prepareCommunication(CommunicationContext& output, const AxisReservation&
         return error(ReadError::OVERLAP, "communication preparation overlaps input");
     if (!validReservation(r) || !reviewed(review, r) || !operation || !age ||
         request.producerTimeRaw != 1000 ||
-        r.target.channel.binding.configurationGeneration == UINT32_MAX || !options.queueTimeoutUs ||
-        !options.responseTimeoutUs || options.identityWidths != IdentityWidths::DECLARED_U16 ||
+        r.target.channel.binding.configurationGeneration == UINT32_MAX || options.noDeadline ||
+        !validResponseTimeout(options.responseTimeoutUs) || options.identityWidths != IdentityWidths::DECLARED_U16 ||
         options.countWidths != CountWidths::DECLARED_U8 || options.pdoNumber ||
-        !exchangeFits(deadline, now, options.queueTimeoutUs, options.responseTimeoutUs) ||
+        !exchangeFits(deadline, now, options.responseTimeoutUs) ||
         !nmtEligible(r, review, nmt.known, nmt, now, age))
         return error(ReadError::ARGUMENT, "unreviewed communication candidate, state or budget");
     if (r.model != SettingsModel::CL86_C)
@@ -149,7 +149,7 @@ Status prepareCommunication(CommunicationContext& output, const AxisReservation&
         t.uploadSize != CANOPEN::SdoUploadSize::EXACT ||
         (t.readEffect != CANOPEN::SdoReadEffect::UNQUALIFIED &&
          t.readEffect != CANOPEN::SdoReadEffect::ACCEPTED_UNQUALIFIED) ||
-        (nmt.known && !t.requirePreOperational) || !t.queueTimeoutUs || !t.responseTimeoutUs ||
+        (nmt.known && !t.requirePreOperational) || t.noDeadline || !validResponseTimeout(t.responseTimeoutUs) ||
         baseline.admittedUs < earliest || baseline.admittedUs > baseline.completedUs ||
         baseline.completedUs > now || baseline.completedUs >= t.deadlineUs ||
         now - baseline.admittedUs > age || baseline.outcome != CANOPEN::SdoOutcome::SUCCESS ||
@@ -185,7 +185,7 @@ Status prepareCommunicationConfirmation(CommunicationContext& c, const AxisReser
     if (!checked)
         return checked;
     if (c.state != CommunicationState::AWAITING_CONFIRMATION || !sameCurrentTarget(c, target) ||
-        !exchangeFits(c.deadlineUs, now, c.options.queueTimeoutUs, c.options.responseTimeoutUs) ||
+        !exchangeFits(c.deadlineUs, now, c.options.responseTimeoutUs) ||
         !nmtEligible(live, c.review, c.requirePreOperational, nmt, now, c.maximumAgeUs))
         return error(ReadError::STATE, "no eligible acknowledged communication confirmation");
     c.state = CommunicationState::READING_BACK;

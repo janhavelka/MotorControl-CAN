@@ -46,7 +46,7 @@ FirmwareTurnHook FirmwareSmoke::hook() noexcept {
 bool FirmwareSmoke::valid() const noexcept {
     const uint8_t a = config_.nodes[0], b = config_.nodes[1];
     return a >= 1 && a <= 127 && b >= 1 && b <= 127 && a != b && config_.readWindowUs &&
-           config_.options.queueTimeoutUs && config_.options.responseTimeoutUs &&
+           config_.options.responseTimeoutUs &&
            config_.identity;
 }
 void FirmwareSmoke::print(const char* format, ...) noexcept {

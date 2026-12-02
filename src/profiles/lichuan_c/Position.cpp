@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "ReadPlan.h"
+#include "../../ExactArithmetic.h"
 #include <MotorControlCAN/profiles/lichuan_c/Position.h>
 #include <MotorControlCAN/profiles/lichuan_c/State.h>
 #include <cmath>
@@ -160,13 +161,12 @@ Status based(Status status, MoveError base) {
 }
 // Each term is at most 2^33 and the count is single digit, so this cannot wrap.
 uint64_t serviceBudget(const MoveOptions& o, uint64_t services) {
-    return services * (uint64_t(o.service.queueTimeoutUs) + o.service.responseTimeoutUs);
+    return services * serviceBudgetUs(o.service.responseTimeoutUs);
 }
 bool optionsValid(const MoveOptions& o) {
-    return o.service.queueTimeoutUs && o.service.responseTimeoutUs &&
+    return validResponseTimeout(o.service.responseTimeoutUs) &&
            o.service.identityWidths == IdentityWidths::DECLARED_U16 &&
-           o.service.countWidths == CountWidths::DECLARED_U8 && o.observationIntervalUs &&
-           o.maximumAgeUs && o.maximumAgeUs >= serviceBudget(o, MOVE_OBSERVATION_FIELDS);
+           o.service.countWidths == CountWidths::DECLARED_U8 && o.observationIntervalUs;
 }
 bool signalValid(const MoveSignal& s) {
     return (s.source == MoveSignalSource::STATUSWORD || s.source == MoveSignalSource::MONITOR) &&
@@ -179,33 +179,26 @@ bool reported(const MoveSignal& s, const MoveSample& sample) {
 uint32_t raw(const ReadContext& c, StateBlock block, unsigned field) {
     return c.values[c.blockStart[static_cast<unsigned>(block)] + field].raw;
 }
-void bound(MoveSample& s, const ReadWindow& w) {
-    if (w.earliestUs < s.earliestUs)
-        s.earliestUs = w.earliestUs;
-    if (w.latestUs > s.latestUs)
-        s.latestUs = w.latestUs;
-}
 // The admission read: fresh, complete, after the 000F and under the reservation, of an idle drive.
 Status checkState(const ReadContext& state, const AxisReservation& r,
                   const CANOPEN::SdoCompletion& control, uint64_t now, uint64_t age,
-                  MoveSample& sample) {
-    ReadWindow status, monitors;
-    if (state.source != ReadSource::SDO || state.state != ReadState::SUCCEEDED || state.uncertain ||
-        state.startedUs < r.acquiredUs ||
-        !validateStateBlock(state, StateBlock::STATUS, r.target, now, age, status) ||
-        !validateStateBlock(state, StateBlock::MONITORS, r.target, now, age, monitors) ||
-        status.earliestUs < control.completedUs || monitors.earliestUs < control.completedUs ||
-        status.earliestUs < r.acquiredUs || monitors.earliestUs < r.acquiredUs)
-        return moveError(MoveError::STATE,
-                         "move needs a fresh complete SDO state read after the latest 000F");
+                  bool inputs, MoveSample& sample) {
+    ReadWindow bounds;
+    const uint8_t fields = inputs ? DECISION_STOP | DECISION_INPUTS : DECISION_STOP;
+    const Status checked = checkDecisionCycle(state, r.target, now, age, control.completedUs, fields, &bounds);
+    if (!checked)
+        return moveError(MoveError::STATE, checked.msg);
+    if (state.startedUs < r.acquiredUs)
+        return moveError(MoveError::STATE, "move state predates the current reservation");
     MoveSample s;
+    s.source = state.source;
+    s.acceptedCorrelation = acceptedCorrelation(state);
     s.present = true;
     s.statusword = uint16_t(raw(state, StateBlock::STATUS, 0));
     s.modeRaw = uint8_t(raw(state, StateBlock::STATUS, 1));
     s.monitor = uint16_t(raw(state, StateBlock::MONITORS, 0));
-    s.earliestUs = status.earliestUs;
-    s.latestUs = status.latestUs;
-    bound(s, monitors);
+    s.earliestUs = bounds.earliestUs;
+    s.latestUs = bounds.latestUs;
     if (s.modeRaw != 1)
         return moveError(MoveError::STATE,
                          "move needs reported mode 1; no sequence changes mode on an enabled drive");
@@ -298,7 +291,7 @@ Status checkBasis(const MoveEvidence& e, RelativeBasis basis) {
     return Ok();
 }
 // The witness rules before arithmetic. An absolute move needs none, and refuses a supplied known one
-// that is not idle, stationary ACTUAL. A relative move needs one of its own basis with an age cap,
+// that is not idle, stationary ACTUAL. A relative move needs one of its own basis in the selected coordinate basis,
 // because the drive's base at the edge must still be what it says.
 Status checkWitness(const AxisReference* reference, bool relative, RelativeBasis basis) {
     if (!relative)
@@ -308,11 +301,10 @@ Status checkWitness(const AxisReference* reference, bool relative, RelativeBasis
                    ? moveError(MoveError::REFERENCE,
                                "a supplied witness must be idle, stationary actual command coordinates")
                    : Ok();
-    if (!reference->idle || !reference->stationary || reference->basis != basis ||
-        !reference->maximumAgeUs)
+    if (!reference || !reference->idle || !reference->stationary || reference->basis != basis)
         return moveError(MoveError::REFERENCE,
                          "a relative witness must be idle, stationary, of the request's basis and "
-                         "with an age cap");
+                         "in the selected coordinate basis");
     return Ok();
 }
 enum class MoveForm { ABSOLUTE, RELATIVE, ANGLE };
@@ -353,10 +345,10 @@ Status checkMove(const MoveContext& output, const AxisReservation& r, const Read
                          : relative ? "relative move needs an unwrapped relative target"
                                     : "absolute move needs an unwrapped absolute target");
     if (angle && (!reference || !reference->idle || !reference->stationary ||
-                  reference->basis != RelativeBasis::ACTUAL || !reference->maximumAgeUs))
+                  reference->basis != RelativeBasis::ACTUAL))
         return moveError(
             MoveError::REFERENCE,
-            "angle move needs fresh idle stationary actual coordinates with an age cap");
+            "angle move needs fresh idle stationary actual coordinates in the selected coordinate basis");
     if (profile.immediateUpdate)
         return moveError(MoveError::CAPABILITY,
                          "immediate update (003F, 007F) puts a new edge in a curve: unsupported",
@@ -366,10 +358,10 @@ Status checkMove(const MoveContext& output, const AxisReservation& r, const Read
         if (!basis)
             return basis;
     }
-    if (!validReservation(r) || !operation || deadline <= now || now > uint64_t(INT64_MAX) ||
+    if (!validReservation(r) || !operation || (options.noDeadline ? deadline != 0 : deadline <= now) || now > uint64_t(INT64_MAX) ||
         r.acquiredUs > now || !optionsValid(options))
         return moveError(MoveError::ARGUMENT, "invalid move reservation, identity, time or budgets");
-    if (deadline - now <= serviceBudget(options, MOVE_SERVICE_STEPS))
+    if (!options.noDeadline && deadline - now <= serviceBudget(options, MOVE_SERVICE_STEPS))
         return moveError(MoveError::TIME,
                          "move deadline does not cover every scheduled service at its budgets");
     if (!sameTarget(r.target, current) || !sameBinding(axis.binding, r.target.channel.binding))
@@ -390,7 +382,7 @@ Status checkMove(const MoveContext& output, const AxisReservation& r, const Read
     if (!acknowledgedControlWrite(control, r, now) || controlWord(control.transfer) != REARM_WORD)
         return moveError(MoveError::STATE,
                          "move needs the actual latest acknowledged 000F under this reservation");
-    Status s = checkState(state, r, control, now, options.maximumAgeUs, result.admission);
+    Status s = checkState(state, r, control, now, options.maximumAgeUs, options.limits != nullptr, result.admission);
     if (!s)
         return s;
     if (reported(e.acceptance, result.admission))
@@ -485,7 +477,6 @@ bool observationMatches(const MoveContext& c, const ReadContext& read) {
            read.source == ReadSource::SDO && sameTarget(read.target, c.reservation.target) &&
            read.blockMask == OBSERVATION_MASK && read.count == MOVE_OBSERVATION_FIELDS &&
            read.deadlineUs == c.deadlineUs && read.startedUs == c.observationStartedUs &&
-           read.options.queueTimeoutUs == c.options.service.queueTimeoutUs &&
            read.options.responseTimeoutUs == c.options.service.responseTimeoutUs;
 }
 bool waitingPhase(MovePhase p) {
@@ -513,12 +504,12 @@ Status shape(const MoveContext& c, uint64_t now) {
     if (!validReservation(c.reservation) || !c.operation || !c.step ||
         c.state == ActionState::EMPTY || c.state > ActionState::FAILED ||
         c.phase > MovePhase::CLEAR_EDGE || c.outcome == ActionOutcome::STOP_SENT_UNCONFIRMED ||
-        c.outcome > ActionOutcome::HOST_TRAVEL_LIMIT || c.interruption > MoveInterruption::DEADLINE ||
-        c.withdrawal > MoveInterruption::DEADLINE || c.evidence.gate != MoveGate::MEASURED ||
+        c.outcome > ActionOutcome::IDS_EXHAUSTED || c.interruption > MoveInterruption::IDS_EXHAUSTED ||
+        c.withdrawal > MoveInterruption::IDS_EXHAUSTED || c.evidence.gate != MoveGate::MEASURED ||
         c.setup > ActionExecution::UNKNOWN || c.execution > ActionExecution::UNKNOWN ||
         c.rearm > ActionExecution::UNKNOWN || c.completion > ActionCompletion::OBSERVED ||
-        !o.service.queueTimeoutUs || !o.service.responseTimeoutUs || !o.observationIntervalUs ||
-        !o.maximumAgeUs || c.deadlineUs <= c.startedUs || c.servicedUs < c.startedUs ||
+        !validResponseTimeout(o.service.responseTimeoutUs) || !o.observationIntervalUs ||
+        (c.options.noDeadline ? c.deadlineUs != 0 : c.deadlineUs <= c.startedUs) || c.servicedUs < c.startedUs ||
         now < c.servicedUs || (!replacement && !(c.setupMask & 1u)) || (c.setupMask & ~0xfu) ||
         c.setupCursor > 3 || (c.setupMask && !(c.setupMask & (1u << c.setupCursor))) ||
         (c.setupEvidenceMask & ~c.setupMask) ||
@@ -553,7 +544,8 @@ CANOPEN::SdoTransfer download(const MoveContext& c) {
     t.step = c.step;
     t.direction = CANOPEN::SdoDirection::DOWNLOAD;
     t.deadlineUs = c.deadlineUs;
-    t.queueTimeoutUs = c.options.service.queueTimeoutUs;
+    t.noDeadline = c.options.noDeadline;
+
     t.responseTimeoutUs = c.options.service.responseTimeoutUs;
     const ObjectDescriptor* object = &OBJECT_6040_00;
     const uint16_t trigger =
@@ -583,6 +575,8 @@ ActionOutcome outcomeOf(MoveInterruption reason) {
         return ActionOutcome::DRIVE_FAULT;
     case MoveInterruption::INVALIDATED:
         return ActionOutcome::INVALIDATED;
+    case MoveInterruption::IDS_EXHAUSTED:
+        return ActionOutcome::IDS_EXHAUSTED;
     case MoveInterruption::DEADLINE:
         return ActionOutcome::DEADLINE;
     default:
@@ -666,10 +660,7 @@ void fail(MoveContext& c, ActionOutcome reason, uint64_t now, const char* messag
     c.servicedUs = now;
     settleEffects(c);
 }
-// A finished cycle: freshness after the trigger, then scope, then the frozen evidence's rule.
-void finishCycle(MoveContext& c, const ReadContext& read, uint64_t now, bool anotherStep) {
-    const ReadTarget& target = c.reservation.target;
-    const uint64_t age = c.options.maximumAgeUs;
+uint64_t observationAfter(const MoveContext& c) {
     uint64_t after = c.triggerPresent ? c.trigger.completedUs : c.startedUs;
     if (c.relation.originalOperationId && !c.triggerPresent) {
         if (c.clearPresent)
@@ -679,27 +670,36 @@ void finishCycle(MoveContext& c, const ReadContext& read, uint64_t now, bool ano
                 if ((c.setupEvidenceMask & (1u << i)) && c.setupHistory[i].completedUs > after)
                     after = c.setupHistory[i].completedUs;
     }
-    ReadWindow monitors, status, feedback;
-    if (!validateStateBlock(read, StateBlock::MONITORS, target, now, age, monitors) ||
-        !validateStateBlock(read, StateBlock::STATUS, target, now, age, status) ||
-        !validateStateBlock(read, StateBlock::FEEDBACK, target, now, age, feedback) ||
-        monitors.earliestUs < after || status.earliestUs < after || feedback.earliestUs < after) {
-        fail(c, ActionOutcome::OBSERVATION_SCOPE, now, "move observation freshness unavailable");
+    return after;
+}
+// A finished cycle: freshness after the trigger, then scope, then the frozen evidence's rule.
+void finishCycle(MoveContext& c, const ReadContext& read, uint64_t now, bool anotherStep) {
+    const ReadTarget& target = c.reservation.target;
+    const uint64_t age = c.options.maximumAgeUs;
+    const uint64_t after = observationAfter(c);
+    const uint8_t fields = c.inputMonitoring ? DECISION_MOTION | DECISION_INPUTS : DECISION_MOTION;
+    ReadWindow bounds;
+    const Status checked = checkDecisionCycle(read, target, now, age, after, fields, &bounds);
+    if (!checked) {
+        fail(c, ActionOutcome::OBSERVATION_SCOPE, now, checked.msg);
         return;
     }
+    if (read.source == ReadSource::SDO)
+        advanceDecisionCaptures(read, fields, after, c.decisionCapturesUs);
     MoveSample s;
+    s.source = read.source;
+    s.acceptedCorrelation = acceptedCorrelation(read);
     s.present = s.feedback = true;
     s.cycle = ++c.observations; // Distinct identities per cycle bound this below UINT32_MAX.
     s.statusword = uint16_t(raw(read, StateBlock::STATUS, 0));
     s.modeRaw = uint8_t(raw(read, StateBlock::STATUS, 1));
     s.monitor = uint16_t(raw(read, StateBlock::MONITORS, 0));
-    s.logicalInputs = uint16_t(raw(read, StateBlock::MONITORS, 1));
+    if (c.inputMonitoring)
+        s.logicalInputs = uint16_t(raw(read, StateBlock::MONITORS, 1));
     s.position = signed32(raw(read, StateBlock::FEEDBACK, 0));
     s.velocity = signed32(raw(read, StateBlock::FEEDBACK, 1));
-    s.earliestUs = monitors.earliestUs;
-    s.latestUs = monitors.latestUs;
-    bound(s, status);
-    bound(s, feedback);
+    s.earliestUs = bounds.earliestUs;
+    s.latestUs = bounds.latestUs;
     const bool previouslyRunning = c.latest.present &&
                                    ((c.latest.monitor & MONITOR_RUNNING) || c.latest.velocity);
     c.latest = s;
@@ -770,9 +770,8 @@ void finishCycle(MoveContext& c, const ReadContext& read, uint64_t now, bool ano
         fail(c, ActionOutcome::ITERATION_EXHAUSTED, now, "move service identity exhausted");
         return;
     }
-    const uint64_t remaining = c.deadlineUs - now;
-    c.eligibleUs = c.options.observationIntervalUs >= remaining ? c.deadlineUs
-                                                                : now + c.options.observationIntervalUs;
+    const uint64_t latest = c.options.noDeadline ? uint64_t(INT64_MAX) : c.deadlineUs;
+    c.eligibleUs = c.options.observationIntervalUs >= latest - now ? latest : now + c.options.observationIntervalUs;
     c.stepStartedUs = c.eligibleUs;
     c.phase = MovePhase::WAITING;
 }
@@ -791,6 +790,7 @@ void publishMove(MoveContext& output, const Checked& result, const AxisReservati
     c.evidence = evidence;
     c.profile = profile;
     c.options = options;
+    c.options.service.noDeadline = options.noDeadline;
     c.options.limits = nullptr;
     c.inputMonitoring = options.limits != nullptr;
     c.inputAdmission = result.inputAdmission;
@@ -811,6 +811,65 @@ void publishMove(MoveContext& output, const Checked& result, const AxisReservati
     c.identity = result.identity;
 }
 } // namespace
+
+Status estimateMoveDeadline(const PreparedTarget& position, const PreparedVelocityTarget& speed,
+                            const AxisConfig& axis, const AxisReference* actual, const MoveProfile& profile,
+                            uint32_t factorPercent, uint64_t marginUs, uint64_t nowUs,
+                            uint64_t& deadlineUs) noexcept {
+    const UnitScale& scale = axis.units.commandStepsPerMotorTurn;
+    if (!sameBinding(position.binding, axis.binding) || !sameBinding(speed.binding, axis.binding) ||
+        position.representation != NativeRepresentation::INTEGER || !validateAxisConfig(axis))
+        return moveError(MoveError::TARGET, "estimate needs current prepared coordinates; give deadline MS|none");
+    if (scale.source == ScaleSource::UNKNOWN || !scale.numerator || !scale.denominator)
+        return moveError(MoveError::TIME, "estimate needs command steps per motor turn; give deadline MS|none");
+    if (speed.rateBasis != NativeRateBasis::MOTOR_TURNS || speed.rateTime != TimeUnit::MINUTE ||
+        speed.representation != NativeRepresentation::INTEGER || speed.effectiveNative <= 0 ||
+        speed.effectiveNative > MAXIMUM_POSITION_SPEED_RPM)
+        return moveError(MoveError::TIME, "estimate needs positive native profile rpm; give deadline MS|none");
+    if (!profile.rampUpTimeMs || profile.rampUpTimeMs > MAXIMUM_RAMP_TIME_MS ||
+        !profile.rampDownTimeMs || profile.rampDownTimeMs > MAXIMUM_RAMP_TIME_MS)
+        return moveError(MoveError::TIME, "estimate needs both ramp times; give deadline MS|none");
+    uint64_t distance = MotorControlCAN::Detail::magnitude(position.effectiveNative);
+    if (!position.requested.relative) {
+        if (!actual || !actual->nativeKnown || actual->basis != RelativeBasis::ACTUAL ||
+            !sameBinding(actual->binding, axis.binding) || actual->referenceGeneration != axis.referenceGeneration ||
+            actual->source == ScaleSource::UNKNOWN || actual->observedUs > nowUs ||
+            (actual->maximumAgeUs && nowUs - actual->observedUs > actual->maximumAgeUs))
+            return moveError(MoveError::REFERENCE, "estimate needs current same-basis 6064; give deadline MS|none");
+        // Unsigned subtraction represents even INT64_MAX minus INT64_MIN exactly.
+        const int64_t a = position.effectiveNative, b = actual->nativePosition;
+        distance = a >= b ? uint64_t(a) - uint64_t(b) : uint64_t(b) - uint64_t(a);
+    }
+    const Status range = moveError(MoveError::TIME, "deadline estimate out of range; give deadline MS|none",
+                                   Err::ILLEGAL_VALUE);
+    if (!factorPercent || nowUs > uint64_t(INT64_MAX) || marginUs > uint64_t(INT64_MAX) - nowUs)
+        return range;
+    // Cancel the travel numerator against rpm and scale before multiplying.
+    uint64_t factors[] = {distance, 60000000, scale.denominator};
+    uint64_t divisor = uint64_t(scale.numerator) * uint64_t(speed.effectiveNative);
+    uint64_t travel = 1;
+    for (uint64_t factor : factors) {
+        const uint64_t common = MotorControlCAN::Detail::gcd(factor, divisor);
+        divisor /= common;
+        factor /= common;
+        if (factor && travel > UINT64_MAX / factor)
+            return range;
+        travel *= factor;
+    }
+    // Round travel up by less than one microsecond before scaling. Split off full hundreds
+    // of microseconds so the percent product cannot overflow before a representable division.
+    const uint64_t travelUs = travel / divisor + (travel % divisor != 0);
+    const uint64_t rampUs = uint64_t(profile.rampUpTimeMs + profile.rampDownTimeMs) * 1000;
+    if (travelUs > UINT64_MAX - rampUs)
+        return range;
+    const uint64_t total = travelUs + rampUs;
+    const uint64_t available = uint64_t(INT64_MAX) - nowUs - marginUs;
+    const uint64_t tail = ((total % 100) * factorPercent + 99) / 100;
+    if (tail > available || total / 100 > (available - tail) / factorPercent)
+        return range;
+    deadlineUs = nowUs + marginUs + (total / 100) * factorPercent + tail;
+    return Ok();
+}
 
 Status validateMoveAbsolute(const MoveContext& output, const AxisReservation& reservation,
                             const ReadTarget& current, const ReadContext& state,
@@ -947,7 +1006,7 @@ Status storedPosition(const MoveContext& c, uint64_t now, StoredPositionQualific
         c.trigger.effectUncertain || !CANOPEN::checkDownloadTerminal(c.trigger, true) ||
         c.trigger.outcome != CANOPEN::SdoOutcome::SUCCESS ||
         !acknowledgedControlWrite(c.trigger, c.reservation, now) ||
-        controlWord(c.trigger.transfer) != TRIGGER_WORD || c.rearmPresent || now >= c.deadlineUs)
+        controlWord(c.trigger.transfer) != TRIGGER_WORD || c.rearmPresent || (!c.options.noDeadline && now >= c.deadlineUs))
         return moveError(MoveError::STATE,
                          "replacement needs an active confirmed absolute original");
     StoredPositionQualification candidate;
@@ -983,7 +1042,7 @@ Status replacementDirection(const MoveContext& c, const AxisConfig& axis, uint64
         f.nodeGeneration != c.reservation.target.nodeGeneration ||
         f.referenceGeneration != axis.referenceGeneration ||
         !c.latest.present || !c.latest.feedback || c.latest.earliestUs > now ||
-        now - c.latest.earliestUs > c.options.maximumAgeUs)
+        ageGuardExceeded(c.latest.earliestUs, now, c.options.maximumAgeUs))
         return moveError(MoveError::REFERENCE,
                          "retarget needs a current measured feedback coordinate relation");
     const int64_t rawPosition = c.latest.position;
@@ -1068,10 +1127,11 @@ Status checkReplacement(const MoveContext& output, const MoveContext& original,
         return moveError(MoveError::CAPABILITY,
                          "replacement record names other product fields (1000, 1018:01, 1018:02, 2000)",
                          Err::UNSUPPORTED);
+    if (ageGuardExceeded(original.latest.earliestUs, now, original.options.maximumAgeUs))
+        return moveError(MoveError::STATE, "move maximumAgeUs exceeded by the replacement observation");
     if (!original.latest.present || !original.latest.feedback || !original.acceptance.present ||
         original.latest.earliestUs < original.trigger.completedUs ||
         original.latest.latestUs > now ||
-        now - original.latest.earliestUs > original.options.maximumAgeUs ||
         !(original.latest.monitor & MONITOR_RUNNING) || !original.latest.velocity ||
         original.latest.modeRaw != 1 ||
         (original.latest.statusword & STATUS_LOW_BITS) != STATUS_LOW_BITS ||
@@ -1081,7 +1141,7 @@ Status checkReplacement(const MoveContext& output, const MoveContext& original,
                          "replacement needs a fresh complete running original cycle");
     if (original.latest.logicalInputs & original.inputAdmission.guardedInputs)
         return moveError(MoveError::STATE, "assigned protective input is active during the move");
-    if (original.deadlineUs - now <= serviceBudget(original.options, MOVE_SERVICE_STEPS + 8))
+    if (!original.options.noDeadline && original.deadlineUs - now <= serviceBudget(original.options, MOVE_SERVICE_STEPS + 8))
         return moveError(MoveError::TIME, "replacement services do not fit the original deadline");
     const bool measured = e.gate == MoveChangeGate::MEASURED;
     if (measured) {
@@ -1152,7 +1212,7 @@ Status checkReplacement(const MoveContext& output, const MoveContext& original,
         (!experimentRate(checked.speed) || !experimentRate(original.speed) ||
          extension > MOVE_CHANGE_EXPERIMENT_MAXIMUM_EXTENSION ||
          extension < -int64_t(MOVE_CHANGE_EXPERIMENT_MAXIMUM_EXTENSION) ||
-         original.deadlineUs - original.startedUs > MOVE_CHANGE_EXPERIMENT_MAXIMUM_DURATION_US))
+         (original.options.noDeadline || original.deadlineUs - original.startedUs > MOVE_CHANGE_EXPERIMENT_MAXIMUM_DURATION_US)))
         return moveError(MoveError::RANGE, "replacement exceeds the attended experiment bounds",
                          Err::ILLEGAL_VALUE);
     checked.mask = request.fields;
@@ -1227,7 +1287,7 @@ static Status yieldMove(const MoveContext& c, const ReadContext& observation,
     const Status s = currentMove(c, live, target, now);
     if (!s)
         return s;
-    if (c.state == ActionState::ACTIVE && now >= c.deadlineUs)
+    if (c.state == ActionState::ACTIVE && (!c.options.noDeadline && now >= c.deadlineUs))
         return moveError(MoveError::TIME, "move overall deadline");
     PreparedMove next;
     next.eligibleUs = c.eligibleUs;
@@ -1235,8 +1295,7 @@ static Status yieldMove(const MoveContext& c, const ReadContext& observation,
     // deadline with nothing in flight. Downloads keep their own cutoff, and correlation rebuilds work
     // already handed out, so neither is affected.
     const bool late = !correlating && !downloading(c) &&
-                      !exchangeFits(c.deadlineUs, now, c.options.service.queueTimeoutUs,
-                                    c.options.service.responseTimeoutUs);
+                      !exchangeFits(c.deadlineUs, now, c.options.service.responseTimeoutUs);
     if (c.state != ActionState::ACTIVE || now < c.eligibleUs || late ||
         (!correlating && (c.withdrawal != MoveInterruption::NONE ||
                           (downloading(c) && c.transmissionNoted)))) {
@@ -1270,6 +1329,33 @@ Status nextMove(const MoveContext& c, const ReadContext& observation, const Axis
     return yieldMove(c, observation, live, current, now, output, false);
 }
 
+Status advanceMove(MoveContext& c, const ReadContext& read, const AxisReservation& live,
+                   const ReadTarget& current, uint64_t now) noexcept {
+    const Status state = currentMove(c, live, current, now);
+    if (!state)
+        return state;
+    if (overlaps(&c, sizeof c, &read, sizeof read) || overlaps(&c, sizeof c, &live, sizeof live) ||
+        overlaps(&c, sizeof c, &current, sizeof current))
+        return moveError(MoveError::OVERLAP, "observation overlaps operation");
+    if (c.state != ActionState::ACTIVE || c.phase != MovePhase::WAITING ||
+        c.withdrawal != MoveInterruption::NONE || now < c.eligibleUs || (!c.options.noDeadline && now >= c.deadlineUs) ||
+        read.source != ReadSource::TPDO_DECISION || read.operation != c.operation)
+        return moveError(MoveError::STATE, "no eligible TPDO observation");
+    const uint8_t fields = c.inputMonitoring ? DECISION_MOTION | DECISION_INPUTS : DECISION_MOTION;
+    const uint64_t after = observationAfter(c);
+    const Status checked = checkDecisionCycle(read, current, now, c.options.maximumAgeUs, after, fields);
+    if (!checked)
+        return checked;
+    if (!advanceDecisionCaptures(read, fields, after, c.decisionCapturesUs))
+        return moveError(MoveError::CORRELATION, "TPDO components must all advance");
+    const bool anotherStep = c.step < UINT32_MAX;
+    if (anotherStep)
+        ++c.step;
+    c.observationStartedUs = read.startedUs;
+    c.stepStartedUs = c.servicedUs = now;
+    finishCycle(c, read, now, anotherStep);
+    return Ok();
+}
 Status beginMoveObservation(MoveContext& c, ReadContext& observation, const AxisReservation& live,
                             const ReadTarget& current, uint64_t now) noexcept {
     if (overlaps(&observation, sizeof observation, &c, sizeof c) ||
@@ -1283,7 +1369,7 @@ Status beginMoveObservation(MoveContext& c, ReadContext& observation, const Axis
     if (c.state != ActionState::ACTIVE || c.phase != MovePhase::WAITING ||
         c.withdrawal != MoveInterruption::NONE || now < c.eligibleUs)
         return moveError(MoveError::STATE, "no due move observation");
-    if (now >= c.deadlineUs)
+    if (!c.options.noDeadline && now >= c.deadlineUs)
         return moveError(MoveError::TIME, "move overall deadline");
     // Atomic on the read, and the only refusal left.
     s = prepareState(observation, c.reservation.target, c.operation, now, c.deadlineUs,
@@ -1316,17 +1402,16 @@ Status recheckAdmission(const MoveContext& c, const AxisConfig& axis,
         return moveError(MoveError::REFERENCE,
                          "the move's witness is no longer idle and stationary");
     const MoveSample& admission = c.relation.originalOperationId ? c.latest : c.admission;
-    if (admission.earliestUs > now || now - admission.earliestUs > c.options.maximumAgeUs)
-        return moveError(MoveError::STATE, "the admission state read is older than its age cap");
+    if (admission.earliestUs > now || ageGuardExceeded(admission.earliestUs, now, c.options.maximumAgeUs))
+        return moveError(MoveError::STATE, "move maximumAgeUs exceeded by the admission report");
     if (!c.relation.originalOperationId &&
         (c.inputAdmission.earliestUs > now ||
-         now - c.inputAdmission.earliestUs > c.options.maximumAgeUs))
-        return moveError(MoveError::STATE, "motion limit evidence expired before move handoff");
+         ageGuardExceeded(c.inputAdmission.earliestUs, now, c.options.maximumAgeUs)))
+        return moveError(MoveError::STATE, "move maximumAgeUs exceeded by motion limit evidence");
     if (c.relation.originalOperationId) {
         if (admission.logicalInputs & c.inputAdmission.guardedInputs)
             return moveError(MoveError::STATE, "assigned protective input is active before retrigger");
-        if (!exchangeFits(c.deadlineUs, now, c.options.service.queueTimeoutUs,
-                          c.options.service.responseTimeoutUs))
+        if (!c.options.noDeadline && !exchangeFits(c.deadlineUs, now, c.options.service.responseTimeoutUs))
             return moveError(MoveError::TIME,
                              "replacement write no longer fits before original deadline");
         return replacementDirection(c, axis, now);
@@ -1343,7 +1428,7 @@ Status validateMoveAdmission(const MoveContext& c, const AxisConfig& axis,
     const Status s = shape(c, now);
     if (!s)
         return s;
-    if (now >= c.deadlineUs)
+    if (!c.options.noDeadline && now >= c.deadlineUs)
         return moveError(MoveError::TIME, "move admission reached its processing deadline");
     if (c.state != ActionState::ACTIVE ||
         (c.phase != MovePhase::PARAMETERS && c.phase != MovePhase::TRIGGER &&
@@ -1378,7 +1463,7 @@ Status noteMoveTransmission(MoveContext& c, const AxisReservation& live, const R
     if (!s)
         return s;
     if (c.state != ActionState::ACTIVE || !downloading(c) || c.transmissionNoted ||
-        now >= c.deadlineUs || now < c.eligibleUs || c.withdrawal != MoveInterruption::NONE)
+        (!c.options.noDeadline && now >= c.deadlineUs) || now < c.eligibleUs || c.withdrawal != MoveInterruption::NONE)
         return moveError(MoveError::STATE, "no new live move download");
     if (c.phase != MovePhase::REARM) {
         // The actual admission of a parameter or trigger write. The rearm follows an observed
@@ -1420,7 +1505,7 @@ Status noteMoveWithdrawal(MoveContext& c, const AxisReservation& live, const Rea
         reason == MoveInterruption::NONE || reason >= MoveInterruption::DEADLINE)
         return moveError(MoveError::STATE, "invalid move withdrawal");
     // servicedUs stays: the terminal in flight may have completed before this call.
-    c.withdrawal = now >= c.deadlineUs ? MoveInterruption::DEADLINE : reason;
+    c.withdrawal = (!c.options.noDeadline && now >= c.deadlineUs) ? MoveInterruption::DEADLINE : reason;
     return Ok();
 }
 
@@ -1448,7 +1533,7 @@ Status advanceMove(MoveContext& c, ReadContext& observation, const AxisReservati
         return s;
     if (!work.ready || !CANOPEN::sameSdoWork(input.transfer, work.transfer) ||
         input.nodeGeneration != c.reservation.target.nodeGeneration ||
-        input.admittedUs < c.stepStartedUs || input.admittedUs >= c.deadlineUs ||
+        input.admittedUs < c.stepStartedUs || (!c.options.noDeadline && input.admittedUs >= c.deadlineUs) ||
         input.completedUs < input.admittedUs || input.completedUs > now ||
         input.completedUs < c.servicedUs)
         return moveError(MoveError::CORRELATION, "move terminal does not match current service");
@@ -1483,7 +1568,7 @@ Status advanceMove(MoveContext& c, ReadContext& observation, const AxisReservati
         if (!CANOPEN::checkDownloadTerminal(input, c.transmissionNoted))
             return moveError(MoveError::CORRELATION, "inconsistent move download terminal");
         const bool success = input.outcome == CANOPEN::SdoOutcome::SUCCESS;
-        const bool expired = now >= c.deadlineUs || input.completedUs >= c.deadlineUs;
+        const bool expired = !c.options.noDeadline && (now >= c.deadlineUs || input.completedUs >= c.deadlineUs);
         const ActionExecution execution =
             success ? ActionExecution::ACKNOWLEDGED
             : input.outcome == CANOPEN::SdoOutcome::SERVER_ABORT ? ActionExecution::REJECTED
@@ -1564,8 +1649,8 @@ Status advanceMove(MoveContext& c, ReadContext& observation, const AxisReservati
     if (!s)
         return s;
     if (c.state != ActionState::ACTIVE || reason == MoveInterruption::NONE ||
-        reason > MoveInterruption::DEADLINE ||
-        (reason == MoveInterruption::DEADLINE && now < c.deadlineUs))
+        reason > MoveInterruption::IDS_EXHAUSTED ||
+        (reason == MoveInterruption::DEADLINE && (c.options.noDeadline || now < c.deadlineUs)))
         return moveError(MoveError::STATE, "invalid local move termination");
     const bool matches = observationMatches(c, observation);
     if (c.phase == MovePhase::OBSERVING && !matches && reason != MoveInterruption::INVALIDATED)
@@ -1581,7 +1666,7 @@ Status advanceMove(MoveContext& c, ReadContext& observation, const AxisReservati
             return s;
         c.readUncertain |= observation.uncertain;
     }
-    if (now >= c.deadlineUs)
+    if (!c.options.noDeadline && now >= c.deadlineUs)
         reason = MoveInterruption::DEADLINE;
     c.interruption = reason;
     fail(c, outcomeOf(reason), now, "move ended locally; nothing is replayed, rearmed or stopped");

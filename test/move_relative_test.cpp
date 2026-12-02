@@ -174,9 +174,6 @@ void gates() {
     w = witness(r, 0, M::RelativeBasis::COMMANDED);
     refused(r, r.relative(w, relEvidence(), relRequest(100)), M::Err::INVALID_CONFIG, M::MoveError::REFERENCE);
     w = witness(r, 0);
-    w.maximumAgeUs = 0; // No expiry is not freshness.
-    refused(r, r.relative(w, relEvidence(), relRequest(100)), M::Err::INVALID_CONFIG, M::MoveError::REFERENCE);
-    w = witness(r, 0);
     w.nativeKnown = false; // Unknown reference.
     s = r.relative(w, relEvidence(), relRequest(100));
     CHECK(s.detail == AXIS + int32_t(M::AxisError::MISSING_REFERENCE));
@@ -205,7 +202,9 @@ void gates() {
     refused(r, r.relative(early, relEvidence(), relRequest(100)), M::Err::INVALID_CONFIG, M::MoveError::REFERENCE);
     // Everything refused, then the same rig still moves: nothing above changed anything.
     r.readState(r.state);
-    CHECK(r.relative(witness(r, 0), relEvidence(), relRequest(100)).isOk());
+    w = witness(r, 0);
+    w.maximumAgeUs = 0; // Disabling age preserves the post-000F requirement.
+    CHECK(r.relative(w, relEvidence(), relRequest(100)).isOk());
     r.finishMove();
     CHECK(moveOf(r).state == M::ActionState::SUCCEEDED && r.drive.edges == 1);
 }
@@ -560,7 +559,9 @@ void matrixCase(Point p, bool handedOff, Cut cut) {
         r.serviceSession = true;
         break;
     case Cut::STOP:
-        path = r.a.requestStop(L::StopKind::HALT, r.a.moveObservation(), policy, r.now);
+        const L::StopKind selected = r.a.latestControl() || (p == Point::REARM && !handedOff) ?
+                                         L::StopKind::HALT : L::StopKind::QUICK_STOP;
+        path = r.a.requestStop(selected, r.a.moveObservation(), policy, r.now);
         CHECK(path != E::StopPath::NONE);
         break;
     }
@@ -629,14 +630,18 @@ void matrixCase(Point p, bool handedOff, Cut cut) {
         const L::ActionContext& halt = r.a.stopAction(L::StopKind::HALT);
         if (wordsFrom(r, at, 0x010f)) {
             CHECK(halt.operation > moveOperation && halt.deadlineUs == policy.deadlineUs);
-            CHECK(halt.predecessorWord == 0x005f && !halt.predecessorDocumented);
-            // Only there is a complete cycle after the held trigger. At the rearm, the stop cancelled
-            // its 000F unsent, so the 005F is still the latest word and the completing cycle follows it.
-            CHECK(p == Point::COMPLETION || (p == Point::REARM && !handedOff));
+            const uint16_t predecessor = c.rearm == M::ActionExecution::ACKNOWLEDGED ? 0x000f :
+                                         c.execution == M::ActionExecution::ACKNOWLEDGED ? 0x005f : 0x000f;
+            CHECK(halt.predecessorWord == predecessor && halt.predecessorDocumented == (predecessor == 0x000f));
         } else {
-            CHECK(r.a.bestEffort().operation > moveOperation);
-            CHECK(r.a.bestEffort().deadlineUs == policy.deadlineUs ||
-                  r.a.bestEffort().deadlineUs == policy.bestEffortDeadlineUs);
+            const L::ActionContext& quick = r.a.stopAction(L::StopKind::QUICK_STOP);
+            if (quick.operation)
+                CHECK(quick.operation > moveOperation && quick.deadlineUs == policy.deadlineUs);
+            else {
+                CHECK(r.a.bestEffort().operation > moveOperation);
+                CHECK(r.a.bestEffort().deadlineUs == policy.deadlineUs ||
+                      r.a.bestEffort().deadlineUs == policy.bestEffortDeadlineUs);
+            }
         }
         // A stop waits for the poll in flight: no stop frame leaves in the turn that poll did, and the
         // poll settled into the move as evidence.
@@ -1100,13 +1105,17 @@ void explicitRecovery() {
     const Saved<L::MoveContext> ended(c);
     static L::ReadContext none;
     const unsigned at = r.wire.sentCount;
-    CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, none, stopPolicy(r), r.now) == E::StopPath::HELD);
+    M::Status why;
+    CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, none, stopPolicy(r), r.now, &why) == E::StopPath::NONE);
+    CHECK(why.msg && std::strstr(why.msg, "INHIBITED"));
     r.steps(3);
-    CHECK(r.wire.sentCount == at && r.a.stopPath() == E::StopPath::HELD);
+    CHECK(r.wire.sentCount == at && !r.a.stopActive());
     O::RecoveryId recovery;
     CHECK(r.owner.recover(r.now, r.now + 4 * TICK, recovery));
     r.step();
     CHECK(r.owner.recoveryResult(recovery) && r.owner.recoveryResult(recovery)->outcome == O::RecoveryOutcome::RETIRED);
+    CHECK(r.wire.sentCount == at); // Recovery sends no held stop or motion.
+    CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, none, stopPolicy(r), r.now) == E::StopPath::BEST_EFFORT);
     finishAll(r);
     CHECK(r.a.bestEffort().outcome == M::ActionOutcome::STOP_SENT_UNCONFIRMED);
     CHECK(r.wire.sentCount == at + 1 && wordAt(r, at, 0x000b));
@@ -1455,7 +1464,8 @@ void ownerClockAhead() {
             // The refused request sent nothing. One at a valid time goes out once, as 000B: the
             // acknowledged parameters left no latest word.
             const unsigned at = r.wire.sentCount;
-            const E::StopPath path = r.a.requestStop(L::StopKind::HALT, none, stopPolicy(r), r.now);
+            CHECK(r.a.requestStop(L::StopKind::HALT, none, stopPolicy(r), r.now) == E::StopPath::NONE);
+            const E::StopPath path = r.a.requestStop(L::StopKind::QUICK_STOP, none, stopPolicy(r), r.now);
             CHECK(path == E::StopPath::BEST_EFFORT || path == E::StopPath::HELD);
             finishAll(r);
             CHECK(wordsFrom(r, at, 0x000b) == 1 && r.wire.sentCount == at + 1);
@@ -1941,7 +1951,8 @@ void faultFence() {
         expectFenced(r);
         // A stop is still admitted: reopening left no latest word, so it is the 000B branch.
         const unsigned lastStop = r.wire.sentCount;
-        const E::StopPath path = r.a.requestStop(L::StopKind::HALT, r.state, stopPolicy(r), r.now);
+        CHECK(r.a.requestStop(L::StopKind::HALT, r.state, stopPolicy(r), r.now) == E::StopPath::NONE);
+        const E::StopPath path = r.a.requestStop(L::StopKind::QUICK_STOP, r.state, stopPolicy(r), r.now);
         CHECK(path == E::StopPath::BEST_EFFORT || path == E::StopPath::HELD);
         finishAll(r);
         CHECK(wordsFrom(r, lastStop, 0x000b) == 1 && r.wire.sentCount == lastStop + 1);
@@ -1956,8 +1967,8 @@ void faultFence() {
 // 28. A 005F whose reply is lost: the drive either never acted on it (silent) or acted and only its
 // reply was lost (acted). The move ends UNKNOWN and fences new moves, whatever is supplied. A stop is
 // still admissible from the retained admission read or the move's last complete cycle, but with no
-// latest word only the best-effort 000B exists, whatever kind was asked for; with a zero best-effort
-// deadline it is refused with nothing sent. Nothing is replayed: one 005F, no 000F, no 010F.
+// latest word only an explicit best-effort QUICK_STOP can send 000B; with a zero best-effort
+// deadline it is refused with nothing sent. HALT is never substituted. Nothing is replayed: one 005F, no 000F, no 010F.
 void lostTriggerCase(bool acted, L::StopKind kind, bool admissionRead) {
     static char name[96];
     std::snprintf(name, sizeof name, "lost 005F reply, %s, %s from %s", acted ? "acted" : "silent",
@@ -2009,6 +2020,13 @@ void lostTriggerCase(bool acted, L::StopKind kind, bool admissionRead) {
     CHECK(r.a.requestStop(kind, source, strict, r.now) == E::StopPath::NONE);
     quiet(r, 4);
     const E::StopPath path = r.a.requestStop(kind, source, stopPolicy(r), r.now);
+    if (kind == L::StopKind::HALT) {
+        CHECK(path == E::StopPath::NONE);
+        quiet(r);
+        CHECK(r.wire.sentCount == before && r.a.moveFenced());
+        ended.unchanged(c);
+        return;
+    }
     CHECK(path == E::StopPath::BEST_EFFORT || path == E::StopPath::HELD);
     finishAll(r);
     const L::BestEffortStop& stop = r.a.bestEffort();
@@ -2050,8 +2068,11 @@ void quickStopAfterFinishedHalt() {
     finishAll(r);
     CHECK(r.a.stopAction(L::StopKind::HALT).state == M::ActionState::SUCCEEDED && !r.a.moveFenced());
     const unsigned at = r.wire.sentCount;
-    const L::ReadContext none; // No report of the caller's own.
-    CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, none, stopPolicy(r), r.now) == E::StopPath::CONFIRMED);
+    const L::ReadContext none;
+    r.turn(r.now + 5000000);
+    E::StopPolicy delayed = stopPolicy(r);
+    delayed.options.maximumAgeUs = 0;
+    CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, none, delayed, r.now) == E::StopPath::CONFIRMED);
     finishAll(r);
     const L::ActionContext& q = r.a.stopAction(L::StopKind::QUICK_STOP);
     CHECK(q.predecessorWord == 0x010f && q.execution != M::ActionExecution::NOT_TRANSMITTED);
@@ -2087,8 +2108,8 @@ void acknowledgeStandstillLiftsFence() {
     r.readState(still, mask);
     const unsigned afterStill = r.wire.sentCount;
     CHECK(!r.a.acknowledgeStandstill(still, 1, r.now + 1000) && r.a.moveFenced()); // Older than accepted.
-    CHECK(!r.a.acknowledgeStandstill(still, 0, r.now));
-    CHECK(r.a.acknowledgeStandstill(still, age, r.now) && !r.a.moveFenced());
+    CHECK(!r.a.acknowledgeStandstill(before, 0, r.now) && r.a.moveFenced());
+    CHECK(r.a.acknowledgeStandstill(still, 0, r.now) && !r.a.moveFenced());
     CHECK(sent < afterRead && r.wire.sentCount == afterStill); // Reads only; the acknowledgement sends nothing.
 }
 
@@ -2318,7 +2339,6 @@ void counterZeroAfterMove() {
         t.direction = C::SdoDirection::DOWNLOAD;
         t.data[0] = 0x0f;
         t.deadlineUs = deadline;
-        t.queueTimeoutUs = QUEUE;
         t.responseTimeoutUs = RESPONSE;
         CHECK(r.a.admitPrepared(t, r.now) == O::BusAdmission::ACCEPTED);
         r.steps(2);

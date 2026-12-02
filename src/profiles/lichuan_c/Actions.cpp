@@ -172,6 +172,11 @@ bool readsFeedback(const ActionContext& c) {
            releasing(c) ||
            c.standstillObserving || (c.actionKind == ActionKind::STOP && c.stopModeRaw == 6);
 }
+uint8_t observationFields(const ActionContext& c) {
+    if (c.actionKind == ActionKind::STOP && c.stopModeRaw == 6)
+        return DECISION_STOP | DECISION_VELOCITY;
+    return readsFeedback(c) ? DECISION_MOTION : DECISION_STOP;
+}
 uint8_t observationMask(const ActionContext& c) {
     if (c.finalErrorRead)
         return uint8_t(1u << static_cast<unsigned>(StateBlock::ERRORS));
@@ -194,8 +199,8 @@ Status shape(const ActionContext& c, uint64_t now) {
         (c.withdrawal != ActionOutcome::NONE && c.withdrawal != ActionOutcome::CANCELLED &&
          c.withdrawal != ActionOutcome::DEADLINE && c.withdrawal != ActionOutcome::INVALIDATED &&
          c.withdrawal != ActionOutcome::DRIVE_FAULT) ||
-        !c.options.service.queueTimeoutUs || !c.options.service.responseTimeoutUs ||
-        !c.options.observationIntervalUs || !c.options.maximumAgeUs ||
+        !validResponseTimeout(c.options.service.responseTimeoutUs) ||
+        !c.options.observationIntervalUs ||
         c.deadlineUs <= c.startedUs || c.servicedUs < c.startedUs || now < c.servicedUs ||
         c.commandCursor >= commandCount(c) ||
         (c.commandEvidenceMask & ~uint8_t((1u << commandCount(c)) - 1u)) ||
@@ -248,7 +253,6 @@ Status shape(const ActionContext& c, uint64_t now) {
          c.read.kind != ReadKind::STATE || c.read.source != ReadSource::SDO ||
          c.read.count != (c.finalErrorRead ? 2 : readsFeedback(c) ? 7 : 5) ||
          c.read.blockMask != observationMask(c) || c.read.deadlineUs != c.deadlineUs ||
-         c.read.options.queueTimeoutUs != c.options.service.queueTimeoutUs ||
          c.read.options.responseTimeoutUs != c.options.service.responseTimeoutUs))
         return error(ActionError::STATE, "observation plan differs from admitted action");
     return Ok();
@@ -276,12 +280,12 @@ bool after(const StateObservation& o, uint64_t at) {
 // Each term is at most 2^33 and the field count is single digit, so this cannot wrap.
 // Actual cycle time is unknown here, so service gaps can still expire a cycle.
 bool ageCoversCycle(const ActionOptions& o, unsigned fields) {
-    return o.maximumAgeUs >=
-           fields * (uint64_t(o.service.queueTimeoutUs) + o.service.responseTimeoutUs);
+    return !o.maximumAgeUs || o.maximumAgeUs >=
+           fields * serviceBudgetUs(o.service.responseTimeoutUs);
 }
 bool fresh(const StateObservation& o, uint64_t now, uint64_t age) {
     for (unsigned i = 0; i < o.fieldCount; ++i)
-        if (o.fields[i].earliestUs > now || now - o.fields[i].earliestUs > age)
+        if (o.fields[i].earliestUs > now || (age && now - o.fields[i].earliestUs > age))
             return false;
     return o.fieldCount != 0;
 }
@@ -306,7 +310,7 @@ CANOPEN::SdoTransfer targetUpload(const ActionContext& c) {
     t.size = 4;
     t.readEffect = CANOPEN::SdoReadEffect::ACCEPTED_UNQUALIFIED;
     t.deadlineUs = c.deadlineUs;
-    t.queueTimeoutUs = c.options.service.queueTimeoutUs;
+
     t.responseTimeoutUs = c.options.service.responseTimeoutUs;
     return t;
 }
@@ -343,7 +347,7 @@ CANOPEN::SdoTransfer command(const ActionContext& c) {
         t.data[0] = c.actionKind == ActionKind::CLEAR_ALARM ? uint8_t(c.commandCursor == 0)
                                                             : uint8_t(c.commandCursor == 1);
     t.deadlineUs = c.deadlineUs;
-    t.queueTimeoutUs = c.options.service.queueTimeoutUs;
+
     t.responseTimeoutUs = c.options.service.responseTimeoutUs;
     return t;
 }
@@ -510,7 +514,7 @@ void acceptEnableStep(ActionContext& c, uint64_t now) {
     c.transmissionNoted = false;
     c.eligibleUs = c.stepStartedUs = eligible;
 }
-void finishCycle(ActionContext& c, uint64_t now, bool anotherStepAvailable) {
+void finishCycle(ActionContext& c, const ReadContext& read, uint64_t now, bool anotherStepAvailable) {
     const ReadTarget target = expectedTarget(c);
     const uint64_t lastCommandUs = c.commandHistory[c.commandCursor].completedUs;
     const uint64_t age = c.options.maximumAgeUs;
@@ -526,7 +530,7 @@ void finishCycle(ActionContext& c, uint64_t now, bool anotherStepAvailable) {
         c.status = Ok();
         return;
     }
-    const bool feedback = (c.read.blockMask & (1u << static_cast<unsigned>(StateBlock::FEEDBACK))) != 0;
+    const bool feedback = readsFeedback(c);
     // A quick stop's standstill compares this cycle's FEEDBACK with the one before it.
     const bool previousFeedback = c.standstillObserving && c.extraObservation.fieldCount != 0;
     const int32_t previousPosition = c.extraObservation.actualPosition;
@@ -538,17 +542,18 @@ void finishCycle(ActionContext& c, uint64_t now, bool anotherStepAvailable) {
     const bool previousAfterCommand =
         c.extraObservation.fieldCount != 0 && c.statusObservation.window.earliestUs >= lastCommandUs;
     const uint16_t previousStatus = c.statusObservation.statusword;
-    if (!cycleBlock(c, StateBlock::STATUS, target, now, lastCommandUs) ||
-        !cycleBlock(c, StateBlock::MONITORS, target, now, lastCommandUs) ||
-        (feedback && !cycleBlock(c, StateBlock::FEEDBACK, target, now, lastCommandUs))) {
-        fail(c, ActionOutcome::OBSERVATION_SCOPE, now, "action observation freshness unavailable");
+    const uint8_t fields = observationFields(c);
+    const Status checked = checkDecisionCycle(read, target, now, age, lastCommandUs, fields);
+    if (!checked) {
+        fail(c, ActionOutcome::OBSERVATION_SCOPE, now, checked.msg);
         return;
     }
-    // All required blocks are good, so no earlier observation is torn from here on.
-    getStateBlock(c.read, StateBlock::STATUS, target, now, age, c.statusObservation);
-    getStateBlock(c.read, StateBlock::MONITORS, target, now, age, c.monitorObservation);
+    if (c.actionKind == ActionKind::STOP && read.source == ReadSource::SDO)
+        advanceDecisionCaptures(read, fields, lastCommandUs, c.decisionCapturesUs);
+    getDecisionBlock(read, StateBlock::STATUS, target, now, age, c.statusObservation, fields);
+    getDecisionBlock(read, StateBlock::MONITORS, target, now, age, c.monitorObservation, fields);
     if (feedback)
-        getStateBlock(c.read, StateBlock::FEEDBACK, target, now, age, c.extraObservation);
+        getDecisionBlock(read, StateBlock::FEEDBACK, target, now, age, c.extraObservation, fields);
     c.observationKnown = true;
     ++c.observations; // Distinct external identities per cycle bound this below UINT32_MAX.
     const uint16_t monitor = c.monitorObservation.monitor;
@@ -731,7 +736,7 @@ Status validateExplicit(const AxisReservation& r, const ReadContext& state, Acti
                      uint32_t operation, uint64_t now, uint64_t deadline,
                      const ActionOptions& options) {
     if (!validReservation(r) || !operation || deadline <= now || r.acquiredUs > now ||
-        !options.service.queueTimeoutUs || !options.service.responseTimeoutUs ||
+        options.service.noDeadline || !validResponseTimeout(options.service.responseTimeoutUs) ||
         options.service.identityWidths != IdentityWidths::DECLARED_U16 ||
         options.service.countWidths != CountWidths::DECLARED_U8 ||
         !options.observationIntervalUs || !options.maximumAgeUs ||
@@ -853,10 +858,10 @@ void publishExplicit(ActionContext& c, const AxisReservation& r, const ReadConte
 } // namespace
 
 bool stopOptionsValid(const ActionOptions& options) noexcept {
-    return options.service.queueTimeoutUs && options.service.responseTimeoutUs &&
+    return !options.service.noDeadline && validResponseTimeout(options.service.responseTimeoutUs) &&
            options.service.identityWidths == IdentityWidths::DECLARED_U16 &&
            options.service.countWidths == CountWidths::DECLARED_U8 &&
-           options.observationIntervalUs && options.maximumAgeUs && ageCoversCycle(options, 5);
+           options.observationIntervalUs && ageCoversCycle(options, 5);
 }
 
 // DEC-8: only 000F has documented arrows, and only in the cited manuals. The others rest
@@ -888,23 +893,25 @@ Status validateStop(const ActionContext& output, const AxisReservation& r, const
         !stopOptionsValid(options) || r.acquiredUs > now)
         return error(ActionError::ARGUMENT,
                      "invalid stop reservation, selection or caller budgets");
-    ReadWindow status, monitors;
-    if (!controlEvidence(control, r, kind, now) ||
-        state.source != ReadSource::SDO || state.state != ReadState::SUCCEEDED || state.uncertain ||
-        !validateStateBlock(state, StateBlock::STATUS, r.target, now, options.maximumAgeUs, status) ||
-        !validateStateBlock(state, StateBlock::MONITORS, r.target, now, options.maximumAgeUs, monitors) ||
-        (raw(state, StateBlock::STATUS, 0) & 7u) != 7 ||
-        (raw(state, StateBlock::MONITORS, 0) & (MONITOR_ALARM | MONITOR_RELEASED)) ||
-        status.earliestUs < control.completedUs || monitors.earliestUs < control.completedUs)
-        return error(ActionError::STATE,
-                     "allowed acknowledged predecessor and fresh drive state required");
+    if (!acknowledgedControlWrite(control, r, now))
+        return error(ActionError::STATE, "stop needs the latest acknowledged controlword");
+    if (!stopPredecessorAllowed(controlWord(control.transfer), kind))
+        return error(ActionError::STATE, kind == StopKind::HALT ? "unsuitable HALT predecessor" :
+                                                             "unsuitable QUICK_STOP predecessor");
+    const Status report = checkDecisionCycle(state, r.target, now, options.maximumAgeUs,
+                                             control.completedUs, DECISION_STOP);
+    if (!report)
+        return error(ActionError::STATE, report.msg);
+    if ((raw(state, StateBlock::STATUS, 0) & 7u) != 7 ||
+        (raw(state, StateBlock::MONITORS, 0) & (MONITOR_ALARM | MONITOR_RELEASED)))
+        return error(ActionError::STATE, "stop requires enabled state without alarm or release");
     const uint8_t mode = uint8_t(raw(state, StateBlock::STATUS, 1));
     const bool velocity = mode == 3 && controlWord(control.transfer) == 0x000f &&
                           (raw(state, StateBlock::MONITORS, 0) & MONITOR_RUNNING);
     // EN86/ZH86 p15 document the homing bit4 falling edge. 001F -> 000F is a
     // derived whole-word transition, not the position section's normal-stop arrow.
     const bool home = mode == 6 && kind == StopKind::HALT &&
-                      controlWord(control.transfer) == 0x001f && ageCoversCycle(options, 7);
+                      controlWord(control.transfer) == 0x001f;
     if (mode != 1 && !velocity && !home)
         return error(ActionError::STATE,
                      "no reviewed stop transition for this mode and predecessor");
@@ -919,8 +926,8 @@ Status prepareStop(ActionContext& output, const AxisReservation& r, const ReadCo
         return s;
     publishStop(output, r, control, kind, uint8_t(raw(state, StateBlock::STATUS, 1)),
                 operation, now, deadline, options);
-    getStateBlock(state, StateBlock::STATUS, r.target, now, options.maximumAgeUs, output.statusObservation);
-    getStateBlock(state, StateBlock::MONITORS, r.target, now, options.maximumAgeUs, output.monitorObservation);
+    getDecisionBlock(state, StateBlock::STATUS, r.target, now, options.maximumAgeUs, output.statusObservation, DECISION_STOP);
+    getDecisionBlock(state, StateBlock::MONITORS, r.target, now, options.maximumAgeUs, output.monitorObservation, DECISION_STOP);
     return Ok();
 }
 
@@ -946,6 +953,35 @@ Status validateEscalation(const ActionContext& output, const ActionContext& runn
         (running.stopModeRaw == 3 && !(monitors.monitor & MONITOR_RUNNING)) ||
         (status.statusword & 7u) != 7 || (monitors.monitor & (MONITOR_ALARM | MONITOR_RELEASED)))
         return error(ActionError::STATE, "acknowledged HALT and a fresh later cycle required");
+    return Ok();
+}
+
+Status advanceAction(ActionContext& c, const ReadContext& read, const AxisReservation& live,
+                     const ReadTarget& target, uint64_t now) noexcept {
+    const Status status = current(c, live, target, now);
+    if (!status)
+        return status;
+    if (overlaps(&c, sizeof c, &read, sizeof read) || overlaps(&c, sizeof c, &live, sizeof live) ||
+        overlaps(&c, sizeof c, &target, sizeof target))
+        return error(ActionError::OVERLAP, "stop observation overlaps operation");
+    if (c.actionKind != ActionKind::STOP || c.state != ActionState::ACTIVE ||
+        (c.phase != ActionPhase::WAITING && c.phase != ActionPhase::OBSERVING) ||
+        c.read.cursor || c.withdrawal != ActionOutcome::NONE || now < c.eligibleUs || now >= c.deadlineUs ||
+        read.source != ReadSource::TPDO_DECISION || read.operation != c.operation)
+        return error(ActionError::STATE, "no eligible stop TPDO observation");
+    const uint8_t fields = observationFields(c);
+    const uint64_t after = c.commandHistory[c.commandCursor].completedUs;
+    const Status checked = checkDecisionCycle(read, target, now, c.options.maximumAgeUs, after, fields);
+    if (!checked)
+        return checked;
+    if (!advanceDecisionCaptures(read, fields, after, c.decisionCapturesUs))
+        return error(ActionError::CORRELATION, "stop TPDO components must all advance");
+    const bool anotherStep = c.step < UINT32_MAX;
+    if (anotherStep)
+        ++c.step;
+    c.phase = ActionPhase::OBSERVING;
+    c.servicedUs = c.stepStartedUs = now;
+    finishCycle(c, read, now, anotherStep);
     return Ok();
 }
 
@@ -1049,7 +1085,7 @@ Status validateEnable(const ActionContext& output, const AxisReservation& r, con
     const uint64_t span = deadline - now;
     const uint64_t services =
         ENABLE_SERVICE_STEPS *
-        (uint64_t(options.service.queueTimeoutUs) + options.service.responseTimeoutUs);
+        serviceBudgetUs(options.service.responseTimeoutUs);
     if (interval < ENABLE_WORD_INTERVAL_US || interval > span / 3 || span - 3 * interval <= services)
         return error(ActionError::ARGUMENT,
                      "enable deadline does not cover three intervals and every scheduled service");
@@ -1538,8 +1574,7 @@ static Status yieldAction(const ActionContext& c, const AxisReservation& live,
     // already handed out, so neither is affected.
     const bool late = !includeWithdrawn && c.phase != ActionPhase::COMMAND &&
                       c.phase != ActionPhase::TARGETS &&
-                      !exchangeFits(c.deadlineUs, now, c.options.service.queueTimeoutUs,
-                                    c.options.service.responseTimeoutUs);
+                      !exchangeFits(c.deadlineUs, now, c.options.service.responseTimeoutUs);
     if (c.state != ActionState::ACTIVE || now < c.eligibleUs || late ||
         (c.withdrawal != ActionOutcome::NONE && !includeWithdrawn)) {
         output = next;
@@ -1792,7 +1827,7 @@ Status advanceAction(ActionContext& c, const AxisReservation& live, const ReadTa
             // The last representable identity may still close an observed stop;
             // only work requiring another distinct identity is exhausted.
             if (c.read.state == ReadState::SUCCEEDED)
-                finishCycle(c, now, false);
+                finishCycle(c, c.read, now, false);
             else
                 fail(c, ActionOutcome::ITERATION_EXHAUSTED, now,
                      "action service identity exhausted");
@@ -1801,7 +1836,7 @@ Status advanceAction(ActionContext& c, const AxisReservation& live, const ReadTa
             c.stepStartedUs = now;
             c.phase = ActionPhase::OBSERVING;
             if (c.read.state == ReadState::SUCCEEDED)
-                finishCycle(c, now, true);
+                finishCycle(c, c.read, now, true);
         }
     }
     if (withdrawn)
@@ -1848,7 +1883,7 @@ Status prepareBestEffortStop(BestEffortStop& output, const ReadTarget& target, u
     if (overlaps(&output, sizeof output, &target, sizeof target) ||
         overlaps(&output, sizeof output, &service, sizeof service))
         return error(ActionError::OVERLAP, "best-effort stop preparation overlaps input");
-    if (!operation || deadline <= now || !service.queueTimeoutUs || !service.responseTimeoutUs ||
+    if (!operation || deadline <= now || !validResponseTimeout(service.responseTimeoutUs) ||
         !target.nodeGeneration || !CANOPEN::validateSdoChannel(target.channel))
         return error(ActionError::ARGUMENT, "invalid best-effort stop target or budgets");
     BestEffortStop c;
@@ -1873,7 +1908,7 @@ static CANOPEN::SdoTransfer bestEffortWork(const BestEffortStop& c) noexcept {
     t.size = 2;
     t.data[0] = 0x0b;
     t.deadlineUs = c.deadlineUs;
-    t.queueTimeoutUs = c.service.queueTimeoutUs;
+
     t.responseTimeoutUs = c.service.responseTimeoutUs;
     return t;
 }

@@ -8,6 +8,7 @@
  * SPDX-License-Identifier: MIT
  */
 #pragma once
+#include <MotorControlCAN/Timing.h>
 #include <MotorControlCAN/ActionOperation.h>
 #include <MotorControlCAN/ReadOperation.h>
 #include <MotorControlCAN/canopen/PdoState.h>
@@ -59,7 +60,8 @@ enum class StateBlock : uint8_t {
 /** Evidence source, below common motion. */
 enum class ReadSource : uint8_t {
     SDO, ///< Qualified service terminal from the sole owner.
-    TPDO ///< Qualified actual-map observation from that same owner.
+    TPDO, ///< Single actual-map observation, rechecked by the ordinary block getter.
+    TPDO_DECISION ///< A decision-specific projection of qualified captures on one or more routes.
 };
 /** Copied current target; defaults are invalid, no device identity is inferred. */
 struct ReadTarget {
@@ -89,13 +91,13 @@ enum class CountWidths : uint8_t {
     DECLARED_U8, ///< EDS U8. A two-byte reply fails as a wrong width.
     MEASURED_U16 ///< Two bytes, as both specimens replied. A one-byte reply fails.
 };
-/** Explicit staging/response budgets, clamped by the immutable operation deadline. */
+/** One host SDO timeout for queue/handoff and then reply, clamped by an earlier operation cutoff. */
 struct ReadOptions {
-    uint32_t queueTimeoutUs = 0;    ///< Nonzero caller policy, not a vendor delay.
-    uint32_t responseTimeoutUs = 0; ///< Nonzero caller policy, not producer heartbeat timing.
+    uint32_t responseTimeoutUs = DEFAULT_RESPONSE_TIMEOUT_US; ///< Nonzero caller policy, not producer heartbeat timing.
     IdentityWidths identityWidths = IdentityWidths::DECLARED_U16; ///< Identity reads only.
     /** DRIVER_SOFT_LIMITS, IO_OUTPUT_COMMAND and HOMING reads only. */
     CountWidths countWidths = CountWidths::DECLARED_U8;
+    bool noDeadline = false; ///< State observations of an unbounded move or home use finite service attempts.
     uint8_t pdoNumber = 0; ///< 1..4 for a PDO record read, zero for every other kind; no default map.
 };
 /** Conservative acquisition interval, never an atomic device snapshot. */
@@ -110,11 +112,13 @@ struct ReadProvenance {
     Generation nodeGeneration = 0; ///< Lifecycle epoch of service admission or PDO qualification.
     Generation mappingGeneration = 0;    ///< PDO epoch only; zero for an SDO value.
     ReadSource source = ReadSource::SDO; ///< Service interval versus source capture.
+    uint16_t cobId = 0;                  ///< Source TPDO wire identifier, zero for an SDO field.
     uint16_t index = 0;                  ///< Native object index.
     uint8_t subindex = 0;                ///< Exact subindex.
     uint64_t earliestUs = 0;   ///< Conservative earliest observation bound; not invented capture.
     uint64_t latestUs = 0;     ///< Latest completion/capture bound.
     uint64_t deliveredUs = 0;  ///< Supplied local consumption time, does not renew age.
+    bool acceptedCorrelation = false; ///< SDO correlation rests on an explicitly accepted route-reopening risk.
     bool captureKnown = false; ///< Only true for qualified PDO source capture.
     uint32_t evidenceId = 0;   ///< PDO producer/ingress record, zero for SDO; never a wire tag.
 };
@@ -367,7 +371,7 @@ struct ConfigObservation {
  * @param[in] operation Nonzero local identity, not a wire transaction identifier.
  * @param[in] nowUs Nonwrapping monotonic preparation microseconds, zero valid.
  * @param[in] deadlineUs Immutable cutoff, strictly after nowUs; `now >= deadlineUs` expires.
- * @param[in] options Nonzero caller queue/response budgets.
+ * @param[in] options Bounded per-node service response time in microseconds.
  * @return UNSUPPORTED/READ_EFFECT without work if the ledger stops listing 1000.
  */
 Status prepareProbe(ReadContext& output, const ReadTarget& target, uint32_t operation,
@@ -376,7 +380,7 @@ Status prepareProbe(ReadContext& output, const ReadTarget& target, uint32_t oper
  * @param[in] context Completed PROBE context; failures retain their own outcome/evidence there.
  * @param[in] current Exact current channel and node epoch.
  * @param[in] nowUs Supplied nondecreasing monotonic publication time, zero valid.
- * @param[in] maximumAgeUs Nonzero inclusive age cap from original service admission.
+ * @param[in] maximumAgeUs Optional inclusive age cap (zero disables expiry) from original service admission.
  * @param[out] output Owned observation, unchanged on failure or input overlap.
  * @return OK proves a matching responder only. Wrong kind, incomplete, stale, invalidated or failed
  * context refuses. No read, download, NMT, model selection or non-changing guarantee is produced.
@@ -389,7 +393,7 @@ Status checkProbe(const ReadContext& context, const ReadTarget& current, uint64_
  * @param[in] operation Nonzero caller identity.
  * @param[in] nowUs Supplied monotonic microseconds, zero valid.
  * @param[in] deadlineUs Immutable future cutoff for the whole operation; `now >= deadlineUs` expires.
- * @param[in] options Nonzero queue/response policy; no retries or bootstrap probe.
+ * @param[in] options Bounded service response time; no retries or bootstrap probe.
  * @return OK prepares finite reads only. Invalid input uses ReadError details;
  * no device access, enabling or configuration occurs.
  */
@@ -417,7 +421,7 @@ Status prepareState(ReadContext& output, const ReadTarget& target, uint32_t oper
  * @param[in] operation Nonzero caller identity.
  * @param[in] nowUs Supplied monotonic preparation microseconds.
  * @param[in] deadlineUs Immutable future cutoff; `now >= deadlineUs` expires.
- * @param[in] options Nonzero caller queue/response budgets.
+ * @param[in] options Bounded per-node service response time in microseconds.
  * @return OK prepares finite raw configuration reads. PDO communication/maps use
  * prepareCommunicationRead; native settings groups use their typed read APIs.
  */
@@ -488,7 +492,7 @@ Status advanceRead(ReadContext& context, ReadOutcome outcome, uint64_t nowUs) no
  * @param[in] context Successful IDENTITY context.
  * @param[in] current Full current channel/binding/node epochs.
  * @param[in] nowUs Supplied nonwrapping time at least all retained delivery times.
- * @param[in] maximumAgeUs Nonzero inclusive age cap measured from earliest observation bound.
+ * @param[in] maximumAgeUs Optional inclusive age cap (zero disables expiry) measured from earliest observation bound.
  * @param[out] output Owned typed result, unchanged on failure; no overlap with inputs.
  * @return OK proves raw field acquisition/currentness only; modelMatched remains false.
  */
@@ -499,7 +503,7 @@ Status getIdentity(const ReadContext& context, const ReadTarget& current, uint64
  * @param[in] block Required selected block 0..5.
  * @param[in] current Full current channel/binding/node epochs.
  * @param[in] nowUs Supplied time at least retained delivery times.
- * @param[in] maximumAgeUs Nonzero inclusive age of each field's earliest bound.
+ * @param[in] maximumAgeUs Optional inclusive age (zero disables expiry) of each field's earliest bound.
  * @param[out] output Atomically published typed raw block, no overlap with inputs.
  * @param[in] currentPdo Required live record for TPDO contexts; null for SDO.
  * It must still qualify this map/sample evidence; a copied old epoch is not current.
@@ -526,7 +530,7 @@ Status validateStateBlock(const ReadContext& context, StateBlock block, const Re
  * @param[in] context Successful CONFIG context; partial values remain historical only.
  * @param[in] current Full current channel/binding/node epochs.
  * @param[in] nowUs Supplied monotonic time, not before delivery.
- * @param[in] maximumAgeUs Nonzero inclusive age per field, never renewed by heartbeat.
+ * @param[in] maximumAgeUs Optional inclusive age per field (zero disables expiry), never renewed by heartbeat.
  * @param[out] output Owned raw configuration, unchanged on failure or overlap.
  * @return OK proves observations only, never configures routes/heartbeat/SYNC.
  */
@@ -551,5 +555,67 @@ Status getConfig(const ReadContext& context, const ReadTarget& current, uint64_t
  */
 Status classifyRead(const ReadContext& context, const RepeatPermission* permissions, size_t count,
                     RetryClass& output) noexcept;
+/** Bits selecting native quantities required by one motion decision. */
+enum DecisionField : uint8_t {
+    DECISION_MONITOR = 1, ///< 2100.
+    DECISION_INPUTS = 2, ///< 2101.
+    DECISION_STATUS = 4, ///< 6041.
+    DECISION_MODE = 8, ///< 6061.
+    DECISION_POSITION = 16, ///< 6064.
+    DECISION_VELOCITY = 32, ///< 606C.
+    DECISION_STOP = DECISION_MONITOR | DECISION_STATUS | DECISION_MODE, ///< Stop naming.
+    DECISION_MOTION = DECISION_STOP | DECISION_POSITION | DECISION_VELOCITY ///< Motion cycle without DI.
+};
+/** Project one decision from the sole owner's current qualified routes. Prefer a single
+ * complete frame, then latest eligible capture per required field. Sample times from
+ * distinct routes bound a window; they do not establish device simultaneity.
+ * @param[out] output Owned snapshot on success only. Never aliases inputs.
+ * @param target Current axis, binding, configuration and node generation.
+ * @param operation Nonzero host operation using the projection.
+ * @param fields Nonempty set of DecisionField bits.
+ * @param records Borrowed live route records for this axis; no implicit remapping.
+ * @param count Zero through four records (one per Lichuan TPDO set).
+ * @param afterUs Every capture must be strictly later than this acknowledgement or lifecycle boundary.
+ * @param previous Optional previous cycle. Every previously used component must have advanced.
+ * @param nowUs Current host processing time in the capture clock domain.
+ * @param maximumAgeUs Inclusive oldest-component guard, zero disables age checking.
+ * @return OK for a complete projection, otherwise the name of the missing or stale input. */
+Status assembleDecisionState(ReadContext& output, const ReadTarget& target, uint32_t operation,
+                             uint8_t fields, const CANOPEN::PdoRecord* const* records, uint8_t count,
+                             uint64_t afterUs, const ReadContext* previous, uint64_t nowUs,
+                             uint64_t maximumAgeUs) noexcept;
+/** Recheck the retained source epochs before a later decision or TX.
+ * @param report Owned projection previously acquired for this axis.
+ * @param target Current node/route identity. @param records Live PDO records. @param count At most four.
+ * @param nowUs Processing time at recheck. @return True while every original route remains qualified. */
+bool decisionRoutesCurrent(const ReadContext& report, const ReadTarget& target,
+                           const CANOPEN::PdoRecord* const* records, uint8_t count, uint64_t nowUs) noexcept;
+/** Record the last capture of each required field for a later observation.
+ * @param context One complete decision or SDO cycle. @param fields Required DecisionField mask.
+ * @param afterUs Acknowledgement/lifecycle lower bound. TPDO captures must be strictly later.
+ * @param[in,out] capturesUs Previous per-field bounds. All advance together on success.
+ * @return False without mutation for a missing field, duplicate or pre-command capture. */
+bool advanceDecisionCaptures(const ReadContext& context, uint8_t fields, uint64_t afterUs,
+                             uint64_t (&capturesUs)[6]) noexcept;
+/** Obtain the acquisition bounds for a decision's required fields of a block. Ordinary
+ * SDO input still requires its complete original block. The ordinary full block getter
+ * never accepts this narrower representation.
+ * @param context Borrowed complete decision cycle or SDO read.
+ * @param block Selected block. @param target Current node and binding.
+ * @param nowUs Processing time. @param maximumAgeUs Inclusive oldest age, zero disables.
+ * @param[out] window Written only on success. @param fields Required DecisionField bits.
+ * @return OK or a specific scope/age refusal. */
+Status validateDecisionBlock(const ReadContext& context, StateBlock block, const ReadTarget& target,
+                             uint64_t nowUs, uint64_t maximumAgeUs, ReadWindow& window,
+                             uint8_t fields) noexcept;
+/** Copy the named fields and their original acquisition evidence.
+ * @param context Borrowed decision cycle or SDO read. @param block Selected native block.
+ * @param target Current node and binding. @param nowUs Processing time.
+ * @param maximumAgeUs Inclusive age guard, zero disables. @param[out] output Written only on success.
+ * @param fields Required DecisionField bits; only selected fields of the block are meaningful.
+ * @return OK or validation refusal. */
+Status getDecisionBlock(const ReadContext& context, StateBlock block, const ReadTarget& target,
+                        uint64_t nowUs, uint64_t maximumAgeUs, StateObservation& output,
+                        uint8_t fields) noexcept;
 } // namespace LICHUAN_C
 } // namespace MotorControlCAN

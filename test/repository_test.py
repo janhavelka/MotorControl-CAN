@@ -113,7 +113,7 @@ FILES = {
     "test/twai_sdk_compile/CMakeLists.txt", "test/twai_sdk_compile/main/CMakeLists.txt",
     "test/twai_sdk_compile/sdkconfig.defaults",
     "test/twai_sdk_compile/main/sizes.cpp",
-    "include/MotorControlCAN/MotorControlCAN.h", "include/MotorControlCAN/Status.h",
+    "include/MotorControlCAN/MotorControlCAN.h", "include/MotorControlCAN/Status.h", "include/MotorControlCAN/Timing.h",
     "include/MotorControlCAN/Endpoint.h", "include/MotorControlCAN/Version.h",
     "include/MotorControlCAN/Discovery.h", "src/Discovery.cpp", "test/discovery_test.cpp",
     "test/discovery_scan_test.cpp", "examples/common/DiscoveryScan.h", "examples/common/DiscoveryScan.cpp",

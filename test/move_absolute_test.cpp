@@ -410,14 +410,17 @@ void gates() {
     M::MoveRequest wrapped = moveRequest();
     wrapped.position.wrapped = true;
     refused(r, r.request(evidence(), wrapped), M::Err::INVALID_CONFIG, M::MoveError::ARGUMENT);
-    // Budgets: a deadline that cannot cover the schedule, an age cap below one cycle, other widths.
+    // Budgets: a deadline that cannot cover the schedule, an inclusive age cap below a worst-case cycle, other widths.
     const uint64_t schedule = L::MOVE_SERVICE_STEPS * (uint64_t(QUEUE) + RESPONSE);
     refused(r, r.request(evidence(), moveRequest(), profile(), nullptr, axisConfig(), schedule),
             M::Err::INVALID_CONFIG, M::MoveError::TIME);
     L::MoveOptions o = options();
     o.maximumAgeUs = 7 * (uint64_t(QUEUE) + RESPONSE) - 1;
-    refused(r, r.request(evidence(), moveRequest(), profile(), nullptr, axisConfig(), LEAD, o),
-            M::Err::INVALID_CONFIG, M::MoveError::ARGUMENT);
+    {
+        Rig recent;
+        recent.ready();
+        CHECK(recent.request(evidence(), moveRequest(), profile(), nullptr, axisConfig(), LEAD, o));
+    }
     o = options();
     o.service.identityWidths = L::IdentityWidths::MEASURED_U8;
     refused(r, r.request(evidence(), moveRequest(), profile(), nullptr, axisConfig(), LEAD, o),
@@ -822,7 +825,8 @@ void interruptions() {
                 policy.options.maximumAgeUs = uint64_t(QUEUE + uint64_t(RESPONSE)) * 9;
                 policy.deadlineUs = r.now + 200000;
                 policy.bestEffortDeadlineUs = r.now + 300000;
-                path = r.a.requestStop(L::StopKind::HALT, r.a.moveObservation(), policy, r.now);
+                const L::StopKind selected = r.a.latestControl() ? L::StopKind::HALT : L::StopKind::QUICK_STOP;
+                path = r.a.requestStop(selected, r.a.moveObservation(), policy, r.now);
                 CHECK(path != E::StopPath::NONE);
                 break;
             }
@@ -874,7 +878,7 @@ void interruptions() {
                     CHECK(s.state == M::ActionState::SUCCEEDED);
                 } else {
                     CHECK(path == E::StopPath::BEST_EFFORT || path == E::StopPath::FINISHED ||
-                          path == E::StopPath::HELD || path == E::StopPath::CONFIRMED);
+                          path == E::StopPath::HELD || path == E::StopPath::CONFIRMED || path == E::StopPath::ACQUIRING);
                 }
             }
             const unsigned sent = r.wire.sentCount;
@@ -1178,6 +1182,40 @@ void lateReadIsHeldBack() {
 }
 
 // 15. The library calls directly: every refusal leaves its outputs byte for byte unchanged.
+void unboundedMove() {
+    scenario = "no software move deadline";
+    Rig r;
+    r.ready();
+    L::MoveOptions o = options();
+    o.noDeadline = true;
+    o.maximumAgeUs = 0;
+    r.now += 30000000; // Old evidence still belongs to this reservation and acknowledged 000F.
+    CHECK(r.request(evidence(), moveRequest(), profile(), nullptr, axisConfig(), LEAD, o));
+    r.finishMove();
+    const L::MoveContext& done = moveOf(r);
+    CHECK(done.state == M::ActionState::SUCCEEDED && done.outcome == M::ActionOutcome::OBSERVED);
+    CHECK(done.trigger.transfer.noDeadline && !done.trigger.transfer.deadlineUs);
+    CHECK(done.observationEvidence.transfer.noDeadline && !done.observationEvidence.transfer.deadlineUs);
+    CHECK(wordsFrom(r, r.startFrame, 0x001f) == 1);
+
+    Rig stopped;
+    stopped.ready();
+    stopped.drive.travelReads = 1000;
+    CHECK(stopped.request(evidence(), moveRequest(), profile(), nullptr, axisConfig(), LEAD, o));
+    for (unsigned i = 0; i < 200 && !stopped.a.moveAction().latest.present; ++i)
+        stopped.step();
+    CHECK(stopped.a.moveAction().latest.present);
+    E::StopPolicy stop;
+    stop.options.service = reads();
+    stop.options.observationIntervalUs = 1000;
+    stop.deadlineUs = stopped.now + 200000;
+    CHECK(stopped.a.requestStop(L::StopKind::HALT, stopped.a.moveObservation(), stop, stopped.now)
+          == E::StopPath::CONFIRMED);
+    for (unsigned i = 0; i < 400 && stopped.a.busy(); ++i)
+        stopped.step();
+    CHECK(stopped.a.moveAction().interruption == M::MoveInterruption::STOP);
+    CHECK(wordsFrom(stopped, stopped.startFrame, 0x010f) == 1 && wordsFrom(stopped, stopped.startFrame, 0x001f) == 1);
+}
 void atomicity() {
     scenario = "atomicity";
     Rig r;
@@ -1429,7 +1467,6 @@ void retainedResultsPreventProgress() {
             request.transfer.direction = C::SdoDirection::UPLOAD;
             request.transfer.size = 2;
             request.transfer.deadlineUs = deadline;
-            request.transfer.queueTimeoutUs = QUEUE;
             request.transfer.responseTimeoutUs = RESPONSE;
             CHECK(r.owner.admit(request, r.now, ids[i]) == O::BusAdmission::ACCEPTED);
             CHECK(r.owner.cancel(ids[i], r.now) == O::Cancel::CANCELLED);
@@ -1657,6 +1694,7 @@ void runAll() {
     rearmFailure();
     processingCutoff();
     lateReadIsHeldBack();
+    unboundedMove();
     atomicity();
     counterZeroInvalidates();
     unsentKeepsControl();

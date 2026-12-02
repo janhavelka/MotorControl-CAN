@@ -63,7 +63,7 @@ with `release ID`. [The CLI contract](../../docs/cli_contract.md) lists the work
 grammar and result meanings.
 
 The entire file is read and checked before any command executes: at most 4096
-bytes, ASCII/TAB line contents, at most 255 bytes per line and 24 command tokens.
+bytes, ASCII/TAB line contents, at most 255 bytes per line and 32 command tokens.
 LF, CR and CRLF delimiters are accepted; every nonempty file must end with a
 line terminator. EOF never supplies a missing terminator to a truncated command. An unreadable,
 oversized or structurally invalid file exits with code 2 and executes nothing.

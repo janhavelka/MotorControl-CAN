@@ -54,7 +54,7 @@ L::ReadTarget target() {
 }
 L::ReadOptions options() {
     L::ReadOptions o;
-    o.queueTimeoutUs = o.responseTimeoutUs = 100;
+    o.responseTimeoutUs = 100;
     return o;
 }
 M::Status prepare(L::DriverContext& c, unsigned group, const L::ReadTarget& t, uint32_t operation,
@@ -307,7 +307,7 @@ void atomicPreparationAndGetters() {
             if (bad == 4)
                 deadline = 0;
             if (bad == 5)
-                o.queueTimeoutUs = 0;
+                o.noDeadline = true;
             if (bad == 6)
                 o.responseTimeoutUs = 0;
             CHECK(!prepare(c, g, t, id, 0, deadline, o));
@@ -361,8 +361,9 @@ void atomicPreparationAndGetters() {
                 at = c.read.servicedUs - 1;
             if (bad == 8)
                 ++t.channel.binding.logicalAxisId;
-            CHECK(!(g ? bool(L::getTuning(c, t, at, age, tuning))
-                      : bool(L::getControl(c, t, at, age, control))));
+            const bool available = g ? bool(L::getTuning(c, t, at, age, tuning))
+                                     : bool(L::getControl(c, t, at, age, control));
+            CHECK(available == (bad == 5)); // A disabled age cap still requires current provenance.
             completeControl.unchanged(control);
             completeTuning.unchanged(tuning);
         }
@@ -615,7 +616,7 @@ void settingsAdmissionAndShape() {
         if (bad == 7)
             deadline = owner.now;
         if (bad == 8)
-            opt.queueTimeoutUs = 0;
+            opt.noDeadline = true;
         if (bad == 9)
             opt.responseTimeoutUs = 0;
         auto c = valid;

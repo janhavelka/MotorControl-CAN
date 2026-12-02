@@ -30,7 +30,7 @@ constexpr uint8_t STATE =
     uint8_t((1u << unsigned(L::StateBlock::MONITORS)) | (1u << unsigned(L::StateBlock::STATUS)));
 L::ReadOptions options() {
     L::ReadOptions result;
-    result.queueTimeoutUs = result.responseTimeoutUs = 100;
+    result.responseTimeoutUs = 100;
     return result;
 }
 template <class T> struct Saved {
@@ -229,7 +229,7 @@ struct Rig {
         transfer.requirePreOperational = true;
         transfer.requireUploadReview = true;
         transfer.deadlineUs = DEADLINE;
-        transfer.queueTimeoutUs = transfer.responseTimeoutUs = 100;
+        transfer.responseTimeoutUs = 100;
         return exchange(transfer);
     }
     void acquire(L::ReadContext& read) {

@@ -290,7 +290,7 @@ void stopDuringRead(bool transmitted) {
     f.common.service(f.r.now); // Queued for the next owner turn.
     if (transmitted)
         f.turn(true);
-    CHECK(f.common.prepareStop(M::AxisStopKind::HALT, stop.deadlineUs, f.r.now));
+    CHECK(f.common.prepareStop(M::AxisStopKind::QUICK_STOP, stop.deadlineUs, f.r.now));
     const uint32_t parent = f.native.stopRequestOperation();
     for (unsigned i = 0; i < 32 && (f.read.state == M::ReadState::ACTIVE || f.native.stopActive()); ++i)
         f.turn(true);
@@ -298,12 +298,12 @@ void stopDuringRead(bool transmitted) {
     M::AxisOperationResult result;
     CHECK(f.common.inspect(M::AxisOperation::READ_FEEDBACK, result));
     CHECK(result.state == M::ActionState::FAILED && result.native.get<L::ReadContext>() == &f.read);
-    CHECK(f.common.inspect(M::AxisOperation::HALT, result) && result.operationId == parent &&
+    CHECK(f.common.inspect(M::AxisOperation::QUICK_STOP, result) && result.operationId == parent &&
           result.native.get<L::BestEffortStop>() == &f.native.bestEffort() &&
           result.outcome == M::ActionOutcome::STOP_SENT_UNCONFIRMED);
     CHECK(f.native.close());
     CHECK(f.native.open(f.r.current, L::SettingsModel::CL86_C, 1, f.r.now));
-    CHECK(!f.common.inspect(M::AxisOperation::HALT, result) && result.operationId == parent &&
+    CHECK(!f.common.inspect(M::AxisOperation::QUICK_STOP, result) && result.operationId == parent &&
           result.outcome == M::ActionOutcome::STOP_SENT_UNCONFIRMED);
 }
 void sameBindingReopenEndsReadLifetime() {
@@ -354,7 +354,7 @@ void establishPredecessor(Fixture& f) {
     word.size = 2;
     word.data[0] = 0x0f;
     word.deadlineUs = f.r.deadline;
-    word.queueTimeoutUs = word.responseTimeoutUs = 100;
+    word.responseTimeoutUs = 100;
     CHECK(f.native.admitPrepared(word, f.r.now) == O::BusAdmission::ACCEPTED);
     f.turn(true);
     f.turn(true);
@@ -375,36 +375,35 @@ void subsequentSequencedStop() {
     stop.deadlineUs = stop.bestEffortDeadlineUs = f.r.now + 1;
     f.facts.stop = &stop;
     f.facts.state = &empty;
-    CHECK(f.common.prepareStop(M::AxisStopKind::HALT, stop.deadlineUs, f.r.now));
+    CHECK(f.common.prepareStop(M::AxisStopKind::QUICK_STOP, stop.deadlineUs, f.r.now));
     f.turn(true); // Cutoff before TX. The route remains available for a different operation.
     M::AxisOperationResult earlier;
-    CHECK(f.common.inspect(M::AxisOperation::HALT, earlier));
+    CHECK(f.common.inspect(M::AxisOperation::QUICK_STOP, earlier));
     CHECK(earlier.state == M::ActionState::FAILED && earlier.execution == M::ActionExecution::NOT_TRANSMITTED);
     CHECK(earlier.native.get<L::BestEffortStop>() == &f.native.bestEffort());
     establishPredecessor(f);
     stop = policy(f);
-    CHECK(f.common.prepareStop(M::AxisStopKind::QUICK_STOP, stop.deadlineUs, f.r.now));
+    CHECK(f.common.prepareStop(M::AxisStopKind::HALT, stop.deadlineUs, f.r.now));
     CHECK(f.native.stopPath() == E::StopPath::CONFIRMED);
     M::AxisOperationResult latest, preserved;
-    CHECK(f.common.inspect(M::AxisOperation::QUICK_STOP, latest) && latest.native.get<L::ActionContext>());
-    CHECK(f.common.inspect(M::AxisOperation::HALT, preserved) && preserved.operationId == earlier.operationId &&
+    CHECK(f.common.inspect(M::AxisOperation::HALT, latest) && latest.native.get<L::ActionContext>());
+    CHECK(f.common.inspect(M::AxisOperation::QUICK_STOP, preserved) && preserved.operationId == earlier.operationId &&
           preserved.outcome == earlier.outcome && preserved.execution == earlier.execution &&
           preserved.native.get<L::BestEffortStop>() == &f.native.bestEffort());
 }
-void overwrittenFallback() {
+void haltDeadlinePreservesSelection() {
     Fixture f;
     establishPredecessor(f);
     E::StopPolicy stop = policy(f);
-    stop.deadlineUs = f.r.now + 1; // The sequenced word expires before handoff. Its fallback still has time.
+    stop.deadlineUs = f.r.now + 1; // HALT expires before handoff.
     f.facts.stop = &stop;
     CHECK(f.common.prepareStop(M::AxisStopKind::HALT, stop.deadlineUs, f.r.now));
     CHECK(f.native.stopPath() == E::StopPath::CONFIRMED);
     for (unsigned i = 0; i < 12 && f.native.stopActive(); ++i)
         f.turn(true);
     M::AxisOperationResult result;
-    CHECK(f.common.inspect(M::AxisOperation::HALT, result) && result.execution == M::ActionExecution::UNKNOWN &&
-          result.outcome == M::ActionOutcome::STOP_SENT_UNCONFIRMED &&
-          result.native.get<L::BestEffortStop>() == &f.native.bestEffort());
+    CHECK(f.common.inspect(M::AxisOperation::HALT, result) && result.execution == M::ActionExecution::NOT_TRANSMITTED &&
+          result.state == M::ActionState::FAILED && result.native.get<L::ActionContext>() == &f.native.stopAction(L::StopKind::HALT));
     const uint32_t first = result.operationId;
     CHECK(f.native.stopAction(L::StopKind::HALT).execution == M::ActionExecution::NOT_TRANSMITTED);
     L::ReadContext noHistory;
@@ -413,8 +412,8 @@ void overwrittenFallback() {
     CHECK(f.common.prepareStop(M::AxisStopKind::QUICK_STOP, stop.deadlineUs, f.r.now));
     CHECK(f.common.inspect(M::AxisOperation::QUICK_STOP, result) && result.operationId != first &&
           result.native.get<L::BestEffortStop>() == &f.native.bestEffort());
-    const uint32_t second = result.operationId;
-    CHECK(!f.common.inspect(M::AxisOperation::HALT, result) && result.operationId == second);
+    CHECK(f.common.inspect(M::AxisOperation::HALT, result) && result.operationId == first &&
+          result.execution == M::ActionExecution::NOT_TRANSMITTED);
 }
 } // namespace
 int main() {
@@ -432,6 +431,6 @@ int main() {
     modeWriteRetiresEarlierDisplay(false);
     modeWriteRetiresEarlierDisplay(true);
     subsequentSequencedStop();
-    overwrittenFallback();
+    haltDeadlinePreservesSelection();
     std::printf("%u checks passed\n", checks);
 }

@@ -73,6 +73,8 @@ class EnableFaultHold {
 };
 /** Owned status projection. A later correlated fault read can add an advisory to a terminal result. */
 struct MotionResult {
+    uint32_t responseTimeoutUs = 0; ///< Effective per-attempt interval, frozen at admission.
+    uint64_t maximumAgeUs = 0; ///< Effective observation guard in microseconds, zero disables expiry.
     MotionKind kind = MotionKind::NONE; ///< Actual requested operation.
     uint32_t id = 0; ///< Stable helper identity; independent of console and native operation IDs.
     uint32_t nativeOperation = 0; ///< Original native operation, never replaced by a fallback ID.
@@ -447,21 +449,32 @@ class ProbeMotion {
      * @param slot Slot to empty. @return False for no storage or an already empty slot. */
     bool dropRecord(RecordSlot slot) noexcept;
 
+    /** Effective age guard for the next move, velocity, home or stop admission.
+     * @param kind Requested motion kind. @return Inclusive microseconds, or zero when off or inapplicable. */
+    uint64_t evidenceAgeUs(MotionKind kind) const noexcept;
+    /** Estimate a move cutoff using the binding's timing policy and current admitted evidence.
+     * @param request Exact position and speed. @param profile Both ramp times.
+     * @param nowUs Supplied decision time. @param[out] cutoff Estimated exclusive time on success.
+     * @return Status naming any missing scale, same-basis 6064 acquisition or range. */
+    MotorControlCAN::Status estimateMoveDeadline(const MotorControlCAN::MoveRequest& request,
+        const MotorControlCAN::LICHUAN_C::MoveProfile& profile, uint64_t nowUs, uint64_t& cutoff) noexcept;
     /** Dispatch wrapped/relative/absolute typed intent. Atomic refusal; no implicit configuration.
      * A record bound to the move's slot builds the evidence and checkRecordMove narrows the request
      * (RecordCheckError detail) before the session's preparation; an absolute move then needs a known
      * witness. A record bound to older generations refuses with ActionError STATE.
      * @param request Exact typed intent. @param nowUs Supplied microseconds.
+     * @param noDeadline Omit the overall cutoff when deadlineUs is zero.
      * @param deadlineUs Exclusive future cutoff. @return Native preparation or local refusal. */
     MotorControlCAN::Status requestMove(const MotorControlCAN::MoveRequest& request, uint64_t nowUs,
-                                        uint64_t deadlineUs) noexcept;
+                                        uint64_t deadlineUs, bool noDeadline = false) noexcept;
     /** Use an explicit request profile (ramp times/setup) with the same acquired prerequisites.
      * @param request Exact typed intent. @param profile Explicit profile for this request.
+     * @param noDeadline Omit the overall cutoff when deadlineUs is zero.
      * @param nowUs Supplied microseconds. @param deadlineUs Exclusive future cutoff.
      * @return Same atomic request contract; no stored/default profile is silently substituted. */
     MotorControlCAN::Status requestMove(const MotorControlCAN::MoveRequest& request,
                                         const MotorControlCAN::LICHUAN_C::MoveProfile& profile,
-                                        uint64_t nowUs, uint64_t deadlineUs) noexcept;
+                                        uint64_t nowUs, uint64_t deadlineUs, bool noDeadline = false) noexcept;
     /** Admit one explicit replacement of this helper's active move, keeping both results. A move that ran
      * under a bound measured record (MotionResult::record nonzero) is refused with ActionError STATE before
      * any TX: no record measured a change (prompt 58).
@@ -498,9 +511,10 @@ class ProbeMotion {
         const MotorControlCAN::VelocityRequest& request, uint64_t nowUs) noexcept;
     /** Dispatch the typed home; native trigger invalidates the borrowed coordinates exactly once.
      * @param request Exact method/rates/ramp/offset. @param nowUs Supplied microseconds.
+     * @param noDeadline Omit the overall cutoff when deadlineUs is zero.
      * @param deadlineUs Exclusive future cutoff. @return Atomic native/local preparation status. */
     MotorControlCAN::Status requestHome(const MotorControlCAN::LICHUAN_C::HomeRequest& request,
-                                        uint64_t nowUs, uint64_t deadlineUs) noexcept;
+                                        uint64_t nowUs, uint64_t deadlineUs, bool noDeadline = false) noexcept;
     /** Dispatch explicit gated enable. No mode selection or automatic retry is added. An attended trial
      * named by setEnablePrerequisites runs as named. Otherwise (the regular MEASURED enable, or other
      * explicit evidence) a bound ENABLE record builds MEASURED evidence and the identity reference, and
@@ -696,11 +710,11 @@ class ProbeMotion {
                                   RecordSlot& slot) noexcept;
     bool graph() const noexcept;
     MotorControlCAN::Status prerequisite() const noexcept;
-    MotorControlCAN::Status admission(uint64_t nowUs, uint64_t deadlineUs, bool motion = false) const noexcept;
+    MotorControlCAN::Status admission(uint64_t nowUs, uint64_t deadlineUs, bool motion = false, bool noDeadline = false) const noexcept;
     MotorControlCAN::Status hostChange(uint64_t nowUs) const noexcept;
     MotorControlCAN::Status configureHostAxis(const MotorControlCAN::AxisConfig& candidate,
                                                uint64_t nowUs) noexcept;
-    void limitPolicy(const MotorControlCAN::LICHUAN_C::ReadContext& state, uint64_t nowUs, uint64_t ageUs,
+    MotorControlCAN::Status limitPolicy(const MotorControlCAN::LICHUAN_C::ReadContext& state, uint64_t nowUs, uint64_t ageUs,
                      const MotorControlCAN::LICHUAN_C::MotionLimitOptions* supplied,
                      MotorControlCAN::LICHUAN_C::DriveInputFacts& inputs,
                      MotorControlCAN::LICHUAN_C::MotionLimitOptions& options) const noexcept;

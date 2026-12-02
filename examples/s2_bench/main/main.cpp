@@ -63,11 +63,18 @@ void formatLine(char* output, size_t capacity, const char* pattern, ...) {
 // Output is copied once into the ordinary bounded platform queue; CAN service never
 // waits for serial output. A one-shot response that does not fit waits here, and no
 // further command is taken until it has gone, so a response is not silently lost.
-// 320 bytes: PONG with every field at its widest is 301 with its newline (scripts/s2_pdo_test.py).
-DRAM_ATTR char retainedResponse[320];
+// Includes both bindings' maximum-width decimal timeout fields in PONG.
+DRAM_ATTR char retainedResponse[384];
 // Prompt 55's unplug check window (`U`), host policy: the user's 10 s unplug fits it with room to replug.
 const uint32_t UNPLUG_WATCH_SECONDS = 120;
 size_t retainedSize = 0;
+uint32_t bindingTimeout(E::FirmwareProbe& firmware, uint8_t slot) {
+    MotorControlCAN::TimingPolicy policy;
+    const C::SdoChannel* channel = firmware.services().channel(slot);
+    if (channel)
+        firmware.owner().timing(channel->binding, policy);
+    return policy.responseTimeoutUs;
+}
 bool written(E::FirmwareProbe& firmware, const char* text, size_t size) {
     return firmware.platform().writeOutput(reinterpret_cast<const uint8_t*>(text), size);
 }
@@ -168,7 +175,6 @@ bool identity(E::FirmwareProbe& firmware, C::SdoClient& services, E::RawEvidence
     review.plan.target = selected;
     review.plan.kind = L::ReadKind::IDENTITY;
     review.plan.deadlineUs = now + 5000000;
-    review.plan.options.queueTimeoutUs = 250000;
     review.plan.options.responseTimeoutUs = 250000;
     // Both bench specimens answer 1009 and 100A in one byte (packet 4). Nothing detects this.
     review.plan.options.identityWidths = L::IdentityWidths::MEASURED_U8;
@@ -447,7 +453,7 @@ bool startMap(E::FirmwareProbe& firmware, C::SdoClient& services, E::PdoExperime
     r.plan.target.nodeGeneration = node->route.generation;
     r.plan.kind = L::ReadKind::IDENTITY;
     r.plan.deadlineUs = now + 8000000;
-    r.plan.options.queueTimeoutUs = r.plan.options.responseTimeoutUs = 250000;
+    r.plan.options.responseTimeoutUs = 250000;
     label(r.plan.fixtureId, "OPTAK-S2-20261102-two-CL86");
     label(r.plan.softwareRevision, MOTORCONTROLCAN_SOURCE_REVISION);
     label(r.plan.firmware, "CL86-C raw0C/20/0400/0200; evidence record2");
@@ -509,7 +515,7 @@ bool startConfig(E::FirmwareProbe& firmware, C::SdoClient& services, E::PdoExper
     r.plan.stateMask = 0;
     r.plan.deadlineUs = now + 8000000;
     r.plan.options = L::ReadOptions();
-    r.plan.options.queueTimeoutUs = r.plan.options.responseTimeoutUs = 250000;
+    r.plan.options.responseTimeoutUs = 250000;
     label(r.plan.fixtureId, "OPTAK-S2-20261102-two-CL86");
     label(r.plan.softwareRevision, MOTORCONTROLCAN_SOURCE_REVISION);
     label(r.plan.firmware, "CL86-C raw0C/20/0400/0200; packet6 record");
@@ -1544,7 +1550,7 @@ void ownerTask(void*) {
             // Releasing their records never makes an earlier operation identity reusable.
             for (unsigned node = 1; node <= E::BENCH_NODES; ++node)
                 E::refreshExperimentIds(services, node, acquisition, pdoGrant[node - 1]);
-            char output[320] = {};
+            char output[sizeof retainedResponse] = {};
             if (lineDiscard) {
                 uint8_t byte = command;
                 do {
@@ -2225,14 +2231,16 @@ void ownerTask(void*) {
                 formatLine(output, sizeof(output),
                            "PONG target=esp32s2 base=%s elf=%s sdk=%s running=%u active=%u "
                            "silent=%u pinsReady=%u soak=%u t=%llu routes=19 trial=%u motion=%u pdo=8 "
-                           "watch=%u capture=%u\n",
+                           "watch=%u capture=%u response1Us=%lu response2Us=%lu\n",
                            MOTORCONTROLCAN_SOURCE_REVISION, hash, app->idf_ver,
                            unsigned(firmware.running()), unsigned(controllerReady),
                            unsigned(silentLevel != E::TransceiverState::NORMAL_REQUESTED),
                            unsigned(silentReady), unsigned(soakActive),
                            static_cast<unsigned long long>(firmware.owner().lastTimeUs()),
                            unsigned(trialHeld), unsigned(route ? route->motionAdmissions() : 0),
-                           unsigned(watch && watch->active()), unsigned(captureBlock != nullptr));
+                           unsigned(watch && watch->active()), unsigned(captureBlock != nullptr),
+                           static_cast<unsigned long>(bindingTimeout(firmware, 0)),
+                           static_cast<unsigned long>(bindingTimeout(firmware, 1)));
                 line(firmware, output);
             } else if (command == 'M') {
                 // Heap only: no CAN traffic, no allocation, no record.

@@ -31,7 +31,7 @@ template <typename T> struct Saved {
 namespace {
 L::ReadOptions options() {
     L::ReadOptions o;
-    o.queueTimeoutUs = o.responseTimeoutUs = 100;
+    o.responseTimeoutUs = 100;
     return o;
 }
 struct Wire : OwnerRig::WireBase {
@@ -190,7 +190,7 @@ struct Owner {
         work.size = 2;
         work.data[0] = 0x0f;
         work.deadlineUs = 5000;
-        work.queueTimeoutUs = work.responseTimeoutUs = 100;
+        work.responseTimeoutUs = 100;
         return exchange(work, 0);
     }
     L::ReadContext state() {

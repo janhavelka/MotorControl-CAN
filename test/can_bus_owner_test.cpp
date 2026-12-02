@@ -222,7 +222,7 @@ struct Rig {
         r.transfer.size = 2;
         r.transfer.direction = download ? C::SdoDirection::DOWNLOAD : C::SdoDirection::UPLOAD;
         r.transfer.readEffect = C::SdoReadEffect::REVIEWED_NON_CHANGING;
-        r.transfer.queueTimeoutUs = r.transfer.responseTimeoutUs = 100;
+        r.transfer.responseTimeoutUs = 100;
         r.transfer.deadlineUs = s->deadlineUs;
         r.transfer.data[0] = 0x34;
         r.transfer.data[1] = 0x12;
@@ -307,7 +307,7 @@ void finiteUploadExperimentBootstrap() {
         case 4: ++changed.transfer.subindex; break;
         case 5: changed.transfer.size = 2; break;
         case 6: changed.transfer.direction = C::SdoDirection::DOWNLOAD; break;
-        case 7: ++changed.transfer.queueTimeoutUs; break;
+        case 7: changed.transfer.noDeadline = true; break;
         case 8: ++changed.transfer.responseTimeoutUs; break;
         case 9: ++changed.transfer.deadlineUs; break;
         case 10: changed.transfer.allowSegmentedUpload = false; break;
@@ -800,7 +800,7 @@ void invalidAdmissionSequenceAndIdExhaustion() {
             ++bad.transfer.channel.binding.bindingGeneration;
             break;
         case 7:
-            bad.transfer.queueTimeoutUs = 0;
+            bad.transfer.noDeadline = true;
             break;
         case 8:
             bad.transfer.responseTimeoutUs = 0;
@@ -847,7 +847,7 @@ void queueAgeAndServiceEvidence() {
     const auto active = r.admit(a);
     r.turn(0);
     O::BusRequest b = r.request(s, 2);
-    b.transfer.queueTimeoutUs = 10;
+    b.transfer.responseTimeoutUs = 10;
     const auto queued = r.admit(b);
     r.turn(9, O::ServiceBudget());
     CHECK(!r.owner.result(queued));
@@ -861,7 +861,7 @@ void queueAgeAndServiceEvidence() {
     Rig equality;
     const auto seq = equality.sequence();
     auto w = equality.request(seq);
-    w.transfer.queueTimeoutUs = 10;
+    w.transfer.responseTimeoutUs = 10;
     const auto expired = equality.admit(w);
     equality.turn(10);
     CHECK(equality.done(expired).reason == O::CompletionReason::QUEUE_EXPIRED &&
@@ -869,13 +869,13 @@ void queueAgeAndServiceEvidence() {
     Rig lastMoment;
     const auto atLimit = lastMoment.sequence();
     auto limited = lastMoment.request(atLimit);
-    limited.transfer.queueTimeoutUs = 10;
+    limited.transfer.responseTimeoutUs = 10;
     const auto timely = lastMoment.admit(limited);
     lastMoment.turn(9);
     lastMoment.respond(timely, 1, 0x6041, 99);
     CHECK(lastMoment.done(timely).admittedUs == 0 &&
           lastMoment.done(timely).service.admittedUs == 9 &&
-          lastMoment.done(timely).service.transfer.queueTimeoutUs == 10);
+          lastMoment.done(timely).service.transfer.responseTimeoutUs == 10);
     Rig late;
     const auto q = late.sequence();
     const auto timeout = late.admit(late.request(q, 1, 0x2500, true));
@@ -898,6 +898,63 @@ void queueAgeAndServiceEvidence() {
     different.generation = 777;
     CHECK(late.owner.admit(nextWrite, late.now, different) == O::BusAdmission::INVALID);
     CHECK(different.generation == 777 && late.fake.sentCount == 1);
+}
+void unboundedOperationKeepsPerNodeCutoffs() {
+    Rig r;
+    CHECK(!M::validResponseTimeout(0) && M::validResponseTimeout(UINT32_MAX));
+    CHECK(M::serviceBudgetUs(UINT32_MAX) == 8589934590ULL);
+    CHECK(M::minimumStopAgeUs(UINT32_MAX) == 42949672950ULL);
+    CHECK(!M::ageGuardExceeded(0, UINT64_MAX, 0));
+    CHECK(!M::ageGuardExceeded(10, 110, 100) && M::ageGuardExceeded(10, 111, 100));
+    M::TimingPolicy settings;
+    CHECK(r.owner.timing(route().binding, settings));
+    CHECK(!r.owner.timingConfigured(route().binding));
+    CHECK(settings.responseTimeoutUs == M::DEFAULT_RESPONSE_TIMEOUT_US);
+    settings.responseTimeoutUs = 17;
+    CHECK(r.owner.setTiming(route().binding, settings, 0));
+    CHECK(r.owner.timingConfigured(route().binding));
+    O::Health health;
+    CHECK(r.owner.health(route().binding, health) && health.timing.responseTimeoutUs == 17);
+    settings.responseTimeoutUs = 0;
+    CHECK(!r.owner.setTiming(route().binding, settings, 0));
+    CHECK(r.owner.timing(route().binding, settings) && settings.responseTimeoutUs == 17);
+    settings.stopAgeUs = 169;
+    CHECK(!r.owner.setTiming(route().binding, settings, 0));
+    settings.stopAgeUs = 170;
+    CHECK(r.owner.setTiming(route().binding, settings, 0));
+    settings.responseTimeoutUs = 18;
+    CHECK(!r.owner.setTiming(route().binding, settings, 0));
+    CHECK(r.owner.timing(route().binding, settings) && settings.stopAgeUs == 170 && settings.responseTimeoutUs == 17);
+    O::SequenceId s;
+    CHECK(r.owner.beginSequence(route().binding, 1, 0, s));
+    CHECK(!r.owner.beginOperation(s, 1, 123, 0, true));
+    CHECK(r.owner.beginOperation(s, 1, 0, 0, true));
+    CHECK(r.owner.sequence(s)->noDeadline && !r.owner.sequence(s)->deadlineUs);
+    auto work = r.request(s, 1, 0x2500, true);
+    work.transfer.noDeadline = true;
+    work.transfer.responseTimeoutUs = settings.responseTimeoutUs;
+    const auto waiting = r.admit(work);
+    r.turn(16, O::ServiceBudget());
+    CHECK(!r.owner.result(waiting));
+    r.turn(17, O::ServiceBudget());
+    CHECK(r.done(waiting).reason == O::CompletionReason::QUEUE_EXPIRED);
+    CHECK(!r.done(waiting).service.effectPossible && !r.fake.sentCount);
+    work.transfer.step = 2;
+    const auto lost = r.admit(work);
+    r.turn(20);
+    r.turn(36, O::ServiceBudget());
+    CHECK(!r.owner.result(lost));
+    r.turn(37, O::ServiceBudget());
+    CHECK(r.done(lost).service.outcome == C::SdoOutcome::TIMEOUT);
+    CHECK(r.done(lost).service.effectUncertain && r.fake.sentCount == 1);
+    if (PAIRED_CHANNELS) {
+        CHECK(r.owner.timing(route(2).binding, settings));
+        CHECK(settings.responseTimeoutUs == M::DEFAULT_RESPONSE_TIMEOUT_US);
+        const auto peer = r.sequence(2, 2);
+        const auto read = r.admit(r.request(peer));
+        r.turn(38);
+        r.respond(read, 2, 0x6041, 123);
+    }
 }
 
 void checkedAbortTxReportsAndGuard() {
@@ -1201,7 +1258,7 @@ void scanRefusalKeepsPeerStopEligibility() {
     stopWork.size = 2;
     stopWork.direction = C::SdoDirection::DOWNLOAD;
     stopWork.data[0] = 0x0b;
-    stopWork.queueTimeoutUs = stopWork.responseTimeoutUs = 1000;
+    stopWork.responseTimeoutUs = 1000;
     stopWork.deadlineUs = 5000;
     O::RequestId stop;
     CHECK(r.owner.admitBestEffortStop(stopWork, r.now, stop) == O::BusAdmission::ACCEPTED);
@@ -1266,7 +1323,7 @@ void alternateChannelUsesConfiguredBindingAndSharesExclusion() {
 
 L::ReadOptions options() {
     L::ReadOptions o;
-    o.queueTimeoutUs = o.responseTimeoutUs = 100;
+    o.responseTimeoutUs = 100;
     return o;
 }
 void rejectedIngressRemainsDiagnosticOnly() {
@@ -1597,6 +1654,7 @@ void actualControlUncertainDownloadAndFailedReadback() {
 }
 } // namespace
 int main() {
+    unboundedOperationKeepsPerNodeCutoffs();
     serviceCutoffCannotExtendOperation();
     finiteUploadExperimentBootstrap();
     copiedAdmissionAndRetainedPressure();

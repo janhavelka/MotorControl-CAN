@@ -85,7 +85,7 @@ const ConsoleCommand commands[] = {
     {"drv", "drv [bus]", "CanBusOwner::resources; ProbePlatform::stats; board bus source", "cached resources",
      E::CACHE, C::REPLY, "Inspect pressure and interface state; bus: controller error counters, bus evidence.",
      nullptr, 40},
-    {"result", "result [ID]", "ProbeConsole retained operation evidence", "retained operation", E::CACHE,
+    {"result", "result [ID [timing]]", "ProbeConsole retained operation evidence", "retained operation", E::CACHE,
      C::REPLY, "Inspect without consuming the retained result.", nullptr, 40},
     {"release", "release ID", "tracked operation's public release", "delivered terminal",
      E::HOST_CONFIGURATION, C::REPLY, "Release result storage; never releases a motor.", nullptr,
@@ -177,8 +177,8 @@ const ConsoleCommand commands[] = {
      "DOWN_MS [EDGE]|retarget ID [EDGE] absolute POS SPEED configured [OPTS]}",
      "ProbeMotion::requestMove/requestMoveReplacement/AxisSession",
      "actual axis; explicit ramps, firmware and reference evidence", E::DEVICE_ACTION,
-     C::ASYNCHRONOUS, "POS=VALUE UNIT FRAME; MOTION=SPEED [RAMP] configured [OPTS]; SPEED=RPM|speed VALUE "
-                      "RATE FRAME; RAMP=accel VALUE ACCEL FRAME; EDGE=immediate|buffered; OPTS=setup|basis|round.",
+     C::ASYNCHRONOUS, "POS=VALUE UNIT FRAME; MOTION=SPEED [RAMP] configured [OPTS] [deadline MS|none]. SPEED=RPM|speed VALUE "
+                      "RATE FRAME. EDGE=immediate|buffered.",
      nullptr, 60},
     {"velocity",
      "velocity read | velocity VALUE RATE FRAME DURATION_MS [RAMP] configured normal|fast [round POLICY "
@@ -188,7 +188,7 @@ const ConsoleCommand commands[] = {
      C::ASYNCHRONOUS, "Finite velocity; RAMP=accel VALUE ACCEL FRAME sets both ramps; native means the "
                       "configured rate dimension.",
      nullptr, 60},
-    {"home", "home methods | home read | home check METHOD | home METHOD SPEED SPEED RAMP_MS zero",
+    {"home", "home methods | home read | home check METHOD | home METHOD SPEED SPEED RAMP_MS zero [deadline MS|none]",
      "ProbeMotion::requestHome/prepareDriverRead/checkHomeInputs",
      "exact method, input, parameter and completion qualification", E::DEVICE_ACTION,
      C::ASYNCHRONOUS, "Inspect methods or request qualified zero-offset homing; SPEED=RPM|speed VALUE RATE "
@@ -299,10 +299,10 @@ const ConsoleCommand commands[] = {
      "ProbeMotion::configureCommandScale/configureAxis",
      "explicit stationary witness and live host axis", E::HOST_CONFIGURATION, C::REPLY,
      "Set assumed command increments per motor turn; never encoder geometry.", nullptr, 42},
-    {"moveby", "moveby VALUE [steps|deg|turn|mm]", "buildSimpleMove/ProbeMotion::requestMove",
+    {"moveby", "moveby VALUE [steps|deg|turn|mm] [deadline MS|none]", "buildSimpleMove/ProbeMotion::requestMove",
      "explicit speed, ramps, scale and actual-position basis", E::DEVICE_ACTION, C::ASYNCHRONOUS,
      "Request relative host intent without boot defaults.", nullptr, 42},
-    {"moveto", "moveto VALUE [steps|deg|turn|mm]", "buildSimpleMove/ProbeMotion::requestMove",
+    {"moveto", "moveto VALUE [steps|deg|turn|mm] [deadline MS|none]", "buildSimpleMove/ProbeMotion::requestMove",
      "explicit host origin, speed, ramps and scale", E::DEVICE_ACTION, C::ASYNCHRONOUS,
      "Request an absolute host target; axis origin is required.", nullptr, 42},
     {"alarm-clear", "alarm-clear", "ProbeMotion::requestAlarmClear",
@@ -328,11 +328,14 @@ const ConsoleCommand commands[] = {
      "Native start/reverse/stop qualification requires exact firmware evidence supplied by the "
      "application.",
      42},
-    {"reuse", "reuse | reuse none|marker|nomarker | reuse budget QUEUE_US RESPONSE_US | reuse accept",
+    {"reuse", "reuse | reuse none|marker|nomarker | reuse budget RESPONSE_US | reuse accept",
      "CanBusOwner::sdoReuse/setSdoReuse/reacceptReuse", "selected binding's SDO route",
      E::HOST_CONFIGURATION, C::REPLY,
      "Inspect or set route reuse and marker budgets (0 inherits); accept lets the owner read one marker.",
      nullptr, 55},
+    {"timing", "timing [response|move-age|velocity-age|home-age|stop-age|arming-age|pdo-age|factor|margin VALUE]",
+     "CanBusOwner::timing/setTiming", "selected binding", E::HOST_CONFIGURATION, C::REPLY,
+     "Microseconds, factor in percent. An age accepts off.", nullptr, 73},
     {"txlifetime", "txlifetime [MICROSECONDS]", "CanBusOwner::txLifetimeUs/setTxLifetime",
      "interface-wide TX lifetime; 0 disables", E::HOST_CONFIGURATION, C::REPLY,
      "Inspect or set when an unreported frame counts as expired; nothing is resent.", nullptr,
@@ -869,7 +872,7 @@ bool ProbeConsole::enqueue(const char* text, bool control, uint32_t request,
     return true;
 }
 void ProbeConsole::error(uint32_t id, bool json, const char* command, const char* reason,
-                         bool control, M::Err code, int32_t detail) noexcept {
+                         bool control, M::Err code, int32_t detail, const char* guard, uint64_t guardUs) noexcept {
     Text text;
     text.start(json, id, "reply", command);
     if (json) {
@@ -878,6 +881,8 @@ void ProbeConsole::error(uint32_t id, bool json, const char* command, const char
         text.string(reason);
     } else
         text.add("rejected (%s)", reason);
+    if (guard)
+        text.add(json ? ",\"%s\":%llu" : " %s=%llu", guard, static_cast<unsigned long long>(guardUs));
     text.end(json);
     if (!text.valid || !enqueue(text.bytes, control, id))
         increment(stats_.outputDropped);
@@ -1586,7 +1591,7 @@ void ProbeConsole::service(uint64_t now) noexcept {
     }
 }
 
-void ProbeConsole::dispatch(const ConsoleLine& line, uint64_t now) noexcept {
+void ProbeConsole::dispatch(ConsoleLine& line, uint64_t now) noexcept {
     const bool json = line.json;
     const uint32_t id = line.id;
     const char* name = line.token(0);
@@ -1638,6 +1643,10 @@ void ProbeConsole::dispatch(const ConsoleLine& line, uint64_t now) noexcept {
         dispatchMotion(line, now);
         return;
     }
+    if (equal(name, "timing") || (equal(name, "health") && line.count == 2 && equal(line.token(1), "timing"))) {
+        dispatchTiming(line, now);
+        return;
+    }
     if (equal(name, "reuse") || equal(name, "txlifetime")) {
         dispatchLink(line, now);
         return;
@@ -1655,6 +1664,69 @@ void ProbeConsole::dispatch(const ConsoleLine& line, uint64_t now) noexcept {
         return;
     }
     dispatchLocal(line, now, index);
+}
+void ProbeConsole::dispatchTiming(const ConsoleLine& line, uint64_t now) noexcept {
+    const auto* target = app_.selected();
+    if (!target && selectedMotion())
+        target = &selectedMotion()->target();
+    M::TimingPolicy policy;
+    const char* command = line.token(0);
+    if (!target || !owner_.timing(target->channel.binding, policy)) {
+        error(line.id, line.json, command, "no_binding");
+        return;
+    }
+    if (equal(command, "timing") && line.count != 1) {
+        const char* field = line.token(1);
+        uint32_t value = 0;
+        const bool off = equal(line.token(2), "off");
+        if (line.count != 3 || (!off && !unsignedDecimal(line.token(2), value))) {
+            error(line.id, line.json, command, "invalid_timing_value");
+            return;
+        }
+        if (equal(field, "move-age")) policy.moveAgeUs = value;
+        else if (equal(field, "velocity-age")) policy.velocityAgeUs = value;
+        else if (equal(field, "home-age")) policy.homeAgeUs = value;
+        else if (equal(field, "stop-age")) policy.stopAgeUs = value;
+        else if (equal(field, "arming-age")) policy.armingAgeUs = value;
+        else if (equal(field, "pdo-age")) policy.pdoAgeUs = value;
+        else if (equal(field, "response") && value) policy.responseTimeoutUs = value;
+        else if (equal(field, "factor") && value) policy.estimateFactorPercent = value;
+        else if (equal(field, "margin") && !off) policy.estimateMarginUs = value;
+        else {
+            error(line.id, line.json, command, "invalid_timing_setting_or_value");
+            return;
+        }
+        const uint64_t minimum = M::minimumStopAgeUs(policy.responseTimeoutUs);
+        if (policy.stopAgeUs && policy.stopAgeUs < minimum) {
+            char reason[96];
+            std::snprintf(reason, sizeof reason, "stop_age_us=%llu requires at least %llu us",
+                          static_cast<unsigned long long>(policy.stopAgeUs), static_cast<unsigned long long>(minimum));
+            error(line.id, line.json, command, reason);
+            return;
+        }
+        if (!owner_.setTiming(target->channel.binding, policy, now)) {
+            error(line.id, line.json, command, "timing_setting_refused");
+            return;
+        }
+    }
+    Text text;
+    text.start(line.json, line.id, "reply", command);
+    text.add(line.json ? ",\"ok\":true,\"status\":\"OK\",\"response_us\":%lu,\"factor_percent\":%lu"
+                       : "response_us=%lu factor_percent=%lu",
+             static_cast<unsigned long>(policy.responseTimeoutUs),
+             static_cast<unsigned long>(policy.estimateFactorPercent));
+    const auto duration = [&](const char* name, uint64_t us) {
+        text.add(line.json ? ",\"%s\":\"%llu\"" : " %s=%llu", name, static_cast<unsigned long long>(us));
+    };
+    duration("margin_us", policy.estimateMarginUs);
+    duration("move_age_us", policy.moveAgeUs);
+    duration("velocity_age_us", policy.velocityAgeUs);
+    duration("home_age_us", policy.homeAgeUs);
+    duration("stop_age_us", policy.stopAgeUs);
+    duration("arming_age_us", policy.armingAgeUs);
+    duration("pdo_age_us", policy.pdoAgeUs);
+    text.end(line.json);
+    enqueue(text.bytes, false, line.id);
 }
 // Prompt 55 settings: each calls the owner API only, sends nothing itself and decides nothing.
 void ProbeConsole::dispatchLink(const ConsoleLine& line, uint64_t now) noexcept {
@@ -1692,7 +1764,7 @@ void ProbeConsole::dispatchLink(const ConsoleLine& line, uint64_t now) noexcept 
     } else {
         const L::ReadTarget* selected = app_.selected();
         O::SdoReuse reuse;
-        const bool budget = count == 4 && equal(line.token(1), "budget");
+        const bool budget = count == 3 && equal(line.token(1), "budget");
         if ((count > 2 && !budget) || !selected || !owner_.sdoReuse(selected->channel.binding, reuse)) {
             reject(!selected || count <= 2 || budget ? "no_binding" : "invalid_arguments");
             return;
@@ -1700,15 +1772,13 @@ void ProbeConsole::dispatchLink(const ConsoleLine& line, uint64_t now) noexcept 
         if (count >= 2) {
             const char* word = line.token(1);
             bool done = false;
-            uint32_t queue = 0, response = 0;
+            uint32_t response = 0;
             if (budget) {
                 // The owner's marker budgets; zero inherits the route's last request's budget.
-                if (!unsignedDecimal(line.token(2), queue) || !unsignedDecimal(line.token(3), response) ||
-                    queue > TX_LIFETIME_MAXIMUM_US || response > TX_LIFETIME_MAXIMUM_US) {
+                if (!unsignedDecimal(line.token(2), response) || response > TX_LIFETIME_MAXIMUM_US) {
                     reject("invalid_arguments");
                     return;
                 }
-                reuse.markerQueueTimeoutUs = queue;
                 reuse.markerResponseTimeoutUs = response;
                 done = owner_.setSdoReuse(selected->channel.binding, reuse, now);
             } else if (equal(word, "accept")) {
@@ -1735,11 +1805,10 @@ void ProbeConsole::dispatchLink(const ConsoleLine& line, uint64_t now) noexcept 
         for (unsigned i = 0; i < reuse.markerCount && i < O::SdoReuse::MARKER_OBJECTS; ++i)
             text.add(json ? "%s\"%04x:%02x\"" : "%s%04x:%02x", i ? "," : "", unsigned(reuse.markers[i].index),
                      unsigned(reuse.markers[i].subindex));
-        text.add(json ? "],\"marker_queue_us\":\"%lu\",\"marker_response_us\":\"%lu\",\"reuse_stopped\":%s,"
+        text.add(json ? "],\"marker_response_us\":\"%lu\",\"reuse_stopped\":%s,"
                         "\"resync_pending\":%s,\"accepted_correlation\":%s"
-                      : " markerQueueUs=%lu markerResponseUs=%lu reuseStopped=%s resyncPending=%s "
+                      : " markerResponseUs=%lu reuseStopped=%s resyncPending=%s "
                         "acceptedCorrelation=%s",
-                 static_cast<unsigned long>(reuse.markerQueueTimeoutUs),
                  static_cast<unsigned long>(reuse.markerResponseTimeoutUs),
                  boolean(known && health.reuseStopped), boolean(known && health.resyncPending),
                  boolean(known && health.acceptedCorrelation));
@@ -2325,8 +2394,9 @@ void ProbeConsole::dispatchLocal(const ConsoleLine& line, uint64_t now, size_t i
     case RELEASE:
     case CANCEL: {
         uint32_t operationId = 0;
-        if (count > 2 || (command == RELEASE && count != 2) ||
-            (count == 2 && !decimal(line.token(1), operationId))) {
+        const bool timing = command == RESULT && count == 3 && equal(line.token(2), "timing");
+        if ((count > 2 && !timing) || (command == RELEASE && count != 2) ||
+            (count >= 2 && !decimal(line.token(1), operationId))) {
             reject("invalid_arguments");
             return;
         }
@@ -2339,6 +2409,24 @@ void ProbeConsole::dispatchLocal(const ConsoleLine& line, uint64_t now, size_t i
             }
             reject("unknown_operation");
             return;
+        }
+        if (timing) {
+            const MotionStopResult* stopped = op->attachment && op->stop ? op->attachment->stopResult(
+                op->stop == 1 ? L::StopKind::HALT : L::StopKind::QUICK_STOP) : nullptr;
+            const MotionResult* result = stopped ? &stopped->result :
+                op->attachment ? op->attachment->normalResult(op->nativeOperation) : nullptr;
+            if (!result || result->id != op->nativeOperation) {
+                reject("motion_timing_unavailable");
+                return;
+            }
+            ok();
+            text.add(json ? ",\"operation_id\":%lu,\"response_timeout_us\":%lu,\"maximum_age_us\":%llu"
+                          : "operation=%lu response_timeout_us=%lu maximum_age_us=%llu",
+                     static_cast<unsigned long>(op->id), static_cast<unsigned long>(result->responseTimeoutUs),
+                     static_cast<unsigned long long>(result->maximumAgeUs));
+            if (op->deadlineSource)
+                text.add(json ? ",\"deadline_source\":\"%s\"" : " deadline=%s", op->deadlineSource);
+            break;
         }
         if (command == RESULT) {
             if (op->terminal) {
@@ -2646,6 +2734,12 @@ void ProbeConsole::diagnostic(uint64_t) noexcept {
     }
 }
 void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcept {
+    const auto responseTimeout = [&]() {
+        M::TimingPolicy policy;
+        if (const auto* selected = app_.selected())
+            owner_.timing(selected->channel.binding, policy);
+        return policy.responseTimeoutUs;
+    };
     const char* name = line.token(0);
     const size_t count = line.count;
     const bool json = line.json;
@@ -2866,7 +2960,7 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
         plan.request.words[0] = L::RPDO_CONTROLWORD_WORD;
         plan.request.transmissionType = 255;
         plan.request.eventTimer = uint16_t(event);
-        plan.write.queueTimeoutUs = plan.write.responseTimeoutUs = 100000;
+        plan.write.responseTimeoutUs = responseTimeout();
         plan.maximumAgeUs = cutoff - now;
         const M::Status status = commissioning_->startRpdo(plan, now, cutoff);
         if (!status) {
@@ -2984,8 +3078,8 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             if (device_)
                 plan.reads = device_->readOptions(L::ReadKind::STATE);
             else
-                plan.reads.queueTimeoutUs = plan.reads.responseTimeoutUs = 100000;
-            plan.write.queueTimeoutUs = plan.write.responseTimeoutUs = 100000;
+                plan.reads.responseTimeoutUs = responseTimeout();
+            plan.write.responseTimeoutUs = responseTimeout();
             plan.maximumAgeUs = cutoff - now; // The command's own window, console policy.
             status = commissioning_->startNodeSetting(plan, now, cutoff);
         }
@@ -3085,8 +3179,8 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
                 if (device_)
                     plan.reads = device_->readOptions(L::ReadKind::IDENTITY);
                 else
-                    plan.reads.queueTimeoutUs = plan.reads.responseTimeoutUs = 100000;
-                plan.write.queueTimeoutUs = plan.write.responseTimeoutUs = 100000;
+                    plan.reads.responseTimeoutUs = responseTimeout();
+                plan.write.responseTimeoutUs = responseTimeout();
                 plan.maximumAgeUs = cutoff - now; // The command's own window, console policy.
                 // Counted once admitted (fix round f2, O-L6): a command refused before any read keeps the count.
                 plan.attemptOrdinal = persistenceAttempts_[node] + 1;
@@ -3183,7 +3277,7 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             if (device_)
                 options = device_->readOptions(kind);
             else
-                options.queueTimeoutUs = options.responseTimeoutUs = 100000;
+                options.responseTimeoutUs = responseTimeout();
             const auto status = app_.requestOrdinaryRead(kind, now, now + 1000000, options);
             if (!status) {
                 rejectStatus(status);
@@ -3402,7 +3496,7 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
         if (device_)
             options = device_->readOptions(kind);
         else
-            options.queueTimeoutUs = options.responseTimeoutUs = 100000;
+            options.responseTimeoutUs = responseTimeout();
         const M::Status prepared = app_.requestOrdinaryRead(kind, now, cutoff, options, mask);
         if (!prepared) {
             rejectStatus(prepared);
@@ -3699,7 +3793,7 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
                 return;
             }
             L::ReadOptions options;
-            options.queueTimeoutUs = options.responseTimeoutUs = 100000;
+            options.responseTimeoutUs = responseTimeout();
             const auto status = app_.requestOrdinaryRead(L::ReadKind::DRIVER_MOTION_PARAMETERS, now,
                                                          now + 1000000, options);
             if (!status) {

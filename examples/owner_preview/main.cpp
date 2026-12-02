@@ -124,7 +124,6 @@ int main() {
         !owner.beginOperation(sequence, 1, 1000, 0))
         return 1;
     L::ReadOptions options;
-    options.queueTimeoutUs = 100;
     options.responseTimeoutUs = 100;
     L::DriverContext context;
     if (!L::prepareControlRead(context, target, 1, 0, 1000, options))

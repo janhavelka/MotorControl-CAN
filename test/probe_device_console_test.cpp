@@ -427,7 +427,7 @@ void monitorOwnsSampleGaps() {
         foreign.turn();
     CHECK(foreign.device.monitoring() && foreign.app.readContext().state == M::ReadState::EMPTY);
     L::ReadOptions options;
-    options.queueTimeoutUs = options.responseTimeoutUs = 10000;
+    options.responseTimeoutUs = 10000;
     CHECK(foreign.app.requestProbe(foreign.now, foreign.now + 20000, options));
     const uint32_t operation = foreign.app.readContext().operation;
     CHECK(foreign.device.stopMonitor(foreign.now));
@@ -479,7 +479,7 @@ E::AcquisitionPlan capturePlan(const Rig& r, L::ReadKind kind) {
     std::strcpy(plan.observations, "test-owned-synthetic-wire-events");
     plan.target = *r.app.selected();
     plan.kind = kind;
-    plan.options.queueTimeoutUs = plan.options.responseTimeoutUs = 100000;
+    plan.options.responseTimeoutUs = 100000;
     plan.deadlineUs = r.now + 1000000;
     return plan;
 }

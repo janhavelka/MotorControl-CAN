@@ -66,7 +66,7 @@ from s2_smoke import BENCH_READY, PASSIVE, pulse_en
 
 CONSOLE_APP = "probe-idf-optak-console"
 TEXT_LIMIT = 255  # ProbeConsole::LINE_CAPACITY minus its NUL.
-TOKEN_LIMIT = 24
+TOKEN_LIMIT = 32
 ID_MAX = 4294967295
 AFTER_BOOT_S = 2.0  # The smoke image prints SMOKE ready within this host bound; this image prints nothing.
 ATTACH_SETTLE_S = 0.5

@@ -79,11 +79,11 @@ Status startReport(const ReadContext& state, const ReadTarget& current, uint64_t
                    StartReport& report, uint8_t& mode) {
     // One observation reused for both blocks: it is about 0.5 KB, and these checks run on console stacks.
     StateObservation block;
-    if (!getStateBlock(state, StateBlock::STATUS, current, now, age, block))
+    if (!getDecisionBlock(state, StateBlock::STATUS, current, now, age, block, DECISION_STOP))
         return refuse(RecordCheckError::STATE, "the state read has no current STATUS and MONITORS");
     const uint16_t statusword = block.statusword;
     const uint8_t modeRaw = block.modeRaw;
-    if (!getStateBlock(state, StateBlock::MONITORS, current, now, age, block))
+    if (!getDecisionBlock(state, StateBlock::MONITORS, current, now, age, block, DECISION_MONITOR))
         return refuse(RecordCheckError::STATE, "the state read has no current STATUS and MONITORS");
     report.statusword = statusword;
     report.monitor = block.monitor;

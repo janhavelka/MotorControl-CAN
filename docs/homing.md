@@ -1,5 +1,12 @@
 # Lichuan homing and reference evidence
 
+A caller can select an explicit cutoff or `HomeOptions::noDeadline` with a zero cutoff, and can disable the
+poll-count bound with `maxPolls = 0` for unbounded observation. Each yielded SDO attempt still expires.
+`TimingPolicy::homeAgeUs` selects the optional elapsed-age guard. Node identity, post-command acquisition,
+input configuration and fixture qualification still apply. The session can use qualified TPDO input status
+alongside the motion fields when a complete decision report is available. The console accepts
+`deadline MS|none` on a home request.
+
 The native speed, ramp and position units, their whole-rpm and ramp-time limits and the measured delivered rate are
 explained in [Speed, ramp and position units](speed_units.md).
 

@@ -637,7 +637,7 @@ void testArmingAndMove() {
     uint32_t trial = 0;
     // No arming yet: the console has no motion attachment and refuses motion itself; nothing is sent.
     CHECK(has(r->command("@1 host 0"), "\"ok\":true"));
-    CHECK(has(r->command("@2 move relative 16 steps native 1 configured"), "attach_actual_axis"));
+    CHECK(has(r->command("@2 move relative 16 steps native 1 configured deadline 10000"), "attach_actual_axis"));
     // Before the enable the arming refuses as MOVE does: no ordinary SDO qualification, no 000F yet.
     const size_t early = r->driver.requests.size();
     const char* refusal = r->start(arm(1, trial));
@@ -659,7 +659,14 @@ void testArmingAndMove() {
     CHECK(has(r->command("@3 accel 1000", 100), "\"ok\":true"));
     CHECK(has(r->command("@4 decel 1000", 100), "\"ok\":true"));
     first = r->driver.requests.size();
-    const std::string moved = r->command("@5 move relative 16 steps native 1 configured", 8000);
+    CHECK(has(r->command("@93 move relative 16 steps native 1 configured", 100), "deadline MS|none"));
+    CHECK(r->driver.requests.size() == first);
+    CHECK(has(r->command("@94 timing arming-age 1", 100), "\"arming_age_us\":\"1\""));
+    CHECK(has(r->command("@95 move relative 16 steps native 1 configured deadline none", 100), "arming_age_us=1"));
+    CHECK(r->driver.requests.size() == first);
+    CHECK(has(r->command("@96 timing arming-age off", 100), "\"arming_age_us\":\"0\""));
+    const std::string moved = r->command("@5 move relative 16 steps native 1 configured deadline none", 8000);
+    CHECK(has(moved, "\"deadline_source\":\"none\""));
     CHECK(has(moved, "\"id\":5,\"command\":\"move\",\"ok\":true,\"status\":\"OK\",\"result\":\"accepted\""));
     CHECK(has(moved, "\"type\":\"terminal\",\"id\":5,\"command\":\"move\",\"ok\":true"));
     size_t at = first;
@@ -677,7 +684,7 @@ void testArmingAndMove() {
     CHECK(r->route.motionAdmissions() == routes + 1 && r->console.holds());
     CHECK(has(r->command("@6 release 1", 100), "\"ok\":true") && !r->console.holds());
     // The admission consumed the borrowed prerequisites: a second move needs a new arming.
-    CHECK(has(r->command("@7 move relative 16 steps native 1 configured", 100), "prerequisites"));
+    CHECK(has(r->command("@7 move relative 16 steps native 1 configured deadline 10000", 100), "prerequisites"));
     CHECK(r->route.motionAdmissions() == routes + 1);
     // Route scratch reuse no longer destroys the owned arming. Its already-consumed
     // motion prerequisites still refuse through the public helper, without new work.
@@ -686,11 +693,11 @@ void testArmingAndMove() {
     E::RouteArming gone;
     CHECK(!r->route.armed(gone));
     r->release();
-    CHECK(has(r->command("@8 move relative 16 steps native 1 configured", 100), "prerequisites"));
+    CHECK(has(r->command("@8 move relative 16 steps native 1 configured deadline 10000", 100), "prerequisites"));
     // Armed again: the per-case cap counts the console's moves with MOVE routes, three per node per boot.
     for (unsigned n = 0; n < 2; ++n) {
         armed(*r, trial);
-        const std::string again = r->command("@" + std::to_string(20 + n) + " move relative 16 steps native 1 configured",
+        const std::string again = r->command("@" + std::to_string(20 + n) + " move relative 16 steps native 1 configured deadline 10000",
                                              8000);
         CHECK(has(again, "\"type\":\"terminal\"") && has(again, "\"command\":\"move\",\"ok\":true"));
         CHECK(has(r->command("@" + std::to_string(30 + n) + " release " + std::to_string(2 + n), 100), "\"ok\":true"));
@@ -698,7 +705,7 @@ void testArmingAndMove() {
     }
     CHECK(r->route.motionAdmissions() == routes + 3);
     armed(*r, trial);
-    CHECK(r->send("@40 move relative 16 steps native 1 configured") == E::ConsoleInput::REFUSED);
+    CHECK(r->send("@40 move relative 16 steps native 1 configured deadline 10000") == E::ConsoleInput::REFUSED);
     CHECK(has(r->console.reply(), "bench_motion_budget_spent"));
     // A stop is never refused for the caps.
     CHECK(has(r->command("@41 stop normal", 2000), "\"command\":\"stop\""));
@@ -718,7 +725,7 @@ void testConsoleStop() {
     armed(*r, trial);
     CHECK(has(r->command("@2 accel 1000", 100), "\"ok\":true") && has(r->command("@3 decel 1000", 100), "\"ok\":true"));
     const uint8_t before = r->route.motionAdmissions();
-    CHECK(has(r->command("@4 move relative 16 steps native 1 configured", 1500), "\"result\":\"accepted\""));
+    CHECK(has(r->command("@4 move relative 16 steps native 1 configured deadline 10000", 1500), "\"result\":\"accepted\""));
     CHECK(r->one.moveActive());
     const size_t first = r->driver.requests.size();
     const std::string stopped = r->command("@5 stop normal", 8000);
@@ -788,7 +795,7 @@ void testScaleAndMoveby() {
     // An absolute target in steps of the host's motor frame, from its explicit origin.
     armed(*r, trial);
     first = r->driver.requests.size();
-    const std::string to = r->command("@11 moveto 0", 8000);
+    const std::string to = r->command("@11 moveto 0 deadline 10000", 8000);
     if (!has(to, "\"type\":\"terminal\",\"id\":11,\"command\":\"moveto\",\"ok\":true"))
         std::fprintf(stderr, "%s\n", to.c_str());
     CHECK(has(to, "\"type\":\"terminal\",\"id\":11,\"command\":\"moveto\",\"ok\":true") && d.position == 0);
@@ -948,7 +955,7 @@ void testExplicitMoveChangeArming() {
         CHECK(has(r->command("@2 accel 500", 50), "\"ok\":true"));
         CHECK(has(r->command("@3 decel 500", 50), "\"ok\":true"));
         d.velocity = 30; // Only the fake's post-trigger feedback reports this native running rate.
-        CHECK(r->send("@4 move absolute 800 steps native 30 configured") == E::ConsoleInput::FORWARDED);
+        CHECK(r->send("@4 move absolute 800 steps native 30 configured deadline 10000") == E::ConsoleInput::FORWARDED);
         for (unsigned n = 0; n < 2000 &&
              !(r->one.moveAction().latest.present && r->one.moveAction().phase == L::MovePhase::WAITING); ++n)
             r->turn();
@@ -1047,15 +1054,15 @@ void testRecordBoundMove() {
     CHECK(has(r->command("@6 record use relative", 100), "\"state\":\"bound\""));
     CHECK(r->driver.requests.size() == first); // Load and use send nothing.
     // Outside the box: refused by the record before any TX, the arming's prerequisites kept.
-    std::string out = r->command("@7 move relative 500 steps native 1 configured", 100);
+    std::string out = r->command("@7 move relative 500 steps native 1 configured deadline 10000", 100);
     CHECK(has(out, "\"ok\":false") &&
           has(out, ("\"detail\":" + std::to_string(int(L::RecordCheckError::DISTANCE))).c_str()));
-    out = r->command("@8 move relative 16 steps native 120 configured", 100);
+    out = r->command("@8 move relative 16 steps native 120 configured deadline 10000", 100);
     CHECK(has(out, "\"ok\":false") &&
           has(out, ("\"detail\":" + std::to_string(int(L::RecordCheckError::SPEED))).c_str()));
     CHECK(r->driver.requests.size() == first && !r->one.moveActive());
     // Inside: the move runs on the record's evidence (its id, not the arming's 19) and completes.
-    out = r->command("@9 move relative 16 steps native 1 configured", 8000);
+    out = r->command("@9 move relative 16 steps native 1 configured deadline 10000", 8000);
     CHECK(has(out, "\"type\":\"terminal\",\"id\":9,\"command\":\"move\",\"ok\":true"));
     CHECK(r->one.moveAction().state == M::ActionState::SUCCEEDED && r->one.moveAction().evidence.record == id &&
           r->axis1.motion.normalResult().record == id && d.position == 16);
@@ -1066,7 +1073,7 @@ void testRecordBoundMove() {
     CHECK(r->run(arm(1, trial, spec) + ",1").failure == E::RouteFailure::NONE);
     r->turns(2);
     d.travelReads = 100000; // Manufactured continuing travel, no completion law.
-    CHECK(r->send("@11 move relative 16 steps native 30 configured") == E::ConsoleInput::FORWARDED);
+    CHECK(r->send("@11 move relative 16 steps native 30 configured deadline 10000") == E::ConsoleInput::FORWARDED);
     for (unsigned n = 0; n < 2000 &&
          !(r->one.moveAction().latest.present && r->one.moveAction().phase == L::MovePhase::WAITING); ++n)
         r->turn();
@@ -1235,7 +1242,7 @@ void testRefusedArming() {
     CHECK(has(r->command("@1 host 0", 100), "\"ok\":true"));
     armed(*r, trial);
     CHECK(has(r->command("@2 accel 1000", 100), "\"ok\":true") && has(r->command("@3 decel 1000", 100), "\"ok\":true"));
-    const std::string moved = r->command("@4 move relative 16 steps native 1 configured", 8000);
+    const std::string moved = r->command("@4 move relative 16 steps native 1 configured deadline 10000", 8000);
     CHECK(has(moved, "\"type\":\"terminal\",\"id\":4,\"command\":\"move\",\"ok\":true") && r->console.holds());
     r->release();
     // The retained move result refuses the new prerequisites (ProbeMotion): the arming is refused whole.
@@ -1249,7 +1256,7 @@ void testRefusedArming() {
     // The refused arming did not replenish consumed prerequisites; nothing is counted or sent.
     const size_t first = r->driver.requests.size();
     const uint8_t admissions = r->route.motionAdmissions();
-    CHECK(has(r->command("@6 move relative 16 steps native 1 configured", 100), "prerequisites"));
+    CHECK(has(r->command("@6 move relative 16 steps native 1 configured deadline 10000", 100), "prerequisites"));
     r->turns(20);
     CHECK(r->downloadsFrom(first) == 0 && r->route.motionAdmissions() == admissions);
     wholeLines(r->uart.output);
@@ -1313,7 +1320,7 @@ void testFaultHoldsBack() {
     r->turns(3);
     CHECK(r->services.node(0)->emcyCount == 1);
     const size_t first = r->driver.requests.size();
-    const std::string moved = r->command("@4 move relative 16 steps native 1 configured", 3000);
+    const std::string moved = r->command("@4 move relative 16 steps native 1 configured deadline 10000", 3000);
     CHECK(has(moved, "\"result\":\"accepted\"") && has(moved, "\"type\":\"terminal\",\"id\":4,\"command\":\"move\",\"ok\":false"));
     CHECK(r->downloadsFrom(first) == 0 && r->one.faultBlocked());
 }
@@ -1345,12 +1352,12 @@ void testTwoArmedAxes() {
     CHECK(has(r->command("@3 accel 1000", 20), "\"ok\":true"));
     CHECK(has(r->command("@4 decel 1000", 20), "\"ok\":true"));
     const unsigned admissions = r->route.motionAdmissions();
-    CHECK(has(r->command("@5 move relative 16 steps native 1 configured", 250), "\"result\":\"accepted\""));
+    CHECK(has(r->command("@5 move relative 16 steps native 1 configured deadline 10000", 250), "\"result\":\"accepted\""));
     CHECK(r->one.moveActive());
     CHECK(has(r->command("@6 useaddr 2", 20), "\"ok\":true"));
     CHECK(has(r->command("@7 accel 1000", 20), "\"ok\":true"));
     CHECK(has(r->command("@8 decel 1000", 20), "\"ok\":true"));
-    CHECK(has(r->command("@9 move relative 32 steps native 1 configured", 250), "\"result\":\"accepted\""));
+    CHECK(has(r->command("@9 move relative 32 steps native 1 configured deadline 10000", 250), "\"result\":\"accepted\""));
     CHECK(r->one.moveActive() && r->two.moveActive());
     CHECK(r->route.motionAdmissions() == admissions + 2);
     // Select the first axis, then address the second stop explicitly. Selection is unchanged.
@@ -1592,7 +1599,7 @@ void testSingleArmingGuard() {
     CHECK(has(accel, "TRIAL_PLAN") && accel.rfind("TRIAL_") < accel.find("\"id\":2,") && m.lastTurns > 100);
     CHECK(has(m.key('r'), "TRIAL record released"));
     CHECK(has(m.console("@" + std::to_string(++request) + " decel 1000", "\"id\":3,"), "\"ok\":true"));
-    CHECK(has(m.console("@" + std::to_string(++request) + " move absolute 800 steps native 30 configured", "\"id\":4,"),
+    CHECK(has(m.console("@" + std::to_string(++request) + " move absolute 800 steps native 30 configured deadline 10000", "\"id\":4,"),
               "\"result\":\"accepted\""));
     CHECK(r->one.moveActive() && r->console.holds());
     const size_t requests = r->driver.requests.size();
@@ -1648,15 +1655,15 @@ void testPairedArming() {
     // Each axis's record of its own reads: node 1's were taken first, node 2's after them.
     CHECK(r->axis1.armedState.servicedUs && r->axis2.armedState.servicedUs > r->axis1.armedState.servicedUs);
     const uint64_t armedUs = r->uart.now;
-    const char* lines[] = {"useaddr 1", "accel 1000", "decel 1000", "move absolute 800 steps native 30 configured",
-                           "useaddr 2", "accel 1000", "decel 1000", "move absolute 1600 steps native 30 configured"};
+    const char* lines[] = {"useaddr 1", "accel 1000", "decel 1000", "move absolute 800 steps native 30 configured deadline 10000",
+                           "useaddr 2", "accel 1000", "decel 1000", "move absolute 1600 steps native 30 configured deadline 10000"};
     for (const char* text : lines) {
         const std::string tag = "\"id\":" + std::to_string(++request) + ",";
         const std::string out = m.console("@" + std::to_string(request) + " " + text, tag, 400);
         CHECK(has(out, "\"ok\":true") && m.lastTurns < 100 && !has(out, "TRIAL_"));
     }
     CHECK(r->one.moveActive() && r->two.moveActive() && r->route.motionAdmissions() == admissions + 2);
-    CHECK(r->uart.now - armedUs < 9 * (uint64_t(E::ROUTE_QUEUE_US) + E::ROUTE_RESPONSE_US));
+    CHECK(r->uart.now - armedUs < 9 * MotorControlCAN::serviceBudgetUs(E::ROUTE_RESPONSE_US));
     // The full record waits for the console's results; `r` waits for `d`.
     CHECK(has(m.key('d'), "DUMP refused reason=console"));
     CHECK(has(m.key('r'), "TRIAL release refused reason=undumped; d first") && r->route.record());
@@ -1744,8 +1751,8 @@ void testGroupQuickStopAfterGroupHalt() {
     for (unsigned i = 0; i < 5000 && !has(r->notices, "CONSOLE "); ++i)
         m.turn();
     CHECK(has(r->notices, "CONSOLE armed pair nodes=1,2"));
-    const char* lines[] = {"useaddr 1", "accel 1000", "decel 1000", "move absolute 800 steps native 30 configured",
-                           "useaddr 2", "accel 1000", "decel 1000", "move absolute 1600 steps native 30 configured"};
+    const char* lines[] = {"useaddr 1", "accel 1000", "decel 1000", "move absolute 800 steps native 30 configured deadline 10000",
+                           "useaddr 2", "accel 1000", "decel 1000", "move absolute 1600 steps native 30 configured deadline 10000"};
     for (const char* text : lines) {
         const std::string tag = "\"id\":" + std::to_string(++request) + ",";
         CHECK(has(m.console("@" + std::to_string(request) + " " + text, tag, 400), "\"ok\":true"));
@@ -1766,18 +1773,11 @@ void testGroupQuickStopAfterGroupHalt() {
     tag = "\"id\":" + std::to_string(++request) + ",";
     CHECK(has(m.console("@" + std::to_string(request) + " release " + std::to_string(groupHalt), tag, 400),
               "\"ok\":true"));
-    // Just past the stop age cap of each move's last cycle (BenchConsole::nameStop: seven fields at the route
-    // budgets) and still inside it for each HALT's last cycle, as on the bench: only the HALT's report is fresh.
-    const uint64_t age = 7 * (uint64_t(E::ROUTE_QUEUE_US) + E::ROUTE_RESPONSE_US);
-    uint64_t moveLast = 0, haltLast = UINT64_MAX;
-    for (E::AxisSession* s : {&r->one, &r->two}) {
-        moveLast = std::max(moveLast, s->moveObservation().servicedUs);
-        haltLast = std::min(haltLast, s->stopAction(L::StopKind::HALT).read.servicedUs);
-    }
-    while (r->uart.now <= moveLast + age + 2000)
+    // With the optional age guard off a later quick stop still uses the acknowledged HALT cycle.
+    const uint64_t haltLast = std::max(r->one.stopAction(L::StopKind::HALT).read.servicedUs,
+                                       r->two.stopAction(L::StopKind::HALT).read.servicedUs);
+    while (r->uart.now <= haltLast + 5000000)
         m.turn();
-    // The console admits the stop when the line is fed, at this time: each HALT's report is still fresh then.
-    CHECK(haltLast > moveLast && r->uart.now < haltLast + age);
     const size_t first = r->driver.requests.size(), mark = r->uart.output.size();
     tag = "\"id\":" + std::to_string(++request) + ",";
     CHECK(has(m.console("@" + std::to_string(request) + " stop all fast", tag, 400), "\"axis_count\":2"));
@@ -1835,7 +1835,7 @@ void testPairRefusals() {
     CHECK(has(r->command("@1 host 0", 100), "\"ok\":true"));
     armed(*r, trial);
     CHECK(has(r->command("@2 accel 1000", 100), "\"ok\":true") && has(r->command("@3 decel 1000", 100), "\"ok\":true"));
-    CHECK(has(r->command("@4 move relative 16 steps native 1 configured", 8000), "\"type\":\"terminal\",\"id\":4"));
+    CHECK(has(r->command("@4 move relative 16 steps native 1 configured deadline 10000", 8000), "\"type\":\"terminal\",\"id\":4"));
     CHECK(r->console.holds());
     r->release();
     const uint32_t before = r->axis1.armedTrial;
@@ -1849,7 +1849,7 @@ void testPairRefusals() {
     CHECK(r->axis1.armedTrial == before && r->axis2.armedTrial == 0);
     first = r->driver.requests.size();
     CHECK(has(r->command("@6 useaddr 2", 50), "\"ok\":true"));
-    CHECK(has(r->command("@7 move absolute 16 steps native 1 configured", 100), "\"ok\":false"));
+    CHECK(has(r->command("@7 move absolute 16 steps native 1 configured deadline 10000", 100), "\"ok\":false"));
     CHECK(r->downloadsFrom(first) == 0);
     wholeLines(r->uart.output);
 }

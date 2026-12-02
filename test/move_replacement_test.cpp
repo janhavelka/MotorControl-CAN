@@ -30,7 +30,7 @@ struct Fixture {
     L::MoveReplacementRequest request;
     // flagged: the original's record names another firmware (1009), so the original runs firmware unqualified.
     // acceleration: the original's 6083 comes from 300 rpm/s (prepareAccelerationRamp, 100 ms).
-    explicit Fixture(bool flagged = false, bool acceleration = false, Limit limit = Limit::NONE) {
+    explicit Fixture(bool flagged = false, bool acceleration = false, Limit limit = Limit::NONE, bool noDeadline = false) {
         rig.ready();
         rig.drive.travelReads = 100;
         rig.drive.velocity = 30;
@@ -52,6 +52,9 @@ struct Fixture {
             ramps.rampSource = ramp.source;
         }
         L::MoveOptions policy = options();
+        policy.noDeadline = noDeadline;
+        if (noDeadline)
+            policy.maximumAgeUs = 0;
         if (limit != Limit::NONE) {
             L::DriverContext inputConfiguration;
             const uint16_t functions[7] = {0, 2}; // DI1 positive limit.
@@ -95,7 +98,7 @@ struct Fixture {
         CHECK(L::advanceMove(original, observation, live, current, M::MoveInterruption::REPLACED,
                              rig.now));
         CHECK(rig.owner.beginOperation(rig.a.sequence(), changed.operation, changed.deadlineUs,
-                                       rig.now));
+                                       rig.now, changed.options.noDeadline));
     }
     void service() {
         L::PreparedMove work;
@@ -213,6 +216,29 @@ void refusals() {
         CHECK(!f.prepare());
         unchanged.unchanged(f.changed);
     }
+}
+void replacementBudget() {
+    Fixture finite;
+    finite.original.options.maximumAgeUs = 0;
+    finite.original.options.service.responseTimeoutUs = 100;
+    const uint64_t required = (L::MOVE_SERVICE_STEPS + 8) * M::serviceBudgetUs(100);
+    finite.rig.now = finite.original.deadlineUs - required;
+    CHECK(!finite.prepare());
+    --finite.rig.now;
+    CHECK(finite.prepare() && finite.changed.deadlineUs == finite.original.deadlineUs);
+
+    Fixture unlimited(false, false, Limit::NONE, true);
+    unlimited.rig.now += 30000000;
+    unlimited.evidence.gate = L::MoveChangeGate::MEASURED;
+    unlimited.evidence.parameterMask = 2;
+    unlimited.evidence.fallingEdgeQualified = unlimited.evidence.bufferedQualified = true;
+    unlimited.evidence.completionQualified = unlimited.evidence.stopQualified = true;
+    unlimited.request.mode = L::MoveReplacementMode::BUFFERED;
+    CHECK(unlimited.prepare() && unlimited.changed.options.noDeadline && !unlimited.changed.deadlineUs);
+    unlimited.handoff();
+    unlimited.service();
+    CHECK(unlimited.changed.setupHistory[1].protocolAcknowledged &&
+          unlimited.changed.setupHistory[1].transfer.noDeadline);
 }
 void changedSubdivision() {
     Fixture f;
@@ -367,6 +393,7 @@ void replacementRetainsConnectedInputGuard() {
 } // namespace
 
 int main() {
+    replacementBudget();
     changedSubdivision();
     accelerationFormOriginalAdmitsNoReplacement();
     qualificationAndValidationAreAtomic();

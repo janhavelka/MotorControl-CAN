@@ -185,7 +185,7 @@ int main() {
 
     // Caller's evidence comes from an ordinary read, under this reservation.
     L::ActionOptions options;
-    options.service.queueTimeoutUs = options.service.responseTimeoutUs = 2000;
+    options.service.responseTimeoutUs = 2000;
     options.observationIntervalUs = 1000;
     options.maximumAgeUs = 36000;
     options.commandIntervalUs = L::ENABLE_WORD_INTERVAL_US;

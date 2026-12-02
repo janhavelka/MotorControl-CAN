@@ -123,7 +123,7 @@ MotorControlCANOwner::BusAdmission admitExplicitMarker(FirmwareProbe& firmware, 
     marker.uploadSize = C::SdoUploadSize::EXACT;
     marker.allowSegmentedUpload = false;
     marker.size = 4;
-    marker.queueTimeoutUs = marker.responseTimeoutUs = 250000; // Host policy, the bench routes' own.
+    marker.responseTimeoutUs = 250000; // Host policy, the bench routes' own.
     marker.deadlineUs = now + 500000;
     marker.operation = marker.request = marker.step = identity;
     // The binding's marker list in order; the owner refuses an object that is retained on the route or

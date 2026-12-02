@@ -31,13 +31,13 @@ bool prepareNmtVelocity(NmtVelocityRecord& out, const AxisSession& axis,
         v.observation != L::VelocityObservation::RUNNING || !v.runningPolls || !v.runningObserved ||
         !v.latest.present || v.latest.velocity <= 0 || v.rate.effectiveNative < 6 ||
         v.rate.effectiveNative > 30 || v.change.present || v.transmissionNoted ||
-        now < v.latest.latestUs || now - v.latest.earliestUs > v.options.maximumAgeUs ||
+        now < v.latest.latestUs || (v.options.maximumAgeUs && now - v.latest.earliestUs > v.options.maximumAgeUs) ||
         !word || word->outcome != C::SdoOutcome::SUCCESS || word->effectUncertain ||
         word->transfer.index != 0x6040 || word->transfer.size != 2 ||
         word->transfer.data[0] != 0x0f || word->transfer.data[1] ||
         now >= v.eligibleUs || v.eligibleUs - now <= 2 * NMT_VELOCITY_STAGE_US ||
         v.eligibleUs >= v.stopDueUs ||
-        v.stopDueUs - v.eligibleUs <= 7ull * (v.options.service.queueTimeoutUs + v.options.service.responseTimeoutUs))
+        v.stopDueUs - v.eligibleUs <= 7ull * M::serviceBudgetUs(v.options.service.responseTimeoutUs))
         return false;
     unsigned slot = 0;
     for (; slot < C::SdoClient::CHANNELS; ++slot) {

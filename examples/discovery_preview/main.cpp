@@ -35,7 +35,7 @@ int main() {
     plan.mode = E::DiscoveryMode::PROBE;
     plan.maximumServices = 1;
     plan.maximumAgeUs = 100;
-    plan.options.queueTimeoutUs = plan.options.responseTimeoutUs = 20;
+    plan.options.responseTimeoutUs = 20;
     plan.serviceBudget.rx = plan.serviceBudget.events = 8;
     plan.serviceBudget.tx = plan.serviceBudget.starts = 1;
     if (!scan.begin(plan, actual, 0, 100) || fake.transmitCalls())

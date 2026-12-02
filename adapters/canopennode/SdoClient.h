@@ -408,7 +408,8 @@ public:
     /** Copy complete work and reserve its result, without initiating TX.
      * @param[in] slot Configured unique channel, not unresolved or occupied.
      * @param[in] transfer Borrowed complete request with explicit size 1..32,
-     * nonzero identities/budgets and future exclusive overall deadline.
+     * nonzero identities and response timeout. A finite deadline must be in the future;
+     * noDeadline requires deadlineUs zero and leaves queue, handoff and reply cutoffs finite.
      * Download data are copied before return. Block and larger forms reject.
      * @param[in] nowUs Nondecreasing supplied microseconds, including zero; never wraps.
      * @param[out] id Published only on success; no alias with input or adapter storage.

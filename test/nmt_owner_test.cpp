@@ -160,7 +160,6 @@ struct Rig {
         out.transfer.readEffect = C::SdoReadEffect::REVIEWED_NON_CHANGING;
         out.transfer.index = download ? 0x6040 : 0x6041;
         out.transfer.size = 2;
-        out.transfer.queueTimeoutUs = 20;
         out.transfer.responseTimeoutUs = 50;
         out.transfer.deadlineUs = 100;
         O::RequestId id;

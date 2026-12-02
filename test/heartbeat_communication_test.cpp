@@ -79,14 +79,14 @@ struct Fixture {
         review.procedureRecord = 3;
         review.authorizationRecord = 4;
         request.producerTimeRaw = 1000;
-        options.queueTimeoutUs = options.responseTimeoutUs = 100;
+        options.responseTimeoutUs = 100;
         C::SdoTransfer t;
         t.channel = reservation.target.channel;
         t.operation = t.request = t.step = 1;
         t.index = 0x1017;
         t.size = 2;
         t.deadlineUs = 1000;
-        t.queueTimeoutUs = t.responseTimeoutUs = 100;
+        t.responseTimeoutUs = 100;
         baseline = terminal(t, 40);
     }
     void preOp() {

@@ -276,6 +276,34 @@ bool CanBusOwner::health(const Binding& binding, Health& output) const noexcept 
                  : Health();
     return true;
 }
+bool CanBusOwner::timing(const Binding& binding, MotorControlCAN::TimingPolicy& output) const noexcept {
+    const int i = channel(binding);
+    if (i < 0 || overlap(&output, sizeof output, this, sizeof *this) ||
+        overlap(&output, sizeof output, &services_, sizeof services_) ||
+        overlap(&output, sizeof output, &binding, sizeof binding))
+        return false;
+    output = health_[i].bound && sameIdentity(health_[i].binding, binding)
+                 ? health_[i].value.timing : MotorControlCAN::TimingPolicy();
+    return true;
+}
+bool CanBusOwner::setTiming(const Binding& binding, const MotorControlCAN::TimingPolicy& policy,
+                            uint64_t now) noexcept {
+    const int i = channel(binding);
+    if (entered_ || i < 0 || now < lastUs_ ||
+        !MotorControlCAN::validResponseTimeout(policy.responseTimeoutUs) || !policy.estimateFactorPercent ||
+        (policy.stopAgeUs && policy.stopAgeUs < MotorControlCAN::minimumStopAgeUs(policy.responseTimeoutUs)) ||
+        overlap(&policy, sizeof policy, this, sizeof *this))
+        return false;
+    refreshHealth(now);
+    health_[i].value.timing = policy;
+    health_[i].timingConfigured = true;
+    lastUs_ = now;
+    return true;
+}
+bool CanBusOwner::timingConfigured(const Binding& binding) const noexcept {
+    const int i = channel(binding);
+    return i >= 0 && health_[i].timingConfigured && sameIdentity(health_[i].binding, binding);
+}
 bool CanBusOwner::driverState(const Binding& binding, DriverState& output) const noexcept {
     if (overlap(&output, sizeof output, this, sizeof *this) ||
         overlap(&output, sizeof output, &services_, sizeof services_) ||

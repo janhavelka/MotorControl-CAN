@@ -126,6 +126,34 @@ count, not a timing qualification:
   measure `maxServiceGapUs` on the board before relying on a large N.
 - Bus time, CANopen node IDs 1..127 and the per-turn limits above stay real limits.
 
+## Binding timing
+
+`MotorControlCAN::TimingPolicy` in `Timing.h` defines host defaults.
+`CanBusOwner::timing` reads one configured binding. `setTiming` validates
+the binding and policy for subsequent work. An admitted request carries its
+own timeout and operation deadline state. Direct service callers can supply
+`ReadOptions::responseTimeoutUs` explicitly.
+
+The default response timeout is 100,000 microseconds. The supported range is
+1 through UINT32_MAX microseconds. Prompt 56 measured TX done to the next RX
+at 0.15 to 0.26 ms, and a mean read of 4.22 ms including host service on the
+event-woken S2. The default allows contention and scheduling delays.
+[Throughput measurements](reports/prompt_56.md)
+
+One timeout covers queueing, staging and waiting for TX handoff together.
+Handoff starts one reply timeout. An earlier operation deadline wins at
+every phase, including equality. `serviceBudgetUs(timeout)` widens before
+doubling for reservation calculations. Processing timeout after possible
+transmission retains the effect evidence. Outstanding driver TX must retire
+before reuse of that channel. Independent nodes remain serviceable.
+
+The six observation-age guards default to off. A positive cap is inclusive
+and applies to the earliest required component. A positive `stopAgeUs`
+must cover five complete service budgets at the selected response timeout.
+`setTiming` checks both values together on every change. Heartbeat consumer time and
+controller TX retirement keep their own clocks. The default move estimate
+multiplies travel plus both ramp times by 200 percent and adds 5 seconds.
+
 ## Admission and lifetime
 
 `beginSequence(binding, producer, nowUs, id)` reserves actual configured identity.
@@ -133,8 +161,10 @@ It rejects aliases of the same logical axis or physical peer, stale node epochs
 and any quarantined peer channel. It never configures a drive or discovers nodes.
 The reservation survives waits, released requests and operation boundaries.
 
-`beginOperation` selects a strictly increasing nonzero operation and fixed
-exclusive deadline. It requires no nonterminal request in that reservation;
+`beginOperation` selects a strictly increasing nonzero operation and either
+a fixed exclusive deadline or an explicit `noDeadline` state with zero
+deadline time. Each service retains its own finite cutoff. The operation
+requires no nonterminal request in that reservation;
 older retained terminals remain inspectable and unchanged. Continuous exclusion
 spans prerequisite reads and later settings while each operation can restart
 step numbering. `admit` validates exact route,

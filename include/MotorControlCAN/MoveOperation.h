@@ -39,7 +39,8 @@ enum class MoveInterruption : uint8_t {
     DRIVE_FAULT, ///< Independently routed checked drive fault. Nothing is cleared.
     INVALIDATED, ///< Route, reservation, node, configuration or owner lifecycle withdrawn.
     REPLACED, ///< Local observation handed to a retained replacement, never physical interruption proof.
-    DEADLINE ///< Immutable processing cutoff reached: `now >= deadlineUs`.
+    DEADLINE, ///< Immutable processing cutoff reached: `now >= deadlineUs`.
+    IDS_EXHAUSTED ///< Owner cannot assign another request identity without wrapping.
 };
 /** Copied host association. Both results retain their identities; observationSuperseded means only
  * that the original local observer was withdrawn for the replacement. */

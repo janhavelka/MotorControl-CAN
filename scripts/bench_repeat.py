@@ -39,7 +39,7 @@ def build_scenario(args):
         raise ValueError("count must be 1..20 pairs")
     if args.target == 0:
         raise ValueError("comparison requires a nonzero relative displacement")
-    moves = tuple(f"move relative {args.target} steps native {args.rpm} configured setup {setup} basis actual"
+    moves = tuple(f"move relative {args.target} steps native {args.rpm} configured setup {setup} basis actual deadline {max(1, int(args.timeout * 1000))}"
                   for _ in range(args.count) for setup in ("write", "verify"))
     commands = (f"accel {args.ramp_up_ms} ms", f"decel {args.ramp_down_ms} ms") + moves
     inputs = scenarios._inputs(args)

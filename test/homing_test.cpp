@@ -101,7 +101,7 @@ struct Rig {
         request.searchSpeed.unit = request.creepSpeed.unit =
             M::VelocityUnit(M::PositionUnit::TURNS, M::TimeUnit::MINUTE);
         request.rampTimeMs = 100;
-        options.service.queueTimeoutUs = options.service.responseTimeoutUs = 100;
+        options.service.responseTimeoutUs = 100;
         options.pollIntervalUs = 100;
         options.maxPolls = 10;
         options.maximumAgeUs = DEADLINE;
@@ -146,7 +146,7 @@ struct Rig {
         word.direction = C::SdoDirection::DOWNLOAD;
         word.data[0] = 15;
         word.deadlineUs = 1000;
-        word.queueTimeoutUs = word.responseTimeoutUs = 100;
+        word.responseTimeoutUs = 100;
         control = reply(word, 110, 120);
         acquire();
     }
@@ -202,7 +202,7 @@ struct Rig {
     }
     M::Status prepare() {
         const M::Status s = L::prepareHome(home, live, target, initial, control, identity, inputs,
-                                           driver, evidence, request, axis, 42, now, DEADLINE,
+                                           driver, evidence, request, axis, 42, now, options.noDeadline ? 0 : DEADLINE,
                                            options);
         CHECK(!s || home.retryClass == M::RetryClass::MOTION_LIKE); // Homing is M.
         return s;
@@ -284,6 +284,24 @@ struct Rig {
     }
 };
 
+void unboundedHome() {
+    Rig r;
+    r.options.noDeadline = true;
+    r.options.maxPolls = 0;
+    r.options.maximumAgeUs = 0;
+    r.start();
+    r.now = DEADLINE * 60;
+    for (unsigned i = 0; i < 12; ++i)
+        r.cycle();
+    CHECK(r.home.state == M::ActionState::ACTIVE && r.home.observations == 12);
+    CHECK(r.home.trigger.transfer.noDeadline && !r.home.trigger.transfer.deadlineUs);
+    CHECK(r.observation.options.noDeadline && !r.observation.deadlineUs);
+    r.home.step = UINT32_MAX;
+    CHECK(L::beginHomeObservation(r.home, r.observation, r.live, r.target, r.home.eligibleUs));
+    r.now = r.home.eligibleUs;
+    r.settle(r.next());
+    CHECK(r.home.outcome == M::ActionOutcome::ITERATION_EXHAUSTED && r.home.step == UINT32_MAX);
+}
 void methodsAndReference() {
     for (L::HomingMethod method :
          {L::HomingMethod::NEGATIVE_LIMIT, L::HomingMethod::POSITIVE_LIMIT,
@@ -852,6 +870,7 @@ void retirementAndAtomicity() {
 }
 } // namespace
 int main() {
+    unboundedHome();
     methodsAndReference();
     validation();
     validationAndStorageReset();

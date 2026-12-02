@@ -35,10 +35,6 @@ bool overlap(const void* a, size_t an, const void* b, size_t bn) {
     const uintptr_t x = reinterpret_cast<uintptr_t>(a), y = reinterpret_cast<uintptr_t>(b);
     return x >= y ? x - y < bn : y - x < an;
 }
-uint64_t cutoff(uint64_t now, uint64_t deadline, uint32_t interval) {
-    const uint64_t remaining = deadline - now;
-    return now + (remaining < interval ? remaining : interval);
-}
 Frame wire(const StackFrame& native) {
     Frame f;
     f.id = native.ident;
@@ -79,7 +75,7 @@ bool sameExperiment(const SdoTransfer& a, const SdoTransfer& b) {
         a.allowSegmentedUpload == b.allowSegmentedUpload &&
         a.requirePreOperational == b.requirePreOperational &&
         a.requireUploadReview == b.requireUploadReview && a.deadlineUs == b.deadlineUs &&
-        a.queueTimeoutUs == b.queueTimeoutUs && a.responseTimeoutUs == b.responseTimeoutUs &&
+        a.noDeadline == b.noDeadline && a.responseTimeoutUs == b.responseTimeoutUs &&
         (a.direction != SdoDirection::DOWNLOAD || std::memcmp(a.data, b.data, a.size) == 0);
 }
 } // namespace
@@ -274,7 +270,7 @@ bool SdoClient::authorizeExperiment(uint8_t slot, const SdoTransfer& input,
         (input.requireUploadReview && input.direction != SdoDirection::UPLOAD) ||
         input.readEffect != SdoReadEffect::UNQUALIFIED ||
         (input.uploadSize != SdoUploadSize::EXACT && input.uploadSize != SdoUploadSize::SERVER_INDICATED) ||
-        input.deadlineUs <= now || !input.queueTimeoutUs || !input.responseTimeoutUs)
+        input.noDeadline || input.deadlineUs <= now || !validResponseTimeout(input.responseTimeoutUs))
         return false;
     c.experimentUpload = input;
     c.experimentNodeGeneration = nodeGeneration;
@@ -338,7 +334,7 @@ bool SdoClient::checkAdmission(uint8_t slot, const SdoTransfer& work, uint64_t n
 bool SdoClient::checkDrain(uint8_t slot, const SdoTransfer& work, const SdoDrainPremises& premises,
                            uint64_t now) const {
     if (slot >= CHANNELS || !premises.soleClient || !premises.orderedServer ||
-        !checkWork(slot, work, now)) return false;
+        work.noDeadline || !checkWork(slot, work, now)) return false;
     const Channel& c = channels_[slot];
     if (!c.unresolved || c.drainRefused || c.drainSuccess || c.occupied || c.cleanup || c.handoffLive ||
         c.port.queueOccupied || work.direction != SdoDirection::UPLOAD ||
@@ -450,7 +446,7 @@ bool SdoClient::bestEffortEligible(uint8_t slot, uint64_t now) const {
     return serviceEligibility(channels_[anchor].network, now, eligibility) && eligibility.probeUpload;
 }
 bool SdoClient::validBestEffortStop(uint8_t slot, const SdoTransfer& work, uint64_t now) const {
-    return slot < CHANNELS && now >= lastUs_ && checkShape(channels_[slot], work, now) &&
+    return slot < CHANNELS && now >= lastUs_ && !work.noDeadline && checkShape(channels_[slot], work, now) &&
         work.direction == SdoDirection::DOWNLOAD && work.index == 0x6040 && work.subindex == 0 &&
         work.size == 2 && work.data[0] == 0x0b && work.data[1] == 0 && !work.requirePreOperational;
 }
@@ -475,7 +471,8 @@ bool SdoClient::checkShape(const Channel& c, const SdoTransfer& work, uint64_t n
         work.channel.clientToServerId != c.route.clientToServerId ||
         work.channel.serverToClientId != c.route.serverToClientId || work.operation == 0 ||
         work.request == 0 || work.step == 0 || work.size == 0 || work.size > 32 ||
-        work.deadlineUs <= now || work.queueTimeoutUs == 0 || work.responseTimeoutUs == 0 ||
+        now == UINT64_MAX || (work.noDeadline ? work.deadlineUs != 0 : now >= work.deadlineUs) ||
+        !validResponseTimeout(work.responseTimeoutUs) ||
         (work.direction != SdoDirection::UPLOAD && work.direction != SdoDirection::DOWNLOAD) ||
         (work.requireUploadReview && work.direction != SdoDirection::UPLOAD) ||
         (work.uploadSize != SdoUploadSize::EXACT && work.uploadSize != SdoUploadSize::SERVER_INDICATED) ||
@@ -514,10 +511,10 @@ bool SdoClient::start(uint8_t slot, const SdoTransfer& work, uint64_t now, SdoRe
     c.markedAtAdmission = acceptedCorrelation(slot);
     c.uploaded = 0;
     c.frame = 0;
-    c.queueCutoff = cutoff(now, work.deadlineUs, work.queueTimeoutUs);
+    c.queueCutoff = serviceCutoff(work, now);
     if (initialQueueDeadline < c.queueCutoff)
         c.queueCutoff = initialQueueDeadline;
-    c.responseCutoff = work.deadlineUs;
+    c.responseCutoff = c.queueCutoff;
     c.completion = SdoCompletion();
     c.port.sendFault = false;
     c.port.refuseSend = false;
@@ -568,7 +565,7 @@ void SdoClient::finish(Channel& c, SdoOutcome outcome, uint64_t now, int32_t ret
         // production admission. Preserve an already established confirmation only.
         if (!c.experimentActive) c.confirmed = true;
     }
-    c.cleanup = c.port.queueOccupied && c.port.queued.data[0] == 0x80 && now < c.work.deadlineUs;
+    c.cleanup = c.port.queueOccupied && c.port.queued.data[0] == 0x80 && !serviceDeadlineExpired(c.work, now);
     out.clientAbortQueued = c.cleanup;
     c.handoffLive = false;
     c.held = false;
@@ -609,9 +606,9 @@ void SdoClient::finish(Channel& c, SdoOutcome outcome, uint64_t now, int32_t ret
 
 void SdoClient::expire(Channel& c, uint64_t now) {
     if (!c.configured) return;
-    if (c.cleanup && (now >= c.work.deadlineUs || now >= c.queueCutoff)) retire(c);
+    if (c.cleanup && (serviceDeadlineExpired(c.work, now) || now >= c.queueCutoff)) retire(c);
     if (!c.occupied || c.terminal) return;
-    const bool overall = now >= c.work.deadlineUs;
+    const bool overall = serviceDeadlineExpired(c.work, now);
     const bool response = c.awaiting && now >= c.responseCutoff;
     if (overall || ((!c.started || c.port.queueOccupied || c.held) && now >= c.queueCutoff) ||
         response) {
@@ -635,7 +632,7 @@ int32_t SdoClient::stageAbort(Channel& c, uint32_t code, uint64_t now) {
     const CO_SDO_return_t returned = c.work.direction == SdoDirection::DOWNLOAD
         ? CO_SDOclientDownload(&c.engine, 0, true, false, &nativeCode, nullptr, nullptr)
         : CO_SDOclientUpload(&c.engine, 0, true, &nativeCode, nullptr, nullptr, nullptr);
-    c.queueCutoff = cutoff(now, c.work.deadlineUs, c.work.queueTimeoutUs);
+    c.queueCutoff = serviceCutoff(c.work, now);
     return static_cast<int32_t>(returned);
 }
 
@@ -670,7 +667,7 @@ void SdoClient::pump(Channel& c, uint64_t now) {
     if (!wasQueued && c.port.queueOccupied) {
         // The first frame shares the admission queue cutoff: delaying the first
         // service turn must not grant it another queue interval.
-        if (c.queued) c.queueCutoff = cutoff(now, c.work.deadlineUs, c.work.queueTimeoutUs);
+        if (c.queued) c.queueCutoff = serviceCutoff(c.work, now);
         if (c.port.queued.data[0] != 0x80) c.queued = true;
     }
     if (c.work.direction == SdoDirection::UPLOAD) {
@@ -944,7 +941,7 @@ bool SdoClient::nextTx(uint8_t slot, uint64_t now, Frame& f, SdoTxId& id) {
         c.possible = true;
         c.awaiting = true;
         c.frameConfirmed = c.frameAnswered = false;
-        c.responseCutoff = cutoff(now, c.work.deadlineUs, c.work.responseTimeoutUs);
+        c.responseCutoff = serviceCutoff(c.work, now);
         c.handoffCutoff = c.responseCutoff;
         // The drive's ordinary reply must not count as an unexpected frame on this route.
         if (c.bestEffort) retainPair(c, c.work.index, c.work.subindex);
@@ -958,7 +955,7 @@ bool SdoClient::canTransmit(SdoTxId id, uint64_t now) const {
     const Channel& c = channels_[id.request.channel];
     return c.handoffLive && id.request.generation != 0 &&
            id.request.generation == c.generation && id.frame != 0 && id.frame == c.frame &&
-           now < c.handoffCutoff && now < c.work.deadlineUs &&
+           now < c.handoffCutoff && !serviceDeadlineExpired(c.work, now) &&
            ((!c.occupied || c.terminal) || workEligible(id.request.channel, c, now));
 }
 
@@ -971,7 +968,7 @@ bool SdoClient::holdHandoff(SdoTxId id) {
     if (c.occupied && !c.terminal) {
         c.possible = c.possibleBeforeHandoff;
         c.awaiting = false;
-        c.handoffCutoff = c.queueCutoff < c.work.deadlineUs ? c.queueCutoff : c.work.deadlineUs;
+        c.handoffCutoff = c.queueCutoff;
     }
     return true;
 }
@@ -989,7 +986,7 @@ bool SdoClient::noteSubmitted(SdoTxId id, uint64_t now) {
         c.possible = true;
         c.awaiting = true;
         c.handoffUs = now;
-        c.responseCutoff = cutoff(now, c.work.deadlineUs, c.work.responseTimeoutUs);
+        c.responseCutoff = serviceCutoff(c.work, now);
         c.handoffCutoff = c.responseCutoff;
     }
     return true;

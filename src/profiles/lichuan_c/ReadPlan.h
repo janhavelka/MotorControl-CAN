@@ -50,6 +50,46 @@ inline void copyProvenance(const ReadContext& c, ReadProvenance* output) noexcep
     for (unsigned i = 0; i < c.count; ++i)
         output[i] = c.values[i].provenance;
 }
+// These are the only acquisition sources that can judge a motion command.
+inline bool decisionSource(ReadSource source) noexcept {
+    return source == ReadSource::SDO || source == ReadSource::TPDO_DECISION;
+}
+inline bool acceptedCorrelation(const ReadContext& read) noexcept {
+    for (unsigned i = 0; i < read.count && i < READ_FIELDS; ++i)
+        if (read.values[i].valid && read.values[i].provenance.acceptedCorrelation)
+            return true;
+    return false;
+}
+inline Status checkDecisionCycle(const ReadContext& read, const ReadTarget& target, uint64_t now,
+                                 uint64_t age, uint64_t after, uint8_t fields,
+                                 ReadWindow* bounds = nullptr) noexcept {
+    if (!decisionSource(read.source) || read.state != ReadState::SUCCEEDED || read.uncertain)
+        return readInvalid(ReadError::STATE, "complete qualified decision report required");
+    const StateBlock blocks[] = {StateBlock::MONITORS, StateBlock::STATUS, StateBlock::FEEDBACK};
+    const uint8_t masks[] = {DECISION_MONITOR | DECISION_INPUTS, DECISION_STATUS | DECISION_MODE,
+                             DECISION_POSITION | DECISION_VELOCITY};
+    ReadWindow combined;
+    combined.earliestUs = UINT64_MAX;
+    for (unsigned i = 0; i < 3; ++i) {
+        if (!(fields & masks[i]))
+            continue;
+        ReadWindow window;
+        const Status status = validateDecisionBlock(read, blocks[i], target, now, age, window, fields);
+        if (!status)
+            return status;
+        if (window.earliestUs < after || (read.source == ReadSource::TPDO_DECISION && window.earliestUs == after))
+            return readInvalid(ReadError::TIME, "decision report predates acknowledgement");
+        if (window.earliestUs < combined.earliestUs)
+            combined.earliestUs = window.earliestUs;
+        if (window.latestUs > combined.latestUs)
+            combined.latestUs = window.latestUs;
+    }
+    if (bounds) {
+        combined.skewUs = combined.latestUs - combined.earliestUs;
+        *bounds = combined;
+    }
+    return Ok();
+}
 inline int32_t signed32(uint32_t raw) noexcept {
     return static_cast<int32_t>(raw <= INT32_MAX ? int64_t(raw)
                                                  : int64_t(raw) - INT64_C(4294967296));

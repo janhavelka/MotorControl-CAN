@@ -45,7 +45,6 @@ L::ReadTarget target() {
 }
 L::ReadOptions options() {
     L::ReadOptions o;
-    o.queueTimeoutUs = 100;
     o.responseTimeoutUs = 100;
     return o;
 }
@@ -135,7 +134,7 @@ void expected(const C::SdoTransfer& w, const Field& f) {
     CHECK(w.direction == C::SdoDirection::UPLOAD);
     CHECK(w.readEffect == (accepted(f.index, f.subindex) ? C::SdoReadEffect::ACCEPTED_UNQUALIFIED
                                                          : C::SdoReadEffect::UNQUALIFIED));
-    CHECK(w.deadlineUs == 10000 && w.queueTimeoutUs == 100 && w.responseTimeoutUs == 100);
+    CHECK(w.deadlineUs == 10000 && w.responseTimeoutUs == 100);
     CHECK(M::sameBinding(w.channel.binding, target().channel.binding));
     for (unsigned i = 0; i < sizeof w.data; ++i)
         CHECK(w.data[i] == 0);
@@ -317,7 +316,7 @@ void preparationAndGetters() {
             deadline = 0;
             break;
         case 9:
-            o.queueTimeoutUs = 0;
+            o.noDeadline = true; // An explicit cutoff cannot be combined with no deadline.
             break;
         case 10:
             o.responseTimeoutUs = 0;
@@ -355,7 +354,7 @@ void preparationAndGetters() {
     current.unchanged(id);
     CHECK(!L::getIdentity(c, target(), 107, 1000, id));
     current.unchanged(id);
-    CHECK(!L::getIdentity(c, target(), 108, 0, id));
+    CHECK(L::getIdentity(c, target(), 108, 0, id));
     current.unchanged(id);
     for (unsigned i = 0; i < 13; ++i) {
         L::ReadTarget t = target();
@@ -492,7 +491,7 @@ void wrongServiceAndTime() {
             ++e.transfer.deadlineUs;
             break;
         case 20:
-            ++e.transfer.queueTimeoutUs;
+            e.transfer.noDeadline = true;
             break;
         case 21:
             ++e.transfer.responseTimeoutUs;

@@ -45,7 +45,7 @@ int main() {
     communicationTarget.channel.serverToClientId = 0x585;
     communicationTarget.nodeGeneration = 1;
     LICHUAN_C::ReadOptions communicationOptions;
-    communicationOptions.queueTimeoutUs = communicationOptions.responseTimeoutUs = 10;
+    communicationOptions.responseTimeoutUs = 10;
     LICHUAN_C::PreparedRead communicationWork;
     if (!LICHUAN_C::prepareCommunicationRead(communication, communicationTarget, 1, 0, 100,
                                               communicationOptions, LICHUAN_C::CommunicationGroup::NODE_SETTING) ||
@@ -138,7 +138,7 @@ int main() {
     LICHUAN_C::ReadTarget readTarget;
     readTarget.channel = sdo.channel; readTarget.nodeGeneration = 1;
     LICHUAN_C::ReadOptions readOptions;
-    readOptions.queueTimeoutUs = readOptions.responseTimeoutUs = 20;
+    readOptions.responseTimeoutUs = 20;
     LICHUAN_C::ReadContext reads;
     if (!LICHUAN_C::prepareConfig(reads,readTarget,1,0,100,readOptions)) return 25;
     const uint32_t synthetic[] = {0x80,0x85,0,2,0x605,0x585};
@@ -536,7 +536,7 @@ int main() {
     latestControl.transfer.size = 2;
     latestControl.transfer.data[0] = 0x0f;
     latestControl.transfer.deadlineUs = 100;
-    latestControl.transfer.queueTimeoutUs = latestControl.transfer.responseTimeoutUs = 20;
+    latestControl.transfer.responseTimeoutUs = 20;
     latestControl.nodeGeneration = readTarget.nodeGeneration;
     latestControl.admittedUs = 55; latestControl.completedUs = 56;
     latestControl.outcome = CANOPEN::SdoOutcome::SUCCESS;
@@ -578,13 +578,13 @@ int main() {
     if (!prepareVelocityTarget(rate, rateAxis, rpm) ||
         rpm.rateBasis != NativeRateBasis::COMMAND_INCREMENTS || rpm.effectiveNative != 6144)
         return 86; // 1 load turn/s is 4096 x 3/2 increments/s.
-    // PDO freshness, from the umbrella header: an unconfirmed map is NO_MAP, a zero age policy refuses.
+    // Both positive and disabled age guards require a confirmed PDO map.
     CANOPEN::PdoRecord pdoRecord;
     CANOPEN::PdoFreshness freshness = CANOPEN::PdoFreshness::FRESH;
     if (!CANOPEN::pdoFreshness(pdoRecord, 1, 1, freshness) || freshness != CANOPEN::PdoFreshness::NO_MAP)
         return 87;
     freshness = CANOPEN::PdoFreshness::FRESH;
-    if (CANOPEN::pdoFreshness(pdoRecord, 1, 0, freshness) || freshness != CANOPEN::PdoFreshness::FRESH)
+    if (!CANOPEN::pdoFreshness(pdoRecord, 1, 0, freshness) || freshness != CANOPEN::PdoFreshness::NO_MAP)
         return 88;
     // The exported pure library contains homing symbols and keeps the physical gate closed.
     static LICHUAN_C::HomeContext home;

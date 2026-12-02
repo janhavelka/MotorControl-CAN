@@ -32,7 +32,7 @@ int main() {
     L::VelocityProfile ramps;
     ramps.rampUpTimeMs = ramps.rampDownTimeMs = 100;
     L::VelocityOptions options;
-    options.service.queueTimeoutUs = options.service.responseTimeoutUs = 2000;
+    options.service.responseTimeoutUs = 2000;
     options.pollIntervalUs = 10000;
     options.maxPolls = 200;
     options.maximumAgeUs = 40000;

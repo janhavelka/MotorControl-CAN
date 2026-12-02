@@ -298,7 +298,7 @@ struct Rig {
         } else {
             t.readEffect = C::SdoReadEffect::REVIEWED_NON_CHANGING;
         }
-        t.queueTimeoutUs = t.responseTimeoutUs = 50000;
+        t.responseTimeoutUs = 50000;
         t.deadlineUs = console.now + 500000;
         return t;
     }
@@ -548,7 +548,7 @@ void entryRefusedForControllerAndReads() {
         CHECK(r->firmware.owner().releaseSequence(r->sequence[0]));
         CHECK(r->firmware.app().select(target));
         L::ReadOptions options;
-        options.queueTimeoutUs = options.responseTimeoutUs = 50000;
+        options.responseTimeoutUs = 50000;
         CHECK(r->firmware.app().requestIdentity(r->console.now, r->console.now + 900000, options));
         CHECK(r->begin(1) == E::CaptureAdmission::WORK); // A typed read prepared, nothing sent yet.
         CHECK(r->firmware.app().cancelRead(r->console.now));

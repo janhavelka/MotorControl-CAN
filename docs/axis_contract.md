@@ -1,5 +1,19 @@
 # Axis coordinates and reference evidence
 
+## Choosing a motion deadline
+
+The application supplies a finite absolute cutoff in the owner's monotonic microseconds or explicitly selects
+`MoveOptions::noDeadline` or `HomeOptions::noDeadline` with a zero cutoff. Handovers and replies always have
+finite bounds. Stop, invalidation, service failure and exhaustion of step or request identities can still
+end the operation. A replacement inherits the original selection. A bounded replacement must fit the
+remaining service budget at the binding's configured timeout.
+
+A console move without a deadline clause uses the prepared native displacement, declared command increments per
+revolution, nonzero native rpm, and both ramps. An absolute command also requires current position from a complete
+report in the same coordinate basis. The estimate applies the binding's factor and margin to travel and ramps.
+The ramp interpretation for deceleration remains inferred under Q11. If an input is missing, choose
+`deadline MS` or `deadline none` explicitly. See the [CLI contract](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/cli_contract.md) and [owner guide](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/can_owner.md).
+
 [Axis.h](../include/MotorControlCAN/Axis.h) implements pure host configuration,
 coordinate conversion and target preparation. These functions acquire no time,
 perform no device I/O, and establish neither motion permission nor completion.

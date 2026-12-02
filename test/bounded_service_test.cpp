@@ -57,7 +57,6 @@ L::ReadTarget target() {
 }
 L::ActionOptions options() {
     L::ActionOptions value;
-    value.service.queueTimeoutUs = QUEUE;
     value.service.responseTimeoutUs = RESPONSE;
     value.observationIntervalUs = 1000;
     value.maximumAgeUs = uint64_t(QUEUE + uint64_t(RESPONSE)) * 9;
@@ -201,7 +200,6 @@ struct Rig {
         const uint32_t operation = a.beginOperation(deadline, now);
         CHECK(operation);
         L::ReadOptions reads;
-        reads.queueTimeoutUs = QUEUE;
         reads.responseTimeoutUs = RESPONSE;
         CHECK(L::prepareState(state, current(), operation, now, deadline, reads, mask));
         while (state.state == M::ReadState::ACTIVE) {
@@ -227,7 +225,6 @@ struct Rig {
         for (unsigned i = 0; i < size; ++i)
             t.data[i] = uint8_t(value >> (8 * i));
         t.deadlineUs = deadline;
-        t.queueTimeoutUs = QUEUE;
         t.responseTimeoutUs = RESPONSE;
         return t;
     }
@@ -355,7 +352,6 @@ void otherIngressStillRefuses() {
             const uint32_t operation = r.a.beginOperation(deadline, r.now);
             CHECK(operation);
             L::ReadOptions reads;
-            reads.queueTimeoutUs = QUEUE;
             reads.responseTimeoutUs = RESPONSE;
             static L::ReadContext full;
             CHECK(L::prepareState(full, r.current(), operation, r.now, deadline, reads, FULL_MASK));

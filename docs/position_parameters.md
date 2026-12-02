@@ -175,8 +175,8 @@ is fake-owner evidence.
 | Speed | Prepared once with `prepareVelocityTarget` and refused unless it comes out integer motor turns per minute, because `6081` is rpm. 1 load turn/min at 3,200 increments per turn and gear 5 is 267 under the default `COMMAND_INCREMENTS` per `SECOND`: inside `0..3000` and wrong, so it is refused. Requested and quantized values must be in 1..3000 rpm |
 | Ramps | `6083` and `6084` in 1..2000 ms. Zero is a documentary value with no qualified meaning (Q11) |
 | Witness | Optional. A supplied one must be idle, stationary, `ACTUAL`, fresh and observed at or after the predecessor `000F` completed, and then fixes the displacement, which must not be zero (R-08). Without one the displacement stays `UNKNOWN`; an absolute zero is an ordinary target, and nothing manufactures a no-op success |
-| Deadline | Beyond `MOVE_SERVICE_STEPS` (13) queue-and-response budgets. That cannot guarantee completion |
-| Refused forms | Immediate update (`003F`), relative or wrapped intent, `MEASURED_U8` or `MEASURED_U16` widths, an age cap below seven fields |
+| Deadline | Explicit none, or an immutable cutoff with room for the required exchanges at twice the configured response timeout per exchange. |
+| Refused forms | Immediate update (`003F`), relative or wrapped intent, `MEASURED_U8` or `MEASURED_U16` widths |
 
 Preparation validates everything, then constructs the context in place.
 `validateMoveAbsolute` reports the same refusal with nothing written, so an
@@ -369,7 +369,7 @@ all apply. The differences:
 | --- | --- |
 | `607A` | The quantized displacement, -1,000,000..1,000,000 pulses requested and quantized. Both endpoints must fit the axis's native and soft limits; the `607A` table bounds the displacement only |
 | Trigger | `000F` to `005F` (EN86/ZH86 p12, OP86 p10: 15 to 95, bit 6 relative), held until terminal. `007F` immediate update is `UNSUPPORTED` |
-| Witness | Required, of the request's basis: known, idle, stationary, fresh, with a nonzero age cap, and observed at or after the predecessor `000F` completed, so a witness from before an earlier move or enable is refused |
+| Witness | Required, of the request's basis: known, idle, stationary, within any configured age cap, and observed at or after the predecessor `000F` completed, so a witness from before an earlier move or enable is refused |
 | Displacement | Always `KNOWN`; zero, including a request that quantizes to zero, is `ZERO_DISPLACEMENT` before any write (R-08) |
 | Snapshot | `parameters.target` keeps the request, the displacement and its exact quantization error, the host endpoint and the exact witness snapshot with its epochs |
 
@@ -511,6 +511,21 @@ state, so the same counts at another subdivision are another physical distance. 
 combinations inside it that never ran stay as stated, unmeasured: 38200 counts ran once (trial 3141, at
 300 rpm), and at 6 rpm the longest move was 1000 counts. The format has no minimum travel. No absolute record
 exists: only three absolute library moves completed.
+
+## Estimating a move deadline
+
+`estimateMoveDeadline` uses the magnitude of the quantized native displacement.
+Relative moves supply that displacement directly. An absolute target requires
+a complete same-axis position reading in the command coordinate system.
+A reported `6064` alone does not establish that relation across enable.
+At a declared number of command increments per turn and a nonzero motor speed,
+travel time is displacement divided by increments per turn and turns per second.
+The estimate adds the two specified ramp durations, multiplies by the configured
+percent, then adds a margin. Zero displacement still includes ramps and margin.
+The estimate is host policy. Ramp-down time at the requested speed remains an
+inference for this use. A missing input or arithmetic overflow returns a named
+refusal. Supply an explicit duration or no deadline to use native units without
+an estimate. [Ramp measurements](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/bench/20261127-p60-ramp-analysis/README.md)
 
 ## Replacing an active absolute set-point
 

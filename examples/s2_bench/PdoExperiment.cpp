@@ -76,7 +76,7 @@ bool sameWork(const C::SdoTransfer& a, const C::SdoTransfer& b) {
            a.direction == b.direction && a.size == b.size && a.uploadSize == b.uploadSize &&
            a.readEffect == b.readEffect && a.requirePreOperational == b.requirePreOperational &&
            a.allowSegmentedUpload == b.allowSegmentedUpload && a.deadlineUs == b.deadlineUs &&
-           a.queueTimeoutUs == b.queueTimeoutUs && a.responseTimeoutUs == b.responseTimeoutUs &&
+           a.responseTimeoutUs == b.responseTimeoutUs &&
            (a.direction != C::SdoDirection::DOWNLOAD || std::memcmp(a.data, b.data, a.size) == 0);
 }
 void copy(EvidenceTraffic& out, const Diagnostic& in) {
@@ -164,7 +164,7 @@ EvidenceAdmission PdoExperiment::begin(const PdoExperimentPlan& p, uint64_t now)
         !a.id || a.id == UINT32_MAX || a.id <= lastOperation_ || a.deadlineUs <= now ||
         (!map && !timer && !transmission) || !p.firstAuthorizationId ||
         p.firstAuthorizationId > UINT32_MAX - (services - 1) || !p.maximumAgeUs ||
-        a.options.queueTimeoutUs != 250000 || a.options.responseTimeoutUs != 250000 ||
+         a.options.responseTimeoutUs != 250000 ||
         a.kind != L::ReadKind::IDENTITY || a.stateMask ||
         (map && (address != 1 || q.scope != L::PdoConfigurationScope::ISOLATED_EXPERIMENT)) ||
         (timer && ((address != 1 && address != 2) ||
@@ -461,7 +461,6 @@ bool PdoExperiment::service(uint64_t now) noexcept {
         work.subindex = kSub[field];
         work.size = kWidth[field];
         work.deadlineUs = plan.deadlineUs;
-        work.queueTimeoutUs = plan.options.queueTimeoutUs;
         work.responseTimeoutUs = plan.options.responseTimeoutUs;
     }
     const uint32_t authorization = record_.plan.firstAuthorizationId + record_.attemptedCount++;

@@ -108,7 +108,7 @@ struct Rig {
         request.durationUs = DURATION;
         profile.rampUpTimeMs = 100;
         profile.rampDownTimeMs = 200;
-        options.service.queueTimeoutUs = options.service.responseTimeoutUs = 100;
+        options.service.responseTimeoutUs = 100;
         options.pollIntervalUs = 10000;
         options.maxPolls = 100;
         options.maximumAgeUs = 1000000;
@@ -143,7 +143,7 @@ struct Rig {
         subdivision.operation = subdivision.request = subdivision.step = 1;
         subdivision.index = 0x2201;
         subdivision.size = 2;
-        subdivision.queueTimeoutUs = subdivision.responseTimeoutUs = 100;
+        subdivision.responseTimeoutUs = 100;
         subdivision.deadlineUs = DEADLINE;
         CHECK(L::rememberPulseSubdivision(live, reply(subdivision, live.acquiredUs, START, raw)));
     }
@@ -1083,8 +1083,8 @@ void runStopFollowsTheAcknowledgedFinalWord() {
                                        43, r.now, DEADLINE, o));
         CHECK(!L::validateVelocityStop(stop, r.context, r.live, r.target, r.context.commandHistory[1],
                                        L::StopKind::HALT, 43, r.now, DEADLINE, o));
-        CHECK(!L::validateVelocityStop(stop, r.context, r.live, r.target, control, L::StopKind::HALT,
-                                       43, r.now, DEADLINE, noAge));
+        CHECK(L::validateVelocityStop(stop, r.context, r.live, r.target, control, L::StopKind::HALT,
+                                      43, r.now, DEADLINE, noAge));
         CHECK(!L::validateVelocityStop(stop, r.context, r.live, r.target, control, L::StopKind::HALT,
                                        43, r.context.stopRequestedUs - 1, DEADLINE, o));
         run.unchanged(r.context);
@@ -1197,7 +1197,7 @@ const Report HALTED = {0x0001, 0x9437, 3, 1131, 0}; // After a settled HALT: tri
 L::ActionOptions planOptions(const Rig& r, uint64_t fields = 7) {
     L::ActionOptions value = stopOptions(r);
     value.observationIntervalUs = 300000;
-    value.maximumAgeUs = fields * (uint64_t(r.options.service.queueTimeoutUs) + r.options.service.responseTimeoutUs);
+    value.maximumAgeUs = fields * M::serviceBudgetUs(r.options.service.responseTimeoutUs);
     return value;
 }
 // Serves a prepared stop: cycle k answers with reports[k], the last repeated. At the deadline the caller's
@@ -1478,9 +1478,11 @@ void haltedVelocityQuickStop() {
     const Saved<L::ActionContext> before(quick);
     CHECK(L::validateHaltedVelocityQuickStop(quick, r.context, r.live, r.target, state, control, 44, r.now,
                                              deadline, o));
-    // Refused, with nothing written: budgets, identity, another word, another report or run.
-    CHECK(!L::validateHaltedVelocityQuickStop(quick, r.context, r.live, r.target, state, control, 44, r.now,
+    // A five-field stop policy still names QUICK_STOP from a recent halted report.
+    CHECK(L::validateHaltedVelocityQuickStop(quick, r.context, r.live, r.target, state, control, 44, r.now,
                                               deadline, planOptions(r, 5)));
+    CHECK(!L::validateHaltedVelocityQuickStop(quick, r.context, r.live, r.target, state, control, 44, r.now,
+                                              deadline, planOptions(r, 4)));
     CHECK(!L::prepareHaltedVelocityQuickStop(quick, r.context, r.live, r.target, state, control, 43, r.now,
                                              deadline, o));
     CHECK(!L::prepareHaltedVelocityQuickStop(quick, r.context, r.live, r.target, state, r.context.commandHistory[2],

@@ -2,7 +2,7 @@
  * @brief Conditional 86C switch homing through the ordinary sole CAN owner.
  * SPDX-License-Identifier: MIT
  * No I/O, clocks, allocation, retries, mode changes or implicit enable. All times are supplied
- * nonwrapping microseconds in 0..INT64_MAX. Processing at now >= deadlineUs expires. Parameter
+ * nonwrapping microseconds in 0..INT64_MAX. At a finite deadline processing expires when now >= deadlineUs. Parameter
  * writes are 6098, 6099:01/:02, 609A, 607C, then 6040=001F held until completion or explicit
  * interruption. The offset order and effect require exact selected-firmware evidence. A local
  * cancellation is not a motor stop. Contexts and external observation storage remain caller-owned.
@@ -97,11 +97,12 @@ struct HomeRequest {
 };
 /** Caller policy; defaults are deliberately unusable and never vendor timing defaults. */
 struct HomeOptions {
-    ReadOptions service;         ///< Positive queue and response budgets.
+    bool noDeadline = false; ///< True explicitly removes the overall cutoff and requires deadlineUs = 0.
+    ReadOptions service;         ///< Finite per-attempt SDO timeout.
     uint64_t pollIntervalUs = 0; ///< Positive delay between complete observation cycles.
     uint32_t maxPolls =
-        0; ///< At least two complete cycles for fresh low/high, no counter wrapping.
-    uint64_t maximumAgeUs = 0; ///< Positive inclusive age cap from earliest acquisition bounds.
+        0; ///< At least two cycles when bounded. Zero removes the poll bound when noDeadline is true.
+    uint64_t maximumAgeUs = 0; ///< Optional inclusive age cap (zero disables expiry) from earliest acquisition bounds.
     const MotionLimitOptions* limits = nullptr; ///< Required call-only drive input and software-limit evidence.
 };
 /** Explicit lifecycle; no position-style rearm interrupts an active home. */
@@ -113,6 +114,8 @@ enum class HomePhase : uint8_t {
 };
 /** One acquired sequential MONITORS+STATUS+FEEDBACK cycle, not an atomic snapshot. */
 struct HomeSample {
+    ReadSource source = ReadSource::SDO; ///< Acquisition source of this complete decision.
+    bool acceptedCorrelation = false; ///< Contains service evidence from an accepted-risk route.
     bool present = false;       ///< Complete checked sample available.
     uint32_t cycle = 0;         ///< Nonwrapping observation identity; admission is zero.
     uint16_t monitor = 0;       ///< Raw 2100.
@@ -140,6 +143,7 @@ struct PreparedHome {
  * a failed home into a successful one. The reference getter never sets a host origin.
  */
 struct HomeContext {
+    uint64_t decisionCapturesUs[6] = {}; ///< Last used acquisition bound per DecisionField for duplicate rejection.
     AxisReservation reservation; ///< Frozen uninterrupted owner exclusion and original target.
     HomeEvidence evidence;       ///< Owned exact qualification.
     /** Frozen identity comparison of the admission: CONFIRMED, the record and observed tuples, and
@@ -167,7 +171,7 @@ struct HomeContext {
     RetryClass retryClass = RetryClass::NOT_REPEATABLE; ///< MOTION_LIKE once prepareHome succeeds.
     uint64_t startedUs = 0;            ///< Preparation time.
     uint64_t servicedUs = 0;           ///< Last processing time.
-    uint64_t deadlineUs = 0;           ///< Immutable inclusive processing cutoff.
+    uint64_t deadlineUs = 0;           ///< Immutable exclusive cutoff, zero when options.noDeadline.
     uint64_t eligibleUs = 0;           ///< Next eligible cycle/service.
     uint64_t stepStartedUs = 0;        ///< Earliest current-service admission.
     uint64_t observationStartedUs = 0; ///< Current external-read preparation time.
@@ -210,7 +214,7 @@ struct HomeContext {
  * @param[in] driver Fresh 2200 acquisition. @param[in] evidence Exact capability qualification.
  * @param[in] request Explicit intent. @param[in] axis Frozen host conversion facts.
  * @param[in] operation Nonzero identity. @param[in] nowUs Processing time.
- * @param[in] deadlineUs Fixed cutoff. @param[in] options Caller budgets.
+ * @param[in] deadlineUs Fixed cutoff or zero with options.noDeadline. @param[in] options Caller budgets.
  * @return Local status; no input/output changes. */
 Status validateHome(const HomeContext& output, const AxisReservation& live,
                     const ReadTarget& current, const ReadContext& state,
@@ -226,7 +230,7 @@ Status validateHome(const HomeContext& output, const AxisReservation& live,
  * @param[in] inputs Reviewed 2400 acquisition. @param[in] driver Fresh 2200 acquisition.
  * @param[in] evidence Exact capability qualification. @param[in] request Explicit intent.
  * @param[in] axis Host conversion facts. @param[in] operation Nonzero identity.
- * @param[in] nowUs Processing time. @param[in] deadlineUs Fixed cutoff.
+ * @param[in] nowUs Processing time. @param[in] deadlineUs Fixed cutoff or zero with options.noDeadline.
  * @param[in] options Caller budgets. @return Local status; OK is not execution. */
 Status prepareHome(HomeContext& output, const AxisReservation& live, const ReadTarget& current,
                    const ReadContext& state, const CANOPEN::SdoCompletion& control,
@@ -248,6 +252,15 @@ Status nextHome(const HomeContext& context, const ReadContext& observation,
 Status beginHomeObservation(HomeContext& context, ReadContext& observation,
                             const AxisReservation& live, const ReadTarget& current,
                             uint64_t nowUs) noexcept;
+/** Consume a qualified TPDO report during a due observation. Stale, pre-command or repeated
+ * components refuse atomically so the owner can still initiate its ordinary SDO cycle.
+ * @param[in,out] context Active operation waiting for its next observation.
+ * @param[in] read Complete decision report, with live route proofs rechecked by the bus owner.
+ * @param[in] live Current continuous reservation. @param[in] current Current target/generations.
+ * @param[in] nowUs Nondecreasing processing time. @return Local acceptance of the cycle.
+ */
+Status advanceHome(HomeContext& context, const ReadContext& read, const AxisReservation& live,
+                   const ReadTarget& current, uint64_t nowUs) noexcept;
 /** Withdraw coordinates once before trigger admission. The owner then advances its configuration
  * to current and requests nextHome again; that trigger and its real acknowledgement carry the new
  * binding. Even failed admission cannot restore the old coordinate witness. This is a conservative
@@ -308,7 +321,7 @@ Status advanceHomeStop(HomeContext& context, const BestEffortStop& stop, uint64_
 /** Publish qualified actual command coordinates, never a host-origin change or physical guarantee.
  * @param[in] context Successful fresh home. @param[in] current Actual current target.
  * @param[in] axis Actual current axis epochs. @param[in] nowUs Time.
- * @param[in] maximumAgeUs Positive inclusive age cap from completion's earliest bound.
+ * @param[in] maximumAgeUs Optional inclusive age cap (zero disables expiry) from completion's earliest bound.
  * @param[out] output Witness unchanged on failure; no overlap with inputs.
  * @return Local status; later invalidation makes a retained successful home unusable. */
 Status getHomeReference(const HomeContext& context, const ReadTarget& current,

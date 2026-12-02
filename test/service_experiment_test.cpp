@@ -34,7 +34,7 @@ C::SdoTransfer transfer(C::SdoDirection direction = C::SdoDirection::DOWNLOAD,
     out.data[0] = 0xfa;
     out.data[1] = 0x00;
     out.deadlineUs = 1000;
-    out.queueTimeoutUs = out.responseTimeoutUs = 100;
+    out.responseTimeoutUs = 100;
     return out;
 }
 struct Wire {
@@ -146,7 +146,7 @@ void exactCopiedGrantAndAtomicMismatch() {
         case 6: ++changed.request; break;
         case 7: ++changed.step; break;
         case 8: ++changed.deadlineUs; break;
-        case 9: ++changed.queueTimeoutUs; break;
+        case 9: changed.noDeadline = true; break;
         case 10: ++changed.responseTimeoutUs; break;
         case 11: ++changed.channel.binding.configurationGeneration; break;
         case 12: ++changed.channel.binding.bindingGeneration; break;

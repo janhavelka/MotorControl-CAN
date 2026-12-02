@@ -37,7 +37,7 @@ C::SdoTransfer work(bool download = true, uint8_t size = 2) {
     w.operation = 17; w.request = 23; w.step = 1;
     w.index = 0x2200; w.size = size;
     w.direction = download ? C::SdoDirection::DOWNLOAD : C::SdoDirection::UPLOAD;
-    w.deadlineUs = 100000; w.queueTimeoutUs = 1000; w.responseTimeoutUs = 1000;
+    w.deadlineUs = 100000; w.responseTimeoutUs = 1000;
     for (unsigned i = 0; i < sizeof w.data; ++i) w.data[i] = static_cast<uint8_t>(i + 1);
     return w;
 }
@@ -191,7 +191,7 @@ void failedPremisesCannotReopen() {
     }
     // Even a selected-engine client abort accepted and handed off is no peer ACK.
     C::SdoClient c; CHECK(c.configure(0, route(), true, true));
-    C::SdoTransfer w = work(false); w.allowSegmentedUpload = false; w.queueTimeoutUs = 3;
+    C::SdoTransfer w = work(false); w.allowSegmentedUpload = false; w.responseTimeoutUs = 3;
     const C::SdoRequestId id = admit(c, w); take(c);
     M::Frame initiation = reply(0x41); initiation.data[4] = 2;
     CHECK(c.receive(initiation, 1));
@@ -1001,7 +1001,7 @@ struct Bench {
                 CHECK(reuse.markers[i].index == 0x1018 && reuse.markers[i].subindex == i);
             for (unsigned i = 0; i < 4; ++i)
                 CHECK(reuse.markers[i].size == 4 && !reuse.markers[i].expectedKnown);
-            CHECK(reuse.markerQueueTimeoutUs == 0 && reuse.markerResponseTimeoutUs == 0);
+            CHECK(reuse.markerResponseTimeoutUs == 0);
             reuse.policy = policy;
             reuse.markers[0].expectedKnown = expect;
             reuse.markers[0].expectedValue = expected;
@@ -1037,7 +1037,6 @@ struct Bench {
         r.transfer.size = 4;
         r.transfer.direction = C::SdoDirection::UPLOAD;
         r.transfer.readEffect = C::SdoReadEffect::ACCEPTED_UNQUALIFIED;
-        r.transfer.queueTimeoutUs = 1000;
         r.transfer.responseTimeoutUs = responseUs;
         r.transfer.deadlineUs = q->deadlineUs;
         O::RequestId id;
@@ -1054,7 +1053,7 @@ struct Bench {
         t.index = 0x1018; t.subindex = 1; t.size = 4;
         t.direction = C::SdoDirection::UPLOAD;
         t.readEffect = C::SdoReadEffect::ACCEPTED_UNQUALIFIED;
-        t.queueTimeoutUs = t.responseTimeoutUs = 1000;
+        t.responseTimeoutUs = 1000;
         t.deadlineUs = q->deadlineUs;
         return t;
     }
@@ -1166,7 +1165,7 @@ void contradictionStopsReuse(Bench& b, bool marker, bool waiting, uint16_t contr
     explicitMarker.direction = C::SdoDirection::UPLOAD;
     explicitMarker.readEffect = C::SdoReadEffect::ACCEPTED_UNQUALIFIED;
     explicitMarker.allowSegmentedUpload = false; // Otherwise a valid marker in every other way.
-    explicitMarker.queueTimeoutUs = explicitMarker.responseTimeoutUs = 1000;
+    explicitMarker.responseTimeoutUs = 1000;
     explicitMarker.deadlineUs = b.now + 5000;
     O::RequestId refused;
     CHECK(b.owner.admitDrainMarker(explicitMarker, b.now, refused) == O::BusAdmission::INVALID);
@@ -1241,7 +1240,7 @@ void reusePolicyAfterTimeout() {
         marker.direction = C::SdoDirection::UPLOAD;
         marker.readEffect = C::SdoReadEffect::ACCEPTED_UNQUALIFIED;
         marker.allowSegmentedUpload = false;
-        marker.queueTimeoutUs = marker.responseTimeoutUs = 1000;
+        marker.responseTimeoutUs = 1000;
         marker.deadlineUs = b.now + 5000;
         O::RequestId refused;
         CHECK(b.owner.admitDrainMarker(marker, b.now, refused) == O::BusAdmission::INVALID);
@@ -1458,7 +1457,7 @@ void markerChecks() {
         CHECK(b.wire.sentCount == 0 && b.services.unresolved(0));
         // With configured marker budgets the same re-acceptance builds its marker.
         O::SdoReuse budgeted;
-        budgeted.markerQueueTimeoutUs = budgeted.markerResponseTimeoutUs = 2000;
+        budgeted.markerResponseTimeoutUs = 2000;
         CHECK(b.owner.setSdoReuse(b.binding(), budgeted, b.now));
         b.wire.push(OwnerRig::frame(0x581, 4), b.now + 1);
         b.turn(b.now + 1);

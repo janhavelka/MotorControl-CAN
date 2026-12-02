@@ -54,7 +54,7 @@ void readiness(E::RawEvidenceRecord& r) {
         e.transfer.operation = 4000;
         e.transfer.request = e.transfer.step = i + 1;
         e.transfer.deadlineUs = 1000;
-        e.transfer.queueTimeoutUs = e.transfer.responseTimeoutUs = 250000;
+        e.transfer.responseTimeoutUs = 250000;
         e.transfer.index = indexes[i];
         e.transfer.subindex = i == 17 ? 1 : i == 18 ? 2 : i >= 21 && i <= 28 ? uint8_t(i - 20) : 0;
         e.transfer.size = 4;
@@ -86,7 +86,7 @@ void encodeWithSelectedEngine(C::SdoClient& client, const E::MotionPreviewStep& 
     work.subindex = step.expectation.subindex;
     work.direction = step.expectation.direction;
     work.size = step.expectation.width;
-    work.queueTimeoutUs = work.responseTimeoutUs = 100;
+    work.responseTimeoutUs = 100;
     work.deadlineUs = 1000;
     if (work.direction == C::SdoDirection::DOWNLOAD)
         for (unsigned i = 0; i < work.size; ++i)

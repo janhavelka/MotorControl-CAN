@@ -42,7 +42,7 @@ L::ReadTarget target() {
 }
 L::ReadOptions options() {
     L::ReadOptions value;
-    value.queueTimeoutUs = value.responseTimeoutUs = 100;
+    value.responseTimeoutUs = 100;
     return value;
 }
 uint8_t blocks(bool feedback = false) {
@@ -311,6 +311,7 @@ void rejectionAndPartialHistory() {
     const Saved<L::StateInterpretation> retained(value);
     CHECK(!L::getStateInterpretation(rig.read, target(), 101, 100, L::StatusLayout::ZH86, value));
     retained.unchanged(value);
+    CHECK(L::getStateInterpretation(rig.read, target(), 101, 0, L::StatusLayout::ZH86, value));
     for (unsigned invalid = 0; invalid < 13; ++invalid) {
         L::ReadTarget current = target();
         L::ReadContext read = rig.read;
@@ -337,6 +338,7 @@ void rejectionAndPartialHistory() {
             break;
         case 6:
             age = 0;
+            ++current.channel.binding.logicalAxisId; // Disabling age preserves binding checks.
             break;
         case 7:
             now = rig.now - 1;

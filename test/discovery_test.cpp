@@ -42,7 +42,6 @@ L::ReadTarget target() {
 }
 L::ReadOptions options() {
     L::ReadOptions result;
-    result.queueTimeoutUs = 100;
     result.responseTimeoutUs = 100;
     return result;
 }
@@ -157,6 +156,7 @@ void successfulProbe() {
     const Saved<L::ReadContext> saved(context);
     L::ProbeObservation observation;
     CHECK(L::checkProbe(context, target(), 10, 10, observation));
+    CHECK(L::checkProbe(context, target(), 1000000, 0, observation));
     CHECK(observation.deviceType == 0x80040192);
     CHECK(M::sameBinding(observation.target.channel.binding, target().channel.binding));
     CHECK(observation.target.nodeGeneration == 11);
@@ -202,7 +202,7 @@ void rejectedPublication() {
     }
     CHECK(!L::checkProbe(context, target(), 10, 9, output));
     saved.unchanged(output);
-    CHECK(!L::checkProbe(context, target(), 1, 0, output));
+    CHECK(!L::checkProbe(context, target(), 0, 0, output)); // Future data never qualifies.
     saved.unchanged(output);
     CHECK(!L::checkProbe(context, target(), 0, 10, output));
     saved.unchanged(output);

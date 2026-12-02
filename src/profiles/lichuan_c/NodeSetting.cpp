@@ -61,7 +61,7 @@ CANOPEN::SdoTransfer work(const NodeSettingContext& c, uint8_t step) {
     t.index = NODE_OBJECT;
     t.size = 2;
     t.deadlineUs = c.deadlineUs;
-    t.queueTimeoutUs = c.options.queueTimeoutUs;
+
     t.responseTimeoutUs = c.options.responseTimeoutUs;
     if (step == 2) {
         t.direction = CANOPEN::SdoDirection::DOWNLOAD;
@@ -134,10 +134,10 @@ Status prepareNodeSetting(NodeSettingContext& output, const AxisReservation& r, 
     if (!validReservation(r) || !sameTarget(review.target, r.target) || !review.dipAttestationRecord ||
         review.dipState > 31 || !review.routeBackRecord || (request.restore && !request.recorded.known) ||
         !operation || !age ||
-        r.target.channel.binding.configurationGeneration == UINT32_MAX || !options.queueTimeoutUs ||
-        !options.responseTimeoutUs || options.identityWidths != IdentityWidths::DECLARED_U16 ||
+        r.target.channel.binding.configurationGeneration == UINT32_MAX || options.noDeadline ||
+        !validResponseTimeout(options.responseTimeoutUs) || options.identityWidths != IdentityWidths::DECLARED_U16 ||
         options.countWidths != CountWidths::DECLARED_U8 || options.pdoNumber ||
-        !exchangeFits(deadline, now, options.queueTimeoutUs, options.responseTimeoutUs))
+        !exchangeFits(deadline, now, options.responseTimeoutUs))
         return error(ReadError::ARGUMENT, "node setting needs DIP attestation and state, route back and budgets");
     if (r.model != SettingsModel::CL86_C && r.model != SettingsModel::OL86_C)
         return Status(Err::UNSUPPORTED, static_cast<int32_t>(ReadError::TARGET),
@@ -198,7 +198,7 @@ Status prepareNodeSettingConfirmation(NodeSettingContext& c, const ReadTarget& c
     if (!exact || nodeOf(candidate) != node || !candidate.nodeGeneration ||
         candidate.channel.binding.endpoint.bus != original.binding.endpoint.bus)
         return error(ReadError::TARGET, "confirmation reads the exact before or requested route only");
-    if (!exchangeFits(deadline, now, c.options.queueTimeoutUs, c.options.responseTimeoutUs))
+    if (!exchangeFits(deadline, now, c.options.responseTimeoutUs))
         return error(ReadError::TIME, "confirmation deadline leaves no exchange");
     NodeSettingConfirmation slot;
     slot.candidate = which;
@@ -230,8 +230,7 @@ Status nextNodeSetting(const NodeSettingContext& c, const AxisReservation& live,
     const NodeSettingConfirmation* slot = step > 3 ? &c.confirmations[step - 4] : nullptr;
     if (slot && !sameBinding(binding, slot->target.channel.binding))
         return error(ReadError::TARGET, "confirmation binding is not the candidate route");
-    if (!exchangeFits(slot ? slot->deadlineUs : c.deadlineUs, now, c.options.queueTimeoutUs,
-                      c.options.responseTimeoutUs))
+    if (!exchangeFits(slot ? slot->deadlineUs : c.deadlineUs, now, c.options.responseTimeoutUs))
         return error(ReadError::TIME, "node-setting service budget expired");
     PreparedRead candidate;
     candidate.ready = true;
@@ -250,7 +249,7 @@ Status noteNodeSettingTransmission(NodeSettingContext& c, const AxisReservation&
         return s;
     if (c.state != NodeSettingState::WRITING || c.transmissionNoted || !sameReservation(c.reservation, live) ||
         !sameBinding(binding, expectedBinding(c)) ||
-        !exchangeFits(c.deadlineUs, now, c.options.queueTimeoutUs, c.options.responseTimeoutUs))
+        !exchangeFits(c.deadlineUs, now, c.options.responseTimeoutUs))
         return error(ReadError::STATE, "no eligible node-setting download notice");
     ++binding.configurationGeneration;
     c.transmissionNoted = c.effectsPossible = c.prerequisitesWithdrawn = c.uncertain = true;

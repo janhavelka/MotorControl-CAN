@@ -209,7 +209,7 @@ struct Rig {
         result.kind = kind;
         result.stateMask = kind == L::ReadKind::STATE ? 1u << unsigned(L::StateBlock::STATUS) : 0;
         result.deadlineUs = 1000;
-        result.options.queueTimeoutUs = 50;
+
         result.options.responseTimeoutUs = 20;
         return result;
     }

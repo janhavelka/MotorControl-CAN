@@ -10,8 +10,17 @@ Status limitError(ReadError detail, const char* message) {
     return Status(Err::INVALID_CONFIG, static_cast<int32_t>(detail), message);
 }
 bool fresh(const ReadWindow& window, uint64_t now, uint64_t age) {
-    return age && now <= uint64_t(INT64_MAX) && window.earliestUs <= window.latestUs &&
-           window.latestUs <= now && now - window.earliestUs <= age;
+    return now <= uint64_t(INT64_MAX) && window.earliestUs <= window.latestUs &&
+           window.latestUs <= now && (!age || now - window.earliestUs <= age);
+}
+const char* inputAgeMessage(uint8_t affected) {
+    static const char* const messages[] = {"DI0 maximumAgeUs exceeded", "DI1 maximumAgeUs exceeded",
+        "DI2 maximumAgeUs exceeded", "DI3 maximumAgeUs exceeded", "DI4 maximumAgeUs exceeded",
+        "DI5 maximumAgeUs exceeded", "DI6 maximumAgeUs exceeded"};
+    for (unsigned i = 0; i < 7; ++i)
+        if (affected & (1u << i))
+            return messages[i];
+    return "input evidence maximumAgeUs exceeded";
 }
 uint8_t contradictoryInputs(const DriveInputFacts& facts) {
     const StopInputAssignment& a = facts.assignment;
@@ -72,14 +81,18 @@ Status getDriveInputFacts(const StopInputAssignment& assignment, const ReadConte
     DriveInputFacts candidate;
     candidate.assignment = assignment;
     StateObservation monitors;
-    const Status s = getStateBlock(state, StateBlock::MONITORS, current, now, age, monitors);
+    const Status s = getDecisionBlock(state, StateBlock::MONITORS, current, now, age, monitors, DECISION_INPUTS);
     if (!s)
         return s;
     candidate.logicalInputs = monitors.logicalInputs;
-    candidate.levels.earliestUs = monitors.fields[1].earliestUs;
-    candidate.levels.latestUs = monitors.fields[1].latestUs;
-    if (!fresh(candidate.levels, now, age) || !fresh(assignment.window, now, age))
-        return limitError(ReadError::TIME, "DI configuration or effective level is stale");
+    const ReadProvenance& inputs = monitors.fields[state.source == ReadSource::TPDO_DECISION ? 0 : 1];
+    candidate.levels.earliestUs = inputs.earliestUs;
+    candidate.levels.latestUs = inputs.latestUs;
+    if (!fresh(candidate.levels, now, 0) || !fresh(assignment.window, now, 0))
+        return limitError(ReadError::TIME, "DI configuration or level has an invalid acquisition window");
+    if (ageGuardExceeded(candidate.levels.earliestUs, now, age) ||
+        ageGuardExceeded(assignment.window.earliestUs, now, age))
+        return limitError(ReadError::TIME, "DI configuration or level maximumAgeUs exceeded");
     candidate.levels.skewUs = candidate.levels.latestUs - candidate.levels.earliestUs;
     candidate.wiringUnknown = 0;
     for (unsigned i = 0; i < 7; ++i) {
@@ -132,7 +145,7 @@ SoftLimitState getSoftLimitState(const SoftLimitObservation& selector, const Rea
                                 const SoftLimitBinding* bound) noexcept {
     StateObservation monitor;
     if (!sameTarget(selector.target, current) || !fresh(selector.window, now, age) ||
-        !getStateBlock(state, StateBlock::MONITORS, current, now, age, monitor) ||
+        !getDecisionBlock(state, StateBlock::MONITORS, current, now, age, monitor, DECISION_MONITOR) ||
         (monitor.monitor & (MONITOR_POSITIVE_SOFT_LIMIT | MONITOR_NEGATIVE_SOFT_LIMIT)))
         return SoftLimitState::UNKNOWN;
     if (selector.selector == 0)
@@ -187,7 +200,7 @@ Status checkMotionLimits(const MotionLimitOptions& options, const ReadContext& s
         return limitError(ReadError::OVERLAP, "limit admission overlaps borrowed inputs");
     MotionInputAdmission candidate;
     candidate.guardOff = !options.inputGuard && !home;
-    if (nativeDirection < -1 || nativeDirection > 1 || !age ||
+    if (nativeDirection < -1 || nativeDirection > 1 ||
         (options.softLimits && options.softObservation))
         return limitError(ReadError::ARGUMENT, "invalid limit direction or age");
     if (options.inputs) {
@@ -200,12 +213,15 @@ Status checkMotionLimits(const MotionLimitOptions& options, const ReadContext& s
         const uint8_t guarded = uint8_t(stops | (candidate.guardOff ? 0 : limits));
         if (!sameTarget(assignment.target, target))
             return limitError(ReadError::TARGET, inputTerminalMessage(guarded));
-        if (!fresh(assignment.window, now, age) || !fresh(inputs.levels, now, age))
+        if (!fresh(assignment.window, now, 0) || !fresh(inputs.levels, now, 0))
             return limitError(ReadError::TIME, inputTerminalMessage(guarded));
+        if (ageGuardExceeded(assignment.window.earliestUs, now, age) ||
+            ageGuardExceeded(inputs.levels.earliestUs, now, age))
+            return limitError(ReadError::TIME, inputAgeMessage(guarded));
         uint8_t refused = uint8_t(inputs.wiringUnknown & guarded);
         refused = uint8_t(refused | assignment.unknownInputs);
         StateObservation monitor;
-        if (!getStateBlock(state, StateBlock::MONITORS, target, now, age, monitor))
+        if (!getDecisionBlock(state, StateBlock::MONITORS, target, now, age, monitor, DECISION_INPUTS))
             return limitError(ReadError::TIME, inputTerminalMessage(guarded));
         const uint16_t levels = uint16_t(inputs.logicalInputs | monitor.logicalInputs);
         uint8_t blockedLimits = candidate.guardOff ? 0 : limits;
@@ -231,10 +247,16 @@ Status checkMotionLimits(const MotionLimitOptions& options, const ReadContext& s
     const SoftLimitObservation* soft = options.softObservation;
     if (options.softLimits) {
         DriverObservation read;
-        if (getDriver(*options.softLimits, target, now, age, read) && getSoftLimitObservation(read, projected))
+        const Status status = getDriver(*options.softLimits, target, now, age, read);
+        if (!status && status.detail == int32_t(ReadError::TIME))
+            return status;
+        if (status && getSoftLimitObservation(read, projected))
             soft = &projected;
     }
     if (soft) {
+        if (sameTarget(soft->target, target) && fresh(soft->window, now, 0) &&
+            ageGuardExceeded(soft->window.earliestUs, now, age))
+            return limitError(ReadError::TIME, "soft-limit configuration maximumAgeUs exceeded");
         candidate.softLimits = getSoftLimitState(*soft, state, target, now, age, options.bound);
         if (soft->window.earliestUs < candidate.earliestUs)
             candidate.earliestUs = soft->window.earliestUs;

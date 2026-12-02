@@ -99,6 +99,7 @@ struct Driver {
     uint32_t epoch = 0, serial = 0;
     bool live = false, active = false;
     bool silent[2] = {false, false};
+    uint32_t replyDelayUs = 0; // Extra device reply latency, independent of controller TX-done.
     uint16_t silentIndex = 0; // No reply to this object only, on either node.
     uint16_t abortIndex = 0;
     bool reportLate = false;
@@ -160,14 +161,14 @@ struct Driver {
         value.receive = receive;
         return value;
     }
-    void push(const M::Frame& value) {
+    void push(const M::Frame& value, uint32_t delayUs = 0) {
         CHECK(count < 16);
         O::ReceivedFrame& next = incoming[(head + count++) % 16];
         next.frame = value;
         next.controllerEpoch = epoch;
         next.receiveBoundsKnown = true;
-        next.receivedEarliestUs = console->now - 400;
-        next.receivedLatestUs = console->now - 100;
+        next.receivedEarliestUs = console->now - 400 + delayUs;
+        next.receivedLatestUs = console->now - 100 + delayUs;
     }
     uint32_t raw(unsigned node, uint16_t index, uint8_t subindex) const {
         const uint32_t* v = values[node - 1];
@@ -230,7 +231,7 @@ struct Driver {
             for (unsigned i = 0; i < width; ++i)
                 reply.data[4 + i] = uint8_t(value >> (8 * i));
         }
-        push(reply);
+        push(reply, replyDelayUs);
     }
 };
 struct Rig {
@@ -518,6 +519,23 @@ void testTimeoutResyncsAndContinues() {
     CHECK(rig->has("SOAK_LINK ") && rig->has(" node=1 reuse=marker timeouts="));
     rig->linesContiguous();
 }
+void testPerBindingTimeouts() {
+    std::unique_ptr<Rig> rig(new Rig);
+    M::TimingPolicy timing;
+    timing.responseTimeoutUs = 2000;
+    const M::Binding first = rig->services.channel(0)->binding;
+    CHECK(rig->firmware.owner().setTiming(first, timing, rig->console.now));
+    timing.responseTimeoutUs = 50000;
+    CHECK(rig->firmware.owner().setTiming(rig->services.channel(1)->binding, timing, rig->console.now));
+    rig->driver.replyDelayUs = 2000; // About 3 ms after handoff.
+    CHECK(rig->soak.begin(plan(1, 4), rig->console.now) == E::SoakAdmission::ACCEPTED);
+    // A later edit affects the next trial. This trial records and uses its admission settings.
+    CHECK(rig->firmware.owner().setTiming(first, timing, rig->console.now));
+    rig->turns(3500);
+    CHECK(rig->has("queue=0 resp=0 ") && rig->has("resp1Us=2000 resp2Us=50000 resp3Us=0 "));
+    CHECK(rig->soak.nodeStats(1).operationsFailed == 1 && rig->soak.nodeStats(1).stopped);
+    CHECK(rig->soak.nodeStats(2).operationsOk >= 8 && !rig->soak.nodeStats(2).operationsFailed);
+}
 // A response budget below the reply time. Without markerMs the owner's marker inherits it and times out
 // too (MARKER_FAILED): the node stops, retained unresolved. With markerMs the soak gives the owner's
 // marker its own budget (SdoReuse::markerResponseTimeoutUs) for the soak, so the owner's one marker per
@@ -527,14 +545,16 @@ void testShortBudgetNeedsMarkerBudget() {
         std::unique_ptr<Rig> rig(new Rig);
         E::SoakPlan p = plan(1, 4);
         p.nodes = 1;
-        p.responseUs = 500; // Below this fixture's one-turn (1 ms) reply.
+        // A 2 ms timeout admits a service on the next 1 ms turn. Its reply reaches the
+        // receiver about 3 ms after handoff. The marker uses the same simulated device.
+        p.responseUs = 2000;
+        rig->driver.replyDelayUs = 2000;
         p.markerMs = budget ? 100 : 0;
         const M::Binding binding = rig->services.channel(0)->binding;
         CHECK(rig->soak.begin(p, rig->console.now) == E::SoakAdmission::ACCEPTED);
         O::SdoReuse reuse;
         CHECK(rig->firmware.owner().sdoReuse(binding, reuse));
-        CHECK(reuse.markerResponseTimeoutUs == (budget ? 100000u : 0u) &&
-              reuse.markerQueueTimeoutUs == (budget ? 250000u : 0u));
+        CHECK(reuse.markerResponseTimeoutUs == (budget ? 100000u : 0u));
         rig->turns(3500);
         const E::SoakNodeStats& one = rig->soak.nodeStats(1);
         CHECK(one.operations >= 1 && !one.operationsOk);
@@ -551,8 +571,7 @@ void testShortBudgetNeedsMarkerBudget() {
         CHECK(rig->has(" markerMs=100 "));
         rig->turns(2000); // Past the 4 s duration: the soak ends and restores the owner's setting.
         CHECK(!rig->soak.active());
-        CHECK(rig->firmware.owner().sdoReuse(binding, reuse) && !reuse.markerResponseTimeoutUs &&
-              !reuse.markerQueueTimeoutUs);
+        CHECK(rig->firmware.owner().sdoReuse(binding, reuse) && !reuse.markerResponseTimeoutUs);
         rig->linesContiguous();
     }
 }
@@ -922,6 +941,7 @@ int main(int argc, char** argv) {
     testRefusalsLeaveNothing();
     testPassiveAndAlternating();
     testReplyBeforeTxReport();
+    testPerBindingTimeouts();
     testIdentityAndMonitorsPlan();
     testValueChange();
     testAbortRetainedNotRetried();

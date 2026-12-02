@@ -63,9 +63,8 @@ L::ReadTarget withBinding(const M::Binding& binding) {
     t.channel.binding = binding;
     return t;
 }
-L::ReadOptions options(uint32_t queue = 100, uint32_t response = 100) {
+L::ReadOptions options(uint32_t response = 100) {
     L::ReadOptions o;
-    o.queueTimeoutUs = queue;
     o.responseTimeoutUs = response;
     return o;
 }
@@ -141,9 +140,9 @@ bool mayHaveLeft(Reach reach) {
     return reach == Reach::HANDED_OFF || reach == Reach::CONFIRMED;
 }
 // The queue budget governs until handoff and the response budget from then on.
-L::ReadOptions budgetEndingAt(Reach reach, int offset) {
+L::ReadOptions budgetEndingAt(int offset) {
     const uint32_t ending = uint32_t(int64_t(SPAN) + offset);
-    return mayHaveLeft(reach) ? options(50000, ending) : options(ending, 50000);
+    return options(ending);
 }
 // The genuine terminal: the client must stay silent until the budget's own end, clamped to cutoff.
 C::SdoCompletion realTimeout(const C::SdoTransfer& work, Reach reach, uint64_t ending,
@@ -212,7 +211,7 @@ C::SdoCompletion controlWord(uint16_t word, uint64_t admitted, uint64_t complete
     work.data[0] = uint8_t(word);
     work.data[1] = uint8_t(word >> 8);
     work.deadlineUs = completed + 1000000;
-    work.queueTimeoutUs = work.responseTimeoutUs = 100;
+    work.responseTimeoutUs = 100;
     return acknowledged(work, admitted, completed);
 }
 L::ActionOptions actionOptions(const L::ReadOptions& service = options(), uint64_t age = 1000000) {
@@ -597,7 +596,7 @@ void budgetTimeline(std::initializer_list<unsigned> variants, Outcome early, Out
                 for (uint64_t lag : {uint64_t(0), uint64_t(1)})
                     for (bool noted : {false, true}) {
                         const bool possible = mayHaveLeft(reach);
-                        Rig rig(variant, budgetEndingAt(reach, offset));
+                        Rig rig(variant, budgetEndingAt(offset));
                         // An upload has no notice, and a possible download always carries one.
                         if (rig.download ? (possible && !noted) : noted)
                             continue;
@@ -620,7 +619,7 @@ void bestEffortBudgetTimeline() {
         for (int offset : {-1, 0, 1})
             for (uint64_t lag : {uint64_t(0), uint64_t(1)}) {
                 L::BestEffortStop c;
-                CHECK(L::prepareBestEffortStop(c, target(), 41, STEP_AT, CUTOFF, budgetEndingAt(reach, offset)));
+                CHECK(L::prepareBestEffortStop(c, target(), 41, STEP_AT, CUTOFF, budgetEndingAt(offset)));
                 L::PreparedAction p;
                 CHECK(L::nextBestEffortStop(c, target(), STEP_AT, p) && p.ready);
                 CHECK(L::noteBestEffortAdmission(c, STEP_AT));
@@ -674,12 +673,12 @@ void budgetTimelines() {
 
 // Possible TX with no earlier notice cannot be believed, whichever budget ended.
 void timeoutWithoutNoticeIsRefused() {
-    SettingsWriteRig settings(0, budgetEndingAt(Reach::CONFIRMED, -1));
+    SettingsWriteRig settings(0, budgetEndingAt(-1));
     const C::SdoCompletion e = realTimeout(settings.work, Reach::CONFIRMED, CUTOFF - 1);
     const Saved<L::DriverSettingsContext> before(settings.c);
     CHECK(refusedAs(settings.consume(e, CUTOFF - 1), M::ReadError::CORRELATION));
     CHECK(before.same(settings.c));
-    ActionCommandRig action(0, budgetEndingAt(Reach::CONFIRMED, -1));
+    ActionCommandRig action(0, budgetEndingAt(-1));
     const C::SdoCompletion a = realTimeout(action.work, Reach::CONFIRMED, CUTOFF - 1);
     const Saved<L::ActionContext> beforeAction(action.c);
     CHECK(refused(action.consume(a, CUTOFF - 1)));
@@ -916,7 +915,7 @@ C::SdoTransfer moveWork(const L::ReadTarget& route, uint16_t index, uint8_t subi
     t.direction = direction;
     t.size = size;
     t.deadlineUs = 5000;
-    t.queueTimeoutUs = t.responseTimeoutUs = 100;
+    t.responseTimeoutUs = 100;
     return t;
 }
 // The operation-owned writes at their EDS widths, as Settings.h states them for prompts 35 and 36.
@@ -1925,11 +1924,11 @@ void privateChecksAgreeWithRealTerminals() {
     CHECK(C::overlaps(bytes, 9, bytes + 8, 1) && C::overlaps(bytes + 8, 1, bytes, 9));
     CHECK(!C::overlaps(bytes, 8, bytes + 8, 1) && !C::overlaps(bytes + 8, 1, bytes, 8));
     for (Reach reach : reaches) {
-        ReadRig read(0, budgetEndingAt(reach, -1));
+        ReadRig read(0, budgetEndingAt(-1));
         const C::SdoCompletion e = realTimeout(read.work, reach, CUTOFF - 1);
         CHECK(C::terminalConsistent(e) && C::checkUploadTerminal(e, read.work.size));
         CHECK(C::sameSdoWork(e.transfer, read.work));
-        SettingsWriteRig write(1, budgetEndingAt(reach, -1));
+        SettingsWriteRig write(1, budgetEndingAt(-1));
         const C::SdoCompletion d = realTimeout(write.work, reach, CUTOFF - 1);
         CHECK(C::checkDownloadTerminal(d, mayHaveLeft(reach)));
         CHECK(C::checkDownloadTerminal(d, true));

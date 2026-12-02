@@ -141,7 +141,7 @@ inline bool initialize(Fixture& f, FakeOwner& owner, uint64_t& nowUs) {
     f.live.reservation.target = f.live.target;
     f.live.reservation.model = L::SettingsModel::CL86_C;
     f.live.reservation.owner = f.live.reservation.sequence = f.live.reservation.generation = 1;
-    f.options.service.queueTimeoutUs = f.options.service.responseTimeoutUs = 2000;
+    f.options.service.responseTimeoutUs = 2000;
     f.options.observationIntervalUs = 1000;
     f.options.maximumAgeUs = 40000;
 
@@ -154,7 +154,7 @@ inline bool initialize(Fixture& f, FakeOwner& owner, uint64_t& nowUs) {
     control.transfer.size = 2;
     control.transfer.data[0] = 0x0f;
     control.transfer.deadlineUs = 100000;
-    control.transfer.queueTimeoutUs = control.transfer.responseTimeoutUs = 2000;
+    control.transfer.responseTimeoutUs = 2000;
     control.nodeGeneration = 1;
     control.outcome = C::SdoOutcome::SUCCESS;
     control.completedUs = 500;

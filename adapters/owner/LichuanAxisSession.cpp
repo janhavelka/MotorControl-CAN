@@ -14,6 +14,20 @@ using MotorControlCANOwner::SequenceId;
 namespace M = MotorControlCAN;
 namespace C = MotorControlCAN::CANOPEN;
 namespace L = MotorControlCAN::LICHUAN_C;
+M::ActionOutcome readActionOutcome(M::ReadOutcome outcome) noexcept {
+    switch (outcome) {
+    case M::ReadOutcome::NONE: return M::ActionOutcome::NONE;
+    case M::ReadOutcome::SUCCESS: return M::ActionOutcome::OBSERVED;
+    case M::ReadOutcome::REPLY_ERROR: return M::ActionOutcome::REPLY_ERROR;
+    case M::ReadOutcome::PROTOCOL_REJECTED: return M::ActionOutcome::PROTOCOL_REJECTED;
+    case M::ReadOutcome::TRANSPORT_ERROR: return M::ActionOutcome::TRANSPORT_ERROR;
+    case M::ReadOutcome::CANCELLED: return M::ActionOutcome::CANCELLED;
+    case M::ReadOutcome::DEADLINE: return M::ActionOutcome::DEADLINE;
+    case M::ReadOutcome::SERVICE_TIMEOUT: return M::ActionOutcome::SERVICE_TIMEOUT;
+    case M::ReadOutcome::INVALIDATED: return M::ActionOutcome::INVALIDATED;
+    }
+    return M::ActionOutcome::INVALIDATED;
+}
 bool sameDownload(const C::SdoTransfer& a, const C::SdoTransfer& b) noexcept {
     if (a.direction != C::SdoDirection::DOWNLOAD || b.direction != a.direction ||
         !a.size || a.size > sizeof a.data || a.size != b.size ||
@@ -25,7 +39,7 @@ bool sameDownload(const C::SdoTransfer& a, const C::SdoTransfer& b) noexcept {
         a.readEffect != b.readEffect || a.allowSegmentedUpload != b.allowSegmentedUpload ||
         a.requirePreOperational != b.requirePreOperational ||
         a.requireUploadReview != b.requireUploadReview || a.deadlineUs != b.deadlineUs ||
-        a.queueTimeoutUs != b.queueTimeoutUs || a.responseTimeoutUs != b.responseTimeoutUs)
+        a.noDeadline != b.noDeadline || a.responseTimeoutUs != b.responseTimeoutUs)
         return false;
     for (unsigned i = 0; i < a.size; ++i)
         if (a.data[i] != b.data[i])
@@ -40,6 +54,29 @@ constexpr L::HomeContext EMPTY_HOME{};
 static_assert(std::is_trivially_destructible<L::VelocityContext>::value &&
                   std::is_trivially_destructible<L::HomeContext>::value,
               "shared motion contexts must need no destruction work");
+// A retained HALT observation must still name the same captured quantities if an escalation uses it.
+bool sameStopProjection(const L::ReadContext& projection, const L::ActionContext& halt) {
+    const L::StateObservation* blocks[] = {&halt.statusObservation, &halt.monitorObservation};
+    for (const auto* block : blocks) {
+        for (unsigned f = 0; f < block->fieldCount; ++f) {
+            const auto& wanted = block->fields[f];
+            bool found = false;
+            for (unsigned p = 0; p < projection.count; ++p) {
+                const auto& value = projection.values[p];
+                const auto& seen = value.provenance;
+                if (value.valid && wanted.index == seen.index && wanted.cobId == seen.cobId &&
+                    wanted.earliestUs == seen.earliestUs && wanted.mappingGeneration == seen.mappingGeneration &&
+                    wanted.evidenceId == seen.evidenceId) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found)
+                return false;
+        }
+    }
+    return true;
+}
 bool isControlWrite(const C::SdoTransfer& t) {
     return t.direction == C::SdoDirection::DOWNLOAD && t.index == 0x6040 && !t.subindex && t.size == 2;
 }
@@ -124,6 +161,7 @@ void AxisSession::keepUnsentControl(const C::SdoCompletion& terminal) noexcept {
     suspended_ = RequestId();
     if (!terminal.transmissionPossible && !stopActive()) {
         controlPresent_ = true;
+        lastWriteUs_ = suspendedWriteUs_;
         withdrawIfStale();
     }
 }
@@ -149,6 +187,7 @@ bool AxisSession::open(const L::ReadTarget& target, L::SettingsModel model, uint
         return false;
     }
     target_ = target;
+    admissionPdo_ = stopAdmissionPdo_ = false;
     sequence_ = s ? held : SequenceId();
     velocityFaultWindow_ = false;
     reservation_ = L::AxisReservation();
@@ -293,6 +332,7 @@ BusAdmission AxisSession::admitWork(const C::SdoTransfer& transfer, uint64_t now
                 velocityFaultWindow_ = false;
             if (transfer.index == 0x2201 && !transfer.subindex)
                 reservation_.subdivision = L::PulseSubdivision();
+            suspendedWriteUs_ = lastWriteUs_;
             lastWriteUs_ = now;
             const bool present = controlPresent_;
             dropControl();
@@ -338,7 +378,7 @@ bool AxisSession::takeTerminal(C::SdoCompletion& output) noexcept {
         controlPresent_ = true;
     positionParameter_ = RequestId();
     pending_ = RequestId();
-    if (copy.transfer.direction == C::SdoDirection::DOWNLOAD && copy.completedUs > lastWriteUs_)
+    if (copy.transfer.direction == C::SdoDirection::DOWNLOAD && copy.transmissionPossible && copy.completedUs > lastWriteUs_)
         lastWriteUs_ = copy.completedUs;
     const Sequence* s = owner_.sequence(sequence_);
     if (copy.transfer.index == 0x2201 && !copy.transfer.subindex &&
@@ -403,7 +443,7 @@ M::Status AxisSession::requestEnable(const L::ReadContext& state, const L::Ident
     }
     const uint32_t next = nextOperation();
     if (!next)
-        return M::Status(M::Err::INVALID_CONFIG, stateError, "operation identities exhausted");
+        return M::Status(M::Err::INVALID_CONFIG, stateError, "IDS_EXHAUSTED: operation identities");
     const uint32_t last = next - 1;
     // Check everything before the owner moves; the context is written only once that succeeded. The latest
     // acknowledged controlword lets the library answer already enabled (fix round c): word 6 would drop the
@@ -545,7 +585,7 @@ M::Status AxisSession::requestMoveAngle(
                      &reference, options, deadline, now);
 }
 // One owner request path for all three forms. Relative and wrapped witnesses are never null here.
-M::Status AxisSession::startMove(MoveForm form, const L::ReadContext& state,
+M::Status AxisSession::startMove(MoveForm form, const L::ReadContext& fallback,
                                  const L::IdentityObservation& identity,
                                  const L::MoveEvidence& evidence, const M::MoveRequest& request,
                                  const L::MoveProfile& profile, const L::DriverContext* stored,
@@ -561,6 +601,9 @@ M::Status AxisSession::startMove(MoveForm form, const L::ReadContext& state,
                          "no usable reservation for a move");
     if (busy())
         return M::Status(M::Err::INVALID_CONFIG, stateError, "axis is busy");
+    const L::ReadContext& state = decisionState(fallback, L::DECISION_STOP | (options.limits ? L::DECISION_INPUTS : 0), now, options.maximumAgeUs);
+    if (!decisionCurrent(state, now))
+        return M::Status(M::Err::INVALID_CONFIG, 0, "TPDO decision route was withdrawn");
     if (faultBlocked_)
         return M::Status(M::Err::INVALID_CONFIG, stateError, FAULT_BLOCKED);
     if (velocityNeedsStop_ || homeNeedsStop_)
@@ -583,7 +626,7 @@ M::Status AxisSession::startMove(MoveForm form, const L::ReadContext& state,
                          "a reused profile read must be named with retainSettings");
     const uint32_t next = nextOperation();
     if (!next)
-        return M::Status(M::Err::INVALID_CONFIG, stateError, "operation identities exhausted");
+        return M::Status(M::Err::INVALID_CONFIG, stateError, "IDS_EXHAUSTED: operation identities");
     // Check everything before the owner moves; the context is written only once that succeeded.
     const M::Status checked =
         form == MoveForm::ANGLE
@@ -599,7 +642,7 @@ M::Status AxisSession::startMove(MoveForm form, const L::ReadContext& state,
                                       now, deadline, options);
     if (!checked)
         return checked;
-    if (!owner_.beginOperation(sequence_, next, deadline, now))
+    if (!owner_.beginOperation(sequence_, next, deadline, now, options.noDeadline))
         return M::Status(M::Err::INVALID_CONFIG, stateError, "owner refused a new operation");
     // Same values as the check above, and only the owner moved, so this cannot refuse.
     if (form == MoveForm::ANGLE)
@@ -615,6 +658,7 @@ M::Status AxisSession::startMove(MoveForm form, const L::ReadContext& state,
                                request, profile, stored, axis, reference, next, now, deadline,
                                options);
     replacementActive_ = false;
+    admissionPdo_ = state.source == L::ReadSource::TPDO_DECISION;
     L::resetRead(moveReads_[0]);
     L::resetRead(moveReads_[1]);
     moveRead_ = 0;
@@ -627,6 +671,68 @@ M::Status AxisSession::startMove(MoveForm form, const L::ReadContext& state,
     lastUs_ = now;
     return M::Ok();
 }
+uint8_t AxisSession::decisionRecords(const C::PdoRecord* (&records)[4]) const noexcept {
+    uint8_t count = 0;
+    for (unsigned slot = 0; slot < C::SdoClient::PDO_ROUTES; ++slot) {
+        const C::PdoRecord* record = owner_.pdo(uint8_t(slot));
+        if (!record || !record->confirmed || !record->qualified ||
+            record->map.route.layout.mapping.direction != C::PdoDirection::TPDO ||
+            record->map.nodeGeneration != target_.nodeGeneration ||
+            !M::sameBinding(record->map.route.binding, target_.channel.binding))
+            continue;
+        if (count == 4)
+            return 0; // More current routes than this profile supports.
+        records[count++] = record;
+    }
+    return count;
+}
+
+bool AxisSession::pdoCycle(L::ReadContext& output, uint8_t fields, uint32_t operation,
+                           const L::ReadContext* previous, uint64_t now, uint64_t age) const noexcept {
+    const C::PdoRecord* records[4];
+    const uint8_t count = decisionRecords(records);
+    M::TimingPolicy settings;
+    if (!count || !usable() || !owner_.timing(target_.channel.binding, settings))
+        return false;
+    if (settings.pdoAgeUs && (!age || settings.pdoAgeUs < age))
+        age = settings.pdoAgeUs;
+    const uint64_t after = lastWriteUs_ > reservation_.acquiredUs ? lastWriteUs_ : reservation_.acquiredUs;
+    return L::assembleDecisionState(output, target_, operation, fields, records, count, after, previous, now, age).isOk();
+}
+
+bool AxisSession::decisionCurrent(const L::ReadContext& report, uint64_t now) const noexcept {
+    if (report.source != L::ReadSource::TPDO_DECISION)
+        return true;
+    const C::PdoRecord* records[4];
+    const uint8_t count = decisionRecords(records);
+    return L::decisionRoutesCurrent(report, target_, records, count, now);
+}
+
+bool AxisSession::decisionReusable(const L::ReadContext& report, uint64_t now) const noexcept {
+    if (report.source != L::ReadSource::TPDO_DECISION)
+        return true;
+    M::TimingPolicy timing;
+    return owner_.timing(target_.channel.binding, timing) && report.startedUs <= now &&
+           !M::ageGuardExceeded(report.startedUs, now, timing.pdoAgeUs) && decisionCurrent(report, now);
+}
+
+const L::ReadContext& AxisSession::decisionState(const L::ReadContext& fallback, uint8_t fields,
+                                                 uint64_t now, uint64_t age) noexcept {
+    if (!busy() && now >= latestUs() && pdoCycle(pdoRead_, fields, nextOperation(), nullptr, now, age))
+        return pdoRead_;
+    // A previous decision is history if assembly failed. Never fall back to yesterday's qualification.
+    static const L::ReadContext empty;
+    if (fallback.source == L::ReadSource::TPDO_DECISION)
+        return empty;
+    if (fields == L::DECISION_POSITION) {
+        L::ReadWindow position;
+        if (!L::validateDecisionBlock(fallback, L::StateBlock::FEEDBACK, target_, now, age, position, fields) ||
+            position.earliestUs < lastWriteUs_ || position.earliestUs < reservation_.acquiredUs)
+            return empty;
+    }
+    return fallback;
+}
+
 bool AxisSession::cancelMove(uint64_t now, M::MoveInterruption reason) noexcept {
     if (now < latestUs() || !moveActive() ||
         (reason != M::MoveInterruption::CANCELLED && reason != M::MoveInterruption::DRIVE_FAULT))
@@ -734,8 +840,9 @@ void AxisSession::serviceMove(uint64_t now) noexcept {
             return;
         }
     }
-    if (moveWithdrawn_ != M::MoveInterruption::NONE || now >= activeMove().deadlineUs || !usable()) {
-        endMove(now >= activeMove().deadlineUs                     ? M::MoveInterruption::DEADLINE
+    const bool expired = !activeMove().options.noDeadline && now >= activeMove().deadlineUs;
+    if (moveWithdrawn_ != M::MoveInterruption::NONE || expired || !usable()) {
+        endMove(expired ? M::MoveInterruption::DEADLINE
                 : moveWithdrawn_ != M::MoveInterruption::NONE ? moveWithdrawn_
                                                               : M::MoveInterruption::INVALIDATED,
                 now);
@@ -749,6 +856,15 @@ void AxisSession::serviceMove(uint64_t now) noexcept {
     if (work.observe) {
         // The other read keeps the last complete cycle for a stop request.
         const uint8_t slot = uint8_t(1u - moveComplete_);
+        const uint8_t fields = L::DECISION_MOTION | (activeMove().inputMonitoring ? L::DECISION_INPUTS : 0);
+        if (pdoCycle(moveReads_[slot], fields, activeMove().operation, &moveReads_[moveComplete_], now,
+                     activeMove().options.maximumAgeUs) &&
+            L::advanceMove(activeMove(), static_cast<const L::ReadContext&>(moveReads_[slot]), reservation_, frozen, now)) {
+            moveRead_ = moveComplete_ = slot;
+            if (!moveActive())
+                afterMove();
+            return;
+        }
         if (!L::beginMoveObservation(activeMove(), moveReads_[slot], reservation_, frozen, now).isOk() ||
             !L::nextMove(activeMove(), moveReads_[slot], reservation_, frozen, now, work).isOk()) {
             endMove(M::MoveInterruption::INVALIDATED, now);
@@ -762,7 +878,7 @@ void AxisSession::serviceMove(uint64_t now) noexcept {
     if (admission == BusAdmission::RESULTS_FULL)
         return; // Unsent, so the same work is simply offered again.
     if (admission != BusAdmission::ACCEPTED) {
-        endMove(M::MoveInterruption::INVALIDATED, now);
+        endMove(admission == BusAdmission::IDS_EXHAUSTED ? M::MoveInterruption::IDS_EXHAUSTED : M::MoveInterruption::INVALIDATED, now);
         return;
     }
     if (work.transfer.direction != C::SdoDirection::DOWNLOAD)
@@ -780,7 +896,7 @@ void AxisSession::serviceMove(uint64_t now) noexcept {
         withdrawMove(M::MoveInterruption::INVALIDATED, now);
     }
 }
-M::Status AxisSession::requestVelocity(const L::ReadContext& state,
+M::Status AxisSession::requestVelocity(const L::ReadContext& fallback,
                                        const L::IdentityObservation& identity,
                                        const L::VelocityEvidence& evidence,
                                        const M::FiniteVelocityRequest& request,
@@ -793,6 +909,9 @@ M::Status AxisSession::requestVelocity(const L::ReadContext& state,
                          "time is behind this session or owner");
     if (!open_ || !usable() || busy())
         return M::Status(M::Err::INVALID_CONFIG, error, "no idle usable axis reservation");
+    const L::ReadContext& state = decisionState(fallback, L::DECISION_MOTION | (options.limits ? L::DECISION_INPUTS : 0), now, options.maximumAgeUs);
+    if (!decisionCurrent(state, now))
+        return M::Status(M::Err::INVALID_CONFIG, 0, "TPDO decision route was withdrawn");
     if (state.startedUs < lastWriteUs_)
         return M::Status(M::Err::INVALID_CONFIG, error,
                          "velocity state predates this session's latest write");
@@ -812,7 +931,7 @@ M::Status AxisSession::requestVelocity(const L::ReadContext& state,
                          "velocity input overlaps shared motion storage");
     const uint32_t next = nextOperation();
     if (!next)
-        return M::Status(M::Err::INVALID_CONFIG, error, "operation identities exhausted");
+        return M::Status(M::Err::INVALID_CONFIG, error, "IDS_EXHAUSTED: operation identities");
     const M::Status checked =
         L::validateVelocity(motion_.velocity, reservation_, target_, state, identity, evidence,
                             request, profile, axis, next, now, deadline, options);
@@ -827,6 +946,7 @@ M::Status AxisSession::requestVelocity(const L::ReadContext& state,
     velocityFaultWindow_ = L::checkPulseRate(reservation_, motion_.velocity.rate.effectiveNative, now,
                                            options.maximumAgeUs).code == M::Err::ILLEGAL_VALUE;
     owner_.watchEmergency(sequence_, velocityFaultWindow_ ? 0xff05 : 0);
+    admissionPdo_ = state.source == L::ReadSource::TPDO_DECISION;
     L::resetRead(moveReads_[0]);
     L::resetRead(moveReads_[1]);
     moveRead_ = 0;
@@ -847,6 +967,9 @@ M::Status AxisSession::requestVelocityChange(const M::VelocityRequest& request,
         velocityWithdrawn_ != M::VelocityInterruption::NONE || faultBlocked_ || clearBlocked_)
         return M::Status(M::Err::INVALID_CONFIG, static_cast<int32_t>(M::VelocityError::STATE),
                          "rate change requires a clean running boundary without a stop");
+    if (!decisionReusable(moveReads_[moveComplete_], now))
+        return M::Status(M::Err::INVALID_CONFIG, static_cast<int32_t>(M::VelocityError::STATE),
+                         "velocity change needs a current qualified observation");
     const M::Status status = L::prepareVelocityChange(motion_.velocity, reservation_, target_,
                                                       *velocityAxis_, request, evidence, now);
     if (status)
@@ -863,18 +986,20 @@ M::Status AxisSession::requestMoveReplacement(const L::MoveReplacementRequest& r
         faultBlocked_ || clearBlocked_ || activeMove().phase != L::MovePhase::WAITING)
         return M::Status(M::Err::INVALID_CONFIG, error,
                          "replacement requires an unused slot and a clean moving boundary");
+    if (!decisionReusable(moveReads_[moveComplete_], now))
+        return M::Status(M::Err::INVALID_CONFIG, error, "replacement needs a current qualified observation");
     L::StoredPositionQualification stored;
     M::Status status = L::prepareStoredPositionQualification(stored, move_, now);
     if (!status)
         return status;
     const uint32_t next = nextOperation();
     if (!next)
-        return M::Status(M::Err::INVALID_CONFIG, error, "operation identities exhausted");
+        return M::Status(M::Err::INVALID_CONFIG, error, "IDS_EXHAUSTED: operation identities");
     status = L::validateMoveReplacement(replacement_, move_, stored, reservation_, target_,
                                         evidence, request, *moveAxis_, feedback, next, now);
     if (!status)
         return status;
-    if (!owner_.beginOperation(sequence_, next, move_.deadlineUs, now))
+    if (!owner_.beginOperation(sequence_, next, move_.deadlineUs, now, move_.options.noDeadline))
         return M::Status(M::Err::INVALID_CONFIG, error, "owner refused replacement handoff");
     L::prepareMoveReplacement(replacement_, move_, stored, reservation_, target_, evidence,
                               request, *moveAxis_, feedback, next, now);
@@ -1054,6 +1179,15 @@ void AxisSession::serviceVelocity(uint64_t now) noexcept {
     }
     if (work.observe) {
         const uint8_t slot = uint8_t(1u - moveComplete_);
+        const uint8_t fields = L::DECISION_MOTION | (motion_.velocity.inputMonitoring ? L::DECISION_INPUTS : 0);
+        if (pdoCycle(moveReads_[slot], fields, motion_.velocity.operation, &moveReads_[moveComplete_], now,
+                     motion_.velocity.options.maximumAgeUs) &&
+            L::advanceVelocity(motion_.velocity, static_cast<const L::ReadContext&>(moveReads_[slot]), reservation_, frozen, now)) {
+            moveRead_ = moveComplete_ = slot;
+            if (!velocityActive())
+                afterVelocity();
+            return;
+        }
         if (!L::beginVelocityObservation(motion_.velocity, moveReads_[slot], reservation_, frozen,
                                          now)
                  .isOk() ||
@@ -1089,7 +1223,7 @@ void AxisSession::serviceVelocity(uint64_t now) noexcept {
         }
     }
 }
-M::Status AxisSession::requestHome(const L::ReadContext& state,
+M::Status AxisSession::requestHome(const L::ReadContext& fallback,
                                    const L::IdentityObservation& identity,
                                    const L::DriverContext& inputs, const L::DriverContext& driver,
                                    const L::HomeEvidence& evidence, const L::HomeRequest& request,
@@ -1102,6 +1236,9 @@ M::Status AxisSession::requestHome(const L::ReadContext& state,
                          "time is behind this session or owner");
     if (!open_ || !usable() || busy())
         return M::Status(M::Err::INVALID_CONFIG, error, "no idle usable axis reservation");
+    const L::ReadContext& state = decisionState(fallback, L::DECISION_MOTION | L::DECISION_INPUTS, now, options.maximumAgeUs);
+    if (!decisionCurrent(state, now))
+        return M::Status(M::Err::INVALID_CONFIG, 0, "TPDO decision route was withdrawn");
     if (clearBlocked_ || faultBlocked_ || moveFenced_ || velocityNeedsStop_ || homeNeedsStop_)
         return M::Status(M::Err::INVALID_CONFIG, error, "earlier uncertain work fences this axis");
     if (!motionStorageReusable())
@@ -1138,13 +1275,13 @@ M::Status AxisSession::requestHome(const L::ReadContext& state,
                              "retained settings overlap home coordinate storage");
     const uint32_t next = nextOperation();
     if (!next)
-        return M::Status(M::Err::INVALID_CONFIG, error, "operation identities exhausted");
+        return M::Status(M::Err::INVALID_CONFIG, error, "IDS_EXHAUSTED: operation identities");
     const M::Status checked =
         L::validateHome(motion_.home, reservation_, target_, state, control_, identity, inputs,
                         driver, evidence, request, axis, next, now, deadline, options);
     if (!checked)
         return checked;
-    if (!owner_.beginOperation(sequence_, next, deadline, now))
+    if (!owner_.beginOperation(sequence_, next, deadline, now, options.noDeadline))
         return M::Status(M::Err::INVALID_CONFIG, error, "owner refused a new home operation");
     L::prepareHome(motion_.home, reservation_, target_, state, control_, identity, inputs, driver,
                    evidence, request, axis, next, now, deadline, options);
@@ -1156,6 +1293,7 @@ M::Status AxisSession::requestHome(const L::ReadContext& state,
     homeWithdrawn_ = M::HomeInterruption::NONE;
     homeRefusal_ = M::Status();
     homeStopOperation_ = 0;
+    admissionPdo_ = state.source == L::ReadSource::TPDO_DECISION;
     L::resetRead(moveReads_[0]);
     L::resetRead(moveReads_[1]);
     moveRead_ = 0;
@@ -1208,6 +1346,7 @@ bool AxisSession::syncHome(uint64_t now) noexcept {
         !owner_.advanceConfiguration(sequence_, homeTarget_.channel.binding, now))
         return false;
     dropControl();
+    admissionPdo_ = false; // The owner revoked the old routes in this exact operation-owned transition.
     target_.channel.binding = homeTarget_.channel.binding;
     reservation_.target.channel.binding = target_.channel.binding;
     lastUs_ = now;
@@ -1271,9 +1410,9 @@ void AxisSession::serviceHome(uint64_t now) noexcept {
             return;
         }
     }
-    if (homeWithdrawn_ != M::HomeInterruption::NONE || now >= motion_.home.deadlineUs ||
-        !usable()) {
-        endHome(now >= motion_.home.deadlineUs                ? M::HomeInterruption::DEADLINE
+    const bool expired = !motion_.home.options.noDeadline && now >= motion_.home.deadlineUs;
+    if (homeWithdrawn_ != M::HomeInterruption::NONE || expired || !usable()) {
+        endHome(expired ? M::HomeInterruption::DEADLINE
                 : homeWithdrawn_ != M::HomeInterruption::NONE ? homeWithdrawn_
                                                               : M::HomeInterruption::INVALIDATED,
                 now);
@@ -1282,6 +1421,15 @@ void AxisSession::serviceHome(uint64_t now) noexcept {
     L::PreparedHome work;
     if (!L::nextHome(motion_.home, moveReads_[moveRead_], homeReservation_, homeTarget_, now,
                      work)) {
+        endHome(M::HomeInterruption::INVALIDATED, now);
+        return;
+    }
+    // The trigger consumes its admission before it invalidates its own host coordinate generation.
+    // Recheck the old map also while waiting for the owner's exact migration to become possible.
+    if (admissionPdo_ && (work.prepareTrigger ||
+        !M::sameBinding(target_.channel.binding, homeTarget_.channel.binding)) && !decisionCurrent(pdoRead_, now)) {
+        homeRefusal_ = M::Status(M::Err::INVALID_CONFIG, static_cast<int32_t>(M::HomeError::STATE),
+                                 "home admission TPDO route was withdrawn before the trigger");
         endHome(M::HomeInterruption::INVALIDATED, now);
         return;
     }
@@ -1303,6 +1451,15 @@ void AxisSession::serviceHome(uint64_t now) noexcept {
     }
     if (work.observe) {
         const uint8_t slot = uint8_t(1u - moveComplete_);
+        const uint8_t fields = L::DECISION_MOTION | L::DECISION_INPUTS;
+        if (pdoCycle(moveReads_[slot], fields, motion_.home.operation, &moveReads_[moveComplete_], now,
+                     motion_.home.options.maximumAgeUs) &&
+            L::advanceHome(motion_.home, static_cast<const L::ReadContext&>(moveReads_[slot]), homeReservation_, homeTarget_, now)) {
+            moveRead_ = moveComplete_ = slot;
+            if (!homeActive())
+                afterHome();
+            return;
+        }
         if (!L::beginHomeObservation(motion_.home, moveReads_[slot], homeReservation_, homeTarget_,
                                      now) ||
             !L::nextHome(motion_.home, moveReads_[slot], homeReservation_, homeTarget_, now,
@@ -1327,7 +1484,7 @@ void AxisSession::serviceHome(uint64_t now) noexcept {
     if (admitted == BusAdmission::RESULTS_FULL)
         return;
     if (admitted != BusAdmission::ACCEPTED) {
-        endHome(M::HomeInterruption::INVALIDATED, now);
+        endHome(admitted == BusAdmission::IDS_EXHAUSTED ? M::HomeInterruption::IDS_EXHAUSTED : M::HomeInterruption::INVALIDATED, now);
         return;
     }
     if (work.transfer.direction == C::SdoDirection::DOWNLOAD) {
@@ -1443,7 +1600,7 @@ M::Status AxisSession::refuseSlot(bool changing, bool fault, uint64_t now, uint3
         return M::Status(M::Err::INVALID_CONFIG, stateError, FAULT_BLOCKED);
     next = nextOperation();
     if (!next)
-        return M::Status(M::Err::INVALID_CONFIG, stateError, "operation identities exhausted");
+        return M::Status(M::Err::INVALID_CONFIG, stateError, "IDS_EXHAUSTED: operation identities");
     return M::Ok();
 }
 // Bind a context just prepared into clear_ to its new owner operation.
@@ -1680,6 +1837,12 @@ bool AxisSession::preflight(SequenceId sequence, const C::SdoTransfer& transfer,
     if (positionParameter_.owner && sameRequest(positionParameter_, pending_) &&
         sameDownload(pendingWork_, transfer) && !positionPulseAllowed(reservation_, transfer, at, positionSubdivisionAgeUs_))
         return false;
+    if (stopAdmissionPdo_ && urgent_.owner && sameDownload(urgentWork_, transfer) &&
+        !decisionCurrent(pdoRead_, at))
+        return false;
+    if ((moveActive() || homeActive() || velocityActive()) && !urgent_.owner &&
+        ((admissionPdo_ && !decisionCurrent(pdoRead_, at)) || !decisionCurrent(moveReads_[moveComplete_], at)))
+        return false;
     if (driveFault && holdForFault(transfer, at))
         return false;
     // A withdrawn action's word must not leave after its withdrawal, though it waited in the owner.
@@ -1687,7 +1850,7 @@ bool AxisSession::preflight(SequenceId sequence, const C::SdoTransfer& transfer,
         return enableWithdrawn_ == M::ActionOutcome::NONE;
     if (clearActive() && guard_.state == WordSevenGuardState::RELEASE &&
         transfer.operation == guard_.releaseOperation &&
-        (at < guardEarliestUs_ || at - guardEarliestUs_ > clear_.options.maximumAgeUs))
+        (at < guardEarliestUs_ || M::ageGuardExceeded(guardEarliestUs_, at, clear_.options.maximumAgeUs)))
         return false;
     if (clearActive() && transfer.operation == clear_.operation)
         return clearWithdrawn_ ==
@@ -1731,8 +1894,8 @@ bool AxisSession::preflight(SequenceId sequence, const C::SdoTransfer& transfer,
 bool AxisSession::freshlyIdle(const L::ReadContext& state, const StopPolicy& policy,
                               uint64_t now) const noexcept {
     L::StateObservation monitors;
-    return L::getStateBlock(state, L::StateBlock::MONITORS, target_, now,
-                            policy.options.maximumAgeUs, monitors) &&
+    return L::getDecisionBlock(state, L::StateBlock::MONITORS, target_, now,
+                            policy.options.maximumAgeUs, monitors, L::DECISION_MONITOR) &&
            !(monitors.monitor & L::MONITOR_RUNNING) &&
            (!velocityNeedsStop_ || monitors.window.earliestUs >= velocityCommandAfterUs_) &&
            (!homeNeedsStop_ || monitors.window.earliestUs >= homeCommandAfterUs_);
@@ -1746,21 +1909,24 @@ bool AxisSession::stateRefuses(const L::ReadContext& state, const StopPolicy& po
                                uint64_t now) const noexcept {
     L::StateObservation monitors, status;
     const uint64_t age = policy.options.maximumAgeUs;
-    if (!L::getStateBlock(state, L::StateBlock::MONITORS, target_, now, age, monitors) ||
+    if (!L::getDecisionBlock(state, L::StateBlock::MONITORS, target_, now, age, monitors, L::DECISION_MONITOR) ||
         (monitors.monitor & L::MONITOR_RUNNING) || velocityNeedsStop_ ||
         (homeNeedsStop_ && monitors.window.earliestUs < homeCommandAfterUs_))
         return false;
     return (monitors.monitor & (L::MONITOR_ALARM | L::MONITOR_RELEASED)) ||
-           (L::getStateBlock(state, L::StateBlock::STATUS, target_, now, age, status) &&
+           (L::getDecisionBlock(state, L::StateBlock::STATUS, target_, now, age, status, L::DECISION_STOP) &&
             ((status.modeRaw != 1 && status.modeRaw != 6) || (status.statusword & 7u) != 7));
 }
-bool AxisSession::acknowledgeStandstill(const L::ReadContext& state, uint64_t maximumAgeUs,
+bool AxisSession::acknowledgeStandstill(const L::ReadContext& fallback, uint64_t maximumAgeUs,
                                         uint64_t now) noexcept {
-    if (!open_ || busy() || !maximumAgeUs || now < latestUs())
+    if (!open_ || busy() || now < latestUs())
+        return false;
+    const L::ReadContext& state = decisionState(fallback, L::DECISION_MONITOR | L::DECISION_VELOCITY, now, maximumAgeUs);
+    if (!decisionReusable(state, now) || state.state != M::ReadState::SUCCEEDED || state.invalidated || state.uncertain)
         return false;
     L::StateObservation monitors, feedback;
-    if (!L::getStateBlock(state, L::StateBlock::MONITORS, target_, now, maximumAgeUs, monitors) ||
-        !L::getStateBlock(state, L::StateBlock::FEEDBACK, target_, now, maximumAgeUs, feedback) ||
+    if (!L::getDecisionBlock(state, L::StateBlock::MONITORS, target_, now, maximumAgeUs, monitors, L::DECISION_MONITOR) ||
+        !L::getDecisionBlock(state, L::StateBlock::FEEDBACK, target_, now, maximumAgeUs, feedback, L::DECISION_VELOCITY) ||
         monitors.window.earliestUs < lastWriteUs_ || feedback.window.earliestUs < lastWriteUs_ ||
         (monitors.monitor & L::MONITOR_RUNNING) || feedback.actualVelocity != 0)
         return false;
@@ -1771,12 +1937,17 @@ bool AxisSession::acknowledgeStandstill(const L::ReadContext& state, uint64_t ma
 // A complete STATUS and MONITORS report younger than the stop's age cap; at is its earliest bound.
 bool AxisSession::stopState(const L::ReadContext& state, uint64_t maximumAgeUs, uint64_t now,
                             uint64_t& at) const noexcept {
-    L::StateObservation status, monitors;
-    if (!L::getStateBlock(state, L::StateBlock::STATUS, target_, now, maximumAgeUs, status) ||
-        !L::getStateBlock(state, L::StateBlock::MONITORS, target_, now, maximumAgeUs, monitors))
+    M::TimingPolicy timing;
+    if (state.source == L::ReadSource::TPDO_DECISION && owner_.timing(target_.channel.binding, timing) &&
+        timing.pdoAgeUs && (!maximumAgeUs || timing.pdoAgeUs < maximumAgeUs))
+        maximumAgeUs = timing.pdoAgeUs;
+    L::ReadWindow status, monitors;
+    if (state.state != M::ReadState::SUCCEEDED || state.invalidated || state.uncertain ||
+        !decisionCurrent(state, now) ||
+        !L::validateDecisionBlock(state, L::StateBlock::STATUS, target_, now, maximumAgeUs, status, L::DECISION_STOP) ||
+        !L::validateDecisionBlock(state, L::StateBlock::MONITORS, target_, now, maximumAgeUs, monitors, L::DECISION_MONITOR))
         return false;
-    at = status.window.earliestUs < monitors.window.earliestUs ? status.window.earliestUs
-                                                                : monitors.window.earliestUs;
+    at = status.earliestUs < monitors.earliestUs ? status.earliestUs : monitors.earliestUs;
     return true;
 }
 // The freshest complete report this session holds (2026-11-17): the caller's, the latest motion cycle,
@@ -1826,36 +1997,58 @@ void AxisSession::withdrawForStop(uint64_t now) noexcept {
     }
 }
 StopPath AxisSession::requestStop(L::StopKind kind, const L::ReadContext& requestedState,
-                                  const StopPolicy& requested, uint64_t now) noexcept {
+                                  const StopPolicy& requested, uint64_t now, M::Status* refusal) noexcept {
+    const auto reject = [refusal](const char* reason) {
+        if (refusal)
+            *refusal = M::Status(M::Err::INVALID_CONFIG, static_cast<int32_t>(M::ActionError::STATE), reason);
+        return StopPath::NONE;
+    };
     const uint64_t latest = latestUs();
     withdrawForStop(now);
     // These widths concern identity and group reads. A stop reads neither, so they cannot refuse a stop.
     StopPolicy policy = requested;
     policy.options.service.identityWidths = L::IdentityWidths::DECLARED_U16;
     policy.options.service.countWidths = L::CountWidths::DECLARED_U8;
-    const L::ReadContext& state = freshestStopState(requestedState, kind, policy.options.maximumAgeUs, now);
-    if (!open_ || kind > L::StopKind::QUICK_STOP || now < latest || policy.deadlineUs <= now ||
+
+    if (!open_)
+        return reject("INVALID_BINDING: axis is closed");
+    if (policy.options.maximumAgeUs && policy.options.maximumAgeUs < M::minimumStopAgeUs(policy.options.service.responseTimeoutUs))
+        return reject("maximumAgeUs below the five-field stop service budget");
+    if (kind > L::StopKind::QUICK_STOP || now < latest || policy.deadlineUs <= now ||
         (policy.bestEffortDeadlineUs && policy.bestEffortDeadlineUs < policy.deadlineUs) ||
         !L::stopOptionsValid(policy.options))
-        return StopPath::NONE;
+        return reject("invalid stop binding, kind, deadline or timing policy");
     const bool escalating = stopActive();
     if (escalating && (path_ != StopPath::CONFIRMED || activeKind_ != L::StopKind::HALT ||
                        kind != L::StopKind::QUICK_STOP))
-        return StopPath::NONE; // Upward only, and nothing outranks a stop already on 000B.
+        return reject("URGENT_FULL: another stop owns this channel"); // Upward only, and nothing outranks a stop already on 000B.
     if (superseded_.owner && kind == L::StopKind::HALT)
-        return StopPath::NONE; // Its context is still waiting for that terminal.
+        return reject("RESULTS_FULL: an earlier HALT is still settling"); // Its context is still waiting for that terminal.
     withdrawIfStale();
     const Sequence* s = usable() ? owner_.sequence(sequence_) : nullptr;
     const uint32_t last = s && s->operation > operation_ ? s->operation : operation_;
     // One sequenced stop, one fallback and one held stop can each need an identity.
     if (last > UINT32_MAX - 3)
-        return StopPath::NONE;
+        return reject("IDS_EXHAUSTED: stop operation identities");
+    if (kind == L::StopKind::HALT && controlPresent_ && !L::stopPredecessorAllowed(word(control_.transfer), kind))
+        return reject("HALT predecessor does not permit 010F");
+    const L::ReadContext& sdo = freshestStopState(requestedState, kind, policy.options.maximumAgeUs, now);
+    const bool sampled = !escalating && pdoCycle(pdoRead_, L::DECISION_STOP, last + 1, nullptr, now, policy.options.maximumAgeUs);
+    uint64_t sdoAt = 0;
+    const bool newerSdo = sampled && stopState(sdo, policy.options.maximumAgeUs, now, sdoAt) && sdoAt > pdoRead_.startedUs;
+    const L::ReadContext& state = sampled && !newerSdo ? pdoRead_ : sdo;
     const uint32_t next = last + 1;
     // Check everything before the owner moves; the context is written only once that succeeded.
     L::ActionContext& slot = stops_[static_cast<unsigned>(kind)];
     L::ActionContext& halt = stops_[static_cast<unsigned>(L::StopKind::HALT)];
+    const bool pdoEscalation = escalating && halt.statusObservation.fieldCount &&
+                               halt.statusObservation.fields[0].source == L::ReadSource::TPDO_DECISION;
+    uint64_t projectionAt = 0;
+    const bool escalationCurrent = !pdoEscalation ||
+        (stopState(pdoRead_, policy.options.maximumAgeUs, now, projectionAt) && sameStopProjection(pdoRead_, halt));
     const M::Status prepared =
-        escalating ? L::validateEscalation(slot, halt, next, now, policy.deadlineUs, policy.options)
+        !escalationCurrent ? M::Status(M::Err::INVALID_CONFIG, 0, "HALT observation route was withdrawn")
+        : escalating ? L::validateEscalation(slot, halt, next, now, policy.deadlineUs, policy.options)
         : controlPresent_ ? L::validateStop(slot, reservation_, state, control_, kind, next, now,
                                             policy.deadlineUs, policy.options)
                           : M::Status(M::Err::INVALID_CONFIG, 0, "no latest controlword");
@@ -1886,23 +2079,49 @@ StopPath AxisSession::requestStop(L::StopKind kind, const L::ReadContext& reques
                                L::validateHaltedVelocityReport(state, target_, lastWriteUs_, now,
                                                                policy.options.maximumAgeUs)
                                    .isOk();
+    if (policy.attendedExperiment && !controlPresent_ && motionWritten_ &&
+        L::validateHaltedVelocityReport(state, target_, 0, now, policy.options.maximumAgeUs))
+        return reject("attended halted-state stop needs an unused motion history");
     // A known word with no stop arrow, such as enable word 6 or 7, refuses only on a fresh idle report.
     // A fresh running report, or no fresh report, takes 000B, as the same word still in flight would.
-    if (!own && !halted && !haltedUnknown &&
+    uint64_t earliest = 0;
+    const bool causalState = stopState(state, policy.options.maximumAgeUs, now, earliest) &&
+                             earliest >= lastWriteUs_;
+    if (causalState && !own && !halted && !haltedUnknown &&
         ((controlPresent_ && !L::stopPredecessorAllowed(word(control_.transfer), kind) &&
           freshlyIdle(state, policy, now)) ||
          stateRefuses(state, policy, now)))
-        return StopPath::NONE;
-    const bool sequenced = s && (prepared.isOk() || own || halted);
+        return reject("reported drive state does not permit the selected stop");
+    const bool sequenced = s && ((prepared.isOk() && (escalating || causalState)) || own || halted);
+    const bool acquire = !sequenced && !escalating && s && controlPresent_ &&
+                         L::stopPredecessorAllowed(word(control_.transfer), kind) && !causalState;
+    const bool best = !sequenced && !acquire && kind == L::StopKind::QUICK_STOP && policy.bestEffortDeadlineUs;
+    const BusAdmission ownerStatus = owner_.checkStop(target_.channel, now, best);
+    if (!(escalating && (ownerStatus == BusAdmission::URGENT_FULL || ownerStatus == BusAdmission::RESULTS_FULL))) {
+        switch (ownerStatus) {
+        case BusAdmission::ACCEPTED: break;
+        case BusAdmission::NO_TRANSPORT: return reject("NO_TRANSPORT");
+        case BusAdmission::INHIBITED: return reject("INHIBITED: controller");
+        case BusAdmission::INVALID_BINDING: return reject("INVALID_BINDING");
+        case BusAdmission::ROUTE_BLOCKED: return reject("ROUTE_BLOCKED");
+        case BusAdmission::NMT_BLOCKED: return reject("NMT_BLOCKED");
+        case BusAdmission::IDS_EXHAUSTED: return reject("IDS_EXHAUSTED: owner request identities");
+        case BusAdmission::URGENT_FULL: return reject("URGENT_FULL");
+        case BusAdmission::RESULTS_FULL: return reject("RESULTS_FULL");
+        default: return reject("invalid stop admission");
+        }
+    }
+    if (!sequenced && !acquire && !best)
+        return reject(controlPresent_ ? prepared.msg : "stop needs acknowledged controlword history");
     M::Generation node = 0;
     uint32_t sessions = 0;
-    if (!sequenced && (!policy.bestEffortDeadlineUs || now >= policy.bestEffortDeadlineUs ||
+    if (best && (!policy.bestEffortDeadlineUs || now >= policy.bestEffortDeadlineUs ||
                        !owner_.nodeEpochs(target_.channel.binding, node, sessions) ||
                        sessions != serverSessions_))
-        return StopPath::NONE;
-    const uint64_t deadline = sequenced ? policy.deadlineUs : policy.bestEffortDeadlineUs;
-    if (s && !owner_.beginUrgentOperation(sequence_, next, deadline, now) && sequenced)
-        return StopPath::NONE;
+        return reject("best-effort stop binding or deadline unavailable");
+    const uint64_t deadline = !best ? policy.deadlineUs : policy.bestEffortDeadlineUs;
+    if (s && !owner_.beginUrgentOperation(sequence_, next, deadline, now) && !best)
+        return reject("owner refused urgent stop operation");
     if (sequenced) {
         // Same values as the check above, and only the owner moved, so neither can refuse.
         if (escalating)
@@ -1918,6 +2137,9 @@ StopPath AxisSession::requestStop(L::StopKind kind, const L::ReadContext& reques
             L::prepareStop(slot, reservation_, state, control_, kind, next, now, policy.deadlineUs,
                            policy.options);
     }
+    stopAdmissionPdo_ = sequenced && (pdoEscalation || (!escalating && !own && state.source == L::ReadSource::TPDO_DECISION));
+    if (stopAdmissionPdo_ && !escalating && &state != &pdoRead_)
+        pdoRead_ = state;
     unqualifiedStop_ = own || halted;
     if (escalating) {
         // Its in-flight request settles into its own context and holds the slot until then.
@@ -1934,21 +2156,31 @@ StopPath AxisSession::requestStop(L::StopKind kind, const L::ReadContext& reques
                                     M::ActionOutcome::CANCELLED, now);
     }
     policy_ = policy;
-    stopRequest_ = next;
-    operation_ = next;
+    stopRequest_ = acquire ? next + 1 : next;
+    operation_ = stopRequest_;
     if (motionKind_ == MotionStorageKind::HOME && !homeStopOperation_ &&
         motion_.home.state != M::ActionState::EMPTY &&
         (homeActive() || homeNeedsStop_ || motion_.home.interruption == M::HomeInterruption::STOP))
-        homeStopOperation_ = next;
+        homeStopOperation_ = stopRequest_;
     suspended_ = RequestId(); // From here the stop decides the latest word.
     positionParameter_ = RequestId();
     motionWritten_ = true; // Whichever path this takes, a stop frame may reach the drive.
-    lastWriteUs_ = now;
+    if (!acquire)
+        lastWriteUs_ = now;
     recoveryUsed_ = false;
     const uint32_t epoch = owner_.controllerEpoch();
     epochLimit_ = owner_.recoveryActive() ? epoch : epoch + 1; // A running recovery is the one.
     lastUs_ = now;
-    if (sequenced) {
+    if (acquire) {
+        activeKind_ = kind;
+        const uint8_t mask = (1u << unsigned(L::StateBlock::STATUS)) | (1u << unsigned(L::StateBlock::MONITORS));
+        const M::Status read = L::prepareState(pdoRead_, target_, next, now, deadline, policy.options.service, mask);
+        path_ = StopPath::ACQUIRING;
+        if (read)
+            serviceStopRead(now);
+        else
+            endStopRead(M::ActionOutcome::INVALIDATED, read, now);
+    } else if (sequenced) {
         activeKind_ = kind;
         sequencedFallback_[static_cast<unsigned>(kind)] = false;
         path_ = StopPath::CONFIRMED;
@@ -2042,7 +2274,7 @@ void AxisSession::serviceWordSevenGuard(uint64_t now) noexcept {
         sequence->operation != operation_ || owner_.controllerEpoch() != controllerEpoch_ ||
         !controlPresent_ || control_.transfer.operation != parent ||
         word(control_.transfer) != 7 || control_.completedUs != history[1].completedUs ||
-        now >= deadline || now < guardEarliestUs_ || now - guardEarliestUs_ > options.maximumAgeUs) {
+        now >= deadline || now < guardEarliestUs_ || M::ageGuardExceeded(guardEarliestUs_, now, options.maximumAgeUs)) {
         refuseWordSevenGuard("word-seven report expired, superseded or invalidated; no release was sent");
         return;
     }
@@ -2111,7 +2343,6 @@ void AxisSession::serviceWordSevenGuard(uint64_t now) noexcept {
         transfer.index = L::OBJECT_2500_00.index;
         transfer.size = 2;
         transfer.deadlineUs = deadline;
-        transfer.queueTimeoutUs = options.service.queueTimeoutUs;
         transfer.responseTimeoutUs = options.service.responseTimeoutUs;
     }
     const BusAdmission admitted = admitWork(transfer, now);
@@ -2141,6 +2372,9 @@ void AxisSession::service(uint64_t now) noexcept {
         guard_.status = clear_.status;
     }
     switch (path_) {
+    case StopPath::ACQUIRING:
+        serviceStopRead(now);
+        break;
     case StopPath::CONFIRMED:
         serviceConfirmed(now);
         break;
@@ -2182,6 +2416,75 @@ bool AxisSession::controllerMoved(M::Generation before) const noexcept {
     return owner_.nodeEpochs(target_.channel.binding, node, sessions) && node != before &&
            sessions == serverSessions_;
 }
+void AxisSession::endStopRead(M::ActionOutcome reason, M::Status status, uint64_t now) noexcept {
+    L::ActionContext& action = stops_[unsigned(activeKind_)];
+    L::resetAction(action);
+    action.kind = activeKind_;
+    action.operation = stopRequest_;
+    action.reservation = reservation_;
+    action.options = policy_.options;
+    action.deadlineUs = policy_.deadlineUs;
+    action.startedUs = pdoRead_.startedUs;
+    action.servicedUs = now;
+    action.state = M::ActionState::FAILED;
+    action.outcome = reason;
+    action.status = status;
+    action.uncertain = pdoRead_.uncertain;
+    action.observationEvidencePresent = pdoRead_.evidencePresent;
+    if (pdoRead_.evidencePresent)
+        action.observationEvidence = pdoRead_.evidence;
+    path_ = StopPath::FINISHED;
+}
+
+void AxisSession::serviceStopRead(uint64_t now) noexcept {
+    if (urgent_.owner) {
+        const Completion* terminal = owner_.result(urgent_);
+        if (!terminal)
+            return;
+        const M::Status advanced = L::advanceRead(pdoRead_, terminal->service, now);
+        owner_.release(urgent_);
+        urgent_ = RequestId();
+        if (!advanced || pdoRead_.state == M::ReadState::FAILED) {
+            endStopRead(now >= policy_.deadlineUs ? M::ActionOutcome::DEADLINE :
+                        (!advanced ? M::ActionOutcome::INVALIDATED : readActionOutcome(pdoRead_.outcome)), advanced ? pdoRead_.status : advanced, now);
+            return;
+        }
+    }
+    if (now >= policy_.deadlineUs || !usable()) {
+        endStopRead(now >= policy_.deadlineUs ? M::ActionOutcome::DEADLINE : M::ActionOutcome::INVALIDATED,
+                    M::Status(M::Err::INVALID_CONFIG, 0, "stop state acquisition deadline or route lost"), now);
+        return;
+    }
+    if (pdoRead_.state == M::ReadState::SUCCEEDED) {
+        L::ActionContext& action = stops_[unsigned(activeKind_)];
+        const uint32_t next = stopRequest_;
+        M::Status checked = L::validateStop(action, reservation_, pdoRead_, control_, activeKind_, next,
+                                            now, policy_.deadlineUs, policy_.options);
+        if (!checked || !controlPresent_ || !owner_.beginUrgentOperation(sequence_, next, policy_.deadlineUs, now)) {
+            endStopRead(M::ActionOutcome::OBSERVATION_SCOPE, checked ? M::Status(M::Err::INVALID_CONFIG, 0,
+                        "stop predecessor or reserved route was withdrawn") : checked, now);
+            return;
+        }
+        operation_ = next;
+        L::prepareStop(action, reservation_, pdoRead_, control_, activeKind_, next, now,
+                       policy_.deadlineUs, policy_.options);
+        path_ = StopPath::CONFIRMED;
+        serviceConfirmed(now);
+        return;
+    }
+    L::PreparedRead work;
+    const M::Status prepared = L::nextRead(pdoRead_, now, work);
+    BusRequest request;
+    request.sequence = sequence_;
+    request.transfer = work.transfer;
+    if (!prepared || !work.ready || owner_.admitUrgent(request, now, urgent_) != BusAdmission::ACCEPTED) {
+        endStopRead(M::ActionOutcome::INVALIDATED, prepared ? M::Status(M::Err::INVALID_CONFIG, 0,
+                    "owner refused reserved stop state read") : prepared, now);
+        return;
+    }
+    urgentWork_ = work.transfer;
+}
+
 void AxisSession::serviceConfirmed(uint64_t now) noexcept {
     L::ActionContext& a = stops_[static_cast<unsigned>(activeKind_)];
     // The frozen reservation identifies this action. Real currentness is checked below,
@@ -2193,6 +2496,8 @@ void AxisSession::serviceConfirmed(uint64_t now) noexcept {
             return;
         const bool wasCommand = a.phase == L::ActionPhase::COMMAND;
         const C::SdoCompletion evidence = terminal->service;
+        if (wasCommand)
+            stopAdmissionPdo_ = false;
         if (wasCommand && evidence.completedUs > lastWriteUs_)
             lastWriteUs_ = evidence.completedUs;
         if (!L::advanceAction(a, reservation_, frozen, evidence, now).isOk())
@@ -2216,6 +2521,16 @@ void AxisSession::serviceConfirmed(uint64_t now) noexcept {
                          now);
         afterConfirmedEnd(now);
         return;
+    }
+    if (a.phase != L::ActionPhase::COMMAND && !a.read.cursor && now >= a.eligibleUs) {
+        const uint8_t fields = a.standstillObserving ? L::DECISION_MOTION :
+                               a.stopModeRaw == 6 ? (L::DECISION_STOP | L::DECISION_VELOCITY) : L::DECISION_STOP;
+        if (pdoCycle(pdoRead_, fields, a.operation, nullptr, now, a.options.maximumAgeUs) &&
+            L::advanceAction(a, pdoRead_, reservation_, frozen, now)) {
+            if (a.state != M::ActionState::ACTIVE)
+                afterConfirmedEnd(now);
+            return;
+        }
     }
     L::PreparedAction work;
     if (!L::nextAction(a, reservation_, frozen, now, work).isOk()) {
@@ -2268,6 +2583,8 @@ void AxisSession::afterConfirmedEnd(uint64_t now) noexcept {
     if (a.phase != L::ActionPhase::COMMAND || a.execution != M::ActionExecution::NOT_TRANSMITTED ||
         a.effectsPossible)
         return; // A write that may have left is never sent again.
+    if (activeKind_ != L::StopKind::QUICK_STOP)
+        return;
     if (controllerMoved(reservation_.target.nodeGeneration) && !recoveryUsed_)
         hold(now, policy_.deadlineUs);
     else if (policy_.bestEffortDeadlineUs)
@@ -2344,9 +2661,10 @@ void AxisSession::serviceHeld(uint64_t now) noexcept {
         L::noteBestEffortAdmission(bestEffort_, now);
         path_ = StopPath::BEST_EFFORT;
     } else if (admission != BusAdmission::INHIBITED && admission != BusAdmission::RESULTS_FULL &&
+               admission != BusAdmission::URGENT_FULL && admission != BusAdmission::ROUTE_BLOCKED &&
+               admission != BusAdmission::NMT_BLOCKED &&
                admission != BusAdmission::NO_LISTENER) {
-        // INHIBITED, RESULTS_FULL and NO_LISTENER (prompt 55: no frame received or ACKed since a TX
-        // lifetime expired) are no-TX refusals, not faults: the held stop waits within its deadline.
+        // Temporary owner occupancy, inhibition or missing link proof leaves this accepted intent held.
         endHeld(M::ActionOutcome::INVALIDATED, now);
     }
 }

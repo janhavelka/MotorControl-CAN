@@ -215,7 +215,7 @@ struct Rig {
         t.size = 2;
         t.direction = download ? C::SdoDirection::DOWNLOAD : C::SdoDirection::UPLOAD;
         t.readEffect = C::SdoReadEffect::REVIEWED_NON_CHANGING;
-        t.queueTimeoutUs = t.responseTimeoutUs = 100;
+        t.responseTimeoutUs = 100;
         t.deadlineUs = s->deadlineUs;
         t.data[0] = 0x34;
         t.data[1] = 0x12;
@@ -771,7 +771,7 @@ void heavyTurnFitsTheTrace() {
     CHECK(r.fake.sentCount == 2);
     for (unsigned step = 2; step < 4; ++step) {
         O::BusRequest one = r.request(first, step), other = r.request(second, step);
-        one.transfer.queueTimeoutUs = other.transfer.queueTimeoutUs = 5;
+        one.transfer.responseTimeoutUs = other.transfer.responseTimeoutUs = 5;
         r.admit(one);
         r.admit(other);
     }

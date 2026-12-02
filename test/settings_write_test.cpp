@@ -44,7 +44,7 @@ L::ReadTarget target() {
 }
 L::ReadOptions options() {
     L::ReadOptions o;
-    o.queueTimeoutUs = o.responseTimeoutUs = 100;
+    o.responseTimeoutUs = 100;
     return o;
 }
 M::Frame reply(const C::SdoTransfer& work, uint32_t raw, bool abort = false) {
@@ -150,7 +150,7 @@ struct Owner {
         work.size = 2;
         work.data[0] = 0x0f;
         work.deadlineUs = 5000;
-        work.queueTimeoutUs = work.responseTimeoutUs = 100;
+        work.responseTimeoutUs = 100;
         return exchange(work, 0);
     }
     L::ReadContext state(uint32_t monitor = 0, uint32_t statusword = 7, uint32_t mode = 1,
@@ -274,7 +274,7 @@ void preparation() {
                 age = 0;
                 break;
             case 9:
-                policy.queueTimeoutUs = 0;
+                policy.noDeadline = true;
                 break;
             case 10:
                 policy.responseTimeoutUs = 0;
@@ -591,7 +591,7 @@ void successfulTransactions() {
         competing.index = 0x1001;
         competing.size = 1;
         competing.deadlineUs = 1000;
-        competing.queueTimeoutUs = competing.responseTimeoutUs = 100;
+        competing.responseTimeoutUs = 100;
         C::SdoRequestId admitted;
         CHECK(f.owner.admitCompeting(competing, admitted));
         CHECK(f.owner.service.cancel(admitted, f.owner.now));
@@ -1048,19 +1048,19 @@ void refusedReadbackLeavesTransactionUnchanged() {
         CHECK(L::noteDriverTransmission(c, f.owner.live(), f.owner.current, f.owner.now));
         ++f.owner.settingsDownloads;
         C::SdoCompletion terminal = f.owner.exchange(work.transfer, 0);
-        const uint32_t queue = c.readback.read.options.queueTimeoutUs;
+        const uint32_t queue = c.readback.read.options.responseTimeoutUs;
         // Forge the budget in both, so correlation still matches and the readback alone refuses.
-        c.readback.read.options.queueTimeoutUs = 0;
-        terminal.transfer.queueTimeoutUs = 0;
+        c.readback.read.options.responseTimeoutUs = 0;
+        terminal.transfer.responseTimeoutUs = 0;
         const Saved<L::DriverSettingsContext> refused(c);
         const M::Status status =
             L::advanceDriver(c, f.owner.live(), f.owner.current, terminal, f.owner.now);
         CHECK(!status && status.detail == int32_t(M::ReadError::ARGUMENT));
         refused.unchanged(c);
-        c.readback.read.options.queueTimeoutUs = queue;
-        terminal.transfer.queueTimeoutUs = queue;
+        c.readback.read.options.responseTimeoutUs = queue;
+        terminal.transfer.responseTimeoutUs = queue;
         CHECK(L::advanceDriver(c, f.owner.live(), f.owner.current, terminal, f.owner.now));
-        CHECK(c.state == L::SettingsState::READING_BACK && c.readback.read.options.queueTimeoutUs == queue);
+        CHECK(c.state == L::SettingsState::READING_BACK && c.readback.read.options.responseTimeoutUs == queue);
         CHECK(f.owner.service.advanceConfiguration(0, target().channel.binding, f.owner.current,
                                                    f.owner.now));
         // A readback terminal the read refuses leaves the transaction alone as well.
@@ -1173,7 +1173,7 @@ C::SdoTransfer moveWrite(const L::ReadTarget& route, uint16_t index, uint32_t va
     for (unsigned i = 0; i < 4; ++i)
         t.data[i] = uint8_t(value >> (8 * i));
     t.deadlineUs = 5000;
-    t.queueTimeoutUs = t.responseTimeoutUs = 100;
+    t.responseTimeoutUs = 100;
     return t;
 }
 L::DriverSettings retainedValues() {

@@ -156,7 +156,7 @@ EvidenceAdmission RawEvidence::begin(const RawEvidencePlan& p, uint64_t now) noe
         (p.enableHeartbeat && (p.includeNetwork || p.includeState)) ||
         overlap(&p, sizeof p, this, sizeof *this) || now < lastUs_ || now < owner_.lastTimeUs() ||
         !a.id || a.id <= lastOperation_ || a.deadlineUs <= now || !p.firstAuthorizationId ||
-        p.firstAuthorizationId > UINT32_MAX - (count - 1) || a.options.queueTimeoutUs != 250000 ||
+        p.firstAuthorizationId > UINT32_MAX - (count - 1) ||
         a.options.responseTimeoutUs != 250000 || a.kind != L::ReadKind::IDENTITY || a.stateMask ||
         !text(a.fixtureId) || !revision(a.softwareRevision) || !text(a.firmware) ||
         !text(a.dialect) || !text(a.authorization) || !text(a.observations) ||
@@ -373,7 +373,6 @@ bool RawEvidence::service(uint64_t now) noexcept {
     }
     work.readEffect = C::SdoReadEffect::UNQUALIFIED;
     work.deadlineUs = plan.deadlineUs;
-    work.queueTimeoutUs = plan.options.queueTimeoutUs;
     work.responseTimeoutUs = plan.options.responseTimeoutUs;
     const uint32_t authorization = record_.plan.firstAuthorizationId + uint32_t(field);
     const bool granted =

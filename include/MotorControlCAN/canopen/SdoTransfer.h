@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 #pragma once
+#include <MotorControlCAN/Timing.h>
 #include <MotorControlCAN/canopen/Sdo.h>
 
 namespace MotorControlCAN {
@@ -64,10 +65,27 @@ struct SdoTransfer {
     ///< False uses ordinary service eligibility; this flag never requests an NMT transition.
     bool requireUploadReview = false; ///< Upload only: require an exact one-use reviewed acquisition
     ///< grant at admission even on a confirmed channel. This does not qualify read effects.
-    uint64_t deadlineUs = 0; ///< Exclusive immutable overall cutoff in caller monotonic microseconds.
-    uint32_t queueTimeoutUs = 0; ///< Nonzero maximum staging delay per frame, clamped to deadlineUs.
-    uint32_t responseTimeoutUs = 0; ///< Nonzero response interval after handoff, clamped to deadlineUs.
+    bool noDeadline = false; ///< Explicitly omit the operation deadline. Each frame stays time-bounded.
+    uint64_t deadlineUs = 0; ///< Exclusive operation cutoff in caller microseconds; zero for noDeadline.
+    uint32_t responseTimeoutUs = DEFAULT_RESPONSE_TIMEOUT_US; ///< 1..UINT32_MAX us for staging and again for the reply.
 };
+/** Check the immutable cutoff at processing time, inclusive of equality.
+ * @param[in] work Copied service intent.
+ * @param[in] nowUs Owner processing time.
+ * @return True when a finite deadline has been reached. */
+inline bool serviceDeadlineExpired(const SdoTransfer& work, uint64_t nowUs) noexcept {
+    return !work.noDeadline && nowUs >= work.deadlineUs;
+}
+/** Compute a frame's finite queue or reply cutoff from the phase start, clamped to the
+ * operation deadline when present. The last representable clock tick expires all work.
+ * @param[in] work Service with a validated nonzero timeout.
+ * @param[in] nowUs Queue admission, segment staging or actual handoff time.
+ * @return Exclusive absolute cutoff in microseconds, without unsigned rollover. */
+inline uint64_t serviceCutoff(const SdoTransfer& work, uint64_t nowUs) noexcept {
+    const uint64_t phaseEnd = UINT64_MAX - nowUs < work.responseTimeoutUs
+        ? UINT64_MAX : nowUs + work.responseTimeoutUs;
+    return !work.noDeadline && work.deadlineUs < phaseEnd ? work.deadlineUs : phaseEnd;
+}
 /** Immutable first terminal, retained until explicit release by its stationary adapter owner. */
 struct SdoCompletion {
     SdoTransfer transfer; ///< Complete admission copy, including payload, target and local identities.

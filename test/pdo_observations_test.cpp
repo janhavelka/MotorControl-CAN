@@ -2,6 +2,7 @@
 // Synthetic external evidence tests the owner contract, not hardware qualification.
 #include "SdoClient.h"
 #include <MotorControlCAN/profiles/lichuan_c/Pdo.h>
+#include <MotorControlCAN/profiles/lichuan_c/Reads.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -115,7 +116,7 @@ void actualMapAndAtomicSamples() {
     freshness(*owner.pdo(0), 9, 5, C::PdoFreshness::EXPIRED);
     C::PdoFreshness unchanged = C::PdoFreshness::EXPIRED;
     CHECK(!C::pdoFreshness(*owner.pdo(0), 2, 5, unchanged)); CHECK(unchanged == C::PdoFreshness::EXPIRED);
-    CHECK(!C::pdoFreshness(*owner.pdo(0), 9, 0, unchanged));
+    freshness(*owner.pdo(0), 9, 0, C::PdoFreshness::FRESH);
 
     C::PdoMapEvidence rawMap = mapping(1, 0x181, 9); Consumer raw;
     install(owner, rawMap, raw, 1, 9); CHECK(owner.qualifyPdo(1, proof(rawMap, 9), 9));
@@ -129,6 +130,99 @@ void actualMapAndAtomicSamples() {
     CHECK(rawAccepted.unchanged(owner.pdo(1)->observation));
 }
 
+void multiRouteDecision() {
+    C::SdoClient owner;
+    setup(owner);
+    Consumer a, b;
+    auto status = mapping(1, 0x181);
+    C::PdoMap map;
+    map.number = 1;
+    map.count = 3;
+    map.words[0] = 0x21000010;
+    map.words[1] = 0x60410010;
+    map.words[2] = 0x60610008;
+    CHECK(C::validatePdoMap(map, L::pdoProfile(41), status.route.layout));
+    install(owner, status, a, 0);
+    const auto feedback = mapping(2, 0x281);
+    install(owner, feedback, b, 1);
+    CHECK(owner.qualifyPdo(0, proof(status), 0));
+    CHECK(owner.qualifyPdo(1, proof(feedback), 0));
+    auto report = frame(0x181, 5);
+    report.data[2] = 7;
+    report.data[4] = 1;
+    auto actual = frame(0x281);
+    actual.data[4] = 12;
+    CHECK(owner.receive(actual, 10, 10));
+    CHECK(owner.receive(report, 20, 20));
+    const C::PdoRecord* records[] = {owner.pdo(1), owner.pdo(0)};
+    L::ReadTarget target;
+    target.channel = channel();
+    target.nodeGeneration = network().generation;
+    L::ReadContext first, second;
+    const auto assemble = [&](L::ReadContext& out, unsigned fields, const L::ReadContext* old,
+                              uint64_t after, uint64_t now, uint64_t age) {
+        return L::assembleDecisionState(out, target, 8, uint8_t(fields), records, 2, after, old, now, age);
+    };
+    CHECK(assemble(first, L::DECISION_STOP, nullptr, 10, 21, 1));
+    L::StateObservation obs;
+    CHECK(L::getDecisionBlock(first, L::StateBlock::STATUS, target, 21, 0, obs, L::DECISION_STOP));
+    CHECK(obs.modeRaw == 1 && obs.statusword == 7 && obs.fieldCount == 2 && !obs.window.skewUs);
+    CHECK(!L::getStateBlock(first, L::StateBlock::MONITORS, target, 21, 0, obs));
+    CHECK(!assemble(second, L::DECISION_MOTION, nullptr, 10, 21, 0)); // Equal to command ACK.
+    const auto stale = assemble(second, L::DECISION_MOTION, nullptr, 0, 21, 10);
+    CHECK(!stale && std::strstr(stale.msg, "maximumAgeUs"));
+    CHECK(assemble(first, L::DECISION_MOTION, nullptr, 0, 21, 0));
+    CHECK(first.startedUs == 10 && first.servicedUs == 21);
+    L::ReadWindow checked;
+    CHECK(L::validateDecisionBlock(first, L::StateBlock::FEEDBACK, target, 21, 0, checked, L::DECISION_MOTION) &&
+          checked.earliestUs == 10);
+    CHECK(L::getDecisionBlock(first, L::StateBlock::FEEDBACK, target, 21, 0, obs, L::DECISION_MOTION));
+    CHECK(obs.actualVelocity == 12 && obs.window.earliestUs == 10 && obs.fields[1].source == L::ReadSource::TPDO_DECISION);
+    CHECK(!assemble(second, L::DECISION_MOTION | L::DECISION_INPUTS, nullptr, 0, 21, 0));
+    CHECK(!owner.receive(report, 20, 22)); // Duplicate capture, also when a later local turn delivers it.
+    CHECK(!owner.receive(actual, 9, 23)); // Reordered frame never narrows the window.
+    CHECK(owner.receive(actual, 15, 24)); // Newer than prior feedback but earlier than prior status.
+    CHECK(!assemble(second, L::DECISION_MOTION, &first, 0, 24, 0));
+    CHECK(owner.receive(report, 25, 25));
+    CHECK(assemble(second, L::DECISION_MOTION, &first, 0, 25, 0));
+    CHECK(second.startedUs == 15 && second.values[second.blockStart[unsigned(L::StateBlock::STATUS)]].provenance.latestUs == 25);
+    uint64_t captures[6] = {};
+    CHECK(L::advanceDecisionCaptures(first, L::DECISION_MOTION, 0, captures));
+    CHECK(L::advanceDecisionCaptures(second, L::DECISION_MOTION, 0, captures));
+    CHECK(!L::advanceDecisionCaptures(second, L::DECISION_MOTION, 0, captures));
+    if (C::SdoClient::PDO_ROUTES >= 3) {
+        // Only 606C is old. A newer 6064 on a separate route cannot renew its age.
+        Consumer c;
+        auto position = mapping(3, 0x381, 25);
+        C::PdoMap one;
+        one.number = 3;
+        one.count = 2;
+        one.words[0] = 0x60640020;
+        one.words[1] = 0x21000010;
+        CHECK(C::validatePdoMap(one, L::pdoProfile(41), position.route.layout));
+        install(owner, position, c, 2, 25);
+        CHECK(owner.qualifyPdo(2, proof(position, 25), 25));
+        auto split = frame(0x381, 6);
+        split.data[4] = 32;
+        CHECK(owner.receive(split, 26, 26));
+        const C::PdoRecord* all[] = {records[0], records[1], owner.pdo(2)};
+        // The complete 25-us stop frame takes precedence over a later 2100 from the split layout.
+        CHECK(L::assembleDecisionState(first, target, 8, L::DECISION_STOP, all, 3, 0, nullptr, 26, 1));
+        CHECK(L::getDecisionBlock(first, L::StateBlock::MONITORS, target, 26, 1, obs, L::DECISION_MONITOR));
+        CHECK(!obs.monitor && obs.fields[0].cobId == 0x181 && obs.window.earliestUs == 25);
+        const auto staleVelocity = L::assembleDecisionState(first, target, 8, L::DECISION_MOTION, all, 3,
+                                                           0, nullptr, 26, 1);
+        CHECK(!staleVelocity && std::strstr(staleVelocity.msg, "606C"));
+        CHECK(L::assembleDecisionState(first, target, 8, L::DECISION_POSITION, all, 3, 0, nullptr, 26, 1));
+    }
+    CHECK(owner.invalidatePdo(1, false, 26));
+    CHECK(!L::decisionRoutesCurrent(second, target, records, 2, 26));
+    CHECK(!assemble(second, L::DECISION_MOTION, nullptr, 0, 26, 0));
+    CHECK(assemble(second, L::DECISION_STOP, nullptr, 0, 26, 0)); // Other route remains independently qualified.
+    CHECK(owner.qualifyPdo(1, proof(feedback, 27), 27));
+    CHECK(!owner.receive(actual, 25, 28)); // New host qualification cannot repair old same-ID capture.
+    CHECK(!assemble(second, L::DECISION_MOTION, nullptr, 0, 28, 0));
+}
 void sameWireNewMapRequiresRetirement() {
     C::SdoClient owner; setup(owner); Consumer changed, stable;
     C::PdoMapEvidence map = mapping(), other = mapping(1, 0x181);
@@ -344,7 +438,7 @@ void readbackThroughNormalServices() {
             work.index = i < 2 ? 0x1801 : 0x1a01; work.subindex = static_cast<uint8_t>(i < 2 ? i + 1 : i - 2);
             work.size = static_cast<uint8_t>(i == 1 || i == 2 ? 1 : 4);
             work.readEffect = C::SdoReadEffect::REVIEWED_NON_CHANGING; // Synthetic reviewed read premise.
-            work.deadlineUs = 200; work.queueTimeoutUs = work.responseTimeoutUs = 20;
+            work.deadlineUs = 200; work.responseTimeoutUs = 20;
             C::SdoRequestId id; CHECK(owner.admit(0, work, now, id));
             M::Frame request; C::SdoTxId tx; CHECK(owner.nextTx(0, now + 1, request, tx));
             CHECK(request.data[0] == 0x40 && work.index != 0x6040 && work.index != 0x6060);
@@ -385,7 +479,7 @@ void interleavedServiceTerminals() {
     CHECK(owner.qualifyPdo(0, proof(map), 0));
     C::SdoTransfer work; work.channel = channel(); work.operation = 1; work.request = 2; work.step = 3;
     work.index = 0x6040; work.size = 2; work.direction = C::SdoDirection::DOWNLOAD;
-    work.deadlineUs = 100; work.queueTimeoutUs = 20; work.responseTimeoutUs = 50;
+    work.deadlineUs = 100; work.responseTimeoutUs = 50;
     C::SdoRequestId request; CHECK(owner.admit(0, work, 1, request));
     M::Frame transmitted; C::SdoTxId tx; CHECK(owner.nextTx(0, 2, transmitted, tx));
     CHECK(owner.receive(frame(0x281), 3, 3)); CHECK(!owner.result(request));
@@ -447,7 +541,7 @@ void configurationEpochAndExplicitMapRestoration() {
     CHECK(owner.receive(emergency, 2, 2));
     C::SdoTransfer work; work.channel = channel(); work.operation = 1; work.request = work.step = 1;
     work.index = 0x1000; work.size = 4; work.deadlineUs = 100;
-    work.queueTimeoutUs = work.responseTimeoutUs = 20;
+    work.responseTimeoutUs = 20;
     C::SdoRequestId id; CHECK(owner.admit(0, work, 3, id));
     M::Frame request; C::SdoTxId tx; CHECK(owner.nextTx(0, 3, request, tx));
     M::Frame response = frame(0x581); response.data[0] = 0x43; response.data[2] = 0x10;
@@ -593,6 +687,7 @@ void templateRefusalHasAMessage() {
 
 int main() {
     templateRefusalHasAMessage();
+    multiRouteDecision();
     actualMapAndAtomicSamples(); sameWireNewMapRequiresRetirement(); lifecycleAndFullHistory();
     controllerCannotBeBypassedByNewEvidence(); qualificationReplacementAndDistinctRoute();
     collisionsCapacityAndContrasts(); readbackFailureCannotCertify();

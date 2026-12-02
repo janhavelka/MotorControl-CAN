@@ -59,7 +59,7 @@ L::ReadTarget target() {
 }
 L::ReadOptions options() {
     L::ReadOptions value;
-    value.queueTimeoutUs = value.responseTimeoutUs = 100;
+    value.responseTimeoutUs = 100;
     return value;
 }
 uint8_t blocks(L::StateBlock a) { return uint8_t(1u << unsigned(a)); }
@@ -373,7 +373,7 @@ struct StopFixture {
         t.data[0] = uint8_t(value);
         t.data[1] = uint8_t(value >> 8);
         t.deadlineUs = now + SPAN;
-        t.queueTimeoutUs = t.responseTimeoutUs = 100;
+        t.responseTimeoutUs = 100;
         const C::SdoCompletion e = success(t, 0, now, now + 1);
         now += 2;
         return e;

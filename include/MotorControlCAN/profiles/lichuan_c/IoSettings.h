@@ -66,7 +66,7 @@ struct IoObservation {
  * @param[in] context Successful I/O group read, prepared with prepareDriverRead.
  * @param[in] current Actual current target/epochs, not an obsolete stored copy.
  * @param[in] nowUs Supplied nonwrapping microseconds, at least retained delivery times.
- * @param[in] maximumAgeUs Nonzero inclusive age cap for each earliest observation bound.
+ * @param[in] maximumAgeUs Inclusive age cap for each earliest observation bound. Zero disables the age guard.
  * @param[out] output Owned typed result on success; unchanged on failure, no overlap with inputs.
  * @return OK proves raw acquisition/currentness and documentary DI decoding only.
  * Wrong group, incomplete, stale or invalidated context fails without publication.

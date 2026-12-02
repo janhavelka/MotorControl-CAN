@@ -46,8 +46,8 @@ uint8_t requiredInputs(const HomeEvidence& e) {
     return result;
 }
 bool validOptions(const HomeOptions& o) {
-    return o.service.queueTimeoutUs && o.service.responseTimeoutUs && o.pollIntervalUs &&
-           o.maxPolls >= 2 && o.maximumAgeUs && o.maximumAgeUs <= uint64_t(INT64_MAX) &&
+    return validResponseTimeout(o.service.responseTimeoutUs) && o.pollIntervalUs &&
+           (o.maxPolls >= 2 || (o.noDeadline && !o.maxPolls)) && o.maximumAgeUs <= uint64_t(INT64_MAX) &&
            o.pollIntervalUs <= uint64_t(INT64_MAX) &&
            o.service.identityWidths == IdentityWidths::DECLARED_U16 &&
            o.service.countWidths == CountWidths::DECLARED_U8;
@@ -63,31 +63,23 @@ uint32_t raw(const ReadContext& c, StateBlock b, unsigned field) {
 }
 Status sample(const ReadContext& read, const ReadTarget& target, uint64_t now, uint64_t age,
               uint64_t after, HomeSample& output) {
-    if (read.source != ReadSource::SDO || read.state != ReadState::SUCCEEDED || read.uncertain ||
-        read.startedUs < after)
-        return error(HomeError::STATE, "home requires a fresh ordinary SDO state cycle");
-    const StateBlock blocks[] = {StateBlock::MONITORS, StateBlock::STATUS, StateBlock::FEEDBACK};
-    ReadWindow windows[3];
-    for (unsigned i = 0; i < 3; ++i)
-        if (!validateStateBlock(read, blocks[i], target, now, age, windows[i]) ||
-            windows[i].earliestUs < after)
-            return error(HomeError::STATE, "home state freshness unavailable");
+    ReadWindow bounds;
+    const uint8_t fields = uint8_t(DECISION_MOTION | DECISION_INPUTS);
+    const Status checked = checkDecisionCycle(read, target, now, age, after, fields, &bounds);
+    if (!checked)
+        return error(HomeError::STATE, checked.msg);
     HomeSample s;
     s.present = true;
+    s.source = read.source;
+    s.acceptedCorrelation = acceptedCorrelation(read);
     s.monitor = uint16_t(raw(read, StateBlock::MONITORS, 0));
     s.logicalInputs = uint16_t(raw(read, StateBlock::MONITORS, 1));
     s.statusword = uint16_t(raw(read, StateBlock::STATUS, 0));
     s.modeRaw = uint8_t(raw(read, StateBlock::STATUS, 1));
     s.position = signed32(raw(read, StateBlock::FEEDBACK, 0));
     s.velocity = signed32(raw(read, StateBlock::FEEDBACK, 1));
-    s.earliestUs = windows[0].earliestUs;
-    s.latestUs = windows[0].latestUs;
-    for (unsigned i = 1; i < 3; ++i) {
-        if (windows[i].earliestUs < s.earliestUs)
-            s.earliestUs = windows[i].earliestUs;
-        if (windows[i].latestUs > s.latestUs)
-            s.latestUs = windows[i].latestUs;
-    }
+    s.earliestUs = bounds.earliestUs;
+    s.latestUs = bounds.latestUs;
     output = s;
     return Ok();
 }
@@ -182,9 +174,8 @@ Status check(const HomeContext& output, const AxisReservation& live, const ReadT
         axis.binding.configurationGeneration == UINT32_MAX || !validateAxisConfig(axis))
         return error(HomeError::TARGET, "invalid home axis or no room for coordinate withdrawal");
     if (!operation || !validOptions(options) || now > uint64_t(INT64_MAX) ||
-        deadline > uint64_t(INT64_MAX) || deadline <= now || live.acquiredUs > now ||
-        deadline - now <=
-            13 * (uint64_t(options.service.queueTimeoutUs) + options.service.responseTimeoutUs))
+        deadline > uint64_t(INT64_MAX) || (options.noDeadline ? deadline != 0 : deadline <= now) || live.acquiredUs > now ||
+        (!options.noDeadline && deadline - now <= 13 * serviceBudgetUs(options.service.responseTimeoutUs)))
         return error(HomeError::TIME, "invalid home operation, cutoff or service budget");
     if (e.model != live.model || !sameTarget(e.specimen, current))
         return error(HomeError::CAPABILITY, "home qualification does not match the current specimen",
@@ -193,8 +184,8 @@ Status check(const HomeContext& output, const AxisReservation& live, const ReadT
     // orders the window before the age is taken.
     if (!checkIdentity(checked.identity, identity, current, identityValues(e.firmware),
                        IdentityBasis::MEASURED, now) ||
-        now - identity.window.earliestUs > options.maximumAgeUs)
-        return error(HomeError::CAPABILITY, "home needs a current identity read within its age cap",
+        ageGuardExceeded(identity.window.earliestUs, now, options.maximumAgeUs))
+        return error(HomeError::CAPABILITY, "home requires a current identity within maximumAgeUs",
                      Err::UNSUPPORTED);
     if (!checked.identity.expectedMatch)
         return error(HomeError::CAPABILITY,
@@ -281,10 +272,10 @@ Status shape(const HomeContext& c, uint64_t now) {
         c.state == ActionState::EMPTY || c.state > ActionState::FAILED ||
         c.phase > HomePhase::OBSERVING || c.setupCursor > 4 || (c.setupEvidenceMask & ~31u) ||
         c.evidence.gate != HomeGate::MEASURED || !functionFor(c.request.method) ||
-        c.interruption > HomeInterruption::DEADLINE || c.withdrawal > HomeInterruption::DEADLINE ||
-        c.deadlineUs <= c.startedUs || c.deadlineUs > uint64_t(INT64_MAX) ||
+        c.interruption > HomeInterruption::IDS_EXHAUSTED || c.withdrawal > HomeInterruption::IDS_EXHAUSTED ||
+        (c.options.noDeadline ? c.deadlineUs != 0 : c.deadlineUs <= c.startedUs) || c.deadlineUs > uint64_t(INT64_MAX) ||
         now > uint64_t(INT64_MAX) || c.servicedUs < c.startedUs || now < c.servicedUs ||
-        c.observations > c.options.maxPolls || !c.axis.referenceGeneration ||
+        (c.options.maxPolls && c.observations > c.options.maxPolls) || !c.axis.referenceGeneration ||
         c.axis.referenceGeneration == UINT32_MAX ||
         c.reservation.target.channel.binding.configurationGeneration == UINT32_MAX)
         return error(HomeError::STATE, "invalid home context or processing time");
@@ -304,7 +295,6 @@ bool observationMatches(const HomeContext& c, const ReadContext& read) {
            read.source == ReadSource::SDO && sameTarget(read.target, expectedTarget(c)) &&
            read.blockMask == CYCLE_MASK && read.count == CYCLE_FIELDS &&
            read.deadlineUs == c.deadlineUs && read.startedUs == c.observationStartedUs &&
-           read.options.queueTimeoutUs == c.options.service.queueTimeoutUs &&
            read.options.responseTimeoutUs == c.options.service.responseTimeoutUs;
 }
 CANOPEN::SdoTransfer download(const HomeContext& c) {
@@ -316,7 +306,8 @@ CANOPEN::SdoTransfer download(const HomeContext& c) {
     t.step = c.step;
     t.direction = CANOPEN::SdoDirection::DOWNLOAD;
     t.deadlineUs = c.deadlineUs;
-    t.queueTimeoutUs = c.options.service.queueTimeoutUs;
+    t.noDeadline = c.options.noDeadline;
+
     t.responseTimeoutUs = c.options.service.responseTimeoutUs;
     t.index = 0x6040;
     t.size = 2;
@@ -359,6 +350,8 @@ ActionOutcome outcomeOf(HomeInterruption r) {
         return ActionOutcome::DRIVE_FAULT;
     case HomeInterruption::INVALIDATED:
         return ActionOutcome::INVALIDATED;
+    case HomeInterruption::IDS_EXHAUSTED:
+        return ActionOutcome::IDS_EXHAUSTED;
     case HomeInterruption::DEADLINE:
         return ActionOutcome::DEADLINE;
     default:
@@ -395,10 +388,13 @@ void fail(HomeContext& c, ActionOutcome reason, uint64_t now, const char* messag
 }
 void finishCycle(HomeContext& c, const ReadContext& read, uint64_t now) {
     HomeSample s;
-    if (!sample(read, expectedTarget(c), now, c.options.maximumAgeUs, c.trigger.completedUs, s)) {
-        fail(c, ActionOutcome::OBSERVATION_SCOPE, now, "home observation freshness unavailable");
+    const Status checked = sample(read, expectedTarget(c), now, c.options.maximumAgeUs, c.trigger.completedUs, s);
+    if (!checked) {
+        fail(c, ActionOutcome::OBSERVATION_SCOPE, now, checked.msg);
         return;
     }
+    if (read.source == ReadSource::SDO)
+        advanceDecisionCaptures(read, DECISION_MOTION | DECISION_INPUTS, c.trigger.completedUs, c.decisionCapturesUs);
     if (c.observations == UINT32_MAX) {
         fail(c, ActionOutcome::ITERATION_EXHAUSTED, now, "home observation identity exhausted");
         return;
@@ -439,14 +435,14 @@ void finishCycle(HomeContext& c, const ReadContext& read, uint64_t now) {
         settleEffects(c);
         return;
     }
-    if (c.observations >= c.options.maxPolls) {
+    if (c.options.maxPolls && c.observations >= c.options.maxPolls) {
         fail(c, ActionOutcome::OBSERVATION_SCOPE, now,
              "home completion not established within poll bound");
         return;
     }
     c.phase = HomePhase::WAITING;
-    c.eligibleUs = c.options.pollIntervalUs >= c.deadlineUs - now ? c.deadlineUs
-                                                                  : now + c.options.pollIntervalUs;
+    const uint64_t latest = c.options.noDeadline ? uint64_t(INT64_MAX) : c.deadlineUs;
+    c.eligibleUs = c.options.pollIntervalUs >= latest - now ? latest : now + c.options.pollIntervalUs;
     c.stepStartedUs = c.eligibleUs;
 }
 Status yield(const HomeContext& c, const ReadContext& read, const AxisReservation& live,
@@ -467,10 +463,9 @@ Status yield(const HomeContext& c, const ReadContext& read, const AxisReservatio
         output = next;
         return Ok();
     }
-    if (now >= c.deadlineUs)
+    if (!c.options.noDeadline && now >= c.deadlineUs)
         return error(HomeError::TIME, "home deadline reached");
-    if (!correlating && !exchangeFits(c.deadlineUs, now, c.options.service.queueTimeoutUs,
-                                      c.options.service.responseTimeoutUs)) {
+    if (!correlating && !exchangeFits(c.deadlineUs, now, c.options.service.responseTimeoutUs)) {
         output = next;
         return Ok();
     }
@@ -546,6 +541,7 @@ Status prepareHome(HomeContext& output, const AxisReservation& live, const ReadT
     output.request = request;
     output.axis = axis;
     output.options = options;
+    output.options.service.noDeadline = options.noDeadline;
     output.options.limits = nullptr;
     output.searchSpeed = checked.search;
     output.creepSpeed = checked.creep;
@@ -567,6 +563,35 @@ Status nextHome(const HomeContext& c, const ReadContext& observation, const Axis
                 const ReadTarget& current, uint64_t now, PreparedHome& output) noexcept {
     return yield(c, observation, live, current, now, output, false);
 }
+Status advanceHome(HomeContext& c, const ReadContext& read, const AxisReservation& live,
+                   const ReadTarget& current, uint64_t now) noexcept {
+    const Status state = currentContext(c, live, current, now);
+    if (!state)
+        return state;
+    if (overlaps(&c, sizeof c, &read, sizeof read) || overlaps(&c, sizeof c, &live, sizeof live) ||
+        overlaps(&c, sizeof c, &current, sizeof current))
+        return error(HomeError::OVERLAP, "observation overlaps operation");
+    if (c.state != ActionState::ACTIVE || c.phase != HomePhase::WAITING ||
+        c.withdrawal != HomeInterruption::NONE || now < c.eligibleUs || (!c.options.noDeadline && now >= c.deadlineUs) ||
+        read.source != ReadSource::TPDO_DECISION || read.operation != c.operation)
+        return error(HomeError::STATE, "no eligible TPDO observation");
+    const uint8_t fields = DECISION_MOTION | DECISION_INPUTS;
+    const uint64_t after = c.trigger.completedUs;
+    const Status checked = checkDecisionCycle(read, current, now, c.options.maximumAgeUs, after, fields);
+    if (!checked)
+        return checked;
+    if (!advanceDecisionCaptures(read, fields, after, c.decisionCapturesUs))
+        return error(HomeError::CORRELATION, "TPDO components must all advance");
+    const bool anotherStep = c.step < UINT32_MAX;
+    if (anotherStep)
+        ++c.step;
+    c.observationStartedUs = read.startedUs;
+    c.stepStartedUs = c.servicedUs = now;
+    finishCycle(c, read, now);
+    if (!anotherStep && c.state == ActionState::ACTIVE)
+        fail(c, ActionOutcome::ITERATION_EXHAUSTED, now, "home service identity exhausted");
+    return Ok();
+}
 Status beginHomeObservation(HomeContext& c, ReadContext& read, const AxisReservation& live,
                             const ReadTarget& current, uint64_t now) noexcept {
     if (overlaps(&c, sizeof c, &read, sizeof read) || overlaps(&c, sizeof c, &live, sizeof live) ||
@@ -578,8 +603,8 @@ Status beginHomeObservation(HomeContext& c, ReadContext& read, const AxisReserva
     if (!s)
         return s;
     if (c.state != ActionState::ACTIVE || c.phase != HomePhase::WAITING ||
-        c.withdrawal != HomeInterruption::NONE || now < c.eligibleUs || now >= c.deadlineUs ||
-        c.observations >= c.options.maxPolls)
+        c.withdrawal != HomeInterruption::NONE || now < c.eligibleUs || (!c.options.noDeadline && now >= c.deadlineUs) ||
+        (c.options.maxPolls && c.observations >= c.options.maxPolls))
         return error(HomeError::STATE, "no eligible home observation");
     s = prepareState(read, current, c.operation, now, c.deadlineUs, c.options.service, CYCLE_MASK);
     if (!s)
@@ -597,10 +622,11 @@ Status validateHomeAdmission(const HomeContext& c, const AxisReservation& live,
     if (!s)
         return s;
     if (c.state != ActionState::ACTIVE || !downloading(c) ||
-        c.withdrawal != HomeInterruption::NONE || now < c.eligibleUs || now >= c.deadlineUs ||
-        !exchangeFits(c.deadlineUs, now, c.options.service.queueTimeoutUs,
-                      c.options.service.responseTimeoutUs))
+        c.withdrawal != HomeInterruption::NONE || now < c.eligibleUs || (!c.options.noDeadline && now >= c.deadlineUs) ||
+        !exchangeFits(c.deadlineUs, now, c.options.service.responseTimeoutUs))
         return error(HomeError::TIME, "home download is not eligible within the fixed budget");
+    if (ageGuardExceeded(c.prerequisiteUs, now, c.options.maximumAgeUs))
+        return error(HomeError::TARGET, "home maximumAgeUs exceeded by prerequisite evidence");
     if (!validateAxisConfig(axis) || axis.exhausted ||
         !sameBinding(axis.binding, current.channel.binding) ||
         axis.referenceGeneration !=
@@ -608,7 +634,6 @@ Status validateHomeAdmission(const HomeContext& c, const AxisReservation& live,
         axis.nativeRateBasis != c.searchSpeed.rateBasis ||
         axis.nativeVelocityTime != c.searchSpeed.rateTime ||
         axis.velocityRepresentation != c.searchSpeed.representation || now < c.prerequisiteUs ||
-        now - c.prerequisiteUs > c.options.maximumAgeUs ||
         (c.coordinatesInvalidated &&
          (axis.originKnown || axis.encoderOriginKnown || axis.softLimitsKnown)))
         return error(HomeError::TARGET, "home conversion or prerequisite generation/age changed");
@@ -715,7 +740,7 @@ Status noteHomeWithdrawal(HomeContext& c, const AxisReservation& live, const Rea
     if (c.state != ActionState::ACTIVE || c.withdrawal != HomeInterruption::NONE ||
         reason == HomeInterruption::NONE || reason >= HomeInterruption::DEADLINE)
         return error(HomeError::STATE, "invalid home withdrawal");
-    c.withdrawal = now >= c.deadlineUs ? HomeInterruption::DEADLINE : reason;
+    c.withdrawal = (!c.options.noDeadline && now >= c.deadlineUs) ? HomeInterruption::DEADLINE : reason;
     c.withdrawalUs = now;
     return Ok();
 }
@@ -742,11 +767,11 @@ Status advanceHome(HomeContext& c, ReadContext& read, const AxisReservation& liv
         return s;
     if (!work.ready || !CANOPEN::sameSdoWork(input.transfer, work.transfer) ||
         input.nodeGeneration != c.reservation.target.nodeGeneration ||
-        input.admittedUs < c.stepStartedUs || input.admittedUs >= c.deadlineUs ||
+        input.admittedUs < c.stepStartedUs || (!c.options.noDeadline && input.admittedUs >= c.deadlineUs) ||
         input.completedUs < input.admittedUs || input.completedUs < c.servicedUs ||
         input.completedUs > now)
         return error(HomeError::CORRELATION, "home terminal does not match current service");
-    const bool expired = now >= c.deadlineUs || input.completedUs >= c.deadlineUs;
+    const bool expired = !c.options.noDeadline && (now >= c.deadlineUs || input.completedUs >= c.deadlineUs);
     const bool withdrawn = c.withdrawal != HomeInterruption::NONE;
     if (c.phase == HomePhase::OBSERVING) {
         CANOPEN::SdoCompletion local = input;
@@ -830,13 +855,13 @@ Status advanceHome(HomeContext& c, ReadContext& read, const AxisReservation& liv
     if (!s)
         return s;
     if (c.state != ActionState::ACTIVE || reason == HomeInterruption::NONE ||
-        reason > HomeInterruption::DEADLINE ||
-        (reason == HomeInterruption::DEADLINE && now < c.deadlineUs))
+        reason > HomeInterruption::IDS_EXHAUSTED ||
+        (reason == HomeInterruption::DEADLINE && (c.options.noDeadline || now < c.deadlineUs)))
         return error(HomeError::STATE, "invalid local home interruption");
     if (c.phase == HomePhase::OBSERVING && observationMatches(c, read) &&
         read.state == ReadState::ACTIVE) {
         const ReadOutcome r = reason == HomeInterruption::INVALIDATED ? ReadOutcome::INVALIDATED
-                              : now >= c.deadlineUs                   ? ReadOutcome::DEADLINE
+                              : (!c.options.noDeadline && now >= c.deadlineUs)                   ? ReadOutcome::DEADLINE
                                                                       : ReadOutcome::CANCELLED;
         s = advanceRead(read, r, now);
         if (!s)
@@ -845,7 +870,7 @@ Status advanceHome(HomeContext& c, ReadContext& read, const AxisReservation& liv
     } else if (c.phase == HomePhase::OBSERVING && reason != HomeInterruption::INVALIDATED &&
                !observationMatches(c, read))
         return error(HomeError::CORRELATION, "home interrupted with another read context");
-    if (now >= c.deadlineUs)
+    if (!c.options.noDeadline && now >= c.deadlineUs)
         reason = HomeInterruption::DEADLINE;
     c.interruption = reason;
     fail(c, outcomeOf(reason), now, "home ended locally; no implicit stop");
@@ -938,8 +963,8 @@ Status getHomeReference(const HomeContext& c, const ReadTarget& current, const A
         !sameTarget(expectedTarget(c), current) ||
         !sameBinding(axis.binding, current.channel.binding) ||
         axis.referenceGeneration != c.axis.referenceGeneration + 1u || axis.exhausted ||
-        !validateAxisConfig(axis) || !age || age > uint64_t(INT64_MAX) ||
-        now < c.completed.earliestUs || now - c.completed.earliestUs > age ||
+        !validateAxisConfig(axis) || age > uint64_t(INT64_MAX) ||
+        now < c.completed.earliestUs || (age && now - c.completed.earliestUs > age) ||
         c.evidence.referenceNative < axis.nativeMinimum ||
         c.evidence.referenceNative > axis.nativeMaximum)
         return error(HomeError::REFERENCE,

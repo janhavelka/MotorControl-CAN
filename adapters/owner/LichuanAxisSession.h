@@ -10,6 +10,9 @@
 #include <MotorControlCAN/profiles/lichuan_c/Velocity.h>
 
 namespace MotorControlCANExample {
+/** Project a read terminal into an axis action result.
+ * @param outcome Native read result. @return Matching common action outcome. */
+MotorControlCAN::ActionOutcome readActionOutcome(MotorControlCAN::ReadOutcome outcome) noexcept;
 /** Compare complete download identity, route, policy and bytes without I/O.
  * @param a First copied work. @param b Second copied work.
  * @return False for uploads, invalid payload bounds or any differing field.
@@ -22,7 +25,8 @@ enum class StopPath : uint8_t {
     CONFIRMED,   ///< Sequenced stop in progress: stopAction(kind) holds its evidence.
     BEST_EFFORT, ///< The owner holds the 000B frame; only its terminal can settle it.
     HELD,        ///< This 000B has not been admitted; it waits for the owner or one recovery.
-    FINISHED     ///< Terminal; contexts keep every outcome. Only a new request can stop again.
+    FINISHED,    ///< Terminal; contexts keep every outcome. Only a new request can stop again.
+    ACQUIRING    ///< Reading missing stop fields once through the reserved owner slot.
 };
 /** Disposition of the release considered after an acknowledged enable word seven. */
 enum class WordSevenGuardState : uint8_t {
@@ -47,9 +51,8 @@ struct StopPolicy {
     /** Exclusive cutoff of the sequenced stop, and of a held stop that came from it; future
      * and immutable. */
     uint64_t deadlineUs = 0;
-    /** Exclusive cutoff of the branch taken for missing history, stale state or an
-     * unresolved route, at or after deadlineUs. Zero refuses that branch, so such a request is
-     * refused. A stop proved never sent by a controller fault still waits under deadlineUs. */
+    /** Exclusive cutoff for an explicitly selected QUICK_STOP when only an unconfirmed 000B
+     * is possible. Zero disables that branch. A nonzero value must be at or after deadlineUs. */
     uint64_t bestEffortDeadlineUs = 0;
     /** The attendant's opt-in to the one experiment QUICK_STOP of a drive a velocity run's own HALT
      * left halted (validateHaltedVelocityQuickStop, backlog S18), or, with no controlword history in
@@ -66,11 +69,9 @@ struct StopPolicy {
  * owner.lastTimeUs(), with nothing changed, because the owner would refuse it part way through.
  * requestStop alone still ends an active enable or move, at that later time.
  *
- * A stop waits for in-flight work to settle and never cancels it. If that leaves no
- * usable route before any stop frame could leave, the request takes the 000B best-effort
- * branch, when the policy allows. A stop proved never sent by a controller fault waits
- * across one explicit recovery and goes out once as 000B. A second recovery ends it. A
- * possibly sent frame is never sent again.
+ * A stop waits for in-flight work to settle. HALT keeps its reviewed mode-specific controlword.
+ * An expressly selected QUICK_STOP can wait for one controller recovery when its 000B
+ * provably never left. A possibly sent frame is never repeated.
  *
  * Enable: EnableGate::MEASURED is the regular mode 1 enable (prompt 57), judged on the fresh report
  * alone; EnableGate::ATTENDED_EXPERIMENT stays the attended trial for unmeasured states. It takes one
@@ -177,6 +178,13 @@ class AxisSession {
      * @return Current native reservation, valid only while the session owns its sequence.
      * Never retain across session operations. */
     const MotorControlCAN::LICHUAN_C::AxisReservation& reservation() const noexcept { return reservation_; }
+    /** Select a currently qualified TPDO projection or the caller's SDO fallback.
+     * @param fallback Existing SDO cycle. @param fields Required Lichuan decision quantities.
+     * @param nowUs Current host decision time. @param maximumAgeUs Optional operation guard.
+     * @return Borrowed until the next decision; never retain it as an input to a later call. */
+    const MotorControlCAN::LICHUAN_C::ReadContext& decisionState(
+        const MotorControlCAN::LICHUAN_C::ReadContext& fallback, uint8_t fields,
+        uint64_t nowUs, uint64_t maximumAgeUs) noexcept;
     /** Follow an explicit idle host coordinate change without closing/reopening the session.
      * @param next Same binding with exactly the next configuration epoch.
      * @param nowUs Supplied monotonic microseconds, at least owner/session time.
@@ -297,21 +305,13 @@ class AxisSession {
     /** Request a stop on this axis.
      * Upward only: QUICK_STOP may replace a running HALT, and nothing else replaces a
      * running stop. Queued work retires with explicit results; in-flight work settles.
-     * The sequenced path needs the latest controlword and fresh state; escalation uses the
-     * running HALT's own acknowledgement and latest cycle. A known unsupported predecessor, such
-     * as enable word 6 or 7, refuses the request only when fresh state reports the drive not
-     * running. Fresh state reporting an idle drive that is alarmed, released, in another mode or
-     * not enabled also refuses it. Otherwise, including a fresh running report after such a word
-     * or a word still in flight, a missing condition takes the 000B branch, whatever kind was
-     * asked for, when the policy allows it.
-     * @param[in] kind Native selection for the sequenced path.
-     * @param[in] state Application's latest complete state read. A read still in progress
-     * counts as missing: keep the last complete copy for this. It must not be held inside
-     * stopAction(kind), which this request overwrites: that also counts as missing. During or after
-     * a move pass moveObservation(), whose cycle began after the held trigger word. The session uses
-     * the freshest complete STATUS and MONITORS report among this one, its latest motion cycle and the
-     * other stop kind's last observation cycle (2026-11-17), so a QUICK_STOP after a finished HALT is
-     * sequenced on the HALT's own fresh cycle instead of taking the 000B branch on a stale report.
+     * A sequenced stop uses the acknowledged predecessor and fresh, causal 2100, 6041 and 6061.
+     * With a permitted predecessor and missing state it reads STATUS and MONITORS once through the
+     * reserved SDO slot. Escalation uses the running HALT's own acknowledgement and latest cycle.
+     * Only an explicit QUICK_STOP with a best-effort deadline permits an unconfirmed 000B.
+     * @param[in] kind Native stop selection preserved throughout the operation.
+     * @param[in] state Application's latest complete state. The session also considers its retained
+     * motion and stop reports and current qualified TPDOs. A missing report can be acquired by SDO.
      * @param[in] policy Copied caller limits; invalid budgets refuse the request. Its identity and
      * count width settings are ignored, so options shared with those reads cannot refuse a stop.
      * @param[in] nowUs Nondecreasing supplied microseconds. A time before this session's or the
@@ -321,7 +321,7 @@ class AxisSession {
      * active enable, move or clear ended, because asking for a stop means no further word of theirs. A
      * read held in enableAction() or clearAction() is judged after that action has ended. A stop
      * requested during a clear usually finds no latest controlword, since the clear's writes withdrew
-     * it, and so takes the 000B branch when the policy allows; fresh state reporting an idle alarmed
+     * it, so only an expressly selected QUICK_STOP can take the unconfirmed branch; fresh state reporting an idle alarmed
      * drive refuses it.
      *
      * After a finite velocity run: while velocityNeedsStop() holds, no idle report refuses either
@@ -346,10 +346,11 @@ class AxisSession {
      * (validateHaltedVelocityReport) lets a QUICK_STOP take the best-effort 000B when
      * policy.bestEffortDeadlineUs allows it; that path never succeeds, may leave the route unresolved
      * until a restart, and clears no fence.
+     * @param[out] refusal Optional separate output receiving the local reason when admission is refused.
      */
     StopPath requestStop(MotorControlCAN::LICHUAN_C::StopKind kind,
                          const MotorControlCAN::LICHUAN_C::ReadContext& state,
-                         const StopPolicy& policy, uint64_t nowUs) noexcept;
+                         const StopPolicy& policy, uint64_t nowUs, MotorControlCAN::Status* refusal = nullptr) noexcept;
     /** Request the position-mode enable sequence on this axis: regular under EnableGate::MEASURED, an
      * attended trial under ATTENDED_EXPERIMENT. Starts a new owner operation, then prepares in place.
      * Yields no traffic here: service() does.
@@ -854,7 +855,7 @@ class AxisSession {
      * @param[in] state A complete read of this axis whose MONITORS report running clear and whose
      * FEEDBACK report 606C 0, each block younger than maximumAgeUs and acquired after this session's
      * latest write.
-     * @param[in] maximumAgeUs Nonzero age the caller accepts for that read.
+     * @param[in] maximumAgeUs Inclusive age guard for that read in microseconds, or zero to disable expiry.
      * @param[in] nowUs Nondecreasing supplied microseconds.
      * @return True when the fences are clear. False, with nothing changed, while an operation is active
      * or for a read that is older, of another binding, earlier than the latest write, or that reports
@@ -1012,9 +1013,21 @@ class AxisSession {
     // or is the experiment 000B after the run's own HALT (validateHaltedVelocityQuickStop).
     bool requestingVelocityStop_ = false, unqualifiedStop_ = false;
     uint64_t velocityCommandAfterUs_ = 0;
+    uint64_t suspendedWriteUs_ = 0; // Restored with the predecessor if a queued download never left.
     uint64_t lastWriteUs_ = 0; // New velocity state must postdate this session's writes.
     // Observation cycles alternate between these, so the last complete one survives the next.
     MotorControlCAN::LICHUAN_C::ReadContext moveReads_[2];
+    MotorControlCAN::LICHUAN_C::ReadContext pdoRead_;
+    bool admissionPdo_ = false;
+    bool stopAdmissionPdo_ = false;
+    void serviceStopRead(uint64_t nowUs) noexcept;
+    void endStopRead(MotorControlCAN::ActionOutcome reason, MotorControlCAN::Status status, uint64_t nowUs) noexcept;
+    bool decisionCurrent(const MotorControlCAN::LICHUAN_C::ReadContext& report, uint64_t nowUs) const noexcept;
+    bool decisionReusable(const MotorControlCAN::LICHUAN_C::ReadContext& report, uint64_t nowUs) const noexcept;
+    uint8_t decisionRecords(const MotorControlCAN::CANOPEN::PdoRecord* (&records)[4]) const noexcept;
+    bool pdoCycle(MotorControlCAN::LICHUAN_C::ReadContext& output, uint8_t fields, uint32_t operation,
+                  const MotorControlCAN::LICHUAN_C::ReadContext* previous, uint64_t nowUs,
+                  uint64_t maximumAgeUs) const noexcept;
     uint8_t moveRead_ = 0, moveComplete_ = 1;
     MotorControlCAN::MoveInterruption moveWithdrawn_ = MotorControlCAN::MoveInterruption::NONE;
     MotorControlCAN::Status moveRefusal_;

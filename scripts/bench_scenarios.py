@@ -213,7 +213,7 @@ def build_scenario(args):
                 raise ValueError("position campaign requires a nonzero relative displacement")
             commands = (f"accel {args.ramp_up_ms} ms", f"decel {args.ramp_down_ms} ms",
                         f"move {args.kind} {args.target} steps native {args.rpm} configured setup {args.setup}" +
-                        (" basis actual" if args.kind == "relative" else ""))
+                        (" basis actual" if args.kind == "relative" else "") + f" deadline {max(1, int(args.timeout * 1000))}")
             cleanup = args.stop_policy
         elif name == "stop":
             commands = (f"stop {args.stop_policy}",)

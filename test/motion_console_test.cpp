@@ -75,10 +75,13 @@ struct ConsoleRig : Rig {
     void prepare() {
         readIdentity();
         writeThrough(0x6040, 2, 0x000f);
-        readState(state);
+        readState(state, STATE_MASK | bit(L::StateBlock::FEEDBACK));
         one.coordinates.originKnown = true;
         one.coordinates.originSource = M::ScaleSource::QUALIFIED;
         one.witness = witness(*this, drive.position);
+        for (unsigned i = 0; i < state.count; ++i)
+            if (state.values[i].object.index == 0x6064)
+                one.witness.observedUs = state.values[i].provenance.earliestUs;
         L::MoveEvidence synthetic = evidence();
         synthetic.relativeBase = L::RelativeBase::ACTUAL;
         CHECK(
@@ -506,6 +509,10 @@ void stopNeverReplacesUnknownMotion() {
     const unsigned first = r.wire.sentCount;
     const std::string admission = r.command("@21 move absolute 16000 steps native 120 configured");
     contains(admission, "\"result\":\"accepted\"");
+    contains(admission, "\"deadline_source\":\"estimated\"");
+    const std::string timing = r.command("@91 result 1 timing");
+    contains(timing, "\"deadline_source\":\"estimated\"");
+    CHECK(timing.find("\"response_timeout_us\":" + std::to_string(r.motion.normalResult().responseTimeoutUs)) != std::string::npos);
     transcript += admission;
     CHECK(r.motion.normalResult().state == M::ActionState::FAILED);
     CHECK(r.motion.normalResult().execution == M::ActionExecution::UNKNOWN);
@@ -905,8 +912,8 @@ void lookupReleaseAndFrozenOutputMode() {
     transcript += lookup;
 }
 
-void unsentStopRemainsActiveAcrossOneExplicitRecovery() {
-    scenario = "a failed unsent sequenced component is not a terminal held stop";
+void unsentHaltKeepsItsKindAcrossRecovery() {
+    scenario = "an unsent HALT is never substituted on recovery";
     ConsoleRig r;
     r.prepare();
     CHECK(r.motion.setStopPrerequisites(r.state, stopPolicy(r)));
@@ -915,24 +922,14 @@ void unsentStopRemainsActiveAcrossOneExplicitRecovery() {
     CHECK(r.motion.stopRetained(L::StopKind::HALT));
     CHECK(r.owner.reportController(C::ControllerState::BUS_OFF, r.now));
     r.tick();
-    CHECK(r.a.stopPath() == E::StopPath::HELD);
-    const E::MotionStopResult* held = r.motion.stopResult(L::StopKind::HALT);
-    CHECK(held && held->result.state == M::ActionState::ACTIVE);
-    CHECK(!r.motion.releaseStop(L::StopKind::HALT));
-    CHECK(r.wire.sentCount == first);
     O::RecoveryId recovery;
     CHECK(r.owner.recover(r.now, r.now + LEAD, recovery));
     r.drain(100);
-    held = r.motion.stopResult(L::StopKind::HALT);
-    CHECK(held && held->result.state != M::ActionState::ACTIVE);
-    CHECK(held->result.outcome == M::ActionOutcome::STOP_SENT_UNCONFIRMED);
-    CHECK(held->result.execution == M::ActionExecution::UNKNOWN && held->result.uncertain);
-    CHECK(held->sequenced.present && held->bestEffort.present);
-    CHECK(held->sequenced.execution == M::ActionExecution::NOT_TRANSMITTED);
-    CHECK(!wordsFrom(r, first, 0x010f) && wordsFrom(r, first, 0x000b) == 1);
-    const unsigned sent = r.wire.sentCount;
-    r.drain(20);
-    CHECK(r.wire.sentCount == sent);
+    const E::MotionStopResult* halted = r.motion.stopResult(L::StopKind::HALT);
+    CHECK(halted && halted->result.state == M::ActionState::FAILED);
+    CHECK(halted->sequenced.present && !halted->bestEffort.present);
+    CHECK(halted->sequenced.execution == M::ActionExecution::NOT_TRANSMITTED);
+    CHECK(!wordsFrom(r, first, 0x010f) && !wordsFrom(r, first, 0x000b));
 }
 
 void replacedNativeStopKeepsItsOwnChainIdentity() {
@@ -940,23 +937,23 @@ void replacedNativeStopKeepsItsOwnChainIdentity() {
     ConsoleRig r;
     L::ReadContext empty;
     CHECK(r.motion.setStopPrerequisites(empty, stopPolicy(r)));
-    CHECK(r.motion.requestStop(L::StopKind::HALT, r.now));
+    CHECK(r.motion.requestStop(L::StopKind::QUICK_STOP, r.now));
     const uint32_t first = r.a.stopRequestOperation();
-    const uint32_t retained = r.motion.stopResult(L::StopKind::HALT)->result.id;
-    CHECK(first && r.motion.stopResult(L::StopKind::HALT)->result.state == M::ActionState::ACTIVE);
+    const uint32_t retained = r.motion.stopResult(L::StopKind::QUICK_STOP)->result.id;
+    CHECK(first && r.motion.stopResult(L::StopKind::QUICK_STOP)->result.state == M::ActionState::ACTIVE);
     // Finish A through the native public path without refreshing the helper's cached A.
     r.serviceSession = true;
     for (unsigned i = 0; i < 100 && r.a.stopActive(); ++i)
         r.Rig::step();
     CHECK(r.a.stopPath() == E::StopPath::FINISHED);
-    CHECK(r.motion.stopResult(L::StopKind::HALT)->result.state == M::ActionState::ACTIVE);
-    const E::StopPath admitted = r.a.requestStop(L::StopKind::HALT, empty, stopPolicy(r), r.now);
+    CHECK(r.motion.stopResult(L::StopKind::QUICK_STOP)->result.state == M::ActionState::ACTIVE);
+    const E::StopPath admitted = r.a.requestStop(L::StopKind::QUICK_STOP, empty, stopPolicy(r), r.now);
     CHECK(admitted != E::StopPath::NONE && admitted != E::StopPath::FINISHED);
     CHECK(r.a.stopRequestOperation() != first);
     const Saved<L::BestEffortStop> replacement(r.a.bestEffort());
     const uint32_t second = r.a.stopRequestOperation();
     CHECK(r.motion.service(r.now));
-    const E::MotionStopResult* stale = r.motion.stopResult(L::StopKind::HALT);
+    const E::MotionStopResult* stale = r.motion.stopResult(L::StopKind::QUICK_STOP);
     CHECK(stale && stale->result.id == retained);
     CHECK(stale->result.state == M::ActionState::FAILED);
     CHECK(stale->result.outcome == M::ActionOutcome::INVALIDATED);
@@ -964,7 +961,7 @@ void replacedNativeStopKeepsItsOwnChainIdentity() {
     CHECK(!stale->bestEffort.present || stale->bestEffort.operation != second);
     replacement.unchanged(r.a.bestEffort());
     CHECK(!r.motion.cancelNormal(r.now));
-    CHECK(r.motion.releaseStop(L::StopKind::HALT));
+    CHECK(r.motion.releaseStop(L::StopKind::QUICK_STOP));
     replacement.unchanged(r.a.bestEffort());
     CHECK(r.a.stopRequestOperation() == second && r.a.stopActive());
 }
@@ -1313,7 +1310,7 @@ int main(int argc, char** argv) {
     liveHostChangesFollowOnlyTheirOwnEpoch();
     replacedNativeContextCannotBeCancelledOrReleased();
     lookupReleaseAndFrozenOutputMode();
-    unsentStopRemainsActiveAcrossOneExplicitRecovery();
+    unsentHaltKeepsItsKindAcrossRecovery();
     replacedNativeStopKeepsItsOwnChainIdentity();
     simpleCoordinatesPreserveMotorAndLoadMeaning();
     regularActionsThroughTheConsole();

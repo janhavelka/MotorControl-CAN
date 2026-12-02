@@ -30,7 +30,7 @@ constexpr uint8_t STATE =
     uint8_t((1u << unsigned(L::StateBlock::MONITORS)) | (1u << unsigned(L::StateBlock::STATUS)));
 L::ReadOptions options() {
     L::ReadOptions value;
-    value.queueTimeoutUs = value.responseTimeoutUs = 100;
+    value.responseTimeoutUs = 100;
     return value;
 }
 template <class T> struct Saved {
@@ -248,7 +248,7 @@ struct Rig {
         work.size = 2;
         work.data[0] = 0x0f;
         work.deadlineUs = DEADLINE;
-        work.queueTimeoutUs = work.responseTimeoutUs = 100;
+        work.responseTimeoutUs = 100;
         const C::SdoCompletion result = exchange(work);
         CHECK(result.outcome == C::SdoOutcome::SUCCESS && result.protocolAcknowledged);
         CHECK(session.latestControl());

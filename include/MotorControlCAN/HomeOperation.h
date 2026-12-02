@@ -14,7 +14,8 @@ enum class HomeInterruption : uint8_t {
     STOP,        ///< Separate explicit stop requested; its result remains independent.
     DRIVE_FAULT, ///< Independently routed drive fault.
     INVALIDATED, ///< Binding, configuration, reservation or lifecycle withdrawn.
-    DEADLINE     ///< Immutable processing cutoff reached.
+    DEADLINE, ///< Immutable processing cutoff reached.
+    IDS_EXHAUSTED ///< Owner cannot assign another request identity without wrapping.
 };
 /** Function-specific Status::detail; native service errors stay in retained terminals. */
 enum class HomeError : int32_t {

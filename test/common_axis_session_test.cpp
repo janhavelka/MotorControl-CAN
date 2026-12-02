@@ -197,7 +197,7 @@ struct FakeProfile {
         t.direction = command.upload ? C::SdoDirection::UPLOAD : C::SdoDirection::DOWNLOAD;
         for (unsigned i = 0; i < 4; ++i)
             t.data[i] = uint8_t(command.payload >> (8 * i));
-        t.queueTimeoutUs = t.responseTimeoutUs = 50;
+        t.responseTimeoutUs = 50;
         t.deadlineUs = in.deadlineUs;
         CHECK(p.bus.owner.beginOperation(p.sequence, t.operation, t.deadlineUs, in.nowUs));
         CHECK(p.bus.owner.admit(request, in.nowUs, p.pending) == O::BusAdmission::ACCEPTED);
@@ -513,7 +513,7 @@ void independentStops(bool activeMove) {
     CHECK(native.open(target, L::SettingsModel::CL86_C, 1, w.now));
     L::ReadContext state;
     MotorControlCANExample::StopPolicy stop;
-    stop.options.service.queueTimeoutUs = stop.options.service.responseTimeoutUs = 50;
+    stop.options.service.responseTimeoutUs = 50;
     stop.options.observationIntervalUs = 10;
     stop.options.maximumAgeUs = 500; // Five observed fields, each with a 50 us queue and response budget.
     stop.bestEffortDeadlineUs = 600;

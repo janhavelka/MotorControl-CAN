@@ -51,7 +51,7 @@ M::Status prepareMotionPreview(MotionPreview& output, const RawEvidenceRecord& r
             e.transfer.operation != r.plan.review.plan.id || e.transfer.request != i + 1 ||
             e.transfer.step != i + 1 || e.transfer.index != field.index ||
             e.transfer.subindex != field.subindex ||
-            e.transfer.deadlineUs != r.plan.review.plan.deadlineUs || !e.transfer.queueTimeoutUs ||
+            e.transfer.deadlineUs != r.plan.review.plan.deadlineUs ||
             !e.transfer.responseTimeoutUs || e.transfer.direction != C::SdoDirection::UPLOAD ||
             e.transfer.size != 4 || e.transfer.uploadSize != C::SdoUploadSize::SERVER_INDICATED ||
             e.transfer.readEffect != C::SdoReadEffect::UNQUALIFIED ||

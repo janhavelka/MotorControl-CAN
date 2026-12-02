@@ -292,7 +292,7 @@ struct Rig {
         a.id = 3000;
         a.target = target();
         a.deadlineUs = 5000000;
-        a.options.queueTimeoutUs = a.options.responseTimeoutUs = 250000;
+        a.options.responseTimeoutUs = 250000;
         label(a.fixtureId, "synthetic-only");
         label(a.softwareRevision, "0123456789abcdef0123456789abcdef01234567");
         label(a.firmware, "raw-synthetic");
@@ -979,7 +979,7 @@ void timerStateHeldTxAndPressure() {
         t.size = 2;
         t.readEffect = C::SdoReadEffect::ACCEPTED_UNQUALIFIED;
         t.deadlineUs = 4000000;
-        t.queueTimeoutUs = t.responseTimeoutUs = 250000;
+        t.responseTimeoutUs = 250000;
         CHECK(busy.owner.admit(request, 0, ids[i]) == O::BusAdmission::ACCEPTED);
     }
     busy.startTimer(2, L::Tpdo1EventTimerRaw::RAW_100);
@@ -998,7 +998,7 @@ void timerStateHeldTxAndPressure() {
     first.size = 4;
     first.requirePreOperational = true;
     first.deadlineUs = out->plan.review.plan.deadlineUs;
-    first.queueTimeoutUs = first.responseTimeoutUs = 250000;
+    first.responseTimeoutUs = 250000;
     CHECK(!busy.services.checkAdmission(1, first, busy.now)); // The unused grant was withdrawn.
     CHECK(busy.experiment.release());
 }
@@ -1293,7 +1293,7 @@ void rawContinuationAfterAnotherProducer() {
     finalGrant.size = 4;
     finalGrant.uploadSize = C::SdoUploadSize::SERVER_INDICATED;
     finalGrant.deadlineUs = r.now + 5000000;
-    finalGrant.queueTimeoutUs = finalGrant.responseTimeoutUs = 250000;
+    finalGrant.responseTimeoutUs = 250000;
     CHECK(r.services.authorizeUploadExperiment(1, finalGrant,
           r.services.node(1)->route.generation, UINT32_MAX, r.now));
     r.services.clearUploadExperiment(1);

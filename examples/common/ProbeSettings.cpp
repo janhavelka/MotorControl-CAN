@@ -48,7 +48,7 @@ M::Status ProbeSettings::setPrerequisites(const L::DriverContext& prior,
     if (!session_.isOpen() || model != session_.model())
         return refused(M::ReadError::TARGET,
                        "prerequisite model contradicts the open axis session");
-    if (!maximumAgeUs || !options.queueTimeoutUs || !options.responseTimeoutUs ||
+    if (!maximumAgeUs || !options.responseTimeoutUs ||
         (model != L::SettingsModel::CL86_C && model != L::SettingsModel::OL86_C))
         return refused(M::ReadError::ARGUMENT,
                        "explicit model, age limit and service budgets required");

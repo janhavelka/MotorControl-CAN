@@ -272,8 +272,7 @@ struct Rig {
         work.transfer.direction = download ? C::SdoDirection::DOWNLOAD : C::SdoDirection::UPLOAD;
         work.transfer.readEffect = C::SdoReadEffect::REVIEWED_NON_CHANGING;
         work.transfer.requirePreOperational = requirePreOperational;
-        work.transfer.queueTimeoutUs = queueUs;
-        work.transfer.responseTimeoutUs = 100;
+        work.transfer.responseTimeoutUs = queueUs;
         work.transfer.deadlineUs = deadline;
         work.transfer.data[0] = 0x34;
         work.transfer.data[1] = 0x12;
@@ -292,8 +291,7 @@ struct Rig {
         work.transfer.index = 0x6040;
         work.transfer.size = 2;
         work.transfer.direction = C::SdoDirection::DOWNLOAD;
-        work.transfer.queueTimeoutUs = queueUs;
-        work.transfer.responseTimeoutUs = 100;
+        work.transfer.responseTimeoutUs = queueUs;
         work.transfer.deadlineUs = deadline;
         work.transfer.data[0] = 0x0b;
         return work;
@@ -435,7 +433,7 @@ void copiedPayloadAndWireFormatsReachTheDriver() {
         work.data[0] = 0x34;
         work.data[1] = 0x12;
         work.deadlineUs = 100;
-        work.queueTimeoutUs = work.responseTimeoutUs = 50;
+        work.responseTimeoutUs = 50;
         C::SdoRequestId request;
         CHECK(r.services.admit(0, work, 0, request));
         M::Frame wire;
@@ -1064,7 +1062,7 @@ void sharedApplicationKeepsServingUnderPressure() {
     r.adapter.promote(r.owner, 0);
     CHECK(r.sdk.submits == 0 && console.reads <= E::ProbePlatform::INPUT_BUDGET);
     M::LICHUAN_C::ReadOptions options;
-    options.queueTimeoutUs = options.responseTimeoutUs = 100;
+    options.responseTimeoutUs = 100;
     CHECK(app.requestIdentity(0, 1000, options));
     for (uint64_t now = 1; now <= 4; ++now) {
         M::Frame heartbeat = frame(0x701, 1);

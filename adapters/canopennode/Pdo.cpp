@@ -168,7 +168,7 @@ bool SdoClient::dispatchPdo(const Frame& frame, bool known, uint64_t received, u
             !serviceEligibility(node, now, service) || !service.tpdoReceive)
             diagnostic.disposition = NetworkDisposition::UNQUALIFIED;
         else if (record.samplePresent && record.observation.sample.route.generation == record.map.route.generation &&
-                 received < record.observation.time.receivedUs) diagnostic.disposition = NetworkDisposition::STALE;
+                 received <= record.observation.time.receivedUs) diagnostic.disposition = NetworkDisposition::STALE;
         else {
             PdoObservation observation;
             observation.sample = candidate;

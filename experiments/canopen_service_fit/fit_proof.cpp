@@ -39,7 +39,7 @@ bool CanBusOwner::admit(bool download, uint16_t index, uint8_t subIndex,
     work.direction = download ? C::SdoDirection::DOWNLOAD : C::SdoDirection::UPLOAD;
     work.size = static_cast<uint8_t>(download ? size : expectedUploadSize);
     work.deadlineUs = nowUs + intervalUs;
-    work.queueTimeoutUs = work.responseTimeoutUs = static_cast<uint32_t>(intervalUs);
+    work.responseTimeoutUs = static_cast<uint32_t>(intervalUs);
     if (download) std::memcpy(work.data, bytes, size);
     C::SdoRequestId admitted;
     if (!client_.admit(0, work, nowUs, admitted)) return false;

@@ -263,7 +263,7 @@ class BenchConsole {
     void remember() noexcept;
     bool sameSelection() const noexcept;
     bool policy() noexcept;
-    const char* motionRefusal(const ConsoleLine& line) noexcept;
+    const char* motionRefusal(const ConsoleLine& line, uint64_t now, char (&reason)[80]) noexcept;
     void nameStop(unsigned node, uint64_t nowUs) noexcept;
     unsigned selectedNode() const noexcept;
     void applyArming(uint64_t nowUs) noexcept;

@@ -40,8 +40,10 @@ Status evidence(const AxisConfig& c, const AxisReference& r, bool stationary, bo
         return fail(AxisError::STALE_REFERENCE, "reference provenance absent", Err::INVALID_CONFIG);
     if (r.nowUs > uint64_t(INT64_MAX) || r.observedUs > uint64_t(INT64_MAX) || r.maximumAgeUs > uint64_t(INT64_MAX))
         return fail(AxisError::CLOCK_ERROR, "reference time exceeds monotonic domain", Err::INVALID_CONFIG);
-    if (r.nowUs < r.observedUs || (r.maximumAgeUs && r.nowUs - r.observedUs > r.maximumAgeUs))
-        return fail(AxisError::STALE_REFERENCE, "reference is future or stale", Err::INVALID_CONFIG);
+    if (r.nowUs < r.observedUs)
+        return fail(AxisError::STALE_REFERENCE, "reference observation is in the future", Err::INVALID_CONFIG);
+    if (r.maximumAgeUs && r.nowUs - r.observedUs > r.maximumAgeUs)
+        return fail(AxisError::STALE_REFERENCE, "reference maximumAgeUs exceeded", Err::INVALID_CONFIG);
     if (stationary && (!r.idle || !r.stationary))
         return fail(AxisError::NOT_STATIONARY, "idle stationary evidence required", Err::INVALID_CONFIG);
     if (native && !r.nativeKnown)

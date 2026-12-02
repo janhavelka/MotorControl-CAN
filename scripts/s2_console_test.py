@@ -262,7 +262,7 @@ class Framing(unittest.TestCase):
         self.assertEqual(self.lines(b"@5\x80 version\n"), [(5, "input", False)])  # Bad byte after the ID.
         self.assertEqual(self.lines(b"@6 ver\x01sion\n"), [(6, "input", False)])
         self.assertEqual(self.lines(b" @8 \x80\n"), [(0, "input", False)])  # feed needs '@' first.
-        self.assertEqual(self.lines(b"@3 " + b"a " * 24 + b"a\n"), [(3, "input", False)])  # 25 tokens.
+        self.assertEqual(self.lines(b"@3 " + b"a " * 32 + b"a\n"), [(3, "input", False)])  # 33 tokens.
         self.assertEqual(self.lines(b"@3 " + b"a " * 23 + b"a\n"), [(3, "a", True)])  # Exactly 24.
 
     def test_overlong_line_is_discarded_through_its_terminator(self):

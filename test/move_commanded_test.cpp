@@ -284,8 +284,9 @@ void directStale(const Direct& d) {
     in.witness.nowUs = d.r.now + 1; // A witness clock ahead of the preparation.
     refusedDirect(d, in, M::Err::INVALID_CONFIG, axisDetail(M::AxisError::CLOCK_ERROR));
     in = inputs(d);
-    in.witness.maximumAgeUs = 0; // No expiry is not freshness.
-    refusedDirect(d, in, M::Err::INVALID_CONFIG, moveDetail(M::MoveError::REFERENCE));
+    in.witness.maximumAgeUs = 0; // Guard off, same causal witness.
+    admittedDirect(d, in);
+    endDirect(d);
     in = inputs(d);
     in.witness.nativeKnown = false;
     refusedDirect(d, in, M::Err::INVALID_CONFIG, axisDetail(M::AxisError::MISSING_REFERENCE));

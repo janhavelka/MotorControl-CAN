@@ -169,7 +169,6 @@ void faultAndOrdinaryPressure() {
         request.transfer.direction = C::SdoDirection::UPLOAD;
         request.transfer.size = 2;
         request.transfer.deadlineUs = full.now + LEAD;
-        request.transfer.queueTimeoutUs = QUEUE;
         request.transfer.responseTimeoutUs = RESPONSE;
         CHECK(full.owner.admit(request, full.now, retained[i]) == O::BusAdmission::ACCEPTED);
         CHECK(full.owner.cancel(retained[i], full.now) == O::Cancel::CANCELLED);

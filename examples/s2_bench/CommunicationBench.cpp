@@ -46,7 +46,7 @@ bool sameWork(const C::SdoTransfer& a, const C::SdoTransfer& b) {
            a.allowSegmentedUpload == b.allowSegmentedUpload &&
            a.requirePreOperational == b.requirePreOperational &&
            a.requireUploadReview == b.requireUploadReview && a.deadlineUs == b.deadlineUs &&
-           a.queueTimeoutUs == b.queueTimeoutUs && a.responseTimeoutUs == b.responseTimeoutUs &&
+           a.responseTimeoutUs == b.responseTimeoutUs &&
            (a.direction != C::SdoDirection::DOWNLOAD ||
             (a.size <= sizeof a.data && std::memcmp(a.data, b.data, a.size) == 0));
 }
@@ -255,7 +255,7 @@ bool CommunicationReads::service(uint64_t now) noexcept {
         const GroupStep& step = GROUPS[record_.group];
         const uint32_t operation = record_.request.id + record_.group;
         L::ReadOptions options;
-        options.queueTimeoutUs = options.responseTimeoutUs = BUDGET_US;
+        options.responseTimeoutUs = BUDGET_US;
         options.pdoNumber = step.pdo;
         if (!owner_.beginOperation(sequence_, operation, deadline, now)) {
             finish(CommunicationBenchFailure::PREPARATION, now);
@@ -717,7 +717,7 @@ bool HeartbeatCommission::service(uint64_t now) noexcept {
         work.readEffect = C::SdoReadEffect::UNQUALIFIED;
         work.requirePreOperational = nmt.known;
         work.deadlineUs = deadline;
-        work.queueTimeoutUs = work.responseTimeoutUs = BUDGET_US;
+        work.responseTimeoutUs = BUDGET_US;
     } else {
         if (!record_.prepared) {
             // Every candidate, epoch, baseline value and NMT premise is checked before any write.
@@ -728,7 +728,7 @@ bool HeartbeatCommission::service(uint64_t now) noexcept {
             L::CommunicationRequest request;
             request.producerTimeRaw = record_.request.producerTimeRaw;
             L::ReadOptions options;
-            options.queueTimeoutUs = options.responseTimeoutUs = BUDGET_US;
+            options.responseTimeoutUs = BUDGET_US;
             record_.nmt = nmt;
             const M::Status prepared = L::prepareCommunication(
                 record_.context, record_.reservation, record_.review, request, baseline_, nmt,

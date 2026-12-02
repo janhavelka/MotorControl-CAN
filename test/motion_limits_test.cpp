@@ -49,7 +49,7 @@ L::ReadTarget target() {
 
 L::ReadOptions readOptions(bool measuredCount = false) {
     L::ReadOptions options;
-    options.queueTimeoutUs = options.responseTimeoutUs = 100;
+    options.responseTimeoutUs = 100;
     if (measuredCount)
         options.countWidths = L::CountWidths::MEASURED_U16;
     return options;
@@ -195,7 +195,7 @@ void staleAndMismatchedInputFacts() {
     const Saved<L::DriveInputFacts> saved(facts);
     CHECK(!L::getDriveInputFacts(io, state, t, wiring, 50, 49, facts));
     CHECK(!L::getDriveInputFacts(io, state, t, wiring, 31, 50, facts));
-    CHECK(!L::getDriveInputFacts(io, state, t, wiring, 50, 0, facts));
+    CHECK(L::getDriveInputFacts(io, state, t, wiring, 50, 0, facts));
     auto other = t;
     ++other.nodeGeneration;
     CHECK(!L::getDriveInputFacts(io, state, other, wiring, 50, 50, facts));
@@ -217,7 +217,7 @@ void staleAndMismatchedInputFacts() {
     L::MotionInputAdmission out;
     const Saved<L::MotionInputAdmission> noAdmission(out);
     const auto staleLevel = L::checkMotionLimits(options, freshState, t, 100, 50, 1, false, out);
-    CHECK(!staleLevel && std::strstr(staleLevel.msg, "DI1"));
+    CHECK(!staleLevel && std::strstr(staleLevel.msg, "DI1") && std::strstr(staleLevel.msg, "maximumAgeUs"));
     CHECK(L::getDriveInputFacts(freshIo, freshState, t, wiring, 100, 50, facts));
     const auto futureLevel = L::checkMotionLimits(options, freshState, t, 91, 50, 1, false, out);
     CHECK(!futureLevel && std::strstr(futureLevel.msg, "DI1"));

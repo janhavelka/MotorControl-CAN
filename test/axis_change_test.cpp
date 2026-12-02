@@ -199,7 +199,6 @@ void fullOrdinaryRetainsUrgent() {
         request.transfer.direction = C::SdoDirection::UPLOAD;
         request.transfer.size = 2;
         request.transfer.deadlineUs = original.deadlineUs;
-        request.transfer.queueTimeoutUs = QUEUE;
         request.transfer.responseTimeoutUs = RESPONSE;
         CHECK(f.r.owner.admit(request, f.r.now, ids[i]) == O::BusAdmission::ACCEPTED);
         CHECK(f.r.owner.cancel(ids[i], f.r.now) == O::Cancel::CANCELLED);

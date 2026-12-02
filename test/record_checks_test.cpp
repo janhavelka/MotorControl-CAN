@@ -172,7 +172,7 @@ struct Fixture {
                                        (1u << unsigned(L::StateBlock::STATUS)) |
                                        (1u << unsigned(L::StateBlock::FEEDBACK)));
         L::ReadOptions options;
-        options.queueTimeoutUs = options.responseTimeoutUs = 100;
+        options.responseTimeoutUs = 100;
         CHECK(L::prepareState(state, target, 1, at, at + 100000, options, blocks));
         for (unsigned guard = 0; state.state == M::ReadState::ACTIVE && guard < 20; ++guard) {
             L::PreparedRead work;
@@ -241,7 +241,7 @@ L::VelocityProfile velocityProfile(uint32_t up = 200, uint32_t down = 200) {
 }
 L::VelocityOptions velocityOptions(L::StopKind kind = L::StopKind::HALT) {
     L::VelocityOptions o;
-    o.service.queueTimeoutUs = o.service.responseTimeoutUs = 100;
+    o.service.responseTimeoutUs = 100;
     o.pollIntervalUs = 10000;
     o.maxPolls = 100;
     o.maximumAgeUs = 1000000;
@@ -598,7 +598,7 @@ void enableChecks() {
     const L::MeasuredRecord record = enableRecord();
     L::EnableEvidence evidence;
     L::ActionOptions options;
-    options.service.queueTimeoutUs = options.service.responseTimeoutUs = 100;
+    options.service.responseTimeoutUs = 100;
     options.observationIntervalUs = 1000;
     options.maximumAgeUs = 1000000;
     options.commandIntervalUs = L::ENABLE_WORD_INTERVAL_US;
@@ -685,7 +685,7 @@ M::Status prepared(const Fixture& f, const L::MeasuredRecord& record, const L::I
                    L::ActionContext& output) {
     L::EnableEvidence evidence;
     L::ActionOptions options;
-    options.service.queueTimeoutUs = options.service.responseTimeoutUs = 100;
+    options.service.responseTimeoutUs = 100;
     options.observationIntervalUs = 1000;
     options.maximumAgeUs = 1000000;
     options.commandIntervalUs = L::ENABLE_WORD_INTERVAL_US;
@@ -725,7 +725,7 @@ void enableIdentityAgainstTheRecord() {
     refused(prepared(f, product, f.identity, output), E::IDENTITY, M::Err::UNSUPPORTED);
     L::EnableEvidence evidence;
     L::ActionOptions options;
-    options.service.queueTimeoutUs = options.service.responseTimeoutUs = 100;
+    options.service.responseTimeoutUs = 100;
     options.observationIntervalUs = 1000;
     options.maximumAgeUs = 1000000;
     options.commandIntervalUs = L::ENABLE_WORD_INTERVAL_US;

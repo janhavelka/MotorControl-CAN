@@ -37,7 +37,6 @@ C::SdoTransfer work(uint8_t size = 2, bool download = false, uint8_t node = 1) {
     result.direction = download ? C::SdoDirection::DOWNLOAD : C::SdoDirection::UPLOAD;
     result.size = size;
     result.deadlineUs = 100000;
-    result.queueTimeoutUs = 1000;
     result.responseTimeoutUs = 1000;
     for (unsigned i = 0; i < sizeof result.data; ++i) result.data[i] = static_cast<uint8_t>(i + 1);
     return result;
@@ -127,7 +126,7 @@ void admissionAndRoutes() {
         case 2: bad.operation = 0; break;
         case 3: bad.request = 0; break;
         case 4: bad.step = 0; break;
-        case 5: bad.queueTimeoutUs = 0; break;
+        case 5: bad.noDeadline = true; break;
         case 6: bad.responseTimeoutUs = 0; break;
         case 7: bad.deadlineUs = 0; break;
         case 8: ++bad.channel.binding.configurationGeneration; break;
@@ -538,10 +537,56 @@ void malformedAndAbort() {
 }
 
 void deadlinesAndCancellation() {
+    // Measure both clamp directions and the last representable processing tick.
+    C::SdoTransfer boundary = work(2, true);
+    boundary.responseTimeoutUs = 10;
+    boundary.deadlineUs = 97;
+    CHECK(C::serviceCutoff(boundary, 82) == 92);
+    CHECK(C::serviceCutoff(boundary, 92) == 97);
+    CHECK(!C::serviceDeadlineExpired(boundary, 96) && C::serviceDeadlineExpired(boundary, 97));
+    boundary.deadlineUs = 0;
+    boundary.noDeadline = true;
+    CHECK(!C::serviceDeadlineExpired(boundary, UINT64_MAX));
+    CHECK(C::serviceCutoff(boundary, UINT64_MAX - 2) == UINT64_MAX);
+    {
+        C::SdoClient client;
+        CHECK(client.configure(0, route(), true, true));
+        const auto id = admit(client, boundary, 0, UINT64_MAX - 2);
+        CHECK(client.service(UINT64_MAX - 1) && !client.result(id));
+        CHECK(client.service(UINT64_MAX));
+        terminal(client, id, C::SdoOutcome::TIMEOUT);
+        CHECK(!client.result(id)->transmissionPossible);
+    }
+    // A held adapter handoff shares the queue cutoff across both owners. An actual
+    // submission starts the reply interval and changes the write's uncertainty.
+    for (unsigned submission = 0; submission != 2; ++submission) {
+        const bool submitted = submission != 0;
+        C::SdoClient client;
+        CHECK(client.configure(0, route(), true, true));
+        C::SdoTransfer transfer = work(2, true);
+        transfer.noDeadline = true;
+        transfer.deadlineUs = 0;
+        transfer.responseTimeoutUs = 7;
+        const auto id = admit(client, transfer, 0, 1000);
+        C::SdoTxId tx;
+        take(client, 1002, 0, &tx);
+        CHECK(client.holdHandoff(tx));
+        if (submitted)
+            CHECK(client.noteSubmitted(tx, 1006));
+        const uint64_t cutoff = submitted ? 1013 : 1007;
+        CHECK(client.service(cutoff - 1) && !client.result(id));
+        CHECK(client.service(cutoff));
+        terminal(client, id, C::SdoOutcome::TIMEOUT);
+        const auto& result = *client.result(id);
+        CHECK(result.transfer.noDeadline && result.transfer.deadlineUs == 0);
+        CHECK(result.completedUs == cutoff && result.effectUncertain == submitted);
+        CHECK(result.transmissionPossible == submitted && !result.protocolAcknowledged);
+        CHECK(!client.canTransmit(tx, cutoff) && client.unresolved(0) == submitted);
+    }
     // Delayed first service cannot renew the queue budget fixed at admission.
     {
         C::SdoClient client; CHECK(client.configure(0, route(), true, true));
-        C::SdoTransfer transfer = work(2, true); transfer.queueTimeoutUs = 5;
+        C::SdoTransfer transfer = work(2, true); transfer.responseTimeoutUs = 5;
         const C::SdoRequestId id = admit(client, transfer);
         CHECK(client.service(4)); CHECK(client.port(0)->queueOccupied);
         M::Frame output = reply(0xa5); const M::Frame before = output;
@@ -557,7 +602,7 @@ void deadlinesAndCancellation() {
     // Retirable software staging never implies transmission; exact queue cutoff wins.
     {
         C::SdoClient client; CHECK(client.configure(0, route(), true, true));
-        C::SdoTransfer transfer = work(2, true); transfer.queueTimeoutUs = 5;
+        C::SdoTransfer transfer = work(2, true); transfer.responseTimeoutUs = 5;
         const C::SdoRequestId id = admit(client, transfer);
         CHECK(client.service(0)); CHECK(client.port(0)->queueOccupied);
         CHECK(client.service(5)); terminal(client, id, C::SdoOutcome::TIMEOUT);
@@ -667,7 +712,7 @@ void unsupportedAndEffects() {
         C::SdoClient client; CHECK(client.configure(0, route(), true, true));
         C::SdoTransfer transfer = work(); transfer.allowSegmentedUpload = false;
         transfer.deadlineUs = overallClamps ? 3 : 100;
-        transfer.queueTimeoutUs = 3;
+        transfer.responseTimeoutUs = 3;
         const C::SdoRequestId id = admit(client, transfer); take(client, 0);
         M::Frame initial = reply(0x41); initial.data[4] = 2;
         CHECK(client.receive(initial, 1)); terminal(client, id, C::SdoOutcome::UNSUPPORTED);
@@ -906,7 +951,7 @@ void outerQueueDeadline() {
     CHECK(client.service(5));
     const C::SdoCompletion* e = client.result(id);
     CHECK(e && e->outcome == C::SdoOutcome::TIMEOUT && !e->transmissionPossible);
-    CHECK(e->admittedUs == 0 && e->completedUs == 5 && e->transfer.queueTimeoutUs == 1000 &&
+    CHECK(e->admittedUs == 0 && e->completedUs == 5 && e->transfer.responseTimeoutUs == 1000 &&
           e->transfer.deadlineUs == transfer.deadlineUs && !e->effectPossible);
     CHECK(client.release(id) && !client.unresolved(0));
     CHECK(client.checkAdmission(0, transfer, 5));

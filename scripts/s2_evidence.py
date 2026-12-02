@@ -424,7 +424,8 @@ GRAMMAR = (
     Row("SOAK_STOP_REFUSED", "SOAK_STOP refused", "response"),
     Row("SOAK_BEGIN", "SOAK_BEGIN ", "soak",
         "n:u t:u trial:u dur:u interval:u summary:u monitors:b identity:b opDeadline:u queue:u resp:u "
-        "stack:u heap:u heapMin:u stale:u? nodes:u? markerMs:u? reuse:s? lifetime:u? base:s", "t"),
+        "stack:u heap:u heapMin:u stale:u? nodes:u? markerMs:u? reuse:s? lifetime:u? "
+        "resp1Us:u? resp2Us:u? resp3Us:u? base:s", "t"),
     Row("SOAK_TR", "SOAK_TR ", "soak", "n:u t:u node:u sig:s from:x to:x first:b ne:u ce:u", "t",
         _soak_transition),
     Row("SOAK_ANOM", "SOAK_ANOM ", "soak", "n:u t:u id:u kind:s node:u dump:b a:x b:x", "t"),
@@ -490,7 +491,7 @@ GRAMMAR = (
     Row("END_NETWORK", "END network", "response"),
     Row("PONG", "PONG ", "response",
         "target:s base:s elf:s sdk:s running:b active:b silent:b pinsReady:b soak:b? t:u? routes:u? trial:b? "
-        "motion:u? pdo:u? watch:b? capture:b?", "t", _PONG + (("controller", "trial"), ("health", "motion"))),
+        "motion:u? pdo:u? watch:b? capture:b? response1Us:u? response2Us:u?", "t", _PONG + (("controller", "trial"), ("health", "motion"))),
     Row("STATS", "STATS ", "response",
         "running:b inhibited:b rx:u tx:u dropped:u errors:u flags:x stackFree:u t:u? txRej:u? rxLost:u? "
         "unmatched:u? traceOver:u? ownerGap:u? conRej:u?", "t", _STATS),
@@ -2629,6 +2630,16 @@ class SoakChecker:
         self.counts[record.kind] += 1
         kind = record.kind
         if kind == "SOAK_BEGIN":
+            budgets = [values.get("resp%dUs" % node) for node in (1, 2, 3)]
+            if any(timeout is not None for timeout in budgets):
+                mask = values.get("nodes", 0)
+                selected = {timeout for slot, timeout in enumerate(budgets) if mask & (1 << slot)}
+                common = next(iter(selected)) if len(selected) == 1 else 0
+                if (not mask & 3 or mask > 7 or
+                        any(timeout is None or timeout > 0xffffffff or bool(timeout) != bool(mask & (1 << slot))
+                        for slot, timeout in enumerate(budgets)) or
+                        common != values["queue"] or common != values["resp"]):
+                    self._error("soak_binding_timeouts", record.number)
             if self.began is not None:
                 self._error("soak_begin_repeated", record.number)
             elif self.trial is not None and values["trial"] != self.trial:

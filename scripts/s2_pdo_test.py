@@ -1070,10 +1070,11 @@ class FirmwareTextTest(unittest.TestCase):
     def test_pong_fits_its_buffers(self):
         text = (REPOSITORY / "examples/s2_bench/main/main.cpp").read_text(encoding="utf-8")
         body = self.literal(re.search(r'"PONG (.*?)\\n"\s*,', text, re.S).group(1))
-        output = int(re.search(r"char output\[(\d+)\] = \{\};", text).group(1))
         retained = int(re.search(r"char retainedResponse\[(\d+)\];", text).group(1))
+        self.assertIn("char output[sizeof retainedResponse]", text)
+        output = retained
         # Booleans print one digit; motion is an unsigned count; idf_ver is esp_app_desc_t's 32-byte text.
-        widths = {"base": 40, "elf": 64, "sdk": 31, "t": 20, "motion": 10}
+        widths = {"base": 40, "elf": 64, "sdk": 31, "t": 20, "motion": 10, "response1Us": 10, "response2Us": 10}
         widest = "PONG " + body
         for name, spec in re.findall(r"(\w+)=%(l{0,2}[us])", body):
             widest = widest.replace("%s=%%%s" % (name, spec), "%s=%s" % (name, "9" * widths.get(name, 1)), 1)

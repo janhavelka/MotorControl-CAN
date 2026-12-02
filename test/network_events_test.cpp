@@ -89,7 +89,6 @@ C::SdoTransfer transfer(uint8_t node = 1, bool download = false, uint16_t channe
     out.direction = download ? C::SdoDirection::DOWNLOAD : C::SdoDirection::UPLOAD;
     out.data[0] = 0xa6; out.data[1] = 0x39;
     out.deadlineUs = 100000;
-    out.queueTimeoutUs = 1000;
     out.responseTimeoutUs = 1000;
     return out;
 }

@@ -8,6 +8,7 @@
 #pragma once
 
 #include <MotorControlCAN/Status.h>
+#include <MotorControlCAN/Timing.h>
 #include <MotorControlCAN/Capabilities.h>
 #include <MotorControlCAN/Native.h>
 #include <MotorControlCAN/Units.h>

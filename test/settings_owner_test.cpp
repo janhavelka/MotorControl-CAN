@@ -43,7 +43,7 @@ template <class T> struct Saved {
 };
 L::ReadOptions options() {
     L::ReadOptions o;
-    o.queueTimeoutUs = o.responseTimeoutUs = 100;
+    o.responseTimeoutUs = 100;
     return o;
 }
 L::ReadTarget target() {
@@ -331,7 +331,7 @@ struct Bench {
         work.data[0] = uint8_t(word);
         work.data[1] = uint8_t(word >> 8);
         work.deadlineUs = DEADLINE;
-        work.queueTimeoutUs = work.responseTimeoutUs = 100;
+        work.responseTimeoutUs = 100;
         return exchange(work);
     }
     // Drive one prepared context to its terminal through the owner, moving the reservation to the
@@ -745,7 +745,7 @@ void completeCandidateRejectedBeforeTransmission() {
             b.turn(b.now + AGE + 1);
         L::ReadOptions policy = options();
         if (k == NO_QUEUE_BUDGET)
-            policy.queueTimeoutUs = 0;
+            policy.noDeadline = true;
         if (k == NO_RESPONSE_BUDGET)
             policy.responseTimeoutUs = 0;
         L::DriverSettingsContext c;
@@ -1814,7 +1814,7 @@ void generationsAndOldTargetAdmission() {
         own.size = 4;
         own.data[0] = 77;
         own.deadlineUs = DEADLINE;
-        own.queueTimeoutUs = own.responseTimeoutUs = 100;
+        own.responseTimeoutUs = 100;
         b.wire.retained[0] = &prior;
         b.wire.retained[1] = &finished;
         const M::Binding binding = b.wire.current;
@@ -2187,7 +2187,7 @@ void diWrongEvidenceRefused() {
         if (k == DEADLINE_NOW)
             deadline = b.now;
         if (k == NO_QUEUE)
-            policy.queueTimeoutUs = 0;
+            policy.noDeadline = true;
         if (k == NO_RESPONSE)
             policy.responseTimeoutUs = 0;
         if (k == NO_AGE)
@@ -3291,7 +3291,7 @@ void loopCandidatesRefusedWhole() {
             b.turn(b.now + AGE + 1);
         L::ReadOptions policy = options();
         if (k == NO_QUEUE_BUDGET)
-            policy.queueTimeoutUs = 0;
+            policy.noDeadline = true;
         if (k == NO_RESPONSE_BUDGET)
             policy.responseTimeoutUs = 0;
         L::DriverSettingsContext c;
@@ -4617,7 +4617,7 @@ void subdivisionPriorRules() {
             age = 0;
         L::ReadOptions policy = options();
         if (k == NO_QUEUE_BUDGET)
-            policy.queueTimeoutUs = 0;
+            policy.noDeadline = true;
         if (k == NO_RESPONSE_BUDGET)
             policy.responseTimeoutUs = 0;
         L::DriverSettingsContext c;

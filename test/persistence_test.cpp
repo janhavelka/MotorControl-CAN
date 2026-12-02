@@ -43,7 +43,7 @@ L::ReadTarget target() {
 }
 L::ReadOptions options() {
     L::ReadOptions o;
-    o.queueTimeoutUs = o.responseTimeoutUs = 100;
+    o.responseTimeoutUs = 100;
     return o;
 }
 C::SdoCompletion terminal(const C::SdoTransfer& t, M::Generation generation, uint64_t at,

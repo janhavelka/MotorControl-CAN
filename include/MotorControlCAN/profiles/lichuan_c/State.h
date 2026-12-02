@@ -143,7 +143,7 @@ struct StateInterpretation {
  * sample with interpretStatusword instead.
  * @param[in] current Supplied current route and binding/configuration/node epochs.
  * @param[in] nowUs Supplied nonwrapping monotonic microseconds, at least delivery times.
- * @param[in] maximumAgeUs Nonzero inclusive age bound from each earliest acquisition time.
+ * @param[in] maximumAgeUs Inclusive age bound from each earliest acquisition time. Zero disables the age guard.
  * @param[in] layout Documentary comparison, including UNSPECIFIED; not firmware qualification.
  * @param[out] output Owned result, replaced atomically on success; must not overlap inputs.
  * @return OK validates current raw acquisition and transcribes the selected source.

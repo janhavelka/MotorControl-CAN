@@ -90,7 +90,7 @@ Status validatePreparation(const AxisReservation& r, const ReadTarget& currentTa
     if (validReservation(r) && !sameTarget(r.target, currentTarget))
         return error(ReadError::TARGET, "reservation is not at the actual current target");
     if (!validReservation(r) || r.acquiredUs > prior.read.startedUs || prior.read.startedUs > now || !age ||
-        !operation || deadline <= now || !options.queueTimeoutUs || !options.responseTimeoutUs ||
+        !operation || deadline <= now || options.noDeadline || !validResponseTimeout(options.responseTimeoutUs) ||
         r.target.channel.binding.configurationGeneration == UINT32_MAX)
         return error(ReadError::ARGUMENT,
                      "invalid settings model, reservation, budgets or generation");
@@ -134,7 +134,7 @@ CANOPEN::SdoTransfer write(const DriverSettingsContext& c) {
     for (unsigned i = 0; i < 4 && i < t.size; ++i)
         t.data[i] = uint8_t(c.requested[c.cursor] >> (8 * i));
     t.deadlineUs = c.deadlineUs;
-    t.queueTimeoutUs = c.readback.read.options.queueTimeoutUs;
+
     t.responseTimeoutUs = c.readback.read.options.responseTimeoutUs;
     return t;
 }
@@ -198,7 +198,7 @@ Status rememberPulseSubdivision(AxisReservation& r, const CANOPEN::SdoCompletion
     if (!validReservation(r) || !CANOPEN::sameSdoChannel(t.channel, r.target.channel) ||
         e.nodeGeneration != r.target.nodeGeneration || t.index != 0x2201 || t.subindex ||
         t.direction != CANOPEN::SdoDirection::UPLOAD || t.uploadSize != CANOPEN::SdoUploadSize::EXACT ||
-        t.size != 2 || !t.operation || !t.request || !t.step || !t.queueTimeoutUs || !t.responseTimeoutUs ||
+        t.size != 2 || !t.operation || !t.request || !t.step || t.noDeadline || !validResponseTimeout(t.responseTimeoutUs) ||
         e.outcome != CANOPEN::SdoOutcome::SUCCESS || !CANOPEN::checkUploadTerminal(e, 2) ||
         e.admittedUs < r.acquiredUs || e.completedUs < e.admittedUs || e.completedUs >= t.deadlineUs)
         return error(ReadError::STATE, "a checked 2201 upload in this reservation is required");
@@ -221,9 +221,11 @@ Status checkPulseRate(const AxisReservation& r, int64_t rpm, uint64_t now, uint6
     if (!validReservation(r) || p.value < SUBDIVISION_MINIMUM || p.value > SUBDIVISION_MAXIMUM ||
         p.configuration != r.target.channel.binding.configurationGeneration ||
         p.node != r.target.nodeGeneration || p.generation != r.generation || p.owner != r.owner ||
-        p.sequence != r.sequence || !maxAge || p.admittedUs < r.acquiredUs ||
-        p.completedUs < p.admittedUs || p.completedUs > now || now - p.admittedUs > maxAge)
-        return error(ReadError::STATE, "motion needs a fresh 2201 subdivision from this reservation");
+        p.sequence != r.sequence || p.admittedUs < r.acquiredUs ||
+        p.completedUs < p.admittedUs || p.completedUs > now)
+        return error(ReadError::STATE, "motion needs a 2201 subdivision from this reservation");
+    if (ageGuardExceeded(p.admittedUs, now, maxAge))
+        return error(ReadError::STATE, "maximumAgeUs exceeded for 2201 subdivision");
     if (rpm < INT32_MIN || rpm > INT32_MAX)
         return error(ReadError::STATE, "native motor rpm outside the signed 32-bit range");
     const uint64_t pulsesPerMinute = uint64_t(rpm < 0 ? -rpm : rpm) * p.value;

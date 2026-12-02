@@ -25,7 +25,7 @@ template <typename T> struct Saved {
 
 L::ReadOptions budgets() {
     L::ReadOptions value;
-    value.queueTimeoutUs = value.responseTimeoutUs = 10;
+    value.responseTimeoutUs = 10;
     return value;
 }
 L::InputEdit function(uint8_t input, uint16_t code) {

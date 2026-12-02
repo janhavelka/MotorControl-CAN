@@ -51,8 +51,9 @@ inline bool acknowledgedControlWrite(const CANOPEN::SdoCompletion& e, const Axis
            e.nodeGeneration == r.target.nodeGeneration &&
            e.outcome == CANOPEN::SdoOutcome::SUCCESS &&
            t.direction == CANOPEN::SdoDirection::DOWNLOAD && t.index == 0x6040 && !t.subindex &&
-           t.size == 2 && t.operation && t.request && t.step && t.deadlineUs > e.completedUs &&
-           t.queueTimeoutUs && t.responseTimeoutUs && e.queued && e.transmissionPossible &&
+           t.size == 2 && t.operation && t.request && t.step &&
+           (t.noDeadline ? !t.deadlineUs : t.deadlineUs > e.completedUs) &&
+           validResponseTimeout(t.responseTimeoutUs) && e.queued && e.transmissionPossible &&
            e.protocolAcknowledged && e.effectPossible && !e.effectUncertain && !e.abortValid &&
            !e.size && r.acquiredUs <= e.admittedUs && e.admittedUs <= e.completedUs &&
            e.completedUs <= now;
@@ -62,8 +63,9 @@ inline bool acknowledgedControlWrite(const CANOPEN::SdoCompletion& e, const Axis
 // leaves its channel unresolved until a restart (Q18): a stop's last observation read, begun 6 ms
 // before its deadline, did that on 2026-11-04 (trial 213). So actions and moves yield no new
 // observation read once this is false.
-inline bool exchangeFits(uint64_t deadline, uint64_t at, uint32_t queueUs, uint32_t responseUs) noexcept {
-    return at < deadline && deadline - at >= uint64_t(queueUs) + responseUs;
+inline bool exchangeFits(uint64_t deadline, uint64_t at, uint32_t responseUs) noexcept {
+    return validResponseTimeout(responseUs) &&
+           (!deadline || (at < deadline && deadline - at >= serviceBudgetUs(responseUs)));
 }
 // Maps a service terminal that arrived before the overall cutoff, which every caller settles first.
 // TIMEOUT here means a queue or response budget; whether a frame left stays in the evidence.

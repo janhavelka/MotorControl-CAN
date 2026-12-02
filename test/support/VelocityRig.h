@@ -40,7 +40,6 @@ inline L::ReadTarget target(unsigned node = 1) {
 }
 inline L::ReadOptions reads() {
     L::ReadOptions value;
-    value.queueTimeoutUs = QUEUE;
     value.responseTimeoutUs = RESPONSE;
     return value;
 }

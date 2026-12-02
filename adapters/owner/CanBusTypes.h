@@ -74,9 +74,6 @@ struct SdoReuse {
      * markerCount entries are used. */
     SdoMarkerObject markers[MARKER_OBJECTS];
     uint8_t markerCount = MARKER_OBJECTS; ///< Entries in use, 1..MARKER_OBJECTS, pairwise distinct.
-    /** Queue budget of the owner's marker in microseconds, counted from its admission. Zero, the
-     * documented default, inherits the queue budget of the route's last request. */
-    uint32_t markerQueueTimeoutUs = 0;
     /** Response budget of the owner's marker in microseconds after its handoff. Zero, the
      * documented default, inherits the response budget of the route's last request; set it when
      * that request's budget was deliberately short, or the marker times out the same way. The
@@ -97,6 +94,7 @@ struct SdoReuse {
  * notObserved and lastError survive it. A binding identity change resets the whole record.
  */
 struct Health {
+    MotorControlCAN::TimingPolicy timing; ///< Current timing configuration for this binding.
     uint32_t totalSuccess = 0;  ///< Saturating ANSWERED services, not frames.
     uint32_t totalErrors = 0;   ///< Saturating ANSWERED_WITH_ERROR services.
     uint32_t totalMisses = 0;   ///< Saturating NO_ANSWER services.
@@ -329,7 +327,12 @@ enum class BusAdmission : uint8_t {
     RESULTS_FULL,  ///< Every request/result slot occupied; no unread terminal is evicted.
     IDS_EXHAUSTED, ///< Nonwrapping owner serial exhausted.
     INHIBITED,     ///< Controller recovery/retirement has not established safe local resumption.
-    NO_LISTENER    ///< Ordinary work refused, nothing sent: no frame has been received or ACKed since a TX lifetime expired. Urgent work, best-effort stops and drain markers stay admissible.
+    NO_LISTENER,   ///< Ordinary work refused, nothing sent: no frame has been received or ACKed since a TX lifetime expired. Urgent work, best-effort stops and drain markers stay admissible.
+    NO_TRANSPORT,    ///< No CAN transmit callback is available.
+    INVALID_BINDING, ///< No configured channel matches the supplied binding and route.
+    ROUTE_BLOCKED,   ///< Earlier external TX cannot retire, or a sequenced route is unresolved.
+    NMT_BLOCKED,     ///< Network state or an outstanding NMT action prevents a stop.
+    URGENT_FULL      ///< This channel's reserved urgent slot holds live work.
 };
 /** Local owner closure, independent of the native service's outcome/effect fields. */
 enum class CompletionReason : uint8_t {
@@ -537,7 +540,8 @@ struct Sequence {
     uint8_t producer = 0;        ///< Producer 1..PRODUCERS, selected independently of CAN node.
     uint64_t acquiredUs = 0;     ///< Reservation acquisition before prerequisite reads; zero valid.
     uint32_t operation = 0;  ///< Explicit current operation, strictly increasing per reservation.
-    uint64_t deadlineUs = 0; ///< Immutable exclusive deadline for this operation.
+    bool noDeadline = false; ///< Explicitly unbounded operation. Each admitted service stays finite.
+    uint64_t deadlineUs = 0; ///< Exclusive deadline, zero for an operation with noDeadline.
     uint16_t watchedEmergencyCode = 0; ///< Optional nonzero CANopen EMCY to retain across RX batches.
     bool emergencyObserved = false; ///< A checked same-node, same-epoch matching EMCY has capture bounds.
     uint64_t emergencyEarliestUs = 0; ///< Inclusive lower bound of that frame's ingress time.

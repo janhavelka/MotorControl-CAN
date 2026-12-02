@@ -50,7 +50,7 @@ constexpr size_t CONSOLE_LINE_CAPACITY = MotorControlCAN::LICHUAN_C::RECORD_TEXT
 /** Whole-line pure parse result. Token pointers refer into owned text below. */
 struct ConsoleLine {
     char text[CONSOLE_LINE_CAPACITY] = {}; ///< Owned ASCII text; at most CONSOLE_LINE_CAPACITY - 1 bytes.
-    uint16_t offsets[24] = {}; ///< Up to 24 tokens, excluding the correlation prefix.
+    uint16_t offsets[32] = {}; ///< Up to 32 tokens, excluding the correlation prefix.
     uint8_t count = 0;         ///< Actual command token count.
     bool json = false;         ///< True only for strict nonzero correlation prefix.
     uint32_t id = 0;           ///< Request ID, distinct from asynchronous operation IDs.
@@ -150,7 +150,7 @@ class ProbeConsole {
   public:
     enum {
         LINE_CAPACITY = int(CONSOLE_LINE_CAPACITY), ///< Includes NUL; at most 831 input text bytes.
-        TOKEN_CAPACITY = 24,    ///< Command tokens excluding optional correlation prefix.
+        TOKEN_CAPACITY = 32,    ///< Command tokens excluding optional correlation prefix.
         RECORD_CAPACITY = 512,  ///< Includes NUL; at most 511 record bytes including newline.
         ORDINARY_REPLIES = 2,   ///< Complete ordinary records; no partial overwrite.
         CONTROL_REPLIES = 2,    ///< Additional records reserved for local cancel/recover replies.
@@ -355,6 +355,7 @@ class ProbeConsole {
         uint32_t axisId = 0; ///< Captured logical identity, independent of address and selection.
         ProbeMotion* attachment = nullptr; ///< Frozen actual helper; selection changes cannot redirect results.
         uint8_t stop = 0; ///< Zero ordinary, one HALT, two QUICK_STOP; per-axis retained slots.
+        const char* deadlineSource = nullptr; ///< Static policy name captured at admission.
         uint8_t valueCursor = 0;
         bool guardReported = false;
         char command[24] = "read";
@@ -437,20 +438,21 @@ class ProbeConsole {
     } listing_;
     bool enqueue(const char* text, bool control = false, uint32_t request = 0,
                  uint32_t terminal = 0) noexcept;
-    void dispatch(const ConsoleLine& line, uint64_t now) noexcept;
+    void dispatch(ConsoleLine& line, uint64_t now) noexcept;
     void dispatchLocal(const ConsoleLine& line, uint64_t now, size_t index) noexcept;
+    void dispatchTiming(const ConsoleLine& line, uint64_t now) noexcept;
     void dispatchLink(const ConsoleLine& line, uint64_t now) noexcept;
     void dispatchRecord(const ConsoleLine& line, uint64_t now) noexcept;
     void recordLineNext() noexcept;
     void error(uint32_t id, bool json, const char* command, const char* reason,
                bool control = false,
                MotorControlCAN::Err code = MotorControlCAN::Err::ILLEGAL_VALUE,
-               int32_t detail = 0) noexcept;
+               int32_t detail = 0, const char* guard = nullptr, uint64_t guardUs = 0) noexcept;
     void poll(uint64_t now) noexcept;
     void dispatchDevice(const ConsoleLine& line, uint64_t now) noexcept;
     void reportEnableFaults() noexcept;
     void dispatchEnableFault(const ConsoleLine& line) noexcept;
-    void dispatchMotion(const ConsoleLine& line, uint64_t now) noexcept;
+    void dispatchMotion(ConsoleLine& line, uint64_t now) noexcept;
     void dispatchLimits(const ConsoleLine& line, uint64_t now) noexcept;
     void velocityChangeAccepted(const ConsoleLine& line, uint32_t operation) noexcept;
     void motionIntentReply(const ConsoleLine& line, bool inspect) noexcept;

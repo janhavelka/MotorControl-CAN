@@ -548,6 +548,7 @@ class Board:
         self.writes = []
         self.queue = bytearray(b"stale\n")
         self.routes = bench.ROUTE_PROTOCOL
+        self.timing = " response1Us=100000 response2Us=100000"
         self.soak = 0
         self.trial = 0
         self.active = 1
@@ -570,7 +571,7 @@ class Board:
         self.writes.append(bytes(data))
         if data == b"p":
             routes = " routes=%d trial=%d motion=0" % (self.routes, self.trial) if self.routes else ""
-            self.queue.extend((PONG % ("a" * 40, "b" * 64, self.active, self.soak, routes)).encode("ascii"))
+            self.queue.extend((PONG % ("a" * 40, "b" * 64, self.active, self.soak, routes + self.timing)).encode("ascii"))
         elif data.startswith(b"T"):
             if self.on_line:
                 self.on_line(data)
@@ -1213,8 +1214,8 @@ class BenchTest(unittest.TestCase):
         self.assertEqual(bench.encode(args.command, fields).decode("ascii"), signed("TM1,5,1,4,200"))
         # test/bench_route_test.cpp pins 15 + 9 + 1 + 7 terminals for one cycle after a released start; the bound
         # holds the typed mode select's stated cycles plus one (prompt 57).
-        self.assertEqual(bench.plan_bounds("mode1", fields), (9 + 15 + 9 + 1 + 7 * 5, 2800 + 800))
-        self.assertEqual(bench.plan_bounds("mode3", fields), (9 + 9 + 9 + 1 + 7 * 5, 2800 + 800))
+        self.assertEqual(bench.plan_bounds("mode1", fields, 100000), (9 + 15 + 9 + 1 + 7 * 5, 1600 + 800))
+        self.assertEqual(bench.plan_bounds("mode3", fields, 20000), (9 + 9 + 9 + 1 + 7 * 5, 320 + 800))
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             bench.main(BASE + argv + ["--dry-run", "--campaign", str(self.ledger)], Untouchable(), Clock(), Operator())
@@ -1743,9 +1744,8 @@ class BenchTest(unittest.TestCase):
         self.assertIn("would refuse before sending: capacity", out.getvalue())
 
     def test_short_move_deadline_refuses_before_sending(self):
-        # The library refuses a move whose deadline does not exceed 13 services at the routes' 100 + 250 ms,
-        # after the firmware counted the line (test/bench_route_test.cpp testPacket8Plan): 4550 ms is refused
-        # here, unsent and uncounted, with its planned stop; 4551 ms passes this check.
+        # At 175 ms per phase, 13 services need strictly more than 4550 ms.
+        # Ping returns the selected binding policy before the ledger or route line.
         def move_with(deadline, stop):
             argv = list(MOVE) + ["--move-base", "actual"]
             argv[argv.index("--deadline-ms") + 1] = str(deadline)
@@ -1758,15 +1758,34 @@ class BenchTest(unittest.TestCase):
         for stop in (False, True):
             self.clear_output()
             board = Board()
+            board.timing = " response1Us=175000 response2Us=1000"
             operator = Operator("ATTENDED 20", "none")
             status, _, err = self.run_main(move_with(4550, stop), Backend(board), operator)
             self.assertEqual(status, 2, err)
-            self.assertIn("REFUSED: move deadline: 4550 ms does not cover the library's 13 services", err)
-            self.assertEqual((board.writes, operator.questions), ([], []))
-            self.assertFalse(self.output.exists())
+            self.assertIn("REFUSED: move deadline: 4550 ms does not cover 13 SDO services", err)
+            self.assertEqual(board.writes, [b"p"])
+            self.assertEqual(json.loads((self.output / "request.json").read_text())["response_timeout_us"], 175000)
             self.assertEqual(self.ledger.read_bytes(), b"")
         args, fields = bench.arguments(BASE + move_with(4551, True) + LEDGER + ["--output", "x"])
-        bench.check_bounds(args.command, fields)  # No refusal.
+        bench.check_bounds(args.command, fields, 175000)  # One ms beyond the binding's reservation.
+        # The same duration on a faster node passes. An older image supplies no setting;
+        # firmware admission still applies and the runner leaves the binding untouched.
+        argv = move_with(4550, False)
+        argv[argv.index("--node") + 1] = "2"
+        for timing, expected in ((" response1Us=175000 response2Us=1000", 1000), ("", None)):
+            board = Board()
+            board.timing = timing
+            args, fields = bench.arguments(BASE + argv + LEDGER + ["--output", "x"])
+            meta = {}
+            _, reason = bench.run_trial(args, fields, board, Clock(), meta)
+            self.assertEqual(reason, "ended")
+            self.assertEqual(meta.get("response_timeout_us"), expected)
+            self.assertEqual(board.writes, [b"p", bench.encode("move", fields)])
+        for invalid in ("0", "9999999999", "1" * 11, "-1"):
+            board = Board()
+            board.timing = " response2Us=" + invalid
+            self.assertEqual(bench.run_trial(args, fields, board, Clock(), {})[1], "invalid_binding_timeout")
+            self.assertEqual(board.writes, [b"p"])
         for command, argv in (("position", position(1, 5, "halt")),
                               ("stop", ["--command", "stop", "--node", "1", "--trial", "5", "--kind", "quick",
                                         "--deadline-ms", "2000", "--best-effort-ms", "0", "--interval-ms", "250"])):
@@ -1776,7 +1795,7 @@ class BenchTest(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             bench.main(BASE + move_with(3000, True) + ["--dry-run", "--campaign", str(self.ledger)], Untouchable(),
                        Clock(), Operator())
-        self.assertIn("would refuse before sending: move deadline: 3000 ms", out.getvalue())
+        self.assertIn("selected node's service timeout after the live ping", out.getvalue())
 
     def test_new_motion_routes_are_attended_and_counted(self):
         self.caps = True  # These cases test the optional --motion-caps guard.
@@ -1963,7 +1982,7 @@ class BenchTest(unittest.TestCase):
     def test_velocity_bounds_and_library_minima(self):
         def bounds(argv):
             args, fields = bench.arguments(BASE + argv + LEDGER + ["--output", "x"])
-            return bench.plan_bounds(args.command, fields)
+            return bench.plan_bounds(args.command, fields, 175000)
         # The numbers test/bench_route_test.cpp pins against BenchRoute's own bounds.
         # Backlog S17: six window cycles, three running cycles and a stop span shorter than one interval.
         self.assertEqual(bounds(VELOCITY), (2 + 9 + 9 + 3 + 3 + 21 + 7 * 6 + 7 * 3 + 10, 15500))
@@ -1980,7 +1999,7 @@ class BenchTest(unittest.TestCase):
             argv[argv.index("--duration-ms") + 1] = str(duration)
             argv[argv.index("--deadline-ms") + 1] = str(deadline)
             return argv
-        # The library refuses a duration under 27 services at 100 + 250 ms, the 2000 ms enable report window
+        # The library refuses a duration under 27 services at 175 ms per phase, the 2000 ms enable report window
         # and two 10 ms enable intervals, and a deadline that leaves 2800 ms or less after it, both after the
         # firmware counted the line (test/bench_route_test.cpp testVelocityRefusals): refused here, unsent and
         # uncounted. 1308's line (2000 ms interval, 18000 ms deadline) no longer fits the record with the
@@ -1993,21 +2012,26 @@ class BenchTest(unittest.TestCase):
                              (dense, "capacity"), (old, "capacity: this plan can produce 155 terminals")):
             self.clear_output()
             board = Board()
+            board.timing = " response1Us=175000 response2Us=1000"
             operator = Operator("ATTENDED 30", "none")
             status, _, err = self.run_main(argv, Backend(board), operator)
             self.assertEqual(status, 2, err)
             self.assertIn("REFUSED: %s" % reason, err)
-            self.assertEqual((board.writes, operator.questions), ([], []))
-            self.assertFalse(self.output.exists())
+            if reason.startswith("capacity"):
+                self.assertEqual((board.writes, operator.questions), ([], []))
+                self.assertFalse(self.output.exists())
+            else:
+                self.assertEqual(board.writes, [b"p"])
+                self.assertTrue(self.output.exists())
             self.assertEqual(self.ledger.read_bytes(), b"")
         for argv in (velocity(11470, 15500), velocity(12000, 14801), velocity(15000, 19999)):
             args, fields = bench.arguments(BASE + argv + LEDGER + ["--output", "x"])
-            bench.check_bounds(args.command, fields)  # No refusal.
+            bench.check_bounds(args.command, fields, 175000)  # Both configured phase budgets fit.
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             bench.main(BASE + velocity(9000, 18000) + ["--dry-run", "--campaign", str(self.ledger)], Untouchable(),
                        Clock(), Operator())
-        self.assertIn("would refuse before sending: velocity duration: 9000 ms", out.getvalue())
+        self.assertIn("selected node's service timeout after the live ping", out.getvalue())
         self.assertIn("enable report window 2000 ms, cycles 300 ms apart, at most 6 more after word 15", out.getvalue())
         self.assertIn("VelocityEvidence gate ATTENDED_EXPERIMENT, startQualified 0, stopQualified 0", out.getvalue())
 
@@ -2029,7 +2053,7 @@ class BenchTest(unittest.TestCase):
         bad[bad.index("--deadline-ms") + 1] = "23000"
         args, fields = bench.arguments(BASE + bad + LEDGER + ["--output", "x"])
         with self.assertRaisesRegex(bench.Refused, "velocity duration"):
-            bench.check_bounds(args.command, fields)
+            bench.check_bounds(args.command, fields, 175000)
         dense_stop = list(VELOCITY)
         dense_stop[dense_stop.index("--interval-ms") + 1] = "4000"
         dense_stop[dense_stop.index("--deadline-ms") + 1] = "22000"
@@ -3088,7 +3112,7 @@ class BenchTest(unittest.TestCase):
                             (("--experiment", "--word", "0x0006"), "Tr1,40,1,1,6,3,200")):
             args, fields = bench.arguments(BASE + release(*extra) + LEDGER + ["--output", "x"])
             self.assertEqual(bench.encode(args.command, fields).decode("ascii"), signed(line))
-            self.assertEqual(bench.plan_bounds(args.command, fields), (9 + 2 + 9 + 1 + 7 * 4, 2800 + 3 * 200))
+            self.assertEqual(bench.plan_bounds(args.command, fields, 100000), (9 + 2 + 9 + 1 + 7 * 4, 1600 + 3 * 200))
             self.assertEqual(bench.motion_weight(args.command, fields), (1, 0))  # Motion class (fix round c).
             bench.check_bounds(args.command, fields)
         self.assertEqual(bench.TRIALS["motor-release"][0], "r")
@@ -3126,7 +3150,7 @@ class BenchTest(unittest.TestCase):
                                 Untouchable(), Clock(), Operator())
         self.assertEqual(status, 0)
         text = out.getvalue()
-        for part in ("require the operator to type: ATTENDED 40", "at most 49 terminals of 128 and 3400 ms",
+        for part in ("require the operator to type: ATTENDED 40", "at most 49 terminals of 128, 600 ms plus eight exchanges",
                      "the library's release table chooses the word", "experiment: word 0x0006",
                      "never a stop, never a standstill claim", "routes=19",
                      repr(signed("Tr1,40,1,1,6,3,200").encode("ascii"))):

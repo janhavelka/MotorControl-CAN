@@ -1,5 +1,11 @@
 # Finite Lichuan velocity
 
+The binding's `TimingPolicy::velocityAgeUs` limits the age of the oldest required observation. Zero, the
+default, disables this elapsed-time limit. Command acknowledgement, node generation and capture ordering
+still apply. A qualified motion report needs monitor status, statusword, mode, actual position and actual
+velocity. Each component keeps its own capture time. The velocity duration, scheduled stop and final
+settlement deadline remain finite. Their service reserves use twice the binding's SDO response timeout per exchange.
+
 A finite CL86-C velocity run needs a recent DRIVER upload of `2201:00` under its axis reservation.
 The profile compares the absolute effective motor rpm times the observed subdivision against
 `60 * COMMAND_PULSE_LIMIT_HZ` before writing. A changed setting, a new reservation or an expired

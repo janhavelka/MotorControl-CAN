@@ -2065,6 +2065,17 @@ class SoakRepairTail(unittest.TestCase):
         default = request[:-len(b",1000,1,250\n")] + b",0,1,250\n"
         self.assertEqual(self.mismatches(default.hex()), [])
 
+    def test_per_binding_timeout_record(self):
+        begin = ("SOAK_BEGIN n=0 t=50 trial=1 dur=4 interval=20 summary=3 monitors=0 identity=0 "
+                 "opDeadline=2000000 queue=0 resp=0 stack=9000 heap=90000 heapMin=89000 nodes=3 "
+                 "resp1Us=2000 resp2Us=50000 resp3Us=0 base=deadbeef")
+        for data, valid in ((begin, True), (begin.replace("resp=0", "resp=50000"), False),
+                            (begin.replace("resp2Us=50000 ", ""), False),
+                            (begin.replace("resp3Us=0", "resp3Us=100000"), False)):
+            checker = evidence.SoakChecker(1)
+            checker.feed(evidence.parse_line(1, data))
+            self.assertEqual(not checker.errors, valid)
+
 
 class LinkLines(unittest.TestCase):
     """Prompt 55's `L` lines (examples/s2_bench/LinkWatch.cpp) as test/link_watch_test.cpp prints them."""

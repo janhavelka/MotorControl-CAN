@@ -961,7 +961,7 @@ void testStopPolicy() {
     r->release();
     // In mode 1 with no latest controlword, only the policy's best-effort branch remains.
     r->driver.drives[0].mode = 1;
-    const E::RouteRecord& fallback = r->run("S1,3,1,1,2000,3000,200");
+    const E::RouteRecord& fallback = r->run("S1,3,1,2,2000,3000,200");
     CHECK(fallback.failure == E::RouteFailure::ACTION && std::strcmp(fallback.why, "best-effort") == 0);
     const uint8_t quick[8] = {0x2b, 0x40, 0x60, 0, 0x0b, 0, 0, 0};
     CHECK(download(r->driver.requests.back(), 1, quick) && r->downloadsFrom(0) == 1);
@@ -1823,7 +1823,6 @@ void ownWord(Rig& r, uint16_t word) {
     t.data[1] = uint8_t(word >> 8);
     t.direction = C::SdoDirection::DOWNLOAD;
     t.deadlineUs = now + 2000000;
-    t.queueTimeoutUs = E::ROUTE_QUEUE_US;
     t.responseTimeoutUs = E::ROUTE_RESPONSE_US;
     CHECK(s.admitPrepared(t, now) == O::BusAdmission::ACCEPTED);
     // The route cannot authorize a different writer even on its attached session.
@@ -1990,8 +1989,7 @@ void testMoveStopRefused() {
         r->firmware.service();
         const L::MoveContext& m = r->one.moveAction();
         if (!aged && m.observations >= 1 && m.phase == L::MovePhase::WAITING) {
-            // The last complete cycle ages past the stop's age cap (seven fields at the route budgets,
-            // 2.45 s) before the route's turn asks for it, and stays inside the move's own (3.15 s).
+            // The old stop cap would reject this cycle. Age is off at the binding.
             aged = true;
             r->console.now += 2800000;
             r->firmware.service();
@@ -1999,11 +1997,11 @@ void testMoveStopRefused() {
         r->route.service(r->firmware.owner().lastTimeUs());
     }
     const E::RouteRecord& x = *r->route.record();
-    CHECK(aged && x.failure == E::RouteFailure::REFUSED && std::strcmp(x.why, "stop") == 0);
-    CHECK(!x.stopRequested && x.stopPathRequested == uint8_t(E::StopPath::NONE) && x.moveRequested);
-    CHECK(r->one.moveAction().interruption == M::MoveInterruption::STOP && r->one.moveFenced());
+    CHECK(aged && x.failure == E::RouteFailure::NONE && x.stopRequested && x.moveRequested);
+    CHECK(x.stopPathRequested == uint8_t(E::StopPath::CONFIRMED));
+    CHECK(r->one.moveAction().interruption == M::MoveInterruption::STOP);
     r->turns(500);
-    CHECK(r->downloadsFrom(first) == 5 && wordsFrom(*r, first, 1, 0x010f) == 0 &&
+    CHECK(r->downloadsFrom(first) == 6 && wordsFrom(*r, first, 1, 0x010f) == 1 &&
           wordsFrom(*r, first, 1, 0x000b) == 0 && wordsFrom(*r, first, 1, 0x000f) == 0);
     r->dump();
 }
@@ -2193,6 +2191,9 @@ void testMovePreflightAtHandover() {
     r->driver.drives[0].statusBits = true;
     uint32_t trial = 0;
     enabled(*r, trial);
+    M::TimingPolicy timing;
+    timing.moveAgeUs = 9 * M::serviceBudgetUs(timing.responseTimeoutUs);
+    CHECK(r->firmware.owner().setTiming(r->services.channel(0)->binding, timing, r->console.now));
     const size_t first = r->driver.requests.size();
     CHECK(!r->start(move(1, trial)));
     for (unsigned i = 0; i < 20000 && r->route.active() && !r->route.record()->moveRequested; ++i)
@@ -2200,7 +2201,7 @@ void testMovePreflightAtHandover() {
     CHECK(r->route.record()->moveRequested && r->downloadsFrom(first) == 0);
     // The route's age cap for the move's admission read; the next turn admits 607A at the cap and the
     // turn after that hands it over just past it.
-    const uint64_t cap = 9 * (uint64_t(E::ROUTE_QUEUE_US) + E::ROUTE_RESPONSE_US);
+    const uint64_t cap = 9 * MotorControlCAN::serviceBudgetUs(E::ROUTE_RESPONSE_US);
     const uint64_t admission = r->one.moveAction().admission.earliestUs;
     CHECK(r->console.now < admission + cap - 1500);
     r->console.now = admission + cap - 1500;
@@ -3033,14 +3034,18 @@ void testIoDi3() {
 void testHoldBack() {
     scenario = "hold-back-cycle";
     std::unique_ptr<Rig> r(new Rig);
+    M::TimingPolicy timing;
+    timing.responseTimeoutUs = 75000;
+    const uint64_t exchangeUs = M::serviceBudgetUs(timing.responseTimeoutUs);
+    CHECK(r->firmware.owner().setTiming(r->services.channel(0)->binding, timing, r->console.now));
     releasedDrive(r->driver.drives[0]);
     uint32_t trial = 0;
     CHECK(!r->start(quick(1, trial, 3, 5000)));
     untilCycles(*r, 1);
     const uint64_t cutoff = r->route.record()->startedUs + uint64_t(E::ROUTE_CUTOFF_MS) * 1000;
     const size_t sent = r->driver.requests.size();
-    // The next cycle is due with 300 ms left: under one exchange's 350 ms, so it is not begun.
-    r->console.now = cutoff - 300000 - 1000;
+    // At the next owner turn only half of one exchange budget remains.
+    r->console.now = cutoff - exchangeUs / 2 - 1000;
     finishRoute(*r);
     const E::RouteRecord& late = *r->route.record();
     CHECK(late.failure == E::RouteFailure::DEADLINE && std::strcmp(late.why, "cutoff") == 0 && late.cycles == 1);
@@ -3049,24 +3054,25 @@ void testHoldBack() {
     CHECK(r->driver.requests.size() == sent);
     r->dump();
     r->release();
-    // With 400 ms left the cycle's seven reads still fit, and the route ends after its cycles.
+    // Each read fits the remaining time as the fake server replies promptly.
     scenario = "hold-back-fits";
     CHECK(!r->start(quick(1, trial, 2, 5000)));
     untilCycles(*r, 1);
-    r->console.now = r->route.record()->startedUs + uint64_t(E::ROUTE_CUTOFF_MS) * 1000 - 400000 - 1000;
+    r->console.now = r->route.record()->startedUs + uint64_t(E::ROUTE_CUTOFF_MS) * 1000 - exchangeUs - 50000 - 1000;
     finishRoute(*r);
     CHECK(r->route.record()->failure == E::RouteFailure::NONE && r->route.record()->cycles == 2);
     r->release();
-    // The 000B itself is sent with 300 ms left; the cycle after it is not begun.
+    // The stop word still leaves with half an exchange budget remaining. The cycle then holds back.
     scenario = "hold-back-stop-word";
     std::unique_ptr<Rig> q(new Rig);
+    CHECK(q->firmware.owner().setTiming(q->services.channel(0)->binding, timing, q->console.now));
     releasedDrive(q->driver.drives[0]);
     trial = 0;
     CHECK(!q->start(quick(1, trial, 2)));
     for (unsigned i = 0; i < 20000 && q->route.active() && q->route.record()->step < 3; ++i)
         q->turn();
     CHECK(q->route.active() && q->route.record()->checkPassed && q->downloadsFrom(0) == 0);
-    q->console.now = q->route.record()->startedUs + uint64_t(E::ROUTE_CUTOFF_MS) * 1000 - 300000;
+    q->console.now = q->route.record()->startedUs + uint64_t(E::ROUTE_CUTOFF_MS) * 1000 - exchangeUs / 2;
     finishRoute(*q);
     CHECK(q->route.record()->failure == E::RouteFailure::DEADLINE && q->route.record()->cycles == 0);
     CHECK(q->downloadsFrom(0) == 1 && wordsFrom(*q, 0, 1, 0x000b) == 1);
@@ -3611,7 +3617,7 @@ std::string runTravel(Rig& r, unsigned which, E::TravelQualification& q,
     q.subdivision = d.subdivision;
     q.qualifiedUs = r.console.now;
     q.expiresUs = r.console.now + 15000000;
-    q.queueUs = q.responseUs = 10000;
+    q.responseUs = 10000;
     if (invalidate)
         invalidate(q);
     CHECK(r.route.setTravelQualification(&q));
@@ -3956,12 +3962,16 @@ void testVelocityRefusals() {
          "an attended velocity experiment claims no qualification and stays slow"},
         {"identity", [](VelocitySpec& v) { v.mc = MODEL + 1; }, nullptr, E::RouteFailure::REFUSED, "velocity", 3, 7,
          nullptr},
-        // Below 27 services at the route budgets, the 2000 ms enable report window and two enable
-        // intervals: 11470 ms.
-        {"short", [](VelocitySpec& v) { v.duration = 11469; }, nullptr, E::RouteFailure::REFUSED, "velocity", 1, 4,
+        // One millisecond below 27 exchange budgets, the enable report window and two word intervals.
+        {"short", [](VelocitySpec& v) {
+            v.duration = uint32_t((27 * M::serviceBudgetUs(E::ROUTE_RESPONSE_US) + 2 * L::ENABLE_WORD_INTERVAL_US) /
+                                  1000 + E::ROUTE_VELOCITY_WINDOW_MS - 1);
+        }, nullptr, E::RouteFailure::REFUSED, "velocity", 1, 4,
          nullptr},
-        // The stop reserve after due must exceed eight services: 2800 ms.
-        {"reserve", [](VelocitySpec& v) { v.deadline = v.duration + 2800; }, nullptr, E::RouteFailure::REFUSED,
+        // The stop reserve after due must exceed eight services.
+        {"reserve", [](VelocitySpec& v) {
+            v.deadline = v.duration + uint32_t(8 * M::serviceBudgetUs(E::ROUTE_RESPONSE_US) / 1000);
+        }, nullptr, E::RouteFailure::REFUSED,
          "velocity", 1, 4, nullptr},
         {"unreleased", nullptr, [](Drive& f) { f.monitor = 0x0001; f.status = 0x8437; }, E::RouteFailure::PREREQUISITE,
          "unreleased", -1, 0, nullptr},
@@ -4217,7 +4227,8 @@ void testVelocityFallbackStop() {
           vh.pendingLast.cycle == vh.observations && (vh.pendingLast.statusword & 7) == 3);
     const uint64_t ack = vh.commandHistory[2].completedUs;
     // The last window cycle began at most the window after word 15's acknowledgement; the HALT followed it.
-    CHECK(vh.pendingFirst.earliestUs >= ack && vh.pendingLast.earliestUs - ack <= 2000000 + 350000 &&
+    CHECK(vh.pendingFirst.earliestUs >= ack &&
+          vh.pendingLast.earliestUs - ack <= 2000000 + M::serviceBudgetUs(E::ROUTE_RESPONSE_US) &&
           vh.stopRequestedUs >= vh.pendingLast.latestUs);
     char window[120];
     std::snprintf(window, sizeof window, "TRIAL_VELOCITY_WINDOW window=2000000 spacing=300000 cycles=6 pending=%lu ack=%llu",
@@ -4566,7 +4577,7 @@ void testCloseRefusals() {
     t.size = 4;
     t.readEffect = C::SdoReadEffect::ACCEPTED_UNQUALIFIED;
     t.deadlineUs = r->console.now + 1000000;
-    t.queueTimeoutUs = t.responseTimeoutUs = 250000;
+    t.responseTimeoutUs = 250000;
     CHECK(r->one.admitPrepared(t, r->console.now) == O::BusAdmission::ACCEPTED);
     CHECK(closeAll(*r, "busy") == 0 && r->one.isOpen());
     r->turns(10);
@@ -7382,7 +7393,7 @@ void writeTranscript(const char* path, bool all) {
             command[0] = 'n';
             const E::RouteRecord& record = nmt->run(command);
             CHECK(record.failure == (failed == 2 ? E::RouteFailure::PREREQUISITE
-                                     : failed == 1 ? E::RouteFailure::OBSERVATION : E::RouteFailure::NONE));
+                                     : failed == 1 ? E::RouteFailure::REFUSED : E::RouteFailure::NONE));
             CHECK(record.velocityNmt.failure == (failed == 2 ? E::NmtVelocityFailure::WINDOW
                                                : failed == 1 ? E::NmtVelocityFailure::PREOP_TX
                                                         : E::NmtVelocityFailure::NONE));
@@ -8400,6 +8411,8 @@ void testForcedTriggerTimeout() {
     E::RoutePlan parsed;
     std::string line = "P1,9,1,0,16,1,1000,1000,4,100,0,0,0,0,0,500";
     CHECK(E::parseRouteCommand(line.data(), line.size(), parsed) && parsed.triggerResponseUs == 500);
+    line = "P1,9,1,0,16,1,1000,1000,4,100,0,0,0,0,0,250000";
+    CHECK(E::parseRouteCommand(line.data(), line.size(), parsed) && parsed.triggerResponseUs == 250000);
     line = "P1,9,1,0,16,1,1000,1000,4,100,0,0,0,0,0";
     CHECK(E::parseRouteCommand(line.data(), line.size(), parsed) && parsed.triggerResponseUs == 0);
     for (const char* bad : {"P1,9,1,0,16,1,1000,1000,4,100,0,0,0,0,0,99", "P1,9,1,0,16,1,1000,1000,4,100,0,0,0,0,0,250001",
@@ -8414,8 +8427,10 @@ void testForcedTriggerTimeout() {
     std::unique_ptr<Rig> r(new Rig);
     uint32_t trial = 0;
     enabled(*r, trial);
+    r->driver.drives[0].silentIndex = 0x6040;
+    r->driver.drives[0].silentWord = 0x001f;
     const size_t first = r->driver.requests.size();
-    const E::RouteRecord& p = r->run(position(1, trial, 0, 16, 4, 100) + ",500");
+    const E::RouteRecord& p = r->run(position(1, trial, 0, 16, 4, 100) + ",5000");
     CHECK(p.failure == E::RouteFailure::SERVICE);
     r->turns(600);
     unsigned triggers = 0;
@@ -8423,7 +8438,7 @@ void testForcedTriggerTimeout() {
     for (size_t i = first; i < r->driver.requests.size(); ++i)
         triggers += download(r->driver.requests[i], 1, trigger);
     CHECK(triggers == 1);
-    CHECK(has(r->dump(), " trigResp=500 reuse=marker\n"));
+    CHECK(has(r->dump(), " trigResp=5000 reuse=marker\n"));
     r->release();
 }
 // Prompt 55's quick-stop reissue (bench item f): a second STOP route with QUICK_STOP is a new operation,
@@ -8566,7 +8581,7 @@ void testPacket8Plan() {
     CHECK(std::strcmp(r->start(rearm(2, trial, 3, 100, 1, 3)), "budget") == 0);
     CHECK(std::strcmp(r->start(move(1, trial, negative)), "budget") == 0);
 
-    // A move deadline at or under 13 services at the routes' 100 + 250 ms budgets (4550 ms) is refused by
+    // A move deadline at or under 13 services at the binding's configured timeout is refused by
     // the library before any write, but only after the firmware counted the line and its planned stop;
     // scripts/s2_bench.py therefore refuses such a line before it is sent or counted.
     scenario = "packet-8-short-move-deadline";
@@ -8577,7 +8592,7 @@ void testPacket8Plan() {
     MoveSpec early = halt;
     early.sp = early.base = 0;
     early.obs = 0;
-    early.deadline = 4550;
+    early.deadline = uint32_t(13 * M::serviceBudgetUs(M::TimingPolicy().responseTimeoutUs) / 1000);
     const size_t mark = s->driver.requests.size();
     const E::RouteRecord& x = s->run(move(1, trial, early));
     CHECK(x.failure == E::RouteFailure::REFUSED && std::strcmp(x.why, "move") == 0 && !x.moveRequested);
@@ -8638,8 +8653,10 @@ void testVelocityNmt() {
             CHECK(record.failure == E::RouteFailure::NONE);
         } else {
             CHECK(n.failure != E::NmtVelocityFailure::NONE && record.failure != E::RouteFailure::NONE);
-            CHECK(r->one.velocityAction().stopRequested || record.stopRequested);
+            if (variant != 3)
+                CHECK(r->one.velocityAction().stopRequested || record.stopRequested);
             if (variant == 3) {
+                CHECK(!record.stopRequested && record.statusPresent && std::strcmp(record.statusMessage, "NMT_BLOCKED") == 0);
                 CHECK(n.failure == E::NmtVelocityFailure::PREOP_TX && !n.after.present);
                 CHECK(r->one.velocityNeedsStop() && r->one.velocityAction().uncertain);
                 CHECK(record.completedUs < n.deadlineUs);

@@ -338,7 +338,7 @@ struct Rig {
         t.size = 4;
         t.readEffect = C::SdoReadEffect::ACCEPTED_UNQUALIFIED;
         t.deadlineUs = now + 1000000;
-        t.queueTimeoutUs = t.responseTimeoutUs = 250000;
+        t.responseTimeoutUs = 250000;
         O::RequestId id;
         CHECK(owner.admit(request, now, id) == O::BusAdmission::ACCEPTED);
         for (unsigned i = 0; i < 100 && !owner.result(id); ++i)
@@ -597,7 +597,7 @@ void readGrantRefused() {
     earlier.index = 0x1000;
     earlier.size = 4;
     earlier.deadlineUs = rig.now + 1000000;
-    earlier.queueTimeoutUs = earlier.responseTimeoutUs = 1000;
+    earlier.responseTimeoutUs = 1000;
     // A grant numbered above the record's own on this slot: the record's first grant is then refused.
     CHECK(rig.services.authorizeUploadExperiment(0, earlier, 1, 50, rig.now));
     rig.services.clearUploadExperiment(0);

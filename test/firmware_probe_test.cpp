@@ -50,7 +50,6 @@ E::FirmwareConfig config() {
 }
 L::ReadOptions options() {
     L::ReadOptions value;
-    value.queueTimeoutUs = 100;
     value.responseTimeoutUs = 100;
     return value;
 }
@@ -462,7 +461,7 @@ void saturationAndExplicitRecovery() {
     work.transfer.index = 0x1005;
     work.transfer.size = 4;
     work.transfer.readEffect = C::SdoReadEffect::REVIEWED_NON_CHANGING;
-    work.transfer.queueTimeoutUs = work.transfer.responseTimeoutUs = 100;
+    work.transfer.responseTimeoutUs = 100;
     work.transfer.deadlineUs = 1000;
     O::RequestId ids[O::CanBusOwner::REQUESTS];
     for (unsigned i = 0; i < O::CanBusOwner::REQUESTS; ++i) {
@@ -745,7 +744,7 @@ O::RequestId download(Rig& r, uint32_t operation, uint64_t now, O::SequenceId& s
     request.transfer.index = 0x2500;
     request.transfer.size = 2;
     request.transfer.direction = C::SdoDirection::DOWNLOAD;
-    request.transfer.queueTimeoutUs = request.transfer.responseTimeoutUs = 100;
+    request.transfer.responseTimeoutUs = 100;
     request.transfer.deadlineUs = now + 1000;
     O::RequestId id;
     CHECK(owner.admit(request, now, id) == O::BusAdmission::ACCEPTED);
@@ -1244,7 +1243,7 @@ E::SmokeConfig smokeConfig() {
     E::SmokeConfig value;
     value.nodes[0] = 1;
     value.nodes[1] = 2;
-    value.options.queueTimeoutUs = value.options.responseTimeoutUs = 100;
+    value.options.responseTimeoutUs = 100;
     value.options.identityWidths = L::IdentityWidths::MEASURED_U8;
     value.readWindowUs = 2000;
     value.identity = "synthetic-image";

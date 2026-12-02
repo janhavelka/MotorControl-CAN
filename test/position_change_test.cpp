@@ -323,7 +323,7 @@ C::SdoTransfer parameter(Rig& rig) {
     transfer.step = 1; transfer.index = 0x6081; transfer.size = 4;
     transfer.direction = C::SdoDirection::DOWNLOAD;
     transfer.data[0] = 20;
-    transfer.queueTimeoutUs = E::ROUTE_QUEUE_US; transfer.responseTimeoutUs = E::ROUTE_RESPONSE_US;
+    transfer.responseTimeoutUs = E::ROUTE_RESPONSE_US;
     uint32_t grant = 0, operation = 0;
     CHECK(rig.services.lastExperiment(0, grant, operation));
     CHECK(rig.services.authorizeDownloadExperiment(0, transfer, rig.services.node(0)->route.generation,
@@ -365,7 +365,8 @@ void testDirectBareTicketBoundaries() {
         CHECK(rig->one.admitPositionChangeParameter(wrong, 4, rig->console.now, 5000000) == O::BusAdmission::INVALID);
         wrong = transfer; wrong.direction = C::SdoDirection::UPLOAD;
         CHECK(rig->one.admitPositionChangeParameter(wrong, 4, rig->console.now, 5000000) == O::BusAdmission::INVALID);
-        CHECK(rig->one.admitPositionChangeParameter(transfer, 4, rig->console.now) == O::BusAdmission::INVALID);
+        // An enabled age cap rejects a subdivision sample too old for this handoff.
+        CHECK(rig->one.admitPositionChangeParameter(transfer, 4, rig->console.now, 1) == O::BusAdmission::INVALID);
         CHECK(rig->one.admitPositionChangeParameter(transfer, 0, rig->console.now, 5000000) == O::BusAdmission::INVALID);
         CHECK(rig->one.latestControl() && rig->one.latestControl()->transfer.operation == prior);
     }
@@ -378,10 +379,9 @@ void testDirectBareTicketBoundaries() {
         CHECK(rig->driver.active && indexOf(rig->driver.current) == 0x6081);
         E::StopPolicy policy;
         policy.deadlineUs = policy.bestEffortDeadlineUs = rig->console.now + 1500000;
-        policy.options.service.queueTimeoutUs = E::ROUTE_QUEUE_US;
         policy.options.service.responseTimeoutUs = E::ROUTE_RESPONSE_US;
         policy.options.observationIntervalUs = 100000;
-        policy.options.maximumAgeUs = 7 * (uint64_t(E::ROUTE_QUEUE_US) + E::ROUTE_RESPONSE_US);
+        policy.options.maximumAgeUs = 7 * MotorControlCAN::serviceBudgetUs(E::ROUTE_RESPONSE_US);
         L::ReadContext absent;
         CHECK(rig->one.requestStop(L::StopKind::QUICK_STOP, absent, policy, rig->console.now) != E::StopPath::NONE);
         rig->turns(500);

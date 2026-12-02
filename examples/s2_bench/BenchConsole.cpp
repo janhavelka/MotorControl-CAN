@@ -190,7 +190,6 @@ bool BenchConsole::policy() noexcept {
     // it. Budgets: the bench routes' own queue and response budgets, host policy. The device refuses
     // a change while any read is retained, so a bench record can postpone this until it is released.
     L::ReadOptions options;
-    options.queueTimeoutUs = ROUTE_QUEUE_US;
     options.responseTimeoutUs = ROUTE_RESPONSE_US;
     options.identityWidths = L::IdentityWidths::MEASURED_U8;
     policySet_ = device_.setReadOptions(options);
@@ -289,7 +288,7 @@ unsigned BenchConsole::selectedNode() const noexcept {
                 return i + 1;
     return attached_;
 }
-BENCH_CONSOLE_NOINLINE const char* BenchConsole::motionRefusal(const ConsoleLine& line) noexcept {
+BENCH_CONSOLE_NOINLINE const char* BenchConsole::motionRefusal(const ConsoleLine& line, uint64_t now, char (&reason)[80]) noexcept {
     const RouteKind kind = admissionKind(line);
     unsigned node = attached_;
     if (const ProbeMotion* changed = console_.motionForChange(line)) {
@@ -308,6 +307,19 @@ BENCH_CONSOLE_NOINLINE const char* BenchConsole::motionRefusal(const ConsoleLine
     if ((kind == RouteKind::MOVE && !armingCurrent(node, RouteKind::ARM_MOVE)) ||
         (kind == RouteKind::VELOCITY && !armingCurrent(node, RouteKind::ARM_VELOCITY)))
         return "arming_reads_replaced_arm_again";
+    if ((kind == RouteKind::MOVE || kind == RouteKind::VELOCITY) && !console_.motionForChange(line)) {
+        const BenchAxis& axis = *axes_[node - 1];
+        M::TimingPolicy settings;
+        if (!firmware_.owner().timing(axis.target.channel.binding, settings))
+            return "invalid_binding";
+        const uint64_t first = axis.armedState.values[0].provenance.earliestUs;
+        if (now < first)
+            return "arming_acquisition_after_command";
+        if (M::ageGuardExceeded(first, now, settings.armingAgeUs)) {
+            std::snprintf(reason, sizeof reason, "arming_age_us=%llu", static_cast<unsigned long long>(settings.armingAgeUs));
+            return reason;
+        }
+    }
     return nullptr;
 }
 // The stop's state is the application's latest complete state read (AxisSession::requestStop): the
@@ -325,12 +337,14 @@ BENCH_CONSOLE_NOINLINE void BenchConsole::nameStop(unsigned node, uint64_t now) 
     const L::ReadContext* state = &motion.session().moveObservation();
     if (state->state != M::ReadState::SUCCEEDED && axis.armedTrial && motion.current())
         state = &axis.armedState;
+    M::TimingPolicy settings;
+    if (!firmware_.owner().timing(axis.target.channel.binding, settings))
+        return;
     StopPolicy policy;
-    policy.options.service.queueTimeoutUs = ROUTE_QUEUE_US;
-    policy.options.service.responseTimeoutUs = ROUTE_RESPONSE_US;
+    policy.options.service.responseTimeoutUs = settings.responseTimeoutUs;
     policy.options.observationIntervalUs = uint64_t(budget.intervalMs) * 1000;
     // Seven fields at the queue and response budgets, as BenchRoute::startStop allows.
-    policy.options.maximumAgeUs = 7 * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US);
+    policy.options.maximumAgeUs = settings.stopAgeUs;
     policy.deadlineUs = now + uint64_t(budget.deadlineMs) * 1000;
     policy.bestEffortDeadlineUs = budget.bestEffortMs ? now + uint64_t(budget.bestEffortMs) * 1000 : 0;
     motion.setStopPrerequisites(*state, policy);
@@ -380,8 +394,9 @@ ConsoleInput BenchConsole::take(uint8_t byte, uint64_t now, const BenchActivity&
         if (!reason && is(parsed.token(1), "identity") &&
             (is(parsed.token(0), "read") || is(parsed.token(0), "discover")) && !policy())
             reason = "read_width_policy_pending_release_bench_record";
+        char ageReason[80] = {};
         if (!reason)
-            reason = motionRefusal(parsed);
+            reason = motionRefusal(parsed, now, ageReason);
         if (reason) {
             refuse(parsed, reason);
             return ConsoleInput::REFUSED;
@@ -471,6 +486,9 @@ const char* BenchConsole::arm(BenchAxis& x, uint64_t now) noexcept {
     const AxisSession& session = x.motion.session();
     if (!channel || !node || !session.isOpen() || !M::sameBinding(channel->binding, session.binding()))
         return "route";
+    M::TimingPolicy settings;
+    if (!firmware_.owner().timing(channel->binding, settings))
+        return "invalid_binding";
     x.target.channel = *channel;
     x.target.nodeGeneration = node->route.generation;
     // A scale or origin set through ProbeMotion stays with its own binding epoch; a session at another
@@ -485,7 +503,7 @@ const char* BenchConsole::arm(BenchAxis& x, uint64_t now) noexcept {
     L::SoftLimitObservation soft;
     if (route_ && route_->copyLimits(p.node, assignment, soft))
         x.motion.setLimitObservations(assignment, soft, now,
-                                      9 * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US));
+                                      settings.moveAgeUs);
     x.reference = M::AxisReference();
     M::Status status;
     if (p.kind == RouteKind::ARM_MOVE) {
@@ -508,10 +526,9 @@ const char* BenchConsole::arm(BenchAxis& x, uint64_t now) noexcept {
                                 : p.relativeBase == 1 ? L::RelativeBase::ACTUAL
                                                       : L::RelativeBase::COMMANDED;
         L::MoveOptions options;
-        options.service.queueTimeoutUs = ROUTE_QUEUE_US;
-        options.service.responseTimeoutUs = ROUTE_RESPONSE_US;
+        options.service.responseTimeoutUs = settings.responseTimeoutUs;
         options.observationIntervalUs = uint64_t(p.intervalMs) * 1000;
-        options.maximumAgeUs = 9 * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US);
+        options.maximumAgeUs = settings.moveAgeUs;
         if (relative) {
             // As MOVE's relative witness: idle and stationary rest on the route's check of two fresh full
             // reads, observed at the second's earliest FEEDBACK bound and expiring with the move's age cap.
@@ -551,7 +568,7 @@ const char* BenchConsole::arm(BenchAxis& x, uint64_t now) noexcept {
         w.source = M::ScaleSource::READBACK;
         w.observedUs = arming_.feedbackUs;
         w.nowUs = now;
-        w.maximumAgeUs = 9 * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US);
+        w.maximumAgeUs = settings.moveAgeUs;
         x.armedState = *arming_.state;
     } else {
         L::VelocityEvidence evidence;
@@ -578,14 +595,13 @@ const char* BenchConsole::arm(BenchAxis& x, uint64_t now) noexcept {
         profile.rampUpTimeMs = p.rampUpMs;
         profile.rampDownTimeMs = p.rampDownMs;
         L::VelocityOptions options;
-        options.service.queueTimeoutUs = ROUTE_QUEUE_US;
-        options.service.responseTimeoutUs = ROUTE_RESPONSE_US;
+        options.service.responseTimeoutUs = settings.responseTimeoutUs;
         options.pollIntervalUs = uint64_t(p.intervalMs) * 1000;
         // The console's duration is its own; this bound covers the longest the experiment admits.
         options.maxPolls = uint32_t((L::VELOCITY_EXPERIMENT_MAXIMUM_DURATION_US + options.pollIntervalUs - 1) /
                                     options.pollIntervalUs);
-        options.maximumAgeUs = 9 * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US);
-        options.requiredStopBudgetUs = 8 * (uint64_t(ROUTE_QUEUE_US) + ROUTE_RESPONSE_US);
+        options.maximumAgeUs = settings.velocityAgeUs;
+        options.requiredStopBudgetUs = 8 * M::serviceBudgetUs(settings.responseTimeoutUs);
         options.commandIntervalUs = L::ENABLE_WORD_INTERVAL_US;
         options.stopKind = evidence.stopKind;
         options.enableWindowUs = uint64_t(ROUTE_VELOCITY_WINDOW_MS) * 1000;

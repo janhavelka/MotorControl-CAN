@@ -1,5 +1,8 @@
 # Prompt execution progress
 
+[Prompt 73](../reports/prompt_73.md) changes service timing and motion evidence. Its report records the
+integration checks and fixture qualification separately.
+
 Prompt54 is Partial: [its report](../reports/prompt_54.md) distinguishes bounded
 diagnostic implementation and specimen measurements from remaining multi-axis,
 shared-RPDO, physical timing and wired-stop qualification. Node1's uncertain

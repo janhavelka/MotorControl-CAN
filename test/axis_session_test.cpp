@@ -6,6 +6,7 @@
 // heartbeat and EMCY traffic delivered on every turn.
 #include "AxisSession.h"
 #include "ProbeApp.h"
+#include <MotorControlCAN/profiles/lichuan_c/Pdo.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -56,18 +57,17 @@ L::ReadTarget target(unsigned node = 1) {
     value.nodeGeneration = 11;
     return value;
 }
-L::ReadOptions reads(uint32_t queue = 100, uint32_t response = 100) {
+L::ReadOptions reads(uint32_t response = 100) {
     L::ReadOptions value;
-    value.queueTimeoutUs = queue;
     value.responseTimeoutUs = response;
     return value;
 }
 E::StopPolicy stopPolicy(uint64_t now, uint64_t lead = 5000, uint64_t bestEffortLead = 6000,
-                         uint32_t queue = 100, uint32_t response = 100, uint64_t interval = 10) {
+                         uint32_t response = 100, uint64_t interval = 10) {
     E::StopPolicy value;
-    value.options.service = reads(queue, response);
+    value.options.service = reads(response);
     value.options.observationIntervalUs = interval;
-    value.options.maximumAgeUs = uint64_t(queue + uint64_t(response)) * 5;
+    value.options.maximumAgeUs = M::serviceBudgetUs(response) * 5;
     value.deadlineUs = now + lead;
     value.bestEffortDeadlineUs = bestEffortLead ? now + bestEffortLead : 0;
     return value;
@@ -287,7 +287,6 @@ C::SdoTransfer service(const Rig& r, unsigned node, uint32_t operation, uint32_t
         t.data[1] = uint8_t(value >> 8);
     }
     t.deadlineUs = r.opDeadline;
-    t.queueTimeoutUs = options.queueTimeoutUs;
     t.responseTimeoutUs = options.responseTimeoutUs;
     return t;
 }
@@ -447,7 +446,7 @@ void lostTriggerThenBestEffort() {
                 CHECK(trigger.outcome == C::SdoOutcome::TIMEOUT && trigger.effectUncertain);
             }
             r.wire.autoReport = !lateFirst;
-            CHECK(r.a.requestStop(L::StopKind::HALT, state, stopPolicy(r.now), r.now) ==
+            CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, stopPolicy(r.now), r.now) ==
                   E::StopPath::BEST_EFFORT);
             r.step();
             // Prompt 55: the trigger's response timeout sent its one cleanup abort 0x05040000 before the
@@ -505,7 +504,6 @@ void lostTriggerThenBestEffort() {
 // 3. A poll reply is lost while the stop waits.
 void lostPollWhileStopWaits() {
     for (unsigned kind = 0; kind < 2; ++kind)
-        for (unsigned longQueue = 0; longQueue < 2; ++longQueue)
             for (unsigned allowed = 0; allowed < 2; ++allowed) {
                 const L::StopKind selected = kind ? L::StopKind::QUICK_STOP : L::StopKind::HALT;
                 Rig r;
@@ -519,7 +517,7 @@ void lostPollWhileStopWaits() {
                 r.step();
                 const unsigned from = r.wire.sentCount;
                 const E::StopPolicy policy =
-                    stopPolicy(r.now, 5000, allowed ? 6000 : 0, longQueue ? 500 : 100, 100);
+                    stopPolicy(r.now, 5000, allowed ? 6000 : 0, 100);
                 CHECK(r.a.requestStop(selected, state, policy, r.now) == E::StopPath::CONFIRMED);
                 r.turn(r.now + 99);
                 CHECK(r.wire.sentCount == from && r.a.stopAction(selected).state == M::ActionState::ACTIVE);
@@ -530,7 +528,7 @@ void lostPollWhileStopWaits() {
                       first.execution == M::ActionExecution::NOT_TRANSMITTED && !first.effectsPossible);
                 const C::SdoCompletion poll = settled(r.a);
                 CHECK(poll.outcome == C::SdoOutcome::TIMEOUT && poll.transfer.operation == pollOperation);
-                if (!allowed) {
+                if (!allowed || selected == L::StopKind::HALT) {
                     CHECK(r.a.stopPath() == E::StopPath::FINISHED);
                     // The poll's cleanup abort, then the owner's marker, which this silent drive lets
                     // time out too: the route stays unresolved and no stop word was sent.
@@ -563,17 +561,17 @@ void queuedStopAtExactQueueCutoff() {
         history(r, r.a, state);
         const uint32_t pollOperation = begin(r, r.a);
         r.drive[0].answer = false;
-        CHECK(r.a.admitPrepared(service(r, 1, pollOperation, 1, 0x2100, false, 0, reads(50, 1000)), r.now) ==
+        CHECK(r.a.admitPrepared(service(r, 1, pollOperation, 1, 0x2100, false, 0, reads(1000)), r.now) ==
               O::BusAdmission::ACCEPTED);
         r.step();
         const unsigned pollFrame = r.wire.sentCount - 1;
         const uint64_t start = r.now;
-        const E::StopPolicy policy = stopPolicy(start, 5000, allowed ? 6000 : 0, 50, 1000);
-        CHECK(r.a.requestStop(L::StopKind::HALT, state, policy, start) == E::StopPath::CONFIRMED);
+        const E::StopPolicy policy = stopPolicy(start, 5000, allowed ? 6000 : 0, 50);
+        CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, policy, start) == E::StopPath::CONFIRMED);
         r.turn(start + 49);
-        CHECK(r.a.stopAction(L::StopKind::HALT).state == M::ActionState::ACTIVE);
+        CHECK(r.a.stopAction(L::StopKind::QUICK_STOP).state == M::ActionState::ACTIVE);
         r.turn(start + 50);
-        const L::ActionContext& stop = r.a.stopAction(L::StopKind::HALT);
+        const L::ActionContext& stop = r.a.stopAction(L::StopKind::QUICK_STOP);
         CHECK(stop.state == M::ActionState::FAILED && stop.outcome == M::ActionOutcome::SERVICE_TIMEOUT &&
               stop.execution == M::ActionExecution::NOT_TRANSMITTED && !stop.uncertain);
         if (allowed) {
@@ -600,11 +598,11 @@ void sequencedOverallDeadlineEquality() {
         history(r, r.a, state);
         const uint32_t pollOperation = begin(r, r.a);
         r.drive[0].answer = false;
-        CHECK(r.a.admitPrepared(service(r, 1, pollOperation, 1, 0x2100, false, 0, reads(50, 1000)), r.now) ==
+        CHECK(r.a.admitPrepared(service(r, 1, pollOperation, 1, 0x2100, false, 0, reads(1000)), r.now) ==
               O::BusAdmission::ACCEPTED);
         r.step();
         const unsigned sent = r.wire.sentCount;
-        const E::StopPolicy policy = stopPolicy(r.now, 30, 0, 50, 1000);
+        const E::StopPolicy policy = stopPolicy(r.now, 30, 0, 1000);
         CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, policy, r.now) == E::StopPath::CONFIRMED);
         r.turn(policy.deadlineUs - 1);
         CHECK(r.a.stopAction(L::StopKind::QUICK_STOP).state == M::ActionState::ACTIVE);
@@ -623,7 +621,7 @@ void sequencedOverallDeadlineEquality() {
             history(r, r.a, state);
             r.drive[0].answer = false;
             r.wire.autoReport = reported != 0;
-            const E::StopPolicy policy = stopPolicy(r.now, 30, bestEffort ? 60 : 0, 50, 1000);
+            const E::StopPolicy policy = stopPolicy(r.now, 30, bestEffort ? 60 : 0, 1000);
             CHECK(r.a.requestStop(L::StopKind::HALT, state, policy, r.now) == E::StopPath::CONFIRMED);
             const unsigned from = r.wire.sentCount;
             r.step();
@@ -669,13 +667,13 @@ void bestEffortDeadlineEquality() {
         openAxis(r, r.a);
         const uint32_t pollOperation = begin(r, r.a);
         r.drive[0].answer = false;
-        CHECK(r.a.admitPrepared(service(r, 1, pollOperation, 1, 0x2100, false, 0, reads(50, 1000)), r.now) ==
+        CHECK(r.a.admitPrepared(service(r, 1, pollOperation, 1, 0x2100, false, 0, reads(1000)), r.now) ==
               O::BusAdmission::ACCEPTED);
         r.step();
         const unsigned sent = r.wire.sentCount;
         L::ReadContext state;
-        const E::StopPolicy policy = stopPolicy(r.now, 20, 30, 50, 1000);
-        CHECK(r.a.requestStop(L::StopKind::HALT, state, policy, r.now) == E::StopPath::BEST_EFFORT);
+        const E::StopPolicy policy = stopPolicy(r.now, 20, 30, 1000);
+        CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, policy, r.now) == E::StopPath::BEST_EFFORT);
         r.turn(policy.bestEffortDeadlineUs - 1);
         CHECK(r.a.stopPath() == E::StopPath::BEST_EFFORT);
         r.turn(policy.bestEffortDeadlineUs);
@@ -690,8 +688,8 @@ void bestEffortDeadlineEquality() {
         r.wire.autoReport = r.wire.retirement = false;
         r.drive[0].answer = false;
         L::ReadContext state;
-        const E::StopPolicy policy = stopPolicy(r.now, 20, 30, 50, 1000);
-        CHECK(r.a.requestStop(L::StopKind::HALT, state, policy, r.now) == E::StopPath::BEST_EFFORT);
+        const E::StopPolicy policy = stopPolicy(r.now, 20, 30, 1000);
+        CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, policy, r.now) == E::StopPath::BEST_EFFORT);
         const unsigned from = r.wire.sentCount;
         r.step();
         CHECK(r.wire.sentCount == from + 1 && isWord(r, from, WORD_QUICK));
@@ -739,7 +737,7 @@ void bestEffortDeadlineEquality() {
         L::ReadContext state;
         history(r, r.a, state);
         const E::StopPolicy policy = stopPolicy(r.now, 300, 400);
-        CHECK(r.a.requestStop(L::StopKind::HALT, state, policy, r.now) == E::StopPath::CONFIRMED);
+        CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, policy, r.now) == E::StopPath::CONFIRMED);
         const unsigned sent = r.wire.sentCount;
         CHECK(r.owner.reportController(C::ControllerState::BUS_OFF, r.now));
         r.step();
@@ -780,6 +778,14 @@ void busOffThenRecoveryThenOnce000B() {
             CHECK(r.a.requestStop(selected, state, policy, r.now) == E::StopPath::CONFIRMED);
             CHECK(r.owner.reportController(C::ControllerState::BUS_OFF, r.now));
             r.step();
+            if (selected == L::StopKind::HALT) {
+                CHECK(r.a.stopPath() == E::StopPath::FINISHED && r.wire.sentCount == from);
+                O::RecoveryId recovery;
+                recoverOnce(r, recovery);
+                r.steps(3);
+                CHECK(writes6040(r, from) == 0);
+                continue;
+            }
             CHECK(r.a.stopPath() == E::StopPath::HELD && r.wire.sentCount == from);
             const L::ActionContext& first = r.a.stopAction(selected);
             CHECK(first.state == M::ActionState::FAILED &&
@@ -809,7 +815,7 @@ void recoveryInterruptingQueuedStop() {
     history(r, r.a, state);
     const unsigned from = r.wire.sentCount;
     const E::StopPolicy policy = stopPolicy(r.now);
-    CHECK(r.a.requestStop(L::StopKind::HALT, state, policy, r.now) == E::StopPath::CONFIRMED);
+    CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, policy, r.now) == E::StopPath::CONFIRMED);
     O::RecoveryId first;
     r.wire.progress = O::RecoveryProgress::PENDING;
     CHECK(r.owner.recover(r.now, r.now + 200, first));
@@ -832,7 +838,7 @@ void failedOrSecondRecoveryEndsNotTransmitted() {
         history(r, r.a, state);
         const unsigned from = r.wire.sentCount;
         const E::StopPolicy policy = stopPolicy(r.now, 300, 400);
-        CHECK(r.a.requestStop(L::StopKind::HALT, state, policy, r.now) == E::StopPath::CONFIRMED);
+        CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, policy, r.now) == E::StopPath::CONFIRMED);
         CHECK(r.owner.reportController(C::ControllerState::BUS_OFF, r.now));
         r.step();
         r.wire.progress = O::RecoveryProgress::FAILED;
@@ -851,7 +857,7 @@ void failedOrSecondRecoveryEndsNotTransmitted() {
         L::ReadContext state;
         history(r, r.a, state);
         const unsigned from = r.wire.sentCount;
-        CHECK(r.a.requestStop(L::StopKind::HALT, state, stopPolicy(r.now), r.now) == E::StopPath::CONFIRMED);
+        CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, stopPolicy(r.now), r.now) == E::StopPath::CONFIRMED);
         CHECK(r.owner.reportController(C::ControllerState::BUS_OFF, r.now));
         r.step();
         r.wire.progress = failedFirst ? O::RecoveryProgress::FAILED : O::RecoveryProgress::PENDING;
@@ -878,7 +884,7 @@ void failedOrSecondRecoveryEndsNotTransmitted() {
         L::ReadContext state;
         history(r, r.a, state);
         const unsigned from = r.wire.sentCount;
-        CHECK(r.a.requestStop(L::StopKind::HALT, state, stopPolicy(r.now), r.now) == E::StopPath::CONFIRMED);
+        CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, stopPolicy(r.now), r.now) == E::StopPath::CONFIRMED);
         r.wire.progress = O::RecoveryProgress::FAILED;
         O::RecoveryId id;
         recoverOnce(r, id);
@@ -929,7 +935,7 @@ void possibleWriteIsNeverResent() {
         r.drive[0].answer = false;
         L::ReadContext state;
         const unsigned from = r.wire.sentCount;
-        CHECK(r.a.requestStop(L::StopKind::HALT, state, stopPolicy(r.now), r.now) == E::StopPath::BEST_EFFORT);
+        CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, stopPolicy(r.now), r.now) == E::StopPath::BEST_EFFORT);
         r.step();
         CHECK(r.wire.sentCount == from + 1 && isWord(r, from, WORD_QUICK));
         CHECK(r.owner.reportController(C::ControllerState::BUS_OFF, r.now));
@@ -988,7 +994,7 @@ void bootEndsStopWithNoTransmission() {
         L::ReadContext state;
         history(r, r.a, state);
         const unsigned from = r.wire.sentCount;
-        CHECK(r.a.requestStop(L::StopKind::HALT, state, stopPolicy(r.now), r.now) == E::StopPath::CONFIRMED);
+        CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, stopPolicy(r.now), r.now) == E::StopPath::CONFIRMED);
         CHECK(r.owner.reportController(C::ControllerState::BUS_OFF, r.now));
         r.step();
         CHECK(r.a.stopPath() == E::StopPath::HELD);
@@ -1186,7 +1192,7 @@ void writeSettlingAfterStopDoesNotRestore() {
               O::BusAdmission::ACCEPTED);
         r.step();
         const unsigned writeFrame = r.wire.sentCount - 1;
-        CHECK(r.a.requestStop(L::StopKind::HALT, state, stopPolicy(r.now), r.now) == E::StopPath::BEST_EFFORT);
+        CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, stopPolicy(r.now), r.now) == E::StopPath::BEST_EFFORT);
         CHECK(!r.a.latestControl());
         r.answer(writeFrame);
         r.step(); // The write is acknowledged, the stop is admitted behind it.
@@ -1204,11 +1210,11 @@ void writeSettlingAfterStopDoesNotRestore() {
     history(r, r.a, state);
     const uint32_t operation = begin(r, r.a);
     r.drive[0].answer = false;
-    CHECK(r.a.admitPrepared(service(r, 1, operation, 1, 0x6040, true, WORD_ENABLE, reads(50, 1000)), r.now) ==
+    CHECK(r.a.admitPrepared(service(r, 1, operation, 1, 0x6040, true, WORD_ENABLE, reads(1000)), r.now) ==
           O::BusAdmission::ACCEPTED);
     r.step();
     const unsigned writeFrame = r.wire.sentCount - 1;
-    CHECK(r.a.requestStop(L::StopKind::HALT, state, stopPolicy(r.now, 20, 30, 50, 1000), r.now) == E::StopPath::BEST_EFFORT);
+    CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, stopPolicy(r.now, 20, 30, 1000), r.now) == E::StopPath::BEST_EFFORT);
     r.turn(r.now + 30);
     CHECK(r.a.stopPath() == E::StopPath::FINISHED);
     checkEnded(r.a.bestEffort(), M::ActionOutcome::DEADLINE, M::ActionExecution::NOT_TRANSMITTED);
@@ -1227,32 +1233,14 @@ void idleAtEnableStillStops() {
         const E::StopPolicy policy = stopPolicy(r.now);
         const uint64_t acknowledged = r.a.latestControl()->completedUs;
         r.turn(acknowledged + 3 * policy.options.maximumAgeUs);
-        // The state read has expired. It takes the 000B branch, or is refused without it.
-        const Saved<E::AxisSession> before(r.a);
-        CHECK(r.a.requestStop(selected, state, stopPolicy(r.now, 5000, 0), r.now) == E::StopPath::NONE);
-        before.unchanged(r.a);
-        readState(r, r.a, state);
-        CHECK(r.now - acknowledged > policy.options.maximumAgeUs);
+        // A stale admission read is refreshed exactly once in the reserved slot.
         const unsigned from = r.wire.sentCount;
-        CHECK(r.a.requestStop(selected, state, stopPolicy(r.now), r.now) == E::StopPath::CONFIRMED);
-        r.step();
-        CHECK(isWord(r, from, stopWord(selected)) && r.wire.sentCount == from + 1);
+        r.drive[0].monitor = 0;
+        CHECK(r.a.requestStop(selected, state, stopPolicy(r.now, 5000, 0), r.now) == E::StopPath::ACQUIRING);
+        finish(r, r.a);
+        CHECK(isWord(r, from + 5, stopWord(selected)) && writes6040(r, from) == 1);
         CHECK(r.a.stopAction(selected).predecessorDocumented);
     }
-    Rig r;
-    openAxis(r, r.a);
-    L::ReadContext state;
-    history(r, r.a, state);
-    const E::StopPolicy policy = stopPolicy(r.now);
-    r.turn(r.now + 2 * policy.options.maximumAgeUs);
-    const unsigned from = r.wire.sentCount;
-    const E::StopPolicy second = stopPolicy(r.now);
-    CHECK(r.a.latestControl());
-    CHECK(r.a.requestStop(L::StopKind::HALT, state, second, r.now) == E::StopPath::BEST_EFFORT);
-    CHECK(!r.a.latestControl()); // Its admission withdraws the word.
-    CHECK(r.owner.sequence(r.a.sequence())->deadlineUs == second.bestEffortDeadlineUs);
-    r.step();
-    CHECK(isWord(r, from, WORD_QUICK));
 }
 
 // 7. Two nodes under ordinary pressure.
@@ -1420,7 +1408,7 @@ void escalationFromObservation() {
         L::ReadContext state;
         history(r, r.a, state);
         const unsigned from = r.wire.sentCount;
-        CHECK(r.a.requestStop(L::StopKind::HALT, state, stopPolicy(r.now, 3000, 3100, 100, 100, 200), r.now) ==
+        CHECK(r.a.requestStop(L::StopKind::HALT, state, stopPolicy(r.now, 3000, 3100, 100, 200), r.now) ==
               E::StopPath::CONFIRMED);
         r.steps(14);
         const L::ActionContext& halt = r.a.stopAction(L::StopKind::HALT);
@@ -1476,7 +1464,7 @@ void escalationFromObservation() {
         L::ReadContext state;
         history(r, r.a, state);
         const unsigned from = r.wire.sentCount;
-        const E::StopPolicy first = stopPolicy(r.now, 3000, 3100, 100, 100, 2000);
+        const E::StopPolicy first = stopPolicy(r.now, 3000, 3100, 100, 2000);
         CHECK(r.a.requestStop(L::StopKind::HALT, state, first, r.now) == E::StopPath::CONFIRMED);
         const L::ActionContext& halt = r.a.stopAction(L::StopKind::HALT);
         unsigned field = 0;
@@ -1523,7 +1511,7 @@ void prepareEscalationUnits() {
     openAxis(r, r.a);
     L::ReadContext state;
     history(r, r.a, state);
-    const E::StopPolicy policy = stopPolicy(r.now, 3000, 3100, 100, 100, 2000);
+    const E::StopPolicy policy = stopPolicy(r.now, 3000, 3100, 100, 2000);
     CHECK(r.a.requestStop(L::StopKind::HALT, state, policy, r.now) == E::StopPath::CONFIRMED);
     const L::ActionContext& halt = r.a.stopAction(L::StopKind::HALT);
     r.steps(14);
@@ -1697,12 +1685,12 @@ void refusedEscalationsChangeNothing() {
             L::ReadContext state;
             if (held) {
                 history(r, r.a, state);
-                CHECK(r.a.requestStop(L::StopKind::HALT, state, stopPolicy(r.now), r.now) == E::StopPath::CONFIRMED);
+                CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, stopPolicy(r.now), r.now) == E::StopPath::CONFIRMED);
                 CHECK(r.owner.reportController(C::ControllerState::BUS_OFF, r.now));
                 r.step();
                 CHECK(r.a.stopPath() == E::StopPath::HELD);
             } else {
-                CHECK(r.a.requestStop(L::StopKind::HALT, state, stopPolicy(r.now), r.now) == E::StopPath::BEST_EFFORT);
+                CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, stopPolicy(r.now), r.now) == E::StopPath::BEST_EFFORT);
             }
             const Saved<E::AxisSession> session(r.a);
             const Saved<O::OwnerResources> resources(r.owner.resources());
@@ -1741,7 +1729,7 @@ void supersededHaltCannotSucceed() {
     openAxis(r, r.a);
     L::ReadContext state;
     history(r, r.a, state);
-    CHECK(r.a.requestStop(L::StopKind::HALT, state, stopPolicy(r.now, 3000, 3100, 100, 100, 200), r.now) ==
+    CHECK(r.a.requestStop(L::StopKind::HALT, state, stopPolicy(r.now, 3000, 3100, 100, 200), r.now) ==
           E::StopPath::CONFIRMED);
     r.steps(14);
     const L::ActionContext& halt = r.a.stopAction(L::StopKind::HALT);
@@ -1791,6 +1779,10 @@ void stoppedAndReleasedRefuse() {
             const unsigned before = r.wire.sentCount;
             const E::StopPath path = r.a.requestStop(kind ? L::StopKind::QUICK_STOP : L::StopKind::HALT,
                                                      running, stopPolicy(r.now), r.now);
+            if (!kind) {
+                CHECK(path == E::StopPath::NONE && writes6040(r, before) == 0);
+                continue;
+            }
             CHECK(path == E::StopPath::HELD || path == E::StopPath::BEST_EFFORT);
             finish(r, r.a);
             CHECK(writes6040(r, before) == 1 && isWord(r, r.wire.sentCount - 1, WORD_QUICK));
@@ -1849,7 +1841,7 @@ void stoppedAndReleasedRefuse() {
                 if (allowed) {
                     r.turn(r.now + 2000);
                     CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, stopPolicy(r.now), r.now) ==
-                          E::StopPath::BEST_EFFORT);
+                          (withHistory ? E::StopPath::ACQUIRING : E::StopPath::BEST_EFFORT));
                 }
             }
 }
@@ -2067,7 +2059,7 @@ void noReservationStillSendsBestEffort() {
         CHECK(session->admitPrepared(refused, r.now) == O::BusAdmission::INVALID);
         const unsigned from = r.wire.sentCount;
         L::ReadContext none;
-        CHECK(session->requestStop(L::StopKind::HALT, none, stopPolicy(r.now), r.now) == E::StopPath::BEST_EFFORT);
+        CHECK(session->requestStop(L::StopKind::QUICK_STOP, none, stopPolicy(r.now), r.now) == E::StopPath::BEST_EFFORT);
         for (unsigned i = 0; i < 4; ++i) {
             r.step();
             session->service(r.now);
@@ -2111,8 +2103,7 @@ void coreBestEffortUnits() {
         CHECK(!L::prepareBestEffortStop(stop, t, 0, 10, 20, reads()));
         CHECK(!L::prepareBestEffortStop(stop, t, 1, 10, 10, reads()));
         CHECK(!L::prepareBestEffortStop(stop, t, 1, 10, 9, reads()));
-        CHECK(!L::prepareBestEffortStop(stop, t, 1, 10, 20, reads(0, 100)));
-        CHECK(!L::prepareBestEffortStop(stop, t, 1, 10, 20, reads(100, 0)));
+        CHECK(!L::prepareBestEffortStop(stop, t, 1, 10, 20, reads(0)));
         L::ReadTarget bad = t;
         bad.nodeGeneration = 0;
         CHECK(!L::prepareBestEffortStop(stop, bad, 1, 10, 20, reads()));
@@ -2348,15 +2339,8 @@ M::AxisConfig axisFor(const L::ReadTarget& t) {
     return axis;
 }
 void freshnessBudgetBoundaries() {
-    struct Budget {
-        uint32_t queue, response;
-    };
-    const Budget budgets[] = {{100, 100},
-                              {UINT32_MAX, 1},
-                              {1, UINT32_MAX},
-                              {UINT32_MAX, UINT32_MAX},
-                              {0x80000000u, 0x80000000u}};
-    for (const Budget& item : budgets)
+    const uint32_t timeouts[] = {100, 10, UINT32_MAX, 0x80000000u};
+    for (uint32_t response : timeouts)
         for (unsigned which = 0; which < 3; ++which) {
             Rig r;
             openAxis(r, r.a);
@@ -2375,9 +2359,9 @@ void freshnessBudgetBoundaries() {
             const M::AxisConfig axis = axisFor(r.current());
             const unsigned fields = which == 2 ? 7 : 5;
             L::ActionOptions options;
-            options.service = reads(item.queue, item.response);
+            options.service = reads(response);
             options.observationIntervalUs = 10;
-            options.maximumAgeUs = fields * (uint64_t(item.queue) + item.response);
+            options.maximumAgeUs = fields * M::serviceBudgetUs(response);
             const uint32_t operation = begin(r, r.a);
             const auto attempt = [&](L::ActionContext& output, const L::ActionOptions& policy) -> M::Status {
                 if (which == 0)
@@ -2399,8 +2383,8 @@ void freshnessBudgetBoundaries() {
             CHECK(!status && status.detail == int32_t(M::ActionError::ARGUMENT));
             unchanged.unchanged(rejected);
             // A product computed in 32 bits would wrap to something these pass.
-            options.maximumAgeUs = (fields * (uint64_t(item.queue) + item.response)) & 0xffffffffu;
-            if (options.maximumAgeUs < fields * (uint64_t(item.queue) + item.response)) {
+            options.maximumAgeUs = (fields * M::serviceBudgetUs(response)) & 0xffffffffu;
+            if (options.maximumAgeUs && options.maximumAgeUs < fields * M::serviceBudgetUs(response)) {
                 CHECK(!attempt(rejected, options));
                 unchanged.unchanged(rejected);
             }
@@ -2703,15 +2687,16 @@ void onlyFreshCurrentStateQualifies() {
                       r.wire.sentCount == from + 6 && isWord(r, from, WORD_HALT));
                 continue;
             }
-            if (!allowed) {
+            if (variant == 0 || variant == 3) {
+                CHECK(path == E::StopPath::ACQUIRING);
+                r.drive[0].monitor = 0;
+                finish(r, r.a);
+                CHECK(uploads(r, from, 0x2100) == 2 && isWord(r, from + 5, WORD_HALT));
+            } else {
                 CHECK(path == E::StopPath::NONE);
                 resources.unchanged(r.owner.resources());
-                CHECK(r.a.latestControl());
-                continue;
+                CHECK(r.a.latestControl() && writes6040(r, from) == 0);
             }
-            CHECK(path == E::StopPath::BEST_EFFORT);
-            finish(r, r.a);
-            CHECK(r.wire.sentCount == from + 1 && isWord(r, from, WORD_QUICK));
         }
 }
 // A fresh idle report outside the stop's states refuses both paths with no traffic.
@@ -2745,7 +2730,9 @@ void idleOutOfScopeRefuses() {
                 quiet(r, sent);
                 // Once that report has expired it says nothing, and the 000B branch is open.
                 r.turn(state.values[0].provenance.earliestUs + 1001);
-                CHECK(r.a.requestStop(selected, state, stopPolicy(r.now), r.now) == E::StopPath::BEST_EFFORT);
+                const auto path = r.a.requestStop(selected, state, stopPolicy(r.now), r.now);
+                CHECK(path == (withHistory ? E::StopPath::ACQUIRING :
+                               kind ? E::StopPath::BEST_EFFORT : E::StopPath::NONE));
             }
     // Up to the exact age limit the report still refuses.
     Rig r;
@@ -2772,16 +2759,12 @@ void stopRequestedDuringAFault() {
         CHECK(!r.a.sequence().owner);
         L::ReadContext state;
         const E::StopPolicy policy = stopPolicy(r.now);
-        CHECK(r.a.requestStop(L::StopKind::HALT, state, policy, r.now) == E::StopPath::HELD);
-        r.steps(2);
-        CHECK(r.a.stopPath() == E::StopPath::HELD && r.wire.sentCount == 0);
+        M::Status reason;
+        CHECK(r.a.requestStop(L::StopKind::HALT, state, policy, r.now, &reason) == E::StopPath::NONE);
+        CHECK(!std::strcmp(reason.msg, "INHIBITED: controller"));
         O::RecoveryId id;
         recoverOnce(r, id);
-        r.step();
-        CHECK(r.wire.sentCount == 1 && isWord(r, 0, WORD_QUICK));
-        finish(r, r.a);
-        CHECK(r.a.bestEffort().deadlineUs == policy.bestEffortDeadlineUs);
-        checkEnded(r.a.bestEffort(), M::ActionOutcome::STOP_SENT_UNCONFIRMED, M::ActionExecution::UNKNOWN);
+        quiet(r, 0);
     }
     // A second fault after the recovery, before the held stop leaves, ends it not transmitted.
     {
@@ -2790,7 +2773,7 @@ void stopRequestedDuringAFault() {
         L::ReadContext state;
         history(r, r.a, state);
         const unsigned from = r.wire.sentCount;
-        CHECK(r.a.requestStop(L::StopKind::HALT, state, stopPolicy(r.now), r.now) == E::StopPath::CONFIRMED);
+        CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, stopPolicy(r.now), r.now) == E::StopPath::CONFIRMED);
         CHECK(r.owner.reportController(C::ControllerState::BUS_OFF, r.now));
         r.step();
         O::RecoveryId id;
@@ -2819,12 +2802,12 @@ void supersededHaltSettlesAfterFinished() {
             history(r, r.a, state);
             r.drive[0].answer = false;
             const unsigned from = r.wire.sentCount;
-            CHECK(r.a.requestStop(L::StopKind::HALT, state, stopPolicy(r.now, 5000, 6000, 100, 1000), r.now) ==
+            CHECK(r.a.requestStop(L::StopKind::HALT, state, stopPolicy(r.now, 5000, 6000, 1000), r.now) ==
                   E::StopPath::CONFIRMED);
             r.step();
             CHECK(isWord(r, from, WORD_HALT));
             const L::ActionContext& halt = r.a.stopAction(L::StopKind::HALT);
-            const E::StopPolicy policy = stopPolicy(r.now, 20, 30, 100, 1000);
+            const E::StopPolicy policy = stopPolicy(r.now, 20, 30, 1000);
             CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, policy, r.now) == E::StopPath::HELD);
             r.turn(policy.bestEffortDeadlineUs - 1);
             CHECK(r.a.stopPath() == E::StopPath::HELD && r.wire.sentCount == from + 1);
@@ -2838,11 +2821,11 @@ void supersededHaltSettlesAfterFinished() {
             CHECK(r.a.requestStop(L::StopKind::HALT, state, stopPolicy(r.now), r.now) == E::StopPath::NONE);
             unsigned sent = r.wire.sentCount;
             if (second) {
-                // A later stop waits, and cannot take that terminal as its own.
-                CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, stopPolicy(r.now), r.now) == E::StopPath::HELD);
+                M::Status refusal;
+                CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, stopPolicy(r.now), r.now, &refusal) == E::StopPath::NONE);
+                CHECK(!std::strcmp(refusal.msg, "URGENT_FULL"));
                 r.steps(2);
-                CHECK(r.wire.sentCount == sent && r.a.bestEffort().state == M::ActionState::ACTIVE &&
-                      !r.a.bestEffort().admitted);
+                CHECK(r.wire.sentCount == sent && !r.a.bestEffort().admitted);
             }
             if (lost) {
                 r.turn(r.now + 1000);
@@ -2861,6 +2844,7 @@ void supersededHaltSettlesAfterFinished() {
             CHECK(!lost || (r.wire.sentCount == sent + 1 && !std::memcmp(r.wire.sent[sent].data, abort, 8)));
             const unsigned aborted = lost ? 1u : 0u;
             if (second) {
+                CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, stopPolicy(r.now), r.now) == E::StopPath::BEST_EFFORT);
                 r.step();
                 CHECK(r.wire.sentCount == sent + aborted + 1 && isWord(r, sent + aborted, WORD_QUICK));
                 finish(r, r.a);
@@ -2892,9 +2876,6 @@ void invalidOptionsRefuseAtRequest() {
     good.maximumAgeUs = 1000;
     CHECK(L::stopOptionsValid(good));
     L::ActionOptions bad = good;
-    bad.service.queueTimeoutUs = 0;
-    CHECK(!L::stopOptionsValid(bad));
-    bad = good;
     bad.service.responseTimeoutUs = 0;
     CHECK(!L::stopOptionsValid(bad));
     bad = good;
@@ -2902,18 +2883,18 @@ void invalidOptionsRefuseAtRequest() {
     CHECK(!L::stopOptionsValid(bad));
     bad = good;
     bad.maximumAgeUs = 0;
-    CHECK(!L::stopOptionsValid(bad));
+    CHECK(L::stopOptionsValid(bad));
     bad = good;
     bad.maximumAgeUs = 999;
     CHECK(!L::stopOptionsValid(bad));
-    bad.service = reads(UINT32_MAX, UINT32_MAX);
+    bad.service = reads(UINT32_MAX);
     bad.maximumAgeUs = 5 * (uint64_t(UINT32_MAX) * 2);
     CHECK(L::stopOptionsValid(bad));
     --bad.maximumAgeUs;
     CHECK(!L::stopOptionsValid(bad));
     bad.maximumAgeUs = 5 * (uint64_t(UINT32_MAX) * 2) & 0xffffffffu;
     CHECK(!L::stopOptionsValid(bad));
-    for (unsigned wrong = 0; wrong < 5; ++wrong)
+    for (unsigned wrong = 0; wrong < 3; ++wrong)
         for (unsigned route = 0; route < 4; ++route) {
             Rig r;
             openAxis(r, r.a);
@@ -2937,15 +2918,11 @@ void invalidOptionsRefuseAtRequest() {
             }
             E::StopPolicy policy = stopPolicy(r.now);
             if (wrong == 0)
-                policy.options.service.queueTimeoutUs = 0;
-            if (wrong == 1)
                 policy.options.service.responseTimeoutUs = 0;
+            if (wrong == 1)
+                policy.options.maximumAgeUs = 999;
             if (wrong == 2)
                 policy.options.observationIntervalUs = 0;
-            if (wrong == 3)
-                policy.options.maximumAgeUs = 999;
-            if (wrong == 4)
-                policy.options.maximumAgeUs = 0;
             const unsigned sent = r.wire.sentCount;
             const Saved<E::AxisSession> session(r.a);
             const Saved<O::OwnerResources> resources(r.owner.resources());
@@ -2987,7 +2964,7 @@ void bestEffortHeldByFault() {
             }
             const unsigned from = r.wire.sentCount;
             const E::StopPolicy policy = stopPolicy(r.now, 800, 900);
-            CHECK(r.a.requestStop(L::StopKind::HALT, state, policy, r.now) == E::StopPath::BEST_EFFORT);
+            CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, policy, r.now) == E::StopPath::BEST_EFFORT);
             const uint32_t firstOperation = r.a.bestEffort().operation;
             O::RecoveryId id;
             if (fault == BUS_OFF) {
@@ -3036,7 +3013,7 @@ void bestEffortHeldByFault() {
         Rig r;
         openAxis(r, r.a);
         L::ReadContext state;
-        CHECK(r.a.requestStop(L::StopKind::HALT, state, stopPolicy(r.now), r.now) == E::StopPath::BEST_EFFORT);
+        CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, stopPolicy(r.now), r.now) == E::StopPath::BEST_EFFORT);
         CHECK(r.owner.reportController(C::ControllerState::BUS_OFF, r.now));
         r.step();
         O::RecoveryId id;
@@ -3061,19 +3038,12 @@ void bestEffortHeldByFault() {
         r.step();
         openAxis(r, r.a);
         L::ReadContext state;
-        CHECK(r.a.requestStop(L::StopKind::HALT, state, stopPolicy(r.now), r.now) == E::StopPath::HELD);
+        M::Status refusal;
+        CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, stopPolicy(r.now), r.now, &refusal) == E::StopPath::NONE);
+        CHECK(!std::strcmp(refusal.msg, "INHIBITED: controller"));
         O::RecoveryId id;
         recoverOnce(r, id);
-        CHECK(r.a.stopPath() == E::StopPath::BEST_EFFORT);
-        CHECK(r.owner.reportController(C::ControllerState::BUS_OFF, r.now));
-        r.step();
-        CHECK(r.a.bestEffort().execution == M::ActionExecution::NOT_TRANSMITTED);
-        CHECK(r.owner.releaseRecovery(id));
-        CHECK(r.owner.recover(r.now, r.now + 200, id));
         r.steps(3);
-        CHECK(r.a.stopPath() == E::StopPath::FINISHED);
-        CHECK(r.a.bestEffort().state == M::ActionState::FAILED &&
-              r.a.bestEffort().execution == M::ActionExecution::NOT_TRANSMITTED);
         CHECK(r.wire.sentCount == 0);
     }
 }
@@ -3089,7 +3059,7 @@ void heldStopKeepsItsDeadline() {
             history(r, r.a, state);
             const unsigned from = r.wire.sentCount;
             const E::StopPolicy policy = stopPolicy(r.now, 300, later);
-            CHECK(r.a.requestStop(L::StopKind::HALT, state, policy, r.now) == E::StopPath::CONFIRMED);
+            CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, policy, r.now) == E::StopPath::CONFIRMED);
             CHECK(r.owner.reportController(C::ControllerState::BUS_OFF, r.now));
             r.step();
             CHECK(r.a.stopPath() == E::StopPath::HELD && r.a.bestEffort().deadlineUs == policy.deadlineUs);
@@ -3108,7 +3078,7 @@ void heldStopKeepsItsDeadline() {
             L::ReadContext state;
             history(r, r.a, state);
             const unsigned from = r.wire.sentCount;
-            CHECK(r.a.requestStop(L::StopKind::HALT, state, stopPolicy(r.now, 300, later), r.now) ==
+            CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, stopPolicy(r.now, 300, later), r.now) ==
                   E::StopPath::CONFIRMED);
             CHECK(r.owner.reportController(C::ControllerState::BUS_OFF, r.now));
             r.step();
@@ -3125,7 +3095,7 @@ void heldStopKeepsItsDeadline() {
     openAxis(r, r.a);
     L::ReadContext state;
     const E::StopPolicy policy = stopPolicy(r.now, 300, 400);
-    CHECK(r.a.requestStop(L::StopKind::HALT, state, policy, r.now) == E::StopPath::BEST_EFFORT);
+    CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, policy, r.now) == E::StopPath::BEST_EFFORT);
     CHECK(r.owner.reportController(C::ControllerState::BUS_OFF, r.now));
     r.step();
     CHECK(r.a.stopPath() == E::StopPath::HELD && r.a.bestEffort().deadlineUs == policy.bestEffortDeadlineUs);
@@ -3142,11 +3112,11 @@ void heldStopKeepsItsDeadline() {
     history(expired, expired.a, state);
     const uint32_t operation = begin(expired, expired.a);
     expired.drive[0].answer = false;
-    CHECK(expired.a.admitPrepared(service(expired, 1, operation, 1, 0x2100, false, 0, reads(50, 1000)), expired.now) ==
+    CHECK(expired.a.admitPrepared(service(expired, 1, operation, 1, 0x2100, false, 0, reads(1000)), expired.now) ==
           O::BusAdmission::ACCEPTED);
     expired.step();
     const uint64_t start = expired.now;
-    CHECK(expired.a.requestStop(L::StopKind::HALT, state, stopPolicy(start, 5000, 0, 50, 1000), start) ==
+    CHECK(expired.a.requestStop(L::StopKind::QUICK_STOP, state, stopPolicy(start, 5000, 0, 50), start) ==
           E::StopPath::CONFIRMED);
     expired.turn(start + 50);
     CHECK(expired.a.stopPath() == E::StopPath::FINISHED && expired.a.bestEffort().state == M::ActionState::EMPTY);
@@ -3160,7 +3130,7 @@ void oneRecoveryFromTheRequest() {
         L::ReadContext state;
         history(r, r.a, state);
         const unsigned from = r.wire.sentCount;
-        CHECK(r.a.requestStop(L::StopKind::HALT, state, stopPolicy(r.now), r.now) == E::StopPath::CONFIRMED);
+        CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, stopPolicy(r.now), r.now) == E::StopPath::CONFIRMED);
         CHECK(r.owner.reportController(C::ControllerState::BUS_OFF, r.now));
         r.wire.progress = O::RecoveryProgress::FAILED;
         O::RecoveryId id;
@@ -3191,26 +3161,12 @@ void oneRecoveryFromTheRequest() {
         L::ReadContext state;
         const unsigned from = r.wire.sentCount;
         const E::StopPolicy policy = stopPolicy(r.now);
-        CHECK(r.a.requestStop(L::StopKind::HALT, state, policy, r.now) == E::StopPath::HELD);
-        r.steps(2);
-        CHECK(r.a.stopPath() == E::StopPath::HELD && r.wire.sentCount == from);
+        M::Status refusal;
+        CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, policy, r.now, &refusal) == E::StopPath::NONE);
+        CHECK(!std::strcmp(refusal.msg, "INHIBITED: controller"));
         r.wire.progress = succeeds ? O::RecoveryProgress::RETIRED : O::RecoveryProgress::FAILED;
-        r.step();
-        CHECK(!r.owner.recoveryActive());
-        if (succeeds) {
-            r.step();
-            CHECK(r.wire.sentCount == from + 1 && isWord(r, from, WORD_QUICK));
-            finish(r, r.a);
-            checkEnded(r.a.bestEffort(), M::ActionOutcome::STOP_SENT_UNCONFIRMED, M::ActionExecution::UNKNOWN);
-        } else {
-            CHECK(r.a.stopPath() == E::StopPath::HELD);
-            CHECK(r.owner.releaseRecovery(id));
-            r.wire.progress = O::RecoveryProgress::RETIRED;
-            CHECK(r.owner.recover(r.now, r.now + 200, id));
-            r.steps(3);
-            checkEnded(r.a.bestEffort(), M::ActionOutcome::TRANSPORT_ERROR, M::ActionExecution::NOT_TRANSMITTED);
-            CHECK(r.wire.sentCount == from);
-        }
+        r.steps(3);
+        CHECK(!r.owner.recoveryActive() && r.wire.sentCount == from);
     }
     // Requested after a recovery failed and ended: the next one is the one.
     {
@@ -3222,12 +3178,14 @@ void oneRecoveryFromTheRequest() {
         CHECK(!r.owner.recoveryActive());
         L::ReadContext state;
         const unsigned from = r.wire.sentCount;
-        CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, stopPolicy(r.now), r.now) == E::StopPath::HELD);
+        M::Status refusal;
+        CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, stopPolicy(r.now), r.now, &refusal) == E::StopPath::NONE);
+        CHECK(!std::strcmp(refusal.msg, "INHIBITED: controller"));
         CHECK(r.owner.releaseRecovery(id));
         r.wire.progress = O::RecoveryProgress::RETIRED;
         recoverOnce(r, id);
         r.step();
-        CHECK(r.wire.sentCount == from + 1 && isWord(r, from, WORD_QUICK));
+        CHECK(r.wire.sentCount == from);
     }
     // An NMT handoff blocking the route just waits, and uses up nothing.
     for (unsigned recovered = 0; recovered < 2; ++recovered) {
@@ -3247,24 +3205,17 @@ void oneRecoveryFromTheRequest() {
         openAxis(r, r.a);
         L::ReadContext state;
         const E::StopPolicy policy = stopPolicy(r.now);
-        CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, policy, r.now) == E::StopPath::HELD);
-        r.steps(5);
-        CHECK(r.a.stopPath() == E::StopPath::HELD && r.wire.sentCount == nmtFrame + 1);
-        r.wire.autoReport = true;
+        M::Status refusal;
+        CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, policy, r.now, &refusal) == E::StopPath::NONE);
+        CHECK(!std::strcmp(refusal.msg, "NMT_BLOCKED"));
         if (recovered) {
             O::RecoveryId id;
-            recoverOnce(r, id); // Inhibited turns did not count as this recovery.
-            CHECK(r.a.bestEffort().target.nodeGeneration == r.current().nodeGeneration);
+            recoverOnce(r, id);
         } else {
             r.wire.report(nmtFrame);
             r.step();
         }
-        CHECK(r.a.stopPath() == E::StopPath::BEST_EFFORT);
-        r.step();
-        CHECK(r.wire.sentCount == nmtFrame + 2 && isWord(r, nmtFrame + 1, WORD_QUICK));
-        finish(r, r.a);
-        checkEnded(r.a.bestEffort(), M::ActionOutcome::STOP_SENT_UNCONFIRMED, M::ActionExecution::UNKNOWN);
-        CHECK(r.a.bestEffort().deadlineUs == policy.bestEffortDeadlineUs);
+        CHECK(r.wire.sentCount == nmtFrame + 1);
     }
     // So does an external frame with no proof of retirement.
     {
@@ -3279,19 +3230,18 @@ void oneRecoveryFromTheRequest() {
         r.turn(r.now + 100);
         CHECK(settled(r.a).outcome == C::SdoOutcome::TIMEOUT && r.wire.pending[poll]);
         L::ReadContext state;
-        CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, stopPolicy(r.now), r.now) == E::StopPath::HELD);
+        M::Status refusal;
+        CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, stopPolicy(r.now), r.now, &refusal) == E::StopPath::NONE);
+        CHECK(!std::strcmp(refusal.msg, "ROUTE_BLOCKED"));
         r.steps(5);
-        CHECK(r.a.stopPath() == E::StopPath::HELD && r.wire.sentCount == poll + 1);
+        CHECK(r.wire.sentCount == poll + 1);
         r.wire.autoReport = true;
         r.wire.report(poll);
-        r.step();
-        CHECK(r.a.stopPath() == E::StopPath::BEST_EFFORT);
-        r.step();
-        // The poll's cleanup abort 0x05040000 (prompt 55), staged at its timeout, waited for the poll's
-        // own report like everything else on the channel; the 000B follows it.
+        r.steps(3);
+        // Retirement releases the staged cleanup abort. The refused stop never reaches the wire.
         const uint8_t abort[8] = {0x80, 0x00, 0x21, 0x00, 0x00, 0x00, 0x04, 0x05};
-        CHECK(r.wire.sentCount == poll + 3 && !std::memcmp(r.wire.sent[poll + 1].data, abort, 8) &&
-              isWord(r, poll + 2, WORD_QUICK));
+        CHECK(r.wire.sentCount >= poll + 2 && !std::memcmp(r.wire.sent[poll + 1].data, abort, 8));
+        CHECK(!writes6040(r, poll + 1));
     }
 }
 // Item 9: operation identities refuse early enough for every stop a request can need.
@@ -3415,7 +3365,7 @@ void partialStateDecidesWhatItCan() {
     r.drive[0].monitor = 0;
     readState(r, r.a, state, 1, bit(L::StateBlock::MONITORS));
     const unsigned from = r.wire.sentCount;
-    CHECK(r.a.requestStop(L::StopKind::HALT, state, stopPolicy(r.now), r.now) == E::StopPath::BEST_EFFORT);
+    CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, state, stopPolicy(r.now), r.now) == E::StopPath::BEST_EFFORT);
     r.step();
     CHECK(r.wire.sentCount == from + 1 && isWord(r, from, WORD_QUICK));
 }
@@ -3427,7 +3377,7 @@ void waitingStopEnds() {
         L::ReadContext state;
         history(r, r.a, state);
         const unsigned from = r.wire.sentCount;
-        const E::StopPolicy policy = stopPolicy(r.now, 300, 400, 100, 100, 1000);
+        const E::StopPolicy policy = stopPolicy(r.now, 300, 400, 100, 1000);
         CHECK(r.a.requestStop(L::StopKind::HALT, state, policy, r.now) == E::StopPath::CONFIRMED);
         const L::ActionContext& stop = r.a.stopAction(L::StopKind::HALT);
         r.steps(14);
@@ -3497,7 +3447,7 @@ void invalidKindRefuses() {
     CHECK(r.wire.sentCount == from && r.a.stopPath() == E::StopPath::NONE);
 }
 
-#define RUN(name) (scenario = #name, name())
+#define RUN(name) do { scenario = #name; name(); } while (false)
 // A state read held inside the slot this request overwrites counts as missing. The retained
 // stop stays whole and the request takes the unsequenced branch.
 void stateHeldInTheSlotCountsAsMissing() {
@@ -3513,10 +3463,10 @@ void stateHeldInTheSlotCountsAsMissing() {
     CHECK(slot.read.state == M::ReadState::SUCCEEDED);
     const Saved<L::ActionContext> retained(slot);
     const E::StopPath path = r.a.requestStop(L::StopKind::QUICK_STOP, slot.read, stopPolicy(r.now), r.now);
-    CHECK(path == E::StopPath::BEST_EFFORT || path == E::StopPath::HELD);
+    CHECK(path == E::StopPath::ACQUIRING);
     retained.unchanged(slot);
     finish(r, r.a);
-    retained.unchanged(slot);
+    CHECK(slot.state == M::ActionState::SUCCEEDED && slot.operation > state.operation);
 }
 // A sequenced stop the owner refuses changes nothing, including an earlier stop's history.
 void ownerRefusalKeepsRetainedStop() {
@@ -3551,7 +3501,7 @@ L::ActionOptions clearOptions(uint64_t interval = 10) {
     L::ActionOptions value;
     value.service = reads();
     value.observationIntervalUs = interval;
-    value.maximumAgeUs = 7 * 200; // Seven fields at the queue plus response budgets.
+    value.maximumAgeUs = 7 * 200; // Seven fields at the whole-service allowance.
     return value;
 }
 bool isClearWrite(const Rig& r, unsigned i, uint16_t index, uint16_t value, unsigned node = 1) {
@@ -3904,8 +3854,7 @@ void stopAfterUnsentClearKeepsHistory() {
             CHECK(isClearWrite(r, held, 0x2302, 0));
         }
         const E::StopPath path = r.a.requestStop(L::StopKind::HALT, state, stopPolicy(r.now), r.now);
-        CHECK(path == (sent ? E::StopPath::BEST_EFFORT : E::StopPath::CONFIRMED) ||
-              (sent && path == E::StopPath::HELD));
+        CHECK(path == (sent ? E::StopPath::NONE : E::StopPath::CONFIRMED));
         if (sent) {
             r.drive[0].answer = true;
             r.answer(held);
@@ -3915,7 +3864,7 @@ void stopAfterUnsentClearKeepsHistory() {
         CHECK(clear.outcome == M::ActionOutcome::CANCELLED && !clear.coordinatesInvalidated &&
               axis.referenceGeneration == 1);
         if (sent) {
-            CHECK(r.wire.sentCount == from + 2 && isWord(r, from + 1, WORD_QUICK));
+            CHECK(r.wire.sentCount == from + 1 && writes6040(r, from) == 0);
         } else {
             CHECK(r.wire.sentCount > from && isWord(r, from, WORD_HALT) && writes6040(r, from) == 1);
             CHECK(r.a.stopAction(L::StopKind::HALT).state == M::ActionState::SUCCEEDED);
@@ -4048,7 +3997,7 @@ void measuredEnableAfterOwnEnable() {
     measured.gate = L::EnableGate::MEASURED;
     measured.modeRaw = 1;
     L::ActionOptions options = clearOptions();
-    options.maximumAgeUs = 9 * 200; // Nine fields at the queue plus response budgets, as an enable needs.
+    options.maximumAgeUs = 9 * 200; // Nine fields at the whole-service allowance for enable.
     options.commandIntervalUs = L::ENABLE_WORD_INTERVAL_US;
     {
         const unsigned sent = r.wire.sentCount;
@@ -4502,7 +4451,84 @@ void routedFaultEndsClear() {
         quiet(r);
     }
 }
+void qualifiedStopAfterAgedSdoCase(bool revokeBeforeTx) {
+    Rig r;
+    openAxis(r, r.a);
+    L::ReadContext state;
+    history(r, r.a, state);
+    r.turn(r.now + 2000);
+    const auto t = r.current();
+    C::PdoMap map;
+    map.number = 1;
+    map.count = 3;
+    map.words[0] = 0x21000010;
+    map.words[1] = 0x60410010;
+    map.words[2] = 0x60610008;
+    C::PdoMapEvidence evidence;
+    evidence.route.binding = t.channel.binding;
+    evidence.route.generation = 1;
+    evidence.route.cobId = 0x181;
+    CHECK(C::validatePdoMap(map, L::pdoProfile(t.channel.binding.endpoint.profile), evidence.route.layout));
+    evidence.nodeGeneration = t.nodeGeneration;
+    evidence.startedUs = evidence.observedUs = r.now;
+    evidence.source = C::PdoMapSource::REVIEWED_CONFIGURATION;
+    evidence.evidenceId = 45;
+    evidence.communicationKnown = true;
+    evidence.cobIdParameter = 0x181;
+    evidence.transmissionType = 255;
+    CHECK(r.services.configurePdo(0, 0, evidence, L::pdoProfile(t.channel.binding.endpoint.profile), C::PdoObserver(), r.now));
+    C::PdoQualification qualifier;
+    qualifier.route = evidence.route;
+    qualifier.nodeGeneration = t.nodeGeneration;
+    qualifier.establishedUs = r.now;
+    qualifier.basis = C::PdoSampleBasis::PRODUCER_AND_INGRESS_RETIRED;
+    qualifier.evidenceId = 54;
+    CHECK(r.services.qualifyPdo(0, qualifier, r.now));
+    M::Frame payload = frame(0x181, 5);
+    payload.data[0] = 4;
+    payload.data[2] = 7;
+    payload.data[4] = 1;
+    r.later(payload);
+    r.step();
+    const unsigned from = r.wire.sentCount;
+    CHECK(r.a.requestStop(L::StopKind::HALT, state, stopPolicy(r.now), r.now) == E::StopPath::CONFIRMED);
+    const auto& stop = r.a.stopAction(L::StopKind::HALT);
+    CHECK(stop.monitorObservation.fieldCount == 1 && stop.monitorObservation.fields[0].index == 0x2100);
+    CHECK(stop.monitorObservation.fields[0].source == L::ReadSource::TPDO_DECISION);
+    CHECK(stop.statusObservation.fieldCount == 2 && stop.statusObservation.window.earliestUs == r.now);
+    if (revokeBeforeTx) {
+        L::PreparedAction pending;
+        CHECK(L::nextAction(stop, r.a.reservation(), t, r.now, pending) && pending.ready);
+        CHECK(r.a.preflight(r.a.sequence(), pending.transfer, r.now));
+        CHECK(r.services.invalidatePdo(0, false, r.now));
+        CHECK(!r.a.preflight(r.a.sequence(), pending.transfer, r.now));
+        CHECK(r.wire.sentCount == from);
+        return;
+    }
+    r.step();
+    CHECK(r.wire.sentCount == from + 1 && isWord(r, from, WORD_HALT));
+    // Let the owner receive the command ACK, then deliver a newer TPDO before servicing this axis.
+    r.serviceA = false;
+    r.step();
+    payload.data[0] = 0;
+    r.later(payload);
+    r.step();
+    r.serviceA = true;
+    r.a.service(r.now);
+    CHECK(stop.state == M::ActionState::SUCCEEDED && stop.observations == 1);
+    CHECK(stop.monitorObservation.fields[0].source == L::ReadSource::TPDO_DECISION &&
+          stop.monitorObservation.window.earliestUs > stop.commandHistory[0].completedUs);
+    CHECK(r.wire.sentCount == from + 1);
+
+}
+
+void qualifiedStopAfterAgedSdo() {
+    qualifiedStopAfterAgedSdoCase(false);
+    qualifiedStopAfterAgedSdoCase(true);
+}
+
 void allScenarios() {
+    RUN(qualifiedStopAfterAgedSdo);
     RUN(triggerPollThenStop);
     RUN(lostTriggerThenBestEffort);
     RUN(lostPollWhileStopWaits);

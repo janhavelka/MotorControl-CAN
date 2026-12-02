@@ -271,7 +271,7 @@ struct Rig {
         out.transfer.size = 2;
         out.transfer.direction = download ? C::SdoDirection::DOWNLOAD : C::SdoDirection::UPLOAD;
         out.transfer.readEffect = C::SdoReadEffect::REVIEWED_NON_CHANGING;
-        out.transfer.queueTimeoutUs = out.transfer.responseTimeoutUs = 1000;
+        out.transfer.responseTimeoutUs = 1000;
         out.transfer.deadlineUs = s->deadlineUs;
         out.transfer.data[0] = 0xa5;
         out.transfer.data[1] = 0x5a;
@@ -899,7 +899,7 @@ void twoVendorBindingsShareRecoveryWithoutInventingEvidence() {
         work.transfer.index = 0x2345;
         work.transfer.size = 2;
         work.transfer.data[0] = uint8_t(10 + channel);
-        work.transfer.queueTimeoutUs = work.transfer.responseTimeoutUs = 50;
+        work.transfer.responseTimeoutUs = 50;
         work.transfer.deadlineUs = 100;
         CHECK(owner.admit(work, 0, ids[channel]) == O::BusAdmission::ACCEPTED);
     }
@@ -1187,7 +1187,7 @@ C::SdoTransfer markerWork(uint64_t now, unsigned node = 1, uint16_t index = MARK
     out.direction = C::SdoDirection::UPLOAD;
     out.readEffect = C::SdoReadEffect::ACCEPTED_UNQUALIFIED;
     out.allowSegmentedUpload = false; // A marker is one expedited exchange.
-    out.queueTimeoutUs = out.responseTimeoutUs = 1000;
+    out.responseTimeoutUs = 1000;
     out.deadlineUs = now + 5000;
     return out;
 }
@@ -2305,7 +2305,7 @@ C::SdoTransfer stopWork(uint64_t now, unsigned node = 1) {
     out.size = 2;
     out.direction = C::SdoDirection::DOWNLOAD;
     out.data[0] = 0x0b;
-    out.queueTimeoutUs = out.responseTimeoutUs = 1000;
+    out.responseTimeoutUs = 1000;
     out.deadlineUs = now + 5000;
     return out;
 }
@@ -2323,7 +2323,11 @@ void stopRefused(Rig& r, const C::SdoTransfer& work, O::BusAdmission expected) {
     const Saved<O::RequestId> unchanged(output);
     const unsigned sent = r.fake.sentCount;
     const O::OwnerResources before = r.owner.resources();
-    CHECK(r.owner.admitBestEffortStop(work, r.now, output) == expected);
+    const auto admission = r.owner.admitBestEffortStop(work, r.now, output);
+    if (admission != expected)
+        std::fprintf(stderr, "stop admission %u, expected %u at %llu us\n",
+                     unsigned(admission), unsigned(expected), static_cast<unsigned long long>(r.now));
+    CHECK(admission == expected);
     unchanged.unchanged(output);
     const O::OwnerResources after = r.owner.resources();
     CHECK(r.fake.sentCount == sent && after.queued == before.queued && after.retained == before.retained);
@@ -2534,7 +2538,7 @@ void staleEpochsRefuseUrgentWork() {
         O::RequestId refused;
         CHECK(r.owner.admit(copied, r.now, refused) == O::BusAdmission::INVALID);
         CHECK(r.owner.admitUrgent(copied, r.now, refused) == O::BusAdmission::INVALID);
-        stopRefused(r, oldStop, O::BusAdmission::INVALID);
+        stopRefused(r, oldStop, O::BusAdmission::INVALID_BINDING);
         O::SequenceId found;
         CHECK(!r.owner.findSequence(route().binding, found));
         CHECK(r.owner.findSequence(changed, found) && found.generation == sequence.generation);
@@ -2584,7 +2588,7 @@ void staleEpochsRefuseUrgentWork() {
         CHECK(!r.owner.result(urgent)); // The other node is a separate session.
         CHECK(r.owner.release(stop));
         // Known INITIALIZING refuses; a later state report restores the path.
-        stopRefused(r, stopWork(r.now), O::BusAdmission::INHIBITED);
+        stopRefused(r, stopWork(r.now), O::BusAdmission::NMT_BLOCKED);
         r.turn(r.now, budget(0, 1, 0, 1));
         CHECK(r.fake.sentCount == 1);
         expectWrite(r.fake.sent[0], 2, LOST_INDEX);
@@ -3296,7 +3300,7 @@ void stopRoutesAndCapacity() {
         Rig r;
         lose(r);
         const auto marker = sendMarker(r, markerWork(r.now));
-        stopRefused(r, stopWork(r.now), O::BusAdmission::RESULTS_FULL);
+        stopRefused(r, stopWork(r.now), O::BusAdmission::URGENT_FULL);
         stray(r, uploaded());
         CHECK(r.done(marker).service.outcome == C::SdoOutcome::SUCCESS);
         stopRefused(r, stopWork(r.now), O::BusAdmission::RESULTS_FULL);
@@ -3309,7 +3313,7 @@ void stopRoutesAndCapacity() {
         Rig r;
         lose(r);
         const auto marker = admitMarker(r, markerWork(r.now));
-        stopRefused(r, stopWork(r.now), O::BusAdmission::RESULTS_FULL);
+        stopRefused(r, stopWork(r.now), O::BusAdmission::URGENT_FULL);
         CHECK(r.owner.cancel(marker, r.now) == O::Cancel::CANCELLED);
         stopRefused(r, stopWork(r.now), O::BusAdmission::RESULTS_FULL);
         CHECK(r.owner.release(marker));
@@ -3320,7 +3324,7 @@ void stopRoutesAndCapacity() {
         Rig r;
         const auto sequence = r.sequence();
         const auto urgent = r.admit(r.request(sequence), true);
-        stopRefused(r, stopWork(r.now), O::BusAdmission::RESULTS_FULL);
+        stopRefused(r, stopWork(r.now), O::BusAdmission::URGENT_FULL);
         CHECK(r.owner.cancel(urgent, r.now) == O::Cancel::CANCELLED && r.owner.release(urgent));
         const auto stop = admitStop(r, stopWork(r.now));
         CHECK(stop.slot == urgent.slot);
@@ -3330,7 +3334,7 @@ void stopRoutesAndCapacity() {
         const auto sequence = r.sequence();
         const auto urgent = r.admit(r.request(sequence), true);
         r.turn(0, budget(0, 1, 0, 1));
-        stopRefused(r, stopWork(r.now), O::BusAdmission::RESULTS_FULL);
+        stopRefused(r, stopWork(r.now), O::BusAdmission::URGENT_FULL);
         r.complete(urgent);
         stopRefused(r, stopWork(r.now), O::BusAdmission::RESULTS_FULL);
         CHECK(r.owner.release(urgent));
@@ -3453,7 +3457,7 @@ void stopRoutesAndCapacity() {
         none.transmit = nullptr;
         O::CanBusOwner silent(services, none, 73);
         CHECK(services.configure(0, route(), true, true));
-        CHECK(silent.admitBestEffortStop(stopWork(0), 0, output) == O::BusAdmission::INVALID);
+        CHECK(silent.admitBestEffortStop(stopWork(0), 0, output) == O::BusAdmission::NO_TRANSPORT);
     }
 }
 
@@ -3504,7 +3508,7 @@ void stopWaitsBehindLiveWork() {
         const auto poll = r.admit(r.request(sequence));
         r.turn(0, budget(0, 1, 0, 1));
         C::SdoTransfer work = stopWork(r.now);
-        work.queueTimeoutUs = 3000;
+        work.responseTimeoutUs = 3000;
         const auto stop = admitStop(r, work);
         r.fake.report(0);
         r.turn(1000, budget(0, 1, 8, 1));
@@ -3524,7 +3528,7 @@ void stopWaitsBehindLiveWork() {
         const auto poll = r.admit(r.request(sequence));
         r.turn(0, budget(0, 1, 0, 1));
         C::SdoTransfer work = stopWork(r.now);
-        work.queueTimeoutUs = 10;
+        work.responseTimeoutUs = 10;
         const auto stop = admitStop(r, work);
         r.turn(9, budget());
         CHECK(!r.owner.result(stop));
@@ -3581,7 +3585,7 @@ void stopWaitsBehindLiveWork() {
         const auto write = r.admit(r.request(sequence, 1, true));
         r.turn(0, budget(0, 1, 0, 1));
         C::SdoTransfer work = stopWork(r.now);
-        work.queueTimeoutUs = 3000;
+        work.responseTimeoutUs = 3000;
         const auto stop = admitStop(r, work);
         r.turn(1000, budget()); // The write times out with its frame unreported, so it blocks.
         CHECK(r.done(write).service.outcome == C::SdoOutcome::TIMEOUT && r.fake.retireCalls == 1);
@@ -3662,7 +3666,7 @@ void stopResultIsFinalAcrossManyTurns() {
         // The frame is unretired, so the channel is blocked until its final report.
         CHECK(r.owner.release(stop.id));
         CHECK(r.fake.retireCalls >= 1);
-        stopRefused(r, stopWork(r.now), O::BusAdmission::INHIBITED);
+        stopRefused(r, stopWork(r.now), O::BusAdmission::ROUTE_BLOCKED);
         // A late report retires the frame without rewriting anything or sending.
         r.fake.report(stop.frame);
         manyTurns(r);
@@ -3809,7 +3813,7 @@ void stopNetworkAndTransportInhibits() {
                 if (lost)
                     lose(r);
                 stray(r, networkState(1, state ? 4 : 0));
-                stopRefused(r, stopWork(r.now), O::BusAdmission::INHIBITED);
+                stopRefused(r, stopWork(r.now), O::BusAdmission::NMT_BLOCKED);
                 CHECK(!r.services.checkBestEffortStop(0, stopWork(r.now), r.now));
                 stray(r, networkState(1, 0x7f));
                 CHECK(r.services.checkBestEffortStop(0, stopWork(r.now), r.now));
@@ -3832,7 +3836,7 @@ void stopNetworkAndTransportInhibits() {
         CHECK(services.invalidateNetwork(0, C::NetworkInvalidation::BINDING, 0));
         CHECK(services.node(0)->exhausted && services.unresolved(0));
         O::RequestId output;
-        CHECK(owner.admitBestEffortStop(stopWork(0), 0, output) == O::BusAdmission::INHIBITED);
+        CHECK(owner.admitBestEffortStop(stopWork(0), 0, output) == O::BusAdmission::INVALID_BINDING);
         CHECK(!services.checkBestEffortStop(0, stopWork(0), 0));
         CHECK(owner.service(0, budget()) && fake.sentCount == 0);
     }
@@ -3844,7 +3848,7 @@ void stopNetworkAndTransportInhibits() {
         r.turn(1000, budget(0, 0, 8, 0));
         CHECK(r.done(write).service.outcome == C::SdoOutcome::TIMEOUT && r.fake.retireCalls == 1);
         CHECK(!r.owner.localTxRetired(0));
-        stopRefused(r, stopWork(r.now), O::BusAdmission::INHIBITED);
+        stopRefused(r, stopWork(r.now), O::BusAdmission::ROUTE_BLOCKED);
         const SentStop other = sendStop(r, stopWork(r.now, 2));
         CHECK(other.frame == 1);
         r.fake.report(0);
@@ -3867,7 +3871,7 @@ void stopNetworkAndTransportInhibits() {
         CHECK(r.owner.admitNmt(nmt, r.now, id));
         r.turn(r.now, budget(0, 1, 0, 0));
         CHECK(r.fake.sent[r.fake.sentCount - 1].id == 0);
-        stopRefused(r, stopWork(r.now), O::BusAdmission::INHIBITED);
+        stopRefused(r, stopWork(r.now), O::BusAdmission::NMT_BLOCKED);
         const auto other = admitStop(r, stopWork(r.now, 2));
         CHECK(r.owner.cancel(other, r.now) == O::Cancel::CANCELLED);
     }
@@ -3948,21 +3952,26 @@ void onlyTheExactStopPasses() {
             refused(work);
         }
         {   // Another route or binding epoch is not this channel, including the other node's IDs.
+            const auto invalidBinding = [&](const C::SdoTransfer& work) {
+                stopRefused(r, work, O::BusAdmission::INVALID_BINDING);
+                CHECK(!r.services.validBestEffortStop(0, work, r.now));
+                CHECK(!r.services.checkBestEffortStop(0, work, r.now));
+            };
             C::SdoTransfer work = exact;
             ++work.channel.binding.bindingGeneration;
-            refused(work);
+            invalidBinding(work);
             work = exact;
             ++work.channel.binding.configurationGeneration;
-            refused(work);
+            invalidBinding(work);
             work = exact;
             ++work.channel.clientToServerId;
-            refused(work);
+            invalidBinding(work);
             work = exact;
             ++work.channel.serverToClientId;
-            refused(work);
+            invalidBinding(work);
             work = exact;
             work.channel = route(3);
-            refused(work);
+            invalidBinding(work);
         }
         {   // The rest of the shape, including a deadline that has already passed.
             C::SdoTransfer work = exact;
@@ -3981,7 +3990,7 @@ void onlyTheExactStopPasses() {
             work.deadlineUs = r.now - 1;
             refused(work);
             work = exact;
-            work.queueTimeoutUs = 0;
+            work.noDeadline = true;
             refused(work);
             work = exact;
             work.responseTimeoutUs = 0;
@@ -4028,8 +4037,8 @@ void onlyTheExactStopPasses() {
 // State refusals are INHIBITED on an idle channel and a busy one alike, and only state is at
 // fault: the same stop still passes the shape check and lands once that state has gone.
 void stopStateRefusalsAreTheSameBusy() {
-    const auto inhibited = [](Rig& r) {
-        stopRefused(r, stopWork(r.now), O::BusAdmission::INHIBITED);
+    const auto inhibited = [](Rig& r, O::BusAdmission cause) {
+        stopRefused(r, stopWork(r.now), cause);
         CHECK(r.services.validBestEffortStop(0, stopWork(r.now), r.now));
         CHECK(!r.services.bestEffortEligible(0, r.now));
         CHECK(!r.services.checkBestEffortStop(0, stopWork(r.now), r.now));
@@ -4043,11 +4052,11 @@ void stopStateRefusalsAreTheSameBusy() {
         CHECK(r.done(poll).service.outcome == C::SdoOutcome::SUCCESS && !r.owner.localTxRetired(0));
         stray(r, networkState(1, 4));
         CHECK(!r.owner.localTxRetired(0));
-        inhibited(r);
+        inhibited(r, O::BusAdmission::NMT_BLOCKED);
         r.fake.report(0);
         r.turn(r.now, budget(0, 0, 8, 0));
         CHECK(r.owner.localTxRetired(0));
-        inhibited(r);
+        inhibited(r, O::BusAdmission::NMT_BLOCKED);
         stray(r, networkState(1, 0x7f));
         const SentStop stop = sendStop(r, stopWork(r.now));
         CHECK(stop.frame == 1);
@@ -4059,10 +4068,10 @@ void stopStateRefusalsAreTheSameBusy() {
         r.turn(0, budget(0, 1, 0, 1));
         stray(r, networkState(1, 0));
         CHECK(r.done(poll).service.outcome == C::SdoOutcome::REBOOT);
-        inhibited(r);
+        inhibited(r, O::BusAdmission::NMT_BLOCKED);
         r.fake.report(0);
         r.turn(r.now, budget(0, 0, 8, 0));
-        inhibited(r);
+        inhibited(r, O::BusAdmission::NMT_BLOCKED);
     }
     // Controller state reported beneath the owner, so the owner's own interlock is not what refuses.
     const C::ControllerState states[] = {C::ControllerState::BUS_OFF, C::ControllerState::RECOVERING};
@@ -4076,11 +4085,11 @@ void stopStateRefusalsAreTheSameBusy() {
             }
             CHECK(r.services.reportController(state, r.now));
             CHECK(!r.owner.resources().inhibited);
-            inhibited(r);
+            inhibited(r, O::BusAdmission::INHIBITED);
             if (busy) {
                 r.fake.report(0);
                 r.turn(r.now, budget(0, 0, 8, 0));
-                inhibited(r);
+                inhibited(r, O::BusAdmission::INHIBITED);
             }
         }
     }
@@ -4138,7 +4147,7 @@ void stopWaitsForPeerChannel() {
         const auto read = r.admit(peerRead(r, held));
         r.turn(0, budget(0, 1, 0, 1));
         C::SdoTransfer work = stopWork(r.now);
-        work.queueTimeoutUs = 3000;
+        work.responseTimeoutUs = 3000;
         const auto stop = admitStop(r, work);
         r.fake.report(0);
         r.turn(1000, budget(0, 1, 8, 1));

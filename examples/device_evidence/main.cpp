@@ -60,7 +60,7 @@ E::AcquisitionPlan plan(uint32_t id, L::ReadKind kind, uint64_t now) {
     out.target = E::FakeTransport::target();
     out.kind = kind;
     out.deadlineUs = now + 1000;
-    out.options.queueTimeoutUs = out.options.responseTimeoutUs = 100;
+    out.options.responseTimeoutUs = 100;
     return out;
 }
 bool finish(Fixture& f) {
@@ -118,7 +118,7 @@ void dump(const E::AcquisitionRecord& r) {
     std::printf(
         "  axis=%lu protocol=%u bus=%lu profile=%lu node=%lu channel=%u subaxis=%u "
         "bindingEpoch=%lu configurationEpoch=%lu nodeEpoch=%lu routes=%03lx/%03lx "
-        "deadline=%llu queueBudget=%lu responseBudget=%lu us\n",
+        "deadline=%llu responseBudget=%lu us\n",
         static_cast<unsigned long>(binding.logicalAxisId), unsigned(binding.endpoint.protocol),
         static_cast<unsigned long>(binding.endpoint.bus),
         static_cast<unsigned long>(binding.endpoint.profile),
@@ -129,7 +129,6 @@ void dump(const E::AcquisitionRecord& r) {
         static_cast<unsigned long>(r.plan.target.channel.clientToServerId),
         static_cast<unsigned long>(r.plan.target.channel.serverToClientId),
         static_cast<unsigned long long>(r.plan.deadlineUs),
-        static_cast<unsigned long>(r.plan.options.queueTimeoutUs),
         static_cast<unsigned long>(r.plan.options.responseTimeoutUs));
     if (r.experimental)
         std::printf("  sourceReview=%s independentReview=%s fixtureReview=%s control=%s "

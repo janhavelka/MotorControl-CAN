@@ -143,13 +143,13 @@ struct VelocityProfile {
 };
 /** Caller scheduling policy; no default is a manufacturer timeout or usable configuration. */
 struct VelocityOptions {
-    ReadOptions service; ///< Positive queue/response budgets for every transfer.
+    ReadOptions service; ///< Finite single SDO timeout for each transfer.
     uint64_t pollIntervalUs =
         0;                 ///< Maximum lateness after stop due; also delay between running cycles.
     /** Positive bound on interval-spaced running cycles; setup adds at most four, plus at most
      * enableWindowUs / enableSpacingUs final-enable cycles with a window. */
     uint32_t maxPolls = 0;
-    uint64_t maximumAgeUs = 0; ///< Inclusive earliest-bound age cap for a seven-field cycle.
+    uint64_t maximumAgeUs = 0; ///< Inclusive earliest-bound age cap for seven fields; zero disables expiry.
     uint64_t requiredStopBudgetUs =
         0; ///< Positive caller reserve after due, at least eight services.
     uint64_t commandIntervalUs =
@@ -198,6 +198,8 @@ enum class VelocityObservation : uint8_t {
 };
 /** Owned summary of one complete sequential observation cycle. */
 struct VelocitySample {
+    ReadSource source = ReadSource::SDO; ///< Acquisition source of this complete decision.
+    bool acceptedCorrelation = false; ///< Contains service evidence from an accepted-risk route.
     bool present = false;    ///< Complete source blocks were checked.
     uint32_t cycle = 0;      ///< Nonwrapping cycle count; zero identifies admission.
     uint16_t statusword = 0; ///< Raw 6041, interpreted only with evidence.layout.
@@ -250,6 +252,7 @@ struct PreparedVelocity {
  * A failure after acknowledged 0007 with 000F definitely unsent returns FAILED with the prefix
  * effects retained. Its owning session considers the word-seven release on that specific cycle. */
 struct VelocityContext {
+    uint64_t decisionCapturesUs[6] = {}; ///< Last used acquisition bound per DecisionField for duplicate rejection.
     MotionInputAdmission inputAdmission; ///< Frozen input masks and drive soft-limit state.
     bool inputMonitoring = false; ///< True when preparation consumed the checked policy.
     bool travelGuard = false; ///< Enabled only by a qualified command/feedback relation.
@@ -450,6 +453,15 @@ Status nextVelocity(const VelocityContext& context, const ReadContext& observati
 Status beginVelocityObservation(VelocityContext& context, ReadContext& observation,
                                 const AxisReservation& live, const ReadTarget& current,
                                 uint64_t nowUs) noexcept;
+/** Consume a qualified TPDO report during a due observation. Stale, pre-command or repeated
+ * components refuse atomically so the owner can still initiate its ordinary SDO cycle.
+ * @param[in,out] context Active operation waiting for its next observation.
+ * @param[in] read Complete decision report, with live route proofs rechecked by the bus owner.
+ * @param[in] live Current continuous reservation. @param[in] current Current target/generations.
+ * @param[in] nowUs Nondecreasing processing time. @return Local acceptance of the cycle.
+ */
+Status advanceVelocity(VelocityContext& context, const ReadContext& read, const AxisReservation& live,
+                   const ReadTarget& current, uint64_t nowUs) noexcept;
 /** Check the frozen rate/configuration and live provenance immediately before admission.
  * Recheck at controller handover too: the complete service budget must still fit before stop due.
  * A change's expired local budget or observation reports VelocityError::TIME after provenance

@@ -19,9 +19,6 @@ bool peer(const Binding& a, const Binding& b) {
 uint8_t limit(uint8_t requested, unsigned maximum) {
     return requested < maximum ? requested : uint8_t(maximum);
 }
-uint64_t cutoff(uint64_t now, uint64_t deadline, uint32_t interval) {
-    return deadline - now < interval ? deadline : now + interval;
-}
 // The CiA 301 predefined RPDO1..4 function ranges, as LICHUAN_C::prepareRpdoConfiguration admits them.
 bool rpdoIdentifier(uint32_t id) {
     return (id >= 0x201 && id <= 0x27f) || (id >= 0x301 && id <= 0x37f) || (id >= 0x401 && id <= 0x47f) ||
@@ -147,12 +144,13 @@ bool CanBusOwner::beginSequence(const Binding& binding, uint8_t producer, uint64
     return true;
 }
 bool CanBusOwner::beginOperation(SequenceId id, uint32_t operation, uint64_t deadline,
-                                 uint64_t now) noexcept {
-    if (entered_ || now < lastUs_ || deadline <= now || !operation || !sequence(id) || live(id) ||
+                                 uint64_t now, bool noDeadline) noexcept {
+    if (entered_ || now < lastUs_ || (noDeadline ? deadline != 0 || now == UINT64_MAX : deadline <= now) || !operation || !sequence(id) || live(id) ||
         operation <= sequences_[id.slot].value.operation)
         return false;
     Reservation& s = sequences_[id.slot];
     s.value.operation = operation;
+    s.value.noDeadline = noDeadline;
     s.value.deadlineUs = deadline;
     s.lastStep = 0;
     lastUs_ = now;
@@ -171,6 +169,7 @@ bool CanBusOwner::beginUrgentOperation(SequenceId id, uint32_t operation, uint64
             cancelSlot(i, CompletionReason::CANCELLED, now);
     Reservation& s = sequences_[id.slot];
     s.value.operation = operation;
+    s.value.noDeadline = false;
     s.value.deadlineUs = deadline;
     s.lastStep = 0;
     return true;
@@ -333,21 +332,43 @@ bool CanBusOwner::setTxLifetime(uint64_t lifetime, uint64_t now) noexcept {
     lastUs_ = now;
     return true;
 }
+BusAdmission CanBusOwner::checkStop(const C::SdoChannel& route, uint64_t now,
+                                    bool bestEffort) const noexcept {
+    if (entered_ || now < lastUs_)
+        return BusAdmission::INVALID;
+    if (!transport_.transmit)
+        return BusAdmission::NO_TRANSPORT;
+    if (inhibited_ || services_.controllerState() == C::ControllerState::BUS_OFF ||
+        services_.controllerState() == C::ControllerState::RECOVERING)
+        return BusAdmission::INHIBITED;
+    const int c = channel(route);
+    if (c < 0)
+        return BusAdmission::INVALID_BINDING;
+    const auto* node = services_.node(uint8_t(c));
+    if (node && node->exhausted)
+        return BusAdmission::INVALID_BINDING;
+    if (nmtBlocks(route.binding) || !services_.bestEffortEligible(uint8_t(c), now))
+        return BusAdmission::NMT_BLOCKED;
+    if (external_[c].blocked || (!bestEffort && !peersResolved(route.binding)))
+        return BusAdmission::ROUTE_BLOCKED;
+    if (lastId_ == UINT32_MAX)
+        return BusAdmission::IDS_EXHAUSTED;
+    const Slot& held = slots_[REQUESTS + c];
+    if (held.occupied && !(bestEffort && held.automaticMarker && !held.terminal))
+        return held.terminal ? BusAdmission::RESULTS_FULL : BusAdmission::URGENT_FULL;
+    return BusAdmission::ACCEPTED;
+}
 BusAdmission CanBusOwner::admitBestEffortStop(const C::SdoTransfer& transfer, uint64_t now,
                                               RequestId& output) noexcept {
-    if (entered_ || !transport_.transmit || now < lastUs_ ||
-        overlap(&output, sizeof output, this, sizeof *this) ||
-        overlap(&output, sizeof output, &services_, sizeof services_) ||
-        overlap(&output, sizeof output, &transfer, sizeof transfer))
-        return countAdmission(BusAdmission::INVALID);
-    if (inhibited_)
-        return countAdmission(BusAdmission::INHIBITED);
+    const BusAdmission checked = checkStop(transfer.channel, now, true);
+    if (checked != BusAdmission::ACCEPTED)
+        return countAdmission(checked);
     const int c = channel(transfer.channel);
-    if (c < 0 || !services_.validBestEffortStop(uint8_t(c), transfer, now))
+    if (overlap(&output, sizeof output, this, sizeof *this) ||
+        overlap(&output, sizeof output, &services_, sizeof services_) ||
+        overlap(&output, sizeof output, &transfer, sizeof transfer) ||
+        !services_.validBestEffortStop(uint8_t(c), transfer, now))
         return countAdmission(BusAdmission::INVALID);
-    if (external_[c].blocked || nmtBlocks(transfer.channel.binding) ||
-        !services_.bestEffortEligible(uint8_t(c), now))
-        return countAdmission(BusAdmission::INHIBITED);
     // Stops keep priority over repair: the owner's own markers on this node give way, queued or
     // in flight, but only once placement cannot fail; anything else in the slot is kept.
     if (lastId_ != UINT32_MAX &&
@@ -387,7 +408,7 @@ BusAdmission CanBusOwner::placeOutside(uint8_t c, const C::SdoTransfer& transfer
     Slot candidate;
     candidate.occupied = candidate.outsideSequence = true;
     candidate.generation = ++lastId_;
-    candidate.queueDeadlineUs = cutoff(now, transfer.deadlineUs, transfer.queueTimeoutUs);
+    candidate.queueDeadlineUs = C::serviceCutoff(transfer, now);
     candidate.request.transfer = transfer;
     candidate.completion.id.owner = this;
     candidate.completion.id.slot = uint8_t(free);
@@ -408,7 +429,7 @@ BusAdmission CanBusOwner::placeOutside(uint8_t c, const C::SdoTransfer& transfer
 BusAdmission CanBusOwner::countAdmission(BusAdmission result) noexcept {
     if (!entered_ && result != BusAdmission::ACCEPTED) {
         detail::add(stats_.queueRejected);
-        if (result == BusAdmission::RESULTS_FULL)
+        if (result == BusAdmission::RESULTS_FULL || result == BusAdmission::URGENT_FULL)
             detail::add(stats_.resultsRejected);
     }
     return result;
@@ -428,14 +449,14 @@ BusAdmission CanBusOwner::admit(const BusRequest& request, uint64_t now, Request
     const Sequence* s = sequence(request.sequence);
     if (!s)
         return BusAdmission::INVALID;
-    if (request.transfer.deadlineUs <= now || s->deadlineUs <= now)
+    if (C::serviceDeadlineExpired(request.transfer, now) || (!s->noDeadline && now >= s->deadlineUs))
         return BusAdmission::EXPIRED;
     const int c = channel(request.transfer.channel);
     if (c >= 0 && (external_[c].blocked || nmtBlocks(request.transfer.channel.binding)))
         return BusAdmission::INHIBITED;
     if (c < 0 || !MotorControlCAN::sameBinding(s->binding, request.transfer.channel.binding) ||
         request.transfer.operation != s->operation ||
-        request.transfer.deadlineUs > s->deadlineUs ||
+        (!s->noDeadline && (request.transfer.noDeadline || request.transfer.deadlineUs > s->deadlineUs)) ||
         request.transfer.step <= sequences_[request.sequence.slot].lastStep ||
         !services_.checkAdmission(uint8_t(c), request.transfer, now))
         return BusAdmission::INVALID;
@@ -456,7 +477,7 @@ BusAdmission CanBusOwner::admit(const BusRequest& request, uint64_t now, Request
     candidate.occupied = true;
     candidate.generation = ++lastId_;
     candidate.queueDeadlineUs =
-        cutoff(now, request.transfer.deadlineUs, request.transfer.queueTimeoutUs);
+        C::serviceCutoff(request.transfer, now);
     candidate.request = request;
     candidate.completion.id.owner = this;
     candidate.completion.id.slot = uint8_t(free);
@@ -648,12 +669,10 @@ void CanBusOwner::resyncRoutes(uint64_t now) noexcept {
             continue; // An unread stop or marker result; nothing is sent meanwhile.
         // The configured marker budgets, or else those the application chose for the route's
         // last request; no deadline of earlier work is extended.
-        const uint32_t queueUs = r.reuse.markerQueueTimeoutUs ? r.reuse.markerQueueTimeoutUs
-                                                              : r.queueTimeoutUs;
         const uint32_t responseUs = r.reuse.markerResponseTimeoutUs
                                         ? r.reuse.markerResponseTimeoutUs
                                         : r.responseTimeoutUs;
-        if (!queueUs || !responseUs || lastId_ == UINT32_MAX) {
+        if (!responseUs || lastId_ == UINT32_MAX) {
             // No budget configured or known for this route (the owner invents none) or no
             // identity left: report and end the step; admitDrainMarker remains.
             r.pending = false;
@@ -667,9 +686,8 @@ void CanBusOwner::resyncRoutes(uint64_t now) noexcept {
         marker.readEffect = C::SdoReadEffect::ACCEPTED_UNQUALIFIED;
         marker.uploadSize = C::SdoUploadSize::EXACT;
         marker.allowSegmentedUpload = false;
-        marker.queueTimeoutUs = queueUs;
         marker.responseTimeoutUs = responseUs;
-        const uint64_t budget = uint64_t(queueUs) + responseUs;
+        const uint64_t budget = MotorControlCAN::serviceBudgetUs(responseUs);
         marker.deadlineUs = now > UINT64_MAX - budget ? UINT64_MAX : now + budget;
         bool ready = false;
         // The first listed object that is neither the last completed nor a retained pair.
@@ -803,7 +821,7 @@ void CanBusOwner::expire(uint64_t now) noexcept {
                 services_.invalidate(slot.native.channel, now);
                 collect();
             }
-        } else if (now >= slot.request.transfer.deadlineUs)
+        } else if (C::serviceDeadlineExpired(slot.request.transfer, now))
             finish(i, CompletionReason::DEADLINE, now);
         else if (slot.outsideSequence ? !markerCurrent(slot) : !sequence(slot.request.sequence))
             finish(i, CompletionReason::INVALIDATED, now);
@@ -1186,7 +1204,6 @@ bool CanBusOwner::service(uint64_t now, const ServiceBudget& budget) noexcept {
         slot.completion.acceptedCorrelation |= markActive(unsigned(c));
         if (!slot.outsideSequence) {
             // A later resync marker uses the budgets the application chose for this route.
-            resync_[c].queueTimeoutUs = slot.request.transfer.queueTimeoutUs;
             resync_[c].responseTimeoutUs = slot.request.transfer.responseTimeoutUs;
         }
         active_[c] = index;
@@ -1658,7 +1675,7 @@ void CanBusOwner::cancelSlot(unsigned index, CompletionReason reason, uint64_t n
             slot.localCancellation = true;
         }
         collect();
-    } else if (now >= slot.request.transfer.deadlineUs)
+    } else if (C::serviceDeadlineExpired(slot.request.transfer, now))
         finish(index, CompletionReason::DEADLINE, now);
     else if (now >= slot.queueDeadlineUs)
         finish(index, CompletionReason::QUEUE_EXPIRED, now);

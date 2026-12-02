@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Configurable motion timing
+
+- Added binding-specific SDO response timeouts with finite queue, pending transmit and reply cutoffs.
+- Added explicit unbounded move and home observation, move deadline estimates, immutable replacement
+  deadlines and independent evidence age settings. The console exposes the binding policy through `timing`.
+- Qualified TPDO fields can supply decisions with their actual acquisition window. Incomplete evidence
+  falls back to SDO. An explicit HALT keeps its own stop kind.
+
 ### Switch-ready CL86-C motion (prompt 77)
 
 - Position, finite velocity and homing now require fresh, same-axis DI and drive soft-limit evidence.

@@ -294,9 +294,10 @@ quarantine. No abort is automatically replayed.
 
 All times are supplied nondecreasing, nonwrapping `uint64_t` microseconds;
 zero is valid. The absolute exclusive `deadlineUs` is copied at admission and
-never renewed. `queueTimeoutUs` and `responseTimeoutUs` are explicit nonzero
-host policies, not Lichuan timing guarantees. Each cutoff is computed from the
-remaining overall budget before addition, including near `UINT64_MAX`. Native
+never renewed. `responseTimeoutUs` supplies the finite queue-to-handoff
+and reply intervals, including for a move or home with no overall deadline.
+The [binding timing contract](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/can_owner.md#binding-timing) defines host defaults
+and the earlier-deadline rule. Native
 per-step timers receive zero elapsed time: owner microsecond cutoffs govern all
 queue, transmission and response intervals instead of the stack resetting an
 overall lease after progress.
@@ -409,7 +410,7 @@ Whether the route is used again is a named, settable policy per binding, `SdoReu
 
 | Policy | After a timeout with possible TX |
 | --- | --- |
-| `ACCEPTED_RISK_WITH_MARKER` (documented default) | Once local TX of the request and its abort has retired and no stop waits on the node, the owner itself sends one marker read, counted and logged: the first entry of `SdoReuse::markers` (default `1000:00`, `1018:01`, `1018:02`, `1018:03`, all accepted under DEC-1) that is neither the last completed nor a retained pair, with `markerQueueTimeoutUs` and `markerResponseTimeoutUs` (0 inherits the route's last request budgets). A matching reply reopens the route |
+| `ACCEPTED_RISK_WITH_MARKER` (documented default) | Once local TX of the request and its abort has retired and no stop waits on the node, the owner itself sends one marker read, counted and logged: the first entry of `SdoReuse::markers` (default `1000:00`, `1018:01`, `1018:02`, `1018:03`, all accepted under DEC-1) that is neither the last completed nor a retained pair, with `markerResponseTimeoutUs` (0 inherits the route's last request timeout). A matching reply reopens the route |
 | `ACCEPTED_RISK_WITHOUT_MARKER` | The route reopens after that local TX retirement alone, as CANopenNode and python-canopen reuse a channel; the reopening has the same effects as a marker success. The pairs retained before it stay retained until the route's first success, so the timed-out request's own late reply is absorbed (or completes a same-object request: the accepted risk) instead of counting as contradicting traffic |
 | `NONE` | Today's quarantine; the owner sends nothing and refuses a marker |
 

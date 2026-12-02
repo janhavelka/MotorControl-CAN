@@ -54,19 +54,18 @@ L::ReadTarget target() {
     value.nodeGeneration = 11;
     return value;
 }
-L::ActionOptions options(uint32_t queue = QUEUE, uint32_t response = RESPONSE) {
+L::ActionOptions options(uint32_t response = RESPONSE) {
     L::ActionOptions value;
-    value.service.queueTimeoutUs = queue;
     value.service.responseTimeoutUs = response;
     value.observationIntervalUs = 1000;
-    value.maximumAgeUs = uint64_t(queue + uint64_t(response)) * 9;
+    value.maximumAgeUs = M::serviceBudgetUs(response) * 9;
     value.commandIntervalUs = INTERVAL;
     return value;
 }
 // Shortest deadline lead prepareEnable admits for these budgets.
 uint64_t minimumLead(const L::ActionOptions& o) {
     return 3 * o.commandIntervalUs +
-           L::ENABLE_SERVICE_STEPS * (uint64_t(o.service.queueTimeoutUs) + o.service.responseTimeoutUs) + 1;
+           L::ENABLE_SERVICE_STEPS * M::serviceBudgetUs(o.service.responseTimeoutUs) + 1;
 }
 L::EnableEvidence evidence(uint16_t status = POWER_UP_STATUS, int32_t position = 5000, int32_t velocity = 120) {
     L::EnableEvidence value;
@@ -327,7 +326,6 @@ struct Rig {
         const uint32_t operation = a.beginOperation(deadline, now);
         CHECK(operation);
         L::ReadOptions reads;
-        reads.queueTimeoutUs = QUEUE;
         reads.responseTimeoutUs = RESPONSE;
         CHECK(L::prepareState(state, current(), operation, now, deadline, reads, mask));
         while (state.state == M::ReadState::ACTIVE) {
@@ -356,7 +354,6 @@ struct Rig {
         t.data[0] = uint8_t(value);
         t.data[1] = uint8_t(value >> 8);
         t.deadlineUs = deadline;
-        t.queueTimeoutUs = QUEUE;
         t.responseTimeoutUs = RESPONSE;
         CHECK(a.admitPrepared(t, now) == O::BusAdmission::ACCEPTED);
         if (settle) {
@@ -645,7 +642,7 @@ void refusalsAreAtomic() {
     changed.observationIntervalUs = 0;
     refuses(good, state, fine, operation, now, deadline, changed, bad, M::ActionError::ARGUMENT);
     changed = budgets;
-    changed.service.queueTimeoutUs = 0;
+    changed.service.responseTimeoutUs = 0;
     refuses(good, state, fine, operation, now, deadline, changed, bad, M::ActionError::ARGUMENT);
     changed = budgets;
     changed.service.identityWidths = L::IdentityWidths::MEASURED_U8;
@@ -1052,7 +1049,7 @@ void delaysAndPolling() {
         L::ReadContext state;
         admittedRig(r, state);
         r.drive.followWords = false;
-        const L::ActionOptions quick = options(1000, 1000);
+        const L::ActionOptions quick = options(1000);
         CHECK(r.request(state, evidence(), minimumLead(quick), quick).isOk());
         r.finishEnable();
         const L::ActionContext& c = r.a.enableAction();
@@ -1067,7 +1064,7 @@ void delaysAndPolling() {
         r.drive.followWords = true;
         L::ReadContext state;
         admittedRig(r, state);
-        const L::ActionOptions quick = options(1000, 1000);
+        const L::ActionOptions quick = options(1000);
         CHECK(r.request(state, evidence(POWER_UP_STATUS), minimumLead(quick), quick).isOk());
         runToWords(r, 3);
         r.drive.monitor = 1 | L::MONITOR_RELEASED; // Fake reports released on after 15.
@@ -1216,7 +1213,7 @@ void cancellationAndDeadline() {
         Rig r;
         L::ReadContext state;
         admittedRig(r, state);
-        const L::ActionOptions quick = options(1000, 1000);
+        const L::ActionOptions quick = options(1000);
         const uint64_t cutoff = r.now + minimumLead(quick);
         CHECK(r.request(state, evidence(), minimumLead(quick), quick).isOk());
         r.drive.followWords = false;
@@ -1355,7 +1352,9 @@ void stopAfterEachStep() {
             policy.bestEffortDeadlineUs = r.now + 30000;
             const unsigned from = r.wire.sentCount;
             const E::StopPath path = r.a.requestStop(L::StopKind::QUICK_STOP, state, policy, r.now);
-            CHECK((path != E::StopPath::NONE) == bool(running));
+            // The pre-command cycle cannot veto an expressly requested best-effort 000B.
+            const bool stopExpected = running || !known;
+            CHECK((path != E::StopPath::NONE) == stopExpected);
             for (unsigned i = 0; i < 20; ++i) {
                 r.step();
                 C::SdoCompletion ignored;
@@ -1364,7 +1363,7 @@ void stopAfterEachStep() {
             unsigned stops = 0;
             for (unsigned i = from; i < r.wire.sentCount; ++i)
                 stops += wordAt(r, i, 0x000b);
-            CHECK(stops == running);
+            CHECK(stops == unsigned(stopExpected));
         }
     {   // A time that moved backward refuses the stop but still ends the enable.
         Rig r;
@@ -1384,7 +1383,7 @@ void stopAfterEachStep() {
         r.steps(40);
         CHECK(wordsFrom(r, r.startFrame) == admitted);
     }
-    {   // 15 acknowledged, its cycle unfinished: no fresh state yet, so the best-effort word goes.
+    {   // 15 acknowledged, its cycle unfinished: fetch a new report before issuing the selected HALT.
         Rig r;
         L::ReadContext state;
         admittedRig(r, state);
@@ -1398,14 +1397,13 @@ void stopAfterEachStep() {
         policy.bestEffortDeadlineUs = r.now + 30000;
         const unsigned from = r.wire.sentCount;
         // Its own later state is not yet complete; an earlier state read predates the word.
-        CHECK(r.a.requestStop(L::StopKind::HALT, state, policy, r.now) == E::StopPath::HELD ||
-              r.a.stopPath() == E::StopPath::BEST_EFFORT);
-        r.steps(10);
+        CHECK(r.a.requestStop(L::StopKind::HALT, state, policy, r.now) == E::StopPath::ACQUIRING);
+        r.steps(40);
         CHECK(wordsFrom(r, from) == 1);
         unsigned word = from;
-        while (r.wire.sent[word].data[0] != 0x2b)
+        while (word < r.wire.sentCount && r.wire.sent[word].data[0] != 0x2b)
             ++word;
-        CHECK(wordAt(r, word, 0x000b));
+        CHECK(word < r.wire.sentCount && wordAt(r, word, 0x010f));
         CHECK(r.a.enableAction().outcome == M::ActionOutcome::CANCELLED);
     }
     for (unsigned kind = 0; kind < 2; ++kind) {

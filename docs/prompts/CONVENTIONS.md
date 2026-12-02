@@ -144,10 +144,13 @@ qualified velocity feedback sample crossing the host window. Each is a terminal
 reason, separate from completion and any subsequent checked stop. An effective
 input does not establish why the drive stopped. `InputWiring` is a caller fact.
 
-**Deadline cutoff.** Every operation applies one processing-time cutoff:
-`now >= deadlineUs` expires, even if the frame was received earlier. The deadline
-instant itself has expired, and evidence with `completedUs >= deadlineUs` also
-expires. Reads, settings and actions already apply this rule; prompts 33-36 reuse it.
+**Deadline cutoff.** An explicit deadline expires at processing time when
+`now >= deadlineUs`, including an earlier-captured frame processed at equality.
+A move or home can explicitly omit its overall deadline. Every SDO attempt
+still has a finite pre-handoff cutoff from queue admission and a finite reply
+cutoff from handoff. Both use the same binding timeout and are clamped to any
+earlier operation deadline. No step, replacement or observed activity renews
+that deadline. See [binding timing](../can_owner.md#binding-timing).
 
 The names share intent across stepper and servo drives. Common axis identity is
 logical, separate from protocol endpoint/channel/subaxis. Do not copy RS

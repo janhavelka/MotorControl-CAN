@@ -126,7 +126,7 @@ def soak_line(trial, duration_s, interval_ms, summary_s, reads, repair=None):
     """The one multi-byte console request, parsed by parseSoakCommand in the firmware.
 
     repair, when given, is prompt 55's (response_us, nodes, marker_ms) tail: each service's response
-    budget (0 the firmware default), the node mask (bit0 node 1, bit1 node 2, bit2 the absent node 3 on
+    budget (0 uses each selected binding's timeout), the node mask (bit0 node 1, bit1 node 2, bit2 the absent node 3 on
     the image's third SDO channel) and the marker response budget (0 none): the owner's marker budget on
     the planned nodes and the soak's one explicit marker after the owner's own resync step ended without
     reopening."""
@@ -613,8 +613,8 @@ def arguments(argv):
     parser.add_argument("--dry-run", action="store_true", help="Print the plan; touches nothing")
     # Prompt 55 (images whose SOAK_BEGIN has reuse=): a short response budget and the repair it causes.
     parser.add_argument("--response-us", type=int,
-                        help="Each service's response budget, 100..250000 us; below the drive's reply time "
-                             "every read's first upload times out")
+                        help="Override the selected bindings' timeouts with 100..250000 us. An omitted value "
+                             "uses each binding's timeout recorded in SOAK_BEGIN.")
     parser.add_argument("--nodes", type=int, choices=(1, 2, 3, 5, 6, 7),
                         help="Node mask: 1 node 1, 2 node 2, 3 both; plus 4 the absent node 3, probed once a "
                              "second on the image's third SDO channel")

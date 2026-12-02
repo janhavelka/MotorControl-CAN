@@ -49,6 +49,8 @@ void targetValue(MotionValue& result, const M::PreparedTarget& value) {
     result.errorBound = value.absoluteErrorBound;
 }
 void actionResult(MotionResult& result, const L::ActionContext& action) {
+    result.responseTimeoutUs = action.options.service.responseTimeoutUs;
+    result.maximumAgeUs = action.options.maximumAgeUs;
     result.state = action.state;
     result.outcome = action.outcome;
     result.status = action.status;
@@ -161,16 +163,16 @@ M::Status ProbeMotion::prerequisite() const noexcept {
                        "motion needs the registered session and exact live target");
     return M::Ok();
 }
-M::Status ProbeMotion::admission(uint64_t now, uint64_t deadline, bool motion) const noexcept {
+M::Status ProbeMotion::admission(uint64_t now, uint64_t deadline, bool motion, bool noDeadline) const noexcept {
     if (motion && hold_.signal() != L::EnableFaultSignal::NONE)
         return refused(M::ActionError::STATE, L::enableFaultMessage(hold_.signal()));
     const M::Status valid = prerequisite();
     if (!valid)
         return valid;
-    if (!timeValid(now) || deadline <= now)
+    if (!timeValid(now) || (noDeadline ? deadline != 0 : deadline <= now))
         return refused(M::ActionError::TIME, "invalid motion time or exclusive deadline");
     if (nextId_ == UINT32_MAX)
-        return refused(M::ActionError::STATE, "motion identities exhausted");
+        return refused(M::ActionError::STATE, "IDS_EXHAUSTED: motion identities");
     // A retained stop owns native contexts and history until explicit release. In particular,
     // a velocity run must not overwrite a retained stop when its own duration expires.
     if (stopRetained(L::StopKind::HALT) || stopRetained(L::StopKind::QUICK_STOP))
@@ -269,8 +271,8 @@ M::Status ProbeMotion::setLimitObservations(const L::StopInputAssignment& assign
     if (!sameTarget(assignment.target, current_) || !sameTarget(limits.target, current_))
         return refused(M::ActionError::STATE, "limit observation target changed");
     const auto fresh = [now, age](const L::ReadWindow& window) {
-        return age && window.earliestUs <= window.latestUs && window.latestUs <= now &&
-               now - window.earliestUs <= age;
+        return window.earliestUs <= window.latestUs && window.latestUs <= now &&
+               !M::ageGuardExceeded(window.earliestUs, now, age);
     };
     if (!fresh(assignment.window) || !fresh(limits.window))
         return refused(M::ActionError::STATE, "limit observations are stale");
@@ -281,9 +283,9 @@ M::Status ProbeMotion::setLimitObservations(const L::StopInputAssignment& assign
 bool ProbeMotion::inputAssignment(uint64_t now, uint64_t age,
                                    L::StopInputAssignment& output) const noexcept {
     const L::ReadWindow& window = limitAssignment_.window;
-    if (!current() || !sameTarget(limitAssignment_.target, current_) || !age ||
+    if (!current() || !sameTarget(limitAssignment_.target, current_) ||
         window.earliestUs > window.latestUs || window.latestUs > now ||
-        now - window.earliestUs > age)
+        M::ageGuardExceeded(window.earliestUs, now, age))
         return false;
     output = limitAssignment_;
     return true;
@@ -299,7 +301,7 @@ L::SoftLimitState ProbeMotion::softLimitState(uint64_t now, uint64_t age) const 
     return current() ? L::getSoftLimitState(limitObservation_, app_.readContext(), current_, now, age)
                      : L::SoftLimitState::UNKNOWN;
 }
-void ProbeMotion::limitPolicy(const L::ReadContext& state, uint64_t now, uint64_t age,
+M::Status ProbeMotion::limitPolicy(const L::ReadContext& state, uint64_t now, uint64_t age,
                               const L::MotionLimitOptions* supplied, L::DriveInputFacts& inputs,
                               L::MotionLimitOptions& options) const noexcept {
     if (supplied)
@@ -307,11 +309,16 @@ void ProbeMotion::limitPolicy(const L::ReadContext& state, uint64_t now, uint64_
     options.inputGuard = options.inputGuard && limitGuard_;
     const M::InputWiring unknown[7] = {};
     const auto& wiring = wiringBinding_ == current_.channel.binding.bindingGeneration ? inputWiring_ : unknown;
-    if (!options.inputs &&
-        L::getDriveInputFacts(limitAssignment_, state, current_, wiring, now, age, inputs))
-        options.inputs = &inputs;
+    if (!options.inputs) {
+        const M::Status levels = L::getDriveInputFacts(limitAssignment_, state, current_, wiring, now, age, inputs);
+        if (!levels && levels.detail == int32_t(M::ReadError::TIME))
+            return levels;
+        if (levels)
+            options.inputs = &inputs;
+    }
     if (!options.softLimits && !options.softObservation)
         options.softObservation = &limitObservation_;
+    return M::Ok();
 }
 M::Status ProbeMotion::configureCommandScale(const M::UnitScale& scale, uint64_t now) noexcept {
     M::AxisConfig candidate = axis_;
@@ -467,6 +474,13 @@ M::Status ProbeMotion::setStopPrerequisites(const L::ReadContext& state,
     L::ActionOptions checked = policy.options;
     checked.service.identityWidths = L::IdentityWidths::DECLARED_U16;
     checked.service.countWidths = L::CountWidths::DECLARED_U8;
+    M::TimingPolicy timing;
+    if (owner_.timingConfigured(axis_.binding) && owner_.timing(axis_.binding, timing)) {
+        checked.maximumAgeUs = timing.stopAgeUs;
+        checked.service.responseTimeoutUs = timing.responseTimeoutUs;
+    }
+    if (checked.maximumAgeUs && checked.maximumAgeUs < M::minimumStopAgeUs(checked.service.responseTimeoutUs))
+        return refused(M::ActionError::ARGUMENT, "maximumAgeUs below the five-field stop service budget");
     if (!L::stopOptionsValid(checked) || !policy.deadlineUs ||
         (policy.bestEffortDeadlineUs && policy.bestEffortDeadlineUs < policy.deadlineUs))
         return refused(M::ActionError::ARGUMENT, "invalid explicit stop policy");
@@ -595,13 +609,76 @@ void ProbeMotion::accept(MotionKind kind, uint32_t operation, uint64_t now) noex
     lastUs_ = now;
     snapshotNormal();
 }
+uint64_t ProbeMotion::evidenceAgeUs(MotionKind kind) const noexcept {
+    M::TimingPolicy timing;
+    const bool configured = owner_.timingConfigured(axis_.binding) && owner_.timing(axis_.binding, timing);
+    switch (kind) {
+    case MotionKind::MOVE: return configured ? timing.moveAgeUs : moveOptions_.maximumAgeUs;
+    case MotionKind::VELOCITY: return configured ? timing.velocityAgeUs : velocityOptions_.maximumAgeUs;
+    case MotionKind::HOME: return configured ? timing.homeAgeUs : homeOptions_.maximumAgeUs;
+    case MotionKind::STOP_NORMAL:
+    case MotionKind::STOP_FAST: return configured ? timing.stopAgeUs : stopPolicy_.options.maximumAgeUs;
+    default: return 0;
+    }
+}
+M::Status ProbeMotion::estimateMoveDeadline(const M::MoveRequest& request, const L::MoveProfile& profile,
+                                             uint64_t now, uint64_t& cutoff) noexcept {
+    M::TimingPolicy timing;
+    if (!current() || !timeValid(now) || !owner_.timing(current_.channel.binding, timing))
+        return refused(M::ActionError::TARGET, "estimate needs current axis; give deadline MS|none");
+    M::PreparedTarget position;
+    M::PreparedVelocityTarget speed;
+    M::AxisReference witness = reference_;
+    witness.nowUs = now;
+    M::Status s = M::preparePosition(request.position, axis_, witness.nativeKnown ? &witness : nullptr, position);
+    if (!s)
+        return s;
+    s = M::prepareVelocityTarget(request.speed, axis_, speed);
+    if (!s)
+        return s;
+    M::AxisReference actual;
+    if (!request.position.relative && moveState_) {
+        const uint64_t age = owner_.timingConfigured(axis_.binding) ? timing.moveAgeUs : moveOptions_.maximumAgeUs;
+        const L::ReadContext& state = session_.decisionState(*moveState_, L::DECISION_POSITION, now, age);
+        L::StateObservation feedback;
+        if (state.state == M::ReadState::SUCCEEDED && !state.uncertain &&
+            L::getDecisionBlock(state, L::StateBlock::FEEDBACK, current_, now, age, feedback, L::DECISION_POSITION) &&
+            !feedback.fields[0].acceptedCorrelation) {
+            const int64_t raw = feedback.actualPosition;
+            const uint64_t captured = feedback.fields[0].earliestUs;
+            if (moveFeedbackPresent_ && moveFeedback_.record && moveFeedback_.sameIncrement &&
+                M::sameBinding(moveFeedback_.binding, axis_.binding) &&
+                moveFeedback_.referenceGeneration == axis_.referenceGeneration &&
+                moveFeedback_.nodeGeneration == current_.nodeGeneration) {
+                const int64_t offset = moveFeedback_.commandMinusFeedback;
+                if ((raw > 0 && offset > INT64_MAX - raw) || (raw < 0 && offset < INT64_MIN - raw))
+                    return refused(M::ActionError::ARGUMENT, "6064 coordinate overflow; give deadline MS|none");
+                actual.nativePosition = raw + offset;
+                actual.source = M::ScaleSource::QUALIFIED;
+                actual.nativeKnown = true;
+            } else if (witness.nativeKnown && witness.basis == M::RelativeBasis::ACTUAL &&
+                       (witness.source == M::ScaleSource::READBACK || witness.source == M::ScaleSource::QUALIFIED) &&
+                       M::sameBinding(witness.binding, axis_.binding) &&
+                       witness.referenceGeneration == axis_.referenceGeneration &&
+                       witness.observedUs == captured && witness.nativePosition == raw) {
+                actual = witness;
+            }
+            actual.binding = axis_.binding;
+            actual.referenceGeneration = axis_.referenceGeneration;
+            actual.observedUs = captured;
+            actual.maximumAgeUs = age;
+        }
+    }
+    return L::estimateMoveDeadline(position, speed, axis_, actual.nativeKnown ? &actual : nullptr,
+                                   profile, timing.estimateFactorPercent, timing.estimateMarginUs, now, cutoff);
+}
 M::Status ProbeMotion::requestMove(const M::MoveRequest& request, uint64_t now,
-                                   uint64_t deadline) noexcept {
-    return requestMove(request, moveProfile_, now, deadline);
+                                   uint64_t deadline, bool noDeadline) noexcept {
+    return requestMove(request, moveProfile_, now, deadline, noDeadline);
 }
 M::Status ProbeMotion::requestMove(const M::MoveRequest& request, const L::MoveProfile& profile,
-                                   uint64_t now, uint64_t deadline) noexcept {
-    const M::Status valid = admission(now, deadline, true);
+                                   uint64_t now, uint64_t deadline, bool noDeadline) noexcept {
+    const M::Status valid = admission(now, deadline, true, noDeadline);
     if (!valid)
         return valid;
     if (!moveState_ || !moveIdentity_)
@@ -623,14 +700,24 @@ M::Status ProbeMotion::requestMove(const M::MoveRequest& request, const L::MoveP
     if (!checked)
         return checked;
     const L::MoveEvidence& evidence = record ? recordEvidence : moveEvidence_;
+    L::MoveOptions options = moveOptions_;
+    options.noDeadline = noDeadline;
+    M::TimingPolicy timing;
+    if (owner_.timingConfigured(axis_.binding) && owner_.timing(axis_.binding, timing)) {
+        options.service.responseTimeoutUs = timing.responseTimeoutUs;
+        options.maximumAgeUs = timing.moveAgeUs;
+    }
+    const L::ReadContext& decision = session_.decisionState(*moveState_, L::DECISION_STOP | L::DECISION_INPUTS, now, options.maximumAgeUs);
     O::LichuanAxisInputs facts;
-    facts.state = moveState_;
+    facts.state = &decision;
     facts.identity = moveIdentity_;
     facts.move = &evidence;
     L::DriveInputFacts inputs;
     L::MotionLimitOptions limits;
-    L::MoveOptions options = moveOptions_;
-    limitPolicy(*moveState_, now, options.maximumAgeUs, options.limits, inputs, limits);
+
+    const M::Status policyStatus = limitPolicy(decision, now, options.maximumAgeUs, options.limits, inputs, limits);
+    if (!policyStatus)
+        return policyStatus;
     options.limits = &limits;
     facts.moveOptions = &options;
     facts.moveProfile = &profile;
@@ -704,11 +791,20 @@ M::Status ProbeMotion::requestVelocity(const M::FiniteVelocityRequest& request,
     if (!velocityState_ || !velocityIdentity_ || kind > L::StopKind::QUICK_STOP)
         return refused(M::ActionError::ARGUMENT,
                        "velocity prerequisites or stop selection missing");
+
     L::VelocityOptions options = velocityOptions_;
+    M::TimingPolicy timing;
+    if (owner_.timingConfigured(axis_.binding) && owner_.timing(axis_.binding, timing)) {
+        options.service.responseTimeoutUs = timing.responseTimeoutUs;
+        options.maximumAgeUs = timing.velocityAgeUs;
+    }
+    const L::ReadContext& decision = session_.decisionState(*velocityState_, L::DECISION_MOTION | L::DECISION_INPUTS, now, options.maximumAgeUs);
     options.stopKind = kind;
     L::DriveInputFacts inputs;
     L::MotionLimitOptions limits;
-    limitPolicy(*velocityState_, now, options.maximumAgeUs, options.limits, inputs, limits);
+    const M::Status policyStatus = limitPolicy(decision, now, options.maximumAgeUs, options.limits, inputs, limits);
+    if (!policyStatus)
+        return policyStatus;
     options.limits = &limits;
     if (travelGuard_)
         options.travelGuard = &reference_;
@@ -723,11 +819,11 @@ M::Status ProbeMotion::requestVelocity(const M::FiniteVelocityRequest& request,
         checked = L::makeVelocityEvidence(recordEvidence, *record, kind);
     if (checked && record)
         checked = L::checkRecordVelocity(*record, recordEvidence, request, profile, axis_,
-                                         *velocityState_, current_, now, options);
+                                         decision, current_, now, options);
     if (!checked)
         return checked;
     O::LichuanAxisInputs facts;
-    facts.state = velocityState_;
+    facts.state = &decision;
     facts.identity = velocityIdentity_;
     facts.velocity = record ? &recordEvidence : &velocityEvidence_;
     facts.velocityProfile = &profile;
@@ -766,22 +862,32 @@ M::Status ProbeMotion::requestVelocityChange(uint32_t id, const M::VelocityReque
     return status;
 }
 M::Status ProbeMotion::requestHome(const L::HomeRequest& request, uint64_t now,
-                                   uint64_t deadline) noexcept {
-    const M::Status valid = admission(now, deadline, true);
+                                   uint64_t deadline, bool noDeadline) noexcept {
+    const M::Status valid = admission(now, deadline, true, noDeadline);
     if (!valid)
         return valid;
     if (!homeState_ || !homeIdentity_ || !inputs_ || !driver_)
         return refused(M::ActionError::STATE, "method-specific home prerequisites are missing");
+    L::HomeOptions options = homeOptions_;
+    options.noDeadline = noDeadline;
+    M::TimingPolicy timing;
+    if (owner_.timingConfigured(axis_.binding) && owner_.timing(axis_.binding, timing)) {
+        options.service.responseTimeoutUs = timing.responseTimeoutUs;
+        options.maximumAgeUs = timing.homeAgeUs;
+    }
+    const L::ReadContext& decision = session_.decisionState(*homeState_, L::DECISION_MOTION | L::DECISION_INPUTS, now, options.maximumAgeUs);
     O::LichuanAxisInputs facts;
-    facts.state = homeState_;
+    facts.state = &decision;
     facts.identity = homeIdentity_;
     facts.inputs = inputs_;
     facts.driver = driver_;
     facts.home = &homeEvidence_;
     L::DriveInputFacts inputs;
     L::MotionLimitOptions limits;
-    L::HomeOptions options = homeOptions_;
-    limitPolicy(*homeState_, now, options.maximumAgeUs, options.limits, inputs, limits);
+
+    const M::Status policyStatus = limitPolicy(decision, now, options.maximumAgeUs, options.limits, inputs, limits);
+    if (!policyStatus)
+        return policyStatus;
     options.limits = &limits;
     facts.homeOptions = &options;
     facts.homeParameters = &request;
@@ -954,14 +1060,14 @@ M::Status ProbeMotion::startAction(MotionKind kind, uint8_t modeRaw, const L::Re
         return refused(M::ActionError::ARGUMENT, "only enable, mode select and release read their own report");
     if (actionReportNamed())
         return refused(M::ActionError::STATE, "a report is named: the request of that kind consumes it");
-    if (!reads.queueTimeoutUs || !reads.responseTimeoutUs || !options.maximumAgeUs)
-        return refused(M::ActionError::ARGUMENT, "read budgets and an age cap are required");
+    if (!M::validResponseTimeout(reads.responseTimeoutUs))
+        return refused(M::ActionError::ARGUMENT, "valid responseTimeoutUs is required");
     if (session_.busy())
         return refused(M::ActionError::STATE, "the axis session is busy");
     const uint32_t first = session_.nextOperation();
     const uint8_t count = preparationReads(kind);
     if (!first || first > UINT32_MAX - count)
-        return refused(M::ActionError::STATE, "operation identities exhausted");
+        return refused(M::ActionError::STATE, "IDS_EXHAUSTED: operation identities");
     plannedKind_ = kind;
     plannedMode_ = modeRaw;
     plannedReads_ = reads;
@@ -1127,7 +1233,7 @@ const MotionStopResult* ProbeMotion::stopResult(L::StopKind kind) const noexcept
 }
 M::Status ProbeMotion::requestStop(L::StopKind kind, uint64_t now) noexcept {
     if (!graph() || !M::sameBinding(current_.channel.binding, session_.binding()))
-        return refused(M::ActionError::TARGET, "stop needs the attached axis's exact binding");
+        return refused(M::ActionError::TARGET, "INVALID_BINDING: stop needs the attached axis");
     // A controller recovery may have advanced nodeGeneration. Verify the actual route at its
     // current epoch without demanding the unusable reservation that best effort exists to bypass.
     M::Generation node = 0;
@@ -1135,7 +1241,7 @@ M::Status ProbeMotion::requestStop(L::StopKind kind, uint64_t now) noexcept {
     if (!owner_.nodeEpochs(current_.channel.binding, node, sessions) ||
         !owner_.matchesChannel(current_.channel, node))
         return refused(M::ActionError::TARGET,
-                       "stop route differs from the configured owner channel");
+                       "INVALID_BINDING: stop route differs from the owner channel");
     const L::ActionContext& halt = session_.stopAction(L::StopKind::HALT);
     const bool escalation = session_.stopActive() && kind == L::StopKind::QUICK_STOP &&
                             session_.stopPath() == StopPath::CONFIRMED &&
@@ -1148,12 +1254,15 @@ M::Status ProbeMotion::requestStop(L::StopKind kind, uint64_t now) noexcept {
     // the native validator uses its retained command/cycle evidence, with the same cutoff.
     const L::ReadContext* state =
         stopState_ ? stopState_ : (escalation && ownHalt ? &halt.read : nullptr);
+    if (kind > L::StopKind::QUICK_STOP)
+        return refused(M::ActionError::ARGUMENT, "invalid stop kind");
+    if (nextId_ == UINT32_MAX)
+        return refused(M::ActionError::STATE, "IDS_EXHAUSTED");
+    if (stopRetained(kind))
+        return refused(M::ActionError::STATE, "RESULTS_FULL: stop result is retained");
     if (!timeValid(now) || !state || stopPolicy_.deadlineUs <= now)
         return refused(M::ActionError::TIME,
                        "explicit fresh stop policy and nondecreasing time required");
-    if (kind > L::StopKind::QUICK_STOP || nextId_ == UINT32_MAX || stopRetained(kind))
-        return refused(M::ActionError::STATE,
-                       "stop kind, identity or reserved result slot unavailable");
     snapshotStops();
     if ((stopRetained(L::StopKind::HALT) || stopRetained(L::StopKind::QUICK_STOP)) && !escalation)
         return refused(M::ActionError::STATE, "only fast may supersede a running normal stop");
@@ -1161,7 +1270,13 @@ M::Status ProbeMotion::requestStop(L::StopKind kind, uint64_t now) noexcept {
     const uint32_t oldBest = session_.bestEffort().operation;
     O::LichuanAxisInputs facts;
     facts.state = state;
-    facts.stop = &stopPolicy_;
+    StopPolicy policy = stopPolicy_;
+    M::TimingPolicy timing;
+    if (owner_.timingConfigured(axis_.binding) && owner_.timing(axis_.binding, timing)) {
+        policy.options.maximumAgeUs = timing.stopAgeUs;
+        policy.options.service.responseTimeoutUs = timing.responseTimeoutUs;
+    }
+    facts.stop = &policy;
     O::LichuanAxisProfile selected(session_, facts);
     const M::AxisStopKind stop = kind == L::StopKind::HALT ? M::AxisStopKind::HALT : M::AxisStopKind::QUICK_STOP;
     const M::Status admission = M::AxisSession(selected).prepareStop(stop, stopPolicy_.deadlineUs, now);
@@ -1171,11 +1286,12 @@ M::Status ProbeMotion::requestStop(L::StopKind kind, uint64_t now) noexcept {
     // terminal, not this call's boolean, establishes whether any frame could have left.
     snapshotNormal();
     if (path == StopPath::NONE)
-        return refused(M::ActionError::STATE,
-                       "native stop refused; inspect interrupted motion evidence");
+        return admission;
     const unsigned slot = static_cast<unsigned>(kind);
     MotionStopResult& retained = stops_[slot];
     new (&retained) MotionStopResult();
+    retained.result.responseTimeoutUs = policy.options.service.responseTimeoutUs;
+    retained.result.maximumAgeUs = policy.options.maximumAgeUs;
     retained.result.kind =
         kind == L::StopKind::HALT ? MotionKind::STOP_NORMAL : MotionKind::STOP_FAST;
     retained.result.id = ++nextId_;
@@ -1228,6 +1344,8 @@ void ProbeMotion::snapshotNormal() noexcept {
     if (!retained() || terminal(normal_.state) || preparing_)
         return;
     if (const L::MoveContext* c = nativeMove()) {
+        normal_.responseTimeoutUs = c->options.service.responseTimeoutUs;
+        normal_.maximumAgeUs = c->options.maximumAgeUs;
         normal_.inputGuardOff = c->inputAdmission.guardOff;
         normal_.retryClass = c->retryClass;
         normal_.state = c->state;
@@ -1253,6 +1371,8 @@ void ProbeMotion::snapshotNormal() noexcept {
         if (c->observationEvidencePresent)
             abortEvidence(normal_, c->observationEvidence);
     } else if (const L::VelocityContext* c = nativeVelocity()) {
+        normal_.responseTimeoutUs = c->options.service.responseTimeoutUs;
+        normal_.maximumAgeUs = c->options.maximumAgeUs;
         normal_.inputGuardOff = c->inputAdmission.guardOff;
         normal_.travelGuard = c->travelGuard;
         normal_.travelPollDistance = c->travelPollDistance;
@@ -1283,6 +1403,8 @@ void ProbeMotion::snapshotNormal() noexcept {
         if (c->stopOperation)
             abortEvidence(normal_, c->stopEvidence);
     } else if (const L::HomeContext* c = nativeHome()) {
+        normal_.responseTimeoutUs = c->options.service.responseTimeoutUs;
+        normal_.maximumAgeUs = c->options.maximumAgeUs;
         normal_.retryClass = c->retryClass;
         normal_.state = c->state;
         normal_.outcome = c->outcome;
@@ -1329,6 +1451,9 @@ void ProbeMotion::snapshotStops() noexcept {
         if (!held.result.id || terminal(held.result.state))
             continue;
         const L::ActionContext& action = session_.stopAction(static_cast<L::StopKind>(n));
+        if (!held.sequenced.present && held.path == StopPath::ACQUIRING &&
+            action.operation == held.result.nativeOperation)
+            stopAttempt(held.sequenced, action);
         if (held.sequenced.present && action.operation == held.sequenced.operation)
             stopAttempt(held.sequenced, action);
         if (held.superseded) {

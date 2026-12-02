@@ -119,7 +119,7 @@ int main() {
     preOperational.processedUs = 10;
     preOperational.generation = route.nodeGeneration;
     L::ReadOptions options;
-    options.queueTimeoutUs = options.responseTimeoutUs = 250000;
+    options.responseTimeoutUs = 250000;
     const uint64_t deadline = 8000000, age = 3000000;
     std::puts("Baseline, nine exact uploads:");
     C::SdoCompletion baseline[9];
@@ -134,7 +134,7 @@ int main() {
         t.size = kWidth[i];
         t.requirePreOperational = true;
         t.deadlineUs = deadline;
-        t.queueTimeoutUs = t.responseTimeoutUs = 250000;
+        t.responseTimeoutUs = 250000;
         if (!exchange(t, kBaseline[i].request, kBaseline[i].reply, now, baseline[i]))
             return 1;
         now += 10;

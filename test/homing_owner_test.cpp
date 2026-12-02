@@ -14,6 +14,7 @@ static const char* scenario = "";
     } while (false)
 #include "support/VelocityRig.h"
 #include "LichuanAxisProfile.h"
+#include <MotorControlCAN/profiles/lichuan_c/Pdo.h>
 namespace {
 namespace M = MotorControlCAN;
 namespace C = MotorControlCAN::CANOPEN;
@@ -236,7 +237,7 @@ struct Rig {
         word.size = 2;
         word.data[0] = 15;
         word.deadlineUs = now + DEADLINE;
-        word.queueTimeoutUs = word.responseTimeoutUs = 1000;
+        word.responseTimeoutUs = 1000;
         CHECK(session.admitPrepared(word, now) == O::BusAdmission::ACCEPTED);
         step();
         step();
@@ -390,6 +391,82 @@ void commonHomingMatchesNative() {
     CHECK(selected.axis.binding.configurationGeneration == direct.axis.binding.configurationGeneration &&
           selected.axis.referenceGeneration == direct.axis.referenceGeneration);
 }
+void homeFromTwoQualifiedRoutes(bool withdrawBeforeTrigger) {
+    scenario = "qualified admission and the home's own coordinate invalidation";
+    if (C::SdoClient::PDO_ROUTES < 2)
+        return;
+    Rig r;
+    r.ready();
+    const auto t = r.current();
+    for (unsigned n = 0; n < 2; ++n) {
+        C::PdoMap map;
+        map.number = uint16_t(n + 1);
+        map.count = n ? 2 : 4;
+        if (n) {
+            map.words[0] = 0x60640020;
+            map.words[1] = 0x606c0020;
+        } else {
+            map.words[0] = 0x21000010;
+            map.words[1] = 0x21010010;
+            map.words[2] = 0x60410010;
+            map.words[3] = 0x60610008;
+        }
+        C::PdoMapEvidence e;
+        e.route.binding = t.channel.binding;
+        e.route.generation = 1;
+        e.route.cobId = n ? 0x281 : 0x181;
+        const auto profile = L::pdoProfile(t.channel.binding.endpoint.profile);
+        CHECK(C::validatePdoMap(map, profile, e.route.layout));
+        e.nodeGeneration = t.nodeGeneration;
+        e.startedUs = e.observedUs = r.now;
+        e.source = C::PdoMapSource::REVIEWED_CONFIGURATION;
+        e.evidenceId = 51 + n;
+        e.communicationKnown = true;
+        e.cobIdParameter = e.route.cobId;
+        e.transmissionType = 255;
+        CHECK(r.services.configurePdo(uint8_t(n), 0, e, profile, C::PdoObserver(), r.now));
+        C::PdoQualification q;
+        q.route = e.route;
+        q.nodeGeneration = t.nodeGeneration;
+        q.establishedUs = r.now;
+        q.basis = C::PdoSampleBasis::PRODUCER_AND_INGRESS_RETIRED;
+        q.evidenceId = 53 + n;
+        CHECK(r.services.qualifyPdo(uint8_t(n), q, r.now));
+    }
+    auto status = OwnerRig::frame(0x181, 7);
+    status.data[4] = 7;
+    status.data[6] = 6;
+    r.wire.push(status, r.now + 500, r.owner.controllerEpoch());
+    r.wire.push(OwnerRig::frame(0x281, 8), r.now + 500, r.owner.controllerEpoch());
+    r.step();
+    auto options = r.options();
+    options.noDeadline = true;
+    options.service.responseTimeoutUs = 100000;
+    const auto attempt = [&]() {
+        return r.session.requestHome(r.state, r.identity, r.inputs, r.driver, r.evidence(), r.request(),
+                                     r.axis, r.reference, options, 0, r.now);
+    };
+    options.maximumAgeUs = r.now - r.identity.window.earliestUs - 1;
+    const auto expired = attempt();
+    CHECK(!expired && std::strstr(expired.msg, "maximumAgeUs"));
+    options.maximumAgeUs = 100000; // Smaller than one whole-service allowance, yet the actual evidence fits.
+    r.startFrame = r.wire.sentCount;
+    CHECK(attempt());
+    const auto& home = r.session.homeAction();
+    CHECK(home.admission.source == L::ReadSource::TPDO_DECISION);
+    if (withdrawBeforeTrigger) {
+        CHECK(r.services.invalidatePdo(0, false, r.now));
+        r.finish();
+        CHECK(home.state == M::ActionState::FAILED && !r.writes(0x6040, 0x001f));
+        return;
+    }
+    r.finish();
+    CHECK(home.state == M::ActionState::SUCCEEDED && r.writes(0x6040, 0x001f) == 1);
+    CHECK(home.trigger.transfer.channel.binding.configurationGeneration == t.channel.binding.configurationGeneration + 1);
+    CHECK(!r.services.pdo(0)->qualified && !r.services.pdo(1)->qualified);
+    CHECK(home.completed.source == L::ReadSource::SDO && home.completed.present);
+}
+
 void completeHomeHasRealNewEpochEvidence() {
     scenario = "method29 real owner and reference";
     Rig r;
@@ -594,18 +671,12 @@ void controllerLossRetainsTheLaterStopFailure() {
     const M::ActionOutcome homeOutcome = r.session.homeAction().outcome;
     const M::HomeInterruption homeInterruption = r.session.homeAction().interruption;
     CHECK(r.session.homeAction().state == M::ActionState::FAILED && r.session.homeNeedsStop());
+    M::Status why;
     CHECK(r.session.requestStop(L::StopKind::QUICK_STOP, r.session.homeObservation(),
-                                r.stopPolicy(true), r.now) == E::StopPath::HELD);
-    r.finish();
-    const L::BestEffortStop& stop = r.session.bestEffort();
+                                r.stopPolicy(true), r.now, &why) == E::StopPath::NONE);
+    CHECK(why.msg && std::strstr(why.msg, "INHIBITED"));
     const L::HomeContext& home = r.session.homeAction();
-    CHECK(stop.state == M::ActionState::FAILED && stop.outcome == M::ActionOutcome::DEADLINE &&
-          stop.execution == M::ActionExecution::NOT_TRANSMITTED);
-    CHECK(stop.target.nodeGeneration > home.reservation.target.nodeGeneration &&
-          M::sameBinding(stop.target.channel.binding, r.session.binding()));
-    CHECK(home.stopOperation == stop.operation && home.stopOutcome == stop.outcome &&
-          home.stopExecution == stop.execution && home.stopStatus.code == stop.status.code &&
-          home.stopStatus.detail == stop.status.detail);
+    CHECK(home.stopOperation == 0 && r.session.bestEffort().state == M::ActionState::EMPTY);
     CHECK(home.outcome == homeOutcome && home.interruption == homeInterruption &&
           home.state == M::ActionState::FAILED && r.session.homeNeedsStop());
     CHECK(r.writes(0x6040, 31) == 1 && !r.writes(0x6040, 15) && !r.writes(0x6040, 11));
@@ -655,6 +726,8 @@ void deadlineAfterStartCannotPublishReference() {
 int main() {
     commonHomingMatchesNative();
     completeHomeHasRealNewEpochEvidence();
+    homeFromTwoQualifiedRoutes(false);
+    homeFromTwoQualifiedRoutes(true);
     explicitStopKeepsHomeAndStopSeparate();
     cancelledQueuedTriggerKeepsWithdrawalWithoutMotion();
     escalationRetainsTheFirstStopFailure();

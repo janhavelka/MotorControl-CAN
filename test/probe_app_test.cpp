@@ -72,7 +72,6 @@ struct Bytes {
 };
 L::ReadOptions options() {
     L::ReadOptions value;
-    value.queueTimeoutUs = 50;
     value.responseTimeoutUs = 20;
     return value;
 }
@@ -152,7 +151,8 @@ void startupAndSuccess() {
     CHECK(!rig.fake.transmitCalls() && !rig.fake.receiveCalls());
     rig.turn(0);
     CHECK(!rig.fake.transmitCalls()); // Startup service alone has no work.
-    const L::ReadOptions invalid;
+    L::ReadOptions invalid;
+    invalid.responseTimeoutUs = 0;
     CHECK(!rig.app.requestIdentity(0, 1000, invalid));
     CHECK(!rig.app.requestIdentity(0, 0, options()));
     CHECK(rig.app.requestIdentity(0, 1000, options()));

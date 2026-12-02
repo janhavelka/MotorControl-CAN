@@ -126,7 +126,7 @@ Status rememberPulseSubdivision(AxisReservation& reservation, const CANOPEN::Sdo
  * @param[in] reservation Same live exclusive reservation, with its checked 2201 upload.
  * @param[in] rpm Effective native command in motor rpm, restricted to signed 32-bit representation.
  * @param[in] nowUs Current monotonic time in microseconds.
- * @param[in] maximumAgeUs Inclusive maximum age from upload admission, in microseconds.
+ * @param[in] maximumAgeUs Inclusive maximum age from upload admission, in microseconds. Zero disables this age guard.
  * @return OK at or below the project ceiling. Over-limit ILLEGAL_VALUE detail gives Hz rounded up
  * (saturated to INT32_MAX). Missing, expired or revoked evidence gives INVALID_CONFIG. */
 Status checkPulseRate(const AxisReservation& reservation, int64_t rpm, uint64_t nowUs,

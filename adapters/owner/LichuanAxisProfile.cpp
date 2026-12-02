@@ -94,20 +94,6 @@ M::Status project(const Native& context, M::AxisOperationResult& out) {
     out = result;
     return M::Ok();
 }
-M::ActionOutcome readOutcome(M::ReadOutcome outcome) {
-    switch (outcome) {
-    case M::ReadOutcome::NONE: return M::ActionOutcome::NONE;
-    case M::ReadOutcome::SUCCESS: return M::ActionOutcome::OBSERVED;
-    case M::ReadOutcome::REPLY_ERROR: return M::ActionOutcome::REPLY_ERROR;
-    case M::ReadOutcome::PROTOCOL_REJECTED: return M::ActionOutcome::PROTOCOL_REJECTED;
-    case M::ReadOutcome::TRANSPORT_ERROR: return M::ActionOutcome::TRANSPORT_ERROR;
-    case M::ReadOutcome::CANCELLED: return M::ActionOutcome::CANCELLED;
-    case M::ReadOutcome::DEADLINE: return M::ActionOutcome::DEADLINE;
-    case M::ReadOutcome::SERVICE_TIMEOUT: return M::ActionOutcome::SERVICE_TIMEOUT;
-    case M::ReadOutcome::INVALIDATED: return M::ActionOutcome::INVALIDATED;
-    }
-    return M::ActionOutcome::INVALIDATED;
-}
 } // namespace
 
 const M::AxisProfileTable& LichuanAxisProfile::table() noexcept {
@@ -170,8 +156,9 @@ M::Status LichuanAxisProfile::prepare(const M::AxisInvocation& call) noexcept {
         LichuanStopPolicy policy = *in.stop;
         policy.deadlineUs = deadline;
         const L::StopKind kind = op == Op::HALT ? L::StopKind::HALT : L::StopKind::QUICK_STOP;
-        if (native_.requestStop(kind, *in.state, policy, now) == LichuanStopPath::NONE)
-            return missing("native stop refused; inspect interrupted operation");
+        M::Status refusal;
+        if (native_.requestStop(kind, *in.state, policy, now, &refusal) == LichuanStopPath::NONE)
+            return refusal;
         stopIds_[static_cast<unsigned>(kind)] = native_.stopRequestOperation();
         return M::Ok();
     }
@@ -361,7 +348,7 @@ M::Status LichuanAxisProfile::inspect(Op op, M::AxisOperationResult& out) const 
         result.state = read_->state == M::ReadState::SUCCEEDED ? M::ActionState::SUCCEEDED
                        : read_->state == M::ReadState::ACTIVE ? M::ActionState::ACTIVE : M::ActionState::FAILED;
         result.operationId = read_->operation;
-        result.outcome = readOutcome(read_->outcome);
+        result.outcome = MotorControlCANExample::readActionOutcome(read_->outcome);
         if (read_->state == M::ReadState::SUCCEEDED) {
             result.execution = M::ActionExecution::ACKNOWLEDGED;
             result.completion = M::ActionCompletion::OBSERVED;
@@ -391,6 +378,13 @@ M::Status LichuanAxisProfile::inspect(Op op, M::AxisOperationResult& out) const 
             result.outcome = current && native_.stopActive() ? M::ActionOutcome::NONE : best.outcome;
             result.execution = best.execution;
             result.native.set(best);
+            out = result;
+            return M::Ok();
+        }
+        if (current && native_.stopPath() == LichuanStopPath::ACQUIRING) {
+            M::AxisOperationResult result;
+            result.operationId = id;
+            result.state = M::ActionState::ACTIVE;
             out = result;
             return M::Ok();
         }

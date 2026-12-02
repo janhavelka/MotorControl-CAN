@@ -20,7 +20,6 @@ MotorControlCANExample::SmokeConfig smokeConfig() {
     MotorControlCANExample::SmokeConfig config;
     config.nodes[0] = CONFIG_MOTORCONTROLCAN_SMOKE_NODE_A;
     config.nodes[1] = CONFIG_MOTORCONTROLCAN_SMOKE_NODE_B;
-    config.options.queueTimeoutUs = 250000;
     config.options.responseTimeoutUs = 250000;
 #if CONFIG_MOTORCONTROLCAN_SMOKE_IDENTITY_U8
     config.options.identityWidths = MotorControlCAN::LICHUAN_C::IdentityWidths::MEASURED_U8;

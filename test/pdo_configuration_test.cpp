@@ -100,7 +100,7 @@ struct Fixture {
         preOp.receivedLatestUs = 15;
         preOp.processedUs = 20;
         preOp.generation = 11;
-        options.queueTimeoutUs = options.responseTimeoutUs = 1000;
+        options.responseTimeoutUs = 1000;
         binding = b;
         for (unsigned i = 0; i < 9; ++i) {
             C::SdoTransfer w;
@@ -112,7 +112,7 @@ struct Fixture {
             w.subindex = readSub[i];
             w.size = readWidth[i];
             w.deadlineUs = 1000;
-            w.queueTimeoutUs = w.responseTimeoutUs = 100;
+            w.responseTimeoutUs = 100;
             baseline[i] = terminal(w, 30 + i * 2, baselineValues[i]);
         }
     }
@@ -934,7 +934,7 @@ void transmissionTypeAdmissionAndAtomicity() {
         if (which == 3) f.review.procedureRecord = 0;
         if (which == 4) f.review.authorizationRecord = 0;
         if (which == 5) f.request.eventTimer = L::Tpdo1EventTimerRaw::RAW_100;
-        if (which == 6) f.options.queueTimeoutUs = 0;
+        if (which == 6) f.options.responseTimeoutUs = 0;
         if (which == 7) f.preOp.present = false;
         const Saved<L::Tpdo1ConfigurationContext> saved(f.context);
         CHECK(refusedAs(f.prepare(), M::ReadError::ARGUMENT));

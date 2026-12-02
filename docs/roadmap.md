@@ -4,6 +4,10 @@ The [progress table](prompts/PROGRESS.md) owns each numbered prompt's current
 state and report. This roadmap lists the next work and its dependencies;
 dated implementation and bench history stays in those reports.
 
+[Prompt 73](reports/prompt_73.md) adds qualified multi-route TPDO state and per-binding timing.
+Additional live coverage requires a suitable confirmed map and a route-retirement boundary.
+Q27 still requires a device-level sample marker or independent timing evidence.
+
 [Prompt54](reports/prompt_54.md) records the current qualification campaign and
 its bounded diagnostics. Node1's uncertain stop needs an externally established
 fresh server session before further SDO or motion. Independent raw SYNC traffic

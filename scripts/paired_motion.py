@@ -159,7 +159,7 @@ def run_pair(console, record, *, axes, trial, stop_kind, stop_after_ms, timeout_
                     probe.checked(console, f"useaddr {axis['node']}", record=record, timeout_s=timeout_s, role="selection")
                 if console._now() >= due:
                     raise probe.BenchError("paired selection consumed the immutable movement window")
-                command = f"move absolute {axis['target']} steps native {axis['rpm']} configured setup write"
+                command = f"move absolute {axis['target']} steps native {axis['rpm']} configured setup write deadline {max(1, int((final - console._now()) * 1000))}"
                 handle = begin(axis, "move", command, final - console._now(), due)
                 _accepted(console, handle, due)
                 if handle.axis_id != axis["axis_id"]:

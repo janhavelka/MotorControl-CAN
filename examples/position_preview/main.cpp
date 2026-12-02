@@ -133,7 +133,7 @@ int main() {
     reservation.model = L::SettingsModel::CL86_C;
     reservation.owner = reservation.sequence = reservation.generation = 1;
     L::ReadOptions service;
-    service.queueTimeoutUs = service.responseTimeoutUs = 2000;
+    service.responseTimeoutUs = 2000;
     Simulated drive;
     uint64_t now = 1000;
     C::SdoTransfer enableWord;
@@ -144,7 +144,7 @@ int main() {
     enableWord.size = 2;
     enableWord.data[0] = 0x0f;
     enableWord.deadlineUs = 100000;
-    enableWord.queueTimeoutUs = enableWord.responseTimeoutUs = 2000;
+    enableWord.responseTimeoutUs = 2000;
     const C::SdoCompletion control = answer(enableWord, drive, now, now + 500, target.nodeGeneration);
     now += 500;
     static L::ReadContext identityRead, state, observation;

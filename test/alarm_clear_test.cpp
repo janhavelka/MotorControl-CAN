@@ -817,7 +817,7 @@ void lostClearReplyResyncsWithoutRewrite() {
     read.size = 2;
     read.direction = C::SdoDirection::UPLOAD;
     read.readEffect = C::SdoReadEffect::ACCEPTED_UNQUALIFIED;
-    read.queueTimeoutUs = read.responseTimeoutUs = 100;
+    read.responseTimeoutUs = 100;
     read.deadlineUs = r.deadline;
     const O::RequestId later = r.admit(read, &fresh);
     r.turn(r.now);

@@ -7,6 +7,9 @@
       "id": "Reads",
       "header": "include/MotorControlCAN/profiles/lichuan_c/Reads.h",
       "functions": {
+        "documentedIdentity": 1,
+        "measuredIdentity": 1,
+        "checkIdentity": 2,
         "prepareProbe": 1,
         "checkProbe": 1,
         "prepareIdentity": 1,
@@ -17,13 +20,15 @@
         "nextRead": 1,
         "advanceRead": 3,
         "getIdentity": 1,
-        "documentedIdentity": 1,
-        "measuredIdentity": 1,
-        "checkIdentity": 2,
         "getStateBlock": 1,
         "validateStateBlock": 1,
         "getConfig": 1,
-        "classifyRead": 1
+        "classifyRead": 1,
+        "assembleDecisionState": 1,
+        "decisionRoutesCurrent": 1,
+        "advanceDecisionCaptures": 1,
+        "validateDecisionBlock": 1,
+        "getDecisionBlock": 1
       },
       "implementation": [
         "src/profiles/lichuan_c/Reads.cpp"
@@ -44,6 +49,10 @@
         {
           "path": "test/retry_class_test.cpp",
           "ctest": "retry_class"
+        },
+        {
+          "path": "test/pdo_observations_test.cpp",
+          "ctest": "pdo_observations"
         }
       ],
       "api_only_reason": "Validation, reset, stepping and checked getters are caller-owned phases of read/probe; exposing each phase as a standalone command would bypass the owner lifecycle.",
@@ -395,30 +404,30 @@
       "id": "Actions",
       "header": "include/MotorControlCAN/profiles/lichuan_c/Actions.h",
       "functions": {
+        "enableFaultMessage": 1,
+        "classifyRelease": 1,
         "stopPredecessorAllowed": 1,
         "stopOptionsValid": 1,
         "resetAction": 1,
         "validateStop": 1,
         "validateEscalation": 1,
         "prepareStop": 1,
+        "advanceAction": 3,
         "prepareEscalation": 1,
         "prepareClearAlarm": 1,
         "prepareSetDevicePosition": 1,
         "validateEnable": 1,
-        "prepareEnable": 1,
         "alreadyEnabled": 1,
+        "prepareEnable": 1,
         "prepareModeSelect": 1,
-        "classifyRelease": 1,
         "prepareRelease": 1,
         "noteActionWithdrawal": 1,
         "nextAction": 1,
         "noteActionTransmission": 2,
-        "advanceAction": 2,
         "prepareBestEffortStop": 1,
         "nextBestEffortStop": 1,
         "noteBestEffortAdmission": 1,
-        "advanceBestEffortStop": 2,
-        "enableFaultMessage": 1
+        "advanceBestEffortStop": 2
       },
       "implementation": [
         "src/profiles/lichuan_c/Actions.cpp",
@@ -563,6 +572,11 @@
       "header": "include/MotorControlCAN/profiles/lichuan_c/Position.h",
       "functions": {
         "preparePositionParameters": 1,
+        "prepareAccelerationRamp": 1,
+        "estimateMoveDeadline": 1,
+        "prepareStoredPositionQualification": 1,
+        "validateMoveReplacement": 1,
+        "prepareMoveReplacement": 1,
         "validateMoveAbsolute": 1,
         "prepareMoveAbsolute": 1,
         "validateMoveRelative": 1,
@@ -572,14 +586,10 @@
         "resetMove": 1,
         "nextMove": 1,
         "beginMoveObservation": 1,
+        "advanceMove": 3,
         "validateMoveAdmission": 2,
         "noteMoveTransmission": 1,
-        "noteMoveWithdrawal": 1,
-        "advanceMove": 2,
-        "prepareStoredPositionQualification": 1,
-        "validateMoveReplacement": 1,
-        "prepareMoveReplacement": 1,
-        "prepareAccelerationRamp": 1
+        "noteMoveWithdrawal": 1
       },
       "implementation": [
         "src/profiles/lichuan_c/Position.cpp",
@@ -701,13 +711,16 @@
       "id": "Velocity",
       "header": "include/MotorControlCAN/profiles/lichuan_c/Velocity.h",
       "functions": {
+        "noteVelocityFault": 1,
         "prepareVelocity": 1,
         "validateVelocity": 1,
+        "validateVelocityChange": 1,
+        "prepareVelocityChange": 1,
         "nextVelocity": 1,
         "beginVelocityObservation": 1,
+        "advanceVelocity": 3,
         "validateVelocityAdmission": 1,
         "noteVelocityTransmission": 1,
-        "advanceVelocity": 2,
         "noteVelocityWithdrawal": 1,
         "serviceVelocity": 1,
         "advanceVelocityStop": 3,
@@ -716,10 +729,7 @@
         "validateHaltedVelocityReport": 1,
         "validateHaltedVelocityQuickStop": 1,
         "prepareHaltedVelocityQuickStop": 1,
-        "resetVelocity": 1,
-        "validateVelocityChange": 1,
-        "prepareVelocityChange": 1,
-        "noteVelocityFault": 1
+        "resetVelocity": 1
       },
       "implementation": [
         "src/profiles/lichuan_c/Velocity.cpp",
@@ -792,19 +802,19 @@
       "id": "Homing",
       "header": "include/MotorControlCAN/profiles/lichuan_c/Homing.h",
       "functions": {
+        "checkHomeInputs": 1,
         "validateHome": 1,
         "prepareHome": 1,
         "nextHome": 1,
         "beginHomeObservation": 1,
+        "advanceHome": 3,
         "beginHomeTrigger": 1,
         "validateHomeAdmission": 1,
         "noteHomeTransmission": 1,
-        "advanceHome": 2,
         "noteHomeWithdrawal": 1,
         "advanceHomeStop": 2,
         "getHomeReference": 1,
-        "resetHome": 1,
-        "checkHomeInputs": 1
+        "resetHome": 1
       },
       "implementation": [
         "src/profiles/lichuan_c/Homing.cpp",
@@ -1540,10 +1550,36 @@
       "python_api_only_reason": "No named device campaign claims this lower-level representation/validation boundary. Native behavioral tests exercise it without serial I/O."
     },
     {
+      "id": "Timing",
+      "header": "include/MotorControlCAN/Timing.h",
+      "functions": {
+        "validResponseTimeout": 1,
+        "serviceBudgetUs": 1,
+        "minimumStopAgeUs": 1,
+        "ageGuardExceeded": 1
+      },
+      "implementation": [
+        "include/MotorControlCAN/Timing.h"
+      ],
+      "tests": [
+        {
+          "path": "test/can_bus_owner_test.cpp",
+          "ctest": "can_bus_owner"
+        }
+      ],
+      "api_only_reason": "The portable functions calculate service budgets and compare acquisition ages using caller time. The owner retains each binding policy.",
+      "console": [],
+      "console_api_only_reason": "The timing command edits the binding through the owner. Its per-frame cutoff and acquisition-age calculations run during normal admissions and service.",
+      "python_scenarios": [],
+      "python_api_only_reason": "Native owner and adapter tests exercise timeout equality, overflow, transport handoff and bounded age decisions."
+    },
+    {
       "id": "SdoTransfer",
       "header": "include/MotorControlCAN/canopen/SdoTransfer.h",
       "functions": {
-        "repeatableReadEffect": 1
+        "repeatableReadEffect": 1,
+        "serviceDeadlineExpired": 1,
+        "serviceCutoff": 1
       },
       "implementation": [
         "include/MotorControlCAN/canopen/SdoTransfer.h"
@@ -1552,11 +1588,15 @@
         {
           "path": "test/retry_class_test.cpp",
           "ctest": "retry_class"
+        },
+        {
+          "path": "test/sdo_transfer_test.cpp",
+          "ctest": "sdo_transfer"
         }
       ],
-      "api_only_reason": "The retry-class read-effect rule is shared classification vocabulary below typed profile reads, not a device operation or a console command; it never changes an effect or repeats work.",
+      "api_only_reason": "The adapter applies service cutoffs during queueing, TX and reply processing. Retry classification is shared metadata.",
       "console": [],
-      "console_api_only_reason": "The retry-class read-effect rule is shared classification vocabulary below typed profile reads, not a device operation or a console command; it never changes an effect or repeats work.",
+      "console_api_only_reason": "Console operations yield transfers to the owner, which evaluates their frame cutoffs.",
       "python_scenarios": [],
       "python_api_only_reason": "No named device campaign claims this lower-level representation/validation boundary. Native behavioral tests exercise it without serial I/O."
     },

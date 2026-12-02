@@ -70,7 +70,6 @@ const uint64_t LEAD = 30000000;
 
 L::ReadOptions reads() {
     L::ReadOptions value;
-    value.queueTimeoutUs = QUEUE;
     value.responseTimeoutUs = RESPONSE;
     return value;
 }
@@ -330,7 +329,6 @@ struct Rig {
         t.data[0] = uint8_t(word);
         t.data[1] = uint8_t(word >> 8);
         t.deadlineUs = now + LEAD;
-        t.queueTimeoutUs = QUEUE;
         t.responseTimeoutUs = RESPONSE;
         CHECK(s.admitPrepared(t, now) == O::BusAdmission::ACCEPTED);
         CHECK(settled(node).outcome == C::SdoOutcome::SUCCESS);
@@ -364,7 +362,7 @@ struct Rig {
 };
 
 O::BusRequest upload(O::SequenceId sequence, unsigned node, uint32_t operation, uint32_t step,
-                     uint64_t deadline, uint32_t queue = QUEUE, uint32_t response = RESPONSE) {
+                     uint64_t deadline, uint32_t response = RESPONSE) {
     O::BusRequest work;
     work.sequence = sequence;
     work.transfer.channel = route(node);
@@ -374,7 +372,6 @@ O::BusRequest upload(O::SequenceId sequence, unsigned node, uint32_t operation, 
     work.transfer.size = 2;
     work.transfer.direction = C::SdoDirection::UPLOAD;
     work.transfer.readEffect = C::SdoReadEffect::REVIEWED_NON_CHANGING;
-    work.transfer.queueTimeoutUs = queue;
     work.transfer.responseTimeoutUs = response;
     work.transfer.deadlineUs = deadline;
     return work;
@@ -389,7 +386,6 @@ C::SdoTransfer stopTransfer(unsigned node, uint32_t operation, uint32_t step, ui
     t.size = 2;
     t.direction = C::SdoDirection::DOWNLOAD;
     t.data[0] = 0x0b;
-    t.queueTimeoutUs = QUEUE;
     t.responseTimeoutUs = RESPONSE;
     t.deadlineUs = deadline;
     return t;
@@ -402,11 +398,11 @@ void reserveAll(Rig& r, O::SequenceId (&ids)[N], uint64_t deadline) {
 }
 // Every ordinary slot taken, in rotation over the bindings; steps continues each binding's count.
 void fillOrdinary(Rig& r, const O::SequenceId (&ids)[N], uint32_t (&steps)[N], uint64_t deadline,
-                  uint32_t queue = QUEUE, uint32_t response = RESPONSE) {
+                  uint32_t response = RESPONSE) {
     for (unsigned i = 0; i < unsigned(REQUESTS); ++i) {
         const unsigned c = i % unsigned(N);
         O::RequestId id;
-        CHECK(r.owner.admit(upload(ids[c], c + 1, 1, ++steps[c], deadline, queue, response), r.now, id) ==
+        CHECK(r.owner.admit(upload(ids[c], c + 1, 1, ++steps[c], deadline, response), r.now, id) ==
               O::BusAdmission::ACCEPTED);
         CHECK(id.slot < unsigned(REQUESTS));
     }
@@ -492,7 +488,7 @@ void urgentBesideFullOrdinarySlots() {
     second.transfer = stopTransfer(1, 2, 2, r->now + LEAD);
     CHECK(r->owner.admitUrgent(second, r->now, refused) == O::BusAdmission::RESULTS_FULL);
     CHECK(r->owner.admitBestEffortStop(stopTransfer(1, 901, 901, r->now + LEAD), r->now, refused) ==
-          O::BusAdmission::RESULTS_FULL);
+          O::BusAdmission::URGENT_FULL);
     const O::OwnerResources held = r->owner.resources();
     CHECK(held.queued == unsigned(N) && held.retained == unsigned(REQUESTS) && held.reservations == unsigned(N));
     for (unsigned i = 0; i < 4 * unsigned(N) + 8 && r->wire.sent.size() < unsigned(N); ++i)
@@ -524,7 +520,7 @@ void bestEffortPerChannel() {
         CHECK(stops[c].slot == unsigned(REQUESTS) + c);
         O::RequestId again;
         CHECK(r->owner.admitBestEffortStop(stopTransfer(c + 1, 902, 902, r->now + LEAD), r->now, again) ==
-              O::BusAdmission::RESULTS_FULL);
+              O::BusAdmission::URGENT_FULL);
     }
     for (unsigned i = 0; i < 4 * unsigned(N) + 8 && r->wire.sent.size() < unsigned(N); ++i)
         r->ownerTurn();
@@ -771,9 +767,9 @@ void turnCost() {
     O::SequenceId ids[N];
     uint32_t steps[N] = {};
     reserveAll(*r, ids, r->now + 4000000000ull);
-    fillOrdinary(*r, ids, steps, r->now + 4000000000ull, forever, forever);
+    fillOrdinary(*r, ids, steps, r->now + 4000000000ull, forever);
     for (unsigned c = 0; c < unsigned(N); ++c) {
-        O::BusRequest urgent = upload(ids[c], c + 1, 1, ++steps[c], r->now + 4000000000ull, forever, forever);
+        O::BusRequest urgent = upload(ids[c], c + 1, 1, ++steps[c], r->now + 4000000000ull, forever);
         O::RequestId id;
         CHECK(r->owner.admitUrgent(urgent, r->now, id) == O::BusAdmission::ACCEPTED);
     }

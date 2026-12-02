@@ -1,5 +1,12 @@
 # Lichuan stop commands and reported stopping
 
+Stop naming can use one qualified TPDO containing 2100, 6041 and 6061, or qualified fields from multiple
+routes. A sample must be later than the acknowledged word it judges. The oldest capture determines age.
+The default stop and TPDO age guards are off. When a capped report cannot be reused, the session can
+obtain missing state through the urgent slot. It waits for earlier TX retirement. Missing transport,
+inhibited controller, blocked route or NMT state, invalid binding, exhausted IDs, occupied capacity and
+an unsafe HALT predecessor have distinct admission reasons. No age setting authorizes a different stop word.
+
 The motion input and software-limit admission policy applies to starts only.
 Explicit individual and group stops keep their own evidence and fallback
 rules even when DI assignment, levels or `2202` are unavailable. A move ending
@@ -168,10 +175,10 @@ new observation. A stop never writes `000F` or the `6,7,15` enable sequence. The
 [enable](drive_actions.md) does, through this same path, so its acknowledged `000F` is such a word. A
 stop request ends an active enable or move first, even when the stop itself is refused, and even
 with a time behind the session's or the owner's last time. It ends them at the later of those
-times, at which the owner can still cancel a queued move download. `AxisSession` refuses after a known word with no arrow, such as enable
-word 6 or 7, only on a fresh report that the drive is not running. A fresh running report, or no
-fresh report, takes the best-effort `000B`, exactly as when that word is still in flight. This
-changes the earlier rule, under which any such word refused the request.
+times. A HALT retains its selected kind. A predecessor from which 010F could enable the drive
+refuses HALT by name. Missing decision fields can be read through the reserved stop slot. An application
+may explicitly request QUICK_STOP and authorize its single unconfirmed 000B branch.
+
 
 Initial running may be either value. A stop does not require an already stopped
 drive. Native kind names deliberately avoid promising RS configured deceleration
@@ -212,7 +219,7 @@ still ends it outside the scope, as does a release with any low bit set.
 **Standstill after a moving quick stop, from drive reports.** After `000B` during a move the drive
 reported release but kept `2100` bit 2 set while its target stayed unreached, so "not running" never came.
 When a `QUICK_STOP` cycle reads released, low bits `000` and running, and
-`options.maximumAgeUs` covers a seven-field cycle (seven times queue plus response), the stop sets
+`options.maximumAgeUs` is off or covers a seven-field cycle (seven times twice the response timeout), the stop sets
 `standstillObserving` and every later cycle also reads `6064` and `606C`. Two such cycles in a row
 with `606C` zero and `6064` unchanged then complete it as `OBSERVED`. With a five-field age budget
 the rule is not offered and the stop ends at its deadline as before. The latched bit is the drive's
@@ -313,7 +320,7 @@ settle the interrupted operation: classic SDO has no transaction tag, so it may 
 the write before. The route ends unresolved. A session with no usable reservation still
 opens, so this branch stays available on such a route.
 
-**When it runs.** For missing history, stale state or an unresolved route, only when
+**When it runs.** For an explicit QUICK_STOP with a permitted transport and route, only when
 `StopPolicy::bestEffortDeadlineUs` is nonzero. Zero refuses the branch. That deadline is
 fixed at the request, at or after the sequenced stop's own, and nothing extends it (W6
 step 9).

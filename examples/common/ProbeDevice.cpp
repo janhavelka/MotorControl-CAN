@@ -15,10 +15,9 @@ ProbeDevice::ProbeDevice(ProbeApp& app, CanBusOwner& owner, C::SdoClient& servic
     : app_(app), owner_(owner), services_(services), scan_(app, owner, services),
       evidence_(evidence) {
     attached_ = usesGraph(app, owner) && app_.attachDevice(*this);
-    readOptions_.queueTimeoutUs = readOptions_.responseTimeoutUs = 100000;
 }
 bool ProbeDevice::setReadOptions(const L::ReadOptions& options) noexcept {
-    if (!options.queueTimeoutUs || !options.responseTimeoutUs || options.pdoNumber ||
+    if (!options.responseTimeoutUs || options.pdoNumber ||
         options.identityWidths > L::IdentityWidths::MEASURED_U8 ||
         options.countWidths > L::CountWidths::MEASURED_U16 || scan_.active() || monitorRemaining_ ||
         app_.readContext().state != M::ReadState::EMPTY || (evidence_ && evidence_->record()))
@@ -28,6 +27,10 @@ bool ProbeDevice::setReadOptions(const L::ReadOptions& options) noexcept {
 }
 L::ReadOptions ProbeDevice::readOptions(L::ReadKind kind) const noexcept {
     L::ReadOptions result = readOptions_;
+    M::TimingPolicy timing;
+    const auto* selected = app_.selected();
+    if (selected && owner_.timingConfigured(selected->channel.binding) && owner_.timing(selected->channel.binding, timing))
+        result.responseTimeoutUs = timing.responseTimeoutUs;
     if (kind != L::ReadKind::IDENTITY)
         result.identityWidths = L::IdentityWidths::DECLARED_U16;
     if (kind != L::ReadKind::DRIVER_SOFT_LIMITS && kind != L::ReadKind::IO_OUTPUT_COMMAND &&

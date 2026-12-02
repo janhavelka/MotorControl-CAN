@@ -7,10 +7,9 @@ route parameter explicitly, require the operator to type the attended confirmati
 enable, the attendant's own shaft observation, then ping, refuse unless the image speaks this
 runner's route protocol and nothing else is running, send one T line and capture until the record's
 END. Each T line ends in ",K" and the CRC-32 (zlib.crc32) of every byte before it, which the firmware
-checks before parsing. A plan that could exceed the firmware's record capacity or route cutoff, a
-move deadline the library refuses (4550 ms or less), or a velocity duration or stop reserve the library
-refuses (under 9470 ms, or 2800 ms or less after it), is refused here, before anything is sent, because
-the firmware would refuse it only after the campaign counted it. Ctrl-C sends one local abort ('A'), which sends no stop. Nothing is retried, and
+checks before parsing. Capacity and fixed route bounds are checked offline. After the ping,
+the selected node's reported SDO timeout supplies the move, velocity and mode-selection budgets
+before the campaign counts the line. An older image checks its own timing at admission. Ctrl-C sends one local abort ('A'), which sends no stop. Nothing is retried, and
 --dry-run prints the plan without enumerating, prompting, opening or creating anything. The firmware
 refuses that abort while a velocity runs: its own stop at the due time is its only software bound.
 
@@ -335,18 +334,9 @@ DI3_CHANGES = {"function-user0": 1, "function-undefined": 2, "polarity-set": 3, 
 ROUTE_TERMINALS = 128
 ROUTE_DURATION_MS = 55000
 ROUTE_OPERATION_MS = 5000
-# The library's move admission (Position.h MOVE_SERVICE_STEPS) needs a deadline beyond 13 services at the
-# routes' queue and response budgets (BenchRoute.h ROUTE_QUEUE_US, ROUTE_RESPONSE_US): over 4550 ms.
+# Bound one expedited exchange by two intervals at the selected node's response timeout.
+# Move and velocity admission also reserve their operation-specific setup and stop work.
 MOVE_SERVICE_STEPS = 13
-ROUTE_QUEUE_MS = 100
-ROUTE_RESPONSE_MS = 250
-# mode1 and mode3's typed mode select (BenchRoute.cpp modeSelectSpanMs, prompt 57): its deadline covers the
-# 6060 and one seven-field cycle at those budgets, then the stated intervals.
-MODE_SELECT_BUDGET_MS = 8 * (ROUTE_QUEUE_MS + ROUTE_RESPONSE_MS)
-# The library's velocity admission (Velocity.cpp) from released mode 3: the duration must exceed 27 setup
-# services at the routes' budgets and the route's enable report window, and leave two 10 ms enable intervals
-# (ENABLE_WORD_INTERVAL_US), so at least 11470 ms; the deadline must leave more than the route's stop reserve,
-# 8 services, 2800 ms, after it.
 VELOCITY_SETUP_STEPS = 27
 VELOCITY_WORD_MS = 10
 VELOCITY_STOP_STEPS = 8
@@ -896,12 +886,12 @@ def _stop_terminals(deadline, interval):
     return 1 + 7 * (1 + deadline // interval) + 2
 
 
-def plan_bounds(command, fields):
+def plan_bounds(command, fields, response_timeout_us=None):
     """(terminals, milliseconds) at most, as BenchRoute's terminalBound and durationBound count them, so
-    that a plan the firmware would refuse as capacity or duration is refused here before it is sent and
-    counted. fields is the line after T and its letter, without the integrity field."""
+    that oversized plans are refused before sending. With no live node timeout, duration includes
+    only its timing-independent part. fields is the line after T and its letter, without the CRC."""
     if (command == "move" and len(fields) == 37) or (command == "velocity" and len(fields) == 25):
-        terminals, duration = plan_bounds(command, fields[:-3])
+        terminals, duration = plan_bounds(command, fields[:-3], response_timeout_us)
         return terminals + (31 if command == "move" else 22), duration
     if command in ("readiness-actions", "readiness-io", "readiness-tuning", "readiness-history"):
         return {"readiness-actions": 22, "readiness-io": 37, "readiness-tuning": 45, "readiness-history": 16}[command], 0
@@ -926,30 +916,32 @@ def plan_bounds(command, fields):
         return 2 + 4 + 9 + 2 + 9 + 5 + 3 + 1 + 1 + 1, 0
     if command == "backup-compare":
         return 2 + 4 + 9 + 2 + 3, 0  # The backup's five groups again; no write (BenchRoute.cpp terminalBound).
+    # BenchRoute::modeSelectSpanMs truncates after computing the full eight-exchange budget.
+    mode_select_ms = 8 * 2 * (response_timeout_us or 0) // 1000
     if command == "motor-release":
         cycles, interval = fields[5:7]
         # Identity (prompt 57), CONTROL (2500, 2501), the full read, the one word, at most the stated
         # seven-field cycles and one of margin, within the mode select's span (BenchRoute.cpp terminalBound
         # and durationBound).
-        return 9 + 2 + 9 + 1 + 7 * (cycles + 1), MODE_SELECT_BUDGET_MS + cycles * interval
+        return 9 + 2 + 9 + 1 + 7 * (cycles + 1), mode_select_ms + cycles * interval
     if command == "mode1":
         cycles, interval = fields[3:5]
         # Identity (prompt 57), the readiness reads less their image, a second full read, then the typed mode
         # select: its 6060 and at most the stated seven-field cycles plus one of margin, within its write and
-        # one cycle at the full route budgets (8 x 350 ms) and the stated intervals.
-        return 9 + 15 + 9 + 1 + 7 * (cycles + 1), MODE_SELECT_BUDGET_MS + cycles * interval
+        # one cycle at the configured binding timeout and the stated intervals.
+        return 9 + 15 + 9 + 1 + 7 * (cycles + 1), mode_select_ms + cycles * interval
     if command == "mode-probe":
         cycles, interval = fields[4:6]
         return 9 + 9 + 1 + 9 + 7 * (cycles - 1), cycles * interval
     if command == "mode3":
         cycles, interval = fields[3:5]
         # Identity (prompt 57), two full reads, then the typed mode select, bounded as mode1's.
-        return 9 + 9 + 9 + 1 + 7 * (cycles + 1), MODE_SELECT_BUDGET_MS + cycles * interval
+        return 9 + 9 + 9 + 1 + 7 * (cycles + 1), mode_select_ms + cycles * interval
     if command == "position-change":
         return (2 + 9 + 3 + 1 + 5 + 2 + 7 + 4 + 7 * fields[13] + _stop_terminals(fields[16], fields[18]),
                 fields[12] + fields[17])
     if command == "velocity-change":
-        terminals, duration = plan_bounds("velocity", fields[:-2])
+        terminals, duration = plan_bounds("velocity", fields[:-2], response_timeout_us)
         return terminals + 8, duration
     if command in ("velocity", "velocity-nmt"):
         interval, deadline = fields[7:9]
@@ -1014,10 +1006,10 @@ def plan_bounds(command, fields):
     raise ValueError("no bound for %s" % command)
 
 
-def check_bounds(command, fields):
+def check_bounds(command, fields, response_timeout_us=None):
     """Refuse a plan the firmware would refuse as capacity or duration, or a move deadline the library would
     refuse before its first write; the firmware would still count each of them, planned stop included."""
-    terminals, duration = plan_bounds(command, fields)
+    terminals, duration = plan_bounds(command, fields, response_timeout_us)
     if terminals > ROUTE_TERMINALS:
         raise Refused("capacity: this plan can produce %d terminals, over the record's %d" %
                       (terminals, ROUTE_TERMINALS))
@@ -1030,12 +1022,12 @@ def check_bounds(command, fields):
         if command == "velocity" and fields[6] <= VELOCITY_WINDOW_MS + 2 * VELOCITY_WORD_MS:
             raise Refused("B4 duration cannot cover the mandatory enable window and word intervals")
         return
-    services = MOVE_SERVICE_STEPS * (ROUTE_QUEUE_MS + ROUTE_RESPONSE_MS)
-    if command == "move" and fields[8] <= services:
-        raise Refused("move deadline: %d ms does not cover the library's %d services at %d + %d ms; it needs over "
-                      "%d ms" % (fields[8], MOVE_SERVICE_STEPS, ROUTE_QUEUE_MS, ROUTE_RESPONSE_MS, services))
+    exchange_us = 2 * (response_timeout_us or 0)
+    if command == "move" and fields[8] * 1000 <= MOVE_SERVICE_STEPS * exchange_us:
+        raise Refused("move deadline: %d ms does not cover %d SDO services at responseTimeoutUs=%d" %
+                      (fields[8], MOVE_SERVICE_STEPS, response_timeout_us))
     if command == "velocity-change":
-        check_bounds("velocity", fields[:-2])
+        check_bounds("velocity", fields[:-2], response_timeout_us)
     if command == "velocity-nmt":
         if not (6 <= fields[3] <= 30 and fields[7] >= 4000 and fields[9] == 2 and
                 fields[1] <= (0xFFFFFFFF - 1) // 2 and not fields[20] and not fields[21]):
@@ -1054,17 +1046,13 @@ def check_bounds(command, fields):
         if duration > VELOCITY_EXPERIMENT_DURATION_MS:
             raise Refused("velocity duration: %d ms is over the %s scope's %d ms" %
                           (duration, VELOCITY_SCOPE, VELOCITY_EXPERIMENT_DURATION_MS))
-        setup = (VELOCITY_SETUP_STEPS * (ROUTE_QUEUE_MS + ROUTE_RESPONSE_MS) + VELOCITY_WINDOW_MS +
-                 2 * VELOCITY_WORD_MS)
-        reserve = VELOCITY_STOP_STEPS * (ROUTE_QUEUE_MS + ROUTE_RESPONSE_MS)
-        if duration < setup:
-            raise Refused("velocity duration: %d ms does not cover the library's %d setup services at %d + %d ms, "
-                          "the %d ms enable report window and two %d ms enable intervals; it needs at least %d ms" %
-                          (duration, VELOCITY_SETUP_STEPS, ROUTE_QUEUE_MS, ROUTE_RESPONSE_MS, VELOCITY_WINDOW_MS,
-                           VELOCITY_WORD_MS, setup))
-        if deadline - duration <= reserve:
-            raise Refused("velocity deadline: %d ms leaves %d ms after the duration; the stop reserve of %d services "
-                          "needs over %d ms" % (deadline, deadline - duration, VELOCITY_STOP_STEPS, reserve))
+        setup_us = VELOCITY_SETUP_STEPS * exchange_us + 1000 * (VELOCITY_WINDOW_MS + 2 * VELOCITY_WORD_MS)
+        if duration * 1000 < setup_us:
+            raise Refused("velocity duration: %d ms cannot cover the %d us setup and enable window" %
+                          (duration, setup_us))
+        if (deadline - duration) * 1000 <= VELOCITY_STOP_STEPS * exchange_us:
+            raise Refused("velocity deadline: %d ms leaves %d ms after the duration; the stop reserve needs "
+                          "over %d us" % (deadline, deadline - duration, VELOCITY_STOP_STEPS * exchange_us))
 
 
 def _integer(value, low, high):
@@ -1731,6 +1719,19 @@ def run_trial(args, fields, port, clock, meta, record=None):
         elif args.b4_baseline and args.b4_image != values.get("elf", "").lower():
             reason = "b4_baseline_image_mismatch"
     if reason is None:
+        reported = values.get("response%dUs" % fields[0])
+        if reported is not None:
+            timeout_us = int(reported) if re.fullmatch(r"[0-9]{1,10}", reported) else 0
+            if not 1 <= timeout_us <= 0xffffffff:
+                reason = "invalid_binding_timeout"
+            else:
+                meta["response_timeout_us"] = timeout_us
+                try:
+                    check_bounds(args.command, fields, timeout_us)
+                except Refused as error:
+                    meta["timing_refusal"] = str(error)
+                    reason = "binding_timing_refused"
+    if reason is None:
         line = encode(args.command, fields)
         meta.update(line=line.decode("ascii").strip(), tx_hex=line.hex())
         if record is not None:
@@ -1784,8 +1785,15 @@ def dry_run(args, fields):
         terminals, duration = plan_bounds(args.command, fields)
         try:
             check_bounds(args.command, fields)
-            print("  at most %d terminals of %d and %d ms of %d" % (terminals, ROUTE_TERMINALS, duration,
-                                                                 ROUTE_DURATION_MS))
+            if args.command in ("mode1", "mode3", "motor-release"):
+                print("  at most %d terminals of %d, %d ms plus eight exchanges at the node timeout" %
+                      (terminals, ROUTE_TERMINALS, duration))
+            else:
+                print("  at most %d terminals of %d and %d ms of %d" %
+                      (terminals, ROUTE_TERMINALS, duration, ROUTE_DURATION_MS))
+            if args.command in ("move", "velocity", "velocity-change", "velocity-nmt",
+                                "mode1", "mode3", "motor-release"):
+                print("  check the selected node's service timeout after the live ping")
         except Refused as error:
             print("  would refuse before sending: %s" % error)
         if args.campaign is not None:
@@ -2349,6 +2357,8 @@ def capture_request(args, argv, fields, backend, clock, ask, usb, operator, camp
     if alert:
         print("ALERT: " + alert, file=sys.stderr)
         return VELOCITY_ALERT_STATUS
+    if meta.get("timing_refusal"):
+        print("REFUSED: %s; no trial line sent" % meta["timing_refusal"], file=sys.stderr)
     if meta["reason"] != "ended":
         return 1 if meta["reason"] == "no_end" else 2
     if args.command == "input-trial" and not meta.get("input_settled"):

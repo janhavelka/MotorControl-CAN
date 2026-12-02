@@ -12,7 +12,7 @@ Status error(ReadError reason, const char* text) {
     return Status(Err::INVALID_CONFIG, static_cast<int32_t>(reason), text);
 }
 bool optionsValid(const ReadOptions& o) {
-    return o.queueTimeoutUs && o.responseTimeoutUs && !o.pdoNumber &&
+    return !o.noDeadline && validResponseTimeout(o.responseTimeoutUs) && !o.pdoNumber &&
            o.identityWidths == IdentityWidths::DECLARED_U16 &&
            o.countWidths == CountWidths::DECLARED_U8;
 }
@@ -117,7 +117,7 @@ CANOPEN::SdoTransfer work(const PersistenceContext& c) {
     t.size = 2;
     t.data[0] = c.kind == PersistenceKind::SAVE ? 2 : 1;
     t.deadlineUs = c.deadlineUs;
-    t.queueTimeoutUs = c.options.queueTimeoutUs;
+
     t.responseTimeoutUs = c.options.responseTimeoutUs;
     return t;
 }
@@ -157,7 +157,7 @@ Status prepare(PersistenceContext& output, const AxisReservation& r, const ReadT
         return error(ReadError::OVERLAP, "persistence preparation overlaps input");
     if (!validReservation(r) || !sameTarget(r.target, target) || !operation || !ordinal || !age ||
         r.target.channel.binding.configurationGeneration == UINT32_MAX || !optionsValid(options) ||
-        !exchangeFits(deadline, now, options.queueTimeoutUs, options.responseTimeoutUs))
+        !exchangeFits(deadline, now, options.responseTimeoutUs))
         return error(ReadError::ARGUMENT, "invalid persistence candidate, reservation or budget");
     const Status admitted = validatePersistenceReview(review, r.target, kind);
     if (!admitted)
@@ -246,7 +246,7 @@ Status nextPersistence(const PersistenceContext& c, const AxisReservation& live,
         return Ok();
     }
     if (!freshBefore(c, now) ||
-        !exchangeFits(c.deadlineUs, now, c.options.queueTimeoutUs, c.options.responseTimeoutUs))
+        !exchangeFits(c.deadlineUs, now, c.options.responseTimeoutUs))
         return error(ReadError::TIME, "persistence prerequisites or service budget expired");
     PreparedRead p;
     p.ready = true;
@@ -264,7 +264,7 @@ Status notePersistenceTransmission(PersistenceContext& c, const AxisReservation&
     if (!checked)
         return checked;
     if (c.state != PersistenceState::WRITING || c.transmissionNoted || !freshBefore(c, now) ||
-        !exchangeFits(c.deadlineUs, now, c.options.queueTimeoutUs, c.options.responseTimeoutUs))
+        !exchangeFits(c.deadlineUs, now, c.options.responseTimeoutUs))
         return error(ReadError::STATE, "no eligible persistence command handoff");
     ++binding.configurationGeneration;
     c.transmissionNoted = c.effectsPossible = c.prerequisitesWithdrawn = c.uncertain = true;

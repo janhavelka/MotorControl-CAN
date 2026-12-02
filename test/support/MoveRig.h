@@ -49,7 +49,6 @@ inline L::ReadTarget target(unsigned node = 1) {
 }
 inline L::ReadOptions reads() {
     L::ReadOptions value;
-    value.queueTimeoutUs = QUEUE;
     value.responseTimeoutUs = RESPONSE;
     return value;
 }
@@ -676,7 +675,6 @@ struct Rig {
         for (unsigned i = 0; i < size; ++i)
             t.data[i] = uint8_t(value >> (8 * i));
         t.deadlineUs = deadline;
-        t.queueTimeoutUs = QUEUE;
         t.responseTimeoutUs = RESPONSE;
         CHECK(s.admitPrepared(t, now) == O::BusAdmission::ACCEPTED);
         steps(2);
@@ -711,7 +709,7 @@ struct Rig {
                 one.witness = *reference;
         }
         return a.requestMove(state, identity, e, r, p, stored, one.coordinates,
-                             reference ? &one.witness : nullptr, moveOptions(o), now + lead, now);
+                             reference ? &one.witness : nullptr, moveOptions(o), o.noDeadline ? 0 : now + lead, now);
     }
     M::Status relative(const M::AxisReference& reference, const L::MoveEvidence& e,
                        const M::MoveRequest& r, unsigned node = 1, const L::MoveProfile& p = profile(),

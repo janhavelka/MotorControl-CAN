@@ -39,7 +39,7 @@ inline L::ReadTarget target(unsigned node = 1) {
 }
 inline L::ReadOptions options() {
     L::ReadOptions value;
-    value.queueTimeoutUs = value.responseTimeoutUs = 100;
+    value.responseTimeoutUs = 100;
     return value;
 }
 inline M::Frame reply(const C::SdoTransfer& request, uint32_t raw = 0, bool abort = false) {

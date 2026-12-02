@@ -3,6 +3,7 @@
 #include <MotorControlCAN/profiles/lichuan_c/Position.h>
 
 #include <cstdio>
+#include <initializer_list>
 #include <cstdlib>
 #include <cstring>
 
@@ -431,9 +432,50 @@ void retainedTargetsFollowAxisInvalidation() {
     rejectedUnchanged(absolute, oldRequest, c);
     CHECK(absolute.targetNative == 11 && displacement.targetNative == 1);
 }
+void deadlineEstimates() {
+    M::AxisConfig c = axis();
+    c.units.commandStepsPerMotorTurn = M::UnitScale(1000, 1, M::ScaleSource::QUALIFIED);
+    c.nativeVelocityTime = M::TimeUnit::MINUTE;
+    c.nativeRateBasis = M::NativeRateBasis::MOTOR_TURNS;
+    M::AxisReference ref = reference(c, 500);
+    M::VelocityRequest speed;
+    speed.configurationGeneration = c.binding.configurationGeneration;
+    speed.value = M::Rational(2);
+    speed.unit = M::VelocityUnit(M::PositionUnit::TURNS, M::TimeUnit::MINUTE);
+    M::PreparedVelocityTarget rate;
+    CHECK(M::prepareVelocityTarget(speed, c, rate));
+    L::MoveProfile ramps;
+    ramps.rampUpTimeMs = 100;
+    ramps.rampDownTimeMs = 200;
+    uint64_t deadline = 0;
+    for (int direction : {-1, 0, 1}) {
+        L::PreparedPositionParameters p;
+        CHECK(prepare(p, request(c, 500 + direction * 2000), c));
+        CHECK(L::estimateMoveDeadline(p.target, rate, c, &ref, ramps, 150, 1000000, 110, deadline));
+        CHECK(deadline == (direction ? 91450110u : 1450110u));
+        CHECK(!L::estimateMoveDeadline(p.target, rate, c, nullptr, ramps, 100, 0, 110, deadline));
+    }
+    L::PreparedPositionParameters p;
+    M::PositionRequest relative = request(c, -3, 2);
+    relative.relative = true;
+    relative.rounding = M::Rounding::NEAREST;
+    relative.maximumQuantizationError = M::Rational(1, 2);
+    CHECK(prepare(p, relative, c, &ref));
+    CHECK(L::estimateMoveDeadline(p.target, rate, c, nullptr, ramps, 100, 0, 110, deadline));
+    CHECK(deadline == 360110); // Two quantized increments at 2 rpm, plus 300 ms of ramps.
+    const uint64_t before = deadline;
+    c.units.commandStepsPerMotorTurn = M::UnitScale();
+    CHECK(prepare(p, relative, c, &ref)); // Native motion arithmetic does not require the estimate.
+    CHECK(!L::estimateMoveDeadline(p.target, rate, c, nullptr, ramps, 100, 0, 110, deadline));
+    c.units.commandStepsPerMotorTurn = M::UnitScale(1, UINT32_MAX, M::ScaleSource::QUALIFIED);
+    CHECK(!L::estimateMoveDeadline(p.target, rate, c, nullptr, ramps, UINT32_MAX, 0, 110, deadline));
+    CHECK(!L::estimateMoveDeadline(p.target, rate, c, nullptr, ramps, 100, UINT64_MAX, 110, deadline));
+    CHECK(deadline == before);
+}
 } // namespace
 
 int main() {
+    deadlineEstimates();
     nativeRangesAndQuantization();
     relativeHostBasesAndEndpointLimits();
     commonIntentVectorsAndOriginParity();

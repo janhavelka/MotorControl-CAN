@@ -63,7 +63,7 @@ L::ReadTarget target() {
 }
 L::ReadOptions options() {
     L::ReadOptions o;
-    o.queueTimeoutUs = o.responseTimeoutUs = 100;
+    o.responseTimeoutUs = 100;
     return o;
 }
 L::DriverContext prepared(unsigned group, uint64_t now = 0, uint64_t deadline = 1000) {
@@ -246,7 +246,7 @@ void admissionAndPublication() {
                 deadline = 0;
                 break;
             case 5:
-                o.queueTimeoutUs = 0;
+                o.noDeadline = true;
                 break;
             case 6:
                 o.responseTimeoutUs = 0;
@@ -280,7 +280,7 @@ void admissionAndPublication() {
         const Saved<L::IoObservation> complete(o);
         CHECK(!L::getIo(c, target(), 20, 19, o));
         complete.unchanged(o);
-        CHECK(!L::getIo(c, target(), 20, 0, o));
+        CHECK(L::getIo(c, target(), 1000000, 0, o));
         complete.unchanged(o);
         o.target = target();
         const Saved<L::IoObservation> alias(o);

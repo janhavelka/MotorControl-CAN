@@ -18,7 +18,6 @@ namespace L = MotorControlCAN::LICHUAN_C;
 namespace {
 // Host policies, not vendor timing. The operation deadline is well inside the
 // sixty seconds packet 11 allows a baseline trial.
-const uint32_t QUEUE_TIMEOUT_US = 250000, RESPONSE_TIMEOUT_US = 250000;
 const uint64_t OPERATION_DEADLINE_US = 2000000;
 const uint64_t DUMP_POST_US = 50000;      // Traffic kept after the anomaly, such as a late TX report.
 const uint64_t DUMP_DEADLINE_US = 5000000; // A stalled console cannot hold reads longer than this.
@@ -314,7 +313,17 @@ SoakAdmission Soak::begin(const SoakPlan& plan, uint64_t now) noexcept {
     if (resources.queued || resources.active || resources.retained || resources.reservations ||
         resources.nmtPending || resources.nmtRetained)
         return SoakAdmission::BUSY;
+    uint32_t responseUs[SOAK_NODES + 1] = {};
+    for (unsigned slot = 0; slot <= SOAK_NODES; ++slot) {
+        if (!(plan.nodes & (1u << slot)))
+            continue;
+        M::TimingPolicy timing;
+        if (!firmware_.owner().timing(services_.channel(uint8_t(slot))->binding, timing))
+            return SoakAdmission::INVALID;
+        responseUs[slot] = plan.responseUs ? plan.responseUs : timing.responseTimeoutUs;
+    }
     std::memset(static_cast<void*>(&s_), 0, sizeof s_);
+    std::memcpy(s_.responseUs, responseUs, sizeof responseUs);
     s_.phase = PHASE_RUNNING;
     s_.plan = plan;
     s_.startUs = s_.lastServiceUs = s_.tokenUs = now;
@@ -342,9 +351,7 @@ SoakAdmission Soak::begin(const SoakPlan& plan, uint64_t now) noexcept {
             MotorControlCANOwner::SdoReuse reuse;
             if (!(plan.nodes & (1u << slot)) || !channel || !firmware_.owner().sdoReuse(channel->binding, reuse))
                 continue;
-            s_.savedQueueUs[slot] = reuse.markerQueueTimeoutUs;
             s_.savedResponseUs[slot] = reuse.markerResponseTimeoutUs;
-            reuse.markerQueueTimeoutUs = QUEUE_TIMEOUT_US;
             reuse.markerResponseTimeoutUs = plan.markerMs * 1000u;
             s_.budgetsSet[slot] = firmware_.owner().setSdoReuse(channel->binding, reuse, now);
         }
@@ -711,9 +718,8 @@ bool Soak::repairPending(unsigned slot, uint64_t now) noexcept {
     marker.readEffect = C::SdoReadEffect::ACCEPTED_UNQUALIFIED;
     marker.uploadSize = C::SdoUploadSize::EXACT;
     marker.allowSegmentedUpload = false;
-    marker.queueTimeoutUs = QUEUE_TIMEOUT_US;
     marker.responseTimeoutUs = s_.plan.markerMs * 1000u;
-    marker.deadlineUs = now + QUEUE_TIMEOUT_US + marker.responseTimeoutUs;
+    marker.deadlineUs = now + MotorControlCAN::serviceBudgetUs(marker.responseTimeoutUs);
     // The binding's marker list, in order: the owner refuses one that is retained or the last completed
     // pair, and the next is tried.
     for (unsigned i = 0; i < reuse.markerCount && i < MotorControlCANOwner::SdoReuse::MARKER_OBJECTS; ++i) {
@@ -786,9 +792,8 @@ void Soak::serviceAbsent(uint64_t now) noexcept {
             marker.readEffect = C::SdoReadEffect::ACCEPTED_UNQUALIFIED;
             marker.uploadSize = C::SdoUploadSize::EXACT;
             marker.allowSegmentedUpload = false;
-            marker.queueTimeoutUs = QUEUE_TIMEOUT_US;
             marker.responseTimeoutUs = s_.plan.markerMs * 1000u;
-            marker.deadlineUs = now + QUEUE_TIMEOUT_US + marker.responseTimeoutUs;
+            marker.deadlineUs = now + MotorControlCAN::serviceBudgetUs(marker.responseTimeoutUs);
             s_.absentMarkerTried = true; // One per quarantine; the list's objects are tried in order.
             for (unsigned i = 0; i < reuse.markerCount && i < MotorControlCANOwner::SdoReuse::MARKER_OBJECTS; ++i) {
                 marker.operation = marker.request = marker.step = MARKER_IDENTITY_BASE + ++s_.markerIdentity;
@@ -823,7 +828,8 @@ void Soak::serviceAbsent(uint64_t now) noexcept {
         }
         s_.absentReserved = true;
     }
-    const uint64_t deadline = now + QUEUE_TIMEOUT_US + SOAK_ABSENT_RESPONSE_US;
+    const uint64_t span = M::serviceBudgetUs(s_.responseUs[slot]);
+    const uint64_t deadline = span > UINT64_MAX - now ? UINT64_MAX : now + span;
     const uint32_t operation = MARKER_IDENTITY_BASE - 0x100000u + ++s_.absentOperation;
     MotorControlCANOwner::BusRequest probe;
     probe.sequence = s_.absentSequence;
@@ -836,8 +842,7 @@ void Soak::serviceAbsent(uint64_t now) noexcept {
     probe.transfer.readEffect = C::SdoReadEffect::ACCEPTED_UNQUALIFIED;
     probe.transfer.uploadSize = C::SdoUploadSize::EXACT;
     probe.transfer.allowSegmentedUpload = false;
-    probe.transfer.queueTimeoutUs = QUEUE_TIMEOUT_US;
-    probe.transfer.responseTimeoutUs = SOAK_ABSENT_RESPONSE_US;
+    probe.transfer.responseTimeoutUs = s_.responseUs[slot];
     probe.transfer.deadlineUs = deadline;
     if (!owner.beginOperation(s_.absentSequence, operation, deadline, now) ||
         owner.admit(probe, now, s_.absentRequest) != MotorControlCANOwner::BusAdmission::ACCEPTED) {
@@ -857,7 +862,6 @@ void Soak::restoreBudgets(uint64_t now) noexcept {
         MotorControlCANOwner::SdoReuse reuse;
         if (!s_.budgetsSet[slot] || !channel || !firmware_.owner().sdoReuse(channel->binding, reuse))
             continue;
-        reuse.markerQueueTimeoutUs = s_.savedQueueUs[slot];
         reuse.markerResponseTimeoutUs = s_.savedResponseUs[slot];
         firmware_.owner().setSdoReuse(channel->binding, reuse, now);
     }
@@ -1110,8 +1114,7 @@ void Soak::startOperation(unsigned slot, uint64_t now) noexcept {
     target.nodeGeneration = node->route.generation;
     ProbeApp& app = firmware_.app();
     L::ReadOptions options;
-    options.queueTimeoutUs = QUEUE_TIMEOUT_US;
-    options.responseTimeoutUs = s_.plan.responseUs ? s_.plan.responseUs : RESPONSE_TIMEOUT_US;
+    options.responseTimeoutUs = s_.responseUs[slot];
     const uint64_t deadline = now + OPERATION_DEADLINE_US;
     bool prepared = app.select(target);
     if (prepared) {
@@ -1498,24 +1501,30 @@ bool Soak::formatNext(uint64_t now) noexcept {
     const unsigned long long t = static_cast<unsigned long long>(now);
     if (s_.beginPending) {
         s_.beginPending = false;
+        // Legacy queue/resp fields can describe one common timeout, or zero when the selected nodes differ.
+        uint32_t common = s_.responseUs[(s_.plan.nodes & 1) ? 0 : 1];
+        for (uint32_t timeout : s_.responseUs)
+            if (timeout && timeout != common)
+                common = 0;
         // Prompt 55: the plan's nodes, its explicit marker budget and the TX lifetime. Each node's reuse
         // policy is in every SOAK_LINK line.
         return put("SOAK_BEGIN n=%lu t=%llu trial=%lu dur=%lu interval=%lu summary=%lu monitors=%u identity=%u "
                    "opDeadline=%lu queue=%lu resp=%lu stack=%lu heap=%lu heapMin=%lu stale=%lu nodes=%u "
-                   "markerMs=%lu lifetime=%llu base=%s\n",
+                   "markerMs=%lu lifetime=%llu resp1Us=%lu resp2Us=%lu resp3Us=%lu base=%s\n",
                    n, t, static_cast<unsigned long>(s_.plan.trial),
                    static_cast<unsigned long>(s_.plan.durationS),
                    static_cast<unsigned long>(s_.plan.intervalMs),
                    static_cast<unsigned long>(s_.plan.summaryS), unsigned(s_.plan.monitors),
                    unsigned(s_.plan.identity), static_cast<unsigned long>(OPERATION_DEADLINE_US),
-                   static_cast<unsigned long>(QUEUE_TIMEOUT_US),
-                   static_cast<unsigned long>(s_.plan.responseUs ? s_.plan.responseUs : RESPONSE_TIMEOUT_US),
+                   static_cast<unsigned long>(common), static_cast<unsigned long>(common),
                    static_cast<unsigned long>(s_.resources.stackFree),
                    static_cast<unsigned long>(s_.resources.heapFree),
                    static_cast<unsigned long>(s_.resources.heapMinimum),
                    static_cast<unsigned long>(s_.staleObservations), unsigned(s_.plan.nodes),
                    static_cast<unsigned long>(s_.plan.markerMs),
-                   static_cast<unsigned long long>(firmware_.owner().txLifetimeUs()), revision_);
+                   static_cast<unsigned long long>(firmware_.owner().txLifetimeUs()),
+                   static_cast<unsigned long>(s_.responseUs[0]), static_cast<unsigned long>(s_.responseUs[1]),
+                   static_cast<unsigned long>(s_.responseUs[2]), revision_);
     }
     if (s_.eventCount) {
         const Event event = s_.events[s_.eventHead];

@@ -18,8 +18,7 @@
  * owner's reuse policy then takes its one resync step. While that step (or a reopening it settled)
  * is pending, the node's ticks wait instead of stopping it, so every read is completed or its
  * route is retained unresolved before the next one on that node. A nonzero markerMs sets the owner's
- * marker budgets on the soak's nodes for the soak (SdoReuse::markerQueueTimeoutUs and
- * markerResponseTimeoutUs; the previous setting is restored at the end), so that the owner's marker
+ * marker budgets on the soak's nodes for the soak (markerResponseTimeoutUs; the previous setting is restored at the end), so that the owner's marker
  * does not inherit a deliberately short read budget, and lets the soak admit one explicit marker
  * read (CanBusOwner::admitDrainMarker, policy form, the binding's marker list) when the owner's own
  * step still ended without reopening; nothing else is resent. A node whose route stays unresolved
@@ -52,8 +51,8 @@ struct SoakPlan {
     uint32_t summaryS = 0;   ///< Spacing of summaries, 1..3600 seconds.
     bool monitors = false;   ///< Alternate 2100/2101/2102 operations with the state operations.
     bool identity = false;   ///< One typed identity read per node first, with MEASURED_U8 widths.
-    /** Prompt 55: each service's response budget in microseconds, 100..250000; 0 is the default
-     * 250000. A budget below the drive's reply time makes the read's first upload time out. */
+    /** Optional experiment override for selected nodes, 100..250000 microseconds. Zero uses each binding's
+     * configured timeout. A budget below the drive's reply time can force the first upload to time out. */
     uint32_t responseUs = 0;
     /** Nodes read, bit0 node 1, bit1 node 2, 1..7 with node 1 or 2; another fixture node keeps its tick
      * unused. Bit2 adds the absent node 3 (SOAK_ABSENT_NODE), which needs a third SDO channel and its
@@ -192,8 +191,7 @@ enum {
     SOAK_REASONS = 8,        ///< CompletionReason values counted per node.
     SOAK_READ_OUTCOMES = 9,  ///< ReadOutcome values counted per node.
     SOAK_ABSENT_NODE = BENCH_NODES + 1, ///< Prompt 55's absent node, on adapter slot BENCH_NODES.
-    SOAK_ABSENT_INTERVAL_MS = 1000,     ///< Spacing of its probes, host policy.
-    SOAK_ABSENT_RESPONSE_US = 20000     ///< Each probe's response budget, host policy.
+    SOAK_ABSENT_INTERVAL_MS = 1000      ///< Spacing of absent-node probes, host policy.
 };
 /** Prompt 55's absent node probes since the soak began; each saturates at UINT32_MAX. */
 struct SoakAbsentStats {
@@ -321,9 +319,8 @@ class Soak {
   private:
     enum Phase : uint8_t { PHASE_IDLE, PHASE_RUNNING, PHASE_FINISHING, PHASE_FINAL };
     enum DumpPhase : uint8_t { DUMP_NONE, DUMP_COLLECT, DUMP_EMIT };
-    // LINE_BYTES holds the longest line, SOAK_CON at 440 bytes, with every field at its type's
-    // maximum. At 240, SOAK_CON overflowed at the end of a 3 h soak after a bus fault (2026-11-03).
-    enum { SIGNAL_SLOTS = 46, LINE_BYTES = 448 };
+    // At type maxima SOAK_BEGIN needs 476 bytes plus its terminator. SOAK_CON needs 440 bytes.
+    enum { SIGNAL_SLOTS = 46, LINE_BYTES = 480 };
     /** One compact copy of an owner diagnostic, a terminal or a submission. */
     struct TraceEntry {
         uint64_t processedUs;
@@ -345,6 +342,7 @@ class Soak {
         DumpPhase dump;
         SoakEnd end;
         SoakPlan plan;
+        uint32_t responseUs[SOAK_NODES + 1]; ///< Per-selected-node timeout at admission, including the absent probe.
         uint64_t startUs, endUs, nextOpUs, nextSummaryUs, lastServiceUs, finishUs;
         uint64_t dumpStartUs, dumpPostUs, tokenUs;
         uint32_t tokens, line, operation, anomalyId, dumpId, dumpFirst, dumpLast, traceNext;
@@ -367,7 +365,7 @@ class Soak {
         MotorControlCANOwner::RequestId marker[SOAK_NODES];
         uint32_t markerIdentity;
         // The owner's marker budgets before this soak set them (markerMs), restored at the end.
-        uint32_t savedQueueUs[SOAK_NODES + 1], savedResponseUs[SOAK_NODES + 1];
+        uint32_t savedResponseUs[SOAK_NODES + 1];
         bool budgetsSet[SOAK_NODES + 1], budgetsRestored;
         // Prompt 55's absent node: its own reservation, probe and explicit marker.
         SoakAbsentStats absent;

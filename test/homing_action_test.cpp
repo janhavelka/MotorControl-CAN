@@ -41,7 +41,7 @@ L::ReadTarget target() {
 }
 L::ActionOptions options() {
     L::ActionOptions o;
-    o.service.queueTimeoutUs = o.service.responseTimeoutUs = 100;
+    o.service.responseTimeoutUs = 100;
     o.observationIntervalUs = 10;
     o.maximumAgeUs = 100000;
     o.commandIntervalUs = L::ENABLE_WORD_INTERVAL_US;
@@ -192,7 +192,7 @@ struct Rig {
         work.direction = C::SdoDirection::DOWNLOAD;
         work.data[0] = uint8_t(word);
         work.data[1] = uint8_t(word >> 8);
-        work.queueTimeoutUs = work.responseTimeoutUs = 100;
+        work.responseTimeoutUs = 100;
         work.deadlineUs = deadline;
         return exchange(work);
     }

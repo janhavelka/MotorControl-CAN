@@ -58,7 +58,7 @@ L::ReadTarget target(unsigned node = 1) {
 }
 L::ReadOptions options() {
     L::ReadOptions value;
-    value.queueTimeoutUs = value.responseTimeoutUs = 100;
+    value.responseTimeoutUs = 100;
     return value;
 }
 uint8_t blocks() {
@@ -151,7 +151,7 @@ struct Rig {
         value.size = 2;
         value.direction = download ? C::SdoDirection::DOWNLOAD : C::SdoDirection::UPLOAD;
         value.deadlineUs = deadline;
-        value.queueTimeoutUs = value.responseTimeoutUs = 100;
+        value.responseTimeoutUs = 100;
         return value;
     }
     O::RequestId admit(const C::SdoTransfer& transfer, bool urgent = false) {
@@ -320,6 +320,18 @@ void velocityModeStopContract() {
         CHECK(action.state == M::ActionState::SUCCEEDED &&
               action.completion == M::ActionCompletion::OBSERVED &&
               action.statusObservation.modeRaw == 3 && r.wire.sentCount == before + 6);
+    }
+    // A recent homing report names the mode-6 HALT even with only the five-field admission age.
+    {
+        Rig r;
+        r.prerequisites(7, 4, 6);
+        r.begin();
+        C::SdoCompletion trigger = r.control;
+        trigger.transfer.data[0] = 0x1f;
+        L::ActionContext action;
+        CHECK(L::prepareStop(action, r.reservation, r.state, trigger, L::StopKind::HALT,
+                             r.operation, r.now, r.deadline, r.actionOptions()));
+        CHECK(action.stopModeRaw == 6 && action.predecessorWord == 0x001f);
     }
     // The broader mode 1 predecessor table must not silently apply to mode 3.
     const uint16_t words[] = {0x000f, 0x001f, 0x005f, 0x003f, 0x007f, 0x010f, 0x000b,
@@ -1331,11 +1343,11 @@ void overlappingInputsAndInvalidPoliciesAreAtomic() {
         uint32_t operation = r.operation;
         uint64_t deadline = r.deadline;
         if (invalid == 0)
-            policy.service.queueTimeoutUs = 0;
+            policy.observationIntervalUs = 0;
         if (invalid == 1)
             policy.service.responseTimeoutUs = 0;
         if (invalid == 2)
-            policy.maximumAgeUs = 0;
+            policy.maximumAgeUs = 1;
         if (invalid == 3)
             operation = 0;
         if (invalid == 4)

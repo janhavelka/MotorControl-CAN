@@ -172,7 +172,7 @@ C::SdoRequestId startRead(C::SdoClient& owner) {
     transfer.index = 0x6041; transfer.size = 2;
     transfer.direction = C::SdoDirection::UPLOAD;
     transfer.readEffect = C::SdoReadEffect::REVIEWED_NON_CHANGING;
-    transfer.deadlineUs = 30; transfer.queueTimeoutUs = 20; transfer.responseTimeoutUs = 20;
+    transfer.deadlineUs = 30; transfer.responseTimeoutUs = 20;
     C::SdoRequestId id;
     CHECK(owner.admit(0, transfer, 1, id));
     M::Frame request; C::SdoTxId tx;
@@ -227,7 +227,7 @@ C::SdoTransfer accepted(uint16_t sub = 0) {
     transfer.index = 0x6041; transfer.size = 2;
     transfer.direction = C::SdoDirection::UPLOAD;
     transfer.readEffect = C::SdoReadEffect::ACCEPTED_UNQUALIFIED;
-    transfer.deadlineUs = 1000; transfer.queueTimeoutUs = 200; transfer.responseTimeoutUs = 200;
+    transfer.deadlineUs = 1000; transfer.responseTimeoutUs = 200;
     return transfer;
 }
 C::SdoTransfer write() {

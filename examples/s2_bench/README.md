@@ -349,10 +349,13 @@ allocation order, the reservation mask (bits route, session 1, session 2, arena,
 
 `S` followed by `TRIAL,DURATION_S,INTERVAL_MS,SUMMARY_S,READS` and a line end starts one
 finite soak. Prompt 55 adds an optional tail, `,RESPONSE_US,NODES,MARKER_MS` (all three or none;
-`scripts/s2_soak.py --response-us --nodes --marker-ms`): each service's response budget (100..250000 us,
-0 the default 250000), the node mask (1 node 1, 2 node 2, 3 both, plus 4 the absent node 3) and a marker
-response budget (1..1000 ms, 0 none). That budget is the owner's marker budget on the planned nodes for the
-soak (`SdoReuse::markerResponseTimeoutUs`, queue 250 ms; restored at the end), so that the owner's one
+`scripts/s2_soak.py --response-us --nodes --marker-ms`): an optional timeout override (100..250000 us,
+0 uses each selected binding's timeout at admission), the node mask (1 node 1, 2 node 2, 3 both, plus 4
+the absent node 3) and a marker response budget (1..1000 ms, 0 none). `SOAK_BEGIN` records the effective
+`resp1Us`, `resp2Us` and `resp3Us` in microseconds, with zero for unselected nodes. Its legacy
+`queue` and `resp` fields hold the common timeout, or zero when selected bindings differ.
+The marker budget applies to the planned nodes for the soak (`SdoReuse::markerResponseTimeoutUs`,
+restored at the end), so that the owner's one
 marker does not inherit a deliberately short read budget, and the budget of the soak's one explicit marker
 after the owner's own resync step ended without reopening. While a resync step or its reopening is
 pending, the node's ticks wait (`waits=`) instead of stopping it; every summary adds one `SOAK_LINK` line
@@ -371,7 +374,7 @@ passive: nothing runs before the request, and the routes are configured by the r
 same exclusive-session premise as the other procedures. Details, record grammar and the runner
 are in [hardware_bench.md](../../docs/hardware_bench.md#communication-soak).
 
-`Soak` is allocated once, from internal heap, on the first request (10752 bytes on S2), because the
+`Soak` is allocated once, from internal heap, on the first request, because the
 linker's `dram0_0_seg` limit has little room left. `SOAK_REFUSED reason=memory` reports a failed
 allocation, and a build that never soaks spends nothing. Free heap is reported in `SOAK_BEGIN`
 and every `SOAK_GAP`.
@@ -575,7 +578,7 @@ routes, `T` lines with the bench's `,K` integrity field, attended, reads only, n
 
 | Line | Reads and check | Hands the console |
 | --- | --- | --- |
-| `TY<node>,<trial>,1,<startPosition>,<intervalMs>,<record>,<acceptSource>,<acceptMask>,<acceptValue>,<completeSource>,<completeMask>,<completeValue>,<rule>,<1000>,<1009>,<100A>,<1018:01>,<1018:02>,<1018:03>,<2000>,<2001>,<relativeBase>,<base>,<stopDeadlineMs>,<stopBestEffortMs>,<stopIntervalMs>[,<allowChanges>]` | MOVE's: identity, full read (two for a relative base), the move check against the reviewed 6064 after the session's acknowledged `000F` | `setMovePrerequisites` with `MoveEvidence` built as MOVE builds it (gate MEASURED, the line's record, signals, rule, raw identity and base), MOVE's budgets and age cap (3.15 s), the line's interval; a relative base's witness as MOVE's (ACTUAL: the read 6064; COMMANDED: the line's base); the stop budgets |
+| `TY<node>,<trial>,1,<startPosition>,<intervalMs>,<record>,<acceptSource>,<acceptMask>,<acceptValue>,<completeSource>,<completeMask>,<completeValue>,<rule>,<1000>,<1009>,<100A>,<1018:01>,<1018:02>,<1018:03>,<2000>,<2001>,<relativeBase>,<base>,<stopDeadlineMs>,<stopBestEffortMs>,<stopIntervalMs>[,<allowChanges>]` | MOVE's: identity, full read (two for a relative base), the move check against the reviewed 6064 after the session's acknowledged `000F` | `setMovePrerequisites` with `MoveEvidence` built as MOVE builds it (gate MEASURED, the line's record, signals, rule, raw identity and base), the node's timeout and move-age policy, the line's interval; a relative base's witness as MOVE's (ACTUAL: the read 6064; COMMANDED: the line's base); the stop budgets |
 | `TB<node>,<trial>,1,<rpm>,<upMs>,<downMs>,<intervalMs>,<record>,<layout>,<stopKind>,<1000>,...,<2001>,<stopDeadlineMs>,<stopBestEffortMs>,<stopIntervalMs>[,<allowChanges>]` | VELOCITY's: identity, full read, the released mode 3 standstill check | `setVelocityPrerequisites` with `VelocityEvidence` built as VELOCITY builds it (`VelocityGate::ATTENDED_EXPERIMENT`, no start, stop, reverse or mode change claim, the line's rpm as the forward maximum, at most 60), the line's ramps, VELOCITY's budgets, enable report window and stop reserve, `maxPolls` for the experiment's 20 s maximum; the console's `normal` or `fast` must name the line's stop kind (1 HALT, 2 QUICK_STOP) |
 | `TX<node>,<trial>,1,<startPosition>` | two full reads at the reviewed 6064, both idle and enabled as MOVE's relative witness requires or both released as RELEASED_QUICK requires; no `000F` needed | a stationary ACTUAL witness for the console's `stepsperturn` and `axis origin`, which consume it; no motion prerequisite |
 | `Ta<node>,...` as `TY` with `relativeBase` 0 and `base` 0 and no `allowChanges`, then `,<otherStartPosition>` | `TY`'s reads and check on `<node>`, then the same on the other node against its own reviewed 6064; both nodes' sessions must be open, eligible and at an acknowledged `000F` before anything is read | both axes, each exactly as from its own `TY` line with the same evidence, interval and stop budgets |
@@ -608,11 +611,13 @@ Explicit stop IDs are logical axis IDs, separate from wire node IDs. Retained mo
 and velocity changes name the original operation ID; see the
 [CLI contract](../../docs/cli_contract.md) and the explicit experiment gate below. `cancel` never withdraws a running velocity (below).
 
-- **Age.** A move's prerequisites must be younger than 3.15 s at its admission and at each write (MOVE's age cap). Send
-  the motion line right after the notice, in the same `scripts/s2_bench_console.py` invocation. For two axes:
-  `--no-terminal --send "Ta..." --send "@1 useaddr 1" ... --send "@4 move ..." --send "@5 useaddr 2" ...
-  --send "@8 move ..." --send "wait 4" --send "wait 8" --send release-all --send d --send r`, with `pause MS`
-  and `@ID stop N normal|fast` or `@ID stop all fast` between them as the experiment needs.
+- **Age.** Each node has independent arming, move and velocity age settings.
+  These default to off. Two single armings may run before either move begins.
+  `Ta` and `Te` also acquire both nodes. Use `timing arming-age MICROSECONDS`
+  to impose a limit from the first state field's acquisition. Selection and
+  printing an arming record do not refresh it. On a fixture with no qualified
+  command scale or absolute coordinate relation, specify `deadline MS` or
+  `deadline none` on the console move.
 - **One use.** An admitted move or velocity consumes its prerequisites (ProbeMotion).
   Each axis owns its arming copy, so arming the other axis does not replace it.
   Consumed, expired, wrong-kind or changed-generation evidence is still refused;

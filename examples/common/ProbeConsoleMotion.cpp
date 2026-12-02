@@ -288,7 +288,8 @@ const char* outcomeName(M::ActionOutcome outcome) {
                            "SOFT_LIMIT",
                            "STOPPED_SHORT",
                            "STOPPED_EARLY",
-                           "HOST_TRAVEL_LIMIT"};
+                           "HOST_TRAVEL_LIMIT",
+                           "IDS_EXHAUSTED"};
     const unsigned n = static_cast<unsigned>(outcome);
     return n < sizeof names / sizeof names[0] ? names[n] : "UNKNOWN";
 }
@@ -763,7 +764,7 @@ void ProbeConsole::dispatchLimits(const ConsoleLine& line, uint64_t now) noexcep
         enqueue(text.bytes, false, line.id);
 }
 
-void ProbeConsole::dispatchMotion(const ConsoleLine& line, uint64_t now) noexcept {
+void ProbeConsole::dispatchMotion(ConsoleLine& line, uint64_t now) noexcept {
     ProbeMotion* motion = selectedMotion();
     const char* name = line.token(0);
     const bool stop = eq(name, "stop");
@@ -796,8 +797,16 @@ void ProbeConsole::dispatchMotion(const ConsoleLine& line, uint64_t now) noexcep
     const auto reject = [&](const M::Status& status) {
         if (status.code == M::Err::ILLEGAL_VALUE && stats_.invalid != UINT32_MAX)
             ++stats_.invalid;
+        const char* guard = nullptr;
+        MotionKind kind = MotionKind::NONE;
+        if (motion && status.msg && std::strstr(status.msg, "maximumAgeUs")) {
+            if (stop) { guard = "stop_age_us"; kind = MotionKind::STOP_NORMAL; }
+            else if (eq(name, "velocity")) { guard = "velocity_age_us"; kind = MotionKind::VELOCITY; }
+            else if (eq(name, "home")) { guard = "home_age_us"; kind = MotionKind::HOME; }
+            else { guard = "move_age_us"; kind = MotionKind::MOVE; }
+        }
         error(line.id, line.json, name, status.msg ? status.msg : M::errToString(status.code),
-              false, status.code, status.detail);
+              false, status.code, status.detail, guard, guard ? motion->evidenceAgeUs(kind) : 0);
     };
     const M::Status syntax(M::Err::ILLEGAL_VALUE, 0, "invalid_arguments_or_gated_policy");
     rampField_ = 0;
@@ -952,19 +961,54 @@ void ProbeConsole::dispatchMotion(const ConsoleLine& line, uint64_t now) noexcep
                 for (unsigned n = 0; n < OPERATION_CAPACITY && !op; ++n)
                     if (!operations_[n].used)
                         op = &operations_[n];
-            if (!op || op->used || nextOperation_ == UINT32_MAX ||
+            if (nextOperation_ == UINT32_MAX) {
+                reject(M::Status(M::Err::INVALID_CONFIG, 0, "IDS_EXHAUSTED"));
+                return;
+            }
+            if (!op || op->used ||
                 (stop && stopReplyUsed_[stopIndex])) {
                 reject(M::Status(M::Err::INVALID_CONFIG, 0, "retained_results_full"));
                 return;
             }
-            // An application deadline, not a manufacturer completion delay. Every native
-            // request keeps its own immutable budget and rejects insufficient preparation time.
-            const uint64_t tail = UINT64_C(10000000);
-            if (now > uint64_t(INT64_MAX) - tail) {
-                reject(syntax);
-                return;
+            const bool moving = eq(name, "move") || eq(name, "moveby") || eq(name, "moveto");
+            const bool home = eq(name, "home");
+            const char* deadlineSource = nullptr;
+            uint64_t cutoff = 0;
+            bool noDeadline = false;
+            if ((moving || home) && !replacement && line.count >= 3 && eq(line.token(line.count - 2), "deadline")) {
+                const char* value = line.token(line.count - 1);
+                noDeadline = eq(value, "none");
+                uint64_t ms = 0;
+                if (!noDeadline && (!positiveInteger(value, ms) || ms > (UINT64_MAX - now) / 1000)) {
+                    reject(M::Status(M::Err::ILLEGAL_VALUE, 0, "deadline_requires_positive_ms_or_none"));
+                    return;
+                }
+                cutoff = noDeadline ? 0 : now + 1000 * ms;
+                deadlineSource = noDeadline ? "none" : "explicit";
+                line.count -= 2;
+            } else if (replacement) {
+                deadlineSource = original->deadlineSource;
+            } else if (moving) {
+                deadlineSource = "estimated";
+            } else if (!stop) {
+                // Finite observation window for regular actions and velocity settlement.
+                constexpr uint64_t actionWindowUs = 10000000;
+                if (now > uint64_t(INT64_MAX) - actionWindowUs) {
+                    reject(syntax);
+                    return;
+                }
+                cutoff = now + actionWindowUs;
+                if (home)
+                    deadlineSource = "default";
             }
-            uint64_t cutoff = now + tail;
+            const auto submitMove = [&](const M::MoveRequest& request, const L::MoveProfile& profile) {
+                if (eq(deadlineSource, "estimated")) {
+                    const M::Status estimate = motion->estimateMoveDeadline(request, profile, now, cutoff);
+                    if (!estimate)
+                        return estimate;
+                }
+                return motion->requestMove(request, profile, now, cutoff, noDeadline);
+            };
             M::Status status = syntax;
             if (eq(name, "moveby") || eq(name, "moveto")) {
                 M::PositionRequest position;
@@ -986,7 +1030,7 @@ void ProbeConsole::dispatchMotion(const ConsoleLine& line, uint64_t now) noexcep
                     if (status && intent.accelerationKnown)
                         rampField_ = 1;
                     if (status)
-                        status = motion->requestMove(request, profile, now, cutoff);
+                        status = submitMove(request, profile);
                 }
             } else if (eq(name, "move")) {
                 if (replacement) {
@@ -999,7 +1043,7 @@ void ProbeConsole::dispatchMotion(const ConsoleLine& line, uint64_t now) noexcep
                     if (parseMove(line, axis, intent, request, profile, rampKind, ramp)) {
                         status = moveRamp(rampKind, ramp, request.speed, axis, profile);
                         if (status)
-                            status = motion->requestMove(request, profile, now, cutoff);
+                            status = submitMove(request, profile);
                     }
                 }
             } else if (eq(name, "velocity")) {
@@ -1058,7 +1102,7 @@ void ProbeConsole::dispatchMotion(const ConsoleLine& line, uint64_t now) noexcep
                     request.method = static_cast<L::HomingMethod>(method);
                     request.rampTimeMs = static_cast<uint32_t>(ramp);
                     status = rampKind ? refuseRamp(L::RampUse::HOMING, acceleration, request.searchSpeed, axis)
-                                      : motion->requestHome(request, now, cutoff);
+                                      : motion->requestHome(request, now, cutoff, noDeadline);
                 }
             } else if (stop) {
                 if ((explicitStop ? line.count == 2 || line.count == 3 : line.count == 2) &&
@@ -1087,7 +1131,7 @@ void ProbeConsole::dispatchMotion(const ConsoleLine& line, uint64_t now) noexcep
                         reads = device_->readOptions(L::ReadKind::IDENTITY);
                         options.service = device_->readOptions(L::ReadKind::STATE);
                     } else {
-                        reads.queueTimeoutUs = reads.responseTimeoutUs = 100000;
+                        reads.responseTimeoutUs = M::TimingPolicy().responseTimeoutUs;
                         options.service = reads;
                     }
                     options.service.identityWidths = L::IdentityWidths::DECLARED_U16;
@@ -1111,6 +1155,7 @@ void ProbeConsole::dispatchMotion(const ConsoleLine& line, uint64_t now) noexcep
             new (static_cast<void*>(op)) Operation();
             op->used = op->motion = true;
             op->attachment = motion;
+            op->deadlineSource = deadlineSource;
             op->axisId = motion->target().channel.binding.logicalAxisId;
             op->json = line.json;
             op->request = line.id;
@@ -1156,6 +1201,8 @@ void ProbeConsole::motionAccepted(Operation& op) noexcept {
     text.add(op.json ? ",\"ok\":true,\"status\":\"OK\",\"result\":\"accepted\",\"operation_id\":%lu"
                      : "accepted operation %lu",
              static_cast<unsigned long>(op.id));
+    if (op.deadlineSource)
+        text.add(op.json ? ",\"deadline_source\":\"%s\"" : " deadline=%s", op.deadlineSource);
     if (op.groupStop) {
         text.add(op.json ? ",\"axis_count\":%lu" : " axes=%lu", static_cast<unsigned long>(groupStop_->memberCount()));
         const GroupStopResult& group = groupStop_->result();
@@ -1168,8 +1215,15 @@ void ProbeConsole::motionAccepted(Operation& op) noexcept {
     }
     else {
         text.add(op.json ? ",\"axis_id\":%lu" : " axis=%lu", static_cast<unsigned long>(op.axisId));
-        if (op.attachment && !op.stop) {
-            const MotionResult* result = op.attachment->normalResult(op.nativeOperation);
+        if (op.attachment) {
+            const MotionStopResult* stopped = op.stop ? op.attachment->stopResult(
+                op.stop == 1 ? L::StopKind::HALT : L::StopKind::QUICK_STOP) : nullptr;
+            const MotionResult* result = stopped ? &stopped->result : op.attachment->normalResult(op.nativeOperation);
+            if (result)
+                text.add(op.json ? ",\"response_timeout_us\":%lu,\"maximum_age_us\":%llu"
+                                 : " response-timeout-us=%lu maximum-age-us=%llu",
+                         static_cast<unsigned long>(result->responseTimeoutUs),
+                         static_cast<unsigned long long>(result->maximumAgeUs));
             if (result && (result->kind == MotionKind::MOVE || result->kind == MotionKind::VELOCITY)) {
                 text.add(op.json ? ",\"input_guard_off\":%s" : " input-guard-off=%s",
                          truth(result->inputGuardOff));
@@ -1523,6 +1577,8 @@ bool ProbeConsole::motionTerminal(Operation& op) noexcept {
         // that compares no identity (a mode select, release, clear or stop).
         body.add(",\"firmware_unqualified\":%s",
                  matched && result->identityCompared ? truth(result->firmwareUnqualified) : "null");
+        if (op.deadlineSource)
+            body.add(",\"deadline_source\":\"%s\"", op.deadlineSource);
         if (stopped)
             body.add(",\"stop_path_code\":%u,\"superseded\":%s", unsigned(stopped->path),
                      truth(stopped->superseded));

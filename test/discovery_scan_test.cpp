@@ -181,7 +181,6 @@ struct Rig {
             p.targets[i].target = target(i + 1);
         p.interface = actual;
         p.mode = mode;
-        p.options.queueTimeoutUs = 10;
         p.options.responseTimeoutUs = 5;
         p.maximumServices = static_cast<uint8_t>(mode == E::DiscoveryMode::IDENTITY ? 9 * count
                                                  : mode == E::DiscoveryMode::PROBE  ? count

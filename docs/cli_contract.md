@@ -7,7 +7,7 @@ and concrete per-axis session. No route grants missing device evidence.
 
 Commands accept printable ASCII and TAB, with CR, LF or CRLF ending a line.
 There are at most 831 text bytes (`CONSOLE_LINE_CAPACITY` 832 with its NUL; 255
-before prompt 58) and 24 command tokens, plus an optional `@ID` prefix. After
+before prompt 58) and 32 command tokens, plus an optional `@ID` prefix. After
 `record load` the rest of the line is one token, kept byte for byte. An ID is decimal 1..4294967295 without a sign. Invalid, truncated,
 overlong or overflow-damaged lines are discarded whole before dispatch. A separate
 loss latch remains effective after the diagnostic drop counter saturates.
@@ -574,11 +574,30 @@ object. Original exact requests survive preparation; native quantization happens
 once and reported rate errors are RPM. Profile speed, velocity mode and homing
 remain different workflows. Native ramp values are milliseconds, not acceleration.
 
-Ordinary motion/action admission uses an immutable10-second application cutoff.
-Finite velocity adds the checked duration to that total; its duration begins at
-native preparation, not trigger acknowledgement. Native service/poll policies and
-stop cutoffs are separately supplied prerequisites and cannot extend this budget.
-These bounds are application policy, not vendor delays.
+Use `result ID timing` to read a retained motion operation's effective `response_timeout_us`,
+`maximum_age_us` and deadline source. The snapshot belongs to that operation even after a binding edit.
+A positive stop guard must cover five complete service budgets at the selected timeout.
+The setter reports the supplied cap and its minimum when it refuses a change.
+
+For `move`, `moveto` and `moveby`, append `deadline MS` for an explicit
+positive duration from admission or `deadline none` for completion without
+an overall software timer. Without a suffix, the console asks the library
+to estimate the move. An estimate needs a declared command scale, native
+speed and both ramps. An absolute move also needs a measured current position
+in the target coordinate system. If an input is missing, the reply identifies
+it and the line sends nothing. `deadline_source` in the admission and terminal
+names the choice. A replacement inherits the original choice. Homing accepts
+the same two suffixes and otherwise keeps its ten-second console window.
+Finite velocity keeps its duration plus ten seconds for preparation and settlement.
+
+`timing` or `health timing` reports the selected node's host policy. Set one
+field per line, for example `timing response 20000`, `timing velocity-age 300000`,
+`timing arming-age off`, `timing factor 150`, or `timing margin 5000000`.
+All durations here are microseconds. The estimate factor is an integer percent.
+Age settings are `move-age`, `velocity-age`, `home-age`, `stop-age`, `arming-age`
+and `pdo-age`. Zero or `off` disables the individual age check. Route, epoch,
+capture ordering and stop predecessor checks still apply. A reply is local to
+the selected binding. See the [owner timing contract](can_owner.md#binding-timing).
 
 `cancel` of an admitted finite velocity is refused (`not_cancellable`) for as long as
 the run is retained: withdrawing it locally would also withdraw its own stop at the due
@@ -736,7 +755,7 @@ and `health counts` act on the selected binding; `txlifetime`, `stats times` and
 | --- | --- | --- |
 | `reuse` | `sdoReuse`, `health` | `reuse_policy`: `NONE`, `ACCEPTED_RISK_WITH_MARKER` (the owner's default) or `ACCEPTED_RISK_WITHOUT_MARKER`. `markers`: the used marker objects in try order, each a hexadecimal `"iiii:ss"` string. `marker_queue_us` and `marker_response_us`: decimal strings, `"0"` inheriting the route's last request budget. `reuse_stopped`, `resync_pending`, `accepted_correlation`: booleans from `Health` |
 | `reuse none\|marker\|nomarker` | `setSdoReuse` | Sets the policy and keeps the marker list and budgets; replies as `reuse`. It applies to later resync steps only; `none` drops a pending one |
-| `reuse budget QUEUE_US RESPONSE_US` | `setSdoReuse` | Sets both marker budgets, each 0..60000000 us; replies as `reuse` |
+| `reuse budget RESPONSE_US` | `setSdoReuse` | Sets the marker timeout, 0..60000000 us; replies as `reuse` |
 | `reuse accept` | `reacceptReuse` | Re-accepts reuse on a route where contradicting traffic stopped it; the owner then takes the policy's one resync step. Without such a refusal the owner refuses it (`refused`) |
 | `txlifetime [MICROSECONDS]` | `txLifetimeUs`, `setTxLifetime`, `noListener`, `resources`, `stats` | `tx_lifetime_us`: decimal string, `"0"` disabled. `no_listener`: boolean. `tx_expired`: expired handoffs still pending (`OwnerResources::txExpired`). `tx_expired_total`: `Stats::txExpired`. The setting accepts 0..60000000 us, a console bound, not an owner one, and resends nothing |
 | `health link` | `health` | `known`, then `reusePolicy`, `reuseStopped`, `resyncPending`, `acceptedCorrelation`, `noListener` and the presence observations `lastResponseUs`, `lastHeartbeatUs`, `bootUps`, `lastBootUpUs`, `consecutiveNoResponse`. Times are decimal owner processing-time strings, `null` while unknown (human `unknown`); counts are integers. Without a selected binding it replies `known:false` as plain `health` does |

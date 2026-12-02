@@ -280,7 +280,7 @@ struct Rig {
         a.target.channel = *services.channel(0);
         a.target.nodeGeneration = services.node(0)->route.generation;
         a.deadlineUs = 5000000;
-        a.options.queueTimeoutUs = a.options.responseTimeoutUs = 250000;
+        a.options.responseTimeoutUs = 250000;
         label(a.fixtureId, "synthetic-only");
         label(a.softwareRevision, "0123456789abcdef0123456789abcdef01234567");
         label(a.firmware, "synthetic-unknown");
@@ -390,7 +390,7 @@ void rejections() {
             p.review.plan.options.responseTimeoutUs = 0;
             break;
         case 4:
-            p.review.plan.options.queueTimeoutUs = 249999;
+            p.review.plan.options.responseTimeoutUs = 249999;
             break;
         case 5:
             p.review.plan.deadlineUs = 0;
@@ -674,7 +674,7 @@ void admissionFailure() {
         t.index = 0x1000;
         t.size = 4;
         t.deadlineUs = 5000000;
-        t.queueTimeoutUs = t.responseTimeoutUs = 250000;
+        t.responseTimeoutUs = 250000;
         t.readEffect = C::SdoReadEffect::REVIEWED_NON_CHANGING;
         O::RequestId id;
         CHECK(r.owner.admit(req, 0, id) == O::BusAdmission::ACCEPTED);
@@ -1097,7 +1097,7 @@ void pdoPlanRejections() {
         probe.size = 4;
         probe.uploadSize = C::SdoUploadSize::SERVER_INDICATED;
         probe.deadlineUs = 5000000;
-        probe.queueTimeoutUs = probe.responseTimeoutUs = 250000;
+        probe.responseTimeoutUs = 250000;
         CHECK(r.services.authorizeUploadExperiment(0, probe, r.services.node(0)->route.generation,
                                                    c.firstAuthorizationId, 1));
         r.services.clearUploadExperiment(0);

@@ -62,8 +62,8 @@ def command_text(command):
         raise ValueError("command must be nonempty, without surrounding whitespace")
     if any(ord(c) < 32 or ord(c) > 126 for c in command) or command.startswith("@"):
         raise ValueError("command contains framing characters or non-ASCII text")
-    if len(command.split()) > 24:
-        raise ValueError("command exceeds 24 tokens")
+    if len(command.split()) > 32:
+        raise ValueError("command exceeds 32 tokens")
     return command
 
 
@@ -141,6 +141,10 @@ def campaign_form(command):
     """
     if command in ("host", "wiring", "load", "home methods", "motion write", "motion verify"):
         return "reply"
+    if command in ("timing", "health timing") or re.fullmatch(
+            r"timing (?:(?:move|velocity|home|stop|arming|pdo)-age (?:off|[0-9]+)|"
+            r"(?:response|factor) [1-9][0-9]*|margin [0-9]+)", command):
+        return "reply"
     if command == "axis config":
         return "axis"
     number = r"-?(?:0|[1-9][0-9]*)"
@@ -163,12 +167,13 @@ def campaign_form(command):
         return "group_stop"
     if re.fullmatch(r"stop " + positive_integer + r"(?: normal| fast)?", command):
         return "stop" if int(command.split()[1]) <= ID_MAX else None
+    deadline = r"(?: deadline (?:[1-9][0-9]*|none))?"
     if re.fullmatch(r"move (?:relative|absolute) " + number + r" steps native " +
-                   positive_integer + r" configured setup (?:write|verify)(?: basis actual)?", command):
+                   positive_integer + r" configured setup (?:write|verify)(?: basis actual)?" + deadline, command):
         return "motion"
     if re.fullmatch(r"velocity " + number + r" rpm motor " + positive_integer + r" configured (?:normal|fast)", command):
         return "motion"
-    if re.fullmatch(r"home (?:17|18|24|29) " + positive_integer + " " + positive_integer + " " + positive_integer + r" zero", command):
+    if re.fullmatch(r"home (?:17|18|24|29) " + positive_integer + " " + positive_integer + " " + positive_integer + r" zero" + deadline, command):
         return "motion"
     unsigned_integer = r"(?:0|[1-9][0-9]*)"
     if re.fullmatch(r"driver set " + unsigned_integer + " " + unsigned_integer + " " + unsigned_integer, command):

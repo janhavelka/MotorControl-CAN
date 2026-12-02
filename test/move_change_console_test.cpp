@@ -114,7 +114,7 @@ struct ConsoleRig : Rig {
         line("@10 accel 100 ms");
         line("@11 decel 200 ms");
         drain(12);
-        line("@1 move absolute 16000 steps native 30 configured");
+        line("@1 move absolute 16000 steps native 30 configured deadline 10000");
         for (unsigned n = 0; n < 200 && !a.moveAction().latest.present; ++n)
             tick();
         if (!a.moveAction().acceptance.present)
@@ -199,14 +199,14 @@ void closedWrongAndUnmappedChangesRefuseBeforeWrites() {
         const char* commands[] = {
             "@2 move speed 1 60", "@2 move retarget 1 absolute 32000 steps native 30 configured",
             "@2 move speed 99 60", "@2 move speed 1 0", "@2 move ramps 1 0 100",
-            "@2 move retarget 1 relative 100 steps native 30 configured",
+            "@2 move retarget 1 relative 100 steps native 30 configured deadline 10000",
             "@2 move speed 1 60 extra"
         };
         const unsigned first = r.wire.sentCount;
         const uint32_t helper = r.motion.normalResult().id;
         r.line(commands[row]);
         CHECK(r.motion.normalResult().id == helper && !r.a.moveAction().relation.originalOperationId);
-        r.drain(35);
+        r.drain(65);
         contains(r.bytes.output, "\"id\":2,\"command\":\"move\",\"ok\":false");
         CHECK(downloadsFrom(r, first, 0x607a) == 0 && downloadsFrom(r, first, 0x6081) == 0 &&
               downloadsFrom(r, first, 0x6083) == 0 && downloadsFrom(r, first, 0x6084) == 0);
@@ -255,8 +255,8 @@ void accelerationFormMoveAdmitsNoChange() {
             r.line("@11 decel 200 ms");
             r.drain(12);
             // 30 rpm at 300 rpm/s: 100 ms.
-            r.line(held ? "@1 move absolute 16000 steps native 30 configured"
-                        : "@1 move absolute 16000 steps native 30 accel 300 rpm/s native configured");
+            r.line(held ? "@1 move absolute 16000 steps native 30 configured deadline 10000"
+                        : "@1 move absolute 16000 steps native 30 accel 300 rpm/s native configured deadline 10000");
             for (unsigned n = 0; n < 200 && !r.a.moveAction().latest.present; ++n)
                 r.tick();
             CHECK(r.a.moveAction().acceptance.present && r.a.moveAction().phase == L::MovePhase::WAITING);
@@ -266,7 +266,7 @@ void accelerationFormMoveAdmitsNoChange() {
             const size_t begin = r.bytes.output.size();
             r.line(command);
             CHECK(r.motion.normalResult().id == helper && !r.a.moveAction().relation.originalOperationId);
-            r.drain(35);
+            r.drain(65);
             const std::string reply = r.bytes.output.substr(begin);
             contains(reply, "\"id\":2,\"command\":\"move\",\"ok\":false");
             contains(reply, "a replacement would change it");
@@ -279,7 +279,7 @@ void accelerationFormMoveAdmitsNoChange() {
     const unsigned first = r.wire.sentCount;
     const size_t begin = r.bytes.output.size();
     r.line("@2 move retarget 1 absolute 32000 steps native 30 accel 300 rpm/s native configured");
-    r.drain(35);
+    r.drain(65);
     const std::string reply = r.bytes.output.substr(begin);
     contains(reply, "\"id\":2,\"command\":\"move\",\"ok\":false");
     contains(reply, "a move replacement in acceleration form is unmeasured");

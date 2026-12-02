@@ -612,10 +612,9 @@ struct RoutePlan {
      * prepareControlSettings admits them for CL86_C. What 0 does and when a change applies are unmeasured. */
     uint8_t loopMode = 0;
     /** POSITION and RELATIVE (prompt 55): an optional last field, the trigger word's own response budget in
-     * microseconds, ROUTE_TRIGGER_RESPONSE_MINIMUM_US..ROUTE_RESPONSE_US; 0, or absent from the line, keeps
-     * ROUTE_RESPONSE_US. Below the drive's reply time it forces the trigger's response timeout: the client
-     * then sends one cleanup abort and the trigger is never sent again (bench item e). The other writes
-     * keep ROUTE_RESPONSE_US. */
+     * microseconds, 100 through 250000. Zero or an absent field uses the binding's response timeout.
+     * Below the drive's reply time it forces the trigger's response timeout. The client then sends one
+     * cleanup abort. Other writes use the binding's timeout. */
     uint32_t triggerResponseUs = 0;
 };
 /** CONTROLWORD's reviewed set, the only words the parser, routePlanValid and the write admit: 0x0000 disable
@@ -775,9 +774,9 @@ enum {
     // Keep room for both 1 Hz producer heartbeats and separate asynchronous events.
     ROUTE_TAIL = 32,            ///< Bounded diagnostic records copied after the terminal.
     ROUTE_CUTOFF_MS = 60000,    ///< Route cutoff after admission (packet 22: sixty seconds a case).
-    ROUTE_QUEUE_US = 100000,    ///< Queue budget per service, host policy.
-    ROUTE_RESPONSE_US = 250000, ///< Response budget per service, host policy as for the soak.
+    ROUTE_RESPONSE_US = MotorControlCAN::DEFAULT_RESPONSE_TIMEOUT_US, ///< Default binding timeout in microseconds.
     ROUTE_TRIGGER_RESPONSE_MINIMUM_US = 100, ///< Least RoutePlan::triggerResponseUs, host policy.
+    ROUTE_TRIGGER_RESPONSE_MAXIMUM_US = 250000, ///< Largest explicit trigger experiment override in microseconds.
     ROUTE_OPERATION_US = 5000000, ///< Deadline of one read or write operation, clamped to the cutoff.
     /** RESTORE's longest hold for the backup print before its download (fix round f2), host policy: 21
      * lines of at most 96 bytes, a fraction of a second at the console's rate, with margin. */
@@ -1190,7 +1189,7 @@ struct TravelQualification {
     MotorControlCAN::UnitScale commandStepsPerTurn;
     uint32_t record = 0, subdivision = 0;
     uint64_t qualifiedUs = 0, expiresUs = 0;
-    uint32_t queueUs = 0, responseUs = 0;
+    uint32_t responseUs = 0;
 };
 /** One attended route at a time over borrowed sessions. Large and stationary; allocates nothing.
  * The caller places it, attaches one session per node before that node's first route, services the
@@ -1518,6 +1517,9 @@ class BenchRoute {
     bool continueOperations(AxisSession& session, uint8_t slot, uint64_t nowUs) noexcept;
     uint32_t nextGrant(uint8_t slot) const noexcept;
     // The node the steps act on: the plan's, or a paired arming's other node once it moved on.
+    MotorControlCAN::TimingPolicy timing(uint8_t channel) const noexcept;
+    MotorControlCAN::TimingPolicy timing() const noexcept { return timing(slot()); }
+    uint64_t settingsAgeUs() const noexcept { return 14 * MotorControlCAN::serviceBudgetUs(timing().responseTimeoutUs); }
     uint8_t node() const noexcept { return activeNode_ ? activeNode_ : record_->plan.node; }
     AxisSession& axis() noexcept { return *sessions_[node() - 1]; }
     const AxisSession& axis() const noexcept { return *sessions_[node() - 1]; }

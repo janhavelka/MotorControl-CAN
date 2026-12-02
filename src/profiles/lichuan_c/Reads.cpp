@@ -142,8 +142,8 @@ bool widthsFit(ReadKind kind, const ReadOptions& o) {
 bool shape(const ReadContext& c) {
     if (!validTarget(c.target) || !c.operation || !c.count || c.count > READ_FIELDS ||
         c.cursor > c.count || c.state == ReadState::EMPTY || c.state > ReadState::FAILED ||
-        c.source > ReadSource::TPDO || c.deadlineUs <= c.startedUs || c.servicedUs < c.startedUs ||
-        !c.options.queueTimeoutUs || !c.options.responseTimeoutUs || !widthsFit(c.kind, c.options) ||
+        c.source > ReadSource::TPDO || (c.options.noDeadline ? (c.deadlineUs != 0 || c.kind != ReadKind::STATE) : c.deadlineUs <= c.startedUs) || c.servicedUs < c.startedUs ||
+        !validResponseTimeout(c.options.responseTimeoutUs) || !widthsFit(c.kind, c.options) ||
         (c.kind != ReadKind::STATE && c.blockMask))
         return false;
     unsigned cursor = 0;
@@ -233,11 +233,13 @@ CANOPEN::SdoTransfer work(const ReadContext& c) {
     out.requireUploadReview = pdoKind(c.kind) || c.kind == ReadKind::COMMUNICATION_NODE ||
                               c.kind == ReadKind::PERSISTENCE;
     out.deadlineUs = c.deadlineUs;
-    out.queueTimeoutUs = c.options.queueTimeoutUs;
+    out.noDeadline = c.options.noDeadline;
+
     out.responseTimeoutUs = c.options.responseTimeoutUs;
     return out;
 }
-bool qualified(const ReadContext& c, const CANOPEN::PdoRecord& record, uint64_t now) {
+bool qualified(const ReadTarget& target, const CANOPEN::PdoRoute& route, uint64_t started,
+               const CANOPEN::PdoRecord& record, uint64_t now) {
     CANOPEN::PdoFreshness freshness;
     const CANOPEN::PdoQualification& q = record.qualification;
     const CANOPEN::PdoObservation& sample = record.observation;
@@ -247,19 +249,19 @@ bool qualified(const ReadContext& c, const CANOPEN::PdoRecord& record, uint64_t 
             record.map.source == CANOPEN::PdoMapSource::SDO_READBACK) &&
            record.map.evidenceId && q.evidenceId &&
            (record.map.cobIdParameter & 0xbffff800u) == 0 &&
-           (record.map.cobIdParameter & 0x7ffu) == c.pdoRoute.cobId &&
+           (record.map.cobIdParameter & 0x7ffu) == route.cobId &&
            (record.map.transmissionType <= 240 || record.map.transmissionType >= 254) &&
            record.map.startedUs <= record.map.observedUs &&
            record.map.observedUs <= record.boundaryUs && record.boundaryUs <= q.establishedUs &&
-           record.map.observedUs <= now && record.map.nodeGeneration == c.target.nodeGeneration &&
-           q.nodeGeneration == c.target.nodeGeneration &&
+           record.map.observedUs <= now && record.map.nodeGeneration == target.nodeGeneration &&
+           q.nodeGeneration == target.nodeGeneration &&
            (q.basis == CANOPEN::PdoSampleBasis::PRODUCER_AND_INGRESS_RETIRED ||
             q.basis == CANOPEN::PdoSampleBasis::DISTINCT_VERIFIED_ROUTE) &&
-           CANOPEN::samePdoRoute(c.pdoRoute, record.map.route) &&
-           CANOPEN::samePdoRoute(c.pdoRoute, q.route) &&
-           CANOPEN::samePdoRoute(c.pdoRoute, sample.sample.route) && sample.time.present &&
-           sample.time.generation == c.pdoRoute.generation && sample.time.receivedTimeKnown &&
-           sample.time.receivedUs >= c.startedUs &&
+           CANOPEN::samePdoRoute(route, record.map.route) &&
+           CANOPEN::samePdoRoute(route, q.route) &&
+           CANOPEN::samePdoRoute(route, sample.sample.route) && sample.time.present &&
+           sample.time.generation == route.generation && sample.time.receivedTimeKnown &&
+           sample.time.receivedUs >= started &&
            sample.time.receivedUs <= sample.time.processedUs && sample.evidenceId == q.evidenceId &&
            sample.time.receivedUs > record.boundaryUs && sample.time.receivedUs > q.establishedUs &&
            CANOPEN::pdoFreshness(record, now, UINT64_MAX, freshness) &&
@@ -271,7 +273,7 @@ Status validateInputs(const ReadTarget& target, uint32_t operation, uint64_t now
                       const CANOPEN::PdoRoute* route) {
     if (!validTarget(target))
         return invalid(ReadError::TARGET, "invalid read target or node epoch");
-    if (!operation || deadline <= now || !options.queueTimeoutUs || !options.responseTimeoutUs ||
+    if (!operation || (options.noDeadline ? (deadline != 0 || kind != ReadKind::STATE) : deadline <= now) || !validResponseTimeout(options.responseTimeoutUs) ||
         !widthsFit(kind, options))
         return invalid(ReadError::ARGUMENT, "invalid read identity or budgets");
     if (!visitPlan(kind, mask, options, PlanNoop()))
@@ -339,12 +341,12 @@ void fail(ReadContext& c, ReadOutcome outcome, Status status, uint64_t now) {
     c.status = status;
     c.servicedUs = now;
 }
-Status current(const ReadContext& c, const ReadTarget& target, uint64_t now, uint64_t age) {
+Status current(const ReadContext& c, const ReadTarget& target, uint64_t now, uint64_t) {
     if (!shape(c) || !validTarget(target) || !sameTarget(c.target, target))
         return invalid(ReadError::TARGET, "stale read target");
     if (c.invalidated)
         return invalid(ReadError::TARGET, "read lifecycle evidence was invalidated");
-    if (!age || now < c.servicedUs)
+    if (now < c.servicedUs)
         return invalid(ReadError::TIME, "invalid read publication time");
     return Ok();
 }
@@ -360,9 +362,10 @@ Status fields(const ReadContext& c, unsigned start, unsigned length, uint64_t no
             p.nodeGeneration != c.target.nodeGeneration || p.index != value.object.index ||
             p.subindex != value.object.subindex || p.source != c.source)
             return invalid(ReadError::STATE, "read field incomplete or wrong provenance");
-        if (p.earliestUs > p.latestUs || p.latestUs > p.deliveredUs || p.deliveredUs > now ||
-            now - p.earliestUs > age)
-            return invalid(ReadError::TIME, "read field is future or expired");
+        if (p.earliestUs > p.latestUs || p.latestUs > p.deliveredUs || p.deliveredUs > now)
+            return invalid(ReadError::TIME, "read field has inconsistent acquisition times");
+        if (age && now - p.earliestUs > age)
+            return invalid(ReadError::TIME, "maximumAgeUs exceeded by earliest field capture");
         if (first || p.earliestUs < window.earliestUs)
             window.earliestUs = p.earliestUs;
         if (first || p.latestUs > window.latestUs)
@@ -514,7 +517,7 @@ Status nextRead(const ReadContext& c, uint64_t now, PreparedRead& output) noexce
         return invalid(ReadError::OVERLAP, "read work overlaps context");
     if (!shape(c))
         return invalid(ReadError::STATE, "invalid read context");
-    if (now < c.servicedUs || (c.state == ReadState::ACTIVE && now >= c.deadlineUs))
+    if (now < c.servicedUs || (c.state == ReadState::ACTIVE && (!c.options.noDeadline && now >= c.deadlineUs)))
         return invalid(ReadError::TIME, "read deadline or backward time");
     if (c.state != ReadState::ACTIVE || c.source == ReadSource::TPDO) {
         output.ready = false;
@@ -539,14 +542,14 @@ Status advanceRead(ReadContext& c, const CANOPEN::SdoCompletion& input, uint64_t
     if (!CANOPEN::sameSdoWork(evidence.transfer, expected) ||
         evidence.nodeGeneration != c.target.nodeGeneration)
         return invalid(ReadError::CORRELATION, "read terminal does not match request");
-    if (evidence.admittedUs < c.servicedUs || evidence.admittedUs >= c.deadlineUs ||
+    if (evidence.admittedUs < c.servicedUs || (!c.options.noDeadline && evidence.admittedUs >= c.deadlineUs) ||
         evidence.completedUs < evidence.admittedUs || evidence.completedUs > now ||
         now < c.servicedUs)
         return invalid(ReadError::TIME, "invalid read admission or completion time");
     const bool success = evidence.outcome == CANOPEN::SdoOutcome::SUCCESS;
     if (!CANOPEN::checkUploadTerminal(evidence, expected.size))
         return invalid(ReadError::CORRELATION, "inconsistent service terminal evidence");
-    const bool expired = now >= c.deadlineUs || evidence.completedUs >= c.deadlineUs;
+    const bool expired = !c.options.noDeadline && (now >= c.deadlineUs || evidence.completedUs >= c.deadlineUs);
     uint32_t raw = 0;
     if (success && !expired) {
         // The one refusal left, taken before the first mutation.
@@ -585,6 +588,7 @@ Status advanceRead(ReadContext& c, const CANOPEN::SdoCompletion& input, uint64_t
         value.provenance.nodeGeneration = c.target.nodeGeneration;
         value.provenance.index = expected.index;
         value.provenance.subindex = expected.subindex;
+        value.provenance.acceptedCorrelation = evidence.acceptedCorrelation;
         value.provenance.earliestUs = evidence.admittedUs;
         value.provenance.latestUs = evidence.completedUs;
         value.provenance.deliveredUs = now;
@@ -602,7 +606,7 @@ Status advanceRead(ReadContext& c, const CANOPEN::PdoRecord& record, uint64_t no
     if (!shape(c) || c.state != ReadState::ACTIVE || c.source != ReadSource::TPDO ||
         c.kind != ReadKind::STATE)
         return invalid(ReadError::STATE, "not an active passive read");
-    if (now < c.servicedUs || now >= c.deadlineUs || !qualified(c, record, now))
+    if (now < c.servicedUs || (!c.options.noDeadline && now >= c.deadlineUs) || !qualified(c.target, c.pdoRoute, c.startedUs, record, now))
         return invalid(ReadError::TARGET, "PDO evidence is stale, unqualified or expired");
     CANOPEN::PdoSample decoded;
     if (!CANOPEN::decodePdo(record.observation.sample.frame, c.pdoRoute, decoded))
@@ -632,6 +636,7 @@ Status advanceRead(ReadContext& c, const CANOPEN::PdoRecord& record, uint64_t no
             value.valid = true;
             value.provenance.binding = c.target.channel.binding;
             value.provenance.nodeGeneration = c.target.nodeGeneration;
+            value.provenance.cobId = uint16_t(c.pdoRoute.cobId);
             value.provenance.mappingGeneration = c.pdoRoute.generation;
             value.provenance.source = ReadSource::TPDO;
             value.provenance.index = value.object.index;
@@ -650,13 +655,13 @@ Status advanceRead(ReadContext& c, const CANOPEN::PdoRecord& record, uint64_t no
 Status advanceRead(ReadContext& c, ReadOutcome reason, uint64_t now) noexcept {
     if (!shape(c) || c.state != ReadState::ACTIVE)
         return invalid(ReadError::STATE, "read is not active");
-    if (now < c.servicedUs || (reason == ReadOutcome::DEADLINE && now < c.deadlineUs))
+    if (now < c.servicedUs || (reason == ReadOutcome::DEADLINE && (c.options.noDeadline || now < c.deadlineUs)))
         return invalid(ReadError::TIME, "invalid local read termination time");
     if (reason != ReadOutcome::DEADLINE && reason != ReadOutcome::CANCELLED &&
         reason != ReadOutcome::INVALIDATED)
         return invalid(ReadError::ARGUMENT, "invalid local read termination");
     c.invalidated |= reason == ReadOutcome::INVALIDATED;
-    if (now >= c.deadlineUs)
+    if (!c.options.noDeadline && now >= c.deadlineUs)
         reason = ReadOutcome::DEADLINE;
     c.uncertain |= c.source == ReadSource::SDO;
     fail(c, reason,
@@ -733,7 +738,7 @@ Status validateStateBlock(const ReadContext& c, StateBlock block, const ReadTarg
     const unsigned b = static_cast<unsigned>(block);
     if (c.kind != ReadKind::STATE || b >= STATE_BLOCKS || !(c.blockMask & (1u << b)))
         return invalid(ReadError::STATE, "state block not selected");
-    if ((c.source == ReadSource::TPDO && (!pdo || !qualified(c, *pdo, now))) ||
+    if ((c.source == ReadSource::TPDO && (!pdo || !qualified(c.target, c.pdoRoute, c.startedUs, *pdo, now))) ||
         (c.source == ReadSource::SDO && pdo))
         return invalid(ReadError::TARGET, "current PDO qualification unavailable");
     const unsigned start = c.blockStart[b], length = c.blockLength[b];
@@ -819,6 +824,267 @@ Status getStateBlock(const ReadContext& c, StateBlock block, const ReadTarget& t
     case StateBlock::INPUTS:
         output.digitalInputs = v[0].raw;
         break;
+    }
+    return Ok();
+}
+
+namespace {
+const uint16_t decisionIndices[] = {0x2100, 0x2101, 0x6041, 0x6061, 0x6064, 0x606c};
+const uint8_t decisionOffsets[] = {0, 1, 0, 1, 0, 1};
+const StateBlock decisionBlocks[] = {StateBlock::MONITORS, StateBlock::MONITORS,
+                                    StateBlock::STATUS, StateBlock::STATUS,
+                                    StateBlock::FEEDBACK, StateBlock::FEEDBACK};
+const char* const missingDecisionField[] = {"missing qualified TPDO 2100", "missing qualified TPDO 2101",
+    "missing qualified TPDO 6041", "missing qualified TPDO 6061",
+    "missing qualified TPDO 6064", "missing qualified TPDO 606C"};
+const char* const staleDecisionField[] = {"TPDO maximumAgeUs exceeded for 2100", "TPDO maximumAgeUs exceeded for 2101",
+    "TPDO maximumAgeUs exceeded for 6041", "TPDO maximumAgeUs exceeded for 6061",
+    "TPDO maximumAgeUs exceeded for 6064", "TPDO maximumAgeUs exceeded for 606C"};
+
+const ReadValue* decisionValue(const ReadContext& c, unsigned bit) {
+    const unsigned block = static_cast<unsigned>(decisionBlocks[bit]);
+    const unsigned offset = decisionOffsets[bit];
+    const unsigned slot = unsigned(c.blockStart[block]) + offset;
+    if (!(c.blockMask & (1u << block)) || offset >= c.blockLength[block] ||
+        slot >= c.count || slot >= READ_FIELDS)
+        return nullptr;
+    const ReadValue& value = c.values[slot];
+    return value.valid && value.object.index == decisionIndices[bit] && !value.object.subindex &&
+        value.provenance.index == decisionIndices[bit] && !value.provenance.subindex ? &value : nullptr;
+}
+// Decode the owner's original frame. A copied array of decoded numbers alone cannot authorize a value.
+bool decisionRoute(const CANOPEN::PdoRecord& record, const ReadTarget& target, uint64_t now) {
+    const CANOPEN::PdoRoute& route = record.map.route;
+    return sameBinding(route.binding, target.channel.binding) &&
+        route.layout.mapping.direction == CANOPEN::PdoDirection::TPDO &&
+        qualified(target, route, 0, record, now);
+}
+struct Component {
+    const CANOPEN::PdoRecord* record = nullptr;
+    uint32_t raw = 0;
+};
+}
+Status assembleDecisionState(ReadContext& output, const ReadTarget& target, uint32_t operation,
+                             uint8_t mask, const CANOPEN::PdoRecord* const* records, uint8_t count,
+                             uint64_t after, const ReadContext* previous, uint64_t now,
+                             uint64_t age) noexcept {
+    if (!operation || !validTarget(target) || !mask || mask > 63 || count > 4 || (count && !records))
+        return invalid(ReadError::ARGUMENT, "invalid TPDO decision inputs");
+    if (overlaps(&output, sizeof output, &target, sizeof target) ||
+        (records && overlaps(&output, sizeof output, records, count * sizeof *records)) ||
+        (previous && overlaps(&output, sizeof output, previous, sizeof *previous)))
+        return invalid(ReadError::OVERLAP, "TPDO decision output overlaps input");
+    Component best[6], single[6];
+    uint64_t singleCapture = 0;
+    uint8_t stale = 0;
+    for (unsigned r = 0; r < count; ++r) {
+        const CANOPEN::PdoRecord* record = records[r];
+        if (!record)
+            continue;
+        if (overlaps(&output, sizeof output, record, sizeof *record))
+            return invalid(ReadError::OVERLAP, "TPDO decision output overlaps route");
+        if (!decisionRoute(*record, target, now))
+            continue;
+        const uint64_t capture = record->observation.time.receivedUs;
+        if (capture <= after)
+            continue;
+        const auto& route = record->map.route;
+        CANOPEN::PdoLayout reviewed;
+        if (!CANOPEN::validatePdoMap(route.layout.mapping, pdoProfile(route.binding.endpoint.profile), reviewed))
+            continue;
+        CANOPEN::PdoSample sample;
+        if (!CANOPEN::decodePdo(record->observation.sample.frame, route, sample))
+            continue;
+        uint8_t covered = 0;
+        Component fromRoute[6];
+        for (unsigned f = 0; f < reviewed.mapping.count; ++f) {
+            const auto& field = reviewed.fields[f];
+            const auto& value = sample.values[f];
+            if (value.object.index != field.index || value.object.subindex != field.subindex ||
+                value.object.widthBytes != field.widthBytes || value.object.sign != field.sign ||
+                value.object.role != field.role || value.object.tpdo != field.tpdo ||
+                value.object.rpdo != field.rpdo || field.subindex)
+                continue;
+            for (unsigned bit = 0; bit < 6; ++bit) {
+                const uint8_t flag = uint8_t(1u << bit);
+                if (!(mask & flag) || field.index != decisionIndices[bit])
+                    continue;
+                const ReadValue* prior = previous ? decisionValue(*previous, bit) : nullptr;
+                if (prior && capture <= prior->provenance.latestUs)
+                    continue;
+                if (age && now - capture > age) {
+                    stale |= flag;
+                    continue;
+                }
+                covered |= flag;
+                fromRoute[bit].record = record;
+                fromRoute[bit].raw = value.raw;
+                if (!best[bit].record || capture > best[bit].record->observation.time.receivedUs)
+                    best[bit] = fromRoute[bit];
+            }
+        }
+        if (covered == mask && capture > singleCapture) {
+            singleCapture = capture;
+            for (unsigned bit = 0; bit < 6; ++bit)
+                single[bit] = fromRoute[bit];
+        }
+    }
+    const Component* chosen = singleCapture ? single : best;
+    for (unsigned bit = 0; bit < 6; ++bit) {
+        if ((mask & (1u << bit)) && !chosen[bit].record)
+            return stale & (1u << bit) ? invalid(ReadError::TIME, staleDecisionField[bit])
+                                       : invalid(ReadError::STATE, missingDecisionField[bit]);
+    }
+    new (static_cast<void*>(&output)) ReadContext();
+    output.source = ReadSource::TPDO_DECISION;
+    output.kind = ReadKind::STATE;
+    output.target = target;
+    output.operation = operation;
+    output.state = ReadState::SUCCEEDED;
+    output.outcome = ReadOutcome::SUCCESS;
+    output.startedUs = output.servicedUs = now;
+    for (unsigned bit = 0; bit < 6; ++bit)
+        if (mask & (1u << bit))
+            output.blockMask |= uint8_t(1u << unsigned(decisionBlocks[bit]));
+    visitPlan(ReadKind::STATE, output.blockMask, output.options, PlanWriter{output});
+    output.cursor = output.count;
+    for (unsigned bit = 0; bit < 6; ++bit) {
+        if (!(mask & (1u << bit)))
+            continue;
+        const auto& record = *chosen[bit].record;
+        ReadValue& value = output.values[output.blockStart[unsigned(decisionBlocks[bit])] + decisionOffsets[bit]];
+        value.valid = true;
+        value.raw = chosen[bit].raw;
+        ReadProvenance& p = value.provenance;
+        p.binding = target.channel.binding;
+        p.nodeGeneration = target.nodeGeneration;
+        p.mappingGeneration = record.map.route.generation;
+        p.source = ReadSource::TPDO_DECISION;
+        p.index = decisionIndices[bit];
+        p.earliestUs = p.latestUs = record.observation.time.receivedUs;
+        p.deliveredUs = record.observation.time.processedUs;
+        p.captureKnown = true;
+        p.evidenceId = record.qualification.evidenceId;
+        p.cobId = uint16_t(record.map.route.cobId);
+        if (p.earliestUs < output.startedUs)
+            output.startedUs = p.earliestUs;
+    }
+    return Ok();
+}
+
+bool decisionRoutesCurrent(const ReadContext& c, const ReadTarget& target,
+                           const CANOPEN::PdoRecord* const* records, uint8_t count, uint64_t now) noexcept {
+    if (c.source != ReadSource::TPDO_DECISION || c.state != ReadState::SUCCEEDED || c.invalidated || c.uncertain ||
+        !sameTarget(c.target, target) ||
+        !records || count > 4 || c.servicedUs > now)
+        return false;
+    bool any = false;
+    for (unsigned bit = 0; bit < 6; ++bit) {
+        const ReadValue* value = decisionValue(c, bit);
+        if (!value)
+            continue;
+        any = true;
+        bool current = false;
+        for (unsigned r = 0; r < count && !current; ++r) {
+            const auto* record = records[r];
+            current = record && value->provenance.cobId == record->map.route.cobId &&
+                value->provenance.mappingGeneration == record->map.route.generation &&
+                value->provenance.evidenceId == record->qualification.evidenceId &&
+                value->provenance.earliestUs > record->qualification.establishedUs &&
+                value->provenance.earliestUs > record->boundaryUs && decisionRoute(*record, target, now);
+        }
+        if (!current)
+            return false;
+    }
+    return any;
+}
+
+bool advanceDecisionCaptures(const ReadContext& c, uint8_t mask, uint64_t after,
+                             uint64_t (&captures)[6]) noexcept {
+    if (overlaps(&c, sizeof c, captures, sizeof captures) || !mask || mask > 63 || c.state != ReadState::SUCCEEDED || c.invalidated || c.uncertain ||
+        (c.source != ReadSource::TPDO_DECISION && c.source != ReadSource::SDO))
+        return false;
+    for (unsigned bit = 0; bit < 6; ++bit) {
+        if (!(mask & (1u << bit)))
+            continue;
+        const ReadValue* value = decisionValue(c, bit);
+        if (!value || value->provenance.earliestUs < after || value->provenance.earliestUs < captures[bit] ||
+            (captures[bit] && value->provenance.latestUs <= captures[bit]) ||
+            (c.source == ReadSource::TPDO_DECISION && (value->provenance.earliestUs == after ||
+             value->provenance.earliestUs <= captures[bit])))
+            return false;
+    }
+    for (unsigned bit = 0; bit < 6; ++bit)
+        if (mask & (1u << bit))
+            captures[bit] = decisionValue(c, bit)->provenance.latestUs;
+    return true;
+}
+
+Status validateDecisionBlock(const ReadContext& c, StateBlock block, const ReadTarget& target,
+                             uint64_t now, uint64_t age, ReadWindow& window, uint8_t mask) noexcept {
+    if (c.source != ReadSource::TPDO_DECISION)
+        return validateStateBlock(c, block, target, now, age, window);
+    if (overlaps(&window, sizeof window, &c, sizeof c) || overlaps(&window, sizeof window, &target, sizeof target))
+        return invalid(ReadError::OVERLAP, "decision window overlaps input");
+    if (c.kind != ReadKind::STATE || c.state != ReadState::SUCCEEDED || c.invalidated || c.uncertain ||
+        !sameTarget(c.target, target) || !c.operation || c.servicedUs > now || c.startedUs > c.servicedUs)
+        return invalid(ReadError::TARGET, "decision source is unavailable");
+    ReadWindow w;
+    bool found = false;
+    for (unsigned bit = 0; bit < 6; ++bit) {
+        if (decisionBlocks[bit] != block || !(mask & (1u << bit)))
+            continue;
+        const ReadValue* value = decisionValue(c, bit);
+        if (!value)
+            return invalid(ReadError::STATE, missingDecisionField[bit]);
+        const auto& p = value->provenance;
+        if (!sameBinding(p.binding, target.channel.binding) || p.nodeGeneration != target.nodeGeneration ||
+            p.source != c.source || !p.evidenceId || !p.mappingGeneration || !p.cobId ||
+            !p.captureKnown || p.latestUs != p.earliestUs || p.earliestUs < c.startedUs ||
+            p.latestUs > p.deliveredUs || p.deliveredUs > c.servicedUs)
+            return invalid(ReadError::TARGET, "invalid TPDO field provenance");
+        if (age && now - p.earliestUs > age)
+            return invalid(ReadError::TIME, staleDecisionField[bit]);
+        if (!found || p.earliestUs < w.earliestUs)
+            w.earliestUs = p.earliestUs;
+        if (p.latestUs > w.latestUs)
+            w.latestUs = p.latestUs;
+        found = true;
+    }
+    if (!found)
+        return invalid(ReadError::ARGUMENT, "decision needs fields in the selected block");
+    w.skewUs = w.latestUs - w.earliestUs;
+    window = w;
+    return Ok();
+}
+
+Status getDecisionBlock(const ReadContext& c, StateBlock block, const ReadTarget& target,
+                        uint64_t now, uint64_t age, StateObservation& out, uint8_t mask) noexcept {
+    if (c.source != ReadSource::TPDO_DECISION)
+        return getStateBlock(c, block, target, now, age, out);
+    if (overlaps(&out, sizeof out, &c, sizeof c) || overlaps(&out, sizeof out, &target, sizeof target))
+        return invalid(ReadError::OVERLAP, "decision output overlaps input");
+    ReadWindow w;
+    Status s = validateDecisionBlock(c, block, target, now, age, w, mask);
+    if (!s)
+        return s;
+    new (static_cast<void*>(&out)) StateObservation();
+    out.target = target;
+    out.block = block;
+    out.window = w;
+    for (unsigned bit = 0; bit < 6; ++bit) {
+        if (decisionBlocks[bit] != block || !(mask & (1u << bit)))
+            continue;
+        const ReadValue& v = *decisionValue(c, bit);
+        out.fields[out.fieldCount++] = v.provenance;
+        switch (1u << bit) {
+        case DECISION_MONITOR: out.monitor = uint16_t(v.raw); break;
+        case DECISION_INPUTS: out.logicalInputs = uint16_t(v.raw); break;
+        case DECISION_STATUS: out.statusword = uint16_t(v.raw); break;
+        case DECISION_MODE: out.modeRaw = uint8_t(v.raw); break;
+        case DECISION_POSITION: out.actualPosition = signed32(v.raw); break;
+        case DECISION_VELOCITY: out.actualVelocity = signed32(v.raw); break;
+        }
     }
     return Ok();
 }

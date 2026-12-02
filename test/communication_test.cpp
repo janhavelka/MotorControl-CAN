@@ -38,7 +38,7 @@ L::ReadTarget target() {
 }
 L::ReadOptions options(unsigned pdo = 0) {
     L::ReadOptions out;
-    out.queueTimeoutUs = out.responseTimeoutUs = 100;
+    out.responseTimeoutUs = 100;
     out.pdoNumber = uint8_t(pdo);
     return out;
 }
@@ -347,7 +347,7 @@ void preparationAndGetters() {
             deadline = 0;
             break;
         case 9:
-            o.queueTimeoutUs = 0;
+            o.noDeadline = true;
             break;
         case 10:
             o.responseTimeoutUs = 0;
@@ -433,7 +433,8 @@ void preparationAndGetters() {
         CHECK(!L::getCommunication(c, t, b.now, 1000, out));
         untouched.unchanged(out);
     }
-    CHECK(!L::getCommunication(c, target(), b.now, 0, out));
+    L::CommunicationObservation unguarded;
+    CHECK(L::getCommunication(c, target(), b.now + 1000000, 0, unguarded));
     untouched.unchanged(out);
     CHECK(!L::getCommunication(c, target(), b.now, b.now - 1, out));
     untouched.unchanged(out);

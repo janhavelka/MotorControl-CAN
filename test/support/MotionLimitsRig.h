@@ -14,7 +14,7 @@ inline bool readDefaults(L::DriverContext& read, const L::ReadTarget& target, L:
                          uint64_t time, const uint16_t* functions = nullptr) {
     read = L::DriverContext();
     L::ReadOptions budgets;
-    budgets.queueTimeoutUs = budgets.responseTimeoutUs = 1;
+    budgets.responseTimeoutUs = 1;
     if (time > uint64_t(INT64_MAX) - 4 ||
         !L::prepareDriverRead(read, target, 1, time, time + 4, budgets, group))
         return false;

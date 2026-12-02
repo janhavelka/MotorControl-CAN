@@ -26,7 +26,7 @@ Status error(VelocityError detail, const char* message, Err code = Err::INVALID_
     return Status(code, static_cast<int32_t>(detail), message);
 }
 uint64_t budget(const VelocityOptions& o, uint64_t count) {
-    return count * (uint64_t(o.service.queueTimeoutUs) + o.service.responseTimeoutUs);
+    return count * serviceBudgetUs(o.service.responseTimeoutUs);
 }
 // The enable report window (S17): none, or a spacing of 1..window with a bounded cycle count.
 bool windowValid(const VelocityOptions& o) {
@@ -43,11 +43,11 @@ uint32_t windowCycles(const VelocityOptions& o) {
 }
 bool optionsValid(const VelocityOptions& o) {
     return (!o.wordSevenRelease.enabled || o.wordSevenRelease.word == 0 || o.wordSevenRelease.word == 6) &&
-           windowValid(o) && o.service.queueTimeoutUs && o.service.responseTimeoutUs &&
+           windowValid(o) && !o.service.noDeadline && validResponseTimeout(o.service.responseTimeoutUs) &&
            o.service.identityWidths <= IdentityWidths::MEASURED_U8 &&
            o.service.countWidths <= CountWidths::MEASURED_U16 && o.pollIntervalUs &&
            o.maxPolls && o.pollIntervalUs <= uint64_t(INT64_MAX) / o.maxPolls &&
-           o.maximumAgeUs >= budget(o, CYCLE_FIELDS) && o.maximumAgeUs <= uint64_t(INT64_MAX) &&
+           o.maximumAgeUs <= uint64_t(INT64_MAX) &&
            o.requiredStopBudgetUs >= budget(o, CYCLE_FIELDS + 1) &&
            o.requiredStopBudgetUs <= uint64_t(INT64_MAX) &&
            o.commandIntervalUs >= ENABLE_WORD_INTERVAL_US &&
@@ -57,32 +57,27 @@ uint32_t raw(const ReadContext& c, StateBlock block, unsigned field) {
     return c.values[c.blockStart[unsigned(block)] + field].raw;
 }
 Status sample(const ReadContext& read, const AxisReservation& r, uint64_t now, uint64_t age,
-              uint64_t after, VelocitySample& result) {
-    ReadWindow windows[3];
-    const StateBlock blocks[] = {StateBlock::MONITORS, StateBlock::STATUS, StateBlock::FEEDBACK};
-    if (read.source != ReadSource::SDO || read.state != ReadState::SUCCEEDED || read.uncertain ||
-        read.startedUs < r.acquiredUs)
-        return error(VelocityError::STATE, "velocity needs a complete ordinary SDO state cycle");
-    for (unsigned i = 0; i < 3; ++i)
-        if (!validateStateBlock(read, blocks[i], r.target, now, age, windows[i]) ||
-            windows[i].earliestUs < after || windows[i].earliestUs < r.acquiredUs)
-            return error(VelocityError::STATE, "velocity state freshness is unavailable");
+              uint64_t after, bool inputs, VelocitySample& result) {
+    ReadWindow bounds;
+    const uint8_t fields = inputs ? DECISION_MOTION | DECISION_INPUTS : DECISION_MOTION;
+    const Status checked = checkDecisionCycle(read, r.target, now, age, after, fields, &bounds);
+    if (!checked)
+        return error(VelocityError::STATE, checked.msg);
+    if (read.startedUs < r.acquiredUs)
+        return error(VelocityError::STATE, "velocity state predates the current reservation");
     VelocitySample s;
     s.present = true;
+    s.source = read.source;
+    s.acceptedCorrelation = acceptedCorrelation(read);
     s.monitor = uint16_t(raw(read, StateBlock::MONITORS, 0));
-    s.logicalInputs = uint16_t(raw(read, StateBlock::MONITORS, 1));
+    if (inputs)
+        s.logicalInputs = uint16_t(raw(read, StateBlock::MONITORS, 1));
     s.statusword = uint16_t(raw(read, StateBlock::STATUS, 0));
     s.modeRaw = uint8_t(raw(read, StateBlock::STATUS, 1));
     s.position = signed32(raw(read, StateBlock::FEEDBACK, 0));
     s.velocity = signed32(raw(read, StateBlock::FEEDBACK, 1));
-    s.earliestUs = windows[0].earliestUs;
-    s.latestUs = windows[0].latestUs;
-    for (unsigned i = 1; i < 3; ++i) {
-        if (windows[i].earliestUs < s.earliestUs)
-            s.earliestUs = windows[i].earliestUs;
-        if (windows[i].latestUs > s.latestUs)
-            s.latestUs = windows[i].latestUs;
-    }
+    s.earliestUs = bounds.earliestUs;
+    s.latestUs = bounds.latestUs;
     result = s;
     return Ok();
 }
@@ -241,7 +236,7 @@ Status check(const VelocityContext& output, const AxisReservation& r, const Read
         profile.rampDownTimeMs > 2000)
         return error(VelocityError::RANGE, "velocity ramp times must be 1..2000 ms",
                      Err::ILLEGAL_VALUE);
-    Status s = sample(state, r, now, o.maximumAgeUs, r.acquiredUs, result.admission);
+    Status s = sample(state, r, now, o.maximumAgeUs, r.acquiredUs, o.limits != nullptr, result.admission);
     if (!s)
         return s;
     if (!clean(result.admission, e.layout) ||
@@ -286,9 +281,9 @@ Status check(const VelocityContext& output, const AxisReservation& r, const Read
         if (!axis.softLimitsKnown || !witness.nativeKnown || !witness.stationary || !witness.idle ||
             witness.source != ScaleSource::QUALIFIED || witness.basis != RelativeBasis::ACTUAL ||
             !sameBinding(witness.binding, axis.binding) ||
-            witness.referenceGeneration != axis.referenceGeneration || !witness.maximumAgeUs ||
+            witness.referenceGeneration != axis.referenceGeneration ||
             witness.observedUs < result.admission.earliestUs || witness.observedUs > now ||
-            now - witness.observedUs > witness.maximumAgeUs ||
+            ageGuardExceeded(witness.observedUs, now, witness.maximumAgeUs) ||
             witness.nativePosition != result.admission.position ||
             !scale.numerator || !scale.denominator || scale.source != ScaleSource::QUALIFIED)
             return error(VelocityError::STATE, "host travel needs qualified scale and matching 6064 witness");
@@ -356,7 +351,6 @@ bool observationMatches(const VelocityContext& c, const ReadContext& read) {
            read.source == ReadSource::SDO && sameTarget(read.target, c.reservation.target) &&
            read.blockMask == CYCLE_MASK && read.count == CYCLE_FIELDS &&
            read.deadlineUs == c.deadlineUs && read.startedUs == c.observationStartedUs &&
-           read.options.queueTimeoutUs == c.options.service.queueTimeoutUs &&
            read.options.responseTimeoutUs == c.options.service.responseTimeoutUs;
 }
 CANOPEN::SdoTransfer download(const VelocityContext& c) {
@@ -368,7 +362,7 @@ CANOPEN::SdoTransfer download(const VelocityContext& c) {
     // A queued target/enable must expire at the preparation-anchored stop boundary. The
     // enclosing operation keeps its later deadline exclusively for explicit stop settlement.
     t.deadlineUs = c.stopDueUs;
-    t.queueTimeoutUs = c.options.service.queueTimeoutUs;
+
     t.responseTimeoutUs = c.options.service.responseTimeoutUs;
     t.index = OBJECT_6040_00.index;
     t.size = OBJECT_6040_00.widthBytes;
@@ -510,20 +504,27 @@ bool windowAdmits(const VelocityContext& c, uint64_t now) {
            now < c.stopDueUs && spacing < c.stopDueUs - now &&
            now + spacing - c.commandHistory[2].completedUs <= c.options.enableWindowUs;
 }
-void finishCycle(VelocityContext& c, const ReadContext& read, uint64_t now) {
-    const bool changed = c.change.serviceEvidencePresent &&
-                         c.change.execution == ActionExecution::ACKNOWLEDGED;
-    const uint64_t after = changed && c.observation == VelocityObservation::RUNNING
+uint64_t observationAfter(const VelocityContext& c) {
+    const bool changed = c.change.serviceEvidencePresent && c.change.execution == ActionExecution::ACKNOWLEDGED;
+    return changed && c.observation == VelocityObservation::RUNNING
                                ? c.change.serviceEvidence.completedUs
                            : c.observation == VelocityObservation::MODE
                                ? c.modeEvidence.completedUs
                                : c.commandHistory[c.commandCursor].completedUs;
+}
+void finishCycle(VelocityContext& c, const ReadContext& read, uint64_t now) {
+    const bool changed = c.change.serviceEvidencePresent &&
+                         c.change.execution == ActionExecution::ACKNOWLEDGED;
+    const uint64_t after = observationAfter(c);
     VelocitySample s;
-    if (!sample(read, c.reservation, now, c.options.maximumAgeUs, after, s)) {
-        failure(c, ActionOutcome::OBSERVATION_SCOPE, now, "velocity observation freshness failed",
+    const Status checked = sample(read, c.reservation, now, c.options.maximumAgeUs, after, c.inputMonitoring, s);
+    if (!checked) {
+        failure(c, ActionOutcome::OBSERVATION_SCOPE, now, checked.msg,
                 true);
         return;
     }
+    if (read.source == ReadSource::SDO)
+        advanceDecisionCaptures(read, c.inputMonitoring ? DECISION_MOTION | DECISION_INPUTS : DECISION_MOTION, after, c.decisionCapturesUs);
     if (c.observations == UINT32_MAX) {
         failure(c, ActionOutcome::ITERATION_EXHAUSTED, now,
                 "velocity observation identity exhausted", true);
@@ -772,9 +773,10 @@ Status checkChange(const VelocityContext& c, const AxisReservation& live,
         c.control.outcome != CANOPEN::SdoOutcome::SUCCESS ||
         !runningReport(c.latest, c.evidence.layout) || c.latest.velocity <= 0 ||
         c.latest.earliestUs < c.commandHistory[2].completedUs ||
-        c.latest.latestUs < c.latest.earliestUs || c.latest.latestUs > now ||
-        now - c.latest.earliestUs > c.options.maximumAgeUs)
-        return error(VelocityError::STATE, "velocity change requires fresh acknowledged running evidence");
+        c.latest.latestUs < c.latest.earliestUs || c.latest.latestUs > now)
+        return error(VelocityError::STATE, "velocity change requires acknowledged running evidence");
+    if (ageGuardExceeded(c.latest.earliestUs, now, c.options.maximumAgeUs))
+        return error(VelocityError::STATE, "velocity maximumAgeUs exceeded by the running observation");
     if (c.latest.logicalInputs & c.inputAdmission.guardedInputs)
         return error(VelocityError::STATE, "assigned protective input is active during the run");
     if (now >= c.stopDueUs || budget(c.options, CYCLE_FIELDS + 1) >= c.stopDueUs - now ||
@@ -841,8 +843,7 @@ Status yield(const VelocityContext& c, const ReadContext& read, const AxisReserv
     }
     if (now >= c.deadlineUs)
         return error(VelocityError::TIME, "velocity deadline reached");
-    if (!correlating && !exchangeFits(c.stopDueUs, now, c.options.service.queueTimeoutUs,
-                                      c.options.service.responseTimeoutUs)) {
+    if (!correlating && !exchangeFits(c.stopDueUs, now, c.options.service.responseTimeoutUs)) {
         output = next;
         return Ok();
     }
@@ -971,6 +972,35 @@ Status nextVelocity(const VelocityContext& c, const ReadContext& read, const Axi
                     const ReadTarget& current, uint64_t now, PreparedVelocity& output) noexcept {
     return yield(c, read, live, current, now, output, false);
 }
+Status advanceVelocity(VelocityContext& c, const ReadContext& read, const AxisReservation& live,
+                   const ReadTarget& current, uint64_t now) noexcept {
+    const Status state = currentContext(c, live, current, now);
+    if (!state)
+        return state;
+    if (overlaps(&c, sizeof c, &read, sizeof read) || overlaps(&c, sizeof c, &live, sizeof live) ||
+        overlaps(&c, sizeof c, &current, sizeof current))
+        return error(VelocityError::OVERLAP, "observation overlaps operation");
+    if (c.state != ActionState::ACTIVE || c.phase != VelocityPhase::WAITING ||
+        c.withdrawal != VelocityInterruption::NONE || now < c.eligibleUs || now >= c.stopDueUs ||
+        read.source != ReadSource::TPDO_DECISION || read.operation != c.operation)
+        return error(VelocityError::STATE, "no eligible TPDO observation");
+    const uint8_t fields = c.inputMonitoring ? DECISION_MOTION | DECISION_INPUTS : DECISION_MOTION;
+    const uint64_t after = observationAfter(c);
+    const Status checked = checkDecisionCycle(read, current, now, c.options.maximumAgeUs, after, fields);
+    if (!checked)
+        return checked;
+    if (!advanceDecisionCaptures(read, fields, after, c.decisionCapturesUs))
+        return error(VelocityError::CORRELATION, "TPDO components must all advance");
+    const bool anotherStep = c.step < UINT32_MAX;
+    if (anotherStep)
+        ++c.step;
+    c.observationStartedUs = read.startedUs;
+    c.stepStartedUs = c.servicedUs = now;
+    finishCycle(c, read, now);
+    if (!anotherStep && c.state == ActionState::ACTIVE)
+        failure(c, ActionOutcome::ITERATION_EXHAUSTED, now, "velocity service identity exhausted", false);
+    return Ok();
+}
 Status beginVelocityObservation(VelocityContext& c, ReadContext& read, const AxisReservation& live,
                                 const ReadTarget& current, uint64_t now) noexcept {
     if (overlaps(&c, sizeof c, &read, sizeof read) || overlaps(&c, sizeof c, &live, sizeof live) ||
@@ -1037,18 +1067,17 @@ Status validateVelocityAdmission(const VelocityContext& c, const AxisReservation
     if (now >= c.stopDueUs)
         return error(c.phase == VelocityPhase::CHANGE ? VelocityError::TIME : VelocityError::STATE,
                      "no velocity download at or after stop due");
-    if (!exchangeFits(c.stopDueUs, now, c.options.service.queueTimeoutUs,
-                      c.options.service.responseTimeoutUs) ||
+    if (!exchangeFits(c.stopDueUs, now, c.options.service.responseTimeoutUs) ||
         (c.phase == VelocityPhase::CHANGE &&
          budget(c.options, CYCLE_FIELDS + 1) >= c.stopDueUs - now))
         return error(VelocityError::TIME,
                      "velocity download budget no longer fits before stop due");
-    if (now - c.latest.earliestUs > c.options.maximumAgeUs)
+    if (ageGuardExceeded(c.latest.earliestUs, now, c.options.maximumAgeUs))
         return error(c.phase == VelocityPhase::CHANGE ? VelocityError::TIME : VelocityError::STATE,
-                     "velocity prerequisite observation expired");
+                     "velocity maximumAgeUs exceeded by the prerequisite observation");
     if (!started && (c.inputAdmission.earliestUs > now ||
-                     now - c.inputAdmission.earliestUs > c.options.maximumAgeUs))
-        return error(VelocityError::STATE, "motion limit evidence expired before velocity handoff");
+                     ageGuardExceeded(c.inputAdmission.earliestUs, now, c.options.maximumAgeUs)))
+        return error(VelocityError::STATE, "velocity maximumAgeUs exceeded by motion limit evidence");
     return Ok();
 }
 Status noteVelocityTransmission(VelocityContext& c, const AxisReservation& live,
@@ -1384,7 +1413,7 @@ bool ownStopRequested(const VelocityContext& run) {
 // 6041=C050 in mode 3, and later 0015 with 606C 0 and 6064 still. A stop on the 000F alone, or a later
 // explicit stop of an ended run, keeps the release outside its scope.
 bool coversCycle(const ActionOptions& o) {
-    return o.maximumAgeUs >= CYCLE_FIELDS * (uint64_t(o.service.queueTimeoutUs) + o.service.responseTimeoutUs);
+    return !o.maximumAgeUs || o.maximumAgeUs >= CYCLE_FIELDS * serviceBudgetUs(o.service.responseTimeoutUs);
 }
 bool releaseStandstill(const VelocityContext& run, StopKind kind, const ActionOptions& o) {
     return kind == StopKind::QUICK_STOP && ownStopRequested(run) &&
@@ -1394,16 +1423,15 @@ bool releaseStandstill(const VelocityContext& run, StopKind kind, const ActionOp
 constexpr uint16_t HALTED_STATUSWORD = 0x9437, HALTED_MONITOR = MONITOR_POSITION_COMPLETE;
 Status haltedReport(const ReadContext& state, const ReadTarget& target, uint64_t after, uint64_t now,
                     uint64_t age) {
-    StateObservation status, monitors, feedback;
     const bool withFeedback = (state.blockMask & (1u << unsigned(StateBlock::FEEDBACK))) != 0;
-    if (state.source != ReadSource::SDO || state.state != ReadState::SUCCEEDED || state.uncertain ||
-        !getStateBlock(state, StateBlock::STATUS, target, now, age, status) ||
-        !getStateBlock(state, StateBlock::MONITORS, target, now, age, monitors) ||
-        status.window.earliestUs < after || monitors.window.earliestUs < after ||
-        status.statusword != HALTED_STATUSWORD || status.modeRaw != 3 || monitors.monitor != HALTED_MONITOR ||
-        (withFeedback && (!getStateBlock(state, StateBlock::FEEDBACK, target, now, age, feedback) ||
-                          feedback.window.earliestUs < after || feedback.actualVelocity != 0)))
-        return error(VelocityError::STATE, "needs a fresh report of exactly 6041 9437, 2100 0001, mode 3");
+    const uint8_t fields = withFeedback ? DECISION_STOP | DECISION_VELOCITY : DECISION_STOP;
+    const Status checked = checkDecisionCycle(state, target, now, age, after, fields);
+    if (!checked)
+        return error(VelocityError::STATE, checked.msg);
+    if (raw(state, StateBlock::STATUS, 0) != HALTED_STATUSWORD || raw(state, StateBlock::STATUS, 1) != 3 ||
+        raw(state, StateBlock::MONITORS, 0) != HALTED_MONITOR ||
+        (withFeedback && raw(state, StateBlock::FEEDBACK, 1)))
+        return error(VelocityError::STATE, "needs a report of exactly 6041 9437, 2100 0001, mode 3");
     return Ok();
 }
 Status checkHaltedStop(const ActionContext& output, const VelocityContext& run, const AxisReservation& live,
@@ -1419,7 +1447,7 @@ Status checkHaltedStop(const ActionContext& output, const VelocityContext& run, 
     if (!s)
         return s;
     if (operation <= run.operation || operation <= run.stopOperation || deadline <= now ||
-        deadline > uint64_t(INT64_MAX) || !stopOptionsValid(options) || !coversCycle(options))
+        deadline > uint64_t(INT64_MAX) || !stopOptionsValid(options))
         return error(VelocityError::ARGUMENT, "invalid halted velocity stop identity or budgets");
     if (run.evidence.gate != VelocityGate::ATTENDED_EXPERIMENT || run.state != ActionState::SUCCEEDED ||
         run.options.stopKind != StopKind::HALT || !run.stopOperation ||
@@ -1590,8 +1618,8 @@ Status prepareHaltedVelocityQuickStop(ActionContext& output, const VelocityConte
     output.controlEvidence = control;
     // Only a released standstill completes it (Actions.cpp): the drive reported idle before 000B.
     output.standstillObserving = true;
-    getStateBlock(state, StateBlock::STATUS, live.target, now, options.maximumAgeUs, output.statusObservation);
-    getStateBlock(state, StateBlock::MONITORS, live.target, now, options.maximumAgeUs, output.monitorObservation);
+    getDecisionBlock(state, StateBlock::STATUS, live.target, now, options.maximumAgeUs, output.statusObservation, DECISION_STOP);
+    getDecisionBlock(state, StateBlock::MONITORS, live.target, now, options.maximumAgeUs, output.monitorObservation, DECISION_STOP);
     return Ok();
 }
 } // namespace LICHUAN_C

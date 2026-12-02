@@ -58,9 +58,9 @@ enum class PdoFreshness : uint8_t { NO_MAP, ///< Actual mapping not currently co
 /** Classify a copied PDO record; acquires no clock and performs no I/O.
  * @param[in] record Call-only stable retained record.
  * @param[in] nowUs Supplied nonwrapping microseconds, at least its retained processing times.
- * @param[in] maximumAgeUs Nonzero inclusive capture-age policy, independent of producer timing.
+ * @param[in] maximumAgeUs Inclusive capture-age policy (zero disables expiry), independent of producer timing.
  * @param[out] output Published atomically; no overlap with record.
- * @return False for invalid/future time, zero policy or overlap; output unchanged.
+ * @return False for invalid/future time or overlap; output unchanged.
  */
 bool pdoFreshness(const PdoRecord& record, uint64_t nowUs, uint64_t maximumAgeUs, PdoFreshness& output);
 } // namespace CANOPEN

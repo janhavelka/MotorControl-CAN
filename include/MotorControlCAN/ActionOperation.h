@@ -123,7 +123,8 @@ enum class ActionOutcome : uint8_t {
     SOFT_LIMIT, ///< Drive reported a software-limit flag.
     STOPPED_SHORT, ///< Position move stopped before qualified arrival.
     STOPPED_EARLY, ///< Velocity run reported stationary before its scheduled stop.
-    HOST_TRAVEL_LIMIT ///< Fresh qualified feedback crossed the host travel window.
+    HOST_TRAVEL_LIMIT, ///< Fresh qualified feedback crossed the host travel window.
+    IDS_EXHAUSTED ///< Owner cannot assign another request identity without wrapping.
 };
 /** Local validation errors in Status::detail; raw protocol errors are retained separately. */
 enum class ActionError : int32_t {

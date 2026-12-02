@@ -291,8 +291,7 @@ void fillOrdinary(Rig& r, O::SequenceId& other, O::RequestId (&ids)[O::CanBusOwn
         queued.transfer.index = 0x2100;
         queued.transfer.size = 2;
         queued.transfer.deadlineUs = deadline;
-        queued.transfer.queueTimeoutUs = 50000;
-        queued.transfer.responseTimeoutUs = RESPONSE;
+        queued.transfer.responseTimeoutUs = 50000;
         CHECK(r.owner.admit(queued, r.now, ids[i]) == O::BusAdmission::ACCEPTED);
     }
 }
@@ -868,8 +867,10 @@ const Report AFTER_6 = {0x0011, 0x8031};   // Lines 38 and 41.
 const Report AFTER_7 = {0x0001, 0x8033};   // Lines 46 and 49.
 const Report AFTER_15 = {0x0001, 0x8033};  // Lines 54 and 57: still word 7's report.
 const Report LATER = {0x0004, 0xc437};     // Route 1019, about 37 s later: running.
-const uint32_t QUEUE_US = 100000, RESPONSE_US = 250000;
-const uint64_t SERVICE_US = uint64_t(QUEUE_US) + RESPONSE_US, TICK_US = 1000;
+// The captured 100 ms queue plus 250 ms reply budgets used 350 ms per service.
+// Replay that same aggregate under the single-timeout policy.
+const uint32_t RESPONSE_US = 175000;
+const uint64_t SERVICE_US = M::serviceBudgetUs(RESPONSE_US), TICK_US = 1000;
 // The drive as captured. A stop word changes its report to afterStop, an assumption of each case.
 struct Drive {
     Report report = ADMISSION;
@@ -1016,7 +1017,6 @@ template <class D> struct BenchOf {
     }
     L::ReadOptions service() const {
         L::ReadOptions value;
-        value.queueTimeoutUs = QUEUE_US;
         value.responseTimeoutUs = RESPONSE_US;
         return value;
     }
@@ -1745,7 +1745,6 @@ void haltedAfterRestartTakesOneBestEffortStop() {
     t.size = 4;
     t.data[0] = 200;
     t.deadlineUs = w.now + 20 * SERVICE_US;
-    t.queueTimeoutUs = QUEUE_US;
     t.responseTimeoutUs = RESPONSE_US;
     CHECK(t.operation && w.session.admitPrepared(t, w.now) == O::BusAdmission::ACCEPTED);
     w.step();
