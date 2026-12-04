@@ -1,6 +1,6 @@
 # Prompt execution progress
 
-[Prompt 74](../reports/prompt_74.md) adds the reference policy at the CAN worker. The attended single-node unplug/return remains in the owner-return table.
+[Prompt 74](../reports/prompt_74.md) adds the reference policy at the CAN worker. The S2 completed the induced read retry, checked reconciliation and subsequent move, followed by a two-node regression. The attended single-node unplug/return remains in the owner-return table.
 
 [Prompt 75](../reports/prompt_75.md) completed runtime node registration, per-node observation and addressed S2 bench records. The S2 monitored node 2 while node 1 moved. Both drives passed the readback regression. The three-rate UART test selected 3,000,000 baud for the application default. [Fixture measurements](../bench/20261202-p75-runtime/README.md)
 
