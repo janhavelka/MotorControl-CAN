@@ -156,7 +156,7 @@ bool ProbeDevice::requestNmt(C::NmtCommand command, bool broadcast, uint32_t req
                              uint64_t deadline, C::NmtRequestId& output) noexcept {
     const C::NodeSnapshot* selected = node();
     const DiscoveryInterface actual = interface();
-    if (!attached_ || !selected || !actual.bitrate ||
+    if (!attached_ || !selected || !app_.nodeWorkAllowed(broadcast ? 0 : selected->route.binding.endpoint.address) || !actual.bitrate ||
         selected->route.binding.endpoint.bus != actual.bus)
         return false;
     C::NmtTransfer work;

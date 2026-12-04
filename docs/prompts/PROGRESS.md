@@ -1,5 +1,7 @@
 # Prompt execution progress
 
+[Prompt 74](../reports/prompt_74.md) adds the reference policy at the CAN worker. The attended single-node unplug/return remains in the owner-return table.
+
 [Prompt 75](../reports/prompt_75.md) completed runtime node registration, per-node observation and addressed S2 bench records. The S2 monitored node 2 while node 1 moved. Both drives passed the readback regression. The three-rate UART test selected 3,000,000 baud for the application default. [Fixture measurements](../bench/20261202-p75-runtime/README.md)
 
 [Prompt 73](../reports/prompt_73.md) changes service timing and motion evidence. Its report records the
@@ -132,7 +134,7 @@ A prompt with an audit-confirmed defect in its owned scope is reopened and Parti
 | 71 | [Hardware qualification of the application examples](71_hardware_application_examples.md) | Pending | 66, 69, 70; hardware trials wait for the user's wiring; S3 after 67; policy soak resumes after 74 (evidence gate) | - |
 | 72 | [Enable-fault guards: pulse-rate admission, word 7 guard and fault-state reporting](72_enable_fault_guards.md) | Partial | Software guards implemented. Timed word-seven release experiment deferred to owner return. Fresh two-node regression awaits the CAN fixture. | [Prompt 72](../reports/prompt_72.md) |
 | 73 | [Simple timing: service timeouts, deadlines and freshness as optional guards](73_timing_freshness_guards.md) | Partial | Timing and TPDO software implemented. Long move, late replacement, delayed sequenced stops and independent two-axis HM1–HM3 measured. Both axes passed the final read-only regression. HM5 awaits the owner's return for concurrent velocity mode. | [Prompt 73](../reports/prompt_73.md) |
-| 74 | [Reference self-repair example: presence, retries, reconciliation and recovery](74_reference_self_repair_example.md) | Pending | 55, 57, 68, 73; FieldCore-node audit done; one unplug action by the user; the only policy implementation; resumes the policy parts of 66 and 71 | - |
+| 74 | [Reference self-repair example: presence, retries, reconciliation and recovery](74_reference_self_repair_example.md) | Partial | 55, 57, 68, 73; FieldCore-node audit done; one unplug action by the user; the only policy implementation; resumes the policy parts of 66 and 71 | [report](../reports/prompt_74.md) |
 | 75 | [Runtime node table, monitor-only drives and a flexible bench](75_runtime_node_table.md) | Pending | 53, 70, 73; capacity stays a compile-time bound | - |
 | 76 | [PSRAM-aware storage placement, stacks and memory reporting](76_psram_storage_placement.md) | Pending | 53, 56, 75; S3 board trials stay with prompt 67 | - |
 | 77 | [Switch-ready limits and homing: input facts, limit admission, soft-limit state and deferred switch trials](77_switch_ready_homing_limits.md) | Partial | Typed input and limit admission, host travel guard, reversible DI settings and protocol 19 bench routes. B1–B3 have two-node evidence, with final readbacks equal to the original snapshots. All five B4 cases run through the native owner. The physical fixture still needs an independently qualified travel witness. O1–O4 require the owner. Drive reaction, direction and soft-limit domain remain gated. | [Report](../reports/prompt_77.md) |

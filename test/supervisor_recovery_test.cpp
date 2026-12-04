@@ -1,0 +1,371 @@
+// SPDX-License-Identifier: MIT
+#include <cstdio>
+#include <cstdlib>
+static unsigned checks = 0;
+static bool asyncTraffic = false;
+static const char* scenario = "supervisor recovery";
+#define CHECK(c) do { ++checks; if (!(c)) { std::fprintf(stderr,"%s:%d: %s [%s]\n",__FILE__,__LINE__,#c,scenario); std::abort(); } } while (false)
+#include "CanRuntimeMotion.h"
+#include "HeadlessJob.h"
+#include "SupervisedTransfer.h"
+#include "SupervisorRecovery.h"
+#include "support/MoveRig.h"
+
+namespace {
+using namespace MoveRig;
+struct Fixture : Rig {
+    E::ProbePlatform platform;
+    E::ProbeApp app;
+    L::ReadTarget live;
+    E::ProbeMotion motion;
+    E::ProbeConsole console;
+    E::CanRuntimeDetail::IngressState ingress;
+    E::HeadlessJob job;
+    E::CanRuntimeMotion backend;
+    E::NodeSupervisorSlot row;
+    E::NodeSupervisor nodes;
+    E::SupervisorRepairSlot repairs;
+    E::SupervisorRecovery recovery;
+    E::SupervisedTransfer transfers[E::CAN_RUNTIME_AXES];
+    bool installFailed = false;
+    Fixture() : platform(E::ProbeCallbacks()), app(owner, platform), live(current()),
+                motion(app,owner,a,live,one.coordinates,one.witness), console(app,owner,platform),
+                job(ingress), backend(console,owner,ingress,job), nodes(owner,services,&row,1,nullptr,0),
+                recovery(owner,ingress,&repairs,1) {
+        CHECK(E::canRuntimeConfigure(ingress,E::CanRuntimeHooks()));
+        CHECK(app.select(live) && app.openAxis(a,live,L::SettingsModel::CL86_C,now));
+        CHECK(console.attachMotion(motion));
+        backend.attachRepair(nodes,recovery,transfers,services,this,[](void* p){return static_cast<Fixture*>(p)->installFailed;});
+        tick();
+    }
+    void tick(uint64_t delta = TICK) {
+        turn(now + delta);
+        CHECK(app.service(now));
+        console.service(now);
+        CHECK(E::canRuntimeService(ingress,backend.executor(),now));
+    }
+    E::CanIdentity send(E::CanCommandKind kind, bool fast = false, uint32_t request = 1) {
+        E::CanCommand c;
+        c.id.requestId = request;
+        c.kind = kind;
+        c.binding = live.channel.binding;
+        c.nodeGeneration = live.nodeGeneration;
+        c.fast = fast;
+        c.deadlineUs = now + LEAD;
+        E::CanIdentity id;
+        CHECK(E::canRuntimeSubmit(ingress,c,now,id) == E::CanAdmission::ACCEPTED);
+        return id;
+    }
+    E::CanTerminal settle(const E::CanIdentity& id) {
+        E::CanTerminal out;
+        for (unsigned i = 0; i < 1500 && !E::canRuntimeTake(ingress,id,out); ++i) tick();
+        CHECK(out.id.token == id.token);
+        return out;
+    }
+    void set(E::NodePolicy p) {
+        CHECK(nodes.stage(0,p) && nodes.apply(0,now,true));
+    }
+    void repairEnd() {
+        for (unsigned i = 0; i < 1500 && repairs.stage != E::RepairStage::IDLE; ++i) tick();
+        CHECK(repairs.stage == E::RepairStage::IDLE);
+    }
+};
+void boundedController() {
+    scenario = "one bounded restart schedule, distinct operator identity";
+    Fixture f;
+    E::RecoverySchedule p;
+    CHECK(!p.enabled);
+    p.enabled = true;
+    p.minimumIntervalUs = 10 * TICK;
+    p.maximumBackoffUs = 40 * TICK;
+    p.windowUs = 200 * TICK;
+    p.attemptsPerBoot = 3;
+    p.attemptsPerWindow = 2;
+    auto invalid = p;
+    invalid.maximumBackoffUs = p.minimumIntervalUs-1;
+    CHECK(!f.recovery.configure(invalid,f.now));
+    CHECK(f.recovery.configure(p,f.now));
+    f.tick(p.windowUs);
+    CHECK(f.owner.stats().recoveriesStarted == 0 && !f.recovery.controller().episode);
+    CHECK(f.owner.receiveOverflow(f.now));
+    f.wire.progress = O::RecoveryProgress::FAILED;
+    f.tick();
+    const uint64_t first = f.recovery.controller().dueUs;
+    f.tick(first - f.now - 1);
+    CHECK(f.owner.stats().recoveriesStarted == 0);
+    f.tick(1);
+    CHECK(f.owner.stats().recoveriesStarted == 1 && f.recovery.controller().attemptsBoot == 1);
+    f.tick();
+    CHECK(f.recovery.controller().backoffUs == 2*p.minimumIntervalUs);
+    f.tick(f.recovery.controller().dueUs - f.now);
+    f.tick();
+    CHECK(f.recovery.controller().last.outcome == E::CanOutcome::FAILED);
+    CHECK(f.owner.stats().recoveriesStarted == 2 && f.recovery.controller().attemptsWindow == 2);
+    CHECK(f.recovery.controller().backoffUs == 4*p.minimumIntervalUs);
+    f.tick(5*p.minimumIntervalUs);
+    CHECK(f.owner.stats().recoveriesStarted == 2);
+    p.enabled = false;
+    CHECK(f.recovery.configure(p,f.now));
+    f.tick(p.windowUs*100u);
+    CHECK(f.owner.stats().recoveriesStarted == 2);
+    p.enabled = true;
+    CHECK(f.recovery.configure(p,f.now));
+    f.wire.progress = O::RecoveryProgress::RETIRED;
+    f.tick(1);
+    CHECK(f.owner.stats().recoveriesStarted == 2);
+    f.tick(p.minimumIntervalUs);
+    f.tick();
+    CHECK(f.owner.stats().recoveriesStarted == 3 && f.recovery.controller().last.outcome == E::CanOutcome::SUCCEEDED);
+    CHECK(f.owner.receiveOverflow(f.now));
+    f.tick(p.windowUs);
+    f.tick(p.windowUs);
+    CHECK(f.owner.stats().recoveriesStarted == 3);
+    const auto op = f.send(E::CanCommandKind::RECOVER);
+    CHECK(f.settle(op).outcome == E::CanOutcome::SUCCEEDED);
+    CHECK(f.owner.stats().recoveriesStarted == 4 && f.recovery.controller().attemptsBoot == 3);
+}
+void ordinaryTimeoutAndFailedInstall() {
+    scenario = "ordinary no response is not a controller cause";
+    Fixture f;
+    E::RecoverySchedule p;
+    p.enabled = true;
+    p.minimumIntervalUs = TICK;
+    CHECK(f.recovery.configure(p,f.now));
+    f.drive.answer = false;
+    const auto read = f.send(E::CanCommandKind::READ_STATE);
+    CHECK(f.settle(read).outcome == E::CanOutcome::FAILED);
+    f.tick(2*LEAD);
+    CHECK(f.owner.stats().recoveriesStarted == 0 && !f.recovery.controller().episode);
+    f.installFailed = true;
+    f.tick();
+    f.tick();
+    CHECK(f.owner.stats().recoveriesStarted == 1);
+}
+void standstillAndFaultDefault() {
+    scenario = "a manual reconciliation consumes its own fresh ordinary read";
+    Fixture f;
+    auto stop = f.send(E::CanCommandKind::STOP);
+    CHECK(f.settle(stop).outcome == E::CanOutcome::REFUSED);
+    auto state = E::canRuntimeStatus(f.ingress);
+    CHECK(state.axes[0].motionInhibited && !f.recovery.controller().episode);
+    CHECK(!f.repairs.last.id.token && !f.drive.words);
+    CHECK(f.owner.armSync(0x80,f.now));
+    CHECK(!f.owner.nodeEditIdle(0,f.a.sequence()) && f.owner.nodeRepairIdle(0,f.a.sequence()));
+    C::SyncWork sync;
+    sync.available = true;
+    sync.generation = 4;
+    sync.expiresUs = f.now + LEAD;
+    CHECK(C::makeSyncRequest(0x80,sync.frame));
+    O::SyncRequestId syncId;
+    CHECK(f.owner.admitSync(sync,f.now,syncId) == O::BusAdmission::ACCEPTED);
+    CHECK(!f.owner.nodeRepairIdle(0,f.a.sequence()));
+    CHECK(f.owner.cancelSync(syncId,f.now) && f.owner.syncResult(syncId));
+    CHECK(f.owner.nodeRepairIdle(0,f.a.sequence()));
+    CHECK(f.recovery.requestReconcile(0,f.nodes,f.now));
+    CHECK(!f.recovery.requestReconcile(0,f.nodes,f.now));
+    f.repairEnd();
+    if (f.repairs.last.outcome != E::CanOutcome::SUCCEEDED)
+        std::fprintf(stderr,"reconcile outcome %u token %llu reason %s\n",unsigned(f.repairs.last.outcome),
+                     static_cast<unsigned long long>(f.repairs.last.id.token),f.repairs.lastStatus.msg);
+    CHECK(f.repairs.last.outcome == E::CanOutcome::SUCCEEDED);
+    CHECK(!E::canRuntimeStatus(f.ingress).axes[0].motionInhibited);
+    CHECK(f.owner.syncResult(syncId) && f.owner.releaseSync(syncId));
+    CHECK(!f.drive.words && !f.repairs.clearsBoot);
+    CHECK(f.settle(f.send(E::CanCommandKind::STOP,false,2)).outcome == E::CanOutcome::REFUSED);
+    f.drive.monitor |= L::MONITOR_RUNNING;
+    f.drive.velocity = 22;
+    CHECK(f.recovery.requestReconcile(0,f.nodes,f.now));
+    f.repairEnd();
+    CHECK(f.repairs.last.outcome == E::CanOutcome::FAILED && E::canRuntimeStatus(f.ingress).axes[0].motionInhibited);
+}
+void quickOnly() {
+    scenario = "independent quick stop repeats, never HALT";
+    for (unsigned fast = 0; fast < 2; ++fast) {
+        Fixture f;
+        auto p = *f.nodes.policy(0);
+        p.quickStopRepeats = 1;
+        p.retryBackoffUs = 4*TICK;
+        f.set(p);
+        f.writeThrough(0x6040,2,0x000f);
+        f.readState(f.state,STATE_MASK | bit(L::StateBlock::FEEDBACK));
+        E::StopPolicy stop;
+        stop.deadlineUs = f.now + LEAD;
+        stop.bestEffortDeadlineUs = stop.deadlineUs;
+        stop.options.service = reads();
+        stop.options.observationIntervalUs = TICK;
+        CHECK(f.motion.setStopPrerequisites(f.state,stop));
+        f.drive.abortIndex = 0x6040;
+        f.drive.abortWord = fast ? 0x000b : 0x010f;
+        const auto initial = f.send(E::CanCommandKind::STOP,fast != 0);
+        const auto terminal = f.settle(initial);
+        if (terminal.outcome != E::CanOutcome::FAILED || !terminal.nativeOperation)
+            std::fprintf(stderr,"stop fast=%u result=%u native=%u status=%s\n",fast,unsigned(terminal.outcome),
+                         unsigned(terminal.nativeOperation),terminal.status.msg);
+        CHECK(terminal.outcome == E::CanOutcome::FAILED && terminal.nativeOperation);
+        for (unsigned i = 0; i < 100; ++i) f.tick();
+        if (fast) {
+            CHECK(f.repairs.stopCount == 2);
+            const auto& original = f.repairs.stops[0];
+            const auto& repeat = f.repairs.stops[1];
+            if (!repeat.nativeOperation) std::fprintf(stderr,"repeat refused: %s\n",f.repairs.lastStatus.msg);
+            CHECK(original.id.token == initial.token && repeat.id.token != original.id.token);
+            CHECK(repeat.repeatOf == original.id.token && repeat.nativeOperation && repeat.nativeOperation != original.nativeOperation);
+            CHECK(repeat.outcome == E::CanOutcome::FAILED && original.uncertain == terminal.uncertain);
+        } else CHECK(f.repairs.stopCount == 1 && !f.repairs.last.id.token);
+    }
+}
+void competingIncident() {
+    scenario = "overlapping work and a new inhibit generation";
+    Fixture f;
+    CHECK(f.settle(f.send(E::CanCommandKind::STOP)).outcome == E::CanOutcome::REFUSED);
+    auto other = f.send(E::CanCommandKind::READ_STATE,false,2);
+    CHECK(!f.recovery.requestReconcile(0,f.nodes,f.now));
+    CHECK(f.settle(other).outcome == E::CanOutcome::SUCCEEDED);
+    CHECK(f.recovery.requestReconcile(0,f.nodes,f.now));
+    f.tick();
+    CHECK(f.repairs.pending.token && f.repairs.stage == E::RepairStage::READ);
+    const uint32_t first = E::canRuntimeAxisStatus(f.ingress,0).inhibitGeneration;
+    const auto stop = f.send(E::CanCommandKind::STOP,false,3);
+    CHECK(f.settle(stop).outcome == E::CanOutcome::REFUSED);
+    f.repairEnd();
+    const auto axis = E::canRuntimeAxisStatus(f.ingress,0);
+    CHECK(axis.motionInhibited && axis.inhibitGeneration > first && f.repairs.last.outcome != E::CanOutcome::SUCCEEDED);
+}
+void abandonedRepeatHasIndependentReadBudget() {
+    scenario = "held repeat expires, fresh read can still reconcile";
+    Fixture f;
+    auto p = *f.nodes.policy(0);
+    p.automaticReconcile = true;
+    p.quickStopRepeats = 1;
+    p.retryBackoffUs = LEAD*2;
+    f.set(p);
+    f.writeThrough(0x6040,2,0x000f);
+    f.readState(f.state,STATE_MASK | bit(L::StateBlock::FEEDBACK));
+    E::StopPolicy stop;
+    stop.deadlineUs = f.now + LEAD;
+    stop.options.service = reads();
+    stop.options.observationIntervalUs = TICK;
+    CHECK(f.motion.setStopPrerequisites(f.state,stop));
+    f.drive.abortIndex = 0x6040;
+    CHECK(f.settle(f.send(E::CanCommandKind::STOP,true)).outcome == E::CanOutcome::FAILED);
+    CHECK(f.repairs.stage == E::RepairStage::REPEAT);
+    f.tick(LEAD);
+    f.repairEnd();
+    CHECK(f.repairs.stopCount == 1 && f.repairs.last.outcome == E::CanOutcome::SUCCEEDED);
+    CHECK(!E::canRuntimeAxisStatus(f.ingress,0).motionInhibited);
+}
+void uncertainMoveStartsOneStop() {
+    scenario = "one uncertain move, one automatic quick stop and a distinct standstill read";
+    Fixture f;
+    auto p = *f.nodes.policy(0);
+    p.automaticReconcile = true;
+    f.set(p);
+    f.readIdentity();
+    f.writeThrough(0x6040,2,0x000f);
+    f.readState(f.state,STATE_MASK | bit(L::StateBlock::FEEDBACK));
+    auto opts = options();
+    opts.maximumAgeUs = 0;
+    opts.observationIntervalUs = 50000;
+    CHECK(f.motion.setMovePrerequisites(f.state,f.identity,evidence(),profile(),nullptr,f.moveOptions(opts)));
+    E::CanCommand c;
+    c.id.requestId = 97;
+    c.kind = E::CanCommandKind::MOVE_ABSOLUTE;
+    c.binding = f.live.channel.binding;
+    c.targetSteps = 16000;
+    c.speedRpm = 120;
+    c.deadlineUs = f.now + LEAD;
+    E::CanIdentity id;
+    f.drive.travelReads = 100000;
+    CHECK(E::canRuntimeSubmit(f.ingress,c,f.now,id) == E::CanAdmission::ACCEPTED);
+    const auto original = f.settle(id);
+    CHECK(original.uncertain && f.drive.edges == 1);
+    for (unsigned i = 0; i < 1800 && !f.repairs.stopCount; ++i) f.tick();
+    CHECK(f.repairs.stopCount == 1);
+    // The test server's released latch can settle on a later read. Supply that separate
+    // physical observation; neither command acceptance nor a written stop establishes it.
+    for (unsigned i = 0; i < 1800 && f.drive.lastWord != 0x000b; ++i) f.tick();
+    CHECK(f.drive.lastWord == 0x000b);
+    f.drive.monitor &= uint16_t(~L::MONITOR_RUNNING);
+    f.drive.velocity = 0;
+    f.repairEnd();
+    CHECK(f.repairs.stops[0].nativeOperation && f.repairs.last.id.token != f.repairs.stops[0].id.token);
+    CHECK(f.repairs.last.outcome == E::CanOutcome::SUCCEEDED && !E::canRuntimeAxisStatus(f.ingress,0).motionInhibited);
+    CHECK(f.drive.edges == 1);
+}
+void faultLimits() {
+    scenario = "one qualified alarm clear per incident and configured allowance";
+    Fixture f;
+    bool fault = true;
+    E::CanRuntimeMotion::Board board;
+    board.context = &fault;
+    board.fault = [](void* p, const M::Binding&){return *static_cast<bool*>(p);};
+    f.backend.setBoard(board);
+    f.drive.errorCode = 0xff05;
+    f.drive.monitor = L::MONITOR_RELEASED | L::MONITOR_ALARM;
+    f.tick();
+    CHECK(f.repairs.stage == E::RepairStage::IDLE && !f.repairs.clearsBoot);
+    auto p = *f.nodes.policy(0);
+    p.automaticFaultClear = true;
+    p.faultClearWindowUs = LEAD;
+    p.faultClearPerBoot = p.faultClearPerWindow = 1;
+    f.set(p);
+    f.tick();
+    CHECK(f.repairs.clearEvidenceNeeded && !f.repairs.clearsBoot && !f.drive.words);
+    L::ActionOptions options;
+    options.service = reads();
+    options.maximumAgeUs = p.standstillAgeUs;
+    options.observationIntervalUs = TICK;
+    const uint8_t mask = uint8_t(ENABLE_MASK | bit(L::StateBlock::ERROR_HISTORY));
+    CHECK(f.recovery.requestIncident(0,f.nodes,f.now));
+    CHECK(!f.recovery.requestIncident(0,f.nodes,f.now));
+    f.tick();
+    f.repairEnd();
+    CHECK(f.repairs.clearsBoot == 1 && f.repairs.clearsWindow == 1);
+    CHECK(f.repairs.last.nativeOperation && f.repairs.last.outcome == E::CanOutcome::SUCCEEDED);
+    CHECK(f.drive.words == 2 && f.drive.lastWord == 0 && !f.drive.edges);
+    fault = false;
+    f.tick();
+    fault = true;
+    f.drive.monitor |= L::MONITOR_ALARM;
+    f.readState(f.state,mask);
+    CHECK(f.motion.setClearPrerequisites(f.state,options));
+    f.tick();
+    CHECK(f.repairs.clearsBoot == 1 && f.repairs.stage == E::RepairStage::IDLE && f.drive.words == 2);
+    f.tick(2*LEAD);
+    CHECK(!f.repairs.clearsWindow && f.repairs.clearsBoot == 1 && f.drive.words == 2);
+}
+void incidentHistoryIsNeverRepeated() {
+    scenario = "an explicit history acquisition gets no repeat permission";
+    Fixture f;
+    E::CanRuntimeMotion::Board board;
+    board.fault = [](void*, const M::Binding&) { return true; };
+    f.backend.setBoard(board);
+    auto p = *f.nodes.policy(0);
+    p.readRetries = 3;
+    p.automaticFaultClear = true;
+    f.set(p);
+    f.tick();
+    f.drive.silentIndex = 0x1003;
+    CHECK(f.recovery.requestIncident(0,f.nodes,f.now));
+    f.repairEnd();
+    unsigned history = 0;
+    for (unsigned i = 0; i < f.wire.sentCount; ++i) {
+        const auto& frame = f.wire.sent[i];
+        if (frame.id == 0x601 && frame.data[0] == 0x40 && frame.data[1] == 3 && frame.data[2] == 0x10) ++history;
+    }
+    CHECK(history == 1 && f.repairs.last.outcome == E::CanOutcome::FAILED);
+    CHECK(!f.repairs.clearsBoot && !f.drive.words && !f.drive.edges);
+}
+}
+int main() {
+    boundedController();
+    ordinaryTimeoutAndFailedInstall();
+    standstillAndFaultDefault();
+    quickOnly();
+    competingIncident();
+    abandonedRepeatHasIndependentReadBudget();
+    uncertainMoveStartsOneStop();
+    faultLimits();
+    incidentHistoryIsNeverRepeated();
+    std::printf("%u supervisor recovery checks\n", checks);
+}

@@ -8,6 +8,9 @@
 
 namespace MotorControlCANExample {
 class HeadlessJob;
+class NodeSupervisor;
+class SupervisorRecovery;
+class SupervisedTransfer;
 /** Sole-worker example backend. Construct only after its stationary console, owner, ingress and job.
  * The worker services the owner and console, then calls the runtime. Its before-dispatch hook advances the job.
  * Board callbacks preserve the same arming and per-boot budgets for every producer.
@@ -24,6 +27,15 @@ class CanRuntimeMotion {
     /** Get callbacks for the application's single owner pass.
      * @return Callbacks borrowing this executor, the native owner and the job. */
     CanExecutor executor() noexcept;
+    /** Install the stationary application policies before the next owner pass.
+     * @param nodes Caller-owned node policies, status and trace.
+     * @param recovery Controller and motion repair state on this task.
+     * @param transfers Caller-owned array with CAN_RUNTIME_AXES transfer slots.
+     * @param services Live adapter belonging to this owner.
+     * @param context Borrowed interface context. @param installFailed True only for a failed controller install. */
+    void attachRepair(NodeSupervisor& nodes, SupervisorRecovery& recovery,
+                      SupervisedTransfer* transfers, MotorControlCAN::CANOPEN::SdoClient& services,
+                      void* context = nullptr, bool (*installFailed)(void*) = nullptr) noexcept;
     /** Sample debounced board inputs before the owner can transmit. Publish each new stop once.
      * @param nowUs Current worker time, in microseconds. */
     void sampleBoardInputs(uint64_t nowUs) noexcept;
@@ -50,14 +62,22 @@ class CanRuntimeMotion {
     /** Install stationary board callbacks on the owner task.
      * @param board Callback table copied by value; the board retains ownership of its context. */
     void setBoard(const Board& board) noexcept { board_ = board; }
+    /** @param lane Worker axis. @param nowUs Owner time. @param ageUs Positive age bound.
+     * @param incidentUs Earliest eligible alarm evidence.
+     * @return True when a complete reviewed incident report belongs to this axis and current fault. */
+    bool alarmReportNamed(unsigned lane, uint64_t nowUs, uint64_t ageUs, uint64_t incidentUs) const noexcept;
+    /** @param binding Originally inspected route. @param operation Exact retained read identity.
+     * Release only the operator-requested acquisition when its dependent repair is settled. */
+    void releaseIncidentRead(const MotorControlCAN::Binding& binding, uint32_t operation) noexcept;
     /** Acknowledge a new checked post-command standstill report on the worker.
      * @param channel Runtime lane index below CAN_RUNTIME_AXES.
      * @param state Original qualified acquisition for the bound axis.
      * @param ageUs Freshness ceiling in microseconds; zero disables only the age check.
      * @param nowUs Current owner clock in microseconds.
+     * @param earliestUs Earliest eligible standstill field acquisition in the same clock.
      * @return True only after native acknowledgement succeeds and its generation advances. */
     bool acknowledgeStandstill(unsigned channel, const MotorControlCAN::LICHUAN_C::ReadContext& state,
-                              uint64_t ageUs, uint64_t nowUs) noexcept;
+                              uint64_t ageUs, uint64_t nowUs, uint64_t earliestUs = 0) noexcept;
     /** Install an additional passive board/controller readiness check.
      * @param context Borrowed stationary callback context.
      * @param ready Return true when the driver is ready; null uses the owner's inhibit state alone. */
@@ -101,6 +121,15 @@ class CanRuntimeMotion {
     CanRuntimeDetail::IngressState& ingress_;
     HeadlessJob& job_;
     Board board_;
+    NodeSupervisor* nodePolicy_ = nullptr;
+    SupervisorRecovery* repair_ = nullptr;
+    SupervisedTransfer* transfers_ = nullptr;
+    MotorControlCAN::CANOPEN::SdoClient* repairServices_ = nullptr;
+    void* installContext_ = nullptr;
+    bool (*installFailed_)(void*) = nullptr;
+    uint64_t nextBusSampleUs_ = 0;
+    void superviseRepair(const CanRuntimeStatus&, const CanTerminal*, unsigned, uint64_t) noexcept;
+    void attachRepairCommissioning() noexcept;
     CanIdentity inputStops_[6];
     bool brakeChannelReady(const MotorControlCAN::LICHUAN_C::ReadTarget& target) const noexcept;
     void collectInputStops(uint64_t now) noexcept;
@@ -133,6 +162,8 @@ class CanRuntimeMotion {
     void dispatchJob(const ConsoleLine&, uint64_t) noexcept;
     Active* find(const CanIdentity&) noexcept;
     bool holdsMotion(const ProbeMotion&) const noexcept;
+    bool acknowledgeAt(unsigned lane, const MotorControlCAN::LICHUAN_C::ReadContext& state, uint64_t age,
+                       uint64_t now, uint64_t earliest, const CanIdentity& current) noexcept;
     MotorControlCAN::Status requestGroup(MotorControlCAN::LICHUAN_C::StopKind, uint64_t now,
                                          uint64_t deadline) noexcept;
     Line* findLine(const CanIdentity&) noexcept;

@@ -314,6 +314,10 @@ void StartupChecks::startStep(uint64_t now) noexcept {
         finish(StartupOutcome::UNRESOLVED);
         return;
     }
+    if (!app_.nodeWorkAllowed(target.channel.binding.endpoint.address)) {
+        finish(StartupOutcome::UNAVAILABLE);
+        return;
+    }
     // A lifecycle withdrawal never makes the old session or its result current. Let its
     // ordinary terminal settle, then retire its stale reservation before standalone reads.
     if (auto* session = app_.axis(target.channel.binding)) {

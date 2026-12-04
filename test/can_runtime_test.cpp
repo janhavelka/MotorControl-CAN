@@ -130,6 +130,24 @@ struct Rig {
     }
 };
 
+void offlineBetweenAdmissionAndDispatch() {
+    Rig r;
+    auto queued = r.submit(r.command(1,0));
+    E::canRuntimeSetPresence(r.state,0,E::CanPresenceGate::OFFLINE);
+    r.reject(r.command(2,0),E::CanAdmission::UNAVAILABLE);
+    r.step();
+    auto unavailable = r.take(queued,E::CanOutcome::REFUSED);
+    CHECK(!unavailable.nativeOperation && !unavailable.uncertain && r.started.empty());
+    auto stop = r.submit(r.command(3,0,E::CanCommandKind::STOP));
+    CHECK(E::canRuntimeStopPending(r.state));
+    r.step();
+    r.take(stop,E::CanOutcome::SUCCEEDED);
+    CHECK(!E::canRuntimeStopPending(r.state));
+    E::canRuntimeSetPresence(r.state,0,E::CanPresenceGate::DISABLED);
+    r.reject(r.command(4,0,E::CanCommandKind::STOP),E::CanAdmission::UNAVAILABLE);
+    r.submit(r.command(5,1,E::CanCommandKind::GROUP_STOP));
+    CHECK(!r.state.groupBindings[0].logicalAxisId && r.state.groupBindings[1].logicalAxisId);
+}
 void transactionalIdentity() {
     Rig r(true);
     E::CanCommand c = r.command(UINT32_MAX, 0);
@@ -749,6 +767,7 @@ void concurrentProducerDuringStart() {
 }
 } // namespace
 int main() {
+    offlineBetweenAdmissionAndDispatch();
     transactionalIdentity();
     fairQueuesAndHealth(false);
     fairQueuesAndHealth(true);

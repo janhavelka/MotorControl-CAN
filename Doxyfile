@@ -55,6 +55,7 @@ INPUT += examples/common/ProbeMotion.h examples/common/MotionIntent.h adapters/o
 INPUT += examples/common/RecordStore.h examples/common/EspRecordStore.h
 INPUT += examples/common/SelectedAxis.h
 INPUT += examples/common/CanRuntime.h examples/common/CanRuntimeMotion.h examples/common/EspCanRuntime.h examples/common/HeadlessJob.h
+INPUT += examples/common/NodeSupervisor.h examples/common/SupervisedTransfer.h examples/common/SupervisorRecovery.h
 
 INPUT += examples/fieldcore_consumer/MotorModule.h
 INPUT += examples/common/ApplicationIo.h examples/common/HardwareWatchdog.h examples/common/EspWatchdog.h examples/common/EspApplicationIo.h examples/common/DriveIo.h

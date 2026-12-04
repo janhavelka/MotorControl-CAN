@@ -1340,6 +1340,62 @@ M::Status ProbeMotion::requestAlarmClear(uint64_t now, uint64_t deadline) noexce
     }
     return status;
 }
+M::Status ProbeMotion::requestPolicyAlarmClear(uint64_t now, uint64_t deadline, uint64_t age, uint64_t incident) noexcept {
+    const M::Status valid = admission(now, deadline);
+    if (!valid) return valid;
+    if (!age || !clearState_ || clearState_->count > L::READ_FIELDS || clearState_->source != L::ReadSource::SDO || clearState_->invalidated ||
+        clearState_->uncertain || clearState_->state != M::ReadState::SUCCEEDED || clearState_->startedUs < incident)
+        return refused(M::ActionError::STATE, "fresh reviewed alarm report required");
+    for (unsigned i = 0; i < clearState_->count; ++i)
+        if (clearState_->values[i].provenance.acceptedCorrelation)
+            return refused(M::ActionError::STATE, "ambiguous alarm report");
+    L::StateObservation obs;
+    if (!L::getStateBlock(*clearState_, L::StateBlock::MONITORS, current_, now, age, obs))
+        return refused(M::ActionError::STATE, "fresh released or idle alarm report required");
+    if (!(obs.monitor & L::MONITOR_RELEASED) && ((obs.monitor & L::MONITOR_RUNNING) ||
+        !L::getStateBlock(*clearState_, L::StateBlock::FEEDBACK, current_, now, age, obs) || obs.actualVelocity))
+        return refused(M::ActionError::STATE, "alarm clear requires released or confirmed idle axis");
+    auto options = clearOptions_;
+    if (options.maximumAgeUs > age) options.maximumAgeUs = age;
+    const auto status = session_.requestClearAlarm(*clearState_, options, deadline, now);
+    if (status) {
+        clearState_ = nullptr;
+        accept(MotionKind::ALARM_CLEAR, session_.clearAction().operation, now);
+    }
+    return status;
+}
+M::Status ProbeMotion::requestPolicyAlarmClear(const L::ReadContext& state, uint64_t now, uint64_t deadline,
+                                             uint64_t age, uint64_t incident) noexcept {
+    const auto* previous = clearState_;
+    const auto previousOptions = clearOptions_;
+    clearState_ = &state;
+    clearOptions_ = L::ActionOptions();
+    clearOptions_.service = state.options;
+    clearOptions_.observationIntervalUs = 10000;
+    clearOptions_.maximumAgeUs = age;
+    const auto result = requestPolicyAlarmClear(now,deadline,age,incident);
+    clearState_ = result && previous == &state ? nullptr : previous;
+    clearOptions_ = previousOptions;
+    return result;
+}
+M::Status ProbeMotion::requestPolicyQuickStop(uint64_t now, uint64_t deadline, uint32_t previous) noexcept {
+    if (previous && session_.stopRequestOperation() != previous)
+        return refused(M::ActionError::CORRELATION, "previous quick stop identity changed");
+    if (stopState_) return requestStop(L::StopKind::QUICK_STOP,now,deadline);
+    // Admission consumes a named report. A repeat reuses the admitted absolute policy only,
+    // and lets the session choose current evidence or its guarded state acquisition.
+    const auto previousPolicy = stopPolicy_;
+    stopState_ = &app_.readContext();
+    if (!previous) {
+        stopPolicy_ = StopPolicy();
+        stopPolicy_.deadlineUs = deadline;
+        stopPolicy_.options.observationIntervalUs = 10000;
+    }
+    const auto status = requestStop(L::StopKind::QUICK_STOP,now,deadline);
+    stopState_ = nullptr;
+    if (!status) stopPolicy_ = previousPolicy;
+    return status;
+}
 M::Status ProbeMotion::requestPositionClear(int64_t zero, uint64_t now,
                                             uint64_t deadline) noexcept {
     if (zero)
@@ -1463,6 +1519,7 @@ M::Status ProbeMotion::requestStop(L::StopKind kind, uint64_t now, uint64_t dead
         stops_[0].superseded = true;
     activeStop_ = static_cast<int8_t>(slot);
     stopState_ = nullptr;
+    stopPolicy_ = policy;
     snapshotStops();
     return M::Ok();
 }

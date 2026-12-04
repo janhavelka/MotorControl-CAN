@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "CanRuntimeMotion.h"
 #include "HeadlessJob.h"
+#include "SupervisorRecovery.h"
 #include <cstring>
 #include <MotorControlCAN/profiles/lichuan_c/State.h>
 
@@ -32,6 +33,15 @@ bool checked(const MotionStopResult* stop) {
            stop->result.completion == M::ActionCompletion::OBSERVED && stop->sequenced.present &&
            stop->sequenced.completion == M::ActionCompletion::OBSERVED;
 }
+constexpr uint8_t ALARM_BLOCKS = uint8_t((1u << unsigned(L::StateBlock::MONITORS)) |
+    (1u << unsigned(L::StateBlock::STATUS)) | (1u << unsigned(L::StateBlock::FEEDBACK)) |
+    (1u << unsigned(L::StateBlock::ERRORS)) | (1u << unsigned(L::StateBlock::ERROR_HISTORY)));
+bool alarmReport(const L::ReadContext& read, const ProbeMotion& motion) {
+    return read.source == L::ReadSource::SDO && read.state == M::ReadState::SUCCEEDED && !read.invalidated &&
+           !read.uncertain && (read.blockMask & ALARM_BLOCKS) == ALARM_BLOCKS &&
+           read.target.nodeGeneration == motion.target().nodeGeneration &&
+           M::sameBinding(read.target.channel.binding, motion.target().channel.binding);
+}
 }
 CanRuntimeMotion::CanRuntimeMotion(ProbeConsole& console, CanBusOwner& owner, CanRuntimeDetail::IngressState& ingress,
                                    HeadlessJob& job) noexcept
@@ -52,7 +62,9 @@ CanExecutor CanRuntimeMotion::executor() noexcept {
     e.snapshot = [](void* p, uint64_t now, CanRuntimeStatus& out) { static_cast<CanRuntimeMotion*>(p)->snapshot(now, out); };
     e.supervise = [](void* p, O::CanBusOwner*, const CanRuntimeStatus& status,
                      const CanTerminal* terminals, unsigned count, uint64_t now) {
-        static_cast<CanRuntimeMotion*>(p)->superviseStartup(status, terminals, count, now);
+        auto& self = *static_cast<CanRuntimeMotion*>(p);
+        self.superviseStartup(status, terminals, count, now);
+        self.superviseRepair(status, terminals, count, now);
     };
     return e;
 }
@@ -84,6 +96,17 @@ bool CanRuntimeMotion::jobActive() const noexcept {
 bool CanRuntimeMotion::pendingTyped() const noexcept {
     for (const auto& a : active_) if (a.id.token) return true;
     return false;
+}
+bool CanRuntimeMotion::alarmReportNamed(unsigned lane, uint64_t now, uint64_t age, uint64_t incident) const noexcept {
+    const auto* m = motion(lane);
+    if (!m || !m->current()) return false;
+    const auto* named = m->namedAlarmReport();
+    const auto& report = named ? *named : console_.app_.readContext();
+    return report.startedUs >= incident && report.startedUs <= now && now-report.startedUs <= age && alarmReport(report,*m);
+}
+void CanRuntimeMotion::releaseIncidentRead(const M::Binding& binding, uint32_t operation) noexcept {
+    const auto& read = console_.app_.readContext();
+    if (operation && read.operation == operation && M::sameBinding(read.target.channel.binding,binding)) console_.app_.releaseRead();
 }
 bool CanRuntimeMotion::holdsMotion(const ProbeMotion& motion) const noexcept {
     for (const auto& work : active_)
@@ -118,6 +141,26 @@ bool CanRuntimeMotion::start(const CanCommand& c, uint64_t now, CanTerminal& out
     if (axis && (!m || !m->current() || !M::sameBinding(c.binding, m->target().channel.binding) ||
                  (c.nodeGeneration && c.nodeGeneration != m->target().nodeGeneration)))
         return finish(out, CanOutcome::REFUSED, refused("axis_binding_changed"));
+    const SupervisorRepairSlot* repair = nullptr;
+    if (c.id.source == CanSource::SELF_REPAIR) {
+        if (c.kind == CanCommandKind::RECOVER) {
+            if (!repair_ || !repair_->ownsRestart(c.id) || canRuntimeStopPending(ingress_))
+                return finish(out, CanOutcome::REFUSED, refused("restart_identity_changed"));
+        } else {
+            const auto stage = c.kind == CanCommandKind::CLEAR_ALARM ? RepairStage::CLEAR :
+                               c.kind == CanCommandKind::READ_STATE ? RepairStage::READ : RepairStage::STOP;
+            if (repair_) repair = repair_->guard(c, stage, now);
+            if (!repair && repair_ && c.kind == CanCommandKind::READ_STATE)
+                repair = repair_->guard(c, RepairStage::INCIDENT, now);
+            if (!repair && repair_ && c.kind == CanCommandKind::STOP)
+                repair = repair_->guard(c, RepairStage::REPEAT, now);
+            if (!repair || (stage == RepairStage::STOP && (c.kind != CanCommandKind::STOP || !c.fast)))
+                return finish(out, CanOutcome::REFUSED, refused("repair_generation_or_work_changed"));
+            if (stage != RepairStage::STOP && (!m || m->session().busy() ||
+                !owner_.nodeRepairIdle(c.channel, m->session().sequence())))
+                return finish(out, CanOutcome::REFUSED, refused("repair_native_work_in_flight"));
+        }
+    }
     if (!console_.startupAllowsDispatch(c, nullptr))
         return finish(out, CanOutcome::REFUSED, refused("startup_check_required"));
     if (board_.check) {
@@ -161,7 +204,21 @@ bool CanRuntimeMotion::start(const CanCommand& c, uint64_t now, CanTerminal& out
     }
     case CanCommandKind::ENABLE: status = console_.requestAction(*m, MotionKind::ENABLE, 0, now, c.deadlineUs); break;
     case CanCommandKind::RELEASE: status = console_.requestAction(*m, MotionKind::RELEASE, 0, now, c.deadlineUs); break;
-    case CanCommandKind::STOP: status = m->requestStop(stopKind(c), now, c.deadlineUs); break;
+    case CanCommandKind::CLEAR_ALARM:
+        if (!repair) status = refused("explicit_repair_identity_required");
+        else if (repair->incidentRead || !m->clearReportNamed()) {
+            const auto& read = console_.app_.readContext();
+            if (!alarmReport(read,*m) || (repair->incidentRead && read.operation != repair->incidentRead))
+                status = refused("reviewed_alarm_report_changed");
+            else status = m->requestPolicyAlarmClear(read,now,c.deadlineUs,repair->ageUs,repair->faultSinceUs);
+        } else status = m->requestPolicyAlarmClear(now,c.deadlineUs,repair->ageUs,repair->faultSinceUs);
+        break;
+    case CanCommandKind::STOP:
+        if (repair) {
+            const bool repeat = repair->stage == RepairStage::REPEAT && repair->stopCount >= 2;
+            status = m->requestPolicyQuickStop(now,c.deadlineUs,repeat ? repair->stops[repair->stopCount-2].nativeOperation : 0);
+        } else status = m->requestStop(stopKind(c), now, c.deadlineUs);
+        break;
     case CanCommandKind::GROUP_STOP: status = requestGroup(stopKind(c), now, c.deadlineUs); break;
     case CanCommandKind::READ_STATE: {
         const uint8_t mask = uint8_t((1u << unsigned(L::StateBlock::MONITORS)) |
@@ -170,7 +227,13 @@ bool CanRuntimeMotion::start(const CanCommand& c, uint64_t now, CanTerminal& out
         if (console_.device_) reads = console_.device_->readOptions(L::ReadKind::STATE, false);
         M::TimingPolicy timing;
         if (owner_.timingConfigured(c.binding) && owner_.timing(c.binding, timing)) reads.responseTimeoutUs = timing.responseTimeoutUs;
-        status = console_.app_.requestOrdinaryStateAt(m->target(), now, c.deadlineUs, reads, mask);
+        if (repair && repair->stage == RepairStage::INCIDENT) {
+            // Same finite, explicit reviewed alarm acquisition as BenchRoute's ALARM_STATE.
+            // Selection stays unchanged. Fault/history are class N and receive no repeat permission.
+            const auto* selected = console_.app_.selected();
+            status = selected && selected->nodeGeneration == c.nodeGeneration && M::sameBinding(selected->channel.binding,c.binding) &&
+                     console_.app_.requestState(now,c.deadlineUs,reads,ALARM_BLOCKS) ? M::Ok() : refused("selected_alarm_acquisition_unavailable");
+        } else status = console_.app_.requestOrdinaryStateAt(m->target(), now, c.deadlineUs, reads, mask);
         break;
     }
     case CanCommandKind::RECOVER:
@@ -250,6 +313,8 @@ bool CanRuntimeMotion::poll(const CanCommand& c, uint64_t now, CanTerminal& out)
             out.abortKnown = read.evidencePresent && read.evidence.abortValid;
             if (out.abortKnown) out.abortCode = read.evidence.abortCode;
             status = read.status;
+            const bool incident = c.id.source == CanSource::SELF_REPAIR && repair_ &&
+                                  repair_->guard(c,RepairStage::INCIDENT,now);
             bool acceptedCorrelation = false;
             for (unsigned i = 0; i < read.count; ++i)
                 acceptedCorrelation |= read.values[i].provenance.acceptedCorrelation;
@@ -267,8 +332,15 @@ bool CanRuntimeMotion::poll(const CanCommand& c, uint64_t now, CanTerminal& out)
                 out.standstillKnown = monitorKnown && speedKnown;
                 out.standstill = out.standstillKnown && !running && obs.actualVelocity == 0;
                 ok = out.standstillKnown;
+                if (incident) ok = alarmReport(read,*m);
+                else if (c.id.source == CanSource::SELF_REPAIR) {
+                    const auto* r = repair_ ? repair_->guard(c, RepairStage::READ, now) : nullptr;
+                    ok = r && r->afterUs != UINT64_MAX && read.startedUs > r->afterUs && out.standstill &&
+                         acknowledgeAt(c.channel, read, r->ageUs, now, r->afterUs + 1, c.id);
+                    if (!ok) status = refused("standstill_generation_age_or_work_changed");
+                }
             }
-            console_.app_.releaseRead();
+            if (!incident || !ok) console_.app_.releaseRead();
         }
     } else if (m) {
         const bool stop = c.kind == CanCommandKind::STOP;
@@ -316,11 +388,27 @@ void CanRuntimeMotion::cancel(const CanCommand& c, uint64_t now) noexcept {
         if (m && m->retained() && m->normalResult().id == work->operation) m->cancelNormal(now);
     }
 }
-bool CanRuntimeMotion::acknowledgeStandstill(unsigned channel, const L::ReadContext& state, uint64_t age, uint64_t now) noexcept {
+bool CanRuntimeMotion::acknowledgeStandstill(unsigned channel, const L::ReadContext& state, uint64_t age,
+                                            uint64_t now, uint64_t earliest) noexcept {
+    return acknowledgeAt(channel, state, age, now, earliest, CanIdentity());
+}
+bool CanRuntimeMotion::acknowledgeAt(unsigned channel, const L::ReadContext& state, uint64_t age, uint64_t now,
+                                    uint64_t earliest, const CanIdentity& current) noexcept {
+    if (state.count > L::READ_FIELDS) return false;
+    for (unsigned i = 0; i < state.count; ++i)
+        if (state.values[i].provenance.acceptedCorrelation) return false;
     ProbeMotion* m = motion(channel);
-    if (!m || !m->current() || standstillGeneration_[channel] == UINT32_MAX) return false;
+    if (!m || !m->current() || standstillGeneration_[channel] == UINT32_MAX ||
+        canRuntimeLaneInFlight(ingress_, channel, current) || !owner_.nodeRepairIdle(uint8_t(channel), m->session().sequence())) return false;
+    const auto a = canRuntimeAxisStatus(ingress_, channel);
+    if (!a.configured || a.inhibitGeneration == UINT32_MAX || a.uncertaintyGeneration == UINT32_MAX ||
+        !M::sameBinding(a.binding, m->target().channel.binding) || a.nodeGeneration != m->target().nodeGeneration) return false;
+    if (a.motionInhibited && earliest <= a.inhibitedUs) {
+        if (a.inhibitedUs == UINT64_MAX) return false;
+        earliest = a.inhibitedUs + 1;
+    }
     auto* session = console_.app_.axis(m->target().channel.binding);
-    if (!session || !session->acknowledgeStandstill(state, age, now)) return false;
+    if (!session || !session->acknowledgeStandstill(state, age, now, earliest)) return false;
     ++standstillGeneration_[channel];
     return true;
 }
@@ -371,6 +459,12 @@ void CanRuntimeMotion::snapshot(uint64_t, CanRuntimeStatus& out) noexcept {
         axis.configured = m && m->current() && (!console_.nodes_ || console_.nodes_->controlled(i));
         axis.fault = (m && (m->session().faultBlocked() || m->enableFaultHold().signal() != L::EnableFaultSignal::NONE)) ||
                      (board_.fault && board_.fault(board_.context, axis.binding));
+        const auto* network = repairServices_ ? repairServices_->node(uint8_t(i)) : nullptr;
+        if (network && network->emcyTime.present && network->emcyTime.generation == target.nodeGeneration &&
+            M::sameBinding(network->route.binding, axis.binding) && network->emcy.errorCode) {
+            axis.fault = true;
+            axis.faultGeneration = network->emcyCount;
+        }
         axis.motionInhibited = m && (m->session().moveFenced() || m->session().velocityNeedsStop() || m->session().homeNeedsStop());
         O::Health health;
         if (!owner_.health(axis.binding, health)) continue;

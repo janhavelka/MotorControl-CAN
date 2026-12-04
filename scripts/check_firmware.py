@@ -59,6 +59,11 @@ def firmware_inventory(root=ROOT):
                 "examples/common/HardwareWatchdog.cpp",
                 "examples/common/RuntimeNodeTable.cpp",
                 "examples/common/ProbeConsoleNodes.cpp",
+                "examples/common/NodeSupervisor.cpp",
+                "examples/common/SupervisedTransfer.cpp",
+                "examples/common/SupervisorRecovery.cpp",
+                "examples/common/CanRuntimeRepair.cpp",
+                "examples/common/ProbeConsoleRepair.cpp",
                 "examples/common/ApplicationIo.cpp",
                 "examples/common/DriveIo.cpp",
                 "examples/common/ProbeConsoleBoardIo.cpp",
@@ -285,6 +290,7 @@ SHARED_IDF_BUILDS = {
 # The special bench image's examples/s2_bench/sdkconfig.defaults, reviewed as for the shared S2 image,
 # with prompt 55's third SDO channel (the absent node 3); the library default stays 2.
 BENCH_SDKCONFIG = dict(COMMON_SDKCONFIG, **dict(S2_FLASH, CONFIG_MOTORCONTROLCAN_SDO_CHANNELS="3",
+                                               CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE="y",
                                                # Prompt 56: the bench image's 16 KB instruction cache.
                                                CONFIG_ESP32S2_INSTRUCTION_CACHE_16KB="y",
                                                CONFIG_ESP32S2_INSTRUCTION_CACHE_SIZE="0x4000"))

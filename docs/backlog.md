@@ -344,3 +344,5 @@ volatile settings/NMT/PDO write opt-ins and persisted unit-scale integration wit
 ## Runtime node and UART qualification
 
 [Report 75](reports/prompt_75.md) tracks the physical rate matrix and two-drive checks. Throughput measurements apply to the tested cable, bridge, host and firmware. Scaling the compiled inventory does not establish a sustained polling rate, enough contiguous RAM for another motion session, or a synchronized multi-drive stop. Earlier UART burst-loss investigations in H04 retain their own capture rates.
+
+**D14, H04 and Q18.** The reference firmware now records which owner ticket repeated which operation and the route's accepted-correlation mark. This makes the accepted reuse premise observable. Q18 still needs an independent wire observer for late replies and duplicates. Prompts 66 and 71 own sustained two-node repair qualification. [Prompt 74](reports/prompt_74.md)

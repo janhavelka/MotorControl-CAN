@@ -343,6 +343,9 @@ class ProbeMotion {
     const AxisSession& session() const noexcept { return session_; }
     /** @return True only for registered session and complete current route/configuration facts. */
     bool current() const noexcept;
+    /** Withdraw ordinary motion prerequisites after a change of evidence interpretation.
+     * The caller owns an idle application boundary. Stop history and native fences survive. */
+    void forgetPrerequisites() noexcept;
 
     /** Name actual move prerequisites. stored must already be registered with retainSettings.
      * @param state Acquired state. @param identity Acquired specimen identity.
@@ -597,6 +600,27 @@ class ProbeMotion {
      * @param nowUs Supplied microseconds. @param deadlineUs Exclusive future cutoff.
      * @return Native/local preparation status; no new work is sent on refusal. */
     MotorControlCAN::Status requestAlarmClear(uint64_t nowUs, uint64_t deadlineUs) noexcept;
+    /** Apply the optional supervisor policy to this axis's explicitly named reviewed alarm report.
+     * @param nowUs Owner time. @param deadlineUs Overall exclusive cutoff. @param maximumAgeUs Positive age ceiling.
+     * @param incidentUs Earliest eligible acquisition time of the current fault incident.
+     * @return The native clear admission status. Any refusal preserves the report and emits no command. */
+    MotorControlCAN::Status requestPolicyAlarmClear(uint64_t nowUs, uint64_t deadlineUs, uint64_t maximumAgeUs,
+                                                  uint64_t incidentUs) noexcept;
+    /** @return True while the application has named a borrowed reviewed incident report. */
+    bool clearReportNamed() const noexcept { return clearState_ != nullptr; }
+    /** @return Operator-named incident acquisition, borrowed until its clear admission or replacement. */
+    const MotorControlCAN::LICHUAN_C::ReadContext* namedAlarmReport() const noexcept { return clearState_; }
+    /** Use one caller-owned reviewed incident report immediately, preserving any independently named report.
+     * @param state Reviewed SDO blocks. @param nowUs Owner time. @param deadlineUs Overall exclusive cutoff.
+     * @param maximumAgeUs Positive age ceiling. @param incidentUs Earliest eligible incident acquisition.
+     * @return Native preparation result. No pointer to state is retained. */
+    MotorControlCAN::Status requestPolicyAlarmClear(const MotorControlCAN::LICHUAN_C::ReadContext& state,
+            uint64_t nowUs, uint64_t deadlineUs, uint64_t maximumAgeUs, uint64_t incidentUs) noexcept;
+    /** Request a new guarded QUICK_STOP using current native evidence, through the ordinary stop path.
+     * @param nowUs Owner time. @param deadlineUs Frozen absolute cutoff. @param previous Zero for a new
+     * opt-in stop, otherwise the native identity of the immediately previous quick stop on this session.
+     * @return Native admission. A new automatic stop never invents best-effort permission. */
+    MotorControlCAN::Status requestPolicyQuickStop(uint64_t nowUs, uint64_t deadlineUs, uint32_t previous) noexcept;
     /** Dispatch device counter zero; any nonzero value is refused before calling the session.
      * @param zero Required native value zero. @param nowUs Supplied microseconds.
      * @param deadlineUs Exclusive future cutoff. @return Native/local preparation status. */
@@ -766,7 +790,6 @@ class ProbeMotion {
                      const MotorControlCAN::LICHUAN_C::MotionLimitOptions* supplied,
                      MotorControlCAN::LICHUAN_C::DriveInputFacts& inputs,
                      MotorControlCAN::LICHUAN_C::MotionLimitOptions& options) const noexcept;
-    void forgetPrerequisites() noexcept;
     void followCoordinates() noexcept;
     void accept(MotionKind kind, uint32_t nativeOperation, uint64_t nowUs) noexcept;
     MotorControlCAN::Status issueAction(MotionKind kind, uint8_t modeRaw, uint64_t nowUs,

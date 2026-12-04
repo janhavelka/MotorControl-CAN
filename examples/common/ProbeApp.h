@@ -10,6 +10,8 @@
 #include <MotorControlCAN/profiles/lichuan_c/Tuning.h>
 
 namespace MotorControlCANExample {
+class NodeSupervisor;
+class SupervisedTransfer;
 class ProbeDevice;
 class RuntimeNodeTable;
 /** Check the four product fields of a typed observation against an explicit table declaration.
@@ -79,8 +81,9 @@ enum class HostWiringUse : uint8_t {
     CONNECTED ///< Application declares a connection, without electrical qualification.
 };
 /** One selected target and one finite typed read. No startup request, command
- * parser, firmware startup, discovery, motion or retry engine. The application
- * owns read stepping; the owner alone receives and retains service terminals.
+ * parser or implicit motion. The application owns read stepping. A separately
+ * attached SupervisedTransfer applies the selected node's explicit retry policy.
+ * The owner receives and retains service terminals.
  * One cooperative caller serializes mutation, including platform callbacks.
  */
 class ProbeApp {
@@ -94,6 +97,11 @@ class ProbeApp {
      * @param device Stationary same-owner helper. Existing different attachment is refused.
      * @return True for the sole attachment; borrowed until app destruction. */
     bool attachDevice(ProbeDevice& device) noexcept;
+    /** Check admission for ordinary addressed work, including each member of a discovery plan.
+     * Passive observation, the supervisor's due probe and checked stops have distinct paths.
+     * @param address CANopen node ID, or zero to check every declaration before broadcast.
+     * @return False for any matching disabled or Offline node. */
+    bool nodeWorkAllowed(uint32_t address) const noexcept;
     /** @param table Sole application node table, borrowed until its destructor clears this attachment. */
     void setNodeTable(const RuntimeNodeTable& table) noexcept;
     /** @param table Table about to end its lifetime. Other attachments remain intact. */
@@ -238,7 +246,7 @@ class ProbeApp {
      * @param stateMask Nonzero StateBlock bits for STATE, zero for every other kind.
      * @return Local status. UNSUPPORTED/READ_EFFECT means Q20 refuses the complete plan,
      * before any reservation, operation or read publication. All refusal paths preserve
-     * the retained read and admit no work. Accepted effects remain unknown; no retry.
+     * the retained read and admit no work. A configured repeat preserves unknown effects.
      * Reviewed experiment callers retain the separate requestIdentity/config/state path.
      */
     MotorControlCAN::Status
@@ -300,7 +308,7 @@ class ProbeApp {
      * @param options Explicit reviewed acquisition budgets/width policy, not read permission.
      * @return Same preparation/retention contract as requestIdentity, except that no host
      * selection is required or published. Discovery consumes the typed read context directly;
-     * selected-target getters still require their matching host selection. No I/O or retry.
+     * selected-target getters still require their matching host selection. Preparation issues no I/O.
      */
     bool requestDiscoveryRead(MotorControlCAN::LICHUAN_C::ReadKind kind,
                               const MotorControlCAN::LICHUAN_C::ReadTarget& target,
@@ -324,8 +332,9 @@ class ProbeApp {
      * @param[in] nowUs Supplied nondecreasing us; callers may acquire it via platform.nowUs.
      * @return False for backward time/owner rejection, with no platform callbacks.
      * At most one new read field is admitted per turn. Full result capacity waits
-     * within the original deadline; no already-admitted work is replayed. A pending
-     * terminal is never consumed here. Output pressure never gates owner service.
+     * within the original deadline. An attached supervisor can transfer a failed
+     * field's terminal to its attempt history and admit an eligible repeat. The
+     * final field terminal remains for advanceRead. Output pressure never gates service.
      */
     bool service(uint64_t nowUs) noexcept;
     /** Service with explicit owner work bounds instead of the default nonzero budgets.
@@ -357,7 +366,15 @@ class ProbeApp {
      * @param session Stationary session from this graph. @return False while it remains open. */
     bool forgetClosedAxis(AxisSession& session) noexcept;
     /** @return Current owner request handle by value; default invalid between fields. */
-    RequestId pendingRequest() const noexcept { return pending_; }
+    RequestId pendingRequest() const noexcept { return retryWaiting_ ? RequestId() : pending_; }
+    /** Attach caller-owned policy and one stationary retry/probe row per configured lane.
+     * @param supervisor Owner-task policy. @param rows Caller-owned array. @param count Array length. */
+    void attachTransferSupervisor(NodeSupervisor& supervisor, SupervisedTransfer* rows, unsigned count) noexcept;
+    /** Set borrowed, stationary per-object retry decisions for later explicitly requested
+     * reads. No access grant, first read or effect reclassification follows from this call.
+     * @param records Caller-owned array, immutable until replaced while idle. @param count Record count.
+     * @return False without mutation for an active read, duplicate object, zero record or excess count. */
+    bool setReadRepeatPermissions(const MotorControlCAN::LICHUAN_C::RepeatPermission* records, size_t count) noexcept;
     /** Evidence class of the latest owner terminal the current read consumed (prompt 55, guide rule
      * C3): the step that ended the read, or the latest one while it is active.
      * @param[out] output Copied class, unchanged when the read consumed no terminal yet.
@@ -471,6 +488,13 @@ class ProbeApp {
     MotorControlCAN::LICHUAN_C::DriverContext driverRead_;
     SequenceId sequence_;
     RequestId pending_;
+    NodeSupervisor* supervisor_ = nullptr;
+    SupervisedTransfer* transfers_ = nullptr;
+    SupervisedTransfer* managedRead_ = nullptr;
+    unsigned transferCount_ = 0;
+    bool retryWaiting_ = false;
+    const MotorControlCAN::LICHUAN_C::RepeatPermission* permissions_ = nullptr;
+    size_t permissionCount_ = 0;
     uint64_t lastUs_ = 0;
     uint32_t operation_ = 0;
     bool selected_ = false;

@@ -59,6 +59,7 @@ enum class CanSource : uint8_t {
     CONSOLE_HUMAN, ///< Generated request ID for a console line without a caller-supplied ID.
     SUPERVISOR, ///< Startup/reboot policy stop requests.
     BOARD_IO, ///< Stop button and machine-axis limit/home inputs.
+    SELF_REPAIR, ///< Reference policy's independently identified worker admissions.
 };
 /** Typed upper-firmware requests and the original console protocol. */
 enum class CanCommandKind : uint8_t {
@@ -71,6 +72,7 @@ enum class CanCommandKind : uint8_t {
     GROUP_STOP, ///< Stop all attached axes through their independent native attempts.
     RELEASE, ///< Explicitly release the drive.
     RECOVER, ///< Explicit controller recovery.
+    CLEAR_ALARM, ///< Reference policy's qualified, limited fault-clear attempt.
     CONSOLE_LINE, ///< Dispatch the immutable original line from its producer slot.
 };
 /** Console ingress lane; typed requests derive it from their kind. */
@@ -90,6 +92,7 @@ enum class CanAdmission : uint8_t {
     STOP_HELD, ///< A stop protects this axis.
     INHIBITED, ///< Native or unresolved motion evidence blocks new motion.
     IDS_EXHAUSTED, ///< No new nonwrapping token exists.
+    UNAVAILABLE, ///< The reference presence policy has closed this destination to new work.
 };
 /** Terminal classification independent of the call status and wire acknowledgement. */
 enum class CanOutcome : uint8_t {
@@ -124,6 +127,8 @@ struct CanCommand {
     uint16_t textSlot = 0; ///< CONSOLE_LINE only. Keep immutable until the worker consumes the line or a queued terminal retires it.
     CanPriority priority = CanPriority::ORDINARY; ///< Original console line classification; other kinds imply priority.
     bool inspectOnly = false; ///< Local console control/inspection can run while a stop is held.
+    bool localPolicyAccess = false; ///< Console-only access to host state while a presence gate is closed.
+    bool passiveQuery = false; ///< Reads cached evidence and cannot conflict with a standstill acquisition.
     bool motion = false; ///< CONSOLE_LINE classified as motion by its own parser (including enable).
 };
 /** Immutable result retained until its exact identity is taken. A local refusal never proves standstill. */
@@ -137,6 +142,10 @@ struct CanTerminal {
     uint64_t guardUs = 0; ///< Positive age cap named by the board or motion refusal, in microseconds.
     uint64_t completedUs = 0; ///< Worker publication time, microseconds.
     uint32_t nativeOperation = 0; ///< Native operation identity, if one was created.
+    uint32_t nodeGeneration = 0; ///< Native lifecycle identity frozen at ingress.
+    uint64_t deadlineUs = 0; ///< Original cutoff, also bounding any independently identified repeat.
+    bool axisStop = false; ///< An addressed urgent stop, including console stops.
+    bool fast = false; ///< Quick stop when axisStop is set.
     MotorControlCAN::ActionOutcome nativeOutcome = MotorControlCAN::ActionOutcome::NONE; ///< Retained native cause.
     MotorControlCAN::ActionExecution execution = MotorControlCAN::ActionExecution::NOT_TRANSMITTED; ///< Command evidence.
     MotorControlCAN::ActionCompletion completion = MotorControlCAN::ActionCompletion::NOT_OBSERVED; ///< Native observation.
@@ -160,8 +169,16 @@ struct CanQueueStats {
     uint32_t highWater = 0; ///< Greatest observed occupancy.
     uint32_t overflow = 0; ///< Refused or overwritten items as appropriate to the queue.
 };
+/** Application presence gate. An unattached runtime keeps its original native observations. */
+enum class CanPresenceGate : uint8_t {
+    UNMANAGED, ///< No supervisor attached to the binding.
+    OBSERVING, ///< Admits ordinary work under existing command guards.
+    OFFLINE, ///< Refuses new ordinary work while permitting urgent stops.
+    DISABLED ///< Occupied, bus-silent node.
+};
 /** One lane's native presence observations and motion fences, sampled by the sole worker. */
 struct CanAxisStatus {
+    CanPresenceGate presenceGate = CanPresenceGate::UNMANAGED; ///< Repeat-aware application admission decision.
     MotorControlCAN::Binding binding; ///< Current logical axis and epochs.
     uint32_t nodeGeneration = 0; ///< Current native boot/lifecycle epoch when available.
     bool configured = false; ///< Binding supplied by the backend.
@@ -178,7 +195,8 @@ struct CanAxisStatus {
     uint32_t faultGeneration = 0; ///< Saturating fault occurrence count or observed rising edges.
     uint32_t noResponseGeneration = 0; ///< Native no-response occurrences, independent of resettable diagnostic totals.
     uint32_t uncertaintyGeneration = 0; ///< Saturating count of uncertain terminals affecting this lane.
-    uint32_t inhibitGeneration = 0; ///< Saturating count of transitions to inhibited.
+    uint32_t inhibitGeneration = 0; ///< Saturating generation of unresolved effects, including subsequent stops.
+    uint64_t inhibitedUs = 0; ///< Time of the newest unresolved effect, including subsequent uncertainty while inhibited.
     uint32_t standstillGeneration = 0; ///< Advances only on explicit successful acknowledgement for this binding.
 };
 /** Atomically published worker observation. */
@@ -306,6 +324,9 @@ struct IngressState {
  * @param state Fresh stationary ingress. @param hooks Callbacks borrowed for its lifetime.
  * @return False without mutation for a live runtime, existing configuration or unpaired hooks. */
 bool canRuntimeConfigure(CanRuntimeDetail::IngressState& state, const CanRuntimeHooks& hooks) noexcept;
+/** Publish the worker's application presence decision before the next dispatch.
+ * @param state Stationary ingress. @param channel Runtime lane. @param gate New decision. */
+void canRuntimeSetPresence(CanRuntimeDetail::IngressState& state, unsigned channel, CanPresenceGate gate) noexcept;
 /** Reserve delivery and one terminal in a single transaction.
  * @param state Stationary ingress. @param command Original source, binding, payload and cutoff.
  * @param nowUs Supplied submission time in microseconds. @param id Exact identity; unchanged on rejection.
@@ -321,12 +342,24 @@ CanAdmission canRuntimeSubmit(CanRuntimeDetail::IngressState& state, const CanCo
  */
 bool canRuntimeNodeIdle(CanRuntimeDetail::IngressState& state, unsigned channel,
                         const CanIdentity& editing = CanIdentity()) noexcept;
+/** Inspect unsettled commands before a worker-side repair decision. Completed results stay retained.
+ * @param state Stationary ingress. @param channel Runtime lane. @param except Exact command making this check.
+ * @return True when a pending axis, group or controller request can still affect the lane. */
+bool canRuntimeLaneInFlight(CanRuntimeDetail::IngressState& state, unsigned channel,
+                            const CanIdentity& except = CanIdentity()) noexcept;
+/** @param state Stationary ingress. @param channel Runtime lane.
+ * @return Coherent snapshot of one lane, or an empty row outside capacity. */
+CanAxisStatus canRuntimeAxisStatus(CanRuntimeDetail::IngressState& state, unsigned channel) noexcept;
+/** @param state Stationary ingress. @return True while any axis or group stop awaits retirement. */
+bool canRuntimeStopPending(CanRuntimeDetail::IngressState& state) noexcept;
 /** Atomically check idleness and reserve a short node-table edit against new admissions.
  * The owner checks all other application and native state outside the ingress lock.
  * @param state Stationary ingress. @param channel Zero-based node table slot.
- * @param editing Optional exact dispatching console edit. @return True when reserved. */
+ * @param editing Optional exact dispatching console edit.
+ * @param policyOnly Allow idle policy changes with an existing inhibit. The caller preserves that inhibit and binding.
+ * @return True when reserved. */
 bool canRuntimeBeginNodeEdit(CanRuntimeDetail::IngressState& state, unsigned channel,
-                             const CanIdentity& editing = CanIdentity()) noexcept;
+                             const CanIdentity& editing = CanIdentity(), bool policyOnly = false) noexcept;
 /** Release a successful begin after the edit or a later refusal. @param state Same ingress.
  * @param channel Exact slot passed to the successful begin. */
 void canRuntimeEndNodeEdit(CanRuntimeDetail::IngressState& state, unsigned channel) noexcept;

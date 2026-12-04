@@ -11,6 +11,9 @@ static const char* scenario = "runtime motion";
 #include "CanRuntimeMotion.h"
 #include "HeadlessJob.h"
 #include "SelectedAxis.h"
+#include "NodeSupervisor.h"
+#include "SupervisorRecovery.h"
+#include "SupervisedTransfer.h"
 #include "support/MoveRig.h"
 
 namespace {
@@ -80,6 +83,43 @@ struct Fixture : Rig {
         return cmd;
     }
 };
+void supervisedConsoleAndAdmission() {
+    Fixture r;
+    E::NodeSupervisorSlot rows[E::CAN_RUNTIME_AXES];
+    E::SupervisorEvent events[8];
+    E::SupervisorRepairSlot repairs[E::CAN_RUNTIME_AXES];
+    E::SupervisedTransfer transfers[E::CAN_RUNTIME_AXES];
+    E::NodeSupervisor nodes(r.owner,r.services,rows,E::CAN_RUNTIME_AXES,events,8);
+    E::SupervisorRecovery recovery(r.owner,r.ingress,repairs,E::CAN_RUNTIME_AXES);
+    r.executor.attachRepair(nodes,recovery,transfers,r.services);
+    r.tick();
+    const auto command = [&](const char* line, const char* expected) {
+        r.output.text.clear();
+        r.line(line);
+        for (unsigned i = 0; i < 500; ++i) r.tick();
+        if (r.output.text.find(expected) == std::string::npos)
+            std::fprintf(stderr,"command %s expected %s, got %s\n",line,expected,r.output.text.c_str());
+        CHECK(r.output.text.find(expected) != std::string::npos);
+    };
+    command("@1 repair status 0","\"configured\":true");
+    command("@2 repair set 0 motion-retries 1","invalid_policy_field_or_value");
+    command("@3 repair set 0 enabled 0","\"staged\":true");
+    command("@4 repair get 0 enabled","\"value\":1");
+    command("@5 repair get 0 enabled staged","\"value\":0");
+    command("@6 repair apply 0","\"applied\":true");
+    command("@7 repair status 0","\"presence\":\"disabled\"");
+    E::CanIdentity id;
+    CHECK(E::canRuntimeSubmit(r.ingress,r.move(),r.now,id) == E::CanAdmission::UNAVAILABLE);
+    auto stop = r.move();
+    stop.kind = E::CanCommandKind::STOP;
+    CHECK(E::canRuntimeSubmit(r.ingress,stop,r.now,id) == E::CanAdmission::UNAVAILABLE);
+    command("@8 repair set 0 enabled 1","\"staged\":true");
+    command("@9 repair apply 0","\"applied\":true");
+    command("@10 repair schedule enabled","\"value\":0");
+    command("@11 repair schedule attempts-per-window 0","invalid_or_busy_schedule");
+    command("@12 repair queue results","\"high_water\":");
+    command("@13 repair transfer 0 0","attempt_out_of_range");
+}
 void retainedBoardRefusal() {
     Fixture r;
     r.arm();
@@ -800,6 +840,7 @@ void estimatedConsoleMoveKeepsReceiptDeadline() {
 }
 }
 int main() {
+    supervisedConsoleAndAdmission();
     estimatedMoveRejectsQueuedIntentChange();
     estimatedConsoleMoveKeepsReceiptDeadline();
     retainedNativeAgeRefusal();

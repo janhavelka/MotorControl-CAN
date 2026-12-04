@@ -6,6 +6,8 @@
  */
 #pragma once
 #include "CanBusTypes.h"
+#include <MotorControlCAN/ActionOperation.h>
+namespace MotorControlCANExample { class AxisSession; }
 
 namespace MotorControlCANOwner {
 /** Application-owned request/result scheduler using the sole existing adapter store.
@@ -113,6 +115,22 @@ class CanBusOwner {
      * Rejection changes neither queue nor reservation.
      */
     BusAdmission admit(const BusRequest& request, uint64_t nowUs, RequestId& output) noexcept;
+    /** Admit the exact failed field again under explicit application policy. The application
+     * supplies its actual native operation classification. Unqualified uploads additionally
+     * need the exact per-object decision. W requires an absolute-setting workflow with readback
+     * and proven absence of possible transmission. An upload whose ordinary route
+     * reopened after quarantine receives a fresh read-only reservation. The original terminal
+     * remains readable. No deadline, payload, read effect or urgent priority changes.
+     * @param previous Exact retained attempt. @param kind Whole native classification.
+     * @param permission Optional exact decision for an otherwise unqualified upload.
+     * @param nowUs Current owner time.
+     * @param[out] sequence Reservation of the accepted request, possibly newly acquired.
+     * @param[out] output New retained-request identity. Both outputs are unchanged on refusal.
+     * @return Local admission, ROUTE_BLOCKED while resynchronization is required. */
+    BusAdmission admitRepeat(RequestId previous, MotorControlCAN::RetryClass kind,
+                             const ReadRepeatPermission* permission,
+                             uint64_t nowUs, SequenceId& sequence,
+                             RequestId& output) noexcept;
     /** Start a new urgent operation on a live reservation, such as a stop during a move.
      * Retires this reservation's unsubmitted work as terminal with no TX. An in-flight
      * request is left to settle, because cancelling it could quarantine the route; the
@@ -398,6 +416,10 @@ class CanBusOwner {
     uint32_t controllerEpoch() const noexcept { return controllerEpoch_; }
     /** @return True while a begun recovery has no terminal yet. */
     bool recoveryActive() const noexcept { return recoveryOccupied_ && !recoveryTerminal_; }
+    /** @return Actual bus-off, lost RX and expired TX causes pending the next controller restart.
+     * The current restart owns its captured causes until it settles. A failed restart restores
+     * them. Ordinary SDO timeouts and a generic unavailable controller do not set these bits. */
+    RecoveryCauses pendingRecoveryCauses() const noexcept { return causes_; }
     /** @return Latest accepted supplied monotonic microseconds, initially zero.
      * Cached only, never a clock read. Includes explicit application calls between
      * service turns; use this authority when a platform clock itself fails.
@@ -634,6 +656,10 @@ class CanBusOwner {
      * unresolved transfer, recovery, SYNC obligation, or outgoing frame. An application may
      * name its own idle axis reservation, which it closes before replacing the route. */
     bool nodeEditIdle(uint8_t slot, SequenceId session, uint8_t newAddress = 0) const noexcept;
+    /** @param slot Current route slot. @param session The checking axis's own stationary reservation.
+     * @return True when no pending owner service, external handoff or unresolved route can affect
+     * this axis. Passive SYNC permission and settled result storage are safe to retain. */
+    bool nodeRepairIdle(uint8_t slot, SequenceId session) const noexcept;
     /** @param slot Successfully rebound slot whose old timing, health and reuse policy must retire. */
     void forgetNodePolicy(uint8_t slot) noexcept;
     /** @return Explicit application owner identity, not a wire token. */
@@ -645,15 +671,18 @@ class CanBusOwner {
     }
 
   private:
+    friend class MotorControlCANExample::AxisSession;
+    bool nodeIdle(uint8_t slot, SequenceId session, uint8_t newAddress, bool editing) const noexcept;
+    void noteReviewedSetting(RequestId id) noexcept { slots_[id.slot].completion.reviewedSetting = true; }
     struct Reservation {
-        bool occupied = false, invalidated = false;
+        bool occupied = false, invalidated = false, retiredByDrain = false;
         uint32_t generation = 0, lastStep = 0;
         Sequence value;
     } sequences_[SEQUENCES];
     struct Slot {
         bool occupied = false, terminal = false, submitted = false, guarded = false;
         bool localCancellation = false, outsideSequence = false, bestEffortStop = false;
-        bool automaticMarker = false;
+        bool automaticMarker = false, repeatConsumed = false, retryDrainRequested = false;
         MotorControlCAN::CANOPEN::SdoDrainPremises premises;
         uint32_t generation = 0;
         uint64_t queueDeadlineUs = 0;
@@ -753,7 +782,7 @@ class CanBusOwner {
     int channel(const MotorControlCAN::CANOPEN::SdoChannel& route) const noexcept;
     bool occupied(SequenceId id) const noexcept;
     bool live(SequenceId id) const noexcept;
-    BusAdmission admit(const BusRequest&, uint64_t, RequestId&, bool urgent) noexcept;
+    BusAdmission admit(const BusRequest&, uint64_t, RequestId&, bool urgent, bool sameStep = false) noexcept;
     int select(uint64_t nowUs) const noexcept;
     bool eligible(unsigned slot, uint64_t nowUs) const noexcept;
     void collect() noexcept;

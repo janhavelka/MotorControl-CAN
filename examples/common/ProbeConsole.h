@@ -276,6 +276,7 @@ class ProbeConsole {
             !commissioning.usesOwner(owner_))
             return false;
         commissioning_ = &commissioning;
+        attachRepairCommissioning();
         return true;
     }
     /** Register one actual axis attachment without selecting it or creating qualification.
@@ -512,7 +513,9 @@ class ProbeConsole {
     RuntimeNodeTable* nodes_ = nullptr;
     CanIdentity executingLine_;
     void dispatchNodes(const ConsoleLine&, uint64_t) noexcept;
-    bool beginNodeEdit(unsigned slot) noexcept;
+    void dispatchRepair(const ConsoleLine&, uint64_t) noexcept;
+    void attachRepairCommissioning() noexcept;
+    bool beginNodeEdit(unsigned slot, bool policyOnly = false) noexcept;
     void finishNodeEdit(unsigned slot) noexcept;
     bool dispatchError_ = false;
     uint64_t queuedUs_ = 0; // Time already spent waiting by the current runtime command.

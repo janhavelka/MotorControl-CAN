@@ -347,6 +347,31 @@ bool AxisSession::settle(C::SdoCompletion& output) noexcept {
     return guard_.state != WordSevenGuardState::READING && !enableActive() && !moveActive() && !velocityActive() && !homeActive() &&
            !clearActive() && takeTerminal(output);
 }
+BusAdmission AxisSession::admitPreparedSetting(const C::SdoTransfer& t, uint64_t now) noexcept {
+    const uint16_t value = uint16_t(t.data[0] | (uint16_t(t.data[1]) << 8));
+    const bool heartbeat = t.index == 0x1017 && !t.subindex && t.size == 2 && value == 1000;
+    const bool type = t.index == 0x1800 && t.subindex == 2 && t.size == 1 && (t.data[0] == 1 || t.data[0] == 255);
+    const bool timer = t.index == 0x1800 && t.subindex == 5 && t.size == 2 && (value == 0 || value == 100);
+    if (t.direction != C::SdoDirection::DOWNLOAD || (!heartbeat && !type && !timer)) return BusAdmission::INVALID;
+    const auto admission = admitPrepared(t,now);
+    if (admission == BusAdmission::ACCEPTED) owner_.noteReviewedSetting(pending_);
+    return admission;
+}
+BusAdmission AxisSession::repeatPreparedSetting(RequestId previous, uint64_t now, SequenceId& sequence,
+                                                RequestId& next) noexcept {
+    if (!usable() || now < latestUs() || previous.owner != pending_.owner || previous.slot != pending_.slot ||
+        previous.generation != pending_.generation || !pending_.owner || stopActive() || urgent_.owner ||
+        enableActive() || moveActive() || velocityActive() || homeActive() || clearActive() ||
+        pendingWork_.direction != C::SdoDirection::DOWNLOAD || pendingWork_.index == 0x6040)
+        return BusAdmission::INVALID;
+    const BusAdmission admission = owner_.admitRepeat(previous,M::RetryClass::IDEMPOTENT_SETTING,nullptr,now,sequence,next);
+    if (admission == BusAdmission::ACCEPTED) {
+        if (suspended_.owner && suspended_.generation == previous.generation) suspended_ = next;
+        pending_ = next;
+        lastUs_ = lastWriteUs_ = now;
+    }
+    return admission;
+}
 bool AxisSession::takeTerminal(C::SdoCompletion& output) noexcept {
     const Completion* terminal = owner_.result(pending_);
     if (!terminal)
@@ -688,7 +713,7 @@ uint8_t AxisSession::decisionRecords(const C::PdoRecord* (&records)[4]) const no
 }
 
 bool AxisSession::pdoCycle(L::ReadContext& output, uint8_t fields, uint32_t operation,
-                           const L::ReadContext* previous, uint64_t now, uint64_t age) const noexcept {
+                           const L::ReadContext* previous, uint64_t now, uint64_t age, uint64_t earliestUs) const noexcept {
     const C::PdoRecord* records[4];
     const uint8_t count = decisionRecords(records);
     M::TimingPolicy settings;
@@ -696,7 +721,8 @@ bool AxisSession::pdoCycle(L::ReadContext& output, uint8_t fields, uint32_t oper
         return false;
     if (settings.pdoAgeUs && (!age || settings.pdoAgeUs < age))
         age = settings.pdoAgeUs;
-    const uint64_t after = lastWriteUs_ > reservation_.acquiredUs ? lastWriteUs_ : reservation_.acquiredUs;
+    uint64_t after = lastWriteUs_ > reservation_.acquiredUs ? lastWriteUs_ : reservation_.acquiredUs;
+    if (earliestUs > after) after = earliestUs - 1; // Assembly requires strictly after this boundary.
     return L::assembleDecisionState(output, target_, operation, fields, records, count, after, previous, now, age).isOk();
 }
 
@@ -726,8 +752,8 @@ M::Status AxisSession::decisionReusable(const L::ReadContext& report, uint64_t n
 }
 
 const L::ReadContext& AxisSession::decisionState(const L::ReadContext& fallback, uint8_t fields,
-                                                 uint64_t now, uint64_t age) noexcept {
-    if (!busy() && now >= latestUs() && pdoCycle(pdoRead_, fields, nextOperation(), nullptr, now, age))
+                                                 uint64_t now, uint64_t age, uint64_t earliestUs) noexcept {
+    if (!busy() && now >= latestUs() && pdoCycle(pdoRead_, fields, nextOperation(), nullptr, now, age, earliestUs))
         return pdoRead_;
     // A previous decision is history if assembly failed. Never fall back to yesterday's qualification.
     static const L::ReadContext empty;
@@ -1938,16 +1964,20 @@ bool AxisSession::stateRefuses(const L::ReadContext& state, const StopPolicy& po
             ((status.modeRaw != 1 && status.modeRaw != 6) || (status.statusword & 7u) != 7));
 }
 bool AxisSession::acknowledgeStandstill(const L::ReadContext& fallback, uint64_t maximumAgeUs,
-                                        uint64_t now) noexcept {
+                                        uint64_t now, uint64_t earliestUs) noexcept {
     if (!open_ || busy() || now < latestUs())
         return false;
-    const L::ReadContext& state = decisionState(fallback, L::DECISION_MONITOR | L::DECISION_VELOCITY, now, maximumAgeUs);
+    // Restrict the optional PDO candidate itself to the application incident. A pre-incident
+    // PDO must never replace a fresh caller SDO solely because both fit the ordinary age cap.
+    if (earliestUs > now) return false;
+    const L::ReadContext& state = decisionState(fallback, L::DECISION_MONITOR | L::DECISION_VELOCITY, now, maximumAgeUs, earliestUs);
     if (!decisionReusable(state, now, 0) || state.state != M::ReadState::SUCCEEDED || state.invalidated || state.uncertain)
         return false;
     L::StateObservation monitors, feedback;
     if (!L::getDecisionBlock(state, L::StateBlock::MONITORS, target_, now, maximumAgeUs, monitors, L::DECISION_MONITOR) ||
         !L::getDecisionBlock(state, L::StateBlock::FEEDBACK, target_, now, maximumAgeUs, feedback, L::DECISION_VELOCITY) ||
         monitors.window.earliestUs < lastWriteUs_ || feedback.window.earliestUs < lastWriteUs_ ||
+        monitors.window.earliestUs < earliestUs || feedback.window.earliestUs < earliestUs ||
         (monitors.monitor & L::MONITOR_RUNNING) || feedback.actualVelocity != 0)
         return false;
     moveFenced_ = velocityNeedsStop_ = homeNeedsStop_ = false;

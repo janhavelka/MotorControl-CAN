@@ -1,0 +1,462 @@
+// SPDX-License-Identifier: MIT
+// Supplied monotonic time and scripted CAN frames; the normal owner receives and classifies each frame.
+#include "NodeSupervisor.h"
+#include "ProbeDevice.h"
+#include "SupervisedTransfer.h"
+#include "ProbeConsole.h"
+#include "RuntimeNodeTable.h"
+#include <cstdio>
+#include <cstdlib>
+
+static unsigned checks = 0;
+#define CHECK(test) do { ++checks; if (!(test)) { std::fprintf(stderr, "%s:%d %s\n", __FILE__, __LINE__, #test); std::abort(); } } while (false)
+#include "support/OwnerRig.h"
+
+namespace E = MotorControlCANExample;
+namespace M = MotorControlCAN;
+namespace O = MotorControlCANOwner;
+namespace C = MotorControlCAN::CANOPEN;
+using E::Presence;
+using E::SupervisorCause;
+using E::SupervisorEventKind;
+namespace {
+constexpr unsigned NODES = C::SdoClient::CHANNELS < 2 ? 1 : 2;
+struct Rig {
+    C::SdoClient services;
+    OwnerRig::WireBase wire;
+    O::CanBusOwner owner;
+    E::NodeSupervisorSlot rows[NODES];
+    E::SupervisorEvent trace[7];
+    E::NodeSupervisor policy;
+    E::CanRuntimeStats stats;
+    E::CanRuntimeStatus state;
+    uint64_t now = 0;
+
+    Rig() : owner(services, wire.plumbing(), 11), policy(owner, services, rows, NODES, trace, 7) {
+        for (unsigned i = 0; i < NODES; ++i) {
+            const auto route = OwnerRig::route(i + 1);
+            CHECK(services.configure(uint8_t(i), route, true, true));
+            C::NetworkRoute network;
+            network.binding = route.binding;
+            network.generation = 1;
+            network.heartbeatId = 0x701 + i;
+            network.emcyId = 0x81 + i;
+            CHECK(services.configureNetwork(uint8_t(i), network, C::NetworkObserver(), 0));
+        }
+        state.controllerReady = true;
+        turn(0);
+    }
+    void turn(uint64_t at) {
+        now = at;
+        CHECK(owner.service(at, OwnerRig::budget()));
+        policy.service(state, stats, at);
+    }
+    void settings(const E::NodePolicy& p, unsigned slot = 0) {
+        CHECK(policy.stage(slot, p) && policy.apply(slot, now, true));
+    }
+    void heartbeat(uint8_t value, uint64_t at, unsigned slot = 0) {
+        auto frame = OwnerRig::frame(0x701 + slot, 1);
+        frame.data[0] = value;
+        wire.push(frame, at);
+        turn(at);
+    }
+    void emergency(uint16_t code, uint64_t at) {
+        auto frame = OwnerRig::frame(0x81, 8);
+        frame.data[0] = uint8_t(code);
+        frame.data[1] = uint8_t(code >> 8);
+        wire.push(frame, at);
+        turn(at);
+    }
+    O::RequestId start(O::SequenceId& sequence, uint64_t at) {
+        const auto channel = OwnerRig::route();
+        CHECK(owner.beginSequence(channel.binding, 1, at, sequence));
+        CHECK(owner.beginOperation(sequence, 10, at + 200, at));
+        O::BusRequest request;
+        request.sequence = sequence;
+        auto& t = request.transfer;
+        t.channel = channel;
+        t.operation = 10;
+        t.request = t.step = 1;
+        t.index = 0x2345;
+        t.readEffect = C::SdoReadEffect::REVIEWED_NON_CHANGING;
+        t.size = 4;
+        t.responseTimeoutUs = 10;
+        t.deadlineUs = at + 200;
+        O::RequestId id;
+        CHECK(owner.admit(request, at, id) == O::BusAdmission::ACCEPTED);
+        return id;
+    }
+    void retire(O::RequestId id, O::SequenceId sequence, O::EvidenceClass evidence) {
+        const auto* completion = owner.result(id);
+        CHECK(completion && completion->evidence == evidence);
+        CHECK(owner.release(id));
+        CHECK(owner.releaseSequence(sequence));
+    }
+    const E::NodeStatus& row() { return *policy.status(0); }
+    void logical(O::EvidenceClass result, uint64_t at) {
+        CHECK(policy.beginManaged(0, at));
+        CHECK(policy.endManaged(0, result, result == O::EvidenceClass::NO_ANSWER ?
+              M::Status(M::Err::PROTOCOL_ERROR, int(C::SdoOutcome::TIMEOUT), "response timeout") : M::Ok(), at));
+        turn(at);
+    }
+    unsigned events(SupervisorEventKind kind) const {
+        unsigned found = 0;
+        E::SupervisorEvent ev;
+        uint64_t last = 0;
+        for (unsigned i = 0; i < policy.eventCount(); ++i) {
+            CHECK(policy.event(i, ev) && ev.sequence > last);
+            last = ev.sequence;
+            if (ev.kind == kind) ++found;
+        }
+        CHECK(!policy.event(policy.eventCount(), ev));
+        return found;
+    }
+};
+void thresholdsAndProbes() {
+    Rig r;
+    E::NodePolicy p = *r.policy.policy(0);
+    CHECK(E::validateNodePolicy(p) && p.degradedAfter == 2 && p.offlineAfter == 5);
+    p.probeIntervalUs = 20;
+    r.settings(p);
+    for (unsigned i = 1; i <= 5; ++i) {
+        r.logical(O::EvidenceClass::NO_ANSWER, i);
+        CHECK(r.row().misses == i && r.row().timeouts == i && r.row().consecutiveMisses == i);
+        CHECK(r.row().presence == (i == 1 ? Presence::UNKNOWN : i == 5 ? Presence::OFFLINE : Presence::DEGRADED));
+    }
+    CHECK(r.policy.unavailable(0) && r.policy.probeDue(0, 5));
+    r.policy.probeAttempted(0, 5);
+    CHECK(!r.policy.probeDue(0, 24) && r.policy.probeDue(0, 25));
+    r.policy.probeAttempted(0, 1000);
+    CHECK(!r.policy.probeDue(0, 1019) && r.policy.probeDue(0, 1020));
+    CHECK(r.events(SupervisorEventKind::DEGRADED) == 1 && r.events(SupervisorEventKind::OFFLINE) == 1);
+    r.heartbeat(5, 1021);
+    CHECK(r.row().presence == Presence::ONLINE && !r.row().consecutiveMisses && !r.policy.unavailable(0));
+    CHECK(r.events(SupervisorEventKind::RETURNED) == 1 && !r.policy.probeDue(0, 2000));
+    if (NODES == 2) CHECK(r.policy.status(1)->presence == Presence::UNKNOWN && !r.policy.status(1)->misses);
+    CHECK(r.policy.status(NODES) == nullptr && !r.policy.unavailable(NODES));
+}
+void serviceEvidenceAndLocalEnds() {
+    Rig r;
+    O::SequenceId seq;
+    auto id = r.start(seq, 0);
+    r.turn(0);
+    CHECK(r.row().attemptKnown && r.row().lastAttemptUs == 0);
+    auto reply = OwnerRig::uploadReply4(0x581, 0x2345, 0, 22);
+    r.wire.push(reply, 1);
+    r.turn(1);
+    r.retire(id, seq, O::EvidenceClass::ANSWERED);
+    CHECK(r.row().success == 1 && r.row().lastSuccessUs == 1 && r.row().presence == Presence::ONLINE);
+    id = r.start(seq, 2);
+    r.turn(2);
+    reply.data[0] = 0x80;
+    r.wire.push(reply, 3);
+    r.turn(3);
+    r.retire(id, seq, O::EvidenceClass::ANSWERED_WITH_ERROR);
+    CHECK(r.row().presence == Presence::DEGRADED && r.row().errors == 1 && !r.row().misses);
+    CHECK(r.row().lastError.detail == int(C::SdoOutcome::SERVER_ABORT) && r.row().lastErrorUs == 3);
+    id = r.start(seq, 4);
+    CHECK(r.owner.cancel(id, 4) == O::Cancel::CANCELLED);
+    r.turn(4);
+    r.retire(id, seq, O::EvidenceClass::LOCAL_END);
+    CHECK(r.row().misses == 0 && r.row().errors == 1 && r.row().lastAttemptUs == 4);
+    id = r.start(seq, 5);
+    r.turn(16);
+    r.retire(id, seq, O::EvidenceClass::LOCAL_END);
+    CHECK(!r.row().timeouts && r.row().lastAttemptUs == 5);
+    CHECK(r.owner.clearStats());
+    r.turn(17);
+    CHECK(r.row().errors == 1 && r.row().success == 1 && r.row().lastAttemptUs == 5);
+    // A group masks an admitted, physically confirmed read timeout, including after clearStats.
+    id = r.start(seq, 18);
+    CHECK(r.policy.beginManaged(0, 18));
+    r.turn(18);
+    r.turn(19);
+    r.turn(30);
+    CHECK(r.owner.result(id) && r.owner.result(id)->evidence == O::EvidenceClass::NO_ANSWER);
+    CHECK(!r.row().misses && !r.row().timeouts);
+    r.policy.repeated(0, 31);
+    CHECK(r.policy.endManaged(0, O::EvidenceClass::NO_ANSWER,
+          M::Status(M::Err::PROTOCOL_ERROR, int(C::SdoOutcome::TIMEOUT), "read timeout"), 32));
+    r.turn(32);
+    CHECK(r.row().misses == 1 && r.row().timeouts == 1 && r.row().repeats == 1);
+    CHECK(!r.policy.endManaged(0, O::EvidenceClass::NO_ANSWER, M::Ok(), 32));
+    CHECK(r.owner.clearStats());
+    r.turn(33);
+    CHECK(r.row().misses == 1);
+}
+void customPolicyAndStaging() {
+    Rig r;
+    E::NodePolicy p = *r.policy.policy(0);
+    p.degradedAfter = 0;
+    CHECK(!r.policy.stage(0, p));
+    p.degradedAfter = p.offlineAfter;
+    CHECK(!E::validateNodePolicy(p));
+    p.degradedAfter = 1;
+    p.offlineAfter = 2;
+    p.motionRetries = 1;
+    CHECK(!E::validateNodePolicy(p));
+    p.motionRetries = 0;
+    p.otherRetries = 1;
+    CHECK(!E::validateNodePolicy(p));
+    p.otherRetries = 0;
+    p.readRetries = 4;
+    CHECK(!E::validateNodePolicy(p));
+    p.readRetries = 2;
+    p.responseTimeoutUs = 321;
+    p.reusePolicy = O::SdoReusePolicy::NONE;
+    const auto generation = r.row().evidenceGeneration;
+    O::SequenceId seq;
+    const auto id = r.start(seq, 0);
+    CHECK(r.policy.stage(0, p) && r.policy.stagedPolicy(0)->readRetries == 2);
+    CHECK(!r.policy.apply(0, 0, true));
+    CHECK(r.policy.policy(0)->responseTimeoutUs == M::DEFAULT_RESPONSE_TIMEOUT_US);
+    CHECK(r.owner.cancel(id, 0) == O::Cancel::CANCELLED);
+    r.turn(0);
+    r.retire(id, seq, O::EvidenceClass::LOCAL_END);
+    CHECK(!r.policy.apply(0, 0, false) && r.policy.apply(0, 0, true));
+    O::SdoReuse reuse;
+    M::TimingPolicy timing;
+    CHECK(r.owner.sdoReuse(OwnerRig::route().binding, reuse) && reuse.policy == p.reusePolicy);
+    CHECK(r.owner.timing(OwnerRig::route().binding, timing) && timing.responseTimeoutUs == 321);
+    CHECK(r.row().evidenceGeneration > generation && !r.policy.stagedPolicy(0));
+    r.logical(O::EvidenceClass::NO_ANSWER, 1);
+    CHECK(r.row().presence == Presence::DEGRADED);
+    r.logical(O::EvidenceClass::NO_ANSWER, 2);
+    CHECK(r.row().presence == Presence::OFFLINE);
+    r.logical(O::EvidenceClass::ANSWERED, 3);
+    CHECK(r.row().presence == Presence::ONLINE && r.row().success == 1);
+    p.enabled = false;
+    r.settings(p);
+    r.turn(4);
+    CHECK(r.row().presence == Presence::DISABLED && !r.policy.beginManaged(0, 4) && !r.policy.probeDue(0, 200));
+}
+void busAndApplicationHealth() {
+    Rig r;
+    E::NodePolicy p = *r.policy.policy(0);
+    p.bootGraceUs = 100;
+    p.staleAgeUs = 2;
+    p.eventIntervalUs = 15;
+    r.settings(p);
+    if (NODES == 2) {
+        E::NodePolicy optional = *r.policy.policy(1);
+        optional.role = E::SupervisorRole::OPTIONAL;
+        r.settings(optional, 1);
+    }
+    CHECK(r.policy.aggregate(1) == Presence::ONLINE && r.policy.aggregate(100) == Presence::UNKNOWN);
+    r.emergency(0x2310, 2);
+    CHECK(r.row().presence == Presence::DEGRADED && r.row().fault && !r.row().misses && !r.row().success);
+    CHECK(r.policy.aggregate(2) == Presence::DEGRADED);
+    r.emergency(0, 3);
+    r.emergency(0x2310, 4);
+    CHECK(r.row().fault && r.row().suppressedByKind[unsigned(SupervisorEventKind::EMCY)] == 2);
+    r.emergency(0, 5);
+    CHECK(!r.row().fault && r.row().presence == Presence::ONLINE);
+    r.turn(7);
+    CHECK(!r.row().stale);
+    r.turn(8);
+    CHECK(r.row().stale && r.row().staleCount == 1 && r.row().presence == Presence::ONLINE && r.row().misses == 0);
+    r.turn(9);
+    CHECK(r.row().staleCount == 1 && r.policy.aggregate(9) == Presence::DEGRADED);
+    r.heartbeat(5, 10);
+    CHECK(!r.row().stale);
+    E::ConsoleBusEvidence sample;
+    sample.previousKnown = sample.statusKnown = true;
+    sample.readUs = 1000010;
+    sample.previousReadUs = 10;
+    sample.state = E::ConsoleBusState::PASSIVE;
+    sample.busErrorsDelta = 3;
+    r.policy.setBusPolicy(2, 20);
+    r.policy.observeBus(sample);
+    r.turn(sample.readUs);
+    CHECK(r.policy.bus().presence == Presence::DEGRADED && r.policy.bus().cause == SupervisorCause::BUS_ERRORS);
+    CHECK(r.row().presence == Presence::ONLINE && !r.row().misses);
+    CHECK(r.events(SupervisorEventKind::ERROR_PASSIVE) == 1);
+    sample.previousReadUs = sample.readUs;
+    sample.readUs += 1000000;
+    sample.state = E::ConsoleBusState::ACTIVE;
+    sample.busErrorsDelta = 2;
+    r.policy.observeBus(sample);
+    r.turn(sample.readUs);
+    CHECK(r.policy.bus().presence == Presence::ONLINE);
+    CHECK(r.owner.reportController(C::ControllerState::BUS_OFF, ++r.now));
+    r.turn(r.now);
+    CHECK(r.policy.bus().presence == Presence::OFFLINE && r.row().notObserved && r.row().presence == Presence::ONLINE);
+    r.turn(++r.now);
+    CHECK(r.events(SupervisorEventKind::BUS_OFF) == 1 && !r.row().misses);
+    ++r.stats.command.overflow;
+    r.turn(++r.now);
+    ++r.stats.command.overflow;
+    r.turn(++r.now);
+    CHECK(r.events(SupervisorEventKind::OVERFLOW) == 1 && r.policy.bus().suppressed >= 1);
+}
+void clearBetweenSamplesAndDelayedInspection() {
+    Rig r;
+    for (unsigned attempt = 0; attempt < 2; ++attempt) {
+        const uint64_t at = 1 + attempt * 5;
+        O::SequenceId seq;
+        const auto id = r.start(seq, at);
+        CHECK(r.owner.service(at, OwnerRig::budget()));
+        r.wire.push(OwnerRig::uploadReply4(0x581, 0x2345, 0, 3), at + 1);
+        r.turn(at + 1);
+        r.retire(id, seq, O::EvidenceClass::ANSWERED);
+        CHECK(r.row().success == attempt + 1);
+        CHECK(r.owner.clearStats());
+    }
+    E::NodePolicy p = *r.policy.policy(0);
+    p.staleAgeUs = 2;
+    r.settings(p);
+    O::SequenceId seq;
+    const auto id = r.start(seq, 8);
+    CHECK(r.policy.beginManaged(0, 8));
+    r.turn(8);
+    r.wire.push(OwnerRig::uploadReply4(0x581, 0x2345, 0, 4), 9);
+    r.turn(9);
+    CHECK(r.row().success == 2);
+    r.retire(id, seq, O::EvidenceClass::ANSWERED);
+    r.turn(20);
+    CHECK(r.policy.endManaged(0, O::EvidenceClass::ANSWERED, M::Ok(), 20));
+    r.turn(20);
+    CHECK(r.row().success == 3 && r.row().lastSuccessUs == 9 && r.row().lastSeenUs == 9 && r.row().stale);
+    CHECK(r.policy.beginManaged(0, 21));
+    CHECK(r.policy.endManaged(0, O::EvidenceClass::ANSWERED_WITH_ERROR,
+          M::Status(M::Err::INVALID_CONFIG, int(M::ReadError::STATE), "invalid typed reply"), 21));
+    CHECK(r.row().errors == 1 && !r.row().timeouts);
+}
+void discoveryRespectsEveryTarget() {
+    if (NODES < 2) return;
+    Rig r;
+    E::ProbePlatform platform{E::ProbeCallbacks()};
+    E::ProbeApp app(r.owner, platform);
+    E::ProbeDevice device(app, r.owner, r.services);
+    E::SupervisedTransfer transfers[NODES];
+    app.attachTransferSupervisor(r.policy, transfers, NODES);
+    E::HostInterfaceFacts facts;
+    facts.interfaceId = OwnerRig::route().binding.endpoint.bus;
+    facts.bitrateBitsPerSecond = 1000000;
+    facts.interfaceKnown = facts.bitrateKnown = true;
+    CHECK(app.setHostInterfaceFacts(facts));
+    CHECK(device.selectSlot(0));
+    const uint8_t both[] = {0, 1};
+    const auto options = device.readOptions(M::LICHUAN_C::ReadKind::PROBE);
+    auto p = *r.policy.policy(1);
+    p.enabled = false;
+    r.settings(p, 1);
+    CHECK(app.nodeWorkAllowed(1) && !app.nodeWorkAllowed(2) && !app.nodeWorkAllowed(0));
+    CHECK(!device.discover(E::DiscoveryMode::PROBE, both, 2, 0, 1000000, options));
+    C::NmtRequestId nmt;
+    CHECK(!device.requestNmt(C::NmtCommand::START, true, 1, 0, 1000, nmt) && !r.wire.sentCount);
+    p.enabled = true;
+    p.degradedAfter = 1;
+    p.offlineAfter = 2;
+    r.settings(p, 1);
+    for (unsigned i = 0; i < 2; ++i) {
+        CHECK(r.policy.beginManaged(1, i));
+        CHECK(r.policy.endManaged(1, O::EvidenceClass::NO_ANSWER, M::Status(M::Err::PROTOCOL_ERROR, 0, "test"), i));
+        r.turn(i);
+    }
+    CHECK(r.policy.unavailable(1) && app.nodeWorkAllowed(1) && !app.nodeWorkAllowed(2));
+    CHECK(!device.discover(E::DiscoveryMode::IDENTITY, both, 2, 2, 1000000, options));
+    M::LICHUAN_C::ReadTarget target;
+    CHECK(device.target(1, target));
+    CHECK(!app.requestDiscoveryRead(M::LICHUAN_C::ReadKind::PROBE, target, 2, 1000000, options));
+    CHECK(!app.requestStartupReadAt(M::LICHUAN_C::ReadKind::STATE, target, 2, 1000000, options, 1));
+    CHECK(device.discover(E::DiscoveryMode::PASSIVE, both, 2, 2, 1000000, options));
+    CHECK(!r.wire.sentCount && r.policy.probeDue(1, 2));
+}
+void inventoryAndEvents() {
+    OwnerRig::WireBase wire;
+    C::SdoClient services;
+    O::CanBusOwner owner(services, wire.plumbing(), 11);
+    E::ProbePlatform platform{E::ProbeCallbacks()};
+    E::ProbeApp app(owner, platform);
+    E::RuntimeNodeTable table(owner, services, app);
+    E::NodeSupervisorSlot rows[NODES];
+    E::SupervisorEvent trace[2];
+    E::NodeSupervisor policy(owner, services, rows, NODES, trace, 2);
+    policy.attachInventory(&table);
+    E::CanRuntimeStatus state;
+    state.controllerReady = true;
+    E::CanRuntimeStats stats;
+    E::HostInterfaceFacts facts;
+    facts.bitrateKnown = facts.interfaceKnown = true;
+    facts.interfaceId = 1;
+    facts.bitrateBitsPerSecond = 1000000;
+    CHECK(app.setHostInterfaceFacts(facts));
+    CHECK(table.setEnabled(0, false, 0));
+    policy.service(state, stats, 0);
+    CHECK(policy.status(0)->configured && policy.status(0)->presence == Presence::DISABLED && !services.channel(0));
+    auto p = *policy.policy(0);
+    p.role = E::SupervisorRole::OPTIONAL;
+    CHECK(policy.stage(0, p) && policy.apply(0, 0, true));
+    p.responseTimeoutUs = 444;
+    CHECK(policy.stage(0, p) && !policy.apply(0, 0, true) && policy.stagedPolicy(0));
+    CHECK(table.setEnabled(0, true, 1));
+    policy.service(state, stats, 1);
+    CHECK(policy.apply(0, 1, true) && policy.policy(0)->responseTimeoutUs == 444);
+    CHECK(table.setRole(0, E::NodeRole::MONITOR_ONLY, 2));
+    policy.service(state, stats, 2);
+    CHECK(policy.status(0)->monitorOnly && !policy.probeDue(0, 2) && wire.sentCount == 0);
+
+    // Empty transport recovery callbacks close with FAILED immediately, retaining an operator result.
+    O::RecoveryId restart;
+    CHECK(owner.recover(3, 100, restart));
+    policy.service(state, stats, 3);
+    CHECK(owner.recoveryResult(restart) && policy.eventCount() == 2);
+    uint64_t when = 88;
+    uint32_t suppressed = 77;
+    CHECK(!policy.eventTiming(0, SupervisorEventKind::RECOVERY_STARTED, when, suppressed) && when == 88 && suppressed == 77);
+    CHECK(policy.eventTiming(UINT32_MAX, SupervisorEventKind::RECOVERY_STARTED, when, suppressed) && when == 3 && !suppressed);
+    policy.service(state, stats, 4);
+    CHECK(policy.eventCount() == 2);
+    CHECK(policy.eventTiming(UINT32_MAX, SupervisorEventKind::RECOVERY_FAILED, when, suppressed) && !suppressed);
+    stats.command.overflow = 3;
+    policy.service(state, stats, 5);
+    CHECK(policy.bus().overwritten == 1 && policy.eventCount() == 2);
+    E::SupervisorEvent ev;
+    CHECK(policy.event(1, ev) && ev.kind == SupervisorEventKind::OVERFLOW && ev.occurrences == 3 && ev.sequence == 3);
+    stats.command.overflow += 2;
+    policy.service(state, stats, 6);
+    CHECK(policy.eventTiming(UINT32_MAX, SupervisorEventKind::OVERFLOW, when, suppressed) && when == 5 && suppressed == 2);
+    CHECK(owner.releaseRecovery(restart));
+    CHECK(owner.recover(7, 100, restart));
+    policy.service(state, stats, 7);
+    CHECK(policy.eventTiming(UINT32_MAX, SupervisorEventKind::RECOVERY_STARTED, when, suppressed) && when == 3 && suppressed == 1);
+    policy.service(state, stats, 8);
+    CHECK(policy.eventTiming(UINT32_MAX, SupervisorEventKind::RECOVERY_FAILED, when, suppressed) && suppressed == 1);
+    CHECK(!policy.bus().owner.recoveries && policy.bus().owner.recoveriesFailed == 2);
+}
+void consumerAndBoot() {
+    Rig r;
+    E::NodePolicy p = *r.policy.policy(0);
+    p.heartbeatTimeoutUs = 10;
+    r.settings(p);
+    const auto route = r.services.node(0)->route;
+    CHECK(r.services.setProducerInterval(0, route, 1, 0));
+    r.turn(100);
+    CHECK(!r.row().misses && r.row().presence == Presence::UNKNOWN);
+    r.heartbeat(5, 101);
+    r.turn(111);
+    CHECK(!r.row().misses);
+    r.turn(112);
+    r.turn(150);
+    CHECK(r.row().misses == 1 && r.row().cause == SupervisorCause::HEARTBEAT_TIMEOUT);
+    r.heartbeat(5, 151);
+    CHECK(r.row().presence == Presence::ONLINE && !r.row().consecutiveMisses);
+    const auto epoch = r.row().evidenceGeneration;
+    r.heartbeat(0, 152);
+    CHECK(r.row().evidenceGeneration > epoch && r.events(SupervisorEventKind::BOOTUP) == 1);
+    r.turn(1000);
+    CHECK(r.row().misses == 1 && !r.row().consecutiveMisses);
+}
+} // namespace
+int main() {
+    thresholdsAndProbes();
+    serviceEvidenceAndLocalEnds();
+    customPolicyAndStaging();
+    busAndApplicationHealth();
+    consumerAndBoot();
+    inventoryAndEvents();
+    clearBetweenSamplesAndDelayedInspection();
+    discoveryRespectsEveryTarget();
+    std::printf("%u supervisor checks passed\n", checks);
+}

@@ -145,6 +145,9 @@ ConsoleGate benchConsoleGate(const ConsoleLine& line) noexcept {
         return ConsoleGate::IDLE_BENCH;
     if (is(name,"job"))
         return is(first,"start") ? ConsoleGate::IDLE_BENCH : ConsoleGate::ALWAYS;
+    if (is(name,"repair") && (is(first,"apply") || is(first,"reconcile") || is(first,"incident") || is(first,"set") ||
+        (is(first,"schedule") && line.count == 4) || (is(first,"bus-policy") && line.count == 4)))
+        return ConsoleGate::IDLE_BENCH;
     if (is(name, "sync"))
         return is(first, "inspect") || is(first, "timing") || is(first, "disarm") ? ConsoleGate::ALWAYS
                                                            : ConsoleGate::IDLE_BENCH;
@@ -401,12 +404,15 @@ const char* BenchConsole::lineGate(const ConsoleLine& parsed, uint64_t now, cons
     const bool stop = is(parsed.token(0), "stop");
     const ConsoleGate gate = benchConsoleGate(parsed);
     const bool global = is(parsed.token(0), "sync") || is(parsed.token(0), "startup") ||
-                        is(parsed.token(0), "job") || is(parsed.token(0), "discover");
+                        is(parsed.token(0), "job") || is(parsed.token(0), "discover") ||
+                        is(parsed.token(0), "repair") || is(parsed.token(0), "recover");
     const unsigned selected = firmware_.app().selected() ?
         unsigned(firmware_.app().selected()->channel.binding.endpoint.address) : attached_;
     const bool routeBusy = bench.routeNode && !is(parsed.token(0), "useaddr") &&
                            (global || selected == bench.routeNode || selected == bench.observerNode || selected == bench.pairedNode);
-    const char* reason = gate == ConsoleGate::NEVER && !firmware_.recoverableInstall() ? "bench_image_has_no_host_recovery"
+    const auto cause = firmware_.owner().pendingRecoveryCauses();
+    const bool canRestart = firmware_.recoverableInstall() || cause.busOff || cause.receiveLost || cause.txExpired;
+    const char* reason = gate == ConsoleGate::NEVER && !canRestart ? "bench_image_has_no_host_recovery"
                          : !stop && route_ && route_->inputReviewNode() ? "input-review"
                          : !stop && gate != ConsoleGate::ALWAYS && (bench.wire || routeBusy) ? "bench_wire_work_active"
                          : gate == ConsoleGate::IDLE_LISTING && bench.listing
@@ -431,6 +437,7 @@ RouteKind typedRoute(CanCommandKind kind) {
     case CanCommandKind::MOVE_RELATIVE: return RouteKind::MOVE;
     case CanCommandKind::VELOCITY: return RouteKind::VELOCITY;
     case CanCommandKind::ENABLE: return RouteKind::ENABLE;
+    case CanCommandKind::CLEAR_ALARM: return RouteKind::CLEAR_ALARM;
     case CanCommandKind::RELEASE: return RouteKind::RELEASE;
     default: return RouteKind::NONE;
     }
@@ -461,7 +468,12 @@ const char* BenchConsole::checkRuntime(const CanCommand& c, const ConsoleLine* l
         const char* refusal = lineGate(*line, now, activity_, guardUs);
         if (refusal) return refusal;
     } else {
-        if (c.kind == CanCommandKind::RECOVER && !firmware_.recoverableInstall()) return "bench_image_has_no_host_recovery";
+        if (c.kind == CanCommandKind::RECOVER) {
+            const auto cause = firmware_.owner().pendingRecoveryCauses();
+            if (!cause.busOff && !cause.receiveLost && !cause.txExpired && !firmware_.recoverableInstall())
+                return "bench_image_has_no_host_recovery";
+            if (activity_.wire || activity_.routeNode) return "bench_wire_work_active";
+        }
         const unsigned node = nodeAt(c.channel);
         if (!stop && (activity_.wire || (activity_.routeNode &&
                 (node == activity_.routeNode || node == activity_.observerNode || node == activity_.pairedNode))))

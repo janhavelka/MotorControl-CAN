@@ -697,3 +697,7 @@ The applications share the fixed-capacity `RuntimeNodeTable` and the `nodes` com
 The S2 defaults to 3,000,000 baud on UART0 between the MCU and the ESP-Prog-2. The two-drive fixture also passed at 921600 and 2,000,000 baud. [Rate measurements](bench/20261202-p75-runtime/README.md)
 
 Set `MOTORCONTROLCAN_CONSOLE_BAUD` for the firmware and pass the same `--baud` to the host. The S3 uses its USB Serial/JTAG interface. The CAN controller bitrate has its own setting.
+
+## Reference repair policy on the CAN worker
+
+The ESP application binds caller-owned `NodeSupervisor`, `SupervisedTransfer` and `SupervisorRecovery` storage to `CanRuntimeMotion::attachRepair`. The shared worker samples health before selecting the next command. UART delivery can be blocked while supervision continues. Open the common console with `o` on the S2 bench image. Inspect `repair bus`, then `repair status 0` and `repair status 1`. Repeats, automatic reconciliation, automatic clearing and scheduled controller restart start disabled. [Configuration and evidence fields](cli_contract.md#reference-repair-policy)

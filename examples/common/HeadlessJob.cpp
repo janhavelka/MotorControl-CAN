@@ -108,6 +108,8 @@ bool HeadlessJob::start(uint64_t now) noexcept {
     for (size_t i = 0; i < count_; ++i) {
         const JobStep& step = steps_[i];
         if (usesAxis(step.action) && (!live.axes[step.channel].configured ||
+            live.axes[step.channel].presenceGate == CanPresenceGate::DISABLED ||
+            (live.axes[step.channel].presenceGate == CanPresenceGate::OFFLINE && step.action != JobAction::STOP) ||
             (moving(step.action) && live.axes[step.channel].motionInhibited)))
             return false;
     }
@@ -349,8 +351,10 @@ void HeadlessJob::service(uint64_t now) noexcept {
         if (axis.fault || axis.faultGeneration != before.faultGeneration)
             abort(JobReason::FAULT);
         if ((axis.bootKnown && (!before.bootKnown || axis.bootUs != before.bootUs)) ||
-            (axis.noResponseKnown && (!before.noResponseKnown || axis.noResponseUs != before.noResponseUs ||
-                                      axis.noResponseGeneration != before.noResponseGeneration)))
+            (axis.presenceGate == CanPresenceGate::OFFLINE && before.presenceGate != CanPresenceGate::OFFLINE) ||
+            (axis.presenceGate == CanPresenceGate::UNMANAGED && axis.noResponseKnown &&
+             (!before.noResponseKnown || axis.noResponseUs != before.noResponseUs ||
+              axis.noResponseGeneration != before.noResponseGeneration)))
             abort(JobReason::PRESENCE_LOST);
         if (before.configured && (!axis.configured || axis.nodeGeneration != before.nodeGeneration ||
             !MotorControlCAN::sameBinding(axis.binding, before.binding)))

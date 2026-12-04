@@ -2,6 +2,7 @@
 // HOST_FAKE only. Actual typed preparation, owner dispatch and native terminals exercise
 // the application bridge; the scalar dictionary supplies synthetic wire traffic only.
 #include "ProbeCommissioning.h"
+#include "SupervisedTransfer.h"
 #include "ProbeConsole.h"
 #include <cstdio>
 #include <cstdlib>
@@ -502,6 +503,36 @@ void heartbeatActualHandoffConfirmationAndFollow() {
     CHECK(M::sameBinding(rig.session.binding(), rig.current.channel.binding));
     CHECK(!rig.commissioning.communication() && rig.wire.sentCount == sent);
     original.unchanged(prepared);
+}
+void supervisedHeartbeatRepeatsOnlyUnsentOriginal() {
+    Rig rig;
+    E::NodeSupervisorSlot row;
+    E::NodeSupervisor supervisor(rig.owner,rig.services,&row,1,nullptr,0);
+    E::CanRuntimeStatus state;
+    state.controllerReady = true;
+    supervisor.service(state,E::CanRuntimeStats(),rig.now);
+    auto policy = *supervisor.policy(0);
+    policy.writeRetries = 1;
+    policy.retryBackoffUs = 10;
+    CHECK(supervisor.stage(0,policy) && supervisor.apply(0,rig.now,true));
+    E::SupervisedTransfer transfer;
+    rig.commissioning.attachTransferSupervisor(supervisor,&transfer,1);
+    L::CommunicationContext prepared;
+    rig.prepareCommunication(prepared);
+    CHECK(rig.commissioning.armCommunication(prepared));
+    CHECK(rig.commissioning.requestCommunication(rig.now,DEADLINE));
+    rig.grantNext();
+    CHECK(rig.commissioning.service(rig.now));
+    const unsigned sent = rig.wire.sentCount;
+    rig.now += 101;
+    CHECK(rig.owner.service(rig.now,OwnerRig::budget(8,0,8,0)));
+    CHECK(rig.commissioning.service(rig.now) && transfer.busy() && rig.wire.sentCount == sent);
+    rig.finish();
+    const auto& report = transfer.report();
+    CHECK(rig.commissioning.communication()->state == L::CommunicationState::SUCCEEDED);
+    CHECK(report.count == 2 && !report.attempts[0].possible && !report.attempts[0].uncertain);
+    CHECK(report.attempts[1].repeatOf.generation == report.attempts[0].id.generation);
+    CHECK(report.readbackKnown && report.readbackMatched && report.readbackRaw == 1000 && !transfer.busy());
 }
 void lostHeartbeatReplyRetainsOneAttempt() {
     Rig rig;
@@ -1286,6 +1317,7 @@ void unplacedHelpersRefuseCleanly() {
     CHECK(fixture.rig.wire.sentCount == sent);
 }
 int main() {
+    supervisedHeartbeatRepeatsOnlyUnsentOriginal();
     unplacedHelpersRefuseCleanly();
     invalidPreparedKindAndIdentityDoNotAdmitWork();
     heartbeatActualHandoffConfirmationAndFollow();

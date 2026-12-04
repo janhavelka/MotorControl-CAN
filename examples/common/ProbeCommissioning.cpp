@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "ProbeCommissioning.h"
+#include "SupervisedTransfer.h"
 #include <new>
 
 namespace MotorControlCANExample {
@@ -778,6 +779,11 @@ M::Status ProbeCommissioning::service(uint64_t now) noexcept {
     if (preparing_)
         return servicePreparation(now);
     if (pending_) {
+        if (managedWrite_) {
+            auto ticket = session_.pendingRequest();
+            auto sequence = sequence_;
+            if (managedWrite_->follow(owner_,ticket,sequence,now,withdrawn_,&session_)) return M::Ok();
+        }
         C::SdoCompletion terminal;
         if (!session_.settle(terminal))
             return M::Ok();
@@ -815,6 +821,12 @@ M::Status ProbeCommissioning::service(uint64_t now) noexcept {
                 withdraw(M::ReadOutcome::INVALIDATED, now);
         } else if (nativeActive() && withdrawn_) {
             withdraw(M::ReadOutcome::CANCELLED, now);
+        }
+        if (managedWrite_ && !nativeActive()) {
+            const auto outcome = kind_ == CommissioningKind::COMMUNICATION ? communication_.status :
+                                 kind_ == CommissioningKind::PDO ? pdo_.status : rpdo_.status;
+            managedWrite_->finish(outcome,now,withdrawn_);
+            managedWrite_ = nullptr;
         }
         return consumed;
     }
@@ -891,7 +903,12 @@ M::Status ProbeCommissioning::service(uint64_t now) noexcept {
         bindingStatus_ = refused(M::ReadError::STATE, "the channel refused the node setting's one-use grant");
         return bindingStatus_;
     }
-    const O::BusAdmission admitted = session_.admitPrepared(work.transfer, now);
+    const auto retry = kind_ == CommissioningKind::COMMUNICATION ? communication_.retryClass :
+                       kind_ == CommissioningKind::PDO ? pdo_.retryClass :
+                       kind_ == CommissioningKind::RPDO ? rpdo_.retryClass : M::RetryClass::NOT_REPEATABLE;
+    const bool setting = retry == M::RetryClass::IDEMPOTENT_SETTING && work.transfer.direction == C::SdoDirection::DOWNLOAD;
+    const O::BusAdmission admitted = setting ? session_.admitPreparedSetting(work.transfer,now) :
+                                               session_.admitPrepared(work.transfer,now);
     if (admitted == O::BusAdmission::RESULTS_FULL)
         return M::Ok();
     if (admitted != O::BusAdmission::ACCEPTED) {
@@ -904,6 +921,13 @@ M::Status ProbeCommissioning::service(uint64_t now) noexcept {
     expected_ = work.transfer;
     submittedBinding_ = current_.channel.binding;
     pending_ = true;
+    if (supervisor_ && !managedWrite_ && work.transfer.direction == C::SdoDirection::DOWNLOAD) {
+        if (retry == M::RetryClass::IDEMPOTENT_SETTING && unsigned(channel) < transferCount_ &&
+            transfers_[channel].begin(*supervisor_,unsigned(channel),retry,deadline(),now)) {
+            managedWrite_ = &transfers_[channel];
+            managedWrite_->admitted(session_.pendingRequest(),work.transfer);
+        }
+    }
     if (work.transfer.direction == C::SdoDirection::DOWNLOAD && !snapshotsWithdrawn_) {
         const M::Status invalidated = withdrawSnapshots(now);
         if (!invalidated) {
@@ -959,6 +983,10 @@ M::Status ProbeCommissioning::finishBinding(uint64_t now) noexcept {
 bool ProbeCommissioning::release() noexcept {
     if (kind_ == CommissioningKind::NONE || active())
         return false;
+    if (managedWrite_) {
+        managedWrite_->finish(bindingStatus_,lastUs_,true);
+        managedWrite_ = nullptr;
+    }
     switch (kind_) {
     case CommissioningKind::COMMUNICATION:
         new (static_cast<void*>(&communication_)) L::CommunicationContext();

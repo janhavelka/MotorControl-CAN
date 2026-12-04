@@ -476,3 +476,5 @@ per-field gates. Electrical behavior, switch latency under load, brake timing an
 drive response to loss of CAN remain unqualified. [Stage report](reports/prompt_69.md)
 
 Prompt 75 adds application-owned runtime declarations, passive per-node observation and protected monitor-only routes. The S2 protocol addresses retained records by node and trial. Fixture qualification, tested capacities and UART rate results are recorded separately in [report 75](reports/prompt_75.md).
+
+[Prompt 74](reports/prompt_74.md) adds per-node application presence, managed transfer evidence, checked reconciliation and a bounded controller restart policy. The report distinguishes native tests, S2 measurements and outstanding physical qualification.

@@ -74,6 +74,7 @@ bool DiscoveryScan::begin(const DiscoveryPlan& p, const DiscoveryInterface& actu
             if (slots[j] == slots[i])
                 return false;
         if (p.mode != DiscoveryMode::PASSIVE) {
+            if (!app_.nodeWorkAllowed(route.binding.endpoint.address)) return false;
             L::ReadOptions options = p.options;
             M::TimingPolicy timing;
             if (owner_.timingConfigured(route.binding) && owner_.timing(route.binding, timing))

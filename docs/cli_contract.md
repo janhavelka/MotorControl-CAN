@@ -1033,3 +1033,34 @@ independent of repeated startup checks and do not restore motion qualification.
 Input consumes at most one command per service poll. Deferred S2 route dumps are paged by complete rows through the bounded output path. Stops and retained command replies take precedence at row boundaries. Link backpressure can delay physical delivery of any reply. The runtime keeps admission and terminal identity across that delay. A diagnostic or an unadmitted refusal may be discarded whole, with a counter.
 
 On the S2, UART0 defaults to 3,000,000 baud for the application console. The host runner's `--baud` must match the image. S3 uses USB Serial/JTAG. [Measured S2 UART rates](bench/20261202-p75-runtime/README.md)
+
+## Reference repair policy
+
+These commands run in the CAN worker. Slots are zero based. Use the same commands in the human and request-ID JSON modes. A JSON time or token is a decimal string. Unknown observation times are null. Policy changes take effect in RAM.
+
+| Command | Result |
+| --- | --- |
+| `repair status SLOT` | Presence, cause, wire node, supervision generation, bus observation, stale/fault status and accepted-correlation mark. |
+| `repair status SLOT counts` or `times` | Operation totals, consecutive misses, repeats, suppressed events, last attempt/success/error/seen and last error. |
+| `repair status SLOT repair` or `stop N` | Current repair step, fault-clear accounting, retained repair result or a specific quick-stop attempt. |
+| `repair get SLOT FIELD [staged]` | Current or staged field. An absent staged policy returns an error. |
+| `repair set SLOT FIELD VALUE`, then `repair apply SLOT` | Validate the complete candidate. A busy application retains the staged policy. Each further set starts from the staged fields. |
+| `repair transfer SLOT [N]` | Latest managed transfer and original deadline, or the indexed attempt with actual owner ticket, parent ticket, SDO outcome, read effect and uncertainty. |
+| `repair reconcile SLOT` | Request a new checked standstill observation for the current inhibit. Inspect `status SLOT repair` for its terminal. |
+| `repair incident SLOT` | Explicitly request one reviewed alarm-incident acquisition for the selected, faulted and idle slot with automatic fault clear enabled. Fault/history reads retain their original effects. Inspect the terminal and consumed clear budget with `repair status SLOT repair`. |
+| `repair bus`, `repair queue NAME`, `repair event N` | Interface and aggregate health, queue depth/capacity/high-water/overflow or the Nth retained transition (zero is oldest). Queue names are command, results, events, tx, rx and trace. The interface uses slot 4294967295. |
+| `repair bus-policy [ERRORS_PER_SECOND EVENT_INTERVAL_US]` | Read or set the controller error-rate threshold and bus event interval. |
+| `repair bus drops`, `repair event-status SLOT\|bus KIND` | Native RX/TX losses or the most recent emission and suppression count. Kinds 0 through 4 denote degraded, offline, returned, boot and EMCY. Kinds 5 through 10 denote bus-off, passive, restart started/succeeded/failed and overflow. |
+| `repair controller`, `repair schedule FIELD [VALUE]` | Read the last scheduled restart, next due time and consumed budgets, or inspect/change a validated schedule field. |
+
+All values for set/get are unsigned decimal integers. Flags accept 0 or 1. Role 0 means Required and 1 means Optional. Reuse 0 keeps an unresolved channel quarantined, 1 accepts ordered-server risk with a marker (default), and 2 accepts that risk after local retirement without a marker.
+
+| Node fields | Interpretation |
+| --- | --- |
+| enabled, role, degraded-after, offline-after | The default consecutive miss thresholds are 2 and 5. Disabled rows remain visible. |
+| response-timeout-us, reuse-policy, read-retries, write-retries, motion-retries, other-retries, retry-backoff-us | Response timeout belongs to the binding. R and W limits are 0 through 3. M and N require 0. Counts start at 0. Backoff doubles inside the caller's original deadline. |
+| probe-interval-us, event-interval-us, heartbeat-timeout-us, stale-age-us, boot-grace-us | The probe interval is positive. Heartbeat handling needs an observed producer. A zero age or consumer timeout disables that threshold. |
+| quick-stop-repeats, automatic-reconcile, standstill-age-us | Zero through three additional quick-stop attempts, opt-in stop/read/reconcile, inclusive maximum age for checked standstill. |
+| automatic-fault-clear, fault-clear-window-us, fault-clear-per-window, fault-clear-per-boot | The default disables clearing. Opt-in needs a named, current alarm report on an idle/released drive and positive limits. |
+
+Restart schedule fields are enabled, minimum-interval-us, maximum-backoff-us, window-us, attempts-per-window, attempts-per-boot and operation-budget-us. The default disables scheduling. Check the effective values with `repair schedule FIELD`.

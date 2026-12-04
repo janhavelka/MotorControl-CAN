@@ -218,22 +218,31 @@ bool CanBusOwner::findSequence(const Binding& binding, SequenceId& output) const
     return false;
 }
 bool CanBusOwner::nodeEditIdle(uint8_t slot, SequenceId session, uint8_t newAddress) const noexcept {
-    if (slot >= C::SdoClient::CHANNELS || entered_ || recoveryOccupied_ || syncArmed_ || syncOccupied_ ||
-        syncExternal_.pending || syncExternal_.blocked || ((nmtOccupied_ || nmtExternal_.pending || nmtExternal_.blocked) && nmtTransfer_.broadcast) ||
+    return nodeIdle(slot,session,newAddress,true);
+}
+bool CanBusOwner::nodeRepairIdle(uint8_t slot, SequenceId session) const noexcept {
+    return !inhibited_ && !noListener_ && nodeIdle(slot,session,0,false);
+}
+bool CanBusOwner::nodeIdle(uint8_t slot, SequenceId session, uint8_t newAddress, bool editing) const noexcept {
+    // Editing retires the route itself, so its immutable retained results and SYNC arming
+    // must survive the edit too. A standstill acknowledgement leaves those objects intact.
+    const bool nmt = (nmtOccupied_ && (editing || !services_.nmtResult(nmtId_))) || nmtExternal_.pending || nmtExternal_.blocked;
+    if (slot >= C::SdoClient::CHANNELS || entered_ || (recoveryOccupied_ && (editing || !recoveryTerminal_)) ||
+        (editing && syncArmed_) || (syncOccupied_ && (editing || !syncTerminal_)) ||
+        syncExternal_.pending || syncExternal_.blocked || (nmt && nmtTransfer_.broadcast) ||
         active_[slot] >= 0 || external_[slot].pending || external_[slot].blocked ||
         resync_[slot].pending || resync_[slot].settling || resync_[slot].possible) return false;
     const auto* channel = services_.channel(slot);
     const auto affected = [&](unsigned address) {
         return address && (newAddress == address || (channel && channel->binding.endpoint.address == address));
     };
-    if ((rpdoOccupied_ || rpdoExternal_.pending || rpdoExternal_.blocked) &&
+    if (((rpdoOccupied_ && (editing || !rpdoTerminal_)) || rpdoExternal_.pending || rpdoExternal_.blocked) &&
         (affected(rpdo_.work.binding.endpoint.address) || affected(rpdo_.work.frame.id & 0x7fu))) return false;
-    if ((nmtOccupied_ || nmtExternal_.pending || nmtExternal_.blocked) &&
-        affected(nmtTransfer_.target.binding.endpoint.address)) return false;
+    if (nmt && affected(nmtTransfer_.target.binding.endpoint.address)) return false;
     if (!channel) return true;
     const Binding& b = channel->binding;
     for (const Slot& s : slots_)
-        if (s.occupied && s.request.transfer.channel.binding.endpoint.address == b.endpoint.address) return false;
+        if (s.occupied && (editing || !s.terminal) && s.request.transfer.channel.binding.endpoint.address == b.endpoint.address) return false;
     for (unsigned i = 0; i < SEQUENCES; ++i) {
         const Reservation& r = sequences_[i];
         if (r.occupied && r.value.binding.endpoint.address == b.endpoint.address &&
@@ -452,6 +461,10 @@ BusAdmission CanBusOwner::placeOutside(uint8_t c, const C::SdoTransfer& transfer
     candidate.completion.service.nodeGeneration = node ? node->route.generation : 0;
     slots_[free] = candidate;
     output = candidate.completion.id;
+    if (!health_[c].bound || !MotorControlCAN::sameBinding(health_[c].binding, candidate.request.transfer.channel.binding))
+        refreshHealth(now);
+    health_[c].value.lastAttemptKnown = true;
+    health_[c].value.lastAttemptUs = now;
     lastUs_ = now;
     return BusAdmission::ACCEPTED;
 }
@@ -463,8 +476,75 @@ BusAdmission CanBusOwner::countAdmission(BusAdmission result) noexcept {
     }
     return result;
 }
+BusAdmission CanBusOwner::admitRepeat(RequestId previous, MotorControlCAN::RetryClass kind,
+                                      const ReadRepeatPermission* permission,
+                                      uint64_t now, SequenceId& sequenceOut,
+                                      RequestId& output) noexcept {
+    const Completion* terminal = result(previous);
+    if (entered_ || !terminal || now < lastUs_ || overlap(&output,sizeof output,this,sizeof *this) ||
+        overlap(&sequenceOut,sizeof sequenceOut,this,sizeof *this) ||
+        overlap(&output,sizeof output,&services_,sizeof services_) ||
+        overlap(&sequenceOut,sizeof sequenceOut,&services_,sizeof services_) ||
+        overlap(&output,sizeof output,&sequenceOut,sizeof sequenceOut)) return BusAdmission::INVALID;
+    Slot& prior = slots_[previous.slot];
+    BusRequest work = prior.request;
+    const SequenceId old = work.sequence;
+    if (prior.outsideSequence || prior.repeatConsumed || !valid(old) ||
+        work.transfer.noDeadline || work.transfer.deadlineUs <= now) return BusAdmission::INVALID;
+    const Reservation& r = sequences_[old.slot];
+    const bool upload = work.transfer.direction == C::SdoDirection::UPLOAD;
+    if (upload ? kind != MotorControlCAN::RetryClass::REPEATABLE_READ :
+                 (kind != MotorControlCAN::RetryClass::IDEMPOTENT_SETTING || !terminal->reviewedSetting))
+        return BusAdmission::INVALID;
+    if (upload && !C::repeatableReadEffect(work.transfer.readEffect) &&
+        (!permission || !permission->record || permission->index != work.transfer.index ||
+         permission->subindex != work.transfer.subindex)) return BusAdmission::INVALID;
+    const auto& end = terminal->service;
+    const bool retryableRead = terminal->evidence == EvidenceClass::NO_ANSWER ||
+        (terminal->evidence == EvidenceClass::ANSWERED_WITH_ERROR &&
+         (end.outcome == C::SdoOutcome::CLIENT_ABORT || end.outcome == C::SdoOutcome::TIMEOUT));
+    const bool unsentWrite = !end.transmissionPossible && !end.transmissionConfirmed &&
+        !terminal->controllerAccepted && end.outcome == C::SdoOutcome::TIMEOUT;
+    if (!(upload ? retryableRead : unsentWrite) || r.value.operation != work.transfer.operation ||
+        r.lastStep != work.transfer.step || live(old)) return BusAdmission::INVALID;
+    const int c = channel(work.transfer.channel);
+    const auto* node = c < 0 ? nullptr : services_.node(uint8_t(c));
+    if (!node || node->route.generation != r.value.nodeGeneration || node->exhausted ||
+        (r.invalidated && !r.retiredByDrain)) return BusAdmission::INVALID_BINDING;
+    if (inhibited_ || noListener_) return BusAdmission::INHIBITED;
+    if (upload && end.outcome == C::SdoOutcome::CLIENT_ABORT && services_.unresolved(uint8_t(c)) &&
+        !prior.retryDrainRequested && !services_.reuseRefused(uint8_t(c))) {
+        // A malformed reply may quarantine without a timeout. Only this explicitly
+        // authorised retry asks for its one existing P55 resynchronization step.
+        prior.retryDrainRequested = true;
+        armResync(unsigned(c));
+    }
+    if (!peersResolved(r.value.binding) || !localTxRetired(uint8_t(c)) ||
+        stopWaits(r.value.binding)) return BusAdmission::ROUTE_BLOCKED;
+    if (r.invalidated) {
+        bool capacity = false;
+        for (unsigned i = 0; i < REQUESTS; ++i) capacity |= !slots_[i].occupied;
+        if (!capacity) return BusAdmission::RESULTS_FULL;
+        if (lastId_ >= UINT32_MAX-1) return BusAdmission::IDS_EXHAUSTED;
+        if (!services_.checkAdmission(uint8_t(c),work.transfer,now)) return BusAdmission::INVALID;
+        if (!upload || !beginSequence(work.transfer.channel.binding, terminal->producer, now, work.sequence))
+            return BusAdmission::INVALID_BINDING;
+        if (!beginOperation(work.sequence, work.transfer.operation, work.transfer.deadlineUs, now)) {
+            releaseSequence(work.sequence);
+            return BusAdmission::INVALID;
+        }
+    }
+    const bool replaced = !same(old, work.sequence);
+    const BusAdmission admission = admit(work, now, output, false, !replaced);
+    if (admission == BusAdmission::ACCEPTED) {
+        prior.repeatConsumed = true;
+        slots_[output.slot].completion.reviewedSetting = terminal->reviewedSetting;
+        sequenceOut = work.sequence;
+    } else if (replaced) releaseSequence(work.sequence);
+    return admission;
+}
 BusAdmission CanBusOwner::admit(const BusRequest& request, uint64_t now, RequestId& output,
-                                bool urgent) noexcept {
+                                bool urgent, bool sameStep) noexcept {
     if (entered_ || !transport_.transmit || now < lastUs_ ||
         overlap(&output, sizeof output, this, sizeof *this) ||
         overlap(&output, sizeof output, &services_, sizeof services_) ||
@@ -486,7 +566,8 @@ BusAdmission CanBusOwner::admit(const BusRequest& request, uint64_t now, Request
     if (c < 0 || !MotorControlCAN::sameBinding(s->binding, request.transfer.channel.binding) ||
         request.transfer.operation != s->operation ||
         (!s->noDeadline && (request.transfer.noDeadline || request.transfer.deadlineUs > s->deadlineUs)) ||
-        request.transfer.step <= sequences_[request.sequence.slot].lastStep ||
+        (sameStep ? request.transfer.step != sequences_[request.sequence.slot].lastStep :
+                    request.transfer.step <= sequences_[request.sequence.slot].lastStep) ||
         !services_.checkAdmission(uint8_t(c), request.transfer, now))
         return BusAdmission::INVALID;
     if (lastId_ == UINT32_MAX)
@@ -523,6 +604,10 @@ BusAdmission CanBusOwner::admit(const BusRequest& request, uint64_t now, Request
     slots_[free] = candidate;
     sequences_[request.sequence.slot].lastStep = request.transfer.step;
     output = candidate.completion.id;
+    if (!health_[c].bound || !MotorControlCAN::sameBinding(health_[c].binding, candidate.request.transfer.channel.binding))
+        refreshHealth(now);
+    health_[c].value.lastAttemptKnown = true;
+    health_[c].value.lastAttemptUs = now;
     lastUs_ = now;
     return BusAdmission::ACCEPTED;
 }
@@ -633,8 +718,10 @@ void CanBusOwner::reopenSettledRoutes(uint64_t now) noexcept {
         // Otherwise sequence() would make an old reservation, and its old command
         // history, live again the moment the route reopens.
         for (Reservation& s : sequences_)
-            if (s.occupied && peer(s.value.binding, route->binding))
+            if (s.occupied && !s.invalidated && peer(s.value.binding, route->binding)) {
+                s.retiredByDrain = true;
                 s.invalidated = true;
+            }
         if (services_.reopenAfterDrain(uint8_t(c))) {
             resync_[c].settling = resync_[c].stopped = false;
             resyncTrace(c, ResyncStep::REOPENED, now);
@@ -1741,6 +1828,7 @@ bool CanBusOwner::invalidate(SequenceId id, uint64_t now) noexcept {
         if (slots_[i].occupied && same(slots_[i].request.sequence, id))
             cancelSlot(i, CompletionReason::INVALIDATED, now);
     sequences_[id.slot].invalidated = true;
+    sequences_[id.slot].retiredByDrain = false;
     settleExternal(now, true);
     refreshHealth(now);
     return true;
@@ -1755,8 +1843,10 @@ bool CanBusOwner::invalidateProducer(uint8_t producer, uint64_t now) noexcept {
         if (slots_[i].occupied && slots_[i].completion.producer == producer)
             cancelSlot(i, CompletionReason::INVALIDATED, now);
     for (Reservation& s : sequences_)
-        if (s.occupied && s.value.producer == producer)
+        if (s.occupied && s.value.producer == producer) {
             s.invalidated = true;
+            s.retiredByDrain = false;
+        }
     settleExternal(now, true);
     refreshHealth(now);
     return true;
@@ -1774,8 +1864,10 @@ bool CanBusOwner::recover(uint64_t now, uint64_t deadline, RecoveryId& output) n
     notePossible();
     for (unsigned i = 0; i < TOTAL_REQUESTS; ++i)
         cancelSlot(i, CompletionReason::RECOVERY, now);
-    for (Reservation& s : sequences_)
+    for (Reservation& s : sequences_) {
         s.invalidated = true;
+        s.retiredByDrain = false;
+    }
     syncArmed_ = false;
     syncDisarmOutcome_ = C::SyncOutcome::INVALIDATED;
     expireSync(now);
@@ -1900,8 +1992,10 @@ bool CanBusOwner::reportController(C::ControllerState state, uint64_t now) noexc
         finishSync(state == C::ControllerState::BUS_OFF ? C::SyncOutcome::BUS_OFF
                                                        : C::SyncOutcome::INVALIDATED, now);
         inhibited_ = true;
-        for (Reservation& s : sequences_)
+        for (Reservation& s : sequences_) {
             s.invalidated = true;
+            s.retiredByDrain = false;
+        }
     }
     // UNKNOWN also withdraws freshness; the native UNKNOWN report alone is only
     // an observation and does not retire channels. Do that retirement explicitly.

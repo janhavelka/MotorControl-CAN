@@ -9,6 +9,8 @@
 #include <MotorControlCAN/profiles/lichuan_c/Persistence.h>
 
 namespace MotorControlCANExample {
+class NodeSupervisor;
+class SupervisedTransfer;
 /** One armed or retained concrete workflow; never an unrestricted object sender. */
 enum class CommissioningKind : uint8_t {
     NONE,          ///< No context is held.
@@ -73,6 +75,13 @@ struct NodeSettingPlan {
  */
 class ProbeCommissioning {
   public:
+    /** Attach the worker's existing per-route policy/attempt storage.
+     * @param supervisor Current node policies. @param rows Stationary shared rows. @param count Number of rows. */
+    void attachTransferSupervisor(NodeSupervisor& supervisor, SupervisedTransfer* rows, unsigned count) noexcept {
+        supervisor_ = &supervisor;
+        transfers_ = rows;
+        transferCount_ = count;
+    }
     /** Borrow the same stationary owner graph; construction performs no work.
      * @param[in] owner Sole physical CAN owner, outlives this helper.
      * @param[in] services The exact service store owned by owner, outlives this helper.
@@ -278,6 +287,10 @@ class ProbeCommissioning {
     const MotorControlCAN::Status& bindingStatus() const noexcept { return bindingStatus_; }
 
   private:
+    NodeSupervisor* supervisor_ = nullptr;
+    SupervisedTransfer* transfers_ = nullptr;
+    SupervisedTransfer* managedWrite_ = nullptr;
+    unsigned transferCount_ = 0;
     MotorControlCANOwner::CanBusOwner& owner_;
     MotorControlCAN::CANOPEN::SdoClient& services_;
     AxisSession& session_;

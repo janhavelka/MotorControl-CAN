@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "ProbeApp.h"
+#include "SupervisedTransfer.h"
 #include "RuntimeNodeTable.h"
 #include "ProbeDevice.h"
 #include <MotorControlCAN/profiles/lichuan_c/Communication.h>
@@ -156,6 +157,23 @@ ordinaryReadPolicy(const ReadPreparation& request) {
 } // namespace
 ProbeApp::ProbeApp(CanBusOwner& owner, ProbePlatform& platform) noexcept
     : owner_(owner), platform_(platform) {}
+void ProbeApp::attachTransferSupervisor(NodeSupervisor& supervisor, SupervisedTransfer* rows, unsigned count) noexcept {
+    supervisor_ = &supervisor;
+    transfers_ = rows;
+    transferCount_ = rows ? count : 0;
+    for (unsigned i = 0; i < transferCount_; ++i) rows[i].attachApplication(*this);
+}
+bool ProbeApp::setReadRepeatPermissions(const L::RepeatPermission* records, size_t count) noexcept {
+    if (driverRead_.read.state == M::ReadState::ACTIVE || (!records && count) || count > L::REPEAT_PERMISSIONS) return false;
+    for (size_t i = 0; i < count; ++i) {
+        if (!records[i].index || !records[i].record) return false;
+        for (size_t k = 0; k < i; ++k)
+            if (records[k].index == records[i].index && records[k].subindex == records[i].subindex) return false;
+    }
+    permissions_ = records;
+    permissionCount_ = count;
+    return true;
+}
 M::Status checkNodeProduct(const L::IdentityObservation& observed, const L::ReadTarget& current,
                            const L::IdentityValues& expected, uint64_t now, uint64_t maximumAge) noexcept {
     L::IdentityCheck comparison;
@@ -164,6 +182,16 @@ M::Status checkNodeProduct(const L::IdentityObservation& observed, const L::Read
     if (maximumAge && now - observed.window.earliestUs > maximumAge)
         return M::Status(M::Err::INVALID_CONFIG, 0, "table_product_identity_stale");
     return comparison.expectedMatch ? M::Ok() : M::Status(M::Err::UNSUPPORTED, 0, "table_product_identity_mismatch");
+}
+bool ProbeApp::nodeWorkAllowed(uint32_t address) const noexcept {
+    for (unsigned i = 0; i < RuntimeNodeTable::CAPACITY; ++i) {
+        const auto* entry = nodeTable_ ? nodeTable_->entry(i) : nullptr;
+        if (entry && (!address || entry->nodeId == address) && !entry->enabled) return false;
+        const auto* row = supervisor_ ? supervisor_->status(i) : nullptr;
+        if (row && row->configured && (!address || row->nodeId == address) && supervisor_->unavailable(i))
+            return false;
+    }
+    return true;
 }
 void ProbeApp::setNodeTable(const RuntimeNodeTable& table) noexcept {
     if (nodeTable_ == &table) return;
@@ -345,6 +373,8 @@ bool ProbeApp::requestDiscoveryRead(L::ReadKind kind, const L::ReadTarget& targe
 M::Status ProbeApp::requestAt(L::ReadKind kind, const L::ReadTarget& target, uint64_t now,
                               uint64_t deadline, const L::ReadOptions& options, uint8_t mask,
                               bool ordinary) noexcept {
+    if (!nodeWorkAllowed(target.channel.binding.endpoint.address))
+        return M::Status(M::Err::INVALID_CONFIG, 0, "node_unavailable");
     if (driverRead_.read.state != M::ReadState::EMPTY)
         return M::Status(M::Err::INVALID_CONFIG, 0,
                          "release the retained read before another request");
@@ -399,6 +429,16 @@ M::Status ProbeApp::requestAt(L::ReadKind kind, const L::ReadTarget& target, uin
     readWithdrawn_ = false;
     readEvidenceKnown_ = false;
     operation_ = last + 1;
+    if (supervisor_ && (ordinary || kind == L::ReadKind::PROBE || permissionCount_)) {
+        for (unsigned i = 0; i < transferCount_; ++i) {
+            const auto* row = supervisor_->status(i);
+            if (row && M::sameBinding(row->binding,target.channel.binding) &&
+                transfers_[i].beginRead(*supervisor_,i,driverRead_.read,permissions_,permissionCount_,now)) {
+                managedRead_ = &transfers_[i];
+                break;
+            }
+        }
+    }
     lastUs_ = now;
     return M::Ok();
 }
@@ -455,6 +495,14 @@ bool ProbeApp::service(uint64_t now, const ServiceBudget& budget) noexcept {
     for (AxisSession* session : axes_)
         if (session)
             session->service(now);
+    if (managedRead_ && pending_.owner && owner_.result(pending_)) {
+        const auto old = sequence_;
+        retryWaiting_ = managedRead_->follow(owner_,pending_,sequence_,now,readWithdrawn_);
+        if (old.generation != sequence_.generation) {
+            if (readOwnsSequence_) owner_.releaseSequence(old);
+            readOwnsSequence_ = true;
+        }
+    } else retryWaiting_ = false;
     if (driverRead_.read.state == M::ReadState::ACTIVE && !pending_.owner) {
         if (now >= driverRead_.read.deadlineUs) {
             L::advanceRead(driverRead_.read, M::ReadOutcome::DEADLINE, now);
@@ -471,17 +519,22 @@ bool ProbeApp::service(uint64_t now, const ServiceBudget& budget) noexcept {
                 work.sequence = sequence_;
                 work.transfer = prepared.transfer;
                 const BusAdmission admission = owner_.admit(work, now, pending_);
+                if (admission == BusAdmission::ACCEPTED && managedRead_) managedRead_->admitted(pending_,work.transfer);
                 if (admission != BusAdmission::ACCEPTED && admission != BusAdmission::RESULTS_FULL)
                     L::advanceRead(driverRead_.read, M::ReadOutcome::INVALIDATED, now);
             }
         }
     }
     platform_.service();
+    if (managedRead_ && driverRead_.read.state != M::ReadState::ACTIVE) {
+        managedRead_->finish(driverRead_.read.status,now,true);
+        managedRead_ = nullptr;
+    }
     return true;
 }
 bool ProbeApp::advanceRead(uint64_t now) noexcept {
     const Completion* terminal = owner_.result(pending_);
-    if (!terminal || now < lastUs_ || now < terminal->service.completedUs)
+    if (retryWaiting_ || !terminal || now < lastUs_ || now < terminal->service.completedUs)
         return false;
     // Release can refuse only inside an owner call, and the read is atomic on rejection.
     if (!owner_.canRelease(pending_))
@@ -496,6 +549,10 @@ bool ProbeApp::advanceRead(uint64_t now) noexcept {
     pending_ = RequestId();
     if (readWithdrawn_ && driverRead_.read.state == M::ReadState::ACTIVE)
         L::advanceRead(driverRead_.read, M::ReadOutcome::CANCELLED, now);
+    if (managedRead_ && driverRead_.read.state != M::ReadState::ACTIVE) {
+        managedRead_->finish(driverRead_.read.status,now,readWithdrawn_ || evidence == MotorControlCANOwner::EvidenceClass::LOCAL_END);
+        managedRead_ = nullptr;
+    }
     if (nodeTable_ && driverRead_.read.kind == L::ReadKind::IDENTITY && driverRead_.read.state == M::ReadState::SUCCEEDED)
         observeProduct(now);
     lastUs_ = now;
@@ -543,6 +600,11 @@ bool ProbeApp::releaseRead() noexcept {
         driverRead_.read.state == M::ReadState::ACTIVE || pending_.owner ||
         (readOwnsSequence_ && !owner_.releaseSequence(sequence_)))
         return false;
+    if (managedRead_) {
+        managedRead_->finish(driverRead_.read.status,lastUs_,true);
+        managedRead_ = nullptr;
+    }
+    retryWaiting_ = false;
     readOwnsSequence_ = false;
     readWithdrawn_ = false;
     readEvidenceKnown_ = false;

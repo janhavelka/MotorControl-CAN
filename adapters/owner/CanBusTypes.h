@@ -95,6 +95,8 @@ struct SdoReuse {
  */
 struct Health {
     MotorControlCAN::TimingPolicy timing; ///< Current timing configuration for this binding.
+    uint64_t lastAttemptUs = 0; ///< Processing time of the latest admitted SDO, ordinary or urgent; survives clearStats.
+    bool lastAttemptKnown = false; ///< Admission time is valid, including time zero.
     uint32_t totalSuccess = 0;  ///< Saturating ANSWERED services, not frames.
     uint32_t totalErrors = 0;   ///< Saturating ANSWERED_WITH_ERROR services.
     uint32_t totalMisses = 0;   ///< Saturating NO_ANSWER services.
@@ -119,6 +121,8 @@ struct Health {
     uint32_t bootUps = 0; ///< Saturating boot-up frames the adapter accepted; each still invalidates the node as before.
     uint64_t lastBootUpUs = 0; ///< Processing time of the latest of them.
     bool lastBootUpKnown = false; ///< Makes lastBootUpUs meaningful, including zero.
+    uint32_t successGeneration = 0; ///< Saturating answered services for policy consumers, preserved across clearStats.
+    uint32_t errorGeneration = 0; ///< Saturating answered-with-error services, preserved across clearStats.
     uint32_t noResponseGeneration = 0; ///< Saturating node NO_ANSWER occurrences, preserved across clearStats.
     uint64_t lastNoResponseUs = 0; ///< Processing time of the latest NO_ANSWER, valid when its generation is nonzero.
     uint8_t consecutiveNoResponse =
@@ -304,6 +308,12 @@ inline bool sameTransportTxId(TransportTxId a, TransportTxId b) noexcept {
           a.sdo.request.channel == b.sdo.request.channel &&
           a.sdo.request.generation == b.sdo.request.generation && a.sdo.frame == b.sdo.frame);
 }
+/** Application decision allowing repetition of a single upload without changing its effect classification. */
+struct ReadRepeatPermission {
+    uint16_t index = 0; ///< Exact object index approved for repetition.
+    uint8_t subindex = 0; ///< Exact subindex.
+    uint32_t record = 0; ///< Nonzero retained application decision; never grants native access.
+};
 /** Local retained-result identity; absent from the wire, invalid after owner destruction. */
 struct RequestId {
     const CanBusOwner* owner = nullptr; ///< Stationary originating owner.
@@ -399,6 +409,7 @@ struct Completion {
     CompletionReason reason = CompletionReason::SERVICE; ///< Local closure provenance.
     bool adapterAdmitted = false;    ///< Separate from owner admission and TX staging.
     bool controllerAccepted = false; ///< At least one frame accepted by controller callback.
+    bool reviewedSetting = false; ///< Native absolute-scalar setting with readback, fixed at original admission.
     MotorControlCAN::CANOPEN::SdoCompletion service; ///< Complete native evidence and owned bytes.
     SdoReusePolicy reusePolicy =
         SdoReusePolicy::ACCEPTED_RISK_WITH_MARKER; ///< The binding's reuse setting at owner admission.

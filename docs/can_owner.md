@@ -941,3 +941,11 @@ the same timestamp.
 The example owner can receive heartbeat, EMCY and confirmed, qualified TPDO traffic for a monitor-only node while another node runs an SDO transaction. Passive sampling originates no traffic. Each observation carries its own ingress time. The owner evaluates the configured observation period and stale threshold separately. A fresh heartbeat can coexist with a stale TPDO. Read `nodes health NODE` for timestamps and the last observed EMCY code and count.
 
 A monitor-only entry allows explicitly requested bounded, reviewed SDO uploads. The TWAI owner submits at most one frame per service turn. Polling throughput therefore depends on available host turns, server responses and physical bus time. Changing the passive sample cadence never starts an SDO poll. Monitor-only restrictions also apply to addressed downloads, default or declared RPDO routes, and NMT broadcasts which could affect a protected node. A disabled binding has no active local service route.
+
+## Application presence and repair
+
+`NodeSupervisor` samples the existing owner's service evidence and controller diagnostics in the CAN worker. The application supplies the slots, monotonic time and bounded event ring. Each supervised operation retains its attempt history. Its terminal accounts for one operation even if it used several attempts. A responding server abort or malformed reply is an error. A local refusal or cancellation contributes no miss. Bus-off, RX loss and the owner's no-listener condition freeze node observations.
+
+`SupervisedTransfer` waits for eligible route reuse before admitting another attempt. The original operation cutoff limits backoff and each repeat. A repeated DEC-1 read retains its accepted-unqualified effect. W uses native readback and only repeats a download proved unsent. Motion, enabling, homing, saving and NMT keep their original result. An independently identified quick stop has its own outcome.
+
+`SupervisorRecovery` submits through the ordinary command ingress and the reserved stop and controller lanes. It consumes the owner's latched causes and failed-install indication. A scheduled restart has one result, bounded backoff and per-window and per-boot limits. A server timeout alone does not arm it. [Policy commands](cli_contract.md#reference-repair-policy)

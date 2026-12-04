@@ -98,7 +98,8 @@ void ProbeConsole::attachNodeTable(RuntimeNodeTable& table) noexcept {
         return static_cast<ProbeConsole*>(context)->beginNodeEdit(slot);
     }, [](void* context, unsigned slot) { static_cast<ProbeConsole*>(context)->finishNodeEdit(slot); });
 }
-bool ProbeConsole::beginNodeEdit(unsigned slot) noexcept {
+bool ProbeConsole::beginNodeEdit(unsigned slot, bool policyOnly) noexcept {
+    if (sync_ && sync_->active()) return false;
     if ((startup_ && startup_->holdsNode(slot)) || (device_ && device_->discovery().holdsSlot(slot))) return false;
     const uint32_t axis = slot + 1;
     if (device_ && device_->monitoring() && app_.selected() && app_.selected()->channel.binding.logicalAxisId == axis) return false;
@@ -116,7 +117,7 @@ bool ProbeConsole::beginNodeEdit(unsigned slot) noexcept {
     if (settings_ && settings_->retained() && settings_->target().channel.binding.logicalAxisId == axis) return false;
     if (commissioning_ && commissioning_->retained() && commissioning_->target().channel.binding.logicalAxisId == axis) return false;
     return !runtime_ || (!runtime_->job_.holdsNode(slot) &&
-            canRuntimeBeginNodeEdit(runtime_->ingress_, slot, executingLine_));
+            canRuntimeBeginNodeEdit(runtime_->ingress_, slot, executingLine_, policyOnly));
 }
 void ProbeConsole::finishNodeEdit(unsigned slot) noexcept {
     if (runtime_) canRuntimeEndNodeEdit(runtime_->ingress_, slot);

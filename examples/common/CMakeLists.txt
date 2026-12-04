@@ -6,6 +6,7 @@ add_library(MotorControlCANProbeApp STATIC ProbeApp.cpp ProbeAppLocal.cpp ProbeC
             DeviceEvidence.cpp DiscoveryScan.cpp ConfigurationRestore.cpp GroupStop.cpp StopLine.cpp
             RuntimeNodeTable.cpp ProbeConsoleNodes.cpp ApplicationIo.cpp HardwareWatchdog.cpp DriveIo.cpp ProbeConsoleBoardIo.cpp CanRuntimeBoardIo.cpp
             CanRuntime.cpp CanRuntimeMotion.cpp ProbeConsoleRuntime.cpp HeadlessJob.cpp
+            NodeSupervisor.cpp SupervisedTransfer.cpp SupervisorRecovery.cpp CanRuntimeRepair.cpp ProbeConsoleRepair.cpp
             AxisSettingsStore.cpp ApplicationEventLog.cpp StartupChecks.cpp ProbeConsoleStartup.cpp)
 target_include_directories(MotorControlCANProbeApp PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(MotorControlCANProbeApp PUBLIC MotorControlCAN::CanBusOwner)

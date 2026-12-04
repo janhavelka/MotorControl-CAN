@@ -2108,6 +2108,7 @@ void acknowledgeStandstillLiftsFence() {
     r.readState(still, mask);
     const unsigned afterStill = r.wire.sentCount;
     CHECK(!r.a.acknowledgeStandstill(still, 1, r.now + 1000) && r.a.moveFenced()); // Older than accepted.
+    CHECK(!r.a.acknowledgeStandstill(still, 0, r.now, r.now) && r.a.moveFenced()); // Acquired before this incident.
     CHECK(!r.a.acknowledgeStandstill(before, 0, r.now) && r.a.moveFenced());
     CHECK(r.a.acknowledgeStandstill(still, 0, r.now) && !r.a.moveFenced());
     CHECK(sent < afterRead && r.wire.sentCount == afterStill); // Reads only; the acknowledgement sends nothing.

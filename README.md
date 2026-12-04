@@ -209,3 +209,5 @@ presence observations and a retry class on every prepared operation. Nothing ret
 replays or restarts by itself. These are host-tested only; the bench trials are pending.
 The [owner guide](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/can_owner.md), the [services guide](docs/canopen_services.md) and the
 [CLI contract](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/cli_contract.md) give the contracts.
+
+The firmware example exposes per-node presence, optional retries, standstill reconciliation and controller recovery through the shared [repair console](docs/cli_contract.md#reference-repair-policy).

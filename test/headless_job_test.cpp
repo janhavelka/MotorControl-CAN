@@ -169,6 +169,27 @@ void explicitStopWithoutPreviousJobMotion() {
     CHECK(r.job.status().stopConfirmed == 1 && r.stops[0] == 1 && !r.stops[1]);
     CHECK(E::canRuntimeStats(r.runtime).results.depth == 0);
 }
+void supervisedPresenceDuringJob() {
+    Rig r;
+    E::canRuntimeSetPresence(r.runtime,1,E::CanPresenceGate::OBSERVING);
+    r.startPair();
+    r.status.axes[1].noResponseKnown = true;
+    ++r.status.axes[1].noResponseGeneration;
+    r.pass();
+    CHECK(r.job.status().state == E::JobState::RUNNING);
+    E::canRuntimeSetPresence(r.runtime,1,E::CanPresenceGate::OFFLINE);
+    r.pass(30);
+    CHECK(r.job.status().reason == E::JobReason::PRESENCE_LOST && r.job.status().stopConfirmed == 3);
+
+    Rig offline;
+    E::canRuntimeSetPresence(offline.runtime,0,E::CanPresenceGate::OFFLINE);
+    E::JobStep step;
+    step.action = E::JobAction::STOP;
+    CHECK(offline.job.load(&step,1) && offline.job.start(offline.now));
+    offline.pass(8);
+    CHECK(offline.stops[0] == 1 && offline.job.status().state == E::JobState::COMPLETE &&
+          offline.job.status().stop[0].checkedStandstill);
+}
 void laterRefusalPreservesEarlierJobMotion() {
     Rig r;
     r.refuseSecondMove = true;
@@ -203,6 +224,7 @@ int main() {
     expiryAndInvalidInput();
     anotherMissAtSameTimestamp();
     explicitStopWithoutPreviousJobMotion();
+    supervisedPresenceDuringJob();
     checkedHaltBeforeInterruptedMoveTerminal();
     laterRefusalPreservesEarlierJobMotion();
     std::puts("Headless job: waits, exact acknowledgements, fault, presence, uncertainty and stop settlement passed");

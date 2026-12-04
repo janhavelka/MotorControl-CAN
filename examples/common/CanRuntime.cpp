@@ -57,8 +57,17 @@ bool moves(const CanCommand& c) {
 bool inspectOnly(const CanCommand& c) {
     return c.kind == CanCommandKind::CONSOLE_LINE && c.inspectOnly && !c.motion;
 }
+bool unavailable(const IngressState& s, const CanCommand& c) {
+    const CanPresenceGate gate = s.status.axes[c.channel].presenceGate;
+    if (gate != CanPresenceGate::OFFLINE && gate != CanPresenceGate::DISABLED) return false;
+    const CanPriority p = priority(c);
+    if (p == CanPriority::RECOVERY || p == CanPriority::GROUP_STOP) return false;
+    if (c.kind == CanCommandKind::CONSOLE_LINE && c.localPolicyAccess) return false;
+    return p != CanPriority::AXIS_STOP || gate == CanPresenceGate::DISABLED;
+}
 bool valid(const CanCommand& c, uint64_t now) {
-    if (!c.id.requestId || c.id.token || c.id.source > CanSource::BOARD_IO ||
+    if (!c.id.requestId || c.id.token || c.id.source > CanSource::SELF_REPAIR ||
+        (c.kind == CanCommandKind::CLEAR_ALARM && c.id.source != CanSource::SELF_REPAIR) ||
         c.kind > CanCommandKind::CONSOLE_LINE || priority(c) > CanPriority::RECOVERY ||
         c.channel >= CAN_RUNTIME_AXES)
         return false;
@@ -100,6 +109,7 @@ bool addressesSlot(CanCommandKind kind, unsigned lane, const M::Binding& binding
 }
 CanAdmission reserve(IngressState& s, const CanCommand& c, uint64_t now, CanIdentity& out) {
     if (!valid(c, now)) return CanAdmission::INVALID;
+    if (unavailable(s, c)) return CanAdmission::UNAVAILABLE;
     if (s.lastToken == UINT64_MAX) return CanAdmission::IDS_EXHAUSTED;
     for (const auto& slot : s.slots)
         if (slot.phase != Phase::FREE && c.id.source == slot.identity().source &&
@@ -157,7 +167,9 @@ CanAdmission reserve(IngressState& s, const CanCommand& c, uint64_t now, CanIden
         for (unsigned ch = 0; ch < CAN_RUNTIME_AXES; ++ch) {
             s.stopCut[ch] = slot.work.command.id.token;
             if (c.fast) s.fastCut[ch] = slot.work.command.id.token;
-            s.groupBindings[ch] = s.status.axes[ch].configured ? s.status.axes[ch].binding : M::Binding();
+            const auto& axis = s.status.axes[ch];
+            s.groupBindings[ch] = axis.configured && axis.presenceGate != CanPresenceGate::DISABLED ?
+                                  axis.binding : M::Binding();
             s.groupNodes[ch] = s.status.axes[ch].nodeGeneration;
         }
     acquire(s.stats.results);
@@ -243,6 +255,8 @@ bool dispatchAllowed(IngressState& s, Slot& slot, uint64_t now, CanTerminal& res
         return refuseDispatch(command, now, result, CanOutcome::CANCELLED, "withdrawn before dispatch");
     if (!command.noDeadline && now >= command.deadlineUs)
         return refuseDispatch(command, now, result, CanOutcome::EXPIRED, "command expired in the queue");
+    if (unavailable(s, command))
+        return refuseDispatch(command, now, result, CanOutcome::REFUSED, "node_unavailable");
     if (p == CanPriority::ORDINARY && held(s, ch) && !inspectOnly(command))
         return refuseDispatch(command, now, result, CanOutcome::REFUSED, "stop held before dispatch");
     if (p == CanPriority::ORDINARY && moves(command) && s.status.axes[ch].motionInhibited)
@@ -274,6 +288,8 @@ void publishStatus(IngressState& s, const CanRuntimeStatus& snapshot, uint64_t n
         }
         fresh.faultGeneration = std::max(fresh.faultGeneration, old.faultGeneration);
         fresh.uncertaintyGeneration = old.uncertaintyGeneration;
+        fresh.presenceGate = old.presenceGate;
+        fresh.inhibitedUs = old.inhibitedUs;
         fresh.inhibitGeneration = old.inhibitGeneration;
         if (same && fresh.standstillGeneration > old.standstillGeneration && !fresh.motionInhibited) {
             s.inhibitAfterPass[ch] = 0;
@@ -281,7 +297,10 @@ void publishStatus(IngressState& s, const CanRuntimeStatus& snapshot, uint64_t n
         }
         s.nativeInhibit[ch] = fresh.motionInhibited;
         fresh.motionInhibited = fresh.motionInhibited || s.inhibitAfterPass[ch];
-        if (fresh.motionInhibited && !old.motionInhibited) count(fresh.inhibitGeneration);
+        if (fresh.motionInhibited && !old.motionInhibited) {
+            count(fresh.inhibitGeneration);
+            fresh.inhibitedUs = now;
+        }
         s.status.axes[ch] = fresh;
     }
     s.status.publishedUs = now;
@@ -298,6 +317,10 @@ void finish(IngressState& s, const CanCommand& c, CanTerminal& t, uint64_t now) 
     t.kind = c.kind;
     t.channel = c.channel;
     t.binding = c.binding;
+    t.nodeGeneration = c.nodeGeneration;
+    t.deadlineUs = c.deadlineUs;
+    t.axisStop = priority(c) == CanPriority::AXIS_STOP;
+    t.fast = c.fast;
     t.completedUs = now;
     const CanPriority p = priority(c);
     const bool group = p == CanPriority::GROUP_STOP;
@@ -335,7 +358,8 @@ void finish(IngressState& s, const CanCommand& c, CanTerminal& t, uint64_t now) 
         const bool superseded = group ? (s.groupSuperseded & bit) != 0 : slot->overtakenBeforeDispatch;
         if (canAxisAny(uncertain & bit) || (stop && !superseded && !canAxisAny(checked & bit))) {
             if (!covered) {
-                if (!axis.motionInhibited) count(axis.inhibitGeneration);
+                count(axis.inhibitGeneration);
+                axis.inhibitedUs = now;
                 s.inhibitAfterPass[ch] = std::max(s.inhibitAfterPass[ch], slot->work.dispatchPass);
             }
         } else if (stop && canAxisAny(checked & bit) && same) {
@@ -364,6 +388,11 @@ bool canRuntimeConfigure(IngressState& s, const CanRuntimeHooks& h) noexcept {
     s.configured = true;
     return true;
 }
+void canRuntimeSetPresence(IngressState& s, unsigned channel, CanPresenceGate gate) noexcept {
+    if (channel >= CAN_RUNTIME_AXES) return;
+    Guard lock(s);
+    s.status.axes[channel].presenceGate = gate;
+}
 CanAdmission canRuntimeSubmit(IngressState& s, const CanCommand& c, uint64_t now, CanIdentity& id) noexcept {
     CanAdmission a;
     {
@@ -382,9 +411,9 @@ bool canRuntimeInspect(IngressState& s, const CanIdentity& id, CanTerminal& out)
     return true;
 }
 namespace {
-bool nodeIdle(const IngressState& s, unsigned channel, const CanIdentity& editing) {
+bool nodeIdle(const IngressState& s, unsigned channel, const CanIdentity& editing, bool policyOnly = false) {
     if (channel == s.editingNode) return false;
-    if (channel < CAN_RUNTIME_AXES && s.status.axes[channel].motionInhibited)
+    if (!policyOnly && channel < CAN_RUNTIME_AXES && s.status.axes[channel].motionInhibited)
         return false;
     for (unsigned i = 0; i < CAN_RUNTIME_SLOTS; ++i) {
         const Slot& slot = s.slots[i];
@@ -413,9 +442,32 @@ bool canRuntimeNodeIdle(IngressState& s, unsigned channel, const CanIdentity& ed
     Guard lock(s);
     return nodeIdle(s, channel, editing);
 }
-bool canRuntimeBeginNodeEdit(IngressState& s, unsigned channel, const CanIdentity& editing) noexcept {
+bool canRuntimeLaneInFlight(IngressState& s, unsigned channel, const CanIdentity& except) noexcept {
+    if (channel >= CAN_RUNTIME_AXES) return true;
     Guard lock(s);
-    if (s.editingNode != UINT32_MAX || !nodeIdle(s, channel, editing)) return false;
+    for (const Slot& slot : s.slots) {
+        if (slot.phase == Phase::FREE || slot.phase == Phase::DONE || equal(slot.identity(), except)) continue;
+        const CanCommand& c = slot.work.command;
+        const CanPriority p = priority(c);
+        if (p == CanPriority::ORDINARY && inspectOnly(c) && c.passiveQuery) continue;
+        if (p == CanPriority::RECOVERY || p == CanPriority::GROUP_STOP ||
+            addressesSlot(c.kind, c.channel, c.binding, channel)) return true;
+    }
+    return false;
+}
+CanAxisStatus canRuntimeAxisStatus(IngressState& s, unsigned channel) noexcept {
+    Guard lock(s);
+    return channel < CAN_RUNTIME_AXES ? s.status.axes[channel] : CanAxisStatus();
+}
+bool canRuntimeStopPending(IngressState& s) noexcept {
+    Guard lock(s);
+    for (unsigned i = FAST_SLOT; i <= GROUP_SLOT; ++i)
+        if (s.slots[i].phase != Phase::FREE && s.slots[i].phase != Phase::DONE) return true;
+    return false;
+}
+bool canRuntimeBeginNodeEdit(IngressState& s, unsigned channel, const CanIdentity& editing, bool policyOnly) noexcept {
+    Guard lock(s);
+    if (s.editingNode != UINT32_MAX || !nodeIdle(s, channel, editing, policyOnly)) return false;
     s.editingNode = channel;
     return true;
 }

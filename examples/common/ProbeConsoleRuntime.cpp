@@ -25,6 +25,7 @@ const char* admissionName(CanAdmission a) {
     case CanAdmission::RESULTS_FULL: return "runtime_results_full";
     case CanAdmission::STOP_HELD: return "runtime_stop_held";
     case CanAdmission::INHIBITED: return "runtime_motion_inhibited";
+    case CanAdmission::UNAVAILABLE: return "node_unavailable";
     case CanAdmission::IDS_EXHAUSTED: return "IDS_EXHAUSTED";
     default: return "runtime_command_invalid";
     }
@@ -72,10 +73,17 @@ void CanRuntimeMotion::submitLine(const ConsoleLine& line, const char* bytes, si
     c.motion = is(name,"move") || is(name,"moveby") || is(name,"moveto") || is(name,"enable") ||
         (is(name,"home") && !is(first,"methods") && !is(first,"check") && !is(first,"read")) ||
         (is(name,"velocity") && !is(first,"read"));
-    c.inspectOnly = (is(name,"watchdog") && is(first,"status")) ||
+    c.inspectOnly = is(name,"repair") || (is(name,"watchdog") && is(first,"status")) ||
         (is(name,"board-io") && (is(first,"input") || is(first,"output"))) || is(name,"release") || is(name,"result") || is(name,"cancel") || is(name,"job") ||
         is(name,"help") || is(name,"caps") || is(name,"version") || is(name,"status") || is(name,"health") ||
         is(name,"nodes") || is(name,"startup") || is(name,"config") || is(name,"log") || is(name,"timing") || is(name,"stats") || is(name,"drv") || is(name,"memory") || is(name,"profile");
+    c.localPolicyAccess = (c.inspectOnly && !is(name,"startup")) || is(name,"host") || is(name,"useaddr") ||
+                          (is(name,"startup") && is(first,"show"));
+    c.passiveQuery = is(name,"status") || is(name,"health") || is(name,"result") ||
+        (is(name,"job") && is(first,"status")) || (is(name,"log") && is(first,"show")) ||
+        (is(name,"repair") && (is(first,"status") || is(first,"queue") || is(first,"bus") ||
+         is(first,"event") || is(first,"event-status") || is(first,"get") || is(first,"controller") ||
+         is(first,"transfer") || (is(first,"schedule") && line.count == 3) || (is(first,"bus-policy") && line.count == 2)));
     if (is(name,"stop")) {
         c.priority = is(first,"all") ? CanPriority::GROUP_STOP : CanPriority::AXIS_STOP;
         c.fast = !(is(first,"normal") || is(line.token(2),"normal"));

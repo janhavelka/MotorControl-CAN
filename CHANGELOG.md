@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Reference repair policy
+
+- Added per-node presence, managed read and setting attempts, checked standstill reconciliation, opt-in fault clearing and rate-limited controller recovery to the example worker. The shared `repair` console reports policy, actual attempts, deadlines, transitions and queue pressure.
+
 ### Runtime node table and bench console
 
 - Added local inventory edits, persisted per-node roles and expected identities, and passive heartbeat, EMCY and qualified TPDO monitoring.

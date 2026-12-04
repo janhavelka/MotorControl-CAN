@@ -3,6 +3,9 @@
 #include "CanRuntimeMotion.h"
 #include "EspProbeMain.h"
 #include "HeadlessJob.h"
+#include "NodeSupervisor.h"
+#include "SupervisorRecovery.h"
+#include "SupervisedTransfer.h"
 #include "IdfTwaiDriver.h"
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
@@ -176,6 +179,15 @@ CanRuntimeDetail::IngressState* espCanRuntime() noexcept {
 }
 CanRuntimeMotion& espCanAttach(ProbeConsole& console, FirmwareProbe& firmware) noexcept {
     static CanRuntimeMotion backend(console, firmware.owner(), g_ingress, g_job);
+    static NodeSupervisorSlot nodes[CAN_RUNTIME_AXES];
+    static SupervisorEvent trace[8];
+    static NodeSupervisor supervisor(firmware.owner(), firmware.services(), nodes, CAN_RUNTIME_AXES, trace, 8);
+    static SupervisorRepairSlot repairs[CAN_RUNTIME_AXES];
+    static SupervisedTransfer transfers[CAN_RUNTIME_AXES];
+    static SupervisorRecovery recovery(firmware.owner(), g_ingress, repairs, CAN_RUNTIME_AXES);
+    supervisor.attachInventory(&firmware.nodes());
+    backend.attachRepair(supervisor, recovery, transfers, firmware.services(), &firmware,
+                         [](void* p) { return static_cast<FirmwareProbe*>(p)->recoverableInstall(); });
     backend.setControllerReady(&firmware, [](void* p) { return static_cast<FirmwareProbe*>(p)->running(); });
     g_executor = backend.executor();
     return backend;

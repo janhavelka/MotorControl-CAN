@@ -186,10 +186,11 @@ class AxisSession {
     /** Select a currently qualified TPDO projection or the caller's SDO fallback.
      * @param fallback Existing SDO cycle. @param fields Required Lichuan decision quantities.
      * @param nowUs Current host decision time. @param maximumAgeUs Optional operation guard.
+     * @param earliestUs Inclusive earliest capture of any candidate TPDO field.
      * @return Borrowed until the next decision; never retain it as an input to a later call. */
     const MotorControlCAN::LICHUAN_C::ReadContext& decisionState(
         const MotorControlCAN::LICHUAN_C::ReadContext& fallback, uint8_t fields,
-        uint64_t nowUs, uint64_t maximumAgeUs) noexcept;
+        uint64_t nowUs, uint64_t maximumAgeUs, uint64_t earliestUs = 0) noexcept;
     /** Follow an explicit idle host coordinate change without closing/reopening the session.
      * @param next Same binding with exactly the next configuration epoch.
      * @param nowUs Supplied monotonic microseconds, at least owner/session time.
@@ -300,6 +301,21 @@ class AxisSession {
      * @return False while no terminal is available, or while an enable owns the request.
      */
     bool settle(MotorControlCAN::CANOPEN::SdoCompletion& output) noexcept;
+    /** @return Owner identity of the pending ordinary request, for non-consuming supervision. */
+    MotorControlCANOwner::RequestId pendingRequest() const noexcept { return pending_; }
+    /** Admit the documented 1017 heartbeat setting or named TPDO1 type/timer scalar
+     * with its typed confirmation. Only a granted literal of those W workflows qualifies.
+     * @param transfer Exact prepared native field. @param nowUs Owner time.
+     * @return Ordinary admission; no permission for an unconfirmed download to repeat. */
+    MotorControlCANOwner::BusAdmission admitPreparedSetting(const MotorControlCAN::CANOPEN::SdoTransfer& transfer,
+                                                            uint64_t nowUs) noexcept;
+    /** Admit the current proven-unsent setting again after the application has checked its
+     * native W class, original deadline and readback policy. Current action/stop work excludes it.
+     * @param previous Exact pending owner ticket. @param nowUs Owner time.
+     * @param[out] sequence Same live reservation on success. @param[out] next New request ticket.
+     * @return Local admission. The caller retains and releases the previous result. */
+    MotorControlCANOwner::BusAdmission repeatPreparedSetting(MotorControlCANOwner::RequestId previous, uint64_t nowUs,
+        MotorControlCANOwner::SequenceId& sequence, MotorControlCANOwner::RequestId& next) noexcept;
     /** Withdraw further ordinary action steps after an explicit stop intent. requestStop
      * does this before validating the stop. An adapter that lacks its required stop
      * inputs can perform the same withdrawal while retaining any admitted work's
@@ -866,11 +882,12 @@ class AxisSession {
      * latest write.
      * @param[in] maximumAgeUs Inclusive age guard for that read in microseconds, or zero to disable expiry.
      * @param[in] nowUs Nondecreasing supplied microseconds.
+     * @param[in] earliestUs Inclusive earliest acquisition timestamp for both fields, including TPDO substitution.
      * @return True when the fences are clear. False, with nothing changed, while an operation is active
      * or for a read that is older, of another binding, earlier than the latest write, or that reports
      * running or a nonzero velocity. */
     bool acknowledgeStandstill(const MotorControlCAN::LICHUAN_C::ReadContext& state, uint64_t maximumAgeUs,
-                               uint64_t nowUs) noexcept;
+                               uint64_t nowUs, uint64_t earliestUs = 0) noexcept;
     /** @return Retained context of the latest requestClearAlarm, requestCounterZero, requestModeSelect or
      * requestRelease; EMPTY if none was prepared since open. They share this one slot, so a new request of
      * any kind replaces it: actionKind is CLEAR_ALARM, SET_DEVICE_POSITION, SELECT_MODE or RELEASE, and
@@ -1039,7 +1056,7 @@ class AxisSession {
     uint8_t decisionRecords(const MotorControlCAN::CANOPEN::PdoRecord* (&records)[4]) const noexcept;
     bool pdoCycle(MotorControlCAN::LICHUAN_C::ReadContext& output, uint8_t fields, uint32_t operation,
                   const MotorControlCAN::LICHUAN_C::ReadContext* previous, uint64_t nowUs,
-                  uint64_t maximumAgeUs) const noexcept;
+                  uint64_t maximumAgeUs, uint64_t earliestUs = 0) const noexcept;
     uint8_t moveRead_ = 0, moveComplete_ = 1;
     MotorControlCAN::MoveInterruption moveWithdrawn_ = MotorControlCAN::MoveInterruption::NONE;
     MotorControlCAN::Status moveRefusal_;

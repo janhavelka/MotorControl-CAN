@@ -286,6 +286,9 @@ const ConsoleCommand commands[] = {
     {"network", "network", "SdoClient::node/serviceEligibility",
      "cached exact state and independent serviceability", E::CACHE, C::REPLY,
      "Inspect CANopen network facts; no state promotion.", nullptr, 41},
+    {"repair", "repair status|bus|bus-policy|queue|event|event-status|get|set|apply|transfer|reconcile|incident|controller|schedule [ARGS]",
+     "NodeSupervisor/SupervisorRecovery", "worker-owned reference policy", E::HOST_CONFIGURATION, C::REPLY,
+     "Inspect presence and evidence, stage node policy or request checked reconciliation.", nullptr, 74},
     {"sync", "sync arm|disarm|inspect|timing|once | sync period MS COUNT | sync resolve EVIDENCE_ID",
      "ProbeSync/prepareSync/CanBusOwner::admitSync",
      "explicit exclusive producer arm; finite count; default 0x80 only", E::DEVICE_ACTION,
@@ -853,6 +856,7 @@ bool ProbeConsole::selectAxisServices(ProbeCommissioning* commissioning, DriveIo
         if (op.used && (op.commissioning || op.settings || op.ioAssignment || op.ioSample)) return false;
     if (driveIo_ && settings_ == driveIo_->settings()) settings_ = nullptr;
     commissioning_ = commissioning;
+    attachRepairCommissioning();
     driveIo_ = io;
     return true;
 }
@@ -1589,6 +1593,7 @@ void ProbeConsole::service(uint64_t now) noexcept {
     for (MotionAttachment& attachment : motions_)
         if (attachment.motion)
             attachment.motion->service(now);
+    if (sync_ && sync_->active() && !app_.nodeWorkAllowed(0)) sync_->cancel(now);
     if (sync_)
         sync_->service(now);
     if (groupStop_)
@@ -1737,6 +1742,7 @@ void ProbeConsole::dispatch(ConsoleLine& line, uint64_t now) noexcept {
     }
     if (equal(name, "memory") && (readMemory_ || line.count > 1)) { dispatchMemory(line); return; }
     if (equal(name, "nodes")) { dispatchNodes(line, now); return; }
+    if (equal(name, "repair")) { dispatchRepair(line, now); return; }
     if (equal(name, "job")) {
         if (runtime_)
             runtime_->dispatchJob(line, now);
@@ -2934,6 +2940,7 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             ok();
             appendSyncTiming(text, json, *sync_);
         } else if (count == 2 && equal(line.token(1), "arm")) {
+            if (!app_.nodeWorkAllowed(0)) { reject("node_unavailable"); return; }
             const auto* selected = app_.selected();
             const auto facts = app_.hostInterfaceFacts();
             if (!selected || selected->channel.binding.endpoint.protocol != M::Protocol::CANOPEN ||
@@ -2971,6 +2978,7 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
                 reject("finite_sync_arguments_required");
                 return;
             }
+            if (!app_.nodeWorkAllowed(0)) { reject("node_unavailable"); return; }
             Operation* op = available();
             if (!op) {
                 reject("retained_results_full");

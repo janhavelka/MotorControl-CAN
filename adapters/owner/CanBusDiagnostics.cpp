@@ -232,11 +232,13 @@ void CanBusOwner::recordTerminal(Slot& slot) noexcept {
     if (index >= 0 && completion.evidence != EvidenceClass::LOCAL_END) {
         Health& health = health_[index].value;
         if (completion.evidence == EvidenceClass::ANSWERED) {
+            detail::add(health.successGeneration);
             detail::add(health.totalSuccess);
             health.consecutiveFailures = 0;
             health.lastOkUs = completion.service.completedUs;
             health.lastOkKnown = true;
         } else {
+            if (completion.evidence == EvidenceClass::ANSWERED_WITH_ERROR) detail::add(health.errorGeneration);
             detail::add(completion.evidence == EvidenceClass::NO_ANSWER ? health.totalMisses
                                                                         : health.totalErrors);
             detail::add(health.totalFailures);
