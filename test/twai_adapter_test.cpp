@@ -1444,6 +1444,45 @@ void sameTickReplyOvertakesTxDoneAndBlocksUrgentForOneTurn() {
           O::BusAdmission::ACCEPTED);
 }
 
+void sharedRawPromotionKeepsStopPriority() {
+    Rig r;
+    O::IdentifierPlan plan;
+    plan.count = 1;
+    plan.ranges[0].first = plan.ranges[0].last = 0x680;
+    O::RawDomainCallbacks sink;
+    sink.receive = [](void*, const O::ReceivedFrame&, uint64_t) {};
+    sink.controller = [](void*, C::ControllerState, uint32_t, uint64_t) {};
+    CHECK(r.owner.activateRawDomain(plan, sink, 0, nullptr, 0, 1));
+    r.request(1);
+    r.stage(0); // Keep the earlier ordinary SDO in the adapter's software queue.
+    CHECK(r.sdk.submits == 0);
+    O::RawWork raw;
+    raw.frame = frame(0x680, 1);
+    raw.deadlineUs = 100;
+    O::RawRequestId rawIds[O::CanBusOwner::RAW_SLOTS - 1];
+    for (unsigned i = 0; i < O::CanBusOwner::RAW_SLOTS - 1; ++i) {
+        raw.frame.data[0] = uint8_t(i + 1);
+        CHECK(r.owner.admitRaw(raw, r.now, rawIds[i]) == O::BusAdmission::ACCEPTED);
+        r.stage(i + 1); // Fill the adapter's ordinary RAW space without an SDK submission.
+    }
+    r.urgentStop(2, 1000, 100);
+    uint64_t now = r.now + 1;
+    r.turn(now);
+    CHECK(r.sdk.submits == 1 && sameWire(r.sdk.sent[0], stopRequest(2)));
+    const uint64_t firstRawSubmitUs = now + 1;
+    for (unsigned i = 0; i < O::CanBusOwner::RAW_SLOTS - 1; ++i) {
+        r.sdk.complete(true);
+        r.turn(++now);
+        CHECK(r.sdk.submits == i + 2 && r.sdk.sent[i + 1].id == 0x680 && r.sdk.sent[i + 1].data[0] == i + 1);
+    }
+    r.sdk.complete(true);
+    r.turn(++now);
+    CHECK(r.sdk.submits == O::CanBusOwner::RAW_SLOTS + 1 && r.sdk.sent[O::CanBusOwner::RAW_SLOTS].id == 0x601);
+    const auto* local = r.owner.rawResult(rawIds[0]);
+    CHECK(local && local->reportKnown && local->report.transmitted && local->retired);
+    CHECK(local->completionEarliestUs == firstRawSubmitUs && local->completionLatestUs == firstRawSubmitUs + 1);
+}
+
 void controllerFailureWhileQueuedAndActive() {
     for (unsigned kind = 0; kind < 3; ++kind) {
         Rig r;
@@ -2397,8 +2436,10 @@ int main() {
         noAckStaysActiveUntilRecoveryRetiresBothSlots();
     rxInterruptDuringPromotionDefersWithoutQuarantine();
     sameTickReplyOvertakesTxDoneAndBlocksUrgentForOneTurn();
-    if (PAIRED_CHANNELS)
+    if (PAIRED_CHANNELS) {
+        sharedRawPromotionKeepsStopPriority();
         controllerFailureWhileQueuedAndActive();
+    }
     busOffWithAnActiveFrameAndAFinalReport();
     retirementNeverImpliesNotDelivered();
     deferredWithdrawalNeverTouchesTheSdk();

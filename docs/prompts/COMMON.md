@@ -35,7 +35,7 @@ removed `--released-by-recorded-stop`), never a typed power-up shaft observation
    `1800:03`), no RPDO frame on `0x200+node`, no NMT Reset Node or Reset Communication, no NMT Stop to a moving drive. No
    `250A`, `2500=0`, `2501`-`2520`, `605D`, `2202=1`, `60FE`, output functions `2400:0B`-`0F`, input filters
    `2401`-`2407`, and no write to DI0..DI2 or of input codes 4 to 6 (prompt 77 rule 5). No mixed-protocol frames
-   (prompt 63 item 5). No eFuse burn.
+   (prompt 63 item 6). No eFuse burn.
 3. **Allowed in RAM, read back and restored in the same session:** `2201` below a 2.5 MHz command pulse rate
    (rpm x `2201` / 60), `2500` 1 and 2 (no open-loop enable), `6060`, `6081`, `6083`, `6084`, `60FF`, `607A`, DI3..DI6
    under prompt 77 rule 5, TPDO1 transmission type `1800:02` 1 and 255, the event timer `1800:05` 0 and 100, and the

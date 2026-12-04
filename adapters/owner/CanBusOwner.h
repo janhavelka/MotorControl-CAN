@@ -6,6 +6,7 @@
  */
 #pragma once
 #include "CanBusTypes.h"
+#include "IdentifierPlan.h"
 #include <MotorControlCAN/ActionOperation.h>
 namespace MotorControlCANExample { class AxisSession; }
 
@@ -439,6 +440,41 @@ class CanBusOwner {
      * frames enter normal adapter routing exactly once before observer copies.
      */
     bool service(uint64_t nowUs, const ServiceBudget& budget) noexcept;
+
+    enum {
+        RAW_SLOTS = 4 ///< Three ordinary results and one reserved stop slot.
+    };
+    /** Install one copied identifier plan. Shared mode freezes local route configuration.
+     * @param plan Checked standard/extended ranges, including declared broadcasts.
+     * @param callbacks Borrowed cooperative callbacks, both required until deactivation.
+     * @param nowUs Current owner time.
+     * @param reviewedIds Additional CANopen identifiers from the fixture review, including remote routes and format.
+     * @param count Number of reviewed IDs (up to 2048). Array borrowed during this call only.
+     * @param review Nonzero shared-mode fixture decision covering every device's IDs, broadcasts and format behavior.
+     * @return True on activation. No frame is transmitted. Exclusive activation requires a CANopen-free interface.
+     */
+    bool activateRawDomain(const IdentifierPlan& plan, const RawDomainCallbacks& callbacks, uint64_t nowUs,
+                           const IdentifierRange* reviewedIds = nullptr, size_t count = 0,
+                           uint32_t review = 0) noexcept;
+    /** @param nowUs Current owner time. @return True after all raw results are released and local TX is retired. */
+    bool deactivateRawDomain(uint64_t nowUs) noexcept;
+    /** @param work Copied raw frame and deadline. @param nowUs Current owner time.
+     * @param output Unchanged on rejection. @return Local admission only.
+     */
+    BusAdmission admitRaw(const RawWork& work, uint64_t nowUs, RawRequestId& output) noexcept;
+    /** @param id Exact admission. @return Borrowed result until release, with retirement refined by later evidence. */
+    const RawResult* rawResult(RawRequestId id) const noexcept;
+    /** @param id Exact admission. @return True only for a terminal with established local retirement. */
+    bool releaseRaw(RawRequestId id) noexcept;
+    /** @param id Exact raw handoff. @param nowUs Current adapter time. @return Still eligible for SDK submission. */
+    bool canTransmitRaw(RawRequestId id, uint64_t nowUs) const noexcept;
+    /** @param id Exact handoff. @return True during enqueue when software storage has accepted it before SDK contact. */
+    bool holdRawHandoff(RawRequestId id) noexcept;
+    /** @param id Exact held handoff. @param nowUs SDK handoff time. @return True when submission is recorded. */
+    bool noteRawSubmitted(RawRequestId id, uint64_t nowUs) noexcept;
+    /** @param id Candidate handoff. @return Priority rank when the controller queue contains raw work.
+     */
+    unsigned rawQueuePriority(TransportTxId id) const noexcept;
     /** Inspect authoritative local TX retirement for one configured adapter slot.
      * @param[in] slot Existing fixed SDO channel slot, independent of wire node ID.
      * @return True only when native software staging is empty and the owner has
@@ -671,6 +707,27 @@ class CanBusOwner {
     }
 
   private:
+    struct RawSlot {
+        RawWork work;
+        RawResult result;
+        uint32_t epoch = 0;
+        uint64_t submittedUs = 0;
+        bool held = false;
+        bool triedRetire = false;
+        bool txExpired = false;
+    };
+    IdentifierPlan rawPlan_;
+    RawDomainCallbacks rawCallbacks_;
+    RawSlot raw_[RAW_SLOTS];
+    bool rawEnqueue_ = false;
+    int rawSlot(RawRequestId id) const noexcept;
+    bool exclusiveRaw() const noexcept { return rawPlan_.count && rawPlan_.exclusive; }
+    bool canopenTxOutstanding() const noexcept;
+    bool transmitRaw(uint64_t nowUs) noexcept;
+    void finishRaw(RawSlot& slot, RawOutcome reason, uint64_t nowUs) noexcept;
+    void settleRaw(uint64_t nowUs, bool tryRetire, bool invalidated = false) noexcept;
+    void reportRaw(const TxReport& report, uint64_t nowUs) noexcept;
+    void notifyRaw(MotorControlCAN::CANOPEN::ControllerState state, uint64_t nowUs) noexcept;
     friend class MotorControlCANExample::AxisSession;
     bool nodeIdle(uint8_t slot, SequenceId session, uint8_t newAddress, bool editing) const noexcept;
     void noteReviewedSetting(RequestId id) noexcept { slots_[id.slot].completion.reviewedSetting = true; }
@@ -773,6 +830,7 @@ class CanBusOwner {
     void markerTerminal(unsigned slot, uint64_t nowUs) noexcept;
     void noteReuse() noexcept;
     void expireHandoffs(uint64_t nowUs) noexcept;
+    void noteTxExpired(TransportTxId id, uint32_t epoch, uint64_t nowUs) noexcept;
     void listener(bool absent, uint64_t nowUs) noexcept;
     void resyncTrace(unsigned channel, ResyncStep step, uint64_t nowUs) noexcept;
     void observePresence(const ReceivedFrame& frame, bool accepted, uint64_t nowUs) noexcept;

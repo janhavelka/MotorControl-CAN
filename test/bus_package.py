@@ -14,7 +14,7 @@ ADAPTER_FILES = {
     "canopennode": """CMakeLists.txt Capacity.h CO_driver_target.h Driver.cpp Kconfig.capacity
         Network.cpp NetworkState.h Nmt.cpp Nmt.h Pdo.cpp PdoState.h SdoClient.cpp SdoClient.h
         capacity.cmake""".split(),
-    "owner": """CMakeLists.txt CanBusDiagnostics.cpp CanBusOwner.cpp CanBusOwner.h CanBusTypes.h
+    "owner": """CMakeLists.txt CanBusDiagnostics.cpp CanBusOwner.cpp CanBusOwner.h CanBusTypes.h IdentifierPlan.h
         LichuanAxisProfile.cpp LichuanAxisProfile.h LichuanAxisSession.cpp LichuanAxisSession.h
         OwnerCounters.h""".split(),
     "twai": "CMakeLists.txt IdfTwaiDriver.cpp IdfTwaiDriver.h TwaiAdapter.cpp TwaiAdapter.h".split(),
@@ -82,7 +82,7 @@ def check_install(prefix, source, component, msvc):
                   if entry["upstream_path"].endswith(".h"))
     if "CanBusOwner" in components:
         public.update("owner/" + name for name in ("LichuanAxisSession.h", "LichuanAxisProfile.h",
-                                                   "CanBusOwner.h", "CanBusTypes.h"))
+                                                   "CanBusOwner.h", "CanBusTypes.h", "IdentifierPlan.h"))
         archived.append("MotorControlCANOwner")
     if "Twai" in components:
         public.add("twai/TwaiAdapter.h")

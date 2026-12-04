@@ -2,8 +2,8 @@
 
 Prepared 2026-11-19 at `5045423d`; revised the same day at `f3c3870a` after an independent
 [audit](audit.md) ([application](audit_application.md)) and at `139748e9` after two family
-audits ([round 2](audit_application.md#round-2-family-audits-19-november-2026)). **No additional profile, seam or
-command below is implemented.** Every further drive family gets its own promptset (README,
+audits ([round 2](audit_application.md#round-2-family-audits-19-november-2026)). The seam table records later
+implementation handoffs. Every further drive family gets its own promptset (README,
 execution contract, numbered stages, progress). Those sets keep their own evidence, object
 policy, units, sequences and qualification. This set holds what they share: the inventory
 of reusable code, the intake rules for evidence and tooling, and the contract for plugging a
@@ -57,7 +57,7 @@ owner and adapters are repository builds; package tests cover the core and profi
 | S6 Console family entry, per-record JSONL profile, runner validation | Envelope and `scripts/console_jsonl.py` fixed to `lichuan_c` | First family to claim it | None | Not landed |
 | S7 Per-family ledger, generator, operation checker and verifier registration, with the first header's package entries | Lichuan checker scans every public header; install rules and `test/package_test.py` sets name Lichuan and core files only | Family stage that adds the first new public header (stage 01 intake rules), claimed before its first shared registration edit | None | Not landed |
 | S8 Shared CiA 402 helpers | None; controlword/statusword handling is Lichuan-local | First family whose evidence needs the same semantics as Lichuan | None | Not landed |
-| S9 Second protocol on one interface (identifier plan, route, raw transmit) | Owner admits only SDO work (including best-effort stops and drain markers), NMT and SYNC | [Prompt 63](../63_mixed_protocols.md) | Prompt 63 | Pending |
+| S9 Second protocol on one interface (identifier plan, route, raw transmit) | One raw domain shares reviewed disjoint IDs or claims a dedicated interface. The exclusive domain supplies stop precedence, capture evidence and raw TX disposition. | [Prompt 63](../63_mixed_protocols.md) | Prompt 63 | [Owner contract](../../can_owner.md#raw-protocol-domains) and [implementation report](../../reports/prompt_63.md). Rerun `mixed_protocol` before consuming this seam. Physical compatibility stays fixture-specific. |
 | S10 Reviewed SDO reuse policy per binding | Every channel starts with `SdoReuse()`: marker reads of 1000:00 and 1018:01-03 (Lichuan DEC-1) | First CANopen family to claim it | None | Not landed |
 | S11 Host heartbeat producer (owner-produced `0x700+host` frames at an application period, so a drive's heartbeat consumer `1016h` can supervise the host; the period check counts TX delay under load, not only owner service, and the producer is rechecked when a `1016h` write is handed to the controller) | None: the owner produces NMT and SYNC only; drive-side host-loss supervision cannot be configured meaningfully without it | First CANopen family to claim it | None | Not landed |
 | S12 Owner-admitted RTR frames for node guarding, where a family documents guarding and no heartbeat | None: the owner admits no RTR work | First family whose evidence needs it | None | Not landed |

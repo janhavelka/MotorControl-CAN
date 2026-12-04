@@ -23,6 +23,14 @@ The [owner contract](https://github.com/janhavelka/MotorControl-CAN/blob/main/do
 service can confirm a native exchange, but cannot declare a motor stopped or an
 axis healthy. Generic axis state does not acquire mandatory CANopen fields.
 
+The application can explicitly share an interface with a second protocol
+after checking the installed routes, configured device COB-IDs, broadcasts
+and device handling of both wire formats. The predefined connection set alone
+cannot qualify a shared identifier plan. An active shared plan freezes local
+route configuration. A CANopen boot-up or controller loss or recovery
+withdraws the shared plan's current fixture evidence. An active exclusive
+raw domain prevents CANopen setup and traffic on that interface. [Owner domain contract](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/can_owner.md#raw-protocol-domains)
+
 ## Production frame and scalar boundary
 
 [`Frame`](../include/MotorControlCAN/can/Frame.h) owns up to eight Classical CAN

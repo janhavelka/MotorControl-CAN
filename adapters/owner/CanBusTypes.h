@@ -252,6 +252,11 @@ struct RpdoTerminal {
     uint64_t handoffUs = 0;   ///< The owner's handoff to the transport; zero if never handed off.
     uint64_t completedUs = 0; ///< Terminal time.
 };
+/** Local one-shot foreign frame identity. */
+struct RawRequestId {
+    const CanBusOwner* owner = nullptr; ///< Stationary originating owner.
+    uint32_t generation = 0; ///< Nonzero nonwrapping local serial.
+};
 /** Exact application transport identity; the selected payload alone is meaningful.
  * SDO frame IDs and NMT/SYNC admission IDs are local correlation, absent from CAN.
  */
@@ -261,13 +266,22 @@ struct TransportTxId {
         SDO, ///< SDO admission plus exact frame number.
         NMT, ///< One-shot explicit NMT manager admission.
         SYNC, ///< Explicit unconfirmed SYNC production.
-        RPDO  ///< One-shot host RPDO frame (prompt 61).
+        RPDO, ///< One-shot host RPDO frame.
+        RAW   ///< One-shot application protocol frame.
     };
-    Kind kind = Kind::SDO; ///< Selects sdo, nmt or sync.
+    Kind kind = Kind::SDO; ///< Selects exactly one identity below.
     SyncRequestId sync; ///< Exact owner SYNC handoff when kind is SYNC.
     MotorControlCAN::CANOPEN::SdoTxId sdo; ///< Exact SDO admission/frame when kind is SDO.
     MotorControlCAN::CANOPEN::NmtRequestId nmt; ///< One-shot NMT handoff when kind is NMT.
     RpdoRequestId rpdo; ///< One-shot RPDO handoff when kind is RPDO.
+    RawRequestId raw; ///< One-shot foreign handoff when kind is RAW.
+    /** @param id Exact raw handoff. @return Explicit tagged identity. */
+    static TransportTxId fromRaw(RawRequestId id) noexcept {
+        TransportTxId result;
+        result.kind = Kind::RAW;
+        result.raw = id;
+        return result;
+    }
     /** @param id Exact RPDO handoff. @return Explicit tagged identity. */
     static TransportTxId fromRpdo(RpdoRequestId id) noexcept {
         TransportTxId result;
@@ -304,6 +318,8 @@ inline bool sameTransportTxId(TransportTxId a, TransportTxId b) noexcept {
         ? a.nmt.owner == b.nmt.owner && a.nmt.generation == b.nmt.generation
         : a.kind == TransportTxId::Kind::RPDO
         ? a.rpdo.owner == b.rpdo.owner && a.rpdo.generation == b.rpdo.generation
+        : a.kind == TransportTxId::Kind::RAW
+        ? a.raw.owner == b.raw.owner && a.raw.generation == b.raw.generation
         : a.sdo.request.owner == b.sdo.request.owner &&
           a.sdo.request.channel == b.sdo.request.channel &&
           a.sdo.request.generation == b.sdo.request.generation && a.sdo.frame == b.sdo.frame);
@@ -503,6 +519,44 @@ struct TxReport {
     uint32_t controllerEpoch =
         1; ///< Original enqueue epoch. Both results prove no later TX of this frame.
 };
+/** Application protocol terminal reason. None proves remote acceptance. */
+enum class RawOutcome : uint8_t {
+    PENDING,    ///< Accepted locally and still eligible.
+    LOCAL_TX,   ///< Final controller report confirmed TX.
+    FAILED,     ///< Final transport failure, see evidence for whether it reached the SDK.
+    DEADLINE,   ///< Absolute deadline ended local work.
+    SUPERSEDED, ///< A later exclusive stop ended local work.
+    INVALIDATED, ///< A shared-domain identifier review lost its current fixture evidence.
+    CONTROLLER  ///< Interface invalidation ended local work.
+};
+/** Copied one-shot raw work. The caller implements protocol semantics. */
+struct RawWork {
+    Frame frame; ///< Classical frame within the active plan.
+    uint64_t deadlineUs = 0; ///< Exclusive deadline in owner monotonic microseconds.
+    bool stop = false; ///< Exclusive only. Supersedes earlier ordinary work in the domain.
+};
+/** Retained local evidence. Late reports may refine disposition after terminal reason is set. */
+struct RawResult {
+    RawRequestId id; ///< Exact frame admission identity.
+    RawOutcome outcome = RawOutcome::PENDING; ///< First local terminal reason.
+    bool handed = false; ///< Transport enqueue was called. Handoff time is valid, including zero.
+    bool enqueueAccepted = false; ///< The enqueue callback returned true. Local queue evidence only.
+    uint64_t handoffUs = 0; ///< Supplied time of owner handoff.
+    bool retired = false; ///< A later transmission is excluded locally.
+    uint64_t retiredUs = 0; ///< Time at which local retirement was established, valid when retired.
+    bool provedUnsent = false; ///< Frame never reached the controller.
+    bool reportKnown = false; ///< A matching final report was received.
+    TxReport report; ///< Copied final controller result, when known.
+    uint64_t completionEarliestUs = 0; ///< Inclusive bound from local submission or handoff.
+    uint64_t completionLatestUs = 0; ///< Inclusive bound from processing the report.
+};
+/** Cooperative application callbacks. Copy retained receive data during the call. */
+struct RawDomainCallbacks {
+    void* context = nullptr; ///< Borrowed until deactivation; callbacks must not reenter the owner.
+    void (*receive)(void*, const ReceivedFrame&, uint64_t) = nullptr; ///< Qualified ingress and processing time.
+    void (*controller)(void*, MotorControlCAN::CANOPEN::ControllerState, uint32_t, uint64_t) = nullptr;
+    ///< Controller state, local epoch and supplied processing time. AVAILABLE after retired recovery.
+};
 /** Narrow synchronous application/controller boundary; no hidden receiver/task.
  * Callback contexts outlive the owner. Calls never reenter it or service storage.
  * receive/takeTxReport publish complete outputs only on true and retain no pointers.
@@ -542,7 +596,7 @@ struct ServiceBudget {
     uint8_t rx = 0;     ///< Max receive callbacks, clamped to RX_LIMIT; false stops draining.
     uint8_t tx = 0;     ///< Max one-shot enqueues, clamped to TX_LIMIT.
     uint8_t events = 0; ///< Max report callbacks, clamped to EVENT_LIMIT; nonzero also permits
-                        ///< at most CHANNELS+2 one-shot SDO/NMT/SYNC retirement callbacks.
+                        ///< bounded one-shot retirement callbacks for SDO/NMT/SYNC/RPDO and raw frames.
     uint8_t starts = 0; ///< Max new adapter admissions, clamped to START_LIMIT; needs TX budget.
     uint8_t recovery =
         0; ///< Max one recovery poll per turn; zero does not poll, deadline still expires.

@@ -81,8 +81,63 @@ bool sameExperiment(const SdoTransfer& a, const SdoTransfer& b) {
 }
 } // namespace
 
+bool SdoClient::hasCanopenConfiguration() const noexcept {
+    for (unsigned i = 0; i < CHANNELS; ++i)
+        if (channels_[i].configured || channels_[i].networkConfigured || restrictedNodes_[i]) return true;
+    for (const PdoSlot& slot : pdos_)
+        if (slot.bound) return true;
+    return false;
+}
+
+bool SdoClient::canopenIdentifierClaimed(uint32_t id, bool extended) const noexcept {
+    if (pdoIdentifier(id, extended)) return true;
+    if (extended) return false;
+    if (id == CO_CAN_ID_NMT_SERVICE || id == CO_CAN_ID_GFC || id == CO_CAN_ID_SYNC || id == CO_CAN_ID_TIME ||
+        id == CO_CAN_ID_LSS_SLV || id == CO_CAN_ID_LSS_MST) return true;
+    constexpr uint16_t defaultBases[] = {CO_CAN_ID_EMERGENCY, CO_CAN_ID_TPDO_1, CO_CAN_ID_RPDO_1,
+        CO_CAN_ID_TPDO_2, CO_CAN_ID_RPDO_2, CO_CAN_ID_TPDO_3, CO_CAN_ID_RPDO_3, CO_CAN_ID_TPDO_4,
+        CO_CAN_ID_RPDO_4, CO_CAN_ID_SDO_SRV, CO_CAN_ID_SDO_CLI, CO_CAN_ID_HEARTBEAT};
+    for (unsigned i = 0; i < CHANNELS; ++i) {
+        const Channel& channel = channels_[i];
+        if (channel.configured && (id == channel.route.clientToServerId || id == channel.route.serverToClientId))
+            return true;
+        if (channel.networkConfigured && (id == channel.network.route.heartbeatId || id == channel.network.route.emcyId))
+            return true;
+        const unsigned address = channel.configured ? channel.route.binding.endpoint.address :
+            channel.networkConfigured ? channel.network.route.binding.endpoint.address : restrictedNodes_[i];
+        if (address)
+            for (const uint16_t base : defaultBases)
+                if (id == base + address) return true;
+    }
+    return false;
+}
+
+bool SdoClient::lockCanopenConfiguration(bool exclusive) noexcept {
+    if (protocolMode_ != ProtocolMode::CANOPEN || (exclusive && hasCanopenConfiguration()) ||
+        (nmtOccupied_ && !nmtTerminal_)) return false;
+    for (const Channel& channel : channels_)
+        if ((channel.occupied && !channel.terminal) || channel.handoffLive || channel.txLive || channel.cleanup)
+            return false;
+    rawConfigurationCurrent_ = true;
+    protocolMode_ = exclusive ? ProtocolMode::EXCLUSIVE : ProtocolMode::SHARED;
+    return true;
+}
+
+bool SdoClient::permitsProtocolTransfer(const SdoTransfer& work) const noexcept {
+    if (protocolMode_ == ProtocolMode::EXCLUSIVE) return false;
+    if (protocolMode_ != ProtocolMode::SHARED || work.direction != SdoDirection::DOWNLOAD) return true;
+    // Communication profile objects that can change routing or reload communication settings.
+    // The Lichuan node and save/restore objects are also reserved in shared mode. Endpoint
+    // profile numbers are application-owned, so an address or profile number cannot qualify them.
+    const uint16_t index = work.index;
+    return index != 0x1005 && index != 0x1014 && index != 0x1010 && index != 0x1011 &&
+        index != 0x2203 && index != 0x2300 &&
+        !(index >= 0x1200 && index <= 0x12ff) &&
+        !(work.subindex == 1 && ((index >= 0x1400 && index <= 0x15ff) || (index >= 0x1800 && index <= 0x19ff)));
+}
+
 bool SdoClient::configure(uint8_t slot, const SdoChannel& route, bool confirmed, bool fresh) {
-    return !nmtOccupied_ && configureService(slot, route, confirmed, fresh);
+    return protocolMode_ == ProtocolMode::CANOPEN && !nmtOccupied_ && configureService(slot, route, confirmed, fresh);
 }
 
 bool SdoClient::configureService(uint8_t slot, const SdoChannel& route, bool confirmed, bool fresh) {
@@ -158,7 +213,7 @@ bool SdoClient::nmtHoldsAddress(unsigned address) const {
 }
 
 bool SdoClient::canReplaceNode(uint8_t slot, const NetworkRoute* next, uint64_t now) const {
-    if (slot >= CHANNELS || now < lastUs_) return false;
+    if (protocolMode_ != ProtocolMode::CANOPEN || slot >= CHANNELS || now < lastUs_) return false;
     const Channel& old = channels_[slot];
     if (old.occupied || old.unresolved || old.unconfirmedWrite || old.txLive || old.handoffLive || old.cleanup ||
         old.drainActive || old.experimentArmed || old.network.transitionPending || old.network.exhausted)
@@ -331,7 +386,7 @@ bool SdoClient::authorizeDownloadExperiment(uint8_t slot, const SdoTransfer& inp
 bool SdoClient::authorizeExperiment(uint8_t slot, const SdoTransfer& input,
                                    Generation nodeGeneration, uint32_t authorizationId,
                                    uint64_t now) {
-    if (slot >= CHANNELS || now < lastUs_ ||
+    if (!permitsProtocolTransfer(input) || slot >= CHANNELS || now < lastUs_ ||
         overlap(&input, sizeof input, this, sizeof *this)) return false;
     Channel& c = channels_[slot];
     const int anchor = networkAnchor(slot);
@@ -546,6 +601,7 @@ bool SdoClient::admitBestEffortStop(uint8_t slot, const SdoTransfer& work, uint6
     return true;
 }
 bool SdoClient::checkShape(const Channel& c, const SdoTransfer& work, uint64_t now) const {
+    if (!permitsProtocolTransfer(work)) return false;
     if (!permitsNodeWrite(work.channel.binding.endpoint.address) &&
         (work.direction != SdoDirection::UPLOAD || !repeatableReadEffect(work.readEffect))) return false;
     const uint8_t slot = static_cast<uint8_t>(&c - channels_);
@@ -1150,6 +1206,7 @@ bool SdoClient::reboot(uint8_t node, uint64_t now) {
     for (Channel& c : channels_) {
         expire(c, now);
         if (!c.configured || c.route.binding.endpoint.address != node) continue;
+        invalidateRawConfiguration();
         retire(c);
         c.unresolved = true;
         finish(c, SdoOutcome::REBOOT, now);

@@ -31,6 +31,31 @@ C::SdoChannel route(uint8_t node = 1) {
     c.serverToClientId = 0x580u + node;
     return c;
 }
+
+void configuredIdentifierClaims() {
+    C::SdoClient services;
+    CHECK(!services.hasCanopenConfiguration());
+    CHECK(services.canopenIdentifierClaimed(0x000, false));
+    CHECK(!services.canopenIdentifierClaimed(0x241, false));
+
+    C::SdoChannel configured = route();
+    configured.serverToClientId = 0x680;
+    // The local route can exist before installing a network anchor or an owner's binding.
+    CHECK(services.configure(0, configured, false, true));
+    CHECK(services.hasCanopenConfiguration());
+    CHECK(services.canopenIdentifierClaimed(0x680, false));
+    CHECK(!services.canopenIdentifierClaimed(0x680, true));
+    CHECK(services.canopenIdentifierClaimed(0x201, false));
+    CHECK(!services.canopenIdentifierClaimed(0x202, false));
+
+    C::SdoClient reserved;
+    CHECK(reserved.replaceNode(0, nullptr, 3, 0));
+    CHECK(reserved.hasCanopenConfiguration());
+    CHECK(reserved.canopenIdentifierClaimed(0x203, false));
+    CHECK(reserved.replaceNode(0, nullptr, 0, 0));
+    CHECK(!reserved.hasCanopenConfiguration());
+}
+
 C::SdoTransfer work(bool download = true, uint8_t size = 2) {
     C::SdoTransfer w;
     w.channel = route();
@@ -1482,6 +1507,7 @@ void shortFrameWhileWaitingRefusesReuse() {
 } // namespace
 
 int main() {
+    configuredIdentifierClaims();
     cancelEveryTxBoundary(); failedPremisesCannotReopen(); controllerCacheSurvivesLocalInvalidation();
     cleanupEligibilityAfterReleaseAndInvalidation();
     if (PAIRED_CHANNELS) distinctRouteAndUnrelatedEvents();

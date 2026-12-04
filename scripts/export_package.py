@@ -43,7 +43,7 @@ def bus_files():
         "canopennode": ("CMakeLists.txt CO_driver_target.h Capacity.h Driver.cpp Network.cpp "
                         "NetworkState.h Nmt.cpp Nmt.h Pdo.cpp PdoState.h SdoClient.cpp SdoClient.h "
                         "Kconfig.capacity capacity.cmake"),
-        "owner": ("CMakeLists.txt CanBusDiagnostics.cpp CanBusOwner.cpp CanBusOwner.h CanBusTypes.h "
+        "owner": ("CMakeLists.txt CanBusDiagnostics.cpp CanBusOwner.cpp CanBusOwner.h CanBusTypes.h IdentifierPlan.h "
                   "LichuanAxisSession.cpp LichuanAxisSession.h LichuanAxisProfile.cpp "
                   "LichuanAxisProfile.h OwnerCounters.h"),
         "twai": "CMakeLists.txt IdfTwaiDriver.cpp IdfTwaiDriver.h TwaiAdapter.cpp TwaiAdapter.h",

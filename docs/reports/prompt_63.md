@@ -1,7 +1,8 @@
 # Prompt 63 report: other CAN protocols on the same bus as CANopen
 
-State: In progress (stage (a), 2026-12-02). Run by the unattended Claude loop of 2026-11-23
-([COMMON "Owner absence", Schedule](../prompts/COMMON.md#owner-absence-20-november-to-about-4-december-2026)).
+State: Partial. The owner supports shared and exclusive raw domains. The
+physical mixed-traffic trial remains deferred until the owner's return is
+recorded. [Owner domain contract](../can_owner.md#raw-protocol-domains)
 
 ## Starting point
 
@@ -96,9 +97,57 @@ Final (stage (d)): `python scripts/verify.py --mode full`, `doxygen Doxyfile` (1
 `--target component` when the portable core changes, and CI (`verify.yml`) on the exact pushed commit (a major,
 cross-module owner change). Verbose output goes to `C:\agent_loop\MotorControl-CAN\p63\logs\`.
 
-## Remaining
+## Integrated owner boundary
 
-- Stage (b): items 1-5 in the order of the lead decisions, starting with the plan type and validator (item 1) and
-  their host tests; then the RX branch, raw TX kind, notifications and exclusive activation.
-- Stages (c)-(d).
-- Item 6 bench: deferred, owner away (see above); README deferred table row to be added with the trial.
+Implementation started from `560de75a` on `main`. MotorControl-RS had reached
+`2e136eeee2dd9068de7ad9c43d49159f482aff5d` with a clean tree. Its owner and
+foreign-frame guidance in the stage (a) audit are unchanged across that delta.
+FieldCore-node's HEAD, clean state and audited RS485 seam are unchanged since
+the stage (a) audit.
+
+- `IdentifierPlan.h` checks format, inclusive ranges, overlap and fixed or
+  restricted CANopen standard identifiers against the pinned CANopenNode
+  rule. The owner also checks local CANopen claims and additional reviewed
+  fixture ranges in each wire format. The review is the application's
+  responsibility and must cover every connected device and its broadcasts.
+- Shared activation freezes local route changes. Exclusive activation checks
+  the owner and service store for CANopen configuration, production and TX
+  ownership. An empty service store can accept an exclusive whole-standard
+  plan. An active exclusive domain refuses reverse-order CANopen setup.
+  The existing `SdoClient` remains the owner's borrowed service store.
+- Shared admission refuses NMT reset, standard communication route writes
+  and Lichuan `2203` and `2300` writes. An accepted CANopen boot-up or controller
+  incident withdraws the fixture review before further raw dispatch or TX.
+  The owner settles pending raw work and keeps existing handoff uncertainty.
+  Reactivation requires releasing retired raw results and submitting a new
+  reviewed plan.
+- Raw receive consumes the same bounded input path with capture evidence.
+  Each domain receives controller events and handles its own invalidation.
+  The four owner slots reserve one for an exclusive stop. Handed-off work
+  without retirement proof retains its uncertainty and storage. Later TX
+  reports can refine that evidence. Native controller confirmation establishes
+  transmission only.
+- The plan declarations ship in the optional bus package. The core stays
+  independent of application ownership and device-specific raw semantics.
+  The [native mixed-protocol suite](../../test/mixed_protocol_test.cpp) tests
+  separation, ordering and retained evidence through a fake transport.
+
+## Integrated checks
+
+The focused Windows C++11 suite passed all eight mixed-domain, TWAI, SDO,
+NMT, SYNC, owner and recovery tests. The TWAI regression fills all three
+ordinary raw slots behind an earlier SDO and checks the SDK submission order.
+The adapter preserves all `CHANNELS + 2` CANopen software slots and reserves
+four separate raw slots. Strict Doxygen 1.13.2, the repository checker, prompt
+integrity and the optional bus ZIP inventory passed locally.
+
+## Physical remainder
+
+**NOT RUN, deferred: owner away.** Item 6 needs the attended CL86-C fixture
+with both drives released and the configured PDO, SYNC, EMCY and SDO COB-IDs
+read from both drives. The reviewed trial compares the expected SDO route and
+both nodes' statusword, EMCY and controller counters before and after the
+29-bit read-shaped frame and the candidate 11-bit range. Capture the fixture,
+firmware and raw traffic for the result. Use reviewed read-shaped payloads
+with no NMT command. These specimens' 29-bit format handling remains unknown.
+[Owner-return checklist](../prompts/README.md#deferred-to-owner-return)

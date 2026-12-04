@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Application CAN protocol domains (prompt 63)
+
+- Added fixed identifier plans and one-shot raw work to the optional bus
+  owner. Shared plans check CANopen claims and require a fixture review.
+  Exclusive plans reserve the whole standard identifier space and prevent
+  CANopen configuration and TX on the same interface.
+- Match raw ingress with capture evidence through the ordinary receive loop.
+  Retain local TX and retirement evidence, including possibly transmitted
+  work superseded by an exclusive stop, and notify applications of controller
+  fault and recovery events.
+
 ### Reference repair policy
 
 - Added per-node presence, managed read and setting attempts, checked standstill reconciliation, opt-in fault clearing and rate-limited controller recovery to the example worker. The shared `repair` console reports policy, actual attempts, deadlines, transitions and queue pressure.

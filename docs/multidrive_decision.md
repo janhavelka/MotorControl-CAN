@@ -64,6 +64,15 @@ The common layer must not assume a 7-bit CANopen node ID, object dictionary, NMT
 
 Concrete contrasts demonstrate why this boundary matters: N5 documents eight Rx/Tx PDO sets while the Lichuan EDS supplies four, and vendor object `0x2300` controls NanoJ on N5 but save/factory reset on Lichuan. Resource bounds and vendor action meanings belong to a selected profile, never to a universal object-number table. [Document/page evidence](audit/CANOPEN_DRIVE_SURVEY.md).
 
+One protocol per physical interface is the default. Prompt 63 adds a checked
+application-owned raw domain to the same CAN owner. Shared operation needs a
+fixture review of configured identifiers, broadcasts and frame format handling.
+A protocol that uses `0x000` as a broadcast can instead claim an exclusive
+interface without a CANopen binding. Raw TX disposition and local controller
+events let each protocol maintain its own operation and uncertainty evidence.
+Concrete non-CANopen profile support remains a separate assignment.
+[Owner domain contract](can_owner.md#raw-protocol-domains)
+
 ## Changes required for servo and multiple vendors
 
 | Concern | Required behavior |

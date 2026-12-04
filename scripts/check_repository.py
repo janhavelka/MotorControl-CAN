@@ -193,6 +193,7 @@ REQUIRED = {
     "examples/position_preview/main.cpp", "examples/position_preview/CMakeLists.txt", "examples/position_preview/README.md",
     "adapters/owner/CanBusTypes.h", "adapters/owner/CanBusOwner.h", "adapters/owner/CanBusOwner.cpp", "adapters/owner/CMakeLists.txt", "adapters/owner/README.md", "examples/common/CMakeLists.txt",
     "adapters/owner/CanBusDiagnostics.cpp", "adapters/owner/OwnerCounters.h", "test/can_bus_health_test.cpp",
+    "adapters/owner/IdentifierPlan.h", "test/mixed_protocol_test.cpp",
     "examples/common/DeviceEvidence.h", "examples/common/DeviceEvidence.cpp",
     "examples/device_evidence/CMakeLists.txt", "examples/device_evidence/main.cpp", "examples/device_evidence/README.md",
     "test/device_evidence_test.cpp",

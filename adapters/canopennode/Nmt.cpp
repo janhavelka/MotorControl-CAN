@@ -78,6 +78,8 @@ bool SdoClient::validNmt(NmtRequestId id) const {
     return id.owner == this && id.generation && nmtOccupied_ && id.generation == nmtGeneration_;
 }
 bool SdoClient::admitNmt(const NmtTransfer& input, uint64_t now, NmtRequestId& id) {
+    if (protocolMode_ == ProtocolMode::EXCLUSIVE ||
+        (protocolMode_ == ProtocolMode::SHARED && reset(input.command))) return false;
     if (!permitsNodeWrite(input.broadcast ? 0 : input.target.binding.endpoint.address)) return false;
     if (nmtOccupied_ || nmtGeneration_ == UINT32_MAX || now < lastUs_ ||
         controllerState_ == ControllerState::BUS_OFF || controllerState_ == ControllerState::RECOVERING ||

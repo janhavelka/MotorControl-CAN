@@ -199,7 +199,7 @@ void espCanEndPass(uint64_t startedUs, FirmwareProbe& firmware, IdfTwaiDriver& d
     CanQueueStats tx, rx, trace;
     const auto diagnostics = firmware.transport().diagnostics();
     tx.depth = firmware.transport().txDepth();
-    tx.capacity = TwaiAdapter::TX_CAPACITY;
+    tx.capacity = TwaiAdapter::TX_CAPACITY + TwaiAdapter::RAW_TX_CAPACITY;
     tx.highWater = diagnostics.txHighWater;
     tx.overflow = diagnostics.txFull;
     uint8_t depth = 0, capacity = 0, highWater = 0;

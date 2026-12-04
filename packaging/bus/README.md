@@ -9,7 +9,7 @@ CANopenNode subset requires a C99 compiler and a little-endian target.
 | --- | --- | --- |
 | Core (separate package) | `<MotorControlCAN/AxisSession.h>` and the other core headers | Exact requests, results and static profile dispatch |
 | CanopenNode | `SdoClient.h`, `NetworkState.h`, `Nmt.h`, `PdoState.h`, `Capacity.h` | Core and pinned CANopenNode services with caller-owned storage |
-| CanBusOwner | `CanBusOwner.h`, `CanBusTypes.h`, `LichuanAxisProfile.h`, `LichuanAxisSession.h` | CanopenNode and one owner per interface. Bind the common session to its concrete Lichuan context here |
+| CanBusOwner | `CanBusOwner.h`, `CanBusTypes.h`, `IdentifierPlan.h`, `LichuanAxisProfile.h`, `LichuanAxisSession.h` | CanopenNode and one owner per interface. The application can configure a raw protocol domain or bind the common session to its concrete Lichuan context |
 | Twai | `TwaiAdapter.h` | CanBusOwner and portable TWAI policy. Firmware builds also expose `IdfTwaiDriver.h` and compile the ESP-IDF driver |
 
 Include the bus headers by basename, for example `#include <CanBusOwner.h>`.

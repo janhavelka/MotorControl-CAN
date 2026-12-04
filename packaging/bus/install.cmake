@@ -41,7 +41,7 @@ foreach(index RANGE 0 ${last})
             DESTINATION "${headers}/stack/301" COMPONENT CanopenNode)
     endif()
 endforeach()
-install(FILES ${bus_sources}/owner/CanBusOwner.h ${bus_sources}/owner/CanBusTypes.h
+install(FILES ${bus_sources}/owner/CanBusOwner.h ${bus_sources}/owner/CanBusTypes.h ${bus_sources}/owner/IdentifierPlan.h
     ${bus_sources}/owner/LichuanAxisProfile.h ${bus_sources}/owner/LichuanAxisSession.h
     DESTINATION "${headers}/owner" COMPONENT CanBusOwner)
 install(FILES ${bus_sources}/twai/TwaiAdapter.h DESTINATION "${headers}/twai" COMPONENT Twai)

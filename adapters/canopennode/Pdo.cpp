@@ -63,6 +63,7 @@ bool SdoClient::currentPdoBinding(unsigned anchor, const Binding& binding) const
 }
 bool SdoClient::configurePdo(uint8_t slot, uint8_t nodeSlot, const PdoMapEvidence& input,
                              const PdoProfile& profile, PdoObserver observer, uint64_t now) {
+    if (protocolMode_ != ProtocolMode::CANOPEN) return false;
     const int anchor = networkAnchor(nodeSlot);
     if (slot >= PDO_ROUTES || anchor < 0 || nmtOccupied_ || now < lastUs_ || !validObserver(observer)) return false;
     const PdoMapEvidence evidence = input;

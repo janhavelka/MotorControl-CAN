@@ -95,7 +95,8 @@ int SdoClient::networkAnchor(uint8_t slot) const {
 }
 
 bool SdoClient::configureNetwork(uint8_t slot, const NetworkRoute& route, NetworkObserver observer, uint64_t now) {
-    if (nmtOccupied_ || slot >= CHANNELS || channels_[slot].networkConfigured || !validateNetworkRoute(route) ||
+    if (protocolMode_ != ProtocolMode::CANOPEN || nmtOccupied_ || slot >= CHANNELS ||
+        channels_[slot].networkConfigured || !validateNetworkRoute(route) ||
         pdoIdentifier(route.heartbeatId, false) || pdoIdentifier(route.emcyId, false) ||
         !validObserver(observer) || now < lastUs_ ||
         (channels_[slot].configured && !sameBinding(channels_[slot].route.binding, route.binding))) return false;
@@ -178,6 +179,7 @@ bool SdoClient::takeNetworkObservation(NetworkObservation& output) {
 }
 
 void SdoClient::invalidateNode(unsigned anchor, NetworkInvalidation cause, uint64_t now, bool resetObserved) {
+    if (cause == NetworkInvalidation::BOOTUP) invalidateRawConfiguration();
     expireNmt(now);
     NodeSnapshot& state = channels_[anchor].network;
     if (cause != NetworkInvalidation::NMT_RESET && state.transitionPending) {

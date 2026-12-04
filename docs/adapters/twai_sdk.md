@@ -130,12 +130,14 @@ The manifest now includes the GPIO and FreeRTOS sources supporting these facts.
 
 ## Selected bounds and failure behavior
 
-The adapter has two TX slots in total, including waiting work, the single SDK
-active frame and a retained transport report. A slot is not reusable while its
-report awaits owner consumption. The driver has a sixteen-entry RX ring, one TX
-completion mailbox and sticky fault/state/counter evidence. Admission reserves
-owned storage before publication. These are configured bounds, without a
-physical throughput or service-gap guarantee.
+The adapter reserves `CHANNELS + 2` software TX slots for CANopen and four
+separate slots for raw work. Queued work, the single SDK-active frame and unread
+reports occupy those slots. Raw work cannot fill the CANopen pool. When raw
+work is queued, an eligible stop ranks ahead of raw, which ranks ahead of
+ordinary SDO. An SDK-active frame can keep transmitting until the controller
+reports or proves retirement. The driver has a sixteen-entry RX ring, one TX
+completion mailbox and sticky fault/state/counter evidence. These are configured
+bounds. Throughput and service gaps depend on the fixture and workload.
 
 RX and TX callbacks copy bounded values into application-owned internal RAM;
 state/error callbacks retain sticky bounded evidence.

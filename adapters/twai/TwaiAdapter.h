@@ -134,7 +134,8 @@ class TwaiAdapter {
     enum {
         /// Shared slots for queued SDO, NMT, SYNC and RPDO frames, the active frame and unread reports.
         /// A full adapter refuses the next handoff and preserves its unread reports.
-        TX_CAPACITY = MotorControlCAN::CANOPEN::SdoClient::CHANNELS + 2
+        TX_CAPACITY = MotorControlCAN::CANOPEN::SdoClient::CHANNELS + 2,
+        RAW_TX_CAPACITY = CanBusOwner::RAW_SLOTS ///< Separate software slots preserve CANopen TX capacity.
     };
     /** Borrow stationary resources; construction performs no I/O.
      * @param services Same exclusive service store as the CAN owner.
@@ -217,7 +218,7 @@ class TwaiAdapter {
         MotorControlCAN::Frame frame;
         TxReport report;
         uint32_t serial = 0;
-    } slots_[TX_CAPACITY];
+    } slots_[TX_CAPACITY + RAW_TX_CAPACITY];
     MotorControlCAN::CANOPEN::SdoClient& services_;
     TwaiDriver driver_;
     void* interlockContext_ = nullptr;

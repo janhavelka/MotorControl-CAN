@@ -62,6 +62,7 @@ brackets are the defaults, which keep the earlier two-channel layout.
 | Recovery result | 1 separate slot | Pending or unread recovery blocks another recovery independently of request/result pressure |
 | External TX tracking | One per SDO channel, plus one each for NMT, SYNC and RPDO | Tracks the handoff and epoch through its final report, proven retirement or successful controller recovery. Includes cleanup aborts. The TWAI adapter has its own shared slot limit. |
 | NMT request/result | 1 separate retained slot | Explicit manager intent; TX outcome and observed network transition remain independent |
+| Raw request/results | 4 separate retained slots | Three ordinary slots and a dedicated exclusive stop slot. A terminal with outstanding TX keeps its slot until local retirement. |
 | Producer identities | `PRODUCERS` = max(4, N + 2) [4], numbered 1..PRODUCERS | Cyclic eligible-producer selection, independent of CAN node/subaxis or motor kind |
 | Active associations | N [2] slot indexes/native handles, one per channel | Refer to existing channels and canonical result slots; no second client or node state |
 | Binding health | At most N [2] channel-associated records | Cached logical-service totals, failure streak, timestamps and communication projection; protocol state stays in the adapter |
@@ -71,6 +72,50 @@ Two channels for one physical peer are synthetic ownership contrasts, not a
 claim that Lichuan provides a second server. The retained
 [prompt-6 proof](../experiments/api_ownership/README.md) stays test-only; its
 one-channel bridge, three slots and urgent prototype are not this owner.
+
+## Raw protocol domains
+
+Use one protocol per interface by default. `activateRawDomain` installs a
+copied `IdentifierPlan` for one application protocol. A plan describes up to
+eight disjoint inclusive ranges, each with a wire format and optional
+broadcast designation. A shared plan requires a nonzero application review
+of every device's receive and transmit identifiers, broadcasts and handling
+of the 11-bit versus 29-bit format. Supply up to 2,048 `IdentifierRange`
+claims covering all additional CANopen device-side routes on the fixture.
+The owner checks these claims and its loaded CANopen routes. An overlap, a
+restricted standard ID or a format-blind device refuses activation.
+Deactivate the domain before changing route configuration and review the
+new setup before reactivating it. Shared mode refuses NMT reset, standard
+COB-ID writes and Lichuan `2203` and `2300` writes, which can change or reload
+the actual communication settings. An accepted CANopen boot-up or controller
+loss or recovery invalidates the shared review. Raw admission and delivery
+stop until the application releases retired results, deactivates the domain
+and installs a fresh reviewed plan.
+
+An exclusive plan uses the entire 11-bit identifier space. Activation needs
+an interface free of CANopen bindings, configured channels and routes,
+armed producers and unfinished CANopen handoffs. The owner then refuses
+CANopen configuration and transmission on this interface, including before
+the first application protocol binding. This allows a protocol with a
+broadcast on `0x000` to run on its own interface.
+
+One bounded dispatcher calls the raw receive callback with the original
+`ReceivedFrame` and supplied processing time. Copy the capture time or
+bounds and any retained frame data before returning. Shared dispatch settles
+CANopen first. The callbacks run in the owner context and cannot reenter it.
+Controller callbacks report bus-off, recovery and availability with the
+owner epoch. Each protocol owns its own evidence invalidation.
+
+`admitRaw` copies the frame and an absolute deadline. There are four slots,
+including one reserved for an exclusive-domain stop. CANopen stops precede
+shared raw frames, which precede ordinary SDO work. In exclusive mode an
+admitted stop supersedes earlier ordinary raw work. Locally retained work
+can be retired before submission. A handed-off frame without a matching
+completion or proved retirement can still transmit. `rawResult` retains
+that uncertainty and refines local evidence when a late report arrives.
+The recorded handoff time and completion bounds use supplied owner time.
+Local confirmed TX establishes only transmission. The owner never resends
+a raw frame. Release each retired result before `deactivateRawDomain`.
 
 ## Capacity set
 

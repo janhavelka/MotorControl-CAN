@@ -11,6 +11,8 @@
 #include "301/CO_SDOclient.h"
 #include "301/CO_NMT_Heartbeat.h"
 
+namespace MotorControlCANOwner { class CanBusOwner; }
+
 namespace MotorControlCAN {
 namespace CANOPEN {
 class SdoClient;
@@ -72,6 +74,18 @@ public:
     SdoClient() = default; ///< Initializes storage without configuring or transmitting a route.
     SdoClient(const SdoClient&) = delete; ///< Callback addresses and owner identities cannot be copied.
     SdoClient& operator=(const SdoClient&) = delete; ///< Assignment cannot transfer live ownership.
+
+    /** @return True for a configured network, SDO or PDO route, or a reserved node address.
+     * Includes routes that have no application sequence or bound axis. No time, I/O or mutation.
+     */
+    bool hasCanopenConfiguration() const noexcept;
+    /** Report a claimed identifier at this adapter boundary.
+     * Includes configured routes, fixed standard service identifiers and the default set of
+     * each configured or reserved node. Unconfigured remote COB-IDs still need actual readback.
+     * @param id Classical CAN identifier. @param extended True for 29-bit format.
+     * @return True if the specified identifier and format are reserved locally.
+     */
+    bool canopenIdentifierClaimed(uint32_t id, bool extended) const noexcept;
 
     /** Admit one explicit manager request, without TX or remote state changes.
      * @param[in] work Copied command, bus/target and immutable future budgets.
@@ -790,6 +804,15 @@ public:
     const CO_CANmodule_t* port(uint8_t slot) const;
 
 private:
+    friend class ::MotorControlCANOwner::CanBusOwner;
+    enum class ProtocolMode : uint8_t { CANOPEN, SHARED, EXCLUSIVE };
+    bool lockCanopenConfiguration(bool exclusive) noexcept;
+    void unlockCanopenConfiguration() noexcept { protocolMode_ = ProtocolMode::CANOPEN; }
+    bool rawConfigurationCurrent() const noexcept {
+        return protocolMode_ != ProtocolMode::SHARED || rawConfigurationCurrent_;
+    }
+    void invalidateRawConfiguration() noexcept { rawConfigurationCurrent_ = false; }
+    bool permitsProtocolTransfer(const SdoTransfer& work) const noexcept;
     bool configureService(uint8_t slot, const SdoChannel& route, bool confirmed, bool fresh);
     bool nmtHoldsAddress(unsigned address) const;
     struct Channel {
@@ -854,6 +877,8 @@ private:
     uint8_t restrictedNodes_[CHANNELS] = {};
     uint64_t lastUs_ = 0;
     ControllerState controllerState_ = ControllerState::UNKNOWN;
+    ProtocolMode protocolMode_ = ProtocolMode::CANOPEN;
+    bool rawConfigurationCurrent_ = true;
     NetworkObservation networkHistory_[NETWORK_HISTORY];
     uint8_t networkHead_ = 0, networkCount_ = 0;
     uint32_t networkDropped_ = 0;

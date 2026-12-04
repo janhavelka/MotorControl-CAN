@@ -62,3 +62,4 @@ INPUT += examples/common/ApplicationIo.h examples/common/HardwareWatchdog.h exam
 INPUT += examples/common/GroupStop.h examples/common/StopLine.h examples/common/StartupColdStorage.h docs/multi_axis.md
 
 INPUT += packaging/bus/README.md adapters/canopennode/CO_driver_target.h adapters/owner/OwnerCounters.h
+INPUT += adapters/owner/IdentifierPlan.h

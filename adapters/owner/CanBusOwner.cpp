@@ -892,17 +892,27 @@ void CanBusOwner::expireHandoffs(uint64_t now) noexcept {
         if (now < start || now - start < txLifetimeUs_)
             continue;
         tx->expired = true;
-        causes_.txExpired = true;
-        detail::add(stats_.txExpired);
-        stats_.lastTxExpiredUs = now;
-        Diagnostic diagnostic;
-        diagnostic.kind = DiagnosticKind::TX_EXPIRED;
-        diagnostic.txId = tx->id;
-        diagnostic.processedUs = now;
-        diagnostic.controllerEpoch = tx->epoch;
-        trace(diagnostic);
-        listener(true, now);
+        noteTxExpired(tx->id, tx->epoch, now);
     }
+    for (RawSlot& slot : raw_) {
+        if (!slot.result.enqueueAccepted || slot.result.retired || slot.held ||
+            slot.txExpired || now < slot.submittedUs || now - slot.submittedUs < txLifetimeUs_) continue;
+        slot.txExpired = true;
+        finishRaw(slot, RawOutcome::FAILED, now);
+        noteTxExpired(TransportTxId::fromRaw(slot.result.id), slot.epoch, now);
+    }
+}
+void CanBusOwner::noteTxExpired(TransportTxId id, uint32_t epoch, uint64_t now) noexcept {
+    causes_.txExpired = true;
+    detail::add(stats_.txExpired);
+    stats_.lastTxExpiredUs = now;
+    Diagnostic diagnostic;
+    diagnostic.kind = DiagnosticKind::TX_EXPIRED;
+    diagnostic.txId = id;
+    diagnostic.processedUs = now;
+    diagnostic.controllerEpoch = epoch;
+    trace(diagnostic);
+    listener(true, now);
 }
 void CanBusOwner::listener(bool absent, uint64_t now) noexcept {
     if (noListener_ == absent)
@@ -1061,6 +1071,214 @@ bool CanBusOwner::transmit(uint8_t c, uint64_t now) noexcept {
     collect();
     return true; // One enqueue attempt, even when refused; never retry cached bytes.
 }
+bool CanBusOwner::canopenTxOutstanding() const noexcept {
+    if (syncArmed_ || (syncOccupied_ && !syncTerminal_) || (rpdoOccupied_ && !rpdoTerminal_) ||
+        (nmtOccupied_ && !services_.nmtResult(nmtId_)) || syncExternal_.pending || syncExternal_.blocked ||
+        rpdoExternal_.pending || rpdoExternal_.blocked || nmtExternal_.pending || nmtExternal_.blocked)
+        return true;
+    for (const ExternalTx& tx : external_)
+        if (tx.pending || tx.blocked) return true;
+    for (const Slot& s : slots_)
+        if (s.occupied && !s.terminal) return true;
+    return false;
+}
+bool CanBusOwner::activateRawDomain(const IdentifierPlan& plan, const RawDomainCallbacks& callbacks, uint64_t now,
+                                    const IdentifierRange* ids, size_t count, uint32_t review) noexcept {
+    if (entered_ || rawPlan_.count || !identity_ || now < lastUs_ || now > uint64_t(INT64_MAX) || inhibited_ ||
+        !callbacks.receive || !callbacks.controller || !validateIdentifierPlan(plan) ||
+        count > 2048 || (count && !ids)) return false;
+    if (plan.exclusive) {
+        if (count || review || canopenTxOutstanding()) return false;
+    } else {
+        if (!review) return false;
+        for (size_t i = 0; i < count; ++i) {
+            const auto& claim = ids[i];
+            if (claim.first > claim.last || claim.last > (claim.extended ? 0x1fffffffu : 0x7ffu) ||
+                overlapsIdentifierPlan(plan, claim)) return false;
+        }
+        for (uint32_t id = 0; id <= 0x7ff; ++id)
+            if (matchesIdentifier(plan, id, false) && services_.canopenIdentifierClaimed(id, false)) return false;
+    }
+    if (!services_.lockCanopenConfiguration(plan.exclusive)) return false;
+    rawPlan_ = plan;
+    rawCallbacks_ = callbacks;
+    lastUs_ = now;
+    return true;
+}
+bool CanBusOwner::deactivateRawDomain(uint64_t now) noexcept {
+    if (entered_ || !rawPlan_.count || now < lastUs_ || now > uint64_t(INT64_MAX) || inhibited_) return false;
+    for (const RawSlot& s : raw_)
+        if (s.result.id.generation) return false;
+    services_.unlockCanopenConfiguration();
+    rawPlan_.count = 0;
+    rawCallbacks_ = RawDomainCallbacks();
+    lastUs_ = now;
+    return true;
+}
+int CanBusOwner::rawSlot(RawRequestId id) const noexcept {
+    if (id.owner == this && id.generation)
+        for (unsigned i = 0; i < RAW_SLOTS; ++i)
+            if (raw_[i].result.id.generation == id.generation) return int(i);
+    return -1;
+}
+BusAdmission CanBusOwner::admitRaw(const RawWork& work, uint64_t now, RawRequestId& output) noexcept {
+    if (entered_ || !rawPlan_.count || now < lastUs_ || work.deadlineUs > uint64_t(INT64_MAX) ||
+        overlap(&output, sizeof output, this, sizeof *this) ||
+        overlap(&output, sizeof output, &services_, sizeof services_) ||
+        overlap(&output, sizeof output, &work, sizeof work) ||
+        !MotorControlCAN::validateFrame(work.frame) ||
+        !matchesIdentifier(rawPlan_, work.frame.id, work.frame.extended) || (work.stop && !exclusiveRaw()))
+        return BusAdmission::INVALID;
+    if (work.deadlineUs <= now) return BusAdmission::EXPIRED;
+    if (inhibited_ || !services_.rawConfigurationCurrent()) return BusAdmission::INHIBITED;
+    if (noListener_ && !work.stop) return BusAdmission::NO_LISTENER;
+    if (!transport_.transmit) return BusAdmission::NO_TRANSPORT;
+    if (lastId_ == UINT32_MAX) return BusAdmission::IDS_EXHAUSTED;
+    unsigned index = 0;
+    if (work.stop) {
+        index = RAW_SLOTS - 1;
+        if (raw_[index].result.id.generation) return BusAdmission::URGENT_FULL;
+    } else {
+        while (index < RAW_SLOTS - 1 && raw_[index].result.id.generation) ++index;
+        if (index == RAW_SLOTS - 1) return BusAdmission::RESULTS_FULL;
+    }
+    const detail::EnteredScope entered(entered_);
+    const RawWork candidate = work;
+    lastUs_ = now;
+    if (work.stop)
+        for (unsigned i = 0; i < RAW_SLOTS - 1; ++i)
+            finishRaw(raw_[i], RawOutcome::SUPERSEDED, now);
+    settleRaw(now, work.stop);
+    RawSlot& slot = raw_[index];
+    slot.work = candidate;
+    slot.result.id.owner = this;
+    slot.result.id.generation = ++lastId_;
+    output = slot.result.id;
+    return BusAdmission::ACCEPTED;
+}
+const RawResult* CanBusOwner::rawResult(RawRequestId id) const noexcept {
+    const int i = rawSlot(id);
+    return i >= 0 && raw_[i].result.outcome != RawOutcome::PENDING ? &raw_[i].result : nullptr;
+}
+bool CanBusOwner::releaseRaw(RawRequestId id) noexcept {
+    const RawResult* result = rawResult(id);
+    if (entered_ || !result || !result->retired) return false;
+    raw_[rawSlot(id)] = RawSlot();
+    return true;
+}
+bool CanBusOwner::canTransmitRaw(RawRequestId id, uint64_t now) const noexcept {
+    const int i = rawSlot(id);
+    return i >= 0 && !inhibited_ && services_.rawConfigurationCurrent() &&
+           now >= lastUs_ && now < raw_[i].work.deadlineUs &&
+           raw_[i].result.outcome == RawOutcome::PENDING && (!noListener_ || raw_[i].work.stop);
+}
+bool CanBusOwner::holdRawHandoff(RawRequestId id) noexcept {
+    const int i = rawSlot(id);
+    if (!rawEnqueue_ || i < 0 || !raw_[i].result.handed || raw_[i].held) return false;
+    raw_[i].held = true;
+    return true;
+}
+bool CanBusOwner::noteRawSubmitted(RawRequestId id, uint64_t now) noexcept {
+    const int i = rawSlot(id);
+    if (entered_ || i < 0 || !raw_[i].held || !canTransmitRaw(id, now)) return false;
+    raw_[i].held = false;
+    raw_[i].submittedUs = now;
+    lastUs_ = now;
+    return true;
+}
+unsigned CanBusOwner::rawQueuePriority(TransportTxId id) const noexcept {
+    using Kind = TransportTxId::Kind;
+    if (id.kind == Kind::RAW) {
+        const int i = rawSlot(id.raw);
+        return i >= 0 && raw_[i].work.stop ? 0 : 2;
+    }
+    if (id.kind == Kind::SDO && id.sdo.request.channel < C::SdoClient::CHANNELS)
+        return active_[id.sdo.request.channel] >= int(REQUESTS) ? 0 : 3;
+    return 1;
+}
+void CanBusOwner::finishRaw(RawSlot& s, RawOutcome reason, uint64_t now) noexcept {
+    if (!s.result.id.generation || s.result.outcome != RawOutcome::PENDING) return;
+    s.result.outcome = reason;
+    if (!s.result.handed) {
+        s.result.retired = s.result.provedUnsent = true;
+        s.result.retiredUs = now;
+    }
+}
+void CanBusOwner::settleRaw(uint64_t now, bool tryRetire, bool invalidated) noexcept {
+    for (RawSlot& s : raw_) {
+        if (!s.result.id.generation) continue;
+        if (invalidated) finishRaw(s, RawOutcome::CONTROLLER, now);
+        else if (!services_.rawConfigurationCurrent()) finishRaw(s, RawOutcome::INVALIDATED, now);
+        else if (now >= s.work.deadlineUs) finishRaw(s, RawOutcome::DEADLINE, now);
+        if (tryRetire && transport_.retire && s.result.outcome != RawOutcome::PENDING &&
+            !s.result.retired && !s.triedRetire) {
+            s.triedRetire = true;
+            if (transport_.retire(transport_.context, TransportTxId::fromRaw(s.result.id), s.epoch)) {
+                s.result.retired = true;
+                s.result.retiredUs = now;
+                s.result.provedUnsent = s.held;
+            }
+        }
+    }
+}
+bool CanBusOwner::transmitRaw(uint64_t now) noexcept {
+    RawSlot* next = nullptr;
+    for (RawSlot& s : raw_)
+        if (!s.result.handed && canTransmitRaw(s.result.id, now) &&
+            (!next || s.work.stop || (!next->work.stop && s.result.id.generation < next->result.id.generation)))
+            next = &s;
+    if (!next) return false;
+    next->result.handed = true;
+    next->result.handoffUs = next->submittedUs = now;
+    next->epoch = controllerEpoch_;
+    const TransportTxId id = TransportTxId::fromRaw(next->result.id);
+    rawEnqueue_ = true;
+    const bool accepted = transport_.transmit(transport_.context, next->work.frame, id, next->epoch);
+    rawEnqueue_ = false;
+    next->result.enqueueAccepted = accepted;
+    if (!accepted) {
+        detail::add(stats_.txRejected);
+        finishRaw(*next, RawOutcome::FAILED, now);
+    }
+    Diagnostic diagnostic;
+    diagnostic.kind = DiagnosticKind::TX;
+    diagnostic.frame = next->work.frame;
+    diagnostic.txId = id;
+    diagnostic.accepted = accepted;
+    diagnostic.processedUs = now;
+    diagnostic.controllerEpoch = next->epoch;
+    trace(diagnostic);
+    return true;
+}
+void CanBusOwner::reportRaw(const TxReport& report, uint64_t now) noexcept {
+    const int i = rawSlot(report.id.raw);
+    if (i < 0 || (report.transmitted && report.provedUnsent)) return;
+    RawSlot& slot = raw_[i];
+    RawResult& result = slot.result;
+    if (!result.handed || result.retired || report.controllerEpoch != slot.epoch) return;
+    if (report.transmitted) {
+        detail::add(stats_.txFrames);
+        listener(false, now);
+    } else if (result.enqueueAccepted) detail::add(stats_.txRejected);
+    Diagnostic diagnostic;
+    diagnostic.kind = DiagnosticKind::TX_REPORT;
+    diagnostic.txId = report.id;
+    diagnostic.accepted = report.transmitted;
+    diagnostic.processedUs = now;
+    diagnostic.controllerEpoch = report.controllerEpoch;
+    trace(diagnostic);
+    finishRaw(slot, report.transmitted ? RawOutcome::LOCAL_TX : RawOutcome::FAILED, now);
+    result.retired = result.reportKnown = true;
+    result.retiredUs = now;
+    result.provedUnsent = report.provedUnsent;
+    result.report = report;
+    result.completionEarliestUs = slot.submittedUs;
+    result.completionLatestUs = now;
+}
+void CanBusOwner::notifyRaw(C::ControllerState state, uint64_t now) noexcept {
+    if (rawCallbacks_.controller) rawCallbacks_.controller(rawCallbacks_.context, state, controllerEpoch_, now);
+}
+
 bool CanBusOwner::service(uint64_t now, const ServiceBudget& budget) noexcept {
     if (entered_ || now < lastUs_ || overlap(&budget, sizeof budget, this, sizeof *this) ||
         overlap(&budget, sizeof budget, &services_, sizeof services_))
@@ -1075,6 +1293,7 @@ bool CanBusOwner::service(uint64_t now, const ServiceBudget& budget) noexcept {
     lastUs_ = now;
     collect();
     expire(now);
+    settleRaw(now, false);
     if (recoveryOccupied_ && !recoveryTerminal_) {
         if (now >= recovery_.deadlineUs)
             closeRecovery(RecoveryOutcome::TIMEOUT, now);
@@ -1092,6 +1311,10 @@ bool CanBusOwner::service(uint64_t now, const ServiceBudget& budget) noexcept {
             TxReport report;
             if (!transport_.takeTxReport(transport_.context, report))
                 break;
+            if (report.id.kind == TransportTxId::Kind::RAW) {
+                reportRaw(report, now);
+                continue;
+            }
             if (report.controllerEpoch != controllerEpoch_ ||
                 (report.id.kind != TransportTxId::Kind::SDO && report.id.kind != TransportTxId::Kind::NMT &&
                  report.id.kind != TransportTxId::Kind::SYNC && report.id.kind != TransportTxId::Kind::RPDO) ||
@@ -1176,6 +1399,7 @@ bool CanBusOwner::service(uint64_t now, const ServiceBudget& budget) noexcept {
                 break;
             detail::add(stats_.rxFrames);
             bool accepted = false;
+            bool rawObserved = false;
             const bool current = frame.controllerEpoch == controllerEpoch_ &&
                 MotorControlCAN::validateFrame(frame.frame) &&
                 !(frame.receivedTimeKnown && frame.receiveBoundsKnown) &&
@@ -1186,16 +1410,21 @@ bool CanBusOwner::service(uint64_t now, const ServiceBudget& budget) noexcept {
                 // SYNC observation must not consume a configured native route.
                 // A colliding heartbeat/PDO still carries its ordinary lifecycle
                 // or sample evidence while the local producer stays inhibited.
-                const bool syncObserved = observeSync(frame, now);
-                if (frame.receivedTimeKnown)
-                    accepted = services_.receive(frame.frame, frame.receivedUs, now);
-                else if (frame.receiveBoundsKnown)
-                    accepted = services_.receive(frame.frame, frame.receivedEarliestUs,
-                                                 frame.receivedLatestUs, now);
-                else
-                    accepted = services_.receive(frame.frame, now);
-                accepted = accepted || syncObserved;
-                if (!accepted)
+                if (!exclusiveRaw()) {
+                    const bool syncObserved = observeSync(frame, now);
+                    if (frame.receivedTimeKnown)
+                        accepted = services_.receive(frame.frame, frame.receivedUs, now);
+                    else if (frame.receiveBoundsKnown)
+                        accepted = services_.receive(frame.frame, frame.receivedEarliestUs,
+                                                     frame.receivedLatestUs, now);
+                    else
+                        accepted = services_.receive(frame.frame, now);
+                    accepted = accepted || syncObserved;
+                }
+                rawObserved = !accepted && !inhibited_ && rawCallbacks_.receive &&
+                              services_.rawConfigurationCurrent() &&
+                              matchesIdentifier(rawPlan_, frame.frame.id, frame.frame.extended);
+                if (!accepted && !rawObserved)
                     detail::add(stats_.unmatchedFrames);
             } else
                 detail::add(stats_.rxDropped);
@@ -1218,10 +1447,11 @@ bool CanBusOwner::service(uint64_t now, const ServiceBudget& budget) noexcept {
             diagnostic.receiveBoundsKnown = frame.receiveBoundsKnown;
             diagnostic.receivedEarliestUs = frame.receivedEarliestUs;
             diagnostic.receivedLatestUs = frame.receivedLatestUs;
-            diagnostic.accepted = accepted;
+            diagnostic.accepted = accepted || rawObserved;
             diagnostic.processedUs = now;
             diagnostic.controllerEpoch = frame.controllerEpoch;
             trace(diagnostic);
+            if (rawObserved) rawCallbacks_.receive(rawCallbacks_.context, frame, now);
             if (transport_.observe)
                 transport_.observe(transport_.context, frame, now);
             collect();
@@ -1229,6 +1459,7 @@ bool CanBusOwner::service(uint64_t now, const ServiceBudget& budget) noexcept {
         }
     expire(now);
     settleExternal(now, budget.events != 0);
+    settleRaw(now, budget.events != 0);
     // Reports and receptions of this turn come first: a report taken now prevents expiry.
     expireHandoffs(now);
     noteReuse();
@@ -1264,8 +1495,16 @@ bool CanBusOwner::service(uint64_t now, const ServiceBudget& budget) noexcept {
         urgentReady = !(slots_[i].outsideSequence && !slots_[i].bestEffortStop) && eligible(i, now);
     bool deferred[C::SdoClient::CHANNELS] = {};
     const uint8_t firstChannel = nextChannel_;
+    if (rawPlan_.count) {
+        // Existing staged urgent work has first access to the transport. Leave
+        // ordinary staging for the normal scan after raw has had its turn.
+        for (unsigned c = 0; c < C::SdoClient::CHANNELS && sent < tx; ++c)
+            if (active_[c] >= int(REQUESTS) && !cleanupStaged(uint8_t(c)) && transmit(uint8_t(c), now)) ++sent;
+        if (!urgentReady && sent < tx && transmitRaw(now)) ++sent;
+    }
     for (unsigned scan = 0; scan < C::SdoClient::CHANNELS && sent < tx; ++scan) {
         const uint8_t c = uint8_t((firstChannel + scan) % C::SdoClient::CHANNELS);
+        if (rawPlan_.count && urgentReady && active_[c] < int(REQUESTS)) continue;
         if (urgentReady && cleanupStaged(c)) {
             deferred[c] = true;
             continue;
@@ -1296,6 +1535,10 @@ bool CanBusOwner::service(uint64_t now, const ServiceBudget& budget) noexcept {
         resyncRoutes(now);
     while (!inhibited_ && sent < tx && starts < startLimit) {
         const int index = select(now);
+        if (index < int(REQUESTS) && transmitRaw(now)) {
+            ++sent;
+            continue;
+        }
         if (index < 0)
             break;
         Slot& slot = slots_[index];
@@ -1404,6 +1647,7 @@ bool CanBusOwner::syncRoutesCompatible() const noexcept {
     return true;
 }
 bool CanBusOwner::armSync(uint32_t cobId, uint64_t now) noexcept {
+    if (exclusiveRaw()) return false;
     if (entered_ || now < lastUs_ || inhibited_ || !identity_ || !transport_.transmit ||
         cobId != 0x80 || syncArmGeneration_ == UINT32_MAX || syncConflict_ || syncOccupied_ || syncExternal_.pending ||
         syncExternal_.blocked || !syncRoutesCompatible() ||
@@ -1860,6 +2104,8 @@ bool CanBusOwner::recover(uint64_t now, uint64_t deadline, RecoveryId& output) n
     const detail::EnteredScope entered(entered_);
     lastUs_ = now;
     inhibited_ = true;
+    services_.invalidateRawConfiguration();
+    settleRaw(now, true, true);
     collect();
     notePossible();
     for (unsigned i = 0; i < TOTAL_REQUESTS; ++i)
@@ -1888,6 +2134,7 @@ bool CanBusOwner::recover(uint64_t now, uint64_t deadline, RecoveryId& output) n
     detail::add(stats_.recoveriesStarted);
     stats_.lastRecoveryStartedUs = now;
     output = recovery_.id;
+    notifyRaw(C::ControllerState::RECOVERING, now);
     if (!transport_.beginRecovery || !transport_.pollRecovery ||
         !transport_.beginRecovery(transport_.context, controllerEpoch_))
         closeRecovery(RecoveryOutcome::FAILED, now);
@@ -1932,8 +2179,15 @@ void CanBusOwner::closeRecovery(RecoveryOutcome outcome, uint64_t now) noexcept 
         nmtExternal_ = ExternalTx();
         syncExternal_ = ExternalTx();
         rpdoExternal_ = ExternalTx();
+        for (RawSlot& slot : raw_)
+            if (slot.result.id.generation && !slot.result.retired) {
+                slot.result.retired = true;
+                slot.result.retiredUs = now;
+                slot.result.provedUnsent = slot.held;
+            }
         services_.reportController(C::ControllerState::AVAILABLE, now);
         inhibited_ = false;
+        notifyRaw(C::ControllerState::AVAILABLE, now);
         retiredThisTurn_ = true;
         // Every route the controller event left unresolved with possible TX gets its policy's
         // one resync step, so the routes of a restarted interface resync (not after a stop).
@@ -1984,6 +2238,8 @@ bool CanBusOwner::reportController(C::ControllerState state, uint64_t now) noexc
     diagnostic.processedUs = now;
     trace(diagnostic);
     if (state != C::ControllerState::AVAILABLE) {
+        services_.invalidateRawConfiguration();
+        settleRaw(now, true, true);
         notePossible();
         expireSync(now);
         syncArmed_ = false;
@@ -2003,6 +2259,7 @@ bool CanBusOwner::reportController(C::ControllerState state, uint64_t now) noexc
         state == C::ControllerState::UNKNOWN ? C::ControllerState::RECOVERING : state, now);
     if (state == C::ControllerState::UNKNOWN)
         services_.reportController(state, now);
+    notifyRaw(state, now);
     collect();
     expire(now);
     settleExternal(now, true);

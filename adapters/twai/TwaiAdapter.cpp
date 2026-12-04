@@ -74,12 +74,17 @@ bool TwaiAdapter::enqueue(const MotorControlCAN::Frame& frame, TransportTxId id,
     if (!initialized_ || diagnostics_.inhibited || epoch != epoch_ || serial_ == UINT32_MAX ||
         !MotorControlCAN::validateFrame(frame) ||
         (id.kind == TransportTxId::Kind::SYNC && !id.sync.owner) ||
+        (id.kind == TransportTxId::Kind::RAW && !id.raw.owner) ||
         (id.kind == TransportTxId::Kind::RPDO && !id.rpdo.owner))
         return false;
     for (const auto& slot : slots_)
         if (slot.state != State::FREE && sameTransportTxId(slot.report.id, id))
             return false;
-    for (auto& slot : slots_)
+    const bool raw = id.kind == TransportTxId::Kind::RAW;
+    const unsigned begin = raw ? unsigned(TX_CAPACITY) : 0;
+    const unsigned end = raw ? TX_CAPACITY + RAW_TX_CAPACITY : unsigned(TX_CAPACITY);
+    for (unsigned i = begin; i < end; ++i) {
+        auto& slot = slots_[i];
         if (slot.state == State::FREE) {
             slot.frame = frame;
             slot.report.id = id;
@@ -94,12 +99,15 @@ bool TwaiAdapter::enqueue(const MotorControlCAN::Frame& frame, TransportTxId id,
                 const_cast<CanBusOwner*>(id.sync.owner)->holdSyncHandoff(id.sync);
             else if (id.kind == TransportTxId::Kind::RPDO)
                 const_cast<CanBusOwner*>(id.rpdo.owner)->holdRpdoHandoff(id.rpdo);
+            else if (id.kind == TransportTxId::Kind::RAW)
+                const_cast<CanBusOwner*>(id.raw.owner)->holdRawHandoff(id.raw);
             else if (id.kind == TransportTxId::Kind::NMT)
                 services_.holdNmtHandoff(id.nmt);
             else if (id.kind == TransportTxId::Kind::SDO)
                 services_.holdHandoff(id.sdo);
             return true;
         }
+    }
     diagnostics_.txFull = add(diagnostics_.txFull, 1);
     return false;
 }
@@ -169,7 +177,11 @@ void TwaiAdapter::pollEvents(CanBusOwner& owner, uint64_t now) noexcept {
 void TwaiAdapter::promote(CanBusOwner& owner, uint64_t now) noexcept {
     if (!acceptTime(owner, now) || diagnostics_.inhibited)
         return;
+    bool rawQueued = false;
+    for (const auto& slot : slots_)
+        rawQueued |= slot.state == State::QUEUED && slot.report.id.kind == TransportTxId::Kind::RAW;
     Slot* next = nullptr;
+    unsigned nextRank = 0;
     for (auto& slot : slots_) {
         if (slot.state == State::ACTIVE)
             return;
@@ -183,8 +195,11 @@ void TwaiAdapter::promote(CanBusOwner& owner, uint64_t now) noexcept {
         if (slot.report.id.kind == TransportTxId::Kind::RPDO &&
             owner.canTransmitRpdo(slot.report.id.rpdo, now) && !owner.syncTxPriorityReady())
             continue; // The host RPDO waits behind urgent work, as SYNC does.
-        if (!next || slot.serial < next->serial)
+        const unsigned rank = rawQueued ? owner.rawQueuePriority(slot.report.id) : 0;
+        if (!next || rank < nextRank || (rank == nextRank && slot.serial < next->serial)) {
             next = &slot;
+            nextRank = rank;
+        }
     }
     if (!next)
         return;
@@ -193,6 +208,8 @@ void TwaiAdapter::promote(CanBusOwner& owner, uint64_t now) noexcept {
         ? owner.canTransmitSync(id.sync, now)
         : id.kind == TransportTxId::Kind::RPDO
         ? owner.canTransmitRpdo(id.rpdo, now)
+        : id.kind == TransportTxId::Kind::RAW
+        ? owner.canTransmitRaw(id.raw, now)
         : id.kind == TransportTxId::Kind::NMT
         ? services_.canTransmitNmt(id.nmt, now)
         : id.kind == TransportTxId::Kind::SDO && services_.canTransmit(id.sdo, now);
@@ -221,6 +238,8 @@ void TwaiAdapter::promote(CanBusOwner& owner, uint64_t now) noexcept {
         owner.noteSyncSubmitted(id.sync, now);
     else if (id.kind == TransportTxId::Kind::RPDO)
         owner.noteRpdoSubmitted(id.rpdo, now);
+    else if (id.kind == TransportTxId::Kind::RAW)
+        owner.noteRawSubmitted(id.raw, now);
     else if (id.kind == TransportTxId::Kind::NMT)
         services_.noteNmtSubmitted(id.nmt, now);
     else if (id.kind == TransportTxId::Kind::SDO)
