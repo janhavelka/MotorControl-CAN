@@ -4,6 +4,7 @@
 // physical claim. The driver refuses anything but an upload of an accepted object, so every
 // scenario here also checks that the soak sends nothing else.
 #include "Soak.h"
+#include "SupervisedTransfer.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -932,11 +933,114 @@ void writeTranscript(const char* path) {
 }
 } // namespace
 
+static void testProbeDropRetry() {
+    std::unique_ptr<Rig> rig(new Rig);
+    auto& fw = rig->firmware;
+    auto& app = fw.app();
+    E::NodeSupervisorSlot row;
+    E::NodeSupervisor supervisor(fw.owner(),rig->services,&row,1,nullptr,0);
+    E::SupervisedTransfer worker;
+    E::CanRuntimeStatus state;
+    state.controllerReady = true;
+    uint64_t& now = rig->console.now;
+    supervisor.service(state,E::CanRuntimeStats(),now);
+    auto policy = *supervisor.policy(0);
+    policy.readRetries = 1;
+    policy.responseTimeoutUs = 100000;
+    policy.retryBackoffUs = 5000;
+    CHECK(supervisor.stage(0,policy) && supervisor.apply(0,now,true));
+    app.attachTransferSupervisor(supervisor,&worker,1);
+    L::ReadTarget target;
+    target.channel = *rig->services.channel(0);
+    target.nodeGeneration = rig->services.node(0)->route.generation;
+    CHECK(app.select(target));
+    CHECK(rig->tap.armProbeDrop(fw.owner().controllerEpoch(), now, rig->services.acceptedCorrelation(0)));
+    CHECK(!rig->tap.armProbeDrop(fw.owner().controllerEpoch(), now, false));
+    CHECK(app.requestProbe(now,now+2000000,L::ReadOptions()));
+    for (unsigned i = 0; i < 500 && app.readContext().state == M::ReadState::ACTIVE; ++i) {
+        now += 1000;
+        rig->driver.deliver();
+        rig->tap.trackProbeDrop(app.readContext(),app.pendingRequest(),fw.owner().controllerEpoch(),now,true);
+        CHECK(fw.service());
+        if (fw.owner().result(app.pendingRequest())) CHECK(app.advanceRead(now));
+        supervisor.service(state,E::CanRuntimeStats(),now);
+    }
+    const auto& d = rig->tap.probeDrop();
+    CHECK(d.phase == E::ProbeDrop::DROPPED && d.serial && d.operation == app.readContext().operation);
+    CHECK(d.reply.frame.id == 0x581 && d.reply.frame.data[4] == 0x92 && d.reply.receiveBoundsKnown);
+    CHECK(d.handoffTurnUs < d.reply.receivedEarliestUs && d.reply.receivedLatestUs <= d.consumedUs);
+    CHECK(app.readContext().state == M::ReadState::SUCCEEDED);
+    const auto& report = worker.report();
+    CHECK(report.count == 2 && report.attempts[0].id.slot == d.ticket.slot &&
+          report.attempts[0].id.generation == d.ticket.generation);
+    CHECK(report.attempts[0].outcome == C::SdoOutcome::TIMEOUT && report.attempts[0].evidence == O::EvidenceClass::NO_ANSWER);
+    CHECK(report.attempts[1].outcome == C::SdoOutcome::SUCCESS && report.attempts[1].acceptedCorrelation &&
+          report.attempts[1].repeatOf.generation == d.ticket.generation);
+    CHECK(rig->driver.sent.size() == 3 && rig->driver.sent[0].index == 0x1000 &&
+          rig->driver.sent[1].index == 0x1018 && rig->driver.sent[2].index == 0x1000);
+    CHECK(!rig->tap.armProbeDrop(d.epoch, now, true));
+}
+
+static void testProbeDropPassesOtherTraffic() {
+    for (unsigned scenario = 0; scenario < 11; ++scenario) {
+        std::unique_ptr<Rig> rig(new Rig);
+        auto& tap = rig->tap;
+        auto& drv = rig->driver;
+        auto shim = tap.driver();
+        uint64_t& now = rig->console.now;
+        const uint32_t epoch = drv.epoch;
+        CHECK(tap.armProbeDrop(epoch,now,true));
+        CHECK(tap.probeDrop().acceptedAtArm);
+        L::ReadContext read;
+        read.state = M::ReadState::ACTIVE;
+        read.target.channel = *rig->services.channel(0);
+        read.target.nodeGeneration = read.operation = 1;
+        read.startedUs = now;
+        read.deadlineUs = now + 2000000;
+        O::RequestId ticket;
+        ticket.owner = &rig->firmware.owner();
+        ticket.generation = 1;
+        if (scenario == 6) read.kind = L::ReadKind::IDENTITY;
+        tap.trackProbeDrop(read,ticket,epoch,now,scenario != 7);
+        auto upload = frame(0x601,8);
+        upload.data[0] = 0x40; upload.data[2] = 0x10;
+        if (scenario == 8) { upload.data[1] = 0x18; upload.data[3] = 1; }
+        CHECK(shim.submit(shim.context,upload,29) == E::TwaiSubmit::SENT);
+        now += 1000;
+        drv.deliver();
+        if (scenario == 1) drv.pending.serial++;
+        if (scenario == 2) drv.pending.transmitted = false;
+        if (scenario == 3) drv.incoming[drv.head].controllerEpoch++;
+        if (scenario == 4) drv.incoming[drv.head].receivedEarliestUs = read.startedUs;
+        if (scenario == 5) now += 10000000;
+        if (scenario == 9) drv.pending.txDone = false;
+        if (scenario == 10) drv.incoming[drv.head].frame.data[4] ^= 1;
+        auto hb = frame(0x702,1);
+        hb.data[0] = 5;
+        drv.push(hb);
+        auto emcy = frame(0x81,8);
+        drv.push(emcy);
+        const auto report = shim.events(shim.context);
+        CHECK(report.txDone == (scenario != 9) && report.serial == drv.serial + (scenario == 1));
+        O::ReceivedFrame out;
+        if (scenario) {
+            CHECK(shim.receive(shim.context,out,now) && out.frame.id == 0x581);
+            CHECK(tap.probeDrop().phase == E::ProbeDrop::EXPIRED);
+        }
+        CHECK(shim.receive(shim.context,out,now) && out.frame.id == hb.id);
+        CHECK(shim.receive(shim.context,out,now) && out.frame.id == emcy.id);
+        CHECK(!shim.receive(shim.context,out,now));
+        CHECK(scenario || tap.probeDrop().phase == E::ProbeDrop::DROPPED);
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc == 3 && std::strcmp(argv[1], "--transcript") == 0) {
         writeTranscript(argv[2]);
         return 0;
     }
+    testProbeDropRetry();
+    testProbeDropPassesOtherTraffic();
     testParse();
     testRefusalsLeaveNothing();
     testPassiveAndAlternating();

@@ -77,7 +77,7 @@ enum class SupervisorEventKind : uint8_t {
     RECOVERY_STARTED, ///< Controller recovery admitted.
     RECOVERY_SUCCEEDED, ///< Controller recovery retired.
     RECOVERY_FAILED, ///< Controller recovery failed or timed out.
-    OVERFLOW ///< A queue lost or refused an item.
+    OVERFLOW ///< Command, result or TX/RX capacity was exhausted. Diagnostic history rollover has separate counters.
 };
 /** One retained, ordered diagnostic transition, independent of result slots. */
 struct SupervisorEvent {

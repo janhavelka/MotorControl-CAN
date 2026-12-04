@@ -1358,6 +1358,11 @@ void ownerTask(void*) {
     const char* lossReport = nullptr;
     // Prompt 56's pass-cost meter (static: the owner task's stack stays as it was).
     static E::PassMeter passMeter;
+    auto probeDropAvailable = [&]() {
+        return commands && !commands->hasAxis(1) && !commands->hasAxis(2) &&
+            !commands->console().startupEngaged() && !linkWatch.active() && !markerCommand.active() &&
+            !services.unresolved(0) && rowIdle(0) && rowIdle(1);
+    };
     static TimingWindow timing;
     unsigned timingNext = TIMING_LINES;
     for (;;) {
@@ -1365,6 +1370,10 @@ void ownerTask(void*) {
         uint64_t now = 0;
         if (firmware.platform().nowUs(now)) {
             const L::ReadContext& read = firmware.app().readContext();
+            if (tap.watchingProbe()) {
+                tap.trackProbeDrop(read, firmware.app().pendingRequest(), firmware.owner().controllerEpoch(), now,
+                                  probeDropAvailable());
+            }
             if (read.state == MotorControlCAN::ReadState::ACTIVE &&
                 !firmware.app().pendingRequest().owner) {
                 L::PreparedRead next;
@@ -2150,6 +2159,31 @@ void ownerTask(void*) {
                 pdoText[0] = char(command);
                 pdoLength = 1;
                 pdoCollectUs = firmware.platform().nowUs(now) ? now : 0;
+            } else if (command == '[') {
+                const auto resources = firmware.owner().resources();
+                const bool idle = controllerReady && probeDropAvailable() && !consoleHeld && !trialHeld &&
+                    !dumping && !networkDump && !resources.syncPending && !resources.syncTxPending &&
+                    resources.interfaceState == O::InterfaceState::AVAILABLE &&
+                    !resources.inhibited && !resources.recoveryPending && !resources.syncArmed &&
+                    !resources.queued && !resources.active && !resources.retained && !resources.reservations &&
+                    firmware.nodes().slotFor(1) == 0 && firmware.nodes().controlled(0);
+                line(firmware, idle && tap.armProbeDrop(firmware.owner().controllerEpoch(), now, services.acceptedCorrelation(0))
+                    ? "PROBE_DROP armed node=1 index=1000:00 windowUs=10000000; no work sent\n"
+                    : "PROBE_DROP refused reason=busy-route-or-used; no work sent\n");
+            } else if (command == ']') {
+                const auto& d = tap.probeDrop();
+                const auto& f = d.reply;
+                const auto* b = f.frame.data;
+                formatLine(output, sizeof output, "PROBE_DROP status phase=%u epoch=%lu acceptedAtArm=%u orderedPremise=1 op=%lu slot=%u ticket=%lu "
+                    "serial=%lu handoffTurnUs=%llu excluded=%u rxId=%lx data=%02x%02x%02x%02x%02x%02x%02x%02x "
+                    "exact=%u receivedUs=%llu bounds=%u earliest=%llu latest=%llu consumedUs=%llu\n",
+                    unsigned(d.phase), (unsigned long)d.epoch, unsigned(d.acceptedAtArm), (unsigned long)d.operation, unsigned(d.ticket.slot),
+                    (unsigned long)d.ticket.generation, (unsigned long)d.serial, (unsigned long long)d.handoffTurnUs,
+                    unsigned(d.phase == E::ProbeDrop::DROPPED), (unsigned long)f.frame.id, unsigned(b[0]), unsigned(b[1]),
+                    unsigned(b[2]), unsigned(b[3]), unsigned(b[4]), unsigned(b[5]), unsigned(b[6]), unsigned(b[7]),
+                    unsigned(f.receivedTimeKnown), (unsigned long long)f.receivedUs, unsigned(f.receiveBoundsKnown),
+                    (unsigned long long)f.receivedEarliestUs, (unsigned long long)f.receivedLatestUs, (unsigned long long)d.consumedUs);
+                line(firmware, output);
             } else if (command == 'x') {
                 // Close the idle route sessions (backlog S15), so that K, H and the raw and PDO
                 // experiments can reserve those nodes again in this boot. Sends nothing; not a stop.

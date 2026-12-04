@@ -103,6 +103,7 @@ until an explicit acquisition command. There is no retry or automatic recovery.
 | `r` / `release` | Release after output and local TX/cleanup retirement; never reopen or retry |
 | `S...` / `scripts/s2_soak.py` | Finite communication soak, below; the one request longer than a byte |
 | `X` / `soak-stop` | Stop a running soak after any started read settles |
+| `[` / `]` | Arm one node 1 DEC-1 probe reply omission / inspect its retained record. The arming sends no frame. See the procedure below. |
 | `T...` / `scripts/s2_bench.py --command readiness-actions` and the other routes | One named attended route, below |
 | `A` / `trial-abort` | Withdraw the active route locally; sends no stop |
 | `x` / `close-sessions` | Close the idle route sessions so that `K`, `H` and the raw and PDO experiments can reserve their nodes again in this boot (backlog S15); sends nothing, no stop or disable; drops only the latest controlwords, keeps every fence, trial identity and cap |
@@ -428,6 +429,45 @@ are in [hardware_bench.md](../../docs/hardware_bench.md#communication-soak).
 linker's `dram0_0_seg` limit has little room left. `SOAK_REFUSED reason=memory` reports a failed
 allocation, and a build that never soaks spends nothing. Free heap is reported in `SOAK_BEGIN`
 and every `SOAK_GAP`.
+
+### One transmitted probe timeout and retry
+
+This S2 bench experiment omits one real response from local SDO dispatch. The
+drive still answers. Open the console on the idle fixture before attaching
+either motion axis. Select host slot 0, record the current policy and marker
+budget, and check that the node 1 route is resolved. Record its historical
+server-session and accepted-correlation evidence alongside the new capture.
+For a finite trial, configure one read retry, 100000 µs response and
+marker budgets and a 10000 µs retry backoff. Send `[`, then an ordinary
+`@ID probe 2000` within ten seconds. Wait for its own terminal and send `]`.
+The bench accepts one arming per MCU boot. A refused, expired or inconclusive
+trial sends no further probe automatically. Restore the saved policy after the
+attempt and export the original command's result before releasing it.
+
+The sole TWAI receiver matches the active typed read, its first owner ticket,
+the fixture's standard node 1 request (`601 40 00 10 00 00 00 00 00`), its
+successful hardware TX report and the controller epoch. Only the exact
+four-byte device-type response (`581 43 00 10 00 92 01 04 00`) with a capture
+interval strictly after the handoff turn may be omitted. Its eight payload
+bytes and original capture time or bounds remain in the bench record. Every
+other reception follows the ordinary dispatcher, including heartbeat, EMCY,
+the owner's alternate-object marker and the separate retry. No controlword,
+drive setting, NMT or recovery operation is requested by the experiment.
+
+The status phases are 0 unused, 1 armed, 2 tracking the original ticket,
+3 submitted, 4 TX confirmed, 5 omitted and 6 expired or disqualified. For a
+completed trial require `phase=5 excluded=1`, the recorded receive evidence
+and matching original ticket in `repair transfer 0 0`. Verify its NO_ANSWER,
+the marker and the later successful distinct ticket naming the first in
+`repair transfer 0 1`. The latter retains accepted-correlation provenance.
+The physical observation establishes a matching captured frame and an induced
+application timeout. Attribution to the latest request uses the fixture's
+accepted ordering premise (`orderedPremise=1`). `acceptedAtArm` is the route
+mark currently known to the MCU. After a reflash it can be zero while an earlier
+run recorded accepted correlation on the same drive-server session. Preserve
+that earlier evidence. This read-only experiment accepts that ambiguity and
+provides no standstill or motion authorization. A physically silent node has
+a separate soak fixture.
 
 ## Attended bench routes
 

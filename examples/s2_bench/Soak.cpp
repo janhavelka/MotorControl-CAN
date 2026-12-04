@@ -180,15 +180,56 @@ bool parseSoakCommand(const char* text, size_t size, SoakPlan& output) noexcept 
 }
 
 SoakTwaiTap::SoakTwaiTap(TwaiDriver inner) noexcept : inner_(inner) {}
+bool SoakTwaiTap::armProbeDrop(uint32_t epoch, uint64_t now, bool acceptedAtArm) noexcept {
+    if (!epoch || probe_.phase != ProbeDrop::UNUSED || closed_ || ring_ || !sdkRetired() || now > UINT64_MAX - 10000000)
+        return false;
+    probe_.phase = ProbeDrop::ARMED;
+    probe_.acceptedAtArm = acceptedAtArm;
+    probe_.epoch = epoch;
+    probe_.armedUs = now;
+    probe_.expiresUs = now + 10000000;
+    return true;
+}
+void SoakTwaiTap::trackProbeDrop(const L::ReadContext& read, RequestId id, uint32_t epoch,
+                                 uint64_t now, bool eligible) noexcept {
+    if (!watchingProbe()) return;
+    const bool current = eligible && epoch == probe_.epoch && now >= probe_.armedUs && now < probe_.expiresUs;
+    if (!current) { probe_.phase = ProbeDrop::EXPIRED; return; }
+    probeTurnUs_ = now;
+    const auto& channel = read.target.channel;
+    const bool active = read.state == M::ReadState::ACTIVE;
+    const bool named = active && read.kind == L::ReadKind::PROBE && read.source == L::ReadSource::SDO &&
+        read.startedUs >= probe_.armedUs && read.startedUs <= now && now < read.deadlineUs &&
+        read.operation && read.target.nodeGeneration && channel.binding.endpoint.address == 1 &&
+        channel.clientToServerId == 0x601 && channel.serverToClientId == 0x581;
+    if (probe_.phase == ProbeDrop::ARMED) {
+        if (active && !named) { probe_.phase = ProbeDrop::EXPIRED; return; }
+        if (!named || !id.owner || !id.generation) return;
+        probe_.ticket = id;
+        probe_.operation = read.operation;
+        probeResponseUs_ = read.options.responseTimeoutUs;
+        if (read.deadlineUs < probe_.expiresUs) probe_.expiresUs = read.deadlineUs;
+        probe_.phase = ProbeDrop::WATCHING;
+    } else if (!named || read.operation != probe_.operation || probe_.ticket.owner != id.owner ||
+               probe_.ticket.slot != id.slot || probe_.ticket.generation != id.generation) {
+        probe_.phase = ProbeDrop::EXPIRED;
+    }
+}
+static bool probeFrame(const M::Frame& frame, uint16_t cob, const uint8_t (&bytes)[8]) noexcept {
+    return frame.id == cob && !frame.extended && !frame.rtr && !frame.fd && !frame.brs && !frame.esi &&
+           frame.dlc == 8 && frame.payloadLength == 8 && std::memcmp(frame.data, bytes, 8) == 0;
+}
 TwaiDriver SoakTwaiTap::driver() noexcept {
     TwaiDriver result;
     result.context = this;
     result.start = [](void* p, const TwaiConfig& config, uint32_t epoch) {
-        const SoakTwaiTap& self = *static_cast<SoakTwaiTap*>(p);
+        SoakTwaiTap& self = *static_cast<SoakTwaiTap*>(p);
+        if (self.watchingProbe()) self.probe_.phase = ProbeDrop::EXPIRED;
         return self.inner_.start(self.inner_.context, config, epoch);
     };
     result.stop = [](void* p) {
         SoakTwaiTap& self = *static_cast<SoakTwaiTap*>(p);
+        if (self.watchingProbe()) self.probe_.phase = ProbeDrop::EXPIRED;
         const bool stopped = self.inner_.stop(self.inner_.context);
         // A confirmed stop deletes the node with its queued and active frames; a refused one
         // leaves everything as it was.
@@ -202,6 +243,18 @@ TwaiDriver SoakTwaiTap::driver() noexcept {
         // unsent and the owner withdraws it; nothing is queued for later.
         const TwaiSubmit submitted = self.closed_ ? TwaiSubmit::FAILED_UNSENT
                                                   : self.inner_.submit(self.inner_.context, frame, serial);
+        if (self.watchingProbe() && submitted != TwaiSubmit::DEFERRED) {
+            static const uint8_t request[8] = {0x40,0,0x10,0,0,0,0,0};
+            auto& d = self.probe_;
+            const uint64_t now = self.probeTurnUs_;
+            if (d.phase == ProbeDrop::WATCHING && submitted == TwaiSubmit::SENT && serial &&
+                probeFrame(frame, 0x601, request) && self.probeResponseUs_ && now < d.expiresUs) {
+                d.phase = ProbeDrop::SUBMITTED;
+                d.serial = serial;
+                d.handoffTurnUs = now;
+                if (d.expiresUs - now > self.probeResponseUs_) d.expiresUs = now + self.probeResponseUs_;
+            } else d.phase = ProbeDrop::EXPIRED;
+        }
         if (self.closed_)
             add(self.refused_);
         if (submitted == TwaiSubmit::DEFERRED) {
@@ -225,6 +278,12 @@ TwaiDriver SoakTwaiTap::driver() noexcept {
     result.events = [](void* p) {
         SoakTwaiTap& self = *static_cast<SoakTwaiTap*>(p);
         const TwaiEvents events = self.inner_.events(self.inner_.context);
+        if (self.watchingProbe()) {
+            auto& d = self.probe_;
+            if (events.busOff || events.fault || events.rxDropped) d.phase = ProbeDrop::EXPIRED;
+            else if (events.txDone) d.phase = d.phase == ProbeDrop::SUBMITTED && events.transmitted &&
+                                               events.serial == d.serial ? ProbeDrop::CONFIRMED : ProbeDrop::EXPIRED;
+        }
         // Only the exact final report of the frame handed over retires it here; a report with
         // another serial is a correlation fault the adapter handles, and retires nothing.
         if (events.txDone && self.outstanding_ && events.serial == self.outstandingSerial_)
@@ -236,7 +295,30 @@ TwaiDriver SoakTwaiTap::driver() noexcept {
     // refuses any other task. Its ISR fills only the driver's own FIFO, so the copy needs no lock.
     result.receive = [](void* p, MotorControlCANOwner::ReceivedFrame& frame, uint64_t cutoff) {
         SoakTwaiTap& self = *static_cast<SoakTwaiTap*>(p);
-        const bool received = self.inner_.receive(self.inner_.context, frame, cutoff);
+        bool received = self.inner_.receive(self.inner_.context, frame, cutoff);
+        if (received && self.watchingProbe()) {
+            static const uint8_t response[8] = {0x43,0,0x10,0,0x92,0x01,0x04,0};
+            auto& d = self.probe_;
+            if (cutoff >= d.expiresUs || frame.controllerEpoch != d.epoch) d.phase = ProbeDrop::EXPIRED;
+            else if (probeFrame(frame.frame, 0x581, response)) {
+                const bool fresh = frame.receivedTimeKnown != frame.receiveBoundsKnown &&
+                    (frame.receivedTimeKnown ? frame.receivedUs > d.handoffTurnUs && frame.receivedUs <= cutoff :
+                    frame.receivedEarliestUs > d.handoffTurnUs && frame.receivedEarliestUs <= frame.receivedLatestUs &&
+                    frame.receivedLatestUs <= cutoff);
+                if (d.phase == ProbeDrop::CONFIRMED && fresh) {
+                    d.reply = frame;
+                    d.consumedUs = cutoff;
+                    d.phase = ProbeDrop::DROPPED;
+                    // This one copy belongs to the experiment. Continue ordinary dispatch with the
+                    // next queued frame, including an immediately following heartbeat or EMCY.
+                    received = self.inner_.receive(self.inner_.context, frame, cutoff);
+                } else d.phase = ProbeDrop::EXPIRED;
+            } else if (frame.frame.id == 0x581 || frame.frame.id == 0x081 ||
+                       (frame.frame.id == 0x701 && frame.frame.payloadLength == 1 && frame.frame.data[0] == 0)) {
+                // A competing response or lifecycle incident makes attribution ambiguous. Pass it.
+                d.phase = ProbeDrop::EXPIRED;
+            }
+        }
         if (received && self.ring_) {
             ReceiveRing& ring = *self.ring_;
             if (ring.count == ReceiveRing::CAPACITY)

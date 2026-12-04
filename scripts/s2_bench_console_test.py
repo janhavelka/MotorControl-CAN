@@ -142,6 +142,8 @@ class Tests(unittest.TestCase):
         self.assertEqual(tool.frame(ARM)[1], ("route", True))
         self.assertEqual(tool.frame("@12 read state")[0], b"@12 read state\n")
         self.assertEqual(tool.frame("o"), (b"o", ("byte", "o")))
+        for byte in "[]":
+            self.assertEqual(tool.frame(byte), (byte.encode(), ("byte", byte)))
         for bad in ("@0 version", "@x version", "TA1,5,K00000000", "q", "", "@1 read\x01", "T" + "1" * 260):
             with self.assertRaises(tool.Failure):
                 tool.frame(bad)

@@ -50,6 +50,8 @@ SCHEMA = "motorcontrolcan.console/1"
 ARMING = frozenset("YBXae")
 # Each bench byte's reply lines: (prefix, refused).
 BYTE_REPLIES = {
+    "[": (("PROBE_DROP armed ", False), ("PROBE_DROP refused ", True)),
+    "]": (("PROBE_DROP status ", False),),
     "c": (("CAN ready ", False), ("CAN start refused", True)),
     "o": (("CONSOLE open ", False), ("CONSOLE refused ", True)),
     "p": (("PONG ", False),),

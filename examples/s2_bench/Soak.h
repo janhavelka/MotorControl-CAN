@@ -88,9 +88,22 @@ struct ReceiveRing {
     uint8_t count = 0;    ///< Copies not yet taken.
     uint32_t dropped = 0; ///< Saturating copies refused while full; the owner still had each frame.
 };
+/** S2-only evidence of one intentionally withheld reply to a node 1 DEC-1 probe. */
+struct ProbeDrop {
+    enum Phase : uint8_t { UNUSED, ARMED, WATCHING, SUBMITTED, CONFIRMED, DROPPED, EXPIRED };
+    Phase phase = UNUSED; ///< One arming per MCU boot. Every terminal phase is sticky.
+    bool acceptedAtArm = false; ///< Local SDO route's accepted-correlation mark at arming.
+    uint32_t epoch = 0, operation = 0, serial = 0; ///< Controller, typed read and hardware handoff.
+    MotorControlCANOwner::RequestId ticket; ///< Exact original owner ticket.
+    uint64_t armedUs = 0;       ///< Accepted bench arming time in microseconds.
+    uint64_t expiresUs = 0;     ///< Exclusive cutoff, shortened to the original read's budget after handoff.
+    uint64_t handoffTurnUs = 0; ///< Start of owner turn with the SDK's successful submission.
+    uint64_t consumedUs = 0;   ///< Owner processing cutoff at which the reply was excluded.
+    MotorControlCANOwner::ReceivedFrame reply; ///< Real bytes and hardware capture bounds, if DROPPED.
+};
 /** Copies each submission result, and optionally each received frame, between the TWAI adapter
  * and its driver. The adapter has no public view of this boundary, and owner diagnostics stop at
- * its queue. A forwarding shim: it adds no retry, no delay and no second receive path.
+ * its queue. The sole receiver can retain and exclude one explicitly armed node 1 probe reply.
  * Stationary, and it outlives the adapter that borrows its callbacks.
  *
  * It is also the last software point before the SDK, so it holds the bench's transmit gate
@@ -107,6 +120,24 @@ class SoakTwaiTap {
     SoakTwaiTap& operator=(const SoakTwaiTap&) = delete; ///< Callbacks borrow this address.
     /** @return Callbacks for TwaiAdapter, borrowing this object. */
     TwaiDriver driver() noexcept;
+    /** Arm once before the next typed probe on the idle fixture.
+     * @param epoch Current local controller epoch.
+     * @param now Current owner time in microseconds. The window lasts at most ten seconds.
+     * @param acceptedAtArm Current local accepted-correlation mark, retained alongside the RX capture.
+     * @return True on first arming with a retired controller handoff and inactive capture. */
+    bool armProbeDrop(uint32_t epoch, uint64_t now, bool acceptedAtArm) noexcept;
+    /** Name the owner's current native read and its exact original ticket before servicing TWAI.
+     * @param read Current application read, inspected synchronously.
+     * @param id Application's current admission. A new ticket after the original disables the experiment.
+     * @param epoch Current local controller epoch.
+     * @param now Owner time, microseconds.
+     * @param eligible True while the fixture's exclusive probe prerequisites hold. */
+    void trackProbeDrop(const MotorControlCAN::LICHUAN_C::ReadContext& read, MotorControlCANOwner::RequestId id,
+                        uint32_t epoch, uint64_t now, bool eligible) noexcept;
+    /** Inspect the retained local experiment without changing its state. */
+    const ProbeDrop& probeDrop() const noexcept { return probe_; }
+    /** True between arming and its one successful match, cancellation or expiry. */
+    bool watchingProbe() const noexcept { return probe_.phase >= ProbeDrop::ARMED && probe_.phase <= ProbeDrop::CONFIRMED; }
     /** Take the latest SENT or failed submission. DEFERRED is only counted.
      * @param output Published only on true.
      * @return True for one retained record not yet taken.
@@ -146,6 +177,9 @@ class SoakTwaiTap {
 
   private:
     TwaiDriver inner_;
+    ProbeDrop probe_;
+    uint64_t probeTurnUs_ = 0;
+    uint32_t probeResponseUs_ = 0;
     SoakSubmission latest_;
     ReceiveRing* ring_ = nullptr;
     uint32_t deferred_ = 0, overwritten_ = 0, refused_ = 0, outstandingSerial_ = 0;

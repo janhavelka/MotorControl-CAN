@@ -422,14 +422,12 @@ void NodeSupervisor::service(const CanRuntimeStatus& state, const CanRuntimeStat
     const auto& oldQueues = bus_.runtime;
     uint32_t losses = increase(runtime.command.overflow, oldQueues.command.overflow);
     add(losses, increase(runtime.results.overflow, oldQueues.results.overflow));
-    add(losses, increase(runtime.event.overflow, oldQueues.event.overflow));
+    // Trace and notification histories replace their oldest copy by design. Their
+    // counters remain visible in bus(), even when every command and frame arrived.
     add(losses, increase(runtime.tx.overflow, oldQueues.tx.overflow));
     const uint32_t rx = increase(runtime.rx.overflow, oldQueues.rx.overflow);
     const uint32_t rxOwner = increase(stats.rxOverflows, old.rxOverflows);
     add(losses, rx > rxOwner ? rx : rxOwner);
-    const uint32_t trace = increase(runtime.trace.overflow, oldQueues.trace.overflow);
-    const uint32_t traceOwner = increase(stats.traceOverwritten, old.traceOverwritten);
-    add(losses, trace > traceOwner ? trace : traceOwner);
     add(losses, increase(stats.resultsRejected, old.resultsRejected));
     emit(UINT32_MAX, SupervisorEventKind::OVERFLOW, SupervisorCause::INTERFACE, now, losses);
     bus_.owner = stats;

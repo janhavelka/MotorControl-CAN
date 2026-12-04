@@ -425,6 +425,46 @@ void inventoryAndEvents() {
     CHECK(policy.eventTiming(UINT32_MAX, SupervisorEventKind::RECOVERY_FAILED, when, suppressed) && suppressed == 1);
     CHECK(!policy.bus().owner.recoveries && policy.bus().owner.recoveriesFailed == 2);
 }
+void rollingHistoryAndQueueLoss() {
+    Rig r;
+    E::CanRuntimeDetail::IngressState ingress;
+    E::CanEvent notification;
+    notification.kind = E::CanEventKind::STATE;
+    notification.channel = 0;
+    for (unsigned i = 0; i < E::CAN_EVENT_CAPACITY + 2; ++i)
+        E::canRuntimeNotify(ingress, notification);
+    for (unsigned i = 0; i < O::CanBusOwner::TRACE_CAPACITY + 2; ++i)
+        r.heartbeat(5, r.now + 1);
+    r.stats = E::canRuntimeStats(ingress);
+    r.stats.trace.overflow = r.owner.stats().traceOverwritten;
+    r.turn(r.now + 1);
+    const auto& bus = r.policy.bus();
+    CHECK(bus.runtime.event.overflow == 2 && bus.runtime.lostDiagnostics == 2);
+    CHECK(bus.runtime.trace.overflow > 0 && bus.runtime.trace.overflow == bus.owner.traceOverwritten);
+    CHECK(r.events(SupervisorEventKind::OVERFLOW) == 0 && r.row().presence == Presence::ONLINE);
+
+    E::CanCommand command;
+    command.kind = E::CanCommandKind::CONSOLE_LINE;
+    command.deadlineUs = r.now + 100;
+    E::CanIdentity identity;
+    for (unsigned i = 0; i < E::CAN_COMMAND_CAPACITY; ++i) {
+        command.id.requestId = i + 1;
+        CHECK(E::canRuntimeSubmit(ingress, command, r.now, identity) == E::CanAdmission::ACCEPTED);
+    }
+    ++command.id.requestId;
+    CHECK(E::canRuntimeSubmit(ingress, command, r.now, identity) == E::CanAdmission::QUEUE_FULL);
+    r.stats.command = E::canRuntimeStats(ingress).command;
+    r.turn(r.now + 1);
+    CHECK(r.events(SupervisorEventKind::OVERFLOW) == 1 && bus.runtime.command.overflow == 1);
+    // Both layers report the same driver overflow. Count the occurrence once.
+    CHECK(r.owner.receiveOverflow(r.now + 1, 3));
+    ++r.stats.rx.overflow;
+    r.turn(r.now + 1);
+    uint64_t when = 0;
+    uint32_t suppressed = 0;
+    CHECK(r.policy.eventTiming(UINT32_MAX, SupervisorEventKind::OVERFLOW, when, suppressed));
+    CHECK(suppressed == 1 && bus.runtime.rx.overflow == 1 && bus.owner.rxLost == 3);
+}
 void consumerAndBoot() {
     Rig r;
     E::NodePolicy p = *r.policy.policy(0);
@@ -454,6 +494,7 @@ int main() {
     serviceEvidenceAndLocalEnds();
     customPolicyAndStaging();
     busAndApplicationHealth();
+    rollingHistoryAndQueueLoss();
     consumerAndBoot();
     inventoryAndEvents();
     clearBetweenSamplesAndDelayedInspection();
