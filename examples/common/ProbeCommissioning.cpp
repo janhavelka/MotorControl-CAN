@@ -268,6 +268,9 @@ M::Status ProbeCommissioning::request(CommissioningKind requested, uint64_t now,
         session_.busy() || session_.clearBlocked())
         return refused(M::ReadError::STATE,
                        "matching armed workflow and idle open axis session required");
+    const int channel = slot();
+    if (channel >= 0 && unsigned(channel) < transferCount_ && transfers_[channel].busy())
+        return refused(M::ReadError::STATE, "supervised transfer is busy");
     if (!timeValid(now) || cutoff <= now || cutoff != deadline())
         return refused(M::ReadError::TIME,
                        "request needs the original fixed future cutoff and monotonic time");
@@ -896,6 +899,15 @@ M::Status ProbeCommissioning::service(uint64_t now) noexcept {
         withdraw(M::ReadOutcome::INVALIDATED, now);
         return bindingStatus_;
     }
+    const auto retry = kind_ == CommissioningKind::COMMUNICATION ? communication_.retryClass :
+                       kind_ == CommissioningKind::PDO ? pdo_.retryClass :
+                       kind_ == CommissioningKind::RPDO ? rpdo_.retryClass : M::RetryClass::NOT_REPEATABLE;
+    const bool setting = retry == M::RetryClass::IDEMPOTENT_SETTING && work.transfer.direction == C::SdoDirection::DOWNLOAD;
+    if (setting && !managedWrite_ && channel >= 0 && unsigned(channel) < transferCount_ && transfers_[channel].busy()) {
+        bindingStatus_ = refused(M::ReadError::STATE, "supervised transfer is busy");
+        withdraw(M::ReadOutcome::INVALIDATED, now);
+        return bindingStatus_;
+    }
     // The node setting's and the RPDO setting's console commands are the authority for exactly their transfers.
     if ((kind_ == CommissioningKind::NODE_SETTING || kind_ == CommissioningKind::RPDO) &&
         !grantNodeSetting(work.transfer, now)) {
@@ -903,10 +915,6 @@ M::Status ProbeCommissioning::service(uint64_t now) noexcept {
         bindingStatus_ = refused(M::ReadError::STATE, "the channel refused the node setting's one-use grant");
         return bindingStatus_;
     }
-    const auto retry = kind_ == CommissioningKind::COMMUNICATION ? communication_.retryClass :
-                       kind_ == CommissioningKind::PDO ? pdo_.retryClass :
-                       kind_ == CommissioningKind::RPDO ? rpdo_.retryClass : M::RetryClass::NOT_REPEATABLE;
-    const bool setting = retry == M::RetryClass::IDEMPOTENT_SETTING && work.transfer.direction == C::SdoDirection::DOWNLOAD;
     const O::BusAdmission admitted = setting ? session_.admitPreparedSetting(work.transfer,now) :
                                                session_.admitPrepared(work.transfer,now);
     if (admitted == O::BusAdmission::RESULTS_FULL)

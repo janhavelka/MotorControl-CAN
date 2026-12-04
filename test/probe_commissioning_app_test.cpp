@@ -504,7 +504,7 @@ void heartbeatActualHandoffConfirmationAndFollow() {
     CHECK(!rig.commissioning.communication() && rig.wire.sentCount == sent);
     original.unchanged(prepared);
 }
-void supervisedHeartbeatRepeatsOnlyUnsentOriginal() {
+void supervisedHeartbeatRepeatsOnlyUnsentOriginal(bool occupiedAfterRequest) {
     Rig rig;
     E::NodeSupervisorSlot row;
     E::NodeSupervisor supervisor(rig.owner,rig.services,&row,1,nullptr,0);
@@ -520,7 +520,22 @@ void supervisedHeartbeatRepeatsOnlyUnsentOriginal() {
     L::CommunicationContext prepared;
     rig.prepareCommunication(prepared);
     CHECK(rig.commissioning.armCommunication(prepared));
+    CHECK(transfer.begin(supervisor,0,M::RetryClass::REPEATABLE_READ,DEADLINE,rig.now));
+    const M::Status refused = rig.commissioning.requestCommunication(rig.now,DEADLINE);
+    CHECK(!refused && std::strcmp(refused.msg,"supervised transfer is busy") == 0);
+    CHECK(!rig.commissioning.retained() && !rig.session.pendingRequest().owner);
+    transfer.finish(M::Ok(),rig.now,true);
     CHECK(rig.commissioning.requestCommunication(rig.now,DEADLINE));
+    if (occupiedAfterRequest) {
+        CHECK(transfer.begin(supervisor,0,M::RetryClass::REPEATABLE_READ,DEADLINE,rig.now));
+        rig.grantNext();
+        const unsigned sent = rig.wire.sentCount;
+        const M::Status collision = rig.commissioning.service(rig.now);
+        CHECK(!collision && std::strcmp(collision.msg,"supervised transfer is busy") == 0);
+        CHECK(!rig.session.pendingRequest().owner && rig.wire.sentCount == sent);
+        transfer.finish(M::Ok(),rig.now,true);
+        return;
+    }
     rig.grantNext();
     CHECK(rig.commissioning.service(rig.now));
     const unsigned sent = rig.wire.sentCount;
@@ -1317,7 +1332,8 @@ void unplacedHelpersRefuseCleanly() {
     CHECK(fixture.rig.wire.sentCount == sent);
 }
 int main() {
-    supervisedHeartbeatRepeatsOnlyUnsentOriginal();
+    supervisedHeartbeatRepeatsOnlyUnsentOriginal(false);
+    supervisedHeartbeatRepeatsOnlyUnsentOriginal(true);
     unplacedHelpersRefuseCleanly();
     invalidPreparedKindAndIdentityDoNotAdmitWork();
     heartbeatActualHandoffConfirmationAndFollow();

@@ -102,6 +102,7 @@ void supervisedConsoleAndAdmission() {
         CHECK(r.output.text.find(expected) != std::string::npos);
     };
     command("@1 repair status 0","\"configured\":true");
+    CHECK(r.output.text.find("\"status\":\"OK\"") != std::string::npos);
     command("@2 repair set 0 motion-retries 1","invalid_policy_field_or_value");
     command("@3 repair set 0 enabled 0","\"staged\":true");
     command("@4 repair get 0 enabled","\"value\":1");

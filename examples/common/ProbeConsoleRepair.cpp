@@ -25,7 +25,7 @@ struct Reply {
     bool json;
     explicit Reply(const ConsoleLine& l) : json(l.json) {
         text.start(json, l.id, "reply", "repair");
-        if (json) text.add(",\"ok\":true");
+        if (json) text.add(",\"ok\":true,\"status\":\"OK\"");
     }
     void number(const char* name, uint32_t value) {
         text.add(json ? ",\"%s\":%lu" : " %s=%lu", name, (unsigned long)value);

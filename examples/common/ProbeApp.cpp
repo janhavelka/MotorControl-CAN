@@ -383,6 +383,15 @@ M::Status ProbeApp::requestAt(L::ReadKind kind, const L::ReadTarget& target, uin
     if (kind != L::ReadKind::STATE && mask)
         return M::Status(M::Err::INVALID_CONFIG, static_cast<int32_t>(M::ReadError::ARGUMENT),
                          "state mask is only valid for a state read");
+    unsigned transferSlot = transferCount_;
+    for (unsigned i = 0; supervisor_ && i < transferCount_; ++i) {
+        const auto* row = supervisor_->status(i);
+        if (!row || !M::sameBinding(row->binding,target.channel.binding)) continue;
+        if (transfers_[i].busy())
+            return M::Status(M::Err::INVALID_CONFIG, 0, "supervised transfer is busy");
+        transferSlot = i;
+        break;
+    }
     // An open session holds the axis's reservation, and its stop outranks any read.
     const AxisSession* session = axis(target.channel.binding);
     if (session && session->busy())
@@ -429,16 +438,9 @@ M::Status ProbeApp::requestAt(L::ReadKind kind, const L::ReadTarget& target, uin
     readWithdrawn_ = false;
     readEvidenceKnown_ = false;
     operation_ = last + 1;
-    if (supervisor_ && (ordinary || kind == L::ReadKind::PROBE || permissionCount_)) {
-        for (unsigned i = 0; i < transferCount_; ++i) {
-            const auto* row = supervisor_->status(i);
-            if (row && M::sameBinding(row->binding,target.channel.binding) &&
-                transfers_[i].beginRead(*supervisor_,i,driverRead_.read,permissions_,permissionCount_,now)) {
-                managedRead_ = &transfers_[i];
-                break;
-            }
-        }
-    }
+    if (transferSlot < transferCount_ && (ordinary || kind == L::ReadKind::PROBE || permissionCount_) &&
+        transfers_[transferSlot].beginRead(*supervisor_,transferSlot,driverRead_.read,permissions_,permissionCount_,now))
+        managedRead_ = &transfers_[transferSlot];
     lastUs_ = now;
     return M::Ok();
 }

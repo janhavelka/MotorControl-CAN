@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 static unsigned checks = 0;
 static bool asyncTraffic = false;
 #define CHECK(expr) do { ++checks; if (!(expr)) { std::fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); std::abort(); } } while (false)
@@ -127,6 +128,12 @@ void writeAndCheck(bool transmitted) {
         C::SdoCompletion raw;
         CHECK(r.a.settle(raw));
         r.worker.finish(M::Status(M::Err::PROTOCOL_ERROR,0,"uncertain download"),r.now);
+        CHECK(r.worker.busy() && !r.worker.report().readbackId.owner);
+        L::ReadOptions options;
+        const unsigned sent = r.wire.sentCount;
+        const M::Status refused = r.app.requestOrdinaryStateAt(target,r.now,t.deadlineUs,options,bit(L::StateBlock::STATUS));
+        CHECK(!refused && std::strcmp(refused.msg,"supervised transfer is busy") == 0);
+        CHECK(r.wire.sentCount == sent && r.app.readContext().state == M::ReadState::EMPTY);
     }
     unsigned seen = 0, downloads = 0, reads = 0;
     for (unsigned n = 0; n < 180; ++n) {

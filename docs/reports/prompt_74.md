@@ -24,6 +24,8 @@ The fixtures exercise the real owner/SDO path with controlled frames. The presen
 
 The independent transfer and recovery reviews led to an exact checked setting admission, a fresh read budget after even the last QUICK_STOP repeat, a receipt-time check for interpretation changes, and a check for competing work immediately before standstill acknowledgement. An uncertain setting download keeps its original outcome after readback. A repeated QUICK_STOP has a new native operation identifier.
 
+The Release integration checks covered the headless job, presence, supervised transfers, recovery, runtime motion, ingress and commissioning. An additional test distinguishes a pending SYNC transmission from an idle armed producer or a retained terminal. Strict Doxygen 1.13.2 extraction and the target stack checks passed. The native console returned a complete 374-byte JSONL record for `@4294967295 help repair` against its 511-byte record limit. The export checker caught a repository-relative README link to the CLI guide. The package now links to the repository copy of that guide.
+
 ## S2 fixture
 
 Before updating firmware, the two CL86-C drives on the recorded S2 fixture each completed the 22-transfer read-only actions snapshot. The running image reported source `126b416c`, UART at 3,000,000 baud and 100,000 microsecond response timeouts. Both drives reported zero 1001, 603F and 606C. Node 1 reported 2100=0011, 6041=8050 and position -1519. Node 2 reported 2100=0014, 6041=4050 and position 2209. Each record was explicitly released. These are pre-change measurements.
