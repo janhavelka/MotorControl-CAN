@@ -8846,6 +8846,55 @@ void testNmtAndArmingGrammar() {
         CHECK(!E::parseRouteCommand(line.data(), line.size(), p));
     }
 }
+// The firmware allocates RouteWork on the first route routeNeedsWork names, not at boot (2026-12-05), so two
+// armings find the memory. Without the block each such route is refused "memory" before any frame, the
+// application's allocation failure included; no arming, plain move or read needs it.
+void testRouteWorkPredicate() {
+    scenario = "route work predicate";
+    uint32_t trial = 0;
+    VelocitySpec nmt;
+    nmt.kind = 2; nmt.duration = 13000; nmt.deadline = 24000;
+    std::string nmtLine = velocityLine(1, trial, nmt);
+    nmtLine[0] = 'n';
+    const std::string needs[] = {velocityLine(1, trial), nmtLine, homeLine(1, trial), "i1," + id(trial),
+                                 limitsLine(1, trial, 1), subdivisionLine(1, trial, 10000), loopLine(1, trial, 1),
+                                 move(1, trial, observed())};
+    const E::RouteKind kinds[] = {E::RouteKind::VELOCITY, E::RouteKind::VELOCITY_NMT, E::RouteKind::HOME,
+                                  E::RouteKind::LIMITS_SNAPSHOT, E::RouteKind::SETTINGS_2202,
+                                  E::RouteKind::SUBDIVISION, E::RouteKind::LOOP, E::RouteKind::MOVE};
+    std::unique_ptr<Rig> bare(new Rig(false));
+    CHECK(!bare->route.workAttached());
+    const size_t before = bare->driver.requests.size();
+    for (unsigned i = 0; i != sizeof needs / sizeof needs[0]; ++i) {
+        E::RoutePlan p;
+        CHECK(E::parseRouteCommand(needs[i].data(), needs[i].size(), p) && p.kind == kinds[i]);
+        CHECK(E::routeNeedsWork(p));
+        CHECK(refusedAs(bare->start(needs[i]), "memory"));
+        bare->turns(2);
+        CHECK(bare->driver.requests.size() == before && !bare->route.active() && !bare->route.record());
+    }
+    CHECK(bare->route.motionAdmissions() == 0);
+    // The armings (console and pair), a plain move and a read run without the block.
+    const std::string plainMove = move(1, trial);
+    const char* const none[] = {"B1,1,1,6,200,200,5000,351,2,2,262546,12,32,4096,1,0,1024,512,1500,1500,500",
+                                "e1,1,1,6,200,200,5000,351,2,2,262546,12,32,4096,1,0,1024,512,1500,1500,500",
+                                "Y1,1,1,0,100,1,1,4096,4096,1,1024,1024,1,262546,12,32,4096,1,0,1024,512,1,0,2000,3000,100",
+                                plainMove.c_str(), "A1,1"};
+    for (const char* text : none) {
+        E::RoutePlan p;
+        CHECK(E::parseRouteCommand(text, std::strlen(text), p) && !E::routeNeedsWork(p));
+    }
+    // The same read runs on the bare rig, and a route that needs the block is admitted once it is attached.
+    uint32_t bareTrial = 100;
+    CHECK(bare->run("A1," + id(bareTrial)).failure == E::RouteFailure::NONE);
+    bare->release();
+    CHECK(bare->route.attachWork(bare->routeWork) && bare->route.workAttached());
+    CHECK(!bare->route.attachWork(bare->routeWork)); // Attached once; there is no detach.
+    const uint16_t configured[] = {0, 0, 1, 2, 3, 0, 0, 0, 0}; // As testLimitsSnapshot's drives.
+    std::memcpy(bare->driver.drives[0].io, configured, sizeof configured);
+    const E::RouteRecord& snapshot = bare->run("i1," + id(bareTrial));
+    CHECK(snapshot.failure == E::RouteFailure::NONE && snapshot.limitsChecked);
+}
 
 // A retained terminal and all its raw rows remain independently printable while a newly bound
 // wire address uses the same executor/arena and trial number. A refused allocation changes nothing.
@@ -8924,6 +8973,7 @@ int main(int argc, char** argv) {
     testNmtObservationCutoffs();
     testNmtFixedCutoffs();
     testNmtAndArmingGrammar();
+    testRouteWorkPredicate();
     testVelocityNmt();
     testParse();
     testPassiveAndRefusals();

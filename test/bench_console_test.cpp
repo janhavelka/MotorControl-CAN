@@ -2038,9 +2038,65 @@ void testCommissioningAttachment() {
           reply.find("\"type\":\"terminal\"") == std::string::npos);
     CHECK(bare->driver.requests.size() == before);
 }
+// A bump heap that records each request, and refuses the commissioning helper's block on request.
+struct RecordingHeap {
+    std::vector<unsigned char> pool = std::vector<unsigned char>(1u << 18);
+    size_t used = 0;
+    std::vector<size_t> sizes;
+    unsigned releases = 0;
+    bool refuseCommissioning = false;
+    E::BenchAllocator allocator() {
+        E::BenchAllocator result;
+        result.context = this;
+        result.allocate = [](void* context, size_t alignment, size_t size) -> void* {
+            RecordingHeap& h = *static_cast<RecordingHeap*>(context);
+            h.sizes.push_back(size);
+            if (h.refuseCommissioning && size == sizeof(E::ProbeCommissioning))
+                return nullptr;
+            const uintptr_t base = reinterpret_cast<uintptr_t>(h.pool.data());
+            const uintptr_t start = (base + h.used + alignment - 1) & ~uintptr_t(alignment - 1);
+            if (start + size > base + h.pool.size())
+                return nullptr;
+            h.used = start + size - base;
+            return reinterpret_cast<void*>(start);
+        };
+        result.release = [](void* context, void*) { ++static_cast<RecordingHeap*>(context)->releases; };
+        return result;
+    }
+};
+// 2026-12-05: a pair arming (Te) or a second console arming needs both nodes' three axis blocks, so the
+// commissioning helper (prompt 57) is placed only once every controlled node has its axis, over the first node
+// placed, and tried once. Before, main.cpp tried it right after the first axis, between a pair's two placements.
+void testCommissioningAfterAxes() {
+    scenario = "commissioning after both axes";
+    for (unsigned refuse = 0; refuse != 2; ++refuse) {
+        RecordingHeap heap;
+        heap.refuseCommissioning = refuse;
+        std::unique_ptr<Rig> r(new Rig(false));
+        r->open();
+        const size_t sent = r->driver.requests.size();
+        const E::BenchAllocator allocator = heap.allocator();
+        CHECK(!r->console.placeCommissioning(allocator) && heap.sizes.empty()); // No axis yet.
+        CHECK(r->console.placeAxis(1, r->one, r->route.enableFaultHold(1), allocator) && heap.sizes.size() == 3);
+        // Node 2 is controlled and has no axis: its blocks come first, so nothing is allocated now.
+        CHECK(!r->console.placeCommissioning(allocator) && heap.sizes.size() == 3);
+        CHECK(r->console.commissioningNode() == 0);
+        CHECK(r->console.placeAxis(2, r->two, r->route.enableFaultHold(2), allocator) && heap.sizes.size() == 6);
+        E::ProbeCommissioning* helper = r->console.placeCommissioning(allocator);
+        CHECK(heap.sizes.size() == 7 && heap.sizes[6] == sizeof(E::ProbeCommissioning));
+        CHECK(bool(helper) == !refuse && r->console.commissioningNode() == (refuse ? 0u : 1u));
+        // Placed or refused, it is never tried again, and both axes stay placed.
+        CHECK(r->console.placeCommissioning(allocator) == helper && heap.sizes.size() == 7 && heap.releases == 0);
+        CHECK(r->console.hasAxis(1) && r->console.hasAxis(2));
+        if (helper) // Attached over node 1's session and target: the console refuses a second attachment.
+            CHECK(!r->console.attachCommissioning(1, *helper) && !r->console.attachCommissioning(2, *helper));
+        CHECK(r->driver.requests.size() == sent); // Placement sends nothing.
+    }
+}
 int main() {
     testTwoArmedAxes();
     testCommissioningAttachment();
+    testCommissioningAfterAxes();
     testGate();
     testInputAndOutput();
     testInputLoss();

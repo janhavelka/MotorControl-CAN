@@ -382,20 +382,44 @@ route or a session. On 2026-11-09 the image at `8293b3e` refused a node-2 route 
 block was 34816. [`BenchHeap.h`](BenchHeap.h) and `main.cpp` now (1) keep the raw, PDO, `D`, `K` and `H` collectors in one
 shared arena of 23688 bytes instead of static DRAM, as only one of them ever holds a record, which moves `_heap_start`
 from `0x3FFDDC20` to `0x3FFD2800` (that region from 123872 to 169984 bytes), and (2) reserve `BenchRoute`, both
-`AxisSession`s, the arena and `RouteWork` once at the start of the owner task, largest first, before the console,
-the controller or any command allocates. The first route then attaches both nodes' sessions and the work block from
-their reservations; a refused reservation falls back to the ordinary heap on first use, as before. The soak, watch and
+`AxisSession`s and the arena (and `RouteWork` until 2026-12-05, below) once at the start of the owner task, largest
+first, before the console, the controller or any command allocates. The first route then attaches both nodes' sessions
+from their reservations; a refused reservation falls back to the ordinary heap on first use, as before. The soak, watch and
 capture stay lazy. Replacing the arena's occupant restarts that collector's own last-identity check; the firmware's
 identities still increase. `M` prints the totals and each internal region as `start:size:free:largest` in
-heap-walk order, the reservation mask (bits route, session 1, session 2, arena, work) and the arena's occupant
+heap-walk order, the reservation mask (bits route, session 1, session 2, arena: `0f` when all are granted; images
+before 2026-12-05 had a fifth bit, `RouteWork`, and printed `1f`) and the arena's occupant
 (0 none, 1 raw, 2 PDO, 3 `D`, 4 `K`, 5 `H`, 6 typed acquisition, 7 route). It sends nothing.
 
 On image `27b439ea` the second independent console arming refused with 18,340 bytes free. The first
-arming had left one extent large enough for the 7,424-byte motion object. The next largest extent was
+arming had left one extent large enough for the motion object (7,424 bytes then, 7,448 at `fbb506ac`). The next largest extent was
 4,436 bytes and the combined arming evidence and record slots needed 4,512. Each axis now allocates its
 motion object, 3,104-byte arming state and 1,408-byte record storage separately, largest first. An
 allocation failure returns every new block before publishing the attachment. Existing per-axis
 observations and retained results keep their original storage and lifetime.
+
+On image `fbb506ac` (2026-12-05) the second console arming (`TB1` then `TB2`) still refused `reason=memory`. After `o`
+the heap had 15,796 bytes free with a largest block of 7,680, and after `TB1` 3,824 free with a largest block of 1,280.
+Each arming places a 7,448-byte motion object, a 3,104-byte arming state and 1,408 bytes of record slots, and a pair
+arming (`Te`) places both nodes' blocks at once. The image now makes three changes:
+
+1. `RouteWork` (9,408 bytes) is allocated on the first route that needs it instead of at boot. `routeNeedsWork` in
+   [`BenchRoute.h`](BenchRoute.h) names those routes: the settings routes, save and restore, the three velocity
+   routes, `home`, the limits snapshot, travel cases and an observed move. `BenchRoute::begin` refuses the same set
+   by the same predicate. No arming needs the block. It is never freed, because the route's contexts keep pointers
+   into it (a velocity's travel guard among them). When the heap cannot give it, the route is refused
+   `reason=memory` before anything is sent. Such a route run before the armings keeps its 9,408 bytes until the
+   next boot, and the armings may then refuse.
+2. The console's commissioning helper (`ProbeCommissioning`, 15,728 bytes) is placed only once every controlled
+   node has its axis, over the first node armed, and is tried once. Before, it was tried right after the first
+   axis, between a pair arming's two placements. Without it the console's persistence commands stay refused.
+3. Static DRAM shrinks by 2,160 bytes, which moves `_heap_start` from `0x3FFCF258` to `0x3FFCE9E8`. The
+   reviewed experiment plans (identity, raw evidence and the PDO experiments) live in the record arena's tail,
+   past the record that copies them, instead of a 1,016-byte static block. The owner task's four line buffers share one 512-byte
+   buffer. `FirmwareProbe` is constructed in place, which drops newlib's atexit tables (408 bytes).
+
+Whether both armings fit after `o` depends on the runtime layout, which only the `M` line after `o`, `TB1` and `TB2`
+measures.
 
 ## Communication soak
 
@@ -509,8 +533,8 @@ own stop; it qualifies nothing. Protocol 13 adds `loop` (`Tl`, lowercase because
 volatile `2500` loop selector write of 0, 1 or 2 through `prepareControlSettings` on a drive that reports itself
 released (the route's own rule beside the library's), with its readback and one more `2500`/`2501` read, settings
 class, no enable and no save. The settings routes, `velocity`, `home` and
-an observed move use one more block, `RouteWork` (8432 bytes on the S2), allocated on first use like
-the route's. The
+an observed move use one more block, `RouteWork` (9,408 bytes on the S2), allocated on the first route that
+needs it and never freed (heap plan, above). The
 line is drained whole each turn, because it can be longer than the platform's 64-byte input ring,
 and it ends in `,K` and the CRC-32 of every byte before it, which the firmware checks before parsing
 (`TRIAL_REFUSED reason=crc`). `BenchRoute` and one `AxisSession` per node are allocated from internal

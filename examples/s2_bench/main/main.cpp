@@ -68,6 +68,10 @@ void formatLine(char* output, size_t capacity, const char* pattern, ...) {
 // further command is taken until it has gone, so a response is not silently lost.
 // Includes both bindings' maximum-width decimal timeout fields in PONG.
 DRAM_ATTR char retainedResponse[E::ProbePlatform::OUTPUT_CAPACITY];
+// The owner task's one formatting buffer, off its stack: the backup, link, paired-arming summary and command
+// lines are each formatted and handed to writeOutput or line(), which copy them, before the next is formatted.
+// Each keeps the capacity its own static buffer had until 2026-12-05 (128, 320, 256 and 512 bytes).
+char ownerLine[sizeof retainedResponse];
 // Prompt 55's unplug check window (`U`), host policy: the user's 10 s unplug fits it with room to replug.
 const uint32_t UNPLUG_WATCH_SECONDS = 120;
 size_t retainedSize = 0;
@@ -124,11 +128,16 @@ bool ensureFixtureRoutes(E::FirmwareProbe& firmware, bool (&configured)[E::BENCH
             return false;
     return true;
 }
-// The sole task builds one reviewed experiment per admission. Both collectors copy
-// their plan before returning. Reuse that temporary storage without sharing retained records.
-constexpr size_t planBytes = sizeof(E::RawEvidencePlan) > sizeof(E::PdoExperimentPlan)
-                                 ? sizeof(E::RawEvidencePlan) : sizeof(E::PdoExperimentPlan);
-alignas(E::RawEvidencePlan) alignas(E::PdoExperimentPlan) unsigned char planStorage[planBytes];
+// Mutually exclusive large records share one reserved block (the heap plan below).
+E::BenchArena benchArena;
+// The sole task builds one reviewed experiment per admission, and the collector it goes to copies the plan
+// before returning. The plan lives past that collector in the record arena, whose block is sized by the largest
+// record (static_asserts below), instead of 1,016 bytes of static DRAM. A null result refuses the line before
+// anything is sent.
+template <class Plan> Plan* placePlan() {
+    void* memory = benchArena.spare(sizeof(Plan), alignof(Plan));
+    return memory ? new (memory) Plan() : nullptr;
+}
 static_assert(std::is_trivially_destructible<E::RawEvidencePlan>::value &&
                   std::is_trivially_destructible<E::PdoExperimentPlan>::value,
               "Changing the active temporary must not leave owned resources");
@@ -140,14 +149,15 @@ bool identity(E::FirmwareProbe& firmware, C::SdoClient& services, E::RawEvidence
     if (!firmware.running() || firmware.evidence().record() || (rawPlan && !raw) ||
         (raw && raw->record()))
         return false;
-    if (!ensureRoute(firmware, node, configured, now))
+    E::RawEvidencePlan* const placed = placePlan<E::RawEvidencePlan>();
+    if (!placed || !ensureRoute(firmware, node, configured, now))
         return false;
     L::ReadTarget selected;
     selected.channel = *services.channel(node - 1);
     selected.nodeGeneration = services.node(node - 1)->route.generation;
     if (!firmware.app().select(selected))
         return false;
-    E::RawEvidencePlan& plan = *new (planStorage) E::RawEvidencePlan();
+    E::RawEvidencePlan& plan = *placed;
     E::ReadExperiment& review = plan.review;
     review.plan.id = id;
     label(review.plan.fixtureId, "OPTAK-S2-20261102-two-CL86");
@@ -425,10 +435,11 @@ bool startMap(E::FirmwareProbe& firmware, C::SdoClient& services, E::PdoExperime
               uint32_t operation, uint64_t now) {
     const auto* channel = services.channel(0);
     const auto* node = services.node(0);
+    E::PdoExperimentPlan* const placed = placePlan<E::PdoExperimentPlan>();
     if (firmware.nodes().slotFor(1) != 0 || !firmware.nodes().controlled(0) ||
-        !pdo || !channel || !node || now > UINT64_MAX - 8000000)
+        !pdo || !channel || !node || now > UINT64_MAX - 8000000 || !placed)
         return false;
-    E::PdoExperimentPlan& plan = *new (planStorage) E::PdoExperimentPlan();
+    E::PdoExperimentPlan& plan = *placed;
     auto& r = plan.review;
     r.plan.id = operation;
     r.plan.target.channel = *channel;
@@ -478,7 +489,8 @@ bool startConfig(E::FirmwareProbe& firmware, C::SdoClient& services, E::PdoExper
                  bool& configured, unsigned node, uint16_t eventTimer, uint32_t operation,
                  uint32_t firstGrant, uint64_t now, bool transmissionType = false) {
     const unsigned slot = node - 1;
-    if (!pdo || !firmware.running() || now > UINT64_MAX - 8000000 ||
+    E::PdoExperimentPlan* const placed = placePlan<E::PdoExperimentPlan>();
+    if (!pdo || !placed || !firmware.running() || now > UINT64_MAX - 8000000 ||
         (transmissionType ? (eventTimer != 1 && eventTimer != 255)
                           : (eventTimer != 0 && eventTimer != 100)) ||
         !ensureRoute(firmware, node, configured, now))
@@ -487,7 +499,7 @@ bool startConfig(E::FirmwareProbe& firmware, C::SdoClient& services, E::PdoExper
     const auto* state = services.node(slot);
     if (!channel || !state)
         return false;
-    E::PdoExperimentPlan& plan = *new (planStorage) E::PdoExperimentPlan();
+    E::PdoExperimentPlan& plan = *placed;
     auto& r = plan.review;
     r.plan.id = operation;
     r.plan.target.channel = *channel;
@@ -685,7 +697,10 @@ bool admitNmt(E::FirmwareProbe& firmware, C::SdoClient& services, unsigned slot,
 // command allocates. Raw, PDO, D, K and H collectors and the typed acquisition and route records
 // share this block: a new kind is constructed only after explicit release of its predecessor.
 // Route/evidence collectors and their admission, grant and control histories stay stationary.
-// The soak, watch and capture stay lazy.
+// The soak, watch, capture and RouteWork stay lazy. RouteWork (9,408 bytes at fbb506ac) was the fifth
+// reservation until 2026-12-05: no arming needs it, and two console armings after `o` need 23,944 bytes in
+// blocks of 7,448, 3,104 and 1,408 per axis, which the boot block left too little of (TRIAL_REFUSED
+// reason=memory on the second arming, `.build/c1205`). It is now allocated on the first route that needs it.
 enum ArenaKind : unsigned {
     ARENA_RAW = 1, ARENA_PDO, ARENA_DISCOVERY, ARENA_COMM, ARENA_HEARTBEAT, ARENA_ACQUISITION, ARENA_ROUTE
 };
@@ -700,8 +715,14 @@ const size_t ARENA_ALIGN =
                          larger(alignof(E::DiscoveryBench), alignof(E::CommunicationReads))),
                   alignof(E::HeartbeatCommission)),
            larger(alignof(E::AcquisitionRecord), alignof(E::RouteRecord)));
-// Bit order of BenchMemory::granted and HEAP reserved=: route, session 1, session 2, arena, work.
-enum { RESERVE_ROUTE, RESERVE_SESSION1, RESERVE_SESSION2, RESERVE_ARENA, RESERVE_WORK, RESERVE_COUNT };
+// placePlan's room: the arena's tail past each record whose begin takes a plan.
+static_assert(sizeof(E::RawEvidence) + sizeof(E::RawEvidencePlan) + alignof(E::RawEvidencePlan) <= ARENA_BYTES &&
+                  sizeof(E::AcquisitionRecord) + sizeof(E::RawEvidencePlan) + alignof(E::RawEvidencePlan) <= ARENA_BYTES &&
+                  sizeof(E::PdoExperiment) + sizeof(E::PdoExperimentPlan) + alignof(E::PdoExperimentPlan) <= ARENA_BYTES,
+              "An experiment plan must fit past the arena record that copies it");
+// Bit order of BenchMemory::granted and HEAP reserved=: route, session 1, session 2, arena (0f when all are
+// granted; images before 2026-12-05 had a fifth bit for RouteWork and printed 1f).
+enum { RESERVE_ROUTE, RESERVE_SESSION1, RESERVE_SESSION2, RESERVE_ARENA, RESERVE_COUNT };
 // Two large boot reservations match the measured S2 heap. Either may serve any runtime slot.
 struct BenchMemory {
     E::BenchBlock blocks[RESERVE_COUNT];
@@ -723,8 +744,6 @@ void reserveBenchHeap(E::BenchArena& arena, const E::RuntimeNodeTable& nodes) {
     }
     b[RESERVE_ARENA].size = ARENA_BYTES;
     b[RESERVE_ARENA].alignment = ARENA_ALIGN;
-    b[RESERVE_WORK].size = sizeof(E::RouteWork);
-    b[RESERVE_WORK].alignment = alignof(E::RouteWork);
     E::BenchAllocator allocator;
     allocator.allocate = internalAllocate;
     benchMemory.granted = E::reserveLargestFirst(allocator, b, RESERVE_COUNT);
@@ -834,58 +853,44 @@ bool sessionStorage(E::FirmwareProbe& firmware, E::BenchRoute& route, unsigned n
     placedSessions[slot] = session;
     return route.attach(node, *session);
 }
-// After the first TY on 27b439ea the allocator reported 7,680 bytes available. The next
-// two regions' largest unrounded extents were 4,436 and 2,532 bytes. Allow for allocator overhead.
-static_assert(sizeof(E::ProbeMotion) <= 7680 && sizeof(E::BenchAxis) <= 4352 && sizeof(E::AxisRecords) <= 2432,
+// Each console axis allocates its blocks with 8-byte alignment, for which the SDK's TLSF (IDF 5.5.5) looks for
+// size + 24 bytes rounded up to the next size class, so a block is found only in a class at or above that one.
+// After `o` on fbb506ac (HEAP, .build/c1205) the extents the armings rely on were RTC fast 7,780 (class
+// 7,680..8,191) for one motion object and an ordinary-RAM 4,436 (class 4,352..4,607) for one arming state; on
+// 27b439ea the record slots used a 2,532-byte extent (class 2,432..2,559). A larger object misses that extent.
+// Whether both armings fit also depends on the rest of the runtime layout, which only the HEAP line measures.
+static_assert(sizeof(E::ProbeMotion) + 24 <= 7680 && sizeof(E::BenchAxis) + 24 <= 4352 &&
+                  sizeof(E::AxisRecords) + 24 <= 2432,
               "The second S2 console axis must fit its measured fragmented heap");
+E::BenchAllocator consoleAllocator() {
+    E::BenchAllocator allocator;
+    allocator.allocate = internalAllocate;
+    allocator.release = [](void*, void* memory) { heap_caps_free(memory); };
+    return allocator;
+}
 bool axisStorage(E::FirmwareProbe& firmware, E::BenchConsole& console, E::BenchRoute& route, unsigned node) {
     if (console.hasAxis(node))
         return true;
     E::AxisSession* session = placedSessions[firmware.nodes().slotFor(node)];
-    if (!session)
-        return false;
-    E::BenchAllocator allocator;
-    allocator.allocate = internalAllocate;
-    allocator.release = [](void*, void* memory) { heap_caps_free(memory); };
-    E::BenchAxis* axis = console.placeAxis(node, *session, route.enableFaultHold(node), allocator);
-    if (!axis)
-        return false;
-    // Prompt 57: the console's persistence commands act on the first armed node, over its route session and
-    // axis target: one more block, placed with that first axis and never freed. Only console arming reaches
-    // here, so T-line campaigns never place it. Without the block persistence stays refused; arming goes on.
-    static bool commissioningPlaced = false;
-    if (!commissioningPlaced) {
-        commissioningPlaced = true;
-        void* block = heap_caps_aligned_alloc(alignof(E::ProbeCommissioning), sizeof(E::ProbeCommissioning),
-                                              MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-        if (block) {
-            auto* helper = new (block) E::ProbeCommissioning(firmware.owner(), firmware.services(), *session, axis->target);
-            if (console.attachCommissioning(node, *helper))
-                commissioningSlot = firmware.nodes().slotFor(node);
-            else {
-                helper->~ProbeCommissioning();
-                heap_caps_free(block);
-            }
-        }
-    }
-    return true;
+    return session && console.placeAxis(node, *session, route.enableFaultHold(node), consoleAllocator());
 }
-// The route contexts' work block (settings routes, an observed move): attached on the first route
-// from its reservation, or from the ordinary heap on the first route that needs it.
+// RouteWork: from the ordinary heap on the first route that needs it (E::routeNeedsWork, the predicate
+// BenchRoute::begin refuses by), then kept: the route's contexts keep pointers into it, a velocity's travel
+// guard among them, and the route's end settles settings and persistence from it, so it is never freed. It is
+// kept even when begin then refuses that route for another reason. A failed allocation refuses the route with
+// reason=memory before anything is sent; after both console armings the heap may no longer hold it.
 bool workStorage(E::BenchRoute& route, const E::RoutePlan& plan) {
-    if (route.workAttached())
+    if (route.workAttached() || !E::routeNeedsWork(plan))
         return true;
-    const bool needed = plan.kind == E::RouteKind::SETTINGS_2202 || plan.kind == E::RouteKind::IO_DI3 ||
-                        plan.kind == E::RouteKind::SUBDIVISION || plan.kind == E::RouteKind::LOOP ||
-                        plan.kind == E::RouteKind::VELOCITY || plan.kind == E::RouteKind::VELOCITY_CHANGE ||
-                        plan.kind == E::RouteKind::HOME || plan.kind == E::RouteKind::LIMITS_SNAPSHOT ||
-                        plan.kind == E::RouteKind::INPUT_TRIAL ||
-                        plan.kind == E::RouteKind::SAVE || plan.kind == E::RouteKind::RESTORE ||
-                        (plan.kind == E::RouteKind::MOVE && (plan.observer || plan.travelCase));
-    if (!needed && !benchMemory.blocks[RESERVE_WORK].memory)
+    void* memory = internalAllocate(nullptr, alignof(E::RouteWork), sizeof(E::RouteWork));
+    if (!memory)
+        return false;
+    E::RouteWork* work = new (memory) E::RouteWork();
+    if (route.attachWork(*work))
         return true;
-    void* memory = benchBlock(RESERVE_WORK, alignof(E::RouteWork), sizeof(E::RouteWork));
-    return (memory && route.attachWork(*new (memory) E::RouteWork())) || !needed;
+    work->~RouteWork();
+    heap_caps_free(memory);
+    return false;
 }
 // SAVE's own block (prompt 57), from the ordinary heap on the first save, restore or backup compare route
 // only: no reservation grows for a route nobody runs while the owner is away.
@@ -931,6 +936,13 @@ const char* startRoute(E::FirmwareProbe& firmware, C::SdoClient& services, E::Id
     if (arming && (!axisStorage(firmware, *console, *route, plan.node) ||
                    (pair && !axisStorage(firmware, *console, *route, partner))))
         return "memory";
+    // Prompt 57: the console's persistence commands act on the first armed node, over its route session and
+    // axis target: one more block (15,728 bytes at fbb506ac), never freed, tried once only after every
+    // controlled node has its axis, so that it never takes the memory a pair's second axis or a later node's
+    // arming needs. Only console arming reaches here, so T-line campaigns never place it. Without the block
+    // persistence stays refused; arming goes on.
+    if (arming && commissioningSlot < 0 && console->placeCommissioning(consoleAllocator()))
+        commissioningSlot = firmware.nodes().slotFor(console->commissioningNode());
     return route->begin(plan, now);
 }
 // One record line per turn, only when it fits the output queue whole.
@@ -1192,7 +1204,12 @@ void ownerTask(void*) {
     static DRAM_ATTR E::SoakTwaiTap tap(driver.driver());
     E::SilentPin silent;
     silent.drive = driveSilent;
-    static DRAM_ATTR E::FirmwareProbe firmware(services, tap.driver(), console.callbacks(), nullptr, silent);
+    // Constructed in place and never destroyed: this task never returns. A function-local static of a type
+    // with a destructor registers it through __cxa_atexit, which links newlib's atexit tables (408 bytes of
+    // .bss on fbb506ac, where this was the image's only registration) for nothing.
+    alignas(E::FirmwareProbe) static DRAM_ATTR unsigned char firmwareStorage[sizeof(E::FirmwareProbe)];
+    static E::FirmwareProbe& firmware =
+        *new (firmwareStorage) E::FirmwareProbe(services, tap.driver(), console.callbacks(), nullptr, silent);
     // Prompt 55's unplug check (`U`): one restart on TX lifetime expiry, in a bounded window.
     static E::LinkWatch linkWatch(firmware, services);
     // Prompt 55's explicit marker (`y` node 1, `z` node 2): the application's own repair decision.
@@ -1202,8 +1219,8 @@ void ownerTask(void*) {
     E::MixedRun* mixedRun = nullptr;
     // The next `L` line, one per turn so that a full console never drops one; past the last, none.
     unsigned linkNext = E::LINK_LINES;
-    // Mutually exclusive large records share one reserved block (the heap plan above).
-    static E::BenchArena arena;
+    // Mutually exclusive large records share one reserved block (the heap plan above); plans use its tail.
+    static E::BenchArena& arena = benchArena;
     // TJA1051 S=1 requests silence. espSilentPin latches the level before enabling the output.
     const bool silentReady = driveSilent(nullptr, SILENT_GPIO, true);
     E::EspApplicationStore::recordReset(applicationEvents, uint64_t(esp_timer_get_time()));
@@ -1429,9 +1446,9 @@ void ownerTask(void*) {
         // Tf (fix round f2, F-M6): the backup's typed values, one line per turn, before the route may request
         // 2300=1; it holds, bounded, until the last line has left the output queue.
         if (route && route->backupPrintPending()) {
-            static char backupLine[128]; // Static: the owner task's stack stays as it was.
+            char* const backupLine = ownerLine; // Off the stack: the owner task's stack stays as it was.
             bool last = false;
-            if (!backupQueued && route->formatBackupLine(backupCursor, backupLine, sizeof backupLine, &last) &&
+            if (!backupQueued && route->formatBackupLine(backupCursor, backupLine, 128, &last) &&
                 firmware.platform().writeOutput(reinterpret_cast<const uint8_t*>(backupLine),
                                                 std::strlen(backupLine))) {
                 ++backupCursor;
@@ -1454,19 +1471,20 @@ void ownerTask(void*) {
             // A finished run's block returns to the internal heap here, after its last line was printed.
             E::serviceMixedRun(mixedRun, archiveAllocator, clock);
         }
-        static char linkLine[320]; // Static: the owner task's stack stays as it was.
+        char* const linkLine = ownerLine; // Off the stack: the owner task's stack stays as it was.
+        const size_t linkCapacity = 320;
         if (!retainedSize && linkNext < E::LINK_LINES) {
-            if (E::formatLink(firmware, services, linkNext, linkLine, sizeof linkLine))
+            if (E::formatLink(firmware, services, linkNext, linkLine, linkCapacity))
                 line(firmware, linkLine);
             ++linkNext;
-        } else if (!retainedSize && linkWatch.takeLine(linkLine, sizeof linkLine)) {
+        } else if (!retainedSize && linkWatch.takeLine(linkLine, linkCapacity)) {
             line(firmware, linkLine);
-        } else if (!retainedSize && markerCommand.service(firmware.owner().lastTimeUs(), linkLine, sizeof linkLine)) {
+        } else if (!retainedSize && markerCommand.service(firmware.owner().lastTimeUs(), linkLine, linkCapacity)) {
             line(firmware, linkLine);
         } else if (!retainedSize && E::takeMixedLine(mixedRun)) {
             line(firmware, mixedRun->line);
         } else if (!retainedSize && timingNext < TIMING_LINES) {
-            formatTiming(timing, timingNext++, linkLine, sizeof linkLine);
+            formatTiming(timing, timingNext++, linkLine, linkCapacity);
             line(firmware, linkLine);
         }
         // The watch holds its lines while a one-shot response, a record dump, a network listing or
@@ -1577,9 +1595,9 @@ void ownerTask(void*) {
             // `r` is refused until `d` has dumped it.
             if (pairRecord) {
                 pairUndumped = true;
-                // Static, off the task stack: the main loop's frame is part of the console's measured chain.
-                static char summary[256];
-                formatLine(summary, sizeof summary,
+                // Off the task stack: the main loop's frame is part of the console's measured chain.
+                char* const summary = ownerLine;
+                formatLine(summary, 256,
                            "TRIAL_PAIR id=%lu nodes=%u,%u route=%s failure=%u why=%s terminals=%u traffic=%u "
                            "lost=%u; full record retained: d dumps it, r only after that\n",
                            static_cast<unsigned long>(trialRecord->plan.trial), unsigned(trialRecord->plan.node),
@@ -1714,7 +1732,7 @@ void ownerTask(void*) {
             // Releasing their records never makes an earlier operation identity reusable.
             for (unsigned node = 1; node <= E::BENCH_NODES; ++node)
                 E::refreshExperimentIds(services, node, acquisition, pdoGrant[node - 1]);
-            static char output[sizeof retainedResponse];
+            char (&output)[sizeof retainedResponse] = ownerLine;
             if (lineDiscard) {
                 uint8_t byte = command;
                 do {

@@ -1074,7 +1074,9 @@ class FirmwareTextTest(unittest.TestCase):
         platform = (REPOSITORY / "examples/common/ProbePlatform.h").read_text(encoding="utf-8")
         self.assertIn("char retainedResponse[E::ProbePlatform::OUTPUT_CAPACITY]", text)
         retained = int(re.search(r"OUTPUT_CAPACITY = (\d+)", platform).group(1))
-        self.assertIn("char output[sizeof retainedResponse]", text)
+        # The command output is the owner task's one shared line buffer (2026-12-05), still of that size.
+        self.assertIn("char ownerLine[sizeof retainedResponse];", text)
+        self.assertIn("char (&output)[sizeof retainedResponse] = ownerLine;", text)
         output = retained
         # Booleans print one digit; motion is an unsigned count; idf_ver is esp_app_desc_t's 32-byte text.
         controlled, records = re.search(r"char controlled\[(\d+)\], records\[(\d+)\]", text).groups()

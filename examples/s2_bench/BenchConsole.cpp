@@ -290,7 +290,32 @@ BenchAxis* BenchConsole::placeAxis(unsigned node, AxisSession& session, EnableFa
     }
     AxisRecords* records = new (blocks[2].memory) AxisRecords();
     axis = new (blocks[1].memory) BenchAxis(firmware_, session, blocks[0].memory, *records, &hold);
+    if (!firstSession_) {
+        firstSession_ = &session;
+        firstNode_ = node;
+    }
     return axis;
+}
+ProbeCommissioning* BenchConsole::placeCommissioning(const BenchAllocator& allocator) noexcept {
+    if (commissioning_ || commissioningTried_ || !firstSession_ || !allocator.allocate || !allocator.release)
+        return commissioning_;
+    // The first node's axis must still be the one placed over its session (the table may have been edited).
+    if (!hasAxis(firstNode_) || &axes_[slotFor(firstNode_)]->motion.session() != firstSession_)
+        return nullptr;
+    for (unsigned slot = 0; slot < BENCH_ROUTE_SLOTS; ++slot)
+        if (firmware_.nodes().controlled(slot) && !axes_[slot])
+            return nullptr; // That node's arming comes first: its three blocks need the memory more.
+    commissioningTried_ = true;
+    void* block = allocator.allocate(allocator.context, alignof(ProbeCommissioning), sizeof(ProbeCommissioning));
+    if (!block)
+        return nullptr;
+    ProbeCommissioning* helper = new (block) ProbeCommissioning(firmware_.owner(), firmware_.services(), *firstSession_,
+                                                                axes_[slotFor(firstNode_)]->target);
+    if (attachCommissioning(firstNode_, *helper))
+        return helper;
+    helper->~ProbeCommissioning();
+    allocator.release(allocator.context, block);
+    return nullptr;
 }
 void BenchConsole::remember() noexcept {
     const L::ReadTarget* current = firmware_.app().selected();

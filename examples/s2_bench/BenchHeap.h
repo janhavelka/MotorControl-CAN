@@ -93,17 +93,35 @@ class BenchArena {
         if (destroy_)
             destroy_(memory_);
         kind_ = 0;
+        size_ = 0;
         destroy_ = nullptr;
         T* occupant = new (memory_) T(static_cast<Args&&>(args)...);
         kind_ = kind;
+        size_ = sizeof(T);
         destroy_ = &destroyAs<T>;
         return occupant;
+    }
+    /** Scratch bytes at the end of the block, past the current occupant (the whole block without one), for a
+     * temporary that the occupant copies within the caller's current call, such as an experiment plan. It
+     * never overlaps the occupant. The next acquire may construct a larger occupant over it, so nothing may
+     * keep it after the call that used it.
+     * @param bytes Size needed. @param alignment Power of two needed by the temporary's type.
+     * @return Aligned memory, or null without memory, for a zero or non-power-of-two alignment, or when the
+     * bytes left past the occupant are too few.
+     */
+    void* spare(size_t bytes, size_t alignment) const noexcept {
+        if (!memory_ || !alignment || (alignment & (alignment - 1)) || bytes > capacity_ - size_)
+            return nullptr;
+        const uintptr_t begin = reinterpret_cast<uintptr_t>(memory_);
+        const uintptr_t start = (begin + capacity_ - bytes) & ~uintptr_t(alignment - 1);
+        return start >= begin + size_ ? reinterpret_cast<void*>(start) : nullptr;
     }
 
   private:
     template <class T> static void destroyAs(void* object) noexcept { static_cast<T*>(object)->~T(); }
     void* memory_ = nullptr;
     size_t capacity_ = 0;
+    size_t size_ = 0; // sizeof the occupant, zero for none.
     unsigned kind_ = 0;
     void (*destroy_)(void*) = nullptr;
 };

@@ -658,8 +658,9 @@ GRAMMAR = (
     Row("RELEASED", "HB record released", "response"),
     Row("RELEASE_REFUSED", "HB release refused", "response"),
     # M (pdo=4): internal heap totals, each region as start:size:free:largest-free-block in the SDK's
-    # allocation order, the boot reservation mask (bits: route, session 1, session 2, arena, work) and
-    # the shared arena's occupant (0 none, 1 raw, 2 PDO, 3 D, 4 K, 5 H). A heap reading, not a budget.
+    # allocation order, the boot reservation mask (bits: route, session 1, session 2, arena; images before
+    # 2026-12-05 had a fifth, RouteWork) and the shared arena's occupant (0 none, 1 raw, 2 PDO, 3 D, 4 K,
+    # 5 H). A heap reading, not a budget.
     Row("HEAP", "HEAP ", "response",
         "free:u largest:u minimum:u regions:u r0:s? r1:s? r2:s? r3:s? reserved:x arena:u arenaBytes:u",
         signals=(("health", "free"), ("health", "largest"))),

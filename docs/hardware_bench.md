@@ -691,8 +691,9 @@ route of the node in the same MCU boot, release its record and send `x` first.
 `RouteWork` are reserved once at boot, largest first. This answers the 2026-11-09 node-2 `TRIAL_REFUSED reason=memory`
 at `8293b3e`, where the region after `.bss` (123872 bytes) could no longer hold the route and two 35592-byte sessions.
 `M` prints `HEAP free=… largest=… minimum=… regions=… r0=start:size:free:largest … reserved=1f arena=… arenaBytes=23688`;
-`reserved=1f` means all five reservations were granted. A reading is a measurement of that boot, not a budget for
-others.
+`reserved=1f` means all five reservations were granted. Since 2026-12-05 `RouteWork` is allocated on the first route
+that needs it instead (two console armings after `o` need the 9,408 bytes it held), so the mask has four bits and reads
+`reserved=0f` when all are granted. A reading is a measurement of that boot, not a budget for others.
 
 ## Communication soak
 

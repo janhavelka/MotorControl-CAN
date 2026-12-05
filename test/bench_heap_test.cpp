@@ -236,11 +236,40 @@ void arenaOccupancy() {
     CHECK(third && third->value == 3 && Other::destroyed == 1 && Counted::built == 2);
 }
 } // namespace
+// The bench places an experiment plan in the arena's tail (spare) for the duration of one admission
+// call, past the record that copies it.
+void arenaSpare() {
+    alignas(16) static unsigned char memory[64];
+    E::BenchArena none;
+    CHECK(!none.spare(1, 1));
+    E::BenchArena arena;
+    arena.adopt(memory, sizeof memory);
+    // Without an occupant the whole block is spare, and the result ends at the block's end.
+    CHECK(arena.spare(64, 1) == memory && arena.spare(16, 16) == memory + 48);
+    CHECK(!arena.spare(65, 1) && !arena.spare(8, 0) && !arena.spare(8, 3)); // Too large, no or a bad alignment.
+    // With a 24-byte occupant, 40 bytes remain; an alignment that would reach back into it is refused.
+    Other* held = arena.acquire<Other>(2, true);
+    CHECK(held && arena.kind() == 2);
+    CHECK(arena.spare(40, 1) == memory + 24 && !arena.spare(41, 1));
+    CHECK(!arena.spare(40, 16) && arena.spare(32, 16) == memory + 32);
+    // Writing the whole spare leaves the occupant's bytes unchanged.
+    std::memset(held->bytes, 0x5a, sizeof held->bytes);
+    std::memset(arena.spare(40, 1), 0xa5, 40);
+    bool intact = true;
+    for (char byte : held->bytes)
+        intact = intact && byte == 0x5a;
+    CHECK(intact && arena.kind() == 2);
+    // A smaller occupant leaves more; spare never changes the occupant or its kind.
+    Counted* small = arena.acquire<Counted>(1, true, 4u);
+    CHECK(small && arena.spare(64 - sizeof(Counted), 1) == memory + sizeof(Counted));
+    CHECK(!arena.spare(64 - sizeof(Counted) + 1, 1) && arena.get<Counted>(1) == small && small->value == 4);
+}
 int main() {
     largestFirstOrderAndRefusals();
     s2RegionModel();
     s2ConsoleRegionModel();
     s2TwoAxisConsoleModel();
     arenaOccupancy();
+    arenaSpare();
     std::printf("bench heap: %u checks passed\n", checks);
 }

@@ -147,6 +147,16 @@ bool isSettings(RouteKind kind) {
 }
 // The console's arming: reads only, attended, no motion weight of its own.
 bool isArm(RouteKind kind) { return isArming(kind); }
+} // namespace
+// HOME keeps its input mapping, state read and request in RouteWork, as a settings route keeps its prior; the
+// velocity routes keep their request there, off BenchRoute's own block; SAVE and RESTORE their reservation and
+// binding; an observed MOVE the observer's read context. VELOCITY_TARGET needs none.
+bool routeNeedsWork(const RoutePlan& plan) noexcept {
+    return isSettings(plan.kind) || isPersistence(plan.kind) || isVelocity(plan.kind) || plan.travelCase ||
+           plan.kind == RouteKind::HOME || plan.kind == RouteKind::LIMITS_SNAPSHOT ||
+           (plan.kind == RouteKind::MOVE && plan.observer);
+}
+namespace {
 // Attended routes without motion weight, each with its own row of settingsCases_: the settings writes,
 // HOME, which reads what requestHome consumes and is refused before any write, and VELOCITY_TARGET, one
 // 60FF write to a drive that reports itself released. -1 for others.
@@ -1524,13 +1534,11 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
     // Saves have their own per-node cap (prompt 61): each admission may write 2300, whatever its route ends as.
     if (isPersistence(plan.kind) && over(persistence_[index], 1u, caps_.persistencePerNode))
         return "budget";
-    // HOME keeps its input mapping, state read and request in RouteWork, as a settings route keeps its
-    // prior; VELOCITY keeps its request there, off BenchRoute's own block. VELOCITY_TARGET needs none.
-    if ((isSettings(plan.kind) || plan.travelCase || plan.kind == RouteKind::HOME || plan.kind == RouteKind::LIMITS_SNAPSHOT ||
-         isVelocity(plan.kind)) && !work_)
+    // The one predicate the application allocates RouteWork by (routeNeedsWork).
+    if (routeNeedsWork(plan) && !work_)
         return "memory";
     // SAVE holds its reservation and binding in RouteWork, its reads and context in SaveWork.
-    if (isPersistence(plan.kind) && (!work_ || !save_))
+    if (isPersistence(plan.kind) && !save_)
         return "memory";
     // BACKUP_COMPARE re-reads into SaveWork (fix round f2).
     if (plan.kind == RouteKind::BACKUP_COMPARE && !save_)

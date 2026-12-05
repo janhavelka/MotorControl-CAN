@@ -637,6 +637,13 @@ inline bool isArming(RouteKind kind) noexcept {
     return kind == RouteKind::ARM_MOVE || kind == RouteKind::ARM_VELOCITY || kind == RouteKind::ARM_WITNESS ||
            isArmingPair(kind);
 }
+/** Whether a route of this plan keeps a context in RouteWork: the settings routes (SETTINGS_2202, IO_DI3,
+ * SUBDIVISION, LOOP, INPUT_TRIAL), SAVE and RESTORE, the three velocity routes (VELOCITY, VELOCITY_CHANGE,
+ * VELOCITY_NMT), HOME, LIMITS_SNAPSHOT, any travel case and a MOVE with an observer. BenchRoute::begin refuses
+ * such a plan with "memory", before anything is sent, until attachWork has given it the block. The application
+ * uses the same predicate to allocate the block on the first such route only; no arming needs it.
+ * @param plan A parsed or built plan. @return True when the route needs RouteWork. */
+bool routeNeedsWork(const RoutePlan& plan) noexcept;
 /** Parse the text after the `T` command byte: a route letter, then decimal fields separated by
  * commas, with a leading minus only on signed fields and nothing else:
  * `A|I|U|H<node>,<trial>`;
@@ -803,9 +810,11 @@ enum {
 };
 /** First grant identity; RawEvidence uses 1000..4029 and ProbeApp reads count from 1. */
 constexpr uint32_t ROUTE_GRANT_BASE = 100000;
-/** Work of SETTINGS_2202, IO_DI3, SUBDIVISION, LOOP, VELOCITY, HOME and a MOVE with an observer node, which the
- * caller places once, beside BenchRoute's own block, as it places a session: these contexts are too large to
- * add to that block. Written only while such a route runs; its contents are history afterwards.
+/** Work of the routes routeNeedsWork names (settings, persistence, velocity, HOME, the limits snapshot, a travel
+ * case and a MOVE with an observer node), which the caller places once, beside BenchRoute's own block, as it
+ * places a session: these contexts are too large to add to that block. Written only while such a route runs;
+ * its contents are history afterwards. Once attached it stays attached: a route's contexts keep pointers into it
+ * (a velocity's travel guard) and the route's end settles settings and persistence from it.
  */
 struct RouteWork {
     MotorControlCAN::AxisConfig travelAxis; ///< B4 axis and witness remain stationary until its terminal.
@@ -1260,9 +1269,10 @@ class BenchRoute {
     uint8_t pairNode(unsigned node) const noexcept;
     /** @param node Attached wire address. @return Its shared operator hold. */
     EnableFaultHold& enableFaultHold(unsigned node) noexcept { return holds_[slotFor(node)]; }
-    /** Attach the stationary settings storage, before the first settings route.
-     * @param work Outliving this object; written only while a settings route runs.
-     * @return False when one is already attached.
+    /** Attach the stationary RouteWork storage, before the first route that routeNeedsWork names. There is no
+     * detach: the block stays attached for this object's lifetime.
+     * @param work Outliving this object; written only while such a route runs.
+     * @return False when one is already attached or the block overlaps the bound record storage.
      */
     bool attachWork(RouteWork& work) noexcept;
     /** Attach SAVE's work block once; a SAVE route is refused as "memory" without it.

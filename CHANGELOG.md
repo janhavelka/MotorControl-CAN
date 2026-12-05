@@ -38,6 +38,20 @@
   37 bytes in mid-line. The runner then read the missing `soak=` token as a
   running soak, and a missing `running=` token would have read as a stopped
   controller. Nothing is sent in either case.
+- The S2 bench image makes room for two velocity armings in one boot: `TB1` then
+  `TB2`, or one pair arming (`Te`). At `fbb506ac` the second arming refused
+  `reason=memory`, with 3,824 bytes free after `TB1`. `RouteWork` (9,408 bytes)
+  is no longer reserved at boot. It is allocated on the first route that needs
+  it, by `routeNeedsWork`, the predicate `BenchRoute::begin` refuses by, and is
+  never freed. Without it such a route is refused `reason=memory` before
+  anything is sent; an observed move without it now gives that reason instead of
+  `observer`. The HEAP reservation mask reads `0f` instead of `1f`. The
+  commissioning helper (15,728 bytes) is placed only after every controlled node
+  has its axis (`BenchConsole::placeCommissioning`), no longer between a pair
+  arming's two placements. The experiment plans moved into the record arena's
+  tail, the owner task's line buffers share one buffer and `FirmwareProbe` is
+  built in place without atexit tables: 2,160 bytes less static DRAM. Whether
+  both armings fit is still to be measured on the bench.
 
 ### Application CAN protocol domains (prompt 63)
 

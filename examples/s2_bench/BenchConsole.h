@@ -203,11 +203,22 @@ class BenchConsole {
     /** Borrow the console's one commissioning helper (prompt 57), over node's route session and that node's
      * BenchAxis target, once, and attach it to the console: `persistence save parameters` and `persistence
      * restore factory settings` then read their own prerequisites on that node. Sends nothing. Without it
-     * (main.cpp could not place its block, estimated at 13.5 KB, not measured on a board) those commands are
+     * (placeCommissioning could not place its block, 15,728 bytes on the S2 at fbb506ac) those commands are
      * refused at once with their reason and nothing is transmitted.
      * @param node 1 or 2, with an attached axis. @param commissioning Stationary, over that axis's session
      * and target. @return False for an invalid node, no axis there, a second helper or another owner graph. */
     bool attachCommissioning(unsigned node, ProbeCommissioning& commissioning) noexcept;
+    /** Place and attach the commissioning helper over the first node placeAxis placed, once every controlled
+     * node of the table has its axis: every arming's own blocks come first, so this large block never takes
+     * memory that a later arming of another controlled node, or the second node of a paired arming, needs. One
+     * allocation attempt per object; a refused allocation leaves persistence refused and arming unaffected.
+     * Sends nothing.
+     * @param allocator Supplies the block, and its release when the attachment is refused.
+     * @return The attached helper, placed now or before; null while a controlled node lacks its axis, without
+     * a placed axis or an allocator, or after the one attempt failed. */
+    ProbeCommissioning* placeCommissioning(const BenchAllocator& allocator) noexcept;
+    /** @return The node the attached commissioning helper acts on, or zero without one. */
+    unsigned commissioningNode() const noexcept { return commissioning_ ? commissioningNode_ : 0; }
     /** Borrow the application's record line storage for the console's `record save` and `record restore`
      * (prompt 58; ProbeConsole::attachRecordStore). main.cpp attaches the ESP-IDF NVS store; attaching
      * touches no flash, and nothing is saved or restored without that explicit command.
@@ -318,6 +329,10 @@ class BenchConsole {
     BenchAxis* axes_[BENCH_ROUTE_SLOTS] = {};
     ProbeCommissioning* commissioning_ = nullptr; ///< attachCommissioning's helper, over commissioningNode_.
     unsigned commissioningNode_ = 0;
+    // placeCommissioning's target: placeAxis's first placed node and its session, and its one attempt.
+    AxisSession* firstSession_ = nullptr;
+    unsigned firstNode_ = 0;
+    bool commissioningTried_ = false;
     unsigned attached_ = 0;
     uint32_t generation_[BENCH_ROUTE_SLOTS] = {};
     uint32_t consumedTrial_[BENCH_ROUTE_SLOTS] = {}; // The last arming record looked at, whatever its outcome.
