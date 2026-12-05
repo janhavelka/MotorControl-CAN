@@ -17,7 +17,7 @@ claim; each promptset starts NOT STARTED and every physical claim needs that fam
 | Family | Promptset | Reference pack | Protocol | Why |
 | --- | --- | --- | --- | --- |
 | Nanotec N5 (C5-E, CL4-E, PD4-C rows), FIR-v2213 | `docs/prompts/nanotec_canopen/` | [nanotec_canopen](../reference/nanotec_canopen/README.md) | CANopen/CiA 402 | The decided next profile; stepper and BLDC on one interface; EDS for every model; best documentation |
-| maxon EPOS4 (Compact 50/5 CAN 541718 first; IDX later) | `docs/prompts/maxon_epos4_canopen/` | `docs/reference/maxon_epos4_canopen/` (held, see below) | CANopen/CiA 402 | The mandatory servo contrast; widely used in research and ROS |
+| maxon EPOS4 (Compact 50/5 CAN 541718 first; IDX later) | `docs/prompts/maxon_epos4_canopen/` | [maxon_epos4_canopen](../reference/maxon_epos4_canopen/README.md) (originals local-only, see below) | CANopen/CiA 402 | The mandatory servo contrast; widely used in research and ROS |
 | MKS SERVO42D/57D CAN | `docs/prompts/mks_servo_can/` | [mks_servo_can](../reference/mks_servo_can/README.md) | Proprietary CAN | By far the most common low-cost closed-loop stepper; proves common motion without CANopen |
 | Lichuan DS2-C (DS2, DS2-Mini, IBL-C, ISL-C) | `docs/prompts/lichuan_ds2_canopen/` | [lichuan_ds2_canopen](../reference/lichuan_ds2_canopen/README.md) | CANopen/CiA 402 | Lichuan's CAN servos; one shared EDS; adds profile torque |
 | Lichuan C-family extensions (TL-C integrated, CL2) | `docs/prompts/lichuan_c_extensions/` | [lichuan_c_extensions](../reference/lichuan_c_extensions/README.md) | CANopen/CiA 402 | Other common Lichuan drives, as a delta on the implemented profile; carries backlog D18 |
@@ -39,3 +39,8 @@ Packs were downloaded with ordinary requests; blocked files are recorded as retr
 The maxon EPOS4 originals and the Kollmorgen AKD manual in the CANopen principles pack were fetched with browser-style
 request headers after a plain request returned HTTP 403. Those two packs stay out of the repository until the owner
 decides whether to keep them or to download those files in a browser.
+
+Owner decision 2026-12-05 for maxon: commit the promptset and the pack's README, review and SOURCES.json, and keep
+the originals and extracts in the maintainer's checkout as local-only files (retention `local_only`, ignored by Git),
+because the repository is public and maxon reserves all rights. The maxon promptset was committed without an audit
+round. The Kollmorgen AKD manual is unchanged and stays remote-only.

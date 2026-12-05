@@ -41,8 +41,12 @@ def main():
               "reference_packs": 0, "markdown_files": 0, "local_links": 0,
               "hashed_artifacts": 0, "live_baseline_files": 0, "git_artifact_files": 0,
               "ledger_objects": 0, "ledger_entries": 0, "ledger_manual_items": 0,
-              "ledger_conflicts": 0}
+              "ledger_conflicts": 0, "local_only_artifacts": 0, "local_only_absent": 0}
     original_reference_paths = set()
+    # Reference files recorded with retention "local_only": their rights forbid publication, so
+    # the manifest keeps their identity while only the maintainer's checkout holds the bytes.
+    local_only_paths = set()
+    in_git_checkout = (root / ".git").exists()
 
     def require(condition, message):
         if not condition:
@@ -68,16 +72,45 @@ def main():
             if limit not in path.parents:
                 errors.append(label + ": path escapes base: " + rel)
                 continue
-            if not path.is_file():
+            relative = path.relative_to(root).as_posix()
+            local_only = record.get("retention") == "local_only"
+            if local_only:
+                local_only_paths.add(path)
+                if args.check_git_ref:
+                    prefix = "HEAD:" if args.check_git_ref == "HEAD" else ":"
+                    try:
+                        stored = subprocess.run(
+                            ["git", "cat-file", "-e", prefix + relative], cwd=root,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            timeout=10, check=False)
+                        require(stored.returncode != 0,
+                                "Git " + args.check_git_ref + ": local-only artifact is stored "
+                                + relative)
+                    except (OSError, subprocess.TimeoutExpired) as exc:
+                        errors.append("Git artifact check: " + str(exc))
+                if not path.is_file():
+                    counts["local_only_absent"] += 1
+                    continue
+                if in_git_checkout:
+                    # A present copy must be ignored, so a directory-wide add cannot publish it.
+                    try:
+                        ignored = subprocess.run(
+                            ["git", "check-ignore", "-q", relative], cwd=root,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            timeout=10, check=False)
+                        require(ignored.returncode == 0,
+                                label + ": local-only file is not ignored by Git " + rel)
+                    except (OSError, subprocess.TimeoutExpired) as exc:
+                        errors.append("Git ignore check: " + str(exc))
+            elif not path.is_file():
                 errors.append(label + ": missing file " + rel)
                 continue
             content = path.read_bytes()
             require(len(content) == record.get("bytes"), label + ": size mismatch " + rel)
             require(hashlib.sha256(content).hexdigest() == record.get("sha256"),
                     label + ": SHA-256 mismatch " + rel)
-            counts["hashed_artifacts"] += 1
-            if args.check_git_ref:
-                relative = path.relative_to(root).as_posix()
+            counts["local_only_artifacts" if local_only else "hashed_artifacts"] += 1
+            if args.check_git_ref and not local_only:
                 prefix = "HEAD:" if args.check_git_ref == "HEAD" else ":"
                 try:
                     stored = subprocess.run(
@@ -438,8 +471,14 @@ def main():
             if not target:
                 continue
             counts["local_links"] += 1
-            require((path.parent / target).exists(),
-                    "{}: missing link {}".format(path.relative_to(root), target))
+            linked = path.parent / target
+            if not linked.exists():
+                # A link to a local-only reference file (or its folder) stays valid in a
+                # checkout without the file; every other missing target is an error.
+                linked = linked.resolve()
+                require(linked in local_only_paths
+                        or any(linked in held.parents for held in local_only_paths),
+                        "{}: missing link {}".format(path.relative_to(root), target))
 
     # The reviewed intake has its own source and semantic cross-reference checks.
     # Load by path so this checker also works when imported by its regression tests.

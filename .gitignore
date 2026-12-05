@@ -16,3 +16,9 @@ sdkconfig.old
 sdkconfig.esp32*
 # Bench evidence records the exact sdkconfig of each flashed firmware run.
 !docs/bench/**/sdkconfig
+
+# maxon EPOS4 originals and their text extracts stay in the maintainer's checkout:
+# maxon reserves all rights and this repository is public (owner decision 2026-12-05).
+# SOURCES.json records them with retention "local_only" and their SHA-256 values.
+/docs/reference/maxon_epos4_canopen/vendor/
+/docs/reference/maxon_epos4_canopen/extracted/

@@ -16,6 +16,12 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 SEQUENCE = ROOT / "docs/prompts/SEQUENCE.json"
 UPSTREAM = ROOT / "experiments/canopen_service_fit/UPSTREAM.json"
+MAXON_SOURCES = ROOT / "docs/reference/maxon_epos4_canopen/SOURCES.json"
+MAXON_LOCAL_ONLY = frozenset(
+    (MAXON_SOURCES.parent / record["path"]).resolve()
+    for key in ("sources", "derived_artifacts")
+    for record in json.loads(MAXON_SOURCES.read_text(encoding="utf-8"))[key]
+    if record.get("retention") == "local_only")
 SPEC = importlib.util.spec_from_file_location("planning_checker", ROOT / "scripts/check_promptset.py")
 CHECKER = importlib.util.module_from_spec(SPEC)
 # Keep these read-only tests from creating a local __pycache__ artifact.
@@ -38,10 +44,11 @@ class PromptSequenceTests(unittest.TestCase):
             found = {path.relative_to(root).as_posix() for path in CHECKER.maintained_markdown(root)}
             self.assertEqual(found, {"docs/build/page.md", "docs/reports/page.md"})
 
-    def check_with(self, replacements=None, missing_files=()):
+    def check_with(self, replacements=None, missing_files=(), arguments=()):
         replacements = replacements or {}
         original_read = Path.read_text
         original_is_file = Path.is_file
+        original_exists = Path.exists
 
         def read(path, *args, **kwargs):
             if path.resolve() in replacements:
@@ -51,9 +58,13 @@ class PromptSequenceTests(unittest.TestCase):
         def is_file(path):
             return path.resolve() not in missing_files and original_is_file(path)
 
+        def exists(path):
+            return path.resolve() not in missing_files and original_exists(path)
+
         output = io.StringIO()
         with patch.object(Path, "read_text", read), patch.object(Path, "is_file", is_file), \
-                patch.object(sys, "argv", ["check_promptset.py"]):
+                patch.object(Path, "exists", exists), \
+                patch.object(sys, "argv", ["check_promptset.py", *arguments]):
             with contextlib.redirect_stdout(output):
                 code = CHECKER.main()
         return code, json.loads(output.getvalue())
@@ -75,6 +86,64 @@ class PromptSequenceTests(unittest.TestCase):
         self.assertEqual(result["counts"]["stages"], 78)  # Prompts 77-78 added on 2026-11-19.
         # Family reference packs added on 2026-11-19 (docs/reference/<pack>/SOURCES.json).
         self.assertEqual(result["counts"]["hashed_artifacts"], 338)
+        # The maxon originals and extracts are local-only: verified when present, else absent.
+        self.assertEqual(result["counts"]["local_only_artifacts"]
+                         + result["counts"]["local_only_absent"], len(MAXON_LOCAL_ONLY))
+
+    def test_absent_local_only_reference_files_are_accepted(self):
+        folders = {path.parent for path in MAXON_LOCAL_ONLY}
+        code, result = self.check_with(missing_files=MAXON_LOCAL_ONLY | folders)
+        self.assertEqual(code, 0, result["errors"])
+        self.assertEqual(result["counts"]["local_only_absent"], len(MAXON_LOCAL_ONLY))
+        self.assertEqual(result["counts"]["hashed_artifacts"], 338)
+
+    def test_missing_reference_file_without_local_only_retention_is_rejected(self):
+        manifest = json.loads(MAXON_SOURCES.read_text(encoding="utf-8"))
+        record = manifest["sources"][0]
+        del record["retention"]
+        code, result = self.check_with({MAXON_SOURCES: json.dumps(manifest)},
+                                       missing_files={(MAXON_SOURCES.parent / record["path"]).resolve()})
+        self.assertEqual(code, 1)
+        self.assertTrue(any(error.endswith("SOURCES.json: missing file " + record["path"])
+                            for error in result["errors"]), result["errors"])
+        # Without the retention field its README link is an ordinary broken link again.
+        self.assertTrue(any(error.endswith("missing link " + record["path"])
+                            for error in result["errors"]), result["errors"])
+
+    def test_link_to_missing_ordinary_file_in_local_only_pack_is_rejected(self):
+        readme = MAXON_SOURCES.parent / "README.md"
+        text = readme.read_text(encoding="utf-8") + "\n[gone](vendor/not_recorded.pdf)\n"
+        self.assert_rejected({readme: text}, "missing link vendor/not_recorded.pdf")
+
+    def test_local_only_file_stored_in_git_is_rejected(self):
+        original_run = CHECKER.subprocess.run
+
+        def run(command, *args, **kwargs):
+            # Pretend every artifact is stored: blob reads return the working bytes.
+            if command[:2] == ["git", "cat-file"]:
+                relative = command[-1].split(":", 1)[1]
+                content = (ROOT / relative).read_bytes() if command[2] == "blob" else b""
+                return CHECKER.subprocess.CompletedProcess(command, 0, content, b"")
+            return original_run(command, *args, **kwargs)
+
+        with patch.object(CHECKER.subprocess, "run", run):
+            code, result = self.check_with(arguments=("--check-git-ref", "INDEX"))
+        self.assertEqual(code, 1)
+        stored = [error for error in result["errors"] if "local-only artifact is stored" in error]
+        self.assertEqual(len(stored), len(MAXON_LOCAL_ONLY), result["errors"])
+
+    @unittest.skipUnless(all(path.is_file() for path in MAXON_LOCAL_ONLY),
+                         "the maxon local-only files are not in this checkout")
+    def test_present_local_only_file_must_be_ignored_by_git(self):
+        original_run = CHECKER.subprocess.run
+
+        def run(command, *args, **kwargs):
+            if command[:2] == ["git", "check-ignore"]:
+                return CHECKER.subprocess.CompletedProcess(command, 1, b"", b"")
+            return original_run(command, *args, **kwargs)
+
+        with patch.object(CHECKER.subprocess, "run", run):
+            self.assert_rejected({}, "local-only file is not ignored by Git")
 
     def upstream_change(self, change):
         upstream = json.loads(UPSTREAM.read_text(encoding="utf-8"))

@@ -1,0 +1,731 @@
+{
+  "schema_version": 1,
+  "audit_date": "2026-11-19",
+  "timezone": "Europe/Prague",
+  "purpose": "maxon EPOS4 CANopen family (code EP) design and profile evidence; first target EPOS4 Compact 50/5 CAN 541718; IDX only as a later row; no implemented support or hardware qualification",
+  "sources": [
+    {
+      "id": "EPFW",
+      "title": "maxon EPOS4 Firmware Specification",
+      "path": "vendor/maxon_epos4_firmware_specification_rel13740.pdf",
+      "retention": "local_only",
+      "url": "https://www.maxongroup.com/medias/sys_master/root/9579215585310/EPOS4-Firmware-Specification-En.pdf",
+      "retrieved_on": "2026-11-19",
+      "retrieval_status": "downloaded_http_200",
+      "bytes": 10288639,
+      "sha256": "66fe32f15ab0bcbf9a008d0d0da8ffe395064c6716edcb3f3b28907f7160e64f",
+      "language": "en",
+      "applicability": [
+        "EPOS4 Compact 50/5 CAN 541718 (first target)",
+        "EPOS4 Module 50/5 534130",
+        "all EPOS4 CAN variants listed in review.md section 1.2 (hardware-specific defaults differ)"
+      ],
+      "revision": "Edition 2026-07, DocID rel13740; covers firmware up to 0x0181; SHA-256 equals the 2026-11-02 read recorded in docs/reference/drive_contrasts.md",
+      "firmware_match": "Document scope only; no physical drive or firmware read-out",
+      "origin": "manufacturer-hosted",
+      "license": "Manufacturer copyright: the document states '(c) 2026 maxon. All rights reserved. Any use, in particular reproduction, editing, translation, and copying, without prior written approval is not permitted' (EPFW PDF p10). Not covered by the library license; do not redistribute without maxon approval.",
+      "manufacturer_linking_page": "https://www.maxongroup.com/maxon/view/product/control/Positionierung/EPOS-4/541718",
+      "retrieval_attempts": [
+        {
+          "request": "curl -L --compressed with Chrome 130 User-Agent, Accept, Accept-Language, sec-ch-ua*, Sec-Fetch-* headers and the Referer named here (Referer https://www.maxongroup.com/maxon/view/product/control/Positionierung/EPOS-4/541718)",
+          "http_status": 200,
+          "result": "application/pdf, 10288639 bytes, starts with %PDF-"
+        }
+      ],
+      "pdf_pages": 310,
+      "pdf_metadata": {
+        "format": "PDF 1.6",
+        "title": "EPOS4 Firmware Specification",
+        "author": "anst",
+        "subject": "",
+        "keywords": "",
+        "creator": "FrameMaker 16.0.7",
+        "producer": "Adobe PDF Library 17.0",
+        "creationDate": "D:20260731133149Z",
+        "modDate": "D:20260731153138+02'00'",
+        "trapped": "",
+        "encryption": null
+      }
+    },
+    {
+      "id": "EPCOM",
+      "title": "maxon EPOS4 Communication Guide",
+      "path": "vendor/maxon_epos4_communication_guide_rel13604.pdf",
+      "retention": "local_only",
+      "url": "https://www.maxongroup.com/medias/sys_master/root/9567255756830/EPOS4-Communication-Guide-En.pdf",
+      "retrieved_on": "2026-11-19",
+      "retrieval_status": "downloaded_http_200",
+      "bytes": 3887282,
+      "sha256": "a325edeaed9db0da74726bc03931ef9e699a5f2f13c1a319f28c5856019e95de",
+      "language": "en",
+      "applicability": [
+        "EPOS4 Compact 50/5 CAN 541718 (first target)",
+        "EPOS4 Module 50/5 534130",
+        "all EPOS4 CAN variants listed in review.md section 1.2 (hardware-specific defaults differ)"
+      ],
+      "revision": "Edition 2026-04, DocID rel13604",
+      "firmware_match": "Document scope only; no physical drive or firmware read-out",
+      "origin": "manufacturer-hosted",
+      "license": "Manufacturer copyright: the document states '(c) 2026 maxon. All rights reserved. Any use, in particular reproduction, editing, translation, and copying, without prior written approval is not permitted' (EPCOM PDF p5). Not covered by the library license; do not redistribute without maxon approval.",
+      "manufacturer_linking_page": "https://www.maxongroup.com/maxon/view/product/control/Positionierung/EPOS-4/541718",
+      "retrieval_attempts": [
+        {
+          "request": "curl -L --compressed with Chrome 130 User-Agent, Accept, Accept-Language, sec-ch-ua*, Sec-Fetch-* headers and the Referer named here (Referer https://www.maxongroup.com/maxon/view/product/control/Positionierung/EPOS-4/541718)",
+          "http_status": 200,
+          "result": "application/pdf, 3887282 bytes, starts with %PDF-"
+        }
+      ],
+      "pdf_pages": 54,
+      "pdf_metadata": {
+        "format": "PDF 1.6",
+        "title": "EPOS4 Communication Guide",
+        "author": "maru",
+        "subject": "",
+        "keywords": "",
+        "creator": "FrameMaker 16.0.7",
+        "producer": "Adobe PDF Library 17.0",
+        "creationDate": "D:20260421072020Z",
+        "modDate": "D:20260421104636+02'00'",
+        "trapped": "",
+        "encryption": null
+      }
+    },
+    {
+      "id": "EPAN",
+      "title": "maxon EPOS4 Application Notes Collection",
+      "path": "vendor/maxon_epos4_application_notes_rel13581.pdf",
+      "retention": "local_only",
+      "url": "https://www.maxongroup.com/medias/sys_master/root/9567255887902/EPOS4-Application-Notes-Collection-En.pdf",
+      "retrieved_on": "2026-11-19",
+      "retrieval_status": "downloaded_http_200",
+      "bytes": 22070589,
+      "sha256": "2a91bec665168824ed22d4c1d85eea7f2f21a41cd5e4d26c83a609f096ca5a6a",
+      "language": "en",
+      "applicability": [
+        "EPOS4 Compact 50/5 CAN 541718 (first target)",
+        "EPOS4 Module 50/5 534130",
+        "all EPOS4 CAN variants listed in review.md section 1.2 (hardware-specific defaults differ)"
+      ],
+      "revision": "Edition 2026-05, DocID rel13581",
+      "firmware_match": "Document scope only; no physical drive or firmware read-out",
+      "origin": "manufacturer-hosted",
+      "license": "Manufacturer copyright: the document states '(c) 2026 maxon. All rights reserved. Any use, in particular reproduction, editing, translation, and copying, without prior written approval is not permitted' (EPAN PDF p8). Not covered by the library license; do not redistribute without maxon approval.",
+      "manufacturer_linking_page": "https://www.maxongroup.com/maxon/view/product/control/Positionierung/EPOS-4/541718",
+      "retrieval_attempts": [
+        {
+          "request": "curl -L --compressed with Chrome 130 User-Agent, Accept, Accept-Language, sec-ch-ua*, Sec-Fetch-* headers and the Referer named here (Referer https://www.maxongroup.com/maxon/view/product/control/Positionierung/EPOS-4/541718)",
+          "http_status": 200,
+          "result": "application/pdf, 22070589 bytes, starts with %PDF-"
+        }
+      ],
+      "pdf_pages": 196,
+      "pdf_metadata": {
+        "format": "PDF 1.6",
+        "title": "EPOS4 Application Notes",
+        "author": "anst",
+        "subject": "",
+        "keywords": "",
+        "creator": "FrameMaker 16.0.7",
+        "producer": "Adobe PDF Library 17.0",
+        "creationDate": "D:20260529072107Z",
+        "modDate": "D:20260529101232+02'00'",
+        "trapped": "",
+        "encryption": null
+      }
+    },
+    {
+      "id": "EPFC",
+      "title": "maxon EPOS4 Feature Chart",
+      "path": "vendor/maxon_epos4_feature_chart_rel13574.pdf",
+      "retention": "local_only",
+      "url": "https://www.maxongroup.com/medias/sys_master/root/9567255691294/EPOS4-Feature-Chart-En.pdf",
+      "retrieved_on": "2026-11-19",
+      "retrieval_status": "downloaded_http_200",
+      "bytes": 4025810,
+      "sha256": "d451670834ee45ecfa04eb6e8af6cf8f3ed57d07b7518fc48e27cbcf8283bd72",
+      "language": "en",
+      "applicability": [
+        "All EPOS4 variants and order numbers (CAN and EtherCAT)"
+      ],
+      "revision": "2026-03, DocID rel13574 (PDF modified 2026-05-28)",
+      "firmware_match": "Document scope only; no physical drive or firmware read-out",
+      "origin": "manufacturer-hosted",
+      "license": "Manufacturer copyright: the document states '(c) 2026 maxon. All rights reserved. Any use, in particular reproduction, editing, translation, and copying, without prior written approval is not permitted' (EPFC PDF p22). Not covered by the library license; do not redistribute without maxon approval.",
+      "manufacturer_linking_page": "https://www.maxongroup.com/maxon/view/product/control/Positionierung/EPOS-4/541718",
+      "retrieval_attempts": [
+        {
+          "request": "curl -L --compressed with Chrome 130 User-Agent, Accept, Accept-Language, sec-ch-ua*, Sec-Fetch-* headers and the Referer named here (Referer https://www.maxongroup.com/maxon/view/product/control/Positionierung/EPOS-4/541718)",
+          "http_status": 200,
+          "result": "application/pdf, 4025810 bytes, starts with %PDF-"
+        }
+      ],
+      "pdf_pages": 22,
+      "pdf_metadata": {
+        "format": "PDF 1.6",
+        "title": "EPOS4 Feature Chart",
+        "author": "anst",
+        "subject": "",
+        "keywords": "",
+        "creator": "FrameMaker 16.0.7",
+        "producer": "Adobe PDF Library 17.0",
+        "creationDate": "D:20260402125602Z",
+        "modDate": "D:20260528124332+02'00'",
+        "trapped": "",
+        "encryption": null
+      }
+    },
+    {
+      "id": "EPHW",
+      "title": "maxon EPOS4 Module/Compact 50/5 Hardware Reference",
+      "path": "vendor/maxon_epos4_module_compact_50_5_hardware_reference_rel12740.pdf",
+      "retention": "local_only",
+      "url": "https://www.maxongroup.com/medias/sys_master/root/9444048273438/EPOS4-Module-Compact-50-5-Hardware-Reference-En.pdf",
+      "retrieved_on": "2026-11-19",
+      "retrieval_status": "downloaded_http_200",
+      "bytes": 9076479,
+      "sha256": "5e4f1ddbf41aa1b16c6b49b64e45ca3e8efee4c8abb1b0cb14c9679fa0fc8168",
+      "language": "en",
+      "applicability": [
+        "EPOS4 Module 50/5 534130",
+        "EPOS4 Compact 50/5 CAN 541718",
+        "EPOS4 Compact 50/5 EtherCAT 628094 (out of scope)"
+      ],
+      "revision": "Edition 2025-01, DocID rel12740",
+      "firmware_match": "Document scope only; no physical drive or firmware read-out",
+      "origin": "manufacturer-hosted",
+      "license": "Manufacturer copyright: the document states '(c) 2025 maxon. All rights reserved. Any use, in particular reproduction, editing, translation, and copying, without prior written approval is not permitted' (EPHW PDF p7). Not covered by the library license; do not redistribute without maxon approval.",
+      "manufacturer_linking_page": "https://www.maxongroup.com/maxon/view/product/control/Positionierung/EPOS-4/541718",
+      "retrieval_attempts": [
+        {
+          "request": "curl -L --compressed with Chrome 130 User-Agent, Accept, Accept-Language, sec-ch-ua*, Sec-Fetch-* headers and the Referer named here (Referer https://www.maxongroup.com/maxon/view/product/control/Positionierung/EPOS-4/541718)",
+          "http_status": 200,
+          "result": "application/pdf, 9076479 bytes, starts with %PDF-"
+        }
+      ],
+      "pdf_pages": 104,
+      "pdf_metadata": {
+        "format": "PDF 1.6",
+        "title": "EPOS4 Module/Compact 50/5 Hardware Reference",
+        "author": "anst",
+        "subject": "",
+        "keywords": "",
+        "creator": "FrameMaker 16.0.5",
+        "producer": "Adobe PDF Library 16.0.7",
+        "creationDate": "D:20250218141947Z",
+        "modDate": "D:20250331082532+02'00'",
+        "trapped": "",
+        "encryption": null
+      }
+    },
+    {
+      "id": "EPRN",
+      "title": "maxon EPOS4 Firmware Version Readme",
+      "path": "vendor/maxon_epos4_firmware_version_readme_rel13566.pdf",
+      "retention": "local_only",
+      "url": "https://www.maxongroup.com/medias/sys_master/root/9567256018974/EPOS4-Firmware-Version-Readme-En.pdf",
+      "retrieved_on": "2026-11-19",
+      "retrieval_status": "downloaded_http_200",
+      "bytes": 533246,
+      "sha256": "f7f15669f57f152ffed9e9f661885921ef0867cef1a7052721585ab55dbe6cee",
+      "language": "en",
+      "applicability": [
+        "All EPOS4 variants; Compact 50/5 CAN 541718: hardware 0x6150, latest firmware 0x0180, first 0x0110"
+      ],
+      "revision": "Edition 2026-03, DocID rel13566; firmware history 0x0100-0x0181",
+      "firmware_match": "Document scope only; no physical drive or firmware read-out",
+      "origin": "manufacturer-hosted",
+      "license": "Manufacturer copyright: the document states '(c) 2021 maxon. All rights reserved. Any use, in particular reproduction, editing, translation, and copying, without prior written approval is not permitted' (EPRN PDF p10). Not covered by the library license; do not redistribute without maxon approval.",
+      "manufacturer_linking_page": "https://www.maxongroup.com/maxon/view/product/control/Positionierung/EPOS-4/541718",
+      "retrieval_attempts": [
+        {
+          "request": "curl -L --compressed with Chrome 130 User-Agent, Accept, Accept-Language, sec-ch-ua*, Sec-Fetch-* headers and the Referer named here (Referer https://www.maxongroup.com/maxon/view/product/control/Positionierung/EPOS-4/541718)",
+          "http_status": 200,
+          "result": "application/pdf, 533246 bytes, starts with %PDF-"
+        }
+      ],
+      "pdf_pages": 10,
+      "pdf_metadata": {
+        "format": "PDF 1.6",
+        "title": "EPOS4 Firmware Version «Readme»",
+        "author": "maru",
+        "subject": "",
+        "keywords": "",
+        "creator": "FrameMaker 16.0.7",
+        "producer": "Adobe PDF Library 17.0",
+        "creationDate": "D:20110608095321Z",
+        "modDate": "D:20260326153418+01'00'",
+        "trapped": "",
+        "encryption": null
+      }
+    },
+    {
+      "id": "EPSRN",
+      "title": "maxon EPOS / IDX Setup Release Notes",
+      "path": "vendor/maxon_epos_idx_setup_release_notes_rel13728.pdf",
+      "retention": "local_only",
+      "url": "https://www.maxongroup.com/medias/sys_master/root/9578789601310/EPOS-IDX-Setup-Release-Notes-En.pdf",
+      "retrieved_on": "2026-11-19",
+      "retrieval_status": "downloaded_http_200",
+      "bytes": 626941,
+      "sha256": "d2ebed35980a4a44e66fecd435f10db68f51a88ad7287910fb55955784f30ac6",
+      "language": "en",
+      "applicability": [
+        "EPOS Studio setup history; EPOS4 and IDX firmware release dates"
+      ],
+      "revision": "Edition 2026-07 (setup edition 38), DocID rel13728; EPOS Studio 3.7 Revision 2",
+      "firmware_match": "Document scope only; no physical drive or firmware read-out",
+      "origin": "manufacturer-hosted",
+      "license": "Manufacturer copyright: the document states '(c) 2026 maxon. All rights reserved. Any use, in particular reproduction, editing, translation, and copying, without prior written approval is not permitted' (EPSRN PDF p12). Not covered by the library license; do not redistribute without maxon approval.",
+      "manufacturer_linking_page": "https://www.maxongroup.com/maxon/view/product/control/Positionierung/EPOS-4/541718",
+      "retrieval_attempts": [
+        {
+          "request": "curl -L --compressed with Chrome 130 User-Agent, Accept, Accept-Language, sec-ch-ua*, Sec-Fetch-* headers and the Referer named here (Referer https://www.maxongroup.com/maxon/view/product/control/Positionierung/EPOS-4/541718)",
+          "http_status": 200,
+          "result": "application/pdf, 626941 bytes, starts with %PDF-"
+        }
+      ],
+      "pdf_pages": 12,
+      "pdf_metadata": {
+        "format": "PDF 1.6",
+        "title": "EPOS Setup Release Notes",
+        "author": "anst",
+        "subject": "",
+        "keywords": "",
+        "creator": "FrameMaker 16.0.7",
+        "producer": "Adobe PDF Library 17.0",
+        "creationDate": "D:20110608095321Z",
+        "modDate": "D:20260724110441+02'00'",
+        "trapped": "",
+        "encryption": null
+      }
+    },
+    {
+      "id": "EPEDSG",
+      "title": "maxon 'EPOS: Export of EDS / ESI file?' guide",
+      "path": "vendor/maxon_epos_eds_esi_export_guide_v1_10.pdf",
+      "retention": "local_only",
+      "url": "https://www.maxongroup.com/medias/sys_master/root/9423108767774/EDS-ESI-file-Export-V1-10en.pdf",
+      "retrieved_on": "2026-11-19",
+      "retrieval_status": "downloaded_http_200",
+      "bytes": 170672,
+      "sha256": "d23cbb6236e2890853d3ba08e3bd04e60dcdf97d4efb3e4eef08df0b48837f6f",
+      "language": "en",
+      "applicability": [
+        "EPOS, EPOS2, EPOS4, MCD, IDX: EDS/ESI procurement policy"
+      ],
+      "revision": "Version 1.0 (Eng.), 2018-11-28 (file name says V1-10)",
+      "firmware_match": "Document scope only; no physical drive or firmware read-out",
+      "origin": "manufacturer-hosted",
+      "license": "Manufacturer copyright: the document states '(c) 2018 maxon. All rights reserved. Any use, in particular reproduction, editing, translation, and copying, without prior written approval is not permitted' (EPEDSG PDF p1 '(c) 2018 maxon motor ag'; no reuse terms). Not covered by the library license; do not redistribute without maxon approval.",
+      "manufacturer_linking_page": "https://www.maxongroup.com/maxon/view/product/Compact-Drive/IDX/IDX-56/IDX-56-M/IDX56MABSTPIO558B",
+      "retrieval_attempts": [
+        {
+          "request": "curl -L --compressed with Chrome 130 User-Agent, Accept, Accept-Language, sec-ch-ua*, Sec-Fetch-* headers and the Referer named here (Referer https://www.maxongroup.com/maxon/view/product/Compact-Drive/IDX/IDX-56/IDX-56-M/IDX56MABSTPIO558B)",
+          "http_status": 200,
+          "result": "application/pdf, 170672 bytes"
+        }
+      ],
+      "pdf_pages": 3,
+      "pdf_metadata": {
+        "format": "PDF 1.5",
+        "title": "",
+        "author": "WJ",
+        "subject": "",
+        "keywords": "überschrift",
+        "creator": "Microsoft® Word 2010",
+        "producer": "Microsoft® Word 2010",
+        "creationDate": "D:20181129101753+01'00'",
+        "modDate": "D:20181129101753+01'00'",
+        "trapped": "",
+        "encryption": null
+      }
+    },
+    {
+      "id": "IDXFW",
+      "title": "maxon IDX Firmware Specification",
+      "path": "vendor/maxon_idx_firmware_specification_rel12948.pdf",
+      "retention": "local_only",
+      "url": "https://www.maxongroup.com/medias/sys_master/root/9444047847454/IDX-Firmware-Specification-En.pdf",
+      "retrieved_on": "2026-11-19",
+      "retrieval_status": "downloaded_http_200",
+      "bytes": 8725313,
+      "sha256": "3cd018ac44c872b008924ca313d038febf98f43271dccc2e07438973a8677af3",
+      "language": "en",
+      "applicability": [
+        "IDX 56 (hardware 0x6751) and IDX 70 (0x6650) positioning-controller variants; later row only"
+      ],
+      "revision": "Edition 2025-05, DocID rel12948 (firmware 0x0180); supersedes rel9617 (2021-04)",
+      "firmware_match": "Document scope only; no physical drive or firmware read-out",
+      "origin": "manufacturer-hosted",
+      "license": "Manufacturer copyright: the document states '(c) 2021 maxon. All rights reserved. Any use, in particular reproduction, editing, translation, and copying, without prior written approval is not permitted' (IDXFW PDF p10 (2025 edition still says 2021)). Not covered by the library license; do not redistribute without maxon approval.",
+      "manufacturer_linking_page": "https://www.maxongroup.com/maxon/view/product/Compact-Drive/IDX/IDX-56/IDX-56-M/IDX56MABSTPIO558B",
+      "retrieval_attempts": [
+        {
+          "request": "curl -L --compressed with Chrome 130 User-Agent, Accept, Accept-Language, sec-ch-ua*, Sec-Fetch-* headers and the Referer named here (Referer https://www.maxongroup.com/maxon/view/product/Compact-Drive/IDX/IDX-56/IDX-56-M/IDX56MABSTPIO558B)",
+          "http_status": 200,
+          "result": "application/pdf, 8725313 bytes"
+        }
+      ],
+      "pdf_pages": 266,
+      "pdf_metadata": {
+        "format": "PDF 1.6",
+        "title": "IDX Firmware Specification",
+        "author": "anst",
+        "subject": "",
+        "keywords": "",
+        "creator": "FrameMaker 16.0.5",
+        "producer": "Adobe PDF Library 16.0.7",
+        "creationDate": "D:20250512103923Z",
+        "modDate": "D:20250512104809+02'00'",
+        "trapped": "",
+        "encryption": null
+      }
+    },
+    {
+      "id": "IDXRN",
+      "title": "maxon IDX Firmware Version Readme",
+      "path": "vendor/maxon_idx_firmware_version_readme_rel12957.pdf",
+      "retention": "local_only",
+      "url": "https://www.maxongroup.com/medias/sys_master/root/9444048797726/IDX-Firmware-Version-Readme-En.pdf",
+      "retrieved_on": "2026-11-19",
+      "retrieval_status": "downloaded_http_200",
+      "bytes": 931461,
+      "sha256": "8cab9ab97b3be8e63e0f77971ab2dbd534288b41ba6ec92db8325c80c9ca92d3",
+      "language": "en",
+      "applicability": [
+        "IDX 56 / IDX 70; later row only"
+      ],
+      "revision": "Edition 2025-05, DocID rel12957; firmware 0x0160-0x0180",
+      "firmware_match": "Document scope only; no physical drive or firmware read-out",
+      "origin": "manufacturer-hosted",
+      "license": "Manufacturer copyright: the document states '(c) 2021 maxon. All rights reserved. Any use, in particular reproduction, editing, translation, and copying, without prior written approval is not permitted' (IDXRN PDF p4). Not covered by the library license; do not redistribute without maxon approval.",
+      "manufacturer_linking_page": "https://www.maxongroup.com/maxon/view/product/Compact-Drive/IDX/IDX-56/IDX-56-M/IDX56MABSTPIO558B",
+      "retrieval_attempts": [
+        {
+          "request": "curl -L --compressed with Chrome 130 User-Agent, Accept, Accept-Language, sec-ch-ua*, Sec-Fetch-* headers and the Referer named here (Referer https://www.maxongroup.com/maxon/view/product/Compact-Drive/IDX/IDX-56/IDX-56-M/IDX56MABSTPIO558B)",
+          "http_status": 200,
+          "result": "application/pdf, 931461 bytes"
+        }
+      ],
+      "pdf_pages": 4,
+      "pdf_metadata": {
+        "format": "PDF 1.6",
+        "title": "IDX Firmware Version «Readme»",
+        "author": "anst",
+        "subject": "",
+        "keywords": "",
+        "creator": "FrameMaker 16.0.5",
+        "producer": "Adobe PDF Library 16.0.7",
+        "creationDate": "D:20110608095321Z",
+        "modDate": "D:20250512105456+02'00'",
+        "trapped": "",
+        "encryption": null
+      }
+    },
+    {
+      "id": "EPP",
+      "title": "maxon EPOS4 Compact 50/5 CAN product page (part 541718)",
+      "path": "vendor/maxon_epos4_compact_50_5_can_541718_product.html",
+      "retention": "local_only",
+      "url": "https://www.maxongroup.com/maxon/view/product/control/Positionierung/EPOS-4/541718",
+      "retrieved_on": "2026-11-19",
+      "retrieval_status": "downloaded_http_200",
+      "bytes": 68486,
+      "sha256": "ea4d72ffbf87306565ca17c48a60469ebbfd09a2ce40c1f3d4f02a8835e1477b",
+      "language": "en",
+      "applicability": [
+        "EPOS4 Compact 50/5 CAN 541718"
+      ],
+      "revision": "HTML snapshot 2026-11-19 (decoded body); lists manual editions FW spec July 2026, Comm Guide April 2026, App Notes May 2026, Feature Chart March 2026, HW reference January 2025, FW readme March 2026",
+      "firmware_match": "Document scope only; no physical drive or firmware read-out",
+      "origin": "manufacturer-hosted",
+      "license": "Manufacturer copyright; page footer states '(c) 2026 maxon. All rights reserved.' No redistribution license found; not covered by the library license.",
+      "retrieval_attempts": [
+        {
+          "request": "curl -L --compressed with Chrome User-Agent and Accept/Accept-Language only",
+          "http_status": 403,
+          "result": "Akamai 'Access Denied' HTML, 453 bytes, not stored"
+        },
+        {
+          "request": "curl -L --compressed with Chrome 130 User-Agent, Accept, Accept-Language, sec-ch-ua*, Sec-Fetch-* headers and the Referer named here (Referer https://www.maxongroup.com/)",
+          "http_status": 200,
+          "result": "text/html, 68486 bytes decoded, stored"
+        }
+      ]
+    },
+    {
+      "id": "EPEDS",
+      "title": "maxon Support: 'EPOS / IDX: Export of the *.eds resp. *.esi file (Electronic Data Sheet)'",
+      "path": "vendor/maxon_support_epos_idx_eds_export.html",
+      "retention": "local_only",
+      "url": "https://support.maxongroup.com/hc/en-us/articles/360012778713-EPOS-IDX-Export-of-the-eds-resp-esi-file-Electronic-Data-Sheet",
+      "retrieved_on": "2026-11-19",
+      "retrieval_status": "downloaded_http_200",
+      "bytes": 29608,
+      "sha256": "c7fae32a53f3d87a579462db936781199c37d675f5c0fffb1ad5141f7100abea",
+      "language": "en",
+      "applicability": [
+        "EPOS, EPOS2, EPOS4, MCD, IDX: EDS is not published; export from EPOS Studio"
+      ],
+      "revision": "Article by maxon support, 'August 29, 2024 Updated'; HTML snapshot 2026-11-19",
+      "firmware_match": "Document scope only; no physical drive or firmware read-out",
+      "origin": "manufacturer-hosted support portal",
+      "license": "Manufacturer copyright; no redistribution license found; not covered by the library license",
+      "retrieval_attempts": [
+        {
+          "request": "curl -L --compressed with Chrome 130 User-Agent, Accept, Accept-Language, sec-ch-ua*, Sec-Fetch-* headers and the Referer named here (Referer https://support.maxongroup.com/hc/en-us)",
+          "http_status": 200,
+          "result": "text/html, 29608 bytes decoded, stored"
+        }
+      ]
+    },
+    {
+      "id": "IDXPAGE",
+      "title": "maxon IDX 56 M I/O product page (IDX56MABSTPIO558B)",
+      "path": "vendor/maxon_idx56_product_IDX56MABSTPIO558B.html",
+      "retention": "local_only",
+      "url": "https://www.maxongroup.com/maxon/view/product/Compact-Drive/IDX/IDX-56/IDX-56-M/IDX56MABSTPIO558B",
+      "retrieved_on": "2026-11-19",
+      "retrieval_status": "downloaded_http_200",
+      "bytes": 45476,
+      "sha256": "a3ed717d9c9fe2215590f6d8e6f6fcb2829560e5b97213e7c97ce75f6e4647cb",
+      "language": "en",
+      "applicability": [
+        "Discovery of current IDX document links only; this is an I/O speed-controller variant, not CANopen evidence"
+      ],
+      "revision": "HTML snapshot 2026-11-19 (decoded body)",
+      "firmware_match": "Document scope only; no physical drive or firmware read-out",
+      "origin": "manufacturer-hosted",
+      "license": "Manufacturer copyright; page footer states '(c) 2026 maxon. All rights reserved.' No redistribution license found; not covered by the library license.",
+      "retrieval_attempts": [
+        {
+          "request": "curl -L --compressed with Chrome 130 User-Agent, Accept, Accept-Language, sec-ch-ua*, Sec-Fetch-* headers and the Referer named here (Referer https://www.maxongroup.com/)",
+          "http_status": 200,
+          "result": "text/html, 45476 bytes decoded, stored"
+        }
+      ]
+    }
+  ],
+  "derived_artifacts": [
+    {
+      "path": "extracted/maxon_epos4_firmware_specification_rel13740.txt",
+      "retention": "local_only",
+      "source_id": "EPFW",
+      "generated_on": "2026-11-19",
+      "method": "PyMuPDF 1.27.2 page.get_text(); one-based '=== PDF PAGE N ===' markers; formatting is not authoritative for tables or figures",
+      "bytes": 449633,
+      "sha256": "ab49b59ebd912fae36901c29a72bd29a01da3e1f84558d26105e91ecc152b0d8"
+    },
+    {
+      "path": "extracted/maxon_epos4_communication_guide_rel13604.txt",
+      "retention": "local_only",
+      "source_id": "EPCOM",
+      "generated_on": "2026-11-19",
+      "method": "PyMuPDF 1.27.2 page.get_text(); one-based '=== PDF PAGE N ===' markers; formatting is not authoritative for tables or figures",
+      "bytes": 80671,
+      "sha256": "a419dbeab362bb140cbb52399053826b0cb02f78dbe378d5c7df2d35d6848017"
+    },
+    {
+      "path": "extracted/maxon_epos4_application_notes_rel13581.txt",
+      "retention": "local_only",
+      "source_id": "EPAN",
+      "generated_on": "2026-11-19",
+      "method": "PyMuPDF 1.27.2 page.get_text(); one-based '=== PDF PAGE N ===' markers; formatting is not authoritative for tables or figures",
+      "bytes": 277957,
+      "sha256": "65e3c373b12f4e28e565f3da97b5f6007d5b4fa83b7c2ae49bbc088a60097da3"
+    },
+    {
+      "path": "extracted/maxon_epos4_feature_chart_rel13574.txt",
+      "retention": "local_only",
+      "source_id": "EPFC",
+      "generated_on": "2026-11-19",
+      "method": "PyMuPDF 1.27.2 page.get_text(); one-based '=== PDF PAGE N ===' markers; formatting is not authoritative for tables or figures",
+      "bytes": 59049,
+      "sha256": "3317a834ef219069f3e27131fbf6c36be0749270baeb5daa5aaf4a4e5a86c8fa"
+    },
+    {
+      "path": "extracted/maxon_epos4_module_compact_50_5_hardware_reference_rel12740.txt",
+      "retention": "local_only",
+      "source_id": "EPHW",
+      "generated_on": "2026-11-19",
+      "method": "PyMuPDF 1.27.2 page.get_text(); one-based '=== PDF PAGE N ===' markers; formatting is not authoritative for tables or figures",
+      "bytes": 139449,
+      "sha256": "fdd513f3ceac77c01c22fa48764593a459195dbaaff154319a99ab982012433c"
+    },
+    {
+      "path": "extracted/maxon_epos4_firmware_version_readme_rel13566.txt",
+      "retention": "local_only",
+      "source_id": "EPRN",
+      "generated_on": "2026-11-19",
+      "method": "PyMuPDF 1.27.2 page.get_text(); one-based '=== PDF PAGE N ===' markers; formatting is not authoritative for tables or figures",
+      "bytes": 19881,
+      "sha256": "e774e4c2b07e88da365448b29440e6bf1de64c5ccaf0f0f51067aa8cdd649360"
+    },
+    {
+      "path": "extracted/maxon_epos_idx_setup_release_notes_rel13728.txt",
+      "retention": "local_only",
+      "source_id": "EPSRN",
+      "generated_on": "2026-11-19",
+      "method": "PyMuPDF 1.27.2 page.get_text(); one-based '=== PDF PAGE N ===' markers; formatting is not authoritative for tables or figures",
+      "bytes": 18711,
+      "sha256": "b337965a52ba745e04af6a781be7671e6413afe7f4b492a42324d017d2224ccd"
+    },
+    {
+      "path": "extracted/maxon_epos_eds_esi_export_guide_v1_10.txt",
+      "retention": "local_only",
+      "source_id": "EPEDSG",
+      "generated_on": "2026-11-19",
+      "method": "PyMuPDF 1.27.2 page.get_text(); one-based '=== PDF PAGE N ===' markers; formatting is not authoritative for tables or figures",
+      "bytes": 4817,
+      "sha256": "e2c8d96a1a9d28eba2d4537f1482f82d83a31b1c153d745a0bee89f68acfd85c"
+    },
+    {
+      "path": "extracted/maxon_idx_firmware_specification_rel12948.txt",
+      "retention": "local_only",
+      "source_id": "IDXFW",
+      "generated_on": "2026-11-19",
+      "method": "PyMuPDF 1.27.2 page.get_text(); one-based '=== PDF PAGE N ===' markers; formatting is not authoritative for tables or figures",
+      "bytes": 376013,
+      "sha256": "fdd8244f469fe43f1124ce10a38081dc569dd8803aa8847b77f1a6f7e21c310c"
+    },
+    {
+      "path": "extracted/maxon_idx_firmware_version_readme_rel12957.txt",
+      "retention": "local_only",
+      "source_id": "IDXRN",
+      "generated_on": "2026-11-19",
+      "method": "PyMuPDF 1.27.2 page.get_text(); one-based '=== PDF PAGE N ===' markers; formatting is not authoritative for tables or figures",
+      "bytes": 5470,
+      "sha256": "b2161a9801716150dbeb04c60695e26a4f630ca32952824c663fcb14c065c009"
+    }
+  ],
+  "remote_only": [
+    {
+      "id": "EPEDSFILE",
+      "title": "EPOS4 Compact 50/5 CAN EDS for firmware 0x0180 (hardware 0x6150)",
+      "url": "https://support.maxongroup.com/hc/en-us/articles/360012778713-EPOS-IDX-Export-of-the-eds-resp-esi-file-Electronic-Data-Sheet",
+      "revision": "Not published; would be exported by EPOS Studio, e.g. maxon_motor_EPOS4_0180h_6150h_0000h_0000h.eds (inferred name)",
+      "retrieval_status": "not_published_retrieval_gap",
+      "applicability": [
+        "EPOS4 Compact 50/5 CAN 541718"
+      ],
+      "reviewed_on": "2026-11-19",
+      "retrieved_on": null,
+      "path": null,
+      "bytes": null,
+      "sha256": null,
+      "origin": "manufacturer-hosted",
+      "license": "Manufacturer copyright; no redistribution license found; not covered by the library license",
+      "note": "maxon states EDS files are not offered for download (EPEDS, EPEDSG p1). Export needs EPOS Studio, which ships only in the setup archive below. Must be exported by the user from the real drive or the matching firmware registration."
+    },
+    {
+      "id": "EPSETUP",
+      "title": "EPOS, IDX - Studio 3.7 Revision 2 setup archive",
+      "url": "https://www.maxongroup.com/medias/sys_master/root/9581149618206/EPOS-2-4-IDX-Setup.zip",
+      "revision": "Setup edition 38 (product page lists 'ZIP -1 bytes')",
+      "retrieval_status": "not_requested_installer_policy",
+      "applicability": [
+        "EPOS Studio installer (contains the EDS export function)"
+      ],
+      "reviewed_on": "2026-11-19",
+      "retrieved_on": null,
+      "path": null,
+      "bytes": null,
+      "sha256": null,
+      "origin": "manufacturer-hosted",
+      "license": "Manufacturer copyright; no redistribution license found; not covered by the library license",
+      "note": "Not downloaded, not unpacked, not run: installer content is outside the pack policy."
+    },
+    {
+      "id": "EPROS2",
+      "title": "maxon/zub application note 'EPOS4 / ROS2 ros2_canopen' (document 12906999-01, 2024-10-27)",
+      "url": "https://support.maxongroup.com/hc/en-us/article_attachments/23653313422876",
+      "revision": "Document index 01, 37 pages",
+      "retrieval_status": "downloaded_http_200_reviewed_not_retained",
+      "applicability": [
+        "Integration example for EPOS4 with ros2_canopen; implementation guidance, not device evidence"
+      ],
+      "reviewed_on": "2026-11-19",
+      "retrieved_on": null,
+      "path": null,
+      "bytes": null,
+      "sha256": null,
+      "origin": "manufacturer-hosted",
+      "license": "Manufacturer copyright; no redistribution license found; not covered by the library license",
+      "note": "Read for EDS/PDO usage; not retained because it does not define the drive interface.",
+      "observed_bytes_not_retained": 1335164,
+      "observed_sha256_not_retained": "6abc25f9e1b98fc57ec61223b72564b4eb15e4d1a8ba7ee296595590d80bf5b0"
+    },
+    {
+      "id": "IDXFW2021",
+      "title": "maxon IDX Firmware Specification (superseded edition)",
+      "url": "https://www.maxongroup.com/medias/sys_master/root/8884070121502/IDX-Firmware-Specification-En.pdf",
+      "revision": "Edition 2021-04, DocID rel9617",
+      "retrieval_status": "downloaded_http_200_superseded_not_retained",
+      "applicability": [
+        "IDX firmware 0x0170"
+      ],
+      "reviewed_on": "2026-11-19",
+      "retrieved_on": null,
+      "path": null,
+      "bytes": null,
+      "sha256": null,
+      "origin": "manufacturer-hosted",
+      "license": "Manufacturer copyright; no redistribution license found; not covered by the library license",
+      "note": "Superseded by IDXFW rel12948 (2025-05).",
+      "observed_bytes_not_retained": 17333450,
+      "observed_sha256_not_retained": "48a4f35a30a1f76f19c037660c6a7b3a189dd196f6be7441db22cc17ddda10ca"
+    },
+    {
+      "id": "IDXRN2021",
+      "title": "maxon IDX Firmware Version Readme (superseded editions)",
+      "url": "https://www.maxongroup.com/medias/sys_master/root/8884071301150/IDX-Firmware-Version-Readme-En.pdf",
+      "revision": "Edition 2021-04 rel9959 (also 8839867727902: 2020-04 rel9473, 179626 bytes, SHA-256 d36aa7b454b780b340493b1aa17e8a42ffd08399380c701bead5b12b452d1f8d)",
+      "retrieval_status": "downloaded_http_200_superseded_not_retained",
+      "applicability": [
+        "IDX firmware up to 0x0170"
+      ],
+      "reviewed_on": "2026-11-19",
+      "retrieved_on": null,
+      "path": null,
+      "bytes": null,
+      "sha256": null,
+      "origin": "manufacturer-hosted",
+      "license": "Manufacturer copyright; no redistribution license found; not covered by the library license",
+      "note": "Superseded by IDXRN rel12957 (2025-05).",
+      "observed_bytes_not_retained": 161918,
+      "observed_sha256_not_retained": "0b67fd6394439c423944fa18f390a99c4be0211ad5c539423b1133f05d6a83b2"
+    },
+    {
+      "id": "IDXCOM",
+      "title": "maxon IDX Communication Guide",
+      "url": "https://www.maxongroup.com/medias/sys_master/root/8884070252574/IDX-Communication-Guide-En.pdf",
+      "revision": "Edition 2021-03, DocID rel9977 (newest edition linked on the IDX product page 2026-11-19)",
+      "retrieval_status": "downloaded_http_200_not_retained_later_row",
+      "applicability": [
+        "IDX; later row only"
+      ],
+      "reviewed_on": "2026-11-19",
+      "retrieved_on": null,
+      "path": null,
+      "bytes": null,
+      "sha256": null,
+      "origin": "manufacturer-hosted",
+      "license": "Manufacturer copyright; no redistribution license found; not covered by the library license",
+      "note": "Not retained because IDX is deferred; predates IDX firmware 0x0180 (EP-D24).",
+      "observed_bytes_not_retained": 5799638,
+      "observed_sha256_not_retained": "c26928fc7b75ed5368d8aca8fda118e60a99e35459b5f85318b5ebe02c18c13b"
+    }
+  ],
+  "limitations": [
+    "No EDS/DCF: maxon publishes none; it must be exported with EPOS Studio from the actual hardware/firmware.",
+    "No installer, firmware, SDK or vendor tool downloaded or executed.",
+    "No hardware contacted; every statement is document scope.",
+    "The October 2026 HTTP 403 reproduced only with a plain User-Agent; full browser-like headers returned HTTP 200.",
+    "HTML snapshots are curl --compressed decoded bodies, not the transfer-encoded bytes.",
+    "Extracted text loses table structure; tables used in review.md were checked on rendered pages.",
+    "IDX object comparison is a reviewer script over extracted text, not a vendor statement.",
+    "Full normative CiA 301/305/402 texts were not obtained.",
+    "maxon documents forbid reproduction without written approval; public redistribution of this pack is not permitted.",
+    "Every stored original and text extract has retention local_only (owner decision 2026-12-05): maxon reserves all rights and the repository is public, so the files stay in the maintainer's checkout and are ignored by Git. Their sizes and SHA-256 values here identify the reviewed bytes; obtain the originals from the listed URLs and compare the hashes before relying on a citation."
+  ]
+}
