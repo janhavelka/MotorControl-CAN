@@ -130,6 +130,18 @@
     checks. A released enable now takes at least the settle (1 s by default)
     between words 7 and 15. `ActionOptions` (and so `ActionContext` and
     `AxisSession`) grow by one `uint64_t`.
+- S2 bench routes refuse `unresolved` while the node's SDO route is unresolved
+  (after a boot-up, including one after `N<node>,r` or `N<node>,c`, a
+  best-effort stop, a client abort or a failed owner marker), before they open a
+  session or send anything. After the explicit marker (`y` or `z`), the next
+  route opens a closed session with no `x`. A session left open across a
+  reopening is refused `reservation` until `x`. A session that a refused route
+  opened without a current reservation is closed again. The observer and
+  paired-arming checks report `observer-unresolved`, `observer-reservation`,
+  `pair-unresolved` and `pair-reservation` for the other node. Previously each
+  case was refused `session`, and the refusal left a session open with no
+  reservation, so `x` was needed even after the marker (prompt 70, runs 300 to
+  324; backlog S42).
 
 ### Application CAN protocol domains (prompt 63)
 

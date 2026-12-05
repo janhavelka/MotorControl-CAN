@@ -980,9 +980,11 @@ void testStopPolicy() {
     const std::string text = r->dump();
     CHECK(has(text, "TRIAL_BEST_EFFORT which=0 own=1"));
     r->release();
-    // A best-effort stop leaves its route unresolved, and nothing here reopens it.
+    // A best-effort stop leaves its route unresolved, and nothing here reopens it. The route is refused
+    // before it opens, reserves or sends anything; the stop's session stays open as it was.
     const size_t sent = r->driver.requests.size();
-    CHECK(std::strcmp(r->start("A1,4"), "session") == 0);
+    CHECK(r->services.unresolved(0) && r->one.isOpen());
+    CHECK(std::strcmp(r->start("A1,4"), "unresolved") == 0 && r->one.isOpen() && !r->route.record());
     r->turns(100);
     CHECK(r->driver.requests.size() == sent && r->route.motionAdmissions() == 3);
 }
@@ -3847,8 +3849,10 @@ void testModeThree() {
     CHECK(l->one.clearAction().execution == M::ActionExecution::UNKNOWN && l->one.clearAction().uncertain);
     l->turns(400);
     CHECK(l->route.release());
-    // The lost reply leaves the route unresolved until an MCU restart: nothing more on that node.
-    CHECK(std::strcmp(l->start("M1," + id(trial) + ",1,1,200"), "session") == 0);
+    // The lost reply's cleanup abort and the owner's one marker reopened the route, which invalidated the open
+    // session's reservation: nothing more on that node until the explicit close (`x`).
+    CHECK(!l->services.unresolved(0) && l->firmware.owner().stats().markers == 1 && l->one.isOpen());
+    CHECK(std::strcmp(l->start("M1," + id(trial) + ",1,1,200"), "reservation") == 0 && l->downloadsFrom(0) == 1);
     // The cap: three per route and node, counted at admission whatever the check then finds.
     scenario = "mode3-cap";
     std::unique_ptr<Rig> c(new Rig);
@@ -4124,11 +4128,13 @@ void testVelocityFailures() {
     CHECK(has(text, "TRIAL_VELOCITY own=1 state=3 ") && has(text, " needs=1 fenced=1 "));
     s->turns(500);
     CHECK(s->route.release());
-    // The lost stop reply leaves the route unresolved until an MCU restart, and the session fenced.
+    // The lost stop reply's cleanup abort and the owner's one marker reopened the route, which invalidated the
+    // open session's reservation: the route refuses until the explicit close (`x`), and the session stays fenced.
     releasedModeThree(s->driver.drives[0]);
     s->driver.drives[0].silentIndex = 0;
     const size_t mark = s->driver.requests.size();
-    CHECK(std::strcmp(s->start(velocityLine(1, trial)), "session") == 0 && s->one.velocityNeedsStop());
+    CHECK(!s->services.unresolved(0) && s->firmware.owner().stats().markers == 1 && s->one.isOpen());
+    CHECK(std::strcmp(s->start(velocityLine(1, trial)), "reservation") == 0 && s->one.velocityNeedsStop());
     s->turns(100);
     CHECK(s->driver.requests.size() == mark);
 
@@ -4874,9 +4880,10 @@ void testCloseKeepsFaultFence() {
     CHECK(u->services.unresolved(0) && u->one.motionHistoryWritten());
     CHECK(closeAll(*u) == 1 && u->route.kept(1) == E::KEPT_WRITTEN && !reserved(*u, 1));
     const size_t after = u->driver.requests.size();
-    // The session reopens without a reservation, as AxisSession::open does on an unresolved route, and the
-    // route is refused; nothing reserves the node.
-    CHECK(refusedAs(u->start("A1," + id(trial)), "session") && u->services.unresolved(0) && !reserved(*u, 1));
+    // The route is refused before the session opens (AxisSession::open would succeed there with no
+    // reservation): the session stays closed and nothing reserves the node.
+    CHECK(refusedAs(u->start("A1," + id(trial)), "unresolved") && u->services.unresolved(0) && !reserved(*u, 1) &&
+          !u->one.isOpen());
     MainCounters k;
     k.follow(*u, 1);
     CHECK(refusedAs(u->comm.begin(k.reads(*u, 1), u->console.now), "unresolved"));
@@ -4897,8 +4904,11 @@ void testCloseKeepsFaultFence() {
           upload(d->driver.requests[abortAt + 1], 1, 0x1000));
     CHECK(!d->services.unresolved(0) && d->firmware.owner().stats().markers == 1 && d->one.motionHistoryWritten());
     // The reopening invalidated every reservation on the node, the open session's too: a route refuses
-    // the session until the explicit close (`x`), which sends nothing; the reopened session then reserves.
-    CHECK(refusedAs(d->start("A1," + id(trial)), "session"));
+    // `reservation` until the explicit close (`x`), which sends nothing; the reopened session then reserves.
+    const size_t resynced = d->driver.requests.size();
+    CHECK(refusedAs(d->start("A1," + id(trial)), "reservation") && d->one.isOpen() && !reserved(*d, 1));
+    d->turns(20);
+    CHECK(d->driver.requests.size() == resynced && !d->route.record());
     CHECK(closeAll(*d) == 1 && d->route.kept(1) == E::KEPT_WRITTEN);
     CHECK(d->start("E1," + id(trial) + ",1,1,1,32823,5000,120,10000,900") != nullptr);
     CHECK(d->run("A1," + id(trial)).failure == E::RouteFailure::NONE && d->downloadsFrom(0) == 1);
@@ -5003,6 +5013,157 @@ void testHomeAfterReads() {
         CHECK(h.terminals[i].operation > operation);
     // Node 2 kept its own channel's numbering: nothing of node 1's grants moved it.
     CHECK(r->services.lastExperiment(1, grant, operation) && grant == 0 && operation == 0);
+}
+// The bench's `y` and `z` (LinkWatch.cpp's admitExplicitMarker, which this test does not link): one explicit
+// drain marker in the policy form, the first object of the binding's marker list that the owner admits, run
+// to its terminal and released. Sends that one upload and nothing else. Returns whether the route reopened.
+bool explicitMarker(Rig& r, unsigned node, uint32_t identity) {
+    const C::SdoChannel* channel = r.services.channel(uint8_t(node - 1));
+    O::SdoReuse reuse;
+    M::TimingPolicy timing;
+    CHECK(channel && r.firmware.owner().sdoReuse(channel->binding, reuse) &&
+          r.firmware.owner().timing(channel->binding, timing));
+    C::SdoTransfer marker;
+    marker.channel = *channel;
+    marker.direction = C::SdoDirection::UPLOAD;
+    marker.readEffect = C::SdoReadEffect::ACCEPTED_UNQUALIFIED;
+    marker.uploadSize = C::SdoUploadSize::EXACT;
+    marker.allowSegmentedUpload = false;
+    marker.responseTimeoutUs = reuse.markerResponseTimeoutUs ? reuse.markerResponseTimeoutUs : timing.responseTimeoutUs;
+    marker.deadlineUs = r.console.now + M::serviceBudgetUs(marker.responseTimeoutUs);
+    marker.operation = marker.request = marker.step = identity;
+    O::RequestId id;
+    O::BusAdmission admitted = O::BusAdmission::INVALID;
+    for (unsigned i = 0; i < reuse.markerCount && i < O::SdoReuse::MARKER_OBJECTS &&
+                         admitted == O::BusAdmission::INVALID;
+         ++i) {
+        marker.index = reuse.markers[i].index;
+        marker.subindex = reuse.markers[i].subindex;
+        marker.size = reuse.markers[i].size;
+        admitted = r.firmware.owner().admitDrainMarker(marker, r.console.now, id);
+    }
+    CHECK(admitted == O::BusAdmission::ACCEPTED);
+    for (unsigned i = 0; i < 2000 && !r.firmware.owner().result(id); ++i)
+        r.turn();
+    const O::Completion* done = r.firmware.owner().result(id);
+    CHECK(done && done->service.outcome == C::SdoOutcome::SUCCESS);
+    r.turns(5);
+    CHECK(r.firmware.owner().release(id));
+    return !r.services.unresolved(uint8_t(node - 1));
+}
+// A boot-up of node 2: the frame (0x702, one byte 00) and the pre-operational heartbeat after it.
+void bootUp(Rig& r) {
+    M::Frame boot = frame(0x702, 1);
+    boot.data[0] = 0;
+    r.driver.push(boot);
+    r.turns(3);
+    r.heartbeat(2);
+}
+// Prompt 70 runs 300 to 324 (2026-12-05): after a boot-up (there after `N2,r`) the node's route stays
+// unresolved until an explicit marker. A route is refused `unresolved` before it opens, reserves or sends
+// anything, as K is, so the marker is the only step: the closed session then opens on the reopened route
+// with no `x`. A session left open across the boot-up lost its reservation to it: `unresolved` until the
+// marker, then `reservation` until `x`, which sends nothing. The observer and the paired arming judge the
+// other node the same way. Before this, the route opened the session with no reservation, refused
+// `session` and left it open, so even after the marker it refused `session` until an `x`.
+void testBootUpRefusals() {
+    scenario = "boot-up-closed-session";
+    std::unique_ptr<Rig> r(new Rig);
+    uint32_t trial = 0;
+    r->heartbeat(2);
+    CHECK(r->run("A2," + id(trial)).failure == E::RouteFailure::NONE);
+    r->release();
+    CHECK(closeAll(*r) == 2 && !r->two.isOpen() && !reserved(*r, 2));
+    bootUp(*r);
+    CHECK(r->services.unresolved(1) && !r->services.unresolved(0));
+    const size_t sent = r->driver.requests.size();
+    CHECK(refusedAs(r->start("A2," + id(trial)), "unresolved"));
+    CHECK(!r->two.isOpen() && !reserved(*r, 2) && !r->route.record() && !r->route.active());
+    // Refused again, unchanged: a repeated line opens nothing either.
+    CHECK(refusedAs(r->start("A2," + id(trial)), "unresolved") && !r->two.isOpen());
+    MainCounters k;
+    k.follow(*r, 2);
+    CHECK(refusedAs(r->comm.begin(k.reads(*r, 2), r->console.now), "unresolved") && !r->comm.record());
+    r->turns(50);
+    CHECK(r->driver.requests.size() == sent && r->services.unresolved(1) && !r->two.isOpen());
+    // The marker reopens the route; the next route opens the closed session there, with no `x`.
+    CHECK(explicitMarker(*r, 2, 0xC0000001u));
+    CHECK(r->driver.requests.size() == sent + 1 && r->driver.requests[sent].id == 0x602 &&
+          r->driver.requests[sent].data[0] == 0x40);
+    const E::RouteRecord& reopened = r->run("A2," + id(trial));
+    CHECK(reopened.failure == E::RouteFailure::NONE && r->two.isOpen() && reserved(*r, 2));
+    CHECK(r->driver.requests.size() == sent + 1 + 22 && r->downloadsFrom(sent) == 0);
+    r->release();
+
+    scenario = "boot-up-open-session";
+    CHECK(r->two.isOpen() && reserved(*r, 2));
+    bootUp(*r);
+    const size_t again = r->driver.requests.size();
+    CHECK(r->services.unresolved(1) && r->two.isOpen() && !reserved(*r, 2));
+    CHECK(refusedAs(r->start("A2," + id(trial)), "unresolved") && r->two.isOpen());
+    CHECK(explicitMarker(*r, 2, 0xC0000002u) && r->driver.requests.size() == again + 1);
+    // The reopening invalidated the open session's reservation: `reservation`, repeatedly, until `x`.
+    CHECK(refusedAs(r->start("A2," + id(trial)), "reservation") && r->two.isOpen() && !reserved(*r, 2));
+    CHECK(refusedAs(r->start("A2," + id(trial)), "reservation") && r->two.isOpen());
+    CHECK(r->driver.requests.size() == again + 1 && !r->route.record());
+    CHECK(closeAll(*r) == 2 && !r->two.isOpen() && r->driver.requests.size() == again + 1);
+    CHECK(r->run("A2," + id(trial)).failure == E::RouteFailure::NONE && r->two.isOpen() && reserved(*r, 2));
+    CHECK(r->driver.requests.size() == again + 1 + 22 && r->downloadsFrom(sent) == 0);
+    r->release();
+
+    // A MOVE's observer: node 2 is judged before its session opens, and nothing is sent to either node. Node 1's
+    // session, opened by the same begin with a current reservation, stays open. Past the observer, the move is
+    // refused for node 1's missing 000F, which this fake never acknowledged.
+    scenario = "boot-up-observer";
+    std::unique_ptr<Rig> o(new Rig);
+    trial = 0;
+    CHECK(o->run("A1," + id(trial)).failure == E::RouteFailure::NONE); // Node 1's service qualification.
+    o->release();
+    o->heartbeat(1);
+    bootUp(*o);
+    const size_t observerSent = o->driver.requests.size();
+    CHECK(o->services.unresolved(1) && !o->two.isOpen());
+    CHECK(refusedAs(o->start(move(1, trial, observed())), "observer-unresolved"));
+    CHECK(!o->two.isOpen() && !reserved(*o, 2) && o->one.isOpen() && reserved(*o, 1));
+    CHECK(o->driver.requests.size() == observerSent);
+    CHECK(explicitMarker(*o, 2, 0xC0000003u));
+    CHECK(refusedAs(o->start(move(1, trial, observed())), "control") && o->two.isOpen() && reserved(*o, 2));
+    bootUp(*o);
+    CHECK(refusedAs(o->start(move(1, trial, observed())), "observer-unresolved") && o->two.isOpen());
+    CHECK(explicitMarker(*o, 2, 0xC0000004u));
+    CHECK(refusedAs(o->start(move(1, trial, observed())), "observer-reservation") && o->two.isOpen() &&
+          !reserved(*o, 2));
+    CHECK(closeAll(*o) == 3);
+    CHECK(refusedAs(o->start(move(1, trial, observed())), "control") && o->two.isOpen() && reserved(*o, 2));
+    CHECK(o->downloadsFrom(observerSent) == 0 && o->driver.requests.size() == observerSent + 2);
+
+    // A paired velocity arming judges node 2 the same way: `pair-unresolved`, then after the marker its closed
+    // session opens and the arming is admitted with no `x`; across a second boot-up `pair-reservation`.
+    scenario = "boot-up-pair";
+    std::unique_ptr<Rig> p(new Rig);
+    trial = 0;
+    const auto pairLine = [&trial]() {
+        return "e1," + id(trial) + ",1,6,200,200,5000,351,2,2,262546,12,32,4096,1,0,1024,512,1500,1500,500";
+    };
+    CHECK(p->run("A1," + id(trial)).failure == E::RouteFailure::NONE);
+    p->release();
+    p->heartbeat(1);
+    bootUp(*p);
+    const size_t pairSent = p->driver.requests.size();
+    CHECK(refusedAs(p->start(pairLine()), "pair-unresolved") && !p->two.isOpen() && !reserved(*p, 2));
+    CHECK(p->driver.requests.size() == pairSent);
+    CHECK(explicitMarker(*p, 2, 0xC0000005u));
+    CHECK(!p->start(pairLine()) && p->two.isOpen() && reserved(*p, 2));
+    finishRoute(*p);
+    p->release();
+    bootUp(*p);
+    CHECK(refusedAs(p->start(pairLine()), "pair-unresolved") && p->two.isOpen());
+    CHECK(explicitMarker(*p, 2, 0xC0000006u));
+    CHECK(refusedAs(p->start(pairLine()), "pair-reservation") && p->two.isOpen() && !reserved(*p, 2));
+    CHECK(closeAll(*p) == 3 && !p->start(pairLine()) && p->two.isOpen() && reserved(*p, 2));
+    finishRoute(*p);
+    p->release();
+    CHECK(p->downloadsFrom(pairSent) == 0);
 }
 // ------------------------------------------------------------- gate Q03: the 60FF encoding probe
 std::string targetLine(unsigned node, uint32_t& trial, long value, unsigned attended = 1) {
@@ -5196,8 +5357,10 @@ void testVelocityTargetFailures() {
     CHECK(has(l->dump(), " written=1 outcome=3 ack=0 uncertain=1 abort=00000000 read=0 "));
     l->turns(400);
     CHECK(l->route.release());
-    // The lost reply leaves the route unresolved until an MCU restart: nothing more on that node.
-    CHECK(std::strcmp(l->start(targetLine(1, trial, 6)), "session") == 0 && l->downloadsFrom(0) == 1);
+    // The lost reply's cleanup abort and the owner's one marker reopened the route, which invalidated the open
+    // session's reservation: nothing more on that node until the explicit close (`x`).
+    CHECK(!l->services.unresolved(0) && l->firmware.owner().stats().markers == 1 && l->one.isOpen());
+    CHECK(std::strcmp(l->start(targetLine(1, trial, 6)), "reservation") == 0 && l->downloadsFrom(0) == 1);
 
     // After the readback, a read that no longer reports the check's standstill ends the route there.
     struct After {
@@ -9341,6 +9504,7 @@ int main(int argc, char** argv) {
     testCloseConfigurationOwed();
     testCloseThenCommission();
     testHomeAfterReads();
+    testBootUpRefusals();
     replayRouteBootR2c();
     replayRouteBootR4b();
     std::printf("bench_route: %u checks\n", checks);

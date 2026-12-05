@@ -1518,6 +1518,21 @@ void BenchRoute::refreshBindings() noexcept {
                        isArmingPair(armedPlan_.kind))) armed_ = false;
     }
 }
+namespace {
+// A session with no current owner reservation admits no ordinary SDO work. One that this begin opened is
+// closed again before the refusal, so that no refusal leaves such a session open; it took no reservation
+// and runs nothing, so the close cannot fail. One that was already open lost its reservation when its
+// route reopened (after a boot-up or a marker): only the explicit close (`x`) ends it, and the next route
+// then opens it on the current route.
+const char* reservationRefusal(const MotorControlCANOwner::CanBusOwner& owner, AxisSession& session, bool opened,
+                               const char* openedToken, const char* staleToken) {
+    if (owner.sequence(session.sequence()))
+        return nullptr;
+    if (opened)
+        session.close();
+    return opened ? openedToken : staleToken;
+}
+} // namespace
 const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
     refreshBindings();
     if (occupied_)
@@ -1602,11 +1617,19 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
         travel_->target.nodeGeneration != target.nodeGeneration || travel_->qualifiedUs > now ||
         travel_->expiresUs <= now))
         return "travel-qualification";
+    // A boot-up, a lost reply or a best-effort stop leaves the route unresolved until a marker reopens it
+    // (the owner's own, or the explicit `y`/`z`). Nothing is opened before that: AxisSession::open would
+    // succeed there with no reservation, and such a session would refuse every later route.
+    if (services_.unresolved(index))
+        return "unresolved";
     // The user confirmed both drives read CL86-C on their labels (docs/hardware_bench.md).
-    if (!session->isOpen() && !firmware_.app().openAxis(*session, target, L::SettingsModel::CL86_C, now))
+    const bool opened = !session->isOpen();
+    if (opened && !firmware_.app().openAxis(*session, target, L::SettingsModel::CL86_C, now))
         return "session";
-    if (session->busy() || !owner.sequence(session->sequence()))
+    if (session->busy())
         return "session";
+    if (const char* refusal = reservationRefusal(owner, *session, opened, "session", "reservation"))
+        return refusal;
     if (plan.kind == RouteKind::INPUT_TRIAL &&
         (session->velocityNeedsStop() || session->homeNeedsStop() || session->moveFenced() ||
          session->faultBlocked() || holds_[index].signal() != L::EnableFaultSignal::NONE))
@@ -1641,10 +1664,16 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
         L::ReadTarget otherTarget;
         otherTarget.channel = *otherChannel;
         otherTarget.nodeGeneration = otherNode->route.generation;
-        if (!watcher->isOpen() && !firmware_.app().openAxis(*watcher, otherTarget, L::SettingsModel::CL86_C, now))
+        if (services_.unresolved(other))
+            return "observer-unresolved";
+        const bool watcherOpened = !watcher->isOpen();
+        if (watcherOpened && !firmware_.app().openAxis(*watcher, otherTarget, L::SettingsModel::CL86_C, now))
             return "observer";
-        if (watcher->busy() || !owner.sequence(watcher->sequence()))
+        if (watcher->busy())
             return "observer";
+        if (const char* refusal = reservationRefusal(owner, *watcher, watcherOpened, "observer",
+                                                     "observer-reservation"))
+            return refusal;
     }
     const C::SdoCompletion* control = session->latestControl();
     if ((writesPosition(plan.kind) || plan.kind == RouteKind::MOVE || plan.kind == RouteKind::ARM_MOVE) &&
@@ -1675,10 +1704,15 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
         L::ReadTarget otherTarget;
         otherTarget.channel = *otherChannel;
         otherTarget.nodeGeneration = otherNode->route.generation;
-        if (!pair->isOpen() && !firmware_.app().openAxis(*pair, otherTarget, L::SettingsModel::CL86_C, now))
+        if (services_.unresolved(other))
+            return "pair-unresolved";
+        const bool pairOpened = !pair->isOpen();
+        if (pairOpened && !firmware_.app().openAxis(*pair, otherTarget, L::SettingsModel::CL86_C, now))
             return "pair";
-        if (pair->busy() || !owner.sequence(pair->sequence()))
+        if (pair->busy())
             return "pair";
+        if (const char* refusal = reservationRefusal(owner, *pair, pairOpened, "pair", "pair-reservation"))
+            return refusal;
         C::ServiceEligibility otherEligibility;
         if (!C::serviceEligibility(*otherNode, now, otherEligibility) || !otherEligibility.ordinarySdo)
             return "pair-eligibility";

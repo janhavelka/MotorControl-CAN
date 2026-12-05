@@ -363,6 +363,14 @@
  * write history and enable trials, and this object's trial identity, caps and
  * counters. The next route on that node reopens the same session object, which refuses the same way.
  *
+ * A boot-up (an unsolicited one, or after an NMT Reset Node or Reset Communication), a lost reply or a
+ * best-effort stop leaves the node's route unresolved until a marker reopens it: the owner's own, or an
+ * explicit drain marker (`y`, `z`). begin refuses `unresolved` until then, before it opens, reserves or
+ * sends anything, as the K record does. A reopening invalidates every reservation on the node, an open
+ * session's included: a session left open across it refuses `reservation` until closeSessions (`x`)
+ * closes it, and the next route then opens it on the current route. A session that begin itself opens
+ * without a current reservation is closed again before the refusal, so a refusal never leaves one open.
+ *
  * Grant identities start at ROUTE_GRANT_BASE, above every other bench range. The channel grants an
  * experiment only above its last grant, in authorization and in operation identity, whoever drew
  * it (SdoClient::authorizeUploadExperiment), so each route grant also continues above the channel's
@@ -1308,7 +1316,13 @@ class BenchRoute {
      * @param plan Copied request; routePlanValid judges it again, however it was built.
      * @param nowUs Owner time, at least its last time.
      * @return Null when admitted; otherwise a static refusal token ("plan" for a plan routePlanValid
-     * refuses), with nothing changed except that a session opened here stays open.
+     * refuses), with nothing changed except that a session opened here with a current reservation stays
+     * open. For the plan's node, and for a MOVE's observer node or a paired arming's other node with the
+     * prefix "observer-" or "pair-": "unresolved" while that node's route is unresolved, before its
+     * session is opened; "reservation" when its session was already open and no longer holds a current
+     * owner reservation, as after a reopening of the route (closeSessions, `x`, ends it). A session
+     * opened here that gets no current reservation is closed again and refused "session" ("observer",
+     * "pair"), as a session that cannot open or is busy is.
      */
     const char* begin(const RoutePlan& plan, uint64_t nowUs) noexcept;
     /** One turn after the firmware's: copy diagnostics, settle, check, admit at most one step.
