@@ -553,6 +553,7 @@ class Board:
         self.timing = " response1Us=100000 response2Us=100000"
         self.soak = 0
         self.trial = 0
+        self.pong_lost = None  # A regular expression removed from the PONG line, as bytes lost on the link.
         self.active = 1
         self.answer = None  # Text for the T line; default a complete record.
         self.readiness = b""
@@ -574,7 +575,10 @@ class Board:
         self.writes.append(bytes(data))
         if data == b"p":
             routes = " routes=%d trial=%d motion=0" % (self.routes, self.trial) if self.routes else ""
-            self.queue.extend((PONG % ("a" * 40, "b" * 64, self.active, self.soak, routes + self.timing + self.inventory + " records=" + (self.records or ("1:21" if self.trial else "-")))).encode("ascii"))
+            line = PONG % ("a" * 40, "b" * 64, self.active, self.soak, routes + self.timing + self.inventory + " records=" + (self.records or ("1:21" if self.trial else "-")))
+            if self.pong_lost:
+                line = re.sub(self.pong_lost, "", line, count=1)
+            self.queue.extend(line.encode("ascii"))
         elif data.startswith(b"T"):
             if self.on_line:
                 self.on_line(data)
@@ -1305,6 +1309,21 @@ class BenchTest(unittest.TestCase):
             self.assertEqual(status, 2, name)
             self.assertEqual(board.writes, [b"p"])
             self.assertEqual(self.meta()["reason"], reason)
+
+    def test_pong_with_lost_bytes_refuses_as_malformed(self):
+        # 2026-12-05 soak A step 249: 37 bytes vanished inside a 3 Mbaud PONG, leaving "elf=<58 hex>soak=0".
+        # The missing soak= token used to read as a running soak; a lost running= token as a stopped controller.
+        for lost in (r"b{6} sdk=\S+ running=1 active=\d silent=0 pinsReady=1 ", r"running=1 "):
+            board = Board()
+            board.pong_lost = lost
+            if self.output.exists():
+                for item in self.output.iterdir():
+                    item.unlink()
+                self.output.rmdir()
+            status, _, _ = self.run_main(["--command", "readiness-io", "--node", "1", "--trial", "1"], Backend(board))
+            self.assertEqual(status, 2, lost)
+            self.assertEqual(board.writes, [b"p"])
+            self.assertEqual(self.meta()["reason"], "malformed_ping")
 
     def test_rebound_route_and_foreign_record_are_independent(self):
         args = ["--command", "readiness-io", "--node", "37", "--trial", "81", "--baud", "2000000"]

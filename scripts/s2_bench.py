@@ -1519,6 +1519,12 @@ def pong_values(line):
     return dict(word.split("=", 1) for word in line.split()[1:] if "=" in word)
 
 
+def ping_well_formed(values):
+    """True when the gate fields of a protocol-20 PONG are present and well formed."""
+    return (all(re.fullmatch(r"[0-9]{1,10}", values.get(key, "")) for key in ("soak", "active", "running")) and
+            re.fullmatch(r"[0-9a-fA-F]{64}", values.get("elf", "")) is not None)
+
+
 def route_refusal(values, node, baud):
     """Check the protocol-20 node inventory and ownership before a trial line is sent."""
     controlled, occupied = set(), set()
@@ -1737,6 +1743,10 @@ def run_trial(args, fields, port, clock, meta, record=None):
             reason = "image_without_routes"  # An older image would read the line as single-byte commands.
         elif routes != str(ROUTE_PROTOCOL):
             reason = "image_route_version"  # Another line protocol, older or newer; nothing is sent.
+        elif not ping_well_formed(values):
+            # Bytes lost inside the line (2026-12-05: "elf=...097302soak=0" dropped 37 bytes) must not
+            # read as a running soak or a stopped controller; nothing is sent either way.
+            reason = "malformed_ping"
         elif values.get("soak") != "0":
             reason = "soak_running"
         elif values.get("active") != "1" or values.get("running") != "1":

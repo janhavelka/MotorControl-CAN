@@ -29,6 +29,11 @@
   mix. `s2_soak.py --response-us` prints an `ITEM_A` verdict per trial and
   records it as `item_a`: prompt 55 item (a) counts as not exercised when any
   read ended locally or nothing reached the SDK.
+- `s2_bench.py` refuses a PONG whose `soak`, `active`, `running` or `elf` field
+  is missing or malformed as `malformed_ping`. In a 3 Mbaud soak run, a PONG lost
+  37 bytes in mid-line. The runner then read the missing `soak=` token as a
+  running soak, and a missing `running=` token would have read as a stopped
+  controller. Nothing is sent in either case.
 
 ### Application CAN protocol domains (prompt 63)
 
