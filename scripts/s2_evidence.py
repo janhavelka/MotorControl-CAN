@@ -659,10 +659,11 @@ GRAMMAR = (
     Row("RELEASE_REFUSED", "HB release refused", "response"),
     # M (pdo=4): internal heap totals, each region as start:size:free:largest-free-block in the SDK's
     # allocation order, the boot reservation mask (bits: route, session 1, session 2, arena; images before
-    # 2026-12-05 had a fifth, RouteWork) and the shared arena's occupant (0 none, 1 raw, 2 PDO, 3 D, 4 K,
-    # 5 H). A heap reading, not a budget.
+    # 2026-12-05 had a fifth, RouteWork), the shared arena's occupant (0 none, 1 raw, 2 PDO, 3 D, 4 K,
+    # 5 H) and work, the RouteWork bytes held at that moment (0 none; images before its release on
+    # 2026-12-05 omit it). A heap reading, not a budget.
     Row("HEAP", "HEAP ", "response",
-        "free:u largest:u minimum:u regions:u r0:s? r1:s? r2:s? r3:s? reserved:x arena:u arenaBytes:u",
+        "free:u largest:u minimum:u regions:u r0:s? r1:s? r2:s? r3:s? reserved:x arena:u arenaBytes:u work:u?",
         signals=(("health", "free"), ("health", "largest"))),
     # x (backlog S15): the idle route sessions closed, or a refusal with nothing changed (reason record,
     # state, busy, configuration, owner or none). Nothing is sent either way. kept1/kept2 are BenchRoute

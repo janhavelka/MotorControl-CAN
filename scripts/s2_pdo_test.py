@@ -1194,8 +1194,9 @@ class FirmwareTextTest(unittest.TestCase):
             self.assertEqual(parse_line(1, text).kind, "REFUSED")
 
     def test_heap_line_fits_and_parses(self):
-        """The M line (main.cpp heapLine): totals, at most four regions, the reservation and the arena,
-        at their widest within the 320-byte response, and parsed by the grammar's HEAP row."""
+        """The M line (main.cpp heapLine): totals, at most four regions, the reservation, the arena and
+        the RouteWork bytes held, at their widest within the buffer M formats into, and parsed by the
+        grammar's HEAP row."""
         from s2_evidence import parse_line
         main = (REPOSITORY / "examples/s2_bench/main/main.cpp").read_text(encoding="utf-8")
         body = re.search(r'void heapLine\(.*?\n}\n', main, re.S).group(0)
@@ -1203,11 +1204,21 @@ class FirmwareTextTest(unittest.TestCase):
         self.assertEqual(len(parts), 3, parts)
         head, region, tail = parts
         self.assertIn("CAPACITY = 4", main[main.index("struct HeapRegions"):])
+        self.assertIn(" work=%lu", tail)
+        # M formats into the owner task's command line, as large as the retained response: 320 bytes until
+        # 2026-12-02 (14b10499), ProbePlatform::OUTPUT_CAPACITY since. The work field needs the larger one.
+        for text in ("heapLine(output, sizeof output, arena, route);",
+                     "char (&output)[sizeof retainedResponse] = ownerLine;",
+                     "char ownerLine[sizeof retainedResponse];",
+                     "char retainedResponse[E::ProbePlatform::OUTPUT_CAPACITY];"):
+            self.assertIn(text, main)
+        platform = (REPOSITORY / "examples/common/ProbePlatform.h").read_text(encoding="utf-8")
+        capacity = int(re.search(r"\bOUTPUT_CAPACITY = (\d+),", platform).group(1))
         regions = "".join(region.replace("%u", str(i), 1) for i in range(4))
         line = head + regions + tail.replace(r"\n", "")
         widest = re.sub(r"%0?2?l?[ux]", lambda m: "f" * 8 if "x" in m.group(0) else "9" * 10, line)
         self.assertNotIn("%", widest)
-        self.assertLess(len(widest) + 2, 320)  # Newline and vsnprintf's terminator.
+        self.assertLess(len(widest) + 2, capacity)  # Newline and vsnprintf's terminator.
         record = parse_line(1, widest.replace("reserved=ffffffff", "reserved=1f"))
         self.assertEqual((record.status, record.kind, record.extra), ("parsed", "HEAP", {}), record.reason)
         self.assertIn("M", pdo.SINGLE_BYTES)

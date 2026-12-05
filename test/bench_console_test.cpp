@@ -2093,10 +2093,64 @@ void testCommissioningAfterAxes() {
         CHECK(r->driver.requests.size() == sent); // Placement sends nothing.
     }
 }
+// 2026-12-05 (HM5): the limits snapshot's RouteWork goes back to the heap once its record is released, before the
+// armings, and the arming still hands the snapshot to the console axis: copyLimits reads BenchRoute's own copy.
+void testArmingAfterRouteWorkRelease() {
+    scenario = "arming after route work release";
+    RecordingHeap heap;
+    const E::BenchAllocator allocator = heap.allocator();
+    std::unique_ptr<Rig> r(new Rig);
+    CHECK(r->route.detachWork() == &r->work && !r->route.workAttached()); // main.cpp places none at boot.
+    uint32_t trial = 0;
+    velocityRig(*r, trial);
+    const uint16_t configured[] = {0, 0, 1, 2, 3, 0, 0, 0, 0}; // The bench route suite's limits snapshot drive.
+    std::memcpy(r->driver.drives[0].io, configured, sizeof configured);
+    const auto plan = [](const std::string& text) {
+        E::RoutePlan value;
+        CHECK(E::parseRouteCommand(text.data(), text.size(), value));
+        return value;
+    };
+    // main.cpp's order: place the block, begin, and after each turn try to give it back.
+    const auto runRoute = [&r, &allocator](const E::RoutePlan& p) {
+        CHECK(!r->route.begin(p, r->uart.now)); // Directly: Rig::begin would prime an arming's limits itself.
+        for (unsigned i = 0; i < 80000 && r->route.active(); ++i) {
+            r->turn();
+            CHECK(!E::releaseRouteWork(r->route, allocator));
+        }
+        CHECK(!r->route.active() && r->route.record() && r->route.record()->failure == E::RouteFailure::NONE);
+    };
+    const E::RoutePlan snapshot = plan("i1," + id(trial));
+    CHECK(E::placeRouteWork(r->route, snapshot, allocator));
+    CHECK(heap.sizes.size() == 1 && heap.sizes[0] == sizeof(E::RouteWork));
+    runRoute(snapshot);
+    CHECK(r->route.record()->limitsChecked);
+    r->release();
+    CHECK(E::releaseRouteWork(r->route, allocator) && heap.releases == 1 && !r->route.workAttached());
+    L::StopInputAssignment held;
+    L::SoftLimitObservation soft;
+    CHECK(r->route.copyLimits(1, held, soft) && held.positiveLimits && held.negativeLimits);
+    // The arming needs no block and places none; it copies the snapshot into node 1's console axis.
+    const E::RoutePlan arming = plan(velocityArming(trial));
+    CHECK(!E::routeNeedsWork(arming) && E::placeRouteWork(r->route, arming, allocator) && heap.sizes.size() == 1);
+    const size_t first = r->driver.requests.size();
+    runRoute(arming);
+    CHECK(r->route.record()->checkPassed && r->downloadsFrom(first) == 0);
+    r->turns(2);
+    CHECK(has(r->notices, "route=arm-velocity"));
+    M::TimingPolicy timing;
+    CHECK(r->firmware.owner().timing(r->services.channel(0)->binding, timing));
+    L::StopInputAssignment axis;
+    CHECK(r->axis1.motion.inputAssignment(r->uart.now, timing.moveAgeUs, axis));
+    CHECK(axis.window.earliestUs == held.window.earliestUs && axis.window.latestUs == held.window.latestUs &&
+          axis.positiveLimits == held.positiveLimits && axis.negativeLimits == held.negativeLimits &&
+          axis.originInputs == held.originInputs && axis.target.nodeGeneration == held.target.nodeGeneration);
+    CHECK(heap.sizes.size() == 1 && heap.releases == 1 && !r->route.workAttached());
+}
 int main() {
     testTwoArmedAxes();
     testCommissioningAttachment();
     testCommissioningAfterAxes();
+    testArmingAfterRouteWorkRelease();
     testGate();
     testInputAndOutput();
     testInputLoss();

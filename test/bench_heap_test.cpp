@@ -191,6 +191,31 @@ void s2TwoAxisConsoleModel() {
     CHECK(Regions::allocate(&smallerConsole, 8, axis));
 }
 
+// 2026-12-05, HM5: two console velocity armings (TB1, TB2) after `o`, each placing ProbeMotion (7,448 bytes),
+// BenchAxis (3,104) and AxisRecords (1,408). HEAP lines on that image with no route run before `o`: 27,312 bytes
+// free with a largest block of 13,824 after `o`, 15,340 and 7,680 after TB1, 3,368 and 1,280 after TB2. These
+// are measurements; the checks below are arithmetic on them, not a model of TLSF placement.
+void s2RouteWorkArmingModel() {
+    enum : size_t { HEADER = 4, MOTION = 7448, AXIS = 3104, RECORDS = 1408, WORK = 9408, MOTION_CLASS = 7680 };
+    const size_t freeAfterOpen = 27312, freeAfterFirst = 15340, freeAfterSecond = 3368;
+    const size_t largestAfterOpen = 13824, largestAfterFirst = 7680, largestAfterSecond = 1280;
+    // Each measured step is exactly one arming: its three blocks, each with TLSF's 4-byte block header.
+    const size_t arming = MOTION + AXIS + RECORDS + 3 * HEADER;
+    CHECK(arming == 11972 && freeAfterOpen - freeAfterFirst == arming && freeAfterFirst - freeAfterSecond == arming);
+    // The motion object, an arming's largest block, needs a free block of TLSF class 7,680 or above (main.cpp's
+    // static_assert): there was one before each arming, and none is left after both.
+    CHECK(MOTION + 24 <= MOTION_CLASS && largestAfterOpen >= MOTION_CLASS && largestAfterFirst >= MOTION_CLASS &&
+          largestAfterSecond < MOTION_CLASS);
+    // RouteWork held from a limits snapshot before `o`, as until 2026-12-05: whatever the layout, at most this much
+    // is free after `o`, and after the first arming less is left in total than the second needs.
+    const size_t heldAfterOpen = freeAfterOpen - (WORK + HEADER);
+    CHECK(heldAfterOpen >= arming && heldAfterOpen - arming < arming);
+    // Given back once the snapshot's record is released (BenchRoute::detachWork), with nothing else allocated after
+    // it: the freed block merges with its free neighbours, as TLSF does on free, and `o` meets the heap a fresh boot
+    // gives it, so the measured sequence above applies. Only the HEAP lines after `o`, TB1 and TB2 confirm the merge.
+    CHECK(freeAfterOpen >= 2 * arming && heldAfterOpen < 2 * arming);
+}
+
 struct Counted {
     static unsigned built, destroyed;
     unsigned value;
@@ -269,6 +294,7 @@ int main() {
     s2RegionModel();
     s2ConsoleRegionModel();
     s2TwoAxisConsoleModel();
+    s2RouteWorkArmingModel();
     arenaOccupancy();
     arenaSpare();
     std::printf("bench heap: %u checks passed\n", checks);

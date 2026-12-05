@@ -644,7 +644,8 @@ inline bool isArming(RouteKind kind) noexcept {
  * SUBDIVISION, LOOP, INPUT_TRIAL), SAVE and RESTORE, the three velocity routes (VELOCITY, VELOCITY_CHANGE,
  * VELOCITY_NMT), HOME, LIMITS_SNAPSHOT, any travel case and a MOVE with an observer. BenchRoute::begin refuses
  * such a plan with "memory", before anything is sent, until attachWork has given it the block. The application
- * uses the same predicate to allocate the block on the first such route only; no arming needs it.
+ * uses the same predicate (placeRouteWork) to allocate the block for such a route only, and gives it back
+ * (releaseRouteWork) once no record holds it; no arming needs it.
  * @param plan A parsed or built plan. @return True when the route needs RouteWork. */
 bool routeNeedsWork(const RoutePlan& plan) noexcept;
 /** Parse the text after the `T` command byte: a route letter, then decimal fields separated by
@@ -814,10 +815,13 @@ enum {
 /** First grant identity; RawEvidence uses 1000..4029 and ProbeApp reads count from 1. */
 constexpr uint32_t ROUTE_GRANT_BASE = 100000;
 /** Work of the routes routeNeedsWork names (settings, persistence, velocity, HOME, the limits snapshot, a travel
- * case and a MOVE with an observer node), which the caller places once, beside BenchRoute's own block, as it
- * places a session: these contexts are too large to add to that block. Written only while such a route runs;
- * its contents are history afterwards. Once attached it stays attached: a route's contexts keep pointers into it
- * (a velocity's travel guard) and the route's end settles settings and persistence from it.
+ * case and a MOVE with an observer node), which the caller places beside BenchRoute's own block, as it places a
+ * session: these contexts are too large to add to that block. Written only while such a route runs; nothing in
+ * it outlives that route. A route's contexts keep pointers into it until the route ends (a travel case's axis
+ * and witness, which the session borrows until its move or velocity ends) and the route's end settles settings
+ * and persistence from it, so BenchRoute::detachWork gives it up only with no record held and every attached
+ * session idle. What later routes and the console use (the limits snapshot that copyLimits returns, the
+ * input-review node, the motion counts) stays in BenchRoute.
  */
 struct RouteWork {
     MotorControlCAN::AxisConfig travelAxis; ///< B4 axis and witness remain stationary until its terminal.
@@ -1272,18 +1276,25 @@ class BenchRoute {
     uint8_t pairNode(unsigned node) const noexcept;
     /** @param node Attached wire address. @return Its shared operator hold. */
     EnableFaultHold& enableFaultHold(unsigned node) noexcept { return holds_[slotFor(node)]; }
-    /** Attach the stationary RouteWork storage, before the first route that routeNeedsWork names. There is no
-     * detach: the block stays attached for this object's lifetime.
-     * @param work Outliving this object; written only while such a route runs.
+    /** Attach RouteWork storage before a route that routeNeedsWork names. It stays attached until detachWork.
+     * @param work Borrowed until detachWork returns it or this object ends; written only while such a route runs.
      * @return False when one is already attached or the block overlaps the bound record storage.
      */
     bool attachWork(RouteWork& work) noexcept;
+    /** Detach the RouteWork block so that the caller can free it, at a point where nothing can reference it: no
+     * record is held (none admitted yet, or the last one released) and no attached session is busy, since a
+     * session borrows a travel case's axis and witness in the block until its move or velocity ends. Call it on
+     * the task that services this object. Sends nothing; copyLimits and every other retained fact are unchanged.
+     * @return The detached block, no longer referenced here; null with nothing changed when none is attached,
+     * while a record is held or while an attached session is busy.
+     */
+    RouteWork* detachWork() noexcept;
     /** Attach SAVE's work block once; a SAVE route is refused as "memory" without it.
      * @param work Caller-owned storage that outlives this object. @return False when one is attached. */
     bool attachSaveWork(SaveWork& work) noexcept;
     /** @return True once attachSaveWork succeeded. */
     bool saveWorkAttached() const noexcept { return save_ != nullptr; }
-    /** @return Whether settings storage is attached. */
+    /** @return Whether RouteWork storage is attached. */
     bool workAttached() const noexcept { return work_ != nullptr; }
     /** @param node Node 1 or 2. @return Whether that node has a session attached. */
     bool attached(unsigned node) const noexcept {
@@ -1695,4 +1706,19 @@ class BenchRoute {
     unsigned summaryCount() const noexcept;
     bool formatSummary(unsigned index, char* output, size_t size) const noexcept;
 };
+/** Give the route a RouteWork block when this plan needs one (routeNeedsWork) and none is attached: one
+ * allocation of sizeof(RouteWork) bytes, constructed in place and attached. Sends nothing.
+ * @param route The route about to begin the plan. @param plan The plan.
+ * @param allocator Its allocate places the block; its release, when set, returns it after a refused attachment.
+ * @return True when the plan needs no block or one is attached. False when the allocation or the attachment is
+ * refused; then no block stays allocated and the caller refuses the route with "memory".
+ */
+bool placeRouteWork(BenchRoute& route, const RoutePlan& plan, const BenchAllocator& allocator) noexcept;
+/** Destroy the RouteWork block and give it back to the heap once nothing can reference it
+ * (BenchRoute::detachWork). Call it on the task that services the route, with the allocator that placed the
+ * block; the next route that needs one places a new block.
+ * @return True when a block was given back; false with nothing changed without allocator.release, when none is
+ * attached, while a record is held or while an attached session is busy.
+ */
+bool releaseRouteWork(BenchRoute& route, const BenchAllocator& allocator) noexcept;
 } // namespace MotorControlCANExample

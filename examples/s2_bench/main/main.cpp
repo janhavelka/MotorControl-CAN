@@ -700,7 +700,9 @@ bool admitNmt(E::FirmwareProbe& firmware, C::SdoClient& services, unsigned slot,
 // The soak, watch, capture and RouteWork stay lazy. RouteWork (9,408 bytes at fbb506ac) was the fifth
 // reservation until 2026-12-05: no arming needs it, and two console armings after `o` need 23,944 bytes in
 // blocks of 7,448, 3,104 and 1,408 per axis, which the boot block left too little of (TRIAL_REFUSED
-// reason=memory on the second arming, `.build/c1205`). It is now allocated on the first route that needs it.
+// reason=memory on the second arming, `.build/c1205`). It is now allocated for each route that needs it and
+// given back once that route's record is released (workStorage and releaseWork, below), so a limits snapshot
+// taken and released before `o` holds nothing through the armings.
 enum ArenaKind : unsigned {
     ARENA_RAW = 1, ARENA_PDO, ARENA_DISCOVERY, ARENA_COMM, ARENA_HEARTBEAT, ARENA_ACQUISITION, ARENA_ROUTE
 };
@@ -757,9 +759,10 @@ void* benchBlock(unsigned which, size_t alignment, size_t size) {
     return memory ? memory : internalAllocate(nullptr, alignment, size);
 }
 // One HEAP line: totals, then each internal region in SDK heap-walk order as
-// start:size:free:largest-free-block, the reservation mask and the arena's occupant.
+// start:size:free:largest-free-block, the reservation mask, the arena's occupant and the RouteWork bytes
+// held now (0 when none is placed).
 struct HeapRegions {
-    enum { CAPACITY = 4 }; // Four regions at their widest still fit the 320-byte line.
+    enum { CAPACITY = 4 }; // Four regions at their widest still fit the command's response buffer.
     unsigned count = 0;
     intptr_t start[CAPACITY] = {}, end[CAPACITY] = {};
     size_t free[CAPACITY] = {}, largest[CAPACITY] = {};
@@ -786,7 +789,7 @@ bool walkHeap(walker_heap_into_t heap, walker_block_info_t block, void* context)
     }
     return true;
 }
-void heapLine(char* out, size_t size, const E::BenchArena& arena) {
+void heapLine(char* out, size_t size, const E::BenchArena& arena, const E::BenchRoute* route) {
     static HeapRegions regions;
     regions = HeapRegions();
     heap_caps_walk(MALLOC_CAP_INTERNAL, walkHeap, &regions);
@@ -804,9 +807,10 @@ void heapLine(char* out, size_t size, const E::BenchArena& arena) {
                    static_cast<unsigned long>(regions.largest[i]));
     }
     const size_t used = std::strlen(out);
-    formatLine(out + used, size - used, " reserved=%02lx arena=%u arenaBytes=%lu\n",
+    formatLine(out + used, size - used, " reserved=%02lx arena=%u arenaBytes=%lu work=%lu\n",
                static_cast<unsigned long>(benchMemory.granted), arena.kind(),
-               static_cast<unsigned long>(arena.capacity()));
+               static_cast<unsigned long>(arena.capacity()),
+               static_cast<unsigned long>(route && route->workAttached() ? sizeof(E::RouteWork) : 0));
 }
 // Route resources, sampled at admission and at the terminal: the high-water mark is the least
 // stack ever free, so a lower value at the terminal was reached during that route.
@@ -862,7 +866,9 @@ bool sessionStorage(E::FirmwareProbe& firmware, E::BenchRoute& route, unsigned n
 static_assert(sizeof(E::ProbeMotion) + 24 <= 7680 && sizeof(E::BenchAxis) + 24 <= 4352 &&
                   sizeof(E::AxisRecords) + 24 <= 2432,
               "The second S2 console axis must fit its measured fragmented heap");
-E::BenchAllocator consoleAllocator() {
+// The ordinary internal heap for blocks placed and given back at run time: console axes, the commissioning
+// helper and RouteWork.
+E::BenchAllocator heapAllocator() {
     E::BenchAllocator allocator;
     allocator.allocate = internalAllocate;
     allocator.release = [](void*, void* memory) { heap_caps_free(memory); };
@@ -872,25 +878,20 @@ bool axisStorage(E::FirmwareProbe& firmware, E::BenchConsole& console, E::BenchR
     if (console.hasAxis(node))
         return true;
     E::AxisSession* session = placedSessions[firmware.nodes().slotFor(node)];
-    return session && console.placeAxis(node, *session, route.enableFaultHold(node), consoleAllocator());
+    return session && console.placeAxis(node, *session, route.enableFaultHold(node), heapAllocator());
 }
-// RouteWork: from the ordinary heap on the first route that needs it (E::routeNeedsWork, the predicate
-// BenchRoute::begin refuses by), then kept: the route's contexts keep pointers into it, a velocity's travel
-// guard among them, and the route's end settles settings and persistence from it, so it is never freed. It is
-// kept even when begin then refuses that route for another reason. A failed allocation refuses the route with
-// reason=memory before anything is sent; after both console armings the heap may no longer hold it.
+// RouteWork: from the ordinary heap for a route that needs it (E::routeNeedsWork, the predicate
+// BenchRoute::begin refuses by). A failed allocation refuses the route with reason=memory before anything is
+// sent; after both console armings the heap may no longer hold the block.
 bool workStorage(E::BenchRoute& route, const E::RoutePlan& plan) {
-    if (route.workAttached() || !E::routeNeedsWork(plan))
-        return true;
-    void* memory = internalAllocate(nullptr, alignof(E::RouteWork), sizeof(E::RouteWork));
-    if (!memory)
-        return false;
-    E::RouteWork* work = new (memory) E::RouteWork();
-    if (route.attachWork(*work))
-        return true;
-    work->~RouteWork();
-    heap_caps_free(memory);
-    return false;
+    return E::placeRouteWork(route, plan, heapAllocator());
+}
+// RouteWork back to the heap once nothing can reference it: no record held and no route session busy
+// (BenchRoute::detachWork); otherwise nothing changes. Only this owner task calls it: after each route service
+// and before a route that does not need the block places anything, so a released limits snapshot does not
+// leave its block between the console armings after it. The next route that needs one allocates it again.
+void releaseWork(E::BenchRoute& route) {
+    E::releaseRouteWork(route, heapAllocator());
 }
 // SAVE's own block (prompt 57), from the ordinary heap on the first save, restore or backup compare route
 // only: no reservation grows for a route nobody runs while the owner is away.
@@ -920,6 +921,10 @@ const char* startRoute(E::FirmwareProbe& firmware, C::SdoClient& services, E::Id
     if (observer && !ensure(observer)) return "observer";
     if (console && (console->axisHeld(plan.node) || (partner && console->axisHeld(partner)) ||
                     (observer && console->axisHeld(observer)))) return "console";
+    // A record released or archived in this same pass has left its RouteWork placed: give it back before
+    // this route, which does not need it, places an arming's blocks.
+    if (!E::routeNeedsWork(plan))
+        releaseWork(*route);
     if (!route || !route->bindRecordStorage(recordStorage) || !recordStorage ||
         !sessionStorage(firmware, *route, plan.node) ||
         (observer && !sessionStorage(firmware, *route, observer)) ||
@@ -941,7 +946,7 @@ const char* startRoute(E::FirmwareProbe& firmware, C::SdoClient& services, E::Id
     // controlled node has its axis, so that it never takes the memory a pair's second axis or a later node's
     // arming needs. Only console arming reaches here, so T-line campaigns never place it. Without the block
     // persistence stays refused; arming goes on.
-    if (arming && commissioningSlot < 0 && console->placeCommissioning(consoleAllocator()))
+    if (arming && commissioningSlot < 0 && console->placeCommissioning(heapAllocator()))
         commissioningSlot = firmware.nodes().slotFor(console->commissioningNode());
     return route->begin(plan, now);
 }
@@ -1441,8 +1446,10 @@ void ownerTask(void*) {
                 clock = sample;
             soak->service(clock, retainedSize != 0);
         }
-        if (route)
+        if (route) {
             route->service(firmware.owner().lastTimeUs());
+            releaseWork(*route); // Once its record is released and the sessions are idle; else nothing.
+        }
         // Tf (fix round f2, F-M6): the backup's typed values, one line per turn, before the route may request
         // 2300=1; it holds, bounded, until the last line has left the output queue.
         if (route && route->backupPrintPending()) {
@@ -2596,7 +2603,7 @@ void ownerTask(void*) {
                 line(firmware, listed ? output : "PONG_REFUSED reason=capacity; use nodes slot for inventory\n");
             } else if (command == 'M') {
                 // Heap only: no CAN traffic, no allocation, no record.
-                heapLine(output, sizeof output, arena);
+                heapLine(output, sizeof output, arena, route);
                 line(firmware, output);
             } else if (command == 'c') {
                 bool ready = false;

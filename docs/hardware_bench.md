@@ -746,9 +746,14 @@ route of the node in the same MCU boot, release its record and send `x` first.
 `RouteWork` are reserved once at boot, largest first. This answers the 2026-11-09 node-2 `TRIAL_REFUSED reason=memory`
 at `8293b3e`, where the region after `.bss` (123872 bytes) could no longer hold the route and two 35592-byte sessions.
 `M` prints `HEAP free=… largest=… minimum=… regions=… r0=start:size:free:largest … reserved=1f arena=… arenaBytes=23688`;
-`reserved=1f` means all five reservations were granted. Since 2026-12-05 `RouteWork` is allocated on the first route
-that needs it instead (two console armings after `o` need the 9,408 bytes it held), so the mask has four bits and reads
-`reserved=0f` when all are granted. A reading is a measurement of that boot, not a budget for others.
+`reserved=1f` means all five reservations were granted. Since 2026-12-05 `RouteWork` is not reserved at boot (two
+console armings after `o` need the 9,408 bytes it held), so the mask has four bits and reads `reserved=0f` when all are
+granted. It is allocated for each route that needs it and, since a later change the same day, given back to the heap
+once that route's record is released and no route session is busy. The line's last field, `work=`, gives the bytes
+`RouteWork` holds at that moment, 0 when none is placed; earlier images print no `work=`. For two console armings in one
+boot (prompt 73's HM5), take each node's limits snapshot first and release its record (`r`), then send `o` and arm. A
+route that needs `RouteWork` after both armings may be refused `reason=memory`. A reading is a measurement of that boot,
+not a budget for others.
 
 ## Communication soak
 
@@ -1401,8 +1406,9 @@ The settings routes, the observed move, the two clears and the hold-back add no 
 (2264 bytes left, no `BenchRoute` `.data` or `.bss`). `BenchRoute` is then 42616 bytes, and the
 settings contexts and the observer's read context take a block of their own, `RouteWork`, 7712 bytes,
 allocated once on the first settings route or observed move and never freed (`reason=memory` if it
-cannot be). The deepest stack chain measured on that tree is 5072 bytes as a lower bound, again a move
-request from `BenchRoute::service`.
+cannot be). Since 2026-12-05 it is given back once no record holds it and no route session is busy
+(heap plan and `M`, above). The deepest stack chain measured on that tree is 5072 bytes as a lower bound,
+again a move request from `BenchRoute::service`.
 
 Protocol 6 (`mode3`, `velocity`, `home`) adds no heap block. It adds 64 bytes to `BenchRoute` (42624
 bytes on the S2 at `8293b3e`, 42688 with it: the plan's and record's new fields) and 528 to `RouteWork`

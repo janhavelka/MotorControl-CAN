@@ -7,6 +7,7 @@
 #include "BenchHeap.h"
 #include <MotorControlCAN/profiles/lichuan_c/State.h>
 #include <algorithm>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -66,7 +67,7 @@ struct Rig {
         value.sample = sample;
         return value;
     }
-    // work: attach RouteWork, as the firmware does on the first route that needs it.
+    // work: attach RouteWork, as the firmware does for a route that needs it.
     explicit Rig(bool work = true)
         : firmware(services, driver.callbacks(), console.callbacks(), &acquisitionStorage), one(firmware.owner()),
           two(firmware.owner()), route(firmware, services, hooks(this), &routeStorage), comm(firmware.owner(), services),
@@ -8940,9 +8941,9 @@ void testNmtAndArmingGrammar() {
         CHECK(!E::parseRouteCommand(line.data(), line.size(), p));
     }
 }
-// The firmware allocates RouteWork on the first route routeNeedsWork names, not at boot (2026-12-05), so two
-// armings find the memory. Without the block each such route is refused "memory" before any frame, the
-// application's allocation failure included; no arming, plain move or read needs it.
+// The firmware allocates RouteWork for a route routeNeedsWork names, not at boot (2026-12-05), so two armings
+// find the memory. Without the block each such route is refused "memory" before any frame, the application's
+// allocation failure included; no arming, plain move or read needs it.
 void testRouteWorkPredicate() {
     scenario = "route work predicate";
     uint32_t trial = 0;
@@ -8983,11 +8984,180 @@ void testRouteWorkPredicate() {
     CHECK(bare->run("A1," + id(bareTrial)).failure == E::RouteFailure::NONE);
     bare->release();
     CHECK(bare->route.attachWork(bare->routeWork) && bare->route.workAttached());
-    CHECK(!bare->route.attachWork(bare->routeWork)); // Attached once; there is no detach.
+    CHECK(!bare->route.attachWork(bare->routeWork)); // One block at a time, until detachWork.
     const uint16_t configured[] = {0, 0, 1, 2, 3, 0, 0, 0, 0}; // As testLimitsSnapshot's drives.
     std::memcpy(bare->driver.drives[0].io, configured, sizeof configured);
     const E::RouteRecord& snapshot = bare->run("i1," + id(bareTrial));
     CHECK(snapshot.failure == E::RouteFailure::NONE && snapshot.limitsChecked);
+}
+// A heap for RouteWork alone, as main.cpp's heapAllocator. It counts what placeRouteWork and releaseRouteWork
+// ask of it, fills each new block with a pattern (a reused heap block, which placement must construct), and
+// poisons each returned block and keeps it until the end, so that the next block has another address and a
+// route that still read a returned block would read the poison.
+struct WorkHeap {
+    unsigned allocations = 0, releases = 0;
+    bool refuse = false;
+    void* live = nullptr;
+    std::vector<void*> returned;
+    WorkHeap() = default;
+    WorkHeap(const WorkHeap&) = delete;
+    WorkHeap& operator=(const WorkHeap&) = delete;
+    ~WorkHeap() {
+        for (void* block : returned)
+            ::operator delete(block);
+        ::operator delete(live);
+    }
+    E::BenchAllocator allocator() {
+        E::BenchAllocator value;
+        value.context = this;
+        value.allocate = [](void* context, size_t alignment, size_t size) -> void* {
+            WorkHeap& h = *static_cast<WorkHeap*>(context);
+            CHECK(size == sizeof(E::RouteWork) && alignment == alignof(E::RouteWork) && !h.live);
+            if (h.refuse)
+                return nullptr;
+            ++h.allocations;
+            h.live = ::operator new(size);
+            std::memset(h.live, 0xa5, size);
+            return h.live;
+        };
+        value.release = [](void* context, void* memory) {
+            WorkHeap& h = *static_cast<WorkHeap*>(context);
+            CHECK(memory && memory == h.live);
+            ++h.releases;
+            std::memset(memory, 0x5a, sizeof(E::RouteWork));
+            h.returned.push_back(memory);
+            h.live = nullptr;
+        };
+        return value;
+    }
+};
+bool sameWindow(const L::ReadWindow& a, const L::ReadWindow& b) {
+    return a.earliestUs == b.earliestUs && a.latestUs == b.latestUs && a.skewUs == b.skewUs;
+}
+bool sameTarget(const L::ReadTarget& a, const L::ReadTarget& b) {
+    return M::sameBinding(a.channel.binding, b.channel.binding) && a.nodeGeneration == b.nodeGeneration;
+}
+bool sameLimits(const L::StopInputAssignment& a, const L::SoftLimitObservation& s, const L::StopInputAssignment& b,
+                const L::SoftLimitObservation& t) {
+    return sameTarget(a.target, b.target) && sameWindow(a.window, b.window) && a.stopInputs == b.stopInputs &&
+           a.emergencyInputs == b.emergencyInputs && a.invertedInputs == b.invertedInputs &&
+           a.unknownInputs == b.unknownInputs && a.originInputs == b.originInputs &&
+           a.positiveLimits == b.positiveLimits && a.negativeLimits == b.negativeLimits &&
+           !std::memcmp(a.rawFunctions, b.rawFunctions, sizeof a.rawFunctions) && sameTarget(s.target, t.target) &&
+           sameWindow(s.window, t.window) && s.selector == t.selector && s.minimum == t.minimum &&
+           s.maximum == t.maximum;
+}
+// 2026-12-05 (HM5): RouteWork goes back to the heap once no record holds it and the route sessions are idle, so
+// limits snapshots before `o` no longer keep 9,408 bytes from the two console armings after them. The next route
+// that needs the block places a new one. Each snapshot stays in BenchRoute for the arming's copyLimits.
+void testRouteWorkRelease() {
+    scenario = "route work release";
+    CHECK(alignof(E::RouteWork) <= alignof(std::max_align_t)); // WorkHeap's operator new suffices.
+    WorkHeap heap;
+    const E::BenchAllocator allocator = heap.allocator();
+    E::BenchAllocator noRelease = allocator;
+    noRelease.release = nullptr;
+    std::unique_ptr<Rig> r(new Rig(false));
+    const uint16_t configured[] = {0, 0, 1, 2, 3, 0, 0, 0, 0}; // As testLimitsSnapshot's drives.
+    for (unsigned node = 1; node <= 2; ++node)
+        std::memcpy(r->driver.drives[node - 1].io, configured, sizeof configured);
+    // main.cpp's pass: the route's turn, then its attempt to give the block back.
+    const auto pass = [&r, &allocator]() {
+        r->turn();
+        return E::releaseRouteWork(r->route, allocator);
+    };
+    const auto plan = [](const std::string& text) {
+        E::RoutePlan value;
+        CHECK(E::parseRouteCommand(text.data(), text.size(), value));
+        return value;
+    };
+    CHECK(!E::releaseRouteWork(r->route, allocator) && !heap.releases); // Nothing placed yet.
+    uint32_t trial = 0;
+    L::StopInputAssignment kept[2];
+    L::SoftLimitObservation keptSoft[2];
+    for (unsigned node = 1; node <= 2; ++node) {
+        const E::RoutePlan snapshot = plan("i" + std::to_string(node) + "," + id(trial));
+        CHECK(E::placeRouteWork(r->route, snapshot, allocator) && heap.allocations == node);
+        CHECK(r->route.workAttached() && (node == 1 || heap.live != heap.returned.back()));
+        CHECK(E::placeRouteWork(r->route, snapshot, allocator) && heap.allocations == node); // Attached: no second.
+        CHECK(!r->begin(snapshot));
+        while (r->route.active())
+            CHECK(!pass()); // Admitted: never given back.
+        const E::RouteRecord& record = *r->route.record();
+        CHECK(record.failure == E::RouteFailure::NONE && record.limitsChecked && record.terminalCount == 38);
+        for (unsigned i = 0; i < 5; ++i)
+            CHECK(!pass()); // Terminal, but its record is held.
+        CHECK(r->route.workAttached() && heap.releases == node - 1);
+        CHECK(r->route.copyLimits(node, kept[node - 1], keptSoft[node - 1]));
+        CHECK(r->route.release());
+        CHECK(!E::releaseRouteWork(r->route, noRelease) && r->route.workAttached()); // No way back: kept.
+        const size_t sent = r->driver.requests.size();
+        CHECK(pass() && heap.releases == node && !r->route.workAttached() && !heap.live);
+        CHECK(!pass() && heap.releases == node); // Once.
+        CHECK(r->driver.requests.size() == sent && r->downloadsFrom(0) == 0); // Giving it back sends nothing.
+    }
+    // Both snapshots outlive both blocks, unchanged: they are BenchRoute's, not RouteWork's.
+    for (unsigned node = 1; node <= 2; ++node) {
+        L::StopInputAssignment assignment;
+        L::SoftLimitObservation soft;
+        CHECK(kept[node - 1].target.nodeGeneration && kept[node - 1].positiveLimits && kept[node - 1].negativeLimits);
+        CHECK(r->route.copyLimits(node, assignment, soft) &&
+              sameLimits(assignment, soft, kept[node - 1], keptSoft[node - 1]));
+    }
+    // A route that needs no block places none.
+    const E::RoutePlan read = plan("A1," + id(trial));
+    CHECK(E::placeRouteWork(r->route, read, allocator) && heap.allocations == 2 && !r->route.workAttached());
+    CHECK(!r->begin(read));
+    while (r->route.active())
+        CHECK(!pass());
+    r->release();
+    // A begin refused after placement (a used trial number) holds no record: the next pass gives the block back,
+    // where before 2026-12-05 it stayed until the next boot.
+    const E::RoutePlan used = plan("i1,1");
+    CHECK(E::placeRouteWork(r->route, used, allocator) && heap.allocations == 3);
+    CHECK(refusedAs(r->begin(used), "trial") && !r->route.record());
+    CHECK(pass() && heap.releases == 3 && !r->route.workAttached());
+    // A refused allocation leaves nothing placed, and the route is refused "memory" before any frame.
+    heap.refuse = true;
+    const E::RoutePlan later = plan("i1," + id(trial));
+    size_t sent = r->driver.requests.size();
+    CHECK(!E::placeRouteWork(r->route, later, allocator) && !r->route.workAttached() && !heap.live);
+    CHECK(refusedAs(r->begin(later), "memory"));
+    r->turns(2);
+    CHECK(r->driver.requests.size() == sent && heap.allocations == 3);
+    heap.refuse = false;
+    // A busy route session keeps the block although no record is held: a session borrows a travel case's axis and
+    // witness in it until its move or velocity ends. Here node 1's session carries an upload admitted directly,
+    // as the console's own work would be, and its result is still unread.
+    const uint32_t operation = r->one.beginOperation(r->console.now + 1000000, r->console.now);
+    CHECK(operation);
+    C::SdoTransfer t;
+    t.channel = *r->services.channel(0);
+    t.operation = operation;
+    t.request = t.step = 1;
+    t.index = 0x1000;
+    t.size = 4;
+    t.readEffect = C::SdoReadEffect::ACCEPTED_UNQUALIFIED;
+    t.deadlineUs = r->console.now + 1000000;
+    t.responseTimeoutUs = 250000;
+    CHECK(r->one.admitPrepared(t, r->console.now) == O::BusAdmission::ACCEPTED);
+    CHECK(E::placeRouteWork(r->route, later, allocator) && heap.allocations == 4);
+    for (unsigned i = 0; i < 10; ++i)
+        CHECK(!pass());
+    CHECK(r->one.busy() && r->route.workAttached() && heap.releases == 3);
+    C::SdoCompletion done;
+    CHECK(r->one.settle(done) && done.outcome == C::SdoOutcome::SUCCESS && !r->one.busy());
+    CHECK(pass() && heap.releases == 4 && !r->route.workAttached());
+    // The next route that needs the block places a new one and runs on it.
+    sent = r->driver.requests.size();
+    CHECK(E::placeRouteWork(r->route, later, allocator) && heap.allocations == 5);
+    CHECK(!r->begin(later));
+    while (r->route.active())
+        CHECK(!pass());
+    CHECK(r->route.record()->failure == E::RouteFailure::NONE && r->route.record()->limitsChecked);
+    CHECK(r->driver.requests.size() - sent == 38 && r->downloadsFrom(0) == 0);
+    r->release();
+    CHECK(pass() && heap.releases == 5 && !heap.live);
 }
 
 // A retained terminal and all its raw rows remain independently printable while a newly bound
@@ -9068,6 +9238,7 @@ int main(int argc, char** argv) {
     testNmtFixedCutoffs();
     testNmtAndArmingGrammar();
     testRouteWorkPredicate();
+    testRouteWorkRelease();
     testVelocityNmt();
     testParse();
     testPassiveAndRefusals();

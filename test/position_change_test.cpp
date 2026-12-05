@@ -60,7 +60,7 @@ struct Rig {
         value.sample = sample;
         return value;
     }
-    // work: attach RouteWork, as the firmware does on the first route that needs it.
+    // work: attach RouteWork, as the firmware does for a route that needs it.
     explicit Rig(bool work = true)
         : firmware(services, driver.callbacks(), console.callbacks(), &acquisitionStorage), one(firmware.owner()),
           two(firmware.owner()), route(firmware, services, hooks(this), &routeStorage) {

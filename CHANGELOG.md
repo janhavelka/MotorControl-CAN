@@ -57,6 +57,22 @@
   tail, the owner task's line buffers share one buffer and `FirmwareProbe` is
   built in place without atexit tables: 2,160 bytes less static DRAM. Whether
   both armings fit is still to be measured on the bench.
+- The S2 bench image now gives `RouteWork` back to the heap once its route's
+  record is released and no route session is busy. Prompt 73's HM5 needs a
+  limits snapshot of each node, then `o` and two console armings in one boot.
+  Each arming takes 11,972 bytes: the 2026-12-05 `HEAP` lines read 27,312 bytes
+  free after `o` with no block held, then 15,340 after `TB1` and 3,368 after
+  `TB2`. A block kept from the snapshots would leave less than one arming after
+  `TB1`. `BenchRoute::detachWork` hands the block back only with no record held
+  and every attached session idle; `placeRouteWork` and `releaseRouteWork` place
+  and free it through the image's heap allocator. The owner task frees it after
+  each route service and before a route that does not need it places anything,
+  so a later route allocates it again. The limits snapshot an arming copies
+  stays in `BenchRoute`. The `HEAP` line ends with `work=`, the `RouteWork`
+  bytes held (0 none); the evidence grammar accepts lines without it from
+  earlier images. For HM5, take and release each node's limits snapshot before
+  `o`, then arm. The `HEAP` width test now checks the owner's 512-byte response
+  buffer instead of the 320 bytes it had before 2026-12-02. Host-tested only.
 - The S2 bench's `x` (`close-sessions`) is refused `reason=stop`, closing
   nothing, while a session's latest acknowledged controlword is one a regular
   stop can follow (`000F`, `001F`, `003F`, `005F`, `007F`, or `010F` for a

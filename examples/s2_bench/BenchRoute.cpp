@@ -1412,6 +1412,44 @@ bool BenchRoute::attachWork(RouteWork& work) noexcept {
     work_ = &work;
     return true;
 }
+// Every use of work_ here runs while a record is held: release() clears occupied_ only after the terminal,
+// with no request or observer read on its way. A session borrows a travel case's axis and witness until its
+// move or velocity ends, which busy() covers. So once both are idle nothing points into the block.
+RouteWork* BenchRoute::detachWork() noexcept {
+    if (!work_ || occupied_)
+        return nullptr;
+    for (unsigned i = 0; i < BENCH_ROUTE_SLOTS; ++i)
+        if (sessions_[i] && sessions_[i]->busy())
+            return nullptr;
+    RouteWork* const work = work_;
+    work_ = nullptr;
+    return work;
+}
+bool placeRouteWork(BenchRoute& route, const RoutePlan& plan, const BenchAllocator& allocator) noexcept {
+    if (route.workAttached() || !routeNeedsWork(plan))
+        return true;
+    void* const memory =
+        allocator.allocate ? allocator.allocate(allocator.context, alignof(RouteWork), sizeof(RouteWork)) : nullptr;
+    if (!memory)
+        return false;
+    RouteWork* const work = new (memory) RouteWork();
+    if (route.attachWork(*work))
+        return true;
+    work->~RouteWork();
+    if (allocator.release)
+        allocator.release(allocator.context, memory);
+    return false;
+}
+bool releaseRouteWork(BenchRoute& route, const BenchAllocator& allocator) noexcept {
+    if (!allocator.release)
+        return false;
+    RouteWork* const work = route.detachWork();
+    if (!work)
+        return false;
+    work->~RouteWork();
+    allocator.release(allocator.context, work);
+    return true;
+}
 bool BenchRoute::currentTarget(L::ReadTarget& output) const noexcept {
     const C::SdoChannel* channel = services_.channel(slot());
     const C::NodeSnapshot* node = services_.node(slot());
