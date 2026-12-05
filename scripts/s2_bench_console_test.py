@@ -148,6 +148,30 @@ class Tests(unittest.TestCase):
             with self.assertRaises(tool.Failure):
                 tool.frame(bad)
 
+    def test_record_length_console_lines_are_paced_under_the_uart_ring(self):
+        # A record line is longer than the S2 UART driver's 256-byte receive ring: paced pieces.
+        text = "@3 record load " + "x" * (tool.CONSOLE_LINE_BYTES - 15)
+        self.assertEqual(len(text), tool.CONSOLE_LINE_BYTES)
+        data, answer = tool.frame(text)
+        self.assertEqual((data, answer), ((text + "\n").encode("ascii"), ("console", 3)))
+        with self.assertRaises(tool.Failure):
+            tool.frame(text + "x")
+        port, pauses = Port({data: record("reply", 3, "record", ',"ok":true,"status":"OK"')}), []
+        session = tool.Session(port, Clock(), io.BytesIO(), [].append, sleep=pauses.append)
+
+        class Args:
+            timeout, terminal_timeout, no_terminal = 2.0, 3.0, False
+        tool.run_step(session, text, Args)
+        self.assertEqual(b"".join(port.sent), data)
+        self.assertTrue(all(len(piece) <= tool.PACE_BYTES for piece in port.sent))
+        self.assertEqual(pauses, [tool.PACE_GAP_S] * (len(port.sent) - 1))
+        # A line that fits the ring still goes out as one write, without a pause.
+        short = "@4 " + "y" * 252
+        port.sent, pauses[:] = [], []
+        port.answers[(short + "\n").encode("ascii")] = record("reply", 4, "y", ',"ok":true,"status":"OK"')
+        tool.run_step(session, short, Args)
+        self.assertEqual((port.sent, pauses), ([(short + "\n").encode("ascii")], []))
+
     def test_change_opt_in_is_explicit_signed_and_never_overwrites_a_flag(self):
         self.assertEqual(tool.change_arming(ARM, False), ARM)
         self.assertEqual(tool.change_arming(ARM, True), ARM + ",1")

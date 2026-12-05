@@ -9,6 +9,10 @@
   the owner's completed-turn time. `startup start` stayed busy and `config save`
   and `log reset-test` stayed refused. The prompt 70 console test now also runs
   with the owner serviced one microsecond before the console.
+- `s2_bench_console.py` now sends console lines up to the firmware's 831 bytes,
+  so record lines can be loaded from the bench console. Lines longer than the S2
+  UART's 256-byte receive ring go out in 32-byte pieces 30 ms apart. The runner
+  used to refuse any console line over 255 bytes.
 
 ### Application CAN protocol domains (prompt 63)
 

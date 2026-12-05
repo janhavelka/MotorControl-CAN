@@ -71,6 +71,12 @@ BYTE_REPLIES = {
 }
 CONSOLE_ID = re.compile(r"@([1-9][0-9]{0,9})(?:[ \t]|$)")
 LOCAL_STEP = re.compile(r"(wait|pause) ([1-9][0-9]{0,6})$")
+# The console takes at most 831 text bytes per line (ProbeConsole.h CONSOLE_LINE_CAPACITY, sized for a
+# record line). The S2 UART driver's receive ring holds 256 bytes (EspProbePlatform.cpp) and the
+# firmware moves at most 8 bytes per pass out of it (ProbePlatform.h INPUT_BUDGET), so a longer line is
+# written in 32-byte pieces 30 ms apart: about 1 byte/ms, under the ~2 bytes/ms a 3.5 ms pass drains.
+CONSOLE_LINE_BYTES = 831
+PACED_ABOVE, PACE_BYTES, PACE_GAP_S = 256, 32, 0.03
 
 
 class Failure(RuntimeError):
@@ -111,8 +117,9 @@ def frame(step):
         raise Failure("step %r: printable ASCII only" % step, 1)
     if step.startswith("@"):
         match = CONSOLE_ID.match(step)
-        if not match or int(match.group(1)) > 0xFFFFFFFF or len(step) > 255:
-            raise Failure("step %r: a console line is @ID with ID 1..4294967295, at most 255 bytes" % step, 1)
+        if not match or int(match.group(1)) > 0xFFFFFFFF or len(step) > CONSOLE_LINE_BYTES:
+            raise Failure("step %r: a console line is @ID with ID 1..4294967295, at most %d bytes"
+                          % (step, CONSOLE_LINE_BYTES), 1)
         return (step + "\n").encode("ascii"), ("console", int(match.group(1)))
     if step.startswith("T"):
         if len(step) < 3 or ",K" in step:
@@ -154,8 +161,9 @@ def console_record(line):
 class Session:
     """Lines from one port; every byte is copied to the transcript as received."""
 
-    def __init__(self, port, clock, transcript, echo):
+    def __init__(self, port, clock, transcript, echo, sleep=time.sleep):
         self.port, self.clock, self.transcript, self.echo = port, clock, transcript, echo
+        self.sleep = sleep
         self.pending = b""
         self.record_open = set()  # (node, trial) admissions still awaiting END on this wire.
         self.pair_undumped = False  # A paired arming's TRIAL_PAIR line came, and no dump has started.
@@ -165,8 +173,13 @@ class Session:
         self.highest = 0  # The highest console request ID sent.
 
     def send(self, data):
-        if self.port.write(data) != len(data):
-            raise Failure("short write", 1)
+        pieces = [data] if len(data) <= PACED_ABOVE else \
+            [data[i:i + PACE_BYTES] for i in range(0, len(data), PACE_BYTES)]
+        for index, piece in enumerate(pieces):
+            if index:
+                self.sleep(PACE_GAP_S)
+            if self.port.write(piece) != len(piece):
+                raise Failure("short write", 1)
 
     def until(self, predicate, timeout):
         """The first line for which predicate returns a value other than None, within timeout seconds."""
