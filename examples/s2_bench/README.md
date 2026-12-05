@@ -808,7 +808,9 @@ previous `s`; the window then restarts. They are diagnostics only and change no 
   dispatch-only owner turn at the owner's own last time that hands over what the records, soak,
   console and runtime admitted during the pass. It receives nothing and reads no TWAI events. The
   owner's queue cutoff runs from admission, so that work no longer waits a pass for the next
-  `firmware.service()`; a cutoff shorter than one pass then no longer ends it unsent.
+  `firmware.service()`; a cutoff shorter than one pass then no longer ends it unsent. The turn
+  runs only when the owner's resource counts show new SDO, NMT or SYNC work since the pass's
+  owner turn, so `dispatches` counts those passes and an idle pass adds nothing to these fields.
 - `TIMING twai`: from the driver callbacks' ESP timer, in us. `submit*` runs from the SDK submission
   to the TX-done callback; `reply*` from a successful TX done to the next reception's callback, which
   is the SDO reply only when no other frame arrives in between (no PDO, heartbeat or other node).

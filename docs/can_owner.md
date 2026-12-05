@@ -319,11 +319,12 @@ ends the work `QUEUE_EXPIRED` unsent. The examples run a dispatch-only turn for 
 is valid because time is only nondecreasing. It moves no cutoff, and work admitted at that
 time cannot expire in it. `ProbeApp::service` does this itself when its sessions or read
 admitted work, and `FirmwareProbe::dispatchAdmitted` ends each firmware pass with it and the
-adapter's promote. A dispatch turn receives nothing. A boot-up or EMCY frame that reaches the
-receive queue after the pass's receive step is processed by the next full turn, as if it had
-arrived just after that transmission. A route's EMCY fence before a trigger therefore covers
-frames received up to the pass's owner turn. Work already handed off follows the usual
-uncertainty rules.
+adapter's promote when the owner's resource counts show SDO, NMT or SYNC work admitted since
+the pass's owner turn; an idle pass runs no extra turn. A dispatch turn receives nothing. A
+boot-up or EMCY frame that reaches the receive queue after the pass's receive step is
+processed by the next full turn, as if it had arrived just after that transmission. A route's
+EMCY fence before a trigger therefore covers frames received up to the pass's owner turn.
+Work already handed off follows the usual uncertainty rules.
 
 | `ServiceBudget` | Per-turn maximum | Zero behavior |
 | --- | --- | --- |

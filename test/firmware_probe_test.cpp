@@ -1484,6 +1484,138 @@ void dispatchAdmittedHandsOffLateWork() {
         }
     }
 }
+// A 0x1017 upload as step `step` of the sequence's operation 1, admitted at `now`.
+O::RequestId upload(O::CanBusOwner& owner, O::SequenceId sequence, const L::ReadTarget& to,
+                    uint32_t step, uint64_t now) {
+    O::BusRequest request;
+    request.sequence = sequence;
+    request.transfer.channel = to.channel;
+    request.transfer.operation = 1;
+    request.transfer.request = request.transfer.step = step;
+    request.transfer.index = 0x1017;
+    request.transfer.direction = C::SdoDirection::UPLOAD;
+    request.transfer.size = 2;
+    request.transfer.deadlineUs = 10000;
+    request.transfer.responseTimeoutUs = 1000;
+    O::RequestId id;
+    CHECK(owner.admit(request, now, id) == O::BusAdmission::ACCEPTED);
+    return id;
+}
+// An idle pass runs no dispatch turn: no owner service, no promote, nothing timed. Owner time
+// moved without an admission, queued work that the last turn could not start and a released
+// terminal are not new work either; they wait for the next service turn.
+void dispatchAdmittedSkipsPassesWithoutNewWork() {
+    Rig r;
+    CHECK(r.firmware.begin(config()));
+    r.turn(10);
+    O::CanBusOwner& owner = r.firmware.owner();
+    r.firmware.takePhaseTiming();
+    CHECK(r.firmware.dispatchAdmitted());
+    O::SequenceId sequence;
+    CHECK(owner.beginSequence(target().channel.binding, 1, 20, sequence));
+    CHECK(owner.beginOperation(sequence, 1, 10000, 20) && owner.lastTimeUs() == 20);
+    CHECK(r.firmware.dispatchAdmitted() && r.driver.submits == 0);
+    CHECK(r.firmware.takePhaseTiming().dispatches == 0);
+    r.turn(100);
+    CHECK(owner.stats().maxServiceGapUs == 90); // No owner turn ran at 20.
+    // Two steps of one sequence: the handoff starts the first, and the second waits behind it.
+    const O::RequestId first = upload(owner, sequence, target(), 1, 100);
+    upload(owner, sequence, target(), 2, 100);
+    CHECK(r.firmware.dispatchAdmitted() && r.driver.submits == 1);
+    CHECK(owner.resources().queued == 1 && r.firmware.takePhaseTiming().dispatches == 1);
+    CHECK(r.firmware.dispatchAdmitted() && r.firmware.takePhaseTiming().dispatches == 0);
+    r.driver.reply();
+    r.turn(110); // Completes the first and starts the second.
+    CHECK(owner.result(first) && owner.resources().queued == 0 && owner.resources().retained == 1);
+    CHECK(owner.release(first) && owner.resources().retained == 0);
+    CHECK(r.firmware.dispatchAdmitted() && r.firmware.takePhaseTiming().dispatches == 0);
+}
+// A withdrawal of queued work followed by an admission, as a stop makes them
+// (beginUrgentOperation, then admitUrgent), leaves the queued count equal; the withdrawn work's
+// terminal shows the admission. Node 5's waiting second step is cancelled and node 6's first
+// step admitted: it leaves in the same pass.
+void dispatchAdmittedFollowsWithdrawalAndAdmission() {
+    if (!PAIRED_CHANNELS)
+        return;
+    Rig r;
+    L::ReadTarget six = target();
+    six.channel.binding.logicalAxisId = 10;
+    six.channel.binding.endpoint.address = 6;
+    six.channel.clientToServerId = 0x606;
+    six.channel.serverToClientId = 0x586;
+    CHECK(r.services.configure(1, six.channel, true, true));
+    C::NetworkRoute network;
+    network.binding = six.channel.binding;
+    network.generation = six.nodeGeneration;
+    network.heartbeatId = 0x706;
+    network.emcyId = 0x86;
+    CHECK(r.services.configureNetwork(1, network, C::NetworkObserver(), 0));
+    CHECK(r.firmware.begin(config()));
+    r.turn(10);
+    O::CanBusOwner& owner = r.firmware.owner();
+    O::SequenceId fiveSequence, sixSequence;
+    CHECK(owner.beginSequence(target().channel.binding, 1, 10, fiveSequence));
+    CHECK(owner.beginOperation(fiveSequence, 1, 10000, 10));
+    upload(owner, fiveSequence, target(), 1, 10);
+    const O::RequestId waiting = upload(owner, fiveSequence, target(), 2, 10);
+    CHECK(r.firmware.dispatchAdmitted() && r.driver.submits == 1);
+    // The frame leaves and the reply is still due: node 5 stays busy, its second step queued.
+    r.driver.pending.txDone = r.driver.pending.transmitted = true;
+    r.driver.pending.serial = r.driver.serial;
+    r.driver.active = false;
+    r.turn(20);
+    CHECK(owner.resources().queued == 1 && owner.resources().active == 1 && r.driver.submits == 1);
+    r.firmware.takePhaseTiming();
+    CHECK(owner.cancel(waiting, 20) == O::Cancel::CANCELLED);
+    CHECK(owner.beginSequence(six.channel.binding, 1, 20, sixSequence));
+    CHECK(owner.beginOperation(sixSequence, 1, 10000, 20));
+    upload(owner, sixSequence, six, 1, 20);
+    CHECK(owner.resources().queued == 1 && owner.resources().retained == 1);
+    CHECK(r.firmware.dispatchAdmitted());
+    CHECK(r.driver.submits == 2 && r.driver.sent[1].id == 0x606 && r.driver.sent[1].data[0] == 0x40 &&
+          r.driver.sent[1].data[1] == 0x17);
+    CHECK(r.firmware.takePhaseTiming().dispatches == 1);
+}
+// NMT and SYNC have one owner slot each. One admitted after the service turn leaves in the same
+// pass; while it waits for its TX report it is not new work for a later call.
+void dispatchAdmittedHandsOffNmtAndSync() {
+    for (unsigned sync = 0; sync < 2; ++sync) {
+        Rig r;
+        CHECK(r.firmware.begin(config()));
+        r.turn(10);
+        O::CanBusOwner& owner = r.firmware.owner();
+        r.firmware.takePhaseTiming();
+        if (sync) {
+            CHECK(owner.armSync(0x80, 10));
+            C::SyncWork work;
+            work.available = true;
+            work.generation = 1;
+            work.dueUs = 10;
+            work.expiresUs = 50; // Before a next pass at 60 us.
+            CHECK(C::makeSyncRequest(0x80, work.frame));
+            O::SyncRequestId id;
+            CHECK(owner.admitSync(work, 10, id) == O::BusAdmission::ACCEPTED);
+        } else {
+            C::NmtTransfer work;
+            work.target = r.services.node(0)->route;
+            work.command = C::NmtCommand::START;
+            work.bus = work.target.binding.endpoint.bus;
+            work.request = 1;
+            work.queueTimeoutUs = 40; // Cutoff 50 us: before a next pass at 60 us.
+            work.deadlineUs = 10000;
+            C::NmtRequestId id;
+            CHECK(owner.admitNmt(work, 10, id));
+        }
+        CHECK(r.firmware.dispatchAdmitted() && r.driver.submits == 1);
+        const M::Frame& sent = r.driver.sent[0];
+        if (sync)
+            CHECK(sent.id == 0x80 && sent.dlc == 0);
+        else
+            CHECK(sent.id == 0 && sent.dlc == 2 && sent.data[0] == 1 && sent.data[1] == 5);
+        CHECK(r.firmware.dispatchAdmitted() && r.driver.submits == 1);
+        CHECK(r.firmware.takePhaseTiming().dispatches == 1);
+    }
+}
 void explicitRecoveryAfterInstallFailure() {
     Rig r(true);
     r.driver.startOk = false;
@@ -1520,6 +1652,9 @@ int main() {
     startup();
     phaseTiming();
     dispatchAdmittedHandsOffLateWork();
+    dispatchAdmittedSkipsPassesWithoutNewWork();
+    dispatchAdmittedFollowsWithdrawalAndAdmission();
+    dispatchAdmittedHandsOffNmtAndSync();
     clockBoundariesAndRetirement();
     typedReadUnderPressure();
     saturationAndExplicitRecovery();

@@ -201,6 +201,9 @@ bool FirmwareProbe::stop() noexcept {
 }
 bool FirmwareProbe::service() noexcept {
     if (!running_) {
+        // The recovery turn below has no TX budget and can make this assembly run again; the
+        // next dispatchAdmitted then dispatches without comparing.
+        afterTurnKnown_ = false;
         // Service explicit recovery without granting a device-work budget. An install refusal
         // may recover; an explicitly stopped controller stays stopped.
         if (owner_.recoveryActive()) {
@@ -232,6 +235,9 @@ bool FirmwareProbe::service() noexcept {
             phases += timed && platform_.cycles(mark[2]);
             lastUs_ = now;
             transport_.promote(owner_, now);
+            // Before the collector: what it admits from here on is new for dispatchAdmitted.
+            afterTurn_ = owner_.resources();
+            afterTurnKnown_ = true;
             nodes_.observe(now);
             publishSelectedBitrate();
             phases += timed && platform_.cycles(mark[3]);
@@ -260,9 +266,32 @@ bool FirmwareProbe::service() noexcept {
     }
     return true;
 }
+namespace {
+// Whether `now` shows work admitted after the owner turn that left `turn`, which only an owner
+// turn hands off. OwnerResources has no admission serial, so this compares counts:
+// - SDO: an admission raises queued. A withdrawal of queued work followed by an admission, as a
+//   stop does (beginUrgentOperation cancels the sequence's queued work, then admitUrgent),
+//   leaves queued equal and raises retained, so either rise counts while work is queued. A
+//   release alone lowers retained and runs no turn.
+// - NMT and SYNC: one owner slot each, which an admission makes pending.
+// Known limits, where the work waits for the next service turn as it did before the dispatch:
+// a withdrawal, a release and an admission between the turns leave both counts equal; a host
+// RPDO frame and raw work have no count here; and an owner turn that another caller runs after
+// the service turn (the S2 D line's DiscoveryScan through ProbeApp::service) is not in `turn`.
+bool admittedSince(const MotorControlCANOwner::OwnerResources& turn,
+                   const MotorControlCANOwner::OwnerResources& now) noexcept {
+    if (now.queued && (now.queued > turn.queued || now.retained > turn.retained))
+        return true;
+    return (now.nmtPending && !turn.nmtPending) || (now.syncPending && !turn.syncPending);
+}
+} // namespace
 bool FirmwareProbe::dispatchAdmitted() noexcept {
     if (!running_ || failure_ != FirmwareFailure::NONE)
         return false;
+    // An idle pass costs one resource count instead of an owner turn (about 76000 cycles on the
+    // S2 at 240 MHz, 2026-12-05).
+    if (afterTurnKnown_ && !admittedSince(afterTurn_, owner_.resources()))
+        return true;
     // The owner's own last time: at least every admission this pass, and no cutoff moves.
     const uint64_t now = owner_.lastTimeUs();
     uint32_t start = 0, end = 0;
@@ -270,6 +299,9 @@ bool FirmwareProbe::dispatchAdmitted() noexcept {
     if (!app_.dispatch(now))
         return false;
     transport_.promote(owner_, now);
+    // Work this turn could not start stays queued and is not dispatched again in this pass.
+    afterTurn_ = owner_.resources();
+    afterTurnKnown_ = true;
     if (timed && platform_.cycles(end)) {
         const uint32_t spent = end - start; // Modulo 2^32 within one call.
         if (phase_.dispatches != UINT32_MAX)

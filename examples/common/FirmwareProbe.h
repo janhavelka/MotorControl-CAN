@@ -169,11 +169,12 @@ struct FirmwarePhaseTiming {
     uint32_t turns = 0;                 ///< Running turns measured in this window, saturating.
     uint64_t sum[PHASES] = {};          ///< Cycles per phase over the window.
     uint32_t max[PHASES] = {};          ///< Largest single-turn cycles per phase.
-    /** FirmwareProbe::dispatchAdmitted calls measured in this window, saturating. Each is a
-     * separate dispatch-only owner turn plus one promote, outside the four phases above. */
+    /** FirmwareProbe::dispatchAdmitted calls that ran their owner turn in this window,
+     * saturating. Each is a separate dispatch-only owner turn plus one promote, outside the four
+     * phases above. A call that found nothing new waiting is neither counted nor timed. */
     uint32_t dispatches = 0;
-    uint64_t dispatchSum = 0; ///< Cycles of those calls over the window.
-    uint32_t dispatchMax = 0; ///< Largest single dispatchAdmitted call.
+    uint64_t dispatchSum = 0; ///< Cycles of those counted calls over the window.
+    uint32_t dispatchMax = 0; ///< Largest single counted dispatchAdmitted call.
 };
 /** One stationary assembly; the borrowed service store remains the sole node table.
  * Construction performs no I/O. prepare validates the board and requests a configured
@@ -258,9 +259,19 @@ class FirmwareProbe {
      * shorten the real reply window. With a one-frame SDK queue, promote submits nothing while
      * the frame submitted in this pass's service turn awaits its TX-done event; that frame's
      * successor waits in the adapter for the next turn, under the same handoff cutoff.
-     * @return True when the owner turn ran. False, with nothing handed off, while not running,
-     * after a latched progression failure, or when ProbeApp::dispatch refused; a refusal
-     * latches no failure, and the next service turn checks time and progression as usual.
+     * The turn runs only when the owner's resource counts show work admitted since the last
+     * owner turn this assembly ran: more queued SDO requests, more retained SDO terminals while
+     * a request is queued (a withdrawal followed by an admission, as a stop makes), or a newly
+     * pending NMT or SYNC request. Otherwise it costs one resource count and does nothing.
+     * Work the counts cannot show waits for the next service turn, as without this call: host
+     * RPDO frames, a withdrawal plus a release plus an admission between two turns, and an
+     * admission hidden by an owner turn that another caller ran after this assembly's turn.
+     * Work that the last turn could not start is not retried here either. Before the first
+     * running service turn, and after a recovery turn, the call always runs its turn.
+     * @return True when the owner turn ran or nothing new waited. False, with nothing handed
+     * off, while not running, after a latched progression failure, or when ProbeApp::dispatch
+     * refused; a refusal latches no failure, and the next service turn checks time and
+     * progression as usual.
      */
     bool dispatchAdmitted() noexcept;
     /** @return Local controller/application progression only; never drive readiness. */
@@ -377,6 +388,10 @@ class FirmwareProbe {
     // selectBitrate's bitrate and the controller's started epoch when it was selected; 0 when none is pending.
     uint32_t selectedBitrate_ = 0, selectedEpoch_ = 0;
     FirmwarePhaseTiming phase_; // Diagnostics only; see takePhaseTiming.
+    // Owner resource counts right after the last owner turn this assembly ran (service's turn
+    // plus promote, or a dispatchAdmitted turn); dispatchAdmitted compares against them.
+    MotorControlCANOwner::OwnerResources afterTurn_;
+    bool afterTurnKnown_ = false; // False before the first running turn and after a recovery turn.
     bool callbacksValid_ = false, attempted_ = false, prepared_ = false, started_ = false;
     bool running_ = false, stopped_ = false, stopConfirmed_ = false, faultRetired_ = false;
     bool retired_ = true;      // No controller resources outstanding.

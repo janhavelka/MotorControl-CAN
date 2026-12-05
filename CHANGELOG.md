@@ -23,6 +23,10 @@
   `dispatchMean` and `dispatchMax`. The soak's TWAI tap keeps two submission
   records, because the end-of-pass handoff and the next turn can each submit one
   frame before the soak takes them.
+- `FirmwareProbe::dispatchAdmitted()` now runs its owner turn only when the owner's
+  resource counts show SDO, NMT or SYNC work admitted since the pass's owner turn.
+  An idle S2 pass spent about 76000 CPU cycles (317 us at 240 MHz) on it; it now
+  costs one resource count. `dispatches` counts only the turns that ran.
 - The soak's `SOAK_LINK` line splits `timeouts=` into `replyTimeouts=` (the
   request reached the SDK) and `localEnds=` (it ended before that, at the queue
   cutoff or the deadline). The evidence checker accepts either form, but not a
