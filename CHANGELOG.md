@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Startup checks on hardware (prompt 66 campaign)
+
+- Fixed the console discovery scan, which never advanced on the S2 and ESP-IDF
+  probe images: the console passed its own clock sample, but the scan accepts only
+  the owner's completed-turn time. `startup start` stayed busy and `config save`
+  and `log reset-test` stayed refused. The prompt 70 console test now also runs
+  with the owner serviced one microsecond before the console.
+
 ### Application CAN protocol domains (prompt 63)
 
 - Added fixed identifier plans and one-shot raw work to the optional bus

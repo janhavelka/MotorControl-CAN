@@ -1588,8 +1588,10 @@ void ProbeConsole::service(uint64_t now) noexcept {
         previousCr_ = false;
         discard_ = true;
     }
+    // Device work advances on the owner's completed turn, not this console sample: the
+    // owner records its time earlier in the same pass, and the scan refuses any other time.
     if (device_)
-        device_->advance(now);
+        device_->advance(owner_.lastTimeUs());
     for (MotionAttachment& attachment : motions_)
         if (attachment.motion)
             attachment.motion->service(now);

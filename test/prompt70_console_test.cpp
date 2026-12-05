@@ -161,6 +161,8 @@ struct Rig {
     E::AxisSettingsTable table;
     E::ApplicationEventLog events;
     uint64_t now = 0;
+    // Firmware services the owner before it samples the console time; model that gap.
+    uint64_t ownerLagUs = 0;
     uint32_t grants[2] = {};
     explicit Rig() : platform(callbacks()), owner(services, wire.transport(), 137), app(owner, platform),
         device(app, owner, services), console(app, owner, platform), job(ingress), executor(console, owner, ingress, job),
@@ -198,7 +200,7 @@ struct Rig {
     void turn() {
         now += 1000;
         wire.now = now;
-        CHECK(app.service(now));
+        CHECK(app.service(now - ownerLagUs));
         platform.service();
         console.service(now);
         CHECK(E::canRuntimeService(ingress, executor.executor(), now));
@@ -342,8 +344,9 @@ void memoryConsole() {
     r.includes("@39 memory node 1 blocks", "\"placed_total\":2314");
     CHECK(r.wire.uploads == 0);
 }
-void configAndLog() {
+void configAndLog(uint64_t ownerLagUs) {
     Rig r;
+    r.ownerLagUs = ownerLagUs;
     CHECK(r.storage.settingsWrites == 0 && r.storage.eventWrites == 0 && r.wire.uploads == 0);
     r.includes("@1 config", "\"bitrate_bits_per_second\":500000");
     r.includes("@2 config show 1", "\"name\":\"axis2\"");
@@ -385,4 +388,4 @@ void configAndLog() {
     CHECK(r.storage.settingsWrites == 1 && r.storage.eventWrites == 1);
 }
 } // namespace
-int main() { configAndLog(); nodeConsole(); memoryConsole(); }
+int main() { configAndLog(0); configAndLog(1); nodeConsole(); memoryConsole(); }
