@@ -13,6 +13,22 @@
   so record lines can be loaded from the bench console. Lines longer than the S2
   UART's 256-byte receive ring go out in 32-byte pieces 30 ms apart. The runner
   used to refuse any console line over 255 bytes.
+- Fixed S2 and ESP-IDF probe work that ended `QUEUE_EXPIRED` unsent when its
+  response timeout was shorter than one owner-task pass. The owner's queue cutoff
+  counts from admission, and work admitted after the pass's owner turn waited for
+  the next one. Each pass now ends with `FirmwareProbe::dispatchAdmitted()`, a
+  dispatch-only owner turn and promote at the owner's own last time, and
+  `ProbeApp::service` hands off what its sessions and read admitted in the same
+  turn (`ProbeApp::dispatch`). The S2 `TIMING phase` line adds `dispatches`,
+  `dispatchMean` and `dispatchMax`. The soak's TWAI tap keeps two submission
+  records, because the end-of-pass handoff and the next turn can each submit one
+  frame before the soak takes them.
+- The soak's `SOAK_LINK` line splits `timeouts=` into `replyTimeouts=` (the
+  request reached the SDK) and `localEnds=` (it ended before that, at the queue
+  cutoff or the deadline). The evidence checker accepts either form, but not a
+  mix. `s2_soak.py --response-us` prints an `ITEM_A` verdict per trial and
+  records it as `item_a`: prompt 55 item (a) counts as not exercised when any
+  read ended locally or nothing reached the SDK.
 
 ### Application CAN protocol domains (prompt 63)
 

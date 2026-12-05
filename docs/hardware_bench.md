@@ -798,9 +798,12 @@ comes from earlier commands on the same boot. `defBusy` counts turns a due read 
 previous operation. `slips` counts ticks that had already passed when the next was set; the next
 read then starts one interval later, with no catch-up burst. When the interval is shorter than
 one operation, both grow every minute by design: the run is bound by the drives' reply time.
-`submitOverwritten` is also a since-boot total: the TWAI tap keeps one submission record and only
-the soak takes it, so each single-frame request by an earlier command on the same boot replaces
-an untaken one. A constant value through a soak is that history, not loss during it.
+`submitOverwritten` is also a since-boot total: the TWAI tap keeps the two latest submission
+records and only the soak takes them, so each single-frame request by an earlier command on the
+same boot, after the first two, replaces an untaken one. A constant value through a soak is that
+history, not loss during it. Two records are kept because a pass's end-of-pass handoff and the
+next pass's owner turn can each submit one frame before the soak takes them (images from
+2026-12-05 on; earlier images kept one and had no end-of-pass handoff).
 
 `stale` in `SOAK_BEGIN` counts the owner's network-observation copies still queued from before
 the soak (heartbeats, boot-ups, EMCYs between soaks). They are discarded at begin, so they never
@@ -1633,8 +1636,13 @@ kind); and `k=9`, a NO_LISTENER edge (`st=1` begins, `0` ends). A `k=5` recovery
 its causes in `data` byte 0 (1 bus-off, 2 receive lost, 4 TX expired). Route records print the
 same kinds as `rs=`/`ch=`, `nl=` and `rec=`/`causes=`.
 
-**The 1 ms response budget.** Items (a) and (e) force a response timeout with a 1000 us budget,
-counted from the frame's handoff or SDK submission. The
+**The 1 ms response budget.** Items (a) and (e) force a response timeout with a 1000 us budget.
+The reply window counts from the frame's SDK submission. The owner's queue cutoff is the
+admission time plus the same budget: a request still unsent then ends locally (`QUEUE_EXPIRED`)
+and tests no reply. Images before 2026-12-05 left work admitted after the owner's turn queued
+until the next pass's turn, so such a request could reach that cutoff unsent. Images since then
+hand it off in the turn that admits it (`ProbeApp::service`) or at the end of the pass
+(`FirmwareProbe::dispatchAdmitted`). The
 [host throughput report](reports/2026-11-12_host_throughput.md) explains why it is below every
 reply observed on this fixture. Section 1 reads 320 node 1 exchanges of the 2026-11-11 night series:
 the reply interrupt came 2.15 to 2.69 ms after the handoff, and the owner took the TX report and the
@@ -1642,11 +1650,13 @@ reply in the same pass, about 3 ms after it. Section 2 explains the pacing: the 
 SDK frame in flight, and its TX-done is consumed only in a later pass. The figure is an inference
 from those traces, not a measured drive reply time. The late reply is then usually taken in the
 same turn as the timeout, and in that case no cleanup abort follows (in item (a)'s run, every
-time), so `SOAK_LINK` counts `timeouts` and `aborts` separately.
+time), so `SOAK_LINK` counts reply timeouts and `aborts` separately. Since 2026-12-05 it splits
+the timeouts into `replyTimeouts` (the request reached the SDK) and `localEnds` (it ended before
+that, at the queue cutoff or the deadline); older images print both kinds as one `timeouts`.
 
 | Item | Invocation | What it records |
 | --- | --- | --- |
-| (a) Short response-timeout read on node 1, repeated about 1000 times | `python scripts/s2_soak.py --duration-s 90 --interval-ms 20 --summary-s 30 --reads state --response-us 1000 --nodes 1 --marker-ms 250` (check it first with `--dry-run`: `S...,1000,1,250`), as run on 2026-11-18 | Node 1's tick comes every 40 ms (node 2's tick stays unused); the retained run completed 2067 operations. Each read is completed, or its route is retained unresolved, before the next: a tick waits while a resync step or its reopening is pending (`waits=`), and a route that stays unresolved stops the node (`SOAK_NODE_STOP`). `--marker-ms 250` gives the owner's marker a 250 ms response budget, so it does not inherit the reads' 1 ms. `SOAK_BEGIN` names `resp=1000 nodes=1 markerMs=250 lifetime=`. Each `SOAK_LINK` line counts `timeouts`, `aborts`, the owner's `markers`, `explicit`/`explicitOk`, `reopened`, `failed`, `other`, `reuseStopped`, `waits` and the presence observations. The verdict is reopenings against timeouts and every failure kept, with no MCU restart |
+| (a) Short response-timeout read on node 1, repeated about 1000 times | `python scripts/s2_soak.py --duration-s 90 --interval-ms 20 --summary-s 30 --reads state --response-us 1000 --nodes 1 --marker-ms 250` (check it first with `--dry-run`: `S...,1000,1,250`), as run on 2026-11-18 | Node 1's tick comes every 40 ms (node 2's tick stays unused); the retained run completed 2067 operations. Each read is completed, or its route is retained unresolved, before the next: a tick waits while a resync step or its reopening is pending (`waits=`), and a route that stays unresolved stops the node (`SOAK_NODE_STOP`). `--marker-ms 250` gives the owner's marker a 250 ms response budget, so it does not inherit the reads' 1 ms. `SOAK_BEGIN` names `resp=1000 nodes=1 markerMs=250 lifetime=`. Each `SOAK_LINK` line counts `replyTimeouts` and `localEnds` (older images: one `timeouts`), `aborts`, the owner's `markers`, `explicit`/`explicitOk`, `reopened`, `failed`, `other`, `reuseStopped`, `waits` and the presence observations. The runner prints one `ITEM_A trial=N exercised` or `not_exercised` line per trial and records it as `item_a` in `run.json` and `events.jsonl`. Any queue expiry, deadline end or local end, or no request handed to the SDK (empty `SOAK_HIST` buckets), makes that trial not exercised; the 2026-11-18 run replays as exercised (2067 handed off, none expired). The verdict is reopenings against reply timeouts and every failure kept, with no MCU restart |
 | (b) The 2026-11-04 read cases without a restart | Trial 503's case: a `stop --kind quick` whose path is best effort, then `--command link`, `--command marker1` (or `marker2`), `--command link`, `--command close-sessions` | No owner step follows an accepted best-effort stop or a client abort. The `LINK node=N` line shows `unresolved=1 pending=0`. The explicit marker prints `MARKER admitted node=N object=1000:00` and, after its terminal, `MARKER node=N ... reopened=1`, and a second `L` shows the route open. The other two causes need no repair here. The read cut at a stop's deadline (trial 213) is prevented since `5b5b6c1`/`e7f28ac`; a timeout there would take item (a)'s path. The two-byte `60FE:00` and `607D:00` counts (D16) are read under the measured width since trials 604 to 609; any client abort still gets the same explicit marker |
 | (c) An absent node ID beside nodes 1 and 2 | `python scripts/s2_soak.py --duration-s 90 --interval-ms 20 --summary-s 30 --reads state --nodes 7`, as run on 2026-11-18; add `--marker-ms 250` for the soak's explicit marker, and run `--nodes 3` for a baseline without node 3 | Mask 4 adds node 3 (`0x603`/`0x583`) on the third channel: one `1000:00` probe per second on its own reservation, using its binding's timeout (20 ms in the recorded 2026-11-18 experiment). Nodes 1 and 2 ACK its frames and nothing answers. The probe times out, and the owner's marker follows it (with `--marker-ms`, the soak's one explicit marker too). No probe is resent while the route stays unresolved (`held=`). `SOAK_ABSENT` counts the probes and terminals and carries node 3's presence observations (`noResponse=`, `responded=`, `heartbeat=`, `bootUps=`). The verdict compares nodes 1 and 2's `SOAK_NODE` counts and latency with each other and with a run without node 3 |
 | (d) Unplug the S2's CAN connector for 10 s with the drives released | `python scripts/s2_pdo.py run --port COM15 --serial 94A990398B40 --plan PLAN.json --output NEW_DIRECTORY --tail-s 40`. The plan's steps are an `S<trial>,150,200,10,0,0,3,250` soak (expect `SOAK_BEGIN`), `U` (expect `LINK_WATCH armed`, end `LINK_WATCH_END`, `end_timeout_s` 150) and `L` (expect `LINK interface`) | **The one physical action:** after `LINK_WATCH armed`, the user unplugs the S2's CAN connector for 10 s with both drives released, then plugs it back. In its 120 s window the image calls `recover()` itself exactly once when a TX lifetime expires. After that restart it probes each unresolved node with an explicit marker, at most 4 per node, 1 s apart. `LINK_EVENT` lines give `expired`, `restart`, `recovery` (with its causes), `listener-end`, `marker`, `marker-result` and `resynced`, each with its time. `LINK_WATCH_END` gives `restarts`, `expired`, `recovery`, `causes`, `listenerEnd`, `listenerUs`, `resynced=1,1`, `unmatchedAfter`, `refusedAfter`, `markers`, `explicit`, `explicitOk`. Expected: expiry reported within the lifetime (100 ms from the stranded frame's submission, checked each service turn), one restart and both nodes resynced. A frame submitted after the restart while the bus is still out can expire and still go out when the cable returns (2026-11-19: the watch's own marker, 38 s late). "No stale frame" can only be shown as no unmatched or reuse-refusing frame after the restart. An unmatched frame there can be the late reply to the watch's first probe, which the traffic distinguishes. Nothing shows the wire without an independent observer (H04) |

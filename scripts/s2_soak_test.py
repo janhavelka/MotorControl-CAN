@@ -851,6 +851,91 @@ class FirmwareFormats(unittest.TestCase):
         self.assertIn("holds %s terminals" % count, text)
 
 
+class ShortResponseItem(unittest.TestCase):
+    """Prompt 55 item (a): SOAK_LINK's two timeout forms and the runner's per-trial verdict."""
+
+    SPLIT = "replyTimeouts=3 localEnds=0"
+
+    @staticmethod
+    def link(timeouts, node=1):
+        return ("SOAK_LINK", "node=%d reuse=marker %s aborts=0 markers=3 explicit=0 explicitOk=0 reopened=3 "
+                "failed=0 other=0 reuseStopped=0 waits=0 noResponse=0 bootUps=0 responded=1 lastResponse=250 "
+                "accepted=1" % (node, timeouts))
+
+    @staticmethod
+    def replay(*rows):
+        # Line numbers run on from SOAK_BEGIN's n=0, as the firmware numbers them.
+        lines = [begin(4, 60)] + ["%s n=%d t=300 %s" % (kind, i + 1, values) for i, (kind, values) in enumerate(rows)]
+        return evidence.replay_bytes(("\n".join(lines) + "\n").encode(), {"command": "soak"})
+
+    def summary(self, hist="0,3,0,0,0,0,0,0", reason="3,0,0,0,0,0,0,0", timeouts=SPLIT):
+        return self.replay(("SOAK_HIST", "node=1 b=%s" % hist),
+                           ("SOAK_OUT", "node=1 sdo=0,0,0,3,0,0,0,0,0,0,0,0 reason=%s read=0,0,0,0,0,0,0,0,0" % reason),
+                           self.link(timeouts))
+
+    def test_both_link_forms_parse_exactly(self):
+        for timeouts, expected in ((self.SPLIT, {"replyTimeouts": 3, "localEnds": 0}), ("timeouts=3", {"timeouts": 3})):
+            record = evidence.parse_line(1, "SOAK_LINK n=1 t=300 " + self.link(timeouts)[1])
+            self.assertEqual((record.status, record.extra), ("parsed", {}), timeouts)
+            self.assertEqual({key: record.values.get(key) for key in expected}, expected)
+            self.assertFalse({"replyTimeouts", "localEnds", "timeouts"} - set(expected) & set(record.values))
+
+    def test_a_link_line_needs_exactly_one_timeout_form(self):
+        for timeouts, valid in ((self.SPLIT, True), ("timeouts=3", True), ("timeouts=3 " + self.SPLIT, False),
+                                ("replyTimeouts=3", False), ("localEnds=0", False), ("", False)):
+            report = self.replay(self.link(timeouts))
+            self.assertEqual("soak_link_timeouts" not in {item["code"] for item in report.errors}, valid, timeouts)
+
+    def test_final_counts_carry_the_handoff_and_both_timeout_kinds(self):
+        final = self.summary(timeouts="replyTimeouts=2 localEnds=1").soak["final"]
+        self.assertEqual(final, {"1": {"handed": 3, "sdo": [0, 0, 0, 3] + [0] * 8, "reason": [3] + [0] * 7,
+                                       "timeouts": None, "replyTimeouts": 2, "localEnds": 1}})
+
+    def test_item_a_verdicts(self):
+        exercised = soak.short_response_item(self.summary().soak)
+        self.assertEqual((exercised["verdict"], exercised["why"], exercised["handed_off"], exercised["local_ends"],
+                          exercised["reply_timeouts"]), ("exercised", [], 3, 0, 3))
+        for case, report, why in (
+                ("queue expiry", self.summary(reason="2,1,0,0,0,0,0,0"), ["local_end"]),
+                ("deadline", self.summary(reason="2,0,1,0,0,0,0,0"), ["local_end"]),
+                ("local end", self.summary(timeouts="replyTimeouts=2 localEnds=1"), ["local_end"]),
+                ("nothing handed off", self.summary(hist="0,0,0,0,0,0,0,0"), ["nothing_handed_off"]),
+                ("no summary", self.replay(), ["no_summary", "nothing_handed_off"])):
+            item = soak.short_response_item(report.soak)
+            self.assertEqual((item["verdict"], item["why"]), ("not_exercised", why), case)
+        # An image before 2026-12-05 prints one timeouts= count; the reason vector still decides.
+        old = soak.short_response_item(self.summary(timeouts="timeouts=3").soak)
+        self.assertEqual((old["verdict"], old["local_ends"], old["reply_timeouts"]), ("exercised", None, None))
+        expired = soak.short_response_item(self.summary(reason="2,1,0,0,0,0,0,0", timeouts="timeouts=3").soak)
+        self.assertEqual(expired["verdict"], "not_exercised")
+
+    def test_retained_item_a_run_was_exercised(self):
+        # The 2026-11-18 run: 2067 reads, all handed to the SDK and all ending in a reply timeout.
+        capture = ROOT / "docs/bench/20261118T200253Z-p55a-shorttimeout/trial-01"
+        meta = json.loads((capture / "request.json").read_text(encoding="utf-8"))
+        report = evidence.replay_bytes((capture / "rx.bin").read_bytes(), meta, str(capture))
+        self.assertEqual((report.soak["final"]["1"]["handed"], report.soak["final"]["1"]["timeouts"]), (2067, 2067))
+        item = soak.short_response_item(report.soak)
+        self.assertEqual((item["verdict"], item["handed_off"], item["queue_expired"], item["local_ends"]),
+                         ("exercised", 2067, 0, None))
+
+    def test_runner_records_the_verdict_only_for_a_forced_response(self):
+        class Trial:
+            identity, directory, offset = 7, Path("missing"), soak.REPLAY_LIMIT_BYTES + 1
+
+        class Run:
+            trials = [Trial()]
+
+            class args:
+                response_us = 1000
+
+        rows = soak.verdicts(Run)
+        self.assertEqual((rows[0]["verdict"], rows[0]["item_a"]["verdict"], rows[0]["item_a"]["why"]),
+                         ("not_replayed", "not_exercised", ["no_summary", "nothing_handed_off"]))
+        Run.args.response_us = None
+        self.assertNotIn("item_a", soak.verdicts(Run)[0])
+
+
 def check_transcript(path):
     """Every record the firmware really printed must parse with nothing left over."""
     data = Path(path).read_bytes()

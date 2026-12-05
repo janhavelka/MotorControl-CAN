@@ -410,8 +410,10 @@ restored at the end), so that the owner's one
 marker does not inherit a deliberately short read budget, and the budget of the soak's one explicit marker
 after the owner's own resync step ended without reopening. While a resync step or its reopening is
 pending, the node's ticks wait (`waits=`) instead of stopping it; every summary adds one `SOAK_LINK` line
-per node (reuse policy, timeouts, aborts, the owner's markers, explicit markers, reopenings, failed and
-other marker steps, reuse refusals, waits, presence observations). Mask value 4 (bench item c) configures
+per node (reuse policy, reply timeouts `replyTimeouts=` and local ends `localEnds=`, aborts, the owner's
+markers, explicit markers, reopenings, failed and other marker steps, reuse refusals, waits, presence
+observations). A reply timeout's request reached the SDK; a local end ended before that, at the owner's
+queue cutoff or the operation deadline. Images before 2026-12-05 printed both as one `timeouts=`. Mask value 4 (bench item c) configures
 node 3's route (0x603/0x583) on the third channel and probes it with one 1000:00 read per second on its own
 owner reservation, beside the alternating reads of nodes 1 and 2, whose ticks it does not touch. Nodes 1
 and 2 ACK its frames and nothing answers: the probe times out, the owner's marker and the soak's one
@@ -801,7 +803,12 @@ previous `s`; the window then restarts. They are diagnostics only and change no 
 - `TIMING phase`: CPU cycles per running `FirmwareProbe::service` turn, mean and maximum, for
   `poll` (TWAI events), `app` (the owner turn and the sessions), `promote` (one SDK submission) and
   `evidence` (the bench collector), at `cpuMhz`. The collectors, soak and console after
-  `firmware.service()` are the rest of the pass work.
+  `firmware.service()` are the rest of the pass work. `dispatches`, `dispatchMean` and `dispatchMax`
+  count and time (CPU cycles) the pass's last step, `FirmwareProbe::dispatchAdmitted()`: a
+  dispatch-only owner turn at the owner's own last time that hands over what the records, soak,
+  console and runtime admitted during the pass. It receives nothing and reads no TWAI events. The
+  owner's queue cutoff runs from admission, so that work no longer waits a pass for the next
+  `firmware.service()`; a cutoff shorter than one pass then no longer ends it unsent.
 - `TIMING twai`: from the driver callbacks' ESP timer, in us. `submit*` runs from the SDK submission
   to the TX-done callback; `reply*` from a successful TX done to the next reception's callback, which
   is the SDO reply only when no other frame arrives in between (no PDO, heartbeat or other node).

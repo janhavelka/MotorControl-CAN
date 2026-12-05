@@ -122,13 +122,24 @@ struct Rig {
         CHECK(!route.attach(1, two));
     }
     // main.cpp's order: the firmware turn, the K and H records, then the route.
-    void turn() {
+    // lateCapture: a node 1 heartbeat is captured after this turn's receive boundary, so the
+    // driver defers every SDK submission in the turn (as IdfTwaiDriver does while captured RX
+    // is unrouted). A frame admitted and handed to the adapter this turn stays there, unsent.
+    void turn(bool lateCapture = false) {
         console.now += 1000;
         driver.deliver();
+        if (lateCapture) {
+            M::Frame beat = frame(0x701, 1);
+            beat.data[0] = 0x7f;
+            driver.push(beat);
+            O::ReceivedFrame& late = driver.incoming[(driver.head + driver.count - 1) % 16];
+            late.receivedEarliestUs = late.receivedLatestUs = console.now + 1;
+        }
         firmware.service();
         CHECK(comm.service(firmware.owner().lastTimeUs()));
         CHECK(commission.service(firmware.owner().lastTimeUs()));
         route.service(firmware.owner().lastTimeUs());
+        firmware.dispatchAdmitted(); // main.cpp's end of pass: hand over what the records admitted.
         // main.cpp's Tf backup print (fix round f2), whole in one turn: the requests sent before it is noted.
         if (printBackup && route.backupPrintPending()) {
             char line[128];
@@ -2042,9 +2053,11 @@ void testMoveEarlyWithdrawals() {
             for (unsigned i = 0; i < 20000 && r->downloadsFrom(first) < 1; ++i)
                 r->turn();
         } else {
+            // The trigger leaves in the turn that admits it unless the SDK submission defers: once
+            // the four parameters are out, every turn captures RX late.
             for (unsigned i = 0; i < 20000 && r->one.moveAction().phase != L::MovePhase::TRIGGER; ++i)
-                r->turn();
-            CHECK(r->downloadsFrom(first) == 4 && !triggerSent(*r, first)); // Admitted, not yet handed over.
+                r->turn(r->downloadsFrom(first) == 4);
+            CHECK(r->downloadsFrom(first) == 4 && !triggerSent(*r, first)); // Admitted, not yet submitted.
         }
         if (k == 1) {
             M::Frame emcy = frame(0x81, 8);
@@ -2064,10 +2077,11 @@ void testMoveEarlyWithdrawals() {
         r->dump();
     }
 }
-// An EMCY that arrives while the trigger is admitted but not yet handed over. The owner receives it
-// and then transmits in the same turn, before the route can see it: the transmit hook refuses the
-// 001F unsent, so the trigger never leaves, the move ends DRIVE_FAULT and the session is fenced. An
-// EMCY with code zero is the no-error form under this route's policy and holds nothing back.
+// An EMCY that arrives with the last parameter's reply, so the trigger is admitted but not yet handed
+// over when the owner has received it. The same turn hands the trigger over, before the route can
+// see the EMCY: the transmit hook refuses the 001F unsent, so the trigger never leaves, the move ends
+// DRIVE_FAULT and the session is fenced. An EMCY with code zero is the no-error form under this
+// route's policy and holds nothing back.
 void testMoveEmcyBeforeTrigger() {
     const char* const names[] = {"move-emcy-queued-trigger", "move-emcy-zero-queued-trigger"};
     for (unsigned zero = 0; zero < 2; ++zero) {
@@ -2079,15 +2093,17 @@ void testMoveEmcyBeforeTrigger() {
         enabled(*r, trial);
         const size_t first = r->driver.requests.size();
         CHECK(!r->start(move(1, trial)));
-        for (unsigned i = 0; i < 20000 && r->one.moveAction().phase != L::MovePhase::TRIGGER; ++i)
+        for (unsigned i = 0; i < 20000 && r->downloadsFrom(first) < 4; ++i)
             r->turn();
-        CHECK(r->downloadsFrom(first) == 4 && !triggerSent(*r, first)); // Admitted, not yet handed over.
+        CHECK(r->downloadsFrom(first) == 4 && !triggerSent(*r, first)); // The last parameter is out.
+        CHECK(r->one.moveAction().phase != L::MovePhase::TRIGGER);
         CHECK(r->one.moveAction().transmissionNoted && !r->one.faultBlocked());
         M::Frame emcy = frame(0x81, 8);
         emcy.data[0] = zero ? 0x00 : 0x10;
         emcy.data[1] = zero ? 0x00 : 0xff;
         r->driver.push(emcy);
-        r->turn(); // Receives the EMCY, then reaches the trigger's handover.
+        r->turn(); // Receives the EMCY and the reply, admits the trigger, then reaches its handover.
+        CHECK(r->one.moveAction().phase == L::MovePhase::TRIGGER); // Admitted in this turn.
         CHECK(triggerSent(*r, first) == (zero != 0));
         finishRoute(*r);
         r->turns(500);
@@ -4726,8 +4742,10 @@ void testCloseKeepsFaultFence() {
     enabled(*r, trial);
     const size_t first = r->driver.requests.size();
     CHECK(!r->start(move(1, trial)));
-    for (unsigned i = 0; i < 20000 && r->one.moveAction().phase != L::MovePhase::TRIGGER; ++i)
+    // The EMCY comes with the last parameter's reply, before the trigger admitted on it is handed over.
+    for (unsigned i = 0; i < 20000 && r->downloadsFrom(first) < 4; ++i)
         r->turn();
+    CHECK(r->one.moveAction().phase == L::MovePhase::PARAMETERS);
     M::Frame emcy = frame(0x81, 8);
     emcy.data[0] = 0x10;
     emcy.data[1] = 0xff;

@@ -193,6 +193,7 @@ bool SoakTwaiTap::armProbeDrop(uint32_t epoch, uint64_t now, bool acceptedAtArm)
 void SoakTwaiTap::trackProbeDrop(const L::ReadContext& read, RequestId id, uint32_t epoch,
                                  uint64_t now, bool eligible) noexcept {
     if (!watchingProbe()) return;
+    ++probeTracks_; // Wraps harmlessly: only equality with the hold's value matters.
     const bool current = eligible && epoch == probe_.epoch && now >= probe_.armedUs && now < probe_.expiresUs;
     if (!current) { probe_.phase = ProbeDrop::EXPIRED; return; }
     probeTurnUs_ = now;
@@ -239,12 +240,24 @@ TwaiDriver SoakTwaiTap::driver() noexcept {
     };
     result.submit = [](void* p, const M::Frame& frame, uint32_t serial) {
         SoakTwaiTap& self = *static_cast<SoakTwaiTap*>(p);
+        static const uint8_t request[8] = {0x40,0,0x10,0,0,0,0,0};
+        // The armed probe's field is admitted and handed over in one owner turn, after this pass's
+        // trackProbeDrop. Hold its frame here, proved unsent, until the next trackProbeDrop has had
+        // the chance to name its ticket: attribution then never rests on a frame already gone. One
+        // hold per arming; a frame still unnamed after it goes out and ends the experiment as
+        // before. The owner's handoff cutoff bounds the wait; the reply clock starts at submission.
+        if (!self.closed_ && self.probe_.phase == ProbeDrop::ARMED && probeFrame(frame, 0x601, request) &&
+            (!self.probeHeld_ || self.probeHoldTrack_ == self.probeTracks_)) {
+            self.probeHeld_ = true;
+            self.probeHoldTrack_ = self.probeTracks_;
+            add(self.deferred_);
+            return TwaiSubmit::DEFERRED;
+        }
         // Closed: refused before the SDK, so the frame provably never left. The adapter reports it
         // unsent and the owner withdraws it; nothing is queued for later.
         const TwaiSubmit submitted = self.closed_ ? TwaiSubmit::FAILED_UNSENT
                                                   : self.inner_.submit(self.inner_.context, frame, serial);
         if (self.watchingProbe() && submitted != TwaiSubmit::DEFERRED) {
-            static const uint8_t request[8] = {0x40,0,0x10,0,0,0,0,0};
             auto& d = self.probe_;
             const uint64_t now = self.probeTurnUs_;
             if (d.phase == ProbeDrop::WATCHING && submitted == TwaiSubmit::SENT && serial &&
@@ -267,12 +280,16 @@ TwaiDriver SoakTwaiTap::driver() noexcept {
         } else if (submitted == TwaiSubmit::FAILED_UNCERTAIN) {
             self.uncertain_ = true; // The SDK may hold it; only a confirmed stop retires it.
         }
-        if (self.present_)
+        if (self.recordCount_ == RECORDS) {
             add(self.overwritten_);
-        self.latest_.frame = frame;
-        self.latest_.serial = serial;
-        self.latest_.result = submitted;
-        self.present_ = true;
+            for (unsigned i = 1; i < RECORDS; ++i)
+                self.records_[i - 1] = self.records_[i];
+            --self.recordCount_;
+        }
+        SoakSubmission& record = self.records_[self.recordCount_++];
+        record.frame = frame;
+        record.serial = serial;
+        record.result = submitted;
         return submitted;
     };
     result.events = [](void* p) {
@@ -340,10 +357,12 @@ TwaiDriver SoakTwaiTap::driver() noexcept {
     return result;
 }
 bool SoakTwaiTap::take(SoakSubmission& output) noexcept {
-    if (!present_)
+    if (!recordCount_)
         return false;
-    output = latest_;
-    present_ = false;
+    output = records_[0];
+    for (unsigned i = 1; i < recordCount_; ++i)
+        records_[i - 1] = records_[i];
+    --recordCount_;
     return true;
 }
 void SoakTwaiTap::copyReceives(ReceiveRing* ring) noexcept {
@@ -518,19 +537,19 @@ void Soak::copyDiagnostics(uint64_t now) noexcept {
 
 void Soak::copySubmission(uint64_t now) noexcept {
     SoakSubmission submitted;
-    if (!tap_.take(submitted))
-        return;
-    TraceEntry& entry = addTrace(now);
-    entry.kind = TRACE_SUBMIT;
-    entry.id = submitted.frame.id;
-    entry.dlc = submitted.frame.dlc;
-    std::memcpy(entry.data, submitted.frame.data, sizeof entry.data);
-    entry.flags = submitted.result == TwaiSubmit::SENT ? FLAG_OK : 0;
-    entry.state = uint8_t(submitted.result);
-    entry.txRequest = uint16_t(submitted.serial);
-    entry.epoch = uint8_t(firmware_.owner().controllerEpoch());
-    if (submitted.result != TwaiSubmit::SENT)
-        anomaly(KIND_TX, 0, submitted.frame.id, uint32_t(submitted.result), now);
+    for (unsigned n = 0; n < SoakTwaiTap::RECORDS && tap_.take(submitted); ++n) {
+        TraceEntry& entry = addTrace(now);
+        entry.kind = TRACE_SUBMIT;
+        entry.id = submitted.frame.id;
+        entry.dlc = submitted.frame.dlc;
+        std::memcpy(entry.data, submitted.frame.data, sizeof entry.data);
+        entry.flags = submitted.result == TwaiSubmit::SENT ? FLAG_OK : 0;
+        entry.state = uint8_t(submitted.result);
+        entry.txRequest = uint16_t(submitted.serial);
+        entry.epoch = uint8_t(firmware_.owner().controllerEpoch());
+        if (submitted.result != TwaiSubmit::SENT)
+            anomaly(KIND_TX, 0, submitted.frame.id, uint32_t(submitted.result), now);
+    }
 }
 
 void Soak::copyObservations(uint64_t now) noexcept {
@@ -991,6 +1010,8 @@ void Soak::recordStep(const Completion& done, uint64_t now) noexcept {
         add(stats.outcomes[unsigned(service.outcome)]);
     if (unsigned(done.reason) < SOAK_REASONS)
         add(stats.reasons[unsigned(done.reason)]);
+    if (service.outcome == C::SdoOutcome::TIMEOUT)
+        add(service.transmissionPossible ? stats.replyTimeouts : stats.localEnds);
     if (service.transmissionPossible && service.completedUs >= done.admittedUs) {
         const uint64_t elapsed = service.completedUs - done.admittedUs;
         const uint32_t latency = elapsed > UINT32_MAX ? uint32_t(UINT32_MAX) : uint32_t(elapsed);
@@ -1551,11 +1572,12 @@ bool Soak::formatSummary(uint64_t now) noexcept {
         const bool policy = channel && firmware_.owner().sdoReuse(channel->binding, reuse);
         const bool known = channel && firmware_.owner().health(channel->binding, health);
         const char* const policies[] = {"none", "marker", "nomarker"};
-        return put("SOAK_LINK n=%lu t=%llu node=%u reuse=%s timeouts=%lu aborts=%lu markers=%lu explicit=%lu "
-                   "explicitOk=%lu reopened=%lu failed=%lu other=%lu reuseStopped=%lu waits=%lu "
+        // Images before 2026-12-05 printed timeouts=, both kinds together.
+        return put("SOAK_LINK n=%lu t=%llu node=%u reuse=%s replyTimeouts=%lu localEnds=%lu aborts=%lu markers=%lu "
+                   "explicit=%lu explicitOk=%lu reopened=%lu failed=%lu other=%lu reuseStopped=%lu waits=%lu "
                    "noResponse=%u bootUps=%lu responded=%u lastResponse=%llu accepted=%u\n",
                    n, t, scope, policy && unsigned(reuse.policy) < 3 ? policies[unsigned(reuse.policy)] : "unknown",
-                   static_cast<unsigned long>(node.outcomes[unsigned(C::SdoOutcome::TIMEOUT)]),
+                   static_cast<unsigned long>(node.replyTimeouts), static_cast<unsigned long>(node.localEnds),
                    static_cast<unsigned long>(node.cleanupAborts), static_cast<unsigned long>(node.autoMarkers),
                    static_cast<unsigned long>(node.explicitMarkers), static_cast<unsigned long>(node.explicitOk),
                    static_cast<unsigned long>(node.reopened), static_cast<unsigned long>(node.markersFailed),

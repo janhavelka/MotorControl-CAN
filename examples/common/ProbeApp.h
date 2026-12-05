@@ -335,14 +335,33 @@ class ProbeApp {
      * within the original deadline. An attached supervisor can transfer a failed
      * field's terminal to its attempt history and admit an eligible repeat. The
      * final field terminal remains for advanceRead. Output pressure never gates service.
+     * When the turn's sessions, supervisor or read admitted SDO work after the owner turn,
+     * a dispatch turn (see dispatch) hands it off at the same nowUs: the owner's queue cutoff
+     * counts from admission, so a response timeout shorter than the gap between turns must
+     * not spend it waiting for the next turn.
      */
     bool service(uint64_t nowUs) noexcept;
     /** Service with explicit owner work bounds instead of the default nonzero budgets.
      * @param nowUs Supplied nondecreasing microseconds.
      * @param budget Caller work bounds, clamped/validated by the same owner; zero work stays zero.
+     * The same-turn dispatch uses only this budget's tx and starts, and runs only when both are
+     * nonzero.
      * @return Same service result/retention contract; at most one read field is admitted.
      */
     bool service(uint64_t nowUs, const MotorControlCANOwner::ServiceBudget& budget) noexcept;
+    /** Hand off work admitted since the last owner turn, without receiving or settling.
+     * One owner turn with only TX and start budgets: no receive, no TX reports or retirement
+     * callbacks, no recovery poll. At the owner's own last time (an equal time is valid) it
+     * moves no cutoff, and work admitted at that time cannot expire in it: its queue cutoff
+     * and deadline lie later. The attached device's interface check runs first, as before
+     * every owner turn. Sessions, the read and the platform are not advanced, and the app's
+     * own time is neither checked nor advanced; the next service turn does that.
+     * @param nowUs At least CanBusOwner::lastTimeUs; normally exactly that time.
+     * @return False for a time before the owner's, a failed device withdrawal or owner
+     * rejection; then nothing is handed off. A transport that needs a separate submission
+     * step (TwaiAdapter promote) still needs it after this call.
+     */
+    bool dispatch(uint64_t nowUs) noexcept;
     /** Open one axis's session: latest controlword and stop work. An active read's
      * reservation passes to the session, and later reads use the session's. Each
      * open session has a distinct fairness producer; a read reserves an unused
@@ -512,5 +531,6 @@ class ProbeApp {
                                       const MotorControlCAN::LICHUAN_C::ReadOptions& options,
                                       uint8_t mask, bool ordinary) noexcept;
     bool current() const noexcept;
+    bool dispatch(uint64_t nowUs, const MotorControlCANOwner::ServiceBudget& work) noexcept;
 };
 } // namespace MotorControlCANExample

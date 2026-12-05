@@ -509,6 +509,45 @@ def run_trials(run, args):
     return outcome
 
 
+def short_response_item(soak):
+    """Prompt 55 item (a) from one replayed trial's final counts (report.soak).
+
+    The item forces a reply timeout with a short response budget. A read that ended locally
+    (the owner's queue cutoff or deadline, or on images from 2026-12-05 any localEnds=) never
+    put that budget on the wire, and a trial with no request handed to the SDK exercised nothing:
+    either makes the item not exercised for this trial. Images before 2026-12-05 handed work
+    admitted after the owner's turn to the next pass, so with a budget shorter than a pass
+    their reads could end QUEUE_EXPIRED unsent.
+    """
+    final = (soak or {}).get("final") or {}
+    handed = queue = deadline = local = replies = 0
+    split = bool(final)
+    missing = not final
+    for counts in final.values():
+        reasons = counts.get("reason")
+        if counts.get("handed") is None or reasons is None:
+            missing = True
+            continue
+        handed += counts["handed"]
+        queue += reasons[1]  # CompletionReason::QUEUE_EXPIRED
+        deadline += reasons[2]  # CompletionReason::DEADLINE
+        if counts.get("localEnds") is None or counts.get("replyTimeouts") is None:
+            split = False
+        else:
+            local += counts["localEnds"]
+            replies += counts["replyTimeouts"]
+    reasons = []
+    if missing:
+        reasons.append("no_summary")
+    if queue or deadline or local:
+        reasons.append("local_end")
+    if not handed:
+        reasons.append("nothing_handed_off")
+    return {"verdict": "not_exercised" if reasons else "exercised", "why": reasons, "handed_off": handed,
+            "queue_expired": queue, "deadline": deadline, "local_ends": local if split else None,
+            "reply_timeouts": replies if split else None}
+
+
 def verdicts(run):
     """Replay every trial offline, the same way a later reader will."""
     rows = []
@@ -524,6 +563,10 @@ def verdicts(run):
                      "warning_count": len(report.warnings), "soak": report.soak,
                      "unknown": len(report.unknown), "malformed": len(report.malformed),
                      "bytes": report.bytes, "sha256": report.sha256})
+    if run.args.response_us is not None:
+        # A forced short response budget is prompt 55 item (a); see short_response_item.
+        for row in rows:
+            row["item_a"] = short_response_item(row["soak"])
     return rows
 
 
@@ -570,7 +613,16 @@ def execute(args, backend, clock):
     for row in rows:
         run.event("verdict", trial=row["trial"], verdict=row["verdict"], errors=row["error_count"],
                   soak=row["soak"], sha256=row["sha256"])
+        if "item_a" in row:
+            run.event("item_a", trial=row["trial"], **row["item_a"])
     run.close()
+    for row in rows:
+        if "item_a" in row:
+            item = row["item_a"]
+            print("ITEM_A trial=%d %s handed=%d queueExpired=%d deadline=%d localEnds=%s replyTimeouts=%s%s" % (
+                row["trial"], item["verdict"], item["handed_off"], item["queue_expired"], item["deadline"],
+                item["local_ends"], item["reply_timeouts"],
+                " why=" + ",".join(item["why"]) if item["why"] else ""))
     print("Evidence:", directory)
     if status != "captured" or worst & {"incomplete", "inconsistent"}:
         return 1
@@ -586,9 +638,11 @@ def dry_run(args, directory, end_wall, remaining):
         0, int(remaining), args.interval_ms, args.summary_s, READS[args.reads], repair_tail(args)))
     if repair_tail(args) is not None:
         print("  prompt 55 repair: response %d us (0 default), nodes mask %d, marker budget %d ms (0 none); "
-              "each summary's SOAK_LINK names the reuse policy (reuse=) and counts timeouts, "
-              "aborts, markers, reopenings and failures; mask bit 4 adds SOAK_ABSENT for node 3" %
+              "each summary's SOAK_LINK names the reuse policy (reuse=) and counts reply timeouts, "
+              "local ends, aborts, markers, reopenings and failures; mask bit 4 adds SOAK_ABSENT for node 3" %
               repair_tail(args))
+        if args.response_us is not None:
+            print("  item (a): ITEM_A per trial, not exercised on any local end or with nothing handed off")
     print("  reads %s, each node in turn: %s" % (args.reads, json.dumps(OBJECTS)))
     print("  write %s" % directory)
 

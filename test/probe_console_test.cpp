@@ -1152,16 +1152,18 @@ void selfRepairObservationsOfASilentNode() {
     const std::string out = rig.command("@22 health link");
     contains(out, "\"lastResponseUs\":null");
     // The fixture's heartbeat 0x705 comes with every request. A heartbeat is an answer (guide rule
-    // C3): the one with the marker's request (24 us) ended the probe's miss streak, so the streak
-    // holds the marker's miss (43 us) alone, while the miss total holds both.
-    contains(out, "\"lastHeartbeatUs\":\"24\",\"bootUps\":0,\"lastBootUpUs\":null,\"consecutiveNoResponse\":1}");
+    // C3): the one with the marker's request (23 us) ended the probe's miss streak, so the streak
+    // holds the marker's miss (42 us) alone, while the miss total holds both. Each request leaves
+    // in the turn that admits it (probe 1 us, marker 22 us), so every time is one turn earlier
+    // than when admitted work waited for the next owner turn.
+    contains(out, "\"lastHeartbeatUs\":\"23\",\"bootUps\":0,\"lastBootUpUs\":null,\"consecutiveNoResponse\":1}");
     contains(rig.command("@23 health counts"), "\"totalSuccess\":0,\"totalErrors\":0,\"totalMisses\":2,"
-                                               "\"abortsSent\":2,\"lastAbortSentUs\":\"44\",\"abortsReceived\":0,"
+                                               "\"abortsSent\":2,\"lastAbortSentUs\":\"43\",\"abortsReceived\":0,"
                                                "\"lastAbortReceivedUs\":null,\"resyncs\":0,\"lastResyncUs\":null}");
     // The failure streak counts errors and misses; only an answered service ends it.
     contains(rig.command("@24 health"), "\"state\":\"DEGRADED\",\"totalSuccess\":0,\"totalFailures\":2,"
                                         "\"consecutiveFailures\":2,\"lastError\":\"INVALID_CONFIG\"");
-    contains(rig.command("@25 stats times"), "\"times\":[null,null,null,null,null,\"44\",null,null,null]}");
+    contains(rig.command("@25 stats times"), "\"times\":[null,null,null,null,null,\"43\",null,null,null]}");
 }
 void jsonTranscript() {
     Rig rig;

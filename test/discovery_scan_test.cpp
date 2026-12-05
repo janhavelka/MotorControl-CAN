@@ -195,6 +195,15 @@ struct Rig {
         CHECK(scan.service(actual, time));
         CHECK(scan.summary().servicesAdmitted <= admitted + 1);
     }
+    // ProbeApp hands off work in the turn that admits it. To hold a request queued, this
+    // fixture turn runs the plan's budget without TX, then the scan's own advance.
+    void admitWithoutTx(uint64_t time) {
+        now = wire.now = time;
+        O::ServiceBudget budget = OwnerRig::budget();
+        budget.tx = 0;
+        CHECK(app.service(time, budget));
+        CHECK(scan.advance(actual, time));
+    }
     void finish() {
         for (unsigned i = 0; i < 200 && scan.active(); ++i)
             turn(now + 1);
@@ -404,8 +413,12 @@ void cancellationAndDeadline() {
         rig.wire.silent[0] = true;
         CHECK(rig.scan.begin(rig.plan(E::DiscoveryMode::PROBE), rig.actual, 0, 100));
         for (unsigned i = 0;
-             i < 10 && (!rig.app.pendingRequest().owner || (sent && !rig.wire.sentCount)); ++i)
-            rig.turn(rig.now + 1);
+             i < 10 && (!rig.app.pendingRequest().owner || (sent && !rig.wire.sentCount)); ++i) {
+            if (sent)
+                rig.turn(rig.now + 1);
+            else
+                rig.admitWithoutTx(rig.now + 1); // Admitted, still queued.
+        }
         CHECK(rig.app.pendingRequest().owner && rig.wire.sentCount == sent);
         CHECK(rig.scan.cancel(rig.now) && !rig.scan.result(0));
         rig.finish();

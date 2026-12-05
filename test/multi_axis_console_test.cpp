@@ -180,8 +180,16 @@ void independentStopAndSelection() {
     CHECK(r.two.drive.moving && r.motionTwo.normalResult().id == otherId);
     contains(r.bytes.output, "\"command\":\"stop\",\"ok\":true,\"status\":\"OK\",\"result\":\"accepted\",\"operation_id\":3,\"axis_id\":101");
     CHECK(r.app.selected() && r.app.selected()->channel.binding.logicalAxisId == 102);
+    // The stop ends axis one's move, whose records fill the two ordinary reply slots. A line
+    // fed directly while they are full gets no reply (outputDropped), so let that move's
+    // terminal record out first.
+    const char* moveTerminal = "\"type\":\"terminal\",\"id\":11,\"command\":\"move\"";
+    for (unsigned n = 0; n < 200 && r.bytes.output.find(moveTerminal) == std::string::npos; ++n)
+        r.tick();
+    contains(r.bytes.output, moveTerminal);
     const std::string pending = r.command("@14 result 2");
     contains(pending, "\"result\":\"pending\"");
+    CHECK(!r.console.stats().outputDropped);
     const unsigned sent = r.wire.sentCount;
     contains(r.command("@15 stop 99"), "\"ok\":false");
     CHECK(!downloadsFrom(r, sent, 0x6040, 2));

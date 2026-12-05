@@ -343,6 +343,9 @@ void ownerTask(void*) {
         // The application, console, runtime and job share one owner. Install failure stays
         // serviceable for an explicit recovery, and queue deadlines progress with the bus down.
         espCanService(uint64_t(esp_timer_get_time()));
+        // After the pass's last admission: hand it off now, not a pass later, since the
+        // owner's queue cutoff counts from admission.
+        firmware.dispatchAdmitted();
         const FirmwareBootStatus next = firmwareStatus(firmware, platformReady);
         if (next != status) {
             status = next;

@@ -258,7 +258,7 @@ struct Rig {
                 emcy[node - 1] = services.node(uint8_t(node - 1))->emcyCount;
             }
         if (app) {
-            CHECK(app->service(now));
+            CHECK(app->service(now, work)); // The default equals ProbeApp's own turn budget.
         } else {
             CHECK(owner.service(now, work));
             if (serviceA)
@@ -1997,7 +1997,9 @@ void stopInterruptsProbeRead() {
         // The next read.
         CHECK(r.probe.requestState(r.now, r.now + 2000, reads(), STATE_MASK));
         r.drive[0].answer = false;
-        r.step(); // The first field is admitted, not yet sent.
+        // The first field is admitted, not yet sent: ProbeApp hands admitted work off in the
+        // same turn, so this turn has no TX budget.
+        r.turn(r.now + 1, budget(8, 0, 8, 2, 1));
         unsigned field = r.wire.sentCount;
         if (onWire) {
             r.step();

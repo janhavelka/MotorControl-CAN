@@ -291,6 +291,7 @@ struct Rig {
             driver.deliver();
             firmware.service();
             soak.service(console.now);
+            firmware.dispatchAdmitted(); // main.cpp's end of pass.
         }
     }
     unsigned count(const char* text) const {
@@ -503,6 +504,8 @@ void testTimeoutResyncsAndContinues() {
     const E::SoakNodeStats& one = rig->soak.nodeStats(1);
     CHECK(!one.stopped && one.operations >= 10 && one.operationsOk == 0);
     CHECK(one.outcomes[unsigned(C::SdoOutcome::TIMEOUT)] >= one.operations - 1);
+    // Every read reached the SDK: each timeout is a reply timeout, none ended locally.
+    CHECK(one.replyTimeouts == one.outcomes[unsigned(C::SdoOutcome::TIMEOUT)] && !one.localEnds);
     CHECK(one.cleanupAborts >= one.operations - 1 && one.autoMarkers >= one.operations - 1);
     CHECK(one.reopened == one.autoMarkers || one.reopened + 1 == one.autoMarkers);
     CHECK(!one.markersFailed && !one.explicitMarkers && !one.reuseStopped);
@@ -517,7 +520,8 @@ void testTimeoutResyncsAndContinues() {
             CHECK(f.data[1] == 0x41 && f.data[2] == 0x60 && f.data[4] == 0 && f.data[5] == 0 && f.data[6] == 4 &&
                   f.data[7] == 5);
     CHECK(rig->has("SOAK_BEGIN ") && rig->has(" nodes=1 markerMs=0 lifetime=100000 "));
-    CHECK(rig->has("SOAK_LINK ") && rig->has(" node=1 reuse=marker timeouts="));
+    CHECK(rig->has("SOAK_LINK ") && rig->has(" node=1 reuse=marker replyTimeouts="));
+    CHECK(rig->has(" localEnds=0 aborts="));
     rig->linesContiguous();
 }
 void testPerBindingTimeouts() {
@@ -546,8 +550,9 @@ void testShortBudgetNeedsMarkerBudget() {
         std::unique_ptr<Rig> rig(new Rig);
         E::SoakPlan p = plan(1, 4);
         p.nodes = 1;
-        // A 2 ms timeout admits a service on the next 1 ms turn. Its reply reaches the
-        // receiver about 3 ms after handoff. The marker uses the same simulated device.
+        // The end-of-pass handoff submits each read in the pass that admits it. Its reply
+        // reaches the receiver about 3 ms after handoff, past the 2 ms timeout. The marker
+        // uses the same simulated device.
         p.responseUs = 2000;
         rig->driver.replyDelayUs = 2000;
         p.markerMs = budget ? 100 : 0;
@@ -575,6 +580,38 @@ void testShortBudgetNeedsMarkerBudget() {
         CHECK(rig->firmware.owner().sdoReuse(binding, reuse) && !reuse.markerResponseTimeoutUs);
         rig->linesContiguous();
     }
+}
+// Prompt 55 bench item (a): a 1000 us response budget, below the reply time, with 1 ms passes.
+// The owner's queue cutoff is admission plus that budget. ProbeApp admits each read field after
+// its owner turn and hands it off in the same turn, so every read reaches the controller and
+// times out waiting for its reply: SOAK_LINK counts reply timeouts only. Images before
+// 2026-12-05 left the field queued until the next pass's owner turn, which already reached the
+// cutoff: QUEUE_EXPIRED, nothing sent, and every timeout a local end.
+void testShortResponseReachesTheWire() {
+    std::unique_ptr<Rig> rig(new Rig);
+    E::SoakPlan p = plan(1, 4);
+    p.nodes = 1;
+    p.responseUs = 1000;
+    p.markerMs = 100;
+    rig->driver.replyDelayUs = 2000;
+    CHECK(rig->soak.begin(p, rig->console.now) == E::SoakAdmission::ACCEPTED);
+    rig->turns(3000);
+    const E::SoakNodeStats& one = rig->soak.nodeStats(1);
+    const uint32_t timeouts = one.outcomes[unsigned(C::SdoOutcome::TIMEOUT)];
+    CHECK(one.operations >= 8 && !one.operationsOk && !one.stopped && timeouts >= one.operations - 1);
+    CHECK(one.replyTimeouts == timeouts && !one.localEnds);
+    CHECK(!one.reasons[unsigned(O::CompletionReason::QUEUE_EXPIRED)]);
+    CHECK(!one.reasons[unsigned(O::CompletionReason::DEADLINE)]);
+    CHECK(one.latencyCount == one.steps && one.cleanupAborts >= one.operations - 1);
+    CHECK(one.autoMarkers >= one.operations - 1);
+    size_t reads = 0;
+    for (const Sent& sent : rig->driver.sent)
+        reads += sent.index == 0x6041;
+    CHECK(reads >= one.operations - 1);
+    rig->turns(2000); // Past the 4 s duration: the final summary.
+    CHECK(!rig->soak.active());
+    CHECK(rig->has(" node=1 reuse=marker replyTimeouts=") && rig->has(" localEnds=0 aborts="));
+    rig->linesContiguous();
 }
 // Prompt 55's absent node 3 beside nodes 1 and 2 (bench item c). With the fixture's two channels a plan
 // naming it is refused and leaves nothing. With the bench image's third channel its route is configured
@@ -631,6 +668,9 @@ void testAbsentNode() {
     CHECK(!one.stopped && !two.stopped && one.operationsOk >= 100 && two.operationsOk >= 100);
     CHECK(one.operationsOk + 2 >= two.operationsOk && two.operationsOk + 2 >= one.operationsOk);
     CHECK(!one.operationsFailed && !two.operationsFailed && !one.autoMarkers && !two.autoMarkers);
+    // Node 3's probe is handed over at the end of a pass and node 2's next read in the following
+    // owner turn. The tap keeps both records for the soak's next take: no trace anomaly.
+    CHECK(!rig->tap.overwritten());
     rig->turns(2000); // Past the 6 s duration: the final summary carries the absent node's line.
     CHECK(!rig->soak.active());
     CHECK(rig->has(" node=3 probes=1 answered=0 timeouts=1 other=0 refused=0 explicit=1 held=") &&
@@ -964,6 +1004,7 @@ static void testProbeDropRetry() {
         CHECK(fw.service());
         if (fw.owner().result(app.pendingRequest())) CHECK(app.advanceRead(now));
         supervisor.service(state,E::CanRuntimeStats(),now);
+        fw.dispatchAdmitted(); // main.cpp's end of pass: still within the probe's hold.
     }
     const auto& d = rig->tap.probeDrop();
     CHECK(d.phase == E::ProbeDrop::DROPPED && d.serial && d.operation == app.readContext().operation);
@@ -1053,6 +1094,7 @@ int main(int argc, char** argv) {
     testRepairParse();
     testTimeoutResyncsAndContinues();
     testShortBudgetNeedsMarkerBudget();
+    testShortResponseReachesTheWire();
     testAbsentNode();
     testBootAndEmcy();
     testHeartbeatGapsAndNmt();

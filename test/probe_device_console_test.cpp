@@ -205,6 +205,21 @@ struct Rig {
         CHECK(evidence.service(now));
         console.service(now);
     }
+    // ProbeApp hands work off in the turn that admits it. This turn has no TX budget, so a field
+    // it admits stays queued.
+    void admitWithoutTx() {
+        ++now;
+        bytes.now = now;
+        CHECK(wire.fake.setTime(now));
+        O::ServiceBudget budget;
+        budget.rx = O::CanBusOwner::RX_LIMIT;
+        budget.events = O::CanBusOwner::EVENT_LIMIT;
+        budget.starts = O::CanBusOwner::START_LIMIT;
+        budget.recovery = 1;
+        CHECK(app.service(now, budget));
+        CHECK(evidence.service(now));
+        console.service(now);
+    }
     void drain(unsigned count = 1000) {
         for (unsigned i = 0; i < count; ++i)
             turn();
@@ -410,6 +425,11 @@ void monitorOwnsSampleGaps() {
         r.turn();
     CHECK(r.device.monitoring() && r.app.readContext().state == M::ReadState::EMPTY);
     CHECK(r.wire.stateCount == 2);
+    // Let the first sample's records out (16 bytes a turn) so each refusal below is read
+    // within its own 50 turns, still inside the monitor's gap.
+    for (unsigned i = 0; i < 100 && r.platform.stats().outputUsed; ++i)
+        r.turn();
+    CHECK(r.device.monitoring() && !r.platform.stats().outputUsed && r.wire.stateCount == 2);
     const char* competitors[] = {"@30 probe", "@31 host 0", "@32 discover probe 100 0"};
     for (const char* command : competitors) {
         contains(r.command(command, 50), "\"ok\":false");
@@ -818,7 +838,9 @@ void discoveryInterfaceChangePreventsHandoff() {
     for (unsigned turns = 1; turns <= 2; ++turns) {
         Rig r;
         r.line("@10 discover identity 1000 0");
-        r.drain(turns);
+        r.drain(1);
+        if (turns == 2)
+            r.admitWithoutTx();
         CHECK(r.device.discovery().active() && r.app.readContext().state == M::ReadState::ACTIVE);
         CHECK(r.attempts() == 0);
         if (turns == 2)

@@ -260,6 +260,27 @@ bool FirmwareProbe::service() noexcept {
     }
     return true;
 }
+bool FirmwareProbe::dispatchAdmitted() noexcept {
+    if (!running_ || failure_ != FirmwareFailure::NONE)
+        return false;
+    // The owner's own last time: at least every admission this pass, and no cutoff moves.
+    const uint64_t now = owner_.lastTimeUs();
+    uint32_t start = 0, end = 0;
+    const bool timed = platform_.cycles(start);
+    if (!app_.dispatch(now))
+        return false;
+    transport_.promote(owner_, now);
+    if (timed && platform_.cycles(end)) {
+        const uint32_t spent = end - start; // Modulo 2^32 within one call.
+        if (phase_.dispatches != UINT32_MAX)
+            ++phase_.dispatches;
+        if (phase_.dispatchSum <= UINT64_MAX - spent)
+            phase_.dispatchSum += spent;
+        if (spent > phase_.dispatchMax)
+            phase_.dispatchMax = spent;
+    }
+    return true;
+}
 namespace {
 ConsoleBusState busState(TwaiErrorState state) noexcept {
     switch (state) {

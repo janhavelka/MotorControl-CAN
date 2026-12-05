@@ -494,6 +494,7 @@ bool ProbeApp::service(uint64_t now, const ServiceBudget& budget) noexcept {
     if (!owner_.service(now, budget))
         return false;
     lastUs_ = now;
+    const uint8_t queuedAfterTurn = owner_.resources().queued;
     for (AxisSession* session : axes_)
         if (session)
             session->service(now);
@@ -527,12 +528,35 @@ bool ProbeApp::service(uint64_t now, const ServiceBudget& budget) noexcept {
             }
         }
     }
+    // Work admitted above would otherwise wait for the next turn, and its queue cutoff counts
+    // from admission (C10). Work still queued from the owner turn keeps its place and budget.
+    if (budget.tx && budget.starts && owner_.resources().queued > queuedAfterTurn &&
+        !dispatch(now, budget))
+        return false;
     platform_.service();
     if (managedRead_ && driverRead_.read.state != M::ReadState::ACTIVE) {
         managedRead_->finish(driverRead_.read.status,now,true);
         managedRead_ = nullptr;
     }
     return true;
+}
+bool ProbeApp::dispatch(uint64_t now) noexcept {
+    ServiceBudget budget;
+    budget.tx = CanBusOwner::TX_LIMIT;
+    budget.starts = CanBusOwner::START_LIMIT;
+    return dispatch(now, budget);
+}
+bool ProbeApp::dispatch(uint64_t now, const ServiceBudget& work) noexcept {
+    // Only the owner moves here, so the owner's time is the bound. The app's own time may be
+    // later (a read advanced at a fresh time) and is neither checked nor advanced.
+    if (now < owner_.lastTimeUs())
+        return false;
+    if (device_ && !device_->beforeService(now))
+        return false;
+    ServiceBudget budget; // No receive, reports, retirement callbacks or recovery poll.
+    budget.tx = work.tx;
+    budget.starts = work.starts;
+    return owner_.service(now, budget);
 }
 bool ProbeApp::advanceRead(uint64_t now) noexcept {
     const Completion* terminal = owner_.result(pending_);

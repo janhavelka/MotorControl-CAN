@@ -169,6 +169,11 @@ struct FirmwarePhaseTiming {
     uint32_t turns = 0;                 ///< Running turns measured in this window, saturating.
     uint64_t sum[PHASES] = {};          ///< Cycles per phase over the window.
     uint32_t max[PHASES] = {};          ///< Largest single-turn cycles per phase.
+    /** FirmwareProbe::dispatchAdmitted calls measured in this window, saturating. Each is a
+     * separate dispatch-only owner turn plus one promote, outside the four phases above. */
+    uint32_t dispatches = 0;
+    uint64_t dispatchSum = 0; ///< Cycles of those calls over the window.
+    uint32_t dispatchMax = 0; ///< Largest single dispatchAdmitted call.
 };
 /** One stationary assembly; the borrowed service store remains the sole node table.
  * Construction performs no I/O. prepare validates the board and requests a configured
@@ -242,6 +247,22 @@ class FirmwareProbe {
      * Caller invokes its scheduling idle after this call, including failure.
      */
     bool service() noexcept;
+    /** Hand off work admitted after this pass's service turn (bench records, console,
+     * runtime commands, SYNC) in the same pass: ProbeApp::dispatch, then one promote, both at
+     * the owner's own last time. The owner's queue cutoff counts from admission, so a response
+     * timeout shorter than one pass would otherwise expire before the next service turn.
+     * Call once per pass after the last admission and before the scheduling idle. It receives
+     * nothing, takes no TX report, polls no recovery and copies no TWAI events, so ISR facts
+     * and the receive boundary stay for the next service turn. The time is not fresh: an SDK
+     * submission here starts the reply clock at that earlier owner time, which can only
+     * shorten the real reply window. With a one-frame SDK queue, promote submits nothing while
+     * the frame submitted in this pass's service turn awaits its TX-done event; that frame's
+     * successor waits in the adapter for the next turn, under the same handoff cutoff.
+     * @return True when the owner turn ran. False, with nothing handed off, while not running,
+     * after a latched progression failure, or when ProbeApp::dispatch refused; a refusal
+     * latches no failure, and the next service turn checks time and progression as usual.
+     */
+    bool dispatchAdmitted() noexcept;
     /** @return Local controller/application progression only; never drive readiness. */
     bool running() const noexcept { return running_; }
     /** @return True only after a failed driver install on a prepared board, while explicit owner

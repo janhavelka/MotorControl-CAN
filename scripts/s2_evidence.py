@@ -455,9 +455,12 @@ GRAMMAR = (
     Row("SOAK_HIST", "SOAK_HIST ", "soak", "n:u t:u node:u b:s", "t"),
     Row("SOAK_OUT", "SOAK_OUT ", "soak", "n:u t:u node:u sdo:s reason:s read:s", "t"),
     # Prompt 55: one node's route reuse policy, repair steps and presence observations per summary.
+    # Images from 2026-12-05 split timeouts= into replyTimeouts= (the request reached the SDK) and
+    # localEnds= (ended before it did); SoakChecker requires exactly one of the two forms.
     Row("SOAK_LINK", "SOAK_LINK ", "soak",
-        "n:u t:u node:u reuse:s timeouts:u aborts:u markers:u explicit:u explicitOk:u reopened:u failed:u "
-        "other:u reuseStopped:u waits:u noResponse:u bootUps:u responded:b lastResponse:u accepted:b", "t"),
+        "n:u t:u node:u reuse:s timeouts:u? replyTimeouts:u? localEnds:u? aborts:u markers:u explicit:u "
+        "explicitOk:u reopened:u failed:u other:u reuseStopped:u waits:u noResponse:u bootUps:u responded:b "
+        "lastResponse:u accepted:b", "t"),
     Row("SOAK_ABORT", "SOAK_ABORT ", "soak", "n:u t:u node:u a0:s a1:s a2:s a3:s other:u", "t"),
     # Prompt 55 bench item (c): the absent node 3's probes and the owner's presence observations of it,
     # after the fixture nodes' lines of a summary, only when the plan names it.
@@ -2718,6 +2721,11 @@ class SoakChecker:
                     self._counter_vector(record, name, size)
             elif kind == "SOAK_ABORT":
                 self._abort_counts(record)
+            elif kind == "SOAK_LINK":
+                split = ("replyTimeouts" in values, "localEnds" in values)
+                if split[0] != split[1] or ("timeouts" in values) == split[0]:
+                    self._error("soak_link_timeouts", record.number,
+                                "needs timeouts= alone or replyTimeouts= with localEnds=")
             self.latest[(kind, values.get("node"))] = values
             if kind == "SOAK_SUM":
                 self.final_summary = {}
@@ -2832,6 +2840,33 @@ class SoakChecker:
             return None
         return counts + [record.values["other"]]
 
+    def final_counts(self):
+        """Nodes 1 and 2's counters from their latest summary lines, for campaign verdicts.
+
+        handed counts terminals whose request reached the SDK (SOAK_HIST samples only those),
+        sdo and reason are SOAK_OUT's vectors, and the SOAK_LINK timeout fields are None where
+        the image did not print them. A malformed vector is None; its error is reported elsewhere.
+        """
+        def vector(values, name, size):
+            text = values.get(name, "") if values else ""
+            if not re.fullmatch(r"[0-9]+(?:,[0-9]+){%d}" % (size - 1), text):
+                return None
+            return [int(value) for value in text.split(",")]
+
+        out = {}
+        for node in (1, 2):
+            hist = self.latest.get(("SOAK_HIST", node))
+            result = self.latest.get(("SOAK_OUT", node))
+            link = self.latest.get(("SOAK_LINK", node)) or {}
+            if hist is None and result is None and not link:
+                continue
+            buckets = vector(hist, "b", 8)
+            out[str(node)] = {"handed": sum(buckets) if buckets is not None else None,
+                              "sdo": vector(result, "sdo", 12), "reason": vector(result, "reason", 8),
+                              "timeouts": link.get("timeouts"), "replyTimeouts": link.get("replyTimeouts"),
+                              "localEnds": link.get("localEnds")}
+        return out
+
     def _finish_node_summary(self, node):
         """Check final counting units, comparing rows only after their node settled."""
         state = self.final_summary.get(("SOAK_NODE", node))
@@ -2913,7 +2948,8 @@ def check_soak(report, records, trial=None):
                    "lines": dict(checker.counts), "anomalies": dict(checker.anomalies),
                    "nodes_stopped": {str(k): v for k, v in checker.stopped.items()},
                    "lost_lines": checker.lost_lines,
-                   "signals": len(checker.last), "note_counts": dict(checker.code_counts)}
+                   "signals": len(checker.last), "note_counts": dict(checker.code_counts),
+                   "final": checker.final_counts()}
     return checker
 
 

@@ -311,6 +311,20 @@ to the adapter without modifying the copied transfer. Per-frame response/segment
 budgets stay clamped to the same overall deadline. No polling or unrelated
 traffic renews it.
 
+The queue cutoff (admission time plus the response timeout) counts while work waits for a
+turn with TX budget. An application that admits after its owner turn therefore hands that
+work off before its next scheduled turn, or a response timeout shorter than its turn interval
+ends the work `QUEUE_EXPIRED` unsent. The examples run a dispatch-only turn for this:
+`ProbeApp::dispatch` (only `tx` and `starts` nonzero) at the owner's own last time, which
+is valid because time is only nondecreasing. It moves no cutoff, and work admitted at that
+time cannot expire in it. `ProbeApp::service` does this itself when its sessions or read
+admitted work, and `FirmwareProbe::dispatchAdmitted` ends each firmware pass with it and the
+adapter's promote. A dispatch turn receives nothing. A boot-up or EMCY frame that reaches the
+receive queue after the pass's receive step is processed by the next full turn, as if it had
+arrived just after that transmission. A route's EMCY fence before a trigger therefore covers
+frames received up to the pass's owner turn. Work already handed off follows the usual
+uncertainty rules.
+
 | `ServiceBudget` | Per-turn maximum | Zero behavior |
 | --- | --- | --- |
 | `rx` | 8 receive callback calls, stop on empty | No controller receive calls |

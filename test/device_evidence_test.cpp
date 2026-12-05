@@ -233,6 +233,18 @@ struct Rig {
             CHECK(wire.receiveCalls == receives && wire.transmitted == sent);
         }
     }
+    // Admit without a handoff: the start budget admits the read's field after the owner turn,
+    // and the zero TX budget lets neither that turn nor a same-turn dispatch send it.
+    void admitWithoutTx(uint64_t time) {
+        wire.now = now = time;
+        O::ServiceBudget budget;
+        budget.rx = O::CanBusOwner::RX_LIMIT;
+        budget.events = O::CanBusOwner::EVENT_LIMIT;
+        budget.starts = O::CanBusOwner::START_LIMIT;
+        budget.recovery = 1;
+        CHECK(app.service(time, budget));
+        CHECK(evidence.service(time));
+    }
     void finish() {
         for (unsigned i = 0; i < 100 && !evidence.record()->terminal; ++i)
             turn(now + 1);
@@ -523,7 +535,7 @@ void experimentsInterruptAndReset() {
           E::EvidenceAdmission::READ_EFFECT_UNQUALIFIED);
     Rig queued;
     CHECK(queued.evidence.request(queued.plan(), 0) == E::EvidenceAdmission::ACCEPTED);
-    queued.turn(0);
+    queued.admitWithoutTx(0); // Queued, never handed off.
     CHECK(queued.evidence.interrupt(1));
     CHECK(queued.evidence.record()->terminal && !queued.evidence.record()->read.uncertain &&
           !queued.wire.transmitted);
@@ -701,7 +713,7 @@ void boundedLossAndTime() {
     E::AcquisitionPlan finite = deadline.plan();
     finite.deadlineUs = 1;
     CHECK(deadline.evidence.request(finite, 0) == E::EvidenceAdmission::ACCEPTED);
-    deadline.turn(0);
+    deadline.admitWithoutTx(0);
     deadline.turn(1); // Overall cutoff wins before a queued frame can leave.
     CHECK(deadline.evidence.record()->terminal &&
           deadline.evidence.record()->read.outcome == M::ReadOutcome::DEADLINE &&
@@ -746,7 +758,9 @@ void boundedLossAndTime() {
 void fullTurnFitsTheTrace() {
     Rig rig;
     CHECK(rig.evidence.request(rig.plan(), 0) == E::EvidenceAdmission::ACCEPTED);
-    rig.turn(0); // The application admits its first read after this owner turn.
+    // The application admits its first read after this owner turn; without TX budget it stays
+    // queued, so the next turn holds RX at the budget plus that TX.
+    rig.admitWithoutTx(0);
     CHECK(rig.wire.transmitted == 0);
     for (unsigned i = 0; i < O::CanBusOwner::RX_LIMIT; ++i)
         rig.wire.push(frame(0x706, 1), 0);
@@ -820,7 +834,7 @@ void traceOverflowLetsTheSentRequestSettle() {
 void traceOverflowWithdrawsTheUnstartedField() {
     Rig rig;
     CHECK(rig.evidence.request(rig.plan(), 0) == E::EvidenceAdmission::ACCEPTED);
-    rig.turn(0);
+    rig.admitWithoutTx(0);
     const O::RequestId admitted = rig.app.pendingRequest();
     CHECK(admitted.owner && !rig.owner.mayHaveTransmitted(admitted) && rig.wire.transmitted == 0);
     O::ServiceBudget receiveOnly; // An owner turn that starts nothing still fills the trace.

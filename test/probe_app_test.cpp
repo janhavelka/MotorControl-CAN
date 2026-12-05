@@ -112,6 +112,18 @@ struct Rig {
         CHECK(bytes.readCalls - reads <= E::ProbePlatform::INPUT_BUDGET);
         CHECK(bytes.writeCalls - writes <= E::ProbePlatform::OUTPUT_BUDGET);
     }
+    // Admit without a handoff: the start budget lets the app admit its field after the owner
+    // turn, and the zero TX budget lets neither that turn nor a same-turn dispatch send it.
+    void admitWithoutTx(uint64_t time) {
+        CHECK(fake.setTime(time));
+        now = bytes.now = time;
+        O::ServiceBudget budget;
+        budget.rx = O::CanBusOwner::RX_LIMIT;
+        budget.events = O::CanBusOwner::EVENT_LIMIT;
+        budget.starts = O::CanBusOwner::START_LIMIT;
+        budget.recovery = 1;
+        CHECK(app.service(time, budget));
+    }
     void finish(bool inspectLifetime = false) {
         for (unsigned i = 0; i < 100 && app.readContext().state == M::ReadState::ACTIVE; ++i) {
             turn(now + 1);
@@ -282,7 +294,7 @@ void cancellationAndQueueCutoff() {
     Rig rig;
     rig.select();
     CHECK(rig.app.requestIdentity(0, 1000, options()));
-    rig.turn(0); // Admit after owner service; request is queued and has not crossed TX.
+    rig.admitWithoutTx(0); // Admitted after owner service; queued, has not crossed TX.
     const O::RequestId id = rig.app.pendingRequest();
     CHECK(id.owner && !rig.fake.transmitted());
     CHECK(rig.owner.cancel(id, 10) == O::Cancel::CANCELLED);
@@ -297,14 +309,40 @@ void cancellationAndQueueCutoff() {
     Rig delayed;
     delayed.select();
     CHECK(delayed.app.requestConfig(0, 1000, options()));
-    delayed.turn(0);
+    delayed.admitWithoutTx(0);
     const O::RequestId queued = delayed.app.pendingRequest();
-    delayed.turn(50); // Exact initial queue cutoff, before the overall cutoff.
+    delayed.turn(50); // Past the initial queue cutoff, before the overall cutoff.
     CHECK(delayed.fake.transmitted() == 0);
     CHECK(delayed.owner.result(queued)->reason == O::CompletionReason::QUEUE_EXPIRED);
     CHECK(delayed.app.advanceRead(50));
     CHECK(delayed.app.readContext().evidence.outcome == C::SdoOutcome::TIMEOUT);
     CHECK(!delayed.app.readContext().uncertain && delayed.app.releaseRead());
+}
+// The S2 owner turns are about one pass (3.5 ms) apart, and the owner's queue cutoff is
+// admission plus the response timeout (C10). A field the app admits after its owner turn
+// must reach the transport in the same service call: otherwise a timeout shorter than the
+// turn gap ends QUEUE_EXPIRED with nothing sent.
+void dispatchAfterOwnerTurn() {
+    Rig rig(E::FakeTransport::Mode::SILENT);
+    rig.select();
+    L::ReadOptions shortTimeout;
+    shortTimeout.responseTimeoutUs = 20; // Shorter than the 100 us gap between the turns below.
+    CHECK(rig.app.requestIdentity(0, 1000, shortTimeout));
+    rig.turn(0); // The owner turn finds no work; the app then admits the first field.
+    const O::RequestId id = rig.app.pendingRequest();
+    CHECK(id.owner && !rig.owner.result(id));
+    CHECK(rig.fake.transmitted() == 1 && rig.fake.transmitCalls() == 1); // Exactly one handoff.
+    CHECK(!rig.services.unresolved(0));
+    rig.turn(100); // No reply arrives before the reply cutoff at 20 us.
+    const O::Completion* terminal = rig.owner.result(id);
+    CHECK(terminal && terminal->reason == O::CompletionReason::SERVICE);
+    CHECK(terminal->service.outcome == C::SdoOutcome::TIMEOUT && terminal->service.transmissionPossible);
+    CHECK(terminal->controllerAccepted && rig.services.unresolved(0));
+    CHECK(rig.fake.transmitted() == 1);
+    CHECK(rig.app.advanceRead(100));
+    CHECK(rig.app.readContext().state == M::ReadState::FAILED);
+    CHECK(rig.app.readContext().evidence.outcome == C::SdoOutcome::TIMEOUT);
+    CHECK(rig.app.readContext().uncertain && rig.app.releaseRead());
 }
 void resetInvalidatesCurrentEvidence() {
     Rig complete;
@@ -325,7 +363,7 @@ void resetInvalidatesCurrentEvidence() {
     Rig pending;
     pending.select();
     CHECK(pending.app.requestConfig(0, 1000, options()));
-    pending.turn(0);
+    pending.admitWithoutTx(0);
     const O::RequestId id = pending.app.pendingRequest();
     CHECK(pending.fake.push(heartbeat(0)));
     pending.turn(1);
@@ -493,6 +531,7 @@ int main() {
     pressureAndBytes();
     timeAndCallbacks();
     cancellationAndQueueCutoff();
+    dispatchAfterOwnerTurn();
     resetInvalidatesCurrentEvidence();
     fakeBoundsAndAtomicRefusals();
     advanceRefusedWhileReleaseCannotRun();

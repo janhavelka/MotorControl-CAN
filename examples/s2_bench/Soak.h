@@ -127,6 +127,8 @@ class SoakTwaiTap {
      * @return True on first arming with a retired controller handoff and inactive capture. */
     bool armProbeDrop(uint32_t epoch, uint64_t now, bool acceptedAtArm) noexcept;
     /** Name the owner's current native read and its exact original ticket before servicing TWAI.
+     * The probe's first frame is admitted and handed over in one owner turn, after this call, so
+     * the tap holds it unsent (DEFERRED) until the next call, once per arming.
      * @param read Current application read, inspected synchronously.
      * @param id Application's current admission. A new ticket after the original disables the experiment.
      * @param epoch Current local controller epoch.
@@ -138,14 +140,21 @@ class SoakTwaiTap {
     const ProbeDrop& probeDrop() const noexcept { return probe_; }
     /** True between arming and its one successful match, cancellation or expiry. */
     bool watchingProbe() const noexcept { return probe_.phase >= ProbeDrop::ARMED && probe_.phase <= ProbeDrop::CONFIRMED; }
-    /** Take the latest SENT or failed submission. DEFERRED is only counted.
+    enum {
+        /** SENT or failed submissions kept until taken. The end-of-pass handoff and the next
+         * owner turn can each hand the SDK one frame before the soak's next take. */
+        RECORDS = 2
+    };
+    /** Take the oldest retained SENT or failed submission. DEFERRED is only counted.
      * @param output Published only on true.
      * @return True for one retained record not yet taken.
      */
     bool take(SoakSubmission& output) noexcept;
-    /** @return Saturating count of attempts deferred with no SDK contact. */
+    /** @return Saturating count of attempts deferred with no SDK contact, including the armed
+     * probe's frame held here until trackProbeDrop could name it. */
     uint32_t deferred() const noexcept { return deferred_; }
-    /** @return Saturating count of records replaced before they were taken. */
+    /** @return Saturating count of records replaced before they were taken: a submission
+     * arriving while RECORDS are untaken replaces the oldest. */
     uint32_t overwritten() const noexcept { return overwritten_; }
     /** Refuse every later submission at this boundary until openTransmit. No I/O. */
     void closeTransmit() noexcept { closed_ = true; }
@@ -180,10 +189,13 @@ class SoakTwaiTap {
     ProbeDrop probe_;
     uint64_t probeTurnUs_ = 0;
     uint32_t probeResponseUs_ = 0;
-    SoakSubmission latest_;
+    uint32_t probeTracks_ = 0, probeHoldTrack_ = 0; ///< trackProbeDrop calls; the one at the hold.
+    bool probeHeld_ = false; ///< The armed probe's frame was held once (one hold per arming).
+    SoakSubmission records_[RECORDS]; ///< Oldest first.
+    unsigned recordCount_ = 0;
     ReceiveRing* ring_ = nullptr;
     uint32_t deferred_ = 0, overwritten_ = 0, refused_ = 0, outstandingSerial_ = 0;
-    bool present_ = false, closed_ = false, outstanding_ = false, uncertain_ = false;
+    bool closed_ = false, outstanding_ = false, uncertain_ = false;
 };
 /** Local resource sample; the SDK calls behind it live in the firmware entry. */
 struct SoakResources {
@@ -263,6 +275,13 @@ struct SoakNodeStats {
     uint8_t abortCodes;      ///< Used table entries.
     bool stopped;            ///< Reads ended for this node: its route stayed unresolved or exhausted.
     // Prompt 55 repair counts on this node's channel, from owner diagnostics and the soak's own marker.
+    /** SdoOutcome::TIMEOUT terminals whose request reached the SDK (transmission possible): the
+     * reply, or the overall deadline, ran out after submission. */
+    uint32_t replyTimeouts;
+    /** SdoOutcome::TIMEOUT terminals with no request handed to the SDK: the owner's queue cutoff
+     * (QUEUE_EXPIRED), the overall deadline while waiting (DEADLINE) or the adapter's handoff
+     * cutoff ended them locally. The short response budget never reached the wire. */
+    uint32_t localEnds;
     uint32_t cleanupAborts;  ///< Client abort frames handed to the controller (0x80 command byte).
     uint32_t autoMarkers;    ///< The owner's own markers (RESYNC MARKER_ADMITTED).
     uint32_t markersFailed;  ///< RESYNC MARKER_FAILED.

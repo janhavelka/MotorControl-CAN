@@ -1076,8 +1076,12 @@ void tapRetirementEvidence() {
     const size_t sent = inner.sent.size();
     CHECK(d.submit(d.context, frame(0x601, 8, 0x40), 14) == E::TwaiSubmit::FAILED_UNSENT);
     CHECK(inner.sent.size() == sent && tap.refused() == 1 && tap.sdkRetired());
+    // The tap keeps the two latest records, oldest first: 11's was replaced untaken.
     E::SoakSubmission taken;
+    CHECK(tap.overwritten() == 1);
+    CHECK(tap.take(taken) && taken.result == E::TwaiSubmit::FAILED_UNCERTAIN && taken.serial == 13);
     CHECK(tap.take(taken) && taken.result == E::TwaiSubmit::FAILED_UNSENT && taken.serial == 14);
+    CHECK(!tap.take(taken));
     tap.openTransmit();
     CHECK(d.submit(d.context, frame(0x601, 8, 0x40), 15) == E::TwaiSubmit::SENT && inner.sent.size() == sent + 1);
 }

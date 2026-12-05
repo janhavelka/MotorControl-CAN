@@ -1140,12 +1140,15 @@ void formatTiming(const TimingWindow& w, unsigned index, char* out, size_t size)
         using F = E::FirmwarePhaseTiming;
         formatLine(out, size,
                    "TIMING phase cpuMhz=%u turns=%lu pollMean=%lu pollMax=%lu appMean=%lu appMax=%lu "
-                   "promoteMean=%lu promoteMax=%lu evidenceMean=%lu evidenceMax=%lu\n",
+                   "promoteMean=%lu promoteMax=%lu evidenceMean=%lu evidenceMax=%lu dispatches=%lu "
+                   "dispatchMean=%lu dispatchMax=%lu\n",
                    unsigned(CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ), static_cast<unsigned long>(f.turns),
                    mean(f.sum[F::POLL], f.turns), static_cast<unsigned long>(f.max[F::POLL]),
                    mean(f.sum[F::APP], f.turns), static_cast<unsigned long>(f.max[F::APP]),
                    mean(f.sum[F::PROMOTE], f.turns), static_cast<unsigned long>(f.max[F::PROMOTE]),
-                   mean(f.sum[F::EVIDENCE], f.turns), static_cast<unsigned long>(f.max[F::EVIDENCE]));
+                   mean(f.sum[F::EVIDENCE], f.turns), static_cast<unsigned long>(f.max[F::EVIDENCE]),
+                   static_cast<unsigned long>(f.dispatches), mean(f.dispatchSum, f.dispatches),
+                   static_cast<unsigned long>(f.dispatchMax));
     } else if (index == 2) {
         const E::TwaiTiming& d = w.twai;
         formatLine(out, size,
@@ -2588,6 +2591,10 @@ void ownerTask(void*) {
         }
         {
             E::espCanService(uint64_t(esp_timer_get_time()));
+            // After the last admission of the pass (records, console, runtime, SYNC): hand that
+            // work off now. Its queue cutoff counts from admission, and the next service turn
+            // is a pass away.
+            firmware.dispatchAdmitted();
             const O::OwnerResources resources = firmware.owner().resources();
             passMeter.sample(resources.queued, resources.active, resources.retained);
             E::espCanEndPass(uint64_t(passStartUs), firmware, driver);

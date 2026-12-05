@@ -1435,6 +1435,55 @@ void phaseTiming() {
     const E::FirmwarePhaseTiming next = r.firmware.takePhaseTiming();
     CHECK(next.turns == 0 && next.sum[0] == 0 && next.max[0] == 0);
 }
+// Work admitted after the firmware's turn (a bench record, a console command) counts its queue
+// cutoff from admission. dispatchAdmitted hands it over in the same pass, at the owner's own time,
+// without receiving or polling anything; without it the next pass finds the cutoff gone.
+void dispatchAdmittedHandsOffLateWork() {
+    for (unsigned dispatch = 0; dispatch < 2; ++dispatch) {
+        Rig r;
+        CHECK(!r.firmware.dispatchAdmitted()); // Not running.
+        CHECK(r.firmware.begin(config()));
+        r.turn(10);
+        O::CanBusOwner& owner = r.firmware.owner();
+        O::SequenceId sequence;
+        CHECK(owner.beginSequence(target().channel.binding, 1, 10, sequence));
+        CHECK(owner.beginOperation(sequence, 1, 1010, 10));
+        O::BusRequest request;
+        request.sequence = sequence;
+        request.transfer.channel = target().channel;
+        request.transfer.operation = request.transfer.request = 1;
+        request.transfer.step = 1;
+        request.transfer.index = 0x1017;
+        request.transfer.direction = C::SdoDirection::UPLOAD;
+        request.transfer.size = 2;
+        request.transfer.deadlineUs = 1010;
+        request.transfer.responseTimeoutUs = 40; // Queue cutoff 50 us: before a next pass at 60 us.
+        O::RequestId id;
+        CHECK(owner.admit(request, 10, id) == O::BusAdmission::ACCEPTED);
+        const unsigned events = r.driver.eventCalls, receives = r.driver.receives;
+        r.firmware.takePhaseTiming();
+        if (dispatch) {
+            CHECK(r.firmware.dispatchAdmitted());
+            CHECK(r.driver.submits == 1 && r.driver.sent[0].id == 0x605 &&
+                  r.driver.sent[0].data[0] == 0x40 && r.driver.sent[0].data[1] == 0x17);
+            CHECK(r.driver.eventCalls == events && r.driver.receives == receives);
+            CHECK(owner.lastTimeUs() == 10 && !owner.result(id));
+            const E::FirmwarePhaseTiming window = r.firmware.takePhaseTiming();
+            CHECK(window.turns == 0 && window.dispatches == 1 && window.dispatchSum == 7 &&
+                  window.dispatchMax == 7);
+            CHECK(r.firmware.dispatchAdmitted() && r.driver.submits == 1); // Nothing more to hand over.
+            r.driver.reply();
+            r.turn(30); // The reply clock started at the handover.
+            const O::Completion* done = owner.result(id);
+            CHECK(done && done->reason == O::CompletionReason::SERVICE &&
+                  done->service.outcome == C::SdoOutcome::SUCCESS && done->controllerAccepted);
+        } else {
+            r.turn(60);
+            const O::Completion* done = owner.result(id);
+            CHECK(done && done->reason == O::CompletionReason::QUEUE_EXPIRED && r.driver.submits == 0);
+        }
+    }
+}
 void explicitRecoveryAfterInstallFailure() {
     Rig r(true);
     r.driver.startOk = false;
@@ -1470,6 +1519,7 @@ void explicitRecoveryAfterInstallFailure() {
 int main() {
     startup();
     phaseTiming();
+    dispatchAdmittedHandsOffLateWork();
     clockBoundariesAndRetirement();
     typedReadUnderPressure();
     saturationAndExplicitRecovery();
