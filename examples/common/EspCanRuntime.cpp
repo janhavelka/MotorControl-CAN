@@ -42,6 +42,12 @@ CanWatchdogStatus g_watchdog;
 std::atomic<bool> g_withhold(false);
 uint32_t g_installAttempts = 0;
 uint32_t g_installFailures = 0;
+// The stack high-water mark is already the task's lifetime minimum, but reading it scans the unused
+// stack byte by byte. Reading it once per kStackSampleUs keeps the reported minimum exact (at most
+// that late) without the scan on every owner pass (backlog S33).
+constexpr int64_t kStackSampleUs = 100000;
+int64_t g_stackSampledUs = -1;
+uint32_t g_stackFree = UINT32_MAX;
 
 void lock(void*) { portENTER_CRITICAL(&g_statsMux); }
 void unlock(void*) { portEXIT_CRITICAL(&g_statsMux); }
@@ -234,11 +240,15 @@ void espCanEndPass(uint64_t startedUs, FirmwareProbe& firmware, IdfTwaiDriver& d
         g_watchdog = watchdog;
         unlock(nullptr);
     }
-    // The pinned IDF FreeRTOS port reports the minimum free stack in bytes.
-    const uint32_t stackFree = uxTaskGetStackHighWaterMark(nullptr);
+    const int64_t sampled = esp_timer_get_time();
+    if (g_stackSampledUs < 0 || sampled - g_stackSampledUs >= kStackSampleUs) {
+        // The pinned IDF FreeRTOS port reports the minimum free stack in bytes.
+        g_stackFree = uxTaskGetStackHighWaterMark(nullptr);
+        g_stackSampledUs = sampled;
+    }
     const int64_t end = esp_timer_get_time();
     if (end >= 0)
-        canRuntimeServiceHealth(g_ingress, startedUs, uint64_t(end), stackFree, kSlowPassUs);
+        canRuntimeServiceHealth(g_ingress, startedUs, uint64_t(end), g_stackFree, kSlowPassUs);
 }
 CanWatchdogStatus espCanWatchdogStatus() noexcept {
     lock(nullptr);

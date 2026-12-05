@@ -4,6 +4,11 @@
 
 ### Startup checks on hardware (prompt 66 campaign)
 
+- The S2 and ESP-IDF probe images read the CAN task's stack high-water mark once
+  per 100 ms instead of at the end of every owner pass. The read scans the unused
+  stack byte by byte; on the S2 it cost about 0.7 ms per pass. The reported
+  minimum stays exact, at most 100 ms late. In a 60 s soak, the pass work mean fell from
+  3437 to 2634 us and the SDO step mean from 4439 to 3838 us (backlog S33).
 - Fixed the console discovery scan, which never advanced on the S2 and ESP-IDF
   probe images: the console passed its own clock sample, but the scan accepts only
   the owner's completed-turn time. `startup start` stayed busy and `config save`
