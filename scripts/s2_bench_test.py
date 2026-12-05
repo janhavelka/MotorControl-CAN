@@ -17,6 +17,90 @@ import s2_bench as bench  # noqa: E402
 import s2_evidence as evidence  # noqa: E402
 
 PONG = "PONG target=esp32s2 base=%s elf=%s sdk=v5.5.5 running=1 active=%d silent=0 pinsReady=1 soak=%d t=5%s\n"
+# Prompt 63 item 6: an `f` run as test/mixed_frames_test.cpp's rig prints it (testReplies): every frame sent and
+# released, with an SDO reply, an EMCY, a heartbeat and a frame on the plan's own 0x680 after frame 0.
+MIXED_OBSERVED = (
+    "MIXED begin frames=5 plan=shared ranges=3 review=20261205 reviewed=24 windowUs=200000 deadlineUs=100000 "
+    "t=1003000; each frame sent once, no retry\n"
+    "MIXED counters at=before t=1003000 rx=0 tx=0 txRej=0 dropped=0 rxLost=0 unmatched=0 busOff=0 "
+    "txExpired=0 reuseStopped=0 abortsReceived=0 resyncs=0\n"
+    "MIXED bus at=before read=1 t=1003000 known=0 state=unknown tec=0 rec=0 busErrors=0 arbLost=0\n"
+    "MIXED node=1 at=before configured=1 nmt=0 nmtSeen=0 heartbeat=0 lastHeartbeat=0 bootUps=0 emcy=0 "
+    "sessions=0 unresolved=0 stopped=0\n"
+    "MIXED node=2 at=before configured=1 nmt=0 nmtSeen=0 heartbeat=0 lastHeartbeat=0 bootUps=0 emcy=0 "
+    "sessions=0 unresolved=0 stopped=0\n"
+    "MIXED frame=0 id=18040601 ext=1 dlc=8 data=4000100000000000 admission=accepted admitted=1004000 "
+    "outcome=local-tx terminal=1006000 handed=1 enqueued=1 handoff=1005000 retired=1 retiredAt=1006000 "
+    "unsent=0 report=1 transmitted=1 earliest=1005000 latest=1006000 sdk=sent serial=1 released=1\n"
+    "MIXED window frame=0 from=1003000 end=1206000 sdo1=1 sdo2=0 emcy1=1 emcy2=0 boot=0 heartbeats=1 raw=1 "
+    "other=1\n"
+    "MIXED rx frame=0 why=sdo1 id=581 ext=0 rtr=0 dlc=8 data=4300100000000000 exact=0 t=0 bounds=1 "
+    "lo=1005600 hi=1005900 epoch=1\n"
+    "MIXED rx frame=0 why=emcy1 id=81 ext=0 rtr=0 dlc=8 data=0000000000000000 exact=0 t=0 bounds=1 "
+    "lo=1005600 hi=1005900 epoch=1\n"
+    "MIXED rx frame=0 why=plan id=680 ext=0 rtr=0 dlc=2 data=1100 exact=0 t=0 bounds=1 lo=1005600 hi=1005900 "
+    "epoch=1\n"
+    "MIXED frame=1 id=680 ext=0 dlc=8 data=4000100000000000 admission=accepted admitted=1206000 "
+    "outcome=local-tx terminal=1208000 handed=1 enqueued=1 handoff=1207000 retired=1 retiredAt=1208000 "
+    "unsent=0 report=1 transmitted=1 earliest=1207000 latest=1208000 sdk=sent serial=2 released=1\n"
+    "MIXED window frame=1 from=1206000 end=1408000 sdo1=0 sdo2=0 emcy1=0 emcy2=0 boot=0 heartbeats=0 raw=0 "
+    "other=0\n"
+    "MIXED frame=2 id=681 ext=0 dlc=8 data=4000100000000000 admission=accepted admitted=1408000 "
+    "outcome=local-tx terminal=1410000 handed=1 enqueued=1 handoff=1409000 retired=1 retiredAt=1410000 "
+    "unsent=0 report=1 transmitted=1 earliest=1409000 latest=1410000 sdk=sent serial=3 released=1\n"
+    "MIXED window frame=2 from=1408000 end=1610000 sdo1=0 sdo2=1 emcy1=0 emcy2=0 boot=0 heartbeats=0 raw=0 "
+    "other=0\n"
+    "MIXED rx frame=2 why=sdo2 id=582 ext=0 rtr=0 dlc=8 data=8000000000000000 exact=0 t=0 bounds=1 "
+    "lo=1409600 hi=1409900 epoch=1\n"
+    "MIXED frame=3 id=682 ext=0 dlc=8 data=4000100000000000 admission=accepted admitted=1610000 "
+    "outcome=local-tx terminal=1612000 handed=1 enqueued=1 handoff=1611000 retired=1 retiredAt=1612000 "
+    "unsent=0 report=1 transmitted=1 earliest=1611000 latest=1612000 sdk=sent serial=4 released=1\n"
+    "MIXED window frame=3 from=1610000 end=1812000 sdo1=0 sdo2=0 emcy1=0 emcy2=0 boot=0 heartbeats=0 raw=0 "
+    "other=0\n"
+    "MIXED frame=4 id=6df ext=0 dlc=8 data=4000100000000000 admission=accepted admitted=1812000 "
+    "outcome=local-tx terminal=1814000 handed=1 enqueued=1 handoff=1813000 retired=1 retiredAt=1814000 "
+    "unsent=0 report=1 transmitted=1 earliest=1813000 latest=1814000 sdk=sent serial=5 released=1\n"
+    "MIXED window frame=4 from=1812000 end=2014000 sdo1=0 sdo2=0 emcy1=0 emcy2=0 boot=0 heartbeats=0 raw=0 "
+    "other=0\n"
+    "MIXED counters at=after t=2015000 rx=6 tx=5 txRej=0 dropped=0 rxLost=0 unmatched=3 busOff=0 txExpired=0 "
+    "reuseStopped=0 abortsReceived=1 resyncs=0\n"
+    "MIXED bus at=after read=1 t=2015000 known=0 state=unknown tec=0 rec=0 busErrors=0 arbLost=0\n"
+    "MIXED node=1 at=after configured=1 nmt=5 nmtSeen=1 heartbeat=1 lastHeartbeat=1006000 bootUps=0 emcy=1 "
+    "sessions=0 unresolved=1 stopped=0\n"
+    "MIXED node=2 at=after configured=1 nmt=0 nmtSeen=0 heartbeat=0 lastHeartbeat=0 bootUps=0 emcy=0 "
+    "sessions=0 unresolved=1 stopped=0\n"
+    "MIXED end verdict=observed frames=5 sent=5 transmitted=5 released=5 deactivated=1 replies=2 emcy=1 "
+    "bootUps=0 raw=1 seen=4 seenLost=0 ringDropped=0 controller=0 stale=0 otherTx=0 quiet=0 t=2015000; "
+    "observation only, no qualification\n")
+# testHeld: frame 0's report never arrives, so the run ends incomplete with its raw domain held, and the late
+# report then lets the firmware deactivate it.
+MIXED_HELD = (
+    "MIXED begin frames=5 plan=shared ranges=3 review=20261205 reviewed=24 windowUs=200000 deadlineUs=100000 "
+    "t=1003000; each frame sent once, no retry\n"
+    "MIXED counters at=before t=1003000 rx=0 tx=0 txRej=0 dropped=0 rxLost=0 unmatched=0 busOff=0 txExpired=0 "
+    "reuseStopped=0 abortsReceived=0 resyncs=0\n"
+    "MIXED bus at=before read=0\n"
+    "MIXED node=1 at=before configured=1 nmt=0 nmtSeen=0 heartbeat=0 lastHeartbeat=0 bootUps=0 emcy=0 sessions=0 "
+    "unresolved=0 stopped=0\n"
+    "MIXED node=2 at=before configured=0\n"
+    "MIXED frame=0 id=18040601 ext=1 dlc=8 data=4000100000000000 admission=accepted admitted=1004000 "
+    "outcome=deadline terminal=1104000 handed=1 enqueued=1 handoff=1005000 retired=0 retiredAt=0 unsent=0 report=0 "
+    "transmitted=0 earliest=0 latest=0 sdk=sent serial=1 released=0\n"
+    "MIXED window frame=0 from=1003000 end=1304000 sdo1=0 sdo2=0 emcy1=0 emcy2=0 boot=0 heartbeats=0 raw=0 other=0\n"
+    "MIXED frame=1 id=680 ext=0 dlc=8 data=4000100000000000 admission=skipped\n"
+    "MIXED frame=2 id=681 ext=0 dlc=8 data=4000100000000000 admission=skipped\n"
+    "MIXED frame=3 id=682 ext=0 dlc=8 data=4000100000000000 admission=skipped\n"
+    "MIXED frame=4 id=6df ext=0 dlc=8 data=4000100000000000 admission=skipped\n"
+    "MIXED counters at=after t=2304000 rx=0 tx=0 txRej=0 dropped=0 rxLost=0 unmatched=0 busOff=0 txExpired=1 "
+    "reuseStopped=0 abortsReceived=0 resyncs=0\n"
+    "MIXED bus at=after read=0\n"
+    "MIXED node=1 at=after configured=1 nmt=0 nmtSeen=0 heartbeat=0 lastHeartbeat=0 bootUps=0 emcy=0 sessions=0 "
+    "unresolved=0 stopped=0\n"
+    "MIXED node=2 at=after configured=0\n"
+    "MIXED end verdict=incomplete frames=5 sent=1 transmitted=0 released=0 deactivated=0 replies=0 emcy=0 bootUps=0 "
+    "raw=0 seen=0 seenLost=0 ringDropped=0 controller=0 stale=0 otherTx=0 quiet=1 t=2304000; observation only, "
+    "no qualification\n"
+    "MIXED released t=2320000; raw domain deactivated, CANopen configuration unlocked\n")
 NAMES = {"A": "readiness-actions", "I": "readiness-io", "U": "readiness-tuning", "M": "mode1", "E": "enable",
          "S": "stop", "P": "position", "R": "rearm", "G": "move", "H": "readiness-history",
          "Q": "released-quick", "W": "word67", "L": "relative", "D": "settings-2202", "J": "io-di3",
@@ -560,6 +644,7 @@ class Board:
         # The reply to x (BenchRoute::closeSessions through formatSessionsLine); None: an image without it.
         self.sessions = ("SESSIONS closed node1=1 node2=0 kept1=60 kept2=00 motion=2; nothing sent; latest "
                          "controlwords dropped; fences, trials and caps kept\n")
+        self.mixed = None  # The lines answering f (examples/s2_bench/MixedFrames.cpp); None: an image without it.
         self.closed = False
 
     @property
@@ -592,6 +677,8 @@ class Board:
             self.queue.extend((self.sessions or "UNKNOWN command; no action\n").encode("ascii"))
         elif data in (b"v", b"b"):
             self.queue.extend(self.readiness)
+        elif data == b"f":
+            self.queue.extend((self.mixed or "UNKNOWN command; no action\n").encode("ascii"))
         return len(data)
 
     def close(self):
@@ -3520,6 +3607,99 @@ class BenchTest(unittest.TestCase):
                          [("SESSIONS_CLOSED", "parsed"), ("SESSIONS_REFUSED", "parsed")])
         self.assertEqual(lines[0].values, {"node1": 1, "node2": 1, "kept1": 0x21, "kept2": 0, "motion": 12})
         self.assertEqual(lines[1].values, {"reason": "owner", "node1": 1, "node2": 0})
+
+    def mixed_run(self, lines, stale=b""):
+        self.clear_output()
+        board = Board()
+        board.mixed = lines
+        board.queue.extend(stale)
+        status, out, _ = self.run_main(["--command", "mixed-frames", "--seconds", "1"], Backend(board))
+        self.assertEqual(board.writes, [b"f"])  # One byte: no ping, no retry, no release.
+        return status, self.meta(), out
+
+    def test_mixed_frames_end_line_and_reviewed_table_decide_the_status(self):
+        status, meta, out = self.mixed_run(MIXED_OBSERVED)
+        self.assertEqual((status, meta["reply_status"], meta["tx_hex"]), (0, 0, "66"))
+        mixed = meta["mixed"]
+        self.assertEqual((mixed["verdict"], mixed["qualified"], mixed["consistent"], mixed["window_ms"]),
+                         ("observed", False, True, 200))
+        self.assertEqual((mixed["quiet"], mixed["replies"], mixed["emcy"], mixed["raw"], mixed["deactivated"]),
+                         (False, 2, 1, 1, True))
+        self.assertEqual([(f["id"], f["extended"], f["outcome"]) for f in mixed["frames"]],
+                         [("18040601", True, "local-tx"), ("680", False, "local-tx"), ("681", False, "local-tx"),
+                          ("682", False, "local-tx"), ("6df", False, "local-tx")])
+        self.assertIn("MIXED end verdict=observed", out)
+        report = evidence.replay_capture(self.output, manifest=self.output / "none.json")
+        self.assertEqual((report.verdict, report.errors), ("control", []))
+        self.assertIn("MIXED_RX", report.kinds)
+        # Incomplete, the raw domain released only after the end line: a consistent record of a failure, 3.
+        status, meta, _ = self.mixed_run(MIXED_HELD)
+        self.assertEqual((status, meta["mixed"]["verdict"], meta["mixed"]["consistent"]), (3, "incomplete", True))
+        self.assertEqual((meta["mixed"]["deactivated"], meta["mixed"]["released_later"]), (False, True))
+        self.assertEqual(evidence.replay_capture(self.output, manifest=self.output / "none.json").errors, [])
+        # Refused before anything is sent: 2, and no summary facts.
+        for line in ("MIXED refused reason=owner; nothing sent\n", "MIXED refused reason=claimed id=681; nothing sent\n",
+                     "MIXED refused reason=memory; nothing sent\n",
+                     "MIXED_ACTIVE refused; only p, s and L until MIXED end, no work\n",
+                     "REFUSED reason=startup-policy; use shared console\n"):
+            status, meta, _ = self.mixed_run(line)
+            self.assertEqual((status, meta["mixed"]["verdict"]), (2, None), line)
+        # An image without f, or a stale end line already waiting: no reply, 1.
+        status, meta, _ = self.mixed_run(None, stale=MIXED_OBSERVED.encode("ascii"))
+        self.assertEqual((status, meta["reply"], meta["mixed"]["verdict"]), (1, None, None))
+
+    def test_mixed_frames_lines_that_contradict_the_review_are_damaged(self):
+        cases = {
+            "frame 2 is not the reviewed frame": MIXED_OBSERVED.replace("frame=2 id=681", "frame=2 id=683"),
+            "frame 0 is not the reviewed frame": MIXED_OBSERVED.replace("id=18040601 ext=1", "id=601 ext=0"),
+            "end counts disagree": MIXED_OBSERVED.replace("sent=5 transmitted=5", "sent=5 transmitted=4"),
+            "end verdict observed contradicts": re.sub(r"(MIXED frame=3 [^\n]*?)outcome=local-tx",
+                                                       r"\1outcome=deadline", MIXED_OBSERVED),
+            "frame 4 window line missing": re.sub(r"MIXED window frame=4 [^\n]*\n", "", MIXED_OBSERVED),
+            "frame lines out of order or missing": re.sub(r"MIXED frame=1 [^\n]*\n", "", MIXED_OBSERVED),
+            "1 begin and 2 end lines": MIXED_OBSERVED + MIXED_OBSERVED.splitlines(True)[-1],
+            "malformed": MIXED_OBSERVED.replace("data=4300100000000000", "data=43001"),
+            # A frame line that lost a field falls back to the unsent form, whose admission contradicts it.
+            "accepted without its result": MIXED_OBSERVED.replace("handed=1 enqueued=1 handoff=1005000",
+                                                                  "handed=1 handoff=1005000"),
+            "unexpected fields": MIXED_OBSERVED.replace("other=0\n", "other=0 later=1\n", 1),
+            "not the reviewed frame": re.sub(r"MIXED frame=4 [^\n]*\n",
+                                             "MIXED frame=4 id=6df ext=0 dlc=8 data=2b00100000000000 "
+                                             "admission=skipped\n", MIXED_OBSERVED),
+        }
+        for problem, lines in cases.items():
+            self.assertNotEqual(lines, MIXED_OBSERVED, problem)
+            status, meta, _ = self.mixed_run(lines)
+            self.assertEqual((status, meta["mixed"]["consistent"], meta["mixed"]["qualified"]), (1, False, False),
+                             problem)
+            self.assertTrue(any(problem in text for text in meta["mixed"]["problems"]),
+                            (problem, meta["mixed"]["problems"]))
+
+    def test_mixed_frames_dry_run_and_table(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            status = bench.main(BASE + ["--command", "mixed-frames", "--dry-run"], Untouchable(), Clock(), Operator())
+        self.assertEqual(status, 0)
+        text = out.getvalue()
+        self.assertIn("send once: b'f', capture 8.0 s", text)
+        self.assertIn("18040601 (29-bit), 680 (11-bit), 681 (11-bit), 682 (11-bit), 6DF (11-bit)", text)
+        self.assertIn("never qualified", text)
+        self.assertIn("exit 0 on 'MIXED end verdict=observed', 3 on 'MIXED end verdict=incomplete', 2 on "
+                      "'MIXED refused'", text)
+        self.assertFalse(self.output.exists())
+        self.assertEqual([name for name, byte in bench.COMMANDS.items() if byte == b"f"], ["mixed-frames"])
+        # The host table is the firmware's (examples/s2_bench/MixedFrames.cpp FRAMES and PAYLOAD).
+        source = (evidence.ROOT / "examples/s2_bench/MixedFrames.cpp").read_text(encoding="utf-8")
+        table = re.search(r"FRAMES\[MIXED_FRAMES\] = \{(.*?)\};", source, re.S).group(1)
+        self.assertEqual([(int(i, 16), e == "true") for i, e in re.findall(r"\{0x([0-9a-f]+)u, (true|false)\}", table)],
+                         list(bench.MIXED_FRAMES))
+        payload = re.search(r"PAYLOAD\[8\] = \{([^}]*)\}", source).group(1)
+        self.assertEqual("".join("%02x" % int(b, 16) for b in payload.split(",")), bench.MIXED_PAYLOAD)
+        self.assertIn("MIXED_WINDOW_US = %d," % bench.MIXED_WINDOW_US,
+                      (evidence.ROOT / "examples/s2_bench/MixedFrames.h").read_text(encoding="utf-8"))
+        for argv in (["--command", "mixed-frames", "--node", "1"], ["--command", "mixed-frames", "--seconds", "31"]):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                bench.main(BASE + argv + ["--output", str(self.output)], Untouchable(), Clock(), Operator())
 
     def test_single_byte_commands_unchanged(self):
         board = Board()

@@ -177,6 +177,23 @@ with 'r' first) or a session has work in flight. The firmware's reply decides th
 "SESSIONS closed", 2 for "SESSIONS refused", 1 for no such line (an image without the command answers
 "UNKNOWN command"). Closing drops each session's latest controlword: a later route that needs one refuses
 as after an MCU restart, while fences, trial identities and the per-boot caps stay in the firmware.
+
+mixed-frames (prompt 63 item 6) sends one 'f': the firmware puts five reviewed frames that are not CANopen
+services on the CANopen fixture, each once with no retry, through one shared raw domain that it declares with
+the owner's reviewed identifier plan and deactivates at the end, so CANopen keeps working in the same MCU boot.
+They are the 29-bit data frame 0x18040601, whose base-ID field and low 11 bits are both 0x601 (node 1's SDO
+request identifier), and the 11-bit data frames 0x680, 0x681, 0x682 and 0x6DF, in the block CiA 301 leaves
+unassigned below the reserved 0x6E0-0x6FF; each is DLC 8 with the read-shaped payload 40 00 10 00 00 00 00 00
+(an SDO upload request of 1000:00, never an NMT command). The expectation is no SDO reply on 0x581/0x582 and
+no EMCY or boot-up. The firmware lists, per frame, the owner's raw result and what arrives until 200 ms after
+its terminal, and before and after the run the owner counters, the controller's error counters and each node's
+NMT, heartbeat and EMCY facts. It refuses with nothing sent unless CAN runs and no console axis, capture,
+trial, record, soak, NMT request, listing, watch, marker or row holds work; the owner refuses a plan that
+touches a configured CANopen identifier, and that refusal is reported, never bypassed. The run's state
+is allocated at 'f' and freed after the run; "reason=memory" means it did not fit, with nothing sent. The exit
+status: 0 for "MIXED end verdict=observed", 3 for "verdict=incomplete", 2 for a refusal, 1 for no end line or
+lines that contradict the reviewed frame table. request.json "mixed" holds the host's summary. "observed" is
+one run's local observation, never a qualification; a local TX report is not a receiver's acknowledgement.
 """
 import argparse
 from collections import Counter
@@ -200,11 +217,22 @@ COMMANDS = {"ping": b"p", "start": b"c", "stats": b"s",
             "trial-abort": b"A", "close-sessions": b"x",
             # Prompt 55 (PONG pdo=8): the owner's cached link lines, which send nothing on CAN, and one
             # explicit marker read on node 1 or 2 for a route that no owner resync step reopens.
-            "link": b"L", "marker1": b"y", "marker2": b"z"}
+            "link": b"L", "marker1": b"y", "marker2": b"z",
+            # Prompt 63 item 6: five reviewed non-CANopen frames, each once, through one shared raw domain.
+            "mixed-frames": b"f"}
 # Single-byte commands whose reply line decides the exit status: (prefix, status) in order; no such line is 1.
 READINESS_REPLIES = (("MOTION_READINESS admitted:", 0), ("MOTION_READINESS refused; no work", 2))
 REPLIES = {"close-sessions": (("SESSIONS closed ", 0), ("SESSIONS refused ", 2)),
-           "motion-readiness1": READINESS_REPLIES, "motion-readiness2": READINESS_REPLIES}
+           "motion-readiness1": READINESS_REPLIES, "motion-readiness2": READINESS_REPLIES,
+           "mixed-frames": (("MIXED end verdict=observed ", 0), ("MIXED end verdict=incomplete ", 3),
+                            ("MIXED refused ", 2), ("MIXED_ACTIVE refused", 2), ("REFUSED reason=", 2))}
+# The reviewed frames of examples/s2_bench/MixedFrames.cpp in send order, (identifier, extended), all DLC 8
+# with MIXED_PAYLOAD. A capture whose frame lines differ from this table contradicts the review.
+MIXED_FRAMES = ((0x18040601, True), (0x680, False), (0x681, False), (0x682, False), (0x6DF, False))
+MIXED_PAYLOAD = "4000100000000000"
+MIXED_WINDOW_US = 200000
+# A run takes about one second; a late report adds its 100 ms deadline and the 1 s release bound.
+MIXED_SECONDS = 8.0
 # A trial's exit status after a velocity record that may have left its node turning (velocity_alert).
 VELOCITY_ALERT_STATUS = 4
 # The recorded fixture, as in s2_soak.py and s2_flash.py. A changed fixture needs a reviewed edit.
@@ -1515,6 +1543,70 @@ def reply_line(command, data):
     return None, 1
 
 
+def mixed_summary(data):
+    """Check a mixed-frame capture's lines against the reviewed table; an observation, never a qualification.
+
+    Returns the end line's verdict and facts, and every contradiction found: a malformed or repeated line,
+    a frame that is not the reviewed one, a missing window, or end counts that disagree with the frame lines.
+    """
+    import s2_evidence  # Imported here: s2_evidence imports this module's COMMANDS.
+    records, _ = s2_evidence.parse_bytes(bytes(data))
+    # A refusal is the reply, not a run line; a MIXED line no row fits is a damaged one.
+    lines = [r for r in records if r.kind.startswith("MIXED_") or (r.kind == "UNKNOWN" and r.raw.startswith("MIXED"))]
+    problems = ["line %d malformed: %s" % (r.number, r.reason or r.raw) for r in lines if r.status != "parsed"]
+    problems += ["line %d has unexpected fields %s" % (r.number, ",".join(sorted(r.extra)))
+                 for r in lines if r.status == "parsed" and r.extra]
+    parsed = [r for r in lines if r.status == "parsed"]
+    begins = [r.values for r in parsed if r.kind == "MIXED_BEGIN"]
+    ends = [r.values for r in parsed if r.kind == "MIXED_END"]
+    frames = [r.values for r in parsed if r.kind in ("MIXED_FRAME", "MIXED_FRAME_UNSENT")]
+    windows = [r.values["frame"] for r in parsed if r.kind == "MIXED_WINDOW"]
+    rx = [r.values for r in parsed if r.kind == "MIXED_RX"]
+    summary = {"verdict": ends[0]["verdict"] if len(ends) == 1 else None, "qualified": False,
+               "window_ms": MIXED_WINDOW_US // 1000, "frames": [], "quiet": None, "problems": problems}
+    if not lines:
+        summary["consistent"] = True
+        return summary
+    if len(begins) != 1 or len(ends) > 1:
+        problems.append("%d begin and %d end lines" % (len(begins), len(ends)))
+    if begins and (begins[0]["frames"] != len(MIXED_FRAMES) or begins[0]["windowUs"] != MIXED_WINDOW_US):
+        problems.append("begin line names another run")
+    if [f["frame"] for f in frames] != list(range(len(frames))) or (ends and len(frames) != len(MIXED_FRAMES)):
+        problems.append("frame lines out of order or missing")
+    for values in frames:
+        index = values["frame"]
+        if index >= len(MIXED_FRAMES) or (values["id"], bool(values["ext"])) != MIXED_FRAMES[index] or \
+                values["dlc"] != 8 or values["data"] != MIXED_PAYLOAD:
+            problems.append("frame %d is not the reviewed frame" % index)
+            continue
+        sent = values["admission"] == "accepted" and "outcome" in values
+        if values["admission"] == "accepted" and not sent:
+            problems.append("frame %d accepted without its result" % index)
+        summary["frames"].append({"frame": index, "id": "%x" % values["id"], "extended": bool(values["ext"]),
+                                  "admission": values["admission"], "outcome": values.get("outcome"),
+                                  "transmitted": bool(values.get("transmitted")),
+                                  "released": bool(values.get("released"))})
+        if (values["admission"] != "skipped") != (windows.count(index) == 1) or windows.count(index) > 1:
+            problems.append("frame %d window line missing or repeated" % index)
+    if ends:
+        end = ends[0]
+        counted = (sum(f["admission"] == "accepted" for f in summary["frames"]),
+                   sum(f["outcome"] == "local-tx" and f["transmitted"] for f in summary["frames"]),
+                   sum(f["released"] for f in summary["frames"]), len(rx))
+        if (end["sent"], end["transmitted"], end["released"], end["seen"]) != counted:
+            problems.append("end counts disagree with the frame and rx lines")
+        observed = (len(summary["frames"]) == len(MIXED_FRAMES) and end["deactivated"] and
+                    all(f["admission"] == "accepted" and f["outcome"] == "local-tx" and f["transmitted"] and
+                        f["released"] for f in summary["frames"]))
+        if end["verdict"] not in ("observed", "incomplete") or (end["verdict"] == "observed") != observed:
+            problems.append("end verdict %s contradicts the frame lines" % end["verdict"])
+        summary.update(quiet=bool(end["quiet"]), replies=end["replies"], emcy=end["emcy"], boot_ups=end["bootUps"],
+                       raw=end["raw"], deactivated=bool(end["deactivated"]),
+                       released_later=any(r.kind == "MIXED_RELEASED" for r in parsed))
+    summary["consistent"] = not problems
+    return summary
+
+
 def pong_values(line):
     return dict(word.split("=", 1) for word in line.split()[1:] if "=" in word)
 
@@ -2000,6 +2092,11 @@ def dry_run(args, fields):
         print("  capture until END trial or TRIAL_REFUSED, at most %s s; Ctrl-C sends one A" % args.seconds)
     else:
         print("  send once: %r, capture %s s" % (COMMANDS[args.command], args.seconds))
+        if args.command == "mixed-frames":
+            print("  the firmware sends each once, no retry, through one shared raw domain it deactivates at the "
+                  "end: " + ", ".join("%X (%s-bit)" % (i, 29 if e else 11) for i, e in MIXED_FRAMES) +
+                  "; DLC 8, data " + MIXED_PAYLOAD + "; then a %d ms window after each" % (MIXED_WINDOW_US // 1000))
+            print("  verdict observed or incomplete, never qualified; 1 also when the lines contradict that table")
         if args.command in REPLIES:
             print("  exit " + ", ".join("%d on %r" % (status, prefix.strip()) for prefix, status in
                                         REPLIES[args.command]) + ", 1 on neither")
@@ -2186,7 +2283,7 @@ def arguments(argv):
         if not args.relayed_power_up_shaft or not (args.relayed_shaft_source or "").strip():
             parser.error("--relayed-power-up-shaft needs both the observation and its --relayed-shaft-source")
     if args.seconds is None:
-        args.seconds = 120.0 if is_trial else 4.0
+        args.seconds = 120.0 if is_trial else MIXED_SECONDS if args.command == "mixed-frames" else 4.0
     if not 1 <= args.seconds <= (300 if is_trial else 30):
         parser.error("seconds must be 1..%d" % (300 if is_trial else 30))
     if args.output is None and not args.dry_run:
@@ -2366,6 +2463,10 @@ def capture_request(args, argv, fields, backend, clock, ask, usb, operator, camp
                 if args.command in REPLIES:
                     # Only bytes after the request: a stale reply already waiting decides nothing.
                     meta["reply"], meta["reply_status"] = reply_line(args.command, data[meta["prefix_bytes"]:])
+                if args.command == "mixed-frames":
+                    meta["mixed"] = mixed_summary(data[meta["prefix_bytes"]:])
+                    if not meta["mixed"]["consistent"]:
+                        meta["reply_status"] = 1
         finally:
             port.close()
         meta["status"] = "captured"

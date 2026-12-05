@@ -2,7 +2,7 @@ set(can_root "${CMAKE_CURRENT_LIST_DIR}/../../..")
 include("${can_root}/examples/common/firmware_application.cmake")
 idf_component_register(SRCS main.cpp ../RawEvidence.cpp ../PdoExperiment.cpp ../Soak.cpp ../BenchRoute.cpp ../BenchRouteNmt.cpp
     ../PdoWatch.cpp ../PdoCommand.cpp ../SilentCapture.cpp ../BenchTerminal.cpp ../DiscoveryBench.cpp
-    ../CommunicationBench.cpp ../BenchConsole.cpp ../LinkWatch.cpp
+    ../CommunicationBench.cpp ../BenchConsole.cpp ../LinkWatch.cpp ../MixedFrames.cpp
     ${firmware_sources}
     INCLUDE_DIRS .. ${firmware_include_dirs}
     REQUIRES MotorControlCANBus esp_driver_twai esp_driver_uart esp_driver_gpio esp_timer esp_app_format nvs_flash)

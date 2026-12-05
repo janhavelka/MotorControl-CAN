@@ -21,6 +21,7 @@
 #include "SilentCapture.h"
 #include "Soak.h"
 #include "LinkWatch.h"
+#include "MixedFrames.h"
 #include "PassMeter.h"
 #include "driver/gpio.h"
 #include "esp_app_desc.h"
@@ -1196,6 +1197,9 @@ void ownerTask(void*) {
     static E::LinkWatch linkWatch(firmware, services);
     // Prompt 55's explicit marker (`y` node 1, `z` node 2): the application's own repair decision.
     static E::MarkerCommand markerCommand(firmware, services);
+    // Prompt 63 item 6 (`f`): five reviewed non-CANopen frames through one shared raw domain, each sent once.
+    // Its state and line buffer are allocated at `f` and freed after the run (MixedRun); only this pointer stays.
+    E::MixedRun* mixedRun = nullptr;
     // The next `L` line, one per turn so that a full console never drops one; past the last, none.
     unsigned linkNext = E::LINK_LINES;
     // Mutually exclusive large records share one reserved block (the heap plan above).
@@ -1364,7 +1368,7 @@ void ownerTask(void*) {
     auto probeDropAvailable = [&]() {
         return commands && !commands->hasAxis(1) && !commands->hasAxis(2) &&
             !commands->console().startupEngaged() && !linkWatch.active() && !markerCommand.active() &&
-            !services.unresolved(0) && rowIdle(0) && rowIdle(1);
+            !mixedRun && !services.unresolved(0) && rowIdle(0) && rowIdle(1);
     };
     static TimingWindow timing;
     unsigned timingNext = TIMING_LINES;
@@ -1442,6 +1446,14 @@ void ownerTask(void*) {
         // After the soak, whose reads are the unplug check's traffic. One line per turn, never over a
         // retained response; the watch's state does not wait for output.
         linkWatch.service(firmware.owner().lastTimeUs());
+        {
+            // After a progression failure the owner's time stops; the run still ends and reports.
+            uint64_t clock = firmware.owner().lastTimeUs(), sample = 0;
+            if (firmware.platform().nowUs(sample) && sample > clock)
+                clock = sample;
+            // A finished run's block returns to the internal heap here, after its last line was printed.
+            E::serviceMixedRun(mixedRun, archiveAllocator, clock);
+        }
         static char linkLine[320]; // Static: the owner task's stack stays as it was.
         if (!retainedSize && linkNext < E::LINK_LINES) {
             if (E::formatLink(firmware, services, linkNext, linkLine, sizeof linkLine))
@@ -1451,6 +1463,8 @@ void ownerTask(void*) {
             line(firmware, linkLine);
         } else if (!retainedSize && markerCommand.service(firmware.owner().lastTimeUs(), linkLine, sizeof linkLine)) {
             line(firmware, linkLine);
+        } else if (!retainedSize && E::takeMixedLine(mixedRun)) {
+            line(firmware, mixedRun->line);
         } else if (!retainedSize && timingNext < TIMING_LINES) {
             formatTiming(timing, timingNext++, linkLine, sizeof linkLine);
             line(firmware, linkLine);
@@ -1606,6 +1620,8 @@ void ownerTask(void*) {
         E::BenchHolds holds;
         holds.trial = trialRecord;
         holds.records = record || rawRecord || pdoRecord || commissionHeld;
+        // Prompt 63 item 6: a mixed-frame run holds the raw domain like a record until it deactivates it.
+        holds.records = holds.records || E::mixedRunActive(mixedRun) || E::mixedRunHolding(mixedRun);
         holds.soak = soakActive;
         holds.nmt = nmtRequest.owner != nullptr;
         holds.nmtUnreported = !nmtReported;
@@ -2146,6 +2162,15 @@ void ownerTask(void*) {
                               command == 'D' || command == 'K' || command == 'H' || command == 'J';
                 lineDiscardUs = now;
                 line(firmware, "REFUSED reason=startup-policy; use shared console\n");
+            } else if (E::mixedRunActive(mixedRun) && command != 'p' && command != 's' && command != 'L' &&
+                       command != '\r' && command != '\n') {
+                // Prompt 63 item 6: until its end line the mixed-frame run admits only inspection. A refused
+                // line command is consumed whole, so that none of its bytes is served as a command.
+                lineDiscard = command == 'T' || command == 'S' || command == 'N' || command == 'P' ||
+                              command == 'R' || command == 'W' || command == 'E' || command == 'C' ||
+                              command == 'D' || command == 'K' || command == 'H' || command == 'J';
+                lineDiscardUs = now;
+                line(firmware, "MIXED_ACTIVE refused; only p, s and L until MIXED end, no work\n");
             } else if (command == 'X') {
                 line(firmware, soak && soak->requestStop()
                                    ? "SOAK_STOPPING; a started read settles first\n"
@@ -2234,6 +2259,41 @@ void ownerTask(void*) {
                                                                            firmware.owner().lastTimeUs());
                 if (refusal) {
                     formatLine(output, sizeof output, "LINK_WATCH refused reason=%s; nothing armed\n", refusal);
+                    line(firmware, output);
+                }
+            } else if (command == 'f') {
+                // Prompt 63 item 6: five reviewed non-CANopen frames on the CANopen fixture (MixedFrames.h),
+                // each sent once through one shared raw domain that the run releases at its end. Only on a
+                // quiet bench: no hold, record, stream, watch or console axis, and both fixture routes.
+                const bool consoleAxes = commands && (commands->hasAxis(1) || commands->hasAxis(2));
+                const char* refusal = !controllerReady                       ? "controller"
+                                      : (consoleHeld || consoleAxes)         ? "console"
+                                      : captureBlock                         ? "capture"
+                                      : trialHeld                            ? "trial"
+                                      : (record || rawRecord || pdoRecord ||
+                                         commissionHeld)                     ? "record"
+                                      : soakActive                           ? "soak"
+                                      : nmtRequest.owner                     ? "nmt"
+                                      : (dumping || networkDump ||
+                                         linkNext < E::LINK_LINES)           ? "output"
+                                      : (watch && watch->active())           ? "watch"
+                                      : linkWatch.active()                   ? "link-watch"
+                                      : markerCommand.active()               ? "marker"
+                                      : (!rowIdle(0) || !rowIdle(1))         ? "row"
+                                                                             : nullptr;
+                if (!refusal && !ensureFixtureRoutes(firmware, configured, now))
+                    refusal = "route";
+                // The run's block comes from the internal heap now; "memory" when it does not fit.
+                uint32_t claimed = 0;
+                if (!refusal)
+                    refusal = E::beginMixedRun(mixedRun, firmware, tap, archiveAllocator, firmware.owner().lastTimeUs(),
+                                               claimed);
+                if (refusal) {
+                    if (std::strcmp(refusal, "claimed") == 0)
+                        formatLine(output, sizeof output, "MIXED refused reason=claimed id=%lx; nothing sent\n",
+                                   static_cast<unsigned long>(claimed));
+                    else
+                        formatLine(output, sizeof output, "MIXED refused reason=%s; nothing sent\n", refusal);
                     line(firmware, output);
                 }
             } else if (captureBlock && command != 'p' && command != 's' && command != 'n' &&

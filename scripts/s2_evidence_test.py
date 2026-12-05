@@ -2143,5 +2143,97 @@ class LinkLines(unittest.TestCase):
         self.assertEqual(found, set(heads))
 
 
+class MixedLines(unittest.TestCase):
+    """Prompt 63 item 6's `f` lines (examples/s2_bench/MixedFrames.cpp) as test/mixed_frames_test.cpp prints them."""
+
+    def parsed(self, text, kind):
+        record = evidence.parse_line(1, text)
+        self.assertEqual((record.status, record.extra, record.kind), ("parsed", {}, kind), text)
+        return record
+
+    def test_every_mixed_line_parses_exactly(self):
+        begin = self.parsed("MIXED begin frames=5 plan=shared ranges=3 review=20261205 reviewed=24 windowUs=200000 "
+                            "deadlineUs=100000 t=1003000; each frame sent once, no retry", "MIXED_BEGIN")
+        self.assertEqual((begin.values["review"], begin.values["ranges"]), (0x20261205, 3))
+        self.parsed("MIXED counters at=before t=1003000 rx=0 tx=0 txRej=0 dropped=0 rxLost=0 unmatched=0 busOff=0 "
+                    "txExpired=0 reuseStopped=0 abortsReceived=0 resyncs=0", "MIXED_COUNTERS")
+        bus = self.parsed("MIXED bus at=after read=1 t=2015000 known=1 state=passive tec=128 rec=3 busErrors=9 "
+                          "arbLost=0", "MIXED_BUS")
+        self.assertEqual((bus.values["state"], bus.values["tec"]), ("passive", 128))
+        self.parsed("MIXED bus at=before read=0", "MIXED_BUS_UNREAD")
+        node = self.parsed("MIXED node=1 at=after configured=1 nmt=5 nmtSeen=1 heartbeat=1 lastHeartbeat=1006000 "
+                           "bootUps=0 emcy=1 sessions=0 unresolved=1 stopped=0", "MIXED_NODE")
+        self.assertEqual((node.values["nmt"], node.values["unresolved"]), (5, True))
+        self.parsed("MIXED node=2 at=before configured=0", "MIXED_NODE_UNCONFIGURED")
+        frame = self.parsed("MIXED frame=0 id=18040601 ext=1 dlc=8 data=4000100000000000 admission=accepted "
+                            "admitted=1004000 outcome=local-tx terminal=1006000 handed=1 enqueued=1 handoff=1005000 "
+                            "retired=1 retiredAt=1006000 unsent=0 report=1 transmitted=1 earliest=1005000 "
+                            "latest=1006000 sdk=sent serial=1 released=1", "MIXED_FRAME")
+        self.assertEqual((frame.values["id"], frame.values["ext"], frame.values["outcome"]),
+                         (0x18040601, True, "local-tx"))
+        for admission in ("skipped", "inhibited", "no-listener"):
+            unsent = self.parsed("MIXED frame=1 id=680 ext=0 dlc=8 data=4000100000000000 admission=" + admission,
+                                 "MIXED_FRAME_UNSENT")
+            self.assertEqual(unsent.values["admission"], admission)
+        self.parsed("MIXED window frame=0 from=1003000 end=1206000 sdo1=1 sdo2=0 emcy1=1 emcy2=0 boot=0 heartbeats=1 "
+                    "raw=1 other=1", "MIXED_WINDOW")
+        rx = self.parsed("MIXED rx frame=0 why=sdo1 id=581 ext=0 rtr=0 dlc=8 data=4300100000000000 exact=0 t=0 "
+                         "bounds=1 lo=1005600 hi=1005900 epoch=1", "MIXED_RX")
+        self.assertEqual((rx.values["id"], rx.values["why"]), (0x581, "sdo1"))
+        # A remote or empty frame has no data field.
+        self.assertNotIn("data", self.parsed("MIXED rx frame=3 why=plan id=6df ext=0 rtr=1 dlc=0 exact=1 t=7 "
+                                             "bounds=0 lo=0 hi=0 epoch=2", "MIXED_RX").values)
+        end = self.parsed("MIXED end verdict=observed frames=5 sent=5 transmitted=5 released=5 deactivated=1 "
+                          "replies=2 emcy=1 bootUps=0 raw=1 seen=4 seenLost=0 ringDropped=0 controller=0 stale=0 "
+                          "otherTx=0 quiet=0 t=2015000; observation only, no qualification", "MIXED_END")
+        self.assertEqual((end.values["verdict"], end.values["quiet"]), ("observed", False))
+        self.parsed("MIXED released t=2320000; raw domain deactivated, CANopen configuration unlocked",
+                    "MIXED_RELEASED")
+        claimed = evidence.parse_line(1, "MIXED refused reason=claimed id=681; nothing sent")
+        self.assertEqual((claimed.role, claimed.values), ("refused", {"reason": "claimed", "id": 0x681}))
+        memory = evidence.parse_line(1, "MIXED refused reason=memory; nothing sent")
+        self.assertEqual((memory.role, memory.values), ("refused", {"reason": "memory"}))
+        self.assertEqual(evidence.parse_line(1, "MIXED_ACTIVE refused; only p, s and L until MIXED end, no work").role,
+                         "refused")
+        for row in evidence.GRAMMAR:
+            if row.kind.startswith("MIXED_"):
+                self.assertIn(row.kind, evidence.EXPECTED["mixed-frames"].responses)
+
+    def test_a_mixed_capture_answers_only_its_request(self):
+        lines = ("MIXED begin frames=5 plan=shared ranges=3 review=20261205 reviewed=24 windowUs=200000 "
+                 "deadlineUs=100000 t=1; each frame sent once, no retry",
+                 "MIXED frame=0 id=18040601 ext=1 dlc=8 data=4000100000000000 admission=inhibited")
+        self.assertEqual(codes(replay(join(lines), "mixed-frames")), set())
+        self.assertIn("wrong_response", codes(replay(join(lines + ("LINK bus read=0",)), "mixed-frames")))
+        self.assertIn("wrong_response", codes(replay(join(lines), "link")))
+        refused = replay(join(("MIXED refused reason=owner; nothing sent",)), "mixed-frames")
+        self.assertEqual((codes(refused), warnings(refused)), (set(), {"refused"}))
+        self.assertIn("missing_response", codes(replay(join(("UNKNOWN command; no action",)), "mixed-frames")))
+
+    def test_every_mixed_format_field_is_in_the_grammar(self):
+        text = (ROOT / "examples/s2_bench/MixedFrames.cpp").read_text(encoding="utf-8")
+        heads = {"MIXED begin": ("MIXED_BEGIN",), "MIXED counters": ("MIXED_COUNTERS",),
+                 "MIXED bus": ("MIXED_BUS", "MIXED_BUS_UNREAD"), "MIXED node=": ("MIXED_NODE", "MIXED_NODE_UNCONFIGURED"),
+                 "MIXED frame=": ("MIXED_FRAME", "MIXED_FRAME_UNSENT"), "MIXED window": ("MIXED_WINDOW",),
+                 "MIXED rx": ("MIXED_RX",), "MIXED end": ("MIXED_END",), "MIXED released": ("MIXED_RELEASED",)}
+        found = set()
+        pattern = r'"(MIXED (?:begin|counters|bus|node=|frame=|window|rx|end|released))((?:[^"]|"\s*")*?)\\n"'
+        for head, body in re.findall(pattern, text):
+            found.add(head)
+            fields = set(re.findall(r"(\w+)=%", re.sub(r'"\s*"', "", head + body)))
+            names = set()
+            for row in evidence.GRAMMAR:
+                if row.kind in heads[head]:
+                    names |= set(evidence._compile(row.fields))
+            self.assertLessEqual(fields, names, head)
+        self.assertEqual(found, set(heads))
+        # The rx line's optional data field is formatted on its own.
+        self.assertIn('" data=%s"', text)
+        main = (ROOT / "examples/s2_bench/main/main.cpp").read_text(encoding="utf-8")
+        for refusal in re.findall(r'"(MIXED(?: |_ACTIVE )refused[^"]*)\\n"', main):
+            self.assertEqual(evidence.parse_line(1, refusal.replace("%s", "owner").replace("%lx", "681")).role,
+                             "refused", refusal)
+
+
 if __name__ == "__main__":
     unittest.main()

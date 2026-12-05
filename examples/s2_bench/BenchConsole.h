@@ -69,7 +69,9 @@ struct BenchActivity {
  * are that image's admission policy (2026-11-16); the native console suite drives the same functions. */
 struct BenchHolds {
     const RouteRecord* trial = nullptr; ///< BenchRoute's record, active or retained.
-    bool records = false;       ///< An identity, raw, PDO or commissioning (D, K, H) record, active or retained.
+    /** An identity, raw, PDO or commissioning (D, K, H) record, active or retained, or a mixed-frame
+     * run (`f`) active or holding its raw domain. */
+    bool records = false;
     bool soak = false;          ///< A soak runs.
     bool nmt = false;           ///< An NMT request is retained.
     bool nmtUnreported = false; ///< That request's result line has not been written yet.

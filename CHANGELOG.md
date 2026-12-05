@@ -49,6 +49,15 @@
   Retain local TX and retirement evidence, including possibly transmitted
   work superseded by an exclusive stop, and notify applications of controller
   fault and recovery events.
+- Added the S2 bench's `f` command and `s2_bench.py --command mixed-frames`:
+  five reviewed non-CANopen frames (29-bit `0x18040601`; 11-bit `0x680`,
+  `0x681`, `0x682`, `0x6DF`) sent once each through one shared raw domain on
+  the CANopen fixture, with counters before and after, a 200 ms receive
+  window per frame and the domain deactivated at the end. The verdict is
+  `observed` or `incomplete`, never a qualification. The run's state is
+  allocated at `f` and freed after the run (`MIXED refused reason=memory`
+  when it does not fit), so the image's static RAM does not grow.
+  Host-tested only; not yet run on the bench.
 
 ### Reference repair policy
 

@@ -670,6 +670,42 @@ GRAMMAR = (
     # admitted, was retired with prompt 57's typed mode select; older records may still show it.
     Row("SESSIONS_CLOSED", "SESSIONS closed", "response", "node1:b node2:b kept1:x kept2:x motion:u"),
     Row("SESSIONS_REFUSED", "SESSIONS refused", "response", "reason:s node1:b node2:b"),
+    # f (prompt 63 item 6, examples/s2_bench/MixedFrames.h): five reviewed non-CANopen frames, each sent
+    # once through one shared raw domain on the CANopen fixture. at is before or after the run: owner
+    # counters, the controller's error counters (read=0: not read) and each node's cached facts. A frame
+    # line is its admission (skipped: never attempted) and the owner's raw result; transmitted is a local
+    # TX report, not a receiver's acknowledgement or any drive action. A window line counts what arrived
+    # from the previous window's end (the run's start for frame 0) until 200 ms after that frame's
+    # terminal; an rx line lists one of those frames, why being sdo1, sdo2, emcy1, emcy2, boot1, boot2 or
+    # plan. verdict is observed or incomplete, never a qualification; quiet: no SDO reply, EMCY, boot-up
+    # or plan frame in any window.
+    Row("MIXED_BEGIN", "MIXED begin ", "response",
+        "frames:u plan:s ranges:u review:x reviewed:u windowUs:u deadlineUs:u t:u", "t"),
+    Row("MIXED_COUNTERS", "MIXED counters ", "response",
+        "at:s t:u rx:u tx:u txRej:u dropped:u rxLost:u unmatched:u busOff:u txExpired:u reuseStopped:u "
+        "abortsReceived:u resyncs:u", "t"),
+    Row("MIXED_BUS", "MIXED bus ", "response",
+        "at:s read:b t:u known:b state:s tec:u rec:u busErrors:u arbLost:u", "t"),
+    Row("MIXED_BUS_UNREAD", "MIXED bus ", "response", "at:s read:b"),
+    Row("MIXED_NODE", "MIXED node=", "response",
+        "node:u at:s configured:b nmt:u nmtSeen:b heartbeat:b lastHeartbeat:u bootUps:u emcy:u sessions:u "
+        "unresolved:b stopped:b"),
+    Row("MIXED_NODE_UNCONFIGURED", "MIXED node=", "response", "node:u at:s configured:b"),
+    Row("MIXED_FRAME", "MIXED frame=", "response",
+        "frame:u id:x ext:b dlc:u data:h admission:s admitted:u outcome:s terminal:u handed:b enqueued:b "
+        "handoff:u retired:b retiredAt:u unsent:b report:b transmitted:b earliest:u latest:u sdk:s serial:u "
+        "released:b"),
+    Row("MIXED_FRAME_UNSENT", "MIXED frame=", "response", "frame:u id:x ext:b dlc:u data:h admission:s"),
+    Row("MIXED_WINDOW", "MIXED window ", "response",
+        "frame:u from:u end:u sdo1:u sdo2:u emcy1:u emcy2:u boot:u heartbeats:u raw:u other:u"),
+    Row("MIXED_RX", "MIXED rx ", "response",
+        "frame:u why:s id:x ext:b rtr:b dlc:u data:h? exact:b t:u bounds:b lo:u hi:u epoch:u"),
+    Row("MIXED_END", "MIXED end ", "response",
+        "verdict:s frames:u sent:u transmitted:u released:u deactivated:b replies:u emcy:u bootUps:u raw:u "
+        "seen:u seenLost:u ringDropped:u controller:u stale:u otherTx:u quiet:b t:u", "t"),
+    Row("MIXED_RELEASED", "MIXED released ", "response", "t:u", "t"),
+    Row("REFUSED", "MIXED refused ", "refused", "reason:s id:x?"),
+    Row("REFUSED", "MIXED_ACTIVE refused", "refused"),
     # n while a discovery scan runs: its passive evidence is the history the listing would drain.
     Row("REFUSED", "NETWORK refused", "refused", "reason:s"),
     Row("UNKNOWN_COMMAND", "UNKNOWN command", "response"),
@@ -722,6 +758,11 @@ EXPECTED = {
                               "LINK_COUNTERS")),
     "marker1": Expect(responses=("MARKER_ADMITTED", "MARKER", "REFUSED")),
     "marker2": Expect(responses=("MARKER_ADMITTED", "MARKER", "REFUSED")),
+    # Prompt 63 item 6: the mixed-frame run's lines; a refusal is its only other answer.
+    "mixed-frames": Expect(responses=("MIXED_BEGIN", "MIXED_COUNTERS", "MIXED_BUS", "MIXED_BUS_UNREAD",
+                                      "MIXED_NODE", "MIXED_NODE_UNCONFIGURED", "MIXED_FRAME",
+                                      "MIXED_FRAME_UNSENT", "MIXED_WINDOW", "MIXED_RX", "MIXED_END",
+                                      "MIXED_RELEASED")),
 }
 # Trial route commands: s2_bench.py sends a ping, then one T line; the node comes from request.json.
 # Ctrl-C during the route sends one local abort, so its response may appear too.
