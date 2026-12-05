@@ -60,9 +60,12 @@ L::ActionOptions options(uint32_t response = RESPONSE) {
     value.observationIntervalUs = 1000;
     value.maximumAgeUs = M::serviceBudgetUs(response) * 9;
     value.commandIntervalUs = INTERVAL;
+    // Zero restores word 7's pair rule before 2026-12-05, so these scenarios keep their short leads and
+    // exact cycle counts; wordSevenSettle() covers the default settle.
+    value.wordSevenSettleUs = 0;
     return value;
 }
-// Shortest deadline lead prepareEnable admits for these budgets.
+// Shortest deadline lead prepareEnable admits for these budgets, at a power-up start.
 uint64_t minimumLead(const L::ActionOptions& o) {
     return 3 * o.commandIntervalUs +
            L::ENABLE_SERVICE_STEPS * M::serviceBudgetUs(o.service.responseTimeoutUs) + 1;
@@ -111,6 +114,14 @@ struct FakeDrive {
     uint16_t monitorChange = 0, statusChange = 0;
     int32_t positionChange = 0, velocityChange = 0;
     int modeChange = -1;
+    // Word 7's report jump after a release, shaped on node 1's of 2026-12-05 (CL86-C, mode 1): 6064 read
+    // 41160, 41241 from 42 ms after word 7's acknowledgement and 41160 again by 839 ms (trial 1341). Here
+    // 6064 reads position + jump from word 7's arrival until jumpUs after it, then position again, so every
+    // cycle inside that time reads the jump; jumpedReads counts those reads. at is the fake's clock.
+    int32_t jump = 0;
+    uint64_t jumpUs = 0, at = 0, wordSevenAt = 0;
+    bool wordSevenSeen = false;
+    unsigned jumpedReads = 0;
     void apply() {
         monitor = uint16_t(monitor ^ monitorChange);
         status = uint16_t(status ^ statusChange);
@@ -147,6 +158,10 @@ bool replyTo(const M::Frame& sent, FakeDrive& drive, M::Frame& out) {
         if (isWord) {
             drive.lastWord = word;
             ++drive.words;
+            if (word == 7) {
+                drive.wordSevenSeen = true;
+                drive.wordSevenAt = drive.at;
+            }
             if (drive.followWords) {
                 const uint16_t low = word == 6 ? 1 : word == 7 ? 3 : word == 15 ? 7 : 0;
                 drive.status = uint16_t((drive.status & ~L::STATUS_LOW_BITS) | low);
@@ -217,6 +232,10 @@ bool replyTo(const M::Frame& sent, FakeDrive& drive, M::Frame& out) {
         if (drive.driftWord && drive.words >= drive.driftWord && ++drive.driftReads == drive.driftRead)
             drive.position += drive.driftChange;
         raw = uint32_t(drive.position);
+        if (drive.wordSevenSeen && drive.at - drive.wordSevenAt < drive.jumpUs) {
+            raw = uint32_t(drive.position + drive.jump);
+            ++drive.jumpedReads;
+        }
         size = 4;
         break;
     case 0x606c:
@@ -265,6 +284,10 @@ struct Rig {
     uint64_t sentAt[OwnerRig::WireBase::CAPACITY] = {};
     unsigned stamped = 0, trials = 0;
     bool serviceSession = true;
+    // Opt-in: restart the wire's fixed log whenever every frame in it was answered, stamped and reported,
+    // so an enable polling at 10 ms through word 7's settle fits it. Frame indexes then restart at zero,
+    // so a scenario that sets it counts words on the fake, not with wordsFrom.
+    bool recycle = false;
     Rig() : owner(services, wire.callbacks(), 73), a(owner) {
         const L::ReadTarget t = target();
         CHECK(services.configure(0, t.channel, true, true));
@@ -286,6 +309,13 @@ struct Rig {
     void later(const M::Frame& value) { wire.push(value, now + 1, owner.controllerEpoch()); }
     void turn(uint64_t time) {
         now = time;
+        drive.at = now;
+        if (recycle && served == wire.sentCount && stamped == wire.sentCount && wire.reportRead == wire.reportWrite) {
+            for (unsigned i = 0; i < wire.sentCount; ++i)
+                CHECK(!wire.pending[i]);
+            wire.sentCount = served = stamped = startFrame = 0;
+            wire.reportRead = wire.reportWrite = 0;
+        }
         if (wire.rxRead == wire.rxWrite)
             wire.rxRead = wire.rxWrite = 0;
         for (; served < wire.sentCount; ++served) {
@@ -2310,11 +2340,12 @@ L::EnableEvidence measured(L::EnableStart start = L::EnableStart::UNKNOWN) {
     e.start = start;
     return e;
 }
-M::Status requestMeasured(Rig& r, const L::ReadContext& state, const L::EnableEvidence& given = measured()) {
+M::Status requestMeasured(Rig& r, const L::ReadContext& state, const L::EnableEvidence& given = measured(),
+                          const L::ActionOptions& budgets = options(), uint64_t leadUs = 400000) {
     r.startFrame = r.wire.sentCount;
     L::EnableEvidence e = given;
     e.operation = r.a.nextOperation(); // The one binding fact a measured enable keeps.
-    return r.a.requestEnable(state, r.identity(), e, options(), r.now + 400000, r.now);
+    return r.a.requestEnable(state, r.identity(), e, budgets, r.now + leadUs, r.now);
 }
 // The words and cycles of a whole enable from startFrame: 607A, 60FF, then each word and its cycle; a
 // released start's word 15 waits for a second still cycle of word 7's report.
@@ -2631,6 +2662,187 @@ void identityPolicy() {
         }
     }
 }
+// 15. Word 7's settle after a released start. On node 1 (CL86-C, firmware 00040192/000C/0020, mode 1,
+// 2026-12-05) word 7 moved 6064 from 41160 to 41241 and back: back 839 ms after the acknowledgement in
+// trial 1341, by 1.5 s in 1313. The S2 console's 10 ms enable from 8050/0011 paired two cycles inside the
+// jump, sent word 15, and ended OBSERVATION_SCOPE (INVALID_CONFIG, STATE) when the report settled back. The
+// default settle counts only cycles begun at least 1 s after word 7. The report values are copied from
+// those records and served by this fake; the jump's timing is the fake's (from word 7, not 42 ms later).
+L::ActionOptions settleOptions(uint64_t observationUs) {
+    L::ActionOptions o = options();
+    o.observationIntervalUs = observationUs;
+    o.wordSevenSettleUs = L::ENABLE_WORD_SEVEN_SETTLE_US;
+    return o;
+}
+// The console's start: the released standstill 8050/0011 at 41160 with 607A 35640. Word 7 reports
+// 8033/0001 at 41241 for 839 ms, then 41160; word 15 reports 8437/0001 (bit 10 set here by the change).
+void consoleDrive(FakeDrive& d) {
+    releasedDrive(d, 41160);
+    d.positionTarget = 35640;
+    d.jump = 41241 - 41160;
+    d.jumpUs = 839000;
+    d.changeAfterWord = 3;
+    d.statusChange = L::STATUS_EN86_ZERO_SPEED;
+}
+void consoleSucceeded(const Rig& r, const L::ActionOptions& o) {
+    const L::ActionContext& c = r.a.enableAction();
+    const uint64_t settled = c.commandHistory[1].completedUs + o.wordSevenSettleUs;
+    CHECK(c.state == M::ActionState::SUCCEEDED && c.outcome == M::ActionOutcome::OBSERVED &&
+          c.execution == M::ActionExecution::ACKNOWLEDGED && !c.uncertain && c.status.isOk());
+    CHECK(c.enable.start == L::EnableStart::RELEASED && c.enable.startStatusword == 0x8050 &&
+          c.enable.startMonitor == RELEASED_MONITOR && c.enable.startPosition == 41160 &&
+          c.enable.positionTargetKnown && c.enable.positionTarget == 35640);
+    CHECK(c.enable.steps[0].statusword == 0x8031 && c.enable.steps[0].position == 41160);
+    // Word 7's accepted cycle is the settled report, the second of two begun after the settle.
+    CHECK(c.enable.steps[1].statusword == 0x8033 && c.enable.steps[1].monitor == 1 &&
+          c.enable.steps[1].position == 41160 && c.enable.steps[1].velocity == 0);
+    CHECK(c.enable.steps[1].earliestUs >= settled + o.observationIntervalUs);
+    CHECK(c.commandHistory[2].admittedUs >= settled + o.observationIntervalUs);
+    CHECK(c.enable.steps[2].statusword == 0x8437 && c.enable.steps[2].monitor == 1 &&
+          c.enable.steps[2].position == 41160 && c.enable.steps[2].velocity == 0);
+    CHECK(r.drive.words == 3 && r.drive.mode == 1 && r.drive.targetReads == 2); // The log may have restarted.
+    CHECK(r.a.latestControl() && r.a.latestControl()->transfer.data[0] == 0x0f);
+}
+void wordSevenSettle() {
+    CHECK(L::ENABLE_WORD_SEVEN_SETTLE_US == 1000000 &&
+          L::ActionOptions().wordSevenSettleUs == L::ENABLE_WORD_SEVEN_SETTLE_US);
+    const uint64_t settle = L::ENABLE_WORD_SEVEN_SETTLE_US;
+    {   // The console's regular enable at its 10 ms intervals and 10 s window: word 7's cycles inside the
+        // settle read 41241, equal and with low bits 011, and are not paired; it ends SUCCEEDED at 41160.
+        Rig r;
+        consoleDrive(r.drive);
+        L::ReadContext state;
+        admittedRig(r, state);
+        r.recycle = true;
+        const L::ActionOptions o = settleOptions(10000);
+        CHECK(requestMeasured(r, state, measured(), o, 10000000).isOk());
+        r.finishEnable(6000);
+        consoleSucceeded(r, o);
+        CHECK(r.drive.jumpedReads >= 2); // At least two cycles the rule before the settle would have paired.
+        r.recycle = false;
+        quiet(r);
+    }
+    {   // Zero restores the rule before 2026-12-05: the same drive pairs two cycles inside the jump and word 7's
+        // accepted 6064 is 41241. This fake's word 15 cycle still reads the jump, so it succeeds there; on
+        // node 1 the report settled back in word 15's cycles and word 15's rule ended the sequence.
+        Rig r;
+        consoleDrive(r.drive);
+        L::ReadContext state;
+        admittedRig(r, state);
+        L::ActionOptions o = settleOptions(10000);
+        o.wordSevenSettleUs = 0;
+        CHECK(requestMeasured(r, state, measured(), o, 10000000).isOk());
+        r.finishEnable(400);
+        const L::ActionContext& c = r.a.enableAction();
+        CHECK(c.state == M::ActionState::SUCCEEDED && c.enable.steps[1].position == 41241 &&
+              c.enable.steps[2].position == 41241);
+        CHECK(c.commandHistory[2].admittedUs < c.commandHistory[1].completedUs + r.drive.jumpUs);
+        exactEnableFrames(r, 2);
+    }
+    {   // The bench route's long intervals, attended: 750 ms in 5250 ms as trial 1341 (two cycles in the
+        // jump), 1500 ms in 10000 ms as trial 1313 (one), each reviewed against the fake's targets.
+        const uint64_t plans[][2] = {{750000, 5250000}, {1500000, 10000000}};
+        for (const auto& k : plans) {
+            Rig r;
+            consoleDrive(r.drive);
+            L::ReadContext state;
+            admittedRig(r, state);
+            const L::ActionOptions o = settleOptions(k[0]);
+            L::EnableEvidence e = releasedEvidence();
+            e.reviewedPositionTarget = 35640;
+            CHECK(r.request(state, e, k[1], o).isOk());
+            r.finishEnable(30000);
+            consoleSucceeded(r, o);
+            CHECK(r.drive.jumpedReads == (k[0] == 750000 ? 2u : 1u));
+        }
+    }
+    {   // Cycles inside the settle are still judged by every other word 7 rule: an undocumented 6041 bit
+        // or a 606C report at word 7 ends the sequence there, word 15 unsent, before the settle is over.
+        const int32_t speeds[] = {0, 30};
+        for (int32_t speed : speeds) {
+            Rig r;
+            consoleDrive(r.drive);
+            r.drive.changeAfterWord = 2;
+            r.drive.statusChange = speed ? 0 : 0x0008;
+            r.drive.velocityChange = speed;
+            L::ReadContext state;
+            admittedRig(r, state);
+            CHECK(requestMeasured(r, state, measured(), settleOptions(10000), 10000000).isOk());
+            r.finishEnable(6000);
+            const L::ActionContext& c = r.a.enableAction();
+            CHECK(c.state == M::ActionState::FAILED && c.outcome == M::ActionOutcome::OBSERVATION_SCOPE);
+            CHECK(wordsFrom(r, r.startFrame) == 2 && c.commandEvidenceMask == 3 && !c.enable.steps[1].present);
+            CHECK(c.servicedUs < c.commandHistory[1].completedUs + settle);
+            CHECK((c.enableFault == L::EnableFaultSignal::WORD_SEVEN_SPEED) == (speed != 0));
+        }
+    }
+    {   // Word 15's rule is intact: 6064 or 606C changing in word 15's cycles still ends the sequence and
+        // tells the caller to stop the drive.
+        const int32_t changes[][2] = {{-81, 0}, {3, 0}, {0, 30}};
+        for (const auto& k : changes) {
+            Rig r;
+            consoleDrive(r.drive);
+            r.drive.statusChange = 0;
+            r.drive.positionChange = k[0];
+            r.drive.velocityChange = k[1];
+            L::ReadContext state;
+            admittedRig(r, state);
+            r.recycle = true;
+            CHECK(requestMeasured(r, state, measured(), settleOptions(10000), 10000000).isOk());
+            r.finishEnable(6000);
+            const L::ActionContext& c = r.a.enableAction();
+            CHECK(c.state == M::ActionState::FAILED && c.outcome == M::ActionOutcome::OBSERVATION_SCOPE &&
+                  c.status.code == M::Err::INVALID_CONFIG && c.status.detail == int32_t(M::ActionError::STATE));
+            CHECK(std::strstr(c.status.msg, "after word 15") && std::strstr(c.status.msg, "stop it"));
+            CHECK(c.execution == M::ActionExecution::ACKNOWLEDGED && c.commandEvidenceMask == 7);
+            CHECK(c.enable.steps[1].present && c.enable.steps[1].position == 41160 && !c.enable.steps[2].present);
+            CHECK(c.extraObservation.actualPosition == 41160 + k[0] && c.extraObservation.actualVelocity == k[1]);
+            CHECK(c.commandHistory[2].admittedUs >= c.commandHistory[1].completedUs + settle);
+        }
+    }
+    {   // Admission after a released start: three intervals, the settle and 26 budgets. Exactly that much is
+        // refused before any frame under either gate, one microsecond more is admitted, and a power-up start
+        // does not need the settle.
+        const L::ActionOptions o = settleOptions(10000);
+        const uint64_t lead = minimumLead(o) + settle;
+        for (unsigned gate = 0; gate < 2; ++gate) {
+            Rig r;
+            consoleDrive(r.drive);
+            L::ReadContext state;
+            admittedRig(r, state);
+            L::EnableEvidence e = releasedEvidence();
+            e.reviewedPositionTarget = 35640;
+            const M::Status refused =
+                gate ? requestMeasured(r, state, measured(), o, lead - 1) : r.request(state, e, lead - 1, o);
+            CHECK(refused.code == M::Err::INVALID_CONFIG && refused.detail == int32_t(M::ActionError::ARGUMENT));
+            CHECK(std::strstr(refused.msg, "settle"));
+            CHECK(!r.a.enableActive() && r.wire.sentCount == r.startFrame);
+            r.recycle = true;
+            CHECK(gate ? requestMeasured(r, state, measured(), o, lead).isOk() : r.request(state, e, lead, o).isOk());
+            r.finishEnable(6000);
+            consoleSucceeded(r, o);
+        }
+        {   // The power-up start: the lead without the settle still admits and finishes.
+            Rig r;
+            L::ReadContext state;
+            admittedRig(r, state);
+            CHECK(requestMeasured(r, state, measured(), o, minimumLead(o)).isOk());
+            r.finishEnable(6000);
+            CHECK(r.a.enableAction().state == M::ActionState::SUCCEEDED &&
+                  r.a.enableAction().enable.start == L::EnableStart::POWER_UP);
+        }
+        {   // A settle past any deadline is refused, without wrapping.
+            Rig r;
+            consoleDrive(r.drive);
+            L::ReadContext state;
+            admittedRig(r, state);
+            L::ActionOptions huge = o;
+            huge.wordSevenSettleUs = UINT64_MAX;
+            const M::Status refused = requestMeasured(r, state, measured(), huge, UINT64_MAX - r.now);
+            CHECK(refused.detail == int32_t(M::ActionError::ARGUMENT) && r.wire.sentCount == r.startFrame);
+        }
+    }
+}
 void allScenarios() {
     RUN(goldenSequence);
     RUN(minimumDeadline);
@@ -2651,6 +2863,7 @@ void allScenarios() {
     RUN(wordSevenReleaseOnPositionEnables);
     RUN(measuredEnable);
     RUN(identityPolicy);
+    RUN(wordSevenSettle);
 }
 } // namespace
 

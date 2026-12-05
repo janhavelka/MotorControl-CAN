@@ -301,10 +301,15 @@ Each of these is this project's decision, not a vendor statement.
   - `6064` must repeat the admission value in word 6's cycles, released. Word 7 energizes the drive and its
     position report moves to the drive's internal command (mode 3: -6 to +12 counts in trials 1742 to
     1862; mode 1: 1187 to 1194 to 1180 over half a second in trial 308, +1 in trial 2102). No bound on that
-    move is known, so word 7's cycles are not compared. Word 15 waits instead until two cycles in a row
-    after word 7 report low bits `011` and the same `6064`; the second is word 7's accepted cycle. Trial
-    2102 sent word 15 after one such cycle (15257), and its report moved on to 15260 in word 15's cycles;
-    which word moved it is unknown.
+    move is known, so word 7's cycles are not compared. In mode 1 it can also jump and settle back:
+    41160 to 41241 within 42 ms of word 7's acknowledgement and back by 839 ms (trial 1341, node 1,
+    2026-12-05). Word 15 waits instead until two cycles in a row report low bits `011` and the same
+    `6064`, each begun at least `ActionOptions::wordSevenSettleUs` (default
+    `ENABLE_WORD_SEVEN_SETTLE_US`, 1 s, library policy) after word 7's acknowledgement; the second is word
+    7's accepted cycle. Earlier cycles still meet every word 7 scope rule but never count toward the pair:
+    before this rule a 10 ms enable paired two cycles inside that jump and ended at word 15. The deadline
+    must cover the settle too. Trial 2102 sent word 15 after one such cycle (15257), and its report moved
+    on to 15260 in word 15's cycles; which word moved it is unknown.
   - From word 15 on every cycle must repeat word 7's accepted `6064` with `606C` zero. The drive keeps its
     target, an interrupted move's included (after trial 2108 `607A` read -2000, the relative displacement
     from -1522, so that move's target was -3522), and whether words 6, 7 and 15 resume it is unmeasured;

@@ -458,6 +458,12 @@ bool enableScopeHolds(const ActionContext& c) {
            (monitors.monitor & MONITOR_RUNNING & uint16_t(~monitorLatch)) == 0 && positionHolds &&
            c.extraObservation.actualVelocity == 0;
 }
+// Whether the held cycle has a feedback field and every field it holds was read at or after settledUs: a
+// released start's word 7 cycle that may count toward its accepted pair (ActionOptions::wordSevenSettleUs).
+bool settledAfter(const ActionContext& c, uint64_t settledUs) {
+    return c.extraObservation.fieldCount != 0 && after(c.statusObservation, settledUs) &&
+           after(c.monitorObservation, settledUs) && after(c.extraObservation, settledUs);
+}
 // A mode select's cycle: the drive stays as admitted while 6061 moves from the start mode to the requested
 // one. Alarm clear; 2100 released and the class of 6041 bits 0..2 as admitted (NOT_ENABLED: released with
 // bits 1 and 2 clear; POWER_UP: released clear with low bits 111); running only where the admission read
@@ -537,10 +543,11 @@ void finishCycle(ActionContext& c, const ReadContext& read, uint64_t now, bool a
     const int32_t previousVelocity = c.extraObservation.actualVelocity;
     // In mode 3 both compared cycles must report the release; read before this cycle replaces it.
     const bool previousReleased = previousFeedback && (c.monitorObservation.monitor & MONITOR_RELEASED);
-    // An enable's word 7 after a release compares this cycle with the one before it, when that one also
-    // followed the word's acknowledgement.
-    const bool previousAfterCommand =
-        c.extraObservation.fieldCount != 0 && c.statusObservation.window.earliestUs >= lastCommandUs;
+    // An enable's word 7 after a release compares this cycle with the one before it, when both began at
+    // least the settle after the word's acknowledgement.
+    const uint64_t settle = c.options.wordSevenSettleUs;
+    const uint64_t settledUs = settle > UINT64_MAX - lastCommandUs ? UINT64_MAX : lastCommandUs + settle;
+    const bool previousSettled = settledAfter(c, settledUs);
     const uint16_t previousStatus = c.statusObservation.statusword;
     const uint8_t fields = observationFields(c);
     const Status checked = checkDecisionCycle(read, target, now, age, lastCommandUs, fields);
@@ -634,12 +641,17 @@ void finishCycle(ActionContext& c, const ReadContext& read, uint64_t now, bool a
         outsideScope = !enableScopeHolds(c);
         done = (c.statusObservation.statusword & STATUS_LOW_BITS) == ENABLE_LOW_BITS[c.commandCursor] &&
                (c.commandCursor + 1u < commandCount(c) || (monitor & MONITOR_RELEASED) == 0);
-        // From a release, word 15 waits until word 7's report holds still: two cycles in a row after
-        // word 7, each with low bits 011, and the same 6064. Word 15's cycles are then held to that 6064.
-        // Trial 2102 sent word 15 after one such cycle (15257), and its report moved on to 15260 in word
-        // 15's cycles; whether word 7's pull or word 15 moved it is unknown.
+        // From a release, word 15 waits until word 7's report holds still: two cycles in a row, each
+        // begun at least wordSevenSettleUs after word 7's acknowledgement, each with low bits 011, and the
+        // same 6064. Word 15's cycles are then held to that 6064. Trial 2102 sent word 15 after one such
+        // cycle (15257), and its report moved on to 15260 in word 15's cycles; whether word 7's pull or
+        // word 15 moved it is unknown. On 2026-12-05 (node 1, mode 1) 6064 jumped 41160 to 41241 within
+        // 42 ms of word 7's acknowledgement and was back by 839 ms (trial 1341): a 10 ms enable paired
+        // two cycles inside that jump, and word 15's rule then ended it. Earlier cycles still meet every
+        // scope rule above; they only never count toward the pair.
         if (c.commandCursor == 1 && releasedStart(c.enable))
-            done = done && previousAfterCommand && (previousStatus & STATUS_LOW_BITS) == ENABLE_LOW_BITS[1] &&
+            done = done && previousSettled && settledAfter(c, settledUs) &&
+                   (previousStatus & STATUS_LOW_BITS) == ENABLE_LOW_BITS[1] &&
                    previousPosition == c.extraObservation.actualPosition;
         break;
     case ActionKind::SELECT_MODE:
@@ -1089,6 +1101,12 @@ Status validateEnable(const ActionContext& output, const AxisReservation& r, con
     if (interval < ENABLE_WORD_INTERVAL_US || interval > span / 3 || span - 3 * interval <= services)
         return error(ActionError::ARGUMENT,
                      "enable deadline does not cover three intervals and every scheduled service");
+    // After a released start word 15 also waits out word 7's settle, so the room left must exceed it.
+    // Judged last under either gate, so that a wrong start report names itself first; under MEASURED
+    // only the report shows the start.
+    const bool settleCovered = span - 3 * interval - services > options.wordSevenSettleUs;
+    const char* const settleMessage =
+        "enable deadline does not cover three intervals, word 7's settle and every scheduled service";
     // A measured enable is bound to no trial, so the attended trial's binding and expiry are not asked.
     if (!measured && !sameReservation(evidence.reservation, r))
         return error(ActionError::TARGET, "enable evidence was reviewed for another reservation");
@@ -1145,6 +1163,8 @@ Status validateEnable(const ActionContext& output, const AxisReservation& r, con
         if ((wantsReleased && start != EnableStart::RELEASED) ||
             (wantsPowerUp && start != EnableStart::POWER_UP))
             return error(ActionError::STATE, "the fresh report shows another enable start than the one named");
+        if (start == EnableStart::RELEASED && !settleCovered)
+            return error(ActionError::ARGUMENT, settleMessage);
         return Ok();
     }
     constexpr uint16_t ignored = MONITOR_RELEASED | MONITOR_HOMING_COMPLETE;
@@ -1172,6 +1192,8 @@ Status validateEnable(const ActionContext& output, const AxisReservation& r, con
         evidence.powerUpShaft == ShaftObservation::NONE)
         return error(ActionError::STATE,
                      "start report reads as enabled: an attended power-up shaft observation is required");
+    if (fromRelease && !settleCovered)
+        return error(ActionError::ARGUMENT, settleMessage);
     return Ok();
 }
 

@@ -5387,8 +5387,10 @@ void testReleasedModeOneChain() {
         const uint8_t bytes[8] = {0x2b, 0x40, 0x60, 0, uint8_t(w), 0, 0, 0};
         CHECK(download(r->driver.requests[at++], 1, bytes));
         expectUploads(*r, at, 1, IMAGE, 7);
-        if (w == 7)
-            expectUploads(*r, at, 1, IMAGE, 7); // Word 15 waits for a second cycle of word 7's report.
+        if (w == 7) { // Word 7's first cycle is inside the 1 s settle; word 15 waits for two after it.
+            expectUploads(*r, at, 1, IMAGE, 7);
+            expectUploads(*r, at, 1, IMAGE, 7);
+        }
     }
     CHECK(at == r->driver.requests.size() && r->downloadsFrom(first) == 3);
     CHECK(r->one.latestControl() && r->one.latestControl()->transfer.data[0] == 0x0f);

@@ -85,8 +85,18 @@ namespace LICHUAN_C {
 constexpr uint64_t ENABLE_WORD_INTERVAL_US = 10000;
 /** Services one enable schedules at least: the 607A and 60FF uploads, three words and one
  * seven-field cycle after each word. prepareEnable needs a deadline beyond three intervals plus this
- * many queue-and-response budgets. Polls beyond one cycle per word are not counted. */
+ * many queue-and-response budgets, and after a RELEASED start also ActionOptions::wordSevenSettleUs.
+ * Polls beyond one cycle per word are not counted. */
 constexpr uint64_t ENABLE_SERVICE_STEPS = 26;
+/** Default ActionOptions::wordSevenSettleUs, in microseconds: library policy, not drive timing. After
+ * a RELEASED start, word 7's position report jumps and settles back. On node 1 (CL86-C, firmware
+ * 1000=00040192, 1009=000C, 100A=0020, mode 1, 2026-12-05) it was back 839 ms after the
+ * acknowledgement in trial 1341 (41160 to 41241 and back) and back by 1.5 s in trial 1313, where one
+ * 1500 ms sample cannot say when; trial 308 moved 1187 to 1194 to 1180 over about half a second.
+ * Three trials on one firmware and one mode set no bound: a longer or later transient on another
+ * drive, firmware, load or mode is not excluded. Word 15's rule ends a sequence only when the change
+ * shows in word 15's own cycles; a report that moves after the enable succeeded is not observed. */
+constexpr uint64_t ENABLE_WORD_SEVEN_SETTLE_US = 1000000;
 /** Exact documentary native command selection, without generic deceleration promises. */
 enum class StopKind : uint8_t {
     HALT, ///< Modes 1/3: 010F; mode 6: 000F bit4 falling from acknowledged 001F (derived word).
@@ -118,6 +128,19 @@ struct ActionOptions {
      * least ENABLE_WORD_INTERVAL_US. Other actions ignore it. A later word is also held for that
      * step's observation, so the actual spacing can be longer; commandHistory keeps the times. */
     uint64_t commandIntervalUs = 0;
+    /** ENABLE after a RELEASED start only, in microseconds: word 7's accepted pair counts only cycles
+     * whose every field was read at least this long after word 7's acknowledgement. Earlier cycles are
+     * still read every observationIntervalUs and judged by every word 7 scope rule (latch, 2100, other
+     * 6041 bits, mode, 606C), but never count toward the pair, so word 15 waits at least this long
+     * after word 7. Library policy from the trials ENABLE_WORD_SEVEN_SETTLE_US names, not a drive
+     * timing. Zero restores the rule before 2026-12-05: any two cycles after the acknowledgement. Any
+     * value the deadline covers is admitted (prepareEnable) and no floor is enforced, as the caller's
+     * own choice: word 15's rule still ends with ActionOutcome::OBSERVATION_SCOPE a sequence whose 6064
+     * or 606C changes in word 15's cycles. A power-up start (POWER_UP, NO_MOTION_WRITE_RECORDED)
+     * ignores it: there every cycle must repeat the admission 6064, so a word 7 transient ends that
+     * sequence instead of being waited out, and the record's 21 power-up enables (8437/0001,
+     * docs/records/lichuan_c_enable_mode1.md) succeeded under that rule. Other actions ignore it. */
+    uint64_t wordSevenSettleUs = ENABLE_WORD_SEVEN_SETTLE_US;
     /** ENABLE, SELECT_MODE and RELEASE only: the application's MEASURED identity reference for its own
      * specimen (prompt 57), besides measuredIdentity(), the two specimens every reviewed record was made
      * on. Its product fields admit like that reference's; firmwareUnqualified still compares with
@@ -287,8 +310,13 @@ enum class EnableStart : uint8_t {
      * - 6064 must repeat the admission value in word 6's cycles. Word 7 energizes the drive and its
      *   position report moves to the drive's internal command (mode 3: -6 to +12 counts in trials 1742 to
      *   1862; mode 1: 1187 to 1194 to 1180 over half a second in trial 308, +1 in trial 2102), with no
-     *   bound known, so word 7's cycles are not compared. Word 15 waits instead until two cycles in a
-     *   row after word 7 report low bits 011 and the same 6064; that cycle is word 7's accepted one.
+     *   bound known, so word 7's cycles are not compared. In mode 1 it can also jump and settle back:
+     *   41160 to 41241 within 42 ms of the acknowledgement and back by 839 ms in trial 1341, back by
+     *   1.5 s in trial 1313 (2026-12-05, node 1). Word 15 waits instead until two cycles in a row
+     *   report low bits 011 and the same 6064, each begun at least ActionOptions::wordSevenSettleUs
+     *   after word 7's acknowledgement; the second is word 7's accepted one. Two equal cycles inside
+     *   that settle are not enough: before it, a 10 ms enable accepted 41241 twice in the jump, and
+     *   word 15's rule then ended the sequence when the report settled back.
      * - From word 15 on, every cycle must repeat word 7's accepted 6064, with 606C zero. The drive
      *   retains its target, an interrupted move's included (after trial 2108 607A read -2000, the
      *   relative displacement from -1522, so that move's target was -3522), and whether words 6, 7
@@ -393,7 +421,8 @@ struct EnableRecord {
     int32_t positionTarget = 0;   ///< 607A as read before the first word; history, not intent.
     int32_t velocityTarget = 0;   ///< 60FF as read before the first word; history, not intent.
     /** Accepted observation after words 6, 7 and 15. After a RELEASED start, word 7's
-     * is the second of the two still cycles word 15 waited for. */
+     * is the second of the two still cycles word 15 waited for, both begun at least
+     * ActionOptions::wordSevenSettleUs after word 7's acknowledgement. */
     EnableStepRecord steps[3];
     /** Already enabled (prompt 57, fix round c): under EnableGate::MEASURED the caller's latest
      * acknowledged controlword under this reservation was 000F and the fresh report read the enabled
@@ -925,7 +954,8 @@ bool alreadyEnabled(const AxisReservation& reservation, const ReadContext& state
  * released either way, and 6041 equal to the reviewed word; low bits 111 with released clear are
  * refused unless evidence.powerUpShaft records an attended observation. RELEASED needs the released
  * standstill as above. The released sequence differs as EnableStart lists: the latch must clear by
- * word 7, word 15 waits for word 7's report to hold still, and 6064 or 606C changing after word 15
+ * word 7, word 15 waits for word 7's report to hold still in two cycles begun at least
+ * options.wordSevenSettleUs after word 7's acknowledgement, and 6064 or 606C changing after word 15
  * fails with a status message telling the caller to stop the drive.
  * @param[in] identity Current identity read of this boot (checkIdentity), under either gate, compared
  * with the enable's reference (evidence.recordIdentity when present under MEASURED, otherwise
@@ -948,13 +978,16 @@ bool alreadyEnabled(const AxisReservation& reservation, const ReadContext& state
  * @param[in] nowUs Nondecreasing monotonic microseconds, zero valid; under ATTENDED_EXPERIMENT before
  * evidence.expiresUs.
  * @param[in] deadlineUs Immutable exclusive cutoff, more than three intervals plus
- * ENABLE_SERVICE_STEPS queue-and-response budgets ahead. That guarantees only that a drive which
- * answers every service within its budgets and shows each report in the first cycle can finish:
- * it does not guarantee completion. A later report, a fault, a lost reply or a withdrawal can still
- * end the sequence after word 6 or 7, leaving the drive in a partial state whose effects are
- * unknown.
+ * ENABLE_SERVICE_STEPS queue-and-response budgets ahead, and after a RELEASED start more than that
+ * plus options.wordSevenSettleUs. Otherwise INVALID_CONFIG with ActionError::ARGUMENT. The settle
+ * term is judged last, after every start report check, under either gate: under MEASURED only the
+ * fresh report shows the start. That guarantees only that a drive which answers every service
+ * within its budgets and shows each report in the first cycle it may count can finish: it does not
+ * guarantee completion. A later report, a fault, a lost reply or a withdrawal can still end the
+ * sequence after word 6 or 7, leaving the drive in a partial state whose effects are unknown.
  * @param[in] options Nonzero budgets; commandIntervalUs at least ENABLE_WORD_INTERVAL_US;
- * maximumAgeUs covering nine fields at the queue plus response budgets; DECLARED_U16 identity widths.
+ * maximumAgeUs covering nine fields at the queue plus response budgets; DECLARED_U16 identity widths;
+ * wordSevenSettleUs any value the deadline covers after a RELEASED start, ignored otherwise.
  * @param[in] latestControl Optional, borrowed for this call: the caller's latest acknowledged controlword
  * terminal on this binding, null for none. Under EnableGate::MEASURED, when it is an acknowledged 000F
  * under this reservation and the fresh report reads the enabled pattern (alreadyEnabled), the answer is

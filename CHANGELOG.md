@@ -111,6 +111,25 @@
   received bytes to a stdout redirected with the cp1252 code page (run 080).
   Characters that code page cannot encode now print as escapes; `rx.bin` is
   unchanged.
+- Fixed the regular mode 1 enable from a released start ending
+  `OBSERVATION_SCOPE` after word 15 at short intervals. Word 7 moves the drive's
+  6064 report, which then settles back. On node 1 on 2026-12-05 (CL86-C, mode 1),
+  6064 went from 41160 to 41241 within 42 ms of word 7's acknowledgement and was
+  back by 839 ms in trial 1341 and by 1.5 s in trial 1313. At 10 ms the S2
+  console enable paired two cycles inside that jump, sent word 15, and word 15's
+  rule then ended it. Word 15 now waits for two equal cycles that each begin at
+  least `ActionOptions::wordSevenSettleUs` after word 7's acknowledgement.
+  Earlier cycles are still judged by every word 7 scope rule. The default,
+  `ENABLE_WORD_SEVEN_SETTLE_US`, is 1 s. It is library policy from three trials
+  on one firmware in mode 1, not a drive timing. Zero restores the earlier rule,
+  and power-up starts are unchanged.
+  - Migration: after a released start, `prepareEnable` and `validateEnable` now
+    also need the deadline to cover the settle: more than three intervals, the
+    settle and `ENABLE_SERVICE_STEPS` budgets. Otherwise they return
+    `INVALID_CONFIG` with `ActionError::ARGUMENT`, judged after the start report
+    checks. A released enable now takes at least the settle (1 s by default)
+    between words 7 and 15. `ActionOptions` (and so `ActionContext` and
+    `AxisSession`) grow by one `uint64_t`.
 
 ### Application CAN protocol domains (prompt 63)
 
