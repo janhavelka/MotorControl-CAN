@@ -1197,6 +1197,11 @@ python scripts/s2_bench.py --port COM15 --serial 94A990398B40 --command controlw
 python scripts/s2_bench.py --port COM15 --serial 94A990398B40 --command velocity --node 1 --trial 126 --rpm 6 --ramp-up-ms 200 --ramp-down-ms 200 --duration-ms 12000 --interval-ms 5000 --deadline-ms 15500 --kind quick --record TRIAL --layout LAYOUT --device-type RAW --hardware-version RAW --software-version RAW --vendor-id RAW --product-code RAW --revision RAW --model-code RAW --firmware-code RAW --reverse --campaign CAMPAIGN.jsonl --output NEW_DIRECTORY
 ```
 
+The three velocity lines keep the historical 5000 ms interval and 15500 ms deadline. That plan gives the
+stop only one check, so a released stop cannot settle and the route ends at its deadline
+([velocity](velocity.md)); trial 30 on 2026-12-05 repeated this. For a 12000 ms run use
+`--interval-ms 4000 --deadline-ms 17000`, which gives two stop checks and fits the 128-entry record.
+
 The prompt 35 and 36 procedure, with every value and the order the routes need, is
 [velocity_homing_procedure](reports/bench_closure_18_33/velocity_homing_procedure.md).
 
