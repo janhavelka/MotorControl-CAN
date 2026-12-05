@@ -12,6 +12,16 @@ The owner is away and nobody can touch the bench. These rules follow MotorContro
 (`docs/prompts/ess_wired_bench/COMMON.md` there) and override any text that asks for the owner, until the owner's return
 is recorded here. A drive that becomes unreachable or needs a power cycle stays lost for the rest of the absence.
 
+**Owner return (2026-12-05).** The owner is back, so rules 1 to 4 below no longer apply; rules 5 and 6 remain normal
+bench practice. The owner authorized one campaign in these words: "I'm back, first do all unintended tests (not needing
+my presence). You have my ok to do all the blocked absense parts now too. You could combine all of it with the 8h
+soak". It covers unattended runs, including motion and prompt 66's 8-hour soak, and the steps that were held back only
+by the absence rules (for example prompt 63's mixed-protocol frames, NMT Reset Node and prompt 73's HM5). Pass that
+statement verbatim as the `--unattended-waiver` text for this campaign. Run steps that can leave a state only a power
+cycle clears last. Observations only a person can make are recorded as "not observed: unattended run". Steps that need
+a person at the bench stay in the [deferred table](README.md#deferred-to-owner-return). The authorization is not
+standing beyond this campaign.
+
 **Schedule (2026-11-23).** The owner is away from 2026-11-24 until about 2026-12-05. Prompts run unattended through a
 Claude Code loop (`/loop 1h` in this repository's session; its instruction, pacer state and handoff live outside the
 repository, in `C:\agent_loop\MotorControl-CAN`): at least one prompt per day, more when usage allows, in the order
