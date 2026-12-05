@@ -2,6 +2,7 @@
 """Focused regression checks for prompt sequence and completion validation."""
 
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -44,9 +45,12 @@ class PromptSequenceTests(unittest.TestCase):
             found = {path.relative_to(root).as_posix() for path in CHECKER.maintained_markdown(root)}
             self.assertEqual(found, {"docs/build/page.md", "docs/reports/page.md"})
 
-    def check_with(self, replacements=None, missing_files=(), arguments=()):
+    def check_with(self, replacements=None, missing_files=(), arguments=(), present_files=None):
+        """Run the checker with replaced text, hidden files and stand-in files (path -> bytes)."""
         replacements = replacements or {}
+        present_files = present_files or {}
         original_read = Path.read_text
+        original_read_bytes = Path.read_bytes
         original_is_file = Path.is_file
         original_exists = Path.exists
 
@@ -55,15 +59,24 @@ class PromptSequenceTests(unittest.TestCase):
                 return replacements[path.resolve()]
             return original_read(path, *args, **kwargs)
 
+        def read_bytes(path):
+            if path.resolve() in present_files:
+                return present_files[path.resolve()]
+            return original_read_bytes(path)
+
         def is_file(path):
+            if path.resolve() in present_files:
+                return True
             return path.resolve() not in missing_files and original_is_file(path)
 
         def exists(path):
+            if path.resolve() in present_files:
+                return True
             return path.resolve() not in missing_files and original_exists(path)
 
         output = io.StringIO()
-        with patch.object(Path, "read_text", read), patch.object(Path, "is_file", is_file), \
-                patch.object(Path, "exists", exists), \
+        with patch.object(Path, "read_text", read), patch.object(Path, "read_bytes", read_bytes), \
+                patch.object(Path, "is_file", is_file), patch.object(Path, "exists", exists), \
                 patch.object(sys, "argv", ["check_promptset.py", *arguments]):
             with contextlib.redirect_stdout(output):
                 code = CHECKER.main()
@@ -132,18 +145,47 @@ class PromptSequenceTests(unittest.TestCase):
         stored = [error for error in result["errors"] if "local-only artifact is stored" in error]
         self.assertEqual(len(stored), len(MAXON_LOCAL_ONLY), result["errors"])
 
-    @unittest.skipUnless(all(path.is_file() for path in MAXON_LOCAL_ONLY),
-                         "the maxon local-only files are not in this checkout")
-    def test_present_local_only_file_must_be_ignored_by_git(self):
+    def present_local_only_stand_in(self):
+        """One local-only record re-pointed at stand-in bytes, so a checkout without the originals runs it."""
+        manifest = json.loads(MAXON_SOURCES.read_text(encoding="utf-8"))
+        record = next(item for item in manifest["sources"] if item.get("retention") == "local_only")
+        content = b"%PDF-1.7 stand-in for a local-only original"  # The checker requires the PDF signature.
+        record["bytes"] = len(content)
+        record["sha256"] = hashlib.sha256(content).hexdigest()
+        path = (MAXON_SOURCES.parent / record["path"]).resolve()
+        return {MAXON_SOURCES: json.dumps(manifest)}, {path: content}, record["path"]
+
+    def check_ignore_returning(self, returncode):
         original_run = CHECKER.subprocess.run
 
         def run(command, *args, **kwargs):
             if command[:2] == ["git", "check-ignore"]:
-                return CHECKER.subprocess.CompletedProcess(command, 1, b"", b"")
+                return CHECKER.subprocess.CompletedProcess(command, returncode, b"", b"")
             return original_run(command, *args, **kwargs)
 
-        with patch.object(CHECKER.subprocess, "run", run):
-            self.assert_rejected({}, "local-only file is not ignored by Git")
+        return patch.object(CHECKER.subprocess, "run", run)
+
+    def test_present_local_only_file_must_be_ignored_by_git(self):
+        replacements, present, relative = self.present_local_only_stand_in()
+        with self.check_ignore_returning(1):
+            code, result = self.check_with(replacements, present_files=present)
+        self.assertEqual(code, 1)
+        self.assertTrue(any(error.endswith("local-only file is not ignored by Git " + relative)
+                            for error in result["errors"]), result["errors"])
+
+    def test_present_ignored_local_only_file_is_verified(self):
+        replacements, present, relative = self.present_local_only_stand_in()
+        with self.check_ignore_returning(0):
+            code, result = self.check_with(replacements, present_files=present)
+        self.assertEqual(code, 0, result["errors"])
+        self.assertGreaterEqual(result["counts"]["local_only_artifacts"], 1)
+        # The stand-in is hashed like a real copy: other bytes are a mismatch.
+        present = {path: content + b"!" for path, content in present.items()}
+        with self.check_ignore_returning(0):
+            code, result = self.check_with(replacements, present_files=present)
+        self.assertEqual(code, 1)
+        self.assertTrue(any(error.endswith("size mismatch " + relative) for error in result["errors"]),
+                        result["errors"])
 
     def upstream_change(self, change):
         upstream = json.loads(UPSTREAM.read_text(encoding="utf-8"))
