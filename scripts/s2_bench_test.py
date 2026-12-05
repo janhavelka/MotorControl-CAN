@@ -3713,6 +3713,84 @@ class BenchTest(unittest.TestCase):
         report = evidence.replay_capture(self.output, manifest=self.output / "none.json")
         self.assertEqual(report.verdict, "control")
 
+    # Boot output as .build/c1205/115-start2 holds it at 3 Mbaud: the ROM's 115200-baud banner as garbage, then
+    # the image's first two lines, the first on the garbage's line.
+    BOOT = (b"\xef\xbf\xbd\x7f\x06\x004\xef\xbf\xbd\xef\xbf\xbdS2_BENCH ready; UART3000000; CAN disabled; p=ping "
+            b"c=start s=stats\nMCU reset reason=power_on raw=1\n")
+
+    def test_boot_output_after_a_plain_open_is_an_unrequested_restart(self):
+        board = Board()
+        board.queue = bytearray()
+
+        def restarted(data):  # The open restarted the MCU: the command byte is lost, only boot output arrives.
+            board.writes.append(bytes(data))
+            board.queue.extend(self.BOOT)
+            return len(data)
+
+        board.write = restarted
+        status, _, err = self.run_main(["--command", "start", "--seconds", "1"], Backend(board))
+        self.assertEqual(status, bench.RESTART_STATUS)
+        self.assertEqual(board.writes, [b"c"], "nothing retried or resent")
+        meta = self.meta()
+        self.assertEqual((meta["reset"], meta["retry"], meta["status"]), (False, False, "captured"))
+        restart = meta["unrequested_restart"]
+        ready, reason = self.BOOT.index(b"S2_BENCH ready"), self.BOOT.index(b"MCU reset reason=")
+        self.assertEqual(restart["markers"], [{"offset": ready, "marker": "S2_BENCH ready"},
+                                              {"offset": reason, "marker": "MCU reset reason="}])
+        self.assertEqual((restart["markers_found"], restart["reset_reasons"]), (2, [{"reason": "power_on", "raw": 1}]))
+        self.assertFalse(restart["before_command"])
+        self.assertEqual(err.count("ALERT: UNREQUESTED MCU RESTART: boot output at byte %d (reset reason power_on)" %
+                                   ready), 2, "at once and after the dump")
+        self.assertEqual((self.output / "rx.bin").read_bytes(), self.BOOT, "every byte kept")
+
+    def test_restart_outranks_the_reply_of_a_single_byte_command(self):
+        board = Board()
+        board.queue = bytearray(b"rst:0x1 (POWERON),boot:0x8 (SPI_FAST_FLASH_BOOT)\n" + self.BOOT)
+        board.readiness = b"MOTION_READINESS admitted: thirty uploads only; no enable/target/stop/save/retry\n"
+        status, _, err = self.run_main(["--command", "motion-readiness1", "--seconds", "1"], Backend(board))
+        self.assertEqual(status, bench.RESTART_STATUS, "an admitted reply after a restart is not exit 0")
+        meta = self.meta()
+        self.assertEqual(meta["reply_status"], 0)
+        self.assertTrue(meta["unrequested_restart"]["before_command"])
+        self.assertEqual([m["marker"] for m in meta["unrequested_restart"]["markers"]],
+                         ["rst:0x", "S2_BENCH ready", "MCU reset reason="])
+        self.assertIn("ALERT: UNREQUESTED MCU RESTART", err)
+
+    def test_restart_during_a_trial_exits_5(self):
+        board = Board()
+        board.answer = record("actions", 1, 7) + "S2_BENCH ready; UART3000000\nMCU reset reason=panic raw=4\n"
+        status, _, err = self.run_main(["--command", "readiness-actions", "--node", "1", "--trial", "7",
+                                        "--fault-led", "unobserved"], Backend(board))
+        self.assertEqual(status, bench.RESTART_STATUS, "not the 1 of the synthetic record without terminals")
+        restart = self.meta()["unrequested_restart"]
+        self.assertFalse(restart["before_command"])
+        self.assertEqual(restart["reset_reasons"], [{"reason": "panic", "raw": 4}])
+        self.assertIn("ALERT: UNREQUESTED MCU RESTART", err)
+
+    def test_a_capture_without_boot_output_records_no_restart(self):
+        status, _, err = self.run_main(["--command", "ping", "--seconds", "1"], Backend(Board()))
+        self.assertEqual(status, 0)
+        self.assertIs(self.meta()["unrequested_restart"], False)
+        self.assertNotIn("ALERT", err)
+        self.assertIsNone(bench.unrequested_restart(b"PONG t=511242248 rst=0 ready=1\n", 0))
+
+    def test_garbled_bytes_echo_on_a_cp1252_stdout(self):
+        # .build/c1205/080-reset1: python.exe with stdout redirected encodes with cp1252, errors strict.
+        board = Board()
+        board.queue = bytearray(b"\xff\xfe" + self.BOOT)
+        raw = io.BytesIO()
+        stdout = io.TextIOWrapper(raw, encoding="cp1252", newline="")
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(io.StringIO()):
+            status = bench.main(BASE + ["--command", "start", "--seconds", "1", "--output", str(self.output)],
+                                Backend(board), Clock(), Operator())
+        stdout.flush()
+        self.assertEqual(status, bench.RESTART_STATUS, "the run reaches its exit status")
+        text = raw.getvalue().decode("cp1252")
+        self.assertIn("\\ufffd\\ufffd\\ufffd\x7f", text, "undecodable and unencodable characters print as escapes")
+        self.assertIn("S2_BENCH ready; UART3000000", text)
+        self.assertIn("Evidence:", text)
+        self.assertEqual((self.output / "rx.bin").read_bytes(), b"\xff\xfe" + self.BOOT, "the bytes unchanged")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -78,6 +78,9 @@ Use the generated flash arguments with esptool, explicitly selecting the
 identified board's port, S2 target and 115200 baud. The actual board's faster
 460800-baud backup read failed; do not infer that speed is reliable.
 No eFuse, full-flash erase or drive reset is part of the upload command.
+On the fixture, upload and reset through `scripts/s2_flash.py --flash` or `--reset`
+instead: they refuse to restart the MCU without a fresh read showing both axes
+released and still (COMMON rule 4, [hardware bench](../../docs/hardware_bench.md)).
 
 On startup S18 is set high and CAN stays disabled. A console request is one
 fixed byte for these evidence controls, alongside the shared CLI described below.
@@ -256,6 +259,15 @@ python scripts/s2_bench.py --port COM15 --serial 94A990398B40 --command raw1 --s
 This documents the procedure; another run still needs its actual reviewed
 fixture/session and finite experiment. The runner never resets the MCU,
 automatically retries a write or interprets captured text as command acceptance.
+It opens the port with DTR and RTS deasserted. Boot output in a capture
+(`S2_BENCH ready`, `MCU reset reason=`, `ESP-ROM:` or `rst:0x`) is an unrequested
+restart: `request.json` keeps it as `unrequested_restart`, the runner prints an
+`ALERT` at once and after the dump and exits 5 (4 when a motion alert applies).
+It does not wait or retry; read both nodes before the next command.
+`s2_flash.py --flash` and `--reset` read the boot of their own restart before
+they exit, so the next open does not receive it. An open that catches a boot
+from any other reset (EN, power, esptool by hand, `--reset-en` of the probe
+runners) reports it.
 
 Use only the confirmed port/USB serial for this fixture. Every output directory
 must be new. Capturing bytes is not an assertion that the firmware accepted the
@@ -866,7 +878,12 @@ For the baud matrix, start a fresh bench image at **each** of 921600, 2000000
 and 3000000. These PowerShell commands show one rate for the recorded fixture.
 Choose fresh output directories for each attempt. A readiness I/O trial uses
 typed reads and supplies a long retained record. The ordinary flash, image
-identity and controller-start checks still apply.
+identity and controller-start checks still apply. Each flash restarts the MCU,
+so it needs one fresh read of each node from the image still running, at that
+image's rate and after its controller start (here `readiness-actions`), which
+must still be at most 120 s old when `read_mac` runs. Build each rate with
+`--build-only` first so the guarded flash is quick; a refusal writes nothing,
+so read both nodes again and repeat.
 
 ```powershell
 $rate = 921600
@@ -875,7 +892,12 @@ $sdk = "C:/esp/v5.5.5"
 $idfTools = "$sdk/tools"
 $env:PATH = "$idfTools/tools/xtensa-esp-elf/esp-14.2.0_20260121/xtensa-esp-elf/bin;$idfTools/tools/cmake/3.30.2/bin;$idfTools/tools/ninja/1.12.1;$env:PATH"
 $idf = @("--idf-path", "$sdk/esp-idf", "--idf-tools-path", $idfTools, "--idf-python", "$idfTools/python_env/idf5.5_py3.12_env/Scripts/python.exe")
-python scripts/s2_flash.py @idf --flash --baud $rate --port COM15 --serial 94A990398B40 --build-dir "C:/esp/build/mcc75-$rate" --output ".build/p75-flash-$rate"
+$running = 115200  # the rate of the image still running, its controller started
+$read = 401        # an unused trial number in that image's boot
+python scripts/s2_flash.py @idf --build-only --baud $rate --build-dir "C:/esp/build/mcc75-$rate" --output ".build/p75-build-$rate"
+python scripts/s2_bench.py --baud $running --port COM15 --serial 94A990398B40 --command readiness-actions --node 1 --trial $read --fault-led unobserved --seconds 30 --output ".build/p75-before1-$rate"
+python scripts/s2_bench.py --baud $running --port COM15 --serial 94A990398B40 --command readiness-actions --node 2 --trial ($read + 1) --fault-led unobserved --seconds 30 --output ".build/p75-before2-$rate"
+python scripts/s2_flash.py @idf --flash --baud $rate --port COM15 --serial 94A990398B40 --build-dir "C:/esp/build/mcc75-$rate" --output ".build/p75-flash-$rate" --released-evidence ".build/p75-before1-$rate" ".build/p75-before2-$rate"
 python scripts/s2_bench.py --baud $rate --port COM15 --serial 94A990398B40 --command ping --seconds 2 --output ".build/p75-ping-$rate"
 python scripts/s2_flash.py --check-ping ".build/p75-ping-$rate" --artifact ".build/p75-flash-$rate"
 python scripts/s2_bench_console.py --baud $rate --port COM15 --send c --send o

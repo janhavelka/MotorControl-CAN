@@ -7,8 +7,35 @@ Exactly one mode is required, so nothing flashes by default:
                       enumerates nor opens a port. It is not a build or an upload.
   --build-only        Build and validate; never touches a port.
   --flash             Build, validate, check USB and target identity, write once.
+  --reset             Check USB and target identity only: esptool read_mac, whose
+                      hard reset restarts the MCU once. No build and no write.
   --check-ping DIR    Offline: compare an s2_bench.py ping capture with --artifact
                       (s2-bench records only).
+
+--flash and --reset restart the MCU, so they follow docs/prompts/COMMON.md rule 4: both axes
+released and still. Each needs --released-evidence CAPTURE1 CAPTURE2: one retained s2_bench.py
+read of node 1 and one of node 2 from the recorded fixture (motion-readiness1/2, or the read-only
+trials readiness-actions, readiness-history, readiness-io, readiness-tuning and limits-snapshot)
+that replays complete or as a consistent failure record and records no MCU restart. Every
+successful 6041 read must have bits 1 and 2 (switched on, operation enabled) clear and every 2100
+read bit 4 (released) set; every 606C read must be 0 and every 6064 read the same value. Each read
+must have ended at most EVIDENCE_MAX_AGE_S (120 s) before the check, which runs when the tool
+starts and again immediately before read_mac, the first reset this tool causes. A long build can
+therefore end in reset_guard_refused with nothing reset or written; read both nodes again and
+repeat, and the warm build is quick. --owner-attended TEXT replaces the evidence only with the
+owner's own written statement that they are at the bench and accept this restart; TEXT is stored
+verbatim. build.json "reset_guard" records the basis and both checks.
+
+After the restart of the s2-bench image (--flash, or --reset of a running bench image) the tool opens
+the port at once at --baud, the built image's console rate or for --reset the running image's (old
+115200 images need --baud 115200), with DTR and RTS deasserted as s2_bench.py does, so the open resets
+nothing. It reads until one complete "S2_BENCH ready" line and then BOOT_QUIET_S (1 s) without a byte,
+within BOOT_LIMIT_S (10 s) of opening and BOOT_SETTLE_S (5 s) of the banner. boot.bin keeps the bytes;
+build.json "boot" keeps the banner, the printed reset reasons, the byte count and hash. No banner, a
+second banner, a banner naming another rate or output that never pauses ends as boot_unverified, a
+failure, and nothing is retried. Reading this boot here leaves the next s2_bench.py open without it, so
+that runner still reports any later restart as unrequested. A shared image is not read: its own runner
+needs its boot lines (s2_smoke.py) or resets it (s2_console.py --reset-en).
 
 --app selects one reviewed application; nothing else can be built or written:
 
@@ -56,10 +83,12 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 
 from check_firmware import (BENCH_PROJECT, SHARED_IDF, SHARED_IDF_BUILDS, check_compiler, check_inputs,
                             firmware_inventory, sdk_environment)
 from check_firmware import check_sdkconfig as check_resolved_sdkconfig
+from s2_bench import RESET_REASON, RealBackend
 from s2_evidence import check_image, replay_capture
 from verify import Runner, VerificationFailure
 
@@ -124,6 +153,179 @@ class FlashError(RuntimeError):
     def __init__(self, message, status="refused"):
         super().__init__(message)
         self.status = status
+
+
+# ---------------------------------------------------------------- rule 4: released and still
+RULE_4 = "docs/prompts/COMMON.md rule 4: reset or flash the MCU only with both axes released and still"
+# The age limit of each read, checked when the tool starts and again immediately before read_mac.
+EVIDENCE_MAX_AGE_S = 120
+# s2_bench.py captures that read 6041, 2100, 6064 and 606C of one node and write nothing. The value is
+# the node a single-byte command reads; None takes it from the trial's own --node.
+EVIDENCE_COMMANDS = {"motion-readiness1": 1, "motion-readiness2": 2, "readiness-actions": None,
+                     "readiness-history": None, "readiness-io": None, "readiness-tuning": None,
+                     "limits-snapshot": None}
+# (index, subindex): size, as the read plans in s2_evidence.py name them. 6064 and 606C are INTEGER32.
+EVIDENCE_OBJECTS = {(0x6041, 0): 2, (0x2100, 0): 2, (0x6064, 0): 4, (0x606C, 0): 4}
+STATUS_SWITCHED_ON_OR_ENABLED = 0x0006  # 6041 bits 1 and 2.
+MONITOR_RELEASED = 0x0010  # 2100 bit 4: set released, clear enabled (profiles/lichuan_c/State.h).
+
+
+def utc_now():
+    return datetime.now(timezone.utc)
+
+
+def read_released_evidence(directory):
+    """One retained s2_bench.py read of one node, checked for rule 4: (record entry, end time)."""
+    directory = Path(directory)
+    try:
+        meta = json.loads((directory / "request.json").read_text(encoding="utf-8"))
+        raw = (directory / "rx.bin").read_bytes()
+        ended = datetime.fromisoformat(meta["ended_utc"])
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise FlashError("released evidence %s is unreadable: %s" % (directory, error)) from error
+    command = meta.get("command")
+    if command not in EVIDENCE_COMMANDS:
+        raise FlashError("released evidence %s is %r, not one of %s" % (
+            directory, command, ", ".join(sorted(EVIDENCE_COMMANDS))))
+    node = EVIDENCE_COMMANDS[command] or meta.get("node")
+    problems = []
+    if ended.tzinfo is None:
+        problems.append("ended_utc names no time zone")
+    if meta.get("serial") != FIXTURE["usb_serial"]:
+        problems.append("USB serial %s is not the recorded fixture's" % meta.get("serial"))
+    if meta.get("status") != "captured":
+        problems.append("status %s" % meta.get("status"))
+    if meta.get("unrequested_restart"):
+        problems.append("the MCU restarted during the read")
+    if EVIDENCE_COMMANDS[command] is None and meta.get("reason") != "ended":
+        problems.append("trial reason %s" % meta.get("reason"))
+    if EVIDENCE_COMMANDS[command] is not None and meta.get("reply_status") != 0:
+        problems.append("reply status %s" % meta.get("reply_status"))
+    report = replay_capture(directory, manifest=directory / "absent.json")
+    if report.verdict not in ("complete", "failed-evidence") or report.node != node:
+        problems.append("replays %s for node %s" % (report.verdict, report.node))
+    if problems:
+        raise FlashError("released evidence %s is no usable read of node %s: %s" % (
+            directory, node, "; ".join(problems)))
+    reads = {key: [] for key in EVIDENCE_OBJECTS}
+    for record in report.records:
+        if record.kind != "RESULT" or record.status != "parsed":
+            continue
+        key, size = tuple(record.values["object"]), record.values["size"]
+        if key in reads and not record.values["outcome"] and not record.values.get("dir") and \
+                size == EVIDENCE_OBJECTS[key]:
+            reads[key].append(int.from_bytes(bytes.fromhex(record.values["data"])[:size], "little",
+                                             signed=size == 4))
+    missing = ["%04X:%02X" % key for key, values in reads.items() if not values]
+    if missing:
+        raise FlashError("released evidence %s has no successful read of %s" % (directory, ", ".join(missing)))
+    status, monitor, position, velocity = (reads[key] for key in EVIDENCE_OBJECTS)
+    entry = {"capture": str(directory), "command": command, "node": node, "ended_utc": meta["ended_utc"],
+             "rx_sha256": hashlib.sha256(raw).hexdigest(), "verdict": report.verdict,
+             "6041": ["0x%04X" % value for value in status], "2100": ["0x%04X" % value for value in monitor],
+             "6064": position, "606C": velocity,
+             "released": all(not value & STATUS_SWITCHED_ON_OR_ENABLED for value in status) and
+                         all(value & MONITOR_RELEASED for value in monitor),
+             "still": all(value == 0 for value in velocity) and len(set(position)) == 1}
+    if not entry["released"]:
+        raise FlashError("node %s is not released in %s: 6041 %s, 2100 %s; rule 4 needs 6041 bits 1 and 2 clear "
+                         "and 2100 bit 4 set in every read" % (node, directory, entry["6041"], entry["2100"]))
+    if not entry["still"]:
+        raise FlashError("node %s is not still in %s: 606C %s, 6064 %s; rule 4 needs 606C 0 and 6064 unchanged "
+                         "in every read" % (node, directory, velocity, position))
+    return entry, ended
+
+
+def check_released_evidence(directories, now=None):
+    """Both nodes released and still, each read ending at most EVIDENCE_MAX_AGE_S before now."""
+    now = now or utc_now()
+    nodes = {}
+    for directory in directories:
+        entry, ended = read_released_evidence(directory)
+        entry["age_s"] = round((now - ended).total_seconds(), 3)
+        if entry["node"] in nodes:
+            raise FlashError("two captures read node %s; rule 4 needs one read of node 1 and one of node 2" %
+                             entry["node"])
+        if not 0 <= entry["age_s"] <= EVIDENCE_MAX_AGE_S:
+            raise FlashError("the node %s read in %s ended %.0f s ago, outside 0..%d s; read both nodes again" % (
+                entry["node"], directory, entry["age_s"], EVIDENCE_MAX_AGE_S))
+        nodes[entry["node"]] = entry
+    if set(nodes) != {1, 2}:
+        raise FlashError("released evidence reads nodes %s; rule 4 needs nodes 1 and 2" % sorted(nodes, key=str))
+    return {"checked_utc": now.isoformat(), "nodes": [nodes[1], nodes[2]]}
+
+
+def reset_guard(evidence, statement):
+    """The rule 4 basis checked before anything is built or reset: the evidence, or the owner's statement."""
+    if statement is not None:
+        return {"rule": RULE_4, "basis": "owner_attended", "statement": statement}
+    return {"rule": RULE_4, "basis": "released_evidence", "max_age_s": EVIDENCE_MAX_AGE_S,
+            "at_start": check_released_evidence(evidence)}
+
+
+# ---------------------------------------------------------------- the boot after this tool's restart
+# The bench image's first line after every boot (examples/s2_bench/main/main.cpp, every revision since
+# 937c656f) names its console rate; from b6577bb3 on, "MCU reset reason=<name> raw=<n>" follows it.
+BOOT_BANNER = b"S2_BENCH ready"
+BOOT_BANNER_RATE = re.compile(rb"S2_BENCH ready; UART([0-9]+);")
+# Host bounds that end the wait, no firmware timing claim: the banner line (after the ROM's and the
+# bootloader's output) within BOOT_LIMIT_S of opening, then BOOT_QUIET_S without a byte within
+# BOOT_SETTLE_S of the banner. On 2026-12-05 (.build/c1205) opens 135..220 ms after an esptool hard reset
+# received that boot's output; opens 3.2..4 s after a reset or upload received none, so the port is
+# opened at once.
+BOOT_LIMIT_S = 10.0
+BOOT_QUIET_S = 1.0
+BOOT_SETTLE_S = 5.0
+BOOT_CAPTURE_LIMIT = 1 << 16
+BOOT_LINES_KEPT = 4
+
+
+def open_console(port, baud):
+    """The application UART opened as s2_bench.py opens it: DTR and RTS deasserted first, so no reset."""
+    return RealBackend().open(port, baud)
+
+
+def monotonic():
+    return time.monotonic()
+
+
+def read_boot(console):
+    """Bytes until one complete banner line and then BOOT_QUIET_S of silence: (bytes, problem or None)."""
+    data = bytearray()
+    opened = last = monotonic()
+    banner_at = None
+    while True:
+        chunk = console.read(min(max(console.in_waiting, 1), 4096))
+        now = monotonic()
+        if chunk:
+            data.extend(chunk)
+            last = now
+            if len(data) > BOOT_CAPTURE_LIMIT:
+                return data, "boot output exceeded %d bytes" % BOOT_CAPTURE_LIMIT
+        start = data.rfind(BOOT_BANNER)
+        complete = start >= 0 and b"\n" in data[start:]
+        if complete and banner_at is None:
+            banner_at = now
+        if complete and now - last >= BOOT_QUIET_S:
+            return data, None
+        if banner_at is None and now - opened >= BOOT_LIMIT_S:
+            return data, "no complete %s line within %.0f s of opening" % (BOOT_BANNER.decode("ascii"), BOOT_LIMIT_S)
+        if banner_at is not None and now - banner_at >= BOOT_SETTLE_S:
+            return data, "output did not pause for %.1f s within %.0f s of the banner" % (BOOT_QUIET_S, BOOT_SETTLE_S)
+
+
+def boot_facts(data, baud):
+    """What the boot output shows: banner lines, their rate and the printed reset reasons. Observation only."""
+    data = bytes(data)
+    starts = [match.start() for match in re.finditer(re.escape(BOOT_BANNER), data)]
+    banners = [data[start:].split(b"\n", 1)[0].rstrip(b"\r").decode("ascii", errors="backslashreplace")
+               for start in starts]
+    rates = [int(match[1]) for match in BOOT_BANNER_RATE.finditer(data)]
+    return {"baud": baud, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(), "file": "boot.bin",
+            "banner_count": len(starts), "banners": banners[:BOOT_LINES_KEPT], "banner_rates": rates[:BOOT_LINES_KEPT],
+            "reset_reasons": [{"reason": match[1].decode("ascii"), "raw": int(match[2])}
+                              for match in RESET_REASON.finditer(data)][:BOOT_LINES_KEPT],
+            "quiet_s": BOOT_QUIET_S, "limit_s": BOOT_LIMIT_S, "settle_s": BOOT_SETTLE_S}
 
 
 # ---------------------------------------------------------------- application selection
@@ -671,8 +873,8 @@ class Artifact:
 
 def default_artifact(mode, app=DEFAULT_APP):
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    if mode == "flash":
-        return ROOT / "docs/bench" / ("%s-%s-upload" % (stamp, APPS[app]["label"]))
+    if mode in ("flash", "reset"):
+        return ROOT / "docs/bench" / ("%s-%s-%s" % (stamp, APPS[app]["label"], "upload" if mode == "flash" else "reset"))
     return ROOT / ".build/s2-flash-artifacts" / ("%s-%s-build" % (stamp, APPS[app]["label"]))
 
 
@@ -715,6 +917,16 @@ def dry_run(args):
     for name, value in tools["paths"].items():
         print("  tool %-15s %s" % (name, value if value else "MISSING"))
     print("Planned steps for --flash, stopping at the first failure:")
+    print("  0 rule 4: --released-evidence, one read of node 1 and one of node 2, each released (6041 bits 1 and 2 "
+          "clear, 2100 bit 4 set) and still (606C 0, 6064 unchanged), ended at most %d s ago; checked now and "
+          "again before step 5; or the owner's own --owner-attended statement" % EVIDENCE_MAX_AGE_S)
+    if args.released_evidence:
+        try:
+            nodes = check_released_evidence(args.released_evidence)["nodes"]
+            print("    the given evidence passes now: " + ", ".join(
+                "node %d %s, %.0f s old" % (entry["node"], entry["command"], entry["age_s"]) for entry in nodes))
+        except FlashError as error:
+            print("    the given evidence is refused now: %s" % error)
     print("  1 create a new artifact directory; retain the selection, revision, dirty hashes, tool versions")
     print("  2 require USB %(usb_serial)s %(vid)04X:%(pid)04X on %(port)s" % FIXTURE)
     if not tools["missing"]:
@@ -737,9 +949,17 @@ def dry_run(args):
     if not tools["missing"]:
         read_mac = esptool_command(tools, port, "read_mac")
         write = esptool_command(tools, port, "write_flash", "@flash_args")
-        print("  5 target identity: " + " ".join(read_mac))
+        print("  5 USB again, rule 4 again, then target identity (its hard reset is the first restart): " +
+              " ".join(read_mac))
         print("  6 write once from %s: %s" % (build, " ".join(write)))
-    print("  7 verify separately:")
+    if spec["gate"]:
+        print("  7 no boot read: %s reads this image's boot lines" % spec["verify"])
+    else:
+        print("  7 open %s at once at %d baud with DTR and RTS deasserted; read until one complete %s line and "
+              "%.0f s quiet (at most %.0f s, then %.0f s); boot.bin; never retried" % (
+                  port, args.baud, BOOT_BANNER.decode("ascii"), BOOT_QUIET_S, BOOT_LIMIT_S, BOOT_SETTLE_S))
+    print("  --reset runs steps 0, 1, 2, 5 and 7 only: one restart, no build and no write")
+    print("  8 verify separately:")
     for line in verify_instructions(app, port, args.serial or FIXTURE["usb_serial"], "<ARTIFACT>", args.baud):
         print("      " + line)
     try:
@@ -818,13 +1038,25 @@ def _build(artifact, tools, env, build, app=DEFAULT_APP):
     return facts
 
 
-def _flash(artifact, tools, env, build, port, serial_number, app=DEFAULT_APP):
-    """Identity immediately before the write, then exactly one write. No retry."""
+def _guard_before_reset(artifact, evidence):
+    """Rule 4 again, immediately before the first reset; on refusal nothing is reset or written."""
+    guard = artifact.record["reset_guard"]
+    if guard["basis"] == "released_evidence":
+        try:
+            guard["before_reset"] = check_released_evidence(evidence)
+        except FlashError as error:
+            raise FlashError("%s; nothing was reset or written" % error, "reset_guard_refused") from error
+    artifact.phase("reset_guard", basis=guard["basis"])
+
+
+def _target_identity(artifact, tools, env, cwd, port, serial_number, evidence):
+    """USB identity, rule 4, then read_mac: its resets are the first this tool causes. Returns its output."""
     artifact.record["usb"] = check_usb(port, serial_number, comports())
     artifact.phase("usb_identity", **artifact.record["usb"])
+    _guard_before_reset(artifact, evidence)
     read_mac = esptool_command(tools, port, "read_mac")
     artifact.record["read_mac_command"] = read_mac
-    code, output = execute(read_mac, build, artifact.directory / "read_mac.log", env, 120)
+    code, output = execute(read_mac, cwd, artifact.directory / "read_mac.log", env, 120)
     try:
         facts = parse_target(output)
     except FlashError as error:
@@ -838,6 +1070,52 @@ def _flash(artifact, tools, env, build, port, serial_number, app=DEFAULT_APP):
         raise FlashError("target identity tool version differs from the checked tool; nothing was written",
                          "identity_failed")
     artifact.phase("target_identity", **facts)
+    return output
+
+
+def _reset(artifact, tools, env, port, serial_number, evidence):
+    """One guarded restart: read_mac enters the ROM loader and leaves by hard reset. Nothing is written."""
+    output = _target_identity(artifact, tools, env, ROOT, port, serial_number, evidence)
+    if "Hard resetting" not in output:
+        raise FlashError("read_mac reported no hard reset; the MCU may still wait in its ROM download mode",
+                         "reset_unverified")
+    artifact.phase("reset")
+
+
+def _boot(artifact, port, baud):
+    """Read the boot this tool's hard reset started, until the bench banner and quiet; never retried.
+
+    Opened at once and without a USB check in between: esptool released the checked port just now,
+    and output the image prints before the open is not received. Consuming this boot's output here
+    leaves the next s2_bench.py open with only what follows, so a later restart still shows there.
+    boot.bin keeps every byte read."""
+    try:
+        console = open_console(port, baud)
+        try:
+            data, problem = read_boot(console)
+        finally:
+            console.close()
+    except OSError as error:
+        artifact.record["boot"] = {"baud": baud, "error": str(error)}
+        raise FlashError("the console did not open at %d baud after the restart (%s); its boot is unverified; "
+                         "nothing was retried" % (baud, error), "boot_unverified") from error
+    (artifact.directory / "boot.bin").write_bytes(bytes(data))
+    facts = boot_facts(data, baud)
+    if problem is None and facts["banner_count"] != 1:
+        problem = "%d banner lines: the MCU restarted again during the check" % facts["banner_count"]
+    if problem is None and facts["banner_rates"] and facts["banner_rates"][-1] != baud:
+        problem = "the banner names UART%d, the port was opened at %d" % (facts["banner_rates"][-1], baud)
+    facts["problem"] = problem
+    artifact.record["boot"] = facts
+    if problem:
+        raise FlashError("%s at %d baud; the restart's boot is unverified (boot.bin); nothing was retried" % (
+            problem, baud), "boot_unverified")
+    artifact.phase("boot", banner=facts["banners"][0], reset_reasons=facts["reset_reasons"])
+
+
+def _flash(artifact, tools, env, build, port, serial_number, app=DEFAULT_APP, evidence=None):
+    """Identity immediately before the write, then exactly one write. No retry."""
+    _target_identity(artifact, tools, env, build, port, serial_number, evidence)
     write = esptool_command(tools, port, "write_flash", "@flash_args")
     artifact.record["flash_command"] = write
     code, output = execute(write, build, artifact.directory / "flash.log", env, 300)
@@ -860,7 +1138,11 @@ def _flash(artifact, tools, env, build, port, serial_number, app=DEFAULT_APP):
     artifact.phase("flash", verified_images=verified)
 
 
-def build_or_flash(args, flash):
+DONE = {"build-only": "built", "flash": "flashed", "reset": "reset"}
+
+
+def build_or_flash(args, mode):
+    """mode: "build-only", "flash", or "reset" (USB and target identity, one restart; no build, no write)."""
     if os.environ.get("MSYSTEM"):
         print("Refused: ESP-IDF rejects MSYS (MSYSTEM=%s); run from PowerShell or cmd." % os.environ["MSYSTEM"],
               file=sys.stderr)
@@ -871,29 +1153,46 @@ def build_or_flash(args, flash):
         return 2
     app = args.app
     build = Path(args.build_dir).resolve()
+    guard = None
     try:
-        # Another project's directory would rebuild that project, never the selected one.
-        check_build_dir(build, app)
-        if flash:
-            # Check first so a wrong fixture does not cost a build or an artifact.
+        if mode != "reset":
+            # Another project's directory would rebuild that project, never the selected one.
+            check_build_dir(build, app)
+        if mode != "build-only":
+            # Rule 4 and the fixture first, so a refusal costs no build and no artifact.
+            guard = reset_guard(args.released_evidence, args.owner_attended)
             check_usb(args.port, args.serial, comports())
     except FlashError as error:
-        print("Refused: %s" % error, file=sys.stderr)
+        print("Refused: %s; nothing was built, reset or written" % error, file=sys.stderr)
         return 2
     try:
-        artifact = Artifact(args.output or default_artifact("flash" if flash else "build", app),
-                            "flash" if flash else "build-only", app)
+        artifact = Artifact(args.output or default_artifact(mode, app), mode, app)
     except FileExistsError as error:
         print("Refused: artifact directory already exists: %s" % error.filename, file=sys.stderr)
         return 2
-    artifact.record["build_dir"] = str(build)
+    if mode != "reset":
+        artifact.record["build_dir"] = str(build)
+    # The image's console rate: the one built here, or for --reset the running image's as --baud states it.
     artifact.record["console_baud"] = args.baud
+    if guard is not None:
+        artifact.record["reset_guard"] = guard
+        artifact.save()
     try:
         env = _record_tools(artifact, args, tools)
-        _build(artifact, tools, env, build, app)
-        if flash:
-            _flash(artifact, tools, env, build, args.port, args.serial, app)
-        artifact.record["status"] = "flashed" if flash else "built"
+        if mode == "reset":
+            _reset(artifact, tools, env, args.port, args.serial, args.released_evidence)
+        else:
+            _build(artifact, tools, env, build, app)
+        if mode == "flash":
+            _flash(artifact, tools, env, build, args.port, args.serial, app, args.released_evidence)
+        if mode != "build-only":
+            if APPS[app]["gate"]:
+                # A shared image's own runner requires its boot lines (s2_smoke.py) or resets it (s2_console.py).
+                artifact.record["boot"] = {"checked": False, "why": "%s reads this image's boot lines" %
+                                           APPS[app]["verify"]}
+            else:
+                _boot(artifact, args.port, args.baud)
+        artifact.record["status"] = DONE[mode]
     except (FlashError, VerificationFailure, OSError, ValueError, KeyError) as error:
         artifact.record["status"] = getattr(error, "status", "failed")
         artifact.record["error"] = str(error)
@@ -903,12 +1202,19 @@ def build_or_flash(args, flash):
         artifact.save()
     print("Evidence: %s" % artifact.directory)
     print("Status: %s" % artifact.record["status"])
+    boot = artifact.record.get("boot", {})
+    if boot.get("banners") and artifact.record["status"] in DONE.values():
+        print("Boot seen and drained: %s (reset reason %s)" % (boot["banners"][0], ", ".join(
+            item["reason"] for item in boot["reset_reasons"]) or "not printed"))
     if artifact.record["status"] == "flashed":
         print("Flashing restarted the MCU; that establishes no fresh SDO session and clears no uncertainty.")
         print("Verify the running image with these separate steps:")
         for line in verify_instructions(app, args.port, args.serial, artifact.directory, args.baud):
             print("  " + line)
-    return 0 if artifact.record["status"] in ("built", "flashed") else 1
+    if artifact.record["status"] == "reset":
+        print("The MCU restarted; its sessions and queued work ended, the drives kept their own state. That "
+              "establishes no fresh SDO session and clears no uncertainty: start CAN and read both nodes again.")
+    return 0 if artifact.record["status"] in DONE.values() else 1
 
 
 def check_ping(args):
@@ -937,7 +1243,14 @@ def parse_args(argv=None):
     mode.add_argument("--dry-run", action="store_true")
     mode.add_argument("--build-only", action="store_true")
     mode.add_argument("--flash", action="store_true")
+    mode.add_argument("--reset", action="store_true")
     mode.add_argument("--check-ping", type=Path, metavar="CAPTURE")
+    parser.add_argument("--released-evidence", nargs=2, type=Path, metavar=("CAPTURE1", "CAPTURE2"),
+                        help="Rule 4 for --flash and --reset: one fresh s2_bench.py read of node 1 and one of node 2 "
+                             "showing both released and still (also checked by --dry-run)")
+    parser.add_argument("--owner-attended", metavar="TEXT",
+                        help="Instead of --released-evidence: the owner's own written statement, verbatim, that they "
+                             "are at the bench and accept this restart; stored in build.json")
     parser.add_argument("--app", choices=sorted(APPS), default=DEFAULT_APP,
                         help="Reviewed application (default %s)" % DEFAULT_APP)
     parser.add_argument("--artifact", type=Path, help="Retained build record for --check-ping")
@@ -952,8 +1265,22 @@ def parse_args(argv=None):
     parser.add_argument("--idf-python", type=Path)
     parser.add_argument("--idf-tools-path", type=Path)
     args = parser.parse_args(argv)
-    if args.flash and not (args.port and args.serial):
-        parser.error("--flash requires --port and --serial")
+    restarts = args.flash or args.reset
+    if restarts and not (args.port and args.serial):
+        parser.error("%s requires --port and --serial" % ("--flash" if args.flash else "--reset"))
+    if args.released_evidence and args.owner_attended is not None:
+        parser.error("give --released-evidence or --owner-attended, not both")
+    if args.owner_attended is not None and not args.owner_attended.strip():
+        parser.error("--owner-attended needs the owner's own statement")
+    if restarts and not args.released_evidence and args.owner_attended is None:
+        parser.error("%s restarts the MCU; rule 4 needs --released-evidence CAPTURE1 CAPTURE2 (fresh s2_bench.py "
+                     "reads of nodes 1 and 2) or the owner's own --owner-attended statement" % (
+                         "--flash" if args.flash else "--reset"))
+    if (args.released_evidence and not (restarts or args.dry_run)) or \
+            (args.owner_attended is not None and not restarts):
+        parser.error("--released-evidence and --owner-attended belong to --flash and --reset")
+    if args.reset and args.app != DEFAULT_APP:
+        parser.error("--reset builds and writes nothing; --app does not apply")
     if args.check_ping and not args.artifact:
         parser.error("--check-ping requires --artifact")
     if args.check_ping and args.app != DEFAULT_APP:
@@ -970,7 +1297,7 @@ def main(argv=None):
         return dry_run(args)
     if args.check_ping:
         return check_ping(args)
-    return build_or_flash(args, args.flash)
+    return build_or_flash(args, "flash" if args.flash else "reset" if args.reset else "build-only")
 
 
 if __name__ == "__main__":

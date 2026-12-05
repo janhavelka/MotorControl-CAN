@@ -74,7 +74,21 @@ there and TRIAL_CONTROLWORD shows alert=1; the runner then prints "ALERT: node N
 controlword 0xWWWW ...; use the cutoff" at once and at the end, keeps it as controlword_alert and exits 4.
 
 A trial's exit status: 0 a complete record; 1 a damaged, unfinished or contradictory capture; 2 refused,
-nothing admitted; 3 a consistent record of a failure; 4 any alert above, whatever else holds.
+nothing admitted; 3 a consistent record of a failure; 4 any alert above, whatever else holds; 5 an
+unrequested MCU restart (below) without such an alert.
+
+The runner opens the port with DTR and RTS deasserted and never requests an MCU reset (request.json
+"reset": false). Boot output anywhere in a capture ("S2_BENCH ready", "MCU reset reason=", "ESP-ROM:" or
+"rst:0x"; the ROM's own bytes arrive garbled at the console rate, so a marker need not start a line) is
+therefore an MCU restart this runner did not request: the open itself, a hand reset, a crash, or
+another tool's reset just before the open whose boot was still printing, which the capture cannot tell
+apart. s2_flash.py --flash and --reset read their own restart's boot before they exit.
+request.json "unrequested_restart" keeps the markers with their byte offsets, the printed reset reasons
+and whether the first marker was already waiting before the runner wrote a byte; false when there is
+none. The runner prints "ALERT: UNREQUESTED MCU RESTART ..." at once and after the
+dump and exits 5, for single-byte commands too, whatever their reply was. It waits for nothing and
+retries nothing: the restart ended the firmware's sessions and queued work, the request may not have run
+and the drives kept their own state, so read both nodes before anything else.
 
 Motion routes also need --campaign: a JSON-lines ledger the operator names, which outlives MCU boots.
 One invocation at a time holds it, through an exclusive lock file next to it from before the ledger
@@ -1908,6 +1922,56 @@ def run_trial(args, fields, port, clock, meta, record=None):
     return capture, reason
 
 
+# Boot output: the bench image's first two lines and the ROM banner. The ROM prints at 115200 baud, so at
+# another console rate its bytes arrive garbled and the image's first line follows them on the same line;
+# a marker therefore counts anywhere in the capture, not only at a line start.
+BOOT_MARKERS = (b"S2_BENCH ready", b"MCU reset reason=", b"ESP-ROM:", b"rst:0x")
+RESET_REASON = re.compile(rb"MCU reset reason=([A-Za-z0-9_]+) raw=([0-9]+)")
+BOOT_MARKERS_KEPT = 16
+# Exit status of a capture that holds boot output although this runner never resets (exit 4 still wins).
+RESTART_STATUS = 5
+
+
+def unrequested_restart(data, prefix_bytes):
+    """Boot output in a capture from a port opened without a reset, or None when it holds none.
+
+    Lists the first BOOT_MARKERS_KEPT markers with their byte offsets and the reset reasons the image
+    printed; before_command says the first marker was already waiting before the runner wrote a byte.
+    This is an observation only: whether the open's DTR/RTS lines, a hand reset or a crash caused it
+    is not established here."""
+    data = bytes(data)
+    found = []
+    for marker in BOOT_MARKERS:
+        start = data.find(marker)
+        while start >= 0:
+            found.append((start, marker.decode("ascii")))
+            start = data.find(marker, start + 1)
+    if not found:
+        return None
+    found.sort()
+    return {"markers": [{"offset": offset, "marker": marker} for offset, marker in found[:BOOT_MARKERS_KEPT]],
+            "markers_found": len(found), "before_command": found[0][0] < prefix_bytes,
+            "reset_reasons": [{"reason": match[1].decode("ascii"), "raw": int(match[2])}
+                              for match in RESET_REASON.finditer(data)][:BOOT_MARKERS_KEPT]}
+
+
+def print_received(data):
+    """Echo the received bytes as text. A redirected stdout uses the console code page (cp1252 here), which
+    cannot encode every decoded character, such as U+FFFD for garbled boot bytes (.build/c1205/080-reset1
+    ended in UnicodeEncodeError); those print as escapes. rx.bin keeps the bytes themselves."""
+    text = bytes(data).decode("utf8", errors="replace")
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    print(text.encode(encoding, errors="backslashreplace").decode(encoding), end="")
+
+
+def restart_alert(restart):
+    reasons = ", ".join(item["reason"] for item in restart["reset_reasons"]) or "not printed"
+    return ("UNREQUESTED MCU RESTART: boot output at byte %d (reset reason %s) in a capture opened without a "
+            "reset. The firmware's sessions, queued work and this request's effect are unknown or ended; the "
+            "drives kept their own state. Nothing was retried. Read both nodes before anything else." % (
+                restart["markers"][0]["offset"], reasons))
+
+
 def dry_run(args, fields):
     print("DRY RUN: no port enumerated or opened, no prompt, nothing created. Verdict: INCOMPLETE.")
     print("  require USB %s %04X:%04X uniquely on %s" % (args.serial, FIXTURE["vid"], FIXTURE["pid"], args.port))
@@ -2477,6 +2541,10 @@ def capture_request(args, argv, fields, backend, clock, ask, usb, operator, camp
         raise
     finally:
         meta["ended_utc"] = clock.utc()
+        # This runner never resets the MCU, so any boot output here is a restart nobody asked for.
+        meta["unrequested_restart"] = unrequested_restart(data, meta.get("prefix_bytes", 0)) or False
+        if meta["unrequested_restart"]:
+            print("ALERT: " + restart_alert(meta["unrequested_restart"]), file=sys.stderr)
         if campaign is not None and "line" in meta and \
                 meta.get("reason") not in ("campaign_unwritten", "campaign_refused"):
             try:  # The send entry already counts it; this records how it ended.
@@ -2493,10 +2561,13 @@ def capture_request(args, argv, fields, backend, clock, ask, usb, operator, camp
         (args.output / "rx.bin").write_bytes(bytes(data))
         (args.output / "rx.txt").write_bytes(bytes(data).decode("utf8", errors="replace").encode("utf8"))
         (args.output / "request.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf8")
-    print(bytes(data).decode("utf8", errors="replace"), end="")
+    print_received(data)
     print("\nEvidence:", args.output)
+    restarted = meta["unrequested_restart"]
+    if restarted:
+        print("ALERT: " + restart_alert(restarted), file=sys.stderr)  # Again after the dump, where it is seen.
     if not is_trial:
-        return meta.get("reply_status", 0)
+        return RESTART_STATUS if restarted else meta.get("reply_status", 0)
     import s2_evidence  # Imported here: s2_evidence imports this module's COMMANDS.
     report = s2_evidence.replay_capture(args.output, manifest=Path(args.output) / "absent.json")
     print("verdict:", report.verdict, "failure:", report.failure_name or report.failure, "reason:", meta["reason"])
@@ -2507,6 +2578,8 @@ def capture_request(args, argv, fields, backend, clock, ask, usb, operator, camp
     if alert:
         print("ALERT: " + alert, file=sys.stderr)
         return VELOCITY_ALERT_STATUS
+    if restarted:
+        return RESTART_STATUS
     if meta.get("timing_refusal"):
         print("REFUSED: %s; no trial line sent" % meta["timing_refusal"], file=sys.stderr)
     if meta["reason"] != "ended":

@@ -332,7 +332,8 @@ explicit mode. Run it from PowerShell or cmd, because ESP-IDF refuses MSYS.
 ```text
 python scripts/s2_flash.py --dry-run
 python scripts/s2_flash.py --build-only --build-dir .build/s2-bench-live
-python scripts/s2_flash.py --flash --port COM15 --serial 94A990398B40
+python scripts/s2_flash.py --flash --port COM15 --serial 94A990398B40 --released-evidence READ_NODE1 READ_NODE2
+python scripts/s2_flash.py --reset --port COM15 --serial 94A990398B40 --released-evidence READ_NODE1 READ_NODE2
 ```
 
 - `--app` selects the image: `s2-bench` (the default, `examples/s2_bench`) or
@@ -361,18 +362,72 @@ python scripts/s2_flash.py --flash --port COM15 --serial 94A990398B40
   recorded chip and MAC, and `write_flash @flash_args` runs once. A failure is
   retained and never retried, and the image on the target is then unknown. The
   fixture is a table in the script; a changed fixture needs a reviewed edit there.
+- `--reset` runs only the USB check and `read_mac`, whose hard reset restarts the
+  MCU once. It builds and writes nothing, and it fails as `reset_unverified` when
+  esptool reports no hard reset.
+- `--flash` and `--reset` restart the MCU, so they enforce COMMON rule 4 (both axes
+  released and still; backlog S35). `--released-evidence` names one retained
+  `s2_bench.py` capture of node 1 and one of node 2 from the recorded fixture:
+  `motion-readiness1`/`2`, or a read-only trial (`readiness-actions`,
+  `readiness-history`, `readiness-io`, `readiness-tuning`, `limits-snapshot`). Each
+  must replay `complete` or `failed-evidence`, record no MCU restart and show the
+  node released (every successful `6041` read with bits 1 and 2 clear, every `2100`
+  read with bit 4 set) and still (every `606C` read 0, every `6064` read the same).
+  `2100` bit 2 is not judged: it was seen set on a released, still drive. Each read
+  must have ended at most 120 s earlier, checked when the tool starts and again just
+  before `read_mac`. A refusal at the start builds and opens nothing (exit 2); one
+  before `read_mac` stops as `reset_guard_refused` with nothing reset or written.
+  Then read both nodes again and repeat; a prior `--build-only` keeps the build
+  short. While no `s2_bench.py` image runs, `--owner-attended TEXT` replaces the
+  evidence, with the owner's own statement that they are at the bench and accept
+  the restart, stored verbatim. `build.json` keeps the basis and both checks as
+  `reset_guard`.
+- After restarting the bench image, `--flash` and `--reset` read that boot. They
+  open the port at once at `--baud`, with DTR and RTS deasserted as `s2_bench.py`
+  does. For `--flash` that is the built image's rate; for `--reset` it is the
+  running image's, so pass `--baud 115200` for an image older than the 3 Mbaud
+  console. They read until one complete `S2_BENCH ready` line and then 1 s without
+  a byte, at most 10 s for the banner and 5 s more for the pause. `boot.bin` keeps
+  the bytes. `build.json` `boot` keeps the banner, its rate, the printed reset
+  reasons (images before `b6577bb3` print none), the byte count and the hash. No
+  banner, a second banner, a banner naming another rate, output that never pauses
+  or a port that does not open ends as `boot_unverified`, which is a failure; the
+  write, if any, has happened, and nothing is retried. The shared probe images are
+  not read, because their runners need those lines (`s2_smoke.py`) or reset the
+  board themselves (`s2_console.py --reset-en`).
 
 No mode erases all flash, changes eFuses or downloads a vendor executable. Each
 real run creates one new directory, by default `docs/bench/<UTC>-s2-upload` for
-`--flash` and `.build/s2-flash-artifacts/` for `--build-only`, or `--output`. It
+`--flash`, `docs/bench/<UTC>-s2-reset` for `--reset` and
+`.build/s2-flash-artifacts/` for `--build-only`, or `--output`. It
 holds `build.json` (status, phases, revision, `git status`, dirty and source hashes,
 tool versions, image hashes, USB and target identity, commands), `build.log`,
-`read_mac.log`, `flash.log`, `sdkconfig`, `flash_args`, `flasher_args.json` and
-`project_description.json`. Add a retained upload to `docs/bench/SHA256SUMS.json`
-as with any other evidence. Images are hashed, not copied.
+`read_mac.log`, `flash.log`, `boot.bin` after a restart, `sdkconfig`, `flash_args`,
+`flasher_args.json` and `project_description.json`. Add a retained upload to
+`docs/bench/SHA256SUMS.json` as with any other evidence. Images are hashed, not copied.
 
-Flashing restarts the MCU. That clears no uncertainty and establishes no fresh SDO
-session. Verify the running image as two separate steps:
+Flashing or `--reset` restarts the MCU. That clears no uncertainty and establishes
+no fresh SDO session. `s2_bench.py` itself never resets: it opens the port with DTR
+and RTS deasserted. When a capture still holds boot output (`S2_BENCH ready`,
+`MCU reset reason=`, `ESP-ROM:` or `rst:0x`, anywhere in the bytes), the runner
+records it as `unrequested_restart` in `request.json`, prints an `ALERT` at once and
+after the dump, and exits 5 unless a motion alert already sets 4. Nothing is waited
+for or retried; read both nodes before anything else. In the prompt 66 campaign
+(`.build/c1205`), runs 080 and 115 held a `power_on` boot that no tool requested.
+Runs 183, 190, 212, 223 and f10 held the boot of an esptool reset run by hand
+(after f25, f26, g11, g18 and f09). Each opened 135 to 220 ms after that reset,
+while the image was still booting. Every open 3.2 to 4 s after a reset or upload
+(boot-ping0, 038-ping, 040-start, 124-ping736, f01-ping, g01-ping0) held no boot
+output: what the image printed with the port closed was not received later. Because
+`s2_flash.py` reads its own restart's boot before it exits, an open right after it
+does not receive that boot, and a later restart still shows.
+
+These reset paths are not guarded by rule 4: `s2_console.py --reset-en` and
+`s2_smoke.py --reset-en` (one EN pulse each, for the shared probe images), esptool
+run by hand, and the EN button or a power cycle. An `s2_bench.py` open that catches
+such a boot reports it as an unrequested restart.
+
+Verify the running image as two separate steps:
 
 ```text
 python scripts/s2_bench.py --port COM15 --serial 94A990398B40 --command ping --seconds 2 --output NEW_PING_DIRECTORY

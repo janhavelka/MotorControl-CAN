@@ -60,6 +60,36 @@
   history until an MCU restart. Run a stop or release first. The new const
   `AxisSession::closeDropsStopEvidence()` reports the condition;
   `AxisSession::close()` is unchanged (backlog S34). Host-tested only.
+- `s2_flash.py --flash` and the new `--reset` now enforce COMMON rule 4 (backlog S35).
+  In this campaign an upload ran while node 1's last read showed it enabled with its
+  stop unconfirmed. Both modes need `--released-evidence` with one retained
+  `s2_bench.py` read of each node (`motion-readiness1`/`2` or a read-only readiness
+  or limits trial) from the recorded fixture. Each must show the node released
+  (`6041` bits 1 and 2 clear, `2100` bit 4 set) and still (`606C` 0, `6064`
+  unchanged), and must have ended at most 120 s before the start and before
+  `read_mac`. A refusal there stops as `reset_guard_refused` with nothing reset or
+  written. `--owner-attended` replaces the evidence only with the owner's own
+  statement, stored verbatim. `build.json` records the basis and both checks as
+  `reset_guard`. `--reset` checks USB and target identity through `read_mac` only,
+  with no build and no write.
+- `s2_bench.py` now records boot output in a capture opened without a reset
+  (`S2_BENCH ready`, `MCU reset reason=`, `ESP-ROM:`, `rst:0x`) as
+  `unrequested_restart` in `request.json`. It prints an `ALERT` at once and after
+  the dump and exits 5, or 4 when a motion alert applies. In this campaign runs 080
+  and 115 held a `power_on` boot that no tool requested, and nothing reported it.
+  Runs 183, 190, 212, 223 and f10 opened 135 to 220 ms after an esptool reset run
+  by hand and received that boot while it was still running.
+- After restarting the bench image, `s2_flash.py --flash` and `--reset` now read
+  that boot at `--baud`, with DTR and RTS deasserted, until one complete
+  `S2_BENCH ready` line and 1 s of quiet. `boot.bin` and `build.json` `boot`
+  keep the bytes, the banner and the printed reset reasons. Without that check,
+  an `s2_bench.py` open right after the tool could receive this boot and report it
+  as unrequested. No banner, a second banner or output that never pauses ends as
+  `boot_unverified`, with nothing retried.
+- Fixed `s2_bench.py` ending in `UnicodeEncodeError` when it echoed garbled
+  received bytes to a stdout redirected with the cp1252 code page (run 080).
+  Characters that code page cannot encode now print as escapes; `rx.bin` is
+  unchanged.
 
 ### Application CAN protocol domains (prompt 63)
 

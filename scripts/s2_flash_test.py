@@ -2,11 +2,14 @@
 """Exercise s2_flash.py with fakes: no process, port, esptool or flash is ever used."""
 
 import argparse
+import contextlib
+from datetime import datetime, timedelta, timezone
 import hashlib
 import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import stat
 import subprocess
@@ -154,6 +157,47 @@ def write_build(build, *, app="s2-bench", target="esp32s2", chip=2, sdkconfig=No
 IDENTITY = {"base_commit": REVISION, "working_tree": " M src/x.cpp\n", "dirty_sha256": {"src/x.cpp": "1" * 64},
             "source_sha256": {"src/x.cpp": "1" * 64}}
 
+# Retained s2_bench.py reads of this fixture (docs/bench): both nodes released and still (6041 0x0050,
+# 2100 0x0010, 606C 0), both enabled at power-up (6041 0x8037, 2100 bit 4 clear), and a released
+# readiness-actions trial on node 1 that reads 6041, 2100, 6064 and 606C twice (6041 0x8031, 2100 0x0011).
+BENCH = ROOT / "docs/bench"
+RELEASED = (BENCH / "20261118T200142Z-s2-readiness1", BENCH / "20261118T200215Z-s2-readiness2")
+ENABLED = (BENCH / "20261102-final-node1", BENCH / "20261102-final-node2")
+RELEASED_ACTIONS = BENCH / "20261103T1002Z-p1-node1"
+
+
+def evidence_capture(target, source, age_s=10.0, edit=None, **meta):
+    """A retained read copied as a new capture that ended age_s ago; edit may change its rx.bin bytes."""
+    target = Path(target)
+    target.mkdir(parents=True)
+    data = (Path(source) / "rx.bin").read_bytes()
+    (target / "rx.bin").write_bytes(edit(data) if edit else data)
+    request = json.loads((Path(source) / "request.json").read_text(encoding="utf-8"))
+    request.update(ended_utc=(datetime.now(timezone.utc) - timedelta(seconds=age_s)).isoformat(),
+                   status="captured", reset=False, unrequested_restart=False)
+    if request["command"].startswith("motion-readiness"):
+        request.update(reply="MOTION_READINESS admitted: thirty uploads only; no enable/target/stop/save/retry",
+                       reply_status=0)
+    request.update(meta)
+    (target / "request.json").write_text(json.dumps(request), encoding="utf-8")
+    return target
+
+
+def released_evidence(base, sources=RELEASED, **options):
+    """Fresh copies of both nodes' released reads under base, as --released-evidence arguments."""
+    base = Path(tempfile.mkdtemp(dir=base))
+    return [str(evidence_capture(base / ("node%d" % number), source, **options))
+            for number, source in enumerate(sources, 1)]
+
+
+def changed_read(data, index, old, new, occurrence=-1):
+    """Change one upload's value in a capture and in the SDO reply it came from, so that it still replays."""
+    results = list(re.finditer(rb"object=%s:00 [^\n]*? data=(%s)" % (index.encode(), old[0]), data))
+    replies = list(re.finditer(rb"data=(%s)" % old[1], data))
+    for match, value in ((results[occurrence], new[0]), (replies[occurrence], new[1])):
+        data = data[:match.start(1)] + value + data[match.end(1):]
+    return data
+
 
 class Bench:
     """Fake process runner that records every command and refuses unknown ones."""
@@ -191,6 +235,50 @@ class Bench:
         return code, output
 
 
+# What the bench image prints after an esptool hard reset, as .build/c1205/115-start2 holds it at 3 Mbaud:
+# the ROM's 115200-baud output as garbage, then the image's two lines, the first on the garbage's line.
+BOOT = (b"\xff\x7f\x06\x004\xff\xff\xf8\xff\xdfS2_BENCH ready; UART3000000; CAN disabled; p=ping c=start s=stats\n"
+        b"MCU reset reason=power_on raw=1\n")
+
+
+class Console:
+    """The application UART after a restart: the boot in small pieces, then silence. A read takes 50 ms, as
+    pyserial's read timeout does on an idle port, so the boot check's own clock advances only by reading."""
+
+    def __init__(self, boot=BOOT, piece=16, later=None):
+        self.queue = bytearray(boot)
+        self.piece, self.later = piece, later  # later: (seconds after opening, bytes) printed then.
+        self.now, self.opened, self.closed, self.writes = 0.0, [], False, []
+
+    def open(self, port, baud):
+        self.opened.append((port, baud))
+        self.now = 0.0
+        return self
+
+    def monotonic(self):
+        return self.now
+
+    @property
+    def in_waiting(self):
+        return len(self.queue)
+
+    def read(self, count):
+        self.now += 0.05
+        if self.later and self.now >= self.later[0]:
+            self.queue.extend(self.later[1])
+            self.later = None
+        out = bytes(self.queue[:min(count, self.piece)])
+        del self.queue[:len(out)]
+        return out
+
+    def write(self, data):
+        self.writes.append(bytes(data))
+        return len(data)
+
+    def close(self):
+        self.closed = True
+
+
 class Fixture(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -204,18 +292,30 @@ class Fixture(unittest.TestCase):
         self.addCleanup(self.environment.stop)
         for name in ("MSYSTEM", "IDF_PATH", "IDF_TOOLS_PATH", "IDF_PYTHON"):
             os.environ.pop(name, None)
+        # No test reaches a real port; run_mode replaces this with a Console.
+        port = mock.patch.object(flash, "open_console", side_effect=AssertionError("a real port was opened"))
+        port.start()
+        self.addCleanup(port.stop)
 
-    def arguments(self, *mode):
+    def arguments(self, *mode, evidence=True):
+        """evidence: a restarting mode gets fresh released reads of both nodes unless mode names its own basis."""
+        if evidence and {"--flash", "--reset"} & set(mode) and \
+                not {"--released-evidence", "--owner-attended"} & set(mode):
+            mode = (*mode, "--released-evidence", *released_evidence(self.base))
         return [*mode, "--idf-path", str(self.idf), "--idf-python", str(self.python),
                 "--idf-tools-path", str(self.tools_path), "--build-dir", str(self.build),
                 "--output", str(self.output)]
 
-    def run_mode(self, bench, *mode, ports=None, identity=None):
-        """Run one mode against the fake bench; nothing reaches a real process or port."""
+    def run_mode(self, bench, *mode, ports=None, identity=None, evidence=True, console=None):
+        """Run one mode against the fake bench; nothing reaches a real process or port. self.console is
+        the application UART after the restart."""
         gate = mock.Mock(return_value=(["python", "idf.py"], dict(os.environ)))
         runner = mock.Mock()
         runner.summary = {"source_hashes_verified": 41}
+        self.console = console or Console()
         with mock.patch.object(flash, "execute", bench.execute), \
+                mock.patch.object(flash, "open_console", self.console.open), \
+                mock.patch.object(flash, "monotonic", self.console.monotonic), \
                 mock.patch.object(flash, "sdk_environment", gate), \
                 mock.patch.object(flash, "Runner", return_value=runner), \
                 mock.patch.object(flash, "comports", return_value=[port_info()] if ports is None else ports) as usb, \
@@ -223,7 +323,7 @@ class Fixture(unittest.TestCase):
                 mock.patch.object(subprocess, "run", side_effect=AssertionError("real process")), \
                 mock.patch("sys.stdout", new_callable=io.StringIO) as out, \
                 mock.patch("sys.stderr", new_callable=io.StringIO) as err:
-            code = flash.main(self.arguments(*mode))
+            code = flash.main(self.arguments(*mode, evidence=evidence))
         return code, out.getvalue() + err.getvalue(), usb
 
     def record(self):
@@ -643,6 +743,310 @@ class Upload(Fixture):
         self.assertEqual(record["source_changed_during_build"], ["src/x.cpp"])
 
 
+class ResetGuard(Fixture):
+    """Rule 4: --flash and --reset restart the MCU only on fresh reads of both nodes released and still."""
+
+    def guarded(self, bench, *evidence, mode="--flash", **options):
+        return self.run_mode(bench, mode, "--port", PORT, "--serial", SERIAL, "--released-evidence", *evidence,
+                             **options)
+
+    def assert_refused_untouched(self, code, output, bench, text):
+        self.assertEqual(code, 2, output)
+        self.assertIn(text, output)
+        self.assertIn("nothing was built, reset or written", output)
+        self.assertEqual(bench.commands, [], "nothing ran: no build, no read_mac, no write")
+        self.assertFalse(self.output.exists(), "a refusal creates no artifact")
+
+    def test_restarting_modes_need_evidence_or_the_owner_statement(self):
+        statement = ["--owner-attended", "I am at the bench."]
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            for argv in (["--flash", "--port", PORT, "--serial", SERIAL], ["--reset", "--port", PORT, "--serial", SERIAL],
+                         ["--flash", "--port", PORT, "--serial", SERIAL, "--owner-attended", "  "],
+                         ["--flash", "--port", PORT, "--serial", SERIAL, "--released-evidence", "a", "b"] + statement,
+                         ["--build-only", "--released-evidence", "a", "b"], ["--build-only"] + statement,
+                         ["--dry-run"] + statement, ["--flash", "--port", PORT, "--serial", SERIAL,
+                                                     "--released-evidence", "a"],
+                         ["--reset", "--port", PORT, "--serial", SERIAL, "--app", SMOKE] + statement):
+                with self.subTest(argv=argv), self.assertRaises(SystemExit):
+                    flash.parse_args(argv)
+        self.assertIn("rule 4 needs --released-evidence", err.getvalue())
+        bench = Bench(self.build)
+        with self.assertRaises(SystemExit), mock.patch("sys.stderr", new_callable=io.StringIO):
+            self.flash(bench, evidence=False)
+        self.assertEqual(bench.commands, [])
+        self.assertFalse(self.output.exists())
+
+    def test_fresh_released_and_still_reads_are_checked_twice_and_recorded(self):
+        bench = Bench(self.build)
+        code, output, _ = self.flash(bench)
+        self.assertEqual(code, 0, output)
+        names = bench.names()
+        self.assertEqual(names[names.index("build"):], ["build", "read_mac", "write_flash"])
+        record = self.record()
+        guard = record["reset_guard"]
+        self.assertEqual((guard["basis"], guard["max_age_s"]), ("released_evidence", 120))
+        self.assertIn("rule 4", guard["rule"])
+        for check in ("at_start", "before_reset"):
+            nodes = guard[check]["nodes"]
+            self.assertEqual([entry["node"] for entry in nodes], [1, 2])
+            for entry in nodes:
+                self.assertEqual((entry["released"], entry["still"]), (True, True))
+                self.assertEqual((entry["6041"], entry["2100"], entry["606C"]), (["0x0050"], ["0x0010"], [0]))
+                self.assertTrue(0 <= entry["age_s"] <= flash.EVIDENCE_MAX_AGE_S)
+                self.assertEqual(len(entry["rx_sha256"]), 64)
+        phases = [phase["name"] for phase in record["phases"]]
+        self.assertEqual(phases[phases.index("usb_identity"):], ["usb_identity", "reset_guard", "target_identity",
+                                                                 "flash", "boot"])
+
+    def test_an_enabled_node_is_refused_before_anything_runs(self):
+        bench = Bench(self.build)
+        for sources, node in (((ENABLED[0], RELEASED[1]), 1), ((RELEASED[0], ENABLED[1]), 2)):
+            with self.subTest(node=node):
+                code, output, _ = self.guarded(bench, *released_evidence(self.base, sources))
+                self.assert_refused_untouched(code, output, bench, "node %d is not released" % node)
+                self.assertIn("0x8037", output)
+
+    def test_a_turning_node_is_refused_before_anything_runs(self):
+        turning = released_evidence(self.base, edit=lambda data: changed_read(
+            data, "606c", (b"00000000", b"436c600000000000"), (b"1e000000", b"436c60001e000000")))
+        self.assertEqual(flash.replay_capture(Path(turning[1]), manifest=Path(turning[1]) / "none.json").verdict,
+                         "complete", "the changed read still replays: the refusal is rule 4's")
+        bench = Bench(self.build)
+        code, output, _ = self.guarded(bench, *turning)
+        self.assert_refused_untouched(code, output, bench, "node 1 is not still")
+        self.assertIn("606C [30]", output)
+
+    def test_a_position_change_between_two_reads_is_refused(self):
+        actions = str(evidence_capture(self.base / "moved", RELEASED_ACTIONS, edit=lambda data: changed_read(
+            data, "6064", (b"dffdffff", b"43646000dffdffff"), (b"e0fdffff", b"43646000e0fdffff"))))
+        self.assertIn(flash.replay_capture(Path(actions), manifest=Path(actions) / "none.json").verdict,
+                      ("complete", "failed-evidence"))
+        bench = Bench(self.build)
+        code, output, _ = self.guarded(bench, actions, released_evidence(self.base)[1])
+        self.assert_refused_untouched(code, output, bench, "node 1 is not still")
+        self.assertIn("6064 [-545, -544]", output)
+
+    def test_a_released_read_only_trial_is_evidence(self):
+        actions = str(evidence_capture(self.base / "actions", RELEASED_ACTIONS))
+        bench = Bench(self.build)
+        code, output, _ = self.guarded(bench, actions, released_evidence(self.base)[1])
+        self.assertEqual(code, 0, output)
+        node1 = self.record()["reset_guard"]["before_reset"]["nodes"][0]
+        self.assertEqual((node1["command"], node1["6041"], node1["6064"]), ("readiness-actions", ["0x8031"] * 2,
+                                                                            [-545, -545]))
+
+    def test_stale_damaged_or_foreign_reads_are_refused_before_anything_runs(self):
+        good = released_evidence(self.base)
+        cases = (
+            ("ended 121 s ago", released_evidence(self.base, age_s=121)),
+            ("outside 0..120 s", released_evidence(self.base, age_s=-30)),
+            ("two captures read node 1", [good[0], good[0]]),
+            ("not the recorded fixture", released_evidence(self.base, serial="OTHER")),
+            ("the MCU restarted during the read", released_evidence(
+                self.base, unrequested_restart={"markers": [{"offset": 0, "marker": "S2_BENCH ready"}]})),
+            ("reply status 2", released_evidence(self.base, reply_status=2)),
+            ("replays inconsistent", released_evidence(self.base, edit=lambda data: data.replace(
+                b"size=2 data=50000000", b"size=2 data=50800000", 1))),
+            ("not one of", [str(evidence_capture(self.base / "ping", BENCH / "20261103T1010Z-s2-ping")), good[1]]),
+            ("unreadable", [str(self.base / "missing"), good[1]]))
+        for text, evidence in cases:
+            with self.subTest(text=text):
+                bench = Bench(self.build)
+                code, output, _ = self.guarded(bench, *evidence)
+                self.assert_refused_untouched(code, output, bench, text)
+
+    def test_reads_that_go_stale_during_the_build_stop_before_read_mac(self):
+        start = datetime.now(timezone.utc)
+        times = [start, start + timedelta(seconds=flash.EVIDENCE_MAX_AGE_S)]
+        bench = Bench(self.build)
+        with mock.patch.object(flash, "utc_now", side_effect=times):
+            code, output, _ = self.flash(bench)
+        self.assertEqual(code, 1, output)
+        self.assertIn("build", bench.names())
+        self.assertNotIn("read_mac", bench.names())
+        self.assertNotIn("write_flash", bench.names())
+        record = self.record()
+        self.assertEqual(record["status"], "reset_guard_refused")
+        self.assertIn("read both nodes again; nothing was reset or written", record["error"])
+        self.assertIn("at_start", record["reset_guard"])
+        self.assertNotIn("before_reset", record["reset_guard"])
+
+    def test_the_owner_statement_is_recorded_verbatim(self):
+        statement = "Owner at the bench 2026-12-05: both drives released, shafts still; flash now."
+        bench = Bench(self.build)
+        code, output, _ = self.run_mode(bench, "--flash", "--port", PORT, "--serial", SERIAL,
+                                        "--owner-attended", statement)
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.record()["reset_guard"], {"rule": flash.RULE_4, "basis": "owner_attended",
+                                                        "statement": statement})
+
+    def test_reset_restarts_once_and_builds_and_writes_nothing(self):
+        bench = Bench(self.build)
+        code, output, _ = self.run_mode(bench, "--reset", "--port", PORT, "--serial", SERIAL)
+        self.assertEqual(code, 0, output)
+        self.assertEqual([name for name in bench.names() if name != "version"], ["read_mac"])
+        read_mac = dict(bench.commands)["read_mac"]
+        self.assertEqual(read_mac[read_mac.index("--after") + 1], "hard_reset")
+        self.assertFalse(self.build.exists(), "a reset builds nothing")
+        record = self.record()
+        self.assertEqual((record["mode"], record["status"]), ("reset", "reset"))
+        self.assertEqual([entry["node"] for entry in record["reset_guard"]["before_reset"]["nodes"]], [1, 2])
+        self.assertEqual(record["target_identity"]["mac"], flash.FIXTURE["mac"])
+        self.assertNotIn("build_dir", record)
+        self.assertIn("read both nodes again", output)
+
+    def test_reset_is_refused_on_an_enabled_node_and_unverified_without_a_hard_reset(self):
+        bench = Bench(self.build)
+        code, output, _ = self.guarded(bench, *released_evidence(self.base, ENABLED), mode="--reset")
+        self.assert_refused_untouched(code, output, bench, "node 1 is not released")
+        bench = Bench(self.build, read_mac=MAC_OUTPUT.replace("Hard resetting via RTS pin...\n", ""))
+        code, output, _ = self.run_mode(bench, "--reset", "--port", PORT, "--serial", SERIAL)
+        self.assertEqual(code, 1, output)
+        self.assertEqual(self.record()["status"], "reset_unverified")
+        self.assertIn("ROM download mode", self.record()["error"])
+
+    def test_dry_run_checks_given_evidence_from_files_only(self):
+        for sources, text in ((RELEASED, "the given evidence passes now: node 1 motion-readiness1"),
+                              (ENABLED, "the given evidence is refused now: node 1 is not released")):
+            with self.subTest(text=text):
+                evidence = released_evidence(self.base, sources)
+                blocked = mock.Mock(side_effect=AssertionError("dry run touched hardware or a process"))
+                with mock.patch.object(flash, "execute", blocked), mock.patch.object(flash, "comports", blocked), \
+                        mock.patch.object(subprocess, "run", blocked), \
+                        mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                    code = flash.main(self.arguments("--dry-run", "--released-evidence", *evidence))
+                self.assertEqual(code, 0)
+                self.assertIn(text, out.getvalue())
+                self.assertFalse(self.output.exists())
+
+
+class Chatty(Console):
+    """A console whose output never pauses after the boot."""
+
+    def read(self, count):
+        out = super().read(count)
+        return out or b"x\n"
+
+
+class BootCheck(Fixture):
+    """After its own restart of the bench image the tool reads that boot until the banner and quiet."""
+
+    def reset(self, *options, console=None):
+        bench = Bench(self.build)
+        code, output, _ = self.run_mode(bench, "--reset", "--port", PORT, "--serial", SERIAL, *options,
+                                        console=console)
+        return code, output, bench
+
+    def test_flash_reads_the_boot_until_its_banner_and_quiet(self):
+        bench = Bench(self.build)
+        code, output, _ = self.flash(bench)
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.console.opened, [(PORT, flash.DEFAULT_BAUD)], "opened once, at the built rate")
+        self.assertTrue(self.console.closed)
+        self.assertEqual(self.console.queue, bytearray(), "every boot byte read")
+        self.assertEqual(self.console.writes, [], "nothing sent")
+        self.assertGreaterEqual(self.console.now, 7 * 0.05 + flash.BOOT_QUIET_S, "quiet after the last byte")
+        record = self.record()
+        boot = record["boot"]
+        self.assertEqual((boot["banner_count"], boot["banner_rates"], boot["problem"]), (1, [3000000], None))
+        self.assertTrue(boot["banners"][0].startswith("S2_BENCH ready; UART3000000; CAN disabled"))
+        self.assertEqual(boot["reset_reasons"], [{"reason": "power_on", "raw": 1}])
+        self.assertEqual((self.output / "boot.bin").read_bytes(), BOOT)
+        self.assertEqual((boot["bytes"], boot["sha256"]), (len(BOOT), hashlib.sha256(BOOT).hexdigest()))
+        self.assertEqual([phase["name"] for phase in record["phases"]][-2:], ["flash", "boot"])
+        self.assertIn("Boot seen and drained: S2_BENCH ready", output)
+        self.assertEqual(bench.names().count("write_flash"), 1)
+
+    def test_reset_reads_an_old_image_at_the_stated_rate(self):
+        old = b"\x00\x00ESP-ROM:esp32s2-rc4-20191025\r\nrst:0x1 (POWERON),boot:0x8\r\nS2_BENCH ready; UART115200; " \
+              b"CAN disabled; p=ping c=start s=stats 3/4=raw-nodes\n"
+        code, output, bench = self.reset("--baud", "115200", console=Console(old))
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.console.opened, [(PORT, 115200)])
+        record = self.record()
+        self.assertEqual((record["status"], record["console_baud"]), ("reset", 115200))
+        self.assertEqual((record["boot"]["banner_rates"], record["boot"]["reset_reasons"]), ([115200], []),
+                         "images before b6577bb3 print no reset reason line")
+        self.assertIn("reset reason not printed", output)
+
+    def test_no_banner_is_boot_unverified_and_nothing_is_retried(self):
+        for boot in (b"", b"\xff\x7f\x06\x004\xff\xff\xf8", b"S2_BENCH ready; UART3000000; CAN disab"):
+            with self.subTest(boot=boot):
+                shutil.rmtree(self.output, ignore_errors=True)
+                code, output, bench = self.reset(console=Console(boot))
+                self.assertEqual(code, 1, output)
+                record = self.record()
+                self.assertEqual(record["status"], "boot_unverified")
+                self.assertIn("no complete S2_BENCH ready line within 10 s of opening at 3000000 baud",
+                              record["error"])
+                self.assertIn("nothing was retried", record["error"])
+                self.assertEqual(len(self.console.opened), 1, "one open, no second attempt")
+                self.assertEqual(bench.names().count("read_mac"), 1, "no second reset")
+                self.assertAlmostEqual(self.console.now, flash.BOOT_LIMIT_S, delta=0.06)
+                self.assertEqual((self.output / "boot.bin").read_bytes(), boot)
+                self.assertNotIn("boot", [phase["name"] for phase in record["phases"]])
+
+    def test_a_flash_whose_boot_is_not_seen_fails_after_its_single_write(self):
+        bench = Bench(self.build)
+        code, output, _ = self.flash(bench, console=Console(b""))
+        self.assertEqual(code, 1, output)
+        self.assertEqual(self.record()["status"], "boot_unverified")
+        self.assertEqual(bench.names().count("write_flash"), 1)
+        self.assertNotIn("Verify the running image", output)
+
+    def test_a_second_boot_another_rate_endless_output_or_no_port_is_unverified(self):
+        def refused(port, baud):
+            raise OSError("could not open port %s" % port)
+
+        cases = (("2 banner lines: the MCU restarted again", Console(later=(0.6, BOOT))),
+                 ("the banner names UART115200, the port was opened at 3000000",
+                  Console(BOOT.replace(b"UART3000000", b"UART115200"))),
+                 ("output did not pause for 1.0 s within 5 s of the banner", Chatty()))
+        for text, console in cases:
+            with self.subTest(text=text):
+                shutil.rmtree(self.output, ignore_errors=True)
+                code, output, _ = self.reset(console=console)
+                self.assertEqual((code, self.record()["status"]), (1, "boot_unverified"), output)
+                self.assertIn(text, self.record()["error"])
+        shutil.rmtree(self.output, ignore_errors=True)
+        console = Console()
+        console.open = refused
+        code, output, _ = self.reset(console=console)
+        self.assertEqual((code, self.record()["status"]), (1, "boot_unverified"), output)
+        self.assertIn("did not open at 3000000 baud", self.record()["error"])
+
+    def test_a_later_s2_bench_open_after_a_drained_reset_is_not_flagged(self):
+        import s2_bench as bench_runner
+        import s2_bench_test as bench_test
+        board = bench_test.Board()
+        board.queue = bytearray(BOOT)  # The boot output waiting at the port after the hard reset.
+        console = Console()
+        console.queue = board.queue  # One port: the boot check and the runner read the same bytes.
+        code, output, _ = self.reset(console=console)
+        self.assertEqual(code, 0, output)
+
+        def ping(name):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                status = bench_runner.main(bench_test.BASE + ["--command", "ping", "--seconds", "1", "--output",
+                                                              str(self.base / name)],
+                                           bench_test.Backend(board), bench_test.Clock(), bench_test.Operator())
+            return status, json.loads((self.base / name / "request.json").read_text(encoding="utf-8"))
+
+        status, meta = ping("ping-after-reset")
+        self.assertEqual((status, meta["unrequested_restart"]), (0, False), "the drained boot is not a restart")
+        board.queue.extend(BOOT)  # A restart after the check still shows at the next open.
+        status, meta = ping("ping-after-a-later-restart")
+        self.assertEqual(status, bench_runner.RESTART_STATUS)
+        self.assertEqual(meta["unrequested_restart"]["reset_reasons"], [{"reason": "power_on", "raw": 1}])
+        # Without the check, the first open after the reset would report it.
+        undrained = bench_test.Board()
+        undrained.queue = bytearray(BOOT)
+        board = undrained
+        status, meta = ping("ping-without-the-check")
+        self.assertEqual(status, bench_runner.RESTART_STATUS)
+
+
 class PingCheck(Fixture):
     def capture(self, line):
         directory = self.base / "ping"
@@ -907,6 +1311,8 @@ class SmokeUpload(Fixture):
         self.assertEqual(record["status"], "flashed")
         self.assertEqual(record["app"]["name"], SMOKE)
         self.assertEqual(record["app"]["gate"], "idf-s2-optak")
+        self.assertEqual(record["boot"], {"checked": False, "why": "s2_smoke.py reads this image's boot lines"})
+        self.assertEqual(self.console.opened, [], "its runner needs the boot lines")
         self.assertEqual(record["app"]["flash_layout"], {"0x1000": "bootloader/bootloader.bin",
                                                          "0x8000": "partition_table/partition-table.bin",
                                                          "0x10000": SMOKE_NAME + ".bin"})
@@ -1122,6 +1528,8 @@ class ConsoleImage(Fixture):
         self.assertEqual((record["status"], record["app"]["name"], record["app"]["gate"]),
                          ("flashed", CONSOLE, "idf-s2-optak-console"))
         self.assertEqual(record["app"]["verify"], "s2_console.py")
+        self.assertFalse(record["boot"]["checked"])
+        self.assertEqual(self.console.opened, [])
         self.assertIn("s2_console.py", output)
         self.assertNotIn("s2_smoke.py", output)
 

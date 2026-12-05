@@ -245,8 +245,10 @@ class SmokeTest(unittest.TestCase):
                 mock.patch.object(flash, "Runner", return_value=runner), \
                 mock.patch.object(flash, "comports", return_value=[flash_test.port_info()]), \
                 mock.patch.object(flash, "source_identity", side_effect=lambda: dict(flash_test.IDENTITY)), \
+                mock.patch.object(flash, "open_console", side_effect=AssertionError("boot lines taken")), \
                 mock.patch("sys.stdout", new_callable=io.StringIO), mock.patch("sys.stderr", new_callable=io.StringIO):
             self.assertEqual(flash.main(["--flash", "--app", flash_test.SMOKE, "--port", PORT, "--serial", SERIAL,
+                                         "--released-evidence", *flash_test.released_evidence(self.base),
                                          "--idf-path", str(idf), "--idf-python", str(python),
                                          "--idf-tools-path", str(tools_path), "--build-dir", str(build),
                                          "--output", str(upload)]), 0)
