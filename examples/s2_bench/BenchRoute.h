@@ -354,7 +354,10 @@
  * this between phases of one MCU boot (backlog S15): it closes only idle sessions, sends nothing and
  * changes nothing on a drive. It is not a stop, release or disable. Closing drops each session's
  * latest controlword, so a later route that needs one refuses as after an MCU restart (a REARM,
- * POSITION, RELATIVE or MOVE with `control`, HOME with the session's `code=1 detail=3`). Everything
+ * POSITION, RELATIVE or MOVE with `control`, HOME with the session's `code=1 detail=3`). A regular
+ * stop needs that word too, so closeSessions refuses with `stop`, closing nothing, while a session's
+ * latest word is one a regular stop can follow (backlog S34, AxisSession::closeDropsStopEvidence):
+ * a quick stop or a release runs first, then the close. Everything
  * that refuses later work survives in the stationary session object and here, as it would not
  * across an MCU restart: the session's move fence, clear and fault blocks, needs-stop facts, motion
  * write history and enable trials, and this object's trial identity, caps and
@@ -1326,8 +1329,11 @@ class BenchRoute {
      * session has a stop, enable, move, velocity, home or clear in progress, an admitted request or
      * an unread result, or its node's local TX has not retired; "configuration" while a counter
      * clear's or home's move of the owner to its new configuration epoch is still owed, which
-     * AxisSession::close would drop. "owner" if the owner refused a release after the checks;
-     * closed then names the sessions already closed.
+     * AxisSession::close would drop; "stop" while AxisSession::closeDropsStopEvidence holds: the
+     * session's latest acknowledged controlword is one a regular stop can follow (000F, 001F, 003F,
+     * 005F, 007F or 010F), which a close would drop, leaving only the best-effort stop until an MCU
+     * restart (backlog S34). A stop that leaves 000B, or a release, ends it. "owner" if the owner
+     * refused a release after the checks; closed then names the sessions already closed.
      */
     const char* closeSessions(uint8_t& closed) noexcept;
     /** What a session object and this object keep for a node across close and reopen, as SessionKept

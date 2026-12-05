@@ -173,7 +173,8 @@ settings routes, three per node, with no motion weight. A value outside 0..2 is 
 close-sessions sends one 'x': the firmware closes its idle route sessions, so that K, H and the raw and PDO
 experiments can reserve those nodes again in the same MCU boot (backlog S15). It sends nothing on CAN and
 is no stop, release or disable. It is refused, with nothing changed, while any record is held (release it
-with 'r' first) or a session has work in flight. The firmware's reply decides the exit status: 0 for
+with 'r' first), a session has work in flight, or a session's latest controlword is one a regular stop can
+follow ("reason=stop", backlog S34: run a stop or release first). The firmware's reply decides the exit status: 0 for
 "SESSIONS closed", 2 for "SESSIONS refused", 1 for no such line (an image without the command answers
 "UNKNOWN command"). Closing drops each session's latest controlword: a later route that needs one refuses
 as after an MCU restart, while fences, trial identities and the per-boot caps stay in the firmware.

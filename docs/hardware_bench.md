@@ -983,6 +983,7 @@ axis's owner reservation, so `K`, `H`, the raw and the PDO experiments on that n
 ```text
 SESSIONS closed node1=1 node2=0 kept1=60 kept2=00 motion=2; nothing sent; latest controlwords dropped; fences, trials and caps kept
 SESSIONS refused reason=busy node1=0 node2=0; nothing sent, nothing else changed
+SESSIONS refused reason=stop node1=0 node2=0; nothing sent, nothing else changed
 ```
 
 - **When.** Only when nothing is held or in flight. `state`: a soak, capture, dump, network listing,
@@ -991,16 +992,28 @@ SESSIONS refused reason=busy node1=0 node2=0; nothing sent, nothing else changed
   a session has a stop, enable, move, velocity, home or clear in progress, an admitted request or an
   unread result, or its node's local TX has not retired. `configuration`: a counter zero's (or
   home's) move of the owner to its new configuration epoch is still owed, for example after its last
-  write went unanswered; closing would drop it. `none`: no route has run in this boot. Every check
-  comes before the first close, so a refusal closes nothing (`owner`, the owner refusing a release
-  after the checks, names any session already closed).
+  write went unanswered; closing would drop it. `stop` (backlog S34): a session's latest
+  acknowledged controlword is one a regular stop can follow (`000F`, `001F`, `003F`, `005F`, `007F`,
+  or `010F` for a quick stop), current on its reservation in this controller epoch
+  (`AxisSession::closeDropsStopEvidence`). Closing would leave only the best-effort stop until an MCU
+  restart; run a stop first (a quick stop leaves `000B`) or release the drive, then `x`. A session
+  whose reservation a reopening or boot-up invalidated holds no such word and is not refused `stop`.
+  `none`: no route has run in this boot. Every check comes before the first close, so a refusal
+  closes nothing (`owner`, the owner refusing a release after the checks, names any session already
+  closed).
 - **What it does.** `AxisSession::close` on every open session: it releases the reservation the
   session took. It sends nothing on CAN and changes nothing on a drive. It is not a stop, release,
   disable, NMT command or recovery, and an enabled drive stays enabled.
 - **What it drops.** Each session's latest acknowledged controlword. A later route that needs one
   refuses as after an MCU restart: `position`, `relative`, `move` and `rearm` with
   `reason=control`, `home` with the session's `code=1 detail=3`. `released-quick`, `word67` and
-  `mode3` record `prior=0`.
+  `mode3` record `prior=0`. A regular `S` stop is refused `code=1 detail=3` ("stop needs
+  acknowledged controlword history") and only the best-effort stop remains. On 2026-12-05 (runs 101
+  to 106) `x` dropped node 1's `000F` while the drive stood enabled in mode 1 and the next regular
+  stop was refused this way; `x` now refuses `stop` in that state. The word it may still drop, such
+  as `000B` after a quick stop, admits no regular stop either: in runs 068 to 077 the velocity
+  fence after an own quick stop's `DEADLINE` was already unresolvable before `x` (the drive had
+  released), and `x` did not change that (backlog S34).
 - **What it keeps.** The session objects are stationary and the next route on that node reopens the
   same one on a new reservation, so every fact that refuses later work survives, unlike across an EN
   reset: the move fence, the clear and fault blocks, the velocity and home needs-stop facts, the
@@ -1623,8 +1636,9 @@ the controller status read through, so these forms would have reported the statu
 **After every reopening, `x`.** A reopening invalidates every reservation on the node, an idle
 open session's included. The next route on that node is refused with `reason=session` until
 `x` (`--command close-sessions`) closes the idle sessions. `x` sends nothing, keeps every fence
-and drops only the latest controlwords. Run it after each item below that reopens a route,
-before the next route on that node:
+and drops only the latest controlwords; the reopening already left those words stale (no stop
+can use them), so `x` is not refused `stop` here. Run it after each item below that reopens a route, before the next
+route on that node:
 
 ```text
 python scripts/s2_bench.py --port COM15 --serial 94A990398B40 --command link --seconds 2 --output NEW_DIRECTORY

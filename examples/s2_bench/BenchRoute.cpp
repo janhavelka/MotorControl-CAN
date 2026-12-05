@@ -2494,6 +2494,11 @@ const char* BenchRoute::closeSessions(uint8_t& closed) noexcept {
             return "busy";
         if (configurationOwed(*s))
             return "configuration";
+        // S34, runs 101 to 106: the close dropped node 1's acknowledged 000F while the drive stood enabled,
+        // and every regular stop was then refused until an MCU restart. Keep the session while its latest
+        // word is one a regular stop can follow; a stop or release first ends that.
+        if (s->closeDropsStopEvidence())
+            return "stop";
     }
     for (uint8_t slot = 0; slot < BENCH_ROUTE_SLOTS; ++slot) {
         AxisSession* s = sessions_[slot];

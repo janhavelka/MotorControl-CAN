@@ -261,6 +261,13 @@ bool AxisSession::open(const L::ReadTarget& target, L::SettingsModel model, uint
     lastUs_ = now;
     return true;
 }
+bool AxisSession::closeDropsStopEvidence() const noexcept {
+    // The negated conditions are withdrawIfStale's: a word on a reservation that is no longer usable,
+    // or from before a controller recovery, is withdrawn at the next request and supports no stop, so
+    // closing then loses nothing. QUICK_STOP admits every HALT predecessor and also 010F.
+    return controlPresent_ && usable() && owner_.controllerEpoch() == controllerEpoch_ &&
+           L::stopPredecessorAllowed(word(control_.transfer), L::StopKind::QUICK_STOP);
+}
 bool AxisSession::close() noexcept {
     if (!open_ || busy() || (ownsReservation_ && !owner_.releaseSequence(sequence_)))
         return false;

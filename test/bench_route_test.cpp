@@ -4702,12 +4702,31 @@ void testCloseKeepsHistory() {
     const C::SdoCompletion* latest = r->one.latestControl();
     CHECK(latest && r->route.bindRecordStorage(nullptr) && r->route.bindRecordStorage(other.get()));
     CHECK(r->one.latestControl() == latest && r->route.motionAdmissions() == 2);
+    // Backlog S34, runs 101 to 106: with the enable's 000F latest the close is refused before anything
+    // closes, so the regular stop stays possible. No fence is needed for that. Nothing is sent.
+    CHECK(r->one.closeDropsStopEvidence());
+    const size_t refusedAt = r->driver.requests.size();
+    CHECK(closeAll(*r, "stop") == 0 && r->one.isOpen() && reserved(*r, 1) && r->one.latestControl() == latest);
+    CHECK(sessionsLine(*r, "stop", 0) ==
+          "SESSIONS refused reason=stop node1=0 node2=0; nothing sent, nothing else changed\n");
+    r->turns(100);
+    CHECK(r->driver.requests.size() == refusedAt && r->route.kept(1) == E::KEPT_WRITTEN);
+    // The stop the refusal kept: a QUICK_STOP from that 000F on the confirmed path. Its 000B is no stop's
+    // predecessor, so the close then goes through.
+    const E::RouteRecord& stop = r->run("S1," + id(trial) + ",1,2,2000,0,200");
+    CHECK(stop.failure == E::RouteFailure::NONE && stop.stopRequested &&
+          stop.stopPathRequested == uint8_t(E::StopPath::CONFIRMED));
+    CHECK(wordsFrom(*r, refusedAt, 1, 0x000b) == 1 && r->downloadsFrom(refusedAt) == 1);
+    r->release();
+    CHECK(r->one.latestControl() && r->one.latestControl()->transfer.data[0] == 0x0b &&
+          !r->one.closeDropsStopEvidence());
+    const unsigned motions = r->route.motionAdmissions();
     const size_t sent = r->driver.requests.size();
     CHECK(closeAll(*r) == 1 && !r->one.latestControl() && !reserved(*r, 1));
     CHECK(r->route.kept(1) == E::KEPT_WRITTEN && r->route.kept(2) == 0);
     CHECK(sessionsLine(*r, nullptr, 1) ==
-          "SESSIONS closed node1=1 node2=0 kept1=20 kept2=00 motion=2; nothing sent; latest controlwords dropped; "
-          "fences, trials and caps kept\n");
+          "SESSIONS closed node1=1 node2=0 kept1=20 kept2=00 motion=" + std::to_string(motions) +
+              "; nothing sent; latest controlwords dropped; fences, trials and caps kept\n");
     r->turns(100);
     CHECK(r->driver.requests.size() == sent);
     // Every route that needs the latest word refuses before anything is sent, as after an MCU restart;
@@ -4717,7 +4736,7 @@ void testCloseKeepsHistory() {
     CHECK(std::strcmp(r->start(rearm(1, trial)), "control") == 0);
     CHECK(std::strcmp(r->start(move(1, trial)), "control") == 0);
     CHECK(std::strcmp(r->start("E1," + id(trial) + ",1,1,1,32823,5000,120,10000,900"), "history") == 0);
-    CHECK(r->driver.requests.size() == sent && r->route.motionAdmissions() == 2);
+    CHECK(r->driver.requests.size() == sent && r->route.motionAdmissions() == motions);
     // HOME reopens the session and now refuses on the missing controlword, never reserved.
     const E::RouteRecord& after = r->run(homeLine(1, trial));
     CHECK(after.failure == E::RouteFailure::REFUSED && std::strcmp(after.why, "home") == 0);
@@ -4729,8 +4748,83 @@ void testCloseKeepsHistory() {
     CHECK(r->run(homeLine(1, trial)).caseCount == 3);
     r->release();
     CHECK(closeAll(*r) == 1);
-    CHECK(std::strcmp(r->start(homeLine(1, trial)), "budget") == 0 && r->route.motionAdmissions() == 2);
+    CHECK(std::strcmp(r->start(homeLine(1, trial)), "budget") == 0 && r->route.motionAdmissions() == motions);
     CHECK(std::strcmp(r->start("A1,2"), "trial") == 0);
+}
+// Backlog S34 with velocity fences (runs 068 to 077 of 2026-12-05). The close keys on the latest word,
+// not on the fence: it is refused while that word is one a regular stop can follow, even where this
+// mode reviews no stop from it, and allowed where none can follow, which no close changes.
+void testCloseKeepsStopEvidence() {
+    // The run's own HALT was acknowledged and the shaft kept turning: the run needs a checked stop and
+    // 010F is latest. The close is refused, conservatively: mode 3 reviews a stop only from a running
+    // 000F, so the regular stop is refused too. The best-effort stop withdraws the word; then it closes.
+    scenario = "close-after-own-halt";
+    std::unique_ptr<Rig> r(new Rig);
+    Drive& d = r->driver.drives[0];
+    releasedModeThree(d);
+    d.staleWord = 0x010f; // Acknowledged, and the shaft keeps turning: no stop check sees it end.
+    uint32_t trial = 0;
+    qualified(*r, trial);
+    const size_t first = r->driver.requests.size();
+    const E::RouteRecord& run = r->run(velocityLine(1, trial));
+    const L::VelocityContext& v = r->one.velocityAction();
+    CHECK(run.failure == E::RouteFailure::ACTION && v.state == M::ActionState::FAILED && v.needsStop);
+    CHECK(v.stopExecution == M::ActionExecution::ACKNOWLEDGED && v.completion == M::ActionCompletion::NOT_OBSERVED);
+    CHECK(r->one.velocityNeedsStop() && wordsFrom(*r, first, 1, 0x010f) == 1 && wordsFrom(*r, first, 1, 0x000b) == 0);
+    CHECK(r->one.latestControl() && r->one.latestControl()->transfer.data[0] == 0x0f &&
+          r->one.latestControl()->transfer.data[1] == 0x01);
+    r->release();
+    CHECK(r->one.closeDropsStopEvidence());
+    const size_t sent = r->driver.requests.size();
+    const C::SdoCompletion* latest = r->one.latestControl();
+    CHECK(closeAll(*r, "stop") == 0 && r->one.isOpen() && reserved(*r, 1) && r->one.latestControl() == latest);
+    r->turns(100);
+    CHECK(r->driver.requests.size() == sent && r->route.kept(1) == (E::KEPT_VELOCITY_STOP | E::KEPT_WRITTEN));
+    const E::RouteRecord& regular = r->run("S1," + id(trial) + ",1,2,2000,0,200");
+    CHECK(regular.failure == E::RouteFailure::REFUSED && regular.statusCode == 1 && regular.statusDetail == 3 &&
+          std::strstr(regular.statusMessage, "no reviewed stop transition") && r->downloadsFrom(sent) == 0);
+    r->release();
+    CHECK(r->one.latestControl() == latest && closeAll(*r, "stop") == 0);
+    const E::RouteRecord& effort = r->run("S1," + id(trial) + ",1,2,2000,3000,500");
+    CHECK(effort.stopPathRequested == uint8_t(E::StopPath::BEST_EFFORT) && wordsFrom(*r, sent, 1, 0x000b) == 1);
+    r->release();
+    // A best-effort stop proves nothing: the fence stays, and the close loses nothing a stop needs now.
+    CHECK(r->one.velocityNeedsStop() && !r->one.closeDropsStopEvidence());
+    const size_t closedAt = r->driver.requests.size();
+    CHECK(closeAll(*r) == 1 && !r->one.isOpen() && !reserved(*r, 1) && !r->one.latestControl());
+    CHECK(r->route.kept(1) == (E::KEPT_VELOCITY_STOP | E::KEPT_WRITTEN));
+    r->turns(100);
+    CHECK(r->driver.requests.size() == closedAt);
+
+    // Runs 068 to 077: the run's own stop was the QUICK_STOP. Its 000B left, the shaft kept turning, and
+    // the run needs a checked stop that no regular stop can give, before or after a close (no stop
+    // follows 000B). The close drops nothing a stop needs, so it is allowed; the fence stays for the
+    // best-effort route, the independent cutoff or an MCU restart (the remaining part of S34).
+    scenario = "close-after-own-quick-stop";
+    std::unique_ptr<Rig> q(new Rig);
+    releasedModeThree(q->driver.drives[0]);
+    q->driver.drives[0].staleWord = 0x000b;
+    trial = 0;
+    qualified(*q, trial);
+    VelocitySpec quick;
+    quick.kind = 2;
+    const E::RouteRecord& own = q->run(velocityLine(1, trial, quick));
+    CHECK(own.failure == E::RouteFailure::ACTION && q->one.velocityNeedsStop());
+    CHECK(q->one.latestControl() && q->one.latestControl()->transfer.data[0] == 0x0b);
+    q->release();
+    const size_t before = q->driver.requests.size();
+    const E::RouteRecord& refused = q->run("S1," + id(trial) + ",1,2,2000,0,200");
+    CHECK(refused.failure == E::RouteFailure::REFUSED && refused.statusCode == 1 && refused.statusDetail == 3 &&
+          std::strstr(refused.statusMessage, "unsuitable QUICK_STOP predecessor") && q->downloadsFrom(before) == 0);
+    q->release();
+    CHECK(!q->one.closeDropsStopEvidence() && closeAll(*q) == 1 && q->one.velocityNeedsStop());
+    CHECK(q->route.kept(1) == (E::KEPT_VELOCITY_STOP | E::KEPT_WRITTEN) && q->downloadsFrom(before) == 0);
+    // After the close the same stop is refused for the missing word instead, as run 077 was.
+    const E::RouteRecord& closedStop = q->run("S1," + id(trial) + ",1,2,2000,0,200");
+    CHECK(closedStop.failure == E::RouteFailure::REFUSED && closedStop.statusCode == 1 &&
+          closedStop.statusDetail == 3 && std::strstr(closedStop.statusMessage, "acknowledged controlword history") &&
+          q->downloadsFrom(before) == 0 && q->one.velocityNeedsStop());
+    q->release();
 }
 // A drive-fault fence survives the close: the reopened session refuses the counter zero the same way.
 void testCloseKeepsFaultFence() {
@@ -9069,6 +9163,7 @@ int main(int argc, char** argv) {
     testCloseRefusals();
     testBorrowedRecordArena();
     testCloseKeepsHistory();
+    testCloseKeepsStopEvidence();
     testCloseKeepsFaultFence();
     testCloseConfigurationOwed();
     testCloseThenCommission();

@@ -106,7 +106,7 @@ until an explicit acquisition command. There is no retry or automatic recovery.
 | `[` / `]` | Arm one node 1 DEC-1 probe reply omission / inspect its retained record. The arming sends no frame. See the procedure below. |
 | `T...` / `scripts/s2_bench.py --command readiness-actions` and the other routes | One named attended route, below |
 | `A` / `trial-abort` | Withdraw the active route locally; sends no stop |
-| `x` / `close-sessions` | Close the idle route sessions so that `K`, `H` and the raw and PDO experiments can reserve their nodes again in this boot (backlog S15); sends nothing, no stop or disable; drops only the latest controlwords, keeps every fence, trial identity and cap |
+| `x` / `close-sessions` | Close the idle route sessions so that `K`, `H` and the raw and PDO experiments can reserve their nodes again in this boot (backlog S15); sends nothing, no stop or disable; drops only the latest controlwords, keeps every fence, trial identity and cap; refused `reason=stop` while a session's latest word is one a regular stop can follow (backlog S34), so stop or release first |
 | `N<node>,<o\|p\|s\|r\|c>` / `scripts/s2_pdo.py` | One addressed NMT Start, Enter Pre-operational or Stop through the owner; from PONG `pdo=5` also Reset Node (`r`, `81`) or Reset Communication (`c`, `82`), attended fault-recovery experiments only, which nothing else in the image sends |
 | `P<seconds>`, `P<seconds>,c`, `P0` | Watch received frames for 1..3600 s at the driver tap; PDO protocol 7 adds compact `c` output; `P0` ends the watch; sends nothing |
 | `R<node>,<t\|r>,<set>` | Nine uploads of one transmit or receive PDO set 0..3: communication `:01/:02/:03/:05`, mapping `:00..04` |

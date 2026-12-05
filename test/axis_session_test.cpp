@@ -1087,6 +1087,7 @@ void withdrawnHistoryStaysWithdrawn() {
         L::ReadContext state;
         history(r, r.a, state);
         const C::SdoCompletion copied = *r.a.latestControl();
+        CHECK(r.a.closeDropsStopEvidence());
         uint16_t index = 0;
         switch (event) {
         case Withdrawal::TARGET:
@@ -1112,12 +1113,13 @@ void withdrawnHistoryStaysWithdrawn() {
             const uint32_t operation = begin(r, r.a);
             CHECK(r.a.admitPrepared(service(r, 1, operation, 1, index, true, WORD_ENABLE), r.now) ==
                   O::BusAdmission::ACCEPTED);
-            CHECK(!r.a.latestControl());
+            CHECK(!r.a.latestControl() && !r.a.closeDropsStopEvidence());
             r.steps(2);
             CHECK(settled(r.a).outcome == C::SdoOutcome::SUCCESS);
             if (event == Withdrawal::CONTROL) {
                 // Only this write's own acknowledgement becomes the new latest word.
                 CHECK(r.a.latestControl() && r.a.latestControl()->completedUs > copied.completedUs);
+                CHECK(r.a.closeDropsStopEvidence());
                 continue;
             }
         } else if (event == Withdrawal::NMT_RESET) {
@@ -1168,7 +1170,7 @@ void withdrawnHistoryStaysWithdrawn() {
             r.step();
             CHECK(r.owner.release(id));
         }
-        CHECK(!r.a.latestControl());
+        CHECK(!r.a.latestControl() && !r.a.closeDropsStopEvidence());
         // No later turn, read or request brings it back, and nothing can stop on it.
         r.steps(2);
         CHECK(!r.a.latestControl());
@@ -1199,10 +1201,10 @@ void withdrawnHistoryStaysWithdrawn() {
     history(r, r.a, state);
     const C::SdoCompletion copied = *r.a.latestControl();
     readState(r, r.a, state);
-    CHECK(r.a.latestControl());
-    CHECK(r.a.close());
+    CHECK(r.a.latestControl() && r.a.closeDropsStopEvidence()); // The query warns; close() still closes.
+    CHECK(r.a.close() && !r.a.closeDropsStopEvidence());
     openAxis(r, r.a);
-    CHECK(!r.a.latestControl());
+    CHECK(!r.a.latestControl() && !r.a.closeDropsStopEvidence());
     readState(r, r.a, state);
     L::ActionContext replay;
     const Saved<L::ActionContext> empty(replay);
@@ -1215,6 +1217,30 @@ void withdrawnHistoryStaysWithdrawn() {
     CHECK(!L::prepareStop(replay, reservationOf(r, r.a), state, forged, L::StopKind::QUICK_STOP, UINT32_MAX - 1,
                           r.now, r.now + 1000, stopPolicy(r.now).options));
     empty.unchanged(replay);
+}
+// Backlog S34: closeDropsStopEvidence is true exactly while the latest acknowledged word is one a regular
+// stop may follow (010F for a QUICK_STOP only), and asking changes nothing on the wire or the session.
+void closeEvidenceFollowsTheLatestWord() {
+    struct Case {
+        uint16_t word;
+        bool admits;
+    };
+    const Case cases[] = {{0x000f, true},  {0x001f, true},  {0x003f, true},  {0x005f, true},
+                          {0x007f, true},  {0x010f, true},  {0x000b, false}, {0x0006, false},
+                          {0x0007, false}, {0x0000, false}, {0x0080, false}};
+    for (const Case& c : cases) {
+        Rig r;
+        CHECK(!r.a.closeDropsStopEvidence()); // Closed.
+        openAxis(r, r.a);
+        CHECK(!r.a.closeDropsStopEvidence()); // Open without a word.
+        L::ReadContext state;
+        history(r, r.a, state, c.word);
+        const unsigned sent = r.wire.sentCount;
+        const C::SdoCompletion* latest = r.a.latestControl();
+        CHECK(r.a.closeDropsStopEvidence() == c.admits && r.a.closeDropsStopEvidence() == c.admits);
+        CHECK(r.wire.sentCount == sent && r.a.latestControl() == latest && r.a.isOpen() && !r.a.busy());
+        CHECK(r.a.close() && !r.a.closeDropsStopEvidence());
+    }
 }
 void writeSettlingAfterStopDoesNotRestore() {
     for (unsigned word = 0; word < 2; ++word) {
@@ -4579,6 +4605,7 @@ void allScenarios() {
     RUN(possibleWriteIsNeverResent);
     RUN(bootEndsStopWithNoTransmission);
     RUN(withdrawnHistoryStaysWithdrawn);
+    RUN(closeEvidenceFollowsTheLatestWord);
     RUN(writeSettlingAfterStopDoesNotRestore);
     RUN(idleAtEnableStillStops);
     if (PAIRED_CHANNELS)

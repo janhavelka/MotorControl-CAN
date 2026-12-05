@@ -1571,6 +1571,68 @@ void unsentKeepsControl() {
     }
 }
 
+// 17a. Backlog S34: closeDropsStopEvidence names the history a regular stop follows, and changes
+// nothing. A move that ended DEADLINE after its acknowledged trigger leaves the fence and 001F. Kept
+// open, the session stops from that word and the checked stop lifts the fence; closed and reopened, as
+// the bench's close-sessions did in runs 071 and 102, it has nothing to follow and only the
+// best-effort branch remains while the fence holds. A boot-up of the node retires the reservation,
+// which withdraws the word anyway, so the query turns false there.
+void closeDropsStopEvidence() {
+    for (unsigned cut = 0; cut < 3; ++cut) {
+        scenario = cut == 0 ? "stop evidence kept open" : cut == 1 ? "stop evidence closed" : "stop evidence after boot-up";
+        Rig r;
+        r.drive.travelReads = 1000000;
+        r.ready();
+        CHECK(r.a.latestControl() && r.a.closeDropsStopEvidence()); // The enable's 000F.
+        CHECK(r.request(evidence(), moveRequest(), profile(), nullptr, axisConfig(), 60000).isOk());
+        r.finishMove();
+        CHECK(moveOf(r).outcome == M::ActionOutcome::DEADLINE && r.a.moveFenced());
+        const C::SdoCompletion* latest = r.a.latestControl();
+        CHECK(latest && latest->transfer.data[0] == 0x1f && r.a.closeDropsStopEvidence());
+        const unsigned sent = r.wire.sentCount;
+        r.steps(5);
+        CHECK(r.wire.sentCount == sent && r.a.latestControl() == latest && r.a.closeDropsStopEvidence());
+        if (cut == 2) {
+            r.later(frame(0x701, 1));
+            r.steps(3);
+            CHECK(!r.a.closeDropsStopEvidence() && r.a.close() && !r.a.isOpen());
+            CHECK(r.a.moveFenced() && !r.a.latestControl() && !r.a.closeDropsStopEvidence());
+            continue;
+        }
+        if (cut == 1) {
+            // close() does not consult the query: it drops the word, and the fence alone survives.
+            CHECK(r.a.close() && !r.a.isOpen() && !r.a.closeDropsStopEvidence());
+            r.open();
+            CHECK(!r.a.latestControl() && !r.a.closeDropsStopEvidence() && r.a.moveFenced());
+            r.readState(r.state);
+            const unsigned before = r.wire.sentCount;
+            CHECK(r.a.requestStop(L::StopKind::HALT, r.state, stopPolicy(r), r.now) == E::StopPath::NONE);
+            refused(r, r.request(), M::Err::INVALID_CONFIG, M::MoveError::STATE);
+            r.steps(5);
+            CHECK(r.wire.sentCount == before && r.a.moveFenced());
+            continue;
+        }
+        // Kept open: new motion stays fenced, and the stop follows the 001F the query reported.
+        r.readState(r.state);
+        refused(r, r.request(), M::Err::INVALID_CONFIG, M::MoveError::STATE);
+        const unsigned at = r.wire.sentCount;
+        CHECK(r.a.requestStop(L::StopKind::HALT, r.state, stopPolicy(r), r.now) == E::StopPath::CONFIRMED);
+        finishAll(r);
+        const L::ActionContext& s = r.a.stopAction(L::StopKind::HALT);
+        CHECK(s.state == M::ActionState::SUCCEEDED && s.completion == M::ActionCompletion::OBSERVED &&
+              s.predecessorWord == 0x001f && wordsFrom(r, at, 0x010f) == 1 && !wordsFrom(r, at, 0x000b));
+        CHECK(!r.a.moveFenced());
+        // 010F still admits a QUICK_STOP, so the query stays true; that stop's 000B admits none.
+        CHECK(r.a.latestControl() && r.a.latestControl()->transfer.data[1] == 0x01 && r.a.closeDropsStopEvidence());
+        r.readState(r.state);
+        CHECK(r.a.requestStop(L::StopKind::QUICK_STOP, r.state, stopPolicy(r), r.now) == E::StopPath::CONFIRMED);
+        finishAll(r);
+        CHECK(r.a.stopAction(L::StopKind::QUICK_STOP).predecessorWord == 0x010f);
+        CHECK(r.a.latestControl() && r.a.latestControl()->transfer.data[0] == 0x0b && !r.a.closeDropsStopEvidence());
+        CHECK(r.a.close() && !r.a.closeDropsStopEvidence());
+    }
+}
+
 // 18. Packet 21 review D2 for the absolute move: with preflight wired, the recheck holds up to the
 // handover of the noted 001F. Coordinates lost with no witness, and a witness that expires exactly
 // between the notice and the handover, both stop it unsent.
@@ -1730,6 +1792,7 @@ void runAll() {
     atomicity();
     counterZeroInvalidates();
     unsentKeepsControl();
+    closeDropsStopEvidence();
     recheckAtHandover();
     retainedResultsPreventProgress();
 }

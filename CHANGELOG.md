@@ -52,6 +52,14 @@
   tail, the owner task's line buffers share one buffer and `FirmwareProbe` is
   built in place without atexit tables: 2,160 bytes less static DRAM. Whether
   both armings fit is still to be measured on the bench.
+- The S2 bench's `x` (`close-sessions`) is refused `reason=stop`, closing
+  nothing, while a session's latest acknowledged controlword is one a regular
+  stop can follow (`000F`, `001F`, `003F`, `005F`, `007F`, or `010F` for a
+  quick stop). On 2026-12-05 `x` dropped node 1's `000F` while the drive stood
+  enabled, and every regular stop was then refused for missing controlword
+  history until an MCU restart. Run a stop or release first. The new const
+  `AxisSession::closeDropsStopEvidence()` reports the condition;
+  `AxisSession::close()` is unchanged (backlog S34). Host-tested only.
 
 ### Application CAN protocol domains (prompt 63)
 

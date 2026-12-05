@@ -157,7 +157,12 @@ class AxisSession {
               MotorControlCAN::LICHUAN_C::SettingsModel model, uint8_t producer,
               uint64_t nowUs) noexcept;
     /** Close after every result is consumed. Home terminals and unresolved-effect fences survive.
-     * Releases only a
+     * The latest acknowledged controlword does not: a later open starts without it, and requestStop
+     * then refuses every regular stop for missing history, leaving only the best-effort branch until
+     * the session acknowledges a controlword of its own again or a new object starts, as after an MCU
+     * restart. A local close is not a motor stop. An application that must keep a regular stop
+     * possible checks closeDropsStopEvidence() first and stops or releases the axis before it closes
+     * (backlog S34). Releases only a
      * reservation this session took. A counter clear's owner synchronization that service() could not
      * yet make is dropped with that history: the application then calls
      * CanBusOwner::advanceConfiguration itself before it opens on the axis's new binding.
@@ -179,6 +184,18 @@ class AxisSession {
         return !busy() && ownsReservation_ && !moveFenced_ && !clearBlocked_ && !faultBlocked_ &&
                !velocityNeedsStop_ && !homeNeedsStop_ && !unqualifiedStop_;
     }
+    /** Report whether close() would discard the evidence a regular stop needs (backlog S34). Changes
+     * nothing; close() itself does not consult it.
+     * @return True while open and the latest acknowledged controlword is one a regular stop may
+     * follow: 000F, 001F, 003F, 005F or 007F, or 010F for a QUICK_STOP only. The word must also be
+     * current: acknowledged on this session's still usable reservation, in the owner's current
+     * controller epoch. A word that fails those checks is withdrawn at the next request anyway, and
+     * a word no stop follows (000B, 0006, 0007, 0000, 0080) supports none, so closing then loses
+     * nothing a stop needs. A true result is conservative: it judges the word only, not the mode,
+     * fresh report or fences that prepareStop also checks, so a stop it keeps possible may still be
+     * refused. After a checked QUICK_STOP (000B) or a release word it is false.
+     */
+    bool closeDropsStopEvidence() const noexcept;
     /** Borrow the current reservation and its observed subdivision for read-only native views.
      * @return Current native reservation, valid only while the session owns its sequence.
      * Never retain across session operations. */
