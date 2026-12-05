@@ -257,6 +257,46 @@ read or configuration check. No save or hidden restoration ran. Neither original
 motion restriction is cleared. The original motion ledger still accounts for
 six of twelve motion weights despite the MCU's volatile counter resetting on flash.
 
+## Combined-image check (2026-12-05, prompt 66)
+
+Image `76fa63b3`, both drives released. Setup run 090: node 1 `1017=1000` (volatile, no save), both
+TPDO1 at type 1, both Operational ([setup plan](../bench/20261205-p66/plans/p54-sync-setup.json)). At 10 ms,
+runs 091 and 095 each ended `MISSED_DEADLINE` at slot 0. Both TPDOs answered. The owner's report was
+complete about 9.73 ms after the origin; the helper consumed it about 2.04 ms later, at origin + 11.77 ms,
+after the 10 ms cutoff. This is run 38's mechanism, now at the first slot. On 2026-11-19 image `d89fddd4`
+passed 180,000 slots at 10 ms ([prompt 56](prompt_56.md#sync-10-ms-30-minutes)). The cutoff rule is
+unchanged.
+
+Short 10 ms runs on the later images of the same campaign:
+
+- `6af33075` (f13): `MISSED_DEADLINE` after 149 confirmed slots.
+- `fbb506ac` (g07): `MISSED_DEADLINE` after 11 confirmed slots. This image skips the idle dispatch turns
+  that `6af33075` added; the SYNC result did not improve.
+
+A 20 ms short run (098, image `76fa63b3`) passed 250 of 250 with complete capture. Worst lateness was
+6.94 ms, against 4.78 ms on 2026-11-16. Run 099 restored type 255 in Pre-operational
+([restore plan](../bench/20261205-p66/plans/p54-sync-restore.json)); node 1 keeps `1017=1000` until its
+next power cycle. Its power-on value read 0 (run 041). On images `6af33075` and `fbb506ac` the restore
+needed an MCU reset: the SYNC watch leaves the console open (backlog S40), and `s2_pdo` once left a
+confirmed `J1` record unreleased (S39). No 30-minute run was made on these images.
+
+The difference against `d89fddd4` is tracked as a per-pass regression, backlog S33. Its bisect placed the
+step at `d1866a11`; `868f6384` reads the stack high-water mark once per 100 ms instead of every pass.
+
+Repeat on `d05b3787`, which contains `868f6384` (2026-12-05 night, same setup without the heartbeat step,
+because node 1 still read `1017=1000`):
+
+- 10 ms short (run 361): `MISSED_DEADLINE` after 11 of 1000 slots, handoff delay 3381 to 6147 us. The
+  30-minute 10 ms run was not started. S33 stays open.
+- 20 ms short (363): 500 of 500 `LOCAL_TX`, worst handoff delay 6181 us.
+- 20 ms for 30 minutes (365): the board's schedule ended with 90000 of 90000 `LOCAL_TX`, all confirmed and
+  handed off, delay 5021 to 6723 us, no controller drops or errors (read after the watch with `result 3` and
+  `sync timing`). The host watch stopped at about 740 s on one corrupted compact line (UART byte loss,
+  backlog S45), so the wire capture covers about 37000 slots per TPDO, with gaps of 15.3 to 24.3 ms.
+- Restore (372, after a guarded MCU reset for S40): both TPDO1 at type 255, both nodes Pre-operational.
+
+Details are in the [prompt 66 report](prompt_66.md).
+
 Prompt 54 remains **Partial**. Resume motion only after the specific external
 session/trajectory-retirement boundaries and fresh prerequisites are established.
 M09/Q28 still gate synchronous RPDO starts/streams and shared stops; a wired DI

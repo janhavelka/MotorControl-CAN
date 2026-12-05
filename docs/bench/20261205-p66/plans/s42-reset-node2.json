@@ -1,0 +1,32 @@
+{
+  "purpose": "Backlog S42 bench check on image d05b3787: one explicit NMT Reset Node of released, still node 2 (COB-ID 0x000, data 81 02) under a frame watch, after `x` closed every route session. Expected afterwards: a node 2 route refused `unresolved` with nothing opened or sent, then after one explicit marker (`z`) admitted with no `x`. No enable, no write, no re-enable follows.",
+  "authorization": "owner 2026-12-05: I'm back, first do all unintended tests (not needing my presence). You have my ok to do all the blocked absense parts now too. You could combine all of it with the 8h soak",
+  "steps": [
+    {
+      "send": "n",
+      "expect": "NETWORK",
+      "end": "END network"
+    },
+    {
+      "send": "P60",
+      "expect": "PDOW admitted"
+    },
+    {
+      "send": "N2,r",
+      "expect": "NMT admitted",
+      "end": "NMT request"
+    },
+    {
+      "wait_s": 8
+    },
+    {
+      "send": "r",
+      "expect": "NMT result released"
+    },
+    {
+      "send": "n",
+      "expect": "NETWORK",
+      "end": "END network"
+    }
+  ]
+}

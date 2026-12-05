@@ -1,4 +1,4 @@
-# Prompt 70 ? checked startup, application storage and reboot handling
+# Prompt 70 - checked startup, application storage and reboot handling
 
 Date: 2026-12-02. Execution on `main`, base `0baaed33` (fast-forwarded from
 `fcca8db1` after fetch). The two existing VS Code configuration edits belong to
@@ -13,7 +13,7 @@ the shared CAN task and bounded runtime. No library persistence is added.
 | MotorControl-RS | `42730d58ddd256cc1a693bc5a6d6a3f2c7f8e620`, clean | `examples/probe_idf/main/main.cpp::ownerTask` initializes outputs inactive before `beginApplication`; `examples/probe_cli/ProbeApp.cpp::beginApplication` validates board options. `examples/probe_cli/PersistenceApp.h::persistencePrepareRead/persistenceCaptureFailed` retains typed identity/config/state and failed partial evidence. Adopt explicit safe startup outputs and checked reads; drive save/restore is separate from application storage. |
 | FieldCore-node | `fa5b835235c71a37a2c5dd590d8967396e3852be`, clean | `src/app/App.cpp::App::setup` sets safe outputs then early owners/settings, then settings-dependent owners; `src/settings/ProfileSettingsCodec.cpp::decode`, `SettingsPersistenceService.cpp::finishSettingsLoad` and `SettingsPersistence.h::selectSettingsRecords` validate records, choose valid A/B and report defaults. Adopt envelope/CRC, generation and fallback; reject automatic save, FRAM/backup/catalogue machinery. `src/system/SystemRuntime.cpp::resetReasonName` maps `esp_reset_reason()`; retain interpreted and raw reasons. |
 
-Reviewed EN86 original PDF pages 15?16 (printed 13?14) and original EDS
+Reviewed EN86 original PDF pages 15-16 (printed 13-14) and original EDS
 map fields `1600..1603`, `1A00..1A03`, subindex 0 U8, 1..4 U32, RW and
 non-mappable. The 40 reviewed ledger rows keep Q20 read effect unestablished.
 The two complete 95-field raw terminal sets in
@@ -117,9 +117,88 @@ waiving those failures. The implementation revision was pushed to `origin/main`
 and a fresh fetch showed zero ahead/behind. Documentation handoff follows as a
 small separate commit.
 
+## Bench, 2026-12-05 (prompt 66 campaign)
+
+S2 bench, both CL86-C drives released, unattended under the owner's return statement of
+2026-12-05. The [prompt 66 report](prompt_66.md) lists the images and the raw-run archive.
+
+**Image `76fa63b3`** (runs 030 to 040). `startup start` was accepted, then every `startup show`
+for 138 s answered `busy`, `pending`, `heard=false`, `answered=false`. The startup sent nothing
+(TX unchanged), while node 2's heartbeat arrived about once a second. Node 1's `1017` was 0.
+The same happened after an MCU reset (039: still pending at +40.5 s). With no released witness:
+
+- `config save` was refused;
+- `log reset-test software` was refused;
+- `config show` showed no stored copy (slot -1, generation 0).
+
+The cause of the stall is not established (backlog S31).
+
+**Image `736ce271`** (runs 135 to 151):
+
+- Startup first needed `useaddr 1` (`selection_changed_outside_console_select_again`).
+- It then reported `config_mismatch` with four fields per axis.
+- `config set accel_ms` was refused (`invalid_axis_setting`); the editor accepts `accel`/`decel`
+  only, while `config show` prints `accel_ms`/`decel_ms` (backlog S36).
+- After the edits the check passed (ready, `motion_allowed`). Axis 0 showed `heard=false`,
+  `answered=true` with `1017=1000`. The source's passive window (500 ms) is shorter than that
+  heartbeat.
+- Saves made about 20 s or more after startup were refused (`config save`, and `log save` with
+  `log_save_refused_or_failed`). Saves made 4 s after a fresh startup succeeded (142: slot 0,
+  generation 1, copy a ok). This fits the release-witness age cap (S31).
+- Save/load across an MCU reset (144): the table survived on both axes. `log show` then listed
+  only the new boot (count 1). `log show` reads RAM, and the NVS copy has no reader (backlog S30).
+- Software reset (145, 147): the reason read `software`, raw 3.
+- Task-watchdog reset: `reset_test_unavailable` (148). The image does not set
+  `CONFIG_ESP_TASK_WDT_PANIC` (backlog S32).
+- Once the console's startup is engaged, the bench `start` is refused (149, `startup-policy`).
+
+Startup with already powered drives was measured with `1017` = 1000 on both nodes. Node 1's value had
+been written (volatile) in prompt 54's SYNC setup that morning, so it is not the power-on value; that
+value was 0 (run 041).
+
+**NMT Reset Node of node 2** (image `4dbad890`, runs 289 to 324;
+[plan](../bench/20261205-p66/plans/p70-reset-node2-b.json)):
+
+- Before (289, 293): node 2 released and still, `8050`/`0011`. The K2 communication group was read.
+- The first attempt (294) was refused before TX: the runner sent `N2,r` while the `n` network dump was
+  still printing (`networkDump`). Plan attempt 2 waits for `END network`. Runs 295 and 297 were refused
+  `watch_running` until a 60 s PDO watch ended (backlog S46).
+- Reset (299): `N2,r` (COB-ID `0x000`, data `81 02`) was sent once and its TX confirmed. The boot-up
+  frame `0x702 00` arrived within about 3 ms of admission, and the first heartbeat (`7F`,
+  Pre-operational) 1.0 s later. Node 2's network epoch went from 1 to 3.
+- Raw read (312): node 2 `C050`/`0015`, mode 1. `6064`, `6081`, `6083`, `6084`, `607A`, `60FF` and
+  `2201` were unchanged. The K2 communication group (314) was identical to 293.
+- Bench routes after the boot-up (300 to 311) were refused: `COMM reason=unresolved` (306) until the
+  explicit marker `z` (308), and route `reason=session` (300, 305, 310).
+- Recovery (322 to 324): `L` showed node 2 `unresolved=0`, `bootUps=1`. `x` closed both sessions
+  (nothing sent). The node 2 readiness route (trial 1344) was admitted and read `C050`/`0015`, mode 1,
+  `6064=29930`.
+
+On these specimens a Reset Node kept the RAM motion values and the communication settings, and the
+drive came back Pre-operational and released. This is consistent with 2026-11-13, when an NMT reset
+did not clear `FF05`.
+
+The `reason=session` refusals come from the bench, not the library. The boot-up marks the SDO route
+unresolved, as the library intends. A bench route on the unresolved node opened an `AxisSession`
+without a reservation, was refused `session`, and left that session open. The `x` at 304 came before
+the marker, so the next refused route reopened the session, and after `z` the routes stayed refused
+until a further `x`. This was reproduced on the host through the real bench route, owner, SDO client,
+session and console (backlog S42). Fixed in `d05b3787`: a route on an unresolved node is refused `unresolved`
+before it opens anything. Bench check on that image (runs 346 to 354): after `x` and a second Reset Node of node 2,
+a node 2 route was refused `unresolved`, and after one `z` the next route was admitted with no further `x`.
+
+No checked-startup command ran in runs 289 to 324, so this reset did not exercise the application's
+reboot recheck and acknowledgment. Not run: a natural drive power cycle.
+
+## Reset test guard and remaining work
+
 The reset test route is explicitly guarded by the same released/no-SYNC evidence.
 Software reset can interrupt its own reply. The task-watchdog hook refuses when
 SDK panic-on-timeout or subscription is unavailable. No actual resets, flash
-settings writes or motor operations were performed on the bench. Prompt 70 remains
-Partial for the unavailable physical trials and the startup write opt-in/legacy
-bench interpretation gaps stated above.
+settings writes or motor operations were performed on the bench during this stage;
+the 2026-12-05 bench section above records the later trials, including the NMT
+Reset Node of node 2. Prompt 70 remains Partial for the task-watchdog reset reason
+(not configured on the image, backlog S32), a natural drive power cycle with the
+reboot recheck and acknowledgment, the startup stall seen on image `76fa63b3` with
+node 1 at its power-on `1017=0` (S31), and the startup write opt-in/legacy bench
+interpretation gaps stated above.

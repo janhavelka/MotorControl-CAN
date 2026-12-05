@@ -1,0 +1,8 @@
+{
+  "purpose": "Prompt 70 recheck after node 2's Reset Node: read node 2's communication group (K2, typed uploads, no write), to compare with run 041 and the EDS defaults (backlog D15)",
+  "authorization": "owner 2026-12-05: I'm back, first do all unintended tests (not needing my presence). You have my ok to do all the blocked absense parts now too. You could combine all of it with the 8h soak",
+  "steps": [
+    {"send": "K2", "expect": "COMM admitted", "end": "END comm", "end_timeout_s": 60},
+    {"send": "r", "expect": "COMM record released"}
+  ]
+}

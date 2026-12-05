@@ -1,0 +1,68 @@
+{
+ "purpose": "Prompt 54/78 10 ms SYNC repeat on image d05b3787: node 1 already has 1017=1000 from 2026-12-05 (run 359 K1 read producer=1000, so the heartbeat step of p54-sync-setup.json is left out); TPDO1 type 1 on both nodes in Pre-operational (temporary, no save), then NMT Start, for the SYNC 10 ms watch. No motion, RPDO or SYNC here.",
+ "authorization": "owner 2026-12-05: \"I'm back, first do all unintended tests (not needing my presence). You have my ok to do all the blocked absense parts now too. You could combine all of it with the 8h soak\"",
+ "steps": [
+  {
+   "wait_s": 3
+  },
+  {
+   "send": "n",
+   "expect": "NETWORK",
+   "end": "END network",
+   "end_timeout_s": 5
+  },
+  {
+   "send": "J1,1",
+   "expect": "PDO_CONFIG admitted",
+   "end": "END PDO",
+   "end_timeout_s": 15
+  },
+  {
+   "send": "r",
+   "expect": "PDO record released"
+  },
+  {
+   "send": "J2,1",
+   "expect": "PDO_CONFIG admitted",
+   "end": "END PDO",
+   "end_timeout_s": 15
+  },
+  {
+   "send": "r",
+   "expect": "PDO record released"
+  },
+  {
+   "send": "N1,o",
+   "expect": "NMT admitted",
+   "end": "NMT request",
+   "end_timeout_s": 6
+  },
+  {
+   "send": "r",
+   "expect": "NMT result released"
+  },
+  {
+   "send": "N2,o",
+   "expect": "NMT admitted",
+   "end": "NMT request",
+   "end_timeout_s": 6
+  },
+  {
+   "send": "r",
+   "expect": "NMT result released"
+  },
+  {
+   "wait_s": 3
+  },
+  {
+   "send": "n",
+   "expect": "NETWORK",
+   "end": "END network",
+   "end_timeout_s": 5
+  },
+  {
+   "send": "s",
+   "expect": "STATS"
+  }
+ ]
+}

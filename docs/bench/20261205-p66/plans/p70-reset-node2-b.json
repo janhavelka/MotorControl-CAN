@@ -1,0 +1,32 @@
+{
+  "purpose": "Prompt 70 drive reboot recheck: one explicit NMT Reset Node of released, still node 2 (COB-ID 0x000, data 81 02) under a frame watch, then the network view; the K2 communication read after it records what the reset restored (backlog D15). No enable, no write, no re-enable follows. Attempt 2: the first attempt (run 294) sent N2,r while the n dump was still printing and the firmware refused it (networkDump), nothing sent; each n now waits for END network.",
+  "authorization": "owner 2026-12-05: I'm back, first do all unintended tests (not needing my presence). You have my ok to do all the blocked absense parts now too. You could combine all of it with the 8h soak",
+  "steps": [
+    {
+      "send": "n",
+      "expect": "NETWORK",
+      "end": "END network"
+    },
+    {
+      "send": "P60",
+      "expect": "PDOW admitted"
+    },
+    {
+      "send": "N2,r",
+      "expect": "NMT admitted",
+      "end": "NMT request"
+    },
+    {
+      "wait_s": 8
+    },
+    {
+      "send": "r",
+      "expect": "NMT result released"
+    },
+    {
+      "send": "n",
+      "expect": "NETWORK",
+      "end": "END network"
+    }
+  ]
+}

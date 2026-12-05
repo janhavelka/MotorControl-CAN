@@ -110,4 +110,31 @@ stop reserve at admission. The fake bench exercised a 110,000 µs timeout and re
 caps. Replacement refusals report the original operation's cap.
 
 The [integrated verification](prompt_68.md#integrated-verification) covers both audits.
-HM5 still requires the attended velocity-mode change recorded in the promptset.
+
+## HM5 on the bench (2026-12-05, prompt 66)
+
+HM5 ran unattended under the owner's return statement of 2026-12-05, in runs 234 to 276 on images
+`dcd228cd` and `4dbad890` ([prompt 66 report](prompt_66.md)). The S2 bench has no external I/O wired.
+
+- **Earlier attempts on `6af33075` (runs 172 to 198) did not fit the heap.** With both nodes in mode 3,
+  the first console arming (TB1) armed and the second (TB2) was refused `reason=memory`, twice on fresh
+  boots; the paired arming `Te` was refused `reason=memory`. Free heap after the console opened was
+  15796 bytes, largest block 7680. Mode 1 was restored on both, all five settings read back unchanged,
+  and no motion was sent (backlog S38).
+- **Heap after the fix.** `f1970e7c` allocates RouteWork (9408 bytes) on demand, and `4dbad890` frees it
+  once no route holds it. On `dcd228cd` (run 242) free heap was 27312 bytes after the console opened,
+  15340 after arming 1 and 3368 after arming 2, with a largest block of 1280. On `4dbad890` (run 261)
+  it was 27296, 15324 and 3352, largest block 1280.
+- **DI wiring declaration.** The console velocity was refused "DI1 input admission refused" (242, and
+  249 on `4dbad890`) until every DI was declared `io wiring K unconnected` (K = 0 to 6) on each host.
+  That declaration states the fixture fact; it does not disable a guard.
+- **HM5 (run 261).** Both nodes went to mode 3 first (234 to 237). Trials 1204 and 1205 armed both
+  nodes. Then `velocity 30 rpm motor 12000 configured fast` ran on host 0 (node 1) and host 1 (node 2)
+  concurrently. Both terminals ended `OBSERVED`, `uncertain=false`, `execution_code=1`. Node 1's `6064`
+  moved 35641 to 41170 (5529 counts) and node 2's 24399 to 29930 (5531 counts). Both were left at
+  `C050`/`0015`, released and still. A later console `result 161` answered `unknown_operation`, because
+  the terminal had already been retired.
+- **Restore (269 to 276).** Mode 1 on both nodes. The settings read back unchanged. Nothing was saved.
+
+HM5 is done on these two specimens and this firmware, judged from the drives' reports; the shaft was not
+observed.

@@ -1,0 +1,119 @@
+{
+ "purpose": "Prompt 54/78: node 1 heartbeat 1017=1000 (volatile; node 1 rebooted 2026-12-04 to 0), TPDO1 type 1 on both nodes in Pre-operational (temporary, no save), then NMT Start, for the SYNC 10 ms watch. No motion, RPDO or SYNC here.",
+ "authorization": "owner 2026-12-05: \"I'm back, first do all unintended tests (not needing my presence). You have my ok to do all the blocked absense parts now too. You could combine all of it with the 8h soak\"",
+ "steps": [
+  {
+   "send": "K1",
+   "expect": "COMM admitted",
+   "end": "END comm",
+   "end_timeout_s": 40
+  },
+  {
+   "send": "r",
+   "expect": "COMM record released"
+  },
+  {
+   "send": "Dp,3,1,0",
+   "expect": "DISC admitted",
+   "end": "END discovery",
+   "end_timeout_s": 10
+  },
+  {
+   "send": "r",
+   "expect": "DISC record released"
+  },
+  {
+   "send": "H1,1000",
+   "expect": "HB admitted",
+   "end": "END heartbeat",
+   "end_timeout_s": 15,
+   "require": [
+    {
+     "kind": "COMM_NETWORK",
+     "where": {
+      "node": 1
+     },
+     "match": {
+      "producer": 0
+     }
+    },
+    {
+     "kind": "DISC_T",
+     "where": {
+      "node": 1
+     },
+     "match": {
+      "outcome": 1,
+      "current": 1
+     }
+    }
+   ]
+  },
+  {
+   "send": "r",
+   "expect": "HB record released"
+  },
+  {
+   "wait_s": 3
+  },
+  {
+   "send": "n",
+   "expect": "NETWORK",
+   "end": "END network",
+   "end_timeout_s": 5
+  },
+  {
+   "send": "J1,1",
+   "expect": "PDO_CONFIG admitted",
+   "end": "END PDO",
+   "end_timeout_s": 15
+  },
+  {
+   "send": "r",
+   "expect": "PDO record released"
+  },
+  {
+   "send": "J2,1",
+   "expect": "PDO_CONFIG admitted",
+   "end": "END PDO",
+   "end_timeout_s": 15
+  },
+  {
+   "send": "r",
+   "expect": "PDO record released"
+  },
+  {
+   "send": "N1,o",
+   "expect": "NMT admitted",
+   "end": "NMT request",
+   "end_timeout_s": 6
+  },
+  {
+   "send": "r",
+   "expect": "NMT result released"
+  },
+  {
+   "send": "N2,o",
+   "expect": "NMT admitted",
+   "end": "NMT request",
+   "end_timeout_s": 6
+  },
+  {
+   "send": "r",
+   "expect": "NMT result released"
+  },
+  {
+   "wait_s": 3
+  },
+  {
+   "send": "n",
+   "expect": "NETWORK",
+   "end": "END network",
+   "end_timeout_s": 5
+  },
+  {
+   "send": "s",
+   "expect": "STATS"
+  }
+ ]
+}

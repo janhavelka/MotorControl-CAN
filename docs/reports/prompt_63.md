@@ -1,8 +1,9 @@
 # Prompt 63 report: other CAN protocols on the same bus as CANopen
 
 State: Partial. The owner supports shared and exclusive raw domains. The
-physical mixed-traffic trial remains deferred until the owner's return is
-recorded. [Owner domain contract](../can_owner.md#raw-protocol-domains)
+item 6 bench trial ran once on 2026-12-05 (prompt 66) as an observation on two
+specimens and one firmware; see [Physical remainder](#physical-remainder).
+[Owner domain contract](../can_owner.md#raw-protocol-domains)
 
 ## Starting point
 
@@ -28,7 +29,7 @@ recorded. [Owner domain contract](../can_owner.md#raw-protocol-domains)
 | Predefined set: NMT `0x000`, GFC `0x001`, SYNC `0x080`, EMCY `0x080`+node, TIME `0x100`, TPDO1-4 `0x180/0x280/0x380/0x480`+node, RPDO1-4 `0x200/0x300/0x400/0x500`+node, SDO server `0x580`+node, SDO client `0x600`+node, heartbeat `0x700`+node, LSS `0x7E4`/`0x7E5` | `experiments/canopen_service_fit/vendor/CANopenNode/301/CO_driver.h:396-414` | Protocol mechanics (CiA 301 defaults as CANopenNode encodes them), not a drive fact |
 | CiA 301 restricted IDs (not for SYNC, TIME, EMCY, PDO, SDO): `0x000-0x07F`, `0x101-0x180`, `0x581-0x5FF`, `0x601-0x67F`, `0x6E0-0x6FF`, `>= 0x701` | same file `:418-427`, `CO_IS_RESTRICTED_CAN_ID` | `0x680-0x6DF` lies outside both the default and restricted ranges |
 | Lichuan COB-IDs are RW: `1005` default `0x80`, `1014` `$NODEID+0x80`, `1200:01` `$NODEID+0x600`, `1200:02` `$NODEID+0x580`, `1400:01` `$NODEID+0x200`, `1800:01` `$NODEID+0x180` | `docs/reference/vendor/LC_StepDriverCAN_V1.1.eds:225-232, 252-259, 329-345, 362-369, 803-810` | Documented access; the plan must check configured values, not these defaults |
-| How the CL86-C treats 29-bit frames (ignores, accepts by low bits, or errors) | none | Unknown; item 6 measures it after the owner's return |
+| How the CL86-C treats 29-bit frames (ignores, accepts by low bits, or errors) | Prompt 66 run 233 (2026-12-05), raw traffic in the campaign archive | Ignored on these specimens, one observation: no SDO reply, EMCY or boot-up to the 29-bit `0x18040601` (below) |
 
 ## Owner-absence limit
 
@@ -143,11 +144,59 @@ integrity and the optional bus ZIP inventory passed locally.
 
 ## Physical remainder
 
-**NOT RUN, deferred: owner away.** Item 6 needs the attended CL86-C fixture
-with both drives released and the configured PDO, SYNC, EMCY and SDO COB-IDs
-read from both drives. The reviewed trial compares the expected SDO route and
-both nodes' statusword, EMCY and controller counters before and after the
-29-bit read-shaped frame and the candidate 11-bit range. Capture the fixture,
-firmware and raw traffic for the result. Use reviewed read-shaped payloads
-with no NMT command. These specimens' 29-bit format handling remains unknown.
-[Owner-return checklist](../prompts/README.md#deferred-to-owner-return)
+Both parts ran unattended on 2026-12-05 under the owner's return statement, in the
+[prompt 66 campaign](prompt_66.md) on the S2 bench (two CL86-C drives, nodes 1 and 2,
+`100A=20`, 1 Mbit/s).
+
+**COB-ID reads: run 2026-12-05** (prompt 66 run 041, image `76fa63b3`, both drives released;
+[plan](../bench/20261205-p66/plans/p63-cobid.json)). 95 of 95 uploads per node succeeded, with no
+aborts.
+
+| Object | Node 1 | Node 2 |
+| --- | --- | --- |
+| `1005` SYNC, `1014` EMCY, `1017` heartbeat | `0x80`, `0x81`, 0 ms | `0x80`, `0x82`, 1000 ms |
+| `1200:01`/`:02` | `0x601`/`0x581` | `0x602`/`0x582` |
+| TPDO1..4 `1800..1803:01` | `0x181`, `0x281`, `0x381`, `0x481` | `0x182`, `0x282`, `0x382`, `0x482` |
+| RPDO1..4 `1400..1403:01` | `0x201`, `0x301`, `0x401`, `0x501` | `0x202`, `0x302`, `0x402`, `0x502` |
+
+- Bits 31 and 30 are clear on every PDO, EMCY and SDO COB-ID. All eight PDOs per node are valid,
+  including those with empty maps (`1A01..1A03`, `1601..1603`).
+- TPDOs: type `FF`, `:03=0x64`, `:05=0`. RPDOs: type `FF`, `:05=0x3E8`.
+- `1A00` maps `6041`, `6061`, `6064`. `1600` maps `6040`, `6060`, `6098`, `607A`.
+- `2203=0` on both nodes.
+- Live values that differ from the EDS: TPDO `:03`/`:05` appear swapped, `1600:00` (4 live, 3 EDS)
+  and `1601:00` (0 live, 2 EDS). These need ledger review against the EDS lines and the manual page
+  (backlog D15). Whether they are the power-on state is not established.
+
+The two nodes use these standard IDs:
+
+- `0x080` for SYNC;
+- `0x081`/`0x082` for EMCY;
+- `0x181..0x482` for TPDOs, in steps of `0x100` per PDO;
+- `0x201..0x502` for RPDOs;
+- `0x581`/`0x582` and `0x601`/`0x602` for SDO;
+- `0x701`/`0x702` for heartbeats.
+
+None of them lies in `0x680..0x6DF`.
+
+**Item 6, mixed frames: run 2026-12-05** (prompt 66 run 233, image `dcd228cd`, both drives released
+and Pre-operational). One run sent five frames once each, 200 ms apart, with no retry, through one
+shared raw domain that it deactivated at the end:
+
+- a 29-bit frame `0x18040601`, whose low 11 bits are `0x601`, carrying the read-shaped payload
+  `40 00 10 00 00 00 00 00` (an SDO upload request for `1000:00`);
+- standard frames `0x680`, `0x681`, `0x682` and `0x6DF`, with the same payload. No frame carried an
+  NMT-looking payload.
+
+Result:
+
+- All five were transmitted (`local-tx`, `transmitted=5`).
+- In each 200 ms window neither node sent an SDO reply, EMCY or boot-up. Heartbeats continued.
+- The bus stayed active with TEC 0 and REC 0, no bus errors and no arbitration losses.
+- Both nodes stayed `nmt=127` with `bootUps=0` and `emcy=0`.
+- Verdict `observed`: on these specimens and this firmware, the CL86-C ignored a 29-bit frame whose
+  low bits equal its SDO request ID, and ignored the unused standard IDs.
+
+This is one observation, not a qualification of every firmware. The run reads no statusword before
+or after the frames, and no independent listen-only observer was attached, so what else reached the
+wire is not established.

@@ -1,0 +1,71 @@
+{
+ "purpose": "Restore TPDO1 transmission type 255 on both nodes in Pre-operational after the SYNC watches. 1017=1000 on node 1 stays (volatile).",
+ "authorization": "owner 2026-12-05: \"I'm back, first do all unintended tests (not needing my presence). You have my ok to do all the blocked absense parts now too. You could combine all of it with the 8h soak\"",
+ "steps": [
+  {
+   "send": "n",
+   "expect": "NETWORK",
+   "end": "END network",
+   "end_timeout_s": 5
+  },
+  {
+   "send": "N1,p",
+   "expect": "NMT admitted",
+   "end": "NMT request",
+   "end_timeout_s": 6
+  },
+  {
+   "send": "r",
+   "expect": "NMT result released"
+  },
+  {
+   "wait_s": 6
+  },
+  {
+   "send": "J1,255",
+   "expect": "PDO_CONFIG admitted",
+   "end": "END PDO",
+   "end_timeout_s": 15
+  },
+  {
+   "send": "r",
+   "expect": "PDO record released"
+  },
+  {
+   "send": "N2,p",
+   "expect": "NMT admitted",
+   "end": "NMT request",
+   "end_timeout_s": 6
+  },
+  {
+   "send": "r",
+   "expect": "NMT result released"
+  },
+  {
+   "wait_s": 6
+  },
+  {
+   "send": "J2,255",
+   "expect": "PDO_CONFIG admitted",
+   "end": "END PDO",
+   "end_timeout_s": 15
+  },
+  {
+   "send": "r",
+   "expect": "PDO record released"
+  },
+  {
+   "wait_s": 2
+  },
+  {
+   "send": "n",
+   "expect": "NETWORK",
+   "end": "END network",
+   "end_timeout_s": 5
+  },
+  {
+   "send": "s",
+   "expect": "STATS"
+  }
+ ]
+}

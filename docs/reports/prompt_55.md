@@ -131,6 +131,32 @@ A refused readiness attempt record (no CAN traffic) was deleted by the lead by m
   keep the obligations an independent observer would settle ([backlog](../backlog.md)).
   [Prompt 74](../prompts/74_reference_self_repair_example.md) owns the presence, retry,
   reconciliation and restart policy built on these primitives.
+- Prompt 66 campaign, 2026-12-05, S2 bench, both nodes released ([report](prompt_66.md)):
+  - Image `736ce271`, no console: at a 3000 us response budget, 853 reads in 20 s ended `TIMEOUT` with
+    reason `QUEUE_EXPIRED`, never sent (run 160). This image's `timeouts=` counts reply timeouts and
+    local ends together.
+  - Same image at 6000 us and 4500 us (161, 162): each 20 s run had 3 sent reply timeouts (outcome 3,
+    reason `SERVICE`); read mean 6.5 to 6.7 ms. `SOAK_LINK` showed `reuse=marker` with `markers=0`,
+    `reopened=0`, `failed=0`. Whether a marker was due after those timeouts is not established, so these
+    runs do not exercise the marker resync.
+  - The short-budget `QUEUE_EXPIRED` ends are fixed in `6af33075` (same-pass dispatch), now measured on
+    hardware. Item (a) repeated with a 1000 us budget on node 1 for 90 s: on `6af33075` (f05) 1886 reply
+    timeouts, 1886 owner markers, 1886 reopenings, 0 failed, 0 aborts, 0 `QUEUE_EXPIRED`, 9 local ends,
+    read mean 4867 us; on `fbb506ac` (g16) 1873, 1873 and 1873, 0 failed, 0 aborts, 0 `QUEUE_EXPIRED`,
+    14 local ends, read mean 4367 us (min 4284).
+  - The marker resync ran on every reply timeout, as on 2026-11-18. The run checker's verdict is
+    `not_exercised` because local ends are present: service timeouts before the SDK handoff, about 1 s
+    apart. Their cause is not established. Hypothesis: the one-frame SDK queue (previous TX not yet done)
+    defers the handoff to a later turn whose deadline check runs first. Backlog S41.
+  - Items (e), (f) and (b) on `6af33075`, node 1. (e) Trial 334, forced 1 ms trigger timeout:
+    `failure=3 why=uncertain`; the move completed (`6064` 24400 to 24450, read in run 172) and was not
+    replayed. (f) Trial 335 quick stop: one `000B`; the drive read `8050`/`0011` afterwards. Trial 336, a
+    stop after the best-effort stop, was refused `reason=session`, as documented. (b) f22: marker, link and
+    close-sessions sequence. (f) again, trial 337: the drive was already `8050`; the stop was refused with
+    failure 11 and nothing was sent. One `6040` download (`000B`) in total.
+  - With the console open on `736ce271` the soak was refused for memory (free heap 15900 bytes, largest
+    block 7680; backlog S29).
+  - Q18 and the shared-console `drv bus` reading were not run.
 
 ## Branch and commits
 

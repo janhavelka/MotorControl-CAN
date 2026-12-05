@@ -1,7 +1,7 @@
 # Prompt 58 report: measured records through the library API and the console
 
-State: Partial. The software scope is delivered and checked (stages (a) to (d)); the bench exit step and the
-velocity record's `2201` measurement remain, listed under "Remaining" below. Run by the unattended Claude loop of 2026-11-23
+State: Partial. The software scope is delivered and checked (stages (a) to (d)), and the bench exit step ran on
+2026-12-05 (prompt 66, below); the velocity record's `2201` measurement remains, listed under "Remaining" below. Run by the unattended Claude loop of 2026-11-23
 ([COMMON "Owner absence", Schedule](../prompts/COMMON.md#owner-absence-20-november-to-about-4-december-2026)).
 
 ## Starting point
@@ -255,23 +255,62 @@ Acceptance against "Verify and exit":
 | No automatic restore | `record_console_test:327` (nothing touches the store on its own) and `:336` (restore loads only, sends nothing, binds nothing) |
 | The console using only the API | `check_repository.py` `record_api_checks` (`:390-401`) refuses record storage names outside `ProbeMotion`; `record_console_test` drives every command through the console |
 | Native, firmware, stack and documentation gates; CI on the final commit | Above |
-| Bench: load each reviewed record from the console, one short operation per record type | NOT RUN (Remaining) |
+| Bench: load each reviewed record from the console, one short operation per record type | PARTLY RUN 2026-12-05 (prompt 66 run 287): all three records loaded and bound; the console enable ended `OBSERVATION_SCOPE`; the move, velocity refusal and record show/drop steps not yet run (Remaining) |
 | Guides, CLI contract, coverage, CHANGELOG, Doxygen | Updated in b3 to b5 and the stage (c) round |
 | A stronger reviewer checks every record against its raw evidence | Stage (c), Fable high |
 
 ## Remaining
 
-- Bench exit step, NOT RUN in this host-only prompt: flash the bench image, load the three reviewed records from the
+- Bench exit step, run by prompt 66 on 2026-12-05 (results below; the velocity `BASIS` refusal stays host-tested). The step as planned: flash the bench image, load the three reviewed records from the
   bench console (RAM only, no `record save`), bind them, run one mode 1 enable from a measured start, one relative move
   inside the position box (for example 60 rpm, 200 ms ramps, 1000 counts) and one velocity request that the closed
   velocity record refuses with `BASIS` before TX, then a short regression. Nothing persistent or communication-changing,
   so COMMON's owner-absence rules allow it unattended; it first establishes the bench state from the latest records
   (earlier campaigns left the `0014` latch, and an S21 state needs a power cycle). Prompt 66 ("records loaded from the
   console") owns it.
+
+  2026-12-05 (prompt 66, image `4dbad890`, node 1; [report](prompt_66.md)):
+  - **Load and bind: measured** (run 287). `lichuan_c_enable_mode1` (record id `6d0dbae2`),
+    `lichuan_c_position_relative` (`b8199330`) and `lichuan_c_velocity_forward` (`2486a28e`) loaded and were bound
+    from the console. Nothing was saved (`record save` was not sent).
+  - **Console enable: ended `OBSERVATION_SCOPE`.** The bound enable from `8050`/`0011` ended `INVALID_CONFIG`
+    detail 3, outcome `OBSERVATION_SCOPE`, `uncertain=true`. Node 1 was then read released at `8031`/`0011`, and
+    motor-release 288 confirmed it.
+  - Cause, from raw traces of route enables (trials 1313 and 1341): word 7 moves the reported `6064` by +71 to +81
+    counts for less than about 0.84 s. Whether the shaft moves is not established. The enable waits after word 7 for
+    two consecutive cycles with the same `6064` and then requires `6064` to stay at that value. At the console's
+    10 ms interval both cycles can fall inside the transient, so the settled value differs and the operation ends
+    `OBSERVATION_SCOPE`. A route enable at a 750 ms interval succeeded (trial 1341).
+  - **Library fix: `427716ab`.** After a released start, word 15 waits for two equal word 7 cycles that each begin at
+    least `ActionOptions::wordSevenSettleUs` (default 1 s) after word 7's acknowledgement.
+  2026-12-05 night (prompt 66, image `d05b3787`, node 1):
+  - **Console enable under the bound record: measured, twice.** From `8050`/`0011` (runs 330 and 343) the enable
+    ended `OK`, outcome `OBSERVED`, `uncertain=false`, about 1.4 s after admission; the drive then read `8437`/`0001`
+    with `6064` 41160 unchanged.
+  - **Relative move from the record: measured** (run 344). After a move arming (`TY`), `move relative 1000 steps
+    native 30 configured deadline 10000` under the bound relative record ended `OBSERVED`, `uncertain=false`, with
+    the endpoint 42160; the released read afterwards gave `6064` 42160 (run 345).
+  - **Velocity request: refused before any TX** with `arming_reads_replaced_arm_again`, as planned; the velocity
+    record's `BASIS` refusal is not reachable on this image and stays host-tested.
+  - **Release, show and drop: measured** (runs 333 and 345). The regular `motor-release` ended `OBSERVED`; `record
+    show` gave 260, 421 and 556 bytes for the three records (ids `6d0dbae2`, `b8199330`, `2486a28e`), and `record
+    drop` left each slot empty. Node 1 ended released at `8031`/`0011`. Nothing was saved.
+  - Bench prerequisites learned: the console move needs a limits snapshot (`Ti`) of the node taken in the same boot
+    before the arming, or it is refused `fresh DI assignments and effective levels required` with nothing sent
+    (run 332); after the witness arming's placement the heap no longer fits `Ti`, so it goes before `o`. The record's
+    starts exclude `8031`, the regular release's end state; a `controlword 0x0000` route returned node 1 to
+    `8050`/`0011` (run 340).
 - The velocity record opens nothing until `2201` is MEASURED for its runs: a velocity run whose own capture reads
   `2201`, made by prompt 59 or 66. A candidate in-capture basis exists and is not yet reviewed: prompt 59 cites a
   `6064` rate of 0.99201 x floor(rpm x 1000 / 60) counts/s in the night soak, and `6064` counts `607A` increments,
   which follow `2201`; whether that establishes the subdivision in effect is for that prompt's reviewer.
+
+  2026-12-05 (prompt 66, run 068, trial 30, image `76fa63b3`, node 1): the velocity run's own capture read
+  `2201:00 = 03E8` (1000), op 75 step 2, before the run started. At 30 rpm, `6064` rose from 1104 to 6120 in
+  10.11 s between two samples, about 496 counts/s ±0.5 %. That matches 0.99201 x 500 within the uncertainty. The
+  trial's stop ended `DEADLINE` because the plan's 5000 ms interval leaves room for only one mode 3 stop check
+  ([prompt 66](prompt_66.md)); that does not affect the `2201` read. Whether this run marks the record's `2201`
+  MEASURED is for the record reviewer.
 - The S21 guard (word 7 `606C` check, pulse-rate admission) and the mode 1 enable in that state: prompt 72.
 - RAM of the record slots (1408 bytes per bench node, about 1.3 KB per probe axis) and the 832-byte console line are
   host estimates; prompt 76 measures storage placement on the boards.
