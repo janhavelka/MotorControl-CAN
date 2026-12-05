@@ -146,3 +146,15 @@ Sources: MOONS' round 3 `aud-20261119-191534-e56216` (F1, F2, F5), C extensions 
 | 18 Declared stop with reviewed paths | DS2 round 5 F1 (aud-20261119-204126-7fc8ca) read theme 12 as requiring a declared stop on every run | 02 timed runs (the declared stop is one of the alternatives) | 02: where an opted-in S3 shape and a stop row admitted without a fresh report cover both route states, a declared stop is optional; `needsStop` and uncertainty stay in the result; a declared stop gets the fallback-deadline rule. The reviewer's always-required reading is rejected as beyond the shared rule |
 | 19 Fallback deadline validity and stop-path meaning | C extensions round 6 F1, F2 (aud-20261119-205720-581d91); MKS round 6 F5 (aud-20261119-205719-eb4f99) | 02 timed runs | 02: an elapsed fallback deadline refuses the first possibly starting write; late service invokes the declared stop at once and reports the miss; an outstanding obligation blocks re-declaration or rebinding; a stop path is a stop usable from every reachable state, not only an encoding |
 | 20 Obligation blocks re-declaration for every operation | MKS round 6 application (theme 19 open point) | 02 timed runs (obligation named only for timed runs) | 02: any outstanding stop obligation on a node, a timed run's or another operation's, blocks re-declaration or rebinding |
+
+## Round 5: shared state found by the maxon EPOS4 reconciliation, 5 December 2026
+
+Sources: the read-only maxon round-1 reviews (R1 shared contract, R2 cross-family), recorded in
+[maxon audit](../maxon_epos4_canopen/audit.md). Only shared state rows and one naming
+inconsistency changed; no shared rule changed.
+
+| Theme | Findings | Evidence checked | Change |
+| --- | --- | --- | --- |
+| 1 Stale S4 and S5 state | maxon R1 lead c; R2 lead 5 | PROGRESS rows 64 and 65 (software implemented); commits `066158a5`, `ff96e72f`; `examples/common/ProbeApp.h` and `examples/common/RuntimeNodeTable.h` still Lichuan-typed; `packaging/bus`, `test/bus_package.py` | README S4 and S5 rows: software implemented, with the Lichuan-typed console read path and runtime node identity named; family consoles stay Blocked until the console read path is profile-neutral |
+| 2 S14 against prompt 61's one-shot RPDO | maxon R2 lead 5 | `CanBusOwner::admitRpdo` (`842d8605`): one frame, predefined RPDO range, handed off at most once, never periodic | README S14 row: `admitRpdo` is not S14 (no lease, SYNC coordination or stale-setpoint retirement); S14 extends it and never adds a family raw transmitter |
+| 3 Report and progress names | maxon R1-27, R1 lead d | 02 naming bullet (`docs/reports/<set>_<NN>.md`) against the handoff bullet (`<family>`); the Nanotec, MOONS' and MKS sets use the set name | 02 handoff bullet: `docs/reports/<set>_<NN>.md` and `docs/prompts/<set>/PROGRESS.md` |

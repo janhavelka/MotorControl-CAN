@@ -8,7 +8,7 @@ implemented or hardware-qualified support. First target: EPOS4 Compact 50/5 CAN,
 SHA-256 and every retrieval attempt; `derived_artifacts` lists the extracted text; `remote_only` lists
 reviewed or unavailable items without a stored file (the EDS, the EPOS Studio installer, superseded or
 non-retained downloads). Paths are relative to this directory. Citations use one-based PDF pages.
-[review.md](review.md) is the engineering evidence review with the discrepancy list EP-D01 to EP-D27.
+[review.md](review.md) is the engineering evidence review with the discrepancy list EP-D01 to EP-D34.
 
 **The originals and extracts are not in the repository.** Every file under `vendor/` and `extracted/`
 has retention `local_only` in SOURCES.json (owner decision 2026-12-05, see [Rights](#rights)). Git
