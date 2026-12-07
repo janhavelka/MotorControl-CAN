@@ -34,7 +34,7 @@ of one firmware on the ESP32-S2 bench.
 | Area | Remaining work | Owner |
 | --- | --- | --- |
 | Hardware campaign | An 8 h mixed soak on one image; the policy segment that follows prompt 74; per-prompt bench steps listed in prompt 66's [report](reports/prompt_66.md) | 66 |
-| SYNC | 10 ms two-axis SYNC misses on the 2026-12-05 images although it passed 30 minutes on one 2026-11-19 image (backlog S33); 20 ms ran 30 minutes on the board. Q27 same-cycle sample provenance, Q28 shared RPDO buffering and the M09 map remain open | 51, 54 |
+| SYNC | 10 ms two-axis SYNC ran 30 minutes on image `65cc7e97` (2026-12-07) after slots were judged at the owner's time; a full-length host wire capture and the pass-time growth remain (backlog S33, S45). Q27 same-cycle sample provenance, Q28 shared RPDO buffering and the M09 map remain open | 51, 54 |
 | Two-axis trials | HM4 and HM6 to HM9, wired DI and processing-time skew | 54 |
 | PDO | General remapping beyond fixed TPDO1 and the controlword-only RPDO (Q17) | 18 |
 | Reads and settings | Standalone reads for `605D`, `2301`/`2302` and `607A`; gated writes keep the closing observations in the guides | 19-22, 31-33 |

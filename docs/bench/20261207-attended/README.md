@@ -14,6 +14,7 @@ The host UART ran at 3,000,000 baud on image G and at 2,000,000 baud from image 
 | H | `295a9cb8` | `8f73ac76` | `c1207h` 001 to 036 |
 | I | `247cb25a` | `6e9bf049` | `c1207i` 001 to 035 |
 | J | `89cad59b` | `efa2a694` | `c1207j` 001 to 047 (flashed at 16:35 under the owner's written waiver) |
+| K | `65cc7e97` | `03240888` | `c1207k` 001 to 012 (flashed at 17:56 under the same waiver) |
 
 | Capture | Observation |
 | --- | --- |
@@ -33,17 +34,23 @@ The host UART ran at 3,000,000 baud on image G and at 2,000,000 baud from image 
 | `runs-j.zip`: `c1207j` 025 to 043 | S29 memory on image J. With the console open, free heap was 26848 bytes; arming TB1 left 14828 and TB2 left 2808 (largest block 1280), so both armings fit (028a, 029b). The soak was refused `busy` while the console held owner resources (027, 028-s29-soak); after a reset, soak 261 (120 s, both nodes) started with free heap 62100 and minimum 57660, ran 48 of 48 operations per node, and refused `o` with `reason=active` (033). The soak and the console exclude each other by admission rules, not by memory |
 | `runs-j.zip`: `c1207j` 044 to 047 | Final state: node 1 `mode1` completed, released `C050`/`0015` in mode 1. Node 2's `mode1` route was refused before any write (`PREREQUISITE`, `why=status`, at `8031`), so node 2 stays released at `8031`/`0011` in mode 3 from the S29 setup. Both drives send heartbeats at 1000 ms (volatile `1017`, commissioned in 010) |
 | `runs-j.zip`: `flash/` | Image J build, flash and the two guarded reset records |
+| `runs-k.zip`: `c1207k` 001 to 005 | Image K (the S33 completion-time fix): released-and-still reads (node 1 `C050`/`0015` mode 1, node 2 `8031`/`0011` mode 3), flash, ping check, CAN start, then `plans/s33-sync-setup-k.json` (no heartbeat commissioning: both drives kept `1017=1000`; TPDO1 type 1 on both nodes, NMT Start) |
+| `runs-k.zip`: `c1207k` 006 to 008 | S33 on image K: `006-sync10-short` sent 1000 of 1000 at 10 ms. `007-sync10-30min`: the host capture ended after 80 s (`invalid/duplicate watch field`: a `PDOW_ID` line lost 16 bytes and merged the next `PC` line, S45) before the runner's cleanup, so the board's schedule ran on. `006-syncread` read it back at 18:28: `result 2` `LOCAL_TX` 180000 of 180000, `sync timing` 180000 terminals, confirmations and handoffs, handoff gaps 8332 to 11729 us, handoff to TX-done 2236 to 7641 us; `sync latency` consume delay at most 1588 us, slot age at most 10756 us with 30 slots at or past the 10 ms cutoff. `008-syncrel` released the result and disarmed SYNC (`007-syncrel` was stopped locally on an unsupported `P0` step, nothing sent). STATS: no drop, error, TX rejection or RX loss |
+| `runs-k.zip`: `c1207k` 009 to 012 | Released-and-still reads, guarded MCU reset (closes the console), CAN start, and `plans/s33-sync-restore.json`: TPDO1 type 255 on both nodes, both Pre-operational |
+| `runs-k.zip`: `flash/` | Image K build, flash and guarded reset records |
 | `campaign.jsonl` | Campaign ledger of the motion and settings routes of `c1207h` (trials 206 to 227) and `c1207j` (trials 243 to 266). Reads, console, PDO plan and watch runs write no row |
-| `plans/` | `s2_pdo.py` plans: S33 SYNC setup with heartbeat commissioning, restore to type 255 in Pre-operational, and the S49 reproduction |
+| `plans/` | `s2_pdo.py` plans: S33 SYNC setup with heartbeat commissioning, the image K setup without it, restore to type 255 in Pre-operational, and the S49 reproduction |
 
 S45: at 2,000,000 baud, 2.86 MB of console output over 70 minutes (about 0.7 KB/s) had no damaged line, and the first
 ping after image I's flash lost 13 bytes. That load is too low to compare with run 365 of 2026-12-05 (16 bytes lost in
 3.9 MB at about 2.2 KB/s).
 
 The application sent no automatic enable, fault clear or motion repeat. No parameter was saved. Node 1 ended released
-in mode 1 and node 2 released in mode 3. Backlog rows S19, S29, S33, S35, S44, S45, S49 to S53 hold the follow-up.
+in mode 1 and node 2 released in mode 3, both in Pre-operational with TPDO1 type 255 and heartbeats at 1000 ms
+(volatile `1017`). Backlog rows S19, S29, S33, S35, S44, S45, S49 to S53 hold the follow-up.
 
-`runs.zip` and `runs-j.zip` also hold the campaign helpers, watch scripts and `sendline.py`. SHA-256:
+`runs.zip`, `runs-j.zip` and `runs-k.zip` also hold the campaign helpers, watch scripts and `sendline.py`. SHA-256:
 
 - `runs.zip`: `b4d985ec52ae2202d913f522ebab5243ed84ecd40f53164af4ed03d5d4f1f866`
 - `runs-j.zip`: `f1f4848171a04ca9fc23790aa39de50663525965c9c30cc6f99f0009e84c3ef5`
+- `runs-k.zip`: `7f9b4cbd1ec48c9da8e49cc3c8f3d9243c4da49f75fd594820d3aff42f210e2b`

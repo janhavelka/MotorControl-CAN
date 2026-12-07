@@ -150,6 +150,16 @@ and S2 receive bounds; wire occupancy, same-cycle sampling and physical skew
 remain unmeasured. Prompt56 owns the phase-cost and scheduling follow-up before
 the same 10 ms sustained request is repeated.
 
+On 2026-12-07 image `89cad59b` missed after 996 and 2287 slots although each
+failing slot had been sent and confirmed in its window: the slot was judged at the
+time the application consumed it. Since `65cc7e97` the owner stamps each terminal
+with its processing time and the slot is judged at that time. Image `65cc7e97`
+then completed 180,000 of 180,000 slots at 10 ms in 30 minutes on both nodes
+(`LOCAL_TX`, all confirmed; handoff gaps 8332 to 11729 us; 30 slots consumed at an
+age of 10.0 to 10.8 ms, which the old rule would have missed). The host wire
+capture of that run covers only its first 80 s (UART byte loss, backlog S45); see
+the [bench record](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/bench/20261207-attended/README.md).
+
 The host watch retains all raw frame types in `ids`. Separate `tpdos` counts
 and interval metrics require standard data frames on `181`/`182` with the
 reviewed seven-byte layout (`6041:16,6061:8,6064:32`). RTR, extended or

@@ -142,7 +142,7 @@ def run_damaged(test, damage):
     test.assertFalse(summary["raw_rx_complete"])
     test.assertFalse(summary["timing_complete"])
     test.assertTrue(summary["observed_bounds_valid"])
-    test.assertEqual(summary["errors"][0], "wire capture has %d gaps (%d damaged compact lines, %d missing "
+    test.assertEqual(summary["errors"][0], "wire capture has %d gaps (%d damaged watch lines, %d missing "
                      "sequence numbers); counts and intervals exclude them" %
                      (summary["capture_gaps"], summary["damaged_lines"], summary["missing_records"]))
     test.assertFalse(any("printed count" in error or "per-ID" in error for error in summary["errors"]))
@@ -202,9 +202,12 @@ class CompactTests(unittest.TestCase):
         self.assertEqual(summary["received_frames"], 1)
         self.assertFalse(summary["raw_rx_complete"])
         self.assertFalse(summary["timing_complete"])
-        # A repeated summary record has no CRC to classify it as damage: still fatal.
+        # A repeated summary record is counted as a damaged line, like a repeated PC line.
+        analysis.accept("PDOW_SUM n=2 t=1 frames=1 printed=1 unprinted=0 tapDropped=0 untimed=0 sdo=0 idOverflow=0 ids=1")
+        self.assertEqual(analysis.summary()["bad_lines"][-1]["reason"], "watch summary: repeated sequence")
+        # A repeated BEGIN or END sequence is still fatal.
         with self.assertRaisesRegex(ValueError, "repetition"):
-            analysis.accept("PDOW_SUM n=2 t=1 frames=1 printed=1 unprinted=0 tapDropped=0 untimed=0 sdo=0 idOverflow=0 ids=1")
+            analysis.accept("PDOW_END n=2 t=1 reason=stop frames=1 printed=1 unprinted=0 tapDropped=0 untimed=0 sdo=0 idOverflow=0")
         analysis = watch.Analysis()
         analysis.accept("PDOW_BEGIN n=0 t=0 seconds=1800 ring=32 ids=16 compact=1 origin=0")
         analysis.accept("PDOW_END n=1 t=1800000000 reason=duration frames=2 printed=0 unprinted=2 tapDropped=1 untimed=0 sdo=0 idOverflow=0")
@@ -432,7 +435,7 @@ class CompactTests(unittest.TestCase):
         self.assertEqual((summary["capture_gaps"], summary["damaged_lines"], summary["missing_records"]), (1, 1, 0))
         self.assertEqual(summary["received_frames"], 1)
         self.assertEqual(summary["errors"][:2], ["watch has no complete BEGIN/END",
-                         "wire capture has 1 gaps (1 damaged compact lines, 0 missing sequence numbers); "
+                         "wire capture has 1 gaps (1 damaged watch lines, 0 missing sequence numbers); "
                          "counts and intervals exclude them"])
 
     def test_gap_details_are_bounded_and_intervals_never_span_a_gap(self):
@@ -460,6 +463,75 @@ class CompactTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "image"):
             watch.run(watch.Stream(Port(clock), io.BytesIO(), watch.Analysis(), clock, clock.sleep),
                       duration_s=1, period_ms=10, expected_elf="b" * 64, poll_s=1)
+
+    def test_damaged_summary_lines_are_gaps_and_begin_end_stay_strict(self):
+        begin = "PDOW_BEGIN n=0 t=0 seconds=1 ring=32 ids=16 compact=1 origin=0"
+        ident = "PDOW_ID n=%d t=9 id=181 ext=0 count=1 first=0 last=0 minGap=0 maxGap=0 meanGap=0 sdGap=0 changes=0 dlc=7 data=01020304050607"
+        summary = "PDOW_SUM n=%d t=9 frames=1 printed=1 unprinted=0 tapDropped=0 untimed=0 sdo=0 idOverflow=0 ids=1"
+        analysis = watch.Analysis()
+        analysis.accept(begin)
+        analysis.accept(compact("PC 1,181,0,0,1c4,01020304050607"))
+        # As in 2026-12-07 image K run 007: a lost byte run merged the next PC line into a PDOW_ID line.
+        merged = (ident % 2)[:-24] + " 3,182,2710,0,1c4,01020304050607,0000"
+        analysis.accept(merged, 100, 1.0)
+        analysis.accept(compact("PC 4,181,4e20,0,1c4,01020304050607"), 300, 1.1)
+        analysis.accept("PDOW_SUM n=5 t=9 frames=3 printed=3 unprinted=0 tapDropped=0 untimed=\xff sdo=0 idOverflow=0 ids=1", 400, 1.2)
+        analysis.accept("PDOW_ID n=6 t=9 id=181", 500, 1.3)
+        analysis.accept(summary % 4, 600, 1.4)  # an intact-looking copy of an earlier sequence
+        analysis.accept(ident % 7, 700, 1.5)
+        result = analysis.summary()
+        self.assertEqual((result["capture_gaps"], result["damaged_lines"], result["missing_records"]), (2, 4, 4))
+        self.assertEqual([bad["reason"] for bad in result["bad_lines"]],
+                         ["watch summary: invalid/duplicate watch field", "watch summary: non-ASCII byte",
+                          "watch summary: noncanonical unsigned integer", "watch summary: repeated sequence"])
+        self.assertEqual([bad["after_sequence"] for bad in result["bad_lines"]], [1, 4, 4, 4])
+        self.assertEqual([(jump["expected"], jump["received"]) for jump in result["sequence_jumps"]], [(2, 4), (5, 7)])
+        self.assertEqual(result["received_frames"], 2)
+        self.assertEqual(result["native_ids"]["385s"]["n"], "7")
+        self.assertIsNone(analysis.last_summary)
+        # A damaged line is never decoded: the merged PC frame for 182 is not counted.
+        self.assertNotIn("386s", result["ids"])
+        # BEGIN and END carry the totals that judge the capture, so their damage still ends it,
+        # and an unknown record kind is a protocol error, not damage.
+        analysis.accept("PDOW_END n=8 t=9 reason=stop frames=2 printed=2 unprinted=0 tapDropped=0 untimed=0 sdo=0 idOverflow=0")
+        self.assertIsNotNone(analysis.end)
+        for line, message in (("PDOW_END n=1 t=9 reason=stop frames=\xff", "non-ASCII"),
+                              ("PDOW_END n=1 t=9 reason=stop frames=0 frames=0", "duplicate"),
+                              ("PDOW_I n=1 t=9 id=181", "unknown")):
+            strict = watch.Analysis()
+            strict.accept(begin)
+            with self.assertRaisesRegex(ValueError, message):
+                strict.accept(line)
+        with self.assertRaisesRegex(ValueError, "outside active watch"):
+            watch.Analysis().accept(summary % 1)
+        # Through the byte stream: a non-ASCII byte in a summary line no longer ends the capture.
+        stream = watch.Stream(io.BytesIO(begin.encode() + b"\nPDOW_SUM n=1 t=9 fr\xffmes=0\n"),
+                              io.BytesIO(), watch.Analysis())
+        while stream.read():
+            stream.lines.clear()
+        self.assertTrue(stream.healthy)
+        self.assertEqual(stream.analysis.damaged_lines, 1)
+
+    def test_genuine_image_k_capture_continues_past_its_damaged_summary_line(self):
+        # 2026-12-07 image K run 007: the runner stopped here with "invalid/duplicate watch field".
+        path = Path(__file__).resolve().parents[1] / "docs/bench/20261207-attended/runs-k.zip"
+        with zipfile.ZipFile(path) as archive:
+            data = archive.read("c1207k/007-sync10-30min/rx.bin")
+        raw, analysis = io.BytesIO(), watch.Analysis(10000)
+        stream = watch.Stream(io.BytesIO(data), raw, analysis)
+        while stream.read():
+            stream.lines.clear()
+            stream.console_records.clear()
+        self.assertTrue(stream.healthy)
+        self.assertEqual(raw.getvalue(), data)
+        summary = analysis.summary(180000)
+        self.assertEqual((summary["capture_gaps"], summary["damaged_lines"], summary["missing_records"]), (1, 1, 2))
+        bad = summary["bad_lines"][0]
+        self.assertEqual((bad["offset"], bad["reason"], bad["after_sequence"]),
+                         (791414, "watch summary: invalid/duplicate watch field", 16238))
+        self.assertTrue(bytes.fromhex(bad["hex"]).startswith(b"PDOW_ID n=16239 "))
+        self.assertEqual([(jump["expected"], jump["received"]) for jump in summary["sequence_jumps"]], [(16239, 16241)])
+        self.assertEqual(summary["received_frames"], 16136)
 
     def test_genuine_run_365_capture_continues_past_its_damaged_line(self):
         # Prompt 66 run 365: the old runner stopped here with "compact checksum mismatch".

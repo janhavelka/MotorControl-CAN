@@ -1,0 +1,108 @@
+{
+ "purpose": "S33 bench run of the SYNC completion-time fix (65cc7e97) on image K. Both drives kept 1017=1000 (volatile, commissioned in run c1207j 010 and not power cycled since), so heartbeat commissioning is skipped; K/Dp read the communication state, then TPDO1 type 1 on both nodes in Pre-operational (temporary, no save), then NMT Start. No motion, RPDO or SYNC here. Derived from s33-sync-setup.json.",
+ "authorization": "owner 2026-12-07 at the bench: \"SYNC - with 10ms - whats the problem and how it could be solved?\" and \"Im present at the bench you can run the attended tests\"; standing bench authorization for this promptset",
+ "steps": [
+  {
+   "send": "K1",
+   "expect": "COMM admitted",
+   "end": "END comm",
+   "end_timeout_s": 40
+  },
+  {
+   "send": "r",
+   "expect": "COMM record released"
+  },
+  {
+   "send": "Dp,3,1,0",
+   "expect": "DISC admitted",
+   "end": "END discovery",
+   "end_timeout_s": 10
+  },
+  {
+   "send": "r",
+   "expect": "DISC record released"
+  },
+  {
+   "send": "K2",
+   "expect": "COMM admitted",
+   "end": "END comm",
+   "end_timeout_s": 40
+  },
+  {
+   "send": "r",
+   "expect": "COMM record released"
+  },
+  {
+   "send": "Dp,3,2,0",
+   "expect": "DISC admitted",
+   "end": "END discovery",
+   "end_timeout_s": 10
+  },
+  {
+   "send": "r",
+   "expect": "DISC record released"
+  },
+  {
+   "wait_s": 3
+  },
+  {
+   "send": "n",
+   "expect": "NETWORK",
+   "end": "END network",
+   "end_timeout_s": 5
+  },
+  {
+   "send": "J1,1",
+   "expect": "PDO_CONFIG admitted",
+   "end": "END PDO",
+   "end_timeout_s": 15
+  },
+  {
+   "send": "r",
+   "expect": "PDO record released"
+  },
+  {
+   "send": "J2,1",
+   "expect": "PDO_CONFIG admitted",
+   "end": "END PDO",
+   "end_timeout_s": 15
+  },
+  {
+   "send": "r",
+   "expect": "PDO record released"
+  },
+  {
+   "send": "N1,o",
+   "expect": "NMT admitted",
+   "end": "NMT request",
+   "end_timeout_s": 6
+  },
+  {
+   "send": "r",
+   "expect": "NMT result released"
+  },
+  {
+   "send": "N2,o",
+   "expect": "NMT admitted",
+   "end": "NMT request",
+   "end_timeout_s": 6
+  },
+  {
+   "send": "r",
+   "expect": "NMT result released"
+  },
+  {
+   "wait_s": 3
+  },
+  {
+   "send": "n",
+   "expect": "NETWORK",
+   "end": "END network",
+   "end_timeout_s": 5
+  },
+  {
+   "send": "s",
+   "expect": "STATS"
+  }
+ ]
+}

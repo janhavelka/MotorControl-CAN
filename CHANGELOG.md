@@ -461,8 +461,10 @@ Examples, console and tools:
   an unrequested restart as an alert.
 - Bounded diagnostics: a compact RX watch, a finite 10 ms SYNC runner with loss
   accounting, an explicit NMT Stop/Pre-operational experiment and `s2_bench.py --command
-  mixed-frames`. `sync_watch.py` counts damaged compact lines as capture gaps and runs to
-  its planned end.
+  mixed-frames`. `sync_watch.py` counts damaged compact lines, and `PDOW_SUM`/`PDOW_ID`
+  summary lines with broken syntax or a repeated sequence, as capture gaps and runs to its
+  planned end; a damaged `PDOW_BEGIN`/`PDOW_END` or an unknown record kind still ends the
+  capture.
 
 ### Fixes
 
@@ -489,11 +491,11 @@ Examples, console and tools:
 - PDO remapping beyond fixed TPDO1 and the controlword-only RPDO (prompt 18, Q17),
   same-cycle sample provenance (Q27), shared RPDO buffering (Q28), route reuse premises
   (Q18) and the full persistence scope (Q15) remain open.
-- Sustained 10 ms two-axis SYNC passed 30 minutes on one 2026-11-19 image but missed on
-  the 2026-12-05 images and on image `89cad59b` (996 and 2287 slots, 2026-12-07), where
-  the failing slots were sent in their window and read late (backlog S33). The fix that
-  judges slots at the owner's time is host-tested; its 30-minute bench run is pending.
-  20 ms ran 30 minutes on the board.
+- Sustained 10 ms two-axis SYNC missed on the 2026-12-05 images and on image `89cad59b`
+  (996 and 2287 slots, 2026-12-07), where the failing slots were sent in their window and
+  read late (backlog S33). With slots judged at the owner's time, image `65cc7e97`
+  completed 180,000 of 180,000 slots in 30 minutes on the board; the host wire capture of
+  that run covers only its first 80 s (S45). 20 ms ran 30 minutes on the board.
 - Homing, wired stop and switch trials, the watchdog, ESP32-S3 and PSRAM boards, the
   Arduino S2 build and related-model fixtures are not qualified.
 - Many 2026-12 example and bench changes are host-tested only; their bench checks are

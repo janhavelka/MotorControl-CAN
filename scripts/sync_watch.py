@@ -6,9 +6,10 @@ No CAN receiver, PDO configuration, NMT, enable, motion, recovery or retry is ad
 The caller first establishes the released fixture, both TPDO1 type1 configurations,
 Operational state and exclusive producer. Software times are never wire times or
 qualified same-cycle identities. Raw SYNC TX is represented by retained aggregates.
-A damaged compact line or a missing watch sequence number is a capture gap: it is
-recorded with its rx.bin byte offset and host time, the watch continues and the
-result fails. Other damaged or unexpected lines still end the capture.
+A damaged compact line, a PDOW_SUM or PDOW_ID line with broken syntax, or a missing
+watch sequence number is a capture gap: it is recorded with its rx.bin byte offset
+and host time, the watch continues and the result fails. Other damaged or unexpected
+lines still end the capture.
 """
 from __future__ import annotations
 import argparse
@@ -108,8 +109,9 @@ class Analysis:
     toward expected TPDO coverage. Raw-ID timing and accounting retain every frame.
 
     Capture gaps: a PC line that arrives damaged (CRC fails or cannot be checked,
-    a non-ASCII byte, or an intact copy of a sequence number already seen) and a
-    forward jump in the watch sequence are recorded and the watch continues.
+    a non-ASCII byte, or an intact copy of a sequence number already seen), a
+    PDOW_SUM or PDOW_ID line whose syntax is broken, and a forward jump in the
+    watch sequence are recorded and the watch continues.
     Consecutive damaged lines and the jump that follows them are one gap. A
     damaged line is never decoded into counts, payloads or times, and no
     interval statistic spans a gap. Any gap makes raw reception incomplete.
@@ -205,6 +207,11 @@ class Analysis:
         if not line.startswith("PDOW_"):
             return
         kind = line.split()[0]
+        if self.begin is not None and self.end is None and kind in ("PDOW_SUM", "PDOW_ID"):
+            self.watch_summary(line, offset, host_s)
+            return
+        if not line.isascii():
+            raise ValueError("watch record has a non-ASCII byte")
         if kind not in ("PDOW_BEGIN", "PDOW_SUM", "PDOW_ID", "PDOW_END"):
             raise ValueError("unexpected verbose/unknown watch record in compact capture")
         values = attributes(line)
@@ -236,6 +243,50 @@ class Analysis:
         else:
             raise ValueError("unexpected verbose/unknown watch record in compact capture")
 
+    def watch_summary(self, line, offset, host_s):
+        """Account one PDOW_SUM or PDOW_ID line inside the active watch.
+
+        These lines carry no CRC. Damage that breaks their syntax (a lost byte run
+        that merges the next line, a non-ASCII byte or a missing field) is a
+        capture gap like a damaged PC line, and the watch continues. A line that
+        parses is accepted as sent. BEGIN, END and unknown kinds stay strict.
+        """
+        try:
+            kind, values, sequence = self.parse_summary(line)
+        except ValueError as damage:
+            self.damaged(line, "watch summary: %s" % damage, offset, host_s)
+            return
+        if sequence < self.next_sequence:
+            self.damaged(line, "watch summary: repeated sequence", offset, host_s)
+            return
+        if kind == "PDOW_ID":
+            key = str(uint(values["id"], 0x1fffffff, 16)) + ("x" if uint(values["ext"], 1) else "s")
+            if key not in self.native_ids and len(self.native_ids) == 16:
+                raise ValueError("watch identifier capacity exceeded")
+        self.sequence(sequence, offset, host_s)
+        if kind == "PDOW_SUM":
+            self.last_summary = values
+        else:
+            self.native_ids[key] = values
+
+    @staticmethod
+    def parse_summary(line):
+        """Return (kind, values, sequence) of an intact summary line; raise ValueError otherwise."""
+        if not line.isascii():
+            raise ValueError("non-ASCII byte")
+        kind = line.split()[0]
+        values = attributes(line)
+        sequence = uint(values.get("n"), U32)
+        uint(values.get("t"))
+        if kind == "PDOW_SUM":
+            for key in ("frames", "printed", "unprinted", "tapDropped", "untimed", "sdo", "idOverflow"):
+                uint(values.get(key), U32)
+        else:
+            uint(values.get("id"), 0x1fffffff, 16)
+            uint(values.get("ext"), 1)
+            uint(values.get("count"), U32)
+        return kind, values, sequence
+
     def sequence(self, value, offset=None, host_s=None):
         """Advance past one intact watch record; a forward jump is a capture gap."""
         if value < self.next_sequence:
@@ -259,7 +310,7 @@ class Analysis:
             stats["last"] = None
 
     def damaged(self, line, reason, offset, host_s):
-        """Record one damaged PC line as part of a capture gap without decoding it."""
+        """Record one damaged watch line as part of a capture gap without decoding it."""
         self.open_gap()
         self.damaged_lines += 1
         if len(self.bad_lines) < GAP_RECORDS:
@@ -274,7 +325,7 @@ class Analysis:
             raw_errors.append("watch has no complete BEGIN/END")
         lost_frames = None
         if self.capture_gaps:
-            raw_errors.append("wire capture has %d gaps (%d damaged compact lines, %d missing sequence numbers); "
+            raw_errors.append("wire capture has %d gaps (%d damaged watch lines, %d missing sequence numbers); "
                               "counts and intervals exclude them" %
                               (self.capture_gaps, self.damaged_lines, self.missing_records))
         if self.end is not None:
@@ -363,9 +414,10 @@ class Stream:
             for index, byte in enumerate(data):
                 if byte == 10:
                     text = self.buffer.rstrip(b"\r")
-                    # A PC line carries a CRC, so Analysis classifies its damage
-                    # itself; any other line with a non-ASCII byte stays fatal.
-                    line = text.decode("latin-1" if text.startswith(b"PC ") else "ascii")
+                    # Analysis classifies damage in watch lines itself (a PC line by
+                    # its CRC, a summary by its syntax); any other line with a
+                    # non-ASCII byte stays fatal.
+                    line = text.decode("latin-1" if text.startswith((b"PC ", b"PDOW_")) else "ascii")
                     self.buffer.clear()
                     offset, self.line_start = self.line_start, base + index + 1
                     self.analysis.accept(line, offset, host_s)
