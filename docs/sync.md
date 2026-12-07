@@ -24,6 +24,25 @@ These are host scheduling measurements, not wire jitter. Inspection and release
 preserve them; only a successful new schedule resets them. A refused request
 cannot erase the preceding measurement.
 
+`sync latency` inspects how long finished slot reports waited for the helper.
+For each terminal with a handoff it records the consumption delay (helper
+consumption time minus the owner's terminal processing time) and the slot age
+(consumption time minus the slot's fixed due time). A slot continues the
+schedule only when it is consumed before its cutoff, so an age at or above the
+period is the slot that ended it with `MISSED_DEADLINE`. Both keep their maximum
+and a six-bin count: delays below 250, 500, 1000, 2000 and 5000 us and longer;
+ages below 25, 50, 75, 90 and 100 percent of the period and at or past it.
+
+`ProbeSync::service` makes at most one step per call: it consumes one finished
+report or admits one due slot. Where in the application's pass it runs therefore
+decides how much of each window the host uses. The console turn runs it once per
+pass. The S2 bench and the shared ESP-IDF/Arduino loop also run it through
+`ProbeConsole::serviceSync` right after the owner turn and again after the pass's
+last admission, each followed by `FirmwareProbe::dispatchAdmitted`. A slot is then
+admitted and handed off in the pass where it falls due, and its report is consumed
+right after the owner turn that finished it, instead of at the console turn of that
+pass or the next. These calls change no window, cutoff or outcome.
+
 `ProbeSync::service` and `cancel` require time at least as recent as both the
 owner's last accepted time and the schedule's last progression. Backwards time
 rejects without consuming a terminal or cancelling either side. A caller cannot

@@ -149,8 +149,9 @@ ConsoleGate benchConsoleGate(const ConsoleLine& line) noexcept {
         (is(first,"schedule") && line.count == 4) || (is(first,"bus-policy") && line.count == 4)))
         return ConsoleGate::IDLE_BENCH;
     if (is(name, "sync"))
-        return is(first, "inspect") || is(first, "timing") || is(first, "disarm") ? ConsoleGate::ALWAYS
-                                                           : ConsoleGate::IDLE_BENCH;
+        return is(first, "inspect") || is(first, "timing") || is(first, "latency") || is(first, "disarm")
+                   ? ConsoleGate::ALWAYS
+                   : ConsoleGate::IDLE_BENCH;
     if (is(name, "recover"))
         return ConsoleGate::NEVER;
     if (is(name, "discover"))

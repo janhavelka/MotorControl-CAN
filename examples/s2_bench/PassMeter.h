@@ -61,4 +61,40 @@ struct PassMeter {
             retainedHigh = retained;
     }
 };
+/** One window of the S2 owner pass split into its consecutive phases (backlog S33), in CPU
+ * cycles of the counter the caller samples at each boundary. A pass whose boundaries the
+ * caller could not all sample is not recorded. Sums and the pass count saturate.
+ * Plain value; no clock or I/O. */
+struct PassPhases {
+    /// Phases in pass order; the bench README names what each one contains.
+    enum Phase {
+        FIRMWARE,   ///< Loop top through the firmware turn (FirmwareProbe::service).
+        SYNC_EARLY, ///< SYNC turn after the owner turn, with its handoff.
+        RECORDS,    ///< Bench records, link and timing lines, watch, captures and dumps.
+        CONSOLE,    ///< BenchConsole::service, including the shared console turn.
+        TAIL,       ///< Dumps, input loss and single-byte commands after the console.
+        RUNTIME,    ///< espCanService (canRuntimeService).
+        SYNC_LATE,  ///< SYNC turn after the pass's last admission.
+        DISPATCH,   ///< The final FirmwareProbe::dispatchAdmitted.
+        END,        ///< Resource sample and espCanEndPass.
+        PHASES      ///< Phase count.
+    };
+    uint32_t passes = 0;         ///< Passes recorded.
+    uint64_t sum[PHASES] = {};   ///< Cycles per phase, summed over the recorded passes.
+    uint32_t max[PHASES] = {};   ///< Largest cycles of one phase in one pass.
+
+    /** Record one pass. @param mark Counter values at the pass start and after each phase;
+     * differences are taken modulo 2^32, so one pass must stay below one counter wrap. */
+    void record(const uint32_t (&mark)[PHASES + 1]) noexcept {
+        if (passes != UINT32_MAX)
+            ++passes;
+        for (unsigned p = 0; p < PHASES; ++p) {
+            const uint32_t spent = mark[p + 1] - mark[p];
+            if (sum[p] <= UINT64_MAX - spent)
+                sum[p] += spent;
+            if (spent > max[p])
+                max[p] = spent;
+        }
+    }
+};
 } // namespace MotorControlCANExample

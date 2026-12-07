@@ -13,6 +13,9 @@ namespace MotorControlCANExample {
  * A new successful request clears these measurements; inspection and release do not.
  */
 struct ProbeSyncTiming {
+    enum {
+        LATENCY_BINS = 6 ///< Bins of the consumption delay and slot age counts (`sync latency`).
+    };
     uint32_t terminals = 0; ///< Consumed local terminals, including failures.
     uint32_t confirmed = 0; ///< Terminals with actual local transmission evidence.
     uint32_t handoffs = 0; ///< Terminals whose evidence permits a local handoff.
@@ -22,6 +25,17 @@ struct ProbeSyncTiming {
     uint64_t maxHandoffGapUs = 0; ///< Maximum consecutive gap; meaningful at handoffs >= 2.
     uint64_t maxLatenessUs = 0; ///< Largest handoff minus its fixed slot's due time.
     uint64_t maxReportDelayUs = 0; ///< Largest terminal processing time minus handoff time.
+    /// Largest helper consumption time minus the owner's terminal processing time, for
+    /// terminals with a handoff: how long a finished slot report waited for this helper.
+    uint64_t maxConsumeDelayUs = 0;
+    /// Largest helper consumption time minus the slot's fixed due time, for terminals with a
+    /// handoff. A slot continues the schedule only when this stays below the period.
+    uint64_t maxSlotAgeUs = 0;
+    /// Consumption delays below 250, 500, 1000, 2000 and 5000 us, then 5000 us or longer.
+    uint32_t consumeDelayBins[LATENCY_BINS] = {};
+    /// Slot ages below 25, 50, 75, 90 and 100 percent of the period, then at or past the
+    /// slot's cutoff (that slot ended the schedule with MISSED_DEADLINE).
+    uint32_t slotAgeBins[LATENCY_BINS] = {};
     bool invalid = false; ///< Inconsistent timestamp ordering; measurements cannot qualify timing.
 };
 /** Stationary optional application helper; construction and inspection are passive.
@@ -84,6 +98,6 @@ class ProbeSync {
     bool completionConsumed_ = false;
     MotorControlCAN::Generation armGeneration_ = 0;
     ProbeSyncTiming timing_;
-    void recordTiming(const MotorControlCANOwner::SyncTerminal& terminal) noexcept;
+    void recordTiming(const MotorControlCANOwner::SyncTerminal& terminal, uint64_t consumedUs) noexcept;
 };
 } // namespace MotorControlCANExample

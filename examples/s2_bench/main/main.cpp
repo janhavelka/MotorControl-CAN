@@ -1121,17 +1121,18 @@ template <class T> bool dumpLines(E::FirmwareProbe& firmware, const T& source, u
         ++cursor;
     return true;
 }
-// Prompt 56's pass-cost window, printed after `s` as three TIMING lines, one per turn. Cycles are
+// Prompt 56's pass-cost window, printed after `s` as four TIMING lines, one per turn. Cycles are
 // this core's counter at CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ; the TWAI times are ESP timer microseconds.
 struct TimingWindow {
     E::PassMeter pass;
     E::FirmwarePhaseTiming phase;
+    E::PassPhases phases; // Backlog S33: the whole pass by phase.
     E::TwaiTiming twai;
     E::CanRuntimeStats runtime;
     E::CanWatchdogStatus watchdog;
     uint64_t atUs = 0;
 };
-enum { TIMING_LINES = 10 }; // Three timing windows, one worker row, six queue rows.
+enum { TIMING_LINES = 11 }; // Four timing windows, one worker row, six queue rows.
 unsigned long mean(uint64_t sum, uint32_t count) {
     return count ? static_cast<unsigned long>(sum / count) : 0ul;
 }
@@ -1178,6 +1179,22 @@ void formatTiming(const TimingWindow& w, unsigned index, char* out, size_t size)
                    mean(d.doneToReplySumUs, d.replies), static_cast<unsigned long>(d.doneToReplyMaxUs),
                    unsigned(d.rxHighWater));
     } else if (index == 3) {
+        // Backlog S33: microseconds per pass phase, mean/max, converted from CPU cycles.
+        const E::PassPhases& p = w.phases;
+        using P = E::PassPhases;
+        static_assert(P::PHASES == 9, "TIMING bench names every phase");
+        const unsigned long mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ;
+        const auto meanUs = [&](P::Phase n) { return mean(p.sum[n], p.passes) / mhz; };
+        const auto maxUs = [&](P::Phase n) { return static_cast<unsigned long>(p.max[n] / mhz); };
+        formatLine(out, size,
+                   "TIMING bench passes=%lu fw=%lu/%lu sync1=%lu/%lu records=%lu/%lu console=%lu/%lu "
+                   "tail=%lu/%lu runtime=%lu/%lu sync2=%lu/%lu dispatch=%lu/%lu end=%lu/%lu\n",
+                   static_cast<unsigned long>(p.passes), meanUs(P::FIRMWARE), maxUs(P::FIRMWARE),
+                   meanUs(P::SYNC_EARLY), maxUs(P::SYNC_EARLY), meanUs(P::RECORDS), maxUs(P::RECORDS),
+                   meanUs(P::CONSOLE), maxUs(P::CONSOLE), meanUs(P::TAIL), maxUs(P::TAIL),
+                   meanUs(P::RUNTIME), maxUs(P::RUNTIME), meanUs(P::SYNC_LATE), maxUs(P::SYNC_LATE),
+                   meanUs(P::DISPATCH), maxUs(P::DISPATCH), meanUs(P::END), maxUs(P::END));
+    } else if (index == 4) {
         const auto& s = w.runtime;
         const auto& d = w.watchdog;
         formatLine(out, size,
@@ -1193,7 +1210,7 @@ void formatTiming(const TimingWindow& w, unsigned index, char* out, size_t size)
         const auto& s = w.runtime;
         const char* names[] = {"command", "result", "event", "tx", "rx", "trace"};
         const E::CanQueueStats* queues[] = {&s.command, &s.results, &s.event, &s.tx, &s.rx, &s.trace};
-        const auto& q = *queues[index - 4];
+        const auto& q = *queues[index - 5];
         formatLine(out, size, "CAN_QUEUE name=%s depth=%lu capacity=%lu high=%lu overflow=%lu\n",
                    names[index - 4], static_cast<unsigned long>(q.depth), static_cast<unsigned long>(q.capacity),
                    static_cast<unsigned long>(q.highWater), static_cast<unsigned long>(q.overflow));
@@ -1394,8 +1411,17 @@ void ownerTask(void*) {
     };
     static TimingWindow timing;
     unsigned timingNext = TIMING_LINES;
+    // Backlog S33's phase window and this pass's boundaries (static: the owner task's stack stays
+    // as it was). A boundary that cannot be sampled leaves the pass out of the window.
+    static E::PassPhases passPhases;
+    static uint32_t phaseMark[E::PassPhases::PHASES + 1];
+    bool phaseTimed = false;
+    const auto phaseEnd = [&](E::PassPhases::Phase phase) {
+        phaseTimed = phaseTimed && firmware.platform().cycles(phaseMark[phase + 1]);
+    };
     for (;;) {
         const int64_t passStartUs = esp_timer_get_time();
+        phaseTimed = firmware.platform().cycles(phaseMark[0]);
         uint64_t now = 0;
         if (firmware.platform().nowUs(now)) {
             const L::ReadContext& read = firmware.app().readContext();
@@ -1428,6 +1454,16 @@ void ownerTask(void*) {
         firmware.service();
         controllerReady = firmware.running();
         occupant();
+        phaseEnd(E::PassPhases::FIRMWARE);
+        {
+            // Backlog S33: right after the owner turn, consume the SYNC slot report that turn
+            // finished and admit a due slot, then hand it off now. The console's own SYNC turn
+            // comes later in the pass; waiting for it cost up to two passes per slot.
+            uint64_t syncNow = 0;
+            if (commands && firmware.platform().nowUs(syncNow) && commands->console().serviceSync(syncNow))
+                firmware.dispatchAdmitted();
+        }
+        phaseEnd(E::PassPhases::SYNC_EARLY);
         // After the firmware turn, as every record: each consumes at most one terminal per turn.
         if (raw)
             raw->service(firmware.owner().lastTimeUs());
@@ -1656,6 +1692,7 @@ void ownerTask(void*) {
         holds.retained = retainedSize != 0;
         holds.controller = controllerReady;
         const E::BenchActivity activity = E::benchActivity(holds);
+        phaseEnd(E::PassPhases::RECORDS);
         if (commands && firmware.platform().nowUs(now)) {
             if (commands->expire(now))
                 line(firmware, "CONSOLE_REFUSED reason=incomplete; no work\n");
@@ -1666,6 +1703,7 @@ void ownerTask(void*) {
                 commands->clearNotice();
             }
         }
+        phaseEnd(E::PassPhases::CONSOLE);
         // The console retains an operation, traces or scans: the bench admits no owner work of its own.
         const auto io = firmware.platform().stats();
         if (!retainedSize && !io.inputUsed && !io.outputUsed && (!commands || !commands->outputPending())) {
@@ -2669,21 +2707,35 @@ void ownerTask(void*) {
                 timing.runtime = E::canRuntimeStats(*E::espCanRuntime());
                 timing.watchdog = E::espCanWatchdogStatus();
                 timing.atUs = firmware.owner().lastTimeUs();
+                timing.phases = passPhases;
+                passPhases = E::PassPhases();
                 timingNext = 0;
             } else if (command != '\r' && command != '\n') {
                 line(firmware, "UNKNOWN command; no action\n");
             }
         }
         {
+            phaseEnd(E::PassPhases::TAIL);
             E::espCanService(uint64_t(esp_timer_get_time()));
+            phaseEnd(E::PassPhases::RUNTIME);
+            // Backlog S33: the pass's last SYNC turn, after every other admission, so a slot that
+            // fell due during this pass is admitted and handed off below instead of a pass later.
+            uint64_t syncNow = 0;
+            if (commands && firmware.platform().nowUs(syncNow))
+                commands->console().serviceSync(syncNow);
+            phaseEnd(E::PassPhases::SYNC_LATE);
             // After the last admission of the pass (records, console, runtime, SYNC): hand that
             // work off now. Its queue cutoff counts from admission, and the next service turn
             // is a pass away.
             firmware.dispatchAdmitted();
+            phaseEnd(E::PassPhases::DISPATCH);
             const O::OwnerResources resources = firmware.owner().resources();
             passMeter.sample(resources.queued, resources.active, resources.retained);
             E::espCanEndPass(uint64_t(passStartUs), firmware, driver);
+            phaseEnd(E::PassPhases::END);
             passMeter.record(uint64_t(passStartUs), uint64_t(esp_timer_get_time()));
+            if (phaseTimed)
+                passPhases.record(phaseMark);
         }
         console.idle();
     }

@@ -36,6 +36,32 @@ int main() {
     m.sample(3, 1, 2);
     m.sample(1, 2, 0);
     CHECK(m.queuedHigh == 3 && m.activeHigh == 2 && m.retainedHigh == 2);
+
+    // Backlog S33's phase window: consecutive boundaries, one wrap of the cycle counter inside
+    // a pass, and per-phase sums and maxima.
+    using P = E::PassPhases;
+    P phases;
+    CHECK(phases.passes == 0 && phases.sum[P::FIRMWARE] == 0 && phases.max[P::END] == 0);
+    uint32_t mark[P::PHASES + 1];
+    mark[0] = UINT32_MAX - 5; // The counter wraps during FIRMWARE: 6 + 10 cycles.
+    for (unsigned p = 0; p < P::PHASES; ++p)
+        mark[p + 1] = mark[p] + 16 + 100 * p;
+    phases.record(mark);
+    for (unsigned p = 0; p < P::PHASES; ++p)
+        mark[p + 1] = mark[p] + (p == P::RUNTIME ? 5000 : 1);
+    phases.record(mark);
+    CHECK(phases.passes == 2);
+    CHECK(phases.sum[P::FIRMWARE] == 17 && phases.max[P::FIRMWARE] == 16);
+    CHECK(phases.sum[P::RUNTIME] == 16 + 100 * P::RUNTIME + 5000 && phases.max[P::RUNTIME] == 5000);
+    CHECK(phases.sum[P::END] == 16 + 100 * P::END + 1 && phases.max[P::END] == 16 + 100 * P::END);
+    // Saturation: the count and sums stop, the maxima still follow.
+    phases.passes = UINT32_MAX;
+    phases.sum[P::DISPATCH] = UINT64_MAX - 1;
+    for (unsigned p = 0; p < P::PHASES; ++p)
+        mark[p + 1] = mark[p] + 7000;
+    phases.record(mark);
+    CHECK(phases.passes == UINT32_MAX && phases.sum[P::DISPATCH] == UINT64_MAX - 1);
+    CHECK(phases.max[P::DISPATCH] == 7000 && phases.max[P::RUNTIME] == 7000);
     std::printf("pass_meter_test: %u checks\n", checks);
     return 0;
 }

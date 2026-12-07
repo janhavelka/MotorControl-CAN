@@ -178,7 +178,7 @@ The `N`, `P`, `R`, `W`, `E` and `J` lines (`PdoCommand.h`) end with a line feed 
 **Finite host SYNC.**
 
 The shared console exposes `sync inspect`, explicit `sync arm`, `sync once`,
-`sync period MS COUNT`, cached `sync timing`, `sync disarm` and `sync resolve EVIDENCE_ID`, each through
+`sync period MS COUNT`, cached `sync timing` and `sync latency`, `sync disarm` and `sync resolve EVIDENCE_ID`, each through
 an `@ID` line. The [SYNC guide](../../docs/sync.md) owns the fixed-origin timing,
 exclusive-producer premise, immutable terminal and local retirement contracts.
 Use the actual returned operation ID with `result ID` and `release ID`.
@@ -853,7 +853,7 @@ for measured layouts and runtime checks still assigned to prompt54.
 
 ## Pass timing (prompt 56)
 
-After the `STATS` line, `s` prints three `TIMING` lines, one per turn, for the window since the
+After the `STATS` line, `s` prints four `TIMING` lines, one per turn, for the window since the
 previous `s`; the window then restarts. They are diagnostics only and change no traffic.
 
 - `TIMING pass`: owner-task passes. `window` (us) and `passes` give passes per second. `workMin`,
@@ -876,6 +876,17 @@ previous `s`; the window then restarts. They are diagnostics only and change no 
   to the TX-done callback; `reply*` from a successful TX done to the next reception's callback, which
   is the SDO reply only when no other frame arrives in between (no PDO, heartbeat or other node).
   `rxHigh` is the most frames held in the driver's RX copy FIFO at once.
+- `TIMING bench` (backlog S33): the whole owner pass by phase, as `mean/max` in us (CPU cycles
+  divided by the CPU MHz) over `passes`. `fw` is the loop top through `firmware.service()`;
+  `sync1` the SYNC turn right after it with its handoff; `records` the bench records, link and
+  timing lines, watch, captures and dumps up to the console; `console` is `BenchConsole::service`
+  (the shared console turn and its output drain); `tail` the dumps, input-loss handling and
+  single-byte commands after it; `runtime` is `espCanService` (`canRuntimeService`); `sync2` the
+  SYNC turn after the pass's last admission; `dispatch` the final
+  `FirmwareProbe::dispatchAdmitted()`; and `end` the resource sample and `espCanEndPass`. Together
+  the phases cover the `TIMING pass` work; the idle wait between passes is not in them. The SYNC
+  turns call `ProbeConsole::serviceSync` and are no-ops without a retained `sync period` or
+  `sync once` schedule; with one, `sync latency` reports how long its slot reports waited.
 
 ## Application UART rate and route records
 

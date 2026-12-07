@@ -23,8 +23,19 @@
   records the count as `build_jobs`; `--jobs N` overrides it. The CI GCC sanitizer
   build had grown to about 470 s and reached the 600 s step bound (backlog S47).
 
-### Startup checks on hardware (prompt 66 campaign)
+### SYNC timing and the bench UART
 
+- The S2 bench and the shared ESP-IDF/Arduino loop progress a finite SYNC schedule
+  right after the owner turn and again after the pass's last admission
+  (`ProbeConsole::serviceSync`, each followed by `FirmwareProbe::dispatchAdmitted`),
+  not only at the console turn. A slot used to wait up to a pass for admission and
+  another for its report to be consumed, so 10 ms SYNC missed its processing-time
+  cutoff when passes grew to several milliseconds (backlog S33). The slot windows,
+  cutoff and `MISSED_DEADLINE` evidence are unchanged. New cached `sync latency`
+  reports each schedule's largest report consumption delay and slot age with
+  six-bin counts. The S2 `s` command adds a `TIMING bench` line with the mean and
+  maximum of each pass phase (firmware turn, both SYNC turns, records, console,
+  tail, runtime, final dispatch and `espCanEndPass`).
 - `scripts/sync_watch.py` no longer ends a watch at the first damaged compact
   line. A `PC` line that fails or lacks its CRC, holds a non-ASCII byte or repeats
   a sequence number, and a jump in the watch sequence, count as capture gaps:
@@ -40,6 +51,8 @@
   divisor of the S2's 80 MHz UART clock. This is the backlog S45 comparison rate,
   not a fix: loss of 16 to 64 bytes after the S2's UART FIFO was also seen at
   115200 baud in November. Images built at 3,000,000 need `--baud 3000000`.
+
+### Startup checks on hardware (prompt 66 campaign)
 
 - The S2 and ESP-IDF probe images read the CAN task's stack high-water mark once
   per 100 ms instead of at the end of every owner pass. The read scans the unused

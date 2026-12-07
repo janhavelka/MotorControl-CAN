@@ -296,8 +296,8 @@ rows; `motor-release AXIS_ID` became a regular command in prompt 57. No survey-o
 
 `CANOPEN::prepareSync/nextSync/advanceSync/cancelSync` own the finite schedule;
 `ProbeSync` bridges it to the sole owner. The shared console exposes explicit
-`sync arm`, `sync once`, `sync period MS COUNT`, `sync inspect`, `sync disarm` and
-`sync resolve EVIDENCE_ID`. Existing `result`, `cancel` and `release` retain
+`sync arm`, `sync once`, `sync period MS COUNT`, `sync inspect`, cached `sync timing`
+and `sync latency` (`ProbeSync::timing`), `sync disarm` and `sync resolve EVIDENCE_ID`. Existing `result`, `cancel` and `release` retain
 correlated outcomes. These names are CANopen-specific; RS has no SYNC operation.
 The typed TPDO1 type transition uses the existing configuration lifecycle; the
 bench `Jnode,1|255` path is experiment scope. See [SYNC](sync.md).

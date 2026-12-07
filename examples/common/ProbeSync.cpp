@@ -24,7 +24,37 @@ M::Status ProbeSync::request(uint64_t periodUs, uint32_t count, uint64_t nowUs) 
     return M::Ok();
 }
 
-void ProbeSync::recordTiming(const O::SyncTerminal& terminal) noexcept {
+namespace {
+// Saturating bin count; the bins are fixed and their bounds documented in ProbeSyncTiming.
+void count(uint32_t (&bins)[ProbeSyncTiming::LATENCY_BINS], unsigned bin) noexcept {
+    if (bins[bin] != UINT32_MAX)
+        ++bins[bin];
+}
+unsigned delayBin(uint64_t delayUs) noexcept {
+    const uint64_t bounds[ProbeSyncTiming::LATENCY_BINS - 1] = {250, 500, 1000, 2000, 5000};
+    unsigned bin = 0;
+    while (bin < ProbeSyncTiming::LATENCY_BINS - 1 && delayUs >= bounds[bin])
+        ++bin;
+    return bin;
+}
+// Age against the period in percent; an age at or past the period is the last bin, the slot
+// whose consumption came at or after its cutoff.
+unsigned ageBin(uint64_t ageUs, uint64_t periodUs) noexcept {
+    if (ageUs >= periodUs)
+        return ProbeSyncTiming::LATENCY_BINS - 1;
+    // ageUs < periodUs: ageUs * 100 cannot overflow unless periodUs exceeds UINT64_MAX / 100,
+    // where the division first keeps the comparison exact enough for these bins.
+    const uint64_t percent = periodUs > UINT64_MAX / 100 ? ageUs / (periodUs / 100)
+                                                         : ageUs * 100 / periodUs;
+    const uint64_t bounds[ProbeSyncTiming::LATENCY_BINS - 2] = {25, 50, 75, 90};
+    unsigned bin = 0;
+    while (bin < ProbeSyncTiming::LATENCY_BINS - 2 && percent >= bounds[bin])
+        ++bin;
+    return bin;
+}
+} // namespace
+
+void ProbeSync::recordTiming(const O::SyncTerminal& terminal, uint64_t consumedUs) noexcept {
     ++timing_.terminals; // One terminal per uint32-bounded schedule slot.
     if (terminal.service.transmissionConfirmed)
         ++timing_.confirmed;
@@ -32,6 +62,7 @@ void ProbeSync::recordTiming(const O::SyncTerminal& terminal) noexcept {
         return;
     const uint64_t handoff = terminal.handoffUs;
     if (handoff < terminal.work.dueUs || terminal.completedUs < handoff ||
+        consumedUs < terminal.completedUs ||
         (timing_.handoffs && handoff < timing_.lastHandoffUs)) {
         timing_.invalid = true;
         return;
@@ -53,6 +84,14 @@ void ProbeSync::recordTiming(const O::SyncTerminal& terminal) noexcept {
         timing_.maxLatenessUs = late;
     if (delay > timing_.maxReportDelayUs)
         timing_.maxReportDelayUs = delay;
+    const uint64_t consume = consumedUs - terminal.completedUs;
+    const uint64_t age = consumedUs - terminal.work.dueUs;
+    if (consume > timing_.maxConsumeDelayUs)
+        timing_.maxConsumeDelayUs = consume;
+    if (age > timing_.maxSlotAgeUs)
+        timing_.maxSlotAgeUs = age;
+    count(timing_.consumeDelayBins, delayBin(consume));
+    count(timing_.slotAgeBins, ageBin(age, context_.options.periodUs));
 }
 
 bool ProbeSync::active() const noexcept {
@@ -77,7 +116,7 @@ M::Status ProbeSync::service(uint64_t nowUs) noexcept {
             const M::Status status = C::advanceSync(context_, terminal->service, nowUs);
             if (!status)
                 return status;
-            recordTiming(*terminal);
+            recordTiming(*terminal, nowUs);
             completionConsumed_ = true;
             if (owner_.releaseSync(pending_)) {
                 pending_ = O::SyncRequestId();

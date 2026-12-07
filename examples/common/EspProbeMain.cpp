@@ -322,6 +322,13 @@ void ownerTask(void*) {
         const uint64_t passStartUs = uint64_t(esp_timer_get_time());
         backend.sampleBoardInputs(passStartUs);
         const bool progressed = firmware.service();
+        if (!turnHook.turn) {
+            // Right after the owner turn: consume the SYNC slot report it finished and admit a
+            // due slot, then hand that off now rather than after the console's later turn.
+            uint64_t now = 0;
+            if (firmware.platform().nowUs(now) && commands.serviceSync(now))
+                firmware.dispatchAdmitted();
+        }
         if (hasWatchdog || hasIo || lineFitted) {
             const uint64_t now = uint64_t(esp_timer_get_time());
             const WatchdogHealth health = workerHealth(firmware, services, backend, progressed);
@@ -343,6 +350,13 @@ void ownerTask(void*) {
         // The application, console, runtime and job share one owner. Install failure stays
         // serviceable for an explicit recovery, and queue deadlines progress with the bus down.
         espCanService(uint64_t(esp_timer_get_time()));
+        if (!turnHook.turn) {
+            // The pass's last SYNC turn: a slot that fell due during the pass is admitted here
+            // and handed off below, not a pass later.
+            uint64_t now = 0;
+            if (firmware.platform().nowUs(now))
+                commands.serviceSync(now);
+        }
         // After the pass's last admission: hand it off now, not a pass later, since the
         // owner's queue cutoff counts from admission.
         firmware.dispatchAdmitted();

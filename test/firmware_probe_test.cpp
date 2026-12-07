@@ -3,6 +3,8 @@
 // synthetic fixture facts, with no physical configuration or Q20 claim.
 #include "FirmwareProbe.h"
 #include "FirmwareSmoke.h"
+#include "ProbeConsole.h"
+#include "ProbeSync.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -1616,6 +1618,73 @@ void dispatchAdmittedHandsOffNmtAndSync() {
         CHECK(r.firmware.takePhaseTiming().dispatches == 1);
     }
 }
+// Backlog S33: a 10 ms SYNC schedule through the S2 bench and shared ESP pass order, with
+// synthetic phase times (not bench measurements) in 6 ms passes: the owner turn at the pass
+// start, the console turn 4.5 ms in, the pass's final dispatchAdmitted 5.95 ms in, and the SYNC
+// frame's TX done before the next pass. With syncTurns, the application also runs
+// ProbeConsole::serviceSync 0.2 ms in (followed by dispatchAdmitted) and 5.9 ms in. The
+// schedule is requested in the first pass's console turn, as `sync period` is.
+// @return The schedule's final state; timing receives its measurements.
+C::SyncContext syncPasses(bool syncTurns, E::ProbeSyncTiming& timing) {
+    Rig r;
+    CHECK(r.firmware.begin(config()));
+    r.turn(10);
+    E::ProbeSync sync(r.firmware.owner());
+    E::ProbeConsole console(r.firmware.app(), r.firmware.owner(), r.firmware.platform());
+    CHECK(console.attachSync(sync));
+    CHECK(r.firmware.owner().armSync(0x80, 10));
+    const uint64_t passUs = 6000, earlyUs = 200, consoleUs = 4500, lateUs = 5900, endUs = 5950;
+    const uint32_t slots = 20;
+    unsigned sent = 0;
+    for (uint64_t start = 12000; start < 12000 + 40 * passUs; start += passUs) {
+        r.turn(start);
+        if (syncTurns) {
+            r.bytes.now = start + earlyUs;
+            if (console.serviceSync(start + earlyUs))
+                CHECK(r.firmware.dispatchAdmitted());
+        }
+        r.bytes.now = start + consoleUs;
+        console.service(start + consoleUs);
+        if (start == 12000)
+            CHECK(sync.request(10000, slots, start + consoleUs));
+        if (syncTurns) {
+            r.bytes.now = start + lateUs;
+            console.serviceSync(start + lateUs);
+        }
+        r.bytes.now = start + endUs;
+        CHECK(r.firmware.dispatchAdmitted());
+        if (r.driver.active) { // TX done before the next pass, as the TWAI callback reports it.
+            CHECK(r.driver.sent[r.driver.submits - 1].id == 0x80);
+            r.driver.pending.txDone = r.driver.pending.transmitted = true;
+            r.driver.pending.serial = r.driver.serial;
+            r.driver.active = false;
+            ++sent;
+        }
+    }
+    CHECK(r.driver.submits == sent && !sync.active());
+    timing = sync.timing();
+    CHECK(!timing.invalid && timing.handoffs == sync.context().transmittedCount);
+    return sync.context();
+}
+void syncTurnsKeepTenMillisecondSlots() {
+    E::ProbeSyncTiming timing;
+    // The console's turn alone: slot 0 falls due at the console turn that requests it, is
+    // admitted a pass later, handed off at that pass's end and consumed at the console turn
+    // after that, 12 ms after its due time. The processing-time cutoff ends the schedule.
+    C::SyncContext context = syncPasses(false, timing);
+    CHECK(context.state == C::SyncState::FAILED && context.outcome == C::SyncOutcome::MISSED_DEADLINE);
+    CHECK(context.transmittedCount == 1 && timing.maxSlotAgeUs == 12000);
+    CHECK(timing.maxConsumeDelayUs == 4500 && timing.slotAgeBins[E::ProbeSyncTiming::LATENCY_BINS - 1] == 1);
+    // With the application's SYNC turns the same passes keep every slot: a slot is admitted and
+    // handed off in the pass where it falls due, and its report consumed 0.2 ms after the owner
+    // turn that finished it. The worst age, 5.7 ms, is a slot due just after a pass's early
+    // turn, admitted by the console turn and handed off at that pass's end.
+    context = syncPasses(true, timing);
+    CHECK(context.state == C::SyncState::SUCCEEDED && context.outcome == C::SyncOutcome::LOCAL_TX);
+    CHECK(context.transmittedCount == 20 && timing.handoffs == 20);
+    CHECK(timing.maxConsumeDelayUs == 200 && timing.maxSlotAgeUs == 5700);
+    CHECK(timing.slotAgeBins[E::ProbeSyncTiming::LATENCY_BINS - 1] == 0);
+}
 void explicitRecoveryAfterInstallFailure() {
     Rig r(true);
     r.driver.startOk = false;
@@ -1655,6 +1724,7 @@ int main() {
     dispatchAdmittedSkipsPassesWithoutNewWork();
     dispatchAdmittedFollowsWithdrawalAndAdmission();
     dispatchAdmittedHandsOffNmtAndSync();
+    syncTurnsKeepTenMillisecondSlots();
     clockBoundariesAndRetirement();
     typedReadUnderPressure();
     saturationAndExplicitRecovery();

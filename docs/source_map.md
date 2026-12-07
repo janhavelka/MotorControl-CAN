@@ -12,7 +12,7 @@ DI snapshot and one-field edits to the ordinary settings boundary. The shared
 
 | Responsibility | Implementation | Actual check / boundary |
 | --- | --- | --- |
-| Finite SYNC processing metrics | `examples/common/ProbeSync.{h,cpp}`, cached `sync timing` in `ProbeConsole.cpp` | `test/probe_sync_console_test.cpp`; owner handoff times, not wire timestamps |
+| Finite SYNC processing metrics | `examples/common/ProbeSync.{h,cpp}`, cached `sync timing` and `sync latency` in `ProbeConsole.cpp`, application SYNC turns (`ProbeConsole::serviceSync`) | `test/probe_sync_console_test.cpp`, `test/firmware_probe_test.cpp`; owner handoff times, not wire timestamps |
 | Compact raw receive capture | `examples/s2_bench/PdoWatch.{h,cpp}`, `scripts/sync_watch.py` | Native compact producer plus `test/sync_watch_test.py`; CRC, bounds and explicit loss accounting |
 | Explicit moving NMT experiment | `examples/s2_bench/BenchRouteNmt.{h,cpp}`, existing `BenchRoute` | Actual native route transcripts and `scripts/s2_evidence.py`; one owner, original velocity/stop deadlines |
 | Raw diagnostic identity continuity | `PdoExperiment::reserveRawExperimentIds`, S2 command dispatch | Real raw/PDO native test and live campaign continuation; no reset of accepted producer history |

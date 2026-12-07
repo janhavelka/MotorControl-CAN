@@ -754,6 +754,15 @@ First/last require a nonzero handoff count; intervals require at least two.
 `invalid=true` withdraws timing interpretation. These are host measurements,
 not exact CAN wire times. A successful new request resets them; release does not.
 
+`sync latency` is a cached query of the same schedule's report consumption. It
+reports `generation`, `period_us` and `handoffs`; `consume_us` is the largest time
+a finished slot report waited for the helper and `age_us` the largest time from a
+slot's due time to that consumption, both decimal-string microseconds.
+`consume_bins` counts consumption delays below 250, 500, 1000, 2000 and 5000 us
+and longer; `age_bins` counts slot ages below 25, 50, 75, 90 and 100 percent of the
+period and at or past it (the slot that ended the schedule late). Only terminals
+with a handoff are measured; `invalid` has the same meaning as in `sync timing`.
+
 An owner deadline/cancel terminal is immutable. TX counts in the operation result
 cover confirmation delivered to that result; a later matching hardware report
 is separately retained as an owner diagnostic, never rewritten into success.

@@ -350,6 +350,20 @@ class ProbeConsole {
         sync_ = &sync;
         return true;
     }
+    /** Progress the attached finite SYNC helper once, exactly as service() does, without the
+     * rest of a console turn. An application calls it right after its owner turn and again
+     * after its last admission of the pass, each followed by its owner handoff
+     * (FirmwareProbe::dispatchAdmitted), so a finished slot report is consumed, and a due slot
+     * admitted and handed off, in the pass where that becomes possible rather than at the
+     * console's later point in that pass or the next one. Slot windows, the processing-time
+     * cutoff and MISSED_DEADLINE evidence are unchanged. While the node table or supervisor
+     * withholds node work, an active schedule is cancelled locally (not a motor stop).
+     * No input, output, allocation or retry.
+     * @param now Supplied monotonic microseconds, at least the owner's latest time;
+     * backwards time changes neither the schedule nor its owner request.
+     * @return True while the attached schedule still needs progression (ProbeSync::active()),
+     * so the caller can skip its handoff check otherwise. */
+    bool serviceSync(uint64_t now) noexcept;
     /** Borrow the application's controller bitrate selection for `bitrate reopen` (prompt 61). Without one
      * the command answers that no reopen is available.
      * @param source Select function and its context, both outliving this console.

@@ -156,7 +156,8 @@ void passiveAndGrammar() {
     const char* invalid[] = {"@4 sync", "@4 sync once extra", "@4 sync period", "@4 sync period 10",
                              "@4 sync period 0 1", "@4 sync period 10 0", "@4 sync period -1 2",
                              "@4 sync period 1 4294967296", "@4 sync period 4294967296 1",
-                             "@4 sync period 1 1 extra", "@4 sync arm 128", "@4 sync resolve 0"};
+                             "@4 sync period 1 1 extra", "@4 sync arm 128", "@4 sync resolve 0",
+                             "@4 sync latency extra", "@4 sync timing extra"};
     for (const char* input : invalid)
         contains(r.command(input), "\"ok\":false");
     CHECK(!r.sync.retained() && r.wire.transmitted == 0);
@@ -397,6 +398,15 @@ void ownerTerminalBeforeCutoffHelperAfterCutoff() {
               r.sync.timing().handoffs == 1 && !r.sync.timing().invalid);
         CHECK(r.sync.timing().lastHandoffUs == handoff &&
               r.sync.timing().maxReportDelayUs == reportAt - handoff);
+        // Consumption delay and slot age, each at its inclusive lower bin bound: 1999 us is
+        // below 2000, 2000 is not; an age of 9999 us is below the 10 ms period, 10000 is the
+        // consumption at the cutoff that ended the schedule.
+        const auto& t = r.sync.timing();
+        CHECK(t.maxConsumeDelayUs == consumeAt - reportAt && t.maxSlotAgeUs == consumeAt - origin);
+        for (unsigned bin = 0; bin < E::ProbeSyncTiming::LATENCY_BINS; ++bin) {
+            CHECK(t.consumeDelayBins[bin] == (bin == (offset ? 4u : 3u) ? 1u : 0u));
+            CHECK(t.slotAgeBins[bin] == (bin == (offset ? 5u : 4u) ? 1u : 0u));
+        }
         if (offset == 0) {
             CHECK(c.state == C::SyncState::ACTIVE && c.outcome == C::SyncOutcome::NONE);
             CHECK(r.sync.cancel(consumeAt));
@@ -440,6 +450,15 @@ void processingTiming() {
     CHECK(before.minHandoffGapUs == 10100 && before.maxHandoffGapUs == 10100);
     CHECK(before.maxLatenessUs == 300 && before.maxReportDelayUs == 70 && !before.invalid);
     contains(r.command("@2 sync timing"), "\"delay_us\":[\"300\",\"70\"]");
+    // Each report was consumed by the console turn that followed its owner turn at the same
+    // time: no consumption delay, slot ages of 270 and 340 us.
+    CHECK(before.maxConsumeDelayUs == 0 && before.maxSlotAgeUs == 340);
+    CHECK(before.consumeDelayBins[0] == 2 && before.slotAgeBins[0] == 2);
+    const std::string latency = r.command("@3 sync latency");
+    contains(latency, "\"consume_us\":\"0\",\"age_us\":\"340\"");
+    contains(latency, "\"consume_bins\":[2,0,0,0,0,0],\"age_bins\":[2,0,0,0,0,0],\"invalid\":false}");
+    contains(r.command("sync latency"), "handoffs=2 consume_us=0 age_us=340 "
+                                        "consume_bins=2,0,0,0,0,0 age_bins=2,0,0,0,0,0 invalid=false");
     CHECK(r.sync.timing().terminals == 2 && r.sync.release());
     CHECK(r.sync.timing().terminals == 2); // Explicit release preserves diagnostic history.
     CHECK(r.sync.request(10000, 1, r.now));
@@ -460,11 +479,55 @@ void timingFormattingBound() {
     timing.terminals = timing.confirmed = timing.handoffs = UINT32_MAX;
     timing.firstHandoffUs = timing.lastHandoffUs = timing.minHandoffGapUs =
         timing.maxHandoffGapUs = timing.maxLatenessUs = timing.maxReportDelayUs = UINT64_MAX;
+    timing.maxConsumeDelayUs = timing.maxSlotAgeUs = UINT64_MAX;
+    for (unsigned bin = 0; bin < E::ProbeSyncTiming::LATENCY_BINS; ++bin)
+        timing.consumeDelayBins[bin] = timing.slotAgeBins[bin] = UINT32_MAX;
     const std::string reply = r.command("@4294967295 sync timing");
     contains(reply, "\"invalid\":false}");
     contains(reply, "\"period_us\":\"18446744073709551615\"");
     CHECK(reply.size() < E::ProbeConsole::RECORD_CAPACITY);
+    const std::string latency = r.command("@4294967294 sync latency");
+    contains(latency, "\"age_bins\":[4294967295,4294967295,4294967295,4294967295,4294967295,"
+                      "4294967295],\"invalid\":false}");
+    CHECK(latency.size() < E::ProbeConsole::RECORD_CAPACITY);
     CHECK(r.wire.transmitted == 0);
+}
+// Backlog S33: the application's own SYNC turns. serviceSync progresses the attached helper
+// exactly as the console turn does, at the time the application supplies, so a report the
+// owner turn just finished is consumed before any later phase of the pass.
+void applicationSyncTurns() {
+    Rig r;
+    CHECK(!r.console.serviceSync(r.now)); // No retained schedule: nothing to progress.
+    CHECK(r.owner.armSync(0x80, r.now));
+    const uint64_t origin = r.now;
+    CHECK(r.sync.request(10000, 2, origin));
+    CHECK(r.console.serviceSync(origin)); // Admits slot 0; the schedule stays active.
+    CHECK(r.owner.resources().syncPending && r.wire.transmitted == 0);
+    O::ServiceBudget send;
+    send.tx = 1;
+    CHECK(r.owner.service(origin + 10, send)); // The application's handoff right after.
+    CHECK(r.wire.transmitted == 1);
+    O::ServiceBudget reports;
+    reports.events = 1;
+    CHECK(r.owner.service(origin + 500, reports)); // Next owner turn finishes the slot.
+    // Backwards time changes nothing: the report stays unconsumed.
+    CHECK(r.console.serviceSync(origin + 499));
+    CHECK(r.sync.context().transmittedCount == 0 && r.sync.context().awaitingCompletion);
+    CHECK(r.console.serviceSync(origin + 520)); // Consumed 20 us after the owner turn.
+    CHECK(r.sync.context().transmittedCount == 1 && r.sync.context().state == C::SyncState::ACTIVE);
+    CHECK(r.sync.timing().maxConsumeDelayUs == 20 && r.sync.timing().maxSlotAgeUs == 520);
+    // Slot 1 is not due before origin + 10000; a turn just before it admits nothing.
+    CHECK(r.console.serviceSync(origin + 9999) && !r.owner.resources().syncPending);
+    CHECK(r.console.serviceSync(origin + 10000) && r.owner.resources().syncPending);
+    CHECK(r.owner.service(origin + 10001, send) && r.wire.transmitted == 2);
+    CHECK(r.owner.service(origin + 10200, reports));
+    // The last slot's consumption ends the schedule; the helper then reports no more work.
+    CHECK(!r.console.serviceSync(origin + 10210));
+    CHECK(r.sync.context().state == C::SyncState::SUCCEEDED && r.sync.context().transmittedCount == 2);
+    CHECK(r.sync.timing().maxConsumeDelayUs == 20 && r.sync.timing().maxSlotAgeUs == 520);
+    CHECK(r.sync.timing().consumeDelayBins[0] == 2 && r.sync.timing().slotAgeBins[0] == 2);
+    CHECK(!r.console.serviceSync(origin + 20000) && r.wire.transmitted == 2);
+    CHECK(r.sync.release());
 }
 } // namespace
 int main() {
@@ -479,5 +542,6 @@ int main() {
     ownerTerminalBeforeCutoffHelperAfterCutoff();
     processingTiming();
     timingFormattingBound();
+    applicationSyncTurns();
     std::puts("Finite SYNC shared console passed");
 }

@@ -289,7 +289,7 @@ const ConsoleCommand commands[] = {
     {"repair", "repair status|bus|bus-policy|queue|event|event-status|get|set|apply|transfer|reconcile|incident|controller|schedule [ARGS]",
      "NodeSupervisor/SupervisorRecovery", "worker-owned reference policy", E::HOST_CONFIGURATION, C::REPLY,
      "Inspect presence and evidence, stage node policy or request checked reconciliation.", nullptr, 74},
-    {"sync", "sync arm|disarm|inspect|timing|once | sync period MS COUNT | sync resolve EVIDENCE_ID",
+    {"sync", "sync arm|disarm|inspect|timing|latency|once | sync period MS COUNT | sync resolve EVIDENCE_ID",
      "ProbeSync/prepareSync/CanBusOwner::admitSync",
      "explicit exclusive producer arm; finite count; default 0x80 only", E::DEVICE_ACTION,
      C::ASYNCHRONOUS,
@@ -524,6 +524,32 @@ void appendSyncTiming(ConsoleText& text, bool json, const ProbeSync& sync) {
              static_cast<unsigned long long>(timing.maxLatenessUs),
              static_cast<unsigned long long>(timing.maxReportDelayUs),
              boolean(timing.invalid));
+}
+// `sync latency`: the same cached schedule's slot report consumption, separate from
+// `sync timing` because both together exceed one record. Inspection only.
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline))
+#elif defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void appendSyncLatency(ConsoleText& text, bool json, const ProbeSync& sync) {
+    const auto& timing = sync.timing();
+    const auto& options = sync.context().options;
+    text.add(json ? ",\"generation\":%lu,\"period_us\":\"%llu\",\"handoffs\":%lu,"
+                    "\"consume_us\":\"%llu\",\"age_us\":\"%llu\",\"consume_bins\":["
+                  : "generation=%lu period_us=%llu handoffs=%lu consume_us=%llu age_us=%llu "
+                    "consume_bins=",
+             static_cast<unsigned long>(options.generation),
+             static_cast<unsigned long long>(options.periodUs),
+             static_cast<unsigned long>(timing.handoffs),
+             static_cast<unsigned long long>(timing.maxConsumeDelayUs),
+             static_cast<unsigned long long>(timing.maxSlotAgeUs));
+    for (unsigned n = 0; n < ProbeSyncTiming::LATENCY_BINS; ++n)
+        text.add(n ? ",%lu" : "%lu", static_cast<unsigned long>(timing.consumeDelayBins[n]));
+    text.add(json ? "],\"age_bins\":[" : " age_bins=");
+    for (unsigned n = 0; n < ProbeSyncTiming::LATENCY_BINS; ++n)
+        text.add(n ? ",%lu" : "%lu", static_cast<unsigned long>(timing.slotAgeBins[n]));
+    text.add(json ? "],\"invalid\":%s" : " invalid=%s", boolean(timing.invalid));
 }
 
 const char* effect(E value) {
@@ -1584,6 +1610,14 @@ void ProbeConsole::poll(uint64_t now) noexcept {
         }
     }
 }
+bool ProbeConsole::serviceSync(uint64_t now) noexcept {
+    if (!sync_ || !sync_->retained())
+        return false;
+    if (sync_->active() && !app_.nodeWorkAllowed(0))
+        sync_->cancel(now);
+    sync_->service(now);
+    return sync_->active();
+}
 void ProbeConsole::service(uint64_t now) noexcept {
     if (now < lastUs_)
         return;
@@ -1609,9 +1643,7 @@ void ProbeConsole::service(uint64_t now) noexcept {
     for (MotionAttachment& attachment : motions_)
         if (attachment.motion)
             attachment.motion->service(now);
-    if (sync_ && sync_->active() && !app_.nodeWorkAllowed(0)) sync_->cancel(now);
-    if (sync_)
-        sync_->service(now);
+    serviceSync(now);
     if (groupStop_)
         groupStop_->service(now);
     serviceStopLine(now);
@@ -2955,6 +2987,9 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
         } else if (count == 2 && equal(line.token(1), "timing")) {
             ok();
             appendSyncTiming(text, json, *sync_);
+        } else if (count == 2 && equal(line.token(1), "latency")) {
+            ok();
+            appendSyncLatency(text, json, *sync_);
         } else if (count == 2 && equal(line.token(1), "arm")) {
             if (!app_.nodeWorkAllowed(0)) { reject("node_unavailable"); return; }
             const auto* selected = app_.selected();
