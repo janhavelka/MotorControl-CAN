@@ -1,0 +1,71 @@
+{
+ "purpose": "Restore TPDO1 transmission type 255 on both nodes in Pre-operational after the S33 SYNC watches. Copied from docs/bench/20261205-p66/plans/p54-sync-restore.json.",
+ "authorization": "owner 2026-12-07 at the bench: \"SYNC - with 10ms - whats the problem and how it could be solved?\" and \"Im present at the bench you can run the attended tests\"; standing bench authorization for this promptset",
+ "steps": [
+  {
+   "send": "n",
+   "expect": "NETWORK",
+   "end": "END network",
+   "end_timeout_s": 5
+  },
+  {
+   "send": "N1,p",
+   "expect": "NMT admitted",
+   "end": "NMT request",
+   "end_timeout_s": 6
+  },
+  {
+   "send": "r",
+   "expect": "NMT result released"
+  },
+  {
+   "wait_s": 6
+  },
+  {
+   "send": "J1,255",
+   "expect": "PDO_CONFIG admitted",
+   "end": "END PDO",
+   "end_timeout_s": 15
+  },
+  {
+   "send": "r",
+   "expect": "PDO record released"
+  },
+  {
+   "send": "N2,p",
+   "expect": "NMT admitted",
+   "end": "NMT request",
+   "end_timeout_s": 6
+  },
+  {
+   "send": "r",
+   "expect": "NMT result released"
+  },
+  {
+   "wait_s": 6
+  },
+  {
+   "send": "J2,255",
+   "expect": "PDO_CONFIG admitted",
+   "end": "END PDO",
+   "end_timeout_s": 15
+  },
+  {
+   "send": "r",
+   "expect": "PDO record released"
+  },
+  {
+   "wait_s": 2
+  },
+  {
+   "send": "n",
+   "expect": "NETWORK",
+   "end": "END network",
+   "end_timeout_s": 5
+  },
+  {
+   "send": "s",
+   "expect": "STATS"
+  }
+ ]
+}

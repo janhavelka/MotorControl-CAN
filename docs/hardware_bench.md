@@ -1293,7 +1293,11 @@ plan needs 127 of the record's 128 terminals. The earlier plan, 5000 ms interval
 gave the stop one check, so a released quick stop could not settle and the route ended at its deadline
 ([velocity](velocity.md)); trial 30 on 2026-12-05 repeated this. The firmware and the runner now refuse
 that quick plan as a plan, and the runner with the node's live timeout, like the library, refuses the
-S18 plan `--interval-ms 4000 --deadline-ms 17000` (4000 + 5250 ms do not fit in 5000 ms). A HALT
+S18 plan `--interval-ms 4000 --deadline-ms 17000` (4000 + 5250 ms do not fit in 5000 ms). At the S2 bench's
+100 ms response timeout (15 exchanges are 3000 ms) that plan fits only with a stop interval of 1667 to
+1999 ms: a shorter one exceeds the 128 terminals (500 ms needs 176), a longer one the 5000 ms after due.
+Trial 224 on 2026-12-07 (image H, node 1, +30 rpm) ran it at 1700 ms; two checks 1.74 s apart confirmed
+the stop. A HALT
 completes on one not-running check, so a HALT line without the stop interval is still admitted.
 `acknowledge-standstill` retires a fence such a run left on a released, still drive (table above).
 

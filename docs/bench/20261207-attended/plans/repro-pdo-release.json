@@ -1,0 +1,37 @@
+{
+ "purpose": "Reproduce the S2 restart seen between runs 025 and 026 (2026-12-07 15:07:34..45): TPDO1 type change on node 1 with no heartbeat observed ends PDO DEADLINE before any frame; release the record, then hold the port open 40 s to catch boot or panic output. Nothing is sent to a drive.",
+ "authorization": "standing bench authorization; failure investigation (AGENTS.md: reproduce deliberately when the setup allows)",
+ "steps": [
+  {
+   "send": "n",
+   "expect": "NETWORK",
+   "end": "END network",
+   "end_timeout_s": 5
+  },
+  {
+   "send": "J1,1",
+   "expect": "PDO_CONFIG admitted",
+   "end": "END PDO",
+   "end_timeout_s": 15
+  },
+  {
+   "send": "s",
+   "expect": "STATS"
+  },
+  {
+   "send": "r",
+   "expect": "PDO record released"
+  },
+  {
+   "wait_s": 40
+  },
+  {
+   "send": "s",
+   "expect": "STATS"
+  },
+  {
+   "send": "p",
+   "expect": "PONG"
+  }
+ ]
+}
