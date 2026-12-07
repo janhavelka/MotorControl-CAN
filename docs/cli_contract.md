@@ -1044,7 +1044,7 @@ independent of repeated startup checks and do not restore motion qualification.
 
 Input consumes at most one command per service poll. Deferred S2 route dumps are paged by complete rows through the bounded output path. Stops and retained command replies take precedence at row boundaries. Link backpressure can delay physical delivery of any reply. The runtime keeps admission and terminal identity across that delay. A diagnostic or an unadmitted refusal may be discarded whole, with a counter.
 
-On the S2, UART0 defaults to 3,000,000 baud for the application console. The host runner's `--baud` must match the image. S3 uses USB Serial/JTAG. [Measured S2 UART rates](bench/20261202-p75-runtime/README.md)
+On the S2, UART0 defaults to 2,000,000 baud for the application console (3,000,000 before backlog S45). The host runner's `--baud` must match the image. S3 uses USB Serial/JTAG. [Measured S2 UART rates](bench/20261202-p75-runtime/README.md)
 
 ## Reference repair policy
 

@@ -237,7 +237,9 @@ class Bench:
 
 # What the bench image prints after an esptool hard reset, as .build/c1205/115-start2 holds it at 3 Mbaud:
 # the ROM's 115200-baud output as garbage, then the image's two lines, the first on the garbage's line.
-BOOT = (b"\xff\x7f\x06\x004\xff\xff\xf8\xff\xdfS2_BENCH ready; UART3000000; CAN disabled; p=ping c=start s=stats\n"
+# The banner names the rate these tests build, the application default.
+RATE = b"UART%d" % flash.DEFAULT_BAUD
+BOOT = (b"\xff\x7f\x06\x004\xff\xff\xf8\xff\xdfS2_BENCH ready; " + RATE + b"; CAN disabled; p=ping c=start s=stats\n"
         b"MCU reset reason=power_on raw=1\n")
 
 
@@ -948,8 +950,8 @@ class BootCheck(Fixture):
         self.assertGreaterEqual(self.console.now, 7 * 0.05 + flash.BOOT_QUIET_S, "quiet after the last byte")
         record = self.record()
         boot = record["boot"]
-        self.assertEqual((boot["banner_count"], boot["banner_rates"], boot["problem"]), (1, [3000000], None))
-        self.assertTrue(boot["banners"][0].startswith("S2_BENCH ready; UART3000000; CAN disabled"))
+        self.assertEqual((boot["banner_count"], boot["banner_rates"], boot["problem"]), (1, [flash.DEFAULT_BAUD], None))
+        self.assertTrue(boot["banners"][0].startswith("S2_BENCH ready; UART%d; CAN disabled" % flash.DEFAULT_BAUD))
         self.assertEqual(boot["reset_reasons"], [{"reason": "power_on", "raw": 1}])
         self.assertEqual((self.output / "boot.bin").read_bytes(), BOOT)
         self.assertEqual((boot["bytes"], boot["sha256"]), (len(BOOT), hashlib.sha256(BOOT).hexdigest()))
@@ -970,14 +972,14 @@ class BootCheck(Fixture):
         self.assertIn("reset reason not printed", output)
 
     def test_no_banner_is_boot_unverified_and_nothing_is_retried(self):
-        for boot in (b"", b"\xff\x7f\x06\x004\xff\xff\xf8", b"S2_BENCH ready; UART3000000; CAN disab"):
+        for boot in (b"", b"\xff\x7f\x06\x004\xff\xff\xf8", b"S2_BENCH ready; " + RATE + b"; CAN disab"):
             with self.subTest(boot=boot):
                 shutil.rmtree(self.output, ignore_errors=True)
                 code, output, bench = self.reset(console=Console(boot))
                 self.assertEqual(code, 1, output)
                 record = self.record()
                 self.assertEqual(record["status"], "boot_unverified")
-                self.assertIn("no complete S2_BENCH ready line within 10 s of opening at 3000000 baud",
+                self.assertIn("no complete S2_BENCH ready line within 10 s of opening at %d baud" % flash.DEFAULT_BAUD,
                               record["error"])
                 self.assertIn("nothing was retried", record["error"])
                 self.assertEqual(len(self.console.opened), 1, "one open, no second attempt")
@@ -999,8 +1001,8 @@ class BootCheck(Fixture):
             raise OSError("could not open port %s" % port)
 
         cases = (("2 banner lines: the MCU restarted again", Console(later=(0.6, BOOT))),
-                 ("the banner names UART115200, the port was opened at 3000000",
-                  Console(BOOT.replace(b"UART3000000", b"UART115200"))),
+                 ("the banner names UART115200, the port was opened at %d" % flash.DEFAULT_BAUD,
+                  Console(BOOT.replace(RATE, b"UART115200"))),
                  ("output did not pause for 1.0 s within 5 s of the banner", Chatty()))
         for text, console in cases:
             with self.subTest(text=text):
@@ -1013,7 +1015,7 @@ class BootCheck(Fixture):
         console.open = refused
         code, output, _ = self.reset(console=console)
         self.assertEqual((code, self.record()["status"]), (1, "boot_unverified"), output)
-        self.assertIn("did not open at 3000000 baud", self.record()["error"])
+        self.assertIn("did not open at %d baud" % flash.DEFAULT_BAUD, self.record()["error"])
 
     def test_a_later_s2_bench_open_after_a_drained_reset_is_not_flagged(self):
         import s2_bench as bench_runner

@@ -25,6 +25,22 @@
 
 ### Startup checks on hardware (prompt 66 campaign)
 
+- `scripts/sync_watch.py` no longer ends a watch at the first damaged compact
+  line. A `PC` line that fails or lacks its CRC, holds a non-ASCII byte or repeats
+  a sequence number, and a jump in the watch sequence, count as capture gaps:
+  the watch runs to its planned end, the damaged line is never decoded, and the
+  summary records each gap's rx.bin byte offset and host time and fails with
+  "wire capture has N gaps". Counts and intervals exclude the gaps. Run 365 of
+  2026-12-05 lost 16 bytes of one line about 740 s into a 30-minute watch and
+  the old runner stopped there (backlog S45). A `PC` line whose CRC holds but
+  whose fields are invalid, and a damaged `PDOW_` or JSON line, still end the
+  capture.
+- The S2 application UART0 default and every host tool's `--baud` default move
+  from 3,000,000 to 2,000,000 baud (`examples/common/ConsoleBaud.h`), an exact
+  divisor of the S2's 80 MHz UART clock. This is the backlog S45 comparison rate,
+  not a fix: loss of 16 to 64 bytes after the S2's UART FIFO was also seen at
+  115200 baud in November. Images built at 3,000,000 need `--baud 3000000`.
+
 - The S2 and ESP-IDF probe images read the CAN task's stack high-water mark once
   per 100 ms instead of at the end of every owner pass. The read scans the unused
   stack byte by byte; on the S2 it cost about 0.7 ms per pass. The reported

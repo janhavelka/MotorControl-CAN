@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
+import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import sync_watch as watch
@@ -98,6 +99,63 @@ class Port:
         return len(data)
 
 
+# Damage observed after the S2's UART FIFO on this bridge (H04, prompt 66 run 365):
+# 16-byte deletions, deletions that take the newline, single replaced bytes and
+# runs replaced by later bytes, which can repeat an intact line.
+def delete16(line): return line[:12] + line[28:]
+def merge_next(line): return line[:-16]
+def non_ascii(line): return line[:10] + b"\xff" + line[11:]
+def repeat(line): return line + line
+
+
+class DamagingPort(Port):
+    """Applies transport damage to chosen PC lines, numbered from 0 in output order."""
+    def __init__(self, clock, damage):
+        super().__init__(clock)
+        self.damage, self.compact_lines, self.sent = damage, 0, 0
+        self.damaged = []  # (rx.bin offset, damaged bytes)
+    def add(self, line):
+        data = line.encode()
+        if line.startswith("PC "):
+            change = self.damage.get(self.compact_lines)
+            self.compact_lines += 1
+            if change is not None:
+                data = change(data)
+                self.damaged.append((self.sent, data))
+        self.sent += len(data)
+        self.data.extend(data)
+
+
+def run_damaged(test, damage):
+    clock = Clock()
+    port, raw, analysis = DamagingPort(clock, damage), io.BytesIO(), watch.Analysis()
+    result = watch.run(watch.Stream(port, raw, analysis, clock, clock.sleep),
+                       duration_s=1, period_ms=10, expected_elf="a" * 64, poll_s=1)
+    # The watch ran to its planned end: release, disarm, P0 and a complete END.
+    test.assertIsNotNone(analysis.end)
+    test.assertTrue(result["local_tx_complete"])
+    test.assertTrue(any(b"release 1" in command for command in port.writes))
+    test.assertIn(b"P0\n", port.writes)
+    test.assertEqual(sum(b"sync period " in command for command in port.writes), 1)
+    test.assertFalse(result["ok"])
+    summary = result["watch"]
+    test.assertFalse(summary["raw_rx_complete"])
+    test.assertFalse(summary["timing_complete"])
+    test.assertTrue(summary["observed_bounds_valid"])
+    test.assertEqual(summary["errors"][0], "wire capture has %d gaps (%d damaged compact lines, %d missing "
+                     "sequence numbers); counts and intervals exclude them" %
+                     (summary["capture_gaps"], summary["damaged_lines"], summary["missing_records"]))
+    test.assertFalse(any("printed count" in error or "per-ID" in error for error in summary["errors"]))
+    # Every received byte is kept, and each damaged line is located in rx.bin.
+    for offset, data in port.damaged:
+        test.assertEqual(raw.getvalue()[offset:offset + len(data)], data)
+    for bad in summary["bad_lines"]:
+        line = bytes.fromhex(bad["hex"])
+        test.assertEqual(raw.getvalue()[bad["offset"]:bad["offset"] + len(line) + 1], line + b"\n")
+        test.assertEqual(type(bad["host_s"]), float)
+    return summary, port
+
+
 class CompactTests(unittest.TestCase):
     def test_independent_literal_crc_and_time_vectors(self):
         row = watch.decode_compact("PC 1,181,1f4,64,1c4,01020304050607,24e8", 1000000)
@@ -136,8 +194,17 @@ class CompactTests(unittest.TestCase):
     def test_sequence_loss_and_source_drop_cannot_qualify(self):
         analysis = watch.Analysis()
         analysis.accept("PDOW_BEGIN n=0 t=0 seconds=1800 ring=32 ids=16 compact=1 origin=0")
-        with self.assertRaisesRegex(ValueError, "sequence"):
-            analysis.accept(compact("PC 2,181,1,0,1cc,01020304050607"))
+        # A missing sequence number is a capture gap: recorded, never qualifying.
+        analysis.accept(compact("PC 2,181,1,0,1cc,01020304050607"), 77, 1.5)
+        summary = analysis.summary()
+        self.assertEqual((summary["capture_gaps"], summary["damaged_lines"], summary["missing_records"]), (1, 0, 1))
+        self.assertEqual(summary["sequence_jumps"], [dict(expected=1, received=2, offset=77, host_s=1.5)])
+        self.assertEqual(summary["received_frames"], 1)
+        self.assertFalse(summary["raw_rx_complete"])
+        self.assertFalse(summary["timing_complete"])
+        # A repeated summary record has no CRC to classify it as damage: still fatal.
+        with self.assertRaisesRegex(ValueError, "repetition"):
+            analysis.accept("PDOW_SUM n=2 t=1 frames=1 printed=1 unprinted=0 tapDropped=0 untimed=0 sdo=0 idOverflow=0 ids=1")
         analysis = watch.Analysis()
         analysis.accept("PDOW_BEGIN n=0 t=0 seconds=1800 ring=32 ids=16 compact=1 origin=0")
         analysis.accept("PDOW_END n=1 t=1800000000 reason=duration frames=2 printed=0 unprinted=2 tapDropped=1 untimed=0 sdo=0 idOverflow=0")
@@ -309,6 +376,115 @@ class CompactTests(unittest.TestCase):
         with self.assertRaises(ValueError): stream.send(b"p")
         self.assertEqual(len(port.writes), before)
         self.assertEqual(raw.getvalue(), b"PC invalid\n")
+
+    # PC line i carries watch sequence i + 1 and belongs to slot i // 2, ID 181 + i % 2.
+    def test_one_damaged_line_mid_watch_is_one_gap_and_the_watch_continues(self):
+        summary, port = run_damaged(self, {100: delete16})
+        self.assertEqual((summary["capture_gaps"], summary["damaged_lines"], summary["missing_records"]), (1, 1, 1))
+        self.assertEqual((summary["received_frames"], summary["lost_frames"]), (199, 1))
+        bad = summary["bad_lines"][0]
+        self.assertEqual((bad["offset"], bad["reason"], bad["after_sequence"]),
+                         (port.damaged[0][0], "compact checksum mismatch", 100))
+        self.assertEqual(bytes.fromhex(bad["hex"]) + b"\n", port.damaged[0][1])
+        jump = summary["sequence_jumps"][0]
+        self.assertEqual((jump["expected"], jump["received"]), (101, 102))
+        # Coverage excludes the gap: the lost 181 frame is not counted, and no
+        # interval spans it, so 20 ms never appears and each ID loses one interval.
+        ids = summary["ids"]
+        self.assertEqual((ids["385s"]["count"], ids["385s"]["gaps"], ids["385s"]["max_hi_gap"]), (99, 97, 10000))
+        self.assertEqual((ids["386s"]["count"], ids["386s"]["gaps"], ids["386s"]["max_hi_gap"]), (100, 98, 10000))
+        self.assertEqual(sum(ids["385s"]["histogram"]), 97)
+        self.assertEqual((summary["tpdos"]["385"]["count"], summary["tpdos"]["386"]["count"]), (99, 100))
+        self.assertEqual(summary["tpdos"]["385"]["max_hi_gap"], 10000)
+        self.assertIn("TPDO 181 count 99 differs from expected 100; no cycle identity inferred", summary["coverage_errors"])
+
+    def test_several_damaged_lines_count_separate_gaps(self):
+        summary, port = run_damaged(self, {10: delete16, 11: delete16, 50: merge_next, 120: non_ascii, 150: repeat})
+        # 10 and 11 are adjacent: one gap. The merge takes line 51 with it.
+        self.assertEqual((summary["capture_gaps"], summary["damaged_lines"], summary["missing_records"]), (4, 5, 5))
+        self.assertEqual((summary["received_frames"], summary["lost_frames"]), (195, 5))
+        self.assertEqual([bad["reason"] for bad in summary["bad_lines"]],
+                         ["compact checksum mismatch"] * 3 + ["compact line has a non-ASCII byte", "repeated compact sequence"])
+        self.assertEqual([bad["after_sequence"] for bad in summary["bad_lines"]], [10, 10, 50, 120, 151])
+        self.assertEqual([(jump["expected"], jump["received"]) for jump in summary["sequence_jumps"]],
+                         [(11, 13), (51, 53), (121, 122)])
+        # The merged line holds both records' bytes; the repeated copy follows its original.
+        merged = bytes.fromhex(summary["bad_lines"][2]["hex"])
+        self.assertEqual(merged.count(b"PC "), 2)
+        offset, data = port.damaged[4]
+        self.assertEqual(summary["bad_lines"][4]["offset"], offset + len(data) // 2)
+        self.assertEqual(summary["ids"]["385s"]["count"] + summary["ids"]["386s"]["count"], 195)
+        self.assertEqual(summary["ids"]["385s"]["max_hi_gap"], 10000)
+
+    def test_damaged_final_line_is_closed_by_the_native_summaries(self):
+        summary, _ = run_damaged(self, {199: delete16})
+        self.assertEqual((summary["capture_gaps"], summary["damaged_lines"], summary["missing_records"]), (1, 1, 1))
+        self.assertEqual(summary["lost_frames"], 1)
+        self.assertEqual([(jump["expected"], jump["received"]) for jump in summary["sequence_jumps"]], [(200, 201)])
+        self.assertEqual((summary["ids"]["386s"]["count"], summary["tpdos"]["386"]["count"]), (99, 99))
+        self.assertEqual(summary["native_ids"]["386s"]["count"], "100")
+        # A damaged last line with nothing after it leaves the gap's size unknown.
+        analysis = watch.Analysis()
+        analysis.accept("PDOW_BEGIN n=0 t=0 seconds=1 ring=32 ids=16 compact=1 origin=0")
+        analysis.accept(compact("PC 1,181,0,0,1c4,01020304050607"), 64, 0.5)
+        analysis.accept(compact("PC 2,181,2710,0,1c4,01020304050607")[:-1] + "0", 104, 0.5)
+        summary = analysis.summary()
+        self.assertEqual((summary["capture_gaps"], summary["damaged_lines"], summary["missing_records"]), (1, 1, 0))
+        self.assertEqual(summary["received_frames"], 1)
+        self.assertEqual(summary["errors"][:2], ["watch has no complete BEGIN/END",
+                         "wire capture has 1 gaps (1 damaged compact lines, 0 missing sequence numbers); "
+                         "counts and intervals exclude them"])
+
+    def test_gap_details_are_bounded_and_intervals_never_span_a_gap(self):
+        summary, _ = run_damaged(self, {index: delete16 for index in range(0, 200, 2)})
+        self.assertEqual((summary["capture_gaps"], summary["damaged_lines"], summary["missing_records"]), (100, 100, 100))
+        self.assertEqual((len(summary["bad_lines"]), len(summary["sequence_jumps"])), (64, 64))
+        self.assertEqual(summary["gap_records_limit"], 64)
+        self.assertNotIn("385s", summary["ids"])
+        self.assertEqual((summary["ids"]["386s"]["count"], summary["ids"]["386s"]["gaps"]), (100, 0))
+        self.assertIsNone(summary["ids"]["386s"]["max_hi_gap"])
+
+    def test_problems_other_than_line_damage_still_end_the_capture(self):
+        analysis = watch.Analysis()
+        analysis.accept("PDOW_BEGIN n=0 t=0 seconds=1 ring=32 ids=16 compact=1 origin=0")
+        # An intact CRC proves the bytes arrived as sent: a bad field is a protocol error.
+        with self.assertRaisesRegex(ValueError, "time flags"):
+            analysis.accept(compact("PC 1,181,1,1,1cc,01020304050607"))
+        self.assertEqual(analysis.capture_gaps, 0)
+        # A non-ASCII byte outside a PC line has no CRC to classify it.
+        stream = watch.Stream(io.BytesIO(b"STATS running=\xff\n"), io.BytesIO(), watch.Analysis())
+        with self.assertRaises(UnicodeDecodeError):
+            stream.read()
+        self.assertFalse(stream.healthy)
+        clock = Clock()
+        with self.assertRaisesRegex(ValueError, "image"):
+            watch.run(watch.Stream(Port(clock), io.BytesIO(), watch.Analysis(), clock, clock.sleep),
+                      duration_s=1, period_ms=10, expected_elf="b" * 64, poll_s=1)
+
+    def test_genuine_run_365_capture_continues_past_its_damaged_line(self):
+        # Prompt 66 run 365: the old runner stopped here with "compact checksum mismatch".
+        path = Path(__file__).resolve().parents[1] / "docs/bench/20261205-p66/runs.zip"
+        with zipfile.ZipFile(path) as archive:
+            data = archive.read("365-sync20-30min/rx.bin")
+        raw, analysis = io.BytesIO(), watch.Analysis(20000)
+        stream = watch.Stream(io.BytesIO(data), raw, analysis)
+        while stream.read():
+            stream.lines.clear()
+        self.assertTrue(stream.healthy)
+        self.assertEqual(raw.getvalue(), data)
+        summary = analysis.summary(90000)
+        self.assertEqual((summary["capture_gaps"], summary["damaged_lines"], summary["missing_records"]), (1, 1, 1))
+        bad = summary["bad_lines"][0]
+        self.assertEqual((bad["offset"], bad["reason"], bad["after_sequence"]),
+                         (3886074, "compact checksum mismatch", 0x12aec))
+        self.assertEqual(bytes.fromhex(bad["hex"]), b"PC 12aed,182,2c1f507e,740000,86a7")
+        self.assertEqual([(jump["expected"], jump["received"]) for jump in summary["sequence_jumps"]],
+                         [(0x12aed, 0x12aee)])
+        # The original runner had accepted 75488 frames before the damaged line.
+        self.assertEqual(summary["received_frames"], 75488 + 0x12af5 - 0x12aee + 1)
+        self.assertEqual(bytes(stream.buffer), b"PC 12af6,182,2c20836")
+        self.assertIsNone(analysis.end)
+        self.assertFalse(summary["raw_rx_complete"])
 
 
 if __name__ == "__main__":

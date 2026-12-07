@@ -386,7 +386,8 @@ python scripts/s2_flash.py --reset --port COM15 --serial 94A990398B40 --released
   open the port at once at `--baud`, with DTR and RTS deasserted as `s2_bench.py`
   does. For `--flash` that is the built image's rate; for `--reset` it is the
   running image's, so pass `--baud 115200` for an image older than the 3 Mbaud
-  console. They read until one complete `S2_BENCH ready` line and then 1 s without
+  console and `--baud 3000000` for one built at that rate before the 2 Mbaud
+  default. They read until one complete `S2_BENCH ready` line and then 1 s without
   a byte, at most 10 s for the banner and 5 s more for the pause. `boot.bin` keeps
   the bytes. `build.json` `boot` keeps the banner, its rate, the printed reset
   reasons (images before `b6577bb3` print none), the byte count and the hash. No
@@ -1762,6 +1763,6 @@ D14, H04 and T04 in the [backlog](backlog.md) keep the obligations these runs ca
 
 The S2 exposes its compiled capacity and occupied node IDs over the shared console. Protocol 20 PONG reports the application UART baud, controlled node IDs and retained route records. Use addressed dump/release with the exact node and trial ID. A peer can retain a record while another node runs, subject to available internal memory. The pre-existing paired arming recipe still requires two independently checked axes.
 
-The rate trial takes two full dumps of the same retained long record and compares wire bytes, row accounting and the firmware's input/output counters. Preserve the actual capture baud with each record. The host and S2 now default to 3,000,000 baud. All three measured rates passed on this bridge and cable. [Raw fixture evidence and per-rate results](bench/20261202-p75-runtime/README.md)
+The rate trial takes two full dumps of the same retained long record and compares wire bytes, row accounting and the firmware's input/output counters. Preserve the actual capture baud with each record. All three measured rates passed on this bridge and cable. The host and S2 defaulted to 3,000,000 baud after this trial and now default to 2,000,000 baud, for the backlog S45 byte-loss comparison. [Raw fixture evidence and per-rate results](bench/20261202-p75-runtime/README.md)
 
 Offline accounting and UART comparison report the baud and its source. For a standalone capture without rate metadata, supply `--baud` when the recording differs from the reported 115200-baud assumption.

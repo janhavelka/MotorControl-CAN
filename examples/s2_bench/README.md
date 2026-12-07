@@ -199,7 +199,16 @@ through the same console and owner. It streams exact received UART bytes to
 `rx.bin`, keeps bounded RX metrics and cached aggregate SYNC timing, and uses a
 fixed outer deadline without replay. It records no per-frame raw SYNC TX.
 At 115200 baud the output margin for two 100 Hz TPDO streams must be measured;
-sequence, CRC, queue and controller losses remain visible failures. A short
+sequence, CRC, queue and controller losses remain visible failures. A `PC` line
+that fails or lacks its CRC, holds a non-ASCII byte or repeats a sequence number,
+and a jump in the watch sequence, are capture gaps: the watch continues, the
+damaged line is never decoded, and the `watch` object in `summary.json` gives `capture_gaps`,
+`damaged_lines`, `missing_records`, `lost_frames` and, for the first 64 of
+each, `bad_lines` (rx.bin byte offset, host read time, reason, hex) and
+`sequence_jumps`. Counts and intervals exclude the gaps, no interval spans
+one, and the first error reads "wire capture has N gaps", so the result fails.
+A `PC` line with an intact CRC but a bad field, and a damaged `PDOW_` or JSON
+line, still end the capture: they carry no CRC that would show damage. A short
 10 ms capture exposed print-queue overflow despite complete local SYNC and
 native TPDO counts; the compact path now permits up to 48 extra output-only
 byte attempts per turn (64 total), with no input, idle, CAN or buffer change.
@@ -875,7 +884,7 @@ The S2 and ESP-Prog-2 exchange UART0 bytes at the rate in
 The ROM flash tool uses its independently measured 115200 baud. S3 uses USB
 Serial/JTAG. ESP-IDF 5.5.5 declares a 5,000,000 bit/s S2 peripheral limit in
 `components/soc/esp32s2/include/soc/soc_caps.h` (`SOC_UART_BITRATE_MAX`).
-The application defaults to **3,000,000 baud**, the highest rate with two identical long dumps and zero loss or rejection counters on this fixture. Tests also passed at 921600 and 2,000,000 baud. [Recorded measurements](../../docs/bench/20261202-p75-runtime/README.md)
+The application defaults to **2,000,000 baud**, an exact UART clock divisor on the S2. The fixture gave two identical long dumps and zero loss or rejection counters at 921600, 2,000,000 and 3,000,000 baud. The default was 3,000,000 until backlog S45 found byte loss in long runs at that rate; the comparison between the two rates is still to be measured. [Recorded measurements](../../docs/bench/20261202-p75-runtime/README.md)
 Override the application rate with `--baud` on both the S2 builder
 and runner. Direct IDF builds accept `-DMOTORCONTROLCAN_CONSOLE_BAUD=921600`.
 The 2026-11-17 campaign recorded the earlier 115200-baud firmware. Preserve the

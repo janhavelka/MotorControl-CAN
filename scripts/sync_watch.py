@@ -6,6 +6,9 @@ No CAN receiver, PDO configuration, NMT, enable, motion, recovery or retry is ad
 The caller first establishes the released fixture, both TPDO1 type1 configurations,
 Operational state and exclusive producer. Software times are never wire times or
 qualified same-cycle identities. Raw SYNC TX is represented by retained aggregates.
+A damaged compact line or a missing watch sequence number is a capture gap: it is
+recorded with its rx.bin byte offset and host time, the watch continues and the
+result fails. Other damaged or unexpected lines still end the capture.
 """
 from __future__ import annotations
 import argparse
@@ -27,6 +30,14 @@ MAX_BYTES, MAX_LINE = 64 << 20, 2048
 GAP_LIMITS = (5000, 9000, 9500, 10000, 10500, 11000, 20000)
 TPDO_IDS = (0x181, 0x182)
 TPDO_DLC = 7  # Explicit fixture TPDO1 map: 6041/16, 6061/8, 6064/32 bits.
+GAP_RECORDS = 64  # Damaged lines and sequence jumps kept in detail each; all are counted.
+
+
+class CompactDamage(ValueError):
+    """A PC line whose bytes did not arrive intact: its CRC cannot be checked or fails.
+
+    A line that passes its CRC but breaks the format is a protocol error, not damage.
+    """
 
 
 def uint(text, limit=U64, base=10):
@@ -47,11 +58,13 @@ def decode_compact(line, origin):
     """
     if type(origin) is not int or not 0 <= origin <= U64 or not line.startswith("PC "):
         raise ValueError("compact frame needs its exact BEGIN origin")
+    if not line.isascii():
+        raise CompactDamage("compact line has a non-ASCII byte")
     body, separator, checksum = line.rpartition(",")
     if not separator or re.fullmatch(r"[0-9a-f]{4}", checksum) is None:
-        raise ValueError("compact checksum shape")
+        raise CompactDamage("compact checksum shape")
     if binascii.crc_hqx(body.encode("ascii"), 0xffff) != int(checksum, 16):
-        raise ValueError("compact checksum mismatch")
+        raise CompactDamage("compact checksum mismatch")
     parts = body[3:].split(",")
     if len(parts) != 6:
         raise ValueError("compact frame field count")
@@ -93,6 +106,13 @@ class Analysis:
 
     Only standard data frames with the explicit seven-byte fixture map count
     toward expected TPDO coverage. Raw-ID timing and accounting retain every frame.
+
+    Capture gaps: a PC line that arrives damaged (CRC fails or cannot be checked,
+    a non-ASCII byte, or an intact copy of a sequence number already seen) and a
+    forward jump in the watch sequence are recorded and the watch continues.
+    Consecutive damaged lines and the jump that follows them are one gap. A
+    damaged line is never decoded into counts, payloads or times, and no
+    interval statistic spans a gap. Any gap makes raw reception incomplete.
     """
     def __init__(self, period_us=10000):
         self.period_us = period_us
@@ -104,6 +124,9 @@ class Analysis:
         self.rejected_tpdos = 0
         self.last_summary = None
         self.stopping = False
+        self.capture_gaps = self.damaged_lines = self.missing_records = 0
+        self.bad_lines, self.sequence_jumps = [], []
+        self.gap_open = False
 
     def add_frame(self, stats, frame):
         """Update one bounded metric set; return false for invalid receive timing."""
@@ -139,12 +162,22 @@ class Analysis:
                     lower_over_period=0, upper_below_period=0, payload_changes=0, data=None,
                     min_interval_lower=None, max_interval_upper=None)
 
-    def accept(self, line):
+    def accept(self, line, offset=None, host_s=None):
+        """Account one received line; offset is its first byte in rx.bin, host_s the read time."""
         if line.startswith("PC "):
             if self.begin is None or self.end is not None:
                 raise ValueError("compact frame outside active watch")
-            frame = decode_compact(line, uint(self.begin["origin"]))
-            self.sequence(frame["n"])
+            try:
+                frame = decode_compact(line, uint(self.begin["origin"]))
+            except CompactDamage as damage:
+                self.damaged(line, str(damage), offset, host_s)
+                return
+            if frame["n"] < self.next_sequence:
+                # Observed bridge damage includes runs replaced by the bytes 64 later,
+                # which can repeat an intact line. Count it once only.
+                self.damaged(line, "repeated compact sequence", offset, host_s)
+                return
+            self.sequence(frame["n"], offset, host_s)
             self.frames += 1
             self.raw_payload_bytes += 0 if frame["data"] == "-" else len(frame["data"]) // 2
             if frame["id"] in TPDO_IDS:
@@ -178,7 +211,7 @@ class Analysis:
         if not {"n", "t"}.issubset(values):
             raise ValueError("watch record lacks sequence/time")
         sequence = uint(values["n"], U32)
-        self.sequence(sequence)
+        self.sequence(sequence, offset, host_s)
         uint(values["t"])
         if kind == "PDOW_BEGIN":
             if self.begin is not None or values.get("compact") != "1" or sequence:
@@ -203,15 +236,47 @@ class Analysis:
         else:
             raise ValueError("unexpected verbose/unknown watch record in compact capture")
 
-    def sequence(self, value):
-        if value != self.next_sequence:
-            raise ValueError("watch console sequence gap/repetition")
-        self.next_sequence += 1
+    def sequence(self, value, offset=None, host_s=None):
+        """Advance past one intact watch record; a forward jump is a capture gap."""
+        if value < self.next_sequence:
+            raise ValueError("watch console sequence repetition")
+        if value > self.next_sequence:
+            self.open_gap()
+            self.missing_records += value - self.next_sequence
+            if len(self.sequence_jumps) < GAP_RECORDS:
+                self.sequence_jumps.append(dict(expected=self.next_sequence, received=value,
+                                                offset=offset, host_s=host_s))
+        self.gap_open = False
+        self.next_sequence = value + 1
+
+    def open_gap(self):
+        if self.gap_open:
+            return
+        self.capture_gaps += 1
+        self.gap_open = True
+        # The lost records' identifiers are unknown: restart every interval series.
+        for stats in list(self.ids.values()) + list(self.tpdos.values()):
+            stats["last"] = None
+
+    def damaged(self, line, reason, offset, host_s):
+        """Record one damaged PC line as part of a capture gap without decoding it."""
+        self.open_gap()
+        self.damaged_lines += 1
+        if len(self.bad_lines) < GAP_RECORDS:
+            raw = line.encode("latin-1", "replace")
+            self.bad_lines.append(dict(offset=offset, host_s=host_s, reason=reason,
+                                       after_sequence=self.next_sequence - 1,
+                                       length=len(raw), hex=raw.hex()))
 
     def summary(self, expected_count=None):
         raw_errors, timing_errors, coverage_errors = [], [], []
         if self.begin is None or self.end is None:
             raw_errors.append("watch has no complete BEGIN/END")
+        lost_frames = None
+        if self.capture_gaps:
+            raw_errors.append("wire capture has %d gaps (%d damaged compact lines, %d missing sequence numbers); "
+                              "counts and intervals exclude them" %
+                              (self.capture_gaps, self.damaged_lines, self.missing_records))
         if self.end is not None:
             for name in ("unprinted", "tapDropped", "sdo"):
                 if uint(self.end[name], U32):
@@ -222,15 +287,20 @@ class Analysis:
                 coverage_errors.append("watch per-ID metrics overflowed")
             if uint(self.end["frames"]) != uint(self.end["printed"]) + uint(self.end["unprinted"]):
                 raw_errors.append("native frame accounting differs")
-            if self.frames != uint(self.end["printed"]):
-                raw_errors.append("host compact frame count differs from native printed count")
+            # Only a missing sequence number can hide a printed frame from the host.
+            lost_frames = uint(self.end["printed"]) - self.frames
+            if not 0 <= lost_frames <= self.missing_records:
+                raw_errors.append("host compact frame count differs from native printed count" +
+                                  (" beyond its capture gaps" if self.capture_gaps else ""))
         if self.invalid_time:
             timing_errors.append("invalid/untimed receive bounds")
         ids = {}
         for key, stats in self.ids.items():
             ids[key] = self.stats_summary(stats)
             native = self.native_ids.get(key)
-            if self.end is not None and (native is None or uint(native["count"], U32) != stats["count"]):
+            # A per-ID deficit is expected after missing records; the total bound above checks it.
+            if self.end is not None and (native is None or uint(native["count"], U32) < stats["count"] or
+                                         uint(native["count"], U32) != stats["count"] and not self.missing_records):
                 coverage_errors.append("host/native per-ID count mismatch: " + key)
         if self.rejected_tpdos:
             coverage_errors.append("target TPDO identifiers include extended, RTR or wrong-DLC frames")
@@ -244,6 +314,10 @@ class Analysis:
                     errors=raw_errors + timing_errors + coverage_errors,
                     raw_errors=raw_errors, timing_errors=timing_errors, coverage_errors=coverage_errors,
                     received_frames=self.frames, invalid_time=self.invalid_time, ids=ids,
+                    capture_gaps=self.capture_gaps, damaged_lines=self.damaged_lines,
+                    missing_records=self.missing_records, lost_frames=lost_frames,
+                    bad_lines=self.bad_lines, sequence_jumps=self.sequence_jumps,
+                    gap_records_limit=GAP_RECORDS,
                     tpdos={str(identifier): self.stats_summary(stats) for identifier, stats in self.tpdos.items()},
                     rejected_tpdo_frames=self.rejected_tpdos, expected_tpdo_dlc=TPDO_DLC,
                     native_ids=self.native_ids, histogram_upper_limits_us=list(GAP_LIMITS),
@@ -262,7 +336,7 @@ class Stream:
     def __init__(self, port, raw, analysis, clock=time.monotonic, sleeper=time.sleep):
         self.port, self.raw, self.analysis, self.clock, self.sleep = port, raw, analysis, clock, sleeper
         self.buffer, self.lines = bytearray(), deque()
-        self.bytes = 0
+        self.bytes = self.line_start = 0
         self.healthy = True
         self.console_records = {}
         self.handoffs = []
@@ -284,12 +358,17 @@ class Stream:
             if self.raw.write(data) != len(data):
                 raise OSError("short raw evidence write")
             self.raw.flush()
+            base, host_s = self.bytes, self.clock()
             self.bytes += len(data)
-            for byte in data:
+            for index, byte in enumerate(data):
                 if byte == 10:
-                    line = self.buffer.rstrip(b"\r").decode("ascii")
+                    text = self.buffer.rstrip(b"\r")
+                    # A PC line carries a CRC, so Analysis classifies its damage
+                    # itself; any other line with a non-ASCII byte stays fatal.
+                    line = text.decode("latin-1" if text.startswith(b"PC ") else "ascii")
                     self.buffer.clear()
-                    self.analysis.accept(line)
+                    offset, self.line_start = self.line_start, base + index + 1
+                    self.analysis.accept(line, offset, host_s)
                     row = json_record(line)
                     if row is not None and row["id"]:
                         key = row["id"], row["type"]
@@ -508,7 +587,8 @@ def main(argv=None):
             except Exception as error:
                 result.update(ok=False, close_error=str(error))
         (args.output / "summary.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
-    print(json.dumps(dict(ok=result["ok"], output=str(args.output))))
+    print(json.dumps(dict(ok=result["ok"], output=str(args.output),
+                          capture_gaps=result.get("watch", {}).get("capture_gaps"))))
     return 0 if result["ok"] else 1
 
 
