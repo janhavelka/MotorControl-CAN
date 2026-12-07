@@ -29,12 +29,14 @@ struct ProbeSyncTiming {
     /// terminals with a handoff: how long a finished slot report waited for this helper.
     uint64_t maxConsumeDelayUs = 0;
     /// Largest helper consumption time minus the slot's fixed due time, for terminals with a
-    /// handoff. A slot continues the schedule only when this stays below the period.
+    /// handoff. The schedule judges a slot at the owner's terminal time, so an age at or past
+    /// the period does not by itself end the schedule.
     uint64_t maxSlotAgeUs = 0;
     /// Consumption delays below 250, 500, 1000, 2000 and 5000 us, then 5000 us or longer.
     uint32_t consumeDelayBins[LATENCY_BINS] = {};
     /// Slot ages below 25, 50, 75, 90 and 100 percent of the period, then at or past the
-    /// slot's cutoff (that slot ended the schedule with MISSED_DEADLINE).
+    /// slot's cutoff (consumed after its window; the slot still counts when the owner's
+    /// terminal time came before the cutoff).
     uint32_t slotAgeBins[LATENCY_BINS] = {};
     bool invalid = false; ///< Inconsistent timestamp ordering; measurements cannot qualify timing.
 };

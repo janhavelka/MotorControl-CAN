@@ -242,6 +242,108 @@ void evidence() {
     }
 }
 
+// Backlog S33: the slot cutoff is judged when the owner established the outcome, not when
+// the application consumed it. options(): origin 100, period 10, count 3, so slot k's window
+// is [100 + 10k, 110 + 10k).
+C::SyncCompletion timed(const C::SyncWork& work, uint64_t completedUs,
+                        C::SyncOutcome outcome = C::SyncOutcome::LOCAL_TX) {
+    C::SyncCompletion result = completion(work, outcome);
+    result.completedTimeKnown = true;
+    result.completedUs = completedUs;
+    return result;
+}
+
+void completionTime() {
+    { // Established inside the window, consumed after the cutoff: the schedule continues.
+        C::SyncContext context;
+        CHECK(C::prepareSync(options(), 0, context));
+        C::SyncWork work;
+        CHECK(C::nextSync(context, 100, work) && work.available);
+        CHECK(C::advanceSync(context, timed(work, 109), 115));
+        CHECK(context.state == C::SyncState::ACTIVE && context.outcome == C::SyncOutcome::NONE);
+        CHECK(context.transmittedCount == 1 && context.nextSlot == 1 && context.lastNowUs == 115);
+        CHECK(context.lastCompletion.completedTimeKnown);
+        CHECK(context.lastCompletion.completedUs == 109);
+        // The next slot keeps its fixed window; it is already due, never moved or doubled.
+        CHECK(C::nextSync(context, 115, work) && work.available && work.slot == 1);
+        CHECK(work.dueUs == 110 && work.expiresUs == 120);
+        CHECK(C::advanceSync(context, timed(work, 119), 119));
+        CHECK(C::nextSync(context, 120, work) && work.available && work.slot == 2);
+        // The last slot, established before the final cutoff, succeeds even when consumed later.
+        CHECK(C::advanceSync(context, timed(work, 120), 500));
+        CHECK(context.state == C::SyncState::SUCCEEDED && context.transmittedCount == 3);
+    }
+    { // Established at the cutoff: missed, while the confirmed TX stays evidence.
+        C::SyncContext context;
+        CHECK(C::prepareSync(options(), 0, context));
+        C::SyncWork work;
+        CHECK(C::nextSync(context, 100, work));
+        CHECK(C::advanceSync(context, timed(work, 110), 110));
+        CHECK(context.state == C::SyncState::FAILED);
+        CHECK(context.outcome == C::SyncOutcome::MISSED_DEADLINE);
+        CHECK(context.transmittedCount == 1 && context.lastCompletion.transmissionConfirmed);
+    }
+    { // Without a known time the consuming call decides, as before; completedUs is ignored.
+        C::SyncContext context;
+        CHECK(C::prepareSync(options(), 0, context));
+        C::SyncWork work;
+        CHECK(C::nextSync(context, 100, work));
+        C::SyncCompletion untimed = completion(work);
+        untimed.completedUs = 101;
+        CHECK(C::advanceSync(context, untimed, 110));
+        CHECK(context.outcome == C::SyncOutcome::MISSED_DEADLINE && context.transmittedCount == 1);
+    }
+    { // A time outside [due, now] is not evidence and changes nothing.
+        C::SyncContext context;
+        CHECK(C::prepareSync(options(), 0, context));
+        C::SyncWork work;
+        CHECK(C::nextSync(context, 104, work) && work.available);
+        for (uint64_t bad : {uint64_t(99), uint64_t(106), UINT64_MAX}) {
+            const Saved<C::SyncContext> before(context);
+            CHECK(C::advanceSync(context, timed(work, bad), 105).code == M::Err::INVALID_CONFIG);
+            CHECK(before.unchanged(context));
+        }
+        // Inclusive bounds, also below the last progression time: the owner may have finished
+        // before the application's previous call saw the report.
+        C::SyncContext lower = context;
+        CHECK(C::advanceSync(lower, timed(work, 100), 105) && lower.nextSlot == 1);
+        CHECK(lower.lastNowUs == 105 && lower.state == C::SyncState::ACTIVE);
+        CHECK(C::advanceSync(context, timed(work, 105), 105) && context.nextSlot == 1);
+    }
+    { // Consumed past the next slot's cutoff too: that slot is missed now, no catch-up.
+        C::SyncContext context;
+        CHECK(C::prepareSync(options(), 0, context));
+        C::SyncWork work;
+        CHECK(C::nextSync(context, 100, work));
+        CHECK(C::advanceSync(context, timed(work, 105), 120));
+        CHECK(context.state == C::SyncState::FAILED);
+        CHECK(context.outcome == C::SyncOutcome::MISSED_DEADLINE);
+        CHECK(context.transmittedCount == 1 && context.nextSlot == 1);
+        CHECK(!context.awaitingCompletion);
+        CHECK(C::nextSync(context, 120, work) && !work.available);
+    }
+    { // An owner failure established in time keeps its own cause.
+        C::SyncContext context;
+        CHECK(C::prepareSync(options(), 0, context));
+        C::SyncWork work;
+        CHECK(C::nextSync(context, 100, work));
+        C::SyncCompletion failure = timed(work, 104, C::SyncOutcome::TRANSPORT_ERROR);
+        failure.transmissionPossible = true;
+        CHECK(C::advanceSync(context, failure, 130));
+        CHECK(context.outcome == C::SyncOutcome::TRANSPORT_ERROR && context.transmissionPossible);
+    }
+    { // An expiry the schedule already recorded at its own call is never undone.
+        C::SyncContext context;
+        CHECK(C::prepareSync(options(), 0, context));
+        C::SyncWork work, next;
+        CHECK(C::nextSync(context, 100, work));
+        CHECK(C::nextSync(context, 110, next) && !next.available);
+        CHECK(context.outcome == C::SyncOutcome::MISSED_DEADLINE);
+        CHECK(C::advanceSync(context, timed(work, 105), 111));
+        CHECK(context.outcome == C::SyncOutcome::MISSED_DEADLINE && context.transmittedCount == 1);
+    }
+}
+
 void limits() {
     C::SyncContext context;
     C::SyncOptions value = options();
@@ -307,6 +409,7 @@ int main() {
     fixedOriginAndCount();
     deadlinesAndRetirement();
     evidence();
+    completionTime();
     limits();
     interruptions();
     std::puts("SYNC codec and finite caller-clock schedule passed");

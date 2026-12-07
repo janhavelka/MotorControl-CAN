@@ -35,7 +35,11 @@ void expire(SyncContext& context, uint64_t nowUs) noexcept {
     }
 }
 
-bool validCompletion(const SyncCompletion& completion) noexcept {
+bool validCompletion(const SyncCompletion& completion, const SyncWork& pending,
+                     uint64_t nowUs) noexcept {
+    if (completion.completedTimeKnown &&
+        (completion.completedUs < pending.dueUs || completion.completedUs > nowUs))
+        return false;
     if (completion.outcome == SyncOutcome::LOCAL_TX)
         return completion.transmissionPossible && completion.transmissionConfirmed;
     if (completion.transmissionConfirmed)
@@ -132,9 +136,12 @@ Status advanceSync(SyncContext& context, const SyncCompletion& completion,
         return Status(Err::ILLEGAL_VALUE, 0, "SYNC completion overlaps context");
     if (!context.awaitingCompletion || nowUs < context.lastNowUs ||
         completion.generation != context.pending.generation ||
-        completion.slot != context.pending.slot || !validCompletion(completion))
+        completion.slot != context.pending.slot ||
+        !validCompletion(completion, context.pending, nowUs))
         return Status(Err::INVALID_CONFIG, 0, "invalid SYNC terminal evidence");
-    expire(context, nowUs);
+    // The slot is decided by when its outcome was established, not by when the application
+    // got to consume the report. Without that time, consumption is the only safe bound.
+    expire(context, completion.completedTimeKnown ? completion.completedUs : nowUs);
     context.lastNowUs = nowUs;
     context.lastCompletion = completion;
     context.completionPresent = true;
@@ -154,6 +161,7 @@ Status advanceSync(SyncContext& context, const SyncCompletion& completion,
         context.outcome = SyncOutcome::LOCAL_TX;
     } else {
         context.state = SyncState::ACTIVE;
+        expire(context, nowUs); // The next slot's own window is judged at this call's time.
     }
     return Ok();
 }

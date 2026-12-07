@@ -38,7 +38,7 @@ unsigned delayBin(uint64_t delayUs) noexcept {
     return bin;
 }
 // Age against the period in percent; an age at or past the period is the last bin, the slot
-// whose consumption came at or after its cutoff.
+// whose consumption came at or after its cutoff (its outcome is judged at the owner's time).
 unsigned ageBin(uint64_t ageUs, uint64_t periodUs) noexcept {
     if (ageUs >= periodUs)
         return ProbeSyncTiming::LATENCY_BINS - 1;

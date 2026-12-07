@@ -370,6 +370,8 @@ void helperTimeBoundaries() {
 // Run38 established timely owner completion followed by late application consumption.
 // These are synthetic phase times: the live record contains only an aggregate report-delay
 // maximum, so this test does not invent the last live owner's exact completion timestamp.
+// Backlog S33: the schedule judges the slot at the owner's terminal time, so a report the
+// owner finished before the cutoff continues the schedule however late the helper consumes it.
 void ownerTerminalBeforeCutoffHelperAfterCutoff() {
     for (uint64_t offset : {uint64_t(0), uint64_t(1), uint64_t(725)}) {
         Rig r;
@@ -394,33 +396,58 @@ void ownerTerminalBeforeCutoffHelperAfterCutoff() {
         CHECK(c.lastNowUs == consumeAt && c.completionPresent);
         CHECK(c.lastCompletion.outcome == C::SyncOutcome::LOCAL_TX &&
               c.lastCompletion.transmissionPossible && c.lastCompletion.transmissionConfirmed);
+        CHECK(c.lastCompletion.completedTimeKnown && c.lastCompletion.completedUs == reportAt);
         CHECK(r.sync.timing().terminals == 1 && r.sync.timing().confirmed == 1 &&
               r.sync.timing().handoffs == 1 && !r.sync.timing().invalid);
         CHECK(r.sync.timing().lastHandoffUs == handoff &&
               r.sync.timing().maxReportDelayUs == reportAt - handoff);
         // Consumption delay and slot age, each at its inclusive lower bin bound: 1999 us is
-        // below 2000, 2000 is not; an age of 9999 us is below the 10 ms period, 10000 is the
-        // consumption at the cutoff that ended the schedule.
+        // below 2000, 2000 is not; an age of 9999 us is below the 10 ms period, 10000 is a
+        // consumption at the cutoff.
         const auto& t = r.sync.timing();
         CHECK(t.maxConsumeDelayUs == consumeAt - reportAt && t.maxSlotAgeUs == consumeAt - origin);
         for (unsigned bin = 0; bin < E::ProbeSyncTiming::LATENCY_BINS; ++bin) {
             CHECK(t.consumeDelayBins[bin] == (bin == (offset ? 4u : 3u) ? 1u : 0u));
             CHECK(t.slotAgeBins[bin] == (bin == (offset ? 5u : 4u) ? 1u : 0u));
         }
-        if (offset == 0) {
-            CHECK(c.state == C::SyncState::ACTIVE && c.outcome == C::SyncOutcome::NONE);
-            CHECK(r.sync.cancel(consumeAt));
-        } else {
-            CHECK(c.state == C::SyncState::FAILED && c.outcome == C::SyncOutcome::MISSED_DEADLINE);
-            CHECK(!r.sync.active() && r.sync.retained());
-            // A local confirmed TX remains evidence, never permission for catch-up/replay.
-            CHECK(r.sync.service(cutoff + 50000));
-            CHECK(r.owner.service(cutoff + 50000, send));
-            CHECK(c.outcome == C::SyncOutcome::MISSED_DEADLINE && c.transmittedCount == 1);
-            CHECK(r.wire.transmitted == 1 && r.sync.timing().terminals == 1);
-        }
+        // The owner finished before the cutoff, so the late consumption keeps the schedule.
+        CHECK(c.state == C::SyncState::ACTIVE && c.outcome == C::SyncOutcome::NONE);
+        CHECK(r.sync.active());
+        // Slot 1 keeps its fixed window [cutoff, cutoff + period): no catch-up or extra frame.
+        const uint64_t second = consumeAt < cutoff ? cutoff : consumeAt;
+        CHECK(r.sync.service(second));
+        CHECK(r.owner.service(second + 1, send) && r.wire.transmitted == 2);
+        CHECK(r.owner.service(second + 2, reports));
+        CHECK(r.sync.service(second + 3));
+        CHECK(c.state == C::SyncState::SUCCEEDED && c.transmittedCount == 2);
+        CHECK(r.wire.transmitted == 2 && !r.sync.active());
         CHECK(r.sync.release());
-        CHECK(r.sync.timing().confirmed == 1); // Release preserves the diagnostic history.
+        CHECK(r.sync.timing().confirmed == 2); // Release preserves the diagnostic history.
+    }
+    { // The owner reached the cutoff before it read the TX report: the slot is missed.
+        Rig r;
+        const uint64_t origin = 1000000, period = 10000, cutoff = origin + period;
+        CHECK(r.owner.armSync(0x80, origin));
+        CHECK(r.sync.request(period, 2, origin));
+        CHECK(r.sync.service(origin));
+        O::ServiceBudget send;
+        send.tx = 1;
+        CHECK(r.owner.service(origin + 2755, send));
+        O::ServiceBudget reports;
+        reports.events = 1;
+        CHECK(r.owner.service(cutoff, reports));
+        CHECK(r.sync.service(cutoff + 1));
+        const auto& c = r.sync.context();
+        CHECK(c.state == C::SyncState::FAILED && c.outcome == C::SyncOutcome::MISSED_DEADLINE);
+        CHECK(c.lastCompletion.completedTimeKnown && c.lastCompletion.completedUs == cutoff);
+        CHECK(c.transmittedCount == 0 && c.transmissionPossible);
+        CHECK(!r.sync.active() && r.sync.retained());
+        // A possible TX remains evidence, never permission for catch-up/replay.
+        CHECK(r.sync.service(cutoff + 50000));
+        CHECK(r.owner.service(cutoff + 50000, send));
+        CHECK(r.wire.transmitted == 1 && r.sync.timing().terminals == 1);
+        CHECK(r.sync.timing().confirmed == 0 && r.sync.timing().handoffs == 1);
+        CHECK(r.sync.release());
     }
 }
 

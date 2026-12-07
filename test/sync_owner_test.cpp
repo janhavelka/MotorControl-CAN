@@ -105,6 +105,8 @@ void independentCapacityAndFirstTerminal() {
     CHECK(result->service.transmissionConfirmed && result->service.transmissionPossible);
     CHECK(!r.owner.cancelSync(id, 2));
     CHECK(r.owner.syncResult(id)->completedUs == 1);
+    // The schedule's evidence carries the same terminal time (backlog S33).
+    CHECK(result->service.completedTimeKnown && result->service.completedUs == 1);
     CHECK(r.owner.stats().txFrames == 1);
     CHECK(r.owner.releaseSync(id));
     CHECK(!r.owner.releaseSync(id));
@@ -120,6 +122,8 @@ void deadlineAndRetirement() {
     r.wire.report(0);
     r.turn(5, 0, 0);
     CHECK(r.owner.syncResult(id)->service.outcome == C::SyncOutcome::MISSED_DEADLINE);
+    CHECK(r.owner.syncResult(id)->service.completedTimeKnown);
+    CHECK(r.owner.syncResult(id)->service.completedUs == 5);
     CHECK(r.owner.syncResult(id)->service.transmissionPossible);
     CHECK(!r.owner.syncResult(id)->service.transmissionConfirmed);
     CHECK(!r.owner.syncArmed() && r.owner.resources().syncTxPending);

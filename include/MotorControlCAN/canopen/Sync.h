@@ -79,7 +79,15 @@ struct SyncCompletion {
     SyncOutcome outcome = SyncOutcome::NONE; ///< LOCAL_TX or a documented owner failure.
     bool transmissionPossible = false; ///< Cannot exclude that this frame left the host.
     bool transmissionConfirmed = false; ///< Actual controller TX; requires LOCAL_TX and possible.
+    /// True when completedUs states when the owner established this outcome. False keeps
+    /// judging the slot cutoff at the consuming advanceSync call's supplied time.
+    bool completedTimeKnown = false;
     int32_t controllerDetail = 0; ///< Opaque retained local transport detail.
+    /// Supplied monotonic microseconds, on the schedule's clock, at which the owner established
+    /// this outcome; meaningful when completedTimeKnown. For LOCAL_TX it is an upper bound on
+    /// controller TX completion, never a CAN wire timestamp. advanceSync requires it at least
+    /// the yielded slot's due time and at most its own supplied time.
+    uint64_t completedUs = 0;
 };
 
 /** Caller-owned bounded context; serialize calls and do not mutate fields directly.
@@ -135,11 +143,18 @@ Status nextSync(SyncContext& context, uint64_t nowUs, SyncWork& output) noexcept
  * be unconfirmed, and REFUSED must exclude transmission. NONE is not an owner
  * terminal. Owner MISSED_DEADLINE retains its immutable cutoff result even when
  * application processing is delayed. Failures disarm and never retry.
+ * The pending slot's cutoff is judged at the completion's completedUs when
+ * completedTimeKnown, otherwise at nowUs. A report the owner established before
+ * the cutoff therefore keeps its outcome when the application consumes it later;
+ * the next slot's window is still judged at nowUs and is never extended.
  * @param[in,out] context Must retain exactly one yielded, unretired identity.
- * @param[in] completion Borrowed checked report, copied on success. No overlap with context.
- * @param[in] nowUs Nondecreasing supplied microseconds. At/after the slot cutoff,
- * retain MISSED_DEADLINE even if a late report confirms TX. An existing terminal
- * cause stays unchanged, but late possible/confirmed evidence remains retained.
+ * @param[in] completion Borrowed checked report, copied on success. No overlap with
+ * context. A known completedUs must lie in [pending dueUs, nowUs].
+ * @param[in] nowUs Nondecreasing supplied microseconds. When the judged time is
+ * at/after the slot cutoff, retain MISSED_DEADLINE even if the report confirms TX.
+ * An existing terminal cause stays unchanged, but late possible/confirmed evidence
+ * remains retained. After LOCAL_TX, a following slot whose cutoff nowUs already
+ * reached ends the schedule with MISSED_DEADLINE, as the next nextSync would.
  * @return INVALID_CONFIG for state/time/correlation/evidence; ILLEGAL_VALUE for
  * overlap; otherwise OK. Context unchanged on call failure; detail zero.
  */

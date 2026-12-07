@@ -1669,12 +1669,16 @@ C::SyncContext syncPasses(bool syncTurns, E::ProbeSyncTiming& timing) {
 void syncTurnsKeepTenMillisecondSlots() {
     E::ProbeSyncTiming timing;
     // The console's turn alone: slot 0 falls due at the console turn that requests it, is
-    // admitted a pass later, handed off at that pass's end and consumed at the console turn
-    // after that, 12 ms after its due time. The processing-time cutoff ends the schedule.
+    // admitted a pass later, handed off at that pass's end, finished by the next owner turn
+    // (7.5 ms after due, inside its window) and consumed at the console turn after that, 12 ms
+    // after due. The slot is judged at the owner's time, so it counts. Slot 1 (due 10 ms after
+    // origin) is admitted only at the console turn 8 ms after its due time, finished 9.5 ms
+    // after it and consumed at 14 ms. Slot 2's window closes at the console turn that would
+    // admit it, which ends the schedule.
     C::SyncContext context = syncPasses(false, timing);
     CHECK(context.state == C::SyncState::FAILED && context.outcome == C::SyncOutcome::MISSED_DEADLINE);
-    CHECK(context.transmittedCount == 1 && timing.maxSlotAgeUs == 12000);
-    CHECK(timing.maxConsumeDelayUs == 4500 && timing.slotAgeBins[E::ProbeSyncTiming::LATENCY_BINS - 1] == 1);
+    CHECK(context.transmittedCount == 2 && timing.maxSlotAgeUs == 14000);
+    CHECK(timing.maxConsumeDelayUs == 4500 && timing.slotAgeBins[E::ProbeSyncTiming::LATENCY_BINS - 1] == 2);
     // With the application's SYNC turns the same passes keep every slot: a slot is admitted and
     // handed off in the pass where it falls due, and its report consumed 0.2 ms after the owner
     // turn that finished it. The worst age, 5.7 ms, is a slot due just after a pass's early

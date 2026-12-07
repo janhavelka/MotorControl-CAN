@@ -777,8 +777,9 @@ a finished slot report waited for the helper and `age_us` the largest time from 
 slot's due time to that consumption, both decimal-string microseconds.
 `consume_bins` counts consumption delays below 250, 500, 1000, 2000 and 5000 us
 and longer; `age_bins` counts slot ages below 25, 50, 75, 90 and 100 percent of the
-period and at or past it (the slot that ended the schedule late). Only terminals
-with a handoff are measured; `invalid` has the same meaning as in `sync timing`.
+period and at or past it (consumed after its window). A slot is judged at the
+owner's terminal time, so a late consumption alone does not end the schedule. Only
+terminals with a handoff are measured; `invalid` has the same meaning as in `sync timing`.
 
 An owner deadline/cancel terminal is immutable. TX counts in the operation result
 cover confirmation delivered to that result; a later matching hardware report

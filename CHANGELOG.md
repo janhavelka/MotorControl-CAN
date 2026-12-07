@@ -89,6 +89,11 @@ Core and Lichuan profile:
   sources were added during this release, for example `DriverReads.cpp`, `Tuning.cpp`,
   `NodeSetting.cpp` and `StopInput.cpp` under `src/profiles/lichuan_c/`. The package's
   own build files already include them.
+- `CANOPEN::SyncCompletion` gains `completedTimeKnown` and `completedUs`. With the time
+  known, `advanceSync` judges the slot cutoff at `completedUs` (which must lie between the
+  slot's due time and the call's `nowUs`) instead of at `nowUs`, so a confirmed slot the
+  owner finished in its window is no longer `MISSED_DEADLINE` when the application reads
+  it late. A completion built without the time keeps the earlier rule.
 
 Bus package and owner:
 
@@ -397,8 +402,10 @@ Examples, console and tools:
 ### SYNC and PDO
 
 - Finite host SYNC schedule with a fixed origin, its own owner capacity and the
-  conditional TPDO1 transmission type 1 or 255. A slot not consumed before its cutoff
-  ends the schedule with `MISSED_DEADLINE`.
+  conditional TPDO1 transmission type 1 or 255. A slot ends the schedule with
+  `MISSED_DEADLINE` when the owner has not finished it before its cutoff; the owner
+  stamps each SYNC terminal with its processing time, and the next slot's window is
+  never extended (backlog S33).
 - Passive PDO observation with qualified delivery time; a confirmed map and a new host
   epoch do not qualify delayed samples on a reused route.
 - Examples progress the SYNC schedule after the owner turn and after the last admission
@@ -482,8 +489,11 @@ Examples, console and tools:
 - PDO remapping beyond fixed TPDO1 and the controlword-only RPDO (prompt 18, Q17),
   same-cycle sample provenance (Q27), shared RPDO buffering (Q28), route reuse premises
   (Q18) and the full persistence scope (Q15) remain open.
-- Sustained 10 ms two-axis SYNC passed 30 minutes on one 2026-11-19 image but misses on
-  the 2026-12-05 images (backlog S33); 20 ms ran 30 minutes on the board.
+- Sustained 10 ms two-axis SYNC passed 30 minutes on one 2026-11-19 image but missed on
+  the 2026-12-05 images and on image `89cad59b` (996 and 2287 slots, 2026-12-07), where
+  the failing slots were sent in their window and read late (backlog S33). The fix that
+  judges slots at the owner's time is host-tested; its 30-minute bench run is pending.
+  20 ms ran 30 minutes on the board.
 - Homing, wired stop and switch trials, the watchdog, ESP32-S3 and PSRAM boards, the
   Arduino S2 build and related-model fixtures are not qualified.
 - Many 2026-12 example and bench changes are host-tested only; their bench checks are

@@ -24,12 +24,24 @@ These are host scheduling measurements, not wire jitter. Inspection and release
 preserve them; only a successful new schedule resets them. A refused request
 cannot erase the preceding measurement.
 
+A slot is judged at the time its outcome was established. The owner stamps
+each SYNC terminal with its processing time (`SyncCompletion::completedUs`, with
+`completedTimeKnown`), and `advanceSync` applies the slot cutoff at that time
+rather than at the later call that consumes the report. A `LOCAL_TX` the owner
+recorded before the cutoff therefore continues the schedule even when the
+application consumes it after the cutoff. This stamp is an upper bound on the
+controller's TX completion, never a wire timestamp: the owner itself ends a
+handed-off slot with `MISSED_DEADLINE` when it reaches the cutoff before reading
+the TX report. A completion without a known time is judged at the consuming call,
+as before. The next slot's window is judged at the consuming call's time and is
+never extended; a missed slot is still never sent as catch-up.
+
 `sync latency` inspects how long finished slot reports waited for the helper.
 For each terminal with a handoff it records the consumption delay (helper
 consumption time minus the owner's terminal processing time) and the slot age
-(consumption time minus the slot's fixed due time). A slot continues the
-schedule only when it is consumed before its cutoff, so an age at or above the
-period is the slot that ended it with `MISSED_DEADLINE`. Both keep their maximum
+(consumption time minus the slot's fixed due time). An age at or above the
+period is a report consumed after its window; it ends the schedule only when
+the owner's terminal time was not before the cutoff. Both keep their maximum
 and a six-bin count: delays below 250, 500, 1000, 2000 and 5000 us and longer;
 ages below 25, 50, 75, 90 and 100 percent of the period and at or past it.
 

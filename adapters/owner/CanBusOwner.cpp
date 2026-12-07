@@ -1707,7 +1707,8 @@ BusAdmission CanBusOwner::admitSync(const C::SyncWork& work, uint64_t now,
 void CanBusOwner::finishSync(C::SyncOutcome outcome, uint64_t now) noexcept {
     if (!syncOccupied_ || syncTerminal_) return;
     sync_.service.outcome = outcome;
-    sync_.completedUs = now;
+    sync_.service.completedTimeKnown = true; // The schedule judges its cutoff at this time.
+    sync_.service.completedUs = sync_.completedUs = now;
     syncTerminal_ = true;
     if (outcome != C::SyncOutcome::LOCAL_TX) {
         syncArmed_ = false;

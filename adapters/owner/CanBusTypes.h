@@ -197,7 +197,9 @@ struct SyncRequestId {
 struct SyncTerminal {
     SyncRequestId id; ///< Exact admission.
     MotorControlCAN::CANOPEN::SyncWork work; ///< Owned finite request.
-    MotorControlCAN::CANOPEN::SyncCompletion service; ///< Local TX evidence, never drive effect.
+    /// Local TX evidence, never drive effect. Its completedUs equals completedUs below, with
+    /// completedTimeKnown set, so advanceSync judges the slot cutoff at the owner's terminal time.
+    MotorControlCAN::CANOPEN::SyncCompletion service;
     uint64_t admittedUs = 0; ///< Supplied admission time, zero valid.
     uint64_t handoffUs = 0; ///< First application handoff time; meaningful after handoff.
     uint64_t completedUs = 0; ///< First terminal processing time.
