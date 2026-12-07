@@ -135,6 +135,73 @@ void thresholdsAndProbes() {
     if (NODES == 2) CHECK(r.policy.status(1)->presence == Presence::UNKNOWN && !r.policy.status(1)->misses);
     CHECK(r.policy.status(NODES) == nullptr && !r.policy.unavailable(NODES));
 }
+// A timed-out read leaves its route unresolved, and ordinary work there is refused before it is sent.
+// Once the owner's own marker has failed, the probe's marker is the row's only path back, so it is due
+// at Degraded as well as Offline (the 2026-12-07 S2 unplug stayed Degraded), at the probe interval, and
+// only under ACCEPTED_RISK_WITH_MARKER with no owner step pending.
+void unresolvedRouteProbes() {
+    Rig r;
+    E::NodePolicy p = *r.policy.policy(0);
+    p.probeIntervalUs = 40;
+    p.responseTimeoutUs = 10;
+    r.settings(p);
+    const auto binding = OwnerRig::route().binding;
+    O::SequenceId seq;
+    const auto id = r.start(seq, 1);
+    r.turn(1);
+    r.turn(2);
+    r.turn(20);
+    r.retire(id, seq, O::EvidenceClass::NO_ANSWER);
+    CHECK(r.services.unresolved(0) && r.row().misses == 1 && r.row().presence == Presence::UNKNOWN);
+    // The owner's own step goes first: no probe while it is armed.
+    CHECK(r.row().resyncPending && !r.policy.probeDue(0, 20) && !r.policy.probeDue(0, 500));
+    uint64_t at = 20;
+    for (unsigned i = 0; i < 100 && r.row().misses < 2; ++i) r.turn(++at);
+    unsigned markers = 0;
+    for (unsigned i = 0; i < r.wire.sentCount; ++i) markers += OwnerRig::isMarkerRead(r.wire.sent[i], 0x601);
+    CHECK(markers == 1 && r.row().presence == Presence::DEGRADED && r.row().consecutiveMisses == 2);
+    CHECK(r.services.unresolved(0) && !r.row().resyncPending && !r.row().reuseStopped);
+    // Due now, although the row is not Offline; the policy reads the owner's actual reuse setting.
+    CHECK(r.policy.probeDue(0, at));
+    CHECK(OwnerRig::keepQuarantine(r.owner, OwnerRig::route(), at) && !r.policy.probeDue(0, at));
+    O::SdoReuse reuse;
+    reuse.policy = O::SdoReusePolicy::ACCEPTED_RISK_WITHOUT_MARKER;
+    CHECK(r.owner.setSdoReuse(binding, reuse, at) && !r.policy.probeDue(0, at));
+    CHECK(r.owner.setSdoReuse(binding, O::SdoReuse(), at) && r.policy.probeDue(0, at));
+    r.policy.probeAttempted(0, at);
+    CHECK(!r.policy.probeDue(0, at + 39) && r.policy.probeDue(0, at + 40));
+    CHECK(r.policy.beginManaged(0, at + 40) && !r.policy.probeDue(0, at + 80));
+    CHECK(r.policy.endManaged(0, O::EvidenceClass::LOCAL_END, M::Ok(), at + 80));
+    CHECK(r.row().misses == 2 && r.policy.probeDue(0, at + 80));
+    r.turn(at + 81);
+    p.enabled = false;
+    r.settings(p);
+    r.turn(at + 82);
+    CHECK(r.row().presence == Presence::DISABLED && !r.policy.probeDue(0, at + 200));
+}
+// Under ACCEPTED_RISK_WITHOUT_MARKER the owner settles the timed-out route and reopens it itself: the
+// row stays usable, so no marker probe is ever due on it.
+void settledRouteNeedsNoProbe() {
+    Rig r;
+    E::NodePolicy p = *r.policy.policy(0);
+    p.probeIntervalUs = 40;
+    p.reusePolicy = O::SdoReusePolicy::ACCEPTED_RISK_WITHOUT_MARKER;
+    r.settings(p);
+    O::SequenceId seq;
+    const auto id = r.start(seq, 1);
+    r.turn(1);
+    r.turn(2);
+    r.turn(20);
+    r.retire(id, seq, O::EvidenceClass::NO_ANSWER);
+    uint64_t at = 20;
+    for (unsigned i = 0; i < 100 && r.services.unresolved(0); ++i) {
+        r.turn(++at);
+        CHECK(!r.policy.probeDue(0, at));
+    }
+    unsigned markers = 0;
+    for (unsigned i = 0; i < r.wire.sentCount; ++i) markers += OwnerRig::isMarkerRead(r.wire.sent[i], 0x601);
+    CHECK(!r.services.unresolved(0) && !markers && r.row().misses == 1 && !r.policy.probeDue(0, at + 1000));
+}
 void serviceEvidenceAndLocalEnds() {
     Rig r;
     O::SequenceId seq;
@@ -491,6 +558,8 @@ void consumerAndBoot() {
 } // namespace
 int main() {
     thresholdsAndProbes();
+    unresolvedRouteProbes();
+    settledRouteNeedsNoProbe();
     serviceEvidenceAndLocalEnds();
     customPolicyAndStaging();
     busAndApplicationHealth();

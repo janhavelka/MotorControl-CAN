@@ -236,7 +236,7 @@ void SupervisedTransfer::serviceProbe(CanBusOwner& owner, C::SdoClient& services
         if (probeOwnsSequence_) owner.releaseSequence(probeSequence_);
         probeOwnsSequence_ = false;
         probeSequence_ = O::SequenceId();
-        finish(ok ? M::Ok() : M::Status(M::Err::PROTOCOL_ERROR,0,"offline probe failed"),now);
+        finish(ok ? M::Ok() : M::Status(M::Err::PROTOCOL_ERROR,0,"presence probe failed"),now);
         return;
     }
     if (active_ || stop || !supervisor.probeDue(slot,now) || slot >= C::SdoClient::CHANNELS) return;
@@ -264,7 +264,7 @@ void SupervisedTransfer::serviceProbe(CanBusOwner& owner, C::SdoClient& services
             t.index = reuse.markers[i].index;
             t.subindex = reuse.markers[i].subindex;
             t.size = reuse.markers[i].size;
-            // The generic Lichuan offline probe has a reviewed, 4-byte DEC-1 identity
+            // The generic Lichuan presence probe has a reviewed, 4-byte DEC-1 identity
             // contract. A custom fault/history marker requires its own access decision.
             if (t.size != 4 || !((t.index == 0x1000 && !t.subindex) ||
                 (t.index == 0x1018 && t.subindex >= 1 && t.subindex <= 3))) continue;

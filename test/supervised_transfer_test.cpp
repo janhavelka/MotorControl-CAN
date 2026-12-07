@@ -38,6 +38,33 @@ struct Fixture : Rig {
         if (owner.result(app.pendingRequest())) CHECK(app.advanceRead(now));
         sample();
     }
+    // One CAN-task pass of this lane as CanRuntimeMotion::superviseRepair runs it, with no stop pending.
+    void repairPass() {
+        tick();
+        if (worker.busy() || supervisor.probeDue(0,now)) worker.serviceProbe(owner,services,supervisor,0,now,false);
+    }
+};
+// Expedited upload requests on the wire, in order, with the pass time that sent each.
+struct Uploads {
+    uint16_t index[24] = {};
+    uint8_t subindex[24] = {};
+    uint64_t at[24] = {};
+    unsigned count = 0, seen = 0;
+    void collect(const Fixture& r) {
+        for (; seen < r.stamped; ++seen) {
+            const auto& f = r.wire.sent[seen];
+            if (f.id != 0x601 || f.data[0] != 0x40) continue;
+            CHECK(count < 24);
+            index[count] = uint16_t(f.data[1] | (uint16_t(f.data[2]) << 8));
+            subindex[count] = f.data[3];
+            at[count++] = r.sentAt[seen];
+        }
+    }
+    unsigned of(uint16_t wanted) const {
+        unsigned n = 0;
+        for (unsigned i = 0; i < count; ++i) n += index[i] == wanted;
+        return n;
+    }
 };
 void stateRead(bool replyToRepeat, unsigned allowed) {
     Fixture r(allowed,5000);
@@ -272,6 +299,93 @@ void offlineProbe(bool quarantine) {
     CHECK(report.attempts[0].outcome == C::SdoOutcome::SUCCESS && r.wire.sentCount == before + 1);
     CHECK(r.supervisor.status(0)->presence == E::Presence::ONLINE);
 }
+// The 2026-12-07 S2 unplug (image G d05b3787, CL86-C node 2, default thresholds and reuse policy):
+// one state read timed out, the owner's own marker timed out, the node became Degraded, and every
+// later read was refused before transmission because the route stayed unresolved. Only Offline rows
+// were probed, so no marker followed, no further miss could be counted, and the node stayed Degraded
+// through the replug. Now the probe's marker runs at the probe interval on that route. An answer
+// returns the node; a node that stays absent reaches Offline. The original read is never repeated.
+void unresolvedRouteProbe(bool returns) {
+    Fixture r(0,1000);
+    E::NodePolicy p = *r.supervisor.policy(0);
+    CHECK(p.degradedAfter == 2 && p.offlineAfter == 5 && p.reusePolicy == O::SdoReusePolicy::ACCEPTED_RISK_WITH_MARKER);
+    p.probeIntervalUs = 20000;
+    CHECK(r.supervisor.stage(0,p) && r.supervisor.apply(0,r.now,true));
+    const E::NodeStatus& node = *r.supervisor.status(0);
+    L::ReadOptions options;
+    options.responseTimeoutUs = 10000;
+    Uploads wire;
+    r.drive.answer = false; // Unplugged; the rig still reports every frame transmitted, as the other node's ACK does.
+    CHECK(r.app.requestOrdinaryStateAt(r.current(),r.now,r.now + 250000,options,bit(L::StateBlock::STATUS)));
+    for (unsigned i = 0; i < 400 && r.app.readContext().state == M::ReadState::ACTIVE; ++i) r.repairPass();
+    CHECK(r.app.readContext().state == M::ReadState::FAILED);
+    const E::TransferAttempt original = r.worker.report().attempts[0];
+    CHECK(!r.worker.report().probe && original.index == 0x6041 && original.settled);
+    CHECK(original.evidence == O::EvidenceClass::NO_ANSWER && original.uncertain);
+    CHECK(node.misses == 1 && node.consecutiveMisses == 1);
+    // The owner's one resync step: its marker read is unanswered as well.
+    for (unsigned i = 0; i < 400 && node.misses < 2; ++i) r.repairPass();
+    wire.collect(r);
+    CHECK(wire.count == 2 && wire.index[1] == 0x1000 && !wire.subindex[1]);
+    CHECK(node.presence == E::Presence::DEGRADED && node.cause == E::SupervisorCause::NO_RESPONSE);
+    CHECK(node.timeouts == 2 && node.consecutiveMisses == 2 && r.services.unresolved(0) && !node.resyncPending);
+    // Ordinary work stays refused locally: nothing is sent and no miss is counted.
+    CHECK(r.app.releaseRead() && !r.worker.busy());
+    const unsigned sent = r.wire.sentCount;
+    const M::Status refused = r.app.requestOrdinaryStateAt(r.current(),r.now,r.now + 250000,options,bit(L::StateBlock::STATUS));
+    CHECK(!refused && std::strcmp(refused.msg,"owner cannot reserve the selected binding") == 0);
+    CHECK(r.wire.sentCount == sent && node.misses == 2);
+    r.drive.answer = returns;
+    const unsigned misses = returns ? 2 : 5;
+    for (unsigned i = 0; i < 1000 && (returns ? node.presence != E::Presence::ONLINE : node.misses < misses); ++i) {
+        r.repairPass();
+        wire.collect(r);
+    }
+    const E::TransferReport& probe = r.worker.report();
+    CHECK(probe.probe && probe.marker && probe.count == 1 && probe.attempts[0].index == 0x1018);
+    // Each probe after the owner's marker is its own marker object, at most one per interval.
+    CHECK(wire.count == 2 + (returns ? 1 : 3));
+    for (unsigned i = 2; i < wire.count; ++i) {
+        CHECK(wire.index[i] == 0x1018 && wire.subindex[i] == i - 1);
+        CHECK(wire.at[i] - wire.at[i-1] >= p.probeIntervalUs);
+    }
+    uint64_t when = 0;
+    uint32_t suppressed = 0;
+    if (returns) {
+        CHECK(probe.attempts[0].outcome == C::SdoOutcome::SUCCESS && node.misses == 2 && !node.consecutiveMisses);
+        CHECK(node.cause == E::SupervisorCause::RESPONSE);
+        CHECK(r.supervisor.eventTiming(0,E::SupervisorEventKind::RETURNED,when,suppressed));
+        for (unsigned i = 0; i < 20 && r.services.unresolved(0); ++i) r.repairPass();
+        CHECK(!r.services.unresolved(0) && wire.of(0x6041) == 1);
+        // The next explicit read is ordinary work again and carries the accepted reuse mark.
+        CHECK(r.app.requestOrdinaryStateAt(r.current(),r.now,r.now + 250000,options,bit(L::StateBlock::STATUS)));
+        for (unsigned i = 0; i < 400 && r.app.readContext().state == M::ReadState::ACTIVE; ++i) r.repairPass();
+        wire.collect(r);
+        CHECK(r.app.readContext().state == M::ReadState::SUCCEEDED && wire.of(0x6041) == 2);
+        CHECK(node.acceptedCorrelation && node.presence == E::Presence::ONLINE);
+        CHECK(r.app.releaseRead());
+        return;
+    }
+    CHECK(probe.attempts[0].evidence == O::EvidenceClass::NO_ANSWER && node.consecutiveMisses == 5);
+    CHECK(node.presence == E::Presence::OFFLINE && r.supervisor.unavailable(0));
+    CHECK(r.supervisor.eventTiming(0,E::SupervisorEventKind::OFFLINE,when,suppressed));
+    // Four retained pairs (6041, 1000, 1018:01, 1018:02) and an unanswered 1018:03 overflow the
+    // adapter: reuse stops, so further probes send nothing until an explicit reacceptReuse.
+    CHECK(node.reuseStopped && r.services.reuseRefused(0));
+    const unsigned quiet = r.wire.sentCount;
+    for (unsigned i = 0; i < 300; ++i) r.repairPass();
+    CHECK(r.wire.sentCount == quiet && node.misses == 5 && node.presence == E::Presence::OFFLINE);
+    // Replugged, then the operator's `reuse accept`: the owner's one step sends the last eligible marker.
+    r.drive.answer = true;
+    CHECK(r.owner.reacceptReuse(r.current().channel.binding,r.now));
+    for (unsigned i = 0; i < 400 && (node.presence != E::Presence::ONLINE || r.services.unresolved(0)); ++i) {
+        r.repairPass();
+        wire.collect(r);
+    }
+    CHECK(node.presence == E::Presence::ONLINE && !r.services.unresolved(0) && !node.reuseStopped);
+    CHECK(r.supervisor.eventTiming(0,E::SupervisorEventKind::RETURNED,when,suppressed));
+    CHECK(wire.count == 6 && wire.index[5] == 0x1018 && wire.subindex[5] == 3 && wire.of(0x6041) == 1);
+}
 void namedObjects(bool all) {
     Fixture r(1,1000);
     CHECK(r.app.select(r.current()));
@@ -385,6 +499,8 @@ int main() {
     classifiedUpload(C::SdoReadEffect::ACCEPTED_UNQUALIFIED,M::RetryClass::REPEATABLE_READ,false,true);
     offlineProbe(false);
     offlineProbe(true);
+    unresolvedRouteProbe(true);
+    unresolvedRouteProbe(false);
     namedObjects(false);
     namedObjects(true);
     rawCommandCannotClaimSetting(0x6040,false);

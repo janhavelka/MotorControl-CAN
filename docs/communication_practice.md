@@ -174,7 +174,9 @@ terminal, distinct from the last attempt's outcome. A repeat waits until prompt
 *Practice.* After an SDO timeout that may have left, the route is quarantined
 under prompt 55's reuse policy; waiting alone reopens nothing. A node with an
 old epoch (after a boot-up) gets no work until rebound. An Offline node gets
-only the probe (prompt 74 item 1).
+only the probe (prompt 74 item 1). A route still unresolved after the owner's
+own marker step gets the probe's marker at any presence but Disabled, at most
+once per probe interval, since refused ordinary work adds no evidence.
 
 ### C10 Timeouts and deadlines
 

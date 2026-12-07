@@ -356,6 +356,49 @@ void incidentHistoryIsNeverRepeated() {
     CHECK(history == 1 && f.repairs.last.outcome == E::CanOutcome::FAILED);
     CHECK(!f.repairs.clearsBoot && !f.drive.words && !f.drive.edges);
 }
+void unresolvedRouteProbe() {
+    scenario = "the repair loop probes a Degraded node's unresolved route until it returns";
+    Fixture f;
+    auto p = *f.nodes.policy(0);
+    p.probeIntervalUs = 20 * TICK;
+    p.responseTimeoutUs = 10000;
+    f.set(p);
+    const E::NodeStatus& node = *f.nodes.status(0);
+    // Uploads other than the reuse markers 1000:00 and 1018:xx.
+    const auto ordinary = [&f]() {
+        unsigned n = 0;
+        for (unsigned i = 0; i < f.wire.sentCount; ++i) {
+            const auto& frame = f.wire.sent[i];
+            const uint16_t index = uint16_t(frame.data[1] | (uint16_t(frame.data[2]) << 8));
+            n += frame.id == 0x601 && frame.data[0] == 0x40 && index != 0x1000 && index != 0x1018;
+        }
+        return n;
+    };
+    f.drive.answer = false;
+    CHECK(f.settle(f.send(E::CanCommandKind::READ_STATE)).outcome == E::CanOutcome::FAILED);
+    const unsigned sent = ordinary();
+    for (unsigned i = 0; i < 1500 && node.misses < 2; ++i) f.tick();
+    CHECK(node.presence == E::Presence::DEGRADED && f.services.unresolved(0) && !node.resyncPending);
+    // Still absent: the loop's marker probe is one more miss, never a repeat of the read.
+    for (unsigned i = 0; i < 1500 && node.misses < 3; ++i) f.tick();
+    CHECK(node.misses == 3 && f.transfers[0].report().probe && f.transfers[0].report().marker);
+    CHECK(node.presence == E::Presence::DEGRADED && f.services.unresolved(0) && ordinary() == sent);
+    // Ordinary work stays refused before it is sent.
+    CHECK(f.settle(f.send(E::CanCommandKind::READ_STATE,false,2)).outcome == E::CanOutcome::REFUSED);
+    CHECK(ordinary() == sent);
+    f.drive.answer = true;
+    for (unsigned i = 0; i < 1500 && (node.presence != E::Presence::ONLINE || f.services.unresolved(0)); ++i) f.tick();
+    uint64_t when = 0;
+    uint32_t suppressed = 0;
+    CHECK(node.presence == E::Presence::ONLINE && !f.services.unresolved(0) && node.misses == 3);
+    const E::TransferReport& probe = f.transfers[0].report();
+    CHECK(probe.probe && probe.marker && probe.attempts[0].index == 0x1018);
+    CHECK(probe.count == 1 && probe.attempts[0].outcome == C::SdoOutcome::SUCCESS);
+    CHECK(f.nodes.eventTiming(0,E::SupervisorEventKind::RETURNED,when,suppressed));
+    // The probe repeated nothing and wrote nothing. Its reopening retired the node's reservations,
+    // so further work follows the application's next explicit selection.
+    CHECK(node.acceptedCorrelation && ordinary() == sent && !f.drive.words && !f.drive.edges);
+}
 }
 int main() {
     boundedController();
@@ -367,5 +410,6 @@ int main() {
     uncertainMoveStartsOneStop();
     faultLimits();
     incidentHistoryIsNeverRepeated();
+    unresolvedRouteProbe();
     std::printf("%u supervisor recovery checks\n", checks);
 }

@@ -38,7 +38,7 @@ struct NodePolicy {
     uint8_t otherRetries = 0; ///< N-class repeats must be zero.
     uint8_t quickStopRepeats = 0; ///< Separately identified quick-stop attempts, zero through three.
     uint32_t retryBackoffUs = 100000; ///< Positive initial backoff when repeats are enabled.
-    uint32_t probeIntervalUs = 5000000; ///< Positive interval between offline probes.
+    uint32_t probeIntervalUs = 5000000; ///< Positive microseconds between probes: an Offline node's read, or the marker of a route left unresolved under ACCEPTED_RISK_WITH_MARKER, at any presence but Disabled.
     uint32_t eventIntervalUs = 1000000; ///< Minimum interval per kind and source. Zero reports each transition.
     uint32_t heartbeatTimeoutUs = 0; ///< Optional consumer timeout of an observed enabled producer.
     uint32_t staleAgeUs = 0; ///< Optional inclusive maximum age of last response or presence evidence.
@@ -201,7 +201,12 @@ class NodeSupervisor {
     uint32_t busEventIntervalUs() const noexcept { return busIntervalUs_; }
     /** @param slot Zero-based row. @return True for an offline or disabled row, stops are checked separately. */
     bool unavailable(unsigned slot) const noexcept;
-    /** @param slot Zero-based row. @param nowUs Pass time. @return True when a controlled, observed-bus offline row is due. */
+    /** A probe is due for a controlled, enabled, observed-bus and idle row once probeIntervalUs has
+     * passed since the last attempt: on an Offline row, or on a row of any other presence whose SDO
+     * route is unresolved under ACCEPTED_RISK_WITH_MARKER while the owner has no resync step pending
+     * and reuse is not stopped. That marker is the only path back for such a row, since ordinary work
+     * on the route is refused before it is sent; an unanswered probe is one more miss.
+     * @param slot Zero-based row. @param nowUs Pass time. @return True when a probe is due. */
     bool probeDue(unsigned slot, uint64_t nowUs) const noexcept;
     /** @param slot Zero-based row. @param nowUs Attempt time. Schedules one next interval, without catch-up. */
     void probeAttempted(unsigned slot, uint64_t nowUs) noexcept;

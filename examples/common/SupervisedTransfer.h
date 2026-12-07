@@ -36,7 +36,7 @@ struct TransferReport {
     uint8_t count = 0; ///< Populated attempt entries.
     bool exhausted = false; ///< Repeat count or immutable deadline exhausted.
     bool permitted = false; ///< A named per-object decision contributed to the read classification.
-    bool probe = false; ///< Scheduled offline probe.
+    bool probe = false; ///< Scheduled presence probe (NodeSupervisor::probeDue).
     bool marker = false; ///< The probe used the configured P55 drain marker.
     bool readbackKnown = false; ///< A separate upload supplied the setting's value.
     bool readbackMatched = false; ///< Checked setting comparison, valid when readbackKnown.
@@ -44,7 +44,7 @@ struct TransferReport {
     MotorControlCANOwner::RequestId readbackId; ///< Separately admitted read of an uncertain setting.
     bool readbackUnavailable = false; ///< Confirmation was precluded by node availability.
 };
-/** Sole-worker object shared by the read, commissioning and offline-probe paths for one binding. */
+/** Sole-worker object shared by the read, commissioning and presence-probe paths for one binding. */
 class SupervisedTransfer {
   public:
     /** @param app Owner-task application. A probe can borrow its idle axis reservation. */
@@ -84,7 +84,10 @@ class SupervisedTransfer {
     /** End logical accounting only after its native terminal. @param error Operation status.
      * @param nowUs Owner time. @param localEnd Local withdrawal, invalidation or expiry before the next field. */
     void finish(MotorControlCAN::Status error, uint64_t nowUs, bool localEnd = false) noexcept;
-    /** Service at most one scheduled offline probe. Uses the configured marker on a quarantined route.
+    /** Service at most one scheduled presence probe: an ordinary 1000:00 read on an Offline row's open
+     * route, or the configured marker on an unresolved route. Its terminal is the row's one logical
+     * operation, so an unanswered probe is one miss. It never repeats the operation that left the route
+     * unresolved and changes none of that operation's evidence.
      * @param owner Sole owner. @param services Its CANopen adapter. @param supervisor Scheduling policy.
      * @param slot Adapter/supervisor row. @param nowUs Owner time. @param stopsPending Urgent work precedes repair. */
     void serviceProbe(CanBusOwner& owner, MotorControlCAN::CANOPEN::SdoClient& services, NodeSupervisor& supervisor,

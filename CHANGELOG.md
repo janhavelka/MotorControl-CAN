@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+### Repair probes for an unresolved channel
+
+- Fixed: `NodeSupervisor::probeDue` now also schedules the presence probe for a
+  row of any presence but Disabled whose SDO route is still unresolved under
+  `ACCEPTED_RISK_WITH_MARKER`, once the owner has no resync step pending and
+  reuse is not stopped, at most once per `probeIntervalUs`. Only Offline rows
+  were probed before. On 2026-12-07 (S2, image G `d05b3787`, CL86-C node 2,
+  default policy) an unplug ended a state read `SERVICE_TIMEOUT` with
+  `uncertain=true`, the owner's own marker timed out too, and the node became
+  Degraded with two misses. Every later read was refused before transmission
+  ("owner cannot reserve the selected binding"), so no miss or answer could
+  follow, no probe ran and the node stayed Degraded after the replug.
+- The probe sends the next object of the binding's marker list that the owner
+  still admits (`1018:01` to `1018:03` after the owner's `1000:00`). An answer
+  reopens the route and returns the node to Online. An unanswered marker is one
+  more miss, so a node that stays absent reaches Offline at the default
+  thresholds. The probe never repeats the timed-out read and leaves its
+  evidence and uncertainty as they were. Reuse policies 0 and 2 get no marker
+  probe; policy 2 reopens the route by itself.
+- On a long absence the third probe marker overflows the adapter's four
+  retained pairs and stops reuse. Probes then send nothing until `reuse accept`.
+  `docs/cli_contract.md` (reference repair policy) states when probes run.
+  Host-tested only; the bench check is pending.
+
 ### Velocity stop cadence (backlog S19)
 
 - `VelocityOptions::stopPollIntervalUs` sets the interval between the observation

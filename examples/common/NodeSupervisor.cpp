@@ -446,9 +446,18 @@ bool NodeSupervisor::unavailable(unsigned slot) const noexcept {
 }
 bool NodeSupervisor::probeDue(unsigned slot, uint64_t now) const noexcept {
     const auto* s = status(slot);
-    return s && s->presence == Presence::OFFLINE && !s->notObserved && !s->monitorOnly &&
-           !rows_[slot].managed && (!rows_[slot].probeKnown || (now >= rows_[slot].lastProbeUs &&
-           now - rows_[slot].lastProbeUs >= rows_[slot].active.probeIntervalUs));
+    if (!s || s->presence == Presence::DISABLED || s->notObserved || s->monitorOnly || rows_[slot].managed)
+        return false;
+    const NodeSupervisorSlot& row = rows_[slot];
+    if (row.probeKnown && (now < row.lastProbeUs || now - row.lastProbeUs < row.active.probeIntervalUs)) return false;
+    if (s->presence == Presence::OFFLINE) return true;
+    // Ordinary work on an unresolved route is refused before it is sent, so it adds no miss: without
+    // the probe's marker the node could neither return nor reach Offline. The owner's own resync step
+    // goes first, and refused reuse waits for an explicit reacceptReuse.
+    const auto* route = services_.channel(uint8_t(slot));
+    O::SdoReuse reuse;
+    return route && services_.unresolved(uint8_t(slot)) && !s->resyncPending && !s->reuseStopped &&
+           owner_.sdoReuse(route->binding, reuse) && reuse.policy == O::SdoReusePolicy::ACCEPTED_RISK_WITH_MARKER;
 }
 void NodeSupervisor::probeAttempted(unsigned slot, uint64_t now) noexcept {
     if (slot >= count_) return;
