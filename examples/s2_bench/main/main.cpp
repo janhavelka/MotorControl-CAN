@@ -1197,12 +1197,22 @@ void formatTiming(const TimingWindow& w, unsigned index, char* out, size_t size)
                    static_cast<unsigned long>(s.initAttempts), static_cast<unsigned long>(s.initFailures),
                    unsigned(d.subscribed), unsigned(d.blocked), d.sdkError, static_cast<unsigned long>(d.feeds));
     } else {
+        // One row index for both tables. 9f9d5c0e moved the queue rows from 4 to 5 for only one of
+        // them, so the last row read past `names` and `s` panicked the MCU (2026-12-07, runs 031/032).
+        enum { FIRST_QUEUE_LINE = 5 };
         const auto& s = w.runtime;
-        const char* names[] = {"command", "result", "event", "tx", "rx", "trace"};
-        const E::CanQueueStats* queues[] = {&s.command, &s.results, &s.event, &s.tx, &s.rx, &s.trace};
-        const auto& q = *queues[index - 5];
-        formatLine(out, size, "CAN_QUEUE name=%s depth=%lu capacity=%lu high=%lu overflow=%lu\n",
-                   names[index - 4], static_cast<unsigned long>(q.depth), static_cast<unsigned long>(q.capacity),
+        static const char* const names[] = {"command", "result", "event", "tx", "rx", "trace"};
+        const E::CanQueueStats* const queues[] = {&s.command, &s.results, &s.event, &s.tx, &s.rx, &s.trace};
+        static_assert(sizeof names / sizeof names[0] == TIMING_LINES - FIRST_QUEUE_LINE, "one name per queue row");
+        static_assert(sizeof queues / sizeof queues[0] == TIMING_LINES - FIRST_QUEUE_LINE, "one queue per row");
+        const unsigned row = index - FIRST_QUEUE_LINE;
+        if (index < FIRST_QUEUE_LINE || row >= sizeof names / sizeof names[0]) {
+            formatLine(out, size, "TIMING unknown row=%u\n", index);
+            return;
+        }
+        const auto& q = *queues[row];
+        formatLine(out, size, "CAN_QUEUE name=%s depth=%lu capacity=%lu high=%lu overflow=%lu\n", names[row],
+                   static_cast<unsigned long>(q.depth), static_cast<unsigned long>(q.capacity),
                    static_cast<unsigned long>(q.highWater), static_cast<unsigned long>(q.overflow));
     }
 }

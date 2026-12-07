@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### S2 bench stats panic
+
+- Fixed: the S2 bench `s` command no longer panics the MCU once CAN runs.
+  `9f9d5c0e` added the `TIMING bench` row and moved the six `CAN_QUEUE` rows
+  from index 4 to 5 for the queue table but not for the name table, so the
+  last row printed `names[6]`, past the array. Images H (`295a9cb8`) and I
+  (`247cb25a`) carry the defect. On image I each `s` restarted the S2 a moment
+  after its reply (2026-12-07, runs 025, 031 and 032, `MCU reset
+  reason=panic`). Both tables
+  now share one row index, and `static_assert`s tie their sizes to
+  `TIMING_LINES`.
+- `scripts/s2_bench_console.py` echoes undecodable bytes as `\xNN` escapes.
+  Panic output at another baud used to stop the tool with
+  `UnicodeEncodeError` on the Windows console.
+
 ### Repair probes for an unresolved channel
 
 - Fixed: `NodeSupervisor::probeDue` now also schedules the presence probe for a

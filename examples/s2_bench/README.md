@@ -17,7 +17,7 @@ The normal installed core, application, receive owner and CANopenNode adapter
 are shared with the other examples. P4 is not supported by this firmware.
 
 The fixture's single CanTask runs both the evidence routes and the shared console on core 0.
-After `s`, the three existing `TIMING` records are followed by `CAN_TASK` and six `CAN_QUEUE`
+After `s`, the four `TIMING` records (`pass`, `phase`, `twai`, `bench`) are followed by `CAN_TASK` and six `CAN_QUEUE`
 records. The task record reports passes, passes per second over the last completed window, last
 service time, worst gap and execution time in microseconds, passes over 2 ms, minimum stack in bytes,
 driver install attempts/failures and the task watchdog subscription, block code, SDK error and feeds.

@@ -187,7 +187,9 @@ class Session:
         while True:
             while b"\n" in self.pending:
                 raw, self.pending = self.pending.split(b"\n", 1)
-                line = raw.decode("ascii", "replace").rstrip("\r")
+                # Escapes keep a damaged line (a panic at another baud, a lost byte) printable on any
+                # console code page; the transcript still holds the raw bytes.
+                line = raw.decode("ascii", "backslashreplace").rstrip("\r")
                 self.echo("%.3f %s" % (self.clock(), line))
                 if line.startswith("TRIAL admitted "):
                     fields = pong_values(line)

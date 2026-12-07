@@ -243,6 +243,24 @@ class Tests(unittest.TestCase):
                                       record("terminal", 6, "stop", ',"ok":false,"outcome":"DEADLINE"')}
         self.assertEqual(self.run_tool(["@6 stop fast"], terminal)[0], 2)
 
+    def test_damaged_line_is_echoed_as_ascii_and_the_run_continues(self):
+        # 2026-12-07 run 031: a panic's bytes at another baud reached the echo as U+FFFD, which the
+        # Windows cp1252 console could not encode, and the tool died before the next step.
+        port = Port({b"s": b"STATS running=1\nCAN_TASK name=Can\x00\xff\xdf}\nS2_BENCH ready\n"})
+        printed = []
+
+        def cp1252(text):
+            text.encode("cp1252")
+            printed.append(text)
+        session = tool.Session(port, Clock(), io.BytesIO(), cp1252)
+
+        class Args:
+            timeout, terminal_timeout, no_terminal = 2.0, 3.0, False
+        tool.run_step(session, "s", Args)
+        session.until(lambda line: True if line.startswith("S2_BENCH") else None, 1.0)
+        self.assertTrue(any("\\xff\\xdf" in line for line in printed))
+        self.assertTrue(all(line.isascii() for line in printed))
+
     def test_release_waits_for_the_admitted_records_end(self):
         signed = (tool.sign_line("TX1,501,1,0") + "\n").encode("ascii")
         second = (tool.sign_line("TX1,502,1,0") + "\n").encode("ascii")
