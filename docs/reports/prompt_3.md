@@ -183,6 +183,6 @@ No remote CI dispatch is required for this documentary milestone; the target
 still has no build or CI workflow. Ledger/planning regressions are evidence
 tooling tests, not CAN driver host tests or hardware qualification.
 
-Next assignment is [prompt 4](../prompts/4_drive_contrasts.md), retaining the
+Next assignment is [prompt 4](../prompts/archive/v2/4_drive_contrasts.md), retaining the
 finished Lichuan review and its open feature-specific obligations. No later
 prompt was executed as part of this assignment.

@@ -1,6 +1,6 @@
 # Prompt 39 Persistence reset and reconciliation
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [24](24_owner_recovery.md), [38](38_communication_commissioning.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [24](archive/v2/24_owner_recovery.md), [38](38_communication_commissioning.md).
 
 ## Objective and boundaries
 

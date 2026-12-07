@@ -1,7 +1,7 @@
 # Prompt 6 common API and ownership proof
 
 Date: 2026-10-28. Scope: all six implementation items and verification criteria
-of [prompt 6](../prompts/6_api_ownership.md). Prerequisite prompts 3–5 were
+of [prompt 6](../prompts/archive/v2/6_api_ownership.md). Prerequisite prompts 3–5 were
 complete at starting commit `fea0d94`. Work stays on
 `promptset/motorcontrol-can`, upstream `origin/promptset/motorcontrol-can`.
 The initial tree was clean and fresh fetch showed 0 ahead / 0 behind. This

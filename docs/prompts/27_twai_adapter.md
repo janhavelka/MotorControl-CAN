@@ -1,6 +1,6 @@
 # Prompt 27 TWAI adapter and SDK evidence
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [24](24_owner_recovery.md), [26](26_native_examples.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [24](archive/v2/24_owner_recovery.md), [26](archive/v2/26_native_examples.md).
 
 ## Objective and boundaries
 

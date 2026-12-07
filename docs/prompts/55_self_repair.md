@@ -1,6 +1,6 @@
 # Prompt 55 Communication self-repair, node presence and retry policy
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [24](24_owner_recovery.md), [42](42_cli_motion_routes.md), [45](45_fault_integration.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [24](archive/v2/24_owner_recovery.md), [42](archive/v2/42_cli_motion_routes.md), [45](archive/v2/45_fault_integration.md).
 
 ## Objective and boundaries
 

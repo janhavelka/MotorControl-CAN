@@ -259,7 +259,7 @@ Source paths and live behavior were reviewed independently; the lead checked
 the integrated result. All installed/core/framework decisions remain owned by
 later prompts, with unresolved device facts kept explicit.
 
-Next executable assignment: [prompt 2](../prompts/2_source_ledger.md), full
+Next executable assignment: [prompt 2](../prompts/archive/v2/2_source_ledger.md), full
 source/object-ledger intake. Resume the same execution branch. Raw-byte checks
 and representative page review here do not satisfy its complete schema,
 manual-only accounting and per-row dispositions. Current prompt 1 can close

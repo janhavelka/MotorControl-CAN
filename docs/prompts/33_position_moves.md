@@ -1,6 +1,6 @@
 # Prompt 33 Finite position operations
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [10](10_axis_coordinates.md), [20](20_driver_settings.md), [31](31_stop_actions.md), [32](32_fault_reference_actions.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [10](archive/v2/10_axis_coordinates.md), [20](20_driver_settings.md), [31](31_stop_actions.md), [32](32_fault_reference_actions.md).
 
 ## Objective and boundaries
 

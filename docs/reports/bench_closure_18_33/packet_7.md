@@ -1,6 +1,6 @@
 # Packet 7: typed TPDO1 event-timer subset
 
-[Packet 7](../../prompts/bench_closure_18_33/7_typed_pdo_subset.md), 2026-11-06. Input: the [packet 6 transition record](packet_6.md#transition-record-for-packet-7). Host work, its review and one bench replay on node 2 in both directions are complete. Back to the [execution index](README.md).
+[Packet 7](../../prompts/archive/bench_closure_18_33/7_typed_pdo_subset.md), 2026-11-06. Input: the [packet 6 transition record](packet_6.md#transition-record-for-packet-7). Host work, its review and one bench replay on node 2 in both directions are complete. Back to the [execution index](README.md).
 
 ## Start state and sibling audit
 

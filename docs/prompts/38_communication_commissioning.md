@@ -2,7 +2,7 @@
 
 Apply C-09's remainder here first (audit W10): `TwaiAdapter::transport()` sets no `beforeTransmit`, so firmware downloads need an explicit pre-handoff note.
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [24](24_owner_recovery.md), [37](37_discovery.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [24](archive/v2/24_owner_recovery.md), [37](archive/v2/37_discovery.md).
 
 ## Objective and boundaries
 

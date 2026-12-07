@@ -1,6 +1,6 @@
 # Prompt 73 Simple timing: service timeouts, deadlines and freshness as optional guards
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [17](17_pdo_observations.md), [42](42_cli_motion_routes.md), [52](52_motion_changes.md), [53](53_multi_axis.md), [56](56_host_throughput.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [17](17_pdo_observations.md), [42](archive/v2/42_cli_motion_routes.md), [52](52_motion_changes.md), [53](53_multi_axis.md), [56](56_host_throughput.md).
 
 ## Objective and boundaries
 

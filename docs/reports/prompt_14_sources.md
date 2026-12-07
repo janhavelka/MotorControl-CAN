@@ -1,7 +1,7 @@
 # Prompt 14 source and reconciliation evidence
 
 Read-only source refresh on 2026-10-29 for
-[prompt 14](../prompts/14_sdo_reconciliation.md). This report owns evidence,
+[prompt 14](../prompts/archive/v2/14_sdo_reconciliation.md). This report owns evidence,
 not the integrated implementation/test result; see the stage report for those
 results. Applicable parent/root instructions, COMMON, the shared contracts,
 MULTIDRIVE's prompt-14 row and required contrasts, prompt 13 and its

@@ -6,6 +6,7 @@
     {
       "id": 1,
       "file": "1_source_audit.md",
+      "archived": true,
       "title": "Current source audit",
       "depends_on": [],
       "source_stages": [
@@ -16,6 +17,7 @@
     {
       "id": 2,
       "file": "2_source_ledger.md",
+      "archived": true,
       "title": "Source inventory and ledger intake",
       "depends_on": [
         1
@@ -29,6 +31,7 @@
     {
       "id": 3,
       "file": "3_lichuan_semantics.md",
+      "archived": true,
       "title": "Reviewed Lichuan semantics and family gates",
       "depends_on": [
         2
@@ -41,6 +44,7 @@
     {
       "id": 4,
       "file": "4_drive_contrasts.md",
+      "archived": true,
       "title": "Stepper and servo contrast ledger",
       "depends_on": [
         2,
@@ -54,6 +58,7 @@
     {
       "id": 5,
       "file": "5_stack_decision.md",
+      "archived": true,
       "title": "CANopen service fit experiment",
       "depends_on": [
         3,
@@ -67,6 +72,7 @@
     {
       "id": 6,
       "file": "6_api_ownership.md",
+      "archived": true,
       "title": "Common API and ownership proof",
       "depends_on": [
         5
@@ -79,6 +85,7 @@
     {
       "id": 7,
       "file": "7_native_package.md",
+      "archived": true,
       "title": "Native build and package foundation",
       "depends_on": [
         6
@@ -91,6 +98,7 @@
     {
       "id": 8,
       "file": "8_verification_docs.md",
+      "archived": true,
       "title": "Verification CI and documentation gates",
       "depends_on": [
         7
@@ -103,6 +111,7 @@
     {
       "id": 9,
       "file": "9_status_units.md",
+      "archived": true,
       "title": "Status and exact units",
       "depends_on": [
         6,
@@ -116,6 +125,7 @@
     {
       "id": 10,
       "file": "10_axis_coordinates.md",
+      "archived": true,
       "title": "Axis coordinates and references",
       "depends_on": [
         9
@@ -128,6 +138,7 @@
     {
       "id": 11,
       "file": "11_can_sdo_codecs.md",
+      "archived": true,
       "title": "Classical CAN and SDO codecs",
       "depends_on": [
         5,
@@ -142,6 +153,7 @@
     {
       "id": 12,
       "file": "12_object_generation.md",
+      "archived": true,
       "title": "Reviewed object generation",
       "depends_on": [
         3,
@@ -156,6 +168,7 @@
     {
       "id": 13,
       "file": "13_sdo_lifecycle.md",
+      "archived": true,
       "title": "Bounded SDO transfer lifecycle",
       "depends_on": [
         5,
@@ -170,6 +183,7 @@
     {
       "id": 14,
       "file": "14_sdo_reconciliation.md",
+      "archived": true,
       "title": "SDO ambiguity and reconciliation",
       "depends_on": [
         13
@@ -182,6 +196,7 @@
     {
       "id": 15,
       "file": "15_network_events.md",
+      "archived": true,
       "title": "Passive network events and invalidation",
       "depends_on": [
         13,
@@ -196,6 +211,7 @@
     {
       "id": 16,
       "file": "16_nmt_services.md",
+      "archived": true,
       "title": "NMT requests and service eligibility",
       "depends_on": [
         15
@@ -292,6 +308,7 @@
     {
       "id": 23,
       "file": "23_owner_dispatch.md",
+      "archived": true,
       "title": "CAN owner dispatch and retained results",
       "depends_on": [
         6,
@@ -307,6 +324,7 @@
     {
       "id": 24,
       "file": "24_owner_recovery.md",
+      "archived": true,
       "title": "Owner urgent capacity and transport recovery",
       "depends_on": [
         23
@@ -319,6 +337,7 @@
     {
       "id": 25,
       "file": "25_health_stats.md",
+      "archived": true,
       "title": "Passive health and statistics",
       "depends_on": [
         24
@@ -331,6 +350,7 @@
     {
       "id": 26,
       "file": "26_native_examples.md",
+      "archived": true,
       "title": "Native examples and shared application",
       "depends_on": [
         10,
@@ -480,6 +500,7 @@
     {
       "id": 37,
       "file": "37_discovery.md",
+      "archived": true,
       "title": "Explicit discovery and binding",
       "depends_on": [
         19,
@@ -519,6 +540,7 @@
     {
       "id": 40,
       "file": "40_cli_parser.md",
+      "archived": true,
       "title": "Shared CLI parser and local routes",
       "depends_on": [
         26,
@@ -532,6 +554,7 @@
     {
       "id": 41,
       "file": "41_cli_device_routes.md",
+      "archived": true,
       "title": "Typed device and network CLI routes",
       "depends_on": [
         21,
@@ -549,6 +572,7 @@
     {
       "id": 42,
       "file": "42_cli_motion_routes.md",
+      "archived": true,
       "title": "Motion CLI and platform parity",
       "depends_on": [
         34,
@@ -564,6 +588,7 @@
     {
       "id": 43,
       "file": "43_python_console.md",
+      "archived": true,
       "title": "Python Console and evidence primitives",
       "depends_on": [
         40
@@ -576,6 +601,7 @@
     {
       "id": 44,
       "file": "44_python_campaigns.md",
+      "archived": true,
       "title": "Finite Python campaigns and sessions",
       "depends_on": [
         42,
@@ -589,6 +615,7 @@
     {
       "id": 45,
       "file": "45_fault_integration.md",
+      "archived": true,
       "title": "Adversarial ownership and motion integration",
       "depends_on": [
         36,
@@ -603,6 +630,7 @@
     {
       "id": 46,
       "file": "46_consumer_contrasts.md",
+      "archived": true,
       "title": "Independent consumers and drive contrasts",
       "depends_on": [
         4,
@@ -645,6 +673,7 @@
     {
       "id": 49,
       "file": "49_documentation_package_audit.md",
+      "archived": true,
       "title": "User documentation and package audit",
       "depends_on": [
         42,
@@ -659,6 +688,7 @@
     {
       "id": 50,
       "file": "50_final_review.md",
+      "archived": true,
       "title": "Final independent release-candidate review",
       "depends_on": [
         49

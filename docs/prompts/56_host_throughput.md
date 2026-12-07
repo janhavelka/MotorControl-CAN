@@ -1,6 +1,6 @@
 # Prompt 56 Host throughput: faster service passes, event wake and owner turn cost
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [27](27_twai_adapter.md), [42](42_cli_motion_routes.md), [53](53_multi_axis.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [27](27_twai_adapter.md), [42](archive/v2/42_cli_motion_routes.md), [53](53_multi_axis.md).
 
 ## Objective and boundaries
 

@@ -1,6 +1,6 @@
 # Packet 4: bounded silent capture
 
-[Packet 4](../../prompts/bench_closure_18_33/4_passive_capture.md), 2026-11-06. Software, host tests and firmware builds are recorded here. The S2 smoke check ran on this commit's image, below. Physical silence, no-ACK and no-TX are not established by this packet and stay open for an independent observer. Back to the [execution index](README.md).
+[Packet 4](../../prompts/archive/bench_closure_18_33/4_passive_capture.md), 2026-11-06. Software, host tests and firmware builds are recorded here. The S2 smoke check ran on this commit's image, below. Physical silence, no-ACK and no-TX are not established by this packet and stay open for an independent observer. Back to the [execution index](README.md).
 
 ## Start state and sibling audit
 

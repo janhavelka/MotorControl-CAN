@@ -1,6 +1,6 @@
 # Packet 8: finite relative moves and stops
 
-[Packet 8](../../prompts/bench_closure_18_33/8_motion_stop_campaign.md), host work on 2026-11-07 and the attended bench campaign on 2026-11-09 (below). Items 2 to 4 ran; the last planned case, a quick stop interrupting a moving `005F`, and node 2's first production relative move ran on 2026-11-09 in [2026-11-09 round 4](../2026-11-09_bench_r4.md). Back to the [execution index](README.md); the bench plan is the [procedure](packet_8_procedure.md).
+[Packet 8](../../prompts/archive/bench_closure_18_33/8_motion_stop_campaign.md), host work on 2026-11-07 and the attended bench campaign on 2026-11-09 (below). Items 2 to 4 ran; the last planned case, a quick stop interrupting a moving `005F`, and node 2's first production relative move ran on 2026-11-09 in [2026-11-09 round 4](../2026-11-09_bench_r4.md). Back to the [execution index](README.md); the bench plan is the [procedure](packet_8_procedure.md).
 
 ## Start state
 

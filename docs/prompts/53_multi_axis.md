@@ -1,6 +1,6 @@
 # Prompt 53 Multi-axis operation, configurable capacity and group stop
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [42](42_cli_motion_routes.md), [45](45_fault_integration.md), [51](51_sync_producer.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [42](archive/v2/42_cli_motion_routes.md), [45](archive/v2/45_fault_integration.md), [51](51_sync_producer.md).
 
 ## Objective and boundaries
 

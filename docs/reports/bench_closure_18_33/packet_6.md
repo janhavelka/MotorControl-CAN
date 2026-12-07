@@ -1,6 +1,6 @@
 # Packet 6: PDO measurement record
 
-[Packet 6](../../prompts/bench_closure_18_33/6_pdo_measurement.md). The bench sessions ran on 2026-11-06 between 13:01Z and 13:17Z, on the user's direct request for PDO testing, before the continuation was assigned; this record was written after its assignment and after an independent review. The measurements and their narrowed reading are in the [PDO stream report](../2026-11-06_pdo_stream.md). Back to the [execution index](README.md).
+[Packet 6](../../prompts/archive/bench_closure_18_33/6_pdo_measurement.md). The bench sessions ran on 2026-11-06 between 13:01Z and 13:17Z, on the user's direct request for PDO testing, before the continuation was assigned; this record was written after its assignment and after an independent review. The measurements and their narrowed reading are in the [PDO stream report](../2026-11-06_pdo_stream.md). Back to the [execution index](README.md).
 
 ## Start state
 

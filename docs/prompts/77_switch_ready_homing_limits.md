@@ -1,6 +1,6 @@
 # Prompt 77 Switch-ready limits and homing: input facts, limit admission, soft-limit state and deferred switch trials
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [21](21_io_settings.md), [36](36_homing.md), [42](42_cli_motion_routes.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [21](21_io_settings.md), [36](36_homing.md), [42](archive/v2/42_cli_motion_routes.md).
 
 ## Objective and boundaries
 

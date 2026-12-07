@@ -1,7 +1,7 @@
 # Prompt 2 source inventory and ledger intake
 
 Status: Complete. Date: 2026-10-28. This report covers the user's assigned
-[prompt 2](../prompts/2_source_ledger.md) on the existing version-2 execution
+[prompt 2](../prompts/archive/v2/2_source_ledger.md) on the existing version-2 execution
 branch `promptset/motorcontrol-can`, based on `7878f7c` from `origin/main`.
 Prompt 1's checked source map and bench inventory are prerequisites, not a
 separate implementation branch. No CAN driver, generator, drive write or live

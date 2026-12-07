@@ -37,7 +37,7 @@ def main():
     root = Path(__file__).resolve().parents[1]
     errors = []
     counts = {"stages": 0, "requirements": 0, "multidrive_stage_gates": 0,
-              "shared_contracts": 0, "concrete_stage_contracts": 0,
+              "shared_contracts": 0, "concrete_stage_contracts": 0, "archived_stages": 0,
               "reference_packs": 0, "markdown_files": 0, "local_links": 0,
               "hashed_artifacts": 0, "live_baseline_files": 0, "git_artifact_files": 0,
               "ledger_objects": 0, "ledger_entries": 0, "ledger_manual_items": 0,
@@ -312,6 +312,9 @@ def main():
     check_records(evidence, evidence_manifest.get("files", []), "RS audit evidence")
 
     prompts = root / "docs/prompts"
+    # Completed prompts move here behind a do-not-execute banner. Their SEQUENCE entries
+    # stay, so ids, dependencies and original-stage ownership remain checked.
+    archive = prompts / "archive/v2"
     sequence = read_json(prompts / "SEQUENCE.json")
     entries = sequence.get("prompts", [])
     require(sequence.get("version") == 2, "Expected active promptset version 2")
@@ -320,14 +323,22 @@ def main():
             "Prompt IDs must be consecutive integers starting at 1")
     names = [entry.get("file", "") for entry in entries]
     require(len(names) == len(set(names)), "Duplicate prompt filename in sequence")
-    stages = [prompts / name for name in names]
+    require(all(isinstance(entry.get("archived", False), bool) for entry in entries),
+            "SEQUENCE.json archived flags must be true or false")
+    archived = [entry.get("archived") is True for entry in entries]
+    stages = [(archive if flag else prompts) / name for name, flag in zip(names, archived)]
     counts["stages"] = len(stages)
+    counts["archived_stages"] = sum(archived)
     actual_names = {path.name for path in prompts.glob("*.md")
                     if re.match(r"^\d+_", path.name)}
-    require(actual_names == set(names),
+    require(actual_names == {name for name, flag in zip(names, archived) if not flag},
             "Active numbered files must exactly match SEQUENCE.json (no retired stages)")
+    archived_names = {path.name for path in archive.glob("*.md")
+                      if re.match(r"^\d+_", path.name)}
+    require(archived_names == {name for name, flag in zip(names, archived) if flag},
+            "Archived numbered files must exactly match archived SEQUENCE.json entries")
     source_stages = set()
-    file_ids = dict(zip(names, ids))
+    stage_ids = {stage.resolve(): number for stage, number in zip(stages, ids)}
     index = (prompts / "README.md").read_text(encoding="utf-8")
     progress = (prompts / "PROGRESS.md").read_text(encoding="utf-8")
     expected_rows = [str(value) for value in ids]
@@ -336,7 +347,9 @@ def main():
     for label, content in (("index", index), ("progress", progress)):
         rows = re.findall(r"^\| (\d+) \|", content, flags=re.MULTILINE)
         require(rows == expected_rows, label + ": prompt rows do not match numeric sequence")
-    for entry, stage in zip(entries, stages):
+    progress_states = dict(re.findall(r"^\| (\d+) \| [^|]+ \| ([^|]+) \|", progress,
+                                      flags=re.MULTILINE))
+    for entry, stage, flag in zip(entries, stages, archived):
         number = entry.get("id")
         require(bool(re.fullmatch(r"[1-9]\d*_[a-z0-9_]+\.md", stage.name))
                 and stage.name.split("_", 1)[0] == str(number),
@@ -358,9 +371,21 @@ def main():
             errors.append("Missing numbered prompt: " + stage.name)
             continue
         content = stage.read_text(encoding="utf-8")
+        # Links in an archived copy are written from archive/v2, two folders below the contracts.
+        prefix = ""
+        if flag:
+            prefix = "../../"
+            require(progress_states.get(str(number), "").strip().startswith("Complete"),
+                    stage.name + ": only a Complete prompt may be archived")
+            banner = re.match(r"(?:>[^\n]*\n)+\n", content)
+            require(banner is not None and "Do not execute this copy" in banner.group(),
+                    stage.name + ": archived prompt lacks its do-not-execute banner")
+            if banner:
+                content = content[banner.end():]
         require(content.startswith("# Prompt {} ".format(number)),
                 stage.name + ": title must identify the current prompt number")
-        require("[COMMON.md](COMMON.md)" in content, stage.name + ": missing recurring contract")
+        require("[COMMON.md](" + prefix + "COMMON.md)" in content,
+                stage.name + ": missing recurring contract")
         for heading in ("Objective and boundaries", "Read and audit", "Implement",
                         "Verify and exit", "Documentation and delegation"):
             require("## " + heading in content, stage.name + ": missing " + heading)
@@ -368,12 +393,14 @@ def main():
         require(prerequisite is not None, stage.name + ": missing prerequisite line")
         if prerequisite:
             targets = re.findall(r"\]\(([^)]+)\)", prerequisite.group())
-            linked_ids = [file_ids[target] for target in targets if target in file_ids]
+            resolved = [(stage.parent / target.split("#", 1)[0]).resolve() for target in targets
+                        if not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", target)]
+            linked_ids = [stage_ids[path] for path in resolved if path in stage_ids]
             require(sorted(linked_ids) == sorted(dependencies),
                     stage.name + ": prerequisite links differ from sequence")
         for contract in ("CONVENTIONS.md", "DOCUMENTATION.md", "MAINTAINABILITY.md",
                          "DELEGATION.md", "MULTIDRIVE.md"):
-            require(re.search(r"\]\(" + re.escape(contract) + r"(?:#[^)]*)?\)", content),
+            require(re.search(r"\]\(" + re.escape(prefix + contract) + r"(?:#[^)]*)?\)", content),
                     stage.name + ": missing shared contract link " + contract)
         require("docs/reports/prompt_{}.md".format(number) in content,
                 stage.name + ": missing numbered completion report")
@@ -381,7 +408,8 @@ def main():
                 and re.search(r"sync\b", content, flags=re.IGNORECASE),
                 stage.name + ": missing commit/sync closure")
         counts["concrete_stage_contracts"] += int("## Implement" in content)
-        require("(" + stage.name + ")" in index, stage.name + ": missing index link")
+        require("(" + stage.relative_to(prompts).as_posix() + ")" in index,
+                stage.name + ": missing index link")
     require(source_stages == {"{:02d}".format(n) for n in range(20)},
             "The split must retain ownership of all original stages 00–19")
 

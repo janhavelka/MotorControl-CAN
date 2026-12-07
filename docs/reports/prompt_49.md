@@ -9,7 +9,7 @@ release tag or package publication is part of this audit.
 
 ## Scope and findings
 
-The [original assignment](../prompts/49_documentation_package_audit.md) was read
+The [original assignment](../prompts/archive/v2/49_documentation_package_audit.md) was read
 in full with the shared engineering contracts. Independent workers audited
 source/package boundaries and support claims, followed installed examples, and
 reviewed the final combined changes. The lead checked findings against actual

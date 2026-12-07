@@ -1,6 +1,6 @@
 # Prompt 17 Observed PDO maps and decoding
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [12](12_object_generation.md), [15](15_network_events.md), [16](16_nmt_services.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [12](archive/v2/12_object_generation.md), [15](archive/v2/15_network_events.md), [16](archive/v2/16_nmt_services.md).
 
 ## Objective and boundaries
 

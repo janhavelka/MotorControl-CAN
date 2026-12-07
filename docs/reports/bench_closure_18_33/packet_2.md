@@ -1,6 +1,6 @@
 # Packet 2: finite-position admission and regression gaps
 
-[Packet 2](../../prompts/bench_closure_18_33/2_position_regressions.md), host work only, on 2026-11-06. No hardware was used and no physical evidence changed. Back to the [execution index](README.md).
+[Packet 2](../../prompts/archive/bench_closure_18_33/2_position_regressions.md), host work only, on 2026-11-06. No hardware was used and no physical evidence changed. Back to the [execution index](README.md).
 
 ## Start state and sibling audit
 
@@ -37,7 +37,7 @@ Each fix's regression fails without it, shown with built and restored mutants: t
 
 - A fault reported only after the move or enable has ended withdraws nothing and sets no fence; for example, an EMCY in the same turn as the rearm's acknowledgement. The next move's fresh admission read must then show the drive's state. Closing this gap would need a new session call. None was added without a use.
 - A clear withdrawn or held back for a fault does not set the fence.
-- Relative moves of node 2, negative relative moves and stops from `005F` remain device facts for [packet 8](../../prompts/bench_closure_18_33/8_motion_stop_campaign.md).
+- Relative moves of node 2, negative relative moves and stops from `005F` remain device facts for [packet 8](../../prompts/archive/bench_closure_18_33/8_motion_stop_campaign.md).
 
 ## Checks
 

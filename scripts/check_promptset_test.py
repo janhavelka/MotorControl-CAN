@@ -97,6 +97,7 @@ class PromptSequenceTests(unittest.TestCase):
         code, result = self.check_with()
         self.assertEqual(code, 0, result["errors"])
         self.assertEqual(result["counts"]["stages"], 78)  # Prompts 77-78 added on 2026-11-19.
+        self.assertEqual(result["counts"]["archived_stages"], 30)  # Completed prompts archived on 2026-12-07.
         # Family reference packs added on 2026-11-19 (docs/reference/<pack>/SOURCES.json).
         self.assertEqual(result["counts"]["hashed_artifacts"], 338)
         # The maxon originals and extracts are local-only: verified when present, else absent.
@@ -250,11 +251,49 @@ class PromptSequenceTests(unittest.TestCase):
 
     def test_missing_declared_prerequisite_link_is_rejected(self):
         path = ROOT / "docs/prompts/17_pdo_observations.md"
-        text = path.read_text(encoding="utf-8").replace(", [16](16_nmt_services.md)", "", 1)
+        text = path.read_text(encoding="utf-8").replace(", [16](archive/v2/16_nmt_services.md)", "", 1)
         self.assert_rejected({path: text}, "prerequisite links differ")
 
+    def test_prerequisite_links_resolve_from_the_archived_copy(self):
+        # Archived 24 names 23 beside it; the same name from the active folder is not prompt 23.
+        path = ROOT / "docs/prompts/archive/v2/24_owner_recovery.md"
+        text = path.read_text(encoding="utf-8").replace("[23](23_owner_dispatch.md)",
+                                                        "[23](../../23_owner_dispatch.md)", 1)
+        self.assert_rejected({path: text}, "24_owner_recovery.md: prerequisite links differ")
+
+    def test_archive_flag_must_match_file_location(self):
+        unflagged = self.sequence_change(lambda entries: entries[22].pop("archived"))
+        self.assert_rejected(unflagged, "Active numbered files must exactly match SEQUENCE.json")
+        self.assert_rejected(unflagged, "Archived numbered files must exactly match")
+        flagged = self.sequence_change(lambda entries: entries[16].update(archived=True))
+        self.assert_rejected(flagged, "Active numbered files must exactly match SEQUENCE.json")
+        self.assert_rejected(flagged, "Missing numbered prompt: 17_pdo_observations.md")
+
+    def test_archive_flag_must_be_boolean(self):
+        changes = self.sequence_change(lambda entries: entries[0].update(archived="true"))
+        self.assert_rejected(changes, "archived flags must be true or false")
+
+    def test_archived_prompt_keeps_its_banner(self):
+        path = ROOT / "docs/prompts/archive/v2/23_owner_dispatch.md"
+        text = path.read_text(encoding="utf-8").split("\n\n", 1)[1]
+        self.assertTrue(text.startswith("# Prompt 23 "))
+        self.assert_rejected({path: text},
+                             "23_owner_dispatch.md: archived prompt lacks its do-not-execute banner")
+
+    def test_only_complete_prompt_may_be_archived(self):
+        path = ROOT / "docs/prompts/PROGRESS.md"
+        text = re.sub(r"^(\| 23 \| [^|]+ \| )Complete", r"\g<1>Partial",
+                      path.read_text(encoding="utf-8"), count=1, flags=re.MULTILINE)
+        self.assert_rejected({path: text}, "23_owner_dispatch.md: only a Complete prompt may be archived")
+
+    def test_index_must_link_the_archived_copy(self):
+        path = ROOT / "docs/prompts/README.md"
+        text = path.read_text(encoding="utf-8").replace("(archive/v2/23_owner_dispatch.md)",
+                                                        "(23_owner_dispatch.md)")
+        self.assert_rejected({path: text}, "23_owner_dispatch.md: missing index link")
+
     def test_missing_commit_and_sync_closure_is_rejected(self):
-        path = ROOT / "docs/prompts/23_owner_dispatch.md"
+        path = ROOT / "docs/prompts/archive/v2/23_owner_dispatch.md"
         text = re.sub(r"\b(?:commit|sync)\b", "omitted", path.read_text(encoding="utf-8"),
                       flags=re.IGNORECASE)
         self.assert_rejected({path: text}, "missing commit/sync closure")

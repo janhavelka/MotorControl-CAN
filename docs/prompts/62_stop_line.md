@@ -1,6 +1,6 @@
 # Prompt 62 Wired stop line and host-loss watchdog
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [21](21_io_settings.md), [42](42_cli_motion_routes.md), [53](53_multi_axis.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [21](21_io_settings.md), [42](archive/v2/42_cli_motion_routes.md), [53](53_multi_axis.md).
 
 ## Objective and boundaries
 

@@ -38,7 +38,7 @@ time to allow control of a user-set number of drives".
   - owner CPU per turn, which grows with roughly N²;
   - bus time;
   - 127 CANopen node IDs, or 125 with the owner's 8-bit slot index.
-- **Correction 2026-11-17 ([promptset audit](../prompts/audit.md) A05):** memory is still a limit with PSRAM. A
+- **Correction 2026-11-17 ([promptset audit](../prompts/archive/v2/audit.md) A05):** memory is still a limit with PSRAM. A
   complete `AxisSession` embeds pending and urgent work, both stop contexts and the live move contexts, so it stays
   in internal RAM ([prompt 76](../prompts/76_psram_storage_placement.md), item 1), and internal RAM bounds the axis
   count. The PSRAM candidates are detached result and history copies, record and trace rings, and scratch.
@@ -211,7 +211,7 @@ runtime-span form, so the lead should record that as a decision, or choose spans
 | `CanBusOwner`, `SdoClient`, `TwaiAdapter`, `EspProbePlatform` | Internal preferred, PSRAM permitted (superseded 2026-11-17, audit A05: internal under prompt 76) | No ISR touches them; they run in the cooperative context only. The owner and the SDO adapter are scanned every turn, and at N = 2 to 32 they are 25 to 105 KB, comparable to or larger than the 32 KB data cache |
 | `AxisSession`, `ProbeMotion`, `BenchAxis`, `ProbeConsole`, `ProbeDevice`, `DeviceEvidence`, route records, the arena, soak and capture | PSRAM candidates | Large, mostly cold and used only by the owner task |
 
-Correction 2026-11-17 ([promptset audit](../prompts/audit.md) A05): the last row is wrong for any object that holds a
+Correction 2026-11-17 ([promptset audit](../prompts/archive/v2/audit.md) A05): the last row is wrong for any object that holds a
 live operation, stop or urgent context. `AxisSession` embeds both stop contexts, the urgent work and the live move
 contexts, and [`StartupColdStorage.h`](../../examples/common/StartupColdStorage.h) already excludes active axis
 contexts and reserved stop storage. [Prompt 76](../prompts/76_psram_storage_placement.md) keeps every live session
@@ -312,7 +312,7 @@ The table gives the smaller of the two.
 | S3 with 2 MB PSRAM | 45 or more | About 45 | About 40 | Per-axis objects go to PSRAM; internal RAM keeps 2684 per axis. The other limits below apply first |
 | S3 with 8 MB PSRAM | About 125 | About 125 | About 125 | Bound by the slot index, not by memory |
 
-Correction 2026-11-17 ([promptset audit](../prompts/audit.md) A05): the two PSRAM rows assume the per-axis objects
+Correction 2026-11-17 ([promptset audit](../prompts/archive/v2/audit.md) A05): the two PSRAM rows assume the per-axis objects
 move to PSRAM. Under [prompt 76](../prompts/76_psram_storage_placement.md) every live session stays internal, so with
 PSRAM the count stays near the rows without it (about 7, 13 with B03) until prompt 76 measures its placement table.
 

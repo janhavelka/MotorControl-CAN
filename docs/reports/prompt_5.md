@@ -85,7 +85,7 @@ through 32 bytes completes: ordinary full segments can stall after 28 bytes
 without draining, then time out without truncated success. The ten-byte
 segmented case demonstrates engine fit; capacity-boundary integration remains 13.
 
-Next assignment: [prompt 6](../prompts/6_api_ownership.md). Commit and sync this
+Next assignment: [prompt 6](../prompts/archive/v2/6_api_ownership.md). Commit and sync this
 checked prompt on the existing execution branch; preserve all later obligations.
 
 ## Fresh independent audit

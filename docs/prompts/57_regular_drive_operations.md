@@ -1,6 +1,6 @@
 # Prompt 57 Regular enable, release, mode select and firmware identity policy
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [30](30_drive_actions.md), [42](42_cli_motion_routes.md), [45](45_fault_integration.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [30](30_drive_actions.md), [42](archive/v2/42_cli_motion_routes.md), [45](archive/v2/45_fault_integration.md).
 
 ## Objective and boundaries
 

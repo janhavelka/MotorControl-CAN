@@ -1,6 +1,6 @@
 # Prompt 61 Node setting, bitrate procedure, command-PDO maps and save trials
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [38](38_communication_commissioning.md), [39](39_persistence.md), [41](41_cli_device_routes.md), [42](42_cli_motion_routes.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [38](38_communication_commissioning.md), [39](39_persistence.md), [41](archive/v2/41_cli_device_routes.md), [42](archive/v2/42_cli_motion_routes.md).
 
 ## Objective and boundaries
 

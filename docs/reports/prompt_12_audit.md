@@ -2,7 +2,7 @@
 
 ## Scope and starting state
 
-Re-read [the complete original assignment](../prompts/12_object_generation.md)
+Re-read [the complete original assignment](../prompts/archive/v2/12_object_generation.md)
 and applicable shared contracts, then inspected the implementation diff
 `1356cff..67e7222`, current generator/validator, generated products, tests,
 package consumers, verifier and actual workflow. Started on the continuing

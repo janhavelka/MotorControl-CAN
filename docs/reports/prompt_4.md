@@ -99,7 +99,7 @@ dispatch applies to this documentation-only stage; no CAN hardware was used.
 The new document introduces no runtime module, storage, dependency or profile;
 one table and one fixture table carry the small design contract.
 
-Next: [prompt 5](../prompts/5_stack_decision.md) evaluates an actual CANopen
+Next: [prompt 5](../prompts/archive/v2/5_stack_decision.md) evaluates an actual CANopen
 service stack against this boundary. Prompts 6, 9–11 and 46 implement and test
 the assigned common/frame/consumer cases. Vendor-specific permissions, actual
 model/firmware, motor/feedback configuration, stop/brake/host-loss behavior and

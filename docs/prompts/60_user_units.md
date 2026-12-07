@@ -1,6 +1,6 @@
 # Prompt 60 User units for speed and acceleration
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [10](10_axis_coordinates.md), [59](59_velocity_range_direction.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [10](archive/v2/10_axis_coordinates.md), [59](59_velocity_range_direction.md).
 
 ## Objective and boundaries
 

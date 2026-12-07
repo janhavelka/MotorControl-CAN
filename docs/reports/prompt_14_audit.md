@@ -1,7 +1,7 @@
 # Fresh independent Prompt 14 audit
 
 Audited 2026-10-29 against original
-[Prompt 14](../prompts/14_sdo_reconciliation.md) in full. Starting revision:
+[Prompt 14](../prompts/archive/v2/14_sdo_reconciliation.md) in full. Starting revision:
 `54fabb961bbe092a38178407f3c3cd7bde884208`; inspected implementation diff:
 `6af5283..54fabb9`. Existing branch `promptset/motorcontrol-can`, upstream
 `origin/promptset/motorcontrol-can`, clean index/worktree and fresh fetch at

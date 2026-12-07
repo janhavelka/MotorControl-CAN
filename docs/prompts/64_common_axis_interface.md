@@ -1,6 +1,6 @@
 # Prompt 64 Common axis interface for several drive brands
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [46](46_consumer_contrasts.md), [53](53_multi_axis.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [46](archive/v2/46_consumer_contrasts.md), [53](53_multi_axis.md).
 
 ## Objective and boundaries
 

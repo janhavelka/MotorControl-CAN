@@ -1,6 +1,6 @@
 # Prompt 58 Measured records through the library API and the console
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [42](42_cli_motion_routes.md), [57](57_regular_drive_operations.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [42](archive/v2/42_cli_motion_routes.md), [57](57_regular_drive_operations.md).
 
 ## Objective and boundaries
 

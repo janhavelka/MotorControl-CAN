@@ -1,6 +1,6 @@
 # Packet 5: console-loss diagnostics
 
-[Packet 5](../../prompts/bench_closure_18_33/5_console_diagnostics.md), 2026-11-06. Host tools, one firmware diagnostic and a finite reproduction on the S2 fixture. Where the console bytes are lost is still unresolved; this packet shows they were lost after the S2's UART FIFO had accepted them. Back to the [execution index](README.md).
+[Packet 5](../../prompts/archive/bench_closure_18_33/5_console_diagnostics.md), 2026-11-06. Host tools, one firmware diagnostic and a finite reproduction on the S2 fixture. Where the console bytes are lost is still unresolved; this packet shows they were lost after the S2's UART FIFO had accepted them. Back to the [execution index](README.md).
 
 ## Start state and sibling audit
 

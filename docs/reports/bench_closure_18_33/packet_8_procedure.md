@@ -1,6 +1,6 @@
 # Packet 8 bench procedure: finite relative moves and stops from `005F`
 
-Runnable plan for [packet 8](../../prompts/bench_closure_18_33/8_motion_stop_campaign.md) items 2 to 4, written on 2026-11-07 against `3353ed2` (bench image `elf=8bce2707...`, [start ping](../../bench/20261107T212519Z-s2-ping/rx.txt)). **Nothing here has been run.** Every command line below passed `python scripts/s2_bench.py ... --dry-run` with the values shown; the dry runs touched no port, prompt or file. Report: [packet_8](packet_8.md).
+Runnable plan for [packet 8](../../prompts/archive/bench_closure_18_33/8_motion_stop_campaign.md) items 2 to 4, written on 2026-11-07 against `3353ed2` (bench image `elf=8bce2707...`, [start ping](../../bench/20261107T212519Z-s2-ping/rx.txt)). **Nothing here has been run.** Every command line below passed `python scripts/s2_bench.py ... --dry-run` with the values shown; the dry runs touched no port, prompt or file. Report: [packet_8](packet_8.md).
 
 One lead holds the port. The user is the attendant: every enable needs the attendant's own felt shaft observation, and every motion line needs the typed `ATTENDED <trial>` with the independent drive-power cutoff in hand.
 

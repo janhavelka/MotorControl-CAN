@@ -1,6 +1,6 @@
 # Prompt 51 Host SYNC producer and synchronous PDO operation
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [17](17_pdo_observations.md), [24](24_owner_recovery.md), [38](38_communication_commissioning.md), [42](42_cli_motion_routes.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [17](17_pdo_observations.md), [24](archive/v2/24_owner_recovery.md), [38](38_communication_commissioning.md), [42](archive/v2/42_cli_motion_routes.md).
 
 The 10 ms trial also needs [prompt 56](56_host_throughput.md) (faster service passes); the rest of this prompt does not.
 

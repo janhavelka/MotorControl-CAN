@@ -1,6 +1,6 @@
 # MotorControl-CAN implementation prompts 1-78
 
-Execute the numbered files below in ascending **numeric order** among ready work. Finish each ready prompt; if blocked, preserve its remaining scope, advance only to independent work within the assignment, and return when evidence arrives under COMMON. A new implementation starts at [prompt 1](1_source_audit.md); this checkout resumes from [PROGRESS.md](PROGRESS.md), with the scoped software-candidate review at prompt50 and earlier Partial obligations retained. Names use `1_...md` through `76_...md`; filesystem alphabetical order is not the execution order. [START_HERE.md](START_HERE.md) provides copyable instructions for one prompt, a range or the whole sequence.
+Execute the numbered files below in ascending **numeric order** among ready work. Finish each ready prompt; if blocked, preserve its remaining scope, advance only to independent work within the assignment, and return when evidence arrives under COMMON. This checkout resumes from [PROGRESS.md](PROGRESS.md), with earlier Partial obligations retained. Complete prompts whose text no open prompt or family promptset still needs as a live contract were moved to `archive/v2/` on 2026-12-07 behind a do-not-execute banner and carry `"archived": true` in [SEQUENCE.json](SEQUENCE.json); their rows below link the archived copy for traceability and they are not executed again. Names use `1_...md` through `78_...md`; filesystem alphabetical order is not the execution order. [START_HERE.md](START_HERE.md) provides copyable instructions for one prompt, a range or the whole sequence.
 
 Every prompt includes its objective/boundaries, exact prerequisites, targeted source audit, concrete implementation work, tests, documentation, delegation and commit/sync closure. [COMMON.md](COMMON.md) applies in full. Read relevant shared contract sections and source deltas, rather than reloading every historical audit. Complete the current owned work before marking it done; a later integration review is not permission to defer component tests or leave stubs.
 
@@ -40,7 +40,7 @@ prompt 67's placement items wait for prompt 76. No dependency is added, so the g
 
 ## Shared contracts
 
-The [bench continuation for prompts 18-33](bench_closure_18_33/README.md) ran all
+The [bench continuation for prompts 18-33](archive/bench_closure_18_33/README.md) ran all
 eight packets from 2026-11-06 to 2026-11-09 and is kept for traceability; do not
 execute it again. Its [execution index](../reports/bench_closure_18_33/README.md)
 records each packet's commits and hardware results. The original prompts' Partial
@@ -135,32 +135,32 @@ Prerequisites name the earlier results a prompt consumes, under the usable-prere
 
 | Prompt | Complete assignment | Prerequisites |
 | --- | --- | --- |
-| 1 | [Current source audit](1_source_audit.md) | None |
-| 2 | [Source inventory and ledger intake](2_source_ledger.md) | 1 |
-| 3 | [Reviewed Lichuan semantics and family gates](3_lichuan_semantics.md) | 2 |
-| 4 | [Stepper and servo contrast ledger](4_drive_contrasts.md) | 2, 3 |
-| 5 | [CANopen service fit experiment](5_stack_decision.md) | 3, 4 |
-| 6 | [Common API and ownership proof](6_api_ownership.md) | 5 |
-| 7 | [Native build and package foundation](7_native_package.md) | 6 |
-| 8 | [Verification CI and documentation gates](8_verification_docs.md) | 7 |
-| 9 | [Status and exact units](9_status_units.md) | 6, 8 |
-| 10 | [Axis coordinates and references](10_axis_coordinates.md) | 9 |
-| 11 | [Classical CAN and SDO codecs](11_can_sdo_codecs.md) | 5, 8, 9 |
-| 12 | [Reviewed object generation](12_object_generation.md) | 3, 8, 11 |
-| 13 | [Bounded SDO transfer lifecycle](13_sdo_lifecycle.md) | 5, 6, 11 |
-| 14 | [SDO ambiguity and reconciliation](14_sdo_reconciliation.md) | 13 |
-| 15 | [Passive network events and invalidation](15_network_events.md) | 13, 14 |
-| 16 | [NMT requests and service eligibility](16_nmt_services.md) | 15 |
+| 1 | [Current source audit](archive/v2/1_source_audit.md) | None |
+| 2 | [Source inventory and ledger intake](archive/v2/2_source_ledger.md) | 1 |
+| 3 | [Reviewed Lichuan semantics and family gates](archive/v2/3_lichuan_semantics.md) | 2 |
+| 4 | [Stepper and servo contrast ledger](archive/v2/4_drive_contrasts.md) | 2, 3 |
+| 5 | [CANopen service fit experiment](archive/v2/5_stack_decision.md) | 3, 4 |
+| 6 | [Common API and ownership proof](archive/v2/6_api_ownership.md) | 5 |
+| 7 | [Native build and package foundation](archive/v2/7_native_package.md) | 6 |
+| 8 | [Verification CI and documentation gates](archive/v2/8_verification_docs.md) | 7 |
+| 9 | [Status and exact units](archive/v2/9_status_units.md) | 6, 8 |
+| 10 | [Axis coordinates and references](archive/v2/10_axis_coordinates.md) | 9 |
+| 11 | [Classical CAN and SDO codecs](archive/v2/11_can_sdo_codecs.md) | 5, 8, 9 |
+| 12 | [Reviewed object generation](archive/v2/12_object_generation.md) | 3, 8, 11 |
+| 13 | [Bounded SDO transfer lifecycle](archive/v2/13_sdo_lifecycle.md) | 5, 6, 11 |
+| 14 | [SDO ambiguity and reconciliation](archive/v2/14_sdo_reconciliation.md) | 13 |
+| 15 | [Passive network events and invalidation](archive/v2/15_network_events.md) | 13, 14 |
+| 16 | [NMT requests and service eligibility](archive/v2/16_nmt_services.md) | 15 |
 | 17 | [Observed PDO maps and decoding](17_pdo_observations.md) | 12, 15, 16 |
 | 18 | [Explicit PDO remapping](18_pdo_configuration.md) | 16, 17 |
 | 19 | [Typed identity state and configuration reads](19_typed_reads.md) | 10, 12, 14, 15, 17 |
 | 20 | [Driver motion and scale settings](20_driver_settings.md) | 19 |
 | 21 | [Digital I/O settings and output actions](21_io_settings.md) | 19, 20 |
 | 22 | [Tuning and remaining nonpersistent groups](22_tuning_settings.md) | 19, 20 |
-| 23 | [CAN owner dispatch and retained results](23_owner_dispatch.md) | 6, 14, 17, 19 |
-| 24 | [Owner urgent capacity and transport recovery](24_owner_recovery.md) | 23 |
-| 25 | [Passive health and statistics](25_health_stats.md) | 24 |
-| 26 | [Native examples and shared application](26_native_examples.md) | 10, 19, 25 |
+| 23 | [CAN owner dispatch and retained results](archive/v2/23_owner_dispatch.md) | 6, 14, 17, 19 |
+| 24 | [Owner urgent capacity and transport recovery](archive/v2/24_owner_recovery.md) | 23 |
+| 25 | [Passive health and statistics](archive/v2/25_health_stats.md) | 24 |
+| 26 | [Native examples and shared application](archive/v2/26_native_examples.md) | 10, 19, 25 |
 | 27 | [TWAI adapter and SDK evidence](27_twai_adapter.md) | 24, 26 |
 | 28 | [Arduino and ESP-IDF integration](28_firmware_examples.md) | 27 |
 | 29 | [Device evidence readiness and conflict gate](29_device_evidence.md) | 3, 19, 28 |
@@ -171,20 +171,20 @@ Prerequisites name the earlier results a prompt consumes, under the usable-prere
 | 34 | [Wrapped-angle motion integration](34_angle_moves.md) | 33 |
 | 35 | [Finite velocity operations](35_velocity.md) | 31, 33 |
 | 36 | [Homing and native coverage reconciliation](36_homing.md) | 31, 32, 35 |
-| 37 | [Explicit discovery and binding](37_discovery.md) | 19, 25 |
+| 37 | [Explicit discovery and binding](archive/v2/37_discovery.md) | 19, 25 |
 | 38 | [Explicit communication commissioning](38_communication_commissioning.md) | 24, 37 |
 | 39 | [Persistence reset and reconciliation](39_persistence.md) | 24, 38 |
-| 40 | [Shared CLI parser and local routes](40_cli_parser.md) | 26, 28 |
-| 41 | [Typed device and network CLI routes](41_cli_device_routes.md) | 21, 22, 37, 38, 39, 40 |
-| 42 | [Motion CLI and platform parity](42_cli_motion_routes.md) | 34, 35, 36, 41 |
-| 43 | [Python Console and evidence primitives](43_python_console.md) | 40 |
-| 44 | [Finite Python campaigns and sessions](44_python_campaigns.md) | 42, 43 |
-| 45 | [Adversarial ownership and motion integration](45_fault_integration.md) | 36, 39, 44 |
-| 46 | [Independent consumers and drive contrasts](46_consumer_contrasts.md) | 4, 10, 28, 42, 45 |
+| 40 | [Shared CLI parser and local routes](archive/v2/40_cli_parser.md) | 26, 28 |
+| 41 | [Typed device and network CLI routes](archive/v2/41_cli_device_routes.md) | 21, 22, 37, 38, 39, 40 |
+| 42 | [Motion CLI and platform parity](archive/v2/42_cli_motion_routes.md) | 34, 35, 36, 41 |
+| 43 | [Python Console and evidence primitives](archive/v2/43_python_console.md) | 40 |
+| 44 | [Finite Python campaigns and sessions](archive/v2/44_python_campaigns.md) | 42, 43 |
+| 45 | [Adversarial ownership and motion integration](archive/v2/45_fault_integration.md) | 36, 39, 44 |
+| 46 | [Independent consumers and drive contrasts](archive/v2/46_consumer_contrasts.md) | 4, 10, 28, 42, 45 |
 | 47 | [Finite hardware qualification](47_hardware_finite.md) | 29, 44, 45 |
 | 48 | [Failure load and related-model qualification](48_hardware_stress.md) | 47 |
-| 49 | [User documentation and package audit](49_documentation_package_audit.md) | 42, 44, 46 |
-| 50 | [Final independent release-candidate review](50_final_review.md) | 49 |
+| 49 | [User documentation and package audit](archive/v2/49_documentation_package_audit.md) | 42, 44, 46 |
+| 50 | [Final independent release-candidate review](archive/v2/50_final_review.md) | 49 |
 | 51 | [Host SYNC producer and synchronous PDO operation](51_sync_producer.md) | 17, 24, 38, 42 |
 | 52 | [Changes of velocity, ramps and targets during motion](52_motion_changes.md) | 29, 33, 35, 42 |
 | 53 | [Multi-axis operation, configurable capacity and group stop](53_multi_axis.md) | 42, 45, 51 |
@@ -220,4 +220,4 @@ Update [PROGRESS.md](PROGRESS.md) and `docs/reports/prompt_N.md` after each prom
 
 Owner/adapters in 23-28 precede device-evidence readiness in 29 and motion in 30-36. Prompt 29 completes the host harness and evidence assessment; it cannot invent missing firmware facts. Affected motion behavior remains gated until resolved. Physical qualification in 47-48 requires actual fixture/authorization and remains pending or blocked when unavailable. Prompts 49-50 close as a scoped software candidate listing all inherited gates; they cannot close missing hardware qualification or silently drop blocked native features. Prompt 18 has no dependents: PDO reads belong to 38 and PDO writes stay with 18, integrated through 38's workflow when 18 resumes.
 
-[SEQUENCE.json](SEQUENCE.json) is the machine-checked inventory of IDs, files, dependencies and original-stage ownership. [SPLIT_MAP.md](SPLIT_MAP.md) explains how all previous obligations were divided. The [historical v1 index](archive/v1/README.md) preserves the original 00-19 assignments for traceability; do not execute both versions. [ADD_DRIVE.md](ADD_DRIVE.md) is a later extension playbook, not an extra current prompt.
+[SEQUENCE.json](SEQUENCE.json) is the machine-checked inventory of IDs, files, dependencies and original-stage ownership. The archived [split map](archive/v2/SPLIT_MAP.md) records how the original stages were first divided; `source_stages` in SEQUENCE.json is the maintained form. The [historical v1 index](archive/v1/README.md) preserves the original 00-19 assignments for traceability; do not execute both versions. [ADD_DRIVE.md](ADD_DRIVE.md) is a later extension playbook, not an extra current prompt.

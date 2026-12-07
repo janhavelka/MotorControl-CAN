@@ -1,6 +1,6 @@
 # Prompt 65 Optional library package for the bus code and the axis API
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [49](49_documentation_package_audit.md), [64](64_common_axis_interface.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [49](archive/v2/49_documentation_package_audit.md), [64](64_common_axis_interface.md).
 
 ## Objective and boundaries
 

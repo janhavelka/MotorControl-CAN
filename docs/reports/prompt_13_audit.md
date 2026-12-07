@@ -2,7 +2,7 @@
 
 ## Scope and starting state
 
-Re-read [the original assignment](../prompts/13_sdo_lifecycle.md) in full and
+Re-read [the original assignment](../prompts/archive/v2/13_sdo_lifecycle.md) in full and
 the parent/root guidance and shared contracts. Inspected the actual
 `1e3df68..56da844` implementation diff, production adapter and portable values,
 selected engine, retained facade, tests, package consumers, verifier and

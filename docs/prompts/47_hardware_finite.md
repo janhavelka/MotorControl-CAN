@@ -1,6 +1,6 @@
 # Prompt 47 Finite hardware qualification
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [29](29_device_evidence.md), [44](44_python_campaigns.md), [45](45_fault_integration.md), plus the actual fixture and applicable authorization for each live action.
+Apply [COMMON.md](COMMON.md). Prerequisites: [29](29_device_evidence.md), [44](archive/v2/44_python_campaigns.md), [45](archive/v2/45_fault_integration.md), plus the actual fixture and applicable authorization for each live action.
 
 ## Objective and boundaries
 

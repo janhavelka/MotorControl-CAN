@@ -1,6 +1,6 @@
 # Prompt 19 Typed identity state and configuration reads
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [10](10_axis_coordinates.md), [12](12_object_generation.md), [14](14_sdo_reconciliation.md), [15](15_network_events.md), [17](17_pdo_observations.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [10](archive/v2/10_axis_coordinates.md), [12](archive/v2/12_object_generation.md), [14](archive/v2/14_sdo_reconciliation.md), [15](archive/v2/15_network_events.md), [17](17_pdo_observations.md).
 
 ## Objective and boundaries
 

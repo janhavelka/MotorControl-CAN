@@ -1,6 +1,6 @@
 # Prompt 29 Device evidence readiness and conflict gate
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [3](3_lichuan_semantics.md), [19](19_typed_reads.md), [28](28_firmware_examples.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [3](archive/v2/3_lichuan_semantics.md), [19](19_typed_reads.md), [28](28_firmware_examples.md).
 
 ## Objective and boundaries
 

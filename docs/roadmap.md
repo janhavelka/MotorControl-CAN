@@ -12,14 +12,15 @@ The Lichuan C promptset has 78 numbered prompts. By the progress table:
 
 | State | Prompts |
 | --- | --- |
-| Complete | 1-17, 23-26, 34, 37, 40-44, 49, 53, 55, 56, 68; 45 (software audit), 46 (software scope) and 50 (software review) |
+| Complete | 1-17, 23-26, 34, 37, 40-44, 49, 53, 55, 56, 68, 75; 45 (software audit), 46 (software scope) and 50 (software review) |
 | Software implemented | 64, 65 |
 | Partial | 18-22, 27-33, 35, 36, 38, 39, 47, 48, 51, 52, 54, 57-63, 66, 69, 70, 72-74, 77 |
-| Pending | 67, 71, 75, 76, 78 |
+| Pending | 67, 71, 76, 78 |
 
-Prompt 75's [report](reports/prompt_75.md) records the delivered runtime node table,
-monitor-only routes and addressed S2 bench records, and the progress introduction
-describes it as completed; its table row still reads Pending.
+Prompts 1-16, 23-26, 37, 40-46, 49 and 50 are archived in
+[prompts/archive/v2](prompts/archive/v2/) and are not executed again. The other Complete
+prompts stay in place because open prompts or the family promptsets cite them as
+contracts.
 
 Partial mostly means that the software is implemented and host-tested while bench
 trials, firmware questions or physical qualification remain. The installed core, the
@@ -82,5 +83,5 @@ release tags or package publication.
 
 Historical audit and implementation reports remain linked from the
 [progress table](prompts/PROGRESS.md) and the [documentation index](README.md). The
-former stage numbering is retained in [SPLIT_MAP](prompts/SPLIT_MAP.md); do not
+former stage numbering is retained in [SPLIT_MAP](prompts/archive/v2/SPLIT_MAP.md); do not
 restore its old catch-all assignments.

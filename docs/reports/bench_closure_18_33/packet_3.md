@@ -1,6 +1,6 @@
 # Packet 3: shared S2 firmware
 
-[Packet 3](../../prompts/bench_closure_18_33/3_s2_shared_firmware.md), 2026-11-06. Software builds and host tests are recorded here separately from S2 observations. The S2 smoke check of the shared image passed on 2026-11-07, below. Back to the [execution index](README.md).
+[Packet 3](../../prompts/archive/bench_closure_18_33/3_s2_shared_firmware.md), 2026-11-06. Software builds and host tests are recorded here separately from S2 observations. The S2 smoke check of the shared image passed on 2026-11-07, below. Back to the [execution index](README.md).
 
 ## Start state and sibling audit
 
