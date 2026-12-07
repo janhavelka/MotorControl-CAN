@@ -21,7 +21,7 @@
   S18), so a shorter reserve could only end at the deadline. HALT runs keep the
   `requiredStopBudgetUs` reserve alone. At the bench's 175 ms response timeout the
   S18 bench plan (interval 4000 ms, deadline 17000 ms for a 12 s run) is now
-  refused; the [bench guide](docs/hardware_bench.md) uses interval 5000 ms, stop
+  refused; the bench guide (`docs/hardware_bench.md`) uses interval 5000 ms, stop
   interval 2700 ms and deadline 20000 ms (2700 + 15 x 350 = 7950 ms < 8000 ms).
   The shared console sets no stop interval and gives `velocity ... fast` its
   duration plus ten seconds, so at that timeout an armed interval of 4750 ms or
@@ -34,7 +34,7 @@
   the earlier one, and the same `6064` in both. Unlike the one-read form it admits
   `2100` running still latched, as both specimens reported after a moving quick
   stop (`2100=0015`, `6041=C050`, reads 1514 and 1608). It sends nothing;
-  `faultBlocked()` and `clearBlocked()` stay. See [velocity](docs/velocity.md).
+  `faultBlocked()` and `clearBlocked()` stay. See `docs/velocity.md`.
 - S2 bench route protocol 21 (`PONG routes=21`). The `TV` and `Tn` lines end in a
   stop interval field after the reverse field, and the `Tv` line has it before its
   two change fields: 0 keeps the run's interval, otherwise 10..10000 ms, sent as
