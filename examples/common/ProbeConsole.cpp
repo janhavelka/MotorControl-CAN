@@ -1175,6 +1175,7 @@ void ProbeConsole::poll(uint64_t now) noexcept {
             bool succeeded = false, uncertain = false;
             const char* outcome = nullptr;
             const char* status = "INVALID_CONFIG";
+            const char* message = nullptr; // The library Status's text; none for a console-made status.
             int32_t detail = 0;
             uint64_t completed = now;
             uint32_t abortCode = 0;
@@ -1222,6 +1223,7 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                     succeeded = result.state == L::SettingsState::SUCCEEDED;
                     outcome = succeeded ? "SETTINGS_READBACK_MATCHED" : "SETTINGS_FAILED";
                     status = M::errToString(result.status.code);
+                    message = result.status.msg;
                     detail = result.confirmed;
                     uncertain = result.uncertain;
                     completed = result.servicedUs;
@@ -1231,6 +1233,7 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                         succeeded = false;
                         outcome = "INPUT_EDIT_NOT_CONFIRMED";
                         status = M::errToString(progress.code);
+                        message = progress.msg;
                         detail = progress.detail;
                         uncertain = uncertain || result.effectsPossible;
                     }
@@ -1240,6 +1243,7 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                             succeeded = false;
                             outcome = "DI_READBACK_MATCHED_BINDING_UNRESOLVED";
                             status = M::errToString(followed.code);
+                            message = followed.msg;
                         }
                     }
                 }
@@ -1256,6 +1260,7 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                         succeeded = c->state == L::CommunicationState::SUCCEEDED;
                         outcome = succeeded ? "READBACK_MATCHED" : "COMMUNICATION_FAILED";
                         status = M::errToString(c->status.code);
+                        message = c->status.msg;
                         detail = static_cast<int32_t>(c->outcome);
                         uncertain = c->uncertain;
                         completed = c->servicedUs;
@@ -1267,6 +1272,7 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                                                : "PERSISTENCE_FAILED";
                         status = M::errToString(unprepared ? commissioning_->preparationStatus().code
                                                            : c->status.code);
+                        message = unprepared ? commissioning_->preparationStatus().msg : c->status.msg;
                         detail = static_cast<int32_t>(c->outcome);
                         uncertain = c->uncertain;
                         completed = c->servicedUs;
@@ -1291,12 +1297,14 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                             completed = c->servicedUs;
                         }
                         status = M::errToString(unprepared ? commissioning_->preparationStatus().code : c->status.code);
+                        message = unprepared ? commissioning_->preparationStatus().msg : c->status.msg;
                         uncertain = c->uncertain;
                     } else if (const auto* c = commissioning_->rpdo()) {
                         // Stored on the old route by readback; nothing saved, no frame sent yet.
                         succeeded = c->state == L::PdoConfigurationState::SUCCEEDED;
                         outcome = succeeded ? "RPDO_READBACK_MATCHED" : "RPDO_CONFIGURATION_FAILED";
                         status = M::errToString(c->status.code);
+                        message = c->status.msg;
                         detail = c->acknowledgedMask;
                         uncertain = c->uncertain;
                         completed = c->servicedUs;
@@ -1304,6 +1312,7 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                         succeeded = c->state == L::PdoConfigurationState::SUCCEEDED;
                         outcome = succeeded ? "PDO_READBACK_MATCHED" : "PDO_CONFIGURATION_FAILED";
                         status = M::errToString(c->status.code);
+                        message = c->status.msg;
                         detail = c->acknowledgedMask;
                         uncertain = c->uncertain;
                         completed = c->servicedUs;
@@ -1417,10 +1426,12 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                     const unsigned index = static_cast<unsigned>(read.outcome);
                     outcome = index < sizeof labels / sizeof labels[0] ? labels[index] : "unknown";
                     status = M::errToString(read.status.code);
+                    message = read.status.msg;
                     if (succeeded && op.ioSample && !driveIo_->capture(op.readOperation)) {
                         succeeded = false;
                         outcome = "DI_SAMPLE_TARGET_CHANGED";
                         status = "INVALID_CONFIG";
+                        message = nullptr;
                     }
                     detail = read.status.detail;
                     uncertain = read.uncertain;
@@ -1442,6 +1453,7 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                           : result == M::ReadOutcome::DEADLINE  ? "DEADLINE"
                                                                 : "MONITOR_FAILED";
                 status = succeeded ? "OK" : "PROTOCOL_ERROR";
+                message = nullptr;
                 detail = device_->monitorSamples();
             }
             body.add(",\"ok\":%s,\"status\":\"%s\",\"detail\":%ld,\"outcome\":\"%s\",\"uncertain\":"
@@ -1549,6 +1561,8 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                          unsigned(record.trafficCount),
                          static_cast<unsigned long>(record.droppedTraffic));
             }
+            // Last, so that a message without room never costs the terminal its other fields.
+            body.message(message, terminalBodyLimit(op.request, op.recovery && !op.command[0] ? "recover" : op.command));
             if (!body.valid)
                 continue;
             std::memcpy(op.terminalRecord, body.bytes, body.used + 1);

@@ -64,6 +64,10 @@ Quick summaries explicitly list `package` and `documentation` in `omitted_gates`
 full summaries list no mode omissions. Sanitizer selection and tool availability
 remain separate fields. A tool returning empty version output fails with its log
 location rather than leaving a run marked in progress.
+The native build runs one job per usable CPU and records the count as
+`build_jobs` in the summary; `--jobs N` overrides it. The step bounds in
+`scripts/verify.py` (600 s for the build) are hang guards, not performance
+budgets.
 These identify the executed argument list, tool/version,
 status, elapsed time and artifact location. A failure retains its diagnostics
 and returns nonzero. Save relevant logs before removing disposable build output;

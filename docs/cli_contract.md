@@ -31,7 +31,13 @@ Local commands return `type:"reply"`, `command`, `ok` and typed `status` (stable
 `detail` is a signed, route-specific code or acknowledgement mask, as described below.
 Asynchronous admission returns `result:"accepted"` and an operation ID. The
 terminal `type:"terminal"` retains the original `id`, `command_id`, operation ID,
-`outcome`, `status` and `uncertain`. Each admitted operation freezes its human or
+`outcome`, `status` and `uncertain`. Its last field, `message`, is the library
+`Status` text for that status (the `msg` diagnostic, never a machine key), in human
+and JSON terminals and in `result ID`. It is `null` when the status has none or the
+console made the status itself (for example a recovery, sync or group stop). A text
+longer than the record's remaining room is cut before a whole character or escape
+and ends in `...`; with no room for even that, the field is omitted and every other
+terminal field is kept. Bytes above 127 print as `?`. Each admitted operation freezes its human or
 JSON format. Other commands cannot change its terminal format. `result ID`
 returns the same retained evidence with a fresh lookup `id`, original
 `command_id` and operation ID. Pending work returns `result:"pending"`.
@@ -672,7 +678,9 @@ requested position is an endpoint. Nonexact radians report `exact:false` with
 `error_bound`; no exact fraction is fabricated. Units are `steps` or `rpm`.
 Native return code, execution and observed completion stay distinct in terminal
 `status`, `outcome`, `execution_code`, `completion_code`, `native_operation` and
-`uncertain`. Full unsigned abort evidence remains `abort_code` or null.
+`uncertain`. Full unsigned abort evidence remains `abort_code` or null. `message`
+is the matched motion result's status text; a group-stop terminal, whose status
+the console makes, prints `null`.
 
 Stop has its own stable console/helper identity across sequenced, held and
 best-effort native components. Bounded `stop_attempt` records retain each actual
@@ -869,6 +877,10 @@ capacity:
   apart from `health`, `stats` and `drv`.
 - The `repair` counters are positional in both forms, as `counters` is, and the
   `stats times` times are a positional array.
+- A terminal's `message` is its last field and takes only the room that the
+  terminal envelope and the widest `result ID` lookup envelope leave, so a long
+  status text is cut (ending in `...`) or omitted instead of costing the terminal
+  its other fields.
 
 The new `stats` totals are named fields after the positional `counters` array,
 which keeps its 14 entries and their order.
@@ -995,8 +1007,8 @@ interface facts. The table projection is pending until a checked startup uses it
 
 | Command | Meaning |
 | --- | --- |
-| `config show [AXIS [SECTION]]` | Lane 0 by default; `identity`, `units`, `io`, `rpdo1` through `rpdo4` and `tpdo1` through `tpdo4` give bounded detail. Unsectioned output includes the A/B load report. |
-| `config set AXIS FIELD VALUE` | Validated pending-table edit. Fields include `name`, `node`, `profile` (`lichuan_c`), `required` (0/1), `minimum`, `maximum`, `rpm`, `steps-per-turn`, `gear`, `full-steps`, `mm-per-turn`, `command-polarity`, `encoder-source`, `encoder-scale`, `encoder-basis`, `encoder-polarity`, `mode`, `accel`, `decel`, `heartbeat`, `polarity`, `di0` through `di6`, identity tuple and PDO fields (`rpdo1-0` through `tpdo4-4`). Expectation flags use `expect-mode`, `expect-ramps`, `expect-inputs`, `expect-heartbeat`, `expect-rpdo`, `expect-tpdo` (the last two are bit masks). |
+| `config show [AXIS [SECTION]]` | Lane 0 by default. Unsectioned output prints `name`, `node`, `drive_profile`, `required`, `rpm`, `minimum`, `maximum`, `mode`, `accel_ms`, `decel_ms` and `heartbeat`, then the read-only A/B load report (`slot`, `generation`, `a`, `b`). Sections give bounded detail: `identity` (`device_type`, `vendor`, `product`, `model`, `hardware`, `software`, `revision`, `firmware`); `units` (`steps_per_turn`, `gear`, `full_steps`, `mm_per_turn` and `encoder_scale` as `[numerator,denominator,source]`, human `NAME=N/D(SOURCE)`, then `command_polarity`, `encoder_basis`, `encoder_source`, `encoder_polarity`); `io` (`polarity`, `di0` through `di6`); `expect` (`expect_mode`, `expect_ramps`, `expect_inputs`, `expect_heartbeat` as booleans, `expect_rpdo` and `expect_tpdo` as bit masks); `rpdo1` through `rpdo4` and `tpdo1` through `tpdo4` (`<section>_count`, `<section>_word1` through `<section>_word4`). Every record also carries the read-only `axis` and, with a section, `section`. |
+| `config set AXIS FIELD VALUE` | Validated pending-table edit. FIELD is exactly the name `config show` prints for the value, one name per field and no aliases: every printed field above except the read-only `axis`, `section`, `slot`, `generation`, `a` and `b`. Booleans (`required`, `expect_mode`, `expect_ramps`, `expect_inputs`, `expect_heartbeat`) take 0 or 1; a scale takes one exact positive number and records its source as assumed; `drive_profile` takes `lichuan_c`. Setting `mode`, `accel_ms`/`decel_ms`, `heartbeat` or an `io` field also sets its expectation flag. Any other name, including the hyphenated forms and `accel`/`decel` of earlier builds, is refused as `invalid_axis_setting`. |
 | `config save` | Explicit guarded A/B store, checked by readback. No drive download. |
 | `config load` / `config defaults` | Change the pending RAM table. No drive or live-route mutation. |
 | `startup start [stop\|continue]` | Start the bounded read-only recipe; default stop-other-axis reboot policy. |

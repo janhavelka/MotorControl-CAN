@@ -1154,6 +1154,7 @@ void regularCommandsReadTheirOwnReport() {
         const std::string output = r.command("@80 mode 101 3");
         contains(output, "\"result\":\"accepted\"");
         contains(output, "\"firmware_unqualified\":false");
+        contains(output, "\"message\":null");
         CHECK(r.motion.normalResult().kind == E::MotionKind::MODE_SELECT &&
               r.motion.normalResult().state == M::ActionState::SUCCEEDED && r.drive.mode == 3);
         CHECK(uploadsOf(r, first, 0x1000) == 1 && uploadsOf(r, first, 0x2000) == 1 && uploadsOf(r, first, 0x1001) == 1);
@@ -1201,6 +1202,11 @@ void regularCommandsReadTheirOwnReport() {
         CHECK(r.motion.normalResult().state == M::ActionState::FAILED &&
               r.motion.normalResult().execution == M::ActionExecution::NOT_TRANSMITTED &&
               !r.motion.normalResult().uncertain);
+        // The terminal names the refusal with the library's message, not with status and detail alone.
+        char message[200];
+        CHECK(*r.motion.normalResult().status.msg &&
+              E::consoleJsonString(r.motion.normalResult().status.msg, message, sizeof message));
+        contains(output, (std::string("\"message\":") + message).c_str());
         CHECK(!downloadsFrom(r, first, 0x6060) && !downloadsFrom(r, first, 0x6040));
         // A named report still takes the application path, not the console's reads.
         r.readIdentity();

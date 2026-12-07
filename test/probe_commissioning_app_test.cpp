@@ -360,7 +360,7 @@ struct Rig {
 };
 struct ConsoleFixture {
     struct Bytes {
-        char output[8192] = {};
+        char output[16384] = {}; // Whole fixture output; terminals carry their status messages.
         size_t used = 0;
         static bool write(void* context, uint8_t byte) {
             Bytes& bytes = *static_cast<Bytes*>(context);

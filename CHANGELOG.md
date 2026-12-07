@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Console names, terminal messages and the verifier
+
+- Console terminals, human and JSON, and their `result ID` lookups end with
+  `message`: the library `Status` text for the terminal's status, or `null` when
+  there is none or the console made the status itself. A text without room in the
+  511-byte record is cut, ending in `...`, or omitted; the terminal's other fields
+  always stay. An enable that ended `INVALID_CONFIG` used to print only its status
+  and detail code (backlog S48).
+- `config set` takes exactly the names `config show` prints, one snake_case name
+  per field and no aliases: `drive_profile`, `steps_per_turn`, `full_steps`,
+  `mm_per_turn`, `encoder_scale`, `encoder_source`, `encoder_basis`,
+  `encoder_polarity`, `command_polarity`, `accel_ms`, `decel_ms`, `device_type`,
+  `expect_*`, `rpdoN_count` and `rpdoN_word1` to `rpdoN_word4` (likewise
+  `tpdoN_*`). The former hyphenated names and `accel`/`decel`/`profile` are
+  refused. `config show` prints `minimum`/`maximum`, each unit scale by name, `di0`
+  to `di6` by name, PDO counts and words by name and a new `expect` section, so
+  every settable field can be read back (backlog S36).
+- `scripts/verify.py` builds with one job per usable CPU instead of a fixed two and
+  records the count as `build_jobs`; `--jobs N` overrides it. The CI GCC sanitizer
+  build had grown to about 470 s and reached the 600 s step bound (backlog S47).
+
 ### Startup checks on hardware (prompt 66 campaign)
 
 - The S2 and ESP-IDF probe images read the CAN task's stack high-water mark once

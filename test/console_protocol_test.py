@@ -153,6 +153,9 @@ def main():
         assert any(r["attempt"] == "best_effort" and r["reply_qualifies"] is False for r in attempts)
         assert all(type(r["native_operation"]) is int and isinstance(r["completed_us"], str)
                    for r in terminals)
+        # Every terminal carries its status's message, null when the status has none.
+        assert all(r["message"] is None or isinstance(r["message"], str) and r["message"] for r in terminals)
+        assert any(r["message"] for r in terminals if not r["ok"])
         # A receipt freezes mode/identity until its terminal; later human commands cannot change it.
         accepted = {(r["id"], r["operation_id"]) for r in motion
                     if r["type"] == "reply" and r.get("result") == "accepted"}

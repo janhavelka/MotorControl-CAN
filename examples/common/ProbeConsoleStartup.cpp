@@ -21,6 +21,7 @@ bool scale(const char* text, M::UnitScale& output) {
     output = M::UnitScale(uint32_t(number.numerator), uint32_t(number.denominator), M::ScaleSource::ASSUMED);
     return true;
 }
+// FIELD is exactly the name `config show` prints for that value, one name per field.
 bool edit(AxisSettings& row, const char* field, const char* value) {
     if (is(field, "name")) {
         if (std::strlen(value) >= sizeof row.name) return false;
@@ -28,12 +29,12 @@ bool edit(AxisSettings& row, const char* field, const char* value) {
         std::strcpy(row.name, value);
         return true;
     }
-    if (is(field, "profile")) return is(value, "lichuan_c");
-    if (is(field, "full-steps")) return scale(value, row.units.fullStepsPerMotorTurn);
-    if (is(field, "encoder-scale")) return scale(value, row.units.encoder.countsPerUnit);
-    if (is(field, "steps-per-turn")) return scale(value, row.units.commandStepsPerMotorTurn);
+    if (is(field, "drive_profile")) return is(value, "lichuan_c");
+    if (is(field, "full_steps")) return scale(value, row.units.fullStepsPerMotorTurn);
+    if (is(field, "encoder_scale")) return scale(value, row.units.encoder.countsPerUnit);
+    if (is(field, "steps_per_turn")) return scale(value, row.units.commandStepsPerMotorTurn);
     if (is(field, "gear")) return scale(value, row.units.motorTurnsPerLoadTurn);
-    if (is(field, "mm-per-turn")) return scale(value, row.units.millimetresPerLoadTurn);
+    if (is(field, "mm_per_turn")) return scale(value, row.units.millimetresPerLoadTurn);
     int64_t n;
     if (!integer(value, INT32_MIN, UINT32_MAX, n)) return false;
     if (is(field, "node") && n >= 1 && n <= 127) row.nodeId = uint8_t(n);
@@ -41,24 +42,24 @@ bool edit(AxisSettings& row, const char* field, const char* value) {
     else if (is(field, "minimum") && n <= INT32_MAX) row.minimumSteps = int32_t(n);
     else if (is(field, "maximum") && n <= INT32_MAX) row.maximumSteps = int32_t(n);
     else if (is(field, "rpm") && n > 0) row.maximumRpm = uint32_t(n);
-    else if (is(field, "encoder-source") && n > 0) row.units.encoder.sourceId = uint32_t(n);
-    else if (is(field, "encoder-basis") && n >= 0 && n <= 2) row.units.encoder.basis = M::EncoderBasis(n);
-    else if (is(field, "encoder-polarity") && (n == -1 || n == 1)) row.units.encoder.polarity = int8_t(n);
-    else if (is(field, "command-polarity") && (n == -1 || n == 1)) row.units.commandPolarity = int8_t(n);
-    else if (is(field, "expect-mode") && (n == 0 || n == 1)) row.expectMode = n != 0;
-    else if (is(field, "expect-ramps") && (n == 0 || n == 1)) row.expectRamps = n != 0;
-    else if (is(field, "expect-inputs") && (n == 0 || n == 1)) row.expectInputs = n != 0;
-    else if (is(field, "expect-heartbeat") && (n == 0 || n == 1)) row.expectHeartbeat = n != 0;
-    else if (is(field, "expect-rpdo") && n >= 0 && n <= 15) row.expectRpdoMask = uint8_t(n);
-    else if (is(field, "expect-tpdo") && n >= 0 && n <= 15) row.expectTpdoMask = uint8_t(n);
+    else if (is(field, "encoder_source") && n > 0) row.units.encoder.sourceId = uint32_t(n);
+    else if (is(field, "encoder_basis") && n >= 0 && n <= 2) row.units.encoder.basis = M::EncoderBasis(n);
+    else if (is(field, "encoder_polarity") && (n == -1 || n == 1)) row.units.encoder.polarity = int8_t(n);
+    else if (is(field, "command_polarity") && (n == -1 || n == 1)) row.units.commandPolarity = int8_t(n);
+    else if (is(field, "expect_mode") && (n == 0 || n == 1)) row.expectMode = n != 0;
+    else if (is(field, "expect_ramps") && (n == 0 || n == 1)) row.expectRamps = n != 0;
+    else if (is(field, "expect_inputs") && (n == 0 || n == 1)) row.expectInputs = n != 0;
+    else if (is(field, "expect_heartbeat") && (n == 0 || n == 1)) row.expectHeartbeat = n != 0;
+    else if (is(field, "expect_rpdo") && n >= 0 && n <= 15) row.expectRpdoMask = uint8_t(n);
+    else if (is(field, "expect_tpdo") && n >= 0 && n <= 15) row.expectTpdoMask = uint8_t(n);
     else if (is(field, "mode") && n >= INT8_MIN && n <= INT8_MAX) { row.mode = int8_t(n); row.expectMode = true; }
-    else if (is(field, "accel") && n >= 0) { row.accelerationMs = uint32_t(n); row.expectRamps = true; }
-    else if (is(field, "decel") && n >= 0) { row.decelerationMs = uint32_t(n); row.expectRamps = true; }
+    else if (is(field, "accel_ms") && n >= 0) { row.accelerationMs = uint32_t(n); row.expectRamps = true; }
+    else if (is(field, "decel_ms") && n >= 0) { row.decelerationMs = uint32_t(n); row.expectRamps = true; }
     else if (is(field, "heartbeat") && n >= 0 && n <= UINT16_MAX) { row.heartbeat = uint16_t(n); row.expectHeartbeat = true; }
     else if (is(field, "polarity") && n >= 0 && n <= UINT16_MAX) { row.inputPolarity = uint16_t(n); row.expectInputs = true; }
     else if (std::strlen(field) == 3 && field[0] == 'd' && field[1] == 'i' && field[2] >= '0' && field[2] <= '6' &&
              n >= 0 && n <= UINT16_MAX) { row.inputFunctions[field[2] - '0'] = uint16_t(n); row.expectInputs = true; }
-    else if (is(field, "device-type") && n >= 0) row.expectedIdentity.deviceType = uint32_t(n);
+    else if (is(field, "device_type") && n >= 0) row.expectedIdentity.deviceType = uint32_t(n);
     else if (is(field, "vendor") && n >= 0) row.expectedIdentity.vendorId = uint32_t(n);
     else if (is(field, "product") && n >= 0) row.expectedIdentity.productCode = uint32_t(n);
     else if (is(field, "hardware") && n >= 0 && n <= UINT16_MAX) row.expectedIdentity.hardwareVersion = uint16_t(n);
@@ -66,13 +67,14 @@ bool edit(AxisSettings& row, const char* field, const char* value) {
     else if (is(field, "revision") && n >= 0) row.expectedIdentity.revision = uint32_t(n);
     else if (is(field, "firmware") && n >= 0 && n <= UINT16_MAX) row.expectedIdentity.firmwareCode = uint16_t(n);
     else if (is(field, "model") && n >= 0 && n <= UINT16_MAX) row.expectedIdentity.modelCode = uint16_t(n);
-    else if (std::strlen(field) == 7 && (std::strncmp(field, "rpdo", 4) == 0 || std::strncmp(field, "tpdo", 4) == 0) &&
-             field[4] >= '1' && field[4] <= '4' && field[5] == '-' && field[6] >= '0' && field[6] <= '4' && n >= 0) {
+    else if (std::strlen(field) == 11 && (std::strncmp(field, "rpdo", 4) == 0 || std::strncmp(field, "tpdo", 4) == 0) &&
+             field[4] >= '1' && field[4] <= '4' && n >= 0 &&
+             (is(field + 5, "_count") || (std::strncmp(field + 5, "_word", 5) == 0 && field[10] >= '1' && field[10] <= '4'))) {
         auto& map = (field[0] == 'r' ? row.rpdo : row.tpdo)[field[4] - '1'];
-        if (field[6] == '0') {
+        if (field[6] == 'c') {
             if (n > UINT8_MAX) return false;
             map.countRaw = uint8_t(n);
-        } else map.words[field[6] - '1'] = uint32_t(n);
+        } else map.words[field[10] - '1'] = uint32_t(n);
     } else return false;
     return true;
 }
@@ -253,38 +255,45 @@ void ProbeConsole::dispatchStartup(const ConsoleLine& line, uint64_t now) noexce
             text.add(line.json ? ",\"ok\":true,\"axis\":%ld,\"section\":\"%s\"" : "axis=%ld section=%s", long(lane), section);
             if (is(section, "identity")) {
                 const auto& id = row.expectedIdentity;
-                text.add(line.json ? ",\"device\":%lu,\"vendor\":%lu,\"product\":%lu,\"model\":%u,\"hardware\":%u,\"software\":%u,\"revision\":%lu,\"firmware\":%u" :
-                    " device=%lu vendor=%lu product=%lu model=%u hardware=%u software=%u revision=%lu firmware=%u",
+                text.add(line.json ? ",\"device_type\":%lu,\"vendor\":%lu,\"product\":%lu,\"model\":%u,\"hardware\":%u,\"software\":%u,\"revision\":%lu,\"firmware\":%u" :
+                    " device_type=%lu vendor=%lu product=%lu model=%u hardware=%u software=%u revision=%lu firmware=%u",
                     (unsigned long)id.deviceType, (unsigned long)id.vendorId, (unsigned long)id.productCode, unsigned(id.modelCode),
                     unsigned(id.hardwareVersion), unsigned(id.softwareVersion), (unsigned long)id.revision, unsigned(id.firmwareCode));
             } else if (is(section, "units")) {
                 const M::UnitScale scales[] = {row.units.commandStepsPerMotorTurn, row.units.motorTurnsPerLoadTurn,
                     row.units.fullStepsPerMotorTurn, row.units.millimetresPerLoadTurn, row.units.encoder.countsPerUnit};
-                if (line.json) text.add(",\"scales\":[");
+                const char* const names[] = {"steps_per_turn", "gear", "full_steps", "mm_per_turn", "encoder_scale"};
                 for (unsigned i = 0; i < 5; ++i) {
                     const auto& scale = scales[i];
-                    if (line.json) text.add("%s[%lu,%lu,%u]", i ? "," : "", (unsigned long)scale.numerator, (unsigned long)scale.denominator, unsigned(scale.source));
-                    else text.add(" %lu/%lu(%u)", (unsigned long)scale.numerator, (unsigned long)scale.denominator, unsigned(scale.source));
+                    text.add(line.json ? ",\"%s\":[%lu,%lu,%u]" : " %s=%lu/%lu(%u)", names[i], (unsigned long)scale.numerator,
+                             (unsigned long)scale.denominator, unsigned(scale.source));
                 }
-                text.add(line.json ? "],\"polarity\":%d,\"encoder_basis\":%u,\"encoder_source\":%lu,\"encoder_polarity\":%d" :
-                         " polarity=%d encoder_basis=%u encoder_source=%lu encoder_polarity=%d", int(row.units.commandPolarity),
+                text.add(line.json ? ",\"command_polarity\":%d,\"encoder_basis\":%u,\"encoder_source\":%lu,\"encoder_polarity\":%d" :
+                         " command_polarity=%d encoder_basis=%u encoder_source=%lu encoder_polarity=%d", int(row.units.commandPolarity),
                          unsigned(row.units.encoder.basis), (unsigned long)row.units.encoder.sourceId, int(row.units.encoder.polarity));
             } else if (is(section, "io")) {
-                text.add(line.json ? ",\"polarity\":%u,\"di\":[" : " polarity=%u di=", unsigned(row.inputPolarity));
-                for (unsigned i = 0; i < 7; ++i) text.add("%s%u", i ? "," : "", unsigned(row.inputFunctions[i]));
-                if (line.json) text.add("]");
+                text.add(line.json ? ",\"polarity\":%u" : " polarity=%u", unsigned(row.inputPolarity));
+                for (unsigned i = 0; i < 7; ++i)
+                    text.add(line.json ? ",\"di%u\":%u" : " di%u=%u", i, unsigned(row.inputFunctions[i]));
+            } else if (is(section, "expect")) {
+                text.add(line.json ? ",\"expect_mode\":%s,\"expect_ramps\":%s,\"expect_inputs\":%s,\"expect_heartbeat\":%s,\"expect_rpdo\":%u,\"expect_tpdo\":%u" :
+                         " expect_mode=%s expect_ramps=%s expect_inputs=%s expect_heartbeat=%s expect_rpdo=%u expect_tpdo=%u",
+                         row.expectMode ? "true" : "false", row.expectRamps ? "true" : "false", row.expectInputs ? "true" : "false",
+                         row.expectHeartbeat ? "true" : "false", unsigned(row.expectRpdoMask), unsigned(row.expectTpdoMask));
             } else if (std::strlen(section) == 5 && (std::strncmp(section,"rpdo",4) == 0 || std::strncmp(section,"tpdo",4) == 0) && section[4] >= '1' && section[4] <= '4') {
                 const auto& map = (section[0] == 'r' ? row.rpdo : row.tpdo)[section[4] - '1'];
-                text.add(line.json ? ",\"count\":%u,\"words\":[%lu,%lu,%lu,%lu]" : " count=%u words=%lu,%lu,%lu,%lu", unsigned(map.countRaw),
-                    (unsigned long)map.words[0], (unsigned long)map.words[1], (unsigned long)map.words[2], (unsigned long)map.words[3]);
+                text.add(line.json ? ",\"%s_count\":%u" : " %s_count=%u", section, unsigned(map.countRaw));
+                for (unsigned i = 0; i < 4; ++i)
+                    text.add(line.json ? ",\"%s_word%u\":%lu" : " %s_word%u=%lu", section, i + 1, (unsigned long)map.words[i]);
             } else { reject("invalid_section"); return; }
         } else if (is(action, "show") && (line.count == 2 || (line.count == 3 && integer(line.token(2), 0, 1, lane)))) {
             const auto& row = axisSettings_->axes[lane];
             text.add(line.json ? ",\"ok\":true,\"axis\":%ld,\"name\":" : "axis=%ld name=", long(lane));
             text.string(row.name);
-            text.add(line.json ? ",\"node\":%u,\"required\":%s,\"rpm\":%lu,\"min\":%ld,\"max\":%ld,\"mode\":%d,\"accel_ms\":%lu,\"decel_ms\":%lu,\"heartbeat\":%u,\"slot\":%d,\"generation\":%lu,\"a\":\"%s\",\"b\":\"%s\"" :
-                " node=%u required=%s rpm=%lu min=%ld max=%ld mode=%d accel_ms=%lu decel_ms=%lu heartbeat=%u slot=%d generation=%lu a=%s b=%s",
-                unsigned(row.nodeId), row.required ? "true" : "false", (unsigned long)row.maximumRpm, long(row.minimumSteps), long(row.maximumSteps),
+            text.add(line.json ? ",\"node\":%u,\"drive_profile\":\"%s\",\"required\":%s,\"rpm\":%lu,\"minimum\":%ld,\"maximum\":%ld,\"mode\":%d,\"accel_ms\":%lu,\"decel_ms\":%lu,\"heartbeat\":%u,\"slot\":%d,\"generation\":%lu,\"a\":\"%s\",\"b\":\"%s\"" :
+                " node=%u drive_profile=%s required=%s rpm=%lu minimum=%ld maximum=%ld mode=%d accel_ms=%lu decel_ms=%lu heartbeat=%u slot=%d generation=%lu a=%s b=%s",
+                unsigned(row.nodeId), row.profile == M::DriveProfile::LICHUAN_C ? "lichuan_c" : "unknown", row.required ? "true" : "false",
+                (unsigned long)row.maximumRpm, long(row.minimumSteps), long(row.maximumSteps),
                 int(row.mode), (unsigned long)row.accelerationMs, (unsigned long)row.decelerationMs, unsigned(row.heartbeat),
                 int(startupLoad_.selectedSlot), (unsigned long)startupLoad_.generation,
                 axisSettingsRecordStatusName(startupLoad_.slotStatus[0]), axisSettingsRecordStatusName(startupLoad_.slotStatus[1]));

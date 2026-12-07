@@ -109,6 +109,24 @@ class Runner:
         return path
 
 
+def usable_cpus():
+    """CPUs this process may run on; an affinity mask or container can hold fewer than cpu_count()."""
+    if hasattr(os, "process_cpu_count"):
+        count = os.process_cpu_count()
+    elif hasattr(os, "sched_getaffinity"):
+        count = len(os.sched_getaffinity(0))
+    else:
+        count = os.cpu_count()
+    return max(1, count or 1)
+
+
+def job_count(text):
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError("--jobs must be at least 1")
+    return value
+
+
 def check_test_output(output):
     """CTest may report success after a disabled/skipped test; reject that evidence."""
     if re.search(r"\bSkipped\b|\bDISABLED\b|\bDisabled\b|\*\*\*Not\s*Run|OK \(skipped=|Ran 0 tests|No tests were found", output):
@@ -155,6 +173,7 @@ def main(argv=None):
     parser.add_argument("--build-dir", type=Path)
     parser.add_argument("--compiler", choices=("gcc", "clang"), default="gcc")
     parser.add_argument("--sanitize", action="store_true", help="Require a Linux ASan/UBSan full build")
+    parser.add_argument("--jobs", type=job_count, help="Native build jobs (default: the usable CPU count)")
     args = parser.parse_args(argv)
     runner = Runner(args.build_dir or ROOT / ".build/verification" / args.mode, args.mode)
     try:
@@ -203,9 +222,12 @@ def main(argv=None):
                    "-DCMAKE_CXX_COMPILER=" + cxx, "-DCMAKE_MAKE_PROGRAM=" + ninja,
                    "-DPython3_EXECUTABLE=" + sys.executable, "-DCMAKE_C_FLAGS=" + flags,
                    "-DCMAKE_CXX_FLAGS=" + (flags + " -Werror").strip()])
-        # A hang guard, not a performance budget: the ASan gcc build took 165 to 211 s on
-        # two-core CI runners in November 2026 and once exceeded 240 s with unchanged code.
-        runner.run("build", [cmake, "--build", build, "--parallel", "2"], timeout=600)
+        # One build job per usable CPU (GitHub documents four for hosted runners of public
+        # repositories). The bound is a hang guard, not a performance budget. With a fixed two
+        # jobs the ASan gcc build grew from 165 to 211 s in November 2026 to 470 s on 074bb846,
+        # and run 47561721148 on 868f6384 reached step 457 of 654 when this guard stopped it.
+        runner.summary["build_jobs"] = args.jobs or usable_cpus()
+        runner.run("build", [cmake, "--build", build, "--parallel", runner.summary["build_jobs"]], timeout=600)
         inventory = runner.run("test_inventory", [ctest, "--test-dir", build, "--show-only=json-v1"])
         listing = runner.directory / "ctest_inventory.json"
         listing.write_text(inventory, encoding="utf-8")

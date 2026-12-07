@@ -571,6 +571,7 @@ bool ProbeConsole::groupStopTerminal(Operation& op) noexcept {
                  truth(!matching || groupStop_->result().uncertain), static_cast<unsigned long>(op.request),
                  static_cast<unsigned long>(op.id), static_cast<unsigned long long>(matching ? groupStop_->result().completedUs : lastUs_),
                  static_cast<unsigned long>(matching ? groupStop_->memberCount() : 0));
+        body.message(nullptr, terminalBodyLimit(op.request, op.command)); // The status is the console's own.
         if (!body.valid)
             return false;
         std::memcpy(op.terminalRecord, body.bytes, body.used + 1);
@@ -1621,6 +1622,8 @@ bool ProbeConsole::motionTerminal(Operation& op) noexcept {
         if (stopped)
             body.add(",\"stop_path_code\":%u,\"superseded\":%s", unsigned(stopped->path),
                      truth(stopped->superseded));
+        // Last, so that a message without room never costs the terminal its other fields.
+        body.message(matched ? result->status.msg : nullptr, terminalBodyLimit(op.request, op.command));
         if (!body.valid)
             return false;
         std::memcpy(op.terminalRecord, body.bytes, body.used + 1);

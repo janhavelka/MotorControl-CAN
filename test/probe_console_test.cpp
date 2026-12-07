@@ -2,6 +2,7 @@
 // Console tests use the real application/owner and synthetic wire evidence only.
 #include "FakeTransport.h"
 #include "ProbeConsole.h"
+#include "ProbeConsoleText.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -788,6 +789,83 @@ void humanOperationKeepsItsMode() {
     contains(lookedUp, "\"command_id\":0");
     contains(lookedUp, "\"operation_id\":900");
 }
+// The message appender's bounds: the whole text when it fits, a cut before a whole character or
+// escape ending in "..." when it does not, and nothing when not even that fits, so that the
+// record still publishes with every byte it had.
+void statusMessageBounds() {
+    E::ConsoleText text;
+    text.message(nullptr, 100);
+    CHECK(text.valid && !std::strcmp(text.bytes, ",\"message\":null"));
+    text.reset();
+    text.message("", 100);
+    CHECK(text.valid && !std::strcmp(text.bytes, ",\"message\":null"));
+    text.reset();
+    text.message("a\"b\\c\n\x80", 100);
+    CHECK(text.valid && !std::strcmp(text.bytes, ",\"message\":\"a\\\"b\\\\c\\u000a?\""));
+    text.reset();
+    text.message("abcdef", 19); // Exactly the whole text.
+    CHECK(text.valid && !std::strcmp(text.bytes, ",\"message\":\"abcdef\"") && text.used == 19);
+    text.reset();
+    text.message("abcdef", 18);
+    CHECK(text.valid && !std::strcmp(text.bytes, ",\"message\":\"ab...\"") && text.used == 18);
+    text.reset();
+    text.message("x\nyyyyyyyyyy", 22); // Six bytes of text room: the escape would take seven.
+    CHECK(text.valid && !std::strcmp(text.bytes, ",\"message\":\"x...\""));
+    text.reset();
+    text.add("%s", std::string(90, 'x').c_str());
+    text.message("abcdef", 106); // 16 bytes: too few for the whole text or a cut one.
+    CHECK(text.valid && text.used == 90);
+    text.message(nullptr, 104);
+    CHECK(text.valid && text.used == 90);
+    text.message(nullptr, 105);
+    CHECK(text.valid && text.used == 105);
+    text.message("abc", 1000); // Past the record: held at its capacity.
+    CHECK(text.valid && text.used < E::ProbeConsole::RECORD_CAPACITY);
+    // A body at the limit fits the widest terminal envelope and the widest `result` lookup exactly.
+    const char* widest = "abcdefghijklmnopqrstuvw"; // An Operation keeps at most 23 command bytes.
+    for (const char* command : {widest, "x"}) { // The terminal envelope is the wider, then the lookup.
+        const std::string body(E::terminalBodyLimit(UINT32_MAX, command), 'x');
+        E::ConsoleText terminal, lookup;
+        terminal.start(true, UINT32_MAX, "terminal", command);
+        lookup.start(true, UINT32_MAX, "reply", "result");
+        for (E::ConsoleText* record : {&terminal, &lookup}) {
+            record->add("%s", body.c_str());
+            record->end(true);
+            CHECK(record->valid && record->used < E::ProbeConsole::RECORD_CAPACITY);
+        }
+        CHECK((terminal.used > lookup.used ? terminal.used : lookup.used) == E::ProbeConsole::RECORD_CAPACITY - 1);
+    }
+}
+// A terminal prints its library Status's message beside status and detail, null when the status has
+// none, in both output modes; `result ID` prints the same text.
+void terminalsCarryTheStatusMessage() {
+    for (const bool json : {true, false}) {
+        Rig rig(E::FakeTransport::Mode::ABORT);
+        CHECK(rig.app.select(E::FakeTransport::target()));
+        CHECK(rig.app.requestProbe(0, 100000, options()));
+        CHECK(rig.console.trackRead(json ? 40 : 0, json, 400));
+        const size_t begin = rig.bytes.output.size();
+        rig.finishRead();
+        const char* message = rig.app.readContext().status.msg;
+        CHECK(message && *message);
+        char escaped[200];
+        CHECK(E::consoleJsonString(message, escaped, sizeof escaped));
+        const std::string expected = std::string("\"message\":") + escaped;
+        const std::string terminal = rig.bytes.output.substr(begin);
+        contains(terminal, "PROTOCOL_REJECTED");
+        contains(terminal, expected.c_str());
+        CHECK(json == (terminal.find('{') != std::string::npos));
+        contains(rig.command("@41 result 400"), expected.c_str());
+        contains(rig.command("result 400"), expected.c_str());
+    }
+    Rig rig;
+    CHECK(rig.app.select(E::FakeTransport::target()));
+    CHECK(rig.app.requestProbe(0, 100000, options()));
+    CHECK(rig.console.trackRead(42, true, 401));
+    rig.finishRead();
+    contains(rig.bytes.output, "\"outcome\":\"SUCCESS\"");
+    contains(rig.bytes.output, "\"message\":null");
+}
 void implicitLocalCancel() {
     Rig rig;
     CHECK(rig.app.select(E::FakeTransport::target()));
@@ -1208,6 +1286,8 @@ int main(int argc, char** argv) {
     retainedReadCorrelation(E::FakeTransport::Mode::SILENT);
     recoverCorrelationAndCapacity();
     humanOperationKeepsItsMode();
+    statusMessageBounds();
+    terminalsCarryTheStatusMessage();
     implicitLocalCancel();
     pressureAndLocalCancel();
     releaseWaitsForPhysicalOutput();

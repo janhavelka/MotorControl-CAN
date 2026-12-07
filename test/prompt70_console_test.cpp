@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 #define CHECK(c) do { if (!(c)) { std::fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #c); std::abort(); } } while (false)
 #include "CanRuntimeMotion.h"
 #include "HeadlessJob.h"
@@ -387,5 +388,110 @@ void configAndLog(uint64_t ownerLagUs) {
     r.includes("@25 log save", "log_save_refused_or_failed");
     CHECK(r.storage.settingsWrites == 1 && r.storage.eventWrites == 1);
 }
+// The keys of one `config show` JSON reply after its "ok" field, in order.
+std::vector<std::string> shownKeys(const std::string& record) {
+    std::vector<std::string> keys;
+    size_t at = record.find("\"ok\":true");
+    CHECK(at != std::string::npos);
+    while ((at = record.find(",\"", at + 1)) != std::string::npos) {
+        const size_t end = record.find("\":", at + 2);
+        CHECK(end != std::string::npos);
+        keys.push_back(record.substr(at + 2, end - at - 2));
+    }
+    return keys;
+}
+// `config set` takes exactly the names `config show` prints, one name per field: every printed field
+// other than the reply's axis/section and the store report is set by its printed name and reads back
+// under it, in both output modes, and the former spellings are refused.
+void configNamesRoundTrip() {
+    Rig r;
+    struct Field {
+        std::string section, name, value, shown;
+    };
+    std::vector<Field> fields = {
+        {"", "name", "third", "\"third\""}, {"", "node", "5", "5"}, {"", "drive_profile", "lichuan_c", "\"lichuan_c\""},
+        {"", "required", "0", "false"}, {"", "rpm", "1234", "1234"}, {"", "minimum", "-500", "-500"},
+        {"", "maximum", "500", "500"}, {"", "mode", "3", "3"}, {"", "accel_ms", "250", "250"},
+        {"", "decel_ms", "260", "260"}, {"", "heartbeat", "1000", "1000"},
+        {"identity", "device_type", "262546", "262546"}, {"identity", "vendor", "7", "7"},
+        {"identity", "product", "8", "8"}, {"identity", "model", "9", "9"}, {"identity", "hardware", "10", "10"},
+        {"identity", "software", "11", "11"}, {"identity", "revision", "12", "12"}, {"identity", "firmware", "13", "13"},
+        {"units", "steps_per_turn", "3200", "[3200,1,"}, {"units", "gear", "3/2", "[3,2,"},
+        {"units", "full_steps", "400", "[400,1,"}, {"units", "mm_per_turn", "5", "[5,1,"},
+        {"units", "encoder_source", "9", "9"}, {"units", "encoder_scale", "4000", "[4000,1,"},
+        {"units", "command_polarity", "-1", "-1"}, {"units", "encoder_basis", "1", "1"},
+        {"units", "encoder_polarity", "-1", "-1"}, {"io", "polarity", "5", "5"}};
+    for (unsigned i = 0; i < 7; ++i)
+        fields.push_back({"io", "di" + std::to_string(i), std::to_string(20 + i), std::to_string(20 + i)});
+    // Last: setting mode, ramps, heartbeat or an input also sets its expectation flag.
+    for (const char* flag : {"expect_mode", "expect_ramps", "expect_inputs", "expect_heartbeat"})
+        fields.push_back({"expect", flag, "0", "false"});
+    fields.push_back({"expect", "expect_rpdo", "5", "5"});
+    fields.push_back({"expect", "expect_tpdo", "10", "10"});
+    for (const char* kind : {"rpdo", "tpdo"}) {
+        for (unsigned n = 1; n <= 4; ++n) {
+            const std::string section = kind + std::to_string(n);
+            fields.push_back({section, section + "_count", std::to_string(n), std::to_string(n)});
+            for (unsigned w = 1; w <= 4; ++w) {
+                const std::string value = std::to_string(0x60000000u + n * 0x100u + w);
+                fields.push_back({section, section + "_word" + std::to_string(w), value, value});
+            }
+        }
+    }
+    unsigned id = 100;
+    for (const Field& field : fields) {
+        const std::string set = "@" + std::to_string(++id) + " config set 1 " + field.name + " " + field.value;
+        r.includes(set.c_str(), "\"pending\":true");
+        const std::string show = "@" + std::to_string(++id) + " config show 1 " + field.section;
+        r.includes(show.c_str(), ("\"" + field.name + "\":" + field.shown).c_str());
+    }
+    // Every printed name is one of the fields above, and every field is printed in its section.
+    const char* readOnly[] = {"axis", "section", "slot", "generation", "a", "b"};
+    for (const char* section : {"", "identity", "units", "io", "expect", "rpdo1", "rpdo2", "rpdo3", "rpdo4",
+                                "tpdo1", "tpdo2", "tpdo3", "tpdo4"}) {
+        const std::string show = "@" + std::to_string(++id) + " config show 1 " + section;
+        const std::vector<std::string> keys = shownKeys(r.command(show.c_str()));
+        unsigned settable = 0;
+        for (const std::string& key : keys) {
+            bool known = false;
+            for (const char* name : readOnly)
+                known = known || key == name;
+            for (const Field& field : fields)
+                if (field.name == key && field.section == section)
+                    known = true, ++settable;
+            if (!known)
+                std::fprintf(stderr, "config show 1 %s printed unsettable %s\n", section, key.c_str());
+            CHECK(known);
+        }
+        unsigned expected = 0;
+        for (const Field& field : fields)
+            expected += field.section == section;
+        CHECK(settable == expected);
+    }
+    // The human form prints the same names as key=value pairs.
+    r.includes("config show 1", " accel_ms=250 decel_ms=260 ");
+    r.includes("config show 1 units", " steps_per_turn=3200/1(");
+    r.includes("config show 1 io", " di6=26");
+    r.includes("config show 1 tpdo4", " tpdo4_word4=1610613764");
+    for (const char* former : {"accel 1", "decel 1", "steps-per-turn 1", "full-steps 1", "mm-per-turn 1",
+                               "encoder-scale 1", "encoder-source 1", "encoder-basis 1", "encoder-polarity 1",
+                               "command-polarity 1", "expect-mode 1", "device-type 1", "profile lichuan_c",
+                               "rpdo1-0 1", "tpdo4-4 1", "min 1", "max 1", "device 1", "scales 1", "di 1"}) {
+        const std::string set = "@" + std::to_string(++id) + " config set 1 " + former;
+        r.includes(set.c_str(), "invalid_axis_setting");
+    }
+    // The widest values still fit one record with the widest request ID.
+    for (const char* widest : {"name abcdefghijklmno", "rpm 4294967295", "maximum 2147483647", "minimum -2147483648",
+                               "mode -128", "accel_ms 4294967295", "decel_ms 4294967295", "heartbeat 65535",
+                               "steps_per_turn 4294967295/4294967295", "gear 4294967295/4294967295",
+                               "full_steps 4294967295/4294967295", "mm_per_turn 4294967295/4294967295",
+                               "encoder_source 4294967295", "encoder_scale 4294967295/4294967295"}) {
+        const std::string set = "@" + std::to_string(++id) + " config set 1 " + widest;
+        r.includes(set.c_str(), "\"pending\":true");
+    }
+    r.includes("@4294967295 config show 1", "\"b\":\"");
+    r.includes("@4294967295 config show 1 units", "\"encoder_polarity\":-1}");
+    CHECK(r.storage.settingsWrites == 0 && r.wire.uploads == 0);
+}
 } // namespace
-int main() { configAndLog(0); configAndLog(1); nodeConsole(); memoryConsole(); }
+int main() { configAndLog(0); configAndLog(1); nodeConsole(); memoryConsole(); configNamesRoundTrip(); }
