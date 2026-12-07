@@ -1,22 +1,27 @@
 # Native package use
 
+The installed core target holds the portable part of the library: local call status,
+exact numeric and unit conversion with checked quantization, axis configuration and
+targets, logical endpoint and binding identity, Classical CAN frame validation,
+CANopen SDO, NMT, SYNC and PDO values, the common axis interface (`AxisSession.h`) and
+the Lichuan C profile. The profile provides typed reads and settings and conditional
+drive operations; the
+[progress table](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/prompts/PROGRESS.md)
+records the scope and gates of each. The package name is `MotorControl-CAN`; the C++
+namespace, include directory, CMake package and target are `MotorControlCAN`, with
+imported target `MotorControlCAN::MotorControlCAN`. Version `0.1.0` describes this
+development source and does not identify a published release or tag.
+
+Controller ownership, scans and the Lichuan axis binding are optional application code
+in the separate bus package described below. Neither package implies hardware
+qualification.
+
 The installed [typed read API](reads.md) needs only the core target. The
 [reads preview](https://github.com/janhavelka/MotorControl-CAN/blob/main/examples/reads_preview/README.md) compiles a finite identity
 read with synthetic evidence, without a controller. The [discovery inventory and
 checked probe](commissioning.md) are implemented. DEC-1 explicitly accepts the
 probe/identity uploads while their read effects and model applicability remain
 unqualified; they are not advertised as non-consuming reads.
-
-The development package `MotorControl-CAN` currently implements local call
-status, exact numeric/unit conversion and quantization, pure axis targets, copied logical endpoint/
-binding identity, Classical CAN frame validation and pure checked CANopen SDO envelopes. The C++ namespace, include
-directory, CMake package and target are
-`MotorControlCAN`, with imported target `MotorControlCAN::MotorControlCAN`.
-The installed Lichuan C profile exposes implemented raw reads and conditional
-settings/motion, with [scope and gates](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/prompts/PROGRESS.md). Controller ownership
-and scans are optional application code; hardware qualification is not implied.
-Version `0.1.0` describes this development source and
-does not identify a published release or tag.
 
 ## Requirements and ordinary use
 
@@ -137,8 +142,9 @@ example in the archive's [README](../README.md). The repository-only
 `test/installed_consumer` and preview examples are deliberately absent.
 The exported build needs neither Python nor network access. The archive contains
 only `include/`, `src/`, `cmake/`, root CMake/metadata/license/readme/changelog
-and eleven selected package, units, axis, service and profile guides from that
-allowlist. Links to excluded repository material use explicit repository URLs.
+and twelve guides from that allowlist: this guide, units and status, axis contract,
+CANopen services, SYNC, reads, drive actions, position parameters, driver settings,
+I/O settings, tuning and commissioning. Links to excluded repository material use explicit repository URLs.
 Vendor material, audits, test/experiment
 sources and dependencies, examples and sibling snapshots are excluded. PlatformIO 6.1.19's equivalent
 developer packaging command is `pio pkg pack --output dist/MotorControl-CAN.tar.gz`;
@@ -190,7 +196,7 @@ selected stack, TWAI and USB platform.
 
 ## Optional TWAI transport
 
-The [ESP32-S3 TWAI adapter](https://github.com/janhavelka/MotorControl-CAN/blob/main/adapters/twai/README.md) uses the same owner with
+The [ESP32-S2/S3 TWAI adapter](https://github.com/janhavelka/MotorControl-CAN/blob/main/adapters/twai/README.md) uses the same owner with
 explicit configuration and pinned IDF 5.5.5. Host callback fakes and its separate
 SDK static-archive compile do not require CAN hardware. It is excluded from the
 installed core. [Shared Arduino and native-IDF examples](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/firmware_examples.md)

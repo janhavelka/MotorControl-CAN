@@ -1,49 +1,41 @@
 # MotorControl-CAN
 
-A C++11 library for exact motion intent and conditional Lichuan C drive operations
-over Classical CANopen. The installed core uses caller-owned contexts and supplied
-events. It performs no I/O, allocation, clock reads, sleeps or automatic retries.
-Applications own the controller, time, scheduling and retained results.
+A C++11 library for stepper and servo drives on CAN. Common motion is motor- and
+protocol-neutral: an application states exact targets in its own units and runs typed,
+caller-timed operations for one or several axes. CANopen/CiA 402 is the first protocol
+backend, and the Lichuan C profile, starting with the CL86-C drive, is the first
+implemented drive family.
 
-Start with the [one-axis program](https://github.com/janhavelka/MotorControl-CAN/blob/main/examples/minimal_axis/main.cpp).
-It binds one common axis, reads its mode, enables, moves, halts and releases, checking each
-admission and terminal. The [native application guide](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/native_application.md)
-shows how to run it and how to submit work from another task.
+The installed core uses caller-owned contexts and supplied events. It performs no I/O,
+allocation, clock reads, sleeps or automatic retries. Applications own the CAN
+controller, time, scheduling, retries and retained results. Startup, selection, probing
+and recovery never enable, move, save or reconfigure a drive by themselves.
 
-This is a **development software candidate**, version **0.1.0**, not a published
-or physically qualified release. Lichuan C is the only implemented profile.
-CL86-C specimen observations do not establish support for every firmware or the
-related OL86-C/CL57-C/OL57-C drives. N5 and EPOS4 are test-only design contrasts;
-proprietary CAN and CAN FD need additional implementations.
+This is a **development candidate**, version **0.1.0**, not a published or physically
+qualified release. `library.json` is the version authority.
 
-| Layer | Available scope | Limit |
+## Current scope
+
+| Layer | Implemented | How it is checked |
 | --- | --- | --- |
-| Installed core | Common typed axis session with static profile selection, exact units, axis/reference conversion, CAN/SDO/PDO values, finite caller-timed SYNC, typed reads/settings, conditional actions, position/angle, finite velocity and gated in-motion changes, homing, discovery and persistence | Per-operation prerequisites and firmware gates apply |
-| Optional MotorControl-CAN-Bus package | Lichuan axis binding, one CANopen owner with finite SYNC service, pinned CANopenNode adapter and ESP TWAI driver | Requires the matching core version. Board setup, CLI and bench runners live in the examples. |
-| Firmware | S3 Arduino/IDF and S2 IDF build paths, runtime node inventory, monitor-only routes and per-node diagnostics | Arduino S2 is blocked by the pinned package; P4 has isolated core/component evidence only |
-| Hardware | Retained S2/two-CL86-C communication and conditional motion trials | Physical motion/stop, failure/load and related-model qualification remain incomplete |
+| Installed core, `MotorControlCAN::MotorControlCAN` | Exact units and axis/reference conversion; Classical CAN frames; CANopen SDO, NMT, SYNC and PDO values; the common axis interface; Lichuan C typed reads and settings, enable, release, mode select, stops, fault clear, position and angle moves, finite velocity, changes during motion, homing, discovery, persistence, node setting, command RPDO and measured records | Native tests, installed and exported consumers, strict Doxygen |
+| Optional MotorControl-CAN-Bus package | Pinned CANopenNode adapter; one CAN owner per interface with SYNC service, self-repair primitives and protocol domains; Lichuan axis binding; ESP32-S2/S3 TWAI adapter | Native fake-controller tests and isolated package consumers |
+| Example application | One application and console shared by Arduino and ESP-IDF; native runtime, CAN task, headless jobs, I/O and SP706 watchdog, startup storage, runtime node table, repair policy, S2 bench image and Python runners | Firmware compile gates for S3 Arduino/IDF and S2 IDF; Arduino on the S2 is blocked by the pinned package |
+| Hardware | ESP32-S2 bench with two CL86-C specimens of one firmware | Communication, enable, position moves, velocity, stops, fault clear and SYNC runs observed on these specimens only; many recent example changes are host-tested only |
 
-See the [candidate scope and migration notes](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/releases/0.1.0.md)
-and [current feature gates](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/device_conflicts.md).
-The [finite SYNC guide](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/sync.md)
-covers explicit production and the conditional TPDO1 type 1/255 experiment.
-Qualified same-cycle samples, synchronous RPDO starts and sustained two-axis
-10 ms operation remain open work.
-The [extension qualification report](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reports/prompt_54.md)
-records the bounded diagnostic tools and specimen campaign without promoting
-software timing or raw PDO counts to physical synchronization evidence.
+Operations whose drive behavior is not measured stay behind explicit gates that are
+closed by default. A bench observation is specimen evidence: it does not qualify another
+firmware or the related OL86-C, CL57-C and OL57-C drives. Nanotec N5 and maxon EPOS4 are
+test-only design contrasts, and further manufacturer families are planned work.
+Proprietary CAN and CAN FD need their own protocol milestones. PDO remapping beyond the
+fixed TPDO1 and the controlword-only RPDO, same-cycle sample provenance, homing and wired
+switch trials, sustained 10 ms SYNC on current images, ESP32-S3 and PSRAM boards and
+related models remain open.
 
-[Concurrent axes and group stop](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/multi_axis.md)
-use one owner, configurable application capacity and independent per-axis results.
-Each axis can be selected, changed or stopped while another axis retains work.
-Optional PSRAM storage is for application-owned cold records; the core remains
-heap-free and live transport/stop storage stays internal.
-
-The shared firmware includes examples for an external SP706 watchdog, a wired stop
-button, axis switches, permit, supply relay and brakes. Drive input assignments
-are volatile and explicitly requested. The board supplies its own wiring and
-timing. [Application I/O guide](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/firmware_examples.md) and [attended trials](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/hardware_bench.md)
-
+The [progress table](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/prompts/PROGRESS.md)
+gives each prompt's state, the [roadmap](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/roadmap.md)
+the remaining work, and the [feature gates](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/device_conflicts.md)
+what each operation needs before it may run.
 
 ## Install and use the native core
 
@@ -116,22 +108,8 @@ cmake --build .build/consumer
 
 The prefix above is relative to the consumer source directory. For another
 directory layout, pass the absolute installation prefix. The
-[native package guide](docs/getting_started.md) covers custom/relocated installs.
-
-## Install the bus and axis binding
-
-From the checkout, export a matched pair of source packages:
-
-```text
-python scripts/export_package.py MotorControlCAN-0.1.0.zip
-python scripts/export_package.py --component bus MotorControlCANBus-0.1.0.zip
-```
-
-Another firmware can build directly from these two archives. Use
-`MotorControlCAN::CanBusOwner` for the Lichuan binding and common session,
-or add the TWAI component for ESP firmware.
-The [bus installation guide](https://github.com/janhavelka/MotorControl-CAN/blob/main/packaging/bus/README.md) lists the CMake targets, PlatformIO
-manifest, ESP-IDF dependencies, capacity settings and licence files.
+[native package guide](docs/getting_started.md) covers custom and relocated installs,
+source consumption and the optional ESP-IDF component.
 
 ## Read, move and stop with supplied evidence
 
@@ -143,31 +121,58 @@ cmake --build .build/position
 .build/position/position_preview
 ```
 
-This maintained example uses only the installed core: exact preparation,
+This example uses only the installed core: exact preparation,
 `prepareIdentity`/`nextRead`/`advanceRead`,
 `prepareMoveAbsolute`/`nextMove`/`advanceMove`, and
-`prepareStop`/`nextAction`/`advanceAction`. It checks missing-evidence rejection,
-then runs a simulated move and stop using supplied service results. Its
-[complete source](https://github.com/janhavelka/MotorControl-CAN/blob/main/examples/position_preview/main.cpp)
-labels the invented observations and evidence records. They authorize no device
-traffic. Real work goes through one application owner. Retain the original
-operation result even when a later stop succeeds; an acknowledgement is distinct
-from physical movement or standstill. Local cancellation is not a motor stop.
+`prepareStop`/`nextAction`/`advanceAction`. It checks missing-evidence rejection, then
+runs a simulated move and stop using supplied service results. Its
+[source](https://github.com/janhavelka/MotorControl-CAN/blob/main/examples/position_preview/main.cpp)
+labels the invented observations; they authorize no device traffic. Real work goes
+through one application owner. Retain the original operation result even when a later
+stop succeeds. An acknowledgement is distinct from physical movement or standstill, and
+local cancellation is not a motor stop.
 
 The [read guide](docs/reads.md), [axis contract](docs/axis_contract.md),
-[position parameters](docs/position_parameters.md) and
-[stop contract](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/stop_actions.md)
-define units, gates, lifetimes and failures. Repository examples are excluded
-from the core archive; the README consumer above is self-contained.
+[position parameters](docs/position_parameters.md), [drive actions](docs/drive_actions.md)
+and [stop contract](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/stop_actions.md)
+define units, gates, lifetimes and failures. Repository examples are excluded from the
+core archive; the README consumer above is self-contained.
 
-## Firmware and Python
+## Run a drive through the bus package
 
-The full checkout supplies a shared application/CLI with thin Arduino and IDF
-entry points. Default compile fixtures leave CAN inactive. Follow the
+From the checkout, export a matched pair of source packages:
+
+```text
+python scripts/export_package.py MotorControlCAN-0.1.0.zip
+python scripts/export_package.py --component bus MotorControlCANBus-0.1.0.zip
+```
+
+Another firmware can build directly from these two archives. Link
+`MotorControlCAN::CanBusOwner` for the owner, the Lichuan binding and the common axis
+session, and add the TWAI component for ESP32-S2/S3 firmware. The
+[bus installation guide](https://github.com/janhavelka/MotorControl-CAN/blob/main/packaging/bus/README.md)
+lists the CMake targets, PlatformIO manifest, ESP-IDF dependencies, capacity settings and
+licence files.
+
+The [one-axis program](https://github.com/janhavelka/MotorControl-CAN/blob/main/examples/minimal_axis/main.cpp)
+binds one common axis, reads its mode, enables, moves, halts and releases, checking each
+admission and terminal. The
+[native application guide](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/native_application.md)
+shows how to build and run it and how to submit work from another task.
+[Concurrent axes and group stop](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/multi_axis.md)
+use one owner with independent per-axis results.
+
+## Firmware and Python tools
+
+The full checkout supplies one application and console with thin Arduino and ESP-IDF
+entry points. Default compile fixtures leave CAN inactive, and a configured image boots
+with the controller stopped until an explicit start. Follow the
 [firmware guide](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/firmware_examples.md)
-for pinned Arduino 3.3.11 / ESP-IDF 5.5.5 builds, actual board pins and explicit
-controller start. Building does not flash or qualify hardware. The separate S2
-bench image has its own evidence controls and is not the default console.
+for the pinned Arduino 3.3.11 / ESP-IDF 5.5.5 builds (pioarduino 55.03.311), board pins,
+the I/O and watchdog examples and controller start. Building does not flash or qualify
+hardware. The separate S2 bench image has its own evidence controls; the
+[bench record](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/hardware_bench.md)
+holds its procedures and results.
 
 Python 3.10+ offline commands, from the full checkout:
 
@@ -177,37 +182,36 @@ python scripts/bench_probe.py --self-test
 python scripts/bench_scenarios.py --list
 ```
 
-Offline use opens no port and needs no serial package. Live use also needs
-pyserial 3.5, a configured console, established node/bitrate/profile and explicit
-finite intent. The [runner guide](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/runners.md)
+Offline use opens no port and needs no serial package. Live use also needs pyserial 3.5,
+a configured console, an established node, bitrate and profile, and explicit finite
+intent. The [runner guide](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/runners.md)
 gives the full invocation, immutable deadlines and retained failure logs.
-Startup and recovery never implicitly enable, save or move a drive.
 
-## Documentation, checks and license
+## Documentation
 
-- [Documentation index](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/README.md): user contracts, examples and source map.
-- [Progress and inherited gates](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/prompts/PROGRESS.md): implemented, Partial and future work. Prompt18/Q17 remapping and physical qualification remain open.
-- [Verification](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/verification.md): `python scripts/verify.py --mode full` runs native contracts, exported/installed consumers, generated checks and strict Doxygen 1.13.2.
-- [Contributing](https://github.com/janhavelka/MotorControl-CAN/blob/main/CONTRIBUTING.md) and [security reporting](https://github.com/janhavelka/MotorControl-CAN/blob/main/SECURITY.md).
-- [CHANGELOG](CHANGELOG.md): public changes and descriptor migration. `library.json` is the version authority.
+- [Documentation index](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/README.md):
+  every user guide, example and source map.
+- [Native package guide](docs/getting_started.md), [units and status](docs/units_status.md)
+  and [CANopen services](docs/canopen_services.md).
+- [Commissioning](docs/commissioning.md): discovery, heartbeat, TPDO1, persistence, node
+  setting, bitrate and command RPDO.
+- [CAN owner](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/can_owner.md)
+  and [CLI contract](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/cli_contract.md):
+  owner capacity, self-repair, the console grammar and the reference repair policy.
+- [Candidate notes](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/releases/0.1.0.md)
+  and the [CHANGELOG](CHANGELOG.md): scope and migration.
 
-The core is [MIT licensed](LICENSE); adapted RS code retains its attribution.
-Optional CANopenNode is Apache-2.0 with retained notices; SDKs have separate
-licenses. Vendor manuals/EDS/full extracts, copied reference code, tests/tools
-and bench evidence are excluded from the portable core distribution.
-Repository links describe current main and may be newer than an exported
-archive; select the archive's commit when comparing historical behavior.
+## Checks and license
 
-Prompt52 adds explicit positive velocity changes and absolute position replacements, with retained original/replacement identities and unchanged finite stop budgets. Defaults remain closed; [change evidence and current bench limits](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reports/prompt_52.md) distinguish experiment support from qualified drive behavior.
+`python scripts/verify.py --mode full` runs native contracts, exported and installed
+consumers, generated-file checks and strict Doxygen 1.13.2; the
+[verification guide](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/verification.md)
+describes each mode. See [contributing](https://github.com/janhavelka/MotorControl-CAN/blob/main/CONTRIBUTING.md)
+and [security reporting](https://github.com/janhavelka/MotorControl-CAN/blob/main/SECURITY.md).
 
-Prompt 55 adds communication self-repair primitives to the optional owner and CANopenNode
-adapter. A response timeout sends one cleanup abort. A settable per-binding reuse policy, by
-default one marker read the owner sends itself, reopens a timed-out route without an MCU
-restart; its premises are accepted, not established (Q18). The primitives also add a TX
-lifetime with a NO_LISTENER state, `recover()` as the one restart entry point, per-node
-presence observations and a retry class on every prepared operation. Nothing retries,
-replays or restarts by itself. These are host-tested only; the bench trials are pending.
-The [owner guide](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/can_owner.md), the [services guide](docs/canopen_services.md) and the
-[CLI contract](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/cli_contract.md) give the contracts.
-
-The firmware example exposes per-node presence, optional retries, standstill reconciliation and controller recovery through the shared [repair console](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/cli_contract.md#reference-repair-policy).
+The core is [MIT licensed](LICENSE); adapted MotorControl-RS code retains its
+attribution. Optional CANopenNode is Apache-2.0 with retained notices; SDKs have separate
+licenses. Vendor manuals, EDS files and full extracts, copied reference code, tests,
+tools and bench evidence are excluded from the portable core distribution. Repository
+links describe current `main` and may be newer than an exported archive; select the
+archive's commit when comparing historical behavior.
