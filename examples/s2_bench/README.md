@@ -405,12 +405,15 @@ shared arena of 23688 bytes instead of static DRAM, as only one of them ever hol
 from `0x3FFDDC20` to `0x3FFD2800` (that region from 123872 to 169984 bytes), and (2) reserve `BenchRoute`, both
 `AxisSession`s and the arena (and `RouteWork` until 2026-12-05, below) once at the start of the owner task, largest
 first, before the console, the controller or any command allocates. The first route then attaches both nodes' sessions
-from their reservations; a refused reservation falls back to the ordinary heap on first use, as before. The soak, watch and
+from their reservations; a refused reservation falls back to the ordinary heap on first use, as before. Since
+2026-12-07 the soak is an arena occupant too (backlog S29): a soak and any of those records already refused each other,
+and its own 11312-byte block, taken on first use and never freed, kept the soak and two console armings from fitting
+beside the console. It leaves the arena only once settled (`SOAK_END` written, no started operation left). The watch and
 capture stay lazy. Replacing the arena's occupant restarts that collector's own last-identity check; the firmware's
 identities still increase. `M` prints the totals and each internal region as `start:size:free:largest` in
 heap-walk order, the reservation mask (bits route, session 1, session 2, arena: `0f` when all are granted; images
 before 2026-12-05 had a fifth bit, `RouteWork`, and printed `1f`), the arena's occupant
-(0 none, 1 raw, 2 PDO, 3 `D`, 4 `K`, 5 `H`, 6 typed acquisition, 7 route) and last `work=`, the bytes `RouteWork`
+(0 none, 1 raw, 2 PDO, 3 `D`, 4 `K`, 5 `H`, 6 typed acquisition, 7 route, 8 soak) and last `work=`, the bytes `RouteWork`
 holds at that moment (0 when none is placed; earlier images print no `work=`). It sends nothing.
 
 On image `27b439ea` the second independent console arming refused with 18,340 bytes free. The first
@@ -488,10 +491,11 @@ passive: nothing runs before the request, and the routes are configured by the r
 same exclusive-session premise as the other procedures. Details, record grammar and the runner
 are in [hardware_bench.md](../../docs/hardware_bench.md#communication-soak).
 
-`Soak` is allocated once, from internal heap, on the first request, because the
-linker's `dram0_0_seg` limit has little room left. `SOAK_REFUSED reason=memory` reports a failed
-allocation, and a build that never soaks spends nothing. Free heap is reported in `SOAK_BEGIN`
-and every `SOAK_GAP`.
+`Soak` is placed in the shared record arena on the first request ([heap plan](#heap-plan)), so it
+takes no heap of its own. Another record replaces it only after `SOAK_END` has been written, and a
+soak placed again later still refuses the boot's earlier trial identities. `SOAK_REFUSED
+reason=memory` reports that the boot could not reserve the arena. Free heap is reported in
+`SOAK_BEGIN` and every `SOAK_GAP`.
 
 ### One transmitted probe timeout and retry
 

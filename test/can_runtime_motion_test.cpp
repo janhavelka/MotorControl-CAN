@@ -374,6 +374,37 @@ void consoleTerminalBeforeBulkDelivery() {
     for (unsigned i=0;i<500;++i) r.tick();
     CHECK(r.output.text.find("4294967294") != std::string::npos);
 }
+// S44: notifications are lossy and own no result. Untaken, the eight-entry queue overwrites and counts them while
+// every console reply still arrives from its retained terminal; an application that takes them all after each
+// runtime pass, as the S2 bench does, counts no overflow and no lost diagnostic for the same commands.
+void consoleRepliesIndependentOfNotifications(bool takeEach) {
+    Fixture r;
+    r.tick();
+    const E::CanRuntimeStats before = E::canRuntimeStats(r.ingress);
+    const unsigned commands = E::CAN_EVENT_CAPACITY + 4;
+    for (unsigned n = 0; n < commands; ++n) {
+        r.line(("@" + std::to_string(100 + n) + " version").c_str());
+        for (unsigned i = 0; i < 100; ++i) {
+            r.tick();
+            E::CanEvent event;
+            for (unsigned taken = 0; takeEach && taken < E::CAN_EVENT_CAPACITY && E::canRuntimeTakeEvent(r.ingress, event);
+                 ++taken) {
+            }
+        }
+    }
+    for (unsigned n = 0; n < commands; ++n)
+        if (r.output.text.find("\"id\":" + std::to_string(100 + n) + ",") == std::string::npos) {
+            std::fprintf(stderr, "missing reply %u in %s\n", 100 + n, r.output.text.c_str());
+            CHECK(false);
+        }
+    const E::CanRuntimeStats after = E::canRuntimeStats(r.ingress);
+    if (takeEach)
+        CHECK(after.event.overflow == before.event.overflow && after.lostDiagnostics == before.lostDiagnostics &&
+              after.event.depth == 0);
+    else
+        CHECK(after.event.overflow > before.event.overflow && after.lostDiagnostics > before.lostDiagnostics &&
+              after.event.depth == E::CAN_EVENT_CAPACITY);
+}
 void haltWhileBothAxesRun() {
     if (C::SdoClient::CHANNELS < 2) return;
     Fixture r(true);
@@ -859,6 +890,8 @@ int main() {
     queuedEnableCannotAcquireANewAttachment();
     retainedRealMoveWithBlockedOutput();
     consoleTerminalBeforeBulkDelivery();
+    consoleRepliesIndependentOfNotifications(false);
+    consoleRepliesIndependentOfNotifications(true);
     haltWhileBothAxesRun();
     unstartedJobDoesNotStopApplicationMove(UnstartedJobMove::REFUSED);
     unstartedJobDoesNotStopApplicationMove(UnstartedJobMove::FAULT_AFTER_REFUSAL);

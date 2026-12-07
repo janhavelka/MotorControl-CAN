@@ -604,27 +604,11 @@ void soakSample(void* context, E::SoakResources& output) {
     output.heapFree = uint32_t(heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
     output.heapMinimum = uint32_t(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
 }
-// One allocation on the first explicit soak request, never freed. The linker's
-// dram0_0_seg limit is far smaller than the internal heap behind it, and a build that
-// never soaks spends nothing. A failure refuses the soak; nothing else depends on it.
-E::Soak* soakStorage(E::FirmwareProbe& firmware, C::SdoClient& services, E::SoakTwaiTap& tap,
-                     E::IdfTwaiDriver& driver) {
-    static E::Soak* soak = nullptr;
-    if (soak)
-        return soak;
-    void* memory = heap_caps_aligned_alloc(alignof(E::Soak), sizeof(E::Soak),
-                                           MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    if (!memory)
-        return nullptr;
-    E::SoakCallbacks callbacks;
-    callbacks.context = &driver;
-    callbacks.sample = soakSample;
-    soak = new (memory) E::Soak(firmware, services, tap, callbacks, MOTORCONTROLCAN_SOURCE_REVISION);
-    return soak;
-}
-const char* startSoak(E::FirmwareProbe& firmware, C::SdoClient& services, E::SoakTwaiTap& tap,
-                      E::IdfTwaiDriver& driver, E::Soak*& soak, bool (&configured)[E::BENCH_NODES], const char* text, size_t size,
-                      uint64_t now) {
+// The soak lives in the shared record arena (the heap plan, below), placed by the owner loop's soakStorage.
+// storage() returns the arena's soak, or null when the arena holds another kind's record or has no memory.
+template <class SoakStorage>
+const char* startSoak(E::FirmwareProbe& firmware, E::Soak*& soak, SoakStorage storage,
+                      bool (&configured)[E::BENCH_NODES], const char* text, size_t size, uint64_t now) {
     E::SoakPlan plan;
     if (!E::parseSoakCommand(text, size, plan))
         return "parse";
@@ -636,7 +620,7 @@ const char* startSoak(E::FirmwareProbe& firmware, C::SdoClient& services, E::Soa
     if ((plan.nodes & 4) && unsigned(C::SdoClient::CHANNELS) > unsigned(E::BENCH_NODES) &&
         !ensureRoute(firmware, E::SOAK_ABSENT_NODE, absentConfigured, now))
         return "route";
-    soak = soakStorage(firmware, services, tap, driver);
+    soak = storage();
     if (!soak)
         return "memory";
     switch (soak->begin(plan, now)) {
@@ -696,27 +680,33 @@ bool admitNmt(E::FirmwareProbe& firmware, C::SdoClient& services, unsigned slot,
 // once, largest first, at the start of the owner task, before the console, the controller or any
 // command allocates. Raw, PDO, D, K and H collectors and the typed acquisition and route records
 // share this block: a new kind is constructed only after explicit release of its predecessor.
+// The soak shares it too (S29, 2026-12-07). A soak starts only without a trial, typed, raw, PDO, D, K or H record,
+// and none of those starts while a soak runs (trialLineRefusal, the PDO_LINE and capture gates), so the two never
+// need the block at once. Until then the soak took its own 11,312 bytes of heap on first use and never gave them
+// back: with the console open (27,216 bytes free on image G, d05b3787) the soak and both console armings (23,944
+// bytes) did not fit together. The soak gives the block up only once settled (SOAK_END written and no started
+// operation left), and a soak rebuilt after another record keeps the boot's last trial identity.
 // Route/evidence collectors and their admission, grant and control histories stay stationary.
-// The soak, watch, capture and RouteWork stay lazy. RouteWork (9,408 bytes at fbb506ac) was the fifth
+// The watch, capture and RouteWork stay lazy. RouteWork (9,408 bytes at fbb506ac) was the fifth
 // reservation until 2026-12-05: no arming needs it, and two console armings after `o` need 23,944 bytes in
 // blocks of 7,448, 3,104 and 1,408 per axis, which the boot block left too little of (TRIAL_REFUSED
 // reason=memory on the second arming, `.build/c1205`). It is now allocated for each route that needs it and
 // given back once that route's record is released (workStorage and releaseWork, below), so a limits snapshot
 // taken and released before `o` holds nothing through the armings.
 enum ArenaKind : unsigned {
-    ARENA_RAW = 1, ARENA_PDO, ARENA_DISCOVERY, ARENA_COMM, ARENA_HEARTBEAT, ARENA_ACQUISITION, ARENA_ROUTE
+    ARENA_RAW = 1, ARENA_PDO, ARENA_DISCOVERY, ARENA_COMM, ARENA_HEARTBEAT, ARENA_ACQUISITION, ARENA_ROUTE, ARENA_SOAK
 };
 template <class A, class B> constexpr size_t larger(A a, B b) { return a > b ? size_t(a) : size_t(b); }
 const size_t ARENA_BYTES =
     larger(larger(larger(larger(sizeof(E::RawEvidence), sizeof(E::PdoExperiment)),
                          larger(sizeof(E::DiscoveryBench), sizeof(E::CommunicationReads))),
                   sizeof(E::HeartbeatCommission)),
-           larger(sizeof(E::AcquisitionRecord), sizeof(E::RouteRecord)));
+           larger(larger(sizeof(E::AcquisitionRecord), sizeof(E::RouteRecord)), sizeof(E::Soak)));
 const size_t ARENA_ALIGN =
     larger(larger(larger(larger(alignof(E::RawEvidence), alignof(E::PdoExperiment)),
                          larger(alignof(E::DiscoveryBench), alignof(E::CommunicationReads))),
                   alignof(E::HeartbeatCommission)),
-           larger(alignof(E::AcquisitionRecord), alignof(E::RouteRecord)));
+           larger(larger(alignof(E::AcquisitionRecord), alignof(E::RouteRecord)), alignof(E::Soak)));
 // placePlan's room: the arena's tail past each record whose begin takes a plan.
 static_assert(sizeof(E::RawEvidence) + sizeof(E::RawEvidencePlan) + alignof(E::RawEvidencePlan) <= ARENA_BYTES &&
                   sizeof(E::AcquisitionRecord) + sizeof(E::RawEvidencePlan) + alignof(E::RawEvidencePlan) <= ARENA_BYTES &&
@@ -1281,7 +1271,8 @@ void ownerTask(void*) {
     unsigned dumpCursor = 0;
     unsigned backupCursor = 0;  // Tf's backup lines queued so far (fix round f2).
     bool backupQueued = false;  // Its last line is queued; the route waits for the output to drain.
-    E::Soak* soak = nullptr;
+    E::Soak* soak = nullptr; // The arena's soak, refreshed by occupant() below.
+    uint32_t soakLastTrial = 0; // Carried into a soak rebuilt after another arena record.
     E::PdoWatch* watch = nullptr;
     // The bounded silent capture (SilentCapture.h, the C line): allocated on its first request.
     E::SilentCapture* capture = nullptr;
@@ -1331,6 +1322,7 @@ void ownerTask(void*) {
         discovery = arena.get<E::DiscoveryBench>(ARENA_DISCOVERY);
         comm = arena.get<E::CommunicationReads>(ARENA_COMM);
         heartbeat = arena.get<E::HeartbeatCommission>(ARENA_HEARTBEAT);
+        soak = arena.get<E::Soak>(ARENA_SOAK);
         firmware.evidence().bindRecordStorage(arena.get<E::AcquisitionRecord>(ARENA_ACQUISITION));
         if (route)
             route->bindRecordStorage(arena.get<E::RouteRecord>(ARENA_ROUTE));
@@ -1564,15 +1556,29 @@ void ownerTask(void*) {
         const E::HeartbeatBenchRecord* heartbeatRecord = heartbeat ? heartbeat->record() : nullptr;
         // A D, K or H record, running or held, admits nothing else but inspection and release.
         const bool commissionHeld = discoveryRecord || commRecord || heartbeatRecord;
-        // The arena may change occupant only while its occupant holds no record.
-        const bool arenaIdle = !record && !trialRecord && !rawRecord && !pdoRecord && !commissionHeld;
+        // The arena may change occupant only while its occupant holds no record, and a soak only once settled.
+        const bool arenaIdle =
+            !record && !trialRecord && !rawRecord && !pdoRecord && !commissionHeld && !(soak && !soak->settled());
         auto prepareArena = [&](unsigned kind) {
             if (arena.kind() == kind)
                 return true;
+            if (!arenaIdle)
+                return false;
+            if (soak)
+                soakLastTrial = soak->lastTrial();
             // End each idle borrow before acquire destroys its old typed object. Held records
             // refuse here, before either pointer or the arena's existing contents can change.
-            return arenaIdle && firmware.evidence().bindRecordStorage(nullptr) &&
-                   (!route || route->bindRecordStorage(nullptr));
+            return firmware.evidence().bindRecordStorage(nullptr) && (!route || route->bindRecordStorage(nullptr));
+        };
+        auto soakStorage = [&]() {
+            E::SoakCallbacks callbacks;
+            callbacks.context = &driver;
+            callbacks.sample = soakSample;
+            E::Soak* s = prepareArena(ARENA_SOAK)
+                ? arena.acquire<E::Soak>(ARENA_SOAK, arenaIdle, firmware, services, tap, callbacks,
+                                         MOTORCONTROLCAN_SOURCE_REVISION, soakLastTrial) : nullptr;
+            occupant();
+            return s;
         };
         auto rawStorage = [&]() {
             E::RawEvidence* r =
@@ -2188,8 +2194,8 @@ void ownerTask(void*) {
                             !networkDump && !nmtRequest.owner && !record && !rawRecord &&
                             !pdoRecord && !trialHeld && !commissionHeld &&
                             firmware.platform().nowUs(now))
-                            refusal = startSoak(firmware, services, tap, driver, soak, configured,
-                                                soakText, soakLength, now);
+                            refusal = startSoak(firmware, soak, soakStorage, configured, soakText, soakLength,
+                                                now);
                     }
                     if (refusal) {
                         formatLine(output, sizeof output, "SOAK_REFUSED reason=%s; no work\n",
@@ -2717,6 +2723,16 @@ void ownerTask(void*) {
         {
             phaseEnd(E::PassPhases::TAIL);
             E::espCanService(uint64_t(esp_timer_get_time()));
+            // S44: the runtime's notifications have no reader on this image. The console polls the retained
+            // terminals it owns (CanRuntimeMotion::deliverConsole) and reads node facts from the published status,
+            // so a notification tells it nothing it lacks, and losing one changes no result (docs/can_owner.md).
+            // Left untaken, the eight-entry queue filled in the first console cycle of prompt 66 segment B, and its
+            // overflow and lost_diagnostics then counted every later notification. Taking them all after each
+            // runtime pass leaves both counting only a pass that published more than eight.
+            E::CanEvent notification;
+            for (unsigned n = 0; n < E::CAN_EVENT_CAPACITY && E::canRuntimeTakeEvent(*E::espCanRuntime(), notification);
+                 ++n) {
+            }
             phaseEnd(E::PassPhases::RUNTIME);
             // Backlog S33: the pass's last SYNC turn, after every other admission, so a slot that
             // fell due during this pass is admitted and handed off below instead of a pass later.

@@ -868,6 +868,31 @@ void testDurationAndTrialIdentity() {
     invalid.intervalMs = 5;
     CHECK(rig->soak.begin(invalid, rig->console.now) == E::SoakAdmission::BUSY);
 }
+// S29: the S2 bench keeps its soak in the shared record arena. Another record may replace it only once the soak
+// is settled, and a soak rebuilt there still refuses the boot's earlier trial identities.
+void testSettledAndRebuiltTrialIdentity() {
+    std::unique_ptr<Rig> rig(new Rig);
+    CHECK(rig->soak.settled() && rig->soak.lastTrial() == 0);
+    E::SoakPlan shortPlan = plan(5, 2);
+    shortPlan.summaryS = 1;
+    CHECK(rig->soak.begin(shortPlan, rig->console.now) == E::SoakAdmission::ACCEPTED);
+    CHECK(rig->soak.active() && !rig->soak.settled() && rig->soak.lastTrial() == 5);
+    rig->console.blocked = true; // SOAK_END cannot leave.
+    rig->turns(20000);
+    CHECK(!rig->soak.active() && !rig->soak.settled() && !rig->has("SOAK_END"));
+    rig->console.blocked = false;
+    rig->turns(2000);
+    CHECK(rig->has("SOAK_END") && rig->soak.settled());
+    std::unique_ptr<E::Soak> rebuilt(new E::Soak(rig->firmware, rig->services, rig->tap, rig->soakCallbacks(),
+                                                 "0123456789012345678901234567890123456789",
+                                                 rig->soak.lastTrial()));
+    CHECK(rebuilt->settled() && rebuilt->lastTrial() == 5);
+    CHECK(rebuilt->begin(plan(5), rig->console.now) == E::SoakAdmission::INVALID);
+    CHECK(rebuilt->begin(plan(4), rig->console.now) == E::SoakAdmission::INVALID);
+    CHECK(rebuilt->begin(plan(6), rig->console.now) == E::SoakAdmission::ACCEPTED);
+    CHECK(!rebuilt->settled() && rebuilt->lastTrial() == 6);
+    CHECK(rebuilt->requestStop());
+}
 void testRefusalsLeaveNothing() {
     std::unique_ptr<Rig> rig(new Rig);
     E::SoakPlan invalid = plan();
@@ -1105,6 +1130,7 @@ int main(int argc, char** argv) {
     testHeldOutputLetsAResponseThrough();
     testStopSettlesStartedRead();
     testDurationAndTrialIdentity();
+    testSettledAndRebuiltTrialIdentity();
     testBusOffNoRecovery();
     testLastingBusFaultKeepsSummaries();
     std::printf("soak: %u checks\n", checks);

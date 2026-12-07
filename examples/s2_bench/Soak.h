@@ -332,9 +332,11 @@ class Soak {
      * @param tap Tap the assembly's adapter submits through.
      * @param callbacks Optional resource sampling.
      * @param revision Static source revision text printed in SOAK_BEGIN.
+     * @param lastTrial Highest trial an earlier Soak object accepted in this boot (lastTrial()), zero for none:
+     * a soak rebuilt in shared storage still refuses a repeated or older trial identity.
      */
     Soak(FirmwareProbe& firmware, MotorControlCAN::CANOPEN::SdoClient& services, SoakTwaiTap& tap,
-         const SoakCallbacks& callbacks, const char* revision) noexcept;
+         const SoakCallbacks& callbacks, const char* revision, uint32_t lastTrial = 0) noexcept;
     Soak(const Soak&) = delete;            ///< Holds live evidence and borrowed references.
     Soak& operator=(const Soak&) = delete; ///< Holds live evidence and borrowed references.
     /** Start one explicit finite soak. Sends nothing during this call.
@@ -354,8 +356,17 @@ class Soak {
      * @return False when no soak is running.
      */
     bool requestStop() noexcept;
-    /** @return True from an accepted begin until SOAK_END has been printed. */
+    /** @return True from an accepted begin until SOAK_END has been formatted for output. */
     bool active() const noexcept { return s_.phase != PHASE_IDLE; }
+    /** @return True when no soak runs, SOAK_END has left through the console output too and no started
+     * operation is still waiting to settle (a stop that timed out can leave one): the object then holds no
+     * admitted work and no line a reader waits for, so its storage may be reused. */
+    bool settled() const noexcept {
+        return s_.phase == PHASE_IDLE && !s_.lineReady && !s_.endPending && !s_.opActive && !s_.releasePending &&
+               !s_.absentActive && !s_.absentMarkerActive;
+    }
+    /** @return Highest trial identity accepted so far, including one passed at construction. */
+    uint32_t lastTrial() const noexcept { return lastTrial_; }
     /** @return Why the last soak ended, or NONE. */
     SoakEnd ended() const noexcept { return s_.end; }
     /** @param node Node 1..SOAK_NODES.

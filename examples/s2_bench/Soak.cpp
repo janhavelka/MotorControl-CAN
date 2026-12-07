@@ -382,9 +382,9 @@ bool SoakTwaiTap::takeReceived(MotorControlCANOwner::ReceivedFrame& output) noex
 }
 
 Soak::Soak(FirmwareProbe& firmware, C::SdoClient& services, SoakTwaiTap& tap,
-           const SoakCallbacks& callbacks, const char* revision) noexcept
+           const SoakCallbacks& callbacks, const char* revision, uint32_t lastTrial) noexcept
     : firmware_(firmware), services_(services), tap_(tap), callbacks_(callbacks),
-      revision_(revision) {
+      revision_(revision), lastTrial_(lastTrial) {
     static_assert(unsigned(SIG_COUNT) <= unsigned(SIGNAL_SLOTS), "Every signal needs a retained value");
     static_assert(unsigned(SIG_COUNT) <= 64, "Known bits are one 64-bit word per scope");
     std::memset(static_cast<void*>(&s_), 0, sizeof s_);

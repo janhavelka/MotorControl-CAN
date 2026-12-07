@@ -54,6 +54,23 @@
 
 ### Startup checks on hardware (prompt 66 campaign)
 
+- The S2 bench soak now lives in the shared record arena instead of its own
+  11312-byte heap block, which it took on first use and never gave back. A soak
+  and a trial, typed, raw, PDO, `D`, `K` or `H` record already refused each other,
+  so they never need the block at once. With the console open on image G
+  (`d05b3787`) 27216 bytes were free, and the soak plus both console armings
+  (23944 bytes) did not fit; the soak now takes no heap. The arena hands the soak's
+  place to another record only once the soak is settled (`SOAK_END` written, no
+  started operation left), and a soak rebuilt there keeps refusing the boot's
+  earlier trial identities. `M` prints `arena=8` for a soak. `SOAK_REFUSED
+  reason=memory` now means that the boot could not reserve the arena (backlog S29).
+- The S2 bench takes the CAN runtime's notifications after each runtime pass. The
+  image has no notification reader: the console polls its retained terminals and
+  the published status, so a lost notification changed no result. Left untaken,
+  the eight-entry queue stayed full with the console open, and its overflow and
+  `lost_diagnostics` counted every later notification. A native test now shows
+  every console reply arriving with the queue overflowing, and no overflow when
+  the application takes the notifications each pass (backlog S44).
 - The S2 and ESP-IDF probe images read the CAN task's stack high-water mark once
   per 100 ms instead of at the end of every owner pass. The read scans the unused
   stack byte by byte; on the S2 it cost about 0.7 ms per pass. The reported
