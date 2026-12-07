@@ -2,8 +2,10 @@
 
 The fixture uses the ESP32-S2 bench board on COM15, ESP-Prog2 serial `94A990398B40` and two Lichuan CL86-C drives,
 nodes 1 and 2, on 1 Mbit/s Classical CAN. No external I/O is wired. The owner was at the bench from the morning to
-about 14:51 local time (UTC+1); they unplugged and replugged node 2's RJ45 and power cycled both drives. Shaft
-observations for the attended motion are still owed by the owner; positions and velocities below are drive reports.
+about 14:51 local time (UTC+1); they unplugged and replugged node 2's RJ45 and power cycled both drives. The owner
+did not observe the shaft during the attended motion: the turns, direction and end mark of the `+10000` move, the
+velocity direction, the holding or free feel after the stop, and the fault LED at 14:35:49 are unknown. Positions and
+velocities below are drive reports.
 The host UART ran at 3,000,000 baud on image G and at 2,000,000 baud from image H on (S45).
 
 | Image | Base commit | ELF SHA-256 (prefix) | Runs |
@@ -11,7 +13,7 @@ The host UART ran at 3,000,000 baud on image G and at 2,000,000 baud from image 
 | G | `d05b3787` | `4cf80da5` | `c1207` 001 to 010 (flashed on 2026-12-05) |
 | H | `295a9cb8` | `8f73ac76` | `c1207h` 001 to 036 |
 | I | `247cb25a` | `6e9bf049` | `c1207i` 001 to 035 |
-| J | `89cad59b` | `efa2a694` | built, not flashed (S35) |
+| J | `89cad59b` | `efa2a694` | `c1207j` 001 to 047 (flashed at 16:35 under the owner's written waiver) |
 
 | Capture | Observation |
 | --- | --- |
@@ -25,7 +27,13 @@ The host UART ran at 3,000,000 baud on image G and at 2,000,000 baud from image 
 | `runs.zip`: `c1207i` 025 to 033 | S49: `s` panicked the MCU once CAN ran (`MCU reset reason=panic raw=4`; 025, 031). 026 to 028 found the board restarted (`COMM refused reason=state`, `running=0`). 030 and 031 reproduced it with `plans/repro-pdo-release.json`; 032 holds the raw panic bytes. The cause is `names[6]` read past the array in `formatTiming`, fixed in `9c787b73` and `89cad59b` (image J) |
 | `runs.zip`: `c1207i` 034, 035 | Released-and-still reads before flashing image J: node 1 `C050`/`0015`, node 2 still `8037`/`0001` from the power cycle. `s2_flash.py` refused the flash, as rule 4 requires (S35) |
 | `runs.zip`: `flash/` | Build and flash records of images H and I, and image J's build record |
-| `campaign.jsonl` | Campaign ledger of the motion and settings routes of `c1207h` (trials 206 to 227). Reads, console, PDO plan and watch runs write no row |
+| `runs-j.zip`: `c1207j` 001 to 008 | Node 2's power-up `8037`/`0001` (mode 0) refused `motor-release` (002, "a measured row's report in another mode"). Under the owner's written waiver (quoted in each run's request) a `mode1` route (6060=1, no motion, 003) and `motor-release` (004) released it to `8031`/`0011`. Released-and-still reads (005, 006), then image J flashed with `s2_flash.py --released-evidence`; 007 confirms ELF `efa2a694` |
+| `runs-j.zip`: `c1207j` 009 | S49 fixed: `s` with CAN running printed all 11 rows without a panic. S44 at idle: every CAN queue has `overflow=0`; the event queue has capacity 8, high-water 0 |
+| `runs-j.zip`: `c1207j` 010 to 024 | S33 on image J. Setup with heartbeat commissioning (010), then two-node SYNC at 10 ms: 011 sent 1000 of 1000 in 10 s; 012 (30 min) ended `MISSED_DEADLINE` after 996 slots; 015 (40 s) ended `MISSED_DEADLINE` after 2287 slots; 016 (40 s) sent 4000 of 4000 (`LOCAL_TX`), but the host could not judge it because the terminal line arrived damaged (S45). 014 read the generation-4 timing back: 4000 handoffs, consume delay at most 1570 us, slot age at most 9846 us, handoff to TX-done 2049 to 7413 us. 013 and 015-s33restore were refused before work (a retained failed result; the console was open). 011, 012 and 013-syncrel released retained results. 024 restored TPDO1 type 255 after a guarded MCU reset |
+| `runs-j.zip`: `c1207j` 025 to 043 | S29 memory on image J. With the console open, free heap was 26848 bytes; arming TB1 left 14828 and TB2 left 2808 (largest block 1280), so both armings fit (028a, 029b). The soak was refused `busy` while the console held owner resources (027, 028-s29-soak); after a reset, soak 261 (120 s, both nodes) started with free heap 62100 and minimum 57660, ran 48 of 48 operations per node, and refused `o` with `reason=active` (033). The soak and the console exclude each other by admission rules, not by memory |
+| `runs-j.zip`: `c1207j` 044 to 047 | Final state: node 1 `mode1` completed, released `C050`/`0015` in mode 1. Node 2's `mode1` route was refused before any write (`PREREQUISITE`, `why=status`, at `8031`), so node 2 stays released at `8031`/`0011` in mode 3 from the S29 setup. Both drives send heartbeats at 1000 ms (volatile `1017`, commissioned in 010) |
+| `runs-j.zip`: `flash/` | Image J build, flash and the two guarded reset records |
+| `campaign.jsonl` | Campaign ledger of the motion and settings routes of `c1207h` (trials 206 to 227) and `c1207j` (trials 243 to 266). Reads, console, PDO plan and watch runs write no row |
 | `plans/` | `s2_pdo.py` plans: S33 SYNC setup with heartbeat commissioning, restore to type 255 in Pre-operational, and the S49 reproduction |
 
 S45: at 2,000,000 baud, 2.86 MB of console output over 70 minutes (about 0.7 KB/s) had no damaged line, and the first
@@ -33,9 +41,9 @@ ping after image I's flash lost 13 bytes. That load is too low to compare with r
 3.9 MB at about 2.2 KB/s).
 
 The application sent no automatic enable, fault clear or motion repeat. No parameter was saved. Node 1 ended released
-in mode 1; node 2 holds its power-up `8037` until the attended `motor-release` or its next power cycle. Both drives
-have `1017=0`. Backlog rows S19, S29, S33, S35, S44, S45, S49 to S53 hold the follow-up.
+in mode 1 and node 2 released in mode 3. Backlog rows S19, S29, S33, S35, S44, S45, S49 to S53 hold the follow-up.
 
-`runs.zip` also holds the campaign helper and watch scripts. SHA-256:
+`runs.zip` and `runs-j.zip` also hold the campaign helpers, watch scripts and `sendline.py`. SHA-256:
 
 - `runs.zip`: `b4d985ec52ae2202d913f522ebab5243ed84ecd40f53164af4ed03d5d4f1f866`
+- `runs-j.zip`: `f1f4848171a04ca9fc23790aa39de50663525965c9c30cc6f99f0009e84c3ef5`
