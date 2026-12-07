@@ -2113,6 +2113,74 @@ void acknowledgeStandstillLiftsFence() {
     CHECK(r.a.acknowledgeStandstill(still, 0, r.now) && !r.a.moveFenced());
     CHECK(sent < afterRead && r.wire.sentCount == afterStill); // Reads only; the acknowledgement sends nothing.
 }
+// Backlog S19: the two-read form, for the release a moving quick stop leaves with 2100 running latched
+// (2100=0015, 6041=C050, reads 1514 and 1608), which the one-read form refuses. Both reads must be
+// complete, distinct, in order, younger than the age cap, after the latest write and the stated earliest
+// time, and report the release with 6041 bits 1 and 2 clear, 606C 0 and one 6064. Nothing is sent.
+void acknowledgeReleasedStandstill() {
+    scenario = "acknowledge released standstill";
+    const uint8_t mask = uint8_t(STATE_MASK | bit(L::StateBlock::FEEDBACK));
+    const uint64_t age = uint64_t(QUEUE + uint64_t(RESPONSE)) * 19;
+    Rig r;
+    r.drive.travelReads = 1000000; // Never arrives: the move ends at its deadline, completion unobserved.
+    r.ready();
+    static L::ReadContext before, first, second, other;
+    r.readState(before, mask);
+    L::MoveOptions sparse = options();
+    sparse.observationIntervalUs = 100000;
+    CHECK(r.relative(witness(r, 0), relEvidence(), relRequest(-900), 1, profile(), LEAD, sparse).isOk());
+    r.finishMove();
+    CHECK(moveOf(r).completion == M::ActionCompletion::NOT_OBSERVED && r.a.moveFenced());
+    const uint64_t incident = r.now;
+    // Released and still with the running latch kept; 6041 low bits 000.
+    r.drive.moving = false;
+    r.drive.velocity = 0;
+    r.drive.monitor = 0x0015;
+    r.drive.status = 0xc050;
+    r.readState(first, mask);
+    r.readState(second, mask);
+    const unsigned sent = r.wire.sentCount;
+    CHECK(!r.a.acknowledgeStandstill(second, age, r.now) && r.a.moveFenced()); // One read: the latch refuses.
+    CHECK(!r.a.acknowledgeStandstill(second, first, age, r.now) && r.a.moveFenced()); // Out of order.
+    CHECK(!r.a.acknowledgeStandstill(second, second, age, r.now) && r.a.moveFenced()); // One read twice.
+    other = second;
+    CHECK(!r.a.acknowledgeStandstill(second, other, age, r.now) && r.a.moveFenced()); // A copy of it.
+    CHECK(!r.a.acknowledgeStandstill(before, second, 0, r.now) && r.a.moveFenced()); // Before the move's writes.
+    CHECK(!r.a.acknowledgeStandstill(first, second, age, r.now, r.now) && r.a.moveFenced()); // Before earliest.
+    CHECK(!r.a.acknowledgeStandstill(first, second, 1, r.now + 1000) && r.a.moveFenced()); // Too old.
+    // A report that differs in one judged value: enabled (6041 bit 2), switched on (bit 1), not
+    // released, turning, or at another 6064. Each later read is judged against the same first one.
+    struct Change {
+        uint16_t monitor, status;
+        int32_t velocity, step;
+    };
+    const Change changes[] = {{0x0015, 0xc054, 0, 0}, {0x0015, 0xc052, 0, 0}, {0x0005, 0xc050, 0, 0},
+                              {0x0015, 0xc050, -3, 0}, {0x0015, 0xc050, 0, 1}};
+    for (const Change& k : changes) {
+        const int32_t position = r.drive.position;
+        r.drive.monitor = k.monitor;
+        r.drive.status = k.status;
+        r.drive.velocity = k.velocity;
+        r.drive.position += k.step;
+        r.readState(other, mask);
+        CHECK(!r.a.acknowledgeStandstill(first, other, 0, r.now, incident) && r.a.moveFenced());
+        r.drive.monitor = 0x0015;
+        r.drive.status = 0xc050;
+        r.drive.velocity = 0;
+        r.drive.position = position;
+    }
+    // Ready to switch on (low bits 001) and an alarm are not judged: they enable nothing.
+    r.drive.status = 0x8031;
+    r.drive.monitor = 0x001d;
+    r.readState(first, mask);
+    r.readState(second, mask);
+    const unsigned fresh = r.wire.sentCount;
+    CHECK(r.a.acknowledgeStandstill(first, second, age, r.now, incident) && !r.a.moveFenced());
+    // Uploads only since the first acknowledgment attempt; the acknowledgment itself sends nothing.
+    CHECK(fresh > sent && r.wire.sentCount == fresh);
+    for (unsigned i = sent; i < fresh; ++i)
+        CHECK(r.wire.sent[i].data[0] == 0x40);
+}
 
 // 29. HALT and quick stop from an acknowledged 005F, each as its own finite request on node 1, while
 // node 2 only receives passive state reads through its own session, as the bench observer does: one
@@ -2860,6 +2928,7 @@ void runAll() {
     lostTriggerThenStop();
     quickStopAfterFinishedHalt();
     acknowledgeStandstillLiftsFence();
+    acknowledgeReleasedStandstill();
     if (PAIRED_CHANNELS)
         stopsBesideObserver();
     counterZeroAfterMove();

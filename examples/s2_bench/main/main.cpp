@@ -1293,7 +1293,7 @@ void ownerTask(void*) {
     // The trial request is the other multi-byte command: `T` then text up to a line end. It is
     // drained whole each turn, because it can be longer than the platform's 64-byte input ring; a
     // move line is the longest, within E::ROUTE_LINE with its integrity field. A longer one is
-    // refused whole, never cut. `routes=20` in PONG names this line protocol: the CRC-32 field (3), the
+    // refused whole, never cut. `routes=21` in PONG names this line protocol: the CRC-32 field (3), the
     // rearm's predecessor, the move's relative base and the Q, W and L routes (4), then the D and J
     // settings routes and the move's observer node (5), then the N, V and O routes of prompts 35 and
     // 36 (6), then the V line without the host's start and stop flags, run as the library's attended
@@ -1306,7 +1306,10 @@ void ownerTask(void*) {
     // mode-display / finite position-change / velocity-change experiments m/p/v (14), and
     // the finite velocity NMT Stop/Pre-operational experiment n (15), then the paired armings a and e, whose
     // terminal record prints one TRIAL_PAIR summary and waits for `d` (16), attended enable guard flags (17),
-    // and the read-only snapshot `Ti` and volatile input trial `Tj` (18).
+    // and the read-only snapshot `Ti` and volatile input trial `Tj` (18), the B4 host-window suffixes on the
+    // move and velocity lines (19), runtime node IDs and addressed retained records (20), then the stop
+    // interval field at the end of the V, v and n lines and the read-only standstill acknowledgment `Tk`
+    // (21, backlog S19).
     E::BenchRoute* route = nullptr;
     // The arena's current occupant, refreshed each turn and after each acquisition. D and K never
     // download, so the dispatcher below asks only for the raw, PDO and H collectors: a download of
@@ -2632,7 +2635,7 @@ void ownerTask(void*) {
                 }
                 formatLine(output, sizeof(output),
                            "PONG target=esp32s2 base=%s elf=%s sdk=%s running=%u active=%u "
-                           "silent=%u pinsReady=%u soak=%u t=%llu routes=20 trial=%u motion=%u pdo=8 "
+                           "silent=%u pinsReady=%u soak=%u t=%llu routes=21 trial=%u motion=%u pdo=8 "
                            "watch=%u capture=%u response1Us=%lu response2Us=%lu controlled=%s records=%s baud=%u\n",
                            MOTORCONTROLCAN_SOURCE_REVISION, hash, app->idf_ver,
                            unsigned(firmware.running()), unsigned(controllerReady),

@@ -226,6 +226,10 @@ GRAMMAR = (
         "soft:u guard:u home17:u detail17:i switch17:x home18:u detail18:i switch18:x "
         "home24:u detail24:i switch24:x home29:u detail29:i switch29:x"),
     Row("TRIAL_INPUT_EDIT", "TRIAL_INPUT_EDIT ", "summary", "edited:b restored:b review:b samples:u"),
+    # acknowledge-standstill (route protocol 21, backlog S19): the session's possible-motion fences before and
+    # after AxisSession::acknowledgeStandstill (bit 0 move, 1 velocity needs-stop, 2 homing needs-stop; ff
+    # before the route's standstill check passed) and whether the library acknowledged the pair.
+    Row("TRIAL_STANDSTILL", "TRIAL_STANDSTILL ", "summary", "before:x acknowledged:b after:x"),
     # The enable, stop and move summaries publish their results under names of their own: one record can
     # hold a move and its planned stop, and the transition log keys on (category, signal, node).
     Row("TRIAL_ENABLE", "TRIAL_ENABLE ", "summary",
@@ -780,7 +784,7 @@ TRIAL_ROUTES = {"readiness-actions": "actions", "readiness-io": "io", "readiness
                 "velocity-change": "velocity-change", "velocity-nmt": "velocity-nmt", "motor-release": "release",
                 "save": "save", "restore": "restore",
                 "backup-compare": "backup-compare", "limits-snapshot": "limits-snapshot",
-                "input-trial": "input-trial"}
+                "input-trial": "input-trial", "acknowledge-standstill": "acknowledge-standstill"}
 for _command, _route in TRIAL_ROUTES.items():
     EXPECTED[_command] = Expect("TRIAL", "TRIAL admitted", 0, "trial_" + _route, _TRIAL_RESPONSES)
 
@@ -866,6 +870,8 @@ INVENTORIES = {
     "trial_limits-snapshot": (_TRIAL_LIMITS_SNAPSHOT, (38,)),
     "trial_history": _trial_history,
     "trial_velocity-target": (_TRIAL_VELOCITY_TARGET, (29,)),
+    # acknowledge-standstill: two full reads; the acknowledgment itself sends nothing.
+    "trial_acknowledge-standstill": (_FULL + _FULL, (18,)),
     "trial_controlword": _trial_controlword,
 }
 
@@ -1960,7 +1966,7 @@ def replay_bytes(data, meta=None, path="<bytes>", expect_operation=None):
     if report.command == "soak":
         report.soak = {"requested_trial": meta.get("trial")}
     records, unterminated = parse_bytes(data)
-    if meta.get("route_protocol") == 20 and meta.get("node") and meta.get("trial"):
+    if _addressed_records(meta) and meta.get("node") and meta.get("trial"):
         records = _selected_trial(records, meta["node"], meta["trial"])
     report.records = records
     for record in records:
@@ -2003,6 +2009,18 @@ def _excuse_lost_trace(report):
     report.errors = kept
 
 
+def _stop_interval_field(meta):
+    """Route protocol 21 (backlog S19) and later carry the V, v and n lines' stop interval field."""
+    protocol = meta.get("route_protocol")
+    return isinstance(protocol, int) and not isinstance(protocol, bool) and protocol >= 21
+
+
+def _addressed_records(meta):
+    """Route protocol 20 and later address retained records by node and trial; 21 (backlog S19) kept that."""
+    protocol = meta.get("route_protocol")
+    return isinstance(protocol, int) and not isinstance(protocol, bool) and protocol >= 20
+
+
 def _check_trial(report, records, meta):
     """A trial record's admission, plan and summaries must name the request and its own header."""
     headers = [r for r in records if r.role == "header" and r.status == "parsed" and r.kind == "TRIAL"]
@@ -2010,7 +2028,7 @@ def _check_trial(report, records, meta):
         return
     header = headers[0].values
     for end in (r for r in records if r.role == "end" and r.status == "parsed"):
-        if "node" in end.values or "trial" in end.values or meta.get("route_protocol") == 20:
+        if "node" in end.values or "trial" in end.values or _addressed_records(meta):
             if (end.values.get("node"), end.values.get("trial")) != (header["node"], header["id"]):
                 report.error("end_differs_from_header", end.number, "node/trial identity")
     summaries = [r for r in records if r.role == "summary" and r.status == "parsed"]
@@ -2059,7 +2077,8 @@ def _check_travel_request(report, records, header, line):
     fields = body[2:].split(",")
     rows = {r.kind: r.values for r in records if r.status == "parsed"}
     travel = rows.get("TRIAL_TRAVEL")
-    requested = len(fields) == (37 if move else 25)
+    # A B4 velocity line has 25 fields before route protocol 21 and 26 since (its stop interval field).
+    requested = len(fields) in ((37,) if move else (25, 26))
     if travel is None and not requested:
         return
     try:
@@ -2148,7 +2167,8 @@ def _check_guard_request(report, guard, route, meta):
     if route not in ("enable", "velocity") or not line:
         return  # Raw-only capture: TRIAL_GUARD retains the option reported by the board.
     import zlib
-    letter, count = ("E", 10) if route == "enable" else ("V", 22)
+    # Route protocol 21 (backlog S19) added the V line's stop interval field before the guard flags.
+    letter, count = ("E", 10) if route == "enable" else ("V", 23 if _stop_interval_field(meta) else 22)
     try:
         body, separator, crc = line.strip().rpartition(",K")
         if not separator or len(crc) != 8 or int(crc, 16) != zlib.crc32(body.encode("ascii")):
@@ -2360,7 +2380,9 @@ def _check_change_request(report, records, meta):
             raise ValueError("route")
         fields = [int(value) for value in body[2:].split(",")]
         count = {"mode-probe": 6, "position-change": 19, "velocity-change": 24, "velocity-nmt": 22}[command]
-        if len(fields) != count:
+        # Route protocol 21 (backlog S19): the v and n lines' stop interval field follows the reverse field.
+        stop_field = command in ("velocity-change", "velocity-nmt") and _stop_interval_field(meta)
+        if len(fields) != count + stop_field:
             raise ValueError("field count")
     except (ValueError, TypeError, UnicodeError, AttributeError):
         report.error("request_byte_mismatch", None, "invalid protocol14 change request")
@@ -2381,15 +2403,18 @@ def _check_change_request(report, records, meta):
     else:
         expected.update(zip(("rpm", "up", "down", "dur", "interval", "deadline", "kind"), fields[3:10]))
         expected.update(probe=bool(fields[20]), reverse=bool(fields[21]))
+        if stop_field:
+            expected.update(si=fields[22])
+        change = fields[22 + stop_field:]
         evidence_rows = [r for r in records if r.kind == "TRIAL_VELOCITY_EVIDENCE" and r.status == "parsed"]
         wanted = dict(zip(("record", "layout", "dt", "hw", "sw", "vid", "pc", "rev", "mc", "fc"), fields[10:20]))
-        wanted.update(gate=2, start=False, stop=False, kind=fields[9], max=max(fields[3], fields[22]) if command == "velocity-change" else fields[3],
+        wanted.update(gate=2, start=False, stop=False, kind=fields[9], max=max(fields[3], change[0]) if command == "velocity-change" else fields[3],
                       reverse=False, modeChange=False, probe=bool(fields[20]), reverseProbe=bool(fields[21]))
         if len(evidence_rows) != 1 or any(evidence_rows[0].values.get(key) != value for key, value in wanted.items()):
             report.error("change_plan_differs", None, "velocity experiment record/identity differs")
         if command == "velocity-change":
             changes = [r for r in records if r.kind == "TRIAL_VELOCITY_CHANGE" and r.status == "parsed"]
-            if len(changes) != 1 or changes[0].values.get("rpm") != fields[22] or changes[0].values.get("after") != fields[23]:
+            if len(changes) != 1 or changes[0].values.get("rpm") != change[0] or changes[0].values.get("after") != change[1]:
                 report.error("change_plan_differs", None, "velocity change target/time")
     if any(plan.values.get(key) != value for key, value in expected.items()):
         report.error("change_plan_differs", plan.number, "request fields do not match the retained plan")

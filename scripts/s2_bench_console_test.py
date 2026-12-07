@@ -81,7 +81,7 @@ class Tests(unittest.TestCase):
         body = "T!d37,900"
         release = "T!r37,900"
         wire = lambda text: (tool.sign_line(text) + "\n").encode()
-        pong = b"PONG routes=20 baud=2000000 records=37:900,2:900 controlled=2,37\n"
+        pong = b"PONG routes=21 baud=2000000 records=37:900,2:900 controlled=2,37\n"
         answers = {b"p": pong, wire(body): b"DUMP trial node=37 trial=900\nEND trial node=2 trial=900; r=release\n",
                    wire(release): b"RELEASED trial node=37 trial=900\n"}
         code, port, _, _ = self.run_tool([body, release], answers, args=["--baud", "2000000"])
@@ -89,12 +89,12 @@ class Tests(unittest.TestCase):
         answers[wire(body)] += b"END trial node=37 trial=900; r=release\n"
         code, port, _, _ = self.run_tool([body, release], answers, args=["--baud", "2000000"])
         self.assertEqual((code, port.sent), (0, [b"p", wire(body), b"p", wire(release)]))
-        for response in (pong.replace(b"20 ", b"19 "), pong.replace(b"2000000", b"921600")):
+        for response in (pong.replace(b"21 ", b"20 "), pong.replace(b"2000000", b"921600")):
             code, port, _, _ = self.run_tool([release], {b"p": response}, args=["--baud", "2000000"])
             self.assertEqual((code, port.sent), (2, [b"p"]))
 
     def test_uart_trial_requires_two_long_complete_dumps_and_no_loss(self):
-        pong = b"PONG routes=20 baud=3000000 elf=" + b"a" * 64 + b"\n"
+        pong = b"PONG routes=21 baud=3000000 elf=" + b"a" * 64 + b"\n"
         header = (b"TRIAL id=42 node=37 route=readiness-io failure=0 why=none lost=0 terminals=0 traffic=64 "
                   b"tail=0 tailLost=0 summaries=0 step=1 cycles=0 motion=0 case=0 unsettled=0 gap=1000\n")
         frames = [("TRAFFIC kind=0 time=%d id=725 ext=0 rtr=0 dlc=1 data=05 accepted=1 captureKnown=0\n"

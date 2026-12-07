@@ -2,6 +2,64 @@
 
 ## Unreleased
 
+### Velocity stop cadence (backlog S19)
+
+- `VelocityOptions::stopPollIntervalUs` sets the interval between the observation
+  cycles of a finite velocity run's own stop when that stop is requested at or
+  after `stopDueUs`. Zero, the default, keeps `pollIntervalUs`. The new
+  `velocityStopIntervalUs(run)` returns the interval the run's stop uses, and
+  `AxisSession` passes it as the due stop's `observationIntervalUs`. A stop
+  requested before due, after a failure, keeps `pollIntervalUs`. A run read every
+  few seconds can now see its quick stop's two released cycles within the reserve
+  after due. On 2026-12-05 (trial 1370) the second stop check came 4.05 s after
+  the first, no third check fitted the 5000 ms after due, and the run ended
+  `DEADLINE` with the drive already stopped and released.
+- Changed: `prepareVelocity` refuses a QUICK_STOP run with `VelocityError::TIME`
+  before any write unless the time from due to the deadline exceeds the stop
+  interval plus 15 service budgets (the stop word and two seven-field cycles). A
+  mode 3 released standstill completes only on two such cycles in a row (backlog
+  S18), so a shorter reserve could only end at the deadline. HALT runs keep the
+  `requiredStopBudgetUs` reserve alone. At the bench's 175 ms response timeout the
+  S18 bench plan (interval 4000 ms, deadline 17000 ms for a 12 s run) is now
+  refused; the [bench guide](docs/hardware_bench.md) uses interval 5000 ms, stop
+  interval 2700 ms and deadline 20000 ms (2700 + 15 x 350 = 7950 ms < 8000 ms).
+  The shared console sets no stop interval and gives `velocity ... fast` its
+  duration plus ten seconds, so at that timeout an armed interval of 4750 ms or
+  more (the S2 bench `TB`/`Te` lines allow up to 5000 ms) now refuses the run.
+- `AxisSession::acknowledgeStandstill(earlier, later, maximumAgeUs, nowUs,
+  earliestUs)` clears `moveFenced()`, `velocityNeedsStop()` and `homeNeedsStop()`
+  on two complete SDO reads, not TPDO decisions. Both must report `2100` bit 4
+  (released) set, `6041` bits 1 and 2 clear and `606C` 0, every block acquired not
+  before the session's latest write and `earliestUs`, the later read wholly after
+  the earlier one, and the same `6064` in both. Unlike the one-read form it admits
+  `2100` running still latched, as both specimens reported after a moving quick
+  stop (`2100=0015`, `6041=C050`, reads 1514 and 1608). It sends nothing;
+  `faultBlocked()` and `clearBlocked()` stay. See [velocity](docs/velocity.md).
+- S2 bench route protocol 21 (`PONG routes=21`). The `TV` and `Tn` lines end in a
+  stop interval field after the reverse field, and the `Tv` line has it before its
+  two change fields: 0 keeps the run's interval, otherwise 10..10000 ms, sent as
+  `VelocityOptions::stopPollIntervalUs`. A quick-stop line whose time after the
+  duration does not exceed its stop interval is refused as a plan. The velocity
+  `TRIAL_PLAN` ends in `si=`. The record's terminal bound counts the stop's cycles
+  at the stop interval, `92 + 7 x max(ceil(T/I), ceil(d/I) - 1 + ceil((T - d)/S))`
+  for `TV` (deadline T, duration d, interval I, stop interval S), and the route's
+  S16 fallback stop also reads at the stop interval.
+- New attended route `Tk<node>,<trial>,1` (`s2_bench.py --command
+  acknowledge-standstill`): two fresh full reads, a check that both show `2100`
+  released, `6041` bits 1 and 2 clear, `606C` 0 and one `6064` (failure
+  PREREQUISITE otherwise), then the two-read `acknowledgeStandstill`. It writes
+  nothing and prints `TRIAL_STANDSTILL before=.. acknowledged=.. after=..` with the
+  fences as bits (1 move, 2 velocity needs a stop, 4 homing needs a stop; `ff`
+  when the check did not pass). Runs 382 to 385 and 395 to 398 each needed a
+  guarded MCU reset to retire such a fence.
+- `s2_bench.py` adds `--stop-interval-ms` to the velocity routes, checks the
+  plan's stop interval, capacity and, with the node's live timeout, the library's
+  quick-stop rule before sending, and keeps the value in `request.json`
+  (`velocity_scope.stop_interval_ms`). The runner and `s2_evidence.py` still check
+  ledgers and captures from protocol 20 and earlier with their older field counts.
+- Host-tested only (`velocity`, `velocity_owner`, `move_relative`, `bench_route`
+  and the runner tests); neither the stop interval nor `Tk` has run on hardware.
+
 ### Console names, terminal messages and the verifier
 
 - Console terminals, human and JSON, and their `result ID` lookups end with

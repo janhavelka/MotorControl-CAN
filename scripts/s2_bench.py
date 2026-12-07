@@ -53,6 +53,22 @@ After a velocity record whose TRIAL_VELOCITY shows needs=1 (or fenced=1) and in 
 questions, and again at the end, keeps it in request.json as velocity_alert and exits 4 (backlog S16:
 trial 1009 left node 1 turning with nothing sent).
 
+velocity, velocity-change and velocity-nmt (protocol 21, backlog S19) carry --stop-interval-ms 10..10000 in the
+line's stop interval field: the interval between the run's own stop checks at or after its due time
+(VelocityOptions::stopPollIntervalUs). Without it the field is 0 and those checks keep --interval-ms; an earlier
+stop always does. A mode 3 quick stop completes only on two released checks in a row, so a quick plan whose time
+after the duration does not exceed that interval (and, with the node's live timeout, that interval and 15
+exchanges) is refused before sending, as the firmware and the library would refuse it. The record's capacity
+bound counts the stop's cycles at that interval.
+
+acknowledge-standstill (protocol 21, the k route) takes two fresh full reads of one node and passes them to
+AxisSession::acknowledgeStandstill when both report 2100 released (bit 4), 6041 bits 1 and 2 clear, 606C 0 and
+the same 6064 (2100 running and alarm admitted). It retires the bench session's possible-motion fences, such as
+the needs-stop a velocity run leaves when its own quick stop ended DEADLINE on a released, still drive, without
+an MCU reset. It writes nothing: never an enable, a fault clear, a stop or motion; any other report is refused
+and nothing changes. Attended like a settings route (an attendant, or the user's waiver), but it counts no
+motion or settings case and needs no campaign.
+
 The same alert, "ALERT: node N MAY BE MOVING: the enable failed after word 15 and no stop left; use the
 cutoff", follows a released-start enable record (start 2) whose enable did not succeed after its word 15 may
 have reached the drive (TRIAL_ENABLE_STEP word=15 history=1 possible=1) and from which no stop left; it is
@@ -312,6 +328,10 @@ TRIALS = {
     "backup-compare": ("c", False, "fix round f2 read-only backup compare"),
     "limits-snapshot": ("i", False, "prompt 77 read-only input, homing and soft-limit snapshot"),
     "input-trial": ("j", False, "prompt 77 one volatile DI change and same-node restore"),
+    # Backlog S19: two fresh full reads, then AxisSession::acknowledgeStandstill on that pair when both report
+    # released (2100 bit 4), not enabled (6041 bits 1 and 2 clear), 606C 0 and the same 6064. It retires the
+    # session's possible-motion fences only; nothing is written, never an enable, a fault clear or motion.
+    "acknowledge-standstill": ("k", False, "backlog S19 read-only standstill acknowledgment"),
 }
 # Read routes whose read effect on the drive is unknown, so an attendant may watch the fault LED before
 # and after: --fault-led prompt asks, unobserved records that nobody looked.
@@ -328,6 +348,10 @@ RELEASE_EXPERIMENT_WORDS = (0x0000, 0x0006)
 RELEASE_CYCLES = (1, 16)  # BenchRoute.cpp RELEASE_FIELDS: CYCLES and MODE_INTERVAL.
 RELEASE_INTERVAL_MS = (100, 5000)
 SETTINGS_LETTERS = frozenset(TRIALS[command][0] for command in SETTINGS_ROUTES)
+# Attended routes that write nothing and are neither motion nor settings: the operator confirms attendance (or
+# the user's waiver stands in), the line counts no motion or settings case and needs no campaign. The standstill
+# acknowledgment retires the bench session's possible-motion fences on the drive's own fresh reads.
+ATTENDED_READ_ROUTES = ("acknowledge-standstill",)
 # PONG routes= of the line protocol this runner speaks: 3 added the CRC-32 field, 4 the rearm's
 # predecessor, the move's relative base and the Q, W and L routes, 5 the D and J settings routes, the
 # Z and C clears and the move's observer node, 6 the N, V and O routes of prompts 35 and 36, 7 the V line
@@ -336,8 +360,11 @@ SETTINGS_LETTERS = frozenset(TRIALS[command][0] for command in SETTINGS_ROUTES)
 # the K route (one 2201 write), 10 the C line's last field, its reset method (2301 or 6040 bit 7), 11 the T route
 # (one reviewed non-enabling 6040 word), 12 the V line's last field, prompt 59's reverse probe, 13 the l route (one
 # 2500 loop selector write), 14 the explicit m/p/v change experiments, 15 the n moving NMT experiment, 16 the console's
-# paired armings a and e (s2_bench_console.py), whose record waits for `d`. Other images refuse.
-ROUTE_PROTOCOL = 20  # Runtime physical node IDs and addressed retained records.
+# paired armings a and e (s2_bench_console.py), whose record waits for `d`, 17 the attended enable guard flags, 18
+# the read-only snapshot i and the volatile input trial j, 19 the B4 host-window suffixes, 20 runtime node IDs and
+# addressed retained records, 21 the stop interval field after the V and n lines' reverse field and before the v
+# line's change fields, and the read-only standstill acknowledgment k (backlog S19). Other images refuse.
+ROUTE_PROTOCOL = 21
 TRAVEL_CASES = {"inside": 1, "outside": 2, "inward": 3, "outward-velocity": 4, "crossing": 5}
 MOTION_ROUTES = frozenset(letter for letter, motion, _ in TRIALS.values() if motion)
 # Routes whose line ends in a planned-stop tail of five fields, the first its kind.
@@ -388,6 +415,10 @@ MOVE_SERVICE_STEPS = 13
 VELOCITY_SETUP_STEPS = 27
 VELOCITY_WORD_MS = 10
 VELOCITY_STOP_STEPS = 8
+# Backlog S19: a mode 3 QUICK_STOP completes only on two released cycles in a row, so the library refuses a
+# quick velocity plan whose time after due does not exceed the stop interval plus this many exchanges (the
+# command and two seven-field cycles; Velocity.cpp check, VelocityError::TIME).
+VELOCITY_QUICK_STOP_STEPS = 15
 # Every velocity line's final-enable report window (backlog S17; BenchRoute.h ROUTE_VELOCITY_WINDOW_MS and
 # ROUTE_VELOCITY_SPACING_MS): the attended experiment's chosen budget, never a drive timing. After word 15
 # the run takes up to this many seven-field cycles more while word 7's report still shows.
@@ -616,7 +647,11 @@ def trial_line(args, parser):
                            ("model-code", 0xFFFF), ("firmware-code", 0xFFFF)):
             fields.append(_within(parser, name, getattr(args, name.replace("-", "_")), 0, high))
         fields.append(1 if args.range_probe else 0)  # Protocol 9: the field after the identity.
-        fields.append(1 if args.reverse else 0)  # Protocol 12: the line's last field, the reverse probe.
+        fields.append(1 if args.reverse else 0)  # Protocol 12: the reverse probe.
+        # Protocol 21 (backlog S19): the interval between the run's own stop checks at or after its due time,
+        # VelocityOptions::stopPollIntervalUs in ms; 0 (no --stop-interval-ms) keeps --interval-ms.
+        fields.append(0 if args.stop_interval_ms is None else
+                      _within(parser, "stop-interval-ms", args.stop_interval_ms, 10, 10000))
         if args.command == "velocity-nmt" and (args.range_probe or args.reverse or args.kind != "quick" or
                 not 6 <= fields[3] <= 30 or fields[7] < 4000 or fields[1] > (0xFFFFFFFF - 1) // 2):
             parser.error("velocity-nmt requires 6..30 rpm, interval>=4000ms and quick stop; no range/reverse probe")
@@ -741,6 +776,8 @@ def trial_line(args, parser):
             parser.error("save writes the drive's stored parameters (2300=2): --persistent is required to state that "
                          "a persistent write is intended (owner-absence rule: docs/prompts/COMMON.md)")
         fields += [1]
+    elif args.command == "acknowledge-standstill":
+        fields += [1]  # BenchRoute.cpp SAVE_FIELDS: node, trial, attended.
     elif args.command == "restore":
         if not args.persistent:
             parser.error("restore writes the drive's stored parameters (2300=1, restore factory settings): --persistent "
@@ -857,6 +894,9 @@ def trial_line(args, parser):
         parser.error("--backup-guard belongs to restore")
     if args.command != "restore" and args.replace_backup:
         parser.error("--replace-backup belongs to restore")
+    if args.stop_interval_ms is not None and args.command not in STOP_ROUTES + (
+            "position-change", "velocity", "velocity-change", "velocity-nmt"):
+        parser.error("--stop-interval-ms belongs to position, relative, move, position-change and the velocity routes")
     if args.command != "velocity" and args.range_probe:
         parser.error("--range-probe belongs to velocity")
     if args.command != "velocity" and args.reverse:
@@ -934,11 +974,18 @@ def _stop_terminals(deadline, interval):
     return 1 + 7 * (1 + deadline // interval) + 2
 
 
+def _velocity_stop_ms(fields):
+    """A V or n line's stop interval field (protocol 21, the 23rd), 0 for the run's own interval; None for an n
+    line from protocol 20 or earlier, which has no such field. fields is a line this runner built, with or
+    without its guard or B4 suffix: an older V line with guard flags also has 23 fields."""
+    return fields[22] if len(fields) > 22 else None
+
+
 def plan_bounds(command, fields, response_timeout_us=None):
     """(terminals, milliseconds) at most, as BenchRoute's terminalBound and durationBound count them, so
     that oversized plans are refused before sending. With no live node timeout, duration includes
     only its timing-independent part. fields is the line after T and its letter, without the CRC."""
-    if (command == "move" and len(fields) == 37) or (command == "velocity" and len(fields) == 25):
+    if (command == "move" and len(fields) == 37) or (command == "velocity" and len(fields) == 26):
         terminals, duration = plan_bounds(command, fields[:-3], response_timeout_us)
         return terminals + (31 if command == "move" else 22), duration
     if command in ("readiness-actions", "readiness-io", "readiness-tuning", "readiness-history"):
@@ -964,6 +1011,8 @@ def plan_bounds(command, fields, response_timeout_us=None):
         return 2 + 4 + 9 + 2 + 9 + 5 + 3 + 1 + 1 + 1, 0
     if command == "backup-compare":
         return 2 + 4 + 9 + 2 + 3, 0  # The backup's five groups again; no write (BenchRoute.cpp terminalBound).
+    if command == "acknowledge-standstill":
+        return 9 + 9, 0  # Two full reads; the acknowledgment itself sends nothing (BenchRoute.cpp terminalBound).
     # BenchRoute::modeSelectSpanMs truncates after computing the full eight-exchange budget.
     mode_select_ms = 8 * 2 * (response_timeout_us or 0) // 1000
     if command == "motor-release":
@@ -992,12 +1041,16 @@ def plan_bounds(command, fields, response_timeout_us=None):
         terminals, duration = plan_bounds("velocity", fields[:-2], response_timeout_us)
         return terminals + 8, duration
     if command in ("velocity", "velocity-nmt"):
-        interval, deadline = fields[7:9]
+        duration, interval, deadline = fields[6:9]
+        stop = _velocity_stop_ms(fields) or interval
         # RUNNING waits one interval; an early own stop adds one immediate cycle and retains the
-        # original deadline. Their joint start bound also covers S16's separate fallback. The
-        # no-observation path can use five unsent stop attempts: its unused seven-field cycle plus
-        # the three reserved stop terminals cover these. Runtime maxPolls stays ceil(duration/interval).
-        cycles = -(-deadline // interval)
+        # original deadline: at most ceil(deadline/interval) cycle starts. A stop at or after due follows at
+        # most ceil(duration/interval)-1 running cycles and starts at most ceil((deadline-duration)/stop
+        # interval) of its own (BenchRoute.cpp velocityCycles, backlog S19). Their joint bound also covers
+        # S16's separate fallback, which reads at the stop interval. The no-observation path can use five
+        # unsent stop attempts: its unused seven-field cycle plus the three reserved stop terminals cover
+        # these. Runtime maxPolls stays ceil(duration/interval).
+        cycles = max(-(-deadline // interval), -(-duration // interval) - 1 + -(-(deadline - duration) // stop))
         return (2 + 9 + 9 + 3 + 3 + 7 * 3 + 7 * VELOCITY_WINDOW_CYCLES + 7 * cycles +
                 3, deadline)
     if command == "home":
@@ -1064,7 +1117,18 @@ def check_bounds(command, fields, response_timeout_us=None):
     if duration > ROUTE_DURATION_MS:
         raise Refused("duration: this plan can need %d ms, over %d inside the route cutoff" %
                       (duration, ROUTE_DURATION_MS))
-    if (command == "move" and len(fields) == 37) or (command == "velocity" and len(fields) == 25):
+    if command in ("velocity", "velocity-nmt") and _velocity_stop_ms(fields) is not None:
+        # Backlog S19, timing-independent (BenchRoute.cpp routePlanValid): the field is 0 or 10..10000 ms, and
+        # a quick stop's second check starts one stop interval after its first, so the time after due must
+        # exceed that interval.
+        stop = _velocity_stop_ms(fields)
+        if stop and not 10 <= stop <= 10000:
+            raise Refused("velocity stop interval: %d ms is neither 0 nor 10..10000 ms" % stop)
+        stop = stop or fields[7]
+        if fields[9] == STOP_KINDS["quick"] and fields[8] - fields[6] <= stop:
+            raise Refused("velocity quick stop: %d ms after the duration does not exceed the %d ms stop interval, "
+                          "so its second check cannot start" % (fields[8] - fields[6], stop))
+    if (command == "move" and len(fields) == 37) or (command == "velocity" and len(fields) == 26):
         # B4 takes queue and response bounds from the board's physical qualification.
         # The native operation compares those budgets with the actual deadline before its first download.
         if command == "velocity" and fields[6] <= VELOCITY_WINDOW_MS + 2 * VELOCITY_WORD_MS:
@@ -1101,6 +1165,15 @@ def check_bounds(command, fields, response_timeout_us=None):
         if (deadline - duration) * 1000 <= VELOCITY_STOP_STEPS * exchange_us:
             raise Refused("velocity deadline: %d ms leaves %d ms after the duration; the stop reserve needs "
                           "over %d us" % (deadline, deadline - duration, VELOCITY_STOP_STEPS * exchange_us))
+        stop = _velocity_stop_ms(fields)
+        if stop is not None and fields[9] == STOP_KINDS["quick"]:
+            # Backlog S19 (Velocity.cpp check): the command, two seven-field cycles at full service budgets and
+            # one stop interval between them must fit after due, or the library refuses before any write.
+            needed_us = 1000 * (stop or fields[7]) + VELOCITY_QUICK_STOP_STEPS * exchange_us
+            if (deadline - duration) * 1000 <= needed_us:
+                raise Refused("velocity quick stop: %d ms after the duration does not exceed one %d ms stop interval "
+                              "and %d exchanges (%d us); the library refuses before any write" %
+                              (deadline - duration, stop or fields[7], VELOCITY_QUICK_STOP_STEPS, needed_us))
 
 
 def _integer(value, low, high):
@@ -1142,12 +1215,13 @@ def _send_problem(entry):
         if not kind or (kind[0] != "0") != bool(stop):
             return "line's stop kind does not match stop %d" % stop
     if route in ("m", "p", "v", "n"):
-        count = {"m": 6, "p": 19, "v": 24, "n": 22}[route]
+        # Protocol 21 added the v and n lines' stop interval field; an earlier campaign's entries keep theirs.
+        counts = {"m": (6,), "p": (19,), "v": (24, 25), "n": (22, 23)}[route]
         try:
             values = [int(value) for value in fields]
         except ValueError:
             return "change line has a noninteger field"
-        if len(values) != count or any(str(value) != raw for value, raw in zip(values, fields)):
+        if len(values) not in counts or any(str(value) != raw for value, raw in zip(values, fields)):
             return "change line has a different field count or noncanonical integer"
         if values[2] != 1:
             return "change line has no explicit experiment attendance"
@@ -1168,10 +1242,11 @@ def _send_problem(entry):
     if route == "T" and (len(fields) != 6 or fields[3] not in {str(word) for word in CONTROLWORDS} or
                          entry.get("controlword") != "0x%04X" % int(fields[3])):
         return "controlword %r does not match a reviewed word on the line" % (entry.get("controlword"),)
-    # Protocol 12: a V entry names its reverse probe, the line's last (22nd) field; earlier V lines had 21 fields
-    # and their entries no such name.
+    # Protocol 12: a V entry names its reverse probe, the 22nd field; earlier V lines had 21 fields and their
+    # entries no such name. Protocol 21 added the stop interval field after it (23 fields, 24 with guard flags,
+    # 26 with B4's suffix).
     if route == "V" and "reverse_probe" in entry and \
-            (len(fields) not in (22, 23, 25) or entry["reverse_probe"] is not (fields[21] == "1")):
+            (len(fields) not in (22, 23, 24, 25, 26) or entry["reverse_probe"] is not (fields[21] == "1")):
         return "reverse_probe %r does not match the line's reverse field" % (entry["reverse_probe"],)
     return None
 
@@ -1432,7 +1507,7 @@ def before_send(args, fields, ask, operator):
     """Typed confirmations before anything is sent. The firmware takes these as given."""
     node, trial = fields[0], fields[1]
     _, motion, _ = TRIALS[args.command]
-    attended = motion or args.command in SETTINGS_ROUTES
+    attended = motion or args.command in SETTINGS_ROUTES + ATTENDED_READ_ROUTES
     if attended and args.unattended_waiver:
         operator["attended"] = {"unattended": True, "waiver": args.unattended_waiver, "accepted": True}
         if args.waiver_covers_motion:
@@ -1977,7 +2052,7 @@ def dry_run(args, fields):
     print("  require USB %s %04X:%04X uniquely on %s" % (args.serial, FIXTURE["vid"], FIXTURE["pid"], args.port))
     if args.command in TRIALS:
         _, motion, plan = TRIALS[args.command]
-        attended = motion or args.command in SETTINGS_ROUTES
+        attended = motion or args.command in SETTINGS_ROUTES + ATTENDED_READ_ROUTES
         if attended and args.unattended_waiver:
             print("  unattended under the user's waiver %r: no attendant question; observations stored as %r" %
                   (args.unattended_waiver, UNOBSERVED))
@@ -2077,9 +2152,12 @@ def dry_run(args, fields):
                       (-fields[3], " ".join("%02X" % byte for byte in written), VELOCITY_REVERSE_SIGN_MARGIN_RPM))
             else:
                 print("  no reverse probe: a positive rate, 60FF %d" % fields[3])
+            print("  own stop checks at or after due every %d ms (%s; backlog S19); an earlier stop keeps the "
+                  "run's %d ms" % (fields[22] or fields[7], "--stop-interval-ms" if fields[22] else
+                                   "the run's interval", fields[7]))
             if args.command == "velocity-change":
                 print("  one explicit positive change to %d rpm after %d ms, at a fresh complete RUNNING cycle; "
-                      "no replay, original stop and deadline unchanged" % (fields[22], fields[23]))
+                      "no replay, original stop and deadline unchanged" % (fields[23], fields[24]))
         if args.command == "clear-alarm":
             name = next(k for k, v in CLEAR_METHODS.items() if v == fields[5])
             print("  clear method %s: after the library's admission, %s, then %s only after the first one's "
@@ -2127,6 +2205,13 @@ def dry_run(args, fields):
                   % (" (given)" if len(fields) > 3 else ""))
             print("  nothing is re-applied: backup-compare re-reads and prints compareBackup and the "
                   "prepareBackupReapply plan; re-applying is explicit typed writes; no retry, never 2300 = 0")
+        if args.command == "acknowledge-standstill":
+            print("  backlog S19: two fresh full reads; refused before the acknowledgment unless both report "
+                  "2100 released (bit 4), 6041 bits 1 and 2 clear, 606C 0 and the same 6064 (2100 running and "
+                  "alarm admitted)")
+            print("  then AxisSession::acknowledgeStandstill on that pair: it retires this session's possible-"
+                  "motion fences (move, velocity and homing needs-stop) only; nothing is written, never an "
+                  "enable, a fault clear, a stop or motion; TRIAL_STANDSTILL prints the fences before and after")
         if args.command == "backup-compare":
             print("  fix round f2: DRIVER, SOFT_LIMITS, IO_INPUT_CONFIGURATION, CONTROL and MOTION_PARAMETERS read "
                   "again, then compareBackup against this node's backup in firmware RAM and the typed "
@@ -2424,6 +2509,8 @@ def capture_request(args, argv, fields, backend, clock, ask, usb, operator, camp
             # Protocol 12: the reverse probe and the signed rate it requests; the reverse qualification stays false.
             meta["velocity_scope"].update(reverse_probe=reverse, reverse_qualified=False,
                                           rate_rpm=-fields[3] if reverse else fields[3])
+            # Protocol 21 (backlog S19): the own stop's check interval at or after due; 0 keeps the run's.
+            meta["velocity_scope"]["stop_interval_ms"] = fields[22]
             if reverse:
                 meta["velocity_scope"]["reverse_sign_margin_rpm"] = VELOCITY_REVERSE_SIGN_MARGIN_RPM
             if args.command == "velocity-nmt":
@@ -2432,7 +2519,7 @@ def capture_request(args, argv, fields, backend, clock, ask, usb, operator, camp
                                      "preplanned_preop": True, "broadcast": False}
             if args.command == "velocity-change":
                 meta["change_scope"] = {"gate": VELOCITY_SCOPE, "record": fields[10], "qualified": False,
-                                        "rate_rpm": fields[22], "after_ms": fields[23]}
+                                        "rate_rpm": fields[23], "after_ms": fields[24]}
         if args.command == "position-change":
             meta["change_scope"] = {"gate": VELOCITY_SCOPE, "record": fields[1], "qualified": False,
                                     "case": fields[8], "fixture_maximum_rpm": 60}

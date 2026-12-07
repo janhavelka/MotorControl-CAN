@@ -335,10 +335,11 @@ A QUICK_STOP on the run's `000F` alone (S16, no running report before it, or aft
 keeps the old scope and never clears the fence, and HALT is unchanged.
 
 **After the release the drive is released:** torque was not observed, so treat a load the motor held
-as no longer held. With the bench plan (12 s, interval 4000 ms, deadline 17000 ms) the stop gets two
-cycles, at the command and about 4 s later; the route's terminal bound already counts seven fields per
-stop cycle (125 of 128), and its record and runner need no change. A plan with one stop cycle (such as
-interval 5000 ms with deadline 15500 ms) cannot settle a release and ends at its deadline.
+as no longer held. A plan with one stop cycle (such as interval 5000 ms with deadline 15500 ms)
+cannot settle a release and ends at its deadline. The S18 bench plan (12 s, interval 4000 ms,
+deadline 17000 ms) gave the stop two cycles, at the command and about 4 s later, only because every
+exchange answered at once. Since backlog S19 `prepareVelocity` refuses that plan at full 350 ms
+service budgets, and a stop interval shorter than the run's gives the second cycle room (below).
 
 A run may then start from that latched release (admission above). After a settled HALT the drive
 stays enabled and halted in mode 3 (`6041=9437`, `2100=0001`), which no velocity admission accepts
@@ -349,6 +350,45 @@ released standstill and clears no fence. After an MCU restart that `010F` is gon
 flag, no controlword and no write of this session object in the boot, exactly that report lets a
 QUICK_STOP take the best-effort `000B` instead; it never succeeds and may leave the route unresolved
 until the next restart. Host-tested only: no record shows what `000B` does there.
+
+### Stop interval after due (backlog S19)
+
+`VelocityOptions::stopPollIntervalUs` is the delay between the observation cycles of the run's own
+stop when that stop is requested at or after `stopDueUs`. Zero, the default, keeps `pollIntervalUs`.
+It may be shorter than the run's interval, so a run read every few seconds can still see two released
+cycles within the reserve after due. `velocityStopIntervalUs(run)` returns the interval the run's stop
+uses, and `AxisSession` passes it as the due stop's `ActionOptions::observationIntervalUs`. A stop
+requested before due, after a failure, keeps `pollIntervalUs`: it has the time left to due as well as
+the reserve. The value is the caller's cadence, not a device timing; no record states how soon a CL86-C
+reports a standstill after `000B` or `010F`.
+
+With QUICK_STOP, `prepareVelocity` refuses the run before any write (`VelocityError::TIME`, "velocity
+deadline lacks a quick stop's second check after due (stop interval)") unless `deadlineUs - stopDueUs`
+exceeds the stop interval plus 15 service budgets: the stop word and two seven-field cycles at the full
+budget. The budgets are the worst case; when exchanges answer at once a third check may fit, which
+nothing guarantees. A HALT completes on one not-running cycle and keeps the `requiredStopBudgetUs`
+reserve alone. In trial 1370 (2026-12-05, 4250 rpm) the first stop check, 6 ms after `000B`, still
+read `606C` 3616, the next, 4.05 s later, read `2100=0015` with `606C` 0, and no third check fitted the
+5000 ms after due, so the run ended `DEADLINE` with `uncertain=1` ([backlog S19](backlog.md)). The S2
+bench line's field and plan are in [hardware bench](hardware_bench.md#attended-bench-routes). Host-tested
+only.
+
+### Acknowledging a released standstill (backlog S19)
+
+When the run's own quick stop ends without settling on a drive that has released and stands still,
+`velocityNeedsStop()` stays. The one-read `AxisSession::acknowledgeStandstill` refuses that drive while
+`2100` keeps its running latch, which both specimens kept after a moving quick stop (`2100=0015`,
+`6041=C050`, reads 1514 and 1608). The two-read form `acknowledgeStandstill(earlier, later,
+maximumAgeUs, nowUs, earliestUs)` takes two complete SDO reads of the axis (MONITORS, STATUS and
+FEEDBACK; a TPDO decision substitutes for neither). Every block must be younger than `maximumAgeUs` and
+acquired not before the session's latest write and `earliestUs`, and the later read must start after
+the earlier one ends. Both must report `2100` bit 4 (released) set, `6041` bits 1 and 2 (switched on,
+operation enabled) clear and `606C` 0, with the same `6064`. The call then clears `moveFenced()`,
+`velocityNeedsStop()` and `homeNeedsStop()`. Otherwise, or while an operation is active, it returns
+false and changes nothing. It sends nothing and claims no position, `faultBlocked()` and
+`clearBlocked()` stay, and the caller takes the responsibility a checked stop would carry. The
+[session header](../adapters/owner/LichuanAxisSession.h) holds the contract; the S2 bench `Tk` route
+uses it ([hardware bench](hardware_bench.md#attended-bench-routes)). Host-tested only.
 
 ## Trial 1009 (2026-11-09)
 

@@ -152,6 +152,20 @@ struct VelocityOptions {
     uint64_t maximumAgeUs = 0; ///< Inclusive age limit for the earliest required field; zero disables expiry.
     uint64_t requiredStopBudgetUs =
         0; ///< Positive caller reserve after due, at least eight services.
+    /** Delay between the observation cycles of the run's own stop when that stop is requested at or
+     * after stopDueUs, in microseconds (backlog S19); velocityStopIntervalUs gives the interval a stop
+     * uses. 0, the default, keeps pollIntervalUs, the cadence every stop used before this field existed,
+     * the same meaning MotorControl-RS gives a zero ActionOptions::runningPollIntervalUs. Unlike that
+     * field it may be shorter than the run's interval: a run checked every few seconds must still see
+     * its stop's released standstill twice within the reserve after due. It is the caller's cadence, not
+     * a device timing: no record states how soon a CL86-C reports a standstill after 000B or 010F. At
+     * most INT64_MAX. With QUICK_STOP, prepareVelocity refuses (VelocityError::TIME) a deadline whose
+     * time after due cannot hold fifteen service budgets (the stop word and two seven-field cycles) and
+     * this interval between the cycles: a mode 3 released standstill completes only on two cycles in a
+     * row (ActionContext::standstillObserving). The budgets are the worst case, as for
+     * requiredStopBudgetUs; a run whose exchanges answer at once may fit a third check, which nothing
+     * guarantees. A HALT completes on one not-running cycle, which requiredStopBudgetUs covers. */
+    uint64_t stopPollIntervalUs = 0;
     uint64_t commandIntervalUs =
         0; ///< At least 10000 us after each enable-word ACK before the next word.
     StopKind stopKind = StopKind::HALT; ///< Explicit independently qualified stop kind.
@@ -510,6 +524,18 @@ Status noteVelocityWithdrawal(VelocityContext& context, const AxisReservation& l
 Status serviceVelocity(VelocityContext& context, const AxisReservation& live,
                        const ReadTarget& current, uint64_t nowUs, bool transactionAdmitted,
                        bool& stopDue) noexcept;
+/** The delay between observation cycles for the stop this run requested, in microseconds (backlog
+ * S19); pass it as that stop's ActionOptions::observationIntervalUs. A stop requested at or after
+ * stopDueUs (serviceVelocity's due stop, or a later failure's) uses options.stopPollIntervalUs, or
+ * pollIntervalUs when that is zero: prepareVelocity admitted a QUICK_STOP run only if that interval
+ * fits its second cycle before deadlineUs. A stop requested before stopDueUs, after a failure, keeps
+ * pollIntervalUs. Such a stop has the whole reserve after due plus the time left to due, and the run's
+ * own cadence bounds its cycles as the run's would have been. Its second cycle fits whenever
+ * deadlineUs - stopRequestedUs exceeds requiredStopBudgetUs, pollIntervalUs and seven services; an
+ * application that needs that for every early stop sizes the deadline to it.
+ * @param[in] run Any run; nothing is checked or written.
+ * @return The interval; pollIntervalUs while no stop was requested at or after stopDueUs. */
+uint64_t velocityStopIntervalUs(const VelocityContext& run) noexcept;
 /** Settle the distinct urgent stop, preserving the first velocity failure. No stop is generated.
  * Its observed completion settles needsStop only when the run's latest cycle before the stop request
  * (latest) reported the drive enabled and running in mode 3 with no alarm or release, the state an

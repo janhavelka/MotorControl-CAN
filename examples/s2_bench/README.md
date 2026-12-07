@@ -578,7 +578,7 @@ needs it and given back once its record is released (heap plan, above). The
 line is drained whole each turn, because it can be longer than the platform's 64-byte input ring,
 and it ends in `,K` and the CRC-32 of every byte before it, which the firmware checks before parsing
 (`TRIAL_REFUSED reason=crc`). `BenchRoute` and one `AxisSession` per node are allocated from internal
-heap on first use and never freed; `PONG` reports `routes=20` (this line protocol), `trial` and
+heap on first use and never freed; `PONG` reports `routes=21` (this line protocol), `trial` and
 `motion`. While a velocity runs the firmware refuses `A`: its own stop at the due time is its only
 software bound, and the attendant's cutoff is the immediate control. A run that ends needing a stop
 with none of its own sent, as when word 15's reply is lost, gets one fallback QUICK_STOP (best-effort
@@ -626,6 +626,24 @@ An uncertain or unverified change blocks further bench work and retains the
 original capture for review. A read-only snapshot on the affected node and
 an explicit stop on either node remain available under their ordinary prerequisites. No
 mutation is retried.
+
+Protocol 21 (backlog S19) adds a stop interval field to the `velocity`, `velocity-change` and
+`velocity-nmt` lines (`TV`, `Tv`, `Tn`), after the reverse field and before `Tv`'s change fields.
+`--stop-interval-ms` 10..10000 sets it, and 0 keeps `--interval-ms`. The run's own stop at or after
+its due time then reads at that interval, which `VelocityOptions::stopPollIntervalUs` carries,
+while the run keeps its own; `TRIAL_PLAN` ends in `si=`. A quick stop needs two released checks in
+a row, so a quick line must leave more than one stop interval after its duration, and the library
+also needs 15 service budgets beside it. For example `--interval-ms 5000 --stop-interval-ms 2700
+--deadline-ms 20000` on a 12000 ms run leaves room for three stop checks within 127 terminals. Protocol 21 also adds
+`Tk<node>,<trial>,1`, the runner's `acknowledge-standstill`: two fresh full reads that must both show
+`2100` released, `6041` bits 1 and 2 clear, `606C` 0 and one `6064`, then the session's two-read
+`AxisSession::acknowledgeStandstill`, which retires the move fence and the velocity and homing
+needs-stop facts. It writes nothing, needs the attended flag, and prints `TRIAL_STANDSTILL
+before=<hex> acknowledged=<0|1> after=<hex>` (bit 0 move, bit 1 velocity, bit 2 homing; `ff` when
+the check did not pass). It retires, without an MCU reset, the needs-stop fence a velocity run
+leaves when its own quick stop ends `DEADLINE` on a released, still drive; runs 382 to 385 and 395
+to 398 of 2026-12-05 each needed a guarded reset for it. Neither addition has run on hardware. The [route table](../../docs/hardware_bench.md#attended-bench-routes) gives the checks
+and failures.
 
 Protocol 19 adds a B4 case and inclusive command-step window to the existing
 `move` and `velocity` commands. Take a `limits-snapshot` of each released,
@@ -905,7 +923,7 @@ and runner. Direct IDF builds accept `-DMOTORCONTROLCAN_CONSOLE_BAUD=921600`.
 The 2026-11-17 campaign recorded the earlier 115200-baud firmware. Preserve the
 rate on each capture when comparing it with a new run.
 
-Route protocol 20 reports the enabled controlled node IDs in `PONG controlled=`,
+From route protocol 20 the image reports the enabled controlled node IDs in `PONG controlled=`,
 and the retained `node:trial` pairs in `records=`. An empty list prints `-`.
 Use an addressed dump or release when another record is present. For example,
 `--send "T!d37,501"` waits for node 37's trial 501 through its matching END.

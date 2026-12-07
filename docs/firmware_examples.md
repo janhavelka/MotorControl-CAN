@@ -340,6 +340,25 @@ using synthetic fixtures. The [native evidence procedure](../examples/device_evi
 documents the offline demonstration; [bench requirements](hardware_bench.md)
 own actual fixture and physical admission facts.
 
+## S2 bench velocity stop interval and standstill acknowledgment (backlog S19)
+
+The S2 bench image's route protocol 21 (`PONG routes=21`) passes two library additions through its
+attended routes. The `TV`, `Tv` and `Tn` velocity lines carry a stop interval field that the route
+sends as `VelocityOptions::stopPollIntervalUs`, so the run's own stop at or after its due time reads
+at that interval while the run keeps its own ([stop interval](velocity.md#stop-interval-after-due-backlog-s19)).
+`Tk` takes two fresh full reads and passes them to the two-read `AxisSession::acknowledgeStandstill`,
+which retires the possible-motion fences on a released, still drive and writes nothing
+([standstill acknowledgment](velocity.md#acknowledging-a-released-standstill-backlog-s19)). The line
+fields, checks, records and runner options are in the
+[route table](hardware_bench.md#attended-bench-routes) and the
+[bench example](../examples/s2_bench/README.md#attended-bench-routes).
+
+The shared console sets no stop interval: its velocity stop keeps the armed `pollIntervalUs` (on the
+S2 bench, the `TB` or `Te` arming line's interval), and the library's new quick-stop deadline rule
+applies to `velocity ... fast`, whose deadline is its duration plus ten seconds. At a 175 ms response
+timeout an armed interval of 4750 ms or more therefore refuses a `fast` run before any write. `CanRuntimeMotion::acknowledgeStandstill` still calls the one-read
+form. Neither addition has run on hardware.
+
 ## Shared-image smoke check (test-only)
 
 `FirmwareSmoke` is a finite check of the shared image, compiled only when

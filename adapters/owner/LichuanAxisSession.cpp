@@ -1186,7 +1186,7 @@ void AxisSession::serviceVelocity(uint64_t now) noexcept {
     if (due) {
         StopPolicy policy;
         policy.options.service = motion_.velocity.options.service;
-        policy.options.observationIntervalUs = motion_.velocity.options.pollIntervalUs;
+        policy.options.observationIntervalUs = L::velocityStopIntervalUs(motion_.velocity);
         policy.options.maximumAgeUs = motion_.velocity.options.maximumAgeUs;
         policy.deadlineUs = motion_.velocity.deadlineUs;
         // A requested HALT is not permission to substitute 000B on an unresolved route.
@@ -1986,6 +1986,47 @@ bool AxisSession::acknowledgeStandstill(const L::ReadContext& fallback, uint64_t
         monitors.window.earliestUs < lastWriteUs_ || feedback.window.earliestUs < lastWriteUs_ ||
         monitors.window.earliestUs < earliestUs || feedback.window.earliestUs < earliestUs ||
         (monitors.monitor & L::MONITOR_RUNNING) || feedback.actualVelocity != 0)
+        return false;
+    moveFenced_ = velocityNeedsStop_ = homeNeedsStop_ = false;
+    lastUs_ = now;
+    return true;
+}
+bool AxisSession::acknowledgeStandstill(const L::ReadContext& earlier, const L::ReadContext& later,
+                                        uint64_t maximumAgeUs, uint64_t now, uint64_t earliestUs) noexcept {
+    // 6041 bit 1 (switched on) and bit 2 (operation enabled): a released report with either set is refused.
+    constexpr uint16_t SWITCHED_ON_OR_ENABLED = 0x0006;
+    if (!open_ || busy() || now < latestUs() || earliestUs > now || &earlier == &later)
+        return false;
+    const L::ReadContext* const reads[] = {&earlier, &later};
+    const L::StateBlock blocks[] = {L::StateBlock::MONITORS, L::StateBlock::STATUS, L::StateBlock::FEEDBACK};
+    // One observation at a time keeps the owner task's stack small; only the judged values are kept.
+    L::StateObservation block;
+    int32_t position[2] = {};
+    uint64_t firstUs[2] = {}, endUs[2] = {};
+    for (unsigned i = 0; i < 2; ++i) {
+        const L::ReadContext& read = *reads[i];
+        if (read.source == L::ReadSource::TPDO_DECISION || read.state != M::ReadState::SUCCEEDED ||
+            read.invalidated || read.uncertain)
+            return false;
+        firstUs[i] = UINT64_MAX;
+        for (L::StateBlock b : blocks) {
+            if (!L::getStateBlock(read, b, target_, now, maximumAgeUs, block) || block.window.earliestUs < lastWriteUs_ ||
+                block.window.earliestUs < earliestUs)
+                return false;
+            if (block.window.earliestUs < firstUs[i])
+                firstUs[i] = block.window.earliestUs;
+            if (block.window.latestUs > endUs[i])
+                endUs[i] = block.window.latestUs;
+            if ((b == L::StateBlock::MONITORS && !(block.monitor & L::MONITOR_RELEASED)) ||
+                (b == L::StateBlock::STATUS && (block.statusword & SWITCHED_ON_OR_ENABLED)) ||
+                (b == L::StateBlock::FEEDBACK && block.actualVelocity != 0))
+                return false;
+            if (b == L::StateBlock::FEEDBACK)
+                position[i] = block.actualPosition;
+        }
+    }
+    // Two reports of one standstill: the later read wholly after the earlier one, at the same 6064.
+    if (firstUs[1] <= endUs[0] || position[0] != position[1])
         return false;
     moveFenced_ = velocityNeedsStop_ = homeNeedsStop_ = false;
     lastUs_ = now;

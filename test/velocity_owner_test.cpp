@@ -977,11 +977,12 @@ template <class D> struct BenchOf {
     // Backlog S17: BenchRoute's VELOCITY options with its enable report window (2000 ms, cycles 300 ms
     // apart) and the plan that fits the record with it: 12 s at 5 s intervals, three polls, 15.5 s.
     bool windowed = false;
-    // Backlog S18: the record, stop kind and rate of the line, and the 4000 ms / 17000 ms plan when set.
+    // Backlog S18: the record, stop kind and rate of the line, and the S19 plan when set: 4000 ms interval,
+    // 2700 ms stop interval, 20000 ms deadline.
     uint32_t record = 1009;
     L::StopKind kind = L::StopKind::HALT;
     int64_t rpm = 6;
-    uint64_t pollUs = 0, deadlineAfterUs = 0;
+    uint64_t pollUs = 0, stopUs = 0, deadlineAfterUs = 0;
     BenchOf() : owner(services, wire.callbacks(), 73), session(owner) {
         wire.session = &session;
         wire.services = &services;
@@ -1098,6 +1099,7 @@ template <class D> struct BenchOf {
         options.stopKind = kind;
         if (windowed) {
             options.pollIntervalUs = pollUs ? pollUs : 5000000;
+            options.stopPollIntervalUs = stopUs;
             options.maxPolls = 3;
             options.enableWindowUs = 2000000;
             options.enableSpacingUs = 300000;
@@ -1446,7 +1448,9 @@ void windowExpiresWithOneHalt() {
 // Backlog S18 through the owner and AxisSession: trials 1513 (node 2, 30 rpm) and 1607 (node 1, 60 rpm) on
 // 2026-11-10 (docs/bench/20261110T1038Z-s18-velocity-node2-1513 and 20261110T1043Z-s19-velocity-node1-1607,
 // with the later reads 1514 and 1608), replayed on this fixture's node 1 route with BenchRoute's plan for
-// those lines: 12 s, interval 4000 ms, three polls, deadline 17000 ms, the S17 window, QUICK_STOP. Each value
+// those lines: 12 s, interval 4000 ms, three polls, the S17 window, QUICK_STOP. The trials' 17000 ms deadline
+// gave the stop two checks only because every exchange answered at once; at full 175 ms service budgets it
+// lacks the second (backlog S19), so the replay takes a 2700 ms stop interval and a 20000 ms deadline. Each value
 // below is the capture's, except where marked: the stop's 6064 and 606C, which that stop did not read, and
 // every report of a later run or stop, which no record holds.
 struct Cycle {
@@ -1549,7 +1553,8 @@ void planS18(ScriptBench& b, uint32_t record, int64_t rpm, const Cycle* running,
     b.rpm = rpm;
     b.kind = L::StopKind::QUICK_STOP;
     b.pollUs = 4000000;
-    b.deadlineAfterUs = 17000000;
+    b.stopUs = 2700000;
+    b.deadlineAfterUs = 20000000;
     b.drive.running = running;
     b.drive.runningCount = 3;
     b.drive.quick = stop;
@@ -1561,7 +1566,7 @@ unsigned wordsSent(const ScriptBench& b, unsigned from, uint32_t word) {
         count += b.downloadAt(i, 0x6040, word, 0x2b);
     return count;
 }
-// After the 000B: two seven-field cycles four seconds apart, then SUCCEEDED and no fence. The same power-up
+// After the 000B: two seven-field cycles one stop interval (2.7 s) apart, then SUCCEEDED and no fence. The same power-up
 // then runs again from the latched release, its HALT leaves the drive halted, and the attendant's
 // experiment 000B from that halted state releases it. Those later reports are assumptions.
 void trials1513And1607SettleOnReleasedStandstill() {
@@ -1583,13 +1588,16 @@ void trials1513And1607SettleOnReleasedStandstill() {
               s.predecessorWord == 0x000f && s.stopModeRaw == 3 && s.monitorObservation.monitor == 0x0015 &&
               s.statusObservation.statusword == 0xc050 && s.extraObservation.actualPosition == (trial ? 11219 : 5608));
         CHECK(s.startedUs >= c.stopDueUs && s.deadlineUs == c.deadlineUs);
-        // The 000B once, then exactly two seven-field cycles, the second at least 4 s after the first.
+        // The stop at due checks every stop interval; the run kept its own.
+        CHECK(s.options.observationIntervalUs == 2700000 && c.options.pollIntervalUs == 4000000 &&
+              L::velocityStopIntervalUs(c) == 2700000);
+        // The 000B once, then exactly two seven-field cycles, the second at least 2.7 s after the first.
         unsigned at = b.startFrame;
         while (at < b.wire.sentCount && !b.downloadAt(at, 0x6040, 0x000b, 0x2b))
             ++at;
         CHECK(at < b.wire.sentCount && b.cycleAt(at + 1) && b.cycleAt(at + 8) && b.wire.sentCount == at + 15);
         CHECK(wordsSent(b, b.startFrame, 0x000b) == 1 && !wordsSent(b, b.startFrame, 0x010f));
-        CHECK(s.extraObservation.window.earliestUs >= s.commandHistory[0].completedUs + 4000000);
+        CHECK(s.extraObservation.window.earliestUs >= s.commandHistory[0].completedUs + 2700000);
         // The same power-up runs again from 2100 0015, 6041 C050. Assumed: word 6's cycle keeps the latch,
         // word 7's clears it (as word 7 did in mode 1, trial 308); the run then halts at due.
         const int32_t at0 = trial ? 11219 : 5608;
@@ -1632,25 +1640,26 @@ void trials1513And1607SettleOnReleasedStandstill() {
         CHECK(!b.session.velocityNeedsStop() && b.session.velocityAction().state == M::ActionState::SUCCEEDED);
     }
 }
-// The same run with a stop that shows no released standstill in its two cycles: the run stays fenced, and
-// nothing follows the one 000B.
+// The same run with a stop that shows no released standstill in any pair of its cycles: the run stays fenced,
+// and nothing follows the one 000B. The 2700 ms stop interval fits three cycles before the 20000 ms deadline
+// here, where every exchange answers at once; the alarm and mode 1 end the stop at its second.
 void quickStopWithoutStandstillStaysFenced() {
-    const Cycle cases[4][2] = {
-        {{0x0014, 0xc050, 3, 5600, 0}, {0x0015, 0xc050, 3, 5608, 0}}, // 6064 moved between the cycles.
-        {{0x0014, 0xc050, 3, 5608, 2}, {0x0015, 0xc050, 3, 5608, 0}}, // 606C nonzero.
-        {{0x0014, 0xc050, 3, 5608, 0}, {0x001d, 0xc050, 3, 5608, 0}}, // Alarm.
-        {{0x0014, 0xc050, 3, 5608, 0}, {0x0015, 0xc050, 1, 5608, 0}}, // Mode 1.
+    const Cycle cases[4][3] = {
+        {{0x0014, 0xc050, 3, 5600, 0}, {0x0015, 0xc050, 3, 5608, 0}, {0x0015, 0xc050, 3, 5616, 0}}, // 6064 moves.
+        {{0x0014, 0xc050, 3, 5608, 2}, {0x0015, 0xc050, 3, 5608, 0}, {0x0015, 0xc050, 3, 5608, 2}}, // 606C nonzero.
+        {{0x0014, 0xc050, 3, 5608, 0}, {0x001d, 0xc050, 3, 5608, 0}, {0x001d, 0xc050, 3, 5608, 0}}, // Alarm.
+        {{0x0014, 0xc050, 3, 5608, 0}, {0x0015, 0xc050, 1, 5608, 0}, {0x0015, 0xc050, 1, 5608, 0}}, // Mode 1.
     };
     for (unsigned k = 0; k < 4; ++k) {
         scenario = "S18 replay 1513 without a standstill";
         ScriptBench b;
-        planS18(b, 1513, 30, RUN_1513, cases[k], 2);
+        planS18(b, 1513, 30, RUN_1513, cases[k], 3);
         b.ready();
         CHECK(b.start());
         b.runToTerminal();
         const L::VelocityContext& c = b.session.velocityAction();
         const L::ActionContext& s = b.session.stopAction(L::StopKind::QUICK_STOP);
-        CHECK(s.state == M::ActionState::FAILED && s.observations == 2 &&
+        CHECK(s.state == M::ActionState::FAILED && s.observations == (k < 2 ? 3u : 2u) &&
               s.outcome == (k < 2 ? M::ActionOutcome::DEADLINE : M::ActionOutcome::OBSERVATION_SCOPE));
         CHECK(c.state == M::ActionState::FAILED && c.needsStop && b.session.velocityNeedsStop() &&
               c.completion == M::ActionCompletion::NOT_OBSERVED && c.stopExecution == M::ActionExecution::ACKNOWLEDGED);
@@ -1799,6 +1808,9 @@ void trials1742And1762PassTheWindowAfterWord7sPull() {
                   std::strcmp(c.status.msg, "final enable state is not confirmed") == 0);
             CHECK(c.stopExecution == M::ActionExecution::ACKNOWLEDGED && wordsSent(b, b.startFrame, 0x000b) == 1 &&
                   c.needsStop && b.session.velocityNeedsStop());
+            // A stop requested before due, after this failure, keeps the run's 4000 ms interval (S19).
+            CHECK(c.stopRequestedUs < c.stopDueUs && L::velocityStopIntervalUs(c) == 4000000 &&
+                  b.session.stopAction(L::StopKind::QUICK_STOP).options.observationIntervalUs == 4000000);
         }
     }
 }

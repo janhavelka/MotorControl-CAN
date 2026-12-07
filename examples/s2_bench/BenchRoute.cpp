@@ -118,8 +118,10 @@ const char* const names[] = {"none",   "actions", "io",       "tuning", "mode1",
                              "counter-zero", "clear-alarm", "mode3", "velocity", "home", "velocity-target",
                              "arm-move", "arm-velocity", "arm-witness", "subdivision", "controlword", "loop", "mode-probe",
                              "position-change", "velocity-change", "velocity-nmt", "arm-move-pair", "arm-velocity-pair",
-                             "save", "release", "restore", "backup-compare", "limits-snapshot", "input-trial"};
-static_assert(sizeof names / sizeof names[0] == unsigned(RouteKind::INPUT_TRIAL) + 1, "one name per route");
+                             "save", "release", "restore", "backup-compare", "limits-snapshot", "input-trial",
+                             "acknowledge-standstill"};
+static_assert(sizeof names / sizeof names[0] == unsigned(RouteKind::ACKNOWLEDGE_STANDSTILL) + 1,
+              "one name per route");
 // The 2300 commands (prompt 61): an explicit save or factory restore, counted and capped per node together.
 bool isPersistence(RouteKind kind) { return kind == RouteKind::SAVE || kind == RouteKind::RESTORE; }
 // MODE_ONE..MOVE and RELEASED_QUICK..RELATIVE: READ_HISTORY is a read, and the settings routes after
@@ -379,7 +381,8 @@ constexpr Field MOVE_FIELDS[] = {ROUTE_FIELD(node, NODE),
                                  ROUTE_FIELD(stopIntervalMs, STOP_INTERVAL)};
 // VELOCITY: every evidence value is the host's, as for MOVE; none has a firmware default. The line
 // has no start or stop flag: the route's scope is the library's ATTENDED_EXPERIMENT, which claims neither.
-// After the identity come the prompt 59 range probe (protocol 9) and reverse probe (protocol 12).
+// After the identity come the prompt 59 range probe (protocol 9) and reverse probe (protocol 12), then the
+// interval of the run's own stop at or after its due time (protocol 21, backlog S19): 0 keeps the run's interval.
 constexpr Field VELOCITY_FIELDS[] = {ROUTE_FIELD(node, NODE),
                                      ROUTE_FIELD(trial, TRIAL),
                                      ROUTE_FIELD(attended, FLAG),
@@ -401,7 +404,8 @@ constexpr Field VELOCITY_FIELDS[] = {ROUTE_FIELD(node, NODE),
                                      ROUTE_FIELD(firmware.modelCode, U16),
                                      ROUTE_FIELD(firmware.firmwareCode, U16),
                                      ROUTE_FIELD(rangeProbe, FLAG),
-                                     ROUTE_FIELD(reverse, FLAG)};
+                                     ROUTE_FIELD(reverse, FLAG),
+                                     ROUTE_FIELD(stopIntervalMs, STOP_INTERVAL)};
 constexpr Range CHANGE_RPM = {1, L::VELOCITY_EXPERIMENT_MAXIMUM_RPM}, CHANGE_AFTER_MS = {1, 19999};
 constexpr Field VELOCITY_CHANGE_FIELDS[] = {ROUTE_FIELD(node, NODE),
                                      ROUTE_FIELD(trial, TRIAL),
@@ -425,6 +429,7 @@ constexpr Field VELOCITY_CHANGE_FIELDS[] = {ROUTE_FIELD(node, NODE),
                                      ROUTE_FIELD(firmware.firmwareCode, U16),
                                      ROUTE_FIELD(rangeProbe, FLAG),
                                      ROUTE_FIELD(reverse, FLAG),
+                                     ROUTE_FIELD(stopIntervalMs, STOP_INTERVAL),
                                      ROUTE_FIELD(newPositiveRpm, CHANGE_RPM),
                                      ROUTE_FIELD(changeAfterMs, CHANGE_AFTER_MS)};
 // HOME: the request requestHome would convert and check; with the closed gate none of it is reached.
@@ -595,8 +600,12 @@ constexpr Grammar GRAMMARS[] = {{'A', RouteKind::READ_ACTIONS, READ_FIELDS, coun
                                 // Fix round f2: `Tc`, the read-only backup compare; a read's fields.
                                 {'c', RouteKind::BACKUP_COMPARE, READ_FIELDS, countOf(READ_FIELDS)},
                                 {'i', RouteKind::LIMITS_SNAPSHOT, READ_FIELDS, countOf(READ_FIELDS)},
-                                {'j', RouteKind::INPUT_TRIAL, INPUT_TRIAL_FIELDS, countOf(INPUT_TRIAL_FIELDS)}};
-static_assert(sizeof GRAMMARS / sizeof GRAMMARS[0] == unsigned(RouteKind::INPUT_TRIAL), "one grammar per route");
+                                {'j', RouteKind::INPUT_TRIAL, INPUT_TRIAL_FIELDS, countOf(INPUT_TRIAL_FIELDS)},
+                                // Protocol 21 (backlog S19): `Tk`, the read-only standstill acknowledgment;
+                                // a save's fields, without RESTORE's optional replaceBackup.
+                                {'k', RouteKind::ACKNOWLEDGE_STANDSTILL, SAVE_FIELDS, countOf(SAVE_FIELDS)}};
+static_assert(sizeof GRAMMARS / sizeof GRAMMARS[0] == unsigned(RouteKind::ACKNOWLEDGE_STANDSTILL),
+              "one grammar per route");
 // The host line numbers these as the library declares them.
 static_assert(unsigned(L::StatusLayout::EN86) == 1 && unsigned(L::StatusLayout::ZH86) == 2 &&
                   unsigned(L::StatusLayout::ZH57) == 3 && unsigned(L::StatusLayout::OP86) == 4 &&
@@ -696,6 +705,23 @@ bool enableStopPlanned(const RoutePlan& p) { return p.kind == RouteKind::ENABLE 
 uint64_t modeSelectSpanMs(const RoutePlan& p, uint32_t timeoutUs) {
     return 8 * M::serviceBudgetUs(timeoutUs) / 1000u + uint32_t(p.cycles) * p.intervalMs;
 }
+// VELOCITY, VELOCITY_CHANGE and VELOCITY_NMT: the interval between the observation cycles of the run's own
+// stop at or after its due time, in milliseconds, as the library's velocityStopIntervalUs gives it; 0 on
+// the line keeps the run's interval (protocol 21, backlog S19). S16's fallback stop reads at it too.
+uint32_t velocityStopMs(const RoutePlan& p) { return p.stopIntervalMs ? p.stopIntervalMs : p.intervalMs; }
+// The running and stop cycle starts a velocity plan can produce, for a plan routePlanValid admits. An early
+// own stop keeps the run's interval and its original deadline: with the running cycles before it, at most
+// ceil(deadline/interval). A stop at or after due follows at most ceil(duration/interval)-1 running cycles,
+// each an interval after the last, and starts at most ceil((deadline-duration)/stop interval) of its own,
+// the last perhaps cut short at the deadline. With the stop interval equal to the run's, the second bound
+// never exceeds the first.
+uint32_t velocityCycles(const RoutePlan& p) {
+    const uint32_t stop = velocityStopMs(p);
+    const uint32_t joint = (p.deadlineMs + p.intervalMs - 1) / p.intervalMs;
+    const uint32_t due = (p.durationMs + p.intervalMs - 1) / p.intervalMs - 1 +
+                         (p.deadlineMs - p.durationMs + stop - 1) / stop;
+    return joint > due ? joint : due;
+}
 uint64_t stopSpanUs(const RoutePlan& p);
 unsigned terminalBound(const RoutePlan& p) {
     switch (p.kind) {
@@ -773,16 +799,17 @@ unsigned terminalBound(const RoutePlan& p) {
     case RouteKind::VELOCITY:
         // Identity and full read; 60FF, 6083, 6084; 6, 7, 15, each followed by one seven-field cycle; at
         // most ROUTE_VELOCITY_WINDOW_CYCLES more after 15. RUNNING waits an interval; an early own stop
-        // adds one immediate cycle but keeps the original deadline. Together their cycle starts are
-        // bounded by ceil(deadline/interval), including an incomplete final cycle. S16's separate
-        // fallback has at most ceil(duration/interval)-1 running plus ceil(stop span/interval) stop
-        // cycles, within the same bound. Three extra terminals cover a stop word and held pair.
+        // adds one immediate cycle but keeps the original deadline. velocityCycles bounds their cycle
+        // starts, an incomplete final cycle included, and the own stop's at or after due at its own
+        // interval (S19). S16's separate fallback has at most ceil(duration/interval)-1 running plus
+        // ceil(stop span/stop interval) stop cycles, within the same bound. Three extra terminals cover a
+        // stop word and held pair.
         // Up to five unsent stop attempts instead have no stop cycles: admitting the first drops
         // 000F evidence, and one unused seven-field cycle covers the two extra attempts. The drive
         // already reads mode 3, so no mode write or mode cycle. Runtime maxPolls is unchanged.
         return (p.kind == RouteKind::VELOCITY_CHANGE ? 8u : 0u) + (p.travelCase ? 22u : 0u) +
                2 + 9 + 9 + 3 + 3 + 7 * 3 + 7 * ROUTE_VELOCITY_WINDOW_CYCLES +
-               7 * ((p.deadlineMs + p.intervalMs - 1) / p.intervalMs) + 3;
+               7 * velocityCycles(p) + 3;
     case RouteKind::HOME:
         // Identity, IO_INPUT_CONFIGURATION (2400:00..08), the full read and DRIVER (2200, 2201). No write.
         return 9 + 9 + 9 + 2;
@@ -818,6 +845,9 @@ unsigned terminalBound(const RoutePlan& p) {
         return 9 + 9 + 10 + 6 + 4;
     case RouteKind::INPUT_TRIAL:
         return 9 + 9 + 10 + 10 + 3 * 10 + 9 + 10 + 10 + 10;
+    case RouteKind::ACKNOWLEDGE_STANDSTILL:
+        // Two full reads; no write.
+        return 9 + 9;
     case RouteKind::RELEASE:
         // Identity, CONTROL, the full read, the one word, at most the stated seven-field cycles and one of
         // margin.
@@ -1042,6 +1072,9 @@ bool routePlanValid(const RoutePlan& p) noexcept {
         // dialect, which the library refuses too. Above the documented 3000 rpm only as the prompt 59 range
         // probe, whose ramps the library requires at least VELOCITY_RANGE_PROBE_MINIMUM_RAMP_MS: refused
         // here as the library would refuse it, before the line is counted.
+        // A nonzero stop interval is at least the 10 ms every other planned stop needs. A QUICK_STOP needs two
+        // checks after due (S19), so the time after due must exceed its stop interval; the library further
+        // refuses one that cannot hold fifteen service budgets beside it, which needs the binding's timeout.
         return (p.kind != RouteKind::VELOCITY_NMT ||
                 (p.rpm >= 6 && p.rpm <= 30 && !p.rangeProbe && !p.reverse && p.stopKind == 2 &&
                  p.intervalMs >= 4000 && p.trial <= (UINT32_MAX - 1u) / 2u)) &&
@@ -1050,6 +1083,8 @@ bool routePlanValid(const RoutePlan& p) noexcept {
                  p.rpm <= L::VELOCITY_EXPERIMENT_MAXIMUM_RPM && !p.rangeProbe && !p.reverse &&
                  p.changeAfterMs < p.durationMs)) &&
                p.durationMs < p.deadlineMs && p.layout != unsigned(L::StatusLayout::ZH57) &&
+               (!p.stopIntervalMs || p.stopIntervalMs >= 10) &&
+               (p.stopKind != 2 || p.deadlineMs - p.durationMs > velocityStopMs(p)) &&
                (p.rangeProbe ? p.rampUpMs >= L::VELOCITY_RANGE_PROBE_MINIMUM_RAMP_MS &&
                                    p.rampDownMs >= L::VELOCITY_RANGE_PROBE_MINIMUM_RAMP_MS
                              : p.rpm <= 3000);
@@ -1569,7 +1604,7 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
     // The settings writes and HOME: attended, counted per route and node, with no motion weight.
     const int attendedRow = plan.kind == RouteKind::MODE_PROBE ? 5 + plan.modeRaw : attendedCase(plan.kind);
     const bool settings = attendedRow >= 0;
-    if ((motion || settings || isArm(plan.kind)) && !plan.attended)
+    if ((motion || settings || isArm(plan.kind) || plan.kind == RouteKind::ACKNOWLEDGE_STANDSTILL) && !plan.attended)
         return "unattended";
     const unsigned stop = plansStop(plan) ? 1 : 0;
     const unsigned stopCase = unsigned(RouteKind::STOP);
@@ -1806,6 +1841,8 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
     r.priorUs = control ? control->completedUs : 0;
     r.targetReadPresent = false;
     r.targetRead = 0;
+    r.standstillBefore = r.standstillAfter = 0xff;
+    r.standstillAcknowledged = false;
     // Only a value acknowledged on the node epoch now current: a boot-up resets what the drive holds.
     r.commandedKnown = commandedKnown_[index] && commandedEpoch_[index] == uint32_t(target.nodeGeneration);
     r.commanded = r.commandedKnown ? commanded_[index] : 0;
@@ -2086,13 +2123,15 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
                                       {STEP_PRIOR, uint8_t(L::DriverGroup::IO_INPUT_CONFIGURATION)},
                                       {STEP_INPUT_STATE, FULL | INPUTS_STATE}, {STEP_SETTINGS, 1},
                                       {STEP_INPUT_STATE, FULL | INPUTS_STATE}, {STEP_END, 0}};
+    // Protocol 21 (backlog S19): two fresh full reads, their check and the session's acknowledgment; no write.
+    static const Step acknowledge[] = {{STEP_STATE, FULL}, {STEP_SECOND, FULL}, {STEP_ACKNOWLEDGE, 0}, {STEP_END, 0}};
     const Step* const tables[] = {nullptr, actions, io,    tuning, mode,     enable, stopSteps, position, rearm,
                                   move,    history, quick, words,  position, limits, di3,       counter,  alarm,
                                   modeThree, velocity, home, velocityTarget, armMove, armVelocity, armWitness,
                                   subdivision, controlword, loop, modeProbe, positionChange, velocity, velocity,
                                   armMovePair, armVelocityPair, save, release, restore, compare, limitsSnapshot,
-                                  inputTrial};
-    static_assert(sizeof tables / sizeof tables[0] == unsigned(RouteKind::INPUT_TRIAL) + 1,
+                                  inputTrial, acknowledge};
+    static_assert(sizeof tables / sizeof tables[0] == unsigned(RouteKind::ACKNOWLEDGE_STANDSTILL) + 1,
                   "one table per route");
     const Step* const moves[] = {move, moveRelative, moveObserved, moveRelativeObserved};
     steps_ = plan.travelCase ? (plan.kind == RouteKind::MOVE ? travelMove : travelVelocity)
@@ -2861,6 +2900,10 @@ void BenchRoute::advanceStep(uint64_t now) noexcept {
             // The read before this one is the first of the pair; the check judges both.
             record_->first = record_->last;
             record_->firstPresent = true;
+            // The session's two-read acknowledgment judges the first read's own evidence too, so it is
+            // kept before the second acquisition reuses the context. Begin cleared any arming it held.
+            if (record_->plan.kind == RouteKind::ACKNOWLEDGE_STANDSTILL)
+                pairRead_ = context_.read;
         }
         if (!readActive_ && !startRead(mode, step.arg, now))
             return;
@@ -2896,6 +2939,31 @@ void BenchRoute::advanceStep(uint64_t now) noexcept {
             finish(RouteFailure::PREREQUISITE, why, now);
         else
             nextStep(now);
+        return;
+    }
+    case STEP_ACKNOWLEDGE: {
+        record_->checkPresent = true;
+        record_->check = record_->last;
+        const char* why = checkStandstill();
+        record_->checkPassed = why == nullptr;
+        if (why)
+            return finish(RouteFailure::PREREQUISITE, why, now);
+        AxisSession& session = axis();
+        const auto fences = [&session]() {
+            return uint8_t((session.moveFenced() ? 1u : 0u) | (session.velocityNeedsStop() ? 2u : 0u) |
+                           (session.homeNeedsStop() ? 4u : 0u));
+        };
+        record_->standstillBefore = fences();
+        // Two nine-field reads and one turn for this check: the first read's oldest field may be that old.
+        // The route's admission bounds the acquisitions from below; the session adds its own last write.
+        record_->standstillAcknowledged =
+            session.acknowledgeStandstill(pairRead_, context_.read,
+                                          19 * M::serviceBudgetUs(timing().responseTimeoutUs), now,
+                                          record_->startedUs);
+        record_->standstillAfter = fences();
+        if (!record_->standstillAcknowledged)
+            return finish(RouteFailure::REFUSED, "acknowledge", now);
+        nextStep(now);
         return;
     }
     case STEP_PAIR_NEXT: {
@@ -3894,6 +3962,32 @@ const char* BenchRoute::checkVelocityTarget() const noexcept {
         return "position";
     return nullptr;
 }
+// ACKNOWLEDGE_STANDSTILL's check of both fresh full reads (backlog S19): 2100 released, 6041 bits 1 and 2
+// clear (neither switched on nor enabled), 606C 0, and one 6064 on both. 2100 running may be set, as the
+// latch a moving quick stop leaves (2100=0015, reads 1514 and 1608); bit 0 and low bit 001 are admitted
+// too, since neither enables anything. 1001, 603F and the alarm bit are printed, not judged: a fault stays
+// the session's faultBlocked() and this route clears nothing. The latest word recorded at admission must
+// still be the latest, as for VELOCITY_TARGET: another writer since would make the reads stale.
+const char* BenchRoute::checkStandstill() const noexcept {
+    if (const char* why = predecessor(STEP_ACKNOWLEDGE))
+        return why;
+    if (!record_->firstPresent)
+        return "snapshot";
+    const RouteSnapshot* const reads[] = {&record_->first, &record_->check};
+    for (const RouteSnapshot* s : reads) {
+        if ((s->blocks & FULL) != FULL)
+            return "snapshot";
+        if (!(s->monitor & L::MONITOR_RELEASED))
+            return "unreleased";
+        if (s->statusword & CONTROLWORD_ENABLED_BITS)
+            return "status";
+        if (s->velocity)
+            return "velocity";
+    }
+    if (record_->first.position != record_->check.position)
+        return "position";
+    return nullptr;
+}
 // The read after the readback: still that standstill, at the check's 6064.
 const char* BenchRoute::checkTargetAfter() const noexcept {
     if (const char* why = checkTargetState(record_->last))
@@ -4305,6 +4399,8 @@ void BenchRoute::startVelocity(uint64_t now) noexcept {
     options.service.responseTimeoutUs = p.travelCase ? travel_->responseUs : timing().responseTimeoutUs;
     options.travelGuard = p.travelCase ? &w.travelWitness : nullptr;
     options.pollIntervalUs = uint64_t(p.intervalMs) * 1000;
+    // The run's own stop at or after due reads at the line's stop interval; 0 keeps pollIntervalUs (S19).
+    options.stopPollIntervalUs = uint64_t(p.stopIntervalMs) * 1000;
     // The scheduled change adds one immediate observation cycle; reserve it before preparation.
     options.maxPolls = velocityPolls(p) + (p.kind == RouteKind::VELOCITY_CHANGE ? 1u : 0u);
     // The admission read is nine fields at the route budgets, and each cycle seven; the library's stop
@@ -5201,7 +5297,7 @@ void BenchRoute::serviceAction(uint64_t now) noexcept {
                 finish(RouteFailure::DEADLINE, "cutoff", now);
                 return;
             }
-            startStop(2, ms, ms, record_->plan.intervalMs, axis().velocityObservation(), now);
+            startStop(2, ms, ms, velocityStopMs(record_->plan), axis().velocityObservation(), now);
             return;
         }
         if (endFailure_ != RouteFailure::NONE) {
@@ -5397,7 +5493,8 @@ unsigned BenchRoute::summaryCount() const noexcept {
     // TRIAL_PAIR_CHECK: a paired arming's first node's checked read.
     unsigned count = 2 + r.pairCheckPresent + r.firstPresent + r.checkPresent + (r.last.blocks != 0) +
                      r.historyPresent + r.emcy + r.statusPresent + r.limitsChecked +
-                     (r.plan.kind == RouteKind::INPUT_TRIAL) + (r.plan.travelCase != 0);
+                     (r.plan.kind == RouteKind::INPUT_TRIAL) + (r.plan.travelCase != 0) +
+                     (r.plan.kind == RouteKind::ACKNOWLEDGE_STANDSTILL); // TRIAL_STANDSTILL.
     // TRIAL_REARM, or TRIAL_CONTROL; then TRIAL_BASE.
     if (r.plan.kind == RouteKind::REARM || r.plan.kind == RouteKind::RELEASED_QUICK || r.plan.kind == RouteKind::WORD67 ||
         r.plan.kind == RouteKind::MODE_THREE || r.plan.kind == RouteKind::VELOCITY_TARGET ||
@@ -5467,13 +5564,13 @@ bool BenchRoute::formatSummary(unsigned index, char* out, size_t size) const noe
         case RouteKind::VELOCITY:
             return put(out, size,
                        "TRIAL_PLAN route=%s node=%u trial=%lu attended=%u rpm=%lu up=%lu down=%lu dur=%lu interval=%lu "
-                       "deadline=%lu kind=%u probe=%u reverse=%u\n",
+                       "deadline=%lu kind=%u probe=%u reverse=%u si=%lu\n",
                        routeName(p.kind), unsigned(p.node), static_cast<unsigned long>(p.trial),
                        unsigned(p.attended), static_cast<unsigned long>(p.rpm),
                        static_cast<unsigned long>(p.rampUpMs), static_cast<unsigned long>(p.rampDownMs),
                        static_cast<unsigned long>(p.durationMs), static_cast<unsigned long>(p.intervalMs),
                        static_cast<unsigned long>(p.deadlineMs), unsigned(p.stopKind), unsigned(p.rangeProbe),
-                       unsigned(p.reverse));
+                       unsigned(p.reverse), static_cast<unsigned long>(p.stopIntervalMs));
         case RouteKind::VELOCITY_TARGET:
             return put(out, size, "TRIAL_PLAN route=%s node=%u trial=%lu attended=%u value=%ld\n", routeName(p.kind),
                        unsigned(p.node), static_cast<unsigned long>(p.trial), unsigned(p.attended),
@@ -5748,6 +5845,10 @@ bool BenchRoute::formatSummary(unsigned index, char* out, size_t size) const noe
         return put(out, size, "TRIAL_INPUT_EDIT edited=%u restored=%u review=%u samples=%u\n",
                    unsigned(r.inputEdited), unsigned(r.inputRestored), unsigned(r.inputNeedsReview),
                    unsigned(r.cycles));
+    // The fences as bits (1 moveFenced, 2 velocityNeedsStop, 4 homeNeedsStop); ff before the check passed.
+    if (p.kind == RouteKind::ACKNOWLEDGE_STANDSTILL && !index--)
+        return put(out, size, "TRIAL_STANDSTILL before=%02x acknowledged=%u after=%02x\n",
+                   unsigned(r.standstillBefore), unsigned(r.standstillAcknowledged), unsigned(r.standstillAfter));
     if (p.travelCase && !index--)
         return put(out, size, "TRIAL_TRAVEL case=%u min=%ld max=%ld qualification=%lu\n",
                    unsigned(p.travelCase), long(p.travelMin), long(p.travelMax),

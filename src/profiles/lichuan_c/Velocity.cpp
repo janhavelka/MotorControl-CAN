@@ -28,6 +28,10 @@ Status error(VelocityError detail, const char* message, Err code = Err::INVALID_
 uint64_t budget(const VelocityOptions& o, uint64_t count) {
     return count * serviceBudgetUs(o.service.responseTimeoutUs);
 }
+// The cadence of a stop requested at or after due (backlog S19): zero keeps the run's own.
+uint64_t dueStopInterval(const VelocityOptions& o) {
+    return o.stopPollIntervalUs ? o.stopPollIntervalUs : o.pollIntervalUs;
+}
 // The enable report window (S17): none, or a spacing of 1..window with a bounded cycle count.
 bool windowValid(const VelocityOptions& o) {
     return !o.enableWindowUs
@@ -49,6 +53,7 @@ bool optionsValid(const VelocityOptions& o) {
            o.maxPolls && o.pollIntervalUs <= uint64_t(INT64_MAX) / o.maxPolls &&
            o.requiredStopBudgetUs >= budget(o, CYCLE_FIELDS + 1) &&
            o.requiredStopBudgetUs <= uint64_t(INT64_MAX) &&
+           o.stopPollIntervalUs <= uint64_t(INT64_MAX) &&
            o.commandIntervalUs >= ENABLE_WORD_INTERVAL_US &&
            o.commandIntervalUs <= uint64_t(INT64_MAX) / 2 && o.stopKind <= StopKind::QUICK_STOP;
 }
@@ -215,6 +220,14 @@ Status check(const VelocityContext& output, const AxisReservation& r, const Read
     const uint64_t due = now + request.durationUs;
     if (o.requiredStopBudgetUs >= deadline - due || o.pollIntervalUs > uint64_t(INT64_MAX) - due)
         return error(VelocityError::TIME, "velocity deadline lacks the fixed stop reserve");
+    // A mode 3 QUICK_STOP completes only on two released cycles in a row (backlog S18). Its first cycle
+    // follows the command's acknowledgement and the second starts one stop interval after the first
+    // ends (S19), so the time after due must hold the command, two cycles at full service budgets and
+    // that interval. Without that room the run's own stop could only end at its deadline.
+    if (o.stopKind == StopKind::QUICK_STOP &&
+        dueStopInterval(o) + budget(o, 2 * CYCLE_FIELDS + 1) >= deadline - due)
+        return error(VelocityError::TIME,
+                     "velocity deadline lacks a quick stop's second check after due (stop interval)");
     if (!sameTarget(r.target, current) || !sameBinding(axis.binding, r.target.channel.binding) ||
         axis.exhausted ||
         request.velocity.configurationGeneration != axis.binding.configurationGeneration)
@@ -1357,6 +1370,12 @@ Status serviceVelocity(VelocityContext& c, const AxisReservation& live, const Re
     stopDue =
         c.state == ActionState::ACTIVE && c.phase == VelocityPhase::STOPPING && c.stopRequested;
     return Ok();
+}
+uint64_t velocityStopIntervalUs(const VelocityContext& run) noexcept {
+    // An early stop keeps the run's cadence: it has more than the reserve after due, and a denser one
+    // would let a failure near the start multiply the run's observation cycles.
+    return run.stopRequested && run.stopRequestedUs >= run.stopDueUs ? dueStopInterval(run.options)
+                                                                    : run.options.pollIntervalUs;
 }
 namespace {
 Status stopShape(const VelocityContext& c, uint64_t now) {

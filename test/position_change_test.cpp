@@ -428,7 +428,7 @@ std::string velocityLine(unsigned replacement = 20, unsigned after = 500) {
     return "v1,2,1,10,200,200,12000,5000,16000,1,2,2," + std::to_string(DEVICE_TYPE) + "," +
         std::to_string(HARDWARE) + "," + std::to_string(SOFTWARE) + "," + std::to_string(VENDOR) + "," +
         std::to_string(PRODUCT) + "," + std::to_string(REVISION) + "," + std::to_string(MODEL) + "," +
-        std::to_string(FIRMWARE) + ",0,0," + std::to_string(replacement) + "," + std::to_string(after);
+        std::to_string(FIRMWARE) + ",0,0,0," + std::to_string(replacement) + "," + std::to_string(after);
 }
 void testNativeVelocityChangeRoute() {
     scenario = "native-finite-velocity-change";

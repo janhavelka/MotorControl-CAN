@@ -2392,6 +2392,69 @@ M::AxisReference travelWitness(Rig& r, int32_t position) {
     return witness;
 }
 
+// Backlog S19: the run's own QUICK_STOP completes only on two released cycles after due, so admission refuses
+// a deadline without room after due for the stop word, two seven-field cycles at full service budgets and
+// the stop interval between them. stopPollIntervalUs sets that interval, zero keeps pollIntervalUs, and a
+// HALT keeps its one-cycle reserve. The stop at due takes the stop interval; one requested earlier, after a
+// failure, keeps the run's.
+void stopIntervalAdmission() {
+    const uint64_t service = M::serviceBudgetUs(100), due = START + DURATION; // The Rig's 100 us timeout.
+    const auto refuses = [](Rig& r, uint64_t deadline) {
+        r.context.operation = 0xbeef;
+        const Saved<L::VelocityContext> before(r.context);
+        const M::Status s = r.prepare(deadline);
+        CHECK(!s && s.detail == int32_t(M::VelocityError::TIME) && std::strstr(s.msg, "second check"));
+        before.unchanged(r.context);
+    };
+    for (uint64_t stopInterval : {uint64_t(0), uint64_t(2000), uint64_t(25000)}) {
+        Rig r;
+        quickStopRun(r);
+        r.options.requiredStopBudgetUs = 8 * service; // The library's minimum, as the bench sets it.
+        r.options.stopPollIntervalUs = stopInterval;
+        const uint64_t interval = stopInterval ? stopInterval : r.options.pollIntervalUs;
+        refuses(r, due + 15 * service + interval);
+        CHECK(r.prepare(due + 15 * service + interval + 1));
+        CHECK(r.context.options.stopPollIntervalUs == stopInterval &&
+              L::velocityStopIntervalUs(r.context) == r.options.pollIntervalUs);
+    }
+    {
+        Rig r; // A HALT needs the reserve alone: eight services.
+        experiment(r);
+        r.options.requiredStopBudgetUs = 8 * service;
+        r.options.stopPollIntervalUs = 25000;
+        CHECK(r.prepare(due + 8 * service + 1));
+    }
+    {
+        Rig r;
+        quickStopRun(r);
+        r.options.stopPollIntervalUs = uint64_t(INT64_MAX) + 1;
+        r.reject();
+    }
+    {
+        Rig r; // At due the stop takes the stop interval.
+        quickStopRun(r);
+        r.options.stopPollIntervalUs = 2000;
+        r.reachRunning();
+        CHECK(L::velocityStopIntervalUs(r.context) == 10000);
+        bool due = false;
+        CHECK(L::serviceVelocity(r.context, r.live, r.target, r.context.stopDueUs, false, due) && due);
+        CHECK(r.context.stopRequestedUs == r.context.stopDueUs && L::velocityStopIntervalUs(r.context) == 2000);
+    }
+    {
+        Rig r; // Zero keeps the run's interval at due too.
+        quickStopRun(r);
+        r.reachRunning();
+        bool due = false;
+        CHECK(L::serviceVelocity(r.context, r.live, r.target, r.context.stopDueUs, false, due) && due);
+        CHECK(L::velocityStopIntervalUs(r.context) == 10000);
+    }
+    {
+        Rig r; // Trial 1009's lagging failure asks for the stop before due: the run's interval stays.
+        r.options.stopPollIntervalUs = 2000;
+        r.reachLaggingFailure();
+        CHECK(r.context.stopRequestedUs < r.context.stopDueUs && L::velocityStopIntervalUs(r.context) == 10000);
+    }
+}
 void hostTravelGuard() {
     for (int direction : {-1, 1}) {
         Rig r;
@@ -2469,6 +2532,7 @@ int main() {
     recordWindowStaysLimitedByLibrary();
     windowReferenceIsWord7sCycle();
     quickStopSettlesOnReleasedStandstill();
+    stopIntervalAdmission();
     releasedStandstillStaysNarrow();
     latchedReleaseAdmitsAVelocityStart();
     haltedVelocityQuickStop();

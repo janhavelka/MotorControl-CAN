@@ -146,6 +146,12 @@
  *   with its stop requested. reverseQualified stays false: no record measured a negative 60FF (Q03 open),
  *   and a reverse probe qualifies nothing. The session writes 60FF, 6083,
  *   6084, then 6, 7, 15, runs its cycles and asks for its own stop at the preparation-anchored due time.
+ *   From protocol 21 the line's last field is that stop's interval (backlog S19), stopIntervalMs: the
+ *   route sets VelocityOptions::stopPollIntervalUs from it, so the stop at or after due reads every
+ *   stopIntervalMs while the run reads every intervalMs; 0 keeps the run's interval, and an earlier stop
+ *   (the run failed before due) always keeps it. A nonzero value is 10..10000 ms. A QUICK_STOP's time
+ *   after due must exceed the stop interval, and the library refuses a deadline whose time after due cannot
+ *   hold its stop word, two seven-field cycles at the full service budgets and the interval between them.
  *   Every run sets the library's final-enable report window (backlog S17) to the experiment's chosen
  *   budget, ROUTE_VELOCITY_WINDOW_MS with cycles ROUTE_VELOCITY_SPACING_MS apart: while word 7's report
  *   still shows after word 15, another seven-field cycle follows, up to ROUTE_VELOCITY_WINDOW_CYCLES
@@ -312,6 +318,18 @@
  *   the route there with OBSERVATION and marks the record, so the host can tell the attendant to use the
  *   cutoff; nothing more is sent. No second word, no retry, no enable, no 6060, 60FF or 2301 write. Motion
  *   class, as every 6040 write is (RELEASED_QUICK, WORD67, REARM, CLEAR_ALARM's bit 7).
+ * - ACKNOWLEDGE_STANDSTILL, protocol 21 (backlog S19), the operator's retirement of the session's
+ *   possible-motion fences on a drive that its own reports show at rest, for instance after a velocity
+ *   run's own quick stop ended DEADLINE with velocityNeedsStop() set. Two fresh full reads must both show
+ *   2100 bit 4 (released), 6041 bits 1 and 2 clear (not switched on, not enabled) and 606C 0, with the same
+ *   6064 (checkStandstill; PREREQUISITE with the first failed condition otherwise). 2100 running may be set:
+ *   the latch a moving quick stop leaves for minutes. Alarm, 1001 and 603F are printed and not judged. Then
+ *   the session's two-read AxisSession::acknowledgeStandstill with the first read kept in pairRead_, an age
+ *   cap of nineteen service budgets (two nine-field reads and one for the check's turn) and the route's
+ *   admission as the earliest acquisition; a refusal ends the route REFUSED "acknowledge". TRIAL_STANDSTILL
+ *   prints the fences before and after. Nothing is written: no enable, no stop, no fault clear, no
+ *   motion, and faultBlocked() stays. Attended, with no motion weight and no per-route cap; the attendant
+ *   takes the responsibility a checked stop would carry.
  *
  * No route exchange starts once less than its queue and response budget remains before its operation
  * deadline or the route cutoff: the route then ends there with failure DEADLINE and nothing in flight.
@@ -319,7 +337,8 @@
  *
  * Every motion route (MODE_ONE, ENABLE, STOP, POSITION, REARM, MOVE, RELEASED_QUICK, WORD67, RELATIVE,
  * COUNTER_ZERO, CLEAR_ALARM, MODE_THREE, VELOCITY, CONTROLWORD), every settings route, HOME and VELOCITY_TARGET needs an attended flag
- * that the host sets only after the operator typed a confirmation. Every admission is counted per boot
+ * that the host sets only after the operator typed a confirmation. ACKNOWLEDGE_STANDSTILL needs it too,
+ * though it writes nothing: the operator, not the bench, retires the possible-motion fences. Every admission is counted per boot
  * (motionAdmissions(), PONG `motion=`): a planned stop inside POSITION, RELATIVE or MOVE, and VELOCITY's
  * own stop, counts as one more; a start 2 ENABLE's own stop after a failure does not. The per-boot caps on
  * those counts are an optional guard, off by default since 2026-11-17 (setCaps, RouteCaps::campaign() for
@@ -471,7 +490,13 @@ enum class RouteKind : uint8_t {
     BACKUP_COMPARE,
     /** Prompt 77, one typed snapshot of identity, inputs, homing and soft limits; `Ti`. Uploads only. */
     LIMITS_SNAPSHOT, ///< Read-only input, homing and drive soft-limit evidence.
-    INPUT_TRIAL     ///< One verified volatile DI edit and its explicit same-node restoration.
+    INPUT_TRIAL,    ///< One verified volatile DI edit and its explicit same-node restoration.
+    /** Protocol 21 (backlog S19): two fresh full reads that must both report the drive released (2100 bit 4),
+     * not switched on or enabled (6041 bits 1 and 2 clear) and still (606C 0, the same 6064), then the
+     * session's two-read AxisSession::acknowledgeStandstill, which clears the possible-motion fences
+     * (moveFenced, velocityNeedsStop, homeNeedsStop) and sends nothing; `Tk`. Attended, no motion weight:
+     * it writes nothing, enables nothing, clears no fault and the fault block stays. */
+    ACKNOWLEDGE_STANDSTILL
 };
 /** One parsed host request. Fields a route does not use are zero. Ranges are host campaign
  * policy and the documentary native ranges, never a drive timing or safety claim. */
@@ -523,8 +548,9 @@ struct RoutePlan {
     /** MODE_PROBE, MODE_ONE, MODE_THREE, POSITION, RELATIVE, REARM, RELEASED_QUICK and WORD67: cycle spacing; CONTROLWORD
      * 100..2000 ms. ENABLE,
      * STOP, COUNTER_ZERO and CLEAR_ALARM: the action's observation interval. MOVE: the move's
-     * MoveOptions::observationIntervalUs, in milliseconds, and the observer's cycle spacing. VELOCITY:
-     * VelocityOptions::pollIntervalUs in milliseconds, its stop's observation interval too. */
+     * MoveOptions::observationIntervalUs, in milliseconds, and the observer's cycle spacing. VELOCITY,
+     * VELOCITY_CHANGE and VELOCITY_NMT: VelocityOptions::pollIntervalUs in milliseconds, 20..5000, and the
+     * observation interval of the run's own stop when stopIntervalMs is 0 or the stop came before due. */
     uint32_t intervalMs = 0;
     /** Fresh observation cycles: MODE_PROBE 1..10; MODE_ONE and MODE_THREE 1..10, the most cycles the typed
      * mode select reads while 6061 does not yet report the mode; POSITION, RELATIVE, REARM and RELEASED_QUICK
@@ -549,7 +575,10 @@ struct RoutePlan {
      * not stopped. */
     uint16_t stopAfter = 0;
     uint32_t stopDeadlineMs = 0; ///< POSITION, RELATIVE and MOVE: the stop's sequenced deadline.
-    uint32_t stopIntervalMs = 0; ///< POSITION, RELATIVE and MOVE: the stop's observation interval.
+    /** POSITION, RELATIVE and MOVE: the stop's observation interval, 10..10000 ms. VELOCITY, VELOCITY_CHANGE
+     * and VELOCITY_NMT (protocol 21, backlog S19): VelocityOptions::stopPollIntervalUs in milliseconds, the
+     * interval of the run's own stop at or after its due time, 0 to keep intervalMs or 10..10000. */
+    uint32_t stopIntervalMs = 0;
     /** POSITION, RELATIVE and MOVE: exact reviewed 6064 the fresh read, or both fresh reads, must show. */
     int32_t startPosition = 0;
     /** POSITION: 607A, -1000000..1000000 pulses (EN86/ZH86 p11). RELATIVE: 607A as the signed nonzero
@@ -677,7 +706,10 @@ bool routeNeedsWork(const RoutePlan& plan) noexcept;
  * <observer>,<stopKind>,<stopAfter>,<stopDeadlineMs>,<stopBestEffortMs>,<stopIntervalMs>`;
  * `N<node>,<trial>,<attended>,<cycles>,<intervalMs>`;
  * `V<node>,<trial>,<attended>,<rpm>,<upMs>,<downMs>,<durationMs>,<intervalMs>,<deadlineMs>,<stopKind>,<record>,
- * <layout>,<1000>,<1009>,<100A>,<1018:01>,<1018:02>,<1018:03>,<2000>,<2001>,<rangeProbe>,<reverse>`;
+ * <layout>,<1000>,<1009>,<100A>,<1018:01>,<1018:02>,<1018:03>,<2000>,<2001>,<rangeProbe>,<reverse>,
+ * <stopIntervalMs>`, then optionally `,<guardExperiments>` or the B4 travel fields `,<case>,<min>,<max>`;
+ * `n<node>,...` as `V` without either option; `v<node>,...` as `V` without either option, then
+ * `,<newPositiveRpm>,<changeAfterMs>`;
  * `O<node>,<trial>,<attended>,<method>,<searchRpm>,<creepRpm>,<rampMs>,<offset>`;
  * `F<node>,<trial>,<attended>,<value>`;
  * `K<node>,<trial>,<attended>,<subdivision>`;
@@ -690,6 +722,7 @@ bool routeNeedsWork(const RoutePlan& plan) noexcept;
  * `X<node>,<trial>,<attended>,<startPosition>`;
  * `a<node>,...` as `Y` with `<relativeBase>` and `<base>` 0, then `,<otherStartPosition>`;
  * `e<node>,...` as `B`; neither takes the arming's optional change flag;
+ * `k<node>,<trial>,<attended>` (protocol 21);
  * `T<node>,<trial>,<attended>,<word>,<cycles>,<intervalMs>`
  * (one line each, at most ROUTE_LINE bytes).
  * The host's integrity field is not part of this text: checkRouteIntegrity removes it first.
@@ -705,7 +738,8 @@ bool parseRouteCommand(const char* text, size_t size, RoutePlan& output) noexcep
  * none, a move signal value within its mask, a nonzero relative displacement, and a move base that
  * is 0 when absolute and the start position for ACTUAL; a velocity duration below its deadline, a
  * layout other than 3 (ZH57, no 86C dialect), a rate of at most 3000 rpm without the range probe and
- * ramps of at least VELOCITY_RANGE_PROBE_MINIMUM_RAMP_MS with it; a home method of 17, 18, 24 or 29; an enable whose start 2
+ * ramps of at least VELOCITY_RANGE_PROBE_MINIMUM_RAMP_MS with it, a stop interval of 0 or at least 10 ms and,
+ * for a QUICK_STOP, a time after the duration longer than that stop's interval; a home method of 17, 18, 24 or 29; an enable whose start 2
  * (the released start) carries shaft 1. Fields the route does not use are not judged.
  * @param plan Borrowed for this call.
  * @return True when parseRouteCommand could have produced these route fields.
@@ -747,8 +781,8 @@ enum class RouteFailure : uint8_t {
     PREREQUISITE,  ///< A fresh read before any write did not meet the route's stated condition.
     OBSERVATION,   ///< After a write, a fresh read or a nonzero EMCY met a stated stop condition.
     ACTION,        ///< The session's enable, move, velocity or stop ended without its success outcome.
-    /** The library refused the enable, move, velocity, home or stop request; nothing of it was sent. HOME
-     * ends here by design. */
+    /** The library refused the enable, move, velocity, home or stop request, or ACKNOWLEDGE_STANDSTILL's
+     * acknowledgment; nothing of it was sent. HOME ends here by design. */
     REFUSED,
     ABORTED        ///< Local abort; no stop was sent.
 };
@@ -1127,6 +1161,11 @@ struct RouteRecord {
      * at its due time is the session's stopAction of the plan's kind. */
     bool velocityRequested = false;
     uint64_t velocityRequestedUs = 0; ///< VELOCITY: when requestVelocity was accepted.
+    /** ACKNOWLEDGE_STANDSTILL: the session's fences when its check passed and after the acknowledgment, bit 0
+     * moveFenced, bit 1 velocityNeedsStop, bit 2 homeNeedsStop; standstillAcknowledged is the session's result.
+     * Before the check passed, standstillBefore and standstillAfter stay 0xff. */
+    uint8_t standstillBefore = 0xff, standstillAfter = 0xff;
+    bool standstillAcknowledged = false; ///< ACKNOWLEDGE_STANDSTILL: acknowledgeStandstill returned true.
     /** HOME: the identity read was published and the IO_INPUT_CONFIGURATION group (groupPresent[0],
      * ioEntries[0], ioPolarity[0], ioFunctions[0]) and the full read (last) are held. */
     bool homeIdentity = false;
@@ -1509,7 +1548,9 @@ class BenchRoute {
         STEP_CHECK_LIMITS, ///< LIMITS_SNAPSHOT: evaluate acquired evidence locally without admitting any work.
         STEP_INPUT_BASE, ///< INPUT_TRIAL: fresh stopped state at the original 2400 image.
         STEP_INPUT_POLL, ///< INPUT_TRIAL: one scheduled sample with effective 2101 and raw 60FD.
-        STEP_INPUT_STATE ///< INPUT_TRIAL: immediate state and input read before or after restore.
+        STEP_INPUT_STATE, ///< INPUT_TRIAL: immediate state and input read before or after restore.
+        /** ACKNOWLEDGE_STANDSTILL: checkStandstill on both reads, then the session's two-read acknowledgment. */
+        STEP_ACKNOWLEDGE
     };
     struct Step {
         uint8_t kind;
@@ -1574,7 +1615,8 @@ class BenchRoute {
     int32_t armedPosition_ = 0;
     uint64_t armedFeedbackUs_ = 0;
     // A paired arming: the node the steps act on now (the line's node, then the other one), and the first
-    // node's checked reads, kept here when the route moved on to the other node.
+    // node's checked reads, kept here when the route moved on to the other node. ACKNOWLEDGE_STANDSTILL keeps
+    // its first full read in pairRead_ too, for the session's two-read acknowledgment; it arms nothing.
     uint8_t activeNode_ = 0;
     MotorControlCAN::LICHUAN_C::ReadContext pairRead_;
     MotorControlCAN::LICHUAN_C::IdentityObservation pairIdentity_;
@@ -1653,6 +1695,7 @@ class BenchRoute {
     const char* checkMove() const noexcept;
     const char* checkReleased() const noexcept;
     const char* checkWitness() const noexcept;
+    const char* checkStandstill() const noexcept;
     const char* checkModeThree() const noexcept;
     const char* checkPositionChange(uint64_t nowUs) noexcept;
     void startPositionChangeStop(uint64_t nowUs) noexcept;

@@ -486,6 +486,23 @@ case, window and qualification record ID in `TRIAL_TRAVEL`. A missing
 qualification refuses the route before acquisition. An unattended run also
 requires the explicit motion waiver. Physical B4 results remain open.
 
+Bench route protocol 21 (`PONG routes=21`, backlog S19) adds a stop interval
+field to the velocity lines: last on `TV` and `Tn`, after the reverse field,
+and on `Tv` after the reverse field and before `<newPositiveRpm>,<changeAfterMs>`.
+A `TV` line with the guard flags or the travel fields keeps those after it. The
+field is 0, which keeps the run's `<intervalMs>`, or 10..10000 ms. It sets
+`VelocityOptions::stopPollIntervalUs` for the run's own stop at or after its due
+time (runner `--stop-interval-ms`). A quick-stop line is refused as a plan unless
+deadline minus duration exceeds that interval. The library also refuses, before
+any write, a run without room for 15 service budgets beside it. The velocity
+`TRIAL_PLAN` ends in `si=`. `Tk<node>,<trial>,1` (runner `--command
+acknowledge-standstill`) takes two fresh full reads and passes them to the
+two-read `AxisSession::acknowledgeStandstill`. It writes nothing and prints
+`TRIAL_STANDSTILL before=<hex> acknowledged=<0|1> after=<hex>`: bit 0 the move
+fence, bit 1 velocity needs a stop, bit 2 homing needs a stop, and `ff` when the
+standstill check did not pass. The [route table](hardware_bench.md#attended-bench-routes)
+gives the checks and failures.
+
 ## Finite motion and actions (prompt 42)
 
 The same `ProbeConsole` inventory and parser compile in `native_probe`, Arduino

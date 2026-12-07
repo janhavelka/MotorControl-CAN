@@ -106,16 +106,16 @@ NAMES = {"A": "readiness-actions", "I": "readiness-io", "U": "readiness-tuning",
          "Q": "released-quick", "W": "word67", "L": "relative", "D": "settings-2202", "J": "io-di3",
          "Z": "counter-zero", "C": "clear-alarm", "N": "mode3", "V": "velocity", "O": "home",
          "F": "velocity-target", "K": "subdivision", "T": "controlword", "l": "loop", "n": "velocity-nmt",
-         "i": "limits-snapshot", "j": "input-trial"}
+         "i": "limits-snapshot", "j": "input-trial", "k": "acknowledge-standstill"}
 ROUTES = {"A": "actions", "I": "io", "U": "tuning", "M": "mode1", "E": "enable", "S": "stop", "P": "position",
           "R": "rearm", "G": "move", "H": "history", "Q": "released-quick", "W": "word67", "L": "relative",
           "D": "settings-2202", "J": "io-di3", "Z": "counter-zero", "C": "clear-alarm", "N": "mode3",
           "V": "velocity", "O": "home", "F": "velocity-target", "K": "subdivision", "T": "controlword", "l": "loop", "n": "velocity-nmt",
-          "r": "release", "i": "limits-snapshot", "j": "input-trial"}
+          "r": "release", "i": "limits-snapshot", "j": "input-trial", "k": "acknowledge-standstill"}
 # Protocol 6's routes, protocol 8's F, protocol 9's K, protocol 11's T and protocol 13's l. `bench_route_test --transcript` prints
 # the earlier ones only; `--transcript-all` adds these, which scripts/s2_evidence.py reads once its grammar names
 # them (see check_trial_transcript).
-NEW_LETTERS = frozenset("NVOFKTlnij")
+NEW_LETTERS = frozenset("NVOFKTlnijk")
 
 
 def check_trial_transcript(path, every=False):
@@ -128,7 +128,7 @@ def check_trial_transcript(path, every=False):
     problems = []
     baselines = {}
     parts = data.split(b"=== ")[1:]
-    wanted_count = 51 if every else 26
+    wanted_count = 52 if every else 26
     if len(parts) < wanted_count:
         problems.append("expected %d records, found %d" % (wanted_count, len(parts)))
     letters = {part[:1].decode("ascii") for part in parts}
@@ -144,7 +144,7 @@ def check_trial_transcript(path, every=False):
         line = head.decode("ascii")
         fields = line[1:].split(",")
         meta = {"command": NAMES[line[0]], "node": int(fields[0]), "trial": int(fields[1]),
-                "line": bench.sign_line("T" + line), "status": "captured"}
+                "line": bench.sign_line("T" + line), "status": "captured", "route_protocol": bench.ROUTE_PROTOCOL}
         report = evidence.replay_bytes(body, meta)
         if b"TRIAL_TRAVEL " in body:
             if report.verdict != "complete":
@@ -160,7 +160,7 @@ def check_trial_transcript(path, every=False):
         # last), over the attended experiment's 60, which the library refuses. A subdivision of 25600 on a drive
         # that does not report released is the library's refusal too.
         lost = line.startswith("G2,13,")
-        probe = line[0] == "V" and fields[-2] == "1"
+        probe = line[0] == "V" and fields[20] == "1"
         held = line[0] == "K" and fields[3] == "25600"
         # Protocol 13: a loop record of 2 on a fake whose 2100 does not report released is the route's own refusal.
         unreleased = line[0] == "l" and fields[3] == "2"
@@ -175,9 +175,9 @@ def check_trial_transcript(path, every=False):
         enable_stop = line.startswith(("E1,21,", "E1,22,"))
         # Protocol 11: the 0080 on a fake that then reports the power-up pattern ends at its first cycle, marked.
         marked = line[0] == "T" and fields[3] == "128"
-        # Protocol 12: a reverse probe (the V line's last field), and trial 42 on a fake that turns against its 60FF:
+        # Protocol 12: a reverse probe (the V line's 22nd field), and trial 42 on a fake that turns against its 60FF:
         # its enable report ends the run, and the run's own HALT follows.
-        reverse = line[0] == "V" and fields[-1] == "1"
+        reverse = line[0] == "V" and fields[21] == "1"
         wrong_sign = line.startswith("V1,42,")
         failed_preop = line.startswith("n1,54012,")
         nmt_unprepared = line.startswith("n1,54022,")
@@ -286,7 +286,7 @@ def check_trial_transcript(path, every=False):
                              body.count(b" data=2b4060000b000000 ") == 1 and
                              b"TRIAL_STOP kind=2 path=2 " in body and b"TRIAL_BEST_EFFORT which=0 own=1 " in body):
             problems.append("%s: not a failed velocity with the route's one fallback 000B" % line)
-        if reverse and not (b" reverse=1\n" in body and b" reverseProbe=1\n" in body and b" rpm=-6 " in body and
+        if reverse and not (b" reverse=1 si=" in body and b" reverseProbe=1\n" in body and b" rpm=-6 " in body and
                             body.count(b" data=23ff6000faffffff ") == 1 and
                             body.count(b" data=2b4060000f010000 ") == 1):
             problems.append("%s: not a -6 rpm reverse probe with one 60FF of FA FF FF FF and its own HALT" % line)
@@ -378,11 +378,12 @@ def check_trial_transcript(path, every=False):
         # Protocol 7: every velocity record names the attended experiment and claims no start or stop.
         if line[0] == "V" and b" gate=2 start=0 stop=0 " not in body:
             problems.append("%s: a velocity record without the attended experiment scope" % line)
-        # Protocol 9: the plan and the evidence name the line's range probe; protocol 12 its reverse probe after it.
-        if line[0] == "V" and (body.count(b" probe=%s reverse=%s\n" % (fields[-2].encode("ascii"),
-                                                                       fields[-1].encode("ascii"))) != 1 or
-                               body.count(b" probe=%s reverseProbe=%s\n" % (fields[-2].encode("ascii"),
-                                                                            fields[-1].encode("ascii"))) != 1 or
+        # Protocol 9: the plan and the evidence name the line's range probe; protocol 12 its reverse probe after it,
+        # and the plan protocol 21's stop interval after that.
+        if line[0] == "V" and (body.count(b" probe=%s reverse=%s si=%s\n" % tuple(f.encode("ascii")
+                                                                               for f in fields[20:23])) != 1 or
+                               body.count(b" probe=%s reverseProbe=%s\n" % (fields[20].encode("ascii"),
+                                                                            fields[21].encode("ascii"))) != 1 or
                                report.unknown_fields):
             problems.append("%s: the range and reverse probes are not in its plan and evidence" % line)
         if line[0] == "K":
@@ -391,6 +392,12 @@ def check_trial_transcript(path, every=False):
             problems += _check_loop_record(line, fields, body, report, unreleased)
         if line[0] == "T":
             problems += _check_controlword_record(line, fields, body, meta, report, marked)
+        # Backlog S19, protocol 21: the acknowledgment retires the velocity fence (bit 1) on two full reads,
+        # writes nothing, and its summary is checked, not unknown.
+        if line[0] == "k" and (b"TRIAL_STANDSTILL before=02 acknowledged=1 after=00\n" not in body or
+                               re.search(rb"^RESULT [^\n]* dir=1 ", body, re.M) or not report.inventory_checked or
+                               report.kinds["TRIAL_STANDSTILL"] != 1):
+            problems.append("%s: not the velocity fence's acknowledgment on two full reads with no write" % line)
         if line[0] in "AIUH" and not report.inventory_checked:
             problems.append("%s: fixed inventory not checked" % line)
         # The routes read 607D:00 and 60FE:00 in two bytes, as both specimens answered them. Against
@@ -751,7 +758,7 @@ VELOCITY = ["--command", "velocity", "--node", "1", "--trial", "30", "--rpm", "6
             "--kind", "halt", "--record", "351", "--layout", "zh86", "--device-type", "0x00040192",
             "--hardware-version", "0x12", "--software-version", "0x34", "--vendor-id", "0x300", "--product-code",
             "0x8605", "--revision", "0x10001", "--model-code", "0x86", "--firmware-code", "0x123"]
-VELOCITY_LINE = signed("TV1,30,1,6,200,200,12000,5000,15500,1,351,2,262546,18,52,768,34309,65537,134,291,0,0")
+VELOCITY_LINE = signed("TV1,30,1,6,200,200,12000,5000,15500,1,351,2,262546,18,52,768,34309,65537,134,291,0,0,0")
 # A velocity record's run and stop lines as BenchRoute prints them (test/bench_route_test.cpp's fallback
 # cases on its fake, never a measurement). STOP_NONE is trial 1009's: the run asked for its HALT and nothing
 # left. STOP_OWN is the run's own HALT after its acknowledged 000F; BEST_LEFT the route's fallback 000B.
@@ -2055,8 +2062,12 @@ class BenchTest(unittest.TestCase):
         quick = list(VELOCITY)
         quick[quick.index("--kind") + 1] = "quick"
         quick[quick.index("--layout") + 1] = "op86"
-        cases[tuple(quick)] = signed("TV1,30,1,6,200,200,12000,5000,15500,2,351,4,262546,18,52,768,34309,65537,134,291,"
-                                     "0,0")
+        # Protocol 21 (backlog S19): the stop interval field ends the line; a quick stop's time after due must
+        # exceed it.
+        quick[quick.index("--deadline-ms") + 1] = "20000"
+        quick += ["--stop-interval-ms", "2700"]
+        cases[tuple(quick)] = signed("TV1,30,1,6,200,200,12000,5000,20000,2,351,4,262546,18,52,768,34309,65537,134,291,"
+                                     "0,0,2700")
         for method in (17, 18, 29):
             argv = list(HOME)
             argv[argv.index("--method") + 1] = str(method)
@@ -2201,6 +2212,92 @@ class BenchTest(unittest.TestCase):
         with self.assertRaisesRegex(bench.Refused, "capacity"):
             bench.check_bounds(args.command, fields)
 
+    def test_velocity_stop_interval_field_bounds_and_quick_rule(self):
+        # Backlog S19, protocol 21: --stop-interval-ms is the V and n lines' field after the reverse field and the v
+        # line's before its change fields; 0 without it. The firmware's velocityCycles counts the own stop's cycles at
+        # it: max(ceil(T/I), ceil(d/I) - 1 + ceil((T - d)/S)), 7 terminals each after a fixed 92.
+        def velocity(stop=None, **values):
+            argv = list(VELOCITY)
+            for name, value in values.items():
+                argv[argv.index("--" + name.replace("_", "-")) + 1] = str(value)
+            return argv + (["--stop-interval-ms", str(stop)] if stop is not None else [])
+        def parsed(argv):
+            return bench.arguments(BASE + argv + LEDGER + ["--output", "x"])
+        # Trial 1370's case (2026-12-05): 4250 rpm (the range probe), 12000 ms, a 5000 ms interval and a quick stop.
+        # Three stop checks within a 20000 ms deadline fit the record at a 2700 ms stop interval.
+        fast = velocity(2700, rpm=4250, kind="quick", deadline_ms=20000) + ["--range-probe"]
+        args, fields = parsed(fast)
+        self.assertEqual(fields[20:], [1, 0, 2700])
+        self.assertEqual(bench.encode(args.command, fields).decode("ascii"), signed(
+            "TV1,30,1,4250,200,200,12000,5000,20000,2,351,2,262546,18,52,768,34309,65537,134,291,1,0,2700"))
+        self.assertEqual(bench.plan_bounds(args.command, fields), (92 + 7 * 5, 20000))
+        bench.check_bounds(args.command, fields, 175000)  # 2700 ms and 15 exchanges of 350 ms: 7950 < 8000 ms.
+        # Denser stop checks need more cycles than the record holds: refused before anything is sent.
+        for stop, cycles in ((2000, 6), (1000, 10)):
+            args, fields = parsed(velocity(stop, rpm=4250, kind="quick", deadline_ms=20000) + ["--range-probe"])
+            self.assertEqual(bench.plan_bounds(args.command, fields), (92 + 7 * cycles, 20000))
+            with self.assertRaisesRegex(bench.Refused, "capacity: this plan can produce %d " % (92 + 7 * cycles)):
+                bench.check_bounds(args.command, fields)
+        # Without the field the stop keeps the run's interval, and the bound is protocol 20's ceil(T/I).
+        args, fields = parsed(velocity(deadline_ms=20000))
+        self.assertEqual((fields[22], bench.plan_bounds(args.command, fields)), (0, (92 + 7 * 4, 20000)))
+        # A quick stop's second check starts one stop interval after its first: the time after due must exceed it
+        # (BenchRoute.cpp routePlanValid), and with the node's live timeout also 15 exchanges (Velocity.cpp check).
+        for argv, timeout, reason in (
+                (velocity(kind="quick"), None, "velocity quick stop: 3500 ms after the duration does not exceed the "
+                                               "5000 ms stop interval"),
+                (velocity(3500, kind="quick"), None, "does not exceed the 3500 ms stop interval"),
+                (velocity(2800, rpm=4250, kind="quick", deadline_ms=20000) + ["--range-probe"], 175000,
+                 "velocity quick stop: 8000 ms after the duration does not exceed one 2800 ms stop interval and 15 "
+                 "exchanges (8050000 us)"),
+                # S18's 4000 ms interval with a 17000 ms deadline: 4000 ms + 5250 ms do not fit in 5000 ms.
+                (velocity(kind="quick", interval_ms=4000, deadline_ms=17000), 175000, "one 4000 ms stop interval")):
+            args, fields = parsed(argv)
+            with self.assertRaisesRegex(bench.Refused, re.escape(reason)):
+                bench.check_bounds(args.command, fields, timeout)
+        for argv in (velocity(kind="halt"), velocity(3499, kind="quick")):
+            args, fields = parsed(argv)
+            bench.check_bounds(args.command, fields)  # HALT completes on one released check.
+        # A live refusal: the ping's 175 ms timeout makes S18's plan unsendable; nothing beyond the ping is written.
+        board = Board()
+        board.timing = " response1Us=175000 response2Us=1000"
+        status, _, err = self.run_main(velocity(kind="quick", interval_ms=4000, deadline_ms=17000), Backend(board),
+                                       Operator("ATTENDED 30", "none"))
+        self.assertEqual(status, 2, err)
+        self.assertIn("REFUSED: velocity quick stop", err)
+        self.assertEqual((board.writes, self.meta()["reason"]), ([b"p"], "binding_timing_refused"))
+        self.assertEqual(self.ledger.read_bytes(), b"")
+        # The field's range and owner, refused by the parser.
+        for argv, text in ((velocity(9), "--stop-interval-ms must be 10..10000"),
+                           (velocity(10001), "--stop-interval-ms must be 10..10000"),
+                           (MODE3 + ["--stop-interval-ms", "500"], "--stop-interval-ms belongs to position, relative, "
+                                                                    "move, position-change and the velocity routes")):
+            err = io.StringIO()
+            with self.assertRaises(SystemExit, msg=argv), contextlib.redirect_stderr(err):
+                parsed(argv)
+            self.assertIn(text, err.getvalue())
+        # The v line: the field before its change fields; the n line: after its reverse field, as V's.
+        change = velocity(2700, kind="quick", deadline_ms=20000) + ["--change-rpm", "20", "--change-after-ms", "5000"]
+        change[change.index("--command") + 1] = "velocity-change"
+        args, fields = parsed(change)
+        self.assertEqual(fields[20:], [0, 0, 2700, 20, 5000])
+        self.assertEqual(bench.plan_bounds(args.command, fields), (92 + 7 * 5 + 8, 20000))
+        nmt = velocity(2700, kind="quick", duration_ms=13000, deadline_ms=24000)
+        nmt[nmt.index("--command") + 1] = "velocity-nmt"
+        args, fields = parsed(nmt)
+        self.assertEqual(len(fields), 23)
+        self.assertEqual(fields[20:], [0, 0, 2700])
+        # The dry run names the cadence; request.json keeps it.
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            bench.main(BASE + fast + ["--dry-run", "--campaign", str(self.ledger)], Untouchable(), Clock(), Operator())
+        self.assertIn("own stop checks at or after due every 2700 ms (--stop-interval-ms; backlog S19)", out.getvalue())
+        self.clear_output()
+        status, _, err = self.run_main(velocity(2700, kind="quick", deadline_ms=20000), Backend(Board()),
+                                       Operator("ATTENDED 30", "none"))
+        self.assertIn(status, (0, 1), err)  # The synthetic record has no terminals.
+        self.assertEqual(self.meta()["velocity_scope"]["stop_interval_ms"], 2700)
+
     def test_velocity_experiment_bounds_and_attendant(self):
         def changed(**values):
             argv = list(VELOCITY)
@@ -2265,7 +2362,8 @@ class BenchTest(unittest.TestCase):
         self.assertEqual(self.meta()["velocity_scope"],
                          {"gate": "ATTENDED_EXPERIMENT", "start_qualified": False, "stop_qualified": False,
                           "record": 351, "range_probe": False, "maximum_rpm": 60, "maximum_duration_ms": 20000,
-                          "reverse_probe": False, "reverse_qualified": False, "rate_rpm": 6})
+                          "reverse_probe": False, "reverse_qualified": False, "rate_rpm": 6,
+                          "stop_interval_ms": 0})
         send = [entry for entry in self.entries() if entry["event"] == "send"]
         self.assertEqual([entry.get("scope") for entry in send], ["ATTENDED_EXPERIMENT"])
 
@@ -2442,7 +2540,7 @@ class BenchTest(unittest.TestCase):
                      "two fresh full reads both report released standstill in mode 3",
                      "one download 23 FF 60 00 FA FF FF FF (value -6, four bytes two's complement)",
                      "only if it is acknowledged one 60FF upload", "never 6040, 6060 or another object",
-                     "routes=20", repr(signed("TF1,50,1,-6").encode("ascii"))):
+                     "routes=21", repr(signed("TF1,50,1,-6").encode("ascii"))):
             self.assertIn(part, text)
         self.assertFalse(self.output.exists())
         self.assertEqual(self.ledger.read_bytes(), b"")
@@ -2486,7 +2584,7 @@ class BenchTest(unittest.TestCase):
         # Protocol 9 added the V line's range probe field and the K route: an image that speaks 8 would read a V
         # line one field long and know no K, so nothing is sent to it. Protocol 10 changed only the C line, 11
         # added T, 12 the V line's reverse field, 13 the l route.
-        self.assertEqual(bench.ROUTE_PROTOCOL, 20)
+        self.assertEqual(bench.ROUTE_PROTOCOL, 21)
         for argv, trial in ((VELOCITY, "30"), (["--command", "subdivision", "--node", "1", "--trial", "40",
                                                  "--value", "10000"], "40")):
             self.clear_output()
@@ -2520,7 +2618,7 @@ class BenchTest(unittest.TestCase):
                                 Untouchable(), Clock(), Operator())
         self.assertEqual(status, 0)
         for part in ("clear method controlword: after the library's admission, 2B 40 60 00 80 00 00 00, then "
-                     "2B 40 60 00 00 00 00 00 only after the first one's acknowledgement", "routes=20",
+                     "2B 40 60 00 00 00 00 00 only after the first one's acknowledgement", "routes=21",
                      repr(signed("TC1,9,1,3000,500,2").encode("ascii"))):
             self.assertIn(part, out.getvalue())
         self.assertFalse(self.output.exists())
@@ -2615,7 +2713,7 @@ class BenchTest(unittest.TestCase):
                      "one download 2B 40 60 00 80 00 00 00 (0x0080, fault reset, a bit 7 edge from 0), 3 "
                      "STATUS/MONITORS/FEEDBACK cycles 500 ms apart and one more full read",
                      "no second word, no retry, no enable, no 6060, 60FF or 2301 write", "runner prints ALERT and exits 4",
-                     "routes=20", repr(signed("TT1,40,1,128,3,500").encode("ascii"))):
+                     "routes=21", repr(signed("TT1,40,1,128,3,500").encode("ascii"))):
             self.assertIn(part, text)
         self.assertFalse(self.output.exists())
         self.assertEqual(self.ledger.read_bytes(), b"")
@@ -2709,7 +2807,7 @@ class BenchTest(unittest.TestCase):
     def test_guard_experiments_require_attendance_and_exact_route(self):
         args, fields = bench.arguments(BASE + VELOCITY + ["--range-probe", "--allow-pulse-limit-experiment",
             "--word-seven-release-experiment"] + LEDGER + ["--output", "x"])
-        self.assertEqual(fields[20:], [1, 0, 3])
+        self.assertEqual(fields[20:], [1, 0, 0, 3])
         bench.check_bounds(args.command, fields)
         for flags in (["--allow-pulse-limit-experiment"], ["--range-probe", "--word-seven-release-experiment",
                        "--unattended-waiver", "no attendant", "--waiver-covers-motion"]):
@@ -2724,12 +2822,12 @@ class BenchTest(unittest.TestCase):
             return argv
         tail = "351,2,262546,18,52,768,34309,65537,134,291"
         # The firmware's grammar (BenchRoute.cpp VELOCITY_FIELDS): the probe flag follows the identity, and
-        # protocol 12's reverse field ends the line.
-        for argv, line in ((probe(), "TV1,30,1,6,200,200,12000,5000,15500,1,%s,1,0" % tail),
-                           (probe(rpm=3000), "TV1,30,1,3000,200,200,12000,5000,15500,1,%s,1,0" % tail),
+        # protocol 12's reverse field and protocol 21's stop interval field end the line.
+        for argv, line in ((probe(), "TV1,30,1,6,200,200,12000,5000,15500,1,%s,1,0,0" % tail),
+                           (probe(rpm=3000), "TV1,30,1,3000,200,200,12000,5000,15500,1,%s,1,0,0" % tail),
                            (probe(rpm=6000, ramp_up_ms=2000),
-                            "TV1,30,1,6000,2000,200,12000,5000,15500,1,%s,1,0" % tail),
-                           (VELOCITY, "TV1,30,1,6,200,200,12000,5000,15500,1,%s,0,0" % tail)):
+                            "TV1,30,1,6000,2000,200,12000,5000,15500,1,%s,1,0,0" % tail),
+                           (VELOCITY, "TV1,30,1,6,200,200,12000,5000,15500,1,%s,0,0,0" % tail)):
             args, fields = bench.arguments(BASE + argv + LEDGER + ["--output", "x"])
             self.assertEqual(bench.encode(args.command, fields).decode("ascii"), signed(line), argv)
             bench.check_bounds(args.command, fields)  # No refusal: the scope's caps hold.
@@ -2771,7 +2869,7 @@ class BenchTest(unittest.TestCase):
         # 2026-11-13 covers the above-limit part of that campaign.
         for rpm in (3000, 6000):
             args, fields = bench.arguments(BASE + probe(rpm=rpm) + waiver + LEDGER + ["--output", "x"])
-            self.assertEqual(fields[-2:], [1, 0])
+            self.assertEqual(fields[-3:], [1, 0, 0])
         # The dry run states the probe; the record and the send entry keep it.
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -2779,19 +2877,19 @@ class BenchTest(unittest.TestCase):
                        Operator())
         self.assertIn("range probe (prompt 59): VelocityEvidence::rangeProbe, rate cap 6000 rpm", out.getvalue())
         self.assertIn("no reverse probe: a positive rate, 60FF 3000", out.getvalue())
-        self.assertIn("routes=20", out.getvalue())
+        self.assertIn("routes=21", out.getvalue())
         self.clear_output()
         self.ledger.write_bytes(b"")
         board = Board()
         status, _, err = self.run_main(probe(rpm=3000), Backend(board), Operator("ATTENDED 30", "none"))
         self.assertIn(status, (0, 1), err)  # The synthetic record has no terminals.
         self.assertEqual(board.writes,
-                         [b"p", signed("TV1,30,1,3000,200,200,12000,5000,15500,1,%s,1,0" % tail).encode()])
+                         [b"p", signed("TV1,30,1,3000,200,200,12000,5000,15500,1,%s,1,0,0" % tail).encode()])
         self.assertEqual(self.meta()["velocity_scope"],
                          {"gate": "ATTENDED_EXPERIMENT", "start_qualified": False, "stop_qualified": False,
                           "record": 351, "range_probe": True, "maximum_rpm": 6000, "maximum_duration_ms": 20000,
                           "minimum_ramp_ms": 200, "reverse_probe": False, "reverse_qualified": False,
-                          "rate_rpm": 3000})
+                          "rate_rpm": 3000, "stop_interval_ms": 0})
         send = [entry for entry in self.entries() if entry["event"] == "send"]
         self.assertEqual([(e["route"], e["motion"], e["stop"], e["scope"], e["range_probe"], e["reverse_probe"])
                           for e in send], [("V", 2, 1, "ATTENDED_EXPERIMENT", True, False)])
@@ -2816,10 +2914,10 @@ class BenchTest(unittest.TestCase):
         tail = "351,2,262546,18,52,768,34309,65537,134,291"
         # The firmware's grammar (BenchRoute.cpp VELOCITY_FIELDS, protocol 12): the reverse flag ends the line, and
         # the rate field stays the magnitude.
-        for argv, line in ((reverse(), "TV1,30,1,6,200,200,12000,5000,15500,1,%s,0,1" % tail),
-                           (reverse(rpm=60), "TV1,30,1,60,200,200,12000,5000,15500,1,%s,0,1" % tail),
+        for argv, line in ((reverse(), "TV1,30,1,6,200,200,12000,5000,15500,1,%s,0,1,0" % tail),
+                           (reverse(rpm=60), "TV1,30,1,60,200,200,12000,5000,15500,1,%s,0,1,0" % tail),
                            (reverse(rpm=6000, range_probe=1),
-                            "TV1,30,1,6000,200,200,12000,5000,15500,1,%s,1,1" % tail)):
+                            "TV1,30,1,6000,200,200,12000,5000,15500,1,%s,1,1,0" % tail)):
             args, fields = bench.arguments(BASE + argv + LEDGER + ["--output", "x"])
             self.assertEqual(bench.encode(args.command, fields).decode("ascii"), signed(line), argv)
             bench.check_bounds(args.command, fields)  # No refusal: the scope's caps hold for the magnitude.
@@ -2851,7 +2949,7 @@ class BenchTest(unittest.TestCase):
                 bench.arguments(BASE + argv + LEDGER + ["--output", "x"])
             self.assertIn(text, err.getvalue())
         args, fields = bench.arguments(BASE + reverse() + waiver + LEDGER + ["--output", "x"])
-        self.assertEqual(fields[-2:], [0, 1])
+        self.assertEqual(fields[-3:], [0, 1, 0])
         # The dry run states the probe, the signed rate and 60FF's bytes.
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -2861,8 +2959,8 @@ class BenchTest(unittest.TestCase):
         for text in ("reverse probe (prompt 59 item 4): VelocityEvidence::reverseProbe, rate -6 rpm, 60FF written "
                      "23 FF 60 00 FA FF FF FF (two's complement I32; Q03 open",
                      "a 606C against the command by more than 2 rpm ends the run with its own stop",
-                     "reverseQualified stays 0", "no range probe: the experiment's 60 rpm cap", "routes=20",
-                     repr(signed("TV1,30,1,6,200,200,12000,5000,15500,1,%s,0,1" % tail).encode("ascii"))):
+                     "reverseQualified stays 0", "no range probe: the experiment's 60 rpm cap", "routes=21",
+                     repr(signed("TV1,30,1,6,200,200,12000,5000,15500,1,%s,0,1,0" % tail).encode("ascii"))):
             self.assertIn(text, out.getvalue())
         # The record and the send entry keep it.
         self.clear_output()
@@ -2870,25 +2968,28 @@ class BenchTest(unittest.TestCase):
         board = Board()
         status, _, err = self.run_main(reverse(), Backend(board), Operator("ATTENDED 30", "none"))
         self.assertIn(status, (0, 1), err)  # The synthetic record has no terminals.
-        self.assertEqual(board.writes, [b"p", signed("TV1,30,1,6,200,200,12000,5000,15500,1,%s,0,1" % tail).encode()])
+        self.assertEqual(board.writes, [b"p", signed("TV1,30,1,6,200,200,12000,5000,15500,1,%s,0,1,0" % tail).encode()])
         self.assertEqual(self.meta()["velocity_scope"],
                          {"gate": "ATTENDED_EXPERIMENT", "start_qualified": False, "stop_qualified": False,
                           "record": 351, "range_probe": False, "maximum_rpm": 60, "maximum_duration_ms": 20000,
                           "reverse_probe": True, "reverse_qualified": False, "rate_rpm": -6,
-                          "reverse_sign_margin_rpm": 2})
+                          "reverse_sign_margin_rpm": 2, "stop_interval_ms": 0})
         send = [entry for entry in self.entries() if entry["event"] == "send"]
         self.assertEqual([(e["route"], e["motion"], e["stop"], e["scope"], e["range_probe"], e["reverse_probe"])
                           for e in send], [("V", 2, 1, "ATTENDED_EXPERIMENT", False, True)])
         self.assertIsNone(bench._send_problem(send[0]))
         # A send entry whose reverse_probe differs from its line's field is inconsistent; one of protocol 11, whose
-        # V line has 21 fields and no such name, is not.
-        line = bench.sign_line("TV1,30,1,6,200,200,12000,5000,15500,1,%s,0,1" % tail)
+        # V line has 21 fields and no such name, is not, and one of protocols 12 to 20, whose line ends in the
+        # reverse field, still reads.
+        line = bench.sign_line("TV1,30,1,6,200,200,12000,5000,15500,1,%s,0,1,0" % tail)
         old = bench.sign_line("TV1,30,1,6,200,200,12000,5000,15500,1,%s,0" % tail)
+        twelve = bench.sign_line("TV1,30,1,6,200,200,12000,5000,15500,1,%s,0,1" % tail)
         entry = {"event": "send", "route": "V", "node": 1, "trial": 30, "motion": 2, "stop": 1, "line": line}
         self.assertIsNone(bench._send_problem(dict(entry, reverse_probe=True)))
         self.assertIsNone(bench._send_problem(dict(entry, line=old)))
+        self.assertIsNone(bench._send_problem(dict(entry, line=twelve, reverse_probe=True)))
         for bad in (dict(entry, reverse_probe=False), dict(entry, reverse_probe=1),
-                    dict(entry, reverse_probe=True, line=old)):
+                    dict(entry, reverse_probe=False, line=twelve), dict(entry, reverse_probe=True, line=old)):
             self.assertIn("reverse_probe", bench._send_problem(bad))
         # The S16 alert reads a reverse record as any velocity's: the signed rate changes nothing.
         negative = RUN_NEEDS.replace(" rpm=6 ", " rpm=-6 ")
@@ -2957,7 +3058,7 @@ class BenchTest(unittest.TestCase):
         for part in ("require the operator to type: ATTENDED 40", "at most 12 terminals of 128 and 0 ms",
                      "must report released (2100 bit 4, no running or alarm)",
                      "one download 2B 01 22 00 10 27 00 00 (2201 = 10000)", "2200 never written",
-                     "no 6040, no enable, no save", "routes=20", repr(signed("TK1,40,1,10000").encode("ascii"))):
+                     "no 6040, no enable, no save", "routes=21", repr(signed("TK1,40,1,10000").encode("ascii"))):
             self.assertIn(part, text)
         self.assertFalse(self.output.exists())
         self.assertEqual(self.ledger.read_bytes(), b"")
@@ -3075,13 +3176,19 @@ class BenchTest(unittest.TestCase):
 
     def test_p54_velocity_nmt_exact_bounds_and_campaign(self):
         fields = [1, 54001, 1, 6, 200, 200, 13000, 5000, 24000, 2, 54001, 2,
-                  262546, 12, 32, 4096, 1, 0, 1024, 512, 0, 0]
+                  262546, 12, 32, 4096, 1, 0, 1024, 512, 0, 0, 0]
         self.assertEqual(bench.plan_bounds("velocity-nmt", fields), (127, 24000))
         bench.check_bounds("velocity-nmt", fields)
         line = bench.sign_line("Tn" + ",".join(map(str, fields)))
         entry = dict(route="n", node=1, trial=54001, motion=2, stop=1, line=line)
         self.assertIsNone(bench._send_problem(entry))
-        for index, value in ((3, 5), (3, 31), (7, 3999), (9, 1), (20, 1), (21, 1), (1, 0x80000000)):
+        # An earlier campaign's n line, before protocol 21's stop interval field, still reads.
+        older = bench.sign_line("Tn" + ",".join(map(str, fields[:-1])))
+        self.assertIsNone(bench._send_problem(dict(entry, line=older)))
+        # Protocol 21: a stop interval of 1..9 ms or over 10000 ms is refused, and so is a quick stop whose time
+        # after due (5000 ms with deadline 18000) does not exceed its stop interval (field 0: the run's 5000 ms).
+        for index, value in ((3, 5), (3, 31), (7, 3999), (9, 1), (20, 1), (21, 1), (1, 0x80000000), (22, 9),
+                             (22, 10001), (8, 18000)):
             bad = list(fields); bad[index] = value
             with self.assertRaises(bench.Refused):
                 bench.check_bounds("velocity-nmt", bad)
@@ -3105,7 +3212,7 @@ class BenchTest(unittest.TestCase):
 
     def test_p52_velocity_change_bound_and_time_field(self):
         fields = [1, 52003, 1, 30, 500, 500, 12000, 5000, 16000, 1, 52003, 2,
-                  262546, 12, 32, 4096, 1, 0, 1024, 512, 0, 0, 60, 6000]
+                  262546, 12, 32, 4096, 1, 0, 1024, 512, 0, 0, 0, 60, 6000]
         self.assertEqual(bench.plan_bounds("velocity-change", fields), (128, 16000))
         bench.check_bounds("velocity-change", fields)
         dense = list(fields); dense[7] = 3000
@@ -3199,7 +3306,7 @@ class BenchTest(unittest.TestCase):
         for part in ("require the operator to type: ATTENDED 40", "at most 12 terminals of 128 and 0 ms",
                      "route refuses unless 2100 reports released (bit 4)", "closed loop while 2501 reads 0",
                      "one download 2B 00 25 00 01 00 00 00 (2500 = 1, open loop)", "2501 never written",
-                     "no 6040, no enable, no save", "routes=20", repr(signed("Tl1,40,1,1").encode("ascii"))):
+                     "no 6040, no enable, no save", "routes=21", repr(signed("Tl1,40,1,1").encode("ascii"))):
             self.assertIn(part, text)
         self.assertFalse(self.output.exists())
         self.assertEqual(self.ledger.read_bytes(), b"")
@@ -3291,7 +3398,7 @@ class BenchTest(unittest.TestCase):
         text = out.getvalue()
         for part in ("require the operator to type: ATTENDED 40", "at most 49 terminals of 128, 600 ms plus eight exchanges",
                      "the library's release table chooses the word", "experiment: word 0x0006",
-                     "never a stop, never a standstill claim", "routes=20",
+                     "never a stop, never a standstill claim", "routes=21",
                      repr(signed("Tr1,40,1,1,6,3,200").encode("ascii"))):
             self.assertIn(part, text)
         self.assertFalse(self.output.exists())
@@ -3447,6 +3554,72 @@ class BenchTest(unittest.TestCase):
                          [("TRIAL_BACKUP_VALUES", "parsed"), ("BACKUP_FIELD", "parsed"), ("TRIAL_BACKUP", "parsed"),
                           ("TRIAL_COMPARE", "parsed"), ("COMPARE_FIELD", "parsed"), ("COMPARE_REAPPLY", "parsed")])
         self.assertEqual((lines[2].values["printed"], lines[4].values["now"]), (1, 0xFA))
+
+    def test_acknowledge_standstill_line_is_attended_and_uncounted(self):
+        # Backlog S19, protocol 21: the k route's host command. The firmware's grammar (BenchRoute.cpp SAVE_FIELDS):
+        # node, trial, attended. Two full reads and AxisSession::acknowledgeStandstill: no write, no motion weight, no
+        # settings case and no campaign needed, but attended (an attendant, or the user's waiver).
+        def acknowledge(*extra, node="1", trial="40"):
+            return ["--command", "acknowledge-standstill", "--node", node, "--trial", trial] + list(extra)
+        args, fields = bench.arguments(BASE + acknowledge() + ["--output", "x"])
+        self.assertEqual(bench.encode(args.command, fields).decode("ascii"), signed("Tk1,40,1"))
+        self.assertEqual(bench.plan_bounds(args.command, fields), (9 + 9, 0))
+        self.assertEqual(bench.motion_weight(args.command, fields), (0, 0))
+        bench.check_bounds(args.command, fields)
+        self.assertEqual(bench.TRIALS["acknowledge-standstill"][0], "k")
+        self.assertNotIn("k", bench.SETTINGS_LETTERS | bench.MOTION_ROUTES)
+        self.assertEqual(evidence.TRIAL_ROUTES["acknowledge-standstill"], "acknowledge-standstill")
+        for argv, text in ((acknowledge("--stop-interval-ms", "500"), "--stop-interval-ms belongs to"),
+                           (acknowledge("--persistent"), "--persistent belongs to save"),
+                           (acknowledge(node="128"), "--node must be 1..127")):
+            err = io.StringIO()
+            with self.assertRaises(SystemExit, msg=argv), contextlib.redirect_stderr(err):
+                bench.arguments(BASE + argv + ["--output", "x"])
+            self.assertIn(text, err.getvalue())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            status = bench.main(BASE + acknowledge() + ["--dry-run"], Untouchable(), Clock(), Operator())
+        self.assertEqual(status, 0)
+        for part in ("require the operator to type: ATTENDED 40", "at most 18 terminals of 128 and 0 ms",
+                     "2100 released (bit 4), 6041 bits 1 and 2 clear, 606C 0 and the same 6064",
+                     "AxisSession::acknowledgeStandstill", "nothing is written, never an enable, a fault clear",
+                     "routes=21", repr(signed("Tk1,40,1").encode("ascii"))):
+            self.assertIn(part, out.getvalue())
+        self.assertFalse(self.output.exists())
+        # One send after the attendant's confirmation; with a campaign, its entry counts nothing.
+        summary = "TRIAL_STANDSTILL before=02 acknowledged=1 after=00\n"
+        board = Board()
+        board.answer = record("acknowledge-standstill", 1, 40).replace("summaries=2", "summaries=3").replace(
+            "TRIAL_RES ", summary + "TRIAL_RES ")
+        operator = Operator("ATTENDED 40")
+        status, _, err = self.run_main(acknowledge("--campaign", str(self.ledger)), Backend(board), operator)
+        self.assertIn(status, (0, 1), err)  # The synthetic record has no terminals.
+        self.assertEqual(board.writes, [b"p", signed("Tk1,40,1").encode()])
+        self.assertEqual(len(operator.questions), 1)
+        send = [entry for entry in self.entries() if entry["event"] == "send"]
+        self.assertEqual([(e["route"], e["motion"], e["stop"], e.get("settings")) for e in send], [("k", 0, 0, None)])
+        self.assertIsNone(bench._send_problem(send[0]))
+        report = evidence.replay_capture(self.output)
+        self.assertEqual([r.values for r in report.records if r.kind == "TRIAL_STANDSTILL"],
+                         [{"before": 2, "acknowledged": 1, "after": 0}])
+        self.assertEqual([u for u in report.unknown if u["raw"].startswith("TRIAL")], [])
+        # Without the typed confirmation nothing is sent; the user's waiver stands in for the attendant.
+        self.clear_output()
+        board = Board()
+        status, _, err = self.run_main(acknowledge(trial="41"), Backend(board), Operator("no"))
+        self.assertEqual((status, board.writes), (2, []), err)
+        self.clear_output()
+        board = Board()
+        operator = Operator()
+        status, _, err = self.run_main(acknowledge("--unattended-waiver", "unattended HIL", trial="42"), Backend(board),
+                                       operator)
+        self.assertIn(status, (0, 1), err)
+        self.assertEqual((board.writes[-1], operator.questions), (signed("Tk1,42,1").encode(), []))
+        self.assertTrue(self.meta()["operator"]["attended"]["unattended"])
+        # The summary before the check passed: ff, nothing acknowledged.
+        lines, _ = evidence.parse_bytes(b"TRIAL_STANDSTILL before=ff acknowledged=0 after=ff\n")
+        self.assertEqual([(r.kind, r.status, r.values) for r in lines],
+                         [("TRIAL_STANDSTILL", "parsed", {"before": 0xff, "acknowledged": 0, "after": 0xff})])
 
     def test_restore_without_printed_backup_is_not_recorded(self):
         # F-M6: a Tf whose restore was prepared counts as recorded only with its backup values printed whole

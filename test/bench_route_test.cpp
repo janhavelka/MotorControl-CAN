@@ -3438,13 +3438,15 @@ struct VelocitySpec {
     unsigned long dt = DEVICE_TYPE, hw = HARDWARE, sw = SOFTWARE, vid = VENDOR, pc = PRODUCT, rev = REVISION;
     unsigned long mc = MODEL, fc = FIRMWARE;
     unsigned probe = 0;   // Protocol 9: prompt 59's range probe, the field after the identity.
-    unsigned reverse = 0; // Protocol 12: prompt 59's reverse probe, the line's last field.
+    unsigned reverse = 0; // Protocol 12: prompt 59's reverse probe.
+    unsigned long stopInterval = 0; // Protocol 21 (S19): the own stop's interval at or after due, the last field.
 };
 std::string velocityLine(unsigned node, uint32_t& trial, const VelocitySpec& v = VelocitySpec()) {
     char text[300];
-    std::snprintf(text, sizeof text, "V%u,%s,%u,%u,%u,%u,%lu,%lu,%lu,%u,%lu,%u,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%u,%u",
+    std::snprintf(text, sizeof text, "V%u,%s,%u,%u,%u,%u,%lu,%lu,%lu,%u,%lu,%u,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%u,%u,%lu",
                   node, id(trial).c_str(), v.attended, v.rpm, v.up, v.down, v.duration, v.interval, v.deadline, v.kind,
-                  v.record, v.layout, v.dt, v.hw, v.sw, v.vid, v.pc, v.rev, v.mc, v.fc, v.probe, v.reverse);
+                  v.record, v.layout, v.dt, v.hw, v.sw, v.vid, v.pc, v.rev, v.mc, v.fc, v.probe, v.reverse,
+                  v.stopInterval);
     return text;
 }
 std::string modeThreeLine(unsigned node, uint32_t& trial, unsigned cycles = 2, unsigned interval = 200,
@@ -3572,6 +3574,26 @@ void testParseVelocityHome() {
     w.attended = 2;
     bad.push_back(velocityLine(1, trial, w));
     bad.push_back(velocityLine(1, trial, v) + ",0,0"); // One field beyond the optional guard experiment.
+    // Protocol 21 (S19): the own stop's interval is 0 or 10..10000 ms, and a QUICK_STOP's time between due
+    // and deadline must exceed the interval it stops at (the run's own for 0), or it gets one check at most.
+    w = v;
+    w.stopInterval = 9;
+    bad.push_back(velocityLine(1, trial, w));
+    w = v;
+    w.stopInterval = 10001;
+    bad.push_back(velocityLine(1, trial, w));
+    w = v;
+    w.kind = 2; // 3500 ms after due, below the run's 5000 ms interval.
+    bad.push_back(velocityLine(1, trial, w));
+    w.deadline = 17000; // Exactly the interval after due.
+    bad.push_back(velocityLine(1, trial, w));
+    w.stopInterval = 5000;
+    bad.push_back(velocityLine(1, trial, w));
+    {
+        // A protocol 20 line, without the field, is one field short.
+        const std::string current = velocityLine(1, trial, v);
+        bad.push_back(current.substr(0, current.rfind(',')));
+    }
     for (const std::string& text : bad) {
         E::RoutePlan untouched;
         if (E::parseRouteCommand(text.data(), text.size(), untouched))
@@ -3593,6 +3615,24 @@ void testParseVelocityHome() {
     built = p;
     built.durationMs = built.deadlineMs;
     CHECK(!E::routePlanValid(built));
+    // A stop interval: HALT at its least, and QUICK_STOP with two of them between due and deadline.
+    w = v;
+    w.stopInterval = 10;
+    std::string si = velocityLine(1, trial, w);
+    CHECK(E::parseRouteCommand(si.data(), si.size(), p) && p.stopIntervalMs == 10 && p.stopKind == 1);
+    w = v;
+    w.kind = 2;
+    w.deadline = 17000;
+    w.stopInterval = 2400;
+    si = velocityLine(1, trial, w);
+    CHECK(E::parseRouteCommand(si.data(), si.size(), p) && p.stopIntervalMs == 2400 && p.stopKind == 2);
+    built = p;
+    built.stopIntervalMs = 0; // Back to the run's 5000 ms: 5000 after due is not enough.
+    CHECK(!E::routePlanValid(built));
+    built.deadlineMs = 17001;
+    CHECK(E::routePlanValid(built));
+    built.stopIntervalMs = 5;
+    CHECK(!E::routePlanValid(built));
     E::RoutePlan homePlan;
     CHECK(E::parseRouteCommand(home.data(), home.size(), homePlan));
     homePlan.method = 20;
@@ -3602,14 +3642,20 @@ void testParseVelocityHome() {
     longest.rpm = 3000;
     longest.up = longest.down = 2000;
     longest.deadline = 55000;
-    longest.duration = 54999;
+    longest.duration = 44999; // A QUICK_STOP's time after due exceeds its stop interval (S19).
     longest.interval = 5000;
+    longest.stopInterval = 10000;
     longest.kind = 2;
     longest.record = longest.dt = longest.vid = longest.pc = longest.rev = 4294967295ul;
     longest.hw = longest.sw = longest.mc = longest.fc = 65535;
     uint32_t big = 4294967294u;
     const std::string line = velocityLine(2, big, longest);
-    CHECK(line.size() + 10 <= E::ROUTE_LINE && E::parseRouteCommand(line.data(), line.size(), p));
+    CHECK(line.size() + 10 <= E::ROUTE_LINE && E::parseRouteCommand(line.data(), line.size(), p) &&
+          p.stopIntervalMs == 10000);
+    // With VELOCITY_CHANGE's two fields or a travel suffix the line still fits.
+    std::string change = line + ",3000,19999";
+    change[0] = 'v';
+    CHECK(change.size() + 10 <= E::ROUTE_LINE && line.size() + 26 + 10 <= E::ROUTE_LINE);
 }
 // Exercise the signed firmware grammar and the normal owner with a record supplied only by the fake board.
 // The production assembly has no qualified relation between 6064 and command coordinates.
@@ -3932,7 +3978,7 @@ void testVelocity() {
     std::string text = r->dump();
     CHECK(has(text, "route=velocity failure=0 why=none "));
     CHECK(has(text, "TRIAL_PLAN route=velocity node=1 trial=6 attended=1 rpm=6 up=200 down=200 dur=12000 "
-                    "interval=5000 deadline=15500 kind=1 probe=0 reverse=0\n"));
+                    "interval=5000 deadline=15500 kind=1 probe=0 reverse=0 si=0\n"));
     CHECK(has(text, "TRIAL_VELOCITY_EVIDENCE record=351 layout=2 gate=2 start=0 stop=0 kind=1 max=6 reverse=0 "
                     "modeChange=0 dt=00040192 hw=0012 sw=0034 vid=00001000 pc=00000001 rev=00010001 mc=0400 fc=0123 "
                     "probe=0 reverseProbe=0\n"));
@@ -4010,6 +4056,12 @@ void testVelocityRefusals() {
                                   1000 + E::ROUTE_VELOCITY_WINDOW_MS - 1);
         }, nullptr, E::RouteFailure::REFUSED, "velocity", 1, 4,
          nullptr},
+        // S19: a QUICK_STOP's time after due must exceed its stop interval (the run's 5000 ms here) and
+        // fifteen services, the stop word and two seven-field cycles; exactly that much is refused.
+        {"quick-second-check", [](VelocitySpec& v) {
+            v.kind = 2;
+            v.deadline = v.duration + v.interval + uint32_t(15 * M::serviceBudgetUs(E::ROUTE_RESPONSE_US) / 1000);
+        }, nullptr, E::RouteFailure::REFUSED, "velocity", 1, 4, nullptr},
         // The stop reserve after due must exceed eight services.
         {"reserve", [](VelocitySpec& v) {
             v.deadline = v.duration + uint32_t(8 * M::serviceBudgetUs(E::ROUTE_RESPONSE_US) / 1000);
@@ -4343,6 +4395,10 @@ void testVelocityJointRunningStopBound() {
         qualified(*r, trial);
         VelocitySpec spec;
         spec.kind = 2;
+        // S19: a QUICK_STOP needs its stop interval and fifteen service budgets after due, 5000 + 3000 ms
+        // at this fake's 100 ms timeout, so 12 s would leave the 20 s deadline exactly too little. 11 s
+        // gives every row the same cycle bound, and this run's stop comes early anyway.
+        spec.duration = 11000;
         spec.deadline = deadlines[test];
         spec.interval = intervals[test];
         const char* refusal = r->start(velocityLine(1, trial, spec));
@@ -4378,6 +4434,137 @@ void testVelocityJointRunningStopBound() {
     }
 }
 
+// Backlog S19: a QUICK_STOP run read every 5 s stops at due on its own 2.7 s stop interval, as trial
+// 1370's drive needed three stop checks in 8 s after due. The route hands the line's field to the
+// library, which judges the second check against it, and the terminal bound counts the stop's denser
+// cycles: 2.7 s fits ROUTE_TERMINALS (127), 2 s (134) and 1 s (169) do not.
+void testVelocityStopInterval() {
+    scenario = "velocity-stop-interval";
+    std::unique_ptr<Rig> r(new Rig);
+    releasedModeThree(r->driver.drives[0]);
+    uint32_t trial = 0;
+    qualified(*r, trial);
+    VelocitySpec spec;
+    spec.kind = 2;
+    spec.duration = 12000;
+    spec.deadline = 20000;
+    const size_t first = r->driver.requests.size();
+    for (unsigned long dense : {1000ul, 2000ul}) {
+        spec.stopInterval = dense;
+        const char* refusal = r->start(velocityLine(1, trial, spec));
+        CHECK(refusal && std::strcmp(refusal, "capacity") == 0);
+    }
+    CHECK(r->route.motionAdmissions() == 0 && r->downloadsFrom(first) == 0);
+    spec.stopInterval = 2700;
+    const E::RouteRecord& v = r->run(velocityLine(1, trial, spec));
+    if (v.failure != E::RouteFailure::NONE)
+        std::fprintf(stderr, "%s", r->dump().c_str());
+    CHECK(v.failure == E::RouteFailure::NONE && v.velocityRequested && !v.stopRequested && v.terminalCount <= 127);
+    const L::VelocityContext& c = r->one.velocityAction();
+    CHECK(c.state == M::ActionState::SUCCEEDED && c.options.pollIntervalUs == 5000000 &&
+          c.options.stopPollIntervalUs == 2700000);
+    CHECK(c.stopRequested && c.stopRequestedUs >= c.stopDueUs && L::velocityStopIntervalUs(c) == 2700000);
+    const L::ActionContext& q = r->one.stopAction(L::StopKind::QUICK_STOP);
+    CHECK(q.state == M::ActionState::SUCCEEDED && q.options.observationIntervalUs == 2700000 &&
+          q.observations >= 2 && q.servicedUs < c.deadlineUs);
+    CHECK(!r->one.velocityNeedsStop() && wordsFrom(*r, first, 1, 0x000b) == 1);
+    const std::string text = r->dump();
+    CHECK(has(text, "TRIAL_PLAN route=velocity node=1 trial=") &&
+          has(text, " dur=12000 interval=5000 deadline=20000 kind=2 probe=0 reverse=0 si=2700\n"));
+}
+std::string acknowledgeLine(unsigned node, uint32_t& trial, unsigned attended = 1) {
+    return "k" + std::to_string(node) + "," + id(trial) + "," + std::to_string(attended);
+}
+// Backlog S19, protocol 21: `Tk` retires the fence a velocity run's failed own quick stop left, on two
+// fresh reads of a released, still drive that is neither switched on nor enabled. Runs 382 to 385 and 395
+// to 398 each needed a guarded MCU reset for it. Anything else ends PREREQUISITE before the session is
+// asked; the route never writes, counts no motion and keeps faultBlocked().
+void testAcknowledgeStandstill() {
+    scenario = "acknowledge-standstill-parse";
+    E::RoutePlan p;
+    const std::string good = "k2,5,1";
+    CHECK(E::parseRouteCommand(good.data(), good.size(), p) && p.kind == E::RouteKind::ACKNOWLEDGE_STANDSTILL &&
+          p.node == 2 && p.trial == 5 && p.attended && !p.replaceBackup);
+    CHECK(std::strcmp(E::routeName(E::RouteKind::ACKNOWLEDGE_STANDSTILL), "acknowledge-standstill") == 0);
+    // RESTORE's optional replaceBackup is RESTORE's alone.
+    for (const char* text : {"k2,5", "k2,5,2", "k2,5,1,0", "k2,5,1,1"}) {
+        E::RoutePlan untouched;
+        CHECK(!E::parseRouteCommand(text, std::strlen(text), untouched) &&
+              untouched.kind == E::RouteKind::NONE);
+    }
+    scenario = "acknowledge-standstill";
+    std::unique_ptr<Rig> r(new Rig);
+    Drive& d = r->driver.drives[0];
+    releasedModeThree(d);
+    d.staleWord = 0x000b; // The run's own 000B is acknowledged and the shaft keeps turning.
+    uint32_t trial = 0;
+    qualified(*r, trial);
+    VelocitySpec quick;
+    quick.kind = 2;
+    quick.duration = 11500;
+    quick.deadline = 20000;
+    const E::RouteRecord& run = r->run(velocityLine(1, trial, quick));
+    CHECK(run.failure == E::RouteFailure::ACTION && r->one.velocityNeedsStop() && !r->one.faultBlocked());
+    const unsigned motion = r->route.motionAdmissions();
+    r->release();
+    CHECK(std::strcmp(r->start(acknowledgeLine(1, trial, 0)), "unattended") == 0);
+    const size_t first = r->driver.requests.size();
+    // Still enabled and turning: refused on the first condition each read fails, nothing asked.
+    const E::RouteRecord& turning = r->run(acknowledgeLine(1, trial));
+    CHECK(turning.failure == E::RouteFailure::PREREQUISITE && std::strcmp(turning.why, "unreleased") == 0);
+    CHECK(turning.checkPresent && !turning.checkPassed && turning.firstPresent && turning.terminalCount == 18);
+    CHECK(turning.standstillBefore == 0xff && turning.standstillAfter == 0xff && !turning.standstillAcknowledged);
+    CHECK(r->one.velocityNeedsStop() && r->downloadsFrom(first) == 0);
+    r->release();
+    // The drive stopped and released as trial 1370's did: 2100 0015 with the running latch, 6041 C050.
+    d.spins = false;
+    d.velocity = 0;
+    d.monitor = 0x0015;
+    d.status = 0xc050;
+    struct Case {
+        const char* why;
+        void (*drive)(Drive&);
+    };
+    const Case cases[] = {
+        {"status", [](Drive& f) { f.status = 0xc054; }},  // Operation enabled.
+        {"status", [](Drive& f) { f.status = 0x8033; }},  // Switched on.
+        {"unreleased", [](Drive& f) { f.monitor = 0x0005; }},
+        {"velocity", [](Drive& f) { f.velocity = -3; }},  // 606C -3, as six night soak stop reads showed.
+        {"position", [](Drive& f) { f.drift = 1; }},       // 6064 moves between the two reads.
+    };
+    for (const Case& k : cases) {
+        Drive saved = d;
+        k.drive(d);
+        const E::RouteRecord& refused = r->run(acknowledgeLine(1, trial));
+        if (std::strcmp(refused.why, k.why) != 0)
+            std::fprintf(stderr, "acknowledge %s: why=%s\n", k.why, refused.why);
+        CHECK(refused.failure == E::RouteFailure::PREREQUISITE && std::strcmp(refused.why, k.why) == 0);
+        CHECK(refused.standstillBefore == 0xff && !refused.standstillAcknowledged);
+        CHECK(r->one.velocityNeedsStop() && r->downloadsFrom(first) == 0);
+        r->release();
+        d = saved;
+    }
+    const E::RouteRecord& done = r->run(acknowledgeLine(1, trial));
+    if (done.failure != E::RouteFailure::NONE)
+        std::fprintf(stderr, "%s", r->dump().c_str());
+    CHECK(done.failure == E::RouteFailure::NONE && done.checkPassed && done.standstillAcknowledged);
+    CHECK(done.standstillBefore == 0x02 && done.standstillAfter == 0x00);
+    CHECK(!r->one.velocityNeedsStop() && !r->one.moveFenced() && !r->one.homeNeedsStop() && !r->one.faultBlocked());
+    CHECK(r->downloadsFrom(first) == 0 && r->route.motionAdmissions() == motion && done.motionTotal == motion &&
+          done.caseCount == 0);
+    const std::string text = r->dump();
+    char plan[96];
+    std::snprintf(plan, sizeof plan, "TRIAL_PLAN route=acknowledge-standstill node=1 trial=%lu attended=1\n",
+                  static_cast<unsigned long>(done.plan.trial));
+    CHECK(has(text, plan) && has(text, "TRIAL_STANDSTILL before=02 acknowledged=1 after=00\n"));
+    CHECK(has(text, "TRIAL_CHECK passed=1 blocks=1d 1001=00 603f=0000 2100=0015 6041=c050 6061=03 "));
+    r->release();
+    // Nothing left to retire: the same reads acknowledge again and change nothing.
+    const E::RouteRecord& again = r->run(acknowledgeLine(1, trial));
+    CHECK(again.failure == E::RouteFailure::NONE && again.standstillBefore == 0 && again.standstillAfter == 0);
+    CHECK(r->downloadsFrom(first) == 0);
+    r->release();
+}
 // HOME: the reads requestHome consumes, then its refusal before any write; no motion weight.
 void testHome() {
     scenario = "home-fresh";
@@ -4815,6 +5002,9 @@ void testCloseKeepsStopEvidence() {
     qualified(*q, trial);
     VelocitySpec quick;
     quick.kind = 2;
+    // S19: a QUICK_STOP needs its stop interval and fifteen service budgets after due.
+    quick.duration = 11500;
+    quick.deadline = 20000;
     const E::RouteRecord& own = q->run(velocityLine(1, trial, quick));
     CHECK(own.failure == E::RouteFailure::ACTION && q->one.velocityNeedsStop());
     CHECK(q->one.latestControl() && q->one.latestControl()->transfer.data[0] == 0x0b);
@@ -5959,8 +6149,9 @@ void testParseRangeProbe() {
     longest.reverse = 1;
     longest.up = longest.down = 2000;
     longest.deadline = 55000;
-    longest.duration = 54999;
+    longest.duration = 44999; // A QUICK_STOP's time after due exceeds its stop interval (S19).
     longest.interval = 5000;
+    longest.stopInterval = 10000;
     longest.kind = 2;
     longest.record = longest.dt = longest.vid = longest.pc = longest.rev = 4294967295ul;
     longest.hw = longest.sw = longest.mc = longest.fc = 65535;
@@ -6050,7 +6241,7 @@ void testVelocityRangeProbe() {
         char plan[160];
         std::snprintf(plan, sizeof plan,
                       "TRIAL_PLAN route=velocity node=1 trial=%lu attended=1 rpm=%u up=200 down=200 dur=12000 "
-                      "interval=5000 deadline=15500 kind=1 probe=1 reverse=0\n",
+                      "interval=5000 deadline=15500 kind=1 probe=1 reverse=0 si=0\n",
                       static_cast<unsigned long>(trial), rpm);
         CHECK(has(text, plan) && has(text, " gate=2 start=0 stop=0 ") &&
               has(text, " fc=0123 probe=1 reverseProbe=0\n"));
@@ -6200,7 +6391,7 @@ void testVelocityReverse() {
         char plan[200], evidence[80], summary[40], sample[40];
         std::snprintf(plan, sizeof plan,
                       "TRIAL_PLAN route=velocity node=1 trial=%lu attended=1 rpm=%u up=200 down=200 dur=12000 "
-                      "interval=5000 deadline=15500 kind=1 probe=%u reverse=1\n",
+                      "interval=5000 deadline=15500 kind=1 probe=%u reverse=1 si=0\n",
                       static_cast<unsigned long>(trial), k.rpm, k.probe);
         std::snprintf(evidence, sizeof evidence, " max=%u reverse=0 ", k.rpm);
         std::snprintf(summary, sizeof summary, " rpm=-%u code=", k.rpm);
@@ -6265,7 +6456,7 @@ void testVelocityReverse() {
     CHECK(stopTerminal && stopTerminal->admittedUs < c.stopDueUs);
     const std::string text = r->dump();
     CHECK(has(text, "TRIAL_VELOCITY own=1 state=3 ") && has(text, " needs=0 fenced=0 running=0 ") &&
-          has(text, " rpm=-6 code=") && has(text, " reverse=1\n") && has(text, " reverseProbe=1\n"));
+          has(text, " rpm=-6 code=") && has(text, " reverse=1 si=0\n") && has(text, " reverseProbe=1\n"));
     CHECK(has(text, "TRIAL_STOP kind=1 path=0 final=4 own=1 state=2 outcome=1 "));
 }
 // SUBDIVISION's line: K, node, trial, attended and the 2201 value, 400..51200.
@@ -7706,6 +7897,30 @@ void writeTranscript(const char* path, bool all) {
             }
             append(*nmt, command);
         }
+        // Backlog S19, protocol 21: a velocity run whose own quick stop stays unconfirmed (its 000B is
+        // acknowledged and the fake keeps turning) leaves the needs-stop fence; once the drive reads released
+        // and still, as trial 1370's did (2100 0015, 6041 C050, 606C 0), the acknowledgment retires it with two
+        // full reads and no write. Only the acknowledgment's record is in the transcript.
+        std::unique_ptr<Rig> a(new Rig);
+        Drive& still = a->driver.drives[0];
+        releasedModeThree(still);
+        still.staleWord = 0x000b;
+        trial = 0;
+        qualified(*a, trial);
+        VelocitySpec quick;
+        quick.kind = 2;
+        quick.duration = 11500;
+        quick.deadline = 20000;
+        CHECK(a->run(velocityLine(1, trial, quick)).failure == E::RouteFailure::ACTION &&
+              a->one.velocityNeedsStop());
+        a->release();
+        still.spins = false;
+        still.velocity = 0;
+        still.monitor = 0x0015;
+        still.status = 0xc050;
+        const std::string acknowledge = acknowledgeLine(1, trial);
+        CHECK(a->run(acknowledge).failure == E::RouteFailure::NONE && !a->one.velocityNeedsStop());
+        append(*a, acknowledge);
     }
     std::FILE* file = std::fopen(path, "wb");
     CHECK(file);
@@ -9468,6 +9683,8 @@ int main(int argc, char** argv) {
     testVelocityFallbackStop();
     testVelocityEnableWindow();
     testVelocityJointRunningStopBound();
+    testVelocityStopInterval();
+    testAcknowledgeStandstill();
     testHome();
     testVelocityHomePlan();
     testParseVelocityTarget();

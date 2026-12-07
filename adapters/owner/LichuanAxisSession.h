@@ -549,7 +549,9 @@ class AxisSession {
      * @param[in] profile Reviewed native ramp times in milliseconds.
      * @param[in] axis Borrowed stationary configuration through terminal settlement. Its generation
      * and native rate destination are rechecked at admission and by preflight at controller handover.
-     * @param[in] options Fixed polling, service and stop settlement budgets.
+     * @param[in] options Fixed polling, service and stop settlement budgets. The requested stop reads
+     * the drive every velocityStopIntervalUs: options.stopPollIntervalUs (or pollIntervalUs when zero)
+     * for the stop at or after due, pollIntervalUs for an earlier one after a failure.
      * @param[in] deadlineUs Exclusive immutable processing-time cutoff in microseconds.
      * @param[in] nowUs Nondecreasing preparation time in microseconds.
      * @return Preparation status; refusal publishes nothing and admits no work.
@@ -904,6 +906,28 @@ class AxisSession {
      * or for a read that is older, of another binding, earlier than the latest write, or that reports
      * running or a nonzero velocity. */
     bool acknowledgeStandstill(const MotorControlCAN::LICHUAN_C::ReadContext& state, uint64_t maximumAgeUs,
+                               uint64_t nowUs, uint64_t earliestUs = 0) noexcept;
+    /** Clear the same fences on two fresh reads that both report a released drive at rest (backlog S19).
+     * 2100 running may stay set: after a moving quick stop both specimens kept it latched with the drive
+     * released (2100=0015, 6041=C050, 606C 0 and 6064 still; reads 1514 and 1608, prompt 66 trial 1370), and
+     * the latch stays for minutes, so the one-read form refuses that drive. Here the drive's own release
+     * report, the absent switch-on and enable bits and a 6064 repeated across the two reads stand for it, as
+     * a velocity run's own mode 3 quick stop settles on them. The caller takes the same responsibility as
+     * with the one-read form; this sends nothing, claims no position, and faultBlocked() and clearBlocked()
+     * stay.
+     * @param[in] earlier The first complete SDO read of this axis: MONITORS, STATUS and FEEDBACK, each block
+     * younger than maximumAgeUs and acquired after this session's latest write and earliestUs.
+     * @param[in] later The second such read, every block acquired after the last of earlier's. A TPDO
+     * decision substitutes for neither.
+     * @param[in] maximumAgeUs Inclusive age guard for every block of both reads in microseconds, or zero to
+     * disable expiry.
+     * @param[in] nowUs Nondecreasing supplied microseconds.
+     * @param[in] earliestUs Inclusive earliest acquisition timestamp for every block of both reads.
+     * @return True when the fences are clear. False, with nothing changed, while an operation is active or
+     * unless both reads report 2100 bit 4 (released) set, 6041 bits 1 and 2 (switched on, operation enabled)
+     * clear and 606C 0, with one 6064. */
+    bool acknowledgeStandstill(const MotorControlCAN::LICHUAN_C::ReadContext& earlier,
+                               const MotorControlCAN::LICHUAN_C::ReadContext& later, uint64_t maximumAgeUs,
                                uint64_t nowUs, uint64_t earliestUs = 0) noexcept;
     /** @return Retained context of the latest requestClearAlarm, requestCounterZero, requestModeSelect or
      * requestRelease; EMPTY if none was prepared since open. They share this one slot, so a new request of

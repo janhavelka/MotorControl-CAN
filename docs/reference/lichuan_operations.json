@@ -723,6 +723,7 @@
         "noteVelocityTransmission": 1,
         "noteVelocityWithdrawal": 1,
         "serviceVelocity": 1,
+        "velocityStopIntervalUs": 1,
         "advanceVelocityStop": 3,
         "validateVelocityStop": 1,
         "prepareVelocityStop": 1,
