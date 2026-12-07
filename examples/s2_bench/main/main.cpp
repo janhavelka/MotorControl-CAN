@@ -1199,14 +1199,14 @@ void formatTiming(const TimingWindow& w, unsigned index, char* out, size_t size)
     } else {
         // One row index for both tables. 9f9d5c0e moved the queue rows from 4 to 5 for only one of
         // them, so the last row read past `names` and `s` panicked the MCU (2026-12-07, runs 031/032).
-        enum { FIRST_QUEUE_LINE = 5 };
+        const unsigned firstQueueLine = 5, queueLines = unsigned(TIMING_LINES) - firstQueueLine;
         const auto& s = w.runtime;
         static const char* const names[] = {"command", "result", "event", "tx", "rx", "trace"};
         const E::CanQueueStats* const queues[] = {&s.command, &s.results, &s.event, &s.tx, &s.rx, &s.trace};
-        static_assert(sizeof names / sizeof names[0] == TIMING_LINES - FIRST_QUEUE_LINE, "one name per queue row");
-        static_assert(sizeof queues / sizeof queues[0] == TIMING_LINES - FIRST_QUEUE_LINE, "one queue per row");
-        const unsigned row = index - FIRST_QUEUE_LINE;
-        if (index < FIRST_QUEUE_LINE || row >= sizeof names / sizeof names[0]) {
+        static_assert(sizeof names / sizeof names[0] == queueLines, "one name per queue row");
+        static_assert(sizeof queues / sizeof queues[0] == queueLines, "one queue per row");
+        const unsigned row = index - firstQueueLine;
+        if (index < firstQueueLine || row >= queueLines) {
             formatLine(out, size, "TIMING unknown row=%u\n", index);
             return;
         }
