@@ -1081,7 +1081,7 @@ SESSIONS refused reason=stop node1=0 node2=0; nothing sent, nothing else changed
   fence after an own quick stop's `DEADLINE` was already unresolvable before `x` (the drive had
   released), and `x` did not change that (backlog S34). From route protocol 21 `acknowledge-standstill`
   (`Tk`, in the route table) retires that fence on two fresh reads of the released, still drive, with
-  no write and no MCU reset (backlog S19; host-tested only).
+  no write and no MCU reset (backlog S19; on node 1, trial 285 on 2026-12-08).
 - **What it keeps.** The session objects are stationary and the next route on that node reopens the
   same one on a new reservation, so every fact that refuses later work survives, unlike across an EN
   reset: the move fence, the clear and fault blocks, the velocity and home needs-stop facts, the

@@ -210,7 +210,8 @@ Examples, console and tools:
 - `AxisSession::acknowledgeStandstill` clears the move, velocity and homing stop fences
   on one fresh read, or on two complete SDO reads that admit `2100` running still latched
   (as both specimens report after a moving quick stop: `2100=0015`, `6041=C050`). It sends
-  nothing.
+  nothing. Observed on 2026-12-08: the bench `Tk` route cleared node 1's velocity fence
+  after a `DEADLINE` quick stop with SDO uploads only, and the next run needed no MCU reset.
 - With `StopPolicy::attendedExperiment`, `validateHaltedVelocityReport` (after an MCU
   restart) and `validateHaltedVelocityQuickStop` (after a velocity run's own HALT) allow
   one unqualified `000B` from a drive halted at `9437`/`0001`. It clears no fence.
@@ -268,7 +269,10 @@ Examples, console and tools:
   `MEASURED`.
 - `VelocityOptions::enableWindowUs` and `enableSpacingUs` bound the wait for the enable
   report after word 15. `stopPollIntervalUs` sets the poll interval of the run's own stop
-  at or after `stopDueUs`, and `velocityStopIntervalUs(run)` reports it.
+  at or after `stopDueUs`, and `velocityStopIntervalUs(run)` reports it. Observed: at
+  30 rpm the run's quick stop confirmed on two checks before the deadline at 1700 ms and
+  4500 ms; at 2000 rpm and 4500 ms the first check still read the drive turning and the
+  run ended `DEADLINE`, so a stop from speed needs a shorter interval.
 - `VelocityEvidence::rangeProbe` (up to 6000 rpm, ramps of at least 200 ms) and
   `reverseProbe` (negative rates as two's complement `60FF`, 2 rpm sign margin) under the
   attended experiment. A probe run qualifies nothing.

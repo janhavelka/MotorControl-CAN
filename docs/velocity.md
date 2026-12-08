@@ -370,8 +370,16 @@ nothing guarantees. A HALT completes on one not-running cycle and keeps the `req
 reserve alone. In trial 1370 (2026-12-05, 4250 rpm) the first stop check, 6 ms after `000B`, still
 read `606C` 3616, the next, 4.05 s later, read `2100=0015` with `606C` 0, and no third check fitted the
 5000 ms after due, so the run ended `DEADLINE` with `uncertain=1` ([backlog S19](backlog.md)). The S2
-bench line's field and plan are in [hardware bench](hardware_bench.md#attended-bench-routes). Host-tested
-only.
+bench line's field and plan are in [hardware bench](hardware_bench.md#attended-bench-routes).
+
+Bench, QUICK_STOP on node 1 at 30 rpm: the stop was confirmed by two checks before the deadline with a
+stop interval of 1700 ms and 5000 ms after due (trial 224, image H, 2026-12-07) and of 4500 ms and 8000 ms
+after due (trials 281 and 286, image K, 2026-12-08, [record](bench/20261208-attended/README.md)). Trial 284
+(2000 rpm, 4500 ms, 8000 ms after due) repeated trial 1370 on purpose: the first check, which ended 55 ms
+after the stop word was admitted, read `2100=0014`, `6041=C050` and `606C` 980; the next, 4.5 s later,
+read `2100=0015` and `606C` 0; no third check fitted, so the run ended `DEADLINE` with `uncertain=1` and
+`velocityNeedsStop()`. The admission rule guarantees two checks after due, not that the first sees a
+standstill: a stop from speed needs a stop interval short enough for a third.
 
 ### Acknowledging a released standstill (backlog S19)
 
@@ -388,7 +396,10 @@ operation enabled) clear and `606C` 0, with the same `6064`. The call then clear
 false and changes nothing. It sends nothing and claims no position, `faultBlocked()` and
 `clearBlocked()` stay, and the caller takes the responsibility a checked stop would carry. The
 [session header](../adapters/owner/LichuanAxisSession.h) holds the contract; the S2 bench `Tk` route
-uses it ([hardware bench](hardware_bench.md#attended-bench-routes)). Host-tested only.
+uses it ([hardware bench](hardware_bench.md#attended-bench-routes)). Bench, image K, 2026-12-08: after
+trial 284, `Tk` (trial 285) read `2100=0015`, `6041=C050`, `606C` 0 and the same `6064` on two complete reads,
+cleared the velocity needs-stop fence (`before=02 after=00`) with 18 SDO uploads and no write, and the next
+velocity run (trial 286) was admitted and stopped normally without an MCU reset.
 
 ## Trial 1009 (2026-11-09)
 

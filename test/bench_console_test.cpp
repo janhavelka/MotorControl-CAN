@@ -822,8 +822,9 @@ void velocityRig(Rig& r, uint32_t& trial) {
 }
 // The velocity arming line: HALT (1) or QUICK_STOP (2) as the run's stop kind, then the stop budgets.
 std::string velocityArming(uint32_t& trial, unsigned stopKind = 1, const char* budgets = "1500,1500,500",
-                           unsigned maximumRpm = 6) {
-    return "B1," + id(trial) + ",1," + std::to_string(maximumRpm) + ",200,200,5000,351,2," + std::to_string(stopKind) + "," +
+                           unsigned maximumRpm = 6, unsigned intervalMs = 5000) {
+    return "B1," + id(trial) + ",1," + std::to_string(maximumRpm) + ",200,200," + std::to_string(intervalMs) +
+           ",351,2," + std::to_string(stopKind) + "," +
            std::to_string(DEVICE_TYPE) + "," + std::to_string(HARDWARE) + "," + std::to_string(SOFTWARE) + "," +
            std::to_string(VENDOR) + "," + std::to_string(PRODUCT) + "," + std::to_string(REVISION) + "," +
            std::to_string(MODEL) + "," + std::to_string(FIRMWARE) + "," + budgets;
@@ -1125,6 +1126,37 @@ void testVelocityArming() {
     CHECK(stopped && d.velocity == 0);
     CHECK(r->route.motionAdmissions() == before + 2); // The run and its own stop, as VELOCITY counts them.
     wholeLines(r->uart.output);
+}
+// Backlog S52: the library's quick-stop deadline rule at the console. The console gives `velocity ... fast`
+// its duration plus ten seconds, so the time after due is 10000 ms. A QUICK_STOP run needs the armed read
+// interval plus 15 service budgets (2 x the 175 ms response timeout = 350 ms each, 5250 ms) to be less
+// than that: 4749 ms is admitted, 4750 ms is refused before any write.
+void testVelocityQuickStopIntervalBoundary() {
+    for (unsigned variant = 0; variant != 2; ++variant) {
+        const bool refused = variant == 1;
+        const unsigned intervalMs = refused ? 4750 : 4749;
+        scenario = refused ? "velocity-quick-interval-4750" : "velocity-quick-interval-4749";
+        std::unique_ptr<Rig> r(new Rig);
+        uint32_t trial = 0;
+        velocityRig(*r, trial);
+        CHECK(has(r->command("@50 timing response 175000", 100), "\"response_us\":175000"));
+        CHECK(r->run(velocityArming(trial, 2, "1500,1500,500", 6, intervalMs)).failure == E::RouteFailure::NONE);
+        r->turns(2);
+        const uint8_t before = r->route.motionAdmissions();
+        const size_t first = r->driver.requests.size();
+        const std::string reply = r->command("@3 velocity 6 rpm native 12000 configured fast", 1500);
+        if (refused) {
+            CHECK(has(reply, "\"id\":3,\"command\":\"velocity\",\"ok\":false"));
+            CHECK(has(reply, "velocity deadline lacks a quick stop's second check after due (stop interval)"));
+            CHECK(r->driver.requests.size() == first && r->route.motionAdmissions() == before);
+            CHECK(!r->one.velocityActive() && !r->one.velocityNeedsStop());
+        } else {
+            CHECK(has(reply, "\"result\":\"accepted\""));
+            CHECK(r->one.velocityActive() && r->driver.requests.size() > first);
+            settle(*r);
+        }
+        wholeLines(r->uart.output);
+    }
 }
 // A local cancel of a running console velocity would withdraw its own stop at the due time, its only software
 // bound: ProbeMotion refuses it, by request ID and without one, and the run's stop still leaves at its due time.
@@ -2162,6 +2194,7 @@ int main() {
     testConsoleStop();
     testScaleAndMoveby();
     testVelocityArming();
+    testVelocityQuickStopIntervalBoundary();
     testExplicitVelocityChangeArming();
     testExplicitMoveChangeArming();
     testRecordBoundMove();

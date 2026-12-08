@@ -356,8 +356,10 @@ fields, checks, records and runner options are in the
 The shared console sets no stop interval: its velocity stop keeps the armed `pollIntervalUs` (on the
 S2 bench, the `TB` or `Te` arming line's interval), and the library's new quick-stop deadline rule
 applies to `velocity ... fast`, whose deadline is its duration plus ten seconds. At a 175 ms response
-timeout an armed interval of 4750 ms or more therefore refuses a `fast` run before any write. `CanRuntimeMotion::acknowledgeStandstill` still calls the one-read
-form. Neither addition has run on hardware.
+timeout an armed interval of 4750 ms or more therefore refuses a `fast` run before any write
+(`testVelocityQuickStopIntervalBoundary`). `CanRuntimeMotion::acknowledgeStandstill` still calls the
+one-read form. On 2026-12-08 the bench `--stop-interval-ms` and `Tk` ran on node 1
+([record](bench/20261208-attended/README.md)); the console refusal is host-tested only.
 
 ## Shared-image smoke check (test-only)
 
