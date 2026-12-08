@@ -498,8 +498,9 @@ Examples, console and tools:
 - Sustained 10 ms two-axis SYNC missed on the 2026-12-05 images and on image `89cad59b`
   (996 and 2287 slots, 2026-12-07), where the failing slots were sent in their window and
   read late (backlog S33). With slots judged at the owner's time, image `65cc7e97`
-  completed 180,000 of 180,000 slots in 30 minutes on the board; the host wire capture of
-  that run covers only its first 80 s (S45). 20 ms ran 30 minutes on the board.
+  completed 180,000 of 180,000 slots in 30 minutes on the board, and a repeat on
+  2026-12-08 was captured in full by the host after the probe firmware update (S45).
+  20 ms ran 30 minutes on the board.
 - Homing, wired stop and switch trials, the watchdog, ESP32-S3 and PSRAM boards, the
   Arduino S2 build and related-model fixtures are not qualified.
 - Many 2026-12 example and bench changes are host-tested only; their bench checks are

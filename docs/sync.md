@@ -159,6 +159,10 @@ then completed 180,000 of 180,000 slots at 10 ms in 30 minutes on both nodes
 age of 10.0 to 10.8 ms, which the old rule would have missed). The host wire
 capture of that run covers only its first 80 s (UART byte loss, backlog S45); see
 the [bench record](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/bench/20261207-attended/README.md).
+On 2026-12-08, after the ESP-Prog-2 firmware update, the same image repeated the
+30-minute run with 180,000 of 180,000 slots, and the host captured all of it:
+TPDO1 from both nodes 180,000 times each, gaps 7.2 to 15.1 ms, mean 10.0 ms, no
+capture gap ([bench record](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/bench/20261208-attended/README.md)).
 
 The host watch retains all raw frame types in `ids`. Separate `tpdos` counts
 and interval metrics require standard data frames on `181`/`182` with the
