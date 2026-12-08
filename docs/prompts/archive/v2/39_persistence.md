@@ -1,12 +1,14 @@
+> Completed prompt of promptset version 2, archived on 2026-12-08 for traceability. Do not execute this copy. [PROGRESS](../../PROGRESS.md) records its state and [report 39](../../../reports/prompt_39.md) what it delivered; the [prompt index](../../README.md) lists the active prompts. Relative links in this copy point to the current files.
+
 # Prompt 39 Persistence reset and reconciliation
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [24](archive/v2/24_owner_recovery.md), [38](38_communication_commissioning.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [24](24_owner_recovery.md), [38](38_communication_commissioning.md).
 
 ## Objective and boundaries
 
 Complete reviewed typed save, reset and explicit restore workflows with retained effects and post-change reconciliation. This prompt closes the assigned persistent native rows; it does not invent a universal defaults dump, transactional rollback or a factory-reset-based test setup.
 
-Apply [CONVENTIONS](CONVENTIONS.md#3-motion-typed-reads-and-terminal-evidence), its [owner contract](CONVENTIONS.md#4-one-application-can-owner), and [MULTIDRIVE](MULTIDRIVE.md). Persistent commands are vendor/profile-specific even when another drive uses the same object index.
+Apply [CONVENTIONS](../../CONVENTIONS.md#3-motion-typed-reads-and-terminal-evidence), its [owner contract](../../CONVENTIONS.md#4-one-application-can-owner), and [MULTIDRIVE](../../MULTIDRIVE.md). Persistent commands are vendor/profile-specific even when another drive uses the same object index.
 
 ## Read and audit
 
@@ -14,7 +16,7 @@ For this prompt, refresh MotorControl-RS HEAD and dirty state and read the RS co
 
 ### Concrete evidence to recheck
 
-The [source tables](../audit/LICHUAN_OBJECT_FACTS.md) identify `0x2300:00` as U16, value 2 save and value 1 restore factory parameters. Standard `0x1010/0x1011` objects are absent; do not substitute generic `save`/`load` signatures. The same index `0x2300` is NanoJ Control on Nanotec N5 and absent in EPOS4 rel13740, whose `1010/1011` signatures do not apply to this EDS. No usable flash completion time, endurance or complete persistence scope is established. The [public example](../audit/LICHUAN_PUBLIC_IMPLEMENTATIONS.md) saves during zeroing; reject that hidden coupling and test that reference/fault operations cannot issue persistence writes.
+The [source tables](../../../audit/LICHUAN_OBJECT_FACTS.md) identify `0x2300:00` as U16, value 2 save and value 1 restore factory parameters. Standard `0x1010/0x1011` objects are absent; do not substitute generic `save`/`load` signatures. The same index `0x2300` is NanoJ Control on Nanotec N5 and absent in EPOS4 rel13740, whose `1010/1011` signatures do not apply to this EDS. No usable flash completion time, endurance or complete persistence scope is established. The [public example](../../../audit/LICHUAN_PUBLIC_IMPLEMENTATIONS.md) saves during zeroing; reject that hidden coupling and test that reference/fault operations cannot issue persistence writes.
 
 ## Implement
 
@@ -37,6 +39,6 @@ Run direct public APIs through the real fake owner, preserving historical errors
 
 ## Documentation and delegation
 
-Apply [DOCUMENTATION](DOCUMENTATION.md), [MAINTAINABILITY](MAINTAINABILITY.md) and [DELEGATION](DELEGATION.md). A new header or source needs `CMakeLists.txt`, `test/package_test.py`, `scripts/check_repository.py` and `test/repository_test.py` updated together. Publish, in `docs/commissioning.md`, the commissioning order, save/reset distinctions and restore failure examples with Doxygen. One implementer owns each workflow; delegate independent source verification and require stronger review for uncertain writes, restart and route reconciliation.
+Apply [DOCUMENTATION](../../DOCUMENTATION.md), [MAINTAINABILITY](../../MAINTAINABILITY.md) and [DELEGATION](../../DELEGATION.md). A new header or source needs `CMakeLists.txt`, `test/package_test.py`, `scripts/check_repository.py` and `test/repository_test.py` updated together. Publish, in `docs/commissioning.md`, the commissioning order, save/reset distinctions and restore failure examples with Doxygen. One implementer owns each workflow; delegate independent source verification and require stronger review for uncertain writes, restart and route reconciliation.
 
 Record closure in `docs/reports/prompt_39.md`, update coverage/setup docs and commit and sync on the recorded execution branch. Complete verified checkpoints may be synchronized during the prompt; no hardware action or publication is implied.

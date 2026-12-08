@@ -7,7 +7,7 @@ enable, and nobody was at the bench.
 
 ## Scope
 
-[Prompt 56](../prompts/56_host_throughput.md), from the
+[Prompt 56](../prompts/archive/v2/56_host_throughput.md), from the
 [host throughput report](2026-11-12_host_throughput.md). The user's direction of 2026-11-19 kept
 review and self-repair short: one independent review pass, important findings only.
 

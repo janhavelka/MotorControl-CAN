@@ -79,7 +79,7 @@ in 7); this scan also finds 5889, node 2 at 3000 rpm with 500 ms ramps, the same
 The enable record keeps `8050/0011`: its 44 enables from that report all succeeded, and no mode 1 enable has run in
 the S21 state, so there is no mode 1 counterexample. But the hazard is the same report: the start report cannot
 detect the state, so a mode 1 enable from `8050/0011` after such an FF05 may move at word 7 exactly as these
-velocity enables did. The record does not guard against it. [Prompt 72](../prompts/72_enable_fault_guards.md) owns
+velocity enables did. The record does not guard against it. [Prompt 72](../prompts/archive/v2/72_enable_fault_guards.md) owns
 the word 7 guard and the mode 1 bench step in that state; until then the hazard stays open.
 
 ## Not covered

@@ -2,9 +2,9 @@
 
 Execute this stage under the [execution contract](execution_contract.md).
 Status: NOT STARTED. Needs the implemented subsets of 02b-10 and, for item 2, prompt
-[64](../64_common_axis_interface.md) (software implemented, `066158a5`); package work follows prompt
-[65](../65_application_package.md) (software implemented, `ff96e72f`), node tables prompt
-[75](../75_runtime_node_table.md), the identifier check prompt [63](../63_mixed_protocols.md), and RPDO frames
+[64](../archive/v2/64_common_axis_interface.md) (software implemented, `066158a5`); package work follows prompt
+[65](../archive/v2/65_application_package.md) (software implemented, `ff96e72f`), node tables prompt
+[75](../archive/v2/75_runtime_node_table.md), the identifier check prompt [63](../63_mixed_protocols.md), and RPDO frames
 stay prompt [61](../61_drive_configuration.md)'s one-shot `admitRpdo`. Owns EP-D20. Reinspect landed Lichuan and
 other family changes before extending the 02b seams. Each shared change below (console read path, identifier
 check, `RuntimeNodeEntry`) follows the [canopen_shared README](../canopen_shared/README.md) claim protocol:

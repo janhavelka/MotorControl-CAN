@@ -1,6 +1,8 @@
+> Completed prompt of promptset version 2, archived on 2026-12-08 for traceability. Do not execute this copy. [PROGRESS](../../PROGRESS.md) records its state and [report 27](../../../reports/prompt_27.md) what it delivered; the [prompt index](../../README.md) lists the active prompts. Relative links in this copy point to the current files.
+
 # Prompt 27 TWAI adapter and SDK evidence
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [24](archive/v2/24_owner_recovery.md), [26](archive/v2/26_native_examples.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [24](24_owner_recovery.md), [26](26_native_examples.md).
 
 ## Objective and boundaries
 
@@ -8,7 +10,7 @@ Implement one thin ESP32 TWAI adapter against a selected, pinned SDK interface. 
 
 ## Read and audit
 
-Inspect RS platform/transport boundaries, ADS1115 and INA228 adapter examples and current FieldCore ownership assumptions. Then read the exact pinned ESP-IDF/TWAI API, implementation and MCU requirements; distinguish those facts from latest online examples or a different release. Inspect the selected Arduino dependency's underlying SDK version before deciding whether it can share this adapter unchanged. Apply frame/owner rules in [CONVENTIONS.md](CONVENTIONS.md) and [MULTIDRIVE.md](MULTIDRIVE.md), plus [DOCUMENTATION.md](DOCUMENTATION.md), [MAINTAINABILITY.md](MAINTAINABILITY.md) and [DELEGATION.md](DELEGATION.md).
+Inspect RS platform/transport boundaries, ADS1115 and INA228 adapter examples and current FieldCore ownership assumptions. Then read the exact pinned ESP-IDF/TWAI API, implementation and MCU requirements; distinguish those facts from latest online examples or a different release. Inspect the selected Arduino dependency's underlying SDK version before deciding whether it can share this adapter unchanged. Apply frame/owner rules in [CONVENTIONS.md](../../CONVENTIONS.md) and [MULTIDRIVE.md](../../MULTIDRIVE.md), plus [DOCUMENTATION.md](../../DOCUMENTATION.md), [MAINTAINABILITY.md](../../MAINTAINABILITY.md) and [DELEGATION.md](../../DELEGATION.md).
 
 ## Implement
 
@@ -25,6 +27,6 @@ Test queue rejection, delayed or unavailable completion evidence, TX error, bus-
 
 ## Documentation and delegation
 
-Update adapter/source-map documentation, configuration requirements, Doxygen and CHANGELOG together. Retain SDK source/version references and the evidence table so future upgrades can recheck assumptions. A normal engineering agent may implement fake-driver tests after the interface is fixed; a stronger reasoning reviewer independently checks stale TX retirement and completion ambiguity. The lead owns the adapter contract and integrates tests under [DELEGATION.md](DELEGATION.md); workers perform no hardware or Git operations.
+Update adapter/source-map documentation, configuration requirements, Doxygen and CHANGELOG together. Retain SDK source/version references and the evidence table so future upgrades can recheck assumptions. A normal engineering agent may implement fake-driver tests after the interface is fixed; a stronger reasoning reviewer independently checks stale TX retirement and completion ambiguity. The lead owns the adapter contract and integrates tests under [DELEGATION.md](../../DELEGATION.md); workers perform no hardware or Git operations.
 
 Close this prompt's owned scope and checks; record `docs/reports/prompt_27.md`, verified SDK limits and remaining physical prerequisites. Commit and sync on the same recorded execution branch before handoff, including useful complete checkpoints when appropriate.

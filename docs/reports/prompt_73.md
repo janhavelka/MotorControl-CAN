@@ -77,7 +77,7 @@ HALT terminal to the QUICK_STOP request. With a target of 4000, node 2 reported
 4000 at both reads. No position tolerance was inferred.
 
 The subsequent 44-upload, two-node regression verified released standstill and
-the five original settings on each drive. HM5 remains deferred to owner return:
+the five original settings on each drive. HM5 was deferred here; it ran on 2026-12-05 (prompt 66 run 261, below). At the time:
 both saved modes are 1, and simultaneous velocity operation would require keeping
 one drive in mode 3 while selecting the other. The historical fault-injection
 cases also retain their existing fixture limitations. The installed map cannot

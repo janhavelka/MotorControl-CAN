@@ -1,6 +1,8 @@
+> Completed prompt of promptset version 2, archived on 2026-12-08 for traceability. Do not execute this copy. [PROGRESS](../../PROGRESS.md) records its state and [report 62](../../../reports/prompt_62.md) what it delivered; the [prompt index](../../README.md) lists the active prompts. Relative links in this copy point to the current files.
+
 # Prompt 62 Wired stop line and host-loss watchdog
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [21](21_io_settings.md), [42](archive/v2/42_cli_motion_routes.md), [53](53_multi_axis.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [21](21_io_settings.md), [42](42_cli_motion_routes.md), [53](53_multi_axis.md).
 
 ## Objective and boundaries
 
@@ -22,14 +24,14 @@ run, so a broken wire, a lost supply or a dead MCU stops the drives; a plain pul
 MCU can freeze its pin at the run level; a watchdog that needs a changing signal (a charge pump, a retriggerable
 monostable or a supervisor IC's watchdog input) drops the line when the toggling stops. The CANopen way, a drive-side
 heartbeat consumer (`1016`) with an abort-connection reaction (`6007`), does not exist in the Lichuan EDS (backlog D10,
-M14), so this line is the host-loss stop for this family. The [host-loss guide](../host_loss.md) records the failure
+M14), so this line is the host-loss stop for this family. The [host-loss guide](../../../host_loss.md) records the failure
 cases, the wiring sketch and candidate watchdog chips; [prompt 69](69_application_io_watchdog.md) adds the watchdog IC,
 MCU input and output examples on top of this prompt.
 
 Boundaries: the installed core never drives MCU pins (no device I/O); GPIO, pin choice and the watchdog circuit belong
 to the application and board; there is no default pin, the pin is a required board fact. DI configuration is explicit
 and volatile, never a startup or recovery side effect, and uses only this profile's documented function and polarity
-values ([I/O settings](../io_settings.md), EN86/ZH86 p8). Releasing the line never enables a drive, clears a fault or
+values ([I/O settings](../../../io_settings.md), EN86/ZH86 p8). Releasing the line never enables a drive, clears a fault or
 restarts motion. An unconnected terminal does not mean its function is disabled. Nothing here is safety-rated; a
 certified emergency stop removes motor power by machine design.
 
@@ -41,8 +43,8 @@ dirty state and seam match the last recorded row, write "unchanged since prompt 
 must name a behavior adopted or rejected, with path and symbol. This does not relax vendor evidence, safety,
 uncertainty or verification rules. Reopen EN86/ZH86 p8 and OP86 p7 for the DI functions and polarity, the ledger rows
 `2400`, `2101` and `60FD`, `prepareIoSettings`, the prompt 21 and 53 reports and backlog M15. Apply
-[CONVENTIONS.md](CONVENTIONS.md), [MULTIDRIVE.md](MULTIDRIVE.md), [DOCUMENTATION.md](DOCUMENTATION.md),
-[MAINTAINABILITY.md](MAINTAINABILITY.md) and [DELEGATION.md](DELEGATION.md).
+[CONVENTIONS.md](../../CONVENTIONS.md), [MULTIDRIVE.md](../../MULTIDRIVE.md), [DOCUMENTATION.md](../../DOCUMENTATION.md),
+[MAINTAINABILITY.md](../../MAINTAINABILITY.md) and [DELEGATION.md](../../DELEGATION.md).
 
 ## Implement
 
@@ -60,7 +62,7 @@ uncertainty or verification rules. Reopen EN86/ZH86 p8 and OP86 p7 for the DI fu
    sends every per-axis stop and settles each axis from its own observation; the line state is part of the group
    result. Losing the line during motion is reported per axis like any other stop cause.
 4. Console and bench: `stopline status|stop|release`, an explicit volatile `io stop-input DI FUNCTION POLARITY` on
-   the selected axis (corrected 2026-12-01 from `ID DI ...`, [report](../reports/prompt_62.md) decision 5), and
+   the selected axis (corrected 2026-12-01 from `ID DI ...`, [report](../../../reports/prompt_62.md) decision 5), and
    bench routes for the trials below.
 5. Trials, run only when the user has wired the optocoupler (a physical action by the user), per drive and per
    function 5 and 6: drop the line during a slow velocity run and during a move; record the time from the line change

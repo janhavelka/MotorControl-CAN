@@ -2,7 +2,7 @@
 
 ## Scope and result
 
-Re-read the full [original prompt](../prompts/19_typed_reads.md), shared contracts,
+Re-read the full [original prompt](../prompts/archive/v2/19_typed_reads.md), shared contracts,
 actual implementation and `bdf833e..a97df67` diff. Entry revision `a97df67d5fa600902380abf779eafe1aa64e2196`;
 branch `promptset/motorcontrol-can`, upstream `origin/promptset/motorcontrol-can`.
 Fresh fetch found no incoming changes; entry tree/index were clean. This is an

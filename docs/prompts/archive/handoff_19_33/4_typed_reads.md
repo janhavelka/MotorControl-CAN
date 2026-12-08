@@ -4,7 +4,7 @@
 
 Execute this packet fully. Apply [COMMON.md](COMMON.md).
 
-Prerequisite: packet 3 (W3), as recorded in this handoff's index. This packet implements W4 and the remaining assigned software scope of [original prompt 19](../../19_typed_reads.md). It does not implement discovery, communication writes or every readable catalogue entry.
+Prerequisite: packet 3 (W3), as recorded in this handoff's index. This packet implements W4 and the remaining assigned software scope of [original prompt 19](../v2/19_typed_reads.md). It does not implement discovery, communication writes or every readable catalogue entry.
 
 ## Read the actual contract
 

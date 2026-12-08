@@ -4,7 +4,7 @@
 
 Execute this packet fully. Apply [COMMON.md](COMMON.md).
 
-Prerequisite: packet 12, as recorded in this handoff's index. Resume [original prompt 21](../../21_io_settings.md). Complete its independently supported I/O groups and investigate the remaining address/function/output gates. Do not make optional DO/filter qualification a prerequisite for unrelated motion work.
+Prerequisite: packet 12, as recorded in this handoff's index. Resume [original prompt 21](../v2/21_io_settings.md). Complete its independently supported I/O groups and investigate the remaining address/function/output gates. Do not make optional DO/filter qualification a prerequisite for unrelated motion work.
 
 ## Read code, corrections and originals
 

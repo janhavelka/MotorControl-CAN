@@ -114,14 +114,14 @@ in the seam table before the shared edit, following that README's claim, land an
 consume rules. If another family claimed or landed a seam first, the Nanotec stage
 waits for it or extends it and builds no copy. S12 (owner-admitted RTR) is not
 claimed: Nanotec documents a heartbeat consumer, and node guarding stays BLOCKED
-(09b). S4 (common axis table) belongs to [prompt 64](../64_common_axis_interface.md),
-S5 (optional packages) to [prompt 65](../65_application_package.md) and S9 (second
+(09b). S4 (common axis table) belongs to [prompt 64](../archive/v2/64_common_axis_interface.md),
+S5 (optional packages) to [prompt 65](../archive/v2/65_application_package.md) and S9 (second
 protocol on one interface) to [prompt 63](../63_mixed_protocols.md); Nanotec consumes
 S4 and S5 when they land. It does not need S9, because Nanotec and Lichuan share the
 CANopen domain; a shared interface instead needs the recorded same-domain analysis
 of canopen_shared 02 "Multi-profile consumers and package scope" (stage 11), and
 until then each profile runs on its own interface. Main-sequence prompts [57](../57_regular_drive_operations.md),
-[73](../73_timing_freshness_guards.md), [75](../75_runtime_node_table.md) and
+[73](../archive/v2/73_timing_freshness_guards.md), [75](../archive/v2/75_runtime_node_table.md) and
 [77](../77_switch_ready_homing_limits.md) define common policy this family follows
 (enable/release/mode select, timeouts and freshness, node table entries, limit
 admission); a Nanotec stage never substitutes a family-local version of them.

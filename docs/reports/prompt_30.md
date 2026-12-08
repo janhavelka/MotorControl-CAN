@@ -1,5 +1,11 @@
 # Prompt 30: drive-state interpretation and enable/release evidence
 
+**Status, 2026-12-08.** Software complete; the prompt is archived. The sections below are dated records. Release
+is no longer absent: prompt 57 added `prepareRelease` with its release table, tested in
+`test/release_action_test.cpp`. Both specimens ran enables from 2026-11-03 and regular releases in prompt 66's
+2026-12-05 soaks. The experiment-option release trials belong to prompt 57; the Q02/Q03 gates stay in backlog D02,
+D05 and H03.
+
 **Reopened by audit W8.** [Packet 10](handoff_19_33/packet_10.md) added `interpretStatusword`, which `getStateInterpretation` now calls, with the reviewed `2100` masks beside it.
 
 **Resumed by packet 15, 2026-11-03.** [Packet 15](handoff_19_33/packet_15.md) added `prepareEnable`, `AxisSession::requestEnable` and `noteActionWithdrawal`. The enable gate is closed by default: only an attended trial opens it. **No specimen has run it.** `prepareRelease` stays absent, because no source establishes a release command. An `enable` bench route was added later in `01190cf`; it has not run. Prompt 30 stays Partial. Gates: local full verifier and firmware gates; CI passed at `3b0ce14`. Statements below that the enable lifecycle is pending describe the earlier contract.

@@ -1,6 +1,8 @@
+> Completed prompt of promptset version 2, archived on 2026-12-08 for traceability. Do not execute this copy. [PROGRESS](../../PROGRESS.md) records its state and [report 69](../../../reports/prompt_69.md) what it delivered; the [prompt index](../../README.md) lists the active prompts. Relative links in this copy point to the current files.
+
 # Prompt 69 Application I/O and hardware watchdog examples
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [62](62_stop_line.md), [68](68_application_task_structure.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [62](62_stop_line.md), [68](68_application_task_structure.md).
 
 ## Objective and boundaries
 
@@ -13,14 +15,14 @@ be handled physically and in the upper fimware, not the library itself".
 Deliver, ready before the hardware exists, examples of the I/O an upper firmware owns: an external hardware watchdog
 IC gating the stop line, MCU inputs (stop button, limit and home switches, enable permit), MCU outputs (stop line,
 motor-supply relay, brake release, status LEDs) and the drive-side DI/DO use through the library API; then the trials
-for each, run when the user has wired the hardware. The [host-loss guide](../host_loss.md) gives the usual practice
+for each, run when the user has wired the hardware. The [host-loss guide](../../../host_loss.md) gives the usual practice
 and the candidate watchdog chips.
 
 Boundaries: MCU pins, the watchdog circuit and every board fact (pin, polarity, timeout, debounce, brake timing) belong
 to the board configuration and the application; there is no default pin. The installed core never drives MCU pins. Drive
 DI settings use only this profile's documented function and polarity values and are explicit and volatile, never a
 startup or recovery side effect. Drive DO writes and `60FE` output commands stay refused until their gates in the
-[I/O guide](../io_settings.md) close (terminal check, function addresses, value and mask); the example shows reads and
+[I/O guide](../../../io_settings.md) close (terminal check, function addresses, value and mask); the example shows reads and
 names the gate. Nothing here is safety-rated. Releasing the stop line, the permit or a relay never enables a drive,
 clears a fault or restarts motion. A test never disables limits, stop inputs or input assignments to make motion run.
 
@@ -32,9 +34,9 @@ debounced inputs and board facts. If HEAD, dirty state and seam match the last r
 prompt N" and do not reread. A sibling row must name a behavior adopted or rejected, with path and symbol. This does
 not relax vendor evidence, safety, uncertainty or verification rules. Reopen EN86/ZH86 p8 and OP86 p6-7 for the DI and
 DO functions and polarity, the ledger rows `2400`, `2101`, `2102` and `60FE`, the chosen watchdog IC's datasheet, the
-prompt 21, 53, 62 and 68 reports and backlog M15 and D10. Apply [CONVENTIONS.md](CONVENTIONS.md),
-[MULTIDRIVE.md](MULTIDRIVE.md), [DOCUMENTATION.md](DOCUMENTATION.md), [MAINTAINABILITY.md](MAINTAINABILITY.md) and
-[DELEGATION.md](DELEGATION.md).
+prompt 21, 53, 62 and 68 reports and backlog M15 and D10. Apply [CONVENTIONS.md](../../CONVENTIONS.md),
+[MULTIDRIVE.md](../../MULTIDRIVE.md), [DOCUMENTATION.md](../../DOCUMENTATION.md), [MAINTAINABILITY.md](../../MAINTAINABILITY.md) and
+[DELEGATION.md](../../DELEGATION.md).
 
 ## Implement
 

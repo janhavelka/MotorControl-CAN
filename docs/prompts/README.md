@@ -1,6 +1,6 @@
 # MotorControl-CAN implementation prompts 1-78
 
-Execute the numbered files below in ascending **numeric order** among ready work. Finish each ready prompt; if blocked, preserve its remaining scope, advance only to independent work within the assignment, and return when evidence arrives under COMMON. This checkout resumes from [PROGRESS.md](PROGRESS.md), with earlier Partial obligations retained. Complete prompts whose text no open prompt or family promptset still needs as a live contract were moved to `archive/v2/` on 2026-12-07 behind a do-not-execute banner and carry `"archived": true` in [SEQUENCE.json](SEQUENCE.json); their rows below link the archived copy for traceability and they are not executed again. Names use `1_...md` through `78_...md`; filesystem alphabetical order is not the execution order. [START_HERE.md](START_HERE.md) provides copyable instructions for one prompt, a range or the whole sequence.
+Execute the numbered files below in ascending **numeric order** among ready work. Finish each ready prompt; if blocked, preserve its remaining scope, advance only to independent work within the assignment, and return when evidence arrives under COMMON. This checkout resumes from [PROGRESS.md](PROGRESS.md), with earlier Partial obligations retained. Complete prompts were moved to `archive/v2/` behind a do-not-execute banner and carry `"archived": true` in [SEQUENCE.json](SEQUENCE.json): on 2026-12-07 those no open prompt cited, and on 2026-12-08 every prompt whose software is complete, with its remaining hardware, owner and vendor checks named in its [PROGRESS](PROGRESS.md) row. Their rows below link the archived copy for traceability and they are not executed again; open prompts and family promptsets link the archived copy where they cite its contract. The [roadmap](../roadmap.md#what-comes-next) shows what comes next. Names use `1_...md` through `78_...md`; filesystem alphabetical order is not the execution order. [START_HERE.md](START_HERE.md) provides copyable instructions for one prompt, a range or the whole sequence.
 
 Every prompt includes its objective/boundaries, exact prerequisites, targeted source audit, concrete implementation work, tests, documentation, delegation and commit/sync closure. [COMMON.md](COMMON.md) applies in full. Read relevant shared contract sections and source deltas, rather than reloading every historical audit. Complete the current owned work before marking it done; a later integration review is not permission to defer component tests or leave stubs.
 
@@ -151,29 +151,29 @@ Prerequisites name the earlier results a prompt consumes, under the usable-prere
 | 14 | [SDO ambiguity and reconciliation](archive/v2/14_sdo_reconciliation.md) | 13 |
 | 15 | [Passive network events and invalidation](archive/v2/15_network_events.md) | 13, 14 |
 | 16 | [NMT requests and service eligibility](archive/v2/16_nmt_services.md) | 15 |
-| 17 | [Observed PDO maps and decoding](17_pdo_observations.md) | 12, 15, 16 |
+| 17 | [Observed PDO maps and decoding](archive/v2/17_pdo_observations.md) | 12, 15, 16 |
 | 18 | [Explicit PDO remapping](18_pdo_configuration.md) | 16, 17 |
-| 19 | [Typed identity state and configuration reads](19_typed_reads.md) | 10, 12, 14, 15, 17 |
-| 20 | [Driver motion and scale settings](20_driver_settings.md) | 19 |
-| 21 | [Digital I/O settings and output actions](21_io_settings.md) | 19, 20 |
-| 22 | [Tuning and remaining nonpersistent groups](22_tuning_settings.md) | 19, 20 |
+| 19 | [Typed identity state and configuration reads](archive/v2/19_typed_reads.md) | 10, 12, 14, 15, 17 |
+| 20 | [Driver motion and scale settings](archive/v2/20_driver_settings.md) | 19 |
+| 21 | [Digital I/O settings and output actions](archive/v2/21_io_settings.md) | 19, 20 |
+| 22 | [Tuning and remaining nonpersistent groups](archive/v2/22_tuning_settings.md) | 19, 20 |
 | 23 | [CAN owner dispatch and retained results](archive/v2/23_owner_dispatch.md) | 6, 14, 17, 19 |
 | 24 | [Owner urgent capacity and transport recovery](archive/v2/24_owner_recovery.md) | 23 |
 | 25 | [Passive health and statistics](archive/v2/25_health_stats.md) | 24 |
 | 26 | [Native examples and shared application](archive/v2/26_native_examples.md) | 10, 19, 25 |
-| 27 | [TWAI adapter and SDK evidence](27_twai_adapter.md) | 24, 26 |
-| 28 | [Arduino and ESP-IDF integration](28_firmware_examples.md) | 27 |
-| 29 | [Device evidence readiness and conflict gate](29_device_evidence.md) | 3, 19, 28 |
-| 30 | [Drive state enable and release](30_drive_actions.md) | 19, 20, 29 |
+| 27 | [TWAI adapter and SDK evidence](archive/v2/27_twai_adapter.md) | 24, 26 |
+| 28 | [Arduino and ESP-IDF integration](archive/v2/28_firmware_examples.md) | 27 |
+| 29 | [Device evidence readiness and conflict gate](archive/v2/29_device_evidence.md) | 3, 19, 28 |
+| 30 | [Drive state enable and release](archive/v2/30_drive_actions.md) | 19, 20, 29 |
 | 31 | [Stop operations and owner integration](31_stop_actions.md) | 24, 30 |
 | 32 | [Fault clear and device-reference actions](32_fault_reference_actions.md) | 21, 30, 31 |
 | 33 | [Finite position operations](33_position_moves.md) | 10, 20, 31, 32 |
-| 34 | [Wrapped-angle motion integration](34_angle_moves.md) | 33 |
-| 35 | [Finite velocity operations](35_velocity.md) | 31, 33 |
-| 36 | [Homing and native coverage reconciliation](36_homing.md) | 31, 32, 35 |
+| 34 | [Wrapped-angle motion integration](archive/v2/34_angle_moves.md) | 33 |
+| 35 | [Finite velocity operations](archive/v2/35_velocity.md) | 31, 33 |
+| 36 | [Homing and native coverage reconciliation](archive/v2/36_homing.md) | 31, 32, 35 |
 | 37 | [Explicit discovery and binding](archive/v2/37_discovery.md) | 19, 25 |
-| 38 | [Explicit communication commissioning](38_communication_commissioning.md) | 24, 37 |
-| 39 | [Persistence reset and reconciliation](39_persistence.md) | 24, 38 |
+| 38 | [Explicit communication commissioning](archive/v2/38_communication_commissioning.md) | 24, 37 |
+| 39 | [Persistence reset and reconciliation](archive/v2/39_persistence.md) | 24, 38 |
 | 40 | [Shared CLI parser and local routes](archive/v2/40_cli_parser.md) | 26, 28 |
 | 41 | [Typed device and network CLI routes](archive/v2/41_cli_device_routes.md) | 21, 22, 37, 38, 39, 40 |
 | 42 | [Motion CLI and platform parity](archive/v2/42_cli_motion_routes.md) | 34, 35, 36, 41 |
@@ -187,29 +187,29 @@ Prerequisites name the earlier results a prompt consumes, under the usable-prere
 | 50 | [Final independent release-candidate review](archive/v2/50_final_review.md) | 49 |
 | 51 | [Host SYNC producer and synchronous PDO operation](51_sync_producer.md) | 17, 24, 38, 42 |
 | 52 | [Changes of velocity, ramps and targets during motion](52_motion_changes.md) | 29, 33, 35, 42 |
-| 53 | [Multi-axis operation, configurable capacity and group stop](53_multi_axis.md) | 42, 45, 51 |
+| 53 | [Multi-axis operation, configurable capacity and group stop](archive/v2/53_multi_axis.md) | 42, 45, 51 |
 | 54 | [Hardware qualification of SYNC, motion changes and multi-axis operation](54_hardware_sync_multiaxis.md) | 48, 51, 52, 53 |
-| 55 | [Communication self-repair, node presence and retry policy](55_self_repair.md) | 24, 42, 45 |
-| 56 | [Host throughput: faster service passes, event wake and owner turn cost](56_host_throughput.md) | 27, 42, 53 |
+| 55 | [Communication self-repair, node presence and retry policy](archive/v2/55_self_repair.md) | 24, 42, 45 |
+| 56 | [Host throughput: faster service passes, event wake and owner turn cost](archive/v2/56_host_throughput.md) | 27, 42, 53 |
 | 57 | [Regular enable, release, mode select and firmware identity policy](57_regular_drive_operations.md) | 30, 42, 45 |
 | 58 | [Measured records through the library API and the console](58_measured_records.md) | 42, 57 |
 | 59 | [Velocity in full range and in both directions](59_velocity_range_direction.md) | 35, 52, 58 |
 | 60 | [User units for speed and acceleration](60_user_units.md) | 10, 59 |
 | 61 | [Node setting, bitrate procedure, command-PDO maps and save trials](61_drive_configuration.md) | 38, 39, 41, 42 |
-| 62 | [Wired stop line and host-loss watchdog](62_stop_line.md) | 21, 42, 53 |
+| 62 | [Wired stop line and host-loss watchdog](archive/v2/62_stop_line.md) | 21, 42, 53 |
 | 63 | [Other CAN protocols on the same bus as CANopen](63_mixed_protocols.md) | 46, 55 |
-| 64 | [Common axis interface for several drive brands](64_common_axis_interface.md) | 46, 53 |
-| 65 | [Optional library package for the bus code and the axis API](65_application_package.md) | 49, 64 |
+| 64 | [Common axis interface for several drive brands](archive/v2/64_common_axis_interface.md) | 46, 53 |
+| 65 | [Optional library package for the bus code and the axis API](archive/v2/65_application_package.md) | 49, 64 |
 | 66 | [Hardware qualification of self-repair, regular operations and configuration](66_hardware_regular_operation.md) | 54, 55, 56, 57, 58, 59, 60, 61, 62, 63 |
 | 67 | [ESP32-S3, PSRAM and further MCU qualification](67_s3_psram_qualification.md) | 53, 56, 65 |
-| 68 | [Application task structure and headless operation examples](68_application_task_structure.md) | 55, 56, 57, 64 |
-| 69 | [Application I/O and hardware watchdog examples](69_application_io_watchdog.md) | 62, 68 |
+| 68 | [Application task structure and headless operation examples](archive/v2/68_application_task_structure.md) | 55, 56, 57, 64 |
+| 69 | [Application I/O and hardware watchdog examples](archive/v2/69_application_io_watchdog.md) | 62, 68 |
 | 70 | [Startup checks, application settings storage and reboot handling examples](70_startup_settings_reboot.md) | 55, 57, 61, 68 |
 | 71 | [Hardware qualification of the application examples](71_hardware_application_examples.md) | 66, 69, 70 |
-| 72 | [Enable-fault guards: pulse-rate admission, word 7 guard and fault-state reporting](72_enable_fault_guards.md) | 57, 59 |
-| 73 | [Simple timing: service timeouts, deadlines and freshness as optional guards](73_timing_freshness_guards.md) | 17, 42, 52, 53, 56 |
+| 72 | [Enable-fault guards: pulse-rate admission, word 7 guard and fault-state reporting](archive/v2/72_enable_fault_guards.md) | 57, 59 |
+| 73 | [Simple timing: service timeouts, deadlines and freshness as optional guards](archive/v2/73_timing_freshness_guards.md) | 17, 42, 52, 53, 56 |
 | 74 | [Reference self-repair example: presence, retries, reconciliation and recovery](74_reference_self_repair_example.md) | 55, 57, 68, 73 |
-| 75 | [Runtime node table, monitor-only drives and a flexible bench](75_runtime_node_table.md) | 53, 70, 73 |
+| 75 | [Runtime node table, monitor-only drives and a flexible bench](archive/v2/75_runtime_node_table.md) | 53, 70, 73 |
 | 76 | [PSRAM-aware storage placement, stacks and memory reporting](76_psram_storage_placement.md) | 53, 56, 75 |
 | 77 | [Switch-ready limits and homing: input facts, limit admission, soft-limit state and deferred switch trials](77_switch_ready_homing_limits.md) | 21, 36, 42 |
 | 78 | [Receive throughput up to the S2's practical limit](78_receive_throughput.md) | 54, 55, 56 |

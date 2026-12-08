@@ -65,7 +65,7 @@ Status: NOT STARTED. Requires 03-04. MO-D03, MO-D20 and MO-D31 are owned here; M
    common relative move needs a caller `relativeBasisVerified` qualification for the named basis, otherwise
    it returns the unresolved-basis error before TX; the native bit-6 path stays explicit and acknowledged-only.
    The common angle move row is owned here: it uses the core's reference, scale and angle-path policy
-   ([prompt 34](../34_angle_moves.md)) through item 3's scale qualification, which must name native units per
+   ([prompt 34](../archive/v2/34_angle_moves.md)) through item 3's scale qualification, which must name native units per
    revolution; without it the row is `UNSUPPORTED` with the MO-D03 reason before TX.
 10. Interruption: halt pauses the set-point, and resuming it is stage 04's halt-release operation (item 8),
     which reports only its acknowledgement and any continuation a later read shows. Resumed-target completion

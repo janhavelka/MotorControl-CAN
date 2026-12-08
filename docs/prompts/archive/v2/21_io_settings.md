@@ -1,12 +1,14 @@
+> Completed prompt of promptset version 2, archived on 2026-12-08 for traceability. Do not execute this copy. [PROGRESS](../../PROGRESS.md) records its state and [report 21](../../../reports/prompt_21.md) what it delivered; the [prompt index](../../README.md) lists the active prompts. Relative links in this copy point to the current files.
+
 # Prompt 21 Digital I/O settings and output actions
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [19](19_typed_reads.md), [20](20_driver_settings.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [19](19_typed_reads.md), [20](20_driver_settings.md).
 
 ## Objective and boundaries
 
 Complete the reviewed digital I/O group: typed observations, function/polarity/filter configuration and explicit supported output actions. This prompt owns the assigned `0x60FE`, `0x2400` and `0x2401–0x2407` rows at their actual subindices. These indices are accounting groups, not a blanket declaration that every field exists or is writable. Homing interpretation and position-reference actions remain prompts 36 and 32.
 
-Apply [CONVENTIONS](CONVENTIONS.md#3-motion-typed-reads-and-terminal-evidence) and [MULTIDRIVE](MULTIDRIVE.md). Physical wiring, configured function, observed level and whether an operation requires that signal are independent facts.
+Apply [CONVENTIONS](../../CONVENTIONS.md#3-motion-typed-reads-and-terminal-evidence) and [MULTIDRIVE](../../MULTIDRIVE.md). Physical wiring, configured function, observed level and whether an operation requires that signal are independent facts.
 
 ## Read and audit
 
@@ -14,7 +16,7 @@ Refresh MotorControl-RS, ADS1115 and INA228 revisions and dirty state. Read RS I
 
 ### Concrete evidence to recheck
 
-The [rendered-source review](../audit/LICHUAN_OBJECT_FACTS.md) found a real address conflict: EDS and ZH86 p19 place DO polarity at `0x2400:0C`, DO0/1/2 at `:0D/:0E/:0F`; EN86 p8/p18, ZH86 p8 and OP86 p6 shift these to `:0B/:0C/:0D/:0E`. DO function 2/3 meanings also differ between wiring and dictionary tables. EDS filter defaults `50,40,100,4000,10,2,16` conflict with OP86's defaults of 2. These facts must not become a writable union or a reset recipe. Gate the actual address/function interpretation by firmware evidence.
+The [rendered-source review](../../../audit/LICHUAN_OBJECT_FACTS.md) found a real address conflict: EDS and ZH86 p19 place DO polarity at `0x2400:0C`, DO0/1/2 at `:0D/:0E/:0F`; EN86 p8/p18, ZH86 p8 and OP86 p6 shift these to `:0B/:0C/:0D/:0E`. DO function 2/3 meanings also differ between wiring and dictionary tables. EDS filter defaults `50,40,100,4000,10,2,16` conflict with OP86's defaults of 2. These facts must not become a writable union or a reset recipe. Gate the actual address/function interpretation by firmware evidence.
 
 ## Implement
 
@@ -33,6 +35,6 @@ Assert no hidden factory reset, save, fault clear, enable or protective-input re
 
 ## Documentation and delegation
 
-Apply [DOCUMENTATION](DOCUMENTATION.md), [MAINTAINABILITY](MAINTAINABILITY.md) and [DELEGATION](DELEGATION.md). Document pin/function/level distinctions, explicit mutation and failure consequences in user guidance and Doxygen. A normal coding agent can implement established groups; an independent reviewer verifies source values and whole-candidate tests. Keep one owner for each mutating sequence and canonical ledger edits.
+Apply [DOCUMENTATION](../../DOCUMENTATION.md), [MAINTAINABILITY](../../MAINTAINABILITY.md) and [DELEGATION](../../DELEGATION.md). Document pin/function/level distinctions, explicit mutation and failure consequences in user guidance and Doxygen. A normal coding agent can implement established groups; an independent reviewer verifies source values and whole-candidate tests. Keep one owner for each mutating sequence and canonical ledger edits.
 
 Record results in `docs/reports/prompt_21.md`, update coverage and affected examples, then commit and sync on the recorded execution branch. Completed verified read or settings groups may form earlier synchronized checkpoints.

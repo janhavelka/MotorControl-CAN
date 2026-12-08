@@ -1,6 +1,6 @@
 # Prompt 67 ESP32-S3, PSRAM and further MCU qualification
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [53](53_multi_axis.md), [56](56_host_throughput.md), [65](65_application_package.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [53](archive/v2/53_multi_axis.md), [56](archive/v2/56_host_throughput.md), [65](archive/v2/65_application_package.md).
 
 ## Objective and boundaries
 

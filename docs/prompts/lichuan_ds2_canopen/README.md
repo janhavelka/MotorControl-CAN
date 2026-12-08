@@ -108,7 +108,7 @@ Five independent audit rounds on 2026-11-19 ([audit](audit.md)) were verified an
 | S7 per-family ledger, generator and operation checker, with the first header's package entries | 02 lands or extends it, package entries in the commit of the first DS2 headers |
 | S3 per-binding best-effort stop shape | Default deny in the S2 commit (02b), before any DS2 binding is admitted; 04 opts in DS2's shape under `DS-DEC-3` only with its every-state review |
 | S8 shared CiA 402 helpers | 04 reviews; only an identical, evidenced helper is extracted |
-| S4 axis table and session, S5 package components | Consumed only after [prompt 64](../64_common_axis_interface.md) and [prompt 65](../65_application_package.md) |
+| S4 axis table and session, S5 package components | Consumed only after [prompt 64](../archive/v2/64_common_axis_interface.md) and [prompt 65](../archive/v2/65_application_package.md) |
 | S9 second protocol on one interface | Not needed: DS2 is CANopen; [prompt 63](../63_mixed_protocols.md) stays its owner |
 | S10 reviewed SDO reuse per binding | 02b lands or extends it; DS2 bindings keep `NONE` until a reviewed marker decision, separate from `DS-DEC-1` |
 | S11 host heartbeat producer, S12 RTR node guarding | Not needed: DS2 documents no `1016` consumer and no node guarding (DS-D32) |
@@ -119,6 +119,6 @@ it. Main-sequence prompts this family consumes or must stay compatible with: [57
 (identity policy, which defines the identity outcomes and the vendor-object and motion rules both Lichuan family sets
 use, beside the [Lichuan C extensions contract](../lichuan_c_extensions/execution_contract.md); enable, release and
 mode select per profile), [60](../60_user_units.md) (user
-units), [62](../62_stop_line.md) (wired stop and host loss), [70](../70_startup_settings_reboot.md) and
-[75](../75_runtime_node_table.md) (expected product identity per node), [73](../73_timing_freshness_guards.md)
+units), [62](../archive/v2/62_stop_line.md) (wired stop and host loss), [70](../70_startup_settings_reboot.md) and
+[75](../archive/v2/75_runtime_node_table.md) (expected product identity per node), [73](../archive/v2/73_timing_freshness_guards.md)
 (optional guards) and [77](../77_switch_ready_homing_limits.md) (limit and homing vocabulary). While [COMMON.md](../COMMON.md) records the owner as away, no family bench step runs.

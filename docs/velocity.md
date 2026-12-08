@@ -504,9 +504,13 @@ the enable report. The bench velocity route uses a 2000 ms window with cycles
 
 ## Remaining specimen evidence
 
-No retained record establishes mode3 startup, reverse operation or a mode3 stop
-on the connected CL86-C specimens; trial 1009 above measured a start that the
-library failed and that was stopped only by the attendant's cutoff. One related
+When this section was written, no retained record established mode3 startup, reverse
+operation or a mode3 stop on the connected CL86-C specimens. Later runs measured a
+subset from drive reports on two specimens of one firmware: the 102 attended forward
+runs behind the reviewed record in the next section, starts and stops in prompt 66's
+soaks, and reverse runs from -60 to -3000 rpm on both nodes (prompt 59, shaft
+direction unobserved). Q03, Q11 and Q12 stay open. Trial 1009 above measured a start
+that the library failed and that was stopped only by the attendant's cutoff. One related
 fact is measured: on 2026-11-09 the
 bench `mode3` route found node 2 released (`2100=0011`, `6041=8050`), mode 1 and
 stationary at `6064=-49` on two fresh reads, wrote `6060=3` once

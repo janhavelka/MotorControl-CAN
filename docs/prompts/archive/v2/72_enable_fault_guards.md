@@ -1,11 +1,13 @@
+> Completed prompt of promptset version 2, archived on 2026-12-08 for traceability. Do not execute this copy. [PROGRESS](../../PROGRESS.md) records its state and [report 72](../../../reports/prompt_72.md) what it delivered; the [prompt index](../../README.md) lists the active prompts. Relative links in this copy point to the current files.
+
 # Prompt 72 Enable-fault guards: pulse-rate admission, word 7 guard and fault-state reporting
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [57](57_regular_drive_operations.md), [59](59_velocity_range_direction.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [57](../../57_regular_drive_operations.md), [59](../../59_velocity_range_direction.md).
 
 ## Objective and boundaries
 
 Close the library gaps found by the enable-fault investigation of 2026-11-13 (backlog S21,
-[report](../reports/2026-11-13_enable_fault_state.md)). The user's instruction, verbatim (2026-11-13): "Make super you
+[report](../../../reports/2026-11-13_enable_fault_state.md)). The user's instruction, verbatim (2026-11-13): "Make super you
 fill in the library gaps - put it into promptset or implement it now if simple". None of these was simple, so they
 are specified here.
 
@@ -24,7 +26,7 @@ Facts, two CL86-C specimens, one firmware (`1000=00040192`, `1009=000c`, `100A=0
 - The `6064` step at enable word 7 is a routine counter switch (I: command and encoder counters); it is not the
   cause and must not be used as a fault signature.
 - No source documents a pulse-rate limit, this state, the 0.5 s delay or a recovery (D, by absence;
-  [source audit](../reports/2026-11-13_enable_pull_sources.md)).
+  [source audit](../../../reports/2026-11-13_enable_pull_sources.md)).
 
 Boundaries: a guard refuses or releases; it never enables, retries, clears an alarm, resets the node or power-cycles
 on its own. The pulse ceiling is a measured fact of one firmware with a project margin, never a documented limit.
@@ -39,10 +41,10 @@ for how its tasks report a device that needs a power cycle. If HEAD, dirty state
 row, write "unchanged since prompt N" and do not reread. A sibling row must name a behavior adopted or rejected, with
 path and symbol. This does not relax vendor evidence, safety, uncertainty or verification rules. Read the S21 report,
 the source audit, the afternoon section of the
-[limits report](../reports/2026-11-13_velocity_limits_and_fault_recovery.md), `Velocity.h`/`.cpp`, `Position.h`/`.cpp`,
+[limits report](../../../reports/2026-11-13_velocity_limits_and_fault_recovery.md), `Velocity.h`/`.cpp`, `Position.h`/`.cpp`,
 `Actions.h`/`.cpp` (enable), `Settings.h` (`SubdivisionSettings`), `DriverSettings.h` (the `2201` read) and
-`AxisSession`. Apply [CONVENTIONS.md](CONVENTIONS.md), [MULTIDRIVE.md](MULTIDRIVE.md),
-[DOCUMENTATION.md](DOCUMENTATION.md), [MAINTAINABILITY.md](MAINTAINABILITY.md) and [DELEGATION.md](DELEGATION.md).
+`AxisSession`. Apply [CONVENTIONS.md](../../CONVENTIONS.md), [MULTIDRIVE.md](../../MULTIDRIVE.md),
+[DOCUMENTATION.md](../../DOCUMENTATION.md), [MAINTAINABILITY.md](../../MAINTAINABILITY.md) and [DELEGATION.md](../../DELEGATION.md).
 
 ## Implement
 
@@ -64,7 +66,7 @@ the source audit, the afternoon section of the
    was left switched on and why. Once word 15 has crossed that boundary (handed to the controller, sent, acknowledged
    or its reply lost), the guard does not apply and the word 7 report certifies nothing: no release follows from it,
    and after a lost reply the enable keeps UNKNOWN. In mode 3 an executed word 15 may start the motor at `60FF`
-   (ZH86 p13, [drive actions](../drive_actions.md)), so the application decides on a stop under prompt 42's rules
+   (ZH86 p13, [drive actions](../../../drive_actions.md)), so the application decides on a stop under prompt 42's rules
    (on an unresolved route only an explicit best-effort `000B`); a later release needs a fresh report on a resolved
    route. The guard is not a stop and claims no standstill. On `606C` nonzero at word 7 the result carries a
    distinct detail ("speed reported at enable without a command"), which the application can count across attempts.
@@ -90,12 +92,12 @@ Bench, under the applicable authorization, each step needing a user power cycle 
 1. Whether `2500` persists without a save: write 1, power-cycle, read. (`2201` was measured volatile on 2026-11-13:
    node 2's unsaved 51200 read 1000 after a power cycle.) Done on 2026-11-16: node 2's unsaved `2500=1` read 2 after
    the power cycle, so it is volatile too, and node 1's unsaved `2201=51200` read 1000
-   ([report](../reports/2026-11-16_hil_campaign.md)).
+   ([report](../../../reports/2026-11-16_hil_campaign.md)).
 2. In a reproduced fault state (one 3300 rpm run at 51200): a mode 1 enable, and the word 7 guard's `0x0000` within
    100 ms of word 7, recording whether the FF05 and the pull still occur. `606C` nonzero at word 7 matches no
    measured row, so this runs under prompt 57's release experiment option; a reviewed result adds its row.
 3. The discriminator: 3000 rpm with a 500 ms ramp at 51200 (pulse limit versus the `250A` deviation threshold).
-   Done on 2026-11-16, node 1: clean, which favours the pulse limit ([report](../reports/2026-11-16_hil_campaign.md)); repeat on node 2 if the
+   Done on 2026-11-16, node 1: clean, which favours the pulse limit ([report](../../../reports/2026-11-16_hil_campaign.md)); repeat on node 2 if the
    guard's limit needs a second specimen.
 4. A short regression on both nodes.
 

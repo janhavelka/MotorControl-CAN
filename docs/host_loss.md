@@ -15,8 +15,8 @@ drive fact), **practice** (general engineering practice, not Lichuan evidence).
 - The standard CANopen tool for this, a drive-side heartbeat consumer with a reaction, does not exist in this drive's
   object dictionary (documented, EDS).
 - The usual protection is a wired stop line that is energized to run, gated by a hardware watchdog, into each drive's
-  stop input (practice). [Prompt 62](prompts/62_stop_line.md) added the drive-side API and the `StopLine` example
-  (host-tested; the bench trials wait for the wiring); [prompt 69](prompts/69_application_io_watchdog.md) adds the watchdog-chip and I/O examples.
+  stop input (practice). [Prompt 62](prompts/archive/v2/62_stop_line.md) added the drive-side API and the `StopLine` example
+  (host-tested; the bench trials wait for the wiring); [prompt 69](prompts/archive/v2/69_application_io_watchdog.md) adds the watchdog-chip and I/O examples.
 - The ESP32's own watchdogs reset the MCU, but a reset alone does not stop a drive.
 
 ## What the Lichuan drive offers
@@ -157,7 +157,7 @@ Not verified: ESP32-S2/S3 boot time and each pin's reset-default pull; the SP706
 
 - The installed core drives no pins, owns no timers and runs no background task. It never enables, replays motion or
   clears a fault after a boot-up, a reset or a recovery, and it keeps an unconfirmed command uncertain.
-- Library API ([prompt 62](prompts/62_stop_line.md), host-tested): `LICHUAN_C::prepareStopInput` builds the complete
+- Library API ([prompt 62](prompts/archive/v2/62_stop_line.md), host-tested): `LICHUAN_C::prepareStopInput` builds the complete
   DI candidate that puts function 5 or 6 and its polarity bit on one terminal and keeps the other six, for the
   ordinary volatile `prepareIoSettings` write and readback; `getStopInputs` decodes which terminals hold a stop
   function; `getStopInputLevels` joins that with a state read's `2101` on the same node epoch. The application sets

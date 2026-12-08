@@ -1,6 +1,6 @@
 # Prompt 61 Node setting, bitrate procedure, command-PDO maps and save trials
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [38](38_communication_commissioning.md), [39](39_persistence.md), [41](archive/v2/41_cli_device_routes.md), [42](archive/v2/42_cli_motion_routes.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [38](archive/v2/38_communication_commissioning.md), [39](archive/v2/39_persistence.md), [41](archive/v2/41_cli_device_routes.md), [42](archive/v2/42_cli_motion_routes.md).
 
 ## Objective and boundaries
 
@@ -32,7 +32,7 @@ counted per node (a per-node cap, 4 for the bench campaign, is an optional setta
 (prompt 57's `prepareFactoryRestore`). Its backup guard is optional and settable, the user's policy of 2026-11-17
 and not a manufacturer statement. The backup it names is the recorded supported configuration subset read back
 before the restore, with its unknown fields listed (the complete persistent set and the factory values are unknown,
-[prompt 39](39_persistence.md)), never a complete or restorable device image. Guard set or not, the restore keeps
+[prompt 39](archive/v2/39_persistence.md)), never a complete or restorable device image. Guard set or not, the restore keeps
 its own intent, uncertain effects and no automatic replay. Proving a save survives needs a drive power cycle, which
 waits for the user's next natural power cycle or one batched request (the user asked not to be asked for power
 cycles); this prompt must not depend on prompt 18, whose Q17 gates stay Partial, and consumes its artifacts only

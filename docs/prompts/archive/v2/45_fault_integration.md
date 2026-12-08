@@ -2,7 +2,7 @@
 
 # Prompt 45 Adversarial ownership and motion integration
 
-Apply [COMMON.md](../../COMMON.md). Prerequisites: [36](../../36_homing.md), [39](../../39_persistence.md), [44](44_python_campaigns.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [36](36_homing.md), [39](39_persistence.md), [44](44_python_campaigns.md).
 
 ## Objective and boundaries
 

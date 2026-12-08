@@ -1,6 +1,6 @@
 # Prompt 76 PSRAM-aware storage placement, stacks and memory reporting
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [53](53_multi_axis.md), [56](56_host_throughput.md), [75](75_runtime_node_table.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [53](archive/v2/53_multi_axis.md), [56](archive/v2/56_host_throughput.md), [75](archive/v2/75_runtime_node_table.md).
 
 ## Objective and boundaries
 

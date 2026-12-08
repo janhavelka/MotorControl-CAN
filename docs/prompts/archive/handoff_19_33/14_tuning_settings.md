@@ -4,7 +4,7 @@
 
 Execute this packet fully. Apply [COMMON.md](COMMON.md).
 
-Prerequisite: packet 12, as recorded in this handoff's index. Resume [original prompt 22](../../22_tuning_settings.md). This packet owns the finite `2500..2520:00` assignment, not every future native feature. Unneeded gain/filter qualification must not block independent motion evidence work.
+Prerequisite: packet 12, as recorded in this handoff's index. Resume [original prompt 22](../v2/22_tuning_settings.md). This packet owns the finite `2500..2520:00` assignment, not every future native feature. Unneeded gain/filter qualification must not block independent motion evidence work.
 
 ## Establish the current boundary
 

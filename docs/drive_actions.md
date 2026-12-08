@@ -198,7 +198,7 @@ mode, its exact `6041`/`2100` start pairs and the identity it was measured on. T
   (backlog S21) nine velocity enables from exactly `8050`/`0011` moved at word 7 (`606C` 121 to 256 rpm) and eight
   raised FF05 ([velocity note](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/records/lichuan_c_velocity_forward.md)), and
   the fresh start report cannot show that state: a mode 1 enable from it may do the same. Neither the record nor
-  `prepareEnable` guards against it; [prompt 72](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/prompts/72_enable_fault_guards.md)
+  `prepareEnable` guards against it; [prompt 72](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/prompts/archive/v2/72_enable_fault_guards.md)
   owns the word 7 guard and the mode 1 bench step in that state.
 - **Attended precedence.** An `EnableGate::ATTENDED_EXPERIMENT` the caller named for the enable
   (`ProbeMotion::setEnablePrerequisites`) runs as named, set before or after a record is bound: unmeasured
@@ -537,7 +537,7 @@ clear faults or enable the drive.
 literal bytes: unknown bits, sequential-sample disagreement, wrong mode, nonzero velocity target of
 unknown origin, fresh and copied history, fault at each step, delayed responses,
 cancellation and deadline precedence, reboot, stale generations, atomic rejection and a stop after each
-step. All of it runs against a fake and qualifies nothing. Release has no tests because it has no
-behavior. Decoder checks do not close these obligations. The
+step. All of it runs against a fake and qualifies nothing. Release (`prepareRelease`, prompt 57) is
+covered by `test/release_action_test.cpp` in the same way. Decoder checks do not close these obligations. The
 [prompt 30 report](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reports/prompt_30.md) records actual software checks separately
 from source agreement and hardware qualification.

@@ -1,12 +1,14 @@
+> Completed prompt of promptset version 2, archived on 2026-12-08 for traceability. Do not execute this copy. [PROGRESS](../../PROGRESS.md) records its state and [report 20](../../../reports/prompt_20.md) what it delivered; the [prompt index](../../README.md) lists the active prompts. Relative links in this copy point to the current files.
+
 # Prompt 20 Driver motion and scale settings
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [19](19_typed_reads.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [19](19_typed_reads.md).
 
 ## Objective and boundaries
 
 Deliver complete typed read/write groups for the reviewed driver, motor/current/holding, motion-parameter, subdivision/scale and soft-limit rows assigned here. Keep these native settings separate from motion execution, digital I/O, tuning, communication changes and persistence. Those have their own prompts. This is a bounded collection of related settings with one validation and partial-effect contract, not a new configuration framework.
 
-Follow [CONVENTIONS](CONVENTIONS.md#3-motion-typed-reads-and-terminal-evidence) and [MULTIDRIVE](MULTIDRIVE.md): native groups are profile-specific. Servo profiles need not expose subdivision; motor kind does not determine feedback or commanded position units.
+Follow [CONVENTIONS](../../CONVENTIONS.md#3-motion-typed-reads-and-terminal-evidence) and [MULTIDRIVE](../../MULTIDRIVE.md): native groups are profile-specific. Servo profiles need not expose subdivision; motor kind does not determine feedback or commanded position units.
 
 ## Read and audit
 
@@ -14,7 +16,7 @@ Refresh MotorControl-RS, ADS1115 and INA228 revisions and dirty state. Read RS `
 
 ### Concrete evidence to recheck
 
-Use [basic settings and tuning facts](../audit/LICHUAN_OBJECT_FACTS.md) plus [motion facts](../audit/LICHUAN_MOTION_FACTS.md). `2201` U16/default 0 conflicts with the detailed 400..51200 subdivision range; `2202` U16/default 10 conflicts with documented 0 disabled/1 effective after homing. `607D:01/:02` are I32 soft limits. `6083/6084` are U32 ramp times, mode-table range 0..2000 ms, not acceleration rates. Current/holding rows `2502..2507` use mA, percentages and ms as documented. Assign those rows here or to 22 once, with explicit ownership; do not implement them twice or invent percentage limits.
+Use [basic settings and tuning facts](../../../audit/LICHUAN_OBJECT_FACTS.md) plus [motion facts](../../../audit/LICHUAN_MOTION_FACTS.md). `2201` U16/default 0 conflicts with the detailed 400..51200 subdivision range; `2202` U16/default 10 conflicts with documented 0 disabled/1 effective after homing. `607D:01/:02` are I32 soft limits. `6083/6084` are U32 ramp times, mode-table range 0..2000 ms, not acceleration rates. Current/holding rows `2502..2507` use mA, percentages and ms as documented. Assign those rows here or to 22 once, with explicit ownership; do not implement them twice or invent percentage limits.
 
 ## Implement
 
@@ -33,6 +35,6 @@ Exit with every confirmed assigned group implemented, documented and tested, inc
 
 ## Documentation and delegation
 
-Apply [DOCUMENTATION](DOCUMENTATION.md), [MAINTAINABILITY](MAINTAINABILITY.md) and [DELEGATION](DELEGATION.md). Update typed settings examples and Doxygen for units, whole-candidate validation, partial effects and readback. Ordinary coding agents may own disjoint settled groups; reserve stronger review for scale/reference invalidation and uncertain writes. Keep shared context and ledger changes with one owner.
+Apply [DOCUMENTATION](../../DOCUMENTATION.md), [MAINTAINABILITY](../../MAINTAINABILITY.md) and [DELEGATION](../../DELEGATION.md). Update typed settings examples and Doxygen for units, whole-candidate validation, partial effects and readback. Ordinary coding agents may own disjoint settled groups; reserve stronger review for scale/reference invalidation and uncertain writes. Keep shared context and ledger changes with one owner.
 
 Record closure in `docs/reports/prompt_20.md`, update affected coverage and user documentation, then commit and sync on the existing execution branch. Commit and sync useful verified group checkpoints during the prompt when complete.

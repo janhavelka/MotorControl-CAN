@@ -1,6 +1,8 @@
+> Completed prompt of promptset version 2, archived on 2026-12-08 for traceability. Do not execute this copy. [PROGRESS](../../PROGRESS.md) records its state and [report 75](../../../reports/prompt_75.md) what it delivered; the [prompt index](../../README.md) lists the active prompts. Relative links in this copy point to the current files.
+
 # Prompt 75 Runtime node table, monitor-only drives and a flexible bench
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [53](53_multi_axis.md), [70](70_startup_settings_reboot.md), [73](73_timing_freshness_guards.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [53](53_multi_axis.md), [70](../../70_startup_settings_reboot.md), [73](73_timing_freshness_guards.md).
 
 ## Objective and boundaries
 
@@ -16,14 +18,14 @@ Facts at the time of writing: adapter capacity is compile-time (`adapters/canope
 (`examples/s2_bench/main/main.cpp`); every bench T line is refused while the console retains an operation. The
 console and bench lines share UART0 at 115200 baud (`examples/common/EspProbePlatform.cpp`, `config.baud_rate`;
 the bench banner "UART115200"), the link between the MCU and the PC, while CAN runs at 1 Mbit/s; one route record's
-dump took about 2.7 s there ([HIL report](../reports/2026-11-16_hil_campaign.md)). The PC side is the ESP-Prog-2, an
+dump took about 2.7 s there ([HIL report](../../../reports/2026-11-16_hil_campaign.md)). The PC side is the ESP-Prog-2, an
 ESP32-S3 running esp-usb-bridge over USB full speed, with no UART rate limit documented
 (<https://docs.espressif.com/projects/esp-dev-kits/en/latest/other/esp-prog-2/user_guide.html>,
 <https://github.com/espressif/esp-usb-bridge>); the S2 and S3 UARTs allow up to 5 Mbit/s (`SOC_UART_BITRATE_MAX` in
 ESP-IDF 5.5.5's `soc_caps.h`). Eleven runner and test scripts pin 115200 (`s2_bench.py`, `s2_bench_console.py`,
 `s2_console.py`, `s2_console_account.py`, `s2_flash.py`, `s2_pdo.py`, `s2_soak.py`, `s2_uart_compare.py` and tests).
 FieldCore-node keeps a compile-time inventory with runtime per-instance settings
-([audit](../reports/2026-11-17_fieldcore_capacity_psram_audit.md)); the user wants more than that.
+([audit](../../../reports/2026-11-17_fieldcore_capacity_psram_audit.md)); the user wants more than that.
 
 Deliver:
 
@@ -32,7 +34,7 @@ Deliver:
    entry is idle (no admitted work, no unconfirmed write, no motion uncertainty). Removal or rebinding invalidates that
    node's evidence and queued work; adding sends no NMT, enables nothing and moves nothing. A disabled entry stays
    visible and bus-silent. A request beyond capacity is refused with "requested N, fits M" before anything changes. The
-   persisted form is [prompt 70](70_startup_settings_reboot.md)'s axis table; this prompt adds the runtime edits and the
+   persisted form is [prompt 70](../../70_startup_settings_reboot.md)'s axis table; this prompt adds the runtime edits and the
    role.
 2. **Monitor-only drives:** passive heartbeat, EMCY and TPDO observation per entry, with a settable observation period
    and a separate stale threshold (FieldCore separates 5000 ms cadence from a 15000 ms stale threshold); SDO polling of
@@ -44,8 +46,8 @@ Deliver:
    override option. Measure it on the fixture at 921600, 2000000 and 3000000 baud with the platform's input and output
    loss counters and a long dump, and choose the highest clean rate as the default (unless the 2026-11-17 change
    already did). Recorded evidence keeps the rate it was taken at. S3 boards use USB Serial/JTAG instead
-   ([prompt 76](76_psram_storage_placement.md)). Adopt bounded publications within prompt 68's three output classes
-   and the [CLI contract](../cli_contract.md): a per-response byte budget, non-blocking chunked writes and one command
+   ([prompt 76](../../76_psram_storage_placement.md)). Adopt bounded publications within prompt 68's three output classes
+   and the [CLI contract](../../../cli_contract.md): a per-response byte budget, non-blocking chunked writes and one command
    per poll for all output; whole-record discard with a counter only for lossy diagnostic notifications and refusals of
    commands that were never admitted. Admission, terminal and control results are reserved before mutation and kept
    until delivered and explicitly released; record dumps are deferred into the capacity those leave.
@@ -64,8 +66,8 @@ bindings and device cadence. If HEAD, dirty state and seam match the last record
 N" and do not reread. A sibling row must name a behavior adopted or rejected, with path and symbol. This does not relax
 vendor evidence, safety, uncertainty or verification rules. Read the capacity study, the S2 memory report, the prompt
 53, 70 and 73 reports, `Capacity.h`, `ProbeApp`, `AxisSession`, `BenchRoute`, `BenchConsole`, the bench `main.cpp` and
-the bench README. Apply [CONVENTIONS.md](CONVENTIONS.md), [MULTIDRIVE.md](MULTIDRIVE.md),
-[DOCUMENTATION.md](DOCUMENTATION.md), [MAINTAINABILITY.md](MAINTAINABILITY.md) and [DELEGATION.md](DELEGATION.md).
+the bench README. Apply [CONVENTIONS.md](../../CONVENTIONS.md), [MULTIDRIVE.md](../../MULTIDRIVE.md),
+[DOCUMENTATION.md](../../DOCUMENTATION.md), [MAINTAINABILITY.md](../../MAINTAINABILITY.md) and [DELEGATION.md](../../DELEGATION.md).
 
 ## Implement
 

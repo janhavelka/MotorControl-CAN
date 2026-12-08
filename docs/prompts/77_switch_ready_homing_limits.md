@@ -1,6 +1,6 @@
 # Prompt 77 Switch-ready limits and homing: input facts, limit admission, soft-limit state and deferred switch trials
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [21](21_io_settings.md), [36](36_homing.md), [42](archive/v2/42_cli_motion_routes.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [21](archive/v2/21_io_settings.md), [36](archive/v2/36_homing.md), [42](archive/v2/42_cli_motion_routes.md).
 
 ## Objective and boundaries
 
@@ -58,8 +58,8 @@ Owner-absence rules, adopted from RS decision D15 and binding until the owner's 
 Boundaries: CL86-C over CANopen only; common names follow RS where the meaning matches, CANopen and Lichuan names stay
 native. No startup, probe or recovery path changes an input, enables, homes or moves. An unconnected terminal does not
 disable its function. Physical observations stay "not observed". Nothing here is safety-rated. MCU-mapped switches stay
-with [prompt 69](69_application_io_watchdog.md), and the stop and emergency-stop line with
-[prompt 62](62_stop_line.md); this prompt shares their drive-side input type and does not run their trials.
+with [prompt 69](archive/v2/69_application_io_watchdog.md), and the stop and emergency-stop line with
+[prompt 62](archive/v2/62_stop_line.md); this prompt shares their drive-side input type and does not run their trials.
 
 ## Read and audit
 

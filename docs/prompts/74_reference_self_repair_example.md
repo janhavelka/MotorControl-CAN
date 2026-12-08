@@ -1,6 +1,6 @@
 # Prompt 74 Reference self-repair example: presence, retries, reconciliation and recovery
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [55](55_self_repair.md), [57](57_regular_drive_operations.md), [68](68_application_task_structure.md), [73](73_timing_freshness_guards.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [55](archive/v2/55_self_repair.md), [57](57_regular_drive_operations.md), [68](archive/v2/68_application_task_structure.md), [73](archive/v2/73_timing_freshness_guards.md).
 
 ## Objective and boundaries
 

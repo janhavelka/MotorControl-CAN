@@ -1,6 +1,6 @@
 # Prompt 18 Explicit PDO remapping
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [16 NMT requests and service eligibility](archive/v2/16_nmt_services.md), [17 Observed PDO maps and decoding](17_pdo_observations.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [16 NMT requests and service eligibility](archive/v2/16_nmt_services.md), [17 Observed PDO maps and decoding](archive/v2/17_pdo_observations.md).
 
 ## Objective and boundaries
 

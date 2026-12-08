@@ -1,6 +1,6 @@
 # Prompt 59 Velocity in full range and in both directions
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [35](35_velocity.md), [52](52_motion_changes.md), [58](58_measured_records.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [35](archive/v2/35_velocity.md), [52](52_motion_changes.md), [58](58_measured_records.md).
 
 ## Objective and boundaries
 

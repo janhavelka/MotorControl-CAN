@@ -131,15 +131,15 @@ stays Blocked until it is profile-neutral. **S9** landed with prompt 63 (`194fc7
 needs no S9 work; an interface shared with a raw domain consumes S9 and reruns `mixed_protocol`, and the execution
 contract adds the SHARED-interface refusal of `2000` and `2001`.
 
-Main-sequence prompts this family consumes: [17](../17_pdo_observations.md) and [18](../18_pdo_configuration.md)
+Main-sequence prompts this family consumes: [17](../archive/v2/17_pdo_observations.md) and [18](../18_pdo_configuration.md)
 (PDO observation and configuration), [51](../51_sync_producer.md) (host SYNC producer, needed by 09b),
-[52](../52_motion_changes.md) (motion changes), [53](../53_multi_axis.md) (multi-axis owner),
-[55](../55_self_repair.md) (retry classes and SDO reuse markers), [56](../56_host_throughput.md) (host
+[52](../52_motion_changes.md) (motion changes), [53](../archive/v2/53_multi_axis.md) (multi-axis owner),
+[55](../archive/v2/55_self_repair.md) (retry classes and SDO reuse markers), [56](../archive/v2/56_host_throughput.md) (host
 throughput), [57](../57_regular_drive_operations.md) (enable, release, mode-select and identity policy),
 [59](../59_velocity_range_direction.md) (velocity range and direction), [61](../61_drive_configuration.md)
 (one-shot `CanBusOwner::admitRpdo`, which is not S14), [63](../63_mixed_protocols.md) (protocol domains and
-`IdentifierPlan.h`), [64](../64_common_axis_interface.md), [65](../65_application_package.md),
-[73](../73_timing_freshness_guards.md), [75](../75_runtime_node_table.md),
+`IdentifierPlan.h`), [64](../archive/v2/64_common_axis_interface.md), [65](../archive/v2/65_application_package.md),
+[73](../archive/v2/73_timing_freshness_guards.md), [75](../archive/v2/75_runtime_node_table.md),
 [77](../77_switch_ready_homing_limits.md) and [78](../78_receive_throughput.md) (Pending: a planned measurement,
 not an existing statistic). A family stage whose consumed artifact is missing records that feature Blocked and
 continues with independent work, as COMMON requires.

@@ -1,6 +1,6 @@
 # Prompt 53 group stops and session storage
 
-This supplements [prompt 53](../prompts/53_multi_axis.md). It records application
+This supplements [prompt 53](../prompts/archive/v2/53_multi_axis.md). It records application
 helpers and host checks; it does not qualify a drive, electrical stop input or
 physical standstill. The lead owns combined firmware, stack, packaging, capacity
 variants, CI and synchronization evidence in the stage report.

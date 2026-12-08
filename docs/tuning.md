@@ -3,10 +3,11 @@
 `MotorControlCAN/profiles/lichuan_c/Tuning.h` provides finite typed native reads
 and explicit `0x2500` loop selection. It reuses `DriverContext`,
 `DriverSettingsContext`, `nextDriver` and `advanceDriver`; it adds no service
-engine, clock, allocation or controller access. Prompt 22 remains **Partial**:
-2500 is the only typed write, and each of the other 32 rows keeps a named gate
-below. No confirmed read is left unimplemented. **No specimen has accepted any
-write here**; all write evidence is host and fake-owner evidence.
+engine, clock, allocation or controller access. Prompt 22 is complete in software and
+archived (2026-12-08): 2500 is the only typed write, and each of the other 32 rows keeps
+a named gate below. No confirmed read is left unimplemented. Both specimens accepted
+`2500` writes with readback on 2026-11-13 (2 to 1 to 2, node 1) and 2026-11-16 (1, node 2),
+and the unsaved value was gone after one power cycle; no other row here has a bench write.
 
 ## Assignment and source evidence
 
@@ -39,7 +40,7 @@ admissible domain, so the U16 width is not one.
 
 | Rows | Source facts | Decision | Next concrete evidence |
 | --- | --- | --- | --- |
-| 2500 | EN86/ZH86 p19: 0 noneffective (无效), 1 open loop, 2 closed loop. EN86/ZH86 p3: OL86-C has no encoder | **Typed write**, `prepareControlSettings`, below. The library admits 0..2 for CL86-C and 0..1 for OL86-C; no specimen has accepted a write. An ACK is register acceptance only | The attended trial T1: an explicit write from 2 to 1 and back on one CL86-C at its installed firmware, with readback; a manufacturer statement of when a change applies and what 0 does |
+| 2500 | EN86/ZH86 p19: 0 noneffective (无效), 1 open loop, 2 closed loop. EN86/ZH86 p3: OL86-C has no encoder | **Typed write**, `prepareControlSettings`, below. The library admits 0..2 for CL86-C and 0..1 for OL86-C. Node 1 accepted 2 to 1 to 2 with readback on 2026-11-13 (the next enable faulted, [record](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reports/2026-11-13_enable_fault_state.md)); node 2 accepted 1 on 2026-11-16 and read 2 after a power cycle without a save ([record](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reports/2026-11-16_hil_campaign.md)). An ACK is register acceptance only | Trial T1's readback ran; still owed: a manufacturer statement of when a change applies and what 0 does |
 | 2501 | EN86/ZH86 p19 "Encoder resolution", no unit or range. EN86/ZH86 p3: CL86-C 1000-line encoder. Both specimens read 4000, which matches 4 × 1000 lines only by inference | **Gate**, read back unchanged on every loop write | Manufacturer unit (lines or counts), range and whether a fixed encoder makes it read-only; without a write, the 6064 change over one independently measured revolution |
 | 2502 | EN86/ZH86 p19 "Max. peak current", mA, no range. EN86/ZH86 p3: 8 A maximum output current, no peak label. The [product page](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reference/vendor/CL86-C_manufacturer_product.html) says "Maximum peak current: 8A" under Features, but "Maximum Output Current 8A" in its spec table, and its supply ranges (DC30..110 V, AC20..80 V) differ from p3, so it describes another revision | **Gate.** 8 A is a drive ceiling, not a setting or the LC60H2127's rating | Manufacturer range and peak/RMS convention for this firmware; the installed LC60H2127 variant's rated phase current from its nameplate or datasheet |
 | 2503..2505 | EN86 p19, ZH86 p19..20: closed-loop maximum, closed-loop base and open-loop maximum ratios, unit %. No base, range or ordering | **Gate.** A % label does not establish 0..100; no base ≤ maximum rule is invented | Manufacturer formula for the percent base, the range and any ordering; then an intermediate-current check over the write order, as RS `validateIntermediateCurrentTuple` does |
@@ -261,7 +262,7 @@ Risks of any change:
 - The motor may be energized when a change lands. See the warning under "Explicit loop mutation
   and retained effects" above.
 - Nobody has measured whether a change to these words is volatile. Other bench writes (`1017`, the
-  TPDO1 map, `2400:01`, `6083`) were gone after one power cycle with no save. After a save
+  TPDO1 map, `2400:01`, `6083`, `2500`) were gone after one power cycle with no save. After a save
   (`2300=2`) a change may stay, and the library cannot write most of these words back. What a
   factory restore does to them is unknown.
 

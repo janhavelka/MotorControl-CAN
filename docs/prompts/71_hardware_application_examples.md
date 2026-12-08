@@ -1,6 +1,6 @@
 # Prompt 71 Hardware qualification of the application examples
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [66](66_hardware_regular_operation.md), [69](69_application_io_watchdog.md), [70](70_startup_settings_reboot.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [66](66_hardware_regular_operation.md), [69](archive/v2/69_application_io_watchdog.md), [70](70_startup_settings_reboot.md).
 
 ## Objective and boundaries
 

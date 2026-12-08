@@ -2,7 +2,7 @@
 
 # Prompt 23 CAN owner dispatch and retained results
 
-Apply [COMMON.md](../../COMMON.md). Prerequisites: [6](6_api_ownership.md), [14](14_sdo_reconciliation.md), [17](../../17_pdo_observations.md), [19](../../19_typed_reads.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [6](6_api_ownership.md), [14](14_sdo_reconciliation.md), [17](17_pdo_observations.md), [19](19_typed_reads.md).
 
 ## Objective and boundaries
 

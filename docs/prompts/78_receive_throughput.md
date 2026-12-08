@@ -1,6 +1,6 @@
 # Prompt 78 Receive throughput up to the S2's practical limit
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [54](54_hardware_sync_multiaxis.md), [55](55_self_repair.md), [56](56_host_throughput.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [54](54_hardware_sync_multiaxis.md), [55](archive/v2/55_self_repair.md), [56](archive/v2/56_host_throughput.md).
 
 ## Objective and boundaries
 

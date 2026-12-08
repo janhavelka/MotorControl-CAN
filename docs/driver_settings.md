@@ -5,9 +5,10 @@ The installed `MotorControlCAN::LICHUAN_C` API in
 typed driver **read** groups. The same `DriverContext` and lifecycle also serve
 four [I/O groups](io_settings.md) through checked `getIo` and five
 [control/tuning groups](tuning.md) through `getControl/getTuning`.
-[Prompt 20](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reports/prompt_20.md) remains Partial. Explicit position parameters
-and the 2202 selector have typed writes. `2200`, subdivision, `607D` and mode
-selection keep the gates listed under Setting decisions.
+[Prompt 20](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reports/prompt_20.md) is complete in software and archived (2026-12-08).
+Explicit position parameters and the 2202 selector have typed writes. Prompt 59 added
+the volatile `2201` subdivision write (below) and prompt 57 the `6060` mode request
+(`prepareModeSelect`). `2200` and `607D` keep the gates listed under Setting decisions.
 See [the fresh audit](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reports/prompts_20_21_audit.md) for the correction to the
 earlier blanket write blocker. No generic integer-write substitute is provided.
 
@@ -30,8 +31,9 @@ already usable channel, not a non-consuming bootstrap probe.
 | MOTION_PARAMETERS `6083:00` | U32 `rampUpTimeMs` | EDS 1952–1960; EN86/ZH86 p11/p13 | Explicit native 0..2000 ms settings implemented under the contract below; physical zero behavior remains unqualified. |
 | MOTION_PARAMETERS `6084:00` | U32 `rampDownTimeMs` | EDS 1961–1969; EN86/ZH86 p11/p13 | Same guarded setting path; milliseconds are not an acceleration rate or stop guarantee. |
 
-Mode request `6060:00` remains write-owned by 20 and effect-gated by Q10/Q11;
-the EDS is WO, so it is never uploaded. Current/holding rows `2502..2507`
+Mode request `6060:00` is written only by prompt 57's `prepareModeSelect`
+([drive actions](drive_actions.md)); its effects stay gated by Q10/Q11, and the EDS
+is WO, so it is never uploaded. Current/holding rows `2502..2507`
 remain **solely in prompt 22**, alongside loop/motor-rating prerequisites. Their
 source units are peak mA, percentages and ms; source RW is distinct from the
 reviewed software read-only restriction. No inferred 0–100 percentage range or
@@ -253,7 +255,7 @@ physically established. Pages are PDF pages. No value below is hardware-qualifie
 | `2201` | **Settled, 400..51200** (prompt 59, 2026-11-13), only while released, volatile, no save. Measured volatile: node 2 written to 51200 without a save read 1000 after a power cycle (2026-11-13, trial 6048) | p11 0..65535 versus p18 400..51200; EDS default 0; both specimens 1000 | Activation and scale: at the baseline and one other in-range value, raw `6064`, `607A`, `607D` after the write, and measured displacement for one fixed native target. The ratio gives the scale; a power cycle between them gives activation. Prompt 59's five-point grid, not a sweep |
 | `2202` | **Settled, codes 0 and 1**, from a documented prior code. Code 1 needs `607D:01` below `607D:02` (project policy) and no homing report | EN86/ZH86 p18 `0 noneffective`, `1 effective after homing`; EDS default 10 undocumented, both specimens 0. On 2026-11-04 both specimens accepted codes 1 and 0, each written and read back (trials 604 to 607, [report](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reports/2026-11-04_bench.md)) | Enforcement, which that readback does not show. See the note below: no test closes this until `607D` has a domain |
 | `607D:01/:02` | **Gate kept, no write.** No admissible domain | EDS and EN86 p16/p17, ZH86 p17 give I32 and a name only; both specimens signed extremes. `607A` and `607C` ranges are not its range | **A manufacturer range or coordinate basis.** See the note below. `2100` bits need homing first, so no no-motion test can show the frame |
-| `6060` | **Gate kept, no write here.** Codes 1, 3, 6 share U8 and I8 encoding; 0 is undefined | p11, p13; EDS `[6060]` WO U8 versus manual RW I8; both specimens display 0 with `6041` low bits 7, the documentary pattern for `6040=15` | Packet 15's isolated `6060:00=1` with fresh mode, status, monitor, error and feedback evidence and independent shaft observation. Enabling in mode 3 or 6 and changing mode while enabled are separate gates (Q03, Q11, Q21). ZH86 p13 says the motor starts at the end of `6,7,15` in mode 3, with `60FF` reading 120 on both specimens, so code 3 is not a no-motion test |
+| `6060` | **Written by prompt 57's `prepareModeSelect`, not by this group.** Codes 1, 3, 6 share U8 and I8 encoding; 0 is undefined | p11, p13; EDS `[6060]` WO U8 versus manual RW I8; both specimens display 0 with `6041` low bits 7, the documentary pattern for `6040=15` | Packet 15's isolated `6060:00=1` with fresh mode, status, monitor, error and feedback evidence and independent shaft observation. Enabling in mode 3 or 6 and changing mode while enabled are separate gates (Q03, Q11, Q21). ZH86 p13 says the motor starts at the end of `6,7,15` in mode 3, with `60FF` reading 120 on both specimens, so code 3 is not a no-motion test |
 
 `2202` and `607D` cannot close each other. `2202` enforcement needs a completed homing
 and one finite move toward a limit under independent travel protection, recording

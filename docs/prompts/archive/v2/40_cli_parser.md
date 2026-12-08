@@ -2,7 +2,7 @@
 
 # Prompt 40 Shared CLI parser and local routes
 
-Apply [COMMON.md](../../COMMON.md). Prerequisites: [26](26_native_examples.md), [28](../../28_firmware_examples.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [26](26_native_examples.md), [28](28_firmware_examples.md).
 
 ## Objective and boundaries
 

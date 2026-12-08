@@ -1,6 +1,8 @@
+> Completed prompt of promptset version 2, archived on 2026-12-08 for traceability. Do not execute this copy. [PROGRESS](../../PROGRESS.md) records its state and [report 53](../../../reports/prompt_53.md) what it delivered; the [prompt index](../../README.md) lists the active prompts. Relative links in this copy point to the current files.
+
 # Prompt 53 Multi-axis operation, configurable capacity and group stop
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [42](archive/v2/42_cli_motion_routes.md), [45](archive/v2/45_fault_integration.md), [51](51_sync_producer.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [42](42_cli_motion_routes.md), [45](45_fault_integration.md), [51](../../51_sync_producer.md).
 
 ## Objective and boundaries
 
@@ -13,9 +15,9 @@ user-set amount of drives".
 
 Deliver several axes operating concurrently from one application, each stoppable on its own at any time, a group stop
 with explicit rules, capacities chosen by the application at compile time up to what the target allows, and storage the
-application may place in PSRAM where the target has it. This follows the [multi-axis and SYNC survey](../reports/2026-11-12_multiaxis_sync_survey.md),
-the [multi-drive preparation](../reports/2026-11-12_multidrive_preparation.md), the
-[capacity configuration study](../reports/2026-11-12_capacity_configuration.md) and the [S2 memory report](../reports/2026-11-12_s2_memory.md).
+application may place in PSRAM where the target has it. This follows the [multi-axis and SYNC survey](../../../reports/2026-11-12_multiaxis_sync_survey.md),
+the [multi-drive preparation](../../../reports/2026-11-12_multidrive_preparation.md), the
+[capacity configuration study](../../../reports/2026-11-12_capacity_configuration.md) and the [S2 memory report](../../../reports/2026-11-12_s2_memory.md).
 
 Group stop rules (backlog M02), to implement and test. No surveyed stack has a CiA402 group stop (their group actions
 are NMT stop or reset, which are not motor stops), so the application chooses the axes and the library keeps HALT and
@@ -35,7 +37,7 @@ better, and whether the library can stop the motors from a signal on the drives'
   have; the manuals say nothing. Measured so far: NMT Stop to a released node 2 changed neither its CiA402 state nor its
   position (2026-11-06, backlog D15); when this prompt was written no enabled or moving drive had been sent one. Its
   reaction during motion is a measurement (backlog M14, in prompt 54), never a library stop path. **2026-11-16**
-  ([M14 trials](../reports/2026-11-16_hil_campaign.md#m14-nmt-stop-during-a-slow-velocity-run-route-velocity-nmt)):
+  ([M14 trials](../../../reports/2026-11-16_hil_campaign.md#m14-nmt-stop-during-a-slow-velocity-run-route-velocity-nmt)):
   both CL86-C specimens, one firmware (`100A=0020`), image `17386514`, velocity mode at 6 and 30 rpm, 4 of 4 kept the
   commanded speed through NMT Stopped and then Pre-operational until the run's own SDO quick stop (drive reports, no
   shaft observation). Other modes, speeds and firmware are unmeasured; a repeat may qualify a changed image.
@@ -69,8 +71,8 @@ seam match the last recorded row, write "unchanged since prompt N" and do not re
 behavior adopted or rejected, with path and symbol. This does not relax vendor evidence, safety, uncertainty or
 verification rules. Read the owner, adapter, `ProbeApp`, `ProbeConsole`, `ProbeMotion`, `AxisSession` and bench sources
 the capacity study inventories, and the ESP-IDF PSRAM placement documentation it cites. Apply
-[CONVENTIONS.md](CONVENTIONS.md), [MULTIDRIVE.md](MULTIDRIVE.md), [DOCUMENTATION.md](DOCUMENTATION.md),
-[MAINTAINABILITY.md](MAINTAINABILITY.md) and [DELEGATION.md](DELEGATION.md).
+[CONVENTIONS.md](../../CONVENTIONS.md), [MULTIDRIVE.md](../../MULTIDRIVE.md), [DOCUMENTATION.md](../../DOCUMENTATION.md),
+[MAINTAINABILITY.md](../../MAINTAINABILITY.md) and [DELEGATION.md](../../DELEGATION.md).
 
 ## Implement
 
@@ -86,7 +88,7 @@ the capacity study inventories, and the ESP-IDF PSRAM placement documentation it
    example"): `adapters/canopennode/Capacity.h` with the five macros, CMake cache variables, the shared IDF
    `Kconfig.capacity`, PlatformIO `build_flags`, the `CapacityLinkTag` link check, the `active_` fix, `BENCH_NODES`,
    and the `capacity`, `capacity_n1`, `capacity_n8`, `capacity_n32` and `capacity_mismatch` tests (see the
-   [owner guide](../can_owner.md) and CHANGELOG). Decisions: a configuration header, not RS `BusStorage` spans
+   [owner guide](../../../can_owner.md) and CHANGELOG). Decisions: a configuration header, not RS `BusStorage` spans
    (spans stay the upgrade path for per-interface capacities or split placement); the definitions are PUBLIC on
    `MotorControlCANCanopenNode`; discovery targets are at most 28 (nine services per target in an 8-bit budget).
    Still owed here: (a) the owner turn cost grows faster than N (host, every slot queued: 0.5 us at N = 2, 4.7 us at

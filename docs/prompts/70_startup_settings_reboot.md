@@ -1,6 +1,6 @@
 # Prompt 70 Startup checks, application settings storage and reboot handling examples
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [55](55_self_repair.md), [57](57_regular_drive_operations.md), [61](61_drive_configuration.md), [68](68_application_task_structure.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [55](archive/v2/55_self_repair.md), [57](57_regular_drive_operations.md), [61](61_drive_configuration.md), [68](archive/v2/68_application_task_structure.md).
 
 ## Objective and boundaries
 
@@ -36,7 +36,7 @@ documentation. Apply [CONVENTIONS.md](CONVENTIONS.md), [MULTIDRIVE.md](MULTIDRIV
    `config show|set|save|load|defaults`; save refused while any axis is enabled or SYNC runs. Store it as two A/B
    records with CRC, magic, record and schema versions and erased-means-missing, loading defaults on corruption and
    never boot-looping ([FieldCore audit](../reports/2026-11-17_fieldcore_capacity_psram_audit.md));
-   [prompt 75](75_runtime_node_table.md) adds runtime edits and monitor-only entries to this table.
+   [prompt 75](archive/v2/75_runtime_node_table.md) adds runtime edits and monitor-only entries to this table.
 2. Power-up sequence: stop line at STOP; a bounded passive window (a board time) records any boot-up or heartbeat,
    then the existing explicit probe and identity reads (`DiscoveryScan` `PROBE`, `IDENTITY`) address every configured
    node, heard or not. Silence is not absence: a drive powered before the MCU sent its one boot-up unseen, and `1017`

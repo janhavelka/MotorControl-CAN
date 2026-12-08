@@ -224,6 +224,7 @@
     {
       "id": 17,
       "file": "17_pdo_observations.md",
+      "archived": true,
       "title": "Observed PDO maps and decoding",
       "depends_on": [
         12,
@@ -252,6 +253,7 @@
     {
       "id": 19,
       "file": "19_typed_reads.md",
+      "archived": true,
       "title": "Typed identity state and configuration reads",
       "depends_on": [
         10,
@@ -268,6 +270,7 @@
     {
       "id": 20,
       "file": "20_driver_settings.md",
+      "archived": true,
       "title": "Driver motion and scale settings",
       "depends_on": [
         19
@@ -280,6 +283,7 @@
     {
       "id": 21,
       "file": "21_io_settings.md",
+      "archived": true,
       "title": "Digital I/O settings and output actions",
       "depends_on": [
         19,
@@ -294,6 +298,7 @@
     {
       "id": 22,
       "file": "22_tuning_settings.md",
+      "archived": true,
       "title": "Tuning and remaining nonpersistent groups",
       "depends_on": [
         19,
@@ -365,6 +370,7 @@
     {
       "id": 27,
       "file": "27_twai_adapter.md",
+      "archived": true,
       "title": "TWAI adapter and SDK evidence",
       "depends_on": [
         24,
@@ -378,6 +384,7 @@
     {
       "id": 28,
       "file": "28_firmware_examples.md",
+      "archived": true,
       "title": "Arduino and ESP-IDF integration",
       "depends_on": [
         27
@@ -390,6 +397,7 @@
     {
       "id": 29,
       "file": "29_device_evidence.md",
+      "archived": true,
       "title": "Device evidence readiness and conflict gate",
       "depends_on": [
         3,
@@ -404,6 +412,7 @@
     {
       "id": 30,
       "file": "30_drive_actions.md",
+      "archived": true,
       "title": "Drive state enable and release",
       "depends_on": [
         19,
@@ -461,6 +470,7 @@
     {
       "id": 34,
       "file": "34_angle_moves.md",
+      "archived": true,
       "title": "Wrapped-angle motion integration",
       "depends_on": [
         33
@@ -473,6 +483,7 @@
     {
       "id": 35,
       "file": "35_velocity.md",
+      "archived": true,
       "title": "Finite velocity operations",
       "depends_on": [
         31,
@@ -486,6 +497,7 @@
     {
       "id": 36,
       "file": "36_homing.md",
+      "archived": true,
       "title": "Homing and native coverage reconciliation",
       "depends_on": [
         31,
@@ -514,6 +526,7 @@
     {
       "id": 38,
       "file": "38_communication_commissioning.md",
+      "archived": true,
       "title": "Explicit communication commissioning",
       "depends_on": [
         24,
@@ -527,6 +540,7 @@
     {
       "id": 39,
       "file": "39_persistence.md",
+      "archived": true,
       "title": "Persistence reset and reconciliation",
       "depends_on": [
         24,
@@ -732,6 +746,7 @@
     {
       "id": 53,
       "file": "53_multi_axis.md",
+      "archived": true,
       "title": "Multi-axis operation, configurable capacity and group stop",
       "depends_on": [
         42,
@@ -762,6 +777,7 @@
     {
       "id": 55,
       "file": "55_self_repair.md",
+      "archived": true,
       "title": "Communication self-repair, node presence and retry policy",
       "depends_on": [
         24,
@@ -777,6 +793,7 @@
     {
       "id": 56,
       "file": "56_host_throughput.md",
+      "archived": true,
       "title": "Host throughput: faster service passes, event wake and owner turn cost",
       "depends_on": [
         27,
@@ -863,6 +880,7 @@
     {
       "id": 62,
       "file": "62_stop_line.md",
+      "archived": true,
       "title": "Wired stop line and host-loss watchdog",
       "depends_on": [
         21,
@@ -892,6 +910,7 @@
     {
       "id": 64,
       "file": "64_common_axis_interface.md",
+      "archived": true,
       "title": "Common axis interface for several drive brands",
       "depends_on": [
         46,
@@ -906,6 +925,7 @@
     {
       "id": 65,
       "file": "65_application_package.md",
+      "archived": true,
       "title": "Optional library package for the bus code and the axis API",
       "depends_on": [
         49,
@@ -956,6 +976,7 @@
     {
       "id": 68,
       "file": "68_application_task_structure.md",
+      "archived": true,
       "title": "Application task structure and headless operation examples",
       "depends_on": [
         55,
@@ -972,6 +993,7 @@
     {
       "id": 69,
       "file": "69_application_io_watchdog.md",
+      "archived": true,
       "title": "Application I/O and hardware watchdog examples",
       "depends_on": [
         62,
@@ -1016,6 +1038,7 @@
     {
       "id": 72,
       "file": "72_enable_fault_guards.md",
+      "archived": true,
       "title": "Enable-fault guards: pulse-rate admission, word 7 guard and fault-state reporting",
       "depends_on": [
         57,
@@ -1029,6 +1052,7 @@
     {
       "id": 73,
       "file": "73_timing_freshness_guards.md",
+      "archived": true,
       "title": "Simple timing: service timeouts, deadlines and freshness as optional guards",
       "depends_on": [
         17,
@@ -1066,6 +1090,7 @@
     {
       "id": 75,
       "file": "75_runtime_node_table.md",
+      "archived": true,
       "title": "Runtime node table, monitor-only drives and a flexible bench",
       "depends_on": [
         53,

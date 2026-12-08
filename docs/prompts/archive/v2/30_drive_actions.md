@@ -1,12 +1,14 @@
+> Completed prompt of promptset version 2, archived on 2026-12-08 for traceability. Do not execute this copy. [PROGRESS](../../PROGRESS.md) records its state and [report 30](../../../reports/prompt_30.md) what it delivered; the [prompt index](../../README.md) lists the active prompts. Relative links in this copy point to the current files.
+
 # Prompt 30 Drive state enable and release
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [19](19_typed_reads.md), [20](20_driver_settings.md), [29](29_device_evidence.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [19](19_typed_reads.md), [20](20_driver_settings.md), [29](29_device_evidence.md).
 
 ## Objective and boundaries
 
 Deliver the reviewed Lichuan drive-state interpretation and complete explicit enable/release operations for the selected model/firmware. Stop, alarm clearing and device-reference actions have separate prompts 31–32. This prompt does not fill unresolved status masks with generic CiA402 folklore or treat a host simulation as firmware evidence.
 
-Follow [CONVENTIONS](CONVENTIONS.md#3-motion-typed-reads-and-terminal-evidence) and [MULTIDRIVE](MULTIDRIVE.md). Shared action intent preserves native torque, hold/coast/brake and readiness consequences; CANopen NMT state is not a generic motor state.
+Follow [CONVENTIONS](../../CONVENTIONS.md#3-motion-typed-reads-and-terminal-evidence) and [MULTIDRIVE](../../MULTIDRIVE.md). Shared action intent preserves native torque, hold/coast/brake and readiness consequences; CANopen NMT state is not a generic motor state.
 
 ## Read and audit
 
@@ -14,7 +16,7 @@ Refresh MotorControl-RS, ADS1115 and INA228 revisions and dirty state. Read RS `
 
 ### Concrete evidence to recheck
 
-Use [motion objects and state tables](../audit/LICHUAN_MOTION_FACTS.md). Mode request/display are `6060/6061`; documented operation values are 1 position, 3 velocity and 6 homing. Enable sequence is decimal `6,7,15` (`0006,0007,000F`) with approximately 10 ms spacing. `6040` is WO in EDS: do not require a read-modify-write or treat reading controlword as acceptance. EN86 puts alarm at bit7 and standstill at bit10; ZH86 puts alarm at bit3 and running at bit14; OP86 mixes alarm7/running14. Never merge these into one ready mask. ZH86 describes enabling as velocity start; establish separately whether a retained nonzero target can be used.
+Use [motion objects and state tables](../../../audit/LICHUAN_MOTION_FACTS.md). Mode request/display are `6060/6061`; documented operation values are 1 position, 3 velocity and 6 homing. Enable sequence is decimal `6,7,15` (`0006,0007,000F`) with approximately 10 ms spacing. `6040` is WO in EDS: do not require a read-modify-write or treat reading controlword as acceptance. EN86 puts alarm at bit7 and standstill at bit10; ZH86 puts alarm at bit3 and running at bit14; OP86 mixes alarm7/running14. Never merge these into one ready mask. ZH86 describes enabling as velocity start; establish separately whether a retained nonzero target can be used.
 
 ## Implement
 
@@ -33,6 +35,6 @@ Exit only with confirmed enable/release semantics implemented and tested for the
 
 ## Documentation and delegation
 
-Apply [DOCUMENTATION](DOCUMENTATION.md), [MAINTAINABILITY](MAINTAINABILITY.md) and [DELEGATION](DELEGATION.md). Publish transition tables, raw-versus-interpreted state and uncertainty consequences with Doxygen. One implementer owns the state machine; use stronger independent review for conflicting state evidence and enable ordering, plus a separate timeline-test review.
+Apply [DOCUMENTATION](../../DOCUMENTATION.md), [MAINTAINABILITY](../../MAINTAINABILITY.md) and [DELEGATION](../../DELEGATION.md). Publish transition tables, raw-versus-interpreted state and uncertainty consequences with Doxygen. One implementer owns the state machine; use stronger independent review for conflicting state evidence and enable ordering, plus a separate timeline-test review.
 
 Record closure or exact blocked capability in `docs/reports/prompt_30.md`, update coverage/user docs, and commit and sync completed verified work on the existing execution branch. Checkpoint useful complete pieces; do not mark an unfinished owned capability complete.

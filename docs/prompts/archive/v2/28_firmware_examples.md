@@ -1,6 +1,8 @@
+> Completed prompt of promptset version 2, archived on 2026-12-08 for traceability. Do not execute this copy. [PROGRESS](../../PROGRESS.md) records its state and [report 28](../../../reports/prompt_28.md) what it delivered; the [prompt index](../../README.md) lists the active prompts. Relative links in this copy point to the current files.
+
 # Prompt 28 Arduino and ESP-IDF integration
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [27](27_twai_adapter.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [27](27_twai_adapter.md).
 
 ## Objective and boundaries
 
@@ -8,7 +10,7 @@ Build the same shared application and CAN owner under Arduino and native ESP-IDF
 
 ## Read and audit
 
-Refresh RS Arduino/IDF platform startup, USB output, board configuration, build pins and example consumers. Compare ADS1115/INA228 example setup and current framework-neutral owner conventions; read applicable FieldCore interfaces only for integration boundaries. Inspect actual target workflows, dependency versions and prompt 27's SDK evidence. Apply [CONVENTIONS.md](CONVENTIONS.md), [MULTIDRIVE.md](MULTIDRIVE.md), the example/build sections of [DOCUMENTATION.md](DOCUMENTATION.md), [MAINTAINABILITY.md](MAINTAINABILITY.md) and [DELEGATION.md](DELEGATION.md).
+Refresh RS Arduino/IDF platform startup, USB output, board configuration, build pins and example consumers. Compare ADS1115/INA228 example setup and current framework-neutral owner conventions; read applicable FieldCore interfaces only for integration boundaries. Inspect actual target workflows, dependency versions and prompt 27's SDK evidence. Apply [CONVENTIONS.md](../../CONVENTIONS.md), [MULTIDRIVE.md](../../MULTIDRIVE.md), the example/build sections of [DOCUMENTATION.md](../../DOCUMENTATION.md), [MAINTAINABILITY.md](../../MAINTAINABILITY.md) and [DELEGATION.md](../../DELEGATION.md).
 
 ## Implement
 
@@ -24,6 +26,6 @@ Build Arduino and standalone ESP-IDF examples, the IDF component consumer and th
 
 ## Documentation and delegation
 
-Each example README includes purpose, exact build commands, pinned prerequisites, configuration, expected demonstration output, traffic behavior and compile-only versus physical evidence. Flash/run instructions may be documented without executing them. Add platform Doxygen and update getting-started/source-map/verification documents and CHANGELOG. Normal engineering agents can own separate Arduino and IDF build checks after common sources are fixed; one lead owns shared application changes. Use stronger review for any SDK mismatch affecting TX uncertainty or recovery. Follow runtime availability and same-branch rules in [DELEGATION.md](DELEGATION.md).
+Each example README includes purpose, exact build commands, pinned prerequisites, configuration, expected demonstration output, traffic behavior and compile-only versus physical evidence. Flash/run instructions may be documented without executing them. Add platform Doxygen and update getting-started/source-map/verification documents and CHANGELOG. Normal engineering agents can own separate Arduino and IDF build checks after common sources are fixed; one lead owns shared application changes. Use stronger review for any SDK mismatch affecting TX uncertainty or recovery. Follow runtime availability and same-branch rules in [DELEGATION.md](../../DELEGATION.md).
 
 Close this prompt's owned scope and checks; record `docs/reports/prompt_28.md` with actual builds and physical prerequisites. Commit and sync on the same recorded execution branch before handoff, including useful complete checkpoints when appropriate.

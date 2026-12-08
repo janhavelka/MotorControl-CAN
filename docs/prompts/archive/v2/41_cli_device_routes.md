@@ -2,7 +2,7 @@
 
 # Prompt 41 Typed device and network CLI routes
 
-Apply [COMMON.md](../../COMMON.md). Prerequisites: [21](../../21_io_settings.md), [22](../../22_tuning_settings.md), [37](37_discovery.md), [38](../../38_communication_commissioning.md), [39](../../39_persistence.md), [40](40_cli_parser.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [21](21_io_settings.md), [22](22_tuning_settings.md), [37](37_discovery.md), [38](38_communication_commissioning.md), [39](39_persistence.md), [40](40_cli_parser.md).
 
 ## Objective and boundaries
 

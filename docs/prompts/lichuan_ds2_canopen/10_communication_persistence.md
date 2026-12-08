@@ -23,7 +23,7 @@ UNSUPPORTED results; the one write path is `1017`.
    whether it survives a power cycle is unknown, so the result never claims a volatile change. Zero disables the
    producer. The accepted range beyond U16 is undocumented: send any requested 0..65535 value, keep a checked abort
    as `PROTOCOL_REJECTED` with its raw code, and never retry another value. A heartbeat change invalidates the node's
-   freshness evidence ([prompt 73](../73_timing_freshness_guards.md)).
+   freshness evidence ([prompt 73](../archive/v2/73_timing_freshness_guards.md)).
 5. Save and restore (DS-D20). No `1010` or `1011` exists in any manual table or EDS. `P02-31` (1 restore factory
    values except P00/P01, 2 clear fault records, 3 save the 6000-group parameters; DS2C p16) has no CANopen index and no
    completion signal, and the "save" and "clear position" sections are broken references (DS2C p3).

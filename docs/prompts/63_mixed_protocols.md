@@ -1,6 +1,6 @@
 # Prompt 63 Other CAN protocols on the same bus as CANopen
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [46](archive/v2/46_consumer_contrasts.md), [55](55_self_repair.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [46](archive/v2/46_consumer_contrasts.md), [55](archive/v2/55_self_repair.md).
 
 ## Objective and boundaries
 

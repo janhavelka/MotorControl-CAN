@@ -1,6 +1,6 @@
 # Prompt 52 Changes of velocity, ramps and targets during motion
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [29](29_device_evidence.md), [33](33_position_moves.md), [35](35_velocity.md), [42](archive/v2/42_cli_motion_routes.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [29](archive/v2/29_device_evidence.md), [33](33_position_moves.md), [35](archive/v2/35_velocity.md), [42](archive/v2/42_cli_motion_routes.md).
 
 ## Objective and boundaries
 

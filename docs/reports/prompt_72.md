@@ -1,5 +1,10 @@
 # Prompt 72 | CL86-C enable-fault guards
 
+**Status, 2026-12-08.** Software complete; the prompt is archived. The short two-node regression ran in prompt 66
+on image `76fa63b3`, which contains these guards (runs 001 to 077), and run 400 there gave a clean released enable
+after an FF05 below the pulse ceiling. The fault-state enable and timed experimental release after a power cycle
+remain with backlog S21.
+
 The profile now checks the effective velocity or position speed against a fresh, reserved
 `2201:00` upload before admitting motion. An explicitly attended finite velocity range probe
 can exceed the margin. An associated FF05, or nonzero speed reported after enable word seven,

@@ -4,7 +4,7 @@
 
 Execute this packet fully. Apply [COMMON.md](COMMON.md).
 
-Prerequisites: packet 10 (shared API repairs) and packet 11 (HIL diagnostics), as recorded in this handoff's index. Resume [original prompt 20](../../20_driver_settings.md). Finish supported native settings and their owner integration; retain precise gates where device semantics remain unknown. Motion execution belongs to later packets.
+Prerequisites: packet 10 (shared API repairs) and packet 11 (HIL diagnostics), as recorded in this handoff's index. Resume [original prompt 20](../v2/20_driver_settings.md). Finish supported native settings and their owner integration; retain precise gates where device semantics remain unknown. Motion execution belongs to later packets.
 
 ## Inspect before changing
 

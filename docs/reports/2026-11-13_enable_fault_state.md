@@ -100,7 +100,7 @@ the `250A` deviation threshold, which the 3000 rpm, 500 ms ramp run would separa
   enable. The tells are `606C` nonzero at word 7, or nonzero while released and stationary.
 
 **For the library (proposed, not implemented; backlog S21; planned in [prompt 57](../prompts/57_regular_drive_operations.md)
-for the release and [prompt 72](../prompts/72_enable_fault_guards.md) for the rest).**
+for the release and [prompt 72](../prompts/archive/v2/72_enable_fault_guards.md) for the rest).**
 
 1. A pulse-rate admission check: refuse a velocity or position rate whose `rpm × 2201 / 60` exceeds a profile limit,
    with the measured value as evidence and the margin as project policy.
@@ -132,7 +132,7 @@ persistence is still unknown. After the usual power-up release both drives ran 6
 trial 6052, node 1 trial 6063, ratio 0.992, HALT confirmed). So the power cycle cleared the state again, for the
 second time on node 2.
 
-Next, each needing a power cycle (planned in [prompt 72](../prompts/72_enable_fault_guards.md)):
+Next, each needing a power cycle (planned in [prompt 72](../prompts/archive/v2/72_enable_fault_guards.md)):
 
 1. Whether `2500` persists: write 1 without a save, power-cycle, read.
 2. In a reproduced fault state (one 3300 rpm FF05 at 51200): a mode 1 enable, and proposal 3 timed within 100 ms

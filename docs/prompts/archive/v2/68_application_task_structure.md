@@ -1,6 +1,8 @@
+> Completed prompt of promptset version 2, archived on 2026-12-08 for traceability. Do not execute this copy. [PROGRESS](../../PROGRESS.md) records its state and [report 68](../../../reports/prompt_68.md) what it delivered; the [prompt index](../../README.md) lists the active prompts. Relative links in this copy point to the current files.
+
 # Prompt 68 Application task structure and headless operation examples
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [55](55_self_repair.md), [56](56_host_throughput.md), [57](57_regular_drive_operations.md), [64](64_common_axis_interface.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [55](55_self_repair.md), [56](56_host_throughput.md), [57](../../57_regular_drive_operations.md), [64](64_common_axis_interface.md).
 
 ## Objective and boundaries
 
@@ -35,7 +37,7 @@ HEAD `5ad9292d`: `include/TunnelMonitor/rs485/Rs485Task.h`, `src/.../Rs485Diagno
 - Terminal results stay in their reserved slots, read by inspect (non-consuming) then take (exact identity); they are
   never aged away. The event queue carries notifications only (result available, state, presence, faults,
   self-repair), overwriting the oldest entry and counting losses, so a full event queue can never lose a terminal.
-  Output therefore has three classes, as the [CLI contract](../cli_contract.md) already requires: retained admission,
+  Output therefore has three classes, as the [CLI contract](../../../cli_contract.md) already requires: retained admission,
   terminal and control results (reserved before mutation, never dropped, released explicitly); lossy diagnostic
   notifications; and deferred bulk dumps, written only in capacity the other two leave. Only diagnostics, and refusals
   of commands that were never admitted, may be dropped, each loss counted.
@@ -48,7 +50,7 @@ HEAD `5ad9292d`: `include/TunnelMonitor/rs485/Rs485Task.h`, `src/.../Rs485Diagno
   stop's own observed standstill clears it, as `moveFenced()` does since 2026-11-17, and otherwise
   `acknowledgeStandstill` with the application's fresh standstill read. It is the one inhibit; prompt 74's reconciliation
   extends it.
-- Order and queue reporting (guide rules C11 and C13, [communication practice](../communication_practice.md)): stops
+- Order and queue reporting (guide rules C11 and C13, [communication practice](../../../communication_practice.md)): stops
   first, then recovery and urgent work, then ordinary work, which rotates between nodes and channels and keeps first in
   first out within a channel. Every queue (command, TX, RX, event, trace) reports depth, capacity, high-water mark and
   overflow count in the runtime health; an RX queue overflow is a bus fact, not a node fault, and is passed to prompt
@@ -92,9 +94,9 @@ priorities, core pinning and watchdog feeding. If HEAD, dirty state and seam mat
 "unchanged since prompt N" and do not reread. A sibling row must name a behavior adopted or rejected, with path and
 symbol. This does not relax vendor evidence, safety, uncertainty or verification rules. Read `ProbeApp`,
 `ProbeConsole`, `EspProbePlatform`, the Arduino platform, the owner guide, the firmware guide, the prompt 56 and 64
-reports and the [host-loss guide](../host_loss.md). Apply [CONVENTIONS.md](CONVENTIONS.md),
-[MULTIDRIVE.md](MULTIDRIVE.md), [DOCUMENTATION.md](DOCUMENTATION.md), [MAINTAINABILITY.md](MAINTAINABILITY.md) and
-[DELEGATION.md](DELEGATION.md).
+reports and the [host-loss guide](../../../host_loss.md). Apply [CONVENTIONS.md](../../CONVENTIONS.md),
+[MULTIDRIVE.md](../../MULTIDRIVE.md), [DOCUMENTATION.md](../../DOCUMENTATION.md), [MAINTAINABILITY.md](../../MAINTAINABILITY.md) and
+[DELEGATION.md](../../DELEGATION.md).
 
 ## Implement
 

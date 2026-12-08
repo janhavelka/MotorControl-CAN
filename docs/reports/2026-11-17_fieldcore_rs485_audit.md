@@ -7,7 +7,7 @@ a reference solution - take rs485 implementation from fieldcore-node library for
 relevant parts and implement them in here (audit the fieldcore code thoroughly and write new prompts)". "All of these"
 is the policy the previous answer listed: no retry, no automatic fault clear, and uncertainty that lasts for the whole
 session. The resulting assignment is [prompt 74](../prompts/74_reference_self_repair_example.md); the library-level
-primitives stay in [prompt 55](../prompts/55_self_repair.md).
+primitives stay in [prompt 55](../prompts/archive/v2/55_self_repair.md).
 
 Sections 1 to 8 are observed code facts (paths relative to the FieldCore-node root). Section 9 and the adoption table
 are recommendations.

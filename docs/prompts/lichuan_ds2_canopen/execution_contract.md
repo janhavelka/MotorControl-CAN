@@ -186,7 +186,7 @@ retires a not-yet-sent command.
   canopen_shared 02 "Operation admission"; no automatic repeat; an unconfirmed write keeps `UNKNOWN` execution and
   is never replayed. CAN TX or ACK is not SDO success; SDO success is not drive acceptance.
 - The drive documents no reaction to host loss (DS-D32). Host durations are host intent; a wired stop is the
-  application's ([prompt 62](../62_stop_line.md)).
+  application's ([prompt 62](../archive/v2/62_stop_line.md)).
 
 ## Verification
 

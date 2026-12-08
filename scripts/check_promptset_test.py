@@ -97,7 +97,7 @@ class PromptSequenceTests(unittest.TestCase):
         code, result = self.check_with()
         self.assertEqual(code, 0, result["errors"])
         self.assertEqual(result["counts"]["stages"], 78)  # Prompts 77-78 added on 2026-11-19.
-        self.assertEqual(result["counts"]["archived_stages"], 30)  # Completed prompts archived on 2026-12-07.
+        self.assertEqual(result["counts"]["archived_stages"], 55)  # 30 archived on 2026-12-07, 25 on 2026-12-08.
         # Family reference packs added on 2026-11-19 (docs/reference/<pack>/SOURCES.json).
         self.assertEqual(result["counts"]["hashed_artifacts"], 338)
         # The maxon originals and extracts are local-only: verified when present, else absent.
@@ -250,8 +250,9 @@ class PromptSequenceTests(unittest.TestCase):
         self.assert_rejected(changes, "distinct earlier prompts")
 
     def test_missing_declared_prerequisite_link_is_rejected(self):
-        path = ROOT / "docs/prompts/17_pdo_observations.md"
-        text = path.read_text(encoding="utf-8").replace(", [16](archive/v2/16_nmt_services.md)", "", 1)
+        path = ROOT / "docs/prompts/18_pdo_configuration.md"
+        text = path.read_text(encoding="utf-8").replace(
+            ", [17 Observed PDO maps and decoding](archive/v2/17_pdo_observations.md)", "", 1)
         self.assert_rejected({path: text}, "prerequisite links differ")
 
     def test_prerequisite_links_resolve_from_the_archived_copy(self):
@@ -265,9 +266,9 @@ class PromptSequenceTests(unittest.TestCase):
         unflagged = self.sequence_change(lambda entries: entries[22].pop("archived"))
         self.assert_rejected(unflagged, "Active numbered files must exactly match SEQUENCE.json")
         self.assert_rejected(unflagged, "Archived numbered files must exactly match")
-        flagged = self.sequence_change(lambda entries: entries[16].update(archived=True))
+        flagged = self.sequence_change(lambda entries: entries[17].update(archived=True))
         self.assert_rejected(flagged, "Active numbered files must exactly match SEQUENCE.json")
-        self.assert_rejected(flagged, "Missing numbered prompt: 17_pdo_observations.md")
+        self.assert_rejected(flagged, "Missing numbered prompt: 18_pdo_configuration.md")
 
     def test_archive_flag_must_be_boolean(self):
         changes = self.sequence_change(lambda entries: entries[0].update(archived="true"))

@@ -1,7 +1,7 @@
 # 09 — PDO, SYNC, EMCY and host-loss settings
 
 Execute this stage under the [execution contract](execution_contract.md).
-Status: NOT STARTED. Needs 03-04, the artifacts of prompts [17](../17_pdo_observations.md),
+Status: NOT STARTED. Needs 03-04, the artifacts of prompts [17](../archive/v2/17_pdo_observations.md),
 [18](../18_pdo_configuration.md), [51](../51_sync_producer.md) and [61](../61_drive_configuration.md), stage 11's
 CANopen identifier check before any Start or COB-ID change (item 5), seam S13 for SYNC and NMT (items 6-7) and
 seam S11 for a host `1016` entry (item 9). For each seam, recheck the

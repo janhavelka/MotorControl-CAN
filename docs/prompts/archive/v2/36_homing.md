@@ -1,12 +1,14 @@
+> Completed prompt of promptset version 2, archived on 2026-12-08 for traceability. Do not execute this copy. [PROGRESS](../../PROGRESS.md) records its state and [report 36](../../../reports/prompt_36.md) what it delivered; the [prompt index](../../README.md) lists the active prompts. Relative links in this copy point to the current files.
+
 # Prompt 36 Homing and native coverage reconciliation
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [31](31_stop_actions.md), [32](32_fault_reference_actions.md), [35](35_velocity.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [31](../../31_stop_actions.md), [32](../../32_fault_reference_actions.md), [35](35_velocity.md).
 
 ## Objective and boundaries
 
 Deliver supported homing methods and qualified reference publication through the existing owner, then reconcile the finite native-operation coverage already assigned across prompts. This prompt owns homing, not an unlimited collection of unfinished settings/actions. Prompts 20–22 own settings, 21 output actions, 32 device-reference actions and 38–39 communication/persistence.
 
-Use [CONVENTIONS](CONVENTIONS.md#3-motion-typed-reads-and-terminal-evidence) and [MULTIDRIVE](MULTIDRIVE.md). Homing is capability-specific; a servo contrast can reject an unsupported method without claiming all servos lack homing.
+Use [CONVENTIONS](../../CONVENTIONS.md#3-motion-typed-reads-and-terminal-evidence) and [MULTIDRIVE](../../MULTIDRIVE.md). Homing is capability-specific; a servo contrast can reject an unsupported method without claiming all servos lack homing.
 
 ## Read and audit
 
@@ -14,9 +16,9 @@ Refresh MotorControl-RS HEAD and dirty state and read the RS code for this seam;
 
 ### Concrete evidence to recheck
 
-Use the [method-by-method homing table](../audit/LICHUAN_MOTION_FACTS.md). `6098` methods 17/18 use negative/positive limit; 24/29 use origin in positive/negative search directions. Method 29 finishes on leaving the switch during positive creep, not simply the reverse of method 24. `6099:01/:02` are U32 search/creep RPM (0..3000); `609A` is U32 ramp ms (0..2000); `607C` is I32 offset (-1000000..+1000000). Mode 6 and controlword bit4 rising/falling edges start/interrupt. Numeric backoff distance and search timeout are unspecified. Reject the wrong two-byte writes to `6098` (one byte), `6099:01/:02` and `609A` (four bytes), and the 5000 ms ramp, in the example at `docs/reference/public_code/srt/SRT_OpenCan.cpp:146-152`; 5000 ms exceeds the documented 0..2000 range. Add wrong-width and out-of-range vectors. Controlword itself remains two bytes. The documented ranges are not the admission range: reject `609A`=0 under Q11 and `6099:01/:02`=0 for motion before TX until zero semantics are evidenced. `607C` is in the EN86 p13 table but not in p15's write list; write order, units, sign and effect on the final coordinate are unqualified (Q14, Q21). `6099:02` is named "creep time (rpm)" in EN86/ZH86 p13 but is creep velocity in the steps (editorial note only). Rates share the A-01 rpm basis: never write `effectiveNative` to an rpm object unless the prepared `rateBasis` is `MOTOR_TURNS`, its `rateTime` is `MINUTE` and its representation is integer. `nativeVelocityTime` defaults to `SECOND` and the basis to `COMMAND_INCREMENTS`, and both give in-range wrong values: 1 load turn/min at 3,200 increments per turn and gear 5 gives 267. A negative test must pin that such a target is refused before any write. Reject a nonzero request that rounds to zero.
+Use the [method-by-method homing table](../../../audit/LICHUAN_MOTION_FACTS.md). `6098` methods 17/18 use negative/positive limit; 24/29 use origin in positive/negative search directions. Method 29 finishes on leaving the switch during positive creep, not simply the reverse of method 24. `6099:01/:02` are U32 search/creep RPM (0..3000); `609A` is U32 ramp ms (0..2000); `607C` is I32 offset (-1000000..+1000000). Mode 6 and controlword bit4 rising/falling edges start/interrupt. Numeric backoff distance and search timeout are unspecified. Reject the wrong two-byte writes to `6098` (one byte), `6099:01/:02` and `609A` (four bytes), and the 5000 ms ramp, in the example at `docs/reference/public_code/srt/SRT_OpenCan.cpp:146-152`; 5000 ms exceeds the documented 0..2000 range. Add wrong-width and out-of-range vectors. Controlword itself remains two bytes. The documented ranges are not the admission range: reject `609A`=0 under Q11 and `6099:01/:02`=0 for motion before TX until zero semantics are evidenced. `607C` is in the EN86 p13 table but not in p15's write list; write order, units, sign and effect on the final coordinate are unqualified (Q14, Q21). `6099:02` is named "creep time (rpm)" in EN86/ZH86 p13 but is creep velocity in the steps (editorial note only). Rates share the A-01 rpm basis: never write `effectiveNative` to an rpm object unless the prepared `rateBasis` is `MOTOR_TURNS`, its `rateTime` is `MINUTE` and its representation is integer. `nativeVelocityTime` defaults to `SECOND` and the basis to `COMMAND_INCREMENTS`, and both give in-range wrong values: 1 load turn/min at 3,200 increments per turn and gear 5 gives 267. A negative test must pin that such a target is refused before any write. Reject a nonzero request that rounds to zero.
 
-Evidence route: prompt 29 conditional experiment or manufacturer clarification; do not wait for prompt 47. Processing-time cutoff follows [CONVENTIONS](CONVENTIONS.md#3-motion-typed-reads-and-terminal-evidence): `now >= deadlineUs` expires, even if the frame was received earlier.
+Evidence route: prompt 29 conditional experiment or manufacturer clarification; do not wait for prompt 47. Processing-time cutoff follows [CONVENTIONS](../../CONVENTIONS.md#3-motion-typed-reads-and-terminal-evidence): `now >= deadlineUs` expires, even if the frame was received earlier.
 
 Read rows owned here (typed readback, assigned by the reviewed ledger): `607C`, `6098`, `6099:00..02`, `609A`. `607C` is written and read by this prompt, not by prompt 32 (G-10).
 
@@ -41,6 +43,6 @@ Exit with complete confirmed homing scope and an accurate coverage reconciliatio
 
 ## Documentation and delegation
 
-Apply [DOCUMENTATION](DOCUMENTATION.md), [MAINTAINABILITY](MAINTAINABILITY.md) and [DELEGATION](DELEGATION.md). Publish a method/prerequisite table and Doxygen for reference validity. One implementer owns the lifecycle. Delegate disjoint method source reviews and a separate stronger reference/uncertainty review; canonical ledger edits have one owner.
+Apply [DOCUMENTATION](../../DOCUMENTATION.md), [MAINTAINABILITY](../../MAINTAINABILITY.md) and [DELEGATION](../../DELEGATION.md). Publish a method/prerequisite table and Doxygen for reference validity. One implementer owns the lifecycle. Delegate disjoint method source reviews and a separate stronger reference/uncertainty review; canonical ledger edits have one owner.
 
 Record closure in `docs/reports/prompt_36.md`, update coverage/user docs and commit and sync on the existing execution branch. Complete verified checkpoints may be synchronized earlier; unfinished earlier scope remains visibly pending.

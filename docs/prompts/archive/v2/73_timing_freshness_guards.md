@@ -1,6 +1,8 @@
+> Completed prompt of promptset version 2, archived on 2026-12-08 for traceability. Do not execute this copy. [PROGRESS](../../PROGRESS.md) records its state and [report 73](../../../reports/prompt_73.md) what it delivered; the [prompt index](../../README.md) lists the active prompts. Relative links in this copy point to the current files.
+
 # Prompt 73 Simple timing: service timeouts, deadlines and freshness as optional guards
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [17](17_pdo_observations.md), [42](archive/v2/42_cli_motion_routes.md), [52](52_motion_changes.md), [53](53_multi_axis.md), [56](56_host_throughput.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [17](17_pdo_observations.md), [42](42_cli_motion_routes.md), [52](../../52_motion_changes.md), [53](53_multi_axis.md), [56](56_host_throughput.md).
 
 ## Objective and boundaries
 
@@ -23,25 +25,25 @@ Facts (code at the time of writing; recheck before changing):
 - Per-service budgets are host policy: queue 100 ms and response 250 ms (`examples/s2_bench/BenchRoute.h`,
   `ROUTE_QUEUE_US`, `ROUTE_RESPONSE_US`; `ReadOptions::queueTimeoutUs`/`responseTimeoutUs`, "Nonzero caller policy, not
   a vendor delay"). The drive's own SDO reply is under about 2.3 ms; one read takes about 7 ms only because of today's
-  pass pacing ([throughput report](../reports/2026-11-12_host_throughput.md)).
+  pass pacing ([throughput report](../../../reports/2026-11-12_host_throughput.md)).
 - Every age cap is a multiple of those budgets: 9× (3.15 s) for move and velocity prerequisites and the console
   arming, 7× (2.45 s) for stop state, 8× for the velocity stop reserve (`examples/s2_bench/BenchConsole.cpp`), and the
   library requires a move's `maximumAgeUs` to cover seven fields and a stop's five (`Position.h`, `Actions.h`). The
   bench's two-axis trials needed a paired arming to fit 3.15 s, and HM3's second stop fell to the unconfirmed
-  best-effort path because its state was older than 2.45 s ([HIL report](../reports/2026-11-16_hil_campaign.md)).
+  best-effort path because its state was older than 2.45 s ([HIL report](../../../reports/2026-11-16_hil_campaign.md)).
   Since `db4e5f3e` (2026-11-17) `AxisSession::requestStop` uses the freshest complete report it holds (the caller's,
   the latest motion cycle, or the other stop kind's last cycle), so a stop shortly after a HALT is sequenced; a stop
   more than 2.45 s after every held report still is not.
 - State for admissions and stops comes from repeated SDO read cycles. TPDO samples are not used for decisions yet
-  (D11 in the [backlog](../backlog.md); [throughput report](../reports/2026-11-12_host_throughput.md), "PDO samples
+  (D11 in the [backlog](../../../backlog.md); [throughput report](../../../reports/2026-11-12_host_throughput.md), "PDO samples
   are not yet qualified"). CANopen clients take the SDO timeout as a caller parameter (CANopenNode
   `CO_SDOclientUploadInitiate(..., SDOtimeoutTime_ms, ...)`), and the pinned copy is in
   `experiments/canopen_service_fit/vendor/CANopenNode/301/CO_SDOclient.c`.
-- The state fields do not fit one PDO. The [EDS](../reference/vendor/LC_StepDriverCAN_V1.1.eds) declares `6041` and
+- The state fields do not fit one PDO. The [EDS](../../../reference/vendor/LC_StepDriverCAN_V1.1.eds) declares `6041` and
   `2100` U16, `6061` U8, `6064` and `606C` I32 (13 bytes), and each `1A00..1A03:00` allows at most four entries; a
   Classical CAN PDO carries eight bytes. The EDS default maps are TPDO1 `6041`/`60FD`/`6061` and TPDO2 `6064`/`606C`,
   but on 2026-11-06 both specimens read TPDO1 `6041`/`6061`/`6064` with event timer 0 and TPDO2..4 empty
-  ([PDO stream report](../reports/2026-11-06_pdo_stream.md)), so no live TPDO carries `2100` or `606C`. TPDOs carry
+  ([PDO stream report](../../../reports/2026-11-06_pdo_stream.md)), so no live TPDO carries `2100` or `606C`. TPDOs carry
   no cycle tag, and same-SYNC sample identity (Q27) is open. `prepareStop` decides on `2100`, `6041` and `6061`; moves
   and some stops add `6064` and `606C`, and homing adds `2101` (`StateBlock` in `Reads.h`).
 - Every service cutoff is finite today: `SdoClient::checkShape` refuses a zero `queueTimeoutUs` or
@@ -57,8 +59,8 @@ Facts (code at the time of writing; recheck before changing):
 - Native moves may name command increments with no declared scale, and an absolute target is not a displacement
   without a current position (`conversionConfig` and `preparePosition` in `src/Axis.cpp`). The ramp times' meaning for
   a start from rest is measured since prompt 60 (moves 2 to 300 rpm through `6083`, velocity 6 to 4500 rpm with
-  `6083` = `6084`; [ramp analysis](../bench/20261127-p60-ramp-analysis/README.md)); deceleration, changes between
-  two speeds and the homing ramp stay open as Q11 ([speed units](../speed_units.md)).
+  `6083` = `6084`; [ramp analysis](../../../bench/20261127-p60-ramp-analysis/README.md)); deceleration, changes between
+  two speeds and the homing ramp stay open as Q11 ([speed units](../../../speed_units.md)).
 
 ### Design proposal
 
@@ -70,7 +72,7 @@ Facts (code at the time of writing; recheck before changing):
    deadline. An attempt that expires ends with its own outcome and keeps its effect evidence (a write that may have
    left stays uncertain and is not replayed), the operation ends as it does today on a failed service, and other nodes
    stay serviceable. Expiry follows CONVENTIONS' deadline cutoff (`now >= deadlineUs` expires even if the frame was received earlier), queue time consumes the operation's
-   deadline, and expiry is `now >= deadline` (guide rule C10, [communication practice](../communication_practice.md)).
+   deadline, and expiry is `now >= deadline` (guide rule C10, [communication practice](../../../communication_practice.md)).
    All derived service counts use this value, so faster settings shorten every derived bound.
 2. **Deadlines the user sets, with sane defaults.** An operation's deadline is the application's choice. The library
    keeps accepting an explicit deadline and also accepts "no software deadline" for moves and homing. That removes
@@ -99,7 +101,7 @@ Facts (code at the time of writing; recheck before changing):
    names the guard and its value.
 4. **Freshness from the bus, not from polling.** TPDO samples (event timer or SYNC) replace an SDO cycle only for the
    fields a decision needs, and only from routes whose actual map the application configured explicitly and confirmed
-   ([prompt 18](18_pdo_configuration.md)'s typed sequences; never an implicit remap) and whose samples prompt 17's
+   ([prompt 18](../../18_pdo_configuration.md)'s typed sequences; never an implicit remap) and whose samples prompt 17's
    qualification accepts. Each decision has a recorded minimum field set (stop naming on the TPDO path: `2100`, `6041`,
    `6061`, five bytes in three entries, narrower than the SDO STATUS and MONITORS blocks `prepareStop` takes today, so
    `prepareStop` gains a TPDO-report input); prefer one reviewed TPDO that carries a decision's whole set. Where a set spans TPDOs, the
@@ -128,15 +130,15 @@ that API. No hidden retry, clock or I/O enters the portable core.
 
 For this prompt, refresh MotorControl-RS HEAD and dirty state and read its timeout, deadline and freshness seams; RS is
 authoritative for common names. Inspect FieldCore-node read-only for its per-device response timeout and command
-deadline settings ([audit](../reports/2026-11-17_fieldcore_rs485_audit.md)). If HEAD, dirty state and seam match the
+deadline settings ([audit](../../../reports/2026-11-17_fieldcore_rs485_audit.md)). If HEAD, dirty state and seam match the
 last recorded row, write "unchanged since prompt N" and do not reread. A sibling row must name a behavior adopted or
 rejected, with path and symbol. This does not relax vendor evidence, safety, uncertainty or verification rules. Read
 `Reads.h`, `Position.h`/`.cpp`, `Velocity.h`/`.cpp`, `Actions.h`/`.cpp`, `Homing.h`/`.cpp`, `PdoState.h`,
 `CanBusOwner.cpp` and `SdoClient.cpp` (`cutoff`, `checkShape`, `expire`), `src/Axis.cpp`, `AxisSession`, `ProbeMotion`,
 `ProbeConsoleMotion.cpp`, `MotionIntent.cpp`, `BenchRoute.h`, `BenchConsole.cpp`, the prompt 17, 18, 51, 52 and 53
 reports, prompt 56's report and measured reply times, backlog D11, and Q11 and Q27 in the ledger.
-Apply [CONVENTIONS.md](CONVENTIONS.md), [MULTIDRIVE.md](MULTIDRIVE.md), [DOCUMENTATION.md](DOCUMENTATION.md),
-[MAINTAINABILITY.md](MAINTAINABILITY.md) and [DELEGATION.md](DELEGATION.md).
+Apply [CONVENTIONS.md](../../CONVENTIONS.md), [MULTIDRIVE.md](../../MULTIDRIVE.md), [DOCUMENTATION.md](../../DOCUMENTATION.md),
+[MAINTAINABILITY.md](../../MAINTAINABILITY.md) and [DELEGATION.md](../../DELEGATION.md).
 
 ## Implement
 
@@ -182,7 +184,7 @@ replay anywhere. Run the native, firmware, stack and documentation gates and CI 
 ## Documentation and delegation
 
 Update the axis contract, velocity, position and stop guides, the CLI contract, the owner guide, the shared deadline
-rule ("Deadline cutoff" in [CONVENTIONS.md](CONVENTIONS.md)), the bench README, coverage, backlog (D11 where it
+rule ("Deadline cutoff" in [CONVENTIONS.md](../../CONVENTIONS.md)), the bench README, coverage, backlog (D11 where it
 changes), CHANGELOG and Doxygen in the same stage. A stronger reviewer challenges the
 causal-ordering rules and the TPDO-fed state; normal coding agents own disjoint tests. The lead integrates and runs
 combined checks. Record `docs/reports/prompt_73.md`. Commit and sync on the current branch before handoff.

@@ -4,7 +4,7 @@ Execute this packet fully. Apply [COMMON.md](COMMON.md).
 
 # Packet 15: Establish mode and enable behavior; implement the supported actions
 
-Prerequisites: packets 10 (shared API repairs), 11 (HIL diagnostics) and 12 (driver settings). Consume their actual checked artifacts. This resumes [prompt 30](../../30_drive_actions.md) through [prompt 29's experimental route](../../29_device_evidence.md); it does not require a completed position lifecycle.
+Prerequisites: packets 10 (shared API repairs), 11 (HIL diagnostics) and 12 (driver settings). Consume their actual checked artifacts. This resumes [prompt 30](../v2/30_drive_actions.md) through [prompt 29's experimental route](../v2/29_device_evidence.md); it does not require a completed position lifecycle.
 
 ## Read the actual starting point
 

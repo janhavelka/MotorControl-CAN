@@ -1,6 +1,6 @@
 # Prompt 66 Hardware qualification of self-repair, regular operations and configuration
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [54](54_hardware_sync_multiaxis.md), [55](55_self_repair.md), [56](56_host_throughput.md), [57](57_regular_drive_operations.md), [58](58_measured_records.md), [59](59_velocity_range_direction.md), [60](60_user_units.md), [61](61_drive_configuration.md), [62](62_stop_line.md), [63](63_mixed_protocols.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [54](54_hardware_sync_multiaxis.md), [55](archive/v2/55_self_repair.md), [56](archive/v2/56_host_throughput.md), [57](57_regular_drive_operations.md), [58](58_measured_records.md), [59](59_velocity_range_direction.md), [60](60_user_units.md), [61](61_drive_configuration.md), [62](archive/v2/62_stop_line.md), [63](63_mixed_protocols.md).
 
 ## Objective and boundaries
 

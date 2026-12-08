@@ -1,6 +1,6 @@
 # Prompt 32 Fault clear and device-reference actions
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [21](21_io_settings.md), [30](30_drive_actions.md), [31](31_stop_actions.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [21](archive/v2/21_io_settings.md), [30](archive/v2/30_drive_actions.md), [31](31_stop_actions.md).
 
 ## Objective and boundaries
 

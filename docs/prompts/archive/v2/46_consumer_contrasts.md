@@ -2,7 +2,7 @@
 
 # Prompt 46 Independent consumers and drive contrasts
 
-Apply [COMMON.md](../../COMMON.md). Prerequisites: [4](4_drive_contrasts.md), [10](10_axis_coordinates.md), [28](../../28_firmware_examples.md), [42](42_cli_motion_routes.md), [45](45_fault_integration.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [4](4_drive_contrasts.md), [10](10_axis_coordinates.md), [28](28_firmware_examples.md), [42](42_cli_motion_routes.md), [45](45_fault_integration.md).
 
 ## Objective and boundaries
 

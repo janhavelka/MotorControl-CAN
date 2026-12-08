@@ -1,6 +1,8 @@
+> Completed prompt of promptset version 2, archived on 2026-12-08 for traceability. Do not execute this copy. [PROGRESS](../../PROGRESS.md) records its state and [report 65](../../../reports/prompt_65.md) what it delivered; the [prompt index](../../README.md) lists the active prompts. Relative links in this copy point to the current files.
+
 # Prompt 65 Optional library package for the bus code and the axis API
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [49](archive/v2/49_documentation_package_audit.md), [64](64_common_axis_interface.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [49](49_documentation_package_audit.md), [64](64_common_axis_interface.md).
 
 ## Objective and boundaries
 
@@ -27,8 +29,8 @@ dirty state and seam match the last recorded row, write "unchanged since prompt 
 must name a behavior adopted or rejected, with path and symbol. This does not relax vendor evidence, safety,
 uncertainty or verification rules. Read `library.json`, the CMake install/export rules, `test/package_test.py`, the
 installed consumer, the IDF component consumer, the prompt 49 report and the licence files. Apply
-[CONVENTIONS.md](CONVENTIONS.md), [MULTIDRIVE.md](MULTIDRIVE.md), [DOCUMENTATION.md](DOCUMENTATION.md),
-[MAINTAINABILITY.md](MAINTAINABILITY.md) and [DELEGATION.md](DELEGATION.md).
+[CONVENTIONS.md](../../CONVENTIONS.md), [MULTIDRIVE.md](../../MULTIDRIVE.md), [DOCUMENTATION.md](../../DOCUMENTATION.md),
+[MAINTAINABILITY.md](../../MAINTAINABILITY.md) and [DELEGATION.md](../../DELEGATION.md).
 
 ## Implement
 

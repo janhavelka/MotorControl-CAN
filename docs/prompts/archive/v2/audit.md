@@ -25,7 +25,7 @@ There are **21 confirmed findings: 5 P1, 12 P2 and 4 P3**.
 
 ### A01 — P1: A different-object SDO marker does not establish remote retirement
 
-**Where:** [55](../../55_self_repair.md), lines 37–41, 77–78 and 91–92.
+**Where:** [55](55_self_repair.md), lines 37–41, 77–78 and 91–92.
 
 The revised prompt reopens a timed-out channel after a client abort, local TX
 retirement and a different-object upload. It makes explicit risk acceptance
@@ -69,7 +69,7 @@ emits no CAN frame; motor release uses the axis and the reviewed action path onl
 
 ### A03 — P1: Lost word-15 acknowledgement is not the word-7 release case
 
-**Where:** [72](../../72_enable_fault_guards.md), implementation item 2 versus Verify.
+**Where:** [72](72_enable_fault_guards.md), implementation item 2 versus Verify.
 
 The implementation permits the word-7 guard only after word 7 was acknowledged
 and **before word 15 was sent**. Its test list also demands `6040=0000` after a
@@ -91,7 +91,7 @@ possibly executed word 15; retain both the enable and follow-up outcomes.
 
 ### A04 — P1: SP706R WDO is not a latch cleared only by a new WDI edge
 
-**Where:** [69](../../69_application_io_watchdog.md), item 1; [host-loss guide](../../../host_loss.md),
+**Where:** [69](69_application_io_watchdog.md), item 1; [host-loss guide](../../../host_loss.md),
 SP706 selection and output-hold description.
 
 The prompt names SP706REN-L/TR as holding STOP until WDI toggles again. The
@@ -133,7 +133,7 @@ operation available at the explicitly accepted capacity.
 
 ### A06 — P2: Retry classes have no truthful default for unqualified reads
 
-**Where:** [55](../../55_self_repair.md), delivery item 4 and implementation item 5;
+**Where:** [55](55_self_repair.md), delivery item 4 and implementation item 5;
 [74](../../74_reference_self_repair_example.md), retry policy.
 
 Every operation is to be R (non-consuming read), W (idempotent setting) or M
@@ -153,7 +153,7 @@ retry, inside the original deadline and without changing effect provenance.
 
 ### A07 — P2: TPDO-fed state needs a multi-frame observation contract
 
-**Where:** [73](../../73_timing_freshness_guards.md), design item 4 and implementation item 5.
+**Where:** [73](73_timing_freshness_guards.md), design item 4 and implementation item 5.
 
 The listed state fields `6041`, `2100`, `6061`, `6064`, `606C` occupy
 **2 + 2 + 1 + 4 + 4 = 13 bytes** in the original
@@ -174,7 +174,7 @@ not qualify a fabricated complete report. Use the established SDO fallback.
 
 ### A08 — P2: No motion deadline must not mean an unlimited service attempt
 
-**Where:** [73](../../73_timing_freshness_guards.md), design items 1–2 and implementation items 2–3.
+**Where:** [73](73_timing_freshness_guards.md), design items 1–2 and implementation items 2–3.
 
 Removing the queue budget while charging queue time only to an optional operation
 deadline leaves queued work without a finite cutoff when that deadline is off.
@@ -195,7 +195,7 @@ another node serviceable. Test poll/identity exhaustion explicitly.
 
 ### A09 — P2: Optional stop guards cannot remove physical or storage prerequisites
 
-**Where:** [73](../../73_timing_freshness_guards.md), design item 5: a stop is never refused
+**Where:** [73](73_timing_freshness_guards.md), design item 5: a stop is never refused
 for a guard or cap.
 
 This is too broad for fixed urgent slots, retained results, invalid bindings,
@@ -215,7 +215,7 @@ ordinary pressure still cannot consume reserved stop capacity.
 
 ### A10 — P2: The derived move deadline has no rule when distance cannot be known
 
-**Where:** [73](../../73_timing_freshness_guards.md), design item 2 and Verify.
+**Where:** [73](73_timing_freshness_guards.md), design item 2 and Verify.
 
 The proposed default is distance divided by speed plus ramps and margin. Current
 native requests can specify command increments and RPM without a qualified
@@ -237,8 +237,8 @@ documented outcomes. Estimated and explicit deadlines remain distinguishable.
 
 ### A11 — P2: Lossy output must not include accepted-operation results
 
-**Where:** [75](../../75_runtime_node_table.md), delivery item 4 (“whole-record discard”);
-[68](../../68_application_task_structure.md), implementation item 3 (results in event queue).
+**Where:** [75](75_runtime_node_table.md), delivery item 4 (“whole-record discard”);
+[68](68_application_task_structure.md), implementation item 3 (results in event queue).
 
 P68's own earlier contract says terminal results stay in reserved slots and the
 lossy event queue contains notifications only. The implementation list then puts
@@ -258,8 +258,8 @@ loss is counted and cannot make an operation appear complete or disappear.
 
 ### A12 — P2: Moving policy from prompt 55 to 74 left earlier consumers unchanged
 
-**Where:** [55](../../55_self_repair.md), revised scope; [66](../../66_hardware_regular_operation.md),
-objective and soak; [68](../../68_application_task_structure.md), boundaries;
+**Where:** [55](55_self_repair.md), revised scope; [66](../../66_hardware_regular_operation.md),
+objective and soak; [68](68_application_task_structure.md), boundaries;
 [71](../../71_hardware_application_examples.md); [74](../../74_reference_self_repair_example.md).
 
 P55 now supplies primitives only. Presence, retry, reconciliation and optional
@@ -315,7 +315,7 @@ of unmeasured combinations before TX. P72 consumes the same reviewed table.
 
 ### A15 — P2: MCU-mediated switch handling has no one-round-trip latency guarantee
 
-**Where:** [69](../../69_application_io_watchdog.md), implementation item 2.
+**Where:** [69](69_application_io_watchdog.md), implementation item 2.
 
 It describes an MCU limit/home input mapped to a CAN stop as one CAN round trip
 slower than a drive input. The actual path includes debounce, task scheduling,
@@ -408,7 +408,7 @@ identifier plan fail validation. Default-range separation alone must not pass.
 
 ### A20 — P3: The moving-NMT-Stop premise is out of date
 
-**Where:** [53](../../53_multi_axis.md), NMT Stop discussion, lines 35–37.
+**Where:** [53](53_multi_axis.md), NMT Stop discussion, lines 35–37.
 
 It says an enabled/moving drive has never received NMT Stop. The
 [November 16 M14 trials](../../../reports/2026-11-16_hil_campaign.md) record four runs
@@ -425,7 +425,7 @@ what still needs qualification.
 ### A21 — P3: The SYNC fallback asks for the wrong period metric
 
 **Where:** [54](../../54_hardware_sync_multiaxis.md), implementation item 2: “longest
-period that passed.” [56](../../56_host_throughput.md) already uses the useful opposite.
+period that passed.” [56](56_host_throughput.md) already uses the useful opposite.
 
 The target is a fast usable update rate near 10 ms. An arbitrarily slow passing
 period would satisfy the literal P54 wording without locating a useful limit.

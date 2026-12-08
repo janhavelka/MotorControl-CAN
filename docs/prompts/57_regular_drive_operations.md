@@ -1,6 +1,6 @@
 # Prompt 57 Regular enable, release, mode select and firmware identity policy
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [30](30_drive_actions.md), [42](archive/v2/42_cli_motion_routes.md), [45](archive/v2/45_fault_integration.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [30](archive/v2/30_drive_actions.md), [42](archive/v2/42_cli_motion_routes.md), [45](archive/v2/45_fault_integration.md).
 
 ## Objective and boundaries
 
@@ -57,7 +57,7 @@ in the [motion capability report](../reports/2026-11-12_motion_capability_eviden
   Added 2026-11-13 (backlog S21, [report](../reports/2026-11-13_enable_fault_state.md)): release also covers the
   switched-on, stationary, alarm-free state a refused enable leaves, which no library action admitted: the stop
   refuses a stationary report and the clear needs an alarm. Release from mode 1 idle and from the halted mode 3 state
-  are bench trials (the halted case may also resolve backlog S20). [Prompt 72](72_enable_fault_guards.md)'s word 7
+  are bench trials (the halted case may also resolve backlog S20). [Prompt 72](archive/v2/72_enable_fault_guards.md)'s word 7
   guard uses this same table.
 - **Save parameters:** a regular library command, `prepareSave` with the review records as optional, settable guards
   instead of mandatory fields, reachable from the console (`persistence save parameters` preparing its own context)
@@ -67,7 +67,7 @@ in the [motion capability report](../reports/2026-11-12_motion_capability_eviden
   `2300=1`). Its backup guard is optional and settable like the save's review guards, which is the user's policy of
   2026-11-17, not a manufacturer statement: when set, a restore without the caller's backup record is refused before
   TX. That record names the configuration subset the application read back and lists what stays unknown (the
-  complete persistent set and the factory values, [prompt 39](39_persistence.md)), so no read dump is called a
+  complete persistent set and the factory values, [prompt 39](archive/v2/39_persistence.md)), so no read dump is called a
   complete or restorable image. Guard set or not, the restore keeps its own intent, its uncertain effects and no
   replay. [Prompt 61](61_drive_configuration.md)'s save trials, per-node save count and restore trial use these
   commands.

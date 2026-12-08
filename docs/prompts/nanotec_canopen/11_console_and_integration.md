@@ -12,7 +12,7 @@ extending the seams.
    family delivered in 02b-10: each route calls its public API,
    has a parity test and a `console` row in the operation map that the checker proves.
    Existing top-level verbs keep their Lichuan meaning. There is no selected-profile
-   mode; family commands and, after [prompt 64](../64_common_axis_interface.md), common
+   mode; family commands and, after [prompt 64](../archive/v2/64_common_axis_interface.md), common
    verbs dispatched by the target axis's bound profile use the same installed APIs,
    grammar and units.
 2. Seam S4 (prompt 64). When it has landed, implement the Nanotec row of the common
@@ -25,7 +25,7 @@ extending the seams.
    06a-06b, 07, 08a-08d, 09, 09b and 10, then item 1's audit and items 6-7 here. If
    prompt 64 is still pending, record that Nanotec could be its real second profile
    instead of a test-only one; the decision belongs to prompt 64's execution.
-3. Node table ([prompt 75](../75_runtime_node_table.md)): a Nanotec entry records
+3. Node table ([prompt 75](../archive/v2/75_runtime_node_table.md)): a Nanotec entry records
    profile, declared model, expected identity row and role; a monitor-only entry is
    observed passively. No entry implies services the profile refused.
 4. Mixed bus. By default Lichuan and Nanotec run on separate interfaces. A shared
@@ -69,7 +69,7 @@ extending the seams.
 8. Platforms and consumers: Arduino and native ESP-IDF build the same application,
    owner and console; no Nanotec encoding, unit conversion or workaround lives only in
    a console handler or runner. Measure request, event, result and cache storage and
-   RAM and stack watermarks before and after. After [prompt 65](../65_application_package.md)
+   RAM and stack watermarks before and after. After [prompt 65](../archive/v2/65_application_package.md)
    follow its component layout (seam S5).
 9. FieldCore-node read-only: record its current CAN owner and module boundaries and
    what a Nanotec integration would need; make no edit and claim no integration.

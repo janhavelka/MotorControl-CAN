@@ -74,7 +74,7 @@ words. MULTIDRIVE rows 35, 52, 59 and 73 apply. This stage does not broaden any 
    not stop the motor.
 7. Host loss (DS-D32). No consumer heartbeat, guarding, `6007` or `1029` exists, so `durationUs` is host intent only;
    the API, coverage and the console help say so. A wired stop (FunIN.34, DS2C p9, assigned by the vendor tool) is the
-   application's, per [prompt 62](../62_stop_line.md); the library cannot verify that assignment.
+   application's, per [prompt 62](../archive/v2/62_stop_line.md); the library cannot verify that assignment.
 8. Speed limits. `607F` maximum speed limit (U32 pul/s, default 2147483648; DS2C p28) may or may not clamp mode 3;
    read it, never rely on it, and never write it as an incidental setup step. The motor tables' 3000 rpm rated and
    6000 rpm maximum (`P00-14`/`P00-15`, DS2C p14-15) are motor ranges, not drive limits; `P0A-08` overspeed (Er.500)

@@ -1,8 +1,8 @@
 # Prompt 51 Host SYNC producer and synchronous PDO operation
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [17](17_pdo_observations.md), [24](archive/v2/24_owner_recovery.md), [38](38_communication_commissioning.md), [42](archive/v2/42_cli_motion_routes.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [17](archive/v2/17_pdo_observations.md), [24](archive/v2/24_owner_recovery.md), [38](archive/v2/38_communication_commissioning.md), [42](archive/v2/42_cli_motion_routes.md).
 
-The 10 ms trial also needs [prompt 56](56_host_throughput.md) (faster service passes); the rest of this prompt does not.
+The 10 ms trial also needs [prompt 56](archive/v2/56_host_throughput.md) (faster service passes); the rest of this prompt does not.
 
 ## Objective and boundaries
 
@@ -25,7 +25,7 @@ SYNC (DLC 0) is about 0.05 ms and one 8-byte PDO about 0.13 ms of bus time, so o
 per axis every 10 ms is about 6 % bus load for 2 axes and about 50 % for 19; today's host TX design sends one frame
 per service pass, and retained traces show a pass only about every 3 ms during SDO work (not every 1 ms as first
 written; [host throughput report](../reports/2026-11-12_host_throughput.md)), so a 10 ms period holds only about 3
-host frames today. [Prompt 56](56_host_throughput.md)'s shorter passes and event wake are a precondition for a 10 ms
+host frames today. [Prompt 56](archive/v2/56_host_throughput.md)'s shorter passes and event wake are a precondition for a 10 ms
 period with more than one axis.
 
 **Measured (2026-11-19, prompt 56).** On the S2 bench with both drives ([records](../bench/20261119-p56-baseline/)), the drive's reply came 0.16 to 0.26 ms after the TX-done callback (mean 0.20 ms). The owner task ran 1000 passes a second only when idle; during a two-node read soak at 160 MHz it ran 298 a second with a mean pass of 2.7 ms, so one SDO read took 5.76 ms from admission to completion and the host sent about 100 frames a second. With a 16 KB instruction cache, 240 MHz, change C and the event wake (image `d89fddd4`), the same soak ran 419 passes a second and a read took 4.22 ms. The limit is the owner pass, which is bound by instruction fetch from flash, not the drive and not the 1 ms tick; see [prompt 56's report](../reports/prompt_56.md).

@@ -2,7 +2,7 @@
 
 # Prompt 26 Native examples and shared application
 
-Apply [COMMON.md](../../COMMON.md). Prerequisites: [10](10_axis_coordinates.md), [19](../../19_typed_reads.md), [25](25_health_stats.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [10](10_axis_coordinates.md), [19](19_typed_reads.md), [25](25_health_stats.md).
 
 ## Objective and boundaries
 

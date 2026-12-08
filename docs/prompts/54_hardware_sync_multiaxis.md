@@ -1,6 +1,6 @@
 # Prompt 54 Hardware qualification of SYNC, motion changes and multi-axis operation
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [48](48_hardware_stress.md), [51](51_sync_producer.md), [52](52_motion_changes.md), [53](53_multi_axis.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [48](48_hardware_stress.md), [51](51_sync_producer.md), [52](52_motion_changes.md), [53](archive/v2/53_multi_axis.md).
 
 ## Objective and boundaries
 

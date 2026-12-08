@@ -1,6 +1,6 @@
 # Prompt 31 Stop operations and owner integration
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [24](archive/v2/24_owner_recovery.md), [30](30_drive_actions.md).
+Apply [COMMON.md](COMMON.md). Prerequisites: [24](archive/v2/24_owner_recovery.md), [30](archive/v2/30_drive_actions.md).
 
 ## Objective and boundaries
 

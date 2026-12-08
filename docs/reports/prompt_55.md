@@ -7,7 +7,7 @@ host tests are on `main`. Every bench item ran on the S2 with both CL86-C drives
 
 ## Scope
 
-[Prompt 55](../prompts/55_self_repair.md) as revised on 2026-11-17 (primitives only; the
+[Prompt 55](../prompts/archive/v2/55_self_repair.md) as revised on 2026-11-17 (primitives only; the
 presence state machine, retry policy, reconciliation, restart schedule and opt-in fault clear
 are [prompt 74](../prompts/74_reference_self_repair_example.md)'s). The user's planning commits
 `97eaf0d8` and `28598674` extended it with the

@@ -2,7 +2,7 @@
 
 # Prompt 42 Motion CLI and platform parity
 
-Apply [COMMON.md](../../COMMON.md). Prerequisites: [34](../../34_angle_moves.md), [35](../../35_velocity.md), [36](../../36_homing.md), [41](41_cli_device_routes.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [34](34_angle_moves.md), [35](35_velocity.md), [36](36_homing.md), [41](41_cli_device_routes.md).
 
 ## Objective and boundaries
 

@@ -1,12 +1,14 @@
+> Completed prompt of promptset version 2, archived on 2026-12-08 for traceability. Do not execute this copy. [PROGRESS](../../PROGRESS.md) records its state and [report 35](../../../reports/prompt_35.md) what it delivered; the [prompt index](../../README.md) lists the active prompts. Relative links in this copy point to the current files.
+
 # Prompt 35 Finite velocity operations
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [31](31_stop_actions.md), [33](33_position_moves.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [31](../../31_stop_actions.md), [33](../../33_position_moves.md).
 
 ## Objective and boundaries
 
 Deliver finite velocity preparation, stepping, service timing and stop settlement through the existing owner. Continuous unbounded velocity, torque/current commands and coordinated cyclic streaming remain outside this prompt. Servo support does not require implementing those modes under another name.
 
-Use [CONVENTIONS](CONVENTIONS.md#3-motion-typed-reads-and-terminal-evidence) and [MULTIDRIVE](MULTIDRIVE.md). Retain the RS timing meaning while using reviewed Lichuan native widths, signedness, units and start/stop behavior.
+Use [CONVENTIONS](../../CONVENTIONS.md#3-motion-typed-reads-and-terminal-evidence) and [MULTIDRIVE](../../MULTIDRIVE.md). Retain the RS timing meaning while using reviewed Lichuan native widths, signedness, units and start/stop behavior.
 
 ## Read and audit
 
@@ -14,9 +16,9 @@ Refresh MotorControl-RS HEAD and dirty state and read the RS code for this seam;
 
 ### Concrete evidence to recheck
 
-The [velocity evidence](../audit/LICHUAN_MOTION_FACTS.md) fixes the candidate target at `60FF:00`, EDS I32/default 120; the mode table instead says U32 and 0..3000 rpm. ZH86/OP86 prescribe mode 3, observed mode 3, target/ramp writes, then `6,7,15` enabling to start; EN86 enables first and later refers to position trigger bits. Require a justified firmware-specific sequence; never splice both procedures together. Neither an I32 representation nor one positive run proves reverse operation. Distinguish zero velocity, stop and disable, and keep the RS preparation-time duration contract. `60FF`=0 is undocumented: reject zero speed and do not treat it as stop. Every Lichuan rate (`60FF`, `6081`, `6099:01/:02`) is rpm, so a Lichuan `AxisConfig` selects `nativeRateBasis` `MOTOR_TURNS` with `nativeVelocityTime` `MINUTE`; the default `COMMAND_INCREMENTS` is the wrong unit for `60FF` (A-01, [axis contract](../axis_contract.md#signed-velocity-and-the-native-rate-destination)). Never write `effectiveNative` to an rpm object unless the prepared `rateBasis`, `rateTime` and integer representation are that destination, with a negative test (under `BINARY32`, `effectiveNative` stays 0 and reads like a stop). Compare a prepared rate's generation yourself: `validatePreparedTarget` covers positions only; `prepareVelocityTarget` quantizes once and reports error in rpm. Prompts 33, 35 and 36 share that one rate path and add unsigned and width checks on top.
+The [velocity evidence](../../../audit/LICHUAN_MOTION_FACTS.md) fixes the candidate target at `60FF:00`, EDS I32/default 120; the mode table instead says U32 and 0..3000 rpm. ZH86/OP86 prescribe mode 3, observed mode 3, target/ramp writes, then `6,7,15` enabling to start; EN86 enables first and later refers to position trigger bits. Require a justified firmware-specific sequence; never splice both procedures together. Neither an I32 representation nor one positive run proves reverse operation. Distinguish zero velocity, stop and disable, and keep the RS preparation-time duration contract. `60FF`=0 is undocumented: reject zero speed and do not treat it as stop. Every Lichuan rate (`60FF`, `6081`, `6099:01/:02`) is rpm, so a Lichuan `AxisConfig` selects `nativeRateBasis` `MOTOR_TURNS` with `nativeVelocityTime` `MINUTE`; the default `COMMAND_INCREMENTS` is the wrong unit for `60FF` (A-01, [axis contract](../../../axis_contract.md#signed-velocity-and-the-native-rate-destination)). Never write `effectiveNative` to an rpm object unless the prepared `rateBasis`, `rateTime` and integer representation are that destination, with a negative test (under `BINARY32`, `effectiveNative` stays 0 and reads like a stop). Compare a prepared rate's generation yourself: `validatePreparedTarget` covers positions only; `prepareVelocityTarget` quantizes once and reports error in rpm. Prompts 33, 35 and 36 share that one rate path and add unsigned and width checks on top.
 
-Evidence route: prompt 29 conditional experiment or manufacturer clarification; do not wait for prompt 47. Processing-time cutoff follows [CONVENTIONS](CONVENTIONS.md#3-motion-typed-reads-and-terminal-evidence): `now >= deadlineUs` expires, even if the frame was received earlier.
+Evidence route: prompt 29 conditional experiment or manufacturer clarification; do not wait for prompt 47. Processing-time cutoff follows [CONVENTIONS](../../CONVENTIONS.md#3-motion-typed-reads-and-terminal-evidence): `now >= deadlineUs` expires, even if the frame was received earlier.
 
 Read row owned here: `60FF` (typed readback, assigned by the reviewed ledger).
 
@@ -39,6 +41,6 @@ Trace original uncertainty through a later separately admitted stop. Use direct 
 
 ## Documentation and delegation
 
-Apply [DOCUMENTATION](DOCUMENTATION.md), [MAINTAINABILITY](MAINTAINABILITY.md) and [DELEGATION](DELEGATION.md). Publish a short preparation/setup/run/stop timeline and Doxygen for service obligations and missed calls. One implementer owns the lifecycle. Require stronger independent timing/start-order review; delegate boundary/timeline tests separately.
+Apply [DOCUMENTATION](../../DOCUMENTATION.md), [MAINTAINABILITY](../../MAINTAINABILITY.md) and [DELEGATION](../../DELEGATION.md). Publish a short preparation/setup/run/stop timeline and Doxygen for service obligations and missed calls. One implementer owns the lifecycle. Require stronger independent timing/start-order review; delegate boundary/timeline tests separately.
 
 Record scope/checks in `docs/reports/prompt_35.md`, update coverage/examples and commit and sync verified work on the same execution branch. Useful complete checkpoints may be synchronized before the prompt ends.

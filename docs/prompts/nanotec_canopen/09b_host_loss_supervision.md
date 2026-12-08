@@ -56,7 +56,7 @@ the Nanotec facts below are this profile's own.
    showing it scheduled and transmitting in the current owner generation (no bus-off,
    recovery or reconfiguration since), its host node ID equal to the 1016h:01 producer
    field (bits 16-23) and reserved, and the consumer time above the producer period
-   plus the application's measured worst service gap ([prompt 56](../56_host_throughput.md));
+   plus the application's measured worst service gap ([prompt 56](../archive/v2/56_host_throughput.md));
    absent, wrong-node, stale or interrupted evidence refuses with nothing sent. Two
    checks of the S11 row (canopen_shared README; canopen_shared audit application,
    round 4 theme 4) are also prerequisites of every nonzero 1016h:01 write: the
@@ -76,7 +76,7 @@ the Nanotec facts below are this profile's own.
    CiA no longer recommends guarding, so this family does not claim S12 and guarding
    stays BLOCKED.
 4. Reaction admission for motion: an application may require supervision before
-   long velocity or torque runs; that is application policy ([prompt 73](../73_timing_freshness_guards.md),
+   long velocity or torque runs; that is application policy ([prompt 73](../archive/v2/73_timing_freshness_guards.md),
    [prompt 74](../74_reference_self_repair_example.md)), reported through the snapshot,
    not a hidden library gate. 6007h = -1 coasts rather than ramping; report it as
    such.

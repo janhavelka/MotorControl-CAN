@@ -2,7 +2,7 @@
 
 # Prompt 37 Explicit discovery and binding
 
-Apply [COMMON.md](../../COMMON.md). Prerequisites: [19](../../19_typed_reads.md), [25](25_health_stats.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [19](19_typed_reads.md), [25](25_health_stats.md).
 
 ## Objective and boundaries
 

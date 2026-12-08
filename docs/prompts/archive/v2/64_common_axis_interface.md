@@ -1,6 +1,8 @@
+> Completed prompt of promptset version 2, archived on 2026-12-08 for traceability. Do not execute this copy. [PROGRESS](../../PROGRESS.md) records its state and [report 64](../../../reports/prompt_64.md) what it delivered; the [prompt index](../../README.md) lists the active prompts. Relative links in this copy point to the current files.
+
 # Prompt 64 Common axis interface for several drive brands
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [46](archive/v2/46_consumer_contrasts.md), [53](53_multi_axis.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [46](46_consumer_contrasts.md), [53](53_multi_axis.md).
 
 ## Objective and boundaries
 
@@ -10,11 +12,11 @@ the above additions/functionality to be still accessed through the lib api so an
 
 Today the design is prepared but the code is not: common units, coordinates, result words and capability facts are
 shared, while every action (enable, release, move, velocity, home, stop, mode) is a Lichuan function and the
-manufacturer and family lists have one entry each ([multi-drive decision](../multidrive_decision.md), limitations
+manufacturer and family lists have one entry each ([multi-drive decision](../../../multidrive_decision.md), limitations
 report item 1.1). Deliver one common axis interface over profiles: an application calls the same typed operations for
 any supported drive, the profile translates them to its native objects and words, and an unsupported capability is
 refused before any work is admitted. Lichuan is the only production profile; the second real brand follows
-[ADD_DRIVE.md](ADD_DRIVE.md) when it is selected.
+[ADD_DRIVE.md](../../ADD_DRIVE.md) when it is selected.
 
 Boundaries: static selection through a small explicit per-profile table, no heap, no runtime plugin system, no
 placeholder production profile and no empty folders for candidates. Common names and meanings come from MotorControl-RS.
@@ -28,10 +30,10 @@ For this prompt, refresh MotorControl-RS HEAD and dirty state and read its multi
 vocabulary and consumers; RS is authoritative. Inspect FieldCore-node read-only for how a consumer selects and drives a
 motor module. If HEAD, dirty state and seam match the last recorded row, write "unchanged since prompt N" and do not
 reread. A sibling row must name a behavior adopted or rejected, with path and symbol. This does not relax vendor
-evidence, safety, uncertainty or verification rules. Read the multi-drive decision, [MULTIDRIVE.md](MULTIDRIVE.md),
+evidence, safety, uncertainty or verification rules. Read the multi-drive decision, [MULTIDRIVE.md](../../MULTIDRIVE.md),
 ADD_DRIVE.md, the prompt 46 report and contrast fixtures (`test/multidrive_contract_test.cpp`), `Discovery.h`,
-`Position.h`, `Velocity.h`, `Actions.h` and the example `AxisSession`. Apply [CONVENTIONS.md](CONVENTIONS.md),
-[DOCUMENTATION.md](DOCUMENTATION.md), [MAINTAINABILITY.md](MAINTAINABILITY.md) and [DELEGATION.md](DELEGATION.md).
+`Position.h`, `Velocity.h`, `Actions.h` and the example `AxisSession`. Apply [CONVENTIONS.md](../../CONVENTIONS.md),
+[DOCUMENTATION.md](../../DOCUMENTATION.md), [MAINTAINABILITY.md](../../MAINTAINABILITY.md) and [DELEGATION.md](../../DELEGATION.md).
 
 ## Implement
 

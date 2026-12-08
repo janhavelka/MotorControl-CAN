@@ -147,7 +147,7 @@ reply ends the run before the target write; a lost target or 000Fh reply keeps
    (canopen_shared 02 "CANopen-only rules": route, map and identity binding, SYNC
    coordination, lease expiry, stale setpoint retirement, urgent stop by SDO, bus-off),
    landed or consumed with its consumer gate passed, plus a measured
-   service budget ([prompt 56](../56_host_throughput.md)). No family-local raw
+   service budget ([prompt 56](../archive/v2/56_host_throughput.md)). No family-local raw
    transmitter and no S9 raw transmit kind substitutes for S14. Otherwise this block is
    delivered as ledger and coverage rows with `UNSUPPORTED` capability reasons and
    no API, and 04 item 6's host mode table keeps modes 7-10 unavailable for mode

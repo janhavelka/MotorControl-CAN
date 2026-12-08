@@ -1,6 +1,8 @@
+> Completed prompt of promptset version 2, archived on 2026-12-08 for traceability. Do not execute this copy. [PROGRESS](../../PROGRESS.md) records its state and [report 55](../../../reports/prompt_55.md) what it delivered; the [prompt index](../../README.md) lists the active prompts. Relative links in this copy point to the current files.
+
 # Prompt 55 Communication self-repair, node presence and retry policy
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [24](archive/v2/24_owner_recovery.md), [42](archive/v2/42_cli_motion_routes.md), [45](archive/v2/45_fault_integration.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [24](24_owner_recovery.md), [42](42_cli_motion_routes.md), [45](45_fault_integration.md).
 
 ## Objective and boundaries
 
@@ -15,19 +17,19 @@ with the 'one frame no drive answers' problem - check that together".
 
 Revised scope (2026-11-17). The user asked for the policies to be implemented as a reference solution in the examples,
 taken from FieldCore-node's RS485 handling, with "more responsibility on the end user of this firmware with possible
-optional settable guards" (verbatim in [prompt 74](74_reference_self_repair_example.md)). This prompt therefore delivers
+optional settable guards" (verbatim in [prompt 74](../../74_reference_self_repair_example.md)). This prompt therefore delivers
 only the library primitives that prompt 74's example module uses; the presence state machine, retry policy,
 reconciliation, the controller-restart schedule and optional fault clear are prompt 74's, its one policy
-implementation. The [FieldCore-node audit](../reports/2026-11-17_fieldcore_rs485_audit.md) replaces the earlier
+implementation. The [FieldCore-node audit](../../../reports/2026-11-17_fieldcore_rs485_audit.md) replaces the earlier
 comparison notes.
 
-Communication rules (owner, 2026-11-18, verbatim in the [guide](../communication_practice.md)): the guide's rules C2,
+Communication rules (owner, 2026-11-18, verbatim in the [guide](../../../communication_practice.md)): the guide's rules C2,
 C3, C7 and C13 apply here: bus-level and node-level faults are different facts, each terminal has one evidence class,
 controller retransmission is link-level, and the counters below are delivered. The 2026-11-17 audit decisions (the
 named reuse policy with its default, retry class N by default, the restart entry point and schedule in prompt 74)
 are kept unchanged.
 
-Observations ([self-repair report](../reports/2026-11-12_self_repair_and_mixed_protocols.md)); refresh them against
+Observations ([self-repair report](../../../reports/2026-11-12_self_repair_and_mixed_protocols.md)); refresh them against
 current code before implementation:
 
 - The bench's unresolved routes required MCU restarts (Q18; four on 2026-11-04, D14). A client abort has no server
@@ -78,7 +80,7 @@ AGENTS.md requires):
    as neither success nor miss. While the controller is bus-off, error-passive with no ACK or after an RX overflow,
    no node no-response is counted and node rows keep their last observation marked "not observed"; an RX overflow
    also invalidates evidence that may have been in the lost frames. **Planned revision of prompt 25's delivered
-   behavior** ([owner guide](../can_owner.md) `DriverState` table: bus-off and controller unavailability make each
+   behavior** ([owner guide](../../../can_owner.md) `DriverState` table: bus-off and controller unavailability make each
    binding `OFFLINE`): the interface is the unavailable party, and bindings are not marked `OFFLINE` or counted
    down by a bus-level fault. Reason: a bus fact names no node, and counting it against every node makes recovery
    look like loss and hides which node is actually silent. The executing agent changes code, tests, the owner
@@ -113,8 +115,8 @@ re-init policy, starting from the audit. If HEAD, dirty state and seam match the
 since prompt N" and do not reread. A sibling row must name a behavior adopted or rejected, with path and symbol. This
 does not relax vendor evidence, safety, uncertainty or verification rules. Read the reports, `SdoClient`,
 `CanBusOwner` recovery, the TWAI adapter and SDK notes, the prompt 14 and 24 reports and backlog D14, H04, Q18. Apply
-[CONVENTIONS.md](CONVENTIONS.md), [MULTIDRIVE.md](MULTIDRIVE.md), [DOCUMENTATION.md](DOCUMENTATION.md),
-[MAINTAINABILITY.md](MAINTAINABILITY.md) and [DELEGATION.md](DELEGATION.md).
+[CONVENTIONS.md](../../CONVENTIONS.md), [MULTIDRIVE.md](../../MULTIDRIVE.md), [DOCUMENTATION.md](../../DOCUMENTATION.md),
+[MAINTAINABILITY.md](../../MAINTAINABILITY.md) and [DELEGATION.md](../../DELEGATION.md).
 
 ## Implement
 
