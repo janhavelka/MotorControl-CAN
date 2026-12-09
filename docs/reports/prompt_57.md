@@ -255,7 +255,12 @@ extensions disposition map does not exist, so that conditional update did not ap
   word 7; then a short regression. These change no persistent setting, so COMMON's owner-absence rules allow an
   unattended run (`scripts/s2_bench.py motor-release`, `enable`, `mode1`/`mode3`); it first establishes the current bench
   state from the latest records (earlier campaigns left node 2 enabled and halted and the `0014` latch). Prompt 66's
-  hardware qualification owns that run.
+  hardware qualification owns that run. 2026-12-09 ([2026-12-09 camera campaign](../bench/20261209-attended/README.md), camera, no motion at any release): the
+  release from mode 1 idle (row 1, both nodes), the experiments from power-up (`0006` node 1, `0000` node 2) and
+  from the halted mode 3 state (`0006`, settled at `C031`/`0015` but rejected by the running latch, backlog S58),
+  and re-enables with `6064` before and after word 7 (no motion from `8031`/`8050`; about 4 degrees from
+  `4050`/`0014`, backlog S57). Still open: `0x0000` from `8033`/`0001`, the release from `0037`/`0000` and from
+  mode 3 enabled idle.
 - Owner steps, in the [deferred table](../prompts/README.md#deferred-to-owner-return): set `1017=1000` and save on both
   drives, read it back and confirm it after the owner's power cycle (row "39, 57, 61"); observe the shaft during the
   release trials (row "30, 31, 35, 57").

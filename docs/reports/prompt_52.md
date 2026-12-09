@@ -226,3 +226,13 @@ Work stays on `main`; the source checkpoint was synchronized before the
 implementation. The final commit contains the code, tests, documentation,
 generated updates and retained successful/failed measurements together. No
 release tag, package publication, sibling edit or other drive profile is implied.
+
+## Camera-observed change runs (2026-12-09)
+
+The [2026-12-09 camera campaign](../bench/20261209-attended/README.md) ran one position change per case on node 2 (mode 1, 30 rpm, ramps 500 ms, image K) and velocity
+changes on node 1 (mode 3), with a camera tracking the shafts. Bare `6081`, `6084` and `607A` writes and a
+falling bit 4 left the running move unchanged (Q22). `003F` applied a new speed or target at once (Q23); after
+the speed change the end deceleration took about 1.5 s with `6084` at 500 ms, which is unexplained. `001F` ran
+the new target after the first completed (Q24). In mode 3 `6083` behaved as time per change: about 1.1 s for
+30 to 45 and for 30 to 60 rpm at 1000 ms (Q26). Case 2 was not run. These are single runs on one firmware;
+the gates stay open for the ledger review and F13's finished-operation qualification.

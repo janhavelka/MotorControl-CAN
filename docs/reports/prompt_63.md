@@ -200,3 +200,12 @@ Result:
 This is one observation, not a qualification of every firmware. The run reads no statusword before
 or after the frames, and no independent listen-only observer was attached, so what else reached the
 wire is not established.
+
+## Second observation and COB-ID reads (2026-12-09)
+
+The [2026-12-09 camera campaign](../bench/20261209-attended/README.md) repeated the mixed-identifier run on image K with the same result: 5 frames, no replies, no EMCY, no
+boot-ups, TEC/REC 0/0 before and after. Item 6's first part, the configured COB-ID reads (95 typed uploads per
+node, no write), found the predefined 11-bit set on both nodes: SYNC `080`, EMCY `080`+node, SDO `600`/`580`+node,
+TPDO1 to 4 and RPDO1 to 4 at their defaults, with only TPDO1 (`6041`, `6061`, `6064`) and RPDO1 (`6040`, `6060`,
+`6098`, `607A`) mapped. The read was refused (`reserved`) while bench axis sessions were held and admitted after
+`close-sessions`.
