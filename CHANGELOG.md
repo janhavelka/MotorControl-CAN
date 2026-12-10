@@ -504,6 +504,13 @@ Examples, console and tools:
 
 ### Fixes
 
+- With the CAN runtime attached, the console's `reuse` and `txlifetime` lines reach the
+  owner while the selected node is Offline or Disabled. They change host-side link policy
+  and send nothing themselves. Before, the runtime's presence gate refused them
+  `node_unavailable`. That made `reuse accept`, the documented way back after a long
+  absence has stopped reuse (backlog S51), unreachable for exactly the Offline node that
+  needs it. Seen on S2 image N, 2026-12-10, with node 2 unplugged; the bench check of the
+  recovery itself is still open.
 - S2 bench `s` no longer panics the MCU once CAN runs (images `295a9cb8` and `247cb25a`
   carried the defect from `9f9d5c0e`).
 - The console discovery scan advances on the S2 and ESP-IDF images.

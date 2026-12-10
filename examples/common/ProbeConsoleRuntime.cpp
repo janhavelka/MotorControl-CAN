@@ -77,8 +77,11 @@ void CanRuntimeMotion::submitLine(const ConsoleLine& line, const char* bytes, si
         (is(name,"board-io") && (is(first,"input") || is(first,"output"))) || is(name,"release") || is(name,"result") || is(name,"cancel") || is(name,"job") ||
         is(name,"help") || is(name,"caps") || is(name,"version") || is(name,"status") || is(name,"health") ||
         is(name,"nodes") || is(name,"startup") || is(name,"config") || is(name,"log") || is(name,"timing") || is(name,"stats") || is(name,"drv") || is(name,"memory") || is(name,"profile");
+    // `reuse` and `txlifetime` change the owner's host-side link policy and send nothing themselves. `reuse accept`
+    // is the documented way back after a long absence stopped reuse, and it is needed exactly while the node is
+    // Offline: gating it closed that path (S2 2026-12-10, node 2 unplugged: refused node_unavailable).
     c.localPolicyAccess = (c.inspectOnly && !is(name,"startup")) || is(name,"host") || is(name,"useaddr") ||
-                          (is(name,"startup") && is(first,"show"));
+                          is(name,"reuse") || is(name,"txlifetime") || (is(name,"startup") && is(first,"show"));
     c.passiveQuery = is(name,"status") || is(name,"health") || is(name,"result") ||
         (is(name,"job") && is(first,"status")) || (is(name,"log") && is(first,"show")) ||
         (is(name,"repair") && (is(first,"status") || is(first,"queue") || is(first,"bus") ||

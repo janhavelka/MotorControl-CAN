@@ -114,6 +114,12 @@ void supervisedConsoleAndAdmission() {
     auto stop = r.move();
     stop.kind = E::CanCommandKind::STOP;
     CHECK(E::canRuntimeSubmit(r.ingress,stop,r.now,id) == E::CanAdmission::UNAVAILABLE);
+    // Host-side link policy still reaches the owner while the gate is closed: `reuse accept` is the way back
+    // after a long absence stopped reuse (S2 2026-12-10: refused node_unavailable). The owner refuses this one
+    // itself, since no contradicting traffic stopped reuse here.
+    command("@71 reuse","\"reuse_policy\"");
+    command("@72 reuse accept","\"error\":\"refused\"");
+    command("@73 txlifetime","\"tx_lifetime_us\"");
     command("@8 repair set 0 enabled 1","\"staged\":true");
     command("@9 repair apply 0","\"applied\":true");
     command("@10 repair schedule enabled","\"value\":0");
