@@ -2330,6 +2330,9 @@ void testRuntimeLanesAfterRpdoSetting() {
     if (!has(reply, "LOCAL_TX_NOT_DRIVE_ACCEPTANCE"))
         std::fprintf(stderr, "%s\n", reply.c_str());
     CHECK(has(reply, "\"outcome\":\"LOCAL_TX_NOT_DRIVE_ACCEPTANCE\""));
+    // Bench run 313: the accepted reply was dropped, so the runner never reached the terminal.
+    CHECK(has(reply, "\"type\":\"reply\",\"id\":11,\"command\":\"rpdo\",\"ok\":true,\"status\":\"OK\","
+                     "\"result\":\"accepted\""));
     unsigned frames = 0;
     for (size_t i = first; i < r->driver.requests.size(); ++i)
         if (r->driver.requests[i].id == 0x501) {

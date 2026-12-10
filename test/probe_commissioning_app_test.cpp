@@ -1279,6 +1279,9 @@ void consoleRpdo() {
     const unsigned before = rig.wire.sentCount;
     fixture.command("@759 rpdo send 4 000B");
     fixture.drain(2000);
+    // The accepted reply comes first (bench run 313: it was dropped and the runner waited for it).
+    fixture.record(759, "\"type\":\"reply\",\"id\":759,\"command\":\"rpdo\",\"ok\":true,\"status\":\"OK\","
+                        "\"result\":\"accepted\"");
     fixture.record(759, "\"outcome\":\"LOCAL_TX_NOT_DRIVE_ACCEPTANCE\"", true);
     unsigned frames = 0;
     for (unsigned i = before; i < rig.wire.sentCount; ++i)

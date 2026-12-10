@@ -530,7 +530,13 @@ Examples, console and tools:
   configuration epoch while the console selection stayed behind. The helper's idle session now
   follows the epoch in place, and the console moves the selection by that same step.
   `rpdo send` after a released console read on the same node is no longer refused for the
-  shared reservation. Host-tested; not yet run on the bench.
+  shared reservation. Observed on image M (2026-12-10, runs 312-313): after `rpdo configure`
+  the console's `nmt start addressed`, `read state` and `rpdo send 4 000B` on node 1 were
+  admitted.
+- The console's `rpdo send` now prints its `accepted` reply. The reply was built but dropped
+  by an early return, so the frame's terminal arrived alone, and `s2_bench_console.py`, which
+  waits for the reply, stopped with no answer (image M, run 313). The frame itself was sent
+  once. Host-tested.
 - Matched server aborts are no longer ignored while the next SDO segment is staged.
 - The directed binary64 conversion checks both neighboring directions.
 

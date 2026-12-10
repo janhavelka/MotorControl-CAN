@@ -3146,6 +3146,13 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             op->rpdo = true;
             op->rpdoId = sent;
             admit(*op);
+            // The accepted reply is enqueued with every other reply at the end of this function; returning here
+            // dropped it, so a client waiting for the reply never saw the frame's terminal (bench run 313).
+            text.end(json);
+            if (text.valid)
+                enqueue(text.bytes, control, id);
+            else
+                error(id, json, name, "record_capacity");
             return;
         }
         RpdoPlan plan;
