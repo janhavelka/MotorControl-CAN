@@ -703,7 +703,15 @@ bool admitNmt(E::FirmwareProbe& firmware, C::SdoClient& services, unsigned slot,
 // taken and released before `o` holds nothing through the armings. The armings' blocks were never given back,
 // so after a console session RouteWork no longer fitted (2026-12-10: HEAP free=14788 largest=7680 and
 // TRIAL_REFUSED reason=memory, .build/c1210). `u` (2026-12-10, BenchConsole::disarmAxis) gives back each axis that holds
-// nothing; the next arming places it again.
+// nothing; the next arming places it again. That still left the console's own three blocks (ProbeDevice, ProbeConsole
+// and BenchConsole) for the rest of the boot: on image M (d1877159) `o` took the heap from free=56912 largest=43008 to
+// free=21428 largest=8192, and after `u` (node1=freed node2=none) it read free=21428 largest=8192 again, below RouteWork's
+// 9,416 bytes, so T was still refused reason=memory. So `u` then closes the console too, once no axis is left and it
+// holds nothing (BenchConsole::close, console=closed on the DISARM line; otherwise console=kept:REASON), and the next
+// `o` or `@` places a new one. IDF's TLSF heap merges a freed block with its free physical neighbours at once, so with
+// nothing allocated after `o` still held beside them the heap returns to its layout before `o`. A block allocated after
+// `o` and never freed (SaveWork, the watch, the capture, NVS internals) can sit in a remainder and split it; the DISARM
+// line's free and largest measure the result after the close.
 enum ArenaKind : unsigned {
     ARENA_RAW = 1, ARENA_PDO, ARENA_DISCOVERY, ARENA_COMM, ARENA_HEARTBEAT, ARENA_ACQUISITION, ARENA_ROUTE, ARENA_SOAK,
     ARENA_COMMISSIONING
@@ -998,9 +1006,10 @@ bool dumpCapture(E::FirmwareProbe& firmware, const E::SilentCapture& capture, un
         ++cursor;
     return true;
 }
-// The shared console (BenchConsole.h). Like the watch: allocated on the first `o` or `@` line, never
-// freed, because dram0_0_seg cannot hold it. Three blocks, ProbeDevice, ProbeConsole and the rest,
-// largest first: the trace ring makes ProbeConsole larger than ProbeDevice, and allocating the
+// The shared console (BenchConsole.h): allocated on the first `o` or `@` line, because dram0_0_seg cannot
+// hold it, and since 2026-12-10 given back by `u` once it holds nothing (BenchConsole::close); the next `o`
+// or `@` allocates a new one. Three blocks, ProbeDevice, ProbeConsole and the rest, largest first
+// (BenchConsole::place): the trace ring makes ProbeConsole larger than ProbeDevice, and allocating the
 // device first can consume the only block that holds the console. A failure frees what it took
 // and refuses the console;
 // nothing else depends on it, and an image that never sees either byte allocates nothing and attaches
@@ -1042,31 +1051,12 @@ struct BenchStartup {
         }, &services);
     }
 };
+// Called only while the owner loop has no console: every attachment below is made again for each new one.
 E::BenchConsole* consoleStorage(E::FirmwareProbe& firmware, C::SdoClient& services, E::BenchRoute* route) {
-    static E::BenchConsole* console = nullptr;
-    if (console)
-        return console;
-    E::BenchBlock blocks[3];
-    blocks[0].size = sizeof(E::ProbeDevice);
-    blocks[0].alignment = alignof(E::ProbeDevice);
-    blocks[1].size = sizeof(E::ProbeConsole);
-    blocks[1].alignment = alignof(E::ProbeConsole);
-    blocks[2].size = sizeof(E::BenchConsole);
-    blocks[2].alignment = alignof(E::BenchConsole);
-    E::BenchAllocator allocator;
-    allocator.allocate = internalAllocate;
-    E::reserveLargestFirst(allocator, blocks, 3);
-    E::BenchConsoleStorage storage;
-    storage.device = blocks[0].memory;
-    storage.console = blocks[1].memory;
-    void* memory = blocks[2].memory;
-    if (!storage.device || !storage.console || !memory) {
-        heap_caps_free(storage.device); // Nothing was constructed in any of them yet.
-        heap_caps_free(storage.console);
-        heap_caps_free(memory);
+    E::BenchConsole* console = E::BenchConsole::place(firmware, services, heapAllocator());
+    if (!console)
         return nullptr;
-    }
-    console = new (memory) E::BenchConsole(firmware, services, storage);
+    // A new runtime executor over this console (espCanDetach ended the previous one at its close).
     console->attachRuntimeMotion(E::espCanAttach(console->console(), firmware));
     console->console().setMemorySource(E::espReadMemory);
     console->console().setTaskMemorySource(E::espReadTaskMemory);
@@ -1095,8 +1085,10 @@ E::BenchConsole* consoleStorage(E::FirmwareProbe& firmware, C::SdoClient& servic
     console->attachRecordStore(recordStore.store());
     console->console().attachApplicationLog(applicationEvents, applicationStore.events());
     console->console().setResetTest(E::espCanResetTest);
+    // Static, so the callback context outlives this call; it names the current console, set on each placement.
     struct Placement { E::FirmwareProbe* firmware; E::BenchConsole* console; C::SdoClient* services; };
-    static Placement placement = {&firmware, console, &services};
+    static Placement placement;
+    placement = {&firmware, console, &services};
     console->console().setStartupPlacement(&placement, [](void* context) {
         auto& p = *static_cast<Placement*>(context);
         void* memory = heap_caps_aligned_alloc(alignof(BenchStartup), sizeof(BenchStartup), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
@@ -1348,9 +1340,9 @@ void ownerTask(void*) {
         if (route)
             route->bindRecordStorage(arena.get<E::RouteRecord>(ARENA_ROUTE));
     };
-    // The shared console (BenchConsole.h): allocated on the first `o` or `@`. A line starting with
-    // `@` belongs to it whole; consoleDiscard swallows such a line when the console has no memory, so
-    // that none of its bytes is ever taken as a bench command.
+    // The shared console (BenchConsole.h): allocated on the first `o` or `@`, and null again after `u` closed it
+    // (every use below checks). A line starting with `@` belongs to it whole; consoleDiscard swallows such a line
+    // when the console has no memory, so that none of its bytes is ever taken as a bench command.
     E::BenchConsole* commands = nullptr;
     // Whether the arena's occupant holds anything: a typed, raw, PDO, D, K or H record, running or retained,
     // an unsettled soak, or the console's commissioning work (BenchConsole::commissioningHeld). Read fresh:
@@ -2356,33 +2348,42 @@ void ownerTask(void*) {
                 E::formatSessionsLine(route, refusal, closed, output, sizeof output);
                 line(firmware, output);
             } else if (command == 'u') {
-                // 2026-12-10: give each console axis's heap blocks back (BenchConsole::disarmAxis), so that T routes
-                // that need RouteWork and the soak find the heap again in this boot. Sends nothing and is no stop,
-                // release or disable; route sessions, fences and holds stay. An axis that holds anything stays, with
-                // its reason; a later arming places it again. "DISARM freed" when no table node keeps an axis,
-                // "DISARM kept" when one does. A single byte with no T line, PDO line or soak line containing it; the
-                // states above that refuse those lines (soak, trial, capture, mixed run) refuse it too.
+                // 2026-12-10: give each console axis's heap blocks back (BenchConsole::disarmAxis), then the console's
+                // own three blocks, about 35 KB, once no axis is left and it holds nothing (BenchConsole::close), so
+                // that T routes that need RouteWork and the soak find the heap again in this boot. Sends nothing and is
+                // no stop, release or disable; route sessions, fences and holds stay. An axis that holds anything
+                // stays, with its reason; a later arming places it again. The console reports console=closed, or
+                // console=kept:REASON with close's reason; after a close the next `o` or `@` places a new console.
+                // "DISARM freed" when no table node keeps an axis, "DISARM kept" when one does. A single byte with no
+                // T line, PDO line or soak line containing it; the states above that refuse those lines (soak, trial,
+                // capture, mixed run) refuse it too.
                 if (!commands) {
                     line(firmware, "DISARM refused reason=no-console; nothing sent\n");
                 } else {
                     const char* results[E::BENCH_ROUTE_SLOTS] = {};
+                    unsigned nodes[E::BENCH_ROUTE_SLOTS] = {}; // The table's nodes, read while the console exists.
                     bool kept = false;
                     for (unsigned slot = 0; slot < E::BENCH_ROUTE_SLOTS; ++slot) {
-                        const unsigned node = commands->nodeAt(slot);
-                        results[slot] = node ? commands->disarmAxis(node) : nullptr;
+                        nodes[slot] = commands->nodeAt(slot);
+                        results[slot] = nodes[slot] ? commands->disarmAxis(nodes[slot]) : nullptr;
                         kept = kept || (results[slot] && std::strcmp(results[slot], "none") != 0);
                     }
+                    // Refused, with its reason, while any axis stays or the console holds anything; on success
+                    // commands is null and the runtime executor, which borrowed the console, ends too.
+                    const char* closed = E::BenchConsole::close(commands);
+                    if (!closed)
+                        E::espCanDetach();
                     formatLine(output, sizeof output, kept ? "DISARM kept" : "DISARM freed");
                     for (unsigned slot = 0; slot < E::BENCH_ROUTE_SLOTS; ++slot) {
-                        const unsigned node = commands->nodeAt(slot);
-                        if (!node) continue;
+                        if (!nodes[slot]) continue;
                         const size_t used = std::strlen(output);
-                        formatLine(output + used, sizeof output - used, " node%u=%s", node,
+                        formatLine(output + used, sizeof output - used, " node%u=%s", nodes[slot],
                                    results[slot] ? results[slot] : "freed");
                     }
                     const size_t used = std::strlen(output);
                     formatLine(output + used, sizeof output - used,
-                               " free=%lu largest=%lu routeWork=%lu; nothing sent\n",
+                               " console=%s%s free=%lu largest=%lu routeWork=%lu; nothing sent\n",
+                               closed ? "kept:" : "closed", closed ? closed : "",
                                static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
                                static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)),
                                static_cast<unsigned long>(sizeof(E::RouteWork)));

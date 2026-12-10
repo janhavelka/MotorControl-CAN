@@ -95,8 +95,11 @@ class ProbeApp {
     ProbeApp(CanBusOwner& owner, ProbePlatform& platform) noexcept;
     /** Bind the one optional application device helper, without traffic.
      * @param device Stationary same-owner helper. Existing different attachment is refused.
-     * @return True for the sole attachment; borrowed until app destruction. */
+     * @return True for the sole attachment; borrowed until app destruction or detachDevice. */
     bool attachDevice(ProbeDevice& device) noexcept;
+    /** @param device Helper about to end its lifetime. Other attachments remain intact; a later
+     * attachDevice may bind another helper. No traffic. */
+    void detachDevice(const ProbeDevice& device) noexcept { if (device_ == &device) device_ = nullptr; }
     /** Check admission for ordinary addressed work, including each member of a discovery plan.
      * Passive observation, the supervisor's due probe and checked stops have distinct paths.
      * @param address CANopen node ID, or zero to check every declaration before broadcast.

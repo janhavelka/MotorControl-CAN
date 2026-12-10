@@ -17,6 +17,7 @@
 #include "freertos/timers.h"
 #include "sdkconfig.h"
 #include <atomic>
+#include <new>
 #include <type_traits>
 #ifdef ARDUINO
 #include <Arduino.h>
@@ -37,6 +38,7 @@ portMUX_TYPE g_statsMux = portMUX_INITIALIZER_UNLOCKED;
 DRAM_ATTR CanRuntimeDetail::IngressState g_ingress;
 HeadlessJob g_job(g_ingress);
 CanExecutor g_executor;
+CanRuntimeMotion* g_backend = nullptr; // espCanAttach's executor until espCanDetach.
 TaskFunction_t g_worker = nullptr;
 CanWatchdogStatus g_watchdog;
 std::atomic<bool> g_withhold(false);
@@ -184,7 +186,13 @@ CanRuntimeDetail::IngressState* espCanRuntime() noexcept {
     return g_workerHandle.load() ? &g_ingress : nullptr;
 }
 CanRuntimeMotion& espCanAttach(ProbeConsole& console, FirmwareProbe& firmware) noexcept {
-    static CanRuntimeMotion backend(console, firmware.owner(), g_ingress, g_job);
+    // The executor binds one console for its lifetime; espCanDetach ends it, so a console placed again
+    // (the S2 bench's console close and reopen) gets a new one here. Static storage: no heap.
+    alignas(CanRuntimeMotion) static unsigned char storage[sizeof(CanRuntimeMotion)];
+    if (!g_backend)
+        g_backend = new (storage) CanRuntimeMotion(console, firmware.owner(), g_ingress, g_job);
+    CanRuntimeMotion& backend = *g_backend;
+    // The supervisor, its trace, the repair rows and the transfer rows keep their state across a reopen.
     static NodeSupervisorSlot nodes[CAN_RUNTIME_AXES];
     static SupervisorEvent trace[8];
     static NodeSupervisor supervisor(firmware.owner(), firmware.services(), nodes, CAN_RUNTIME_AXES, trace, 8);
@@ -197,6 +205,14 @@ CanRuntimeMotion& espCanAttach(ProbeConsole& console, FirmwareProbe& firmware) n
     backend.setControllerReady(&firmware, [](void* p) { return static_cast<FirmwareProbe*>(p)->running(); });
     g_executor = backend.executor();
     return backend;
+}
+void espCanDetach() noexcept {
+    // The executor's callbacks borrow the backend: the default executor first, as before any attachment.
+    g_executor = CanExecutor();
+    if (g_backend) {
+        g_backend->~CanRuntimeMotion();
+        g_backend = nullptr;
+    }
 }
 void espCanService(uint64_t nowUs) noexcept {
     canRuntimeService(g_ingress, g_executor, nowUs);

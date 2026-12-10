@@ -2,6 +2,7 @@
 #include "CanRuntimeMotion.h"
 #include "HeadlessJob.h"
 #include "SupervisorRecovery.h"
+#include "SupervisedTransfer.h"
 #include <cstring>
 #include <MotorControlCAN/profiles/lichuan_c/State.h>
 
@@ -96,6 +97,32 @@ bool CanRuntimeMotion::jobActive() const noexcept {
 bool CanRuntimeMotion::pendingTyped() const noexcept {
     for (const auto& a : active_) if (a.id.token) return true;
     return false;
+}
+bool CanRuntimeMotion::idle() const noexcept {
+    if (pendingConsole() || pendingTyped() || jobActive()) return false;
+    for (const auto& line : lines_) if (line.id.token) return false;
+    for (const auto& stop : rebootStops_) if (stop.token) return false;
+    for (const auto& stop : inputStops_) if (stop.token) return false;
+    // Any other producer's queued command or untaken result would be dispatched or reported through this
+    // executor's callbacks, so it counts as this executor's work too.
+    const CanRuntimeStats stats = canRuntimeStats(ingress_);
+    if (stats.command.depth || stats.results.depth) return false;
+    for (unsigned lane = 0; transfers_ && lane < CAN_RUNTIME_AXES; ++lane)
+        if (transfers_[lane].busy()) return false;
+    if (!repair_) return true;
+    for (unsigned lane = 0; lane < CAN_RUNTIME_AXES; ++lane) {
+        const SupervisorRepairSlot* slot = repair_->status(lane);
+        if (slot && slot->stage != RepairStage::IDLE) return false;
+    }
+    return !repair_->controller().episode;
+}
+bool CanRuntimeMotion::detachConsole() noexcept {
+    if (!idle()) return false;
+    // The supervisor's interpretation callback borrows this object; the console's runtime_ pointer is the
+    // console's only way back here. Nothing else outside the executor copies refers to it.
+    if (nodePolicy_) nodePolicy_->onInterpretationChanged(nullptr, nullptr);
+    if (console_.runtime_ == this) console_.runtime_ = nullptr;
+    return true;
 }
 bool CanRuntimeMotion::alarmReportNamed(unsigned lane, uint64_t now, uint64_t age, uint64_t incident) const noexcept {
     const auto* m = motion(lane);

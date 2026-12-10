@@ -244,11 +244,13 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.run_tool(["@6 stop fast"], terminal)[0], 2)
 
     def test_disarm_byte_freed_continues_and_kept_ends_the_run(self):
-        freed = {b"u": b"DISARM freed node1=freed node2=none free=26824 largest=13312 routeWork=9408; nothing sent\n",
+        freed = {b"u": b"DISARM freed node1=freed node2=none console=closed free=56912 largest=43008 routeWork=9416; "
+                       b"nothing sent\n",
                  b"p": b"PONG target=esp32s2\n"}
         code, port, _, _ = self.run_tool(["u", "p"], freed)
         self.assertEqual((code, port.sent), (0, [b"u", b"p"]))
-        kept = {b"u": b"DISARM kept node1=axis node2=freed free=14788 largest=7680 routeWork=9408; nothing sent\n"}
+        kept = {b"u": b"DISARM kept node1=axis node2=freed console=kept:axis free=14788 largest=7680 routeWork=9416; "
+                      b"nothing sent\n"}
         code, port, lines, _ = self.run_tool(["u", "p"], kept)
         self.assertEqual((code, port.sent), (2, [b"u"]))
         self.assertTrue(lines[-1].startswith("STOPPED: refused"))

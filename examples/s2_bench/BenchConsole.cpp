@@ -196,6 +196,98 @@ BenchConsole::BenchConsole(FirmwareProbe& firmware, MotorControlCAN::CANOPEN::Sd
     bus.read = readConsoleBus;
     console_.attachBus(bus);
     policy();
+    // A console placed again after close() starts from the table's current rows, as one that has seen them:
+    // applyArming then resets nothing a later edit has not changed.
+    for (unsigned slot = 0; slot < BENCH_ROUTE_SLOTS; ++slot) {
+        const auto* row = firmware.nodes().entry(slot);
+        generation_[slot] = row ? row->generation : 0;
+    }
+}
+BenchConsole::~BenchConsole() {
+    if (route_)
+        route_->setDiagnosticTap(nullptr, nullptr);
+    // ProbeConsole::attachNodeTable's two registrations; the table has no other observer or application guard.
+    firmware_.nodes().setChangeObserver(nullptr, nullptr);
+    firmware_.nodes().setApplicationGuard(nullptr, nullptr, nullptr);
+    firmware_.app().detachDevice(device_);
+    console_.~ProbeConsole();
+    device_.~ProbeDevice();
+}
+BenchConsole* BenchConsole::place(FirmwareProbe& firmware, C::SdoClient& services, const BenchAllocator& allocator) noexcept {
+    if (!allocator.allocate || !allocator.release)
+        return nullptr;
+    // Largest first: ProbeConsole is larger than ProbeDevice, and placing the device first can take the only
+    // block that holds the console.
+    BenchBlock blocks[3];
+    blocks[0].size = sizeof(ProbeDevice);
+    blocks[0].alignment = alignof(ProbeDevice);
+    blocks[1].size = sizeof(ProbeConsole);
+    blocks[1].alignment = alignof(ProbeConsole);
+    blocks[2].size = sizeof(BenchConsole);
+    blocks[2].alignment = alignof(BenchConsole);
+    if (reserveLargestFirst(allocator, blocks, 3) != 7u) {
+        for (const auto& block : blocks)
+            if (block.memory)
+                allocator.release(allocator.context, block.memory); // Nothing was constructed in it.
+        return nullptr;
+    }
+    BenchConsoleStorage storage;
+    storage.device = blocks[0].memory;
+    storage.console = blocks[1].memory;
+    BenchConsole* console = new (blocks[2].memory) BenchConsole(firmware, services, storage);
+    console->heap_ = allocator;
+    return console;
+}
+const char* BenchConsole::closeRefusal() const noexcept {
+    if (commissioning_)
+        return "commissioning";
+    for (const BenchAxis* axis : axes_)
+        if (axis)
+            return "axis";
+    // State a new console would not have: dropping it would be silent.
+    for (const auto& entry : kept_)
+        if (entry.node)
+            return "baseline";
+    for (unsigned node = 1; node <= 127; ++node)
+        if (console_.persistenceAttempts(node))
+            return "persistence";
+    if (console_.startup_)
+        return "startup"; // BenchStartup is never freed and borrows the device helper.
+    // Work in progress or retained for a reply.
+    if (holds())
+        return "console";
+    if (sync_.retained() || sync_.active())
+        return "sync";
+    if (groupStop_.memberCount())
+        return "group";
+    if (runtime_ && !runtime_->idle())
+        return "runtime";
+    if (collecting_)
+        return "input";
+    if (!console_.drained() || outputPending() || notice_[0])
+        return "output";
+    return nullptr;
+}
+const char* BenchConsole::close(BenchConsole*& console) noexcept {
+    if (!console)
+        return "none";
+    if (!console->heap_.release)
+        return "fixed";
+    if (const char* refusal = console->closeRefusal())
+        return refusal;
+    // The executor's only pointer back into this console and the supervisor's into the executor go first;
+    // idle() above made sure that this cannot refuse.
+    if (console->runtime_ && !console->runtime_->detachConsole())
+        return "runtime";
+    console->runtime_ = nullptr;
+    const BenchAllocator heap = console->heap_;
+    // Placement new returned each block's start, so these are the addresses the allocator granted.
+    void* const blocks[3] = {&console->device_, &console->console_, console};
+    console->~BenchConsole();
+    console = nullptr;
+    for (void* block : blocks)
+        heap.release(heap.context, block);
+    return nullptr;
 }
 bool BenchConsole::policy() noexcept {
     if (policySet_)
@@ -239,6 +331,12 @@ bool BenchConsole::open(uint32_t bitrate) noexcept {
 bool BenchConsole::attachRoute(BenchRoute& route) noexcept {
     if (route_ && route_ != &route)
         return false;
+    // A console placed again after close() takes the route as it is: an arming record still named from before
+    // was handed to the closed console, whose axes were given back, so it counts as consumed and is never
+    // applied, or refused with reason=memory, here. A first console has none: an arming needs the console.
+    if (!route_ && (route.armedPair(arming_, pairArming_) || route.armed(arming_)) &&
+        slotFor(arming_.plan.node) < BENCH_ROUTE_SLOTS)
+        consumedTrial_[slotFor(arming_.plan.node)] = arming_.plan.trial;
     route_ = &route;
     route.setDiagnosticTap(&console_, [](void* context, const MotorControlCANOwner::Diagnostic& copy) {
         static_cast<ProbeConsole*>(context)->observeDiagnostic(copy);

@@ -137,12 +137,14 @@ struct BenchAxis {
     BenchAxis& operator=(const BenchAxis&) = delete; ///< ProbeMotion borrows the members.
 };
 /** The two large parts, each placed by the caller in a block of its own: on the S2 the largest free
- * internal heap block can be smaller than the whole console. Never freed. */
+ * internal heap block can be smaller than the whole console. The constructor borrows them for the
+ * console's lifetime; only a console made by BenchConsole::place gives them back (close). */
 struct BenchConsoleStorage {
     void* device = nullptr;  ///< sizeof(ProbeDevice) bytes, aligned for it.
     void* console = nullptr; ///< sizeof(ProbeConsole) bytes, aligned for it.
 };
-/** The bench's console facility. Stationary; the caller places it once. */
+/** The bench's console facility. Stationary. The S2 places it with place() on the first `o` or `@` line and
+ * gives it back with close() (`u`, 2026-12-10) once it holds nothing; the next `o` or `@` places a new one. */
 class BenchConsole {
   public:
     enum {
@@ -163,6 +165,37 @@ class BenchConsole {
      */
     BenchConsole(FirmwareProbe& firmware, MotorControlCAN::CANOPEN::SdoClient& services,
                  const BenchConsoleStorage& storage) noexcept;
+    /** Withdraw what names this object, its console or its device helper: the route's diagnostic tap, the node
+     * table's change observer and edit guard and the application's device attachment. Then end the console's
+     * and the helper's lifetimes in their blocks, which stay the caller's. Sends nothing. A runtime executor
+     * (attachRuntimeMotion) must have been detached first (close does that). */
+    ~BenchConsole();
+    /** Place a console in three blocks from the allocator (ProbeDevice, ProbeConsole and this object), largest
+     * first as the S2 heap plan needs, and construct it as the constructor does (2026-12-10).
+     * @param firmware Stationary assembly. @param services Its service store.
+     * @param allocator Supplies the blocks and, for close, their release; it outlives the console.
+     * @return The console, or null for an allocator without release or a refused block, with every block
+     * granted so far given back. */
+    static BenchConsole* place(FirmwareProbe& firmware, MotorControlCAN::CANOPEN::SdoClient& services,
+                               const BenchAllocator& allocator) noexcept;
+    /** @return Why close() would refuse now (its reasons), or null when it would give the console back. Pure. */
+    const char* closeRefusal() const noexcept;
+    /** Give a placed console's three blocks back (2026-12-10, `u` on the S2 after every axis was disarmed), so that
+     * routes that need RouteWork find the heap again in the same MCU boot. Sends nothing and changes nothing on a
+     * drive or in the owner, the route, its sessions, the node table or the firmware's evidence.
+     * Refused, with nothing changed, for: "none" (null), "fixed" (constructed in the caller's storage, not placed),
+     * "commissioning" (a helper is attached), "axis" (an axis is attached or placed: disarm it first), "baseline"
+     * (a node-setting baseline is kept, which the next helper would need for a restore), "persistence" (a
+     * `persistence` save or restore was admitted: its per-node attempt count would restart), "startup" (the
+     * checked-startup recipe was placed: it borrows the device helper), "console" (holds(): an operation, trace,
+     * monitor or scan), "sync" (SYNC production active or a SYNC result retained), "group" (group stop members),
+     * "runtime" (CanRuntimeMotion::idle is false: a runtime line, job, stop, queued command, result, supervised
+     * transfer or repair), "input" (a line is being collected) or "output" (a record, reply or notice is
+     * not yet out).
+     * On success the attached runtime executor is detached (CanRuntimeMotion::detachConsole); the caller then
+     * restores its default executor and ends the runtime object before the next runtime service (espCanDetach).
+     * @param console Placed console; set to null on success. @return Null when closed, else the reason. */
+    static const char* close(BenchConsole*& console) noexcept;
     BenchConsole(const BenchConsole&) = delete;            ///< Borrowed by its platform callbacks.
     BenchConsole& operator=(const BenchConsole&) = delete; ///< Holds live console state.
     /** The explicit console premise step (`o`), after main.cpp configured both bench routes:
@@ -264,7 +297,7 @@ class BenchConsole {
      * across a drive power cycle, a boot-up and a configuration epoch change, as the helper's own baseline
      * was: the restore's preparation checks the drive and its state again. A table edit does not move it:
      * it stays with the node number it was recorded for, and is offered again when that node is attached
-     * again. This object is never freed on the S2, so it lasts until an MCU reset.
+     * again. close() refuses while one is kept, so on the S2 it lasts until an MCU reset.
      * @param node Wire node. @return The kept baseline, or null when none is kept for that node. */
     const MotorControlCAN::LICHUAN_C::NodeSettingBaseline* keptBaseline(unsigned node) const noexcept;
     /** @return The node the attached commissioning helper acts on, or zero without one. */
@@ -383,6 +416,7 @@ class BenchConsole {
     // placeAxis's record slots and allocator per slot, for disarmAxis; records is null for an attachAxis axis.
     AxisRecords* records_[BENCH_ROUTE_SLOTS] = {};
     BenchAllocator placedBy_[BENCH_ROUTE_SLOTS];
+    BenchAllocator heap_; // place()'s allocator, for close(); no release for a console built in the caller's storage.
     // detachCommissioning's kept baselines, one entry per node; node zero marks a free entry.
     struct KeptBaseline {
         unsigned node = 0;

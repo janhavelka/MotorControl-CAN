@@ -60,8 +60,12 @@ struct Rig {
     struct Blocks {
         alignas(E::ProbeDevice) unsigned char device[sizeof(E::ProbeDevice)];
         alignas(E::ProbeConsole) unsigned char console[sizeof(E::ProbeConsole)];
+        alignas(E::BenchConsole) unsigned char bench[sizeof(E::BenchConsole)];
     } blocks;
-    E::BenchConsole console;
+    // The console in the rig's own blocks, or, with a heap, placed as main.cpp places it (BenchConsole::place).
+    // live follows a close (null) and a reopen; console names the first one, for the tests that never close it.
+    E::BenchConsole* live;
+    E::BenchConsole& console;
     alignas(E::ProbeMotion) unsigned char motionStorage[2][sizeof(E::ProbeMotion)];
     E::AxisRecords records[2];
     E::BenchAxis axis1, axis2;
@@ -72,11 +76,14 @@ struct Rig {
         value.console = blocks.console;
         return value;
     }
-    explicit Rig(bool attachAxes = true)
+    explicit Rig(bool attachAxes = true, const E::BenchAllocator* heap = nullptr)
         : firmware(services, driver.callbacks(), uart.callbacks(), &evidenceRecord), one(firmware.owner()), two(firmware.owner()),
-          route(firmware, services, E::RouteCallbacks(), &routeRecord), console(firmware, services, storage()),
-          axis1(firmware, one, motionStorage[0], records[0], &route.enableFaultHold(1)),
+          route(firmware, services, E::RouteCallbacks(), &routeRecord),
+          live(heap ? E::BenchConsole::place(firmware, services, *heap)
+                    : new (blocks.bench) E::BenchConsole(firmware, services, storage())),
+          console(*live), axis1(firmware, one, motionStorage[0], records[0], &route.enableFaultHold(1)),
           axis2(firmware, two, motionStorage[1], records[1], &route.enableFaultHold(2)) {
+        CHECK(live);
         driver.console = &uart;
         driver.drives[0].node = 1;
         driver.drives[1].node = 2;
@@ -85,8 +92,8 @@ struct Rig {
         check.context = this;
         check.check = [](void* context, O::SequenceId sequence, const C::SdoTransfer& transfer, uint64_t now) {
             Rig& r = *static_cast<Rig*>(context);
-            if (r.console.ownsDownload(sequence, transfer))
-                return r.console.preflight(sequence, transfer, now);
+            if (r.live && r.live->ownsDownload(sequence, transfer))
+                return r.live->preflight(sequence, transfer, now);
             return r.route.preflight(sequence, transfer, now);
         };
         firmware.setPreflight(check);
@@ -100,7 +107,7 @@ struct Rig {
         CHECK(firmware.begin(config));
         CHECK(route.attach(1, one) && route.attach(2, two) && route.attachWork(work));
         route.setCaps(E::RouteCaps::campaign()); // The optional guard, which testArmingAndMove exercises.
-        CHECK(console.attachRoute(route));
+        CHECK(live->attachRoute(route));
         if (attachAxes) {
             CHECK(console.attachAxis(1, axis1) && console.attachAxis(2, axis2));
             CHECK(!console.attachAxis(1, axis2) && console.hasAxis(1) && console.hasAxis(2));
@@ -124,8 +131,15 @@ struct Rig {
             network.emcyId = 0x80 + node;
             CHECK(services.configureNetwork(uint8_t(node - 1), network, C::NetworkObserver(), uart.now));
         }
-        CHECK(console.open(1000000));
+        CHECK(live->open(1000000));
     }
+    // A placed console that close() did not give back ends here; its blocks stay with the test's heap.
+    ~Rig() {
+        if (live)
+            live->~BenchConsole();
+    }
+    Rig(const Rig&) = delete;
+    Rig& operator=(const Rig&) = delete;
     L::ReadTarget target(unsigned node) const {
         L::ReadTarget value;
         value.channel = *services.channel(uint8_t(node - 1));
@@ -151,13 +165,14 @@ struct Rig {
         firmware.service();
         route.service(firmware.owner().lastTimeUs());
         derive();
-        console.service(uart.now, activity);
+        if (live)
+            live->service(uart.now, activity);
         if (runtime)
             runtime(runtimeContext, uart.now); // main.cpp's espCanService, after the console in each pass.
-        if (console.notice()) {
-            notices += console.notice();
-            uart.output += console.notice(); // main.cpp's one-shot response path.
-            console.clearNotice();
+        if (live && live->notice()) {
+            notices += live->notice();
+            uart.output += live->notice(); // main.cpp's one-shot response path.
+            live->clearNotice();
         }
     }
     void turns(unsigned n) {
@@ -167,15 +182,16 @@ struct Rig {
     // Every byte of one line as main.cpp hands it over, with its CR.
     E::ConsoleInput send(const std::string& text) {
         derive();
+        CHECK(live);
         E::ConsoleInput result = E::ConsoleInput::COLLECTING;
         for (char c : text) {
-            result = console.take(uint8_t(c), uart.now, activity);
+            result = live->take(uint8_t(c), uart.now, activity);
             CHECK(result == E::ConsoleInput::COLLECTING);
         }
-        result = console.take('\r', uart.now, activity);
+        result = live->take('\r', uart.now, activity);
         CHECK(result != E::ConsoleInput::COLLECTING);
         if (result == E::ConsoleInput::REFUSED)
-            uart.output += console.reply(); // main.cpp's one-shot response path.
+            uart.output += live->reply(); // main.cpp's one-shot response path.
         return result;
     }
     // Send one line and service until the console is quiet; returns what it printed.
@@ -2257,9 +2273,9 @@ struct RuntimeLanes {
     E::CanRuntimeDetail::IngressState ingress;
     E::HeadlessJob job;
     E::CanRuntimeMotion runtime;
-    explicit RuntimeLanes(Rig& r) : job(ingress), runtime(r.console.console(), r.firmware.owner(), ingress, job) {
+    explicit RuntimeLanes(Rig& r) : job(ingress), runtime(r.live->console(), r.firmware.owner(), ingress, job) {
         CHECK(E::canRuntimeConfigure(ingress, E::CanRuntimeHooks()));
-        r.console.attachRuntimeMotion(runtime);
+        r.live->attachRuntimeMotion(runtime);
         r.runtimeContext = this;
         r.runtime = [](void* context, uint64_t now) {
             RuntimeLanes& lanes = *static_cast<RuntimeLanes*>(context);
@@ -2564,6 +2580,126 @@ void testDisarmGivesHeapBack() {
     CHECK(std::string(fixed->console.disarmAxis(1)) == "fixed" && fixed->console.hasAxis(1));
     wholeLines(r->uart.output);
 }
+// 2026-12-10 (image M, .build/c1210): after `u` (node1=freed node2=none) the heap still read free=21428 largest=8192, and
+// T was refused reason=memory: the console's own three blocks (ProbeDevice, ProbeConsole and BenchConsole, about
+// 35 KB) stayed for the rest of the boot. `u` now also closes a console that holds nothing (BenchConsole::close):
+// its blocks come back merged, a RouteWork fits again, nothing is sent, and the next `o` places a new console that
+// never applies an arming the closed one was handed. Whatever the console holds or would lose refuses the close
+// with its reason and keeps every block.
+void testCloseGivesConsoleBack() {
+    scenario = "close gives console back";
+    const size_t consoleBytes = sizeof(E::ProbeDevice) + sizeof(E::ProbeConsole) + sizeof(E::BenchConsole);
+    const size_t axisBytes = sizeof(E::ProbeMotion) + sizeof(E::BenchAxis) + sizeof(E::AxisRecords);
+    // The console's blocks with alignment slack and half a RouteWork: a RouteWork fits only without the console.
+    const size_t poolBytes = consoleBytes + 3 * 64 + sizeof(E::RouteWork) / 2;
+    std::unique_ptr<PoolHeap> heap(new PoolHeap(poolBytes)), axisHeap(new PoolHeap(axisBytes + 3 * 64));
+    const E::BenchAllocator allocator = heap->allocator(), axisAllocator = axisHeap->allocator();
+    const auto operation = [](const std::string& reply) {
+        const size_t at = reply.find("\"operation_id\":");
+        CHECK(at != std::string::npos);
+        return reply.substr(at + 15, reply.find_first_of(",}", at) - at - 15);
+    };
+    E::BenchConsole* none = nullptr;
+    CHECK(std::string(E::BenchConsole::close(none)) == "none");
+    {
+        // A console built in the caller's own storage is not close's to give back.
+        std::unique_ptr<Rig> fixed(new Rig(false));
+        E::BenchConsole* const own = fixed->live;
+        CHECK(std::string(E::BenchConsole::close(fixed->live)) == "fixed" && fixed->live == own);
+    }
+    std::unique_ptr<Rig> r(new Rig(false, &allocator));
+    CHECK(heap->used.size() == 3 && !heap->routeWorkFits());
+    std::unique_ptr<RuntimeLanes> lanes(new RuntimeLanes(*r)); // main.cpp's executor (espCanAttach).
+    std::unique_ptr<CommissioningArena> a(new CommissioningArena(*r));
+    uint32_t trial = 0;
+    velocityRig(*r, trial);
+    CHECK(r->live->placeAxis(1, r->one, r->route.enableFaultHold(1), axisAllocator));
+    CHECK(r->run(velocityArming(trial)).failure == E::RouteFailure::NONE); // TB1.
+    r->turns(2);
+    CHECK(has(r->notices, "CONSOLE armed node=1"));
+    r->release();
+    E::BenchConsole* const first = r->live;
+    CHECK(std::string(E::BenchConsole::close(r->live)) == "axis" && r->live == first);
+    // The commissioning helper, placed over node 1 by its first line, is named before its axis.
+    r->live->setCommissioningPlacement(a->placement());
+    CHECK(has(r->command("@2 useaddr 1", 20), "\"ok\":true"));
+    CHECK(has(r->command("@3 rpdo send 4 000B", 20),
+              "a held RPDO setting of that number confirmed by readback is required"));
+    CHECK(r->live->commissioningNode() == 1);
+    CHECK(std::string(E::BenchConsole::close(r->live)) == "commissioning" && r->live == first);
+    // `u`: the axis goes, and the idle helper with it. A retained console read then keeps the console.
+    CHECK(!r->live->disarmAxis(1) && r->live->commissioningNode() == 0 && axisHeap->used.empty());
+    const std::string state = r->command("@4 read state", 600);
+    CHECK(has(state, "\"outcome\":\"SUCCESS\"") && r->live->holds());
+    CHECK(std::string(E::BenchConsole::close(r->live)) == "console" && r->live == first && heap->used.size() == 3);
+    CHECK(has(r->command("@5 release " + operation(state), 20), "\"ok\":true") && !r->live->holds());
+    // Idle: the three blocks come back merged, a RouteWork fits again, and nothing is sent.
+    const size_t sent = r->driver.requests.size();
+    CHECK(!r->live->closeRefusal() && lanes->runtime.idle());
+    CHECK(!E::BenchConsole::close(r->live) && !r->live);
+    r->runtime = nullptr; // main.cpp's espCanDetach: the executor ends with the console.
+    CHECK(heap->used.empty() && heap->freeBytes() == poolBytes && heap->largest() == poolBytes && heap->routeWorkFits());
+    std::fill(heap->pool.begin(), heap->pool.end(), static_cast<unsigned char>(0xa5)); // Nobody may read it now.
+    r->turns(50);
+    CHECK(r->driver.requests.size() == sent);
+    // Reopened at other addresses: the new device helper attaches to the application, so the old one let go.
+    void* shim = heap->allocate(64, 64);
+    CHECK(shim);
+    r->live = E::BenchConsole::place(r->firmware, r->services, allocator);
+    CHECK(r->live && r->live != first && heap->used.size() == 4);
+    CHECK(r->live->device().matches(r->firmware.app(), r->firmware.owner()));
+    CHECK(r->live->attachRoute(r->route) && r->live->open(1000000));
+    std::unique_ptr<RuntimeLanes> reopened(new RuntimeLanes(*r));
+    // The route still names TB1's arming, which the closed console consumed: the new one neither applies it
+    // nor refuses it for want of an axis.
+    r->notices.clear();
+    r->turns(5);
+    CHECK(!has(r->notices, "CONSOLE arm"));
+    // The node selection is the application's and outlived the close. Operation IDs start again at 1: the
+    // closed console retained none, so no earlier ID names live work.
+    CHECK(r->firmware.app().selected() && r->firmware.app().selected()->channel.binding.endpoint.address == 1);
+    CHECK(has(r->command("@1 useaddr 1", 20), "\"ok\":true"));
+    const std::string again = r->command("@2 read state", 600);
+    CHECK(has(again, "\"outcome\":\"SUCCESS\"") && operation(again) == "1");
+    CHECK(has(r->command("@3 release 1", 20), "\"ok\":true") && !r->live->holds());
+    // A new arming places the axis and names its prerequisites as before; disarm and close once more.
+    CHECK(r->live->placeAxis(1, r->one, r->route.enableFaultHold(1), axisAllocator));
+    CHECK(r->run(velocityArming(trial)).failure == E::RouteFailure::NONE);
+    r->turns(2);
+    CHECK(has(r->notices, "CONSOLE armed node=1") && r->live->armedNode() == 1);
+    r->release();
+    CHECK(!r->live->disarmAxis(1) && !E::BenchConsole::close(r->live) && !r->live);
+    r->runtime = nullptr;
+    heap->release(shim);
+    CHECK(heap->used.empty() && heap->largest() == poolBytes && axisHeap->used.empty());
+    CHECK(r->driver.requests.size() > sent);
+    wholeLines(r->uart.output);
+    // A kept node-setting baseline, which only a helper of this console can restore, keeps the console: losing it
+    // silently is refused.
+    std::unique_ptr<PoolHeap> keepHeap(new PoolHeap(poolBytes)), keepAxes(new PoolHeap(axisBytes + 3 * 64));
+    const E::BenchAllocator keepAllocator = keepHeap->allocator(), keepAxisAllocator = keepAxes->allocator();
+    std::unique_ptr<Rig> k(new Rig(false, &keepAllocator));
+    std::unique_ptr<CommissioningArena> ka(new CommissioningArena(*k));
+    uint32_t keepTrial = 0;
+    velocityRig(*k, keepTrial);
+    CHECK(k->live->placeAxis(1, k->one, k->route.enableFaultHold(1), keepAxisAllocator));
+    CHECK(k->run(velocityArming(keepTrial)).failure == E::RouteFailure::NONE);
+    k->turns(2);
+    k->release();
+    k->live->setCommissioningPlacement(ka->placement());
+    k->driver.drives[0].storeObjects = true;
+    CHECK(has(k->command("@2 useaddr 1", 20), "\"ok\":true"));
+    const std::string set = k->command("@3 node-setting set 5 released-state dip=1:0 route-back=2 30000", 3000);
+    if (!has(set, "\"outcome\":\"NODE_STORED_ACTIVATION_AND_SAVE_UNKNOWN\""))
+        std::fprintf(stderr, "%s\n", set.c_str());
+    CHECK(has(set, "\"outcome\":\"NODE_STORED_ACTIVATION_AND_SAVE_UNKNOWN\""));
+    CHECK(has(k->command("@4 release " + operation(set), 20), "\"ok\":true"));
+    CHECK(!k->live->disarmAxis(1) && k->live->keptBaseline(1) && keepAxes->used.empty());
+    E::BenchConsole* const keeping = k->live;
+    CHECK(std::string(E::BenchConsole::close(k->live)) == "baseline" && k->live == keeping);
+    CHECK(keepHeap->used.size() == 3 && k->live->keptBaseline(1)->requestedNode == 5);
+    wholeLines(k->uart.output);
+}
 int main() {
     testTwoArmedAxes();
     testCommissioningAttachment();
@@ -2572,6 +2708,7 @@ int main() {
     testConsolePhaseLeavesOwnerIdle();
     testArmingAfterRouteWorkRelease();
     testDisarmGivesHeapBack();
+    testCloseGivesConsoleBack();
     testGate();
     testInputAndOutput();
     testInputLoss();

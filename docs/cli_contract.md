@@ -43,6 +43,9 @@ returns the same retained evidence with a fresh lookup `id`, original
 `command_id` and operation ID. Pending work returns `result:"pending"`.
 Release is explicit and requires that the terminal record has been delivered.
 Neither a local ID nor a lookup resolves an ambiguous wire response.
+Operation IDs belong to one console instance. The S2 bench's `u` can close its
+console, but only while that console retains no operation; the next console's
+operation IDs start again at 1.
 
 Help and capability lists stream bounded records followed by a final reply.
 The canonical compiled inventory specifies grammar, API, capability, side-effect

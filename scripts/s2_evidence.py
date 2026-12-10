@@ -678,9 +678,11 @@ GRAMMAR = (
     # admitted, was retired with prompt 57's typed mode select; older records may still show it.
     Row("SESSIONS_CLOSED", "SESSIONS closed", "response", "node1:b node2:b kept1:x kept2:x motion:u"),
     Row("SESSIONS_REFUSED", "SESSIONS refused", "response", "reason:s node1:b node2:b"),
-    # 2026-12-10, `u`: freed, none or the reason each table node's console axis stayed, then the heap after it.
-    Row("DISARM_FREED", "DISARM freed", "response", "node1:s? node2:s? free:u largest:u routeWork:u"),
-    Row("DISARM_KEPT", "DISARM kept", "response", "node1:s? node2:s? free:u largest:u routeWork:u"),
+    # 2026-12-10, `u`: freed, none or the reason each table node's console axis stayed, then closed or
+    # kept:REASON for the console's own blocks (BenchConsole::close; absent on images before the close), then
+    # the heap after both.
+    Row("DISARM_FREED", "DISARM freed", "response", "node1:s? node2:s? console:s? free:u largest:u routeWork:u"),
+    Row("DISARM_KEPT", "DISARM kept", "response", "node1:s? node2:s? console:s? free:u largest:u routeWork:u"),
     Row("DISARM_REFUSED", "DISARM refused", "response", "reason:s"),
     # f (prompt 63 item 6, examples/s2_bench/MixedFrames.h): five reviewed non-CANopen frames, each sent
     # once through one shared raw domain on the CANopen fixture. at is before or after the run: owner

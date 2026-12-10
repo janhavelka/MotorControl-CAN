@@ -756,6 +756,9 @@ boot (prompt 73's HM5), take each node's limits snapshot first and release its r
 route that needs `RouteWork` after both armings may be refused `reason=memory` (2026-12-10: 14,788 free, largest
 7,680). Since 2026-12-10 `u` (`--command disarm`) gives back the blocks of every armed node that holds nothing, with
 nothing sent; its `DISARM` line reports the heap after it ([s2_bench README](../examples/s2_bench/README.md#heap-plan)).
+Image M (`d1877159`) still read 21,428 bytes free, largest 8,192, after `u`, because the console's own blocks (about
+35 KB) stayed. `u` now also closes a console that holds nothing and reports `console=closed`, or `console=kept:REASON`
+when it stays; the next `o` or `@` places a new one. This is host-tested only.
 A reading is a measurement of that boot, not a budget for others.
 
 ## Communication soak

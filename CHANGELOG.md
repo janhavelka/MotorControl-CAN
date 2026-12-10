@@ -491,8 +491,16 @@ Examples, console and tools:
   heap and detaches it from the console and the runtime lane, so that later `T` routes find
   a `RouteWork` block again in the same MCU boot. It sends nothing. An axis that holds work
   keeps its blocks, and the `DISARM kept` or `DISARM refused` line names the reason. The
-  route session, its fences and the enable hold stay with the bench route. The console's own
-  blocks (about 35 KB) stay until the next boot. Host-tested; not yet run on the bench.
+  route session, its fences and the enable hold stay with the bench route. Once no axis is
+  left and the console holds nothing, `u` also gives the console's own three blocks (about
+  35 KB) back and the line reports `console=closed`. Otherwise `console=kept:REASON` names
+  what kept it: an axis, a commissioning helper, a kept node-setting baseline, persistence
+  attempts, the startup recipe, a held operation, SYNC, a group stop, CAN runtime work, or
+  pending input or output. The exit status still follows the axes. The next `o` or `@`
+  places a new console; its operation IDs start again at 1, and node supervision pauses
+  until then. Image M (`d1877159`) read 21,428 bytes free with a largest block of 8,192
+  after `u`, below `RouteWork`'s 9,416, which the close is meant to fix. Host-tested; not
+  yet run on the bench.
 
 ### Fixes
 

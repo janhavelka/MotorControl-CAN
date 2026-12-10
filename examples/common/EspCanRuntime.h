@@ -67,10 +67,18 @@ bool espReadMemory(MemorySample& sample) noexcept;
 bool startEspCanTask(TaskFunction_t worker, CanWorkerBoard board) noexcept;
 /** @return Producer ingress, or null until CanTask exists. Submit/inspect/take/cancel through CanRuntime.h. */
 CanRuntimeDetail::IngressState* espCanRuntime() noexcept;
-/** Install the stationary owner-task backend on the board's first console construction.
+/** Install the stationary owner-task backend on the board's first console construction, or after
+ * espCanDetach on the next one. A repeated call while attached returns the existing backend, still
+ * bound to its first console. The node supervisor, repair and transfer rows are static and keep their
+ * state across a detach. Call on the owner task.
  * @param console Stationary shared console. @param firmware Its stationary firmware assembly.
  * @return The sole backend for optional board admission gates. */
 CanRuntimeMotion& espCanAttach(ProbeConsole& console, FirmwareProbe& firmware) noexcept;
+/** End the backend's lifetime and restore the default executor, as before espCanAttach (2026-12-10,
+ * the S2 bench's console close): runtime service then runs no executor callbacks, so supervision and
+ * repair pause until the next espCanAttach. Call on the owner task, only after the backend's
+ * CanRuntimeMotion::detachConsole succeeded, and before the next espCanService. No traffic. */
+void espCanDetach() noexcept;
 /** Publish owner state and progress the attached headless job before dispatching new work.
  * @param nowUs Current monotonic ESP timer microseconds. */
 void espCanService(uint64_t nowUs) noexcept;

@@ -216,10 +216,17 @@ disable; the route sessions, their fences, needs-stop facts and holds stay. An a
 named in the reply: console (the console holds an operation, trace, monitor or scan, or still refers to the
 axis), axis (a retained result or stop, or a busy session), records (an operator record is loaded), commissioning
 (the helper over that node holds work) or route (a route record of that node is held). A later arming places the
-axis again. The reply decides the exit status: 0 for "DISARM freed" (no table node keeps an axis), 2 for
+axis again. Once no axis is left and the console holds nothing, the same 'u' also gives back the console's own
+blocks (ProbeDevice, ProbeConsole and BenchConsole, about 35 KB) and reports console=closed; otherwise
+console=kept:REASON names what kept it: axis, commissioning (the helper is placed), baseline (a node-setting
+baseline is kept), persistence (persistence attempts are counted), startup (the startup recipe is attached),
+console (an operation, trace, monitor, scan or startup check is held), sync, group (a group stop has members),
+runtime (runtime work is queued or running), input or output. The next 'o' or '@' line places a new console: its
+operation IDs start again at 1 and the node selection is the one the closed console left. The reply decides the
+exit status: 0 for "DISARM freed" (no table node keeps an axis, whether or not the console closed), 2 for
 "DISARM kept" or a refusal, 1 for no such line (an image without the command answers "UNKNOWN command").
 The reply ends with the heap's free bytes, its largest free block and the RouteWork size, measured after the
-release.
+release and the close.
 
 close-sessions sends one 'x': the firmware closes its idle route sessions, so that K, H and the raw and PDO
 experiments can reserve those nodes again in the same MCU boot (backlog S15). It sends nothing on CAN and

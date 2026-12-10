@@ -12,7 +12,9 @@ Each --send is one step, sent only after the previous one was answered:
                    for that record's END, even if another node's END arrives first.
   c o p s M r x u A n d  one bench byte; waits for its reply. The legacy d/r forms select a single
                    unambiguous record. u gives the console axes' heap blocks back after a session
-                   (DISARM freed; DISARM kept names the axis that stayed and why, and counts as refused).
+                   (DISARM freed; DISARM kept names the axis that stayed and why, and counts as refused),
+                   then the console's own blocks once it holds nothing (console=closed, else
+                   console=kept:REASON); a later @ line or o opens a new console.
                    A paired arming (Ta, Te) prints TRIAL_PAIR and requires a dump before release.
                    Console operations keep their own reply, terminal and release.
   wait ID          waits for the terminal record of console request ID, ok or not; with --no-terminal this
