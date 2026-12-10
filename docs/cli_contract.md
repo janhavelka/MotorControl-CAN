@@ -345,7 +345,7 @@ Prompt 61 RPDO setting and host RPDO send, through `ProbeCommissioning`:
 
 | Command | API | Contract |
 | --- | --- | --- |
-| `rpdo configure 1..4 cobid=ID event=RAW fixture=R firmware=R procedure=R authorization=R [TIMEOUT_MS]` | `startRpdo`, `prepareRpdoConfiguration` | Every field is named, or the line is refused before any TX: the four review records nonzero, `cobid` decimal or `0x` hex, `event` the raw 14xx:05 value (unit unknown). The map is fixed to `[6040:00]` U16 and the type to 255. The library refuses the request before TX if the node is not Pre-operational, if the identifier lies outside the CiA 301 RPDO function ranges 0x201..0x27F, 0x301..0x37F, 0x401..0x47F and 0x501..0x57F, or if it is already declared: every node's SDO, EMCY and heartbeat, NMT, SYNC, the known PDO routes, the EDS default TPDO identifiers and the other RPDO identifiers. More declared identifiers than the collision check holds refuse the line; none is dropped. Then the seven writes in the measured TPDO1 order, extended by the new identifier in the disabling write and the type and event-timer writes while disabled (docs/canopen_services.md), and the five readbacks; the helper grants each transfer once. `RPDO_READBACK_MATCHED` means stored; nothing is saved. |
+| `rpdo configure 1..4 cobid=ID event=RAW fixture=R firmware=R procedure=R authorization=R [TIMEOUT_MS]` | `startRpdo`, `prepareRpdoConfiguration` | Every field is named, or the line is refused before any TX: the four review records nonzero, `cobid` decimal or `0x` hex, `event` the raw 14xx:05 value (unit unknown). The map is fixed to `[6040:00]` U16 and the type to 255. The library refuses the request before TX if the node is not Pre-operational, if the identifier lies outside the CiA 301 RPDO function ranges 0x201..0x27F, 0x301..0x37F, 0x401..0x47F and 0x501..0x57F, or if it is already declared: every node's SDO, EMCY and heartbeat, NMT, SYNC, the known PDO routes, the EDS default TPDO identifiers and the other RPDO identifiers. More declared identifiers than the collision check holds refuse the line; none is dropped. Then the seven writes in the measured TPDO1 order, extended by the new identifier in the disabling write and the type and event-timer writes while disabled (docs/canopen_services.md), and the five readbacks; the helper grants each transfer once. `RPDO_READBACK_MATCHED` means stored; nothing is saved. An attached motion axis follows the setting's one in-place configuration step and needs fresh reads afterwards; a normal stop is refused until a controlword is acknowledged again (see Finite motion and actions below). |
 | `rpdo send 1..4 0006\|000B [TIMEOUT_MS]` | `sendRpdo`, `prepareRpdoControlword`, `CanBusOwner::admitRpdo` | One frame on the stored COB-ID, length 2, the word little-endian. It is refused before TX unless the held setting of that number was confirmed controlword-only by readback on this binding and node epoch and its reservation is still current, so a boot-up after `rpdo configure` refuses it; the drive's own RPDO1 motion map is never used. The owner admits only an RPDO-range identifier with a matching length; until the SDK submission a boot-up or the cutoff withdraws the frame unsent. `LOCAL_TX_NOT_DRIVE_ACCEPTANCE` is controller evidence only, never drive acceptance. The frame is never repeated. `000B` is the trial's word; `0006`, by its generic CiA 402 meaning, disables (Shutdown) and is not a stop, and the drive's reaction is unmeasured. On any problem use the urgent SDO quick stop. |
 
 Prompt 61 node setting, prepared by the console itself through `ProbeCommissioning`:
@@ -623,6 +623,26 @@ advance the checked owner/session/selection configuration epoch, withdraw old
 prerequisites/controlword currentness, and preserve original observation times.
 Reacquire prerequisites and re-enter speed after an epoch change. Without a motion
 attachment, `axis`/`prepare` retain their separate offline-workspace meaning.
+
+A commissioning step that moves the idle session in place is followed as well: `rpdo configure`, a
+node setting's readback, a heartbeat confirmation or a TPDO1 readback takes the session, on its own
+reservation, to the next configuration epoch (`ProbeCommissioning`). Bench image N (prompt 61 R2 step 3)
+refused `mode` after `rpdo configure` with "motion needs the registered session and exact live target",
+because the attached axis stayed on the old epoch. Now the next `ProbeMotion::service` follows exactly
+that one step, sends nothing, and moves the axis configuration, the live target and the matching
+selection to the new binding. Units, scale, origin, soft limits and the reference generation are kept.
+The position witness (`AxisReference`) was observed on the old epoch and is cleared, not relabelled.
+Named prerequisites are forgotten, so `mode`, `enable` and `motor-release` read again; a report named on
+the old epoch is refused. Retained results, records and an armed stop keep their old provenance. The
+helper never follows a boot-up, a session closed and opened again (a settings or route follow, whose
+values may change what the coordinates mean), more than one step, another binding or node epoch, a
+preparation in progress or a non-terminal retained result. Motion then stays refused until the
+application opens and attaches the axis again. The session's follow drops its acknowledged
+controlword history, because an RPDO on `6040` can change the word outside it. Until the session
+acknowledges a controlword again (for example `motor-release`), `stop AXIS normal` is refused unsent.
+`stop AXIS fast` sends its single best-effort `000B` only when the stop policy names a best-effort
+deadline (on the S2 bench, the arming's optional best-effort budget). No reply can confirm that `000B`, so its terminal is uncertain,
+and it ends the session's reservation: open the axis again before a later release.
 
 `motion verify` names native `REUSE_STORED`: verify the supplied snapshot and write
 differences. `motion stored` is caps-only gated because a stored-only native policy

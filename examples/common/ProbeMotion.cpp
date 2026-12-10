@@ -1746,6 +1746,50 @@ void ProbeMotion::followCoordinates() noexcept {
     // retains its old state/time: the native stop may use its permitted stale-state fallback.
     forgetPrerequisites();
 }
+// Only an in-place step qualifies: the session followed the owner on the reservation this helper last saw
+// current, by exactly one configuration epoch, with the same logical axis, route and node generation. Such
+// steps (ProbeCommissioning's RPDO/node-setting/communication/TPDO1 readback follow, or another helper's
+// idle host-axis change) leave units, origins and soft limits meaning the same. A boot-up invalidates the
+// reservation; a settings or route follow closes and reopens on a new one because the drive may now
+// interpret coordinates differently, so neither is followed and motion stays refused. Home and counter
+// clear advance axis_ before the session (followCoordinates), so the session is never one ahead of axis_
+// there. A non-terminal retained result keeps its frozen epoch: the native session cannot have followed
+// while busy, and this waits for the snapshot to settle.
+void ProbeMotion::followSession() noexcept {
+    const O::SequenceId id = session_.sequence();
+    if (!graph() || preparing_ || (retained() && !terminal(normal_.state)) ||
+        (stopRetained(L::StopKind::HALT) && !terminal(stops_[0].result.state)) ||
+        (stopRetained(L::StopKind::QUICK_STOP) && !terminal(stops_[1].result.state)) ||
+        !followedReservation_.generation || id.owner != followedReservation_.owner ||
+        id.slot != followedReservation_.slot || id.generation != followedReservation_.generation ||
+        axis_.binding.configurationGeneration == UINT32_MAX)
+        return;
+    M::Binding expected = axis_.binding;
+    ++expected.configurationGeneration;
+    const O::Sequence* sequence = owner_.sequence(id);
+    if (!sequence || !M::sameBinding(sequence->binding, expected) ||
+        sequence->nodeGeneration != current_.nodeGeneration ||
+        !M::sameBinding(session_.binding(), expected) ||
+        !(M::sameBinding(current_.channel.binding, axis_.binding) ||
+          M::sameBinding(current_.channel.binding, expected)))
+        return;
+    C::SdoChannel route = current_.channel;
+    route.binding = expected;
+    if (!owner_.matchesChannel(route, current_.nodeGeneration))
+        return;
+    L::ReadTarget previous = current_;
+    previous.channel.binding = axis_.binding;
+    // Units, origins, soft limits and the reference generation keep their meaning across this step. The
+    // position witness was observed on the old epoch, so it is withdrawn rather than relabelled.
+    axis_.binding = expected;
+    reference_ = M::AxisReference();
+    current_.channel.binding = expected;
+    if (app_.selected() && sameTarget(*app_.selected(), previous))
+        app_.followSelectionConfiguration(previous, current_);
+    // Old reads, identity and move/velocity relations name the old epoch and must be acquired again. Retained
+    // results, records and an explicitly armed stop keep their old evidence, as after followCoordinates.
+    forgetPrerequisites();
+}
 bool ProbeMotion::service(uint64_t now) noexcept {
     if (!timeValid(now))
         return false;
@@ -1755,6 +1799,9 @@ bool ProbeMotion::service(uint64_t now) noexcept {
     followCoordinates();
     snapshotNormal();
     snapshotStops();
+    followSession();
+    if (current())
+        followedReservation_ = session_.sequence();
     hold_.observe(session_);
     if (terminal(normal_.state)) {
         if (const L::VelocityContext* c = nativeVelocity())

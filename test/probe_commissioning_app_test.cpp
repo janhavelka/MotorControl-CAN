@@ -4,6 +4,8 @@
 #include "ProbeCommissioning.h"
 #include "SupervisedTransfer.h"
 #include "ProbeConsole.h"
+#include "ProbeMotion.h"
+#include <MotorControlCAN/profiles/lichuan_c/State.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -46,7 +48,7 @@ struct Entry {
     uint32_t raw;
 };
 struct Dictionary {
-    Entry entries[34] = {
+    Entry entries[44] = {
         {0x1000, 0, 4, 0x00040192}, {0x1009, 0, 2, 0x0c},       {0x100a, 0, 2, 0x20},
         {0x1018, 0, 1, 3},          {0x1018, 1, 4, 0x1000},     {0x1018, 2, 4, 1},
         {0x1018, 3, 4, 0},          {0x2000, 0, 2, 0x400},      {0x2001, 0, 2, 0x200},
@@ -58,12 +60,21 @@ struct Dictionary {
         {0x1a00, 1, 4, 0x60410010}, {0x1a00, 2, 4, 0x60610008}, {0x1a00, 3, 4, 0x60640020},
         {0x1a00, 4, 4, 0},          {0x2203, 0, 2, 0},          {0x1403, 1, 4, 0x80000501u},
         {0x1403, 2, 1, 255},        {0x1403, 5, 2, 1000},       {0x1603, 0, 1, 0},
-        {0x1603, 1, 4, 0}};
+        {0x1603, 1, 4, 0},
+        // ProbeMotion's regular actions: ERRORS and FEEDBACK, CONTROL for a release, the words they write and the
+        // targets an enable writes first.
+        {0x1001, 0, 1, 0},          {0x603f, 0, 2, 0},          {0x6064, 0, 4, 0},
+        {0x606c, 0, 4, 0},          {0x2500, 0, 2, 0},          {0x2501, 0, 2, 0},
+        {0x6060, 0, 1, 1},          {0x6040, 0, 2, 0},          {0x607a, 0, 4, 0},
+        {0x60ff, 0, 4, 0}};
     enum class Fault { NONE, LOST, ABORT };
     Fault fault = Fault::NONE;
     uint16_t faultIndex = 0;
     uint8_t faultSubindex = 0;
     bool faultDownload = true, wrongReplyRoute = false;
+    // Manufactured, as MoveRig's followEnable and followRelease: 6040 words 6, 7 and 15 set the 6041 low bits to
+    // 1, 3 and 7, word 6 also reports released (2100 bit 4) and 15 clears it; a 6060 write shows in 6061.
+    bool followWords = false;
     unsigned uploads = 0, downloads = 0;
     Entry& find(uint16_t index, uint8_t subindex = 0) {
         for (Entry& entry : entries)
@@ -101,6 +112,18 @@ struct Dictionary {
             entry.raw = 0;
             for (unsigned i = 0; i < 4 && i < entry.width; ++i)
                 entry.raw |= uint32_t(request.data[4 + i]) << (8 * i);
+            if (followWords && index == 0x6060)
+                find(0x6061).raw = entry.raw;
+            if (followWords && index == 0x6040 && (entry.raw == 6 || entry.raw == 7 || entry.raw == 15)) {
+                Entry& status = find(0x6041);
+                Entry& monitor = find(0x2100);
+                status.raw = (status.raw & ~uint32_t(L::STATUS_LOW_BITS)) |
+                             (entry.raw == 6 ? 1u : entry.raw == 7 ? 3u : 7u);
+                if (entry.raw == 6)
+                    monitor.raw |= L::MONITOR_RELEASED;
+                else if (entry.raw == 15)
+                    monitor.raw &= ~uint32_t(L::MONITOR_RELEASED);
+            }
         }
         if (selected && fault == Fault::LOST)
             return false;
@@ -113,11 +136,14 @@ struct Dictionary {
 };
 struct Wire : OwnerRig::WireBase {
     E::ProbeCommissioning* commissioning = nullptr;
+    E::ProbeMotion* motion = nullptr; // Dispatched first by ownership, as an image's preflight does.
     unsigned guards = 0;
     static bool guard(void* context, O::SequenceId sequence, const C::SdoTransfer& transfer,
                       uint64_t now) {
         Wire& wire = static_cast<Wire&>(*static_cast<OwnerRig::WireBase*>(context));
         ++wire.guards;
+        if (wire.motion && wire.motion->ownsDownload(sequence, transfer))
+            return wire.motion->preflight(sequence, transfer, now, false);
         return wire.commissioning && wire.commissioning->preflight(sequence, transfer, now);
     }
     O::Transport transport() {
@@ -198,12 +224,16 @@ struct Rig {
     }
     void tick() {
         CHECK(owner.service(++now, OwnerRig::budget()));
+        answer();
+        session.service(now);
+    }
+    // Replies carry the next turn's time: an owner turn at the current time would see them as future frames.
+    void answer() {
         for (; served < wire.sentCount; ++served) {
             M::Frame reply;
             if (drive.answer(wire.sent[served], reply))
                 wire.push(reply, now + 1);
         }
-        session.service(now);
     }
     C::SdoCompletion exchange(const C::SdoTransfer& transfer) {
         grant(transfer);
@@ -381,6 +411,10 @@ struct ConsoleFixture {
     E::ProbePlatform platform;
     E::ProbeApp app;
     E::ProbeConsole console;
+    // Set once the session is registered with the application: its reads then share the session's reservation
+    // and advance in app.service, which services the owner and the session and which a real image calls before
+    // console.service.
+    bool serviceApp = false;
     // attached false: what a shipped image's console sees when its helpers could not be placed (the probe
     // firmware's SelectedAxis block or the S2 bench console's commissioning block, fix round c).
     explicit ConsoleFixture(bool attached = true)
@@ -394,13 +428,20 @@ struct ConsoleFixture {
             console.feed(static_cast<uint8_t>(*p), rig.now);
         console.feed('\n', rig.now);
     }
-    void drain(unsigned turns = 400) {
-        for (unsigned i = 0; i < turns; ++i) {
-            rig.grantNext();
+    void turn() {
+        rig.grantNext();
+        if (serviceApp) {
+            CHECK(app.service(++rig.now));
+            rig.answer();
+        } else {
             rig.tick();
-            platform.service();
-            console.service(rig.now); // Sole bridge progression in this path.
         }
+        platform.service();
+        console.service(rig.now); // Sole bridge progression in this path.
+    }
+    void drain(unsigned turns = 400) {
+        for (unsigned i = 0; i < turns; ++i)
+            turn();
         CHECK(console.drained() && platform.stats().outputUsed == 0);
         CHECK(console.stats().outputDropped == 0);
         for (const char* line = bytes.output; *line;) {
@@ -1375,6 +1416,285 @@ void unplacedHelpersRefuseCleanly() {
     CHECK(!std::strstr(fixture.bytes.output, "\"type\":\"terminal\"")); // Never admitted.
     CHECK(fixture.rig.wire.sentCount == sent);
 }
+// ProbeMotion and an in-place configuration step (bench image N, prompt 61 R2 step 3). The commissioning helper and
+// the motion share one live target, as SelectedAxis and the S2 BenchAxis do; `rpdo configure` moves it and, in place
+// on the same reservation, the session to the next configuration epoch.
+constexpr uint8_t ACTION_STATE =
+    uint8_t((1u << unsigned(L::StateBlock::ERRORS)) | (1u << unsigned(L::StateBlock::MONITORS)) |
+            (1u << unsigned(L::StateBlock::STATUS)) | (1u << unsigned(L::StateBlock::FEEDBACK)));
+const char* const RPDO_LINE =
+    "rpdo configure 4 cobid=0x501 event=1000 fixture=1 firmware=2 procedure=3 authorization=4 5000";
+bool finished(M::ActionState state) {
+    return state == M::ActionState::SUCCEEDED || state == M::ActionState::FAILED;
+}
+unsigned downloadsOf(const Rig& rig, unsigned first, uint16_t index) {
+    unsigned count = 0;
+    for (unsigned i = first; i < rig.wire.sentCount; ++i) {
+        const M::Frame& f = rig.wire.sent[i];
+        count += f.id == 0x601 && f.data[0] != 0x40 && f.data[0] != 0x80 &&
+                 uint16_t(f.data[1] | (uint16_t(f.data[2]) << 8)) == index;
+    }
+    return count;
+}
+L::ActionOptions actionPolicy() {
+    L::ActionOptions policy;
+    policy.service = options();
+    policy.service.identityWidths = L::IdentityWidths::DECLARED_U16;
+    policy.service.countWidths = L::CountWidths::DECLARED_U8;
+    policy.observationIntervalUs = 1000;
+    policy.maximumAgeUs = 10000000; // This fake's named report stays current.
+    policy.commandIntervalUs = L::ENABLE_WORD_INTERVAL_US;
+    return policy;
+}
+E::StopPolicy stopPolicy(uint64_t now) {
+    E::StopPolicy policy;
+    policy.options.service = options();
+    policy.options.observationIntervalUs = 1000;
+    policy.options.maximumAgeUs = 60000;
+    policy.deadlineUs = policy.bestEffortDeadlineUs = now + DEADLINE;
+    return policy;
+}
+struct MotionFixture : ConsoleFixture {
+    M::AxisConfig axis;
+    M::AxisReference reference;
+    E::ProbeMotion motion;
+    // attached false: only explicit motion.service calls progress the helper, so a test can place a boot-up or a
+    // second step before it looks. The helper has seen its reservation current once either way.
+    explicit MotionFixture(bool attached = true)
+        : motion(app, rig.owner, rig.session, rig.current, axis, reference) {
+        axis.binding = rig.current.channel.binding;
+        CHECK(rig.session.close()); // An image registers its session with the application.
+        CHECK(app.openAxis(rig.session, rig.current, L::SettingsModel::CL86_C, rig.now) == &rig.session);
+        CHECK(motion.current() && motion.service(rig.now));
+        if (attached)
+            CHECK(console.attachMotion(motion));
+        serviceApp = true;
+        rig.wire.motion = &motion;
+        rig.drive.followWords = true;
+    }
+    void settle() {
+        for (unsigned i = 0; i < 60000 && !(motion.retained() && finished(motion.normalResult().state)); ++i)
+            turn();
+        CHECK(motion.retained() && finished(motion.normalResult().state));
+        drain();
+    }
+    // A named report on the live target: identity, then the state a regular action judges.
+    void report(L::ReadContext& identityRead, L::IdentityObservation& identity, L::ReadContext& state) {
+        L::ReadOptions declared = options();
+        declared.identityWidths = L::IdentityWidths::DECLARED_U16;
+        declared.countWidths = L::CountWidths::DECLARED_U8;
+        const uint64_t cutoff = rig.now + DEADLINE;
+        uint32_t operation = rig.session.beginOperation(cutoff, rig.now);
+        CHECK(operation && L::prepareIdentity(identityRead, rig.current, operation, rig.now, cutoff, options()));
+        rig.acquire(identityRead);
+        CHECK(L::getIdentity(identityRead, rig.current, rig.now, AGE, identity));
+        operation = rig.session.beginOperation(cutoff, rig.now);
+        CHECK(operation &&
+              L::prepareState(state, rig.current, operation, rig.now, cutoff, declared, ACTION_STATE));
+        rig.acquire(state);
+    }
+    void configureRpdo(uint32_t id) {
+        char line[160];
+        std::snprintf(line, sizeof line, "@%lu %s", static_cast<unsigned long>(id), RPDO_LINE);
+        command(line);
+        drain(3000);
+        record(id, "\"outcome\":\"RPDO_READBACK_MATCHED\"", true);
+    }
+    void refusedOnOldEpoch(const M::Binding& old) {
+        const unsigned sent = rig.wire.sentCount;
+        CHECK(!motion.current() && M::sameBinding(axis.binding, old));
+        const M::Status status = motion.requestModeSelect(1, rig.now, rig.now + DEADLINE);
+        CHECK(!status && status.detail == int32_t(M::ActionError::TARGET));
+        CHECK(rig.wire.sentCount == sent && !motion.retained());
+    }
+};
+// After the setting, mode and enable are admitted again, on fresh reads only: a report named on the old epoch is
+// forgotten, and naming it again does not carry it across. The witness is withdrawn; units and origins stay.
+void motionFollowsRpdoConfigurationStep() {
+    MotionFixture f;
+    Rig& rig = f.rig;
+    rig.drive.find(0x6041).raw = 0x8050; // A released report (2100 bit 4): a mode select may write 6060.
+    rig.drive.find(0x2100).raw = L::MONITOR_RELEASED | L::MONITOR_POSITION_COMPLETE;
+    rig.drive.find(0x6061).raw = 3; // Profile velocity: selecting mode 1 needs one 6060 write.
+    const M::Binding old = rig.session.binding();
+    L::ReadContext oldIdentityRead, oldState;
+    L::IdentityObservation oldIdentity;
+    f.report(oldIdentityRead, oldIdentity, oldState);
+    CHECK(f.motion.setActionPrerequisites(oldState, oldIdentity, nullptr, actionPolicy()));
+    f.axis.originKnown = true;
+    f.axis.originNative = 1234;
+    f.reference.binding = old;
+    f.reference.referenceGeneration = f.axis.referenceGeneration;
+    f.reference.idle = f.reference.stationary = f.reference.nativeKnown = true;
+    const unsigned beforeSetting = rig.wire.sentCount;
+    f.configureRpdo(782);
+    CHECK(downloadsOf(rig, beforeSetting, 0x6040) == 0 && downloadsOf(rig, beforeSetting, 0x6060) == 0);
+    M::Binding next = old;
+    ++next.configurationGeneration;
+    CHECK(M::sameBinding(rig.session.binding(), next) && M::sameBinding(rig.current.channel.binding, next));
+    CHECK(f.motion.current());
+    CHECK(M::sameBinding(f.axis.binding, next) && f.axis.originKnown && f.axis.originNative == 1234);
+    CHECK(!f.reference.nativeKnown && !f.reference.binding.logicalAxisId);
+    CHECK(f.app.selected() && M::sameBinding(f.app.selected()->channel.binding, next));
+    CHECK(!f.motion.actionReportNamed());
+    const unsigned sent = rig.wire.sentCount;
+    const M::Status missing = f.motion.requestModeSelect(1, rig.now, rig.now + DEADLINE);
+    CHECK(!missing && missing.detail == int32_t(M::ActionError::STATE));
+    CHECK(f.motion.setActionPrerequisites(oldState, oldIdentity, nullptr, actionPolicy()));
+    CHECK(!f.motion.requestModeSelect(1, rig.now, rig.now + DEADLINE));
+    CHECK(rig.wire.sentCount == sent && !f.motion.retained());
+    f.motion.forgetPrerequisites();
+    const unsigned uploads = rig.drive.uploads;
+    f.command("@783 mode 101 1");
+    f.settle();
+    f.record(783, "\"result\":\"accepted\"");
+    CHECK(f.motion.normalResult().kind == E::MotionKind::MODE_SELECT &&
+          f.motion.normalResult().state == M::ActionState::SUCCEEDED);
+    CHECK(rig.drive.uploads > uploads);
+    CHECK(downloadsOf(rig, sent, 0x6060) == 1 && rig.drive.find(0x6061).raw == 1);
+    CHECK(f.motion.releaseNormal());
+    rig.drive.find(0x6041).raw = 0x8037; // The power-up report: the measured enable, words 6, 7 and 15.
+    rig.drive.find(0x2100).raw = L::MONITOR_POSITION_COMPLETE;
+    f.command("@784 enable 101");
+    f.settle();
+    f.record(784, "\"result\":\"accepted\"");
+    CHECK(f.motion.normalResult().kind == E::MotionKind::ENABLE &&
+          f.motion.normalResult().state == M::ActionState::SUCCEEDED);
+}
+// An enabled axis across the setting: the terminal enable stays retained and frozen through the follow and the
+// setting writes no controlword or mode. Returns the first frame index after the enable.
+unsigned enableThenConfigure(MotionFixture& f, uint32_t enable, uint32_t setting, E::MotionResult& enabled) {
+    Rig& rig = f.rig;
+    char line[32];
+    std::snprintf(line, sizeof line, "@%lu enable 101", static_cast<unsigned long>(enable));
+    f.command(line);
+    f.settle();
+    CHECK(f.motion.normalResult().kind == E::MotionKind::ENABLE &&
+          f.motion.normalResult().state == M::ActionState::SUCCEEDED);
+    enabled = f.motion.normalResult();
+    L::ReadContext identityRead, state;
+    L::IdentityObservation identity;
+    f.report(identityRead, identity, state);
+    CHECK(f.motion.setStopPrerequisites(state, stopPolicy(rig.now)));
+    const unsigned first = rig.wire.sentCount;
+    f.configureRpdo(setting);
+    CHECK(f.motion.current());
+    const E::MotionResult& kept = f.motion.normalResult();
+    CHECK(kept.id == enabled.id && kept.kind == enabled.kind && kept.nativeOperation == enabled.nativeOperation &&
+          kept.state == enabled.state && kept.outcome == enabled.outcome && kept.execution == enabled.execution &&
+          kept.completion == enabled.completion && kept.uncertain == enabled.uncertain &&
+          kept.completedUs == enabled.completedUs);
+    CHECK(downloadsOf(rig, first, 0x6040) == 0 && downloadsOf(rig, first, 0x6060) == 0);
+    return first;
+}
+// Bench image N: the release that `mode` and `motor-release` were refused for. It is admitted on fresh reads after
+// the follow and writes the one shutdown word.
+void enabledAxisReleasesAfterRpdoConfiguration() {
+    MotionFixture f;
+    Rig& rig = f.rig;
+    E::MotionResult enabled;
+    const unsigned first = enableThenConfigure(f, 790, 791, enabled);
+    CHECK(f.motion.releaseNormal());
+    f.command("@792 motor-release 101");
+    f.settle();
+    f.record(792, "\"result\":\"accepted\"");
+    CHECK(f.motion.normalResult().kind == E::MotionKind::RELEASE &&
+          f.motion.normalResult().state == M::ActionState::SUCCEEDED);
+    CHECK(downloadsOf(rig, first, 0x6040) == 1 && rig.drive.find(0x6040).raw == 6 &&
+          (rig.drive.find(0x2100).raw & L::MONITOR_RELEASED));
+}
+// The armed stop keeps its old-epoch state, as after followCoordinates. The session's in-place follow dropped its
+// acknowledged controlword history (AxisSession::followHostConfiguration), since an RPDO on 6040 can now change the
+// word outside it: a normal stop has no sequenced predecessor and is refused unsent, and the fast stop sends its
+// best-effort 000B, which no reply can confirm.
+void enabledAxisKeepsFastStopAfterRpdoConfiguration() {
+    MotionFixture f;
+    Rig& rig = f.rig;
+    E::MotionResult enabled;
+    const unsigned first = enableThenConfigure(f, 795, 796, enabled);
+    const unsigned before = rig.wire.sentCount;
+    CHECK(!f.motion.requestStop(L::StopKind::HALT, rig.now, rig.now + DEADLINE));
+    CHECK(rig.wire.sentCount == before && !f.motion.stopRetained(L::StopKind::HALT));
+    CHECK(f.motion.requestStop(L::StopKind::QUICK_STOP, rig.now, rig.now + DEADLINE));
+    for (unsigned i = 0; i < 60000 && !finished(f.motion.stopResult(L::StopKind::QUICK_STOP)->result.state); ++i)
+        f.turn();
+    const E::MotionStopResult& stop = *f.motion.stopResult(L::StopKind::QUICK_STOP);
+    CHECK(finished(stop.result.state) && stop.result.uncertain);
+    CHECK(downloadsOf(rig, first, 0x6040) == 1 && rig.drive.find(0x6040).raw == 0x000b);
+    CHECK(f.motion.normalResult().id == enabled.id); // The frozen enable result is still the retained one.
+}
+// A boot-up ends the reservation the helper followed on. Even after the application moves the target to the new node
+// epoch and opens the session again on the next configuration epoch, the helper does not follow.
+void bootupIsNotFollowed() {
+    MotionFixture f(false);
+    Rig& rig = f.rig;
+    const M::Binding old = rig.session.binding();
+    f.configureRpdo(801);
+    M::Frame boot = OwnerRig::frame(0x701, 1);
+    rig.wire.push(boot, rig.now + 1);
+    rig.tick();
+    const M::Generation configured = rig.current.nodeGeneration;
+    rig.current.nodeGeneration = rig.services.node(0)->route.generation;
+    CHECK(rig.current.nodeGeneration != configured);
+    CHECK(f.motion.service(rig.now));
+    f.refusedOnOldEpoch(old);
+    CHECK(rig.session.close());
+    M::Frame preop = OwnerRig::frame(0x701, 1);
+    preop.data[0] = 127;
+    rig.wire.push(preop, rig.now + 1);
+    rig.tick();
+    L::ReadContext marker;
+    CHECK(L::prepareProbe(marker, rig.current, 1, rig.now, rig.now + DEADLINE, options()));
+    L::PreparedRead work;
+    CHECK(L::nextRead(marker, rig.now, work) && work.ready);
+    work.transfer.allowSegmentedUpload = false;
+    O::RequestId drain;
+    CHECK(rig.owner.admitDrainMarker(work.transfer, rig.now, drain) == O::BusAdmission::ACCEPTED);
+    for (unsigned i = 0; i < 20 && !rig.owner.result(drain); ++i)
+        rig.tick();
+    CHECK(rig.owner.result(drain) && rig.owner.release(drain) && !rig.services.unresolved(0));
+    CHECK(f.app.openAxis(rig.session, rig.current, L::SettingsModel::CL86_C, rig.now) == &rig.session);
+    M::Binding next = old;
+    ++next.configurationGeneration;
+    CHECK(M::sameBinding(rig.session.binding(), next));
+    rig.tick();
+    CHECK(f.motion.service(rig.now));
+    f.refusedOnOldEpoch(old);
+}
+// Exactly one in-place step on the reservation the helper last saw current is followed; two steps, a live target
+// on another binding, or a session reopened on the next epoch (a settings write's follow, whose values may change
+// the coordinates) are not.
+enum class Step { ONE, TWO, OTHER_TARGET, REOPENED };
+void followsOnlyOneInPlaceStep(Step step) {
+    MotionFixture f(false);
+    Rig& rig = f.rig;
+    const M::Binding old = rig.session.binding();
+    M::Binding next = old;
+    ++next.configurationGeneration;
+    if (step == Step::REOPENED) {
+        CHECK(rig.owner.advanceConfiguration(rig.session.sequence(), next, rig.now));
+        rig.current.channel.binding = next;
+        CHECK(rig.session.close());
+        CHECK(f.app.openAxis(rig.session, rig.current, L::SettingsModel::CL86_C, rig.now) == &rig.session);
+    } else {
+        CHECK(rig.session.followHostConfiguration(next, rig.now));
+        rig.current.channel.binding = next;
+    }
+    if (step == Step::TWO) {
+        ++next.configurationGeneration;
+        CHECK(rig.session.followHostConfiguration(next, rig.now));
+        rig.current.channel.binding = next;
+    } else if (step == Step::OTHER_TARGET) {
+        ++rig.current.channel.binding.bindingGeneration;
+    }
+    rig.tick();
+    const unsigned sent = rig.wire.sentCount;
+    CHECK(f.motion.service(rig.now) && rig.wire.sentCount == sent);
+    if (step != Step::ONE)
+        return f.refusedOnOldEpoch(old);
+    CHECK(f.motion.current() && M::sameBinding(f.axis.binding, next));
+    CHECK(f.app.selected() && M::sameBinding(f.app.selected()->channel.binding, next));
+}
 int main() {
     supervisedHeartbeatRepeatsOnlyUnsentOriginal(false);
     supervisedHeartbeatRepeatsOnlyUnsentOriginal(true);
@@ -1398,5 +1718,13 @@ int main() {
     consoleNodeSetting();
     consoleRpdo();
     rpdoSendAfterBootupIsRefused();
+    followsOnlyOneInPlaceStep(Step::ONE);
+    followsOnlyOneInPlaceStep(Step::TWO);
+    followsOnlyOneInPlaceStep(Step::OTHER_TARGET);
+    followsOnlyOneInPlaceStep(Step::REOPENED);
+    bootupIsNotFollowed();
+    motionFollowsRpdoConfigurationStep();
+    enabledAxisReleasesAfterRpdoConfiguration();
+    enabledAxisKeepsFastStopAfterRpdoConfiguration();
     std::printf("probe_commissioning_app: %u checks passed (HOST_FAKE only)\n", checks);
 }

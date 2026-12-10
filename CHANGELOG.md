@@ -511,6 +511,20 @@ Examples, console and tools:
   absence has stopped reuse (backlog S51), unreachable for exactly the Offline node that
   needs it. Seen on S2 image N, 2026-12-10, with node 2 unplugged; the bench check of the
   recovery itself is still open.
+- `ProbeMotion` follows its session's one-step, in-place configuration advance. Each of
+  these moves the idle session to the next configuration epoch on its own reservation:
+  `rpdo configure`, a node setting's readback, a heartbeat confirmation, a TPDO1 readback.
+  The attached motion axis used to stay on the old epoch. It refused `mode`, `enable` and
+  `motor-release` with "motion needs the registered session and exact live target" (S2
+  image N, 2026-12-10). `ProbeMotion::service` now takes exactly that one step with no
+  traffic. Units, origin, soft limits and the reference generation are kept. The position
+  witness is cleared and named prerequisites are forgotten, so the next command reads
+  again. Retained results and an armed stop keep their old evidence. Still refused: a
+  boot-up, a session closed and reopened, a second step, another binding or another node
+  epoch. The session's own follow drops its acknowledged controlword history, because an
+  RPDO on 6040 can change the word outside SDO. Until a controlword is acknowledged again,
+  a normal stop is refused unsent. A fast stop is then only the uncertain best-effort
+  000B, which ends the reservation. Host-tested; not yet run on the bench.
 - S2 bench `s` no longer panics the MCU once CAN runs (images `295a9cb8` and `247cb25a`
   carried the defect from `9f9d5c0e`).
 - The console discovery scan advances on the S2 and ESP-IDF images.

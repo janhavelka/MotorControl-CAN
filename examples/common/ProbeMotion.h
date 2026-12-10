@@ -341,7 +341,8 @@ class ProbeMotion {
     const WordSevenGuard* wordSevenGuard() const noexcept;
     /** @return The native session for this axis. */
     const AxisSession& session() const noexcept { return session_; }
-    /** @return True only for registered session and complete current route/configuration facts. */
+    /** @return True only for registered session and complete current route/configuration facts.
+     * False while the session has stepped to a configuration epoch that service has not followed yet. */
     bool current() const noexcept;
     /** Withdraw ordinary motion prerequisites after a change of evidence interpretation.
      * The caller owns an idle application boundary. Stop history and native fences survive. */
@@ -645,8 +646,15 @@ class ProbeMotion {
      * A later service reports a replaced active context as INVALIDATED, without touching its replacement. */
     bool cancelNormal(uint64_t nowUs) noexcept;
     /** Snapshot evidence after app.service; does not service owner/session, transmit, retry or recover.
-     * Follows only this helper's home/counter operation's already completed owner configuration
-     * advance into the borrowed target and matching selection; retained reads keep old provenance.
+     * Follows this helper's home/counter operation's already completed owner configuration advance
+     * into the borrowed target and matching selection. Also follows one in-place session step: when
+     * the session, on the reservation an earlier service saw current(), has followed the owner to
+     * exactly the next configuration epoch of the same logical axis, route and node generation, the
+     * configuration and target take that binding and keep units, origins, soft limits and reference
+     * generation; the position witness is withdrawn and ordinary prerequisites are forgotten. A
+     * boot-up, a closed and reopened session, more than one step, another binding, preparation or a
+     * non-terminal retained result is never followed. Retained results, records and an armed stop
+     * keep their old provenance; records then show INVALIDATED.
      * @param nowUs Supplied microseconds, at least owner time.
      * @return False unchanged on backward time. Terminal command outcomes stay frozen while later fault reads can add advice. */
     bool service(uint64_t nowUs) noexcept;
@@ -728,6 +736,8 @@ class ProbeMotion {
     uint32_t nextId_ = 0;
     uint32_t coordinateOperation_ = 0;
     bool coordinateHome_ = false;
+    // The reservation the session held when service last found current(); only that one may step in place.
+    MotorControlCANOwner::SequenceId followedReservation_;
     uint64_t lastUs_ = 0;
     int8_t activeStop_ = -1;
     const MotorControlCAN::LICHUAN_C::ReadContext *moveState_ = nullptr, *velocityState_ = nullptr,
@@ -791,6 +801,7 @@ class ProbeMotion {
                      MotorControlCAN::LICHUAN_C::DriveInputFacts& inputs,
                      MotorControlCAN::LICHUAN_C::MotionLimitOptions& options) const noexcept;
     void followCoordinates() noexcept;
+    void followSession() noexcept;
     void accept(MotionKind kind, uint32_t nativeOperation, uint64_t nowUs) noexcept;
     MotorControlCAN::Status issueAction(MotionKind kind, uint8_t modeRaw, uint64_t nowUs,
                                         uint64_t deadlineUs) noexcept;

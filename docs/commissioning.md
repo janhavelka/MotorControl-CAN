@@ -599,6 +599,18 @@ silence. Host `host SLOT` / `useaddr NODE [SUBAXIS]` selection remains separate
 from native `2203`, heartbeat and PDO mutation. The three-field
 `motion-profile` record is not a full factory-recovery backup.
 
+The helper shares the session, live target and selection with the motion helper. An RPDO setting, a node
+setting's readback, a heartbeat confirmation or a TPDO1 readback moves an idle session in place, on the same
+reservation, to the next configuration epoch (`ProbeCommissioning::followOwner`). A busy session is left
+behind while the owner advances alone. On its next `service`, an attached `ProbeMotion` follows exactly that
+one step with no traffic. It keeps units, origin, soft limits and the reference generation, clears the
+position witness and forgets the named prerequisites, so the next motion command reads again. Old results
+keep their old epoch. A boot-up, a session left behind, a closed and reopened session, a second step or
+another binding is not followed, and motion stays refused until the axis is opened and attached again. The session's in-place
+follow also drops its acknowledged controlword history, so a normal stop is refused until a controlword
+is acknowledged again, and a fast stop is only the uncertain best-effort `000B`
+([console contract](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/cli_contract.md#finite-motion-and-actions-prompt-42)).
+
 Since prompt 57 `persistence save parameters` with nothing armed prepares its
 own context: `ProbeCommissioning::startPersistence` reads identity,
 STATUS/MONITORS and `MOTION_PARAMETERS` through the session, prepares the save
