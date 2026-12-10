@@ -193,8 +193,9 @@ class ProbeCommissioning {
     /** Admit one controlword frame on the held, confirmed RPDO (prepareRpdoControlword, CanBusOwner::admitRpdo).
      * Refused before TX unless the held RPDO setting of that number succeeded with a controlword-only readback on
      * this binding and node epoch and the owner still holds its reservation: a boot-up after the readback refuses
-     * it, also when the application has moved its target to the new epoch. A transmitted frame is controller
-     * evidence only, never drive acceptance.
+     * it, also when the application has moved its target to the new epoch. Reads the application ran on that
+     * shared reservation since do not end it; a new configuration epoch or a reopened session does. A transmitted
+     * frame is controller evidence only, never drive acceptance.
      * @param[in] number RPDO 1..4, the held setting's. @param[in] word 0006 or 000B.
      * @param[in] nowUs Supplied us. @param[in] deadlineUs Handoff cutoff.
      * @param[out] output The owner's admission on success. @return Local status. */
@@ -269,6 +270,17 @@ class ProbeCommissioning {
     const MotorControlCAN::LICHUAN_C::NodeSettingBaseline& recordedNodeBaseline() const noexcept {
         return recordedBaseline_;
     }
+    /** Take a baseline that an earlier helper recorded and its application kept after that helper ended
+     * (2026-12-10: the S2 keeps one per node while its record arena serves other records). A later
+     * `node-setting restore` then writes it back as if this helper had recorded it. Sends nothing.
+     * Refused, unchanged, unless this helper is idle (no context, nothing retained or preparing, no
+     * preparation failure) and has recorded no baseline of its own, and unless the baseline is known and
+     * passes the drive checks prepareNodeSetting makes for a restore: the same bus as this helper's
+     * target, whose node is the node the baseline was read on or the node its setting requested. The
+     * value and the drive's state are checked again by that preparation, as for an own baseline.
+     * @param baseline A recordedNodeBaseline() of an earlier helper, copied.
+     * @return True when it is now recordedNodeBaseline(). */
+    bool adoptNodeBaseline(const MotorControlCAN::LICHUAN_C::NodeSettingBaseline& baseline) noexcept;
     /** @return The held RPDO context, or nullptr for another kind. */
     const MotorControlCAN::LICHUAN_C::RpdoConfigurationContext* rpdo() const noexcept;
     /** @return Matching armed/retained native history, otherwise null; expires on release.
@@ -337,6 +349,7 @@ class ProbeCommissioning {
     const MotorControlCAN::LICHUAN_C::AxisReservation& reservation() const noexcept;
     int slot() const noexcept;
     bool reservationCurrent() const noexcept;
+    bool settingReservationCurrent() const noexcept;
     bool currentNmt(MotorControlCAN::LICHUAN_C::CommunicationNmt& output) const noexcept;
     bool configurationEligible(uint64_t nowUs) const noexcept;
     MotorControlCAN::Status request(CommissioningKind kind, uint64_t nowUs,

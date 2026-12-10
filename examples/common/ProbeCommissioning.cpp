@@ -218,6 +218,21 @@ bool ProbeCommissioning::reservationCurrent() const noexcept {
            current_.nodeGeneration == live_.target.nodeGeneration &&
            M::sameBinding(held->binding, expected);
 }
+// A held setting's own evidence after it settled: the same reservation (sequence and acquisition), node epoch and
+// configuration epoch as its readback. Unlike reservationCurrent it allows later operations on that shared
+// reservation, the application's reads (ProbeApp::axis): they write nothing, and every typed configuration write
+// advances the configuration epoch, which this still compares.
+bool ProbeCommissioning::settingReservationCurrent() const noexcept {
+    if (!session_.isOpen() || !sameSequence(session_.sequence(), sequence_))
+        return false;
+    const O::Sequence* held = owner_.sequence(sequence_);
+    const M::Binding& expected =
+        ownerFollowed_ ? current_.channel.binding : live_.target.channel.binding;
+    return held && held->acquiredUs == live_.acquiredUs &&
+           held->nodeGeneration == live_.target.nodeGeneration &&
+           current_.nodeGeneration == live_.target.nodeGeneration &&
+           M::sameBinding(held->binding, expected);
+}
 bool ProbeCommissioning::currentNmt(L::CommunicationNmt& output) const noexcept {
     const int channel = slot();
     const C::NodeSnapshot* node = channel < 0 ? nullptr : services_.node(uint8_t(channel));
@@ -495,7 +510,7 @@ M::Status ProbeCommissioning::sendRpdo(uint8_t number, L::RpdoControlword word, 
         return refused(M::ReadError::STATE, "a held RPDO setting of that number confirmed by readback is required");
     // The owner still holds the setting's reservation on the same node epoch; a boot-up after the readback
     // ends it even when the application has already moved its target to the new epoch.
-    if (!reservationCurrent())
+    if (!settingReservationCurrent())
         return refused(M::ReadError::TARGET, "the RPDO setting's reservation or node epoch is no longer current");
     const int channel = slot();
     const C::SdoChannel* route = channel < 0 ? nullptr : services_.channel(uint8_t(channel));
@@ -762,8 +777,12 @@ M::Status ProbeCommissioning::followOwner(uint64_t now) noexcept {
                                  "previous commissioning controller handoff is not retired");
         return bindingStatus_;
     }
+    // An idle session follows in place on the same reservation: an RPDO send still needs that reservation, and
+    // the application's reads on the new epoch share it (ProbeApp::axis). A busy one leaves the owner to follow
+    // alone, as before, and finishBinding later closes and reopens it. Either way nothing is sent.
     if (!reservationCurrent() ||
-        !owner_.advanceConfiguration(sequence_, current_.channel.binding, now)) {
+        (!session_.followHostConfiguration(current_.channel.binding, now) &&
+         !owner_.advanceConfiguration(sequence_, current_.channel.binding, now))) {
         bindingStatus_ = refused(M::ReadError::TARGET,
                                  "owner cannot follow withdrawn commissioning configuration");
         return bindingStatus_;
@@ -987,6 +1006,18 @@ M::Status ProbeCommissioning::finishBinding(uint64_t now) noexcept {
     lastUs_ = now;
     bindingStatus_ = M::Ok();
     return M::Ok();
+}
+// The drive facts are exactly prepareNodeSetting's restore checks (the same bus, the node it was read on or the
+// node its setting requested); nothing stricter is invented and none is dropped. The restore checks them again.
+bool ProbeCommissioning::adoptNodeBaseline(const L::NodeSettingBaseline& baseline) noexcept {
+    const M::Binding& actual = current_.channel.binding;
+    const M::Binding& read = baseline.target.channel.binding;
+    if (kind_ != CommissioningKind::NONE || retained_ || preparing_ || !preparationStatus_.isOk() ||
+        recordedBaseline_.known || !baseline.known || read.endpoint.bus != actual.endpoint.bus ||
+        (actual.endpoint.address != read.endpoint.address && actual.endpoint.address != baseline.requestedNode))
+        return false;
+    recordedBaseline_ = baseline;
+    return true;
 }
 bool ProbeCommissioning::release() noexcept {
     if (kind_ == CommissioningKind::NONE || active())

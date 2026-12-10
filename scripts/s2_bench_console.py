@@ -10,9 +10,11 @@ Each --send is one step, sent only after the previous one was answered:
                    arming route (TY, TB, TX, Ta, Te) for its CONSOLE armed or CONSOLE arm refused notice
   T!dN,T or T!rN,T  dump or release node N's exact retained trial T on protocol 20. The dump waits
                    for that record's END, even if another node's END arrives first.
-  c o p s M r x A n d  one bench byte; waits for its reply. The legacy d/r forms select a single
-                   unambiguous record. A paired arming (Ta, Te) prints TRIAL_PAIR and requires a dump
-                   before release. Console operations keep their own reply, terminal and release.
+  c o p s M r x u A n d  one bench byte; waits for its reply. The legacy d/r forms select a single
+                   unambiguous record. u gives the console axes' heap blocks back after a session
+                   (DISARM freed; DISARM kept names the axis that stayed and why, and counts as refused).
+                   A paired arming (Ta, Te) prints TRIAL_PAIR and requires a dump before release.
+                   Console operations keep their own reply, terminal and release.
   wait ID          waits for the terminal record of console request ID, ok or not; with --no-terminal this
                    lets two axes' moves run while later steps (a stop) are sent
   pause MS         reads and records for MS milliseconds, sending nothing
@@ -58,6 +60,7 @@ BYTE_REPLIES = {
     "s": (("STATS ", False),),
     "M": (("HEAP ", False),),
     "x": (("SESSIONS closed ", False), ("SESSIONS refused ", True)),
+    "u": (("DISARM freed ", False), ("DISARM kept ", True), ("DISARM refused ", True)),
     "A": (("TRIAL_ABORTING", False), ("TRIAL_ABORT refused", True)),
     "n": (("NETWORK ", False),),
     # A route record's dump starts with its header; a paired arming's waits for the console's results.

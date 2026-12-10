@@ -652,6 +652,8 @@ class Board:
         self.sessions = ("SESSIONS closed node1=1 node2=0 kept1=60 kept2=00 motion=2; nothing sent; latest "
                          "controlwords dropped; fences, trials and caps kept\n")
         self.mixed = None  # The lines answering f (examples/s2_bench/MixedFrames.cpp); None: an image without it.
+        # The reply to u (BenchConsole::disarmAxis per table node); None: an image without it.
+        self.disarm = "DISARM freed node1=freed node2=none free=26824 largest=13312 routeWork=9408; nothing sent\n"
         self.closed = False
 
     @property
@@ -686,6 +688,8 @@ class Board:
             self.queue.extend(self.readiness)
         elif data == b"f":
             self.queue.extend((self.mixed or "UNKNOWN command; no action\n").encode("ascii"))
+        elif data == b"u":
+            self.queue.extend((self.disarm or "UNKNOWN command; no action\n").encode("ascii"))
         return len(data)
 
     def close(self):
@@ -3790,6 +3794,42 @@ class BenchTest(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertEqual((self.meta()["reply"], self.meta()["reply_status"]), (None, 1))
         self.assertEqual(board.writes, [b"x"])
+
+    def test_disarm_reply_decides_the_status(self):
+        board = Board()
+        status, out, _ = self.run_main(["--command", "disarm", "--seconds", "1"], Backend(board))
+        # One byte, nothing else: no ping, no T line, no release.
+        self.assertEqual((status, board.writes), (0, [b"u"]))
+        meta = self.meta()
+        self.assertEqual((meta["tx_hex"], meta["reply_status"]), ("75", 0))
+        self.assertTrue(meta["reply"].startswith("DISARM freed node1=freed node2=none free=26824 "))
+        self.assertIn("DISARM freed", out)
+        report = evidence.replay_capture(self.output, manifest=self.output / "none.json")
+        self.assertEqual(report.verdict, "control")
+        self.assertIn("DISARM_FREED", report.kinds)
+        # An axis that holds work stays, named with its reason, and a refusal: 2.
+        for reply, kind in (("DISARM kept node1=axis node2=freed free=14788 largest=7680 routeWork=9408; nothing sent\n",
+                             "DISARM_KEPT"),
+                            ("DISARM refused reason=no-console; nothing sent\n", "DISARM_REFUSED")):
+            self.clear_output()
+            board = Board()
+            board.disarm = reply
+            status, _, _ = self.run_main(["--command", "disarm", "--seconds", "1"], Backend(board))
+            self.assertEqual((status, self.meta()["reply_status"]), (2, 2))
+            report = evidence.replay_capture(self.output, manifest=self.output / "none.json")
+            self.assertIn(kind, report.kinds)
+        # An image without the command: no DISARM line, 1.
+        self.clear_output()
+        board = Board()
+        board.disarm = None
+        status, _, _ = self.run_main(["--command", "disarm", "--seconds", "1"], Backend(board))
+        self.assertEqual((status, self.meta()["reply"], board.writes), (1, None, [b"u"]))
+        self.assertEqual([name for name, byte in bench.COMMANDS.items() if byte == b"u"], ["disarm"])
+        lines, _ = evidence.parse_bytes(
+            b"DISARM kept node1=console node2=freed free=20000 largest=9984 routeWork=9408; nothing sent\n")
+        self.assertEqual([(r.kind, r.status) for r in lines], [("DISARM_KEPT", "parsed")])
+        self.assertEqual(lines[0].values, {"node1": "console", "node2": "freed", "free": 20000, "largest": 9984,
+                                           "routeWork": 9408})
 
     def test_close_sessions_dry_run_and_grammar(self):
         out = io.StringIO()

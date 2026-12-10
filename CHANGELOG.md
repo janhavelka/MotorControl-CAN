@@ -485,6 +485,14 @@ Examples, console and tools:
   summary lines with broken syntax or a repeated sequence, as capture gaps and runs to its
   planned end; a damaged `PDOW_BEGIN`/`PDOW_END` or an unknown record kind still ends the
   capture.
+- `s2_bench.py --command disarm` sends the S2 bench's `u` byte (images from 2026-12-10;
+  PONG unchanged, older images answer `UNKNOWN`). For every armed node that holds nothing
+  it gives the axis's motion, arming and record blocks (about 12 KB per node) back to the
+  heap and detaches it from the console and the runtime lane, so that later `T` routes find
+  a `RouteWork` block again in the same MCU boot. It sends nothing. An axis that holds work
+  keeps its blocks, and the `DISARM kept` or `DISARM refused` line names the reason. The
+  route session, its fences and the enable hold stay with the bench route. The console's own
+  blocks (about 35 KB) stay until the next boot. Host-tested; not yet run on the bench.
 
 ### Fixes
 
@@ -508,6 +516,21 @@ Examples, console and tools:
   the selected, armed node; it is refused before anything is sent while a bench record holds
   the arena, and while the helper holds work or a node-setting baseline, `T` lines and the
   soak are refused `reason=commissioning`. Host-tested; not yet run on the bench.
+- A released `node-setting set` on the S2 bench console no longer keeps the commissioning
+  helper, and with it the record arena, for the rest of the MCU boot. When the idle helper is
+  detached, the console keeps the 2203 baseline per wire node. The next helper placed for that
+  node adopts it (`ProbeCommissioning::adoptNodeBaseline`), so `node-setting restore` still
+  works after other records have used the arena. Adoption needs an idle helper and the
+  library's own restore facts (the same bus, and the drive at the node the baseline was read
+  on or at its requested node). Another node's helper never receives it. Host-tested; not yet
+  run on the bench.
+- After an RPDO or node setting on the console (`useaddr 1`, `rpdo configure`), `nmt start
+  addressed` and `read state` on that node were refused `runtime_axis_lane_unavailable`
+  (image L). The setting's readback moved the owner channel and the runtime lanes to the next
+  configuration epoch while the console selection stayed behind. The helper's idle session now
+  follows the epoch in place, and the console moves the selection by that same step.
+  `rpdo send` after a released console read on the same node is no longer refused for the
+  shared reservation. Host-tested; not yet run on the bench.
 - Matched server aborts are no longer ignored while the next SDO segment is staged.
 - The directed binary64 conversion checks both neighboring directions.
 

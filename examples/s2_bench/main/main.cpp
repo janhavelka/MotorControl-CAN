@@ -690,15 +690,20 @@ bool admitNmt(E::FirmwareProbe& firmware, C::SdoClient& services, unsigned slot,
 // placed after every controlled node had armed, and on image K (65cc7e97) the heap after `o` and two armings had
 // 2,784 bytes free (largest 1,280), so persistence, node-setting and RPDO lines were always refused. A
 // commissioning line now places it over the selected axis when the arena holds no record; it pins the arena
-// while it holds a context, a retained result or a recorded node-setting baseline (BenchConsole::commissioningHeld),
-// and T lines and the soak are then refused `commissioning`. An idle helper is replaced like any idle record.
+// while it holds a context, a retained result or a preparation failure (BenchConsole::commissioningHeld), and T
+// lines and the soak are then refused `commissioning`. An idle helper is replaced like any idle record. A recorded
+// node-setting baseline no longer pins it (2026-12-10): the console keeps it per node when the helper is detached
+// and hands it to the next helper placed for that node (BenchConsole::keptBaseline), for `node-setting restore`.
 // Route/evidence collectors and their admission, grant and control histories stay stationary.
 // The watch, capture and RouteWork stay lazy. RouteWork (9,408 bytes at fbb506ac) was the fifth
 // reservation until 2026-12-05: no arming needs it, and two console armings after `o` need 23,944 bytes in
 // blocks of 7,448, 3,104 and 1,408 per axis, which the boot block left too little of (TRIAL_REFUSED
 // reason=memory on the second arming, `.build/c1205`). It is now allocated for each route that needs it and
 // given back once that route's record is released (workStorage and releaseWork, below), so a limits snapshot
-// taken and released before `o` holds nothing through the armings.
+// taken and released before `o` holds nothing through the armings. The armings' blocks were never given back,
+// so after a console session RouteWork no longer fitted (2026-12-10: HEAP free=14788 largest=7680 and
+// TRIAL_REFUSED reason=memory, .build/c1210). `u` (2026-12-10, BenchConsole::disarmAxis) gives back each axis that holds
+// nothing; the next arming places it again.
 enum ArenaKind : unsigned {
     ARENA_RAW = 1, ARENA_PDO, ARENA_DISCOVERY, ARENA_COMM, ARENA_HEARTBEAT, ARENA_ACQUISITION, ARENA_ROUTE, ARENA_SOAK,
     ARENA_COMMISSIONING
@@ -2350,6 +2355,39 @@ void ownerTask(void*) {
                     refusal = route ? route->closeSessions(closed) : "none";
                 E::formatSessionsLine(route, refusal, closed, output, sizeof output);
                 line(firmware, output);
+            } else if (command == 'u') {
+                // 2026-12-10: give each console axis's heap blocks back (BenchConsole::disarmAxis), so that T routes
+                // that need RouteWork and the soak find the heap again in this boot. Sends nothing and is no stop,
+                // release or disable; route sessions, fences and holds stay. An axis that holds anything stays, with
+                // its reason; a later arming places it again. "DISARM freed" when no table node keeps an axis,
+                // "DISARM kept" when one does. A single byte with no T line, PDO line or soak line containing it; the
+                // states above that refuse those lines (soak, trial, capture, mixed run) refuse it too.
+                if (!commands) {
+                    line(firmware, "DISARM refused reason=no-console; nothing sent\n");
+                } else {
+                    const char* results[E::BENCH_ROUTE_SLOTS] = {};
+                    bool kept = false;
+                    for (unsigned slot = 0; slot < E::BENCH_ROUTE_SLOTS; ++slot) {
+                        const unsigned node = commands->nodeAt(slot);
+                        results[slot] = node ? commands->disarmAxis(node) : nullptr;
+                        kept = kept || (results[slot] && std::strcmp(results[slot], "none") != 0);
+                    }
+                    formatLine(output, sizeof output, kept ? "DISARM kept" : "DISARM freed");
+                    for (unsigned slot = 0; slot < E::BENCH_ROUTE_SLOTS; ++slot) {
+                        const unsigned node = commands->nodeAt(slot);
+                        if (!node) continue;
+                        const size_t used = std::strlen(output);
+                        formatLine(output + used, sizeof output - used, " node%u=%s", node,
+                                   results[slot] ? results[slot] : "freed");
+                    }
+                    const size_t used = std::strlen(output);
+                    formatLine(output + used, sizeof output - used,
+                               " free=%lu largest=%lu routeWork=%lu; nothing sent\n",
+                               static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+                               static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)),
+                               static_cast<unsigned long>(sizeof(E::RouteWork)));
+                    line(firmware, output);
+                }
             } else if (command == 'L') {
                 // Prompt 55: the owner's cached link facts, in every state, one line per turn from the
                 // interface line on. Sends nothing.

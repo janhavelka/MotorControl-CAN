@@ -109,6 +109,7 @@ until an explicit acquisition command. There is no retry or automatic recovery.
 | `[` / `]` | Arm one node 1 DEC-1 probe reply omission / inspect its retained record. The arming sends no frame. See the procedure below. |
 | `T...` / `scripts/s2_bench.py --command readiness-actions` and the other routes | One named attended route, below |
 | `A` / `trial-abort` | Withdraw the active route locally; sends no stop |
+| `u` / `disarm` | Give back the heap blocks of every armed node that holds nothing (`BenchConsole::disarmAxis`), one `DISARM` line with the reasons and the heap after it; sends nothing (console phase, below) |
 | `x` / `close-sessions` | Close the idle route sessions so that `K`, `H` and the raw and PDO experiments can reserve their nodes again in this boot (backlog S15); sends nothing, no stop or disable; drops only the latest controlwords, keeps every fence, trial identity and cap; refused `reason=stop` while a session's latest word is one a regular stop can follow (backlog S34), so stop or release first |
 | `N<node>,<o\|p\|s\|r\|c>` / `scripts/s2_pdo.py` | One addressed NMT Start, Enter Pre-operational or Stop through the owner; from PONG `pdo=5` also Reset Node (`r`, `81`) or Reset Communication (`c`, `82`), attended fault-recovery experiments only, which nothing else in the image sends |
 | `P<seconds>`, `P<seconds>,c`, `P0` | Watch received frames for 1..3600 s at the driver tap; PDO protocol 7 adds compact `c` output; `P0` ends the watch; sends nothing |
@@ -476,12 +477,21 @@ never need the arena at once, and the helper takes no heap:
 - While the arena holds a record (a trial record before `r`, a raw, PDO, `D`, `K` or `H` record, a typed
   acquisition or an unsettled soak), the line is refused `commissioning_needs_record_arena_release_bench_record`
   before anything is sent. Release the record first.
-- While the helper holds a context, a retained result, a preparation failure or a recorded node-setting baseline,
-  it keeps the arena: `T` lines are refused `TRIAL_REFUSED reason=commissioning`, the soak `SOAK_REFUSED
-  reason=commissioning`, and `D`, `K`, `H`, the raw and PDO experiments and typed acquisitions cannot place their
-  records. Releasing the console result (`@ID release OP`) frees it. A released `node-setting set` records the
-  2203 baseline that a later `node-setting restore` writes back, and the helper never clears it, so after a
-  node setting the arena stays with the helper until an MCU reset, which also loses that baseline.
+- While the helper holds a context, a retained result or a preparation failure, it keeps the arena: `T` lines
+  are refused `TRIAL_REFUSED reason=commissioning`, the soak `SOAK_REFUSED reason=commissioning`, and `D`, `K`,
+  `H`, the raw and PDO experiments and typed acquisitions cannot place their records. Releasing the console
+  result (`@ID release OP`) frees it.
+- A released `node-setting set` records the 2203 baseline that a later `node-setting restore` writes back.
+  Since 2026-12-10 this baseline no longer keeps the arena. When the idle helper is detached, the console
+  keeps the baseline per wire node (`BenchConsole::keptBaseline`, one entry per route slot). The next helper
+  placed for the same node adopts it, so a restore still works after the arena has held another record. A
+  helper for another node is never offered it. Adoption needs an idle helper (no context, retained result or
+  baseline of its own) and the library's own restore facts: the same bus, and the drive at the node the
+  baseline was read on or at the node its setting requested. The restore checks these again before it
+  sends anything. The kept baseline is RAM in the console object. It survives a drive power cycle, a
+  boot-up, an epoch change and `u`. A route-table edit keeps it under its node number. It is lost on an MCU
+  reset only, because the console is never freed. A later released `set` on that node replaces it; a restore
+  never does. If every entry already holds another node's baseline, the helper keeps the arena as before.
 - An idle helper is replaced by the next record like any idle record; the next commissioning line builds a new
   one. When the selection moves to another armed node, an idle helper is rebuilt over that node; one that holds
   something stays, and the console refuses the other node's line for its target.
@@ -497,8 +507,34 @@ The soak after a console phase needs no MCU reset. Release every console result 
 (`x`), then send `S...`. `x` is refused `console` while the console still holds a result, a trace, a monitor or
 a scan. Open route sessions (any `T` route, armings included) keep owner reservations, and the soak refuses
 them as `busy`. The soak takes the arena and no heap; an idle commissioning helper gives the arena up. The
-console's own blocks (about 35 KB after `o`, plus about 12 KB per armed node) stay allocated until the next boot:
-the CAN runtime binds the console for the rest of the boot.
+console's own blocks (about 35 KB after `o`) stay allocated until the next boot, because the CAN runtime binds
+the console for the rest of the boot. Each armed node's blocks (about 12 KB: `ProbeMotion` 7648, `BenchAxis`
+3112 and `AxisRecords` 1408 bytes on the host build) can be given back with `u`.
+
+`u` (`scripts/s2_bench.py --command disarm`; images from 2026-12-10, with PONG unchanged; older images answer
+`UNKNOWN command; no action`) runs `BenchConsole::disarmAxis` for each table node. It sends nothing. It is refused like
+the other single bytes while a soak, route record, capture, startup or mixed-frames run is active. An axis that
+holds nothing is detached from the console and the runtime lane, and its three blocks go back to the heap. The
+route's session is not part of the axis and stays open with its fences and trial identity; `x` closes it. A
+later `T` arming places the axis again. One line answers: `DISARM freed node1=R node2=R free=F largest=B
+routeWork=W; nothing sent`. It starts `DISARM kept` when any node keeps its blocks. `R` is `freed`, or one of
+these reasons:
+
+- `none`: not armed.
+- `fixed`: a static axis.
+- `console`: the console holds a result, trace, monitor or scan, or still refers to the axis.
+- `axis`: the axis holds motion work or a preparation.
+- `records`: an operator record is loaded on the axis (`record load` or `record restore`); `record drop` it
+  first, since it lives in the axis's blocks.
+- `route`: a route record names the node.
+- `commissioning`: the helper over the node holds work.
+
+An idle helper over the node is detached first; its node-setting baseline is kept as above. `free` and
+`largest` are the internal heap after the release, and `routeWork` is the block size a `T` route needs.
+Without a console the reply is `DISARM refused reason=no-console; nothing sent`. On image K the S2 had
+26,824 bytes free after `o`, 14,804 after `TB1` and 2,784 after `TB2`. Disarming both nodes should return
+about 24 KB, but whether `largest` reaches a `RouteWork` block depends on where the blocks sit, so read the
+`DISARM` or `M` line before the next `T` route.
 
 ## Communication soak
 

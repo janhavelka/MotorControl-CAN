@@ -262,6 +262,10 @@ bool BenchConsole::attachCommissioning(unsigned node, ProbeCommissioning& commis
     commissioning_ = &commissioning;
     commissioningNode_ = node;
     commissioningSlot_ = slotFor(node);
+    // This node's kept baseline only; the helper refuses it unless idle and the library's drive facts match.
+    // The entry stays: detachCommissioning writes the helper's baseline back to it, a newer one included.
+    if (const L::NodeSettingBaseline* kept = keptBaseline(node))
+        commissioning.adoptNodeBaseline(*kept);
     return true;
 }
 bool BenchConsole::attachAxis(unsigned node, BenchAxis& axis) noexcept {
@@ -294,18 +298,89 @@ BenchAxis* BenchConsole::placeAxis(unsigned node, AxisSession& session, EnableFa
     }
     AxisRecords* records = new (blocks[2].memory) AxisRecords();
     axis = new (blocks[1].memory) BenchAxis(firmware_, session, blocks[0].memory, *records, &hold);
+    records_[slotFor(node)] = records;
+    placedBy_[slotFor(node)] = allocator;
     return axis;
+}
+BENCH_CONSOLE_NOINLINE const char* BenchConsole::disarmAxis(unsigned node) noexcept {
+    const unsigned slot = slotFor(node);
+    if (slot >= BENCH_ROUTE_SLOTS)
+        return "node";
+    BenchAxis* axis = axes_[slot];
+    if (!axis)
+        return "none";
+    if (!records_[slot])
+        return "fixed";
+    ProbeMotion& motion = axis->motion;
+    if (holds())
+        return "console";
+    if (axisHeld(node) || motion.preparing())
+        return "axis";
+    RecordView view;
+    for (unsigned i = 0; i < RECORD_SLOTS; ++i)
+        if (motion.showRecord(RecordSlot(i), view))
+            return "records";
+    // A route record of this node holds its arming handoff or its session; the console consumes an arming
+    // from that record, so the blocks stay until it is released.
+    if (const RouteRecord* held = route_ ? route_->record() : nullptr)
+        if (held->plan.node == node || held->plan.observer == node || held->pairedNode == node)
+            return "route";
+    // The helper borrows this axis's target: an idle one is detached (its baseline kept), a held one stays.
+    if (commissioning_ && commissioningSlot_ == slot && !detachCommissioning())
+        return "commissioning";
+    // The console's attachment, if the arming reached it: refused while an operation, a runtime lane or a
+    // group stop still refers to it. Nothing else keeps a pointer to the motion.
+    for (const auto& attachment : console_.motions_)
+        if (attachment.motion == &motion && !console_.detachMotion(motion.target().channel.binding.logicalAxisId))
+            return "console";
+    const BenchAllocator allocator = placedBy_[slot];
+    AxisRecords* records = records_[slot];
+    void* motionMemory = &motion;
+    axes_[slot] = nullptr;
+    records_[slot] = nullptr;
+    placedBy_[slot] = BenchAllocator();
+    budgets_[slot] = StopBudget(); // A new arming names them again.
+    if (attached_ == node)
+        attached_ = 0;
+    axis->~BenchAxis(); // Destroys the motion in its own block.
+    records->~AxisRecords();
+    allocator.release(allocator.context, motionMemory);
+    allocator.release(allocator.context, axis);
+    allocator.release(allocator.context, records);
+    return nullptr;
+}
+unsigned BenchConsole::keepEntry(unsigned node) const noexcept {
+    unsigned free = BENCH_ROUTE_SLOTS;
+    for (unsigned i = 0; i < BENCH_ROUTE_SLOTS; ++i) {
+        if (node && kept_[i].node == node)
+            return i;
+        if (!kept_[i].node && free == BENCH_ROUTE_SLOTS)
+            free = i;
+    }
+    return free;
+}
+const L::NodeSettingBaseline* BenchConsole::keptBaseline(unsigned node) const noexcept {
+    const unsigned i = keepEntry(node);
+    return node && i < BENCH_ROUTE_SLOTS && kept_[i].node == node ? &kept_[i].baseline : nullptr;
 }
 bool BenchConsole::commissioningHeld() const noexcept {
     return commissioning_ && (commissioning_->kind() != CommissioningKind::NONE || commissioning_->retained() ||
                               !commissioning_->preparationStatus().isOk() ||
-                              commissioning_->recordedNodeBaseline().known);
+                              (commissioning_->recordedNodeBaseline().known &&
+                               keepEntry(commissioningNode_) >= BENCH_ROUTE_SLOTS));
 }
 bool BenchConsole::detachCommissioning() noexcept {
     if (!commissioning_)
         return true;
     if (commissioningHeld() || !console_.selectAxisServices(nullptr, nullptr))
         return false;
+    // Kept for this node before the helper's memory takes another record; commissioningHeld made sure of room.
+    const L::NodeSettingBaseline& recorded = commissioning_->recordedNodeBaseline();
+    if (recorded.known) {
+        KeptBaseline& entry = kept_[keepEntry(commissioningNode_)];
+        entry.node = commissioningNode_;
+        entry.baseline = recorded;
+    }
     commissioning_ = nullptr;
     commissioningNode_ = 0;
     commissioningSlot_ = BENCH_ROUTE_SLOTS;

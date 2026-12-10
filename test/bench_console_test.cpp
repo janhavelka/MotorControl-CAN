@@ -5,10 +5,12 @@
 // and movement here is manufactured by that fake: nothing shows what a CL86-C does.
 #include "BenchConsole.h"
 #include "BenchRoute.h"
+#include "HeadlessJob.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -140,6 +142,9 @@ struct Rig {
     }
     // main.cpp's turn: firmware, route, then the console and its notice.
     std::string notices;
+    // With RuntimeLanes attached, main.cpp's command executor: console lines pass through its lanes.
+    void (*runtime)(void*, uint64_t) = nullptr;
+    void* runtimeContext = nullptr;
     void turn() {
         uart.now += 1000;
         driver.deliver();
@@ -147,6 +152,8 @@ struct Rig {
         route.service(firmware.owner().lastTimeUs());
         derive();
         console.service(uart.now, activity);
+        if (runtime)
+            runtime(runtimeContext, uart.now); // main.cpp's espCanService, after the console in each pass.
         if (console.notice()) {
             notices += console.notice();
             uart.output += console.notice(); // main.cpp's one-shot response path.
@@ -2171,6 +2178,59 @@ void testCommissioningPlacement() {
     CHECK(has(reply, "exact_externally_reviewed_plan_prerequisites_and_handoff_guard_required") && a->calls == 2);
     CHECK(r->console.commissioningNode() == 1);
     CHECK(r->driver.requests.size() == sent);
+    // 2026-12-10 (B4/B12, .build/c1210/runbook.md): a released `node-setting set` pinned the helper, and with it
+    // the arena, for the rest of the boot through its recorded 2203 baseline. Detaching now keeps the baseline in
+    // the console per node; the next helper placed for that node adopts it, so a restore still finds it after the
+    // arena held another record. No other node's helper is offered it.
+    Drive& d = r->driver.drives[0];
+    d.storeObjects = true;
+    CHECK(has(r->command("@20 useaddr 1", 20), "\"ok\":true"));
+    size_t first = r->driver.requests.size();
+    reply = r->command("@21 node-setting set 5 released-state dip=1:0 route-back=2 30000", 3000);
+    if (!has(reply, "\"outcome\":\"NODE_STORED_ACTIVATION_AND_SAVE_UNKNOWN\""))
+        std::fprintf(stderr, "%s\n", reply.c_str());
+    CHECK(has(reply, "\"outcome\":\"NODE_STORED_ACTIVATION_AND_SAVE_UNKNOWN\"") &&
+          has(reply, "\"restore\":false,\"dip_state\":0,\"node\":5,\"baseline_raw\":0"));
+    CHECK(d.storedObject(0x2203, 0) && d.storedObject(0x2203, 0)->raw == 5);
+    CHECK(r->console.commissioningHeld()); // The result is retained.
+    size_t at = reply.find("\"operation_id\":");
+    CHECK(at != std::string::npos);
+    std::string setting = reply.substr(at + 15, reply.find_first_of(",}", at) - at - 15);
+    CHECK(has(r->command("@22 release " + setting, 20), "\"ok\":true") && !r->console.holds());
+    // Released: the baseline no longer counts, so main.cpp's arena may take the helper back.
+    CHECK(!r->console.commissioningHeld() && r->console.detachCommissioning() && r->console.commissioningNode() == 0);
+    const L::NodeSettingBaseline* kept = r->console.keptBaseline(1);
+    CHECK(kept && kept->known && kept->raw == 0 && kept->requestedNode == 5 && !r->console.keptBaseline(2));
+    CHECK(a->arena.acquire<CommissioningArena::Other>(CommissioningArena::OTHER, true) &&
+          a->arena.kind() == CommissioningArena::OTHER);
+    // Node 2's helper (placed directly, as main.cpp's callback would) never receives node 1's baseline.
+    {
+        CommissioningArena other(*r);
+        L::ReadTarget target = r->axis2.target;
+        E::ProbeCommissioning* helper = other.arena.acquire<E::ProbeCommissioning>(
+            CommissioningArena::KIND, true, r->firmware.owner(), r->services, r->two, target);
+        CHECK(helper && r->console.attachCommissioning(2, *helper));
+        CHECK(!helper->recordedNodeBaseline().known && r->console.commissioningNode() == 2);
+        CHECK(r->console.detachCommissioning() && !r->console.keptBaseline(2) && r->console.keptBaseline(1));
+    }
+    // The restore on node 1 places a new helper over the other record, adopts the kept baseline and writes it.
+    reply = r->command("@23 node-setting restore 0 released-state dip=1:0 route-back=2 30000", 3000);
+    if (!has(reply, "\"outcome\":\"NODE_STORED_ACTIVATION_AND_SAVE_UNKNOWN\""))
+        std::fprintf(stderr, "%s\n", reply.c_str());
+    CHECK(has(reply, "\"outcome\":\"NODE_STORED_ACTIVATION_AND_SAVE_UNKNOWN\"") &&
+          has(reply, "\"restore\":true,\"dip_state\":0,\"node\":0,\"baseline_raw\":5"));
+    CHECK(a->calls == 3 && a->arena.kind() == CommissioningArena::KIND && r->console.commissioningNode() == 1);
+    CHECK(d.storedObject(0x2203, 0)->raw == 0);
+    unsigned writes = 0;
+    for (size_t i = first; i < r->driver.requests.size(); ++i)
+        writes += (r->driver.requests[i].data[0] & 0xe0) == 0x20 && r->driver.requests[i].data[1] == 0x03 &&
+                  r->driver.requests[i].data[2] == 0x22;
+    CHECK(writes == 2); // The setting and the restore, each once.
+    at = reply.find("\"operation_id\":");
+    CHECK(at != std::string::npos);
+    setting = reply.substr(at + 15, reply.find_first_of(",}", at) - at - 15);
+    CHECK(has(r->command("@24 release " + setting, 20), "\"ok\":true"));
+    CHECK(!r->console.commissioningHeld() && r->console.keptBaseline(1)->raw == 0);
     // A save holds the helper from its start until its result is released: it cannot be detached meanwhile,
     // so main.cpp's arena refuses every other record (reason commissioning).
     CHECK(has(r->command("@8 useaddr 1", 20), "\"ok\":true"));
@@ -2189,7 +2249,94 @@ void testCommissioningPlacement() {
           a->arena.kind() == CommissioningArena::OTHER);
     reply = r->command("@11 rpdo send 4 000B", 20);
     CHECK(has(reply, "a held RPDO setting of that number confirmed by readback is required"));
-    CHECK(a->calls == 3 && a->arena.kind() == CommissioningArena::KIND && r->console.commissioningNode() == 1);
+    CHECK(a->calls == 4 && a->arena.kind() == CommissioningArena::KIND && r->console.commissioningNode() == 1);
+    wholeLines(r->uart.output);
+}
+// main.cpp's command executor (espCanAttach): the console's lines pass through CanRuntimeMotion's lanes.
+struct RuntimeLanes {
+    E::CanRuntimeDetail::IngressState ingress;
+    E::HeadlessJob job;
+    E::CanRuntimeMotion runtime;
+    explicit RuntimeLanes(Rig& r) : job(ingress), runtime(r.console.console(), r.firmware.owner(), ingress, job) {
+        CHECK(E::canRuntimeConfigure(ingress, E::CanRuntimeHooks()));
+        r.console.attachRuntimeMotion(runtime);
+        r.runtimeContext = this;
+        r.runtime = [](void* context, uint64_t now) {
+            RuntimeLanes& lanes = *static_cast<RuntimeLanes*>(context);
+            CHECK(E::canRuntimeService(lanes.ingress, lanes.runtime.executor(), now));
+        };
+    }
+};
+// 2026-12-10 (image L, .build/c1210/252..260): after `useaddr 1` and a held RPDO setting on node 1, `nmt start
+// addressed` and `read state` were refused runtime_axis_lane_unavailable. The setting's readback moved the owner's
+// channel, and with it each runtime lane, to the next configuration epoch, while the console selection stayed on
+// the old one, so no lane matched it. The console now moves the selection with the helper's own epoch step, as
+// ProbeMotion does with its own, and every line on the selected node finds node 1's lane again.
+void testRuntimeLanesAfterRpdoSetting() {
+    scenario = "runtime lanes after rpdo setting";
+    std::unique_ptr<Rig> r(new Rig);
+    std::unique_ptr<RuntimeLanes> lanes(new RuntimeLanes(*r));
+    std::unique_ptr<CommissioningArena> a(new CommissioningArena(*r));
+    uint32_t trial = 0;
+    velocityRig(*r, trial);
+    CHECK(r->run(velocityArming(trial)).failure == E::RouteFailure::NONE); // TB1.
+    r->turns(2);
+    CHECK(has(r->notices, "route=arm-velocity"));
+    r->release(); // `T!r1,...`
+    r->console.setCommissioningPlacement(a->placement());
+    Drive& d = r->driver.drives[0];
+    d.storeObjects = true;
+    r->driver.rpdoId = 0x501;
+    r->driver.nmtEnabled = true; // Node 1's heartbeat, Pre-operational, once a second.
+    r->driver.nmtState = 0x7f;
+    r->heartbeat(1);
+    CHECK(has(r->command("@1 useaddr 1", 20), "\"ok\":true"));
+    const M::Binding before = r->firmware.app().selected()->channel.binding;
+    std::string reply = r->command("@3 rpdo configure 4 cobid=0x501 event=1000 fixture=1 firmware=1 procedure=1 "
+                                   "authorization=1 8000", 3000);
+    if (!has(reply, "\"outcome\":\"RPDO_READBACK_MATCHED\""))
+        std::fprintf(stderr, "%s\n", reply.c_str());
+    CHECK(has(reply, "\"outcome\":\"RPDO_READBACK_MATCHED\""));
+    CHECK(d.storedObject(0x1403, 1) && d.storedObject(0x1403, 1)->raw == 0x501);
+    CHECK(r->console.commissioningHeld() && r->console.holds());
+    // The selection followed the setting's epoch step and nothing else.
+    const M::Binding& after = r->firmware.app().selected()->channel.binding;
+    CHECK(after.configurationGeneration == before.configurationGeneration + 1 &&
+          M::sameBinding(after, r->services.channel(0)->binding));
+    // NMT start on node 1 only: admitted, and its one frame leaves.
+    size_t first = r->driver.requests.size();
+    reply = r->command("@4 nmt start addressed 2000", 200);
+    if (!has(reply, "\"id\":4,\"command\":\"nmt\",\"ok\":true"))
+        std::fprintf(stderr, "%s\n", reply.c_str());
+    CHECK(has(reply, "\"id\":4,\"command\":\"nmt\",\"ok\":true") && !has(reply, "runtime_axis_lane_unavailable"));
+    unsigned starts = 0;
+    for (size_t i = first; i < r->driver.requests.size(); ++i)
+        starts += r->driver.requests[i].id == 0 && r->driver.requests[i].data[0] == 1 &&
+                  r->driver.requests[i].data[1] == 1;
+    CHECK(starts == 1);
+    reply = r->command("@10 read state", 600);
+    if (!has(reply, "\"outcome\":\"SUCCESS\""))
+        std::fprintf(stderr, "%s\n", reply.c_str());
+    CHECK(has(reply, "\"id\":10,\"command\":\"read\",\"ok\":true") && has(reply, "\"outcome\":\"SUCCESS\""));
+    // A send needs the application's one read context free: release the read, as the bench does.
+    const size_t operation = reply.find("\"operation_id\":");
+    CHECK(operation != std::string::npos);
+    const std::string read = reply.substr(operation + 15, reply.find_first_of(",}", operation) - operation - 15);
+    CHECK(has(r->command("@12 release " + read, 20), "\"ok\":true"));
+    CHECK(r->console.commissioningHeld()); // The setting is still held.
+    // The held setting's one frame, from the console.
+    first = r->driver.requests.size();
+    reply = r->command("@11 rpdo send 4 000B 2000", 200);
+    if (!has(reply, "LOCAL_TX_NOT_DRIVE_ACCEPTANCE"))
+        std::fprintf(stderr, "%s\n", reply.c_str());
+    CHECK(has(reply, "\"outcome\":\"LOCAL_TX_NOT_DRIVE_ACCEPTANCE\""));
+    unsigned frames = 0;
+    for (size_t i = first; i < r->driver.requests.size(); ++i)
+        if (r->driver.requests[i].id == 0x501) {
+            CHECK(r->driver.requests[i].data[0] == 0x0b && r->driver.requests[i].data[1] == 0);
+            ++frames;
+        }
+    CHECK(frames == 1);
     wholeLines(r->uart.output);
 }
 // S29 and S40 (2026-12-10): after the console phase the same boot can run the soak and the PDO experiment.
@@ -2274,12 +2421,154 @@ void testArmingAfterRouteWorkRelease() {
           axis.originInputs == held.originInputs && axis.target.nodeGeneration == held.target.nodeGeneration);
     CHECK(heap.sizes.size() == 1 && heap.releases == 1 && !r->route.workAttached());
 }
+// A first-fit heap that merges neighbours on release, as the SDK's does: whether every console block comes back
+// whole, and whether a RouteWork-sized block fits again afterwards.
+struct PoolHeap {
+    std::vector<unsigned char> pool;
+    std::map<size_t, size_t> free; // Offset to size.
+    std::map<size_t, size_t> used;
+    explicit PoolHeap(size_t bytes) : pool(bytes) { free[0] = bytes; }
+    uintptr_t base() const { return reinterpret_cast<uintptr_t>(pool.data()); }
+    void* allocate(size_t alignment, size_t size) {
+        for (auto it = free.begin(); it != free.end(); ++it) {
+            const uintptr_t at = base() + it->first;
+            const uintptr_t start = (at + alignment - 1) & ~uintptr_t(alignment - 1);
+            const size_t pad = size_t(start - at);
+            if (pad + size > it->second)
+                continue;
+            const size_t offset = it->first, extent = it->second;
+            free.erase(it);
+            if (pad)
+                free[offset] = pad;
+            if (extent > pad + size)
+                free[offset + pad + size] = extent - pad - size;
+            used[offset + pad] = size;
+            return reinterpret_cast<void*>(start);
+        }
+        return nullptr;
+    }
+    void release(void* memory) {
+        const size_t offset = size_t(reinterpret_cast<uintptr_t>(memory) - base());
+        const auto block = used.find(offset);
+        CHECK(block != used.end()); // Only a granted block, once.
+        auto it = free.emplace(offset, block->second).first;
+        used.erase(block);
+        const auto next = std::next(it);
+        if (next != free.end() && it->first + it->second == next->first) {
+            it->second += next->second;
+            free.erase(next);
+        }
+        if (it != free.begin()) {
+            const auto before = std::prev(it);
+            if (before->first + before->second == it->first) {
+                before->second += it->second;
+                free.erase(it);
+            }
+        }
+    }
+    size_t freeBytes() const {
+        size_t n = 0;
+        for (const auto& block : free)
+            n += block.second;
+        return n;
+    }
+    size_t largest() const {
+        size_t n = 0;
+        for (const auto& block : free)
+            n = std::max(n, block.second);
+        return n;
+    }
+    E::BenchAllocator allocator() {
+        E::BenchAllocator result;
+        result.context = this;
+        result.allocate = [](void* context, size_t alignment, size_t size) {
+            return static_cast<PoolHeap*>(context)->allocate(alignment, size);
+        };
+        result.release = [](void* context, void* memory) { static_cast<PoolHeap*>(context)->release(memory); };
+        return result;
+    }
+    bool routeWorkFits() {
+        void* block = allocate(alignof(E::RouteWork), sizeof(E::RouteWork));
+        if (block)
+            release(block);
+        return block != nullptr;
+    }
+};
+// 2026-12-10 (.build/c1210): after a console session the S2 heap kept every arming's three blocks (motion, arming
+// state, record slots: about 12 KB a node) for the rest of the boot, and every route that needs RouteWork was refused
+// reason=memory. `u` (BenchConsole::disarmAxis) gives an axis that holds nothing back: open, arm, release, disarm
+// returns every block to the allocator, merged, so a RouteWork-sized block fits again, and nothing is sent. An axis
+// that holds anything is refused with its reason and keeps its blocks; a new arming places it again.
+void testDisarmGivesHeapBack() {
+    scenario = "disarm gives heap back";
+    const size_t axisBytes = sizeof(E::ProbeMotion) + sizeof(E::BenchAxis) + sizeof(E::AxisRecords);
+    // Room for both axes with alignment slack and half a RouteWork: a RouteWork fits only before the armings.
+    const size_t poolBytes = 2 * (axisBytes + 64) + sizeof(E::RouteWork) / 2;
+    std::unique_ptr<PoolHeap> heap(new PoolHeap(poolBytes));
+    const E::BenchAllocator allocator = heap->allocator();
+    std::unique_ptr<Rig> r(new Rig(false));
+    uint32_t trial = 0;
+    velocityRig(*r, trial); // `o` and node 1's qualification.
+    CHECK(heap->routeWorkFits() && heap->used.empty());
+    CHECK(std::string(r->console.disarmAxis(3)) == "node" && std::string(r->console.disarmAxis(1)) == "none");
+    // main.cpp's axisStorage before each arming: node 1 armed (TB1), node 2 placed as by a refused arming.
+    E::BenchAxis* one = r->console.placeAxis(1, r->one, r->route.enableFaultHold(1), allocator);
+    E::BenchAxis* two = r->console.placeAxis(2, r->two, r->route.enableFaultHold(2), allocator);
+    CHECK(one && two && heap->used.size() == 6);
+    CHECK(r->run(velocityArming(trial)).failure == E::RouteFailure::NONE); // TB1.
+    r->turns(2);
+    CHECK(has(r->notices, "CONSOLE armed node=1") && r->console.armedNode() == 1);
+    CHECK(heap->freeBytes() < sizeof(E::RouteWork) && !heap->routeWorkFits());
+    // Held: the route record of node 1 (until `r`), a loaded operator record, a retained console read.
+    CHECK(std::string(r->console.disarmAxis(1)) == "route");
+    r->release();
+    E::RecordSlot slot;
+    L::RecordRefusal recordRefusal;
+    CHECK(one->motion.loadRecord(fakePositionRecord(), recordRefusal, slot));
+    CHECK(std::string(r->console.disarmAxis(1)) == "records" && r->console.hasAxis(1));
+    CHECK(one->motion.dropRecord(slot));
+    const std::string state = r->command("@2 read state", 600);
+    CHECK(has(state, "\"outcome\":\"SUCCESS\"") && r->console.holds());
+    CHECK(std::string(r->console.disarmAxis(1)) == "console" && std::string(r->console.disarmAxis(2)) == "console");
+    const size_t operation = state.find("\"operation_id\":");
+    CHECK(operation != std::string::npos);
+    const std::string id = state.substr(operation + 15, state.find_first_of(",}", operation) - operation - 15);
+    CHECK(has(r->command("@3 release " + id, 20), "\"ok\":true") && !r->console.holds());
+    CHECK(heap->used.size() == 6); // Every refusal kept the blocks.
+    // Idle: both axes come back, merged with the rest, and nothing is sent.
+    const size_t sent = r->driver.requests.size();
+    const size_t before = heap->freeBytes();
+    CHECK(!r->console.disarmAxis(1));
+    CHECK(heap->freeBytes() - before == sizeof(E::ProbeMotion) + sizeof(E::BenchAxis) + sizeof(E::AxisRecords));
+    CHECK(!r->console.hasAxis(1) && r->console.hasAxis(2) && r->console.armedNode() == 0);
+    CHECK(!r->console.disarmAxis(2) && std::string(r->console.disarmAxis(2)) == "none");
+    CHECK(heap->used.empty() && heap->freeBytes() == poolBytes && heap->largest() == poolBytes && heap->routeWorkFits());
+    r->turns(20);
+    CHECK(r->driver.requests.size() == sent);
+    // Without its attachment node 1's console motion is refused before any work, and the route stays usable.
+    const std::string refused = r->command("@4 velocity 6 rpm native 1000 configured normal", 50);
+    CHECK(has(refused, "\"ok\":false") && r->driver.requests.size() == sent);
+    // A new arming places the axis again from the same heap and names its prerequisites as before.
+    CHECK(r->console.placeAxis(1, r->one, r->route.enableFaultHold(1), allocator) && heap->used.size() == 3);
+    r->notices.clear();
+    CHECK(r->run(velocityArming(trial)).failure == E::RouteFailure::NONE);
+    r->turns(2);
+    CHECK(has(r->notices, "CONSOLE armed node=1") && r->console.armedNode() == 1);
+    r->release();
+    CHECK(!r->console.disarmAxis(1) && heap->used.empty());
+    // An axis the caller attached itself (attachAxis) is not this console's to give back.
+    std::unique_ptr<Rig> fixed(new Rig);
+    CHECK(std::string(fixed->console.disarmAxis(1)) == "fixed" && fixed->console.hasAxis(1));
+    wholeLines(r->uart.output);
+}
 int main() {
     testTwoArmedAxes();
     testCommissioningAttachment();
     testCommissioningPlacement();
+    testRuntimeLanesAfterRpdoSetting();
     testConsolePhaseLeavesOwnerIdle();
     testArmingAfterRouteWorkRelease();
+    testDisarmGivesHeapBack();
     testGate();
     testInputAndOutput();
     testInputLoss();
@@ -2305,8 +2594,10 @@ int main() {
     testGroupQuickStopAfterGroupHalt();
     testPairRefusals();
     testPairedVelocity();
-    std::printf("bench_console: %u checks; BenchConsole %u, ProbeDevice %u, ProbeConsole %u, BenchAxis %u bytes\n",
+    std::printf("bench_console: %u checks; BenchConsole %u, ProbeDevice %u, ProbeConsole %u, BenchAxis %u, "
+                "ProbeMotion %u, AxisRecords %u, RouteWork %u bytes\n",
                 checks, unsigned(sizeof(E::BenchConsole)), unsigned(sizeof(E::ProbeDevice)),
-                unsigned(sizeof(E::ProbeConsole)), unsigned(sizeof(E::BenchAxis)));
+                unsigned(sizeof(E::ProbeConsole)), unsigned(sizeof(E::BenchAxis)), unsigned(sizeof(E::ProbeMotion)),
+                unsigned(sizeof(E::AxisRecords)), unsigned(sizeof(E::RouteWork)));
     return 0;
 }

@@ -753,8 +753,10 @@ granted. It is allocated for each route that needs it and, since a later change 
 once that route's record is released and no route session is busy. The line's last field, `work=`, gives the bytes
 `RouteWork` holds at that moment, 0 when none is placed; earlier images print no `work=`. For two console armings in one
 boot (prompt 73's HM5), take each node's limits snapshot first and release its record (`r`), then send `o` and arm. A
-route that needs `RouteWork` after both armings may be refused `reason=memory`. A reading is a measurement of that boot,
-not a budget for others.
+route that needs `RouteWork` after both armings may be refused `reason=memory` (2026-12-10: 14,788 free, largest
+7,680). Since 2026-12-10 `u` (`--command disarm`) gives back the blocks of every armed node that holds nothing, with
+nothing sent; its `DISARM` line reports the heap after it ([s2_bench README](../examples/s2_bench/README.md#heap-plan)).
+A reading is a measurement of that boot, not a budget for others.
 
 ## Communication soak
 

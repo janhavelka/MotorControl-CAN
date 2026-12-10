@@ -580,7 +580,11 @@ The console's `node-setting set NODE released-state dip=RECORD:STATE route-back=
 VALUE released-state dip=RECORD:STATE route-back=RECORD` and `node-setting confirm before|requested` call these
 APIs. `ProbeCommissioning` keeps the baseline of the last released new setting (`recordedNodeBaseline`) for the
 restore, in RAM only: after a host restart nothing is recorded and a restore is refused. A restore never replaces
-it. The terminal record reports `restore`, `dip_state`, `node` and `baseline_raw`. `confirm requested` is refused
+it. An application that ends the helper can keep that baseline for the same drive and hand it to the next idle
+helper with `adoptNodeBaseline`. Adoption checks exactly the restore's drive facts (the same bus, and the drive at
+the node the baseline was read on or at the node its setting requested), and the restore checks them again. The
+S2 bench console keeps one per wire node, so a released setting no longer pins its helper for the rest of the boot
+(`BenchConsole::keptBaseline`, described in `examples/s2_bench/README.md`). The terminal record reports `restore`, `dip_state`, `node` and `baseline_raw`. `confirm requested` is refused
 until a host route switch to the requested node's own route and session exists. A slot's cutoff is bounded by the
 write's. The trials N1 to N3 wait for the owner; reading 2203 (N0) is allowed unattended.
 

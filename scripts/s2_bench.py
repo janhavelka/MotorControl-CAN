@@ -209,6 +209,18 @@ does is unknown. The record's TRIAL_CONTROL_GROUP lines hold 2500 and 2501 befor
 TRIAL_LOOP the write's terminal; TRIAL_SETTINGS holds the configuration epochs. It is attended and counted like the
 settings routes, three per node, with no motion weight. A value outside 0..2 is refused before anything is sent.
 
+disarm sends one 'u' (2026-12-10): the firmware gives each console axis's heap blocks (its motion, arming state
+and operator record slots, about 12 KB per armed node) back, so that routes that need RouteWork and the soak find
+the heap again in the same MCU boot after a console session. It sends nothing on CAN and is no stop, release or
+disable; the route sessions, their fences, needs-stop facts and holds stay. An axis that holds anything stays,
+named in the reply: console (the console holds an operation, trace, monitor or scan, or still refers to the
+axis), axis (a retained result or stop, or a busy session), records (an operator record is loaded), commissioning
+(the helper over that node holds work) or route (a route record of that node is held). A later arming places the
+axis again. The reply decides the exit status: 0 for "DISARM freed" (no table node keeps an axis), 2 for
+"DISARM kept" or a refusal, 1 for no such line (an image without the command answers "UNKNOWN command").
+The reply ends with the heap's free bytes, its largest free block and the RouteWork size, measured after the
+release.
+
 close-sessions sends one 'x': the firmware closes its idle route sessions, so that K, H and the raw and PDO
 experiments can reserve those nodes again in the same MCU boot (backlog S15). It sends nothing on CAN and
 is no stop, release or disable. It is refused, with nothing changed, while any record is held (release it
@@ -255,6 +267,8 @@ COMMANDS = {"ping": b"p", "start": b"c", "stats": b"s",
             "heartbeat1": b"h", "heartbeat2": b"j", "preop1": b"q", "preop2": b"w", "tpdo1": b"m",
             "motion-readiness1": b"v", "motion-readiness2": b"b", "soak-stop": b"X",
             "trial-abort": b"A", "close-sessions": b"x",
+            # 2026-12-10: the console axes' heap blocks back after a console session; nothing sent on CAN.
+            "disarm": b"u",
             # Prompt 55 (PONG pdo=8): the owner's cached link lines, which send nothing on CAN, and one
             # explicit marker read on node 1 or 2 for a route that no owner resync step reopens.
             "link": b"L", "marker1": b"y", "marker2": b"z",
@@ -263,6 +277,7 @@ COMMANDS = {"ping": b"p", "start": b"c", "stats": b"s",
 # Single-byte commands whose reply line decides the exit status: (prefix, status) in order; no such line is 1.
 READINESS_REPLIES = (("MOTION_READINESS admitted:", 0), ("MOTION_READINESS refused; no work", 2))
 REPLIES = {"close-sessions": (("SESSIONS closed ", 0), ("SESSIONS refused ", 2)),
+           "disarm": (("DISARM freed ", 0), ("DISARM kept ", 2), ("DISARM refused ", 2)),
            "motion-readiness1": READINESS_REPLIES, "motion-readiness2": READINESS_REPLIES,
            "mixed-frames": (("MIXED end verdict=observed ", 0), ("MIXED end verdict=incomplete ", 3),
                             ("MIXED refused ", 2), ("MIXED_ACTIVE refused", 2), ("REFUSED reason=", 2))}

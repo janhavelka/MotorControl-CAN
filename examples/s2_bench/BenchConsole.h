@@ -178,9 +178,27 @@ class BenchConsole {
     bool attachAxis(unsigned node, BenchAxis& axis) noexcept;
     /** Return the existing attachment or place its motion, arming evidence and record slots separately.
      * @param node Fixture node 1 or 2. @param session Its stationary session over this firmware owner.
-     * @param hold Its shared operator hold. @param allocator Supplies both allocation and partial-failure release.
+     * @param hold Its shared operator hold. @param allocator Supplies both allocation and partial-failure
+     * release, and later disarmAxis's release; it outlives the placement.
      * @return Attached axis, or null with no new attachment or retained allocation. */
     BenchAxis* placeAxis(unsigned node, AxisSession& session, EnableFaultHold& hold, const BenchAllocator& allocator) noexcept;
+    /** Give a placed axis's three blocks back to the allocator that placed them (2026-12-10, `u` on the S2), so
+     * that later routes find the heap again in the same MCU boot. Sends nothing and changes nothing on a drive:
+     * it is not a stop, release or disable, and the node's route session, its fences, needs-stop facts and
+     * enable hold stay with the bench route as they were. The node's console motion lines are then refused for
+     * want of an attachment until a new arming (TY, TB, Ta or Te) places the axis again; its stop is then
+     * the bench route's stop only, as before the first arming.
+     * @param node Wire node of the table's current slot.
+     * @return Null when the blocks were given back. Otherwise unchanged, with the reason: "node" (not in the
+     * table), "none" (no axis), "fixed" (attached with attachAxis, not placed), "console" (holds(), or the
+     * console or a group stop still refers to the attachment), "axis" (axisHeld: a retained ordinary result or
+     * stop, or a busy session; or a startAction preparation), "records" (an operator record is loaded: drop it
+     * first), "commissioning" (the helper over this node holds work, see commissioningHeld), "route" (a bench
+     * route record of this node, its observer or its pair is held). An idle helper over this node is
+     * detached before the console attachment is withdrawn, its baseline kept (detachCommissioning); a
+     * "console" refusal after that leaves it detached, which loses nothing: the next commissioning line
+     * places a helper again. */
+    const char* disarmAxis(unsigned node) noexcept;
     /** @return Adapter slot of the wire address or an out-of-range value if absent. */
     unsigned slotFor(unsigned node) const noexcept { return unsigned(firmware_.nodes().slotFor(node)); }
     /** @return Configured CANopen address for a slot, or zero when empty. */
@@ -227,14 +245,28 @@ class BenchConsole {
      * `commissioning_needs_record_arena_release_bench_record`, before anything is sent. */
     void setCommissioningPlacement(const CommissioningPlacement& placement) noexcept { placement_ = placement; }
     /** @return True while the attached helper holds anything that must survive: a context (armed, preparing,
-     * requested or terminal), a retained result, a preparation failure, or the recorded 2203 baseline a later
-     * `node-setting restore` writes back. The baseline is never cleared, so after a released `node-setting set`
-     * the helper stays until an MCU reset (see the bench README). */
+     * requested or terminal), a retained result or a preparation failure. Its recorded 2203 baseline (the value
+     * a later `node-setting restore` writes back) no longer counts (2026-12-10): detachCommissioning keeps it
+     * for its node in this object. It still counts in the one case where it cannot be kept: every keeping
+     * entry holds another node's baseline. */
     bool commissioningHeld() const noexcept;
     /** Detach the helper from the console so that its memory can take another record. Sends nothing.
+     * A baseline the helper recorded (ProbeCommissioning::recordedNodeBaseline) is first copied to this
+     * object's entry for the helper's node, replacing an older one of that node (a later `node-setting set`
+     * replaces the helper's own the same way); keptBaseline shows it.
      * @return True when none is attached now; false, unchanged, while commissioningHeld() or while the
      * console still refers to it (ProbeConsole::selectAxisServices). The caller destroys the object. */
     bool detachCommissioning() noexcept;
+    /** The node-setting baseline kept for a node after its helper was detached (2026-12-10). It is offered
+     * to the next helper attached for that same wire node (attachCommissioning), which takes it only while
+     * idle with no baseline of its own and only if it passes the library's restore drive checks
+     * (ProbeCommissioning::adoptNodeBaseline); a helper for any other node never sees it. It is kept
+     * across a drive power cycle, a boot-up and a configuration epoch change, as the helper's own baseline
+     * was: the restore's preparation checks the drive and its state again. A table edit does not move it:
+     * it stays with the node number it was recorded for, and is offered again when that node is attached
+     * again. This object is never freed on the S2, so it lasts until an MCU reset.
+     * @param node Wire node. @return The kept baseline, or null when none is kept for that node. */
+    const MotorControlCAN::LICHUAN_C::NodeSettingBaseline* keptBaseline(unsigned node) const noexcept;
     /** @return The node the attached commissioning helper acts on, or zero without one. */
     unsigned commissioningNode() const noexcept { return commissioning_ ? commissioningNode_ : 0; }
     /** @return Physical slot whose axis the attached helper uses, or BENCH_ROUTE_SLOTS without one. */
@@ -348,6 +380,15 @@ class BenchConsole {
     // console's motion routes act on, the last arming consumed and its line, scratch for armed().
     BenchRoute* route_ = nullptr;
     BenchAxis* axes_[BENCH_ROUTE_SLOTS] = {};
+    // placeAxis's record slots and allocator per slot, for disarmAxis; records is null for an attachAxis axis.
+    AxisRecords* records_[BENCH_ROUTE_SLOTS] = {};
+    BenchAllocator placedBy_[BENCH_ROUTE_SLOTS];
+    // detachCommissioning's kept baselines, one entry per node; node zero marks a free entry.
+    struct KeptBaseline {
+        unsigned node = 0;
+        MotorControlCAN::LICHUAN_C::NodeSettingBaseline baseline;
+    } kept_[BENCH_ROUTE_SLOTS];
+    unsigned keepEntry(unsigned node) const noexcept; // The node's entry, else a free one, else BENCH_ROUTE_SLOTS.
     ProbeCommissioning* commissioning_ = nullptr; ///< attachCommissioning's helper, over commissioningNode_.
     unsigned commissioningNode_ = 0;
     unsigned commissioningSlot_ = BENCH_ROUTE_SLOTS; // Its physical slot; the table may be edited later.

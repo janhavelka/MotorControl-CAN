@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 
 namespace M = MotorControlCAN;
 namespace C = MotorControlCAN::CANOPEN;
@@ -442,6 +443,12 @@ void invalidPreparedKindAndIdentityDoNotAdmitWork() {
     CHECK(!rig.commissioning.requestPdo(rig.now, DEADLINE));
     CHECK(!rig.commissioning.requestCommunication(rig.now + 1, DEADLINE));
     CHECK(!rig.commissioning.requestCommunication(rig.now, DEADLINE - 1));
+    // An armed helper never takes a kept node baseline (BenchConsole::keptBaseline), even one read on its node.
+    L::NodeSettingBaseline baseline;
+    baseline.known = true;
+    baseline.target = rig.current;
+    baseline.requestedNode = 5;
+    CHECK(!rig.commissioning.adoptNodeBaseline(baseline) && !rig.commissioning.recordedNodeBaseline().known);
     armed.unchanged(*rig.commissioning.communication());
     CHECK(rig.commissioning.armed() && !rig.commissioning.retained());
     CHECK(rig.session.nextOperation() == operation && rig.wire.sentCount == sent);
@@ -494,7 +501,8 @@ void heartbeatActualHandoffConfirmationAndFollow() {
     CHECK(rig.current.channel.binding.configurationGeneration ==
           before.configurationGeneration + 1);
     CHECK(rig.owner.matchesChannel(rig.current.channel, rig.current.nodeGeneration));
-    CHECK(!M::sameBinding(rig.session.binding(), rig.current.channel.binding));
+    // The idle session followed in place on the same reservation (2026-12-10): reads on the new epoch share it.
+    CHECK(M::sameBinding(rig.session.binding(), rig.current.channel.binding));
     L::CommunicationResult observation;
     CHECK(L::getCommunication(result, result.reservation, rig.current, rig.now, observation));
     CHECK(observation.producerTimeRaw == 1000);
@@ -1203,6 +1211,39 @@ void consoleNodeSetting() {
     // A restore never replaces the recorded baseline.
     CHECK(rig.commissioning.release() && rig.commissioning.recordedNodeBaseline().raw == 0 &&
           rig.commissioning.recordedNodeBaseline().requestedNode == 5);
+    // 2026-12-10: an application keeps the baseline after this helper ends and offers it to the next helper of the
+    // drive (BenchConsole::keptBaseline). A helper that recorded its own never takes another.
+    const L::NodeSettingBaseline kept = rig.commissioning.recordedNodeBaseline();
+    L::NodeSettingBaseline other = kept;
+    other.raw = 7;
+    CHECK(!rig.commissioning.adoptNodeBaseline(other) && rig.commissioning.recordedNodeBaseline().raw == 0);
+    const unsigned sent = rig.drive.uploads + rig.drive.downloads;
+    std::unique_ptr<E::ProbeCommissioning> next(
+        new E::ProbeCommissioning(rig.owner, rig.services, rig.session, rig.current));
+    // Refused, unchanged: unknown, another bus, or a drive at neither the node it was read on nor the requested one.
+    L::NodeSettingBaseline unknown = kept;
+    unknown.known = false;
+    L::NodeSettingBaseline bus = kept;
+    ++bus.target.channel.binding.endpoint.bus;
+    L::NodeSettingBaseline elsewhere = kept;
+    elsewhere.target.channel.binding.endpoint.address = uint8_t(rig.current.channel.binding.endpoint.address + 1);
+    elsewhere.requestedNode = uint8_t(rig.current.channel.binding.endpoint.address + 2);
+    for (const L::NodeSettingBaseline* refused : {&unknown, &bus, &elsewhere})
+        CHECK(!next->adoptNodeBaseline(*refused) && !next->recordedNodeBaseline().known);
+    // The drive now at the requested node passes the library's restore check, as at preparation.
+    L::NodeSettingBaseline moved = kept;
+    moved.target.channel.binding.endpoint.address = uint8_t(rig.current.channel.binding.endpoint.address + 1);
+    moved.requestedNode = uint8_t(rig.current.channel.binding.endpoint.address);
+    CHECK(next->adoptNodeBaseline(moved) && next->recordedNodeBaseline().requestedNode == moved.requestedNode);
+    // Taken once: it now holds its own.
+    CHECK(!next->adoptNodeBaseline(kept) && next->recordedNodeBaseline().target.channel.binding.endpoint.address ==
+                                                moved.target.channel.binding.endpoint.address);
+    // A fresh helper on the same node takes it as it was recorded (an armed helper refuses: see
+    // invalidPreparedKindAndIdentityDoNotAdmitWork). Adoption sends nothing.
+    next.reset(new E::ProbeCommissioning(rig.owner, rig.services, rig.session, rig.current));
+    CHECK(next->adoptNodeBaseline(kept) && next->recordedNodeBaseline().raw == 0 &&
+          next->recordedNodeBaseline().requestedNode == 5 && next->kind() == E::CommissioningKind::NONE);
+    CHECK(rig.drive.uploads + rig.drive.downloads == sent);
 }
 // Prompt 61, decisions 6 and 7: the console's RPDO commands. A line without every prerequisite, an object or an
 // identifier the library refuses, and a send with no confirmed setting are refused before any TX; then the seven

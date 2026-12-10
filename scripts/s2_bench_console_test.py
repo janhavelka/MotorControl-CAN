@@ -243,6 +243,16 @@ class Tests(unittest.TestCase):
                                       record("terminal", 6, "stop", ',"ok":false,"outcome":"DEADLINE"')}
         self.assertEqual(self.run_tool(["@6 stop fast"], terminal)[0], 2)
 
+    def test_disarm_byte_freed_continues_and_kept_ends_the_run(self):
+        freed = {b"u": b"DISARM freed node1=freed node2=none free=26824 largest=13312 routeWork=9408; nothing sent\n",
+                 b"p": b"PONG target=esp32s2\n"}
+        code, port, _, _ = self.run_tool(["u", "p"], freed)
+        self.assertEqual((code, port.sent), (0, [b"u", b"p"]))
+        kept = {b"u": b"DISARM kept node1=axis node2=freed free=14788 largest=7680 routeWork=9408; nothing sent\n"}
+        code, port, lines, _ = self.run_tool(["u", "p"], kept)
+        self.assertEqual((code, port.sent), (2, [b"u"]))
+        self.assertTrue(lines[-1].startswith("STOPPED: refused"))
+
     def test_damaged_line_is_echoed_as_ascii_and_the_run_continues(self):
         # 2026-12-07 run 031: a panic's bytes at another baud reached the echo as U+FFFD, which the
         # Windows cp1252 console could not encode, and the tool died before the next step.

@@ -1280,6 +1280,14 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                     uncertain = true;
                 } else {
                     commissioning_->service(now);
+                    // A readback that advanced the owner and the helper's session to the next configuration
+                    // epoch moves a selection still on the epoch before by exactly that step, as ProbeMotion
+                    // moves it after its own advance; otherwise no runtime lane or read matches the selection.
+                    L::ReadTarget previous = commissioning_->target();
+                    if (app_.selected() && previous.channel.binding.configurationGeneration) {
+                        --previous.channel.binding.configurationGeneration;
+                        app_.followSelectionConfiguration(previous, commissioning_->target());
+                    }
                     if (commissioning_->active())
                         continue;
                     if (const auto* c = commissioning_->communication()) {

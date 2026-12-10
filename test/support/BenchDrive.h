@@ -172,6 +172,17 @@ struct Drive {
     unsigned countWidth = 2;
     unsigned node = 0;          // This drive's node, set by the rig; the K line's 1014 and 1200 name it.
     uint16_t heartbeatTime = 0; // 1017:00 as this fake stores it: written by the H line's download.
+    // With storeObjects, downloads to 1400..1403, 1600..1603 and 2203 are stored and read back as written,
+    // so the console's RPDO setting and node setting reach their readbacks. Off by default: every earlier
+    // suite keeps the fixed records above.
+    bool storeObjects = false;
+    std::vector<Captured> stored;
+    const Captured* storedObject(uint16_t index, uint8_t sub) const {
+        for (const Captured& c : stored)
+            if (c.index == index && c.sub == sub)
+                return &c;
+        return nullptr;
+    }
     uint16_t io[9] = {0x0f, 0x0101, 1, 2, 3, 0x0105, 0x0106, 0x0107, 0x0108};
     uint32_t digitalInputs = 0x00010000; // 60FD.
     bool inputTrialLevels = false; // Synthetic open terminals: mirror configured polarity in effective 2101.
@@ -432,12 +443,26 @@ struct Drive {
                 rampUp = uint32_t(signedValue);
             } else if (index == 0x6084) {
                 rampDown = uint32_t(signedValue);
+            } else if (storeObjects && ((index >= 0x1400 && index <= 0x1403) ||
+                                        (index >= 0x1600 && index <= 0x1603) || index == 0x2203)) {
+                const unsigned size = width(index, sub);
+                const uint32_t raw = size < 4 ? uint32_t(signedValue) & ((1u << (8 * size)) - 1) : uint32_t(signedValue);
+                const Captured written = {index, sub, uint8_t(size), raw};
+                bool replaced = false;
+                for (Captured& c : stored)
+                    if (c.index == index && c.sub == sub) {
+                        c = written;
+                        replaced = true;
+                    }
+                if (!replaced)
+                    stored.push_back(written);
             }
             reply.data[0] = 0x60;
             return true;
         }
         const unsigned w = width(index, sub);
-        const uint32_t v = value(index, sub);
+        const Captured* written = storedObject(index, sub);
+        const uint32_t v = written ? written->raw : value(index, sub);
         reply.data[0] = uint8_t(0x43u | (4u - w) << 2);
         for (unsigned i = 0; i < w; ++i)
             reply.data[4 + i] = uint8_t(v >> (8 * i));
@@ -458,6 +483,8 @@ struct Driver {
     // Opt-in NMT experiment transport. NMT never changes synthetic motor state.
     bool nmtEnabled = false, nmtLostStopBeat = false, nmtLostPreopBeat = false;
     bool nmtFailPreop = false, nmtRejectStop = false;
+    // A frame on this identifier (the console's RPDO send) is TX-reported and never answered; 0 admits none.
+    uint32_t rpdoId = 0;
     uint8_t nmtState = 5;
     uint64_t nmtBeatDue = 0;
     unsigned nmtHoldTurns = 0;
@@ -498,7 +525,9 @@ struct Driver {
             if (d.nmtRejectStop && value.data[0] == 2)
                 return E::TwaiSubmit::FAILED_UNSENT;
             CHECK(value.dlc == 2 && value.data[1] == 1 &&
-                  (value.data[0] == 2 || value.data[0] == 0x80));
+                  (value.data[0] == 1 || value.data[0] == 2 || value.data[0] == 0x80));
+        } else if (d.rpdoId && value.id == d.rpdoId) {
+            CHECK(value.dlc == 2);
         } else {
             CHECK(value.id == 0x600u + d.drives[0].node || value.id == 0x600u + d.drives[1].node);
             CHECK(value.dlc == 8);
@@ -573,10 +602,12 @@ struct Driver {
                 pending.transmitted = false;
                 return;
             }
-            nmtState = current.data[0] == 2 ? 4 : 0x7f;
+            nmtState = current.data[0] == 2 ? 4 : current.data[0] == 1 ? 5 : 0x7f;
             nmtBeatDue = console->now + 1000; // Strictly after local TX completion.
             return;
         }
+        if (rpdoId && current.id == rpdoId)
+            return; // An RPDO has no reply.
         if (current.data[0] == 0x80)
             return; // A client abort is local cleanup.
         const unsigned node = unsigned(current.id - 0x600);
