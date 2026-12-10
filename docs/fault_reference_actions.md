@@ -405,10 +405,17 @@ FEEDBACK, for the mode 3 latched release.
   later one with `cancelClear(nowUs, DRIVE_FAULT)`: the request in flight settles
   as evidence, and the clear ends with that reason. A clear withdrawn this way, or
   held back by `preflight`'s `driveFault`, does not set `faultBlocked()`.
-- **Fault fence.** After a move or enable was withdrawn for a drive fault,
-  `faultBlocked()` refuses `requestCounterZero` like every motion request.
-  `requestClearAlarm` stays admissible under it, and a clear's success does not
-  lift it; resuming motion needs a new session object.
+- **Fault fence.** After a move, enable, velocity run or homing was withdrawn
+  for a drive fault, `faultBlocked()` refuses `requestCounterZero` like every
+  motion request. `requestClearAlarm` stays admissible under it, and a clear's
+  success does not lift it. Since 2026-12-10 `acknowledgeFaultCleared` lifts it
+  on the application's explicit decision and two fresh complete SDO reads,
+  acquired after the routed fault and the session's latest write, that report
+  `1001` and `603F` 0, the `2100` alarm bit and `6041` bits 3 and 7 clear, and
+  the drive released at rest at one `6064`. It sends nothing, is refused while
+  an operation is active or `clearBlocked()` stands, and cannot see a
+  drive-internal state the reads do not report (backlog S21). A new session
+  object remains the other way.
 - **Afterwards.** `requestEnable` stays refused because the session has written.
   No save, resume, home or host origin follows either clear.
 

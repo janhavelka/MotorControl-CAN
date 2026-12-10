@@ -245,7 +245,7 @@ bool AxisSession::open(const L::ReadTarget& target, L::SettingsModel model, uint
     moveReference_ = nullptr;
     // clearBlocked_ stays: reopening cannot show that the drive's 2301 or 2302 returned to 0.
     // faultBlocked_ stays too: reopening cannot show that the reported fault left the drive
-    // enabled.
+    // enabled. Only acknowledgeFaultCleared on reads of this or a later open clears it.
     L::resetAction(clear_);
     clearTarget_ = target;
     clearAxis_ = nullptr;
@@ -522,7 +522,8 @@ bool AxisSession::cancelEnable(uint64_t now, M::ActionOutcome reason) noexcept {
         (reason != M::ActionOutcome::CANCELLED && reason != M::ActionOutcome::DRIVE_FAULT))
         return false;
     lastUs_ = now;
-    faultBlocked_ |= reason == M::ActionOutcome::DRIVE_FAULT;
+    if (reason == M::ActionOutcome::DRIVE_FAULT)
+        noteFault(now);
     withdrawEnable(reason, now);
     serviceWordSevenGuard(now);
     return true;
@@ -780,7 +781,8 @@ bool AxisSession::cancelMove(uint64_t now, M::MoveInterruption reason) noexcept 
         (reason != M::MoveInterruption::CANCELLED && reason != M::MoveInterruption::DRIVE_FAULT))
         return false;
     lastUs_ = now;
-    faultBlocked_ |= reason == M::MoveInterruption::DRIVE_FAULT;
+    if (reason == M::MoveInterruption::DRIVE_FAULT)
+        noteFault(now);
     withdrawMove(reason, now);
     return true;
 }
@@ -1065,7 +1067,8 @@ bool AxisSession::cancelVelocity(uint64_t now, M::VelocityInterruption reason) n
         (reason != M::VelocityInterruption::CANCELLED && reason != M::VelocityInterruption::DRIVE_FAULT))
         return false;
     lastUs_ = now;
-    faultBlocked_ |= reason == M::VelocityInterruption::DRIVE_FAULT;
+    if (reason == M::VelocityInterruption::DRIVE_FAULT)
+        noteFault(now);
     withdrawVelocity(reason, now);
     serviceWordSevenGuard(now);
     return true;
@@ -1350,7 +1353,8 @@ bool AxisSession::cancelHome(uint64_t now, M::HomeInterruption reason) noexcept 
         (reason != M::HomeInterruption::CANCELLED && reason != M::HomeInterruption::DRIVE_FAULT))
         return false;
     lastUs_ = now;
-    faultBlocked_ |= reason == M::HomeInterruption::DRIVE_FAULT;
+    if (reason == M::HomeInterruption::DRIVE_FAULT)
+        noteFault(now);
     withdrawHome(reason, now);
     return true;
 }
@@ -1817,7 +1821,7 @@ void AxisSession::serviceClear(uint64_t now) noexcept {
 bool AxisSession::holdForFault(const C::SdoTransfer& transfer, uint64_t now) noexcept {
     const M::ActionOutcome fault = M::ActionOutcome::DRIVE_FAULT;
     if (homeActive() && transfer.operation == motion_.home.operation) {
-        faultBlocked_ = true;
+        noteFault(now);
         if (homeWithdrawn_ == M::HomeInterruption::NONE) {
             homeWithdrawn_ = M::HomeInterruption::DRIVE_FAULT;
             L::noteHomeWithdrawal(motion_.home, homeReservation_, homeTarget_, homeWithdrawn_, now);
@@ -1825,7 +1829,7 @@ bool AxisSession::holdForFault(const C::SdoTransfer& transfer, uint64_t now) noe
         return true;
     }
     if (enableActive() && transfer.operation == enable_.operation) {
-        faultBlocked_ = true;
+        noteFault(now);
         if (enableWithdrawn_ == M::ActionOutcome::NONE) {
             enableWithdrawn_ = fault;
             if (!L::noteActionWithdrawal(enable_, reservation_, reservation_.target, fault, now)
@@ -1836,7 +1840,7 @@ bool AxisSession::holdForFault(const C::SdoTransfer& transfer, uint64_t now) noe
         return true;
     }
     if (moveActive() && transfer.operation == activeMove().operation) {
-        faultBlocked_ = true;
+        noteFault(now);
         if (moveWithdrawn_ == M::MoveInterruption::NONE) {
             moveWithdrawn_ = M::MoveInterruption::DRIVE_FAULT;
             if (!L::noteMoveWithdrawal(activeMove(), reservation_, reservation_.target,
@@ -1848,7 +1852,7 @@ bool AxisSession::holdForFault(const C::SdoTransfer& transfer, uint64_t now) noe
         return true;
     }
     if (velocityActive() && transfer.operation == motion_.velocity.operation) {
-        faultBlocked_ = true;
+        noteFault(now);
         if (velocityWithdrawn_ == M::VelocityInterruption::NONE) {
             velocityWithdrawn_ = M::VelocityInterruption::DRIVE_FAULT;
             L::noteVelocityWithdrawal(motion_.velocity, reservation_, reservation_.target,
@@ -1993,12 +1997,48 @@ bool AxisSession::acknowledgeStandstill(const L::ReadContext& fallback, uint64_t
 }
 bool AxisSession::acknowledgeStandstill(const L::ReadContext& earlier, const L::ReadContext& later,
                                         uint64_t maximumAgeUs, uint64_t now, uint64_t earliestUs) noexcept {
+    if (!open_ || busy() || now < latestUs() || earliestUs > now ||
+        !releasedAtRest(earlier, later, maximumAgeUs, now, earliestUs, false))
+        return false;
+    moveFenced_ = velocityNeedsStop_ = homeNeedsStop_ = false;
+    lastUs_ = now;
+    return true;
+}
+// 2026-12-10 (A3): the fault fence had no way back but a new session object, so every routed EMCY cost an
+// MCU restart. It now ends on the application's explicit acknowledgment of fresh fault-free reads.
+bool AxisSession::acknowledgeFaultCleared(const L::ReadContext& earlier, const L::ReadContext& later,
+                                          uint64_t maximumAgeUs, uint64_t now, uint64_t earliestUs) noexcept {
+    // clearBlocked_ is not a fault fact: a clear's 1 that may still be held stays until a new object.
+    if (!open_ || busy() || clearBlocked_ || now < latestUs() || earliestUs > now)
+        return false;
+    // Reads from before the routed fault describe the drive before it; they cannot show the fault gone.
+    const uint64_t after = earliestUs > faultBlockedUs_ ? earliestUs : faultBlockedUs_;
+    if (!releasedAtRest(earlier, later, maximumAgeUs, now, after, true))
+        return false;
+    faultBlocked_ = false;
+    lastUs_ = now;
+    return true;
+}
+void AxisSession::noteFault(uint64_t now) noexcept {
+    faultBlocked_ = true;
+    if (now > faultBlockedUs_)
+        faultBlockedUs_ = now;
+}
+// The two-read judgment of both acknowledgments: two complete SDO reads of a released drive at rest, the
+// later one's standstill blocks wholly after the earlier one's at the same 6064, every block fresh and
+// acquired at or after this session's latest write and earliestUs. faultFree also needs ERRORS, 1001 and
+// 603F both 0, the 2100 alarm bit and 6041 bits 3 and 7 clear.
+bool AxisSession::releasedAtRest(const L::ReadContext& earlier, const L::ReadContext& later, uint64_t maximumAgeUs,
+                                 uint64_t now, uint64_t earliestUs, bool faultFree) const noexcept {
     // 6041 bit 1 (switched on) and bit 2 (operation enabled): a released report with either set is refused.
-    constexpr uint16_t SWITCHED_ON_OR_ENABLED = 0x0006;
-    if (!open_ || busy() || now < latestUs() || earliestUs > now || &earlier == &later)
+    // 6041 bit 3 (ZH86 p12) or bit 7 (EN86 p12, OP86 p10): the alarm bits the alarm clear's completion and the
+    // release table also judge.
+    constexpr uint16_t SWITCHED_ON_OR_ENABLED = 0x0006, ALARM_BITS = 0x0088;
+    if (&earlier == &later)
         return false;
     const L::ReadContext* const reads[] = {&earlier, &later};
-    const L::StateBlock blocks[] = {L::StateBlock::MONITORS, L::StateBlock::STATUS, L::StateBlock::FEEDBACK};
+    const L::StateBlock blocks[] = {L::StateBlock::ERRORS, L::StateBlock::MONITORS, L::StateBlock::STATUS,
+                                    L::StateBlock::FEEDBACK};
     // One observation at a time keeps the owner task's stack small; only the judged values are kept.
     L::StateObservation block;
     int32_t position[2] = {};
@@ -2009,28 +2049,31 @@ bool AxisSession::acknowledgeStandstill(const L::ReadContext& earlier, const L::
             read.invalidated || read.uncertain)
             return false;
         firstUs[i] = UINT64_MAX;
-        for (L::StateBlock b : blocks) {
+        for (unsigned k = faultFree ? 0 : 1; k < sizeof blocks / sizeof blocks[0]; ++k) {
+            const L::StateBlock b = blocks[k];
             if (!L::getStateBlock(read, b, target_, now, maximumAgeUs, block) || block.window.earliestUs < lastWriteUs_ ||
                 block.window.earliestUs < earliestUs)
                 return false;
-            if (block.window.earliestUs < firstUs[i])
+            // The order judges the standstill blocks alone, as before ERRORS joined them: back to back, a
+            // later read's 1001 may be sent in the turn that received the earlier read's 606C.
+            if (b != L::StateBlock::ERRORS && block.window.earliestUs < firstUs[i])
                 firstUs[i] = block.window.earliestUs;
-            if (block.window.latestUs > endUs[i])
+            if (b != L::StateBlock::ERRORS && block.window.latestUs > endUs[i])
                 endUs[i] = block.window.latestUs;
-            if ((b == L::StateBlock::MONITORS && !(block.monitor & L::MONITOR_RELEASED)) ||
-                (b == L::StateBlock::STATUS && (block.statusword & SWITCHED_ON_OR_ENABLED)) ||
+            if ((b == L::StateBlock::ERRORS && (block.errorRegister || block.errorCode)) ||
+                (b == L::StateBlock::MONITORS &&
+                 (!(block.monitor & L::MONITOR_RELEASED) || (faultFree && (block.monitor & L::MONITOR_ALARM)))) ||
+                (b == L::StateBlock::STATUS &&
+                 ((block.statusword & SWITCHED_ON_OR_ENABLED) || (faultFree && (block.statusword & ALARM_BITS)))) ||
                 (b == L::StateBlock::FEEDBACK && block.actualVelocity != 0))
                 return false;
             if (b == L::StateBlock::FEEDBACK)
                 position[i] = block.actualPosition;
         }
     }
-    // Two reports of one standstill: the later read wholly after the earlier one, at the same 6064.
-    if (firstUs[1] <= endUs[0] || position[0] != position[1])
-        return false;
-    moveFenced_ = velocityNeedsStop_ = homeNeedsStop_ = false;
-    lastUs_ = now;
-    return true;
+    // Two reports of one standstill: the later read's MONITORS, STATUS and FEEDBACK wholly after the earlier
+    // read's, at the same 6064.
+    return firstUs[1] > endUs[0] && position[0] == position[1];
 }
 // A complete STATUS and MONITORS report younger than the stop's age cap; at is its earliest bound.
 bool AxisSession::stopState(const L::ReadContext& state, uint64_t maximumAgeUs, uint64_t now,

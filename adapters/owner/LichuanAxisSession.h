@@ -124,11 +124,14 @@ struct StopPolicy {
  * owner's reservation to that new configuration epoch itself, withdrawing nothing a second time.
  *
  * Drive faults: the owner gives this session no EMCY view, so the application routes its own
- * checked fault decision here. cancelMove or cancelEnable with DRIVE_FAULT fences the session for
- * this object's life, across result release, close and open, as clearBlocked() does: requestMove,
- * requestMoveRelative, requestEnable and requestCounterZero are refused, and only a stop and an
- * explicit requestClearAlarm stay admissible. A clear-alarm success does not lift the fence:
- * resuming motion is the application's explicit decision, with a new session object. The owner
+ * checked fault decision here. cancelMove, cancelEnable, cancelVelocity or cancelHome with DRIVE_FAULT
+ * fences the session across result release, close and open, as clearBlocked() does: every move,
+ * velocity run, homing, enable and counter clear is refused, while a stop, an explicit
+ * requestClearAlarm, a mode select, a release and the read-only acknowledgments stay admissible. A
+ * clear-alarm success does not lift the fence by itself: resuming is the application's explicit
+ * decision, made with acknowledgeFaultCleared on two fresh reads, taken after the fault was routed,
+ * that report the fault gone and the drive released at rest (2026-12-10). That needs no new session
+ * object and no MCU restart. The owner
  * receives before it transmits in one turn, so a download queued before the EMCY would leave in the
  * very turn that received it; the application's Transport::beforeTransmit therefore passes its
  * undecided-fault fact to preflight(), which holds that download back.
@@ -895,7 +898,8 @@ class AxisSession {
     /** Clear the possible-motion fences, moveFenced(), velocityNeedsStop() and homeNeedsStop(), on the
      * application's own fresh evidence that the drive stands still (2026-11-17). The caller takes the
      * responsibility a checked stop would otherwise carry; this sends nothing and claims no physical
-     * reference or position. faultBlocked() and clearBlocked() are not standstill facts and stay.
+     * reference or position. faultBlocked() and clearBlocked() are not standstill facts and stay; see
+     * acknowledgeFaultCleared for the former.
      * @param[in] state A complete read of this axis whose MONITORS report running clear and whose
      * FEEDBACK report 606C 0, each block younger than maximumAgeUs and acquired after this session's
      * latest write.
@@ -914,7 +918,7 @@ class AxisSession {
      * report, the absent switch-on and enable bits and a 6064 repeated across the two reads stand for it, as
      * a velocity run's own mode 3 quick stop settles on them. The caller takes the same responsibility as
      * with the one-read form; this sends nothing, claims no position, and faultBlocked() and clearBlocked()
-     * stay.
+     * stay. acknowledgeFaultCleared judges the same two reads for the fault fence.
      * @param[in] earlier The first complete SDO read of this axis: MONITORS, STATUS and FEEDBACK, each block
      * younger than maximumAgeUs and acquired after this session's latest write and earliestUs.
      * @param[in] later The second such read, every block acquired after the last of earlier's. A TPDO
@@ -929,6 +933,32 @@ class AxisSession {
     bool acknowledgeStandstill(const MotorControlCAN::LICHUAN_C::ReadContext& earlier,
                                const MotorControlCAN::LICHUAN_C::ReadContext& later, uint64_t maximumAgeUs,
                                uint64_t nowUs, uint64_t earliestUs = 0) noexcept;
+    /** Lift faultBlocked() on the application's explicit decision and two fresh reads that report the fault
+     * gone and the drive released at rest (2026-12-10). Both reads are judged as the two-read
+     * acknowledgeStandstill judges them, and each must also report 1001 0, 603F 0, 2100 bit 3 (alarm) clear
+     * and 6041 bits 3 and 7 clear, the alarm bits ZH86 p12 and EN86 p12 (OP86 p10) name, which the alarm
+     * clear's completion also judges. This sends nothing and never enables, moves or clears a fault. The caller
+     * takes the responsibility for resuming: the reads cannot show a drive-internal condition they do not
+     * report, such as the enable fault state after FF05 above the pulse ceiling (backlog S21), which only a
+     * drive power cycle has cleared and which the next enable's word-seven guard reports. The possible-motion
+     * fences stay; acknowledgeStandstill clears them on the same two reads.
+     * @param[in] earlier The first complete SDO read of this axis: ERRORS, MONITORS, STATUS and FEEDBACK,
+     * each block younger than maximumAgeUs and acquired at or after this session's latest write, the latest
+     * routed fault and earliestUs.
+     * @param[in] later The second such read, its MONITORS, STATUS and FEEDBACK acquired after the last of
+     * earlier's, as for acknowledgeStandstill; its ERRORS may share a turn with earlier's last reply. A TPDO
+     * decision substitutes for neither.
+     * @param[in] maximumAgeUs Inclusive age guard for every block of both reads in microseconds, or zero to
+     * disable expiry.
+     * @param[in] nowUs Nondecreasing supplied microseconds.
+     * @param[in] earliestUs Inclusive earliest acquisition timestamp for every block of both reads. An
+     * application that received a fault report after the routed fault passes a time after that report.
+     * @return True when faultBlocked() is clear, also when it already was. False, with nothing changed, while
+     * an operation is active or clearBlocked() stands, for reads of another binding or node epoch, or unless
+     * both reads report all of the above with one 6064. */
+    bool acknowledgeFaultCleared(const MotorControlCAN::LICHUAN_C::ReadContext& earlier,
+                                 const MotorControlCAN::LICHUAN_C::ReadContext& later, uint64_t maximumAgeUs,
+                                 uint64_t nowUs, uint64_t earliestUs = 0) noexcept;
     /** @return Retained context of the latest requestClearAlarm, requestCounterZero, requestModeSelect or
      * requestRelease; EMPTY if none was prepared since open. They share this one slot, so a new request of
      * any kind replaces it: actionKind is CLEAR_ALARM, SET_DEVICE_POSITION, SELECT_MODE or RELEASE, and
@@ -941,14 +971,17 @@ class AxisSession {
      * has no positive acknowledgement, so 2301 or 2302 may still hold 1, with undocumented effect.
      * Every later request but a stop is then refused for this object's life, across result release,
      * close and open; nothing here resends either value or can show that the object returned to 0. A new
-     * object, as after an MCU restart, knows nothing, so the application's own record must carry it. */
+     * object, as after an MCU restart, knows nothing, so the application's own record must carry it.
+     * acknowledgeFaultCleared is refused while it stands: fault-free reads of 1001, 603F, 2100 and 6041 do
+     * not show either object back at 0, and a held 1 has undocumented effect on a later alarm or count. */
     bool clearBlocked() const noexcept { return clearBlocked_; }
-    /** @return True once a move or an enable was withdrawn for a reported drive fault, through
-     * cancelMove or cancelEnable with DRIVE_FAULT or preflight()'s driveFault. requestMove,
-     * requestMoveRelative, requestEnable and requestCounterZero are then refused for this object's
-     * life, across result release, close and open; a stop and requestClearAlarm stay admissible,
-     * and a clear's success does not lift it. A new object knows nothing, so the application's own
-     * record must carry the fault across an MCU restart. */
+    /** @return True once a move, velocity run, homing or enable was withdrawn for a reported drive fault,
+     * through cancelMove, cancelVelocity, cancelHome or cancelEnable with DRIVE_FAULT or preflight()'s
+     * driveFault. Every move, velocity run, homing, enable and counter clear is then refused, across result
+     * release, close and open; a stop, requestClearAlarm, a mode select and a release stay admissible. A
+     * clear's success alone does not lift it; acknowledgeFaultCleared does, on two fresh reads that report
+     * the fault gone. A new object knows nothing, so the application's own record must carry the fault
+     * across an MCU restart. */
     bool faultBlocked() const noexcept { return faultBlocked_; }
     /** @return The operation identity requestEnable would run under now, for EnableEvidence::operation;
      * zero without a usable reservation or with identities exhausted. */
@@ -1122,8 +1155,10 @@ class AxisSession {
     MotorControlCAN::AxisReference* clearReference_ = nullptr;
     MotorControlCAN::ActionOutcome clearWithdrawn_ = MotorControlCAN::ActionOutcome::NONE;
     bool clearBlocked_ = false;
-    // A move or enable was withdrawn for a reported drive fault; lasts for this object's life.
+    // A move, velocity run, homing or enable was withdrawn for a reported drive fault, at
+    // faultBlockedUs_ (the latest such withdrawal); lasts until acknowledgeFaultCleared.
     bool faultBlocked_ = false;
+    uint64_t faultBlockedUs_ = 0;
     bool velocityFaultWindow_ = false; // A subsequent independent command ends alarm attribution.
 
     bool usable() const noexcept;
@@ -1186,6 +1221,10 @@ class AxisSession {
                      uint64_t nowUs) const noexcept;
     bool stopState(const MotorControlCAN::LICHUAN_C::ReadContext& state, uint64_t maximumAgeUs,
                    uint64_t nowUs, uint64_t& at) const noexcept;
+    void noteFault(uint64_t nowUs) noexcept;
+    bool releasedAtRest(const MotorControlCAN::LICHUAN_C::ReadContext& earlier,
+                        const MotorControlCAN::LICHUAN_C::ReadContext& later, uint64_t maximumAgeUs,
+                        uint64_t nowUs, uint64_t earliestUs, bool faultFree) const noexcept;
     const MotorControlCAN::LICHUAN_C::ReadContext&
     freshestStopState(const MotorControlCAN::LICHUAN_C::ReadContext& state,
                       MotorControlCAN::LICHUAN_C::StopKind kind, uint64_t maximumAgeUs,

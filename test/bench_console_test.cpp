@@ -300,6 +300,9 @@ void testGate() {
                         {"@1 heartbeat", E::ConsoleGate::ALWAYS},
                         {"@1 pdo 0", E::ConsoleGate::ALWAYS},
                         {"@1 pdo apply timer 100", E::ConsoleGate::IDLE_BENCH},
+                        {"@1 persistence save parameters", E::ConsoleGate::IDLE_BENCH},
+                        {"@1 rpdo send 4 000B", E::ConsoleGate::IDLE_BENCH},      // 2026-12-10: owner work.
+                        {"@1 node-setting confirm before", E::ConsoleGate::IDLE_BENCH},
                         {"@1 debug", E::ConsoleGate::ALWAYS},
                         {"@1 debug off", E::ConsoleGate::ALWAYS},
                         {"@1 debug raw", E::ConsoleGate::IDLE_BENCH},
@@ -2048,7 +2051,8 @@ void testPairedVelocity() {
 } // namespace
 
 // Fix round c, item 2: the console's one commissioning helper attaches over an armed node's session and
-// target, once, so that its persistence commands reach their own prerequisite reads; nothing is sent.
+// target, once until detached, so that its persistence commands reach their own prerequisite reads; nothing
+// is sent.
 void testCommissioningAttachment() {
     scenario = "commissioning attachment";
     std::unique_ptr<Rig> r(new Rig);
@@ -2058,9 +2062,14 @@ void testCommissioningAttachment() {
     CHECK(!r->console.attachCommissioning(0, *c) && !r->console.attachCommissioning(3, *c));
     CHECK(r->console.attachCommissioning(1, *c));
     CHECK(!r->console.attachCommissioning(1, *c) && !r->console.attachCommissioning(2, *c)); // Once.
+    CHECK(r->console.commissioningNode() == 1 && r->console.commissioningSlot() == 0);
+    // Holding nothing, it detaches; then it may attach again.
+    CHECK(!r->console.commissioningHeld() && r->console.detachCommissioning() && r->console.detachCommissioning());
+    CHECK(r->console.commissioningNode() == 0 && r->console.commissioningSlot() == E::BENCH_ROUTE_SLOTS);
+    CHECK(r->console.attachCommissioning(1, *c) && r->console.detachCommissioning());
     CHECK(r->driver.requests.size() == sent);
-    // Without the block (main.cpp could not place it), the console's persistence is refused at once with its
-    // reason and nothing is transmitted; arming and motion do not depend on it.
+    // Without a helper (no placement, as before `o` set one), the console's persistence is refused at once with
+    // its reason and nothing is transmitted; arming and motion do not depend on it.
     std::unique_ptr<Rig> bare(new Rig);
     bare->open();
     const size_t before = bare->driver.requests.size();
@@ -2070,21 +2079,18 @@ void testCommissioningAttachment() {
           reply.find("\"type\":\"terminal\"") == std::string::npos);
     CHECK(bare->driver.requests.size() == before);
 }
-// A bump heap that records each request, and refuses the commissioning helper's block on request.
+// A bump heap that records each request.
 struct RecordingHeap {
     std::vector<unsigned char> pool = std::vector<unsigned char>(1u << 18);
     size_t used = 0;
     std::vector<size_t> sizes;
     unsigned releases = 0;
-    bool refuseCommissioning = false;
     E::BenchAllocator allocator() {
         E::BenchAllocator result;
         result.context = this;
         result.allocate = [](void* context, size_t alignment, size_t size) -> void* {
             RecordingHeap& h = *static_cast<RecordingHeap*>(context);
             h.sizes.push_back(size);
-            if (h.refuseCommissioning && size == sizeof(E::ProbeCommissioning))
-                return nullptr;
             const uintptr_t base = reinterpret_cast<uintptr_t>(h.pool.data());
             const uintptr_t start = (base + h.used + alignment - 1) & ~uintptr_t(alignment - 1);
             if (start + size > base + h.pool.size())
@@ -2096,34 +2102,124 @@ struct RecordingHeap {
         return result;
     }
 };
-// 2026-12-05: a pair arming (Te) or a second console arming needs both nodes' three axis blocks, so the
-// commissioning helper (prompt 57) is placed only once every controlled node has its axis, over the first node
-// placed, and tried once. Before, main.cpp tried it right after the first axis, between a pair's two placements.
-void testCommissioningAfterAxes() {
-    scenario = "commissioning after both axes";
-    for (unsigned refuse = 0; refuse != 2; ++refuse) {
-        RecordingHeap heap;
-        heap.refuseCommissioning = refuse;
-        std::unique_ptr<Rig> r(new Rig(false));
-        r->open();
-        const size_t sent = r->driver.requests.size();
-        const E::BenchAllocator allocator = heap.allocator();
-        CHECK(!r->console.placeCommissioning(allocator) && heap.sizes.empty()); // No axis yet.
-        CHECK(r->console.placeAxis(1, r->one, r->route.enableFaultHold(1), allocator) && heap.sizes.size() == 3);
-        // Node 2 is controlled and has no axis: its blocks come first, so nothing is allocated now.
-        CHECK(!r->console.placeCommissioning(allocator) && heap.sizes.size() == 3);
-        CHECK(r->console.commissioningNode() == 0);
-        CHECK(r->console.placeAxis(2, r->two, r->route.enableFaultHold(2), allocator) && heap.sizes.size() == 6);
-        E::ProbeCommissioning* helper = r->console.placeCommissioning(allocator);
-        CHECK(heap.sizes.size() == 7 && heap.sizes[6] == sizeof(E::ProbeCommissioning));
-        CHECK(bool(helper) == !refuse && r->console.commissioningNode() == (refuse ? 0u : 1u));
-        // Placed or refused, it is never tried again, and both axes stay placed.
-        CHECK(r->console.placeCommissioning(allocator) == helper && heap.sizes.size() == 7 && heap.releases == 0);
-        CHECK(r->console.hasAxis(1) && r->console.hasAxis(2));
-        if (helper) // Attached over node 1's session and target: the console refuses a second attachment.
-            CHECK(!r->console.attachCommissioning(1, *helper) && !r->console.attachCommissioning(2, *helper));
-        CHECK(r->driver.requests.size() == sent); // Placement sends nothing.
+// main.cpp's record arena as the commissioning helper's placement: refused while a bench record holds it.
+struct CommissioningArena {
+    enum { KIND = 9, OTHER = 7 };
+    struct Other {
+        char bytes[16] = {};
+    };
+    alignas(E::ProbeCommissioning) unsigned char memory[sizeof(E::ProbeCommissioning)];
+    E::BenchArena arena;
+    Rig* rig = nullptr;
+    bool recordHeld = false;
+    unsigned calls = 0;
+    explicit CommissioningArena(Rig& r) : rig(&r) { arena.adopt(memory, sizeof memory); }
+    E::BenchConsole::CommissioningPlacement placement() {
+        E::BenchConsole::CommissioningPlacement value;
+        value.context = this;
+        value.place = [](void* context, const E::AxisSession& session, L::ReadTarget& target) -> E::ProbeCommissioning* {
+            CommissioningArena& a = *static_cast<CommissioningArena*>(context);
+            ++a.calls;
+            E::AxisSession* own = &session == &a.rig->one ? &a.rig->one : &session == &a.rig->two ? &a.rig->two : nullptr;
+            if (!own || a.recordHeld || !a.arena.clear(true))
+                return nullptr;
+            return a.arena.acquire<E::ProbeCommissioning>(KIND, true, a.rig->firmware.owner(), a.rig->services,
+                                                          *own, target);
+        };
+        return value;
     }
+};
+// 2026-12-10 (A2 on image K): the commissioning helper was a heap block placed after every controlled node had
+// armed, and after `o` and two armings no block was left, so `rpdo send` was refused by the console's guard. It
+// now lives in the record arena and the first commissioning line places it over the selected axis: after one
+// arming and the record's release, `rpdo send 4 000B` reaches the helper's own refusal (no RPDO4 setting) and
+// sends nothing. A held arena refuses the line first; a helper that holds work keeps the arena and its node.
+void testCommissioningPlacement() {
+    scenario = "commissioning placement";
+    std::unique_ptr<Rig> r(new Rig);
+    std::unique_ptr<CommissioningArena> a(new CommissioningArena(*r));
+    uint32_t trial = 0;
+    velocityRig(*r, trial);
+    CHECK(r->run(velocityArming(trial)).failure == E::RouteFailure::NONE); // TB1.
+    r->turns(2);
+    CHECK(has(r->notices, "route=arm-velocity"));
+    r->release(); // `r`
+    r->console.setCommissioningPlacement(a->placement());
+    CHECK(has(r->command("@2 useaddr 1", 20), "\"ok\":true"));
+    const size_t sent = r->driver.requests.size();
+    // A bench record holds the arena: refused before the console sees the line; nothing placed.
+    a->recordHeld = true;
+    std::string reply = r->command("@3 rpdo send 4 000B", 20);
+    CHECK(has(reply, "\"id\":3,\"command\":\"rpdo\",\"ok\":false") &&
+          has(reply, "commissioning_needs_record_arena_release_bench_record"));
+    CHECK(a->calls == 1 && a->arena.kind() == 0 && r->console.commissioningNode() == 0);
+    // Released: the same line places the helper over node 1 and reaches its own refusal.
+    a->recordHeld = false;
+    reply = r->command("@4 rpdo send 4 000B", 20);
+    if (!has(reply, "a held RPDO setting of that number confirmed by readback is required"))
+        std::fprintf(stderr, "%s\n", reply.c_str());
+    CHECK(has(reply, "\"id\":4,\"command\":\"rpdo\",\"ok\":false") &&
+          has(reply, "a held RPDO setting of that number confirmed by readback is required"));
+    CHECK(a->calls == 2 && a->arena.kind() == CommissioningArena::KIND);
+    CHECK(r->console.commissioningNode() == 1 && r->console.commissioningSlot() == 0);
+    CHECK(!r->console.commissioningHeld() && !r->console.holds());
+    // The same node reuses it; node 2 has no arming, so no helper is placed over it and the console refuses.
+    r->command("@5 rpdo send 4 000B", 20);
+    CHECK(a->calls == 2);
+    CHECK(has(r->command("@6 useaddr 2", 20), "\"ok\":true"));
+    reply = r->command("@7 rpdo send 4 000B", 20);
+    CHECK(has(reply, "exact_externally_reviewed_plan_prerequisites_and_handoff_guard_required") && a->calls == 2);
+    CHECK(r->console.commissioningNode() == 1);
+    CHECK(r->driver.requests.size() == sent);
+    // A save holds the helper from its start until its result is released: it cannot be detached meanwhile,
+    // so main.cpp's arena refuses every other record (reason commissioning).
+    CHECK(has(r->command("@8 useaddr 1", 20), "\"ok\":true"));
+    reply = r->command("@9 persistence save parameters", 2000);
+    if (!has(reply, "\"result\":\"accepted\""))
+        std::fprintf(stderr, "%s\n", reply.c_str());
+    CHECK(has(reply, "\"result\":\"accepted\"") && has(reply, "\"type\":\"terminal\""));
+    CHECK(r->console.commissioningHeld() && !r->console.detachCommissioning() && r->console.commissioningNode() == 1);
+    const size_t operation = reply.find("\"operation_id\":");
+    CHECK(operation != std::string::npos);
+    const std::string id = reply.substr(operation + 15, reply.find_first_of(",}", operation) - operation - 15);
+    CHECK(has(r->command("@10 release " + id, 20), "\"ok\":true") && !r->console.holds());
+    CHECK(!r->console.commissioningHeld() && r->console.detachCommissioning() && r->console.commissioningNode() == 0);
+    // Detached and idle, the arena takes another record, and the next commissioning line builds a new helper.
+    CHECK(a->arena.acquire<CommissioningArena::Other>(CommissioningArena::OTHER, true) &&
+          a->arena.kind() == CommissioningArena::OTHER);
+    reply = r->command("@11 rpdo send 4 000B", 20);
+    CHECK(has(reply, "a held RPDO setting of that number confirmed by readback is required"));
+    CHECK(a->calls == 3 && a->arena.kind() == CommissioningArena::KIND && r->console.commissioningNode() == 1);
+    wholeLines(r->uart.output);
+}
+// S29 and S40 (2026-12-10): after the console phase the same boot can run the soak and the PDO experiment.
+// Once every console result is released, the arming record released and the route sessions closed (`x`), the
+// owner holds no SDO, reservation or NMT work and the application holds no read, which are the soak's and the
+// PDO experiment's own BUSY conditions, and a new owner sequence on node 1 is admitted.
+void testConsolePhaseLeavesOwnerIdle() {
+    scenario = "console phase leaves owner idle";
+    std::unique_ptr<Rig> r(new Rig);
+    uint32_t trial = 0;
+    velocityRig(*r, trial);
+    CHECK(r->run(velocityArming(trial)).failure == E::RouteFailure::NONE);
+    r->turns(2);
+    r->release();
+    const std::string identity = r->command("@2 read identity", 600);
+    CHECK(has(identity, "\"outcome\":\"SUCCESS\""));
+    const size_t operation = identity.find("\"operation_id\":");
+    CHECK(operation != std::string::npos);
+    const std::string id = identity.substr(operation + 15, identity.find_first_of(",}", operation) - operation - 15);
+    // While the read is retained the console holds: main.cpp refuses S, J and x with reason console.
+    CHECK(r->console.holds());
+    CHECK(has(r->command("@3 release " + id, 20), "\"ok\":true") && !r->console.holds());
+    // The arming's open sessions still reserve both nodes: the soak's BUSY. `x` closes them.
+    CHECK(r->firmware.owner().resources().reservations != 0);
+    uint8_t closed = 0;
+    CHECK(!r->route.closeSessions(closed) && closed);
+    const MotorControlCANOwner::OwnerResources resources = r->firmware.owner().resources();
+    CHECK(!resources.queued && !resources.active && !resources.retained && !resources.reservations &&
+          !resources.nmtPending && !resources.nmtRetained);
+    CHECK(r->firmware.app().readContext().state == M::ReadState::EMPTY && !r->firmware.evidence().record());
 }
 // 2026-12-05 (HM5): the limits snapshot's RouteWork goes back to the heap once its record is released, before the
 // armings, and the arming still hands the snapshot to the console axis: copyLimits reads BenchRoute's own copy.
@@ -2181,7 +2277,8 @@ void testArmingAfterRouteWorkRelease() {
 int main() {
     testTwoArmedAxes();
     testCommissioningAttachment();
-    testCommissioningAfterAxes();
+    testCommissioningPlacement();
+    testConsolePhaseLeavesOwnerIdle();
     testArmingAfterRouteWorkRelease();
     testGate();
     testInputAndOutput();

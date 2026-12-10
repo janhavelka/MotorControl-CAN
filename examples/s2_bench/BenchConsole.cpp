@@ -158,13 +158,15 @@ ConsoleGate benchConsoleGate(const ConsoleLine& line) noexcept {
         return is(first, "inspect") || is(first, "cancel") || is(first, "release") ? ConsoleGate::ALWAYS
                                                                                    : ConsoleGate::IDLE_LISTING;
     // Every route that admits owner work, changes the shared selection, the owner's counters or a
-    // binding's configuration epoch, or drains the owner's diagnostic copies.
+    // binding's configuration epoch, or drains the owner's diagnostic copies. `rpdo` and `node-setting`
+    // (prompt 61) write and read through the owner in every form; they were missing until 2026-12-10.
     static const char* const work[] = {"host",        "useaddr",       "probe",          "read",
                                        "nmt",         "capture-read",  "communication",  "persistence",
                                        "driver",      "io",            "control",        "tuning",
                                        "velocity",    "move",          "moveby",         "moveto",
                                        "enable",      "stop",          "alarm-clear",    "position-clear",
-                                       "stepsperturn", "mode",         "motor-release"};
+                                       "stepsperturn", "mode",         "motor-release",  "rpdo",
+                                       "node-setting"};
     if (oneOf(name, work, sizeof work / sizeof work[0]))
         return ConsoleGate::IDLE_BENCH;
     if ((is(name, "limits") && (is(first, "guard") || is(first, "travel"))) ||
@@ -259,6 +261,7 @@ bool BenchConsole::attachCommissioning(unsigned node, ProbeCommissioning& commis
         return false;
     commissioning_ = &commissioning;
     commissioningNode_ = node;
+    commissioningSlot_ = slotFor(node);
     return true;
 }
 bool BenchConsole::attachAxis(unsigned node, BenchAxis& axis) noexcept {
@@ -291,32 +294,39 @@ BenchAxis* BenchConsole::placeAxis(unsigned node, AxisSession& session, EnableFa
     }
     AxisRecords* records = new (blocks[2].memory) AxisRecords();
     axis = new (blocks[1].memory) BenchAxis(firmware_, session, blocks[0].memory, *records, &hold);
-    if (!firstSession_) {
-        firstSession_ = &session;
-        firstNode_ = node;
-    }
     return axis;
 }
-ProbeCommissioning* BenchConsole::placeCommissioning(const BenchAllocator& allocator) noexcept {
-    if (commissioning_ || commissioningTried_ || !firstSession_ || !allocator.allocate || !allocator.release)
-        return commissioning_;
-    // The first node's axis must still be the one placed over its session (the table may have been edited).
-    if (!hasAxis(firstNode_) || &axes_[slotFor(firstNode_)]->motion.session() != firstSession_)
+bool BenchConsole::commissioningHeld() const noexcept {
+    return commissioning_ && (commissioning_->kind() != CommissioningKind::NONE || commissioning_->retained() ||
+                              !commissioning_->preparationStatus().isOk() ||
+                              commissioning_->recordedNodeBaseline().known);
+}
+bool BenchConsole::detachCommissioning() noexcept {
+    if (!commissioning_)
+        return true;
+    if (commissioningHeld() || !console_.selectAxisServices(nullptr, nullptr))
+        return false;
+    commissioning_ = nullptr;
+    commissioningNode_ = 0;
+    commissioningSlot_ = BENCH_ROUTE_SLOTS;
+    return true;
+}
+// A commissioning line acts on the selected axis: place the helper there unless it already is. Every
+// refusal here comes before the console sees the line, so nothing is sent.
+const char* BenchConsole::placeCommissioning() noexcept {
+    const unsigned node = selectedNode();
+    if (!placement_.place || !hasAxis(node) ||
+        (commissioning_ && commissioningNode_ == node && commissioningSlot_ == slotFor(node)))
+        return nullptr; // No axis to place over, or already there: the console judges the line itself.
+    // A helper over another node that still holds something stays: the console then refuses the line for
+    // its target, and that node's retained work is never dropped to serve this one.
+    if (!detachCommissioning())
         return nullptr;
-    for (unsigned slot = 0; slot < BENCH_ROUTE_SLOTS; ++slot)
-        if (firmware_.nodes().controlled(slot) && !axes_[slot])
-            return nullptr; // That node's arming comes first: its three blocks need the memory more.
-    commissioningTried_ = true;
-    void* block = allocator.allocate(allocator.context, alignof(ProbeCommissioning), sizeof(ProbeCommissioning));
-    if (!block)
-        return nullptr;
-    ProbeCommissioning* helper = new (block) ProbeCommissioning(firmware_.owner(), firmware_.services(), *firstSession_,
-                                                                axes_[slotFor(firstNode_)]->target);
-    if (attachCommissioning(firstNode_, *helper))
-        return helper;
-    helper->~ProbeCommissioning();
-    allocator.release(allocator.context, block);
-    return nullptr;
+    BenchAxis& axis = *axes_[slotFor(node)];
+    ProbeCommissioning* helper = placement_.place(placement_.context, axis.motion.session(), axis.target);
+    if (!helper)
+        return "commissioning_needs_record_arena_release_bench_record";
+    return attachCommissioning(node, *helper) ? nullptr : "commissioning_attachment_refused";
 }
 void BenchConsole::remember() noexcept {
     const L::ReadTarget* current = firmware_.app().selected();
@@ -453,6 +463,11 @@ const char* BenchConsole::lineGate(const ConsoleLine& parsed, uint64_t now, cons
         reason = "read_width_policy_pending_release_bench_record";
     if (!reason)
         reason = motionRefusal(parsed, now, guardUs);
+    // The commissioning helper is placed on demand, only once nothing else refuses the line.
+    const char* name = parsed.token(0);
+    if (!reason && (is(name, "persistence") || is(name, "communication") || is(name, "rpdo") ||
+                    is(name, "node-setting") || (is(name, "pdo") && is(parsed.token(1), "apply"))))
+        reason = placeCommissioning();
     return reason;
 }
 

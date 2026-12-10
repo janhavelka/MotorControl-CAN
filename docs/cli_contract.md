@@ -498,9 +498,15 @@ any write, a run without room for 15 service budgets beside it. The velocity
 `TRIAL_PLAN` ends in `si=`. `Tk<node>,<trial>,1` (runner `--command
 acknowledge-standstill`) takes two fresh full reads and passes them to the
 two-read `AxisSession::acknowledgeStandstill`. It writes nothing and prints
-`TRIAL_STANDSTILL before=<hex> acknowledged=<0|1> after=<hex>`: bit 0 the move
-fence, bit 1 velocity needs a stop, bit 2 homing needs a stop, and `ff` when the
-standstill check did not pass. The [route table](hardware_bench.md#attended-bench-routes)
+`TRIAL_STANDSTILL before=<hex> acknowledged=<0|1> after=<hex> fault=<0|1>`: bit 0
+the move fence, bit 1 velocity needs a stop, bit 2 homing needs a stop, bit 3 the
+fault block, and `ff` when the standstill check did not pass. The optional fourth
+field, `Tk<node>,<trial>,1,1` (runner `--acknowledge-fault`, 2026-12-10), also
+requires both reads to report `1001` and `603F` 0, the `2100` alarm bit and
+`6041` bits 3 and 7 clear, and first calls `AxisSession::acknowledgeFaultCleared`,
+which lifts the fault block a routed drive fault left; its refusal ends the route
+`why=acknowledge-fault`. Older images refuse that line at parse and print no
+`fault=`. The [route table](hardware_bench.md#attended-bench-routes)
 gives the checks and failures.
 
 ## Finite motion and actions (prompt 42)

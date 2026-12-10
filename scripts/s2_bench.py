@@ -67,7 +67,16 @@ the same 6064 (2100 running and alarm admitted). It retires the bench session's 
 the needs-stop a velocity run leaves when its own quick stop ended DEADLINE on a released, still drive, without
 an MCU reset. It writes nothing: never an enable, a fault clear, a stop or motion; any other report is refused
 and nothing changes. Attended like a settings route (an attendant, or the user's waiver), but it counts no
-motion or settings case and needs no campaign.
+motion or settings case and needs no campaign. With --acknowledge-fault (2026-12-10, A3; the line's optional last
+field, still protocol 21) both reads must also report 1001 0, 603F 0, the 2100 alarm bit clear and 6041 bits 3 and
+7 clear, and AxisSession::acknowledgeFaultCleared first lifts the session's fault fence on the same pair: the
+fence a routed drive fault (an EMCY during a velocity run, a move, homing or an enable) leaves, which before
+needed an MCU restart. Run it after the alarm clear (clear-alarm) and on reads taken after it; it clears no
+fault itself, and the attendant takes the responsibility for resuming on a drive whose reads show none (a
+drive-internal state such as backlog S21's is not in them). TRIAL_STANDSTILL then prints fault=1; a refusal
+for reads that still show a fault ends PREREQUISITE error, alarm or fault, and the session's own refusal
+(clearBlocked, reads before the routed fault) REFUSED acknowledge-fault with every fence unchanged. An image
+older than this field refuses the four-field line at parse, before anything is sent.
 
 The same alert, "ALERT: node N MAY BE MOVING: the enable failed after word 15 and no stop left; use the
 cutoff", follows a released-start enable record (start 2) whose enable did not succeed after its word 15 may
@@ -778,6 +787,8 @@ def trial_line(args, parser):
         fields += [1]
     elif args.command == "acknowledge-standstill":
         fields += [1]  # BenchRoute.cpp SAVE_FIELDS: node, trial, attended.
+        if args.acknowledge_fault:
+            fields += [1]  # The optional last field: also acknowledge the session's fault fence (A3).
     elif args.command == "restore":
         if not args.persistent:
             parser.error("restore writes the drive's stored parameters (2300=1, restore factory settings): --persistent "
@@ -894,6 +905,8 @@ def trial_line(args, parser):
         parser.error("--backup-guard belongs to restore")
     if args.command != "restore" and args.replace_backup:
         parser.error("--replace-backup belongs to restore")
+    if args.command != "acknowledge-standstill" and args.acknowledge_fault:
+        parser.error("--acknowledge-fault belongs to acknowledge-standstill")
     if args.stop_interval_ms is not None and args.command not in STOP_ROUTES + (
             "position-change", "velocity", "velocity-change", "velocity-nmt"):
         parser.error("--stop-interval-ms belongs to position, relative, move, position-change and the velocity routes")
@@ -2212,6 +2225,11 @@ def dry_run(args, fields):
             print("  then AxisSession::acknowledgeStandstill on that pair: it retires this session's possible-"
                   "motion fences (move, velocity and homing needs-stop) only; nothing is written, never an "
                   "enable, a fault clear, a stop or motion; TRIAL_STANDSTILL prints the fences before and after")
+            if len(fields) > 3:
+                print("  --acknowledge-fault: both reads must also report 1001 0, 603F 0, the 2100 alarm bit clear "
+                      "and 6041 bits 3 and 7 clear, and AxisSession::acknowledgeFaultCleared first lifts the "
+                      "fault fence (bit 3, 08) on the same pair; it clears no fault, and the drive-internal state of "
+                      "backlog S21 is not in the reads")
         if args.command == "backup-compare":
             print("  fix round f2: DRIVER, SOFT_LIMITS, IO_INPUT_CONFIGURATION, CONTROL and MOTION_PARAMETERS read "
                   "again, then compareBackup against this node's backup in firmware RAM and the typed "
@@ -2335,6 +2353,10 @@ def arguments(argv):
     trial.add_argument("--replace-backup", action="store_true",
                        help="restore: replace this node's backup although its earlier restore may have taken effect "
                             "(fix round f2); without it the firmware refuses before any read")
+    trial.add_argument("--acknowledge-fault", action="store_true",
+                       help="acknowledge-standstill: also lift the session's fault fence on the same two reads, "
+                            "which must then report no fault (AxisSession::acknowledgeFaultCleared, 2026-12-10); "
+                            "it clears no fault itself")
     trial.add_argument("--persistent", action="store_true",
                        help="save: the operator's explicit statement that a persistent 2300=2 write is intended")
     move = parser.add_argument_group("move: the reviewed measurement record's evidence, never defaulted")

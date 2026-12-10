@@ -413,7 +413,8 @@ capture stay lazy. Replacing the arena's occupant restarts that collector's own 
 identities still increase. `M` prints the totals and each internal region as `start:size:free:largest` in
 heap-walk order, the reservation mask (bits route, session 1, session 2, arena: `0f` when all are granted; images
 before 2026-12-05 had a fifth bit, `RouteWork`, and printed `1f`), the arena's occupant
-(0 none, 1 raw, 2 PDO, 3 `D`, 4 `K`, 5 `H`, 6 typed acquisition, 7 route, 8 soak) and last `work=`, the bytes `RouteWork`
+(0 none, 1 raw, 2 PDO, 3 `D`, 4 `K`, 5 `H`, 6 typed acquisition, 7 route, 8 soak, 9 the console's commissioning
+helper since 2026-12-10) and last `work=`, the bytes `RouteWork`
 holds at that moment (0 when none is placed; earlier images print no `work=`). It sends nothing.
 
 On image `27b439ea` the second independent console arming refused with 18,340 bytes free. The first
@@ -442,6 +443,7 @@ arming (`Te`) places both nodes' blocks at once. The image now makes three chang
 2. The console's commissioning helper (`ProbeCommissioning`, 15,728 bytes) is placed only once every controlled
    node has its axis, over the first node armed, and is tried once. Before, it was tried right after the first
    axis, between a pair arming's two placements. Without it the console's persistence commands stay refused.
+   Superseded on 2026-12-10: the helper now lives in the record arena (below).
 3. Static DRAM shrinks by 2,160 bytes, which moves `_heap_start` from `0x3FFCF258` to `0x3FFCE9E8`. The
    reviewed experiment plans (identity, raw evidence and the PDO experiments) live in the record arena's tail,
    past the record that copies them, instead of a 1,016-byte static block. The owner task's four line buffers share one 512-byte
@@ -459,6 +461,44 @@ else allocated in between, the freed block merges with its free neighbours, so `
 gives it; this order is not yet measured, so read `M` after `o`, `TB1` and `TB2`. Each arming copies its node's
 snapshot only while it is still within the console's move age. After both armings, a route that needs `RouteWork`,
 a new limits snapshot included, can be refused `reason=memory` until the next boot.
+
+On image `65cc7e97` (image K, 2026-12-10) the commissioning helper never fit. The `HEAP` lines read 62,092 bytes
+free (largest block 47,104) before `o`, 26,824 (13,312) after it, 14,804 (7,680) after `TB1` and 2,784 (1,280)
+after `TB2`, against one 15,728-byte block. Without a helper the console refused `rpdo send 4 000B` with its guard
+(`exact_externally_reviewed_plan_prerequisites_and_handoff_guard_required`), before anything was sent. The helper
+now shares the record arena (occupant 9). A commissioning line and a bench record never run together, so they
+never need the arena at once, and the helper takes no heap:
+
+- The first `persistence`, `communication`, `rpdo`, `node-setting` or `pdo apply` console line places the helper
+  over the selected node, just before the console dispatches the line. That node must have been armed (`TY`,
+  `TB` or a pair), because the helper uses its route session and its axis target. Without an armed node, or
+  with no node selected, nothing is placed and the console refuses the line itself.
+- While the arena holds a record (a trial record before `r`, a raw, PDO, `D`, `K` or `H` record, a typed
+  acquisition or an unsettled soak), the line is refused `commissioning_needs_record_arena_release_bench_record`
+  before anything is sent. Release the record first.
+- While the helper holds a context, a retained result, a preparation failure or a recorded node-setting baseline,
+  it keeps the arena: `T` lines are refused `TRIAL_REFUSED reason=commissioning`, the soak `SOAK_REFUSED
+  reason=commissioning`, and `D`, `K`, `H`, the raw and PDO experiments and typed acquisitions cannot place their
+  records. Releasing the console result (`@ID release OP`) frees it. A released `node-setting set` records the
+  2203 baseline that a later `node-setting restore` writes back, and the helper never clears it, so after a
+  node setting the arena stays with the helper until an MCU reset, which also loses that baseline.
+- An idle helper is replaced by the next record like any idle record; the next commissioning line builds a new
+  one. When the selection moves to another armed node, an idle helper is rebuilt over that node; one that holds
+  something stays, and the console refuses the other node's line for its target.
+
+For a node-1 RPDO line (A2): `o`, `TB1` (its record dumps), `r`, `@1 useaddr 1`, `@2 rpdo send 4 000B`. `TB2` is
+not needed. Expected heap, from the image K readings: about 14,800 bytes free (largest 7,680) after `TB1`,
+unchanged by `r`, `useaddr` and the RPDO line; about 2,780 (1,280) if `TB2` also runs. Without an `rpdo configure`
+held for RPDO4 the helper refuses the send (`a held RPDO setting of that number confirmed by readback is
+required`) before anything is sent.
+
+The soak after a console phase needs no MCU reset. Release every console result (`@ID release OP`, or
+`release-all` in `s2_bench_console.py`), dump and release the bench record (`d`, `r`), close the route sessions
+(`x`), then send `S...`. `x` is refused `console` while the console still holds a result, a trace, a monitor or
+a scan. Open route sessions (any `T` route, armings included) keep owner reservations, and the soak refuses
+them as `busy`. The soak takes the arena and no heap; an idle commissioning helper gives the arena up. The
+console's own blocks (about 35 KB after `o`, plus about 12 KB per armed node) stay allocated until the next boot:
+the CAN runtime binds the console for the rest of the boot.
 
 ## Communication soak
 
@@ -644,6 +684,30 @@ the check did not pass). It retires, without an MCU reset, the needs-stop fence 
 leaves when its own quick stop ends `DEADLINE` on a released, still drive; runs 382 to 385 and 395
 to 398 of 2026-12-05 each needed a guarded reset for it. Neither addition has run on hardware. The [route table](../../docs/hardware_bench.md#attended-bench-routes) gives the checks
 and failures.
+
+`Tk<node>,<trial>,1,1` (2026-12-10, still protocol 21), the runner's `acknowledge-standstill
+--acknowledge-fault`, also lifts the session's fault fence (`faultBlocked()`, bit 3 of
+`TRIAL_STANDSTILL`, `08`). A routed drive fault leaves that fence, for example an EMCY during
+a velocity run. Before this field it needed an MCU restart, as in runs 171 to 209 of
+2026-12-10. Both reads must then also show `1001` 0, `603F` 0, the `2100` alarm bit clear and
+`6041` bits 3 and 7 clear. A failure ends `PREREQUISITE` `error`, `alarm` or `fault`. The
+session's `AxisSession::acknowledgeFaultCleared` judges the same pair first. It refuses reads
+from before the routed fault or the latest write, and refuses while `clearBlocked()` stands; such
+a refusal ends `REFUSED acknowledge-fault` with every fence unchanged. The route still writes
+nothing and clears no fault. Run it after `clear-alarm` on a drive whose reads show the alarm
+gone. The attendant takes responsibility for resuming: a drive-internal state such as backlog
+S21's enable fault after `FF05` is not in those reads, and the next enable's word-seven guard
+reports it. `TRIAL_STANDSTILL` ends in `fault=<0|1>`, the line's own field. An image older than
+the field refuses the four-field line at parse, so nothing is sent. Host-tested only.
+
+After a drive power cycle or boot-up with a session still open, every route on that node is refused
+`reservation` until `x` closes the session, even reads. The boot-up and the marker that reopens
+the route invalidate the session's owner reservation, and `close-sessions` prints the kept facts
+(`kept<node>=`, `SessionKept`: 01 move, 02 clear block, 04 fault, 08 velocity stop, 10 home stop,
+20 written). With `20` alone, only the next enable from start 1 is refused. The order is: boot-up,
+NMT pre-operational, the marker (`y` or `z`), release any held record (`r`), `x`, then a read route
+on the node. If the fault bit stays, run `Tk<node>,<trial>,1,1` on reads that show the fault gone.
+None of these steps needs an MCU restart.
 
 Protocol 19 adds a B4 case and inclusive command-step window to the existing
 `move` and `velocity` commands. Take a `limits-snapshot` of each released,

@@ -237,6 +237,17 @@ Examples, console and tools:
 - `AxisSession::requestClearAlarm` and `requestCounterZero`; `clearBlocked()` and
   `faultBlocked()` refuse later requests, except a stop, after an uncertain clear or a
   fault withdrawal.
+- `AxisSession::acknowledgeFaultCleared` lifts `faultBlocked()` on the application's explicit
+  decision, without a new session object or an MCU restart. Before it, every routed drive
+  fault (for example an EMCY during a velocity run, bench runs 171 to 209 on 2026-12-10)
+  needed an MCU restart. It needs two complete SDO reads taken after the session's
+  latest write and after the routed fault. Both must report the drive released at rest, as
+  for the two-read `acknowledgeStandstill`, and `1001` 0, `603F` 0, the `2100` alarm bit
+  clear and `6041` bits 3 and 7 clear. It sends nothing and clears no fault. It is refused
+  while an operation is active and while `clearBlocked()` stands. The possible-motion fences
+  keep their own acknowledgment. The reads cannot show a drive-internal state that they do
+  not report, such as backlog S21's enable fault after `FF05`; the application takes that
+  responsibility. Host-tested; not yet run on the bench.
 
 ### Position moves and homing
 
@@ -460,6 +471,11 @@ Examples, console and tools:
 - S2 bench tools: `s2_bench.py`, `s2_flash.py`, `s2_soak.py`, `s2_pdo.py`,
   `s2_evidence.py`, `s2_smoke.py`, `s2_bench_console.py`, `s2_uart_compare.py`,
   `s2_console_account.py` and `sync_watch.py`. The bench route protocol is 21.
+- `s2_bench.py --command acknowledge-standstill --acknowledge-fault` sends the `k` line's
+  optional last field (`Tk<node>,<trial>,1,1`; still protocol 21; older images refuse the
+  line at parse, before anything is sent). The route then also requires fault-free reads
+  and calls `acknowledgeFaultCleared` on the same pair. `TRIAL_STANDSTILL` adds `fault=`,
+  and its fence byte shows `faultBlocked()` as bit 3 (`08`).
 - `s2_flash.py --flash` and `--reset` require released-and-still evidence of each node
   (or the owner's attended statement) and verify the boot banner. `s2_bench.py` records
   an unrequested restart as an alert.
@@ -485,6 +501,13 @@ Examples, console and tools:
 - The S2 bench `x` command no longer drops stop evidence from an enabled drive
   (`AxisSession::closeDropsStopEvidence()`), and the S2 routes refuse an unresolved route
   before opening a session.
+- The S2 bench console's commissioning helper (`persistence`, `communication`, `rpdo`,
+  `node-setting`, `pdo apply`) no longer needs a 15,728-byte heap block, which image
+  `65cc7e97` never had after `o` and its armings, so `rpdo send` was always refused by the
+  console's guard. The first commissioning line places it in the bench's record arena over
+  the selected, armed node; it is refused before anything is sent while a bench record holds
+  the arena, and while the helper holds work or a node-setting baseline, `T` lines and the
+  soak are refused `reason=commissioning`. Host-tested; not yet run on the bench.
 - Matched server aborts are no longer ignored while the next SDO segment is staged.
 - The directed binary64 conversion checks both neighboring directions.
 

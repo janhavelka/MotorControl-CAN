@@ -227,9 +227,11 @@ GRAMMAR = (
         "home24:u detail24:i switch24:x home29:u detail29:i switch29:x"),
     Row("TRIAL_INPUT_EDIT", "TRIAL_INPUT_EDIT ", "summary", "edited:b restored:b review:b samples:u"),
     # acknowledge-standstill (route protocol 21, backlog S19): the session's possible-motion fences before and
-    # after AxisSession::acknowledgeStandstill (bit 0 move, 1 velocity needs-stop, 2 homing needs-stop; ff
-    # before the route's standstill check passed) and whether the library acknowledged the pair.
-    Row("TRIAL_STANDSTILL", "TRIAL_STANDSTILL ", "summary", "before:x acknowledged:b after:x"),
+    # after AxisSession::acknowledgeStandstill (bit 0 move, 1 velocity needs-stop, 2 homing needs-stop, 3 the
+    # fault fence; ff before the route's standstill check passed) and whether the library acknowledged the pair.
+    # fault (2026-12-10, A3) is the line's acknowledgeFault: whether acknowledgeFaultCleared was asked first;
+    # records from before it have no fault field.
+    Row("TRIAL_STANDSTILL", "TRIAL_STANDSTILL ", "summary", "before:x acknowledged:b after:x fault:b?"),
     # The enable, stop and move summaries publish their results under names of their own: one record can
     # hold a move and its planned stop, and the transition log keys on (category, signal, node).
     Row("TRIAL_ENABLE", "TRIAL_ENABLE ", "summary",

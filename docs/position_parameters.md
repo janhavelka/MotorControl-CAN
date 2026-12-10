@@ -422,11 +422,13 @@ passes its unhandled-fault fact as `preflight`'s `driveFault`; that node's
 queued parameter, trigger or rearm download is then refused unsent and the move
 ends `DRIVE_FAULT`. A frame already handed over settles as evidence, with its
 possible effect kept. A move or enable withdrawn for a drive fault sets
-`AxisSession::faultBlocked()`: for that session object's life, across release,
-close and open, every later move, relative move, enable and counter zero is
-refused (`STATE`); a stop and an alarm clear stay admissible, and a clear's
-success does not lift it. Resuming motion is an explicit application decision
-with a new session object. A fault reported only after the move has already
+`AxisSession::faultBlocked()`: across release, close and open, every later
+move, relative move, enable and counter zero is refused (`STATE`); a stop and an
+alarm clear stay admissible, and a clear's success does not lift it. Resuming
+motion is an explicit application decision: `acknowledgeFaultCleared` lifts the
+fence on two fresh reads, taken after the fault, that report it gone and the
+drive released at rest ([fault reference](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/fault_reference_actions.md)), or a new
+session object starts without it. A fault reported only after the move has already
 ended withdraws nothing and sets no fence; the next move's fresh admission read
 must then show the drive's state.
 

@@ -411,7 +411,8 @@ late. The owner gives `AxisSession` no EMCY view, so an application that routes 
 `cancelEnable` with `DRIVE_FAULT`, and passes its unhandled-fault fact to `preflight` so that an
 enable word queued in the EMCY's own turn is refused unsent. A withdrawn enable's queued word is
 refused at handover. Either way `faultBlocked()` is set: later enables, moves and counter zeros
-are refused for the session object's life, while a stop and an alarm clear stay admissible.
+are refused until `acknowledgeFaultCleared` accepts two fresh reads, taken after the fault, that
+report it gone, while a stop and an alarm clear stay admissible.
 
 The [stop guide](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/stop_actions.md) explains why a stop needs the session's own latest word. The
 session records each enable word through its one admission path, so an acknowledged `000F` becomes

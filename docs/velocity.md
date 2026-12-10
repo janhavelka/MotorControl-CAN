@@ -401,6 +401,20 @@ trial 284, `Tk` (trial 285) read `2100=0015`, `6041=C050`, `606C` 0 and the same
 cleared the velocity needs-stop fence (`before=02 after=00`) with 18 SDO uploads and no write, and the next
 velocity run (trial 286) was admitted and stopped normally without an MCU reset.
 
+A velocity run that the application withdraws with `cancelVelocity(nowUs, DRIVE_FAULT)`, as after an
+EMCY, also sets `faultBlocked()`, which `requestVelocity` refuses with the other fences. Until
+2026-12-10 only a new session object, on the S2 bench an MCU restart, lifted it. Now, after the alarm
+clear (`requestClearAlarm`, which stays admissible), `acknowledgeFaultCleared(earlier, later,
+maximumAgeUs, nowUs, earliestUs)` lifts it on a pair judged as above that also reports ERRORS (`1001`
+and `603F` 0), the `2100` alarm bit (bit 3) clear and `6041` bits 3 and 7 clear, every block acquired
+after the routed fault as well. It sends nothing, never enables, moves or clears a fault, and is
+refused while an operation is active or `clearBlocked()` stands. The later read's ERRORS may share a
+turn with the earlier read's last reply; only the standstill blocks are ordered. Call
+`acknowledgeStandstill` on the same pair for the needs-stop fence the faulted run left. The reads
+cannot show a drive-internal state they do not report, such as the enable fault state after `FF05`
+above the pulse ceiling (backlog S21), so resuming stays the application's decision. The S2 bench
+route is `Tk<node>,<trial>,1,1` (`--acknowledge-fault`). Host-tested; not yet run on the bench.
+
 ## Trial 1009 (2026-11-09)
 
 What happened, from the [record](bench/20261109T1446Z-p3536-velocity-node1-1009/)

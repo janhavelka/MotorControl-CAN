@@ -105,6 +105,8 @@ static_assert(sizeof REVIEWED_CONTROLWORDS / sizeof REVIEWED_CONTROLWORDS[0] == 
 // CONTROLWORD's mark on a read after its word: 6041 bit 1 (switched on) or bit 2 (operation enabled). Low bits
 // 001 (ready to switch on, 0x31 after word 6 from a release) is not marked.
 constexpr uint16_t CONTROLWORD_ENABLED_BITS = 0x0006;
+// 6041 bit 3 (ZH86 p12) or bit 7 (EN86 p12, OP86 p10), the alarm bits the alarm clear's completion judges.
+constexpr uint16_t STATUSWORD_ALARM_BITS = 0x0088;
 // STEP_OBSERVE's argument: every planned cycle, or WORD67's cycles after its 0006 only.
 enum Observe : uint8_t { OBSERVE_ALL, OBSERVE_WORD_SIX, OBSERVE_BEFORE_CHANGE, OBSERVE_AFTER_FALL };
 // MOVE takes these enumerations as numbers from the host line.
@@ -602,7 +604,7 @@ constexpr Grammar GRAMMARS[] = {{'A', RouteKind::READ_ACTIONS, READ_FIELDS, coun
                                 {'i', RouteKind::LIMITS_SNAPSHOT, READ_FIELDS, countOf(READ_FIELDS)},
                                 {'j', RouteKind::INPUT_TRIAL, INPUT_TRIAL_FIELDS, countOf(INPUT_TRIAL_FIELDS)},
                                 // Protocol 21 (backlog S19): `Tk`, the read-only standstill acknowledgment;
-                                // a save's fields, without RESTORE's optional replaceBackup.
+                                // a save's fields and the optional last field acknowledgeFault (2026-12-10).
                                 {'k', RouteKind::ACKNOWLEDGE_STANDSTILL, SAVE_FIELDS, countOf(SAVE_FIELDS)}};
 static_assert(sizeof GRAMMARS / sizeof GRAMMARS[0] == unsigned(RouteKind::ACKNOWLEDGE_STANDSTILL),
               "one grammar per route");
@@ -939,10 +941,12 @@ bool parseRouteCommand(const char* text, size_t size, RoutePlan& output) noexcep
     for (const char* q = p; q != end; ++q)
         commas += *q == ',';
     const bool restore = plan.kind == RouteKind::RESTORE;
+    // ACKNOWLEDGE_STANDSTILL's optional last field acknowledgeFault (2026-12-10, A3), as RESTORE's.
+    const bool acknowledge = plan.kind == RouteKind::ACKNOWLEDGE_STANDSTILL;
     const bool guard = plan.kind == RouteKind::ENABLE || plan.kind == RouteKind::VELOCITY;
     const bool travel = (plan.kind == RouteKind::MOVE || plan.kind == RouteKind::VELOCITY) &&
                         commas == unsigned(grammar->count) + 2;
-    const bool extra = travel || ((arm || position || restore || guard) && commas == grammar->count);
+    const bool extra = travel || ((arm || position || restore || acknowledge || guard) && commas == grammar->count);
     for (unsigned i = 0; i < grammar->count; ++i) {
         int64_t value = 0;
         if (!field(p, end, grammar->fields[i], i + 1 == grammar->count && !extra, value))
@@ -976,6 +980,13 @@ bool parseRouteCommand(const char* text, size_t size, RoutePlan& output) noexcep
         if (!field(p, end, replace, true, value))
             return false;
         store(plan, replace, value);
+    } else if (extra && acknowledge) {
+        int64_t value = 0;
+        const Field fault = {uint16_t(offsetof(RoutePlan, acknowledgeFault)), uint8_t(sizeof(plan.acknowledgeFault)),
+                             0, 1};
+        if (!field(p, end, fault, true, value))
+            return false;
+        store(plan, fault, value);
     } else if (extra) {
         int64_t value = 0;
         const Field allow = {uint16_t(offsetof(RoutePlan, allowChanges)),
@@ -1025,6 +1036,8 @@ bool routePlanValid(const RoutePlan& p) noexcept {
     if (p.allowChanges && p.kind != RouteKind::ARM_MOVE && p.kind != RouteKind::ARM_VELOCITY)
         return false;
     if (p.replaceBackup && p.kind != RouteKind::RESTORE)
+        return false;
+    if (p.acknowledgeFault && p.kind != RouteKind::ACKNOWLEDGE_STANDSTILL)
         return false;
     if (p.triggerResponseUs && (p.kind != RouteKind::POSITION && p.kind != RouteKind::RELATIVE))
         return false;
@@ -2951,18 +2964,22 @@ void BenchRoute::advanceStep(uint64_t now) noexcept {
         AxisSession& session = axis();
         const auto fences = [&session]() {
             return uint8_t((session.moveFenced() ? 1u : 0u) | (session.velocityNeedsStop() ? 2u : 0u) |
-                           (session.homeNeedsStop() ? 4u : 0u));
+                           (session.homeNeedsStop() ? 4u : 0u) | (session.faultBlocked() ? 8u : 0u));
         };
         record_->standstillBefore = fences();
         // Two nine-field reads and one turn for this check: the first read's oldest field may be that old.
-        // The route's admission bounds the acquisitions from below; the session adds its own last write.
+        // The route's admission bounds the acquisitions from below; the session adds its own last write and,
+        // for the fault fence, the time the fault was routed.
+        const uint64_t age = 19 * M::serviceBudgetUs(timing().responseTimeoutUs);
+        // The fault acknowledgment first: it judges everything the standstill one does on the same pair, so
+        // once it holds the standstill one holds too, and its refusal leaves every fence as it was.
+        const bool fault = !record_->plan.acknowledgeFault ||
+                           session.acknowledgeFaultCleared(pairRead_, context_.read, age, now, record_->startedUs);
         record_->standstillAcknowledged =
-            session.acknowledgeStandstill(pairRead_, context_.read,
-                                          19 * M::serviceBudgetUs(timing().responseTimeoutUs), now,
-                                          record_->startedUs);
+            fault && session.acknowledgeStandstill(pairRead_, context_.read, age, now, record_->startedUs);
         record_->standstillAfter = fences();
         if (!record_->standstillAcknowledged)
-            return finish(RouteFailure::REFUSED, "acknowledge", now);
+            return finish(RouteFailure::REFUSED, fault ? "acknowledge" : "acknowledge-fault", now);
         nextStep(now);
         return;
     }
@@ -3965,9 +3982,12 @@ const char* BenchRoute::checkVelocityTarget() const noexcept {
 // ACKNOWLEDGE_STANDSTILL's check of both fresh full reads (backlog S19): 2100 released, 6041 bits 1 and 2
 // clear (neither switched on nor enabled), 606C 0, and one 6064 on both. 2100 running may be set, as the
 // latch a moving quick stop leaves (2100=0015, reads 1514 and 1608); bit 0 and low bit 001 are admitted
-// too, since neither enables anything. 1001, 603F and the alarm bit are printed, not judged: a fault stays
-// the session's faultBlocked() and this route clears nothing. The latest word recorded at admission must
-// still be the latest, as for VELOCITY_TARGET: another writer since would make the reads stale.
+// too, since neither enables anything. Without acknowledgeFault, 1001, 603F and the alarm bit are printed,
+// not judged: a fault stays the session's faultBlocked(). With it (2026-12-10, A3) both reads must also
+// report 1001 0, 603F 0, the 2100 alarm bit clear and 6041 bits 3 and 7 clear, as the node 2 clear left
+// them in run c1210/205 (1001=00 603F=0000 2100=0011 6041=8050). The route still clears no drive fault. The
+// latest word recorded at admission must still be the latest, as for VELOCITY_TARGET: another writer since
+// would make the reads stale.
 const char* BenchRoute::checkStandstill() const noexcept {
     if (const char* why = predecessor(STEP_ACKNOWLEDGE))
         return why;
@@ -3983,6 +4003,14 @@ const char* BenchRoute::checkStandstill() const noexcept {
             return "status";
         if (s->velocity)
             return "velocity";
+        if (record_->plan.acknowledgeFault) {
+            if (s->errorRegister || s->errorCode)
+                return "error";
+            if (s->monitor & L::MONITOR_ALARM)
+                return "alarm";
+            if (s->statusword & STATUSWORD_ALARM_BITS)
+                return "fault";
+        }
     }
     if (record_->first.position != record_->check.position)
         return "position";
@@ -5845,10 +5873,12 @@ bool BenchRoute::formatSummary(unsigned index, char* out, size_t size) const noe
         return put(out, size, "TRIAL_INPUT_EDIT edited=%u restored=%u review=%u samples=%u\n",
                    unsigned(r.inputEdited), unsigned(r.inputRestored), unsigned(r.inputNeedsReview),
                    unsigned(r.cycles));
-    // The fences as bits (1 moveFenced, 2 velocityNeedsStop, 4 homeNeedsStop); ff before the check passed.
+    // The fences as bits (1 moveFenced, 2 velocityNeedsStop, 4 homeNeedsStop, 8 faultBlocked); ff before the
+    // check passed. fault is the line's acknowledgeFault.
     if (p.kind == RouteKind::ACKNOWLEDGE_STANDSTILL && !index--)
-        return put(out, size, "TRIAL_STANDSTILL before=%02x acknowledged=%u after=%02x\n",
-                   unsigned(r.standstillBefore), unsigned(r.standstillAcknowledged), unsigned(r.standstillAfter));
+        return put(out, size, "TRIAL_STANDSTILL before=%02x acknowledged=%u after=%02x fault=%u\n",
+                   unsigned(r.standstillBefore), unsigned(r.standstillAcknowledged), unsigned(r.standstillAfter),
+                   unsigned(p.acknowledgeFault));
     if (p.travelCase && !index--)
         return put(out, size, "TRIAL_TRAVEL case=%u min=%ld max=%ld qualification=%lu\n",
                    unsigned(p.travelCase), long(p.travelMin), long(p.travelMax),

@@ -259,6 +259,12 @@ void arenaOccupancy() {
     CHECK(static_cast<void*>(second) == static_cast<void*>(memory));
     Counted* third = arena.acquire<Counted>(1, true, 3u);
     CHECK(third && third->value == 3 && Other::destroyed == 1 && Counted::built == 2);
+    // clear refuses a held occupant, destroys an idle one once, and lets the same kind be rebuilt.
+    CHECK(!arena.clear(false) && arena.kind() == 1 && Counted::destroyed == 1);
+    CHECK(arena.clear(true) && arena.kind() == 0 && Counted::destroyed == 2 && !arena.get<Counted>(1));
+    CHECK(arena.clear(false) && Counted::destroyed == 2); // Empty: nothing held, nothing destroyed.
+    Counted* rebuilt = arena.acquire<Counted>(1, false, 8u);
+    CHECK(rebuilt && rebuilt->value == 8 && Counted::built == 3 && arena.kind() == 1);
 }
 } // namespace
 // The bench places an experiment plan in the arena's tail (spare) for the duration of one admission

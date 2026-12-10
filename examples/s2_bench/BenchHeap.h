@@ -88,18 +88,27 @@ class BenchArena {
             return nullptr;
         if (kind_ == kind)
             return static_cast<T*>(memory_);
-        if (kind_ && !previousIdle)
+        if (!clear(previousIdle))
             return nullptr;
-        if (destroy_)
-            destroy_(memory_);
-        kind_ = 0;
-        size_ = 0;
-        destroy_ = nullptr;
         T* occupant = new (memory_) T(static_cast<Args&&>(args)...);
         kind_ = kind;
         size_ = sizeof(T);
         destroy_ = &destroyAs<T>;
         return occupant;
+    }
+    /** Destroy the occupant and leave the arena empty, as acquire does before it constructs another kind.
+     * The bench uses it to rebuild an occupant of the same kind over other borrowed objects.
+     * @param previousIdle The caller's statement that the occupant holds no record; false refuses.
+     * @return True when the arena holds no occupant now. */
+    bool clear(bool previousIdle) noexcept {
+        if (kind_ && !previousIdle)
+            return false;
+        if (destroy_)
+            destroy_(memory_);
+        kind_ = 0;
+        size_ = 0;
+        destroy_ = nullptr;
+        return true;
     }
     /** Scratch bytes at the end of the block, past the current occupant (the whole block without one), for a
      * temporary that the occupant copies within the caller's current call, such as an experiment plan. It

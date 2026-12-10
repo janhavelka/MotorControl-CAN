@@ -4163,6 +4163,68 @@ void testVelocityFailures() {
     e->turns(20000);
     CHECK(wordsFrom(*e, 0, 1, 0x010f) == 0 && wordsFrom(*e, 0, 1, 0x000b) == 0); // No stop was sent.
     CHECK(has(e->dump(), "TRIAL_EMCY data=10ff"));
+    e->release();
+
+    // 2026-12-10 (A3): the same session resumes without an MCU restart. `Tk1,<trial>,1,1` lifts the fault
+    // fence on two fresh reads that report it gone; nothing is written either way.
+    scenario = "velocity-emcy-acknowledge-fault";
+    Drive& f = e->driver.drives[0];
+    f.spins = false;
+    f.velocity = 0;
+    f.monitor = 0x001d; // Released, alarm and the running latch, as node 1 read after its FF05 run.
+    f.status = 0x0018;
+    f.errorRegister = 0x81;
+    f.errorCode = 0xff05;
+    const unsigned motion = e->route.motionAdmissions();
+    const size_t quiet = e->driver.requests.size();
+    // Still faulted: the fault acknowledgment refuses on 1001 first; the plain one is not about faults and
+    // retires only the possible-motion fence.
+    const E::RouteRecord& faulted = e->run("k1," + id(trial) + ",1,1");
+    CHECK(faulted.failure == E::RouteFailure::PREREQUISITE && std::strcmp(faulted.why, "error") == 0);
+    CHECK(faulted.standstillBefore == 0xff && e->one.faultBlocked() && e->one.velocityNeedsStop());
+    e->release();
+    const E::RouteRecord& plain = e->run("k1," + id(trial) + ",1");
+    CHECK(plain.failure == E::RouteFailure::NONE && plain.standstillBefore == 0x0a && plain.standstillAfter == 0x08);
+    CHECK(has(e->dump(), "TRIAL_STANDSTILL before=0a acknowledged=1 after=08 fault=0\n"));
+    CHECK(e->one.faultBlocked() && !e->one.velocityNeedsStop());
+    e->release();
+    // The alarm cleared as node 2's controlword clear left it in run c1210/205.
+    f.monitor = 0x0011;
+    f.status = 0x8050;
+    f.errorRegister = 0;
+    f.errorCode = 0;
+    struct Indicator {
+        const char* why;
+        void (*set)(Drive&);
+    };
+    const Indicator indicators[] = {
+        {"error", [](Drive& d) { d.errorRegister = 0x01; }},
+        {"error", [](Drive& d) { d.errorCode = 0xff05; }},
+        {"alarm", [](Drive& d) { d.monitor = 0x0019; }},
+        {"fault", [](Drive& d) { d.status = 0x8058; }}, // 6041 bit 3.
+        {"fault", [](Drive& d) { d.status = 0x80d0; }}, // 6041 bit 7.
+    };
+    for (const Indicator& k : indicators) {
+        const Drive saved = f;
+        k.set(f);
+        const E::RouteRecord& refused = e->run("k1," + id(trial) + ",1,1");
+        if (std::strcmp(refused.why, k.why) != 0)
+            std::fprintf(stderr, "acknowledge-fault %s: why=%s\n", k.why, refused.why);
+        CHECK(refused.failure == E::RouteFailure::PREREQUISITE && std::strcmp(refused.why, k.why) == 0);
+        CHECK(refused.standstillBefore == 0xff && e->one.faultBlocked());
+        e->release();
+        f = saved;
+    }
+    const E::RouteRecord& lifted = e->run("k1," + id(trial) + ",1,1");
+    if (lifted.failure != E::RouteFailure::NONE)
+        std::fprintf(stderr, "%s", e->dump().c_str());
+    CHECK(lifted.failure == E::RouteFailure::NONE && lifted.standstillAcknowledged && lifted.plan.acknowledgeFault);
+    CHECK(lifted.standstillBefore == 0x08 && lifted.standstillAfter == 0x00 && !e->one.faultBlocked());
+    const std::string lines = e->dump();
+    CHECK(has(lines, "TRIAL_STANDSTILL before=08 acknowledged=1 after=00 fault=1\n"));
+    CHECK(has(lines, "TRIAL_CHECK passed=1 blocks=1d 1001=00 603f=0000 2100=0011 6041=8050 "));
+    CHECK(e->downloadsFrom(quiet) == 0 && e->route.motionAdmissions() == motion && !e->one.clearBlocked());
+    e->release();
 
     scenario = "velocity-lost-stop";
     std::unique_ptr<Rig> s(new Rig);
@@ -4484,14 +4546,27 @@ void testAcknowledgeStandstill() {
     E::RoutePlan p;
     const std::string good = "k2,5,1";
     CHECK(E::parseRouteCommand(good.data(), good.size(), p) && p.kind == E::RouteKind::ACKNOWLEDGE_STANDSTILL &&
-          p.node == 2 && p.trial == 5 && p.attended && !p.replaceBackup);
+          p.node == 2 && p.trial == 5 && p.attended && !p.replaceBackup && !p.acknowledgeFault);
     CHECK(std::strcmp(E::routeName(E::RouteKind::ACKNOWLEDGE_STANDSTILL), "acknowledge-standstill") == 0);
-    // RESTORE's optional replaceBackup is RESTORE's alone.
-    for (const char* text : {"k2,5", "k2,5,2", "k2,5,1,0", "k2,5,1,1"}) {
+    // The optional last field acknowledgeFault (2026-12-10, A3): 0 is the plain acknowledgment, 1 also asks
+    // for the fault fence's.
+    for (unsigned fault = 0; fault < 2; ++fault) {
+        const std::string text = "k2,5,1," + std::to_string(fault);
+        E::RoutePlan q;
+        CHECK(E::parseRouteCommand(text.data(), text.size(), q) && q.kind == E::RouteKind::ACKNOWLEDGE_STANDSTILL &&
+              q.acknowledgeFault == (fault != 0) && !q.replaceBackup && E::routePlanValid(q));
+    }
+    for (const char* text : {"k2,5", "k2,5,2", "k2,5,1,2", "k2,5,1,1,0", "k2,5,0,1x"}) {
         E::RoutePlan untouched;
         CHECK(!E::parseRouteCommand(text, std::strlen(text), untouched) &&
               untouched.kind == E::RouteKind::NONE);
     }
+    // acknowledgeFault is ACKNOWLEDGE_STANDSTILL's alone, as replaceBackup is RESTORE's.
+    E::RoutePlan other;
+    const std::string service = "A2,5";
+    CHECK(E::parseRouteCommand(service.data(), service.size(), other) && E::routePlanValid(other));
+    other.acknowledgeFault = true;
+    CHECK(!E::routePlanValid(other));
     scenario = "acknowledge-standstill";
     std::unique_ptr<Rig> r(new Rig);
     Drive& d = r->driver.drives[0];
@@ -4556,7 +4631,7 @@ void testAcknowledgeStandstill() {
     char plan[96];
     std::snprintf(plan, sizeof plan, "TRIAL_PLAN route=acknowledge-standstill node=1 trial=%lu attended=1\n",
                   static_cast<unsigned long>(done.plan.trial));
-    CHECK(has(text, plan) && has(text, "TRIAL_STANDSTILL before=02 acknowledged=1 after=00\n"));
+    CHECK(has(text, plan) && has(text, "TRIAL_STANDSTILL before=02 acknowledged=1 after=00 fault=0\n"));
     CHECK(has(text, "TRIAL_CHECK passed=1 blocks=1d 1001=00 603f=0000 2100=0015 6041=c050 6061=03 "));
     r->release();
     // Nothing left to retire: the same reads acknowledge again and change nothing.

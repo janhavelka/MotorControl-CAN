@@ -200,25 +200,45 @@ class BenchConsole {
     size_t exportStorageBytes(unsigned slot) const noexcept {
         return route_ ? route_->exportStorageBytes(nodeAt(slot)) : 0;
     }
-    /** Borrow the console's one commissioning helper (prompt 57), over node's route session and that node's
-     * BenchAxis target, once, and attach it to the console: `persistence save parameters` and `persistence
-     * restore factory settings` then read their own prerequisites on that node. Sends nothing. Without it
-     * (placeCommissioning could not place its block, 15,728 bytes on the S2 at fbb506ac) those commands are
-     * refused at once with their reason and nothing is transmitted.
-     * @param node 1 or 2, with an attached axis. @param commissioning Stationary, over that axis's session
-     * and target. @return False for an invalid node, no axis there, a second helper or another owner graph. */
+    /** Borrow the console's one commissioning helper (prompts 57 and 61), over node's route session and that
+     * node's BenchAxis target, and attach it to the console: `persistence`, `communication`, `rpdo`,
+     * `node-setting` and `pdo apply` then act on that node. Sends nothing. Without a helper those commands
+     * are refused at once with their reason and nothing is transmitted.
+     * @param node 1 or 2, with an attached axis. @param commissioning Stationary until detachCommissioning,
+     * over that axis's session and target. @return False for an invalid node, no axis there, a helper
+     * already attached or another owner graph. */
     bool attachCommissioning(unsigned node, ProbeCommissioning& commissioning) noexcept;
-    /** Place and attach the commissioning helper over the first node placeAxis placed, once every controlled
-     * node of the table has its axis: every arming's own blocks come first, so this large block never takes
-     * memory that a later arming of another controlled node, or the second node of a paired arming, needs. One
-     * allocation attempt per object; a refused allocation leaves persistence refused and arming unaffected.
-     * Sends nothing.
-     * @param allocator Supplies the block, and its release when the attachment is refused.
-     * @return The attached helper, placed now or before; null while a controlled node lacks its axis, without
-     * a placed axis or an allocator, or after the one attempt failed. */
-    ProbeCommissioning* placeCommissioning(const BenchAllocator& allocator) noexcept;
+    /** Where the commissioning helper is built (2026-12-10). The S2 places it in the bench's shared record
+     * arena, not in the heap: after `o` and two armings the heap has no 15,728-byte block left (image K), and a
+     * commissioning line never runs beside a bench record, so the two never need the arena at once. */
+    struct CommissioningPlacement {
+        void* context = nullptr; ///< Passed back to place.
+        /** Build a helper over the caller's own session that the selected axis uses (ProbeMotion lends it only
+         * as const) and over that axis's target, in memory that stays put until the caller's next placement or
+         * until main.cpp's arena takes another record. Called only with no helper attached.
+         * @return The helper, or null for a session the caller does not own or when the memory holds a record
+         * or is missing; sends nothing. */
+        ProbeCommissioning* (*place)(void* context, const AxisSession& session,
+                                     MotorControlCAN::LICHUAN_C::ReadTarget& target) = nullptr;
+    };
+    /** Set the placement. A commissioning line (see attachCommissioning) then places and attaches the helper
+     * over the selected node's axis just before the line is dispatched, when none is attached or the attached
+     * one serves another node and holds nothing; a placement that fails refuses the line with
+     * `commissioning_needs_record_arena_release_bench_record`, before anything is sent. */
+    void setCommissioningPlacement(const CommissioningPlacement& placement) noexcept { placement_ = placement; }
+    /** @return True while the attached helper holds anything that must survive: a context (armed, preparing,
+     * requested or terminal), a retained result, a preparation failure, or the recorded 2203 baseline a later
+     * `node-setting restore` writes back. The baseline is never cleared, so after a released `node-setting set`
+     * the helper stays until an MCU reset (see the bench README). */
+    bool commissioningHeld() const noexcept;
+    /** Detach the helper from the console so that its memory can take another record. Sends nothing.
+     * @return True when none is attached now; false, unchanged, while commissioningHeld() or while the
+     * console still refers to it (ProbeConsole::selectAxisServices). The caller destroys the object. */
+    bool detachCommissioning() noexcept;
     /** @return The node the attached commissioning helper acts on, or zero without one. */
     unsigned commissioningNode() const noexcept { return commissioning_ ? commissioningNode_ : 0; }
+    /** @return Physical slot whose axis the attached helper uses, or BENCH_ROUTE_SLOTS without one. */
+    unsigned commissioningSlot() const noexcept { return commissioning_ ? commissioningSlot_ : unsigned(BENCH_ROUTE_SLOTS); }
     /** Borrow the application's record line storage for the console's `record save` and `record restore`
      * (prompt 58; ProbeConsole::attachRecordStore). main.cpp attaches the ESP-IDF NVS store; attaching
      * touches no flash, and nothing is saved or restored without that explicit command.
@@ -297,6 +317,7 @@ class BenchConsole {
     const char* arm(BenchAxis& axis, uint64_t nowUs) noexcept;
     bool fault(unsigned node) const noexcept;
     const char* lineGate(const ConsoleLine&, uint64_t, const BenchActivity&, uint64_t&) noexcept;
+    const char* placeCommissioning() noexcept;
     const char* checkRuntime(const CanCommand&, const ConsoleLine*, uint64_t, uint64_t&) noexcept;
     void acceptedRuntime(const CanCommand&, const ConsoleLine*) noexcept;
     CanRuntimeMotion* runtime_ = nullptr;
@@ -329,10 +350,8 @@ class BenchConsole {
     BenchAxis* axes_[BENCH_ROUTE_SLOTS] = {};
     ProbeCommissioning* commissioning_ = nullptr; ///< attachCommissioning's helper, over commissioningNode_.
     unsigned commissioningNode_ = 0;
-    // placeCommissioning's target: placeAxis's first placed node and its session, and its one attempt.
-    AxisSession* firstSession_ = nullptr;
-    unsigned firstNode_ = 0;
-    bool commissioningTried_ = false;
+    unsigned commissioningSlot_ = BENCH_ROUTE_SLOTS; // Its physical slot; the table may be edited later.
+    CommissioningPlacement placement_;
     unsigned attached_ = 0;
     uint32_t generation_[BENCH_ROUTE_SLOTS] = {};
     uint32_t consumedTrial_[BENCH_ROUTE_SLOTS] = {}; // The last arming record looked at, whatever its outcome.

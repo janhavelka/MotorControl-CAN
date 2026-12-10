@@ -110,11 +110,13 @@ inline uint32_t valueOf(const M::Frame& value) {
 // mute suppresses replies after applying writes, preserving genuine unknown-write scenarios.
 struct Drive {
     uint16_t subdivision = 1000, errorCode = 0;
+    uint8_t errorRegister = 0; // 1001 raw.
     uint8_t mode = 3;
     uint16_t status = 1, monitor = L::MONITOR_RELEASED;
     int32_t targetRpm = 777, velocity = 0;
     uint32_t rampUp = 50, rampDown = 50;
     uint16_t muteIndex = 0, muteWord = 0, abortIndex = 0;
+    uint32_t abortValue = UINT32_MAX; // With abortIndex: only a download of this value; all ones, every access.
     bool stopWorks = true, releaseOnStop = false;
     bool switchedOnReport = false; // Use trial 5991's mode-3 row and product fields.
     int32_t wordSevenSpeed = 0;
@@ -136,7 +138,7 @@ struct Drive {
         out.data[1] = sent.data[1];
         out.data[2] = sent.data[2];
         out.data[3] = sub;
-        if (abortIndex && index == abortIndex) {
+        if (abortIndex && index == abortIndex && (abortValue == UINT32_MAX || (download && value == abortValue))) {
             out.data[0] = 0x80;
             out.data[4] = 0x23;
             out.data[7] = 0x08;
@@ -170,6 +172,17 @@ struct Drive {
                     status = releaseOnStop ? 0 : 7;
                     monitor = releaseOnStop ? L::MONITOR_RELEASED : 0;
                     velocity = 0;
+                } else if (value == 0x0080) {
+                    // Synthetic fault reset: a reported alarm ends released with every fault indicator
+                    // clear (node 2 read 6041 8050 and 2100 0011 after its clear in run c1210/205).
+                    if (monitor & L::MONITOR_ALARM) {
+                        status = 0x0050;
+                        monitor = L::MONITOR_RELEASED;
+                        errorRegister = 0;
+                        errorCode = 0;
+                    }
+                } else if (value == 0) {
+                    // The clear's second word from a released report: nothing changes.
                 } else {
                     CHECK(value == 0x010f || value == 0x000b);
                 }
@@ -211,6 +224,7 @@ struct Drive {
             raw = FIRMWARE;
             break;
         case 0x1001:
+            raw = errorRegister;
             size = 1;
             break;
         case 0x603f: raw = errorCode; break;

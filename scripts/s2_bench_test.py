@@ -394,7 +394,7 @@ def check_trial_transcript(path, every=False):
             problems += _check_controlword_record(line, fields, body, meta, report, marked)
         # Backlog S19, protocol 21: the acknowledgment retires the velocity fence (bit 1) on two full reads,
         # writes nothing, and its summary is checked, not unknown.
-        if line[0] == "k" and (b"TRIAL_STANDSTILL before=02 acknowledged=1 after=00\n" not in body or
+        if line[0] == "k" and (b"TRIAL_STANDSTILL before=02 acknowledged=1 after=00 fault=0\n" not in body or
                                re.search(rb"^RESULT [^\n]* dir=1 ", body, re.M) or not report.inventory_checked or
                                report.kinds["TRIAL_STANDSTILL"] != 1):
             problems.append("%s: not the velocity fence's acknowledgment on two full reads with no write" % line)
@@ -3587,7 +3587,7 @@ class BenchTest(unittest.TestCase):
             self.assertIn(part, out.getvalue())
         self.assertFalse(self.output.exists())
         # One send after the attendant's confirmation; with a campaign, its entry counts nothing.
-        summary = "TRIAL_STANDSTILL before=02 acknowledged=1 after=00\n"
+        summary = "TRIAL_STANDSTILL before=02 acknowledged=1 after=00 fault=0\n"
         board = Board()
         board.answer = record("acknowledge-standstill", 1, 40).replace("summaries=2", "summaries=3").replace(
             "TRIAL_RES ", summary + "TRIAL_RES ")
@@ -3601,7 +3601,7 @@ class BenchTest(unittest.TestCase):
         self.assertIsNone(bench._send_problem(send[0]))
         report = evidence.replay_capture(self.output)
         self.assertEqual([r.values for r in report.records if r.kind == "TRIAL_STANDSTILL"],
-                         [{"before": 2, "acknowledged": 1, "after": 0}])
+                         [{"before": 2, "acknowledged": 1, "after": 0, "fault": 0}])
         self.assertEqual([u for u in report.unknown if u["raw"].startswith("TRIAL")], [])
         # Without the typed confirmation nothing is sent; the user's waiver stands in for the attendant.
         self.clear_output()
@@ -3616,10 +3616,43 @@ class BenchTest(unittest.TestCase):
         self.assertIn(status, (0, 1), err)
         self.assertEqual((board.writes[-1], operator.questions), (signed("Tk1,42,1").encode(), []))
         self.assertTrue(self.meta()["operator"]["attended"]["unattended"])
-        # The summary before the check passed: ff, nothing acknowledged.
+        # The summary before the check passed: ff, nothing acknowledged. A record from before the fault field
+        # (2026-12-10) still parses.
         lines, _ = evidence.parse_bytes(b"TRIAL_STANDSTILL before=ff acknowledged=0 after=ff\n")
         self.assertEqual([(r.kind, r.status, r.values) for r in lines],
                          [("TRIAL_STANDSTILL", "parsed", {"before": 0xff, "acknowledged": 0, "after": 0xff})])
+        lines, _ = evidence.parse_bytes(b"TRIAL_STANDSTILL before=0a acknowledged=1 after=00 fault=1\n")
+        self.assertEqual([(r.kind, r.status, r.values) for r in lines],
+                         [("TRIAL_STANDSTILL", "parsed",
+                           {"before": 0x0a, "acknowledged": 1, "after": 0, "fault": 1})])
+
+    def test_acknowledge_fault_is_the_k_line_last_field(self):
+        # 2026-12-10 (A3): --acknowledge-fault adds the k line's optional last field, still protocol 21. The
+        # firmware then also asks AxisSession::acknowledgeFaultCleared on the same two reads; nothing is written.
+        def acknowledge(*extra, trial="40"):
+            return ["--command", "acknowledge-standstill", "--node", "2", "--trial", trial] + list(extra)
+        args, fields = bench.arguments(BASE + acknowledge("--acknowledge-fault") + ["--output", "x"])
+        self.assertEqual(bench.encode(args.command, fields).decode("ascii"), signed("Tk2,40,1,1"))
+        self.assertEqual(bench.plan_bounds(args.command, fields), (9 + 9, 0))
+        self.assertEqual(bench.motion_weight(args.command, fields), (0, 0))
+        bench.check_bounds(args.command, fields)
+        self.assertEqual(bench.ROUTE_PROTOCOL, 21)
+        for argv in (["--command", "save", "--node", "2", "--trial", "40", "--persistent", "--acknowledge-fault"],
+                     ["--command", "restore", "--node", "2", "--trial", "40", "--persistent", "--backup-guard",
+                      "--acknowledge-fault"]):
+            err = io.StringIO()
+            with self.assertRaises(SystemExit, msg=argv), contextlib.redirect_stderr(err):
+                bench.arguments(BASE + argv + ["--output", "x"])
+            self.assertIn("--acknowledge-fault belongs to acknowledge-standstill", err.getvalue())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            status = bench.main(BASE + acknowledge("--acknowledge-fault") + ["--dry-run"], Untouchable(), Clock(),
+                                Operator())
+        self.assertEqual(status, 0)
+        for part in ("AxisSession::acknowledgeFaultCleared", "1001 0, 603F 0, the 2100 alarm bit clear",
+                     "it clears no fault", repr(signed("Tk2,40,1,1").encode("ascii"))):
+            self.assertIn(part, out.getvalue())
+        self.assertFalse(self.output.exists())
 
     def test_restore_without_printed_backup_is_not_recorded(self):
         # F-M6: a Tf whose restore was prepared counts as recorded only with its backup values printed whole

@@ -686,6 +686,12 @@ bool admitNmt(E::FirmwareProbe& firmware, C::SdoClient& services, unsigned slot,
 // back: with the console open (27,216 bytes free on image G, d05b3787) the soak and both console armings (23,944
 // bytes) did not fit together. The soak gives the block up only once settled (SOAK_END written and no started
 // operation left), and a soak rebuilt after another record keeps the boot's last trial identity.
+// The console's commissioning helper (15,728 bytes at fbb506ac) shares it too (2026-12-10). It was a heap block
+// placed after every controlled node had armed, and on image K (65cc7e97) the heap after `o` and two armings had
+// 2,784 bytes free (largest 1,280), so persistence, node-setting and RPDO lines were always refused. A
+// commissioning line now places it over the selected axis when the arena holds no record; it pins the arena
+// while it holds a context, a retained result or a recorded node-setting baseline (BenchConsole::commissioningHeld),
+// and T lines and the soak are then refused `commissioning`. An idle helper is replaced like any idle record.
 // Route/evidence collectors and their admission, grant and control histories stay stationary.
 // The watch, capture and RouteWork stay lazy. RouteWork (9,408 bytes at fbb506ac) was the fifth
 // reservation until 2026-12-05: no arming needs it, and two console armings after `o` need 23,944 bytes in
@@ -694,19 +700,22 @@ bool admitNmt(E::FirmwareProbe& firmware, C::SdoClient& services, unsigned slot,
 // given back once that route's record is released (workStorage and releaseWork, below), so a limits snapshot
 // taken and released before `o` holds nothing through the armings.
 enum ArenaKind : unsigned {
-    ARENA_RAW = 1, ARENA_PDO, ARENA_DISCOVERY, ARENA_COMM, ARENA_HEARTBEAT, ARENA_ACQUISITION, ARENA_ROUTE, ARENA_SOAK
+    ARENA_RAW = 1, ARENA_PDO, ARENA_DISCOVERY, ARENA_COMM, ARENA_HEARTBEAT, ARENA_ACQUISITION, ARENA_ROUTE, ARENA_SOAK,
+    ARENA_COMMISSIONING
 };
 template <class A, class B> constexpr size_t larger(A a, B b) { return a > b ? size_t(a) : size_t(b); }
 const size_t ARENA_BYTES =
     larger(larger(larger(larger(sizeof(E::RawEvidence), sizeof(E::PdoExperiment)),
                          larger(sizeof(E::DiscoveryBench), sizeof(E::CommunicationReads))),
                   sizeof(E::HeartbeatCommission)),
-           larger(larger(sizeof(E::AcquisitionRecord), sizeof(E::RouteRecord)), sizeof(E::Soak)));
+           larger(larger(larger(sizeof(E::AcquisitionRecord), sizeof(E::RouteRecord)), sizeof(E::Soak)),
+                  sizeof(E::ProbeCommissioning)));
 const size_t ARENA_ALIGN =
     larger(larger(larger(larger(alignof(E::RawEvidence), alignof(E::PdoExperiment)),
                          larger(alignof(E::DiscoveryBench), alignof(E::CommunicationReads))),
                   alignof(E::HeartbeatCommission)),
-           larger(larger(alignof(E::AcquisitionRecord), alignof(E::RouteRecord)), alignof(E::Soak)));
+           larger(larger(larger(alignof(E::AcquisitionRecord), alignof(E::RouteRecord)), alignof(E::Soak)),
+                  alignof(E::ProbeCommissioning)));
 // placePlan's room: the arena's tail past each record whose begin takes a plan.
 static_assert(sizeof(E::RawEvidence) + sizeof(E::RawEvidencePlan) + alignof(E::RawEvidencePlan) <= ARENA_BYTES &&
                   sizeof(E::AcquisitionRecord) + sizeof(E::RawEvidencePlan) + alignof(E::RawEvidencePlan) <= ARENA_BYTES &&
@@ -828,7 +837,6 @@ E::BenchRoute* routeStorage(E::FirmwareProbe& firmware, C::SdoClient& services, 
 }
 // Each node's session as placed, for that node's console motion attachment (BenchConsole.h).
 E::AxisSession* placedSessions[E::BENCH_ROUTE_SLOTS] = {};
-int commissioningSlot = -1; // Physical allocation survives table edits.
 E::BenchTrialArchive archives[E::BENCH_ROUTE_SLOTS];
 bool sessionStorage(E::FirmwareProbe& firmware, E::BenchRoute& route, unsigned node) {
     if (route.attached(node))
@@ -856,8 +864,7 @@ bool sessionStorage(E::FirmwareProbe& firmware, E::BenchRoute& route, unsigned n
 static_assert(sizeof(E::ProbeMotion) + 24 <= 7680 && sizeof(E::BenchAxis) + 24 <= 4352 &&
                   sizeof(E::AxisRecords) + 24 <= 2432,
               "The second S2 console axis must fit its measured fragmented heap");
-// The ordinary internal heap for blocks placed and given back at run time: console axes, the commissioning
-// helper and RouteWork.
+// The ordinary internal heap for blocks placed and given back at run time: console axes and RouteWork.
 E::BenchAllocator heapAllocator() {
     E::BenchAllocator allocator;
     allocator.allocate = internalAllocate;
@@ -931,13 +938,8 @@ const char* startRoute(E::FirmwareProbe& firmware, C::SdoClient& services, E::Id
     if (arming && (!axisStorage(firmware, *console, *route, plan.node) ||
                    (pair && !axisStorage(firmware, *console, *route, partner))))
         return "memory";
-    // Prompt 57: the console's persistence commands act on the first armed node, over its route session and
-    // axis target: one more block (15,728 bytes at fbb506ac), never freed, tried once only after every
-    // controlled node has its axis, so that it never takes the memory a pair's second axis or a later node's
-    // arming needs. Only console arming reaches here, so T-line campaigns never place it. Without the block
-    // persistence stays refused; arming goes on.
-    if (arming && commissioningSlot < 0 && console->placeCommissioning(heapAllocator()))
-        commissioningSlot = firmware.nodes().slotFor(console->commissioningNode());
+    // The console's commissioning helper is not placed here: a commissioning line places it in the record
+    // arena when it arrives (BenchConsole::setCommissioningPlacement and the owner loop's placement).
     return route->begin(plan, now);
 }
 // One record line per turn, only when it fits the output queue whole.
@@ -1072,7 +1074,8 @@ E::BenchConsole* consoleStorage(E::FirmwareProbe& firmware, C::SdoClient& servic
         out.axis = axis ? sizeof(E::BenchAxis) : 0;
         out.records = axis ? sizeof(E::AxisRecords) : 0;
         out.evidence = archives[slot].bytes;
-        out.commissioning = commissioningSlot == int(slot) ? sizeof(E::ProbeCommissioning) : 0;
+        // The helper now lives in the shared record arena (HEAP arenaBytes), not in a block of its own.
+        out.commissioning = bench.commissioningSlot() == slot ? sizeof(E::ProbeCommissioning) : 0;
         out.archive = archives[slot].bytes;
         out.exportBytes = bench.exportStorageBytes(slot);
         out.archiveDescriptor = sizeof(archives[slot]);
@@ -1344,6 +1347,54 @@ void ownerTask(void*) {
     // `@` belongs to it whole; consoleDiscard swallows such a line when the console has no memory, so
     // that none of its bytes is ever taken as a bench command.
     E::BenchConsole* commands = nullptr;
+    // Whether the arena's occupant holds anything: a typed, raw, PDO, D, K or H record, running or retained,
+    // an unsettled soak, or the console's commissioning work (BenchConsole::commissioningHeld). Read fresh:
+    // the console places its helper from inside its own dispatch, later in the turn than arenaIdle below.
+    auto arenaHeld = [&]() {
+        return firmware.evidence().record() || (route && route->record()) || (raw && raw->record()) ||
+               (pdo && pdo->record()) || (discovery && discovery->record()) || (comm && comm->record()) ||
+               (heartbeat && heartbeat->record()) || (soak && !soak->settled()) ||
+               (commands && commands->commissioningHeld());
+    };
+    // End each idle borrow before acquire destroys its old typed object: keep the soak's last trial,
+    // unbind the record storage and detach an idle commissioning helper from the console. A held
+    // occupant refuses here, before either pointer or the arena's existing contents can change.
+    auto vacateArena = [&]() {
+        if (arenaHeld())
+            return false;
+        if (soak)
+            soakLastTrial = soak->lastTrial();
+        if (arena.kind() == ARENA_COMMISSIONING && commands && !commands->detachCommissioning())
+            return false;
+        return firmware.evidence().bindRecordStorage(nullptr) && (!route || route->bindRecordStorage(nullptr));
+    };
+    // A commissioning helper that keeps the arena: the reason T lines and the soak name when refused.
+    auto commissioningPinned = [&]() {
+        return arena.kind() == ARENA_COMMISSIONING && commands && commands->commissioningHeld();
+    };
+    // The console's commissioning helper (BenchConsole::CommissioningPlacement, 2026-12-10): built in the arena
+    // over the selected axis's session and target when a commissioning line is dispatched and the arena holds
+    // nothing, replacing any idle record or helper there. A later record replaces an idle helper the same way.
+    auto placeCommissioning = [&](const E::AxisSession& axisSession, L::ReadTarget& target) -> E::ProbeCommissioning* {
+        E::AxisSession* session = nullptr;
+        for (E::AxisSession* placed : placedSessions)
+            if (placed == &axisSession) session = placed;
+        if (!session || !vacateArena() || !arena.clear(true))
+            return nullptr;
+        E::ProbeCommissioning* helper = arena.acquire<E::ProbeCommissioning>(
+            ARENA_COMMISSIONING, true, firmware.owner(), services, *session, target);
+        occupant();
+        return helper;
+    };
+    E::BenchConsole::CommissioningPlacement commissioningPlacement;
+    commissioningPlacement.context = &placeCommissioning;
+    commissioningPlacement.place = [](void* context, const E::AxisSession& session, L::ReadTarget& target) {
+        return (*static_cast<decltype(placeCommissioning)*>(context))(session, target);
+    };
+    auto openConsole = [&]() {
+        if (!commands && (commands = consoleStorage(firmware, services, route)))
+            commands->setCommissioningPlacement(commissioningPlacement);
+    };
     E::BenchTrialArchive* archivedDump = nullptr;
     E::BenchAllocator archiveAllocator;
     archiveAllocator.allocate = internalAllocate;
@@ -1569,19 +1620,11 @@ void ownerTask(void*) {
         const E::HeartbeatBenchRecord* heartbeatRecord = heartbeat ? heartbeat->record() : nullptr;
         // A D, K or H record, running or held, admits nothing else but inspection and release.
         const bool commissionHeld = discoveryRecord || commRecord || heartbeatRecord;
-        // The arena may change occupant only while its occupant holds no record, and a soak only once settled.
-        const bool arenaIdle =
-            !record && !trialRecord && !rawRecord && !pdoRecord && !commissionHeld && !(soak && !soak->settled());
+        // The arena may change occupant only while its occupant holds no record, a soak only once settled and
+        // the console's commissioning helper only while it holds nothing (arenaHeld).
+        const bool arenaIdle = !arenaHeld();
         auto prepareArena = [&](unsigned kind) {
-            if (arena.kind() == kind)
-                return true;
-            if (!arenaIdle)
-                return false;
-            if (soak)
-                soakLastTrial = soak->lastTrial();
-            // End each idle borrow before acquire destroys its old typed object. Held records
-            // refuse here, before either pointer or the arena's existing contents can change.
-            return firmware.evidence().bindRecordStorage(nullptr) && (!route || route->bindRecordStorage(nullptr));
+            return arena.kind() == kind || (arenaIdle && vacateArena());
         };
         auto soakStorage = [&]() {
             E::SoakCallbacks callbacks;
@@ -1889,6 +1932,8 @@ void ownerTask(void*) {
                             else if (!route->archive(archives[old], archiveAllocator)) refusal = "record-memory-or-busy";
                             else if (dumping && !archivedDump) archivedDump = &archives[old];
                         }
+                        if (!refusal && commissioningPinned())
+                            refusal = "commissioning";
                         if (!refusal)
                             refusal = firmware.platform().nowUs(now)
                                           ? startRoute(firmware, services, driver, route, commands, plan, now, routeRecordStorage())
@@ -2202,8 +2247,9 @@ void ownerTask(void*) {
                     soakCollecting = false;
                     const char* refusal = "active";
                     if (!soakActive) {
-                        refusal = consoleHeld ? "console" : captureBlock ? "capture" : "state";
-                        if (!consoleHeld && !captureBlock && soakLength <= sizeof soakText && controllerReady && !dumping &&
+                        const bool pinned = commissioningPinned();
+                        refusal = consoleHeld ? "console" : captureBlock ? "capture" : pinned ? "commissioning" : "state";
+                        if (!consoleHeld && !captureBlock && !pinned && soakLength <= sizeof soakText && controllerReady && !dumping &&
                             !networkDump && !nmtRequest.owner && !record && !rawRecord &&
                             !pdoRecord && !trialHeld && !commissionHeld &&
                             firmware.platform().nowUs(now))
@@ -2229,8 +2275,7 @@ void ownerTask(void*) {
             } else if (command == '@') {
                 // A console line, in every bench state: before any hold below could refuse its first
                 // byte and then serve the rest of the line as bench commands.
-                if (!commands)
-                    commands = consoleStorage(firmware, services, route);
+                openConsole();
                 if (commands)
                     commands->take(command, now, activity);
                 else
@@ -2422,8 +2467,7 @@ void ownerTask(void*) {
                         if (row && row->enabled && !firmware.nodes().ensure(slot, now)) ready = false;
                     }
                     if (ready) {
-                        if (!commands)
-                            commands = consoleStorage(firmware, services, route);
+                        openConsole();
                         refusal = !commands                       ? "memory"
                                   : !commands->open(BENCH_BITRATE) ? "facts"
                                                                    : nullptr;

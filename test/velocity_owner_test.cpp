@@ -450,6 +450,247 @@ void provenUnsentFirstEnableClearsTentativeFence() {
         CHECK(r.drive.monitor == L::MONITOR_RELEASED && r.drive.status == 1);
     }
 }
+// 2026-12-10 (A3): the fault fence's own acknowledgment. ERRORS, MONITORS, STATUS and FEEDBACK, the blocks
+// acknowledgeFaultCleared judges; ERROR_HISTORY joins them for the alarm clear's admission.
+const uint8_t FULL_READ = uint8_t((1u << unsigned(L::StateBlock::ERRORS)) | (1u << unsigned(L::StateBlock::MONITORS)) |
+                                  (1u << unsigned(L::StateBlock::STATUS)) | (1u << unsigned(L::StateBlock::FEEDBACK)));
+const uint8_t ALARM_READ = uint8_t(FULL_READ | (1u << unsigned(L::StateBlock::ERROR_HISTORY)));
+void readFull(Rig& r, L::ReadContext& into, uint8_t mask = FULL_READ) {
+    const uint32_t operation = r.session.beginOperation(r.now + DEADLINE, r.now);
+    CHECK(operation);
+    CHECK(L::prepareState(into, target(), operation, r.now, r.now + DEADLINE, reads(), mask));
+    r.read(into);
+}
+unsigned downloadsFrom(const Rig& r, unsigned from) {
+    unsigned count = 0;
+    for (unsigned i = from; i < r.wire.sentCount; ++i)
+        count += r.wire.sent[i].data[0] != 0x40 && r.wire.sent[i].data[0] != 0x80;
+    return count;
+}
+// An FF05 after a velocity run: 1001 and 603F set, 2100 001D as node 1 read after its FF05 run (trials 5199
+// and 5203), and a synthetic 6041 with low bits 000 and bit 3 set.
+void faultDrive(Drive& d) {
+    d.status = 0x0018;
+    d.monitor = 0x001d;
+    d.errorRegister = 0x81;
+    d.errorCode = 0xff05;
+    d.velocity = 0;
+}
+L::ActionOptions clearPolicy() {
+    L::ActionOptions value;
+    value.service = reads();
+    value.observationIntervalUs = 10000;
+    value.maximumAgeUs = DEADLINE;
+    return value;
+}
+// A velocity run ended by a routed drive fault, then an explicit controlword clear on fresh alarm evidence.
+void faultEndedRun(Rig& r) {
+    r.ready();
+    CHECK(r.start());
+    r.running();
+    faultDrive(r.drive);
+    CHECK(r.session.cancelVelocity(r.now, M::VelocityInterruption::DRIVE_FAULT));
+    r.finish();
+    CHECK(r.session.faultBlocked() && !r.session.clearBlocked() && r.session.velocityNeedsStop());
+}
+// The fixture reports the alarm gone, as node 2's controlword clear left it in run c1210/205.
+void cleanDrive(Drive& d) {
+    d.status = 0x0050;
+    d.monitor = L::MONITOR_RELEASED;
+    d.errorRegister = 0;
+    d.errorCode = 0;
+}
+// The explicit controlword clear on fresh alarm evidence. It succeeds and lifts nothing by itself.
+void clearAlarm(Rig& r) {
+    L::ReadContext alarm;
+    readFull(r, alarm, ALARM_READ);
+    const unsigned from = r.wire.sentCount;
+    CHECK(r.session.requestClearAlarm(alarm, clearPolicy(), r.now + DEADLINE, r.now));
+    r.finish();
+    const L::ActionContext& clear = r.session.clearAction();
+    CHECK(clear.state == M::ActionState::SUCCEEDED && !clear.valueOneMayRemain && !r.session.clearBlocked());
+    r.startFrame = from;
+    CHECK(r.writes(0x6040, 0x0080) == 1 && r.writes(0x6040, 0) == 1 && downloadsFrom(r, from) == 2);
+    CHECK(r.session.faultBlocked());
+}
+// Runs 171 to 209 (2026-12-10): every EMCY-ended velocity run left faultBlocked() with no way back but a new
+// session object, that is an MCU restart. Now: EMCY, clear, two fresh fault-free reads, the explicit
+// acknowledgment, and the next run is admitted on the same session. The acknowledgment sends nothing.
+void faultAcknowledgmentReadmitsVelocity() {
+    scenario = "EMCY-ended velocity, alarm clear, fault acknowledgment, new velocity";
+    Rig r;
+    faultEndedRun(r);
+    clearAlarm(r);
+    // The later read of the pair is the rig's start state, so the run below starts on it. The rig's wire
+    // holds 128 frames; this keeps the whole scenario on one rig.
+    L::ReadContext& b = r.state;
+    L::ReadContext a;
+    readFull(r, a);
+    readFull(r, b);
+    const unsigned quiet = r.wire.sentCount;
+    // A clear's success alone lifts nothing: the next run is still refused, with nothing sent.
+    const M::Status fenced = r.start();
+    CHECK(!fenced && std::strstr(fenced.msg, "fences") && r.wire.sentCount == quiet);
+    CHECK(r.session.acknowledgeFaultCleared(a, b, DEADLINE, r.now) && !r.session.faultBlocked());
+    // Acknowledging again changes nothing; the possible-motion fence has its own acknowledgment.
+    CHECK(r.session.acknowledgeFaultCleared(a, b, DEADLINE, r.now) && r.session.velocityNeedsStop());
+    CHECK(r.session.acknowledgeStandstill(a, b, DEADLINE, r.now));
+    CHECK(r.wire.sentCount == quiet && !r.session.velocityNeedsStop() && !r.session.moveFenced() &&
+          !r.session.homeNeedsStop() && !r.session.clearBlocked());
+    // The next run is admitted on the same session and reported running.
+    CHECK(r.start());
+    r.running();
+    CHECK(r.writes(0x6040, 15) == 1);
+}
+// Each refusal of the fault acknowledgment changes nothing and sends nothing: reads from before the clear's
+// writes, stale reads, reads out of order or one read twice, an earliest bound after the reads, and an
+// upload in flight. The same fresh pair is then accepted.
+void faultAcknowledgmentRefusals() {
+    scenario = "fault acknowledgment refusals";
+    Rig r;
+    faultEndedRun(r);
+    // Two fault-free reads after the fault but before the clear's writes. The synthetic drive reports clean
+    // for them and then the alarm again, so that only their age relative to the latest write is wrong.
+    const Drive faulted = r.drive;
+    cleanDrive(r.drive);
+    L::ReadContext p, q;
+    readFull(r, p);
+    readFull(r, q);
+    r.drive = faulted;
+    clearAlarm(r);
+    L::ReadContext a, b;
+    readFull(r, a);
+    readFull(r, b);
+    const unsigned quiet = r.wire.sentCount;
+    CHECK(!r.session.acknowledgeFaultCleared(p, q, DEADLINE, r.now));
+    // Stale: an age cap shorter than the reads' age.
+    CHECK(!r.session.acknowledgeFaultCleared(a, b, 2 * TICK, r.now));
+    // Out of order, or one read twice: no second report of the same standstill.
+    CHECK(!r.session.acknowledgeFaultCleared(b, a, DEADLINE, r.now));
+    CHECK(!r.session.acknowledgeFaultCleared(a, a, DEADLINE, r.now));
+    // An earliest bound after the reads, or after now.
+    CHECK(!r.session.acknowledgeFaultCleared(a, b, DEADLINE, r.now, r.now));
+    CHECK(!r.session.acknowledgeFaultCleared(a, b, DEADLINE, r.now, r.now + 1));
+    CHECK(r.session.faultBlocked() && r.session.velocityNeedsStop());
+    // Busy: an upload of this session in flight.
+    L::ReadContext held;
+    const uint32_t operation = r.session.beginOperation(r.now + DEADLINE, r.now);
+    CHECK(operation && L::prepareState(held, target(), operation, r.now, r.now + DEADLINE, reads(), FULL_READ));
+    L::PreparedRead work;
+    CHECK(L::nextRead(held, r.now, work) && work.ready);
+    CHECK(r.session.admitPrepared(work.transfer, r.now) == O::BusAdmission::ACCEPTED);
+    CHECK(r.session.busy() && !r.session.acknowledgeFaultCleared(a, b, DEADLINE, r.now) && r.session.faultBlocked());
+    r.step();
+    r.step();
+    C::SdoCompletion terminal;
+    CHECK(r.session.settle(terminal) && L::advanceRead(held, terminal, r.now));
+    r.read(held);
+    CHECK(downloadsFrom(r, quiet) == 0 && r.session.faultBlocked());
+    CHECK(r.session.acknowledgeFaultCleared(a, b, DEADLINE, r.now) && !r.session.faultBlocked());
+}
+// Each fault indicator in either read refuses the fault acknowledgment, while the same pair is still a
+// standstill. The session judges only the reads, so the fixture reports the fault gone without a clear here.
+void faultIndicatorsRefuseTheAcknowledgment() {
+    struct Indicator {
+        const char* name;
+        void (*set)(Drive&);
+    };
+    const Indicator indicators[] = {
+        {"1001 set", [](Drive& d) { d.errorRegister = 0x01; }},
+        {"603F set", [](Drive& d) { d.errorCode = 0xff05; }},
+        {"2100 alarm", [](Drive& d) { d.monitor = uint16_t(L::MONITOR_RELEASED | L::MONITOR_ALARM); }},
+        {"6041 bit 3", [](Drive& d) { d.status = 0x0058; }},
+        {"6041 bit 7", [](Drive& d) { d.status = 0x00d0; }},
+    };
+    for (const Indicator& k : indicators)
+        for (unsigned later = 0; later < 2; ++later) {
+            scenario = k.name;
+            Rig r;
+            faultEndedRun(r);
+            cleanDrive(r.drive);
+            L::ReadContext a, b;
+            if (!later)
+                k.set(r.drive);
+            readFull(r, a);
+            cleanDrive(r.drive);
+            if (later)
+                k.set(r.drive);
+            readFull(r, b);
+            cleanDrive(r.drive);
+            CHECK(!r.session.acknowledgeFaultCleared(a, b, DEADLINE, r.now) && r.session.faultBlocked());
+            CHECK(r.session.acknowledgeStandstill(a, b, DEADLINE, r.now) && !r.session.velocityNeedsStop());
+            // A later clean read pairs with a clean one: the indicator alone refused.
+            L::ReadContext c;
+            readFull(r, c);
+            CHECK(r.session.acknowledgeFaultCleared(later ? a : b, c, DEADLINE, r.now) && !r.session.faultBlocked());
+        }
+}
+// A fault routed before any write: reads from before it cannot lift it, even though they are a valid
+// standstill pair; reads after it can. Routed through cancelVelocity before the first service turn, and
+// through the transmit preflight's driveFault.
+void faultAcknowledgmentNeedsReadsAfterTheFault() {
+    for (unsigned preflight = 0; preflight < 2; ++preflight) {
+        scenario = preflight ? "preflight fault, then fresh reads" : "fault before any write, then fresh reads";
+        Rig r;
+        r.ready();
+        L::ReadContext a, b;
+        readFull(r, a);
+        readFull(r, b);
+        const unsigned from = r.wire.sentCount;
+        CHECK(r.start());
+        if (preflight) {
+            r.wire.driveFault = true;
+            r.finish();
+            r.wire.driveFault = false;
+            CHECK(r.wire.preflightRefusals == 1);
+        } else {
+            CHECK(r.session.cancelVelocity(r.now, M::VelocityInterruption::DRIVE_FAULT));
+            r.finish();
+            CHECK(downloadsFrom(r, from) == 0);
+        }
+        CHECK(r.session.faultBlocked() && !r.writes(0x6040, 0, false));
+        CHECK(!r.session.acknowledgeFaultCleared(a, b, DEADLINE, r.now) && r.session.faultBlocked());
+        if (!preflight) // Nothing was written: only the fault's time refuses the pair.
+            CHECK(r.session.acknowledgeStandstill(a, b, DEADLINE, r.now));
+        L::ReadContext c;
+        L::ReadContext& d = r.state; // The run below starts on it.
+        readFull(r, c);
+        readFull(r, d);
+        const unsigned quiet = r.wire.sentCount;
+        CHECK(r.session.acknowledgeFaultCleared(c, d, DEADLINE, r.now) && !r.session.faultBlocked());
+        CHECK(r.session.acknowledgeStandstill(c, d, DEADLINE, r.now) && r.wire.sentCount == quiet);
+        CHECK(r.start());
+        r.running();
+    }
+}
+// A clear whose 0x0080 was acknowledged and whose 0x0000 was rejected leaves clearBlocked(): the drive may
+// still hold the reset word. Fault-free reads do not show it gone, so the fault fence stays, while the
+// standstill acknowledgment on the same pair still clears the possible-motion fences.
+void clearBlockRefusesTheFaultAcknowledgment() {
+    scenario = "clear block refuses the fault acknowledgment";
+    Rig r;
+    faultEndedRun(r);
+    L::ReadContext alarm;
+    readFull(r, alarm, ALARM_READ);
+    r.drive.abortIndex = 0x6040;
+    r.drive.abortValue = 0;
+    CHECK(r.session.requestClearAlarm(alarm, clearPolicy(), r.now + DEADLINE, r.now));
+    r.finish();
+    r.drive.abortIndex = 0;
+    const L::ActionContext& clear = r.session.clearAction();
+    CHECK(clear.state == M::ActionState::FAILED && clear.outcome == M::ActionOutcome::PROTOCOL_REJECTED);
+    CHECK(clear.valueOneMayRemain && r.session.clearBlocked() && r.drive.status == 0x0050);
+    L::ReadContext a, b;
+    readFull(r, a);
+    readFull(r, b);
+    const unsigned quiet = r.wire.sentCount;
+    CHECK(!r.session.acknowledgeFaultCleared(a, b, DEADLINE, r.now) && r.session.faultBlocked());
+    CHECK(r.session.acknowledgeStandstill(a, b, DEADLINE, r.now) && !r.session.velocityNeedsStop());
+    CHECK(r.session.faultBlocked() && r.session.clearBlocked() && downloadsFrom(r, quiet) == 0);
+    r.readState();
+    const unsigned sent = r.wire.sentCount;
+    CHECK(!r.start() && r.wire.sentCount == sent);
+}
 void waitBeforeFinalEnable(Rig& r) {
     for (unsigned i = 0;
          i < 200 && !(r.session.velocityAction().phase == L::VelocityPhase::ENABLE &&
@@ -1853,6 +2094,11 @@ int main() {
     cancellationAfterHandoverRetainsEveryPossibleWord();
     faultAndBootInvalidateQueuedMotion();
     provenUnsentFirstEnableClearsTentativeFence();
+    faultAcknowledgmentReadmitsVelocity();
+    faultAcknowledgmentRefusals();
+    faultIndicatorsRefuseTheAcknowledgment();
+    faultAcknowledgmentNeedsReadsAfterTheFault();
+    clearBlockRefusesTheFaultAcknowledgment();
     finalEnableLosesBudgetBeforeHandover();
     unretiredFinalEnableRetainsUncertaintyAcrossDue();
     missedServiceKeepsFirstFailureAfterObservedStop();

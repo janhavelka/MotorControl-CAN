@@ -327,9 +327,16 @@
  *   the session's two-read AxisSession::acknowledgeStandstill with the first read kept in pairRead_, an age
  *   cap of nineteen service budgets (two nine-field reads and one for the check's turn) and the route's
  *   admission as the earliest acquisition; a refusal ends the route REFUSED "acknowledge". TRIAL_STANDSTILL
- *   prints the fences before and after. Nothing is written: no enable, no stop, no fault clear, no
- *   motion, and faultBlocked() stays. Attended, with no motion weight and no per-route cap; the attendant
- *   takes the responsibility a checked stop would carry.
+ *   prints the fences before and after (bit 3 faultBlocked) and the line's acknowledgeFault. Nothing is
+ *   written: no enable, no stop, no fault clear, no motion, and without acknowledgeFault faultBlocked()
+ *   stays. With RoutePlan::acknowledgeFault (`Tk<node>,<trial>,1,1`, 2026-12-10) both reads must also report
+ *   1001 0, 603F 0, the 2100 alarm bit clear and 6041 bits 3 and 7 clear (PREREQUISITE error, alarm or
+ *   fault), and AxisSession::acknowledgeFaultCleared runs first on the same pair and lifts faultBlocked();
+ *   its refusal, as while clearBlocked() stands or for reads from before the routed fault, ends the route
+ *   REFUSED "acknowledge-fault" with every fence unchanged. That replaces the MCU restart a routed drive
+ *   fault needed before. Attended, with no motion weight and no per-route cap; the attendant takes the
+ *   responsibility a checked stop would carry, and for the fault fence the responsibility for resuming on a
+ *   drive whose reads show no fault (a drive-internal state such as backlog S21's is not in them).
  *
  * No route exchange starts once less than its queue and response budget remains before its operation
  * deadline or the route cutoff: the route then ends there with failure DEADLINE and nothing in flight.
@@ -381,6 +388,10 @@
  * across an MCU restart: the session's move fence, clear and fault blocks, needs-stop facts, motion
  * write history and enable trials, and this object's trial identity, caps and
  * counters. The next route on that node reopens the same session object, which refuses the same way.
+ * None of these needs an MCU restart to end: ACKNOWLEDGE_STANDSTILL retires the move fence and needs-stop
+ * facts, and with acknowledgeFault the fault block, on two fresh reads of the drive itself; only the
+ * clear block (a clear's 1 that may still be held) and the motion write history (which refuses only
+ * ENABLE start 1, `history`) stay for the object's life.
  *
  * A boot-up (an unsolicited one, or after an NMT Reset Node or Reset Communication), a lost reply or a
  * best-effort stop leaves the node's route unresolved until a marker reopens it: the owner's own, or an
@@ -389,6 +400,9 @@
  * session's included: a session left open across it refuses `reservation` until closeSessions (`x`)
  * closes it, and the next route then opens it on the current route. A session that begin itself opens
  * without a current reservation is closed again before the refusal, so a refusal never leaves one open.
+ * After a drive power cycle the order is therefore: the drive's boot-up, a marker, `x`, and the next route,
+ * whose reads are on the new node epoch; a fault block the session kept is then acknowledged on two such
+ * reads (`Tk<node>,<trial>,1,1`), since reads from before the boot-up no longer match the session's target.
  *
  * Grant identities start at ROUTE_GRANT_BASE, above every other bench range. The channel grants an
  * experiment only above its last grant, in authorization and in operation identity, whoever drew
@@ -515,6 +529,10 @@ struct RoutePlan {
     /** RESTORE, the optional last field: 1 lets this restore replace a backup whose earlier restore may have
      * taken effect (fix round f2). Omitted means 0, and begin then refuses such a replacement. */
     bool replaceBackup = false;
+    /** ACKNOWLEDGE_STANDSTILL, the optional last field: 1 also acknowledges the session's fault fence
+     * (AxisSession::acknowledgeFaultCleared) on the same two reads, which must then report no fault
+     * (2026-12-10, A3). Omitted means 0: the standstill acknowledgment alone. */
+    bool acknowledgeFault = false;
     uint16_t releaseWord = 0; ///< RELEASE: the experiment's word, 0 or 6; 0 without the experiment.
     uint32_t newPositiveRpm = 0; ///< VELOCITY_CHANGE: explicit positive replacement rate, 1..60 RPM.
     uint32_t changeAfterMs = 0; ///< VELOCITY_CHANGE: earliest change admission after native preparation.
@@ -1162,10 +1180,12 @@ struct RouteRecord {
     bool velocityRequested = false;
     uint64_t velocityRequestedUs = 0; ///< VELOCITY: when requestVelocity was accepted.
     /** ACKNOWLEDGE_STANDSTILL: the session's fences when its check passed and after the acknowledgment, bit 0
-     * moveFenced, bit 1 velocityNeedsStop, bit 2 homeNeedsStop; standstillAcknowledged is the session's result.
-     * Before the check passed, standstillBefore and standstillAfter stay 0xff. */
+     * moveFenced, bit 1 velocityNeedsStop, bit 2 homeNeedsStop, bit 3 faultBlocked; standstillAcknowledged is
+     * the session's result. Before the check passed, standstillBefore and standstillAfter stay 0xff. */
     uint8_t standstillBefore = 0xff, standstillAfter = 0xff;
-    bool standstillAcknowledged = false; ///< ACKNOWLEDGE_STANDSTILL: acknowledgeStandstill returned true.
+    /** ACKNOWLEDGE_STANDSTILL: acknowledgeStandstill returned true, after acknowledgeFaultCleared did when the
+     * plan's acknowledgeFault asked for it. */
+    bool standstillAcknowledged = false;
     /** HOME: the identity read was published and the IO_INPUT_CONFIGURATION group (groupPresent[0],
      * ioEntries[0], ioPolarity[0], ioFunctions[0]) and the full read (last) are held. */
     bool homeIdentity = false;
