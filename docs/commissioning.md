@@ -565,7 +565,7 @@ after the next power cycle. One specimen and firmware: the complete factory set 
 
 What stays unknown: when a save completes, whether the drive reboots, what is saved, the flash endurance and the
 complete factory values (Q15). With the owner present on 2026-12-10 and 2026-12-11, node 1's saves and power
-cycles and its factory restore ran ([campaign record](bench/20261210-attended/README.md)); node 2 was not saved, and
+cycles and its factory restore ran (campaign record `docs/bench/20261210-attended/README.md`, not packaged); node 2 was not saved, and
 the trials stay persistent work that needs the owner's power cycles.
 
 ## Node setting (prompt 61)
