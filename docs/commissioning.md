@@ -366,8 +366,14 @@ The procedure, every step explicit:
    the old epoch no longer match. Rebind (`useaddr`, `probe`), then read identity again before any other request.
    Never assume a drive changed: a drive that does not answer at the new bitrate is reported, not reconfigured.
 
-Not measured on the bench: the trial (B1) waits for the owner's return. A failed recovery leaves the controller
-inhibited; the next explicit `recover` reopens at the selected bitrate.
+Observed on the S2 bench (B13, 2026-12-11, image P `f64dc7bc`, both CL86-C specimens, `.build/c1210` runs
+443-459): the owner set SW6 ON on both drives and power cycled them, `bitrate reopen 500000` reopened the S2,
+both drives' boot-ups were counted, the reboot recheck passed with nothing changed, identity reads succeeded on
+both nodes and `discover probe` found both; TEC and REC stayed 0. Back to 1 Mbit/s the same way. A reopen while no
+drive listens at the new bitrate leaves the recheck read unacknowledged in the controller (error passive, TEC 128)
+until the drives power up; the frame then reaches them and its reply arrives as one unmatched frame. A first
+attempt found a silent bus because of a loose RJ45 plug and DIP switches not fully seated, not the procedure. A
+failed recovery leaves the controller inhibited; the next explicit `recover` reopens at the selected bitrate.
 
 ## Save parameters, restore factory settings and re-apply recorded configuration
 
@@ -512,7 +518,7 @@ backup/route-back facts remain separately required for a live procedure.
 
 ### Prompt 61: counted saves, the backup record and the bench routes
 
-What is implemented (host-tested, never run on a drive):
+What is implemented (host-tested; bench observations follow the list):
 
 - **Saves are counted per node, outside the library.** The S2 bench counts every `Ts` save and `Tf` restore
   admission per node with the optional settable cap `RouteCaps::persistencePerNode` (4 in `RouteCaps::campaign()`).
@@ -548,8 +554,17 @@ What is implemented (host-tested, never run on a drive):
   each is a separate explicit typed request. Every other changed field is reported as changed. `compareBackup`
   refuses a re-read of another axis or route.
 
+Observed on node 1 (B14, 2026-12-11, image P, `.build/c1210` runs 481-532, owner present): `Tf` printed 20
+backup fields, `2300=1` was acknowledged and 2300 read 0 before and after. At once the drive stopped its
+heartbeat (`1017` read 0); the 20 backup fields and every other read object were unchanged. After a drive power
+cycle, a 90-object read compared with the one before the restore differed only in `1017` (1000 to 0), `2100`
+(0x0011 to 0x0001), `6041` (8050 to 8037) and `6061` (1 to 0): the drive powered up enabled in mode 0 with no
+heartbeat. PDO communication records and maps were unchanged. Mode 1, motor release and `1017=1000` written again
+and saved (`Ts`, 2300 read 2 after the acknowledgement) brought node 1 back to 8031 in mode 1 with its heartbeat
+after the next power cycle. One specimen and firmware: the complete factory set stays unknown.
+
 What stays unknown: when a save completes, whether the drive reboots, what is saved, the flash endurance and the
-factory values (Q15). Every trial except S0 (reads only) waits for the owner's return: S1 to S3 and S5 are
+complete factory values (Q15). Every trial except S0 (reads only) waits for the owner's return: S1 to S3 and S5 are
 persistent, and a power cycle is the owner's.
 
 ## Node setting (prompt 61)

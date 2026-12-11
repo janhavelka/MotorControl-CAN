@@ -345,7 +345,8 @@ Examples, console and tools:
   `bitrate reopen 125000|250000|500000|1000000` restart the controller at a new bitrate
   as a new transport epoch. 50 kbit/s has no DIP setting and is refused. The S2 bench
   console accepts the line too (2026-12-11); its `o` line and discovery scan then use the
-  running bitrate. Host-tested; not yet run on the bench.
+  running bitrate. Observed on the S2 with both drives, 2026-12-11 (B13): 1 Mbit/s to
+  500 kbit/s and back, with identity reads and discovery at 500 kbit/s.
 - Command RPDO: `prepareRpdoConfiguration` maps exactly `6040:00` to RPDO 1..4
   (transmission types 254 and 255, CiA 301 identifier ranges only) with readback;
   `prepareRpdoControlword` and `CanBusOwner::admitRpdo` send one `0006` or `000B` frame.
@@ -520,7 +521,8 @@ Examples, console and tools:
   on the S2, 2026-12-11: `node-setting set 5` on node 1, a drive power cycle and a new
   arming, then `restore 0` read back 0 and `confirm before` answered 0. A failed or
   uncertain restore keeps the baseline, and a later released `set` records a new one.
-  Host-tested; not yet run on the bench.
+  Observed on image P (2026-12-11, runs 478-480): after `set 5` and `restore 0`, `u` answered
+  `console=closed`.
 - With the CAN runtime attached, the console's `reuse` and `txlifetime` lines reach the
   owner while the selected node is Offline or Disabled. They change host-side link policy
   and send nothing themselves. Before, the runtime's presence gate refused them
@@ -583,6 +585,11 @@ Examples, console and tools:
   by an early return, so the frame's terminal arrived alone, and `s2_bench_console.py`, which
   waits for the reply, stopped with no answer (image M, run 313). The frame itself was sent
   once. Host-tested.
+- `s2_evidence.py` accepts a factory-restore capture's printed backup values
+  (`TRIAL_BACKUP_VALUES`, `BACKUP_FIELD`) and checks them: one header of the record's trial
+  and node, fields numbered from 0 to the stated count, and the same record, count and
+  groups as `TRIAL_BACKUP`. Before, a passing `restore` run was replayed `inconsistent`
+  (`wrong_response`; S2, 2026-12-11).
 - Matched server aborts are no longer ignored while the next SDO segment is staged.
 - The directed binary64 conversion checks both neighboring directions.
 

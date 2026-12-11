@@ -3561,6 +3561,51 @@ class BenchTest(unittest.TestCase):
                           ("TRIAL_COMPARE", "parsed"), ("COMPARE_FIELD", "parsed"), ("COMPARE_REAPPLY", "parsed")])
         self.assertEqual((lines[2].values["printed"], lines[4].values["now"]), (1, 0xFA))
 
+    def test_restore_replay_accepts_printed_backup_values(self):
+        # Bench 2026-12-11 (.build/c1210 run 489): a passing Tf printed its backup values before the 2300
+        # download, and the replay called the capture inconsistent (wrong_response on each line). They belong to
+        # restore only and must agree with the record and with TRIAL_BACKUP's printed copy.
+        values = ("TRIAL_BACKUP_VALUES trial=41 node=1 record=41 fields=2 groups=0003\n"
+                  "BACKUP_FIELD trial=41 n=0 object=2200:00 raw=00000000 write=0\n"
+                  "BACKUP_FIELD trial=41 n=1 object=6083:00 raw=00000064 write=1\n")
+        summaries = ("TRIAL_RESTORE prepared=1 state=2 outcome=1 exec=1 attempts=1 guardsOff=0f uncertain=0 "
+                     "written=1 wire=0 ack=1 abort=00000000 cfg0=3 cfg1=4 followed=1 r2300a=0 r2300b=0\n"
+                     "TRIAL_BACKUP record=41 fields=2 groups=0003 unknownGroups=0000 unknown=00 complete=1 "
+                     "printed=1 printedUs=15\n")
+
+        def capture(route="restore", printed=values, summary=summaries):
+            body = record(route, 1, 41).replace("TRIAL id=", printed + "TRIAL id=", 1)
+            return body.replace("summaries=2", "summaries=4").replace("TRIAL_RES ", summary + "TRIAL_RES ").encode()
+
+        def replay(body, command="restore", letter="f"):
+            meta = {"command": command, "node": 1, "trial": 41, "line": bench.sign_line("T%s1,41,1" % letter),
+                    "status": "captured", "route_protocol": bench.ROUTE_PROTOCOL}
+            return evidence.replay_bytes(body, meta)
+
+        report = replay(capture())
+        self.assertEqual((report.verdict, report.errors), ("complete", []))
+        damaged = {
+            "backup_values_count": capture(printed=values.replace("n=1 ", "n=2 ")),
+            "backup_values_trial": capture(printed=values.replace("BACKUP_FIELD trial=41 n=1", "BACKUP_FIELD trial=40 n=1")),
+            "backup_values_node": capture(printed=values.replace("node=1 record", "node=2 record")),
+            "backup_values_differ": capture(summary=summaries.replace("groups=0003 unknownGroups", "groups=0007 unknownGroups")),
+            "backup_values_missing": capture(printed=""),
+            "backup_values_order": capture(printed=values.split("\n", 1)[1]),
+        }
+        for code, body in damaged.items():
+            report = replay(body)
+            self.assertIn(code, {e["code"] for e in report.errors}, code)
+            self.assertEqual(report.verdict, "inconsistent", code)
+        dropped = capture(printed=values.rsplit("BACKUP_FIELD", 1)[0])
+        self.assertIn("backup_values_count", {e["code"] for e in replay(dropped).errors})
+        # Not printed: TRIAL_BACKUP printed=0 and no values is consistent; values beside printed=0 are not.
+        unprinted = summaries.replace("printed=1 printedUs=15", "printed=0")
+        self.assertEqual(replay(capture(printed="", summary=unprinted)).verdict, "complete")
+        self.assertIn("backup_values_differ", {e["code"] for e in replay(capture(summary=unprinted)).errors})
+        # Another route never prints them.
+        save = capture(route="save", summary="")
+        self.assertIn("wrong_response", {e["code"] for e in replay(save, "save", "s").errors})
+
     def test_acknowledge_standstill_line_is_attended_and_uncounted(self):
         # Backlog S19, protocol 21: the k route's host command. The firmware's grammar (BenchRoute.cpp SAVE_FIELDS):
         # node, trial, attended. Two full reads and AxisSession::acknowledgeStandstill: no write, no motion weight, no

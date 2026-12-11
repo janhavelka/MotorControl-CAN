@@ -794,8 +794,11 @@ TRIAL_ROUTES = {"readiness-actions": "actions", "readiness-io": "io", "readiness
                 "save": "save", "restore": "restore",
                 "backup-compare": "backup-compare", "limits-snapshot": "limits-snapshot",
                 "input-trial": "input-trial", "acknowledge-standstill": "acknowledge-standstill"}
+# restore (Tf, fix round f2) prints the backup's typed values while it holds before the 2300 download.
+_BACKUP_VALUES = ("TRIAL_BACKUP_VALUES", "BACKUP_FIELD")
 for _command, _route in TRIAL_ROUTES.items():
-    EXPECTED[_command] = Expect("TRIAL", "TRIAL admitted", 0, "trial_" + _route, _TRIAL_RESPONSES)
+    EXPECTED[_command] = Expect("TRIAL", "TRIAL admitted", 0, "trial_" + _route,
+                                _TRIAL_RESPONSES + (_BACKUP_VALUES if _command == "restore" else ()))
 
 # Fixed firmware inventories: (index, subindex, EDS width in bytes). Tests compare
 # them with examples/s2_bench/RawEvidence.cpp and the retained EDS. A disagreement
@@ -1613,6 +1616,44 @@ def _check_epochs(report, records):
     # One operation's terminals are admitted in one node epoch; a later one is a new record.
     if len(nodes) > 1:
         report.error("node_epoch_changed", max(nodes.values()), str(sorted(nodes)))
+
+
+def _check_backup_values(report, records):
+    """restore's printed backup: one TRIAL_BACKUP_VALUES, then BACKUP_FIELD n=0.. for its fields, all of the
+    record's trial and node, and the same record, field count and groups as the TRIAL_BACKUP summary's printed
+    copy. The firmware prints them before the 2300 download (BenchRoute::backupLine)."""
+    heads = [r for r in records if r.kind == "TRIAL_BACKUP_VALUES" and r.status == "parsed"]
+    fields = [r for r in records if r.kind == "BACKUP_FIELD" and r.status == "parsed"]
+    summary = next((r for r in records if r.kind == "TRIAL_BACKUP" and r.status == "parsed"), None)
+    printed = bool(summary and summary.values.get("printed"))
+    if not heads:
+        if fields:
+            report.error("backup_values_order", fields[0].number, "BACKUP_FIELD without TRIAL_BACKUP_VALUES")
+        elif printed:
+            report.error("backup_values_missing", summary.number, "TRIAL_BACKUP printed=1 with no values")
+        return
+    if len(heads) > 1:
+        report.error("backup_values_duplicate", heads[1].number)
+    head = heads[0]
+    values = head.values
+    if report.operation is not None and values["trial"] != report.operation:
+        report.error("backup_values_trial", head.number, "values trial %d, record %s" % (values["trial"],
+                                                                                       report.operation))
+    if report.node and values["node"] != report.node:
+        report.error("backup_values_node", head.number, "values node %d, record %s" % (values["node"], report.node))
+    for expected_n, field in enumerate(fields):
+        if field.number < head.number:
+            report.error("backup_values_order", field.number, "BACKUP_FIELD before TRIAL_BACKUP_VALUES")
+        if field.values["trial"] != values["trial"]:
+            report.error("backup_values_trial", field.number, "field trial %d" % field.values["trial"])
+        if field.values["n"] != expected_n:
+            report.error("backup_values_count", field.number, "n=%d, expected %d" % (field.values["n"], expected_n))
+    if len(fields) != values["fields"]:
+        report.error("backup_values_count", head.number, "%d fields printed of %d" % (len(fields), values["fields"]))
+    if not printed:
+        report.error("backup_values_differ", head.number, "values printed but TRIAL_BACKUP does not say printed=1")
+    elif (summary.values["record"], summary.values["fields"], summary.values["groups"]) !=             (values["record"], values["fields"], values["groups"]):
+        report.error("backup_values_differ", summary.number, "TRIAL_BACKUP names another record, count or groups")
 
 
 def _check_record(report, records, expect):
@@ -3068,6 +3109,8 @@ def _check_run(report, records, expect):
             if record.role == "header" and not expect.family:
                 report.error("wrong_response", record.number, record.kind)
     _check_record(report, records, expect)
+    if report.command == "restore":
+        _check_backup_values(report, records)
     if report.command == "network" and any(r.kind == "NETWORK" for r in records) and \
             not any(r.kind == "END_NETWORK" for r in records):
         report.warn("network_end_absent", None,
