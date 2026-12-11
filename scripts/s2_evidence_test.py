@@ -500,7 +500,34 @@ class WrongRun(unittest.TestCase):
             if row.startswith("TRAFFIC k=1"):
                 request_rows[position] = row.replace("id=601", "id=602")
                 break
-        self.assertIn("wrong_channel", codes(replay(join(request_rows))))
+        # The first request replaced by another node's: with no own request waiting, that frame reads as
+        # other work on the interface, and the own reply and terminal it leaves behind have no request.
+        report = replay(join(request_rows))
+        self.assertEqual(report.verdict, "inconsistent")
+        self.assertTrue({"stale_reply", "success_without_request"} <= codes(report))
+
+    def test_other_channel_exchange_between_own_windows(self):
+        # S2 soak 2026-12-11 (c001/0056-enable-n1): a record copies every frame on the interface, and the
+        # console's supervision reads of absent node 3 (request and client abort on 0x603) fell between the
+        # route's own exchanges. That is other work, not a wrong channel; inside an open own window it is not.
+        def frame(p, data):
+            return ("TRAFFIC k=1 p=%d id=603 ext=0 rtr=0 dlc=8 data=%s ok=1 exact=0 t=0 bounds=0 lo=0 hi=0"
+                    % (p, data))
+
+        def counted(rows, extra):
+            return [row.replace("traffic=90", "traffic=%d" % (90 + extra)) for row in rows]
+
+        rows = lines()
+        self.assertTrue(rows[34].startswith("TRAFFIC k=0") and rows[35].startswith("TRAFFIC k=1"))
+        between = counted(rows[:35] + [frame(195973500, "4018100200000000"), frame(195973600, "8018100200000405")]
+                          + rows[35:], 2)
+        report = replay(join(between))
+        self.assertEqual((report.verdict, report.errors), ("complete", []))
+        self.assertIn("foreign_channel_traffic", warnings(report))
+        inside = counted(rows[:33] + [frame(195970500, "4018100200000000")] + rows[33:], 1)
+        report = replay(join(inside))
+        self.assertEqual(report.verdict, "inconsistent")
+        self.assertIn("wrong_channel", codes(report))
 
     def test_address_mismatch_between_terminal_and_step(self):
         rows = lines()

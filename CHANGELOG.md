@@ -590,6 +590,12 @@ Examples, console and tools:
   and node, fields numbered from 0 to the stated count, and the same record, count and
   groups as `TRIAL_BACKUP`. Before, a passing `restore` run was replayed `inconsistent`
   (`wrong_response`; S2, 2026-12-11).
+- `s2_evidence.py` no longer calls another node's SDO exchange in a single-node record a
+  wrong channel when none of the record's own requests is waiting for its reply. A record
+  copies every frame on the interface, and the console's supervision reads of an absent
+  node fell between a route's exchanges, so a passing enable was replayed `inconsistent`
+  and the soak excluded its node (S2, 2026-12-11). Such frames are now reported as the
+  warning `foreign_channel_traffic`; inside an open own exchange they stay `wrong_channel`.
 - Matched server aborts are no longer ignored while the next SDO segment is staged.
 - The directed binary64 conversion checks both neighboring directions.
 

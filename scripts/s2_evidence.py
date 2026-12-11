@@ -1195,11 +1195,18 @@ def _windows(report, frames, node):
     abort after a request is that request's cleanup frame, its own second TX: its final report is the
     cleanup's, matched by local TX identity where the record prints one, else taken as the report that
     follows the request's own."""
-    windows, current = [], None
+    windows, current, foreign = [], None, []
     server, client = 0x580 + node, 0x600 + node
     for record in frames:
         values = record.values
         identifier, kind = values["id"], values["k"]
+        other = _frame_node(record)
+        if other is not None and other != node and (current is None or current["reply"]):
+            # A record copies every frame on the interface (BenchRoute::capture). Another channel's SDO exchange
+            # while none of this node's requests waits for its reply is other work, such as the console's
+            # supervision reads of an absent node (S2 soak, 2026-12-11), not this record's.
+            foreign.append(record)
+            continue
         if kind == TX and 0x600 < identifier <= 0x67F:
             if identifier != client:
                 report.error("wrong_channel", record.number, "request id %x" % identifier)
@@ -1229,6 +1236,10 @@ def _windows(report, frames, node):
                 report.error("stale_reply", record.number, "SDO reply before any request")
             else:
                 current["reply"].append(record)
+    if foreign:
+        nodes = sorted({_frame_node(record) for record in foreign})
+        report.warn("foreign_channel_traffic", foreign[0].number,
+                    "%d SDO frames of node %s between this node's exchanges" % (len(foreign), nodes))
     return windows
 
 
