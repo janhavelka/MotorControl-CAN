@@ -1634,9 +1634,15 @@ void motionFollowsRpdoConfigurationStep() {
     CHECK(f.motion.normalResult().kind == E::MotionKind::ENABLE &&
           f.motion.normalResult().state == M::ActionState::SUCCEEDED);
 }
+// The reads a test names as stop state; ProbeMotion keeps the reference, so they outlive every later stop request.
+struct StopReads {
+    L::ReadContext identityRead, state;
+    L::IdentityObservation identity;
+};
 // An enabled axis across the setting: the terminal enable stays retained and frozen through the follow and the
 // setting writes no controlword or mode. Returns the first frame index after the enable.
-unsigned enableThenConfigure(MotionFixture& f, uint32_t enable, uint32_t setting, E::MotionResult& enabled) {
+unsigned enableThenConfigure(MotionFixture& f, uint32_t enable, uint32_t setting, StopReads& reads,
+                             E::MotionResult& enabled) {
     Rig& rig = f.rig;
     char line[32];
     std::snprintf(line, sizeof line, "@%lu enable 101", static_cast<unsigned long>(enable));
@@ -1645,10 +1651,8 @@ unsigned enableThenConfigure(MotionFixture& f, uint32_t enable, uint32_t setting
     CHECK(f.motion.normalResult().kind == E::MotionKind::ENABLE &&
           f.motion.normalResult().state == M::ActionState::SUCCEEDED);
     enabled = f.motion.normalResult();
-    L::ReadContext identityRead, state;
-    L::IdentityObservation identity;
-    f.report(identityRead, identity, state);
-    CHECK(f.motion.setStopPrerequisites(state, stopPolicy(rig.now)));
+    f.report(reads.identityRead, reads.identity, reads.state);
+    CHECK(f.motion.setStopPrerequisites(reads.state, stopPolicy(rig.now)));
     const unsigned first = rig.wire.sentCount;
     f.configureRpdo(setting);
     CHECK(f.motion.current());
@@ -1663,10 +1667,11 @@ unsigned enableThenConfigure(MotionFixture& f, uint32_t enable, uint32_t setting
 // Bench image N: the release that `mode` and `motor-release` were refused for. It is admitted on fresh reads after
 // the follow and writes the one shutdown word.
 void enabledAxisReleasesAfterRpdoConfiguration() {
+    StopReads reads; // Declared first: the motion names it until the fixture is gone.
     MotionFixture f;
     Rig& rig = f.rig;
     E::MotionResult enabled;
-    const unsigned first = enableThenConfigure(f, 790, 791, enabled);
+    const unsigned first = enableThenConfigure(f, 790, 791, reads, enabled);
     CHECK(f.motion.releaseNormal());
     f.command("@792 motor-release 101");
     f.settle();
@@ -1681,10 +1686,11 @@ void enabledAxisReleasesAfterRpdoConfiguration() {
 // word outside it: a normal stop has no sequenced predecessor and is refused unsent, and the fast stop sends its
 // best-effort 000B, which no reply can confirm.
 void enabledAxisKeepsFastStopAfterRpdoConfiguration() {
+    StopReads reads; // Declared first: the motion names it until the fixture is gone.
     MotionFixture f;
     Rig& rig = f.rig;
     E::MotionResult enabled;
-    const unsigned first = enableThenConfigure(f, 795, 796, enabled);
+    const unsigned first = enableThenConfigure(f, 795, 796, reads, enabled);
     const unsigned before = rig.wire.sentCount;
     CHECK(!f.motion.requestStop(L::StopKind::HALT, rig.now, rig.now + DEADLINE));
     CHECK(rig.wire.sentCount == before && !f.motion.stopRetained(L::StopKind::HALT));
