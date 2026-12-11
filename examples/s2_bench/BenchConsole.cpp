@@ -135,6 +135,18 @@ const char* dumpRefusal(const BenchHolds& h, bool terminal) noexcept {
         return "unavailable";
     return nullptr;
 }
+const char* startupBenchRefusal(bool engaged, uint8_t command, bool line) noexcept {
+    if (!engaged)
+        return nullptr;
+    // A complete route line would reach the raw producers, which bypass the reboot gate.
+    if (line)
+        return "startup-policy";
+    // Inspection (p, s, L), the console premise (o), a route line's first byte (refused whole above) and line ends.
+    return command == 'p' || command == 's' || command == 'T' || command == 'L' || command == 'o' ||
+                   command == '\r' || command == '\n'
+               ? nullptr
+               : "startup-policy";
+}
 
 ConsoleGate benchConsoleGate(const ConsoleLine& line) noexcept {
     const char* name = line.token(0);
@@ -403,6 +415,7 @@ BenchAxis* BenchConsole::placeAxis(unsigned node, AxisSession& session, EnableFa
     AxisRecords* records = new (blocks[2].memory) AxisRecords();
     axis = new (blocks[1].memory) BenchAxis(firmware_, session, blocks[0].memory, *records, &hold);
     records_[slotFor(node)] = records;
+    placedOver_[slotFor(node)] = &session;
     placedBy_[slotFor(node)] = allocator;
     return axis;
 }
@@ -442,6 +455,7 @@ BENCH_CONSOLE_NOINLINE const char* BenchConsole::disarmAxis(unsigned node) noexc
     void* motionMemory = &motion;
     axes_[slot] = nullptr;
     records_[slot] = nullptr;
+    placedOver_[slot] = nullptr;
     placedBy_[slot] = BenchAllocator();
     budgets_[slot] = StopBudget(); // A new arming names them again.
     if (attached_ == node)
@@ -452,6 +466,193 @@ BENCH_CONSOLE_NOINLINE const char* BenchConsole::disarmAxis(unsigned node) noexc
     allocator.release(allocator.context, axis);
     allocator.release(allocator.context, records);
     return nullptr;
+}
+const char* BenchConsole::startupAxisRefusal(unsigned node) const noexcept {
+    const StartupChecks* startup = console_.startup_;
+    if (!console_.startupEngaged() || !startup || !startup->started())
+        return "startup";
+    const unsigned slot = slotFor(node);
+    // The bench slot is the startup lane: StartupChecks::ensureRoutes binds lane L to logical axis L + 1.
+    if (!node || slot >= BENCH_ROUTE_SLOTS || slot >= CAN_RUNTIME_AXES || slot >= AXIS_SETTINGS_CAPACITY ||
+        !firmware_.nodes().controlled(slot))
+        return "node";
+    // While the recipe runs, startupAllowsDispatch refuses ordinary lines anyway; once it is idle the notice's
+    // motion_allowed is the gate that the finished pass or recheck left.
+    if (startup->busy() || startup->holdsNode(slot))
+        return "checking";
+    L::ReadTarget live;
+    if (!device_.target(slot, live) || firmware_.services().unresolved(uint8_t(slot)))
+        return "route";
+    if (live.channel.binding.logicalAxisId != slot + 1 || !console_.startupAxisSettings(live.channel.binding))
+        return "table";
+    if (activity_.wire || node == activity_.routeNode || node == activity_.observerNode || node == activity_.pairedNode)
+        return "bench";
+    return nullptr;
+}
+BENCH_CONSOLE_NOINLINE const char* BenchConsole::followStartupAxis(unsigned node, AxisSession& session,
+                                                                   uint64_t now) noexcept {
+    if (const char* refusal = startupAxisRefusal(node))
+        return refusal;
+    const unsigned slot = slotFor(node);
+    BenchAxis* x = axes_[slot];
+    if (!x || &x->motion.session() != &session)
+        return "axis";
+    ProbeMotion& motion = x->motion;
+    L::ReadTarget live;
+    if (!device_.target(slot, live))
+        return "route";
+    const uint32_t lane = live.channel.binding.logicalAxisId;
+    const bool attached = console_.motionForAxis(lane) == &motion;
+    const bool atLive = M::sameBinding(x->target.channel.binding, live.channel.binding) &&
+                        x->target.nodeGeneration == live.nodeGeneration;
+    // The steady state: nothing to do, every turn.
+    if (attached && atLive && motion.current())
+        return nullptr;
+    if (notice_[0])
+        return "notice";
+    if (axisHeld(node) || motion.preparing())
+        return "held";
+    const MotorControlCANOwner::Sequence* held =
+        session.isOpen() ? firmware_.owner().sequence(session.sequence()) : nullptr;
+    const bool current = held && held->nodeGeneration == live.nodeGeneration &&
+                         M::sameBinding(session.binding(), live.channel.binding);
+    // A reservation that is no longer current supports no stop (withdrawIfStale), so closing loses nothing. This is
+    // StartupChecks::startStep's retirement, also for a binding change that its lookup by binding cannot find.
+    if (session.isOpen() && !current && (session.closeDropsStopEvidence() || !session.close()))
+        return "session";
+    const bool opening = !session.isOpen();
+    if (opening || !atLive || !M::sameBinding(x->axis.binding, live.channel.binding)) {
+        // As SelectedAxis::follow: the live route, the startup row's units and native limits, no reference. The
+        // rate basis is the bench's integer motor rpm, as arm() names it. Nothing of an earlier arming is current.
+        const AxisSettings* row = console_.startupAxisSettings(live.channel.binding);
+        M::AxisConfig axis;
+        axis.binding = live.channel.binding;
+        axis.nativeRateBasis = M::NativeRateBasis::MOTOR_TURNS;
+        axis.nativeVelocityTime = M::TimeUnit::MINUTE;
+        axis.units = row->units;
+        axis.nativeMinimum = row->minimumSteps;
+        axis.nativeMaximum = row->maximumSteps;
+        if (!M::validateAxisConfig(axis))
+            return "settings";
+        x->target = live;
+        x->axis = axis;
+        x->reference = M::AxisReference();
+        x->armedTrial = 0;
+        x->armedKind = RouteKind::NONE;
+        budgets_[slot] = StopBudget();
+    }
+    if (opening) {
+        if (firmware_.app().openAxis(session, live, L::SettingsModel::CL86_C, now) != &session)
+            return "session";
+        // An open session without a reservation would refuse every later command (BenchRoute::begin keeps none).
+        if (!firmware_.owner().sequence(session.sequence())) {
+            session.close();
+            return "reservation";
+        }
+    }
+    if (!motion.current())
+        return "session";
+    if (!attached && !console_.attachMotion(motion))
+        return "attach";
+    // An EMCY before this attachment is not this console's (fault()), as at an arming.
+    const C::NodeSnapshot* snapshot = firmware_.services().node(uint8_t(slot));
+    emcyBaseline_[slot] = snapshot ? snapshot->emcyCount : 0;
+    std::snprintf(notice_, sizeof notice_,
+                  "CONSOLE startup axis node=%u lane=%u attached; motion_allowed=%u, nothing sent\n", node,
+                  unsigned(lane - 1), unsigned(console_.startupMotionAllowed(live.channel.binding)));
+    return nullptr;
+}
+BENCH_CONSOLE_NOINLINE void BenchConsole::followStartupAxes(const StartupPlacement& placement, uint64_t now) noexcept {
+    if (!console_.startupEngaged() || !placement.place)
+        return;
+    const unsigned selected = selectedTableNode();
+    if (selected != yieldSelection_) {
+        // A new selection is tried at once and reports its own refusal.
+        yieldSelection_ = selected;
+        yieldTried_ = false;
+        if (selected) {
+            startupRefused_[slotFor(selected)] = false;
+            startupRetryUs_[slotFor(selected)] = 0;
+        }
+    }
+    // The selected node first: on a heap with room for one startup axis, the operator's selection decides.
+    unsigned order[BENCH_ROUTE_SLOTS];
+    unsigned count = 0;
+    if (selected)
+        order[count++] = slotFor(selected);
+    for (unsigned slot = 0; slot < BENCH_ROUTE_SLOTS; ++slot)
+        if (!selected || slot != slotFor(selected))
+            order[count++] = slot;
+    for (unsigned i = 0; i < count; ++i) {
+        const unsigned slot = order[i];
+        const unsigned node = nodeAt(slot);
+        // One notice per response, and none while a console record is still on its way out, which the notice
+        // would split: the rest waits for a later pass.
+        if (notice_[0] || !console_.drained() || outputPending())
+            return;
+        if (!node || startupAxisRefusal(node))
+            continue;
+        if (!axes_[slot]) {
+            if (startupRefused_[slot] && now < startupRetryUs_[slot])
+                continue;
+            bool placed = placement.place(placement.context, node);
+            unsigned yielded = 0;
+            // Once per selection, so that two placements that both fail do not trade the heap every second.
+            if (!placed && node == selected && !yieldTried_ && (yielded = yieldStartupAxis(node)) != 0) {
+                yieldTried_ = true;
+                const unsigned other = slotFor(yielded);
+                startupRefused_[other] = true; // The notice below says why; its retry waits as a refusal's does.
+                startupRetryUs_[other] = now + 1000000;
+                placed = placement.place(placement.context, node);
+            }
+            placed = placed && axes_[slot];
+            if (yielded && placed)
+                std::snprintf(notice_, sizeof notice_,
+                              "CONSOLE startup axis node=%u detached for node=%u reason=memory; nothing sent\n",
+                              yielded, node);
+            else if (yielded)
+                std::snprintf(notice_, sizeof notice_,
+                              "CONSOLE startup axis node=%u refused reason=memory; node=%u detached, nothing sent\n",
+                              node, yielded);
+            else if (!placed && !startupRefused_[slot])
+                std::snprintf(notice_, sizeof notice_,
+                              "CONSOLE startup axis node=%u refused reason=memory; nothing sent\n", node);
+            if (!placed) {
+                startupRefused_[slot] = true;
+                startupRetryUs_[slot] = now + 1000000;
+                continue;
+            }
+        }
+        startupRefused_[slot] = false;
+        if (placedOver_[slot]) // An attachAxis axis is the caller's own and stays as it is.
+            followStartupAxis(node, *placedOver_[slot], now);
+    }
+}
+unsigned BenchConsole::yieldStartupAxis(unsigned node) noexcept {
+    if (startupAxisRefusal(node))
+        return 0;
+    for (unsigned slot = 0; slot < BENCH_ROUTE_SLOTS; ++slot) {
+        const unsigned other = nodeAt(slot);
+        const BenchAxis* axis = axes_[slot];
+        // Only an axis no arming named: its stop is the bench route's alone, as before any arming.
+        if (!other || other == node || !axis || axis->armedTrial || budgets_[slot].named)
+            continue;
+        if (!disarmAxis(other))
+            return other;
+    }
+    return 0;
+}
+unsigned BenchConsole::selectedTableNode() const noexcept {
+    const L::ReadTarget* selected = firmware_.app().selected();
+    if (!selected)
+        return 0;
+    for (unsigned slot = 0; slot < BENCH_ROUTE_SLOTS; ++slot) {
+        L::ReadTarget live;
+        if (nodeAt(slot) && device_.target(slot, live) &&
+            M::sameBinding(live.channel.binding, selected->channel.binding))
+            return nodeAt(slot);
+    }
+    return 0;
 }
 unsigned BenchConsole::keepEntry(unsigned node) const noexcept {
     unsigned free = BENCH_ROUTE_SLOTS;

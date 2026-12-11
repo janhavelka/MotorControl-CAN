@@ -89,6 +89,26 @@ BenchActivity benchActivity(const BenchHolds& holds) noexcept;
 const char* trialLineRefusal(const BenchHolds& holds) noexcept;
 /** @return Refusal when another dump owns the single UART cursor or there is no terminal. */
 const char* dumpRefusal(const BenchHolds& holds, bool terminal) noexcept;
+/** The checked-startup policy for the bench's own input. While checked startup is engaged
+ * (ProbeConsole::startupEngaged), the drives are operated through the shared console only: its runtime
+ * applies the startup and reboot gate, and the raw bench producers do not. The startup table's console
+ * axes are attached without a `T` arming (BenchConsole::followStartupAxis).
+ * @param engaged Whether the console's checked-startup policy is engaged.
+ * @param command The first byte of a bench command at idle. For a complete `T` route line, pass 'T' with
+ * line true.
+ * @param line True for a complete `T` route line.
+ * @return "startup-policy" when refused, null otherwise. Bytes allowed while engaged: `p`, `s`, `L`,
+ * `o`, CR, LF, and the first byte of a `T` line (the complete line is then refused). Pure. */
+const char* startupBenchRefusal(bool engaged, uint8_t command, bool line = false) noexcept;
+/** Checked startup: how the firmware places one startup-table node's route session and console axis for
+ * BenchConsole::followStartupAxes (main.cpp: the route and session reservations, attachRoute and placeAxis
+ * over the internal heap). */
+struct StartupPlacement {
+    void* context = nullptr; ///< Passed back unchanged.
+    /** Place the node's route, session and axis blocks. Sends nothing.
+     * @return False when a block was refused; every block placed for the axis is then given back. */
+    bool (*place)(void* context, unsigned node) = nullptr;
+};
 /** How a complete console line may pass the bench. */
 enum class ConsoleGate : uint8_t {
     ALWAYS,       ///< Inspection, local host intent, or the console's own retained results.
@@ -233,6 +253,80 @@ class BenchConsole {
      * "console" refusal after that leaves it detached, which loses nothing: the next commissioning line
      * places a helper again. */
     const char* disarmAxis(unsigned node) noexcept;
+    /** Checked startup (2026-12-11, image P): whether followStartupAxis may place or follow this node's
+     * console axis now. While startup is engaged main.cpp refuses `T` routes, and with them the armings that
+     * otherwise attach an axis. This is how `motor-release N`, `mode N M`, `enable N` and `stop N` find their
+     * axis without an MCU reset. Pure.
+     * @param node Wire node of the table's current slot.
+     * @return Null when it may. Otherwise the reason:
+     * - "startup": the policy is not engaged or no recipe has started.
+     * - "node": not in the node table, not a controlled row, or beyond the runtime and startup lanes.
+     * - "checking": the recipe is running (a pass or a reboot recheck of any node) or holds this node.
+     * - "route": no current owner route, or the route is unresolved after a boot-up, a lost reply or a
+     *   best-effort stop.
+     * - "table": the started recipe has no row for this lane and address.
+     * - "bench": bench wire work is active, or a running bench route names the node. */
+    const char* startupAxisRefusal(unsigned node) const noexcept;
+    /** Checked startup (2026-12-11): attach this node's placed console axis to the shared console, or attach
+     * it again after a drive boot-up retired its session.
+     *
+     * Sends nothing. It opens the node's route session (an owner reservation, no frame) and names the live
+     * route in the axis. It applies the startup row's units and native limits to the axis configuration, as
+     * SelectedAxis::follow does, attaches the motion helper and sets the node's EMCY baseline. It then
+     * leaves one notice: `CONSOLE startup axis node=N lane=L attached; ... nothing sent`. No read, enable,
+     * mode write, release, stop, NMT command, fault reset, save or retry happens here.
+     *
+     * The startup gate does not move. ProbeConsole::startupAllowsDispatch admits `enable`, moves, velocity
+     * and homing only while StartupChecks::allowsMotion passes for the lane, so after a reboot recheck only
+     * `startup ack LANE` lets them through. `motor-release` and `mode` are not motion there, and are
+     * admitted while the axis is attached. Moves and velocity on this image also need an arming
+     * (motionRefusal), and startup refuses armings.
+     *
+     * Unlike SelectedAxis, the session is reopened after a reboot before any acknowledgement, so that a
+     * drive that powers up enabled can be released. Motion stays behind the acknowledgement. If another
+     * route left a session open at the live route and node epoch, that session is used as it is. A
+     * session left open with a reservation that is no longer current (after a boot-up, a controller
+     * recovery or a binding change) is closed when idle, as StartupChecks does. Closing it loses no stop
+     * evidence (AxisSession::closeDropsStopEvidence). The next call then opens the session again. An axis
+     * that retains a result or a stop, or whose session is busy, is left unchanged.
+     * @param node Wire node. @param session The node's route session, the one placeAxis placed the axis over.
+     * @param nowUs Supplied time, at least owner time.
+     * @return Null once the axis is attached and current. Otherwise nothing changed except a stale
+     * session's close, and the reason is one of startupAxisRefusal's or:
+     * - "axis": no axis placed over this session.
+     * - "notice": an earlier notice is still to be printed.
+     * - "held": a retained result, a stop, a preparation or a busy session.
+     * - "settings": the startup row's units or limits are not a valid axis configuration.
+     * - "session": the session did not open or close.
+     * - "reservation": the session opened without an owner reservation and was closed again.
+     * - "attach": the console has no attachment slot left. */
+    const char* followStartupAxis(unsigned node, AxisSession& session, uint64_t nowUs) noexcept;
+    /** Checked startup, once per owner pass after the console's service (main.cpp): place each startup-table
+     * node's axis that startupAxisRefusal admits and follow it with followStartupAxis. Sends nothing.
+     *
+     * The application's selected node (selectedTableNode) is served first. The S2 heap holds one startup axis
+     * beside the recipe and the console (2026-12-11 target sizes: 12,016 bytes of axis blocks against about
+     * 16 to 21 KB left), so when the selected node's blocks are refused, the blocks of one other startup axis
+     * are given back first (yieldStartupAxis), once per selection. A refused placement is tried again a second
+     * later. Each event leaves one notice, written as the next one-shot response; a pending notice defers the
+     * rest of the pass:
+     * - `CONSOLE startup axis node=N refused reason=memory; nothing sent`
+     * - `CONSOLE startup axis node=N detached for node=M reason=memory; nothing sent`
+     * - followStartupAxis's attachment notice.
+     * @param placement main.cpp's storage; nothing happens without its function.
+     * @param nowUs Supplied time, at least owner time. */
+    void followStartupAxes(const StartupPlacement& placement, uint64_t nowUs) noexcept;
+    /** Checked startup: give back another node's startup axis blocks so that @p node can be placed. Only an
+     * axis that no arming named (no arming copy and no stop budgets, so no stop path is lost) and that
+     * disarmAxis admits (nothing retained, held, loaded or referred to) is given back. Sends nothing and changes
+     * nothing on a drive; the node's session stays open with its fences, and the axis is placed again once
+     * the heap allows.
+     * @param node The node that needs the blocks; startupAxisRefusal must admit it.
+     * @return The node whose blocks went back, or 0 when none did. */
+    unsigned yieldStartupAxis(unsigned node) noexcept;
+    /** @return The table node of the application's selected target, with or without an axis, or 0 when nothing
+     * or another target is selected. Pure. */
+    unsigned selectedTableNode() const noexcept;
     /** @return Adapter slot of the wire address or an out-of-range value if absent. */
     unsigned slotFor(unsigned node) const noexcept { return unsigned(firmware_.nodes().slotFor(node)); }
     /** @return Configured CANopen address for a slot, or zero when empty. */
@@ -420,6 +514,7 @@ class BenchConsole {
     BenchAxis* axes_[BENCH_ROUTE_SLOTS] = {};
     // placeAxis's record slots and allocator per slot, for disarmAxis; records is null for an attachAxis axis.
     AxisRecords* records_[BENCH_ROUTE_SLOTS] = {};
+    AxisSession* placedOver_[BENCH_ROUTE_SLOTS] = {}; // placeAxis's session, for followStartupAxes.
     BenchAllocator placedBy_[BENCH_ROUTE_SLOTS];
     BenchAllocator heap_; // place()'s allocator, for close(); no release for a console built in the caller's storage.
     // detachCommissioning's kept baselines, one entry per node; node zero marks a free entry.
@@ -442,5 +537,10 @@ class BenchConsole {
     RouteArming arming_;
     RouteArming pairArming_; // A paired arming's second node, off the stack.
     uint32_t emcyBaseline_[BENCH_ROUTE_SLOTS] = {};
+    // followStartupAxes: a refused placement waits for its retry time; a yield is tried once per selection.
+    uint64_t startupRetryUs_[BENCH_ROUTE_SLOTS] = {};
+    bool startupRefused_[BENCH_ROUTE_SLOTS] = {};
+    unsigned yieldSelection_ = 0;
+    bool yieldTried_ = false;
 };
 } // namespace MotorControlCANExample

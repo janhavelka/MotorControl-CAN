@@ -257,22 +257,22 @@
  *   capped per node by RouteCaps::persistencePerNode (prompt 61), not by settingsPerCase.
  * - RESTORE, prompt 61: one explicit restore factory settings, prepareFactoryRestore and its one 2300=1
  *   download, with the backup guard set. First the backup record (decision 3): DRIVER, SOFT_LIMITS,
- *   IO_INPUT_CONFIGURATION, CONTROL and MOTION_PARAMETERS, each recorded by recordBackupGroup into this
- *   node's PersistenceBackup in SaveWork with the route's trial as its identity; it lists every other group
+ *   IO_INPUT_CONFIGURATION, CONTROL and MOTION_PARAMETERS, each recorded by recordBackupGroup into this node's
+ *   PersistenceBackup (BenchRoute::backup) with the route's trial as its identity; it lists every other group
  *   and the unknown scope and is never complete. Then the identity and state reads and the MOTION_PARAMETERS
  *   read the restore's prerequisites take, 2300 before, the restore, and 2300 after an acknowledgement, as
  *   SAVE. The restore names the backup only when every supported group was recorded; the library refuses it
  *   before TX otherwise. 2300=0 is never written and nothing is repeated. Fix round f2: the restore is refused
- *   (PREREQUISITE "released") unless the route's own MONITORS read reports 2100 released (evidence report
- *   S5), and it holds before prepareFactoryRestore until the application has printed the backup's typed
- *   fields (backupPrintPending, formatBackupLine, noteBackupPrinted); a hold past ROUTE_BACKUP_PRINT_US ends
- *   the route (DEADLINE "backup-print") before TX. Nothing is re-applied: the record stays in SaveWork for
- *   BACKUP_COMPARE. Once a restore of a node may have taken effect (PersistenceContext::effectsPossible),
- *   its backup is replaced only by a RESTORE whose line sets RoutePlan::replaceBackup; begin refuses any
- *   other ("backup") before a read. A reused trial number is refused by begin ("trial") before any read or
- *   TX, since trials must rise; after a firmware restart the counter and every backup are gone. Persistent
- *   and destructive: never run while the owner is away. Attended, no motion weight, counted and capped
- *   with SAVE by RouteCaps::persistencePerNode.
+ *   (PREREQUISITE "released") unless the route's own MONITORS read reports 2100 released (evidence report S5),
+ *   and it holds before prepareFactoryRestore until the application has printed the backup's typed fields
+ *   (backupPrintPending, formatBackupLine, noteBackupPrinted); a hold past ROUTE_BACKUP_PRINT_US ends the
+ *   route (DEADLINE "backup-print") before TX. Nothing is re-applied: the record stays in BenchRoute for
+ *   BACKUP_COMPARE after SaveWork is given back. Once a restore of a node may have taken effect
+ *   (PersistenceContext::effectsPossible), its backup is replaced only by a RESTORE whose line sets
+ *   RoutePlan::replaceBackup; begin refuses any other ("backup") before a read. A reused trial number is
+ *   refused by begin ("trial") before any read or TX, since trials must rise; after a firmware restart the
+ *   counter and every backup are gone. Persistent and destructive: never run while the owner is away.
+ *   Attended, no motion weight, counted and capped with SAVE by RouteCaps::persistencePerNode.
  * - BACKUP_COMPARE, fix round f2: read-only. DRIVER, SOFT_LIMITS, IO_INPUT_CONFIGURATION, CONTROL and
  *   MOTION_PARAMETERS again, recorded with the route's trial as the re-read's identity, then compareBackup
  *   against the node's backup and prepareBackupReapply; the record prints every backup field with its
@@ -700,7 +700,8 @@ inline bool isArming(RouteKind kind) noexcept {
  * VELOCITY_NMT), HOME, LIMITS_SNAPSHOT, any travel case and a MOVE with an observer. BenchRoute::begin refuses
  * such a plan with "memory", before anything is sent, until attachWork has given it the block. The application
  * uses the same predicate (placeRouteWork) to allocate the block for such a route only, and gives it back
- * (releaseRouteWork) once no record holds it; no arming needs it.
+ * (releaseRouteWork) once no record holds it; no arming needs it. SAVE, RESTORE and BACKUP_COMPARE also need
+ * SaveWork (routeNeedsSaveWork).
  * @param plan A parsed or built plan. @return True when the route needs RouteWork. */
 bool routeNeedsWork(const RoutePlan& plan) noexcept;
 /** Parse the text after the `T` command byte: a route letter, then decimal fields separated by
@@ -915,17 +916,14 @@ struct RouteWork {
     MotorControlCAN::LICHUAN_C::HomeRequest homeRequest; ///< HOME: the line's method, rates, ramp, offset.
     MotorControlCAN::LICHUAN_C::HomeOptions homeOptions; ///< HOME: the route's budgets.
 };
-/** Work of SAVE and RESTORE, placed by the caller on the first such route only, so that no other route's memory
- * grows: the command's three prerequisite reads and its context, and each node's backup record. Written only
- * while such a route runs; history afterwards. */
+/** Work of SAVE, RESTORE and BACKUP_COMPARE (routeNeedsSaveWork): the command's three prerequisite reads and its
+ * context, and the compare's re-read and output. Written only while such a route runs and read while its record
+ * is held. The application places it for each such route (placeSaveWork) and gives it back once no record holds
+ * it (releaseSaveWork), as RouteWork, so that no other route's memory grows and no block stays behind a route.
+ * Each node's backup record and restore flag outlive it in BenchRoute (BenchRoute::backup, restoreEffects). */
 struct SaveWork {
     MotorControlCAN::LICHUAN_C::PersistencePrerequisites prior; ///< Identity, STATUS/MONITORS, MOTION_PARAMETERS.
     MotorControlCAN::LICHUAN_C::PersistenceContext persistence; ///< The one save or restore and its terminal.
-    /** RESTORE: each node's backup record (prompt 61), replaced by that node's next RESTORE. Never complete. */
-    PersistenceBackup backup[BENCH_ROUTE_SLOTS];
-    /** Per node: a RESTORE whose download may have taken effect holds this backup; only a RESTORE with
-     * RoutePlan::replaceBackup replaces it (fix round f2). */
-    bool restoreEffects[BENCH_ROUTE_SLOTS] = {};
     PersistenceBackup after;     ///< BACKUP_COMPARE: the re-read, the route's trial its identity.
     BackupComparison comparison; ///< BACKUP_COMPARE: compareBackup's output, valid when the record says so.
     BackupReapply reapply;       ///< BACKUP_COMPARE: prepareBackupReapply's typed candidates; never written.
@@ -1356,11 +1354,34 @@ class BenchRoute {
      * while a record is held or while an attached session is busy.
      */
     RouteWork* detachWork() noexcept;
-    /** Attach SAVE's work block once; a SAVE route is refused as "memory" without it.
-     * @param work Caller-owned storage that outlives this object. @return False when one is attached. */
+    /** Attach SaveWork storage before a route that routeNeedsSaveWork names; such a route is refused as "memory"
+     * without it. It stays attached until detachSaveWork.
+     * @param work Borrowed until detachSaveWork returns it or this object ends; written only while such a route
+     * runs. @return False when one is already attached or the block overlaps the bound record storage.
+     */
     bool attachSaveWork(SaveWork& work) noexcept;
-    /** @return True once attachSaveWork succeeded. */
+    /** Detach the SaveWork block so that the caller can free it, at the point detachWork uses: no record is held
+     * and no attached session is busy. Every use of the block runs while a record is held; the backup records and
+     * restore flags stay here. Sends nothing.
+     * @return The detached block, no longer referenced here; null with nothing changed when none is attached,
+     * while a record is held or while an attached session is busy.
+     */
+    SaveWork* detachSaveWork() noexcept;
+    /** @return True while a SaveWork block is attached. */
     bool saveWorkAttached() const noexcept { return save_ != nullptr; }
+    /** This node's backup record (prompt 61), written by its RESTORE routes and compared by BACKUP_COMPARE. It
+     * lives here, not in SaveWork, so that giving that block back keeps it. A changed binding of the node sets its
+     * recordId to 0, so that no compare or restore uses it again. @param node Node 1 or 2. @return The record
+     * (recordId 0 when none is current), or null for another node. */
+    const PersistenceBackup* backup(unsigned node) const noexcept {
+        return slotFor(node) < BENCH_ROUTE_SLOTS ? &backups_[slotFor(node)] : nullptr;
+    }
+    /** @param node Node 1 or 2. @return True once a RESTORE of this node may have taken effect, or its download
+     * was still out at its end: begin then refuses ("backup") a RESTORE without RoutePlan::replaceBackup (fix
+     * round f2). Cleared with the node's backup. */
+    bool restoreEffects(unsigned node) const noexcept {
+        return slotFor(node) < BENCH_ROUTE_SLOTS && restoreEffects_[slotFor(node)];
+    }
     /** @return Whether RouteWork storage is attached. */
     bool workAttached() const noexcept { return work_ != nullptr; }
     /** @param node Node 1 or 2. @return Whether that node has a session attached. */
@@ -1658,6 +1679,13 @@ class BenchRoute {
     uint32_t observerGrantOperation_ = 0, observerGrantStep_ = 0;
     RouteWork* work_ = nullptr;
     SaveWork* save_ = nullptr;
+    /** RESTORE: each node's backup record (prompt 61), replaced by that node's next RESTORE. Never complete. */
+    PersistenceBackup backups_[BENCH_ROUTE_SLOTS];
+    /** Per node: a RESTORE whose download may have taken effect holds this backup; only a RESTORE with
+     * RoutePlan::replaceBackup replaces it (fix round f2). */
+    bool restoreEffects_[BENCH_ROUTE_SLOTS] = {};
+    /** No record held and no attached session busy: nothing can reference RouteWork or SaveWork. */
+    bool workIdle() const noexcept;
     bool settingsSettled_ = false; ///< The transaction's result is recorded and the session followed.
     bool ownerFollowed_ = false;   ///< The owner's reservation already moved to the new epoch.
     uint8_t stepIndex_ = 0, subStep_ = 0, readMode_ = 0, readArg_ = 0;
@@ -1798,4 +1826,23 @@ bool placeRouteWork(BenchRoute& route, const RoutePlan& plan, const BenchAllocat
  * attached, while a record is held or while an attached session is busy.
  */
 bool releaseRouteWork(BenchRoute& route, const BenchAllocator& allocator) noexcept;
+/** Whether a route of this plan keeps its reads and context in SaveWork: SAVE, RESTORE and BACKUP_COMPARE.
+ * BenchRoute::begin refuses such a plan with "memory", before anything is sent, until attachSaveWork has given
+ * it the block. @param plan A parsed or built plan. @return True when the route needs SaveWork. */
+bool routeNeedsSaveWork(const RoutePlan& plan) noexcept;
+/** Give the route a SaveWork block when this plan needs one (routeNeedsSaveWork) and none is attached, as
+ * placeRouteWork does for RouteWork. Sends nothing.
+ * @param route The route about to begin the plan. @param plan The plan.
+ * @param allocator Its allocate places the block; its release, when set, returns it after a refused attachment.
+ * @return True when the plan needs no block or one is attached. False when the allocation or the attachment is
+ * refused; then no block stays allocated and the caller refuses the route with "memory".
+ */
+bool placeSaveWork(BenchRoute& route, const RoutePlan& plan, const BenchAllocator& allocator) noexcept;
+/** Destroy the SaveWork block and give it back to the heap once nothing can reference it
+ * (BenchRoute::detachSaveWork), with the allocator that placed it. The backup records and restore flags stay in
+ * the route; the next route that needs the block places a new one.
+ * @return True when a block was given back; false with nothing changed without allocator.release, when none is
+ * attached, while a record is held or while an attached session is busy.
+ */
+bool releaseSaveWork(BenchRoute& route, const BenchAllocator& allocator) noexcept;
 } // namespace MotorControlCANExample

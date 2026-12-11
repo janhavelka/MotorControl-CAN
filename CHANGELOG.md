@@ -507,6 +507,23 @@ Examples, console and tools:
 
 ### Fixes
 
+- S2 bench, checked startup: once the startup recipe is idle and no longer holds a node,
+  the firmware attaches that startup-table node's console axis itself, and again after a
+  reboot recheck. Attaching sends nothing and prints `CONSOLE startup axis node=N lane=L
+  attached; motion_allowed=0|1, nothing sent`. `mode` and `motor-release` then work
+  without a `T` arming or an MCU reset; on image P `motor-release 2` answered
+  `runtime_axis_lane_unavailable` in this mode. Enabling and motion still need the lane's
+  pass or `startup ack`; moves, `velocity` and console stops still need an arming, which
+  checked startup refuses. The selected node is placed first; when the heap holds one
+  startup axis, a selection detaches another node's idle axis once, with its own notice.
+  Host-tested; not yet run on the bench.
+- S2 bench heap: `SaveWork` is placed for each save, restore or backup-compare route and
+  given back with `RouteWork` once the record is released. Before, the first such route
+  kept it for the MCU boot and split the heap: on image P, after `u`, a restore and a save,
+  `M` read `free=44244 largest=26624` and `o` was refused `reason=memory`. Each node's
+  backup record and restore flag moved into `BenchRoute` (936 more bytes in its boot
+  reservation). `u` also gives back an idle PDO watch. Host-tested (the watch release is
+  only compiled); not yet run on the bench.
 - `s2_flash.py` checks a shared ESP-IDF console image against the library's staged package
   copies in the build directory (`published/`), as `check_firmware.py` does. Before, the
   compile database named only the staged copies, so the input check refused a real console

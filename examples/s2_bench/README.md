@@ -570,8 +570,19 @@ took the heap from 56,912 bytes free (largest 43,008) to 21,428 (8,192). After `
 it read 21,428 (8,192) again, below `RouteWork`'s 9,416 bytes, so `T` was refused `reason=memory`; that image
 had no close. The IDF heap merges a freed block with its free neighbours at once. A close with nothing that was
 allocated after `o` still held should therefore return the heap to its layout before `o`. A block allocated
-after `o` and kept (`SaveWork`, the watch, the capture, NVS internals) can split it, so read the `DISARM` or
-`M` line before the next `T` route. The close is host-tested only; it has not yet run on the bench.
+after `o` and kept can split it, so read the `DISARM` or `M` line before the next `T` route.
+
+Since 2026-12-11 two such blocks go back too. `SaveWork` (11,736 bytes on the S2, 12,680 before) is placed for each
+save, restore or backup compare route and given back with `RouteWork` once the route's record is released and the
+route sessions are idle; each node's backup record and restore flag stay in `BenchRoute`, whose boot reservation
+grows by 936 bytes (three route slots of 312 bytes; 9,784 to 10,720 bytes). Before, the first such route kept the
+block for the boot: on image P, after `u`, a restore and a save, `M` read `free=44244 largest=26624` and `o` was
+refused `CONSOLE refused reason=memory`. An idle watch (5,160 bytes) is given back when `u` closes the console; a
+watch still running stays until the next `u`, and the next `PDOW` line places a new one. The silent capture (7,896
+bytes) is still kept for the boot, because it holds the boot's TX-gate latch and capture numbering; run its first
+`C` line before `o` so that its block lies before the console's. NVS internals are the SDK's. The close and the
+`SaveWork` release are host-tested (`testSaveWorkRelease` in `test/bench_route_test.cpp`); the watch's release is
+only compiled. None of the three has run on the bench yet.
 
 ## Communication soak
 
@@ -843,6 +854,70 @@ same MCU boot ([commissioning](../../docs/commissioning.md#changing-the-can-bitr
 drive's bitrate: that is DIP SW6/SW7 and a drive power cycle, an owner step. After the reopen, `o` and the
 discovery scan use the running bitrate, and the `CONSOLE open` line prints it. `c` still configures the bench at
 1 Mbit/s. Host-tested; not yet run on the bench.
+
+**Checked startup.** In an image built with `CONFIG_MOTORCONTROLCAN_STARTUP_CHECKS`, an admitted `@ID startup start
+[stop|continue]` engages checked startup for the rest of the MCU boot. Raw bench letters other than `p`, `s`, `L` and
+`o` then answer `REFUSED reason=startup-policy; use shared console`, and every `T` line, the armings included, is
+refused `startup-policy`, because the raw producers would bypass the reboot gate. Since 2026-12-11 the startup table's
+drives are operated through the console without an arming and without an MCU reset (image P had no console axis in
+this mode, so `motor-release 2` answered `runtime_axis_lane_unavailable`). Once the recipe is idle and no longer holds
+a node, the firmware places that node's route session and axis blocks as an arming places them, opens the session
+and attaches the axis to the runtime lane (startup lane L is bench slot L, logical axis L + 1). Placing, opening and
+attaching send nothing. Each attachment prints one notice:
+
+```text
+CONSOLE startup axis node=N lane=L attached; motion_allowed=0|1, nothing sent
+```
+
+`motion_allowed` is the lane's startup gate when it attached. After a drive boot-up the recipe checks the node again,
+and the axis is then attached to the new session, again with a notice: `motion_allowed=0` until `@ID startup ack L`.
+A node is not attached while the recipe runs or holds it, while its route is unresolved, while its binding is not its
+startup lane's, while bench wire work (a soak, a bench record, NMT work, a capture or an unsettled route) is active
+or a running bench route names it, or while the console retains a result on it. A
+placement that does not fit the heap prints `CONSOLE startup axis node=N refused reason=memory; nothing sent` once
+and is tried again a second later.
+
+The selected node (`@ID useaddr N`) is placed first. With the startup recipe's own block (5,448 bytes) beside the
+console, the S2 heap was estimated to hold one startup axis of about 12 KB, not two; read `@ID memory` or `M` after
+the attachments. When the selected node does not fit and another table node's axis holds nothing (no retained
+result, no arming and no stop budgets; a startup axis has neither of the last two), the selection detaches that axis
+once and places its own:
+
+```text
+CONSOLE startup axis node=1 detached for node=2 reason=memory; nothing sent
+CONSOLE startup axis node=2 lane=1 attached; motion_allowed=0|1, nothing sent
+```
+
+If the selected node still does not fit, the line is `CONSOLE startup axis node=2 refused reason=memory; node=1
+detached, nothing sent`. A detach is the same give-back `u` does for an axis: nothing is sent, and the drive, its
+route session and its startup gate stay as they are. The detached node is retried each second without another
+notice and attaches once the heap has room; it makes another axis give way only when it is selected again (`@ID
+useaddr 1`). An axis that retains a result is never detached, so release the result first. A selection tries this
+once; the next selection may try again.
+
+The attached axis carries the startup row's units and native limits, no reference, no arming and no stop budgets.
+
+- `mode N MODE` and `motor-release N` are not motion to the startup gate: once the recipe is idle they are admitted
+  after a pass and also after a reboot recheck before its acknowledgement, so a drive that powers up enabled can be
+  released. While the recipe runs they answer `startup_check_required` like every ordinary action. Each is one
+  explicit command. Nothing is released, enabled or reset automatically.
+- Node 2 (CL86-C) powers up operation enabled (`8037`) in mode 0. No measured release row covers mode 0, so
+  `motor-release 2` there is admitted, reads, ends `INVALIDATED` (`release refused: a measured row's report in
+  another mode`) and writes nothing. Select mode 1 first (`mode 2 1`, one `6060` download, the measured power-up
+  select), then `motor-release 2` sends the one word `0006`.
+- The console retains every ordinary result until `@ID release OPERATION_ID`. A retained result refuses the next
+  action on the axis and keeps a rebooted node's axis from being attached again, so release each result after its
+  terminal.
+- `enable N` and every other motion answer `startup_check_required` until the lane passed, and after a reboot until
+  `startup ack L`.
+- `moveby`, `moveto` and `velocity` still need an arming's prerequisites, which startup refuses, so they are refused
+  before anything is sent (`velocity` answers `arming_reads_replaced_arm_again`). `stop N` needs the stop budgets that
+  only a move or velocity arming names and is refused `explicit fresh stop policy and nondecreasing time required`
+  before anything is sent, as on an axis whose only arming was an enable. To leave an enabled startup axis use
+  `motor-release N`, which writes only from a measured release row.
+
+`u` stays refused in this mode (`startup-policy`). Host-tested in `test/bench_console_test.cpp` (`testStartupAxes`,
+and `testStartupAxisSelection` for a heap that holds one axis); not yet run on the bench.
 
 **Allocation.** Console, device and per-axis attachments use bounded cold storage
 in internal RAM; they are never allocated from the task stack. `u` gives the axes' blocks and then the

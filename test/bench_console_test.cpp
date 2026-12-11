@@ -159,6 +159,9 @@ struct Rig {
     // With RuntimeLanes attached, main.cpp's command executor: console lines pass through its lanes.
     void (*runtime)(void*, uint64_t) = nullptr;
     void* runtimeContext = nullptr;
+    // With StartupAxes attached, main.cpp's followStartupAxes, after the console's service in each pass.
+    void (*placement)(void*, uint64_t) = nullptr;
+    void* placementContext = nullptr;
     void turn() {
         uart.now += 1000;
         driver.deliver();
@@ -167,11 +170,15 @@ struct Rig {
         derive();
         if (live)
             live->service(uart.now, activity);
+        if (placement && live)
+            placement(placementContext, uart.now);
         if (runtime)
             runtime(runtimeContext, uart.now); // main.cpp's espCanService, after the console in each pass.
-        if (live && live->notice()) {
+        // main.cpp's one-shot response path, once no console record is still being handed over, which the line
+        // would split. With the UART queue empty, as here, the line lands whole behind what was written.
+        if (live && live->notice() && !live->outputPending() && !firmware.platform().stats().outputUsed) {
             notices += live->notice();
-            uart.output += live->notice(); // main.cpp's one-shot response path.
+            uart.output += live->notice();
             live->clearNotice();
         }
     }
@@ -2726,6 +2733,330 @@ void testCloseGivesConsoleBack() {
     CHECK(!k->live->closeRefusal() && !E::BenchConsole::close(k->live) && !k->live && keepHeap->used.empty());
     wholeLines(k->uart.output);
 }
+// main.cpp's checked startup: BenchStartup (the startup table, its store and the recipe, attached to the console)
+// and followStartupAxes, which places each startup-table node's axis blocks over its route session and follows it
+// after the console's service in every pass. The store reads nothing, so the table is the defaults; the test
+// clears its expected fields so that the recipe passes on this fake's own values.
+struct StartupAxes {
+    struct Storage {
+        unsigned settingsWrites = 0, eventWrites = 0;
+        E::AxisSettingsStorage settings() {
+            E::AxisSettingsStorage hooks;
+            hooks.context = this;
+            hooks.read = [](void*, uint8_t, uint8_t*, size_t, size_t&) { return E::RecordStoreStatus::NOT_FOUND; };
+            hooks.write = [](void* p, uint8_t, const uint8_t*, size_t) {
+                ++static_cast<Storage*>(p)->settingsWrites;
+                return E::RecordStoreStatus::OK;
+            };
+            return hooks;
+        }
+        E::ApplicationEventStore events() {
+            E::ApplicationEventStore hooks;
+            hooks.context = this;
+            hooks.write = [](void* p, const uint8_t*, size_t) {
+                ++static_cast<Storage*>(p)->eventWrites;
+                return true;
+            };
+            return hooks;
+        }
+    };
+    Rig& r;
+    Storage storage;
+    E::AxisSettingsStore store;
+    E::AxisSettingsTable table;
+    E::StartupChecks recipe;
+    E::ApplicationEventLog events;
+    PoolHeap heap;
+    E::BenchAllocator allocator;
+    E::BenchAxis* axes[2] = {}; // The last axis placed for each slot.
+    unsigned placements = 0, refusals = 0;
+    // One node's axis blocks with alignment slack; main.cpp's S2 heap holds about one beside the recipe.
+    static size_t axisBytes() { return sizeof(E::ProbeMotion) + sizeof(E::BenchAxis) + sizeof(E::AxisRecords) + 3 * 64; }
+    explicit StartupAxes(Rig& rig, unsigned axesThatFit = 2)
+        : r(rig), store(storage.settings()),
+          recipe(rig.firmware.app(), rig.live->device(), rig.firmware.owner(), rig.services),
+          heap(axesThatFit * axisBytes()), allocator(heap.allocator()) {
+        // main.cpp's PDO map review; this table expects no map, so the recipe asks for none.
+        recipe.setPdoReadReview([](void* p, const C::SdoTransfer& transfer, M::Generation generation, uint8_t slot,
+                                   uint64_t now) {
+            auto& client = *static_cast<C::SdoClient*>(p);
+            uint32_t serial = 0, operation = 0;
+            client.lastExperiment(slot, serial, operation);
+            return serial != UINT32_MAX &&
+                   client.authorizeUploadExperiment(slot, transfer, generation, serial + 1, now);
+        }, &rig.services);
+        CHECK(rig.live->console().attachStartup(recipe, table, store, events, storage.events()));
+        for (E::AxisSettings& row : table.axes) {
+            row.expectMode = row.expectRamps = row.expectInputs = row.expectHeartbeat = false;
+            row.expectRpdoMask = row.expectTpdoMask = 0;
+        }
+        rig.placementContext = this;
+        rig.placement = [](void* context, uint64_t now) { static_cast<StartupAxes*>(context)->follow(now); };
+    }
+    // main.cpp's followStartupAxes: its placement is the route sessions and this pool instead of the heap.
+    static bool place(void* context, unsigned node) {
+        StartupAxes& s = *static_cast<StartupAxes*>(context);
+        const unsigned slot = s.r.live->slotFor(node);
+        E::AxisSession& session = slot ? s.r.two : s.r.one;
+        E::BenchAxis* axis = s.r.live->placeAxis(node, session, s.r.route.enableFaultHold(node), s.allocator);
+        ++s.placements;
+        if (!axis)
+            ++s.refusals;
+        else
+            s.axes[slot] = axis;
+        return axis != nullptr;
+    }
+    void follow(uint64_t now) {
+        E::StartupPlacement placement;
+        placement.context = this;
+        placement.place = place;
+        r.live->followStartupAxes(placement, now);
+    }
+    // Service until the recipe is idle again.
+    void settle() {
+        for (unsigned i = 0; i < 40000 && recipe.busy(); ++i)
+            r.turn();
+        CHECK(!recipe.busy());
+        r.turns(5);
+    }
+};
+// `release OPERATION_ID` of a terminal's retained result: the console keeps every ordinary motion result, and a
+// retained one holds the axis (startupAxisRefusal "held") until it is released.
+void freeResult(Rig& r, const std::string& reply, unsigned id) {
+    const size_t operation = reply.find("\"operation_id\":");
+    CHECK(operation != std::string::npos);
+    const std::string held = reply.substr(operation + 15, reply.find_first_of(",}", operation) - operation - 15);
+    const std::string freed = r.command("@" + std::to_string(id) + " release " + held, 20);
+    if (!has(freed, "\"ok\":true"))
+        std::fprintf(stderr, "%s\n---\n%s\n", reply.c_str(), freed.c_str());
+    CHECK(has(freed, "\"ok\":true"));
+}
+// `mode 2 1` and `motor-release 2` from node 2's power-up report (8037, 2100=0001, mode 0): each is admitted and
+// sends its one download, to node 2 only: 6060=1, then 6040=0006. Each result is released after its terminal.
+void releaseFromPowerUp(Rig& r, unsigned id) {
+    const auto downloads = [&r](size_t first, uint16_t index, unsigned& value) {
+        unsigned n = 0;
+        for (size_t i = first; i < r.driver.requests.size(); ++i) {
+            const M::Frame& f = r.driver.requests[i];
+            if (f.data[0] == 0x40 || f.data[0] == 0x80 || unsigned(f.data[1] | f.data[2] << 8) != index)
+                continue;
+            CHECK(f.id == 0x602);
+            value = unsigned(f.data[4] | f.data[5] << 8);
+            ++n;
+        }
+        return n;
+    };
+    size_t first = r.driver.requests.size();
+    std::string reply = r.command("@" + std::to_string(id) + " mode 2 1", 1500);
+    unsigned value = 0;
+    if (!has(reply, "\"command\":\"mode\",\"ok\":true"))
+        std::fprintf(stderr, "%s\n", reply.c_str());
+    CHECK(has(reply, "\"result\":\"accepted\"") && downloads(first, 0x6060, value) == 1 && value == 1);
+    CHECK(r.driver.drives[1].mode == 1 && !downloads(first, 0x6040, value));
+    freeResult(r, reply, id + 1);
+    first = r.driver.requests.size();
+    reply = r.command("@" + std::to_string(id + 2) + " motor-release 2", 1500);
+    if (!has(reply, "\"command\":\"motor-release\",\"ok\":true"))
+        std::fprintf(stderr, "%s\n", reply.c_str());
+    CHECK(has(reply, "\"result\":\"accepted\"") && !has(reply, "runtime_axis_lane_unavailable"));
+    CHECK(downloads(first, 0x6040, value) == 1 && value == 0x0006 && r.driver.drives[1].lastWord == 0x0006);
+    CHECK(!downloads(first, 0x6060, value));
+    freeResult(r, reply, id + 3);
+}
+// 2026-12-11 (image P, f64dc7bc): once `startup start` had engaged checked startup, the S2 image refused raw bench
+// letters and `T` routes for the rest of the MCU boot. The console axes come only from `T` armings, so
+// `motor-release 2` was refused runtime_axis_lane_unavailable while node 2 stood enabled after power-up, and only an
+// MCU reset gave the drives back. main.cpp now places and follows each startup-table node's console axis once the
+// recipe no longer holds the node: placing and attaching send nothing, `motor-release N` is admitted and sends its
+// words, `enable N` stays behind the recipe and, after a drive boot-up, behind `startup ack LANE`, and raw `T`
+// routes stay refused.
+void testStartupAxes() {
+    scenario = "startup axes";
+    // main.cpp's raw-input policy while startup is engaged.
+    const auto engaged = [](char c, bool line) {
+        const char* refusal = E::startupBenchRefusal(true, uint8_t(c), line);
+        return std::string(refusal ? refusal : "");
+    };
+    CHECK(!E::startupBenchRefusal(false, 'u') && !E::startupBenchRefusal(false, 'T', true));
+    for (const char c : std::string("psTLo\r\n"))
+        CHECK(engaged(c, false).empty());
+    for (const char c : std::string("uxdrSJMEYBA"))
+        CHECK(engaged(c, false) == "startup-policy");
+    CHECK(engaged('T', true) == "startup-policy"); // A whole `T` route line.
+
+    std::unique_ptr<Rig> r(new Rig(false));
+    std::unique_ptr<RuntimeLanes> lanes(new RuntimeLanes(*r)); // main.cpp's executor (espCanAttach).
+    r->open();
+    std::unique_ptr<StartupAxes> s(new StartupAxes(*r));
+    // Both fake drives stand as node 2 did after power-up: operation enabled (8037), mode 0.
+    CHECK(r->driver.drives[1].status == 0x8037 && r->driver.drives[1].mode == 0);
+    r->driver.drives[1].releaseWords = true; // This fake's 2100 released follows 0006, so the release settles.
+    // Without the recipe nothing is placed, and a release finds no axis.
+    CHECK(std::string(r->console.startupAxisRefusal(2)) == "startup" && !r->console.hasAxis(2));
+    std::string reply = r->command("@1 motor-release 2", 50);
+    CHECK(has(reply, "runtime_axis_lane_unavailable"));
+    // The recipe holds each node while it reads it; the axes are placed and attached once it lets go.
+    const size_t beforeStartup = r->driver.requests.size();
+    reply = r->command("@2 startup start continue", 100);
+    if (!has(reply, "\"ok\":true"))
+        std::fprintf(stderr, "%s\n", reply.c_str());
+    CHECK(has(reply, "\"ok\":true") && r->live->console().startupEngaged());
+    CHECK(s->recipe.busy() && std::string(r->console.startupAxisRefusal(1)) == "checking" && !r->console.hasAxis(1));
+    s->settle();
+    for (unsigned lane = 0; lane < 2; ++lane)
+        if (s->recipe.report(lane).outcome != E::StartupOutcome::PASSED)
+            std::fprintf(stderr, "lane %u outcome %u\n", lane, unsigned(s->recipe.report(lane).outcome));
+    CHECK(s->recipe.report(0).outcome == E::StartupOutcome::PASSED &&
+          s->recipe.report(1).outcome == E::StartupOutcome::PASSED);
+    CHECK(r->downloadsFrom(beforeStartup) == 0); // The recipe only reads.
+    if (!has(r->notices, "CONSOLE startup axis node=2 lane=1 attached; motion_allowed=1, nothing sent"))
+        std::fprintf(stderr, "notices: %s\n", r->notices.c_str());
+    CHECK(has(r->notices, "CONSOLE startup axis node=1 lane=0 attached; motion_allowed=1, nothing sent") &&
+          has(r->notices, "CONSOLE startup axis node=2 lane=1 attached; motion_allowed=1, nothing sent"));
+    CHECK(r->console.hasAxis(1) && r->console.hasAxis(2) && s->placements == 2 && !s->refusals);
+    CHECK(!has(r->notices, "reason=memory"));
+    CHECK(r->live->console().motionForAxis(2) == &s->axes[1]->motion);
+    // Placing, opening and attaching sent nothing; the attachments stay quiet in the following passes.
+    const size_t quiet = r->driver.requests.size();
+    r->notices.clear();
+    r->turns(200);
+    CHECK(r->driver.requests.size() == quiet && r->notices.empty());
+    // Node 2 at power-up reads 8037 in mode 0, which no measured release row admits: the release reads it and
+    // writes nothing. As on the bench, select mode 1 (the power-up report's measured select), then release (row 1,
+    // the one word 0006). Neither is motion to the startup gate.
+    const size_t direct = r->driver.requests.size();
+    reply = r->command("@8 motor-release 2", 1500);
+    CHECK(has(reply, "\"result\":\"accepted\"") && has(reply, "\"outcome\":\"INVALIDATED\"") &&
+          has(reply, "a measured row's report in another mode"));
+    CHECK(r->downloadsFrom(direct) == 0 && r->driver.drives[1].status == 0x8037 && r->driver.drives[1].mode == 0);
+    freeResult(*r, reply, 9);
+    releaseFromPowerUp(*r, 10);
+    // Raw `T` routes stay refused while startup is engaged; a placed axis does not change that.
+    CHECK(E::startupBenchRefusal(r->live->console().startupEngaged(), 'T', true));
+    // A drive boot-up: the recipe checks node 2 again and holds it, then wants an acknowledgement. The console
+    // axis follows the new session without one, so a drive that powers up enabled can be released, while
+    // `enable 2` stays refused until `startup ack 1`.
+    r->notices.clear();
+    const size_t beforeBoot = r->driver.requests.size();
+    M::Frame boot = frame(0x702, 1);
+    boot.data[0] = 0;
+    r->driver.push(boot);
+    Drive& two = r->driver.drives[1];
+    two.status = 0x8037; // The power-up report again.
+    two.mode = 0;
+    two.monitor = 1;
+    two.lastWord = 0;
+    for (unsigned i = 0; i < 40000 && !s->recipe.busy(); ++i)
+        r->turn();
+    CHECK(s->recipe.busy());
+    s->settle();
+    if (s->recipe.report(1).outcome != E::StartupOutcome::ACK_REQUIRED)
+        std::fprintf(stderr, "lane 1 after boot-up: outcome %u\n", unsigned(s->recipe.report(1).outcome));
+    CHECK(s->recipe.report(1).outcome == E::StartupOutcome::ACK_REQUIRED && !s->recipe.allowsMotion(1));
+    if (!has(r->notices, "CONSOLE startup axis node=2 lane=1 attached; motion_allowed=0, nothing sent"))
+        std::fprintf(stderr, "notices: %s\n", r->notices.c_str());
+    CHECK(has(r->notices, "CONSOLE startup axis node=2 lane=1 attached; motion_allowed=0, nothing sent"));
+    CHECK(r->live->console().motionForAxis(2) == &s->axes[1]->motion && s->axes[1]->motion.current());
+    CHECK(r->downloadsFrom(beforeBoot) == 0); // The recheck reads; the reattachment sends nothing.
+    size_t first = r->driver.requests.size();
+    reply = r->command("@20 enable 2", 600);
+    if (!has(reply, "startup_check_required"))
+        std::fprintf(stderr, "%s\n", reply.c_str());
+    CHECK(has(reply, "startup_check_required") && r->downloadsFrom(first) == 0);
+    releaseFromPowerUp(*r, 30);
+    CHECK(has(r->command("@40 startup ack 1", 20), "\"ok\":true") && s->recipe.allowsMotion(1));
+    first = r->driver.requests.size();
+    reply = r->command("@41 enable 2", 1500);
+    if (!has(reply, "\"result\":\"accepted\""))
+        std::fprintf(stderr, "%s\n", reply.c_str());
+    CHECK(has(reply, "\"result\":\"accepted\"") && !has(reply, "startup_check_required") &&
+          r->downloadsFrom(first) >= 1);
+    // Node 1's lane needed no acknowledgement: its axis stayed attached through node 2's boot-up.
+    CHECK(s->recipe.allowsMotion(0) && r->live->console().motionForAxis(1) == &s->axes[0]->motion);
+    freeResult(*r, reply, 42);
+    // Moves and velocity still need an arming, which startup refuses: a startup axis names no arming reads.
+    CHECK(has(r->command("@43 useaddr 2", 20), "\"ok\":true"));
+    // A move is refused by the console's own prerequisites (no arming named the axis units or reference), a
+    // velocity by the bench's arming gate; nothing is sent.
+    const char* const intent[] = {"@44 speed 6", "@45 accel 200", "@46 decel 200"};
+    for (const char* line : intent)
+        CHECK(has(r->command(line, 20), "\"ok\":true"));
+    first = r->driver.requests.size();
+    CHECK(has(r->command("@50 moveby 10 steps", 200), "\"ok\":false") && r->downloadsFrom(first) == 0);
+    reply = r->command("@51 velocity 6 rpm native 1000 configured normal", 200);
+    CHECK(has(reply, "arming_reads_replaced_arm_again") && r->downloadsFrom(first) == 0);
+    // As after an enable-only arming, a console stop needs the budgets that a move or velocity arming names: it is
+    // refused before anything is sent.
+    reply = r->command("@52 stop 2", 200);
+    CHECK(has(reply, "explicit fresh stop policy") && r->downloadsFrom(first) == 0);
+    wholeLines(r->uart.output);
+}
+// The S2 heap holds one startup axis beside the recipe and the console (2026-12-11 target sizes: BenchStartup 5,448
+// bytes and 12,016 bytes of axis blocks per node, against 21 to 27 KB free after `o` on images K and M). The first
+// table node takes it; the operator's selection moves it to another node once the axis holding it is idle. Nothing
+// is sent, and a refused node reports once.
+void testStartupAxisSelection() {
+    scenario = "startup axis selection";
+    const auto count = [](const std::string& text, const char* needle) {
+        unsigned n = 0;
+        for (size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + 1))
+            ++n;
+        return n;
+    };
+    std::unique_ptr<Rig> r(new Rig(false));
+    std::unique_ptr<RuntimeLanes> lanes(new RuntimeLanes(*r));
+    r->open();
+    std::unique_ptr<StartupAxes> s(new StartupAxes(*r, 1));
+    r->driver.drives[1].releaseWords = true;
+    CHECK(has(r->command("@1 startup start continue", 100), "\"ok\":true"));
+    const size_t beforeStartup = r->driver.requests.size();
+    s->settle();
+    // No selection: table order. Node 1 is attached; node 2 is refused once, then tried again each second
+    // (1,000 turns) without another line.
+    CHECK(r->console.hasAxis(1) && !r->console.hasAxis(2));
+    CHECK(has(r->notices, "CONSOLE startup axis node=1 lane=0 attached; motion_allowed=1, nothing sent"));
+    r->turns(3000);
+    CHECK(count(r->notices, "CONSOLE startup axis node=2 refused reason=memory; nothing sent\n") == 1);
+    CHECK(s->refusals >= 3 && r->downloadsFrom(beforeStartup) == 0);
+    std::string reply = r->command("@2 motor-release 2", 50);
+    CHECK(has(reply, "runtime_axis_lane_unavailable"));
+    // Selecting node 2 gives node 1's idle axis back and attaches node 2; the blocks moved, no frame did.
+    r->notices.clear();
+    const size_t beforeSelect = r->driver.requests.size();
+    reply = r->command("@3 useaddr 2", 20);
+    if (!has(reply, "\"ok\":true"))
+        std::fprintf(stderr, "%s\n", reply.c_str());
+    CHECK(has(reply, "\"ok\":true"));
+    r->turns(20);
+    if (!has(r->notices, "CONSOLE startup axis node=2 lane=1 attached; motion_allowed=1, nothing sent"))
+        std::fprintf(stderr, "notices: %s\n", r->notices.c_str());
+    CHECK(has(r->notices, "CONSOLE startup axis node=1 detached for node=2 reason=memory; nothing sent\n") &&
+          has(r->notices, "CONSOLE startup axis node=2 lane=1 attached; motion_allowed=1, nothing sent"));
+    CHECK(!r->console.hasAxis(1) && r->console.hasAxis(2) && !r->live->console().motionForAxis(1) &&
+          r->live->console().motionForAxis(2) == &s->axes[1]->motion);
+    CHECK(r->downloadsFrom(beforeSelect) == 0 && s->heap.used.size() == 3);
+    // Node 2 is released from its power-up report; node 1 has no axis now, and its retries stay quiet.
+    releaseFromPowerUp(*r, 10);
+    r->notices.clear();
+    r->turns(3000);
+    CHECK(!has(r->notices, "node=1 refused") && !r->console.hasAxis(1));
+    // A retained result holds the selected axis: selecting node 1 then refuses it once, sends nothing and gives
+    // node 2's axis back only after `release`.
+    reply = r->command("@20 mode 2 1", 1500);
+    CHECK(has(reply, "\"result\":\"accepted\""));
+    r->notices.clear();
+    const size_t beforeHeld = r->driver.requests.size();
+    CHECK(has(r->command("@22 useaddr 1", 20), "\"ok\":true"));
+    r->turns(20);
+    CHECK(count(r->notices, "CONSOLE startup axis node=1 refused reason=memory; nothing sent\n") == 1);
+    CHECK(r->console.hasAxis(2) && !r->console.hasAxis(1) && r->downloadsFrom(beforeHeld) == 0);
+    freeResult(*r, reply, 23);
+    r->turns(1100); // The refused node's next try, a second later.
+    CHECK(has(r->notices, "CONSOLE startup axis node=2 detached for node=1 reason=memory; nothing sent\n") &&
+          has(r->notices, "CONSOLE startup axis node=1 lane=0 attached; motion_allowed=1, nothing sent"));
+    CHECK(r->console.hasAxis(1) && !r->console.hasAxis(2) && r->downloadsFrom(beforeHeld) == 0);
+    wholeLines(r->uart.output);
+}
 int main() {
     testTwoArmedAxes();
     testCommissioningAttachment();
@@ -2735,6 +3066,8 @@ int main() {
     testArmingAfterRouteWorkRelease();
     testDisarmGivesHeapBack();
     testCloseGivesConsoleBack();
+    testStartupAxes();
+    testStartupAxisSelection();
     testGate();
     testInputAndOutput();
     testInputLoss();

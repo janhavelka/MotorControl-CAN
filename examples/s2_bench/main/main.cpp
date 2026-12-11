@@ -637,10 +637,9 @@ bool watchWrite(void* context, const char* text, size_t size) {
     return static_cast<E::FirmwareProbe*>(context)->platform().writeOutput(
         reinterpret_cast<const uint8_t*>(text), size);
 }
+// One watch block from the ordinary heap, placed by the first PDOW line after boot or after `u` gave the last one
+// back (ownerTask keeps the pointer); a failure refuses the line.
 E::PdoWatch* watchStorage(E::FirmwareProbe& firmware, E::SoakTwaiTap& tap) {
-    static E::PdoWatch* watch = nullptr;
-    if (watch)
-        return watch;
     void* memory = heap_caps_aligned_alloc(alignof(E::PdoWatch), sizeof(E::PdoWatch),
                                            MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     if (!memory)
@@ -648,8 +647,7 @@ E::PdoWatch* watchStorage(E::FirmwareProbe& firmware, E::SoakTwaiTap& tap) {
     E::PdoWatchOutput output;
     output.context = &firmware;
     output.write = watchWrite;
-    watch = new (memory) E::PdoWatch(tap, output);
-    return watch;
+    return new (memory) E::PdoWatch(tap, output);
 }
 // One addressed NMT request: q and w send Pre-operational, an N line any of its five commands. Reset
 // Node and Reset Communication come only from an N line (pdo=5); nothing else here sends either.
@@ -710,8 +708,11 @@ bool admitNmt(E::FirmwareProbe& firmware, C::SdoClient& services, unsigned slot,
 // holds nothing (BenchConsole::close, console=closed on the DISARM line; otherwise console=kept:REASON), and the next
 // `o` or `@` places a new one. IDF's TLSF heap merges a freed block with its free physical neighbours at once, so with
 // nothing allocated after `o` still held beside them the heap returns to its layout before `o`. A block allocated after
-// `o` and never freed (SaveWork, the watch, the capture, NVS internals) can sit in a remainder and split it; the DISARM
-// line's free and largest measure the result after the close.
+// `o` and never freed can sit in a remainder and split it; the DISARM line's free and largest measure the result after
+// the close. SaveWork kept that way after the first persistence route until 2026-12-11 (after `u`, a restore and a
+// save on image P: free=44244 largest=26624, `o` refused reason=memory); it now goes back with RouteWork (saveStorage),
+// and `u` gives back an idle watch with the console. The capture keeps its boot latch and numbering and stays; NVS
+// internals are the SDK's.
 enum ArenaKind : unsigned {
     ARENA_RAW = 1, ARENA_PDO, ARENA_DISCOVERY, ARENA_COMM, ARENA_HEARTBEAT, ARENA_ACQUISITION, ARENA_ROUTE, ARENA_SOAK,
     ARENA_COMMISSIONING
@@ -890,28 +891,52 @@ bool axisStorage(E::FirmwareProbe& firmware, E::BenchConsole& console, E::BenchR
     E::AxisSession* session = placedSessions[firmware.nodes().slotFor(node)];
     return session && console.placeAxis(node, *session, route.enableFaultHold(node), heapAllocator());
 }
+// Checked startup (2026-12-11, image P): startup refuses `T` routes, and with them the armings that attach a
+// console axis, so `motor-release 2` was refused runtime_axis_lane_unavailable until an MCU reset. Each startup-table
+// node now gets its route, session and axis blocks the way an arming places them, once the recipe no longer holds
+// it (BenchConsole::followStartupAxes, which also attaches the axis again after a drive boot-up and lets the
+// selected node take the heap of an idle one). Placing, opening and attaching send nothing.
+void followStartupAxes(E::FirmwareProbe& firmware, C::SdoClient& services, E::IdfTwaiDriver& driver,
+                       E::BenchRoute*& route, E::BenchConsole& console, uint64_t now) {
+    struct Storage {
+        E::FirmwareProbe& firmware;
+        C::SdoClient& services;
+        E::IdfTwaiDriver& driver;
+        E::BenchRoute*& route;
+        E::BenchConsole& console;
+    } storage{firmware, services, driver, route, console};
+    E::StartupPlacement placement;
+    placement.context = &storage;
+    placement.place = [](void* context, unsigned node) {
+        Storage& s = *static_cast<Storage*>(context);
+        s.route = routeStorage(s.firmware, s.services, s.driver);
+        return s.route && sessionStorage(s.firmware, *s.route, node) && s.console.attachRoute(*s.route) &&
+               axisStorage(s.firmware, s.console, *s.route, node);
+    };
+    console.followStartupAxes(placement, now);
+}
 // RouteWork: from the ordinary heap for a route that needs it (E::routeNeedsWork, the predicate
 // BenchRoute::begin refuses by). A failed allocation refuses the route with reason=memory before anything is
 // sent; after both console armings the heap may no longer hold the block.
 bool workStorage(E::BenchRoute& route, const E::RoutePlan& plan) {
     return E::placeRouteWork(route, plan, heapAllocator());
 }
-// RouteWork back to the heap once nothing can reference it: no record held and no route session busy
-// (BenchRoute::detachWork); otherwise nothing changes. Only this owner task calls it: after each route service
-// and before a route that does not need the block places anything, so a released limits snapshot does not
-// leave its block between the console armings after it. The next route that needs one allocates it again.
+// RouteWork and SaveWork back to the heap once nothing can reference them: no record held and no route session
+// busy (BenchRoute::detachWork, detachSaveWork); otherwise nothing changes. Only this owner task calls it: after
+// each route service and before a route that does not need a block places anything, so a released limits
+// snapshot does not leave its block between the console armings after it. The next route that needs one
+// allocates it again.
 void releaseWork(E::BenchRoute& route) {
     E::releaseRouteWork(route, heapAllocator());
+    E::releaseSaveWork(route, heapAllocator());
 }
-// SAVE's own block (prompt 57), from the ordinary heap on the first save, restore or backup compare route
-// only: no reservation grows for a route nobody runs while the owner is away.
+// SaveWork (prompt 57), from the ordinary heap for each save, restore or backup compare route
+// (E::routeNeedsSaveWork) and given back with RouteWork. Until 2026-12-11 it was allocated on the first such
+// route and kept for the boot, because it also held each node's backup record: after `u`, a restore and a save
+// on image P the heap read free=44244 largest=26624 and `o` was refused reason=memory (.build/c1210). The backup
+// records and restore flags are now BenchRoute's (936 more bytes in its boot reservation), so nothing stays behind.
 bool saveStorage(E::BenchRoute& route, const E::RoutePlan& plan) {
-    if ((plan.kind != E::RouteKind::SAVE && plan.kind != E::RouteKind::RESTORE &&
-         plan.kind != E::RouteKind::BACKUP_COMPARE) ||
-        route.saveWorkAttached())
-        return true;
-    void* memory = internalAllocate(nullptr, alignof(E::SaveWork), sizeof(E::SaveWork));
-    return memory && route.attachSaveWork(*new (memory) E::SaveWork());
+    return E::placeSaveWork(route, plan, heapAllocator());
 }
 const char* startRoute(E::FirmwareProbe& firmware, C::SdoClient& services, E::IdfTwaiDriver& driver,
                        E::BenchRoute*& route, E::BenchConsole* console, const E::RoutePlan& plan,
@@ -931,10 +956,12 @@ const char* startRoute(E::FirmwareProbe& firmware, C::SdoClient& services, E::Id
     if (observer && !ensure(observer)) return "observer";
     if (console && (console->axisHeld(plan.node) || (partner && console->axisHeld(partner)) ||
                     (observer && console->axisHeld(observer)))) return "console";
-    // A record released or archived in this same pass has left its RouteWork placed: give it back before
-    // this route, which does not need it, places an arming's blocks.
+    // A record released or archived in this same pass has left its RouteWork or SaveWork placed: give back
+    // each block this route does not need before it places an arming's blocks.
     if (!E::routeNeedsWork(plan))
-        releaseWork(*route);
+        E::releaseRouteWork(*route, heapAllocator());
+    if (!E::routeNeedsSaveWork(plan))
+        E::releaseSaveWork(*route, heapAllocator());
     if (!route || !route->bindRecordStorage(recordStorage) || !recordStorage ||
         !sessionStorage(firmware, *route, plan.node) ||
         (observer && !sessionStorage(firmware, *route, observer)) ||
@@ -972,8 +999,9 @@ void captureSample(void* context, E::CaptureSample& output) {
     output.counters =
         static_cast<const E::IdfTwaiDriver*>(context)->errorCounters(output.tec, output.rec);
 }
-// Like the watch: one allocation on the first capture request, never freed, because dram0_0_seg
-// cannot hold it. A failure refuses the capture; nothing else depends on it.
+// One heap allocation on the first capture request, because dram0_0_seg cannot hold it, kept for the boot:
+// it holds the TX gate's boot latch and the last capture number (unlike the watch, which `u` gives back).
+// A failure refuses the capture; nothing else depends on it.
 E::SilentCapture* captureStorage(E::FirmwareProbe& firmware, C::SdoClient& services,
                                  E::SoakTwaiTap& tap, E::IdfTwaiDriver& driver) {
     static E::SilentCapture* capture = nullptr;
@@ -1756,11 +1784,14 @@ void ownerTask(void*) {
             if (commands->expire(now))
                 line(firmware, "CONSOLE_REFUSED reason=incomplete; no work\n");
             commands->service(now, activity);
-            // An arming's handoff line, as a one-shot response once the retained one has gone.
-            if (commands->notice() && !retainedSize) {
+            // An arming's or a startup axis's handoff line, as a one-shot response once the retained one has gone
+            // and no console record is half handed over to the UART queue, which the line would split.
+            if (commands->notice() && !retainedSize && !commands->outputPending()) {
                 line(firmware, commands->notice());
                 commands->clearNotice();
             }
+            // Checked startup: the startup table's console axes, without a T arming; nothing is sent.
+            followStartupAxes(firmware, services, driver, route, *commands, now);
         }
         phaseEnd(E::PassPhases::CONSOLE);
         // The console retains an operation, traces or scans: the bench admits no owner work of its own.
@@ -1915,8 +1946,9 @@ void ownerTask(void*) {
                         scope.console = commands && (commands->scanning() || commands->axisHeld(node));
                         scope.trial = nullptr;
                         scope.dumping = dumping && !archivedDump && !trialRecord;
-                        refusal = commands && commands->console().startupEngaged() ? "startup-policy" :
-                                  E::trialLineRefusal(scope);
+                        refusal = E::startupBenchRefusal(commands && commands->console().startupEngaged(), 'T', true);
+                        if (!refusal)
+                            refusal = E::trialLineRefusal(scope);
                         if (!refusal && (!firmware.nodes().controlled(slot) || archives[slot].memory))
                             refusal = "record";
                         if (!refusal && E::isArmingPair(plan.kind))
@@ -2279,10 +2311,10 @@ void ownerTask(void*) {
                     commands->take(command, now, activity);
                 else
                     consoleDiscard = true;
-            } else if (commands && commands->console().startupEngaged() && command != 'p' && command != 's' && command != 'T' &&
-                       command != 'L' && command != 'o' && command != '\r' && command != '\n') {
+            } else if (E::startupBenchRefusal(commands && commands->console().startupEngaged(), command)) {
                 // Checked application mode uses the shared runtime only. Do not let the raw
-                // experimental bench producer bypass its startup/reboot gate.
+                // experimental bench producer bypass its startup/reboot gate. The startup table's
+                // console axes are attached without an arming (followStartupAxes).
                 lineDiscard = command == 'T' || command == 'S' || command == 'N' || command == 'P' ||
                               command == 'R' || command == 'W' || command == 'E' || command == 'C' ||
                               command == 'D' || command == 'K' || command == 'H' || command == 'J';
@@ -2375,6 +2407,15 @@ void ownerTask(void*) {
                     const char* closed = E::BenchConsole::close(commands);
                     if (!closed)
                         E::espCanDetach();
+                    // 2026-12-11: with the console closed, an idle watch's block goes back too. Kept for the boot,
+                    // a watch first placed after `o` sat between the console's freed blocks and the rest of the
+                    // heap. An idle watch has stopped the tap's copies and keeps nothing for the next PDOW line,
+                    // which places a new one. A running watch stays, for the next `u`.
+                    if (!closed && watch && !watch->active()) {
+                        watch->~PdoWatch();
+                        heap_caps_free(watch);
+                        watch = nullptr;
+                    }
                     formatLine(output, sizeof output, kept ? "DISARM kept" : "DISARM freed");
                     for (unsigned slot = 0; slot < E::BENCH_ROUTE_SLOTS; ++slot) {
                         if (!nodes[slot]) continue;

@@ -1311,7 +1311,7 @@ void BenchRoute::serviceSave(uint64_t now) noexcept {
     L::PersistenceContext& c = save_->persistence;
     if (!stepActive_) {
         if (record_->plan.kind == RouteKind::RESTORE) {
-            const PersistenceBackup& b = save_->backup[slot()];
+            const PersistenceBackup& b = backups_[slot()];
             record_->backupRecord = b.recordId == record_->plan.trial ? b.recordId : 0;
             record_->backupFields = b.fieldCount;
             record_->backupGroups = b.groupsRead;
@@ -1359,7 +1359,7 @@ void BenchRoute::serviceSave(uint64_t now) noexcept {
         if (restore) {
             // The backup guard stays set. It names this node's backup only when every supported group was
             // recorded in this route; otherwise the record is none and the library refuses before TX.
-            const PersistenceBackup& b = save_->backup[slot()];
+            const PersistenceBackup& b = backups_[slot()];
             review.guards = L::PERSISTENCE_GUARD_BACKUP;
             review.backupRecord =
                 b.recordId == record_->plan.trial && b.groupsRead == BACKUP_GROUPS_SUPPORTED ? b.recordId : 0;
@@ -1407,7 +1407,7 @@ void BenchRoute::serviceSave(uint64_t now) noexcept {
 // Fix round f2 (F-M6): the re-read against this node's backup, then the typed re-apply plan. No I/O and no
 // write: re-applying stays the operator's explicit typed settings writes.
 void BenchRoute::compareDone(uint64_t now) noexcept {
-    const PersistenceBackup& b = save_->backup[slot()];
+    const PersistenceBackup& b = backups_[slot()];
     record_->compareBackupRecord = b.recordId;
     M::Status status = compareBackup(save_->comparison, b, save_->after);
     if (status)
@@ -1431,7 +1431,7 @@ bool BenchRoute::formatBackupLine(unsigned cursor, char* out, size_t size, bool*
         *lastLine = false;
     if (!backupPrintPending() || !out || !size)
         return false;
-    const PersistenceBackup& b = save_->backup[slot()];
+    const PersistenceBackup& b = backups_[slot()];
     const unsigned long trial = static_cast<unsigned long>(record_->plan.trial);
     if (cursor == 0)
         return put(out, size, "TRIAL_BACKUP_VALUES trial=%lu node=%u record=%lu fields=%u groups=%04x\n", trial,
@@ -1463,14 +1463,29 @@ bool BenchRoute::attachWork(RouteWork& work) noexcept {
 // Every use of work_ here runs while a record is held: release() clears occupied_ only after the terminal,
 // with no request or observer read on its way. A session borrows a travel case's axis and witness until its
 // move or velocity ends, which busy() covers. So once both are idle nothing points into the block.
-RouteWork* BenchRoute::detachWork() noexcept {
-    if (!work_ || occupied_)
-        return nullptr;
+bool BenchRoute::workIdle() const noexcept {
+    if (occupied_)
+        return false;
     for (unsigned i = 0; i < BENCH_ROUTE_SLOTS; ++i)
         if (sessions_[i] && sessions_[i]->busy())
-            return nullptr;
+            return false;
+    return true;
+}
+RouteWork* BenchRoute::detachWork() noexcept {
+    if (!work_ || !workIdle())
+        return nullptr;
     RouteWork* const work = work_;
     work_ = nullptr;
+    return work;
+}
+// SaveWork is read and written only while a record is held: the save's notice and service, the compare, the
+// backup print and the record's lines all run then, and release() waits for the download's terminal. The
+// backup records and restore flags that outlive a route are BenchRoute's own (backups_, restoreEffects_).
+SaveWork* BenchRoute::detachSaveWork() noexcept {
+    if (!save_ || !workIdle())
+        return nullptr;
+    SaveWork* const work = save_;
+    save_ = nullptr;
     return work;
 }
 bool placeRouteWork(BenchRoute& route, const RoutePlan& plan, const BenchAllocator& allocator) noexcept {
@@ -1495,6 +1510,34 @@ bool releaseRouteWork(BenchRoute& route, const BenchAllocator& allocator) noexce
     if (!work)
         return false;
     work->~RouteWork();
+    allocator.release(allocator.context, work);
+    return true;
+}
+bool routeNeedsSaveWork(const RoutePlan& plan) noexcept {
+    return isPersistence(plan.kind) || plan.kind == RouteKind::BACKUP_COMPARE;
+}
+bool placeSaveWork(BenchRoute& route, const RoutePlan& plan, const BenchAllocator& allocator) noexcept {
+    if (route.saveWorkAttached() || !routeNeedsSaveWork(plan))
+        return true;
+    void* const memory =
+        allocator.allocate ? allocator.allocate(allocator.context, alignof(SaveWork), sizeof(SaveWork)) : nullptr;
+    if (!memory)
+        return false;
+    SaveWork* const work = new (memory) SaveWork();
+    if (route.attachSaveWork(*work))
+        return true;
+    work->~SaveWork();
+    if (allocator.release)
+        allocator.release(allocator.context, memory);
+    return false;
+}
+bool releaseSaveWork(BenchRoute& route, const BenchAllocator& allocator) noexcept {
+    if (!allocator.release)
+        return false;
+    SaveWork* const work = route.detachSaveWork();
+    if (!work)
+        return false;
+    work->~SaveWork();
     allocator.release(allocator.context, work);
     return true;
 }
@@ -1558,10 +1601,10 @@ void BenchRoute::refreshBindings() noexcept {
         moveAxes_[slot] = M::AxisConfig();
         moveReferences_[slot] = M::AxisReference();
         holds_[slot] = EnableFaultHold();
-        if (save_) {
-            save_->backup[slot].recordId = 0;
-            save_->restoreEffects[slot] = false;
-        }
+        // The backup and its restore flag describe the old binding. Only the identity goes: a held compare record
+        // still prints the fields.
+        backups_[slot].recordId = 0;
+        restoreEffects_[slot] = false;
         if (armed_ && (!row || slotFor(armedPlan_.node) == slot || slotFor(armedPlan_.node) >= BENCH_ROUTE_SLOTS ||
                        isArmingPair(armedPlan_.kind))) armed_ = false;
     }
@@ -1638,16 +1681,14 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
     // The one predicate the application allocates RouteWork by (routeNeedsWork).
     if (routeNeedsWork(plan) && !work_)
         return "memory";
-    // SAVE holds its reservation and binding in RouteWork, its reads and context in SaveWork.
-    if (isPersistence(plan.kind) && !save_)
+    // SAVE holds its reservation and binding in RouteWork, its reads and context in SaveWork; BACKUP_COMPARE
+    // re-reads into SaveWork (fix round f2). The one predicate the application allocates SaveWork by.
+    if (routeNeedsSaveWork(plan) && !save_)
         return "memory";
-    // BACKUP_COMPARE re-reads into SaveWork (fix round f2).
-    if (plan.kind == RouteKind::BACKUP_COMPARE && !save_)
-        return "memory";
-    if (plan.kind == RouteKind::BACKUP_COMPARE && !save_->backup[index].recordId)
-        return "backup"; // No RESTORE recorded a backup of this node since the firmware started.
+    if (plan.kind == RouteKind::BACKUP_COMPARE && !backups_[index].recordId)
+        return "backup"; // No RESTORE recorded a backup of this node since the firmware started or it rebound.
     // A backup whose restore may have taken effect is replaced only on the operator's explicit flag (F-M6).
-    if (plan.kind == RouteKind::RESTORE && save_->restoreEffects[index] && !plan.replaceBackup)
+    if (plan.kind == RouteKind::RESTORE && restoreEffects_[index] && !plan.replaceBackup)
         return "backup";
     if (terminalBound(plan) > ROUTE_TERMINALS)
         return "capacity";
@@ -2390,7 +2431,7 @@ void BenchRoute::noteEnd(uint64_t now) noexcept {
     // from replacement without the operator's flag.
     if (p.kind == RouteKind::RESTORE && save_ && record_->savePrepared &&
         (pending_ || save_->persistence.effectsPossible || save_->persistence.uncertain))
-        save_->restoreEffects[slot()] = true;
+        restoreEffects_[slot()] = true;
     const AxisSession& s = axis();
     if (p.kind == RouteKind::POSITION && record_->stopRequested && record_->stopRequestKind == 1 && !s.stopActive()) {
         // The latest word must be this stop's own acknowledged 010F, the slot-0 command of its context.
@@ -3249,11 +3290,11 @@ void BenchRoute::readDone(uint64_t now) noexcept {
                 save_->prior.configuration = context_;
             // RESTORE: each typed group into this node's backup record, a fresh one per route, the trial its
             // identity. A group the record refuses ends the route before the restore.
-            PersistenceBackup& b = save_->backup[slot()];
+            PersistenceBackup& b = backups_[slot()];
             if (record_->plan.kind == RouteKind::RESTORE) {
                 if (b.recordId != record_->plan.trial) {
                     b = PersistenceBackup();
-                    save_->restoreEffects[slot()] = false; // begin admitted the replacement.
+                    restoreEffects_[slot()] = false; // begin admitted the replacement.
                 }
                 if (!currentTarget(target) ||
                     !recordBackupGroup(b, record_->plan.trial, group, context_, target, now, ROUTE_OPERATION_US)) {
@@ -6013,7 +6054,7 @@ bool BenchRoute::formatSummary(unsigned index, char* out, size_t size) const noe
         if (compared && index < c.fieldCount) {
             // One backup field: its recorded raw bits, the re-read's (0 with reread=0), the BackupChange
             // (0 unchanged, 1 reapply, 2 changed, 3 not re-read) and its BackupWrite.
-            const BackupField& b = save_->backup[slot()].fields[index];
+            const BackupField& b = backups_[slot()].fields[index];
             const BackupField* a = nullptr;
             for (uint8_t i = 0; i < save_->after.fieldCount && i < BACKUP_FIELDS; ++i)
                 if (save_->after.fields[i].index == b.index && save_->after.fields[i].subindex == b.subindex)

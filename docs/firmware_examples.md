@@ -704,8 +704,21 @@ copy. A software or watchdog reset does not restore a commanded motor state. The
 
 The S2 bench exposes the same commands after `c` and `o`; the startup storage is placed
 on demand to preserve the legacy fixture's constrained internal RAM. Once checked
-startup is selected, raw bench commands that could bypass its gate are refused; use
-the shared console. A failed placement reports unavailable startup storage.
+startup is selected, raw bench commands that could bypass its gate are refused, `T`
+armings included; use the shared console. A failed placement reports unavailable startup
+storage. Since 2026-12-11 the S2 firmware attaches each startup-table node's console axis
+itself once the recipe is idle and no longer holds the node, and again after a reboot
+recheck, so the drives are operated without an arming or an MCU reset. Attaching sends
+nothing and prints `CONSOLE startup axis node=N lane=L attached; motion_allowed=0|1,
+nothing sent`. `mode` and `motor-release` are explicit commands outside the startup
+motion gate, so a drive that powers up enabled can be released before `startup ack`;
+enabling and motion still need the pass or the acknowledgement, and moves, velocity and
+console stops still need an arming's prerequisites. The selected node is placed first; when
+the heap holds only one startup axis, selecting the other node (`useaddr N`) detaches an
+idle axis that holds no result and attaches the selected one, again sending nothing. The
+ESP-IDF and Arduino probe
+applications attach their selected axis through `SelectedAxis` and are unchanged. See
+the [S2 bench README](../examples/s2_bench/README.md#shared-console).
 
 ## Runtime inventory and memory
 

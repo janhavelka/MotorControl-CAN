@@ -6828,8 +6828,8 @@ void testRestore() {
     d.abortIndex = 0x2500; // CONTROL, the backup's fourth group.
     const E::RouteRecord& refused = r->run("f1,2,1");
     CHECK(refused.failure == E::RouteFailure::SERVICE && !refused.savePrepared && r->downloadsFrom(0) == 0);
-    CHECK(save->backup[0].recordId == 2 && save->backup[0].groupsRead != X::BACKUP_GROUPS_SUPPORTED &&
-          !save->backup[0].complete);
+    CHECK(r->route.backup(1)->recordId == 2 && r->route.backup(1)->groupsRead != X::BACKUP_GROUPS_SUPPORTED &&
+          !r->route.backup(1)->complete && !r->route.backup(3));
     d.abortIndex = 0;
     r->release();
     // F-H1 (fix round f2): this fake's 2100 reads 0001, not released: the backup is recorded, then the route
@@ -6859,7 +6859,7 @@ void testRestore() {
     CHECK(ok.save2300Present[0] && ok.save2300Present[1]);
     CHECK(ok.backupRecord == 5 && ok.backupFields == X::BACKUP_FIELDS && ok.backupGroups == X::BACKUP_GROUPS_SUPPORTED &&
           ok.backupUnknownGroups == (X::BACKUP_GROUPS_ALL & ~X::BACKUP_GROUPS_SUPPORTED) &&
-          ok.backupUnknown == X::BACKUP_UNKNOWN_ALL && !ok.backupComplete && !save->backup[0].complete);
+          ok.backupUnknown == X::BACKUP_UNKNOWN_ALL && !ok.backupComplete && !r->route.backup(1)->complete);
     size_t at = first;
     const Address driver[] = {{0x2200, 0}, {0x2201, 0}};
     const Address limits[] = {{0x2202, 0}, {0x607d, 0}, {0x607d, 1}, {0x607d, 2}};
@@ -6894,7 +6894,7 @@ void testRestore() {
     r->release();
     // F-M6: that restore may have taken effect, so its backup is not replaced without the explicit flag; begin
     // refuses before any read. The compare route has no backup on node 2.
-    CHECK(save->restoreEffects[0] && !save->restoreEffects[1]);
+    CHECK(r->route.restoreEffects(1) && !r->route.restoreEffects(2) && !r->route.restoreEffects(3));
     r->route.setCaps(E::RouteCaps()); // Four admissions reached the campaign cap; the cap is tested below.
     size_t sent = r->driver.requests.size();
     CHECK(std::strcmp(r->start("f1,6,1"), "backup") == 0);
@@ -6918,7 +6918,7 @@ void testRestore() {
     first = r->driver.requests.size();
     const E::RouteRecord& replaced = r->run("f1,7,1,1");
     CHECK(replaced.failure == E::RouteFailure::NONE && replaced.backupRecord == 7 && r->downloadsFrom(first) == 1 &&
-          save->backup[0].recordId == 7 && save->restoreEffects[0]);
+          r->route.backup(1)->recordId == 7 && r->route.restoreEffects(1));
     r->release();
     CHECK(std::strcmp(r->start("f1,8,1"), "backup") == 0);
     // Five persistence admissions on node 1, the refused ones included: a cap of 5 refuses the next restore and
@@ -9445,16 +9445,19 @@ void testRouteWorkPredicate() {
     const E::RouteRecord& snapshot = bare->run("i1," + id(bareTrial));
     CHECK(snapshot.failure == E::RouteFailure::NONE && snapshot.limitsChecked);
 }
-// A heap for RouteWork alone, as main.cpp's heapAllocator. It counts what placeRouteWork and releaseRouteWork
-// ask of it, fills each new block with a pattern (a reused heap block, which placement must construct), and
-// poisons each returned block and keeps it until the end, so that the next block has another address and a
-// route that still read a returned block would read the poison.
+// A heap for one kind of block alone (RouteWork unless named), as main.cpp's heapAllocator. It counts what
+// placeRouteWork and releaseRouteWork (or placeSaveWork and releaseSaveWork) ask of it, fills each new block with a
+// pattern (a reused heap block, which placement must construct), and poisons each returned block and keeps it
+// until the end, so that the next block has another address and a route that still read a returned block would
+// read the poison.
 struct WorkHeap {
     unsigned allocations = 0, releases = 0;
     bool refuse = false;
     void* live = nullptr;
     std::vector<void*> returned;
-    WorkHeap() = default;
+    size_t bytes, alignment; // The one block size and alignment this heap expects.
+    explicit WorkHeap(size_t size = sizeof(E::RouteWork), size_t align = alignof(E::RouteWork))
+        : bytes(size), alignment(align) {}
     WorkHeap(const WorkHeap&) = delete;
     WorkHeap& operator=(const WorkHeap&) = delete;
     ~WorkHeap() {
@@ -9467,7 +9470,7 @@ struct WorkHeap {
         value.context = this;
         value.allocate = [](void* context, size_t alignment, size_t size) -> void* {
             WorkHeap& h = *static_cast<WorkHeap*>(context);
-            CHECK(size == sizeof(E::RouteWork) && alignment == alignof(E::RouteWork) && !h.live);
+            CHECK(size == h.bytes && alignment == h.alignment && !h.live);
             if (h.refuse)
                 return nullptr;
             ++h.allocations;
@@ -9479,7 +9482,7 @@ struct WorkHeap {
             WorkHeap& h = *static_cast<WorkHeap*>(context);
             CHECK(memory && memory == h.live);
             ++h.releases;
-            std::memset(memory, 0x5a, sizeof(E::RouteWork));
+            std::memset(memory, 0x5a, h.bytes);
             h.returned.push_back(memory);
             h.live = nullptr;
         };
@@ -9615,6 +9618,103 @@ void testRouteWorkRelease() {
     CHECK(pass() && heap.releases == 5 && !heap.live);
 }
 
+// 2026-12-11: SaveWork goes back to the heap as RouteWork does, once no record holds it and the route sessions are
+// idle. Until then the first save, restore or compare placed it for the rest of the boot, and on the S2 a restore
+// and a save after `u` left the heap too split for `o` (HEAP free=44244 largest=26624, CONSOLE refused
+// reason=memory). Each node's backup record and restore flag are BenchRoute's, so the compare and F-M6's refusal
+// still see them on a later block.
+void testSaveWorkRelease() {
+    scenario = "save work release";
+    CHECK(alignof(E::SaveWork) <= alignof(std::max_align_t)); // WorkHeap's operator new suffices.
+    WorkHeap heap(sizeof(E::SaveWork), alignof(E::SaveWork));
+    const E::BenchAllocator allocator = heap.allocator();
+    E::BenchAllocator noRelease = allocator;
+    noRelease.release = nullptr;
+    std::unique_ptr<Rig> r(new Rig); // RouteWork attached, as the firmware places it for these routes.
+    r->route.setCaps(E::RouteCaps());
+    Drive& d = r->driver.drives[0];
+    d.monitor = 0x0011; // Released, the restore's prerequisite (F-H1).
+    // main.cpp's pass: the route's turn, then its attempt to give the block back.
+    const auto pass = [&r, &allocator]() {
+        r->turn();
+        return E::releaseSaveWork(r->route, allocator);
+    };
+    const auto plan = [](const std::string& text) {
+        E::RoutePlan value;
+        CHECK(E::parseRouteCommand(text.data(), text.size(), value));
+        return value;
+    };
+    // Only SAVE, RESTORE and BACKUP_COMPARE need the block; a read and a limits snapshot place none.
+    for (const char* text : {"s1,1,1", "f1,1,1", "f1,1,1,1", "c1,1"})
+        CHECK(E::routeNeedsSaveWork(plan(text)));
+    for (const char* text : {"A1,1", "i1,1"}) {
+        CHECK(!E::routeNeedsSaveWork(plan(text)));
+        CHECK(E::placeSaveWork(r->route, plan(text), allocator) && !heap.allocations && !r->route.saveWorkAttached());
+    }
+    CHECK(!E::releaseSaveWork(r->route, allocator) && !heap.releases); // Nothing placed yet.
+    size_t sent = r->driver.requests.size();
+    CHECK(refusedAs(r->start("f1,1,1"), "memory") && r->driver.requests.size() == sent); // No block: nothing sent.
+    // The restore: one block, kept while the route runs and while its record is held, then given back once.
+    const E::RoutePlan restore = plan("f1,2,1");
+    CHECK(E::placeSaveWork(r->route, restore, allocator) && heap.allocations == 1 && r->route.saveWorkAttached());
+    CHECK(E::placeSaveWork(r->route, restore, allocator) && heap.allocations == 1); // Attached: no second.
+    CHECK(!r->begin(restore));
+    while (r->route.active())
+        CHECK(!pass()); // Admitted: never given back.
+    const E::RouteRecord& restored = *r->route.record();
+    CHECK(restored.failure == E::RouteFailure::NONE && restored.savePrepared && restored.backupRecord == 2 &&
+          r->downloadsFrom(sent) == 1);
+    for (unsigned i = 0; i < 5; ++i)
+        CHECK(!pass()); // Terminal, but its record is held.
+    CHECK(r->route.release());
+    CHECK(!E::releaseSaveWork(r->route, noRelease) && r->route.saveWorkAttached()); // No way back: kept.
+    sent = r->driver.requests.size();
+    CHECK(pass() && heap.releases == 1 && !r->route.saveWorkAttached() && !heap.live);
+    CHECK(!pass() && heap.releases == 1); // Once.
+    CHECK(r->driver.requests.size() == sent); // Giving it back sends nothing.
+    // The backup record and the restore flag outlive the block: they are BenchRoute's.
+    CHECK(r->route.backup(1)->recordId == 2 && r->route.backup(1)->fieldCount == 20 && r->route.restoreEffects(1) &&
+          !r->route.backup(2)->recordId && !r->route.restoreEffects(2));
+    // F-M6 on a new block: a restore without the replace flag is refused before any read; no record, so the
+    // block goes back at the next pass.
+    const E::RoutePlan again = plan("f1,3,1");
+    CHECK(E::placeSaveWork(r->route, again, allocator) && heap.allocations == 2 && heap.live != heap.returned.back());
+    CHECK(refusedAs(r->begin(again), "backup") && !r->route.record() && r->driver.requests.size() == sent);
+    CHECK(pass() && heap.releases == 2 && !r->route.saveWorkAttached());
+    // The compare, on a third block, compares the backup the first block's route recorded; 6083 changed since.
+    d.rampUp = 250;
+    const E::RoutePlan compare = plan("c1,4");
+    CHECK(E::placeSaveWork(r->route, compare, allocator) && heap.allocations == 3);
+    CHECK(!r->begin(compare));
+    while (r->route.active())
+        CHECK(!pass());
+    const E::RouteRecord& compared = *r->route.record();
+    CHECK(compared.failure == E::RouteFailure::NONE && compared.compared && compared.compareBackupRecord == 2 &&
+          r->downloadsFrom(sent) == 0 && r->driver.requests.size() == sent + 20);
+    CHECK(has(r->dump(), "TRIAL_COMPARE record=2 after=4 compared=1 fields=20 unchanged=19 reapply=1 changed=0 "));
+    r->release();
+    CHECK(pass() && heap.releases == 3 && !heap.live);
+    // A save, as on the bench after the restore: its own block, given back the same way; nothing stays placed.
+    sent = r->driver.requests.size();
+    const E::RoutePlan save = plan("s1,5,1");
+    CHECK(E::placeSaveWork(r->route, save, allocator) && heap.allocations == 4);
+    CHECK(!r->begin(save));
+    while (r->route.active())
+        CHECK(!pass());
+    CHECK(r->route.record()->failure == E::RouteFailure::NONE && r->route.record()->saveAttempts == 1 &&
+          r->downloadsFrom(sent) == 1);
+    r->release();
+    CHECK(pass() && heap.releases == 4 && !heap.live && !r->route.saveWorkAttached());
+    CHECK(r->route.backup(1)->recordId == 2 && r->route.restoreEffects(1)); // The save leaves the backup as it was.
+    // A refused allocation leaves nothing placed, and the route is refused "memory" before any frame.
+    heap.refuse = true;
+    sent = r->driver.requests.size();
+    CHECK(!E::placeSaveWork(r->route, plan("s1,6,1"), allocator) && !r->route.saveWorkAttached() && !heap.live);
+    CHECK(refusedAs(r->start("s1,6,1"), "memory"));
+    r->turns(2);
+    CHECK(r->driver.requests.size() == sent && heap.allocations == 4);
+}
+
 // A retained terminal and all its raw rows remain independently printable while a newly bound
 // wire address uses the same executor/arena and trial number. A refused allocation changes nothing.
 void testRuntimeNodeTrials() {
@@ -9694,6 +9794,7 @@ int main(int argc, char** argv) {
     testNmtAndArmingGrammar();
     testRouteWorkPredicate();
     testRouteWorkRelease();
+    testSaveWorkRelease();
     testVelocityNmt();
     testParse();
     testPassiveAndRefusals();

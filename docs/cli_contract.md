@@ -1083,6 +1083,21 @@ writes. A check can report a configuration mismatch while retaining independent 
 state evidence, permitting a corrected pending-table save. Reboot acknowledgements are
 independent of repeated startup checks and do not restore motion qualification.
 
+The startup gate covers `enable`, moves, `velocity` and every other command the runtime
+marks as motion: each answers `startup_check_required` until the lane passed and, after
+a reboot recheck, until `startup ack AXIS`. While the recipe runs, ordinary lines other
+than the inspection, `startup`, `config`, `log`, `result` and `release` lines answer the
+same. `mode` and `motor-release` are not motion to this gate and stay explicit commands,
+so once the recipe is idle a drive that powers up enabled can be released before the
+acknowledgement. The S2 bench attaches the startup table's console axes itself in this
+mode and prints `CONSOLE startup axis node=N lane=L attached; motion_allowed=0|1, nothing
+sent`. The selected node goes first. When it does not fit the heap, the bench detaches
+another node's idle axis once per selection and prints `CONSOLE startup axis node=N
+detached for node=M reason=memory; nothing sent`, or `CONSOLE startup axis node=M refused
+reason=memory; node=N detached, nothing sent` when the selected node still does not fit.
+Without a detach it prints `CONSOLE startup axis node=M refused reason=memory; nothing
+sent` once. See the [S2 bench README](../examples/s2_bench/README.md#shared-console).
+
 ## Runtime node table
 
 `nodes` reports occupied slots and compiled capacity. `nodes slot SLOT` accepts a zero-based slot. The remaining node commands address a CANopen wire ID in 1..127. Numeric arguments are decimal.
