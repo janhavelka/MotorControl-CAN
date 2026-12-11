@@ -70,6 +70,13 @@ bool SupervisorRecovery::ownsRestart(const CanIdentity& id) const noexcept {
     const auto causes = owner_.pendingRecoveryCauses();
     return same(id,restart_) && (installFailed_ || causes.busOff || causes.receiveLost || causes.txExpired);
 }
+bool SupervisorRecovery::restartOwed() const noexcept {
+    if (restart_.token) return true;
+    // Mirrors serviceController's lasting refusals. Every other gate there only delays the next attempt.
+    const auto causes = owner_.pendingRecoveryCauses();
+    const bool cause = controller_.episode || installFailed_ || causes.busOff || causes.receiveLost || causes.txExpired;
+    return cause && schedule_.enabled && controller_.attemptsBoot < schedule_.attemptsPerBoot;
+}
 bool SupervisorRecovery::configure(const RecoverySchedule& p, uint64_t now) noexcept {
     if (!p.minimumIntervalUs || p.maximumBackoffUs < p.minimumIntervalUs || !p.windowUs ||
         !p.attemptsPerWindow || !p.attemptsPerBoot || !p.operationBudgetUs || restart_.token || owner_.recoveryActive())

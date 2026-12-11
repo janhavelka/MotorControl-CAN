@@ -263,6 +263,48 @@ void typedReadPreservesServerAbort() {
     CHECK(E::canRuntimeTake(r.ingress, id, result));
     CHECK(result.outcome == E::CanOutcome::FAILED);
     CHECK(result.abortKnown && result.abortCode == 0x08000023 && result.uncertain);
+    // S60: the read's uncertainty is counted, but a read cannot change the drive: no fence, and a
+    // node edit of the lane is not refused for it.
+    const auto lane = E::canRuntimeAxisStatus(r.ingress, 0);
+    CHECK(lane.uncertaintyGeneration == 1 && !lane.motionInhibited && !lane.inhibitGeneration);
+    CHECK(E::canRuntimeBeginNodeEdit(r.ingress, 0, E::CanIdentity(), false));
+    E::canRuntimeEndNodeEdit(r.ingress, 0);
+}
+// S60: a silent node's console `read` ends uncertain at its deadline. The line sends only upload
+// requests and the owner's timeout aborts; the lane keeps no runtime fence after the release.
+void silentConsoleReadLeavesNoFence() {
+    Fixture r;
+    E::ProbeDevice device(r.app, r.owner, r.services);
+    CHECK(r.console.attachDevice(device));
+    r.drive.answer = false;
+    const unsigned from = r.wire.sentCount;
+    r.line("@40 read state status 100");
+    size_t terminal = std::string::npos;
+    for (unsigned i = 0; i < 3000; ++i) {
+        r.tick();
+        CHECK(r.app.service(r.now));
+        terminal = r.output.text.find("\"type\":\"terminal\"");
+        if (terminal != std::string::npos && r.output.text.find('\n', terminal) != std::string::npos) break;
+    }
+    CHECK(terminal != std::string::npos && r.output.text.find("\"uncertain\":true", terminal) != std::string::npos);
+    const size_t op = r.output.text.find("\"operation_id\":");
+    CHECK(op != std::string::npos);
+    bool uploads = false;
+    for (unsigned i = from; i < r.wire.sentCount; ++i) {
+        const M::Frame& f = r.wire.sent[i];
+        CHECK(f.id == 0x601 && (f.data[0] == 0x40 || OwnerRig::isTimeoutAbort(f, 0x601, frameIndex(f), f.data[3])));
+        uploads = uploads || f.data[0] == 0x40;
+    }
+    CHECK(uploads);
+    const std::string release = "@41 release " + std::to_string(std::strtoul(r.output.text.c_str() + op + 15, nullptr, 10));
+    r.line(release.c_str());
+    for (unsigned i = 0; i < 50; ++i) r.tick();
+    const size_t released = r.output.text.find("\"id\":41");
+    CHECK(released != std::string::npos && r.output.text.find("\"ok\":true", released) != std::string::npos);
+    const auto lane = E::canRuntimeAxisStatus(r.ingress, 0);
+    CHECK(lane.uncertaintyGeneration == 1 && !lane.motionInhibited && !lane.inhibitGeneration);
+    CHECK(E::canRuntimeBeginNodeEdit(r.ingress, 0, E::CanIdentity(), false));
+    E::canRuntimeEndNodeEdit(r.ingress, 0);
 }
 void jobWaitsOnOrdinaryDriveReads() {
     Fixture r;
@@ -891,6 +933,7 @@ int main() {
     queuedGroupKeepsItsOriginalMembers(true);
     lineTripWaitsForTypedGroup();
     typedReadPreservesServerAbort();
+    silentConsoleReadLeavesNoFence();
     jobWaitsOnOrdinaryDriveReads();
     fastStopOvertakesOneGroupMember();
     queuedEnableCannotAcquireANewAttachment();

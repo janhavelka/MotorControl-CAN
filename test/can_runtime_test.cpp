@@ -461,6 +461,87 @@ void olderStopCannotClearNewerUncertainty() {
     CHECK(r.take(normal, E::CanOutcome::SUCCEEDED).checkedStandstill);
     CHECK(E::canRuntimeStatus(r.state).axes[0].motionInhibited);
 }
+// S60: a read of an absent node ended uncertain, fenced its lane and left `nodes remove` node_busy
+// for good. A read cannot change the drive: it is counted and keeps its uncertainty, but it neither
+// fences motion nor refuses a node edit. Every command that can write still fences.
+void uncertainReadDoesNotFence() {
+    Rig r;
+    r.nextResult.outcome = E::CanOutcome::FAILED;
+    r.nextResult.uncertain = true;
+    auto id = r.submit(r.command(1, 0));
+    r.step();
+    CHECK(r.take(id, E::CanOutcome::FAILED).uncertain);
+    auto axis = E::canRuntimeStatus(r.state).axes[0];
+    CHECK(axis.uncertaintyGeneration == 1 && !axis.motionInhibited && !axis.inhibitGeneration && !axis.inhibitedUs);
+    CHECK(E::canRuntimeBeginNodeEdit(r.state, 0, E::CanIdentity(), false));
+    E::canRuntimeEndNodeEdit(r.state, 0);
+    // The console marks upload-only lines from its own parser; such a line ends the same way.
+    auto line = r.command(2, 0, E::CanCommandKind::CONSOLE_LINE);
+    line.readOnly = true;
+    id = r.submit(line);
+    r.step();
+    CHECK(r.take(id, E::CanOutcome::FAILED).uncertain);
+    axis = E::canRuntimeStatus(r.state).axes[0];
+    CHECK(axis.uncertaintyGeneration == 2 && !axis.motionInhibited && !axis.inhibitGeneration);
+    CHECK(E::canRuntimeBeginNodeEdit(r.state, 0, E::CanIdentity(), false));
+    E::canRuntimeEndNodeEdit(r.state, 0);
+    // The mark never outranks the line's own motion classification.
+    line.id.requestId = 3;
+    line.motion = true;
+    id = r.submit(line);
+    r.step();
+    CHECK(r.take(id, E::CanOutcome::FAILED).uncertain);
+    axis = E::canRuntimeStatus(r.state).axes[0];
+    CHECK(axis.uncertaintyGeneration == 3 && axis.motionInhibited && axis.inhibitGeneration == 1);
+    CHECK(!E::canRuntimeBeginNodeEdit(r.state, 0, E::CanIdentity(), false));
+    // While another effect fences the lane, an uncertain read renews that fence's generation and
+    // time, so reconcile and standstill-age checks still see it.
+    const uint64_t fencedUs = axis.inhibitedUs;
+    id = r.submit(r.command(4, 0));
+    r.step();
+    CHECK(r.take(id, E::CanOutcome::FAILED).uncertain);
+    axis = E::canRuntimeStatus(r.state).axes[0];
+    CHECK(axis.uncertaintyGeneration == 4 && axis.motionInhibited && axis.inhibitGeneration == 2 &&
+          axis.inhibitedUs > fencedUs);
+    // A checked stop still releases the lane; afterwards an unmarked uncertain line fences it again.
+    r.nextResult = E::CanTerminal();
+    r.nextResult.outcome = E::CanOutcome::SUCCEEDED;
+    r.nextResult.checkedStandstill = true;
+    id = r.submit(r.command(5, 0, E::CanCommandKind::STOP));
+    r.step();
+    r.take(id, E::CanOutcome::SUCCEEDED);
+    CHECK(!E::canRuntimeStatus(r.state).axes[0].motionInhibited);
+    r.nextResult = E::CanTerminal();
+    r.nextResult.outcome = E::CanOutcome::FAILED;
+    r.nextResult.uncertain = true;
+    id = r.submit(r.command(6, 0, E::CanCommandKind::CONSOLE_LINE));
+    r.step();
+    CHECK(r.take(id, E::CanOutcome::FAILED).uncertain);
+    CHECK(E::canRuntimeStatus(r.state).axes[0].motionInhibited);
+    CHECK(!E::canRuntimeBeginNodeEdit(r.state, 0, E::CanIdentity(), false));
+    // A marked stop line without its own checked standstill still fences: the mark covers reads only.
+    r.nextResult = E::CanTerminal();
+    r.nextResult.outcome = E::CanOutcome::SUCCEEDED;
+    line = r.command(7, 1, E::CanCommandKind::CONSOLE_LINE);
+    line.readOnly = true;
+    line.priority = E::CanPriority::AXIS_STOP;
+    id = r.submit(line);
+    r.step();
+    r.take(id, E::CanOutcome::SUCCEEDED);
+    axis = E::canRuntimeStatus(r.state).axes[1];
+    CHECK(axis.motionInhibited && axis.inhibitGeneration == 1 && !axis.uncertaintyGeneration);
+    // An uncertain typed move fences as before.
+    r.nextResult = E::CanTerminal();
+    r.nextResult.outcome = E::CanOutcome::FAILED;
+    r.nextResult.uncertain = true;
+    Rig moving;
+    moving.nextResult = r.nextResult;
+    id = moving.submit(moving.command(8, 1, E::CanCommandKind::MOVE_RELATIVE));
+    moving.step();
+    CHECK(moving.take(id, E::CanOutcome::FAILED).uncertain);
+    CHECK(E::canRuntimeStatus(moving.state).axes[1].motionInhibited);
+    CHECK(!E::canRuntimeBeginNodeEdit(moving.state, 1, E::CanIdentity(), false));
+}
 void deferConsoleLine(Rig& r) {
     r.executor.start = [](void* p, const E::CanCommand& c, uint64_t now, E::CanTerminal& out) {
         Rig& rig = *static_cast<Rig*>(p);
@@ -777,6 +858,7 @@ int main() {
     retainedStopsAndNewBoot();
     checkedStopPrecedesInterruptedMovePublication();
     olderStopCannotClearNewerUncertainty();
+    uncertainReadDoesNotFence();
     heldStopExcludesQueuedDeviceWork();
     deferredEffectStillHonorsStopAndIdentity();
     withdrawalProvesNoNativeDispatch(false);

@@ -114,7 +114,10 @@ bool CanRuntimeMotion::idle() const noexcept {
         const SupervisorRepairSlot* slot = repair_->status(lane);
         if (slot && slot->stage != RepairStage::IDLE) return false;
     }
-    return !repair_->controller().episode;
+    // A scheduled restart would be submitted, dispatched and taken through this executor's callbacks. An open
+    // episode that only an explicit recovery can retire (schedule disabled, boot budget spent) is not work here:
+    // it stays shown as the episode, and a reopened executor inherits it (2026-12-11, backlog S59).
+    return !repair_->restartOwed();
 }
 bool CanRuntimeMotion::detachConsole() noexcept {
     if (!idle()) return false;

@@ -91,7 +91,9 @@ class CanRuntimeMotion {
     /** @return True when none of this executor's work remains: no console line text or typed identity,
      * no job running or stopping, no reboot or input stop awaiting its result, no queued command or
      * reserved result in the ingress, no supervised transfer in flight, no lane repair under way and no
-     * open controller recovery episode. Pure; call on the worker. */
+     * scheduled controller restart owed (SupervisorRecovery::restartOwed). A pending controller cause that only an
+     * explicit recovery can retire, with the schedule disabled or its boot budget spent, does not count: it stays
+     * pending in the owner and shown as the controller episode. Pure; call on the worker. */
     bool idle() const noexcept;
     /** Withdraw this executor from its console and from the attached node supervisor, so that the console
      * can end its lifetime (2026-12-10, the S2 console close). Sends nothing. The caller then replaces every

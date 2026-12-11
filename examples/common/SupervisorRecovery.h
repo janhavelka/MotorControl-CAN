@@ -32,7 +32,10 @@ struct RecoveryStatus {
     uint32_t backoffUs = 0; ///< Current restart interval.
     uint32_t attemptsWindow = 0; ///< Accepted restart requests in the current window.
     uint32_t attemptsBoot = 0; ///< Accepted restart requests in the worker lifetime.
-    bool episode = false; ///< A controller cause is awaiting successful retirement.
+    /** A controller cause is awaiting successful retirement. It stays set with the schedule disabled or its boot
+     * budget spent, until an explicit recovery retires the cause; SupervisorRecovery::restartOwed tells whether
+     * the schedule will still act on it. */
+    bool episode = false;
     RepairAttempt last; ///< Latest scheduled restart and its exact result.
 };
 /** Owner-task stage of one lane's optional repair. */
@@ -80,6 +83,13 @@ class SupervisorRecovery {
     const RecoveryStatus& controller() const noexcept { return controller_; }
     /** @param id Command identity. @return True only for the current scheduled restart. */
     bool ownsRestart(const CanIdentity& id) const noexcept;
+    /** @return True while the schedule still owes the controller an automatic restart: one admitted whose terminal
+     * is not yet taken, or a pending cause (the open episode, or an owner cause not yet serviced) with the schedule
+     * enabled and boot budget left. A backoff, a pending stop or a spent window only delay that attempt. False when
+     * only an explicit recovery can retire the cause, with the schedule disabled or its boot budget spent;
+     * controller().episode and the owner's pending causes still show it (2026-12-11, backlog S59). Pure; call on
+     * the worker. */
+    bool restartOwed() const noexcept;
     /** @param lane Application lane. @return Current repair row or null out of range. */
     const SupervisorRepairSlot* status(unsigned lane) const noexcept;
     /** @param lane Application lane. @param nodes Effective policy.

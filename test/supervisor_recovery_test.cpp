@@ -22,6 +22,7 @@ struct Fixture : Rig {
     E::CanRuntimeDetail::IngressState ingress;
     E::HeadlessJob job;
     E::CanRuntimeMotion backend;
+    E::CanRuntimeMotion* runtime = &backend; // The executor tick() services; null: detached, the default executor.
     E::NodeSupervisorSlot row;
     E::NodeSupervisor nodes;
     E::SupervisorRepairSlot repairs;
@@ -42,7 +43,7 @@ struct Fixture : Rig {
         turn(now + delta);
         CHECK(app.service(now));
         console.service(now);
-        CHECK(E::canRuntimeService(ingress,backend.executor(),now));
+        CHECK(E::canRuntimeService(ingress,runtime ? runtime->executor() : E::CanExecutor(),now));
     }
     E::CanIdentity send(E::CanCommandKind kind, bool fast = false, uint32_t request = 1) {
         E::CanCommand c;
@@ -399,6 +400,114 @@ void unresolvedRouteProbe() {
     // so further work follows the application's next explicit selection.
     CHECK(node.acceptedCorrelation && ordinary() == sent && !f.drive.words && !f.drive.edges);
 }
+// Backlog S59 (S2 bench, image P, 2026-12-11): after an unplug and one link-watch restart, a TX expiry stayed pending
+// for the next restart. With the schedule disabled, the bench default, nothing takes it, and its open episode kept the
+// executor busy for the rest of the boot: `u` answered console=kept:runtime while both nodes answered, until an
+// explicit `recover`. Such a cause stays reported, holds no executor work and starts nothing by itself. Here the
+// pending TX expiry comes from one stuck frame; how it was left pending does not matter to the rule.
+void unscheduledCauseHoldsNoWork() {
+    scenario = "a cause only an explicit recovery retires stays reported and holds no work";
+    Fixture f;
+    CHECK(!f.recovery.policy().enabled && f.backend.idle());
+    const unsigned first = f.wire.sentCount;
+    // A frame the controller keeps (the unplugged connector) and the adapter cannot retire.
+    f.holdAdapter();
+    f.wire.retirement = false;
+    const auto read = f.send(E::CanCommandKind::READ_STATE);
+    for (unsigned i = 0; i < 1500 && !f.owner.pendingRecoveryCauses().txExpired; ++i) f.tick();
+    CHECK(f.owner.pendingRecoveryCauses().txExpired);
+    f.wire.retirement = true;
+    f.releaseAdapter(first, true);
+    f.settle(read);
+    for (unsigned i = 0; i < 3000 && !f.backend.idle(); ++i) f.tick();
+    CHECK(f.backend.idle() && f.recovery.controller().episode);
+    CHECK(f.owner.pendingRecoveryCauses().txExpired && f.owner.stats().recoveriesStarted == 0);
+    CHECK(f.backend.detachConsole());
+    // Detached (espCanDetach's default executor), nothing is serviced on the console's behalf and nothing restarts.
+    f.runtime = nullptr;
+    for (unsigned i = 0; i < 200; ++i) f.tick(10 * TICK);
+    CHECK(f.owner.stats().recoveriesStarted == 0 && f.owner.pendingRecoveryCauses().txExpired);
+    // A reopened console's executor inherits the open episode: still no attempt while the schedule stays disabled,
+    E::CanRuntimeMotion reopened(f.console, f.owner, f.ingress, f.job);
+    reopened.attachRepair(f.nodes, f.recovery, f.transfers, f.services, &f,
+                          [](void* p) { return static_cast<Fixture*>(p)->installFailed; });
+    f.runtime = &reopened;
+    for (unsigned i = 0; i < 200; ++i) f.tick(10 * TICK);
+    CHECK(f.owner.stats().recoveriesStarted == 0 && f.recovery.controller().episode && reopened.idle());
+    // and once it is enabled, one attempt after the full minimum interval (no catch-up), dispatched and taken by the
+    // new executor. The executor holds the attempt until its terminal is taken.
+    E::RecoverySchedule p;
+    p.enabled = true;
+    p.minimumIntervalUs = 10 * TICK;
+    CHECK(f.recovery.configure(p, f.now));
+    CHECK(!reopened.idle());
+    const uint64_t due = f.recovery.controller().dueUs;
+    CHECK(due == f.now + p.minimumIntervalUs);
+    f.tick(due - f.now - 1);
+    CHECK(f.owner.stats().recoveriesStarted == 0 && !reopened.idle());
+    for (unsigned i = 0; i < 100 && f.recovery.controller().episode; ++i) {
+        f.tick();
+        CHECK(!f.recovery.controller().episode || !reopened.idle());
+    }
+    CHECK(f.owner.stats().recoveriesStarted == 1 && f.recovery.controller().last.outcome == E::CanOutcome::SUCCEEDED);
+    CHECK(!f.recovery.controller().episode && !f.owner.pendingRecoveryCauses().txExpired);
+    for (unsigned i = 0; i < 3000 && !reopened.idle(); ++i) f.tick();
+    CHECK(reopened.idle());
+}
+// An enabled schedule still holds the executor for its open episode, also through a backoff and a spent window,
+// until the attempt's terminal is taken. Once the boot budget is spent only an explicit recovery remains: the
+// episode and cause stay reported and the executor holds nothing.
+void scheduledRestartHoldsTheExecutor() {
+    scenario = "an enabled schedule holds the executor until its boot budget is spent";
+    Fixture f;
+    E::RecoverySchedule p;
+    p.enabled = true;
+    p.minimumIntervalUs = 10 * TICK;
+    p.maximumBackoffUs = 40 * TICK;
+    p.windowUs = 400 * TICK;
+    p.attemptsPerWindow = 1;
+    p.attemptsPerBoot = 2;
+    CHECK(f.recovery.configure(p, f.now));
+    CHECK(f.backend.idle());
+    f.wire.progress = O::RecoveryProgress::FAILED;
+    CHECK(f.owner.receiveOverflow(f.now));
+    f.tick();
+    CHECK(f.recovery.controller().episode && !f.backend.idle());
+    // Nothing but the owed restart: no queued command or result, no typed work, transfer or lane repair.
+    const auto held = [&f]() {
+        const auto stats = E::canRuntimeStats(f.ingress);
+        return !f.backend.idle() && !stats.command.depth && !stats.results.depth && !f.backend.pendingTyped() &&
+               !f.transfers[0].busy() && f.repairs.stage == E::RepairStage::IDLE;
+    };
+    // Backoff before the first attempt: only the owed restart holds the executor.
+    f.tick(f.recovery.controller().dueUs - f.now - 1);
+    CHECK(f.owner.stats().recoveriesStarted == 0 && held());
+    f.tick(1);
+    CHECK(f.owner.stats().recoveriesStarted == 1 && !f.backend.idle());
+    for (unsigned i = 0; i < 100 && f.recovery.controller().last.outcome == E::CanOutcome::PENDING; ++i) {
+        CHECK(!f.backend.idle());
+        f.tick();
+    }
+    CHECK(f.recovery.controller().last.outcome == E::CanOutcome::FAILED && f.recovery.controller().attemptsWindow == 1);
+    // The window is spent, the boot budget is not: the next attempt is only delayed.
+    f.tick(p.windowUs / 2);
+    CHECK(f.owner.stats().recoveriesStarted == 1 && held() && !f.backend.detachConsole());
+    for (unsigned i = 0; i < 3000 && f.owner.stats().recoveriesStarted < 2; ++i) {
+        CHECK(!f.backend.idle());
+        f.tick(TICK);
+    }
+    CHECK(f.owner.stats().recoveriesStarted == 2);
+    for (unsigned i = 0; i < 100 && f.recovery.controller().attemptsBoot == 2 &&
+                         f.recovery.controller().last.outcome == E::CanOutcome::PENDING; ++i) {
+        CHECK(!f.backend.idle());
+        f.tick();
+    }
+    CHECK(f.recovery.controller().last.outcome == E::CanOutcome::FAILED && f.recovery.controller().attemptsBoot == 2);
+    for (unsigned i = 0; i < 3000 && !f.backend.idle(); ++i) f.tick();
+    CHECK(f.backend.idle() && f.recovery.controller().episode && f.owner.pendingRecoveryCauses().receiveLost);
+    f.tick(10 * p.windowUs);
+    CHECK(f.owner.stats().recoveriesStarted == 2 && f.backend.idle() && f.backend.detachConsole());
+}
 }
 int main() {
     boundedController();
@@ -411,5 +520,7 @@ int main() {
     faultLimits();
     incidentHistoryIsNeverRepeated();
     unresolvedRouteProbe();
+    unscheduledCauseHoldsNoWork();
+    scheduledRestartHoldsTheExecutor();
     std::printf("%u supervisor recovery checks\n", checks);
 }

@@ -57,6 +57,12 @@ bool moves(const CanCommand& c) {
 bool inspectOnly(const CanCommand& c) {
     return c.kind == CanCommandKind::CONSOLE_LINE && c.inspectOnly && !c.motion;
 }
+// Cannot change drive state. A console line qualifies only through its own parser's upload-only
+// classification, and never when it is also motion or a stop/recovery line.
+bool readOnly(const CanCommand& c) {
+    return c.kind == CanCommandKind::READ_STATE ||
+           (c.kind == CanCommandKind::CONSOLE_LINE && c.readOnly && !c.motion && c.priority == CanPriority::ORDINARY);
+}
 bool unavailable(const IngressState& s, const CanCommand& c) {
     const CanPresenceGate gate = s.status.axes[c.channel].presenceGate;
     if (gate != CanPresenceGate::OFFLINE && gate != CanPresenceGate::DISABLED) return false;
@@ -356,11 +362,16 @@ void finish(IngressState& s, const CanCommand& c, CanTerminal& t, uint64_t now) 
         const bool covered = same && !s.nativeInhibit[ch] && (moves(c) || stop) &&
                              slot->work.dispatchPass < s.checkedStopPass[ch];
         const bool superseded = group ? (s.groupSuperseded & bit) != 0 : slot->overtakenBeforeDispatch;
+        // A read cannot change the drive, so its uncertain end never starts a fence: one that did
+        // refused every later node edit, and an absent node's read kept `nodes remove` node_busy (S60).
+        // While another effect fences the lane, the read still renews that fence's generation and
+        // time, so reconcile and standstill-age checks see it as before; the fence's pass stays.
+        const bool read = readOnly(c);
         if (canAxisAny(uncertain & bit) || (stop && !superseded && !canAxisAny(checked & bit))) {
-            if (!covered) {
+            if (!covered && (!read || s.nativeInhibit[ch] || s.inhibitAfterPass[ch])) {
                 count(axis.inhibitGeneration);
                 axis.inhibitedUs = now;
-                s.inhibitAfterPass[ch] = std::max(s.inhibitAfterPass[ch], slot->work.dispatchPass);
+                if (!read) s.inhibitAfterPass[ch] = std::max(s.inhibitAfterPass[ch], slot->work.dispatchPass);
             }
         } else if (stop && canAxisAny(checked & bit) && same) {
             // An earlier HALT can be polled after a newer fast stop with unknown effects.

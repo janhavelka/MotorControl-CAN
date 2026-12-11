@@ -92,6 +92,15 @@ void CanRuntimeMotion::submitLine(const ConsoleLine& line, const char* bytes, si
         c.fast = !(is(first,"normal") || is(line.token(2),"normal"));
     } else if (is(name,"stopline") && is(first,"stop")) c.priority = CanPriority::GROUP_STOP;
     else if (is(name,"recover") || (is(name,"bitrate") && is(first,"reopen"))) c.priority = CanPriority::RECOVERY;
+    size_t count = 0;
+    const auto* commands = consoleCommands(count);
+    const ConsoleCommand* row = nullptr;
+    for (size_t i = 0; i < count && !row; ++i) if (is(name, commands[i].name)) row = &commands[i];
+    // The inventory row, not the verb text, decides. DEVICE_READ rows (probe, read, discover, monitor,
+    // capture-read) build only SDO uploads through the L::prepare* read contexts, or act locally, so an
+    // uncertain end cannot have moved the drive and does not fence motion on the lane (S60). Sub-verbs
+    // such as `home read` or `velocity read` belong to setting/action rows and keep the fence.
+    c.readOnly = row && row->effect == ConsoleEffect::DEVICE_READ;
     bool laneFound = false;
     const auto* target = lineTarget(line, c);
     if (target) {
@@ -175,18 +184,14 @@ void CanRuntimeMotion::submitLine(const ConsoleLine& line, const char* bytes, si
     receiver->estimatedChannel = estimatedChannel;
     textOwners_[slot] = assigned.token;
     receiver->json = line.json;
-    size_t count = 0;
-    const auto* commands = consoleCommands(count);
-    for (size_t i = 0; i < count; ++i) {
-        if (!is(name, commands[i].name)) continue;
-        receiver->name = commands[i].name;
-        const auto effect = commands[i].effect;
+    if (row) {
+        receiver->name = row->name;
+        const auto effect = row->effect;
         const bool deviceWork = effect == ConsoleEffect::DEVICE_READ || effect == ConsoleEffect::DEVICE_SETTING ||
                                 effect == ConsoleEffect::DEVICE_ACTION;
         const bool independent = is(name, "nodes") || is(name, "memory") || is(name, "discover") || is(name, "sync") || is(name, "stopline") || is(name, "board-io") || is(name, "watchdog") ||
                                  (is(name, "nmt") && is(line.token(2), "broadcast"));
         receiver->checkTarget = !independent && (c.binding.logicalAxisId || deviceWork || is(name, "timing"));
-        break;
     }
 }
 void CanRuntimeMotion::rememberTerminal(const ProbeConsole::Operation& op) noexcept {

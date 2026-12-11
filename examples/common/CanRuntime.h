@@ -130,6 +130,9 @@ struct CanCommand {
     bool localPolicyAccess = false; ///< Console-only access to host state while a presence gate is closed.
     bool passiveQuery = false; ///< Reads cached evidence and cannot conflict with a standstill acquisition.
     bool motion = false; ///< CONSOLE_LINE classified as motion by its own parser (including enable).
+    /** CONSOLE_LINE whose inventory row is an upload-only device read: it cannot change drive state, so an
+     *  uncertain end does not fence motion. READ_STATE implies it; other kinds, motion and priority lines ignore it. */
+    bool readOnly = false;
 };
 /** Immutable result retained until its exact identity is taken. A local refusal never proves standstill. */
 struct CanTerminal {
@@ -183,7 +186,7 @@ struct CanAxisStatus {
     uint32_t nodeGeneration = 0; ///< Current native boot/lifecycle epoch when available.
     bool configured = false; ///< Binding supplied by the backend.
     bool fault = false; ///< Native fault presently observed.
-    bool motionInhibited = false; ///< Native fence or unresolved unchecked/uncertain result.
+    bool motionInhibited = false; ///< Native fence or unresolved unchecked/uncertain result of a command that can change drive state.
     bool bootKnown = false; ///< Boot-up processing time available, including zero.
     bool noResponseKnown = false; ///< No-response terminal processing time available.
     bool heartbeatKnown = false; ///< Native heartbeat observed.
@@ -194,9 +197,9 @@ struct CanAxisStatus {
     uint64_t responseUs = 0; ///< Most recent native response.
     uint32_t faultGeneration = 0; ///< Saturating fault occurrence count or observed rising edges.
     uint32_t noResponseGeneration = 0; ///< Native no-response occurrences, independent of resettable diagnostic totals.
-    uint32_t uncertaintyGeneration = 0; ///< Saturating count of uncertain terminals affecting this lane.
-    uint32_t inhibitGeneration = 0; ///< Saturating generation of unresolved effects, including subsequent stops.
-    uint64_t inhibitedUs = 0; ///< Time of the newest unresolved effect, including subsequent uncertainty while inhibited.
+    uint32_t uncertaintyGeneration = 0; ///< Saturating count of uncertain terminals affecting this lane, read-only ones included.
+    uint32_t inhibitGeneration = 0; ///< Saturating generation of unresolved effects, including subsequent stops and reads while inhibited.
+    uint64_t inhibitedUs = 0; ///< Time of the newest unresolved effect, including subsequent uncertainty (a read's too) while inhibited.
     uint32_t standstillGeneration = 0; ///< Advances only on explicit successful acknowledgement for this binding.
 };
 /** Atomically published worker observation. */

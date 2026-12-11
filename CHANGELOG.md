@@ -507,6 +507,31 @@ Examples, console and tools:
 
 ### Fixes
 
+- A read that ends uncertain no longer fences motion on its CAN runtime lane. On the S2
+  bench a console `read state` of the declared but absent node 3 ended `DEADLINE` with
+  `uncertain:true`; the runtime fenced that lane, only a checked stop or standstill
+  acknowledgement from the absent node could retire the fence, and `nodes remove 3`
+  answered `node_busy` for the rest of the MCU boot (2026-12-11, backlog S60). The console
+  now marks lines of the upload-only commands `probe`, `read`, `discover`, `monitor` and
+  `capture-read` from their inventory row (`CanCommand::readOnly`); typed `READ_STATE`
+  work implies it. Their uncertain terminals still report `uncertain:true` and count in
+  `uncertaintyGeneration`, but only work that can write to a drive sets the fence. While
+  another effect fences the lane, such a terminal still renews that fence's generation and
+  time. The removal can still be refused: the unanswered request leaves the SDO route
+  unresolved, and in a host reproduction `nodes remove 3` was then refused
+  `node_busy_or_route_conflict` until `useaddr 3`, `reuse nomarker` and `reuse accept`
+  let the owner settle the route without a marker (nothing sent). Host-tested; not yet
+  run on the bench.
+- `u` closes the S2 bench console again while a controller cause waits only for an
+  explicit `recover`. A TX expiry that no controller restart has taken stays pending for
+  the next one. With the restart schedule disabled (the default) or its boot budget
+  spent, nothing takes it, and its open episode kept the CAN runtime busy: `u` answered
+  `console=kept:runtime` for the rest of the MCU boot although both nodes answered (S2
+  image P, 2026-12-11, after a 10 s connector unplug and one link-watch restart; backlog
+  S59). Now only a restart that the enabled schedule can still make holds the runtime
+  (`SupervisorRecovery::restartOwed`, `CanRuntimeMotion::idle`). `repair controller` still
+  shows `episode=true` until `recover` retires the cause, and nothing restarts by itself.
+  Host-tested; not yet run on the bench.
 - S2 bench, checked startup: once the startup recipe is idle and no longer holds a node,
   the firmware attaches that startup-table node's console axis itself, and again after a
   reboot recheck. Attaching sends nothing and prints `CONSOLE startup axis node=N lane=L
