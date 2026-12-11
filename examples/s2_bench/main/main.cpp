@@ -2074,7 +2074,9 @@ void ownerTask(void*) {
                                     request.seconds = parsed.seconds;
                                     request.select = parsed.select;
                                     request.expect = parsed.expect;
-                                    request.bitrate = BENCH_BITRATE; // As `c` configured it.
+                                    // The running controller's: `c` started it at BENCH_BITRATE, a console
+                                    // `bitrate reopen` may have reopened it at another since.
+                                    request.bitrate = firmware.transport().bitrate();
                                     refusal = discovery->begin(request, now);
                                 }
                             }
@@ -2507,9 +2509,11 @@ void ownerTask(void*) {
                     }
                     if (ready) {
                         openConsole();
-                        refusal = !commands                       ? "memory"
-                                  : !commands->open(BENCH_BITRATE) ? "facts"
-                                                                   : nullptr;
+                        // The host facts name the running controller's bitrate, which a console
+                        // `bitrate reopen` may have changed from BENCH_BITRATE in this boot.
+                        refusal = !commands                                          ? "memory"
+                                  : !commands->open(firmware.transport().bitrate()) ? "facts"
+                                                                                      : nullptr;
                     }
                 }
                 if (refusal)
@@ -2518,7 +2522,7 @@ void ownerTask(void*) {
                     formatLine(output, sizeof output,
                                "CONSOLE open bitrate=%lu; routes configured, "
                                "nothing sent or selected\n",
-                               static_cast<unsigned long>(BENCH_BITRATE));
+                               static_cast<unsigned long>(firmware.transport().bitrate()));
                 line(firmware, output);
             } else if (command == 'v' || command == 'b') {
                 const unsigned node = command == 'v' ? 1 : 2;

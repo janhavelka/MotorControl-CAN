@@ -355,7 +355,8 @@ The procedure, every step explicit:
    workflow. Every drive on the bus must move to the same bitrate; one physical interface carries one domain.
 2. The owner sets SW6/SW7 on every drive and power cycles them.
 3. Reopen the host controller at the new bitrate: `bitrate reopen 125000|250000|500000|1000000` on the probe
-   console. Any other value, 50000 included, is refused before anything is selected or opened. The console calls
+   console or the S2 bench console (since 2026-12-11; the bench's `o` line then prints the running bitrate).
+   Any other value, 50000 included, is refused before anything is selected or opened. The console calls
    the application's `ConsoleBitrateSource` (`selectConsoleBitrate`, `FirmwareProbe::selectBitrate`, which calls
    `TwaiAdapter::selectRecoveryBitrate`) and then the owner's explicit `CanBusOwner::recover`. That recovery stops
    the TWAI driver and starts it again at the selected bitrate as a new transport epoch.

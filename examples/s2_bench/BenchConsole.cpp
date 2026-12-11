@@ -195,6 +195,12 @@ BenchConsole::BenchConsole(FirmwareProbe& firmware, MotorControlCAN::CANOPEN::Sd
     bus.context = &firmware;
     bus.read = readConsoleBus;
     console_.attachBus(bus);
+    // `bitrate reopen` (prompt 61 B1, 2026-12-11): the next owner recovery reopens the controller at the selected
+    // bitrate in this MCU boot, as on the probe console image. It never sets a drive's bitrate (DIP SW6/SW7).
+    ConsoleBitrateSource rate;
+    rate.context = &firmware;
+    rate.select = selectConsoleBitrate;
+    console_.attachBitrate(rate);
     policy();
     // A console placed again after close() starts from the table's current rows, as one that has seen them:
     // applyArming then resets nothing a later edit has not changed.

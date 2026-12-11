@@ -343,7 +343,9 @@ Examples, console and tools:
   the recorded baseline. An acknowledgement is not activation.
 - Bitrate procedure: `TwaiAdapter::selectRecoveryBitrate` and console
   `bitrate reopen 125000|250000|500000|1000000` restart the controller at a new bitrate
-  as a new transport epoch. 50 kbit/s has no DIP setting and is refused.
+  as a new transport epoch. 50 kbit/s has no DIP setting and is refused. The S2 bench
+  console accepts the line too (2026-12-11); its `o` line and discovery scan then use the
+  running bitrate. Host-tested; not yet run on the bench.
 - Command RPDO: `prepareRpdoConfiguration` maps exactly `6040:00` to RPDO 1..4
   (transmission types 254 and 255, CiA 301 identifier ranges only) with readback;
   `prepareRpdoControlword` and `CanBusOwner::admitRpdo` send one `0006` or `000B` frame.
@@ -504,6 +506,11 @@ Examples, console and tools:
 
 ### Fixes
 
+- `s2_flash.py` checks a shared ESP-IDF console image against the library's staged package
+  copies in the build directory (`published/`), as `check_firmware.py` does. Before, the
+  compile database named only the staged copies, so the input check refused a real console
+  build `build_invalid` (seen 2026-12-11, the first console image built for the bench
+  since staging).
 - `u` closes the S2 bench console again after a stored `node-setting restore`. Releasing
   a restore that ended `NODE_STORED_ACTIVATION_AND_SAVE_UNKNOWN` (written once and read
   back equal on the original route) now retires the recorded 2203 baseline

@@ -544,6 +544,11 @@ void testConsoleReads() {
     CHECK(has(r->command("@18 debug raw"), "\"mode\":1"));
     CHECK(r->console.holds());
     CHECK(has(r->command("@19 debug off"), "\"mode\":0") && !r->console.holds());
+    // `bitrate reopen` (prompt 61 B1, 2026-12-11): the bench console attaches the firmware's bitrate source, so
+    // the line is admitted and selects the next recovery's bitrate instead of answering unavailable.
+    const std::string reopen = r->command("@20 bitrate reopen 500000", 600);
+    CHECK(!has(reopen, "bitrate_reopen_unavailable") && has(reopen, "\"result\":\"accepted\""));
+    CHECK(r->firmware.transport().bitrate() == 500000);
     wholeLines(r->uart.output);
 }
 // Mutual exclusion with a running bench route, host recovery, and the selection guard.
