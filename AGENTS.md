@@ -7,6 +7,7 @@
 - Reserve remote CI dispatch and waiting for major milestones: substantial behavior/API changes, cross-module integration, persistence, build/toolchain/dependency/workflow changes, and release work. Judge impact, not diff size.
 - Small documentation, comment, formatting and low-risk isolated changes need appropriate local verification, not a manual CI run after every commit or push. Frequent synchronization does not mean repeatedly dispatching unchanged suites. Existing automatic triggers and required checks still apply.
 - For a major milestone, verify required CI on the exact final commit. Fix confirmed failures without weakening tests, bypassing hooks or changing workflow triggers to avoid checks. Report failed, unavailable and unperformed checks honestly; an older green run does not verify a new commit.
+- Before tagging a release, check CI for every commit pushed for the release and for the exact commit to tag. Fix each failure at its cause without weakening checks, push the fix and tag only a commit whose complete CI run passed. After pushing the tag, confirm its own CI run passes. If a run fails before the release is published, fix it and move the unpublished tag to the fixed commit. Report each failed run with its cause and fixing commit.
 
 ## Git workflow: one branch for the promptset
 
