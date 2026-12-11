@@ -24,10 +24,11 @@ node 2 the right); positions, velocities and states otherwise come from drive re
 | N | `c0a7e7da` | `cecb7146` | 319 to 331; flashed `20261210T130639Z` |
 | O | `26de6033` | `741e9a5c` | 332 to 400; flashed `20261210T140937Z`; contains `5d099767` (`u` closes the console) and `05952933` (`reuse` and `txlifetime` pass the offline gate) |
 | P | `f64dc7bc` | `486fd721` | 401 to 538; flashed `20261211T094654Z`; contains `c1d0b4a0` and `ec139e48`; guarded resets `20261211T140134Z` (owner statement, between 459 and 460) and `20261211T145957Z` (after 538) |
+| R | `fdb268d5` | `a305b938` | 539 onward; flashed `20261211T190958Z` after the 4 h soak; contains `4a28b614` (checked-startup axes, `SaveWork` given back) and `fdb268d5` (S59, S60) |
 
 Every image is SDK `v5.5.5-dirty`, and every flash record reports three verified images. The guarded resets on
-image K, the flash to image P (captures 399 and 400) and the reset `20261211T145957Z` (captures 537 and 538)
-used released-drive evidence; the others used the owner's statements. The flash and reset records are the
+image K, the flash to image P (captures 399 and 400), the reset `20261211T145957Z` (captures 537 and 538) and the
+flash to image R (captures 539 and 540) used released-drive evidence; the others used the owner's statements. The flash and reset records are the
 `docs/bench/20261210T*` and `docs/bench/20261211T*` folders.
 
 `runs.zip` will hold every run directory (console output, received frames as text and binary, the plan or
@@ -124,4 +125,54 @@ nodes 1 and 2 at 1 Mbit/s. The MCU was reset at `20261211T145957Z`.
 
 ## 4 h soak
 
-Results are added when the soak ends.
+The run is `.build/c1210/soak4h-20261211b` (driver `.build/c1210/soak4h/soak4h.py`, layout `close`) on image P,
+2026-12-11 15:00:31Z to 19:09:20Z: 13 cycles of 20 min over 4.12 h with both axes, a console phase (cycles 1 to 6)
+and a soak phase (7 to 13). It used trials 757 to 1068; the ledger entries after 296 are its route commands. The
+driver was stopped and resumed six times (`resume001` to `resume006`), and `state.json` `lead_notes` records each
+intervention. Once the first driver process survived its stop and overwrote `state.json`
+(`state.clobbered-by-orphan.json`); the state was rebuilt from the step records, which stay authoritative.
+
+Totals from `summary.json`: 944 steps, 40 with a nonzero exit, no step timeout, no MCU restart or guarded reset, no
+loss episode and no fatal end. Nodes 1 and 2 answered 75,879 and 75,820 requests with no `noResponse`. TEC and REC
+stayed 0 outside the unplugs, the owner service gap peaked at 11,837 us, the heap minimum was 9,408 bytes, and no
+command, result, event, TX or RX queue overflowed (the bounded trace queue did). 37 moves ended with position
+error 0: 7 console moves (node 1 four, node 2 three) and 30 route moves.
+
+Injected faults:
+
+- SDO soak in cycles 7, 9, 11 and 13: 240 s of state reads on nodes 1, 2 and the absent node 3 with a 1 ms response
+  budget. Every read timed out (about 5,700 per node and run) and each node reopened its route with a marker
+  (22,857 and 22,869 in all); each run ends `failed-evidence`, exit 3, as planned. Cycles 8, 10 and 12 read the full
+  set with exit 0.
+- Node 3 declared in the console (slot 2, absent) and read once per console cycle: one read ended unanswered
+  (cycle 1), four were refused and one was gated `node_unavailable`.
+- Three owner unplugs of the S2 connector in cycle 3, at 15:38Z, 15:44Z and 15:56Z. The first and third each caused
+  one controller restart on a TX-lifetime expiry, and both nodes resynced; the second showed no loss, and whether the
+  connector was pulled then is unknown.
+- At the end, one forced-timeout position move per node (1 rpm, 100 counts, 1 ms trigger budget). Both ended
+  uncertain, were not resent and moved once, by 100 counts. The quick stop after each was refused before anything
+  was sent ("stop needs acknowledged controlword history": the session close before it dropped that history); the
+  drives were already at target, and `motor-release` released both. End state: both `8031`/`0011`, mode 1, `6064`
+  1100 (node 1) and 100 (node 2).
+
+What went wrong:
+
+- Backlog S59: after the first unplug the TX expiry stayed latched while automatic repair was off, so `u` answered
+  `console=kept:runtime` (11 times in cycles 3 and 4) and the runtime never became idle. An explicit `recover` at
+  16:14Z retired it. Fixed in `fdb268d5`, host-tested.
+- S62: the cycle 4 console moves were refused "fresh DI assignments and effective levels required", unsent, because
+  the per-boot limits snapshot predated the unplug's resync. Retaking it at a resume fixed the cycle 6 moves.
+- S61: after that `recover`, node 2's console axis kept a loaded record that `record drop` refused, and `u` answered
+  `kept:axis` (cycle 5). A TX2 witness arming that sends nothing (`pause005/s61-arm`) retargeted the axis; the
+  records then dropped and `u` closed the console.
+- S60: the SYNC watch never ran. In cycle 1 TPDO1 type 1 failed at preparation (the killed first driver had left
+  type 1 set); in cycle 2 the declared absent node 3 made `sync arm` refuse `node_unavailable`; in cycles 3 to 5
+  `nodes remove 3` was refused `node_busy`, because the uncertain read of node 3 had fenced lane 2. Fixed in
+  `fdb268d5`, host-tested; the SYNC watch moved to image R.
+- The replay check reports one violation: "node 1: 35 enable/move/mode commands after uncertain enable 776". The
+  evidence check had classed enable 776 (cycle 1) uncertain through the foreign-channel false positive fixed in
+  `63440e29` (finding (j)); the lead cleared node 1's exclusion at the 15:09Z resume after reading the drive. The
+  35 later commands are the soak's own planned commands, not replays.
+
+The phase switch at cycle 7 (17:01Z) closed the console with `u` (`console=closed free=56928 largest=47104`), with
+no MCU reset, and set TPDO1 back to type 255 on both nodes.
