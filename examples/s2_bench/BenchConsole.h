@@ -185,7 +185,8 @@ class BenchConsole {
      * drive or in the owner, the route, its sessions, the node table or the firmware's evidence.
      * Refused, with nothing changed, for: "none" (null), "fixed" (constructed in the caller's storage, not placed),
      * "commissioning" (a helper is attached), "axis" (an axis is attached or placed: disarm it first), "baseline"
-     * (a node-setting baseline is kept, which the next helper would need for a restore), "persistence" (a
+     * (a node-setting baseline is kept, which the next helper would need for a restore; a confirmed restore
+     * retires it when its helper is detached, see detachCommissioning, 2026-12-11), "persistence" (a
      * `persistence` save or restore was admitted: its per-node attempt count would restart), "startup" (the
      * checked-startup recipe was placed: it borrows the device helper), "console" (holds(): an operation, trace,
      * monitor or scan), "sync" (SYNC production active or a SYNC result retained), "group" (group stop members),
@@ -286,7 +287,10 @@ class BenchConsole {
     /** Detach the helper from the console so that its memory can take another record. Sends nothing.
      * A baseline the helper recorded (ProbeCommissioning::recordedNodeBaseline) is first copied to this
      * object's entry for the helper's node, replacing an older one of that node (a later `node-setting set`
-     * replaces the helper's own the same way); keptBaseline shows it.
+     * replaces the helper's own the same way); keptBaseline shows it. When the helper instead reports its
+     * baseline retired (ProbeCommissioning::nodeBaselineRetired: a released restore ended STORED, so the value
+     * was written back and read back equal), the entry for the helper's node is removed (2026-12-11). A helper
+     * that holds no baseline for another reason, such as a refused adoption, leaves the entry unchanged.
      * @return True when none is attached now; false, unchanged, while commissioningHeld() or while the
      * console still refers to it (ProbeConsole::selectAxisServices). The caller destroys the object. */
     bool detachCommissioning() noexcept;
@@ -297,7 +301,8 @@ class BenchConsole {
      * across a drive power cycle, a boot-up and a configuration epoch change, as the helper's own baseline
      * was: the restore's preparation checks the drive and its state again. A table edit does not move it:
      * it stays with the node number it was recorded for, and is offered again when that node is attached
-     * again. close() refuses while one is kept, so on the S2 it lasts until an MCU reset.
+     * again. close() refuses while one is kept. It goes when a helper whose confirmed restore retired it is
+     * detached (detachCommissioning, 2026-12-11); otherwise on the S2 it lasts until an MCU reset.
      * @param node Wire node. @return The kept baseline, or null when none is kept for that node. */
     const MotorControlCAN::LICHUAN_C::NodeSettingBaseline* keptBaseline(unsigned node) const noexcept;
     /** @return The node the attached commissioning helper acts on, or zero without one. */

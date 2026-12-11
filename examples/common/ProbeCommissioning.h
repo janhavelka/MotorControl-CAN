@@ -163,7 +163,8 @@ class ProbeCommissioning {
      * requests it, as startPersistence does. A failed read or a refusal ends it before any write, with
      * preparationStatus. The console command is the explicit authority for exactly these transfers: the
      * helper grants each one once. The 2203 baseline read, one download, its readback at the next epoch;
-     * nothing is resent. A restore writes recordedNodeBaseline back and is refused while none is recorded.
+     * nothing is resent. A restore writes recordedNodeBaseline back and is refused while none is recorded,
+     * also after a released STORED restore retired it (nodeBaselineRetired).
      * @param[in] plan Copied records, node, budgets and age cap.
      * @param[in] nowUs Nondecreasing supplied us, at least owner time.
      * @param[in] deadlineUs Immutable exclusive cutoff of the read, the write and its readback.
@@ -265,21 +266,33 @@ class ProbeCommissioning {
     const MotorControlCAN::LICHUAN_C::CommunicationContext* communication() const noexcept;
     /** @return The held node-setting context, or nullptr for another kind. */
     const MotorControlCAN::LICHUAN_C::NodeSettingContext* nodeSetting() const noexcept;
-    /** @return The 2203 baseline of the last released new node setting that read one (known false before);
-     * a restore writes it back and never replaces it. It names the drive and boot it was read on. */
+    /** @return The 2203 baseline of the last released new node setting that read one, or the one taken with
+     * adoptNodeBaseline (known false before). It names the drive and boot it was read on. A restore writes it
+     * back and never replaces it with another value. Releasing a restore that ended STORED (acknowledged and
+     * read back equal on the original route) retires it (2026-12-11): it becomes known false and
+     * nodeBaselineRetired() true, because nothing is left to write back. A restore that failed, stayed
+     * uncertain or never prepared keeps it. */
     const MotorControlCAN::LICHUAN_C::NodeSettingBaseline& recordedNodeBaseline() const noexcept {
         return recordedBaseline_;
     }
+    /** @return True when the last recorded or adopted baseline was retired by a released, STORED restore; false
+     * before any baseline and from the next released new setting that records one or the next successful
+     * adoptNodeBaseline. Tells a retired baseline apart from one never recorded, so that an application that
+     * keeps a copy (BenchConsole::keptBaseline) can drop it: a helper that never held one, for example after
+     * a refused adoption, reports false. A refused adoption or a set whose baseline read failed leaves it
+     * unchanged. Pure. */
+    bool nodeBaselineRetired() const noexcept { return baselineRetired_; }
     /** Take a baseline that an earlier helper recorded and its application kept after that helper ended
      * (2026-12-10: the S2 keeps one per node while its record arena serves other records). A later
      * `node-setting restore` then writes it back as if this helper had recorded it. Sends nothing.
      * Refused, unchanged, unless this helper is idle (no context, nothing retained or preparing, no
-     * preparation failure) and has recorded no baseline of its own, and unless the baseline is known and
-     * passes the drive checks prepareNodeSetting makes for a restore: the same bus as this helper's
-     * target, whose node is the node the baseline was read on or the node its setting requested. The
-     * value and the drive's state are checked again by that preparation, as for an own baseline.
+     * preparation failure) and holds no known baseline of its own (one retired by a restore does not count),
+     * and unless the baseline is known and passes the drive checks prepareNodeSetting makes for a restore:
+     * the same bus as this helper's target, whose node is the node the baseline was read on or the node its
+     * setting requested. The value and the drive's state are checked again by that preparation, as for an
+     * own baseline.
      * @param baseline A recordedNodeBaseline() of an earlier helper, copied.
-     * @return True when it is now recordedNodeBaseline(). */
+     * @return True when it is now recordedNodeBaseline(); nodeBaselineRetired() is then false. */
     bool adoptNodeBaseline(const MotorControlCAN::LICHUAN_C::NodeSettingBaseline& baseline) noexcept;
     /** @return The held RPDO context, or nullptr for another kind. */
     const MotorControlCAN::LICHUAN_C::RpdoConfigurationContext* rpdo() const noexcept;
@@ -312,6 +325,7 @@ class ProbeCommissioning {
     MotorControlCAN::LICHUAN_C::RpdoConfigurationContext rpdo_; // RPDO's context.
     NodeSettingPlan nodePlan_;                           // startNodeSetting's copied plan.
     MotorControlCAN::LICHUAN_C::NodeSettingBaseline recordedBaseline_; // Kept at release of a new setting.
+    bool baselineRetired_ = false; // A released STORED restore wrote recordedBaseline_ back and cleared it.
     uint32_t grantOperation_ = 0;                        // The last node-setting transfer granted.
     uint8_t grantStep_ = 0;
     bool grantNodeSetting(const MotorControlCAN::CANOPEN::SdoTransfer& transfer, uint64_t nowUs) noexcept;

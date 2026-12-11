@@ -478,6 +478,13 @@ bool BenchConsole::detachCommissioning() noexcept {
         KeptBaseline& entry = kept_[keepEntry(commissioningNode_)];
         entry.node = commissioningNode_;
         entry.baseline = recorded;
+    } else if (commissioning_->nodeBaselineRetired()) {
+        // A confirmed restore wrote this node's baseline back (2026-12-11): nothing is left to restore, so its
+        // entry goes and close no longer refuses "baseline". A helper that merely holds none (its adoption was
+        // refused) leaves the entry as it is.
+        const unsigned i = keepEntry(commissioningNode_);
+        if (i < BENCH_ROUTE_SLOTS && kept_[i].node == commissioningNode_)
+            kept_[i] = KeptBaseline();
     }
     commissioning_ = nullptr;
     commissioningNode_ = 0;

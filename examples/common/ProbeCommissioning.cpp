@@ -1017,6 +1017,7 @@ bool ProbeCommissioning::adoptNodeBaseline(const L::NodeSettingBaseline& baselin
         (actual.endpoint.address != read.endpoint.address && actual.endpoint.address != baseline.requestedNode))
         return false;
     recordedBaseline_ = baseline;
+    baselineRetired_ = false;
     return true;
 }
 bool ProbeCommissioning::release() noexcept {
@@ -1037,9 +1038,17 @@ bool ProbeCommissioning::release() noexcept {
         new (static_cast<void*>(&pdo_)) L::Tpdo1ConfigurationContext();
         break;
     case CommissioningKind::NODE_SETTING:
-        // A new setting's baseline is what a later restore writes back; a restore never replaces it.
-        if (!node_.request.restore && node_.baseline.known)
+        // A new setting's baseline is what a later restore writes back. A restore never replaces it with
+        // another value, but one that ended STORED (acknowledged and read back equal on the original route)
+        // has written it back, so it is retired: an application keeping a copy can drop it (2026-12-11, the S2
+        // console's close refused "baseline" for the rest of the boot). A failed or uncertain restore keeps it.
+        if (!node_.request.restore && node_.baseline.known) {
             recordedBaseline_ = node_.baseline;
+            baselineRetired_ = false;
+        } else if (node_.request.restore && node_.state == L::NodeSettingState::STORED && !node_.uncertain) {
+            recordedBaseline_ = L::NodeSettingBaseline();
+            baselineRetired_ = true;
+        }
         new (static_cast<void*>(&node_)) L::NodeSettingContext();
         break;
     case CommissioningKind::RPDO:

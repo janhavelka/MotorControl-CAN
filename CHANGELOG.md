@@ -504,6 +504,16 @@ Examples, console and tools:
 
 ### Fixes
 
+- `u` closes the S2 bench console again after a stored `node-setting restore`. Releasing
+  a restore that ended `NODE_STORED_ACTIVATION_AND_SAVE_UNKNOWN` (written once and read
+  back equal on the original route) now retires the recorded 2203 baseline
+  (`ProbeCommissioning::nodeBaselineRetired`), and detaching that helper removes the
+  console's kept entry for the node. Before, the baseline stayed recorded after it had been
+  written back, so `u` answered `console=kept:baseline` for the rest of the MCU boot. Seen
+  on the S2, 2026-12-11: `node-setting set 5` on node 1, a drive power cycle and a new
+  arming, then `restore 0` read back 0 and `confirm before` answered 0. A failed or
+  uncertain restore keeps the baseline, and a later released `set` records a new one.
+  Host-tested; not yet run on the bench.
 - With the CAN runtime attached, the console's `reuse` and `txlifetime` lines reach the
   owner while the selected node is Offline or Disabled. They change host-side link policy
   and send nothing themselves. Before, the runtime's presence gate refused them

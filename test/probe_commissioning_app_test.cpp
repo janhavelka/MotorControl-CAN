@@ -471,6 +471,30 @@ struct ConsoleFixture {
         std::fprintf(stderr, "Missing record %s in:\n%s", identity, bytes.output);
         CHECK(false);
     }
+    // Release the console result of request id through the operation_id its first such record names; the
+    // release line's own id is 9000 + id.
+    void release(uint32_t id) {
+        char identity[40];
+        std::snprintf(identity, sizeof identity, "\"id\":%lu,", static_cast<unsigned long>(id));
+        for (const char* line = bytes.output; *line;) {
+            const char* end = std::strchr(line, '\n');
+            CHECK(end);
+            const char* request = std::strstr(line, identity);
+            const char* operation = std::strstr(line, "\"operation_id\":");
+            if (request && request < end && operation && operation < end) {
+                char text[64];
+                std::snprintf(text, sizeof text, "@%lu release %lu", static_cast<unsigned long>(9000 + id),
+                              std::strtoul(operation + 15, nullptr, 10));
+                command(text);
+                drain();
+                record(9000 + id, "\"ok\":true");
+                return;
+            }
+            line = end + 1;
+        }
+        std::fprintf(stderr, "No operation for %s in:\n%s", identity, bytes.output);
+        CHECK(false);
+    }
 };
 void invalidPreparedKindAndIdentityDoNotAdmitWork() {
     Rig rig;
@@ -1235,29 +1259,78 @@ void consoleNodeSetting() {
     CHECK(rig.commissioning.finishBinding(rig.now) && rig.commissioning.release());
     const L::NodeSettingBaseline& recorded = rig.commissioning.recordedNodeBaseline();
     CHECK(recorded.known && recorded.raw == 0 && recorded.requestedNode == 5);
+    CHECK(!rig.commissioning.nodeBaselineRetired());
+    // 2026-12-10: an application keeps the baseline after this helper ends and offers it to the next helper of the
+    // drive (BenchConsole::keptBaseline). A helper that recorded its own never takes another.
+    const L::NodeSettingBaseline kept = recorded;
+    L::NodeSettingBaseline other = kept;
+    other.raw = 7;
+    CHECK(!rig.commissioning.adoptNodeBaseline(other) && rig.commissioning.recordedNodeBaseline().raw == 0);
     // The application follows the configuration epoch the write advanced to (useaddr on the bench).
     CHECK(fixture.app.select(rig.commissioning.target()));
     fixture.command("@761 node-setting restore 1 released-state dip=1:0 route-back=2 30000");
     fixture.drain(2000);
     fixture.record(761, "\"outcome\":\"NODE_SETTING_PREPARATION_FAILED\"", true);
     CHECK(rig.drive.downloads == 1 && rig.commissioning.release());
+    // A restore that never prepared keeps the baseline.
+    CHECK(rig.commissioning.recordedNodeBaseline().known && !rig.commissioning.nodeBaselineRetired());
     fixture.command("@763 release 3"); // Retained results: the set and its first confirmation.
     fixture.command("@764 release 4");
     fixture.drain();
+    // 2026-12-11: a restore whose write the drive aborts ends FAILED and uncertain; it keeps the baseline, so the
+    // same restore can be sent again explicitly.
+    rig.drive.fault = Dictionary::Fault::ABORT;
+    rig.drive.faultIndex = 0x2203;
+    rig.drive.faultDownload = true;
+    fixture.command("@765 node-setting restore 0 released-state dip=1:0 route-back=2 30000");
+    fixture.drain(2000);
+    fixture.record(765, "\"outcome\":\"NODE_SETTING_FAILED\"", true);
+    CHECK(rig.drive.downloads == 2 && rig.drive.find(0x2203).raw == 5);
+    CHECK(rig.commissioning.nodeSetting()->state == L::NodeSettingState::FAILED &&
+          rig.commissioning.nodeSetting()->request.restore && rig.commissioning.nodeSetting()->uncertain);
+    rig.drive.fault = Dictionary::Fault::NONE;
+    CHECK(rig.commissioning.finishBinding(rig.now) && rig.commissioning.release());
+    CHECK(rig.commissioning.recordedNodeBaseline().known && rig.commissioning.recordedNodeBaseline().raw == 0 &&
+          !rig.commissioning.nodeBaselineRetired());
+    CHECK(fixture.app.select(rig.commissioning.target()));
+    fixture.release(761);
+    fixture.release(765);
     fixture.command("@762 node-setting restore 0 released-state dip=1:0 route-back=2 30000");
     fixture.drain(2000);
     fixture.record(762, "\"outcome\":\"NODE_STORED_ACTIVATION_AND_SAVE_UNKNOWN\"", true);
     fixture.record(762, "\"restore\":true,\"dip_state\":0,\"node\":0,\"baseline_raw\":5", true);
-    CHECK(rig.drive.downloads == 2 && rig.drive.find(0x2203).raw == 0);
-    // A restore never replaces the recorded baseline.
-    CHECK(rig.commissioning.release() && rig.commissioning.recordedNodeBaseline().raw == 0 &&
-          rig.commissioning.recordedNodeBaseline().requestedNode == 5);
-    // 2026-12-10: an application keeps the baseline after this helper ends and offers it to the next helper of the
-    // drive (BenchConsole::keptBaseline). A helper that recorded its own never takes another.
-    const L::NodeSettingBaseline kept = rig.commissioning.recordedNodeBaseline();
-    L::NodeSettingBaseline other = kept;
-    other.raw = 7;
-    CHECK(!rig.commissioning.adoptNodeBaseline(other) && rig.commissioning.recordedNodeBaseline().raw == 0);
+    CHECK(rig.drive.downloads == 3 && rig.drive.find(0x2203).raw == 0);
+    // 2026-12-11: the stored restore wrote the baseline back, so releasing it retires the baseline: nothing is left
+    // to restore, and an application keeping a copy (BenchConsole::keptBaseline) can tell that from "never
+    // recorded". Another restore is refused before any read.
+    CHECK(rig.commissioning.release() && !rig.commissioning.recordedNodeBaseline().known &&
+          rig.commissioning.nodeBaselineRetired());
+    CHECK(fixture.app.select(rig.commissioning.target()));
+    fixture.release(762);
+    const unsigned beforeRefusal = rig.drive.uploads + rig.drive.downloads;
+    fixture.command("@769 node-setting restore 0 released-state dip=1:0 route-back=2 30000");
+    fixture.drain();
+    fixture.record(769, "\"ok\":false");
+    CHECK(rig.drive.uploads + rig.drive.downloads == beforeRefusal && rig.commissioning.kind() == E::CommissioningKind::NONE);
+    // A retired helper holds no baseline, so it may take a kept one again, which ends the retirement; that
+    // baseline's own stored restore (the S2 case: a new helper adopted it) retires it in turn.
+    CHECK(rig.commissioning.adoptNodeBaseline(kept) && rig.commissioning.recordedNodeBaseline().requestedNode == 5 &&
+          !rig.commissioning.nodeBaselineRetired());
+    fixture.command("@770 node-setting restore 0 released-state dip=1:0 route-back=2 30000");
+    fixture.drain(2000);
+    fixture.record(770, "\"outcome\":\"NODE_STORED_ACTIVATION_AND_SAVE_UNKNOWN\"", true);
+    CHECK(rig.drive.downloads == 4 && rig.commissioning.release() && !rig.commissioning.recordedNodeBaseline().known &&
+          rig.commissioning.nodeBaselineRetired());
+    CHECK(fixture.app.select(rig.commissioning.target()));
+    fixture.release(770);
+    // A later released set records its own baseline and ends the retirement.
+    fixture.command("@771 node-setting set 5 released-state dip=1:0 route-back=2 30000");
+    fixture.drain(2000);
+    fixture.record(771, "\"outcome\":\"NODE_STORED_ACTIVATION_AND_SAVE_UNKNOWN\"", true);
+    CHECK(rig.drive.downloads == 5 && rig.drive.find(0x2203).raw == 5);
+    CHECK(rig.commissioning.finishBinding(rig.now) && rig.commissioning.release());
+    CHECK(rig.commissioning.recordedNodeBaseline().known && rig.commissioning.recordedNodeBaseline().raw == 0 &&
+          !rig.commissioning.nodeBaselineRetired());
     const unsigned sent = rig.drive.uploads + rig.drive.downloads;
     std::unique_ptr<E::ProbeCommissioning> next(
         new E::ProbeCommissioning(rig.owner, rig.services, rig.session, rig.current));

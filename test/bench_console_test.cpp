@@ -2260,6 +2260,9 @@ void testCommissioningPlacement() {
     const std::string id = reply.substr(operation + 15, reply.find_first_of(",}", operation) - operation - 15);
     CHECK(has(r->command("@10 release " + id, 20), "\"ok\":true") && !r->console.holds());
     CHECK(!r->console.commissioningHeld() && r->console.detachCommissioning() && r->console.commissioningNode() == 0);
+    // 2026-12-11: the helper's stored restore (@23) retired node 1's baseline, through the later save: detaching
+    // it removed the kept entry.
+    CHECK(!r->console.keptBaseline(1));
     // Detached and idle, the arena takes another record, and the next commissioning line builds a new helper.
     CHECK(a->arena.acquire<CommissioningArena::Other>(CommissioningArena::OTHER, true) &&
           a->arena.kind() == CommissioningArena::OTHER);
@@ -2698,6 +2701,24 @@ void testCloseGivesConsoleBack() {
     E::BenchConsole* const keeping = k->live;
     CHECK(std::string(E::BenchConsole::close(k->live)) == "baseline" && k->live == keeping);
     CHECK(keepHeap->used.size() == 3 && k->live->keptBaseline(1)->requestedNode == 5);
+    // 2026-12-11 (S2, after a drive power cycle and a new arming): a new helper adopted the kept baseline and its
+    // `node-setting restore 0` was stored and read back 0, yet `u` answered console=kept:baseline for the rest of
+    // the MCU boot. A stored restore now retires the baseline: while its helper is attached the entry stays, and
+    // detaching the helper removes it, so the console closes.
+    CHECK(k->live->placeAxis(1, k->one, k->route.enableFaultHold(1), keepAxisAllocator));
+    CHECK(k->run(velocityArming(keepTrial)).failure == E::RouteFailure::NONE);
+    k->turns(2);
+    k->release();
+    const std::string restore = k->command("@5 node-setting restore 0 released-state dip=1:0 route-back=2 30000", 3000);
+    if (!has(restore, "\"outcome\":\"NODE_STORED_ACTIVATION_AND_SAVE_UNKNOWN\""))
+        std::fprintf(stderr, "%s\n", restore.c_str());
+    CHECK(has(restore, "\"outcome\":\"NODE_STORED_ACTIVATION_AND_SAVE_UNKNOWN\"") &&
+          has(restore, "\"restore\":true,\"dip_state\":0,\"node\":0,\"baseline_raw\":5"));
+    CHECK(k->driver.drives[0].storedObject(0x2203, 0)->raw == 0);
+    CHECK(has(k->command("@6 release " + operation(restore), 20), "\"ok\":true"));
+    CHECK(std::string(E::BenchConsole::close(k->live)) == "commissioning" && k->live->keptBaseline(1));
+    CHECK(!k->live->disarmAxis(1) && !k->live->keptBaseline(1) && keepAxes->used.empty());
+    CHECK(!k->live->closeRefusal() && !E::BenchConsole::close(k->live) && !k->live && keepHeap->used.empty());
     wholeLines(k->uart.output);
 }
 int main() {

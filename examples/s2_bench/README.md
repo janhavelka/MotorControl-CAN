@@ -489,10 +489,13 @@ never need the arena at once, and the helper takes no heap:
   baseline of its own) and the library's own restore facts: the same bus, and the drive at the node the
   baseline was read on or at the node its setting requested. The restore checks these again before it
   sends anything. The kept baseline is RAM in the console object. It survives a drive power cycle, a
-  boot-up, an epoch change and `u`. A route-table edit keeps it under its node number. It is lost on an MCU
-  reset only: `u` does not close a console that keeps one (`console=kept:baseline`, below). A later released
-  `set` on that node replaces it; a restore never does. If every entry already holds another node's baseline,
-  the helper keeps the arena as before.
+  boot-up, an epoch change and `u`. A route-table edit keeps it under its node number. A later released `set`
+  on that node replaces it. A restore that ends `NODE_STORED_ACTIVATION_AND_SAVE_UNKNOWN` (written once and
+  read back equal on the original route) retires it when its result is released (2026-12-11): when that
+  helper is detached (`u`, or a record taking the arena) the node's entry is removed, so `u` can close the
+  console and nothing is left for another restore. A failed or uncertain restore keeps it. Otherwise it is
+  lost on an MCU reset only: `u` does not close a console that keeps one (`console=kept:baseline`, below). If
+  every entry already holds another node's baseline, the helper keeps the arena as before.
 - An idle helper is replaced by the next record like any idle record; the next commissioning line builds a new
   one. When the selection moves to another armed node, an idle helper is rebuilt over that node; one that holds
   something stays, and the console refuses the other node's line for its target.
@@ -539,7 +542,8 @@ is the first of:
 
 - `axis`: a node still has its axis (its `R` above).
 - `commissioning`: a commissioning helper is attached.
-- `baseline`: a node-setting baseline is kept (above). Only this console can offer it to a later helper.
+- `baseline`: a node-setting baseline is kept (above). Only this console can offer it to a later helper. A
+  stored `node-setting restore` of it removes it when the helper is detached (above).
 - `persistence`: a `persistence` save or restore was admitted, and its per-node attempt count would restart.
 - `startup`: the checked-startup recipe was placed. It is never freed and borrows the console's device helper.
 - `console`: the console holds a result, trace, monitor, scan or startup check.
