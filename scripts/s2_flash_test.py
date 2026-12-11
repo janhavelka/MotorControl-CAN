@@ -21,6 +21,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import s2_flash as flash  # noqa: E402
+from stage_firmware_packages import package_member  # noqa: E402
 
 
 ROOT = flash.ROOT
@@ -1502,6 +1503,29 @@ class ConsoleImage(Fixture):
                             ("CONFIG_MOTORCONTROLCAN_CAN_SILENT_LEVEL", "1"),
                             ("CONFIG_MOTORCONTROLCAN_COMPILE_FIXTURE", None), ("CONFIG_ESP_CONSOLE_NONE", "y")):
             self.assertEqual(values[name], value, name)
+
+    def test_staged_package_sources_are_the_library_inputs(self):
+        # A real build compiles src/, adapters/ and the stack from build/published (stage_firmware_packages).
+        expected = flash.smoke_inputs(CONSOLE)[0]
+        published = self.build / "published"
+        staged = []
+        for path in expected:
+            member = package_member(Path(path).relative_to(ROOT))
+            if member is None:
+                staged.append(path)
+                continue
+            copy = published / member
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            copy.write_bytes(Path(path).read_bytes())
+            staged.append(copy)
+        self.assertGreater(len([p for p in staged if published in Path(p).parents]), 10)
+        write_build(self.build, app=CONSOLE, inputs=staged)
+        self.assertEqual(flash.validate_build(self.build, CONSOLE)["compile_entries"], len(expected))
+        # A staged copy that differs from the checkout is not this checkout's image.
+        changed = next(p for p in staged if published in Path(p).parents)
+        changed.write_bytes(changed.read_bytes() + b"\n// edited\n")
+        with self.assertRaisesRegex(flash.FlashError, "differs from checkout"):
+            flash.validate_build(self.build, CONSOLE)
 
     def test_smoke_values_or_source_and_board_changes_are_refused(self):
         good = resolved_sdkconfig(CONSOLE)

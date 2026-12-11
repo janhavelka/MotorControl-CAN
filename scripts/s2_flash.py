@@ -686,7 +686,14 @@ def check_gate(build, app):
             raise ValueError("gate %s builds %s" % (APPS[app]["gate"], gate["target"]))
         check_resolved_sdkconfig(Path(build) / "sdkconfig", gate["sdkconfig"])
         expected, forbidden = smoke_inputs(app)
-        entries = check_inputs(database, expected, forbidden)
+        # The shared IDF project compiles the library from its staged package copy in the build directory
+        # (stage_firmware_packages). Map each library source there and require equal bytes, as the
+        # check_firmware.py gate does: without the mapping a real build omits every library source
+        # (2026-12-11, the first console image built for the bench since staging).
+        published = Path(build) / "published"
+        staged = published.is_dir()
+        entries = check_inputs(database, expected, forbidden, owned=ROOT if staged else None,
+                               outside=[Path(build)], published=published if staged else None)
         check_compiler(database, gate["target"])
     except (OSError, ValueError, KeyError, VerificationFailure) as error:
         raise FlashError("not the %s image: %s" % (app, error), "build_invalid") from error
