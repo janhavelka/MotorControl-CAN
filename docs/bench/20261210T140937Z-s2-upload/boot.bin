@@ -1,0 +1,2 @@
+S2_BENCH ready; UART2000000; CAN disabled; p=ping c=start s=stats 3/4=raw v/b=motion-reads S=soak X=soak-stop T=trial A=trial-abort
+MCU reset reason=power_on raw=1

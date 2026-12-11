@@ -1,0 +1,127 @@
+# Saves, node and bitrate changes, factory restore and checked startup on the S2 fixture (2026-12-10 and 2026-12-11)
+
+The fixture is the ESP32-S2 bench board on COM15 (ESP-Prog2 serial `94A990398B40`, chip ESP32-S2FH4 revision
+v1.0, MAC `dc:b4:d9:b5:a6:ce`, host UART 2,000,000 baud, flashing at 115200 baud). It drives two Lichuan CL86-C
+drives, nodes 1 and 2, on 1 Mbit/s Classical CAN (500 kbit/s during part of B13). Run numbers are the
+`.build/c1210` directories and the item names (A1 to A6, B0 to B15, PC0 to PC8) are those of the campaign
+runbook. The owner was at the bench on both days. Their message of 2026-12-10, recorded in every campaign
+request, is the authorization: "You have my YES/OK for running saves/communication changes and others. Im
+present at the bench, i can do dip switches and power cycles too ... Test the rest of the release cases too.
+Simply said - do all the rest of the testing needed". The same message asked "Ramp change - isnt that
+changeable?" and replaced the 8 h soak with a 4 h soak. Flashes L to O carry the owner's statement "im at the
+bench, accept reflashing mcu"; the reset at `20261211T140134Z` carries "I am at the bench and accept this MCU
+restart".
+
+**The owner made every power cycle, DIP change and unplug.** No run records these actions directly; the runs
+before and after bracket them. Shaft observations come from the camera tracker (node 1 turns the left shaft,
+node 2 the right); positions, velocities and states otherwise come from drive reports.
+
+| Image | Base commit | ELF SHA-256 (prefix) | Runs |
+| --- | --- | --- | --- |
+| K | `65cc7e97` | `03240888` | `c1210` 001 to 247; seven guarded resets, not flashed: `20261210T100240Z` (after 110), `101150Z` (after 150), `101316Z` (after 159), `101558Z` (after 176), `101728Z` (after 184), `101839Z` (after 192), `102230Z` (after 208) |
+| L | `a56fd56a` | `128cfd39` | 248 to 282; flashed `20261210T112734Z` |
+| M | `d1877159` | `95c1575f` | 283 to 318; flashed `20261210T122250Z` |
+| N | `c0a7e7da` | `cecb7146` | 319 to 331; flashed `20261210T130639Z` |
+| O | `26de6033` | `741e9a5c` | 332 to 400; flashed `20261210T140937Z`; contains `5d099767` (`u` closes the console) and `05952933` (`reuse` and `txlifetime` pass the offline gate) |
+| P | `f64dc7bc` | `486fd721` | 401 to 538; flashed `20261211T094654Z`; contains `c1d0b4a0` and `ec139e48`; guarded resets `20261211T140134Z` (owner statement, between 459 and 460) and `20261211T145957Z` (after 538) |
+
+Every image is SDK `v5.5.5-dirty`, and every flash record reports three verified images. The guarded resets on
+image K, the flash to image P (captures 399 and 400) and the reset `20261211T145957Z` (captures 537 and 538)
+used released-drive evidence; the others used the owner's statements. The flash and reset records are the
+`docs/bench/20261210T*` and `docs/bench/20261211T*` folders.
+
+`runs.zip` will hold every run directory (console output, received frames as text and binary, the plan or
+request, the PC clock at start and end), the campaign helper `b.py` and the plans. `camera.zip` will hold the
+camera tracks. The lead packages both. `photos/` holds photographs of 2026-12-10: node 1's DIP
+switches and LEDs, node 2's DIP switches, the drive panel's DIP table and the motor nameplate. `campaign.jsonl` is the campaign ledger: entries 1 to 296 are the bench
+routes of runs 002 to 532, and the later entries belong to the soak. Rows for runs 248 to 331 follow the
+lead's campaign notes and were checked against the run directories only in part. In this record "observed"
+means seen in bench runs, "host-tested" means native or Python tests only, and "unresolved" means open.
+
+## Results, 2026-12-10 (images K to O)
+
+Every row is observed on the bench unless it says otherwise.
+
+| Topic (prompt, gate) | Runs | Observation |
+| --- | --- | --- |
+| Bare `6083` (Q22, case 2) | 010, 014 | Node 2, +1,500 counts at 30 rpm with `6083` 2000 ms. In 010 the change was due before the drive was running, so nothing was written (`failure=8 why=not-running`). In 014 `6083`=500 was written at `606C` 11 rpm; 0.58 s later `606C` read 18 and 30 rpm came 1.24 s after the write, as the 2000 ms ramp predicts (a 500 ms ramp would need about 0.3 s). The move landed at its target (`6064` 362640). So the object is writable but the running ramp ignores a bare write. Whether a new set-point applies it was not tested |
+| Release after a quick stop (57, S57), node 2 | 018 to 025 | Quick stop mid-move gave `4050`/`0014`. Enable went through `0033` to `0037`/`0000`; the retained `607A` was not resumed. The table release refused `0037`; experiment word `0006` gave `0031`/`0010`; a new enable gave `0037` again |
+| Bare `607A` (Q22, case 8) | 029 | Node 2, 364920 to 365920 at 30 rpm, bare `607A`=366420 mid-move: the move ended at 365919. Second observation after 2026-12-09 run 130 |
+| Release from a mode 3 halt (57, S58) | 032 to 042 | Node 1 was still latched at `C031`/`0015` from 2026-12-09: controlword and velocity routes were refused `why=running` (032, 035) and mode 1 `why=status` (033) until PC0 (it then read `8037`/`0001`, mode 0, 081). Node 2 halted at `9437`/`0001` in mode 3: the table release refused it ("a measured row's report in another mode", 040); experiment word `0000` (041) left `8050`/`0011` with no latch (042), unlike `0006` on 2026-12-09 run 088 |
+| Backup baseline (A1) | 044 to 061 | Reads of both nodes (044 to 053), communication baseline (056; 055 stopped on a relative plan path), `2300` read (057) and link (061) |
+| Mixed identifiers (63, A6) | 058 | Third `MIXED` observation: 5 frames sent once, no replies, no EMCY, no boot-ups, TEC/REC 0/0 before and after, `verdict=observed` |
+| Markers after PC0 (B0) | 062 to 094 | PC0 fell between 061 (09:25 UTC) and 062 (09:48 UTC). Markers were refused `invalid` (062, 063, 068, 072, 074, 076) until NMT Pre-operational for node 1 (073) and node 2 (075) and the unlock plans (077 to 079). Power-up reads 081 to 094: node 1 `8037`/`0001`, mode 0, `6064` 0. See finding (d) |
+| First save on node 1 (B2) | 095 to 116 | Mode 1, release, `2201`=4000, enable, relative 1000 counts at 60 rpm with ramps 200/100 ms. 103 and 106 were refused for memory; guarded reset `100240Z`. 115: `2300` read 0, the save write was acknowledged, `2300` then read 2. 116: watch, 0 frames (no boot-up) |
+| Word 7 guard at enable | 124, 127, 212 | Node 2 (124): `8031` to `8033` to `8437`, position 0, guard idle. Node 1 (127): word 7 moved `6064` 998 to 960; camera -3.3 degrees. Node 2 at `2201`=51200 (212): word 6 `8031`, word 7 then `606C` 258 and a `6064` transient of -198,440; the guard wrote `0x0000` 65.7 ms after word 7; no EMCY, no FF05; `TRIAL_ENABLE_FAULT outcome=8 uncertain=1`. 213 read `8050`/`0011`. Camera -15.5 degrees (-0.043 turn) over 0.21 s, peak -29 rpm, against about 0.16 turn without the guard in the lead's notes |
+| Quick stop after the move | 128, 129 | Node 1, 960 to 3960: the move ended at its target (`9437`/`0001`) before the planned quick stop, which left `8050`/`0011` (129), not the S57 state |
+| Release after a quick stop (57, S57), node 1 | 133 to 142 | Quick stop at 13021 gave `4050`/`0014`; enable gave `0037`/`0000` and did not resume the retained target. The table release refused it; `0006` gave `0031`/`0010`. New: a relative +1000 from `0037` completed (13040 to 14040, camera +0.254 turn, peak 62 rpm) and the drive returned to `9437`/`0001`; release row 1 then gave `8031`/`0011` |
+| Console heap (A2) | 148 to 157 | 148: `o` refused `reason=memory` (free 44,244, largest 26,624). After reset `101150Z`: free 62,092/largest 47,104; after `o` 26,824/13,312; after one arming 14,804/7,680; after two 2,784/1,280. A 15,728-byte block never fits; `rpdo send` was refused before transmission; `release-all` and `x` did not return console memory |
+| Velocity above 3000 rpm (A3), node 1 at `2201`=25600 | 160 to 194, 284 to 291 | FF05 at 4375 rpm (169, 179) and 4310 rpm (187); the climb stopped. On image K each FF05 fenced the axis and needed a guarded MCU reset (`101558Z`, `101728Z`, `101839Z`). On image M (284 to 291) acknowledge-fault cleared the fence in the same boot and a 1000 rpm velocity ran (camera +180.886 turns in 11.65 s, peak 1065 rpm). 194 set `2201` back to 4000 |
+| S21 on node 2 (B7) | 195 to 213 | `2201`=51200. 3000 rpm with a 500 ms ramp ran clean (`606C` 2976, 200); 3300 rpm with 1000 ms gave FF05 (202), so S21 reproduced. Clear gave `C018` then `8050` (204); guarded reset `102230Z` |
+| PC1 | 214 to 229 | Boot-ups `0x701` at 481.216 s and `0x702` at 482.914 s of the watch. Node 1 powered up at `8031`/`0011` in mode 1, so the first save stored the released mode 1 state; `6083` 200, `2201` 4000. Every node 2 bench route was refused `reason=reservation` |
+| Scale and heartbeat save (B9, S3/S4) | 230 to 247 | Node 1, `2201`=1000: position 0 to 5000 at 60 rpm, camera +5.000 turns (241). `1017` 0 to 1000, readback matched (244). Second save: `2300` 0 then 2 (246). Heartbeat `0x701` every 1000.8 ms (247) |
+| RPDO4 configure (B5) | 257, 307 | `rpdo configure 4` on node 1: readback matched (257). After PC2 the map read empty again because no save followed (307) |
+| PC2 | 294 to 307 | Node 1 `8031`/`0011` mode 1, `1017` 1000, `607A` 5000, `6081` 60, `6083` 100, `6084` 100, `2201` 1000: the second save held. Node 2 `8037`/`0001`, mode 0, `1017` 0 |
+| RPDO `000B` (B6) | 310 to 322, 338 to 342 | M: the frame was sent but the console dropped the `accepted` reply and the runner stalled (fixed in N). N (322): `accepted` printed; node 1 at `8050` stayed `8050` mode 3 at 0.5 s and 5.5 s. O, enabled (338 to 342): `mode 1 1` and enable observed (`8437`), then `000B` gave `8050` within 0.6 s, a quick stop to switch on disabled |
+| S21 regression on node 2 (B8) | 324 to 329 | Mode 1, enable, +1000 counts: camera +1.000 turn; released to `8031`/`0011` |
+| Unplug node 2 (B11) | 330, 331, 346, 348 | N: a read timed out, node 2 went Degraded, then Offline with `reuseStopped` after the fifth miss; `reuse accept` was refused `node_unavailable`. O: node 2 never answered after the flash; a 25 min watch (346) kept `bootUps` 0 and `reuseStopped`. 348: `reuse accept` brought node 2 Online in under 6 s and `read state` returned `8031`, mode 1. This is the bench check of `05952933` |
+| Console close (`u`) | 336, 346, 350, 352 | `u` returned free 62,092/largest 47,104 with `console=closed` (336, 346, 352). While a console result from 348 was still held it answered `console=kept:console` with 26,600/13,312 (350); after `release 1` it closed (351, 352) |
+| Node setting with the DIP at node 1 (61, B4) | 353 to 361 | 356: `node-setting set 5` gave `NODE_STORED_ACTIVATION_AND_SAVE_UNKNOWN` (baseline 0) and `confirm before` gave `NODE_ANSWERED_ON_BEFORE`: the drive kept node 1. PC3 (359): boot-up `0x701`. 361: `2203` read 0, so the unsaved 5 was lost at the power cycle |
+| Node setting with the DIP all OFF (61, B12) | 361 to 383 | With the DIP all OFF and `2203`=0 the drive booted as node 1 (361). 373: `node-setting set 5` gave `NODE_SETTING_FAILED`, `INVALID_CONFIG`, detail 8 (`SERVICE_TIMEOUT`), `uncertain=true`. Node 1 then missed five responses and was stopped (380). A 30 s watch saw heartbeat `0x705` (state `7F`) and no boot-up (381). `useaddr 5` was refused `unknown_or_disabled_node` (382). A 300 s watch saw only `0x705` (383) |
+
+## Results, 2026-12-11 (images O and P)
+
+| Topic (prompt, gate) | Runs | Observation |
+| --- | --- | --- |
+| PC4 and a silent bus | 384 to 392 | 384 (09:02 UTC): `0x705` still present. 386: `0x705` for 44 s, then about 256 s of silence and no boot-up frame. 387: a node 2 read timed out, uncertain. 389: `offline`, `noListener=1`, TEC 128 (error passive), 103,530 bus errors; node 1 `bootUps` stayed 1, so the PC4 boot-up was missed. 390: `available`, TEC 134. 391: heartbeat `0x701`. 392: `reuse accept` on node 1, then `reuseStopped` false and `read state` succeeded. The lead attributes the silence to a loose RJ45 plug; no run shows the cable |
+| Node setting after PC4 (61) | 393 to 398 | 393: node 1 answered at node 1 with `2203` 0 and `1017` 1000. 396: `node-setting restore 0` was stored and `confirm before` answered. 398: `u` answered `console=kept:baseline` (21,436/13,312) |
+| Checked startup (B15, S31) | 401 to 414 | 401: startup finished in about 2 s. Node 2 (heartbeat 0) reported `heard=false`, `answered=true`: S31 not reproduced. `config_mismatch` on `6083`/`6084` (both axes) and `1017` (axis 1). 403: finding (c). PC8: the S2 log shows `drive_reboot` on channel 1 at 4065.441 s. 409, 410: finding (a). 411: after `release 1` the recheck ran: `6061` expected 1, observed 0. 413: `config set 1 expect_mode 0`, `startup ack 1`, then both axes ready with node 2 at `8037`, mode 0. 412, 414: finding (b) |
+| Bitrate change (B13) | 415 to 459 | First attempt: `bitrate reopen 500000` (416) left the controller `offline`, `noListener`, TEC 128 (417 to 419). Scans at 1 Mbit/s, 250 kbit/s and 125 kbit/s (420 to 431) and waits at 250 and 500 kbit/s (432 to 442, to 12:11 UTC) heard nothing. `docs/commissioning.md` attributes this to a loose RJ45 plug and DIP switches not fully seated. Second attempt at 500 kbit/s from 443 (13:43 UTC): `available`, TEC 0; startup asked for acknowledgements (445), identity reads succeeded on both nodes (446, 447), boot-ups were counted (448), both axes ready (449), `discover probe` found both (450). Back to 1 Mbit/s: reopen (452) before the drives were cycled left the recheck read pending, error passive (453, finding (e)); after PC6 `available`, TEC 19 then 1, identity on both nodes (455 to 459) |
+| Node setting on image P (61) | 473 to 480 | 478: `node-setting set 5` with the DIP at node 1 gave `NODE_STORED_ACTIVATION_AND_SAVE_UNKNOWN`; `confirm before` answered on node 1. 479: `restore 0` stored (baseline read 5) and answered. 480: `u` answered `console=closed` with 62,092/47,104. On image O the same sequence left `kept:baseline` (398). This is the bench check of `ec139e48` |
+| Factory restore on node 1 (B14) | 481 to 532 | See finding (f). Before: node 1 `8050`/`0011`, `1017` 1000 (481 to 488). 489: 20 backup fields printed (`groups=008f`), the `2300`=1 write acknowledged, `2300` read 0 before and after. `1017` read 0 at once (495) and watches saw no frames (490, 492, 496). PC7 between 496 and 497. 510: compare, 20 fields unchanged. 511: `8037`/`0001`, mode 0, `1017` 0. 517 to 522: mode 1, release, `1017` 0 to 1000 (readback matched), save (`2300` 0 then 2), `8031`/`0011`. After the next power cycle node 1 counted a boot-up and sent its heartbeat (523), and 530 read `8031`/`0011`, mode 1, `1017` 1000. Node 2: power-up `8037`/`0001` mode 0, then mode 1 and release (531, 532) |
+| Readiness before the soak | 533 to 538 | 537, 538: both nodes `8050`/`0011`, `6064` 0, `606C` 0; these are the captures for the reset `20261211T145957Z` |
+
+Plans refused or stopped before any transmission: host argument and path checks (031, 055, 358, 487), memory
+(103, 106, 148, 269 to 276, 502), `reason=reservation` (222 to 229, 363, 365, 528), the externally reviewed
+plan guard (354, 355), a missing held node setting (360), `reason=console` without an open console (473, 476),
+`reason=record` (477), `reason=reserved` (493), `reason=unresolved` (501), a step the console runner does not
+send (444) and a plan step for the wrong tool (526).
+
+## Findings
+
+| Finding | Runs | Status and evidence |
+| --- | --- | --- |
+| (a) A retained console read blocks the reboot recheck | 409 to 411 | Observed. After PC8, axis 1 showed `busy=true`, `outcome=unavailable` for minutes: the recheck waits for an empty read context (`StartupChecks.cpp:555`) and the console read op 1 from 407 held it. Nothing reported the reason. After `release 1` the recheck ran in about 3 s. No fix is bench-verified here |
+| (b) No release path in checked-startup mode | 412, 414 | Observed. The bench route was refused `startup-policy` (412) and the console `motor-release 2` was refused `runtime_axis_lane_unavailable` (414). Node 2 was not released. The next bench routes (460 onward) followed the guarded reset `20261211T140134Z` with the owner's statement. Unresolved |
+| (c) Node table drift aligned | 401, 403 | Observed. The S2 node table expected `6083`/`6084` 200 (axis 0) and 500 (axis 1) and `1017` 1000 (axis 1); the drives held 100, 100 and 0. `config set` to the drives' values and `config save` (slot 1, generation 2) made both axes pass. The drives were not written |
+| (d) Markers refused `invalid` after a boot-up without heartbeat | 062 to 079, 214 to 216, 497 to 509, 523 to 527 | Observed. After PC0, PC1 and PC7 the markers were refused until NMT Pre-operational and a marker reopen (073, 075, 215, 216, 508, 509). After the last power cycle node 1, now with a 1000 ms heartbeat, admitted its marker (525); node 2, without heartbeat, needed the unlock (527). Inference: the missing heartbeat is the condition. Unresolved |
+| (e) `bitrate reopen` with no listener | 416, 417, 452 to 459 | Observed. The reboot recheck read stays unacknowledged, TEC 128 and error passive, until the drives power up at that bitrate. Documented in `docs/commissioning.md` |
+| (f) Factory restore effects | 481 to 532 | Observed on node 1, one specimen and firmware. Immediately: heartbeat stopped (`1017` 0); the 20 backup fields and other read objects unchanged. After PC7, compared with before: `1017` 1000 to 0, `2100` `0x0011` to `0x0001`, `6041` `8050` to `8037`, `6061` 1 to 0; PDO records and maps unchanged (as recorded in `docs/commissioning.md`). The complete factory set stays unknown |
+| (g) `s2_evidence` and the restore's backup lines | 489 | The bench route itself completed (`TRIAL_RESTORE ack=1`), but the evidence check classed run 489 `inconsistent failure: NONE` because it did not accept the printed backup values. Fixed in `6e1d19dd`: host-tested only |
+| (h) `planning_validator_contract` ctest timeout | none | Host-side, not part of the bench runs; not checked in this record. `test/CMakeLists.txt` sets the test's timeout to 240 s |
+| (i) Save work never freed | 115, 128, 148, 481 to 503 | Heap observed: 62,092/47,104 before the restore (481 to 484), 39,988 during it (489), 44,244/26,624 after it (491, 503), `o` refused `reason=memory` (502), heap minimum 7,104 (503). On image K the first save (115) was followed by the same figures: route heap 44,244 with minimum 39,988 (128) and `o` refused at 44,244/26,624 (148). Inference: the `SaveWork` taken by a save or restore route is not returned. No fix is bench-verified here |
+| (j) Another node's SDO frames flagged `wrong_channel` | none up to 538 | Raised by evidence records after run 538. Fixed in `63440e29` (reported as the warning `foreign_channel_traffic` outside the record's own exchanges): host-tested only |
+| (k) Two console armings and memory | 154, 155, 350, 353, 478 | Observed figures: on image K one arming took 12,020 bytes and two fitted (26,824 to 14,804 to 2,784). On images O and P `o` leaves 26,600/13,312 (350) and one arming leaves 14,572/7,680 (353, 478). The refusal that raised the finding falls after run 538. Unresolved |
+
+## End state before the soak
+
+Node 1 and node 2 at `8050`/`0011`, mode 1, `6064` 0, `606C` 0 (537, 538). Node 1 stores `1017` 1000 and mode 1
+(530); node 2 has no heartbeat. `2203` read 0 on both nodes after the factory restore (517), and both answer at
+nodes 1 and 2 at 1 Mbit/s. The MCU was reset at `20261211T145957Z`.
+
+## Open items
+
+- `2203` with the DIP all OFF switches the node at once without a boot-up frame, and the reply to the write
+  did not arrive (373, 381). Whether the drive answered on the new node's channel is not recorded. The console
+  cannot read a node it does not know (382). Unresolved.
+- A written `2203` was not kept across a power cycle (361, 393). A save after a `2203` write was not tried.
+- The FF05 limit on node 1 at `2201`=25600 lies between 4250 rpm (2026-12-05) and 4310 rpm (187); on node 2 at
+  51200 between 3000 and 3300 rpm (200, 202). The cause is unknown.
+- Whether a new set-point applies a changed `6083` to a running ramp (Q22, case 2) was not tested.
+- The cable faults of 2026-12-11 (386 to 392, 416 to 442) are known only from their symptoms and the owner's
+  account.
+- Findings (a), (b), (d), (i) and (k) need fixes and bench checks; (g) and (j) are host-tested only.
+
+## 4 h soak
+
+Results are added when the soak ends.

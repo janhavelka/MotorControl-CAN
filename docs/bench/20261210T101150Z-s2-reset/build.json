@@ -1,0 +1,264 @@
+{
+  "app": {
+    "defaults": [
+      "examples/s2_bench/sdkconfig.defaults"
+    ],
+    "flash_layout": {
+      "0x1000": "bootloader/bootloader.bin",
+      "0x10000": "motorcontrol_can_s2_bench.bin",
+      "0x8000": "partition_table/partition-table.bin"
+    },
+    "gate": null,
+    "name": "s2-bench",
+    "project": "examples/s2_bench",
+    "project_name": "motorcontrol_can_s2_bench",
+    "verify": "s2_bench.py ping + s2_flash.py --check-ping"
+  },
+  "baud": 115200,
+  "boot": {
+    "banner_count": 1,
+    "banner_rates": [
+      2000000
+    ],
+    "banners": [
+      "S2_BENCH ready; UART2000000; CAN disabled; p=ping c=start s=stats 3/4=raw v/b=motion-reads S=soak X=soak-stop T=trial A=trial-abort"
+    ],
+    "baud": 2000000,
+    "bytes": 164,
+    "file": "boot.bin",
+    "limit_s": 10.0,
+    "problem": null,
+    "quiet_s": 1.0,
+    "reset_reasons": [
+      {
+        "raw": 1,
+        "reason": "power_on"
+      }
+    ],
+    "settle_s": 5.0,
+    "sha256": "48f332de5e0c795b765765e1b1068cbfc70837f87a89502f986fc39681b65069"
+  },
+  "console_baud": 2000000,
+  "efuse": false,
+  "erase_all": false,
+  "esptool_version": "4.12.0",
+  "finished_utc": "2026-12-10T10:11:58.198320+00:00",
+  "fixture": {
+    "chip_prefix": "ESP32-S2",
+    "flash_size": "4MB",
+    "mac": "dc:b4:d9:b5:a6:ce",
+    "pid": 4098,
+    "port": "COM15",
+    "usb_serial": "94A990398B40",
+    "vid": 12346
+  },
+  "idf_version": "v5.5.5",
+  "mode": "reset",
+  "phases": [
+    {
+      "name": "tools"
+    },
+    {
+      "description": "USB Serial Device (COM15)",
+      "name": "usb_identity",
+      "port": "COM15",
+      "usb_serial": "94A990398B40",
+      "vid_pid": "303A:1002"
+    },
+    {
+      "basis": "released_evidence",
+      "name": "reset_guard"
+    },
+    {
+      "chip": "ESP32-S2FH4 (revision v1.0)",
+      "esptool": "4.12.0",
+      "flash_size": null,
+      "mac": "dc:b4:d9:b5:a6:ce",
+      "name": "target_identity"
+    },
+    {
+      "name": "reset"
+    },
+    {
+      "banner": "S2_BENCH ready; UART2000000; CAN disabled; p=ping c=start s=stats 3/4=raw v/b=motion-reads S=soak X=soak-stop T=trial A=trial-abort",
+      "name": "boot",
+      "reset_reasons": [
+        {
+          "raw": 1,
+          "reason": "power_on"
+        }
+      ]
+    }
+  ],
+  "read_mac_command": [
+    "C:\\Users\\Honza\\Documents\\Projects\\MotorControl-RS\\build\\p25\\idf-python\\Scripts\\python.exe",
+    "-m",
+    "esptool",
+    "--chip",
+    "esp32s2",
+    "--port",
+    "COM15",
+    "--baud",
+    "115200",
+    "--before",
+    "default_reset",
+    "--after",
+    "hard_reset",
+    "read_mac"
+  ],
+  "reset_guard": {
+    "at_start": {
+      "checked_utc": "2026-12-10T10:11:50.750516+00:00",
+      "nodes": [
+        {
+          "2100": [
+            "0x0011",
+            "0x0011"
+          ],
+          "6041": [
+            "0x8031",
+            "0x8031"
+          ],
+          "6064": [
+            14038,
+            14038
+          ],
+          "606C": [
+            0,
+            0
+          ],
+          "age_s": 5.923,
+          "capture": ".build\\c1210\\149-n1-rdR",
+          "command": "readiness-actions",
+          "ended_utc": "2026-12-10T10:11:44.827268+00:00",
+          "node": 1,
+          "released": true,
+          "rx_sha256": "90c3d667ed3745aa9a9c3b4f274f7bce1d2d7efc9c660b8820547bd4a9ab19f2",
+          "still": true,
+          "verdict": "complete"
+        },
+        {
+          "2100": [
+            "0x0011",
+            "0x0011"
+          ],
+          "6041": [
+            "0x8031",
+            "0x8031"
+          ],
+          "6064": [
+            0,
+            0
+          ],
+          "606C": [
+            0,
+            0
+          ],
+          "age_s": 2.965,
+          "capture": ".build\\c1210\\150-n2-rdR",
+          "command": "readiness-actions",
+          "ended_utc": "2026-12-10T10:11:47.785755+00:00",
+          "node": 2,
+          "released": true,
+          "rx_sha256": "a57d86ccfc72719e1d5ef1fbfedaf94b1e206601b804e46588f4074fb0a8aa79",
+          "still": true,
+          "verdict": "complete"
+        }
+      ]
+    },
+    "basis": "released_evidence",
+    "before_reset": {
+      "checked_utc": "2026-12-10T10:11:51.864221+00:00",
+      "nodes": [
+        {
+          "2100": [
+            "0x0011",
+            "0x0011"
+          ],
+          "6041": [
+            "0x8031",
+            "0x8031"
+          ],
+          "6064": [
+            14038,
+            14038
+          ],
+          "606C": [
+            0,
+            0
+          ],
+          "age_s": 7.037,
+          "capture": ".build\\c1210\\149-n1-rdR",
+          "command": "readiness-actions",
+          "ended_utc": "2026-12-10T10:11:44.827268+00:00",
+          "node": 1,
+          "released": true,
+          "rx_sha256": "90c3d667ed3745aa9a9c3b4f274f7bce1d2d7efc9c660b8820547bd4a9ab19f2",
+          "still": true,
+          "verdict": "complete"
+        },
+        {
+          "2100": [
+            "0x0011",
+            "0x0011"
+          ],
+          "6041": [
+            "0x8031",
+            "0x8031"
+          ],
+          "6064": [
+            0,
+            0
+          ],
+          "606C": [
+            0,
+            0
+          ],
+          "age_s": 4.078,
+          "capture": ".build\\c1210\\150-n2-rdR",
+          "command": "readiness-actions",
+          "ended_utc": "2026-12-10T10:11:47.785755+00:00",
+          "node": 2,
+          "released": true,
+          "rx_sha256": "a57d86ccfc72719e1d5ef1fbfedaf94b1e206601b804e46588f4074fb0a8aa79",
+          "still": true,
+          "verdict": "complete"
+        }
+      ]
+    },
+    "max_age_s": 120,
+    "rule": "docs/prompts/COMMON.md rule 4: reset or flash the MCU only with both axes released and still"
+  },
+  "retry": false,
+  "schema": 1,
+  "sdk_sources_verified": 43,
+  "started_utc": "2026-12-10T10:11:50.773016+00:00",
+  "status": "reset",
+  "target_identity": {
+    "chip": "ESP32-S2FH4 (revision v1.0)",
+    "esptool": "4.12.0",
+    "flash_size": null,
+    "mac": "dc:b4:d9:b5:a6:ce"
+  },
+  "tool_versions": {
+    "cmake": "cmake version 4.0.3",
+    "compiler": "xtensa-esp-elf-gcc.EXE (crosstool-NG esp-14.2.0_20260121) 14.2.0",
+    "esptool": "esptool.py v4.12.0",
+    "ninja": "1.13.1",
+    "python": "Python 3.12.10"
+  },
+  "tools": {
+    "cmake": "C:\\pio\\packages\\tool-cmake\\bin\\cmake.EXE",
+    "compiler": "C:\\pio\\packages\\toolchain-xtensa-esp-elf\\bin\\xtensa-esp32s2-elf-gcc.EXE",
+    "idf": "C:\\pio\\packages\\framework-espidf",
+    "idf_python": "C:\\Users\\Honza\\Documents\\Projects\\MotorControl-RS\\build\\p25\\idf-python\\Scripts\\python.exe",
+    "idf_tools_path": "C:\\Users\\Honza\\Documents\\Projects\\MotorControl-RS\\build\\p25\\idf-tools",
+    "ninja": "C:\\pio\\packages\\tool-ninja\\ninja.EXE"
+  },
+  "usb": {
+    "description": "USB Serial Device (COM15)",
+    "port": "COM15",
+    "usb_serial": "94A990398B40",
+    "vid_pid": "303A:1002"
+  }
+}

@@ -1,0 +1,1 @@
+PONG target=esp32s2 base=a56fd56ae6a7d5cd633accea10b2fe9fa29afcb5 elf=128cfd394724f70ab0ef0de5dc02f03c0af013da9ac447cf1f2d5b5cd0c30ee2 sdk=v5.5.5-dirty running=0 active=0 silent=1 pinsReady=1 soak=0 t=0 routes=21 trial=0 motion=0 pdo=8 watch=0 capture=0 response1Us=100000 response2Us=100000 controlled=1,2 records=- baud=2000000
