@@ -387,6 +387,32 @@ void configAndLog(uint64_t ownerLagUs) {
     r.includes("@24 config save", "refused");
     r.includes("@25 log save", "log_save_refused_or_failed");
     CHECK(r.storage.settingsWrites == 1 && r.storage.eventWrites == 1);
+    // 2026-12-14 (S69, S70): the per-lane evidence-age cap, and `startup end`, which needs the same released evidence.
+    const unsigned uploads = r.wire.uploads;
+    r.includes("@28 startup end", "release_unproven");
+    CHECK(r.console.startupEngaged());
+    r.includes("@29 startup show 0", "\"engaged\":true,\"outcome\":\"passed\"");
+    r.includes("@30 startup show 0", "\"age_source\":\"auto-quiet\",\"age_cap_us\":\"500000\",\"age_set_ms\":0}");
+    r.includes("startup age 1 1500", "OK axis=1 age_set_ms=1500 age_source=set age_cap_us=1500000");
+    r.includes("startup show 1", " engaged=true ");
+    r.includes("startup show 1", " age_source=set age_cap_us=1500000 age_set_ms=1500");
+    r.includes("@31 startup age 1 100001", "invalid_arguments");
+    r.includes("@32 startup age 2 auto", "invalid_arguments");
+    CHECK(r.wire.uploads == uploads && r.services.node(1)->maximumEvidenceAgeUs == 1500000);
+    r.includes("@33 startup start continue", "\"ok\":true");
+    for (unsigned i = 0; i < 1800 && r.startup.busy(); ++i) r.turn();
+    CHECK(r.startup.ready() && r.startup.allReleased());
+    const unsigned checked = r.wire.uploads;
+    r.includes("startup end", "OK startup ended; nothing sent");
+    CHECK(!r.console.startupEngaged() && r.wire.uploads == checked);
+    CHECK(r.services.node(0)->maximumEvidenceAgeUs == UINT64_MAX && r.services.node(1)->maximumEvidenceAgeUs == UINT64_MAX);
+    const E::ApplicationEvent* ended = r.events.event(r.events.size() - 1);
+    CHECK(ended && ended->kind == E::ApplicationEventKind::STARTUP && ended->detail == 2);
+    r.includes("@34 startup show 1", "\"engaged\":false,\"outcome\":\"passed\"");
+    r.includes("@35 startup show 1", "\"age_source\":\"none\",\"age_cap_us\":\"18446744073709551615\",\"age_set_ms\":1500}");
+    r.includes("@36 startup end", "startup_not_engaged");
+    r.includes("@37 config save", "refused"); // Flash writes need engaged startup.
+    CHECK(r.storage.settingsWrites == 1 && r.wire.uploads == checked);
 }
 // The keys of one `config show` JSON reply after its "ok" field, in order.
 std::vector<std::string> shownKeys(const std::string& record) {

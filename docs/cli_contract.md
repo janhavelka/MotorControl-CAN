@@ -1067,8 +1067,10 @@ interface facts. The table projection is pending until a checked startup uses it
 | `config set AXIS FIELD VALUE` | Validated pending-table edit. FIELD is exactly the name `config show` prints for the value, one name per field and no aliases: every printed field above except the read-only `axis`, `section`, `slot`, `generation`, `a` and `b`. Booleans (`required`, `expect_mode`, `expect_ramps`, `expect_inputs`, `expect_heartbeat`) take 0 or 1; a scale takes one exact positive number and records its source as assumed; `drive_profile` takes `lichuan_c`. Setting `mode`, `accel_ms`/`decel_ms`, `heartbeat` or an `io` field also sets its expectation flag. Any other name, including the hyphenated forms and `accel`/`decel` of earlier builds, is refused as `invalid_axis_setting`. |
 | `config save` | Explicit guarded A/B store, checked by readback. No drive download. |
 | `config load` / `config defaults` | Change the pending RAM table. No drive or live-route mutation. |
-| `startup start [stop\|continue]` | Start the bounded read-only recipe; default stop-other-axis reboot policy. |
-| `startup show [AXIS]` | Ready, busy, per-axis outcome, heard/answered, unresolved/released, heartbeat as found, firmware difference, mismatch count. |
+| `startup start [stop\|continue]` | Start the bounded read-only recipe; default stop-other-axis reboot policy. Engages checked startup until `startup end` and sets each controlled lane's host evidence-age cap (below). |
+| `startup show [AXIS]` | Ready, busy, per-axis outcome, heard/answered, unresolved/released, heartbeat as found, firmware difference, mismatch count, then `engaged`, `age_source` (`auto-quiet`, `auto-heartbeat`, `set`, or `none` when the startup does not set the lane's cap), `age_cap_us` (the cap the owner applies, a decimal string; 18446744073709551615 is lifecycle-only validity) and `age_set_ms` (the explicit setting, 0 for automatic). |
+| `startup age AXIS auto\|MS` | RAM-only evidence-age cap for one lane: MS from 1 to 100000 milliseconds, or `auto` for the derived rule. Kept by later `startup start`, lost at MCU reset. Applies at once while checked startup sets the lane's cap, otherwise at the next `startup start`. Replies `axis`, `age_set_ms`, `age_source` and `age_cap_us`; `invalid_arguments` or `age_refused` otherwise. Sends nothing. |
+| `startup end` | Leave checked startup (below). Sends nothing and enables nothing. |
 | `startup identity AXIS` | Retained observed product/firmware tuple and comparison. |
 | `startup mismatch AXIS INDEX` | One indexed expected/observed raw field difference. |
 | `startup ack AXIS` | Acknowledge a current passed reboot check. Does not enable. |
@@ -1097,6 +1099,44 @@ detached for node=M reason=memory; nothing sent`, or `CONSOLE startup axis node=
 reason=memory; node=N detached, nothing sent` when the selected node still does not fit.
 Without a detach it prints `CONSOLE startup axis node=M refused reason=memory; nothing
 sent` once. See the [S2 bench README](../examples/s2_bench/README.md#shared-console).
+
+Host evidence-age cap (2026-12-14). Checked startup sets each controlled lane's maximum
+host evidence age (`SdoClient::setServiceAge`), which decides how long an NMT or service
+observation stays current for SDO admission. The cap is its own setting, not the 500 ms
+passive window. `startup start` uses a 500 ms quiet cap for a lane whose producer
+heartbeat is disabled (1017:00 = 0) or not yet read, so that a boot-up observation does
+not stay current forever. Once the lane's check reads a nonzero producer time h
+milliseconds, the cap becomes the larger of 500 ms and 1.5 h. CiA 301 only requires a
+heartbeat consumer time longer than the producer time; the factor 1.5 is a common
+choice, not a number the standard sets. Each new check of a lane starts again from the
+quiet cap. `startup age AXIS MS` replaces the rule for that lane and `startup age AXIS
+auto` restores it.
+
+`startup end` leaves checked startup and returns the console to its policy without a
+startup. It is refused, with nothing changed and nothing sent, as `startup_not_engaged`,
+`startup_busy` (the recipe runs), `owner_busy` (owner work active or queued, or an NMT
+request pending), `sync_active`, `runtime_busy` (a runtime job or a typed command is
+pending), `operation_retained` (release the retained result first),
+`controller_inhibited`, `release_unproven` or `startup_refused` (a reboot's stop request
+or event not yet taken). `release_unproven` means a controlled lane lacks current
+released evidence from the recipe's own state read no older than the 10 s per-axis
+budget, the same evidence `config save` and `log save` need. An admitted
+`motor-release`, `mode`, stop or motion line withdraws that evidence, so the path after
+releasing a drive is `startup start continue`, then `startup end` within 10 s of its
+result; a lane whose drive is absent can be taken out of the table with
+`nodes enable NODE off`. The end is allowed after a `config_mismatch` outcome. It clears
+no fault, execution uncertainty, stop-line state, acknowledgement or report, so
+`startup show` stays readable, and gives each lane the evidence-age cap it had before
+the startup. The motion gate, the reboot recheck and its stop-other-axis request end
+with it: a later drive boot-up is handled as on a console that never engaged startup.
+The event log records `startup` with detail 2 (1 for a started check, 0 for a refused
+start). A later `startup start` runs every check again. The flash writes (`config save`,
+`log save`, record saves) need engaged startup with released evidence, so they are
+refused after `startup end` until a new `startup start` provides it. Reply: JSON `"ok":true`, text
+`OK startup ended; nothing sent`. On the S2 bench the raw letters and `T` routes are
+admitted again, and the bench gives back each startup-placed axis that no arming named,
+printing `CONSOLE startup ended; node=N detached, nothing sent` (or `kept reason=R` with
+disarmAxis's refusal).
 
 ## Runtime node table
 

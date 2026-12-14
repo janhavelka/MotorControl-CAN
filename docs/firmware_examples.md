@@ -666,7 +666,11 @@ requests STOP on a fitted line, initializes its own NVS store before CAN opens, 
 newest valid axis table, and opens the local controller. A 500 ms passive window and a
 10 s per-axis acquisition budget are board policy. Every configured axis is probed even
 when no boot-up or heartbeat has arrived. A boot-up fact ceases to qualify current NMT
-state after the configured observation age.
+state after the lane's host evidence-age cap, which is separate from the passive window:
+500 ms while the lane's producer heartbeat is disabled or not yet read, then the larger of
+500 ms and 1.5 times the producer time (1017:00) its check read. CiA 301 only requires a
+consumer time longer than the producer time; 1.5 is a common choice. `startup age AXIS
+auto|MS` sets one lane's cap explicitly in RAM (`StartupChecks::setAge`).
 
 The table's compiled recipe uses the measured CL86-C product, observed mode/ramp, DI
 assignments, heartbeat and all eight raw PDO mappings. This is an expected configuration,
@@ -705,7 +709,7 @@ copy. A software or watchdog reset does not restore a commanded motor state. The
 The S2 bench exposes the same commands after `c` and `o`; the startup storage is placed
 on demand to preserve the legacy fixture's constrained internal RAM. Once checked
 startup is selected, raw bench commands that could bypass its gate are refused, `T`
-armings included; use the shared console. A failed placement reports unavailable startup
+armings included, until a granted `startup end`; use the shared console. A failed placement reports unavailable startup
 storage. Since 2026-12-11 the S2 firmware attaches each startup-table node's console axis
 itself once the recipe is idle and no longer holds the node, and again after a reboot
 recheck, so the drives are operated without an arming or an MCU reset. Attaching sends
@@ -715,7 +719,18 @@ motion gate, so a drive that powers up enabled can be released before `startup a
 enabling and motion still need the pass or the acknowledgement, and moves, velocity and
 console stops still need an arming's prerequisites. The selected node is placed first; when
 the heap holds only one startup axis, selecting the other node (`useaddr N`) detaches an
-idle axis that holds no result and attaches the selected one, again sending nothing. The
+idle axis that holds no result and attaches the selected one, again sending nothing.
+
+`startup end` (2026-12-14, `ProbeConsole::endStartup`) leaves checked startup once every
+controlled lane has released evidence from the recipe's state read no older than the
+per-axis budget and no owner work, SYNC, runtime job or retained result remains. It sends
+nothing, enables nothing, clears no fault or report and gives each lane its earlier
+evidence-age cap back; the motion gate, reboot recheck and stop-other-axis request end
+with it, and the flash writes are refused until a new `startup start`. After a release
+the path is `startup start continue`, then `startup end`. The S2 then admits the raw bench
+letters and `T` routes again and gives back each startup-placed axis that no arming named,
+printing `CONSOLE startup ended; node=N detached, nothing sent`. The
+[CLI contract](cli_contract.md) lists its refusals. The
 ESP-IDF and Arduino probe
 applications attach their selected axis through `SelectedAxis` and are unchanged. See
 the [S2 bench README](../examples/s2_bench/README.md#shared-console).

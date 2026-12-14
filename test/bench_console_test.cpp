@@ -162,9 +162,57 @@ struct Rig {
     // With StartupAxes attached, main.cpp's followStartupAxes, after the console's service in each pass.
     void (*placement)(void*, uint64_t) = nullptr;
     void* placementContext = nullptr;
+    // Both drives' producer heartbeat (Pre-operational) every heartbeatUs from the next turn on; 0 sends none.
+    uint64_t heartbeatUs = 0, heartbeatDue = 0;
+    // With s2Receive, the S2 image's receive timing for SDO replies, and main.cpp's upload-experiment grant.
+    // The fake answers a request handed off in the previous turn, at that turn's time (the console's time,
+    // FirmwareProbe::dispatchAdmitted). Since 2026-12-14 IdfTwaiDriver::submit proves a receive boundary right after
+    // each successful transmit (test/twai_driver_test.cpp, submissionProvesAReceiveBoundary), so the real shim
+    // starts a reply's receive interval after its request's handoff: here the handoff time plus 1 us, and the reply
+    // qualifies ordinary SDO service (SdoClient::recordSdo). With s2OldShim, the image before that change: the
+    // interval starts at the last poll that found the queue empty, which on the S2 comes earlier in the pass than
+    // the console's admission and its pass-tail handoff, and the next pass finds the reply already queued. Such a
+    // reply settles its request but does not qualify ordinary SDO service. main.cpp grants ProbeApp's next
+    // UNQUALIFIED read an upload experiment at the start of each pass in both images.
+    bool s2Receive = false, s2OldShim = false;
+    uint32_t s2Operation[2] = {}, s2Step[2] = {};
+    void s2Pass() {
+        // The previous turn's handoff was at uart.now - 1000; receivedLatestUs stays the fake's now - 100.
+        for (unsigned i = 0; i < driver.count; ++i) {
+            O::ReceivedFrame& f = driver.incoming[(driver.head + i) % 16];
+            if (f.frame.id > 0x580 && f.frame.id < 0x600 && f.receiveBoundsKnown)
+                f.receivedEarliestUs = s2OldShim ? uart.now - 1000 : uart.now - 1000 + 1;
+        }
+        // main.cpp's grant; its serial is drawn above the channel's last grant, as the PDO review draws its own.
+        const L::ReadContext& read = firmware.app().readContext();
+        L::PreparedRead next;
+        if (read.state != M::ReadState::ACTIVE || firmware.app().pendingRequest().owner ||
+            !L::nextRead(read, uart.now, next) || !next.ready)
+            return;
+        const unsigned slot = read.target.channel.binding.endpoint.address - 1;
+        uint32_t serial = 0, operation = 0;
+        if (slot < 2 && next.transfer.readEffect == C::SdoReadEffect::UNQUALIFIED &&
+            (next.transfer.operation != s2Operation[slot] || next.transfer.step != s2Step[slot]) &&
+            services.lastExperiment(uint8_t(slot), serial, operation) && serial != UINT32_MAX &&
+            services.authorizeUploadExperiment(uint8_t(slot), next.transfer, read.target.nodeGeneration, serial + 1,
+                                               uart.now)) {
+            s2Operation[slot] = next.transfer.operation;
+            s2Step[slot] = next.transfer.step;
+        }
+    }
     void turn() {
         uart.now += 1000;
+        if (heartbeatUs && uart.now >= heartbeatDue && driver.count < 13) {
+            for (unsigned node = 1; node <= 2; ++node) {
+                M::Frame beat = frame(0x700 + node, 1);
+                beat.data[0] = 0x7f;
+                driver.push(beat);
+            }
+            heartbeatDue = uart.now + heartbeatUs;
+        }
         driver.deliver();
+        if (s2Receive)
+            s2Pass();
         firmware.service();
         route.service(firmware.owner().lastTimeUs());
         derive();
@@ -368,6 +416,11 @@ void testGate() {
                         {"@1 speed 30", E::ConsoleGate::ALWAYS},
                         {"@1 motion-profile inspect", E::ConsoleGate::ALWAYS},
                         {"@1 motion-profile read", E::ConsoleGate::IDLE_BENCH},
+                        {"@1 startup start continue", E::ConsoleGate::IDLE_BENCH},
+                        {"@1 startup end", E::ConsoleGate::IDLE_BENCH},      // 2026-12-14: shared policy.
+                        {"@1 startup age 1 auto", E::ConsoleGate::IDLE_BENCH},
+                        {"@1 startup show 1", E::ConsoleGate::ALWAYS},
+                        {"@1 startup ack 1", E::ConsoleGate::ALWAYS},
                         {"@1 frobnicate", E::ConsoleGate::ALWAYS}};
     for (const Row& row : rows) {
         E::ConsoleLine line;
@@ -3100,6 +3153,219 @@ void testStartupAxisSelection() {
     CHECK(r->console.hasAxis(1) && !r->console.hasAxis(2) && r->downloadsFrom(beforeHeld) == 0);
     wholeLines(r->uart.output);
 }
+// 2026-12-14 (image S, c72ffd33, backlog S69): after `startup start continue`, `mode 2 1` was admitted and about
+// 110 ms later ended INVALIDATED, "the owner refused a prerequisite read", with nothing sent. `mode 2 1` again and,
+// on node 1, `mode 1 1` ended the same way, while `motor-release 2` and `read state` between them passed. Both drives
+// sent their producer heartbeat each second, and each refused line came 514 to 901 ms after its node's last
+// heartbeat. `startup start` capped the host evidence age at its 500 ms passive window, and no reply to console work
+// qualified ordinary SDO service on that image (Rig::s2OldShim), so that service lapsed 500 ms after each heartbeat
+// and the owner refused ProbeMotion's own UNQUALIFIED prerequisite read (1001:00) as INVALID. Two fixes, each enough
+// alone, checked here through main.cpp's receive timing and a one-second heartbeat with a mode select 100 ms and
+// 600 ms after the heartbeat:
+// - the shim's receive boundary at submit (the default s2Receive model) qualifies service with each reply;
+// - the cap is its own setting and follows the 1017:00 producer time each check reads, 1.5 s for 1000 ms
+//   (StartupChecks::begin), while a lane with no producer heartbeat keeps the 500 ms quiet cap, under which the old
+//   image still refuses the late select; `startup age LANE MS` overrides the cap and `auto` returns to the rule.
+void startupModeLate(bool oldShim, uint16_t heartbeatMs) {
+    scenario = oldShim ? "startup axis mode late, old shim" : "startup axis mode late";
+    std::unique_ptr<Rig> r(new Rig(false));
+    std::unique_ptr<RuntimeLanes> lanes(new RuntimeLanes(*r));
+    r->open();
+    r->s2Receive = true;
+    r->s2OldShim = oldShim;
+    r->heartbeatUs = 1000000;
+    std::unique_ptr<StartupAxes> s(new StartupAxes(*r));
+    // Both drives as on the bench: released (8050) in mode 1, with the producer time under test in 1017:00.
+    for (Drive& d : r->driver.drives) {
+        d.status = 0x8050;
+        d.mode = 1;
+        d.monitor = uint16_t(d.monitor | L::MONITOR_RELEASED);
+        d.releaseWords = true;
+        d.heartbeatTime = heartbeatMs;
+    }
+    CHECK(has(r->command("@1 startup start continue", 100), "\"ok\":true"));
+    s->settle();
+    CHECK(s->recipe.report(0).outcome == E::StartupOutcome::PASSED &&
+          s->recipe.report(1).outcome == E::StartupOutcome::PASSED);
+    CHECK(r->console.hasAxis(1) && r->console.hasAxis(2));
+    const std::string automatic = heartbeatMs ? "\"age_source\":\"auto-heartbeat\",\"age_cap_us\":\"1500000\""
+                                              : "\"age_source\":\"auto-quiet\",\"age_cap_us\":\"500000\"";
+    for (unsigned lane = 0; lane < 2; ++lane) {
+        const std::string show = r->command("@2 startup show " + std::to_string(lane), 60);
+        if (!has(show, (automatic + ",\"age_set_ms\":0").c_str()))
+            std::fprintf(stderr, "%s\n", show.c_str());
+        CHECK(has(show, (automatic + ",\"age_set_ms\":0").c_str()) && has(show, "\"engaged\":true"));
+    }
+    // `mode NODE 1`, sent `offset` microseconds after the last heartbeat; its result is released. Returns whether the
+    // select was observed; a refused one names the prerequisite read and sends nothing.
+    const auto mode = [&r](unsigned node, uint64_t offset, unsigned id) {
+        for (unsigned i = 0; i < 3000 && r->uart.now - (r->heartbeatDue - r->heartbeatUs) != offset; ++i)
+            r->turn();
+        CHECK(r->uart.now - (r->heartbeatDue - r->heartbeatUs) == offset);
+        const size_t first = r->driver.requests.size();
+        const std::string reply =
+            r->command("@" + std::to_string(id) + " mode " + std::to_string(node) + " 1", 1500);
+        CHECK(has(reply, "\"result\":\"accepted\""));
+        for (size_t i = first; i < r->driver.requests.size(); ++i)
+            CHECK(r->driver.requests[i].id == 0x600 + node);
+        const bool observed = has(reply, "\"command\":\"mode\",\"ok\":true") && has(reply, "\"outcome\":\"OBSERVED\"");
+        if (!observed) {
+            if (!has(reply, "the owner refused a prerequisite read"))
+                std::fprintf(stderr, "%s\n", reply.c_str());
+            CHECK(has(reply, "\"outcome\":\"INVALIDATED\"") && has(reply, "the owner refused a prerequisite read"));
+            CHECK(r->downloadsFrom(first) == 0);
+        }
+        freeResult(*r, reply, id + 1);
+        return observed;
+    };
+    CHECK(mode(2, 100000, 20));
+    if (!oldShim || heartbeatMs) {
+        CHECK(mode(2, 600000, 22));
+        CHECK(mode(1, 600000, 24));
+        wholeLines(r->uart.output);
+        return;
+    }
+    // The old image under the quiet cap: refused late in the heartbeat period, until an explicit cap covers it.
+    CHECK(!mode(2, 600000, 22));
+    std::string reply = r->command("@30 startup age 1 2000", 60);
+    CHECK(has(reply, "\"ok\":true,\"axis\":1,\"age_set_ms\":2000,\"age_source\":\"set\",\"age_cap_us\":\"2000000\""));
+    CHECK(has(r->command("@31 startup show 0", 60), "\"age_source\":\"auto-quiet\",\"age_cap_us\":\"500000\""));
+    CHECK(mode(2, 600000, 32));
+    CHECK(!mode(1, 600000, 34));
+    CHECK(has(r->command("@36 startup age 1 0", 60), "\"ok\":false") &&
+          has(r->command("@37 startup age 1 100001", 60), "\"ok\":false") &&
+          has(r->command("@38 startup age 2 auto", 60), "\"ok\":false"));
+    reply = r->command("@39 startup age 1 auto", 60);
+    CHECK(has(reply, "\"ok\":true,\"axis\":1,\"age_set_ms\":0,\"age_source\":\"auto-quiet\",\"age_cap_us\":\"500000\""));
+    CHECK(!mode(2, 600000, 40));
+    // An explicit cap is RAM-only policy and survives a new `startup start`.
+    CHECK(has(r->command("@42 startup age 1 2000", 60), "\"ok\":true"));
+    CHECK(has(r->command("@43 startup start continue", 100), "\"ok\":true"));
+    s->settle();
+    CHECK(has(r->command("@44 startup show 1", 60),
+              "\"age_source\":\"set\",\"age_cap_us\":\"2000000\",\"age_set_ms\":2000"));
+    CHECK(mode(2, 600000, 45));
+    wholeLines(r->uart.output);
+}
+void testStartupAxisModeLateInHeartbeat() {
+    startupModeLate(false, 0);   // The receive boundary at submit alone.
+    startupModeLate(true, 1000); // The heartbeat-derived cap alone.
+    startupModeLate(true, 0);    // Neither: the quiet cap still refuses; `startup age` decides.
+}
+// Backlog S70 (2026-12-14): checked startup had no exit; on the S2 the raw letters and `T` routes stayed refused
+// startup-policy until an MCU reset. `startup end` leaves it once every controlled lane has current released evidence
+// and nothing is held, queued or retained. It sends nothing and enables nothing, gives each lane its earlier
+// evidence-age cap back, keeps the reports readable, and the S2 console gives the startup-placed, never-armed axes'
+// blocks back to the heap. Refusals name their reason and change nothing.
+void testStartupEnd() {
+    scenario = "startup end";
+    std::unique_ptr<Rig> r(new Rig(false));
+    std::unique_ptr<RuntimeLanes> lanes(new RuntimeLanes(*r));
+    r->open();
+    std::unique_ptr<StartupAxes> s(new StartupAxes(*r));
+    // Node 1 released in mode 1; node 2 as after power-up, operation enabled (8037) in mode 0.
+    Drive& one = r->driver.drives[0];
+    one.status = 0x8050;
+    one.mode = 1;
+    one.monitor = uint16_t(one.monitor | L::MONITOR_RELEASED);
+    r->driver.drives[1].releaseWords = true;
+    E::ProbeConsole& console = r->live->console();
+    const auto cap = [&r](unsigned slot) { return r->services.node(uint8_t(slot))->maximumEvidenceAgeUs; };
+    const auto refused = [&r](const std::string& line, const char* reason) {
+        const size_t first = r->driver.requests.size();
+        const std::string reply = r->command(line, 60);
+        if (!has(reply, reason))
+            std::fprintf(stderr, "%s: %s\n", line.c_str(), reply.c_str());
+        CHECK(has(reply, "\"ok\":false") && has(reply, reason) && r->driver.requests.size() == first);
+    };
+    refused("@1 startup end", "startup_not_engaged");
+    CHECK(cap(0) == UINT64_MAX && cap(1) == UINT64_MAX);
+    CHECK(has(r->command("@2 startup start continue", 20), "\"ok\":true") && s->recipe.busy());
+    CHECK(cap(0) == 500000 && cap(1) == 500000);
+    refused("@3 startup end", "startup_busy");
+    s->settle();
+    CHECK(s->recipe.report(0).outcome == E::StartupOutcome::PASSED &&
+          s->recipe.report(1).outcome == E::StartupOutcome::PASSED);
+    CHECK(r->console.hasAxis(1) && r->console.hasAxis(2) && s->heap.used.size() == 6);
+    // Node 2 stands enabled: no released evidence.
+    CHECK(!s->recipe.allReleased());
+    refused("@4 startup end", "release_unproven");
+    // A retained result holds the console.
+    std::string reply = r->command("@5 mode 2 1", 1500);
+    CHECK(has(reply, "\"command\":\"mode\",\"ok\":true"));
+    refused("@6 startup end", "operation_retained");
+    freeResult(*r, reply, 7);
+    // Owner work in flight: `read state` admitted, its reads not yet answered. The console takes no second line
+    // meanwhile, so the end is asked of ProbeConsole directly, as the line would.
+    CHECK(has(r->command("@8 useaddr 2", 60), "\"ok\":true"));
+    const size_t mark = r->uart.output.size();
+    r->send("@18 read state");
+    for (unsigned i = 0; i < 20 && !r->firmware.owner().resources().active; ++i)
+        r->turn();
+    CHECK(r->firmware.owner().resources().active);
+    const size_t inFlight = r->driver.requests.size();
+    CHECK(std::string(console.endStartup(r->firmware.owner().lastTimeUs())) == "owner_busy");
+    CHECK(console.startupEngaged() && cap(0) == 500000 && cap(1) == 500000);
+    r->turns(600);
+    CHECK(has(r->uart.output.substr(mark), "\"outcome\":\"SUCCESS\""));
+    CHECK(r->downloadsFrom(inFlight) == 0);
+    freeResult(*r, r->uart.output.substr(mark), 19);
+    // Released through the console; the release withdraws the evidence the recipe read, so it is still refused.
+    reply = r->command("@9 motor-release 2", 1500);
+    CHECK(has(reply, "\"command\":\"motor-release\",\"ok\":true") && r->driver.drives[1].lastWord == 0x0006);
+    freeResult(*r, reply, 10);
+    refused("@11 startup end", "release_unproven");
+    CHECK(console.startupEngaged() && cap(0) == 500000 && cap(1) == 500000);
+    // The operator path: check again, then end within the per-axis budget.
+    CHECK(has(r->command("@12 startup start continue", 20), "\"ok\":true"));
+    s->settle();
+    CHECK(s->recipe.allReleased());
+    r->notices.clear();
+    const size_t beforeEnd = r->driver.requests.size();
+    const size_t eventsBefore = s->events.size();
+    reply = r->command("@13 startup end", 60);
+    CHECK(has(reply, "\"command\":\"startup\",\"ok\":true"));
+    CHECK(!console.startupEngaged() && cap(0) == UINT64_MAX && cap(1) == UINT64_MAX);
+    const E::ApplicationEvent* ended = s->events.event(s->events.size() - 1);
+    CHECK(s->events.size() == eventsBefore + 1 && ended && ended->kind == E::ApplicationEventKind::STARTUP &&
+          ended->channel == E::APPLICATION_EVENT_BUS && ended->detail == 2);
+    // Both startup-placed axes go back to the heap, one notice each; nothing is sent.
+    r->turns(20);
+    if (!has(r->notices, "CONSOLE startup ended; node=2 detached, nothing sent\n"))
+        std::fprintf(stderr, "notices: %s\n", r->notices.c_str());
+    CHECK(has(r->notices, "CONSOLE startup ended; node=1 detached, nothing sent\n") &&
+          has(r->notices, "CONSOLE startup ended; node=2 detached, nothing sent\n"));
+    CHECK(!r->console.hasAxis(1) && !r->console.hasAxis(2) && s->heap.used.empty());
+    // The reports stay readable; the raw bench input is the bench's again.
+    reply = r->command("@14 startup show 1", 60);
+    CHECK(has(reply, "\"engaged\":false") && has(reply, "\"outcome\":\"passed\"") && has(reply, "\"released\":true") &&
+          has(reply, "\"age_source\":\"none\",\"age_cap_us\":\"18446744073709551615\""));
+    CHECK(!E::startupBenchRefusal(console.startupEngaged(), 'T', true) &&
+          !E::startupBenchRefusal(console.startupEngaged(), 'u'));
+    refused("@15 startup end", "startup_not_engaged");
+    CHECK(r->driver.requests.size() == beforeEnd);
+    // `startup start` runs every check again and places the axes again; they go back at the next end.
+    CHECK(has(r->command("@16 startup start continue", 20), "\"ok\":true") && console.startupEngaged());
+    CHECK(cap(0) == 500000 && cap(1) == 500000);
+    s->settle();
+    CHECK(s->recipe.report(0).outcome == E::StartupOutcome::PASSED &&
+          s->recipe.report(1).outcome == E::StartupOutcome::PASSED && s->recipe.allReleased());
+    CHECK(r->console.hasAxis(1) && r->console.hasAxis(2) && s->heap.used.size() == 6);
+    CHECK(has(r->command("@17 startup end", 60), "\"ok\":true") && !console.startupEngaged());
+    r->turns(20);
+    CHECK(!r->console.hasAxis(1) && !r->console.hasAxis(2) && s->heap.used.empty());
+    // No startup policy is left: a drive boot-up starts no recheck, no acknowledgement gate and no stop of the
+    // other axis, and sends nothing. As on a console that never engaged startup, the boot-up leaves the node's SDO
+    // route unresolved until the bench's `y`/`z` marker reopens it; a later `startup start` would report it.
+    const size_t beforeBoot = r->driver.requests.size();
+    M::Frame boot = frame(0x702, 1);
+    boot.data[0] = 0;
+    r->driver.push(boot);
+    r->turns(2000);
+    CHECK(!s->recipe.busy() && !r->console.hasAxis(1) && !r->console.hasAxis(2));
+    CHECK(r->driver.requests.size() == beforeBoot && r->services.unresolved(1) && !r->services.unresolved(0));
+    wholeLines(r->uart.output);
+}
 int main() {
     testTwoArmedAxes();
     testCommissioningAttachment();
@@ -3112,6 +3378,8 @@ int main() {
     testCloseGivesConsoleBack();
     testStartupAxes();
     testStartupAxisSelection();
+    testStartupAxisModeLateInHeartbeat();
+    testStartupEnd();
     testGate();
     testInputAndOutput();
     testInputLoss();

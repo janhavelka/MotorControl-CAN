@@ -34,7 +34,8 @@ enum class ApplicationEventKind : uint8_t {
     SELF_REPAIR, ///< Explicit supervisor repair notification.
     STOP, ///< Stop operation observation; detail is supplied by the caller.
     DRIVE_REBOOT, ///< Drive boot-up observation or the application's inferred reboot after return.
-    STARTUP ///< Startup check or explicit configuration action; detail is supplied by the caller.
+    STARTUP ///< Startup check or explicit configuration action; detail is supplied by the caller
+            ///< (ProbeConsole: 1 started, 0 refused, 2 ended with `startup end`).
 };
 
 /** One observation in application processing order. */

@@ -45,6 +45,19 @@ struct StartupAxisReport {
 };
 /** @param outcome Retained disposition. @return Stable report name. */
 const char* startupOutcomeName(StartupOutcome outcome) noexcept;
+/** How the host evidence-age cap of one startup lane (SdoClient::setServiceAge) was chosen. */
+enum class StartupAgeSource : uint8_t {
+    NONE,      ///< This startup does not set the lane's cap: not begun for the lane, or ended.
+    QUIET,     ///< Automatic, no known nonzero producer heartbeat in the lane's current check: the quiet cap.
+    HEARTBEAT, ///< Automatic, the larger of the quiet cap and 1.5 times the 1017:00 producer time the check read.
+    SET        ///< The operator's explicit cap (StartupChecks::setAge).
+};
+/** @param source Cap source. @return Stable report name: "none", "auto-quiet", "auto-heartbeat" or "set". */
+const char* startupAgeSourceName(StartupAgeSource source) noexcept;
+/** Largest explicit evidence-age cap, 100 s in microseconds. It covers the automatic rule's largest value,
+ * 1.5 times the largest 1017:00 producer time (65,535 ms), 98.3 s. A larger cap would keep a boot-up or
+ * heartbeat observation current for minutes. */
+constexpr uint64_t STARTUP_AGE_LIMIT_US = 100000000;
 
 /** Single owner-task startup recipe. No receiver, controller, retry, downloads or automatic enable.
  * The caller drives the stop line to STOP before begin(), establishes the exclusive initial route
@@ -60,18 +73,56 @@ class StartupChecks {
     StartupChecks(ProbeApp& app, ProbeDevice& device, CanBusOwner& owner,
                   MotorControlCAN::CANOPEN::SdoClient& services) noexcept;
     /** Copy an explicit table and start bounded passive listening, then a per-axis read budget.
-     * passiveUs is also the board's host evidence-age cap: an INITIALIZING frame must not be
-     * treated as current forever when the drive's producer heartbeat is disabled.
      * Empty slots receive the board's explicitly selected predefined CANopen identifiers; existing
      * routes must match the table. No network request is generated here.
+     *
+     * Each controlled lane's host evidence-age cap (SdoClient::setServiceAge) is then this startup's,
+     * until end(). The value a lane had before the first begin() that set it is kept for end().
+     * A lane starts each check at quietAgeUs, or at its explicit setAge() value. When the check
+     * reads a nonzero producer heartbeat time h (1017:00, milliseconds), the lane's automatic cap
+     * becomes the larger of quietAgeUs and 1.5 h, as a heartbeat consumer time is sized. CiA 301
+     * only requires a consumer time longer than the producer time; the factor 1.5 is a common
+     * choice, not a number the standard sets. A lane whose heartbeat is disabled (0) or unknown keeps
+     * quietAgeUs, so that a boot-up (INITIALIZING) or older NMT observation does not stay current
+     * forever. The cap follows the 1017:00 value the lane's latest check read; a later change of
+     * that object takes effect at the next check or through setAge().
      * @param table Validated application table, copied on admission.
      * @param nowUs Nondecreasing supplied owner time in microseconds.
-     * @param passiveUs Board-selected nonzero passive window and host evidence-age cap, microseconds.
+     * @param passiveUs Board-selected nonzero passive listening window, microseconds.
      * @param axisBudgetUs Nonzero maximum check budget per axis, also the cap on positive release evidence age.
      * @param stopOthers True requests an explicit stop of other axes on a later reboot or loss; false leaves their policy unchanged.
-     * @return True when the passive verification started. False for invalid/busy storage or route setup failure. */
+     * @param quietAgeUs Nonzero host evidence-age cap, microseconds, for a lane with no known nonzero
+     * producer heartbeat, at most STARTUP_AGE_LIMIT_US.
+     * @return True when the passive verification started. False for invalid/busy storage, a cap the
+     * service store refused (no lane's cap changed then) or route setup failure. */
     bool begin(const AxisSettingsTable& table, uint64_t nowUs, uint64_t passiveUs,
-               uint64_t axisBudgetUs, bool stopOthers = true) noexcept;
+               uint64_t axisBudgetUs, bool stopOthers, uint64_t quietAgeUs) noexcept;
+    /** End this startup's control of the evidence-age caps: give each lane the cap it had before the
+     * first begin() that set it. Sends nothing and changes no report, table, outcome, acknowledgement or release evidence, so
+     * report() stays readable. The caller stops calling advance() and applying the motion gate; a
+     * later begin() runs the whole recipe again.
+     * @param nowUs Supplied time, not before the service store's last time.
+     * @return False, unchanged, while busy(), while a reboot's stop-others request (takeStopOthersMask) or
+     * reboot event (takeRebootMask) is not yet taken, or when the service store refused the time. */
+    bool end(uint64_t nowUs) noexcept;
+    /** Choose a lane's evidence-age cap explicitly, or return it to the automatic rule (begin()).
+     * RAM only: a later begin() keeps it and an MCU reset loses it. It applies at once while this
+     * startup sets the lane's cap (after a begin() that controlled the lane and before end()), and
+     * otherwise from the next begin() that controls the lane. Sends nothing.
+     * @param channel Zero-based lane below AXIS_SETTINGS_CAPACITY.
+     * @param ageUs Zero for the automatic rule, else 1..STARTUP_AGE_LIMIT_US microseconds.
+     * @param nowUs Supplied time, not before the service store's last time.
+     * @return False, unchanged, for an invalid lane or age, or when the service store refused the cap. */
+    bool setAge(unsigned channel, uint64_t ageUs, uint64_t nowUs) noexcept;
+    /** @param channel Zero-based lane. @return The explicit cap in microseconds, zero for the automatic rule. */
+    uint64_t ageSetting(unsigned channel) const noexcept {
+        return channel < AXIS_SETTINGS_CAPACITY ? ageSetUs_[channel] : 0;
+    }
+    /** @param channel Zero-based lane. @return How this startup chose the lane's current cap, NONE when it does not set it. */
+    StartupAgeSource ageSource(unsigned channel) const noexcept;
+    /** @param channel Zero-based lane. @return The lane's current host evidence-age cap in the service store,
+     * in microseconds (UINT64_MAX selects lifecycle-only validity), or zero without a node route. */
+    uint64_t serviceAge(unsigned channel) const noexcept;
     /** Advance once after the ordinary owner and device pass; no nested receive or service call.
      * @param nowUs Same monotonic processing microseconds as the completed owner turn.
      * @param status Latest runtime observations, copied for change detection during this call. */
@@ -142,6 +193,15 @@ class StartupChecks {
     uint64_t lastUs_ = 0, startedUs_ = 0, passiveUntil_ = 0, budgetUs_ = 0, cutoffUs_ = 0;
     PdoReadReview review_ = nullptr;
     void* reviewContext_ = nullptr;
+    // Evidence-age caps: the operator's explicit values (zero is automatic), the caps to give back at end(), the
+    // lanes whose cap this startup sets, and how each current cap was chosen.
+    uint64_t quietUs_ = 0;
+    uint64_t ageSetUs_[AXIS_SETTINGS_CAPACITY] = {};
+    uint64_t restoreAgeUs_[AXIS_SETTINGS_CAPACITY] = {};
+    StartupAgeSource ageSource_[AXIS_SETTINGS_CAPACITY] = {};
+    uint8_t ageLanes_ = 0;
+    uint64_t laneAge(unsigned channel, StartupAgeSource& source) const noexcept;
+    bool applyAge(unsigned channel, uint64_t nowUs) noexcept;
     bool ensureRoutes(const AxisSettingsTable&, uint64_t nowUs) noexcept;
     bool currentRoute(unsigned channel) const noexcept;
     void observe(uint64_t nowUs, const CanRuntimeStatus&) noexcept;

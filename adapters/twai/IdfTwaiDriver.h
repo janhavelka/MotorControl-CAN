@@ -107,7 +107,8 @@ class IdfTwaiDriver {
     TwaiSubmit submit(const MotorControlCAN::Frame&, uint32_t) noexcept;
     TwaiEvents events() noexcept;
     bool receive(ReceivedFrame&, uint64_t cutoffUs) noexcept;
-    void refreshReceiveBoundary() noexcept; // Caller holds mux_; reads time before empty FIFO proof.
+    // Caller holds mux_; reads time before empty FIFO proof. start, events, receive and a successful submit call it.
+    void refreshReceiveBoundary() noexcept;
     bool wakeOwner() noexcept; // From the TX-done and RX callbacks, outside the critical section.
     static bool txDone(twai_node_handle_t, const twai_tx_done_event_data_t*, void*);
     static bool rxDone(twai_node_handle_t, const twai_rx_done_event_data_t*, void*);

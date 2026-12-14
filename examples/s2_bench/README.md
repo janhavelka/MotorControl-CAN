@@ -856,7 +856,8 @@ discovery scan use the running bitrate, and the `CONSOLE open` line prints it. `
 1 Mbit/s. Host-tested; not yet run on the bench.
 
 **Checked startup.** In an image built with `CONFIG_MOTORCONTROLCAN_STARTUP_CHECKS`, an admitted `@ID startup start
-[stop|continue]` engages checked startup for the rest of the MCU boot. Raw bench letters other than `p`, `s`, `L` and
+[stop|continue]` engages checked startup until a granted `@ID startup end` (images before 2026-12-14 have no end, so
+it lasts for the rest of the MCU boot there). Raw bench letters other than `p`, `s`, `L` and
 `o` then answer `REFUSED reason=startup-policy; use shared console`, and every `T` line, the armings included, is
 refused `startup-policy`, because the raw producers would bypass the reboot gate. Since 2026-12-11 the startup table's
 drives are operated through the console without an arming and without an MCU reset (image P had no console axis in
@@ -918,6 +919,38 @@ The attached axis carries the startup row's units and native limits, no referenc
 
 `u` stays refused in this mode (`startup-policy`). Host-tested in `test/bench_console_test.cpp` (`testStartupAxes`,
 and `testStartupAxisSelection` for a heap that holds one axis); not yet run on the bench.
+
+**Evidence-age cap.** On image S (2026-12-14) `mode 2 1` and `mode 1 1` ended `INVALIDATED`, `the owner refused a
+prerequisite read`, with nothing sent, whenever the line came more than 500 ms after the node's last producer
+heartbeat (one per second). `startup start` had capped the host evidence age at its 500 ms passive window, and on that
+image no reply to console work qualified ordinary SDO service, so the service lapsed between heartbeats. Two changes
+address it, each enough alone in the host model: the TWAI shim now proves a receive boundary right after each
+transmit, so a reply qualifies service again, and the cap is a separate setting that follows the producer time each
+lane's check reads: 500 ms while 1017:00 is 0 or unread, otherwise the larger of 500 ms and 1.5 times the producer
+time (1.5 s for the bench's 1000 ms). `@ID startup show L` prints `age_source`, `age_cap_us` and `age_set_ms`;
+`@ID startup age L MS` (1 to 100000 ms) sets lane L's cap in RAM and `@ID startup age L auto` returns it to the rule.
+Host-tested in `testStartupAxisModeLateInHeartbeat`; not yet run on the bench.
+
+**Leaving checked startup.** `@ID startup end` (2026-12-14) is granted only when the recipe is idle, every controlled
+lane has released evidence from the recipe's own state read no older than its 10 s budget, and no owner work, SYNC,
+runtime job or retained result remains; otherwise it answers its reason (`startup_busy`, `release_unproven`,
+`operation_retained`, `owner_busy` and the others in the [CLI contract](../../docs/cli_contract.md)) and changes
+nothing. It sends nothing and enables nothing, clears no fault, stop-line state or report, and gives each lane the
+evidence-age cap it had before `startup start`. An admitted `motor-release`, `mode` or stop withdraws the released
+evidence, so after releasing a drive run `@ID startup start continue` again, then `@ID startup end`. Once it is
+granted, the raw bench letters and `T` routes are admitted again, and the bench gives back each axis it placed for
+startup that no arming named, one notice each, sending nothing:
+
+```text
+CONSOLE startup ended; node=N detached, nothing sent
+CONSOLE startup ended; node=N kept reason=R, nothing sent
+```
+
+`kept` gives disarmAxis's refusal; `u` gives those blocks back later. The route sessions stay with the bench route as
+after `u`. The motion gate, reboot recheck and stop of the other axis end with startup: a later drive boot-up leaves
+the node's route unresolved until `y` or `z`, as without startup, and a later `startup start` checks every lane
+again. `config save` and `log save` need engaged startup, so they are refused until then. Host-tested in
+`testStartupEnd`; not yet run on the bench.
 
 **Allocation.** Console, device and per-axis attachments use bounded cold storage
 in internal RAM; they are never allocated from the task stack. `u` gives the axes' blocks and then the

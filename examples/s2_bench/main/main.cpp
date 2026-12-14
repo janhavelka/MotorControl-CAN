@@ -895,7 +895,9 @@ bool axisStorage(E::FirmwareProbe& firmware, E::BenchConsole& console, E::BenchR
 // console axis, so `motor-release 2` was refused runtime_axis_lane_unavailable until an MCU reset. Each startup-table
 // node now gets its route, session and axis blocks the way an arming places them, once the recipe no longer holds
 // it (BenchConsole::followStartupAxes, which also attaches the axis again after a drive boot-up and lets the
-// selected node take the heap of an idle one). Placing, opening and attaching send nothing.
+// selected node take the heap of an idle one). Placing, opening and attaching send nothing. After a granted
+// `startup end` (2026-12-14) the same call gives each startup-placed axis that no arming named back to the heap
+// (disarmAxis), so that the raw letters and `T` routes, admitted again, find it; the route sessions stay.
 void followStartupAxes(E::FirmwareProbe& firmware, C::SdoClient& services, E::IdfTwaiDriver& driver,
                        E::BenchRoute*& route, E::BenchConsole& console, uint64_t now) {
     struct Storage {
@@ -1790,7 +1792,8 @@ void ownerTask(void*) {
                 line(firmware, commands->notice());
                 commands->clearNotice();
             }
-            // Checked startup: the startup table's console axes, without a T arming; nothing is sent.
+            // Checked startup: the startup table's console axes, without a T arming, given back after `startup
+            // end`; nothing is sent.
             followStartupAxes(firmware, services, driver, route, *commands, now);
         }
         phaseEnd(E::PassPhases::CONSOLE);

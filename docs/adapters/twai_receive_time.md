@@ -21,6 +21,13 @@ the prior boundary is retained. A frame completing after a successful check
 cannot precede the sampled lower bound. An in-progress frame may have started
 earlier, which is why this is explicitly a completed-frame bound.
 
+The shim makes this check when it starts, in each `events` and `receive` call,
+and after each successful SDK handoff in `submit`, inside the critical section
+that already holds the final captured-RX guard and the handoff. That last check
+follows the owner's handoff time, so a reply completing after the submission
+starts its interval after the handoff (see the S69 note below). A failed handoff
+checks nothing.
+
 Each RX callback copies the established lower bound and samples the clock after
 the SDK supplies the frame. That observation is the upper bound; it is never
 promoted to exact arrival. Previously copied frames retain their original
@@ -127,6 +134,17 @@ This note does not recompute that width: the retained summaries hold counters an
 latency histograms, not per-frame bounds. Soaks are communication evidence only,
 not electrical, sustained-load or motion qualification.
 
+On 2026-12-14 (backlog S69, image S) the same rule still lost service evidence
+for console work. That work is admitted during a pass and handed off at the
+pass tail at the owner's last processing time
+(`FirmwareProbe::dispatchAdmitted`). The shim's last empty check came earlier in
+that pass, and the reply completed before the next pass's check, so its interval
+started before the handoff: it settled its request and recorded nothing. With
+heartbeat ages above the 500 ms evidence cap of checked startup, ProbeMotion's
+`1001:00` prerequisite was then refused. The shim now also checks the boundary
+right after a successful SDK handoff, which follows the owner's handoff time on
+the same clock. The rule itself is unchanged.
+
 Residual risk. Bounds are host processing windows, not wire time. On the S2, `L`
 is the shim's last proven-empty FIFO check and `U` is the ISR's clock sample
 after the SDK supplies the frame. Neither is a hardware timestamp. `handoff` is
@@ -141,8 +159,9 @@ shim boundary needs this review again.
 
 `test/twai_driver_test.cpp` compiles the actual shim against narrow SDK fakes.
 Its timing cases exercise delayed callbacks, pending hardware FIFO despite an
-empty software ring, arrivals on either side of the empty check, future-frame
-deferral, restart and invalid clocks. `test/network_receive_time_test.cpp` checks
+empty software ring, arrivals on either side of the empty check, the check after
+a successful submission (and none after a nonempty hardware FIFO or a refused
+handoff), future-frame deferral, restart and invalid clocks. `test/network_receive_time_test.cpp` checks
 age boundaries, interval ambiguity, lifecycle/NMT fences, unchanged SDO deadlines,
 stale-response quarantine and every SDO qualification row above.
 `test/bounded_service_test.cpp` runs the session's writes, enable words and

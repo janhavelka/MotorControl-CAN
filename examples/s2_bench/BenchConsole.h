@@ -90,9 +90,10 @@ const char* trialLineRefusal(const BenchHolds& holds) noexcept;
 /** @return Refusal when another dump owns the single UART cursor or there is no terminal. */
 const char* dumpRefusal(const BenchHolds& holds, bool terminal) noexcept;
 /** The checked-startup policy for the bench's own input. While checked startup is engaged
- * (ProbeConsole::startupEngaged), the drives are operated through the shared console only: its runtime
- * applies the startup and reboot gate, and the raw bench producers do not. The startup table's console
- * axes are attached without a `T` arming (BenchConsole::followStartupAxis).
+ * (ProbeConsole::startupEngaged, from `startup start` until a granted `startup end`), the drives are operated
+ * through the shared console only: its runtime applies the startup and reboot gate, and the raw bench
+ * producers do not. The startup table's console axes are attached without a `T` arming
+ * (BenchConsole::followStartupAxis). After `startup end` this returns null for every byte again.
  * @param engaged Whether the console's checked-startup policy is engaged.
  * @param command The first byte of a bench command at idle. For a complete `T` route line, pass 'T' with
  * line true.
@@ -313,7 +314,16 @@ class BenchConsole {
      * - `CONSOLE startup axis node=N refused reason=memory; nothing sent`
      * - `CONSOLE startup axis node=N detached for node=M reason=memory; nothing sent`
      * - followStartupAxis's attachment notice.
-     * @param placement main.cpp's storage; nothing happens without its function.
+     *
+     * Once startup is no longer engaged (a granted `startup end`, 2026-12-14), each axis this function placed
+     * and no arming named since is given back with disarmAxis, as yieldStartupAxis would, so that the raw
+     * letters and `T` routes find the heap again. An axis an arming named stays with its arming. Nothing is
+     * sent and nothing changes on a drive; one notice each:
+     * - `CONSOLE startup ended; node=N detached, nothing sent`
+     * - `CONSOLE startup ended; node=N kept reason=R, nothing sent` (R is disarmAxis's refusal; `u` gives the
+     *   blocks back later.)
+     * @param placement main.cpp's storage; nothing happens without its function. The end of startup is
+     * followed without it.
      * @param nowUs Supplied time, at least owner time. */
     void followStartupAxes(const StartupPlacement& placement, uint64_t nowUs) noexcept;
     /** Checked startup: give back another node's startup axis blocks so that @p node can be placed. Only an
@@ -478,6 +488,7 @@ class BenchConsole {
     void nameStop(unsigned node, uint64_t nowUs) noexcept;
     unsigned selectedNode() const noexcept;
     void applyArming(uint64_t nowUs) noexcept;
+    void endStartupAxes() noexcept; ///< followStartupAxes after startup ends: give the startup-placed axes back.
     const char* arm(BenchAxis& axis, uint64_t nowUs) noexcept;
     bool fault(unsigned node) const noexcept;
     const char* lineGate(const ConsoleLine&, uint64_t, const BenchActivity&, uint64_t&) noexcept;
@@ -540,6 +551,8 @@ class BenchConsole {
     // followStartupAxes: a refused placement waits for its retry time; a yield is tried once per selection.
     uint64_t startupRetryUs_[BENCH_ROUTE_SLOTS] = {};
     bool startupRefused_[BENCH_ROUTE_SLOTS] = {};
+    // Axes followStartupAxes placed; endStartupAxes gives them back once startup ends. disarmAxis clears them.
+    bool startupPlaced_[BENCH_ROUTE_SLOTS] = {};
     unsigned yieldSelection_ = 0;
     bool yieldTried_ = false;
 };

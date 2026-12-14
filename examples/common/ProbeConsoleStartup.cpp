@@ -118,16 +118,35 @@ const AxisSettings* ProbeConsole::startupAxisSettings(const M::Binding& binding)
     const auto& row = startup_->table().axes[binding.logicalAxisId - 1];
     return binding.endpoint.address == row.nodeId ? &row : nullptr;
 }
-bool ProbeConsole::beginStartup(uint64_t now, uint64_t passive, uint64_t budget, bool stopOthers) noexcept {
+bool ProbeConsole::beginStartup(uint64_t now, uint64_t passive, uint64_t budget, bool stopOthers,
+                                uint64_t quietAgeUs) noexcept {
     if (!startup_ || retainsOperation() || (runtime_ && (runtime_->jobActive() || runtime_->pendingTyped())) ||
         owner_.resources().syncArmed || startup_->busy()) return false;
     if (nodes_ && !nodes_->matchesSettings(*axisSettings_)) return false;
     if (stopLine_ && !stopLine_->stop(StopLineCause::REQUEST, now)) return false;
     if (startupOpen_ && !startupOpen_(startupOpenContext_)) return false;
-    const bool began = startup_->begin(*axisSettings_, now, passive, budget, stopOthers);
+    const bool began = startup_->begin(*axisSettings_, now, passive, budget, stopOthers, quietAgeUs);
     startupEngaged_ = startupEngaged_ || began;
     if (eventLog_) eventLog_->append(ApplicationEventKind::STARTUP, now, APPLICATION_EVENT_BUS, began);
     return began;
+}
+const char* ProbeConsole::endStartup(uint64_t now) noexcept {
+    if (!startup_ || !startupEngaged_) return "startup_not_engaged";
+    if (startup_->busy()) return "startup_busy";
+    const auto resources = owner_.resources();
+    if (resources.active || resources.queued || resources.nmtPending) return "owner_busy";
+    if (resources.syncArmed || resources.syncPending || resources.syncTxPending || (sync_ && sync_->active()))
+        return "sync_active";
+    if (runtime_ && (runtime_->jobActive() || runtime_->pendingTyped())) return "runtime_busy";
+    if (retainsOperation()) return "operation_retained";
+    if (resources.inhibited) return "controller_inhibited";
+    // The same released evidence a flash write needs: each controlled lane current, released (2100 released and
+    // not switched on) and read no longer ago than the per-axis budget. Unknown is not released.
+    if (!startup_->allReleased()) return "release_unproven";
+    if (!startup_->end(now)) return "startup_refused";
+    startupEngaged_ = false;
+    if (eventLog_) eventLog_->append(ApplicationEventKind::STARTUP, now, APPLICATION_EVENT_BUS, 2);
+    return nullptr;
 }
 bool ProbeConsole::startupAllowsDispatch(const CanCommand& command, const ConsoleLine* line) noexcept {
     const bool urgentStop = command.kind == CanCommandKind::STOP || command.kind == CanCommandKind::GROUP_STOP ||
@@ -339,8 +358,22 @@ void ProbeConsole::dispatchStartup(const ConsoleLine& line, uint64_t now) noexce
                      unsigned(event->channel), (unsigned long)event->detail);
         } else { reject("invalid_arguments"); return; }
     } else if (is(action, "start") && (line.count == 2 || (line.count == 3 && (is(line.token(2), "continue") || is(line.token(2), "stop"))))) {
-        if (!beginStartup(now, 500000, 10000000, !is(line.token(2), "continue"))) { reject("startup_refused"); return; }
+        // 500 ms passive window; 500 ms evidence-age cap for a lane whose producer heartbeat is disabled or unknown.
+        if (!beginStartup(now, 500000, 10000000, !is(line.token(2), "continue"), 500000)) { reject("startup_refused"); return; }
         text.add(line.json ? ",\"ok\":true" : "OK startup checks started");
+    } else if (is(action, "end") && line.count == 2) {
+        if (const char* refusal = endStartup(now)) { reject(refusal); return; }
+        text.add(line.json ? ",\"ok\":true" : "OK startup ended; nothing sent");
+    } else if (is(action, "age") && line.count == 4 && integer(line.token(2), 0, AXIS_SETTINGS_CAPACITY - 1, lane)) {
+        int64_t ms = 0;
+        if (!is(line.token(3), "auto") && !integer(line.token(3), 1, int64_t(STARTUP_AGE_LIMIT_US / 1000), ms)) {
+            reject("invalid_arguments"); return;
+        }
+        if (!startup_->setAge(unsigned(lane), uint64_t(ms) * 1000, now)) { reject("age_refused"); return; }
+        text.add(line.json ? ",\"ok\":true,\"axis\":%ld,\"age_set_ms\":%ld,\"age_source\":\"%s\",\"age_cap_us\":\"%llu\"" :
+                 "OK axis=%ld age_set_ms=%ld age_source=%s age_cap_us=%llu", long(lane), long(ms),
+                 startupAgeSourceName(startup_->ageSource(unsigned(lane))),
+                 (unsigned long long)startup_->serviceAge(unsigned(lane)));
     } else if (is(action, "ack") && line.count == 3 && integer(line.token(2), 0, 1, lane)) {
         if (!startupEngaged_ || !startup_->acknowledge(unsigned(lane))) { reject("ack_refused"); return; }
         text.add(line.json ? ",\"ok\":true" : "OK acknowledged");
@@ -362,15 +395,21 @@ void ProbeConsole::dispatchStartup(const ConsoleLine& line, uint64_t now) noexce
                  "index=%04x:%02x expected=%lu observed=%lu", unsigned(m.index), unsigned(m.subindex),
                  (unsigned long)m.expected, (unsigned long)m.observed);
     } else if (is(action, "show") && (line.count == 2 || (line.count == 3 && integer(line.token(2), 0, 1, lane)))) {
-        text.add(line.json ? ",\"ok\":true,\"ready\":%s,\"busy\":%s,\"axis\":%ld,\"motion_allowed\":%s" :
-                 "ready=%s busy=%s axis=%ld motion_allowed=%s", startup_->ready() ? "true" : "false", startup_->busy() ? "true" : "false", long(lane),
-                 startup_->allowsMotion(unsigned(lane)) ? "true" : "false");
+        text.add(line.json ? ",\"ok\":true,\"ready\":%s,\"busy\":%s,\"axis\":%ld,\"motion_allowed\":%s,\"engaged\":%s" :
+                 "ready=%s busy=%s axis=%ld motion_allowed=%s engaged=%s", startup_->ready() ? "true" : "false", startup_->busy() ? "true" : "false", long(lane),
+                 startup_->allowsMotion(unsigned(lane)) ? "true" : "false", startupEngaged_ ? "true" : "false");
         const auto& r = startup_->report(unsigned(lane));
         text.add(line.json ? ",\"outcome\":\"%s\",\"heard\":%s,\"answered\":%s,\"unresolved\":%s,\"released\":%s,\"heartbeat_known\":%s,\"heartbeat\":%u,\"firmware_unqualified\":%s,\"mismatch_count\":%u" :
                  " outcome=%s heard=%s answered=%s unresolved=%s released=%s heartbeat_known=%s heartbeat=%u firmware_unqualified=%s mismatch_count=%u",
                  startupOutcomeName(r.outcome), r.heard ? "true" : "false", r.answered ? "true" : "false", r.unresolved ? "true" : "false",
                  r.released ? "true" : "false", r.heartbeatKnown ? "true" : "false", unsigned(r.heartbeat),
                  r.identity.firmwareUnqualified ? "true" : "false", unsigned(r.mismatchCount));
+        // The lane's host evidence-age cap: how the startup chose it ("none" once it does not set it), the value the
+        // service store holds (18446744073709551615 is lifecycle-only validity) and the explicit setting (0 automatic).
+        text.add(line.json ? ",\"age_source\":\"%s\",\"age_cap_us\":\"%llu\",\"age_set_ms\":%lu" :
+                 " age_source=%s age_cap_us=%llu age_set_ms=%lu", startupAgeSourceName(startup_->ageSource(unsigned(lane))),
+                 (unsigned long long)startup_->serviceAge(unsigned(lane)),
+                 (unsigned long)(startup_->ageSetting(unsigned(lane)) / 1000));
     } else { reject("invalid_arguments"); return; }
     publish();
 }

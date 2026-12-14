@@ -151,7 +151,9 @@ const char* startupBenchRefusal(bool engaged, uint8_t command, bool line) noexce
 ConsoleGate benchConsoleGate(const ConsoleLine& line) noexcept {
     const char* name = line.token(0);
     const char* first = line.token(1);
-    if ((is(name, "startup") && is(first, "start")) ||
+    // `startup end` and `startup age` send nothing, but they change the shared policy: the raw producers' gate and
+    // the owner's evidence-age caps.
+    if ((is(name, "startup") && (is(first, "start") || is(first, "end") || is(first, "age"))) ||
         ((is(name, "config") || is(name, "log")) && is(first, "save")) ||
         (is(name, "log") && is(first, "reset-test")))
         return ConsoleGate::IDLE_BENCH;
@@ -457,6 +459,7 @@ BENCH_CONSOLE_NOINLINE const char* BenchConsole::disarmAxis(unsigned node) noexc
     records_[slot] = nullptr;
     placedOver_[slot] = nullptr;
     placedBy_[slot] = BenchAllocator();
+    startupPlaced_[slot] = false;
     budgets_[slot] = StopBudget(); // A new arming names them again.
     if (attached_ == node)
         attached_ = 0;
@@ -563,7 +566,11 @@ BENCH_CONSOLE_NOINLINE const char* BenchConsole::followStartupAxis(unsigned node
     return nullptr;
 }
 BENCH_CONSOLE_NOINLINE void BenchConsole::followStartupAxes(const StartupPlacement& placement, uint64_t now) noexcept {
-    if (!console_.startupEngaged() || !placement.place)
+    if (!console_.startupEngaged()) {
+        endStartupAxes();
+        return;
+    }
+    if (!placement.place)
         return;
     const unsigned selected = selectedTableNode();
     if (selected != yieldSelection_) {
@@ -622,10 +629,31 @@ BENCH_CONSOLE_NOINLINE void BenchConsole::followStartupAxes(const StartupPlaceme
                 startupRetryUs_[slot] = now + 1000000;
                 continue;
             }
+            startupPlaced_[slot] = true;
         }
         startupRefused_[slot] = false;
         if (placedOver_[slot]) // An attachAxis axis is the caller's own and stays as it is.
             followStartupAxis(node, *placedOver_[slot], now);
+    }
+}
+BENCH_CONSOLE_NOINLINE void BenchConsole::endStartupAxes() noexcept {
+    for (unsigned slot = 0; slot < BENCH_ROUTE_SLOTS; ++slot) {
+        if (!startupPlaced_[slot])
+            continue;
+        // One notice per response, as followStartupAxes writes them; the rest waits for a later pass.
+        if (notice_[0] || !console_.drained() || outputPending())
+            return;
+        startupPlaced_[slot] = false;
+        const unsigned node = nodeAt(slot);
+        const BenchAxis* axis = axes_[slot];
+        // Only an axis no arming named, as yieldStartupAxis gives back: its stop is the bench route's alone.
+        if (!node || !axis || axis->armedTrial || budgets_[slot].named)
+            continue;
+        if (const char* kept = disarmAxis(node))
+            std::snprintf(notice_, sizeof notice_, "CONSOLE startup ended; node=%u kept reason=%s, nothing sent\n",
+                          node, kept);
+        else
+            std::snprintf(notice_, sizeof notice_, "CONSOLE startup ended; node=%u detached, nothing sent\n", node);
     }
 }
 unsigned BenchConsole::yieldStartupAxis(unsigned node) noexcept {

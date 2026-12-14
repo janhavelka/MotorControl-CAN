@@ -103,7 +103,8 @@ void CanRuntimeMotion::submitLine(const ConsoleLine& line, const char* bytes, si
     // is the documented way back after a long absence stopped reuse, and it is needed exactly while the node is
     // Offline: gating it closed that path (S2 2026-12-10, node 2 unplugged: refused node_unavailable).
     c.localPolicyAccess = (c.inspectOnly && !is(name,"startup")) || is(name,"host") || is(name,"useaddr") ||
-                          is(name,"reuse") || is(name,"txlifetime") || (is(name,"startup") && is(first,"show"));
+                          is(name,"reuse") || is(name,"txlifetime") ||
+                          (is(name,"startup") && (is(first,"show") || is(first,"age")));
     c.passiveQuery = is(name,"status") || is(name,"health") || is(name,"result") ||
         (is(name,"job") && is(first,"status")) || (is(name,"log") && is(first,"show")) ||
         (is(name,"repair") && (is(first,"status") || is(first,"queue") || is(first,"bus") ||

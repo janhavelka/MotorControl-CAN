@@ -26,6 +26,15 @@ const char* startupOutcomeName(StartupOutcome outcome) noexcept {
     }
     return "unknown";
 }
+const char* startupAgeSourceName(StartupAgeSource source) noexcept {
+    switch (source) {
+    case StartupAgeSource::NONE: return "none";
+    case StartupAgeSource::QUIET: return "auto-quiet";
+    case StartupAgeSource::HEARTBEAT: return "auto-heartbeat";
+    case StartupAgeSource::SET: return "set";
+    }
+    return "unknown";
+}
 StartupChecks::StartupChecks(ProbeApp& app, ProbeDevice& device, CanBusOwner& owner,
                              C::SdoClient& services) noexcept
     : app_(app), device_(device), owner_(owner), services_(services) {}
@@ -75,17 +84,73 @@ bool StartupChecks::ensureRoutes(const AxisSettingsTable& table, uint64_t now) n
     }
     return true;
 }
+uint64_t StartupChecks::laneAge(unsigned ch, StartupAgeSource& source) const noexcept {
+    if (ageSetUs_[ch]) {
+        source = StartupAgeSource::SET;
+        return ageSetUs_[ch];
+    }
+    const auto& r = reports_[ch];
+    if (!r.heartbeatKnown || !r.heartbeat) {
+        source = StartupAgeSource::QUIET;
+        return quietUs_;
+    }
+    // Sized as a heartbeat consumer time. CiA 301 only requires the consumer time to exceed the producer
+    // time; 1.5 times the producer time is a common choice, not a number the standard sets.
+    source = StartupAgeSource::HEARTBEAT;
+    const uint64_t consumer = uint64_t(r.heartbeat) * 1500u;
+    return consumer > quietUs_ ? consumer : quietUs_;
+}
+bool StartupChecks::applyAge(unsigned ch, uint64_t now) noexcept {
+    if (ch >= AXIS_SETTINGS_CAPACITY || !(ageLanes_ & bit(ch)))
+        return true; // Not this startup's cap now: the next begin() that controls the lane applies it.
+    StartupAgeSource source = StartupAgeSource::NONE;
+    const uint64_t age = laneAge(ch, source);
+    if (!services_.setServiceAge(uint8_t(ch), age, now))
+        return false;
+    ageSource_[ch] = source;
+    return true;
+}
 bool StartupChecks::begin(const AxisSettingsTable& table, uint64_t now, uint64_t passiveUs,
-                          uint64_t axisBudgetUs, bool stopOthers) noexcept {
-    if (busy() || !validAxisSettings(table) || !passiveUs || !axisBudgetUs || now < lastUs_ || now < owner_.lastTimeUs() ||
+                          uint64_t axisBudgetUs, bool stopOthers, uint64_t quietAgeUs) noexcept {
+    if (busy() || !validAxisSettings(table) || !passiveUs || !axisBudgetUs || !quietAgeUs ||
+        quietAgeUs > STARTUP_AGE_LIMIT_US || now < lastUs_ || now < owner_.lastTimeUs() ||
         now > uint64_t(INT64_MAX) || passiveUs > uint64_t(INT64_MAX) - now ||
         axisBudgetUs > uint64_t(INT64_MAX) - now - passiveUs ||
         app_.readContext().state != M::ReadState::EMPTY || device_.discovery().active() ||
         device_.discovery().complete() || !ensureRoutes(table, now))
         return false;
-    for (uint8_t ch = 0; ch < AXIS_SETTINGS_CAPACITY; ++ch)
-        if (controlled(table.axes[ch]) && !services_.setServiceAge(ch, passiveUs, now))
+    // Each controlled lane starts at the quiet cap, or its explicit one, until its check reads 1017:00. A lane's cap
+    // before the first begin that set it is what end() gives back; one no longer controlled gets it back now.
+    // A refusal gives the lanes set so far their caps back.
+    uint64_t previous[AXIS_SETTINGS_CAPACITY] = {};
+    uint8_t lanes = 0;
+    for (uint8_t ch = 0; ch < AXIS_SETTINGS_CAPACITY; ++ch) {
+        if (!controlled(table.axes[ch]))
+            continue;
+        const auto* node = services_.node(ch);
+        if (node)
+            previous[ch] = node->maximumEvidenceAgeUs;
+        if (!node || !services_.setServiceAge(ch, ageSetUs_[ch] ? ageSetUs_[ch] : quietAgeUs, now)) {
+            for (uint8_t i = 0; i < ch; ++i)
+                if (lanes & bit(i))
+                    services_.setServiceAge(i, previous[i], now);
             return false;
+        }
+        lanes |= bit(ch);
+    }
+    for (uint8_t ch = 0; ch < AXIS_SETTINGS_CAPACITY; ++ch) {
+        if (lanes & bit(ch)) {
+            if (!(ageLanes_ & bit(ch)))
+                restoreAgeUs_[ch] = previous[ch];
+            ageSource_[ch] = ageSetUs_[ch] ? StartupAgeSource::SET : StartupAgeSource::QUIET;
+        } else if (!(ageLanes_ & bit(ch)) || services_.setServiceAge(ch, restoreAgeUs_[ch], now)) {
+            ageSource_[ch] = StartupAgeSource::NONE;
+        } else {
+            lanes |= bit(ch); // Kept for end(), with the cap it has.
+        }
+    }
+    ageLanes_ = lanes;
+    quietUs_ = quietAgeUs;
     table_ = table;
     checkedLanes_ = bootRepair_ = 0;
     unsigned row = 0;
@@ -114,6 +179,37 @@ bool StartupChecks::begin(const AxisSettingsTable& table, uint64_t now, uint64_t
     budgetUs_ = axisBudgetUs;
     phase_ = Phase::PASSIVE;
     return true;
+}
+bool StartupChecks::end(uint64_t now) noexcept {
+    // A reboot's stop-others request or event not yet taken is the caller's to act on first.
+    if (busy() || stopMask_ || rebootMask_)
+        return false;
+    // The store refuses only an earlier time, which the first call would show: a refusal changed no lane. A lane
+    // whose network route is gone has no cap left to give back.
+    for (uint8_t ch = 0; ch < AXIS_SETTINGS_CAPACITY; ++ch)
+        if ((ageLanes_ & bit(ch)) && services_.node(ch) && !services_.setServiceAge(ch, restoreAgeUs_[ch], now))
+            return false;
+    ageLanes_ = 0;
+    for (auto& source : ageSource_)
+        source = StartupAgeSource::NONE;
+    return true;
+}
+bool StartupChecks::setAge(unsigned ch, uint64_t ageUs, uint64_t now) noexcept {
+    if (ch >= AXIS_SETTINGS_CAPACITY || ageUs > STARTUP_AGE_LIMIT_US)
+        return false;
+    const uint64_t previous = ageSetUs_[ch];
+    ageSetUs_[ch] = ageUs;
+    if (applyAge(ch, now))
+        return true;
+    ageSetUs_[ch] = previous;
+    return false;
+}
+StartupAgeSource StartupChecks::ageSource(unsigned ch) const noexcept {
+    return ch < AXIS_SETTINGS_CAPACITY && (ageLanes_ & bit(ch)) ? ageSource_[ch] : StartupAgeSource::NONE;
+}
+uint64_t StartupChecks::serviceAge(unsigned ch) const noexcept {
+    const auto* node = ch < AXIS_SETTINGS_CAPACITY ? services_.node(uint8_t(ch)) : nullptr;
+    return node ? node->maximumEvidenceAgeUs : 0;
 }
 bool StartupChecks::holdsNode(unsigned channel) const noexcept {
     if (!started_ || channel >= AXIS_SETTINGS_CAPACITY) return false;
@@ -517,6 +613,8 @@ void StartupChecks::finishReadback(uint64_t now) noexcept {
                 if (step_ == 3 && v.object.index == 0x1017) {
                     r.heartbeatKnown = true; r.heartbeat = uint16_t(v.raw);
                     if (a.expectHeartbeat) compare(v.object.index, v.object.subindex, a.heartbeat, v.raw);
+                    // The read producer time sizes the lane's automatic evidence-age cap (begin()).
+                    applyAge(channel_, now);
                 } else if (step_ == 4 && (v.object.index == 0x6083 || v.object.index == 0x6084)) {
                     compare(v.object.index, 0, v.object.index == 0x6083 ? a.accelerationMs : a.decelerationMs, v.raw);
                 } else if (step_ == 5 && v.object.subindex) {
@@ -567,6 +665,7 @@ void StartupChecks::advance(uint64_t now, const CanRuntimeStatus& status) noexce
         const bool heard = r.heard, rebooted = r.rebooted;
         new (&r) StartupAxisReport();
         r.heard = heard; r.rebooted = rebooted;
+        applyAge(channel_, now); // A new check has read no producer time yet: the quiet or explicit cap.
         cutoffUs_ = budgetUs_ <= uint64_t(INT64_MAX) - now ? now + budgetUs_ : uint64_t(INT64_MAX);
         step_ = 0;
         startStep(now);

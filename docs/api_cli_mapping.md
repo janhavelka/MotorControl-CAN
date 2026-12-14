@@ -360,5 +360,7 @@ record-size reasons.
 | --- | --- | --- |
 | Verify selected axis table | `StartupChecks::begin/advance/report` | `startup start/show/mismatch` |
 | Explicit reboot acknowledgement | `StartupChecks::acknowledge` | `startup ack AXIS` |
+| Startup host evidence-age cap | `StartupChecks::begin` (quiet cap), `setAge`, `ageSource`, `serviceAge` | `startup age AXIS auto\|MS`, `startup show` |
+| Leave checked startup | `ProbeConsole::endStartup`, `StartupChecks::end` | `startup end` |
 | Application axis table | `AxisSettingsStore::load/save`, `validAxisSettings` | `config show/set/save/load/defaults` |
 | Application event history | `ApplicationEventLog::append/recordReset/event/clear/save` | `log show/clear/save` |

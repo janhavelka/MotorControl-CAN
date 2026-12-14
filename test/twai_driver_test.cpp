@@ -460,6 +460,54 @@ void receiveIntervalsUseOnlyProvenEmptyIngress() {
     stop(driver);
 }
 
+// Backlog S69 (2026-12-14): a successful submission proves its own empty boundary, so a reply that completes
+// before the next receive or events call starts its interval at the submission, not at an earlier poll.
+void submissionProvesAReceiveBoundary() {
+    reset();
+    sdk.nowUs = 10;
+    E::IdfTwaiDriver instance;
+    auto driver = instance.driver();
+    CHECK(driver.start(driver.context, config(), 1));
+    sdk.nowUs = 50;
+    CHECK(driver.submit(driver.context, frame(), 1) == E::TwaiSubmit::SENT);
+    sdk.nowUs = 55;
+    sdk.done(true);
+    sdk.nowUs = 60; // The reply's callback, with no receive or events call since the submission.
+    sdk.receive(0x581, 8);
+    O::ReceivedFrame copied;
+    CHECK(driver.receive(driver.context, copied, 60) && copied.frame.id == 0x581);
+    CHECK(copied.receiveBoundsKnown && copied.receivedEarliestUs == 50 && copied.receivedLatestUs == 60);
+    CHECK(driver.events(driver.context).txDone);
+
+    // A frame in the hardware FIFO at the submission keeps the prior boundary (70, from events).
+    sdk.nowUs = 70;
+    CHECK(!driver.events(driver.context).rxPending);
+    sdk.nowUs = 80;
+    sdk.hardwareRxCount = 1;
+    CHECK(driver.submit(driver.context, frame(), 2) == E::TwaiSubmit::SENT);
+    sdk.hardwareRxCount = 0;
+    sdk.nowUs = 90;
+    sdk.receive(0x701, 1);
+    CHECK(driver.receive(driver.context, copied, 90));
+    CHECK(copied.receivedEarliestUs == 70 && copied.receivedLatestUs == 90);
+    sdk.done(true);
+    CHECK(driver.events(driver.context).txDone);
+
+    // A refused SDK handoff proves nothing either: the boundary stays at the last check (100, from events).
+    sdk.nowUs = 100;
+    CHECK(!driver.events(driver.context).rxPending);
+    sdk.nowUs = 110;
+    sdk.fail = Call::SUBMIT;
+    sdk.failEnabled = true;
+    CHECK(driver.submit(driver.context, frame(), 3) == E::TwaiSubmit::FAILED_UNSENT);
+    sdk.failEnabled = false;
+    sdk.nowUs = 120;
+    sdk.receive(0x701, 1);
+    CHECK(driver.receive(driver.context, copied, 120));
+    CHECK(copied.receivedEarliestUs == 100 && copied.receivedLatestUs == 120);
+    stop(driver);
+}
+
 void receiveClockFailureInhibitsQualification() {
     for (unsigned caseNumber = 0; caseNumber < 3; ++caseNumber) {
         reset(); sdk.nowUs = 10;
@@ -1026,6 +1074,7 @@ int main() {
     gpioValidationMatchesPinnedS3();
     actualReceiveCallbacksValidateBeforePublishing();
     receiveIntervalsUseOnlyProvenEmptyIngress();
+    submissionProvesAReceiveBoundary();
     receiveClockFailureInhibitsQualification();
     actualTxCallbacksOwnAndCorrelate();
     submissionFailureAndBusOffRemainExplicit();

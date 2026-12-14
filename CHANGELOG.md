@@ -562,7 +562,30 @@ Examples, console and tools:
   Observed on S2 image S (2026-12-14): the attach notice, the detach on `useaddr` and
   `motor-release 2` worked, but `mode` was refused "the owner refused a prerequisite read"
   once the last heartbeat was more than 500 ms old, because `startup start` caps the
-  evidence age at 500 ms (backlog S69, open).
+  evidence age at 500 ms (backlog S69, fixed in the next two entries).
+- TWAI adapter: `IdfTwaiDriver::submit` proves a receive boundary after each successful SDK
+  handoff. Before, an S2 console reply's receive interval started at the pass's earlier
+  empty check, before its own handoff, so the reply settled its request but never counted as
+  service evidence (backlog S69). Replies that complete after their submission now qualify
+  ordinary SDO service; the qualification rule is unchanged
+  ([receive-time contract](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/adapters/twai_receive_time.md)).
+  Host-tested.
+- Checked startup: the evidence-age cap is no longer the 500 ms passive window.
+  `StartupChecks::begin` takes a separate quiet cap (the console passes 500 ms) for a lane
+  whose producer heartbeat is off or unknown; once a lane's check reads a nonzero `1017:00`,
+  its cap becomes the larger of the quiet cap and 1.5 times that producer time (CiA 301 only
+  requires a consumer time longer than the producer time; 1.5 is a common choice).
+  `startup age AXIS auto|MS` sets a lane's cap explicitly (RAM only), and `startup show`
+  reports `age_source`, `age_cap_us` and `age_set_ms`. Host-tested (backlog S69).
+- Checked startup can be left without an MCU reset: `startup end` (backlog S70). It is
+  refused with a named reason (`startup_busy`, `owner_busy`, `sync_active`, `runtime_busy`,
+  `operation_retained`, `controller_inhibited`, `release_unproven`, `startup_refused`)
+  unless every controlled lane has released evidence from the last 10 s and nothing is
+  pending; `startup start continue` rechecks. It sends nothing, enables nothing, clears no
+  fault, uncertainty or report, gives each lane its earlier evidence-age cap back and logs a
+  `STARTUP` event with detail 2. On the S2 the startup-placed axes that no arming named are
+  given back (`CONSOLE startup ended; node=N detached, nothing sent`) and the raw letters and
+  `T` routes are admitted again. Host-tested.
 - S2 bench heap: `SaveWork` is placed for each save, restore or backup-compare route and
   given back with `RouteWork` once the record is released. Before, the first such route
   kept it for the MCU boot and split the heap: on image P, after `u`, a restore and a save,

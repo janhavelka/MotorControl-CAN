@@ -4,6 +4,7 @@
 #include "HeadlessJob.h"
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 namespace M = MotorControlCAN;
 namespace C = M::CANOPEN;
@@ -171,13 +172,13 @@ struct Rig {
         }, this);
     }
     void begin(bool stopOthers = true) {
-        CHECK(startup.begin(table, now, 5, 10000, stopOthers));
+        // A quiet cap of 120 us: no lane's 1017:00 is nonzero unless a test says so (begin() sets the caps).
+        CHECK(startup.begin(table, now, 5, 10000, stopOthers, 120));
         for (unsigned i = 0; i < 2; ++i) {
             if (!table.axes[i].nodeId || !table.axes[i].enabled || table.axes[i].role == E::NodeRole::MONITOR_ONLY)
                 continue;
             if (wire.silent[i])
                 CHECK(OwnerRig::keepQuarantine(owner, *services.channel(uint8_t(i)), now));
-            CHECK(services.setServiceAge(uint8_t(i), 120, now));
         }
     }
     void turn() {
@@ -294,6 +295,52 @@ void mismatches() {
     CHECK(report.mismatches[0].index == 0x1017 && report.mismatches[0].observed == 1000);
     CHECK(report.mismatches[1].index == 0x6083 && report.mismatches[1].observed == 101);
     CHECK(settings.startup.allReleased());
+}
+// S69 fix A (2026-12-14): the evidence-age cap is its own setting, not the passive window, and follows the
+// producer heartbeat each lane's check reads; setAge() overrides it and end() gives the old caps back.
+void evidenceAge() {
+    Rig r;
+    CHECK(!r.startup.begin(r.table, r.now, 5, 10000, true, 0));
+    CHECK(!r.startup.begin(r.table, r.now, 5, 10000, true, E::STARTUP_AGE_LIMIT_US + 1));
+    CHECK(!r.startup.started() && r.startup.ageSource(0) == E::StartupAgeSource::NONE);
+    r.wire.wrongConfig = true; // Lane 0 reads 1017:00 = 1000 ms, lane 1 reads 0.
+    r.begin();
+    for (unsigned i = 0; i < 2; ++i)
+        CHECK(r.startup.serviceAge(i) == 120 && r.startup.ageSource(i) == E::StartupAgeSource::QUIET);
+    r.finish();
+    CHECK(r.startup.report(0).heartbeatKnown && r.startup.report(0).heartbeat == 1000);
+    CHECK(r.startup.serviceAge(0) == 1500000 && r.startup.ageSource(0) == E::StartupAgeSource::HEARTBEAT);
+    CHECK(r.startup.serviceAge(1) == 120 && r.startup.ageSource(1) == E::StartupAgeSource::QUIET);
+    CHECK(!std::strcmp(E::startupAgeSourceName(r.startup.ageSource(0)), "auto-heartbeat"));
+    // Explicit caps apply at once while the startup sets the lane's cap; zero returns to the automatic rule.
+    CHECK(!r.startup.setAge(1, E::STARTUP_AGE_LIMIT_US + 1, r.now));
+    CHECK(!r.startup.setAge(E::AXIS_SETTINGS_CAPACITY, 1000, r.now));
+    CHECK(r.startup.serviceAge(1) == 120 && !r.startup.ageSetting(1));
+    CHECK(r.startup.setAge(1, 2000000, r.now));
+    CHECK(r.startup.serviceAge(1) == 2000000 && r.startup.ageSource(1) == E::StartupAgeSource::SET);
+    CHECK(r.startup.ageSetting(1) == 2000000);
+    CHECK(r.startup.setAge(1, 0, r.now));
+    CHECK(r.startup.serviceAge(1) == 120 && r.startup.ageSource(1) == E::StartupAgeSource::QUIET);
+    CHECK(r.startup.setAge(0, E::STARTUP_AGE_LIMIT_US, r.now) && r.startup.serviceAge(0) == E::STARTUP_AGE_LIMIT_US);
+    CHECK(r.startup.setAge(0, 0, r.now));
+    CHECK(r.startup.serviceAge(0) == 1500000 && r.startup.ageSource(0) == E::StartupAgeSource::HEARTBEAT);
+    CHECK(r.startup.setAge(1, 2000000, r.now));
+    // end() gives back the caps from before the first begin (lifecycle-only) and keeps every report.
+    const unsigned uploads = r.wire.uploads[0] + r.wire.uploads[1];
+    CHECK(r.startup.end(r.now));
+    for (unsigned i = 0; i < 2; ++i)
+        CHECK(r.startup.serviceAge(i) == UINT64_MAX && r.startup.ageSource(i) == E::StartupAgeSource::NONE);
+    CHECK(r.startup.report(0).outcome == E::StartupOutcome::CONFIG_MISMATCH && r.startup.report(0).heartbeat == 1000);
+    CHECK(r.wire.uploads[0] + r.wire.uploads[1] == uploads && !r.wire.writes[0] && !r.wire.writes[1]);
+    // Outside a startup an explicit cap waits for the next begin, which keeps the earlier explicit cap too.
+    CHECK(r.startup.setAge(0, 3000000, r.now) && r.startup.serviceAge(0) == UINT64_MAX);
+    r.begin();
+    CHECK(r.startup.serviceAge(0) == 3000000 && r.startup.ageSource(0) == E::StartupAgeSource::SET);
+    CHECK(r.startup.serviceAge(1) == 2000000 && r.startup.ageSource(1) == E::StartupAgeSource::SET);
+    CHECK(r.startup.busy() && !r.startup.end(r.now) && r.startup.serviceAge(0) == 3000000);
+    r.finish();
+    CHECK(r.startup.serviceAge(0) == 3000000); // The read 1017:00 does not replace an explicit cap.
+    CHECK(r.startup.end(r.now) && r.startup.serviceAge(0) == UINT64_MAX && r.startup.serviceAge(1) == UINT64_MAX);
 }
 void reboot(bool stopOthers) {
     Rig r;
@@ -564,7 +611,8 @@ void rebootWhileMoving(bool stopOthers) {
 }
 int main() {
     if (C::SdoClient::CHANNELS >= 2) {
-        silentStartup(); skippedBindings(); unavailable(true); unavailable(false); mismatches(); reboot(true); reboot(false);
+        silentStartup(); skippedBindings(); unavailable(true); unavailable(false); mismatches(); evidenceAge();
+        reboot(true); reboot(false);
         bootDuringStartup(); reviewRequired(); controllerLossDuringStartup();
         rebootWhileMoving(true); rebootWhileMoving(false);
     }

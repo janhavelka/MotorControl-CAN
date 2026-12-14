@@ -211,8 +211,17 @@ TwaiSubmit IdfTwaiDriver::submit(const MotorControlCAN::Frame& frame, uint32_t s
     pending_ = true;
     submittedUs_ = esp_timer_get_time(); // Diagnostics: submission to TX-done timing.
     lastError_ = twai_node_transmit(node_, &tx_, 0);
-    if (lastError_ != ESP_OK)
+    if (lastError_ != ESP_OK) {
         pending_ = false;
+    } else {
+        // Backlog S69 (2026-12-14): the owner hands work off at its own earlier processing time, and on
+        // the S2 console path the last empty check came before that handoff, so a reply's interval
+        // reached back to it and never qualified SDO service. A boundary proven here, after the handoff
+        // and inside this critical section, starts the reply's interval after it. Same proof as any
+        // other check: the software ring is empty (count_ was checked above) and a nonzero hardware
+        // count keeps the prior boundary.
+        refreshReceiveBoundary();
+    }
     portEXIT_CRITICAL(&mux_);
     return lastError_ == ESP_OK ? TwaiSubmit::SENT : TwaiSubmit::FAILED_UNSENT;
 }

@@ -405,11 +405,32 @@ class ProbeConsole {
     bool attachStartup(StartupChecks& checks, AxisSettingsTable& table, AxisSettingsStore& store,
                        ApplicationEventLog& events, const ApplicationEventStore& eventStore) noexcept;
     /** Start an explicit checked startup after the application has opened the controller.
+     * Appends an ApplicationEventKind::STARTUP event on the bus channel, detail 1 when started and 0 when refused.
      * @param nowUs Supplied monotonic microseconds. @param passiveUs Passive observation interval.
      * @param axisBudgetUs Finite per-axis read budget in microseconds.
      * @param stopOthers Request one stop on other axes after reboot or loss when true.
+     * @param quietAgeUs Host evidence-age cap for a lane with no known nonzero producer heartbeat
+     * (StartupChecks::begin), microseconds.
      * @return True when a finite verification was started; no drive command is sent here. */
-    bool beginStartup(uint64_t nowUs, uint64_t passiveUs = 500000, uint64_t axisBudgetUs = 10000000, bool stopOthers = true) noexcept;
+    bool beginStartup(uint64_t nowUs, uint64_t passiveUs = 500000, uint64_t axisBudgetUs = 10000000, bool stopOthers = true,
+                      uint64_t quietAgeUs = 500000) noexcept;
+    /** Leave checked startup explicitly (`startup end`, backlog S70), returning the console to the policy
+     * it has without a startup. Sends nothing to any drive. Clears no fault, execution uncertainty,
+     * stop-line state, acknowledgement or report, so `startup show` stays readable, and enables nothing.
+     * Each controlled lane gets back the host evidence-age cap it had before the startup
+     * (StartupChecks::end). The startup gate, the reboot recheck and its stop-other-axes request end with
+     * it. Appends an ApplicationEventKind::STARTUP event on the bus channel with detail 2. A later
+     * beginStartup runs every check again. Allowed after a configuration mismatch outcome.
+     * @param nowUs Supplied time, at least the owner's.
+     * @return Null when ended. Otherwise nothing changed, and the reason: "startup_not_engaged",
+     * "startup_busy" (the recipe runs), "owner_busy" (owner work active or queued, or NMT pending),
+     * "sync_active" (SYNC armed, pending or producing), "runtime_busy" (a runtime job runs or a typed
+     * command is pending), "operation_retained" (a console operation or its result is retained:
+     * release it), "controller_inhibited", "release_unproven" (StartupChecks::allReleased fails: some
+     * controlled lane lacks current, positive released evidence no older than the per-axis budget) or
+     * "startup_refused" (StartupChecks::end refused: a reboot's stop-others request or event not yet
+     * taken, or a time the service store refused). */
+    const char* endStartup(uint64_t nowUs) noexcept;
     /** Attach the boot log even when the larger startup recipe is placed on demand.
      * @param events Stationary history. @param store Optional snapshot hook. */
     void attachApplicationLog(ApplicationEventLog& events, const ApplicationEventStore& store) noexcept {
