@@ -547,7 +547,9 @@ Examples, console and tools:
   S59). Now only a restart that the enabled schedule can still make holds the runtime
   (`SupervisorRecovery::restartOwed`, `CanRuntimeMotion::idle`). `repair controller` still
   shows `episode=true` until `recover` retires the cause, and nothing restarts by itself.
-  Host-tested; not yet run on the bench.
+  Observed on S2 image S (2026-12-14): after a 15.7 s connector unplug with one link-watch
+  restart and three TX expiries, `repair controller` showed `episode=true` and `u` closed
+  the console.
 - S2 bench, checked startup: once the startup recipe is idle and no longer holds a node,
   the firmware attaches that startup-table node's console axis itself, and again after a
   reboot recheck. Attaching sends nothing and prints `CONSOLE startup axis node=N lane=L

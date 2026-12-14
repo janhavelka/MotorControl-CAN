@@ -26,17 +26,19 @@ node 2 the right); positions, velocities and states otherwise come from drive re
 | O | `26de6033` | `741e9a5c` | 332 to 400; flashed `20261210T140937Z`; contains `5d099767` (`u` closes the console) and `05952933` (`reuse` and `txlifetime` pass the offline gate) |
 | P | `f64dc7bc` | `486fd721` | 401 to 538; flashed `20261211T094654Z`; contains `c1d0b4a0` and `ec139e48`; guarded resets `20261211T140134Z` (owner statement, between 459 and 460) and `20261211T145957Z` (after 538) |
 | R | `fdb268d5` | `a305b938` | 539 to 544 and the short soak `soak4h-imgR`; flashed `20261211T190958Z` after the 4 h soak; 541 to 544 ran on 2026-12-14; contains `4a28b614` (checked-startup axes, `SaveWork` given back) and `fdb268d5` (S59, S60) |
-| S | `c72ffd33` | `c4fad89b` | 545 to 572, 2026-12-14; flashed `20261214T100546Z`; contains `d12e3d11` (S67) and `c72ffd33` (S66) |
+| S | `c72ffd33` | `c4fad89b` | 545 onward, 2026-12-14; flashed `20261214T100546Z`; contains `d12e3d11` (S67) and `c72ffd33` (S66); reset `20261214T151043Z` (owner statement, after 573) |
 
 Every image is SDK `v5.5.5-dirty`, and every flash record reports three verified images. The guarded resets on
 image K, the flash to image P (captures 399 and 400), the reset `20261211T145957Z` (captures 537 and 538) and the
 flashes to image R (captures 539 and 540) and image S (545 and 546) used released-drive evidence; the others used
-the owner's statements. The flash and reset records are the `docs/bench/20261210T*`, `docs/bench/20261211T*` and
-`docs/bench/20261214T100546Z-s2-upload` folders.
+the owner's statements. The reset `20261214T151043Z` carries the owner's message "you have approval for all the
+tests now - then tell me what to do next at the bench"; checked startup refused the evidence routes, and console
+reads just before it (573) showed both drives at `8050`, mode 1. The flash and reset records are the
+`docs/bench/20261210T*`, `docs/bench/20261211T*` and `docs/bench/20261214T*` folders.
 
-`runs.zip` holds every run directory 001 to 572 (console output, received frames as text and binary, the plan
+`runs.zip` holds every run directory 001 to 634 (console output, received frames as text and binary, the plan
 or request, the PC clock at start and end), the campaign helper `b.py`, the plans, the build and ping logs, the
-S59 driver `s59.py` and the lead's `notes.md`. `soak.zip` holds the soak driver `soak4h/soak4h.py` and the step
+S59 drivers `s59.py` and `s59b.py`, the link watcher `relink.py` and the lead's `notes.md`. `soak.zip` holds the soak driver `soak4h/soak4h.py` and the step
 records, logs and summaries of the image P soak (`soak4h-20261211`, stopped after cycle 1, and
 `soak4h-20261211b`) and of the image R short soak (`soak4h-imgR`). `camera.zip` holds the tracker
 `tools/cam.py`, its calibration, logs and pictures, the per-track summaries `cam/summaries`, and the tracks t1
@@ -133,8 +135,8 @@ nodes 1 and 2 at 1 Mbit/s. The MCU was reset at `20261211T145957Z`.
 - The cable faults of 2026-12-11 (386 to 392, 416 to 442) are known only from their symptoms and the owner's
   account.
 - Findings (a), (d) and (k) need fixes and bench checks; (b) needs S69 and S70; (g) and (j) are host-tested only.
-- S59 (a TX expiry after a link-watch restart) has no bench check yet: the owner unplug windows of the image R
-  short soak and of image S run 558 passed without an unplug.
+- The bus went silent 2.4 s after the S59 replug (2026-12-14, 592 onward), like the loose connector of
+  2026-12-11; see the end state.
 
 ## 4 h soak
 
@@ -229,12 +231,17 @@ bounded trace queue overflowed. The replay check found no violation.
 | Flash to image S | 545, 546 | Released reads: node 1 `8050`/`0011` mode 1, `6064` 2100; node 2 `8050` mode 1, `6064` 100. Flash `20261214T100546Z`, released evidence; both pings matched the record |
 | `host`/`useaddr` after the TPDO1 preparation (S66) | 547 to 553 | 548: TPDO1 type 1 confirmed on both nodes. 550: `TX1` witness arming of node 1, then `host 0`, `host 1`, `useaddr 1`, `useaddr 2` and `host 0` all ok (image R refused `host 0` here); `u` freed node 1 and closed the console. 551: the TPDO1 restore was refused "no work" while node 1's session stayed open; after `close-sessions` (552) both went back to type 255 (553). Passed |
 | Unplug and `u` (S59) | 554 to 562 | Released reads (555, 556), then a link watch with an owner unplug window (558): `restarts 0`, `expired 0`, TEC 0, so no unplug. 562: `@1 repair controller` showed no episode and `u` closed the console. Not checked |
-| Checked-startup axes (finding (b)) | 563 to 572 | 563: `startup start continue`; node 1's axis attached on lane 0 (`motion_allowed=0`, nothing sent); node 2's was refused `reason=memory`; both axes `config_mismatch` (`6083`/`6084` expected 100, observed 500 on both nodes; node 2 `1017` expected 0, observed 1000), `released=true`; `M` refused `startup-policy`. 564: `memory` 8,128 free, largest 6,144; `useaddr 2` detached node 1's axis and attached node 2's. 565: `mode 2 1` accepted, then `INVALID_CONFIG` detail 3 "the owner refused a prerequisite read", nothing written. 567: `motor-release 2` OBSERVED, completion 1. 569: node 2 `6041` `8050`, mode 1. 570, 571: `mode 2 1` on node 2 and, after `useaddr 1`, `mode 1 1` on node 1 were refused the same way (S69: about 607, 901 and 514 ms after a heartbeat, past the 500 ms evidence-age cap; the release came 70 to 180 ms after one). 572: `u` refused `startup-policy` |
+| Checked-startup axes (finding (b)) | 563 to 573 | 563: `startup start continue`; node 1's axis attached on lane 0 (`motion_allowed=0`, nothing sent); node 2's was refused `reason=memory`; both axes `config_mismatch` (`6083`/`6084` expected 100, observed 500 on both nodes; node 2 `1017` expected 0, observed 1000), `released=true`; `M` refused `startup-policy`. 564: `memory` 8,128 free, largest 6,144; `useaddr 2` detached node 1's axis and attached node 2's. 565: `mode 2 1` accepted, then `INVALID_CONFIG` detail 3 "the owner refused a prerequisite read", nothing written. 567: `motor-release 2` OBSERVED, completion 1. 569: node 2 `6041` `8050`, mode 1. 570, 571: `mode 2 1` on node 2 and, after `useaddr 1`, `mode 1 1` on node 1 were refused the same way (S69: about 607, 901 and 514 ms after a heartbeat, past the 500 ms evidence-age cap; the release came 70 to 180 ms after one). 572: `u` refused `startup-policy`. 573: console reads, both `8050`, mode 1, before the owner-stated reset |
+| Reset and regression | 574 to 577 | After the reset `20261214T151043Z` the ping matched image S, CAN started at 1 Mbit/s, both nodes read `8050`/`0011`, mode 1, still (`6064` 2100 and 100), and `o`/`u` went 61,156 to 25,608 to 61,156 |
+| Two console armings (S65) | 578 to 580 | One `TX1` arming left 13,580/7,680; `TX2` was then refused `reason=memory`; `u` freed node 1 and closed the console |
+| Unplug and `u` (S59) | 581 to 594 | Released reads (582, 583), then 120 s link watches beside a state soak until one saw the owner's unplug: round 3 (589), pulled at 443.2 s device time and back at 458.2 s, `restarts 1`, `expired 3`, `causes 4`, `resynced 1,1`. 593: `@1 repair controller` showed `episode=true`, and `u` answered `console=closed` (61,156/47,104) without `recover`. Passed. About 2.4 s after the replug the bus went silent again: interface offline, TEC 134, error passive, bus errors rising, no heartbeat after 458.4 s (592, 594 and the reads that followed) |
 
 ## End state, 2026-12-14
 
-Image S, checked startup engaged for this MCU boot: `u`, `M` and every `T` route answer `startup-policy` until the
-next boot, which needs an MCU reset with the owner's statement. Node 1's startup axis is attached on lane 0 and
-no console result is retained. Both drives are released at `8050`, mode 1 (555, 569), TPDO1 type 255 (553).
-Node 1 stores the 2026-12-14 save (`6083`/`6084` 500, `6081` 30); node 2's RAM `6083`/`6084` 500 and `1017` 1000
-are not saved.
+Image S after the owner-stated reset `20261214T151043Z`, bench mode (checked startup not engaged), console closed.
+Both drives were released at `8050`/`0011`, mode 1, still, before the S59 unplug (582, 583; `6064` 2100 and 100),
+and nothing was sent to them after it except reads and markers. Since 458.4 s device time (16:18:30 local) the
+S2 has heard neither drive: interface offline with `expiredPending=1`, controller error passive at TEC 134, bus
+errors rising, every 30 s link read up to 16:42 the same (`relink`). The owner must reseat the S2 CAN connector;
+after that the link needs a read and, if it stays offline, an explicit `recover`. Node 1 stores the 2026-12-14
+save (`6083`/`6084` 500, `6081` 30); node 2's RAM `6083`/`6084` 500 and `1017` 1000 are not saved. TPDO1 type 255.
