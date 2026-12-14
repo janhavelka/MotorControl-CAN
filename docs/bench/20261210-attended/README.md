@@ -1,4 +1,4 @@
-# Saves, node and bitrate changes, factory restore and checked startup on the S2 fixture (2026-12-10 and 2026-12-11)
+# Saves, node and bitrate changes, factory restore and checked startup on the S2 fixture (2026-12-10 to 2026-12-14)
 
 The fixture is the ESP32-S2 bench board on COM15 (ESP-Prog2 serial `94A990398B40`, chip ESP32-S2FH4 revision
 v1.0, MAC `dc:b4:d9:b5:a6:ce`, host UART 2,000,000 baud, flashing at 115200 baud). It drives two Lichuan CL86-C
@@ -10,7 +10,8 @@ present at the bench, i can do dip switches and power cycles too ... Test the re
 Simply said - do all the rest of the testing needed". The same message asked "Ramp change - isnt that
 changeable?" and replaced the 8 h soak with a 4 h soak. Flashes L to O carry the owner's statement "im at the
 bench, accept reflashing mcu"; the reset at `20261211T140134Z` carries "I am at the bench and accept this MCU
-restart".
+restart". On 2026-12-14 the lead ran the remaining image R checks and image S under the same authorization; the
+planned owner unplug (S59) did not happen.
 
 **The owner made every power cycle, DIP change and unplug.** No run records these actions directly; the runs
 before and after bracket them. Shaft observations come from the camera tracker (node 1 turns the left shaft,
@@ -24,19 +25,29 @@ node 2 the right); positions, velocities and states otherwise come from drive re
 | N | `c0a7e7da` | `cecb7146` | 319 to 331; flashed `20261210T130639Z` |
 | O | `26de6033` | `741e9a5c` | 332 to 400; flashed `20261210T140937Z`; contains `5d099767` (`u` closes the console) and `05952933` (`reuse` and `txlifetime` pass the offline gate) |
 | P | `f64dc7bc` | `486fd721` | 401 to 538; flashed `20261211T094654Z`; contains `c1d0b4a0` and `ec139e48`; guarded resets `20261211T140134Z` (owner statement, between 459 and 460) and `20261211T145957Z` (after 538) |
-| R | `fdb268d5` | `a305b938` | 539 onward; flashed `20261211T190958Z` after the 4 h soak; contains `4a28b614` (checked-startup axes, `SaveWork` given back) and `fdb268d5` (S59, S60) |
+| R | `fdb268d5` | `a305b938` | 539 to 544 and the short soak `soak4h-imgR`; flashed `20261211T190958Z` after the 4 h soak; 541 to 544 ran on 2026-12-14; contains `4a28b614` (checked-startup axes, `SaveWork` given back) and `fdb268d5` (S59, S60) |
+| S | `c72ffd33` | `c4fad89b` | 545 to 572, 2026-12-14; flashed `20261214T100546Z`; contains `d12e3d11` (S67) and `c72ffd33` (S66) |
 
 Every image is SDK `v5.5.5-dirty`, and every flash record reports three verified images. The guarded resets on
 image K, the flash to image P (captures 399 and 400), the reset `20261211T145957Z` (captures 537 and 538) and the
-flash to image R (captures 539 and 540) used released-drive evidence; the others used the owner's statements. The flash and reset records are the
-`docs/bench/20261210T*` and `docs/bench/20261211T*` folders.
+flashes to image R (captures 539 and 540) and image S (545 and 546) used released-drive evidence; the others used
+the owner's statements. The flash and reset records are the `docs/bench/20261210T*`, `docs/bench/20261211T*` and
+`docs/bench/20261214T100546Z-s2-upload` folders.
 
-`runs.zip` will hold every run directory (console output, received frames as text and binary, the plan or
-request, the PC clock at start and end), the campaign helper `b.py` and the plans. `camera.zip` will hold the
-camera tracks. The lead packages both. `photos/` holds photographs of 2026-12-10: node 1's DIP
-switches and LEDs, node 2's DIP switches, the drive panel's DIP table and the motor nameplate. `campaign.jsonl` is the campaign ledger: entries 1 to 296 are the bench
-routes of runs 002 to 532, and the later entries belong to the soak. Rows for runs 248 to 331 follow the
-lead's campaign notes and were checked against the run directories only in part. In this record "observed"
+`runs.zip` holds every run directory 001 to 572 (console output, received frames as text and binary, the plan
+or request, the PC clock at start and end), the campaign helper `b.py`, the plans, the build and ping logs, the
+S59 driver `s59.py` and the lead's `notes.md`. `soak.zip` holds the soak driver `soak4h/soak4h.py` and the step
+records, logs and summaries of the image P soak (`soak4h-20261211`, stopped after cycle 1, and
+`soak4h-20261211b`) and of the image R short soak (`soak4h-imgR`). `camera.zip` holds the tracker
+`tools/cam.py`, its calibration, logs and pictures, the per-track summaries `cam/summaries`, and the tracks t1
+to t7 cut to every twelfth frame (`track-tN-10fps.csv`, about 10 frames per second); the full 120 fps tracks
+(386 MB) stay in the lead's `.build/c1210/cam`. `photos/` holds photographs of 2026-12-10: node 1's DIP
+switches and LEDs, node 2's DIP switches, the drive panel's DIP table and the motor nameplate.
+`campaign.jsonl` is the campaign ledger of route commands: entries 1 to 296 are the bench routes of runs 002 to
+532, 297 to 590 belong to the image P soak (40 to `soak4h-20261211`, 254 to `soak4h-20261211b`), 591 to 638 to
+the image R short soak, and 639 and 640 to the node 1 save of run 543. The bench reads and console steps of
+image S added no entries. Rows for runs 248 to 331 follow the lead's campaign notes and were checked against
+the run directories only in part. In this record "observed"
 means seen in bench runs, "host-tested" means native or Python tests only, and "unresolved" means open.
 
 ## Results, 2026-12-10 (images K to O)
@@ -93,16 +104,16 @@ send (444) and a plan step for the wrong tool (526).
 | Finding | Runs | Status and evidence |
 | --- | --- | --- |
 | (a) A retained console read blocks the reboot recheck | 409 to 411 | Observed. After PC8, axis 1 showed `busy=true`, `outcome=unavailable` for minutes: the recheck waits for an empty read context (`StartupChecks.cpp:555`) and the console read op 1 from 407 held it. Nothing reported the reason. After `release 1` the recheck ran in about 3 s. No fix is bench-verified here |
-| (b) No release path in checked-startup mode | 412, 414 | Observed. The bench route was refused `startup-policy` (412) and the console `motor-release 2` was refused `runtime_axis_lane_unavailable` (414). Node 2 was not released. The next bench routes (460 onward) followed the guarded reset `20261211T140134Z` with the owner's statement. Unresolved |
+| (b) No release path in checked-startup mode | 412, 414 | Observed. The bench route was refused `startup-policy` (412) and the console `motor-release 2` was refused `runtime_axis_lane_unavailable` (414). Node 2 was not released. The next bench routes (460 onward) followed the guarded reset `20261211T140134Z` with the owner's statement. Partly fixed in `4a28b614`, observed on image S (563 to 572): the startup axis attaches with nothing sent and `motor-release 2` passed without an arming or an MCU reset, but `mode` on a startup axis was refused (backlog S69: `startup start` caps the evidence age at 500 ms, and the refusals came 514 to 901 ms after a heartbeat), and `u`, `M` and every `T` route stay refused `startup-policy` until the next MCU boot (S70) |
 | (c) Node table drift aligned | 401, 403 | Observed. The S2 node table expected `6083`/`6084` 200 (axis 0) and 500 (axis 1) and `1017` 1000 (axis 1); the drives held 100, 100 and 0. `config set` to the drives' values and `config save` (slot 1, generation 2) made both axes pass. The drives were not written |
 | (d) Markers refused `invalid` after a boot-up without heartbeat | 062 to 079, 214 to 216, 497 to 509, 523 to 527 | Observed. After PC0, PC1 and PC7 the markers were refused until NMT Pre-operational and a marker reopen (073, 075, 215, 216, 508, 509). After the last power cycle node 1, now with a 1000 ms heartbeat, admitted its marker (525); node 2, without heartbeat, needed the unlock (527). Inference: the missing heartbeat is the condition. Unresolved |
 | (e) `bitrate reopen` with no listener | 416, 417, 452 to 459 | Observed. The reboot recheck read stays unacknowledged, TEC 128 and error passive, until the drives power up at that bitrate. Documented in `docs/commissioning.md` |
 | (f) Factory restore effects | 481 to 532 | Observed on node 1, one specimen and firmware. Immediately: heartbeat stopped (`1017` 0); the 20 backup fields and other read objects unchanged. After PC7, compared with before: `1017` 1000 to 0, `2100` `0x0011` to `0x0001`, `6041` `8050` to `8037`, `6061` 1 to 0; PDO records and maps unchanged (as recorded in `docs/commissioning.md`). The complete factory set stays unknown |
 | (g) `s2_evidence` and the restore's backup lines | 489 | The bench route itself completed (`TRIAL_RESTORE ack=1`), but the evidence check classed run 489 `inconsistent failure: NONE` because it did not accept the printed backup values. Fixed in `6e1d19dd`: host-tested only |
 | (h) `planning_validator_contract` ctest timeout | none | Host-side, not part of the bench runs; not checked in this record. `test/CMakeLists.txt` sets the test's timeout to 240 s |
-| (i) Save work never freed | 115, 128, 148, 481 to 503 | Heap observed: 62,092/47,104 before the restore (481 to 484), 39,988 during it (489), 44,244/26,624 after it (491, 503), `o` refused `reason=memory` (502), heap minimum 7,104 (503). On image K the first save (115) was followed by the same figures: route heap 44,244 with minimum 39,988 (128) and `o` refused at 44,244/26,624 (148). Inference: the `SaveWork` taken by a save or restore route is not returned. No fix is bench-verified here |
+| (i) Save work never freed | 115, 128, 148, 481 to 503 | Heap observed: 62,092/47,104 before the restore (481 to 484), 39,988 during it (489), 44,244/26,624 after it (491, 503), `o` refused `reason=memory` (502), heap minimum 7,104 (503). On image K the first save (115) was followed by the same figures: route heap 44,244 with minimum 39,988 (128) and `o` refused at 44,244/26,624 (148). Inference: the `SaveWork` taken by a save or restore route is not returned. Fixed in `4a28b614`; observed on image R (541 to 544): after a node 1 save `M` read 61,156/47,104 and `o` was admitted |
 | (j) Another node's SDO frames flagged `wrong_channel` | none up to 538 | Raised by evidence records after run 538. Fixed in `63440e29` (reported as the warning `foreign_channel_traffic` outside the record's own exchanges): host-tested only |
-| (k) Two console armings and memory | 154, 155, 350, 353, 478 | Observed figures: on image K one arming took 12,020 bytes and two fitted (26,824 to 14,804 to 2,784). On images O and P `o` leaves 26,600/13,312 (350) and one arming leaves 14,572/7,680 (353, 478). The refusal that raised the finding falls after run 538. Unresolved |
+| (k) Two console armings and memory | 154, 155, 350, 353, 478 | Observed figures: on image K one arming took 12,020 bytes and two fitted (26,824 to 14,804 to 2,784). On images O and P `o` leaves 26,600/13,312 (350) and one arming leaves 14,572/7,680 (353, 478). The refusal that raised the finding falls after run 538. Image S (550): `o` leaves 25,608/13,312 and one arming 13,580/7,680. Unresolved (backlog S65) |
 
 ## End state before the soak
 
@@ -121,7 +132,9 @@ nodes 1 and 2 at 1 Mbit/s. The MCU was reset at `20261211T145957Z`.
 - Whether a new set-point applies a changed `6083` to a running ramp (Q22, case 2) was not tested.
 - The cable faults of 2026-12-11 (386 to 392, 416 to 442) are known only from their symptoms and the owner's
   account.
-- Findings (a), (b), (d), (i) and (k) need fixes and bench checks; (g) and (j) are host-tested only.
+- Findings (a), (d) and (k) need fixes and bench checks; (b) needs S69 and S70; (g) and (j) are host-tested only.
+- S59 (a TX expiry after a link-watch restart) has no bench check yet: the owner unplug windows of the image R
+  short soak and of image S run 558 passed without an unplug.
 
 ## 4 h soak
 
@@ -168,7 +181,7 @@ What went wrong:
 - S60: the SYNC watch never ran. In cycle 1 TPDO1 type 1 failed at preparation (the killed first driver had left
   type 1 set); in cycle 2 the declared absent node 3 made `sync arm` refuse `node_unavailable`; in cycles 3 to 5
   `nodes remove 3` was refused `node_busy`, because the uncertain read of node 3 had fenced lane 2. Fixed in
-  `fdb268d5`, host-tested; the SYNC watch moved to image R.
+  `fdb268d5`; the SYNC watch passed on image R (see below).
 - The replay check reports one violation: "node 1: 35 enable/move/mode commands after uncertain enable 776". The
   evidence check had classed enable 776 (cycle 1) uncertain through the foreign-channel false positive fixed in
   `63440e29` (finding (j)); the lead cleared node 1's exclusion at the 15:09Z resume after reading the drive. The
@@ -176,3 +189,52 @@ What went wrong:
 
 The phase switch at cycle 7 (17:01Z) closed the console with `u` (`console=closed free=56928 largest=47104`), with
 no MCU reset, and set TPDO1 back to type 255 on both nodes.
+
+Camera track t7 (15:00:36Z to 19:50:36Z, the soak and the image R flash, 2,094,421 frames at 120 fps): the left
+shaft (node 1) shows 19 moves, most of about one turn at 34 to 35 rpm, and a net +2.10 turns; the right shaft's
+track is too noisy to count moves (6,553 segments, net -3.00 turns). The track was not compared with the ledger.
+
+## Image R short soak
+
+The run is `.build/c1210/soak4h-imgR` (same driver, layout `close`; the node 3 removal now settles its route
+when the removal is refused `node_busy_or_route_conflict`) on image R, 2026-12-11 19:12:23Z to 20:32:11Z: 4
+cycles over 1.31 h, a console phase (cycles 1 and 2) and a soak phase (3 and 4), trials 1071 to 1129.
+
+Totals from `summary.json`: 213 steps, 11 with a nonzero exit, no step timeout, no MCU restart or guarded reset,
+no loss episode and no fatal end. Nodes 1 and 2 answered 22,181 and 22,717 requests with no `noResponse`, TEC
+and REC stayed 0, the owner service gap peaked at 9,462 us, the heap minimum was 13,580 bytes, and only the
+bounded trace queue overflowed. The replay check found no violation.
+
+- S60 passed: the absent node 3 read ended unanswered in both cycles; in cycle 2 `nodes remove 3` was refused
+  `node_busy_or_route_conflict`, `useaddr 3`, `reuse nomarker` and `reuse accept` (nothing sent) settled the
+  route, and the removal passed. The 120 s SYNC watch at 20 ms passed twice (`c001/0076`, `c002/0138`, no
+  capture gaps).
+- No console move ran. Node 1's `host 0` was refused "command binding or lifecycle changed before dispatch"
+  (S66) and node 2's `move relative -1000` was refused for a limits snapshot older than the TPDO1
+  preparation's configuration epoch (S62); route blocks ran instead (29 motion commands, 3 position moves).
+- Enables 1101 (node 1, cycle 1) and 1121 (node 2, cycle 2) reached `8437` but the record checker judged their
+  captures inconsistent (S67, fixed in `d12e3d11`). The driver marked each uncertain, never resent it,
+  excluded the node, and stopped and released it to `8050`.
+- The phase switch at cycle 3 (19:53:42Z) closed the console (`free=61156 largest=47104`) without an MCU reset
+  and set TPDO1 back to type 255. Five console closes: four closed, one found no console, none kept.
+- The owner unplug window of cycle 3 (20:56:32 to 20:57:32 local) passed with `restarts 0`, `expired 0`: no
+  unplug, so S59 was not checked.
+- End state: both nodes `8050`/`0011`, mode 1, released, no latch; `6064` 2100 (node 1) and 100 (node 2).
+
+## Results, 2026-12-14 (images R and S)
+
+| Topic (backlog) | Runs | Observation |
+| --- | --- | --- |
+| `SaveWork` given back (finding (i)) | 541 to 544 | Image R. 541: `M` 61,156/47,104, no console. 543: node 1 save route, trial 1130: `2300` read 0, the write was acknowledged, `2300` read 2; route heap 39,996, largest 27,648. The save stored node 1's RAM set: `1017` 1000, `6081` 30, `6083` 500, `6084` 500 (the save of 522, read after the power cycle in 530, held 60, 100, 100). 544: `M` 61,156/47,104, `o` admitted (25,608/13,312), `u` closed the console back to 61,156/47,104 |
+| Flash to image S | 545, 546 | Released reads: node 1 `8050`/`0011` mode 1, `6064` 2100; node 2 `8050` mode 1, `6064` 100. Flash `20261214T100546Z`, released evidence; both pings matched the record |
+| `host`/`useaddr` after the TPDO1 preparation (S66) | 547 to 553 | 548: TPDO1 type 1 confirmed on both nodes. 550: `TX1` witness arming of node 1, then `host 0`, `host 1`, `useaddr 1`, `useaddr 2` and `host 0` all ok (image R refused `host 0` here); `u` freed node 1 and closed the console. 551: the TPDO1 restore was refused "no work" while node 1's session stayed open; after `close-sessions` (552) both went back to type 255 (553). Passed |
+| Unplug and `u` (S59) | 554 to 562 | Released reads (555, 556), then a link watch with an owner unplug window (558): `restarts 0`, `expired 0`, TEC 0, so no unplug. 562: `@1 repair controller` showed no episode and `u` closed the console. Not checked |
+| Checked-startup axes (finding (b)) | 563 to 572 | 563: `startup start continue`; node 1's axis attached on lane 0 (`motion_allowed=0`, nothing sent); node 2's was refused `reason=memory`; both axes `config_mismatch` (`6083`/`6084` expected 100, observed 500 on both nodes; node 2 `1017` expected 0, observed 1000), `released=true`; `M` refused `startup-policy`. 564: `memory` 8,128 free, largest 6,144; `useaddr 2` detached node 1's axis and attached node 2's. 565: `mode 2 1` accepted, then `INVALID_CONFIG` detail 3 "the owner refused a prerequisite read", nothing written. 567: `motor-release 2` OBSERVED, completion 1. 569: node 2 `6041` `8050`, mode 1. 570, 571: `mode 2 1` on node 2 and, after `useaddr 1`, `mode 1 1` on node 1 were refused the same way (S69: about 607, 901 and 514 ms after a heartbeat, past the 500 ms evidence-age cap; the release came 70 to 180 ms after one). 572: `u` refused `startup-policy` |
+
+## End state, 2026-12-14
+
+Image S, checked startup engaged for this MCU boot: `u`, `M` and every `T` route answer `startup-policy` until the
+next boot, which needs an MCU reset with the owner's statement. Node 1's startup axis is attached on lane 0 and
+no console result is retained. Both drives are released at `8050`, mode 1 (555, 569), TPDO1 type 255 (553).
+Node 1 stores the 2026-12-14 save (`6083`/`6084` 500, `6081` 30); node 2's RAM `6083`/`6084` 500 and `1017` 1000
+are not saved.

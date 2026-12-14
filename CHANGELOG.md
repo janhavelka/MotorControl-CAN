@@ -512,7 +512,9 @@ Examples, console and tools:
   node 2 and then moved node 2 to the next configuration epoch, which no selection
   follows; with node 1 armed, the console's `host 0` carried the stale node 2 binding, fell
   to lane 0 and was refused "command binding or lifecycle changed before dispatch"
-  (2026-12-11, backlog S66). Host-tested; not yet run on the bench.
+  (2026-12-11, backlog S66). Observed on S2 image S (2026-12-14): after the same TPDO1
+  preparation and a `TX1` arming of node 1, `host 0`, `host 1`, `useaddr 1`, `useaddr 2`
+  and `host 0` were all accepted.
 - The S2 record checker (`scripts/s2_evidence.py`) treats terminals and requests of nodes
   outside a route record (not its node, a participant or its plan's observer) as other
   work: it warns `other_work_failed` or `other_work_unclaimed` instead of judging the
@@ -532,8 +534,10 @@ Examples, console and tools:
   time. The removal can still be refused: the unanswered request leaves the SDO route
   unresolved, and in a host reproduction `nodes remove 3` was then refused
   `node_busy_or_route_conflict` until `useaddr 3`, `reuse nomarker` and `reuse accept`
-  let the owner settle the route without a marker (nothing sent). Host-tested; not yet
-  run on the bench.
+  let the owner settle the route without a marker (nothing sent). Observed on S2 image R
+  (2026-12-11 short soak): the uncertain read of node 3 left no fence, the removal was
+  refused `node_busy_or_route_conflict`, that sequence settled the route, and the removal
+  and a 120 s SYNC watch passed.
 - `u` closes the S2 bench console again while a controller cause waits only for an
   explicit `recover`. A TX expiry that no controller restart has taken stays pending for
   the next one. With the restart schedule disabled (the default) or its boot budget
@@ -553,14 +557,18 @@ Examples, console and tools:
   pass or `startup ack`; moves, `velocity` and console stops still need an arming, which
   checked startup refuses. The selected node is placed first; when the heap holds one
   startup axis, a selection detaches another node's idle axis once, with its own notice.
-  Host-tested; not yet run on the bench.
+  Observed on S2 image S (2026-12-14): the attach notice, the detach on `useaddr` and
+  `motor-release 2` worked, but `mode` was refused "the owner refused a prerequisite read"
+  once the last heartbeat was more than 500 ms old, because `startup start` caps the
+  evidence age at 500 ms (backlog S69, open).
 - S2 bench heap: `SaveWork` is placed for each save, restore or backup-compare route and
   given back with `RouteWork` once the record is released. Before, the first such route
   kept it for the MCU boot and split the heap: on image P, after `u`, a restore and a save,
   `M` read `free=44244 largest=26624` and `o` was refused `reason=memory`. Each node's
   backup record and restore flag moved into `BenchRoute` (936 more bytes in its boot
-  reservation). `u` also gives back an idle PDO watch. Host-tested (the watch release is
-  only compiled); not yet run on the bench.
+  reservation). `u` also gives back an idle PDO watch. Observed on S2 image R (2026-12-14):
+  after a node 1 save route `M` read `free=61156 largest=47104` and `o` was admitted. The
+  watch release is only compiled.
 - `s2_flash.py` checks a shared ESP-IDF console image against the library's staged package
   copies in the build directory (`published/`), as `check_firmware.py` does. Before, the
   compile database named only the staged copies, so the input check refused a real console
