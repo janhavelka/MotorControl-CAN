@@ -529,6 +529,32 @@ class WrongRun(unittest.TestCase):
         self.assertEqual(report.verdict, "inconsistent")
         self.assertIn("wrong_channel", codes(report))
 
+    def test_other_node_terminal_and_tail_requests_are_other_work(self):
+        # Image R soak 2026-12-11 (c001/0083-enable-n1, retained): with node 3 declared and absent, a supervision
+        # read of 1018:01 completed inside the enable route, so the record copied its terminal, and the next two
+        # reads fell in the tail with no terminal. The enable passed (8437); the old replay called it damaged.
+        capture = BENCH / "20261211-imgR-enable-n1"
+        report = evidence.replay_capture(capture)
+        self.assertEqual((report.verdict, report.errors, report.failed, report.uncertain), ("complete", [], [], []))
+        self.assertTrue({"other_work_failed", "other_work_unclaimed"} <= warnings(report))
+        data = (capture / "rx.bin").read_bytes()
+        meta = json.loads((capture / "request.json").read_text(encoding="utf-8"))
+        rows = data.decode("utf-8").splitlines()
+        # A node the record names is a participant: as a move's observer, node 3's failure and unclaimed
+        # requests judge the record again.
+        plan = next(i for i, row in enumerate(rows) if row.startswith("TRIAL_PLAN "))
+        observed = list(rows)
+        observed[plan] += " obs=3"
+        report = evidence.replay_bytes(join(observed), meta)
+        self.assertEqual(report.verdict, "inconsistent")
+        self.assertIn("unmatched_request", codes(report))
+        # The record's own node stays strict: its last request without its terminal is damage.
+        last = max(i for i, row in enumerate(rows) if row.startswith("RESULT ") and row.endswith(" node=1"))
+        cut = [row.replace("terminals=59", "terminals=58") for i, row in enumerate(rows) if i != last]
+        report = evidence.replay_bytes(join(cut), meta)
+        self.assertEqual(report.verdict, "inconsistent")
+        self.assertIn("unmatched_request", codes(report))
+
     def test_address_mismatch_between_terminal_and_step(self):
         rows = lines()
         rows[4] = rows[4].replace("object=6041:00", "object=6040:00")

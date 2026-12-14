@@ -507,6 +507,12 @@ Examples, console and tools:
 
 ### Fixes
 
+- The S2 record checker (`scripts/s2_evidence.py`) treats terminals and requests of nodes
+  outside a route record (not its node, a participant or its plan's observer) as other
+  work: it warns `other_work_failed` or `other_work_unclaimed` instead of judging the
+  record inconsistent. An absent node 3's supervision read inside an image R enable made
+  both enables of the short soak inconsistent although the drives reached `8437`
+  (backlog S67).
 - A read that ends uncertain no longer fences motion on its CAN runtime lane. On the S2
   bench a console `read state` of the declared but absent node 3 ended `DEADLINE` with
   `uncertain:true`; the runtime fenced that lane, only a checked stop or standstill

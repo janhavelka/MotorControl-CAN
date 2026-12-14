@@ -1740,15 +1740,29 @@ def _check_record(report, records, expect):
     _check_frames_order(report, traffic)
     _check_frames_order(report, tail)
 
-    inventory = INVENTORIES.get(expect.inventory)
-    if callable(inventory):
-        inventory = inventory(results)
-    rows = inventory[0] if inventory else None
-    report.inventory_checked = rows is not None
     # A move with an observer node holds both nodes' terminals, each RESULT naming its node: each node's
     # terminals are matched to that node's own frames, steps and epochs. The record's outcome follows
     # its own node; the observer's failures stay listed.
     nodes = sorted({result.values.get("node", node) for result in results} | {node})
+    plan = next((r for r in records if r.kind == "TRIAL_PLAN" and r.status == "parsed"), None)
+    # The record's participants are its own node, a move's observer and any node its own summaries name (a
+    # paired arming's other node). BenchRoute::capture copies every terminal on the interface until the
+    # record's own end, so another node's terminals are other work: in the image R soak (2026-12-11,
+    # c001/0083-enable-n1) a supervision read of absent node 3 completed inside an enable route and the
+    # next ones fell in the tail. That work is checked for coherent copies but never judges the record.
+    participants = {node} | {r.values["node"] for r in records if r.status == "parsed" and "node" in r.values
+                             and r.role not in ("terminal", "traffic", "tail")}
+    if plan is not None and plan.values.get("obs"):
+        participants.add(plan.values["obs"])
+    other = {each for each in nodes if each not in participants}
+    own_results = [r for r in results if r.values.get("node", node) not in other]
+    single = len(nodes) - len(other) == 1
+
+    inventory = INVENTORIES.get(expect.inventory)
+    if callable(inventory):
+        inventory = inventory(own_results)
+    rows = inventory[0] if inventory else None
+    report.inventory_checked = rows is not None
     route = values.get("route")
     if route == "limits-snapshot":
         if nodes != [node]:
@@ -1756,7 +1770,6 @@ def _check_record(report, records, expect):
         summaries = [r for r in records if r.kind == "TRIAL_LIMIT_CHECK" and r.status == "parsed"]
         if len(summaries) > 1 or (not values["failure"] and len(summaries) != 1):
             report.error("limits_summary_count", header.number, "expected one local admission summary on success")
-    plan = next((r for r in records if r.kind == "TRIAL_PLAN" and r.status == "parsed"), None)
     if route == "input-trial":
         rows = _check_input_trial(report, header, plan, records, results, traffic + tail, node, nodes)
         inventory = (rows, (107,)) if rows else None
@@ -1769,19 +1782,20 @@ def _check_record(report, records, expect):
     for each in nodes:
         own = [result for result in results if result.values.get("node", node) == each]
         frames = traffic + tail if len(nodes) == 1 else [f for f in traffic + tail if _frame_node(f) == each]
-        _check_steps(report, own, header.kind == "TRIAL" and values.get("route") in SLOT_STEP_ROUTES)
+        if each not in other:  # Other work's operations and steps are not this record's to number.
+            _check_steps(report, own, header.kind == "TRIAL" and values.get("route") in SLOT_STEP_ROUTES)
         _check_epochs(report, records if len(nodes) == 1 else
                       [r for r in records if r.role != "terminal" or r.values.get("node", node) == each])
-        failure = _check_node_terminals(report, own, frames, each, rows if len(nodes) == 1 else None,
+        failure = _check_node_terminals(report, own, frames, each, rows if single else None,
                                         stop_after_failure, records if each == node and header.kind == "TRIAL" else (),
-                                        route)
+                                        route, other_work=each in other)
         if each == node:
             terminal_failure = failure
     if report.trace_lost:
         report.warn("trace_saturated", header.number, "lost=1: copied traffic is not complete")
     if report.tail_lost:
         report.warn("tail_saturated", header.number, "tailLost=1: post-terminal traffic is not complete")
-    _check_record_outcome(report, header, results, terminal_failure, inventory)
+    _check_record_outcome(report, header, own_results, terminal_failure, inventory)
 
 
 def _frame_node(record):
@@ -1798,9 +1812,12 @@ def _frame_node(record):
     return None
 
 
-def _check_node_terminals(report, results, frames, node, rows, stop_after_failure=False, records=(), route=None):
+def _check_node_terminals(report, results, frames, node, rows, stop_after_failure=False, records=(), route=None,
+                          other_work=False):
     """One node's terminals against that node's own copied frames; returns its first failed terminal.
-    stop_after_failure: the route may send stop work after a failed terminal (STOP_AFTER_FAILURE_ROUTES)."""
+    stop_after_failure: the route may send stop work after a failed terminal (STOP_AFTER_FAILURE_ROUTES).
+    other_work: a node outside the record's participants. Its copies must still be coherent, but its
+    failures are warnings and its requests may outlive the record's copied terminals."""
     windows = _windows(report, frames, node)
     guard_work = _guard_after_failure(report, records, route, results, windows) if records else set()
     cursor = 0
@@ -1818,11 +1835,14 @@ def _check_node_terminals(report, results, frames, node, rows, stop_after_failur
                 report.error("terminal_incoherent", result.number, "input transfer succeeded without a possible transmission")
         if route in ("limits-snapshot", "input-trial") and documented is not None and not data.get("dir") and not data["outcome"] and data["size"] != documented:
             report.error("wrong_typed_width", result.number, "input route width differs from its fixed read")
-        if terminal_failure is not None and result.number not in guard_work and not (
+        if terminal_failure is not None and not other_work and result.number not in guard_work and not (
                 stop_after_failure and
                 _stop_work(result, windows[cursor] if data["possible"] and cursor < len(windows) else None)):
             report.error("result_after_failure", result.number)
-        if data["outcome"] != 0:
+        if data["outcome"] != 0 and other_work:
+            report.warn("other_work_failed", result.number, "node %d %04x:%02x outcome %d uncertain %d" % (
+                node, data["object"][0], data["object"][1], data["outcome"], data["uncertain"]))
+        elif data["outcome"] != 0:
             terminal_failure = result
             report.failed.append({
                 "line": result.number, "step": data["step"],
@@ -1830,7 +1850,7 @@ def _check_node_terminals(report, results, frames, node, rows, stop_after_failur
                 "outcome_name": OUTCOMES[data["outcome"]] if data["outcome"] < len(OUTCOMES) else "",
                 "abort": "%08x" % data["abort"], "possible": data["possible"],
                 "uncertain": data["uncertain"], "cleanup": data.get("cleanup")})
-        if data["uncertain"]:
+        if data["uncertain"] and not other_work:
             report.uncertain.append({"line": result.number, "step": data["step"],
                                      "object": "%04x:%02x" % tuple(data["object"])})
         if not data["possible"]:
@@ -1844,7 +1864,10 @@ def _check_node_terminals(report, results, frames, node, rows, stop_after_failur
         _check_window(report, result, windows[cursor], documented)
         cursor += 1
     for window in windows[cursor:]:
-        report.error("unmatched_request", window["tx"].number, "no terminal claims this request")
+        # Terminals are copied only until the record's own end; other work's later requests have none here.
+        (report.warn if other_work else report.error)(
+            "other_work_unclaimed" if other_work else "unmatched_request", window["tx"].number,
+            "no terminal claims this request")
     # A confirmed reply can precede the final TX report; only the last step may
     # lack one, and that is a limit of the copied trace rather than a failure.
     for position, window in enumerate(windows[:cursor]):

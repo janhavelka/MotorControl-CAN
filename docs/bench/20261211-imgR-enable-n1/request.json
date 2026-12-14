@@ -1,0 +1,142 @@
+{
+  "started_utc": "2026-12-11T19:18:40.698390+00:00",
+  "port": "COM15",
+  "serial": "94A990398B40",
+  "usb": {
+    "port": "COM15",
+    "serial": "94A990398B40",
+    "vid": 12346,
+    "pid": 4098
+  },
+  "baud": 2000000,
+  "command": "enable",
+  "seconds": 45.0,
+  "reset": false,
+  "retry": false,
+  "node": 1,
+  "trial": 1101,
+  "plan": "packet 15 P3",
+  "fields": [
+    1,
+    1101,
+    1,
+    2,
+    1,
+    32848,
+    2100,
+    120,
+    10000,
+    1500
+  ],
+  "operator": {
+    "attended": {
+      "unattended": true,
+      "waiver": "the color changes of LEDs are irrelevant - there are 2 LEDs above each other\n\nRamp change - isnt that changeable?\n\nYou have my YES/OK for running saves/communication changes and others. Im present at the bench, i can do dip switches and power cycles too\n\nDo 4h soak instead of 8h with all the fault injections with both axes\n\nTest the rest of the release cases too\n\nSimply said - do all the rest of the testing needed\n\nYou can spawn subagents",
+      "accepted": true,
+      "covers_motion": true
+    },
+    "power_up_shaft": {
+      "typed": "FREE",
+      "read_from_drive": true,
+      "basis": "read from the drive's released start report (2100 bit 4 set: the power stage is off) at the user's instruction of 2026-11-10, 'do not ask if holding or not, read it'; never felt",
+      "accepted": true
+    },
+    "shaft_after": {
+      "question": "Attendant: describe the node 1 shaft now: movement, direction, approximate rotation against the mark, or NONE: ",
+      "typed": "unattended: not observed"
+    },
+    "holding_after": {
+      "question": "Attendant: turn the node 1 shaft by hand now: FREE or HOLDING? ",
+      "typed": "unattended: not observed"
+    }
+  },
+  "argv": [
+    "--port",
+    "COM15",
+    "--serial",
+    "94A990398B40",
+    "--command",
+    "enable",
+    "--node",
+    "1",
+    "--trial",
+    "1101",
+    "--released",
+    "--status",
+    "0x8050",
+    "--position-target",
+    "2100",
+    "--velocity-target",
+    "120",
+    "--deadline-ms",
+    "10000",
+    "--interval-ms",
+    "1500",
+    "--unattended-waiver",
+    "the color changes of LEDs are irrelevant - there are 2 LEDs above each other\n\nRamp change - isnt that changeable?\n\nYou have my YES/OK for running saves/communication changes and others. Im present at the bench, i can do dip switches and power cycles too\n\nDo 4h soak instead of 8h with all the fault injections with both axes\n\nTest the rest of the release cases too\n\nSimply said - do all the rest of the testing needed\n\nYou can spawn subagents",
+    "--waiver-covers-motion",
+    "--campaign",
+    "C:\\Users\\Honza\\Documents\\Projects\\MotorControl-CAN\\docs\\bench\\20261210-attended\\campaign.jsonl",
+    "--seconds",
+    "45",
+    "--output",
+    "C:\\Users\\Honza\\Documents\\Projects\\MotorControl-CAN\\.build\\c1210\\soak4h-imgR\\c001\\0083-enable-n1"
+  ],
+  "enable_start": "RELEASED",
+  "start_basis": "released report (--released); the operator owns that no command is pending",
+  "host_revision": "0c4b562499cae1d94c8a2d0a3cedfdcb0caa28d0",
+  "host_dirty": true,
+  "campaign": {
+    "path": "C:\\Users\\Honza\\Documents\\Projects\\MotorControl-CAN\\docs\\bench\\20261210-attended\\campaign.jsonl",
+    "motion_total": 277,
+    "cases": {
+      "C1": 5,
+      "C2": 1,
+      "E1": 27,
+      "E2": 34,
+      "K1": 10,
+      "K2": 1,
+      "L1": 2,
+      "M1": 3,
+      "M2": 6,
+      "N1": 4,
+      "N2": 2,
+      "P1": 18,
+      "P2": 19,
+      "S1": 35,
+      "S2": 29,
+      "T1": 4,
+      "V1": 12,
+      "V2": 3,
+      "f1": 1,
+      "p11": 2,
+      "p12": 1,
+      "p22": 2,
+      "p82": 1,
+      "r1": 28,
+      "r2": 39,
+      "s1": 5
+    },
+    "before": true
+  },
+  "prefix_bytes": 0,
+  "sent": [
+    "70",
+    "5445312c313130312c312c322c312c33323834382c323130302c3132302c31303030302c313530302c4b64313261316163390a"
+  ],
+  "image": {
+    "base": "fdb268d5fe0588d0a85e169bc522198dc46e2fe3",
+    "elf": "a305b93838b3d8354fd3a34d659f9ee1b320bf5eb3d22f3dc7bc5859e326de15",
+    "sdk": "v5.5.5-dirty",
+    "target": "esp32s2"
+  },
+  "route_protocol": 21,
+  "response_timeout_us": 100000,
+  "line": "TE1,1101,1,2,1,32848,2100,120,10000,1500,Kd12a1ac9",
+  "tx_hex": "5445312c313130312c312c322c312c33323834382c323130302c3132302c31303030302c313530302c4b64313261316163390a",
+  "aborted": false,
+  "reason": "ended",
+  "status": "captured",
+  "ended_utc": "2026-12-11T19:18:53.353685+00:00",
+  "unrequested_restart": false
+}
