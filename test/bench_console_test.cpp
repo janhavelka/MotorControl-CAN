@@ -2373,6 +2373,49 @@ void testRuntimeLanesAfterRpdoSetting() {
     CHECK(frames == 1);
     wholeLines(r->uart.output);
 }
+// Image R soak (2026-12-11, .build/c1210/soak4h-imgR c001/0035-cA-n1): the bench's TPDO1 preparation (`J2,1`)
+// selected node 2 and then moved node 2's channel to the next configuration epoch, which no selection follows.
+// With node 1 armed, `host 0` carried that stale node 2 binding, matched no lane, fell to lane 0 and was refused
+// there "command binding or lifecycle changed before dispatch"; `host 1` passed only while lane 0 held no armed
+// motion. `host` and `useaddr` replace the selection, so they address the node they name, never the one before.
+void testHostAfterStaleSelection() {
+    scenario = "host after stale selection";
+    std::unique_ptr<Rig> r(new Rig);
+    std::unique_ptr<RuntimeLanes> lanes(new RuntimeLanes(*r));
+    r->open();
+    r->driver.drives[0].statusBits = true;
+    uint32_t trial = 0;
+    enabled(*r, trial);
+    CHECK(has(r->command("@1 host 0", 100), "\"ok\":true"));
+    armed(*r, trial);
+    CHECK(r->console.armedNode() == 1);
+    // The PDO experiment's step (owner.advanceConfiguration) on node 2 while node 2 is selected.
+    const auto stale = [&r]() {
+        r->heartbeat(2); // Node 2 eligible for ordinary SDO, as the experiment requires.
+        const M::Binding previous = r->services.channel(1)->binding;
+        M::Binding next = previous;
+        ++next.configurationGeneration;
+        CHECK(r->services.advanceConfiguration(1, previous, next, r->uart.now));
+        r->turns(2);
+        CHECK(!M::sameBinding(r->firmware.app().selected()->channel.binding, r->services.channel(1)->binding));
+    };
+    CHECK(has(r->command("@2 host 1", 100), "\"ok\":true"));
+    stale();
+    std::string reply = r->command("@3 host 0", 100);
+    if (!has(reply, "\"id\":3,\"command\":\"host\",\"ok\":true"))
+        std::fprintf(stderr, "%s\n", reply.c_str());
+    CHECK(has(reply, "\"id\":3,\"command\":\"host\",\"ok\":true"));
+    CHECK(M::sameBinding(r->firmware.app().selected()->channel.binding, r->services.channel(0)->binding));
+    CHECK(has(r->command("@4 host 1", 100), "\"id\":4,\"command\":\"host\",\"ok\":true"));
+    CHECK(M::sameBinding(r->firmware.app().selected()->channel.binding, r->services.channel(1)->binding));
+    stale();
+    CHECK(has(r->command("@5 useaddr 1", 100), "\"id\":5,\"command\":\"useaddr\",\"ok\":true"));
+    CHECK(M::sameBinding(r->firmware.app().selected()->channel.binding, r->services.channel(0)->binding));
+    CHECK(has(r->command("@6 useaddr 2", 100), "\"id\":6,\"command\":\"useaddr\",\"ok\":true"));
+    CHECK(M::sameBinding(r->firmware.app().selected()->channel.binding, r->services.channel(1)->binding));
+    CHECK(r->console.armedNode() == 1); // Selecting is local: node 1's arming is untouched.
+    wholeLines(r->uart.output);
+}
 // S29 and S40 (2026-12-10): after the console phase the same boot can run the soak and the PDO experiment.
 // Once every console result is released, the arming record released and the route sessions closed (`x`), the
 // owner holds no SDO, reservation or NMT work and the application holds no read, which are the soak's and the
@@ -3062,6 +3105,7 @@ int main() {
     testCommissioningAttachment();
     testCommissioningPlacement();
     testRuntimeLanesAfterRpdoSetting();
+    testHostAfterStaleSelection();
     testConsolePhaseLeavesOwnerIdle();
     testArmingAfterRouteWorkRelease();
     testDisarmGivesHeapBack();

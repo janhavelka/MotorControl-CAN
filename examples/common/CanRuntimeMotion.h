@@ -182,7 +182,10 @@ class CanRuntimeMotion {
                                          uint64_t deadline) noexcept;
     Line* findLine(const CanIdentity&) noexcept;
     ProbeMotion* lineAxis(const ConsoleLine&) const noexcept;
-    const MotorControlCAN::LICHUAN_C::ReadTarget* lineTarget(const ConsoleLine&, const CanCommand&) const noexcept;
+    /// The node a line addresses: the one `host`/`useaddr` names (in @p named), else the selection or the line's
+    /// motion attachment. Null when none is bound.
+    const MotorControlCAN::LICHUAN_C::ReadTarget* lineTarget(const ConsoleLine&, const CanCommand&,
+                                                            MotorControlCAN::LICHUAN_C::ReadTarget& named) const noexcept;
     ProbeMotion* motion(unsigned channel) const noexcept;
     bool boundTarget(unsigned channel, MotorControlCAN::LICHUAN_C::ReadTarget& target) const noexcept;
     bool start(const CanCommand&, uint64_t, CanTerminal&) noexcept;

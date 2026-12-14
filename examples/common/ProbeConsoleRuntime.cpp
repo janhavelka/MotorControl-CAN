@@ -46,9 +46,31 @@ ProbeMotion* CanRuntimeMotion::lineAxis(const ConsoleLine& line) const noexcept 
     }
     return console_.selectedMotion();
 }
-const L::ReadTarget* CanRuntimeMotion::lineTarget(const ConsoleLine& line, const CanCommand& command) const noexcept {
+const L::ReadTarget* CanRuntimeMotion::lineTarget(const ConsoleLine& line, const CanCommand& command,
+                                                  L::ReadTarget& named) const noexcept {
+    const char* name = line.token(0);
+    // `host` and `useaddr` replace the selection, so they address the node they name. The selection they replace
+    // can lag the live route by a configuration step taken outside the console (the bench PDO experiment): its
+    // binding matched no lane, and the line fell to lane 0 and was refused there whenever lane 0 held an armed
+    // motion (S2 image R soak 2026-12-11, c001/0035). A name no lane holds leaves the console's own refusal.
+    if (is(name, "host") || is(name, "useaddr")) {
+        const bool host = is(name, "host");
+        int64_t address = 0, subaxis = 0;
+        if (!whole(line.token(1), host ? 0 : 1, host ? CAN_RUNTIME_AXES - 1 : 127, address) ||
+            (line.count > 2 && !whole(line.token(2), 0, UINT16_MAX, subaxis)))
+            return nullptr;
+        for (unsigned i = 0; i < CAN_RUNTIME_AXES; ++i) {
+            const auto& endpoint = named.channel.binding.endpoint;
+            if (boundTarget(i, named) &&
+                (host ? i == unsigned(address)
+                      : endpoint.protocol == M::Protocol::CANOPEN && endpoint.address == address &&
+                            endpoint.subaxis == subaxis))
+                return &named;
+        }
+        return nullptr;
+    }
     // Reads and settings can address a selected node without a motion attachment.
-    if (!usesMotionAttachment(command, line.token(0))) return console_.app_.selected();
+    if (!usesMotionAttachment(command, name)) return console_.app_.selected();
     const auto* attachment = lineAxis(line);
     return attachment ? &attachment->target() : nullptr;
 }
@@ -102,7 +124,8 @@ void CanRuntimeMotion::submitLine(const ConsoleLine& line, const char* bytes, si
     // such as `home read` or `velocity read` belong to setting/action rows and keep the fence.
     c.readOnly = row && row->effect == ConsoleEffect::DEVICE_READ;
     bool laneFound = false;
-    const auto* target = lineTarget(line, c);
+    L::ReadTarget named;
+    const auto* target = lineTarget(line, c, named);
     if (target) {
         c.binding = target->channel.binding;
         c.nodeGeneration = target->nodeGeneration;
@@ -307,7 +330,8 @@ bool CanRuntimeMotion::startLine(const CanCommand& c, Line& pending, ConsoleLine
     }
     // A queued device command cannot acquire an axis that was absent at submission.
     if (c.priority != CanPriority::GROUP_STOP && pending.checkTarget) {
-        const auto* target = lineTarget(line, c);
+        L::ReadTarget named;
+        const auto* target = lineTarget(line, c, named);
         const bool same = target ? M::sameBinding(c.binding, target->channel.binding) &&
                                    c.nodeGeneration == target->nodeGeneration : !c.binding.logicalAxisId;
         if (!same) {

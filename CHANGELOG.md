@@ -507,6 +507,12 @@ Examples, console and tools:
 
 ### Fixes
 
+- `host N` and `useaddr A` now address the node they name in the CAN runtime, not the
+  selection they replace. On the S2 bench image R the TPDO1 preparation (`J2,1`) selected
+  node 2 and then moved node 2 to the next configuration epoch, which no selection
+  follows; with node 1 armed, the console's `host 0` carried the stale node 2 binding, fell
+  to lane 0 and was refused "command binding or lifecycle changed before dispatch"
+  (2026-12-11, backlog S66). Host-tested; not yet run on the bench.
 - The S2 record checker (`scripts/s2_evidence.py`) treats terminals and requests of nodes
   outside a route record (not its node, a participant or its plan's observer) as other
   work: it warns `other_work_failed` or `other_work_unclaimed` instead of judging the

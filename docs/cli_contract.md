@@ -167,7 +167,7 @@ The [source audit](audit/PROMPT_41_SOURCES.md) records the refreshed originals.
 
 | Grammar | Application/public path | Effect and completion |
 | --- | --- | --- |
-| `host SLOT`; `useaddr NODE [SUBAXIS]` | `ProbeDevice::selectSlot/selectAddress`, `ProbeApp::select` | Host selection only; immediate. Slots must already have an explicitly established route/session. Address validation is CANopen-local, 1..127; zero is not an axis. |
+| `host SLOT`; `useaddr NODE [SUBAXIS]` | `ProbeDevice::selectSlot/selectAddress`, `ProbeApp::select` | Host selection only; immediate. Slots must already have an explicitly established route/session. Address validation is CANopen-local, 1..127; zero is not an axis. With the CAN runtime attached the line runs on the lane of the node it names, never on the selection it replaces, which a configuration step outside the console can leave one epoch behind (backlog S66). |
 | `probe [TIMEOUT_MS]` | `requestOrdinaryRead(PROBE)`, `checkProbe` | One explicit `1000:00` upload; retained asynchronous result. Effects remain unknown under DEC-1. |
 | `read identity [TIMEOUT_MS]` | `requestOrdinaryRead(IDENTITY)`, `getIdentity` | Nine explicit fields, no inferred model/firmware qualification. |
 | `read config [TIMEOUT_MS]` | `requestOrdinaryRead(CONFIG)`, `getConfig` | Q20 rejection of the complete six-field plan before reservation or traffic. |
