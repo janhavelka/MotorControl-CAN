@@ -569,14 +569,17 @@ Examples, console and tools:
   service evidence (backlog S69). Replies that complete after their submission now qualify
   ordinary SDO service; the qualification rule is unchanged
   ([receive-time contract](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/adapters/twai_receive_time.md)).
-  Host-tested.
+  Observed on S2 image T (2026-12-14): twelve `mode` commands on the two startup axes, sent
+  across the 1 s heartbeat period, all ended `OBSERVED`.
 - Checked startup: the evidence-age cap is no longer the 500 ms passive window.
   `StartupChecks::begin` takes a separate quiet cap (the console passes 500 ms) for a lane
   whose producer heartbeat is off or unknown; once a lane's check reads a nonzero `1017:00`,
   its cap becomes the larger of the quiet cap and 1.5 times that producer time (CiA 301 only
   requires a consumer time longer than the producer time; 1.5 is a common choice).
   `startup age AXIS auto|MS` sets a lane's cap explicitly (RAM only), and `startup show`
-  reports `age_source`, `age_cap_us` and `age_set_ms`. Host-tested (backlog S69).
+  reports `age_source`, `age_cap_us` and `age_set_ms` (backlog S69). Observed on S2 image T
+  (2026-12-14): `auto-heartbeat` 1,500,000 us on both lanes with `1017` 1000, `set` 2,500,000
+  after `startup age 0 2500`, and back to `auto-heartbeat` after `startup age 0 auto`.
 - Checked startup can be left without an MCU reset: `startup end` (backlog S70). It is
   refused with a named reason (`startup_busy`, `owner_busy`, `sync_active`, `runtime_busy`,
   `operation_retained`, `controller_inhibited`, `release_unproven`, `startup_refused`)
@@ -585,7 +588,10 @@ Examples, console and tools:
   fault, uncertainty or report, gives each lane its earlier evidence-age cap back and logs a
   `STARTUP` event with detail 2. On the S2 the startup-placed axes that no arming named are
   given back (`CONSOLE startup ended; node=N detached, nothing sent`) and the raw letters and
-  `T` routes are admitted again. Host-tested.
+  `T` routes are admitted again. Observed on S2 image T (2026-12-14): refused `release_unproven`
+  after `mode` commands; after `startup start continue` it ended checked startup, and `M`,
+  `u`, read-only `T` routes on both nodes and a `TX1` arming then ran without a reset. The S2
+  console stays open after the end (`console=kept:startup`, backlog S71).
 - S2 bench heap: `SaveWork` is placed for each save, restore or backup-compare route and
   given back with `RouteWork` once the record is released. Before, the first such route
   kept it for the MCU boot and split the heap: on image P, after `u`, a restore and a save,

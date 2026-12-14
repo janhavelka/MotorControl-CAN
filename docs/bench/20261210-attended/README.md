@@ -36,9 +36,9 @@ tests now - then tell me what to do next at the bench"; checked startup refused 
 reads just before it (573) showed both drives at `8050`, mode 1. The flash and reset records are the
 `docs/bench/20261210T*`, `docs/bench/20261211T*` and `docs/bench/20261214T*` folders.
 
-`runs.zip` holds every run directory 001 to 634 (console output, received frames as text and binary, the plan
+`runs.zip` holds every run directory 001 to 659 (console output, received frames as text and binary, the plan
 or request, the PC clock at start and end), the campaign helper `b.py`, the plans, the build and ping logs, the
-S59 drivers `s59.py` and `s59b.py`, the link watcher `relink.py` and the lead's `notes.md`. `soak.zip` holds the soak driver `soak4h/soak4h.py` and the step
+S59 drivers `s59.py` and `s59b.py`, the link watcher `relink.py`, the S69/S70 runner logs and the lead's `notes.md`. `soak.zip` holds the soak driver `soak4h/soak4h.py` and the step
 records, logs and summaries of the image P soak (`soak4h-20261211`, stopped after cycle 1, and
 `soak4h-20261211b`) and of the image R short soak (`soak4h-imgR`). `camera.zip` holds the tracker
 `tools/cam.py`, its calibration, logs and pictures, the per-track summaries `cam/summaries`, and the tracks t1
@@ -106,7 +106,7 @@ send (444) and a plan step for the wrong tool (526).
 | Finding | Runs | Status and evidence |
 | --- | --- | --- |
 | (a) A retained console read blocks the reboot recheck | 409 to 411 | Observed. After PC8, axis 1 showed `busy=true`, `outcome=unavailable` for minutes: the recheck waits for an empty read context (`StartupChecks.cpp:555`) and the console read op 1 from 407 held it. Nothing reported the reason. After `release 1` the recheck ran in about 3 s. No fix is bench-verified here |
-| (b) No release path in checked-startup mode | 412, 414 | Observed. The bench route was refused `startup-policy` (412) and the console `motor-release 2` was refused `runtime_axis_lane_unavailable` (414). Node 2 was not released. The next bench routes (460 onward) followed the guarded reset `20261211T140134Z` with the owner's statement. Partly fixed in `4a28b614`, observed on image S (563 to 572): the startup axis attaches with nothing sent and `motor-release 2` passed without an arming or an MCU reset, but `mode` on a startup axis was refused (backlog S69: `startup start` caps the evidence age at 500 ms, and the refusals came 514 to 901 ms after a heartbeat), and `u`, `M` and every `T` route stay refused `startup-policy` until the next MCU boot (S70) |
+| (b) No release path in checked-startup mode | 412, 414 | Observed. The bench route was refused `startup-policy` (412) and the console `motor-release 2` was refused `runtime_axis_lane_unavailable` (414). Node 2 was not released. The next bench routes (460 onward) followed the guarded reset `20261211T140134Z` with the owner's statement. Partly fixed in `4a28b614`, observed on image S (563 to 572): the startup axis attaches with nothing sent and `motor-release 2` passed without an arming or an MCU reset, but `mode` on a startup axis was refused (backlog S69: `startup start` caps the evidence age at 500 ms, and the refusals came 514 to 901 ms after a heartbeat), and `u`, `M` and every `T` route stay refused `startup-policy` until the next MCU boot (S70). Fixed in `bd1ca4ac`, observed on image T (650 to 659): `mode` on both startup axes passed across the heartbeat period, and `startup end` gave back the bench without a reset; the console then stays open until the next boot (S71) |
 | (c) Node table drift aligned | 401, 403 | Observed. The S2 node table expected `6083`/`6084` 200 (axis 0) and 500 (axis 1) and `1017` 1000 (axis 1); the drives held 100, 100 and 0. `config set` to the drives' values and `config save` (slot 1, generation 2) made both axes pass. The drives were not written |
 | (d) Markers refused `invalid` after a boot-up without heartbeat | 062 to 079, 214 to 216, 497 to 509, 523 to 527 | Observed. After PC0, PC1 and PC7 the markers were refused until NMT Pre-operational and a marker reopen (073, 075, 215, 216, 508, 509). After the last power cycle node 1, now with a 1000 ms heartbeat, admitted its marker (525); node 2, without heartbeat, needed the unlock (527). Inference: the missing heartbeat is the condition. Unresolved |
 | (e) `bitrate reopen` with no listener | 416, 417, 452 to 459 | Observed. The reboot recheck read stays unacknowledged, TEC 128 and error passive, until the drives power up at that bitrate. Documented in `docs/commissioning.md` |
@@ -134,9 +134,9 @@ nodes 1 and 2 at 1 Mbit/s. The MCU was reset at `20261211T145957Z`.
 - Whether a new set-point applies a changed `6083` to a running ramp (Q22, case 2) was not tested.
 - The cable faults of 2026-12-11 (386 to 392, 416 to 442) are known only from their symptoms and the owner's
   account.
-- Findings (a), (d) and (k) need fixes and bench checks; (b) needs S69 and S70; (g) and (j) are host-tested only.
+- Findings (a), (d) and (k) need fixes and bench checks; (b)'s S69 and S70 passed on image T (650 to 659), with S71 left open; (g) and (j) are host-tested only.
 - The bus went silent 2.4 s after the S59 replug (2026-12-14, 592 onward), like the loose connector of
-  2026-12-11; see the end state.
+  2026-12-11. Reseating the S2 CAN connector brought it back with no boot-up and no `recover` (636).
 
 ## 4 h soak
 
@@ -235,13 +235,17 @@ bounded trace queue overflowed. The replay check found no violation.
 | Reset and regression | 574 to 577 | After the reset `20261214T151043Z` the ping matched image S, CAN started at 1 Mbit/s, both nodes read `8050`/`0011`, mode 1, still (`6064` 2100 and 100), and `o`/`u` went 61,156 to 25,608 to 61,156 |
 | Two console armings (S65) | 578 to 580 | One `TX1` arming left 13,580/7,680; `TX2` was then refused `reason=memory`; `u` freed node 1 and closed the console |
 | Unplug and `u` (S59) | 581 to 594 | Released reads (582, 583), then 120 s link watches beside a state soak until one saw the owner's unplug: round 3 (589), pulled at 443.2 s device time and back at 458.2 s, `restarts 1`, `expired 3`, `causes 4`, `resynced 1,1`. 593: `@1 repair controller` showed `episode=true`, and `u` answered `console=closed` (61,156/47,104) without `recover`. Passed. About 2.4 s after the replug the bus went silent again: interface offline, TEC 134, error passive, bus errors rising, no heartbeat after 458.4 s (592, 594 and the reads that followed) |
+| Reseat and released reads | 595 to 639 | 595 to 635: link reads every 30 s, all silent. The owner reseated the S2 CAN connector; 636: interface `available`, `expiredPending=0`, heartbeats from both nodes, no boot-up, node 2's route resolved by its marker (`unresolved=0`). 637: no new bus errors in 10 s; TEC 148, error passive, with nothing transmitted since. 638, 639 (trials 1142, 1143): both `8050`/`0011`, mode 1, `1001` 00, `603F` 0000, `6064` 2100 and 100, released |
+| Flash to image T | 640 to 645 | 640, 641 (trials 1144, 1145): both `8050`/`0011`, mode 1, `6064` 2100 and 100. Flash `20261214T175846Z` (`bd1ca4ac`), released evidence; the ping matched the record. 642: CAN at 1 Mbit/s. 643, 644 (1146, 1147): the same released reads. 645: `M` 61,156/47,104, `o` 25,608/13,312, `u` `console=closed` back to 61,156/47,104 |
+| Runner mistakes | 646 to 649 | Nothing reached the drives: 646 and 647 were refused by the runner (`pause 0` is not a step). 648: `o`, `useaddr 1`, `startup start continue`; node 1's axis attached, node 2's was refused `reason=memory` (one startup axis fits beside the open console, as on image S); `mode 1 1` ended `OBSERVED`, and the runner stopped at `release 10`, because `release` takes the operation ID (1). 649: `mode` under request ID 10 was refused `duplicate_id` while operation 1 was retained |
+| Startup `mode` across the heartbeat (S69) | 650 | `release 1`, then six `mode 1 1` on node 1, `useaddr 2` (node 1's axis detached for node 2's, `reason=memory`, nothing sent) and six `mode 2 1` on node 2, each released, with pauses of 50 to 777 ms. All twelve ended `OBSERVED`; their request times spread over 30 to 970 ms of the 1 s period. `startup show`: `age_source` `auto-heartbeat`, `age_cap_us` 1,500,000 on both lanes. `M` was still refused `startup-policy`. Passed |
+| `startup end` (S70) | 651 to 659 | 651: `startup end` refused `release_unproven`. 652: `startup start continue`, both lanes `released=true` after 5 s, `startup end` ok, `CONSOLE startup ended; node=2 detached, nothing sent`, `engaged=false`; `M` admitted (20,108/7,680); `u` answered `console=kept:startup` (S71). 653, 654 (1148, 1149): `readiness-actions` passed on both nodes, `8050`/`0011`, mode 1, `6064` 2100 and 100 (`motion=13` counts the boot's thirteen `mode` admissions). 655: a second start, `startup age 0 2500` (`set`, 2,500,000), `startup age 0 auto` (`auto-heartbeat`, 1,500,000) and a second end; after it the cap reads `none`. 656: `TX1,1150` without its fields was refused `parse`. 657: `TX1,1150,1,2100` passed (`8050`, `6064` 2100), heap 8,080/6,144; an `M` sent while it ran was refused `active`. 658: `r` released the record. 659: `u` freed node 1, console kept, 20,108/7,680. Passed |
 
 ## End state, 2026-12-14
 
-Image S after the owner-stated reset `20261214T151043Z`, bench mode (checked startup not engaged), console closed.
-Both drives were released at `8050`/`0011`, mode 1, still, before the S59 unplug (582, 583; `6064` 2100 and 100),
-and nothing was sent to them after it except reads and markers. Since 458.4 s device time (16:18:30 local) the
-S2 has heard neither drive: interface offline with `expiredPending=1`, controller error passive at TEC 134, bus
-errors rising, every 30 s link read up to 16:42 the same (`relink`). The owner must reseat the S2 CAN connector;
-after that the link needs a read and, if it stays offline, an explicit `recover`. Node 1 stores the 2026-12-14
-save (`6083`/`6084` 500, `6081` 30); node 2's RAM `6083`/`6084` 500 and `1017` 1000 are not saved. TPDO1 type 255.
+Image T (`bd1ca4ac`, flash `20261214T175846Z`), bench mode: checked startup was ended with `startup end` (655), so
+raw letters and `T` routes are admitted. The console stays open (`console=kept:startup`, 20,108/7,680, S71) until
+the next MCU boot. The S2 CAN connector was reseated after the S59 unplug and the bus has worked since (636). Both
+drives read released at `8050`/`0011`, mode 1, still, no fault (653, 654, 657; `6064` 2100 and 100); only reads,
+markers and `mode 1` commands (already mode 1) were sent. Node 1 stores the 2026-12-14 save (`6083`/`6084` 500,
+`6081` 30); node 2's RAM `6083`/`6084` 500 and `1017` 1000 are not saved. TPDO1 type 255.
