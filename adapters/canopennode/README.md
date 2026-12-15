@@ -47,6 +47,17 @@ call its native callbacks independently of the application receive owner.
 
 Use the [bus package](../../packaging/bus/README.md) for version-matched source archives and installed targets.
 
+## Scope of the upstream receive and error checks
+
+At the `9b8beed` pin, this adapter [builds](CMakeLists.txt) the SDO client, NMT/heartbeat, OD interface and FIFO sources. [The target configuration](CO_driver_target.h) sets `CO_CONFIG_EM` to zero. `Pdo.cpp` and `Network.cpp` implement the application's observed-data paths. The upstream `CO_PDO.c`, `CO_HBconsumer.c` and `CO_Emergency.c` services are outside this build. A drive's RPDO timer is implemented by the drive. The host-stack observations below establish no defect in that drive or the present client.
+
+The 2026-12-15 host checks of [CANopenNode](https://github.com/CANopenNode/CANopenNode/tree/9b8beed8367241e96ac03f916cd5a500bcb2cf23) matter if a future adapter enables those services.
+
+- [Receive timers](https://github.com/CANopenNode/CANopenNode/blob/9b8beed8367241e96ac03f916cd5a500bcb2cf23/301/CO_PDO.c#L888-L934) can stall at equality. Test 999 µs then 1 µs on an armed 1 ms timer. Use one monotonic deadline owner, retain per-source state, check the previous interval before replacing it and test missed SYNC. If retaining the one-based counter, advance through equality, saturate at limit plus one and use the same remaining time for scheduling.
+- [Register predicates](https://github.com/CANopenNode/CANopenNode/blob/9b8beed8367241e96ac03f916cd5a500bcb2cf23/301/CO_Emergency.h#L33-L44) can omit the [required generic bit](https://www.can-cia.org/services/canopen-device-conformance-testing). Derive it from every active error, exclude information-only flags and verify that NMT control reacts to the intended causes. Keep per-peer fault attribution and raw EMCY bytes even for an inconsistent sender.
+- [Heartbeat consumer entries](https://github.com/CANopenNode/CANopenNode/blob/9b8beed8367241e96ac03f916cd5a500bcb2cf23/301/CO_HBconsumer.c#L77-L215) need validation on restore and write. Treat zero time or IDs outside 1–127 as unused. Do not mask an invalid ID into a valid peer.
+- Recheck a future upstream revision with the actual enabled flags, independent peer and measured driver behavior. Preserve one receive owner and the existing [passive event boundary](../../docs/canopen_services.md#passive-network-events-and-node-lifecycle). No change to the retained vendor snapshot or current dependency set is required.
+
 ## Build in a full checkout
 
 Use CMake 3.19+, a C99/C++11 toolchain and Ninja. No SDK, Python, network or
