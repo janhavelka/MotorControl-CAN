@@ -601,7 +601,9 @@ Examples, console and tools:
   `config save` nor `config load` has settled (new close reason `config`). The reports and
   `startup age` settings go with the recipe; the next `startup` or `config` line places a new
   one, which reads the stored table again. Sends nothing. Host-tested
-  (`testStartupEndLetsConsoleClose`).
+  (`testStartupEndLetsConsoleClose`). Observed on S2 image U (2026-12-15): after `startup end`,
+  `u` answered `console=closed` and the heap returned to 61,148 bytes free, largest block
+  47,104; a `config set` gave `console=kept:config` until `config load`.
 - S2 bench heap: `SaveWork` is placed for each save, restore or backup-compare route and
   given back with `RouteWork` once the record is released. Before, the first such route
   kept it for the MCU boot and split the heap: on image P, after `u`, a restore and a save,

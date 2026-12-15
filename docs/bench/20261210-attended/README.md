@@ -34,11 +34,11 @@ flashes to image R (captures 539 and 540) and image S (545 and 546) used release
 the owner's statements. The reset `20261214T151043Z` carries the owner's message "you have approval for all the
 tests now - then tell me what to do next at the bench"; checked startup refused the evidence routes, and console
 reads just before it (573) showed both drives at `8050`, mode 1. The flash and reset records are the
-`docs/bench/20261210T*`, `docs/bench/20261211T*` and `docs/bench/20261214T*` folders.
+`docs/bench/20261210T*`, `docs/bench/20261211T*`, `docs/bench/20261214T*` and `docs/bench/20261215T*` folders.
 
-`runs.zip` holds every run directory 001 to 659 (console output, received frames as text and binary, the plan
+`runs.zip` holds every run directory 001 to 670 (console output, received frames as text and binary, the plan
 or request, the PC clock at start and end), the campaign helper `b.py`, the plans, the build and ping logs, the
-S59 drivers `s59.py` and `s59b.py`, the link watcher `relink.py`, the S69/S70 runner logs and the lead's `notes.md`. `soak.zip` holds the soak driver `soak4h/soak4h.py` and the step
+S59 drivers `s59.py` and `s59b.py`, the link watcher `relink.py`, the S69/S70 runner logs, the image T and U pings and the lead's `notes.md`. `soak.zip` holds the soak driver `soak4h/soak4h.py` and the step
 records, logs and summaries of the image P soak (`soak4h-20261211`, stopped after cycle 1, and
 `soak4h-20261211b`) and of the image R short soak (`soak4h-imgR`). `camera.zip` holds the tracker
 `tools/cam.py`, its calibration, logs and pictures, the per-track summaries `cam/summaries`, and the tracks t1
@@ -106,7 +106,7 @@ send (444) and a plan step for the wrong tool (526).
 | Finding | Runs | Status and evidence |
 | --- | --- | --- |
 | (a) A retained console read blocks the reboot recheck | 409 to 411 | Observed. After PC8, axis 1 showed `busy=true`, `outcome=unavailable` for minutes: the recheck waits for an empty read context (`StartupChecks.cpp:555`) and the console read op 1 from 407 held it. Nothing reported the reason. After `release 1` the recheck ran in about 3 s. No fix is bench-verified here |
-| (b) No release path in checked-startup mode | 412, 414 | Observed. The bench route was refused `startup-policy` (412) and the console `motor-release 2` was refused `runtime_axis_lane_unavailable` (414). Node 2 was not released. The next bench routes (460 onward) followed the guarded reset `20261211T140134Z` with the owner's statement. Partly fixed in `4a28b614`, observed on image S (563 to 572): the startup axis attaches with nothing sent and `motor-release 2` passed without an arming or an MCU reset, but `mode` on a startup axis was refused (backlog S69: `startup start` caps the evidence age at 500 ms, and the refusals came 514 to 901 ms after a heartbeat), and `u`, `M` and every `T` route stay refused `startup-policy` until the next MCU boot (S70). Fixed in `bd1ca4ac`, observed on image T (650 to 659): `mode` on both startup axes passed across the heartbeat period, and `startup end` gave back the bench without a reset; the console then stays open until the next boot (S71) |
+| (b) No release path in checked-startup mode | 412, 414 | Observed. The bench route was refused `startup-policy` (412) and the console `motor-release 2` was refused `runtime_axis_lane_unavailable` (414). Node 2 was not released. The next bench routes (460 onward) followed the guarded reset `20261211T140134Z` with the owner's statement. Partly fixed in `4a28b614`, observed on image S (563 to 572): the startup axis attaches with nothing sent and `motor-release 2` passed without an arming or an MCU reset, but `mode` on a startup axis was refused (backlog S69: `startup start` caps the evidence age at 500 ms, and the refusals came 514 to 901 ms after a heartbeat), and `u`, `M` and every `T` route stay refused `startup-policy` until the next MCU boot (S70). Fixed in `bd1ca4ac`, observed on image T (650 to 659): `mode` on both startup axes passed across the heartbeat period, and `startup end` gave back the bench without a reset; the console then stays open until the next boot (S71). S71 fixed in `5cd2a111`, observed on image U (667, 668): `u` answered `console=closed` after `startup end` |
 | (c) Node table drift aligned | 401, 403 | Observed. The S2 node table expected `6083`/`6084` 200 (axis 0) and 500 (axis 1) and `1017` 1000 (axis 1); the drives held 100, 100 and 0. `config set` to the drives' values and `config save` (slot 1, generation 2) made both axes pass. The drives were not written |
 | (d) Markers refused `invalid` after a boot-up without heartbeat | 062 to 079, 214 to 216, 497 to 509, 523 to 527 | Observed. After PC0, PC1 and PC7 the markers were refused until NMT Pre-operational and a marker reopen (073, 075, 215, 216, 508, 509). After the last power cycle node 1, now with a 1000 ms heartbeat, admitted its marker (525); node 2, without heartbeat, needed the unlock (527). Inference: the missing heartbeat is the condition. Unresolved |
 | (e) `bitrate reopen` with no listener | 416, 417, 452 to 459 | Observed. The reboot recheck read stays unacknowledged, TEC 128 and error passive, until the drives power up at that bitrate. Documented in `docs/commissioning.md` |
@@ -134,7 +134,7 @@ nodes 1 and 2 at 1 Mbit/s. The MCU was reset at `20261211T145957Z`.
 - Whether a new set-point applies a changed `6083` to a running ramp (Q22, case 2) was not tested.
 - The cable faults of 2026-12-11 (386 to 392, 416 to 442) are known only from their symptoms and the owner's
   account.
-- Findings (a), (d) and (k) need fixes and bench checks; (b)'s S69 and S70 passed on image T (650 to 659), with S71 left open; (g) and (j) are host-tested only.
+- Findings (a), (d) and (k) need fixes and bench checks; (b)'s S69 and S70 passed on image T (650 to 659) and S71 on image U (667, 668); (g) and (j) are host-tested only.
 - The bus went silent 2.4 s after the S59 replug (2026-12-14, 592 onward), like the loose connector of
   2026-12-11. Reseating the S2 CAN connector brought it back with no boot-up and no `recover` (636).
 
@@ -240,12 +240,13 @@ bounded trace queue overflowed. The replay check found no violation.
 | Runner mistakes | 646 to 649 | Nothing reached the drives: 646 and 647 were refused by the runner (`pause 0` is not a step). 648: `o`, `useaddr 1`, `startup start continue`; node 1's axis attached, node 2's was refused `reason=memory` (one startup axis fits beside the open console, as on image S); `mode 1 1` ended `OBSERVED`, and the runner stopped at `release 10`, because `release` takes the operation ID (1). 649: `mode` under request ID 10 was refused `duplicate_id` while operation 1 was retained |
 | Startup `mode` across the heartbeat (S69) | 650 | `release 1`, then six `mode 1 1` on node 1, `useaddr 2` (node 1's axis detached for node 2's, `reason=memory`, nothing sent) and six `mode 2 1` on node 2, each released, with pauses of 50 to 777 ms. All twelve ended `OBSERVED`; their request times spread over 30 to 970 ms of the 1 s period. `startup show`: `age_source` `auto-heartbeat`, `age_cap_us` 1,500,000 on both lanes. `M` was still refused `startup-policy`. Passed |
 | `startup end` (S70) | 651 to 659 | 651: `startup end` refused `release_unproven`. 652: `startup start continue`, both lanes `released=true` after 5 s, `startup end` ok, `CONSOLE startup ended; node=2 detached, nothing sent`, `engaged=false`; `M` admitted (20,108/7,680); `u` answered `console=kept:startup` (S71). 653, 654 (1148, 1149): `readiness-actions` passed on both nodes, `8050`/`0011`, mode 1, `6064` 2100 and 100 (`motion=13` counts the boot's thirteen `mode` admissions). 655: a second start, `startup age 0 2500` (`set`, 2,500,000), `startup age 0 auto` (`auto-heartbeat`, 1,500,000) and a second end; after it the cap reads `none`. 656: `TX1,1150` without its fields was refused `parse`. 657: `TX1,1150,1,2100` passed (`8050`, `6064` 2100), heap 8,080/6,144; an `M` sent while it ran was refused `active`. 658: `r` released the record. 659: `u` freed node 1, console kept, 20,108/7,680. Passed |
+| Flash to image U | 660 to 665 | 660, 661 (trials 1151, 1152): both `8050`/`0011`, mode 1, `6064` 2100 and 100. Flash `20261215T104710Z` (`5cd2a111`), released evidence; the ping (`pingU`) matched the record. 662: CAN at 1 Mbit/s. 663, 664 (1153, 1154): the same released reads. 665: `M` 61,148/47,104, `o` 25,592/13,312, `u` `console=closed` back to 61,148/47,104 |
+| Console close after `startup end` (S71) | 666 to 670 | 666: the runner refused the unquoted steps before opening the port; nothing sent. 667: `o`, `startup start continue`; node 1's axis attached and node 2's was refused `reason=memory` as on image T; after 5 s both lanes `released=true` (`config_mismatch`, 2 and 3 mismatches, the open 100 against 500 decision). `startup end` ok (`node=1 detached, nothing sent`); `startup show 0` still answered after it (`engaged=false`, cap `none`); `M` 20,092/7,680; `u` answered `console=closed` with 61,148/47,104. 668: `o`; `startup show 0` placed a new recipe (`pending`, nothing heard, mismatches 0); after `config set 0 rpm 100` `u` answered `console=kept:config`; `config load` (slot 1, A and B ok) dropped the edit and `u` answered `console=closed` (61,148/47,104). 669, 670 (1155, 1156): both `8050`/`0011`, mode 1, `6064` 2100 and 100. Passed |
 
-## End state, 2026-12-14
+## End state, 2026-12-15
 
-Image T (`bd1ca4ac`, flash `20261214T175846Z`), bench mode: checked startup was ended with `startup end` (655), so
-raw letters and `T` routes are admitted. The console stays open (`console=kept:startup`, 20,108/7,680, S71) until
-the next MCU boot. The S2 CAN connector was reseated after the S59 unplug and the bus has worked since (636). Both
-drives read released at `8050`/`0011`, mode 1, still, no fault (653, 654, 657; `6064` 2100 and 100); only reads,
-markers and `mode 1` commands (already mode 1) were sent. Node 1 stores the 2026-12-14 save (`6083`/`6084` 500,
+Image U (`5cd2a111`, flash `20261215T104710Z`), bench mode, CAN running at 1 Mbit/s, console closed
+(61,148/47,104, 668). The S2 CAN connector was reseated after the S59 unplug and the bus has worked since (636).
+Both drives read released at `8050`/`0011`, mode 1, still, no fault (669, 670; `6064` 2100 and 100); since the
+reseat only reads, markers and `mode 1` commands (already mode 1) were sent. Node 1 stores the 2026-12-14 save (`6083`/`6084` 500,
 `6081` 30); node 2's RAM `6083`/`6084` 500 and `1017` 1000 are not saved. TPDO1 type 255.
