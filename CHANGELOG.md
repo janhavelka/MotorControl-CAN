@@ -141,7 +141,9 @@ Examples, console and tools:
   `N2,r` into the listing (refused) and left its 60 s watch running, which refused runs 295
   and 297 (backlog S46). New `--campaign LEDGER` holds the `s2_bench.py` ledger's lock for
   the session and records the ledger's state without appending an entry; new
-  `--watch-wait-s S` waits, bounded, for an earlier session's watch to end.
+  `--watch-wait-s S` waits, bounded, for an earlier session's watch to end. On S2 image Z
+  (run 800) an `n` step naming no end was followed by `N2,p` only after `END network`, and
+  the NMT line was admitted.
 - `scripts/s2_pdo.py run` reprints a held record once with `d` when its terminal cannot be
   parsed and lets the reprint decide; when no copy parses, or for an NMT result, it sends
   one `r` and still ends the plan. J1 on `fbb506ac` (prompt 66 g13) lost header bytes on the
@@ -717,8 +719,13 @@ Examples, console and tools:
   and a checked lane's presence miss gives `presence_lost` (`takeLossMask`), once per outage
   of an attached axis. Before, both were logged `drive_reboot`. The recheck, its
   acknowledgement and the stop-others request are unchanged. Host-tested
-  (`startup_checks_test`, `application_event_log_test`, `testStartupLaneReturned`); not yet
-  run on the bench. Why node 1's first check ended `unavailable` (item a) was not reproduced
+  (`startup_checks_test`, `application_event_log_test`, `testStartupLaneReturned`).
+  On S2 image Z (2026-12-15, runs 792 and 796) node 2, made silent by NMT Stop, ended lane 1
+  `unavailable` and returned through NMT Pre-operational with no boot-up: the log showed
+  `presence_lost`, `presence_returned` and `self_repair` on channel 1 and no `drive_reboot`,
+  but no `lane_returned` either. The owner's timeout marker also missed before node 2
+  answered, a second miss in the same outage, and one event is given per new loss; on this
+  fixture that is the usual sequence, so the return shows as `presence_returned`. Why node 1's first check ended `unavailable` (item a) was not reproduced
   natively and stays open.
 - Console: a JSON `result ID` of a human-mode read prints one JSON line (backlog S53). A read
   terminal's `retry_class`, `reuse_policy`, `accepted_correlation` and `evidence` were

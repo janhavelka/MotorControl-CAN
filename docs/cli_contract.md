@@ -1101,7 +1101,8 @@ boot-up, a boot-up frame or the owner's boot-up count, is a `drive_reboot`. A la
 startup had lost (a check that ended unavailable or unresolved, or a presence miss) and that
 answers again with no boot-up is a `lane_returned`: it is rechecked as after a reboot, and a
 passed recheck needs `startup ack`, but no reboot is claimed (backlog S74, 2026-12-15; earlier images logged it as
-`drive_reboot`). Any other value prints `unknown`.
+`drive_reboot`). It is given once per new loss: when another miss, such as the owner's timeout marker, comes before
+the lane answers, the return is logged only as `presence_returned` (S2 image Z runs 792 and 796). Any other value prints `unknown`.
 
 Flash-write gate (backlog S31, 2026-12-15). `config save`, `log save`, `log reset-test`
 and `record save SLOT` share one gate with `startup end` and refuse with the

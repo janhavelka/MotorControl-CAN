@@ -995,7 +995,10 @@ MCU reset it lists only the new boot, beginning with `reset`. `@ID log save` wri
 in the image reads it back, so the events before a reset cannot be shown (backlog S30). Only an observed boot-up is a
 `drive_reboot`: a checked lane whose check ended `unavailable` or `unresolved`, or that missed a presence check, and
 that then answers with no boot-up logs `lane_returned` (backlog S74, 2026-12-15). Image X logged it as `drive_reboot`
-(run 727, node 1, with no boot-up seen). Host-tested in `testStartupLaneReturned`; not yet run on the bench.
+(run 727, node 1, with no boot-up seen). Host-tested in `testStartupLaneReturned`. One event is given per new loss: when
+the owner's timeout marker also misses before the lane answers, no `lane_returned` is logged and the return shows as
+`presence_returned` and `self_repair`. On image Z (runs 792 and 796, node 2 stopped by NMT and returned by NMT
+Pre-operational) that was the sequence both times, with no `drive_reboot`.
 
 **Startup expectations.** (2026-12-15) Each group the recipe reads after the identity has a policy: `off`, `report`
 (a difference from the table's value is listed by `@ID startup mismatch L N` but never blocks), `exact` (any

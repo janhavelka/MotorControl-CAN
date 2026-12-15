@@ -1,0 +1,72 @@
+esptool.py --chip esp32s2 --port COM15 --baud 115200 --before default_reset --after hard_reset write_flash --flash_mode dio --flash_freq 80m --flash_size 4MB 0x1000 bootloader/bootloader.bin 0x10000 motorcontrol_can_s2_bench.bin 0x8000 partition_table/partition-table.bin
+esptool.py v4.13.0
+Serial port COM15
+Connecting....
+Chip is ESP32-S2FH4 (revision v1.0)
+Features: WiFi, Embedded Flash 4MB, No Embedded PSRAM, ADC and temperature sensor calibration in BLK2 of efuse V2
+Crystal is 40MHz
+MAC: dc:b4:d9:b5:a6:ce
+Uploading stub...
+Running stub...
+Stub running...
+Configuring flash size...
+Flash will be erased from 0x00001000 to 0x00004fff...
+Flash will be erased from 0x00010000 to 0x0011dfff...
+Flash will be erased from 0x00008000 to 0x00008fff...
+SHA digest in image updated
+Compressed 14592 bytes to 9990...
+Writing at 0x00001000... (100 %)
+Wrote 14592 bytes (9990 compressed) at 0x00001000 in 1.0 seconds (effective 112.5 kbit/s)...
+Hash of data verified.
+Compressed 1103792 bytes to 677475...
+Writing at 0x00010000... (2 %)
+Writing at 0x0001c65a... (4 %)
+Writing at 0x000282aa... (7 %)
+Writing at 0x00037054... (9 %)
+Writing at 0x00051933... (11 %)
+Writing at 0x0005700c... (14 %)
+Writing at 0x0005c2d1... (16 %)
+Writing at 0x00061884... (19 %)
+Writing at 0x00066883... (21 %)
+Writing at 0x0006b90d... (23 %)
+Writing at 0x00070c10... (26 %)
+Writing at 0x00075f41... (28 %)
+Writing at 0x0007ad8d... (30 %)
+Writing at 0x0007fb9b... (33 %)
+Writing at 0x00084c6d... (35 %)
+Writing at 0x0008a13e... (38 %)
+Writing at 0x0008f818... (40 %)
+Writing at 0x00094d29... (42 %)
+Writing at 0x00099bc6... (45 %)
+Writing at 0x0009eb53... (47 %)
+Writing at 0x000a3b69... (50 %)
+Writing at 0x000a8f60... (52 %)
+Writing at 0x000ae21e... (54 %)
+Writing at 0x000b3879... (57 %)
+Writing at 0x000b8959... (59 %)
+Writing at 0x000bdd34... (61 %)
+Writing at 0x000c3073... (64 %)
+Writing at 0x000c84a8... (66 %)
+Writing at 0x000cd9b7... (69 %)
+Writing at 0x000d335e... (71 %)
+Writing at 0x000d86b7... (73 %)
+Writing at 0x000ddbff... (76 %)
+Writing at 0x000e2f3c... (78 %)
+Writing at 0x000e8368... (80 %)
+Writing at 0x000edb7e... (83 %)
+Writing at 0x000f33c5... (85 %)
+Writing at 0x000f8722... (88 %)
+Writing at 0x000fe02b... (90 %)
+Writing at 0x00106a58... (92 %)
+Writing at 0x0010c3ef... (95 %)
+Writing at 0x00112005... (97 %)
+Writing at 0x0011b3f9... (100 %)
+Wrote 1103792 bytes (677475 compressed) at 0x00010000 in 61.8 seconds (effective 143.0 kbit/s)...
+Hash of data verified.
+Compressed 3072 bytes to 105...
+Writing at 0x00008000... (100 %)
+Wrote 3072 bytes (105 compressed) at 0x00008000 in 0.1 seconds (effective 209.1 kbit/s)...
+Hash of data verified.
+
+Leaving...
+Hard resetting via RTS pin...
