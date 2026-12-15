@@ -966,9 +966,10 @@ difference gives `config_mismatch` and `motion_allowed=0`) or `range` (ramps and
 inclusive bounds blocks). The default recipe reports every group, since the bench drives' ramps, mode and heartbeat
 change between runs; the product identity is still compared exactly. A machine with commissioned values sets, for
 example, `@ID config set L expect_ramps range`, `accel_min_ms 200`, `accel_max_ms 2000`, then saves with
-`@ID config save`. `@ID startup show L` prints `mismatch_count` and `blocking_count`. A table saved by an earlier
+`@ID config save` within 10 s of a `@ID startup start continue` (the save needs fresh released evidence). `@ID startup show L` prints `mismatch_count` and `blocking_count`. A table saved by an earlier
 image loads with each enabled comparison as `exact`, so it still blocks until its policies are set to `report` and
-saved. Host-tested (`startup_checks_test`, `prompt70_settings_test`); not yet run on the bench.
+saved. Host-tested (`startup_checks_test`, `prompt70_settings_test`) and passed on image V (2026-12-15, runs
+675 to 681).
 
 **Allocation.** Console, device and per-axis attachments use bounded cold storage
 in internal RAM; they are never allocated from the task stack. `u` gives the axes' blocks and then the

@@ -623,7 +623,10 @@ Examples, console and tools:
   tail (same record size); schema 1 and 2 records load with enabled comparisons as `exact`.
   `startup show` adds `blocking_count`; `startup mismatch` adds `policy` and `maximum`.
   Sends nothing new. Host-tested (`startup_checks_test`, `prompt70_settings_test` with a
-  frozen schema 2 record, `prompt70_console_test`).
+  frozen schema 2 record, `prompt70_console_test`). Observed on S2 image V (2026-12-15): the
+  stored schema 2 table loaded as `exact` and blocked both lanes; set to `report` and saved
+  as schema 3, both lanes passed with the differences listed and `blocking_count` 0; a
+  `range` that excluded the drive's 6083 value blocked and a wider one passed.
 - S2 bench heap: `SaveWork` is placed for each save, restore or backup-compare route and
   given back with `RouteWork` once the record is released. Before, the first such route
   kept it for the MCU boot and split the heap: on image P, after `u`, a restore and a save,

@@ -36,9 +36,9 @@ tests now - then tell me what to do next at the bench"; checked startup refused 
 reads just before it (573) showed both drives at `8050`, mode 1. The flash and reset records are the
 `docs/bench/20261210T*`, `docs/bench/20261211T*`, `docs/bench/20261214T*` and `docs/bench/20261215T*` folders.
 
-`runs.zip` holds every run directory 001 to 670 (console output, received frames as text and binary, the plan
+`runs.zip` holds every run directory 001 to 683 (console output, received frames as text and binary, the plan
 or request, the PC clock at start and end), the campaign helper `b.py`, the plans, the build and ping logs, the
-S59 drivers `s59.py` and `s59b.py`, the link watcher `relink.py`, the S69/S70 runner logs, the image T and U pings and the lead's `notes.md`. `soak.zip` holds the soak driver `soak4h/soak4h.py` and the step
+S59 drivers `s59.py` and `s59b.py`, the link watcher `relink.py`, the S69/S70 runner logs, the image T, U and V pings and the lead's `notes.md`. `soak.zip` holds the soak driver `soak4h/soak4h.py` and the step
 records, logs and summaries of the image P soak (`soak4h-20261211`, stopped after cycle 1, and
 `soak4h-20261211b`) and of the image R short soak (`soak4h-imgR`). `camera.zip` holds the tracker
 `tools/cam.py`, its calibration, logs and pictures, the per-track summaries `cam/summaries`, and the tracks t1
@@ -134,7 +134,7 @@ nodes 1 and 2 at 1 Mbit/s. The MCU was reset at `20261211T145957Z`.
 - Whether a new set-point applies a changed `6083` to a running ramp (Q22, case 2) was not tested.
 - The cable faults of 2026-12-11 (386 to 392, 416 to 442) are known only from their symptoms and the owner's
   account.
-- Findings (a), (d) and (k) need fixes and bench checks; (b)'s S69 and S70 passed on image T (650 to 659) and S71 on image U (667, 668); (g) and (j) are host-tested only.
+- Findings (a), (d) and (k) need fixes and bench checks; (b)'s S69 and S70 passed on image T (650 to 659), S71 on image U (667, 668) and S72 on image V (675 to 681); (g) and (j) are host-tested only.
 - The bus went silent 2.4 s after the S59 replug (2026-12-14, 592 onward), like the loose connector of
   2026-12-11. Reseating the S2 CAN connector brought it back with no boot-up and no `recover` (636).
 
@@ -242,11 +242,15 @@ bounded trace queue overflowed. The replay check found no violation.
 | `startup end` (S70) | 651 to 659 | 651: `startup end` refused `release_unproven`. 652: `startup start continue`, both lanes `released=true` after 5 s, `startup end` ok, `CONSOLE startup ended; node=2 detached, nothing sent`, `engaged=false`; `M` admitted (20,108/7,680); `u` answered `console=kept:startup` (S71). 653, 654 (1148, 1149): `readiness-actions` passed on both nodes, `8050`/`0011`, mode 1, `6064` 2100 and 100 (`motion=13` counts the boot's thirteen `mode` admissions). 655: a second start, `startup age 0 2500` (`set`, 2,500,000), `startup age 0 auto` (`auto-heartbeat`, 1,500,000) and a second end; after it the cap reads `none`. 656: `TX1,1150` without its fields was refused `parse`. 657: `TX1,1150,1,2100` passed (`8050`, `6064` 2100), heap 8,080/6,144; an `M` sent while it ran was refused `active`. 658: `r` released the record. 659: `u` freed node 1, console kept, 20,108/7,680. Passed |
 | Flash to image U | 660 to 665 | 660, 661 (trials 1151, 1152): both `8050`/`0011`, mode 1, `6064` 2100 and 100. Flash `20261215T104710Z` (`5cd2a111`), released evidence; the ping (`pingU`) matched the record. 662: CAN at 1 Mbit/s. 663, 664 (1153, 1154): the same released reads. 665: `M` 61,148/47,104, `o` 25,592/13,312, `u` `console=closed` back to 61,148/47,104 |
 | Console close after `startup end` (S71) | 666 to 670 | 666: the runner refused the unquoted steps before opening the port; nothing sent. 667: `o`, `startup start continue`; node 1's axis attached and node 2's was refused `reason=memory` as on image T; after 5 s both lanes `released=true` (`config_mismatch`, 2 and 3 mismatches, the open 100 against 500 decision). `startup end` ok (`node=1 detached, nothing sent`); `startup show 0` still answered after it (`engaged=false`, cap `none`); `M` 20,092/7,680; `u` answered `console=closed` with 61,148/47,104. 668: `o`; `startup show 0` placed a new recipe (`pending`, nothing heard, mismatches 0); after `config set 0 rpm 100` `u` answered `console=kept:config`; `config load` (slot 1, A and B ok) dropped the edit and `u` answered `console=closed` (61,148/47,104). 669, 670 (1155, 1156): both `8050`/`0011`, mode 1, `6064` 2100 and 100. Passed |
+| Flash to image V | 671 to 674 | 671, 672 (trials 1157, 1158): both `8050`/`0011`, mode 1, `6064` 2100 and 100. Flash `20261215T144209Z` (`69d6bbf8`), released evidence; the ping (`pingV`) matched the record. 673: CAN at 1 Mbit/s. 674: `M` 61,148/47,104, `o` 25,592/13,312, `u` `console=closed` back to 61,148/47,104, as on image U |
+| Startup expectation policies (S72) | 675 to 683 | 675: the stored schema 2 table (slot 1, generation 2) loaded with every policy `exact` and both map masks 15 on both lanes. 676, 677: `startup start continue`; lane 0 `config_mismatch` with `mismatch_count` 2 and `blocking_count` 2 (`6083`, `6084`: `exact`, expected 100, observed 500), lane 1 with 3 and 3 (`1017` expected 0, observed 1000, and the same ramps); node 2's axis refused `reason=memory` as before. A raw `M` was refused `reason=startup-policy` while startup was engaged (existing policy; the runner waited for it). 678: the twelve `config set L expect_* report` edits were accepted, but `config save` was refused, and 679's `startup end` was refused `release_unproven`: the release evidence was older than the 10 s per-axis budget (documented guard). 680: a new `startup start continue` refreshed it; `config save` ok (slot 0, generation 3); both lanes `passed`, `motion_allowed=true`, `mismatch_count` 2 and 3, `blocking_count` 0, every entry `policy=report`; `startup end` ok (`node=1 detached, nothing sent`). 681, unsaved: lane 0 `expect_ramps range` with `accel_min_ms 600`, `accel_max_ms 2000` gave `config_mismatch` with one blocking entry (`6083` `range` 600..2000, observed 500; `6084` within its default range was not listed); `accel_min_ms 100` gave `passed` with no entry; `startup end` ok, `config load` restored the saved `report` table (slot 0, generation 3), `u` answered `console=closed` with 61,148/47,104. Heap low-water since the flash 2,968 bytes after four startup runs (3,544 on image U after one; S65). 682, 683 (1159, 1160): both `8050`/`0011`, mode 1, `6064` 2100 and 100. Passed |
 
 ## End state, 2026-12-15
 
-Image U (`5cd2a111`, flash `20261215T104710Z`), bench mode, CAN running at 1 Mbit/s, console closed
-(61,148/47,104, 668). The S2 CAN connector was reseated after the S59 unplug and the bus has worked since (636).
-Both drives read released at `8050`/`0011`, mode 1, still, no fault (669, 670; `6064` 2100 and 100); since the
-reseat only reads, markers and `mode 1` commands (already mode 1) were sent. Node 1 stores the 2026-12-14 save (`6083`/`6084` 500,
+Image V (`69d6bbf8`, flash `20261215T144209Z`), bench mode, CAN running at 1 Mbit/s, console closed
+(61,148/47,104, 681). The S2 startup table is schema 3 (slot 0, generation 3) with every expectation `report`, so
+checked startup passes both lanes and lists the ramp and heartbeat differences. The S2 CAN connector was reseated
+after the S59 unplug and the bus has worked since (636). Both drives read released at `8050`/`0011`, mode 1, still,
+no fault (682, 683; `6064` 2100 and 100); since the reseat only reads, markers and `mode 1` commands (already mode 1)
+were sent. Node 1 stores the 2026-12-14 save (`6083`/`6084` 500,
 `6081` 30); node 2's RAM `6083`/`6084` 500 and `1017` 1000 are not saved. TPDO1 type 255.
