@@ -1511,16 +1511,13 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                 const bool policyKnown = owner_.sdoReuse(app_.readContext().target.channel.binding, reuse);
                 if (policyKnown)
                     policy = reuse.policy;
-                body.add(op.json ? ",\"retry_class\":\"%s\",\"reuse_policy\":" : " retry_class=%s reuse_policy=",
-                         retryLabel(retry));
-                body.add(policyKnown ? (op.json ? "\"%s\"" : "%s") : (op.json ? "null" : "unknown"),
-                         reuseLabel(policy));
-                body.add(op.json ? ",\"accepted_correlation\":%s" : " accepted_correlation=%s",
-                         boolean(accepted));
+                // JSON fields in either mode, as the rest of the body: `result ID` copies the body into a
+                // lookup of either mode (backlog S53: human fields here made a JSON lookup unparsable).
+                body.add(",\"retry_class\":\"%s\",\"reuse_policy\":", retryLabel(retry));
+                body.add(policyKnown ? "\"%s\"" : "null", reuseLabel(policy));
+                body.add(",\"accepted_correlation\":%s", boolean(accepted));
                 // The evidence class of the owner terminal that ended the read (guide rule C3).
-                body.add(evidenceKnown ? (op.json ? ",\"evidence\":\"%s\"" : " evidence=%s")
-                                       : (op.json ? ",\"evidence\":null" : " evidence=unknown"),
-                         evidenceLetter(evidence));
+                body.add(evidenceKnown ? ",\"evidence\":\"%s\"" : ",\"evidence\":null", evidenceLetter(evidence));
             }
             if (op.sync && sync_ && sync_->retained() &&
                 sync_->context().options.generation == op.nativeOperation) {

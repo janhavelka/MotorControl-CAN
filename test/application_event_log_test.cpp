@@ -71,10 +71,20 @@ void guardedSnapshot() {
     CHECK(log.save(store, true, false) == E::ApplicationEventSaveStatus::FAILED && fake.calls == 2);
     CHECK(log.size() == 1 && log.event(0)->detail == 0x11223344u && log.resetKnown());
 }
+// The snapshot stores the kind as its number, so a new kind is appended (backlog S74 added lane_returned).
+void namesAndNumbers() {
+    const char* names[] = {"reset", "emcy", "alarm", "presence_lost", "presence_returned", "self_repair", "stop",
+                           "drive_reboot", "startup", "lane_returned"};
+    for (unsigned kind = 0; kind < sizeof names / sizeof names[0]; ++kind)
+        CHECK(!std::strcmp(E::applicationEventName(E::ApplicationEventKind(kind)), names[kind]));
+    CHECK(uint8_t(E::ApplicationEventKind::LANE_RETURNED) == 9);
+    CHECK(!std::strcmp(E::applicationEventName(E::ApplicationEventKind(10)), "unknown"));
+}
 } // namespace
 
 int main() {
     newestEntriesAndReset();
     guardedSnapshot();
+    namesAndNumbers();
     return 0;
 }

@@ -165,7 +165,8 @@ struct Rig {
     // With StartupAxes attached, main.cpp's followStartupAxes, after the console's service in each pass.
     void (*placement)(void*, uint64_t) = nullptr;
     void* placementContext = nullptr;
-    // Both drives' producer heartbeat (Pre-operational) every heartbeatUs from the next turn on; 0 sends none.
+    // Both drives' producer heartbeat (Pre-operational) every heartbeatUs from the next turn on; 0 sends none. A
+    // drive that is off sends none.
     uint64_t heartbeatUs = 0, heartbeatDue = 0;
     // With s2Receive, the S2 image's receive timing for SDO replies, and main.cpp's upload-experiment grant.
     // The fake answers a request handed off in the previous turn, at that turn's time (the console's time,
@@ -207,6 +208,8 @@ struct Rig {
         uart.now += 1000;
         if (heartbeatUs && uart.now >= heartbeatDue && driver.count < 13) {
             for (unsigned node = 1; node <= 2; ++node) {
+                if (driver.drives[node - 1].off)
+                    continue; // A powered-off drive sends no heartbeat.
                 M::Frame beat = frame(0x700 + node, 1);
                 beat.data[0] = 0x7f;
                 driver.push(beat);
@@ -3540,6 +3543,81 @@ void testStartupMarkersExhausted() {
     CHECK(has(reply, "\"ok\":true") && !r->live->console().startupEngaged());
     wholeLines(r->uart.output);
 }
+// Backlog S74 (image X, 2026-12-15, runs 727 and 729): lane 0's check ended unavailable, and when the supervisor's
+// repair reached node 1 again the S2 log recorded drive_reboot on channel 0, although no boot-up was seen and nothing
+// showed a reboot (6064 kept 2100). Here node 2 is off during the first check and then answers, with
+// no boot-up. Switched on at once, the owner's timeout marker finds it: the log names the return lane_returned. Left
+// off until that marker times out too, the second miss is the same outage's presence_lost, already logged, and the
+// later return is no new loss. Only an observed boot-up is drive_reboot. Either way the lane is rechecked.
+void testStartupLaneReturned(bool late) {
+    scenario = late ? "startup lane lost twice" : "startup lane returned";
+    std::unique_ptr<Rig> r(new Rig(false));
+    std::unique_ptr<RuntimeLanes> lanes(new RuntimeLanes(*r));
+    r->open();
+    std::unique_ptr<StartupAxes> s(new StartupAxes(*r));
+    for (unsigned i = 0; i < 2; ++i) {
+        Drive& drive = r->driver.drives[i];
+        drive.status = 0x8050;
+        drive.mode = 1;
+        drive.monitor = uint16_t(drive.monitor | L::MONITOR_RELEASED);
+    }
+    Drive& two = r->driver.drives[1];
+    two.off = true;
+    r->heartbeatUs = 1000000; // Node 1's producer heartbeat; node 2 sends none while it is off.
+    CHECK(has(r->command("@1 startup start continue", 20), "\"ok\":true"));
+    for (unsigned i = 0; i < 40000 && s->recipe.report(1).outcome != E::StartupOutcome::UNAVAILABLE; ++i)
+        r->turn();
+    CHECK(s->recipe.report(1).outcome == E::StartupOutcome::UNAVAILABLE && !s->recipe.report(1).rebooted);
+    const auto count = [&s](E::ApplicationEventKind kind) {
+        unsigned n = 0;
+        for (size_t i = 0; i < s->events.size(); ++i)
+            n += s->events.event(i)->kind == kind && s->events.event(i)->channel == 1;
+        return n;
+    };
+    const auto dump = [&s]() {
+        for (size_t i = 0; i < s->events.size(); ++i)
+            std::fprintf(stderr, "event %u %s channel %u\n", unsigned(i),
+                         E::applicationEventName(s->events.event(i)->kind), unsigned(s->events.event(i)->channel));
+    };
+    if (late) {
+        // The owner's timeout marker times out as well: a second miss in the same outage.
+        for (unsigned i = 0; i < 3000 && !s->recipe.report(1).rebooted; ++i)
+            r->turn();
+        CHECK(s->recipe.report(1).rebooted);
+        r->turns(5);
+        if (count(E::ApplicationEventKind::PRESENCE_LOST) != 1)
+            dump();
+        CHECK(count(E::ApplicationEventKind::PRESENCE_LOST) == 1);
+    }
+    two.off = false;
+    for (unsigned i = 0; i < 3000 && !s->recipe.report(1).rebooted; ++i)
+        r->turn();
+    CHECK(s->recipe.report(1).rebooted);
+    for (unsigned i = 0; i < 3000 && !count(E::ApplicationEventKind::PRESENCE_RETURNED); ++i)
+        r->turn();
+    s->settle();
+    CHECK(s->recipe.report(0).outcome == E::StartupOutcome::PASSED);
+    size_t returned = E::APPLICATION_EVENT_CAPACITY;
+    bool rebooted = false;
+    for (size_t i = 0; i < s->events.size(); ++i) {
+        const E::ApplicationEvent& event = *s->events.event(i);
+        if (event.kind == E::ApplicationEventKind::LANE_RETURNED && event.channel == 1)
+            returned = i;
+        rebooted |= event.kind == E::ApplicationEventKind::DRIVE_REBOOT;
+    }
+    if ((returned == E::APPLICATION_EVENT_CAPACITY) != late || rebooted || count(E::ApplicationEventKind::PRESENCE_LOST) != 1)
+        dump();
+    CHECK((returned == E::APPLICATION_EVENT_CAPACITY) == late && !rebooted);
+    CHECK(count(E::ApplicationEventKind::PRESENCE_LOST) == 1 && count(E::ApplicationEventKind::PRESENCE_RETURNED) == 1);
+    if (!late) {
+        const std::string line = "@2 log show " + std::to_string(returned);
+        CHECK(has(r->command(line, 20), "\"event\":\"lane_returned\",\"at_us\""));
+    }
+    // Switched on at once, the recheck passes and waits for the acknowledgement. Later, with no supervisor repair
+    // here, the route stays quarantined after the second timeout, and the recheck ends unresolved.
+    CHECK(s->recipe.report(1).outcome == (late ? E::StartupOutcome::UNRESOLVED : E::StartupOutcome::ACK_REQUIRED));
+    wholeLines(r->uart.output);
+}
 // main.cpp's BenchStartup, placed by the console's first `startup` or `config` line and, since backlog S71, given
 // back by the placement's release callback. The store reads nothing, so each new recipe reads the defaults; the
 // expected fields are cleared, as StartupAxes clears them, so that the recipe passes on this fake's own values.
@@ -3673,6 +3751,8 @@ int main() {
     testStartupEnd();
     testStartupWaitNamesRetainedRead();
     testStartupMarkersExhausted();
+    testStartupLaneReturned(false);
+    testStartupLaneReturned(true);
     testStartupEndLetsConsoleClose();
     testGate();
     testInputAndOutput();

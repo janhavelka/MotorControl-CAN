@@ -3,6 +3,7 @@
 #include "FakeTransport.h"
 #include "ProbeConsole.h"
 #include "ProbeConsoleText.h"
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -293,6 +294,120 @@ void contains(const std::string& output, const char* expected) {
     if (output.find(expected) == std::string::npos)
         std::fprintf(stderr, "Expected [%s] in output:\n%s\n", expected, output.c_str());
     CHECK(output.find(expected) != std::string::npos);
+}
+// A strict JSON reader that accepts exactly one value per call: enough to show that a console line parses.
+struct JsonReader {
+    const std::string& text;
+    size_t at = 0;
+    explicit JsonReader(const std::string& value) : text(value) {}
+    void space() {
+        while (at < text.size() && (text[at] == ' ' || text[at] == '\t' || text[at] == '\r' || text[at] == '\n'))
+            ++at;
+    }
+    bool literal(const char* word) {
+        const size_t size = std::strlen(word);
+        if (text.compare(at, size, word) != 0)
+            return false;
+        at += size;
+        return true;
+    }
+    bool string() {
+        if (at >= text.size() || text[at++] != '"')
+            return false;
+        while (at < text.size()) {
+            const unsigned char c = static_cast<unsigned char>(text[at++]);
+            if (c == '"')
+                return true;
+            if (c < 32)
+                return false;
+            if (c == '\\') {
+                if (at >= text.size())
+                    return false;
+                const char e = text[at++];
+                if (e == 'u') {
+                    for (int n = 0; n < 4; ++n)
+                        if (at >= text.size() || !std::isxdigit(static_cast<unsigned char>(text[at++])))
+                            return false;
+                } else if (!std::strchr("\"\\/bfnrt", e) || !e)
+                    return false;
+            }
+        }
+        return false;
+    }
+    bool digits() {
+        const size_t start = at;
+        while (at < text.size() && std::isdigit(static_cast<unsigned char>(text[at])))
+            ++at;
+        return at > start;
+    }
+    bool number() {
+        if (at < text.size() && text[at] == '-')
+            ++at;
+        if (at < text.size() && text[at] == '0')
+            ++at;
+        else if (!digits())
+            return false;
+        if (at < text.size() && text[at] == '.' && (++at, !digits()))
+            return false;
+        if (at < text.size() && (text[at] == 'e' || text[at] == 'E')) {
+            ++at;
+            if (at < text.size() && (text[at] == '+' || text[at] == '-'))
+                ++at;
+            if (!digits())
+                return false;
+        }
+        return true;
+    }
+    bool value() {
+        space();
+        if (at >= text.size())
+            return false;
+        const char c = text[at];
+        if (c == '{' || c == '[') {
+            const char close = c == '{' ? '}' : ']';
+            ++at;
+            space();
+            if (at < text.size() && text[at] == close)
+                return ++at, true;
+            for (;;) {
+                if (c == '{') {
+                    space();
+                    if (!string())
+                        return false;
+                    space();
+                    if (at >= text.size() || text[at++] != ':')
+                        return false;
+                }
+                if (!value())
+                    return false;
+                space();
+                if (at >= text.size())
+                    return false;
+                if (text[at] == close)
+                    return ++at, true;
+                if (text[at++] != ',')
+                    return false;
+            }
+        }
+        if (c == '"')
+            return string();
+        if (c == 't')
+            return literal("true");
+        if (c == 'f')
+            return literal("false");
+        if (c == 'n')
+            return literal("null");
+        return number();
+    }
+};
+// One JSON object and its newline, nothing else.
+void jsonLine(const std::string& output) {
+    JsonReader reader(output);
+    const bool object = !output.empty() && output[0] == '{';
+    const bool parsed = object && reader.value() && reader.at + 1 == output.size() && output.back() == '\n';
+    if (!parsed)
+        std::fprintf(stderr, "Not one JSON line (stopped at %zu):\n%s\n", reader.at, output.c_str());
+    CHECK(parsed);
 }
 void reply(const std::string& output, bool ok) {
     contains(output, "\"schema\":\"motorcontrolcan.console/1\"");
@@ -855,8 +970,24 @@ void terminalsCarryTheStatusMessage() {
         contains(terminal, "PROTOCOL_REJECTED");
         contains(terminal, expected.c_str());
         CHECK(json == (terminal.find('{') != std::string::npos));
-        contains(rig.command("@41 result 400"), expected.c_str());
-        contains(rig.command("result 400"), expected.c_str());
+        if (json) // The admission reply, then the terminal.
+            for (size_t at = 0, end; at < terminal.size(); at = end + 1) {
+                end = terminal.find('\n', at);
+                CHECK(end != std::string::npos);
+                jsonLine(terminal.substr(at, end + 1 - at));
+            }
+        // Backlog S53: a JSON lookup of a read admitted in either mode is one JSON line, and both lookups
+        // carry the read's retry facts as the same JSON fields as its terminal (an abort: evidence E).
+        const std::string lookup = rig.command("@41 result 400");
+        contains(lookup, expected.c_str());
+        jsonLine(lookup);
+        const std::string human = rig.command("result 400");
+        contains(human, expected.c_str());
+        for (const std::string* record : {&terminal, &lookup, &human}) {
+            contains(*record, "\"retry_class\":\"R\",\"reuse_policy\":\"ACCEPTED_RISK_WITH_MARKER\","
+                              "\"accepted_correlation\":false,\"evidence\":\"E\"");
+            CHECK(record->find(" retry_class=") == std::string::npos);
+        }
     }
     Rig rig;
     CHECK(rig.app.select(E::FakeTransport::target()));

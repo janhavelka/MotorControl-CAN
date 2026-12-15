@@ -40,7 +40,9 @@ and ends in `...`; with no room for even that, the field is omitted and every ot
 terminal field is kept. Bytes above 127 print as `?`. Each admitted operation freezes its human or
 JSON format. Other commands cannot change its terminal format. `result ID`
 returns the same retained evidence with a fresh lookup `id`, original
-`command_id` and operation ID. Pending work returns `result:"pending"`.
+`command_id` and operation ID. A terminal's fields are the same JSON fields in both
+modes (a human terminal prints them after `operation N`), so a JSON `result ID` of a
+human-mode operation is one JSON line (backlog S53). Pending work returns `result:"pending"`.
 Release is explicit and requires that the terminal record has been delivered.
 Neither a local ID nor a lookup resolves an ambiguous wire response.
 Operation IDs belong to one console instance. The S2 bench's `u` can close its
@@ -913,7 +915,8 @@ policy when the record is formatted, `null` when the binding is unknown),
 `accepted_correlation` (the read's service evidence carried the mark) and
 `evidence`, the evidence class of the owner terminal that ended the read as one
 letter: `A` `ANSWERED`, `E` `ANSWERED_WITH_ERROR`, `N` `NO_ANSWER`, `L`
-`LOCAL_END` (`null`, human `unknown`, when the read consumed no owner terminal).
+`LOCAL_END` (`null` when the read consumed no owner terminal). These read fields are JSON fields
+in human terminals too, like the other fields after `operation N` (backlog S53, 2026-12-15).
 Settings,
 communication, persistence and PDO terminals and motion terminals carry
 `retry_class` alone.
@@ -1077,9 +1080,9 @@ interface facts. The table projection is pending until a checked startup uses it
 | `startup identity AXIS` | Retained observed product/firmware tuple and comparison. |
 | `startup mismatch AXIS INDEX` | One listed raw field difference: `index`, `subindex`, `policy`, `expected` (the table value, or the range minimum), `maximum` (the range maximum, otherwise equal to `expected`) and `observed`. |
 | `startup ack AXIS` | Acknowledge a current passed reboot check. Does not enable. |
-| `log show [INDEX]` | MCU reset reason, raw code, ring count, overwrite count, one oldest-first event (index 0 by default). |
+| `log show [INDEX]` | MCU reset reason, raw code, ring count, overwrite count, one oldest-first event (index 0 by default): `event`, `at_us`, `channel` (the lane, 255 for the bus or application) and `detail`. It reads the RAM ring only, which starts empty at each boot: after an MCU reset it lists only the new boot, beginning with its `reset` event, and a copy written by `log save` is not read back (backlog S30). Events are listed below. |
 | `log clear` | Clear RAM events while retaining the MCU reset reason. |
-| `log save` | Explicit guarded diagnostic snapshot. Refused by the flash-write gate with its reason (below), then `log_store_unavailable` (no store attached) or `log_save_failed` (the medium failed; its contents may have changed). |
+| `log save` | Explicit guarded diagnostic snapshot, write-only: nothing in the example reads it back. Refused by the flash-write gate with its reason (below), then `log_store_unavailable` (no store attached) or `log_save_failed` (the medium failed; its contents may have changed). |
 | `log reset-test software\|task-watchdog` | Explicit released-axis/no-SYNC test hook, if attached. Software reset reboots immediately and may interrupt the reply; task-watchdog requires actual SDK panic-on-timeout and subscription. Refused by the flash-write gate with its reason (below), then `reset_test_refused` (no hook, or a test pending) or `reset_test_unavailable`. |
 
 The board must supply reviewed routes, acquisition permissions and a suitable stop-line
@@ -1087,6 +1090,18 @@ configuration. Release proof and absence of active/pending SYNC are required for
 writes. A check can report a configuration mismatch while retaining independent released
 state evidence, permitting a corrected pending-table save. Reboot acknowledgements are
 independent of repeated startup checks and do not restore motion qualification.
+
+`log show` names each event (`ApplicationEventKind`): `reset` (MCU reset, `detail` the raw
+platform code), `emcy` (`detail` the emergency error code), `alarm` (a drive fault appeared),
+`presence_lost` (an owner no-response on an attached axis, once until it answers again, or a
+checked startup lane's presence miss), `presence_returned`, `self_repair` (the owner's resync
+count rose, `detail` the count), `stop` (a stop terminal, `detail` its outcome), `drive_reboot`,
+`startup` (`detail` 1 started, 0 refused, 2 ended) and `lane_returned`. Only an observed
+boot-up, a boot-up frame or the owner's boot-up count, is a `drive_reboot`. A lane that checked
+startup had lost (a check that ended unavailable or unresolved, or a presence miss) and that
+answers again with no boot-up is a `lane_returned`: it is rechecked as after a reboot, and a
+passed recheck needs `startup ack`, but no reboot is claimed (backlog S74, 2026-12-15; earlier images logged it as
+`drive_reboot`). Any other value prints `unknown`.
 
 Flash-write gate (backlog S31, 2026-12-15). `config save`, `log save`, `log reset-test`
 and `record save SLOT` share one gate with `startup end` and refuse with the

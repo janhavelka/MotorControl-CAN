@@ -200,7 +200,7 @@ bool StartupChecks::begin(const AxisSettingsTable& table, uint64_t now, uint64_t
     started_ = initial_ = true;
     initialReady_ = false;
     stopOthers_ = stopOthers;
-    stopMask_ = rebootMask_ = lost_ = 0;
+    stopMask_ = rebootMask_ = lossMask_ = returnMask_ = lost_ = 0;
     pending_ = checkedLanes_;
     lastUs_ = startedUs_ = now;
     controllerEpoch_ = owner_.controllerEpoch();
@@ -212,7 +212,7 @@ bool StartupChecks::begin(const AxisSettingsTable& table, uint64_t now, uint64_t
 }
 bool StartupChecks::end(uint64_t now) noexcept {
     // A reboot's stop-others request or event not yet taken is the caller's to act on first.
-    if (busy() || stopMask_ || rebootMask_)
+    if (busy() || stopMask_ || rebootMask_ || lossMask_ || returnMask_)
         return false;
     // The store refuses only an earlier time, which the first call would show: a refusal changed no lane. A lane
     // whose network route is gone has no cap left to give back.
@@ -254,6 +254,8 @@ void StartupChecks::nodeEdited(unsigned ch, const RuntimeNodeEntry& after) noexc
     lost_ &= keep;
     bootRepair_ &= keep;
     rebootMask_ &= keep;
+    lossMask_ &= keep;
+    returnMask_ &= keep;
     stopMask_ &= keep;
     previousBootUps_[ch] = 0;
     previous_.axes[ch] = CanAxisStatus();
@@ -407,7 +409,9 @@ void StartupChecks::invalidateRelease(unsigned ch) noexcept {
 }
 uint8_t StartupChecks::takeStopOthersMask() noexcept { const auto mask = stopMask_; stopMask_ = 0; return mask; }
 uint8_t StartupChecks::takeRebootMask() noexcept { const auto mask = rebootMask_; rebootMask_ = 0; return mask; }
-void StartupChecks::reboot(unsigned ch, bool returned, bool reportEvent) noexcept {
+uint8_t StartupChecks::takeLossMask() noexcept { const auto mask = lossMask_; lossMask_ = 0; return mask; }
+uint8_t StartupChecks::takeReturnMask() noexcept { const auto mask = returnMask_; returnMask_ = 0; return mask; }
+void StartupChecks::reboot(unsigned ch, bool returned, LaneEvent event) noexcept {
     auto& r = reports_[ch];
     const bool newLoss = !r.rebooted || r.outcome == StartupOutcome::PASSED || r.outcome == StartupOutcome::ACK_REQUIRED;
     r.released = false;
@@ -418,10 +422,16 @@ void StartupChecks::reboot(unsigned ch, bool returned, bool reportEvent) noexcep
         lost_ &= uint8_t(~bit(ch));
         pending_ |= bit(ch);
     }
-    if (newLoss) {
-        if (reportEvent)
+    if (newLoss && event != LaneEvent::NONE) {
+        // Only an observed boot-up names a reboot; a return after a loss can follow one that went unseen, but
+        // does not establish it (backlog S74: node 1's return after a lost check was logged as drive_reboot).
+        if (event == LaneEvent::BOOT)
             rebootMask_ |= bit(ch);
-        if (reportEvent && stopOthers_)
+        else if (event == LaneEvent::LOSS)
+            lossMask_ |= bit(ch);
+        else
+            returnMask_ |= bit(ch);
+        if (stopOthers_)
             stopMask_ |= checkedLanes_ & uint8_t(~bit(ch));
     }
 }
@@ -494,14 +504,14 @@ void StartupChecks::observe(uint64_t, const CanRuntimeStatus& status) noexcept {
         // arrive during it: never publish that old epoch's successful prefix as a new pass.
         if (boot || controllerChanged || lifecycleChanged) {
             reports_[ch].heard |= boot;
-            reboot(ch, true, boot);
+            reboot(ch, true, boot ? LaneEvent::BOOT : LaneEvent::NONE);
         } else if (miss && !(busy() && ch == channel_)) {
             const bool afterMiss = returned && ((axis.responseKnown && axis.responseUs > axis.noResponseUs) ||
                                                (axis.heartbeatKnown && axis.heartbeatUs > axis.noResponseUs));
-            reboot(ch, afterMiss);
+            reboot(ch, afterMiss, afterMiss ? LaneEvent::RETURN : LaneEvent::LOSS);
         } else if ((lost_ & bit(ch)) && returned) {
             reports_[ch].heard |= axis.heartbeatKnown && (!old.heartbeatKnown || axis.heartbeatUs != old.heartbeatUs);
-            reboot(ch, true);
+            reboot(ch, true, LaneEvent::RETURN);
         }
     }
     previous_.controllerReady = status.controllerReady;

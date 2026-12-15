@@ -710,7 +710,8 @@ policy controls reopening; the application never replays a drive write. A fresh 
 requires explicit `startup ack AXIS` before motion admission. The stop or continue choice
 is frozen at `startup start`. The MCU reset reason is printed and retained with the
 newest sixteen events in RAM. The optional event snapshot is an explicit diagnostic
-copy. A software or watchdog reset does not restore a commanded motor state. The attached `log reset-test` route requires the same released/no-SYNC guard. The task-watchdog form requires an SDK subscription and panic-on-timeout enabled; otherwise it refuses.
+copy that nothing in the examples reads back, so after an MCU reset `log show` lists only
+the new boot (backlog S30). A software or watchdog reset does not restore a commanded motor state. The attached `log reset-test` route requires the same released/no-SYNC guard. The task-watchdog form requires an SDK subscription and panic-on-timeout enabled; otherwise it refuses.
 
 The S2 bench exposes the same commands after `c` and `o`; the startup storage is placed
 on demand to preserve the legacy fixture's constrained internal RAM. Once checked

@@ -989,6 +989,14 @@ runs 757 to 764) node 2 was made silent with `@ID nmt stop addressed`; after its
 addressed` boot-up ended the recheck `unresolved` with `marker_unavailable=true` at once, the four lines above reopened
 the route sending nothing, the next run ended `ack_required`, and `startup end` passed after a fresh run (no MCU reset).
 
+**Event log.** `@ID log show N` prints event N of the RAM ring (oldest first) and the MCU reset reason; the event
+names are listed in the [CLI contract](../../docs/cli_contract.md). The ring starts empty at each boot, so after an
+MCU reset it lists only the new boot, beginning with `reset`. `@ID log save` writes the NVS key `events`, and nothing
+in the image reads it back, so the events before a reset cannot be shown (backlog S30). Only an observed boot-up is a
+`drive_reboot`: a checked lane whose check ended `unavailable` or `unresolved`, or that missed a presence check, and
+that then answers with no boot-up logs `lane_returned` (backlog S74, 2026-12-15). Image X logged it as `drive_reboot`
+(run 727, node 1, with no boot-up seen). Host-tested in `testStartupLaneReturned`; not yet run on the bench.
+
 **Startup expectations.** (2026-12-15) Each group the recipe reads after the identity has a policy: `off`, `report`
 (a difference from the table's value is listed by `@ID startup mismatch L N` but never blocks), `exact` (any
 difference gives `config_mismatch` and `motion_allowed=0`) or `range` (ramps and heartbeat only: a value outside the

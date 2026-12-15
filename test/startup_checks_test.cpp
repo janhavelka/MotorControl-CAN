@@ -226,6 +226,12 @@ struct Rig {
         heartbeat.data[0] = 0;
         wire.push(heartbeat, now + 1, owner.controllerEpoch());
     }
+    // A producer heartbeat in Pre-operational: an answer, not a boot-up.
+    void beat(unsigned node) {
+        M::Frame heartbeat = OwnerRig::frame(0x700 + node, 1);
+        heartbeat.data[0] = 0x7f;
+        wire.push(heartbeat, now + 1, owner.controllerEpoch());
+    }
 };
 void silentStartup() {
     Rig r;
@@ -328,6 +334,44 @@ void unavailable(bool required) {
     CHECK(!r.startup.allowsMotion(1) && !r.startup.allReleased());
     CHECK(r.startup.releaseCheck().state == E::StartupRelease::UNRESOLVED && r.startup.releaseCheck().lane == 1);
     CHECK(r.startup.allowsMotion(0) == !required);
+}
+// Backlog S74 (image X, 2026-12-15, run 727): only an observed boot-up names a reboot. A lane whose check ended
+// unavailable and that answers again (here its heartbeat) is a return, and a presence miss after a pass is a loss.
+// Both still withdraw the lane's pass, request the stop of the other lanes and need the acknowledgement after the
+// recheck, as before. Before the fix both set takeRebootMask, and the S2 log named node 1's return drive_reboot.
+void laneEvents() {
+    scenario = "lane return";
+    Rig returned;
+    returned.wire.silent[1] = true;
+    returned.begin(); returned.finish();
+    CHECK(returned.startup.report(1).outcome == E::StartupOutcome::UNAVAILABLE && !returned.startup.report(1).rebooted);
+    CHECK(!returned.startup.takeRebootMask() && !returned.startup.takeLossMask() &&
+          !returned.startup.takeReturnMask() && !returned.startup.takeStopOthersMask());
+    returned.wire.silent[1] = false;
+    returned.beat(2);
+    returned.turn();
+    CHECK(returned.startup.report(1).rebooted && returned.startup.report(1).heard);
+    CHECK(!returned.startup.takeRebootMask() && !returned.startup.takeLossMask());
+    CHECK(returned.startup.takeReturnMask() == 2 && !returned.startup.takeReturnMask());
+    CHECK(returned.startup.takeStopOthersMask() == 1);
+    // A second answer is no new loss.
+    returned.beat(2);
+    returned.turn();
+    CHECK(!returned.startup.takeReturnMask() && !returned.startup.takeRebootMask());
+    scenario = "lane loss";
+    Rig lost;
+    lost.begin(); lost.finish();
+    CHECK(lost.startup.report(1).outcome == E::StartupOutcome::PASSED);
+    // An explicit probe of node 2, now silent, times out outside the check: a presence miss.
+    lost.wire.silent[1] = true;
+    const uint8_t slot = 1;
+    CHECK(lost.device.discover(E::DiscoveryMode::PROBE, &slot, 1, lost.now, lost.now + 10000,
+                               lost.device.readOptions(L::ReadKind::PROBE, false)));
+    for (unsigned i = 0; i < 2000 && !lost.startup.report(1).rebooted; ++i) lost.turn();
+    CHECK(lost.startup.report(1).rebooted && !lost.startup.allowsMotion(1));
+    CHECK(!lost.startup.takeRebootMask() && !lost.startup.takeReturnMask());
+    CHECK(lost.startup.takeLossMask() == 2 && lost.startup.takeStopOthersMask() == 1);
+    scenario = "startup runtime";
 }
 void mismatches() {
     Rig product;
@@ -711,7 +755,8 @@ void rebootWhileMoving(bool stopOthers) {
 }
 int main() {
     if (C::SdoClient::CHANNELS >= 2) {
-        silentStartup(); namedStates(); skippedBindings(); unavailable(true); unavailable(false); mismatches(); evidenceAge();
+        silentStartup(); namedStates(); skippedBindings(); unavailable(true); unavailable(false); laneEvents();
+        mismatches(); evidenceAge();
         reboot(true); reboot(false);
         bootDuringStartup(); reviewRequired(); controllerLossDuringStartup();
         rebootWhileMoving(true); rebootWhileMoving(false);

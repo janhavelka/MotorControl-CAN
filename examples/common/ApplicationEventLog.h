@@ -29,13 +29,18 @@ enum class ApplicationEventKind : uint8_t {
     RESET, ///< MCU reset reason; detail contains the original platform code.
     EMCY, ///< Drive emergency observation; detail contains its emergency error code.
     ALARM, ///< Drive alarm/fault observation; detail contains the reported code, zero if unavailable.
-    PRESENCE_LOST, ///< Presence was lost under the application's observation policy.
+    PRESENCE_LOST, ///< Presence was lost under the application's observation policy (ProbeConsole: an owner
+                   ///< no-response on an attached axis, or a checked startup lane's presence miss).
     PRESENCE_RETURNED, ///< Presence was observed after a loss.
     SELF_REPAIR, ///< Explicit supervisor repair notification.
     STOP, ///< Stop operation observation; detail is supplied by the caller.
-    DRIVE_REBOOT, ///< Drive boot-up observation or the application's inferred reboot after return.
-    STARTUP ///< Startup check or explicit configuration action; detail is supplied by the caller
-            ///< (ProbeConsole: 1 started, 0 refused, 2 ended with `startup end`).
+    DRIVE_REBOOT, ///< Drive boot-up observation: a boot-up frame or the owner's boot-up count. A return
+                  ///< without one is not a reboot (LANE_RETURNED).
+    STARTUP, ///< Startup check or explicit configuration action; detail is supplied by the caller
+             ///< (ProbeConsole: 1 started, 0 refused, 2 ended with `startup end`).
+    LANE_RETURNED ///< A lane that checked startup had lost (a check that ended unavailable or unresolved, or a
+                  ///< presence miss) answered again with no boot-up observed; it is rechecked and needs the
+                  ///< acknowledgement as after a reboot, but no reboot is established (StartupChecks::takeReturnMask).
 };
 
 /** One observation in application processing order. */
@@ -73,7 +78,8 @@ const char* applicationEventName(ApplicationEventKind kind) noexcept;
 
 /** Worker-owned, allocation-free history. Append, inspection, clear and copy are serialized by the
  * application on the same context. They do not acquire time, consume CAN traffic or request motor actions.
- * Appending never writes to flash and cannot block on storage. */
+ * Appending never writes to flash and cannot block on storage. The history lives in RAM only: it starts
+ * empty at each boot, and nothing loads a saved snapshot back (see save()). */
 class ApplicationEventLog {
   public:
     /** Append one event, evicting the oldest if full.
@@ -90,7 +96,9 @@ class ApplicationEventLog {
     void recordReset(McuResetReason reason, uint32_t raw, uint64_t atUs) noexcept;
     /** @return Number of currently retained events, at most APPLICATION_EVENT_CAPACITY. */
     size_t size() const noexcept { return count_; }
-    /** @param index Zero-based index in oldest-to-newest order.
+    /** Inspect the RAM ring (ProbeConsole `log show INDEX`). After an MCU reset it holds only the new boot's
+     * events, starting with its RESET; a snapshot saved before the reset is not read back.
+     * @param index Zero-based index in oldest-to-newest order.
      * @return Borrowed event until next change, or null for an out-of-range index. */
     const ApplicationEvent* event(size_t index) const noexcept;
     /** @return Saturating count of overwritten events since construction or clear. */
@@ -107,7 +115,10 @@ class ApplicationEventLog {
      * explicit diagnostic export, with no automatic load or erase. The byte layout starts with
      * magic `MCLG`, version 1, count, reset-known, reset category, raw reset (4 bytes), overwrite
      * count (4 bytes), then each event's category, channel, detail (4 bytes), and time (8 bytes).
-     * Unused entries are zeroed.
+     * Unused entries are zeroed. The copy is write-only in this example: no reader or load exists, and
+     * ProbeConsole `log show` reads the RAM ring only, so after an MCU reset it lists only the new boot
+     * (backlog S30). Reading the export back, for example to show the events before a reset, is separate
+     * work that is not implemented.
      * @param store Borrowed synchronous writer hook.
      * @param everyAxisReleased True only with current release evidence for every configured axis.
      * @param syncRunning True while the host produces SYNC. Both safety guards remain valid until

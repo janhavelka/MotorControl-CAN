@@ -434,8 +434,9 @@ class ProbeConsole {
      * taken, or a time the service store refused). The flash writes name the same reasons, without the
      * runtime and retained-operation ones. */
     const char* endStartup(uint64_t nowUs) noexcept;
-    /** Attach the boot log even when the larger startup recipe is placed on demand.
-     * @param events Stationary history. @param store Optional snapshot hook. */
+    /** Attach the boot log even when the larger startup recipe is placed on demand. `log show` reads the RAM
+     * history only; `log save` writes the snapshot through the hook, and nothing reads it back (backlog S30).
+     * @param events Stationary history. @param store Optional write-only snapshot hook. */
     void attachApplicationLog(ApplicationEventLog& events, const ApplicationEventStore& store) noexcept {
         eventLog_ = &events; eventStore_ = store;
     }

@@ -28,6 +28,7 @@ const char* applicationEventName(ApplicationEventKind kind) noexcept {
     case ApplicationEventKind::STOP: return "stop";
     case ApplicationEventKind::DRIVE_REBOOT: return "drive_reboot";
     case ApplicationEventKind::STARTUP: return "startup";
+    case ApplicationEventKind::LANE_RETURNED: return "lane_returned";
     }
     return "unknown";
 }

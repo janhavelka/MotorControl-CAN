@@ -707,6 +707,25 @@ Examples, console and tools:
   pairs; its NMT Reset Node boot-up ended the recheck `unresolved` with
   `marker_unavailable=true` at once, the way back reopened the route sending nothing, and
   `startup end` passed after a fresh run, with no MCU reset.
+- Checked startup no longer logs a lane's return as `drive_reboot` (backlog S74, item b). On
+  S2 image X (2026-12-15, run 727) node 1's first check after the flash ended `unavailable`,
+  and its later answer was logged `drive_reboot`, then `self_repair`, with no boot-up seen.
+  Only an observed boot-up (a boot-up frame or the owner's boot-up count) now gives
+  `drive_reboot`. A lane that checked startup had lost and that answers again with no boot-up
+  gives the new event `lane_returned` (`ApplicationEventKind::LANE_RETURNED`, appended so
+  that kind numbers in saved snapshots keep their meaning; `StartupChecks::takeReturnMask`),
+  and a checked lane's presence miss gives `presence_lost` (`takeLossMask`), once per outage
+  of an attached axis. Before, both were logged `drive_reboot`. The recheck, its
+  acknowledgement and the stop-others request are unchanged. Host-tested
+  (`startup_checks_test`, `application_event_log_test`, `testStartupLaneReturned`); not yet
+  run on the bench. Why node 1's first check ended `unavailable` (item a) was not reproduced
+  natively and stays open.
+- Console: a JSON `result ID` of a human-mode read prints one JSON line (backlog S53). A read
+  terminal's `retry_class`, `reuse_policy`, `accepted_correlation` and `evidence` were
+  `key=value` text in a human-mode terminal, and the JSON lookup copies the terminal's
+  fields, so that line did not parse. They are now JSON fields in both modes, like the other
+  fields after `operation N`: a human read terminal prints `,"retry_class":"R",...` instead
+  of ` retry_class=R ...`, and `null` instead of `unknown`. Host-tested (`probe_console_test`).
 - CANopen adapter: a boot-up no longer holds a node in Initializing. CiA 301 sends the
   boot-up as the last act of initialization, after which the node enters Pre-operational,
   or Operational if it starts itself, so `serviceEligibility` now treats a current boot-up
@@ -852,6 +871,9 @@ Examples, console and tools:
   Arduino S2 build and related-model fixtures are not qualified.
 - Many 2026-12 example and bench changes are host-tested only; their bench checks are
   listed in `docs/backlog.md` and the progress table.
+- The example event log's flash copy has no reader (backlog S30). `log show` reads the RAM
+  ring only, so after an MCU reset it lists only the new boot; `log save` writes the NVS
+  `events` copy, and nothing in the examples reads it back.
 
 Earlier promptset audits: [24 October](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/audit/PROMPTSET_REVIEW_2026-10-24.md)
 and [28 October](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/audit/PROMPTSET_REVIEW_2026-10-28.md).

@@ -274,9 +274,14 @@ bool ProbeConsole::startupAllowsDispatch(const CanCommand& command, const Consol
 void ProbeConsole::observeApplication(const CanRuntimeStatus& status, const CanTerminal* terminals,
                                       unsigned count, uint64_t now) noexcept {
     if (!eventLog_) return;
+    // Only an observed boot-up is a drive_reboot; a startup lane's presence miss or return names that instead
+    // (backlog S74).
+    uint8_t losses = 0, returns = 0;
     if (startupEngaged_) {
         startup_->advance(owner_.lastTimeUs(), status);
         const uint8_t reboots = startup_->takeRebootMask();
+        losses = startup_->takeLossMask();
+        returns = startup_->takeReturnMask();
         for (unsigned i = 0; i < AXIS_SETTINGS_CAPACITY; ++i)
             if (reboots & (1u << i)) eventLog_->append(ApplicationEventKind::DRIVE_REBOOT, now, uint8_t(i));
     }
@@ -310,6 +315,13 @@ void ProbeConsole::observeApplication(const CanRuntimeStatus& status, const CanT
             if (health.resyncs) eventLog_->append(ApplicationEventKind::SELF_REPAIR, now, uint8_t(i), health.resyncs);
         }
         previous = axis;
+    }
+    // An attached axis's loss is already one presence_lost above until it returns, so another miss in that
+    // outage adds none.
+    for (unsigned i = 0; i < AXIS_SETTINGS_CAPACITY && i < CAN_RUNTIME_AXES; ++i) {
+        if ((losses & (1u << i)) && !(eventAxes_[i].binding.logicalAxisId && eventLost_[i]))
+            eventLog_->append(ApplicationEventKind::PRESENCE_LOST, now, uint8_t(i));
+        if (returns & (1u << i)) eventLog_->append(ApplicationEventKind::LANE_RETURNED, now, uint8_t(i));
     }
     for (unsigned i = 0; i < count; ++i) {
         const auto& terminal = terminals[i];

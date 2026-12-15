@@ -165,7 +165,8 @@ class StartupChecks {
      * later begin() runs the whole recipe again.
      * @param nowUs Supplied time, not before the service store's last time.
      * @return False, unchanged, while busy(), while a reboot's stop-others request (takeStopOthersMask) or
-     * reboot event (takeRebootMask) is not yet taken, or when the service store refused the time. */
+     * lane event (takeRebootMask, takeLossMask, takeReturnMask) is not yet taken, or when the service store
+     * refused the time. */
     bool end(uint64_t nowUs) noexcept;
     /** Choose a lane's evidence-age cap explicitly, or return it to the automatic rule (begin()).
      * RAM only: a later begin() keeps it and an MCU reset loses it. It applies at once while this
@@ -236,8 +237,20 @@ class StartupChecks {
     void invalidateRelease(unsigned channel) noexcept;
     /** @return One-shot mask of other lanes requested to stop; the caller owns stop execution and evidence. */
     uint8_t takeStopOthersMask() noexcept;
-    /** @return One-shot mask of lanes with new boot or presence events. */
+    /** The three one-shot masks below name why a checked lane's check was withdrawn, at most one per new loss
+     * (a lane that was passed, acknowledged or not yet lost). Each such loss also sets takeStopOthersMask()
+     * under the stop-others policy, and the lane is rechecked as after a reboot (StartupAxisReport::rebooted).
+     * @return One-shot mask of lanes with a newly observed boot-up (a boot-up frame or the owner's boot-up
+     * count); this alone establishes a drive reboot. */
     uint8_t takeRebootMask() noexcept;
+    /** @return One-shot mask of lanes with a new presence miss (an owner no-response) and nothing heard since;
+     * no reboot is established. */
+    uint8_t takeLossMask() noexcept;
+    /** @return One-shot mask of lanes that this startup had lost (a check that ended unavailable or unresolved,
+     * or a presence miss) and that answered again (an SDO response or a heartbeat) with no boot-up observed. A
+     * boot-up can go unseen while a lane is silent, so the recheck still requires the acknowledgement, but no
+     * reboot is established (backlog S74). */
+    uint8_t takeReturnMask() noexcept;
     /** Install an external review hook for exact single-use PDO map upload grants. The hook must
      * record the actual reviewed fixture and finite intent and authorize only the supplied transfer.
      * Null or refusal leaves the requested PDO readback unresolved. */
@@ -261,7 +274,8 @@ class StartupChecks {
     uint32_t previousBootUps_[AXIS_SETTINGS_CAPACITY] = {};
     Phase phase_ = Phase::IDLE;
     bool started_ = false, initial_ = true, initialReady_ = false, stopOthers_ = true;
-    uint8_t channel_ = 0, step_ = 0, pending_ = 0, lost_ = 0, stopMask_ = 0, rebootMask_ = 0;
+    uint8_t channel_ = 0, step_ = 0, pending_ = 0, lost_ = 0, stopMask_ = 0, rebootMask_ = 0, lossMask_ = 0;
+    uint8_t returnMask_ = 0;
     uint8_t bootRepair_ = 0; // An observed boot permits one explicit marker under the existing reuse policy.
     uint8_t checkedLanes_ = 0; // Controlled lanes included in this boot's explicit startup recipe.
     RequestId marker_;
@@ -289,7 +303,9 @@ class StartupChecks {
     bool sameRoute(unsigned channel) const noexcept; // The checked controller epoch, target, binding and generation.
     bool currentRoute(unsigned channel) const noexcept;
     void observe(uint64_t nowUs, const CanRuntimeStatus&) noexcept;
-    void reboot(unsigned channel, bool returned, bool reportEvent = true) noexcept;
+    // What a withdrawn check reports: nothing (a controller or route change), or one of the one-shot masks.
+    enum class LaneEvent : uint8_t { NONE, BOOT, LOSS, RETURN };
+    void reboot(unsigned channel, bool returned, LaneEvent event) noexcept;
     void finish(StartupOutcome) noexcept;
     void startStep(uint64_t nowUs) noexcept;
     void startDrain(const MotorControlCAN::LICHUAN_C::ReadTarget&, uint64_t nowUs, bool send) noexcept;
