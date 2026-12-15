@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "audit_date": "2026-12-15",
+  "purpose": "CANopenNode example object dictionary and license. Independent reference for future service integration. No drive-specific defaults or delivered library dependency.",
+  "sources": [
+    {
+      "id": "canopennode-od",
+      "path": "DS301_profile.md",
+      "url": "https://github.com/CANopenNode/CANopenNode/blob/9b8beed8367241e96ac03f916cd5a500bcb2cf23/example/DS301_profile.md",
+      "retrieved_on": "2026-12-15",
+      "revision": "9b8beed8367241e96ac03f916cd5a500bcb2cf23",
+      "git_blob": "7d1b504bcaa96e96cf52130ec50ece1e877ff071",
+      "license": "Apache-2.0",
+      "bytes": 37510,
+      "sha256": "4e7f440b03e208079d86ac50283a0357fe4c1b8e8795e4a081ac57fb53518a91"
+    },
+    {
+      "id": "canopennode-license",
+      "path": "LICENSE",
+      "url": "https://github.com/CANopenNode/CANopenNode/blob/9b8beed8367241e96ac03f916cd5a500bcb2cf23/LICENSE",
+      "retrieved_on": "2026-12-15",
+      "revision": "9b8beed8367241e96ac03f916cd5a500bcb2cf23",
+      "git_blob": "d645695673349e3947e8e5ae42332d0ac3164cd7",
+      "license": "Apache-2.0",
+      "bytes": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    }
+  ]
+}

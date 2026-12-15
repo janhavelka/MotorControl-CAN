@@ -49,6 +49,8 @@ Use the [bus package](../../packaging/bus/README.md) for version-matched source 
 
 ## Scope of the upstream receive and error checks
 
+The [supervision references](../../docs/reference/canopen_supervision/README.md) pair the pinned example object dictionary with the CiA guidance and local stack files for each check.
+
 At the `9b8beed` pin, this adapter [builds](CMakeLists.txt) the SDO client, NMT/heartbeat, OD interface and FIFO sources. [The target configuration](CO_driver_target.h) sets `CO_CONFIG_EM` to zero. `Pdo.cpp` and `Network.cpp` implement the application's observed-data paths. The upstream `CO_PDO.c`, `CO_HBconsumer.c` and `CO_Emergency.c` services are outside this build. A drive's RPDO timer is implemented by the drive. The host-stack observations below establish no defect in that drive or the present client.
 
 The 2026-12-15 host checks of [CANopenNode](https://github.com/CANopenNode/CANopenNode/tree/9b8beed8367241e96ac03f916cd5a500bcb2cf23) matter if a future adapter enables those services.
