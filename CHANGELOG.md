@@ -787,6 +787,18 @@ Examples, console and tools:
   by an early return, so the frame's terminal arrived alone, and `s2_bench_console.py`, which
   waits for the reply, stopped with no answer (image M, run 313). The frame itself was sent
   once. Host-tested.
+- `rpdo configure` (`ProbeCommissioning::startRpdo`) no longer forgets the helper's earlier
+  RPDO settings once their results are released, so RPDO3 and RPDO4 of one node can no
+  longer be given the same identifier through one helper (backlog S25, prompt 61 F-L3). The
+  helper keeps the bus, node, RPDO number and identifier of each released setting whose
+  first write may have left, up to `ProbeCommissioning::RPDO_SETTINGS_KEPT` (8), and
+  declares that identifier for every other RPDO on the bus. A confirmed readback replaces
+  what was kept for its RPDO; a failed or uncertain setting adds to it. A new identifier the
+  kept list cannot take is refused before any write, and a repeated declaration no longer
+  takes collision-check capacity. Nothing is read from the drive, so an identifier set by
+  another tool or before the helper was placed stays unknown; the S2 bench places a new
+  helper when the commissioning node changes or a bench record takes the arena.
+  Host-tested.
 - `s2_evidence.py` accepts a factory-restore capture's printed backup values
   (`TRIAL_BACKUP_VALUES`, `BACKUP_FIELD`) and checks them: one header of the record's trial
   and node, fields numbered from 0 to the stated count, and the same record, count and

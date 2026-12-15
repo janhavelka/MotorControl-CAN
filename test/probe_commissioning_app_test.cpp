@@ -48,7 +48,7 @@ struct Entry {
     uint32_t raw;
 };
 struct Dictionary {
-    Entry entries[44] = {
+    Entry entries[49] = {
         {0x1000, 0, 4, 0x00040192}, {0x1009, 0, 2, 0x0c},       {0x100a, 0, 2, 0x20},
         {0x1018, 0, 1, 3},          {0x1018, 1, 4, 0x1000},     {0x1018, 2, 4, 1},
         {0x1018, 3, 4, 0},          {0x2000, 0, 2, 0x400},      {0x2001, 0, 2, 0x200},
@@ -61,6 +61,9 @@ struct Dictionary {
         {0x1a00, 4, 4, 0},          {0x2203, 0, 2, 0},          {0x1403, 1, 4, 0x80000501u},
         {0x1403, 2, 1, 255},        {0x1403, 5, 2, 1000},       {0x1603, 0, 1, 0},
         {0x1603, 1, 4, 0},
+        // RPDO3 for the S25 collision check, disabled with its EDS default identifier as RPDO4 above.
+        {0x1402, 1, 4, 0x80000401u}, {0x1402, 2, 1, 255},     {0x1402, 5, 2, 1000},
+        {0x1602, 0, 1, 0},           {0x1602, 1, 4, 0},
         // ProbeMotion's regular actions: ERRORS and FEEDBACK, CONTROL for a release, the words they write and the
         // targets an enable writes first.
         {0x1001, 0, 1, 0},          {0x603f, 0, 2, 0},          {0x6064, 0, 4, 0},
@@ -1464,6 +1467,69 @@ void rpdoSendAfterBootupIsRefused() {
     for (unsigned i = before; i < rig.wire.sentCount; ++i)
         CHECK(rig.wire.sent[i].id != 0x501);
 }
+// S25 (prompt 61 F-L3): the collision check declares the helper's own earlier RPDO settings, not only the EDS
+// defaults, after their contexts were released. Before the fix RPDO4 took the identifier RPDO3 already held.
+void rpdoCollisionCheckKeepsEarlierSettings() {
+    ConsoleFixture fixture;
+    Rig& rig = fixture.rig;
+    uint32_t id = 792;
+    enum class Result { REFUSED, MATCHED, FAILED };
+    // One line. A refusal comes before any TX. An admitted setting runs to its terminal and is released; a
+    // matched one moved the session in place, a failed one is followed by finishBinding, whose reopened session
+    // needs a Pre-operational report newer than its reservation.
+    const auto configure = [&](unsigned number, unsigned cobId, Result result) {
+        char line[160];
+        std::snprintf(line, sizeof line,
+                      "@%lu rpdo configure %u cobid=0x%x event=1000 fixture=1 firmware=2 procedure=3 "
+                      "authorization=4 5000",
+                      static_cast<unsigned long>(id), number, cobId);
+        const unsigned uploads = rig.drive.uploads, downloads = rig.drive.downloads, sent = rig.wire.sentCount;
+        fixture.command(line);
+        if (result == Result::REFUSED) {
+            fixture.drain();
+            fixture.record(id, "\"ok\":false");
+            fixture.record(id, "already in use");
+            CHECK(rig.drive.uploads == uploads && rig.drive.downloads == downloads && rig.wire.sentCount == sent);
+            CHECK(rig.commissioning.kind() == E::CommissioningKind::NONE);
+        } else {
+            fixture.drain(3000);
+            fixture.record(id,
+                           result == Result::MATCHED ? "\"outcome\":\"RPDO_READBACK_MATCHED\""
+                                                     : "\"outcome\":\"RPDO_CONFIGURATION_FAILED\"",
+                           true);
+            CHECK(rig.drive.downloads > downloads);
+            if (result == Result::FAILED) {
+                CHECK(rig.commissioning.finishBinding(rig.now));
+                M::Frame preop = OwnerRig::frame(0x701, 1);
+                preop.data[0] = 127;
+                rig.wire.push(preop, rig.now + 1);
+                rig.tick();
+            }
+            CHECK(rig.commissioning.release());
+            CHECK(fixture.app.select(rig.commissioning.target()));
+            fixture.release(id);
+        }
+        ++id;
+    };
+    configure(3, 0x260, Result::MATCHED);
+    CHECK(rig.drive.find(0x1402, 1).raw == 0x260 && rig.drive.find(0x1602, 1).raw == 0x60400010u);
+    configure(4, 0x260, Result::REFUSED); // RPDO3 holds it: refused, nothing sent.
+    configure(3, 0x260, Result::MATCHED); // The same RPDO may take its own identifier again.
+    configure(3, 0x261, Result::MATCHED); // Read back: RPDO3 now holds only 0x261.
+    configure(4, 0x261, Result::REFUSED);
+    // A refused write after the first possible TX leaves RPDO3 holding either identifier: both stay declared.
+    rig.drive.fault = Dictionary::Fault::ABORT;
+    rig.drive.faultIndex = 0x1402;
+    rig.drive.faultSubindex = 1;
+    configure(3, 0x262, Result::FAILED);
+    rig.drive.fault = Dictionary::Fault::NONE;
+    CHECK(rig.drive.find(0x1402, 1).raw == 0x261);
+    configure(4, 0x261, Result::REFUSED);
+    configure(4, 0x262, Result::REFUSED);
+    // 0x260 is free again: RPDO3's readback moved it to 0x261.
+    configure(4, 0x260, Result::MATCHED);
+    CHECK(rig.drive.find(0x1403, 1).raw == 0x260 && rig.drive.find(0x1402, 1).raw == 0x261);
+}
 void unplacedHelpersRefuseCleanly() {
     ConsoleFixture fixture(false);
     const unsigned sent = fixture.rig.wire.sentCount;
@@ -1797,6 +1863,7 @@ int main() {
     consoleNodeSetting();
     consoleRpdo();
     rpdoSendAfterBootupIsRefused();
+    rpdoCollisionCheckKeepsEarlierSettings();
     followsOnlyOneInPlaceStep(Step::ONE);
     followsOnlyOneInPlaceStep(Step::TWO);
     followsOnlyOneInPlaceStep(Step::OTHER_TARGET);

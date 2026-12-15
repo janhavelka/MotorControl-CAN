@@ -462,11 +462,15 @@ M::Status ProbeCommissioning::startRpdo(const RpdoPlan& plan, uint64_t now, uint
         return refused(M::ReadError::TARGET, "current qualified Pre-operational evidence required");
     RpdoPlan p = plan;
     p.review.target = current_;
+    const uint32_t bus = current_.channel.binding.endpoint.bus, node = current_.channel.binding.endpoint.address;
     L::RpdoInterfaceIdentifiers ids;
     bool overflow = false; // An identifier that does not fit is never dropped from the collision check.
     const auto declare = [&](uint32_t id) {
         if (!id || id > 0x7ff)
             return;
+        for (uint8_t i = 0; i < ids.pdoCount; ++i)
+            if (ids.pdoIds[i] == id)
+                return; // Already declared; a repeat would only take capacity.
         if (ids.pdoCount < L::RPDO_DECLARED_PDO_IDS)
             ids.pdoIds[ids.pdoCount++] = uint16_t(id);
         else
@@ -480,7 +484,7 @@ M::Status ProbeCommissioning::startRpdo(const RpdoPlan& plan, uint64_t now, uint
             ids.nodes.words[n / 32] |= 1u << (n % 32);
             for (uint32_t k = 0; k < 4; ++k) { // EDS defaults: TPDOs, and the other RPDOs of every node.
                 declare(0x180 + 0x100 * k + n);
-                if (n != current_.channel.binding.endpoint.address || k + 1 != plan.request.number)
+                if (n != node || k + 1 != plan.request.number)
                     declare(0x200 + 0x100 * k + n);
             }
         }
@@ -488,8 +492,23 @@ M::Status ProbeCommissioning::startRpdo(const RpdoPlan& plan, uint64_t now, uint
         if (const C::PdoRecord* record = services_.pdo(i))
             if (!record->map.route.extended)
                 declare(record->map.route.cobId);
+    // S25: what this helper's earlier settings may have left in the other RPDOs on this bus. Only the RPDO being
+    // set is left out, as for its EDS default: this setting replaces whatever it holds.
+    bool kept = false;
+    for (uint8_t i = 0; i < keptRpdoCount_; ++i) {
+        const KeptRpdo& entry = keptRpdo_[i];
+        if (entry.bus != bus)
+            continue;
+        if (entry.node == node && entry.number == plan.request.number)
+            kept = kept || entry.cobId == plan.request.cobId;
+        else
+            declare(entry.cobId);
+    }
     if (overflow)
         return refused(M::ReadError::ARGUMENT, "more PDO identifiers in use than the RPDO collision check can hold");
+    // Room is checked now, so that release can always keep what this setting may leave; nothing is evicted.
+    if (!kept && keptRpdoCount_ >= RPDO_SETTINGS_KEPT)
+        return refused(M::ReadError::ARGUMENT, "the earlier RPDO settings this helper keeps fill its list");
     const M::Status prepared =
         L::prepareRpdoConfiguration(rpdo_, actual, p.review, p.request, ids, nmt.state, nmt.time,
                                     session_.nextOperation(), now, cutoff, p.write, p.maximumAgeUs);
@@ -1020,6 +1039,34 @@ bool ProbeCommissioning::adoptNodeBaseline(const L::NodeSettingBaseline& baselin
     baselineRetired_ = false;
     return true;
 }
+// S25: every write to 14xx:01 carries the request's identifier (disabled first, enabled last), so once a write may
+// have left the RPDO may hold it. Only a full matching readback shows what the RPDO holds now; any other ending
+// leaves the earlier value possible as well. startRpdo made room for one more entry.
+void ProbeCommissioning::keepRpdo() noexcept {
+    if (!rpdo_.effectsPossible)
+        return; // No write could have left: the RPDO holds what it held.
+    const M::Binding& binding = rpdo_.reservation.target.channel.binding;
+    KeptRpdo setting;
+    setting.bus = binding.endpoint.bus;
+    setting.node = binding.endpoint.address;
+    setting.cobId = rpdo_.request.cobId;
+    setting.number = rpdo_.request.number;
+    const bool confirmed = rpdo_.state == L::PdoConfigurationState::SUCCEEDED && rpdo_.mapConfirmed && !rpdo_.uncertain;
+    bool present = false;
+    uint8_t count = 0;
+    for (uint8_t i = 0; i < keptRpdoCount_; ++i) {
+        const KeptRpdo entry = keptRpdo_[i];
+        const bool same = entry.bus == setting.bus && entry.node == setting.node && entry.number == setting.number;
+        if (same && entry.cobId == setting.cobId)
+            present = true;
+        else if (same && confirmed)
+            continue; // The readback replaced it.
+        keptRpdo_[count++] = entry;
+    }
+    if (!present && count < RPDO_SETTINGS_KEPT)
+        keptRpdo_[count++] = setting;
+    keptRpdoCount_ = count;
+}
 bool ProbeCommissioning::release() noexcept {
     if (kind_ == CommissioningKind::NONE || active())
         return false;
@@ -1052,6 +1099,7 @@ bool ProbeCommissioning::release() noexcept {
         new (static_cast<void*>(&node_)) L::NodeSettingContext();
         break;
     case CommissioningKind::RPDO:
+        keepRpdo();
         new (static_cast<void*>(&rpdo_)) L::RpdoConfigurationContext();
         break;
     case CommissioningKind::NONE:

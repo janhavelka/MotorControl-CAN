@@ -995,7 +995,18 @@ including every 1xxx, 2203, 2300..2302, 2200..2202, 2400..2407, 2500..2520 and t
 in one of the CiA 301 RPDO function ranges, 0x201..0x27F, 0x301..0x37F, 0x401..0x47F or 0x501..0x57F, so an NMT,
 SYNC, EMCY, TIME, TPDO, SDO or heartbeat identifier is refused. It must also differ from every identifier the
 caller declares in use: each node's SDO, EMCY and heartbeat, NMT, SYNC and the other PDOs. A declared list longer
-than `RPDO_DECLARED_PDO_IDS` is refused as an argument error, never cut. The writes follow the measured TPDO1
+than `RPDO_DECLARED_PDO_IDS` is refused as an argument error, never cut. The example helper
+`ProbeCommissioning::startRpdo` declares what it knows without reading the drives: each configured node's EDS
+default TPDO and RPDO identifiers (`1800`..`1803:01` and `1400`..`1403:01`, `$NODEID+0x180`.. and
+`$NODEID+0x200`..), except the RPDO being set, the PDO routes the service store has bound, and the identifiers its
+own earlier RPDO settings may have left (S25). After a released setting whose first write may have left, it keeps
+the bus, node, RPDO number and identifier, up to `ProbeCommissioning::RPDO_SETTINGS_KEPT`, and declares that
+identifier for every other RPDO on the bus. So RPDO3 and RPDO4 of one node cannot be given the same identifier
+through one helper. A full matching readback replaces what was kept for that RPDO; a failed or uncertain setting
+keeps the earlier identifier as well, since the RPDO may hold either. A new identifier that would not fit the kept
+list is refused before any write. Defaults stay declared because whether `14xx:01` survives a restart is not
+established. Identifiers set by another tool or by an earlier helper object are not known to the helper and are
+not read. The writes follow the measured TPDO1
 order (disable the COB-ID, clear sub0, write the entry, write sub0, enable), extended by writes the TPDO1
 measurement did not include: the disabling write already carries the new identifier with bit 31 set (the TPDO1
 step disabled the original identifier), and the transmission type (14xx:02) and event timer (14xx:05) are written

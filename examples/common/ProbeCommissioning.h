@@ -34,8 +34,9 @@ struct PersistencePlan {
     uint32_t attemptOrdinal = 0; ///< Caller's nonzero cumulative command number; no hidden count.
 };
 /** What startRpdo needs beyond the target (prompt 61, decision 6). review.target and the declared identifiers
- * are filled by the helper: every node of the configured SDO channels, every PDO route the services know, and
- * the EDS default TPDO identifiers and other RPDO identifiers of those nodes. */
+ * are filled by the helper: every node of the configured SDO channels, every PDO route the services know, the
+ * EDS default TPDO identifiers and other RPDO identifiers of those nodes, and every identifier this helper's
+ * own earlier RPDO settings may have left in another RPDO (ProbeCommissioning::RPDO_SETTINGS_KEPT). */
 struct RpdoPlan {
     MotorControlCAN::LICHUAN_C::RpdoConfigurationReview review;   ///< Scope and the four nonzero records.
     MotorControlCAN::LICHUAN_C::RpdoConfigurationRequest request; ///< RPDO, COB-ID, controlword-only map, type, timer.
@@ -75,6 +76,11 @@ struct NodeSettingPlan {
  */
 class ProbeCommissioning {
   public:
+    enum {
+        /** RPDO identifiers the helper keeps from its own released RPDO settings for its life (S25). Each entry
+         * names the bus, node and RPDO a setting addressed and the identifier it may have left in that 14xx:01. */
+        RPDO_SETTINGS_KEPT = 8
+    };
     /** Attach the worker's existing per-route policy/attempt storage.
      * @param supervisor Current node policies. @param rows Stationary shared rows. @param count Number of rows. */
     void attachTransferSupervisor(NodeSupervisor& supervisor, SupervisedTransfer* rows, unsigned count) noexcept {
@@ -186,10 +192,22 @@ class ProbeCommissioning {
     /** Prepare and start one RPDO setting here (prompt 61): prepareRpdoConfiguration on the current target with
      * current qualified Pre-operational evidence and every identifier this helper knows declared, then the
      * request at once. The helper grants each transfer once, as for the node setting. Nothing is saved.
+     *
+     * The declared identifiers are those RpdoPlan names. They are what the helper knows, not values read from
+     * the drives: nothing is read for the check. From each released setting whose first write may have left
+     * (RpdoConfigurationContext::effectsPossible) the helper keeps the bus, node, RPDO number and the
+     * identifier, which every write to 14xx:01 carried, and declares it for every other RPDO on that bus
+     * (S25). A setting confirmed by its full readback replaces what was kept for its RPDO; any other ending
+     * adds to it, since the RPDO may hold either value. The EDS defaults stay declared, because whether
+     * 14xx:01 survives a restart is not established. A setting made outside this helper, or by an earlier
+     * helper object, is not known here.
      * @param[in] plan Copied review, request, budgets and age cap.
      * @param[in] nowUs Supplied us. @param[in] deadlineUs Cutoff of the writes and the readback.
      * @return Local status; the library's refusal leaves nothing held. More identifiers in use than
-     * RPDO_DECLARED_PDO_IDS are refused (ReadError::ARGUMENT), never cut. */
+     * RPDO_DECLARED_PDO_IDS are refused (ReadError::ARGUMENT), never cut. A new identifier that the kept
+     * list could not take when the setting is released (RPDO_SETTINGS_KEPT entries in use) is refused with
+     * ReadError::ARGUMENT before any write; setting an RPDO again to an identifier kept for it needs no new
+     * entry, and its confirmed readback frees that RPDO's other entries. */
     MotorControlCAN::Status startRpdo(const RpdoPlan& plan, uint64_t nowUs, uint64_t deadlineUs) noexcept;
     /** Admit one controlword frame on the held, confirmed RPDO (prepareRpdoControlword, CanBusOwner::admitRpdo).
      * Refused before TX unless the held RPDO setting of that number succeeded with a controlword-only readback on
@@ -239,6 +257,7 @@ class ProbeCommissioning {
     /** Discard inspected armed or terminal history; never active/pending work.
      * @return False unchanged while active. Success does not repair binding/uncertainty,
      * quarantine, durable state or PDO sample qualification; bindingStatus remains visible.
+     * A released RPDO setting's identifier stays kept for later collision checks (startRpdo).
      */
     bool release() noexcept;
     /** @return Which concrete native context is held, including an armed unrequested plan. */
@@ -323,6 +342,16 @@ class ProbeCommissioning {
     MotorControlCAN::LICHUAN_C::CommunicationContext communication_;
     MotorControlCAN::LICHUAN_C::NodeSettingContext node_; // NODE_SETTING's context.
     MotorControlCAN::LICHUAN_C::RpdoConfigurationContext rpdo_; // RPDO's context.
+    // An identifier a released RPDO setting may have left in that RPDO's 14xx:01 (S25).
+    struct KeptRpdo {
+        uint32_t bus = 0;   // Endpoint bus of the setting's target.
+        uint32_t node = 0;  // Wire node the setting addressed.
+        uint16_t cobId = 0; // The 11-bit identifier its 14xx:01 writes carried.
+        uint8_t number = 0; // RPDO 1..4.
+    };
+    KeptRpdo keptRpdo_[RPDO_SETTINGS_KEPT];
+    uint8_t keptRpdoCount_ = 0;
+    void keepRpdo() noexcept;
     NodeSettingPlan nodePlan_;                           // startNodeSetting's copied plan.
     MotorControlCAN::LICHUAN_C::NodeSettingBaseline recordedBaseline_; // Kept at release of a new setting.
     bool baselineRetired_ = false; // A released STORED restore wrote recordedBaseline_ back and cleared it.
