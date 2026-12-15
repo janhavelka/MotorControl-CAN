@@ -702,8 +702,11 @@ Examples, console and tools:
   `ACCEPTED_RISK_WITHOUT_MARKER` it reopens the route without a marker. Startup stays
   engaged; the way back is `useaddr 2`, `reuse nomarker`, `reuse accept`, `reuse marker`,
   `startup start continue`, `startup ack 1`, `startup end`. No retry, marker or NMT
-  command is added. Host-tested (`testStartupMarkersExhausted`, `sdo_reconciliation_test`);
-  not yet run on the bench.
+  command is added. Host-tested (`testStartupMarkersExhausted`, `sdo_reconciliation_test`).
+  On S2 image Y (2026-12-15, runs 757 to 764) node 2, silenced by NMT Stop, filled the four
+  pairs; its NMT Reset Node boot-up ended the recheck `unresolved` with
+  `marker_unavailable=true` at once, the way back reopened the route sending nothing, and
+  `startup end` passed after a fresh run, with no MCU reset.
 - CANopen adapter: a boot-up no longer holds a node in Initializing. CiA 301 sends the
   boot-up as the last act of initialization, after which the node enters Pre-operational,
   or Operational if it starts itself, so `serviceEligibility` now treats a current boot-up
@@ -717,7 +720,9 @@ Examples, console and tools:
   Stopped still refuses. The S2 `n` line shows `qualified=0` after a boot-up (before: 1).
   Host-tested (`bootUpWithoutHeartbeatAdmitsMarker`). On image X (2026-12-15, runs 727 and
   728) checked startup's recheck drained and read node 2 after its boot-up with no heartbeat
-  and no NMT command; the explicit `z` is not yet run on the bench.
+  and no NMT command. On image Y (run 765) the owner's own marker reopened node 2's route
+  6 ms after an NMT Reset Node boot-up with no heartbeat and no `N2,p`; the explicit `z`
+  then answered `reason=resolved` (769).
 - S2 bench heap: `SaveWork` is placed for each save, restore or backup-compare route and
   given back with `RouteWork` once the record is released. Before, the first such route
   kept it for the MCU boot and split the heap: on image P, after `u`, a restore and a save,

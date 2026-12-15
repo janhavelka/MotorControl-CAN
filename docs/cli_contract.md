@@ -1138,7 +1138,10 @@ all four retained pairs exactly (below); its boot-up kept them, so each further
 marker, as accepted risk), `reuse marker`, then `startup start continue`,
 `startup ack AXIS` and `startup end`. Under `reuse none` with a listed object still
 free, `reuse marker` and `reuse accept` send one marker instead. Host-tested (`testStartupMarkersExhausted`,
-`sdo_reconciliation_test`); not yet run on the bench.
+`sdo_reconciliation_test`). On the S2 bench (image Y, 2026-12-15, runs 757 to 764) node 2,
+silenced by NMT Stop, filled the four pairs; its NMT Reset Node boot-up ended the recheck
+with `marker_unavailable=true` at once, and the way back above ended `ack_required` and
+`startup end` passed after a fresh `startup start continue`.
 
 The startup gate covers `enable`, moves, `velocity` and every other command the runtime
 marks as motion: each answers `startup_check_required` until the lane passed and, after
