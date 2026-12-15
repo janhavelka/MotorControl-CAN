@@ -346,8 +346,9 @@ Ramps are native milliseconds by default: `MoveProfile::rampUpTimeMs`/`rampDownT
 Each box lies inside the bounding box of the measured points ([ramp analysis](bench/20261127-p60-ramp-analysis/README.md)): above 1000 ms
 there is one position run, and 4500 rpm completed once while 4000 rpm faulted FF05 with 200 ms ramps (2026-11-13).
 Not every corner inside a box was measured: velocity runs at 6 to 10 rpm only with 200 ms ramps, at 60 to 300 rpm
-only with 1000 ms, and above 1000 rpm almost only with 2000 ms. A move too short to reach its speed never shows the
-law, so its effective acceleration is inference.
+only with 1000 ms, and above 1000 rpm almost only with 2000 ms. A move too short to reach its speed ran as a triangle
+at the same acceleration in two measured moves (2026-12-15, [position parameters](position_parameters.md)); two moves
+do not cover the box.
 
 The result's `time.effectiveMs` goes into `6083` of a move (`6084` stays native) or into both ramps of a velocity
 run, and its `source` into the profile's `rampSource`. The move and velocity preparations accept that source only for

@@ -90,7 +90,13 @@ Basis, MEASURED on drive reports of both CL86-C specimens, one firmware, identit
 reaches its commanded speed in the `6083` time (348 runs in both directions, 143 forward and
 205 reverse, 2..300 rpm and three reverse runs at 600 rpm, `6083` 100..1000 ms and one run at
 2000 ms). In 191 runs with unequal values `6083` set it, not `6084`. A move too short to reach
-its speed never shows the law, so its effective acceleration is inference. Native milliseconds
+its speed ran as a triangle at the same acceleration, with its peak below the commanded speed
+(2026-12-15, node 2, image V, runs 700 and 702 of the
+[attended campaign](bench/20261210-attended/README.md)): 1000 counts at 120 rpm with
+`6083`/`6084` 1000 ms peaked near 85 rpm after 0.71 s, and 500 counts at 60 rpm with
+2000/500 ms peaked near 38 rpm after 1.26 s; every `6064` poll lay within 1.1 to 1.5 counts
+RMS of that law. In the second move the end deceleration followed `6084` (about 120 rpm/s), not
+`6083`; that is one run, so `6084` stays native. Native milliseconds
 only, and why:
 `6084` (deceleration is unresolved: three HALT runs, and arrivals bracketed only by polls about
 1 s apart); replacements (`prepareMoveReplacement`, `RampUse::MOVE_REPLACEMENT`; changes were

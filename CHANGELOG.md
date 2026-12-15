@@ -278,6 +278,10 @@ Examples, console and tools:
 - Optional move and home observation deadlines, move deadline estimates, immutable
   replacement deadlines and per-kind evidence ages. Qualified TPDO fields can supply
   decisions with their acquisition window; incomplete evidence falls back to SDO.
+- `prepareAccelerationRamp` documentation: a move too short to reach its speed is no longer
+  called inference. Observed on S2 image V (2026-12-15, node 2, camera): two such moves ran
+  as triangles at acceleration = commanded speed / ramp time, `6064` within 1.5 counts RMS
+  of that law. Behavior is unchanged.
 
 ### Finite velocity
 

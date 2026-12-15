@@ -150,8 +150,11 @@ enum class RampError : int32_t {
  * 2 to 300 rpm with 6083 100 to 1000 ms, a velocity run 6 to 3000 rpm with 200 to 2000 ms; native
  * milliseconds outside a box stay available. Not every corner inside a box was measured: velocity
  * runs at 6 to 10 rpm only with 200 ms ramps, at 60 to 300 rpm only with 1000 ms and above 1000 rpm
- * almost only with 2000 ms. A move too short to reach its speed never shows the law, so its
- * effectiveAcceleration is inference.
+ * almost only with 2000 ms. A move too short to reach its speed ran as a triangle at the same
+ * acceleration, its peak below the commanded speed (2026-12-15, one CL86-C, two moves: 1000 counts at
+ * 120 rpm with 6083/6084 1000 ms, 500 counts at 60 rpm with 2000/500 ms; 6064 polls within 1.5
+ * counts RMS of the law). Two moves do not cover the box, so such a move's effectiveAcceleration is
+ * still reported, not further checked.
  * The speed is prepared here with prepareVelocityTarget from the same request and axis the move or run
  * uses, so the time belongs to the whole rpm actually written. This only computes: the caller writes
  * output.time.effectiveMs into the native profile with output.source in its rampSource, and
