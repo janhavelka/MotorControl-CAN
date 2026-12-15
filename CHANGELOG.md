@@ -486,6 +486,13 @@ Examples, console and tools:
   line at parse, before anything is sent). The route then also requires fault-free reads
   and calls `acknowledgeFaultCleared` on the same pair. `TRIAL_STANDSTILL` adds `fault=`,
   and its fence byte shows `faultBlocked()` as bit 3 (`08`).
+- `s2_bench.py --command position-change --change-case 9|10`: two new `Tp` cases for gate
+  Q22 case 2 (does a new set-point apply a changed ramp to the running move). They follow
+  case 5 with `6083` (9) or `6084` (10) in place of `6081`: `000F` and its cycle, the ramp
+  time from `--change-value` (1..2000 ms), the move's own `607A` again, then `003F`; HALT or
+  quick stop as for case 5. Same line fields and protocol 21; older images refuse the case
+  at parse, before anything is sent. Like cases 2 and 3, nothing writes the original ramp
+  back. Cases 1 to 8 are unchanged. Host-tested; not yet run on the bench.
 - `s2_flash.py --flash` and `--reset` require released-and-still evidence of each node
   (or the owner's attended statement) and verify the boot banner. `s2_bench.py` records
   an unrequested restart as an alert.

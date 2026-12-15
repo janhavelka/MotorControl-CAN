@@ -177,6 +177,11 @@
  *   checks the same current binding and a complete seven-field image younger than seven service
  *   budgets. Bare speed/ramp/target writes, the 000F falling edge, same-endpoint speed with 003F,
  *   immediate absolute retarget with 003F and buffered absolute retarget with 001F are separate cases.
+ *   Cases 9 and 10 (gate Q22 case 2) follow case 5's sequence with 6083 or 6084 in place of 6081: the
+ *   000F falling edge and its cycle, the changed ramp time, the move's own 607A again and 003F. They ask
+ *   whether the drive's new set-point plans the running move with the changed ramp, which a bare 6083 or
+ *   6084 write (cases 2 and 3) did not change on the bench. No case writes the original 6081, 6083 or
+ *   6084 back (POSITION does not either); the next route's MOTION_PARAMETERS read shows what the drive holds.
  *   The falling edge has its own observation cycle before any new set-point. At most one replacement
  *   is outstanding, never relative or a reversal. Native command/feedback comparisons are restricted
  *   to this explicitly reviewed fixture experiment; they establish no general scale relation.
@@ -429,6 +434,9 @@ static_assert(unsigned(BENCH_NODES) <= unsigned(MotorControlCAN::CANOPEN::SdoCli
               "The bench needs one SDO channel per fixture node: MOTORCONTROLCAN_SDO_CHANNELS >= BENCH_NODES");
 /// Maximum simultaneous row bindings supported by this image's compiled adapter.
 constexpr unsigned BENCH_ROUTE_SLOTS = MotorControlCAN::CANOPEN::SdoClient::CHANNELS;
+/** POSITION_CHANGE: the number of explicit change cases, RoutePlan::changeCase 1..this value. Each case has
+ * its own optional per-node motion cap row. */
+constexpr uint8_t ROUTE_POSITION_CHANGE_CASES = 10;
 /** Fixed route selection; not an object selector. */
 enum class RouteKind : uint8_t {
     NONE,         ///< Unparsed or empty plan; refused.
@@ -537,11 +545,13 @@ struct RoutePlan {
     uint32_t newPositiveRpm = 0; ///< VELOCITY_CHANGE: explicit positive replacement rate, 1..60 RPM.
     uint32_t changeAfterMs = 0; ///< VELOCITY_CHANGE: earliest change admission after native preparation.
     /** POSITION_CHANGE: 1 bare speed, 2/3 bare acceleration/deceleration, 4 falling bit 4,
-     * 5 same-endpoint speed with 003F, 6/7 new target with 003F/001F, 8 bare 607A.
-     * All cases are explicit experiments and qualify no capability. */
+     * 5 same-endpoint speed with 003F, 6/7 new target with 003F/001F, 8 bare 607A,
+     * 9/10 same-endpoint 6083/6084 with 003F (gate Q22 case 2: does a new set-point apply a changed ramp).
+     * All cases are explicit experiments and qualify no capability. No case restores the object it wrote. */
     uint8_t changeCase = 0;
     uint8_t changeAfterCycle = 0; ///< POSITION_CHANGE: completed running cycle after which the change begins.
-    uint32_t changeValue = 0; ///< POSITION_CHANGE: positive native RPM for cases 1/5, positive ms for 2/3.
+    /** POSITION_CHANGE: positive native RPM for cases 1/5, positive ms (1..2000) for 2/3/9/10, else 0. */
+    uint32_t changeValue = 0;
     int32_t replacementTarget = 0; ///< POSITION_CHANGE cases 6/7/8: forward absolute native endpoint.
     uint8_t node = 0;                 ///< CANopen wire address 1..127; a pair's first node.
     /** ARM_MOVE_PAIR: the exact reviewed 6064 the other node's fresh read must show, as startPosition is the
@@ -1648,7 +1658,7 @@ class BenchRoute {
     // RouteKind up to VELOCITY_CHANGE, the last motion route.
     RouteCaps caps_; // Optional per-boot caps, all off by default (2026-11-17).
     uint8_t motionTotal_ = 0, motionCases_[unsigned(RouteKind::BACKUP_COMPARE) + 1][BENCH_ROUTE_SLOTS] = {};
-    uint8_t positionChangeCases_[8][BENCH_ROUTE_SLOTS] = {}; ///< Per experimental position case and node.
+    uint8_t positionChangeCases_[ROUTE_POSITION_CHANGE_CASES][BENCH_ROUTE_SLOTS] = {}; ///< Per experimental position case and node.
     // An arming route: a successful terminal whose reads context_ and identity_ still hold.
     bool armed_ = false;
     RoutePlan armedPlan_;

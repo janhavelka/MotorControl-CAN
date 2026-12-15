@@ -3154,6 +3154,37 @@ class BenchTest(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 bench.arguments(bad)
 
+    def test_q22_ramp_set_point_cases(self):
+        """Cases 9 and 10: a ramp time in ms, the move's own endpoint (no replacement) and HALT allowed."""
+        for case in (9, 10):
+            argv = BASE + ["--command", "position-change", "--node", "2", "--trial", "52010",
+                "--start-position", "361140", "--target", "362640", "--rpm", "30", "--ramp-up-ms", "2000",
+                "--ramp-down-ms", "500", "--change-case", str(case), "--change-after-cycle", "2",
+                "--change-value", "500", "--replacement-target", "0", "--duration-ms", "6000", "--cycles", "9",
+                "--interval-ms", "650", "--stop-kind", "halt", "--stop-deadline-ms", "1500",
+                "--stop-best-effort-ms", "1500", "--stop-interval-ms", "500"] + LEDGER + ["--output", "x"]
+            args, fields = bench.arguments(argv)
+            self.assertEqual(fields, [2, 52010, 1, 361140, 362640, 30, 2000, 500, case, 2, 500, 0, 6000, 9, 650, 1,
+                                      1500, 1500, 500])
+            self.assertEqual(bench.motion_weight(args.command, fields), (2, 1))
+            bench.check_bounds(args.command, fields)
+            line = bench.encode(args.command, fields).decode()
+            self.assertTrue(line.startswith("Tp2,52010,1,361140,362640,30,2000,500,%d,2,500,0," % case))
+            entry = {"event": "send", "route": "p", "node": 2, "trial": 52010, "motion": 2, "stop": 1,
+                     "settings": 0, "line": line.strip()}
+            self.assertIsNone(bench._send_problem(entry))
+            for name, value in (("--change-value", "0"), ("--change-value", "2001"),
+                                ("--replacement-target", "362000")):
+                bad = list(argv); bad[bad.index(name) + 1] = value
+                with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    bench.arguments(bad)
+        for case in ("0", "11"):
+            bad = list(argv); bad[bad.index("--change-case") + 1] = case
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                bench.arguments(bad)
+        eleven = bench.sign_line("Tp2,52010,1,361140,362640,30,2000,500,11,2,500,0,6000,9,650,1,1500,1500,500")
+        self.assertIsNotNone(bench._send_problem(dict(entry, line=eleven)))
+
     def test_p52_campaign_keys_and_checked_line_inventory(self):
         def entry(letter, trial, case):
             if letter == "m":

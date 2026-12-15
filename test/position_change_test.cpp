@@ -193,8 +193,9 @@ void enabled(Rig& r) {
     r.driver.drives[0].releaseWords = true;
 }
 std::string line(unsigned selected, unsigned duration = 2000, unsigned cycles = 4, unsigned after = 1) {
-    const unsigned value = selected == 1 || selected == 5 ? 20 : selected == 2 || selected == 3 ? 500 : 0;
-    const unsigned target = selected >= 6 ? 7000 : 0;
+    const bool ramp = selected == 2 || selected == 3 || selected == 9 || selected == 10;
+    const unsigned value = selected == 1 || selected == 5 ? 20 : ramp ? 500 : 0;
+    const unsigned target = selected >= 6 && selected <= 8 ? 7000 : 0;
     return "p1,3,1,0,5000,30,1000,1000," + std::to_string(selected) + "," + std::to_string(after) + "," +
            std::to_string(value) + "," + std::to_string(target) + "," + std::to_string(duration) + "," +
            std::to_string(cycles) + ",100,2,1500,1500,500";
@@ -211,7 +212,7 @@ uint32_t raw(const M::Frame& frame) {
            uint32_t(frame.data[7]) << 24;
 }
 void testEveryCase() {
-    for (unsigned selected = 1; selected <= 8; ++selected) {
+    for (unsigned selected = 1; selected <= E::ROUTE_POSITION_CHANGE_CASES; ++selected) {
         scenario = "finite-position-change-case";
         std::unique_ptr<Rig> rig(new Rig);
         enabled(*rig);
@@ -227,13 +228,24 @@ void testEveryCase() {
         const std::vector<M::Frame> output = writes(*rig, from);
         CHECK(output.size() >= 7 && indexOf(output[0]) == 0x607a && raw(output[4]) == 0x001f);
         CHECK(indexOf(output.back()) == 0x6040 && raw(output.back()) == 0x000b);
-        const unsigned expected = selected <= 4 || selected == 8 ? 1 : selected == 5 ? 4 : 3;
+        const bool sameEndpoint = selected == 5 || selected == 9 || selected == 10;
+        const unsigned expected = selected <= 4 || selected == 8 ? 1 : sameEndpoint ? 4 : 3;
         CHECK(record.changeWrites == expected && output.size() == 6 + expected);
-        if (selected == 4 || selected == 5 || selected == 6 || selected == 7)
+        if (selected >= 4 && selected != 8)
             CHECK(indexOf(output[5]) == 0x6040 && raw(output[5]) == 0x000f);
-        if (selected == 5 || selected == 6 || selected == 7)
+        if (selected >= 5 && selected != 8)
             CHECK(raw(output[output.size() - 2]) == (selected == 7 ? 0x001fu : 0x003fu));
         if (selected == 8) CHECK(indexOf(output[5]) == 0x607a && raw(output[5]) == 7000);
+        if (sameEndpoint) {
+            // The changed object, then the move's own 607A again, then 003F; nothing writes the old value back.
+            const uint16_t changed = selected == 5 ? 0x6081 : selected == 9 ? 0x6083 : 0x6084;
+            CHECK(indexOf(output[6]) == changed && raw(output[6]) == (selected == 5 ? 20u : 500u));
+            CHECK(indexOf(output[7]) == 0x607a && raw(output[7]) == 5000);
+            CHECK(indexOf(output[8]) == 0x6040 && raw(output[8]) == 0x003f);
+            unsigned changedWrites = 0;
+            for (const M::Frame& f : output) changedWrites += indexOf(f) == changed;
+            CHECK(changedWrites == 2); // The initial setup write and the change.
+        }
         CHECK(rig->dump().find("TRIAL_CHANGE possible=1 started=1") != std::string::npos);
         transcript += rig->dump();
     }
@@ -396,6 +408,22 @@ void testWindowAndDirectionRefusals() {
     p.target = 5000; p.replacementTarget = -1; CHECK(!E::routePlanValid(p));
     p.replacementTarget = 7000; p.bestEffortMs = 0; CHECK(!E::routePlanValid(p));
     CHECK(!E::parseRouteCommand(line(1, 2000, 2, 1).data(), line(1, 2000, 2, 1).size(), p));
+    // Cases 9 and 10: a ramp time of 1..2000 ms, no replacement endpoint; HALT is allowed as for case 5,
+    // because the change ends in an acknowledged 003F. Case 11 does not exist.
+    for (unsigned selected = 9; selected <= 10; ++selected) {
+        scenario = "ramp-set-point-plan";
+        E::RoutePlan q;
+        CHECK(E::parseRouteCommand(line(selected).data(), line(selected).size(), q));
+        CHECK(q.changeCase == selected && q.changeValue == 500 && q.replacementTarget == 0);
+        q.stopKind = 1; CHECK(E::routePlanValid(q));
+        q.changeValue = 0; CHECK(!E::routePlanValid(q));
+        q.changeValue = 2001; CHECK(!E::routePlanValid(q));
+        q.changeValue = 2000; CHECK(E::routePlanValid(q));
+        q.replacementTarget = 7000; CHECK(!E::routePlanValid(q));
+    }
+    std::string eleven = line(10);
+    eleven.replace(eleven.find(",10,"), 4, ",11,");
+    CHECK(!E::parseRouteCommand(eleven.data(), eleven.size(), p));
     {
         scenario = "latched-running-is-not-motion";
         std::unique_ptr<Rig> rig(new Rig); enabled(*rig); rig->positionVelocity = false;
@@ -535,6 +563,30 @@ void testFailedRetargetHaltFallsBack() {
     CHECK(output.size() == 8 && raw(output[5]) == 0x000f && indexOf(output[6]) == 0x607a &&
           raw(output.back()) == 0x000b);
 }
+void testFailedRampChangeStops() {
+    // A lost reply to the changed ramp: no 607A, no 003F and no second ramp write follow; the planned
+    // HALT cannot follow unknown work, so the reserved QUICK_STOP ends the record before its end deadline.
+    for (unsigned selected = 9; selected <= 10; ++selected) {
+        scenario = "unconfirmed-ramp-change-keeps-quick-fallback";
+        const uint16_t changed = selected == 9 ? 0x6083 : 0x6084;
+        std::unique_ptr<Rig> rig(new Rig); enabled(*rig);
+        std::string request = line(selected);
+        const size_t kind = request.rfind(",2,1500,1500,500");
+        CHECK(kind != std::string::npos); request[kind + 1] = '1';
+        const size_t first = rig->driver.requests.size();
+        CHECK(!rig->start(request));
+        while (rig->route.active() && !rig->route.record()->changeStarted) rig->turn();
+        rig->driver.drives[0].silentIndex = changed;
+        rig->driver.drives[0].writesOnly = true;
+        for (unsigned i = 0; i < 10000 && rig->route.active(); ++i) rig->turn();
+        const E::RouteRecord& r = *rig->route.record();
+        CHECK(r.terminal && r.failure == E::RouteFailure::SERVICE && r.stopRequested && r.stopRequestKind == 2);
+        CHECK(r.changeWrites == 1 && r.completedUs <= r.changeStopEndUs);
+        const std::vector<M::Frame> output = writes(*rig, first);
+        CHECK(output.size() == 8 && raw(output[5]) == 0x000f && indexOf(output[6]) == changed &&
+              raw(output[6]) == 500 && raw(output.back()) == 0x000b);
+    }
+}
 void testStaleQueuedPositionChange() {
     scenario = "stale-queued-change-refused-before-transmit";
     std::unique_ptr<Rig> rig(new Rig); enabled(*rig);
@@ -599,6 +651,7 @@ int main(int argc, char** argv) {
     testStaleQueuedPositionChange();
     testLateFallbackDeadline();
     testFailedRetargetHaltFallsBack();
+    testFailedRampChangeStops();
     if (argc == 3 && std::strcmp(argv[1], "--transcript") == 0) {
         std::FILE* file = std::fopen(argv[2], "wb");
         CHECK(file && std::fwrite(transcript.data(), 1, transcript.size(), file) == transcript.size());

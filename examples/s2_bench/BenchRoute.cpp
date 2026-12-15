@@ -287,7 +287,12 @@ constexpr Field MODE_PROBE_FIELDS[] = {ROUTE_FIELD(node, NODE), ROUTE_FIELD(tria
 bool probeMode(uint8_t mode) {
     return mode == 1 || mode == 2 || mode == 3 || mode == 4 || mode == 7 || mode == 8 || mode == 9 || mode == 10;
 }
-constexpr Range CHANGE_CASE = {1, 8}, CHANGE_AFTER = {1, 14}, CHANGE_VALUE = {0, 3000};
+constexpr Range CHANGE_CASE = {1, ROUTE_POSITION_CHANGE_CASES}, CHANGE_AFTER = {1, 14}, CHANGE_VALUE = {0, 3000};
+// POSITION_CHANGE case groups. Same endpoint: one changed 6081 (5), 6083 (9) or 6084 (10), the move's own
+// 607A again and 003F. Retarget: a new absolute 607A, with 003F (6), 001F (7) or bare (8).
+bool sameEndpointChange(uint8_t selected) { return selected == 5 || selected == 9 || selected == 10; }
+bool retargetChange(uint8_t selected) { return selected >= 6 && selected <= 8; }
+bool rampChange(uint8_t selected) { return selected == 2 || selected == 3 || selected == 9 || selected == 10; }
 constexpr Range CHANGE_DURATION = {1000, 20000};
 constexpr Field CHANGE_FIELDS[] = {ROUTE_FIELD(node, NODE), ROUTE_FIELD(trial, TRIAL),
     ROUTE_FIELD(attended, FLAG), ROUTE_FIELD(startPosition, SIGNED32), ROUTE_FIELD(target, TARGET),
@@ -1049,9 +1054,10 @@ bool routePlanValid(const RoutePlan& p) noexcept {
         return p.attended && (p.inputEdit ? p.inputValue <= 1 : p.inputValue <= 3 || p.inputValue >= 7);
     case RouteKind::POSITION_CHANGE: {
         const bool field = p.changeCase == 1 || p.changeCase == 5 ? p.changeValue >= 1 && p.changeValue <= 3000
-                           : p.changeCase == 2 || p.changeCase == 3 ? p.changeValue >= 1 && p.changeValue <= 2000
+                           : rampChange(p.changeCase)             ? p.changeValue >= 1 && p.changeValue <= 2000
                                                                   : p.changeValue == 0;
-        const bool target = p.changeCase >= 6 ? p.replacementTarget > p.startPosition : p.replacementTarget == 0;
+        const bool target = retargetChange(p.changeCase) ? p.replacementTarget > p.startPosition
+                                                         : p.replacementTarget == 0;
         return p.target > p.startPosition && field && target && p.changeAfterCycle + 2u <= p.cycles &&
                ((p.changeCase > 3 && p.changeCase != 8) || p.stopKind == 2) &&
                p.bestEffortMs >= p.stopDeadlineMs;
@@ -2865,14 +2871,15 @@ bool BenchRoute::settle(uint64_t now) noexcept {
         }
         if (kind == STEP_CHANGE_FALL || kind == STEP_CHANGE_WRITES) {
             if (t.index == 0x607a) {
-                commanded_[slot()] = record_->plan.changeCase == 5 ? record_->plan.target : record_->plan.replacementTarget;
+                commanded_[slot()] = sameEndpointChange(record_->plan.changeCase) ? record_->plan.target
+                                                                                  : record_->plan.replacementTarget;
                 commandedTrial_[slot()] = record_->plan.trial;
                 commandedEpoch_[slot()] = uint32_t(done.nodeGeneration);
                 commandedRelative_[slot()] = false;
                 commandedKnown_[slot()] = true;
             }
             ++record_->changeWrites;
-            const unsigned count = kind == STEP_CHANGE_FALL ? 1u : record_->plan.changeCase == 5 ? 3u
+            const unsigned count = kind == STEP_CHANGE_FALL ? 1u : sameEndpointChange(record_->plan.changeCase) ? 3u
                                    : record_->plan.changeCase == 6 || record_->plan.changeCase == 7 ? 2u : 1u;
             if (subStep_ == count)
                 nextStep(now);
@@ -3526,10 +3533,13 @@ bool BenchRoute::writeTransfer(C::SdoTransfer& output) const noexcept {
             t.index = selected == 1 ? 0x6081 : selected == 2 ? 0x6083 : selected == 3 ? 0x6084 : 0x607a;
             t.size = 4;
             value = selected == 8 ? uint32_t(p.replacementTarget) : p.changeValue;
-        } else if (selected == 5) {
+        } else if (sameEndpointChange(selected)) {
+            // Case 5's sequence: the changed 6081 (5), 6083 (9) or 6084 (10), the move's own 607A again, then
+            // 003F. Each write follows the previous acknowledgement; the written object is never restored.
             if (subStep_ >= 3)
                 return false;
-            t.index = subStep_ == 0 ? 0x6081 : subStep_ == 1 ? 0x607a : 0x6040;
+            const uint16_t changed = selected == 5 ? 0x6081 : selected == 9 ? 0x6083 : 0x6084;
+            t.index = subStep_ == 0 ? changed : subStep_ == 1 ? 0x607a : 0x6040;
             t.size = subStep_ == 2 ? 2 : 4;
             value = subStep_ == 0 ? p.changeValue : subStep_ == 1 ? uint32_t(p.target) : 0x003f;
         } else {
@@ -3871,7 +3881,7 @@ const char* BenchRoute::checkPositionChange(uint64_t now) noexcept {
         return "not-running";
     if (s.position < p.startPosition || s.velocity < 0 || s.position >= p.target)
         return "direction";
-    if (p.changeCase >= 6 && p.replacementTarget <= s.position)
+    if (retargetChange(p.changeCase) && p.replacementTarget <= s.position)
         return "target-behind";
     return nullptr;
 }

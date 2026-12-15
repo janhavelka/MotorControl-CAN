@@ -850,6 +850,13 @@ Protocol 14 adds disabled-mode `Tm`, finite position-change `Tp` and velocity-ch
 experiments; protocol 15 adds finite velocity/NMT `Tn` and an optional explicit
 change-experiment flag on `TY`/`TB`; protocol 16 adds the paired armings `Ta` and `Te` and `d`'s
 `DUMP refused reason=console`. Ordinary `TV` and legacy arming lines keep their grammar.
+`Tp` cases 9 and 10 (2026-12-15, still protocol 21, same fields; an older image refuses them at parse,
+before anything is sent) ask gate Q22's case 2: whether a new set-point applies a changed ramp to the
+running move. They follow case 5's sequence with `6083` (9) or `6084` (10) in place of `6081`: `000F`
+and its observation cycle, the ramp time in ms (`--change-value` 1..2000), the move's own `607A` again,
+then `003F`, each after the previous acknowledgement, with case 5's stop and uncertainty rules. Like
+cases 2 and 3 (and every `TP`), they never write the original `6081`, `6083` or `6084` back; restoring
+the ramps is a separate explicit write, and a later `MOTION_PARAMETERS` read shows what the drive holds.
 The [diagnostics procedure](../../docs/bench/20261116-p54/diagnostics.md) describes
 the new gates, M14 cutoffs and command usage; none promotes an experiment to measured qualification.
 

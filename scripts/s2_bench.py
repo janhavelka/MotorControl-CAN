@@ -403,6 +403,9 @@ STOP_ROUTES = ("position", "relative", "move")
 STOP_LETTERS = frozenset(TRIALS[command][0] for command in STOP_ROUTES)
 # A finite velocity always asks for its own stop at its due time: one more against stop, every line.
 ALWAYS_STOP_ROUTES = ("velocity", "velocity-change", "velocity-nmt", "position-change")
+# position-change cases 1..10 (BenchRoute.h ROUTE_POSITION_CHANGE_CASES). Cases 9 and 10 (2026-12-15, still
+# protocol 21) write 6083 or 6084, the move's own 607A and 003F; an older image refuses them at parse.
+POSITION_CHANGE_CASES = 10
 ALWAYS_STOP_LETTERS = frozenset(TRIALS[command][0] for command in ALWAYS_STOP_ROUTES)
 # StatusLayout numbers the library admits for a velocity's alarm and running reports (State.h); 3 is ZH57.
 LAYOUTS = {"en86": 1, "zh86": 2, "op86": 4}
@@ -725,7 +728,7 @@ def trial_line(args, parser):
     elif args.command == "position-change":
         if args.stop_kind not in ("halt", "quick"):
             parser.error("position-change requires --stop-kind halt or quick")
-        case = _within(parser, "change-case", args.change_case, 1, 8)
+        case = _within(parser, "change-case", args.change_case, 1, POSITION_CHANGE_CASES)
         if case in (1, 2, 3, 8) and args.stop_kind != "quick":
             parser.error("bare-change experiments require quick stop; HALT history is not established")
         cycles = _within(parser, "cycles", args.cycles, 3, 16)
@@ -748,7 +751,7 @@ def trial_line(args, parser):
             parser.error("position-change requires a forward absolute endpoint")
         if case in (1, 5) and not 1 <= fields[10] <= 60:
             parser.error("speed change requires --change-value 1..60 rpm")
-        if case in (2, 3) and not 1 <= fields[10] <= 2000:
+        if case in (2, 3, 9, 10) and not 1 <= fields[10] <= 2000:
             parser.error("ramp change requires --change-value 1..2000 ms")
         if case in (4, 6, 7, 8) and fields[10] != 0:
             parser.error("this change case requires --change-value 0")
@@ -1262,7 +1265,7 @@ def _send_problem(entry):
             return "change line has no explicit experiment attendance"
         if route == "m" and values[3] not in (1, 2, 3, 4, 7, 8, 9, 10):
             return "mode probe line names an excluded candidate"
-        if route == "p" and values[8] not in range(1, 9):
+        if route == "p" and values[8] not in range(1, POSITION_CHANGE_CASES + 1):
             return "position change line names another case"
     if route == "n":
         try:
@@ -2353,7 +2356,10 @@ def arguments(argv):
     probe.add_argument("--value", type=int, help="velocity-target: the signed 60FF value, %d..%d; 3001 is the range "
                        "probe. subdivision: the 2201 value, %d..%d. loop: the 2500 code, %d..%d (0 noneffective, 1 open "
                        "loop, 2 closed loop)" % (VELOCITY_TARGET_RANGE + SUBDIVISION_RANGE + LOOP_RANGE))
-    trial.add_argument("--change-case", type=int, choices=range(1, 9), help="position-change: 1speed,2up,3down,4fall,5immediate speed,6immediate target,7buffered target,8bare target")
+    trial.add_argument("--change-case", type=int, choices=range(1, POSITION_CHANGE_CASES + 1),
+                       help="position-change: 1 bare 6081, 2 bare 6083, 3 bare 6084, 4 fall, 5 immediate speed (6081, "
+                       "same 607A, 003F), 6 immediate target, 7 buffered target, 8 bare target, 9 immediate 6083 and "
+                       "10 immediate 6084 (the ramp in ms, same 607A, 003F). No case writes the old value back")
     trial.add_argument("--change-after-cycle", type=int)
     trial.add_argument("--change-value", type=int)
     trial.add_argument("--replacement-target", type=int)

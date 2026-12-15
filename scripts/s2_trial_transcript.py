@@ -10,12 +10,12 @@ import s2_evidence  # noqa: E402
 
 
 def check_changes(path):
-    """Replay the actual bounded firmware formatter for all eight position cases and velocity."""
+    """Replay the actual bounded firmware formatter for all ten position cases and velocity."""
     data = Path(path).read_bytes()
     parts = re.findall(rb"TRIAL id=.*?END trial[^\n]*\n", data, re.S)
     problems = []
-    if len(parts) != 9:
-        problems.append("expected eight position cases and one velocity record")
+    if len(parts) != 11:
+        problems.append("expected ten position cases and one velocity record")
     seen = set()
     for part in parts:
         report = s2_evidence.replay_bytes(part)
@@ -33,7 +33,7 @@ def check_changes(path):
                 problems.append("velocity change record is incomplete")
         else:
             problems.append("unexpected change route")
-    if seen != set(range(1, 9)):
+    if seen != set(range(1, 11)):
         problems.append("position change case inventory differs")
     return problems
 

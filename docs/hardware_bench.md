@@ -1605,6 +1605,12 @@ record; it does not release motor torque or reopen a quarantined channel.
   positive reported motion required, at most60rpm. Required finite stop and
   best-effort budgets retain their original deadlines. A bare parameter write
   does not create a qualified controlword predecessor or stop result.
+  Cases 9 and 10 (gate Q22 case 2, added 2026-12-15) follow case 5 with `6083`
+  or `6084` in place of `6081`: `000F`, the ramp time (1..2000 ms), the move's
+  own `607A` again and `003F`. They ask whether a new set-point applies a
+  changed ramp to the running move. No case writes the original `6081`, `6083`
+  or `6084` back; the drive's value changes again only when a later route writes
+  it (`position`, `relative`, `move` and velocity runs write their own ramps).
 - `velocity-change`: the finite velocity request plus one positive replacement
   rate (at most60rpm) and preparation-relative change time. The harness waits
   for a fresh completed RUNNING cycle before its single admission attempt.
