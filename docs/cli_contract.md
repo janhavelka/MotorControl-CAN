@@ -990,7 +990,9 @@ Errors: `invalid_arguments` (grammar), `axis_id_of_an_attached_axis_required`,
 `help` listing), `no_record_storage` (no store attached), `record_not_stored`,
 `record_store_too_large`, `record_store_failed`, `record_slot_mismatch` (a stored
 line of another slot), and ProbeMotion's own refusals as their message (an
-occupied slot, another model, a stale axis). `save` and `restore` run only on their
+occupied slot, another model, a stale axis). With the startup application attached,
+`save` is refused first by the flash-write gate with its reason (see the startup
+section). `save` and `restore` run only on their
 command: nothing is saved on load or use, and nothing is restored at construction,
 boot, selection or recovery. The stores are examples: `FileRecordStore` (native,
 `native_probe --console-fake FILE --record-dir DIRECTORY`), and `EspRecordStore`,
@@ -1065,10 +1067,11 @@ interface facts. The table projection is pending until a checked startup uses it
 | --- | --- |
 | `config show [AXIS [SECTION]]` | Lane 0 by default. Unsectioned output prints `name`, `node`, `drive_profile`, `required`, `rpm`, `minimum`, `maximum`, `mode`, `accel_ms`, `decel_ms` and `heartbeat`, then the read-only A/B load report (`slot`, `generation`, `a`, `b`). Sections give bounded detail: `identity` (`device_type`, `vendor`, `product`, `model`, `hardware`, `software`, `revision`, `firmware`); `units` (`steps_per_turn`, `gear`, `full_steps`, `mm_per_turn` and `encoder_scale` as `[numerator,denominator,source]`, human `NAME=N/D(SOURCE)`, then `command_polarity`, `encoder_basis`, `encoder_source`, `encoder_polarity`); `io` (`polarity`, `di0` through `di6`); `expect` (the policies `expect_mode`, `expect_ramps`, `expect_inputs`, `expect_heartbeat`, `expect_rpdo` and `expect_tpdo` as `off`, `report`, `exact` or `range`, the map selectors `expect_rpdo_maps` and `expect_tpdo_maps` as bit masks, then the inclusive ranges `accel_min_ms`, `accel_max_ms`, `decel_min_ms`, `decel_max_ms`, `heartbeat_min` and `heartbeat_max`); `rpdo1` through `rpdo4` and `tpdo1` through `tpdo4` (`<section>_count`, `<section>_word1` through `<section>_word4`). Every record also carries the read-only `axis` and, with a section, `section`. |
 | `config set AXIS FIELD VALUE` | Validated pending-table edit. FIELD is exactly the name `config show` prints for the value, one name per field and no aliases: every printed field above except the read-only `axis`, `section`, `slot`, `generation`, `a` and `b`. `required` takes 0 or 1; a policy takes `off`, `report`, `exact` or `range`, and `range` only for `expect_ramps` and `expect_heartbeat` (below); a scale takes one exact positive number and records its source as assumed; `drive_profile` takes `lichuan_c`. Setting `mode`, `accel_ms`/`decel_ms`, `heartbeat` or an `io` field turns its group from `off` to `exact`, and a range bound turns it from `off` to `range`; a group that has a policy keeps it. A range whose minimum would exceed its maximum is refused, so widen a range before narrowing it. Any other name or value, including the hyphenated forms and `accel`/`decel` of earlier builds and the 0/1 expectation values and mask-valued `expect_rpdo`/`expect_tpdo` of images before 2026-12-15, is refused as `invalid_axis_setting`. |
-| `config save` | Explicit guarded A/B store, checked by readback. No drive download. |
+| `config save` | Explicit guarded A/B store, checked by readback. No drive download. Refused by the flash-write gate with its reason (below), otherwise with the store's status. |
 | `config load` / `config defaults` | Change the pending RAM table. No drive or live-route mutation. |
 | `startup start [stop\|continue]` | Start the bounded read-only recipe; default stop-other-axis reboot policy. Engages checked startup until `startup end` and sets each controlled lane's host evidence-age cap (below). |
 | `startup show [AXIS]` | Ready, busy, per-axis outcome, heard/answered, unresolved/released, heartbeat as found, firmware difference, `mismatch_count` (every listed difference) and `blocking_count` (the `exact` and `range` ones), then `engaged`, `age_source` (`auto-quiet`, `auto-heartbeat`, `set`, or `none` when the startup does not set the lane's cap), `age_cap_us` (the cap the owner applies, a decimal string; 18446744073709551615 is lifecycle-only validity) and `age_set_ms` (the explicit setting, 0 for automatic). |
+| `startup show AXIS wait` | What the lane waits for, in a record of its own: `axis`, `section` (`wait`), `busy`, `outcome`, `wait`, `wait_ms` (how long that wait has lasted, 0 for `none`), `passive_ms` (the passive window that `heard` covers) and `heard` (below). Sends nothing. |
 | `startup age AXIS auto\|MS` | RAM-only evidence-age cap for one lane: MS from 1 to 100000 milliseconds, or `auto` for the derived rule. Kept by later `startup start`, lost at MCU reset. Applies at once while checked startup sets the lane's cap, otherwise at the next `startup start`. Replies `axis`, `age_set_ms`, `age_source` and `age_cap_us`; `invalid_arguments` or `age_refused` otherwise. Sends nothing. |
 | `startup end` | Leave checked startup (below). Sends nothing and enables nothing. |
 | `startup identity AXIS` | Retained observed product/firmware tuple and comparison. |
@@ -1076,14 +1079,52 @@ interface facts. The table projection is pending until a checked startup uses it
 | `startup ack AXIS` | Acknowledge a current passed reboot check. Does not enable. |
 | `log show [INDEX]` | MCU reset reason, raw code, ring count, overwrite count, one oldest-first event (index 0 by default). |
 | `log clear` | Clear RAM events while retaining the MCU reset reason. |
-| `log save` | Explicit guarded diagnostic snapshot. |
-| `log reset-test software\|task-watchdog` | Explicit released-axis/no-SYNC test hook, if attached. Software reset reboots immediately and may interrupt the reply; task-watchdog requires actual SDK panic-on-timeout and subscription. |
+| `log save` | Explicit guarded diagnostic snapshot. Refused by the flash-write gate with its reason (below), then `log_store_unavailable` (no store attached) or `log_save_failed` (the medium failed; its contents may have changed). |
+| `log reset-test software\|task-watchdog` | Explicit released-axis/no-SYNC test hook, if attached. Software reset reboots immediately and may interrupt the reply; task-watchdog requires actual SDK panic-on-timeout and subscription. Refused by the flash-write gate with its reason (below), then `reset_test_refused` (no hook, or a test pending) or `reset_test_unavailable`. |
 
 The board must supply reviewed routes, acquisition permissions and a suitable stop-line
 configuration. Release proof and absence of active/pending SYNC are required for flash
 writes. A check can report a configuration mismatch while retaining independent released
 state evidence, permitting a corrected pending-table save. Reboot acknowledgements are
 independent of repeated startup checks and do not restore motion qualification.
+
+Flash-write gate (backlog S31, 2026-12-15). `config save`, `log save`, `log reset-test`
+and `record save SLOT` share one gate with `startup end` and refuse with the
+first condition that fails, changing nothing: `startup_not_engaged`, `startup_busy`,
+`owner_busy`, `sync_active`, `controller_inhibited`, then the release check:
+`controller_not_ready` (the latest runtime status had no ready controller),
+`release_unchecked` (a controlled declaration outside the startup lanes has no check),
+`release_unresolved` (the lane's check ended quarantined, or its route is quarantined now),
+`release_route_changed` (epoch, target, binding or node generation changed since the
+check, as after a drive boot-up), `release_unproven` (no positive released observation:
+the check did not reach its state read, the drive reported itself not released, or a
+command, fault or boot-up withdrew it) and `release_stale` (positive released evidence
+read longer ago than the 10 s per-axis budget). A lane that fails for any other reason is
+named before one whose evidence is only stale. Each `release_*` refusal names its lane:
+JSON `"axis":N` after `"error"`, text ` axis=N`; `release_stale` adds `"age_ms"` and
+`"budget_ms"` (text `age_ms=A budget_ms=B`). `startup end` checks `runtime_busy` and
+`operation_retained` as well (below). Before these reasons the record save answered
+`flash_write_requires_released_axes_and_no_sync`, `config save` `refused` and `log save`
+`log_save_refused_or_failed`.
+
+Startup waits (backlog S63, 2026-12-15). `startup show AXIS wait` names what the lane
+waits for: `none` (not checked by this startup, its check finished, or nothing is
+scheduled), `passive` (the passive window; nothing is sent), `advance` (the window has
+ended but the recipe has not been driven since, or the owner time it receives is still
+behind the time `startup start` received), `read_context` (the next check waits for the application's
+shared read context: another read runs or its retained result has not been released),
+`discovery` (the same for a discovery scan or its unreleased result), `queued` (behind
+another lane's check), then the lane's own check stages `step` (a session settles, a
+fresh boot-up keeps the node from SDO service, or a quarantined route awaits its
+resync), `marker` (the reuse marker's reply), `probe` (probe or identity read) and `read`
+(the state or configuration reads). Only the own stages run under the per-axis budget;
+the others last as long as their condition holds and are never cleared by the recipe. A
+reboot recheck behind a retained `read` result therefore shows
+`wait=read_context` with a growing `wait_ms`; `release ID` of that result lets the
+recheck proceed. `heard` reports only a frame from the lane's node in the passive window
+(`passive_ms`, 500 ms on this console) or the lane's own probe or check. A drive whose
+producer heartbeat (1017) is 1000 ms can stay silent through the whole window and shows
+`heard=false` with `answered=true`; that is not a fault and does not block.
 
 The startup gate covers `enable`, moves, `velocity` and every other command the runtime
 marks as motion: each answers `startup_check_required` until the lane passed and, after
@@ -1131,10 +1172,12 @@ startup. It is refused, with nothing changed and nothing sent, as `startup_not_e
 `startup_busy` (the recipe runs), `owner_busy` (owner work active or queued, or an NMT
 request pending), `sync_active`, `runtime_busy` (a runtime job or a typed command is
 pending), `operation_retained` (release the retained result first),
-`controller_inhibited`, `release_unproven` or `startup_refused` (a reboot's stop request
-or event not yet taken). `release_unproven` means a controlled lane lacks current
-released evidence from the recipe's own state read no older than the 10 s per-axis
-budget, the same evidence `config save` and `log save` need. An admitted
+`controller_inhibited`, a release-check reason (`controller_not_ready` or a `release_*`
+reason with its `axis`, above) or `startup_refused` (a reboot's stop request or event not
+yet taken). The release-check reasons mean a controlled lane lacks current released
+evidence from the recipe's own state read no older than the 10 s per-axis budget, the
+same evidence `config save` and `log save` need; `release_stale` means only the age is
+over the budget, so a new `startup start continue` renews it. An admitted
 `motor-release`, `mode`, stop or motion line withdraws that evidence, so the path after
 releasing a drive is `startup start continue`, then `startup end` within 10 s of its
 result; a lane whose drive is absent can be taken out of the table with

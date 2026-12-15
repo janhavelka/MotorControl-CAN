@@ -426,10 +426,13 @@ class ProbeConsole {
      * "startup_busy" (the recipe runs), "owner_busy" (owner work active or queued, or NMT pending),
      * "sync_active" (SYNC armed, pending or producing), "runtime_busy" (a runtime job runs or a typed
      * command is pending), "operation_retained" (a console operation or its result is retained:
-     * release it), "controller_inhibited", "release_unproven" (StartupChecks::allReleased fails: some
-     * controlled lane lacks current, positive released evidence no older than the per-axis budget) or
+     * release it), "controller_inhibited", the StartupChecks::releaseCheck reason when allReleased fails
+     * (startupReleaseName: "startup_not_started", "controller_not_ready", "release_unchecked",
+     * "release_unresolved", "release_route_changed", "release_unproven" for a lane without positive
+     * released evidence, or "release_stale" for evidence older than the per-axis budget; backlog S31) or
      * "startup_refused" (StartupChecks::end refused: a reboot's stop-others request or event not yet
-     * taken, or a time the service store refused). */
+     * taken, or a time the service store refused). The flash writes name the same reasons, without the
+     * runtime and retained-operation ones. */
     const char* endStartup(uint64_t nowUs) noexcept;
     /** Attach the boot log even when the larger startup recipe is placed on demand.
      * @param events Stationary history. @param store Optional snapshot hook. */
@@ -603,6 +606,12 @@ class ProbeConsole {
     CanAxisStatus eventAxes_[CAN_RUNTIME_AXES];
     bool eventLost_[CAN_RUNTIME_AXES] = {};
     void dispatchStartup(const ConsoleLine&, uint64_t) noexcept;
+    // The one gate of `startup end`, the flash writes and the reset test (backlog S31): null when every
+    // condition holds, else the reason; release fills the lane fields for a releaseCheck reason.
+    const char* releaseRefusal(bool ending, StartupReleaseCheck& release) const noexcept;
+    const char* leaveStartup(uint64_t nowUs, StartupReleaseCheck& release) noexcept; // endStartup's body.
+    void refuseRelease(uint32_t id, bool json, const char* command, const char* reason,
+                       const StartupReleaseCheck& release, MotorControlCAN::Err code) noexcept;
     bool startupAllowsDispatch(const CanCommand&, const ConsoleLine*) noexcept;
     void observeApplication(const CanRuntimeStatus&, const CanTerminal*, unsigned, uint64_t) noexcept;
 

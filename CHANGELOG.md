@@ -638,6 +638,29 @@ Examples, console and tools:
   stored schema 2 table loaded as `exact` and blocked both lanes; set to `report` and saved
   as schema 3, both lanes passed with the differences listed and `blocking_count` 0; a
   `range` that excluded the drive's 6083 value blocked and a wider one passed.
+- Checked startup: every flash-write refusal names its cause (backlog S31). `config save`,
+  `log save`, `log reset-test` and `record save` share `startup end`'s gate and answer its
+  reason (`startup_not_engaged`, `startup_busy`, `owner_busy`, `sync_active`,
+  `controller_inhibited`) instead of `refused`, `log_save_refused_or_failed` or
+  `flash_write_requires_released_axes_and_no_sync`. `release_unproven` is split by
+  `StartupChecks::releaseCheck`: `controller_not_ready`, `release_unchecked`,
+  `release_unresolved`, `release_route_changed`, `release_unproven` (no positive released
+  observation) and `release_stale` (released evidence only older than the 10 s budget). A
+  `release_*` reply names its lane (`"axis"`), and `release_stale` adds `age_ms` and
+  `budget_ms`. A failed `log save` answers `log_store_unavailable` or `log_save_failed`. The
+  record save now also refuses while the SYNC producer runs. Before, saves refused about
+  20 s after a startup (prompt 70 bench runs) gave no reason that told an old witness from
+  a missing one. Sends nothing new. Host-tested (`startup_checks_test`,
+  `prompt70_console_test`); not yet run on the bench.
+- Checked startup: `startup show AXIS wait` names what a lane waits for (`none`, `passive`,
+  `advance`, `read_context`, `discovery`, `queued`, `step`, `marker`, `probe`, `read`) and
+  for how long (`wait_ms`), with `passive_ms`, the window that `heard` covers
+  (`StartupChecks::wait`, `passiveUs`; backlog S63). Before, a reboot recheck behind a
+  retained `read` result waited without a word until `release ID`, and `heard=false` with
+  a 1000 ms producer heartbeat (longer than the 500 ms window) looked like a fault. The
+  record is separate because the `startup show` record has no room left. No new policy:
+  the window and the waits are unchanged. Host-tested (`startup_checks_test`,
+  `prompt70_console_test`, `testStartupWaitNamesRetainedRead`); not yet run on the bench.
 - S2 bench heap: `SaveWork` is placed for each save, restore or backup-compare route and
   given back with `RouteWork` once the record is released. Before, the first such route
   kept it for the MCU boot and split the heap: on image P, after `u`, a restore and a save,

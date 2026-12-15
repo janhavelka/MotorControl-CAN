@@ -3369,6 +3369,55 @@ void testStartupEnd() {
     CHECK(console.startupKeeps() && std::string(r->live->closeRefusal()) == "startup");
     wholeLines(r->uart.output);
 }
+// Backlog S63 (image P, 2026-12-11; fix 2026-12-15): after a drive boot-up the recheck waited without a word while a
+// retained `read state` result held the read context, which it never consumes. `startup show AXIS wait` names the wait and
+// its age in ms; `release ID` of that result lets the recheck proceed.
+unsigned long long waitMs(const std::string& reply) {
+    const size_t at = reply.find("\"wait_ms\":");
+    CHECK(at != std::string::npos);
+    return at == std::string::npos ? 0 : std::strtoull(reply.c_str() + at + 10, nullptr, 10);
+}
+void testStartupWaitNamesRetainedRead() {
+    scenario = "startup wait";
+    std::unique_ptr<Rig> r(new Rig(false));
+    std::unique_ptr<RuntimeLanes> lanes(new RuntimeLanes(*r));
+    r->open();
+    std::unique_ptr<StartupAxes> s(new StartupAxes(*r));
+    CHECK(has(r->command("@1 startup start continue", 20), "\"ok\":true"));
+    // The passive window that `heard` covers: 500 ms, shorter than a 1000 ms producer heartbeat.
+    std::string reply = r->command("@2 startup show 1 wait", 20);
+    CHECK(has(reply, "\"busy\":true,\"outcome\":\"pending\",\"wait\":\"passive\"") && has(reply, "\"passive_ms\":500"));
+    s->settle();
+    reply = r->command("@3 startup show 1 wait", 20);
+    CHECK(has(reply, "\"busy\":false") && has(reply, "\"wait\":\"none\",\"wait_ms\":0,\"passive_ms\":500"));
+    CHECK(has(r->command("@4 useaddr 2", 60), "\"ok\":true"));
+    const std::string held = r->command("@5 read state", 600);
+    CHECK(has(held, "\"outcome\":\"SUCCESS\"") && has(held, "\"operation_id\":"));
+    const size_t beforeBoot = r->driver.requests.size();
+    M::Frame boot = frame(0x702, 1);
+    boot.data[0] = 0;
+    r->driver.push(boot);
+    for (unsigned i = 0; i < 40000 && !s->recipe.busy(); ++i)
+        r->turn();
+    CHECK(s->recipe.busy());
+    reply = r->command("@6 startup show 1 wait", 20);
+    if (!has(reply, "\"wait\":\"read_context\""))
+        std::fprintf(stderr, "%s\n", reply.c_str());
+    CHECK(has(reply, "\"busy\":true") && has(reply, "\"wait\":\"read_context\""));
+    const unsigned long long first = waitMs(reply);
+    r->turns(1000);
+    reply = r->command("@7 startup show 1 wait", 20);
+    CHECK(has(reply, "\"wait\":\"read_context\"") && waitMs(reply) >= first + 1000);
+    // Waiting reads nothing; the other lane has nothing to wait for.
+    CHECK(s->recipe.busy() && r->driver.requests.size() == beforeBoot);
+    CHECK(has(r->command("@8 startup show 0 wait", 20), "\"wait\":\"none\",\"wait_ms\":0"));
+    freeResult(*r, held, 9);
+    s->settle();
+    CHECK(!s->recipe.busy() && r->downloadsFrom(beforeBoot) == 0);
+    reply = r->command("@10 startup show 1 wait", 20);
+    CHECK(has(reply, "\"busy\":false") && has(reply, "\"wait\":\"none\",\"wait_ms\":0"));
+    wholeLines(r->uart.output);
+}
 // main.cpp's BenchStartup, placed by the console's first `startup` or `config` line and, since backlog S71, given
 // back by the placement's release callback. The store reads nothing, so each new recipe reads the defaults; the
 // expected fields are cleared, as StartupAxes clears them, so that the recipe passes on this fake's own values.
@@ -3500,6 +3549,7 @@ int main() {
     testStartupAxisSelection();
     testStartupAxisModeLateInHeartbeat();
     testStartupEnd();
+    testStartupWaitNamesRetainedRead();
     testStartupEndLetsConsoleClose();
     testGate();
     testInputAndOutput();

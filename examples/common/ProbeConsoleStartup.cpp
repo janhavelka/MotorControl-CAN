@@ -164,19 +164,57 @@ bool ProbeConsole::beginStartup(uint64_t now, uint64_t passive, uint64_t budget,
     if (eventLog_) eventLog_->append(ApplicationEventKind::STARTUP, now, APPLICATION_EVENT_BUS, began);
     return began;
 }
-const char* ProbeConsole::endStartup(uint64_t now) noexcept {
+const char* ProbeConsole::releaseRefusal(bool ending, StartupReleaseCheck& release) const noexcept {
+    release = StartupReleaseCheck();
+    release.state = StartupRelease::RELEASED; // No lane is named unless releaseCheck below names one.
     if (!startup_ || !startupEngaged_) return "startup_not_engaged";
     if (startup_->busy()) return "startup_busy";
     const auto resources = owner_.resources();
     if (resources.active || resources.queued || resources.nmtPending) return "owner_busy";
     if (resources.syncArmed || resources.syncPending || resources.syncTxPending || (sync_ && sync_->active()))
         return "sync_active";
-    if (runtime_ && (runtime_->jobActive() || runtime_->pendingTyped())) return "runtime_busy";
-    if (retainsOperation()) return "operation_retained";
+    if (ending && runtime_ && (runtime_->jobActive() || runtime_->pendingTyped())) return "runtime_busy";
+    if (ending && retainsOperation()) return "operation_retained";
     if (resources.inhibited) return "controller_inhibited";
-    // The same released evidence a flash write needs: each controlled lane current, released (2100 released and
-    // not switched on) and read no longer ago than the per-axis budget. Unknown is not released.
-    if (!startup_->allReleased()) return "release_unproven";
+    // Each controlled lane current, released (2100 released and not switched on) and read no longer ago than
+    // the per-axis budget. Unknown is not released.
+    release = startup_->releaseCheck();
+    return release.state == StartupRelease::RELEASED ? nullptr : startupReleaseName(release.state);
+}
+// error()'s reply, with the lane a releaseCheck reason names and, for release_stale, the evidence age and the
+// per-axis budget it exceeds.
+void ProbeConsole::refuseRelease(uint32_t id, bool json, const char* command, const char* reason,
+                                 const StartupReleaseCheck& release, M::Err code) noexcept {
+    const bool lane = release.state == StartupRelease::UNCHECKED || release.state == StartupRelease::UNRESOLVED ||
+                      release.state == StartupRelease::ROUTE || release.state == StartupRelease::UNRELEASED ||
+                      release.state == StartupRelease::STALE;
+    if (!lane) {
+        error(id, json, command, reason, false, code);
+        return;
+    }
+    dispatchError_ = true;
+    ConsoleText text;
+    text.start(json, id, "reply", command);
+    if (json) {
+        text.add(",\"ok\":false,\"status\":\"%s\",\"detail\":0,\"error\":", M::errToString(code));
+        text.string(reason);
+    } else
+        text.add("rejected (%s)", reason);
+    text.add(json ? ",\"axis\":%u" : " axis=%u", unsigned(release.lane));
+    if (release.state == StartupRelease::STALE)
+        text.add(json ? ",\"age_ms\":%llu,\"budget_ms\":%llu" : " age_ms=%llu budget_ms=%llu",
+                 (unsigned long long)(release.ageUs / 1000), (unsigned long long)(release.budgetUs / 1000));
+    text.end(json);
+    if ((!text.valid || !enqueue(text.bytes, false, id)) && stats_.outputDropped != UINT32_MAX)
+        ++stats_.outputDropped;
+}
+const char* ProbeConsole::endStartup(uint64_t now) noexcept {
+    StartupReleaseCheck release;
+    return leaveStartup(now, release);
+}
+const char* ProbeConsole::leaveStartup(uint64_t now, StartupReleaseCheck& release) noexcept {
+    // The same gate as a flash write, plus the runtime and retained-operation conditions.
+    if (const char* refusal = releaseRefusal(true, release)) return refusal;
     if (!startup_->end(now)) return "startup_refused";
     startupEngaged_ = false;
     if (eventLog_) eventLog_->append(ApplicationEventKind::STARTUP, now, APPLICATION_EVENT_BUS, 2);
@@ -296,10 +334,11 @@ void ProbeConsole::dispatchStartup(const ConsoleLine& line, uint64_t now) noexce
             if (stats_.outputDropped != UINT32_MAX) ++stats_.outputDropped;
         }
     };
-    const auto resources = owner_.resources();
-    const bool sync = resources.syncArmed || resources.syncPending || resources.syncTxPending || (sync_ && sync_->active());
-    const bool released = startupEngaged_ && startup_->allReleased() && !startup_->busy() && !resources.inhibited &&
-                          !resources.active && !resources.queued && !resources.nmtPending;
+    // A flash write or reset test needs engaged startup, quiet owner work, no SYNC and released evidence on every
+    // controlled lane; a refusal names the first missing condition (backlog S31), as `startup end` does.
+    StartupReleaseCheck release;
+    const char* const flashRefusal = releaseRefusal(false, release);
+    const auto refuseFlash = [&]() { refuseRelease(line.id, line.json, command, flashRefusal, release, M::Err::ILLEGAL_VALUE); };
     int64_t lane = 0;
     if (is(command, "config")) {
         if (is(action, "show") && line.count == 4 && integer(line.token(2), 0, 1, lane)) {
@@ -362,7 +401,8 @@ void ProbeConsole::dispatchStartup(const ConsoleLine& line, uint64_t now) noexce
             startupTableEdited_ = true;
             text.add(line.json ? ",\"ok\":true,\"pending\":true" : "OK pending startup table");
         } else if (line.count == 2 && is(action, "save")) {
-            const auto result = axisSettingsStore_->save(*axisSettings_, released, sync);
+            if (flashRefusal) { refuseFlash(); return; }
+            const auto result = axisSettingsStore_->save(*axisSettings_, true, false);
             if (result != AxisSettingsSaveStatus::OK) { reject(axisSettingsSaveStatusName(result)); return; }
             startupLoad_ = axisSettingsStore_->load(*axisSettings_);
             startupTableEdited_ = false;
@@ -379,7 +419,8 @@ void ProbeConsole::dispatchStartup(const ConsoleLine& line, uint64_t now) noexce
         } else { reject("invalid_arguments"); return; }
     } else if (is(command, "log")) {
         if (is(action, "reset-test") && line.count == 3 && (is(line.token(2), "software") || is(line.token(2), "task-watchdog"))) {
-            if (!released || sync || !resetTest_ || resetTestPending_) { reject("reset_test_refused"); return; }
+            if (flashRefusal) { refuseFlash(); return; }
+            if (!resetTest_ || resetTestPending_) { reject("reset_test_refused"); return; }
             resetTestPending_ = true;
             if (!resetTest_(is(line.token(2), "task-watchdog"))) {
                 resetTestPending_ = false;
@@ -389,7 +430,11 @@ void ProbeConsole::dispatchStartup(const ConsoleLine& line, uint64_t now) noexce
         } else if (is(action, "clear") && line.count == 2) {
             eventLog_->clear(); text.add(line.json ? ",\"ok\":true" : "OK cleared");
         } else if (is(action, "save") && line.count == 2) {
-            if (eventLog_->save(eventStore_, released, sync) != ApplicationEventSaveStatus::OK) { reject("log_save_refused_or_failed"); return; }
+            if (flashRefusal) { refuseFlash(); return; }
+            const auto saved = eventLog_->save(eventStore_, true, false);
+            if (saved != ApplicationEventSaveStatus::OK) {
+                reject(saved == ApplicationEventSaveStatus::UNAVAILABLE ? "log_store_unavailable" : "log_save_failed"); return;
+            }
             text.add(line.json ? ",\"ok\":true" : "OK saved");
         } else if (is(action, "show") && (line.count == 2 || (line.count == 3 && integer(line.token(2), 0, APPLICATION_EVENT_CAPACITY - 1, lane)))) {
             text.add(line.json ? ",\"ok\":true,\"reset\":\"%s\",\"raw\":%lu,\"count\":%u,\"overwritten\":%lu" :
@@ -405,7 +450,9 @@ void ProbeConsole::dispatchStartup(const ConsoleLine& line, uint64_t now) noexce
         if (!beginStartup(now, 500000, 10000000, !is(line.token(2), "continue"), 500000)) { reject("startup_refused"); return; }
         text.add(line.json ? ",\"ok\":true" : "OK startup checks started");
     } else if (is(action, "end") && line.count == 2) {
-        if (const char* refusal = endStartup(now)) { reject(refusal); return; }
+        if (const char* refusal = leaveStartup(now, release)) {
+            refuseRelease(line.id, line.json, command, refusal, release, M::Err::ILLEGAL_VALUE); return;
+        }
         text.add(line.json ? ",\"ok\":true" : "OK startup ended; nothing sent");
     } else if (is(action, "age") && line.count == 4 && integer(line.token(2), 0, AXIS_SETTINGS_CAPACITY - 1, lane)) {
         int64_t ms = 0;
@@ -437,6 +484,17 @@ void ProbeConsole::dispatchStartup(const ConsoleLine& line, uint64_t now) noexce
         text.add(line.json ? ",\"ok\":true,\"index\":%u,\"subindex\":%u,\"policy\":\"%s\",\"expected\":%lu,\"maximum\":%lu,\"observed\":%lu" :
                  "index=%04x:%02x policy=%s expected=%lu maximum=%lu observed=%lu", unsigned(m.index), unsigned(m.subindex),
                  expectPolicyName(m.policy), (unsigned long)m.expected, (unsigned long)m.maximum, (unsigned long)m.observed);
+    } else if (is(action, "show") && line.count == 4 && integer(line.token(2), 0, 1, lane) && is(line.token(3), "wait")) {
+        // Backlog S63/S31 (2026-12-15): what the lane waits for and since when, the passive window that `heard`
+        // covers, and the outcome, in a record of its own: the full `startup show` record has no room left.
+        uint64_t since = 0;
+        const StartupWait wait = startup_->wait(unsigned(lane), now, since);
+        const auto& r = startup_->report(unsigned(lane));
+        text.add(line.json ? ",\"ok\":true,\"axis\":%ld,\"section\":\"wait\",\"busy\":%s,\"outcome\":\"%s\",\"wait\":\"%s\",\"wait_ms\":%llu,\"passive_ms\":%llu,\"heard\":%s" :
+                 "axis=%ld section=wait busy=%s outcome=%s wait=%s wait_ms=%llu passive_ms=%llu heard=%s", long(lane),
+                 startup_->busy() ? "true" : "false", startupOutcomeName(r.outcome), startupWaitName(wait),
+                 (unsigned long long)(wait != StartupWait::NONE && now > since ? (now - since) / 1000 : 0),
+                 (unsigned long long)(startup_->passiveUs() / 1000), r.heard ? "true" : "false");
     } else if (is(action, "show") && (line.count == 2 || (line.count == 3 && integer(line.token(2), 0, 1, lane)))) {
         text.add(line.json ? ",\"ok\":true,\"ready\":%s,\"busy\":%s,\"axis\":%ld,\"motion_allowed\":%s,\"engaged\":%s" :
                  "ready=%s busy=%s axis=%ld motion_allowed=%s engaged=%s", startup_->ready() ? "true" : "false", startup_->busy() ? "true" : "false", long(lane),

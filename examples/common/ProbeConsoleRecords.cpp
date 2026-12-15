@@ -171,10 +171,12 @@ void ProbeConsole::dispatchRecord(const ConsoleLine& line, uint64_t now) noexcep
         reject("record_slot_empty", M::Err::INVALID_CONFIG, 0);
         return;
     }
-    if (save && eventLog_ && (!startupEngaged_ || !startup_->allReleased() || startup_->busy() ||
-        owner_.resources().syncArmed || owner_.resources().syncPending || owner_.resources().syncTxPending ||
-        owner_.resources().active || owner_.resources().queued || owner_.resources().nmtPending)) {
-        reject("flash_write_requires_released_axes_and_no_sync", M::Err::INVALID_CONFIG, 0);
+    // With the startup application attached, a flash write has `config save`'s gate and names the same reasons.
+    StartupReleaseCheck release;
+    const char* const flashRefusal = save && eventLog_ ? releaseRefusal(false, release) : nullptr;
+    if (flashRefusal) {
+        saturate(stats_.invalid);
+        refuseRelease(id, json, "record", flashRefusal, release, M::Err::INVALID_CONFIG);
         return;
     }
     if (save && !recordStore_.save) {

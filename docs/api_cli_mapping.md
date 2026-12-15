@@ -362,5 +362,7 @@ record-size reasons.
 | Explicit reboot acknowledgement | `StartupChecks::acknowledge` | `startup ack AXIS` |
 | Startup host evidence-age cap | `StartupChecks::begin` (quiet cap), `setAge`, `ageSource`, `serviceAge` | `startup age AXIS auto\|MS`, `startup show` |
 | Leave checked startup | `ProbeConsole::endStartup`, `StartupChecks::end` | `startup end` |
+| Why release evidence holds or fails (flash-write gate) | `StartupChecks::releaseCheck`, `startupReleaseName` | refusal of `startup end`, `config save`, `log save`, `log reset-test`, `record save` |
+| What a startup lane waits for | `StartupChecks::wait`, `passiveUs`, `startupWaitName` | `startup show AXIS wait` |
 | Application axis table | `AxisSettingsStore::load/save`, `validAxisSettings` | `config show/set/save/load/defaults` |
 | Application event history | `ApplicationEventLog::append/recordReset/event/clear/save` | `log show/clear/save` |

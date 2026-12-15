@@ -967,6 +967,17 @@ gives the recipe's block back and closes the console (`console=closed`), unless 
 `console=kept:startup` because the image never gave the recipe back (backlog S71). The close after the end is
 host-tested in `testStartupEndLetsConsoleClose` and passed on image U (2026-12-15, runs 667 and 668).
 
+**Refusal reasons and waits.** (2026-12-15, backlog S31 and S63) `@ID config save`, `@ID log save`,
+`@ID log reset-test` and `@ID record save SLOT` share `startup end`'s gate and answer its reason instead of a bare
+`refused`. A lane reason names the lane (`"axis":L`): `release_unproven` (no positive released observation, as after a
+`motor-release`), `release_route_changed` (a boot-up since the check), `release_unresolved` and `release_stale`, which
+adds `age_ms` and `budget_ms` (10000) for evidence that is only older than the budget; `@ID startup start continue`
+renews it. `@ID startup show L wait` prints what lane L waits for and for how long (`wait`, `wait_ms`): after a drive
+boot-up a retained `read` result holds the recheck as `wait=read_context` until `@ID release ID` frees it. The same
+record prints `passive_ms` (500), the window that `heard` covers: with 1017 = 1000 ms a drive can stay silent through
+it, so `heard=false` with `answered=true` is expected. Host-tested in `test/prompt70_console_test.cpp` and
+`testStartupWaitNamesRetainedRead`; not yet run on the bench.
+
 **Startup expectations.** (2026-12-15) Each group the recipe reads after the identity has a policy: `off`, `report`
 (a difference from the table's value is listed by `@ID startup mismatch L N` but never blocks), `exact` (any
 difference gives `config_mismatch` and `motion_allowed=0`) or `range` (ramps and heartbeat only: a value outside the

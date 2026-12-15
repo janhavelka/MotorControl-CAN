@@ -57,6 +57,56 @@ enum class StartupAgeSource : uint8_t {
 };
 /** @param source Cap source. @return Stable report name: "none", "auto-quiet", "auto-heartbeat" or "set". */
 const char* startupAgeSourceName(StartupAgeSource source) noexcept;
+/** Why StartupChecks::allReleased() holds or fails (backlog S31, 2026-12-15). The flash writes and `startup end`
+ * name it. Checked in this order; a lane that fails for any other reason is named before a lane whose evidence is
+ * only too old (STALE). */
+enum class StartupRelease : uint8_t {
+    RELEASED,    ///< Every controlled lane has current, positive released evidence no older than the per-axis budget.
+    NOT_STARTED, ///< No begin() has succeeded: no lane was ever checked.
+    BUSY,        ///< The recipe runs (StartupChecks::busy()).
+    CONTROLLER,  ///< The latest runtime status reported no ready controller, or the owner is inhibited.
+    UNCHECKED,   ///< A controlled declaration outside the startup lanes (AxisSettingsTable::extra) has no release check.
+    UNRESOLVED,  ///< The lane's check ended with its SDO channel quarantined, or the unchanged route is quarantined now.
+    ROUTE,       ///< The lane's route is not the one its check read: controller epoch, target, binding or node
+                 ///< generation changed, as after a drive boot-up (which also quarantines the channel).
+    UNRELEASED,  ///< No positive released observation: the lane's check did not reach its state read, the drive
+                 ///< reported itself not released, or a command, fault, boot-up or controller change withdrew it.
+    STALE        ///< Positive released evidence, but read longer ago than the per-axis budget.
+};
+/** @param state Release verdict. @return Stable console reason: "released", "startup_not_started", "startup_busy",
+ * "controller_not_ready", "release_unchecked", "release_unresolved", "release_route_changed", "release_unproven"
+ * or "release_stale". */
+const char* startupReleaseName(StartupRelease state) noexcept;
+/** One release-evidence verdict (StartupChecks::releaseCheck). */
+struct StartupReleaseCheck {
+    StartupRelease state = StartupRelease::NOT_STARTED; ///< The first failing condition, or RELEASED.
+    /** Runtime slot of the named lane for UNCHECKED, UNRESOLVED, ROUTE, UNRELEASED and STALE: below
+     * AXIS_SETTINGS_CAPACITY for a startup lane, at or above it for UNCHECKED. Zero otherwise. */
+    uint8_t lane = 0;
+    uint64_t ageUs = 0;    ///< STALE: owner time minus the lane's earliest release observation, microseconds; else zero.
+    uint64_t budgetUs = 0; ///< The per-axis budget (begin()'s axisBudgetUs) the age is compared with; zero before begin().
+};
+/** What a startup lane waits for (StartupChecks::wait, `startup show AXIS wait`; backlog S63 and S31, 2026-12-15).
+ * Only the lane's own check stages (STEP, MARKER, PROBE, READ) run under the per-axis budget; the others can last
+ * as long as their condition holds. */
+enum class StartupWait : uint8_t {
+    NONE,         ///< Not waiting in the recipe: not checked by this startup, its check finished, or the recipe is idle.
+    PASSIVE,      ///< The passive listening window after begin(); nothing is sent before it ends.
+    ADVANCE,      ///< The passive window has ended but advance() has not run since: the recipe is not being driven,
+                  ///< or the owner time it receives is still behind the time begin() received.
+    READ_CONTEXT, ///< The next check, or the end of the pass, waits for the application's shared read context to be
+                  ///< empty: another owner's read runs, or its retained result has not been released.
+    DISCOVERY,    ///< The same wait for a discovery scan that is active or holds a completed, unreleased result.
+    QUEUED,       ///< Scheduled behind another lane's check.
+    STEP,         ///< The lane's check waits before its next request: an axis session settles, a fresh boot-up keeps
+                  ///< the node from SDO service, or a quarantined route awaits its timeout resync.
+    MARKER,       ///< The lane's check waits for its single explicit reuse marker's reply.
+    PROBE,        ///< The lane's probe or identity discovery read runs.
+    READ          ///< The lane's typed state or configuration read runs.
+};
+/** @param wait Lane wait. @return Stable report name: "none", "passive", "advance", "read_context", "discovery",
+ * "queued", "step", "marker", "probe" or "read". */
+const char* startupWaitName(StartupWait wait) noexcept;
 /** Largest explicit evidence-age cap, 100 s in microseconds. It covers the automatic rule's largest value,
  * 1.5 times the largest 1017:00 producer time (65,535 ms), 98.3 s. A larger cap would keep a boot-up or
  * heartbeat observation current for minutes. */
@@ -155,8 +205,23 @@ class StartupChecks {
     const StartupAxisReport& report(unsigned channel) const noexcept { return reports_[channel]; }
     /** @return Borrowed frozen table, valid until a later successful begin. */
     const AxisSettingsTable& table() const noexcept { return table_; }
-    /** @return True only with positive, current and recent released evidence for every configured axis. */
+    /** @return True only with positive, current and recent released evidence for every configured axis:
+     * releaseCheck() reports RELEASED. */
     bool allReleased() const noexcept;
+    /** Name why allReleased() holds or fails, at the owner's last time. Pure: no I/O and no state change.
+     * @return The verdict, its lane and, for STALE, the evidence age and the per-axis budget. */
+    StartupReleaseCheck releaseCheck() const noexcept;
+    /** What a lane waits for. Pure. Each advance() records when a lane's wait began; a wait that began after the
+     * last advance() reports that advance() time, at most one service turn early.
+     * @param channel Zero-based lane; others report NONE.
+     * @param nowUs The caller's current time, in advance()'s time domain; decides ADVANCE.
+     * @param[out] sinceUs When the lane entered the wait (for ADVANCE, the end of the passive window); zero for NONE.
+     * @return The lane's current wait. */
+    StartupWait wait(unsigned channel, uint64_t nowUs, uint64_t& sinceUs) const noexcept;
+    /** @return The passive listening window of the last successful begin(), microseconds; zero before it. Only a
+     * boot-up or heartbeat in this window, or one the lane's own probe or check observes, sets
+     * StartupAxisReport::heard, so a producer heartbeat period longer than the window can leave it false. */
+    uint64_t passiveUs() const noexcept { return started_ ? passiveUntil_ - startedUs_ : 0; }
     /** Withdraw positive release evidence before admitting a command that may change it.
      * @param channel Zero-based lane index; values outside the table are ignored. */
     void invalidateRelease(unsigned channel) noexcept;
@@ -203,9 +268,16 @@ class StartupChecks {
     uint64_t restoreAgeUs_[AXIS_SETTINGS_CAPACITY] = {};
     StartupAgeSource ageSource_[AXIS_SETTINGS_CAPACITY] = {};
     uint8_t ageLanes_ = 0;
+    // Each lane's wait as the last begin() or advance() saw it, and since when (wait()).
+    StartupWait waits_[AXIS_SETTINGS_CAPACITY] = {};
+    uint64_t waitSinceUs_[AXIS_SETTINGS_CAPACITY] = {};
+    StartupWait laneWait(unsigned channel) const noexcept;
+    void noteWaits(uint64_t nowUs) noexcept;
+    void run(uint64_t nowUs, const CanRuntimeStatus& status) noexcept;
     uint64_t laneAge(unsigned channel, StartupAgeSource& source) const noexcept;
     bool applyAge(unsigned channel, uint64_t nowUs) noexcept;
     bool ensureRoutes(const AxisSettingsTable&, uint64_t nowUs) noexcept;
+    bool sameRoute(unsigned channel) const noexcept; // The checked controller epoch, target, binding and generation.
     bool currentRoute(unsigned channel) const noexcept;
     void observe(uint64_t nowUs, const CanRuntimeStatus&) noexcept;
     void reboot(unsigned channel, bool returned, bool reportEvent = true) noexcept;

@@ -355,9 +355,10 @@ void configAndLog(uint64_t ownerLagUs) {
     r.includes("@4 config show 1", "\"name\":\"secondary\"");
     r.includes("@5 config set 1 node 1", "invalid_axis_setting");
     CHECK(r.table.axes[1].nodeId == 2);
-    r.includes("@6 config save", "refused");
-    r.includes("@26 log reset-test software", "reset_test_refused");
-    r.includes("@7 log save", "log_save_refused_or_failed");
+    // Backlog S31 (2026-12-15): every flash write and the reset test name the gate's reason, as `startup end` does.
+    r.includes("@6 config save", "\"error\":\"startup_not_engaged\"}");
+    r.includes("@26 log reset-test software", "\"error\":\"startup_not_engaged\"}");
+    r.includes("@7 log save", "\"error\":\"startup_not_engaged\"}");
     r.includes("@8 log show", "\"reset\":\"software\",\"raw\":3,\"count\":1");
     r.includes("@9 log clear", "\"ok\":true");
     r.includes("@10 log show", "\"reset\":\"software\",\"raw\":3,\"count\":0");
@@ -367,12 +368,17 @@ void configAndLog(uint64_t ownerLagUs) {
     CHECK(r.storage.settingsWrites == 0 && r.storage.eventWrites == 0 && r.wire.uploads == 0);
     r.includes("@14 startup start continue", "\"ok\":true");
     r.includes("@15 startup show 0", "\"ready\":false,\"busy\":true");
+    // Backlog S31/S63: the lane waits in the passive window that `heard` covers.
+    r.includes("@15 startup show 0 wait", "\"section\":\"wait\",\"busy\":true,\"outcome\":\"pending\",\"wait\":\"passive\",\"wait_ms\":");
+    r.includes("@15 startup show 0 wait", ",\"passive_ms\":500,\"heard\":false}");
+    r.includes("@15 config save", "\"error\":\"startup_busy\"}");
     r.includes("@16 startup ack 0", "ack_refused");
     CHECK(r.wire.uploads == 0 && r.storage.settingsWrites == 0);
     for (unsigned i = 0; i < 1800 && r.startup.busy(); ++i) r.turn();
     CHECK(r.startup.ready() && r.startup.allReleased());
     CHECK(r.grants[0] == 40 && r.grants[1] == 40 && r.wire.uploads > 80);
     r.includes("@17 startup show 1", "\"heard\":false,\"answered\":true");
+    r.includes("startup show 1 wait", "axis=1 section=wait busy=false outcome=passed wait=none wait_ms=0 passive_ms=500 heard=false");
     r.includes("@18 config set 1 name secondary", "\"pending\":true");
     r.includes("@19 config save", "\"ok\":true");
     CHECK(r.storage.settingsWrites == 1);
@@ -384,12 +390,13 @@ void configAndLog(uint64_t ownerLagUs) {
     r.console.setResetTest([](bool) { return false; });
     r.includes("@27 log reset-test task-watchdog", "reset_test_unavailable");
     r.startup.invalidateRelease(1);
-    r.includes("@24 config save", "refused");
-    r.includes("@25 log save", "log_save_refused_or_failed");
+    r.includes("@24 config save", "\"error\":\"release_unproven\",\"axis\":1}");
+    r.includes("@25 log save", "\"error\":\"release_unproven\",\"axis\":1}");
+    r.includes("log reset-test software", "rejected (release_unproven) axis=1");
     CHECK(r.storage.settingsWrites == 1 && r.storage.eventWrites == 1);
     // 2026-12-14 (S69, S70): the per-lane evidence-age cap, and `startup end`, which needs the same released evidence.
     const unsigned uploads = r.wire.uploads;
-    r.includes("@28 startup end", "release_unproven");
+    r.includes("@28 startup end", "\"error\":\"release_unproven\",\"axis\":1}");
     CHECK(r.console.startupEngaged());
     r.includes("@29 startup show 0", "\"engaged\":true,\"outcome\":\"passed\"");
     r.includes("@30 startup show 0", "\"age_source\":\"auto-quiet\",\"age_cap_us\":\"500000\",\"age_set_ms\":0}");
@@ -402,6 +409,22 @@ void configAndLog(uint64_t ownerLagUs) {
     r.includes("@33 startup start continue", "\"ok\":true");
     for (unsigned i = 0; i < 1800 && r.startup.busy(); ++i) r.turn();
     CHECK(r.startup.ready() && r.startup.allReleased());
+    // Backlog S31 (c), 2026-12-15: evidence older than the 10 s per-axis budget is named with its lane, age and
+    // budget; a lane that has none is named first; a new check renews it.
+    for (unsigned i = 0; i < 10001; ++i) r.turn();
+    const std::string stale = r.command("@38 config save");
+    const char* const staleReason = "\"error\":\"release_stale\",\"axis\":0,\"age_ms\":";
+    const size_t age = stale.find(staleReason);
+    CHECK(age != std::string::npos && stale.find(",\"budget_ms\":10000}") != std::string::npos);
+    CHECK(age != std::string::npos && std::strtoull(stale.c_str() + age + std::strlen(staleReason), nullptr, 10) > 10000);
+    r.includes("log save", "rejected (release_stale) axis=0 age_ms=");
+    r.includes("@39 startup end", ",\"budget_ms\":10000}");
+    r.startup.invalidateRelease(1);
+    r.includes("@40 startup end", "\"error\":\"release_unproven\",\"axis\":1}");
+    CHECK(r.storage.settingsWrites == 1 && r.storage.eventWrites == 1 && r.console.startupEngaged());
+    r.includes("@41 startup start continue", "\"ok\":true");
+    for (unsigned i = 0; i < 1800 && r.startup.busy(); ++i) r.turn();
+    CHECK(r.startup.ready() && r.startup.allReleased());
     const unsigned checked = r.wire.uploads;
     r.includes("startup end", "OK startup ended; nothing sent");
     CHECK(!r.console.startupEngaged() && r.wire.uploads == checked);
@@ -411,7 +434,7 @@ void configAndLog(uint64_t ownerLagUs) {
     r.includes("@34 startup show 1", "\"engaged\":false,\"outcome\":\"passed\"");
     r.includes("@35 startup show 1", "\"age_source\":\"none\",\"age_cap_us\":\"18446744073709551615\",\"age_set_ms\":1500}");
     r.includes("@36 startup end", "startup_not_engaged");
-    r.includes("@37 config save", "refused"); // Flash writes need engaged startup.
+    r.includes("@37 config save", "\"error\":\"startup_not_engaged\"}"); // Flash writes need engaged startup.
     CHECK(r.storage.settingsWrites == 1 && r.wire.uploads == checked);
 }
 // The keys of one `config show` JSON reply after its "ok" field, in order.

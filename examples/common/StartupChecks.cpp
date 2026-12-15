@@ -35,6 +35,35 @@ const char* startupAgeSourceName(StartupAgeSource source) noexcept {
     }
     return "unknown";
 }
+const char* startupReleaseName(StartupRelease state) noexcept {
+    switch (state) {
+    case StartupRelease::RELEASED: return "released";
+    case StartupRelease::NOT_STARTED: return "startup_not_started";
+    case StartupRelease::BUSY: return "startup_busy";
+    case StartupRelease::CONTROLLER: return "controller_not_ready";
+    case StartupRelease::UNCHECKED: return "release_unchecked";
+    case StartupRelease::UNRESOLVED: return "release_unresolved";
+    case StartupRelease::ROUTE: return "release_route_changed";
+    case StartupRelease::UNRELEASED: return "release_unproven";
+    case StartupRelease::STALE: return "release_stale";
+    }
+    return "unknown";
+}
+const char* startupWaitName(StartupWait wait) noexcept {
+    switch (wait) {
+    case StartupWait::NONE: return "none";
+    case StartupWait::PASSIVE: return "passive";
+    case StartupWait::ADVANCE: return "advance";
+    case StartupWait::READ_CONTEXT: return "read_context";
+    case StartupWait::DISCOVERY: return "discovery";
+    case StartupWait::QUEUED: return "queued";
+    case StartupWait::STEP: return "step";
+    case StartupWait::MARKER: return "marker";
+    case StartupWait::PROBE: return "probe";
+    case StartupWait::READ: return "read";
+    }
+    return "unknown";
+}
 StartupChecks::StartupChecks(ProbeApp& app, ProbeDevice& device, CanBusOwner& owner,
                              C::SdoClient& services) noexcept
     : app_(app), device_(device), owner_(owner), services_(services) {}
@@ -178,6 +207,7 @@ bool StartupChecks::begin(const AxisSettingsTable& table, uint64_t now, uint64_t
     passiveUntil_ = now + passiveUs;
     budgetUs_ = axisBudgetUs;
     phase_ = Phase::PASSIVE;
+    noteWaits(now);
     return true;
 }
 bool StartupChecks::end(uint64_t now) noexcept {
@@ -243,12 +273,14 @@ bool StartupChecks::ready() const noexcept {
     }
     return true;
 }
-bool StartupChecks::currentRoute(unsigned ch) const noexcept {
+bool StartupChecks::sameRoute(unsigned ch) const noexcept {
     L::ReadTarget target;
     return owner_.controllerEpoch() == controllerEpoch_ && device_.target(ch, target) &&
-           !services_.unresolved(uint8_t(ch)) &&
            target.nodeGeneration == previous_.axes[ch].nodeGeneration &&
            M::sameBinding(target.channel.binding, previous_.axes[ch].binding);
+}
+bool StartupChecks::currentRoute(unsigned ch) const noexcept {
+    return sameRoute(ch) && !services_.unresolved(uint8_t(ch));
 }
 bool StartupChecks::allowsMotion(unsigned ch) const noexcept {
     return started_ && initialReady_ && previous_.controllerReady && !owner_.resources().inhibited && ch < AXIS_SETTINGS_CAPACITY &&
@@ -265,17 +297,109 @@ bool StartupChecks::acknowledge(unsigned ch) noexcept {
     return true;
 }
 bool StartupChecks::allReleased() const noexcept {
-    if (!started_ || busy() || !previous_.controllerReady || owner_.resources().inhibited)
-        return false;
+    return releaseCheck().state == StartupRelease::RELEASED;
+}
+StartupReleaseCheck StartupChecks::releaseCheck() const noexcept {
+    StartupReleaseCheck check;
+    check.budgetUs = budgetUs_;
+    if (!started_)
+        return check;
+    check.state = StartupRelease::BUSY;
+    if (busy())
+        return check;
+    check.state = StartupRelease::CONTROLLER;
+    if (!previous_.controllerReady || owner_.resources().inhibited)
+        return check;
+    for (unsigned i = 0; i < table_.extra.size(); ++i) {
+        if (controlled(table_.extra[i])) {
+            check.state = StartupRelease::UNCHECKED;
+            check.lane = uint8_t(AXIS_SETTINGS_CAPACITY + i);
+            return check;
+        }
+    }
+    // Any other failure is named before evidence that is only too old, which a new check alone renews.
     const auto now = owner_.lastTimeUs();
-    for (const auto& entry : table_.extra) if (controlled(entry)) return false;
+    StartupReleaseCheck stale;
     for (unsigned ch = 0; ch < AXIS_SETTINGS_CAPACITY; ++ch) {
         if (!controlled(table_.axes[ch])) continue;
         const auto& r = reports_[ch];
-        if (!currentRoute(ch) || !r.released || r.unresolved || now < r.releaseUs || now - r.releaseUs > budgetUs_)
-            return false;
+        check.lane = uint8_t(ch);
+        // A boot-up both changes the route and quarantines its SDO channel; the route change is named.
+        if (r.unresolved)
+            check.state = StartupRelease::UNRESOLVED;
+        else if (!sameRoute(ch))
+            check.state = StartupRelease::ROUTE;
+        else if (services_.unresolved(uint8_t(ch)))
+            check.state = StartupRelease::UNRESOLVED;
+        else if (!r.released || now < r.releaseUs)
+            check.state = StartupRelease::UNRELEASED;
+        else {
+            if (now - r.releaseUs > budgetUs_ && stale.state != StartupRelease::STALE) {
+                stale = check;
+                stale.state = StartupRelease::STALE;
+                stale.ageUs = now - r.releaseUs;
+            }
+            continue;
+        }
+        return check;
     }
-    return true;
+    if (stale.state == StartupRelease::STALE)
+        return stale;
+    check.state = StartupRelease::RELEASED;
+    check.lane = 0;
+    return check;
+}
+StartupWait StartupChecks::laneWait(unsigned ch) const noexcept {
+    if (!started_ || ch >= AXIS_SETTINGS_CAPACITY || !(checkedLanes_ & bit(ch)))
+        return StartupWait::NONE;
+    const bool scheduled = (pending_ & bit(ch)) != 0;
+    switch (phase_) {
+    case Phase::PASSIVE:
+        return StartupWait::PASSIVE;
+    case Phase::IDLE:
+    case Phase::START_AXIS:
+        // advance() starts the next scheduled check, or ends a pass, only with an empty read context and no
+        // discovery (START_AXIS). Idle with a scheduled lane enters START_AXIS at the next advance(). A lane that is
+        // not scheduled waits only for the end of a pass that has no scheduled lane left.
+        if (!scheduled && (phase_ == Phase::IDLE || pending_))
+            return StartupWait::NONE;
+        if (app_.readContext().state != M::ReadState::EMPTY)
+            return StartupWait::READ_CONTEXT;
+        if (device_.discovery().active() || device_.discovery().complete())
+            return StartupWait::DISCOVERY;
+        return scheduled ? StartupWait::QUEUED : StartupWait::NONE;
+    case Phase::WAIT_STEP:
+    case Phase::DRAIN:
+    case Phase::DISCOVERY:
+    case Phase::READBACK:
+        if (ch != channel_)
+            return scheduled ? StartupWait::QUEUED : StartupWait::NONE;
+        return phase_ == Phase::WAIT_STEP ? StartupWait::STEP : phase_ == Phase::DRAIN ? StartupWait::MARKER :
+               phase_ == Phase::DISCOVERY ? StartupWait::PROBE : StartupWait::READ;
+    }
+    return StartupWait::NONE;
+}
+void StartupChecks::noteWaits(uint64_t now) noexcept {
+    for (unsigned ch = 0; ch < AXIS_SETTINGS_CAPACITY; ++ch) {
+        const StartupWait current = laneWait(ch);
+        if (current != waits_[ch]) {
+            waits_[ch] = current;
+            waitSinceUs_[ch] = now;
+        }
+    }
+}
+StartupWait StartupChecks::wait(unsigned ch, uint64_t now, uint64_t& sinceUs) const noexcept {
+    sinceUs = 0;
+    const StartupWait current = laneWait(ch);
+    if (current == StartupWait::NONE)
+        return current;
+    // advance() leaves PASSIVE at its first call at or after the window's end; still PASSIVE later means none ran.
+    if (current == StartupWait::PASSIVE && now >= passiveUntil_) {
+        sinceUs = passiveUntil_;
+        return StartupWait::ADVANCE;
+    }
+    sinceUs = current == waits_[ch] ? waitSinceUs_[ch] : lastUs_;
+    return current;
 }
 void StartupChecks::invalidateRelease(unsigned ch) noexcept {
     if (ch < AXIS_SETTINGS_CAPACITY)
@@ -653,6 +777,10 @@ void StartupChecks::advance(uint64_t now, const CanRuntimeStatus& status) noexce
     if (!started_ || now < lastUs_ || now != owner_.lastTimeUs())
         return;
     lastUs_ = now;
+    run(now, status);
+    noteWaits(now);
+}
+void StartupChecks::run(uint64_t now, const CanRuntimeStatus& status) noexcept {
     observe(now, status);
     if (phase_ == Phase::PASSIVE) {
         if (now < passiveUntil_)

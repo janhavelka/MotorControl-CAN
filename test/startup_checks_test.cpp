@@ -240,8 +240,57 @@ void silentStartup() {
     CHECK(r.startup.report(0).heartbeatKnown && r.startup.report(0).heartbeat == 0);
     CHECK(r.startup.report(0).identity.firmwareUnqualified);
     CHECK(r.grants[0] == 40 && r.grants[1] == 40);
+    CHECK(r.startup.releaseCheck().state == E::StartupRelease::RELEASED);
     r.now += 10001; r.turn();
     CHECK(!r.startup.allReleased()); // Old positive release observations cannot authorize flash.
+    // Backlog S31 (2026-12-15): evidence that is only too old is named, with its lane, age and budget.
+    auto check = r.startup.releaseCheck();
+    CHECK(check.state == E::StartupRelease::STALE && check.lane == 0 && check.budgetUs == 10000);
+    CHECK(check.ageUs > 10000 && check.ageUs == r.now - r.startup.report(0).releaseUs);
+    CHECK(!std::strcmp(E::startupReleaseName(check.state), "release_stale"));
+    // Any other failure is named first: lane 1 without positive evidence before lane 0's old evidence.
+    r.startup.invalidateRelease(1);
+    check = r.startup.releaseCheck();
+    CHECK(check.state == E::StartupRelease::UNRELEASED && check.lane == 1 && !check.ageUs);
+    CHECK(!std::strcmp(E::startupReleaseName(check.state), "release_unproven"));
+}
+// Backlog S31 and S63 (2026-12-15): releaseCheck names each condition allReleased() has, and wait() names what each
+// lane waits for, from the passive window to the lane's own reads.
+void namedStates() {
+    Rig r;
+    CHECK(r.startup.releaseCheck().state == E::StartupRelease::NOT_STARTED);
+    uint64_t since = 1;
+    CHECK(r.startup.wait(0, r.now, since) == E::StartupWait::NONE && since == 0 && r.startup.passiveUs() == 0);
+    const bool extra = !r.table.extra.empty(); // Zero extra slots when the runtime table holds only the two lanes.
+    if (extra)
+        r.table.extra[0].nodeId = 5; // A controlled declaration outside the two startup lanes.
+    r.now = 100;
+    r.begin(); // Passive window 5 us, from 100 to 105.
+    CHECK(r.startup.releaseCheck().state == E::StartupRelease::BUSY && r.startup.passiveUs() == 5);
+    for (unsigned ch = 0; ch < 2; ++ch)
+        CHECK(r.startup.wait(ch, 104, since) == E::StartupWait::PASSIVE && since == 100);
+    // The window has ended and advance() has not run since: the recipe is not being driven.
+    CHECK(r.startup.wait(0, 106, since) == E::StartupWait::ADVANCE && since == 105);
+    CHECK(!std::strcmp(E::startupWaitName(E::StartupWait::ADVANCE), "advance"));
+    bool probed = false, read = false, queued = false;
+    for (unsigned i = 0; i < 2000 && r.startup.busy(); ++i) {
+        r.turn();
+        const auto first = r.startup.wait(0, r.now, since);
+        CHECK(first == E::StartupWait::NONE || since <= r.now);
+        probed |= first == E::StartupWait::PROBE;
+        read |= first == E::StartupWait::READ;
+        queued |= first != E::StartupWait::NONE && r.startup.wait(1, r.now, since) == E::StartupWait::QUEUED;
+    }
+    CHECK(probed && read && queued && !r.startup.busy());
+    CHECK(r.startup.wait(0, r.now, since) == E::StartupWait::NONE && r.startup.wait(1, r.now, since) == E::StartupWait::NONE);
+    CHECK(r.startup.ready());
+    const auto check = r.startup.releaseCheck();
+    if (extra) {
+        CHECK(check.state == E::StartupRelease::UNCHECKED && check.lane == E::AXIS_SETTINGS_CAPACITY);
+        CHECK(!std::strcmp(E::startupReleaseName(check.state), "release_unchecked"));
+    } else {
+        CHECK(check.state == E::StartupRelease::RELEASED);
+    }
 }
 void skippedBindings() {
     for (unsigned type = 0; type < 3; ++type) {
@@ -277,6 +326,7 @@ void unavailable(bool required) {
     CHECK(r.startup.report(1).unresolved && !r.startup.report(1).answered);
     CHECK(r.services.unresolved(1));
     CHECK(!r.startup.allowsMotion(1) && !r.startup.allReleased());
+    CHECK(r.startup.releaseCheck().state == E::StartupRelease::UNRESOLVED && r.startup.releaseCheck().lane == 1);
     CHECK(r.startup.allowsMotion(0) == !required);
 }
 void mismatches() {
@@ -462,6 +512,10 @@ void controllerLossDuringStartup() {
     gap.wire.now = ++gap.now;
     CHECK(gap.app.service(gap.now)); // Boot already invalidated the owner route.
     CHECK(!gap.startup.ready() && !gap.startup.allowsMotion(0) && !gap.startup.allReleased());
+    // The boot-up changed the route and quarantined its channel; the route change is named (backlog S31).
+    const auto check = gap.startup.releaseCheck();
+    CHECK(gap.services.unresolved(0) && check.state == E::StartupRelease::ROUTE && check.lane == 0);
+    CHECK(!std::strcmp(E::startupReleaseName(check.state), "release_route_changed"));
     CHECK(gap.startup.allowsMotion(1));
 }
 struct MotionLane {
@@ -657,7 +711,7 @@ void rebootWhileMoving(bool stopOthers) {
 }
 int main() {
     if (C::SdoClient::CHANNELS >= 2) {
-        silentStartup(); skippedBindings(); unavailable(true); unavailable(false); mismatches(); evidenceAge();
+        silentStartup(); namedStates(); skippedBindings(); unavailable(true); unavailable(false); mismatches(); evidenceAge();
         reboot(true); reboot(false);
         bootDuringStartup(); reviewRequired(); controllerLossDuringStartup();
         rebootWhileMoving(true); rebootWhileMoving(false);

@@ -691,7 +691,10 @@ qualification remains required.
 
 `config save` and `log save` require positive, recent released observations for all axes,
 quiet owner work and no active/pending SYNC. The record-save route has the same guard.
-An unknown or unreachable axis prevents a flash write. Firmware NVS uses `mcc_app`, keys
+An unknown or unreachable axis prevents a flash write. Each refusal names the first
+failing condition with `startup end`'s reasons, and a `release_*` reason names its lane
+(`StartupChecks::releaseCheck`; evidence that is only older than the 10 s budget is
+`release_stale`, with its age; backlog S31, 2026-12-15). Firmware NVS uses `mcc_app`, keys
 `axis_a`, `axis_b` and `events`; writes are committed explicitly or through Arduino
 Preferences, and errors never trigger partition erase. A/B records have a magic, record
 and schema version, monotonically increasing serial and CRC-32. Schema 3 (2026-12-15) adds
