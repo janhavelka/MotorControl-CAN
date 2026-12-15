@@ -545,7 +545,12 @@ is the first of:
 - `baseline`: a node-setting baseline is kept (above). Only this console can offer it to a later helper. A
   stored `node-setting restore` of it removes it when the helper is detached (above).
 - `persistence`: a `persistence` save or restore was admitted, and its per-node attempt count would restart.
-- `startup`: the checked-startup recipe was placed. It is never freed and borrows the console's device helper.
+- `startup`: checked startup is engaged or its recipe runs. The recipe borrows the console's device helper. Once
+  `startup end` has been granted and the recipe is idle, `u` gives its block back first, then the console's
+  (backlog S71, 2026-12-14). The reports and any `startup age` setting go with it. The next `startup` or `config`
+  line places a new recipe, which reads the stored table again.
+- `config`: a `config set` or `config defaults` edit of the startup table is neither saved nor reloaded. It
+  exists only in the recipe. `config load` drops it; `config save` needs engaged startup.
 - `console`: the console holds a result, trace, monitor, scan or startup check.
 - `sync`: SYNC production is active or a SYNC result is retained.
 - `group`: a group stop has members.
@@ -949,8 +954,11 @@ CONSOLE startup ended; node=N kept reason=R, nothing sent
 `kept` gives disarmAxis's refusal; `u` gives those blocks back later. The route sessions stay with the bench route as
 after `u`. The motion gate, reboot recheck and stop of the other axis end with startup: a later drive boot-up leaves
 the node's route unresolved until `y` or `z`, as without startup, and a later `startup start` checks every lane
-again. `config save` and `log save` need engaged startup, so they are refused until then. Host-tested in
-`testStartupEnd`; not yet run on the bench.
+again. `config save` and `log save` need engaged startup, so they are refused until then. After the end, `u` also
+gives the recipe's block back and closes the console (`console=closed`), unless a startup-table edit is pending
+(`console=kept:config`, above). Run on the bench on image T (2026-12-14, runs 651 to 659), where `u` still answered
+`console=kept:startup` because the image never gave the recipe back (backlog S71). The close after the end is
+host-tested in `testStartupEndLetsConsoleClose`.
 
 **Allocation.** Console, device and per-axis attachments use bounded cold storage
 in internal RAM; they are never allocated from the task stack. `u` gives the axes' blocks and then the

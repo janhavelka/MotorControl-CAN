@@ -591,7 +591,17 @@ Examples, console and tools:
   `T` routes are admitted again. Observed on S2 image T (2026-12-14): refused `release_unproven`
   after `mode` commands; after `startup start continue` it ended checked startup, and `M`,
   `u`, read-only `T` routes on both nodes and a `TX1` arming then ran without a reset. The S2
-  console stays open after the end (`console=kept:startup`, backlog S71).
+  console stays open after the end (`console=kept:startup`, backlog S71, fixed in the next entry).
+- S2 bench: after `startup end`, `u` gives the placed startup recipe back and closes the
+  console (backlog S71). Before, the recipe was never freed and `u` answered
+  `console=kept:startup` until the next MCU boot (image T: 20,108 bytes free, largest 7,680,
+  against 61,156/47,104 after a plain close). `ProbeConsole::setStartupPlacement` takes an
+  optional release callback; `startupKeeps` and `releaseStartup` keep a recipe that is engaged
+  or running (`startup`) or holds a `config set`/`config defaults` edit that neither
+  `config save` nor `config load` has settled (new close reason `config`). The reports and
+  `startup age` settings go with the recipe; the next `startup` or `config` line places a new
+  one, which reads the stored table again. Sends nothing. Host-tested
+  (`testStartupEndLetsConsoleClose`).
 - S2 bench heap: `SaveWork` is placed for each save, restore or backup-compare route and
   given back with `RouteWork` once the record is released. Before, the first such route
   kept it for the MCU boot and split the heap: on image P, after `u`, a restore and a save,

@@ -1136,7 +1136,11 @@ refused after `startup end` until a new `startup start` provides it. Reply: JSON
 `OK startup ended; nothing sent`. On the S2 bench the raw letters and `T` routes are
 admitted again, and the bench gives back each startup-placed axis that no arming named,
 printing `CONSOLE startup ended; node=N detached, nothing sent` (or `kept reason=R` with
-disarmAxis's refusal).
+disarmAxis's refusal). Its `u` then gives the placed recipe back with the console
+(`console=closed`; backlog S71). A `config set` or `config defaults` edit that neither
+`config save` nor `config load` has settled keeps it (`console=kept:config`). The reports and
+`startup age` settings go with the recipe; the next `startup` or `config` line places a new
+one, which reads the stored table again (`ProbeConsole::startupKeeps`, `releaseStartup`).
 
 ## Runtime node table
 

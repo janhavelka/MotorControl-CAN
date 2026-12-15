@@ -437,8 +437,25 @@ class ProbeConsole {
         eventLog_ = &events; eventStore_ = store;
     }
     /** Install a worker-local lazy placement callback for a constrained example.
-     * @param context Stationary application context. @param place Callback to construct and attach once. */
-    void setStartupPlacement(void* context, bool (*place)(void*)) noexcept { startupPlacement_ = context; placeStartup_ = place; }
+     * @param context Stationary application context. @param place Callback to construct and attach once.
+     * @param release Optional callback that ends what place() constructed, called only by releaseStartup() after
+     * the console has dropped every pointer into it; null keeps a placed recipe for the console's life. */
+    void setStartupPlacement(void* context, bool (*place)(void*), void (*release)(void*) = nullptr) noexcept {
+        startupPlacement_ = context; placeStartup_ = place; startupRelease_ = release;
+    }
+    /** Why a placed startup recipe must stay with this console (backlog S71, 2026-12-14). Pure.
+     * @return Null when no recipe is attached or releaseStartup() would give it back; "startup" while checked
+     * startup is engaged, its recipe runs, or no release callback was installed (an attachStartup recipe);
+     * "config" while the startup table holds a `config set` or `config defaults` edit that neither `config save`
+     * nor `config load` has settled since. */
+    const char* startupKeeps() const noexcept;
+    /** Give a placed, idle recipe back to the application (backlog S71): drop the console's pointers to the
+     * checks, table and store, then call the release callback. Sends nothing and changes nothing in the owner,
+     * the service store or the event log. The reports, the `startup age` settings and the load report go with
+     * the recipe; the next `startup` or `config` line places a new one, which reads the store again.
+     * @return True when nothing is attached or it was given back; false, with nothing changed, when
+     * startupKeeps() names a reason. */
+    bool releaseStartup() noexcept;
     /** Install an explicit local-controller opening hook for the checked recipe.
      * @param context Stationary board assembly. @param open Open or confirm the configured local controller. */
     void setStartupOpen(void* context, bool (*open)(void*)) noexcept { startupOpenContext_ = context; startupOpen_ = open; }
@@ -578,6 +595,8 @@ class ProbeConsole {
     bool (*resetTest_)(bool) = nullptr;
     void* startupPlacement_ = nullptr;
     bool (*placeStartup_)(void*) = nullptr;
+    void (*startupRelease_)(void*) = nullptr;
+    bool startupTableEdited_ = false; ///< A `config set`/`config defaults` edit not yet saved or reloaded.
     void* startupOpenContext_ = nullptr;
     bool (*startupOpen_)(void*) = nullptr;
     uint32_t eventEmcy_[CAN_RUNTIME_AXES] = {}, eventRepair_[CAN_RUNTIME_AXES] = {};

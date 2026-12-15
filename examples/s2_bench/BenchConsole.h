@@ -208,13 +208,15 @@ class BenchConsole {
      * "commissioning" (a helper is attached), "axis" (an axis is attached or placed: disarm it first), "baseline"
      * (a node-setting baseline is kept, which the next helper would need for a restore; a confirmed restore
      * retires it when its helper is detached, see detachCommissioning, 2026-12-11), "persistence" (a
-     * `persistence` save or restore was admitted: its per-node attempt count would restart), "startup" (the
-     * checked-startup recipe was placed: it borrows the device helper), "console" (holds(): an operation, trace,
+     * `persistence` save or restore was admitted: its per-node attempt count would restart), "startup" (checked
+     * startup is engaged or its recipe runs: the recipe borrows the device helper), "config" (a startup-table edit
+     * not yet saved or reloaded; ProbeConsole::startupKeeps), "console" (holds(): an operation, trace,
      * monitor or scan), "sync" (SYNC production active or a SYNC result retained), "group" (group stop members),
      * "runtime" (CanRuntimeMotion::idle is false: a runtime line, job, stop, queued command, result, supervised
      * transfer or repair), "input" (a line is being collected) or "output" (a record, reply or notice is
      * not yet out).
-     * On success the attached runtime executor is detached (CanRuntimeMotion::detachConsole); the caller then
+     * On success an idle placed startup recipe is given back first (ProbeConsole::releaseStartup, backlog S71), and
+     * the attached runtime executor is detached (CanRuntimeMotion::detachConsole); the caller then
      * restores its default executor and ends the runtime object before the next runtime service (espCanDetach).
      * @param console Placed console; set to null on success. @return Null when closed, else the reason. */
     static const char* close(BenchConsole*& console) noexcept;

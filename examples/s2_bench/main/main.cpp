@@ -1116,19 +1116,29 @@ E::BenchConsole* consoleStorage(E::FirmwareProbe& firmware, C::SdoClient& servic
     console->console().attachApplicationLog(applicationEvents, applicationStore.events());
     console->console().setResetTest(E::espCanResetTest);
     // Static, so the callback context outlives this call; it names the current console, set on each placement.
-    struct Placement { E::FirmwareProbe* firmware; E::BenchConsole* console; C::SdoClient* services; };
+    // startup is the recipe this console placed, if any; close() gives it back (releaseStartup) before the console.
+    struct Placement { E::FirmwareProbe* firmware; E::BenchConsole* console; C::SdoClient* services; BenchStartup* startup; };
     static Placement placement;
-    placement = {&firmware, console, &services};
+    placement = {&firmware, console, &services, nullptr};
     console->console().setStartupPlacement(&placement, [](void* context) {
         auto& p = *static_cast<Placement*>(context);
         void* memory = heap_caps_aligned_alloc(alignof(BenchStartup), sizeof(BenchStartup), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
         if (!memory) return false;
         auto* startup = new (memory) BenchStartup(*p.firmware, p.console->device(), *p.services);
-        if (p.console->console().attachStartup(startup->checks, startup->table, startup->store, applicationEvents, applicationStore.events()))
+        if (p.console->console().attachStartup(startup->checks, startup->table, startup->store, applicationEvents, applicationStore.events())) {
+            p.startup = startup;
             return true;
+        }
         startup->~BenchStartup();
         heap_caps_free(memory);
         return false;
+    }, [](void* context) {
+        // Backlog S71 (2026-12-14): the console has dropped its pointers into the recipe; the block goes back.
+        auto& p = *static_cast<Placement*>(context);
+        if (!p.startup) return;
+        p.startup->~BenchStartup();
+        heap_caps_free(p.startup);
+        p.startup = nullptr;
     });
     return console;
 }

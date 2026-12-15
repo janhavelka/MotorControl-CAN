@@ -271,8 +271,9 @@ const char* BenchConsole::closeRefusal() const noexcept {
     for (unsigned node = 1; node <= 127; ++node)
         if (console_.persistenceAttempts(node))
             return "persistence";
-    if (console_.startup_)
-        return "startup"; // BenchStartup is never freed and borrows the device helper.
+    // Backlog S71 (2026-12-14): an engaged or running recipe stays; an idle one goes back with the console.
+    if (const char* keep = console_.startupKeeps())
+        return keep;
     // Work in progress or retained for a reply.
     if (holds())
         return "console";
@@ -295,6 +296,9 @@ const char* BenchConsole::close(BenchConsole*& console) noexcept {
         return "fixed";
     if (const char* refusal = console->closeRefusal())
         return refusal;
+    // The placed recipe borrows the device helper, so it goes back first; closeRefusal() made sure it can.
+    if (!console->console_.releaseStartup())
+        return "startup";
     // The executor's only pointer back into this console and the supervisor's into the executor go first;
     // idle() above made sure that this cannot refuse.
     if (console->runtime_ && !console->runtime_->detachConsole())

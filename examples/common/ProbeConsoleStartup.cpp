@@ -97,6 +97,7 @@ bool ProbeConsole::attachStartup(StartupChecks& checks, AxisSettingsTable& table
     eventLog_ = &events;
     eventStore_ = eventStore;
     startupLoad_ = store.load(table);
+    startupTableEdited_ = false;
     if (nodes_) {
         if (!nodes_->edited() && app_.hostInterfaceFacts().interfaceKnown)
             nodes_->loadStartup(table,owner_.lastTimeUs());
@@ -107,6 +108,26 @@ bool ProbeConsole::attachStartup(StartupChecks& checks, AxisSettingsTable& table
             }
         }
     }
+    return true;
+}
+const char* ProbeConsole::startupKeeps() const noexcept {
+    if (!startup_)
+        return nullptr;
+    if (!startupRelease_ || startupEngaged_ || startup_->busy())
+        return "startup";
+    // The table edit exists only here; dropping it with the recipe would lose it silently.
+    return startupTableEdited_ ? "config" : nullptr;
+}
+bool ProbeConsole::releaseStartup() noexcept {
+    if (!startup_)
+        return true;
+    if (startupKeeps())
+        return false;
+    startup_ = nullptr;
+    axisSettings_ = nullptr;
+    axisSettingsStore_ = nullptr;
+    startupLoad_ = AxisSettingsLoadReport();
+    startupRelease_(startupPlacement_);
     return true;
 }
 bool ProbeConsole::startupMotionAllowed(const M::Binding& binding) const noexcept {
@@ -320,18 +341,22 @@ void ProbeConsole::dispatchStartup(const ConsoleLine& line, uint64_t now) noexce
             if (!editPendingRow(*axisSettings_, unsigned(lane), line.token(3), line.token(4))) {
                 reject("invalid_axis_setting"); return;
             }
+            startupTableEdited_ = true;
             text.add(line.json ? ",\"ok\":true,\"pending\":true" : "OK pending startup table");
         } else if (line.count == 2 && is(action, "save")) {
             const auto result = axisSettingsStore_->save(*axisSettings_, released, sync);
             if (result != AxisSettingsSaveStatus::OK) { reject(axisSettingsSaveStatusName(result)); return; }
             startupLoad_ = axisSettingsStore_->load(*axisSettings_);
+            startupTableEdited_ = false;
             text.add(line.json ? ",\"ok\":true" : "OK saved");
         } else if (line.count == 2 && is(action, "load")) {
             startupLoad_ = axisSettingsStore_->load(*axisSettings_);
+            startupTableEdited_ = false;
             text.add(line.json ? ",\"ok\":true,\"slot\":%d,\"a\":\"%s\",\"b\":\"%s\"" : "OK slot=%d a=%s b=%s", int(startupLoad_.selectedSlot),
                      axisSettingsRecordStatusName(startupLoad_.slotStatus[0]), axisSettingsRecordStatusName(startupLoad_.slotStatus[1]));
         } else if (line.count == 2 && is(action, "defaults")) {
             *axisSettings_ = defaultAxisSettings();
+            startupTableEdited_ = true;
             text.add(line.json ? ",\"ok\":true,\"pending\":true" : "OK defaults pending startup");
         } else { reject("invalid_arguments"); return; }
     } else if (is(command, "log")) {

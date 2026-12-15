@@ -729,7 +729,11 @@ evidence-age cap back; the motion gate, reboot recheck and stop-other-axis reque
 with it, and the flash writes are refused until a new `startup start`. After a release
 the path is `startup start continue`, then `startup end`. The S2 then admits the raw bench
 letters and `T` routes again and gives back each startup-placed axis that no arming named,
-printing `CONSOLE startup ended; node=N detached, nothing sent`. The
+printing `CONSOLE startup ended; node=N detached, nothing sent`. Its `u` then gives the
+placed recipe back with the console (backlog S71), unless an unsettled `config` edit keeps
+it. An application that places the recipe on demand passes a release callback to
+`ProbeConsole::setStartupPlacement`; `releaseStartup` calls it only for a recipe that is
+not engaged, not running and holds no unsettled table edit. The
 [CLI contract](cli_contract.md) lists its refusals. The
 ESP-IDF and Arduino probe
 applications attach their selected axis through `SelectedAxis` and are unchanged. See

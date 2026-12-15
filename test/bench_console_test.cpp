@@ -3364,6 +3364,124 @@ void testStartupEnd() {
     r->turns(2000);
     CHECK(!s->recipe.busy() && !r->console.hasAxis(1) && !r->console.hasAxis(2));
     CHECK(r->driver.requests.size() == beforeBoot && r->services.unresolved(1) && !r->services.unresolved(0));
+    // A recipe attached with attachStartup has no release callback and stays for the console's life.
+    CHECK(console.startupKeeps() && std::string(r->live->closeRefusal()) == "startup");
+    wholeLines(r->uart.output);
+}
+// main.cpp's BenchStartup, placed by the console's first `startup` or `config` line and, since backlog S71, given
+// back by the placement's release callback. The store reads nothing, so each new recipe reads the defaults; the
+// expected fields are cleared, as StartupAxes clears them, so that the recipe passes on this fake's own values.
+struct PlacedRecipe {
+    struct Recipe {
+        E::AxisSettingsStore store;
+        E::AxisSettingsTable table;
+        E::StartupChecks checks;
+        Recipe(Rig& r, StartupAxes::Storage& storage)
+            : store(storage.settings()), checks(r.firmware.app(), r.live->device(), r.firmware.owner(), r.services) {}
+    };
+    Rig& r;
+    StartupAxes::Storage storage;
+    E::ApplicationEventLog events;
+    Recipe* recipe = nullptr;
+    unsigned placed = 0, released = 0;
+    explicit PlacedRecipe(Rig& rig) : r(rig) {}
+    ~PlacedRecipe() { delete recipe; }
+    // Each console gets the callbacks again, as consoleStorage() sets them for each placement.
+    void install() { r.live->console().setStartupPlacement(this, place, release); }
+    static bool place(void* context) {
+        PlacedRecipe& p = *static_cast<PlacedRecipe*>(context);
+        CHECK(!p.recipe); // The console asks only while it has none.
+        p.recipe = new Recipe(p.r, p.storage);
+        if (!p.r.live->console().attachStartup(p.recipe->checks, p.recipe->table, p.recipe->store, p.events,
+                                                p.storage.events())) {
+            delete p.recipe;
+            p.recipe = nullptr;
+            return false;
+        }
+        p.clearExpected();
+        ++p.placed;
+        return true;
+    }
+    // Directly in the table, not through `config set`, so that it is no pending edit; `config load` reads the
+    // defaults again.
+    void clearExpected() {
+        for (E::AxisSettings& row : recipe->table.axes) {
+            row.expectMode = row.expectRamps = row.expectInputs = row.expectHeartbeat = false;
+            row.expectRpdoMask = row.expectTpdoMask = 0;
+        }
+    }
+    static void release(void* context) {
+        PlacedRecipe& p = *static_cast<PlacedRecipe*>(context);
+        CHECK(p.recipe);
+        delete p.recipe; // A later read through a console pointer is a use after free, which ASan reports.
+        p.recipe = nullptr;
+        ++p.released;
+    }
+};
+// Backlog S71 (2026-12-14, image T, runs 652 and 659): after `startup end` the S2's `u` answered
+// console=kept:startup, and about 5.5 KB stayed taken until the next MCU boot, because main.cpp never gave the placed
+// recipe back. close() now gives an idle recipe back through the placement's release callback, before the console's
+// own blocks, and sends nothing. An engaged or running recipe, or a startup-table edit not yet saved or reloaded,
+// still keeps the console and names why.
+void testStartupEndLetsConsoleClose() {
+    scenario = "startup end lets the console close";
+    const size_t consoleBytes = sizeof(E::ProbeDevice) + sizeof(E::ProbeConsole) + sizeof(E::BenchConsole);
+    std::unique_ptr<PoolHeap> heap(new PoolHeap(consoleBytes + 3 * 64));
+    const E::BenchAllocator allocator = heap->allocator();
+    std::unique_ptr<Rig> r(new Rig(false, &allocator));
+    std::unique_ptr<RuntimeLanes> lanes(new RuntimeLanes(*r));
+    r->open();
+    std::unique_ptr<PlacedRecipe> p(new PlacedRecipe(*r));
+    p->install();
+    for (unsigned i = 0; i < 2; ++i) {
+        Drive& drive = r->driver.drives[i];
+        drive.status = 0x8050;
+        drive.mode = 1;
+        drive.monitor = uint16_t(drive.monitor | L::MONITOR_RELEASED);
+    }
+    E::BenchConsole* const first = r->live;
+    // `startup show` places the recipe; one that was never engaged does not keep the console.
+    CHECK(has(r->command("@1 startup show 0", 60), "\"engaged\":false") && p->placed == 1 && p->recipe);
+    CHECK(!r->live->closeRefusal() && !r->live->console().startupKeeps());
+    // A table edit exists only in the recipe: it keeps the console until `config load` (or `config save`) settles it.
+    CHECK(has(r->command("@2 config set 0 rpm 100", 20), "\"pending\":true"));
+    CHECK(std::string(E::BenchConsole::close(r->live)) == "config" && r->live == first && !p->released);
+    CHECK(has(r->command("@3 config load", 20), "\"ok\":true") && !r->live->closeRefusal());
+    CHECK(has(r->command("@4 config defaults", 20), "\"pending\":true"));
+    CHECK(std::string(r->live->closeRefusal()) == "config");
+    CHECK(has(r->command("@5 config load", 20), "\"ok\":true") && !r->live->closeRefusal());
+    p->clearExpected();
+    // Running, then engaged: the recipe stays.
+    CHECK(has(r->command("@6 startup start continue", 20), "\"ok\":true") && p->recipe->checks.busy());
+    CHECK(std::string(E::BenchConsole::close(r->live)) == "startup" && r->live == first && !p->released);
+    for (unsigned i = 0; i < 40000 && p->recipe->checks.busy(); ++i)
+        r->turn();
+    r->turns(5);
+    CHECK(!p->recipe->checks.busy() && p->recipe->checks.allReleased() && r->live->console().startupEngaged());
+    CHECK(std::string(r->live->closeRefusal()) == "startup");
+    CHECK(has(r->command("@7 startup age 0 2500", 20), "\"age_set_ms\":2500"));
+    CHECK(has(r->command("@8 startup end", 60), "\"ok\":true") && !r->live->console().startupEngaged());
+    r->turns(20);
+    // Ended and idle: the recipe goes back first, then the console's three blocks; nothing is sent.
+    const size_t sent = r->driver.requests.size();
+    CHECK(!r->live->closeRefusal() && lanes->runtime.idle());
+    CHECK(!E::BenchConsole::close(r->live) && !r->live && p->released == 1 && !p->recipe);
+    r->runtime = nullptr; // main.cpp's espCanDetach.
+    CHECK(heap->used.empty());
+    r->turns(50);
+    CHECK(r->driver.requests.size() == sent);
+    // The next console places a new recipe on its first `startup` line. It reads the store again and has no
+    // report and no `startup age` setting of the old one.
+    r->live = E::BenchConsole::place(r->firmware, r->services, allocator);
+    CHECK(r->live && r->live->attachRoute(r->route) && r->live->open(1000000));
+    std::unique_ptr<RuntimeLanes> reopened(new RuntimeLanes(*r));
+    p->install();
+    const std::string shown = r->command("@1 startup show 0", 60);
+    CHECK(p->placed == 2 && has(shown, "\"engaged\":false") && has(shown, "\"age_set_ms\":0") &&
+          has(shown, "\"mismatch_count\":0"));
+    CHECK(!r->live->closeRefusal() && !E::BenchConsole::close(r->live) && p->released == 2 && heap->used.empty());
+    r->runtime = nullptr;
+    CHECK(r->driver.requests.size() == sent);
     wholeLines(r->uart.output);
 }
 int main() {
@@ -3380,6 +3498,7 @@ int main() {
     testStartupAxisSelection();
     testStartupAxisModeLateInHeartbeat();
     testStartupEnd();
+    testStartupEndLetsConsoleClose();
     testGate();
     testInputAndOutput();
     testInputLoss();
