@@ -6,6 +6,7 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import s2_pdo as pdo  # noqa: E402
@@ -137,11 +138,22 @@ def plan(*steps):
     return {"purpose": "test", "authorization": "test", "steps": list(steps)}
 
 
+def reprint(reply):
+    """What d prints for a held record: the record again, without its admission line."""
+    return reply.split(b"\n", 1)[1]
+
+
+def unparsed_cleanup(problem):
+    """The bytes after a terminal no copy could show: one reprint (d), then the release (r)."""
+    return [b"d", b"r"] if problem.endswith("_unparsed") else []
+
+
 class Args:
     def __init__(self, plan_path, output, dry_run=False):
         self.baud = 921600
         self.plan, self.output, self.dry_run = str(plan_path), str(output), dry_run
         self.port, self.serial, self.tail_s = "COM15", "94A990398B40", 0.05
+        self.campaign, self.watch_wait_s = None, 0.0
 
 
 WATCH = (b"PDOW admitted seconds=5; copies received frames, sends nothing\n"
@@ -362,7 +374,8 @@ class RunTest(unittest.TestCase):
             self.assertEqual(board.writes[-1] == b"W1,0,5,0,100\n", outcome == "completed")
 
     def config_then_nmt(self, reply):
-        board = Board({b"E2,100\n": reply, b"r": b"PDO record released; configuration/uncertainty retained\n",
+        board = Board({b"E2,100\n": reply, b"d": reprint(reply),
+                       b"r": b"PDO record released; configuration/uncertainty retained\n",
                        b"N2,o\n": b"NMT admitted node=2 cmd=1; addressed\n"
                                   b"NMT request=4 target=2 cmd=1 outcome=0 possible=1 txConfirmed=1 completed=900; x\n"},
                       pdo="2")
@@ -405,7 +418,8 @@ class RunTest(unittest.TestCase):
             board, (code, meta, _) = self.config_then_nmt(reply)
             self.assertEqual((code, meta["reason"]), (1, "terminal_failed"), problem)
             self.assertEqual(meta["steps"][0]["problem"], problem)
-            self.assertEqual(board.writes, [b"p", b"E2,100\n"], problem)
+            # An unparsed copy alone is reprinted once, and released when the reprint is no better (S39).
+            self.assertEqual(board.writes, [b"p", b"E2,100\n"] + unparsed_cleanup(problem), problem)
 
     def test_a_refused_configuration_ends_the_plan(self):
         board = Board({b"E2,100\n": b"PDO_CONFIG refused; no work\n"}, pdo="2")
@@ -729,11 +743,12 @@ class CaptureTest(unittest.TestCase):
                  "capture_record_unparsed": capture_reply(other_cap=9),
                  "capture_wrong_plan": capture_reply(frames=16)}
         for problem, reply in cases.items():
-            board = Board({b"C1,2,8\n": reply}, pdo="3", capture=0)
+            board = Board({b"C1,2,8\n": reply, b"d": reprint(reply),
+                           b"r": b"CAP record released; level, gate and SDO state unchanged\n"}, pdo="3", capture=0)
             code, meta, _ = self.session(board, [CAPTURE_STEP, {"send": "r", "expect": "CAP record released"}])
             self.assertEqual((code, meta["reason"], meta["steps"][0].get("problem")),
                              (1, "terminal_failed", problem), problem)
-            self.assertEqual(board.writes, [b"p", b"C1,2,8\n"], problem)
+            self.assertEqual(board.writes, [b"p", b"C1,2,8\n"] + unparsed_cleanup(problem), problem)
 
     def test_zero_frames_is_a_complete_record_not_a_proof(self):
         board = Board({b"C1,2,8\n": capture_reply(stored=0)}, pdo="3", capture=0)
@@ -929,7 +944,7 @@ class CommissioningTest(unittest.TestCase):
                 self.assertEqual(board.writes, [b"p"])
 
     def run_one(self, step, reply, release_line):
-        board = Board({pdo.encode(step["send"]): reply, b"r": release_line.encode() + b"; x\n",
+        board = Board({pdo.encode(step["send"]): reply, b"d": reprint(reply), b"r": release_line.encode() + b"; x\n",
                        b"N1,p\n": b"NMT admitted node=1 cmd=128; addressed\n"
                                   b"NMT request=4 target=1 cmd=128 outcome=0 possible=1 txConfirmed=1 completed=900; x\n"},
                       pdo="4", capture=0)
@@ -947,7 +962,7 @@ class CommissioningTest(unittest.TestCase):
             board, code, meta, _ = self.run_one(step, reply, release_line)
             self.assertEqual((code, meta["reason"], meta["steps"][0].get("problem")), (1, "terminal_failed", problem),
                              problem)
-            self.assertEqual(board.writes, [b"p", pdo.encode(step["send"])], problem)
+            self.assertEqual(board.writes, [b"p", pdo.encode(step["send"])] + unparsed_cleanup(problem), problem)
         return report
 
     def test_discovery_terminal(self):
@@ -1463,6 +1478,259 @@ class RetainedTest(unittest.TestCase):
             for watch in report["watches"]:
                 self.assertEqual(watch["console_gaps"], [], directory.name)
                 self.assertEqual(watch["tap_dropped"], 0, directory.name)
+
+
+
+def run_session(board, steps, **options):
+    """One run with optional --campaign and --watch-wait-s values; returns (code, session.json, output)."""
+    root = Path(tempfile.mkdtemp())
+    path = root / "plan.json"
+    path.write_text(json.dumps(plan(*steps)), encoding="utf-8")
+    args = Args(path, root / "session")
+    for name, value in options.items():
+        setattr(args, name, value)
+    code = pdo.run(args, Backend(board), Clock())
+    return code, json.loads((root / "session" / "session.json").read_text(encoding="utf-8")), root / "session"
+
+
+# The g13 damage (prompt 66, J1,255 on fbb506ac): console loss took "=<gap> node=1 ... faile" out of the
+# PDO header, leaving "gapdStep=0", while the device had confirmed 1800:02=ff.
+G13_LOSS = b"=10 node=1 transition=3 raw=255 lastStep=10 effectStep=1 faile"
+J255 = {"send": "J1,255", "expect": "PDO_CONFIG admitted", "end": "END PDO"}
+PDO_RELEASED = b"PDO record released; configuration/uncertainty retained\n"
+
+
+class UnparsedTerminalTest(unittest.TestCase):
+    """Backlog S39: a held record whose terminal copy the console damaged is reprinted once (d) and the
+    reprint decides; a record no copy shows is released (r), so that it does not refuse the next session."""
+
+    def g13(self, reprinted):
+        record = transmission_reply(1, 255)
+        damaged = record.replace(G13_LOSS, b"", 1)
+        self.assertNotEqual(damaged, record)
+        board = Board({b"J1,255\n": damaged, b"d": reprinted(record, damaged), b"r": PDO_RELEASED,
+                       b"s": b"STATS running=1\n"}, pdo="8")
+        return board, run_session(board, [J255, {"send": "r", "expect": "PDO record released"},
+                                          {"send": "s", "expect": "STATS"}])
+
+    def test_an_intact_reprint_decides_and_the_plan_continues(self):
+        board, (code, meta, _) = self.g13(lambda record, damaged: reprint(record))
+        self.assertEqual((code, meta["reason"]), (0, "completed"), meta["steps"])
+        self.assertEqual(board.writes, [b"p", b"J1,255\n", b"d", b"r", b"s"])
+        first = meta["steps"][0]
+        self.assertEqual((first["outcome"], first["unparsed"], first["redump"]["outcome"]),
+                         ("answered", "pdo_terminal_unparsed", "parsed"))
+        self.assertTrue(first["redump"]["end"].startswith("END PDO"))
+
+    def test_a_record_no_copy_shows_is_released_and_the_plan_ends(self):
+        board, (code, meta, _) = self.g13(lambda record, damaged: reprint(damaged))
+        self.assertEqual((code, meta["reason"], meta["steps"][0]["problem"]),
+                         (1, "terminal_failed", "pdo_terminal_unparsed"))
+        # The cleanup r releases the record; the plan's own r and s are never sent.
+        self.assertEqual(board.writes, [b"p", b"J1,255\n", b"d", b"r"])
+        self.assertEqual(meta["steps"][0]["redump"]["outcome"], "unparsed")
+        self.assertEqual((meta["steps"][-1]["step"], meta["steps"][-1]["sent"], meta["steps"][-1]["outcome"]),
+                         ("cleanup", "r", "released"))
+
+    def test_a_reprint_that_shows_a_device_failure_keeps_the_record(self):
+        failed = lambda record, damaged: reprint(transmission_reply(1, 255, header={"failure": 3}))
+        board, (code, meta, _) = self.g13(failed)
+        self.assertEqual((code, meta["steps"][0]["problem"]), (1, "pdo_failure_3"))
+        self.assertEqual(meta["steps"][0]["redump"]["outcome"], "failed")
+        self.assertEqual(board.writes, [b"p", b"J1,255\n", b"d"])
+
+    def test_a_refused_or_silent_reprint_releases(self):
+        for answer, outcome in ((lambda record, damaged: b"DUMP unavailable\n", "refused"),
+                                (lambda record, damaged: b"", "no_end")):
+            board, (code, meta, _) = self.g13(answer)
+            self.assertEqual(meta["steps"][0]["redump"]["outcome"], outcome)
+            self.assertEqual(board.writes, [b"p", b"J1,255\n", b"d", b"r"])
+
+    def test_an_unparsed_nmt_result_is_released_without_a_dump(self):
+        # main.cpp has no dump for an NMT result: d would only print DUMP unavailable.
+        board = Board({b"N2,o\n": b"NMT admitted node=2 cmd=1; addressed\n"
+                                   b"NMT request=4 target=2 cmd=1 outcossible=1 txConfirmed=1 completed=900; x\n",
+                       b"r": b"NMT result released; state/uncertainty retained\n"}, pdo="8")
+        code, meta, _ = run_session(board, [{"send": "N2,o", "expect": "NMT admitted", "end": "NMT request"},
+                                            {"send": "r", "expect": "NMT result released"}])
+        self.assertEqual((code, meta["steps"][0]["problem"]), (1, "nmt_result_unparsed"))
+        self.assertNotIn("redump", meta["steps"][0])
+        self.assertEqual(board.writes, [b"p", b"N2,o\n", b"r"])
+        self.assertEqual(meta["steps"][-1]["outcome"], "released")
+
+
+NETWORK = (b"NETWORK node=1 epoch=1 state=127 qualified=1 producerKnown=0 ms=0 pending=0 observed=0 expired=0 "
+           b"exact=0 bounds=1 lo=1 hi=2 p=3 dropped=0\n"
+           b"NETWORK node=2 epoch=1 state=127 qualified=1 producerKnown=0 ms=0 pending=0 observed=0 expired=0 "
+           b"exact=0 bounds=1 lo=1 hi=2 p=3 dropped=0\n")
+NETWORK_END = b"END network; boot-up requires an actual observed00 frame; no inferred reset\n"
+WATCH60 = (b"PDOW admitted seconds=60; copies received frames, sends nothing\n"
+           b"PDOW_BEGIN n=0 t=100 seconds=60 ring=32 ids=16\n")
+RESET2 = (b"NMT admitted node=2 cmd=129; addressed\n"
+          b"NMT request=4 target=2 cmd=129 outcome=0 possible=1 txConfirmed=1 completed=900; x\n")
+WATCH_END = (b"PDOW_END n=1 t=200 reason=stop frames=0 printed=0 unprinted=0 tapDropped=0 untimed=0 sdo=0 "
+             b"idOverflow=0\n")
+
+
+class ListingBoard(Board):
+    """main.cpp's n listing: its NETWORK lines at once, END network only some reads later. Meanwhile N
+    lines are refused, and a watch admitted during it prints PDOW_BEGIN after the listing's end."""
+
+    def __init__(self, replies, reads=50, **options):
+        super().__init__(replies, **options)
+        self.reads, self.listing, self.deferred = reads, None, bytearray()
+
+    def read(self, count):
+        if self.listing is not None:
+            self.listing -= 1
+            if self.listing <= 0:
+                self.queue.extend(NETWORK_END + self.deferred)
+                self.listing, self.deferred = None, bytearray()
+        return super().read(count)
+
+    def write(self, data):
+        if self.listing is None:
+            if data == b"n":
+                self.listing = self.reads
+            return super().write(data)
+        self.writes.append(bytes(data))
+        reply = b"NMT refused; no work\n" if data.startswith(b"N") else self.replies.get(bytes(data), b"")
+        head, begin, rest = reply.partition(b"PDOW_BEGIN")
+        self.queue.extend(head)
+        self.deferred.extend(begin + rest)
+        return len(data)
+
+
+class PreconditionTest(unittest.TestCase):
+    """Backlog S46 (prompt 66 runs 294, 295 and 297): no step while the n listing prints, no watch left
+    running by an early end, an optional bounded wait for an earlier session's watch, and --campaign."""
+
+    RESET_PLAN = [{"send": "n", "expect": "NETWORK"}, {"send": "P60", "expect": "PDOW admitted"},
+                  {"send": "N2,r", "expect": "NMT admitted", "end": "NMT request"}]
+
+    def test_n_waits_for_its_listing_end_before_the_next_step(self):
+        # Run 294's plan: without the wait N2,r reached the listing and was refused.
+        board = ListingBoard({b"n": NETWORK, b"P60\n": WATCH60, b"N2,r\n": RESET2}, pdo="8")
+        code, meta, _ = run_session(board, self.RESET_PLAN)
+        self.assertEqual((code, meta["reason"]), (0, "completed"), meta["steps"])
+        self.assertEqual(board.writes, [b"p", b"n", b"P60\n", b"N2,r\n"])
+        self.assertTrue(meta["steps"][0]["end"].startswith("END network"))
+        # A listing that never ends stops the plan before anything else is sent.
+        board = ListingBoard({b"n": NETWORK, b"P60\n": WATCH60, b"N2,r\n": RESET2}, reads=10 ** 6, pdo="8")
+        code, meta, _ = run_session(board, self.RESET_PLAN)
+        self.assertEqual((code, meta["reason"]), (1, "no_end"))
+        self.assertEqual(board.writes, [b"p", b"n"])
+
+    def test_n_steps_end_only_at_end_network(self):
+        steps = pdo.check_plan(plan({"send": "n", "expect": "NETWORK"}, {"send": "n", "expect": "END network"},
+                                    {"send": "n", "expect": "NETWORK", "end": "END network", "end_timeout_s": 9}))
+        self.assertEqual([(s.get("end"), s.get("end_timeout_s")) for s in steps],
+                         [("END network", pdo.NETWORK_END_S), (None, None), ("END network", 9)])
+        for bad in ({"send": "n", "expect": "NETWORK", "end": "NETWORK node=2"},
+                    {"send": "n", "expect": "END network", "end": "END network"}):
+            with self.assertRaises(pdo.SessionError, msg=bad):
+                pdo.check_plan(plan(bad))
+
+    def test_an_admitted_watch_is_ended_before_its_begin_line(self):
+        # The watch's PDOW_BEGIN has not printed yet; the early end still stops it with P0 alone.
+        board = Board({b"P60\n": WATCH60.split(b"PDOW_BEGIN")[0], b"N1,o\n": b"NMT refused; no work\n",
+                       b"P0\n": b"PDOW_STOPPING; final summaries follow\n" + WATCH_END}, pdo="8")
+        code, meta, _ = run_session(board, [{"send": "P60", "expect": "PDOW admitted"},
+                                            {"send": "N1,o", "expect": "NMT admitted", "end": "NMT request"}])
+        self.assertEqual((code, meta["reason"]), (1, "refused"))
+        self.assertEqual(board.writes, [b"p", b"P60\n", b"N1,o\n", b"P0\n"])
+        self.assertEqual(meta["steps"][-1]["outcome"], "watch_ended")
+        self.assertTrue(pdo.watch_running(["PDOW admitted seconds=60; x"]))
+        self.assertFalse(pdo.watch_running(["PDOW admitted seconds=60; x", WATCH_END.decode()]))
+
+    def test_a_running_watch_may_be_waited_for_then_pinged_again(self):
+        class EndingWatch(Board):
+            """An earlier session's watch: the first PONG says watch=1 and its PDOW_END follows."""
+            def write(self, data):
+                count = super().write(data)
+                if data == b"p" and self.watch:
+                    self.queue.extend(WATCH_END)
+                    self.watch = 0
+                return count
+        step = [{"send": "P5", "expect": "PDOW admitted"}]
+        board = EndingWatch({b"P5\n": WATCH}, pdo="8", watch=1)
+        code, meta, _ = run_session(board, step, watch_wait_s=10.0)
+        self.assertEqual((code, meta["reason"], meta["watch_wait_s"]), (0, "completed", 10.0))
+        self.assertEqual(board.writes, [b"p", b"p", b"P5\n"])
+        # Without the wait, or when no end arrives within it, the session is refused as before.
+        for board, wait in ((EndingWatch({}, pdo="8", watch=1), 0.0), (Board({}, pdo="8", watch=1), 1.0)):
+            code, meta, _ = run_session(board, step, watch_wait_s=wait)
+            self.assertEqual((code, meta["reason"]), (1, "watch_running"))
+            self.assertEqual(board.writes, [b"p"])
+        common = ["run", "--port", "COM15", "--serial", "x", "--plan", "p.json", "--output", "o"]
+        self.assertEqual(pdo.arguments(common).watch_wait_s, 0.0)
+        self.assertEqual(pdo.arguments(common + ["--watch-wait-s", "3600"]).watch_wait_s, 3600.0)
+        for wrong in ("-1", "3601", "nan"):
+            with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
+                pdo.arguments(common + ["--watch-wait-s", wrong])
+
+
+class CampaignTest(unittest.TestCase):
+    """--campaign holds an s2_bench.py ledger's lock for the session and records the ledger's state."""
+
+    STEPS = [{"send": "P5", "expect": "PDOW admitted"}]
+
+    def ledger(self, text=""):
+        path = Path(tempfile.mkdtemp()) / "campaign.jsonl"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_the_lock_is_held_for_the_session_and_the_ledger_state_recorded(self):
+        import s2_bench
+        path = self.ledger()
+        lock = Path(str(path) + ".lock")
+
+        class Watching(Board):
+            def write(self, data):
+                self.locked = getattr(self, "locked", []) + [lock.exists()]
+                return super().write(data)
+        board = Watching({b"P5\n": WATCH}, pdo="8")
+        code, meta, _ = run_session(board, self.STEPS, campaign=path)
+        self.assertEqual((code, meta["reason"]), (0, "completed"))
+        self.assertEqual(board.locked, [True, True])
+        self.assertFalse(lock.exists())
+        self.assertEqual(meta["campaign"], {"ledger": str(path), "lock": str(lock), "entries": 0,
+                                            "last_digest": s2_bench.LEDGER_GENESIS})
+        self.assertEqual(path.read_text(encoding="utf-8"), "")  # No entry is appended.
+        self.assertEqual(pdo.arguments(["run", "--port", "COM15", "--serial", "x", "--plan", "p.json", "--output",
+                                        "o", "--campaign", str(path)]).campaign, path)
+
+    def test_a_busy_missing_or_broken_ledger_refuses_before_anything(self):
+        busy = self.ledger()
+        Path(str(busy) + ".lock").write_text("{}\n", encoding="utf-8")
+        missing = Path(tempfile.mkdtemp()) / "none.jsonl"
+        broken = self.ledger('{"event": "send", "seq": 2, "prev": "x"}\n')
+        for path, why in ((busy, "campaign busy"), (missing, "does not exist"), (broken, "seq")):
+            root = Path(tempfile.mkdtemp())
+            (root / "plan.json").write_text(json.dumps(plan(*self.STEPS)), encoding="utf-8")
+            args = Args(root / "plan.json", root / "session")
+            args.campaign = path
+            board = Board({b"P5\n": WATCH}, pdo="8")
+            with self.assertRaises(pdo.SessionError) as refused:
+                pdo.run(args, Backend(board), Clock())
+            self.assertIn(why, str(refused.exception))
+            self.assertEqual((board.writes, (root / "session").exists()), ([], False))
+            # Only the holder removes a lock: the busy one stays, no other is left behind.
+            self.assertEqual(Path(str(path) + ".lock").exists(), path is busy)
+
+    def test_the_lock_is_released_when_the_session_fails(self):
+        path = self.ledger()
+
+        class Broken(Backend):
+            def open(self, device, baud):
+                raise OSError("port gone")
+        root = Path(tempfile.mkdtemp())
+        (root / "plan.json").write_text(json.dumps(plan(*self.STEPS)), encoding="utf-8")
+        args = Args(root / "plan.json", root / "session")
+        args.campaign = path
+        with self.assertRaises(OSError):
+            pdo.run(args, Broken(Board()), Clock())
+        self.assertFalse(Path(str(path) + ".lock").exists())
 
 
 if __name__ == "__main__":

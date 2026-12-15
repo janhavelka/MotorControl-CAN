@@ -2288,5 +2288,55 @@ class MixedLines(unittest.TestCase):
                              "refused", refusal)
 
 
+# Backlog S68: seven retained s2_pdo.py session directories (for example 20261116-p51-preflight) hold a K
+# (COMM) record whose END line prints no tail, traffic or loss counts; the checker raised KeyError 'tail'.
+COMM_RECORD = join((
+    "COMM admitted node=1 groups=1 uploads=1; typed reads only, no write; no retry",
+    "COMM id=1 node=1 failure=0 groups=1 published=1 group=1 outcome=1 uncertain=0 status=0 detail=0 "
+    "terminals=1 grants=1 admission=0 gap=3999",
+    "RESULT op=1 req=1 oreq=2 step=1 object=1005:00 dir=0 outcome=0 ack=1 possible=1 uncertain=0 "
+    "abort=00000000 cleanup=0 size=4 data=80000000 admitted=77394990 completed=77397991 ne=1 reason=0 st=3f",
+    "END comm terminals=1 groups=1; typed uploads only, nothing written; r=release",
+    "COMM record released; channel uncertainty unchanged"))
+
+
+class UnsupportedFormat(unittest.TestCase):
+    def session(self, temporary, request=None):
+        directory = Path(temporary) / "pdo-session"
+        directory.mkdir()
+        (directory / "session.json").write_text(json.dumps({"command": "pdo-session", "started_utc": "fixture"}),
+                                                encoding="utf-8")
+        (directory / "plan.json").write_text('{"steps": [{"send": "K1"}, {"send": "r"}]}', encoding="utf-8")
+        (directory / "rx.bin").write_bytes(COMM_RECORD)
+        if request is not None:
+            (directory / "request.json").write_text(json.dumps(request), encoding="utf-8")
+        return directory
+
+    def test_pdo_session_directory_is_named_unsupported_not_raised(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = self.session(temporary)
+            report = evidence.replay_capture(directory, manifest=directory / "absent.json")
+            self.assertEqual(report.verdict, "unsupported")
+            self.assertEqual(warnings(report), {"unsupported_format"})
+            self.assertIn("s2_pdo.py analyze", report.warnings[0]["detail"])
+            self.assertEqual((report.errors, report.command, report.kinds["END"]), ([], "pdo-session", 1))
+            with mock.patch("builtins.print") as printed:
+                self.assertEqual(evidence.main([str(directory)]), 1)
+            self.assertIn(": unsupported ", printed.call_args_list[0].args[0])
+
+    def test_end_line_without_tail_counts_is_checked_not_raised(self):
+        report = evidence.replay_bytes(COMM_RECORD)
+        self.assertNotIn("end_differs_from_header", codes(report))
+        report = evidence.replay_bytes(COMM_RECORD.replace(b"END comm terminals=1", b"END comm terminals=2"))
+        self.assertIn("end_differs_from_header", codes(report))
+
+    def test_a_request_json_keeps_the_bench_capture_checks(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = self.session(temporary, {"command": "ping", "status": "captured"})
+            report = evidence.replay_capture(directory, manifest=directory / "absent.json")
+            self.assertNotEqual(report.verdict, "unsupported")
+            self.assertNotIn("unsupported_format", warnings(report))
+
+
 if __name__ == "__main__":
     unittest.main()

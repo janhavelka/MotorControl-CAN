@@ -129,6 +129,23 @@ Examples, console and tools:
 - `firmwareStackFreeBytes` is removed from `examples/common/EspProbeMain.h`.
 - `scripts/s2_bench.py` needs `--campaign PATH` for motion routes;
   `--released-by-recorded-stop` is removed.
+- `scripts/s2_evidence.py` gives an `s2_pdo.py` session directory (`session.json` naming
+  `pdo-session`, no `request.json`) the verdict `unsupported` and exit status 1 instead of
+  judging it as one `s2_bench.py` request; `s2_pdo.py analyze` reads those. An `END comm` or
+  `END discovery` line, which prints no tail counts, no longer raises `KeyError` (backlog
+  S68: seven retained sessions with a `K` record raised; 78 retained sessions change
+  verdict, no `s2_bench.py` capture does).
+- `scripts/s2_pdo.py run` waits for `END network` after every `n` step, named in the plan or
+  not (5 s by default), and counts a watch as running from its `PDOW admitted` reply, so an
+  early end sends `P0` before the watch's `PDOW_BEGIN` has printed. Prompt 66 run 294 sent
+  `N2,r` into the listing (refused) and left its 60 s watch running, which refused runs 295
+  and 297 (backlog S46). New `--campaign LEDGER` holds the `s2_bench.py` ledger's lock for
+  the session and records the ledger's state without appending an entry; new
+  `--watch-wait-s S` waits, bounded, for an earlier session's watch to end.
+- `scripts/s2_pdo.py run` reprints a held record once with `d` when its terminal cannot be
+  parsed and lets the reprint decide; when no copy parses, or for an NMT result, it sends
+  one `r` and still ends the plan. J1 on `fbb506ac` (prompt 66 g13) lost header bytes on the
+  console and left its PDO record held, so the next `J` was refused (backlog S39).
 
 ### Package, build and verification
 

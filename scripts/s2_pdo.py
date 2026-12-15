@@ -18,9 +18,22 @@ only source of device commands: nothing is retried, replayed or added, and no NM
 is sent on the plan's behalf. A reset (N<node>,r or N<node>,c) is an attended fault-recovery experiment:
 it invalidates every fact about that node, nothing else in the firmware sends one, and the plan must start
 a watch (P<seconds>) before it and not end it, so that the record holds the boot-up frame if one follows;
-the watch must last past the reset. If the plan ends early while a watch runs, only "P0" is sent, and
-while a capture collects, only "C0"; each ends local work and sends nothing on CAN. Whatever state
-the drives were left in, Operational included, is recorded and reported, not repaired.
+the watch must last past the reset. If the plan ends early while a watch runs (admitted, even before
+its PDOW_BEGIN line), only "P0" is sent, and while a capture collects, only "C0"; each ends local work
+and sends nothing on CAN. Whatever state the drives were left in, Operational included, is recorded
+and reported, not repaired.
+
+An n step waits for its listing's "END network" line, named or not: the firmware refuses most commands
+until then. A record whose terminal copy cannot be parsed (console loss) is printed once more with one
+"d" and the reprint is checked instead; if that copy cannot be parsed either, or the record has no dump
+(an NMT result), one "r" releases it, so that it does not block the next session, and the plan still
+ends. d and r are local: they send nothing on CAN, and a release keeps configuration and uncertainty.
+
+--campaign names an s2_bench.py campaign ledger: the session holds its lock file from before the ledger
+is read until session.json is written, refuses a busy, missing or broken ledger, and records the
+ledger's entry count and last digest. It appends no entry: the ledger counts s2_bench.py's motion and
+settings sends only. --watch-wait-s lets the preflight wait, bounded, for a watch an earlier session
+left running to print its PDOW_END, then ping once more; it sends nothing else meanwhile.
 
 analyze: replays rx.bin offline through the s2_evidence grammar and reports, per received ID, the
 watch's frames and on-device statistics, every NMT request with its TX completion time, the first
@@ -45,6 +58,7 @@ import re
 import subprocess
 import sys
 
+import s2_bench as bench
 import s2_evidence as evidence
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,6 +68,13 @@ PING_TIMEOUT_S = 3.0
 DEFAULT_TIMEOUT_S = 3.0
 WATCH_STOP_S = 5.0
 CAPTURE_STOP_S = 30.0  # A stopped capture's record prints after the end: up to 137 lines.
+DUMP_S = 30.0  # A d reprints a whole held record, a capture's up to 137 lines.
+DUMP_REFUSALS = ("DUMP unavailable", "DUMP refused")
+# The n listing ends with this line; until then the firmware refuses most commands (main.cpp networkDump).
+# Prompt 66 run 294 sent N2,r on the listing's first NETWORK line and it was refused (backlog S46).
+NETWORK_END = "END network"
+NETWORK_END_S = 5.0  # What the retained prompt 66 plans gave the two-node listing.
+WATCH_WAIT_LIMIT_S = 3600  # The longest watch a P line starts.
 # Replies that end a plan: the firmware refused the command, so nothing after it may follow.
 REFUSALS = ("PDO_LINE refused", "PDO_READ refused", "PDO_WRITE refused", "PDO_CONFIG refused", "PDOW refused",
             "PDOW_STOP refused",
@@ -195,6 +216,8 @@ def check_plan(plan):
                 raise SessionError("step %d: %s" % (number, line_problem(text)))
             if not isinstance(step.get("expect"), str) or not step["expect"]:
                 raise SessionError("step %d: a send needs the reply it expects" % number)
+            if text == "n":
+                step = network_step(number, step)
         elif "wait_s" not in step:
             raise SessionError("step %d neither sends nor waits" % number)
         for key in ("timeout_s", "end_timeout_s", "wait_s"):
@@ -231,6 +254,19 @@ def check_plan(plan):
         held = check_release(number, step, held)
         steps.append(step)
     return steps
+
+
+def network_step(number, step):
+    """The step to run for an n: it ends at the listing's END network line, whether the plan names it or
+    not, so that no later step is sent while the listing still prints. Without a named end the wait is
+    NETWORK_END_S. A step that expects the END line itself already ends there."""
+    if step["expect"].startswith(NETWORK_END):
+        if "end" in step:
+            raise SessionError("step %d: n expects %r, its own end; name no other" % (number, step["expect"]))
+        return step
+    if step.get("end", NETWORK_END) != NETWORK_END:
+        raise SessionError("step %d: the n listing ends at %r, not %r" % (number, NETWORK_END, step["end"]))
+    return dict(step, end=NETWORK_END, end_timeout_s=step.get("end_timeout_s", NETWORK_END_S))
 
 
 def check_release(number, step, held):
@@ -352,10 +388,12 @@ def _answer(expect):
 
 
 def watch_running(lines):
-    """True when the last PDOW_BEGIN in the capture has no PDOW_END after it."""
+    """True when the last watch admitted or begun in the capture has no PDOW_END after it. The admission
+    counts: while an n listing prints, PDOW_BEGIN follows the listing's end (prompt 66 run 294, whose
+    60 s watch was left running and refused runs 295 and 297; backlog S46)."""
     running = False
     for line in lines:
-        if line.startswith("PDOW_BEGIN "):
+        if line.startswith(("PDOW admitted", "PDOW_BEGIN ")):
             running = True
         elif line.startswith("PDOW_END "):
             running = False
@@ -692,6 +730,49 @@ def capture_running(lines):
     return running
 
 
+def redump(step, entry, capture, clock):
+    """Recheck an unparsed terminal on one reprint of the held record (d); returns the reprint's
+    problem, or the first copy's when the record has no dump or no complete reprint arrives.
+
+    Backlog S39: J1 on fbb506ac (prompt 66 g13) lost bytes of its PDO header on the console; the device
+    had confirmed 1800:02=ff, but the host stopped with the record held and the next J was refused."""
+    problem = entry["unparsed"]
+    if HOLDS[step["send"][0]] == "nmt":
+        return problem  # An NMT result has no dump: main.cpp answers d with DUMP unavailable.
+    end = CHECKED[step["send"][0]][1]
+    start = len(capture.lines)
+    capture.send(b"d")
+    item = {"sent": "d", "tx_hex": b"d".hex(), "utc": clock.utc()}
+    entry["redump"] = item
+    found = capture.until(DUMP_S, lambda line: line.startswith((end,) + DUMP_REFUSALS), start)
+    if found is None:
+        item["outcome"] = "no_end"
+        return problem
+    item.update(end=found[1], end_line=found[0] + 1)
+    if not found[1].startswith(end):
+        item["outcome"] = "refused"
+        return problem
+    problem = terminal_problem(step, capture.lines[start:found[0] + 1])
+    item["outcome"] = "unparsed" if problem and problem.endswith("_unparsed") else \
+        "failed" if problem else "parsed"
+    return problem
+
+
+def release_unparsed(step, capture, clock):
+    """One r for a record whose terminal no copy showed: it would otherwise refuse the next session's
+    work. The release is local and keeps the firmware's configuration and uncertainty."""
+    wanted = RELEASE_LINES[HOLDS[step["send"][0]]]
+    start = len(capture.lines)
+    capture.send(b"r")
+    item = {"step": "cleanup", "sent": "r", "tx_hex": b"r".hex(), "utc": clock.utc(), "expect": wanted}
+    found = capture.until(DEFAULT_TIMEOUT_S, _answer(wanted), start)
+    if found is None:
+        item["outcome"] = "no_release_reply"
+    else:
+        item.update(reply=found[1], outcome="released" if found[1].startswith(wanted) else "release_refused")
+    return item
+
+
 def run_steps(steps, capture, clock):
     """Send the plan; returns (step results, stop reason). Stops at the first refusal or silence."""
     results = []
@@ -731,11 +812,17 @@ def run_steps(steps, capture, clock):
                     break
                 entry.update(end=end[1], end_line=end[0] + 1)
                 problem = terminal_problem(step, capture.lines[index:end[0] + 1])
+                if problem and problem.endswith("_unparsed"):
+                    # A damaged copy is no device result: the held record is printed once more.
+                    entry["unparsed"] = problem
+                    problem = redump(step, entry, capture, clock)
                 if problem:
                     # The work ended without its stated success: nothing that depends on it is sent.
                     entry["outcome"] = "terminal_failed"
                     entry["problem"] = problem
                     reason = "terminal_failed"
+                    if problem.endswith("_unparsed"):
+                        results.append(release_unparsed(step, capture, clock))
                     break
             entry["outcome"] = "answered"
         else:
@@ -781,15 +868,27 @@ def check_identity(port, serial_number, ports):
     return {"port": named[0].device, "serial": named[0].serial_number, "vid": named[0].vid, "pid": named[0].pid}
 
 
-def preflight(capture, steps=()):
-    """Ping once; refuse unless the image speaks the plan's lines and holds no soak or trial record."""
-    capture.until(0.2, lambda line: False)  # Retain whatever already waits; never flush unseen evidence.
+def ping(capture):
+    """(line index, PONG fields) of one p, or (None, None) when no PONG arrives."""
     start = len(capture.lines)
     capture.send(b"p")
     found = capture.until(PING_TIMEOUT_S, lambda line: line.startswith("PONG "), start)
     if found is None:
+        return None, None
+    return found[0], dict(word.split("=", 1) for word in found[1].split()[1:] if "=" in word)
+
+
+def preflight(capture, steps=(), watch_wait_s=0.0):
+    """Ping; refuse unless the image speaks the plan's lines and holds no soak or trial record. With
+    watch_wait_s, a watch already running is given that long to print its PDOW_END, then one more p
+    decides; nothing else is sent meanwhile."""
+    capture.until(0.2, lambda line: False)  # Retain whatever already waits; never flush unseen evidence.
+    index, values = ping(capture)
+    if values is not None and values.get("watch", "0") != "0" and watch_wait_s > 0 and \
+            capture.until(watch_wait_s, lambda line: line.startswith("PDOW_END "), index + 1) is not None:
+        index, values = ping(capture)
+    if values is None:
         return None, "no_ping"
-    values = dict(word.split("=", 1) for word in found[1].split()[1:] if "=" in word)
     letters = {step["send"][0] for step in steps if len(step.get("send", "")) > 1 and step["send"][0] in PDO_LETTERS}
     if values.get("pdo") not in PDO_PROTOCOLS:
         return values, "image_without_pdo_lines"
@@ -839,30 +938,70 @@ class RealBackend:
         return port
 
 
+def hold_campaign(path, clock):
+    """--campaign: the ledger's lock, held for the whole session as s2_bench.py holds it, and the ledger
+    state the session records. A busy, missing or broken ledger refuses the session before anything is
+    created or sent. No entry is appended: Campaign.load admits only s2_bench.py's send, result and
+    paired reservation entries, and a PDO plan is none of them."""
+    lock = bench.CampaignLock(path)
+    try:
+        lock.acquire(clock)
+        ledger = bench.Campaign(path, False).load()
+    except bench.Refused as error:
+        lock.release()
+        raise SessionError(str(error))
+    return lock, {"ledger": str(path), "lock": str(lock.path), "entries": len(ledger.entries),
+                  "last_digest": ledger.last_digest}
+
+
+def dry_run(args, plan, steps, output):
+    print("plan %s: %d steps; %s" % (args.plan, len(steps), plan["purpose"]))
+    for number, step in enumerate(steps, 1):
+        print("  %2d %s" % (number, json.dumps(step)))
+    if args.campaign is not None:
+        lock = bench.CampaignLock(args.campaign).path
+        try:
+            state = "%d entries" % len(bench.Campaign(args.campaign, False).load().entries)
+        except bench.Refused as error:
+            state = "would refuse: %s" % error
+        print("campaign %s: %s; would hold %s for the whole session%s" %
+              (args.campaign, state, lock, "; would refuse now: campaign busy" if lock.exists() else ""))
+    print("would write %s; touches nothing now" % output)
+    return 0
+
+
 def run(args, backend=None, clock=None):
     plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
     steps = check_plan(plan)
     output = Path(args.output)
     if args.dry_run:
-        print("plan %s: %d steps; %s" % (args.plan, len(steps), plan["purpose"]))
-        for number, step in enumerate(steps, 1):
-            print("  %2d %s" % (number, json.dumps(step)))
-        print("would write %s; touches nothing now" % output)
-        return 0
+        return dry_run(args, plan, steps, output)
     if output.exists():
         raise SessionError("%s exists; evidence is never overwritten" % output)
     backend = backend or RealBackend()
     clock = clock or RealClock()
     usb = check_identity(args.port, args.serial, backend.comports())
+    lock, campaign = hold_campaign(args.campaign, clock) if args.campaign is not None else (None, None)
+    try:
+        return run_session(args, plan, steps, output, backend, clock, usb, campaign)
+    finally:
+        if lock is not None:
+            lock.release()
+
+
+def run_session(args, plan, steps, output, backend, clock, usb, campaign):
+    """Everything after the refusals: the session directory, the plan's steps and the capture."""
     output.mkdir(parents=True)
     (output / "plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
     session = {"command": "pdo-session", "started_utc": clock.utc(), "usb": usb, "argv": sys.argv[1:],
                "plan_file": str(args.plan), "baud": args.baud, "reset": False, "retry": False, "tools": tool_digests(),
-               **repository_state()}
+               "watch_wait_s": args.watch_wait_s, **repository_state()}
+    if campaign is not None:
+        session["campaign"] = campaign
     port = backend.open(usb["port"], args.baud)
     capture = Capture(port, clock)
     try:
-        pong, refusal = preflight(capture, steps)
+        pong, refusal = preflight(capture, steps, args.watch_wait_s)
         session["pong"] = pong
         if refusal:
             session.update(reason=refusal, steps=[])
@@ -1163,6 +1302,13 @@ def analyze(directory):
     return report
 
 
+def watch_wait(text):
+    value = float(text)
+    if not 0 <= value <= WATCH_WAIT_LIMIT_S:
+        raise argparse.ArgumentTypeError("%s is not 0..%d s" % (text, WATCH_WAIT_LIMIT_S))
+    return value
+
+
 def arguments(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="action", required=True)
@@ -1174,6 +1320,11 @@ def arguments(argv):
     r.add_argument("--output", required=True, help="New session directory")
     r.add_argument("--tail-s", type=float, default=1.0, help="Capture after the last step (default 1 s)")
     r.add_argument("--dry-run", action="store_true", help="Print the plan; touches nothing")
+    r.add_argument("--campaign", type=Path, help="Existing s2_bench.py campaign ledger: hold its lock for the "
+                   "session and record its state; no entry is appended")
+    r.add_argument("--watch-wait-s", type=watch_wait, default=0.0,
+                   help="Wait up to this long (0..%d s) for a running watch's PDOW_END before refusing "
+                        "(default 0)" % WATCH_WAIT_LIMIT_S)
     a = sub.add_parser("analyze", help="Analyze one retained session offline")
     a.add_argument("directory")
     a.add_argument("--json", help="New JSON file for the full report")

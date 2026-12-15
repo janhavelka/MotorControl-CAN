@@ -454,13 +454,14 @@ python scripts/s2_evidence.py CAPTURE... --report NEW.json --transitions NEW.jso
 | `incomplete` | Output missing or damaged: truncation, a dropped or corrupt line, a boot during the record, a failed capture |
 | `inconsistent` | Contradiction: wrong run, node, channel, object, width, bytes, stale or duplicated frame |
 | `control` / `refused` | A console response or refusal, with no SDO record |
+| `unsupported` | An `s2_pdo.py` session directory (`session.json` names `pdo-session`); not checked here, use `s2_pdo.py analyze` |
 
 It checks the requested byte and procedure, operation and step identities, node and
 channel, address, subindex and direction, actual width and bytes against the wire
 frame, terminal and traffic counts, and start and end completeness. Controller and
 node epochs are checked only on lines that carry them: `epoch` on `TRAFFIC` and `ne` on
 `RESULT` from the soak image on, and `not_emitted` for older captures. Exit status is nonzero
-for `incomplete` and `inconsistent`, and `--require-complete` adds `failed-evidence`.
+for `incomplete`, `inconsistent` and `unsupported`, and `--require-complete` adds `failed-evidence`.
 
 A raw upload is never a typed success, so `typed_successes` counts only typed
 `EVIDENCE` terminals. The one-byte `1009`/`100A` replies stay listed against their

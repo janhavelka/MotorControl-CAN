@@ -2,7 +2,9 @@
 """Replay retained S2 bench captures offline; never opens a port or edits evidence.
 
 A capture is an output directory of scripts/s2_bench.py: rx.bin (authoritative
-bytes), rx.txt and request.json. GRAMMAR below describes bench text records;
+bytes), rx.txt and request.json. An s2_pdo.py session directory (session.json,
+no request.json) gets the verdict "unsupported": scripts/s2_pdo.py analyze reads
+it. GRAMMAR below describes bench text records;
 interleaved shared-console JSONL uses console_jsonl's existing record rules. To
 support a new bench record add one row, and name its signals to have it reach
 the transition log. Lines matching no row are preserved and counted, never dropped.
@@ -1726,16 +1728,18 @@ def _check_record(report, records, expect):
     elif "tail" in values and len(tail) > values["tail"]:
         report.warn("tail_grew_during_dump", header.number,
                     "tail header %d found %d" % (values["tail"], len(tail)))
-    if end:
+    # END comm and END discovery carry no tail, traffic or loss counts (backlog S68): compare
+    # only the counts an END line prints.
+    if end and "tail" in end:
         if end["tail"] != len(tail):
             code = "count_short" if len(tail) < end["tail"] else "count_excess"
             report.error(code, ends[0].number, "tail END %d found %d" % (end["tail"], len(tail)))
         if end["tail"] < values.get("tail", 0) or end["tailLost"] < values.get("tailLost", 0):
             report.error("end_differs_from_header", ends[0].number, "tail count or loss went backwards")
-        for name in ("terminals", "traffic", "lost"):
-            if end[name] != values.get(name, 0):
-                report.error("end_differs_from_header", ends[0].number, name)
         report.tail_lost = report.tail_lost or bool(end["tailLost"])
+    for name in ("terminals", "traffic", "lost"):
+        if name in end and end[name] != values.get(name, 0):
+            report.error("end_differs_from_header", ends[0].number, name)
     _check_duplicates(report, records)
     _check_frames_order(report, traffic)
     _check_frames_order(report, tail)
@@ -3228,12 +3232,44 @@ def _manifest_state(directory, manifest_path, report):
     return "match" if set(states) == {"match"} else "absent"
 
 
+def _pdo_session(directory):
+    """session.json of an s2_pdo.py session directory, else None. Such a directory holds a whole plan
+    (several records, releases, watches) and no request.json; this checker's record rules describe one
+    s2_bench request, so it names the format instead of judging it (backlog S68)."""
+    path = directory / "session.json"
+    if (directory / "request.json").is_file() or not path.is_file():
+        return None
+    try:
+        session = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        return None
+    return session if isinstance(session, dict) and session.get("command") == "pdo-session" else None
+
+
+def _unsupported(directory, data, session, manifest):
+    """A parsed but unjudged report: records for session-level boot tracking, no record checks."""
+    report = Report(path=str(directory), bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+    report.command = session["command"]
+    report.started_utc = session.get("started_utc", "")
+    report.records, _ = parse_bytes(data)
+    report.kinds.update(record.kind for record in report.records)
+    report.warn("unsupported_format", None,
+                "s2_pdo.py session directory; check it with scripts/s2_pdo.py analyze")
+    report.manifest = _manifest_state(directory, manifest, report)
+    report.verdict = "unsupported"
+    return report
+
+
 def replay_capture(directory, expect_operation=None, manifest=MANIFEST):
-    """Replay one retained directory read-only. rx.bin is authoritative."""
+    """Replay one retained directory read-only. rx.bin is authoritative. An s2_pdo.py session
+    directory gets the verdict "unsupported" and no record checks."""
     directory = Path(directory)
     binary, text = directory / "rx.bin", directory / "rx.txt"
     source = binary if binary.is_file() else text
     data = source.read_bytes() if source.is_file() else b""
+    session = _pdo_session(directory)
+    if session is not None:
+        return _unsupported(directory, data, session, manifest)
     request = directory / "request.json"
     meta = json.loads(request.read_text(encoding="utf-8")) if request.is_file() else {}
     report = replay_bytes(data, meta, str(directory), expect_operation)
@@ -3347,7 +3383,7 @@ def main(argv=None):
             print("  width %(object)s actual=%(actual)d documented=%(documented)d (%(evidence)s)" % item)
         for item in report.typed_width_failures:
             print("  typed width failure %(object)s wire=%(actual_wire_width)d abort=%(abort)s" % item)
-        if report.verdict in ("inconsistent", "incomplete"):
+        if report.verdict in ("inconsistent", "incomplete", "unsupported"):
             status = 1
         if args.require_complete and report.verdict != "complete":
             status = 1
