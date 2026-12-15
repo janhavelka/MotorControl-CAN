@@ -723,7 +723,7 @@ ordinary TX during an admitted transfer; it never renews the overall deadline.
 
 A boot-up is not a state report. CiA 301 sends it as the last act of
 initialization, after which the node enters Pre-operational, or Operational if
-it starts itself ([principles](reference/canopen_principles/principles.md),
+it starts itself ([principles](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reference/canopen_principles/principles.md),
 section 3). So `serviceEligibility` treats a current boot-up (raw
 `NodeSnapshot::nmt` `INITIALIZING`) as an unknown exact state with
 `exactNmtKnown` false: probe uploads, drain markers and the best-effort stop are

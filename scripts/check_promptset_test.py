@@ -53,26 +53,37 @@ class PromptSequenceTests(unittest.TestCase):
         original_read_bytes = Path.read_bytes
         original_is_file = Path.is_file
         original_exists = Path.exists
+        resolved = {}
+
+        def key(path):
+            # Path.resolve() is slow on Windows and one checker run asks about thousands of
+            # paths, many repeatedly. Resolving each path once, and only when a stand-in set is
+            # given, kept the suite well inside its CTest limit; resolving on every call reached
+            # it on a hosted Windows runner (run 49585305002, 2026-12-15).
+            found = resolved.get(path)
+            if found is None:
+                found = resolved[path] = path.resolve()
+            return found
 
         def read(path, *args, **kwargs):
-            if path.resolve() in replacements:
-                return replacements[path.resolve()]
+            if replacements and key(path) in replacements:
+                return replacements[key(path)]
             return original_read(path, *args, **kwargs)
 
         def read_bytes(path):
-            if path.resolve() in present_files:
-                return present_files[path.resolve()]
+            if present_files and key(path) in present_files:
+                return present_files[key(path)]
             return original_read_bytes(path)
 
         def is_file(path):
-            if path.resolve() in present_files:
+            if present_files and key(path) in present_files:
                 return True
-            return path.resolve() not in missing_files and original_is_file(path)
+            return not (missing_files and key(path) in missing_files) and original_is_file(path)
 
         def exists(path):
-            if path.resolve() in present_files:
+            if present_files and key(path) in present_files:
                 return True
-            return path.resolve() not in missing_files and original_exists(path)
+            return not (missing_files and key(path) in missing_files) and original_exists(path)
 
         output = io.StringIO()
         with patch.object(Path, "read_text", read), patch.object(Path, "read_bytes", read_bytes), \
@@ -98,8 +109,9 @@ class PromptSequenceTests(unittest.TestCase):
         self.assertEqual(code, 0, result["errors"])
         self.assertEqual(result["counts"]["stages"], 78)  # Prompts 77-78 added on 2026-11-19.
         self.assertEqual(result["counts"]["archived_stages"], 55)  # 30 archived on 2026-12-07, 25 on 2026-12-08.
-        # Family reference packs added on 2026-11-19 (docs/reference/<pack>/SOURCES.json).
-        self.assertEqual(result["counts"]["hashed_artifacts"], 338)
+        # Family reference packs added on 2026-11-19 (docs/reference/<pack>/SOURCES.json), plus
+        # the two canopen_supervision records added on 2026-12-15.
+        self.assertEqual(result["counts"]["hashed_artifacts"], 340)
         # The maxon originals and extracts are local-only: verified when present, else absent.
         self.assertEqual(result["counts"]["local_only_artifacts"]
                          + result["counts"]["local_only_absent"], len(MAXON_LOCAL_ONLY))
@@ -109,7 +121,7 @@ class PromptSequenceTests(unittest.TestCase):
         code, result = self.check_with(missing_files=MAXON_LOCAL_ONLY | folders)
         self.assertEqual(code, 0, result["errors"])
         self.assertEqual(result["counts"]["local_only_absent"], len(MAXON_LOCAL_ONLY))
-        self.assertEqual(result["counts"]["hashed_artifacts"], 338)
+        self.assertEqual(result["counts"]["hashed_artifacts"], 340)
 
     def test_missing_reference_file_without_local_only_retention_is_rejected(self):
         manifest = json.loads(MAXON_SOURCES.read_text(encoding="utf-8"))

@@ -92,7 +92,7 @@ reaches its commanded speed in the `6083` time (348 runs in both directions, 143
 2000 ms). In 191 runs with unequal values `6083` set it, not `6084`. A move too short to reach
 its speed ran as a triangle at the same acceleration, with its peak below the commanded speed
 (2026-12-15, node 2, image V, runs 700 and 702 of the
-[attended campaign](bench/20261210-attended/README.md)): 1000 counts at 120 rpm with
+[attended campaign](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/bench/20261210-attended/README.md)): 1000 counts at 120 rpm with
 `6083`/`6084` 1000 ms peaked near 85 rpm after 0.71 s, and 500 counts at 60 rpm with
 2000/500 ms peaked near 38 rpm after 1.26 s; every `6064` poll lay within 1.1 to 1.5 counts
 RMS of that law. In the second move the end deceleration followed `6084` (about 120 rpm/s), not
