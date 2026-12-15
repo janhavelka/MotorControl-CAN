@@ -668,6 +668,25 @@ Examples, console and tools:
   run 709) the record read `passive` and then `none`. On image X (run 735) a retained read
   of node 1 held node 2's reboot recheck as `read_context` (`wait_ms` 871 to 8649) until
   `release`.
+- Checked startup: a reboot recheck no longer waits out its 10 s budget on a route that no
+  reuse marker can reopen. On S2 image X (2026-12-15) node 2 was powered off through a
+  `startup start continue`: the recipe's probe (`1000:00`), the owner's marker (`1018:01`)
+  and two presence probe markers (`1018:02`, `1018:03`) timed out and filled the four
+  retained pairs exactly, so nothing refused reuse and no listed object was left. The
+  boot-up keeps retained pairs, so after the power-up every recheck stayed `wait=step`
+  until its cutoff, `startup end` stayed `release_unresolved`, and `reuse accept` was
+  refused because nothing was refused; only an MCU reset reopened the route. The check
+  now ends `unresolved` at once when the policy is `NONE`, reuse is refused, or every
+  listed object is a retained or the last completed pair on an otherwise idle route
+  (`StartupAxisReport::markerUnavailable`, `marker_unavailable` in `startup show AXIS
+  wait`). `CanBusOwner::reacceptReuse` (`reuse accept`) also takes the policy's one step on
+  an unresolved route without a refusal when no step waits: under
+  `ACCEPTED_RISK_WITH_MARKER` it reports `MARKER_UNAVAILABLE` and sends nothing, under
+  `ACCEPTED_RISK_WITHOUT_MARKER` it reopens the route without a marker. Startup stays
+  engaged; the way back is `useaddr 2`, `reuse nomarker`, `reuse accept`, `reuse marker`,
+  `startup start continue`, `startup ack 1`, `startup end`. No retry, marker or NMT
+  command is added. Host-tested (`testStartupMarkersExhausted`, `sdo_reconciliation_test`);
+  not yet run on the bench.
 - CANopen adapter: a boot-up no longer holds a node in Initializing. CiA 301 sends the
   boot-up as the last act of initialization, after which the node enters Pre-operational,
   or Operational if it starts itself, so `serviceEligibility` now treats a current boot-up

@@ -557,11 +557,9 @@ void StartupChecks::startStep(uint64_t now) noexcept {
         }
     }
     if (services_.unresolved(channel_)) {
-        if (step_ == 0 && (bootRepair_ & bit(channel_))) {
-            startDrain(target, now);
-        } else {
-            phase_ = Phase::WAIT_STEP; // An existing timeout resync may still retire its route.
-        }
+        // An observed boot permits this check's single explicit marker. Otherwise an existing timeout resync,
+        // or another owner's marker, may still retire the route.
+        startDrain(target, now, step_ == 0 && (bootRepair_ & bit(channel_)));
         return;
     }
     const auto& a = table_.axes[channel_];
@@ -617,11 +615,14 @@ void StartupChecks::startStep(uint64_t now) noexcept {
     if (!grantNext(now))
         app_.cancelRead(now);
 }
-void StartupChecks::startDrain(const L::ReadTarget& target, uint64_t now) noexcept {
+void StartupChecks::startDrain(const L::ReadTarget& target, uint64_t now, bool send) noexcept {
+    phase_ = Phase::WAIT_STEP;
     MotorControlCANOwner::SdoReuse reuse;
+    // Under NONE or refused reuse no marker or resync step can come without an explicit decision.
     if (!owner_.sdoReuse(target.channel.binding, reuse) ||
         reuse.policy == MotorControlCANOwner::SdoReusePolicy::NONE || services_.reuseRefused(channel_) ||
-        markerSerial_ == UINT32_MAX) {
+        (send && markerSerial_ == UINT32_MAX)) {
+        reports_[channel_].markerUnavailable = true;
         finish(StartupOutcome::UNRESOLVED);
         return;
     }
@@ -639,19 +640,34 @@ void StartupChecks::startDrain(const L::ReadTarget& target, uint64_t now) noexce
                               device_.readOptions(L::ReadKind::PROBE, false).responseTimeoutUs;
     C::SdoDrainPremises accepted;
     accepted.soleClient = accepted.orderedServer = true; // Existing policy's stated, unproved risk.
-    phase_ = Phase::WAIT_STEP;
     for (unsigned i = 0; i < reuse.markerCount; ++i) {
         marker.index = reuse.markers[i].index;
         marker.subindex = reuse.markers[i].subindex;
         marker.size = reuse.markers[i].size;
         if (!services_.checkDrain(channel_, marker, accepted, now))
             continue;
+        if (!send)
+            return; // Another owner's marker can still reopen the route.
         if (owner_.admitDrainMarker(marker, now, marker_) == MotorControlCANOwner::BusAdmission::ACCEPTED) {
             bootRepair_ &= uint8_t(~bit(channel_));
             ++markerSerial_;
             phase_ = Phase::DRAIN;
         }
         return;
+    }
+    // No listed object passed. Local work, a pending owner step or the controller or NMT state can refuse
+    // them for a while; on an otherwise idle route that state would allow a read on, the refusal lasts: each
+    // object is a retained or the last completed pair, so no marker, this check's or another owner's, can
+    // reopen the route. On the S2 bench (image X, 2026-12-15) a powered-off node's probe (1000:00), the
+    // owner's marker and two presence probe markers retained all four, the boot-up kept them, and the
+    // recheck waited out its budget. Only an explicit decision can start a step there
+    // (CanBusOwner::reacceptReuse), and the console refuses it while the recipe runs, so the check ends now
+    // and says so.
+    const auto* session = app_.axis(target.channel.binding);
+    if (owner_.nodeRepairIdle(channel_, session ? session->sequence() : SequenceId()) &&
+        owner_.localTxRetired(channel_) && services_.bestEffortEligible(channel_, now)) {
+        reports_[channel_].markerUnavailable = true;
+        finish(StartupOutcome::UNRESOLVED);
     }
 }
 void StartupChecks::finishDrain(uint64_t now) noexcept {

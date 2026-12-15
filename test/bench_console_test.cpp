@@ -6,6 +6,9 @@
 #include "BenchConsole.h"
 #include "BenchRoute.h"
 #include "HeadlessJob.h"
+#include "NodeSupervisor.h"
+#include "SupervisedTransfer.h"
+#include "SupervisorRecovery.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -2341,8 +2344,22 @@ struct RuntimeLanes {
     E::CanRuntimeDetail::IngressState ingress;
     E::HeadlessJob job;
     E::CanRuntimeMotion runtime;
-    explicit RuntimeLanes(Rig& r) : job(ingress), runtime(r.live->console(), r.firmware.owner(), ingress, job) {
+    E::NodeSupervisorSlot rows[E::CAN_RUNTIME_AXES];
+    E::SupervisorEvent trace[8];
+    E::NodeSupervisor supervisor;
+    E::SupervisorRepairSlot repairs[E::CAN_RUNTIME_AXES];
+    E::SupervisedTransfer transfers[E::CAN_RUNTIME_AXES];
+    E::SupervisorRecovery recovery;
+    explicit RuntimeLanes(Rig& r, bool repair = false)
+        : job(ingress), runtime(r.live->console(), r.firmware.owner(), ingress, job),
+          supervisor(r.firmware.owner(), r.services, rows, E::CAN_RUNTIME_AXES, trace, 8),
+          recovery(r.firmware.owner(), ingress, repairs, E::CAN_RUNTIME_AXES) {
         CHECK(E::canRuntimeConfigure(ingress, E::CanRuntimeHooks()));
+        if (repair) {
+            supervisor.attachInventory(&r.firmware.nodes());
+            runtime.attachRepair(supervisor, recovery, transfers, r.services, &r.firmware,
+                                 [](void* p) { return static_cast<E::FirmwareProbe*>(p)->recoverableInstall(); });
+        }
         r.live->attachRuntimeMotion(runtime);
         r.runtimeContext = this;
         r.runtime = [](void* context, uint64_t now) {
@@ -3418,6 +3435,111 @@ void testStartupWaitNamesRetainedRead() {
     CHECK(has(reply, "\"busy\":false") && has(reply, "\"wait\":\"none\",\"wait_ms\":0"));
     wholeLines(r->uart.output);
 }
+// Image X (S2 bench, 2026-12-15, .build/c1210/735-pcx2): node 2 was powered off during `startup start continue`, then
+// switched on. While it was off, four timed-out uploads retained exactly the four listed marker objects on its route:
+// the recipe's probe (1000:00), the owner's timeout marker (1018:01) and two supervisor presence probes (1018:02,
+// 1018:03). Four fit the retained pairs, so nothing refused reuse, and the boot-up keeps them. The recheck then found
+// no admissible marker and waited out its 10 s budget at every `startup start continue`; `startup end` was refused
+// release_unresolved and `reuse accept` refused, since nothing was refused. The check now ends at once and names the
+// cause, and `reuse accept` takes the policy's step on such a route.
+void testStartupMarkersExhausted() {
+    scenario = "startup markers exhausted";
+    std::unique_ptr<Rig> r(new Rig(false));
+    std::unique_ptr<RuntimeLanes> lanes(new RuntimeLanes(*r, true)); // With supervisor repair, as on the S2.
+    r->open();
+    std::unique_ptr<StartupAxes> s(new StartupAxes(*r));
+    for (unsigned i = 0; i < 2; ++i) {
+        Drive& drive = r->driver.drives[i];
+        drive.status = 0x8050;
+        drive.mode = 1;
+        drive.monitor = uint16_t(drive.monitor | L::MONITOR_RELEASED);
+    }
+    const auto toNode2 = [&r](size_t first) {
+        std::string objects;
+        for (size_t i = first; i < r->driver.requests.size(); ++i) {
+            const M::Frame& f = r->driver.requests[i];
+            if (f.id != 0x602)
+                continue;
+            char text[24];
+            std::snprintf(text, sizeof text, "%02x %04x:%02x;", unsigned(f.data[0]), unsigned(f.data[1] | f.data[2] << 8),
+                          unsigned(f.data[3]));
+            objects += text;
+        }
+        return objects;
+    };
+    CHECK(has(r->command("@1 startup start continue", 20), "\"ok\":true"));
+    s->settle();
+    CHECK(s->recipe.report(1).outcome == E::StartupOutcome::PASSED);
+    Drive& two = r->driver.drives[1];
+    two.off = true;
+    const size_t offMark = r->driver.requests.size();
+    CHECK(has(r->command("@2 startup start continue", 20), "\"ok\":true"));
+    s->settle();
+    CHECK(s->recipe.report(1).outcome == E::StartupOutcome::UNAVAILABLE && r->services.unresolved(1));
+    // A console read on node 1 is retained, as on the bench; the recheck waits for its read context.
+    CHECK(has(r->command("@3 useaddr 1", 60), "\"ok\":true"));
+    const std::string held = r->command("@4 read state", 600);
+    CHECK(has(held, "\"outcome\":\"SUCCESS\""));
+    r->turns(70000);
+    const std::string offTraffic = toNode2(offMark);
+    if (offTraffic != "40 1000:00;80 1000:00;40 1018:01;80 1018:01;40 1018:02;80 1018:02;40 1018:03;80 1018:03;")
+        std::fprintf(stderr, "node 2 off: %s\n", offTraffic.c_str());
+    CHECK(offTraffic == "40 1000:00;80 1000:00;40 1018:01;80 1018:01;40 1018:02;80 1018:02;40 1018:03;80 1018:03;");
+    CHECK(r->services.unresolved(1) && !r->services.reuseRefused(1));
+    // Switched on: boot-up without a heartbeat. The recheck starts and waits for the retained read.
+    two.off = false;
+    M::Frame boot = frame(0x702, 1);
+    boot.data[0] = 0;
+    r->driver.push(boot);
+    for (unsigned i = 0; i < 40000 && !s->recipe.busy(); ++i)
+        r->turn();
+    CHECK(s->recipe.busy() && has(r->command("@5 startup show 1 wait", 20), "\"wait\":\"read_context\""));
+    const size_t bootMark = r->driver.requests.size();
+    freeResult(*r, held, 6);
+    // Before the fix: wait=step until the 10 s cutoff.
+    const uint64_t released = r->uart.now;
+    for (unsigned i = 0; i < 40000 && s->recipe.busy(); ++i)
+        r->turn();
+    CHECK(!s->recipe.busy() && r->uart.now - released < 1000000);
+    CHECK(s->recipe.report(1).outcome == E::StartupOutcome::UNRESOLVED && s->recipe.report(1).markerUnavailable);
+    std::string reply = r->command("@7 startup show 1 wait", 20);
+    if (!has(reply, "\"outcome\":\"unresolved\",\"wait\":\"none\"") || !has(reply, "\"marker_unavailable\":true"))
+        std::fprintf(stderr, "%s\n", reply.c_str());
+    CHECK(has(reply, "\"outcome\":\"unresolved\",\"wait\":\"none\"") && has(reply, "\"marker_unavailable\":true"));
+    CHECK(has(r->command("@8 startup show 0 wait", 20), "\"marker_unavailable\":false"));
+    CHECK(toNode2(bootMark).empty()); // No marker could go; nothing went.
+    // Each further check ends the same way at once.
+    CHECK(has(r->command("@9 startup start continue", 20), "\"ok\":true"));
+    const uint64_t again = r->uart.now;
+    s->settle();
+    CHECK(r->uart.now - again < 2000000 && s->recipe.report(1).markerUnavailable && toNode2(bootMark).empty());
+    CHECK(has(r->command("@10 startup end", 60), "release_unresolved"));
+    // The explicit way back while the console stays engaged: reopen the route without a marker, which sends
+    // nothing, then return to the marker policy and check again.
+    CHECK(has(r->command("@11 useaddr 2", 60), "\"ok\":true"));
+    CHECK(has(r->command("@12 reuse nomarker", 20), "\"reuse_policy\":\"ACCEPTED_RISK_WITHOUT_MARKER\""));
+    reply = r->command("@13 reuse accept", 20);
+    if (!has(reply, "\"ok\":true"))
+        std::fprintf(stderr, "%s\n", reply.c_str());
+    CHECK(has(reply, "\"ok\":true"));
+    r->turns(20);
+    CHECK(!r->services.unresolved(1) && toNode2(bootMark).empty());
+    CHECK(has(r->command("@14 reuse marker", 20), "\"reuse_policy\":\"ACCEPTED_RISK_WITH_MARKER\""));
+    CHECK(has(r->command("@15 reuse accept", 20), "\"error\":\"refused\"")); // Open route: nothing to decide.
+    CHECK(has(r->command("@16 startup start continue", 20), "\"ok\":true"));
+    s->settle();
+    // The rebooted lane passes its check and waits for the operator's acknowledgement.
+    if (s->recipe.report(1).outcome != E::StartupOutcome::ACK_REQUIRED)
+        std::fprintf(stderr, "lane 1 outcome %u\n", unsigned(s->recipe.report(1).outcome));
+    CHECK(s->recipe.report(1).outcome == E::StartupOutcome::ACK_REQUIRED && !s->recipe.report(1).markerUnavailable);
+    CHECK(has(r->command("@17 startup ack 1", 20), "\"ok\":true"));
+    CHECK(r->downloadsFrom(bootMark) == 0); // Reads only.
+    reply = r->command("@18 startup end", 60);
+    if (!has(reply, "\"ok\":true"))
+        std::fprintf(stderr, "%s\n", reply.c_str());
+    CHECK(has(reply, "\"ok\":true") && !r->live->console().startupEngaged());
+    wholeLines(r->uart.output);
+}
 // main.cpp's BenchStartup, placed by the console's first `startup` or `config` line and, since backlog S71, given
 // back by the placement's release callback. The store reads nothing, so each new recipe reads the defaults; the
 // expected fields are cleared, as StartupAxes clears them, so that the recipe passes on this fake's own values.
@@ -3550,6 +3672,7 @@ int main() {
     testStartupAxisModeLateInHeartbeat();
     testStartupEnd();
     testStartupWaitNamesRetainedRead();
+    testStartupMarkersExhausted();
     testStartupEndLetsConsoleClose();
     testGate();
     testInputAndOutput();

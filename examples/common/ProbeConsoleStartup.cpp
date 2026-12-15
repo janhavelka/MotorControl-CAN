@@ -486,15 +486,17 @@ void ProbeConsole::dispatchStartup(const ConsoleLine& line, uint64_t now) noexce
                  expectPolicyName(m.policy), (unsigned long)m.expected, (unsigned long)m.maximum, (unsigned long)m.observed);
     } else if (is(action, "show") && line.count == 4 && integer(line.token(2), 0, 1, lane) && is(line.token(3), "wait")) {
         // Backlog S63/S31 (2026-12-15): what the lane waits for and since when, the passive window that `heard`
-        // covers, and the outcome, in a record of its own: the full `startup show` record has no room left.
+        // covers, and the outcome, in a record of its own: the full `startup show` record has no room left. Since
+        // image X (2026-12-15) also whether the check ended because no reuse marker could reopen its route.
         uint64_t since = 0;
         const StartupWait wait = startup_->wait(unsigned(lane), now, since);
         const auto& r = startup_->report(unsigned(lane));
-        text.add(line.json ? ",\"ok\":true,\"axis\":%ld,\"section\":\"wait\",\"busy\":%s,\"outcome\":\"%s\",\"wait\":\"%s\",\"wait_ms\":%llu,\"passive_ms\":%llu,\"heard\":%s" :
-                 "axis=%ld section=wait busy=%s outcome=%s wait=%s wait_ms=%llu passive_ms=%llu heard=%s", long(lane),
-                 startup_->busy() ? "true" : "false", startupOutcomeName(r.outcome), startupWaitName(wait),
+        text.add(line.json ? ",\"ok\":true,\"axis\":%ld,\"section\":\"wait\",\"busy\":%s,\"outcome\":\"%s\",\"wait\":\"%s\",\"wait_ms\":%llu,\"passive_ms\":%llu,\"heard\":%s,\"marker_unavailable\":%s" :
+                 "axis=%ld section=wait busy=%s outcome=%s wait=%s wait_ms=%llu passive_ms=%llu heard=%s marker_unavailable=%s",
+                 long(lane), startup_->busy() ? "true" : "false", startupOutcomeName(r.outcome), startupWaitName(wait),
                  (unsigned long long)(wait != StartupWait::NONE && now > since ? (now - since) / 1000 : 0),
-                 (unsigned long long)(startup_->passiveUs() / 1000), r.heard ? "true" : "false");
+                 (unsigned long long)(startup_->passiveUs() / 1000), r.heard ? "true" : "false",
+                 r.markerUnavailable ? "true" : "false");
     } else if (is(action, "show") && (line.count == 2 || (line.count == 3 && integer(line.token(2), 0, 1, lane)))) {
         text.add(line.json ? ",\"ok\":true,\"ready\":%s,\"busy\":%s,\"axis\":%ld,\"motion_allowed\":%s,\"engaged\":%s" :
                  "ready=%s busy=%s axis=%ld motion_allowed=%s engaged=%s", startup_->ready() ? "true" : "false", startup_->busy() ? "true" : "false", long(lane),

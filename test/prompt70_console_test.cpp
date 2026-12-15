@@ -370,7 +370,7 @@ void configAndLog(uint64_t ownerLagUs) {
     r.includes("@15 startup show 0", "\"ready\":false,\"busy\":true");
     // Backlog S31/S63: the lane waits in the passive window that `heard` covers.
     r.includes("@15 startup show 0 wait", "\"section\":\"wait\",\"busy\":true,\"outcome\":\"pending\",\"wait\":\"passive\",\"wait_ms\":");
-    r.includes("@15 startup show 0 wait", ",\"passive_ms\":500,\"heard\":false}");
+    r.includes("@15 startup show 0 wait", ",\"passive_ms\":500,\"heard\":false,\"marker_unavailable\":false}");
     r.includes("@15 config save", "\"error\":\"startup_busy\"}");
     r.includes("@16 startup ack 0", "ack_refused");
     CHECK(r.wire.uploads == 0 && r.storage.settingsWrites == 0);
@@ -378,7 +378,7 @@ void configAndLog(uint64_t ownerLagUs) {
     CHECK(r.startup.ready() && r.startup.allReleased());
     CHECK(r.grants[0] == 40 && r.grants[1] == 40 && r.wire.uploads > 80);
     r.includes("@17 startup show 1", "\"heard\":false,\"answered\":true");
-    r.includes("startup show 1 wait", "axis=1 section=wait busy=false outcome=passed wait=none wait_ms=0 passive_ms=500 heard=false");
+    r.includes("startup show 1 wait", "axis=1 section=wait busy=false outcome=passed wait=none wait_ms=0 passive_ms=500 heard=false marker_unavailable=false");
     r.includes("@18 config set 1 name secondary", "\"pending\":true");
     r.includes("@19 config save", "\"ok\":true");
     CHECK(r.storage.settingsWrites == 1);

@@ -1424,6 +1424,68 @@ void markerChecks() {
         b.answer(1, 0x1018, 0x5a, 2);
         CHECK(!b.services.unresolved(0) && b.services.requalifications(0) == 1);
     }
+    {   // Image X (S2, 2026-12-15): timed-out reads of all four listed objects. Four pairs fit, so nothing refuses
+        // reuse, no marker can go and no step comes by itself. reacceptReuse is the explicit decision: under
+        // WITH_MARKER its step reports MARKER_UNAVAILABLE and sends nothing; under WITHOUT_MARKER it reopens.
+        Bench b(O::SdoReusePolicy::ACCEPTED_RISK_WITH_MARKER);
+        const O::SequenceId s = b.reserve(1, 1);
+        const O::RequestId probe = b.read(s, 0x1000);
+        b.turn(0);
+        b.turn(1000);
+        CHECK(b.done(probe).service.outcome == C::SdoOutcome::TIMEOUT && b.owner.release(probe));
+        b.turn(1001); // The owner's marker: 1000:00 is retained, so 1018:01.
+        CHECK(b.wire.sentCount == 3 && b.owner.stats().markers == 1);
+        b.expectSent(2, MARKER_1018);
+        for (unsigned i = 0; i < 4; ++i) b.turn(b.now + 1000);
+        CHECK(b.steps[unsigned(O::ResyncStep::MARKER_FAILED)] == 1 && b.wire.sentCount == 4);
+        // Two application markers, as the supervisor's presence probes: 1018:02, then 1018:03.
+        for (uint8_t sub = 2; sub <= 3; ++sub) {
+            C::SdoTransfer m;
+            m.channel = *b.services.channel(0);
+            m.operation = m.request = m.step = 40u + sub;
+            m.index = 0x1018; m.subindex = sub; m.size = 4;
+            m.direction = C::SdoDirection::UPLOAD;
+            m.readEffect = C::SdoReadEffect::ACCEPTED_UNQUALIFIED;
+            m.allowSegmentedUpload = false;
+            m.responseTimeoutUs = 1000;
+            m.deadlineUs = b.now + 5000;
+            O::RequestId id;
+            CHECK(b.owner.admitDrainMarker(m, b.now, id) == O::BusAdmission::ACCEPTED);
+            b.turn(b.now + 1);
+            CHECK(b.wire.sentCount == 2u * sub + 1u && b.wire.sent[b.wire.sentCount - 1].data[3] == sub);
+            for (unsigned i = 0; i < 4 && !b.owner.result(id); ++i) b.turn(b.now + 1000);
+            CHECK(b.done(id).service.outcome == C::SdoOutcome::TIMEOUT && b.owner.release(id));
+            b.turn(b.now + 1);
+        }
+        const unsigned sent = b.wire.sentCount;
+        CHECK(sent == 8 && b.services.unresolved(0) && !b.services.reuseRefused(0));
+        CHECK(!b.health().resyncPending && b.steps[unsigned(O::ResyncStep::MARKER_UNAVAILABLE)] == 0);
+        for (unsigned i = 0; i < 5; ++i) b.turn(b.now + 1000);
+        CHECK(b.wire.sentCount == sent && b.services.unresolved(0)); // Nothing by itself.
+        // A boot-up keeps the retained pairs: still nothing.
+        M::Frame boot = OwnerRig::frame(0x701, 1);
+        boot.data[0] = 0;
+        b.wire.push(boot, b.now + 1);
+        for (unsigned i = 0; i < 5; ++i) b.turn(b.now + 1000);
+        CHECK(b.wire.sentCount == sent && b.services.unresolved(0) && !b.services.reuseRefused(0));
+        CHECK(!b.health().resyncPending && b.steps[unsigned(O::ResyncStep::MARKER_UNAVAILABLE)] == 0);
+        CHECK(b.owner.reacceptReuse(b.binding(), b.now) && !b.owner.reacceptReuse(b.binding(), b.now));
+        CHECK(b.health().resyncPending);
+        b.turn(b.now + 1);
+        CHECK(b.steps[unsigned(O::ResyncStep::REUSE_ACCEPTED)] == 1);
+        CHECK(b.steps[unsigned(O::ResyncStep::MARKER_UNAVAILABLE)] == 1 && !b.health().resyncPending);
+        CHECK(b.wire.sentCount == sent && b.services.unresolved(0));
+        O::SdoReuse without;
+        without.policy = O::SdoReusePolicy::ACCEPTED_RISK_WITHOUT_MARKER;
+        CHECK(b.owner.setSdoReuse(b.binding(), without, b.now));
+        b.turn(b.now + 1);
+        CHECK(b.services.unresolved(0)); // A policy change alone reopens nothing.
+        CHECK(b.owner.reacceptReuse(b.binding(), b.now));
+        b.turn(b.now + 1);
+        CHECK(!b.services.unresolved(0) && b.steps[unsigned(O::ResyncStep::REOPENED)] == 1);
+        CHECK(b.wire.sentCount == sent && b.services.requalifications(0) == 1);
+        CHECK(!b.owner.reacceptReuse(b.binding(), b.now)); // An open route: nothing to decide.
+    }
     {   // Marker budgets: the lost read had a deliberately short response budget. Inherited, the
         // marker times out the same way; configured, it outlasts the drive's ordinary reply time.
         for (unsigned configured = 0; configured < 2; ++configured) {

@@ -977,6 +977,14 @@ boot-up a retained `read` result holds the recheck as `wait=read_context` until 
 record prints `passive_ms` (500), the window that `heard` covers: with 1017 = 1000 ms a drive can stay silent through
 it, so `heard=false` with `answered=true` is expected. Host-tested in `test/prompt70_console_test.cpp` and
 `testStartupWaitNamesRetainedRead`; not yet run on the bench.
+The record also prints `marker_unavailable` (image X, 2026-12-15): `true` means the lane's route was quarantined and
+no reuse marker could reopen it, so the check ended `unresolved` at once instead of waiting 10 s as `wait=step`. On
+image X node 2, powered off through a `@ID startup start continue` and switched on again, had all four marker objects
+retained (the recipe's probe, the owner's marker and two presence probes); its boot-up kept them, `startup end` stayed
+`release_unresolved`, and `y`, `z` (`startup-policy`) and `nodes enable 2 off` (`node_busy_or_route_conflict`) were
+refused. The way back sends nothing until the check: `@ID useaddr 2`, `@ID reuse nomarker`, `@ID reuse accept` (the
+owner reopens the route without a marker, as accepted risk), `@ID reuse marker`, `@ID startup start continue`,
+`@ID startup ack 1` and `@ID startup end`. Host-tested in `testStartupMarkersExhausted`; not yet run on the bench.
 
 **Startup expectations.** (2026-12-15) Each group the recipe reads after the identity has a policy: `off`, `report`
 (a difference from the table's value is listed by `@ID startup mismatch L N` but never blocks), `exact` (any

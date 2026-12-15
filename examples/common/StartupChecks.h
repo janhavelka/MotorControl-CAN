@@ -34,6 +34,12 @@ struct StartupAxisReport {
     bool heard = false; ///< Boot-up or heartbeat during the passive observation or scan.
     bool answered = false; ///< Explicit PROBE succeeded.
     bool unresolved = false; ///< Channel quarantine observed, independent of outcome.
+    /** No reuse marker could reopen the quarantined route within this check, so it ended UNRESOLVED at once instead
+     * of waiting out its budget: the binding's policy is NONE, its reuse is refused, or each listed marker object is
+     * a retained or the last completed pair on an otherwise idle route (a boot-up keeps retained pairs). Only an
+     * explicit decision reopens it, CanBusOwner::reacceptReuse (`reuse accept`): after a refusal, after a change from
+     * NONE, or after `reuse nomarker` (the accepted no-marker reopening) when every listed object is retained. */
+    bool markerUnavailable = false;
     bool rebooted = false; ///< Revalidation needs an operator acknowledgement.
     bool released = false; ///< Positive current-boot released observation, withdrawn on command or lifecycle change.
     uint64_t releaseUs = 0; ///< Earliest STATUS/MONITORS observation, meaningful while released.
@@ -98,8 +104,10 @@ enum class StartupWait : uint8_t {
                   ///< empty: another owner's read runs, or its retained result has not been released.
     DISCOVERY,    ///< The same wait for a discovery scan that is active or holds a completed, unreleased result.
     QUEUED,       ///< Scheduled behind another lane's check.
-    STEP,         ///< The lane's check waits before its next request: an axis session settles, a fresh boot-up keeps
-                  ///< the node from SDO service, or a quarantined route awaits its timeout resync.
+    STEP,         ///< The lane's check waits before its next request: an axis session settles, a known Stopped state
+                  ///< keeps the node from SDO service, or a quarantined route awaits its timeout resync, another
+                  ///< owner's marker, or local work that refuses this check's marker for now. A route that no marker
+                  ///< can reopen ends the check instead (StartupAxisReport::markerUnavailable).
     MARKER,       ///< The lane's check waits for its single explicit reuse marker's reply.
     PROBE,        ///< The lane's probe or identity discovery read runs.
     READ          ///< The lane's typed state or configuration read runs.
@@ -284,7 +292,7 @@ class StartupChecks {
     void reboot(unsigned channel, bool returned, bool reportEvent = true) noexcept;
     void finish(StartupOutcome) noexcept;
     void startStep(uint64_t nowUs) noexcept;
-    void startDrain(const MotorControlCAN::LICHUAN_C::ReadTarget&, uint64_t nowUs) noexcept;
+    void startDrain(const MotorControlCAN::LICHUAN_C::ReadTarget&, uint64_t nowUs, bool send) noexcept;
     void finishDrain(uint64_t nowUs) noexcept;
     void finishDiscovery(uint64_t nowUs) noexcept;
     void finishReadback(uint64_t nowUs) noexcept;

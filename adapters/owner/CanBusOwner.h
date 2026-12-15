@@ -185,7 +185,7 @@ class CanBusOwner {
      * other slot content is kept, as before. Acceptance also ends every pending resync step on
      * the node under every policy, and none is armed there again until a reopening: the stop's
      * own reply may still come and could confirm a later 6040 write, so reopening after a stop
-     * is explicit intent only (admitDrainMarker, or reacceptReuse after a refusal).
+     * is explicit intent only (admitDrainMarker or reacceptReuse).
      * @param[in] transfer The exact stop with its own finite deadline.
      * @param[in] nowUs Nondecreasing processing microseconds.
      * @param[out] output Published only on acceptance.
@@ -285,18 +285,26 @@ class CanBusOwner {
      * @return False for an unknown binding.
      */
     bool sdoReuse(const Binding& binding, SdoReuse& output) const noexcept;
-    /** Re-accept reuse on a route where contradicting traffic stopped it, as an explicit
-     * application decision. The owner never calls it. It also ends a best-effort stop's hold on
-     * this route. The route stays unresolved; the binding's policy then takes its resync step
-     * once, as after a timeout: one marker read
-     * (ACCEPTED_RISK_WITH_MARKER, with the configured marker budgets or else the route's last
-     * request budgets; with neither the step reports MARKER_UNAVAILABLE and admitDrainMarker
-     * remains) or the no-marker reopening (ACCEPTED_RISK_WITHOUT_MARKER), each after local TX
-     * retirement.
-     * @param[in] binding Exact configured SDO channel binding whose reuse is refused.
+    /** Re-accept reuse on a route where contradicting traffic stopped it, or on a quarantined
+     * route, as an explicit application decision. The owner never calls it. It withdraws a
+     * refusal and ends a best-effort stop's hold on this route. An unresolved route stays
+     * unresolved; the binding's policy then takes its resync step once, as after a timeout: one
+     * marker read (ACCEPTED_RISK_WITH_MARKER, with the configured marker budgets or else the
+     * route's last request budgets; with neither, or with every listed object a retained or the
+     * last completed pair, the step reports MARKER_UNAVAILABLE and admitDrainMarker remains) or
+     * the no-marker reopening (ACCEPTED_RISK_WITHOUT_MARKER), each after local TX retirement.
+     * Without a refusal it starts that step on an unresolved route with no step waiting and no
+     * request in flight, for example after a failed marker or when every listed object is a
+     * retained pair (a silence that timed out a read of each listed object; a boot-up keeps the
+     * pairs). No timeout arms a step there, because such a route admits no ordinary work. Under
+     * ACCEPTED_RISK_WITHOUT_MARKER that route then reopens with its pairs kept as accepted risk.
+     * @param[in] binding Exact configured SDO channel binding whose reuse is refused, or whose
+     * route is unresolved.
      * @param[in] nowUs Nondecreasing supplied microseconds.
-     * @return False, unchanged, for an unknown binding, policy NONE, no refusal, backward time or
-     * reentrancy. True traces a REUSE_ACCEPTED diagnostic.
+     * @return False, unchanged, for an unknown binding, policy NONE, backward time or reentrancy,
+     * and, without a refusal, for an open route, a step already waiting, a request in flight on
+     * the route or a settled marker awaiting its reopening. True traces a REUSE_ACCEPTED
+     * diagnostic.
      */
     bool reacceptReuse(const Binding& binding, uint64_t nowUs) noexcept;
     /** Set the TX lifetime for every later accepted handoff check. A frame the transport accepted

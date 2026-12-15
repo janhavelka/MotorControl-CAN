@@ -351,8 +351,14 @@ bool CanBusOwner::sdoReuse(const Binding& binding, SdoReuse& output) const noexc
 }
 bool CanBusOwner::reacceptReuse(const Binding& binding, uint64_t now) noexcept {
     const int c = channel(binding);
-    if (entered_ || c < 0 || now < lastUs_ || resync_[c].reuse.policy == SdoReusePolicy::NONE ||
-        !services_.reacceptReuse(uint8_t(c)))
+    if (entered_ || c < 0 || now < lastUs_ || resync_[c].reuse.policy == SdoReusePolicy::NONE)
+        return false;
+    // With no refusal to withdraw, only a quarantined route with no step waiting and no request in flight takes the
+    // decision. Its listed markers may all be retained pairs, and then no step comes by itself (image X bench,
+    // 2026-12-15).
+    if (!services_.reacceptReuse(uint8_t(c)) &&
+        (!services_.unresolved(uint8_t(c)) || resync_[c].pending || active_[c] >= 0 ||
+         services_.drainSettled(uint8_t(c))))
         return false;
     lastUs_ = now;
     resync_[c].refusedSeen = false;

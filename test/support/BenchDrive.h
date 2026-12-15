@@ -89,6 +89,9 @@ struct Drive {
     uint32_t rpm = 7, rampUp = 8, rampDown = 9;
     unsigned moveReads = 0;   // 2100 reads that still report running after a trigger.
     unsigned travelReads = 3; // moveReads set by a 001F.
+    // Powered off: no reply to any request. Another node still acknowledges the frame on the bus, so its
+    // transmission completes, as on the S2 bench with node 1 powered (2026-12-15). Off by default.
+    bool off = false;
     uint16_t silentIndex = 0; // No reply to this object (any direction).
     uint16_t silentWord = 0;  // With 6040: only this word goes unanswered.
     unsigned silentSkip = 0;  // With silentIndex: this many requests to it are answered first.
@@ -613,7 +616,7 @@ struct Driver {
         const unsigned node = unsigned(current.id - 0x600);
         M::Frame reply = frame(0x580 + node, 8);
         for (auto& drive : drives)
-            if (drive.node == node && drive.answer(current, reply)) push(reply);
+            if (drive.node == node && !drive.off && drive.answer(current, reply)) push(reply);
     }
 };
 // Legacy traffic vectors predate the limit snapshot route. Supply explicit synthetic configuration
