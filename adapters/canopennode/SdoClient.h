@@ -270,7 +270,7 @@ public:
      * fixture, bounds, authorization and independent control/reconciliation plan.
      * Same one-use identity, ownership, time, fresh-session and quarantine rules as
      * authorizeUploadExperiment; payload bytes are copied and matched before admission.
-     * @param slot Configured exclusive channel; known STOP/INITIALIZING inhibits work.
+     * @param slot Configured exclusive channel; known Stopped inhibits work (a boot-up does not).
      * @param exactDownload Exact DOWNLOAD, size1..4, EXACT policy and UNQUALIFIED effect.
      * This narrow service gate does not validate a drive action: callers must use its
      * checked typed sequence. It never enables hidden retry or future ordinary writes.
@@ -477,7 +477,8 @@ public:
      */
     bool validBestEffortStop(uint8_t slot, const SdoTransfer& transfer, uint64_t nowUs) const;
     /** Check only that controller and network state allow a best-effort stop to go out.
-     * Bus-off, recovery, known STOPPED or INITIALIZING and an exhausted node refuse it.
+     * Bus-off, recovery, known STOPPED and an exhausted node refuse it. A boot-up without a
+     * later state report does not: it ends Initializing (serviceEligibility).
      * @param[in] slot Configured channel.
      * @param[in] nowUs Same supplied time.
      * @return True when that state does not refuse it.

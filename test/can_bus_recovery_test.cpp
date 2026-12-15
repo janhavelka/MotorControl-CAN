@@ -1477,6 +1477,82 @@ void bootAndBindingStillQuarantineIdleRoutes() {
     CHECK(binding.owner.sequence(other));
 }
 
+// Backlog S64 (bench 2026-12-10/11, finding d): CL86-C node 2 runs with 1017=0, so a power cycle
+// gives one boot-up and no heartbeat, and its marker was refused `invalid` until an NMT command.
+// CiA 301 sends the boot-up as the last act of initialization; the node then enters
+// Pre-operational, or Operational when it starts itself (docs/reference/canopen_principles/
+// principles.md section 3). So the boot-up still ends the old session and quarantines the route,
+// but it no longer holds the node in Initializing: the marker is admitted with no NMT command.
+// It is no state report and no heartbeat: ordinary SDO still needs service evidence, and
+// Pre-operational work and TPDO receive wait for a later state report. The heartbeat case is the
+// contrast.
+void bootUpWithoutHeartbeatAdmitsMarker() {
+    for (unsigned heartbeat = 0; heartbeat < 2; ++heartbeat) {
+        Rig r;
+        const auto sequence = r.sequence();
+        const auto write = r.admit(r.request(sequence, 1, true));
+        const auto queued = r.admit(r.request(sequence, 2));
+        r.turn(0, budget(0, 1, 0, 1));
+        CHECK(r.fake.sentCount == 1);
+        expectWrite(r.fake.sent[0], 1, LOST_INDEX);
+        const uint32_t generation = r.services.node(0)->route.generation;
+        const uint32_t sessions = r.services.node(0)->serverSessions;
+        stray(r, networkState(1, 0));
+        // The boot-up ends the old session exactly as before.
+        const C::SdoCompletion& ended = r.done(write).service;
+        CHECK(ended.outcome == C::SdoOutcome::REBOOT && ended.transmissionPossible && ended.effectUncertain);
+        CHECK(r.done(queued).reason == O::CompletionReason::INVALIDATED &&
+              !r.done(queued).adapterAdmitted && !r.done(queued).service.transmissionPossible);
+        CHECK(!r.owner.sequence(sequence));
+        const C::NodeSnapshot& node = *r.services.node(0);
+        CHECK(node.route.generation == generation + 1 && node.serverSessions == sessions + 1);
+        CHECK(node.nmt == C::NmtState::INITIALIZING && node.nmtTime.present); // Raw history kept.
+        CHECK(!node.heartbeat.present && !node.serviceQualification.present);
+        CHECK(r.services.unresolved(0) && secondRouteOpen(r.services));
+        // The old write's frame is reported, so local TX retires.
+        r.fake.report(0);
+        r.turn(r.now, budget(0, 0, 8, 0));
+        CHECK(r.owner.localTxRetired(0));
+        if (heartbeat)
+            stray(r, networkState(1, 0x7f));
+        C::ServiceEligibility e;
+        CHECK(C::serviceEligibility(node, r.now, e) && e.probeUpload && !e.pdoTransmit && !e.tpdoReceive);
+        CHECK(e.exactNmtKnown == (heartbeat == 1) && e.ordinarySdo == (heartbeat == 1));
+        CHECK(!heartbeat || e.state == C::NmtState::PRE_OPERATIONAL);
+        CHECK(node.heartbeat.present == (heartbeat == 1));
+        // The marker is admitted with no NMT command, and its reply reopens the route.
+        const uint32_t requalified = r.services.requalifications(0);
+        const auto marker = sendMarker(r, markerWork(r.now));
+        stray(r, uploaded());
+        CHECK(r.done(marker).service.outcome == C::SdoOutcome::SUCCESS);
+        CHECK(!r.services.unresolved(0) && r.services.requalifications(0) == requalified + 1);
+        for (unsigned i = 0; i < r.fake.sentCount; ++i)
+            CHECK(r.fake.sent[i].id != 0); // No NMT command at any point.
+        CHECK(r.owner.release(write) && r.owner.release(queued) && r.owner.release(marker));
+        CHECK(r.owner.releaseSequence(sequence));
+        // A marker settles the channel only. Without a state report, ordinary SDO waits for a
+        // reviewed read, and work that needs Pre-operational waits for a later state report.
+        const auto next = r.sequence();
+        const O::BusRequest download = r.request(next, 1, true);
+        O::BusRequest preOperational = r.request(next, 1);
+        preOperational.transfer.requirePreOperational = true;
+        CHECK(r.services.checkAdmission(0, preOperational.transfer, r.now) == (heartbeat == 1));
+        O::RequestId refused;
+        CHECK((r.owner.admit(download, r.now, refused) == O::BusAdmission::ACCEPTED) == (heartbeat == 1));
+        if (heartbeat)
+            continue;
+        const unsigned sent = r.fake.sentCount;
+        const auto read = r.admit(r.request(next, 2));
+        r.turn(r.now, budget(0, 1, 0, 1));
+        CHECK(r.fake.sentCount == sent + 1);
+        expectUpload(r.fake.sent[sent], 1, LOST_INDEX);
+        r.complete(read);
+        CHECK(node.serviceQualification.present && C::serviceEligibility(node, r.now, e) &&
+              e.ordinarySdo && !e.exactNmtKnown);
+        CHECK(r.owner.admit(r.request(next, 3, true), r.now, refused) == O::BusAdmission::ACCEPTED);
+    }
+}
+
 void markerRefusals() {
     {   // Only an unresolved route takes a marker.
         Rig open;
@@ -1672,13 +1748,16 @@ void markerRefusals() {
         CHECK(r.services.unresolved(0)); // Recovery itself reopens nothing.
         CHECK(r.services.checkDrain(0, markerWork(r.now), fakePremises(), r.now));
     }
-    {   // Known STOPPED and INITIALIZING refuse; a later state report restores eligibility.
+    {   // Known STOPPED refuses; a later state report restores eligibility. A boot-up alone does
+        // not refuse: it ends Initializing (S64, bootUpWithoutHeartbeatAdmitsMarker).
         for (unsigned state = 0; state < 2; ++state) {
             Rig r;
             lose(r);
             stray(r, networkState(1, state ? 4 : 0));
-            markerRefused(r, markerWork(r.now), O::BusAdmission::INVALID);
-            stray(r, networkState(1, 0x7f));
+            if (state) {
+                markerRefused(r, markerWork(r.now), O::BusAdmission::INVALID);
+                stray(r, networkState(1, 0x7f));
+            }
             CHECK(r.services.checkDrain(0, markerWork(r.now), fakePremises(), r.now));
         }
     }
@@ -2587,13 +2666,12 @@ void staleEpochsRefuseUrgentWork() {
         CHECK(r.services.unresolved(0) && !r.services.unresolved(1));
         CHECK(!r.owner.result(urgent)); // The other node is a separate session.
         CHECK(r.owner.release(stop));
-        // Known INITIALIZING refuses; a later state report restores the path.
-        stopRefused(r, stopWork(r.now), O::BusAdmission::NMT_BLOCKED);
+        // The boot-up ends Initializing (S64), so a new stop needs no later state report.
+        CHECK(r.services.checkBestEffortStop(0, stopWork(r.now), r.now));
         r.turn(r.now, budget(0, 1, 0, 1));
         CHECK(r.fake.sentCount == 1);
         expectWrite(r.fake.sent[0], 2, LOST_INDEX);
         r.complete(urgent, 2, true);
-        stray(r, networkState(1, 0x7f));
         const SentStop sent = sendStop(r, stopWork(r.now));
         CHECK(sent.frame == 1);
     }
@@ -3806,16 +3884,19 @@ void controllerEventsEndAStop() {
 
 // INHIBITED on these whatever the route: no owner storage is taken and the state is unchanged.
 void stopNetworkAndTransportInhibits() {
-    {   // Known STOPPED and INITIALIZING; a later state report restores the path.
+    {   // Known STOPPED; a later state report restores the path. A boot-up alone ends Initializing
+        // (S64), so it leaves the path open.
         for (unsigned state = 0; state < 2; ++state) {
             for (unsigned lost = 0; lost < 2; ++lost) {
                 Rig r;
                 if (lost)
                     lose(r);
                 stray(r, networkState(1, state ? 4 : 0));
-                stopRefused(r, stopWork(r.now), O::BusAdmission::NMT_BLOCKED);
-                CHECK(!r.services.checkBestEffortStop(0, stopWork(r.now), r.now));
-                stray(r, networkState(1, 0x7f));
+                if (state) {
+                    stopRefused(r, stopWork(r.now), O::BusAdmission::NMT_BLOCKED);
+                    CHECK(!r.services.checkBestEffortStop(0, stopWork(r.now), r.now));
+                    stray(r, networkState(1, 0x7f));
+                }
                 CHECK(r.services.checkBestEffortStop(0, stopWork(r.now), r.now));
                 const SentStop stop = sendStop(r, stopWork(r.now));
                 CHECK(stop.frame == (lost ? 2u : 0u)); // A loss sent its write and abort.
@@ -4061,17 +4142,22 @@ void stopStateRefusalsAreTheSameBusy() {
         const SentStop stop = sendStop(r, stopWork(r.now));
         CHECK(stop.frame == 1);
     }
-    {   // Known INITIALIZING after a boot that ended a poll in flight.
+    {   // A boot that ended a poll in flight is no state refusal: the boot-up ends Initializing
+        // (S64). Only the poll's handed-off frame, which can no longer leave, holds the stop back;
+        // once that frame is reported, the same stop lands.
         Rig r;
         const auto sequence = r.sequence();
         const auto poll = r.admit(r.request(sequence));
         r.turn(0, budget(0, 1, 0, 1));
         stray(r, networkState(1, 0));
         CHECK(r.done(poll).service.outcome == C::SdoOutcome::REBOOT);
-        inhibited(r, O::BusAdmission::NMT_BLOCKED);
+        CHECK(r.services.bestEffortEligible(0, r.now));
+        stopRefused(r, stopWork(r.now), O::BusAdmission::ROUTE_BLOCKED);
         r.fake.report(0);
         r.turn(r.now, budget(0, 0, 8, 0));
-        inhibited(r, O::BusAdmission::NMT_BLOCKED);
+        CHECK(r.owner.localTxRetired(0));
+        const SentStop stop = sendStop(r, stopWork(r.now));
+        CHECK(stop.frame == 1);
     }
     // Controller state reported beneath the owner, so the owner's own interlock is not what refuses.
     const C::ControllerState states[] = {C::ControllerState::BUS_OFF, C::ControllerState::RECOVERING};
@@ -4394,6 +4480,7 @@ int main() {
         controllerEventsQuarantineOnlyPossibleWork();
         bootAndBindingStillQuarantineIdleRoutes();
     }
+    bootUpWithoutHeartbeatAdmitsMarker();
     markerRefusals();
     pendingMarkerTraffic();
     if (PAIRED_CHANNELS)

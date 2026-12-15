@@ -136,9 +136,10 @@ class StartupChecks {
      * becomes the larger of quietAgeUs and 1.5 h, as a heartbeat consumer time is sized. CiA 301
      * only requires a consumer time longer than the producer time; the factor 1.5 is a common
      * choice, not a number the standard sets. A lane whose heartbeat is disabled (0) or unknown keeps
-     * quietAgeUs, so that a boot-up (INITIALIZING) or older NMT observation does not stay current
-     * forever. The cap follows the 1017:00 value the lane's latest check read; a later change of
-     * that object takes effect at the next check or through setAge().
+     * quietAgeUs, so that an older NMT observation does not stay current forever (a boot-up leaves
+     * the exact state unknown, see CANOPEN::serviceEligibility). The cap follows the 1017:00 value
+     * the lane's latest check read; a later change of that object takes effect at the next check
+     * or through setAge().
      * @param table Validated application table, copied on admission.
      * @param nowUs Nondecreasing supplied owner time in microseconds.
      * @param passiveUs Board-selected nonzero passive listening window, microseconds.

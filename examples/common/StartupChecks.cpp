@@ -568,8 +568,9 @@ void StartupChecks::startStep(uint64_t now) noexcept {
     if (step_ < 2) {
         const auto* node = services_.node(channel_);
         C::ServiceEligibility eligibility;
-        // A fresh INITIALIZING observation inhibits SDOs. Wait for current service
-        // eligibility within this check's original budget, without changing NMT or 1017.
+        // A current known Stopped inhibits SDOs (a boot-up does not, backlog S64). Wait for
+        // current service eligibility within this check's original budget, without changing
+        // NMT or 1017.
         if (node && C::serviceEligibility(*node, now, eligibility) && !eligibility.probeUpload) {
             phase_ = Phase::WAIT_STEP;
             return;

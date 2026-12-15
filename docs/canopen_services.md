@@ -715,10 +715,25 @@ ordinary TX during an admitted transfer; it never renews the overall deadline.
 | --- | --- | --- | --- | --- |
 | Pre-operational | Allowed | Allowed | Denied | Denied |
 | Operational | Allowed | Allowed | Allowed | Allowed |
-| Stopped / Initializing | Denied | Denied | Denied | Denied |
+| Stopped | Denied | Denied | Denied | Denied |
+| Boot-up, no later state report or NMT intent | Denied until current SDO service evidence | Allowed explicitly | Denied | Denied |
 | Exact state unknown, current SDO service evidence | Allowed | Allowed | Denied | Allowed to enter validation |
 | Exact state and serviceability unknown | Denied | Allowed explicitly | Denied | Allowed to enter validation |
 | Exhausted lifecycle provenance | Denied | Denied | Denied | Denied |
+
+A boot-up is not a state report. CiA 301 sends it as the last act of
+initialization, after which the node enters Pre-operational, or Operational if
+it starts itself ([principles](reference/canopen_principles/principles.md),
+section 3). So `serviceEligibility` treats a current boot-up (raw
+`NodeSnapshot::nmt` `INITIALIZING`) as an unknown exact state with
+`exactNmtKnown` false: probe uploads, drain markers and the best-effort stop are
+admitted, and a reviewed read after the marker qualifies ordinary SDO. Work that
+needs Pre-operational waits for a later state report. TPDO receive waits for a
+later state report or NMT intent, as before. The boot-up still invalidates the
+node as below and is never a heartbeat. Before 2026-12-15 a boot-up counted as
+known Initializing and denied everything, so a node without a heartbeat producer
+(CL86-C `1017:00` = 0) refused markers after each power cycle until an NMT
+command (backlog S64).
 
 The probe column also bounds the state eligibility of a specifically granted
 unknown-effect upload. The grant does not reclassify that upload as reviewed or

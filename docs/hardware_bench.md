@@ -721,8 +721,10 @@ is a firmware fault, not an ordering rule.
 read raw 0 again after one power cycle of the drive supply with no save; both nodes have read raw
 1000 since the 2026-11-06 session. The bench restoration is therefore the operator's power cycle,
 observed by a passive `D` window (`boot=1`, `current=0` on both nodes), followed by `N1,p` and
-`N2,p` (after an observed boot-up the owner holds Initializing and admits no SDO until an explicit
-NMT intent) and `K1`/`K2`, whose `COMM_NETWORK producer=0` confirms the stored value. If a power
+`N2,p` (until 2026-12-15 the owner held a node in Initializing after an observed boot-up and admitted
+no SDO until an explicit NMT intent; since the backlog S64 fix a boot-up leaves the exact state
+unknown and admits probe reads and markers without it, not yet observed on the bench) and
+`K1`/`K2`, whose `COMM_NETWORK producer=0` confirms the stored value. If a power
 cycle leaves raw 1000, that is new persistence evidence, and no software restoration exists.
 
 **Runner.** `scripts/s2_pdo.py` checks every `D`, `K` and `H` line before sending: mode, window,

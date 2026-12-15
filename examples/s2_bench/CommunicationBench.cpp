@@ -700,7 +700,8 @@ bool HeartbeatCommission::service(uint64_t now) noexcept {
     C::SdoTransfer work;
     if (record_.terminalCount == 0) {
         // A known current state other than Pre-operational refuses before anything is sent:
-        // Stopped or Initializing never become serviceable by a read here.
+        // Stopped or Operational never become serviceable by a read here. A boot-up alone is no
+        // known state: it leaves the exact state unknown.
         if (nmt.known && nmt.state != C::NmtState::PRE_OPERATIONAL) {
             record_.nmt = nmt;
             finish(HeartbeatBenchFailure::NMT, now);

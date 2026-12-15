@@ -37,17 +37,24 @@ bool serviceEligibility(const NodeSnapshot& node, uint64_t now, ServiceEligibili
         (node.intentPresent && now < node.transitionUs) || future(node.nmtTime, now) ||
         future(node.serviceQualification, now) || overlap(&node, sizeof node, &output, sizeof output)) return false;
     ServiceEligibility result;
-    result.exactNmtKnown = !node.nmtOrderingUncertain && current(node, node.nmtTime, now);
+    // A boot-up is the last act of initialization: the node then enters Pre-operational by itself,
+    // or Operational where it is configured to start itself (CiA 301 boot-up protocol; see
+    // docs/reference/canopen_principles/principles.md section 3). So it ends Initializing but
+    // reports no exact later state, and counts as an unknown one (backlog S64). TPDO receive keeps
+    // its earlier rule and waits for a later state report or NMT intent, since a node that does
+    // not start itself sends no PDO in Pre-operational.
+    const bool ordered = !node.nmtOrderingUncertain && current(node, node.nmtTime, now);
+    const bool bootUp = ordered && node.nmt == NmtState::INITIALIZING;
+    result.exactNmtKnown = ordered && !bootUp;
     result.state = node.nmt;
-    const bool inhibited = node.exhausted || (result.exactNmtKnown &&
-        (node.nmt == NmtState::STOPPED || node.nmt == NmtState::INITIALIZING));
+    const bool inhibited = node.exhausted || (result.exactNmtKnown && node.nmt == NmtState::STOPPED);
     if (!inhibited) {
         result.ordinarySdo = (result.exactNmtKnown &&
             (node.nmt == NmtState::PRE_OPERATIONAL || node.nmt == NmtState::OPERATIONAL)) ||
             current(node, node.serviceQualification, now);
         result.probeUpload = true;
         result.pdoTransmit = result.exactNmtKnown && node.nmt == NmtState::OPERATIONAL;
-        result.tpdoReceive = !result.exactNmtKnown || node.nmt == NmtState::OPERATIONAL;
+        result.tpdoReceive = !bootUp && (!result.exactNmtKnown || node.nmt == NmtState::OPERATIONAL);
     }
     output = result;
     return true;

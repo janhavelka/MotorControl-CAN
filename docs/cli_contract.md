@@ -1159,8 +1159,10 @@ Host evidence-age cap (2026-12-14). Checked startup sets each controlled lane's 
 host evidence age (`SdoClient::setServiceAge`), which decides how long an NMT or service
 observation stays current for SDO admission. The cap is its own setting, not the 500 ms
 passive window. `startup start` uses a 500 ms quiet cap for a lane whose producer
-heartbeat is disabled (1017:00 = 0) or not yet read, so that a boot-up observation does
-not stay current forever. Once the lane's check reads a nonzero producer time h
+heartbeat is disabled (1017:00 = 0) or not yet read, so that an older NMT observation
+does not stay current forever. A boot-up no longer needs the cap: since 2026-12-15
+(backlog S64) it leaves the exact NMT state unknown and admits probe reads and markers.
+Once the lane's check reads a nonzero producer time h
 milliseconds, the cap becomes the larger of 500 ms and 1.5 h. CiA 301 only requires a
 heartbeat consumer time longer than the producer time; the factor 1.5 is a common
 choice, not a number the standard sets. Each new check of a lane starts again from the

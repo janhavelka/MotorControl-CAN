@@ -578,7 +578,7 @@ bool SdoClient::bestEffortEligible(uint8_t slot, uint64_t now) const {
     const int anchor = networkAnchor(slot);
     if (anchor < 0) return true;
     ServiceEligibility eligibility;
-    // probeUpload is false exactly for an exhausted node or known STOPPED/INITIALIZING.
+    // probeUpload is false exactly for an exhausted node or known STOPPED; a boot-up ends Initializing.
     return serviceEligibility(channels_[anchor].network, now, eligibility) && eligibility.probeUpload;
 }
 bool SdoClient::validBestEffortStop(uint8_t slot, const SdoTransfer& work, uint64_t now) const {

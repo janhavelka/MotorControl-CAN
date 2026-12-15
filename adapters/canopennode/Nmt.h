@@ -58,20 +58,25 @@ struct NmtCompletion {
 };
 /** Separate decisions for ordinary service and first possible passive PDO evidence. */
 struct ServiceEligibility {
-    bool exactNmtKnown = false; ///< Qualified current heartbeat/boot-up observation, never inferred from SDO/TX.
+    bool exactNmtKnown = false; ///< Qualified current heartbeat state report, never inferred from SDO/TX. A boot-up is not one: it ends Initializing without naming the next state.
     NmtState state = NmtState::INITIALIZING; ///< Meaningful only when exactNmtKnown.
     bool ordinarySdo = false; ///< Still requires reviewed object/drive prerequisites and a usable SDO channel.
     bool probeUpload = false; ///< Explicit bounded reviewed upload may establish serviceability.
     bool pdoTransmit = false; ///< Requires current Operational plus separately qualified map/configuration.
-    bool tpdoReceive = false; ///< May enter configured-map validation even with unknown exact NMT; not itself qualification.
+    bool tpdoReceive = false; ///< May enter configured-map validation even with unknown exact NMT, but not after a current boot-up alone; not itself qualification.
 };
 /** Evaluate current node evidence without mutation, I/O or state promotion.
  * @param[in] node Call-only stable node snapshot; age policy is stored with it.
  * @param[in] nowUs Supplied monotonic microseconds, not before retained observations.
  * @param[out] output Published atomically; may not overlap node.
  * @return False for future time/invalid age policy/overlap; output unchanged.
- * Known-current Stopped/Initializing blocks ordinary services and probes. Unknown
- * exact state permits a probe upload (reviewed or owner-accepted). No TPDO inference is made.
+ * Known-current Stopped blocks ordinary services and probes. Unknown exact state permits a
+ * probe upload (reviewed or owner-accepted). No TPDO inference is made. A current boot-up
+ * (raw NodeSnapshot::nmt INITIALIZING) counts as unknown exact state: CiA 301 sends it as the
+ * last act of initialization, before the node enters Pre-operational, or Operational when it
+ * starts itself. It permits probes, drain markers and the best-effort stop; ordinary SDO still
+ * needs current service evidence, and Pre-operational or Operational work a later state report.
+ * TPDO receive waits for a later state report or NMT intent, as before.
  */
 bool serviceEligibility(const NodeSnapshot& node, uint64_t nowUs, ServiceEligibility& output);
 } // namespace CANOPEN

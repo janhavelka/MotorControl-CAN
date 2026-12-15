@@ -661,6 +661,18 @@ Examples, console and tools:
   record is separate because the `startup show` record has no room left. No new policy:
   the window and the waits are unchanged. Host-tested (`startup_checks_test`,
   `prompt70_console_test`, `testStartupWaitNamesRetainedRead`); not yet run on the bench.
+- CANopen adapter: a boot-up no longer holds a node in Initializing. CiA 301 sends the
+  boot-up as the last act of initialization, after which the node enters Pre-operational,
+  or Operational if it starts itself, so `serviceEligibility` now treats a current boot-up
+  as an unknown exact NMT state (`exactNmtKnown` false). Before, it counted as known
+  Initializing: a node without a heartbeat (CL86-C `1017` 0) refused drain markers
+  (`MARKER refused ... reason=invalid`), probe reads and the best-effort stop after each
+  power cycle until an NMT command such as `N2,p` (S2 bench 2026-12-10/11, backlog S64).
+  Now these are admitted, and a reviewed read after the marker qualifies ordinary SDO. The
+  boot-up still ends the node's work, routes and evidence and is not a heartbeat; work that
+  needs Pre-operational and TPDO receive still wait for a later state report, and known
+  Stopped still refuses. The S2 `n` line shows `qualified=0` after a boot-up (before: 1).
+  Host-tested (`bootUpWithoutHeartbeatAdmitsMarker`); not yet observed on the bench.
 - S2 bench heap: `SaveWork` is placed for each save, restore or backup-compare route and
   given back with `RouteWork` once the record is released. Before, the first such route
   kept it for the MCU boot and split the heap: on image P, after `u`, a restore and a save,

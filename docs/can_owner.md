@@ -504,7 +504,10 @@ stop can still be tried after a lost reply, and it claims nothing about the stop
 | Case | Result |
 | --- | --- |
 | Other object, word, width, direction, `requirePreOperational`, zero identity or timeout, or an expired deadline | `INVALID`, no slot used, whatever the channel is doing |
-| Bus-off, recovery, known `STOPPED` or `INITIALIZING`, exhausted node, or a blocked external TX | `INHIBITED` |
+| Bus-off or recovery | `INHIBITED` |
+| Known `STOPPED` or an outstanding NMT action on the node; a boot-up alone is not one (backlog S64) | `NMT_BLOCKED` |
+| An earlier handed-off frame on the channel that can no longer leave and is not yet retired | `ROUTE_BLOCKED` |
+| Exhausted node | `INVALID_BINDING` |
 | That channel's urgent slot holds other work or an unread result | `RESULTS_FULL`. The stop never displaces anything. Read and release that result, or cancel and release queued work, then admit again |
 | Work in an ordinary slot live on the channel or a peer channel of the node | Admitted, waits for it to settle; every rule rechecks at dispatch. No new peer work starts meanwhile |
 | Its queue budget ends while waiting | `QUEUE_EXPIRED`, no TX. Size it for the settling time |

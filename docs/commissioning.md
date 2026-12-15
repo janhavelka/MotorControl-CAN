@@ -232,8 +232,9 @@ exact U16 `1017:00` upload of zero. Supply the actual CL86-C reservation, explic
 fixture/firmware/procedure/authorization records and raw candidate 1000. A known
 state must be fresh Pre-operational; an isolated reviewed experiment may use
 unknown exact NMT with a fresh matching service baseline. It does not infer
-Operational. Known Stopped/Initializing cannot be bypassed with an old successful
-SDO. No workflow starts NMT or configures a heartbeat to obtain its own admission.
+Operational. Known Stopped cannot be bypassed with an old successful SDO. A
+boot-up leaves the exact state unknown and ends the earlier service evidence
+(backlog S64). No workflow starts NMT or configures a heartbeat to obtain its own admission.
 
 `nextCommunication` yields one download. After admission and before possible
 handoff, the application withdraws effective producer confidence and dependent
