@@ -115,6 +115,13 @@ Examples, console and tools:
   `FirmwareBootStatus` moved to `FirmwareProbe.h` and was renumbered (`RUNNING` is 9).
 - `StopLine` replaces `WiredStopOutput`.
 - `config set` accepts only the snake_case names `config show` prints.
+- `AxisSettings::expectMode`, `expectRamps`, `expectInputs` and `expectHeartbeat` are
+  `ExpectPolicy` values, not booleans, and `expectRpdo`/`expectTpdo` hold the map policies
+  beside the unchanged masks; `true` becomes `ExpectPolicy::EXACT`. The console's policy
+  fields take `off`, `report`, `exact` or `range`, and the map masks moved to
+  `expect_rpdo_maps`/`expect_tpdo_maps`. `StartupChecks::compare` and the report's
+  `StartupMismatch` carry the policy; `CONFIG_MISMATCH` follows `blockingCount`, not
+  `mismatchCount`. Stored schema 1 and 2 tables load unchanged in meaning.
 - The S2 UART0 default and every host tool's `--baud` default are 2,000,000 baud. Images
   built at 3,000,000 need `--baud 3000000`; older images at 115200 need `--baud 115200`.
 - `node-setting set ... dip=RECORD:STATE` replaces `dip-off=RECORD`.
@@ -604,6 +611,19 @@ Examples, console and tools:
   (`testStartupEndLetsConsoleClose`). Observed on S2 image U (2026-12-15): after `startup end`,
   `u` answered `console=closed` and the heap returned to 61,148 bytes free, largest block
   47,104; a `config set` gave `console=kept:config` until `config load`.
+- Checked startup: each configuration group the recipe reads after the identity has an
+  `ExpectPolicy`: `off`, `report` (a difference is listed but never blocks), `exact` (blocks
+  on any difference) or `range` (6083/6084 ramp times and the 1017 heartbeat word only;
+  blocks outside inclusive bounds). Before, every enabled comparison was exact and blocked
+  motion, so a test bench whose ramps and heartbeat had changed (S2, 2026-12-14: 6083/6084
+  500 against the recipe's 100) could not pass checked startup. The default recipe now
+  reports every group; the product identity is still compared exactly. Settings record
+  schema 3 stores the policies and the ranges `accel_min_ms`, `accel_max_ms`,
+  `decel_min_ms`, `decel_max_ms`, `heartbeat_min` and `heartbeat_max` in the former reserved
+  tail (same record size); schema 1 and 2 records load with enabled comparisons as `exact`.
+  `startup show` adds `blocking_count`; `startup mismatch` adds `policy` and `maximum`.
+  Sends nothing new. Host-tested (`startup_checks_test`, `prompt70_settings_test` with a
+  frozen schema 2 record, `prompt70_console_test`).
 - S2 bench heap: `SaveWork` is placed for each save, restore or backup-compare route and
   given back with `RouteWork` once the record is released. Before, the first such route
   kept it for the MCU boot and split the heap: on image P, after `u`, a restore and a save,

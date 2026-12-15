@@ -13,12 +13,30 @@
 namespace MotorControlCANExample {
 constexpr unsigned AXIS_SETTINGS_CAPACITY = 2; ///< Rich startup/readback recipes on the two motion lanes.
 constexpr uint16_t AXIS_SETTINGS_RECORD_VERSION = 1; ///< Little-endian envelope version.
-constexpr uint16_t AXIS_SETTINGS_SCHEMA_VERSION = 2; ///< Schema 1 loads as enabled controlled nodes.
+/** Schema 3 adds expectation policies and ranges. Schema 1 loads as enabled controlled nodes; schemas 1
+ * and 2 load each enabled comparison as ExpectPolicy::EXACT and each disabled one as ExpectPolicy::OFF. */
+constexpr uint16_t AXIS_SETTINGS_SCHEMA_VERSION = 3;
 constexpr unsigned EXTRA_NODE_SETTINGS = RuntimeNodeTable::CAPACITY > AXIS_SETTINGS_CAPACITY ?
     RuntimeNodeTable::CAPACITY - AXIS_SETTINGS_CAPACITY : 0; ///< Compact declarations after the motion lanes.
 constexpr size_t AXIS_SETTINGS_RECORD_SIZE = 640 + 36 * EXTRA_NODE_SETTINGS; ///< Includes reserved tail and CRC.
 
-/** Expected application configuration, independent from observations or qualification. */
+/** How checked startup treats one group of read drive configuration values. The product identity
+ * is always compared exactly; these policies cover the other groups. */
+enum class ExpectPolicy : uint8_t {
+    OFF,    ///< Not read and not compared.
+    REPORT, ///< Read and compared with the table's value; a difference is listed but never blocks motion.
+    EXACT,  ///< Read; any difference from the table's value is a blocking mismatch.
+    RANGE   ///< Read; a value outside the table's inclusive range is a blocking mismatch. Ramps and heartbeat only.
+};
+/** @param policy Expectation policy. @return "off", "report", "exact", "range" or "unknown". */
+const char* expectPolicyName(ExpectPolicy policy) noexcept;
+/** @param text Policy name as expectPolicyName prints it. @param policy Output, unchanged on refusal.
+ * @return True for one of the four names. */
+bool parseExpectPolicy(const char* text, ExpectPolicy& policy) noexcept;
+
+/** Expected application configuration, independent from observations or qualification. A fixed
+ * machine can expect its commissioned values exactly or within ranges; a test bench whose drives
+ * change between runs reports differences without blocking (the default recipe). */
 struct AxisSettings : RuntimeNodeEntry {
     char name[16] = {}; ///< Unique nonempty ASCII token, NUL terminated and zero padded.
     bool required = true; ///< Missing required axis prevents application readiness.
@@ -27,19 +45,27 @@ struct AxisSettings : RuntimeNodeEntry {
     int32_t maximumSteps = INT32_MAX; ///< Host command-coordinate upper bound, native increments.
     uint32_t maximumRpm = 3000; ///< Application speed cap in motor RPM, never a motion qualification.
     int8_t mode = 0; ///< Expected 6061 raw mode report.
-    uint32_t accelerationMs = 0; ///< Expected 6083 ramp time, milliseconds.
-    uint32_t decelerationMs = 0; ///< Expected 6084 ramp time, milliseconds.
-    uint16_t heartbeat = 0; ///< Expected raw 1017 producer heartbeat word.
+    uint32_t accelerationMs = 0; ///< Expected 6083 ramp time, milliseconds (REPORT and EXACT).
+    uint32_t decelerationMs = 0; ///< Expected 6084 ramp time, milliseconds (REPORT and EXACT).
+    uint32_t accelerationMinMs = 0; ///< Inclusive lowest accepted 6083 ramp time for RANGE, milliseconds.
+    uint32_t accelerationMaxMs = UINT32_MAX; ///< Inclusive highest accepted 6083 ramp time for RANGE, milliseconds.
+    uint32_t decelerationMinMs = 0; ///< Inclusive lowest accepted 6084 ramp time for RANGE, milliseconds.
+    uint32_t decelerationMaxMs = UINT32_MAX; ///< Inclusive highest accepted 6084 ramp time for RANGE, milliseconds.
+    uint16_t heartbeat = 0; ///< Expected raw 1017 producer heartbeat word (REPORT and EXACT).
+    uint16_t heartbeatMin = 0; ///< Inclusive lowest accepted raw 1017 word for RANGE.
+    uint16_t heartbeatMax = UINT16_MAX; ///< Inclusive highest accepted raw 1017 word for RANGE.
     uint16_t inputFunctions[7] = {}; ///< Expected 2400:02..08 raw DI assignments.
     uint16_t inputPolarity = 0; ///< Expected complete raw 2400:01 polarity word.
     MotorControlCAN::LICHUAN_C::PdoMappingObservation rpdo[4]; ///< Expected raw RPDO maps, slots 1..4.
     MotorControlCAN::LICHUAN_C::PdoMappingObservation tpdo[4]; ///< Expected raw TPDO maps, slots 1..4.
-    bool expectMode = false; ///< Compare the acquired mode report when true.
-    bool expectRamps = false; ///< Compare the acquired ramp times when true.
-    bool expectInputs = false; ///< Compare the acquired DI functions/polarity when true.
-    bool expectHeartbeat = false; ///< Compare the acquired producer heartbeat word when true.
-    uint8_t expectRpdoMask = 0; ///< Bits 0..3 select which RPDO map records to compare.
-    uint8_t expectTpdoMask = 0; ///< Bits 0..3 select which TPDO map records to compare.
+    ExpectPolicy expectMode = ExpectPolicy::OFF; ///< 6061 mode report; RANGE is invalid.
+    ExpectPolicy expectRamps = ExpectPolicy::OFF; ///< 6083/6084 ramp times.
+    ExpectPolicy expectInputs = ExpectPolicy::OFF; ///< 2400 DI functions and polarity; RANGE is invalid.
+    ExpectPolicy expectHeartbeat = ExpectPolicy::OFF; ///< 1017 producer heartbeat word. Always read for the report.
+    ExpectPolicy expectRpdo = ExpectPolicy::OFF; ///< RPDO maps selected by expectRpdoMask; RANGE is invalid.
+    ExpectPolicy expectTpdo = ExpectPolicy::OFF; ///< TPDO maps selected by expectTpdoMask; RANGE is invalid.
+    uint8_t expectRpdoMask = 0; ///< Bits 0..3 select which RPDO map records expectRpdo covers.
+    uint8_t expectTpdoMask = 0; ///< Bits 0..3 select which TPDO map records expectTpdo covers.
 };
 /** Saved declarations in stable slot order. No row represents live evidence or permission to operate. */
 struct AxisSettingsTable {
@@ -58,7 +84,8 @@ bool setAxisSettingsNode(AxisSettingsTable& table, unsigned slot, const RuntimeN
  * No device observation, configuration or permission to operate is created. */
 AxisSettingsTable defaultAxisSettings() noexcept;
 /** @param table Candidate of fixed size. @return True for structurally valid, unique entries with
- * supported family, valid scale/limits and valid expectation selectors. No I/O. */
+ * supported family, valid scale/limits and valid expectation selectors: known policies, RANGE only for
+ * ramps and heartbeat, each range minimum at most its maximum, map masks within bits 0..3. No I/O. */
 bool validAxisSettings(const AxisSettingsTable& table) noexcept;
 
 /** Individual persisted record validation. */

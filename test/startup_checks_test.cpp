@@ -285,16 +285,61 @@ void mismatches() {
     product.begin(); product.finish();
     CHECK(!product.startup.ready());
     CHECK(product.startup.report(0).outcome == E::StartupOutcome::IDENTITY_MISMATCH);
+    // The default (test-bench) recipe lists the differences and still passes.
+    Rig reported;
+    reported.wire.wrongConfig = true;
+    reported.begin(); reported.finish();
+    const auto& seen = reported.startup.report(0);
+    CHECK(reported.startup.ready() && seen.outcome == E::StartupOutcome::PASSED);
+    CHECK(seen.mismatchCount == 2 && seen.blockingCount == 0 && reported.startup.allowsMotion(0));
+    CHECK(seen.mismatches[0].index == 0x1017 && seen.mismatches[0].policy == E::ExpectPolicy::REPORT);
+    CHECK(seen.mismatches[0].expected == 0 && seen.mismatches[0].maximum == 0 && seen.mismatches[0].observed == 1000);
+    CHECK(seen.mismatches[1].index == 0x6083 && seen.mismatches[1].expected == 100 && seen.mismatches[1].observed == 101);
+    // EXACT blocks on the same two differences.
     Rig settings;
     settings.wire.wrongConfig = true;
+    settings.table.axes[0].expectHeartbeat = settings.table.axes[0].expectRamps = E::ExpectPolicy::EXACT;
     settings.begin(); settings.finish();
     const auto& report = settings.startup.report(0);
-    CHECK(!settings.startup.ready());
+    CHECK(!settings.startup.ready() && !settings.startup.allowsMotion(0));
     CHECK(report.outcome == E::StartupOutcome::CONFIG_MISMATCH);
-    CHECK(report.mismatchCount == 2);
+    CHECK(report.mismatchCount == 2 && report.blockingCount == 2);
     CHECK(report.mismatches[0].index == 0x1017 && report.mismatches[0].observed == 1000);
+    CHECK(report.mismatches[0].policy == E::ExpectPolicy::EXACT);
     CHECK(report.mismatches[1].index == 0x6083 && report.mismatches[1].observed == 101);
     CHECK(settings.startup.allReleased());
+    // RANGE accepts its inclusive bounds (6083 101 at the minimum, 1017 1000 at the maximum).
+    Rig inside;
+    inside.wire.wrongConfig = true;
+    auto& in = inside.table.axes[0];
+    in.expectRamps = in.expectHeartbeat = E::ExpectPolicy::RANGE;
+    in.accelerationMinMs = 101; in.accelerationMaxMs = 500;
+    in.decelerationMinMs = 100; in.decelerationMaxMs = 100;
+    in.heartbeatMin = 500; in.heartbeatMax = 1000;
+    inside.begin(); inside.finish();
+    CHECK(inside.startup.report(0).outcome == E::StartupOutcome::PASSED && inside.startup.report(0).mismatchCount == 0);
+    // One past each bound blocks, and the record carries the range.
+    Rig outside;
+    outside.wire.wrongConfig = true;
+    auto& out = outside.table.axes[0];
+    out.expectRamps = out.expectHeartbeat = E::ExpectPolicy::RANGE;
+    out.accelerationMinMs = 102; out.accelerationMaxMs = 500;
+    out.heartbeatMax = 999;
+    outside.begin(); outside.finish();
+    const auto& far = outside.startup.report(0);
+    CHECK(far.outcome == E::StartupOutcome::CONFIG_MISMATCH && far.mismatchCount == 2 && far.blockingCount == 2);
+    CHECK(far.mismatches[0].index == 0x1017 && far.mismatches[0].policy == E::ExpectPolicy::RANGE);
+    CHECK(far.mismatches[0].expected == 0 && far.mismatches[0].maximum == 999 && far.mismatches[0].observed == 1000);
+    CHECK(far.mismatches[1].index == 0x6083 && far.mismatches[1].expected == 102 && far.mismatches[1].maximum == 500);
+    // OFF does not read the ramps at all; lane 1 keeps the default report.
+    Rig off;
+    off.wire.wrongConfig = true;
+    off.table.axes[0].expectRamps = E::ExpectPolicy::OFF;
+    off.table.axes[0].expectHeartbeat = E::ExpectPolicy::OFF;
+    off.begin(); off.finish();
+    CHECK(off.startup.report(0).outcome == E::StartupOutcome::PASSED && off.startup.report(0).mismatchCount == 0);
+    CHECK(off.startup.report(0).heartbeatKnown && off.startup.report(0).heartbeat == 1000);
+    CHECK(off.wire.uploads[0] + 3 == reported.wire.uploads[0]); // 6081, 6083 and 6084 (DRIVER_MOTION_PARAMETERS).
 }
 // S69 fix A (2026-12-14): the evidence-age cap is its own setting, not the passive window, and follows the
 // producer heartbeat each lane's check reads; setAge() overrides it and end() gives the old caps back.
@@ -304,6 +349,7 @@ void evidenceAge() {
     CHECK(!r.startup.begin(r.table, r.now, 5, 10000, true, E::STARTUP_AGE_LIMIT_US + 1));
     CHECK(!r.startup.started() && r.startup.ageSource(0) == E::StartupAgeSource::NONE);
     r.wire.wrongConfig = true; // Lane 0 reads 1017:00 = 1000 ms, lane 1 reads 0.
+    r.table.axes[0].expectHeartbeat = E::ExpectPolicy::EXACT; // A blocking report that end() must keep.
     r.begin();
     for (unsigned i = 0; i < 2; ++i)
         CHECK(r.startup.serviceAge(i) == 120 && r.startup.ageSource(i) == E::StartupAgeSource::QUIET);

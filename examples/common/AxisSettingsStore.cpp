@@ -12,7 +12,10 @@ constexpr uint32_t MAGIC = 0x3153434d; // MCS1, little endian.
 constexpr uint32_t LEGACY_PAYLOAD = 552;
 constexpr size_t LEGACY_SIZE = 640;
 constexpr uint32_t BASE_PAYLOAD = LEGACY_PAYLOAD + 20;
-constexpr uint32_t PAYLOAD_SIZE = BASE_PAYLOAD + 36 * EXTRA_NODE_SETTINGS;
+// Schema 3 appends each motion lane's PDO policies and ranges (transferRanges) after the compact
+// declarations, inside the reserved tail, so the record size does not change.
+constexpr uint32_t RANGE_PAYLOAD = 22 * AXIS_SETTINGS_CAPACITY;
+constexpr uint32_t PAYLOAD_SIZE = BASE_PAYLOAD + 36 * EXTRA_NODE_SETTINGS + RANGE_PAYLOAD;
 constexpr size_t HEADER_SIZE = 16, CRC_AT = AXIS_SETTINGS_RECORD_SIZE - 4;
 static_assert(HEADER_SIZE + PAYLOAD_SIZE <= CRC_AT, "Settings payload fits record");
 
@@ -30,10 +33,12 @@ struct Writer {
     template <typename T> void field(const T& value) { word(static_cast<uint32_t>(value), sizeof(T)); }
     void field(const bool& value) { word(value ? 1u : 0u, 1); }
     void field(const char& value) { word(static_cast<uint8_t>(value), 1); }
+    void field(const ExpectPolicy& value) { word(static_cast<uint8_t>(value), 1); }
 };
 struct Reader {
     const uint8_t* cursor;
     bool valid = true;
+    bool legacyPolicies = false; ///< Schemas 1 and 2 stored each comparison as a bool.
     explicit Reader(const uint8_t* bytes) : cursor(bytes) {}
     uint32_t word(size_t width) {
         uint32_t value = 0;
@@ -60,6 +65,17 @@ struct Reader {
         const uint32_t raw = word(1);
         valid = valid && raw <= 127;
         value = static_cast<char>(raw <= 127 ? raw : 0);
+    }
+    void field(ExpectPolicy& value) {
+        const uint32_t raw = word(1);
+        if (legacyPolicies) {
+            // An enabled schema 1/2 comparison blocked motion on any difference: EXACT.
+            valid = valid && raw <= 1;
+            value = raw == 1 ? ExpectPolicy::EXACT : ExpectPolicy::OFF;
+            return;
+        }
+        valid = valid && raw <= uint32_t(ExpectPolicy::RANGE);
+        value = raw <= uint32_t(ExpectPolicy::RANGE) ? ExpectPolicy(raw) : ExpectPolicy::OFF;
     }
 };
 template <typename Codec, typename Scale> void transferScale(Codec& c, Scale& s) {
@@ -113,6 +129,16 @@ template <typename Codec, typename Settings> void transferAxis(Codec& c, Setting
     c.field(a.expectRpdoMask);
     c.field(a.expectTpdoMask);
 }
+template <typename Codec, typename Settings> void transferRanges(Codec& c, Settings& a) {
+    c.field(a.expectRpdo);
+    c.field(a.expectTpdo);
+    c.field(a.accelerationMinMs);
+    c.field(a.accelerationMaxMs);
+    c.field(a.decelerationMinMs);
+    c.field(a.decelerationMaxMs);
+    c.field(a.heartbeatMin);
+    c.field(a.heartbeatMax);
+}
 template <typename Codec, typename Node> void transferPolicy(Codec& c, Node& row) {
     c.field(row.role);
     c.field(row.enabled);
@@ -161,9 +187,18 @@ bool validNode(const RuntimeNodeEntry& n) {
     return n.nodeId <= 127 && n.profile == M::DriveProfile::LICHUAN_C && n.role <= NodeRole::MONITOR_ONLY &&
         n.periodMs && n.staleMs && (!n.nodeId || (n.expectedIdentity.deviceType && n.expectedIdentity.vendorId));
 }
+// A range is meaningful for the numeric ramp times and heartbeat word only; mode, DI words and PDO
+// map words are codes, where only equality means anything.
+bool validExpectations(const AxisSettings& a) {
+    const ExpectPolicy last = ExpectPolicy::RANGE;
+    return a.expectRamps <= last && a.expectHeartbeat <= last && a.expectMode < last && a.expectInputs < last &&
+        a.expectRpdo < last && a.expectTpdo < last && !(a.expectRpdoMask & 0xf0) && !(a.expectTpdoMask & 0xf0) &&
+        a.accelerationMinMs <= a.accelerationMaxMs && a.decelerationMinMs <= a.decelerationMaxMs &&
+        a.heartbeatMin <= a.heartbeatMax;
+}
 bool validRecipe(const AxisSettings& a) {
     return validNode(a) && (!a.nodeId || (validName(a.name) && M::validateUnitConfig(a.units) &&
-        a.minimumSteps <= a.maximumSteps && a.maximumRpm && !(a.expectRpdoMask & 0xf0) && !(a.expectTpdoMask & 0xf0)));
+        a.minimumSteps <= a.maximumSteps && a.maximumRpm && validExpectations(a)));
 }
 bool uniqueNode(uint8_t (&seen)[16], uint8_t node) {
     if (!node) return true;
@@ -182,9 +217,14 @@ void defaults(AxisSettingsTable& table) {
         a.name[4] = char('1' + i);
         a.nodeId = uint8_t(i + 1);
         a.expectedIdentity = L::measuredIdentity();
-        // Cold recipe: 2026-11-02 final-node1/final-node2 readbacks match EDS mode and ramps.
-        // 2026-11-16 campaign found producer heartbeat 0 on both specimens.
-        a.expectMode = a.expectRamps = a.expectHeartbeat = a.expectInputs = true;
+        // Test-bench recipe: the reference values below are reported, never enforced. The bench
+        // drives' mode, ramps and heartbeat change between runs (2026-12-14: 6083/6084 500, 1017
+        // 1000), so an exact expectation would only block motion. A fixed machine sets EXACT or
+        // RANGE for its commissioned values. The product identity is still compared exactly.
+        // Reference values: 2026-11-02 final-node1/final-node2 readbacks match EDS mode and ramps;
+        // the 2026-11-16 campaign found producer heartbeat 0 on both specimens.
+        a.expectMode = a.expectRamps = a.expectHeartbeat = a.expectInputs = ExpectPolicy::REPORT;
+        a.expectRpdo = a.expectTpdo = ExpectPolicy::REPORT;
         a.mode = 0;
         a.accelerationMs = a.decelerationMs = 100;
         a.heartbeat = 0;
@@ -208,6 +248,24 @@ void defaults(AxisSettingsTable& table) {
 }
 } // namespace
 
+const char* expectPolicyName(ExpectPolicy policy) noexcept {
+    switch (policy) {
+    case ExpectPolicy::OFF: return "off";
+    case ExpectPolicy::REPORT: return "report";
+    case ExpectPolicy::EXACT: return "exact";
+    case ExpectPolicy::RANGE: return "range";
+    }
+    return "unknown";
+}
+bool parseExpectPolicy(const char* text, ExpectPolicy& policy) noexcept {
+    for (uint8_t i = 0; text && i <= uint8_t(ExpectPolicy::RANGE); ++i) {
+        if (!std::strcmp(text, expectPolicyName(ExpectPolicy(i)))) {
+            policy = ExpectPolicy(i);
+            return true;
+        }
+    }
+    return false;
+}
 AxisSettingsTable defaultAxisSettings() noexcept {
     AxisSettingsTable table;
     defaults(table);
@@ -266,6 +324,7 @@ bool encodeAxisSettings(const AxisSettingsTable& table, uint32_t generation,
     for (const AxisSettings& a : table.axes) transferAxis(c, a);
     for (const AxisSettings& a : table.axes) transferPolicy(c, a);
     for (const auto& row : table.extra) transferNode(c, row);
+    for (const AxisSettings& a : table.axes) transferRanges(c, a);
     // The fixed schema includes a zero reserved tail; the CRC covers every preceding byte.
     Writer crc(bytes + CRC_AT);
     crc.field(checksum(bytes));
@@ -274,15 +333,25 @@ bool encodeAxisSettings(const AxisSettingsTable& table, uint32_t generation,
 namespace {
 // The first pass validates the entire record with one rich row's scratch. Only a second,
 // infallible pass publishes fields. Storage on the worker stack is independent of capacity.
-bool readPayload(const uint8_t* payload, bool legacy, unsigned extras, AxisSettingsTable* output) {
-    Reader recipe(payload), policy(payload + LEGACY_PAYLOAD), nodes(payload + BASE_PAYLOAD);
+bool readPayload(const uint8_t* payload, unsigned schema, unsigned extras, AxisSettingsTable* output) {
+    Reader recipe(payload), policy(payload + LEGACY_PAYLOAD), nodes(payload + BASE_PAYLOAD),
+        ranges(payload + BASE_PAYLOAD + 36 * extras);
+    recipe.legacyPolicies = schema < 3;
+    const bool legacy = schema == 1;
     uint8_t seen[16] = {};
     char firstName[16] = {};
     for (unsigned lane = 0; lane < AXIS_SETTINGS_CAPACITY; ++lane) {
         AxisSettings row;
         transferAxis(recipe, row);
         if (!legacy) transferPolicy(policy, row);
-        if (!recipe.valid || !policy.valid || !validRecipe(row) || (legacy && !row.nodeId) ||
+        if (schema >= 3) {
+            transferRanges(ranges, row);
+        } else {
+            // Schemas 1 and 2 compared every selected map exactly and had no ranges.
+            row.expectRpdo = row.expectRpdoMask ? ExpectPolicy::EXACT : ExpectPolicy::OFF;
+            row.expectTpdo = row.expectTpdoMask ? ExpectPolicy::EXACT : ExpectPolicy::OFF;
+        }
+        if (!recipe.valid || !policy.valid || !ranges.valid || !validRecipe(row) || (legacy && !row.nodeId) ||
             (row.nodeId && lane >= RuntimeNodeTable::CAPACITY) || !uniqueNode(seen, row.nodeId))
             return false;
         if (row.nodeId) {
@@ -314,20 +383,21 @@ AxisSettingsRecordStatus decodeAxisSettings(const uint8_t* bytes, size_t size,
     if (c.word(4) != MAGIC) return Result::INVALID_MAGIC;
     if (c.word(2) != AXIS_SETTINGS_RECORD_VERSION) return Result::INVALID_VERSION;
     const unsigned schema = c.word(2);
-    if (schema != 1 && schema != AXIS_SETTINGS_SCHEMA_VERSION) return Result::INVALID_VERSION;
+    if (schema < 1 || schema > AXIS_SETTINGS_SCHEMA_VERSION) return Result::INVALID_VERSION;
     if (schema == 1 && size != LEGACY_SIZE) return Result::INVALID_SIZE;
     const uint32_t serial = c.word(4), payload = c.word(4);
     const size_t crcAt = size - 4;
     Reader crc(bytes + crcAt);
     if (crc.word(4) != checksum(bytes, crcAt)) return Result::INVALID_CHECKSUM;
     const unsigned extras = unsigned((size - LEGACY_SIZE) / 36);
-    const uint32_t expected = schema == 1 ? LEGACY_PAYLOAD : BASE_PAYLOAD + 36 * extras;
+    const uint32_t expected = schema == 1 ? LEGACY_PAYLOAD :
+        BASE_PAYLOAD + 36 * extras + (schema >= 3 ? RANGE_PAYLOAD : 0);
     if (!serial || payload != expected || !uniform(bytes + HEADER_SIZE + expected, crcAt - HEADER_SIZE - expected, 0) ||
         overlaps(bytes, size, &table, sizeof table) || overlaps(bytes, size, &generation, sizeof generation) ||
         overlaps(&generation, sizeof generation, &table, sizeof table) ||
-        !readPayload(bytes + HEADER_SIZE, schema == 1, extras, nullptr))
+        !readPayload(bytes + HEADER_SIZE, schema, extras, nullptr))
         return Result::INVALID_TABLE;
-    readPayload(bytes + HEADER_SIZE, schema == 1, extras, &table);
+    readPayload(bytes + HEADER_SIZE, schema, extras, &table);
     generation = serial;
     return Result::OK;
 }

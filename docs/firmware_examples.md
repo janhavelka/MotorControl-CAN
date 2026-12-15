@@ -694,7 +694,10 @@ quiet owner work and no active/pending SYNC. The record-save route has the same 
 An unknown or unreachable axis prevents a flash write. Firmware NVS uses `mcc_app`, keys
 `axis_a`, `axis_b` and `events`; writes are committed explicitly or through Arduino
 Preferences, and errors never trigger partition erase. A/B records have a magic, record
-and schema version, monotonically increasing serial and CRC-32. Invalid records are
+and schema version, monotonically increasing serial and CRC-32. Schema 3 (2026-12-15) adds
+the startup expectation policies and ranges in the former reserved tail, so the record size
+is unchanged; schema 1 and 2 records load with each enabled comparison as `exact`
+([CLI contract](cli_contract.md)). Invalid records are
 reported, defaults are used when neither record is usable, and no automatic save occurs.
 
 On a reboot or a lost-and-returning axis, the startup application fences that lane,

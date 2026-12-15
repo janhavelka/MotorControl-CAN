@@ -21,8 +21,19 @@ bool scale(const char* text, M::UnitScale& output) {
     output = M::UnitScale(uint32_t(number.numerator), uint32_t(number.denominator), M::ScaleSource::ASSUMED);
     return true;
 }
+// A value field turns its OFF group to EXACT and a range bound turns it to RANGE; a group that already
+// has a policy keeps it, so a REPORT group stays report-only.
+void expectAt(ExpectPolicy& policy, ExpectPolicy chosen) {
+    if (policy == ExpectPolicy::OFF) policy = chosen;
+}
 // FIELD is exactly the name `config show` prints for that value, one name per field.
 bool edit(AxisSettings& row, const char* field, const char* value) {
+    ExpectPolicy* policies[] = {&row.expectMode, &row.expectRamps, &row.expectInputs, &row.expectHeartbeat,
+                                &row.expectRpdo, &row.expectTpdo};
+    const char* const policyNames[] = {"expect_mode", "expect_ramps", "expect_inputs", "expect_heartbeat",
+                                       "expect_rpdo", "expect_tpdo"};
+    for (unsigned i = 0; i < 6; ++i)
+        if (is(field, policyNames[i])) return parseExpectPolicy(value, *policies[i]);
     if (is(field, "name")) {
         if (std::strlen(value) >= sizeof row.name) return false;
         std::memset(row.name, 0, sizeof row.name);
@@ -46,19 +57,21 @@ bool edit(AxisSettings& row, const char* field, const char* value) {
     else if (is(field, "encoder_basis") && n >= 0 && n <= 2) row.units.encoder.basis = M::EncoderBasis(n);
     else if (is(field, "encoder_polarity") && (n == -1 || n == 1)) row.units.encoder.polarity = int8_t(n);
     else if (is(field, "command_polarity") && (n == -1 || n == 1)) row.units.commandPolarity = int8_t(n);
-    else if (is(field, "expect_mode") && (n == 0 || n == 1)) row.expectMode = n != 0;
-    else if (is(field, "expect_ramps") && (n == 0 || n == 1)) row.expectRamps = n != 0;
-    else if (is(field, "expect_inputs") && (n == 0 || n == 1)) row.expectInputs = n != 0;
-    else if (is(field, "expect_heartbeat") && (n == 0 || n == 1)) row.expectHeartbeat = n != 0;
-    else if (is(field, "expect_rpdo") && n >= 0 && n <= 15) row.expectRpdoMask = uint8_t(n);
-    else if (is(field, "expect_tpdo") && n >= 0 && n <= 15) row.expectTpdoMask = uint8_t(n);
-    else if (is(field, "mode") && n >= INT8_MIN && n <= INT8_MAX) { row.mode = int8_t(n); row.expectMode = true; }
-    else if (is(field, "accel_ms") && n >= 0) { row.accelerationMs = uint32_t(n); row.expectRamps = true; }
-    else if (is(field, "decel_ms") && n >= 0) { row.decelerationMs = uint32_t(n); row.expectRamps = true; }
-    else if (is(field, "heartbeat") && n >= 0 && n <= UINT16_MAX) { row.heartbeat = uint16_t(n); row.expectHeartbeat = true; }
-    else if (is(field, "polarity") && n >= 0 && n <= UINT16_MAX) { row.inputPolarity = uint16_t(n); row.expectInputs = true; }
+    else if (is(field, "expect_rpdo_maps") && n >= 0 && n <= 15) row.expectRpdoMask = uint8_t(n);
+    else if (is(field, "expect_tpdo_maps") && n >= 0 && n <= 15) row.expectTpdoMask = uint8_t(n);
+    else if (is(field, "mode") && n >= INT8_MIN && n <= INT8_MAX) { row.mode = int8_t(n); expectAt(row.expectMode, ExpectPolicy::EXACT); }
+    else if (is(field, "accel_ms") && n >= 0) { row.accelerationMs = uint32_t(n); expectAt(row.expectRamps, ExpectPolicy::EXACT); }
+    else if (is(field, "decel_ms") && n >= 0) { row.decelerationMs = uint32_t(n); expectAt(row.expectRamps, ExpectPolicy::EXACT); }
+    else if (is(field, "accel_min_ms") && n >= 0) { row.accelerationMinMs = uint32_t(n); expectAt(row.expectRamps, ExpectPolicy::RANGE); }
+    else if (is(field, "accel_max_ms") && n >= 0) { row.accelerationMaxMs = uint32_t(n); expectAt(row.expectRamps, ExpectPolicy::RANGE); }
+    else if (is(field, "decel_min_ms") && n >= 0) { row.decelerationMinMs = uint32_t(n); expectAt(row.expectRamps, ExpectPolicy::RANGE); }
+    else if (is(field, "decel_max_ms") && n >= 0) { row.decelerationMaxMs = uint32_t(n); expectAt(row.expectRamps, ExpectPolicy::RANGE); }
+    else if (is(field, "heartbeat") && n >= 0 && n <= UINT16_MAX) { row.heartbeat = uint16_t(n); expectAt(row.expectHeartbeat, ExpectPolicy::EXACT); }
+    else if (is(field, "heartbeat_min") && n >= 0 && n <= UINT16_MAX) { row.heartbeatMin = uint16_t(n); expectAt(row.expectHeartbeat, ExpectPolicy::RANGE); }
+    else if (is(field, "heartbeat_max") && n >= 0 && n <= UINT16_MAX) { row.heartbeatMax = uint16_t(n); expectAt(row.expectHeartbeat, ExpectPolicy::RANGE); }
+    else if (is(field, "polarity") && n >= 0 && n <= UINT16_MAX) { row.inputPolarity = uint16_t(n); expectAt(row.expectInputs, ExpectPolicy::EXACT); }
     else if (std::strlen(field) == 3 && field[0] == 'd' && field[1] == 'i' && field[2] >= '0' && field[2] <= '6' &&
-             n >= 0 && n <= UINT16_MAX) { row.inputFunctions[field[2] - '0'] = uint16_t(n); row.expectInputs = true; }
+             n >= 0 && n <= UINT16_MAX) { row.inputFunctions[field[2] - '0'] = uint16_t(n); expectAt(row.expectInputs, ExpectPolicy::EXACT); }
     else if (is(field, "device_type") && n >= 0) row.expectedIdentity.deviceType = uint32_t(n);
     else if (is(field, "vendor") && n >= 0) row.expectedIdentity.vendorId = uint32_t(n);
     else if (is(field, "product") && n >= 0) row.expectedIdentity.productCode = uint32_t(n);
@@ -316,10 +329,15 @@ void ProbeConsole::dispatchStartup(const ConsoleLine& line, uint64_t now) noexce
                 for (unsigned i = 0; i < 7; ++i)
                     text.add(line.json ? ",\"di%u\":%u" : " di%u=%u", i, unsigned(row.inputFunctions[i]));
             } else if (is(section, "expect")) {
-                text.add(line.json ? ",\"expect_mode\":%s,\"expect_ramps\":%s,\"expect_inputs\":%s,\"expect_heartbeat\":%s,\"expect_rpdo\":%u,\"expect_tpdo\":%u" :
-                         " expect_mode=%s expect_ramps=%s expect_inputs=%s expect_heartbeat=%s expect_rpdo=%u expect_tpdo=%u",
-                         row.expectMode ? "true" : "false", row.expectRamps ? "true" : "false", row.expectInputs ? "true" : "false",
-                         row.expectHeartbeat ? "true" : "false", unsigned(row.expectRpdoMask), unsigned(row.expectTpdoMask));
+                text.add(line.json ? ",\"expect_mode\":\"%s\",\"expect_ramps\":\"%s\",\"expect_inputs\":\"%s\",\"expect_heartbeat\":\"%s\",\"expect_rpdo\":\"%s\",\"expect_tpdo\":\"%s\"" :
+                         " expect_mode=%s expect_ramps=%s expect_inputs=%s expect_heartbeat=%s expect_rpdo=%s expect_tpdo=%s",
+                         expectPolicyName(row.expectMode), expectPolicyName(row.expectRamps), expectPolicyName(row.expectInputs),
+                         expectPolicyName(row.expectHeartbeat), expectPolicyName(row.expectRpdo), expectPolicyName(row.expectTpdo));
+                text.add(line.json ? ",\"expect_rpdo_maps\":%u,\"expect_tpdo_maps\":%u,\"accel_min_ms\":%lu,\"accel_max_ms\":%lu,\"decel_min_ms\":%lu,\"decel_max_ms\":%lu,\"heartbeat_min\":%u,\"heartbeat_max\":%u" :
+                         " expect_rpdo_maps=%u expect_tpdo_maps=%u accel_min_ms=%lu accel_max_ms=%lu decel_min_ms=%lu decel_max_ms=%lu heartbeat_min=%u heartbeat_max=%u",
+                         unsigned(row.expectRpdoMask), unsigned(row.expectTpdoMask), (unsigned long)row.accelerationMinMs,
+                         (unsigned long)row.accelerationMaxMs, (unsigned long)row.decelerationMinMs, (unsigned long)row.decelerationMaxMs,
+                         unsigned(row.heartbeatMin), unsigned(row.heartbeatMax));
             } else if (std::strlen(section) == 5 && (std::strncmp(section,"rpdo",4) == 0 || std::strncmp(section,"tpdo",4) == 0) && section[4] >= '1' && section[4] <= '4') {
                 const auto& map = (section[0] == 'r' ? row.rpdo : row.tpdo)[section[4] - '1'];
                 text.add(line.json ? ",\"%s_count\":%u" : " %s_count=%u", section, unsigned(map.countRaw));
@@ -416,19 +434,19 @@ void ProbeConsole::dispatchStartup(const ConsoleLine& line, uint64_t now) noexce
         const auto& r = startup_->report(unsigned(lane));
         if (!integer(line.token(3), 0, r.mismatchCount - 1, ordinal) || !r.mismatchCount) { reject("no_mismatch"); return; }
         const auto& m = r.mismatches[ordinal];
-        text.add(line.json ? ",\"ok\":true,\"index\":%u,\"subindex\":%u,\"expected\":%lu,\"observed\":%lu" :
-                 "index=%04x:%02x expected=%lu observed=%lu", unsigned(m.index), unsigned(m.subindex),
-                 (unsigned long)m.expected, (unsigned long)m.observed);
+        text.add(line.json ? ",\"ok\":true,\"index\":%u,\"subindex\":%u,\"policy\":\"%s\",\"expected\":%lu,\"maximum\":%lu,\"observed\":%lu" :
+                 "index=%04x:%02x policy=%s expected=%lu maximum=%lu observed=%lu", unsigned(m.index), unsigned(m.subindex),
+                 expectPolicyName(m.policy), (unsigned long)m.expected, (unsigned long)m.maximum, (unsigned long)m.observed);
     } else if (is(action, "show") && (line.count == 2 || (line.count == 3 && integer(line.token(2), 0, 1, lane)))) {
         text.add(line.json ? ",\"ok\":true,\"ready\":%s,\"busy\":%s,\"axis\":%ld,\"motion_allowed\":%s,\"engaged\":%s" :
                  "ready=%s busy=%s axis=%ld motion_allowed=%s engaged=%s", startup_->ready() ? "true" : "false", startup_->busy() ? "true" : "false", long(lane),
                  startup_->allowsMotion(unsigned(lane)) ? "true" : "false", startupEngaged_ ? "true" : "false");
         const auto& r = startup_->report(unsigned(lane));
-        text.add(line.json ? ",\"outcome\":\"%s\",\"heard\":%s,\"answered\":%s,\"unresolved\":%s,\"released\":%s,\"heartbeat_known\":%s,\"heartbeat\":%u,\"firmware_unqualified\":%s,\"mismatch_count\":%u" :
-                 " outcome=%s heard=%s answered=%s unresolved=%s released=%s heartbeat_known=%s heartbeat=%u firmware_unqualified=%s mismatch_count=%u",
+        text.add(line.json ? ",\"outcome\":\"%s\",\"heard\":%s,\"answered\":%s,\"unresolved\":%s,\"released\":%s,\"heartbeat_known\":%s,\"heartbeat\":%u,\"firmware_unqualified\":%s,\"mismatch_count\":%u,\"blocking_count\":%u" :
+                 " outcome=%s heard=%s answered=%s unresolved=%s released=%s heartbeat_known=%s heartbeat=%u firmware_unqualified=%s mismatch_count=%u blocking_count=%u",
                  startupOutcomeName(r.outcome), r.heard ? "true" : "false", r.answered ? "true" : "false", r.unresolved ? "true" : "false",
                  r.released ? "true" : "false", r.heartbeatKnown ? "true" : "false", unsigned(r.heartbeat),
-                 r.identity.firmwareUnqualified ? "true" : "false", unsigned(r.mismatchCount));
+                 r.identity.firmwareUnqualified ? "true" : "false", unsigned(r.mismatchCount), unsigned(r.blockingCount));
         // The lane's host evidence-age cap: how the startup chose it ("none" once it does not set it), the value the
         // service store holds (18446744073709551615 is lifecycle-only validity) and the explicit setting (0 automatic).
         text.add(line.json ? ",\"age_source\":\"%s\",\"age_cap_us\":\"%llu\",\"age_set_ms\":%lu" :

@@ -14,16 +14,18 @@ enum class StartupOutcome : uint8_t {
     PASSED,            ///< Required startup reads and configured comparisons succeeded.
     UNAVAILABLE,       ///< The explicit presence probe timed out; absence is not established.
     IDENTITY_MISMATCH, ///< Current product identity differs from the table's reference.
-    CONFIG_MISMATCH,   ///< One or more configured raw field comparisons differ.
+    CONFIG_MISMATCH,   ///< One or more EXACT or RANGE field comparisons failed (blockingCount nonzero).
     UNRESOLVED,        ///< Readback, route eligibility, correlation or other prerequisites failed.
     ACK_REQUIRED,      ///< Recheck passed but explicit operator acknowledgement is still required.
     SKIPPED            ///< Empty, disabled or monitor-only declaration has no active startup check.
 };
-/** Exact expected and acquired raw configuration field. */
+/** One acquired raw configuration field that differs from the table's expectation. */
 struct StartupMismatch {
     uint16_t index = 0;   ///< Native object index.
     uint8_t subindex = 0; ///< Native object subindex.
-    uint32_t expected = 0; ///< Table's expected raw object representation.
+    ExpectPolicy policy = ExpectPolicy::REPORT; ///< REPORT never blocks; EXACT and RANGE block motion.
+    uint32_t expected = 0; ///< Table's raw value for REPORT and EXACT, or the inclusive range minimum for RANGE.
+    uint32_t maximum = 0; ///< Inclusive range maximum for RANGE; equal to expected otherwise.
     uint32_t observed = 0; ///< Acquired raw value from the same typed read group.
 };
 /** Last complete check for one table lane, including unavailable or unresolved evidence. */
@@ -41,7 +43,8 @@ struct StartupAxisReport {
     MotorControlCAN::LICHUAN_C::IdentityCheck identity; ///< Checked prompt 57 product and firmware comparison.
     static constexpr unsigned MAX_MISMATCHES = 52; ///< Mode, two ramps, eight DI words, heartbeat and eight five-word maps.
     StartupMismatch mismatches[MAX_MISMATCHES]; ///< Owned mismatch records, valid through mismatchCount only.
-    uint8_t mismatchCount = 0; ///< Number of retained mismatched fields, bounded by MAX_MISMATCHES.
+    uint8_t mismatchCount = 0; ///< Number of retained differing fields, reported and blocking, bounded by MAX_MISMATCHES.
+    uint8_t blockingCount = 0; ///< Differing EXACT or RANGE fields; nonzero gives CONFIG_MISMATCH.
 };
 /** @param outcome Retained disposition. @return Stable report name. */
 const char* startupOutcomeName(StartupOutcome outcome) noexcept;
@@ -213,6 +216,7 @@ class StartupChecks {
     void finishDiscovery(uint64_t nowUs) noexcept;
     void finishReadback(uint64_t nowUs) noexcept;
     bool grantNext(uint64_t nowUs) noexcept;
-    void compare(uint16_t index, uint8_t subindex, uint32_t expected, uint32_t observed) noexcept;
+    void compare(ExpectPolicy policy, uint16_t index, uint8_t subindex, uint32_t expected, uint32_t observed,
+                 uint32_t minimum = 0, uint32_t maximum = UINT32_MAX) noexcept;
 };
 } // namespace MotorControlCANExample

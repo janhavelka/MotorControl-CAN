@@ -958,7 +958,17 @@ again. `config save` and `log save` need engaged startup, so they are refused un
 gives the recipe's block back and closes the console (`console=closed`), unless a startup-table edit is pending
 (`console=kept:config`, above). Run on the bench on image T (2026-12-14, runs 651 to 659), where `u` still answered
 `console=kept:startup` because the image never gave the recipe back (backlog S71). The close after the end is
-host-tested in `testStartupEndLetsConsoleClose`.
+host-tested in `testStartupEndLetsConsoleClose` and passed on image U (2026-12-15, runs 667 and 668).
+
+**Startup expectations.** (2026-12-15) Each group the recipe reads after the identity has a policy: `off`, `report`
+(a difference from the table's value is listed by `@ID startup mismatch L N` but never blocks), `exact` (any
+difference gives `config_mismatch` and `motion_allowed=0`) or `range` (ramps and heartbeat only: a value outside the
+inclusive bounds blocks). The default recipe reports every group, since the bench drives' ramps, mode and heartbeat
+change between runs; the product identity is still compared exactly. A machine with commissioned values sets, for
+example, `@ID config set L expect_ramps range`, `accel_min_ms 200`, `accel_max_ms 2000`, then saves with
+`@ID config save`. `@ID startup show L` prints `mismatch_count` and `blocking_count`. A table saved by an earlier
+image loads with each enabled comparison as `exact`, so it still blocks until its policies are set to `report` and
+saved. Host-tested (`startup_checks_test`, `prompt70_settings_test`); not yet run on the bench.
 
 **Allocation.** Console, device and per-axis attachments use bounded cold storage
 in internal RAM; they are never allocated from the task stack. `u` gives the axes' blocks and then the

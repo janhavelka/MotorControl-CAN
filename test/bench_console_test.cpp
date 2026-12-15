@@ -2883,7 +2883,8 @@ struct StartupAxes {
         }, &rig.services);
         CHECK(rig.live->console().attachStartup(recipe, table, store, events, storage.events()));
         for (E::AxisSettings& row : table.axes) {
-            row.expectMode = row.expectRamps = row.expectInputs = row.expectHeartbeat = false;
+            row.expectMode = row.expectRamps = row.expectInputs = row.expectHeartbeat = E::ExpectPolicy::OFF;
+            row.expectRpdo = row.expectTpdo = E::ExpectPolicy::OFF;
             row.expectRpdoMask = row.expectTpdoMask = 0;
         }
         rig.placementContext = this;
@@ -3406,7 +3407,8 @@ struct PlacedRecipe {
     // defaults again.
     void clearExpected() {
         for (E::AxisSettings& row : recipe->table.axes) {
-            row.expectMode = row.expectRamps = row.expectInputs = row.expectHeartbeat = false;
+            row.expectMode = row.expectRamps = row.expectInputs = row.expectHeartbeat = E::ExpectPolicy::OFF;
+            row.expectRpdo = row.expectTpdo = E::ExpectPolicy::OFF;
             row.expectRpdoMask = row.expectTpdoMask = 0;
         }
     }

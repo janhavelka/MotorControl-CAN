@@ -397,12 +397,22 @@ void StartupChecks::finish(StartupOutcome outcome) noexcept {
         lost_ &= uint8_t(~bit(channel_));
     phase_ = Phase::START_AXIS;
 }
-void StartupChecks::compare(uint16_t index, uint8_t subindex, uint32_t expected, uint32_t observed) noexcept {
+// Raw unsigned comparison: every RANGE field (6083, 6084, 1017) is an unsigned integer object.
+void StartupChecks::compare(ExpectPolicy policy, uint16_t index, uint8_t subindex, uint32_t expected,
+                            uint32_t observed, uint32_t minimum, uint32_t maximum) noexcept {
+    const bool range = policy == ExpectPolicy::RANGE;
+    if (policy == ExpectPolicy::OFF || (range ? observed >= minimum && observed <= maximum : observed == expected))
+        return;
     auto& r = reports_[channel_];
-    if (expected == observed || r.mismatchCount == StartupAxisReport::MAX_MISMATCHES)
+    // Count a blocking difference even if the list were full, so it can never pass unnoticed.
+    if (policy != ExpectPolicy::REPORT && r.blockingCount < UINT8_MAX)
+        ++r.blockingCount;
+    if (r.mismatchCount == StartupAxisReport::MAX_MISMATCHES)
         return;
     auto& m = r.mismatches[r.mismatchCount++];
-    m.index = index; m.subindex = subindex; m.expected = expected; m.observed = observed;
+    m.index = index; m.subindex = subindex; m.policy = policy; m.observed = observed;
+    m.expected = range ? minimum : expected;
+    m.maximum = range ? maximum : expected;
 }
 void StartupChecks::startStep(uint64_t now) noexcept {
     L::ReadTarget target;
@@ -456,17 +466,17 @@ void StartupChecks::startStep(uint64_t now) noexcept {
     for (; step_ < 14; ++step_) {
         if (step_ == 2) { kind = L::ReadKind::STATE; mask = stateMask; break; }
         if (step_ == 3) { kind = L::ReadKind::CONFIG; break; }
-        if (step_ == 4 && a.expectRamps) { kind = L::ReadKind::DRIVER_MOTION_PARAMETERS; break; }
-        if (step_ == 5 && a.expectInputs) { kind = L::ReadKind::IO_INPUT_CONFIGURATION; break; }
-        if (step_ >= 6 && step_ < 10 && (a.expectRpdoMask & bit(step_ - 6))) {
+        if (step_ == 4 && a.expectRamps != ExpectPolicy::OFF) { kind = L::ReadKind::DRIVER_MOTION_PARAMETERS; break; }
+        if (step_ == 5 && a.expectInputs != ExpectPolicy::OFF) { kind = L::ReadKind::IO_INPUT_CONFIGURATION; break; }
+        if (step_ >= 6 && step_ < 10 && a.expectRpdo != ExpectPolicy::OFF && (a.expectRpdoMask & bit(step_ - 6))) {
             kind = L::ReadKind::RPDO_MAPPING; pdo = step_ - 5; break;
         }
-        if (step_ >= 10 && (a.expectTpdoMask & bit(step_ - 10))) {
+        if (step_ >= 10 && a.expectTpdo != ExpectPolicy::OFF && (a.expectTpdoMask & bit(step_ - 10))) {
             kind = L::ReadKind::TPDO_MAPPING; pdo = step_ - 9; break;
         }
     }
     if (step_ == 14) {
-        finish(reports_[channel_].mismatchCount ? StartupOutcome::CONFIG_MISMATCH : StartupOutcome::PASSED);
+        finish(reports_[channel_].blockingCount ? StartupOutcome::CONFIG_MISMATCH : StartupOutcome::PASSED);
         return;
     }
     auto options = device_.readOptions(kind, false);
@@ -603,7 +613,7 @@ void StartupChecks::finishReadback(uint64_t now) noexcept {
                              (status.statusword & L::STATUS_LOW_BITS) <= 1;
                 r.releaseUs = monitors.window.earliestUs < status.window.earliestUs ?
                               monitors.window.earliestUs : status.window.earliestUs;
-                if (a.expectMode) compare(0x6061, 0, uint8_t(a.mode), status.modeRaw);
+                compare(a.expectMode, 0x6061, 0, uint8_t(a.mode), status.modeRaw);
             }
         } else {
             // These values came from a completed, current, finite typed group. The comparison
@@ -612,16 +622,20 @@ void StartupChecks::finishReadback(uint64_t now) noexcept {
                 const auto& v = read.values[i];
                 if (step_ == 3 && v.object.index == 0x1017) {
                     r.heartbeatKnown = true; r.heartbeat = uint16_t(v.raw);
-                    if (a.expectHeartbeat) compare(v.object.index, v.object.subindex, a.heartbeat, v.raw);
+                    compare(a.expectHeartbeat, v.object.index, v.object.subindex, a.heartbeat, v.raw, a.heartbeatMin,
+                            a.heartbeatMax);
                     // The read producer time sizes the lane's automatic evidence-age cap (begin()).
                     applyAge(channel_, now);
                 } else if (step_ == 4 && (v.object.index == 0x6083 || v.object.index == 0x6084)) {
-                    compare(v.object.index, 0, v.object.index == 0x6083 ? a.accelerationMs : a.decelerationMs, v.raw);
+                    const bool accel = v.object.index == 0x6083;
+                    compare(a.expectRamps, v.object.index, 0, accel ? a.accelerationMs : a.decelerationMs, v.raw,
+                            accel ? a.accelerationMinMs : a.decelerationMinMs, accel ? a.accelerationMaxMs : a.decelerationMaxMs);
                 } else if (step_ == 5 && v.object.subindex) {
-                    compare(v.object.index, v.object.subindex, v.object.subindex == 1 ? a.inputPolarity : a.inputFunctions[v.object.subindex - 2], v.raw);
+                    compare(a.expectInputs, v.object.index, v.object.subindex, v.object.subindex == 1 ? a.inputPolarity : a.inputFunctions[v.object.subindex - 2], v.raw);
                 } else if (step_ >= 6) {
                     const auto& map = step_ < 10 ? a.rpdo[step_ - 6] : a.tpdo[step_ - 10];
-                    compare(v.object.index, v.object.subindex, v.object.subindex ? map.words[v.object.subindex - 1] : map.countRaw, v.raw);
+                    compare(step_ < 10 ? a.expectRpdo : a.expectTpdo, v.object.index, v.object.subindex,
+                            v.object.subindex ? map.words[v.object.subindex - 1] : map.countRaw, v.raw);
                 }
             }
         }

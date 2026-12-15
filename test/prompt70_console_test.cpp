@@ -449,11 +449,17 @@ void configNamesRoundTrip() {
         {"units", "encoder_polarity", "-1", "-1"}, {"io", "polarity", "5", "5"}};
     for (unsigned i = 0; i < 7; ++i)
         fields.push_back({"io", "di" + std::to_string(i), std::to_string(20 + i), std::to_string(20 + i)});
-    // Last: setting mode, ramps, heartbeat or an input also sets its expectation flag.
-    for (const char* flag : {"expect_mode", "expect_ramps", "expect_inputs", "expect_heartbeat"})
-        fields.push_back({"expect", flag, "0", "false"});
-    fields.push_back({"expect", "expect_rpdo", "5", "5"});
-    fields.push_back({"expect", "expect_tpdo", "10", "10"});
+    for (const char* bound : {"accel_min_ms", "decel_min_ms", "heartbeat_min"})
+        fields.push_back({"expect", bound, "10", "10"});
+    for (const char* bound : {"accel_max_ms", "decel_max_ms", "heartbeat_max"})
+        fields.push_back({"expect", bound, "2000", "2000"});
+    fields.push_back({"expect", "expect_rpdo_maps", "5", "5"});
+    fields.push_back({"expect", "expect_tpdo_maps", "10", "10"});
+    // Last: a value or range field changes no policy that is already set (the defaults report).
+    const char* policies[][2] = {{"expect_mode", "exact"}, {"expect_ramps", "range"}, {"expect_inputs", "off"},
+                                 {"expect_heartbeat", "range"}, {"expect_rpdo", "report"}, {"expect_tpdo", "exact"}};
+    for (const auto& policy : policies)
+        fields.push_back({"expect", policy[0], policy[1], std::string("\"") + policy[1] + "\""});
     for (const char* kind : {"rpdo", "tpdo"}) {
         for (unsigned n = 1; n <= 4; ++n) {
             const std::string section = kind + std::to_string(n);
@@ -502,7 +508,10 @@ void configNamesRoundTrip() {
     for (const char* former : {"accel 1", "decel 1", "steps-per-turn 1", "full-steps 1", "mm-per-turn 1",
                                "encoder-scale 1", "encoder-source 1", "encoder-basis 1", "encoder-polarity 1",
                                "command-polarity 1", "expect-mode 1", "device-type 1", "profile lichuan_c",
-                               "rpdo1-0 1", "tpdo4-4 1", "min 1", "max 1", "device 1", "scales 1", "di 1"}) {
+                               "rpdo1-0 1", "tpdo4-4 1", "min 1", "max 1", "device 1", "scales 1", "di 1",
+                               "expect_ramps 1", "expect_mode true", "expect_rpdo 15", "expect_mode range",
+                               "expect_inputs range", "expect_tpdo range", "accel_min_ms 2001", "heartbeat_max 9",
+                               "heartbeat_min 65536"}) {
         const std::string set = "@" + std::to_string(++id) + " config set 1 " + former;
         r.includes(set.c_str(), "invalid_axis_setting");
     }
@@ -515,6 +524,23 @@ void configNamesRoundTrip() {
         const std::string set = "@" + std::to_string(++id) + " config set 1 " + widest;
         r.includes(set.c_str(), "\"pending\":true");
     }
+    // A value or range field turns an OFF group on: EXACT for a value, RANGE for a bound.
+    r.includes("@1 config set 1 expect_ramps off", "\"pending\":true");
+    r.includes("@1 config set 1 accel_ms 300", "\"pending\":true");
+    r.includes("@1 config show 1 expect", "\"expect_ramps\":\"exact\"");
+    r.includes("@1 config set 1 expect_heartbeat off", "\"pending\":true");
+    r.includes("@1 config set 1 heartbeat_min 0", "\"pending\":true");
+    r.includes("@1 config show 1 expect", "\"expect_heartbeat\":\"range\"");
+    for (const char* widest : {"expect_mode report", "expect_ramps report", "expect_inputs report",
+                               "expect_heartbeat report", "expect_rpdo report", "expect_tpdo report",
+                               "accel_max_ms 4294967295", "accel_min_ms 4294967295", "decel_max_ms 4294967295",
+                               "decel_min_ms 4294967295", "heartbeat_max 65535", "heartbeat_min 65535",
+                               "expect_rpdo_maps 15", "expect_tpdo_maps 15"}) {
+        const std::string set = "@" + std::to_string(++id) + " config set 1 " + widest;
+        r.includes(set.c_str(), "\"pending\":true");
+    }
+    r.includes("@4294967295 config show 1 expect", "\"heartbeat_max\":65535}");
+    r.includes("config show 1 expect", " expect_ramps=report ");
     r.includes("@4294967295 config show 1", "\"b\":\"");
     r.includes("@4294967295 config show 1 units", "\"encoder_polarity\":-1}");
     CHECK(r.storage.settingsWrites == 0 && r.wire.uploads == 0);

@@ -59,6 +59,10 @@ void codec() {
     for (const auto& defaults : table.axes) {
         if (!defaults.nodeId) continue;
         CHECK(defaults.expectRpdoMask == 0x0f && defaults.expectTpdoMask == 0x0f);
+        // The default recipe reports differences and never blocks on them (2026-12-15).
+        for (ExpectPolicy policy : {defaults.expectMode, defaults.expectRamps, defaults.expectInputs,
+                                    defaults.expectHeartbeat, defaults.expectRpdo, defaults.expectTpdo})
+            CHECK(policy == ExpectPolicy::REPORT);
         CHECK(defaults.rpdo[0].countRaw == 4 && defaults.rpdo[0].words[0] == 0x60400010 &&
               defaults.rpdo[0].words[1] == 0x60600008 && defaults.rpdo[0].words[2] == 0x60980008 &&
               defaults.rpdo[0].words[3] == 0x607a0020);
@@ -87,7 +91,29 @@ void codec() {
     axis.expectRpdoMask = 1;
     axis.rpdo[0].countRaw = 1;
     axis.rpdo[0].words[0] = 0x60400010;
+    axis.expectMode = ExpectPolicy::EXACT;
+    axis.expectRamps = ExpectPolicy::RANGE;
+    axis.expectInputs = ExpectPolicy::OFF;
+    axis.expectHeartbeat = ExpectPolicy::RANGE;
+    axis.expectRpdo = ExpectPolicy::EXACT;
+    axis.expectTpdo = ExpectPolicy::OFF;
+    axis.accelerationMinMs = 200;
+    axis.accelerationMaxMs = 4000000000u;
+    axis.decelerationMinMs = 7;
+    axis.decelerationMaxMs = 7;
+    axis.heartbeatMin = 900;
+    axis.heartbeatMax = 1100;
     uint8_t bytes[AXIS_SETTINGS_RECORD_SIZE], again[AXIS_SETTINGS_RECORD_SIZE];
+    // A range on a code field, a reversed range or an unknown policy is no valid recipe.
+    for (unsigned bad = 0; bad < 4; ++bad) {
+        AxisSettingsTable wrong = table;
+        auto& w = wrong.axes[lastLane];
+        if (bad == 0) w.expectMode = ExpectPolicy::RANGE;
+        if (bad == 1) w.expectTpdo = ExpectPolicy::RANGE;
+        if (bad == 2) w.heartbeatMin = 1101;
+        if (bad == 3) w.expectInputs = ExpectPolicy(4);
+        CHECK(!validAxisSettings(wrong) && !encodeAxisSettings(wrong, 27, bytes));
+    }
     CHECK(encodeAxisSettings(table, 27, bytes));
     CHECK(bytes[0] == 'M' && bytes[1] == 'C' && bytes[2] == 'S' && bytes[3] == '1');
     AxisSettingsTable decoded;
@@ -96,11 +122,27 @@ void codec() {
     CHECK(decoded.axes[lastLane].units.commandPolarity == -1 && decoded.axes[lastLane].minimumSteps == -800);
     CHECK(decoded.axes[lastLane].units.motorTurnsPerLoadTurn.denominator == 3 && !decoded.axes[lastLane].required);
     CHECK(decoded.axes[lastLane].rpdo[0].words[0] == 0x60400010 && decoded.axes[lastLane].inputFunctions[4] == 8);
+    const auto& back = decoded.axes[lastLane];
+    CHECK(back.expectMode == ExpectPolicy::EXACT && back.expectRamps == ExpectPolicy::RANGE);
+    CHECK(back.expectInputs == ExpectPolicy::OFF && back.expectHeartbeat == ExpectPolicy::RANGE);
+    CHECK(back.expectRpdo == ExpectPolicy::EXACT && back.expectTpdo == ExpectPolicy::OFF);
+    CHECK(back.accelerationMinMs == 200 && back.accelerationMaxMs == 4000000000u);
+    CHECK(back.decelerationMinMs == 7 && back.decelerationMaxMs == 7);
+    CHECK(back.heartbeatMin == 900 && back.heartbeatMax == 1100);
     CHECK(encodeAxisSettings(decoded, generation, again) && !std::memcmp(bytes, again, sizeof bytes));
-    bytes[6] ^= 1;
+    bytes[6] ^= 4; // Schema 7 does not exist.
     CHECK(decodeAxisSettings(bytes, sizeof bytes, decoded, generation) == Record::INVALID_VERSION);
     CHECK(generation == 27 && decoded.axes[lastLane].nodeId == 127);
-    bytes[6] ^= 1;
+    bytes[6] ^= 4;
+    // Schema 3 stores each policy as one byte; 4 is unknown even with a correct checksum.
+    const size_t lastPolicy = 16 + 276 * (lastLane + 1) - 6;
+    CHECK(bytes[lastPolicy] == uint8_t(ExpectPolicy::EXACT) && bytes[lastPolicy + 1] == uint8_t(ExpectPolicy::RANGE));
+    bytes[lastPolicy] = 4;
+    reseal(bytes);
+    CHECK(decodeAxisSettings(bytes, sizeof bytes, decoded, generation) == Record::INVALID_TABLE);
+    bytes[lastPolicy] = uint8_t(ExpectPolicy::EXACT);
+    reseal(bytes);
+    CHECK(decodeAxisSettings(bytes, sizeof bytes, decoded, generation) == Record::OK);
     bytes[24] ^= 1;
     CHECK(decodeAxisSettings(bytes, sizeof bytes, decoded, generation) == Record::INVALID_CHECKSUM);
     bytes[24] ^= 1;
@@ -227,9 +269,67 @@ void previousSchema() {
         CHECK(axisSettingsNode(t, RuntimeNodeTable::CAPACITY - 1, declaration) && declaration.nodeId == 99 &&
               !declaration.enabled && declaration.role == NodeRole::MONITOR_ONLY && declaration.staleMs == 123);
 }
+// Frozen bytes from 5cd2a111's schema 2 encoder (two SDO channels): generation 91, the default recipe
+// with every comparison enabled, except lane 1 without inputs, RPDO maps 1 and 3 and no TPDO maps,
+// 6083 500 and 1017 1000. An enabled bool comparison blocked motion on any difference, so it loads as
+// EXACT; disabled ones load as OFF, and the ranges take their accept-all defaults.
+void schemaTwo() {
+    static const char hex[] =
+        "4d435331010002005b0000003c020000617869733100000000000000000000000100010000000001"
+        "00000000000000000100000000000000000100000000000000000100000000000000000100000000"
+        "00000000000101e0fcffffffffff7fb80b0000920104000c00200000100000010000000000000000"
+        "04000200640000006400000000000100020003000000000000000000000004100040600800606008"
+        "00986020007a60000000000000000000000000000000000000000000000000000000000000000000"
+        "00000000000000000000000000000000000003100041600800616020006460000000000000000000"
+        "00000000000000000000000000000000000000000000000000000000000000000000000000000000"
+        "000000000000010101010f0f61786973320000000000000000000000020001000000000100000000"
+        "00000000010000000000000000010000000000000000010000000000000000010000000000000000"
+        "00010100000080ffffff7fb80b0000920104000c0020000010000001000000000000000004000200"
+        "f401000064000000e803010002000300000000000000000000000410004060080060600800986020"
+        "007a6000000000000000000000000000000000000000000000000000000000000000000000000000"
+        "00000000000000000000000000000310004160080061602000646000000000000000000000000000"
+        "00000000000000000000000000000000000000000000000000000000000000000000000000000000"
+        "0000010100010500000188130000983a0000000188130000983a0000000000000000000000000000"
+        "00000000000000000000000000000000000000000000000000000000000000000000000038b3bbf1";
+    static_assert(sizeof hex == 640 * 2 + 1, "Schema 2 two-axis record");
+    if (AXIS_SETTINGS_RECORD_SIZE != 640 || RuntimeNodeTable::CAPACITY != 2)
+        return; // The record's size and second lane belong to a two-channel build.
+    const auto digit = [](char ch) { return ch <= '9' ? ch - '0' : ch - 'a' + 10; };
+    uint8_t bytes[AXIS_SETTINGS_RECORD_SIZE];
+    for (unsigned i = 0; i < 640; ++i)
+        bytes[i] = uint8_t(16 * digit(hex[2 * i]) + digit(hex[2 * i + 1]));
+    CHECK(bytes[6] == 2 && bytes[7] == 0);
+    AxisSettingsTable t;
+    uint32_t generation = 0;
+    CHECK(decodeAxisSettings(bytes, sizeof bytes, t, generation) == Record::OK && generation == 91);
+    const auto& a = t.axes[0];
+    const auto& b = t.axes[1];
+    CHECK(a.minimumSteps == -800 && a.accelerationMs == 100 && b.accelerationMs == 500 && b.heartbeat == 1000);
+    for (ExpectPolicy policy : {a.expectMode, a.expectRamps, a.expectInputs, a.expectHeartbeat, a.expectRpdo,
+                                a.expectTpdo, b.expectMode, b.expectRamps, b.expectHeartbeat, b.expectRpdo})
+        CHECK(policy == ExpectPolicy::EXACT);
+    CHECK(b.expectInputs == ExpectPolicy::OFF && b.expectTpdo == ExpectPolicy::OFF);
+    CHECK(b.expectRpdoMask == 5 && !b.expectTpdoMask && a.expectTpdoMask == 15);
+    for (const auto& lane : t.axes)
+        CHECK(!lane.accelerationMinMs && lane.accelerationMaxMs == UINT32_MAX && !lane.decelerationMinMs &&
+              lane.decelerationMaxMs == UINT32_MAX && !lane.heartbeatMin && lane.heartbeatMax == UINT16_MAX);
+    // Saving it again writes schema 3 with the same meaning.
+    uint8_t again[AXIS_SETTINGS_RECORD_SIZE];
+    AxisSettingsTable reread;
+    CHECK(encodeAxisSettings(t, 92, again) && again[6] == 3);
+    CHECK(decodeAxisSettings(again, sizeof again, reread, generation) == Record::OK && generation == 92);
+    CHECK(reread.axes[1].expectInputs == ExpectPolicy::OFF && reread.axes[1].expectRamps == ExpectPolicy::EXACT);
+    // A schema 2 flag was a bool: 2 is refused there although schema 3 would read it as EXACT.
+    const size_t flag = 16 + 276 - 6;
+    CHECK(bytes[flag] == 1);
+    bytes[flag] = 2;
+    reseal(bytes);
+    CHECK(decodeAxisSettings(bytes, sizeof bytes, t, generation) == Record::INVALID_TABLE && generation == 92);
+}
 }
 int main() {
     codec();
     storage();
     previousSchema();
+    schemaTwo();
 }
