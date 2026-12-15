@@ -425,3 +425,16 @@ records each disposition, exact firmware tuple and limits. These observations
 do not establish queue depth, acceptance latency, physical ramp laws or
 finished-operation qualification. Ignored active-change capabilities stay
 closed; explicit experiments remain distinct from measured production gates.
+
+A ramp change on a new set-point (Q22 case 2, 2026-12-15, node 2, image W,
+[campaign](bench/20261210-attended/README.md) runs 714 and 717, camera): during a
+running move a changed `6083` (2000 to 500 ms) or `6084` (500 to 2000 ms), then
+the move's own `607A` again and `003F`. Bit 12 cleared at the `000F` falling edge
+and returned after `003F`, so the set-point was acknowledged, but the running
+move kept its old ramp: `6064` fits the old ramp within 2.1 and 3.7 counts RMS
+and the new one only within 17.1 and 27.1, and the camera timed the second move
+at 4.50 s (old plan 4.50 s, new 5.25 s). The written value stays in the object
+(`6084` read 2000 afterwards) and is used by the next move that does not
+write its own. One run each on one firmware. Together with the bare writes
+(cases 2 and 3), this firmware has shown no way to change the ramp of a running
+move.

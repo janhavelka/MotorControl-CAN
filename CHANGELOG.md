@@ -496,7 +496,9 @@ Examples, console and tools:
   time from `--change-value` (1..2000 ms), the move's own `607A` again, then `003F`; HALT or
   quick stop as for case 5. Same line fields and protocol 21; older images refuse the case
   at parse, before anything is sent. Like cases 2 and 3, nothing writes the original ramp
-  back. Cases 1 to 8 are unchanged. Host-tested; not yet run on the bench.
+  back. Cases 1 to 8 are unchanged. Host-tested; ran on image W (2026-12-15, runs 714 and
+  717): node 2 acknowledged both new set-points and kept the running ramp; the new value
+  stayed in the object (719).
 - `s2_flash.py --flash` and `--reset` require released-and-still evidence of each node
   (or the owner's attended statement) and verify the boot banner. `s2_bench.py` records
   an unrequested restart as an alert.
@@ -651,7 +653,9 @@ Examples, console and tools:
   record save now also refuses while the SYNC producer runs. Before, saves refused about
   20 s after a startup (prompt 70 bench runs) gave no reason that told an old witness from
   a missing one. Sends nothing new. Host-tested (`startup_checks_test`,
-  `prompt70_console_test`); not yet run on the bench.
+  `prompt70_console_test`). Seen on image W (2026-12-15, runs 709 to 712): `config save`,
+  `log save` and `startup end` answered `release_stale` with `age_ms` and `budget_ms`
+  10000, and passed after a fresh released read.
 - Checked startup: `startup show AXIS wait` names what a lane waits for (`none`, `passive`,
   `advance`, `read_context`, `discovery`, `queued`, `step`, `marker`, `probe`, `read`) and
   for how long (`wait_ms`), with `passive_ms`, the window that `heard` covers
@@ -660,7 +664,9 @@ Examples, console and tools:
   a 1000 ms producer heartbeat (longer than the 500 ms window) looked like a fault. The
   record is separate because the `startup show` record has no room left. No new policy:
   the window and the waits are unchanged. Host-tested (`startup_checks_test`,
-  `prompt70_console_test`, `testStartupWaitNamesRetainedRead`); not yet run on the bench.
+  `prompt70_console_test`, `testStartupWaitNamesRetainedRead`). On image W (2026-12-15,
+  run 709) the record read `passive` and then `none`; the retained-read wait after a drive
+  power cycle is not yet seen on the bench.
 - CANopen adapter: a boot-up no longer holds a node in Initializing. CiA 301 sends the
   boot-up as the last act of initialization, after which the node enters Pre-operational,
   or Operational if it starts itself, so `serviceEligibility` now treats a current boot-up
