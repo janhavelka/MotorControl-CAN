@@ -665,8 +665,9 @@ Examples, console and tools:
   record is separate because the `startup show` record has no room left. No new policy:
   the window and the waits are unchanged. Host-tested (`startup_checks_test`,
   `prompt70_console_test`, `testStartupWaitNamesRetainedRead`). On image W (2026-12-15,
-  run 709) the record read `passive` and then `none`; the retained-read wait after a drive
-  power cycle is not yet seen on the bench.
+  run 709) the record read `passive` and then `none`. On image X (run 735) a retained read
+  of node 1 held node 2's reboot recheck as `read_context` (`wait_ms` 871 to 8649) until
+  `release`.
 - CANopen adapter: a boot-up no longer holds a node in Initializing. CiA 301 sends the
   boot-up as the last act of initialization, after which the node enters Pre-operational,
   or Operational if it starts itself, so `serviceEligibility` now treats a current boot-up
@@ -678,7 +679,9 @@ Examples, console and tools:
   boot-up still ends the node's work, routes and evidence and is not a heartbeat; work that
   needs Pre-operational and TPDO receive still wait for a later state report, and known
   Stopped still refuses. The S2 `n` line shows `qualified=0` after a boot-up (before: 1).
-  Host-tested (`bootUpWithoutHeartbeatAdmitsMarker`); not yet observed on the bench.
+  Host-tested (`bootUpWithoutHeartbeatAdmitsMarker`). On image X (2026-12-15, runs 727 and
+  728) checked startup's recheck drained and read node 2 after its boot-up with no heartbeat
+  and no NMT command; the explicit `z` is not yet run on the bench.
 - S2 bench heap: `SaveWork` is placed for each save, restore or backup-compare route and
   given back with `RouteWork` once the record is released. Before, the first such route
   kept it for the MCU boot and split the heap: on image P, after `u`, a restore and a save,
