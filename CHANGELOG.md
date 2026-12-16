@@ -733,6 +733,28 @@ Examples, console and tools:
   fields, so that line did not parse. They are now JSON fields in both modes, like the other
   fields after `operation N`: a human read terminal prints `,"retry_class":"R",...` instead
   of ` retry_class=R ...`, and `null` instead of `unknown`. Host-tested (`probe_console_test`).
+- Checked startup: an observed boot-up now retires the SDO pairs retained before it (backlog
+  S73). Under CiA 301 a node in Initialization processes no SDO and a reset SDO server holds
+  no transfer state, so it cannot answer, after its boot-up, a request whose frame left
+  before the boot-up and had already timed out. `SdoClient` clears a channel's retained
+  pairs at a boot-up of its node when no request or abort frame of that channel is in local
+  TX (staged, held, handed off or without a final TX report), because a reply deadline
+  starts at the handoff, not at the TX report. A request in flight at the boot-up keeps its
+  pair; a reuse refusal and the last completed pair are kept. On S2 images X and Y a
+  rebooted node's four timed-out marker objects left the recheck `marker_unavailable` until
+  the `reuse` lines; the reboot recheck now sends its own marker (`1000:00`) and ends
+  `ack_required` with no `reuse` line. Pairs exhausted without a boot-up still end
+  `marker_unavailable` and need `reuse accept`. Host-tested (`bootUpRetiresRetainedPairs`
+  and `markerChecks` in `sdo_reconciliation_test`, `testStartupMarkersExhausted`).
+- Checked startup: each outage of a checked lane now ends in exactly one event,
+  `drive_reboot` when a boot-up was observed during it and `lane_returned` otherwise,
+  however many misses it held (backlog S74). Further misses, such as the owner's timeout
+  marker after the lane's probe, add nothing and no longer suppress the return, which on
+  S2 image Z logged only `presence_returned`. This follows the CiA 301 heartbeat consumer
+  (one timeout event, then one start or remote-reset event; CANopenNode `CO_HBconsumer`) and
+  the ISA-18.2 / IEC 62682 alarm lifecycle (one activation and one return per episode).
+  Host-tested (`laneLostTwice` and `laneOutage` in `startup_checks_test`,
+  `testStartupLaneReturned`).
 - CANopen adapter: a boot-up no longer holds a node in Initializing. CiA 301 sends the
   boot-up as the last act of initialization, after which the node enters Pre-operational,
   or Operational if it starts itself, so `serviceEligibility` now treats a current boot-up

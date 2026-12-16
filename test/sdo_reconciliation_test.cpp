@@ -997,6 +997,78 @@ void settlementWithoutMarker() {
     CHECK(d.reportController(C::ControllerState::AVAILABLE, 7) && d.settleWithoutMarker(0, fakePremises(), 7));
 }
 
+// Backlog S73 (2026-12-16): an observed boot-up retires the pairs retained before it, provided no frame of the
+// channel is still in local TX. Under CiA 301 a node in Initialization processes no SDO and a reset SDO server holds
+// no transfer state, so it cannot answer, after its boot-up, a request whose frame left before it and had already
+// timed out. A frame still staged, handed off or without its final TX report may leave after the boot-up, and a
+// request in flight at the boot-up may have left after the boot-up frame: those pairs stay. On the S2 bench (image X,
+// 2026-12-15) the kept pairs left a rebooted node's route with no listed marker. Each case runs with the boot-up
+// reported through reboot() and, where the channel has a network anchor, received as a boot-up frame.
+void bootUpRetiresRetainedPairs() {
+    enum class Tx { RETIRED, STAGED, HANDED_OFF };
+    for (unsigned wire = 0; wire < 2; ++wire) {
+        const auto booted = [wire](C::SdoClient& c, uint64_t now) {
+            if (!wire) {
+                CHECK(c.reboot(1, now));
+                return;
+            }
+            M::Frame boot;
+            boot.id = 0x701; boot.dlc = boot.payloadLength = 1; boot.data[0] = 0;
+            c.receive(boot, now);
+            CHECK(c.node(0) && c.node(0)->serverSessions == 1);
+        };
+        const Tx cases[] = {Tx::RETIRED, Tx::STAGED, Tx::HANDED_OFF};
+        for (const Tx tx : cases) {
+            C::SdoClient c;
+            CHECK(c.configure(0, route(), true, true));
+            if (wire) {
+                C::NetworkRoute n;
+                n.binding = route().binding; n.generation = 11; n.heartbeatId = 0x701; n.emcyId = 0x81;
+                CHECK(c.configureNetwork(0, n, C::NetworkObserver(), 0));
+            }
+            C::SdoTransfer lost = work(); lost.responseTimeoutUs = 5;
+            const C::SdoRequestId id = admit(c, lost); take(c);
+            CHECK(c.service(5) && terminal(c, id, C::SdoOutcome::TIMEOUT).clientAbortQueued);
+            CHECK(c.release(id) && c.unresolved(0));
+            C::SdoTxId abortTx;
+            if (tx != Tx::STAGED) take(c, 5, 0, &abortTx);
+            if (tx == Tx::RETIRED) CHECK(c.noteTxRetired(abortTx));
+            CHECK(!c.checkDrain(0, drainMarker(0x2200), fakePremises(), 5)); // The timed-out write's pair.
+            booted(c, 6);
+            CHECK(c.unresolved(0) && !c.reuseRefused(0));
+            if (tx == Tx::HANDED_OFF) CHECK(c.noteTxRetired(abortTx)); // Its report after the boot-up.
+            // Retired before the boot-up: cleared. Still in local TX at the boot-up: kept.
+            CHECK(c.checkDrain(0, drainMarker(0x2200), fakePremises(), 7) == (tx == Tx::RETIRED));
+            CHECK(c.checkDrain(0, drainMarker(0x2000), fakePremises(), 7));
+        }
+        // A marker in flight at the boot-up (handed off and confirmed, awaiting its reply) keeps its own pair; the
+        // older pair is cleared.
+        C::SdoClient c;
+        CHECK(c.configure(0, route(), true, true));
+        if (wire) {
+            C::NetworkRoute n;
+            n.binding = route().binding; n.generation = 11; n.heartbeatId = 0x701; n.emcyId = 0x81;
+            CHECK(c.configureNetwork(0, n, C::NetworkObserver(), 0));
+        }
+        C::SdoTransfer lost = work(); lost.responseTimeoutUs = 5;
+        const C::SdoRequestId id = admit(c, lost); take(c);
+        CHECK(c.service(5) && c.release(id));
+        retireAbort(c, 5);
+        C::SdoRequestId marker;
+        CHECK(c.admitDrain(0, drainMarker(0x2000), fakePremises(), 5, marker, 1000));
+        C::SdoTxId markerTx;
+        take(c, 5, 0, &markerTx);
+        CHECK(c.confirmTx(markerTx, 5));
+        booted(c, 6);
+        const C::SdoCompletion& rebooted = terminal(c, marker, C::SdoOutcome::REBOOT);
+        CHECK(rebooted.transmissionPossible && rebooted.transmissionConfirmed);
+        CHECK(c.release(marker) && c.unresolved(0) && !c.reuseRefused(0));
+        CHECK(c.checkDrain(0, drainMarker(0x2200), fakePremises(), 7));
+        CHECK(!c.checkDrain(0, drainMarker(0x2000), fakePremises(), 7));
+        CHECK(c.checkDrain(0, drainMarker(0x2001), fakePremises(), 7));
+    }
+}
+
 // The owner-level reuse policy (prompt 55). Every premise is stated by this fake; a positive
 // proves the host's logic and the accepted risk, never a real server's ordering (Q18).
 constexpr unsigned BENCH_NODES = PAIRED_CHANNELS ? 2 : 1;
@@ -1424,9 +1496,12 @@ void markerChecks() {
         b.answer(1, 0x1018, 0x5a, 2);
         CHECK(!b.services.unresolved(0) && b.services.requalifications(0) == 1);
     }
-    {   // Image X (S2, 2026-12-15): timed-out reads of all four listed objects. Four pairs fit, so nothing refuses
-        // reuse, no marker can go and no step comes by itself. reacceptReuse is the explicit decision: under
-        // WITH_MARKER its step reports MARKER_UNAVAILABLE and sends nothing; under WITHOUT_MARKER it reopens.
+    // Image X (S2, 2026-12-15): timed-out reads of all four listed objects. Four pairs fit, so nothing refuses
+    // reuse, no marker can go and no step comes by itself. reacceptReuse is the explicit decision: under
+    // WITH_MARKER its step reports MARKER_UNAVAILABLE and sends nothing; under WITHOUT_MARKER it reopens.
+    // Backlog S73 (2026-12-16): a boot-up observed with local TX retired clears the four pairs. It arms no step
+    // itself; the next marker, here the step reacceptReuse starts, reads 1000:00 again. Before, the boot-up kept them.
+    for (unsigned bootUp = 0; bootUp < 2; ++bootUp) {
         Bench b(O::SdoReusePolicy::ACCEPTED_RISK_WITH_MARKER);
         const O::SequenceId s = b.reserve(1, 1);
         const O::RequestId probe = b.read(s, 0x1000);
@@ -1462,13 +1537,37 @@ void markerChecks() {
         CHECK(!b.health().resyncPending && b.steps[unsigned(O::ResyncStep::MARKER_UNAVAILABLE)] == 0);
         for (unsigned i = 0; i < 5; ++i) b.turn(b.now + 1000);
         CHECK(b.wire.sentCount == sent && b.services.unresolved(0)); // Nothing by itself.
-        // A boot-up keeps the retained pairs: still nothing.
-        M::Frame boot = OwnerRig::frame(0x701, 1);
-        boot.data[0] = 0;
-        b.wire.push(boot, b.now + 1);
-        for (unsigned i = 0; i < 5; ++i) b.turn(b.now + 1000);
-        CHECK(b.wire.sentCount == sent && b.services.unresolved(0) && !b.services.reuseRefused(0));
-        CHECK(!b.health().resyncPending && b.steps[unsigned(O::ResyncStep::MARKER_UNAVAILABLE)] == 0);
+        if (bootUp) {
+            M::Frame boot = OwnerRig::frame(0x701, 1);
+            boot.data[0] = 0;
+            b.wire.push(boot, b.now + 1);
+            for (unsigned i = 0; i < 5; ++i) b.turn(b.now + 1000);
+            // The boot-up sends nothing and arms no step, but every listed object is free again.
+            CHECK(b.wire.sentCount == sent && b.services.unresolved(0) && !b.services.reuseRefused(0));
+            CHECK(!b.health().resyncPending && b.health().lastBootUpKnown);
+            for (uint8_t i = 0; i < 4; ++i) {
+                C::SdoTransfer m;
+                m.channel = *b.services.channel(0);
+                m.operation = m.request = m.step = 50u + i;
+                m.index = i ? 0x1018 : 0x1000; m.subindex = i; m.size = 4;
+                m.direction = C::SdoDirection::UPLOAD;
+                m.readEffect = C::SdoReadEffect::ACCEPTED_UNQUALIFIED;
+                m.allowSegmentedUpload = false;
+                m.responseTimeoutUs = 1000;
+                m.deadlineUs = b.now + 5000;
+                CHECK(b.services.checkDrain(0, m, fakePremises(), b.now));
+            }
+            CHECK(b.owner.reacceptReuse(b.binding(), b.now) && !b.owner.reacceptReuse(b.binding(), b.now));
+            b.turn(b.now + 1);
+            CHECK(b.steps[unsigned(O::ResyncStep::REUSE_ACCEPTED)] == 1);
+            CHECK(b.steps[unsigned(O::ResyncStep::MARKER_UNAVAILABLE)] == 0);
+            CHECK(b.wire.sentCount == sent + 1 && b.owner.stats().markers == 2);
+            b.expectSent(sent, MARKER_1000);
+            b.answer(1, 0x1000, DEVICE_TYPE);
+            CHECK(!b.services.unresolved(0) && b.steps[unsigned(O::ResyncStep::REOPENED)] == 1);
+            CHECK(b.services.requalifications(0) == 1);
+            continue;
+        }
         CHECK(b.owner.reacceptReuse(b.binding(), b.now) && !b.owner.reacceptReuse(b.binding(), b.now));
         CHECK(b.health().resyncPending);
         b.turn(b.now + 1);
@@ -1588,6 +1687,7 @@ int main() {
     strayDuringOrdinaryTransferIsRetained();
     timeoutAbortIsCleanupOnly();
     settlementWithoutMarker();
+    bootUpRetiresRetainedPairs();
     reusePolicyAfterTimeout();
     noMarkerKeepsRetainedPairs();
     markerChecks();

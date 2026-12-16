@@ -373,6 +373,98 @@ void laneEvents() {
     CHECK(lost.startup.takeLossMask() == 2 && lost.startup.takeStopOthersMask() == 1);
     scenario = "startup runtime";
 }
+// Backlog S74 (2026-12-16): each outage of a checked lane ends in exactly one return event, however many misses it
+// held. On the S2 bench (image Z, 2026-12-15, runs 792 and 796) node 2's startup probe timed out, the owner's
+// timeout marker missed too, and the lane then answered with no boot-up: the console logged presence_lost and no
+// lane_returned, because the second miss had consumed the "new loss". Basis: a CiA 301 heartbeat consumer and
+// CANopenNode CO_HBconsumer report one timeout, then one start or remote reset; ISA-18.2 and IEC 62682 count one
+// activation and one return to normal per episode.
+void laneLostTwice() {
+    scenario = "lane lost twice";
+    Rig r;
+    r.wire.silent[1] = true;
+    // Default reuse policy (no keepQuarantine): the owner's timeout marker follows the lane's probe timeout.
+    CHECK(r.startup.begin(r.table, r.now, 5, 10000, true, 120));
+    r.finish();
+    CHECK(r.startup.report(1).outcome == E::StartupOutcome::UNAVAILABLE && !r.startup.report(1).rebooted);
+    // The check's own no-response is in the owner's health; the application logs it there, not from a mask.
+    CHECK(!r.startup.takeRebootMask() && !r.startup.takeLossMask() &&
+          !r.startup.takeReturnMask() && !r.startup.takeStopOthersMask());
+    L::ReadTarget target;
+    O::Health health;
+    CHECK(r.device.target(1, target) && r.owner.health(target.channel.binding, health));
+    const auto misses = health.noResponseGeneration;
+    // The probe (1000:00) and the owner's marker (1018:01), which left while the check closed and misses after it.
+    CHECK(r.wire.uploads[1] == 2 && misses);
+    for (unsigned i = 0; i < 2000 && !r.startup.report(1).rebooted; ++i) r.turn();
+    CHECK(r.owner.health(target.channel.binding, health) && health.noResponseGeneration == misses + 1);
+    CHECK(r.wire.uploads[1] == 2);
+    CHECK(r.startup.report(1).rebooted && !r.startup.allowsMotion(1));
+    CHECK(!r.startup.takeRebootMask() && !r.startup.takeLossMask() && !r.startup.takeReturnMask());
+    CHECK(r.startup.takeStopOthersMask() == 1);
+    r.wire.silent[1] = false;
+    r.beat(2);
+    r.turn();
+    CHECK(r.startup.takeReturnMask() == 2 && !r.startup.takeReturnMask());
+    CHECK(!r.startup.takeRebootMask() && !r.startup.takeLossMask());
+    // The recheck waits for a marker no owner sends here (the owner's one step failed, and no boot-up came), so
+    // it ends unresolved at its 10 ms budget, with the lane now answering: the outage ended already.
+    for (unsigned i = 0; i < 20000 && r.startup.busy(); ++i) r.turn();
+    CHECK(!r.startup.busy() && r.startup.report(1).outcome == E::StartupOutcome::UNRESOLVED);
+    r.beat(2);
+    r.turn();
+    CHECK(!r.startup.takeReturnMask() && !r.startup.takeRebootMask() && !r.startup.takeLossMask());
+    scenario = "startup runtime";
+}
+// A passed lane misses an explicit probe, then the owner's timeout marker, and then answers, with a boot-up or
+// without. The outage is announced once and ends once: drive_reboot when the boot-up was observed, else
+// lane_returned.
+void laneOutage(bool bootUp) {
+    scenario = bootUp ? "outage ends at boot-up" : "outage ends at answer";
+    Rig r;
+    r.begin(); r.finish();
+    CHECK(r.startup.report(1).outcome == E::StartupOutcome::PASSED);
+    r.wire.silent[1] = true;
+    const uint8_t slot = 1;
+    L::ReadTarget target;
+    CHECK(r.device.target(1, target));
+    O::Health health;
+    CHECK(r.owner.health(target.channel.binding, health));
+    const auto misses = health.noResponseGeneration;
+    CHECK(r.device.discover(E::DiscoveryMode::PROBE, &slot, 1, r.now, r.now + 10000,
+                            r.device.readOptions(L::ReadKind::PROBE, false)));
+    for (unsigned i = 0; i < 2000 && !r.startup.report(1).rebooted; ++i) r.turn();
+    CHECK(r.startup.report(1).rebooted && !r.startup.allowsMotion(1));
+    CHECK(r.startup.takeLossMask() == 2 && r.startup.takeStopOthersMask() == 1);
+    CHECK(!r.startup.takeRebootMask() && !r.startup.takeReturnMask());
+    for (unsigned i = 0; i < 2000 && !r.device.discovery().complete(); ++i) r.turn();
+    CHECK(r.device.discovery().release()); // A retained scan result would hold the recheck (read_context).
+    const unsigned probes = r.wire.uploads[1];
+    for (unsigned i = 0; i < 2000; ++i) {
+        r.turn();
+        CHECK(r.owner.health(target.channel.binding, health));
+        if (health.noResponseGeneration != misses + 1) break;
+    }
+    CHECK(r.wire.uploads[1] == probes + 1 && health.noResponseGeneration == misses + 2); // The owner's marker missed.
+    r.turn();
+    CHECK(!r.startup.takeLossMask() && !r.startup.takeStopOthersMask());
+    CHECK(!r.startup.takeRebootMask() && !r.startup.takeReturnMask());
+    r.wire.silent[1] = false;
+    if (bootUp) r.boot(2); else r.beat(2);
+    r.turn();
+    CHECK(r.startup.takeRebootMask() == (bootUp ? 2 : 0));
+    CHECK(r.startup.takeReturnMask() == (bootUp ? 0 : 2));
+    CHECK(!r.startup.takeLossMask());
+    // A boot-up lets the recheck send its own marker. Without one it waits for a marker nobody sends here and
+    // ends unresolved at its budget.
+    for (unsigned i = 0; i < 20000 && r.startup.busy(); ++i) r.turn();
+    CHECK(!r.startup.busy());
+    CHECK(r.startup.report(1).outcome == (bootUp ? E::StartupOutcome::ACK_REQUIRED : E::StartupOutcome::UNRESOLVED));
+    r.beat(2);
+    r.turn();
+    CHECK(!r.startup.takeRebootMask() && !r.startup.takeReturnMask() && !r.startup.takeLossMask());
+    scenario = "startup runtime";
+}
 void mismatches() {
     Rig product;
     product.wire.wrongProduct = true;
@@ -756,6 +848,7 @@ void rebootWhileMoving(bool stopOthers) {
 int main() {
     if (C::SdoClient::CHANNELS >= 2) {
         silentStartup(); namedStates(); skippedBindings(); unavailable(true); unavailable(false); laneEvents();
+        laneLostTwice(); laneOutage(false); laneOutage(true);
         mismatches(); evidenceAge();
         reboot(true); reboot(false);
         bootDuringStartup(); reviewRequired(); controllerLossDuringStartup();

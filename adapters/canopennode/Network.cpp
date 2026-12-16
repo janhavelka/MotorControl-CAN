@@ -211,6 +211,8 @@ void SdoClient::invalidateNode(unsigned anchor, NetworkInvalidation cause, uint6
         cause == NetworkInvalidation::BUS_OFF ? SdoOutcome::BUS_OFF : SdoOutcome::BINDING_INVALIDATED;
     for (Channel& c : channels_) {
         if (!c.configured || !sameNode(c.route.binding, notification.previous.binding)) continue;
+        // Before expire and finish, which retain the pair of a request in flight at the boot-up.
+        if (cause == NetworkInvalidation::BOOTUP && localTxRetired(c)) retireBootPairs(c);
         expire(c, now);
         // A boot or rebinding changes the server's session. A controller event only
         // ends local work, so it quarantines what may have left and nothing else.
@@ -251,6 +253,24 @@ bool SdoClient::invalidateNetwork(uint8_t slot, NetworkInvalidation cause, uint6
 // finish() already quarantines a transfer with possible effects.
 bool SdoClient::possibleWork(const Channel& c) {
     return c.txLive || c.cleanup;
+}
+// No client frame of the channel is in local TX: nothing staged, held short of the SDK, handed off or
+// awaiting the controller's final report. Sample before expire and retire, which clear part of it.
+bool SdoClient::localTxRetired(const Channel& c) {
+    return !c.port.queueOccupied && !c.held && !c.handoffLive && !c.txLive && !c.cleanup;
+}
+// An observed boot-up retires the pairs retained before it (backlog S73). A node in Initialization processes
+// no SDO and sends its boot-up as it enters Pre-operational, and a reset SDO server holds no transfer state
+// (CiA 301). A conforming server therefore cannot answer, after its boot-up, a request whose frame left before
+// the boot-up and that had already timed out: that is the evidenced retirement boundary these pairs wait for.
+// The reason they were kept becomes the condition: a frame still in local TX at the boot-up may leave after it,
+// and a reply deadline starts at the handoff or SDK submission, not at the TX confirmation, so a timed-out
+// request's frame can be among them. The caller calls this only when localTxRetired() holds, and before
+// expire() and finish(), which then retain the pair of a request in flight at the boot-up, as before: its
+// frame may have left after the boot-up frame, which the host receives with some latency.
+// Without a boot-up, exhausted pairs still need an explicit decision (CanBusOwner::reacceptReuse).
+void SdoClient::retireBootPairs(Channel& c) {
+    c.retainedCount = 0;
 }
 bool SdoClient::reportController(ControllerState state, uint64_t now) {
     if (state > ControllerState::RECOVERING || now < lastUs_) return false;

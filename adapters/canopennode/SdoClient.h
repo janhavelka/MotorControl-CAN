@@ -446,7 +446,10 @@ public:
      * The marker is one accepted upload whose object differs from every pair retained on
      * this route and from the last completed pair. All local TX must be retired. It settles
      * the channel only: earlier effects stay uncertain. Quiet time, heartbeat, epochs and
-     * same-object readback are not substitutes. This adapter never issues one itself: the
+     * same-object readback are not substitutes. An observed boot-up of the node retires the
+     * pairs retained before it when no request or abort frame of the channel was in local TX
+     * (staged, held, handed off or without a final TX report); a request in flight at the
+     * boot-up keeps its pair (backlog S73, CiA 301). This adapter never issues one itself: the
      * application owner does, explicitly or as its reuse policy's resync step.
      * @param[in] slot Unresolved configured channel.
      * @param[in] transfer Marker upload with its own finite deadline.
@@ -755,6 +758,9 @@ public:
      */
     bool busOff(uint64_t nowUs);
     /** Invalidate every channel of a rebooted node, independent of event-ring space.
+     * A channel with no request or abort frame in local TX loses the drain pairs retained
+     * before the boot-up; a request in flight keeps its pair (checkDrain, backlog S73).
+     * Reuse refusal (reuseRefused) and the last completed pair are kept.
      * @param[in] node Explicit CANopen node 1..127, not a generic axis identity.
      * @param[in] nowUs Same supplied time.
      * @return False for invalid node/time; first terminal results remain stable.
@@ -828,7 +834,8 @@ private:
         bool handoffLive = false, observationValid = false;
         bool held = false, withdrawn = false, possibleBeforeHandoff = false, txLive = false;
         bool abortClean = false, bestEffort = false;
-        // Drain marker history: object pairs that may still answer on this route.
+        // Drain marker history: object pairs that may still answer on this route. An observed
+        // boot-up with local TX retired clears them (retireBootPairs, backlog S73).
         enum { RETAINED_PAIRS = 4 };
         /** One SDO object address. */
         struct Pair {
@@ -901,6 +908,8 @@ private:
     bool start(uint8_t slot, const SdoTransfer& work, uint64_t nowUs, SdoRequestId& id,
                uint64_t initialQueueDeadline);
     static bool possibleWork(const Channel& channel);
+    static bool localTxRetired(const Channel& channel);
+    static void retireBootPairs(Channel& channel);
     static void retainPair(Channel& channel, uint16_t index, uint8_t subindex);
     static void retainFrame(Channel& channel, const Frame& frame);
     static bool retainedFrame(const Channel& channel, const Frame& frame);

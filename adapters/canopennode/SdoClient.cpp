@@ -1203,7 +1203,11 @@ bool SdoClient::reboot(uint8_t node, uint64_t now) {
     for (unsigned i = 0; i < CHANNELS; ++i)
         if (channels_[i].networkConfigured && channels_[i].network.route.binding.endpoint.address == node)
             invalidateNode(i, NetworkInvalidation::BOOTUP, now);
-    for (Channel& c : channels_) {
+    for (unsigned i = 0; i < CHANNELS; ++i) {
+        Channel& c = channels_[i];
+        // A channel with a network anchor was invalidated above, which retired its boot-up pairs.
+        if (c.configured && c.route.binding.endpoint.address == node &&
+            networkAnchor(static_cast<uint8_t>(i)) < 0 && localTxRetired(c)) retireBootPairs(c);
         expire(c, now);
         if (!c.configured || c.route.binding.endpoint.address != node) continue;
         invalidateRawConfiguration();

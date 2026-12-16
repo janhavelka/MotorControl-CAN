@@ -38,9 +38,11 @@ enum class ApplicationEventKind : uint8_t {
                   ///< without one is not a reboot (LANE_RETURNED).
     STARTUP, ///< Startup check or explicit configuration action; detail is supplied by the caller
              ///< (ProbeConsole: 1 started, 0 refused, 2 ended with `startup end`).
-    LANE_RETURNED ///< A lane that checked startup had lost (a check that ended unavailable or unresolved, or a
-                  ///< presence miss) answered again with no boot-up observed; it is rechecked and needs the
-                  ///< acknowledgement as after a reboot, but no reboot is established (StartupChecks::takeReturnMask).
+    LANE_RETURNED ///< A lane that checked startup had lost (a check that ended unavailable or unresolved on a
+                  ///< silent lane, or a presence miss) answered again with no boot-up observed; it is rechecked and
+                  ///< needs the acknowledgement as after a reboot, but no reboot is established
+                  ///< (StartupChecks::takeReturnMask). Each such outage ends in exactly one LANE_RETURNED or
+                  ///< DRIVE_REBOOT, however many misses it held.
 };
 
 /** One observation in application processing order. */

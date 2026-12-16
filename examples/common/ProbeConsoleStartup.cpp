@@ -274,8 +274,8 @@ bool ProbeConsole::startupAllowsDispatch(const CanCommand& command, const Consol
 void ProbeConsole::observeApplication(const CanRuntimeStatus& status, const CanTerminal* terminals,
                                       unsigned count, uint64_t now) noexcept {
     if (!eventLog_) return;
-    // Only an observed boot-up is a drive_reboot; a startup lane's presence miss or return names that instead
-    // (backlog S74).
+    // Only an observed boot-up is a drive_reboot; a startup lane's presence miss or return names that instead,
+    // and each outage of a checked lane ends in exactly one drive_reboot or lane_returned (backlog S74).
     uint8_t losses = 0, returns = 0;
     if (startupEngaged_) {
         startup_->advance(owner_.lastTimeUs(), status);

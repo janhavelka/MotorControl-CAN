@@ -36,9 +36,11 @@ struct StartupAxisReport {
     bool unresolved = false; ///< Channel quarantine observed, independent of outcome.
     /** No reuse marker could reopen the quarantined route within this check, so it ended UNRESOLVED at once instead
      * of waiting out its budget: the binding's policy is NONE, its reuse is refused, or each listed marker object is
-     * a retained or the last completed pair on an otherwise idle route (a boot-up keeps retained pairs). Only an
-     * explicit decision reopens it, CanBusOwner::reacceptReuse (`reuse accept`): after a refusal, after a change from
-     * NONE, or after `reuse nomarker` (the accepted no-marker reopening) when every listed object is retained. */
+     * a retained or the last completed pair on an otherwise idle route. An observed boot-up retires the pairs
+     * retained before it unless a request frame of the route was still in local TX (backlog S73), so this remains
+     * for pairs exhausted without a boot-up. Only an explicit decision reopens it, CanBusOwner::reacceptReuse
+     * (`reuse accept`): after a refusal, after a change from NONE, or after `reuse nomarker` (the accepted no-marker
+     * reopening) when every listed object is retained. */
     bool markerUnavailable = false;
     bool rebooted = false; ///< Revalidation needs an operator acknowledgement.
     bool released = false; ///< Positive current-boot released observation, withdrawn on command or lifecycle change.
@@ -162,7 +164,7 @@ class StartupChecks {
     /** End this startup's control of the evidence-age caps: give each lane the cap it had before the
      * first begin() that set it. Sends nothing and changes no report, table, outcome, acknowledgement or release evidence, so
      * report() stays readable. The caller stops calling advance() and applying the motion gate; a
-     * later begin() runs the whole recipe again.
+     * later begin() runs the whole recipe again. A lane outage still open ends without a mask.
      * @param nowUs Supplied time, not before the service store's last time.
      * @return False, unchanged, while busy(), while a reboot's stop-others request (takeStopOthersMask) or
      * lane event (takeRebootMask, takeLossMask, takeReturnMask) is not yet taken, or when the service store
@@ -237,19 +239,29 @@ class StartupChecks {
     void invalidateRelease(unsigned channel) noexcept;
     /** @return One-shot mask of other lanes requested to stop; the caller owns stop execution and evidence. */
     uint8_t takeStopOthersMask() noexcept;
-    /** The three one-shot masks below name why a checked lane's check was withdrawn, at most one per new loss
-     * (a lane that was passed, acknowledged or not yet lost). Each such loss also sets takeStopOthersMask()
-     * under the stop-others policy, and the lane is rechecked as after a reboot (StartupAxisReport::rebooted).
+    /** The three one-shot masks below report a checked lane's presence outages (backlog S74). An outage begins
+     * with an owner no-response that nothing heard has followed: a presence miss outside the lane's own check, or
+     * the lane's own check ending unavailable or unresolved while it is silent. Each outage ends exactly once,
+     * when the lane is heard again: takeRebootMask() when a boot-up was observed during it, otherwise
+     * takeReturnMask(). Further misses inside the same outage add nothing and do not suppress that end, as
+     * heartbeat consumers report an outage (CiA 301; CANopenNode's CO_HBconsumer signals one timeout, then one
+     * start or remote reset) and as an ISA-18.2 / IEC 62682 alarm has one activation and one return to normal
+     * per episode. A boot-up of a passed or acknowledged lane is
+     * also reported. A withdrawn pass (a lane that was passed, acknowledged or not yet lost) sets
+     * takeStopOthersMask() under the stop-others policy, and the lane is rechecked as after a reboot
+     * (StartupAxisReport::rebooted). begin() keeps open outages of the lanes it checks; end() and a node edit
+     * close them without a mask.
      * @return One-shot mask of lanes with a newly observed boot-up (a boot-up frame or the owner's boot-up
-     * count); this alone establishes a drive reboot. */
+     * count) of a passed or acknowledged lane or during an outage; this alone establishes a drive reboot. */
     uint8_t takeRebootMask() noexcept;
-    /** @return One-shot mask of lanes with a new presence miss (an owner no-response) and nothing heard since;
-     * no reboot is established. */
+    /** @return One-shot mask of lanes whose outage began with a presence miss (an owner no-response) outside
+     * their own check; no reboot is established. A check that itself ends unavailable or unresolved on a silent
+     * lane begins the outage without this mask: its own read's no-response is in the owner's health, from which
+     * an application logs it (ProbeConsole logs presence_lost). */
     uint8_t takeLossMask() noexcept;
-    /** @return One-shot mask of lanes that this startup had lost (a check that ended unavailable or unresolved,
-     * or a presence miss) and that answered again (an SDO response or a heartbeat) with no boot-up observed. A
-     * boot-up can go unseen while a lane is silent, so the recheck still requires the acknowledgement, but no
-     * reboot is established (backlog S74). */
+    /** @return One-shot mask of lanes whose outage ended with an answer (an SDO response or a heartbeat) and no
+     * boot-up observed during it. A boot-up can go unseen while a lane is silent, so the recheck still requires
+     * the acknowledgement, but no reboot is established. */
     uint8_t takeReturnMask() noexcept;
     /** Install an external review hook for exact single-use PDO map upload grants. The hook must
      * record the actual reviewed fixture and finite intent and authorize only the supplied transfer.
@@ -276,6 +288,7 @@ class StartupChecks {
     bool started_ = false, initial_ = true, initialReady_ = false, stopOthers_ = true;
     uint8_t channel_ = 0, step_ = 0, pending_ = 0, lost_ = 0, stopMask_ = 0, rebootMask_ = 0, lossMask_ = 0;
     uint8_t returnMask_ = 0;
+    uint8_t outage_ = 0; // Lanes in a presence outage whose end is not yet reported (takeRebootMask, takeReturnMask).
     uint8_t bootRepair_ = 0; // An observed boot permits one explicit marker under the existing reuse policy.
     uint8_t checkedLanes_ = 0; // Controlled lanes included in this boot's explicit startup recipe.
     RequestId marker_;
@@ -306,6 +319,7 @@ class StartupChecks {
     // What a withdrawn check reports: nothing (a controller or route change), or one of the one-shot masks.
     enum class LaneEvent : uint8_t { NONE, BOOT, LOSS, RETURN };
     void reboot(unsigned channel, bool returned, LaneEvent event) noexcept;
+    bool silent(unsigned channel) const noexcept; // The lane's latest owner evidence is a no-response.
     void finish(StartupOutcome) noexcept;
     void startStep(uint64_t nowUs) noexcept;
     void startDrain(const MotorControlCAN::LICHUAN_C::ReadTarget&, uint64_t nowUs, bool send) noexcept;

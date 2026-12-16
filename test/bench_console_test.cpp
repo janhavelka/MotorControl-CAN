@@ -3441,12 +3441,16 @@ void testStartupWaitNamesRetainedRead() {
 // Image X (S2 bench, 2026-12-15, .build/c1210/735-pcx2): node 2 was powered off during `startup start continue`, then
 // switched on. While it was off, four timed-out uploads retained exactly the four listed marker objects on its route:
 // the recipe's probe (1000:00), the owner's timeout marker (1018:01) and two supervisor presence probes (1018:02,
-// 1018:03). Four fit the retained pairs, so nothing refused reuse, and the boot-up keeps them. The recheck then found
+// 1018:03). Four fit the retained pairs, so nothing refused reuse, and the boot-up kept them. The recheck then found
 // no admissible marker and waited out its 10 s budget at every `startup start continue`; `startup end` was refused
 // release_unresolved and `reuse accept` refused, since nothing was refused. The check now ends at once and names the
 // cause, and `reuse accept` takes the policy's step on such a route.
-void testStartupMarkersExhausted() {
-    scenario = "startup markers exhausted";
+// Backlog S73 (2026-12-16): an observed boot-up retires the pairs retained before it when no frame of the route is in
+// local TX, since a reset SDO server cannot answer a request sent before its boot-up (CiA 301). With the boot-up the
+// recheck sends a listed marker and ends ack_required with no reuse line. Without one (bootUp false: node 2 answers
+// on heartbeats alone) the pairs stay, and the check ends marker_unavailable with the explicit way back.
+void testStartupMarkersExhausted(bool bootUp) {
+    scenario = bootUp ? "startup markers exhausted, boot-up" : "startup markers exhausted";
     std::unique_ptr<Rig> r(new Rig(false));
     std::unique_ptr<RuntimeLanes> lanes(new RuntimeLanes(*r, true)); // With supervisor repair, as on the S2.
     r->open();
@@ -3489,14 +3493,21 @@ void testStartupMarkersExhausted() {
         std::fprintf(stderr, "node 2 off: %s\n", offTraffic.c_str());
     CHECK(offTraffic == "40 1000:00;80 1000:00;40 1018:01;80 1018:01;40 1018:02;80 1018:02;40 1018:03;80 1018:03;");
     CHECK(r->services.unresolved(1) && !r->services.reuseRefused(1));
-    // Switched on: boot-up without a heartbeat. The recheck starts and waits for the retained read.
     two.off = false;
-    M::Frame boot = frame(0x702, 1);
-    boot.data[0] = 0;
-    r->driver.push(boot);
+    if (bootUp) {
+        // Switched on: boot-up without a heartbeat. The recheck starts and waits for the retained read.
+        M::Frame boot = frame(0x702, 1);
+        boot.data[0] = 0;
+        r->driver.push(boot);
+    } else {
+        // Back with no boot-up observed: producer heartbeats only (node 1 sends them as well).
+        r->heartbeatUs = 1000000;
+    }
+    const size_t onMark = r->driver.requests.size();
     for (unsigned i = 0; i < 40000 && !s->recipe.busy(); ++i)
         r->turn();
     CHECK(s->recipe.busy() && has(r->command("@5 startup show 1 wait", 20), "\"wait\":\"read_context\""));
+    CHECK(toNode2(onMark).empty()); // Nothing goes to node 2 while the recheck waits for the read context.
     const size_t bootMark = r->driver.requests.size();
     freeResult(*r, held, 6);
     // Before the fix: wait=step until the 10 s cutoff.
@@ -3504,6 +3515,31 @@ void testStartupMarkersExhausted() {
     for (unsigned i = 0; i < 40000 && s->recipe.busy(); ++i)
         r->turn();
     CHECK(!s->recipe.busy() && r->uart.now - released < 1000000);
+    if (bootUp) {
+        // The boot-up retired the four pairs: the recheck's own marker is the first listed object, and the rebooted
+        // lane passes and waits for the acknowledgement. No reuse line is needed.
+        const std::string traffic = toNode2(bootMark);
+        if (traffic.compare(0, 11, "40 1000:00;") != 0 || traffic.find("80 ") != std::string::npos)
+            std::fprintf(stderr, "node 2 after boot-up: %s\n", traffic.c_str());
+        CHECK(traffic.compare(0, 11, "40 1000:00;") == 0 && traffic.find("80 ") == std::string::npos);
+        if (s->recipe.report(1).outcome != E::StartupOutcome::ACK_REQUIRED)
+            std::fprintf(stderr, "lane 1 outcome %u\n", unsigned(s->recipe.report(1).outcome));
+        CHECK(s->recipe.report(1).outcome == E::StartupOutcome::ACK_REQUIRED && !s->recipe.report(1).markerUnavailable);
+        CHECK(!r->services.unresolved(1) && r->services.requalifications(1) == 1);
+        CHECK(has(r->command("@7 startup show 1 wait", 20), "\"marker_unavailable\":false"));
+        // Lane 0's release evidence is older than its 10 s budget by now, so check both lanes again, as on the bench.
+        CHECK(has(r->command("@8 startup start continue", 20), "\"ok\":true"));
+        s->settle();
+        CHECK(s->recipe.report(1).outcome == E::StartupOutcome::ACK_REQUIRED && !s->recipe.report(1).markerUnavailable);
+        CHECK(has(r->command("@9 startup ack 1", 20), "\"ok\":true"));
+        CHECK(r->downloadsFrom(bootMark) == 0); // Reads only.
+        const std::string reply = r->command("@10 startup end", 60);
+        if (!has(reply, "\"ok\":true"))
+            std::fprintf(stderr, "%s\n", reply.c_str());
+        CHECK(has(reply, "\"ok\":true") && !r->live->console().startupEngaged());
+        wholeLines(r->uart.output);
+        return;
+    }
     CHECK(s->recipe.report(1).outcome == E::StartupOutcome::UNRESOLVED && s->recipe.report(1).markerUnavailable);
     std::string reply = r->command("@7 startup show 1 wait", 20);
     if (!has(reply, "\"outcome\":\"unresolved\",\"wait\":\"none\"") || !has(reply, "\"marker_unavailable\":true"))
@@ -3547,8 +3583,10 @@ void testStartupMarkersExhausted() {
 // repair reached node 1 again the S2 log recorded drive_reboot on channel 0, although no boot-up was seen and nothing
 // showed a reboot (6064 kept 2100). Here node 2 is off during the first check and then answers, with
 // no boot-up. Switched on at once, the owner's timeout marker finds it: the log names the return lane_returned. Left
-// off until that marker times out too, the second miss is the same outage's presence_lost, already logged, and the
-// later return is no new loss. Only an observed boot-up is drive_reboot. Either way the lane is rechecked.
+// off until that marker times out too (S2 image Z, runs 792 and 796), the second miss belongs to the same outage and
+// adds no event, and the later return is still lane_returned: each outage ends in exactly one lane_returned or
+// drive_reboot (backlog S74, 2026-12-16; before, image Z logged no lane_returned). Only an observed boot-up is
+// drive_reboot. Either way the lane is rechecked.
 void testStartupLaneReturned(bool late) {
     scenario = late ? "startup lane lost twice" : "startup lane returned";
     std::unique_ptr<Rig> r(new Rig(false));
@@ -3597,22 +3635,23 @@ void testStartupLaneReturned(bool late) {
         r->turn();
     s->settle();
     CHECK(s->recipe.report(0).outcome == E::StartupOutcome::PASSED);
-    size_t returned = E::APPLICATION_EVENT_CAPACITY;
+    size_t returned = E::APPLICATION_EVENT_CAPACITY, lost = E::APPLICATION_EVENT_CAPACITY;
     bool rebooted = false;
     for (size_t i = 0; i < s->events.size(); ++i) {
         const E::ApplicationEvent& event = *s->events.event(i);
         if (event.kind == E::ApplicationEventKind::LANE_RETURNED && event.channel == 1)
             returned = i;
+        if (event.kind == E::ApplicationEventKind::PRESENCE_LOST && event.channel == 1)
+            lost = i;
         rebooted |= event.kind == E::ApplicationEventKind::DRIVE_REBOOT;
     }
-    if ((returned == E::APPLICATION_EVENT_CAPACITY) != late || rebooted || count(E::ApplicationEventKind::PRESENCE_LOST) != 1)
+    if (count(E::ApplicationEventKind::LANE_RETURNED) != 1 || rebooted || count(E::ApplicationEventKind::PRESENCE_LOST) != 1)
         dump();
-    CHECK((returned == E::APPLICATION_EVENT_CAPACITY) == late && !rebooted);
+    // One loss, one return, after it, however many misses came between.
+    CHECK(count(E::ApplicationEventKind::LANE_RETURNED) == 1 && lost < returned && !rebooted);
     CHECK(count(E::ApplicationEventKind::PRESENCE_LOST) == 1 && count(E::ApplicationEventKind::PRESENCE_RETURNED) == 1);
-    if (!late) {
-        const std::string line = "@2 log show " + std::to_string(returned);
-        CHECK(has(r->command(line, 20), "\"event\":\"lane_returned\",\"at_us\""));
-    }
+    const std::string line = "@2 log show " + std::to_string(returned);
+    CHECK(has(r->command(line, 20), "\"event\":\"lane_returned\",\"at_us\""));
     // Switched on at once, the recheck passes and waits for the acknowledgement. Later, with no supervisor repair
     // here, the route stays quarantined after the second timeout, and the recheck ends unresolved.
     CHECK(s->recipe.report(1).outcome == (late ? E::StartupOutcome::UNRESOLVED : E::StartupOutcome::ACK_REQUIRED));
@@ -3750,7 +3789,8 @@ int main() {
     testStartupAxisModeLateInHeartbeat();
     testStartupEnd();
     testStartupWaitNamesRetainedRead();
-    testStartupMarkersExhausted();
+    testStartupMarkersExhausted(false);
+    testStartupMarkersExhausted(true);
     testStartupLaneReturned(false);
     testStartupLaneReturned(true);
     testStartupEndLetsConsoleClose();

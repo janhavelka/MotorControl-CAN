@@ -988,6 +988,10 @@ owner reopens the route without a marker, as accepted risk), `@ID reuse marker`,
 runs 757 to 764) node 2 was made silent with `@ID nmt stop addressed`; after its four timeouts an `@ID nmt reset-node
 addressed` boot-up ended the recheck `unresolved` with `marker_unavailable=true` at once, the four lines above reopened
 the route sending nothing, the next run ended `ack_required`, and `startup end` passed after a fresh run (no MCU reset).
+Since backlog S73 (2026-12-16, host-tested in `testStartupMarkersExhausted(true)`, not yet on the bench) an observed boot-up
+retires the pairs retained before it when no frame of the route is still in local TX, so in both sequences the reboot
+recheck is expected to send a listed marker and end `ack_required` with no `reuse` line; the four lines remain the way back when the
+pairs were exhausted without a boot-up.
 
 **Event log.** `@ID log show N` prints event N of the RAM ring (oldest first) and the MCU reset reason; the event
 names are listed in the [CLI contract](../../docs/cli_contract.md). The ring starts empty at each boot, so after an
@@ -995,10 +999,11 @@ MCU reset it lists only the new boot, beginning with `reset`. `@ID log save` wri
 in the image reads it back, so the events before a reset cannot be shown (backlog S30). Only an observed boot-up is a
 `drive_reboot`: a checked lane whose check ended `unavailable` or `unresolved`, or that missed a presence check, and
 that then answers with no boot-up logs `lane_returned` (backlog S74, 2026-12-15). Image X logged it as `drive_reboot`
-(run 727, node 1, with no boot-up seen). Host-tested in `testStartupLaneReturned`. One event is given per new loss: when
-the owner's timeout marker also misses before the lane answers, no `lane_returned` is logged and the return shows as
-`presence_returned` and `self_repair`. On image Z (runs 792 and 796, node 2 stopped by NMT and returned by NMT
-Pre-operational) that was the sequence both times, with no `drive_reboot`.
+(run 727, node 1, with no boot-up seen). Each outage of a checked lane ends in exactly one `drive_reboot` or
+`lane_returned`, however many misses it held (2026-12-16, host-tested in `testStartupLaneReturned`, not yet on the
+bench). On image Z (runs 792 and 796, node 2 stopped by NMT and returned by NMT Pre-operational) the owner's timeout
+marker also missed before the lane answered, and that image logged no `lane_returned`, only `presence_returned` and
+`self_repair`, with no `drive_reboot`; a further miss no longer suppresses the return.
 
 **Startup expectations.** (2026-12-15) Each group the recipe reads after the identity has a policy: `off`, `report`
 (a difference from the table's value is listed by `@ID startup mismatch L N` but never blocks), `exact` (any

@@ -295,8 +295,9 @@ class CanBusOwner {
      * the no-marker reopening (ACCEPTED_RISK_WITHOUT_MARKER), each after local TX retirement.
      * Without a refusal it starts that step on an unresolved route with no step waiting and no
      * request in flight, for example after a failed marker or when every listed object is a
-     * retained pair (a silence that timed out a read of each listed object; a boot-up keeps the
-     * pairs). No timeout arms a step there, because such a route admits no ordinary work. Under
+     * retained pair (a silence that timed out a read of each listed object, and no boot-up
+     * observed with local TX retired, which clears the pairs: SdoClient::reboot). No timeout
+     * arms a step there, because such a route admits no ordinary work. Under
      * ACCEPTED_RISK_WITHOUT_MARKER that route then reopens with its pairs kept as accepted risk.
      * @param[in] binding Exact configured SDO channel binding whose reuse is refused, or whose
      * route is unresolved.

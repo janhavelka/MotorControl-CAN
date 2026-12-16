@@ -201,6 +201,9 @@ bool StartupChecks::begin(const AxisSettingsTable& table, uint64_t now, uint64_t
     initialReady_ = false;
     stopOthers_ = stopOthers;
     stopMask_ = rebootMask_ = lossMask_ = returnMask_ = lost_ = 0;
+    // An outage of a lane checked again is still to end with one event (backlog S74); the lane's new check or a
+    // boot-up observed since this begin ends it.
+    outage_ &= checkedLanes_;
     pending_ = checkedLanes_;
     lastUs_ = startedUs_ = now;
     controllerEpoch_ = owner_.controllerEpoch();
@@ -222,6 +225,7 @@ bool StartupChecks::end(uint64_t now) noexcept {
     ageLanes_ = 0;
     for (auto& source : ageSource_)
         source = StartupAgeSource::NONE;
+    outage_ = 0; // No longer advanced, so no lane event can end it.
     return true;
 }
 bool StartupChecks::setAge(unsigned ch, uint64_t ageUs, uint64_t now) noexcept {
@@ -256,6 +260,7 @@ void StartupChecks::nodeEdited(unsigned ch, const RuntimeNodeEntry& after) noexc
     rebootMask_ &= keep;
     lossMask_ &= keep;
     returnMask_ &= keep;
+    outage_ &= keep;
     stopMask_ &= keep;
     previousBootUps_[ch] = 0;
     previous_.axes[ch] = CanAxisStatus();
@@ -414,6 +419,7 @@ uint8_t StartupChecks::takeReturnMask() noexcept { const auto mask = returnMask_
 void StartupChecks::reboot(unsigned ch, bool returned, LaneEvent event) noexcept {
     auto& r = reports_[ch];
     const bool newLoss = !r.rebooted || r.outcome == StartupOutcome::PASSED || r.outcome == StartupOutcome::ACK_REQUIRED;
+    const bool open = (outage_ & bit(ch)) != 0;
     r.released = false;
     r.rebooted = true;
     r.outcome = StartupOutcome::UNAVAILABLE;
@@ -422,18 +428,28 @@ void StartupChecks::reboot(unsigned ch, bool returned, LaneEvent event) noexcept
         lost_ &= uint8_t(~bit(ch));
         pending_ |= bit(ch);
     }
-    if (newLoss && event != LaneEvent::NONE) {
-        // Only an observed boot-up names a reboot; a return after a loss can follow one that went unseen, but
-        // does not establish it (backlog S74: node 1's return after a lost check was logged as drive_reboot).
-        if (event == LaneEvent::BOOT)
-            rebootMask_ |= bit(ch);
-        else if (event == LaneEvent::LOSS)
-            lossMask_ |= bit(ch);
-        else
-            returnMask_ |= bit(ch);
-        if (stopOthers_)
-            stopMask_ |= checkedLanes_ & uint8_t(~bit(ch));
-    }
+    // Only an observed boot-up names a reboot; a return after a loss can follow one that went unseen, but does
+    // not establish it (backlog S74: node 1's return after a lost check was logged as drive_reboot). An outage
+    // starts once and ends once: a further miss inside it adds nothing, and its end is reported even when
+    // further misses came first (image Z, 2026-12-15: the owner's timeout marker missed too, and the return
+    // went unreported).
+    if (event == LaneEvent::BOOT && (newLoss || open))
+        rebootMask_ |= bit(ch);
+    else if (event == LaneEvent::LOSS && !open)
+        lossMask_ |= bit(ch);
+    else if (event == LaneEvent::RETURN && open)
+        returnMask_ |= bit(ch);
+    if (event == LaneEvent::LOSS)
+        outage_ |= bit(ch);
+    else if (event != LaneEvent::NONE)
+        outage_ &= uint8_t(~bit(ch));
+    if (newLoss && event != LaneEvent::NONE && stopOthers_)
+        stopMask_ |= checkedLanes_ & uint8_t(~bit(ch));
+}
+bool StartupChecks::silent(unsigned ch) const noexcept {
+    const auto& a = previous_.axes[ch];
+    return a.noResponseKnown && (!a.responseKnown || a.responseUs <= a.noResponseUs) &&
+           (!a.heartbeatKnown || a.heartbeatUs <= a.noResponseUs) && (!a.bootKnown || a.bootUs <= a.noResponseUs);
 }
 void StartupChecks::observe(uint64_t, const CanRuntimeStatus& status) noexcept {
     const bool controllerChanged = controllerEpoch_ != owner_.controllerEpoch();
@@ -480,6 +496,12 @@ void StartupChecks::observe(uint64_t, const CanRuntimeStatus& status) noexcept {
         const bool lifecycleChanged = old.nodeGeneration && axis.nodeGeneration &&
             (axis.nodeGeneration != old.nodeGeneration || !M::sameBinding(axis.binding, old.binding));
         if (initial_) {
+            // An outage carried into this startup ends at a boot-up observed since begin(). The first observation
+            // after begin() can name an older boot-up, which that outage would have ended already.
+            if (boot && axis.bootUs >= startedUs_ && (outage_ & bit(ch))) {
+                rebootMask_ |= bit(ch);
+                outage_ &= uint8_t(~bit(ch));
+            }
             // A startup boot during passive listening is expected. Once reads start, a later
             // controller or drive epoch must retire both current and earlier completed checks.
             if (phase_ != Phase::PASSIVE && (boot || controllerChanged || lifecycleChanged)) {
@@ -508,10 +530,17 @@ void StartupChecks::observe(uint64_t, const CanRuntimeStatus& status) noexcept {
         } else if (miss && !(busy() && ch == channel_)) {
             const bool afterMiss = returned && ((axis.responseKnown && axis.responseUs > axis.noResponseUs) ||
                                                (axis.heartbeatKnown && axis.heartbeatUs > axis.noResponseUs));
+            if (afterMiss)
+                outage_ |= bit(ch); // The miss and the answer in one observation: an outage that ended already.
             reboot(ch, afterMiss, afterMiss ? LaneEvent::RETURN : LaneEvent::LOSS);
         } else if ((lost_ & bit(ch)) && returned) {
             reports_[ch].heard |= axis.heartbeatKnown && (!old.heartbeatKnown || axis.heartbeatUs != old.heartbeatUs);
             reboot(ch, true, LaneEvent::RETURN);
+        } else if ((outage_ & bit(ch)) && returned) {
+            // Heard while not lost, such as during its recheck after a controller or route change: the outage
+            // ended, and the check already runs.
+            returnMask_ |= bit(ch);
+            outage_ &= uint8_t(~bit(ch));
         }
     }
     previous_.controllerReady = status.controllerReady;
@@ -525,10 +554,21 @@ void StartupChecks::finish(StartupOutcome outcome) noexcept {
     if (outcome != StartupOutcome::PASSED && outcome != StartupOutcome::ACK_REQUIRED &&
         outcome != StartupOutcome::CONFIG_MISMATCH)
         r.released = false;
-    if (outcome == StartupOutcome::UNAVAILABLE || r.unresolved)
+    const bool lost = outcome == StartupOutcome::UNAVAILABLE || r.unresolved;
+    if (lost)
         lost_ |= bit(channel_);
     else if (r.answered)
         lost_ &= uint8_t(~bit(channel_));
+    // A check that ends lost while the lane is silent begins an outage. Its own no-response is in the owner's
+    // health, which the application logs, so no mask is set here. A lane heard again, here or during the
+    // initial pass, which observe() leaves to the checks, ends an outage still open (backlog S74).
+    if (silent(channel_)) {
+        if (lost)
+            outage_ |= bit(channel_);
+    } else if (outage_ & bit(channel_)) {
+        returnMask_ |= bit(channel_);
+        outage_ &= uint8_t(~bit(channel_));
+    }
     phase_ = Phase::START_AXIS;
 }
 // Raw unsigned comparison: every RANGE field (6083, 6084, 1017) is an unsigned integer object.
@@ -670,9 +710,10 @@ void StartupChecks::startDrain(const L::ReadTarget& target, uint64_t now, bool s
     // object is a retained or the last completed pair, so no marker, this check's or another owner's, can
     // reopen the route. On the S2 bench (image X, 2026-12-15) a powered-off node's probe (1000:00), the
     // owner's marker and two presence probe markers retained all four, the boot-up kept them, and the
-    // recheck waited out its budget. Only an explicit decision can start a step there
-    // (CanBusOwner::reacceptReuse), and the console refuses it while the recipe runs, so the check ends now
-    // and says so.
+    // recheck waited out its budget. An observed boot-up now retires such pairs when no frame of the route
+    // was in local TX (SdoClient::reboot, backlog S73), so this remains for pairs exhausted without one.
+    // Only an explicit decision can start a step there (CanBusOwner::reacceptReuse), and the console
+    // refuses it while the recipe runs, so the check ends now and says so.
     const auto* session = app_.axis(target.channel.binding);
     if (owner_.nodeRepairIdle(channel_, session ? session->sequence() : SequenceId()) &&
         owner_.localTxRetired(channel_) && services_.bestEffortEligible(channel_, now)) {
