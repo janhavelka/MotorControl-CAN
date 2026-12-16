@@ -988,10 +988,11 @@ specimen evidence, not a firmware qualification.
 
 `prepareRpdoConfiguration` (`PdoConfiguration.h`) sets one RPDO 1..4 (`1400`..`1403`, `1600`..`1603`) in
 Pre-operational on the same engine as TPDO1 (overloads of `nextPdoConfiguration`,
-`notePdoConfigurationTransmission`, `advancePdoConfiguration`, and `getRpdoConfiguration`). Its allowlist
+`notePdoConfigurationTransmission`, `advancePdoConfiguration`, and `getRpdoConfiguration`). The ordinary asynchronous setting
 admits one map entry only, `6040:00` U16 (`RPDO_CONTROLWORD_WORD`). Every other object is refused before any work,
 including every 1xxx, 2203, 2300..2302, 2200..2202, 2400..2407, 2500..2520 and the motion objects 6060, 6098,
-607A, 607C, 607D, 6081, 6083, 6084, 6099, 609A, 60FE and 60FF. Types 254 and 255 only. The identifier must lie
+607A, 607C, 607D, 6081, 6083, 6084, 6099, 609A, 60FE and 60FF. Types 254 and 255 only. The isolated type-1
+[target trial](sync.md#target-only-experiment) has a separate allowlist. The identifier must lie
 in one of the CiA 301 RPDO function ranges, 0x201..0x27F, 0x301..0x37F, 0x401..0x47F or 0x501..0x57F, so an NMT,
 SYNC, EMCY, TIME, TPDO, SDO or heartbeat identifier is refused. It must also differ from every identifier the
 caller declares in use: each node's SDO, EMCY and heartbeat, NMT, SYNC and the other PDOs. A declared list longer
@@ -1071,6 +1072,13 @@ Explicit new-epoch map evidence requires withdrawal/reinstallation; delayed
 same-ID samples still need an independent qualification boundary. This is a
 local bookkeeping seam for confirmed settings, not PDO reconfiguration or a
 controller recovery operation.
+
+## Target-only RPDO2 experiment
+
+A CL86-C isolated trial can map just the signed target position to RPDO2.
+The [procedure](sync.md#target-only-experiment) uses type 1 as a hypothesis.
+This map cannot send a controlword. No marker, SYNC, save or restoration
+follows automatically from configuration.
 
 ## Explicit host SYNC (prompt 51)
 

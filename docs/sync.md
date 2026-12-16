@@ -114,7 +114,7 @@ remap, motion or automatic restoration accompanies it.
 
 ## Buffered RPDO starts remain gated
 
-The [December trials](bench/20261210-attended/README.md) confirmed a controlword-only
+The [December trials](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/bench/20261210-attended/README.md) confirmed a controlword-only
 RPDO4 map and an asynchronous quick stop on one stationary drive. Q28 still lacks measured remote
 buffering, event-timer and withdrawal semantics. No start RPDO is sent by this
 implementation. A later start implementation must prove every required RPDO
@@ -123,11 +123,36 @@ after a possibly buffered start until its remote withdrawal is proved. An
 asynchronous `6040` without a start edge does not establish buffer retirement;
 local recovery or a successful SDO stop is not that proof either.
 
-The next isolated no-motion trial needs the reviewed `607A`-only RPDO2 map and
-explicit target/readback plan. The common-start trial additionally needs the M09
-controlword map, a bounded motion/stop plan and independent skew evidence.
-Prompt56 owns the reviewed throughput changes and their timing evidence.
-No slower run or fake success qualifies the requested 10 ms rate.
+## Target-only experiment
+
+Use the [console commands](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/cli_contract.md) on an isolated CL86-C. Keep the drive
+released and still with the independent cutoff available. Disable automatic
+operations, prevent other writers and check that SYNC is disarmed and exclusive.
+Record the original live communication settings of every node. The EDS RPDO2
+default includes both target and speed. A live map can instead be empty.
+
+1. With fresh Pre-operational evidence, use `rpdo target-map` with the exact
+   fixture, firmware, procedure, authorization and trial records. The trial
+   record attests release, standstill, absence of pending motion and the plan
+   for retiring buffered targets. The software cannot establish physical
+   standstill from a record number. Require a matching readback of identifier
+   0x300 + node, type 1, event value 1000, count 1 and word 607A0020.
+2. Keep the map reservation. Observe an Operational heartbeat after readback.
+   Check state, monitor, velocity, actual position and the original target.
+   Select a different marker from -1, 0 and 1 command pulses. These are signed
+   object values, not distances from the current shaft position.
+3. Issue one marker. Require its exact final local TX. Inspect the target
+   before SYNC. A change already visible rules out waiting for SYNC in that
+   case. Otherwise arm, send one SYNC, check local TX, disarm and inspect
+   again. Compare two distinct markers sent before one SYNC separately.
+   Record elapsed time, timer behavior, drive errors and shaft evidence.
+4. Stop on uncertainty or conflicting traffic. No replay. Keep further SYNC,
+   enables, motion and saves blocked until the trial is reconciled. Use a
+   witnessed cold restart where needed and verify the original map and
+   target before reuse. An MCU restart cannot empty a drive buffer.
+
+This experiment sends no start edge. A buffered target alone cannot prove
+controlword latching, safe withdrawal or the skew of two physical starts.
 
 ### Current two-node qualification
 

@@ -10,6 +10,7 @@ const Address driver[] = {{0x2200, 0}, {0x2201, 0}};
 const Address softLimits[] = {{0x2202, 0}, {0x607d, 0}, {0x607d, 1}, {0x607d, 2}};
 const Address motionParameters[] = {{0x6081, 0}, {0x6083, 0}, {0x6084, 0}};
 const Address velocityTarget[] = {{0x60ff, 0}};
+const Address positionTarget[] = {{0x607a, 0}};
 const Address persistence[] = {{0x2300, 0}};
 const Address homing[] = {{0x607c, 0}, {0x6098, 0}, {0x6099, 0},
                           {0x6099, 1}, {0x6099, 2}, {0x609a, 0}};
@@ -41,6 +42,8 @@ const GroupPlan groups[] = {
      noTuning, motionParameters, length(motionParameters)},
     {DriverGroup::VELOCITY_TARGET, ReadKind::VELOCITY_TARGET, GroupFamily::DRIVER, noTuning,
      velocityTarget, length(velocityTarget)},
+    {DriverGroup::POSITION_TARGET, ReadKind::POSITION_TARGET, GroupFamily::DRIVER, noTuning,
+     positionTarget, length(positionTarget)},
     {DriverGroup::HOMING, ReadKind::HOMING, GroupFamily::DRIVER, noTuning, homing, length(homing)},
     {DriverGroup::PERSISTENCE, ReadKind::PERSISTENCE, GroupFamily::DRIVER, noTuning, persistence,
      length(persistence)},
@@ -134,6 +137,9 @@ Status getDriver(const DriverContext& c, const ReadTarget& target, uint64_t now,
         break;
     case DriverGroup::VELOCITY_TARGET:
         candidate.velocityTargetRpm = signed32(v[0].raw);
+        break;
+    case DriverGroup::POSITION_TARGET:
+        candidate.positionTargetRaw = signed32(v[0].raw);
         break;
     case DriverGroup::PERSISTENCE:
         candidate.persistenceRaw = uint16_t(v[0].raw);

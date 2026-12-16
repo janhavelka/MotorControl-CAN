@@ -48,7 +48,8 @@ enum class ReadKind : uint8_t {
     TPDO_MAPPING,             ///< Five raw 1A00..1A03 fields, not qualified map/sample evidence.
     PERSISTENCE,              ///< One raw 2300 U16 action word; exact one-use upload review required.
     RPDO_COB_ID,              ///< One raw 1400..1403:01 word alone; explicit pdoNumber selects the RPDO.
-    TPDO_COB_ID               ///< One raw 1800..1803:01 word alone, not confirmed live routing.
+    TPDO_COB_ID,              ///< One raw 1800..1803:01 word alone, not confirmed live routing.
+    POSITION_TARGET           ///< One signed 607A pulse word. Exact one-use upload review required.
 };
 /** Independent state blocks, each with at most five source fields. */
 enum class StateBlock : uint8_t {

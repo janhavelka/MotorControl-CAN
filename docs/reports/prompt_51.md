@@ -155,13 +155,47 @@ marker before assigning a qualified SYNC identity to TPDO samples. The host's
 slot number cannot disambiguate delayed same-ID frames. Keep the production
 sample gate closed; the narrow type-1 observation is recorded in the ledger.
 
-M09 needs a reviewed RPDO mapping procedure and retained partial-effect rules.
-Then a separate no-motion `607A`-only RPDO2 experiment can measure buffering,
-last-wins and `1400:05=1000` behavior. Q28 must establish remote pending-trigger
-withdrawal before common starts or later periodic SYNC can be admitted after an
-uncertain start. An asynchronous SDO stop alone does not establish withdrawal.
+Prompt 56 delivered the faster producer. The [December 8 capture](../bench/20261208-attended/README.md)
+recorded 180,000 TPDO1 reports per node over 30 minutes at 10 ms. The
+[December 10 campaign](../bench/20261210-attended/README.md) demonstrated
+asynchronous RPDO4 on one stationary drive. Neither measured a common start.
 
-Prompt 56 remains the prerequisite for the sustained two-axis 10 ms campaign,
-including actual wire timing, missing/duplicate/late samples, bus load and at
-least ten minutes. The short trial here cannot close it. Earlier partial prompts
-retain their owned gaps. Work stays on main; no release publication is implied.
+## Target-only experiment, 2026-12-16
+
+The [procedure](../sync.md#target-only-experiment) keeps the common motion API
+unchanged. A CL86-C trial maps just 607A to RPDO2. Configuration uses the
+existing seven writes, five readbacks, identifier checks, retained failure
+state and owner reservation. A separate marker request accepts only -1, 0
+or 1. The trial record ties the caller's release and standstill review to
+that map. A matching live Operational observation and disarmed SYNC are
+required. Each inspection grants one reviewed signed upload. No controlword
+or save is part of the trial. A marker is a target, never a proof of
+start-edge withdrawal. Q28 remains closed for starts.
+
+The original EN86 and ZH86 manuals (pages 3, 11, 15 and 16) and EDS V1.1
+matched the [reviewed hashes](prompt_51_sources.md). Page 11 and the EDS
+agree on signed 32-bit 607A. EN86 page 16 prints I3C. The EDS has writable
+1401:02 and :05 (U8 and U16), 1601:00 (U8, 0 to 4), U32 map entries
+and a two-entry default. Both live maps were empty (run 839). Type 1
+buffering is a hypothesis from protocol mechanics. The manuals give no
+latching or cancellation guarantee. CANopenNode's pinned CO_RPDO_process
+checks syncWas for synchronous processing. It cannot establish drive behavior.
+
+MotorControl-RS at `0f2aed1` had two untracked example manifests.
+`examples/common/RtuBusOwner.cpp::BusOwner::service` checks caller time
+and expires queued work. Keep that practice, without adopting RTU timing
+or inventing a common SYNC API. FieldCore-node at `6cdcfb66` was clean.
+`src/devices/rs485_motor/Rs485MotorModule.cpp::startMotor` checks deadlines
+and target identity before admission. The CAN owner retains separate route
+and node epochs. Neither sibling was modified.
+
+Native checks cover wrong or missing trial records, wrong model, width, map,
+type, identifier collision, per-field readback mismatch, stale epochs, signed
+bytes, no implicit controlword and no retransmission. An initial console
+fixture queued three refusal replies without draining its bounded output.
+Servicing the consumer after each command kept all refusal assertions and
+the zero-drop check. The expanded help also exceeded the reply buffer and
+was shortened. The operation map now includes the marker and inspection.
+An independent reviewer checked frame construction, ownership and SYNC
+ordering. The console refuses arming while an RPDO result is pending or
+failed. External callers must also wait for each final local TX.

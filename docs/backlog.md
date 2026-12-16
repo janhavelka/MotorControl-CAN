@@ -59,8 +59,8 @@ Prompt 36's conditional homing software and six typed reads are tracked in
 Q11 mode-6 enabling, Q14 offset/reference and Q21 method completion remain open;
 see the precise [next measurements](homing.md). The manual
 [coverage reconciliation](reports/prompt_36_coverage.md) also identifies missing
-standalone reads `605D` (31), `2301/2302` (32), and `607A` (33). Those software
-omissions remain with their original Partial prompts.
+standalone reads. The `607A` getter is now available under Q20. I04 tracks
+`605D` (31) and `2301/2302` (32).
 
 Prompt 35 adds the conditional [finite velocity lifecycle](velocity.md), typed
 raw `60FF` readback and mode3 DEC-8 owner stop integration. Host software and
@@ -229,7 +229,7 @@ resolve the above facts by themselves.
 | I01 | Integrate delayed 18/20-22 work through completed owner | Prompt45 rechecked existing typed settings and supported TPDO1 owner traces; wider remapping/firmware obligations stay with 18/20-22. [Coverage and precise boundary](reports/prompt_45.md). |
 | I02 | FieldCore-like consumer and multi-drive contrasts | Closed software scope by [prompt46](reports/prompt_46.md): installed independent consumer and production C1-C11. Actual FieldCore integration and physical qualification are not delivered or requested. |
 | I03 | Native package and support/documentation closure | 49-50: installed scope matches actual APIs/tests/firmware/qualification; no placeholder profile or invented release status |
-| I04 | Standalone typed reads not closed by action prerequisites | 31:605D, 32:2301/2302, 33:607A remain pending software read obligations under their existing Q01/Q04/Q11/Q12/Q13/Q14/Q20 scope. The prompt46 checker lists them; descriptors and operation-specific uploads do not complete standalone getters. |
+| I04 | Standalone typed reads not closed by action prerequisites | 33 delivered the Q20-gated `607A` read. 31:605D and 32:2301/2302 remain pending software read obligations under their existing Q01/Q04/Q11/Q12/Q13/Q14/Q20 scope. The prompt46 checker lists them; descriptors and operation-specific uploads do not complete standalone getters. |
 
 ## Wanted features (requested 2026-11-12)
 

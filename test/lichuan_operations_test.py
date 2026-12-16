@@ -45,11 +45,14 @@ class OperationsTests(unittest.TestCase):
         self.assertEqual(202, summary["eds_entries"])
         self.assertEqual(53, summary["manual_obligations"])
         self.assertEqual(202, len(summary["entries"]))
-        self.assertEqual(192, summary["coverage"]["read_implemented"])
+        self.assertEqual(193, summary["coverage"]["read_implemented"])
         self.assertEqual(15, summary["coverage"]["setting_implemented"])
         self.assertFalse(summary["hardware_qualification_inferred"])
         missing = {p["key"] for p in summary["pending"] if p["facet"] == "read"}
-        self.assertEqual({"0x605D:00", "0x2301:00", "0x2302:00", "0x607A:00"}, missing)
+        self.assertEqual({"0x605D:00", "0x2301:00", "0x2302:00"}, missing)
+        position = next(row for row in summary["entries"] if row["key"] == "0x607A:00")
+        self.assertEqual(position["facets"]["read"], dict(implemented=True, owner_prompt=33,
+                                                         family="DriverSettings"))
         for row in summary["entries"]:
             self.assertFalse(row["facets"]["semantic"]["hardware_qualified"])
 

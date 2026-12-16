@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "ProbeApp.h"
+#include "ProbeCommissioning.h"
 #include "SupervisedTransfer.h"
 #include "RuntimeNodeTable.h"
 #include "ProbeDevice.h"
@@ -122,6 +123,9 @@ M::Status prepareRead(L::DriverContext& output, const ReadPreparation& request) 
         break;
     case L::ReadKind::VELOCITY_TARGET:
         group = L::DriverGroup::VELOCITY_TARGET;
+        break;
+    case L::ReadKind::POSITION_TARGET:
+        group = L::DriverGroup::POSITION_TARGET;
         break;
     case L::ReadKind::HOMING:
         group = L::DriverGroup::HOMING;
@@ -343,6 +347,31 @@ M::Status ProbeApp::requestOrdinaryRead(L::ReadKind kind, uint64_t now, uint64_t
                                         const L::ReadOptions& options, uint8_t mask) noexcept {
     return request(kind, now, deadline, options, mask, true);
 }
+M::Status ProbeApp::requestRpdoInspection(ProbeCommissioning& commissioning, uint32_t trial, uint64_t now,
+                                          uint64_t deadline, const L::ReadOptions& options) noexcept {
+    const AxisSession* session = selected_ ? axis(target_.channel.binding) : nullptr;
+    const auto& live = commissioning.target();
+    if (!session || !commissioning.usesOwner(owner_) || !M::sameBinding(target_.channel.binding, live.channel.binding) ||
+        target_.nodeGeneration != live.nodeGeneration || target_.channel.clientToServerId != live.channel.clientToServerId ||
+        target_.channel.serverToClientId != live.channel.serverToClientId)
+        return M::Status(M::Err::INVALID_CONFIG, 0, "select the current RPDO2 trial session");
+    M::Status checked = commissioning.reviewTargetInspection(*session, trial, now);
+    if (!checked)
+        return checked;
+    checked = requestAt(L::ReadKind::POSITION_TARGET, target_, now, deadline, options, 0, false);
+    if (!checked)
+        return checked;
+    L::PreparedRead work;
+    checked = L::nextDriver(driverRead_, now, work);
+    if (checked && work.ready)
+        checked = commissioning.reviewTargetInspection(*session, trial, now, &work.transfer);
+    if (checked && work.ready)
+        return checked;
+    // Nothing reached the owner queue. Keep the shared session and retire only this read.
+    cancelRead(now);
+    releaseRead();
+    return checked ? M::Status(M::Err::INVALID_CONFIG, 0, "target upload unavailable") : checked;
+}
 M::Status ProbeApp::requestStartupReadAt(L::ReadKind kind, const L::ReadTarget& target,
                                        uint64_t now, uint64_t deadline, const L::ReadOptions& options,
                                        uint8_t mask) noexcept {
@@ -438,7 +467,8 @@ M::Status ProbeApp::requestAt(L::ReadKind kind, const L::ReadTarget& target, uin
     readWithdrawn_ = false;
     readEvidenceKnown_ = false;
     operation_ = last + 1;
-    if (transferSlot < transferCount_ && (ordinary || kind == L::ReadKind::PROBE || permissionCount_) &&
+    if (kind != L::ReadKind::POSITION_TARGET && transferSlot < transferCount_ &&
+        (ordinary || kind == L::ReadKind::PROBE || permissionCount_) &&
         transfers_[transferSlot].beginRead(*supervisor_,transferSlot,driverRead_.read,permissions_,permissionCount_,now))
         managedRead_ = &transfers_[transferSlot];
     lastUs_ = now;

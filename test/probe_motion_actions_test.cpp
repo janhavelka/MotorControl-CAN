@@ -419,11 +419,12 @@ void velocityRejectionAndLostReply() {
     }
 }
 void typedReadRoutesKeepTheOrdinaryGate() {
-    scenario = "velocity/home reads use the established Q20 whole-plan gate";
+    scenario = "velocity, home and target position reads keep the Q20 whole-plan gate";
     ConsoleRig r;
     const unsigned before = r.wire.sentCount;
     contains(r.command("@81 velocity read"), "Q20");
     contains(r.command("@82 home read"), "Q20");
+    contains(r.command("@83 driver read position-target"), "Q20");
     CHECK(r.wire.sentCount == before && !r.motion.retained());
 }
 void homing() {

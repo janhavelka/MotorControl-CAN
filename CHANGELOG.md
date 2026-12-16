@@ -15,6 +15,10 @@ and measurements. Repository links describe current `main`.
 
 ## Unreleased
 
+- Added a reviewed signed target-position read and an isolated CL86-C RPDO2
+  experiment. An explicit trial record separates the type-1 target map from
+  asynchronous controlword settings. No synchronized start is enabled.
+
 - Added a standalone ESP-IDF example that reads one drive mode with the exported
   core and bus packages. The isolated package check compiles the enabled path.
 - Added S2 bench commands `persistence-read1` and `persistence-read2` for one

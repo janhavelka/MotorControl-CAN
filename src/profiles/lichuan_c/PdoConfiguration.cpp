@@ -517,12 +517,6 @@ Binding rpdoBinding(const RpdoConfigurationContext& c) {
         ++b.configurationGeneration;
     return b;
 }
-// The allowlist of this prompt: the controlword alone. Every other object, the configuration and command
-// objects (2203, 2300..2302, 2200..2202), I/O (2400..2407), tuning and mode (2500..2520), the motion objects
-// (6060, 6098, 607A, 607C, 607D, 6081, 6083, 6084, 6099, 609A, 60FE, 60FF) and every 1xxx, is refused.
-bool rpdoAllowed(uint32_t word) {
-    return word == RPDO_CONTROLWORD_WORD;
-}
 // The CiA 301 predefined RPDO1..4 function ranges (protocol mechanics, not a drive claim). Outside them an
 // identifier can be the EMCY (0x081..0x0FF), TIME (0x100) or TPDO (0x181.., 0x281.., ...) identifier of a node
 // the caller did not declare, and a frame from it would reach 6040.
@@ -595,20 +589,23 @@ CANOPEN::SdoTransfer rpdoWork(const RpdoConfigurationContext& c) {
         t.data[i] = uint8_t(item.value >> (8 * i));
     return t;
 }
-bool rpdoRequestValues(const RpdoConfigurationRequest& r) {
-    if (r.count != 1 || (r.transmissionType != 254 && r.transmissionType != 255))
+bool rpdoRequestValues(const RpdoConfigurationRequest& r, const RpdoConfigurationReview& review,
+                       const AxisReservation& reservation) {
+    if (r.count != 1 || r.words[1] || r.words[2] || r.words[3])
         return false;
-    for (uint8_t i = 0; i < 4; ++i)
-        if (i < r.count ? !rpdoAllowed(r.words[i]) : r.words[i] != 0)
-            return false;
-    return true;
+    if (!review.targetTrialRecord)
+        return r.words[0] == RPDO_CONTROLWORD_WORD && (r.transmissionType == 254 || r.transmissionType == 255);
+    // EDS [1601] also maps 6081. Only a separate, explicitly reviewed single-field map can be used here.
+    return review.scope == PdoConfigurationScope::ISOLATED_EXPERIMENT && reservation.model == SettingsModel::CL86_C &&
+           r.number == 2 && r.words[0] == RPDO_TARGET_POSITION_WORD && r.transmissionType == 1 &&
+           r.eventTimer == 1000 && r.cobId == 0x300u + reservation.target.channel.binding.endpoint.address;
 }
 Status rpdoCurrent(const RpdoConfigurationContext& c, const AxisReservation& live, const Binding& binding,
                    uint64_t now) {
     if (!sameReservation(c.reservation, live) || !sameBinding(binding, rpdoBinding(c)))
         return error(ReadError::TARGET, "RPDO configuration reservation or binding changed");
     if (c.state == PdoConfigurationState::EMPTY || c.state > PdoConfigurationState::FAILED || !c.operation ||
-        !c.maximumAgeUs || c.request.number < 1 || c.request.number > 4 || !rpdoRequestValues(c.request) ||
+        !c.maximumAgeUs || c.request.number < 1 || c.request.number > 4 || !rpdoRequestValues(c.request, c.review, c.reservation) ||
         now < c.servicedUs || c.deadlineUs <= c.startedUs ||
         c.reservation.target.channel.binding.configurationGeneration == UINT32_MAX ||
         (c.state == PdoConfigurationState::WRITING && c.cursor >= rpdoWrites(c)) ||
@@ -651,8 +648,8 @@ Status prepareRpdoConfiguration(RpdoConfigurationContext& output, const AxisRese
         !exchangeFits(deadline, now, options.responseTimeoutUs) ||
         !preOperational(r, nmt, preOp, now, age) || ids.pdoCount > RPDO_DECLARED_PDO_IDS)
         return error(ReadError::ARGUMENT, "unreviewed RPDO request, state, budget or identifier list");
-    if (!rpdoRequestValues(request))
-        return error(ReadError::VALUE, "RPDO map admits only one 6040:00 U16 entry and type 254 or 255");
+    if (!rpdoRequestValues(request, review, r))
+        return error(ReadError::VALUE, "RPDO map or transmission type outside the reviewed scope");
     if (!rpdoFunctionRange(request.cobId) || rpdoDeclared(ids, request.cobId))
         return error(ReadError::CORRELATION, "RPDO identifier outside the RPDO ranges or already in use");
     RpdoConfigurationContext c;
@@ -817,7 +814,8 @@ Status prepareRpdoControlword(Frame& output, const RpdoConfigurationContext& c, 
         return confirmed;
     if (!nodeGeneration || nodeGeneration != c.reservation.target.nodeGeneration)
         return error(ReadError::TARGET, "drive node epoch changed since the RPDO setting");
-    if (!stored.controlwordOnly || !rpdoFunctionRange(stored.cobId))
+    if (!stored.controlwordOnly || c.review.targetTrialRecord ||
+        (stored.transmissionType != 254 && stored.transmissionType != 255) || !rpdoFunctionRange(stored.cobId))
         return error(ReadError::STATE, "RPDO send needs a confirmed controlword-only map");
     Frame f;
     f.id = stored.cobId;
@@ -825,6 +823,31 @@ Status prepareRpdoControlword(Frame& output, const RpdoConfigurationContext& c, 
     f.payloadLength = 2;
     f.data[0] = uint8_t(uint16_t(word));
     f.data[1] = uint8_t(uint16_t(word) >> 8);
+    output = f;
+    return Ok();
+}
+Status prepareRpdoTargetMarker(Frame& output, const RpdoConfigurationContext& c, const AxisReservation& live,
+                               const Binding& binding, Generation nodeGeneration, uint64_t now,
+                               uint32_t trialRecord, int32_t pulses) noexcept {
+    if (overlaps(&output, sizeof output, &c, sizeof c) || overlaps(&output, sizeof output, &live, sizeof live) ||
+        overlaps(&output, sizeof output, &binding, sizeof binding))
+        return error(ReadError::OVERLAP, "RPDO marker overlaps input");
+    if (!trialRecord || trialRecord != c.review.targetTrialRecord || pulses < -1 || pulses > 1)
+        return error(ReadError::VALUE, "expected the isolated trial record and a marker of -1, 0 or 1");
+    RpdoConfigurationResult stored;
+    const Status confirmed = getRpdoConfiguration(c, live, binding, now, stored);
+    if (!confirmed)
+        return confirmed;
+    if (!nodeGeneration || nodeGeneration != c.reservation.target.nodeGeneration)
+        return error(ReadError::TARGET, "drive node epoch changed since the RPDO setting");
+    if (stored.number != 2 || stored.cobId != c.request.cobId || stored.count != 1 ||
+        stored.words[0] != RPDO_TARGET_POSITION_WORD || stored.transmissionType != 1 || stored.eventTimer != 1000)
+        return error(ReadError::STATE, "expected the confirmed target-only RPDO2 experiment");
+    Frame f;
+    f.id = stored.cobId;
+    f.dlc = f.payloadLength = 4;
+    for (unsigned i = 0; i < 4; ++i)
+        f.data[i] = uint8_t(uint32_t(pulses) >> (8 * i));
     output = f;
     return Ok();
 }

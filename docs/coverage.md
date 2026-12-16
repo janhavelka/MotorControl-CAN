@@ -1,5 +1,9 @@
 # Requirement and implementation coverage
 
+The [RPDO2 trial](sync.md#target-only-experiment) covers a single signed marker,
+map readback and explicit local transmission. Synchronized starts, physical skew
+and remote withdrawal remain open.
+
 [Prompt 61](reports/prompt_61.md#standalone-s0-read) separates the tested S2
 upload of the raw persistence word from the [physical save and restore
 trials](bench/20261210-attended/README.md). The new standalone read has host and
@@ -37,8 +41,8 @@ qualification is inferred from those tests. Earlier pending rows remain pending.
 
 [Prompt50](reports/prompt_50.md) reviews the whole candidate scope and corrects
 README shell consumption and evidence summaries. Accounting remains unchanged;
-four missing standalone reads and all feature/physical gates stay with their
-original owners. No inherited Partial row becomes Complete through this review.
+four standalone reads missing at that review had separate owners. Prompt 33
+now covers signed `607A`. I04 retains `605D`, `2301` and `2302`. No inherited Partial row becomes Complete through this review.
 
 [Prompt49](reports/prompt_49.md) audits user documentation, public descriptor
 layout and package boundaries. Metadata ownership remains in the ledger;

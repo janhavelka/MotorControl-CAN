@@ -127,6 +127,19 @@
           }
         },
         {
+          "command": "rpdo",
+          "entry": "prepareDriverRead",
+          "implementation": [
+            "examples/common/ProbeApp.cpp"
+          ],
+          "api": "ProbeCommissioning::startRpdo/prepareRpdoConfiguration/sendRpdo/prepareRpdoControlword/sendTargetMarker/prepareRpdoTargetMarker/CanBusOwner::admitRpdo/ProbeApp::requestRpdoInspection/prepareDriverRead",
+          "dispatch": "ProbeApp::requestRpdoInspection",
+          "console_dispatch": {
+            "path": "examples/common/ProbeConsole.cpp",
+            "function": "ProbeConsole::dispatchDevice"
+          }
+        },
+        {
           "command": "io",
           "entry": "prepareDriverRead",
           "implementation": [
@@ -1087,7 +1100,8 @@
         "getTpdo1Configuration": 2,
         "prepareRpdoConfiguration": 1,
         "getRpdoConfiguration": 1,
-        "prepareRpdoControlword": 1
+        "prepareRpdoControlword": 1,
+        "prepareRpdoTargetMarker": 1
       },
       "implementation": [
         "src/profiles/lichuan_c/PdoConfiguration.cpp",
@@ -1103,7 +1117,7 @@
           "ctest": "probe_commissioning_app"
         }
       ],
-      "api_only_reason": "Map/timer preparation, transmission and checked getters use an exact externally prepared plan. The console exposes the reviewed TPDO1 subset, not arbitrary remapping, and from prompt 61 the RPDO setting it prepares itself (rpdo configure, controlword-only) and one 0006 or 000B frame on it (rpdo send).",
+      "api_only_reason": "Map and timer preparation and checked getters use an exact reviewed plan. The console exposes TPDO1, controlword-only RPDO configuration and send, and the isolated Q28 RPDO2 experiment through rpdo target-map and rpdo marker. The marker alone establishes neither buffering nor synchronized motion.",
       "console": [
         {
           "command": "pdo",
@@ -1124,7 +1138,7 @@
           "implementation": [
             "examples/common/ProbeCommissioning.cpp"
           ],
-          "api": "ProbeCommissioning::startRpdo/prepareRpdoConfiguration/sendRpdo/prepareRpdoControlword/CanBusOwner::admitRpdo",
+          "api": "ProbeCommissioning::startRpdo/prepareRpdoConfiguration/sendRpdo/prepareRpdoControlword/sendTargetMarker/prepareRpdoTargetMarker/CanBusOwner::admitRpdo/ProbeApp::requestRpdoInspection/prepareDriverRead",
           "dispatch": "ProbeCommissioning::startRpdo",
           "console_dispatch": {
             "path": "examples/common/ProbeConsole.cpp",
@@ -1137,8 +1151,21 @@
           "implementation": [
             "examples/common/ProbeCommissioning.cpp"
           ],
-          "api": "ProbeCommissioning::startRpdo/prepareRpdoConfiguration/sendRpdo/prepareRpdoControlword/CanBusOwner::admitRpdo",
+          "api": "ProbeCommissioning::startRpdo/prepareRpdoConfiguration/sendRpdo/prepareRpdoControlword/sendTargetMarker/prepareRpdoTargetMarker/CanBusOwner::admitRpdo/ProbeApp::requestRpdoInspection/prepareDriverRead",
           "dispatch": "ProbeCommissioning::sendRpdo",
+          "console_dispatch": {
+            "path": "examples/common/ProbeConsole.cpp",
+            "function": "ProbeConsole::dispatchDevice"
+          }
+        },
+        {
+          "command": "rpdo",
+          "entry": "prepareRpdoTargetMarker",
+          "implementation": [
+            "examples/common/ProbeCommissioning.cpp"
+          ],
+          "api": "ProbeCommissioning::startRpdo/prepareRpdoConfiguration/sendRpdo/prepareRpdoControlword/sendTargetMarker/prepareRpdoTargetMarker/CanBusOwner::admitRpdo/ProbeApp::requestRpdoInspection/prepareDriverRead",
+          "dispatch": "ProbeCommissioning::sendTargetMarker",
           "console_dispatch": {
             "path": "examples/common/ProbeConsole.cpp",
             "function": "ProbeConsole::dispatchDevice"
@@ -1857,6 +1884,14 @@
           "Tuning.prepareTuningRead",
           "Tuning.getControl",
           "Tuning.getTuning"
+        ]
+      },
+      "33": {
+        "family": "DriverSettings",
+        "role": "read",
+        "entries": [
+          "DriverSettings.prepareDriverRead",
+          "DriverSettings.getDriver"
         ]
       },
       "35": {

@@ -16,7 +16,7 @@ import re
 import sys
 import tempfile
 
-from check_lichuan_ledger import (EXPRESSION, INTEGER, ROOT, TYPE_CODES,
+from check_lichuan_ledger import (EXPRESSION, IMPLEMENTED_READ_OWNERS, INTEGER, ROOT, TYPE_CODES,
                                   generation_disposition, load_json, pdo_observation_errors,
                                   read_coverage_errors, setting_coverage_errors, read_descriptor_representation,
                                   read_owner_errors, validate_ledger)
@@ -279,9 +279,9 @@ def read_effect(row):
 
 def read_descriptor_function(rows):
     """Generate one bounded lookup from explicit read ownership, never EDS flags alone."""
-    selected = [row for row in rows if row.get("read_owner_prompt") in (19, 20, 21, 22, 35, 36, 38, 39)]
-    if len(selected) > 192:
-        raise ValueError("Implemented read descriptor capacity exceeds 192")
+    selected = [row for row in rows if row.get("read_owner_prompt") in IMPLEMENTED_READ_OWNERS]
+    if len(selected) > 193:
+        raise ValueError("Implemented read descriptor capacity exceeds 193")
     lines = [r'''/** @brief Copy the reviewed shape of one implemented native read.
  * Contains only explicitly assigned readable source rows. Raw mode/velocity words retain
  * disputed signedness; a match does not qualify read effects, polling, physical
@@ -463,7 +463,7 @@ def coverage_text(coverage):
 
 def coverage_document(data, rows):
     counts = Counter(row["review"]["generation_type"] for row in rows)
-    read_rows = [row for row in rows if row.get("read_owner_prompt") in (19, 20, 21, 22, 35, 36, 38, 39)]
+    read_rows = [row for row in rows if row.get("read_owner_prompt") in IMPLEMENTED_READ_OWNERS]
     implemented_reads = sum(row.get("read_coverage", {}).get("implemented", False) for row in rows)
     operations = [r for r in data["manual_only"] if r.get("operation_coverage", {}).get("implemented")]
     action_rows = [r for r in operations if r["owner_prompt"] in (30, 31, 32)]
@@ -486,7 +486,7 @@ def coverage_document(data, rows):
              "| Withheld declarations | {} | Unresolved complete signed type, raw claims retained |\n".format(counts["withheld"]),
              "| Excluded reserved entries | {} | No descriptor or operation route |\n".format(counts["excluded"]),
              "| Manual-only semantic items | {} | Source obligations retained independently from conditional software workflows |\n".format(len(data["manual_only"])),
-             "| Read shape descriptors | {} | Prompt 19/20/21/22/35/36/38/39 source width/representation only; read effects remain unqualified |\n".format(len(read_rows)),
+             "| Read shape descriptors | {} | Source width and representation only. Read effects remain unqualified. |\n".format(len(read_rows)),
              "| Typed reads | {} | Implemented scalar read rows; see separate read coverage, not whole-object support |\n".format(implemented_reads),
              "| Typed settings | {} | Conditional scalar setting rows, not complete object permission; model/state scope below |\n".format(
                  sum(row.get("setting_coverage", {}).get("implemented", False) for row in rows)),
@@ -550,7 +550,7 @@ def coverage_document(data, rows):
               "not write permission, live configuration, sample provenance, physical units or motion "
               "completion. Mode bytes and target velocity retain raw representation while signedness "
               "conflicts remain unresolved; every live qualification gate stays open.\n\n",
-              "Read ownership is separate from whole-object ownership. Only Prompt 19/20/21/22/35/36 read rows "
+              "Read ownership is separate from whole-object ownership. Only implemented read groups "
               "generate ReadDescriptor lookup entries; 6061 is a raw byte without an ObjectDescriptor. "
               "Read coverage does not qualify non-changing effects or close the pending Q20 probe.\n\n",
               "| Entry | Role | Native type / bytes / signed | EDS / reviewed SDO access | EDS / reviewed PDO | Declaration | Owner | Read owner | D/I/H/Q | Read D/I/H/Q |\n",
@@ -578,7 +578,7 @@ def coverage_document(data, rows):
                   ("Edge behavior", row["edge_behavior"]), ("Documentary review", row["review"]),
                   ("Conflicts", row["conflict_ids"]), ("Owner prompt", row["owner_prompt"]),
                   ("Read owner prompt", row.get("read_owner_prompt")),
-                  ("Read representation", read_descriptor_representation(row) if row.get("read_owner_prompt") in (19, 20, 21, 22, 35, 36, 38, 39) else None),
+                  ("Read representation", read_descriptor_representation(row) if row.get("read_owner_prompt") in IMPLEMENTED_READ_OWNERS else None),
                   ("Read coverage D/I/H/Q", coverage_text(row["read_coverage"]) if "read_coverage" in row else "not reported"),
                   ("Typed setting scope", row.get("setting_scope")),
                   ("Setting coverage D/I/H/Q", coverage_text(row["setting_coverage"]) if "setting_coverage" in row else "not reported"),

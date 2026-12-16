@@ -114,6 +114,16 @@ def read_owner_errors(entry):
                                      width_bytes=shape[4], signed=shape[5]):
             return [label + "requires the reviewed Prompt 36 EDS native read shape"]
         return []
+    if owner == 33:
+        if (entry.get("key") != "0x607A:00" or entry.get("index") != 0x607A or
+                entry.get("subindex") != 0 or entry.get("owner_prompt") != 33 or
+                entry.get("role") != "value"):
+            return [label + "outside the reviewed Prompt 33 target-position read scope"]
+        if (generation_disposition(entry) != "resolved" or
+                entry.get("type") != dict(eds_code="0x0004", name="I32", width_bytes=4, signed=True) or
+                entry.get("access_eds") != "RW" or entry.get("access_reviewed") != "RW"):
+            return [label + "requires the reviewed Prompt 33 I32 RW native read shape"]
+        return []
     if owner == 35:
         if (entry.get("key") != "0x60FF:00" or entry.get("index") != 0x60FF or
                 entry.get("subindex") != 0 or entry.get("owner_prompt") != 35 or
@@ -179,6 +189,9 @@ def read_owner_errors(entry):
     return []
 
 
+IMPLEMENTED_READ_OWNERS = (19, 20, 21, 22, 33, 35, 36, 38, 39)
+
+
 def read_coverage_errors(entry):
     """Check software read coverage separately from whole-object effect coverage."""
     if "read_coverage" not in entry:
@@ -191,7 +204,7 @@ def read_coverage_errors(entry):
     if any(type(v) is not bool for v in value.values()):
         return [label + "must be boolean"]
     errors = []
-    if entry.get("read_owner_prompt") not in (19, 20, 21, 22, 35, 36, 38, 39) or read_owner_errors(entry):
+    if entry.get("read_owner_prompt") not in IMPLEMENTED_READ_OWNERS or read_owner_errors(entry):
         errors.append(label + "requires a reviewed implemented-group read")
     if value["documented"] is not True:
         errors.append(label + "must retain documented source evidence")

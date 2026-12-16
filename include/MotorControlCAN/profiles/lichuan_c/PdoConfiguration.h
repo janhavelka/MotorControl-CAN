@@ -297,8 +297,10 @@ Status getTpdo1Configuration(const Tpdo1ConfigurationContext& context,
 // Prompt 61, decision 6: one explicit RPDO map and COB-ID setting on this engine. The EDS lists RPDO1..4
 // (1400..1403, 1600..1603, 0..4 entries; COB-ID defaults $NODEID+0x200/0x300/0x400/0x500, type 255, event
 // timer 1000); neither manual mentions them. The allowlist starts with a controlword-only map.
-/** The one mapping word an RPDO map may hold in this prompt: 6040:00, 16 bits (EDS U16). */
+/** Asynchronous controlword mapping: 6040:00, 16 bits (EDS U16). */
 constexpr uint32_t RPDO_CONTROLWORD_WORD = 0x60400010u;
+/** Q28 isolated RPDO2 experiment only: target position 607A:00, signed 32-bit command pulses. */
+constexpr uint32_t RPDO_TARGET_POSITION_WORD = 0x607a0020u;
 /** Caller attestations for an RPDO change, as Tpdo1ConfigurationReview. */
 struct RpdoConfigurationReview {
     ReadTarget target; ///< Exact original binding/channel/node epoch.
@@ -307,6 +309,10 @@ struct RpdoConfigurationReview {
     uint32_t firmwareRecord = 0;      ///< Nonzero exact firmware/specimen evidence record.
     uint32_t procedureRecord = 0;     ///< Nonzero reviewed procedure record.
     uint32_t authorizationRecord = 0; ///< Nonzero explicit execution authorization record.
+    /** Q28 only. A nonzero record attests an isolated, released, stationary CL86-C, no pending motion,
+     * one producer, captured original map and a plan to retire buffered targets before any enable or save.
+     * The caller must keep these conditions true through the experiment. Zero for controlword maps. */
+    uint32_t targetTrialRecord = 0;
 };
 /** Most PDO identifiers a caller can declare in use on the interface; a longer list is refused, never cut. */
 constexpr uint8_t RPDO_DECLARED_PDO_IDS = 32;
@@ -327,8 +333,8 @@ struct RpdoConfigurationRequest {
      * identifier: an EMCY, TIME or TPDO identifier of an undeclared node could otherwise reach 6040. */
     uint16_t cobId = 0;
     uint8_t count = 0;      ///< Mapping entries; exactly 1 in this prompt.
-    uint32_t words[4] = {}; ///< Mapping words; only RPDO_CONTROLWORD_WORD is admitted.
-    /** 14xx:02 raw: 254 or 255 (event-driven) only; a synchronous type needs its own SYNC review. */
+    uint32_t words[4] = {}; ///< Mapping words; one controlword or an isolated RPDO2 target.
+    /** 14xx:02 raw: 254 or 255 for controlwords. Only the isolated target trial may request type 1. */
     uint8_t transmissionType = 0;
     /** 14xx:05 raw U16 as named (EDS default 1000). Its unit and the drive's reaction when no RPDO arrives
      * in time are not established (Q17). */
@@ -389,7 +395,9 @@ struct RpdoConfigurationResult {
  * @param[out] output Owned context, unchanged on failure; no overlap with inputs.
  * @param[in] reservation Actual continuous CL86_C/OL86_C owner reservation.
  * @param[in] review Exact target, scope ISOLATED_EXPERIMENT or FIXTURE_QUALIFIED and four nonzero records.
- * @param[in] request RPDO 1..4, count 1 with word RPDO_CONTROLWORD_WORD, type 254 or 255, a free identifier.
+ * @param[in] request One entry on a free identifier. RPDO 1..4 admits 6040:00 at type 254 or 255.
+ * Only an ISOLATED_EXPERIMENT on CL86_C with targetTrialRecord admits RPDO2 at 0x300 + node,
+ * 607A:00 alone, type 1, raw event timer 1000. No start command is emitted. Device effects remain unqualified.
  * @param[in] identifiers Every identifier the caller declares configured on the interface.
  * @param[in] nmt Actual currently qualified NMT state; must be PRE_OPERATIONAL.
  * @param[in] preOperational Actual owner observation with exact capture or receive bounds.
@@ -400,9 +408,7 @@ struct RpdoConfigurationResult {
  * @param[in] maximumAgeUs Nonzero inclusive Pre-operational age policy.
  * @return OK; otherwise INVALID_CONFIG with ReadError::OVERLAP, ARGUMENT (number, scope, records,
  * reservation, NMT evidence, deadline, budgets or more than RPDO_DECLARED_PDO_IDS declared identifiers), VALUE
- * for a map object outside the allowlist (every
- * 1xxx, 2203, 2300..2302, 2200..2202, 2400..2407, 2500..2520, 6060, 6098, 607A, 607C, 607D, 6081, 6083, 6084,
- * 6099, 609A, 60FE, 60FF and anything else but 6040:00 U16), a count other than 1 or another type, or
+ * for any other mapping, count, transmission type or trial condition, or
  * CORRELATION for an identifier outside the four RPDO function ranges or already declared in use.
  */
 Status prepareRpdoConfiguration(RpdoConfigurationContext& output, const AxisReservation& reservation,
@@ -482,5 +488,22 @@ enum class RpdoControlword : uint16_t {
 Status prepareRpdoControlword(Frame& output, const RpdoConfigurationContext& context, const AxisReservation& live,
                               const Binding& current, Generation nodeGeneration, uint64_t nowUs,
                               RpdoControlword word) noexcept;
+/** Build one isolated RPDO2 target marker without transmitting, enabling, starting or emitting SYNC.
+ * The application must keep the drive released, suspend unrelated writers and stop on ambiguous TX.
+ * A local transmission proves neither buffering nor withdrawal. Verify 607A separately before and after
+ * an explicit SYNC. Retire the pending target and restore the original settings before resuming operation.
+ * @param[out] output Four little-endian data bytes on the confirmed identifier. Unchanged on failure.
+ * @param[in] context Successful isolated target-only configuration and matching readback.
+ * @param[in] live Continuous owner reservation, still held by the caller.
+ * @param[in] current Current post-configuration binding.
+ * @param[in] nodeGeneration Actual live node epoch. A reboot invalidates this configuration.
+ * @param[in] nowUs Supplied nondecreasing time in microseconds.
+ * @param[in] trialRecord Nonzero record matching the still-applicable target trial.
+ * @param[in] pulses Signed 607A marker in command pulses, restricted to -1, 0 or 1 for this experiment.
+ * @return OK or INVALID_CONFIG for a wrong record, value, map, epoch, time or overlapping storage.
+ */
+Status prepareRpdoTargetMarker(Frame& output, const RpdoConfigurationContext& context, const AxisReservation& live,
+                               const Binding& current, Generation nodeGeneration, uint64_t nowUs,
+                               uint32_t trialRecord, int32_t pulses) noexcept;
 } // namespace LICHUAN_C
 } // namespace MotorControlCAN

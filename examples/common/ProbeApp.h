@@ -13,6 +13,7 @@ namespace MotorControlCANExample {
 class NodeSupervisor;
 class SupervisedTransfer;
 class ProbeDevice;
+class ProbeCommissioning;
 class RuntimeNodeTable;
 /** Check the four product fields of a typed observation against an explicit table declaration.
  * @param observed Product identity and original read window. @param current Current route and boot.
@@ -256,6 +257,16 @@ class ProbeApp {
     requestOrdinaryRead(MotorControlCAN::LICHUAN_C::ReadKind kind, uint64_t nowUs,
                         uint64_t deadlineUs, const MotorControlCAN::LICHUAN_C::ReadOptions& options,
                         uint8_t stateMask = 0) noexcept;
+    /** Request a single reviewed target read in a held RPDO2 experiment.
+     * @param commissioning Helper that retained the confirmed target-only map.
+     * @param trialRecord Current external release and standstill attestation.
+     * @param nowUs Monotonic time in microseconds. @param deadlineUs Exclusive cutoff.
+     * @param options Explicit response budget. No repeat or automatic SYNC.
+     * @return Admission only. Service the owner and check getDriver before using the result.
+     */
+    MotorControlCAN::Status requestRpdoInspection(ProbeCommissioning& commissioning,
+        uint32_t trialRecord, uint64_t nowUs, uint64_t deadlineUs,
+        const MotorControlCAN::LICHUAN_C::ReadOptions& options) noexcept;
     /** Prepare a checked ordinary read for an explicit current axis without changing selection.
      * Parameters and failure atomicity match requestOrdinaryRead and requestOrdinaryStateAt.
      * The read remains subject to the same reviewed ordinary-read policy.

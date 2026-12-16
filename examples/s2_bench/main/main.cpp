@@ -1327,7 +1327,7 @@ void ownerTask(void*) {
     bool pdoUsed = false;
     unsigned networkCursor = 0;
     bool controllerReady = false;
-    uint32_t acquisition = 0, grants[E::BENCH_NODES] = {}, grantedOperation[E::BENCH_NODES] = {},
+    uint32_t acquisition = 0, grantedOperation[E::BENCH_NODES] = {},
              grantedStep[E::BENCH_NODES] = {};
     unsigned dumpCursor = 0;
     unsigned backupCursor = 0;  // Tf's backup lines queued so far (fix round f2).
@@ -1533,7 +1533,8 @@ void ownerTask(void*) {
                 tap.trackProbeDrop(read, firmware.app().pendingRequest(), firmware.owner().controllerEpoch(), now,
                                   probeDropAvailable());
             }
-            if (read.state == MotorControlCAN::ReadState::ACTIVE &&
+            // Only the held RPDO2 experiment can grant a target inspection.
+            if (read.state == MotorControlCAN::ReadState::ACTIVE && read.kind != L::ReadKind::POSITION_TARGET &&
                 !firmware.app().pendingRequest().owner) {
                 L::PreparedRead next;
                 if (L::nextRead(read, now, next) && next.ready) {
@@ -1541,13 +1542,14 @@ void ownerTask(void*) {
                     if (slot < E::BENCH_NODES && next.transfer.readEffect == C::SdoReadEffect::UNQUALIFIED &&
                         (next.transfer.operation != grantedOperation[slot] ||
                          next.transfer.step != grantedStep[slot])) {
-                        if (grants[slot] == UINT32_MAX ||
+                        // Configuration and raw acquisition share the channel's grant serial.
+                        uint32_t serial = 0, operation = 0;
+                        if (!services.lastExperiment(slot, serial, operation) || serial == UINT32_MAX ||
                             !services.authorizeUploadExperiment(slot, next.transfer,
                                                                 read.target.nodeGeneration,
-                                                                grants[slot] + 1, now)) {
+                                                                serial + 1, now)) {
                             firmware.evidence().interrupt(now);
                         } else {
-                            ++grants[slot];
                             grantedOperation[slot] = next.transfer.operation;
                             grantedStep[slot] = next.transfer.step;
                         }

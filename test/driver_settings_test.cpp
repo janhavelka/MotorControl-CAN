@@ -43,11 +43,13 @@ const Field homing[] = {{0x607c, 0, 4, 0x80000000}, {0x6098, 0, 1, 0xff},
                         {0x6099, 0, 1, 0},          {0x6099, 1, 4, 3001},
                         {0x6099, 2, 4, 0xffffffff}, {0x609a, 0, 4, 2001}};
 const Field persistence[] = {{0x2300, 0, 2, 0xffff}};
-const Field* const rows[] = {driver, limits, motion, velocity, homing, persistence};
-const unsigned counts[] = {2, 4, 3, 1, 6, 1};
+const Field position[] = {{0x607a, 0, 4, 0xfffff830}}; // -2000 command pulses
+const Field* const rows[] = {driver, limits, motion, velocity, homing, persistence, position};
+const unsigned counts[] = {2, 4, 3, 1, 6, 1, 1};
 const L::DriverGroup groups[] = {L::DriverGroup::DRIVER, L::DriverGroup::SOFT_LIMITS,
                                  L::DriverGroup::MOTION_PARAMETERS, L::DriverGroup::VELOCITY_TARGET,
-                                 L::DriverGroup::HOMING, L::DriverGroup::PERSISTENCE};
+                                 L::DriverGroup::HOMING, L::DriverGroup::PERSISTENCE,
+                                 L::DriverGroup::POSITION_TARGET};
 static_assert(static_cast<unsigned>(L::DriverGroup::HOMING) == 13 &&
                   static_cast<unsigned>(L::DriverGroup::PERSISTENCE) == 14 &&
                   static_cast<unsigned>(L::ReadKind::TPDO_MAPPING) == 22 &&
@@ -131,7 +133,7 @@ C::SdoRequestId transmit(C::SdoClient& owner, const L::DriverContext& c, const F
     const L::PreparedRead repeated = next(c, now);
     CHECK(repeated.transfer.step == p.transfer.step);
     C::SdoRequestId id;
-    if (f.index == 0x2300) {
+    if (f.index == 0x2300 || f.index == 0x607a) {
         CHECK(p.transfer.requireUploadReview);
         CHECK(!owner.admit(0, p.transfer, now, id));
         CHECK(owner.authorizeUploadExperiment(0, p.transfer, 11, 1, now));
@@ -151,7 +153,7 @@ C::SdoRequestId transmit(C::SdoClient& owner, const L::DriverContext& c, const F
 }
 void realOwnerGroups() {
     unsigned seen = 0;
-    for (unsigned g = 0; g < 6; ++g) {
+    for (unsigned g = 0; g < sizeof(groups) / sizeof(groups[0]); ++g) {
         C::SdoClient owner;
         configure(owner);
         L::DriverContext c = prepared(g);
@@ -208,14 +210,46 @@ void realOwnerGroups() {
             CHECK(o.homeOffsetRaw == INT32_MIN && o.homeMethodRaw == 255 &&
                   o.homeSpeedEntries == 0 && o.homeSearchSpeedRpm == 3001 &&
                   o.homeCreepSpeedRpm == UINT32_MAX && o.homeRampTimeMs == 2001 && !o.interpreted);
-        else
+        else if (g == 5)
             CHECK(o.persistenceRaw == UINT16_MAX && !o.interpreted);
+        else
+            CHECK(o.positionTargetRaw == -2000 && !o.interpreted);
         L::PreparedRead done;
         done.ready = true;
         done.transfer.index = 0xbeef;
         CHECK(L::nextDriver(c, 12, done) && !done.ready && done.transfer.index == 0xbeef);
     }
-    CHECK(seen == 17);
+    CHECK(seen == 18);
+}
+void positionTargetRead() {
+    // The stored word is history. The write range must never clip or reject an observed value.
+    for (int32_t expected : {INT32_MIN, -1000001, -1000000, -1, 0, 1000000, 1000001, INT32_MAX}) {
+        L::DriverContext c = prepared(6);
+        CHECK(c.read.kind == L::ReadKind::POSITION_TARGET && c.read.count == 1);
+        CHECK(c.read.values[0].object.representation == L::ReadRepresentation::SIGNED);
+        accept(c, uint32_t(expected), 0);
+        L::DriverObservation o;
+        CHECK(L::getDriver(c, target(), 0, 1, o));
+        CHECK(o.group == L::DriverGroup::POSITION_TARGET && o.fieldCount == 1 &&
+              o.positionTargetRaw == expected && !o.interpreted);
+    }
+
+    // Even on a confirmed route a grant for another operation cannot authorize this upload.
+    C::SdoClient owner;
+    configure(owner);
+    L::DriverContext c = prepared(6);
+    const C::SdoTransfer t = next(c, 0).transfer;
+    C::SdoTransfer other = t;
+    ++other.operation;
+    ++other.request;
+    CHECK(owner.authorizeUploadExperiment(0, other, 11, 1, 0));
+    C::SdoRequestId id;
+    CHECK(!owner.admit(0, t, 0, id));
+    const Saved<L::DriverContext> before(c);
+    C::SdoCompletion wrong = success(c, 123, 0, 1);
+    wrong.transfer.index = 0x6064;
+    CHECK(!L::advanceDriver(c, wrong, 1));
+    before.unchanged(c);
 }
 void persistenceRead() {
     {
@@ -406,7 +440,7 @@ void homingRead() {
     CHECK(!owner.admit(0, next(c, 0).transfer, 0, id));
 }
 void admissionAndPublication() {
-    for (unsigned g : {0u, 1u, 2u, 4u, 5u}) {
+    for (unsigned g : {0u, 1u, 2u, 4u, 5u, 6u}) {
         L::DriverContext c = prepared(g);
         const Saved<L::DriverContext> initial(c);
         for (unsigned bad = 0; bad < 8; ++bad) {
@@ -610,7 +644,7 @@ void partialFailures() {
         C::SdoOutcome::SERVER_ABORT, C::SdoOutcome::TIMEOUT, C::SdoOutcome::TRANSPORT_ERROR,
         C::SdoOutcome::REBOOT,       C::SdoOutcome::BUS_OFF, C::SdoOutcome::BINDING_INVALIDATED,
         C::SdoOutcome::CANCELLED};
-    for (unsigned g : {0u, 1u, 2u, 4u, 5u})
+    for (unsigned g : {0u, 1u, 2u, 4u, 5u, 6u})
         for (unsigned fail = 0; fail < counts[g]; ++fail)
             for (C::SdoOutcome failure : failures) {
                 L::DriverContext c = prepared(g);
@@ -642,7 +676,7 @@ void partialFailures() {
                 CHECK(!L::getDriver(c, target(), 20, 100, o));
                 prior.unchanged(o);
             }
-    for (unsigned g : {0u, 1u, 2u, 4u, 5u})
+    for (unsigned g : {0u, 1u, 2u, 4u, 5u, 6u})
         for (unsigned fail = 0; fail < counts[g]; ++fail) {
             C::SdoClient owner;
             configure(owner);
@@ -738,6 +772,7 @@ void rawDomainsAndTime() {
 } // namespace
 int main() {
     realOwnerGroups();
+    positionTargetRead();
     persistenceRead();
     velocityTargetRead();
     homingRead();

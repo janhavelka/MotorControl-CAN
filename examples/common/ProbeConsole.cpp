@@ -146,14 +146,14 @@ const ConsoleCommand commands[] = {
      C::ASYNCHRONOUS, "One explicit intent; ACK is not durability, restart or rollback.",
      nullptr, 41},
     {"rpdo",
-     "rpdo configure 1..4 cobid=ID event=RAW fixture=R firmware=R procedure=R authorization=R [TIMEOUT_MS] | "
-     "rpdo send 1..4 0006|000B [TIMEOUT_MS]",
-     "ProbeCommissioning::startRpdo/prepareRpdoConfiguration/sendRpdo/prepareRpdoControlword/CanBusOwner::admitRpdo",
-     "Pre-operational, four review records; send needs a confirmed controlword-only readback", E::DEVICE_SETTING,
+     "rpdo {configure 1..4|target-map 2} cobid=ID event=RAW fixture=R firmware=R procedure=R authorization=R "
+     "[trial=R] | rpdo send 1..4 0006|000B | rpdo marker 2 -1|0|1 trial=R | rpdo inspect 2 trial=R",
+     "ProbeCommissioning::startRpdo/prepareRpdoConfiguration/sendRpdo/prepareRpdoControlword/"
+     "sendTargetMarker/prepareRpdoTargetMarker/CanBusOwner::admitRpdo/ProbeApp::requestRpdoInspection/prepareDriverRead",
+     "Pre-operational, four review records, plus released/still trial for target-map. Marker needs Operational", E::DEVICE_SETTING,
      C::ASYNCHRONOUS,
-     "[6040:00] RPDO map and COB-ID, read back, unsaved; one 0006 or 000B frame, never resent. "
-     "0006 (CiA 402) disables, not a stop; reaction unmeasured. "
-     "Not drive acceptance; on a problem use SDO quick stop.",
+     "Optional TIMEOUT_MS last. Target-map needs event=1000 and trial. Inspect reads 607A once. "
+     "TX proves no acceptance. Use SDO quick stop.",
      nullptr, 61},
     {"bitrate", "bitrate reopen 125000|250000|500000|1000000",
      "ConsoleBitrateSource/TwaiAdapter::selectRecoveryBitrate/CanBusOwner::recover",
@@ -232,7 +232,7 @@ const ConsoleCommand commands[] = {
      "Inspect or request reviewed subdivision.",
      "Prompt 41 route; unresolved 2201 scope/range is not an arbitrary integer setter.", 41},
     {"driver",
-     "driver read driver|soft-limits|motion-parameters|velocity-target|homing|persistence | driver "
+     "driver read driver|soft-limits|motion-parameters|position-target|velocity-target|homing|persistence | driver "
      "set RPM UP_MS DOWN_MS | driver limits 0|1",
      "prepareDriverRead/ProbeSettings::requestDriver/requestSoftLimits",
      "external fresh prerequisites; Q20 ordinary reads", E::DEVICE_SETTING, C::ASYNCHRONOUS,
@@ -1738,7 +1738,8 @@ uint64_t ProbeConsole::lineDeadline(const ConsoleLine& line, uint64_t receivedUs
     } else if (equal(name, "pdo") && equal(action, "apply")) {
         token = equal(line.token(2), "timer") ? 4 : 3;
     } else if (equal(name, "rpdo")) {
-        token = equal(action, "send") ? 4 : 9;
+        token = equal(action, "send") || equal(action, "inspect") ? 4 :
+                equal(action, "marker") ? 5 : equal(action, "target-map") ? 10 : 9;
     } else if (equal(name, "node-setting")) {
         token = equal(action, "confirm") ? 3 : 6;
     } else if (equal(name, "enable") || equal(name, "mode") || equal(name, "motor-release") ||
@@ -2667,7 +2668,9 @@ void ProbeConsole::dispatchLocal(const ConsoleLine& line, uint64_t now, size_t i
                  : op->groupStop     ? originalGroup && !groupStop_->release()
                  : op->recovery      ? !owner_.releaseRecovery(op->recoveryId)
                  : op->sync          ? originalSync && !sync_->release()
-                 : op->commissioning ? originalCommissioning && !commissioning_->release()
+                 : op->commissioning ? originalCommissioning &&
+                     ((app_.readContext().kind == L::ReadKind::POSITION_TARGET &&
+                       app_.readContext().state == M::ReadState::ACTIVE) || !commissioning_->release())
                  : op->settings      ? originalSettings && !settings_->release()
                  : op->rpdo          ? !owner_.releaseRpdo(op->rpdoId)
                  : op->nmtId.owner   ? !owner_.releaseNmt(op->nmtId)
@@ -2763,6 +2766,9 @@ bool ProbeConsole::readValues(Operation& op, uint64_t now) noexcept {
     } else if (read.kind == L::ReadKind::CONFIG) {
         L::ConfigObservation value;
         current = app_.getConfig(now, 1000000, value);
+    } else if (read.kind == L::ReadKind::POSITION_TARGET) {
+        L::DriverObservation value;
+        current = app_.getDriver(now, 1000000, value) && value.group == L::DriverGroup::POSITION_TARGET;
     } else if (op.ioSample && read.kind == L::ReadKind::IO_INPUT_CONFIGURATION) {
         L::IoObservation value;
         current = app_.getIo(now, 30000000, value);
@@ -2776,7 +2782,8 @@ bool ProbeConsole::readValues(Operation& op, uint64_t now) noexcept {
             }
     }
     const auto& value = read.values[op.valueCursor];
-    const char* unit = value.object.index == 0x6064   ? "native-position-scale-unknown"
+    const char* unit = value.object.index == 0x607a   ? "command-pulses"
+                       : value.object.index == 0x6064 ? "native-position-scale-unknown"
                        : value.object.index == 0x606C ? "native-velocity-unit-unconfirmed"
                        : value.object.index == 0x2100 ? "raw-bits"
                        : value.object.index == 0x2101 || value.object.index == 0x2102 ||
@@ -2796,15 +2803,15 @@ bool ProbeConsole::readValues(Operation& op, uint64_t now) noexcept {
     if (op.ioSample && (value.object.index == 0x2101 || value.object.index == 0x2102))
         text.add(op.json ? ",\"signal\":\"%s\"" : " %s",
                  value.object.index == 0x2101 ? "logical_inputs" : "logical_outputs");
-    if (op.json) {
-        text.add(",\"native_signed\":");
+    if (op.json || read.kind == L::ReadKind::POSITION_TARGET) {
+        text.add(op.json ? ",\"native_signed\":" : " native_signed=");
         if (value.valid && value.object.representation == L::ReadRepresentation::SIGNED &&
             value.object.widthBytes <= 4 && value.object.widthBytes) {
             const unsigned bits = unsigned(value.object.widthBytes) * 8;
             const int64_t signedValue = value.raw & (UINT32_C(1) << (bits - 1))
                                             ? int64_t(value.raw) - (INT64_C(1) << bits)
                                             : int64_t(value.raw);
-            text.add("\"%lld\"", static_cast<long long>(signedValue));
+            text.add(op.json ? "\"%lld\"" : "%lld", static_cast<long long>(signedValue));
         } else
             text.add("null");
     }
@@ -3002,6 +3009,13 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             appendSyncLatency(text, json, *sync_);
         } else if (count == 2 && equal(line.token(1), "arm")) {
             if (!app_.nodeWorkAllowed(0)) { reject("node_unavailable"); return; }
+            // SYNC has dispatch priority over an RPDO. Never queue it ahead of a trial marker.
+            for (const auto& pending : operations_) {
+                if (pending.used && pending.rpdo && (!pending.terminal || !pending.succeeded)) {
+                    reject("settle_rpdo_before_sync");
+                    return;
+                }
+            }
             const auto* selected = app_.selected();
             const auto facts = app_.hostInterfaceFacts();
             if (!selected || selected->channel.binding.endpoint.protocol != M::Protocol::CANOPEN ||
@@ -3035,6 +3049,11 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             const bool once = count == 2 && equal(line.token(1), "once");
             const bool periodic = count == 4 && equal(line.token(1), "period") &&
                                   decimal(line.token(2), periodMs) && decimal(line.token(3), slots);
+            const auto* heldMap = commissioning_ ? commissioning_->rpdo() : nullptr;
+            if (periodic && heldMap && heldMap->review.targetTrialRecord) {
+                reject("target_trial_requires_one_shot_sync");
+                return;
+            }
             if (!once && !periodic) {
                 reject("finite_sync_arguments_required");
                 return;
@@ -3067,10 +3086,12 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
     if (equal(name, "sync")) {
         // The complete SYNC branch above uses the ordinary retained operation lifecycle.
     } else if (equal(name, "rpdo")) {
-        // Prompt 61, decisions 6 and 7: one RPDO setting, or one controlword frame on a confirmed one. Every
-        // prerequisite is named; nothing is sent before the library and the owner admit it.
-        const bool sending = equal(line.token(1), "send");
-        const size_t end = sending ? 4 : 9;
+        // Keep the experiment separate from normal controlword settings and sends.
+        const bool marker = equal(line.token(1), "marker");
+        const bool targetMap = equal(line.token(1), "target-map");
+        const bool inspect = equal(line.token(1), "inspect");
+        const bool sending = marker || equal(line.token(1), "send");
+        const size_t end = marker ? 5 : (sending || inspect) ? 4 : targetMap ? 10 : 9;
         const auto keyed = [&](size_t token, const char* key, uint32_t& value) {
             const char* text = line.token(token);
             const size_t length = std::strlen(key);
@@ -3103,17 +3124,33 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             reject("rpdo_number_1_to_4_required");
             return;
         }
-        if (sending) {
+        uint32_t trial = 0;
+        if ((marker || targetMap || inspect) &&
+            (number != 2 || !keyed(end - 1, "trial=", trial) || !trial)) {
+            reject("rpdo2_released_trial_record_required");
+            return;
+        }
+        int32_t pulses = 0;
+        if (marker) {
+            if (equal(line.token(3), "-1"))
+                pulses = -1;
+            else if (equal(line.token(3), "1"))
+                pulses = 1;
+            else if (!equal(line.token(3), "0")) {
+                reject("target_marker_must_be_minus_one_zero_or_one");
+                return;
+            }
+        } else if (sending) {
             if (equal(line.token(3), "0006"))
                 word = L::RpdoControlword::SHUTDOWN;
             else if (!equal(line.token(3), "000B")) {
                 reject("rpdo_send_0006_or_000B_only");
                 return;
             }
-        } else if (!equal(line.token(1), "configure") || !keyed(3, "cobid=", cob) || !keyed(4, "event=", event) ||
+        } else if (!inspect && ((!targetMap && !equal(line.token(1), "configure")) || !keyed(3, "cobid=", cob) || !keyed(4, "event=", event) ||
                    event > 0xffff || !keyed(5, "fixture=", fixture) || !keyed(6, "firmware=", firmware) ||
                    !keyed(7, "procedure=", procedure) || !keyed(8, "authorization=", authorization) || !fixture ||
-                   !firmware || !procedure || !authorization || cob > 0xffff) {
+                   !firmware || !procedure || !authorization || cob > 0xffff)) {
             reject("rpdo_configure_cobid_event_and_four_review_ids_required");
             return;
         }
@@ -3137,9 +3174,29 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             reject("exact_externally_reviewed_plan_prerequisites_and_handoff_guard_required");
             return;
         }
+        if (inspect) {
+            L::ReadOptions options;
+            options.responseTimeoutUs = responseTimeout();
+            const auto status = app_.requestRpdoInspection(*commissioning_, trial, now, cutoff, options);
+            if (!status) {
+                rejectStatus(status);
+                return;
+            }
+            *op = Operation();
+            op->automatic = true;
+            op->readOperation = app_.readContext().operation;
+            admit(*op);
+            text.end(json);
+            if (text.valid)
+                enqueue(text.bytes, control, id);
+            else
+                error(id, json, name, "record_capacity");
+            return;
+        }
         if (sending) {
             O::RpdoRequestId sent;
-            const M::Status status = commissioning_->sendRpdo(uint8_t(number), word, now, cutoff, sent);
+            const M::Status status = marker ? commissioning_->sendTargetMarker(trial, pulses, now, cutoff, sent)
+                                            : commissioning_->sendRpdo(uint8_t(number), word, now, cutoff, sent);
             if (!status) {
                 rejectStatus(status);
                 return;
@@ -3166,8 +3223,9 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
         plan.request.number = uint8_t(number);
         plan.request.cobId = uint16_t(cob);
         plan.request.count = 1;
-        plan.request.words[0] = L::RPDO_CONTROLWORD_WORD;
-        plan.request.transmissionType = 255;
+        plan.review.targetTrialRecord = trial;
+        plan.request.words[0] = targetMap ? L::RPDO_TARGET_POSITION_WORD : L::RPDO_CONTROLWORD_WORD;
+        plan.request.transmissionType = targetMap ? 1 : 255;
         plan.request.eventTimer = uint16_t(event);
         plan.write.responseTimeoutUs = responseTimeout();
         plan.maximumAgeUs = cutoff - now;
@@ -3483,6 +3541,8 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
                     kind = L::ReadKind::DRIVER_SOFT_LIMITS;
                 else if (equal(group, "motion-parameters"))
                     kind = L::ReadKind::DRIVER_MOTION_PARAMETERS;
+                else if (equal(group, "position-target"))
+                    kind = L::ReadKind::POSITION_TARGET;
                 else if (equal(group, "velocity-target"))
                     kind = L::ReadKind::VELOCITY_TARGET;
                 else if (equal(group, "homing"))

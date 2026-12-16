@@ -185,7 +185,7 @@ void readClasses() {
     }
     // Every native group read is N; their objects are outside DEC-1.
     static L::DriverContext d;
-    for (unsigned g = 0; g <= unsigned(L::DriverGroup::PERSISTENCE); ++g) {
+    for (unsigned g = 0; g <= unsigned(L::DriverGroup::POSITION_TARGET); ++g) {
         CHECK(L::prepareDriverRead(d, t, operation++, now, now + SPAN, options(),
                                    L::DriverGroup(g)));
         CHECK(d.read.retryClass == N);

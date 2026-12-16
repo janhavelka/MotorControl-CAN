@@ -17695,7 +17695,13 @@
             }
           },
           "read_owner_prompt": 33,
-          "read_disposition": "accepted_action_prerequisite"
+          "read_disposition": "accepted_action_prerequisite",
+          "read_coverage": {
+            "documented": true,
+            "implemented": true,
+            "host_tested": true,
+            "hardware_qualified": false
+          }
         }
       ]
     },

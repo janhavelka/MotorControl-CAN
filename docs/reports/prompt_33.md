@@ -1,5 +1,50 @@
 # Prompt 33: native position parameters and finite-motion gates
 
+## Standalone target read, 2026-12-16
+
+Requirement 7 now has a [typed read](../position_parameters.md#read-the-stored-position-target)
+independent of the enable prerequisite. The English and Chinese 86C CANopen
+manuals, PDF page 11, agree with `LC_StepDriverCAN_V1.1.eds` section
+`[607A]` lines 1894–1902 on an RW I32 at subindex zero. The manual's
+±1,000,000 command pulses bound writes. The read preserves all four bytes.
+The EDS declares PDO mapping capability but establishes no RPDO behavior.
+This section records the source review and host checks. For the separate
+Q28 drive experiment, see the [SYNC guide](../sync.md). Q01, Q04, Q11 and
+Q20 remain open.
+
+`DriverGroup::POSITION_TARGET` uses the ordinary driver lifecycle and
+requires an exact one-use grant even on a confirmed channel. The generated
+standalone descriptor is `UNQUALIFIED`. The console refuses an ordinary request
+before TX. The enable prerequisite's disposition and backup format stay unchanged.
+Native tests cover signed boundaries, a stored negative displacement, wrong
+address, width and grant, timeouts, stale generations, and unchanged output on
+failure. The ledger, generated descriptors and operations map count the read
+separately from write permission and physical qualification.
+
+The Q28 console test `consoleRpdoTargetInspection` in
+`test/probe_commissioning_app_test.cpp` uses the held map reservation to
+inspect a negative value in Pre-operational, then again after a marker in
+Operational, then a different simulated value after SYNC. It checks one upload
+per inspection and refusal without a matching trial, registered session or
+quiet SYNC, and after boot-up. The fake supplies values independently of SYNC.
+
+The source review used the existing execution branch `main`. MotorControl-RS
+at `0f2aed1` had two untracked example manifests. Its
+`src/profiles/ess_rs/Position.cpp` checks a known reference for idle, stationary,
+actual coordinates. Its `test/position_test.cpp::testRunningCompletionReportsEndpointMismatch`
+keeps endpoint mismatch distinct from completion. Its `include/MotorControlRS/Axis.h`
+also applies native bounds to relative displacement. The stored word substitutes
+for none of these facts.
+
+| Clean sibling at review | Relevant behavior |
+| --- | --- |
+| FieldCore-node `6cdcfb66` | `src/devices/rs485_motor/Rs485MotorModule.cpp::startMotor` checks target identity and request lifetime. Keep both checks. |
+| BME280 `15c7bbc` | `src/BME280.cpp::_writeSettingsAfterQuiesceSynchronously` preserves dirty configuration on partial effects. A read cannot prove a prior uncertain operation succeeded. |
+| RV3032-C7 `8ca3b86` | `src/RV3032.cpp::startWriteUserRamJob` copies admitted bytes. The CAN read also owns its retained result. |
+| MB85RC `af1aba7` | `src/MB85RC.cpp::_requestTransfer` retains caller buffer pointers. The CAN read rejects that ownership model. |
+
+## Earlier work
+
 **Resumed by packet 20, 2026-11-03.** [Packet 20](handoff_19_33/packet_20.md) added the absolute lifecycle: common `MoveOperation.h`, `prepareMoveAbsolute`, `nextMove`, `advanceMove`, `MoveContext` and `AxisSession::requestMove`, with literal-byte tests in `test/move_absolute_test.cpp`. It is gated: the default `MoveEvidence` returns `UNSUPPORTED`, acceptance and completion are caller inputs that packet 19 must measure, and no specimen had run it then; on 2026-11-03 it ran once, unattended, on node 2 ([unattended session](2026-11-03_unattended_bench.md)), which qualifies nothing. Relative moves stay with packet 21 (next note). Two statements below are stale: the requirement 4 row and the blocker row say a stop needs the latest acknowledged `000F`. Since packet 7, `prepareStop` follows the DEC-8 predecessors, and since packet 20 a stop from the held `001F` can be sequenced from the move's last complete cycle, or else take the best-effort `000B`. Neither path has run during a move since (packet 16); the attended moving HALT was the separate `position` experiment. Prompt 33 stays Partial. Gates: local gates. CI failed at `01190cf` on a test registered twice, unrelated to moves, and passed at `f1116b1`.
 
 **Bench continuation packet 8, 2026-11-09.** [Packet 8](bench_closure_18_33/packet_8.md)'s attended campaign measured node 2's relative base `ACTUAL` (halted at 104, +200 ended at 304), ran node 1's negative relative move (-100, ended at -100) and both stops from `005F`. One firmware, drive reports and qualitative attendant observations. Prompt 33 stays Partial.

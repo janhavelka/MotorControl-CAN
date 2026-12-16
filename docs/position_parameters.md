@@ -23,6 +23,32 @@ service work; the gated absolute and relative moves below build on it. The
 [native example](https://github.com/janhavelka/MotorControl-CAN/blob/main/examples/position_preview/README.md) uses the installed
 C++11 core without a CLI, SDK, CAN controller or stack.
 
+## Read the stored position target
+
+Use `LICHUAN_C::prepareDriverRead` with `DriverGroup::POSITION_TARGET` to
+inspect `607A:00` without enabling the drive or sending a controlword. Give
+the single upload from `nextDriver` an exact, one-use owner review through
+`SdoClient::authorizeUploadExperiment`. Deliver its completion to
+`advanceDriver`, then call `getDriver` with the current target, time and age
+limit. On success, `DriverObservation::positionTargetRaw` holds the signed
+32-bit command-pulse value, including any value outside the documented write
+range. Failure leaves the output unchanged.
+
+A retained word can represent an absolute target or a relative displacement.
+It cannot establish the current position, acceptance, arrival or which SYNC
+applied a target. The standalone upload remains unqualified under Q20.
+The ordinary console recognizes `driver read position-target` and refuses
+it before transmission. The separate one-read permission during enable
+does not authorize this command.
+
+In the reviewed Q28 experiment, retain the successful target-only RPDO2
+map and use `rpdo inspect 2 trial=R` with that trial's release and standstill
+record. The registered session must still hold the map. SYNC must be disarmed
+and idle. Supply fresh Pre-operational or Operational heartbeat evidence.
+An Operational heartbeat must follow the map readback. Each request authorizes
+one upload. Read `native_signed` in command pulses and release the inspection
+operation before continuing. A boot-up invalidates the trial.
+
 ## Numeric contract
 
 | Candidate | Source and checked limits |

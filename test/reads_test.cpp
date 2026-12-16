@@ -870,7 +870,7 @@ C::PdoMapEvidence mapEvidence() {
     return e;
 }
 // Every readable descriptor is swept, so an extra accepted row cannot go unnoticed. The generator
-// test pins the table at 192 rows; finding all 192 proves no row lies outside this finite range.
+// test pins the table at 193 rows; finding all 193 proves no row lies outside this finite range.
 void acceptedListIsExact() {
     unsigned readable = 0, effective = 0;
     for (uint32_t index = 0x1000; index <= 0x6fff; ++index)
@@ -884,7 +884,7 @@ void acceptedListIsExact() {
                                           : L::ReadEffect::UNQUALIFIED));
             effective += d.readEffect == L::ReadEffect::ACCEPTED_UNQUALIFIED;
         }
-    CHECK(readable == 192 && effective == 16);
+    CHECK(readable == 193 && effective == 16);
     for (const Address& address : acceptedReads) {
         L::ReadDescriptor d = {};
         CHECK(L::readDescriptor(address.index, address.subindex, d));
@@ -894,7 +894,7 @@ void acceptedListIsExact() {
     // rows, or are ordinary settings that keep their existing disposition.
     const Address never[] = {{0x603f, 0}, {0x1001, 0}, {0x1003, 0}, {0x1003, 1}, {0x1003, 2},
                              {0x1003, 3}, {0x1003, 4}, {0x60fd, 0}, {0x1005, 0}, {0x1017, 0},
-                             {0x2200, 0}, {0x2300, 0}, {0x2500, 0}};
+                             {0x2200, 0}, {0x2300, 0}, {0x2500, 0}, {0x607a, 0}};
     for (const Address& address : never) {
         L::ReadDescriptor d = {};
         CHECK(L::readDescriptor(address.index, address.subindex, d));

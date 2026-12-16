@@ -132,6 +132,21 @@ class LedgerTests(unittest.TestCase):
             entry(data, key)["read_owner_prompt"] = 35
             self.reject(data, "outside the reviewed Prompt 35 target-velocity read scope")
 
+    def test_position_target_read_preserves_signed_storage_and_action_scope(self):
+        row = entry(LEDGER, "0x607A:00")
+        self.assertEqual(row["read_coverage"], dict(documented=True, implemented=True,
+                                                    host_tested=True, hardware_qualified=False))
+        self.assertEqual(row["read_disposition"], "accepted_action_prerequisite")
+        for key in ("0x6064:00", "0x60FF:00"):
+            data = self.changed()
+            entry(data, key)["read_owner_prompt"] = 33
+            self.reject(data, "outside the reviewed Prompt 33 target-position read scope")
+        for native in (dict(eds_code="0x0007", name="U32", width_bytes=4, signed=False),
+                       dict(eds_code="0x0003", name="I16", width_bytes=2, signed=True)):
+            data = self.changed()
+            entry(data, "0x607A:00")["type"] = native
+            self.reject(data, "requires the reviewed Prompt 33 I32 RW native read shape")
+
     def test_homing_read_scope_preserves_native_widths_and_uncertainty(self):
         for key in ("0x607C:00", "0x6098:00", "0x6099:00", "0x6099:01", "0x6099:02", "0x609A:00"):
             row = entry(LEDGER, key)
@@ -177,7 +192,7 @@ class LedgerTests(unittest.TestCase):
     def test_read_coverage_cannot_widen_scope_or_claim_hardware(self):
         coverage = dict(documented=True, implemented=True, host_tested=True,
                         hardware_qualified=False)
-        for key in ("0x6040:00", "0x2400:09", "0x607A:00"):
+        for key in ("0x6040:00", "0x2400:09", "0x605D:00"):
             data = self.changed()
             entry(data, key)["read_coverage"] = coverage.copy()
             self.reject(data, "read coverage requires a reviewed implemented-group")
@@ -478,12 +493,9 @@ class LedgerTests(unittest.TestCase):
             row = entry(LEDGER, key)
             self.assertEqual(row["review"]["read_effect"], "not_established", key)
             self.assertIn("Q20", row["review"]["gate_ids"], key)
-            if key == "0x607A:00":
-                self.assertNotIn("read_coverage", row, key)
-            else:
-                # Prompt 35 adds a standalone raw read, whose descriptor does not inherit
-                # the separate one-upload-per-enable action acceptance.
-                self.assertFalse(row["read_coverage"]["hardware_qualified"], key)
+            # Standalone descriptors never inherit the enable prerequisite's acceptance.
+            self.assertTrue(row["read_coverage"]["implemented"], key)
+            self.assertFalse(row["read_coverage"]["hardware_qualified"], key)
         action = LEDGER["semantic_review"]["action_read_acceptance"]
         self.assertEqual(action["rows"], ["0x607A:00", "0x60FF:00"])
         self.assertIn("Not a poll", action["meaning"])

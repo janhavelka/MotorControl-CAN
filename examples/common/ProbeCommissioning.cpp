@@ -12,6 +12,10 @@ namespace {
 M::Status refused(M::ReadError reason, const char* message) {
     return M::Status(M::Err::INVALID_CONFIG, static_cast<int32_t>(reason), message);
 }
+bool quietSync(const O::CanBusOwner& owner) {
+    const auto r = owner.resources();
+    return !r.syncArmed && !r.syncConflict && !r.syncPending && !r.syncTxPending;
+}
 bool sameSequence(O::SequenceId a, O::SequenceId b) {
     return a.owner == b.owner && a.slot == b.slot && a.generation == b.generation;
 }
@@ -518,6 +522,8 @@ M::Status ProbeCommissioning::startRpdo(const RpdoPlan& plan, uint64_t now, uint
     const uint32_t first = session_.nextOperation();
     if (!first || first > UINT32_MAX - RPDO_LIVE_READS)
         return refused(M::ReadError::STATE, "operation identities exhausted");
+    if (plan.review.targetTrialRecord && !quietSync(owner_))
+        return refused(M::ReadError::STATE, "target trial requires exclusive, disarmed SYNC");
     RpdoPlan p = plan;
     p.review.target = current_;
     L::RpdoInterfaceIdentifiers ids;
@@ -626,6 +632,58 @@ M::Status ProbeCommissioning::finishRpdoPreparation(uint64_t now) noexcept {
 }
 M::Status ProbeCommissioning::sendRpdo(uint8_t number, L::RpdoControlword word, uint64_t now, uint64_t cutoff,
                                        O::RpdoRequestId& output) noexcept {
+    return submitRpdo(number, word, 0, 0, now, cutoff, output);
+}
+M::Status ProbeCommissioning::sendTargetMarker(uint32_t trial, int32_t pulses, uint64_t now, uint64_t cutoff,
+                                               O::RpdoRequestId& output) noexcept {
+    if (!trial || !quietSync(owner_))
+        return refused(M::ReadError::STATE, "target marker requires an isolated trial and disarmed SYNC");
+    L::CommunicationNmt nmt;
+    if (!currentNmt(nmt) || !nmt.known || nmt.state != C::NmtState::OPERATIONAL)
+        return refused(M::ReadError::STATE, "target marker needs an observed Operational heartbeat");
+    const auto& t = nmt.time;
+    const uint64_t first = t.receivedTimeKnown ? t.receivedUs : t.receivedEarliestUs;
+    const uint64_t last = t.receivedTimeKnown ? t.receivedUs : t.receivedLatestUs;
+    if (t.receivedTimeKnown == t.receiveBoundsKnown || first < rpdo_.readbackCompletedUs || first > last ||
+        last > t.processedUs || t.processedUs > now || now - first > rpdo_.maximumAgeUs)
+        return refused(M::ReadError::TIME, "need fresh Operational evidence after the target map readback");
+    return submitRpdo(2, L::RpdoControlword{}, trial, pulses, now, cutoff, output);
+}
+M::Status ProbeCommissioning::reviewTargetInspection(const AxisSession& session, uint32_t trial, uint64_t now,
+                                                     const C::SdoTransfer* upload) noexcept {
+    if (&session != &session_ || kind_ != CommissioningKind::RPDO || !retained_ || active() ||
+        !timeValid(now) || !trial || trial != rpdo_.review.targetTrialRecord ||
+        !settingReservationCurrent() || !quietSync(owner_))
+        return refused(M::ReadError::STATE, "need the held RPDO2 trial and disarmed SYNC");
+    L::RpdoConfigurationResult map;
+    if (!L::getRpdoConfiguration(rpdo_, live_, current_.channel.binding, now, map) ||
+        map.number != 2 || map.count != 1 || map.words[0] != L::RPDO_TARGET_POSITION_WORD ||
+        map.transmissionType != 1 || map.eventTimer != 1000)
+        return refused(M::ReadError::TARGET, "confirmed target-only RPDO2 required");
+    L::CommunicationNmt nmt;
+    if (!currentNmt(nmt) || !nmt.known ||
+        (nmt.state != C::NmtState::PRE_OPERATIONAL && nmt.state != C::NmtState::OPERATIONAL))
+        return refused(M::ReadError::STATE, "need observed Pre-operational or Operational state");
+    const auto& t = nmt.time;
+    const uint64_t first = t.receivedTimeKnown ? t.receivedUs : t.receivedEarliestUs;
+    const uint64_t last = t.receivedTimeKnown ? t.receivedUs : t.receivedLatestUs;
+    if (t.receivedTimeKnown == t.receiveBoundsKnown || first > last || last > t.processedUs ||
+        t.processedUs > now || now - first > rpdo_.maximumAgeUs ||
+        (nmt.state == C::NmtState::OPERATIONAL && first < rpdo_.readbackCompletedUs))
+        return refused(M::ReadError::TIME, "need fresh NMT evidence for target inspection");
+    if (!upload)
+        return M::Ok();
+    const auto* held = owner_.sequence(sequence_);
+    if (!held || upload->operation != held->operation || upload->request != held->operation ||
+        upload->step != 1 || upload->direction != C::SdoDirection::UPLOAD || upload->index != 0x607a ||
+        upload->subindex || upload->size != 4 || upload->uploadSize != C::SdoUploadSize::EXACT ||
+        !upload->requireUploadReview || upload->readEffect != C::SdoReadEffect::UNQUALIFIED ||
+        !grantNodeSetting(*upload, now))
+        return refused(M::ReadError::STATE, "exact target upload grant refused");
+    return M::Ok();
+}
+M::Status ProbeCommissioning::submitRpdo(uint8_t number, L::RpdoControlword word, uint32_t trial, int32_t pulses,
+                                        uint64_t now, uint64_t cutoff, O::RpdoRequestId& output) noexcept {
     if (kind_ != CommissioningKind::RPDO || !retained_ || active() || !timeValid(now) ||
         rpdo_.state != L::PdoConfigurationState::SUCCEEDED || rpdo_.request.number != number)
         return refused(M::ReadError::STATE, "a held RPDO setting of that number confirmed by readback is required");
@@ -639,8 +697,10 @@ M::Status ProbeCommissioning::sendRpdo(uint8_t number, L::RpdoControlword word, 
     if (!route || !node)
         return refused(M::ReadError::TARGET, "the RPDO's route is no longer configured");
     M::Frame frame;
-    const M::Status built =
-        L::prepareRpdoControlword(frame, rpdo_, live_, current_.channel.binding, node->route.generation, now, word);
+    const M::Status built = trial
+        ? L::prepareRpdoTargetMarker(frame, rpdo_, live_, current_.channel.binding, node->route.generation, now,
+                                     trial, pulses)
+        : L::prepareRpdoControlword(frame, rpdo_, live_, current_.channel.binding, node->route.generation, now, word);
     if (!built)
         return built;
     O::RpdoWork work;
@@ -1066,6 +1126,11 @@ M::Status ProbeCommissioning::service(uint64_t now) noexcept {
     }
     if (!work.ready)
         return M::Ok();
+    if (kind_ == CommissioningKind::RPDO && rpdoPlan_.review.targetTrialRecord && !quietSync(owner_)) {
+        bindingStatus_ = refused(M::ReadError::STATE, "SYNC activity interrupted the RPDO2 trial");
+        withdraw(M::ReadOutcome::INVALIDATED, now);
+        return bindingStatus_;
+    }
     if (work.transfer.direction == C::SdoDirection::DOWNLOAD &&
         kind_ != CommissioningKind::PERSISTENCE && !configurationEligible(now)) {
         bindingStatus_ = refused(M::ReadError::TARGET,

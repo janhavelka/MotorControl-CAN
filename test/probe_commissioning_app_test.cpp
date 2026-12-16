@@ -48,7 +48,7 @@ struct Entry {
     uint32_t raw;
 };
 struct Dictionary {
-    Entry entries[54] = {
+    Entry entries[58] = {
         {0x1000, 0, 4, 0x00040192}, {0x1009, 0, 2, 0x0c},       {0x100a, 0, 2, 0x20},
         {0x1018, 0, 1, 3},          {0x1018, 1, 4, 0x1000},     {0x1018, 2, 4, 1},
         {0x1018, 3, 4, 0},          {0x2000, 0, 2, 0x400},      {0x2001, 0, 2, 0x200},
@@ -61,6 +61,7 @@ struct Dictionary {
         {0x1a00, 4, 4, 0},          {0x2203, 0, 2, 0},          {0x1403, 1, 4, 0x80000501u},
         {0x1403, 2, 1, 255},        {0x1403, 5, 2, 1000},       {0x1603, 0, 1, 0},
         {0x1603, 1, 4, 0},
+        {0x1401, 2, 1, 255}, {0x1401, 5, 2, 1000}, {0x1601, 0, 1, 0}, {0x1601, 1, 4, 0},
         // RPDO3 for the S25 collision check, disabled with its EDS default identifier as RPDO4 above.
         {0x1402, 1, 4, 0x80000401u}, {0x1402, 2, 1, 255},     {0x1402, 5, 2, 1000},
         {0x1602, 0, 1, 0},           {0x1602, 1, 4, 0},
@@ -92,7 +93,9 @@ struct Dictionary {
     bool answer(const M::Frame& request, M::Frame& reply) {
         if (request.data[0] == 0x80)
             return false;
-        if (request.id == 0x501) // An RPDO frame (prompt 61): this fake drive takes it silently.
+        if (request.id == 0x80 && !request.dlc) // The fake does not model drive-side SYNC processing.
+            return false;
+        if (request.id == 0x501 || request.id == 0x301) // An RPDO frame (prompt 61): this fake drive takes it silently.
             return false;
         CHECK(request.id == 0x601 && request.payloadLength == 8);
         const uint16_t index = uint16_t(request.data[1] | (uint16_t(request.data[2]) << 8));
@@ -1371,6 +1374,134 @@ void consoleNodeSetting() {
 // identifier the library refuses, and a send with no confirmed setting are refused before any TX; then the seven
 // writes and five readbacks; then one 000B frame on the stored COB-ID, reported as controller evidence only and
 // never repeated.
+void consoleRpdoTargetTrial() {
+    ConsoleFixture fixture;
+    Rig& rig = fixture.rig;
+    fixture.command("@850 read identity");
+    fixture.command("@851 probe");
+    fixture.drain();
+    const unsigned before = rig.wire.sentCount;
+    fixture.command("@852 rpdo target-map 2 cobid=0x301 event=1000 fixture=1 firmware=2 procedure=3 authorization=4");
+    fixture.drain();
+    fixture.record(852, "rpdo2_released_trial_record_required");
+    CHECK(rig.wire.sentCount == before);
+    fixture.command("@853 rpdo target-map 2 cobid=0x301 event=1000 fixture=1 firmware=2 procedure=3 authorization=4 "
+                    "trial=5 5000");
+    fixture.drain(3000);
+    fixture.record(853, "RPDO_READBACK_MATCHED", true);
+    CHECK(rig.drive.find(0x1401, 2).raw == 1 && rig.drive.find(0x1601, 0).raw == 1 &&
+          rig.drive.find(0x1601, 1).raw == 0x607a0020);
+    const unsigned mapped = rig.wire.sentCount;
+    fixture.command("@854 rpdo marker 2 -1 trial=5"); // Still Pre-operational.
+    fixture.drain();
+    M::Frame operational = OwnerRig::frame(0x701, 1);
+    operational.data[0] = 5;
+    rig.wire.push(operational, rig.now + 1);
+    rig.tick();
+    fixture.command("@855 rpdo marker 2 -1 trial=6");
+    fixture.drain();
+    fixture.command("@856 rpdo marker 2 2 trial=5");
+    fixture.drain();
+    fixture.command("@857 rpdo send 2 000B");
+    fixture.drain();
+    for (unsigned id = 854; id <= 857; ++id)
+        fixture.record(id, "\"ok\":false");
+    CHECK(rig.wire.sentCount == mapped);
+    fixture.command("@858 rpdo marker 2 -1 trial=5");
+    fixture.drain(2000);
+    fixture.record(858, "LOCAL_TX_NOT_DRIVE_ACCEPTANCE", true);
+    CHECK(rig.wire.sentCount == mapped + 1 && rig.wire.sent[mapped].id == 0x301 && rig.wire.sent[mapped].dlc == 4);
+    for (unsigned i = 0; i < 4; ++i)
+        CHECK(rig.wire.sent[mapped].data[i] == 255);
+    fixture.command("@860 rpdo inspect 2 trial=5"); // Session not registered with ProbeApp.
+    fixture.drain();
+    fixture.record(860, "\"ok\":false");
+    CHECK(rig.owner.armSync(0x80, rig.now));
+    fixture.command("@859 rpdo marker 2 1 trial=5");
+    fixture.drain();
+    fixture.record(859, "\"ok\":false");
+    CHECK(rig.wire.sentCount == mapped + 1);
+}
+
+void consoleRpdoTargetInspection() {
+    ConsoleFixture fixture;
+    Rig& rig = fixture.rig;
+    CHECK(rig.session.close());
+    CHECK(fixture.app.openAxis(rig.session, rig.current, L::SettingsModel::CL86_C, rig.now) == &rig.session);
+    fixture.serviceApp = true;
+    fixture.command("@861 rpdo inspect 2 trial=5");
+    fixture.drain();
+    fixture.record(861, "\"ok\":false");
+    CHECK(!rig.wire.sentCount);
+    fixture.command("@862 rpdo target-map 2 cobid=0x301 event=1000 fixture=1 firmware=2 procedure=3 authorization=4 "
+                    "trial=5 5000");
+    fixture.drain(3000);
+    fixture.record(862, "RPDO_READBACK_MATCHED", true);
+    const unsigned mapped = rig.wire.sentCount;
+    fixture.command("@863 rpdo inspect 2 trial=6");
+    fixture.drain();
+    fixture.command("@864 rpdo inspect 3 trial=5");
+    fixture.drain();
+    fixture.command("@865 rpdo inspect 2");
+    fixture.drain();
+    for (unsigned id = 863; id <= 865; ++id)
+        fixture.record(id, "\"ok\":false");
+    CHECK(rig.wire.sentCount == mapped);
+    const auto inspect = [&](const char* command, uint32_t id, int32_t expected) {
+        const unsigned before = rig.wire.sentCount;
+        fixture.command(command);
+        fixture.drain(1200);
+        fixture.record(id, "\"ok\":true");
+        CHECK(rig.wire.sentCount == before + 1);
+        const M::Frame& upload = rig.wire.sent[before];
+        CHECK(upload.id == 0x601 && upload.dlc == 8 && upload.data[0] == 0x40 && upload.data[1] == 0x7a &&
+              upload.data[2] == 0x60 && upload.data[3] == 0);
+        L::DriverObservation observed;
+        CHECK(fixture.app.getDriver(rig.now, 1000000, observed) && observed.positionTargetRaw == expected);
+        fixture.release(id);
+        CHECK(rig.commissioning.retained() && rig.wire.sentCount == before + 1);
+    };
+    rig.drive.find(0x607a).raw = uint32_t(-2000);
+    inspect("@866 rpdo inspect 2 trial=5", 866, -2000);
+    CHECK(std::strstr(fixture.bytes.output, "\"native_signed\":\"-2000\""));
+    M::Frame operational = OwnerRig::frame(0x701, 1);
+    operational.data[0] = 5;
+    rig.wire.push(operational, rig.now + 1);
+    fixture.turn();
+    fixture.command("@867 rpdo marker 2 -1 trial=5");
+    fixture.drain();
+    fixture.record(867, "LOCAL_TX_NOT_DRIVE_ACCEPTANCE", true);
+    inspect("@868 rpdo inspect 2 trial=5 5000", 868, -2000);
+    CHECK(rig.owner.armSync(0x80, rig.now));
+    fixture.command("@869 rpdo inspect 2 trial=5");
+    fixture.drain();
+    fixture.record(869, "\"ok\":false");
+    CHECK(rig.wire.sentCount == mapped + 3);
+    C::SyncWork sync;
+    sync.available = true;
+    sync.generation = 1;
+    sync.dueUs = rig.now;
+    sync.expiresUs = rig.now + 100;
+    sync.frame.id = 0x80;
+    O::SyncRequestId syncId;
+    CHECK(rig.owner.admitSync(sync, rig.now, syncId) == O::BusAdmission::ACCEPTED);
+    fixture.drain();
+    CHECK(rig.wire.sentCount == mapped + 4 && rig.wire.sent[mapped + 3].id == 0x80);
+    CHECK(rig.owner.releaseSync(syncId) && rig.owner.disarmSync(rig.now));
+    // The test supplies a new dictionary value independently of the marker and SYNC.
+    rig.drive.find(0x607a).raw = 17;
+    inspect("@870 rpdo inspect 2 trial=5", 870, 17);
+    CHECK(std::strstr(fixture.bytes.output, "\"native_signed\":\"17\""));
+    rig.wire.push(OwnerRig::frame(0x701, 1), rig.now + 1); // Boot-up invalidates the trial.
+    fixture.turn();
+    rig.wire.push(operational, rig.now + 1);
+    fixture.turn();
+    fixture.command("@871 rpdo inspect 2 trial=5");
+    fixture.drain();
+    fixture.record(871, "\"ok\":false");
+    CHECK(rig.wire.sentCount == mapped + 5);
+}
+
 void consoleRpdo() {
     ConsoleFixture fixture;
     Rig& rig = fixture.rig;
@@ -1985,6 +2116,8 @@ int main() {
     restoreBackupGuard();
     consoleNodeSetting();
     consoleRpdo();
+    consoleRpdoTargetTrial();
+    consoleRpdoTargetInspection();
     rpdoSendAfterBootupIsRefused();
     rpdoCollisionCheckKeepsEarlierSettings();
     rpdoReplacedHelperKeepsIdentifiers();

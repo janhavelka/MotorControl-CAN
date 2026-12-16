@@ -28,7 +28,8 @@ closed by default. A bench observation is specimen evidence: it does not qualify
 firmware or the related OL86-C, CL57-C and OL57-C drives. Nanotec N5 and maxon EPOS4 are
 test-only design contrasts, and further manufacturer families are planned work.
 Proprietary CAN and CAN FD need their own protocol milestones. PDO remapping beyond the
-fixed TPDO1 and the controlword-only RPDO, same-cycle sample provenance, homing and wired
+fixed TPDO1, asynchronous controlword RPDO and [isolated RPDO2 target trial](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/sync.md#target-only-experiment),
+same-cycle sample provenance, synchronized starts, homing and wired
 switch trials, ESP32-S3 and PSRAM boards and related models remain open.
 
 The [progress table](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/prompts/PROGRESS.md)

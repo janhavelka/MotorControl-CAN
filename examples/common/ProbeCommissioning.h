@@ -66,7 +66,7 @@ struct KeptPdoIdentifiers {
  * KeptPdoIdentifiers on the target's bus, and the target node's live 1400..1403:01 and 1800..1803:01 words. */
 struct RpdoPlan {
     MotorControlCAN::LICHUAN_C::RpdoConfigurationReview review;   ///< Scope and the four nonzero records.
-    MotorControlCAN::LICHUAN_C::RpdoConfigurationRequest request; ///< RPDO, COB-ID, controlword-only map, type, timer.
+    MotorControlCAN::LICHUAN_C::RpdoConfigurationRequest request; ///< RPDO, COB-ID, one reviewed mapping entry, type and timer.
     MotorControlCAN::LICHUAN_C::ReadOptions write;                ///< Budgets of every write and readback.
     uint64_t maximumAgeUs = 0; ///< Nonzero Pre-operational evidence age cap, caller policy.
 };
@@ -267,6 +267,25 @@ class ProbeCommissioning {
     MotorControlCAN::Status sendRpdo(uint8_t number, MotorControlCAN::LICHUAN_C::RpdoControlword word,
                                      uint64_t nowUs, uint64_t deadlineUs,
                                      MotorControlCANOwner::RpdoRequestId& output) noexcept;
+    /** Submit one isolated target-only RPDO2 on the confirmed route. No SYNC or controlword is sent.
+     * @param[in] trialRecord Current external release and standstill attestation for this trial.
+     * @param[in] pulses Signed marker, -1, 0 or 1 command pulses.
+     * @param[in] nowUs Current time in us. @param[in] deadlineUs Handoff cutoff.
+     * @param[out] output Owner admission, unchanged on failure.
+     * @return Local status only. Check final transmission before any explicit SYNC.
+     */
+    MotorControlCAN::Status sendTargetMarker(uint32_t trialRecord, int32_t pulses, uint64_t nowUs,
+                                            uint64_t deadlineUs, MotorControlCANOwner::RpdoRequestId& output) noexcept;
+    /** Check the held RPDO2 experiment before the application starts a read, then grant
+     * only its exact 607A upload. The read cannot establish when a marker took effect.
+     * @param session Selected axis sharing the held map's reservation.
+     * @param trialRecord Fresh external attestation of release and standstill for this trial.
+     * @param nowUs Current owner time in microseconds.
+     * @param upload Null for preflight, otherwise the single prepared upload.
+     * @return Refusal before TX on wrong trial, stale binding, unqualified state or grant failure.
+     */
+    MotorControlCAN::Status reviewTargetInspection(const AxisSession& session, uint32_t trialRecord,
+        uint64_t nowUs, const MotorControlCAN::CANOPEN::SdoTransfer* upload = nullptr) noexcept;
     /** Progress one concrete phase after the ordinary application owner/session service turn.
      * @param[in] nowUs Nondecreasing supplied us, at least owner time. Cutoff equality is expired.
      * @return Local progression status, separate from native terminal outcome. Consumes at most
@@ -397,6 +416,9 @@ class ProbeCommissioning {
     uint32_t liveCobIds_[RPDO_LIVE_READS] = {}; // 1400..1403:01, then 1800..1803:01, as read.
     bool rpdoAdded_ = false; // startRpdo added the setting's own entry to identifiers_.
     void keepRpdo() noexcept;
+    MotorControlCAN::Status submitRpdo(uint8_t number, MotorControlCAN::LICHUAN_C::RpdoControlword word,
+                                      uint32_t trialRecord, int32_t pulses, uint64_t nowUs, uint64_t deadlineUs,
+                                      MotorControlCANOwner::RpdoRequestId& output) noexcept;
     bool rpdoIdentifiers(const MotorControlCAN::LICHUAN_C::RpdoConfigurationRequest& request, bool live,
                          MotorControlCAN::LICHUAN_C::RpdoInterfaceIdentifiers& output) const noexcept;
     MotorControlCAN::Status finishRpdoPreparation(uint64_t nowUs) noexcept;

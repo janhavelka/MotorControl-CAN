@@ -1169,6 +1169,72 @@ void rpdoAllowlistAndCollisions() {
         saved.unchanged(o.context);
     }
 }
+void rpdoTargetTrial() {
+    Rpdo r;
+    r.request.number = 2;
+    r.request.cobId = 0x301;
+    r.request.transmissionType = 1;
+    r.request.words[0] = 0x607a0020;
+    CHECK(!r.prepare()); // Never widen the ordinary configuration route.
+    r.review.targetTrialRecord = 7;
+    for (unsigned i = 0; i < 10; ++i) {
+        Rpdo bad = r;
+        switch (i) {
+        case 0: bad.request.number = 3; break;
+        case 1: bad.request.cobId = 0x302; break;
+        case 2: bad.request.transmissionType = 255; break;
+        case 3: bad.request.words[0] = 0x60400010; break;
+        case 4: bad.request.words[1] = 0x60810020; break;
+        case 5: bad.request.eventTimer = 0; break;
+        case 6: bad.review.scope = L::PdoConfigurationScope::FIXTURE_QUALIFIED; break;
+        case 7: bad.base.reservation.model = L::SettingsModel::OL86_C; break;
+        case 8: bad.ids.pdoIds[0] = 0x301; break;
+        case 9: bad.request.words[0] = 0x607a0010; break;
+        }
+        CHECK(!bad.prepare() && bad.context.state == L::PdoConfigurationState::EMPTY);
+    }
+    const auto node = r.base.reservation.target.nodeGeneration;
+    const auto original = r.base.binding;
+    M::Frame frame;
+    frame.id = 0x55;
+    const auto marker = [&](uint32_t record, int32_t pulses) {
+        return L::prepareRpdoTargetMarker(frame, r.context, r.base.reservation, r.base.binding, node, r.base.now,
+                                          record, pulses);
+    };
+    CHECK(r.prepare());
+    const uint32_t values[] = {0x80000301u, 0, 0x607a0020, 1, 1, 1000, 0x301};
+    for (unsigned i = 0; i < 7; ++i) {
+        const auto t = r.step(0);
+        CHECK(t.direction == C::SdoDirection::DOWNLOAD && t.index == (i >= 1 && i <= 3 ? 0x1601 : 0x1401));
+        uint32_t raw = 0;
+        for (unsigned j = 0; j < t.size; ++j)
+            raw |= uint32_t(t.data[j]) << (8 * j);
+        CHECK(raw == values[i]);
+    }
+    const uint32_t stored[] = {0x301, 1, 1000, 1, 0x607a0020};
+    for (unsigned i = 0; i < 5; ++i) {
+        CHECK(!marker(7, 1) && frame.id == 0x55);
+        Rpdo bad = r;
+        bad.step(stored[i] ^ 1);
+        CHECK(!L::prepareRpdoTargetMarker(frame, bad.context, bad.base.reservation, bad.base.binding, node,
+                                          bad.base.now, 7, 1) && frame.id == 0x55);
+        CHECK(r.step(stored[i]).direction == C::SdoDirection::UPLOAD);
+    }
+    CHECK(!marker(0, 1) && !marker(8, 1) && !marker(7, -2) && !marker(7, 2));
+    CHECK(!L::prepareRpdoTargetMarker(frame, r.context, r.base.reservation, original, node, r.base.now, 7, 1));
+    CHECK(!L::prepareRpdoTargetMarker(frame, r.context, r.base.reservation, r.base.binding, node + 1,
+                                      r.base.now, 7, 1));
+    CHECK(!L::prepareRpdoControlword(frame, r.context, r.base.reservation, r.base.binding, node, r.base.now,
+                                     L::RpdoControlword::QUICK_STOP) && frame.id == 0x55);
+    CHECK(marker(7, -1) && frame.id == 0x301 && frame.dlc == 4 && frame.payloadLength == 4 &&
+          !frame.extended && !frame.rtr && !frame.fd);
+    for (unsigned i = 0; i < 4; ++i)
+        CHECK(frame.data[i] == 255);
+    CHECK(marker(7, 0) && frame.data[0] == 0 && frame.data[3] == 0);
+    CHECK(marker(7, 1) && frame.data[0] == 1 && frame.data[1] == 0 && frame.data[2] == 0 && frame.data[3] == 0);
+    CHECK(!r.next().ready);
+}
+
 void rpdoSequenceReadbackAndFailures() {
     Rpdo r;
     CHECK(r.prepare());
@@ -1260,6 +1326,7 @@ int main() {
     baselineProvenanceAndNmt();
     rpdoAllowlistAndCollisions();
     rpdoSequenceReadbackAndFailures();
+    rpdoTargetTrial();
     everyServiceFailureAndReadbackMismatch();
     cancellationCorrelationEpochAndDeadline();
     timerSequenceAndPublication();
