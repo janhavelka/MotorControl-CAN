@@ -857,6 +857,14 @@ are described with the console below.
 
 ## Shared console
 
+**For passive observation keep the shared console closed.** Use the bench
+letters `n`, `L` and `s` for network events, link state and counters. Opening
+the console starts supervision of every controlled row. Even when the opening
+command itself sends nothing, an offline or unresolved row may cause a
+presence probe on another node. In [run 922](../../docs/bench/20261216-targets/README.md#node-2-alone)
+the console selected node 2 for diagnostics while supervision requested
+1000:00 from node 1. Check the receive timestamp as well as the cached state.
+
 The image also carries the shared JSONL console of prompts 40 to 42
 ([`ProbeConsole`](../common/ProbeConsole.h), contract in [cli_contract.md](../../docs/cli_contract.md)) as a bench
 facility, [`BenchConsole`](BenchConsole.h). It is one `ProbeConsole` with one `ProbeDevice` over the firmware's own

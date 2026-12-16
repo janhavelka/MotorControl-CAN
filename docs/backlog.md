@@ -3,8 +3,13 @@
 [Prompt50](reports/prompt_50.md) independently reviews the scoped software
 candidate, fixes PowerShell README consumption and corrects current evidence
 provenance. Three standalone reads remain in I04. The [16 December bench](bench/20261216-targets/README.md)
-records the node 2 save, the interrupted RPDO2 confirmation and loss of CAN traffic
-after power cycling. [Prompt51](reports/prompt_51.md) now delivers the finite host SYNC
+confirmed heartbeat retention on node 2 and target visibility before SYNC on node 1. CAN traffic
+recovered after reseating the connector and restoring power. The cause of
+the outage remains unknown. For prompt 70, capture per-axis startup decisions
+and transfer timing during an unresolved check (runs 945 to 948). Direct
+reads succeeded and the later pass leaves the earlier failures unexplained.
+
+[Prompt51](reports/prompt_51.md) now delivers the finite host SYNC
 producer and typed TPDO1 type experiment; its Q27/Q28, map and sustained-rate
 obligations remain open. Prompts52–72 retain their separate assignments.
 

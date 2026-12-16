@@ -144,15 +144,21 @@ default includes both target and speed. A live map can instead be empty.
 3. Issue one marker. Require its exact final local TX. Inspect the target
    before SYNC. A change already visible rules out waiting for SYNC in that
    case. Otherwise arm, send one SYNC, check local TX, disarm and inspect
-   again. Compare two distinct markers sent before one SYNC separately.
+   again. For a two-marker trial, wait for the first marker's final local
+   TX and release its operation ID before sending the second. Keep the
+   map reservation. Verify the second local TX before sending SYNC.
    Record elapsed time, timer behavior, drive errors and shaft evidence.
 4. Stop on uncertainty or conflicting traffic. No replay. Keep further SYNC,
    enables, motion and saves blocked until the trial is reconciled. Use a
    witnessed cold restart where needed and verify the original map and
    target before reuse. An MCU restart cannot empty a drive buffer.
 
-This experiment sends no start edge. A buffered target alone cannot prove
-controlword latching, safe withdrawal or the skew of two physical starts.
+On [16 December](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/bench/20261216-targets/README.md#target-only-result)
+node 1 returned -1 from 607A about 182 ms after the S2 reported local TX,
+before any SYNC. In a separate pair, -1 then +1, the drive returned +1
+before and after one SYNC. The type-1 map did not hide the target until SYNC.
+Only the readable object was observed. There was no start edge. Internal
+latching, withdrawal and the skew of two physical starts remain open.
 
 ### Current two-node qualification
 
@@ -164,8 +170,7 @@ application consumed a confirmed result 724 us beyond its fixed slot cutoff.
 All 42988 TPDOs from each node were captured; this is not a 30-minute pass.
 
 A separate 100 ms/600-slot (nominal 60-second) baseline passed on the same image.
-That is the longest tested passing period and duration, not a general maximum
-rate or long-duration qualification. Measured values describe owner processing
+That was the longest pass on that image. Measured values describe owner processing
 and S2 receive bounds; wire occupancy, same-cycle sampling and physical skew
 remain unmeasured. Prompt56 owns the phase-cost and scheduling follow-up before
 the same 10 ms sustained request is repeated.

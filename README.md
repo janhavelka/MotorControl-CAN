@@ -175,6 +175,12 @@ after factory restore. The S2 bench can inspect the raw persistence word with
 one reviewed upload per node per boot. A value of 2 alone cannot prove that
 flash programming finished or that any particular setting survived.
 
+[Node 2 retained its one-second heartbeat and position target](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/bench/20261216-targets/README.md#cold-readback-after-reseating-the-connector)
+after a cold restart. Actual position went from 1,000 to zero while the
+target stayed at 1,000. Re-establish the position reference before enabling
+motion. On node 1 a type-1 RPDO changed the readable target before SYNC.
+A common SYNC start for two drives remains unverified.
+
 The full checkout supplies one application and console with thin Arduino and ESP-IDF
 entry points. Default compile fixtures leave CAN inactive, and a configured image boots
 with the controller stopped until an explicit start. Follow the

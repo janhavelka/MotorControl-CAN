@@ -28,6 +28,11 @@ Operational, then a different simulated value after SYNC. It checks one upload
 per inspection and refusal without a matching trial, registered session or
 quiet SYNC, and after boot-up. The fake supplies values independently of SYNC.
 
+[Hardware run 952](../bench/20261216-targets/README.md#target-only-result)
+read -1 on the released drive before SYNC. Runs 956 to 959 read +1 on
+both sides of SYNC. The trial used the held reservation and changes no
+general upload permissions.
+
 The source review used the existing execution branch `main`. MotorControl-RS
 at `0f2aed1` had two untracked example manifests. Its
 `src/profiles/ess_rs/Position.cpp` checks a known reference for idle, stationary,

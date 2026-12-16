@@ -262,8 +262,8 @@ extensions disposition map does not exist, so that conditional update did not ap
   `4050`/`0014`, backlog S57). Still open: `0x0000` from `8033`/`0001`, the release from `0037`/`0000` and from
   mode 3 enabled idle.
 - Owner steps, in the [deferred table](../prompts/README.md#deferred-to-owner-return): [node 1 retained 1017](../bench/20261210-attended/README.md).
-  [Node 2 acknowledged one save](../bench/20261216-targets/README.md#persistence).
-  Confirm its readback after the owner's power cycle (row "39, 57, 61"); observe the shaft during the
-  release trials (row "30, 31, 35, 57").
+  [Node 2 also retained 1017](../bench/20261216-targets/README.md#cold-readback-after-reseating-the-connector).
+  Post-boot torque remains open. Observe the shaft during the release trials
+  (row "30, 31, 35, 57").
 - The RAM of the new console helpers (`SelectedAxis` about 60 KB, the bench console helper about 13.5 KB, about 2 KB per
   bench node) is estimated, not measured on a board; prompt 76 measures storage placement.

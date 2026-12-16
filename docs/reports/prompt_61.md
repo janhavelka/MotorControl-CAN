@@ -1,7 +1,7 @@
 # Prompt 61 report: node setting, bitrate procedure, command-PDO maps and save trials
 
 **Partial, 2026-12-16.** Node 1 completed save, power-cycle readback and factory restore.
-The S2 now has a standalone read for the S0 baseline. See [December results](#december-results)
+Node 2 retained the new heartbeat after one save. See [December results](#december-results)
 for its checks and the remaining work.
 
 The original stage below ran on 2026-11-30 with the bench trials deferred, under the unattended schedule of 2026-11-23
@@ -299,6 +299,11 @@ one upload each. MotorControl-RS at `05ca446` still had two untracked example ma
 `src/profiles/ess_rs/Persistence.cpp::verifyPersistence` requires fresh post-restart
 observations and `Communication.cpp::prepareCommunicationConfirmation` only admits
 the exact candidates. The same functions were unchanged at `8320447`. FieldCore-node unchanged since prompt 61.
+
+[Run 870 and the cold comparison](../bench/20261216-targets/README.md#cold-readback-after-reseating-the-connector)
+establish node 2 retention of 1017 at 1000 ms after one save. Across the
+30 motion reads only actual position changed, from 1000 to zero. The
+target stayed at 1000. Node 1 lost both unsaved RPDO2 changes at restart.
 
 Still open are S28 requested-node confirmation, the RPDO timer check and
 saved-field evidence outside the measured subset.

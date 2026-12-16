@@ -205,3 +205,9 @@ applied the RPDO2 map on node 1. Its local operation lost its sequence during
 readback. [Prompt 70](prompt_70.md#configuration-readback-during-startup-supervision-16-december)
 records the reproducer and fix. A failed operation may leave a working map on a
 drive. Do not retry it automatically or infer that the old map is still active.
+
+The [retest](../bench/20261216-targets/README.md#target-only-result) confirmed
+the type-1 map. Node 1 exposed -1 before SYNC. With two transmissions, -1
+then +1, it exposed +1 both before and after SYNC. Release each completed
+marker result before submitting the next. The cold restart restored the
+original map and target. No controlword edge or physical start was tested.

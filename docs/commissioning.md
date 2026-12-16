@@ -20,6 +20,9 @@
    controller restart or communication-ready label is insufficient. Observe
    the I/O signals the chosen operation needs; an unconnected terminal can
    still have a configured limit, origin, stop or enable function.
+   Re-establish the position reference before using a stored target.
+   [Node 2](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/bench/20261216-targets/README.md#cold-readback-after-reseating-the-connector)
+   retained 607A at 1000 while 6064 returned to zero after a cold restart.
 4. Configure one application owner for the actual interface and explicit
    routes, then select the host binding. Perform only the requested probe,
    identity, state and configuration acquisitions below, preserving raw values

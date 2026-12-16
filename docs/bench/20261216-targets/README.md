@@ -1,7 +1,7 @@
 # CL86-C persistence and RPDO2 on 16 December 2026
 
 The [captures](runs.zip) continue the [attended campaign](../20261210-attended/README.md)
-at run 836. The [upload archive](uploads.zip) preserves both full build directories. Each directory includes the host command and timing. Use the raw
+with runs 836 to 979. The [upload archive](uploads.zip) preserves both full build directories. Each directory includes the host command and timing. Use the raw
 records for the inventory and the console log for individual operations. A console
 trace is a bounded diagnostic copy. Missing records cannot establish silence.
 
@@ -105,3 +105,102 @@ The [previous campaign](../20261210-attended/README.md) saw a similar
 outage in runs 592 to 635. Reseating the S2 CAN connector preceded recovery
 in 636. That is a troubleshooting lead. No capture independently locates
 a cable fault.
+
+## Node 2 alone
+
+The owner switched node 1 off and left node 2 powered. Runs 918 to 921
+show sporadic communication followed by a burst of heartbeats. Run 922
+retained 20 consecutive standard data frames `702 7F` from 1071077503
+to 1090093547 us of S2 processing time. The 19 gaps ranged from 999949
+to 1002003 us, mean 1000844 us. Earlier trace records were overwritten.
+This is evidence that node 2 produced a one-second heartbeat after the
+witnessed cold restart and before any reapplication. It does not show
+continuous availability or the exact stored value of 1017.
+
+I opened the shared console to inspect the trace, expecting passive
+diagnostics. Opening also started supervision. Node 1 had an unresolved
+route after its boot frame. `NodeSupervisor::probeDue` and
+`SupervisedTransfer::serviceProbe` permit a marker even on an unselected
+row. The trace shows one upload request `601 4000100000000000` for
+node 1 at 1137594346 us. It expired with no listener. Runs 923 to 925
+show the pending transmission and a refused recovery without a selection.
+After explicit selection, controller recovery in 926 returned `RETIRED`.
+Runs 927 to 929 show zero expired transmissions pending and no further
+increase in bus errors. The interface remained offline. No controlword or
+parameter download was sent. Use the raw bench counters with the shared
+console closed for passive observation.
+
+## Cold readback after reseating the connector
+
+The owner reseated the S2 CAN plug and restored power. Runs 930 to 933
+show both heartbeats advancing and no additional bus error between 931
+and 933. The earlier intermittent link is consistent with a connector issue.
+We cannot separate the effects of reseating and restoring power.
+
+**Node 2 retained 1017=1000 ms.** Run 934 read it before any reapplication.
+Run 935 reopened node 1 by a single 1000:00 marker. Run 936 found both
+actual position and velocity zero on node 1. Its target was 2100, compared
+with 3100 in RAM before power loss. Both nodes were released, mode 1,
+with zero 1001 and 603F. Node 1 reported 8050, node 2 reported 8031.
+No torque was measured.
+
+| Before and after | Fields compared in order | Differences |
+| --- | ---: | --- |
+| 839 and 938, communication | 95 per node | Only node 2 heartbeat, 0 to 1000. Node 1's unsaved RPDO2 returned to empty, type 255. |
+| 852 and 939, node 2 motion | 30 | Only actual position, 1000 to zero. The target stayed 1000 and 60FF stayed 120. |
+| 840 and 941, node 2 I/O | 37 | Only actual position, sampled twice. 60FE:00 returned two bytes despite the documented one-byte width. |
+| 841 and 942, node 2 tuning | 45 | Only actual position, sampled twice. |
+| 842 and 943, node 2 limits and identity | 38 | Only actual position. |
+
+The comparisons count uploads, including repeats. Matching a default alone
+cannot show it was saved. Offline replay confirmed complete captures for
+934, 936, 939 and 941 to 943. Passive records accumulated during the dumps.
+Never use a retained target as the post-restart shaft reference.
+
+## Target-only result
+
+After closing the bench sessions, runs 945 to 948 varied the start time
+of the read-only startup check. The first two runs reported both axes
+unresolved, the third only node 2, the fourth passed both. Direct state
+reads in 946 succeeded. This intermittent startup problem remains open.
+The S2 placed one console axis at a time. The later pass does not explain
+the earlier results.
+
+Trial 161211 used live configuration 938, node 1 identity 945 and the
+same procedure and authorization as 161201. In run 949 the updated firmware
+confirmed the complete RPDO2 map (operation 4, acknowledged mask 127,
+`RPDO_READBACK_MATCHED`). The expected startup recheck followed and
+required acknowledgement. Motion stayed inhibited. Run 950 read target
+2100 before and after the addressed NMT Start. Run 951 captured the
+Operational heartbeat and confirmed release, position and velocity zero.
+
+| Runs | Wire or terminal observation | Interpretation |
+| --- | --- | --- |
+| 952, 953 | 301 DLC 4 `FFFFFFFF`. Local TX at 1524348787 us. Reply `581 437A6000FFFFFFFF` at 1524531251 us, repeated at 1533713766 us. | Target changed from 2100 to -1 before SYNC. It was still -1 over nine seconds later. |
+| 954, 955 | Zero transmitted. The next marker was refused with the first result held. After releasing operation 16, 607A read zero. | The owner has one RPDO result slot. Wait for local TX and release it before the next send. Keep the map result. |
+| 956 | -1 then +1, local TX at 1567605867 and 1567916863 us. 607A returned +1 at 1568214526 and 1570090359 us. | The later target was visible before SYNC, including after a further 1.5 s pause. |
+| 957 to 959 | One 080 DLC 0, local TX at 1591912105 us. 607A returned +1 at 1592238216 us. | No visible change after the single SYNC. The command ended with drive effect unknown. SYNC was disarmed. |
+| 960 to 963 | Addressed Pre-operational, released reservations, fresh 8050/0011, 1001 and 603F zero, position and velocity zero, target +1. Both heartbeats 7F. | No enable, motion trigger or save. Restore the volatile map and target with a cold restart. |
+
+Times are S2 processing times. A 607A upload tells us what the object exposes.
+It cannot reveal an internal set-point latch or prove how a controlword would
+behave. No foreign SYNC was reported. The event setting was raw 1000.
+These observations do not establish its unit or expiry behavior. No synchronized
+start, remote cancellation, shaft skew or continuous shaft tracking was tested.
+
+## Restoration
+
+The owner cold restarted only node 1. Run 972 recorded network state 0
+at epoch 5 with dropped diagnostic copies. Run 973 counted three boots.
+The explicit 1000:00 read in 974 reopened the route. Run 975 matched
+all 95 communication reads per drive from 938. Both RPDO2 maps were empty
+again, type 255, event value 1000. Both nodes were Pre-operational.
+
+Runs 976 and 977 matched all 22 reads per node from 936 and 934.
+The targets were 2100 and 1000, both actual positions and velocities zero,
+2100:00 was 0011 on both, 6041 was 8050 and 8031, and 1001 and 603F were
+zero. Both heartbeat settings were 1000 ms. Offline replay found 22 complete
+transfers per node with four additional tail records each during the dumps.
+Run 978 closed both sessions. Run 979 showed active CAN, both heartbeats,
+no pending requests or expired transmissions awaiting retirement and no
+new bus errors since 973.

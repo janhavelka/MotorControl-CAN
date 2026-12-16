@@ -27,8 +27,9 @@ Use `c373d1dc` as the development reference for the two packages. The
 [bench record](bench/20261216-targets/README.md) ties the S2 sources to
 the flashed images, including which tests ran on each. Local verification
 covered 206 tests, package consumers, strict Doxygen and the S2 and S3 stack
-limits. The two drives still need a working link and fresh readbacks before
-running motion on the updated S2 image.
+limits. The updated S2 confirmed the map and both drives passed the final
+readbacks. Startup checks intermittently left axes unresolved even though
+direct reads succeeded. Keep motion inhibited on an unresolved axis.
 
 The firmware owns one CAN receiver, the monotonic clock, scheduling,
 identity checks, limits, fault handling and result storage. After a lost
@@ -48,16 +49,16 @@ configuration or specific missing measurement gives it a new purpose.
    already covers node 1 save and power-up (115, 214 to 229, 246, 294 to 307),
    unsaved RPDO4 loss (257, 307), factory restore and recovery (489 to 530).
    A 20-field comparison missed changes in heartbeat, mode and state. Check
-   those separately. [Node 2 acknowledged one save](bench/20261216-targets/README.md#persistence).
-   Confirm 1017 and the other recorded fields before any reapplication. Do not
-   repeat the save to troubleshoot missing communication.
-   Keep the MCU startup table separate from drive flash. Avoid repeating a
-   factory restore to test ordinary persistence.
+   those separately. [Node 2 retained 1017 at 1000 ms](bench/20261216-targets/README.md#cold-readback-after-reseating-the-connector)
+   after one save. Its position target stayed at 1000 as actual position
+   reset to zero. Re-establish the reference before using a retained target.
+   Keep the MCU startup table separate from drive flash. Post-boot torque
+   and retention of untested fields remain open.
 2. **Synchronized motion.** [Feedback at 10 ms](sync.md#current-two-node-qualification)
    and [concurrent moves](bench/20261202-p73-timing/README.md) have run.
-   First measure a target-only RPDO2 on a released drive, including two targets
-   before one SYNC, timer behavior and withdrawal. Then test a common start only
-   if stale triggers can be retired. Require both local transmissions before
+   [Node 1 exposed the second target before SYNC](bench/20261216-targets/README.md#target-only-result)
+   with type-1 RPDO2. Verify controlword latching, timer behavior and
+   withdrawal before attempting a common start. Require both local transmissions before
    the single SYNC, independent shaft timing and a comparison with separate SDO
    starts. Report the measurement resolution. See [Q27 and Q28](device_conflicts.md).
 3. **Firmware handoff.** The [standalone ESP-IDF consumer](../examples/minimal_idf/README.md)

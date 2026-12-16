@@ -218,3 +218,9 @@ continue. Only that node's queued check waits. The regression requires all
 five readbacks, the subsequent startup check and acknowledgement requirement,
 and the unaffected peer's availability. The focused startup, probe console,
 bench console, commissioning, PDO and prompt 70 checks passed locally.
+
+[Run 949](../bench/20261216-targets/README.md#target-only-result) confirmed
+the map on the updated S2 before the startup recheck. Runs 945 to 948
+also showed intermittent unresolved startup results despite successful
+direct reads. The fix covers session ownership. The cause of those
+unresolved checks remains open.
