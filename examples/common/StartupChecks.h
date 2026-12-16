@@ -190,8 +190,10 @@ class StartupChecks {
     uint64_t serviceAge(unsigned channel) const noexcept;
     /** Advance once after the ordinary owner and device pass; no nested receive or service call.
      * @param nowUs Same monotonic processing microseconds as the completed owner turn.
-     * @param status Latest runtime observations, copied for change detection during this call. */
-    void advance(uint64_t nowUs, const CanRuntimeStatus& status) noexcept;
+     * @param status Latest runtime observations, copied for change detection during this call.
+     * @param commissioningNode Node still reserved by commissioning, or zero. Observe changes
+     * immediately, but leave that node's recheck queued until its workflow has settled. */
+    void advance(uint64_t nowUs, const CanRuntimeStatus& status, uint32_t commissioningNode = 0) noexcept;
     /** @return True while the startup sequence reserves its shared read workspace. */
     bool busy() const noexcept { return phase_ != Phase::IDLE; }
     /** @param channel Runtime node slot. @return True while this startup pass owns a pending
@@ -309,7 +311,7 @@ class StartupChecks {
     uint64_t waitSinceUs_[AXIS_SETTINGS_CAPACITY] = {};
     StartupWait laneWait(unsigned channel) const noexcept;
     void noteWaits(uint64_t nowUs) noexcept;
-    void run(uint64_t nowUs, const CanRuntimeStatus& status) noexcept;
+    void run(uint64_t nowUs, const CanRuntimeStatus& status, uint32_t commissioningNode) noexcept;
     uint64_t laneAge(unsigned channel, StartupAgeSource& source) const noexcept;
     bool applyAge(unsigned channel, uint64_t nowUs) noexcept;
     bool ensureRoutes(const AxisSettingsTable&, uint64_t nowUs) noexcept;

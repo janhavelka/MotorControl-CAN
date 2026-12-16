@@ -845,14 +845,14 @@ void StartupChecks::finishReadback(uint64_t now) noexcept {
     ++step_;
     startStep(now);
 }
-void StartupChecks::advance(uint64_t now, const CanRuntimeStatus& status) noexcept {
+void StartupChecks::advance(uint64_t now, const CanRuntimeStatus& status, uint32_t commissioningNode) noexcept {
     if (!started_ || now < lastUs_ || now != owner_.lastTimeUs())
         return;
     lastUs_ = now;
-    run(now, status);
+    run(now, status, commissioningNode);
     noteWaits(now);
 }
-void StartupChecks::run(uint64_t now, const CanRuntimeStatus& status) noexcept {
+void StartupChecks::run(uint64_t now, const CanRuntimeStatus& status, uint32_t commissioningNode) noexcept {
     observe(now, status);
     if (phase_ == Phase::PASSIVE) {
         if (now < passiveUntil_)
@@ -872,8 +872,14 @@ void StartupChecks::run(uint64_t now, const CanRuntimeStatus& status) noexcept {
             if (ready()) initialReady_ = true;
             return;
         }
-        for (channel_ = 0; channel_ < AXIS_SETTINGS_CAPACITY; ++channel_)
-            if (pending_ & bit(channel_)) break;
+        // A configuration change queues a recheck before its readback finishes. Even
+        // between transfers the commissioning operation still owns the axis sequence.
+        uint8_t next = 0;
+        for (; next < AXIS_SETTINGS_CAPACITY; ++next)
+            if ((pending_ & bit(next)) && table_.axes[next].nodeId != commissioningNode) break;
+        if (next == AXIS_SETTINGS_CAPACITY)
+            return;
+        channel_ = next;
         pending_ &= uint8_t(~bit(channel_));
         auto& r = reports_[channel_];
         const bool heard = r.heard, rebooted = r.rebooted;

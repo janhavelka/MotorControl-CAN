@@ -714,7 +714,10 @@ copy that nothing in the examples reads back, so after an MCU reset `log show` l
 the new boot (backlog S30). A software or watchdog reset does not restore a commanded motor state. The attached `log reset-test` route requires the same released/no-SYNC guard. The task-watchdog form requires an SDK subscription and panic-on-timeout enabled; otherwise it refuses.
 
 The S2 bench exposes the same commands after `c` and `o`; the startup storage is placed
-on demand to preserve the legacy fixture's constrained internal RAM. Once checked
+on demand to preserve the legacy fixture's constrained internal RAM. During commissioning a configuration change still invalidates motion and release
+evidence immediately. Startup queues the affected node's recheck until commissioning
+finishes. Starting a probe between two readbacks would take over the same session.
+Checks on other nodes can continue. Once checked
 startup is selected, raw bench commands that could bypass its gate are refused, `T`
 armings included, until a granted `startup end`; use the shared console. A failed placement reports unavailable startup
 storage. Since 2026-12-11 the S2 firmware attaches each startup-table node's console axis

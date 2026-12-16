@@ -202,3 +202,19 @@ Reset Node of node 2. Prompt 70 remains Partial for the task-watchdog reset reas
 reboot recheck and acknowledgment, the startup stall seen on image `76fa63b3` with
 node 1 at its power-on `1017=0` (S31), and the startup write opt-in/legacy bench
 interpretation gaps stated above.
+
+## Configuration readback during startup supervision, 16 December
+
+After seven RPDO2 writes, the new binding queued a startup check while
+commissioning still needed its session. Run 862 reported an uncertain local
+withdrawal and run 867 independently found the new map on the drive.
+The native regression `configurationDuringStartupSupervision` reproduced
+the withdrawal after the first readback. The session can briefly be idle
+between transfers even though the operation still owns its sequence.
+
+`ProbeConsole::observeApplication` now passes the active commissioning
+node into `StartupChecks::advance`. Observations and immediate invalidation
+continue. Only that node's queued check waits. The regression requires all
+five readbacks, the subsequent startup check and acknowledgement requirement,
+and the unaffected peer's availability. The focused startup, probe console,
+bench console, commissioning, PDO and prompt 70 checks passed locally.

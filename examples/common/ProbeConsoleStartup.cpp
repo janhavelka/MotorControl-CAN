@@ -278,7 +278,9 @@ void ProbeConsole::observeApplication(const CanRuntimeStatus& status, const CanT
     // and each outage of a checked lane ends in exactly one drive_reboot or lane_returned (backlog S74).
     uint8_t losses = 0, returns = 0;
     if (startupEngaged_) {
-        startup_->advance(owner_.lastTimeUs(), status);
+        const uint32_t commissioningNode = commissioning_ && commissioning_->active()
+            ? commissioning_->target().channel.binding.endpoint.address : 0;
+        startup_->advance(owner_.lastTimeUs(), status, commissioningNode);
         const uint8_t reboots = startup_->takeRebootMask();
         losses = startup_->takeLossMask();
         returns = startup_->takeReturnMask();

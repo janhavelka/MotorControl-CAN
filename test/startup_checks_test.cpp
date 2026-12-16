@@ -28,6 +28,8 @@ struct Wire : OwnerRig::WireBase {
     bool motionModel = false;
     MoveRig::FakeDrive motors[2];
     E::AxisSession* sessions[2] = {};
+    E::ProbeCommissioning* commissioning = nullptr;
+    unsigned mapReads = 0;
     unsigned writes[2] = {}, stops[2] = {};
     static bool transmit(void* context, const M::Frame& request, O::TransportTxId id, uint32_t epoch) {
         auto& w = *static_cast<Wire*>(static_cast<OwnerRig::WireBase*>(context));
@@ -35,6 +37,40 @@ struct Wire : OwnerRig::WireBase {
         CHECK(request.payloadLength == 8 && !request.extended && !request.rtr);
         CHECK(OwnerRig::WireBase::transmit(context, request, id, epoch));
         const unsigned node = request.id - 0x601;
+        const uint16_t index = MoveRig::frameIndex(request);
+        const uint8_t sub = request.data[3];
+        if (w.commissioning && !node && ((index >= 0x1400 && index <= 0x1403) ||
+            (index >= 0x1800 && index <= 0x1803) || index == 0x1601)) {
+            // Eight live identifiers, then the seven RPDO2 writes and five matching uploads.
+            auto reply = OwnerRig::frame(0x581, 8);
+            std::memcpy(reply.data + 1, request.data + 1, 3);
+            if (request.data[0] == 0x40) {
+                if (w.writes[0] && w.commissioning->active()) ++w.mapReads;
+                uint32_t value = 0;
+                reply.data[0] = 0x43;
+                if (index == 0x1601) {
+                    if (sub == 0) { reply.data[0] = 0x4f; value = 1; }
+                    if (sub == 1) value = L::RPDO_TARGET_POSITION_WORD;
+                } else if (sub == 1) {
+                    value = (index >= 0x1800 ? 0x181 : 0x201) + (index & 3) * 0x100;
+                } else if (index == 0x1401 && sub == 2) {
+                    reply.data[0] = 0x4f;
+                    value = 1;
+                } else {
+                    CHECK(index == 0x1401 && sub == 5);
+                    reply.data[0] = 0x4b;
+                    value = 1000;
+                }
+                for (unsigned i = 0; i < 4; ++i) reply.data[4 + i] = uint8_t(value >> (8 * i));
+            } else {
+                CHECK(index == 0x1401 || index == 0x1601);
+                CHECK(request.data[0] == 0x23 || request.data[0] == 0x2b || request.data[0] == 0x2f);
+                ++w.writes[0];
+                reply.data[0] = 0x60;
+            }
+            w.push(reply, w.now, epoch);
+            return true;
+        }
         if (request.data[0] == 0x80) { // Only the native timeout's cleanup abort is allowed.
             CHECK(request.data[4] == 0 && request.data[5] == 0 && request.data[6] == 4 && request.data[7] == 5);
             ++w.cleanupAborts;
@@ -54,8 +90,6 @@ struct Wire : OwnerRig::WireBase {
         ++w.uploads[node];
         if (w.silent[node])
             return true;
-        const uint16_t index = uint16_t(request.data[1]) | uint16_t(request.data[2]) << 8;
-        const uint8_t sub = request.data[3];
         if (w.motionModel && (index == 0x1001 || index == 0x603f || index == 0x2200 || index == 0x2201 ||
             index == 0x2100 || index == 0x2101 || index == 0x2102 || index == 0x6041 || index == 0x6061 ||
             index == 0x6064 || index == 0x606c || index == 0x607a || index == 0x6081 || index == 0x6083 || index == 0x6084)) {
@@ -131,6 +165,8 @@ struct Wire : OwnerRig::WireBase {
     }
     static bool guard(void* context, O::SequenceId sequence, const C::SdoTransfer& work, uint64_t now) {
         auto& w = *static_cast<Wire*>(static_cast<OwnerRig::WireBase*>(context));
+        if (w.commissioning && work.direction == C::SdoDirection::DOWNLOAD)
+            return w.commissioning->preflight(sequence, work, now);
         for (auto* session : w.sessions) {
             if (!session) continue;
             const auto held = session->sequence();
@@ -168,7 +204,11 @@ struct Rig {
             CHECK(transfer.direction == C::SdoDirection::UPLOAD && transfer.requireUploadReview);
             CHECK(((transfer.index >= 0x1600 && transfer.index <= 0x1603) ||
                    (transfer.index >= 0x1a00 && transfer.index <= 0x1a03)) && transfer.subindex <= 4);
-            return r.services.authorizeUploadExperiment(slot, transfer, generation, ++r.grants[slot], time);
+            // Continue from the channel's grant even if commissioning ran since startup.
+            uint32_t serial = 0, operation = 0;
+            CHECK(r.services.lastExperiment(slot, serial, operation));
+            ++r.grants[slot];
+            return r.services.authorizeUploadExperiment(slot, transfer, generation, serial + 1, time);
         }, this);
     }
     void begin(bool stopOthers = true) {
@@ -676,8 +716,9 @@ struct MotionRig : Rig {
     E::CanRuntimeMotion runtime;
     E::AxisSettingsStore store;
     E::ApplicationEventLog log;
-    explicit MotionRig(bool stopOthers) : first(app, owner), second(app, owner), console(app, owner, platform),
-        job(ingress), runtime(console, owner, ingress, job) {
+    explicit MotionRig(bool stopOthers, bool prepareMotion = true)
+        : first(app, owner), second(app, owner), console(app, owner, platform),
+          job(ingress), runtime(console, owner, ingress, job) {
         wire.motionModel = true;
         wire.sessions[0] = &first.session;
         wire.sessions[1] = &second.session;
@@ -685,13 +726,19 @@ struct MotionRig : Rig {
         CHECK(console.attachDevice(device));
         CHECK(console.attachStartup(startup, table, store, log, E::ApplicationEventStore()));
         table.axes[0].mode = table.axes[1].mode = 1;
+        if (!prepareMotion) table.axes[0].expectRpdo = E::ExpectPolicy::REPORT;
         auto options = MoveRig::reads();
         options.identityWidths = L::IdentityWidths::MEASURED_U8;
         CHECK(device.setReadOptions(options));
         CHECK(console.beginStartup(now, 50000, 1000000, stopOthers));
+        if (!prepareMotion) {
+            // Keep the commissioning session's operation numbers continuous across startup.
+            CHECK(device.target(0, first.target));
+            CHECK(app.openAxis(first.session, first.target, L::SettingsModel::CL86_C, now));
+        }
         for (unsigned i = 0; i < 2000 && startup.busy(); ++i) tick();
         CHECK(startup.ready() && !wire.writes[0] && !wire.writes[1]);
-        arm(0); arm(1);
+        if (prepareMotion) { arm(0); arm(1); }
         E::CanRuntimeMotion::Board board;
         board.context = this;
         board.check = [](void* context, const E::CanCommand& command, const E::ConsoleLine*, uint64_t time, uint64_t&) -> const char* {
@@ -716,6 +763,9 @@ struct MotionRig : Rig {
         wire.now = now;
         CHECK(app.service(now));
         console.service(now);
+        // Commissioning progresses in the console turn, before runtime observes startup.
+        if (wire.commissioning && wire.commissioning->active())
+            wire.commissioning->service(now);
         CHECK(E::canRuntimeService(ingress, runtime.executor(), now));
         retireWireStorage();
     }
@@ -799,6 +849,48 @@ struct MotionRig : Rig {
         return command;
     }
 };
+// Run 862: a configuration epoch change schedules a startup check while commissioning
+// still owns the sequence. Its readback has idle turns between individual uploads.
+void configurationDuringStartupSupervision() {
+    scenario = "RPDO2 readback under startup supervision";
+    MotionRig r(false, false);
+    auto& axis = r.first;
+    E::KeptPdoIdentifiers ids;
+    E::ProbeCommissioning helper(r.owner, r.services, axis.session, axis.target);
+    r.wire.commissioning = &helper;
+    CHECK(r.console.attachPdoIdentifiers(ids) && r.console.attachCommissioning(helper));
+    r.beat(1);
+    r.tick();
+    E::RpdoPlan plan;
+    plan.review.scope = L::PdoConfigurationScope::ISOLATED_EXPERIMENT;
+    plan.review.fixtureRecord = plan.review.firmwareRecord = plan.review.procedureRecord = 1;
+    plan.review.authorizationRecord = plan.review.targetTrialRecord = 1;
+    plan.request.number = 2;
+    plan.request.cobId = 0x301;
+    plan.request.count = 1;
+    plan.request.words[0] = L::RPDO_TARGET_POSITION_WORD;
+    plan.request.transmissionType = 1;
+    plan.request.eventTimer = 1000;
+    plan.write = MoveRig::reads();
+    plan.maximumAgeUs = MoveRig::LEAD;
+    CHECK(helper.startRpdo(plan, r.now, r.now + MoveRig::LEAD));
+    bool queued = false;
+    for (unsigned i = 0; i < 300 && helper.active(); ++i) {
+        r.tick();
+        if (r.wire.mapReads && helper.active()) {
+            uint64_t since = 0;
+            queued |= r.startup.wait(0, r.now, since) == E::StartupWait::QUEUED;
+            CHECK(!r.startup.allowsMotion(0) && !r.startup.report(0).released);
+        }
+    }
+    CHECK(helper.rpdo() && helper.rpdo()->mapConfirmed && !helper.rpdo()->uncertain);
+    CHECK(queued && r.wire.writes[0] == 7 && r.wire.mapReads == 5);
+    CHECK(!r.startup.allowsMotion(0));
+    for (unsigned i = 0; i < 2000 && r.startup.busy(); ++i) r.tick();
+    CHECK(r.startup.report(0).outcome == E::StartupOutcome::ACK_REQUIRED);
+    CHECK(!r.startup.allowsMotion(0) && r.startup.allowsMotion(1));
+    scenario = "startup runtime";
+}
 void rebootWhileMoving(bool stopOthers) {
     scenario = stopOthers ? "reboot stops peer" : "reboot permits peer";
     MotionRig r(stopOthers);
@@ -852,6 +944,7 @@ int main() {
         mismatches(); evidenceAge();
         reboot(true); reboot(false);
         bootDuringStartup(); reviewRequired(); controllerLossDuringStartup();
+        configurationDuringStartupSupervision();
         rebootWhileMoving(true); rebootWhileMoving(false);
     }
     std::printf("startup checks: %u assertions\n", checks);

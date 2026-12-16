@@ -15,6 +15,10 @@ and measurements. Repository links describe current `main`.
 
 ## Unreleased
 
+- Fixed a startup check that could interrupt RPDO configuration after all seven
+  writes reached a drive. The recheck now waits for the readbacks on that node.
+  Motion stays blocked until the new configuration has been reviewed.
+
 - The ESP-IDF S3 probe now uses size optimization, as the S2 probe does.
   This keeps the console within the default 1 MiB application partition.
 
