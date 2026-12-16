@@ -786,7 +786,8 @@ class FirmwareBuildTests(unittest.TestCase):
                                  CONFIG_UART_ISR_IN_IRAM=None))
         # Review B-D3: the S3 flash size lives only in its target defaults; the gate checks it.
         s3 = checker.sdkconfig_values(ROOT / "examples/probe_idf/sdkconfig.defaults.esp32s3")
-        self.assertEqual(s3, {"CONFIG_ESPTOOLPY_FLASHSIZE_8MB": "y"})
+        self.assertEqual(s3, {"CONFIG_ESPTOOLPY_FLASHSIZE_8MB": "y", "CONFIG_COMPILER_OPTIMIZATION_SIZE": "y"})
+        self.assertEqual(checker.SHARED_IDF_BUILDS["idf"]["sdkconfig"]["CONFIG_COMPILER_OPTIMIZATION_SIZE"], "y")
         self.assertEqual(checker.SHARED_IDF_BUILDS["idf"]["sdkconfig"]["CONFIG_ESPTOOLPY_FLASHSIZE"], '"8MB"')
         shared = checker.sdkconfig_values(ROOT / "examples/probe_idf/sdkconfig.defaults")
         self.assertNotIn("CONFIG_IDF_TARGET", shared)  # The build selects its target.

@@ -12,7 +12,9 @@ special [S2 bench image](../s2_bench/README.md) is a different program.
 Use ESP-IDF **5.5.5** at `b774170ff46c393eeb5e495ea37936038d3f4f4f` and its
 exported Python/tool environment. Select the target with `-DIDF_TARGET`; the
 shared `sdkconfig.defaults` has no target, and `sdkconfig.defaults.<target>` adds
-the flash layout (S3: 8 MB; S2: 4 MB DIO). The default build is a compile fixture:
+the flash layout (8 MB on S3 and 4 MB DIO on S2). Both targets optimize for
+size to fit the shared console into the stock 1 MiB application partition.
+The default build is a compile fixture.
 `CONFIG_MOTORCONTROLCAN_COMPILE_FIXTURE=y` disables CAN, including if the image is
 flashed. The expected diagnostic is:
 

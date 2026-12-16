@@ -253,7 +253,7 @@ S2_FLASH.update(S2_MEMORY_SAVINGS)
 # sdkconfig.defaults.esp32s3: the N8 no-PSRAM fixture. These S3 builds select no esp_psram
 # component, so the pinned SDK writes no CONFIG_SPIRAM line at all.
 S3_FLASH = {"CONFIG_IDF_TARGET": '"esp32s3"', "CONFIG_ESPTOOLPY_FLASHSIZE": '"8MB"', "CONFIG_SPIRAM": UNDECLARED,
-            "CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ": "240"}
+            "CONFIG_COMPILER_OPTIMIZATION_SIZE": "y", "CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ": "240"}
 # The isolated consumer's reviewed C++ settings (test/idf_consumer/sdkconfig.defaults).
 COMPONENT_SDKCONFIG = {"CONFIG_IDF_TARGET": '"esp32s3"', "CONFIG_COMPILER_CXX_EXCEPTIONS": NOT_SET,
                        "CONFIG_COMPILER_CXX_RTTI": NOT_SET}

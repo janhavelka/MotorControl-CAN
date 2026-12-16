@@ -1,2 +1,4 @@
 # ESP32-S3 N8 / no-PSRAM compile fixture; not an installed board fact.
 CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+# Keep the shared console within the default 1 MiB application partition.
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y

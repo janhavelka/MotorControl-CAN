@@ -15,6 +15,9 @@ and measurements. Repository links describe current `main`.
 
 ## Unreleased
 
+- The ESP-IDF S3 probe now uses size optimization, as the S2 probe does.
+  This keeps the console within the default 1 MiB application partition.
+
 - Added a reviewed signed target-position read and an isolated CL86-C RPDO2
   experiment. An explicit trial record separates the type-1 target map from
   asynchronous controlword settings. No synchronized start is enabled.
