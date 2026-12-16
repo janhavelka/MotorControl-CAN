@@ -390,7 +390,7 @@ and enforce the chosen rule without hiding an exception.
 
 ### A19 — P3: CANopen's default identifier set is not fixed
 
-**Where:** [63](../../63_mixed_protocols.md), facts, lines 11–15.
+**Where:** [63](63_mixed_protocols.md), facts, lines 11–15.
 
 The prompt calls the per-node ranges fixed and `0x680–0x6DF` clean. The original
 EDS has writable PDO COB-IDs, and the pinned

@@ -114,7 +114,8 @@ remap, motion or automatic restoration accompanies it.
 
 ## Buffered RPDO starts remain gated
 
-M09 lacks a reviewed controlword-only RPDO map. Q28 also lacks measured remote
+The [December trials](bench/20261210-attended/README.md) confirmed a controlword-only
+RPDO4 map and an asynchronous quick stop on one stationary drive. Q28 still lacks measured remote
 buffering, event-timer and withdrawal semantics. No start RPDO is sent by this
 implementation. A later start implementation must prove every required RPDO
 actually left locally before sending one SYNC and must inhibit all later SYNC
@@ -127,12 +128,6 @@ explicit target/readback plan. The common-start trial additionally needs the M09
 controlword map, a bounded motion/stop plan and independent skew evidence.
 Prompt56 owns the reviewed throughput changes and their timing evidence.
 No slower run or fake success qualifies the requested 10 ms rate.
-
-Prompt54's explicit request permits collecting the bounded pre-optimization
-10 ms measurements now, using the existing owner and its unchanged cutoffs.
-This does not claim prompt56 is implemented or close Q27. A missed slot ends
-the schedule and its failed measurement is retained. Complete sample provenance
-and actual wire timing remain separate evidence requirements.
 
 ### Current two-node qualification
 

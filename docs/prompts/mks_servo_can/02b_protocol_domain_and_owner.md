@@ -2,7 +2,7 @@
 
 Execute this stage under the [execution contract](execution_contract.md).
 Status: NOT STARTED. Run after 02. This stage registers the profile. Owner admission consumes seam S9 of
-main-sequence [prompt 63](../63_mixed_protocols.md) with the MKS extension that prompt records under "Requests from
+main-sequence [prompt 63](../archive/v2/63_mixed_protocols.md) with the MKS extension that prompt records under "Requests from
 family promptsets (2026-11-19)", once it has landed and its checks passed, whatever that prompt's overall state
 ([shared README](../canopen_shared/README.md) "Consume"): its identifier plan, plan-matched receive route, raw
 transmit kind and restart and bus-off notification, extended by an exclusive non-CANopen domain over the whole

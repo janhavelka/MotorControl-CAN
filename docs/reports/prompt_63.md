@@ -1,14 +1,15 @@
 # Prompt 63 report: other CAN protocols on the same bus as CANopen
 
-State: Partial. The owner supports shared and exclusive raw domains. The
-item 6 bench trial ran once on 2026-12-05 (prompt 66) as an observation on two
-specimens and one firmware; see [Physical remainder](#physical-remainder).
+**Complete for the owner and the requested fixture observation, 2026-12-16.**
+The owner supports shared and exclusive raw domains. The
+[third mixed-frame run](#third-observation-with-statusword-reads) includes
+statusword samples on both sides of the test on two CL86-C drives of one firmware.
 [Owner domain contract](../can_owner.md#raw-protocol-domains)
 
 ## Starting point
 
 - Starting revision: `fcca8db1` on `main` (equal to `origin/main`).
-- Prompt: [63_mixed_protocols.md](../prompts/63_mixed_protocols.md), read in full.
+- Prompt: [63_mixed_protocols.md](../prompts/archive/v2/63_mixed_protocols.md), read in full.
 - Consumed artifacts: prompt 46 (Complete software scope; non-CANopen consumer fixtures), prompt 55 (Complete;
   owner restart entry point, reuse policy and presence). Both artifacts exist and their checks passed. Prompt 51
   (Partial) supplies the SYNC producer whose arming item 5 must observe; its schedule exists.
@@ -209,3 +210,26 @@ node, no write), found the predefined 11-bit set on both nodes: SYNC `080`, EMCY
 TPDO1 to 4 and RPDO1 to 4 at their defaults, with only TPDO1 (`6041`, `6061`, `6064`) and RPDO1 (`6040`, `6060`,
 `6098`, `607A`) mapped. The read was refused (`reserved`) while bench axis sessions were held and admitted after
 `close-sessions`.
+
+## Third observation with statusword reads
+
+The [2026-12-10 campaign](../bench/20261210-attended/README.md) on image K
+includes the following evidence in [runs.zip](../bench/20261210-attended/runs.zip).
+
+| Runs | Observation |
+| --- | --- |
+| 044–053 | The `6041` replies read `8050` on node 2 and `C031` on node 1. |
+| 056 | Both nodes completed 95 communication uploads each, including the configured PDO, SYNC, EMCY and SDO identifiers. |
+| 058 | The five test frames were transmitted once each. No replies, EMCYs or boot-ups were recorded. TEC and REC were zero before and after the test. |
+| 059–061 | Both statuswords matched their earlier values. The controller remained active with zero TEC and REC. |
+
+These are samples taken before and after the test. They cannot exclude a transient
+between reads or establish compatibility with another protocol or firmware.
+
+The archive review checked `CanBusOwner::activateRawDomain` and
+`test/mixed_protocol_test.cpp`. MotorControl-RS at `0f2aed1` had two untracked
+example manifests. Its `examples/common/RtuRunner.h::Runner` keeps a foreign
+frame distinct from a settled transaction. CAN preserves that distinction and
+routes by identifier and format. FieldCore-node at `6cdcfb66` was clean. Its
+`src/rs485/Rs485Task.cpp::bindingIndex` dispatches by local device identity.
+The CAN owner likewise leaves protocol interpretation to the bound service.

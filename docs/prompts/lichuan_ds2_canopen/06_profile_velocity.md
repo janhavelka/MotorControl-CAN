@@ -67,7 +67,7 @@ words. MULTIDRIVE rows 35, 52, 59 and 73 apply. This stage does not broaden any 
    survives cancellation, failure, recovery, a lost start reply and acknowledgement-only completion while any enable
    word may have left; the result says whether a stop was never or possibly transmitted and never reports success
    while the drive may still run. Changing `60FF` while enabled is undocumented: a zero target is neither a stop nor
-   offered here, and speed changes stay UNSUPPORTED until [prompt 52](../52_motion_changes.md)'s vocabulary and DS2
+   offered here, and speed changes stay UNSUPPORTED until [prompt 52](../archive/v2/52_motion_changes.md)'s vocabulary and DS2
    evidence exist.
 6. Uncertainty. A lost enable word leaves start execution `UNKNOWN` and a stop obligation; a lost stop leaves
    `needsStop` with execution unknown. Never repeat the enable or a transmitted stop automatically. Local cancel does

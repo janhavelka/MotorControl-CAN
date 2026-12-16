@@ -3,7 +3,7 @@
 Execute this stage under the [execution contract](execution_contract.md).
 Status: NOT STARTED. Runs after 03, 04, 04b and 07 item 8 (limit admission). NT-D10, NT-D18 and NT-D19 directly affect it.
 Follow [prompt 60](../60_user_units.md) for host-side user units and
-[prompt 52](../52_motion_changes.md) for later change operations.
+[prompt 52](../archive/v2/52_motion_changes.md) for later change operations.
 
 ## Work
 

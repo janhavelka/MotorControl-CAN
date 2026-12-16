@@ -1,6 +1,8 @@
+> Completed prompt of promptset version 2, archived on 2026-12-16 for traceability. Do not execute this copy. [PROGRESS](../../PROGRESS.md) records its state. [Report 52](../../../reports/prompt_52.md) describes the results and limits. The [prompt index](../../README.md) lists the active prompts. Relative links in this copy point to the current files.
+
 # Prompt 52 Changes of velocity, ramps and targets during motion
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [29](archive/v2/29_device_evidence.md), [33](33_position_moves.md), [35](archive/v2/35_velocity.md), [42](archive/v2/42_cli_motion_routes.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [29](29_device_evidence.md), [33](../../33_position_moves.md), [35](35_velocity.md), [42](42_cli_motion_routes.md).
 
 ## Objective and boundaries
 
@@ -16,12 +18,12 @@ console route. Openness means every capability the drive can offer is reachable:
 operations, undocumented behavior through an explicit, recorded experiment scope that measures it, never by hiding it
 and never by claiming it as qualified.
 
-Lichuan facts ([on-the-fly study](../reports/2026-11-12_on_the_fly_changes.md)): EN86/ZH86 p12 document bit 5 (0:
+Lichuan facts ([on-the-fly study](../../../reports/2026-11-12_on_the_fly_changes.md)): EN86/ZH86 p12 document bit 5 (0:
 update after the current curve, 1: update immediately) with arrows only from `000F` (`15->63`, `15->127`); not
 documented are bit 9, a set-point buffer, what clearing bit 4 does during a curve, and whether a `60FF` change while
 running takes effect. The EDS allows `6040`, `607A`, `6081`, `6083`, `6084` and `60FF` in PDOs. The library refuses
 immediate update today because a second set-point needs bit 4 to fall during the curve. Negative velocity as such is
-[prompt 59](59_velocity_range_direction.md)'s work (the user asked on 2026-11-12 for velocity mode to allow it once the
+[prompt 59](../../59_velocity_range_direction.md)'s work (the user asked on 2026-11-12 for velocity mode to allow it once the
 datasheet treatment is settled or measured); a relative change mid-curve, reversal and a `60FF` sign change or zero
 during a run stay refused here until measured (backlog F15).
 
@@ -36,10 +38,10 @@ For this prompt, refresh MotorControl-RS HEAD and dirty state and read its posit
 authoritative for common names. Inspect FieldCore-node read-only for motion integration. If HEAD, dirty state and seam
 match the last recorded row, write "unchanged since prompt N" and do not reread. A sibling row must name a behavior
 adopted or rejected, with path and symbol. This does not relax vendor evidence, safety, uncertainty or verification
-rules. Reopen EN86/ZH86 p12-13 and the EDS for every bit and object used, the [multi-axis and SYNC survey](../reports/2026-11-12_multiaxis_sync_survey.md)
+rules. Reopen EN86/ZH86 p12-13 and the EDS for every bit and object used, the [multi-axis and SYNC survey](../../../reports/2026-11-12_multiaxis_sync_survey.md)
 for other libraries' set-point handling, and N5's set-point handshake only as contrast. Apply
-[CONVENTIONS.md](CONVENTIONS.md), [MULTIDRIVE.md](MULTIDRIVE.md), [DOCUMENTATION.md](DOCUMENTATION.md),
-[MAINTAINABILITY.md](MAINTAINABILITY.md) and [DELEGATION.md](DELEGATION.md). Record gates Q22 to Q26 (backlog F01)
+[CONVENTIONS.md](../../CONVENTIONS.md), [MULTIDRIVE.md](../../MULTIDRIVE.md), [DOCUMENTATION.md](../../DOCUMENTATION.md),
+[MAINTAINABILITY.md](../../MAINTAINABILITY.md) and [DELEGATION.md](../../DELEGATION.md). Record gates Q22 to Q26 (backlog F01)
 before any implementation depends on them.
 
 ## Implement

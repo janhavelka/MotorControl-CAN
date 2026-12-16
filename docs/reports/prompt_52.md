@@ -1,10 +1,10 @@
 # Prompt 52: changes during motion
 
-Current status: **Partial**. The [independent 52/54 audit](audit_52_54.md)
-corrects the earlier Complete verdict: initial Q26 ramp-change meaning remains
-unmeasured. Bare ramp writes are not an edge-applied active-ramp experiment.
-The audit also fixes a queued change refusal that could suppress the run's stop.
-The dated implementation and hardware results below remain historical evidence.
+**Complete for the software and initial experiments, 2026-12-16.**
+The [independent 52/54 audit](audit_52_54.md) reopened the initial ramp experiment
+because bare writes left the effect of a new set-point unknown. The
+[December trials](#ramp-changes-with-a-new-set-point) answer that question for one
+specimen. Prompt 54 retains repeatability and finished-operation qualification.
 
 Scope: bounded typed operations, console routes and the initial physical
 experiments required here. Ordinary Q22-Q26 capabilities remain closed unless
@@ -217,10 +217,9 @@ capacity, independent standstill or displacement. Per-field gates retain those
 limits. Other models/firmware remain unqualified. Prompt 59 owns initial reverse
 and range behavior; F15 mid-run sign changes, reversal and zero stay refused.
 
-Node1 requires an externally established fresh server session before further
+At the end of the November trials, node 1 required a fresh server session before further
 SDO work or restoration of its temporary TPDO1 type. Host reset and normal
-heartbeat are insufficient. This operator-dependent obligation is separate from
-the completed node2 experiments and remains in the current bench handoff.
+heartbeat were insufficient. The December campaign records the later power cycles.
 
 Work stays on `main`; the source checkpoint was synchronized before the
 implementation. The final commit contains the code, tests, documentation,
@@ -236,3 +235,24 @@ the speed change the end deceleration took about 1.5 s with `6084` at 500 ms, wh
 the new target after the first completed (Q24). In mode 3 `6083` behaved as time per change: about 1.1 s for
 30 to 45 and for 30 to 60 rpm at 1000 ms (Q26). Case 2 was not run. These are single runs on one firmware;
 the gates stay open for the ledger review and F13's finished-operation qualification.
+
+## Ramp changes with a new set-point
+
+On 2026-12-15, node 2 accepted a new set-point with the same target during a
+30 rpm move. In [runs 714 and 717](../bench/20261210-attended/README.md)
+the host changed acceleration time from 2000 to 500 ms or deceleration time from
+500 to 2000 ms, respectively. Both captures show the changed parameter, the
+unchanged target and `003F` after `000F`. The drive acknowledged the set-point.
+The position samples and camera tracking matched the **old** ramps. Run 719
+read back the changed values. A stored parameter change therefore does not
+establish that the active trajectory changed. Keep that capability closed.
+F13 still covers the unexplained deceleration after a speed change and repeatability.
+
+The archive review checked the [raw records](../bench/20261210-attended/runs.zip)
+against `prepareMoveReplacement`, `prepareVelocityChange` and the owner tests in
+`test/axis_change_test.cpp`. MotorControl-RS at `0f2aed1` had two untracked example
+manifests. Its `src/profiles/ess_rs/Position.cpp::prepareNative` checks the original
+operation and qualified stored profile. CAN keeps those checks with its own
+set-point handshake. FieldCore-node at `6cdcfb66` was clean. Its
+`src/devices/rs485_motor/Rs485MotorModule.cpp::startMotor` checks target identity
+and deadline before admission, a boundary also used here.

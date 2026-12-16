@@ -131,7 +131,7 @@ that FFH has no menu item (MK109 p.21-29).
 
 ### Proposed changes outside this directory (for the lead)
 
-1. [Prompt 63](../63_mixed_protocols.md), paragraph "Requests from family promptsets (2026-11-19)": after "a per-frame
+1. [Prompt 63](../archive/v2/63_mixed_protocols.md), paragraph "Requests from family promptsets (2026-11-19)": after "a per-frame
    TX disposition for each admitted frame;" insert "retirement of a queued or handed-off frame with proof that it
    cannot transmit later (a final `TxReport` or `Transport::retire`), or a disposition saying that a later
    transmission is not excluded, so a superseded MKS start cannot follow an MKS stop unreported; each routed frame
@@ -236,7 +236,7 @@ Each finding of [audit `aud-20261119-192905-1c8982`](audit.md#round-4) was check
 since `ed32d654`; their hashes match the report), the [reference review](../../reference/mks_servo_can/review.md)
 sections 5, 11, 12 and 14, the original pages through the pack's page-marked MK109 extract where a device claim is
 involved (p.25-26, p.36, p.46, p.49, p.56, p.89, p.100, p.104, p.106-107), the owner types in
-[CanBusTypes.h](../../../adapters/owner/CanBusTypes.h) as cited by 02b, and [prompt 63](../63_mixed_protocols.md) at
+[CanBusTypes.h](../../../adapters/owner/CanBusTypes.h) as cited by 02b, and [prompt 63](../archive/v2/63_mixed_protocols.md) at
 `c67e48dd`, where the lead applied F8's producer side. Under the user's direction of 2026-11-19 every verified high
 finding is fixed; the medium F7 and F9 were cheap and clearly right and are fixed too. Only this set's files changed:
 stages 02b, 04, 05, 06, 07, 08, 09, 10 and 12B, the README and these two audit files. No shared contract, main prompt,
@@ -317,7 +317,7 @@ Each finding of [audit `aud-20261119-195548-b9573d`](audit.md#round-5) was check
 since `56a3d3cf`; their hashes match the report), the [reference review](../../reference/mks_servo_can/review.md)
 sections 6, 11 and 14, the original pages through the pack's page-marked MK109 extract where a device claim is
 involved (p.2, p.14, p.27-28, p.35, p.37, p.39, p.41, p.68, p.70, p.72, p.80-81, p.106-107), canopen_shared 02
-"Operation admission" (timed runs, lines 119-143) and [prompt 63](../63_mixed_protocols.md) Implement 5. Under the
+"Operation admission" (timed runs, lines 119-143) and [prompt 63](../archive/v2/63_mixed_protocols.md) Implement 5. Under the
 user's direction of 2026-11-19 every verified high finding is fixed; the lead's brief for this round fixed the
 default for F3's 3BH question and the shape of the F1, F2, F4, F7-F11 fixes, and each was checked against the files
 before it was applied. Only this set's files changed: stages 02, 02b, 04, 05, 06, 07, 08, 09, 10, 11 and 12A, the
@@ -401,7 +401,7 @@ sections 5, 6, 8 and 11, the original pages through the pack's page-marked extra
 (MK109 p.2, p.25, p.27, p.56, p.68, p.80-81, p.84-85, p.90, p.94, p.98, p.102, p.106-107; MK109A p.71),
 `TxReport` and `Transport` in [CanBusTypes.h](../../../adapters/owner/CanBusTypes.h), canopen_shared 02 "Operation
 admission" timed runs as revised in `d2be8211` (theme 19 of its
-[audit application](../canopen_shared/audit_application.md)) and [prompt 63](../63_mixed_protocols.md) Implement 5
+[audit application](../canopen_shared/audit_application.md)) and [prompt 63](../archive/v2/63_mixed_protocols.md) Implement 5
 and "Verify and exit". Under the user's direction of 2026-11-19 every verified high finding is fixed, and the cheap
 medium one too. The lead's brief for this round fixed F4 (below), cited theme 19 for F5, chose the one-participant
 branch for F6, made F7 a prompt 63 change with a consumer gate here, and asked for F1-F3 and F8-F10 to reuse the
@@ -441,7 +441,7 @@ Counts: 10 accepted, 0 accepted in part, 0 rejected, 0 deferred. F7's producer w
 
 ### Proposed change outside this directory (for the lead): prompt 63, F7
 
-Exact wording for [prompt 63](../63_mixed_protocols.md); 02b step 3 names these tests in its consumer gate.
+Exact wording for [prompt 63](../archive/v2/63_mixed_protocols.md); 02b step 3 names these tests in its consumer gate.
 
 - "Requests from family promptsets (2026-11-19)", after "and restart and bus-off notification to the domain's
   service.": "Activation of the exclusive domain also needs, checked atomically at the owner boundary, an interface

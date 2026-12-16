@@ -38,7 +38,7 @@ decides completion evidence per dialect. MULTIDRIVE rows 9, 10, 33, 34, 52 and 6
    `6081` and the ramp words of the chosen policy, each confirmed; then the trigger word 31 (bit 4 rising, bit 5 0,
    bit 6 0) for absolute or 95 (bit 6 1) for relative, only from 04's trigger predecessor (item 10: an acknowledged
    0x000F in the caller's controlword history). Words 63 and 127 (bit 5, change set
-   immediately) are a change operation and stay UNSUPPORTED here; [prompt 52](../52_motion_changes.md)'s per-profile
+   immediately) are a change operation and stay UNSUPPORTED here; [prompt 52](../archive/v2/52_motion_changes.md)'s per-profile
    change vocabulary owns them later. Never raise bit 4 again for a lost trigger.
 6. Acknowledgement and rearm. In `DS2C_TABLE` bit 12 "target position effective" is documented, unqualified
    acknowledgement evidence; a stale high bit 12 is not new evidence. `IBL60_TABLE` has no bit 12, so the trigger's

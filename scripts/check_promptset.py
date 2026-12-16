@@ -7,6 +7,7 @@ import configparser
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -15,11 +16,18 @@ from urllib.parse import unquote
 
 
 def maintained_markdown(root):
-    """Scan source documents, excluding only root development-output directories."""
+    """Scan this checkout's documents, excluding build output and linked Git worktrees."""
     for entry in sorted(root.iterdir()):
         if entry.name in {".git", ".build", "build", ".install", "dist"}:
             continue
-        if entry.is_dir():
+        if entry.name == ".claude" and entry.is_dir():
+            # Each linked checkout has its own references, link roots and prompt sequence.
+            for directory, children, files in os.walk(entry):
+                folder = Path(directory)
+                if folder == entry / "worktrees":
+                    children[:] = [name for name in children if not (folder / name / ".git").is_file()]
+                yield from (folder / name for name in sorted(files) if name.endswith(".md"))
+        elif entry.is_dir():
             yield from sorted(entry.rglob("*.md"))
         elif entry.suffix == ".md":
             yield entry

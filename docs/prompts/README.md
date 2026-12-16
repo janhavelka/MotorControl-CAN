@@ -1,6 +1,6 @@
 # MotorControl-CAN implementation prompts 1-78
 
-Execute the numbered files below in ascending **numeric order** among ready work. Finish each ready prompt; if blocked, preserve its remaining scope, advance only to independent work within the assignment, and return when evidence arrives under COMMON. This checkout resumes from [PROGRESS.md](PROGRESS.md), with earlier Partial obligations retained. Complete prompts were moved to `archive/v2/` behind a do-not-execute banner and carry `"archived": true` in [SEQUENCE.json](SEQUENCE.json): on 2026-12-07 those no open prompt cited, and on 2026-12-08 every prompt whose software is complete, with its remaining hardware, owner and vendor checks named in its [PROGRESS](PROGRESS.md) row. Their rows below link the archived copy for traceability and they are not executed again; open prompts and family promptsets link the archived copy where they cite its contract. The [roadmap](../roadmap.md#what-comes-next) shows what comes next. Names use `1_...md` through `78_...md`; filesystem alphabetical order is not the execution order. [START_HERE.md](START_HERE.md) provides copyable instructions for one prompt, a range or the whole sequence.
+Execute the numbered files below in ascending **numeric order** among ready work. Finish each ready prompt; if blocked, preserve its remaining scope, advance only to independent work within the assignment, and return when evidence arrives under COMMON. This checkout resumes from [PROGRESS.md](PROGRESS.md), with earlier Partial obligations retained. Complete prompts were moved to `archive/v2/` behind a do-not-execute banner and carry `"archived": true` in [SEQUENCE.json](SEQUENCE.json): 30 on 2026-12-07, 25 on 2026-12-08 and prompts 52 and 63 on 2026-12-16. Each [PROGRESS](PROGRESS.md) row identifies any remaining hardware, owner or vendor checks. Their rows below link the archived copy for traceability and they are not executed again; open prompts and family promptsets link the archived copy where they cite its contract. The [roadmap](../roadmap.md#what-comes-next) shows what comes next. Names use `1_...md` through `78_...md`; filesystem alphabetical order is not the execution order. [START_HERE.md](START_HERE.md) provides copyable instructions for one prompt, a range or the whole sequence.
 
 Every prompt includes its objective/boundaries, exact prerequisites, targeted source audit, concrete implementation work, tests, documentation, delegation and commit/sync closure. [COMMON.md](COMMON.md) applies in full. Read relevant shared contract sections and source deltas, rather than reloading every historical audit. Complete the current owned work before marking it done; a later integration review is not permission to defer component tests or leave stubs.
 
@@ -186,7 +186,7 @@ Prerequisites name the earlier results a prompt consumes, under the usable-prere
 | 49 | [User documentation and package audit](archive/v2/49_documentation_package_audit.md) | 42, 44, 46 |
 | 50 | [Final independent release-candidate review](archive/v2/50_final_review.md) | 49 |
 | 51 | [Host SYNC producer and synchronous PDO operation](51_sync_producer.md) | 17, 24, 38, 42 |
-| 52 | [Changes of velocity, ramps and targets during motion](52_motion_changes.md) | 29, 33, 35, 42 |
+| 52 | [Changes of velocity, ramps and targets during motion](archive/v2/52_motion_changes.md) | 29, 33, 35, 42 |
 | 53 | [Multi-axis operation, configurable capacity and group stop](archive/v2/53_multi_axis.md) | 42, 45, 51 |
 | 54 | [Hardware qualification of SYNC, motion changes and multi-axis operation](54_hardware_sync_multiaxis.md) | 48, 51, 52, 53 |
 | 55 | [Communication self-repair, node presence and retry policy](archive/v2/55_self_repair.md) | 24, 42, 45 |
@@ -197,7 +197,7 @@ Prerequisites name the earlier results a prompt consumes, under the usable-prere
 | 60 | [User units for speed and acceleration](60_user_units.md) | 10, 59 |
 | 61 | [Node setting, bitrate procedure, command-PDO maps and save trials](61_drive_configuration.md) | 38, 39, 41, 42 |
 | 62 | [Wired stop line and host-loss watchdog](archive/v2/62_stop_line.md) | 21, 42, 53 |
-| 63 | [Other CAN protocols on the same bus as CANopen](63_mixed_protocols.md) | 46, 55 |
+| 63 | [Other CAN protocols on the same bus as CANopen](archive/v2/63_mixed_protocols.md) | 46, 55 |
 | 64 | [Common axis interface for several drive brands](archive/v2/64_common_axis_interface.md) | 46, 53 |
 | 65 | [Optional library package for the bus code and the axis API](archive/v2/65_application_package.md) | 49, 64 |
 | 66 | [Hardware qualification of self-repair, regular operations and configuration](66_hardware_regular_operation.md) | 54, 55, 56, 57, 58, 59, 60, 61, 62, 63 |

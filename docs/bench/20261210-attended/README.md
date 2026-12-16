@@ -1,4 +1,4 @@
-# Saves, node and bitrate changes, factory restore and checked startup on the S2 fixture (2026-12-10 to 2026-12-14)
+# Saves, node and bitrate changes, factory restore and checked startup on the S2 fixture (2026-12-10 to 2026-12-16)
 
 The fixture is the ESP32-S2 bench board on COM15 (ESP-Prog2 serial `94A990398B40`, chip ESP32-S2FH4 revision
 v1.0, MAC `dc:b4:d9:b5:a6:ce`, host UART 2,000,000 baud, flashing at 115200 baud). It drives two Lichuan CL86-C
@@ -66,7 +66,7 @@ Every row is observed on the bench unless it says otherwise.
 | Release after a quick stop (57, S57), node 2 | 018 to 025 | Quick stop mid-move gave `4050`/`0014`. Enable went through `0033` to `0037`/`0000`; the retained `607A` was not resumed. The table release refused `0037`; experiment word `0006` gave `0031`/`0010`; a new enable gave `0037` again |
 | Bare `607A` (Q22, case 8) | 029 | Node 2, 364920 to 365920 at 30 rpm, bare `607A`=366420 mid-move: the move ended at 365919. Second observation after 2026-12-09 run 130 |
 | Release from a mode 3 halt (57, S58) | 032 to 042 | Node 1 was still latched at `C031`/`0015` from 2026-12-09: controlword and velocity routes were refused `why=running` (032, 035) and mode 1 `why=status` (033) until PC0 (it then read `8037`/`0001`, mode 0, 081). Node 2 halted at `9437`/`0001` in mode 3: the table release refused it ("a measured row's report in another mode", 040); experiment word `0000` (041) left `8050`/`0011` with no latch (042), unlike `0006` on 2026-12-09 run 088 |
-| Backup baseline (A1) | 044 to 061 | Reads of both nodes (044 to 053), communication baseline (056; 055 stopped on a relative plan path), `2300` read (057) and link (061) |
+| Backup baseline (A1) | 044 to 061 | Reads of both nodes (044 to 053), communication baseline (056; 055 stopped on a relative plan path), standalone `2300` read refused under Q20 (057, node 2 skipped) and link (061) |
 | Mixed identifiers (63, A6) | 058 | Third `MIXED` observation: 5 frames sent once, no replies, no EMCY, no boot-ups, TEC/REC 0/0 before and after, `verdict=observed` |
 | Markers after PC0 (B0) | 062 to 094 | PC0 fell between 061 (09:25 UTC) and 062 (09:48 UTC). Markers were refused `invalid` (062, 063, 068, 072, 074, 076) until NMT Pre-operational for node 1 (073) and node 2 (075) and the unlock plans (077 to 079). Power-up reads 081 to 094: node 1 `8037`/`0001`, mode 0, `6064` 0. See finding (d) |
 | First save on node 1 (B2) | 095 to 116 | Mode 1, release, `2201`=4000, enable, relative 1000 counts at 60 rpm with ramps 200/100 ms. 103 and 106 were refused for memory; guarded reset `100240Z`. 115: `2300` read 0, the save write was acknowledged, `2300` then read 2. 116: watch, 0 frames (no boot-up) |

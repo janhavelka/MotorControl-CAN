@@ -48,7 +48,7 @@ shared contract at `d2be8211`.
 | --- | --- | --- |
 | 01 | [Evidence and command ledger](01_evidence_and_command_ledger.md) | Pack and canopen_shared 01 inventory; no hardware |
 | 02 | [Bounded codecs and dialect tables](02_codecs_and_dialects.md) | 01 ledger and checkers; host-only |
-| 02b | [Protocol domain and owner admission](02b_protocol_domain_and_owner.md) | 02; for owner admission, seam S9 with the MKS extension that main-sequence [prompt 63](../63_mixed_protocols.md) records, landed and passed; seams S1, S2, S6 claimed or extended; registration acceptance |
+| 02b | [Protocol domain and owner admission](02b_protocol_domain_and_owner.md) | 02; for owner admission, seam S9 with the MKS extension that main-sequence [prompt 63](../archive/v2/63_mixed_protocols.md) records, landed and passed; seams S1, S2, S6 claimed or extended; registration acceptance |
 | 03 | [Reads, identity and dialect selection](03_reads_identity_and_dialect.md) | 02b; MK-D01, D05, D10, D30 gate interpretations |
 | 04 | [Enable, stop and unknown completion](04_enable_stop_and_uncertainty.md) | 02b, 03; owns the per-address motion record, admission barrier and discharge ordering that 02b and 05-10 consume; MK-D13, D17, D36 |
 | 05 | [Finite position](05_finite_position.md) | 03, 04; motion only with EndLimit established off until 07 lands; MK-D02, D14, D19, D29 |
@@ -140,7 +140,7 @@ Points of the earlier contract that the revision settles, and where this set now
 
 ## Open questions against the shared contract
 
-1. **Prompt 63 extension (S9).** [Prompt 63](../63_mixed_protocols.md) plans a second protocol beside CANopen
+1. **Prompt 63 extension (S9).** [Prompt 63](../archive/v2/63_mixed_protocols.md) plans a second protocol beside CANopen
    (Implement 1 and 3), and its tests refuse the restricted-range plans MKS needs. Its "Requests from family
    promptsets (2026-11-19)" paragraph (`6786fde1`) records the MKS extension: an exclusive non-CANopen domain on its
    own interface over the whole standard-ID space, stop precedence within that domain, a per-frame TX disposition and

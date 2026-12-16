@@ -35,6 +35,16 @@ finally:
 
 
 class PromptSequenceTests(unittest.TestCase):
+    def test_linked_checkouts_have_their_own_document_roots(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            worktrees = root / ".claude/worktrees"
+            for name in ("notes", "checkout"):
+                (worktrees / name).mkdir(parents=True)
+                (worktrees / name / "README.md").touch()
+            (worktrees / "checkout/.git").write_text("gitdir: ../metadata", encoding="utf-8")
+            self.assertEqual(list(CHECKER.maintained_markdown(root)), [worktrees / "notes/README.md"])
+
     def test_only_root_development_output_is_excluded_from_links(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -108,7 +118,7 @@ class PromptSequenceTests(unittest.TestCase):
         code, result = self.check_with()
         self.assertEqual(code, 0, result["errors"])
         self.assertEqual(result["counts"]["stages"], 78)  # Prompts 77-78 added on 2026-11-19.
-        self.assertEqual(result["counts"]["archived_stages"], 55)  # 30 archived on 2026-12-07, 25 on 2026-12-08.
+        self.assertEqual(result["counts"]["archived_stages"], 57)  # Includes 52 and 63, archived on 2026-12-16.
         # Family reference packs added on 2026-11-19 (docs/reference/<pack>/SOURCES.json), plus
         # the two canopen_supervision records added on 2026-12-15.
         self.assertEqual(result["counts"]["hashed_artifacts"], 340)

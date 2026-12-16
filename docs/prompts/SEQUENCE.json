@@ -730,6 +730,7 @@
     {
       "id": 52,
       "file": "52_motion_changes.md",
+      "archived": true,
       "title": "Changes of velocity, ramps and targets during motion",
       "depends_on": [
         29,
@@ -896,6 +897,7 @@
     {
       "id": 63,
       "file": "63_mixed_protocols.md",
+      "archived": true,
       "title": "Other CAN protocols on the same bus as CANopen",
       "depends_on": [
         46,

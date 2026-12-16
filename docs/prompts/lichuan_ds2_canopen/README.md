@@ -109,7 +109,7 @@ Five independent audit rounds on 2026-11-19 ([audit](audit.md)) were verified an
 | S3 per-binding best-effort stop shape | Default deny in the S2 commit (02b), before any DS2 binding is admitted; 04 opts in DS2's shape under `DS-DEC-3` only with its every-state review |
 | S8 shared CiA 402 helpers | 04 reviews; only an identical, evidenced helper is extracted |
 | S4 axis table and session, S5 package components | Consumed only after [prompt 64](../archive/v2/64_common_axis_interface.md) and [prompt 65](../archive/v2/65_application_package.md) |
-| S9 second protocol on one interface | Not needed: DS2 is CANopen; [prompt 63](../63_mixed_protocols.md) stays its owner |
+| S9 second protocol on one interface | Not needed: DS2 is CANopen; [prompt 63](../archive/v2/63_mixed_protocols.md) stays its owner |
 | S10 reviewed SDO reuse per binding | 02b lands or extends it; DS2 bindings keep `NONE` until a reviewed marker decision, separate from `DS-DEC-1` |
 | S11 host heartbeat producer, S12 RTR node guarding | Not needed: DS2 documents no `1016` consumer and no node guarding (DS-D32) |
 | S13 SYNC and NMT-broadcast side-effect admission | Default deny in the S2 commit (02b): no SYNC and no node-0 NMT on any interface with a DS2 binding, and no targeted NMT to a DS2 binding until 09 lands each row. The full gate is not claimed: DS2 documents no SYNC or NMT effect, so its bindings enter it as unknown and keep both refused (09, 11); until it lands DS2 shares no interface with another family |

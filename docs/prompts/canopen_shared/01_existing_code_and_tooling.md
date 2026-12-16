@@ -156,7 +156,7 @@ statusword projection. Required instead, per [ADD_DRIVE.md](../ADD_DRIVE.md) and
 [other protocols](../../audit/OTHER_CAN_PROTOCOLS.md) ("Required architecture
 consequences"): the protocol's own bounded codecs and service contexts beneath common
 motion; owner admission for its frames (today `BusRequest` carries only an
-`SdoTransfer`; [prompt 63](../63_mixed_protocols.md) owns the identifier plan, receive
+`SdoTransfer`; [prompt 63](../archive/v2/63_mixed_protocols.md) owns the identifier plan, receive
 route and raw transmit kind); its own evidence classes for `Health`; explicit no-ack,
 refresh-lease and watchdog semantics; FD as a separate adapter capability; one
 protocol domain per interface unless prompt 63's analysis admits sharing. Until prompt

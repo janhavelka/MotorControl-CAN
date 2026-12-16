@@ -4,7 +4,7 @@ Read root [AGENTS.md](../../../AGENTS.md), [COMMON.md](../COMMON.md) (including 
 [CONVENTIONS.md](../CONVENTIONS.md), [DOCUMENTATION.md](../DOCUMENTATION.md), [MAINTAINABILITY.md](../MAINTAINABILITY.md),
 [DELEGATION.md](../DELEGATION.md), [MULTIDRIVE.md](../MULTIDRIVE.md), [ADD_DRIVE.md](../ADD_DRIVE.md) "For another CAN
 protocol", the [multi-drive decision](../../multidrive_decision.md), [other CAN protocols](../../audit/OTHER_CAN_PROTOCOLS.md)
-"Required architecture consequences", [prompt 63](../63_mixed_protocols.md), the [promptset index](README.md), the
+"Required architecture consequences", [prompt 63](../archive/v2/63_mixed_protocols.md), the [promptset index](README.md), the
 [reference pack](../../reference/mks_servo_can/README.md) and [review](../../reference/mks_servo_can/review.md), then
 the selected stage. Apply the [canopen_shared](../canopen_shared/README.md) set at `a7656efb` or later: its README
 "Seams: claim, land, consume", [01](../canopen_shared/01_existing_code_and_tooling.md) "Intake rules" and "A non-CANopen

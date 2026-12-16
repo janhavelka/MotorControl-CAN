@@ -383,7 +383,8 @@ P51 bench update (2026-11-16): node 1 accepted the explicit TPDO1 type 255-to-1
 change and restoration. Twenty SYNCs at 100 ms and twenty at 10 ms each produced
 twenty TPDO1 frames. The [retained report](reports/prompt_51.md) separates this
 observed response from Q27's still-open same-cycle and sustained qualification.
-Q28 remains unmeasured; no RPDO was sent.
+Q28 remains unmeasured. The later [December trials](bench/20261210-attended/README.md)
+sent asynchronous RPDO4, with no synchronous start or withdrawal test.
 
 ## Prompt 52 changes during motion
 

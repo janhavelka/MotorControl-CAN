@@ -116,7 +116,7 @@ waits for it or extends it and builds no copy. S12 (owner-admitted RTR) is not
 claimed: Nanotec documents a heartbeat consumer, and node guarding stays BLOCKED
 (09b). S4 (common axis table) belongs to [prompt 64](../archive/v2/64_common_axis_interface.md),
 S5 (optional packages) to [prompt 65](../archive/v2/65_application_package.md) and S9 (second
-protocol on one interface) to [prompt 63](../63_mixed_protocols.md); Nanotec consumes
+protocol on one interface) to [prompt 63](../archive/v2/63_mixed_protocols.md); Nanotec consumes
 S4 and S5 when they land. It does not need S9, because Nanotec and Lichuan share the
 CANopen domain; a shared interface instead needs the recorded same-domain analysis
 of canopen_shared 02 "Multi-profile consumers and package scope" (stage 11), and
