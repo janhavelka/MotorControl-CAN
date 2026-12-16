@@ -59,3 +59,31 @@ clocked 10 ms implementation, prove a timeout reaction or establish
 whether 6040 bit 4 has its own latch. No start, enable or quick stop
 was sent in this trial. Keep pending-trigger withdrawal and common
 SYNC starts closed.
+
+## Restoration and S2 memory
+
+After the operator cold restarted node 1, its boot count went from 0 to 1
+(runs 1017 and 1018). Runs 1019 and 1020 requalified the route and
+matched all 190 communication reads from 1001. The temporary map was gone.
+Runs 1021 to 1026 checked both drives and their input configuration.
+The shafts were stationary at zero. Targets remained 2100 and 1000 steps,
+with 1000 steps per turn, 30 rpm and 500 ms ramps on both drives.
+
+In run 1027 the console attached node 1 but refused node 2 for lack of
+memory before any transfer to it. The heap region used for the last two
+allocations had 5516 bytes free. Its largest block held 4224 bytes.
+Runs 1028 to 1031 closed the console, checked both released drives and
+closed their sessions. The [second S2 build](pair-upload.zip) moved one
+512-byte formatting line into the existing owner task stack. The separate
+buffer for pending output and all queue capacities stayed the same.
+
+Run 1032 matched ELF prefix `8fe1c55713a99655` on base `f8cbf11c`.
+All 316 source hashes matched. Runs 1033 to 1040 started CAN and reproduced
+all 190 communication, 60 readiness and 76 limit snapshot values.
+In 1041 that region had 6028 bytes free, largest block 4736. Both axes
+fit. Node 2 finished all 18 reads before the stationary witness check
+rejected 8031. Its release monitor was 0011. This witness requires the
+0050 pattern for a released drive. The measured enable path separately
+allows 0031 in the low seven bits. The two checks kept their existing
+criteria. The stack watermark was 9812 bytes and the heap minimum was
+1816 bytes. Run 1042 freed both axes and closed the console.

@@ -68,10 +68,6 @@ void formatLine(char* output, size_t capacity, const char* pattern, ...) {
 // further command is taken until it has gone, so a response is not silently lost.
 // Includes both bindings' maximum-width decimal timeout fields in PONG.
 DRAM_ATTR char retainedResponse[E::ProbePlatform::OUTPUT_CAPACITY];
-// The owner task's one formatting buffer, off its stack: the backup, link, paired-arming summary and command
-// lines are each formatted and handed to writeOutput or line(), which copy them, before the next is formatted.
-// Each keeps the capacity its own static buffer had until 2026-12-05 (128, 320, 256 and 512 bytes).
-char ownerLine[sizeof retainedResponse];
 // Prompt 55's unplug check window (`U`), host policy: the user's 10 s unplug fits it with room to replug.
 const uint32_t UNPLUG_WATCH_SECONDS = 120;
 size_t retainedSize = 0;
@@ -1267,6 +1263,9 @@ void formatTiming(const TimingWindow& w, unsigned index, char* out, size_t size)
     }
 }
 void ownerTask(void*) {
+    // Both axes need contiguous heap blocks. Keep this scratch line in the existing task stack.
+    // Each consumer copies it before reuse. Only retainedResponse persists across output backpressure.
+    char ownerLine[sizeof retainedResponse];
     static DRAM_ATTR C::SdoClient services;
     static DRAM_ATTR E::IdfTwaiDriver driver;
     static DRAM_ATTR E::EspProbePlatform console;
@@ -1595,7 +1594,7 @@ void ownerTask(void*) {
         // Tf (fix round f2, F-M6): the backup's typed values, one line per turn, before the route may request
         // 2300=1; it holds, bounded, until the last line has left the output queue.
         if (route && route->backupPrintPending()) {
-            char* const backupLine = ownerLine; // Off the stack: the owner task's stack stays as it was.
+            char* const backupLine = ownerLine;
             bool last = false;
             if (!backupQueued && route->formatBackupLine(backupCursor, backupLine, 128, &last) &&
                 firmware.platform().writeOutput(reinterpret_cast<const uint8_t*>(backupLine),
@@ -1620,7 +1619,7 @@ void ownerTask(void*) {
             // A finished run's block returns to the internal heap here, after its last line was printed.
             E::serviceMixedRun(mixedRun, archiveAllocator, clock);
         }
-        char* const linkLine = ownerLine; // Off the stack: the owner task's stack stays as it was.
+        char* const linkLine = ownerLine;
         const size_t linkCapacity = 320;
         if (!retainedSize && linkNext < E::LINK_LINES) {
             if (E::formatLink(firmware, services, linkNext, linkLine, linkCapacity))

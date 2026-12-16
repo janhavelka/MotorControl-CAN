@@ -308,6 +308,10 @@ continuous bus captures.
 The original 8192-byte stack was insufficient for the compiled typed acquisition
 call chain. Preflight now uses owned record scratch, and the task has 16384 bytes (12288 until 2026-11-17;
 `scripts/check_stack.py` keeps the known chain within 8192).
+The owner task uses 512 bytes of its stack for formatting output. Pending
+output has separate static storage so another line cannot overwrite it.
+The [two-axis measurement](../../docs/bench/20261216-sync/README.md#restoration-and-s2-memory)
+records the heap layout before and after the change on the S2.
 The [live report](../../docs/reports/2026-11-02_s2_live_connection.md) retains the
 failed reset, compiler stack facts, pacing defect and corrected runs separately.
 

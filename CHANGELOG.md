@@ -15,6 +15,9 @@ and measurements. Repository links describe current `main`.
 
 ## Unreleased
 
+- Fixed a second-axis memory refusal in the S2 bench console. The owner
+  formats replies on its task stack and retains unsent output separately.
+
 - Fixed intermittent startup refusals after reading PDO configuration.
   Each map read now uses a newer operation number than earlier reviewed
   transfers on that channel.

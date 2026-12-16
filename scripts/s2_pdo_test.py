@@ -1083,6 +1083,14 @@ class FirmwareTextTest(unittest.TestCase):
             self.assertLess(len(widest) + 1, capacity, tag)  # Newline; vsnprintf's terminator fits too.
         self.assertEqual(found, set(kinds))
 
+    def test_s2_output_scratch_uses_owner_stack(self):
+        # A second static line took enough DRAM to prevent the second axis attaching in run 1027.
+        text = (REPOSITORY / "examples/s2_bench/main/main.cpp").read_text(encoding="utf-8")
+        before, owner = text.split("void ownerTask(void*) {", 1)
+        self.assertNotIn("char ownerLine[", before)
+        self.assertRegex(owner, r"(?m)^    char ownerLine\[sizeof retainedResponse\];$")
+        self.assertIn("std::memcpy(retainedResponse, text, size);", before)
+
     def test_pong_fits_its_buffers(self):
         text = (REPOSITORY / "examples/s2_bench/main/main.cpp").read_text(encoding="utf-8")
         body = self.literal(re.search(r'"PONG (.*?)\\n"\s*,', text, re.S).group(1))

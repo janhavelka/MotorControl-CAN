@@ -18,6 +18,11 @@ retain one-attempt outcomes and separate cleanup. Keep those practices
 without automatic retries. FieldCore-node timing review unchanged since
 prompt 51.
 
+The [S2 memory check](../bench/20261216-sync/README.md#restoration-and-s2-memory)
+reproduced a second-axis allocation refusal and verified both allocations
+after moving the formatting line. The stricter stationary witness rejected
+8031 on node 2. That run sent no motion commands.
+
 ## Sources and initial boundary
 
 MotorControl-RS is `e56d4c0af6a7d678da11bb672a1b94126812b3a1`, clean.
