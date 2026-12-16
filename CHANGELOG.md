@@ -777,6 +777,8 @@ Examples, console and tools:
   carried `acceptedCorrelation` for the whole session after an NMT Reset Node, so
   `repair reconcile` ended `operation_not_observed` and the motion fence from the uncertain
   NMT commands stayed. Host-tested (`bootUpReopensUnmarked` in `sdo_reconciliation_test`).
+  Observed on S2 image AB: after node 2's NMT Reset Node its reads carried no mark,
+  `repair reconcile` cleared the fence and node 2 enabled and released.
 - Example `StartupChecks::reboot` returns for a lane at or above the axis capacity. Callers
   never pass one, but GCC's UBSan shift check in `bit()` left a path with lane 32 that
   `-O3 -Warray-bounds` reported as an error in the CI sanitizer build.

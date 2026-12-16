@@ -1,0 +1,15 @@
+{
+  "name": "idf_version",
+  "command": [
+    "C:\\esp\\v5.5.5\\tools\\python_env\\idf5.5_py3.12_env\\Scripts\\python.exe",
+    "C:\\esp\\v5.5.5\\esp-idf\\tools\\idf.py",
+    "--version"
+  ],
+  "cwd": "C:\\Users\\Honza\\Documents\\Projects\\MotorControl-CAN\\.build\\wt-imgaa",
+  "log": "C:\\Users\\Honza\\Documents\\Projects\\MotorControl-CAN\\docs\\bench\\20261216T130140Z-s2-upload\\tools\\20261216T130141000586Z-74092-j1uqfo_j\\00_idf_version.log",
+  "returncode": 0,
+  "status": "passed",
+  "seconds": 1.079
+}
+
+ESP-IDF v5.5.5-dirty

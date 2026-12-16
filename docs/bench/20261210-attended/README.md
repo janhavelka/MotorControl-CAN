@@ -36,7 +36,7 @@ tests now - then tell me what to do next at the bench"; checked startup refused 
 reads just before it (573) showed both drives at `8050`, mode 1. The flash and reset records are the
 `docs/bench/20261210T*`, `docs/bench/20261211T*`, `docs/bench/20261214T*` and `docs/bench/20261215T*` folders.
 
-`runs.zip` holds every run directory 001 to 742 (console output, received frames as text and binary, the plan
+`runs.zip` holds every run directory 001 to 835 (console output, received frames as text and binary, the plan
 or request, the PC clock at start and end), the campaign helper `b.py`, the plans, the build and ping logs, the
 S59 drivers `s59.py` and `s59b.py`, the link watcher `relink.py`, the S69/S70 runner logs, the image T, U, V, W and X pings, the power-cycle watches `pcx.py` and `pcx2.py` and the lead's `notes.md`. `soak.zip` holds the soak driver `soak4h/soak4h.py` and the step
 records, logs and summaries of the image P soak (`soak4h-20261211`, stopped after cycle 1, and
@@ -269,7 +269,24 @@ bounded trace queue overflowed. The replay check found no violation.
 | Startup end and policy restore | 798, 799 | 798: `startup ack 1`, both nodes read `8031`, mode 1; `startup end` refused `release_unproven` axis 0 (node 1's startup axis detached for memory, as on images T and Y). 799: a fresh `startup start continue` passed both lanes with `released=true`; `startup end` ok, `engaged=false`; slot 1 back to `offline-after` 5 and `probe-interval-us` 5,000,000 |
 | Plan runner waits for END network (S46) | 800, 801 | `s2_pdo.py run --campaign` (plan `plansZ/s46.json`): the `n` step named no end, and `N2,p` was sent only after `END network` (line 8) and admitted; node 2 stayed Pre-operational; the ledger's 698 entries were recorded and none appended. 801: `u` closed the console (61,148/47,104; heap minimum 2,952) |
 
-## End state, 2026-12-15
+## Results, 2026-12-16 (images AA and AB)
+
+Image AA is `5384ea0a` (S24/S26/S27 decisions, S73 boot-up pair retirement, S74 one event per outage, S25
+application-held RPDO identifiers with live COB-ID reads, S57 enable position fields), ELF `771ae13a`, flash
+`20261216T130140Z`. The owner's standards rule of 2026-12-16 decided the open items; nothing persistent, no
+communication setting and no power cycle was used.
+
+| Topic (backlog) | Runs | Observation |
+| --- | --- | --- |
+| Flash to image AA (released evidence) | 802 to 807 | 802, 803 (trials 1204, 1205): `readiness-actions` on both nodes (`6041` `8031`, `2100` `0011`, mode 1, `606C` 0; `6064` 3100 and 1000; TEC/REC 0) gave the rule 4 evidence; the flash followed within 120 s. 804: the ping matched the record. 805: CAN at 1 Mbit/s. 806: the runner refused unquoted steps, nothing sent. 807: `o`; heap free 19,308, largest 7,680 with the console open (image V in the same state: 19,516) |
+| Lane return without boot-up, once per outage (S74) | 808 to 810 | Slot 1 `offline-after` 50 and `probe-interval-us` 20,000,000 for the test. `nmt stop addressed` to node 2, `startup start continue`, `nmt preop addressed`: lane 1 `unavailable`, then `ack_required`. Slot 1 counted 2 timeouts (the lost-twice case of image Z); the log held `presence_lost` (77.27 s), `presence_returned`, `self_repair` and one `lane_returned` (97.28 s), no `drive_reboot`. 809: `startup end` refused `release_unproven` (axis 0); 810: a fresh run passed both lanes, `startup end` ok, probe interval back to 5 s |
+| Boot-up retires retained pairs (S73) | 811 to 815 | 811: `nmt stop addressed` to node 2 and `startup start continue`; slot 1 counted 6 timeouts, 4 consecutive. 812: `nmt reset-node addressed`: lane 1 `pending`, then `ack_required` with `marker_unavailable=false` and no `reuse` line; health counted one boot-up. 813, 814: the log read `presence_lost` (147.04 s), `drive_reboot` (171.02 s), `presence_returned`, `self_repair`, no `lane_returned`. 815: `startup ack 1`; lane 1 passed, node 2 `8031`, mode 1. A `reuse` line sent right after the boot-up was refused `command binding or lifecycle changed before dispatch`, as designed |
+| Enable position fields (S57), node 1 | 815 to 819 | 815, 817: `enable 2` refused `runtime_motion_inhibited` (the fence from the uncertain NMT commands). 816, 818: `repair reconcile 1` ended `operation_not_observed`, because node 2's reads carried `accepted_correlation=true` (S75). 819: node 1 from `8031`, mode 1: `enable 1` `OBSERVED` with `enable_start_position`, `enable_word7_position` and `enable_last_position` all 3100; `8437`; `motor-release 1` gave `8031` |
+| Policy restore, startup end, console close | 820 to 823 | 820: slot 1 `offline-after` 5 applied; `startup end` refused `release_unproven` (node 1 was enabled since the last run). 821: a fresh `startup start continue` passed both lanes `released=true`; `startup end` ok. 822: node 2 `health link`: `acceptedCorrelation=true`, `bootUps=1` (S75 evidence on image AA). 823: `u` closed the console, 60,956/47,104, heap minimum 2,744 (image Z: 61,148) |
+| Flash to image AB (released evidence) | 824 to 828 | Image AB is `5e85ff5e` (S75 fix and the `StartupChecks::reboot` lane guard), ELF `cbe73ca0`. 824, 825 (trials 1206, 1207): `readiness-actions` on both nodes (`8031`/`0011`, mode 1, `606C` 0; `6064` 3100 and 1000; TEC/REC 0); flash `20261216T132744Z`. 826: the ping matched the record. 827: CAN at 1 Mbit/s. 828: `o`; node 2 `8031`, mode 1, `health link` `acceptedCorrelation=false`, `bootUps=0` |
+| Boot-up reopens the route unmarked (S75), node 2 | 829 to 835 | 829: `nmt reset-node addressed` (`TRANSMITTED`, uncertain); 4 s later `health link` read `bootUps=1`, `acceptedCorrelation=false`; the next `read state` was refused `selected binding or operation is no longer available` (the boot-up ends the console binding). 830: after `useaddr 2`, `read state` `8031`, mode 1 with `accepted_correlation=false`. 831: `enable 2` refused `runtime_axis_lane_unavailable` (no checked-startup lane yet). 832: `startup start continue` attached node 2's axis (node 1's refused `reason=memory`); both lanes passed. 833: `enable 2` refused `runtime_motion_inhibited`. 834: `repair reconcile 1`, then `repair status 1 repair` with no error; `enable 2` `OBSERVED` (`enable_start_position`, `enable_word7_position`, `enable_last_position` 1000), `8437`; `motor-release 2` `OBSERVED`, `8031`. 835: a fresh run passed both lanes, `startup end` ok, slot 1 at its defaults (`offline-after` 5, probe 5 s), `u` closed the console at 60,956/47,104 |
+
+## End state, 2026-12-16
 
 Image V (`69d6bbf8`, flash `20261215T144209Z`), bench mode, CAN running at 1 Mbit/s, console closed
 (61,148/47,104, 681). The S2 startup table is schema 3 (slot 0, generation 3) with every expectation `report`, so
@@ -296,3 +313,12 @@ Image Z (`60ef422b`, flash `20261215T184210Z`, released evidence 787/788) runs s
 Pre-operational to node 2, and checked startup runs were sent; no enable or motion. Both drives read `8031`/`0011`,
 mode 1 (798); node 2 is Pre-operational. Startup is not engaged, supervisor policy is back to the defaults and the
 console is closed (801).
+Image AA (`5384ea0a`, flash `20261216T130140Z`, released evidence 802/803) runs since 804. Node 2 received NMT
+Stop, Pre-operational and Reset Node and checked startup runs; node 1 one enable and release in place (`6064` 3100
+throughout). Both drives read `8031`, mode 1 (815, 819): node 1 at `6064` 3100; node 2's position was not read
+after its reset. The S2 runtime keeps node 2 motion-fenced after the uncertain NMT commands until a checked stop
+or a reconcile, which needs the S75 fix. Startup is not engaged, supervisor policy is back to the defaults (820), and the console is closed (823).
+Image AB (`5e85ff5e`, flash `20261216T132744Z`, released evidence 824/825) runs since 826. Node 2 received one
+NMT Reset Node, one enable and one release in place (`6064` 1000); node 1 was only read. Both drives read `8031`,
+mode 1 (824, 834): node 1 at `6064` 3100, node 2 at 1000. Node 2's motion fence was cleared by `repair reconcile`.
+Startup is not engaged, supervisor policy is at the defaults, and the console is closed (835).
