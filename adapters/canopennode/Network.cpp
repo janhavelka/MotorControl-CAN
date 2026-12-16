@@ -212,7 +212,8 @@ void SdoClient::invalidateNode(unsigned anchor, NetworkInvalidation cause, uint6
     for (Channel& c : channels_) {
         if (!c.configured || !sameNode(c.route.binding, notification.previous.binding)) continue;
         // Before expire and finish, which retain the pair of a request in flight at the boot-up.
-        if (cause == NetworkInvalidation::BOOTUP && localTxRetired(c)) retireBootPairs(c);
+        const bool clean = cause == NetworkInvalidation::BOOTUP && localTxRetired(c);
+        if (clean) retireBootPairs(c);
         expire(c, now);
         // A boot or rebinding changes the server's session. A controller event only
         // ends local work, so it quarantines what may have left and nothing else.
@@ -221,6 +222,9 @@ void SdoClient::invalidateNode(unsigned anchor, NetworkInvalidation cause, uint6
         retire(c);
         if (ambiguous) c.unresolved = true;
         finish(c, outcome, now);
+        // Only a boot-up that left nothing which could still be answered is a boundary (S75); a
+        // rebinding, an NMT reset request or a controller event is none.
+        c.bootBoundary = clean && c.retainedCount == 0 && !c.drainRefused;
     }
     // Every dependent cache is revoked synchronously, even when diagnostics are full.
     for (unsigned i = 0; i < CHANNELS; ++i) {
@@ -287,6 +291,7 @@ bool SdoClient::reportController(ControllerState state, uint64_t now) {
         const bool ambiguous = possibleWork(c);
         retire(c);
         if (ambiguous) c.unresolved = true;
+        c.bootBoundary = false;
         // Service proof from before a controller event says nothing about after it.
         c.unanchoredService = ObservationTime();
         c.unanchoredSdo = ObservationTime();

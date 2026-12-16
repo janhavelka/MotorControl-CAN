@@ -417,6 +417,10 @@ uint8_t StartupChecks::takeRebootMask() noexcept { const auto mask = rebootMask_
 uint8_t StartupChecks::takeLossMask() noexcept { const auto mask = lossMask_; lossMask_ = 0; return mask; }
 uint8_t StartupChecks::takeReturnMask() noexcept { const auto mask = returnMask_; returnMask_ = 0; return mask; }
 void StartupChecks::reboot(unsigned ch, bool returned, LaneEvent event) noexcept {
+    // Callers pass a lane below the capacity. The guard states it for GCC, whose UBSan shift check in bit()
+    // otherwise left a path with ch == 32 that -O3 -Warray-bounds reported (CI run 49802108807).
+    if (ch >= AXIS_SETTINGS_CAPACITY)
+        return;
     auto& r = reports_[ch];
     const bool newLoss = !r.rebooted || r.outcome == StartupOutcome::PASSED || r.outcome == StartupOutcome::ACK_REQUIRED;
     const bool open = (outage_ & bit(ch)) != 0;

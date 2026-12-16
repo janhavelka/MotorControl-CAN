@@ -1069,6 +1069,100 @@ void bootUpRetiresRetainedPairs() {
     }
 }
 
+// Backlog S75 (2026-12-16): a reopening that rests only on an observed boot-up carries no accepted-correlation
+// mark. Every boot-up leaves the route unresolved, and before this fix the marker's reopening marked it under the
+// accepted premise, so on the S2 bench (image AA) every result on a rebooted node stayed marked for the rest of the
+// session and `repair reconcile`, alarm-report fault clears and move feedback refused that evidence. Under CiA 301
+// the boot-up itself retires the old server session: with no client frame in local TX, no request in flight and no
+// retained pair, no reply after it can answer an earlier request. Anything that could still be answered keeps the
+// mark: an abort staged at the boot-up, a marker in flight at it, or a timeout after it.
+void bootUpReopensUnmarked() {
+    enum class Case { FRESH, MARKED_BEFORE, STAGED_ABORT, MARKER_IN_FLIGHT, TIMEOUT_AFTER };
+    const Case cases[] = {Case::FRESH, Case::MARKED_BEFORE, Case::STAGED_ABORT, Case::MARKER_IN_FLIGHT,
+                          Case::TIMEOUT_AFTER};
+    for (unsigned wire = 0; wire < 2; ++wire) {
+        for (const Case k : cases) {
+            C::SdoClient c;
+            CHECK(c.configure(0, route(), true, true));
+            if (wire) {
+                C::NetworkRoute n;
+                n.binding = route().binding; n.generation = 11; n.heartbeatId = 0x701; n.emcyId = 0x81;
+                CHECK(c.configureNetwork(0, n, C::NetworkObserver(), 0));
+            }
+            uint64_t now = 5;
+            const auto booted = [&]() {
+                if (!wire) {
+                    CHECK(c.reboot(1, now));
+                    return;
+                }
+                M::Frame boot;
+                boot.id = 0x701; boot.dlc = boot.payloadLength = 1; boot.data[0] = 0;
+                c.receive(boot, now);
+            };
+            const auto reopen = [&](uint16_t index) {
+                C::SdoRequestId marker;
+                CHECK(c.admitDrain(0, drainMarker(index), fakePremises(), now, marker, 1000));
+                C::SdoTxId tx;
+                take(c, now, 0, &tx);
+                CHECK(c.noteTxRetired(tx));
+                CHECK(c.receive(named(0x4b, index), ++now));
+                terminal(c, marker, C::SdoOutcome::SUCCESS);
+                CHECK(c.release(marker) && c.reopenAfterDrain(0) && !c.unresolved(0));
+            };
+            if (k == Case::MARKED_BEFORE || k == Case::STAGED_ABORT || k == Case::MARKER_IN_FLIGHT) {
+                C::SdoTransfer lost = work(); lost.responseTimeoutUs = 5;
+                const C::SdoRequestId id = admit(c, lost); take(c);
+                CHECK(c.service(5) && c.release(id) && c.unresolved(0));
+                if (k != Case::STAGED_ABORT) retireAbort(c, 5);
+            }
+            if (k == Case::MARKED_BEFORE) {
+                reopen(0x2000);
+                CHECK(c.acceptedCorrelation(0)); // The accepted premise, in the old server session.
+            }
+            C::SdoRequestId inFlight;
+            if (k == Case::MARKER_IN_FLIGHT) {
+                CHECK(c.admitDrain(0, drainMarker(0x2000), fakePremises(), now, inFlight, 1000));
+                C::SdoTxId markerTx;
+                take(c, now, 0, &markerTx);
+                CHECK(c.confirmTx(markerTx, now));
+            }
+            booted();
+            CHECK(c.unresolved(0) && !c.acceptedCorrelation(0) && !c.reuseRefused(0));
+            if (k == Case::MARKER_IN_FLIGHT) {
+                terminal(c, inFlight, C::SdoOutcome::REBOOT);
+                CHECK(c.release(inFlight));
+            }
+            if (k == Case::TIMEOUT_AFTER) {
+                C::SdoRequestId lost;
+                C::SdoTransfer marker = drainMarker(0x2000); marker.responseTimeoutUs = 5;
+                CHECK(c.admitDrain(0, marker, fakePremises(), now, lost, 1000));
+                take(c, now);
+                CHECK(c.service(now + 5) && c.release(lost));
+                now += 5;
+                retireAbort(c, now, 0x2000);
+            }
+            reopen(0x2001);
+            // Only a reopening with nothing left to answer is unmarked; each other case keeps the mark.
+            const bool clean = k == Case::FRESH || k == Case::MARKED_BEFORE;
+            CHECK(c.acceptedCorrelation(0) == !clean);
+            // After a boot-up only a probe upload is eligible until service qualification.
+            C::SdoTransfer next = work(false); next.request = 60; next.step = 61;
+            next.readEffect = C::SdoReadEffect::ACCEPTED_UNQUALIFIED;
+            const C::SdoRequestId id = admit(c, next, ++now);
+            C::SdoTxId nextTx;
+            take(c, now, 0, &nextTx);
+            CHECK(c.noteTxRetired(nextTx));
+            CHECK(c.receive(reply(0x4b), ++now));
+            CHECK(terminal(c, id, C::SdoOutcome::SUCCESS).acceptedCorrelation == !clean);
+            CHECK(c.release(id));
+            // A later boot-up after a clean reopening is a boundary again.
+            booted();
+            reopen(0x2002);
+            CHECK(!c.acceptedCorrelation(0));
+        }
+    }
+}
+
 // The owner-level reuse policy (prompt 55). Every premise is stated by this fake; a positive
 // proves the host's logic and the accepted risk, never a real server's ordering (Q18).
 constexpr unsigned BENCH_NODES = PAIRED_CHANNELS ? 2 : 1;
@@ -1688,6 +1782,7 @@ int main() {
     timeoutAbortIsCleanupOnly();
     settlementWithoutMarker();
     bootUpRetiresRetainedPairs();
+    bootUpReopensUnmarked();
     reusePolicyAfterTimeout();
     noMarkerKeepsRetainedPairs();
     markerChecks();

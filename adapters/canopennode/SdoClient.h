@@ -562,14 +562,17 @@ public:
      * absorbed when it cannot be the awaited reply, and able to complete a waiting request for
      * the same object; it never refuses reuse. Armed experiment grants are void either way.
      * Later results on the route carry SdoCompletion::acceptedCorrelation for the rest of the
-     * node's server session.
+     * node's server session. A route left unresolved only by an observed boot-up, with no client
+     * frame in local TX, no request in flight, no retained pair and no refusal, reopens unmarked:
+     * the boot-up retired the old session (CiA 301), not the accepted premise (backlog S75).
      * @param[in] slot Channel whose marker succeeded or that settleWithoutMarker settled.
      * @return True when reopened; requalifications then counts it.
      */
     bool reopenAfterDrain(uint8_t slot);
     /** Query the accepted-correlation mark: the route was reopened (reopenAfterDrain) on stated,
      * not established, premises in the node's current server session. A boot-up, rebinding or
-     * reset (a new server session) clears it; a local controller event does not. No detection
+     * reset (a new server session) clears it, and a reopening that rests on a clean boot-up alone
+     * sets none (backlog S75); a local controller event does not clear it. No detection
      * of a delayed same-object reply is implied either way. Cached, no I/O.
      * @param[in] slot Channel.
      * @return True while marked; false for an invalid or unconfigured slot.
@@ -850,6 +853,10 @@ private:
         bool settledWithoutMarker = false, keepRetained = false;
         // Accepted-correlation mark of the current server session, and its copy per request.
         bool marked = false, markedAtAdmission = false;
+        // Unresolved only by an observed boot-up that left no client frame in local TX, no retained
+        // pair and no refusal: the next reopening rests on that boundary, not on the accepted
+        // premise, so it sets no mark (backlog S75). Anything that adds risk clears it.
+        bool bootBoundary = false;
         uint32_t markSessions = 0;
         uint32_t requalifications = 0;
         uint64_t firstTxReportUs = 0;

@@ -440,6 +440,7 @@ bool SdoClient::experimentMatches(uint8_t slot, const SdoTransfer& work, uint64_
         sameExperiment(work, c.experimentUpload);
 }
 void SdoClient::retainPair(Channel& c, uint16_t index, uint8_t subindex) {
+    c.bootBoundary = false;
     for (uint8_t i = 0; i < c.retainedCount; ++i)
         if (c.retained[i].index == index && c.retained[i].subindex == subindex) return;
     if (c.retainedCount == Channel::RETAINED_PAIRS) { c.drainRefused = true; return; }
@@ -449,6 +450,7 @@ void SdoClient::retainPair(Channel& c, uint16_t index, uint8_t subindex) {
 }
 void SdoClient::retainFrame(Channel& c, const Frame& f) {
     uint16_t index = 0; uint8_t subindex = 0;
+    c.bootBoundary = false;
     if (!frameMultiplexer(f, index, subindex)) { c.drainRefused = true; return; }
     for (uint8_t i = 0; i < c.retainedCount; ++i)
         if (c.retained[i].index == index && c.retained[i].subindex == subindex) return;
@@ -533,7 +535,10 @@ bool SdoClient::reopenAfterDrain(uint8_t slot) {
     c.experimentArmed = c.experimentActive = false; // A grant from before the loss stays void.
     ++c.requalifications;
     const int anchor = networkAnchor(slot);
-    c.marked = true;
+    // After a clean boot-up no request of the old session can still be answered (CiA 301), so
+    // replies on the reopened route rest on that boundary, not on the accepted premise (S75).
+    c.marked = !c.bootBoundary;
+    c.bootBoundary = false;
     c.markSessions = anchor < 0 ? 0 : channels_[anchor].network.serverSessions;
     return true;
 }
@@ -716,7 +721,11 @@ void SdoClient::finish(Channel& c, SdoOutcome outcome, uint64_t now, int32_t ret
     const bool settled = outcome == SdoOutcome::SUCCESS ||
                          (outcome == SdoOutcome::SERVER_ABORT && c.abortClean);
     if ((c.possible && !settled) || (outcome == SdoOutcome::TRANSPORT_ERROR && !c.withdrawn) ||
-        outcome == SdoOutcome::REBOOT) c.unresolved = true;
+        outcome == SdoOutcome::REBOOT) {
+        c.unresolved = true;
+        // A boot-up site decides its own boundary after this; any other cause adds risk.
+        if (outcome != SdoOutcome::REBOOT) c.bootBoundary = false;
+    }
     c.withdrawn = c.abortClean = false;
     c.drainSuccess = c.drainActive && outcome == SdoOutcome::SUCCESS;
     c.settledWithoutMarker = false;
@@ -1205,15 +1214,22 @@ bool SdoClient::reboot(uint8_t node, uint64_t now) {
             invalidateNode(i, NetworkInvalidation::BOOTUP, now);
     for (unsigned i = 0; i < CHANNELS; ++i) {
         Channel& c = channels_[i];
-        // A channel with a network anchor was invalidated above, which retired its boot-up pairs.
-        if (c.configured && c.route.binding.endpoint.address == node &&
-            networkAnchor(static_cast<uint8_t>(i)) < 0 && localTxRetired(c)) retireBootPairs(c);
+        // A channel with a network anchor was invalidated above, which retired its boot-up pairs
+        // and decided its boundary.
+        const bool unanchored = c.configured && c.route.binding.endpoint.address == node &&
+                                networkAnchor(static_cast<uint8_t>(i)) < 0;
+        const bool clean = unanchored && localTxRetired(c);
+        if (clean) retireBootPairs(c);
         expire(c, now);
         if (!c.configured || c.route.binding.endpoint.address != node) continue;
         invalidateRawConfiguration();
         retire(c);
         c.unresolved = true;
         finish(c, SdoOutcome::REBOOT, now);
+        if (unanchored) {
+            c.marked = false; // A mark holds for one server session; this boot-up ended it.
+            c.bootBoundary = clean && c.retainedCount == 0 && !c.drainRefused;
+        }
     }
     return true;
 }
@@ -1226,6 +1242,7 @@ bool SdoClient::invalidate(uint8_t slot, uint64_t now) {
     expire(c, now);
     retire(c);
     c.unresolved = true;
+    c.bootBoundary = false;
     finish(c, SdoOutcome::BINDING_INVALIDATED, now);
     return true;
 }

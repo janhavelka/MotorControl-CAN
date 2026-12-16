@@ -766,6 +766,20 @@ Examples, console and tools:
   the ISA-18.2 / IEC 62682 alarm lifecycle (one activation and one return per episode).
   Host-tested (`laneLostTwice` and `laneOutage` in `startup_checks_test`,
   `testStartupLaneReturned`).
+- CANopen adapter: the marker read after an observed boot-up no longer marks the route
+  `acceptedCorrelation` (backlog S75). A reopening resting on the accepted-risk premise marks
+  it, because an old server session could still answer; a boot-up retires that session (CiA
+  301: a reset SDO server holds no transfer state). When the boot-up left no frame of the
+  route in local TX, no request in flight, no retained pair and no reuse refusal, the next
+  marker reopens the route unmarked. A timeout, unsolicited frame, controller event,
+  rebinding or retained pair between the boot-up and the marker restores the mark. On S2
+  image AA node 2's reads
+  carried `acceptedCorrelation` for the whole session after an NMT Reset Node, so
+  `repair reconcile` ended `operation_not_observed` and the motion fence from the uncertain
+  NMT commands stayed. Host-tested (`bootUpReopensUnmarked` in `sdo_reconciliation_test`).
+- Example `StartupChecks::reboot` returns for a lane at or above the axis capacity. Callers
+  never pass one, but GCC's UBSan shift check in `bit()` left a path with lane 32 that
+  `-O3 -Warray-bounds` reported as an error in the CI sanitizer build.
 - CANopen adapter: a boot-up no longer holds a node in Initializing. CiA 301 sends the
   boot-up as the last act of initialization, after which the node enters Pre-operational,
   or Operational if it starts itself, so `serviceEligibility` now treats a current boot-up

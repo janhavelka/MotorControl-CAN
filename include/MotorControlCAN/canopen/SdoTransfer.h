@@ -112,7 +112,9 @@ struct SdoCompletion {
      * premises (sole client, server answering in order) in the server session current at
      * admission. Any reply's correlation therefore rests on that accepted risk: a delayed reply
      * naming the same object as this request could have completed it. Set by the service
-     * adapter; no detection is claimed either way, and false claims no established ordering. */
+     * adapter; no detection is claimed either way, and false claims no established ordering.
+     * A reopening that rests only on an observed boot-up, with nothing of the route left to
+     * answer from the old server session, is not on accepted premises and sets none. */
     bool acceptedCorrelation = false;
 };
 
