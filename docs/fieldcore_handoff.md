@@ -1,5 +1,14 @@
 # Prospective FieldCore CAN integration
 
+Use the [standalone ESP-IDF project](../examples/minimal_idf/README.md) to check
+the two exported packages on a dedicated interface. Its one-shot mode read shows
+how to feed controller events, service the owner and obtain one typed result.
+For a long-lived firmware, keep the same owner running between requests. The
+firmware owns board setup, command admission, timing, result storage, limits
+and recovery. Keep the bench console, test grants and synthetic startup state
+out of the machine. The example has compile and simulated read coverage.
+Neither MachineCore nor FieldCore-node has integrated it.
+
 The [standalone consumer](../examples/fieldcore_consumer/README.md) consumes only
 installed public APIs with a deterministic fake, without FieldCore, an SDK,
 a stack or a controller. Its synthetic reports and prerequisite grants provide

@@ -143,7 +143,8 @@ static_assert(std::is_trivially_destructible<E::RawEvidencePlan>::value &&
               "Changing the active temporary must not leave owned resources");
 bool identity(E::FirmwareProbe& firmware, C::SdoClient& services, E::RawEvidence* raw, bool rawPlan,
               unsigned node, bool& configured, uint32_t id, uint64_t now, bool heartbeat = false,
-              bool motionReadiness = false, const E::PdoCommand* pdoCommand = nullptr,
+              E::RawEvidenceInventory inventory = E::RawEvidenceInventory::IDENTITY_NETWORK,
+              const E::PdoCommand* pdoCommand = nullptr,
               uint32_t pdoGrant = 0, E::AcquisitionRecord* typedRecord = nullptr) {
     // A raw plan needs the arena's raw collector; the typed plan runs through DeviceEvidence.
     if (!firmware.running() || firmware.evidence().record() || (rawPlan && !raw) ||
@@ -190,13 +191,16 @@ bool identity(E::FirmwareProbe& firmware, C::SdoClient& services, E::RawEvidence
         label(review.independentControl,
               "User confirms drive power cutoff and bolted free shafts; no motion writes");
         plan.slot = node - 1;
-        plan.inventory = motionReadiness ? E::RawEvidenceInventory::MOTION_READINESS
-                                         : E::RawEvidenceInventory::IDENTITY_NETWORK;
+        const bool motionReadiness = inventory == E::RawEvidenceInventory::MOTION_READINESS;
+        const bool persistence = inventory == E::RawEvidenceInventory::PERSISTENCE_READ;
+        plan.inventory = inventory;
         plan.firstAuthorizationId = motionReadiness ? 4000 : heartbeat ? 2000 : 1000;
-        plan.includeState = !heartbeat && !motionReadiness;
-        plan.includeNetwork = !heartbeat && !motionReadiness;
+        plan.includeState = plan.includeNetwork = !heartbeat && inventory == E::RawEvidenceInventory::IDENTITY_NETWORK;
         plan.enableHeartbeat = heartbeat;
-        if (motionReadiness) {
+        if (persistence) {
+            label(review.sourceReview, "EDS 2300:00 U16 RW; EN86/ZH86 p18; Q20 effects unknown");
+            label(review.plan.observations, "One raw 2300 upload only; no save or flash completion claim");
+        } else if (motionReadiness) {
             label(review.plan.authorization,
                   "user: finite motion-readiness reads; no motor action");
             label(review.sourceReview,
@@ -235,7 +239,8 @@ bool identity(E::FirmwareProbe& firmware, C::SdoClient& services, E::RawEvidence
                       "Nine raw uploads of one PDO set; map and timing as read, unqualified");
             }
         }
-        const uint32_t count = motionReadiness ? 30
+        const uint32_t count = persistence ? 1
+                               : motionReadiness ? 30
                                : pdoCommand ? (pdoCommand->kind == E::PdoCommandKind::WRITE ? 3 : 9)
                                : heartbeat ? 3 : 26;
         uint32_t operation = id - 1;
@@ -1311,7 +1316,8 @@ void ownerTask(void*) {
                (unsigned long)applicationEvents.rawResetReason());
     line(firmware, resetText);
     bool attempted = false, configured[E::BENCH_NODES] = {}, used[E::BENCH_NODES] = {},
-         heartbeatUsed[E::BENCH_NODES] = {}, readinessUsed[E::BENCH_NODES] = {}, dumping = false, reported = false,
+         heartbeatUsed[E::BENCH_NODES] = {}, readinessUsed[E::BENCH_NODES] = {},
+         persistenceReadUsed[E::BENCH_NODES] = {}, dumping = false, reported = false,
          pairUndumped = false; // A terminal paired arming record that `d` has not dumped yet.
     C::NmtRequestId nmtRequest;
     // Admission time of the retained NMT request. A frame received between it and the TX completion
@@ -2259,7 +2265,7 @@ void ownerTask(void*) {
                             pdoGrant[slot] <= UINT32_MAX - fields &&
                             firmware.platform().nowUs(now) &&
                             identity(firmware, services, rawStorage(), true, parsed.node,
-                                     configured[slot], acquisition + 1, now, false, false,
+                                     configured[slot], acquisition + 1, now, false, E::RawEvidenceInventory::IDENTITY_NETWORK,
                                      &parsed, pdoGrant[slot] + 1);
                         if (accepted) {
                             ++acquisition;
@@ -2583,22 +2589,30 @@ void ownerTask(void*) {
                                "nothing sent or selected\n",
                                static_cast<unsigned long>(firmware.transport().bitrate()));
                 line(firmware, output);
-            } else if (command == 'v' || command == 'b') {
-                const unsigned node = command == 'v' ? 1 : 2;
+            } else if (command == 'v' || command == 'b' || command == '5' || command == '6') {
+                const bool persistence = command == '5' || command == '6';
+                const unsigned node = command == 'v' || command == '5' ? 1 : 2;
+                bool& taken = persistence ? persistenceReadUsed[node - 1] : readinessUsed[node - 1];
+                const auto inventory = persistence ? E::RawEvidenceInventory::PERSISTENCE_READ
+                                                   : E::RawEvidenceInventory::MOTION_READINESS;
                 const bool accepted =
                     controllerReady && !consoleHeld && !pdoRecord && !dumping && !networkDump && !commissionHeld &&
-                    !nmtRequest.owner && !readinessUsed[node - 1] && acquisition != UINT32_MAX &&
+                    !nmtRequest.owner && !taken && acquisition != UINT32_MAX &&
                     firmware.platform().nowUs(now) &&
                     identity(firmware, services, rawStorage(), true, node, configured[node - 1],
-                             acquisition + 1, now, false, true);
+                             acquisition + 1, now, false, inventory);
                 if (accepted) {
                     ++acquisition;
-                    readinessUsed[node - 1] = true;
+                    taken = true;
                     reported = false;
                 }
-                line(firmware, accepted ? "MOTION_READINESS admitted: thirty uploads only; no "
-                                          "enable/target/stop/save/retry\n"
-                                        : "MOTION_READINESS refused; no work\n");
+                if (persistence)
+                    line(firmware, accepted ? "PERSISTENCE_READ admitted: one 2300 upload only\n"
+                                            : "PERSISTENCE_READ refused; no work\n");
+                else
+                    line(firmware, accepted ? "MOTION_READINESS admitted: thirty uploads only; no "
+                                              "enable/target/stop/save/retry\n"
+                                            : "MOTION_READINESS refused; no work\n");
             } else if (command == 'm') {
                 const bool accepted = controllerReady && !consoleHeld && !pdoUsed && !dumping && !networkDump &&
                                       !nmtRequest.owner && !record && !rawRecord && !pdoRecord &&
@@ -2660,7 +2674,8 @@ void ownerTask(void*) {
                                       !commissionHeld && !nmtRequest.owner && !used[node - 1] &&
                                       acquisition != UINT32_MAX && firmware.platform().nowUs(now) &&
                                       identity(firmware, services, rawPlan ? rawStorage() : nullptr, rawPlan, node,
-                                               configured[node - 1], acquisition + 1, now, false, false,
+                                               configured[node - 1], acquisition + 1, now, false,
+                                               E::RawEvidenceInventory::IDENTITY_NETWORK,
                                                nullptr, 0, rawPlan ? nullptr : acquisitionStorage());
                 if (accepted) {
                     ++acquisition;

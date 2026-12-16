@@ -153,6 +153,11 @@ session, and add the TWAI component for ESP32-S2/S3 firmware. The
 lists the CMake targets, PlatformIO manifest, ESP-IDF dependencies, capacity settings and
 licence files.
 
+For a small firmware consumer, start with the [standalone ESP-IDF example](https://github.com/janhavelka/MotorControl-CAN/blob/main/examples/minimal_idf/README.md).
+It uses just these two packages and ESP-IDF on an ESP32-S3. CAN stays inactive
+until configured. The optional single read demonstrates the owner service loop,
+a deadline, the checked mode getter and controller shutdown without drive writes.
+
 The [one-axis program](https://github.com/janhavelka/MotorControl-CAN/blob/main/examples/minimal_axis/main.cpp)
 binds one common axis, reads its mode, enables, moves, halts and releases, checking each
 admission and terminal. The
@@ -162,6 +167,12 @@ shows how to build and run it and how to submit work from another task.
 use one owner with independent per-axis results.
 
 ## Firmware and Python tools
+
+The [December bench records](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/bench/20261210-attended/README.md)
+show node 1 retaining selected settings after power cycling and changing state
+after factory restore. The S2 bench can inspect the raw persistence word with
+one reviewed upload per node per boot. A value of 2 alone cannot prove that
+flash programming finished or that any particular setting survived.
 
 The full checkout supplies one application and console with thin Arduino and ESP-IDF
 entry points. Default compile fixtures leave CAN inactive, and a configured image boots

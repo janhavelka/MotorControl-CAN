@@ -686,7 +686,7 @@ class Board:
             self.queue.extend(b"TRIAL_ABORTING; local only, no stop sent; a request on its way settles first\n")
         elif data == b"x":
             self.queue.extend((self.sessions or "UNKNOWN command; no action\n").encode("ascii"))
-        elif data in (b"v", b"b"):
+        elif data in (b"v", b"b", b"5", b"6"):
             self.queue.extend(self.readiness)
         elif data == b"f":
             self.queue.extend((self.mixed or "UNKNOWN command; no action\n").encode("ascii"))
@@ -3840,6 +3840,21 @@ class BenchTest(unittest.TestCase):
                     self.assertEqual((status, meta["reply_status"], board.writes), (expected, expected, [wire]))
                     self.assertEqual(meta["reply"], reply.decode().strip() or None)
                     self.assertEqual((self.output / "rx.bin").read_bytes(), stale + reply)
+
+    def test_persistence_reads_send_once_and_only_use_their_own_reply(self):
+        admitted = b"PERSISTENCE_READ admitted: one 2300 upload only\n"
+        refused = b"PERSISTENCE_READ refused; no work\n"
+        for node, wire in ((1, b"5"), (2, b"6")):
+            for reply, expected in ((refused, 2), (admitted, 0), (b"", 1), (b"MOTION_READINESS admitted:\n", 1)):
+                with self.subTest(node=node, expected=expected):
+                    self.clear_output()
+                    board = Board()
+                    board.queue = bytearray(admitted)
+                    board.readiness = reply
+                    status, _, _ = self.run_main(["--command", "persistence-read%d" % node,
+                                                  "--seconds", "1"], Backend(board))
+                    self.assertEqual((status, self.meta()["reply_status"], board.writes), (expected, expected, [wire]))
+                    self.assertEqual((self.output / "rx.bin").read_bytes(), admitted + reply)
 
     def test_close_sessions_reply_decides_the_status(self):
         board = Board()

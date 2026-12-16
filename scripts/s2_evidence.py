@@ -418,11 +418,13 @@ GRAMMAR = (
     Row("RELEASED", "TRIAL record released", "response"),
     Row("RELEASE_REFUSED", "TRIAL release refused", "response"),
     Row("ADMITTED", "MOTION_READINESS admitted", "start"),
+    Row("ADMITTED", "PERSISTENCE_READ admitted", "start"),
     Row("ADMITTED", "IDENTITY admitted", "start"),
     Row("ADMITTED", "HEARTBEAT experiment admitted", "start"),
     Row("ADMITTED", "PDO admitted", "start"),
     Row("ADMITTED", "NMT Pre-operational admitted", "start"),
     Row("REFUSED", "MOTION_READINESS refused", "refused"),
+    Row("REFUSED", "PERSISTENCE_READ refused", "refused"),
     Row("REFUSED", "IDENTITY refused", "refused"),
     Row("REFUSED", "HEARTBEAT refused", "refused"),
     Row("REFUSED", "PDO refused", "refused"),
@@ -761,6 +763,8 @@ EXPECTED = {
     "raw2": Expect("RAW", "IDENTITY admitted", 2, "identity_network"),
     "motion-readiness1": Expect("RAW", "MOTION_READINESS admitted", 1, "motion_readiness"),
     "motion-readiness2": Expect("RAW", "MOTION_READINESS admitted", 2, "motion_readiness"),
+    "persistence-read1": Expect("RAW", "PERSISTENCE_READ admitted", 1, "persistence_read"),
+    "persistence-read2": Expect("RAW", "PERSISTENCE_READ admitted", 2, "persistence_read"),
     "heartbeat1": Expect("RAW", "HEARTBEAT experiment admitted", 1, "heartbeat"),
     "heartbeat2": Expect("RAW", "HEARTBEAT experiment admitted", 2, "heartbeat"),
     "tpdo1": Expect("PDO", "PDO admitted", 1),
@@ -877,6 +881,7 @@ INVENTORIES = {
     "identity": (_IDENTITY, (9,)),
     "identity_network": (_NETWORK_FIELDS, (18, 20, 26)),
     "motion_readiness": (_MOTION, (30,)),
+    "persistence_read": (((0x2300, 0, 2),), (1,)),
     "heartbeat": (((0x1017, 0, 2),) * 3, (3,)),
     "trial_actions": (_TRIAL_ACTIONS, (22,)),
     "trial_io": (_TRIAL_IO, (37,)),
@@ -1258,6 +1263,12 @@ def _check_window(report, result, window, documented):
         report.error("tx_before_admission", tx.number)
     expected_direction = values.get("dir")
     is_upload = payload[0] == 0x40
+    if report.command in ("persistence-read1", "persistence-read2"):
+        # A raw RESULT need not carry dir. Only an exact U16 upload can succeed on this route.
+        if not is_upload:
+            report.error("wrong_direction", tx.number, "2300 read requires an upload")
+        if values["outcome"] == 0 and values["size"] != 2:
+            report.error("persistence_read_width", result.number, "2300 read requires two bytes")
     if expected_direction is not None and bool(expected_direction) == is_upload:
         report.error("wrong_direction", tx.number, "dir=%d" % expected_direction)
     matching, stale = [], []

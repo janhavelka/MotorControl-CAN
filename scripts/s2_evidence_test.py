@@ -368,7 +368,7 @@ class RetainedCaptures(unittest.TestCase):
         self.assertEqual(pairs, [row[:2] for row in evidence.INVENTORIES["identity_network"][0]])
         eds = (ROOT / "docs/reference/vendor/LC_StepDriverCAN_V1.1.eds").read_text(encoding="latin-1")
         widths = {"0x0002": 1, "0x0003": 2, "0x0004": 4, "0x0005": 1, "0x0006": 2, "0x0007": 4}
-        for name in ("identity_network", "motion_readiness"):
+        for name in ("identity_network", "motion_readiness", "persistence_read"):
             for index, subindex, width in evidence.INVENTORIES[name][0]:
                 section = "%04Xsub%d" % (index, subindex)
                 match = re.search(r"\[" + section + r"\]\r?\n(.*?)\r?\n\r?\n", eds, re.S | re.I)
@@ -378,6 +378,24 @@ class RetainedCaptures(unittest.TestCase):
                 self.assertIsNotNone(match, section)
                 kind = re.search(r"DataType=(\S+)", match.group(1)).group(1).lower()
                 self.assertEqual(widths[kind], width, section)
+
+
+class PersistenceRead(unittest.TestCase):
+    def test_single_u16_upload_and_contradictory_evidence(self):
+        def capture(size=2, tx="4000230000000000", rx="4b00230002000000"):
+            terminal = result(1, "2300:00", size=size, data="02000000")
+            data = record(0, [terminal], [request(1000, tx), report_frame(1500), reply(1500, rx, 1000)])
+            return b"PERSISTENCE_READ admitted: one 2300 upload only\n" + data.split(b"\n", 1)[1]
+
+        report = replay(capture(), "persistence-read1")
+        self.assertEqual(report.verdict, "complete", report.errors)
+        self.assertTrue(report.inventory_checked)
+        self.assertEqual(report.raw_uploads_successful, 1)
+        self.assertIn("wrong_node", codes(replay(capture(), "persistence-read2")))
+        self.assertIn("wrong_object_for_step", codes(replay(capture().replace(b"2300:", b"2301:"), "persistence-read1")))
+        self.assertIn("persistence_read_width", codes(replay(capture(1, rx="4f00230002000000"), "persistence-read1")))
+        self.assertIn("wrong_direction", codes(replay(capture(0, "2b00230002000000", "6000230000000000"),
+                                                      "persistence-read1")))
 
 
 class DamagedOutput(unittest.TestCase):

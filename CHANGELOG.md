@@ -15,6 +15,11 @@ and measurements. Repository links describe current `main`.
 
 ## Unreleased
 
+- Added a standalone ESP-IDF example that reads one drive mode with the exported
+  core and bus packages. The isolated package check compiles the enabled path.
+- Added S2 bench commands `persistence-read1` and `persistence-read2` for one
+  reviewed upload of `2300:00` per node per boot. They issue no save or restore.
+
 ### Scope
 
 - Portable C++11 core (`MotorControlCAN::MotorControlCAN`): exact units, axis and

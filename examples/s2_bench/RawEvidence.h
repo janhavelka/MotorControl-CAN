@@ -20,7 +20,8 @@ enum class RawEvidenceInventory : uint8_t {
     IDENTITY_NETWORK, ///< Existing identity/TPDO baseline with explicit optional network fields.
     MOTION_READINESS, ///< Thirty fixed motion/configuration/DI uploads; no download option.
     PDO_RECORD,       ///< Nine uploads of one selected PDO set's communication and mapping records.
-    PDO_COMM_WRITE    ///< Exact read, one download and exact readback of one TPDO entry.
+    PDO_COMM_WRITE,   ///< Exact read, one download and exact readback of one TPDO entry.
+    PERSISTENCE_READ  ///< One 2300:00 U16 upload. No save, restore or interpretation of the value.
 };
 /** One exact documentary address/width; this does not qualify read effects. */
 struct RawEvidenceField {
@@ -38,7 +39,8 @@ struct RawEvidenceField {
 bool motionReadinessField(size_t ordinal, RawEvidenceField& output) noexcept;
 /** One PDO set and, for PDO_COMM_WRITE only, one exact communication-entry change.
  * Values are the entry's raw bytes as an unsigned little-endian integer. Other
- * inventories ignore this selection, and PDO_RECORD ignores subindex, baseline and value.
+ * inventories ignore this selection except PERSISTENCE_READ, which requires the unchanged
+ * default selection. PDO_RECORD ignores subindex, baseline and value.
  * No field requests a mapping, NMT state, PDO sample qualification or a save.
  */
 struct RawPdoSelection {
@@ -71,7 +73,7 @@ struct RawEvidencePlan {
         false; ///< Requires includeState; append heartbeat, monitor, fault, position, subdivision and velocity.
     bool enableHeartbeat =
         false; ///< Separate exact three-step 1017:0 experiment: read zero, write1000ms, read1000. Incompatible with the inventory flags.
-    RawPdoSelection pdo; ///< Used only by PDO_RECORD and PDO_COMM_WRITE; validated by begin().
+    RawPdoSelection pdo; ///< Used by PDO_RECORD and PDO_COMM_WRITE. Leave at defaults for PERSISTENCE_READ.
 };
 enum class RawEvidenceFailure : uint8_t {
     NONE,          ///< All selected uploads completed; no typed or physical qualification.
@@ -89,6 +91,8 @@ enum { RAW_EVIDENCE_FIELDS = 30, RAW_EVIDENCE_TRAFFIC = 112, RAW_EVIDENCE_TAIL =
  * Inventory: 1000:0,1009:0,100A:0,1018:0..3,2000:0,2001:0,
  * 1800:1,2,3,5,1A00:0..4, optionally 6041:0,6061:0. Every upload has
  * four-byte capacity and UNQUALIFIED effects. Network appends 1017/2100/603F/6064/2201/606C.
+ * PERSISTENCE_READ separately requires two bytes at 2300:00 with UNQUALIFIED effects.
+ * Its single observation cannot establish readiness, flash completion or survival after restart.
  * MOTION_READINESS is a separate upload-only inventory: 1001,603F,6041,6061,
  * 2100,2101,6064,606C,607A,6081,6083,6084,605D,60FF,2200,2201,2202,
  * 607D:1/2,2500,2501,2400:1..8,60FD (subindex zero unless stated).

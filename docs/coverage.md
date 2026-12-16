@@ -1,5 +1,11 @@
 # Requirement and implementation coverage
 
+[Prompt 61](reports/prompt_61.md#standalone-s0-read) separates the tested S2
+upload of the raw persistence word from the [physical save and restore
+trials](bench/20261210-attended/README.md). The new standalone read has host and
+build coverage only. The [small ESP-IDF consumer](../examples/minimal_idf/README.md)
+builds from exported packages. Its enabled mode read still needs a board run.
+
 [Prompt 68](reports/prompt_68.md) covers the common one-axis example, retained runtime commands,
 urgent stop and recovery, queue measurements, headless job steps and console integration. Its
 report distinguishes fake transport, firmware builds and individual S2 observations. The fake

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One bounded S2 bench-console request; preserves raw bytes and never resets/retries.
 
-Single-byte commands send their byte once and capture for --seconds. For motion-readiness1/2,
+Single-byte commands send their byte once and capture for --seconds. For motion-readiness1/2 and persistence-read1/2,
 exit 0 records an admission reply, 2 an explicit refusal and 1 a missing reply. Replay the raw capture
 to check completion and individual reads. Trial commands run one named
 firmware route (examples/s2_bench/BenchRoute.h): they check the recorded USB identity, require every
@@ -270,6 +270,7 @@ from console_baud import DEFAULT_BAUD as BAUD, add_baud
 
 COMMANDS = {"ping": b"p", "start": b"c", "stats": b"s",
             "identity1": b"1", "identity2": b"2", "raw1": b"3", "raw2": b"4",
+            "persistence-read1": b"5", "persistence-read2": b"6",
             "dump": b"d", "release": b"r", "network": b"n",
             "heartbeat1": b"h", "heartbeat2": b"j", "preop1": b"q", "preop2": b"w", "tpdo1": b"m",
             "motion-readiness1": b"v", "motion-readiness2": b"b", "soak-stop": b"X",
@@ -283,9 +284,11 @@ COMMANDS = {"ping": b"p", "start": b"c", "stats": b"s",
             "mixed-frames": b"f"}
 # Single-byte commands whose reply line decides the exit status: (prefix, status) in order; no such line is 1.
 READINESS_REPLIES = (("MOTION_READINESS admitted:", 0), ("MOTION_READINESS refused; no work", 2))
+PERSISTENCE_READ_REPLIES = (("PERSISTENCE_READ admitted:", 0), ("PERSISTENCE_READ refused; no work", 2))
 REPLIES = {"close-sessions": (("SESSIONS closed ", 0), ("SESSIONS refused ", 2)),
            "disarm": (("DISARM freed ", 0), ("DISARM kept ", 2), ("DISARM refused ", 2)),
            "motion-readiness1": READINESS_REPLIES, "motion-readiness2": READINESS_REPLIES,
+           "persistence-read1": PERSISTENCE_READ_REPLIES, "persistence-read2": PERSISTENCE_READ_REPLIES,
            "mixed-frames": (("MIXED end verdict=observed ", 0), ("MIXED end verdict=incomplete ", 3),
                             ("MIXED refused ", 2), ("MIXED_ACTIVE refused", 2), ("REFUSED reason=", 2))}
 # The reviewed frames of examples/s2_bench/MixedFrames.cpp in send order, (identifier, extended), all DLC 8

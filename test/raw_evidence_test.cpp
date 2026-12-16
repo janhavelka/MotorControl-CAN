@@ -871,6 +871,59 @@ void motionReadinessUploadsOnly() {
         CHECK(failed.wire.uploads == at && failed.collector.release());
     }
 }
+void persistenceReadOnly() {
+    for (unsigned scenario = 0; scenario < 4; ++scenario) {
+        Rig r;
+        // Reuse the fake server's single expedited object, including its wrong-width response.
+        r.wire.pdoEntry = true;
+        r.wire.pdoIndex = 0x2300;
+        r.wire.pdoWidth = scenario == 1 ? 1 : 2;
+        r.wire.pdoValue = 2;
+        if (scenario == 2)
+            r.wire.mode = Wire::Mode::SERVER_ABORT;
+        if (scenario == 3)
+            r.wire.mode = Wire::Mode::SILENT;
+        auto plan = r.plan();
+        plan.inventory = E::RawEvidenceInventory::PERSISTENCE_READ;
+        CHECK(r.collector.begin(plan, 0) == E::EvidenceAdmission::ACCEPTED);
+        CHECK(!r.wire.transmitted);
+        if (scenario == 3) {
+            r.turn(1);
+            r.turn(2);
+            r.turn(3);
+            r.turn(250003); // Expire the response timeout that finish's one-microsecond turns cannot reach.
+        }
+        r.finish();
+        const auto* record = r.collector.record();
+        CHECK(record->intendedCount == 1 && record->terminalCount == 1 && record->attemptedCount == 1);
+        const auto& result = record->terminals[0].service;
+        const auto& work = result.transfer;
+        CHECK(work.index == 0x2300 && work.subindex == 0 && work.direction == C::SdoDirection::UPLOAD);
+        CHECK(work.size == 2 && work.uploadSize == C::SdoUploadSize::EXACT &&
+              work.readEffect == C::SdoReadEffect::UNQUALIFIED);
+        CHECK(record->failure == (scenario ? E::RawEvidenceFailure::SERVICE : E::RawEvidenceFailure::NONE));
+        if (!scenario)
+            CHECK(result.size == 2 && result.data[0] == 2 && result.data[1] == 0 && result.effectPossible);
+        r.turn(r.now + 1);
+        CHECK(r.wire.uploads == 1 && r.wire.sent[0].data[0] == 0x40 && r.wire.pdoValue == 2);
+        if (!scenario) {
+            CHECK(r.collector.release());
+            CHECK(r.collector.begin(plan, r.now) == E::EvidenceAdmission::INVALID);
+        }
+    }
+    for (unsigned flag = 0; flag < 4; ++flag) {
+        Rig r;
+        auto plan = r.plan();
+        plan.inventory = E::RawEvidenceInventory::PERSISTENCE_READ;
+        plan.includeState = flag == 0;
+        plan.includeNetwork = flag == 1;
+        plan.enableHeartbeat = flag == 2;
+        if (flag == 3)
+            plan.firstAuthorizationId = 0;
+        CHECK(r.collector.begin(plan, 0) == E::EvidenceAdmission::INVALID);
+        CHECK(!r.collector.record() && !r.wire.transmitted);
+    }
+}
 void pdoRecordUploads() {
     for (unsigned transmit = 0; transmit < 2; ++transmit) {
         Rig r;
@@ -1068,7 +1121,8 @@ void pdoPlanRejections() {
         {WRITE, true, 0, 2, 255, 251, 0, 1000},
         {WRITE, true, 0, 2, 255, 252, 0, 1000}, // RTR-only transmission types.
         {WRITE, true, 0, 2, 255, 253, 0, 1000},
-        {static_cast<E::RawEvidenceInventory>(4), true, 0, 2, 255, 1, 0, 1000},
+        {E::RawEvidenceInventory::PERSISTENCE_READ, true, 0, 2, 255, 1, 0, 1000}, // No PDO change alongside 2300.
+        {static_cast<E::RawEvidenceInventory>(5), true, 0, 2, 255, 1, 0, 1000},
         {RECORD, true, 0, 0, 0, 0, 0, UINT32_MAX - 7}, // Nine grants do not fit.
         {WRITE, true, 0, 2, 255, 1, 0, UINT32_MAX - 1}, // Three grants do not fit.
     };
@@ -1118,6 +1172,7 @@ int main() {
     capacityAndNoRetry();
     networkAndHeartbeat();
     motionReadinessUploadsOnly();
+    persistenceReadOnly();
     pdoRecordUploads();
     pdoCommunicationWrite();
     pdoWriteReadbackAndAbort();

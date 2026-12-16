@@ -106,8 +106,8 @@ def check_wrong_layout(runner, project, bus, command, env):
         unit.write_bytes(original)
 
 
-def verify_inputs(database, project, core, bus, build, env):
-    expected = [project / "src/consumer.cpp", *(core / "src").rglob("*.cpp")]
+def verify_inputs(database, project, core, bus, build, env, source="src/consumer.cpp"):
+    expected = [project / source, *(core / "src").rglob("*.cpp")]
     adapters = [p for part in ("canopennode", "owner", "twai") for p in (bus / part).glob("*.cpp")]
     engine = [bus / "stack/301" / (name + ".c") for name in
               ("CO_SDOclient", "CO_NMT_Heartbeat", "CO_ODinterface", "CO_fifo")]
@@ -119,8 +119,8 @@ def verify_inputs(database, project, core, bus, build, env):
     count = check_inputs(database, expected, forbidden=[ROOT], owned=project,
                          outside=[build], sdk=sdk_roots(env))
     check_compiler(database, "esp32s3")
-    required = sdkconfig_values(project / "sdkconfig.defaults")
-    capacity_rows = set(adapters + engine + [project / "src/consumer.cpp"])
+    required = sdkconfig_values(ROOT / "test/bus_firmware_consumer/sdkconfig.defaults")
+    capacity_rows = set(adapters + engine + [project / source])
     project_rows = set(expected)
     for path, row in compiled_inputs(database):
         if path not in project_rows:
@@ -140,6 +140,31 @@ def verify_inputs(database, project, core, bus, build, env):
             if re.findall(r"-D" + name + r"=(\d+)\b", cmd) != [value]:
                 raise VerificationFailure("Mismatched or missing {} for {}".format(name, path))
     return count
+
+
+def check_minimal_idf(runner, command, env, fixture):
+    """Link the public example, including its enabled read path, from the same unmodified ZIPs."""
+    project = fixture.parent / "minimal"
+    example = ROOT / "examples/minimal_idf"
+    project.mkdir()
+    for member in ("CMakeLists.txt", "main/CMakeLists.txt", "main/Kconfig.projbuild", "main/main.cpp"):
+        (project / member).parent.mkdir(exist_ok=True)
+        shutil.copy2(example / member, project / member)
+    components = project / "components"
+    shutil.copytree(fixture / "components", components)
+    # Compile-only settings. No board is attached. Keep the fixture's capacity overrides.
+    defaults = project / "sdkconfig.defaults"
+    defaults.write_text((example / defaults.name).read_text(encoding="utf-8") + "\n" +
+                        (fixture / defaults.name).read_text(encoding="utf-8") + "\n" +
+                        "CONFIG_AXIS_READ_ON_BOOT=y\nCONFIG_AXIS_NODE=1\nCONFIG_AXIS_BITRATE=500000\n"
+                        "CONFIG_AXIS_TX_GPIO=5\nCONFIG_AXIS_RX_GPIO=6\n", encoding="utf-8")
+    build = project / "build"
+    idf_build(runner, command, env, "minimal_idf", project, build)
+    check_description(build, "esp32s3")
+    check_sdkconfig(build / "sdkconfig", sdkconfig_values(defaults))
+    runner.summary["minimal_compile_entries"] = verify_inputs(
+        build / "compile_commands.json", project, components / "MotorControlCAN",
+        components / "MotorControlCANBus", build, env, "main/main.cpp")
 
 
 def main():
@@ -172,6 +197,7 @@ def main():
                 build = project / ".pio/build"
             runner.summary["compile_entries"] = verify_inputs(database, project, core, bus, build, env)
             if args.target == "idf":
+                check_minimal_idf(runner, command, env, project)
                 check_wrong_layout(runner, project, bus, [*command, "-C", project, "-B", build, "build"], env)
                 check_wrong_core(runner, project, core, [*command, "-C", project, "-B", build, "reconfigure"],
                                  env, "MotorControlCANBus requires MotorControl-CAN {required}, found {found}")

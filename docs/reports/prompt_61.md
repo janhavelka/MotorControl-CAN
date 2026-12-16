@@ -1,6 +1,10 @@
 # Prompt 61 report: node setting, bitrate procedure, command-PDO maps and save trials
 
-State: Partial (2026-11-30). Software scope delivered and checked; every bench trial deferred (see Remaining). Run by the unattended Claude loop of 2026-11-23
+**Partial, 2026-12-16.** Node 1 completed save, power-cycle readback and factory restore.
+The S2 now has a standalone read for the S0 baseline. See [December results](#december-results)
+for its checks and the remaining work.
+
+The original stage below ran on 2026-11-30 with the bench trials deferred, under the unattended schedule of 2026-11-23
 ([COMMON "Owner absence", Schedule](../prompts/COMMON.md#owner-absence-20-november-to-about-4-december-2026)).
 
 ## Starting point
@@ -234,7 +238,7 @@ Acceptance against "Verify and exit":
 | Commissioning, persistence and CANopen services guides, CLI contract, coverage, backlog (D09, Q13, Q15-Q17, M09), CHANGELOG, Doxygen | b6 and the stage (c) fix rounds f1 and f2; coverage rows for save, restore, backup, node setting, bitrate reopen and RPDO |
 | A stronger reviewer challenges the save, node-change and RPDO allowlist rules | Stage (c), Fable (high) and Opus (xhigh); every finding has a disposition above |
 
-## Remaining
+## Open at the end of November
 
 - S0 (reads of `2203` and `2300` and a passive watch) changes nothing persistent or communication-related, so COMMON's
   owner-absence rules allow it unattended. It was not run in this host-only prompt. Prompt 66 (hardware
@@ -249,3 +253,47 @@ Acceptance against "Verify and exit":
 - Backlog: S24 to S28 and the stage (c) items F-L2, F-L3, F-L6, F-L7 and F-L9.
 - RAM: `sizeof(TwaiAdapter)` grew from 616 to 680 bytes (host build); the console additions are host estimates.
   Prompt 76 measures storage placement.
+
+## December results
+
+The [attended campaign](../bench/20261210-attended/README.md) records these observations on
+the two CL86-C specimens. The numbered runs below are in its `runs.zip`.
+
+| Trial | Observation |
+| --- | --- |
+| S0 | In `057-p2300/host-stdout.txt` the console refused `driver read persistence` on node 1 under Q20. The runner stopped before node 2. Reads around a save cannot supply an independent baseline. |
+| S1 to S4 | Node 1 saved twice across separate power sessions. Runs 115 and 214–229 show `6083` 200 and `2201` 4000 after PC1. Runs 244–247 and 294–307 show `6083` 100, `2201` 1000, released mode 1 and `1017` 1000 after PC2. |
+| S5 | Node 1's factory restore (489) stopped the heartbeat. The 20 recorded backup fields matched after PC7, yet `1017`, `2100`, `6041` and `6061` changed. Mode 1, release and heartbeat were re-established and saved, then checked after power cycling (517–530). A later save (543) was acknowledged. |
+| Node and bitrate | Runs 353–398 and 473–480 tested DIP selection and `2203`. With all address switches off, the node changed to 5 without an observed reply or boot-up. Runs 443–459 checked both drives at 500 kbit/s and again at 1 Mbit/s. |
+| R1 and R2 | RPDO4 read back as configured (257) and was empty after PC2 without a save (307). The asynchronous `000B` trial left released node 1 at `8050` and took it from enabled standstill to `8050` (322, 338–342). A synchronized start and event-timer behavior need separate evidence. |
+
+### Standalone S0 read
+
+The [S2 controls](../../examples/s2_bench/README.md) `5` and `6` use the existing raw collector
+and one exact upload grant for `2300:00`. Only one admission per node per MCU boot is allowed,
+even on failure. No download is part of this inventory. The ordinary read policy stays closed.
+The two manuals (EN86 and ZH86, PDF pages 15 and 18) and the EDS `[2300]` at line 1310 were
+reopened and their hashes matched `docs/reference/SOURCES.json`. Both manuals document
+U16 read/write access, 2 to save and 1 to restore. Neither establishes read effects, a busy
+indicator, rearming, endurance or a complete saved set. The raw replies of 115, 246, 522 and
+543 showed 2 after save, while 489 showed 0 before and after restore.
+
+The source review used MotorControl-RS `0f2aed1a` (two untracked example manifests).
+`src/profiles/ess_rs/Persistence.cpp::verifyPersistence` requires fresh restart evidence for
+field survival. Keep that distinction and the exact candidates of
+`Communication.cpp::prepareCommunicationConfirmation`, without importing serial parameters.
+FieldCore-node `6cdcfb66` was clean. `src/devices/rs485_motor/Rs485MotorModule.cpp::applyRuntimeConfig`
+rejects address and baud changes and retries. Keep commissioning explicit and separate.
+
+Focused checks passed in the working tree. Native `raw_evidence` covered a nonzero result,
+wrong width, abort, timeout, replay and conflicting options. The timeout fixture needed its
+fake clock advanced past the response deadline. An existing invalid inventory case now
+also checks that the new inventory rejects PDO options. The runner and offline replay suites
+passed (96 and 172 tests). The `check_firmware.py --target s2` compile and link passed
+with ESP-IDF 5.5.5 and 43 checked SDK source hashes. No flash or hardware trial ran
+during these checks.
+
+Still open are the standalone S0 measurement, S28 requested-node confirmation, the RPDO
+timer check and saved-field evidence outside the measured subset. Node 2 was never saved.
+Torque after a saved restart, two saves within one power session and saving a software node
+address remain unmeasured. Keep these questions separate from the completed factory trial.

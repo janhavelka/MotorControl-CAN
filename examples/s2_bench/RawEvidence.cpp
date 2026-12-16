@@ -139,7 +139,9 @@ EvidenceAdmission RawEvidence::begin(const RawEvidencePlan& p, uint64_t now) noe
     const bool motion = p.inventory == RawEvidenceInventory::MOTION_READINESS;
     const bool pdoRecord = p.inventory == RawEvidenceInventory::PDO_RECORD;
     const bool pdoWrite = p.inventory == RawEvidenceInventory::PDO_COMM_WRITE;
-    const unsigned count = motion              ? 30
+    const bool persistence = p.inventory == RawEvidenceInventory::PERSISTENCE_READ;
+    const unsigned count = persistence         ? 1
+                           : motion             ? 30
                            : pdoRecord         ? 9
                            : pdoWrite          ? 3
                            : p.enableHeartbeat ? 3
@@ -148,9 +150,10 @@ EvidenceAdmission RawEvidence::begin(const RawEvidencePlan& p, uint64_t now) noe
                                                : 18;
     const auto* route = services_.channel(p.slot);
     const auto* node = services_.node(p.slot);
-    if (p.inventory > RawEvidenceInventory::PDO_COMM_WRITE ||
-        ((motion || pdoRecord || pdoWrite) &&
+    if (p.inventory > RawEvidenceInventory::PERSISTENCE_READ ||
+        (p.inventory != RawEvidenceInventory::IDENTITY_NETWORK &&
          (p.includeState || p.includeNetwork || p.enableHeartbeat)) ||
+        (persistence && (!p.pdo.transmit || p.pdo.set || p.pdo.subindex || p.pdo.baseline || p.pdo.value)) ||
         ((pdoRecord || pdoWrite) && p.pdo.set > 3) || (pdoWrite && !validPdoChange(p.pdo)) ||
         (p.includeNetwork && !p.includeState) ||
         (p.enableHeartbeat && (p.includeNetwork || p.includeState)) ||
@@ -357,6 +360,12 @@ bool RawEvidence::service(uint64_t now) noexcept {
             for (unsigned i = 0; i < exact.width; ++i)
                 work.data[i] = uint8_t(exact.value >> (8 * i));
         }
+    } else if (record_.plan.inventory == RawEvidenceInventory::PERSISTENCE_READ) {
+        // EN86 and ZH86 p18, EDS [2300]. A nonzero value is also a valid observation.
+        work.index = 0x2300;
+        work.subindex = 0;
+        work.size = 2;
+        work.uploadSize = C::SdoUploadSize::EXACT;
     } else if (record_.plan.inventory == RawEvidenceInventory::MOTION_READINESS) {
         work.index = motionReadiness[field].index;
         work.subindex = motionReadiness[field].subindex;

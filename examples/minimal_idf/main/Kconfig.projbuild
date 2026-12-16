@@ -1,0 +1,24 @@
+menu "MotorControl-CAN single axis"
+config AXIS_READ_ON_BOOT
+    bool "Read one CL86-C mode at each boot on a verified, fresh, exclusive bus"
+    default n
+    help
+        Enable only with an attached transceiver and an exclusive SDO session
+        with no prior requests or delayed replies. No drive writes are sent.
+config AXIS_TX_GPIO
+    int "TWAI TX GPIO (-1 unknown)"
+    range -1 48
+    default -1
+config AXIS_RX_GPIO
+    int "TWAI RX GPIO (-1 unknown)"
+    range -1 48
+    default -1
+config AXIS_BITRATE
+    int "Classical CAN bits per second (0 unknown)"
+    range 0 1000000
+    default 0
+config AXIS_NODE
+    int "CL86-C CANopen node ID (0 unknown)"
+    range 0 127
+    default 0
+endmenu

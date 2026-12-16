@@ -97,6 +97,7 @@ until an explicit acquisition command. There is no retry or automatic recovery.
 | `M` | PONG `pdo=4`: one `HEAP` line, internal heap totals and regions, the boot reservation, the record arena's occupant and the `RouteWork` bytes held (heap plan, below); sends nothing |
 | `1`, `2` / `identity1`, `identity2` | Typed nine-field identity plan, selecting `MEASURED_U8` because `DECLARED_U16` fails on these specimens |
 | `3`, `4` / `raw1`, `raw2` | Upload-only raw experiment on node 1/2, with the fixed 26-field inventory below |
+| `5`, `6` / `persistence-read1`, `persistence-read2` | One reviewed upload of `2300:00` on node 1 or 2. Requires an exact U16 reply. No save or restore. |
 | `v`, `b` / `motion-readiness1`, `motion-readiness2` | Separate finite 30-field upload-only readiness inventory on node 1/2; no motion command |
 | `h`, `j` / `heartbeat1`, `heartbeat2` | Separate exact1017 experiment: require zero, write1000ms, read back; one attempt per node |
 | `q`, `w` / `preop1`, `preop2` | Explicit addressed NMT Pre-operational through the same owner/TWAI result path |
@@ -230,6 +231,18 @@ The separate readiness inventory is `1001`, `603F`, `6041`, `6061`, `2100`,
 it does not establish a safe enable predecessor, motion scale or physical
 input state. It has its own one-attempt latch per node, so it may follow a
 released baseline inventory without repeating it.
+
+For the [prompt 61 baseline](../../docs/reports/prompt_61.md), use `persistence-read1` or
+`persistence-read2` on a fresh route with the node released, stationary and free of alarms.
+Each node has a separate allowance of one admission per MCU boot, consumed even on a failed
+read. The ordinary `driver read persistence` command still refuses this object under Q20.
+The read effect is unknown. A value of 2 does not prove that flash programming finished.
+Check survival through readback of the individual settings after a drive power cycle.
+
+The runner's exit 0 means admission only. Exit 2 means refusal and 1 means no matching reply.
+Check the capture with `python scripts/s2_evidence.py --require-complete --expect-terminals 1 CAPTURE_DIRECTORY`.
+Inspect the retained `RESULT` for `2300:00` and its two little-endian bytes. Use `dump` to print
+the record again without traffic, then `release` after inspection. Neither command grants another read.
 
 Typed identity, each active discovery target, the communication reads and typed heartbeat commissioning
 copy the selected node's service timeout at admission. An explicit drain marker uses the node's
