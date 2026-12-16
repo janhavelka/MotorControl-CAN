@@ -1030,7 +1030,14 @@ the urgent SDO quick stop. The console's `rpdo configure` and `rpdo send` call t
 
 Unknown, and not measured: whether the drive acts on an RPDO, and its reaction when the RPDO event timer expires
 (Q17). The trials R1 (configure RPDO4) and R2 (an RPDO `000B` to a released and to an enabled stationary drive,
-then the event-timer watch) wait for the owner's return.
+then the event-timer watch) are still open.
+
+The setting does not require a released drive (backlog S24, decided 2026-12-16). CiA 301 confines a PDO
+communication or mapping change to Pre-operational with the PDO disabled, and `prepareRpdoConfiguration`
+enforces both. A node processes no PDO in Pre-operational, so the RPDO's deadline monitoring (event timer) can
+run only after a separate explicit NMT Start. CiA 301 names EMCY `8250` (RPDO timeout) and leaves the reaction
+to the device, so until R2 measures it the established choice is event timer 0, which turns deadline monitoring
+off.
 
 ## Local settings epoch transition
 

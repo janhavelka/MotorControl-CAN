@@ -527,8 +527,21 @@ What is implemented (host-tested; bench observations follow the list):
   fifth per node. The console counts its admitted `persistence` commands per node with
   `ProbeConsole::setPersistenceCap`, off by default; a command refused before its first read or request is not
   counted (fix round f2). The cap is project policy against unknown flash endurance, never a manufacturer limit.
+  The count is keyed by node address (S27, decided 2026-12-16). The standard device identity is `1018`
+  (CiA 301), and CiA 305 LSS needs all four entries, including the serial number, to tell two devices apart. The
+  CL86-C EDS declares `1018:00` = 3, no serial number, so two CL86-C drives report the same identity record (and
+  the DS-C servo shares its vendor ID and product code, D18). On this network the node address is the only key
+  that tells the drives apart. A node change or a firmware restart therefore starts a fresh count, and the
+  runner's ledger sum uses the same key. A profile whose drive implements `1018:04` keys its count by the full
+  identity record.
 - **`Ts` reads 2300 before its download and after an acknowledgement.** `2300=0` is never written, because no
-  source documents a rearm, and nothing is retried.
+  source documents a rearm, and nothing is retried. A nonzero before-value does not refuse the command (S26,
+  decided 2026-12-16), because `2300` is not shown to be a busy flag: it read 2 after each acknowledged save
+  (runs 115, 246 and 543 of the 2026-12-10 campaign), and 0 before and after an acknowledged restore (489). A
+  second save in the same power session was not tried; if `2300` still reads 2 then, a refusal on nonzero would
+  block it, and clearing `2300` needs the undocumented `2300=0`. As with the CiA 301 store object `1010`, the
+  confirmed SDO download is the command's handshake. The reads stay record-only, and an uncertain write stays
+  uncertain: a later read cannot tell a new 2 from an earlier one.
 - **The backup record before a factory restore** (`PersistenceBackup`, `recordBackupGroup` in
   `examples/common/ConfigurationRestore.h`) holds the typed groups actually read back. These are DRIVER,
   SOFT_LIMITS, MOTION_PARAMETERS, IO_INPUT_CONFIGURATION and CONTROL. It lists every other group in
