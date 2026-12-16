@@ -90,3 +90,18 @@ working sources at `c373d1dc`. Run 887 opened CAN at 1 Mbit/s. Through
 897 the controller recorded zero frames received, zero transmitted and zero
 errors. This clears the old pending transmission. It does not confirm the
 drive state or the contents of either drive's flash.
+
+## Second cold restart
+
+The owner confirmed both drive LEDs went dark before power returned.
+In run 899 the S2 had received two frames and transmitted none. It recorded
+one bus error, one node 2 Pre-operational heartbeat (`702 7F`, processed
+at 358868559 us) and one node 1 boot-up (`701 00`, 361874880 us).
+The full restart interval is unknown. The heartbeat may have preceded
+power loss. Through 916 no further frame arrived in more than 400 seconds.
+The last response time and a cached NMT state are insufficient for reuse.
+
+The [previous campaign](../20261210-attended/README.md) saw a similar
+outage in runs 592 to 635. Reseating the S2 CAN connector preceded recovery
+in 636. That is a troubleshooting lead. No capture independently locates
+a cable fault.

@@ -21,6 +21,21 @@ Partial prompts already deliver usable pieces.
 | Hardware, faults, recovery, homing and wired limits | 47, 48, 66, 74, 77 | |
 | S3 qualification, application trials, PSRAM placement and receive throughput | | 67, 71, 76, 78 |
 
+## Firmware baseline
+
+Use `c373d1dc` as the development reference for the two packages. The
+[bench record](bench/20261216-targets/README.md) ties the S2 sources to
+the flashed images, including which tests ran on each. Local verification
+covered 206 tests, package consumers, strict Doxygen and the S2 and S3 stack
+limits. The two drives still need a working link and fresh readbacks before
+running motion on the updated S2 image.
+
+The firmware owns one CAN receiver, the monotonic clock, scheduling,
+identity checks, limits, fault handling and result storage. After a lost
+reply or a reboot, stop admission and check the drive before issuing another
+command. A failed operation can leave the drive configured. Never replay a
+move, save or enable automatically.
+
 ## What comes next
 
 Keep the common motion API stable while checking the two installed packages.
@@ -46,7 +61,8 @@ configuration or specific missing measurement gives it a new purpose.
    the single SYNC, independent shaft timing and a comparison with separate SDO
    starts. Report the measurement resolution. See [Q27 and Q28](device_conflicts.md).
 3. **Firmware handoff.** The [standalone ESP-IDF consumer](../examples/minimal_idf/README.md)
-   builds from the two exports. Its default configuration leaves CAN inactive. Confirm live identification and readback, explicit motion,
+   builds from the two exports. Its default configuration leaves CAN inactive.
+   Confirm live identification and readback, explicit motion,
    stop, release, loss and recovery on the selected image. No automatic replay.
    Document what the firmware must supply, including wiring, scheduling, limits,
    drive identity and fault policy. Keep unavailable capabilities explicit.
