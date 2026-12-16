@@ -1,6 +1,10 @@
 # Copyable execution assignments
 
-Use the [numbered index](README.md). Filenames use ordinary integers **1-78**, without a stage 0 or lettered subprompts. The index is the execution order; alphabetical file sorting is not. Resume the existing checkout from [PROGRESS.md](PROGRESS.md), not from prompt 1. Entries marked `"archived": true` in SEQUENCE.json are Complete; their copies under `archive/v2/` are kept for traceability and are not executed again. Each prompt carries its concrete scope, source audit, dependencies, checks, documentation and delegation guidance through COMMON and the named contracts.
+Choose a prompt from the [open index](README.md#execution-order) and check
+its [progress](PROGRESS.md). Numbers are permanent. Gaps point to
+[completed prompts](archive/v2/README.md) whose reports and prerequisites
+remain available. Skip them when executing a range. Work on `main` until
+version 0 is finished.
 
 The [prompts 34-50 repair audit](PROMPTSET_AUDIT_34_50_2026-11-02.md) closed W1 to W8. Read its decisions if an assignment touches prompt 33's finite lifecycle or prompts 34-50. COMMON item 5 applies to both assignments below.
 
@@ -28,9 +32,8 @@ precisely and preserve the remaining obligation instead of inventing evidence.
 
 ```text
 Execute the remaining assigned prompts from docs/prompts/SEQUENCE.json in
-numerical order, applying COMMON and root AGENTS. Read PROGRESS.md first;
-do not restart completed prompts. The complete sequence is every entry in
-SEQUENCE.json.
+numerical order, applying COMMON and root AGENTS. Read PROGRESS.md first.
+Skip every entry with "archived": true. Check the working index for open work.
 For a requested range, execute only that range after checking its prerequisites.
 Finish, test, document, commit and sync each ready prompt before proceeding.
 A prerequisite is usable when the specific artifact consumed exists and its

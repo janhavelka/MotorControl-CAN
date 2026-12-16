@@ -16,6 +16,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SEQUENCE = ROOT / "docs/prompts/SEQUENCE.json"
+ARCHIVE = SEQUENCE.parent / "archive/v2/README.md"
 UPSTREAM = ROOT / "experiments/canopen_service_fit/UPSTREAM.json"
 MAXON_SOURCES = ROOT / "docs/reference/maxon_epos4_canopen/SOURCES.json"
 MAXON_LOCAL_ONLY = frozenset(
@@ -304,16 +305,27 @@ class PromptSequenceTests(unittest.TestCase):
                              "23_owner_dispatch.md: archived prompt lacks its do-not-execute banner")
 
     def test_only_complete_prompt_may_be_archived(self):
-        path = ROOT / "docs/prompts/PROGRESS.md"
-        text = re.sub(r"^(\| 23 \| [^|]+ \| )Complete", r"\g<1>Partial",
-                      path.read_text(encoding="utf-8"), count=1, flags=re.MULTILINE)
-        self.assert_rejected({path: text}, "23_owner_dispatch.md: only a Complete prompt may be archived")
+        text = re.sub(r"^(\| 23 \| [^|]+ \| [^|]+ \| )Complete", r"\g<1>Partial",
+                      ARCHIVE.read_text(encoding="utf-8"), count=1, flags=re.MULTILINE)
+        self.assert_rejected({ARCHIVE: text}, "23_owner_dispatch.md: only a Complete prompt may be archived")
 
     def test_index_must_link_the_archived_copy(self):
-        path = ROOT / "docs/prompts/README.md"
-        text = path.read_text(encoding="utf-8").replace("(archive/v2/23_owner_dispatch.md)",
-                                                        "(23_owner_dispatch.md)")
-        self.assert_rejected({path: text}, "23_owner_dispatch.md: missing index link")
+        text = ARCHIVE.read_text(encoding="utf-8").replace("(23_owner_dispatch.md)", "(24_owner_recovery.md)")
+        self.assert_rejected({ARCHIVE: text}, "23_owner_dispatch.md: missing index link")
+
+    def test_completed_prompt_cannot_remain_in_working_index(self):
+        path = SEQUENCE.parent / "README.md"
+        text = path.read_text(encoding="utf-8") + "\n| 23 | [Owner](archive/v2/23_owner_dispatch.md) | 6, 14, 17, 19 |\n"
+        self.assert_rejected({path: text}, "index: prompt rows do not match numeric sequence")
+
+    def test_open_prompt_cannot_have_a_complete_verdict(self):
+        path = SEQUENCE.parent / "PROGRESS.md"
+        text = path.read_text(encoding="utf-8").replace(" | Partial |", " | Complete |", 1)
+        self.assert_rejected({path: text}, "active prompt must have an open state")
+
+    def test_archive_may_not_omit_a_row(self):
+        text = re.sub(r"^\| 23 \|.*$", "", ARCHIVE.read_text(encoding="utf-8"), flags=re.MULTILINE)
+        self.assert_rejected({ARCHIVE: text}, "archive: prompt rows do not match numeric sequence")
 
     def test_missing_commit_and_sync_closure_is_rejected(self):
         path = ROOT / "docs/prompts/archive/v2/23_owner_dispatch.md"
@@ -359,10 +371,14 @@ class PromptSequenceTests(unittest.TestCase):
                 self.assert_rejected({path: text}, "mis-decoded UTF-8 text")
 
     def test_index_dependency_drift_is_rejected(self):
-        path = ROOT / "docs/prompts/README.md"
-        text = re.sub(r"^(\| 23 \| [^|]+ \| )[^|]+( \|)$", r"\g<1>6, 14, 18, 19\2",
-                      path.read_text(encoding="utf-8"), flags=re.MULTILINE)
-        self.assert_rejected({path: text}, "index prerequisites differ")
+        text = re.sub(r"^(\| 23 \| [^|]+ \| )[^|]+ \|", r"\g<1>6, 14, 18, 19 |",
+                      ARCHIVE.read_text(encoding="utf-8"), flags=re.MULTILINE)
+        self.assert_rejected({ARCHIVE: text}, "index prerequisites differ")
+
+    def test_open_dependency_drift_is_rejected(self):
+        path = SEQUENCE.parent / "README.md"
+        text = path.read_text(encoding="utf-8").replace(" | 16, 17 |", " | 16 |", 1)
+        self.assert_rejected({path: text}, "18_pdo_configuration.md: index prerequisites differ")
 
     def test_old_scope_cannot_disappear_from_mapping(self):
         def remove_origin(entries):

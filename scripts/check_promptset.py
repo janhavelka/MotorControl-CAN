@@ -347,16 +347,28 @@ def main():
             "Archived numbered files must exactly match archived SEQUENCE.json entries")
     source_stages = set()
     stage_ids = {stage.resolve(): number for stage, number in zip(stages, ids)}
-    index = (prompts / "README.md").read_text(encoding="utf-8")
-    progress = (prompts / "PROGRESS.md").read_text(encoding="utf-8")
-    expected_rows = [str(value) for value in ids]
-    index_dependencies = dict(re.findall(r"^\| (\d+) \| [^|]+ \| ([^|]+) \|$",
-                                         index, flags=re.MULTILINE))
-    for label, content in (("index", index), ("progress", progress)):
-        rows = re.findall(r"^\| (\d+) \|", content, flags=re.MULTILINE)
-        require(rows == expected_rows, label + ": prompt rows do not match numeric sequence")
-    progress_states = dict(re.findall(r"^\| (\d+) \| [^|]+ \| ([^|]+) \|", progress,
-                                      flags=re.MULTILINE))
+    # Open prompts have a short index and a separate progress table. The archive
+    # combines both in one row, preserving each dependency and completion verdict.
+    def prompt_rows(path, label, completed, columns):
+        require(path.is_file(), label + ": missing prompt table " + str(path))
+        content = path.read_text(encoding="utf-8") if path.is_file() else ""
+        if not completed:
+            require("](archive/v2/README.md)" in content, label + ": missing archive link")
+        rows = re.findall(r"^\| (\d+) \|(.*)$", content, flags=re.MULTILINE)
+        expected = [str(n) for n, flag in zip(ids, archived) if flag == completed]
+        require([n for n, _ in rows] == expected, label + ": prompt rows do not match numeric sequence")
+        result = {}
+        for n, row in rows:
+            cells = [cell.strip() for cell in row.split("|")]
+            if len(cells) != columns or cells[-1]:
+                errors.append(label + ": malformed prompt row " + n)
+                continue
+            result[n] = cells[:-1]
+        return result
+
+    index = prompt_rows(prompts / "README.md", "index", False, 3)
+    progress = prompt_rows(prompts / "PROGRESS.md", "progress", False, 5)
+    history = prompt_rows(archive / "README.md", "archive", True, 6)
     for entry, stage, flag in zip(entries, stages, archived):
         number = entry.get("id")
         require(bool(re.fullmatch(r"[1-9]\d*_[a-z0-9_]+\.md", stage.name))
@@ -364,7 +376,16 @@ def main():
                 "Invalid natural-number prompt filename: " + stage.name)
         dependencies = entry.get("depends_on", [])
         expected_dependencies = ", ".join(str(value) for value in dependencies) or "None"
-        require(index_dependencies.get(str(number), "").strip() == expected_dependencies,
+        work, prerequisites = (history if flag else index).get(str(number), ("", ""))[:2]
+        if flag:
+            state = history.get(str(number), ("", "", ""))[2]
+        else:
+            progress_work, state = progress.get(str(number), ("", ""))[:2]
+            require("](" + stage.name + ")" in progress_work, stage.name + ": missing progress link")
+            require(state in {"Pending", "In progress", "Partial", "Blocked"},
+                    stage.name + ": active prompt must have an open state")
+        require("](" + stage.name + ")" in work, stage.name + ": missing index link")
+        require(prerequisites == expected_dependencies,
                 stage.name + ": index prerequisites differ from sequence")
         require(len(dependencies) == len(set(dependencies))
                 and all(isinstance(value, int) and value in ids and value < number
@@ -383,7 +404,7 @@ def main():
         prefix = ""
         if flag:
             prefix = "../../"
-            require(progress_states.get(str(number), "").strip().startswith("Complete"),
+            require(state == "Complete" or state.startswith("Complete "),
                     stage.name + ": only a Complete prompt may be archived")
             banner = re.match(r"(?:>[^\n]*\n)+\n", content)
             require(banner is not None and "Do not execute this copy" in banner.group(),
@@ -416,8 +437,6 @@ def main():
                 and re.search(r"sync\b", content, flags=re.IGNORECASE),
                 stage.name + ": missing commit/sync closure")
         counts["concrete_stage_contracts"] += int("## Implement" in content)
-        require("(" + stage.relative_to(prompts).as_posix() + ")" in index,
-                stage.name + ": missing index link")
     require(source_stages == {"{:02d}".format(n) for n in range(20)},
             "The split must retain ownership of all original stages 00–19")
 
@@ -454,7 +473,7 @@ def main():
     multidrive = (prompts / "MULTIDRIVE.md").read_text(encoding="utf-8")
     drive_stages = re.findall(r"^\| (\d+) \|", multidrive, flags=re.MULTILINE)
     counts["multidrive_stage_gates"] = len(drive_stages)
-    require(drive_stages == expected_rows,
+    require(drive_stages == [str(n) for n in ids],
             "Expected a multi-drive acceptance gate for each numbered prompt")
     require("[MULTIDRIVE.md](MULTIDRIVE.md)" in (prompts / "COMMON.md").read_text(encoding="utf-8"),
             "Common stage contract must incorporate multi-drive requirements")
