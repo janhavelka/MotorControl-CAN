@@ -211,3 +211,48 @@ the type-1 map. Node 1 exposed -1 before SYNC. With two transmissions, -1
 then +1, it exposed +1 both before and after SYNC. Release each completed
 marker result before submitting the next. The cold restart restored the
 original map and target. No controlword edge or physical start was tested.
+
+## Controlword timing
+
+The [CiA dictionary, p. 97](https://www.can-cia.org/fileadmin/cia/documents/brochures/can_dictionary_v13_2026.pdf#page=97)
+describes actuation at SYNC. [CiA 301 v4.2.0](https://blog.mbedded.ninja/misc/can-protocol/cia-301-canopen-specification-document.pdf#page=131)
+sections 7.2.2.2 and 7.5.2.35, table 68 and figure 68 place the last
+synchronous RPDO of one interval at the next SYNC. The receiver's type 1
+belongs to the synchronous range. It does not specify the latency of an
+SDO read or the mechanical delay. Subindex 05 is an optional deadline
+monitor in milliseconds. There is no specified cancellation on timeout.
+The [pinned stack](prompt_51_sources.md#pinned-stack-mechanics) checks
+`syncWas` in `CO_RPDO_process` before copying a synchronous receive buffer.
+That example cannot identify the stack inside a CL86-C.
+
+[Lichuan](https://en.xlichuan.com/product-xq/143.html) advertises multi-axis
+synchronization. Both retained [English](../reference/vendor/86C_CANopen_user_manual_en.pdf)
+and [Chinese](../reference/vendor/86C_CANopen_user_manual_zh.pdf) manuals
+describe position mode and a rising edge on 6040 bit 4 on PDF pages 11
+and 12. They associate 0006 with low status bits 001. Neither defines
+type-1 latching, skew or withdrawal. The [EDS](../reference/vendor/LC_StepDriverCAN_V1.1.eds)
+lists 1005=80 hex, 1401/1403 subindices 01, 02 and 05 as RW U32, U8
+and U16, type 255 and timer 1000 by default. It lists 607A as signed
+32-bit RW, 6040 as unsigned 16-bit WO and 6041 as unsigned 16-bit RO,
+all mappable. Preserve the manual's conflicting RW for 6040. Observe the
+state through 6041. Do not query 6040.
+
+The [previous targets](../bench/20261216-targets/README.md#target-only-result)
+all preceded the first host SYNC. Also, 607A can be a stored command
+without a start edge. The [Shutdown trial](../sync.md#shutdown-trial)
+addresses both limitations by priming a cycle and observing a status
+transition on a released axis. A single 0006 contains no start edge.
+The two tests use timers 1401:05 and 1403:05 respectively. Neither tests
+the original RPDO1 timer 1400:05.
+
+[Run 1009](../bench/20261216-sync/README.md#type-1-and-a-released-drive)
+showed the status transition before another SYNC. The 9.100 s gap
+from the primer means a dependence on a continuous clock is still possible.
+A single common SYNC is unsuitable as the sole start barrier here.
+
+MotorControl-RS at `535bce5` still had the two untracked example manifests.
+`examples/common/RtuBusOwner.cpp::BusOwner::admitUrgent` and `collect`
+keep urgent admission and reply evidence separate. Adopt that distinction.
+There is no common SYNC operation. FieldCore-node `6cdcfb66` was clean.
+`src/rs485/Rs485Task.cpp::pollModules` runs around transport processing.
+Keep time and service scheduling in the application. Neither sibling changed.

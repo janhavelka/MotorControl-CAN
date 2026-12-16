@@ -132,7 +132,7 @@
           "implementation": [
             "examples/common/ProbeApp.cpp"
           ],
-          "api": "ProbeCommissioning::startRpdo/prepareRpdoConfiguration/sendRpdo/prepareRpdoControlword/sendTargetMarker/prepareRpdoTargetMarker/CanBusOwner::admitRpdo/ProbeApp::requestRpdoInspection/prepareDriverRead",
+          "api": "ProbeCommissioning::startRpdo/prepareRpdoConfiguration/sendRpdo/prepareRpdoControlword/sendTargetMarker/prepareRpdoTargetMarker/sendShutdownTrial/prepareRpdoShutdownTrial/CanBusOwner::admitRpdo/ProbeApp::requestRpdoInspection/prepareDriverRead",
           "dispatch": "ProbeApp::requestRpdoInspection",
           "console_dispatch": {
             "path": "examples/common/ProbeConsole.cpp",
@@ -1101,7 +1101,8 @@
         "prepareRpdoConfiguration": 1,
         "getRpdoConfiguration": 1,
         "prepareRpdoControlword": 1,
-        "prepareRpdoTargetMarker": 1
+        "prepareRpdoTargetMarker": 1,
+        "prepareRpdoShutdownTrial": 1
       },
       "implementation": [
         "src/profiles/lichuan_c/PdoConfiguration.cpp",
@@ -1117,7 +1118,7 @@
           "ctest": "probe_commissioning_app"
         }
       ],
-      "api_only_reason": "Map and timer preparation and checked getters use an exact reviewed plan. The console exposes TPDO1, controlword-only RPDO configuration and send, and the isolated Q28 RPDO2 experiment through rpdo target-map and rpdo marker. The marker alone establishes neither buffering nor synchronized motion.",
+      "api_only_reason": "Map and timer preparation and checked getters use an exact reviewed plan. The console exposes TPDO1, controlword-only RPDO configuration and send, and the isolated Q28 RPDO2 experiment through rpdo target-map and rpdo marker. The isolated RPDO4 Shutdown trial checks a released state transition. Neither experiment qualifies a synchronized start.",
       "console": [
         {
           "command": "pdo",
@@ -1138,7 +1139,7 @@
           "implementation": [
             "examples/common/ProbeCommissioning.cpp"
           ],
-          "api": "ProbeCommissioning::startRpdo/prepareRpdoConfiguration/sendRpdo/prepareRpdoControlword/sendTargetMarker/prepareRpdoTargetMarker/CanBusOwner::admitRpdo/ProbeApp::requestRpdoInspection/prepareDriverRead",
+          "api": "ProbeCommissioning::startRpdo/prepareRpdoConfiguration/sendRpdo/prepareRpdoControlword/sendTargetMarker/prepareRpdoTargetMarker/sendShutdownTrial/prepareRpdoShutdownTrial/CanBusOwner::admitRpdo/ProbeApp::requestRpdoInspection/prepareDriverRead",
           "dispatch": "ProbeCommissioning::startRpdo",
           "console_dispatch": {
             "path": "examples/common/ProbeConsole.cpp",
@@ -1151,7 +1152,7 @@
           "implementation": [
             "examples/common/ProbeCommissioning.cpp"
           ],
-          "api": "ProbeCommissioning::startRpdo/prepareRpdoConfiguration/sendRpdo/prepareRpdoControlword/sendTargetMarker/prepareRpdoTargetMarker/CanBusOwner::admitRpdo/ProbeApp::requestRpdoInspection/prepareDriverRead",
+          "api": "ProbeCommissioning::startRpdo/prepareRpdoConfiguration/sendRpdo/prepareRpdoControlword/sendTargetMarker/prepareRpdoTargetMarker/sendShutdownTrial/prepareRpdoShutdownTrial/CanBusOwner::admitRpdo/ProbeApp::requestRpdoInspection/prepareDriverRead",
           "dispatch": "ProbeCommissioning::sendRpdo",
           "console_dispatch": {
             "path": "examples/common/ProbeConsole.cpp",
@@ -1164,8 +1165,21 @@
           "implementation": [
             "examples/common/ProbeCommissioning.cpp"
           ],
-          "api": "ProbeCommissioning::startRpdo/prepareRpdoConfiguration/sendRpdo/prepareRpdoControlword/sendTargetMarker/prepareRpdoTargetMarker/CanBusOwner::admitRpdo/ProbeApp::requestRpdoInspection/prepareDriverRead",
+          "api": "ProbeCommissioning::startRpdo/prepareRpdoConfiguration/sendRpdo/prepareRpdoControlword/sendTargetMarker/prepareRpdoTargetMarker/sendShutdownTrial/prepareRpdoShutdownTrial/CanBusOwner::admitRpdo/ProbeApp::requestRpdoInspection/prepareDriverRead",
           "dispatch": "ProbeCommissioning::sendTargetMarker",
+          "console_dispatch": {
+            "path": "examples/common/ProbeConsole.cpp",
+            "function": "ProbeConsole::dispatchDevice"
+          }
+        },
+        {
+          "command": "rpdo",
+          "entry": "prepareRpdoShutdownTrial",
+          "implementation": [
+            "examples/common/ProbeCommissioning.cpp"
+          ],
+          "api": "ProbeCommissioning::startRpdo/prepareRpdoConfiguration/sendRpdo/prepareRpdoControlword/sendTargetMarker/prepareRpdoTargetMarker/sendShutdownTrial/prepareRpdoShutdownTrial/CanBusOwner::admitRpdo/ProbeApp::requestRpdoInspection/prepareDriverRead",
+          "dispatch": "ProbeCommissioning::sendShutdownTrial",
           "console_dispatch": {
             "path": "examples/common/ProbeConsole.cpp",
             "function": "ProbeConsole::dispatchDevice"

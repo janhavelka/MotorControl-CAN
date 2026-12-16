@@ -288,10 +288,13 @@ class ProbeApp {
      * @param kind STATE, CONFIG, DRIVER_MOTION_PARAMETERS, IO_INPUT_CONFIGURATION or PDO mapping.
      * @param target Current explicit target. @param nowUs Owner time in microseconds.
      * @param deadlineUs Exclusive operation cutoff. @param options Service policy, including PDO number.
-     * @param mask STATE block selection, zero otherwise. @return Local preparation status. */
+     * @param mask STATE block selection, zero otherwise.
+     * @param previousGrantOperation Last operation granted on the map's channel, zero without prior grants.
+     * @return Local preparation status. */
     MotorControlCAN::Status requestStartupReadAt(MotorControlCAN::LICHUAN_C::ReadKind kind,
             const MotorControlCAN::LICHUAN_C::ReadTarget& target, uint64_t nowUs, uint64_t deadlineUs,
-            const MotorControlCAN::LICHUAN_C::ReadOptions& options, uint8_t mask = 0) noexcept;
+            const MotorControlCAN::LICHUAN_C::ReadOptions& options, uint8_t mask = 0,
+            uint32_t previousGrantOperation = 0) noexcept;
     /** Sample the nine documented input configuration fields on an explicitly selected Lichuan
      * axis. Uses the same reviewed finite plan as the checked startup recipe. Requires a usable
      * channel. Effects remain unqualified and no upload permission is granted by this call.
@@ -543,7 +546,7 @@ class ProbeApp {
                                       const MotorControlCAN::LICHUAN_C::ReadTarget& target,
                                       uint64_t nowUs, uint64_t deadlineUs,
                                       const MotorControlCAN::LICHUAN_C::ReadOptions& options,
-                                      uint8_t mask, bool ordinary) noexcept;
+                                      uint8_t mask, bool ordinary, uint32_t previousGrantOperation = 0) noexcept;
     bool current() const noexcept;
     bool dispatch(uint64_t nowUs, const MotorControlCANOwner::ServiceBudget& work) noexcept;
 };

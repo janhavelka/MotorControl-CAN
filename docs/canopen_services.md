@@ -1039,9 +1039,10 @@ epoch, binding or controller change or its cutoff withdraws it unsent (`INVALIDA
 never drive acceptance. `000B` by RPDO is the trial's word; on any problem the application uses
 the urgent SDO quick stop. The console's `rpdo configure` and `rpdo send` call these APIs.
 
-Unknown, and not measured: whether the drive acts on an RPDO, and its reaction when the RPDO event timer expires
-(Q17). The trials R1 (configure RPDO4) and R2 (an RPDO `000B` to a released and to an enabled stationary drive,
-then the event-timer watch) are still open.
+[The December trials](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/bench/20261210-attended/README.md)
+confirmed RPDO4 configuration and a response to asynchronous 000B on a stationary
+enabled drive. Timer behavior remains open. The [type-1 Shutdown trial](sync.md#shutdown-trial)
+has a separate preparation path and cannot transmit 000B or a start edge.
 
 The setting does not require a released drive (backlog S24, decided 2026-12-16). CiA 301 confines a PDO
 communication or mapping change to Pre-operational with the PDO disabled, and `prepareRpdoConfiguration`

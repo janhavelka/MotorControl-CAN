@@ -15,6 +15,13 @@ and measurements. Repository links describe current `main`.
 
 ## Unreleased
 
+- Fixed intermittent startup refusals after reading PDO configuration.
+  Each map read now uses a newer operation number than earlier reviewed
+  transfers on that channel.
+- Added an isolated CL86-C test for the timing of type-1 RPDO4. It sends
+  only Shutdown (0006) on a released drive, with separate one-shot SYNC
+  commands. Normal controlword sends remain asynchronous.
+
 - Fixed a startup check that could interrupt RPDO configuration after all seven
   writes reached a drive. The recheck now waits for the readbacks on that node.
   Motion stays blocked until the new configuration has been reviewed.

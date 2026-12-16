@@ -3,11 +3,9 @@
 [Prompt50](reports/prompt_50.md) independently reviews the scoped software
 candidate, fixes PowerShell README consumption and corrects current evidence
 provenance. Three standalone reads remain in I04. The [16 December bench](bench/20261216-targets/README.md)
-confirmed heartbeat retention on node 2 and target visibility before SYNC on node 1. CAN traffic
-recovered after reseating the connector and restoring power. The cause of
-the outage remains unknown. For prompt 70, capture per-axis startup decisions
-and transfer timing during an unresolved check (runs 945 to 948). Direct
-reads succeeded and the later pass leaves the earlier failures unexplained.
+confirmed heartbeat retention on node 2 and target visibility before SYNC on node 1. The
+[startup regression](reports/prompt_70.md) reproduces the local refusal
+after a communication inventory and verifies the operation-number fix.
 
 [Prompt51](reports/prompt_51.md) now delivers the finite host SYNC
 producer and typed TPDO1 type experiment; its Q27/Q28, map and sustained-rate

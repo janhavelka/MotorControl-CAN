@@ -28,8 +28,9 @@ Use `c373d1dc` as the development reference for the two packages. The
 the flashed images, including which tests ran on each. Local verification
 covered 206 tests, package consumers, strict Doxygen and the S2 and S3 stack
 limits. The updated S2 confirmed the map and both drives passed the final
-readbacks. Startup checks intermittently left axes unresolved even though
-direct reads succeeded. Keep motion inhibited on an unresolved axis.
+readbacks. The [startup check](reports/prompt_70.md) now accounts for operation
+numbers already used by the inventory. Keep motion inhibited on an
+unresolved axis.
 
 The firmware owns one CAN receiver, the monotonic clock, scheduling,
 identity checks, limits, fault handling and result storage. After a lost
@@ -57,8 +58,9 @@ configuration or specific missing measurement gives it a new purpose.
 2. **Synchronized motion.** [Feedback at 10 ms](sync.md#current-two-node-qualification)
    and [concurrent moves](bench/20261202-p73-timing/README.md) have run.
    [Node 1 exposed the second target before SYNC](bench/20261216-targets/README.md#target-only-result)
-   with type-1 RPDO2. Verify controlword latching, timer behavior and
-   withdrawal before attempting a common start. Require both local transmissions before
+   with type-1 RPDO2. [Type-1 RPDO4 also changed status early](bench/20261216-sync/README.md).
+   Keep the one-shot common start closed. Verify buffering under a continuous
+   clock and remote withdrawal before using a queued start. Require both local transmissions before
    the single SYNC, independent shaft timing and a comparison with separate SDO
    starts. Report the measurement resolution. See [Q27 and Q28](device_conflicts.md).
 3. **Firmware handoff.** The [standalone ESP-IDF consumer](../examples/minimal_idf/README.md)

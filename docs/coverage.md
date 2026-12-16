@@ -2,7 +2,10 @@
 
 The [RPDO2 trial](sync.md#target-only-experiment) confirmed the map and
 showed the last of two markers in 607A before SYNC. Synchronized starts,
-physical skew and remote withdrawal remain open.
+physical skew and remote withdrawal remain open. The separate
+[RPDO4 trial](sync.md#shutdown-trial) uses `prepareRpdoShutdownTrial`
+and `rpdo shutdown` to test 0006 on a released drive.
+[Node 1 changed status before another SYNC](bench/20261216-sync/README.md).
 
 [Prompt 61](reports/prompt_61.md#standalone-s0-read) separates the tested S2
 upload of the raw persistence word from the [physical save and restore
@@ -361,7 +364,7 @@ for the owner's return ([deferred table](prompts/README.md)).
 | Backup record, comparison and typed re-apply candidates (prompt 61) | `recordBackupGroup`, `compareBackup` (same axis and route required), `prepareBackupReapply` (`ConfigurationRestore.h`); bench `backup-compare` (`Tc`, read-only, prints the comparison and the plan; re-apply stays explicit typed writes); `configuration_restore_test`, `bench_route_test`, `s2_bench_test` | None; the record is never complete |
 | Node setting (prompt 61) | `prepareNodeSetting` (2203 baseline read first; explicit restore of a recorded baseline), `nextNodeSetting`, `noteNodeSettingTransmission`, `advanceNodeSetting`, `prepareNodeSettingConfirmation`, `getNodeSetting`; console `node-setting set`, `node-setting restore`, `node-setting confirm before` (`requested` refused); `node_setting_test`, `probe_commissioning_app_test` | None: N1 to N3 wait for the owner; activation and save need unknown |
 | Host bitrate reopen (prompt 61) | `TwaiAdapter::selectRecoveryBitrate`, `TwaiAdapter::startedEpoch`, `FirmwareProbe::selectBitrate` (the bitrate fact changes only after the restart), console `bitrate reopen`; `twai_adapter_test`, `firmware_probe_test`, `probe_console_test` | Observed 2026-12-11 (B13, [campaign record](bench/20261210-attended/README.md) runs 443 to 459): 1 Mbit/s to 500 kbit/s after SW6 and a power cycle, and back; both CL86-C specimens |
-| RPDO configuration and one host RPDO frame (prompt 61) | `prepareRpdoConfiguration`, RPDO overloads, `getRpdoConfiguration`, `prepareRpdoControlword`, `CanBusOwner::admitRpdo`; console `rpdo configure`, `rpdo send`; the collision check's application-owned `KeptPdoIdentifiers` and live `RPDO_COB_ID`/`TPDO_COB_ID` reads (S25); `pdo_configuration_test`, `twai_adapter_test`, `probe_commissioning_app_test`, `bench_console_test`, `communication_test` | None: R1 and R2 wait for the owner; the drive's RPDO reaction is unknown |
+| RPDO configuration and one host RPDO frame (prompt 61) | `prepareRpdoConfiguration`, RPDO overloads, `getRpdoConfiguration`, `prepareRpdoControlword`, `CanBusOwner::admitRpdo`; console `rpdo configure`, `rpdo send`; the collision check's application-owned `KeptPdoIdentifiers` and live `RPDO_COB_ID`/`TPDO_COB_ID` reads (S25); `pdo_configuration_test`, `twai_adapter_test`, `probe_commissioning_app_test`, `bench_console_test`, `communication_test` | [RPDO4 configuration and asynchronous 000B](bench/20261210-attended/README.md) observed on node 1. Timer reaction remains open. |
 
 ## Prompt 58 measured records
 

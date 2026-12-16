@@ -661,7 +661,11 @@ void StartupChecks::startStep(uint64_t now) noexcept {
     M::TimingPolicy timing;
     if (owner_.timingConfigured(target.channel.binding) && owner_.timing(target.channel.binding, timing))
         options.responseTimeoutUs = timing.responseTimeoutUs;
-    if (!app_.requestStartupReadAt(kind, target, now, cutoffUs_, options, mask)) {
+    // A previous inventory may have released its reservation. The SDO channel still
+    // rejects an older operation, even with a new one-use grant serial.
+    uint32_t serial = 0, previousGrantOperation = 0;
+    if ((pdo && !services_.lastExperiment(channel_, serial, previousGrantOperation)) ||
+        !app_.requestStartupReadAt(kind, target, now, cutoffUs_, options, mask, previousGrantOperation)) {
         finish(StartupOutcome::UNRESOLVED);
         return;
     }

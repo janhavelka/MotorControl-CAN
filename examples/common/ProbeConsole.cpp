@@ -146,14 +146,14 @@ const ConsoleCommand commands[] = {
      C::ASYNCHRONOUS, "One explicit intent; ACK is not durability, restart or rollback.",
      nullptr, 41},
     {"rpdo",
-     "rpdo {configure 1..4|target-map 2} cobid=ID event=RAW fixture=R firmware=R procedure=R authorization=R "
-     "[trial=R] | rpdo send 1..4 0006|000B | rpdo marker 2 -1|0|1 trial=R | rpdo inspect 2 trial=R",
+     "rpdo {configure 1..4|target-map 2|shutdown-map 4} cobid=ID event=RAW fixture=R firmware=R procedure=R authorization=R "
+     "[trial=R] | send 1..4 0006|000B | marker 2 -1|0|1 trial=R | inspect 2 trial=R | shutdown 4 trial=R released8050=R",
      "ProbeCommissioning::startRpdo/prepareRpdoConfiguration/sendRpdo/prepareRpdoControlword/"
-     "sendTargetMarker/prepareRpdoTargetMarker/CanBusOwner::admitRpdo/ProbeApp::requestRpdoInspection/prepareDriverRead",
-     "Pre-operational, four review records, plus released/still trial for target-map. Marker needs Operational", E::DEVICE_SETTING,
+     "sendTargetMarker/prepareRpdoTargetMarker/sendShutdownTrial/prepareRpdoShutdownTrial/"
+     "CanBusOwner::admitRpdo/ProbeApp::requestRpdoInspection/prepareDriverRead",
+     "Pre-operational map. Trials require released standstill, then Operational", E::DEVICE_SETTING,
      C::ASYNCHRONOUS,
-     "Optional TIMEOUT_MS last. Target-map needs event=1000 and trial. Inspect reads 607A once. "
-     "TX proves no acceptance. Use SDO quick stop.",
+     "TIMEOUT_MS last. Trials use event=1000. Shutdown sends 0006 once. TX is not acceptance.",
      nullptr, 61},
     {"bitrate", "bitrate reopen 125000|250000|500000|1000000",
      "ConsoleBitrateSource/TwaiAdapter::selectRecoveryBitrate/CanBusOwner::recover",
@@ -1231,6 +1231,10 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                         continue;
                     const auto& result = sync_->context();
                     succeeded = result.state == N::SyncState::SUCCEEDED;
+                    if (commissioning_ && commissioning_->shutdownTrial() &&
+                        commissioning_->shutdownPhase_ == ProbeCommissioning::ShutdownPhase::PRIMING &&
+                        commissioning_->shutdownGeneration_ == op.nativeOperation && succeeded)
+                        commissioning_->shutdownPhase_ = ProbeCommissioning::ShutdownPhase::PRIMED;
                     outcome = syncOutcomeLabel(result.outcome);
                     status = succeeded ? "OK" : "INVALID_CONFIG";
                     detail = static_cast<int32_t>(result.outcome);
@@ -1366,6 +1370,11 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                     continue;
                 // A transmission is controller evidence only, never drive acceptance or a state change.
                 succeeded = terminal->outcome == O::RpdoOutcome::LOCAL_TX;
+                if (commissioning_ && commissioning_->shutdownTrial() &&
+                    commissioning_->shutdownPhase_ == ProbeCommissioning::ShutdownPhase::SUBMITTED &&
+                    commissioning_->shutdownGeneration_ == terminal->id.generation && succeeded &&
+                    terminal->transmissionConfirmed)
+                    commissioning_->shutdownPhase_ = ProbeCommissioning::ShutdownPhase::SENT;
                 const char* labels[] = {"LOCAL_TX_NOT_DRIVE_ACCEPTANCE", "REFUSED", "TRANSPORT_ERROR",
                                         "MISSED_DEADLINE", "INVALIDATED", "CANCELLED"};
                 const unsigned index = static_cast<unsigned>(terminal->outcome);
@@ -1739,7 +1748,8 @@ uint64_t ProbeConsole::lineDeadline(const ConsoleLine& line, uint64_t receivedUs
         token = equal(line.token(2), "timer") ? 4 : 3;
     } else if (equal(name, "rpdo")) {
         token = equal(action, "send") || equal(action, "inspect") ? 4 :
-                equal(action, "marker") ? 5 : equal(action, "target-map") ? 10 : 9;
+                equal(action, "marker") || equal(action, "shutdown") ? 5 :
+                equal(action, "target-map") || equal(action, "shutdown-map") ? 10 : 9;
     } else if (equal(name, "node-setting")) {
         token = equal(action, "confirm") ? 3 : 6;
     } else if (equal(name, "enable") || equal(name, "mode") || equal(name, "motor-release") ||
@@ -2992,6 +3002,13 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             reject("finite_sync_helper_required");
             return;
         }
+        const bool shutdownTrial = commissioning_ && commissioning_->shutdownTrial();
+        if (shutdownTrial && (equal(line.token(1), "period") ||
+            ((equal(line.token(1), "arm") || equal(line.token(1), "once")) &&
+             !commissioning_->shutdownSyncAllowed(now)))) {
+            reject("shutdown_trial_allows_one_prime_and_one_after_local_tx");
+            return;
+        }
         if (count == 2 && equal(line.token(1), "inspect")) {
             ok();
             const auto& observation = owner_.syncObservation();
@@ -3072,6 +3089,12 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             *op = Operation();
             op->sync = true;
             op->nativeOperation = sync_->context().options.generation;
+            if (shutdownTrial) {
+                using Phase = ProbeCommissioning::ShutdownPhase;
+                commissioning_->shutdownPhase_ = commissioning_->shutdownPhase_ == Phase::READY
+                    ? Phase::PRIMING : Phase::FINISHED;
+                commissioning_->shutdownGeneration_ = op->nativeOperation;
+            }
             admit(*op);
         }
     } else if ((settings_ && settings_->active()) || (commissioning_ && commissioning_->active())) {
@@ -3089,9 +3112,11 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
         // Keep the experiment separate from normal controlword settings and sends.
         const bool marker = equal(line.token(1), "marker");
         const bool targetMap = equal(line.token(1), "target-map");
+        const bool shutdownMap = equal(line.token(1), "shutdown-map");
+        const bool shutdown = equal(line.token(1), "shutdown");
         const bool inspect = equal(line.token(1), "inspect");
-        const bool sending = marker || equal(line.token(1), "send");
-        const size_t end = marker ? 5 : (sending || inspect) ? 4 : targetMap ? 10 : 9;
+        const bool sending = marker || shutdown || equal(line.token(1), "send");
+        const size_t end = (marker || shutdown) ? 5 : (sending || inspect) ? 4 : (targetMap || shutdownMap) ? 10 : 9;
         const auto keyed = [&](size_t token, const char* key, uint32_t& value) {
             const char* text = line.token(token);
             const size_t length = std::strlen(key);
@@ -3130,6 +3155,13 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             reject("rpdo2_released_trial_record_required");
             return;
         }
+        uint32_t released8050 = 0;
+        if ((shutdownMap || shutdown) &&
+            (number != 4 || !keyed(shutdown ? 3 : 9, "trial=", trial) || !trial ||
+             (shutdown && (!keyed(4, "released8050=", released8050) || !released8050)))) {
+            reject("rpdo4_trial_and_fresh_8050_release_required");
+            return;
+        }
         int32_t pulses = 0;
         if (marker) {
             if (equal(line.token(3), "-1"))
@@ -3140,14 +3172,15 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
                 reject("target_marker_must_be_minus_one_zero_or_one");
                 return;
             }
-        } else if (sending) {
+        } else if (sending && !shutdown) {
             if (equal(line.token(3), "0006"))
                 word = L::RpdoControlword::SHUTDOWN;
             else if (!equal(line.token(3), "000B")) {
                 reject("rpdo_send_0006_or_000B_only");
                 return;
             }
-        } else if (!inspect && ((!targetMap && !equal(line.token(1), "configure")) || !keyed(3, "cobid=", cob) || !keyed(4, "event=", event) ||
+        } else if (!inspect && !shutdown && ((!targetMap && !shutdownMap && !equal(line.token(1), "configure")) ||
+                   !keyed(3, "cobid=", cob) || !keyed(4, "event=", event) ||
                    event > 0xffff || !keyed(5, "fixture=", fixture) || !keyed(6, "firmware=", firmware) ||
                    !keyed(7, "procedure=", procedure) || !keyed(8, "authorization=", authorization) || !fixture ||
                    !firmware || !procedure || !authorization || cob > 0xffff)) {
@@ -3195,8 +3228,10 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
         }
         if (sending) {
             O::RpdoRequestId sent;
-            const M::Status status = marker ? commissioning_->sendTargetMarker(trial, pulses, now, cutoff, sent)
-                                            : commissioning_->sendRpdo(uint8_t(number), word, now, cutoff, sent);
+            const M::Status status =
+                shutdown ? commissioning_->sendShutdownTrial(trial, released8050, now, cutoff, sent) :
+                marker ? commissioning_->sendTargetMarker(trial, pulses, now, cutoff, sent) :
+                         commissioning_->sendRpdo(uint8_t(number), word, now, cutoff, sent);
             if (!status) {
                 rejectStatus(status);
                 return;
@@ -3223,9 +3258,10 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
         plan.request.number = uint8_t(number);
         plan.request.cobId = uint16_t(cob);
         plan.request.count = 1;
-        plan.review.targetTrialRecord = trial;
+        plan.review.targetTrialRecord = targetMap ? trial : 0;
+        plan.review.shutdownTrialRecord = shutdownMap ? trial : 0;
         plan.request.words[0] = targetMap ? L::RPDO_TARGET_POSITION_WORD : L::RPDO_CONTROLWORD_WORD;
-        plan.request.transmissionType = targetMap ? 1 : 255;
+        plan.request.transmissionType = targetMap || shutdownMap ? 1 : 255;
         plan.request.eventTimer = uint16_t(event);
         plan.write.responseTimeoutUs = responseTimeout();
         plan.maximumAgeUs = cutoff - now;

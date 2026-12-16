@@ -160,6 +160,46 @@ before and after one SYNC. The type-1 map did not hide the target until SYNC.
 Only the readable object was observed. There was no start edge. Internal
 latching, withdrawal and the skew of two physical starts remain open.
 
+## Shutdown trial
+
+[CiA 301 v4.2.0](https://blog.mbedded.ninja/misc/can-protocol/cia-301-canopen-specification-document.pdf#page=131)
+sections 7.2.2.2 and 7.5.2.35 describe type 0 to 240 RPDO data arriving
+in one SYNC interval and taking effect on the next SYNC. Type 1 on a
+TPDO instead selects a transmission on every SYNC. A readable target can
+change without a new position command. Check an observable state transition
+separately. The optional RPDO event timer is a deadline monitor in milliseconds.
+Its expiry gives no guarantee that a pending start is discarded.
+
+1. Use an isolated, attended CL86-C with no pending command, no other
+   producer and a physical restart available. Record all active identifiers,
+   the original empty RPDO4, identity, authorization and configuration.
+   Require mode 1, released 6041=8050 and 2100=0011, stable position,
+   zero velocity and clear 1001 and 603F.
+2. In Pre-operational, `rpdo shutdown-map` selects RPDO4 at 0x500 + node,
+   type 1, event 1000 and a single 60400010 entry. Require all five
+   readbacks and keep the result. Enter Operational explicitly and verify
+   the heartbeat. For an interval measurement, send an empty priming SYNC
+   with `sync arm`, `sync once`, `sync disarm`. Check its local TX and
+   release its result. Periodic SYNC is excluded during this trial.
+3. Repeat the state checks after configuration. The nonzero `released8050`
+   record attests these measurements. The firmware cannot verify an
+   external record's contents. Use `rpdo shutdown` once. It sends 0006
+   without a bit 4 edge. Check local TX, then read 6041 before another
+   SYNC. A transition from low bits 000 to 001 already distinguishes
+   controlword processing from simple target visibility.
+4. If the state is unchanged and all evidence remains current, send one
+   explicit SYNC as above and check the state again. On uncertainty,
+   stop the trial. Never replay the command. Return to Pre-operational
+   and verify restoration after a witnessed restart before reuse.
+
+[On node 1](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/bench/20261216-sync/README.md#type-1-and-a-released-drive)
+the first status reply 168.755 ms after local RPDO transmission was
+already 8031. No second host SYNC was sent. The primer preceded the
+RPDO by 9.100 s. Do not rely on a one-shot SYNC to hold a start edge.
+
+The trial cannot stop a moving drive. Even a delayed transition would
+leave start-edge timing and withdrawal unproved. See the [source review](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reports/prompt_51.md#controlword-timing).
+
 ### Current two-node qualification
 
 [Prompt54](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reports/prompt_54.md) tested the two CL86-C specimens on the S2 image

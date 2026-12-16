@@ -208,7 +208,12 @@ struct Rig {
             uint32_t serial = 0, operation = 0;
             CHECK(r.services.lastExperiment(slot, serial, operation));
             ++r.grants[slot];
-            return r.services.authorizeUploadExperiment(slot, transfer, generation, serial + 1, time);
+            const bool granted = r.services.authorizeUploadExperiment(slot, transfer, generation, serial + 1, time);
+            if (!granted)
+                std::fprintf(stderr, "map grant refused slot=%u object=%04x:%02x op=%u step=%u last=%u serial=%u\n",
+                             unsigned(slot), unsigned(transfer.index), unsigned(transfer.subindex),
+                             unsigned(transfer.operation), unsigned(transfer.step), unsigned(operation), unsigned(serial));
+            return granted;
         }, this);
     }
     void begin(bool stopOthers = true) {
@@ -653,6 +658,39 @@ void bootDuringStartup() {
     CHECK(!concurrent.startup.allowsMotion(0) && !concurrent.startup.ready());
     CHECK(concurrent.startup.acknowledge(0) && concurrent.startup.ready());
 }
+// A commissioning inventory can consume higher operation IDs than this startup's own producer.
+// In run 982 the two final 1603:04 reads used operations 200 and 218 on the same live channels.
+void startupAfterInventory() {
+    Rig r;
+    r.begin();
+    const uint32_t previous[2] = {200, 218};
+    for (uint8_t slot = 0; slot < 2; ++slot) {
+        L::ReadTarget target;
+        CHECK(r.device.target(slot, target));
+        C::SdoTransfer last;
+        last.channel = target.channel;
+        last.operation = last.request = previous[slot];
+        last.step = 5;
+        last.index = 0x1603;
+        last.subindex = 4;
+        last.size = 4;
+        last.requireUploadReview = true;
+        last.deadlineUs = 10000;
+        CHECK(r.services.authorizeUploadExperiment(slot, last, target.nodeGeneration, 95, r.now));
+        r.services.clearUploadExperiment(slot); // Releasing a grant must preserve the channel's history.
+    }
+    r.finish();
+    for (uint8_t slot = 0; slot < 2; ++slot) {
+        const auto& report = r.startup.report(slot);
+        CHECK(report.answered && report.heartbeatKnown && !report.unresolved);
+        CHECK(report.outcome == E::StartupOutcome::PASSED && report.released);
+        CHECK(r.grants[slot] == 40 && r.wire.writes[slot] == 0);
+        uint32_t serial = 0, operation = 0;
+        CHECK(r.services.lastExperiment(slot, serial, operation));
+        CHECK(serial == 135 && operation > previous[slot]);
+    }
+    CHECK(r.startup.ready());
+}
 void reviewRequired() {
     Rig noReview;
     noReview.startup.setPdoReadReview(nullptr, nullptr);
@@ -943,7 +981,7 @@ int main() {
         laneLostTwice(); laneOutage(false); laneOutage(true);
         mismatches(); evidenceAge();
         reboot(true); reboot(false);
-        bootDuringStartup(); reviewRequired(); controllerLossDuringStartup();
+        bootDuringStartup(); startupAfterInventory(); reviewRequired(); controllerLossDuringStartup();
         configurationDuringStartupSupervision();
         rebootWhileMoving(true); rebootWhileMoving(false);
     }

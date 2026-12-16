@@ -1374,6 +1374,93 @@ void consoleNodeSetting() {
 // identifier the library refuses, and a send with no confirmed setting are refused before any TX; then the seven
 // writes and five readbacks; then one 000B frame on the stored COB-ID, reported as controller evidence only and
 // never repeated.
+void consoleRpdoShutdownTrial(bool prime, bool loseTx) {
+    ConsoleFixture fixture;
+    Rig& rig = fixture.rig;
+    E::ProbeSync sync(rig.owner);
+    CHECK(fixture.console.attachSync(sync));
+    E::HostInterfaceFacts facts;
+    facts.interfaceKnown = facts.bitrateKnown = true;
+    facts.interfaceId = rig.current.channel.binding.endpoint.bus;
+    facts.bitrateBitsPerSecond = 1000000;
+    CHECK(fixture.app.setHostInterfaceFacts(facts));
+    const auto command = [&](const char* text, unsigned id, const char* field) {
+        fixture.command(text);
+        fixture.drain(1200);
+        fixture.record(id, field);
+    };
+    const char* const refused = "\"ok\":false";
+    const char* const ok = "\"ok\":true";
+    command("@880 help rpdo", 880, "shutdown-map");
+    command("@881 rpdo shutdown-map 4 cobid=0x501 event=1000 fixture=1 firmware=2 procedure=3 authorization=4",
+            881, refused);
+    CHECK(!rig.wire.sentCount);
+    command("@882 rpdo shutdown-map 4 cobid=0x501 event=1000 fixture=1 firmware=2 procedure=3 authorization=4 "
+            "trial=11 5000", 882, ok);
+    fixture.record(882, "RPDO_READBACK_MATCHED", true);
+    CHECK(rig.drive.downloads == 7 && rig.drive.find(0x1403, 2).raw == 1 &&
+          rig.drive.find(0x1603, 0).raw == 1 && rig.drive.find(0x1603, 1).raw == 0x60400010);
+    const unsigned mapped = rig.wire.sentCount;
+    command("@883 rpdo shutdown 4 trial=11 released8050=17", 883, refused); // Still Pre-operational.
+    command("@884 sync arm", 884, refused);
+    M::Frame heartbeat = OwnerRig::frame(0x701, 1);
+    heartbeat.data[0] = 5;
+    rig.wire.push(heartbeat, rig.now + 1);
+    fixture.turn();
+    O::RpdoRequestId untouched;
+    untouched.generation = 99;
+    const uint64_t stale = rig.now + 5000001;
+    CHECK(!rig.commissioning.sendShutdownTrial(11, 17, stale, stale + 1000, untouched) &&
+          untouched.generation == 99);
+    command("@885 rpdo shutdown 4 trial=11", 885, refused);
+    command("@886 rpdo shutdown 4 trial=11 released8050=0", 886, refused);
+    command("@887 rpdo shutdown 4 trial=8 released8050=17", 887, refused);
+    command("@888 rpdo send 4 0006", 888, refused);
+    command("@889 rpdo send 4 000B", 889, refused);
+    command("@890 rpdo send 4 001F", 890, refused);
+    CHECK(rig.wire.sentCount == mapped);
+    if (prime) {
+        command("@891 sync arm", 891, ok);
+        command("@892 sync period 10 1", 892, refused);
+        command("@893 rpdo shutdown 4 trial=11 released8050=17", 893, refused);
+        command("@894 sync once", 894, ok);
+        fixture.record(894, ok, true);
+        command("@895 sync disarm", 895, ok);
+        fixture.release(894);
+        command("@896 sync arm", 896, refused);
+        CHECK(rig.wire.sentCount == mapped + 1 && rig.wire.sent[mapped].id == 0x80);
+    }
+    const unsigned before = rig.wire.sentCount;
+    rig.wire.autoReport = !loseTx;
+    fixture.command("@897 rpdo shutdown 4 trial=11 released8050=17 5000");
+    if (loseTx) {
+        // The adapter accepted the RPDO but has yet to confirm transmission.
+        for (unsigned i = 0; i < 400; ++i) fixture.turn();
+        fixture.command("@904 sync arm");
+        for (unsigned i = 0; i < 400; ++i) fixture.turn();
+        fixture.record(904, refused);
+        rig.wire.report(before, false);
+    }
+    fixture.drain(1200);
+    fixture.record(897, ok);
+    fixture.record(897, loseTx ? refused : "LOCAL_TX_NOT_DRIVE_ACCEPTANCE", true);
+    rig.wire.autoReport = true;
+    CHECK(rig.wire.sentCount == before + 1 && rig.wire.sent[before].id == 0x501 &&
+          rig.wire.sent[before].dlc == 2 && rig.wire.sent[before].data[0] == 6 && !rig.wire.sent[before].data[1]);
+    fixture.release(897);
+    command("@898 rpdo shutdown 4 trial=11 released8050=18", 898, refused);
+    command("@899 sync arm", 899, loseTx ? refused : ok);
+    if (!loseTx) {
+        command("@900 sync period 10 1", 900, refused);
+        command("@901 sync once", 901, ok);
+        fixture.record(901, ok, true);
+        fixture.release(901);
+        command("@902 sync once", 902, refused);
+        command("@903 sync disarm", 903, ok);
+        CHECK(rig.wire.sent[before + 1].id == 0x80 && !rig.wire.sent[before + 1].dlc);
+    }
+    CHECK(rig.wire.sentCount == before + (loseTx ? 1u : 2u));
+}
 void consoleRpdoTargetTrial() {
     ConsoleFixture fixture;
     Rig& rig = fixture.rig;
@@ -2116,6 +2203,9 @@ int main() {
     restoreBackupGuard();
     consoleNodeSetting();
     consoleRpdo();
+    consoleRpdoShutdownTrial(true, false);
+    consoleRpdoShutdownTrial(false, false);
+    consoleRpdoShutdownTrial(true, true);
     consoleRpdoTargetTrial();
     consoleRpdoTargetInspection();
     rpdoSendAfterBootupIsRefused();

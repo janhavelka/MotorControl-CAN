@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 
 namespace M = MotorControlCAN;
 namespace C = MotorControlCAN::CANOPEN;
@@ -1169,6 +1170,57 @@ void rpdoAllowlistAndCollisions() {
         saved.unchanged(o.context);
     }
 }
+void rpdoShutdownTrial() {
+    Rpdo r;
+    r.request.transmissionType = 1;
+    CHECK(!r.prepare());
+    r.review.shutdownTrialRecord = 19;
+    for (unsigned i = 0; i < 10; ++i) {
+        Rpdo bad = r;
+        switch (i) {
+        case 0: bad.request.number = 3; break;
+        case 1: bad.request.cobId = 0x502; break;
+        case 2: bad.request.transmissionType = 255; break;
+        case 3: bad.request.words[0] = 0x60400020; break;
+        case 4: bad.request.words[1] = 0x607a0020; break;
+        case 5: bad.request.eventTimer = 0; break;
+        case 6: bad.review.scope = L::PdoConfigurationScope::FIXTURE_QUALIFIED; break;
+        case 7: bad.base.reservation.model = L::SettingsModel::OL86_C; break;
+        case 8: bad.ids.pdoIds[0] = 0x501; break;
+        case 9: bad.review.targetTrialRecord = 19; break;
+        }
+        CHECK(!bad.prepare() && bad.context.state == L::PdoConfigurationState::EMPTY);
+    }
+    CHECK(r.prepare());
+    const auto node = r.base.reservation.target.nodeGeneration;
+    const auto original = r.base.binding;
+    M::Frame frame;
+    frame.id = 0x55;
+    const auto shutdown = [&](const Rpdo& rig, uint32_t trial, uint32_t released) {
+        return L::prepareRpdoShutdownTrial(frame, rig.context, rig.base.reservation, rig.base.binding, node,
+                                            rig.base.now, trial, released);
+    };
+    for (unsigned i = 0; i < 7; ++i)
+        CHECK(r.step(0).direction == C::SdoDirection::DOWNLOAD);
+    const uint32_t stored[] = {0x501, 1, 1000, 1, 0x60400010};
+    for (unsigned i = 0; i < 5; ++i) {
+        CHECK(!shutdown(r, 19, 20) && frame.id == 0x55);
+        Rpdo bad = r;
+        bad.step(stored[i] ^ 1);
+        CHECK(!shutdown(bad, 19, 20) && frame.id == 0x55);
+        CHECK(r.step(stored[i]).direction == C::SdoDirection::UPLOAD);
+    }
+    CHECK(!shutdown(r, 0, 20) && !shutdown(r, 18, 20) && !shutdown(r, 19, 0));
+    CHECK(!L::prepareRpdoShutdownTrial(frame, r.context, r.base.reservation, original, node, r.base.now, 19, 20));
+    CHECK(!L::prepareRpdoShutdownTrial(frame, r.context, r.base.reservation, r.base.binding, node + 1,
+                                        r.base.now, 19, 20));
+    CHECK(!L::prepareRpdoTargetMarker(frame, r.context, r.base.reservation, r.base.binding, node, r.base.now, 19, 0));
+    for (auto word : {L::RpdoControlword::SHUTDOWN, L::RpdoControlword::QUICK_STOP})
+        CHECK(!L::prepareRpdoControlword(frame, r.context, r.base.reservation, r.base.binding, node, r.base.now, word));
+    CHECK(frame.id == 0x55 && shutdown(r, 19, 20));
+    CHECK(frame.id == 0x501 && frame.dlc == 2 && frame.payloadLength == 2 && frame.data[0] == 6 &&
+          frame.data[1] == 0 && !frame.extended && !frame.rtr && !frame.fd);
+}
 void rpdoTargetTrial() {
     Rpdo r;
     r.request.number = 2;
@@ -1326,6 +1378,7 @@ int main() {
     baselineProvenanceAndNmt();
     rpdoAllowlistAndCollisions();
     rpdoSequenceReadbackAndFailures();
+    rpdoShutdownTrial();
     rpdoTargetTrial();
     everyServiceFailureAndReadbackMismatch();
     cancellationCorrelationEpochAndDeadline();

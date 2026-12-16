@@ -593,12 +593,17 @@ bool rpdoRequestValues(const RpdoConfigurationRequest& r, const RpdoConfiguratio
                        const AxisReservation& reservation) {
     if (r.count != 1 || r.words[1] || r.words[2] || r.words[3])
         return false;
-    if (!review.targetTrialRecord)
+    if (!review.targetTrialRecord && !review.shutdownTrialRecord)
         return r.words[0] == RPDO_CONTROLWORD_WORD && (r.transmissionType == 254 || r.transmissionType == 255);
+    if (review.scope != PdoConfigurationScope::ISOLATED_EXPERIMENT || reservation.model != SettingsModel::CL86_C ||
+        r.transmissionType != 1 || r.eventTimer != 1000)
+        return false;
+    const uint32_t node = reservation.target.channel.binding.endpoint.address;
+    if (review.shutdownTrialRecord)
+        return !review.targetTrialRecord && r.number == 4 && r.words[0] == RPDO_CONTROLWORD_WORD &&
+               r.cobId == 0x500u + node;
     // EDS [1601] also maps 6081. Only a separate, explicitly reviewed single-field map can be used here.
-    return review.scope == PdoConfigurationScope::ISOLATED_EXPERIMENT && reservation.model == SettingsModel::CL86_C &&
-           r.number == 2 && r.words[0] == RPDO_TARGET_POSITION_WORD && r.transmissionType == 1 &&
-           r.eventTimer == 1000 && r.cobId == 0x300u + reservation.target.channel.binding.endpoint.address;
+    return r.number == 2 && r.words[0] == RPDO_TARGET_POSITION_WORD && r.cobId == 0x300u + node;
 }
 Status rpdoCurrent(const RpdoConfigurationContext& c, const AxisReservation& live, const Binding& binding,
                    uint64_t now) {
@@ -814,7 +819,7 @@ Status prepareRpdoControlword(Frame& output, const RpdoConfigurationContext& c, 
         return confirmed;
     if (!nodeGeneration || nodeGeneration != c.reservation.target.nodeGeneration)
         return error(ReadError::TARGET, "drive node epoch changed since the RPDO setting");
-    if (!stored.controlwordOnly || c.review.targetTrialRecord ||
+    if (!stored.controlwordOnly || c.review.targetTrialRecord || c.review.shutdownTrialRecord ||
         (stored.transmissionType != 254 && stored.transmissionType != 255) || !rpdoFunctionRange(stored.cobId))
         return error(ReadError::STATE, "RPDO send needs a confirmed controlword-only map");
     Frame f;
@@ -823,6 +828,32 @@ Status prepareRpdoControlword(Frame& output, const RpdoConfigurationContext& c, 
     f.payloadLength = 2;
     f.data[0] = uint8_t(uint16_t(word));
     f.data[1] = uint8_t(uint16_t(word) >> 8);
+    output = f;
+    return Ok();
+}
+Status prepareRpdoShutdownTrial(Frame& output, const RpdoConfigurationContext& c, const AxisReservation& live,
+                                const Binding& binding, Generation nodeGeneration, uint64_t now,
+                                uint32_t trialRecord, uint32_t released8050Record) noexcept {
+    if (overlaps(&output, sizeof output, &c, sizeof c) || overlaps(&output, sizeof output, &live, sizeof live) ||
+        overlaps(&output, sizeof output, &binding, sizeof binding))
+        return error(ReadError::OVERLAP, "RPDO trial overlaps input");
+    if (!trialRecord || trialRecord != c.review.shutdownTrialRecord || !released8050Record)
+        return error(ReadError::VALUE, "expected the RPDO4 trial and fresh 8050 release records");
+    RpdoConfigurationResult stored;
+    const Status confirmed = getRpdoConfiguration(c, live, binding, now, stored);
+    if (!confirmed)
+        return confirmed;
+    if (!nodeGeneration || nodeGeneration != c.reservation.target.nodeGeneration)
+        return error(ReadError::TARGET, "drive node epoch changed since the RPDO setting");
+    if (stored.number != 4 || stored.cobId != c.request.cobId || !stored.controlwordOnly ||
+        stored.transmissionType != 1 || stored.eventTimer != 1000)
+        return error(ReadError::STATE, "expected the confirmed Shutdown-only RPDO4 trial");
+    // EN86/ZH86 p12 pair 6 with status bits 001. Neither establishes type-1 behavior.
+    Frame f;
+    f.id = stored.cobId;
+    f.dlc = f.payloadLength = 2;
+    f.data[0] = 6;
+    f.data[1] = 0;
     output = f;
     return Ok();
 }

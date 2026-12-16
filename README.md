@@ -179,7 +179,9 @@ flash programming finished or that any particular setting survived.
 after a cold restart. Actual position went from 1,000 to zero while the
 target stayed at 1,000. Re-establish the position reference before enabling
 motion. On node 1 a type-1 RPDO changed the readable target before SYNC.
-A common SYNC start for two drives remains unverified.
+A common SYNC start for two drives remains unverified. The
+[Shutdown trial](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/sync.md#shutdown-trial)
+showed node 1 changing status before the next SYNC even with a priming frame.
 
 The full checkout supplies one application and console with thin Arduino and ESP-IDF
 entry points. Default compile fixtures leave CAN inactive, and a configured image boots

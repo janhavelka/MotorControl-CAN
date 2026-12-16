@@ -386,7 +386,9 @@ observed response from Q27's still-open same-cycle and sustained qualification.
 The [December trials](bench/20261210-attended/README.md) sent asynchronous
 RPDO4. On [16 December](bench/20261216-targets/README.md#target-only-result),
 node 1 exposed the last of two type-1 RPDO2 targets in 607A before SYNC.
-Q28 remains open for internal latching, timer effects, start and withdrawal.
+A [primed type-1 RPDO4](bench/20261216-sync/README.md) changed 6041
+from 8050 to 8031 before the next SYNC. Q28 remains open for continuous
+clocking, timer effects, a bit 4 edge and withdrawal.
 
 ## Prompt 52 changes during motion
 

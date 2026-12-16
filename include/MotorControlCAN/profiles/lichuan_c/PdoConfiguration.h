@@ -297,7 +297,7 @@ Status getTpdo1Configuration(const Tpdo1ConfigurationContext& context,
 // Prompt 61, decision 6: one explicit RPDO map and COB-ID setting on this engine. The EDS lists RPDO1..4
 // (1400..1403, 1600..1603, 0..4 entries; COB-ID defaults $NODEID+0x200/0x300/0x400/0x500, type 255, event
 // timer 1000); neither manual mentions them. The allowlist starts with a controlword-only map.
-/** Asynchronous controlword mapping: 6040:00, 16 bits (EDS U16). */
+/** Controlword mapping: 6040:00, 16 bits (EDS U16). */
 constexpr uint32_t RPDO_CONTROLWORD_WORD = 0x60400010u;
 /** Q28 isolated RPDO2 experiment only: target position 607A:00, signed 32-bit command pulses. */
 constexpr uint32_t RPDO_TARGET_POSITION_WORD = 0x607a0020u;
@@ -313,6 +313,10 @@ struct RpdoConfigurationReview {
      * one producer, captured original map and a plan to retire buffered targets before any enable or save.
      * The caller must keep these conditions true through the experiment. Zero for controlword maps. */
     uint32_t targetTrialRecord = 0;
+    /** Q28 only. Nonzero for an isolated RPDO4 Shutdown experiment on a released, stationary
+     * CL86-C with no pending motion, one SYNC producer and a reviewed restoration procedure.
+     * Mutually exclusive with targetTrialRecord. Never authorizes a start or stop. */
+    uint32_t shutdownTrialRecord = 0;
 };
 /** Most PDO identifiers a caller can declare in use on the interface; a longer list is refused, never cut. */
 constexpr uint8_t RPDO_DECLARED_PDO_IDS = 32;
@@ -334,7 +338,7 @@ struct RpdoConfigurationRequest {
     uint16_t cobId = 0;
     uint8_t count = 0;      ///< Mapping entries; exactly 1 in this prompt.
     uint32_t words[4] = {}; ///< Mapping words; one controlword or an isolated RPDO2 target.
-    /** 14xx:02 raw: 254 or 255 for controlwords. Only the isolated target trial may request type 1. */
+    /** 14xx:02 raw: 254 or 255 for ordinary controlwords. Type 1 only for an isolated trial. */
     uint8_t transmissionType = 0;
     /** 14xx:05 raw U16 as named (EDS default 1000). Its unit and the drive's reaction when no RPDO arrives
      * in time are not established (Q17). */
@@ -397,7 +401,8 @@ struct RpdoConfigurationResult {
  * @param[in] review Exact target, scope ISOLATED_EXPERIMENT or FIXTURE_QUALIFIED and four nonzero records.
  * @param[in] request One entry on a free identifier. RPDO 1..4 admits 6040:00 at type 254 or 255.
  * Only an ISOLATED_EXPERIMENT on CL86_C with targetTrialRecord admits RPDO2 at 0x300 + node,
- * 607A:00 alone, type 1, raw event timer 1000. No start command is emitted. Device effects remain unqualified.
+ * 607A:00 alone, type 1, raw event timer 1000. With shutdownTrialRecord instead, the same restrictions
+ * admit RPDO4 at 0x500 + node, 6040:00 alone. No start command is emitted. Device effects remain unqualified.
  * @param[in] identifiers Every identifier the caller declares configured on the interface.
  * @param[in] nmt Actual currently qualified NMT state; must be PRE_OPERATIONAL.
  * @param[in] preOperational Actual owner observation with exact capture or receive bounds.
@@ -467,7 +472,7 @@ enum class RpdoControlword : uint16_t {
     SHUTDOWN = 0x0006,  ///< 0006.
     QUICK_STOP = 0x000B ///< 000B, the trial's word. On any problem the application uses the urgent SDO quick stop.
 };
-/** Build the one controlword frame for a host RPDO send (CanBusOwner::admitRpdo), without I/O.
+/** Build the asynchronous controlword frame for a host RPDO send (CanBusOwner::admitRpdo), without I/O.
  * Refused before any TX unless context is a complete matching readback of a controlword-only map on the
  * current binding and node epoch: an unconfirmed, failed or other map (the drive's own RPDO1 maps 6040, 6060,
  * 6098 and 607A and is never sent here), a stale epoch and any word but 0006 or 000B are refused. A transmitted
@@ -488,6 +493,22 @@ enum class RpdoControlword : uint16_t {
 Status prepareRpdoControlword(Frame& output, const RpdoConfigurationContext& context, const AxisReservation& live,
                               const Binding& current, Generation nodeGeneration, uint64_t nowUs,
                               RpdoControlword word) noexcept;
+/** Build only 0006 for the isolated type-1 RPDO4 trial. No I/O, SYNC, enabling edge or stop.
+ * The application checks fresh Operational evidence, sends at most once with SYNC disarmed and
+ * observes the drive independently. Local TX cannot establish drive acceptance or buffer retirement.
+ * @param[out] output Standard two-byte frame, unchanged on refusal.
+ * @param[in] context Successful trial map and readback.
+ * @param[in] live Actual continuous reservation, verified by the caller.
+ * @param[in] current Current post-configuration binding.
+ * @param[in] nodeGeneration Current owner node epoch.
+ * @param[in] nowUs Monotonic supplied microseconds.
+ * @param[in] trialRecord Nonzero record matching the held map.
+ * @param[in] released8050Record Nonzero external attestation of fresh post-map mode 1,
+ * 6041=8050 and 2100=0011 (hex), no errors, zero velocity and a stationary released shaft.
+ * @return Local preparation status only. The caller must keep those conditions true through TX. */
+Status prepareRpdoShutdownTrial(Frame& output, const RpdoConfigurationContext& context, const AxisReservation& live,
+                                const Binding& current, Generation nodeGeneration, uint64_t nowUs,
+                                uint32_t trialRecord, uint32_t released8050Record) noexcept;
 /** Build one isolated RPDO2 target marker without transmitting, enabling, starting or emitting SYNC.
  * The application must keep the drive released, suspend unrelated writers and stop on ambiguous TX.
  * A local transmission proves neither buffering nor withdrawal. Verify 607A separately before and after

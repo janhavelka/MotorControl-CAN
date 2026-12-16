@@ -222,5 +222,49 @@ bench console, commissioning, PDO and prompt 70 checks passed locally.
 [Run 949](../bench/20261216-targets/README.md#target-only-result) confirmed
 the map on the updated S2 before the startup recheck. Runs 945 to 948
 also showed intermittent unresolved startup results despite successful
-direct reads. The fix covers session ownership. The cause of those
-unresolved checks remains open.
+direct reads. The session ownership fix covered a different failure.
+
+## Startup after a communication inventory, 16 December
+
+The two `K` inventories in run 938 ended their `1603:04` reads at operations
+23 and 41. Further reads on node 2 reached operation 59. In runs 945 and
+946 neither startup check passed. Run 947 passed only node 1, then 948
+passed both. In run 982 the inventory reached operations 200 and 218.
+Runs 986, 987, 989 and 990 ended with `outcome=unresolved` on both lanes,
+despite successful probes, identities and heartbeat settings. The two
+and three reported differences had no blocking entries. The separate
+`unresolved=false` field reports the SDO channel's quarantine state.
+The trace dropped 177 copies in run 990, so it cannot identify the exact
+refusal on the S2.
+
+The native test `startupAfterInventory` retains the last grant on each channel
+from the operation numbers in run 982. Before the fix the first reviewed
+map request, `1600:00` step 1, was refused locally on each channel. Its
+operation was 7 on the first lane and 14 on the second, below 200 and 218.
+Both lanes had answered and neither was quarantined. A new serial alone
+cannot satisfy `SdoClient::authorizeExperiment`. It also checks the operation
+and step against earlier grants, including those from a released session.
+Starting more checks advanced the application counter, which explains how
+a later check could pass without changing the drive.
+
+`StartupChecks::startStep` now reads the channel's last grant operation
+before preparing each PDO map. `ProbeApp::requestAt` selects an operation
+above that value and both the application and reservation counters. Exhaustion
+still refuses before admission. Each upload needs its own review. The first
+startup in the native regression now passes with 40 map grants on each
+channel and no writes. The focused `startup_checks`, `node_supervisor`,
+`probe_app`, `probe_console` and `probe_commissioning_app` tests passed.
+[Runs 1001 and 1002](../bench/20261216-sync/README.md#startup-regression)
+repeated both inventories before the first startup on the updated S2.
+Both checks passed on that attempt. The console still lacked room to
+attach both startup axes together. Run 1003 switched between them.
+
+The source check used MotorControl-RS `535bce57` with two untracked example
+manifests. `examples/probe_cli/ProbeApp.cpp::beginApplication` validates
+startup options, and `PersistenceApp.h::persistencePrepareRead` uses an
+explicit operation and deadline. Keep those bounds. The CAN channel's
+one-use grant history has no RTU counterpart here. FieldCore-node
+`6cdcfb66` was clean. `src/app/App.cpp::setup` starts the early owners
+before loading settings, and `src/settings/SettingsPersistenceService.cpp::finishSettingsLoad`
+confirms the selected records before applying them. Keep that ordering
+and leave the application's saved settings unchanged during a check.

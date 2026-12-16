@@ -8,6 +8,16 @@ documentation corrections without reclassifying these physical runs.
 The [campaign directory](../bench/20261116-p54/README.md) owns the fixture,
 finite plans and raw records. No host test establishes physical standstill.
 
+## December timing comparison
+
+[Prompt 51](prompt_51.md#controlword-timing) distinguishes a target read,
+a drive state transition and a physical start. Only independent shaft
+observations can establish mechanical skew. For MotorControl-RS at
+`535bce5`, `scripts/bench_motion.py::profile_snapshot` and `_run_phase`
+retain one-attempt outcomes and separate cleanup. Keep those practices
+without automatic retries. FieldCore-node timing review unchanged since
+prompt 51.
+
 ## Sources and initial boundary
 
 MotorControl-RS is `e56d4c0af6a7d678da11bb672a1b94126812b3a1`, clean.

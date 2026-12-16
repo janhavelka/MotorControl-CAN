@@ -374,15 +374,16 @@ M::Status ProbeApp::requestRpdoInspection(ProbeCommissioning& commissioning, uin
 }
 M::Status ProbeApp::requestStartupReadAt(L::ReadKind kind, const L::ReadTarget& target,
                                        uint64_t now, uint64_t deadline, const L::ReadOptions& options,
-                                       uint8_t mask) noexcept {
+                                       uint8_t mask, uint32_t previousGrantOperation) noexcept {
     switch (kind) {
     case L::ReadKind::STATE:
     case L::ReadKind::CONFIG:
     case L::ReadKind::DRIVER_MOTION_PARAMETERS:
     case L::ReadKind::IO_INPUT_CONFIGURATION:
+        return requestAt(kind, target, now, deadline, options, mask, false);
     case L::ReadKind::RPDO_MAPPING:
     case L::ReadKind::TPDO_MAPPING:
-        return requestAt(kind, target, now, deadline, options, mask, false);
+        return requestAt(kind, target, now, deadline, options, mask, false, previousGrantOperation);
     default:
         return M::Status(M::Err::UNSUPPORTED, 0, "startup read group required");
     }
@@ -401,7 +402,7 @@ bool ProbeApp::requestDiscoveryRead(L::ReadKind kind, const L::ReadTarget& targe
 }
 M::Status ProbeApp::requestAt(L::ReadKind kind, const L::ReadTarget& target, uint64_t now,
                               uint64_t deadline, const L::ReadOptions& options, uint8_t mask,
-                              bool ordinary) noexcept {
+                              bool ordinary, uint32_t previousGrantOperation) noexcept {
     if (!nodeWorkAllowed(target.channel.binding.endpoint.address))
         return M::Status(M::Err::INVALID_CONFIG, 0, "node_unavailable");
     if (driverRead_.read.state != M::ReadState::EMPTY)
@@ -431,7 +432,9 @@ M::Status ProbeApp::requestAt(L::ReadKind kind, const L::ReadTarget& target, uin
     const Sequence* shared = session ? owner_.sequence(held) : nullptr;
     if (session && !shared)
         return M::Status(M::Err::INVALID_CONFIG, 0, "axis reservation is no longer current");
-    const uint32_t last = shared && shared->operation > operation_ ? shared->operation : operation_;
+    uint32_t last = shared && shared->operation > operation_ ? shared->operation : operation_;
+    if (previousGrantOperation > last)
+        last = previousGrantOperation;
     if (last == UINT32_MAX)
         return M::Status(M::Err::ILLEGAL_VALUE, 0, "read operation identifiers exhausted");
     const M::Status validated =

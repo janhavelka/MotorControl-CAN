@@ -276,6 +276,15 @@ class ProbeCommissioning {
      */
     MotorControlCAN::Status sendTargetMarker(uint32_t trialRecord, int32_t pulses, uint64_t nowUs,
                                             uint64_t deadlineUs, MotorControlCANOwner::RpdoRequestId& output) noexcept;
+    /** Admit the isolated RPDO4 experiment once, after a fresh Operational heartbeat with SYNC disarmed.
+     * @param trialRecord Matching map's nonzero trial ID.
+     * @param released8050Record External fresh standstill and release evidence for prepareRpdoShutdownTrial.
+     * @param nowUs Current owner time in microseconds.
+     * @param deadlineUs Exclusive local submission cutoff. Cannot retract a submitted frame.
+     * @param[out] output Owner admission, unchanged on refusal.
+     * @return Local status only. Check final TX before any explicit SYNC. No automatic replay. */
+    MotorControlCAN::Status sendShutdownTrial(uint32_t trialRecord, uint32_t released8050Record, uint64_t nowUs,
+                                             uint64_t deadlineUs, MotorControlCANOwner::RpdoRequestId& output) noexcept;
     /** Check the held RPDO2 experiment before the application starts a read, then grant
      * only its exact 607A upload. The read cannot establish when a marker took effect.
      * @param session Selected axis sharing the held map's reservation.
@@ -415,9 +424,21 @@ class ProbeCommissioning {
     MotorControlCAN::LICHUAN_C::CommunicationReadContext liveRead_; // The current live COB-ID read.
     uint32_t liveCobIds_[RPDO_LIVE_READS] = {}; // 1400..1403:01, then 1800..1803:01, as read.
     bool rpdoAdded_ = false; // startRpdo added the setting's own entry to identifiers_.
+    // The console can request one priming SYNC and one after a successful 0006 TX.
+    // A failed or uncertain transmission consumes its slot. Releasing its result cannot rearm it.
+    friend class ProbeConsole;
+    enum class ShutdownPhase : uint8_t { READY, PRIMING, PRIMED, SUBMITTED, SENT, FINISHED };
+    ShutdownPhase shutdownPhase_ = ShutdownPhase::READY;
+    uint32_t shutdownGeneration_ = 0;
+    bool shutdownTrial() const noexcept {
+        return kind_ == CommissioningKind::RPDO && rpdoPlan_.review.shutdownTrialRecord;
+    }
+    bool shutdownSyncAllowed(uint64_t nowUs) const noexcept;
+    MotorControlCAN::Status trialOperational(uint64_t nowUs) const noexcept;
     void keepRpdo() noexcept;
     MotorControlCAN::Status submitRpdo(uint8_t number, MotorControlCAN::LICHUAN_C::RpdoControlword word,
-                                      uint32_t trialRecord, int32_t pulses, uint64_t nowUs, uint64_t deadlineUs,
+                                      uint32_t trialRecord, int32_t pulses, uint32_t released8050Record,
+                                      uint64_t nowUs, uint64_t deadlineUs,
                                       MotorControlCANOwner::RpdoRequestId& output) noexcept;
     bool rpdoIdentifiers(const MotorControlCAN::LICHUAN_C::RpdoConfigurationRequest& request, bool live,
                          MotorControlCAN::LICHUAN_C::RpdoInterfaceIdentifiers& output) const noexcept;
