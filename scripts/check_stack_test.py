@@ -271,7 +271,7 @@ class DriftTests(unittest.TestCase):
     def test_actual_target_defaults_remain_strict(self):
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "compile_commands.json"
-            for target, opt in (("esp32s2", "-Os"), ("esp32s3", "-Og")):
+            for target, opt in (("esp32s2", "-Os"), ("esp32s3", "-Os")):
                 rows = [{"file": "C:/build/published/" + checker.package_member(source).as_posix(),
                          "command": "gcc " + " ".join(checker.compile_flags(source, opt, []))}
                         for source in checker.DRIFT_SAMPLES]
