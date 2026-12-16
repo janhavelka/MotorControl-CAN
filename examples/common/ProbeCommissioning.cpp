@@ -447,21 +447,12 @@ M::Status ProbeCommissioning::startNodeSetting(const NodeSettingPlan& plan, uint
     lastUs_ = now;
     return M::Ok();
 }
-M::Status ProbeCommissioning::startRpdo(const RpdoPlan& plan, uint64_t now, uint64_t cutoff) noexcept {
-    if (!usesOwner(owner_) || kind_ != CommissioningKind::NONE || !session_.isOpen() || session_.busy() ||
-        session_.clearBlocked())
-        return refused(M::ReadError::STATE, "no held workflow and an idle open axis session required");
-    if (!timeValid(now) || cutoff <= now)
-        return refused(M::ReadError::TIME, "a future cutoff and monotonic time are required");
-    L::AxisReservation actual;
-    const M::Status currentReservation = sessionReservation(actual);
-    if (!currentReservation)
-        return currentReservation;
-    L::CommunicationNmt nmt;
-    if (!currentNmt(nmt) || !nmt.known)
-        return refused(M::ReadError::TARGET, "current qualified Pre-operational evidence required");
-    RpdoPlan p = plan;
-    p.review.target = current_;
+// What every RPDO check declares (prompt 61, S25): every node of the configured SDO channels with its EDS default TPDO
+// and other RPDO identifiers, every non-extended PDO route the services know, and every entry of the application's
+// list on this bus. With live, the target node's eight words replace that node's entries and are declared as read.
+// The RPDO being set is left out in every form: this setting replaces whatever it holds. False when one does not fit.
+bool ProbeCommissioning::rpdoIdentifiers(const L::RpdoConfigurationRequest& request, bool live,
+                                         L::RpdoInterfaceIdentifiers& output) const noexcept {
     const uint32_t bus = current_.channel.binding.endpoint.bus, node = current_.channel.binding.endpoint.address;
     L::RpdoInterfaceIdentifiers ids;
     bool overflow = false; // An identifier that does not fit is never dropped from the collision check.
@@ -484,7 +475,7 @@ M::Status ProbeCommissioning::startRpdo(const RpdoPlan& plan, uint64_t now, uint
             ids.nodes.words[n / 32] |= 1u << (n % 32);
             for (uint32_t k = 0; k < 4; ++k) { // EDS defaults: TPDOs, and the other RPDOs of every node.
                 declare(0x180 + 0x100 * k + n);
-                if (n != node || k + 1 != plan.request.number)
+                if (n != node || k + 1 != request.number)
                     declare(0x200 + 0x100 * k + n);
             }
         }
@@ -492,35 +483,146 @@ M::Status ProbeCommissioning::startRpdo(const RpdoPlan& plan, uint64_t now, uint
         if (const C::PdoRecord* record = services_.pdo(i))
             if (!record->map.route.extended)
                 declare(record->map.route.cobId);
-    // S25: what this helper's earlier settings may have left in the other RPDOs on this bus. Only the RPDO being
-    // set is left out, as for its EDS default: this setting replaces whatever it holds.
-    bool kept = false;
-    for (uint8_t i = 0; i < keptRpdoCount_; ++i) {
-        const KeptRpdo& entry = keptRpdo_[i];
-        if (entry.bus != bus)
+    const KeptPdoIdentifiers& kept = *identifiers_;
+    for (uint8_t i = 0; i < kept.count && i < KeptPdoIdentifiers::CAPACITY; ++i) {
+        const KeptPdoIdentifiers::Entry& entry = kept.entries[i];
+        if (entry.bus != bus || (live && entry.node == node) ||
+            (entry.node == node && !entry.transmit && entry.number == request.number))
             continue;
-        if (entry.node == node && entry.number == plan.request.number)
-            kept = kept || entry.cobId == plan.request.cobId;
-        else
-            declare(entry.cobId);
+        declare(entry.cobId);
     }
+    if (live)
+        for (unsigned k = 0; k < RPDO_LIVE_READS; ++k)
+            if (k + 1 != request.number && !(liveCobIds_[k] & (1u << 29))) // A 29-bit frame is never 11-bit.
+                declare(liveCobIds_[k] & 0x7ff);
     if (overflow)
+        return false;
+    output = ids;
+    return true;
+}
+M::Status ProbeCommissioning::startRpdo(const RpdoPlan& plan, uint64_t now, uint64_t cutoff) noexcept {
+    if (!usesOwner(owner_) || kind_ != CommissioningKind::NONE || !session_.isOpen() || session_.busy() ||
+        session_.clearBlocked())
+        return refused(M::ReadError::STATE, "no held workflow and an idle open axis session required");
+    if (!timeValid(now) || cutoff <= now)
+        return refused(M::ReadError::TIME, "a future cutoff and monotonic time are required");
+    if (!identifiers_)
+        return refused(M::ReadError::ARGUMENT, "the application's PDO identifier list is not attached");
+    L::AxisReservation actual;
+    const M::Status currentReservation = sessionReservation(actual);
+    if (!currentReservation)
+        return currentReservation;
+    L::CommunicationNmt nmt;
+    if (!currentNmt(nmt) || !nmt.known)
+        return refused(M::ReadError::TARGET, "current qualified Pre-operational evidence required");
+    const uint32_t first = session_.nextOperation();
+    if (!first || first > UINT32_MAX - RPDO_LIVE_READS)
+        return refused(M::ReadError::STATE, "operation identities exhausted");
+    RpdoPlan p = plan;
+    p.review.target = current_;
+    L::RpdoInterfaceIdentifiers ids;
+    if (!rpdoIdentifiers(p.request, false, ids))
         return refused(M::ReadError::ARGUMENT, "more PDO identifiers in use than the RPDO collision check can hold");
-    // Room is checked now, so that release can always keep what this setting may leave; nothing is evicted.
-    if (!kept && keptRpdoCount_ >= RPDO_SETTINGS_KEPT)
-        return refused(M::ReadError::ARGUMENT, "the earlier RPDO settings this helper keeps fill its list");
-    const M::Status prepared =
+    // Everything known refuses here, before any read: the live words can only add to it. Kept by nobody.
+    const M::Status checked =
         L::prepareRpdoConfiguration(rpdo_, actual, p.review, p.request, ids, nmt.state, nmt.time,
-                                    session_.nextOperation(), now, cutoff, p.write, p.maximumAgeUs);
-    if (!prepared)
-        return prepared;
-    kind_ = CommissioningKind::RPDO;
-    const M::Status requested = request(CommissioningKind::RPDO, now, cutoff);
-    if (!requested) {
+                                    first + RPDO_LIVE_READS, now, cutoff, p.write, p.maximumAgeUs);
+    new (static_cast<void*>(&rpdo_)) L::RpdoConfigurationContext();
+    if (!checked)
+        return checked;
+    rpdoPlan_ = p;
+    planDeadlineUs_ = cutoff;
+    plannedOperation_ = first + RPDO_LIVE_READS; // Eight live reads, then the writes.
+    prepareStep_ = 0;
+    preparationStatus_ = M::Ok();
+    rpdoAdded_ = false;
+    kind_ = CommissioningKind::RPDO; // startPrerequisite reads the RPDO's live words.
+    const M::Status started = startPrerequisite(now);
+    if (!started) {
         kind_ = CommissioningKind::NONE;
-        new (static_cast<void*>(&rpdo_)) L::RpdoConfigurationContext();
+        new (static_cast<void*>(&liveRead_)) L::CommunicationReadContext();
+        return started;
     }
-    return requested;
+    retained_ = preparing_ = true;
+    readPending_ = withdrawn_ = false;
+    completionPresent_ = false;
+    bindingStatus_ = M::Ok();
+    lastUs_ = now;
+    return M::Ok();
+}
+// S25: the live words are read; check them, build the list this setting leaves, prepare with every identifier
+// declared and request at once. The list is published only when the request succeeds, in one copy.
+M::Status ProbeCommissioning::finishRpdoPreparation(uint64_t now) noexcept {
+    L::AxisReservation actual;
+    M::Status s = sessionReservation(actual);
+    if (s && session_.nextOperation() != plannedOperation_)
+        s = refused(M::ReadError::CORRELATION, "another operation began during the RPDO live reads");
+    L::CommunicationNmt nmt;
+    if (s && (!currentNmt(nmt) || !nmt.known))
+        s = refused(M::ReadError::TARGET, "current qualified Pre-operational evidence required");
+    if (!s)
+        return failPreparation(s);
+    const L::RpdoConfigurationRequest& wanted = rpdoPlan_.request;
+    const uint32_t bus = current_.channel.binding.endpoint.bus, node = current_.channel.binding.endpoint.address;
+    KeptPdoIdentifiers next;
+    const KeptPdoIdentifiers& kept = *identifiers_;
+    for (uint8_t i = 0; i < kept.count && i < KeptPdoIdentifiers::CAPACITY; ++i)
+        if (kept.entries[i].bus != bus || kept.entries[i].node != node) // This node's entries: the live words.
+            next.entries[next.count++] = kept.entries[i];
+    bool fits = true, added = false;
+    const auto keep = [&](uint16_t id, uint8_t number, bool transmit) {
+        for (uint8_t i = 0; i < next.count; ++i) {
+            const KeptPdoIdentifiers::Entry& entry = next.entries[i];
+            if (entry.bus == bus && entry.node == node && entry.number == number && entry.transmit == transmit &&
+                entry.cobId == id)
+                return false;
+        }
+        if (next.count == KeptPdoIdentifiers::CAPACITY) {
+            fits = false;
+            return false;
+        }
+        KeptPdoIdentifiers::Entry& entry = next.entries[next.count++];
+        entry.bus = bus;
+        entry.node = node;
+        entry.cobId = id;
+        entry.number = number;
+        entry.transmit = transmit;
+        return true;
+    };
+    for (unsigned k = 0; k < RPDO_LIVE_READS; ++k) {
+        const uint32_t raw = liveCobIds_[k];
+        if (raw & (1u << 29))
+            continue; // A 29-bit frame never carries an 11-bit identifier.
+        if (raw & 0x1ffff800u)
+            return failPreparation(refused(M::ReadError::VALUE, "a live PDO COB-ID has bits 11..28 set in an 11-bit word"));
+        const bool transmit = k >= 4;
+        const uint32_t id = raw & 0x7ff, standard = (transmit ? 0x180 : 0x200) + 0x100 * (k % 4) + node;
+        if (id && id != standard) // The EDS defaults are declared anyway.
+            keep(uint16_t(id), uint8_t(k % 4 + 1), transmit);
+    }
+    added = keep(wanted.cobId, wanted.number, false); // Every write to 14xx:01 carries it.
+    if (!fits)
+        return failPreparation(refused(M::ReadError::ARGUMENT,
+                                       "the PDO identifier list cannot take this node's live identifiers and the new one"));
+    L::RpdoInterfaceIdentifiers ids;
+    if (!rpdoIdentifiers(wanted, true, ids))
+        return failPreparation(refused(M::ReadError::ARGUMENT,
+                                       "more PDO identifiers in use than the RPDO collision check can hold"));
+    s = L::prepareRpdoConfiguration(rpdo_, actual, rpdoPlan_.review, wanted, ids, nmt.state, nmt.time,
+                                    plannedOperation_, now, planDeadlineUs_, rpdoPlan_.write, rpdoPlan_.maximumAgeUs);
+    if (!s)
+        return failPreparation(s);
+    preparing_ = false;
+    retained_ = false; // Requested exactly as an armed pristine context.
+    s = request(CommissioningKind::RPDO, now, planDeadlineUs_);
+    if (!s) {
+        retained_ = true;
+        preparing_ = true; // failPreparation clears it with the context.
+        return failPreparation(s);
+    }
+    *identifiers_ = next;
+    rpdoAdded_ = added;
+    return M::Ok();
 }
 M::Status ProbeCommissioning::sendRpdo(uint8_t number, L::RpdoControlword word, uint64_t now, uint64_t cutoff,
                                        O::RpdoRequestId& output) noexcept {
@@ -592,6 +694,8 @@ bool ProbeCommissioning::grantNodeSetting(const C::SdoTransfer& t, uint64_t now)
     return granted;
 }
 L::ReadContext& ProbeCommissioning::prerequisite() noexcept {
+    if (kind_ == CommissioningKind::RPDO)
+        return liveRead_.read;
     return prepareStep_ == 0 ? prior_.identity : prepareStep_ == 1 ? prior_.state : prior_.configuration.read;
 }
 M::Status ProbeCommissioning::startPrerequisite(uint64_t now) noexcept {
@@ -604,6 +708,15 @@ M::Status ProbeCommissioning::startPrerequisite(uint64_t now) noexcept {
     declared.pdoNumber = 0;
     const uint8_t blocks = uint8_t((1u << unsigned(L::StateBlock::STATUS)) |
                                    (1u << unsigned(L::StateBlock::MONITORS)));
+    if (kind_ == CommissioningKind::RPDO) { // S25: 1400..1403:01, then 1800..1803:01, each word alone.
+        L::ReadOptions live = rpdoPlan_.write;
+        live.identityWidths = L::IdentityWidths::DECLARED_U16;
+        live.countWidths = L::CountWidths::DECLARED_U8;
+        live.pdoNumber = uint8_t(prepareStep_ % 4 + 1);
+        return L::prepareCommunicationRead(liveRead_, current_, operation, now, planDeadlineUs_, live,
+                                           prepareStep_ < 4 ? L::CommunicationGroup::RPDO_COB_ID
+                                                            : L::CommunicationGroup::TPDO_COB_ID);
+    }
     return prepareStep_ == 0
                ? L::prepareIdentity(prior_.identity, current_, operation, now, planDeadlineUs_, plan_.reads)
            : prepareStep_ == 1
@@ -616,7 +729,16 @@ M::Status ProbeCommissioning::failPreparation(const M::Status& status) noexcept 
     preparing_ = readPending_ = false;
     new (static_cast<void*>(&persistence_)) L::PersistenceContext();
     new (static_cast<void*>(&node_)) L::NodeSettingContext();
+    new (static_cast<void*>(&rpdo_)) L::RpdoConfigurationContext();
     return preparationStatus_;
+}
+// One live word through the checked getter; its own frame, apart from the preparation that follows.
+M::Status ProbeCommissioning::publishLiveCobId(uint64_t now) noexcept {
+    L::CommunicationObservation observed;
+    const M::Status published = L::getCommunication(liveRead_, current_, now, 0, observed);
+    if (published)
+        liveCobIds_[prepareStep_] = observed.communication.cobIdRaw;
+    return published;
 }
 M::Status ProbeCommissioning::servicePreparation(uint64_t now) noexcept {
     L::ReadContext& read = prerequisite();
@@ -642,6 +764,9 @@ M::Status ProbeCommissioning::servicePreparation(uint64_t now) noexcept {
             return failPreparation(yielded);
         if (!work.ready)
             return M::Ok();
+        // The RPDO command is the authority for exactly its live reads, each a reviewed one-use upload.
+        if (kind_ == CommissioningKind::RPDO && !grantNodeSetting(work.transfer, now))
+            return failPreparation(refused(M::ReadError::STATE, "the channel refused an RPDO live read's one-use grant"));
         const O::BusAdmission admitted = session_.admitPrepared(work.transfer, now);
         if (admitted == O::BusAdmission::RESULTS_FULL)
             return M::Ok();
@@ -653,6 +778,17 @@ M::Status ProbeCommissioning::servicePreparation(uint64_t now) noexcept {
     if (read.state != M::ReadState::SUCCEEDED)
         return failPreparation(read.status ? refused(M::ReadError::STATE, "persistence prerequisite read failed")
                                            : read.status);
+    if (kind_ == CommissioningKind::RPDO) {
+        const M::Status published = publishLiveCobId(now);
+        if (!published)
+            return failPreparation(published);
+        if (prepareStep_ + 1u < RPDO_LIVE_READS) {
+            ++prepareStep_;
+            const M::Status started = startPrerequisite(now);
+            return started ? M::Ok() : failPreparation(started);
+        }
+        return finishRpdoPreparation(now);
+    }
     if (prepareStep_ < 2 && kind_ != CommissioningKind::NODE_SETTING) {
         ++prepareStep_;
         const M::Status started = startPrerequisite(now);
@@ -1039,33 +1175,28 @@ bool ProbeCommissioning::adoptNodeBaseline(const L::NodeSettingBaseline& baselin
     baselineRetired_ = false;
     return true;
 }
-// S25: every write to 14xx:01 carries the request's identifier (disabled first, enabled last), so once a write may
-// have left the RPDO may hold it. Only a full matching readback shows what the RPDO holds now; any other ending
-// leaves the earlier value possible as well. startRpdo made room for one more entry.
+// S25: startRpdo added the request's identifier for its RPDO, since every write to 14xx:01 carries it (disabled first,
+// enabled last). Only a full matching readback shows what the RPDO holds now, so it removes that RPDO's other
+// entries; a setting whose first write never left removes the entry its start added; any other ending keeps both.
 void ProbeCommissioning::keepRpdo() noexcept {
-    if (!rpdo_.effectsPossible)
-        return; // No write could have left: the RPDO holds what it held.
+    if (!identifiers_ || rpdo_.state == L::PdoConfigurationState::EMPTY)
+        return; // Ended before its request: nothing was published.
     const M::Binding& binding = rpdo_.reservation.target.channel.binding;
-    KeptRpdo setting;
-    setting.bus = binding.endpoint.bus;
-    setting.node = binding.endpoint.address;
-    setting.cobId = rpdo_.request.cobId;
-    setting.number = rpdo_.request.number;
     const bool confirmed = rpdo_.state == L::PdoConfigurationState::SUCCEEDED && rpdo_.mapConfirmed && !rpdo_.uncertain;
-    bool present = false;
+    const bool unwritten = !rpdo_.effectsPossible && rpdoAdded_;
+    if (!confirmed && !unwritten)
+        return;
+    KeptPdoIdentifiers& kept = *identifiers_;
     uint8_t count = 0;
-    for (uint8_t i = 0; i < keptRpdoCount_; ++i) {
-        const KeptRpdo entry = keptRpdo_[i];
-        const bool same = entry.bus == setting.bus && entry.node == setting.node && entry.number == setting.number;
-        if (same && entry.cobId == setting.cobId)
-            present = true;
-        else if (same && confirmed)
-            continue; // The readback replaced it.
-        keptRpdo_[count++] = entry;
+    for (uint8_t i = 0; i < kept.count && i < KeptPdoIdentifiers::CAPACITY; ++i) {
+        const KeptPdoIdentifiers::Entry entry = kept.entries[i];
+        const bool same = entry.bus == binding.endpoint.bus && entry.node == binding.endpoint.address &&
+                          !entry.transmit && entry.number == rpdo_.request.number;
+        if (same && (entry.cobId == rpdo_.request.cobId) == unwritten)
+            continue; // The readback replaced it, or no write left to put it there.
+        kept.entries[count++] = entry;
     }
-    if (!present && count < RPDO_SETTINGS_KEPT)
-        keptRpdo_[count++] = setting;
-    keptRpdoCount_ = count;
+    kept.count = count;
 }
 bool ProbeCommissioning::release() noexcept {
     if (kind_ == CommissioningKind::NONE || active())
@@ -1114,6 +1245,8 @@ bool ProbeCommissioning::release() noexcept {
     prepareStep_ = 0;
     grantOperation_ = 0;
     grantStep_ = 0;
+    rpdoAdded_ = false;
+    new (static_cast<void*>(&liveRead_)) L::CommunicationReadContext();
     live_ = L::AxisReservation();
     sequence_ = O::SequenceId();
     expected_ = C::SdoTransfer();

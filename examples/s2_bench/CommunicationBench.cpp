@@ -70,7 +70,8 @@ const char* grantRefusal(const C::SdoClient& services, uint8_t slot, uint32_t op
                : "grant";
 }
 char direction(L::CommunicationGroup g) {
-    return g == L::CommunicationGroup::RPDO_COMMUNICATION || g == L::CommunicationGroup::RPDO_MAPPING
+    return g == L::CommunicationGroup::RPDO_COMMUNICATION || g == L::CommunicationGroup::RPDO_MAPPING ||
+                   g == L::CommunicationGroup::RPDO_COB_ID
                ? 'r'
                : 't';
 }
@@ -221,7 +222,9 @@ bool CommunicationReads::service(uint64_t now) noexcept {
                 g.raw[0] = observation_.nodeSettingRaw;
                 break;
             case L::CommunicationGroup::RPDO_COMMUNICATION:
-            case L::CommunicationGroup::TPDO_COMMUNICATION: {
+            case L::CommunicationGroup::TPDO_COMMUNICATION:
+            case L::CommunicationGroup::RPDO_COB_ID: // Not in this bench's list; :01 alone, the rest zero.
+            case L::CommunicationGroup::TPDO_COB_ID: {
                 const L::PdoCommunicationObservation& c = observation_.communication;
                 const uint32_t raw[6] = {c.entriesRaw,     c.cobIdRaw,         c.transmissionTypeRaw,
                                          c.inhibitTimeRaw, c.compatibilityRaw, c.eventTimerRaw};
@@ -341,6 +344,8 @@ bool CommunicationReads::formatLine(unsigned cursor, char* out, size_t size) con
             break;
         case L::CommunicationGroup::RPDO_COMMUNICATION:
         case L::CommunicationGroup::TPDO_COMMUNICATION:
+        case L::CommunicationGroup::RPDO_COB_ID:
+        case L::CommunicationGroup::TPDO_COB_ID:
             count = std::snprintf(out, size,
                                   "COMM_PDO node=%u dir=%c pdo=%u entries=%lu cob=%08lx type=%lu "
                                   "inhibit=%lu compat=%lu event=%lu lo=%llu hi=%llu skew=%llu\n",

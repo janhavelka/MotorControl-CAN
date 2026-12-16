@@ -20,7 +20,11 @@ enum class CommunicationGroup : uint8_t {
     RPDO_COMMUNICATION, ///< One 1400..1403 record, :00..05, selected by options.pdoNumber.
     TPDO_COMMUNICATION, ///< One 1800..1803 record, :00..05.
     RPDO_MAPPING,       ///< One 1600..1603 record, :00..04, including inactive slots.
-    TPDO_MAPPING        ///< One 1A00..1A03 record, :00..04.
+    TPDO_MAPPING,       ///< One 1A00..1A03 record, :00..04.
+    /** One 1400..1403:01 COB-ID word alone, selected by options.pdoNumber: one upload with the same
+     * generated row and one-use review as in its record. Only communication.cobIdRaw is published. */
+    RPDO_COB_ID,
+    TPDO_COB_ID         ///< One 1800..1803:01 COB-ID word alone, as RPDO_COB_ID.
 };
 /** Caller-owned finite read. Raw partial failure/effect evidence remains in read until reset. */
 struct CommunicationReadContext {
@@ -50,7 +54,8 @@ struct CommunicationObservation {
     ReadProvenance fields[6];  ///< Owned per-field provenance; only fieldCount entries meaningful.
     ConfigObservation network; ///< NETWORK only; includes raw 1017, not a vendor-confirmed ms unit.
     uint16_t nodeSettingRaw = 0; ///< NODE_SETTING only; zero/unknown values never create node zero.
-    PdoCommunicationObservation communication; ///< RPDO/TPDO_COMMUNICATION only.
+    /** RPDO/TPDO_COMMUNICATION; for RPDO/TPDO_COB_ID only cobIdRaw, the other fields stay zero (not read). */
+    PdoCommunicationObservation communication;
     PdoMappingObservation mapping;             ///< RPDO/TPDO_MAPPING only.
 };
 /** Prepare one explicit group without selecting, configuring or contacting a device.

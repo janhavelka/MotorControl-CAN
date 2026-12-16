@@ -31,7 +31,8 @@ const uint8_t lengths[STATE_BLOCKS] = {2, 5, 3, 2, 2, 1};
 // The fixed address list of every kind but STATE, whose blocks are selected by mask.
 bool pdoKind(ReadKind kind) {
     return kind == ReadKind::RPDO_COMMUNICATION || kind == ReadKind::TPDO_COMMUNICATION ||
-           kind == ReadKind::RPDO_MAPPING || kind == ReadKind::TPDO_MAPPING;
+           kind == ReadKind::RPDO_MAPPING || kind == ReadKind::TPDO_MAPPING ||
+           kind == ReadKind::RPDO_COB_ID || kind == ReadKind::TPDO_COB_ID;
 }
 const Address* fixedPlan(ReadKind kind, const ReadOptions& options, Address* scratch,
                          unsigned& count) {
@@ -40,11 +41,17 @@ const Address* fixedPlan(ReadKind kind, const ReadOptions& options, Address* scr
             count = 0;
             return nullptr;
         }
-        const bool communication = kind == ReadKind::RPDO_COMMUNICATION ||
+        const bool cobId = kind == ReadKind::RPDO_COB_ID || kind == ReadKind::TPDO_COB_ID;
+        const bool communication = cobId || kind == ReadKind::RPDO_COMMUNICATION ||
                                    kind == ReadKind::TPDO_COMMUNICATION;
-        const uint16_t base = kind == ReadKind::RPDO_COMMUNICATION ? 0x1400
-                              : kind == ReadKind::TPDO_COMMUNICATION ? 0x1800
+        const bool receive = kind == ReadKind::RPDO_COMMUNICATION || kind == ReadKind::RPDO_COB_ID;
+        const uint16_t base = communication ? (receive ? 0x1400 : 0x1800)
                               : kind == ReadKind::RPDO_MAPPING ? 0x1600 : 0x1a00;
+        if (cobId) { // The :01 word alone: the same generated row and review as in its whole record.
+            count = 1;
+            scratch[0] = Address{uint16_t(base + options.pdoNumber - 1), 1};
+            return scratch;
+        }
         count = communication ? 6 : 5;
         for (unsigned i = 0; i < count; ++i)
             scratch[i] = Address{uint16_t(base + options.pdoNumber - 1), uint8_t(i)};

@@ -111,6 +111,7 @@ int runConsoleFake(const char* path, const char* recordDirectory) {
     callbacks.writeByte = BatchConsole::capture;
     E::ProbePlatform platform(callbacks);
     E::ProbeApp app(owner, platform);
+    E::KeptPdoIdentifiers pdoIdentifiers; // S25: this interface's PDO identifiers, beyond any one helper.
     E::ProbeConsole console(app, owner, platform);
     E::CanRuntimeDetail::IngressState runtime;
     if (!E::canRuntimeConfigure(runtime, E::CanRuntimeHooks())) return 1;
@@ -121,6 +122,7 @@ int runConsoleFake(const char* path, const char* recordDirectory) {
     E::ProbeSync sync(owner);
     console.attachSync(sync);
     console.attachDevice(device);
+    console.attachPdoIdentifiers(pdoIdentifiers);
     // Prompt 57: the regular commands and persistence act on the first selected axis, with their own fresh
     // reads. The fixture declares CL86-C so that they reach the library; its identity is synthetic and its
     // replies identity-only, so their state reads fail and nothing is ever written.

@@ -26,6 +26,12 @@ bool readKind(CommunicationGroup group, ReadKind& kind) {
     case CommunicationGroup::TPDO_MAPPING:
         kind = ReadKind::TPDO_MAPPING;
         return true;
+    case CommunicationGroup::RPDO_COB_ID:
+        kind = ReadKind::RPDO_COB_ID;
+        return true;
+    case CommunicationGroup::TPDO_COB_ID:
+        kind = ReadKind::TPDO_COB_ID;
+        return true;
     }
     return false;
 }
@@ -48,6 +54,12 @@ bool communicationGroup(ReadKind kind, CommunicationGroup& group) {
         return true;
     case ReadKind::TPDO_MAPPING:
         group = CommunicationGroup::TPDO_MAPPING;
+        return true;
+    case ReadKind::RPDO_COB_ID:
+        group = CommunicationGroup::RPDO_COB_ID;
+        return true;
+    case ReadKind::TPDO_COB_ID:
+        group = CommunicationGroup::TPDO_COB_ID;
         return true;
     default:
         return false;
@@ -120,6 +132,10 @@ Status getCommunication(const CommunicationReadContext& context, const ReadTarge
         candidate.communication.inhibitTimeRaw = uint16_t(values[3].raw);
         candidate.communication.compatibilityRaw = uint8_t(values[4].raw);
         candidate.communication.eventTimerRaw = uint16_t(values[5].raw);
+        break;
+    case CommunicationGroup::RPDO_COB_ID:
+    case CommunicationGroup::TPDO_COB_ID:
+        candidate.communication.cobIdRaw = values[0].raw; // Only :01 was read.
         break;
     case CommunicationGroup::RPDO_MAPPING:
     case CommunicationGroup::TPDO_MAPPING:

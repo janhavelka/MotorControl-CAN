@@ -880,6 +880,7 @@ bool ProbeConsole::selectAxisServices(ProbeCommissioning* commissioning, DriveIo
         (settings_ && settings_->retained())) return false;
     for (const auto& op : operations_)
         if (op.used && (op.commissioning || op.settings || op.ioAssignment || op.ioSample)) return false;
+    if (commissioning && pdoIdentifiers_ && !commissioning->attachPdoIdentifiers(*pdoIdentifiers_)) return false;
     if (driveIo_ && settings_ == driveIo_->settings()) settings_ = nullptr;
     commissioning_ = commissioning;
     attachRepairCommissioning();
@@ -1334,11 +1335,15 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                         message = unprepared ? commissioning_->preparationStatus().msg : c->status.msg;
                         uncertain = c->uncertain;
                     } else if (const auto* c = commissioning_->rpdo()) {
-                        // Stored on the old route by readback; nothing saved, no frame sent yet.
+                        // Stored on the old route by readback; nothing saved, no frame sent yet. A live COB-ID
+                        // read or the check after it can end the setting before its first write (S25).
+                        const bool unprepared = !commissioning_->preparationStatus().isOk();
                         succeeded = c->state == L::PdoConfigurationState::SUCCEEDED;
-                        outcome = succeeded ? "RPDO_READBACK_MATCHED" : "RPDO_CONFIGURATION_FAILED";
-                        status = M::errToString(c->status.code);
-                        message = c->status.msg;
+                        outcome = succeeded    ? "RPDO_READBACK_MATCHED"
+                                  : unprepared ? "RPDO_PREPARATION_FAILED"
+                                               : "RPDO_CONFIGURATION_FAILED";
+                        status = M::errToString(unprepared ? commissioning_->preparationStatus().code : c->status.code);
+                        message = unprepared ? commissioning_->preparationStatus().msg : c->status.msg;
                         detail = c->acknowledgedMask;
                         uncertain = c->uncertain;
                         completed = c->servicedUs;

@@ -996,17 +996,27 @@ in one of the CiA 301 RPDO function ranges, 0x201..0x27F, 0x301..0x37F, 0x401..0
 SYNC, EMCY, TIME, TPDO, SDO or heartbeat identifier is refused. It must also differ from every identifier the
 caller declares in use: each node's SDO, EMCY and heartbeat, NMT, SYNC and the other PDOs. A declared list longer
 than `RPDO_DECLARED_PDO_IDS` is refused as an argument error, never cut. The example helper
-`ProbeCommissioning::startRpdo` declares what it knows without reading the drives: each configured node's EDS
-default TPDO and RPDO identifiers (`1800`..`1803:01` and `1400`..`1403:01`, `$NODEID+0x180`.. and
-`$NODEID+0x200`..), except the RPDO being set, the PDO routes the service store has bound, and the identifiers its
-own earlier RPDO settings may have left (S25). After a released setting whose first write may have left, it keeps
-the bus, node, RPDO number and identifier, up to `ProbeCommissioning::RPDO_SETTINGS_KEPT`, and declares that
-identifier for every other RPDO on the bus. So RPDO3 and RPDO4 of one node cannot be given the same identifier
-through one helper. A full matching readback replaces what was kept for that RPDO; a failed or uncertain setting
-keeps the earlier identifier as well, since the RPDO may hold either. A new identifier that would not fit the kept
-list is refused before any write. Defaults stay declared because whether `14xx:01` survives a restart is not
-established. Identifiers set by another tool or by an earlier helper object are not known to the helper and are
-not read. The writes follow the measured TPDO1
+`ProbeCommissioning::startRpdo` declares each configured node's EDS default TPDO and RPDO identifiers
+(`1800`..`1803:01` and `1400`..`1403:01`, `$NODEID+0x180`.. and `$NODEID+0x200`..), except the RPDO being set,
+the PDO routes the service store has bound, every identifier of the application's `KeptPdoIdentifiers` list on the
+target's bus, and the target node's live COB-ID words (S25, 2026-12-16). The application owns the list, one per
+physical CAN interface, and lends it to every helper on that interface (`attachPdoIdentifiers`; the console
+forwards it to each helper it attaches or selects), so a helper that is replaced or placed again keeps what earlier
+ones set. Without a list `startRpdo` is refused before any read. Everything known is checked first, before any read.
+Then the helper reads the target node's eight live words, `1400`..`1403:01` and `1800`..`1803:01`, one upload each
+(`CommunicationGroup::RPDO_COB_ID` and `TPDO_COB_ID`, the same generated rows and one-use upload review as the
+whole records), and declares them, apart from the RPDO being set, in place of that node's list entries. A word with
+bit 29 set (a 29-bit frame) carries no 11-bit identifier and is skipped; an 11-bit word with any of bits 11..28 set
+ends the setting with `VALUE`. A collision with a live word ends the setting before its first write. When the
+setting is requested, the node's entries are replaced in one copy by its live identifiers that differ from their
+EDS defaults (whatever their bit 31) and the new identifier. When the result is released, a full matching readback
+drops the RPDO's other identifiers, a setting that never reached a possible first write drops the new one, and a
+failed or uncertain setting keeps both, since the RPDO may hold either. So RPDO3 and RPDO4 of one node cannot be
+given the same identifier, whichever helper or tool set the first. A list that cannot take the node's identifiers
+and the new one (`KeptPdoIdentifiers::CAPACITY`, 16) ends the setting before any write. Defaults stay declared
+because whether `14xx:01` survives a restart is not established. The helper reads only the node it sets: an
+identifier another tool set on another node is known only when the application adds it to the list as that node's
+entry. The writes follow the measured TPDO1
 order (disable the COB-ID, clear sub0, write the entry, write sub0, enable), extended by writes the TPDO1
 measurement did not include: the disabling write already carries the new identifier with bit 31 set (the TPDO1
 step disabled the original identifier), and the transmission type (14xx:02) and event timer (14xx:05) are written

@@ -1113,6 +1113,11 @@ E::BenchConsole* consoleStorage(E::FirmwareProbe& firmware, C::SdoClient& servic
     // flash and nothing is restored at boot.
     static E::EspRecordStore recordStore;
     console->attachRecordStore(recordStore.store());
+    // S25: the TWAI interface's PDO identifiers, held here for the boot (RAM only, empty after restart) so that a
+    // commissioning helper placed again in the arena, a helper of the other node or the next console keeps what
+    // earlier ones set.
+    static E::KeptPdoIdentifiers pdoIdentifiers;
+    console->console().attachPdoIdentifiers(pdoIdentifiers);
     console->console().attachApplicationLog(applicationEvents, applicationStore.events());
     console->console().setResetTest(E::espCanResetTest);
     // Static, so the callback context outlives this call; it names the current console, set on each placement.

@@ -48,7 +48,7 @@ struct Entry {
     uint32_t raw;
 };
 struct Dictionary {
-    Entry entries[49] = {
+    Entry entries[54] = {
         {0x1000, 0, 4, 0x00040192}, {0x1009, 0, 2, 0x0c},       {0x100a, 0, 2, 0x20},
         {0x1018, 0, 1, 3},          {0x1018, 1, 4, 0x1000},     {0x1018, 2, 4, 1},
         {0x1018, 3, 4, 0},          {0x2000, 0, 2, 0x400},      {0x2001, 0, 2, 0x200},
@@ -64,6 +64,9 @@ struct Dictionary {
         // RPDO3 for the S25 collision check, disabled with its EDS default identifier as RPDO4 above.
         {0x1402, 1, 4, 0x80000401u}, {0x1402, 2, 1, 255},     {0x1402, 5, 2, 1000},
         {0x1602, 0, 1, 0},           {0x1602, 1, 4, 0},
+        // S25: the other live COB-IDs startRpdo reads, at their EDS default identifiers (RPDO1 and TPDO1 enabled).
+        {0x1400, 1, 4, 0x201},       {0x1401, 1, 4, 0x80000301u}, {0x1801, 1, 4, 0x80000281u},
+        {0x1802, 1, 4, 0x80000381u}, {0x1803, 1, 4, 0x80000481u},
         // ProbeMotion's regular actions: ERRORS and FEEDBACK, CONTROL for a release, the words they write and the
         // targets an enable writes first.
         {0x1001, 0, 1, 0},          {0x603f, 0, 2, 0},          {0x6064, 0, 4, 0},
@@ -413,6 +416,7 @@ struct ConsoleFixture {
     Rig rig;
     E::ProbePlatform platform;
     E::ProbeApp app;
+    E::KeptPdoIdentifiers pdoIdentifiers; // The application's list for this interface (S25).
     E::ProbeConsole console;
     // Set once the session is registered with the application: its reads then share the session's reservation
     // and advance in app.service, which services the owner and the session and which a real image calls before
@@ -423,6 +427,7 @@ struct ConsoleFixture {
     explicit ConsoleFixture(bool attached = true)
         : platform(bytes.callbacks()), app(rig.owner, platform), console(app, rig.owner, platform) {
         CHECK(app.select(rig.current));
+        CHECK(console.attachPdoIdentifiers(pdoIdentifiers));
         if (attached)
             CHECK(console.attachCommissioning(rig.commissioning));
     }
@@ -1530,6 +1535,124 @@ void rpdoCollisionCheckKeepsEarlierSettings() {
     configure(4, 0x260, Result::MATCHED);
     CHECK(rig.drive.find(0x1403, 1).raw == 0x260 && rig.drive.find(0x1402, 1).raw == 0x261);
 }
+// The console's own plan for `rpdo configure <number> cobid=<cobId> event=1000 fixture=1 firmware=2 procedure=3
+// authorization=4 5000` at the rig's time.
+E::RpdoPlan rpdoPlan(const Rig& rig, unsigned number, unsigned cobId) {
+    E::RpdoPlan plan;
+    plan.review.scope = L::PdoConfigurationScope::ISOLATED_EXPERIMENT;
+    plan.review.fixtureRecord = 1;
+    plan.review.firmwareRecord = 2;
+    plan.review.procedureRecord = 3;
+    plan.review.authorizationRecord = 4;
+    plan.request.number = uint8_t(number);
+    plan.request.cobId = uint16_t(cobId);
+    plan.request.count = 1;
+    plan.request.words[0] = L::RPDO_CONTROLWORD_WORD;
+    plan.request.transmissionType = 255;
+    plan.request.eventTimer = 1000;
+    plan.write.responseTimeoutUs = 1000; // Within the rig's DEADLINE.
+    plan.maximumAgeUs = DEADLINE - rig.now;
+    return plan;
+}
+// S25 (2026-12-16): the identifier list is the application's, per interface, not the helper's. A helper object that
+// replaces the one which set RPDO3 to 0x260 borrows the same list and refuses RPDO4 at 0x260 before any read;
+// before the fix the new helper's own list started empty and the setting went on to the drive. 0x260 is no EDS
+// default. A helper given no list refuses every RPDO setting, also before any read.
+void rpdoReplacedHelperKeepsIdentifiers() {
+    ConsoleFixture fixture;
+    Rig& rig = fixture.rig;
+    fixture.command("@830 read identity");
+    fixture.command("@831 probe");
+    fixture.drain();
+    fixture.command("@832 rpdo configure 3 cobid=0x260 event=1000 fixture=1 firmware=2 procedure=3 authorization=4 "
+                    "5000");
+    fixture.drain(3000);
+    fixture.record(832, "\"outcome\":\"RPDO_READBACK_MATCHED\"", true);
+    CHECK(rig.commissioning.release());
+    CHECK(fixture.app.select(rig.commissioning.target()));
+    fixture.release(832);
+    const E::KeptPdoIdentifiers& kept = fixture.pdoIdentifiers;
+    CHECK(kept.count == 1 && kept.entries[0].node == 1 && kept.entries[0].number == 3 && !kept.entries[0].transmit &&
+          kept.entries[0].cobId == 0x260);
+    CHECK(rig.commissioning.pdoIdentifiers() == &fixture.pdoIdentifiers);
+    const unsigned uploads = rig.drive.uploads, downloads = rig.drive.downloads, sent = rig.wire.sentCount;
+    const uint32_t operation = rig.session.nextOperation();
+    const E::RpdoPlan plan = rpdoPlan(rig, 4, 0x260);
+    E::ProbeCommissioning bare(rig.owner, rig.services, rig.session, rig.current);
+    M::Status s = bare.startRpdo(plan, rig.now, DEADLINE);
+    CHECK(!s && s.code == M::Err::INVALID_CONFIG && s.detail == int32_t(M::ReadError::ARGUMENT));
+    CHECK(bare.kind() == E::CommissioningKind::NONE && !bare.retained() && !bare.pdoIdentifiers());
+    E::ProbeCommissioning replacement(rig.owner, rig.services, rig.session, rig.current);
+    CHECK(replacement.attachPdoIdentifiers(fixture.pdoIdentifiers));
+    s = replacement.startRpdo(plan, rig.now, DEADLINE);
+    CHECK(!s && s.code == M::Err::INVALID_CONFIG && s.detail == int32_t(M::ReadError::CORRELATION) && s.msg &&
+          std::strstr(s.msg, "already in use"));
+    CHECK(replacement.kind() == E::CommissioningKind::NONE && !replacement.retained() && !replacement.preparing());
+    CHECK(rig.drive.uploads == uploads && rig.drive.downloads == downloads && rig.wire.sentCount == sent);
+    CHECK(rig.session.nextOperation() == operation);
+    CHECK(kept.count == 1 && kept.entries[0].cobId == 0x260);
+}
+// S25 (2026-12-16): startRpdo reads the target node's eight live COB-ID words before its first write and declares
+// them. Another tool set RPDO2 to 0x270 (disabled) and TPDO3 to 0x275 on this node; neither is in the application's
+// list, so only the live reads find them: RPDO3 at either ends RPDO_PREPARATION_FAILED "already in use" after the
+// eight uploads and before any download, and the list stays as it was. A 29-bit word carries no 11-bit identifier;
+// an 11-bit word with bits 11..28 set ends the setting with VALUE before any write.
+void rpdoLiveIdentifiersAreDeclared() {
+    ConsoleFixture fixture;
+    Rig& rig = fixture.rig;
+    fixture.command("@840 read identity");
+    fixture.command("@841 probe");
+    fixture.drain();
+    rig.drive.find(0x1401, 1).raw = 0x80000270u; // RPDO2, not its EDS default 0x301.
+    rig.drive.find(0x1802, 1).raw = 0x00000275u; // TPDO3, not its EDS default 0x381.
+    rig.drive.find(0x1803, 1).raw = 0xa0000260u; // TPDO4 on the 29-bit identifier 0x260.
+    const E::KeptPdoIdentifiers& kept = fixture.pdoIdentifiers;
+    uint32_t id = 842;
+    const auto configure = [&](unsigned cobId, const char* outcome, const char* message) {
+        char line[160];
+        std::snprintf(line, sizeof line,
+                      "@%lu rpdo configure 3 cobid=0x%x event=1000 fixture=1 firmware=2 procedure=3 "
+                      "authorization=4 5000",
+                      static_cast<unsigned long>(id), cobId);
+        const unsigned uploads = rig.drive.uploads, downloads = rig.drive.downloads;
+        const uint32_t before = rig.drive.find(0x1402, 1).raw;
+        const E::KeptPdoIdentifiers list = kept;
+        fixture.command(line);
+        fixture.drain(3000);
+        fixture.record(id, outcome, true);
+        if (message) {
+            fixture.record(id, message, true);
+            CHECK(rig.drive.uploads == uploads + E::ProbeCommissioning::RPDO_LIVE_READS &&
+                  rig.drive.downloads == downloads && rig.drive.find(0x1402, 1).raw == before);
+            CHECK(!rig.commissioning.preparationStatus().isOk() && !rig.commissioning.active());
+            CHECK(kept.count == list.count && !std::memcmp(kept.entries, list.entries, sizeof kept.entries));
+        }
+        CHECK(rig.commissioning.release());
+        CHECK(fixture.app.select(rig.commissioning.target()));
+        fixture.release(id);
+        ++id;
+    };
+    configure(0x270, "\"outcome\":\"RPDO_PREPARATION_FAILED\"", "already in use");
+    configure(0x275, "\"outcome\":\"RPDO_PREPARATION_FAILED\"", "already in use");
+    // TPDO4's 29-bit word leaves the 11-bit identifier 0x260 free. The list now holds this node's live
+    // identifiers that differ from their EDS defaults, and the new one.
+    configure(0x260, "\"outcome\":\"RPDO_READBACK_MATCHED\"", nullptr);
+    CHECK(rig.drive.find(0x1402, 1).raw == 0x260);
+    CHECK(kept.count == 3);
+    bool rpdo2 = false, tpdo3 = false, rpdo3 = false;
+    for (unsigned i = 0; i < kept.count; ++i) {
+        const E::KeptPdoIdentifiers::Entry& e = kept.entries[i];
+        CHECK(e.node == 1);
+        rpdo2 = rpdo2 || (e.number == 2 && !e.transmit && e.cobId == 0x270);
+        tpdo3 = tpdo3 || (e.number == 3 && e.transmit && e.cobId == 0x275);
+        rpdo3 = rpdo3 || (e.number == 3 && !e.transmit && e.cobId == 0x260);
+    }
+    CHECK(rpdo2 && tpdo3 && rpdo3);
+    // Bit 11 set and bit 29 clear: no 11-bit identifier, so nothing is written.
+    rig.drive.find(0x1803, 1).raw = 0x80000c81u;
+    configure(0x261, "\"outcome\":\"RPDO_PREPARATION_FAILED\"", "bits 11..28 set");
+    CHECK(rig.commissioning.preparationStatus().isOk()); // Released.
+}
 void unplacedHelpersRefuseCleanly() {
     ConsoleFixture fixture(false);
     const unsigned sent = fixture.rig.wire.sentCount;
@@ -1864,6 +1987,8 @@ int main() {
     consoleRpdo();
     rpdoSendAfterBootupIsRefused();
     rpdoCollisionCheckKeepsEarlierSettings();
+    rpdoReplacedHelperKeepsIdentifiers();
+    rpdoLiveIdentifiersAreDeclared();
     followsOnlyOneInPlaceStep(Step::ONE);
     followsOnlyOneInPlaceStep(Step::TWO);
     followsOnlyOneInPlaceStep(Step::OTHER_TARGET);

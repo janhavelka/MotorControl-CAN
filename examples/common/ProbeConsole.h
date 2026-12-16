@@ -273,10 +273,23 @@ class ProbeConsole {
      * @return False unchanged for a different owner graph or replacement attachment. */
     bool attachCommissioning(ProbeCommissioning& commissioning) noexcept {
         if ((commissioning_ && commissioning_ != &commissioning) ||
-            !commissioning.usesOwner(owner_))
+            !commissioning.usesOwner(owner_) ||
+            (pdoIdentifiers_ && !commissioning.attachPdoIdentifiers(*pdoIdentifiers_)))
             return false;
         commissioning_ = &commissioning;
         attachRepairCommissioning();
+        return true;
+    }
+    /** Borrow the application's PDO identifier list for this console's CAN interface (S25) and attach it to the
+     * current commissioning helper and to every helper attached or selected later (attachCommissioning,
+     * selectAxisServices), so that a replaced or re-placed helper keeps what earlier ones set. Without it
+     * `rpdo configure` is refused before any read. Sends nothing.
+     * @param identifiers Stationary application storage that outlives this console and its helpers.
+     * @return False, unchanged, when the current helper holds a workflow under another list. */
+    bool attachPdoIdentifiers(KeptPdoIdentifiers& identifiers) noexcept {
+        if (commissioning_ && !commissioning_->attachPdoIdentifiers(identifiers))
+            return false;
+        pdoIdentifiers_ = &identifiers;
         return true;
     }
     /** Register one actual axis attachment without selecting it or creating qualification.
@@ -580,6 +593,7 @@ class ProbeConsole {
     ProbeSettings* settings_ = nullptr;
     DriveIo* driveIo_ = nullptr;
     ProbeCommissioning* commissioning_ = nullptr;
+    KeptPdoIdentifiers* pdoIdentifiers_ = nullptr; // attachPdoIdentifiers: lent to every commissioning helper.
     /** Save and restore commands this object admitted, per server node 1..127 (prompt 61): the cumulative
      * attempt number of a self-prepared command. A command refused before its first read or request is not
      * counted; one admitted and later refused or failed is. The library keeps no count. */

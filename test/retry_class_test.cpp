@@ -198,7 +198,7 @@ void readClasses() {
         CHECK(d.read.retryClass == N);
     }
     static L::CommunicationReadContext k;
-    for (unsigned g = 0; g <= unsigned(L::CommunicationGroup::TPDO_MAPPING); ++g) {
+    for (unsigned g = 0; g <= unsigned(L::CommunicationGroup::TPDO_COB_ID); ++g) {
         L::ReadOptions o = options();
         o.pdoNumber = g >= unsigned(L::CommunicationGroup::RPDO_COMMUNICATION) ? 1 : 0;
         CHECK(L::prepareCommunicationRead(k, t, operation++, now, now + SPAN, o,

@@ -340,6 +340,11 @@ Examples, console and tools:
 
 ### Reads and settings
 
+- Lichuan C: `CommunicationGroup::RPDO_COB_ID` and `TPDO_COB_ID` (with `ReadKind`) read one
+  `1400..1403:01` or `1800..1803:01` COB-ID word alone, through the same reviewed object row
+  and one-use upload review (Q20) as the full communication records. Only
+  `CommunicationObservation::communication.cobIdRaw` is published; the other fields stay
+  zero. Host-tested.
 - Typed Lichuan reads for identity, state, communication, driver, digital I/O, PDO
   configuration, homing, persistence (`2300`) and control/tuning groups, through
   `prepare...Read`, `next...` and `advance...` with checked getters.
@@ -857,18 +862,23 @@ Examples, console and tools:
   by an early return, so the frame's terminal arrived alone, and `s2_bench_console.py`, which
   waits for the reply, stopped with no answer (image M, run 313). The frame itself was sent
   once. Host-tested.
-- `rpdo configure` (`ProbeCommissioning::startRpdo`) no longer forgets the helper's earlier
-  RPDO settings once their results are released, so RPDO3 and RPDO4 of one node can no
-  longer be given the same identifier through one helper (backlog S25, prompt 61 F-L3). The
-  helper keeps the bus, node, RPDO number and identifier of each released setting whose
-  first write may have left, up to `ProbeCommissioning::RPDO_SETTINGS_KEPT` (8), and
-  declares that identifier for every other RPDO on the bus. A confirmed readback replaces
-  what was kept for its RPDO; a failed or uncertain setting adds to it. A new identifier the
-  kept list cannot take is refused before any write, and a repeated declaration no longer
-  takes collision-check capacity. Nothing is read from the drive, so an identifier set by
-  another tool or before the helper was placed stays unknown; the S2 bench places a new
-  helper when the commissioning node changes or a bench record takes the arena.
-  Host-tested.
+- `rpdo configure` (`ProbeCommissioning::startRpdo`) no longer forgets earlier RPDO
+  settings, and it checks a new identifier against the target node's live PDO identifiers
+  (backlog S25, prompt 61 F-L3). The collision list is now the application-owned
+  `KeptPdoIdentifiers` (16 fixed entries, no heap), held per CAN interface by the probe
+  firmware, the native probe and the S2 image and lent through
+  `ProbeCommissioning::attachPdoIdentifiers` and `ProbeConsole::attachPdoIdentifiers`, so a
+  helper that the console replaces or re-places still refuses an earlier setting's
+  identifier. `startRpdo` first checks the request against the EDS defaults, the list and the
+  bound routes, then reads the node's eight live `1400..1403:01` and `1800..1803:01` words
+  and declares each one that differs from its EDS default. A collision is refused (terminal
+  `RPDO_PREPARATION_FAILED`) before any write. 29-bit words are not declared; an 11-bit word
+  with bits 11 to 28 set is refused. The list is published in one copy only when the request
+  is admitted, and `startRpdo` without a list refuses `ARGUMENT`. This follows CiA 302-3 and
+  CiA 306 practice: the application holds the network's identifier allocation and checks
+  the device by reading it. Identifiers that other tools set on other nodes stay the
+  application's declaration. `RPDO_SETTINGS_KEPT` is removed. Host-tested; not yet run on
+  the bench.
 - `s2_evidence.py` accepts a factory-restore capture's printed backup values
   (`TRIAL_BACKUP_VALUES`, `BACKUP_FIELD`) and checks them: one header of the record's trial
   and node, fields numbered from 0 to the stated count, and the same record, count and

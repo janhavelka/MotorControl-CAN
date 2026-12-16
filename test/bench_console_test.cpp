@@ -65,6 +65,7 @@ struct Rig {
         alignas(E::ProbeConsole) unsigned char console[sizeof(E::ProbeConsole)];
         alignas(E::BenchConsole) unsigned char bench[sizeof(E::BenchConsole)];
     } blocks;
+    E::KeptPdoIdentifiers pdoIdentifiers; // main.cpp's list for the TWAI interface (S25), beyond every console.
     // The console in the rig's own blocks, or, with a heap, placed as main.cpp places it (BenchConsole::place).
     // live follows a close (null) and a reopen; console names the first one, for the tests that never close it.
     E::BenchConsole* live;
@@ -86,7 +87,7 @@ struct Rig {
                     : new (blocks.bench) E::BenchConsole(firmware, services, storage())),
           console(*live), axis1(firmware, one, motionStorage[0], records[0], &route.enableFaultHold(1)),
           axis2(firmware, two, motionStorage[1], records[1], &route.enableFaultHold(2)) {
-        CHECK(live);
+        CHECK(live && live->console().attachPdoIdentifiers(pdoIdentifiers)); // As main.cpp's consoleStorage.
         driver.console = &uart;
         driver.drives[0].node = 1;
         driver.drives[1].node = 2;
@@ -2446,6 +2447,61 @@ void testRuntimeLanesAfterRpdoSetting() {
     CHECK(frames == 1);
     wholeLines(r->uart.output);
 }
+// S25 (2026-12-16): main.cpp places the console's helper in its record arena, so every placement is a new object,
+// and before the fix each new helper started its RPDO collision check with an empty list. The list is now
+// main.cpp's, per interface: after RPDO4 took 0x260 on node 1, its result was released and the arena held another
+// record, the next helper placed for node 1 refuses `rpdo configure 3 cobid=0x260` "already in use" before any
+// request. 0x260 is no EDS default, so only the list can refuse it before the live reads.
+void testRpdoIdentifiersOutliveHelper() {
+    scenario = "rpdo identifiers outlive helper";
+    std::unique_ptr<Rig> r(new Rig);
+    std::unique_ptr<CommissioningArena> a(new CommissioningArena(*r));
+    uint32_t trial = 0;
+    velocityRig(*r, trial);
+    CHECK(r->run(velocityArming(trial)).failure == E::RouteFailure::NONE); // TB1.
+    r->turns(2);
+    CHECK(has(r->notices, "route=arm-velocity"));
+    r->release(); // `r`
+    r->console.setCommissioningPlacement(a->placement());
+    Drive& d = r->driver.drives[0];
+    d.storeObjects = true;
+    r->driver.nmtEnabled = true; // Node 1's heartbeat, Pre-operational, once a second.
+    r->driver.nmtState = 0x7f;
+    r->heartbeat(1);
+    CHECK(has(r->command("@1 useaddr 1", 20), "\"ok\":true"));
+    const char* tail = " event=1000 fixture=1 firmware=1 procedure=1 authorization=1 8000";
+    std::string reply = r->command(std::string("@2 rpdo configure 4 cobid=0x260") + tail, 3000);
+    if (!has(reply, "\"outcome\":\"RPDO_READBACK_MATCHED\""))
+        std::fprintf(stderr, "%s\n", reply.c_str());
+    CHECK(has(reply, "\"outcome\":\"RPDO_READBACK_MATCHED\""));
+    CHECK(d.storedObject(0x1403, 1) && d.storedObject(0x1403, 1)->raw == 0x260);
+    size_t at = reply.find("\"operation_id\":");
+    CHECK(at != std::string::npos);
+    std::string setting = reply.substr(at + 15, reply.find_first_of(",}", at) - at - 15);
+    CHECK(has(r->command("@3 release " + setting, 20), "\"ok\":true") && !r->console.holds());
+    const E::KeptPdoIdentifiers& kept = r->pdoIdentifiers;
+    CHECK(kept.count == 1 && kept.entries[0].node == 1 && kept.entries[0].number == 4 &&
+          !kept.entries[0].transmit && kept.entries[0].cobId == 0x260);
+    // The helper detaches, the arena takes another record and the helper object is gone.
+    CHECK(!r->console.commissioningHeld() && r->console.detachCommissioning() && r->console.commissioningNode() == 0);
+    CHECK(a->arena.acquire<CommissioningArena::Other>(CommissioningArena::OTHER, true) &&
+          a->arena.kind() == CommissioningArena::OTHER);
+    const size_t sent = r->driver.requests.size();
+    reply = r->command(std::string("@4 rpdo configure 3 cobid=0x260") + tail, 200);
+    if (!has(reply, "already in use"))
+        std::fprintf(stderr, "%s\n", reply.c_str());
+    CHECK(has(reply, "\"id\":4,\"command\":\"rpdo\",\"ok\":false") && has(reply, "already in use"));
+    CHECK(!has(reply, "\"type\":\"terminal\""));
+    CHECK(a->calls == 2 && a->arena.kind() == CommissioningArena::KIND && r->console.commissioningNode() == 1);
+    CHECK(r->driver.requests.size() == sent && !d.storedObject(0x1402, 1));
+    // The new helper still lets RPDO4 take its own identifier again: eight live reads, then the setting.
+    reply = r->command(std::string("@5 rpdo configure 4 cobid=0x260") + tail, 3000);
+    if (!has(reply, "\"outcome\":\"RPDO_READBACK_MATCHED\""))
+        std::fprintf(stderr, "%s\n", reply.c_str());
+    CHECK(has(reply, "\"outcome\":\"RPDO_READBACK_MATCHED\"") && r->driver.requests.size() > sent);
+    CHECK(kept.count == 1 && kept.entries[0].cobId == 0x260 && kept.entries[0].number == 4);
+    wholeLines(r->uart.output);
+}
 // Image R soak (2026-12-11, .build/c1210/soak4h-imgR c001/0035-cA-n1): the bench's TPDO1 preparation (`J2,1`)
 // selected node 2 and then moved node 2's channel to the next configuration epoch, which no selection follows.
 // With node 1 armed, `host 0` carried that stale node 2 binding, matched no lane, fell to lane 0 and was refused
@@ -3779,6 +3835,7 @@ int main() {
     testCommissioningAttachment();
     testCommissioningPlacement();
     testRuntimeLanesAfterRpdoSetting();
+    testRpdoIdentifiersOutliveHelper();
     testHostAfterStaleSelection();
     testConsolePhaseLeavesOwnerIdle();
     testArmingAfterRouteWorkRelease();

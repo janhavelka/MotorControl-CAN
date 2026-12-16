@@ -308,6 +308,41 @@ void allRowsThroughOwner() {
     CHECK(C::serviceEligibility(*b.services.node(0), b.now, eligibility));
     CHECK(eligibility.ordinarySdo && !eligibility.exactNmtKnown && !eligibility.pdoTransmit);
 }
+// S25: RPDO_COB_ID and TPDO_COB_ID read the :01 word alone, one reviewed upload each, through the same generated
+// row as the whole record. Only cobIdRaw is published; the record's other fields were not read and stay zero. A
+// missing or out-of-range pdoNumber refuses before any context or work exists, as for the record groups.
+void cobIdWordsAlone() {
+    Bench b;
+    const uint32_t words[4] = {0x201, 0x80000301u, 0x2000abcdu, 0x40000481u};
+    for (G group : {G::RPDO_COB_ID, G::TPDO_COB_ID})
+        for (unsigned pdo = 1; pdo <= 4; ++pdo) {
+            L::CommunicationReadContext c = b.prepare(group, pdo);
+            CHECK(c.read.count == 1 && c.read.retryClass == M::RetryClass::NOT_REPEATABLE);
+            const Field f = {uint16_t((group == G::RPDO_COB_ID ? 0x1400 : 0x1800) + pdo - 1), 1, 4, words[pdo - 1]};
+            const unsigned sent = b.wire.sentCount;
+            const C::SdoCompletion done = b.exchange(c, f); // Refused unreviewed, then one granted upload.
+            CHECK(b.wire.sentCount == sent + 1);
+            CHECK(done.outcome == C::SdoOutcome::SUCCESS && L::advanceCommunication(c, done, b.now));
+            CHECK(c.read.state == M::ReadState::SUCCEEDED);
+            L::CommunicationObservation out;
+            CHECK(L::getCommunication(c, target(), b.now, 1000, out));
+            CHECK(out.group == group && out.pdoNumber == pdo && out.fieldCount == 1);
+            CHECK(out.fields[0].index == f.index && out.fields[0].subindex == 1);
+            CHECK(out.communication.cobIdRaw == f.raw && !out.communication.entriesRaw &&
+                  !out.communication.transmissionTypeRaw && !out.communication.eventTimerRaw);
+            L::PreparedRead work;
+            CHECK(L::nextCommunication(c, b.now, work) && !work.ready);
+        }
+    for (G group : {G::RPDO_COB_ID, G::TPDO_COB_ID})
+        for (unsigned pdo : {0u, 5u}) {
+            L::CommunicationReadContext c;
+            c.read.operation = 0xbeef;
+            const Saved<L::CommunicationReadContext> untouched(c);
+            CHECK(b.owner.beginOperation(b.sequence, ++b.operation, DEADLINE, b.now));
+            CHECK(!L::prepareCommunicationRead(c, target(), b.operation, b.now, DEADLINE, options(pdo), group));
+            untouched.unchanged(c);
+        }
+}
 void preparationAndGetters() {
     Bench b;
     L::CommunicationReadContext c = b.prepare(G::RPDO_MAPPING, 1);
@@ -749,6 +784,7 @@ void partialAndUnknownEffects() {
 int main() {
     descriptorOracle();
     allRowsThroughOwner();
+    cobIdWordsAlone();
     preparationAndGetters();
     correlationAndBorrowedReplies();
     grantAndStateRules();

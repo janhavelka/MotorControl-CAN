@@ -33,10 +33,37 @@ struct PersistencePlan {
     uint64_t maximumAgeUs = 0;   ///< Nonzero inclusive prerequisite age cap, caller policy.
     uint32_t attemptOrdinal = 0; ///< Caller's nonzero cumulative command number; no hidden count.
 };
+/** PDO identifiers kept for one physical CAN interface beyond the EDS defaults (S25, 2026-12-16). The application
+ * that owns the interface owns this list and keeps it for as long as the interface runs; every commissioning helper
+ * on that interface borrows it (ProbeCommissioning::attachPdoIdentifiers, ProbeConsole::attachPdoIdentifiers), so a
+ * helper that is replaced or placed again does not lose it. Fixed capacity, no heap. Each entry names one PDO
+ * communication record (bus, node, direction and number) and an 11-bit identifier that record may hold.
+ *
+ * The helper writes it: startRpdo replaces the target node's entries with the live words it reads and adds the
+ * identifier the setting writes, in one copy when the setting is requested; release drops what a confirmed
+ * readback replaced. The helper reads only the node it sets, so an identifier another tool set on another node is
+ * known only when the application adds it here, as an entry of that node; the helper declares every entry on the
+ * target's bus. A plain value type: the application may read, add or clear entries while no helper holds a
+ * workflow. Entries beyond count are ignored. */
+struct KeptPdoIdentifiers {
+    enum {
+        CAPACITY = 16 ///< Entries; a setting that would need more is refused before any write.
+    };
+    /** One identifier a PDO communication record may hold. */
+    struct Entry {
+        uint32_t bus = 0;      ///< Endpoint bus of the node.
+        uint32_t node = 0;     ///< Wire node 1..127.
+        uint16_t cobId = 0;    ///< 11-bit identifier, 0x001..0x7FF.
+        uint8_t number = 0;    ///< PDO 1..4.
+        bool transmit = false; ///< True for a TPDO (18xx:01), false for an RPDO (14xx:01).
+    };
+    Entry entries[CAPACITY]; ///< The first count entries are in use.
+    uint8_t count = 0;       ///< Entries in use, 0..CAPACITY.
+};
 /** What startRpdo needs beyond the target (prompt 61, decision 6). review.target and the declared identifiers
  * are filled by the helper: every node of the configured SDO channels, every PDO route the services know, the
- * EDS default TPDO identifiers and other RPDO identifiers of those nodes, and every identifier this helper's
- * own earlier RPDO settings may have left in another RPDO (ProbeCommissioning::RPDO_SETTINGS_KEPT). */
+ * EDS default TPDO identifiers and other RPDO identifiers of those nodes, every identifier of the borrowed
+ * KeptPdoIdentifiers on the target's bus, and the target node's live 1400..1403:01 and 1800..1803:01 words. */
 struct RpdoPlan {
     MotorControlCAN::LICHUAN_C::RpdoConfigurationReview review;   ///< Scope and the four nonzero records.
     MotorControlCAN::LICHUAN_C::RpdoConfigurationRequest request; ///< RPDO, COB-ID, controlword-only map, type, timer.
@@ -77,9 +104,7 @@ struct NodeSettingPlan {
 class ProbeCommissioning {
   public:
     enum {
-        /** RPDO identifiers the helper keeps from its own released RPDO settings for its life (S25). Each entry
-         * names the bus, node and RPDO a setting addressed and the identifier it may have left in that 14xx:01. */
-        RPDO_SETTINGS_KEPT = 8
+        RPDO_LIVE_READS = 8 ///< startRpdo's live COB-ID reads: 1400..1403:01, then 1800..1803:01 (S25).
     };
     /** Attach the worker's existing per-route policy/attempt storage.
      * @param supervisor Current node policies. @param rows Stationary shared rows. @param count Number of rows. */
@@ -189,26 +214,47 @@ class ProbeCommissioning {
      */
     MotorControlCAN::Status confirmNodeSetting(MotorControlCAN::LICHUAN_C::NodeSettingCandidate which,
                                                uint64_t nowUs, uint64_t deadlineUs) noexcept;
-    /** Prepare and start one RPDO setting here (prompt 61): prepareRpdoConfiguration on the current target with
-     * current qualified Pre-operational evidence and every identifier this helper knows declared, then the
-     * request at once. The helper grants each transfer once, as for the node setting. Nothing is saved.
+    /** Prepare and start one RPDO setting here (prompt 61, S25): check it against every identifier known, read the
+     * target node's live COB-IDs, check it again with them, then prepareRpdoConfiguration on the current target
+     * with current qualified Pre-operational evidence and the request at once. The helper grants each transfer
+     * once, as for the node setting. Nothing is saved.
      *
-     * The declared identifiers are those RpdoPlan names. They are what the helper knows, not values read from
-     * the drives: nothing is read for the check. From each released setting whose first write may have left
-     * (RpdoConfigurationContext::effectsPossible) the helper keeps the bus, node, RPDO number and the
-     * identifier, which every write to 14xx:01 carried, and declares it for every other RPDO on that bus
-     * (S25). A setting confirmed by its full readback replaces what was kept for its RPDO; any other ending
-     * adds to it, since the RPDO may hold either value. The EDS defaults stay declared, because whether
-     * 14xx:01 survives a restart is not established. A setting made outside this helper, or by an earlier
-     * helper object, is not known here.
-     * @param[in] plan Copied review, request, budgets and age cap.
-     * @param[in] nowUs Supplied us. @param[in] deadlineUs Cutoff of the writes and the readback.
-     * @return Local status; the library's refusal leaves nothing held. More identifiers in use than
-     * RPDO_DECLARED_PDO_IDS are refused (ReadError::ARGUMENT), never cut. A new identifier that the kept
-     * list could not take when the setting is released (RPDO_SETTINGS_KEPT entries in use) is refused with
-     * ReadError::ARGUMENT before any write; setting an RPDO again to an identifier kept for it needs no new
-     * entry, and its confirmed readback frees that RPDO's other entries. */
+     * First the request is checked (prepareRpdoConfiguration, kept by nobody) against the identifiers RpdoPlan
+     * names without the live words; a collision with any of them refuses here, before any read. Then eight
+     * reads, each under its own session operation and one-use grant: 1400..1403:01, then 1800..1803:01, each the
+     * :01 word alone (CommunicationGroup::RPDO_COB_ID and TPDO_COB_ID). A failed read ends it before any write,
+     * with preparationStatus. A live word with bit 29 set (a 29-bit frame) is never an 11-bit identifier and is
+     * not declared; one with bit 29 clear and any of bits 11..28 set ends it before any write (ReadError::VALUE).
+     * Every other live identifier is declared, enabled or not, except the RPDO being set, whose value this
+     * setting replaces. The EDS defaults stay declared, because whether 14xx:01 or 18xx:01 survives a restart is
+     * not established. The final prepareRpdoConfiguration refuses a collision with a live identifier before any
+     * write, as preparationStatus (ReadError::CORRELATION).
+     *
+     * The borrowed KeptPdoIdentifiers (attachPdoIdentifiers) is published in one copy when the request
+     * succeeds: the target node's entries are replaced by its live identifiers that differ from the EDS default,
+     * and the identifier this setting writes is added for its RPDO, since every write to 14xx:01 carries it. When
+     * the setting is released, a full matching readback removes that RPDO's other entries; a setting whose
+     * first write never left removes the entry this start added; any other ending keeps both, since the RPDO
+     * may hold either value.
+     * @param[in] plan Copied review, request, budgets (also of the eight reads) and age cap.
+     * @param[in] nowUs Supplied us. @param[in] deadlineUs Cutoff of the reads, the writes and the readback.
+     * @return Local status; a refusal leaves nothing held and nothing read. Refused (ReadError::ARGUMENT) with
+     * no attached list. More identifiers in use than RPDO_DECLARED_PDO_IDS are refused (ReadError::ARGUMENT),
+     * never cut, here or after the reads. A list that cannot take this node's live identifiers and the new one
+     * (KeptPdoIdentifiers::CAPACITY) ends it after the reads, before any write (ReadError::ARGUMENT). */
     MotorControlCAN::Status startRpdo(const RpdoPlan& plan, uint64_t nowUs, uint64_t deadlineUs) noexcept;
+    /** Borrow the application's identifier list for this physical CAN interface (S25). startRpdo refuses until
+     * one is attached. Sends nothing.
+     * @param identifiers Stationary application storage that outlives this helper.
+     * @return False, unchanged, while a workflow is held and the list differs from the one attached. */
+    bool attachPdoIdentifiers(KeptPdoIdentifiers& identifiers) noexcept {
+        if (identifiers_ != &identifiers && kind_ != CommissioningKind::NONE)
+            return false;
+        identifiers_ = &identifiers;
+        return true;
+    }
+    /** @return The borrowed identifier list, or null before attachPdoIdentifiers. */
+    const KeptPdoIdentifiers* pdoIdentifiers() const noexcept { return identifiers_; }
     /** Admit one controlword frame on the held, confirmed RPDO (prepareRpdoControlword, CanBusOwner::admitRpdo).
      * Refused before TX unless the held RPDO setting of that number succeeded with a controlword-only readback on
      * this binding and node epoch and the owner still holds its reservation: a boot-up after the readback refuses
@@ -257,21 +303,24 @@ class ProbeCommissioning {
     /** Discard inspected armed or terminal history; never active/pending work.
      * @return False unchanged while active. Success does not repair binding/uncertainty,
      * quarantine, durable state or PDO sample qualification; bindingStatus remains visible.
-     * A released RPDO setting's identifier stays kept for later collision checks (startRpdo).
+     * A released RPDO setting's identifier stays in the borrowed KeptPdoIdentifiers (startRpdo); a full
+     * matching readback removes that RPDO's other entries, a setting whose first write never left removes its own.
      */
     bool release() noexcept;
     /** @return Which concrete native context is held, including an armed unrequested plan. */
     CommissioningKind kind() const noexcept { return kind_; }
     /** @return True while an unrequested pristine context is held. */
     bool armed() const noexcept { return kind_ != CommissioningKind::NONE && !retained_; }
-    /** @return True while startPersistence's prerequisite reads run, before its context exists. */
+    /** @return True while startPersistence's, startNodeSetting's or startRpdo's own reads run, before its context
+     * exists. */
     bool preparing() const noexcept { return preparing_; }
-    /** @return Why a self-prepared persistence ended before its write was prepared or requested; OK
-     * otherwise. persistence() then returns an EMPTY context. Expires on release. */
+    /** @return Why a self-prepared persistence, node setting or RPDO setting ended before its write was prepared
+     * or requested; OK otherwise. persistence(), nodeSetting() or rpdo() then returns an EMPTY context. Expires on
+     * release. */
     const MotorControlCAN::Status& preparationStatus() const noexcept { return preparationStatus_; }
     /** @return The operation identity of the held workflow: the armed or retained context's, or for a
-     * self-prepared persistence while it reads or after it ended before its write, the identity its write
-     * runs or would have run under; zero when none. */
+     * self-prepared persistence, node setting or RPDO setting while it reads or after it ended before its write,
+     * the identity its first write runs or would have run under; zero when none. */
     uint32_t heldOperation() const noexcept {
         return preparing_ || !preparationStatus_.isOk() ? plannedOperation_ : operation();
     }
@@ -342,16 +391,16 @@ class ProbeCommissioning {
     MotorControlCAN::LICHUAN_C::CommunicationContext communication_;
     MotorControlCAN::LICHUAN_C::NodeSettingContext node_; // NODE_SETTING's context.
     MotorControlCAN::LICHUAN_C::RpdoConfigurationContext rpdo_; // RPDO's context.
-    // An identifier a released RPDO setting may have left in that RPDO's 14xx:01 (S25).
-    struct KeptRpdo {
-        uint32_t bus = 0;   // Endpoint bus of the setting's target.
-        uint32_t node = 0;  // Wire node the setting addressed.
-        uint16_t cobId = 0; // The 11-bit identifier its 14xx:01 writes carried.
-        uint8_t number = 0; // RPDO 1..4.
-    };
-    KeptRpdo keptRpdo_[RPDO_SETTINGS_KEPT];
-    uint8_t keptRpdoCount_ = 0;
+    KeptPdoIdentifiers* identifiers_ = nullptr; // The application's list (attachPdoIdentifiers).
+    RpdoPlan rpdoPlan_;                          // startRpdo's copied plan while the live reads run.
+    MotorControlCAN::LICHUAN_C::CommunicationReadContext liveRead_; // The current live COB-ID read.
+    uint32_t liveCobIds_[RPDO_LIVE_READS] = {}; // 1400..1403:01, then 1800..1803:01, as read.
+    bool rpdoAdded_ = false; // startRpdo added the setting's own entry to identifiers_.
     void keepRpdo() noexcept;
+    bool rpdoIdentifiers(const MotorControlCAN::LICHUAN_C::RpdoConfigurationRequest& request, bool live,
+                         MotorControlCAN::LICHUAN_C::RpdoInterfaceIdentifiers& output) const noexcept;
+    MotorControlCAN::Status finishRpdoPreparation(uint64_t nowUs) noexcept;
+    MotorControlCAN::Status publishLiveCobId(uint64_t nowUs) noexcept;
     NodeSettingPlan nodePlan_;                           // startNodeSetting's copied plan.
     MotorControlCAN::LICHUAN_C::NodeSettingBaseline recordedBaseline_; // Kept at release of a new setting.
     bool baselineRetired_ = false; // A released STORED restore wrote recordedBaseline_ back and cleared it.
@@ -365,7 +414,7 @@ class ProbeCommissioning {
     MotorControlCAN::Status preparationStatus_;
     uint64_t planDeadlineUs_ = 0;
     uint32_t plannedOperation_ = 0;
-    uint8_t prepareStep_ = 0; ///< 0 identity, 1 state, 2 motion parameters.
+    uint8_t prepareStep_ = 0; ///< 0 identity, 1 state, 2 motion parameters; for RPDO the live read 0..7.
     bool preparing_ = false;
     bool readPending_ = false;
     MotorControlCAN::LICHUAN_C::AxisReservation live_;

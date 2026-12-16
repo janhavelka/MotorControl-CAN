@@ -188,6 +188,9 @@ void ownerTask(void*) {
     commands.attachSync(sync);
     commands.attachGroupStop(groupStop);
     commands.attachDevice(device);
+    // S25: this TWAI interface's PDO identifiers outlive every SelectedAxis helper (RAM only, empty after restart).
+    static DRAM_ATTR KeptPdoIdentifiers pdoIdentifiers;
+    commands.attachPdoIdentifiers(pdoIdentifiers);
     static DRAM_ATTR SelectedDispatch selected;
     CanRuntimeMotion::Board policy;
     policy.context = &selected;

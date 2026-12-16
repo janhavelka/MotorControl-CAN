@@ -202,6 +202,7 @@ persistence are separate operations. None happens during startup or discovery.
 | `1005`, `1014`, `1017`, `1200:00..02` | Existing six-field `prepareConfig/getConfig`, also `CommunicationGroup::NETWORK` | Reads do not adopt routes. General SYNC/EMCY/SDO-route writes are unqualified; `1200` has no typed setter. |
 | `2203:00` | `CommunicationGroup::NODE_SETTING`, raw U16 | Stored node setting only. No activation, acknowledgement-route, DIP precedence, save or restart procedure is established. Prompt 61 added the typed node setter (below). |
 | `1400..1403`, `1800..1803`, each `:00..05` | RPDO/TPDO communication groups, 48 fields | Complete raw COB-ID flags, transmission type, inhibit, compatibility and timer words; no inferred supported mask, unit or active route. |
+| `1400..1403:01`, `1800..1803:01` alone | `CommunicationGroup::RPDO_COB_ID`, `TPDO_COB_ID`, one field each (S25, 2026-12-16) | The same generated rows and one-use upload review as in the whole records; only `cobIdRaw` is published, the other communication fields stay zero. `ProbeCommissioning::startRpdo` reads all eight for its collision check. Not live routing evidence. |
 | `1600..1603`, `1A00..1A03`, each `:00..04` | RPDO/TPDO mapping groups, 40 fields | All four slots are read even when count is zero. Raw readback alone certifies neither a live map nor a new sample. |
 | `1017:00`, raw `0 → 1000` | Explicit `prepareCommunication` heartbeat workflow | Exact CL86-C fixture/firmware review required; broader values, reverse transition and other firmware remain unavailable. |
 

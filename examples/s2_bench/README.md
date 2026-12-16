@@ -499,6 +499,14 @@ never need the arena at once, and the helper takes no heap:
 - An idle helper is replaced by the next record like any idle record; the next commissioning line builds a new
   one. When the selection moves to another armed node, an idle helper is rebuilt over that node; one that holds
   something stays, and the console refuses the other node's line for its target.
+- The RPDO collision check's identifier list is not the helper's (S25, 2026-12-16). `main.cpp` keeps one
+  `KeptPdoIdentifiers` for the TWAI interface, in RAM for the boot, and the console lends it to every helper it
+  places. A helper placed again after a record took the arena, or rebuilt over the other node, therefore still
+  refuses an identifier an earlier `rpdo configure` left in a PDO record (`already in use`) before anything is
+  sent. An admitted `rpdo configure` first reads the selected node's eight live COB-ID words (`1400..1403:01`,
+  `1800..1803:01`, eight uploads); an identifier found there that collides ends the line `RPDO_PREPARATION_FAILED`
+  before any write. An identifier another tool set on another node is not known. After an MCU reset the list is
+  empty; the live reads still find what the configured node holds.
 
 For a node-1 RPDO line (A2): `o`, `TB1` (its record dumps), `r`, `@1 useaddr 1`, `@2 rpdo send 4 000B`. `TB2` is
 not needed. Expected heap, from the image K readings: about 14,800 bytes free (largest 7,680) after `TB1`,
