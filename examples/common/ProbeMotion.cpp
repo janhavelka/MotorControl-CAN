@@ -1648,6 +1648,20 @@ void ProbeMotion::snapshotNormal() noexcept {
             normal_.identityCompared = identity->outcome != L::IdentityOutcome::NONE;
             normal_.firmwareUnqualified = identity->firmwareUnqualified;
         }
+        enablePositions_ = EnablePositionEvidence();
+        if (normal_.kind == MotionKind::ENABLE) {
+            enablePositions_.startPresent = true;
+            enablePositions_.start = c->enable.startPosition;
+            const L::EnableStepRecord* steps = c->enable.steps;
+            enablePositions_.word7Present = steps[1].present;
+            enablePositions_.word7 = steps[1].position;
+            for (int n = 2; n >= 0; --n)
+                if (steps[n].present) {
+                    enablePositions_.lastPresent = true;
+                    enablePositions_.last = steps[n].position;
+                    break;
+                }
+        }
     } else {
         normal_.state = M::ActionState::FAILED;
         normal_.outcome = M::ActionOutcome::INVALIDATED;

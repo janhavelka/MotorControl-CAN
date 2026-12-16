@@ -132,6 +132,29 @@ struct ConsoleRig : Rig {
             CHECK(bytes.writes - writes <= E::ProbePlatform::OUTPUT_BUDGET);
         }
     }
+    // A command whose frame count exceeds the wire fake's capacity (the 1 s word 7 settle of a released
+    // enable reads about 100 cycles): once every frame is served and none awaits a report, the log restarts.
+    std::string commandLong(const std::string& value) {
+        const size_t first = bytes.output.size();
+        line(value);
+        for (unsigned i = 0; i < 20000; ++i) {
+            tick();
+            if (wire.sentCount > 64 && served == wire.sentCount && wire.rxRead == wire.rxWrite &&
+                wire.reportRead == wire.reportWrite) {
+                bool idle = true;
+                for (unsigned n = 0; n < wire.sentCount; ++n)
+                    idle = idle && !wire.pending[n];
+                if (idle) {
+                    wire.sentCount = served = 0;
+                    wire.rxRead = wire.rxWrite = wire.reportRead = wire.reportWrite = 0;
+                }
+            }
+            if (console.drained() && !platform.stats().outputUsed)
+                return bytes.output.substr(first);
+        }
+        CHECK(false);
+        return bytes.output.substr(first);
+    }
     void drain(unsigned turns = 1000) {
         for (unsigned i = 0; i < turns; ++i)
             tick();
@@ -1176,6 +1199,25 @@ void regularCommandsReadTheirOwnReport() {
         CHECK(r.motion.nativeAction()->enable.evidence.gate == L::EnableGate::MEASURED);
         CHECK(uploadsOf(r, first, 0x1000) == 1 && wordsFrom(r, first, 6) == 1 && wordsFrom(r, first, 7) == 1 &&
               wordsFrom(r, first, 15) == 1);
+        transcript += output;
+    }
+    {
+        // Backlog S57: a RELEASED-start enable whose word 7 moved the report by 3 counts still succeeds,
+        // and the terminal shows the raw 6064 at admission, after word 7 and after the last accepted word.
+        ConsoleRig r;
+        r.drive.followEnable = true;
+        r.drive.measuredFirmware = true;
+        r.drive.position = 2738;
+        r.drive.wordSevenShift = 3;
+        r.drive.enableClearsReleased = true;
+        r.drive.monitor = uint16_t(L::MONITOR_RELEASED | L::MONITOR_POSITION_COMPLETE);
+        r.drive.status = 0x8050;
+        const std::string output = r.commandLong("@82 enable 101");
+        contains(output, "\"result\":\"accepted\"");
+        CHECK(r.motion.normalResult().kind == E::MotionKind::ENABLE &&
+              r.motion.normalResult().state == M::ActionState::SUCCEEDED);
+        contains(output, "\"enable_start_position\":2738,\"enable_word7_position\":2741,"
+                         "\"enable_last_position\":2741");
         transcript += output;
     }
     {

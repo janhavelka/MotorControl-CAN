@@ -71,6 +71,19 @@ class EnableFaultHold {
     void record(Source& source, MotorControlCAN::LICHUAN_C::EnableFaultSignal signal,
                 uint32_t operation, uint64_t startedUs, uint64_t observedUs) noexcept;
 };
+/** An enable's raw 6064 evidence (backlog S57), without scale or interpretation. The start is the admission
+ * read; word 7 and the last accepted step are the native EnableRecord::steps entries that were accepted. An
+ * absent value is not printed. Word 7 energizes the stepper and the report may move by a few counts; the
+ * enable accepts that and this only makes it visible. Kept once in ProbeMotion, not in every MotionResult,
+ * so the retained axis storage stays within the S2 bench's fragmented-heap budget. */
+struct EnablePositionEvidence {
+    bool startPresent = false; ///< start holds the admission read.
+    bool word7Present = false; ///< word7 holds word 7's accepted cycle.
+    bool lastPresent = false;  ///< last holds the last accepted step's cycle.
+    int32_t start = 0;         ///< 6064 raw counts at admission.
+    int32_t word7 = 0;         ///< 6064 raw counts of word 7's accepted cycle.
+    int32_t last = 0;          ///< 6064 raw counts of the last accepted step's cycle.
+};
 /** Owned status projection. A later correlated fault read can add an advisory to a terminal result. */
 struct MotionResult {
     uint32_t responseTimeoutUs = 0; ///< Effective per-attempt interval, frozen at admission.
@@ -675,6 +688,9 @@ class ProbeMotion {
     bool retained() const noexcept { return normal_.kind != MotionKind::NONE; }
     /** @return Stable ordinary projection; valid while retained(), updated by service until terminal. */
     const MotionResult& normalResult() const noexcept { return normal_; }
+    /** @return Raw 6064 evidence of the retained ordinary result; meaningful only while normalResult().kind is
+     * ENABLE. */
+    const EnablePositionEvidence& enablePositions() const noexcept { return enablePositions_; }
     /** @param id Stable application helper identity. @return Retained original/replacement result,
      * or null for a foreign/released identity; no service or observation is performed. */
     const MotionResult* normalResult(uint32_t id) const noexcept;
@@ -725,6 +741,7 @@ class ProbeMotion {
     bool limitGuard_ = true;
     bool travelGuard_ = false;
     MotionResult normal_;
+    EnablePositionEvidence enablePositions_;
     // startAction needs an empty ordinary slot. A replaced move retains that slot until both
     // results are released, so its original result and the private preparation identity never coexist.
     union {

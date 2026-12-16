@@ -500,6 +500,12 @@ Examples, console and tools:
 - Console lines hold 831 bytes (`CONSOLE_LINE_CAPACITY` 832).
 - Speeds and ramps can be given in user units (`speed VALUE RATE FRAME`, acceleration
   forms) and send the same frames as the rpm and millisecond forms.
+- An `enable` terminal carries the raw `6064` it observed, in counts and without
+  interpretation: `enable_start_position`, `enable_word7_position` and
+  `enable_last_position`, each omitted when that observation was never accepted (backlog
+  S57). Word 7 switches the power stage on (CiA 402 transition 3), and the stepper's report
+  may move by a few counts; the enable still accepts that, and the fields show it.
+  Host-tested (`motion_console_test`).
 
 ### Python tools and the S2 bench
 

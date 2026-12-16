@@ -1617,6 +1617,16 @@ bool ProbeConsole::motionTerminal(Operation& op) noexcept {
         // that compares no identity (a mode select, release, clear or stop).
         body.add(",\"firmware_unqualified\":%s",
                  matched && result->identityCompared ? truth(result->firmwareUnqualified) : "null");
+        // Backlog S57: an enable's raw 6064 at admission, after word 7 and after its last accepted word.
+        if (matched && result->kind == MotionKind::ENABLE && !stopped) {
+            const EnablePositionEvidence& position = motion->enablePositions();
+            if (position.startPresent)
+                body.add(",\"enable_start_position\":%ld", static_cast<long>(position.start));
+            if (position.word7Present)
+                body.add(",\"enable_word7_position\":%ld", static_cast<long>(position.word7));
+            if (position.lastPresent)
+                body.add(",\"enable_last_position\":%ld", static_cast<long>(position.last));
+        }
         if (op.deadlineSource)
             body.add(",\"deadline_source\":\"%s\"", op.deadlineSource);
         if (stopped)

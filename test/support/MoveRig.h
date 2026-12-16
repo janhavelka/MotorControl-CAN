@@ -127,6 +127,8 @@ struct FakeDrive {
     uint8_t mode = 1;
     int32_t target = 5000, position = 0, velocity = 0, endpoint = 0, commanded = 0;
     uint32_t speed = 60, rampUp = 100, rampDown = 100;
+    int32_t wordSevenShift = 0; // followEnable: counts added to 6064 at controlword 7.
+    bool enableClearsReleased = false; // followEnable: controlword 15 clears 2100 released (enabled).
     bool answer = true, acceptOnTrigger = true, clearCompletion = true, followEnable = false;
     // Manufactured from the measured tables (prompt 57): a 6060 write sets 6061 (followMode), and word 6
     // releases with low bits 001, as the release table's first row reports 8031/0011 (followRelease).
@@ -237,6 +239,10 @@ struct FakeDrive {
         if (followEnable && (w == 6 || w == 7 || w == 15)) {
             const uint16_t low = w == 6 ? 1 : w == 7 ? 3 : 7;
             status = uint16_t((status & ~L::STATUS_LOW_BITS) | low);
+            if (w == 15 && enableClearsReleased)
+                monitor = uint16_t(monitor & ~L::MONITOR_RELEASED);
+            if (w == 7)
+                position += wordSevenShift; // Energizing moves the report by a few counts (backlog S57).
         }
         if (followRelease && w == 6) {
             status = uint16_t((status & ~L::STATUS_LOW_BITS) | 1);

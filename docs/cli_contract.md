@@ -661,7 +661,12 @@ The shipped consoles (`native_probe --console-fake`, the probe firmware and the 
 their axis on the first selection (`SelectedAxis`) or arming, so these commands and the console's own
 persistence reach the library without application prerequisites. Every motion terminal
 carries `firmware_unqualified`: `true` or `false` for a move, velocity, home or enable (prompt 57's
-identity policy), `null` for operations that compare no identity. Unknown/home methods,
+identity policy), `null` for operations that compare no identity. An `enable` terminal also carries the raw
+`6064` it observed, in counts and without scale or interpretation: `enable_start_position` (the admission read),
+`enable_word7_position` (word 7's accepted cycle) and `enable_last_position` (the last accepted word's cycle).
+A field is omitted when its observation was never accepted (an already-enabled answer carries the start only; a
+failed enable carries what it reached). Word 7 energizes the stepper and the report may move by a few counts
+(backlog S57); the enable accepts that and these fields only show it. Unknown/home methods,
 unqualified reverse velocity, missing enable evidence and contradictory state remain
 native refusals rather than console permission switches.
 
