@@ -199,3 +199,9 @@ was shortened. The operation map now includes the marker and inspection.
 An independent reviewer checked frame construction, ownership and SYNC
 ordering. The console refuses arming while an RPDO result is pending or
 failed. External callers must also wait for each final local TX.
+
+The [first hardware attempt](../bench/20261216-targets/README.md#first-mapping-attempt)
+applied the RPDO2 map on node 1. Its local operation lost its sequence during
+readback. [Prompt 70](prompt_70.md#configuration-readback-during-startup-supervision-16-december)
+records the reproducer and fix. A failed operation may leave a working map on a
+drive. Do not retry it automatically or infer that the old map is still active.

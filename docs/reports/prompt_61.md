@@ -293,7 +293,14 @@ passed (96 and 172 tests). The `check_firmware.py --target s2` compile and link 
 with ESP-IDF 5.5.5 and 43 checked SDK source hashes. No flash or hardware trial ran
 during these checks.
 
-Still open are the standalone S0 measurement, S28 requested-node confirmation, the RPDO
-timer check and saved-field evidence outside the measured subset. Node 2 was never saved.
+On 2026-12-16 the [S0 measurement](../bench/20261216-targets/README.md#persistence)
+returned U16 values 2 and 0 on nodes 1 and 2. Both offline replays confirmed
+one upload each. MotorControl-RS at `05ca446` still had two untracked example manifests.
+`src/profiles/ess_rs/Persistence.cpp::verifyPersistence` requires fresh post-restart
+observations and `Communication.cpp::prepareCommunicationConfirmation` only admits
+the exact candidates. The same functions were unchanged at `8320447`. FieldCore-node unchanged since prompt 61.
+
+Still open are S28 requested-node confirmation, the RPDO timer check and
+saved-field evidence outside the measured subset.
 Torque after a saved restart, two saves within one power session and saving a software node
 address remain unmeasured. Keep these questions separate from the completed factory trial.

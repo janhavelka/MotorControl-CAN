@@ -261,8 +261,9 @@ extensions disposition map does not exist, so that conditional update did not ap
   and re-enables with `6064` before and after word 7 (no motion from `8031`/`8050`; about 4 degrees from
   `4050`/`0014`, backlog S57). Still open: `0x0000` from `8033`/`0001`, the release from `0037`/`0000` and from
   mode 3 enabled idle.
-- Owner steps, in the [deferred table](../prompts/README.md#deferred-to-owner-return): set `1017=1000` and save on both
-  drives, read it back and confirm it after the owner's power cycle (row "39, 57, 61"); observe the shaft during the
+- Owner steps, in the [deferred table](../prompts/README.md#deferred-to-owner-return): [node 1 retained 1017](../bench/20261210-attended/README.md).
+  [Node 2 acknowledged one save](../bench/20261216-targets/README.md#persistence).
+  Confirm its readback after the owner's power cycle (row "39, 57, 61"); observe the shaft during the
   release trials (row "30, 31, 35, 57").
 - The RAM of the new console helpers (`SelectedAxis` about 60 KB, the bench console helper about 13.5 KB, about 2 KB per
   bench node) is estimated, not measured on a board; prompt 76 measures storage placement.

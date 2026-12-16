@@ -4,7 +4,9 @@
 four are pending. [What comes next](../roadmap.md#what-comes-next) separates the
 CL86-C work needed before firmware integration from later platform qualification.
 The [December bench record](../bench/20261210-attended/README.md) includes the
-save, restore, reboot and motion trials. Older reports describe their own images.
+save, restore, reboot and motion trials. The [16 December record](../bench/20261216-targets/README.md)
+covers the standalone persistence reads and RPDO2 experiment.
+Older reports describe their own images.
 
 **Execution identity.** Promptset version 2 on branch `promptset/motorcontrol-can`, base `7878f7c` from `origin/main`, upstream `origin/promptset/motorcontrol-can`. The user authorized merging prompt42 into `main` and continuing on `main` until version0 is finished; create no new branches during that period. The original execution identity and base remain historical provenance. The [source map](../source_map.md) and [prompt 1 inputs](../reports/prompt_1_inputs.json) record the starting point. Earlier narrative is in the [progress history](../reports/progress_history.md).
 

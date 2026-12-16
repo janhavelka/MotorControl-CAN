@@ -2,9 +2,9 @@
 
 [Prompt50](reports/prompt_50.md) independently reviews the scoped software
 candidate, fixes PowerShell README consumption and corrects current evidence
-provenance. Its full verifier and exact-commit CI close the review only; the four
-standalone read omissions, other Partial features and physical obligations below
-remain assigned. [Prompt51](reports/prompt_51.md) now delivers the finite host SYNC
+provenance. Three standalone reads remain in I04. The [16 December bench](bench/20261216-targets/README.md)
+records the node 2 save, the interrupted RPDO2 confirmation and loss of CAN traffic
+after power cycling. [Prompt51](reports/prompt_51.md) now delivers the finite host SYNC
 producer and typed TPDO1 type experiment; its Q27/Q28, map and sustained-rate
 obligations remain open. Prompts52–72 retain their separate assignments.
 

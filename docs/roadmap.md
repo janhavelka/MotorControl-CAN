@@ -33,8 +33,9 @@ configuration or specific missing measurement gives it a new purpose.
    already covers node 1 save and power-up (115, 214 to 229, 246, 294 to 307),
    unsaved RPDO4 loss (257, 307), factory restore and recovery (489 to 530).
    A 20-field comparison missed changes in heartbeat, mode and state. Check
-   those separately. Finish node 2 heartbeat retention with a baseline, one
-   explicit save, a witnessed cold restart and readback before reapplication.
+   those separately. [Node 2 acknowledged one save](bench/20261216-targets/README.md#persistence).
+   Confirm 1017 and the other recorded fields before any reapplication. Do not
+   repeat the save to troubleshoot missing communication.
    Keep the MCU startup table separate from drive flash. Avoid repeating a
    factory restore to test ordinary persistence.
 2. **Synchronized motion.** [Feedback at 10 ms](sync.md#current-two-node-qualification)
@@ -44,8 +45,8 @@ configuration or specific missing measurement gives it a new purpose.
    if stale triggers can be retired. Require both local transmissions before
    the single SYNC, independent shaft timing and a comparison with separate SDO
    starts. Report the measurement resolution. See [Q27 and Q28](device_conflicts.md).
-3. **Firmware handoff.** Build a small external ESP-IDF consumer from the core
-   and bus exports. Confirm live identification and readback, explicit motion,
+3. **Firmware handoff.** The [standalone ESP-IDF consumer](../examples/minimal_idf/README.md)
+   builds from the two exports. Its default configuration leaves CAN inactive. Confirm live identification and readback, explicit motion,
    stop, release, loss and recovery on the selected image. No automatic replay.
    Document what the firmware must supply, including wiring, scheduling, limits,
    drive identity and fault policy. Keep unavailable capabilities explicit.
