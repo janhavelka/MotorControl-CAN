@@ -406,8 +406,10 @@ Communication groups already cover all nine requested read rows.
 [The prompt51 report](reports/prompt_51.md) records actual checks and trials.
 [Two-axis 10 ms feedback](reports/prompt_56.md#sync-10-ms-30-minutes) passed
 for 30 minutes. [Clocked Shutdown](bench/20261217-clocked/README.md) changed
-state on node 1 without a following SYNC. The firmware now checks RPDO
-admission in the same pass, covered by the native firmware test. Q27 same-cycle
+state on node 1 without a following SYNC on both images. In the
+[same-pass dispatch retest](bench/20261217-clocked/README.md#timing-in-run-1101)
+the S2 processed the TX report before the next nominal instant and the
+changed TPDO after it. The native firmware test covers expiry. Q27 same-cycle
 sampling and Q28 within-cycle timing, start latching and withdrawal remain open.
 
 ## Prompt 52 changes during motion

@@ -59,10 +59,11 @@ configuration or specific missing measurement gives it a new purpose.
    and [concurrent moves](bench/20261202-p73-timing/README.md) have run.
    [Node 1 exposed the second target before SYNC](bench/20261216-targets/README.md#target-only-result)
    with type-1 RPDO2. [Type-1 RPDO4 also changed status early](bench/20261216-sync/README.md).
-   [Ten SYNCs at 10 ms](bench/20261217-clocked/README.md) also left Shutdown
-   effective without a following SYNC. Keep the one-shot common start closed.
-   Restore the temporary map. The next useful observation is a status reply
-   before the next nominal instant. Require proven buffering and remote
+   In [both 10 ms trials](bench/20261217-clocked/README.md#timing-in-run-1101)
+   Shutdown took effect without another SYNC. Keep the one-shot common start
+   closed. After restoring the temporary map, use independent timestamps for
+   080, 501 and 181 to check for a status change before the next nominal
+   instant. Require proven buffering and remote
    withdrawal before queuing a start. Require both local transmissions before
    the single SYNC, independent shaft timing and a comparison with [separate SDO
    starts](bench/20261217-pair/README.md), about 0.23 s apart in one console run. Report the measurement resolution. See [Q27 and Q28](device_conflicts.md).

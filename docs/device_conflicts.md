@@ -388,8 +388,9 @@ RPDO4. On [16 December](bench/20261216-targets/README.md#target-only-result),
 node 1 exposed the last of two type-1 RPDO2 targets in 607A before SYNC.
 A [primed type-1 RPDO4](bench/20261216-sync/README.md) changed 6041
 from 8050 to 8031 before the next SYNC. [Ten SYNCs at 10 ms](bench/20261217-clocked/README.md)
-gave the same transition without another pulse. The S2 first processed
-8031 after the next nominal instant. Q28 remains open for within-cycle
+gave the same transition without another pulse on two S2 images. Even
+[with same-pass RPDO dispatch](bench/20261217-clocked/README.md#timing-in-run-1101),
+the S2 first processed 8031 after the next nominal instant. Q28 remains open for within-cycle
 timing, timer effects, a bit 4 edge and withdrawal.
 
 ## Prompt 52 changes during motion

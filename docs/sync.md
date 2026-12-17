@@ -225,9 +225,10 @@ can interrupt the train or a pending read. It cannot recall a submitted
 frame. Follow the restoration step above.
 
 On [17 December](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/bench/20261217-clocked/README.md)
-the first changed TPDO arrived in the S2 trace 14.425 ms after the tenth
-SYNC handoff. Node 1 reached 8031 without another SYNC. The trace cannot
-locate the transition within the 10 ms cycle. Keep queued starts disabled.
+the S2 processed the first changed TPDO 14.425 ms after the tenth SYNC
+handoff and 10.961 ms after it in the same-pass dispatch retest. Node 1
+reached 8031 without another SYNC both times. Neither trace can locate
+the transition within the 10 ms cycle. Keep queued starts disabled.
 
 ### Current two-node qualification
 

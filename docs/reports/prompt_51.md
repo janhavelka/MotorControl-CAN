@@ -291,8 +291,17 @@ Two native tests exposed separate problems.
   one at 20 us with a 50 us cutoff and saw zero submissions at 25 us.
   The firmware now checks the pending flag and samples time again. The
   same case sends once. A missing clock prevents dispatch and the 50 us
-  case expires unsent. This change followed run 1074. No reduction in
-  device latency is inferred from host timing.
+  case expires unsent.
+
+After a witnessed restart all 190 communication entries matched the
+original baseline. [Run 1101](../bench/20261217-clocked/README.md#timing-in-run-1101)
+tested the same-pass dispatch change on image `429aa761`. The S2 processed
+the 501 TX report 2.245 ms before the next nominal instant and TPDO1 with
+8031 at 2.463 ms after it. The SDO confirmed 8031. No further SYNC was sent.
+That brackets the host observations only. An earlier processing time in one
+run cannot establish lower drive latency. For a conclusion within one cycle,
+use independent wire timestamps or a drive-side measurement. Leave a common
+start closed in the meantime.
 
 MotorControl-RS at `535bce5`, including the two untracked manifests, is
 unchanged since prompt 51. Keep the distinction between urgent admission
