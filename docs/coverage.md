@@ -1,8 +1,9 @@
 # Requirement and implementation coverage
 
 The [RPDO2 trial](sync.md#target-only-experiment) confirmed the map and
-showed the last of two markers in 607A before SYNC. Synchronized starts,
-physical skew and remote withdrawal remain open. The separate
+showed the last of two markers in 607A before SYNC. A [camera comparison](bench/20261217-pair/README.md) measured about
+0.23 s between independently commanded starts. Synchronized starts,
+their skew and remote withdrawal remain open. The separate
 [RPDO4 trial](sync.md#shutdown-trial) uses `prepareRpdoShutdownTrial`
 and `rpdo shutdown` to test 0006 on a released drive.
 [Node 1 changed status before another SYNC](bench/20261216-sync/README.md).

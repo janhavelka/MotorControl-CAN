@@ -61,8 +61,8 @@ configuration or specific missing measurement gives it a new purpose.
    with type-1 RPDO2. [Type-1 RPDO4 also changed status early](bench/20261216-sync/README.md).
    Keep the one-shot common start closed. Verify buffering under a continuous
    clock and remote withdrawal before using a queued start. Require both local transmissions before
-   the single SYNC, independent shaft timing and a comparison with separate SDO
-   starts. Report the measurement resolution. See [Q27 and Q28](device_conflicts.md).
+   the single SYNC, independent shaft timing and a comparison with [separate SDO
+   starts](bench/20261217-pair/README.md), about 0.23 s apart in one console run. Report the measurement resolution. See [Q27 and Q28](device_conflicts.md).
 3. **Firmware handoff.** The [standalone ESP-IDF consumer](../examples/minimal_idf/README.md)
    builds from the two exports. Its default configuration leaves CAN inactive.
    Confirm live identification and readback, explicit motion,

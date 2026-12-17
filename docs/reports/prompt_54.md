@@ -23,6 +23,14 @@ reproduced a second-axis allocation refusal and verified both allocations
 after moving the formatting line. The stricter stationary witness rejected
 8031 on node 2. That run sent no motion commands.
 
+On 17 December the [independent SDO comparison](../bench/20261217-pair/README.md)
+measured a 220 to 240 ms gap between visible starts across four image
+thresholds in one run. The two host calls began 219 ms apart. Both drives
+reached their targets and released. HM6 remains open. MotorControl-RS
+unchanged since prompt 54. FieldCore-node at `4f6b591d` was clean.
+`src/rs485/Rs485Task.cpp::pollModules` still runs around transport
+processing. Keep the scheduling in the owner.
+
 ## Sources and initial boundary
 
 MotorControl-RS is `e56d4c0af6a7d678da11bb672a1b94126812b3a1`, clean.
