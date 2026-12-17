@@ -303,6 +303,12 @@ run cannot establish lower drive latency. For a conclusion within one cycle,
 use independent wire timestamps or a drive-side measurement. Leave a common
 start closed in the meantime.
 
+The [second cold restart](../bench/20261217-clocked/README.md#second-restoration)
+cleared the retest map. All 190 communication and 44 readiness readings
+matched the pretrial baseline. This closes the Shutdown experiment.
+Clearing a map by power cycling does not demonstrate withdrawal of a
+queued start on a powered drive.
+
 MotorControl-RS at `535bce5`, including the two untracked manifests, is
 unchanged since prompt 51. Keep the distinction between urgent admission
 and result collection in `examples/common/RtuBusOwner.cpp` above.

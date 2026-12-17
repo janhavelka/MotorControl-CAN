@@ -126,6 +126,21 @@ zero bus errors, overflows and aborts. SYNC was off. No setting was saved.
 
 ## Second restoration
 
-The retest applied a fresh volatile map. Passive run 1109 showed no
-node 1 reboot since the upload. Verify removal with a separate node 1
-cold restart and a comparison with 1094 before reuse.
+**The retest map is gone.** The [restoration captures](restoration.zip)
+cover runs 1110 to 1118. After the owner cold restarted node 1 alone,
+the S2 boot-up count changed from zero to one on node 1 and stayed zero
+on node 2. Run 1112 matched the S2 upload from `429aa761`. One explicit
+1000 upload reopened the node 1 route in 1113.
+
+Run 1114 matched all 190 communication entries in both baselines, 1063
+and 1094, by object, width and raw value. Only three entries changed
+from 1107, all on node 1. The RPDO4 type (1403:02) returned to 255,
+the count (1603:00) returned to zero and the entry (1603:01) cleared.
+
+Runs 1115 and 1116 matched all 44 readiness readings in 1095 and 1096.
+Both drives were Pre-operational, released (6041=8050, 2100=0011) and
+stationary with 1001 and 603F clear. Node 1 still had target 2100 and
+actual position zero. Node 2 had target and actual position 1000.
+Run 1117 closed both sessions. Run 1118 showed both heartbeats, no
+pending work, no bus errors, no RX overflows and no aborts. The checks
+sent no drive writes, NMT commands or SYNC frames.

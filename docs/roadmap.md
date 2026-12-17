@@ -61,10 +61,10 @@ configuration or specific missing measurement gives it a new purpose.
    with type-1 RPDO2. [Type-1 RPDO4 also changed status early](bench/20261216-sync/README.md).
    In [both 10 ms trials](bench/20261217-clocked/README.md#timing-in-run-1101)
    Shutdown took effect without another SYNC. Keep the one-shot common start
-   closed. After restoring the temporary map, use independent timestamps for
-   080, 501 and 181 to check for a status change before the next nominal
-   instant. Require proven buffering and remote
-   withdrawal before queuing a start. Require both local transmissions before
+   closed. [Both temporary maps were cleared](bench/20261217-clocked/README.md#second-restoration).
+   Use independent timestamps for 080, 501 and 181 to check for a status
+   change before the next nominal instant. Require proven buffering and
+   remote withdrawal before queuing a start. Require both local transmissions before
    the single SYNC, independent shaft timing and a comparison with [separate SDO
    starts](bench/20261217-pair/README.md), about 0.23 s apart in one console run. Report the measurement resolution. See [Q27 and Q28](device_conflicts.md).
 3. **Firmware handoff.** The [standalone ESP-IDF consumer](../examples/minimal_idf/README.md)
