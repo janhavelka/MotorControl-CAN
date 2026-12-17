@@ -910,7 +910,8 @@ class BenchTest(unittest.TestCase):
                                 Clock(), Operator())
         self.assertEqual(status, 0)
         self.assertIn("TE1,12,1,1,0,32823,5000,120,10000,900", out.getvalue())
-        self.assertIn("ATTENDED 12", out.getvalue())
+        self.assertIn("confirm attendance with yes", out.getvalue())
+        self.assertNotIn("ATTENDED 12", out.getvalue())
         self.assertIn("motion_total': 0", out.getvalue())
         self.assertFalse(self.output.exists())
         self.assertEqual(self.ledger.read_bytes(), b"")
@@ -1043,14 +1044,85 @@ class BenchTest(unittest.TestCase):
         self.assertIn("not the recorded fixture", err.getvalue())
         self.assertEqual(board.writes, [])
 
-    def test_attended_confirmation_is_typed(self):
-        for typed in ("", "attended 12", "ATTENDED 11", "yes"):
+    def test_attendance_rejects_missing_negative_and_mismatched_answers(self):
+        for typed in ("", "no", "not attended", "attended 12", "ATTENDED 11", "yes please stop"):
             board = Board()
             status, _, err = self.run_main(ENABLE, Backend(board), Operator(typed))
             self.assertEqual(status, 2, err)
             self.assertIn("attended", err)
             self.assertEqual(board.writes, [])
             self.assertFalse(self.output.exists())
+
+    def test_plain_attendance_never_requests_a_trial_code(self):
+        for trial, reply in enumerate(("yes", "Y", "Attended", "attended for all"), 12):
+            with self.subTest(reply=reply):
+                argv = ENABLE.copy()
+                argv[argv.index("--trial") + 1] = str(trial)
+                board, operator = Board(), Operator(reply)
+                status, _, err = self.run_main(argv, Backend(board), operator)
+                self.assertEqual(status, 0, err)
+                self.assertIn("Confirm enable on node 1", operator.questions[0])
+                self.assertNotIn("ATTENDED", operator.questions[0])
+                self.assertEqual(self.meta()["operator"]["attended"]["typed"], reply)
+                self.assertEqual(board.writes, [b"p", signed(f"TE1,{trial},1,1,0,32823,5000,120,10000,900").encode()])
+                self.clear_output()
+
+    def test_attended_batch_skips_questions_but_records_each_trial_once(self):
+        operator, board = Operator(), Board()
+        status, out, err = self.run_main(ENABLE + ["--attended"], Backend(board), operator)
+        self.assertEqual(status, 0, (out, err))
+        self.assertEqual(operator.questions, [])
+        self.assertEqual(board.writes, [b"p", signed("TE1,12,1,1,0,32823,5000,120,10000,900").encode()])
+        record = self.meta()["operator"]
+        self.assertEqual(record["attended"], {"source": "--attended", "accepted": True})
+        for key in ("shaft_after", "holding_after"):
+            self.assertEqual(record[key], {"asked": False, "typed": "not recorded"})
+        self.assertEqual(evidence.replay_capture(self.output, manifest=self.output / "none.json").verdict, "complete")
+        self.clear_output()
+        board = Board()
+        status, _, err = self.run_main(ENABLE + ["--attended"], Backend(board))
+        self.assertEqual(status, 2, err)
+        self.assertIn("not above every trial", err)
+        self.assertEqual(board.writes, [])
+        # No remembered attendance on the next invocation.
+        status, _, err = self.run_main(MOVE, Backend(board))
+        self.assertEqual(status, 2, err)
+        self.assertIn("attended", err)
+        self.assertEqual(board.writes, [])
+
+    def test_attended_home_does_not_infer_wiring_or_change_the_gate(self):
+        operator, board = Operator(), Board()
+        argv = HOME + ["--attended"]
+        status, out, err = self.run_main(argv + ["--dry-run"], Untouchable(), operator)
+        self.assertEqual(status, 0, err)
+        self.assertIn("--attended confirms attendance", out)
+        self.assertIn("HomeEvidence is CLOSED", out)
+        self.assertNotIn("ask the attendant", out)
+        status, _, err = self.run_main(argv, Backend(board), operator)
+        self.assertIn(status, (0, 1), err)  # Synthetic record has no terminals.
+        self.assertEqual(board.writes, [b"p", signed("TO1,31,1,24,60,6,200,0").encode()])
+        self.assertEqual(operator.questions, [])
+        self.assertEqual(self.meta()["operator"]["home_inputs_wired"], {"asked": False, "typed": "not recorded"})
+
+    def test_attendance_and_absence_are_exclusive_and_save_stays_explicit(self):
+        for argv, message in ((ENABLE + ["--unattended-waiver", "away", "--waiver-covers-motion"], "not allowed"),
+                              (["--command", "save", "--node", "1", "--trial", "40"], "--persistent is required")):
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors), self.assertRaises(SystemExit):
+                bench.arguments(BASE + argv + LEDGER + ["--attended", "--dry-run"])
+            self.assertIn(message, errors.getvalue())
+
+    def test_attended_defaults_to_unobserved_led_but_honors_explicit_request(self):
+        argv = ["--command", "settings-2202", "--node", "1", "--trial", "5",
+                "--soft-limit-code", "limits-off", "--attended"]
+        for extra in ([], ["--fault-led", "prompt"]):
+            operator = Operator("off", "off")
+            status, _, err = self.run_main(argv + extra, Backend(Board()), operator)
+            self.assertIn(status, (0, 1), err)
+            self.assertEqual(len(operator.questions), 2 if extra else 0)
+            self.assertEqual(self.meta()["operator"]["fault_led_before"]["typed"], "off" if extra else "unobserved")
+            self.clear_output()
+            argv[argv.index("--trial") + 1] = "6"
 
     def test_a_relayed_power_up_shaft_lets_an_unattended_enable_run_and_is_recorded_as_relayed(self):
         # 2026-11-09: the user felt both shafts after the power cycle, then left; the lead relays it.
@@ -1957,7 +2029,7 @@ class BenchTest(unittest.TestCase):
         status, _, err = self.run_main(quick, Backend(board), operator)
         self.assertIn(status, (0, 1), err)  # The synthetic record has no terminals.
         self.assertEqual(board.writes, [b"p", signed("TQ2,5,1,3,100").encode()])
-        self.assertIn("ATTENDED 5", operator.questions[0])
+        self.assertIn("[yes/no]", operator.questions[0])
         self.assertIn("describe the node 2 shaft", operator.questions[1])
         self.assertEqual(self.meta()["plan"], "packet 16 step 3")
         # A relative experiment with its planned stop counts against stop too, as position does.
@@ -2038,7 +2110,7 @@ class BenchTest(unittest.TestCase):
         self.assertIn(status, (0, 1), err)  # The synthetic record has no terminals.
         self.assertEqual(board.writes, [b"p", signed("TD1,5,1,0").encode()])
         self.assertEqual(len(operator.questions), 3)  # Attended, fault LED before and after; no shaft question.
-        self.assertIn("ATTENDED 5", operator.questions[0])
+        self.assertIn("[yes/no]", operator.questions[0])
         self.assertFalse(any("describe the node" in question for question in operator.questions))
         send = [entry for entry in self.entries() if entry["event"] == "send"]
         self.assertEqual([(e["route"], e["motion"], e["stop"], e.get("settings")) for e in send], [("D", 0, 0, 1)])
@@ -2380,7 +2452,7 @@ class BenchTest(unittest.TestCase):
         status, _, err = self.run_main(VELOCITY, Backend(board), operator)
         self.assertIn(status, (0, 1), err)  # The synthetic record has no terminals.
         self.assertEqual(board.writes, [b"p", VELOCITY_LINE.encode()])
-        self.assertIn("ATTENDED 30", operator.questions[0])
+        self.assertIn("[yes/no]", operator.questions[0])
         self.assertIn("describe the node 1 shaft", operator.questions[1])
         self.assertEqual(self.meta()["plan"], "prompt 35 finite velocity")
         self.clear_output()
@@ -2542,7 +2614,7 @@ class BenchTest(unittest.TestCase):
                                 Operator())
         self.assertEqual(status, 0)
         text = out.getvalue()
-        for part in ("require the operator to type: ATTENDED 50", "at most 29 terminals of 128 and 0 ms",
+        for part in ("confirm attendance with yes or pass --attended", "at most 29 terminals of 128 and 0 ms",
                      "two fresh full reads both report released standstill in mode 3",
                      "one download 23 FF 60 00 FA FF FF FF (value -6, four bytes two's complement)",
                      "only if it is acknowledged one 60FF upload", "never 6040, 6060 or another object",
@@ -2714,7 +2786,7 @@ class BenchTest(unittest.TestCase):
                                 Clock(), Operator())
         self.assertEqual(status, 0)
         text = out.getvalue()
-        for part in ("require the operator to type: ATTENDED 40", "at most 40 terminals of 128 and 1500 ms",
+        for part in ("confirm attendance with yes or pass --attended", "at most 40 terminals of 128 and 1500 ms",
                      "6041 bits 0..2 clear (bit 3 either way), 2100 running clear, 606C 0 and mode 0, 1, 3 or 6",
                      "one download 2B 40 60 00 80 00 00 00 (0x0080, fault reset, a bit 7 edge from 0), 3 "
                      "STATUS/MONITORS/FEEDBACK cycles 500 ms apart and one more full read",
@@ -3061,7 +3133,7 @@ class BenchTest(unittest.TestCase):
                                 Untouchable(), Clock(), Operator())
         self.assertEqual(status, 0)
         text = out.getvalue()
-        for part in ("require the operator to type: ATTENDED 40", "at most 12 terminals of 128 and 0 ms",
+        for part in ("confirm attendance with yes or pass --attended", "at most 12 terminals of 128 and 0 ms",
                      "must report released (2100 bit 4, no running or alarm)",
                      "one download 2B 01 22 00 10 27 00 00 (2201 = 10000)", "2200 never written",
                      "no 6040, no enable, no save", "routes=21", repr(signed("TK1,40,1,10000").encode("ascii"))):
@@ -3340,7 +3412,7 @@ class BenchTest(unittest.TestCase):
                                 Untouchable(), Clock(), Operator())
         self.assertEqual(status, 0)
         text = out.getvalue()
-        for part in ("require the operator to type: ATTENDED 40", "at most 12 terminals of 128 and 0 ms",
+        for part in ("confirm attendance with yes or pass --attended", "at most 12 terminals of 128 and 0 ms",
                      "route refuses unless 2100 reports released (bit 4)", "closed loop while 2501 reads 0",
                      "one download 2B 00 25 00 01 00 00 00 (2500 = 1, open loop)", "2501 never written",
                      "no 6040, no enable, no save", "routes=21", repr(signed("Tl1,40,1,1").encode("ascii"))):
@@ -3433,7 +3505,7 @@ class BenchTest(unittest.TestCase):
                                 Untouchable(), Clock(), Operator())
         self.assertEqual(status, 0)
         text = out.getvalue()
-        for part in ("require the operator to type: ATTENDED 40", "at most 49 terminals of 128, 600 ms plus eight exchanges",
+        for part in ("confirm attendance with yes or pass --attended", "at most 49 terminals of 128, 600 ms plus eight exchanges",
                      "the library's release table chooses the word", "experiment: word 0x0006",
                      "never a stop, never a standstill claim", "routes=21",
                      repr(signed("Tr1,40,1,1,6,3,200").encode("ascii"))):
@@ -3662,7 +3734,7 @@ class BenchTest(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             status = bench.main(BASE + acknowledge() + ["--dry-run"], Untouchable(), Clock(), Operator())
         self.assertEqual(status, 0)
-        for part in ("require the operator to type: ATTENDED 40", "at most 18 terminals of 128 and 0 ms",
+        for part in ("confirm attendance with yes or pass --attended", "at most 18 terminals of 128 and 0 ms",
                      "2100 released (bit 4), 6041 bits 1 and 2 clear, 606C 0 and the same 6064",
                      "AxisSession::acknowledgeStandstill", "nothing is written, never an enable, a fault clear",
                      "routes=21", repr(signed("Tk1,40,1").encode("ascii"))):

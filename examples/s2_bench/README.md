@@ -264,6 +264,14 @@ between its typed and raw controls. Heartbeat and PDO experiments have separate
 one-attempt latches and increasing exact grant/operation identities. Release does not remove uncertainty,
 reopen an SDO channel or permit repetition of that experiment.
 
+For a sequence of attended trials, confirm attendance once with the operator
+and pass `--attended` on each command while the independent drive-power
+cutoff is in hand and the shaft marks are visible. This skips confirmation
+codes and optional observations. Use `--fault-led prompt` for an explicit
+LED check. Interactive confirmation also accepts `yes`, `attended` or
+`attended for all`. Keep using distinct trial numbers in scripts for the
+[campaign ledger](../../docs/hardware_bench.md#attendance-and-trial-records).
+
 The finite serial runner verifies the ESP-Prog2 USB identity, sets neither EN
 nor BOOT, sends one byte and saves raw output plus request metadata:
 

@@ -5,9 +5,8 @@ Single-byte commands send their byte once and capture for --seconds. For motion-
 exit 0 records an admission reply, 2 an explicit refusal and 1 a missing reply. Replay the raw capture
 to check completion and individual reads. Trial commands run one named
 firmware route (examples/s2_bench/BenchRoute.h): they check the recorded USB identity, require every
-route parameter explicitly, require the operator to type the attended confirmation and, for an
-enable, the attendant's own shaft observation, then ping, check the image protocol, rate, soak and selected
-controlled node's record, send one T line and capture until that node and trial's matching
+route parameter explicitly, check attendance where applicable, then ping, check the image protocol,
+rate, soak and selected controlled node's record, send one T line and capture until that node and trial's matching
 END. Each T line ends in ",K" and the CRC-32 (zlib.crc32) of every byte before it, which the firmware
 checks before parsing. Capacity and fixed route bounds are checked offline. After the ping,
 the selected node's reported SDO timeout supplies the move, velocity and mode-selection budgets
@@ -124,6 +123,11 @@ and, with --motion-caps (an optional guard, off by default since 2026-11-17), on
 CAMPAIGN_MOTION_TOTAL motion admissions or CAMPAIGN_PER_CASE for one route and node. A missing ledger is refused unless --new-campaign starts it, so a
 mistyped path cannot reset the counts. The chain cannot show a cut tail or a restored older copy:
 commit the ledger with each session's evidence.
+
+For an attended sequence, pass --attended on each invocation while the attendant has the independent
+drive-power cutoff in hand and the shaft marks are visible. This records attendance without prompting.
+Optional shaft and wiring observations remain unrecorded. An explicit --fault-led prompt still asks.
+Otherwise confirm attendance interactively with yes or attended. Trial numbers identify records only.
 
 --unattended-waiver TEXT runs a trial with nobody at the bench, only on the user's own written
 statement that they accept it: TEXT is that statement, stored verbatim in request.json and the send
@@ -1545,7 +1549,7 @@ def ask_operator(ask, record, key, question, accept):
 
 
 def before_send(args, fields, ask, operator):
-    """Typed confirmations before anything is sent. The firmware takes these as given."""
+    """Record the source of attendance before sending. The firmware takes it as given."""
     node, trial = fields[0], fields[1]
     _, motion, _ = TRIALS[args.command]
     attended = motion or args.command in SETTINGS_ROUTES + ATTENDED_READ_ROUTES
@@ -1553,12 +1557,18 @@ def before_send(args, fields, ask, operator):
         operator["attended"] = {"unattended": True, "waiver": args.unattended_waiver, "accepted": True}
         if args.waiver_covers_motion:
             operator["attended"]["covers_motion"] = True
+    elif attended and args.attended:
+        operator["attended"] = {"source": "--attended", "accepted": True}
     elif attended:
-        wanted = "ATTENDED %d" % trial
+        # Keep existing scripted answers usable only for their original trial.
+        def confirm(text):
+            if text.casefold() in ("yes", "y", "attended", "attended for all") or text == "ATTENDED %d" % trial:
+                return text
+            return None
+
         ask_operator(ask, operator, "attended",
-                     "Attendant at node %d with the independent drive-power cutoff in hand and a shaft mark "
-                     "visible: type %s to confirm: " % (node, wanted),
-                     lambda text: text if text == wanted else None)
+                     "Confirm %s on node %d with the independent drive-power cutoff in hand "
+                     "and shaft mark visible? [yes/no] " % (args.command, node), confirm)
     if released_start(args):
         # Never asked: a released start report is its own basis (the user's instruction of 2026-11-10). The line
         # already carries FREE, and the library does not consult it for a released start.
@@ -1582,6 +1592,8 @@ def before_send(args, fields, ask, operator):
                     "terminals and switches: " % node)
         if args.unattended_waiver:
             operator["home_inputs_wired"] = {"question": question, "typed": UNOBSERVED}
+        elif args.attended:
+            operator["home_inputs_wired"] = {"asked": False, "typed": "not recorded"}
         else:
             ask_operator(ask, operator, "home_inputs_wired", question, lambda text: text or None)
     if args.command in FAULT_LED_ROUTES and args.fault_led == "prompt":
@@ -1600,12 +1612,15 @@ def after_capture(args, fields, ask, operator):
         questions.append(("shaft_after", "Attendant: describe the node %d shaft now: movement, direction, "
                                          "approximate rotation against the mark, or NONE: " % node))
     if args.command == "enable":
-        questions.append(("holding_after", "Attendant: turn the node %d shaft by hand now: FREE or HOLDING? " % node))
+        questions.append(("holding_after", "Attendant: if known, was node %d FREE or HOLDING? " % node))
     if args.command in FAULT_LED_ROUTES and args.fault_led == "prompt":
         questions.append(("fault_led_after", "Fault LED of node %d now, as seen: " % node))
     for key, question in questions:
         if args.unattended_waiver:
             operator[key] = {"question": question, "typed": UNOBSERVED}
+            continue
+        if args.attended and key in ("shaft_after", "holding_after"):
+            operator[key] = {"asked": False, "typed": "not recorded"}
             continue
         try:
             answer = ask(question).strip()
@@ -2100,8 +2115,10 @@ def dry_run(args, fields):
             if args.relayed_power_up_shaft:
                 print("  relayed power-up shaft %s, source %r" % (args.relayed_power_up_shaft,
                                                                 args.relayed_shaft_source))
+        elif attended and args.attended:
+            print("  --attended confirms attendance for this run, no shaft questions")
         elif attended:
-            print("  require the operator to type: ATTENDED %d" % fields[1])
+            print("  confirm attendance with yes or pass --attended for an attended run")
         terminals, duration = plan_bounds(args.command, fields)
         try:
             check_bounds(args.command, fields)
@@ -2157,8 +2174,9 @@ def dry_run(args, fields):
                   "in its scope (released or the power-up report as admitted, 606C 0, that 6064); no per-boot "
                   "history" % fields[3])
         if args.command == "home":
-            print("  ask the attendant which DI terminals are wired (recorded only); the route's HomeEvidence is "
-                  "CLOSED, so the library refuses before any write")
+            if not (args.attended or args.unattended_waiver):
+                print("  ask the attendant which DI terminals are wired (recorded only)")
+            print("  HomeEvidence is CLOSED, so the library refuses before any write")
         if args.command == "velocity-target":
             written = (fields[3] & 0xFFFFFFFF).to_bytes(4, "little")
             print("  gate Q03, 60FF encoding: refused before any write unless two fresh full reads both report "
@@ -2430,8 +2448,12 @@ def arguments(argv):
                        help="attended velocity --range-probe only: permit a command above 2.5 MHz")
     trial.add_argument("--word-seven-release-experiment", action="store_true",
                        help="attended enable or velocity only: request guard word 0000 outside a measured release row")
-    trial.add_argument("--unattended-waiver", metavar="TEXT",
-                       help="The user's own written acceptance of a trial with nobody at the bench, verbatim")
+    attendance = trial.add_mutually_exclusive_group()
+    attendance.add_argument("--attended", action="store_true",
+                            help="Confirm attendance for this invocation with the independent cutoff in hand "
+                                 "and shaft marks visible. Skip optional shaft and wiring questions.")
+    attendance.add_argument("--unattended-waiver", metavar="TEXT",
+                            help="The user's own written acceptance of a trial with nobody at the bench, verbatim")
     trial.add_argument("--waiver-covers-motion", action="store_true",
                        help="with --unattended-waiver: the statement explicitly accepts unattended enables and "
                             "velocity runs with nobody holding the cutoff; admits velocity and the released enable")
@@ -2443,6 +2465,8 @@ def arguments(argv):
     if args.command != "input-trial" and (args.input_baseline or args.input is not None or args.input_edit is not None):
         parser.error("--input-baseline, --input and --input-edit belong to input-trial")
     is_trial = args.command in TRIALS
+    if args.attended and args.command in FAULT_LED_ROUTES and args.fault_led is None:
+        args.fault_led = "unobserved"
     if (args.travel_case or args.travel_window) and args.command not in ("move", "velocity"):
         parser.error("--travel-case and --travel-window belong to B4 move or velocity")
     if args.b4_baseline is not None:

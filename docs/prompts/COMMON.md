@@ -77,6 +77,17 @@ Windows Update paused until 2026-12-05.
 4. For device facts, verify the applicable original PDF/EDS/hash and exact pages. CL86-C is a finished drive, not an identified IC. Keep conflicting firmware/model facts explicit. Check predecessor outputs actually exist and passed; do not assume a report means unfinished code is usable.
 5. The [prompts 34-50 repair audit](PROMPTSET_AUDIT_34_50_2026-11-02.md) closed W1 to W8 in [packet 10](../reports/handoff_19_33/packet_10.md). It stays the historical source of its decisions (DEC-1 to DEC-8) and of its W10 and W11 order. The [current disposition](../audit/2026-11-15_auditor_disposition.md) checks each finding against later code and identifies corrections to historical summaries; follow current service contracts for complete correlation premises. Closure qualifies no release command, moving stop, relative wire base or physical scale, so a lifecycle that consumes such a fact keeps its evidence gate.
 
+**Attendance for tests (17 December 2026).** The owner wants no confirmation
+codes. Accept one plain-language attendance confirmation for the agreed
+test sequence on the same fixture. While the attendant remains present
+with the independent cutoff and visible shaft marks, pass `--attended`
+to each applicable `scripts/s2_bench.py` invocation. Handle trial numbers
+in the runner and campaign log. Do not ask the owner to copy them or to
+repeat a confirmation for each node, stop or routine test. Record missing
+observations as unknown. Request physical actions or information only
+when the test depends on them. Attendance does not carry over to an
+unattended run.
+
 **Standing bench authorization.** On 2 November 2026 the user stated, for this whole promptset: physical tests are generally allowed; the bench is ready, with two drives in series, free shafts and motors fixed to the table; run everything the work needs; and run as many subagents as needed. So do not stop to ask before a physical test or motion a prompt or packet needs. Check the fixture by what software can see, such as port identity and fresh readback, and report what ran. Ask only for something only the operator can supply: a physical action, an observation software cannot make, or a changed fixture. This does not change the evidence rules: an observed result stays scoped to its specimen and firmware, and one lead alone controls the port and active CAN requests.
 
 ## Check facts and correct errors

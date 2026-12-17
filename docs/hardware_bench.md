@@ -1136,16 +1136,30 @@ route prerequisite; if it is run, run it and `release` before the first route on
 qualification, a stop can only take the policy's best-effort `000B` branch. The routes' own writes
 take one-use download grants and do not need it.
 
-**Every route** records its admission in `TRIAL admitted` and has a new trial identity, rising for
-the firmware's life; the host's trial log must never reissue one across boots. Motion routes
-(`mode1`, `enable`, `stop`, `position`, `rearm`, `move`, `released-quick`, `word67`, `relative`,
-`counter-zero`, `clear-alarm`, `mode3`, `velocity`), the settings routes (`settings-2202`, `io-di3`,
-`subdivision`, `loop`) and `home` need the attended flag the runner sets only after the operator typed `ATTENDED <trial>`.
-Packet 22's campaign cap is enforced per boot at admission: at most twelve motion admissions, and
-three per route and node. A settings route and `home` have no motion weight; each counts three per
-route and node of its own. A planned stop inside `position`, `relative` or `move`, and the stop a
-`velocity` always asks for itself, counts against `stop` as well. Across boots the runner enforces the same caps
-from the campaign ledger below. Every unqualified upload and every write of the route's own takes
+### Attendance and trial records
+
+For an attended sequence, the operator confirms attendance once with
+the independent drive-power cutoff in hand and the shaft marks visible.
+The caller can then pass `--attended` on each invocation for that sequence.
+The runner records the flag in `request.json` and skips optional shaft and
+wiring questions. It records no observation for either. On routes with an
+LED check, this flag defaults the LED to `unobserved` unless the caller
+requests `--fault-led prompt`. Without the flag, interactive confirmation
+accepts `yes`, `y`, `attended` or `attended for all` regardless of case.
+It applies to the current process only. No reply is remembered on disk
+as permission for later runs. Older scripted answers still have to match
+their own trial. The separate unattended waiver remains mutually exclusive.
+
+The firmware records each admitted route in `TRIAL admitted`. Trial numbers
+still increase across runs and boots. Motion, settings, home and standstill
+acknowledgement use the same attended field as before. The firmware's
+`RouteCaps` and the runner's `--motion-caps` are optional and off by default.
+The campaign preset allows twelve motion admissions, three per route
+and node, and four combined saves and restores per node. A planned stop
+also counts against the stop route. The ledger records attempts regardless
+of caps.
+
+Every unqualified upload and every write of the route's own takes
 an exact one-use grant, numbered from 100000 or above the channel's last grant. The node's response timeout bounds both queueing through TX handoff and the subsequent reply wait. An expedited exchange reserves twice that timeout. The project default is 100 ms per phase. A plan whose
 polls could exceed the record (128 terminals) or the sixty-second cutoff is refused before anything
 is sent. Any failed terminal, lost reply, refused grant or admission, changed epoch, nonzero EMCY,
@@ -1357,30 +1371,24 @@ reads, and the position values need packet 19's reviewed bounds. The move's evid
 placeholder at all: every signal, rule and identity value comes from packet 19's reviewed
 measurement record, and without one the move stays unrun. Every route value is required; the
 runner refuses a missing one. Each command checks the recorded USB identity, pings, and refuses
-unless the image reports `routes=13` (the line protocol above), no soak, no held
-record and a started controller. It asks the
-operator to type the attended confirmation, the shaft observation for `enable`, for `home` which DI
-terminals are wired (recorded only: the route opens no gate whatever is typed), and the fault LED for
-`readiness-actions` and `readiness-history` with `--fault-led prompt` (both require `--fault-led`:
-they upload objects whose read effect is unqualified), and after the route a free-text shaft
-observation.
-These go to `request.json` and are never interpreted; only the enable's `FREE` or `HOLDING` is
-sent. The runner cannot tell who typed an answer: on 2026-11-05 the lead typed `HOLDING` and the
-attended confirmation for trials 704 and 712 from the drives' start reports, and on 2026-11-03
-relayed `HOLDING` for trial 108 with no fresh question after a power cycle, so those records hold
-no observation of that power-up (see their NOTE.txt). `UNOBSERVED` is now the truthful answer when
-nobody felt the shaft, and it refuses the enable before anything is sent. **With nobody at the bench**, `--unattended-waiver TEXT` replaces those questions, and only on
-the user's own written statement that they accept the trial unattended: TEXT is stored verbatim in
-`request.json` and the ledger's send entry, every answer only an attendant could give is stored as
-`unattended: not observed`, and the line's attended field still reads 1, recording that the host's
-gate was met by the waiver. It refuses `enable`, whose start report needs the attendant's power-up
-shaft observation, `velocity`, whose start and stop are unmeasured so that the attendant's cutoff is
-its only control beyond its own stop, and `--fault-led prompt`. `--waiver-covers-motion` states that the
-user's statement explicitly accepts unattended enables and velocity runs with nobody holding the cutoff
-(first given on 2026-11-11 for a night soak): with it, `velocity` and a `--released` enable (before prompt 57 `--released-by-recorded-stop`)
-are admitted, with the same scope, bounds and S16 alerts, and `request.json` (`covers_motion`) and the send
-entry (`waiver_covers_motion`) record it. A power-up enable still needs a relayed shaft. The independent
-cutoff is then absent, so keep such a campaign to bounded cases the library and firmware already stop. `--dry-run` prints the plan without enumerating, prompting or creating anything. Exit status: 0
+unless the image matches the runner protocol, the selected node is free,
+the controller is running and no soak is active. The [attendance options](#attendance-and-trial-records)
+apply to the route descriptions above. Interactive shaft, LED and wiring
+observations go to `request.json`. The current enable uses the fresh drive
+report. A power-up enable sends shaft field 0 unless an observation was
+explicitly relayed. A released enable uses the drive's release report.
+
+For historical trials 704 and 712 on 5 November and 108 on 3 November,
+the recorded HOLDING answers cannot establish a fresh observation after
+power-up. See their NOTE.txt files.
+
+**With nobody at the bench**, `--unattended-waiver TEXT` takes the owner's
+own written statement accepting the run. The runner records that statement
+and marks physical observations unobserved. Enables and velocity runs
+require explicit motion coverage through `--waiver-covers-motion`. Keep
+such trials within the existing finite stop bounds.
+
+`--dry-run` prints the plan without enumerating, prompting or creating anything. Exit status: 0
 complete, 3 a consistent record of a failure, 2 nothing admitted, 1 damaged or unfinished, and 4,
 whatever else holds, after a velocity record whose node may still turn (backlog S16): `TRIAL_VELOCITY`
 shows `needs=1` or `fenced=1` and no stop of the record left (`TRIAL_STOP` `own=0` or `exec=0`, and
@@ -1396,9 +1404,9 @@ accepts stop terminals after a failed one (a `6040` download of `010F` or `000B`
 `--campaign PATH`, a JSON-lines file the operator names for the whole campaign. Before a motion line
 is written its `send` entry (route, node, trial, motion weight, planned stop, line, image) is
 appended and flushed; a `result` entry follows the capture. Every send counts, admitted or refused by
-the firmware. The runner refuses before prompting or opening the port once the ledger holds twelve
-motion admissions, three for one route and node (a planned stop also counts against `stop`), or any
-trial identity at or above the requested one. A missing ledger is refused unless `--new-campaign`
+the firmware. The runner refuses reused or decreasing trial identities before
+opening the port. The optional campaign caps apply across boots only
+when requested with `--motion-caps`. A missing ledger is refused unless `--new-campaign`
 starts it, and `--new-campaign` on an existing one is refused, so a mistyped path cannot reset the
 counts. A partial last line or a malformed entry is refused and never repaired. If the send entry
 cannot be written nothing is sent (`reason=campaign_unwritten`). Read routes may name the ledger too;

@@ -15,6 +15,10 @@ and measurements. Repository links describe current `main`.
 
 ## Unreleased
 
+- The S2 runner accepts plain-language confirmation or `--attended` for
+  commands in an attended sequence. No trial code is required from the
+  operator. Missing shaft and wiring observations remain unrecorded.
+
 - Fixed a second-axis memory refusal in the S2 bench console. The owner
   formats replies on its task stack and retains unsent output separately.
 
