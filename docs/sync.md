@@ -180,7 +180,7 @@ Its expiry gives no guarantee that a pending start is discarded.
    readbacks and keep the result. Enter Operational explicitly and verify
    the heartbeat. For an interval measurement, send an empty priming SYNC
    with `sync arm`, `sync once`, `sync disarm`. Check its local TX and
-   release its result. Periodic SYNC is excluded during this trial.
+   release its result. General periodic SYNC is excluded during this trial.
 3. Repeat the state checks after configuration. The nonzero `released8050`
    record attests these measurements. The firmware cannot verify an
    external record's contents. Use `rpdo shutdown` once. It sends 0006
@@ -199,6 +199,35 @@ RPDO by 9.100 s. Do not rely on a one-shot SYNC to hold a start edge.
 
 The trial cannot stop a moving drive. Even a delayed transition would
 leave start-edge timing and withdrawal unproved. See the [source review](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reports/prompt_51.md#controlword-timing).
+
+### Ten-millisecond Shutdown check
+
+Use the same isolated fixture and confirmed RPDO4 as above. With a fresh
+release record after NMT Start, use `sync arm` followed by
+`rpdo shutdown10 4 trial=R released8050=R [TIMEOUT_MS]` in place of
+the manual primer and Shutdown. This is a one-use measurement. The
+budget must extend beyond the 100 ms schedule and cover the status read.
+
+The console requests ten empty SYNCs, fixed 10 ms spacing, then disarms.
+Only a complete train with ten local TX reports can admit 0006, and the
+last slot bounds its handoff. A confirmed local RPDO transmission starts
+the ordinary 6041 and 6061 read on the same binding. The retained operation
+reports `shutdown_local_tx` for that read. A successful read proves only
+that the objects were returned. Compare the 6041 reply time with the last
+SYNC and the next nominal instant in the raw trace. A late reply cannot
+resolve behavior within the cycle. No eleventh SYNC is scheduled.
+
+On any failure keep the outcome, check release independently and never
+replay the operation. Read failure after confirmed TX leaves the effect
+uncertain. Commands that could change the selection or release the map
+wait for a terminal. Stops and SYNC disarm remain available. Cancellation
+can interrupt the train or a pending read. It cannot recall a submitted
+frame. Follow the restoration step above.
+
+On [17 December](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/bench/20261217-clocked/README.md)
+the first changed TPDO arrived in the S2 trace 14.425 ms after the tenth
+SYNC handoff. Node 1 reached 8031 without another SYNC. The trace cannot
+locate the transition within the 10 ms cycle. Keep queued starts disabled.
 
 ### Current two-node qualification
 

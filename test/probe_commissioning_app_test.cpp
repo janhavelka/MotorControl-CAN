@@ -1374,9 +1374,16 @@ void consoleNodeSetting() {
 // identifier the library refuses, and a send with no confirmed setting are refused before any TX; then the seven
 // writes and five readbacks; then one 000B frame on the stored COB-ID, reported as controller evidence only and
 // never repeated.
-void consoleRpdoShutdownTrial(bool prime, bool loseTx) {
+enum class ClockTrial { NONE, SUCCESS, LOST_SYNC, RETIRED_RPDO, FAILED_RPDO, READ_ABORT, DISARM };
+void consoleRpdoShutdownTrial(bool prime, bool loseTx, ClockTrial mode = ClockTrial::NONE) {
+    const bool clocked = mode != ClockTrial::NONE;
     ConsoleFixture fixture;
     Rig& rig = fixture.rig;
+    if (clocked) {
+        CHECK(rig.session.close());
+        CHECK(fixture.app.openAxis(rig.session, rig.current, L::SettingsModel::CL86_C, rig.now) == &rig.session);
+        fixture.serviceApp = true;
+    }
     E::ProbeSync sync(rig.owner);
     CHECK(fixture.console.attachSync(sync));
     E::HostInterfaceFacts facts;
@@ -1419,6 +1426,78 @@ void consoleRpdoShutdownTrial(bool prime, bool loseTx) {
     command("@889 rpdo send 4 000B", 889, refused);
     command("@890 rpdo send 4 001F", 890, refused);
     CHECK(rig.wire.sentCount == mapped);
+    if (clocked) {
+        command("@905 rpdo shutdown10 4 trial=11 released8050=17", 905, refused);
+        command("@906 sync arm", 906, ok);
+        command("@907 rpdo shutdown10 4 trial=12 released8050=17", 907, refused);
+        command("@908 rpdo shutdown10 4 trial=11 released8050=0", 908, refused);
+        command("@909 rpdo shutdown10 4 trial=11 released8050=17 100", 909, refused);
+        CHECK(rig.wire.sentCount == mapped);
+        if (mode == ClockTrial::READ_ABORT) {
+            rig.drive.fault = Dictionary::Fault::ABORT;
+            rig.drive.faultIndex = 0x6041;
+            rig.drive.faultDownload = false;
+        }
+        if (mode == ClockTrial::FAILED_RPDO)
+            rig.wire.retirement = false;
+        fixture.command("@910 rpdo shutdown10 4 trial=11 released8050=17 1000");
+        fixture.command("@911 release 1");
+        for (unsigned i = 0; i < 400; ++i) {
+            rig.now += 499;
+            fixture.turn();
+            if ((mode == ClockTrial::LOST_SYNC && rig.wire.sentCount == mapped + 9) ||
+                ((mode == ClockTrial::FAILED_RPDO || mode == ClockTrial::RETIRED_RPDO) &&
+                 rig.wire.sentCount == mapped + 10))
+                rig.wire.autoReport = false;
+            if (mode == ClockTrial::DISARM && i == 10)
+                fixture.command("@914 sync disarm");
+        }
+        // The RPDO deadline bounds handoff. Once handed off the owner waits for a final report.
+        if (mode == ClockTrial::FAILED_RPDO) {
+            CHECK(rig.wire.sentCount == mapped + 11 && !fixture.console.drained());
+            rig.wire.report(mapped + 10, false);
+        }
+        rig.wire.autoReport = true;
+        fixture.drain(1200);
+        fixture.record(910, ok);
+        fixture.record(911, "clocked_shutdown_in_progress");
+        const bool sent = mode == ClockTrial::SUCCESS || mode == ClockTrial::READ_ABORT ||
+                          mode == ClockTrial::FAILED_RPDO || mode == ClockTrial::RETIRED_RPDO;
+        if (mode == ClockTrial::RETIRED_RPDO || mode == ClockTrial::FAILED_RPDO) {
+            CHECK(rig.wire.retireCalls == 1 && !rig.wire.pending[mapped + 10]);
+            fixture.record(910, "TRANSPORT_ERROR", true);
+            fixture.record(910, "\"uncertain\":true", true);
+        }
+        fixture.record(910, mode == ClockTrial::SUCCESS ? "SUCCESS" : refused, true);
+        if (!sent)
+            fixture.record(910, "CLOCKED_SHUTDOWN_NOT_SUBMITTED", true);
+        if (mode == ClockTrial::READ_ABORT) {
+            fixture.record(910, "\"uncertain\":true", true);
+            fixture.record(910, "\"shutdown_local_tx\":true", true);
+        }
+        CHECK(!rig.owner.syncArmed());
+        const unsigned syncs = mode == ClockTrial::DISARM ? 1u : 10u;
+        const unsigned reads = mode == ClockTrial::SUCCESS ? 2u : mode == ClockTrial::READ_ABORT ? 1u : 0u;
+        for (unsigned i = 0; i < syncs; ++i)
+            CHECK(rig.wire.sent[mapped + i].id == 0x80 && !rig.wire.sent[mapped + i].dlc);
+        CHECK(rig.wire.sentCount == mapped + syncs + unsigned(sent) + reads);
+        if (sent) {
+            const M::Frame& word = rig.wire.sent[mapped + 10];
+            CHECK(word.id == 0x501 && word.dlc == 2 && word.data[0] == 6 && !word.data[1]);
+            for (unsigned i = 0; i < reads; ++i) {
+                const M::Frame& read = rig.wire.sent[mapped + 11 + i];
+                CHECK(read.id == 0x601 && read.data[0] == 0x40 && read.data[1] == (i ? 0x61 : 0x41) &&
+                      read.data[2] == 0x60 && read.data[3] == 0);
+            }
+        }
+        fixture.release(910);
+        command("@912 rpdo shutdown10 4 trial=11 released8050=17", 912, refused);
+        command("@913 rpdo shutdown 4 trial=11 released8050=17", 913, refused);
+        command("@915 sync arm", 915, mode == ClockTrial::SUCCESS ? ok : refused);
+        if (mode == ClockTrial::SUCCESS)
+            command("@916 sync disarm", 916, ok);
+        return;
+    }
     if (prime) {
         command("@891 sync arm", 891, ok);
         command("@892 sync period 10 1", 892, refused);
@@ -2206,6 +2285,9 @@ int main() {
     consoleRpdoShutdownTrial(true, false);
     consoleRpdoShutdownTrial(false, false);
     consoleRpdoShutdownTrial(true, true);
+    for (const auto mode : {ClockTrial::SUCCESS, ClockTrial::LOST_SYNC, ClockTrial::RETIRED_RPDO, ClockTrial::FAILED_RPDO,
+                            ClockTrial::READ_ABORT, ClockTrial::DISARM})
+        consoleRpdoShutdownTrial(false, false, mode);
     consoleRpdoTargetTrial();
     consoleRpdoTargetInspection();
     rpdoSendAfterBootupIsRefused();

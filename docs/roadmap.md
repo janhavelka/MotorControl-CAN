@@ -6,7 +6,7 @@ This page summarizes what is done, what remains open and what comes next. Dated
 implementation and bench history stays in the reports, the [changelog](../CHANGELOG.md)
 and the [detailed changelog history](changelog_history.md).
 
-## State on 2026-12-16
+## State on 2026-12-17
 
 The original 50 prompts delivered a scoped software candidate. The extended
 [progress table](prompts/PROGRESS.md) has 57 archived, 17 partial and four pending.
@@ -59,8 +59,11 @@ configuration or specific missing measurement gives it a new purpose.
    and [concurrent moves](bench/20261202-p73-timing/README.md) have run.
    [Node 1 exposed the second target before SYNC](bench/20261216-targets/README.md#target-only-result)
    with type-1 RPDO2. [Type-1 RPDO4 also changed status early](bench/20261216-sync/README.md).
-   Keep the one-shot common start closed. Verify buffering under a continuous
-   clock and remote withdrawal before using a queued start. Require both local transmissions before
+   [Ten SYNCs at 10 ms](bench/20261217-clocked/README.md) also left Shutdown
+   effective without a following SYNC. Keep the one-shot common start closed.
+   Restore the temporary map. The next useful observation is a status reply
+   before the next nominal instant. Require proven buffering and remote
+   withdrawal before queuing a start. Require both local transmissions before
    the single SYNC, independent shaft timing and a comparison with [separate SDO
    starts](bench/20261217-pair/README.md), about 0.23 s apart in one console run. Report the measurement resolution. See [Q27 and Q28](device_conflicts.md).
 3. **Firmware handoff.** The [standalone ESP-IDF consumer](../examples/minimal_idf/README.md)

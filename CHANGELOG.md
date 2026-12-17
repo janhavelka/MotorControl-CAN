@@ -15,6 +15,14 @@ and measurements. Repository links describe current `main`.
 
 ## Unreleased
 
+- Added `rpdo shutdown10` to check a released drive after ten SYNCs at 10 ms.
+  The console requests status after local Shutdown transmission.
+- The example firmware can hand off a new RPDO in the same service pass.
+  It checks the time again to avoid dispatching after the cutoff.
+- Fixed an RPDO that could remain pending after the transport retired the
+  frame and its last possible report. A submitted frame without a report
+  now ends with an uncertain transport error.
+
 - The S2 runner accepts plain-language confirmation or `--attended` for
   commands in an attended sequence. No trial code is required from the
   operator. Missing shaft and wiring observations remain unrecorded.

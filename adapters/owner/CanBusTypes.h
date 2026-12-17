@@ -232,7 +232,8 @@ enum class RpdoOutcome : uint8_t {
     /** Proved unsent: the transport refused the handoff, or its final report proved the frame unsent before
      * the cutoff on a current route. */
     REFUSED,
-    /** A final report that neither confirms transmission nor proves the frame unsent: it may have been sent. */
+    /** An inconclusive final report or proven retirement after submission without a report.
+     * The frame may have reached the bus. */
     TRANSPORT_ERROR,
     /** The cutoff passed before the frame reached the SDK (not handed off, or held queued by the adapter);
      * never sent. */
@@ -491,6 +492,7 @@ struct OwnerResources {
     bool recoveryPending = false; ///< Explicit recovery awaiting its terminal.
     bool syncArmed = false; ///< Explicit production permission; recovery never restores it.
     bool syncConflict = false; ///< Foreign producer latch, cleared only by explicit resolution.
+    bool rpdoPending = false; ///< Single host RPDO awaits a terminal, including a pending TX report.
     bool syncPending = false; ///< Independent copied request awaits a terminal.
     bool syncRetained = false; ///< Independent terminal awaits release.
     bool syncTxPending = false; ///< Exact external SYNC handoff remains unretired.

@@ -382,6 +382,7 @@ OwnerResources CanBusOwner::resources() const noexcept {
     value.recoveryPending = recoveryOccupied_ && !recoveryTerminal_;
     value.syncArmed = syncArmed_;
     value.syncConflict = syncConflict_;
+    value.rpdoPending = rpdoOccupied_ && !rpdoTerminal_;
     value.syncPending = syncOccupied_ && !syncTerminal_;
     value.syncRetained = syncOccupied_ && syncTerminal_;
     value.syncTxPending = syncExternal_.pending || syncExternal_.blocked;

@@ -1578,8 +1578,44 @@ void dispatchAdmittedFollowsWithdrawalAndAdmission() {
           r.driver.sent[1].data[1] == 0x17);
     CHECK(r.firmware.takePhaseTiming().dispatches == 1);
 }
-// NMT and SYNC have one owner slot each. One admitted after the service turn leaves in the same
+// NMT, RPDO and SYNC have one owner slot each. One admitted after the service turn leaves in the same
 // pass; while it waits for its TX report it is not new work for a later call.
+void dispatchAdmittedHandsOffRpdo() {
+    Rig r;
+    CHECK(r.firmware.begin(config()));
+    r.turn(10);
+    auto& owner = r.firmware.owner();
+    r.firmware.takePhaseTiming();
+    O::RpdoWork work;
+    work.binding = r.services.node(0)->route.binding;
+    work.nodeGeneration = r.services.node(0)->route.generation;
+    work.frame.id = 0x505;
+    work.frame.dlc = work.frame.payloadLength = 2;
+    work.frame.data[0] = 6;
+    work.expiresUs = 50;
+    O::RpdoRequestId id;
+    CHECK(owner.admitRpdo(work, 20, id) == O::BusAdmission::ACCEPTED);
+    r.bytes.clockOk = false;
+    CHECK(!r.firmware.dispatchAdmitted() && r.driver.submits == 0);
+    r.bytes.clockOk = true;
+    r.bytes.now = 25;
+    CHECK(r.firmware.dispatchAdmitted() && r.driver.submits == 1);
+    CHECK(owner.lastTimeUs() == 25 && owner.resources().rpdoPending);
+    CHECK(r.driver.sent[0].id == 0x505 && r.driver.sent[0].data[0] == 6);
+    CHECK(r.firmware.dispatchAdmitted() && r.driver.submits == 1);
+    CHECK(r.firmware.takePhaseTiming().dispatches == 1);
+
+    // Crossing the cutoff between admission and dispatch leaves the frame unsent.
+    Rig late;
+    CHECK(late.firmware.begin(config()));
+    late.turn(10);
+    auto& other = late.firmware.owner();
+    CHECK(other.admitRpdo(work, 20, id) == O::BusAdmission::ACCEPTED);
+    late.bytes.now = 50;
+    CHECK(late.firmware.dispatchAdmitted() && late.driver.submits == 0);
+    CHECK(!other.resources().rpdoPending && other.rpdoResult(id) &&
+          other.rpdoResult(id)->outcome == O::RpdoOutcome::MISSED_DEADLINE);
+}
 void dispatchAdmittedHandsOffNmtAndSync() {
     for (unsigned sync = 0; sync < 2; ++sync) {
         Rig r;
@@ -1727,6 +1763,7 @@ int main() {
     dispatchAdmittedHandsOffLateWork();
     dispatchAdmittedSkipsPassesWithoutNewWork();
     dispatchAdmittedFollowsWithdrawalAndAdmission();
+    dispatchAdmittedHandsOffRpdo();
     dispatchAdmittedHandsOffNmtAndSync();
     syncTurnsKeepTenMillisecondSlots();
     clockBoundariesAndRetirement();

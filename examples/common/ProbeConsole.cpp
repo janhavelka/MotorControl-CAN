@@ -147,13 +147,13 @@ const ConsoleCommand commands[] = {
      nullptr, 41},
     {"rpdo",
      "rpdo {configure 1..4|target-map 2|shutdown-map 4} cobid=ID event=RAW fixture=R firmware=R procedure=R authorization=R "
-     "[trial=R] | send 1..4 0006|000B | marker 2 -1|0|1 trial=R | inspect 2 trial=R | shutdown 4 trial=R released8050=R",
+     "[trial=R] | send 1..4 0006|000B | marker 2 -1|0|1 trial=R | inspect 2 trial=R | shutdown|shutdown10 4 trial=R released8050=R",
      "ProbeCommissioning::startRpdo/prepareRpdoConfiguration/sendRpdo/prepareRpdoControlword/"
      "sendTargetMarker/prepareRpdoTargetMarker/sendShutdownTrial/prepareRpdoShutdownTrial/"
      "CanBusOwner::admitRpdo/ProbeApp::requestRpdoInspection/prepareDriverRead",
      "Pre-operational map. Trials require released standstill, then Operational", E::DEVICE_SETTING,
      C::ASYNCHRONOUS,
-     "TIMEOUT_MS last. Trials use event=1000. Shutdown sends 0006 once. TX is not acceptance.",
+     "TIMEOUT_MS last. Trials use event=1000. shutdown10 primes at 10 ms, sends 0006, reads status.",
      nullptr, 61},
     {"bitrate", "bitrate reopen 125000|250000|500000|1000000",
      "ConsoleBitrateSource/TwaiAdapter::selectRecoveryBitrate/CanBusOwner::recover",
@@ -1180,6 +1180,48 @@ void ProbeConsole::listNext() noexcept {
         error(listing_.id, listing_.json, "help", "record_capacity");
     }
 }
+// End the clock before the RPDO. Reuse the reviewed one-use path, including its live NMT,
+// configuration and node generation checks. A failed stage never schedules another SYNC.
+bool ProbeConsole::submitClockedShutdown(Operation& op, uint64_t now) noexcept {
+    const auto& result = sync_->context();
+    const uint64_t end = result.options.originUs + 100000;
+    const bool ready = result.state == N::SyncState::SUCCEEDED && result.transmittedCount == 10 &&
+                       owner_.syncArmed() && !owner_.syncConflict() && now < end && now < clocked_.deadline;
+    if (!owner_.disarmSync(now) || !ready || !commissioning_ ||
+        commissioning_->shutdownPhase_ != ProbeCommissioning::ShutdownPhase::PRIMING ||
+        commissioning_->shutdownGeneration_ != op.nativeOperation || !app_.nodeWorkAllowed(0) ||
+        !app_.selected() || !sameReadTarget(commissioning_->target(), *app_.selected()) ||
+        !sync_->release())
+        return false;
+    op.sync = false;
+    commissioning_->shutdownPhase_ = ProbeCommissioning::ShutdownPhase::PRIMED;
+    if (!commissioning_->sendShutdownTrial(clocked_.trial, clocked_.released, now, end, op.rpdoId)) {
+        commissioning_->shutdownPhase_ = ProbeCommissioning::ShutdownPhase::FINISHED;
+        return false;
+    }
+    op.rpdo = true;
+    return true;
+}
+
+bool ProbeConsole::readClockedStatus(Operation& op, uint64_t now) noexcept {
+    if (!commissioning_ || !commissioning_->shutdownTrial() || !app_.selected() ||
+        !sameReadTarget(commissioning_->target(), *app_.selected()) ||
+        !commissioning_->settingReservationCurrent() || !commissioning_->trialOperational(now) ||
+        owner_.syncConflict() || owner_.syncArmed() || now >= clocked_.deadline ||
+        !owner_.releaseRpdo(op.rpdoId))
+        return false;
+    op.rpdo = false;
+    L::ReadOptions options;
+    if (device_)
+        options = device_->readOptions(L::ReadKind::STATE);
+    const auto mask = uint8_t(1u << unsigned(L::StateBlock::STATUS));
+    if (!app_.requestOrdinaryRead(L::ReadKind::STATE, now, clocked_.deadline, options, mask))
+        return false;
+    op.automatic = true;
+    op.readOperation = app_.readContext().operation;
+    return true;
+}
+
 void ProbeConsole::poll(uint64_t now) noexcept {
     for (Operation& op : operations_) {
         if (!op.used)
@@ -1229,17 +1271,24 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                 } else {
                     if (sync_->active())
                         continue;
-                    const auto& result = sync_->context();
-                    succeeded = result.state == N::SyncState::SUCCEEDED;
-                    if (commissioning_ && commissioning_->shutdownTrial() &&
-                        commissioning_->shutdownPhase_ == ProbeCommissioning::ShutdownPhase::PRIMING &&
-                        commissioning_->shutdownGeneration_ == op.nativeOperation && succeeded)
-                        commissioning_->shutdownPhase_ = ProbeCommissioning::ShutdownPhase::PRIMED;
-                    outcome = syncOutcomeLabel(result.outcome);
-                    status = succeeded ? "OK" : "INVALID_CONFIG";
-                    detail = static_cast<int32_t>(result.outcome);
-                    uncertain = result.transmissionPossible;
-                    completed = result.lastNowUs;
+                    if (clocked_.operation == op.id) {
+                        if (submitClockedShutdown(op, now))
+                            continue;
+                        outcome = "CLOCKED_SHUTDOWN_NOT_SUBMITTED";
+                        uncertain = sync_->context().transmissionPossible;
+                    } else {
+                        const auto& result = sync_->context();
+                        succeeded = result.state == N::SyncState::SUCCEEDED;
+                        if (commissioning_ && commissioning_->shutdownTrial() &&
+                            commissioning_->shutdownPhase_ == ProbeCommissioning::ShutdownPhase::PRIMING &&
+                            commissioning_->shutdownGeneration_ == op.nativeOperation && succeeded)
+                            commissioning_->shutdownPhase_ = ProbeCommissioning::ShutdownPhase::PRIMED;
+                        outcome = syncOutcomeLabel(result.outcome);
+                        status = succeeded ? "OK" : "INVALID_CONFIG";
+                        detail = static_cast<int32_t>(result.outcome);
+                        uncertain = result.transmissionPossible;
+                        completed = result.lastNowUs;
+                    }
                 }
             } else if (op.settings) {
                 if (!settings_ || !settings_->retained() ||
@@ -1373,7 +1422,7 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                 if (commissioning_ && commissioning_->shutdownTrial() &&
                     commissioning_->shutdownPhase_ == ProbeCommissioning::ShutdownPhase::SUBMITTED &&
                     commissioning_->shutdownGeneration_ == terminal->id.generation && succeeded &&
-                    terminal->transmissionConfirmed)
+                    terminal->transmissionConfirmed && clocked_.operation != op.id)
                     commissioning_->shutdownPhase_ = ProbeCommissioning::ShutdownPhase::SENT;
                 const char* labels[] = {"LOCAL_TX_NOT_DRIVE_ACCEPTANCE", "REFUSED", "TRANSPORT_ERROR",
                                         "MISSED_DEADLINE", "INVALIDATED", "CANCELLED"};
@@ -1383,6 +1432,14 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                 detail = static_cast<int32_t>(terminal->outcome);
                 uncertain = terminal->transmissionPossible && !terminal->transmissionConfirmed;
                 completed = terminal->completedUs;
+                if (clocked_.operation == op.id && succeeded) {
+                    if (terminal->transmissionConfirmed && readClockedStatus(op, now))
+                        continue;
+                    succeeded = false;
+                    uncertain = true;
+                    status = "INVALID_CONFIG";
+                    outcome = "SHUTDOWN_STATUS_UNAVAILABLE";
+                }
             } else if (op.nmtId.owner) {
                 const auto* terminal = owner_.nmtResult(op.nmtId);
                 if (!terminal)
@@ -1492,6 +1549,11 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                     evidenceKnown = app_.readEvidence(evidence);
                 }
             }
+            // The final read describes status only. An unsuccessful read cannot rule out the write.
+            if (clocked_.operation == op.id && op.automatic) {
+                uncertain = uncertain || !succeeded;
+                retry = M::RetryClass::NOT_REPEATABLE;
+            }
             if (op.monitor && device_ && !device_->monitoring() &&
                 device_->monitorOutcome() != M::ReadOutcome::NONE) {
                 const auto result = device_->monitorOutcome();
@@ -1514,6 +1576,8 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                 body.add("%lu", static_cast<unsigned long>(abortCode));
             else
                 body.add("null");
+            if (clocked_.operation == op.id && op.automatic)
+                body.add(",\"shutdown_local_tx\":true");
             if (readFacts && !op.capture) {
                 // Prompt 55: the class an application's repeat policy may use (the library never
                 // repeats), the binding's reuse policy when this terminal was recorded, and whether
@@ -1614,6 +1678,13 @@ void ProbeConsole::poll(uint64_t now) noexcept {
             op.succeeded = succeeded;
             op.uncertain = uncertain;
             op.terminal = true;
+            if (clocked_.operation == op.id) {
+                if (succeeded && op.automatic && commissioning_ && commissioning_->shutdownTrial() &&
+                    commissioning_->shutdownPhase_ == ProbeCommissioning::ShutdownPhase::SUBMITTED &&
+                    commissioning_->shutdownGeneration_ == op.rpdoId.generation)
+                    commissioning_->shutdownPhase_ = ProbeCommissioning::ShutdownPhase::SENT;
+                clocked_ = ClockedShutdown();
+            }
         }
         if (!op.queuedTerminal && !op.delivered && ordinaryCount_ < ORDINARY_REPLIES) {
             // Admission receipt is already queued before polling may enqueue a terminal.
@@ -1748,7 +1819,7 @@ uint64_t ProbeConsole::lineDeadline(const ConsoleLine& line, uint64_t receivedUs
         token = equal(line.token(2), "timer") ? 4 : 3;
     } else if (equal(name, "rpdo")) {
         token = equal(action, "send") || equal(action, "inspect") ? 4 :
-                equal(action, "marker") || equal(action, "shutdown") ? 5 :
+                equal(action, "marker") || equal(action, "shutdown") || equal(action, "shutdown10") ? 5 :
                 equal(action, "target-map") || equal(action, "shutdown-map") ? 10 : 9;
     } else if (equal(name, "node-setting")) {
         token = equal(action, "confirm") ? 3 : 6;
@@ -1784,8 +1855,14 @@ void ProbeConsole::dispatch(ConsoleLine& line, uint64_t now) noexcept {
         return;
     }
     const bool stop = equal(name, "stop");
+    // Keep selection and the retained map fixed through the handoffs. Stops still take priority.
     // A line drop, like a stop, is never refused for reply pressure; only its reply can be lost.
     const bool lineStop = equal(name, "stopline") && line.count == 2 && equal(line.token(1), "stop");
+    if (clocked_.operation && !stop && !lineStop && !equal(name, "cancel") &&
+        !(equal(name, "sync") && equal(line.token(1), "disarm"))) {
+        error(id, json, name, "clocked_shutdown_in_progress", control);
+        return;
+    }
     if (!stop && !lineStop &&
         (control ? controlCount_ == CONTROL_REPLIES : ordinaryCount_ == ORDINARY_REPLIES)) {
         increment(stats_.outputDropped);
@@ -3113,7 +3190,8 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
         const bool marker = equal(line.token(1), "marker");
         const bool targetMap = equal(line.token(1), "target-map");
         const bool shutdownMap = equal(line.token(1), "shutdown-map");
-        const bool shutdown = equal(line.token(1), "shutdown");
+        const bool clocked = equal(line.token(1), "shutdown10");
+        const bool shutdown = clocked || equal(line.token(1), "shutdown");
         const bool inspect = equal(line.token(1), "inspect");
         const bool sending = marker || shutdown || equal(line.token(1), "send");
         const size_t end = (marker || shutdown) ? 5 : (sending || inspect) ? 4 : (targetMap || shutdownMap) ? 10 : 9;
@@ -3226,7 +3304,33 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
                 error(id, json, name, "record_capacity");
             return;
         }
-        if (sending) {
+        if (clocked) {
+            // The final slot ends at origin + 100 ms. Never send a late replacement RPDO.
+            using Phase = ProbeCommissioning::ShutdownPhase;
+            if (!sync_ || !owner_.syncArmed() || !commissioning_->shutdownSyncAllowed(now) ||
+                commissioning_->shutdownPhase_ != Phase::READY ||
+                commissioning_->rpdoPlan_.review.shutdownTrialRecord != trial ||
+                !sameReadTarget(commissioning_->target(), *app_.selected()) ||
+                !app_.nodeWorkAllowed(0) || cutoff - now <= 100000) {
+                reject("need_unused_shutdown_map_armed_sync_and_status_budget");
+                return;
+            }
+            const auto prepared = sync_->request(10000, 10, now);
+            if (!prepared) {
+                rejectStatus(prepared);
+                return;
+            }
+            *op = Operation();
+            op->sync = true;
+            op->nativeOperation = sync_->context().options.generation;
+            commissioning_->shutdownPhase_ = Phase::PRIMING;
+            commissioning_->shutdownGeneration_ = op->nativeOperation;
+            admit(*op);
+            clocked_.operation = op->id;
+            clocked_.deadline = cutoff;
+            clocked_.trial = trial;
+            clocked_.released = released8050;
+        } else if (sending) {
             O::RpdoRequestId sent;
             const M::Status status =
                 shutdown ? commissioning_->sendShutdownTrial(trial, released8050, now, cutoff, sent) :
@@ -3240,6 +3344,8 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             op->rpdo = true;
             op->rpdoId = sent;
             admit(*op);
+        }
+        if (sending) {
             // The accepted reply is enqueued with every other reply at the end of this function; returning here
             // dropped it, so a client waiting for the reply never saw the frame's terminal (bench run 313).
             text.end(json);

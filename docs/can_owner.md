@@ -68,6 +68,13 @@ brackets are the defaults, which keep the earlier two-channel layout.
 | Binding health | At most N [2] channel-associated records | Cached logical-service totals, failure streak, timestamps and communication projection; protocol state stays in the adapter |
 | Owner diagnostic history | `TRACE_CAPACITY` 24 complete copied records | Oldest-first pull; overflow replaces the oldest copy and increments `traceOverwritten`; independent of authoritative RX and retained results |
 
+When a transport proves retirement after RPDO submission, no future report
+can arrive for that frame. If no terminal exists yet, the owner records
+`TRANSPORT_ERROR` with transmission possible and unconfirmed. A queued
+frame that never reached submission retains its earlier deadline or
+invalidation result. If retirement fails, the original handoff stays
+tracked for its report or controller recovery.
+
 Two channels for one physical peer are synthetic ownership contrasts, not a
 claim that Lichuan provides a second server. The retained
 [prompt-6 proof](../experiments/api_ownership/README.md) stays test-only; its
@@ -319,8 +326,10 @@ ends the work `QUEUE_EXPIRED` unsent. The examples run a dispatch-only turn for 
 is valid because time is only nondecreasing. It moves no cutoff, and work admitted at that
 time cannot expire in it. `ProbeApp::service` does this itself when its sessions or read
 admitted work, and `FirmwareProbe::dispatchAdmitted` ends each firmware pass with it and the
-adapter's promote when the owner's resource counts show SDO, NMT or SYNC work admitted since
-the pass's owner turn; an idle pass runs no extra turn. A dispatch turn receives nothing. A
+adapter's promote when the owner's resource counts show SDO, NMT, RPDO or SYNC work admitted
+since the pass's owner turn. For a new RPDO the firmware samples the clock again because
+admission leaves the owner's time unchanged. A missing clock prevents dispatch and a
+reached cutoff ends the RPDO unsent. An idle pass runs no extra turn. A dispatch turn receives nothing. A
 boot-up or EMCY frame that reaches the receive queue after the pass's receive step is
 processed by the next full turn, as if it had arrived just after that transmission. A route's
 EMCY fence before a trigger therefore covers frames received up to the pass's owner turn.

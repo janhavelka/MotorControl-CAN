@@ -646,6 +646,13 @@ class ProbeConsole {
     FaultHoldLookup faultLookup_ = nullptr;
     void* faultContext_ = nullptr;
     ProbeSync* sync_ = nullptr;
+    // One retained operation owns the finite primer, Shutdown and status upload in succession.
+    struct ClockedShutdown {
+        uint64_t deadline = 0;
+        uint32_t operation = 0, trial = 0, released = 0;
+    } clocked_;
+    bool submitClockedShutdown(Operation& op, uint64_t now) noexcept;
+    bool readClockedStatus(Operation& op, uint64_t now) noexcept;
     GroupStop* groupStop_ = nullptr;
     ApplicationIo* boardIo_ = nullptr;
     HardwareWatchdog* watchdog_ = nullptr;

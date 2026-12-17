@@ -273,16 +273,17 @@ namespace {
 //   stop does (beginUrgentOperation cancels the sequence's queued work, then admitUrgent),
 //   leaves queued equal and raises retained, so either rise counts while work is queued. A
 //   release alone lowers retained and runs no turn.
-// - NMT and SYNC: one owner slot each, which an admission makes pending.
+// - NMT, RPDO and SYNC: one owner slot each, which an admission makes pending.
 // Known limits, where the work waits for the next service turn as it did before the dispatch:
-// a withdrawal, a release and an admission between the turns leave both counts equal; a host
-// RPDO frame and raw work have no count here; and an owner turn that another caller runs after
+// a withdrawal, a release and an admission between the turns leave both counts equal; raw
+// work has no count here; and an owner turn that another caller runs after
 // the service turn (the S2 D line's DiscoveryScan through ProbeApp::service) is not in `turn`.
 bool admittedSince(const MotorControlCANOwner::OwnerResources& turn,
                    const MotorControlCANOwner::OwnerResources& now) noexcept {
     if (now.queued && (now.queued > turn.queued || now.retained > turn.retained))
         return true;
-    return (now.nmtPending && !turn.nmtPending) || (now.syncPending && !turn.syncPending);
+    return (now.nmtPending && !turn.nmtPending) || (now.syncPending && !turn.syncPending) ||
+           (now.rpdoPending && !turn.rpdoPending);
 }
 } // namespace
 bool FirmwareProbe::dispatchAdmitted() noexcept {
@@ -290,10 +291,15 @@ bool FirmwareProbe::dispatchAdmitted() noexcept {
         return false;
     // An idle pass costs one resource count instead of an owner turn (about 76000 cycles on the
     // S2 at 240 MHz, 2026-12-05).
-    if (afterTurnKnown_ && !admittedSince(afterTurn_, owner_.resources()))
+    const auto waiting = owner_.resources();
+    if (afterTurnKnown_ && !admittedSince(afterTurn_, waiting))
         return true;
-    // The owner's own last time: at least every admission this pass, and no cutoff moves.
-    const uint64_t now = owner_.lastTimeUs();
+    // RPDO admission does not advance owner time. Sample again so the handoff cannot
+    // predate admission or use an earlier pass time to meet the last SYNC slot.
+    uint64_t now = owner_.lastTimeUs();
+    if (waiting.rpdoPending && (!afterTurnKnown_ || !afterTurn_.rpdoPending) &&
+        !platform_.nowUs(now))
+        return false;
     uint32_t start = 0, end = 0;
     const bool timed = platform_.cycles(start);
     if (!app_.dispatch(now))

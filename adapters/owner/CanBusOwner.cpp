@@ -1624,6 +1624,10 @@ void CanBusOwner::settle(ExternalTx& tx, uint64_t now, bool allowCallback) noexc
     if (transport_.retire && transport_.retire(transport_.context, tx.id, tx.epoch)) {
         if (tx.id.kind == TransportTxId::Kind::SDO)
             services_.noteTxRetired(tx.id.sdo);
+        // Retirement consumes the last possible report. A submitted RPDO may already have
+        // reached the bus. Preserve that uncertainty and any earlier terminal.
+        if (tx.id.kind == TransportTxId::Kind::RPDO && validRpdo(tx.id.rpdo))
+            finishRpdo(RpdoOutcome::TRANSPORT_ERROR, now);
         tx = ExternalTx(); // This exact frame and every future final report are retired.
     }
 }

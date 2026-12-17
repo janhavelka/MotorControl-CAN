@@ -256,3 +256,47 @@ keep urgent admission and reply evidence separate. Adopt that distinction.
 There is no common SYNC operation. FieldCore-node `6cdcfb66` was clean.
 `src/rs485/Rs485Task.cpp::pollModules` runs around transport processing.
 Keep time and service scheduling in the application. Neither sibling changed.
+
+## Ten SYNCs before Shutdown, 17 December
+
+[Run 1074](../bench/20261217-clocked/README.md) replaces the 9.100 s
+idle interval in run 1009 with a ten-slot clock. The operator commissioned
+one type-1 RPDO4, checked release and entered Operational. The new
+`rpdo shutdown10` command requires all ten local SYNC confirmations,
+disarms the producer, admits one 0006 in the last slot and requests 6041
+and 6061 through the ordinary read path after confirmed transmission.
+It never requests the next SYNC or a motion edge.
+
+The RPDO handoff was 5.781 ms after the tenth SYNC handoff, before
+the next nominal instant. The S2 processed TPDO1 with 8031 at +14.425 ms
+and the 6041 response with 8031 at +20.092 ms. The state transition
+without a further SYNC is reproducible with a short gap. Whether the drive
+acted within the nominal interval remains unknown. The type-255 TPDO1
+was asynchronous. These processing times cannot resolve a drive timer,
+internal sampling phase or physical start. Keep a queued start unavailable.
+A future test must resolve within-cycle timing and withdrawal before
+attempting a common trigger.
+
+Two native tests exposed separate problems.
+
+- Suppressing the RPDO transmit report left an admitted operation pending
+  after the transport had retired its last possible report. A later fake
+  report was impossible because the transport had already dropped that
+  request. The owner now completes it as a transport error and preserves
+  possible transmission. The commissioning test covers this path, failed
+  transmission, SYNC loss, disarm, aborted readback and success. It checks
+  the frame sequence and refuses replay.
+- The example checked for newly admitted SDO, NMT and SYNC work at the
+  end of a pass. It missed a newly queued RPDO. The firmware test admitted
+  one at 20 us with a 50 us cutoff and saw zero submissions at 25 us.
+  The firmware now checks the pending flag and samples time again. The
+  same case sends once. A missing clock prevents dispatch and the 50 us
+  case expires unsent. This change followed run 1074. No reduction in
+  device latency is inferred from host timing.
+
+MotorControl-RS at `535bce5`, including the two untracked manifests, is
+unchanged since prompt 51. Keep the distinction between urgent admission
+and result collection in `examples/common/RtuBusOwner.cpp` above.
+FieldCore-node at `4f6b591d` was clean, unchanged since prompt 54.
+`src/rs485/Rs485Task.cpp::pollModules` retains application scheduling.
+Neither sibling supplies synchronous drive semantics.

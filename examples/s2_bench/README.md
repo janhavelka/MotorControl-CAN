@@ -188,8 +188,9 @@ No startup or recovery path arms production. `LOCAL_TX` is local controller
 evidence only, and local disarm is not a motor stop or remote RPDO withdrawal.
 
 `J` changes the stored type only; SYNC production is separately requested.
-No synchronous RPDO start path exists: M09's controlword-only map and Q28's
-buffer-withdrawal evidence are missing. Q27 still gates qualified same-cycle
+The [clocked Shutdown check](../../docs/sync.md#ten-millisecond-shutdown-check)
+uses the isolated controlword map on a released drive. Its 0006 has no
+start edge. A synchronized start still needs buffering and withdrawal evidence. Q27 still gates qualified same-cycle
 samples. Initial specimen observations and exact captures belong in
 [report51](../../docs/reports/prompt_51.md). Prompt54 adds a bounded 30-minute,
 10 ms diagnostic runner; its software support does not establish sustained hardware

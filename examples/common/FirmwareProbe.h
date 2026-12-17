@@ -250,11 +250,12 @@ class FirmwareProbe {
     bool service() noexcept;
     /** Hand off work admitted after this pass's service turn (bench records, console,
      * runtime commands, SYNC) in the same pass: ProbeApp::dispatch, then one promote, both at
-     * the owner's own last time. The owner's queue cutoff counts from admission, so a response
+     * the owner's last time except for a new RPDO, which uses a fresh platform time for
+     * its dispatch cutoff. The owner's queue cutoff counts from admission, so a response
      * timeout shorter than one pass would otherwise expire before the next service turn.
      * Call once per pass after the last admission and before the scheduling idle. It receives
      * nothing, takes no TX report, polls no recovery and copies no TWAI events, so ISR facts
-     * and the receive boundary stay for the next service turn. The time is not fresh: an SDK
+     * and the receive boundary stay for the next service turn. For other work an SDK
      * submission here starts the reply clock at that earlier owner time, which can only
      * shorten the real reply window. With a one-frame SDK queue, promote submits nothing while
      * the frame submitted in this pass's service turn awaits its TX-done event; that frame's
@@ -262,14 +263,14 @@ class FirmwareProbe {
      * The turn runs only when the owner's resource counts show work admitted since the last
      * owner turn this assembly ran: more queued SDO requests, more retained SDO terminals while
      * a request is queued (a withdrawal followed by an admission, as a stop makes), or a newly
-     * pending NMT or SYNC request. Otherwise it costs one resource count and does nothing.
-     * Work the counts cannot show waits for the next service turn, as without this call: host
-     * RPDO frames, a withdrawal plus a release plus an admission between two turns, and an
+     * pending NMT, RPDO or SYNC request. Otherwise it costs one resource count and does nothing.
+     * Work the counts cannot show waits for the next service turn, as without this call: a
+     * withdrawal plus a release plus an admission between two turns, and an
      * admission hidden by an owner turn that another caller ran after this assembly's turn.
      * Work that the last turn could not start is not retried here either. Before the first
      * running service turn, and after a recovery turn, the call always runs its turn.
      * @return True when the owner turn ran or nothing new waited. False, with nothing handed
-     * off, while not running, after a latched progression failure, or when ProbeApp::dispatch
+     * off, while not running, after a latched progression failure, when the RPDO clock fails, or when ProbeApp::dispatch
      * refused; a refusal latches no failure, and the next service turn checks time and
      * progression as usual.
      */
