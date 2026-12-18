@@ -1,52 +1,31 @@
-# Open prompt progress
+# CL86-C qualification progress
 
-**2026-12-17.** Of 78 prompts, 17 are partial and four are pending.
-The [completed prompt archive](archive/v2/README.md) holds the other 57
-verdicts, reports, dependencies and execution history. Resume on `main` under
-[AGENTS.md](../../AGENTS.md). Use the [working index](README.md) for prerequisites.
+**18 December 2026** · [Driver index](driver/README.md) · [Scope](README.md) · [Version 2 archive](archive/v2/README.md)
 
-[What comes next](../roadmap.md#what-comes-next) separates the
-CL86-C work needed before firmware integration from later platform qualification.
-The [December bench record](../bench/20261210-attended/README.md) includes the
-save, restore, reboot and motion trials. The [16 December record](../bench/20261216-targets/README.md)
-covers the standalone persistence reads and RPDO2 experiment.
-Older reports describe their own images.
-
-## Open work
-
-A prompt closes when its own deliverables and checks pass. An inherited
-gate still blocks the dependent feature. A confirmed defect in owned scope
-reopens that prompt as Partial. [Coverage](../coverage.md) separates software
-checks from physical qualification. Q numbers refer to the
-[device conflict table](../device_conflicts.md).
-
-| Prompt | Work | State | Remaining work and inherited gates | Report |
-| --- | --- | --- | --- | --- |
-| 18 | [Explicit PDO remapping](18_pdo_configuration.md) | Partial | Own Q17 gates; no dependents | [Fixed TPDO1 implemented and specimen-observed; remaining Q17 gates](../reports/prompt_18.md); bench continuation [packet 7](../reports/bench_closure_18_33/packet_7.md): typed `EVENT_TIMER` `1800:05` raw 0/100 transition with native and bench callers |
-| 31 | [Stop operations and owner integration](31_stop_actions.md) | Partial | Conditional normal/quick-stop, occupied-channel best effort and retained outcomes are implemented. Q02/Q12 firmware, option/queue/reference effects, unmeasured predecessors and the standalone `605D` read remain. Bench evidence includes moving stops from 001F and 005F on two specimens; it is not a universal stop guarantee. | [Report](../reports/prompt_31.md); [stop contract](../stop_actions.md); [bench record](../hardware_bench.md) |
-| 32 | [Fault clear and device-reference actions](32_fault_reference_actions.md) | Partial | Q13, Q14 and standalone `2301/2302` reads. Packet 17 made the alarm's fault identity explicitly unresolved (D-26, D-27) and removed the "documented resettable FF05" text; packet 18 added the counter baseline. The counter zero ran once on node 2 on 2026-11-04. The [raw November13 review](../reports/prompt_50_fault_evidence.json) retains initial failed trial5323, nine later explicit `2301` attempts (eight later clear reports, one recurrence), and eleven controlword attempts with released reports in later separate acquisitions. These mode3/FF05 observations qualify no other firmware/fault or physical behavior | [Conditional clear/zero operations, retained evidence and coordinate withdrawal](../reports/prompt_32.md); packets [17](../reports/handoff_19_33/packet_17.md) and [18](../reports/handoff_19_33/packet_18.md) |
-| 33 | [Finite position operations](33_position_moves.md) | Partial | Absolute/relative lifecycles and exact target preparation are implemented. Standalone signed `607A` read implemented under Q20. Q02/Q04/Q05/Q10/Q11/Q12 acceptance, scale, relative-base, completion and stop facts remain scoped to the selected firmware/evidence. Bench success is distinct from independent physical qualification. | [Report](../reports/prompt_33.md); [position contract](../position_parameters.md); [bench record](../hardware_bench.md) |
-| 47 | [Finite hardware qualification](47_hardware_finite.md) | Partial | Camera measurements cover selected travel, direction and stopping cases. Holding torque, electrical evidence and method-specific homing still need independent observations. | [Campaign, fixes and exact remaining measurements](../reports/prompt_47.md) |
-| 48 | [Failure load and related-model qualification](48_hardware_stress.md) | Partial | Two CL86-C specimens only. December included unplug, boot, save and restore tests. Related models and independent physical fault and link evidence remain open. | [Finite read/load work and exact pending campaigns](../reports/prompt_48.md) |
-| 51 | [Host SYNC producer and synchronous PDO operation](51_sync_producer.md) | Partial | Finite SYNC and type-1 TPDO1 work on the S2 fixture. Node 1 exposed the last RPDO2 target and acted on RPDO4 Shutdown without another SYNC in [both 10 ms trials](../bench/20261217-clocked/README.md). Both cold restarts restored the original map. [Final readback](../bench/20261217-clocked/README.md#second-restoration) matched all 190 communication and 44 readiness readings. Q27 sample time, Q28 within-cycle timing, withdrawal and a common start remain open. | [Finite producer, typed TPDO1 type experiment and remaining trials](../reports/prompt_51.md) |
-| 54 | [Hardware qualification of SYNC, motion changes and multi-axis operation](54_hardware_sync_multiaxis.md) | Partial | Both drives moved concurrently (HM1 to HM3, HM5). [Independent starts](../bench/20261217-pair/README.md) were about 0.23 s apart in one console run. The [10 ms capture](../bench/20261208-attended/README.md) passed for 30 minutes. HM6 common start and skew, HM4, HM7 to HM9, repeatability and wired stops remain separate. | [Report54](../reports/prompt_54.md) |
-| 57 | [Regular enable, release, mode select and firmware identity policy](57_regular_drive_operations.md) | Partial | Both nodes retained the saved heartbeat across a cold restart. A camera caught shaft movement during word 7 (S57). Release from `8033/0001`, `0037/0000` and mode 3 enabled idle still needs evidence, as does post-boot torque. | [Report](../reports/prompt_57.md) |
-| 58 | [Measured records through the library API and the console](58_measured_records.md) | Partial | 42, 57. Software complete and checked (final code `14d8b7a2`, CI 45747617761): record codec with CRC-32, record checks that never widen, load/show/use/drop through `ProbeMotion`, console `record` commands with NVS, Preferences and file hooks, three reviewed records (enable and relative position open; velocity closed until `2201` is measured). Remaining: the velocity record's `2201` basis (prompt 59 or 66). 2026-12-05 (prompt 66): bench exit step run. The three records loaded and bound from the console (run 287); the first console enable ended `OBSERVATION_SCOPE` inside word 7's `6064` transient, fixed in `427716ab` (word 15 waits out a 1 s settle); on `d05b3787` the record-bound enable (runs 330, 343), relative move (344), velocity refusal before TX (`arming_reads_replaced_arm_again`; `BASIS` stays host-tested), release, show and drop (333, 345) all passed; run 068's own capture read `2201=03E8`, for the record reviewer | [Report](../reports/prompt_58.md) |
-| 59 | [Velocity in full range and in both directions](59_velocity_range_direction.md) | Partial | 35, 52, 58; range probe, `2201` write, speed, edge-acceleration, subdivision and node 2 position runs done early on 2026-11-13 ([report](../reports/2026-11-13_velocity_limits_and_fault_recovery.md)); reverse run on both nodes to −3000 rpm, clean (shaft direction unobserved; node 2 on 2026-11-16); node 1 position ladder 300 to 3000 rpm, arrival ±1 count (2026-11-16, [report](../reports/2026-11-16_hil_campaign.md)); enable-fault state (S21) investigated, cleared only by a power cycle ([report](../reports/2026-11-13_enable_fault_state.md)); prompt 58 records owed. 2026-12-05 (prompt 66, node 1, `2201=25600`, 2000 ms ramps): 4250 rpm clean (`606C` 4215), 4375 rpm FF05 about 0.6 s after the ramp, cleared by the controlword reset; a later mode 1 enable was clean (no S21); `2201=1000` and mode 1 restored ([report](../reports/prompt_66.md#prompt-59-last)) | - |
-| 60 | [User units for speed and acceleration](60_user_units.md) | Partial | 10, 59. Software complete and checked (final code `05564001`, CI 45981612252): exact acceleration-to-ramp conversion (`prepareRampTime`), Lichuan acceleration ramps for starts from rest inside the measured box (`prepareAccelerationRamp`, `RampSource` placement checks), console speed and acceleration in user units; ramp law from rest measured on the retained records. The user-unit move and velocity checks remain open. [Runs 700 and 702](../bench/20261210-attended/README.md) measured deceleration for two short moves. Speed-change and homing ramps need separate evidence. | [Report](../reports/prompt_60.md) |
-| 61 | [Node setting, bitrate procedure, command-PDO maps and save trials](61_drive_configuration.md) | Partial | Both nodes retained 1017 after cold restart. Factory restore, DIP and bitrate trials ran. RPDO4 readback and asynchronous 000B observed. Keep requested-route confirmation (S28), command-read restrictions (Q20), saved-field coverage and RPDO timer behavior separate. | [Report](../reports/prompt_61.md) |
-| 66 | [Hardware qualification of self-repair, regular operations and configuration](66_hardware_regular_operation.md) | Partial | Owner revised the mixed run to four hours. Image P ran 4.12 h with six resumes and 40 nonzero step exits. Keep the interruptions and outstanding policy cases explicit. | [Report](../reports/prompt_66.md) |
-| 67 | [ESP32-S3, PSRAM and further MCU qualification](67_s3_psram_qualification.md) | Pending | 53, 56, 65; waits for the user's S3 boards | - |
-| 70 | [Startup checks, application settings storage and reboot handling examples](70_startup_settings_reboot.md) | Partial | MCU storage and software reset, PC8 drive reboot recheck, startup acknowledgment and later boot-up recovery ran. Explicit startup write options and task-watchdog reset evidence (S32) remain. | [Report 70](../reports/prompt_70.md) |
-| 71 | [Hardware qualification of the application examples](71_hardware_application_examples.md) | Pending | 66, 69, 70; hardware trials wait for the user's wiring; S3 after 67; policy soak resumes after 74 (evidence gate) | - |
-| 74 | [Reference self-repair example: presence, retries, reconciliation and recovery](74_reference_self_repair_example.md) | Partial | B11 exercised a real outage and explicit reuse acceptance after a flash. Short and long unplug with uninterrupted policy operation remain distinct tests. | [report](../reports/prompt_74.md) |
-| 76 | [PSRAM-aware storage placement, stacks and memory reporting](76_psram_storage_placement.md) | Pending | 53, 56, 75; S3 board trials stay with prompt 67 | - |
-| 77 | [Switch-ready limits and homing: input facts, limit admission, soft-limit state and deferred switch trials](77_switch_ready_homing_limits.md) | Partial | Typed input and limit admission, host travel guard, reversible DI settings and protocol 19 bench routes. B1–B3 have two-node evidence, with final readbacks equal to the original snapshots. All five B4 cases run through the native owner. The physical fixture still needs an independently qualified travel witness. O1–O4 require the owner. Drive reaction, direction and soft-limit domain remain gated. | [Report](../reports/prompt_77.md) |
-| 78 | [Receive throughput up to the S2's practical limit](78_receive_throughput.md) | Pending | 54, 55, 56; the user's 2026-11-19 question; bench load limited to the two drives (about 2000 to 2500 frames/s), a full-bus generator test deferred. No step run. Baseline from prompt 66 on 2026-12-05 (image `76fa63b3`): idle pass work mean 844 us at 1000 Hz with no traffic (335 us on `d89fddd4`), about 500 Hz with heartbeats and 333 Hz with the console open; 10 ms SYNC with both TPDO1 at type 1 missed at slot 0, 20 ms passed 250 slots. The [December 8 capture](../bench/20261208-attended/README.md) later covered 30 minutes at 10 ms. Pass cost (S33) and receive-throughput trials remain open. | - |
+Continue on `main` tracking `origin/main`. The driver plan replaces the
+21 open assignments at `30b976e4`. Version 2 retains 57 completed, 17
+partial and four pending verdicts. Superseding a prompt grants no support.
+The [optional index](optional/README.md) separates firmware policy and
+additional platforms. No new firmware or live bench run was part of this reorganization.
 
 ## Next ready
 
-Start with the [pre-integration checks](../roadmap.md#what-comes-next).
-Keep unresolved drive behavior behind its [feature gate](../device_conflicts.md).
-Use the current fixture state before any new trial. Earlier measurements and
-acknowledged writes alone cannot establish what the drives will do after restart.
+Start with P7. The source checks and ownership inventory are ready.
+Reconcile public operations, runnable examples and existing captures first.
+Work on real gaps in the order below. An unavailable switch fixture or
+bus recorder affects only the dependent tests.
+
+| ID | Assignment | State | Existing evidence and next result |
+| --- | --- | --- | --- |
+| P7 | [Coverage](driver/P7_coverage.md) | Partial | [Drive audit](../audit/2026-12-18_cl86_drive.md) and [CANopen audit](../audit/2026-12-18_cl86_canopen.md). Reconcile all 202 EDS entries and 53 manual items against actual calls and tests. |
+| P1 | [Enable and stops](driver/P1_enable_stop.md) | Partial | [Shaft observations](../bench/20261209-attended/README.md). Decide release cases and measure torque and movement after quick stop and reboot. |
+| P2 | [Motion](driver/P2_motion.md) | Partial | [Speed and ramp evidence](../reports/prompt_60.md). Finish velocity records and user-unit trials with independent travel checks. |
+| P3 | [Configuration](driver/P3_configuration.md) | Partial | [Both heartbeats retained](../reports/prompt_61.md). Resolve requested-address confirmation, saved address and remaining field retention. |
+| P5 | [Faults](driver/P5_faults.md) | Partial | [Fault cases](../reports/prompt_32.md). Reconcile reset routes, fault history, reference effects and uncertain results after loss. |
+| P4 | [PDO and synchronization](driver/P4_sync.md) | Partial | [Both Shutdown experiments restored](../bench/20261217-clocked/README.md#second-restoration). Verify buffering and withdrawal before attempting a common start. |
+| P6 | [Homing and I/O](driver/P6_homing_io.md) | Partial | [Input baseline and host tests](../reports/prompt_77.md). Physical switches, electrical outputs, tuning evidence, homing and drive limits remain. |
+| P8 | [Handoff](driver/P8_handoff.md) | Pending | [Minimal consumer](../../examples/minimal_idf/README.md) builds. Exercise the installed packages on hardware and publish the supported subset and exclusions in the repository. |
+
+Use the [coverage guide](../coverage.md), [backlog](../backlog.md) and
+[roadmap](../roadmap.md) for cross-cutting issues. Update the linked evidence
+when a result changes. A package marked Complete needs a linked package report.

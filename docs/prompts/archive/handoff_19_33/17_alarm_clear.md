@@ -4,7 +4,7 @@ Execute this packet fully. Apply [COMMON.md](COMMON.md).
 
 # Packet 17: Finish explicit alarm clearing and retained fault evidence
 
-Prerequisites: packets 15 and 16's usable action/session contracts and packet 11's diagnostic path. Resume the alarm-clear portion of [prompt 32](../../32_fault_reference_actions.md). Device counter clear is packet 18; persistence, factory restore and homing are outside this packet.
+Prerequisites: packets 15 and 16's usable action/session contracts and packet 11's diagnostic path. Resume the alarm-clear portion of [prompt 32](../v2/32_fault_reference_actions.md). Device counter clear is packet 18; persistence, factory restore and homing are outside this packet.
 
 ## Read the implementation and exact fault claims
 

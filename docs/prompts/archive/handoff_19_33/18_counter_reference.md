@@ -4,7 +4,7 @@ Execute this packet fully. Apply [COMMON.md](COMMON.md).
 
 # Packet 18: Finish device-zero behavior and reference invalidation
 
-Prerequisites: packet 17's action/history contract and packet 12's checked configuration/reference path; use packet 11's HIL diagnostics. Resume the device-reference portion of [prompt 32](../../32_fault_reference_actions.md). This packet does not implement homing, arbitrary device-position assignment, host-origin manipulation or persistence.
+Prerequisites: packet 17's action/history contract and packet 12's checked configuration/reference path; use packet 11's HIL diagnostics. Resume the device-reference portion of [prompt 32](../v2/32_fault_reference_actions.md). This packet does not implement homing, arbitrary device-position assignment, host-origin manipulation or persistence.
 
 ## Inspect current code and evidence
 

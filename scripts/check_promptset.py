@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline integrity checks for the planning package, not the future library."""
+"""Offline checks for driver packages, historical prompts and retained sources."""
 
 import argparse
 from collections import Counter
@@ -320,12 +320,12 @@ def main():
     check_records(evidence, evidence_manifest.get("files", []), "RS audit evidence")
 
     prompts = root / "docs/prompts"
-    # Completed prompts move here behind a do-not-execute banner. Their SEQUENCE entries
-    # stay, so ids, dependencies and original-stage ownership remain checked.
+    # V2 preserves all original dependency and source contracts, including the
+    # last verdict of each prompt superseded by the CL86-C work packages.
     archive = prompts / "archive/v2"
-    sequence = read_json(prompts / "SEQUENCE.json")
+    sequence = read_json(archive / "SEQUENCE.json")
     entries = sequence.get("prompts", [])
-    require(sequence.get("version") == 2, "Expected active promptset version 2")
+    require(sequence.get("version") == 2, "Expected historical promptset version 2")
     ids = [entry.get("id") for entry in entries]
     require(bool(ids) and ids == list(range(1, len(ids) + 1)),
             "Prompt IDs must be consecutive integers starting at 1")
@@ -333,30 +333,27 @@ def main():
     require(len(names) == len(set(names)), "Duplicate prompt filename in sequence")
     require(all(isinstance(entry.get("archived", False), bool) for entry in entries),
             "SEQUENCE.json archived flags must be true or false")
-    archived = [entry.get("archived") is True for entry in entries]
-    stages = [(archive if flag else prompts) / name for name, flag in zip(names, archived)]
-    counts["stages"] = len(stages)
-    counts["archived_stages"] = sum(archived)
-    actual_names = {path.name for path in prompts.glob("*.md")
-                    if re.match(r"^\d+_", path.name)}
-    require(actual_names == {name for name, flag in zip(names, archived) if not flag},
-            "Active numbered files must exactly match SEQUENCE.json (no retired stages)")
-    archived_names = {path.name for path in archive.glob("*.md")
-                      if re.match(r"^\d+_", path.name)}
-    require(archived_names == {name for name, flag in zip(names, archived) if flag},
-            "Archived numbered files must exactly match archived SEQUENCE.json entries")
+    require(all(entry.get("archived") is True for entry in entries),
+            "All version 2 entries must be archived")
+    stages = [archive / name for name in names]
+    counts["stages"] = counts["archived_stages"] = len(stages)
+    superseded = {entry["id"]: entry["superseded"] for entry in entries if "superseded" in entry}
+    counts["superseded_stages"] = len(superseded)
+    require(len(stages) == 78 and Counter(superseded.values()) == {"Partial": 17, "Pending": 4},
+            "Preserve 57 completed, 17 partial and 4 pending v2 verdicts")
+    require(not any(re.match(r"^(?:P)?\d+_", path.name) for path in prompts.glob("*.md")),
+            "The prompt root must not contain numbered files")
+    archived_names = {path.name for path in archive.glob("*.md") if re.match(r"^\d+_", path.name)}
+    require(archived_names == set(names), "Archived numbered files must exactly match the v2 sequence")
     source_stages = set()
     stage_ids = {stage.resolve(): number for stage, number in zip(stages, ids)}
-    # Open prompts have a short index and a separate progress table. The archive
-    # combines both in one row, preserving each dependency and completion verdict.
-    def prompt_rows(path, label, completed, columns):
+
+    def table(path, label, expected, columns):
         require(path.is_file(), label + ": missing prompt table " + str(path))
         content = path.read_text(encoding="utf-8") if path.is_file() else ""
-        if not completed:
-            require("](archive/v2/README.md)" in content, label + ": missing archive link")
-        rows = re.findall(r"^\| (\d+) \|(.*)$", content, flags=re.MULTILINE)
-        expected = [str(n) for n, flag in zip(ids, archived) if flag == completed]
-        require([n for n, _ in rows] == expected, label + ": prompt rows do not match numeric sequence")
+        rows = re.findall(r"^\| (P?\d+) \|(.*)$", content, flags=re.MULTILINE)
+        require([n for n, _ in rows] == list(map(str, expected)),
+                label + ": prompt rows do not match sequence")
         result = {}
         for n, row in rows:
             cells = [cell.strip() for cell in row.split("|")]
@@ -366,24 +363,66 @@ def main():
             result[n] = cells[:-1]
         return result
 
-    index = prompt_rows(prompts / "README.md", "index", False, 3)
-    progress = prompt_rows(prompts / "PROGRESS.md", "progress", False, 5)
-    history = prompt_rows(archive / "README.md", "archive", True, 6)
-    for entry, stage, flag in zip(entries, stages, archived):
+    active = read_json(prompts / "SEQUENCE.json")
+    packages = active.get("packages", [])
+    order = [item.get("id") for item in packages]
+    require(active.get("version") == 3 and active.get("scope") == "CL86-C" and
+            order == ["P7", "P1", "P2", "P3", "P5", "P4", "P6", "P8"],
+            "Expected the eight CL86-C driver packages in execution order")
+    counts["driver_packages"] = len(order)
+    for page in ("README.md", "PROGRESS.md"):
+        path = prompts / page
+        content = path.read_text(encoding="utf-8") if path.is_file() else ""
+        require("](archive/v2/README.md)" in content and "](driver/README.md)" in content,
+                page + ": link the archive and driver index")
+        require(not re.search(r"^\| \d+ \|", content, re.MULTILINE),
+                page + ": historical prompt in working index")
+    driver = prompts / "driver"
+    index = table(driver / "README.md", "driver", order, 4)
+    progress = table(prompts / "PROGRESS.md", "progress", order, 4)
+    optional = active.get("optional", [])
+    table(prompts / "optional/README.md", "optional", optional, 3)
+    require(optional == [47, 48, 54, 66, 67, 70, 71, 74, 76, 78],
+            "Keep the consumer and platform assignments in the optional index")
+    require({path.name for path in driver.glob("*.md")} ==
+            {"README.md"} | {Path(item.get("file", "")).name for item in packages},
+            "Driver files must exactly match SEQUENCE.json")
+    owned = set()
+    for item in packages:
+        key = item.get("id", "")
+        name = item.get("file", "")
+        sources = item.get("v2", [])
+        require(sources and sources == sorted(set(sources)), key + ": missing or repeated v2 source")
+        owned.update(sources)
+        if not re.fullmatch(r"driver/" + re.escape(key) + r"_[a-z0-9_]+\.md", name):
+            errors.append(key + ": invalid driver filename")
+            continue
+        work, origin, fixture = index.get(key, ("", "", ""))
+        assignment, state, evidence = progress.get(key, ("", "", ""))
+        require("](" + Path(name).name + ")" in work and "](" + name + ")" in assignment,
+                key + ": driver index and progress must link the assigned file")
+        require(origin == ", ".join(map(str, sources)), key + ": v2 source mapping differs")
+        require(state in {"Pending", "In progress", "Partial", "Blocked", "Complete"} and fixture and evidence,
+                key + ": missing status, fixture or evidence")
+        require(state != "Complete" or ("](../reports/" in evidence and "](../bench/" in evidence),
+                key + ": completion requires report and bench evidence")
+        path = prompts / name
+        body = path.read_text(encoding="utf-8") if path.is_file() else ""
+        require(body.startswith("# " + key + " ") and "](../COMMON.md)" in body and
+                "](../archive/v2/README.md)" in body, key + ": missing driver title or contract")
+        for heading in ("Evidence", "Work", "Exit"):
+            require("## " + heading in body.splitlines(), key + ": missing " + heading)
+    require(owned | set(optional) == set(superseded), "Every superseded prompt needs a destination")
+    require(set(optional) - owned == {67, 76, 78}, "Keep platform-only work outside the driver")
+    history = table(archive / "README.md", "archive", ids, 6)
+    for entry, stage in zip(entries, stages):
         number = entry.get("id")
         require(bool(re.fullmatch(r"[1-9]\d*_[a-z0-9_]+\.md", stage.name))
                 and stage.name.split("_", 1)[0] == str(number),
                 "Invalid natural-number prompt filename: " + stage.name)
         dependencies = entry.get("depends_on", [])
         expected_dependencies = ", ".join(str(value) for value in dependencies) or "None"
-        work, prerequisites = (history if flag else index).get(str(number), ("", ""))[:2]
-        if flag:
-            state = history.get(str(number), ("", "", ""))[2]
-        else:
-            progress_work, state = progress.get(str(number), ("", ""))[:2]
-            require("](" + stage.name + ")" in progress_work, stage.name + ": missing progress link")
-            require(state in {"Pending", "In progress", "Partial", "Blocked"},
-                    stage.name + ": active prompt must have an open state")
+        work, prerequisites, state = history.get(str(number), ("", "", ""))[:3]
         require("](" + stage.name + ")" in work, stage.name + ": missing index link")
         require(prerequisites == expected_dependencies,
                 stage.name + ": index prerequisites differ from sequence")
@@ -401,16 +440,18 @@ def main():
             continue
         content = stage.read_text(encoding="utf-8")
         # Links in an archived copy are written from archive/v2, two folders below the contracts.
-        prefix = ""
-        if flag:
-            prefix = "../../"
+        prefix = "../../"
+        if number in superseded:
+            require(state == "Superseded (" + superseded[number] + ")" and content.startswith("> Superseded "),
+                    stage.name + ": preserve superseded verdict and banner")
+        else:
             require(state == "Complete" or state.startswith("Complete "),
-                    stage.name + ": only a Complete prompt may be archived")
-            banner = re.match(r"(?:>[^\n]*\n)+\n", content)
-            require(banner is not None and "Do not execute this copy" in banner.group(),
-                    stage.name + ": archived prompt lacks its do-not-execute banner")
-            if banner:
-                content = content[banner.end():]
+                    stage.name + ": preserve the Complete verdict")
+        banner = re.match(r"(?:>[^\n]*\n)+\n", content)
+        require(banner is not None and "Do not execute this copy" in banner.group(),
+                stage.name + ": archived prompt lacks its do-not-execute banner")
+        if banner:
+            content = content[banner.end():]
         require(content.startswith("# Prompt {} ".format(number)),
                 stage.name + ": title must identify the current prompt number")
         require("[COMMON.md](" + prefix + "COMMON.md)" in content,

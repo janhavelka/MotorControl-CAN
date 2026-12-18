@@ -4,7 +4,7 @@
 
 Apply [COMMON.md](../../COMMON.md). Prerequisites: [49](49_documentation_package_audit.md).
 
-Physical claims additionally require the relevant completed evidence from [47](../../47_hardware_finite.md) and [48](../../48_hardware_stress.md).
+Physical claims additionally require the relevant completed evidence from [47](47_hardware_finite.md) and [48](48_hardware_stress.md).
 
 ## Objective and boundaries
 

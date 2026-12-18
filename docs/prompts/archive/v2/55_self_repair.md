@@ -17,7 +17,7 @@ with the 'one frame no drive answers' problem - check that together".
 
 Revised scope (2026-11-17). The user asked for the policies to be implemented as a reference solution in the examples,
 taken from FieldCore-node's RS485 handling, with "more responsibility on the end user of this firmware with possible
-optional settable guards" (verbatim in [prompt 74](../../74_reference_self_repair_example.md)). This prompt therefore delivers
+optional settable guards" (verbatim in [prompt 74](74_reference_self_repair_example.md)). This prompt therefore delivers
 only the library primitives that prompt 74's example module uses; the presence state machine, retry policy,
 reconciliation, the controller-restart schedule and optional fault clear are prompt 74's, its one policy
 implementation. The [FieldCore-node audit](../../../reports/2026-11-17_fieldcore_rs485_audit.md) replaces the earlier

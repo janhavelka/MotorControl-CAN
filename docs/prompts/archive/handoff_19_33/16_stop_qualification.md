@@ -4,7 +4,7 @@ Execute this packet fully. Apply [COMMON.md](COMMON.md).
 
 # Packet 16: Qualify and finish the stop path on the actual fixture
 
-Prerequisites: packet 7's repaired stop/urgent mechanism, packet 11's HIL diagnostics and packet 15's usable enable/state evidence. This resumes [prompt 31](../../31_stop_actions.md). A completed prompt-33 motion engine is not required: an isolated packet-29 experiment may supply one bounded trigger to investigate stopping.
+Prerequisites: packet 7's repaired stop/urgent mechanism, packet 11's HIL diagnostics and packet 15's usable enable/state evidence. This resumes [prompt 31](../v2/31_stop_actions.md). A completed prompt-33 motion engine is not required: an isolated packet-29 experiment may supply one bounded trigger to investigate stopping.
 
 ## Read and challenge the current implementation
 

@@ -40,7 +40,7 @@ time to allow control of a user-set number of drives".
   - 127 CANopen node IDs, or 125 with the owner's 8-bit slot index.
 - **Correction 2026-11-17 ([promptset audit](../prompts/archive/v2/audit.md) A05):** memory is still a limit with PSRAM. A
   complete `AxisSession` embeds pending and urgent work, both stop contexts and the live move contexts, so it stays
-  in internal RAM ([prompt 76](../prompts/76_psram_storage_placement.md), item 1), and internal RAM bounds the axis
+  in internal RAM ([prompt 76](../prompts/archive/v2/76_psram_storage_placement.md), item 1), and internal RAM bounds the axis
   count. The PSRAM candidates are detached result and history copies, record and trace rings, and scratch.
 
 ## Method
@@ -214,7 +214,7 @@ runtime-span form, so the lead should record that as a decision, or choose spans
 Correction 2026-11-17 ([promptset audit](../prompts/archive/v2/audit.md) A05): the last row is wrong for any object that holds a
 live operation, stop or urgent context. `AxisSession` embeds both stop contexts, the urgent work and the live move
 contexts, and [`StartupColdStorage.h`](../../examples/common/StartupColdStorage.h) already excludes active axis
-contexts and reserved stop storage. [Prompt 76](../prompts/76_psram_storage_placement.md) keeps every live session
+contexts and reserved stop storage. [Prompt 76](../prompts/archive/v2/76_psram_storage_placement.md) keeps every live session
 and operation context internal; only detached copies, rings and scratch are cold.
 
 ### How an S3 application places storage (application code, never the core)
@@ -313,7 +313,7 @@ The table gives the smaller of the two.
 | S3 with 8 MB PSRAM | About 125 | About 125 | About 125 | Bound by the slot index, not by memory |
 
 Correction 2026-11-17 ([promptset audit](../prompts/archive/v2/audit.md) A05): the two PSRAM rows assume the per-axis objects
-move to PSRAM. Under [prompt 76](../prompts/76_psram_storage_placement.md) every live session stays internal, so with
+move to PSRAM. Under [prompt 76](../prompts/archive/v2/76_psram_storage_placement.md) every live session stays internal, so with
 PSRAM the count stays near the rows without it (about 7, 13 with B03) until prompt 76 measures its placement table.
 
 How the S3 heap of about 312000 bytes is computed:

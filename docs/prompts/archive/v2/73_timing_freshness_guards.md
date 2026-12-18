@@ -101,7 +101,7 @@ Facts (code at the time of writing; recheck before changing):
    names the guard and its value.
 4. **Freshness from the bus, not from polling.** TPDO samples (event timer or SYNC) replace an SDO cycle only for the
    fields a decision needs, and only from routes whose actual map the application configured explicitly and confirmed
-   ([prompt 18](../../18_pdo_configuration.md)'s typed sequences; never an implicit remap) and whose samples prompt 17's
+   ([prompt 18](18_pdo_configuration.md)'s typed sequences; never an implicit remap) and whose samples prompt 17's
    qualification accepts. Each decision has a recorded minimum field set (stop naming on the TPDO path: `2100`, `6041`,
    `6061`, five bytes in three entries, narrower than the SDO STATUS and MONITORS blocks `prepareStop` takes today, so
    `prepareStop` gains a TPDO-report input); prefer one reviewed TPDO that carries a decision's whole set. Where a set spans TPDOs, the

@@ -2,7 +2,7 @@
 
 # Prompt 52 Changes of velocity, ramps and targets during motion
 
-Apply [COMMON.md](../../COMMON.md). Prerequisites: [29](29_device_evidence.md), [33](../../33_position_moves.md), [35](35_velocity.md), [42](42_cli_motion_routes.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [29](29_device_evidence.md), [33](33_position_moves.md), [35](35_velocity.md), [42](42_cli_motion_routes.md).
 
 ## Objective and boundaries
 
@@ -23,7 +23,7 @@ update after the current curve, 1: update immediately) with arrows only from `00
 documented are bit 9, a set-point buffer, what clearing bit 4 does during a curve, and whether a `60FF` change while
 running takes effect. The EDS allows `6040`, `607A`, `6081`, `6083`, `6084` and `60FF` in PDOs. The library refuses
 immediate update today because a second set-point needs bit 4 to fall during the curve. Negative velocity as such is
-[prompt 59](../../59_velocity_range_direction.md)'s work (the user asked on 2026-11-12 for velocity mode to allow it once the
+[prompt 59](59_velocity_range_direction.md)'s work (the user asked on 2026-11-12 for velocity mode to allow it once the
 datasheet treatment is settled or measured); a relative change mid-curve, reversal and a `60FF` sign change or zero
 during a run stay refused here until measured (backlog F15).
 

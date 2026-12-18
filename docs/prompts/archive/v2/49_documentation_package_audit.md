@@ -4,7 +4,7 @@
 
 Apply [COMMON.md](../../COMMON.md). Prerequisites: [42](42_cli_motion_routes.md), [44](44_python_campaigns.md), [46](46_consumer_contrasts.md).
 
-Prompts [47](../../47_hardware_finite.md) and [48](../../48_hardware_stress.md) supply only physical claims their actual evidence supports; they are not prerequisites for an honest software-candidate audit.
+Prompts [47](47_hardware_finite.md) and [48](48_hardware_stress.md) supply only physical claims their actual evidence supports; they are not prerequisites for an honest software-candidate audit.
 
 ## Objective and boundaries
 

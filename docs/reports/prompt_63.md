@@ -13,7 +13,7 @@ statusword samples on both sides of the test on two CL86-C drives of one firmwar
 - Consumed artifacts: prompt 46 (Complete software scope; non-CANopen consumer fixtures), prompt 55 (Complete;
   owner restart entry point, reuse policy and presence). Both artifacts exist and their checks passed. Prompt 51
   (Partial) supplies the SYNC producer whose arming item 5 must observe; its schedule exists.
-- Shared seam: [canopen_shared](../prompts/canopen_shared/README.md) S9 (identifier plan, route, raw transmit) is
+- Shared seam: [canopen_shared](../prompts/optional/canopen_shared/README.md) S9 (identifier plan, route, raw transmit) is
   this prompt; the MKS SERVO CAN set waits on its exclusive-domain part.
 
 ## Source audit (stage (a), 2026-12-02)

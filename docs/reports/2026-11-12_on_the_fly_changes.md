@@ -20,7 +20,7 @@ statement), **measured** (drive reports on the S2 bench, two specimens of one fi
 | --- | --- |
 | [Position.h](../../include/MotorControlCAN/profiles/lichuan_c/Position.h) `MoveProfile::immediateUpdate` | Bit 5 (`003F`, `007F`) returns `UNSUPPORTED`, `MoveError::CAPABILITY`, before any work ([Position.cpp](../../src/profiles/lichuan_c/Position.cpp) lines 364-367) |
 | Same header, `RelativeBase` comment | A move is admitted only from an idle drive and "never puts an edge into a running curve" |
-| DEC-8 ([prompt 33](../prompts/33_position_moves.md), [audit](../prompts/PROMPTSET_AUDIT_34_50_2026-11-02.md)) | Bit 4 is held (`001F`/`005F`) until the move is terminal, then `000F` is written as its own step, because the mode-1 falling edge is unspecified |
+| DEC-8 ([prompt 33](../prompts/archive/v2/33_position_moves.md), [audit](../prompts/PROMPTSET_AUDIT_34_50_2026-11-02.md)) | Bit 4 is held (`001F`/`005F`) until the move is terminal, then `000F` is written as its own step, because the mode-1 falling edge is unspecified |
 | [Velocity.h](../../include/MotorControlCAN/profiles/lichuan_c/Velocity.h) `VelocityContext` | One `PreparedVelocityTarget rate`; `60FF`, `6083`, `6084` written once each; `stopDueUs` fixed at preparation |
 | [cli_contract.md](../cli_contract.md), prompt 42 section | `speed`, `accel`, `decel` are host intent for the next move; `velocity` has no change route; `cancel` of a velocity run is refused |
 | [Night soak](2026-11-12_night_soak.md) | "Not testable: changing speed on the fly"; series used successive moves at 6 to 300 rpm and runs at 6 to 60 rpm instead |

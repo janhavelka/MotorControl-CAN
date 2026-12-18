@@ -9,7 +9,7 @@ host tests are on `main`. Every bench item ran on the S2 with both CL86-C drives
 
 [Prompt 55](../prompts/archive/v2/55_self_repair.md) as revised on 2026-11-17 (primitives only; the
 presence state machine, retry policy, reconciliation, restart schedule and opt-in fault clear
-are [prompt 74](../prompts/74_reference_self_repair_example.md)'s). The user's planning commits
+are [prompt 74](../prompts/archive/v2/74_reference_self_repair_example.md)'s). The user's planning commits
 `97eaf0d8` and `28598674` extended it with the
 [communication practice](../communication_practice.md) rules C2 (bus faults are interface
 facts), C3 (evidence classes), C5 (controller error counters are bus evidence), C7 (hardware
@@ -129,7 +129,7 @@ A refused readiness attempt record (no CAN traffic) was deleted by the lead by m
   `SdoReuse::markerResponseTimeoutUs` is set (documented); the bench route sets none.
 - Not run: a shared-console `drv bus` reading. Q18 stays unqualified; backlog D14, H04 and T04
   keep the obligations an independent observer would settle ([backlog](../backlog.md)).
-  [Prompt 74](../prompts/74_reference_self_repair_example.md) owns the presence, retry,
+  [Prompt 74](../prompts/archive/v2/74_reference_self_repair_example.md) owns the presence, retry,
   reconciliation and restart policy built on these primitives.
 - Prompt 66 campaign, 2026-12-05, S2 bench, both nodes released ([report](prompt_66.md)):
   - Image `736ce271`, no console: at a 3000 us response budget, 853 reads in 20 s ended `TIMEOUT` with

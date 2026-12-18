@@ -1,6 +1,13 @@
-# Concrete Lichuan evidence for the numbered prompts
+# Concrete Lichuan evidence for the driver packages
 
-This reading map includes the 24 October enrichment and [28 October corrections](../audit/PROMPTSET_REVIEW_2026-10-28.md). The detailed notes below preserve source claims and disagreements; they are **not** the reviewed production ledger that prompts 2 and 3 must create. Read only the groups owned by the current prompt, reopen their cited original pages/EDS sections and apply COMMON's correction loop. No reference example authorizes traffic to a connected motor.
+Use the [driver index](driver/README.md) to choose work. The numbers below
+refer to the [v2 archive](archive/v2/README.md). These notes retain the
+24 October review and [28 October corrections](../audit/PROMPTSET_REVIEW_2026-10-28.md).
+Read the [reviewed ledger](../reference/lichuan_objects.json), [drive audit](../audit/2026-12-18_cl86_drive.md)
+and [CANopen audit](../audit/2026-12-18_cl86_canopen.md). Reopen the cited
+original pages and EDS sections for the selected procedure. Follow the
+[correction rules](COMMON.md) for disagreements. No reference example
+authorizes traffic to a connected motor.
 
 ## Evidence and ownership
 

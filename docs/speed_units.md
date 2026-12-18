@@ -379,13 +379,13 @@ The example console mirrors the API ([CLI contract](cli_contract.md)):
 
 ## What prompts 59 and 60 add
 
-[Prompt 59](prompts/59_velocity_range_direction.md) measures the drive: a full-range ladder in both modes up to
+[Prompt 59](prompts/archive/v2/59_velocity_range_direction.md) measures the drive: a full-range ladder in both modes up to
 3000 rpm and an attended probe above it, a pulse-rate grid at `2201` = 1000, 4000, 10000, 25600 and 51200 (so whether
 rpm stays motor rpm and where any pulse ceiling lies), the ramp law (time to speed and stop distance at several rpm and
 ramp pairs), the delivered-to-commanded speed ratio at every step (so the 0.992 at high speed and at other
 subdivisions), and negative `60FF`. Its results update this guide.
 
-[Prompt 60](prompts/60_user_units.md) adds the missing host conversions, in the style of the CiA402 factor group:
+[Prompt 60](prompts/archive/v2/60_user_units.md) adds the missing host conversions, in the style of the CiA402 factor group:
 acceleration and deceleration in user units per second squared (mm/s², turns/s², deg/s²) converted per request to
 whole milliseconds using the integer rpm actually sent, with the rounding stated and the effective acceleration
 reported; speeds in user units for position, velocity and homing; and console forms such as

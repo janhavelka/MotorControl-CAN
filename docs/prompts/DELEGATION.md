@@ -49,7 +49,7 @@ The lead commits and syncs each coherent integrated chunk after its relevant che
 
 ## Prompt-specific work split
 
-Each numbered prompt gives its concrete work split and reviewer focus. These grouped defaults guide model/effort selection; they are not a required agent count or a second task list.
+The version 2 prompts give historical work splits and reviewer focus. Use the [driver index](driver/README.md) to identify applicable rows. These grouped defaults guide model/effort selection; they are not a required agent count or a second task list.
 
 | Prompts | Useful independent work | Lead or single writer responsibility |
 | --- | --- | --- |

@@ -52,7 +52,7 @@ Report lost correlation assurance honestly; a marker success is not proof of it.
 
 ### A02 — P1: `release ID` already means result release, not motor release
 
-**Where:** [57](../../57_regular_drive_operations.md), implementation item 5, line 99.
+**Where:** [57](57_regular_drive_operations.md), implementation item 5, line 99.
 
 The proposed physical `release ID` command collides with the existing command
 that frees an operation's retained result. [ProbeConsole.cpp](../../../../examples/common/ProbeConsole.cpp),
@@ -111,7 +111,7 @@ recovery and any WDO-to-MR connection. WDO alone must not reauthorize RUN.
 
 ### A05 — P1: Entire axis sessions are not cold PSRAM data
 
-**Where:** [76](../../76_psram_storage_placement.md), delivery item 1, lines 26–28.
+**Where:** [76](76_psram_storage_placement.md), delivery item 1, lines 26–28.
 
 The prompt keeps urgent/stop storage internal, then allows “sessions, retained
 results” in PSRAM. Actual [AxisSession.h](../../../../examples/common/AxisSession.h),
@@ -134,7 +134,7 @@ operation available at the explicitly accepted capacity.
 ### A06 — P2: Retry classes have no truthful default for unqualified reads
 
 **Where:** [55](55_self_repair.md), delivery item 4 and implementation item 5;
-[74](../../74_reference_self_repair_example.md), retry policy.
+[74](74_reference_self_repair_example.md), retry policy.
 
 Every operation is to be R (non-consuming read), W (idempotent setting) or M
 (listed motion-like commands). However, the [reviewed ledger](../../../reference/lichuan_objects.json)
@@ -258,9 +258,9 @@ loss is counted and cannot make an operation appear complete or disappear.
 
 ### A12 — P2: Moving policy from prompt 55 to 74 left earlier consumers unchanged
 
-**Where:** [55](55_self_repair.md), revised scope; [66](../../66_hardware_regular_operation.md),
+**Where:** [55](55_self_repair.md), revised scope; [66](66_hardware_regular_operation.md),
 objective and soak; [68](68_application_task_structure.md), boundaries;
-[71](../../71_hardware_application_examples.md); [74](../../74_reference_self_repair_example.md).
+[71](71_hardware_application_examples.md); [74](74_reference_self_repair_example.md).
 
 P55 now supplies primitives only. Presence, retry, reconciliation and optional
 fault-clear policy belong to P74, which depends on P68 and P73. P66 still promises
@@ -279,7 +279,7 @@ the supervisor exists, and P74 does not duplicate an earlier policy engine.
 
 ### A13 — P2: Startup cannot require a boot-up/heartbeat from a warm silent drive
 
-**Where:** [70](../../70_startup_settings_reboot.md), implementation item 2.
+**Where:** [70](70_startup_settings_reboot.md), implementation item 2.
 
 It waits for boot-up or heartbeat before identity/configuration checks. The
 original EDS defaults `1017` to zero, and the retained
@@ -298,7 +298,7 @@ probe preserves channel uncertainty and causes no implicit mutation.
 
 ### A14 — P2: Prompt 57's implementation omits its required switched-on release
 
-**Where:** [57](../../57_regular_drive_operations.md), release objective versus implementation item 3.
+**Where:** [57](57_regular_drive_operations.md), release objective versus implementation item 3.
 
 The objective requires the measured `8033 → 0000` release and explicitly says
 word 6 from `8033` is unmeasured. The implementation list says word 6 and refusal
@@ -355,8 +355,8 @@ reports and their original commit/branch facts.
 
 ### A17 — P2: Factory-restore backup policy is mandatory and optional in different prompts
 
-**Where:** [57](../../57_regular_drive_operations.md), save/restore scope and item 6;
-[61](../../61_drive_configuration.md), boundaries and Verify.
+**Where:** [57](57_regular_drive_operations.md), save/restore scope and item 6;
+[61](61_drive_configuration.md), boundaries and Verify.
 
 The November 17 policy makes a complete backup an optional factory-restore guard.
 P61 still requires a complete backup first and a missing-backup refusal. P39 also
@@ -375,7 +375,7 @@ no successful read dump is labelled proof of complete rollback capability.
 
 ### A18 — P3: Lazy diagnostic allocation conflicts with the no-allocation test
 
-**Where:** [76](../../76_psram_storage_placement.md), delivery item 2 versus Verify.
+**Where:** [76](76_psram_storage_placement.md), delivery item 2 versus Verify.
 
 The prompt permits lazy console/diagnostic scratch but requires no PSRAM
 allocation after startup. A permitted first-use allocation therefore fails its
@@ -424,7 +424,7 @@ what still needs qualification.
 
 ### A21 — P3: The SYNC fallback asks for the wrong period metric
 
-**Where:** [54](../../54_hardware_sync_multiaxis.md), implementation item 2: “longest
+**Where:** [54](54_hardware_sync_multiaxis.md), implementation item 2: “longest
 period that passed.” [56](56_host_throughput.md) already uses the useful opposite.
 
 The target is a fast usable update rate near 10 ms. An arbitrarily slow passing

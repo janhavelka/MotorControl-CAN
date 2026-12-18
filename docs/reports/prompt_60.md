@@ -7,7 +7,7 @@ unmeasured ramp cases remain, listed under "Remaining" below. Run by the unatten
 ## Starting point
 
 - Starting revision: `b3f6f364` on `main` (equal to `origin/main`).
-- Prompt: [60_user_units.md](../prompts/60_user_units.md), read in full.
+- Prompt: [60_user_units.md](../prompts/archive/v2/60_user_units.md), read in full.
 - Consumed artifacts: prompt 10 (Complete): `Units.h`, `Axis.h` and `prepareVelocityTarget`; prompt 59 (Partial, no
   report of its own): the bench records it ran early (2026-11-13 ladder, 2026-11-16 campaign). Prompt 59 did not
   record the ramp law, which prompt 60 consumes; stage (a) therefore checked the retained raw records for it (below).

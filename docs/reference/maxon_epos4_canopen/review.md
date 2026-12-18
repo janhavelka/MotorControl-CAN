@@ -887,7 +887,7 @@ timing and the open discrepancies above are all missing. Nothing here applies to
 pack. Host heartbeat production (S11), RTR frames for node guarding (S12, needed only if EP-D02
 were resolved in favour of guarding; an RTR for TxPDO type 253 has no seam), host SYNC (S13) and
 cyclic RPDO set-value streams (S14) depend on the shared seams in the
-[canopen_shared README](../../prompts/canopen_shared/README.md) and stay unsupported until they land.
+[canopen_shared README](../../prompts/optional/canopen_shared/README.md) and stay unsupported until they land.
 
 ## 16. Audit round 1 corrections (2026-12-05)
 

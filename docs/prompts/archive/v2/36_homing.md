@@ -2,7 +2,7 @@
 
 # Prompt 36 Homing and native coverage reconciliation
 
-Apply [COMMON.md](../../COMMON.md). Prerequisites: [31](../../31_stop_actions.md), [32](../../32_fault_reference_actions.md), [35](35_velocity.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [31](31_stop_actions.md), [32](32_fault_reference_actions.md), [35](35_velocity.md).
 
 ## Objective and boundaries
 

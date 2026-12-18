@@ -2,7 +2,7 @@
 
 # Prompt 68 Application task structure and headless operation examples
 
-Apply [COMMON.md](../../COMMON.md). Prerequisites: [55](55_self_repair.md), [56](56_host_throughput.md), [57](../../57_regular_drive_operations.md), [64](64_common_axis_interface.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [55](55_self_repair.md), [56](56_host_throughput.md), [57](57_regular_drive_operations.md), [64](64_common_axis_interface.md).
 
 ## Objective and boundaries
 

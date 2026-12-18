@@ -2,7 +2,7 @@
 
 # Prompt 35 Finite velocity operations
 
-Apply [COMMON.md](../../COMMON.md). Prerequisites: [31](../../31_stop_actions.md), [33](../../33_position_moves.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [31](31_stop_actions.md), [33](33_position_moves.md).
 
 ## Objective and boundaries
 

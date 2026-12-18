@@ -2,7 +2,7 @@
 
 Read-only device and sibling audit on 2026-11-16, initially at CAN `63060047`.
 No sibling fetch, mutation or physical CAN activity occurred. This report supports
-the [prompt 51 contract](../prompts/51_sync_producer.md); it qualifies no firmware.
+the [prompt 51 contract](../prompts/archive/v2/51_sync_producer.md); it qualifies no firmware.
 
 ## Original device sources
 

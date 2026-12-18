@@ -2,7 +2,7 @@
 
 # Prompt 72 Enable-fault guards: pulse-rate admission, word 7 guard and fault-state reporting
 
-Apply [COMMON.md](../../COMMON.md). Prerequisites: [57](../../57_regular_drive_operations.md), [59](../../59_velocity_range_direction.md).
+Apply [COMMON.md](../../COMMON.md). Prerequisites: [57](57_regular_drive_operations.md), [59](59_velocity_range_direction.md).
 
 ## Objective and boundaries
 

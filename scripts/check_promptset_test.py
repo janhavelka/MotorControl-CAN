@@ -17,6 +17,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 SEQUENCE = ROOT / "docs/prompts/SEQUENCE.json"
 ARCHIVE = SEQUENCE.parent / "archive/v2/README.md"
+HISTORY = ARCHIVE.with_name("SEQUENCE.json")
 UPSTREAM = ROOT / "experiments/canopen_service_fit/UPSTREAM.json"
 MAXON_SOURCES = ROOT / "docs/reference/maxon_epos4_canopen/SOURCES.json"
 MAXON_LOCAL_ONLY = frozenset(
@@ -105,9 +106,9 @@ class PromptSequenceTests(unittest.TestCase):
         return code, json.loads(output.getvalue())
 
     def sequence_change(self, change):
-        sequence = json.loads(SEQUENCE.read_text(encoding="utf-8"))
+        sequence = json.loads(HISTORY.read_text(encoding="utf-8"))
         change(sequence["prompts"])
-        return {SEQUENCE: json.dumps(sequence)}
+        return {HISTORY: json.dumps(sequence)}
 
     def assert_rejected(self, changes, message):
         code, result = self.check_with(changes)
@@ -119,7 +120,9 @@ class PromptSequenceTests(unittest.TestCase):
         code, result = self.check_with()
         self.assertEqual(code, 0, result["errors"])
         self.assertEqual(result["counts"]["stages"], 78)  # Prompts 77-78 added on 2026-11-19.
-        self.assertEqual(result["counts"]["archived_stages"], 57)  # Includes 52 and 63, archived on 2026-12-16.
+        self.assertEqual(result["counts"]["archived_stages"], 78)
+        self.assertEqual(result["counts"]["superseded_stages"], 21)
+        self.assertEqual(result["counts"]["driver_packages"], 8)
         # Family reference packs added on 2026-11-19 (docs/reference/<pack>/SOURCES.json), plus
         # the two canopen_supervision records added on 2026-12-15.
         self.assertEqual(result["counts"]["hashed_artifacts"], 340)
@@ -273,9 +276,9 @@ class PromptSequenceTests(unittest.TestCase):
         self.assert_rejected(changes, "distinct earlier prompts")
 
     def test_missing_declared_prerequisite_link_is_rejected(self):
-        path = ROOT / "docs/prompts/18_pdo_configuration.md"
+        path = ARCHIVE.parent / "18_pdo_configuration.md"
         text = path.read_text(encoding="utf-8").replace(
-            ", [17 Observed PDO maps and decoding](archive/v2/17_pdo_observations.md)", "", 1)
+            ", [17 Observed PDO maps and decoding](17_pdo_observations.md)", "", 1)
         self.assert_rejected({path: text}, "prerequisite links differ")
 
     def test_prerequisite_links_resolve_from_the_archived_copy(self):
@@ -287,11 +290,37 @@ class PromptSequenceTests(unittest.TestCase):
 
     def test_archive_flag_must_match_file_location(self):
         unflagged = self.sequence_change(lambda entries: entries[22].pop("archived"))
-        self.assert_rejected(unflagged, "Active numbered files must exactly match SEQUENCE.json")
-        self.assert_rejected(unflagged, "Archived numbered files must exactly match")
-        flagged = self.sequence_change(lambda entries: entries[17].update(archived=True))
-        self.assert_rejected(flagged, "Active numbered files must exactly match SEQUENCE.json")
-        self.assert_rejected(flagged, "Missing numbered prompt: 18_pdo_configuration.md")
+        self.assert_rejected(unflagged, "All version 2 entries must be archived")
+        moved = self.sequence_change(lambda entries: entries[17].update(file="18_removed.md"))
+        self.assert_rejected(moved, "Archived numbered files must exactly match")
+        self.assert_rejected(moved, "Missing numbered prompt: 18_removed.md")
+
+    def test_superseded_work_is_not_completed(self):
+        text = ARCHIVE.read_text(encoding="utf-8").replace("Superseded (Partial)", "Complete", 1)
+        self.assert_rejected({ARCHIVE: text}, "preserve superseded verdict and banner")
+
+    def test_platform_scope_is_separate(self):
+        plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
+        plan["packages"][0]["v2"].append(67)
+        self.assert_rejected({SEQUENCE: json.dumps(plan)}, "Keep platform-only work outside the driver")
+
+    def test_driver_order_and_coverage(self):
+        plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
+        plan["packages"].pop()
+        self.assert_rejected({SEQUENCE: json.dumps(plan)}, "eight CL86-C driver packages")
+        plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
+        plan["packages"][1]["v2"].remove(31)
+        self.assert_rejected({SEQUENCE: json.dumps(plan)}, "Every superseded prompt needs a destination")
+
+    def test_mixed_prompt_keeps_consumer_assignment(self):
+        plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
+        plan["optional"].remove(54)
+        self.assert_rejected({SEQUENCE: json.dumps(plan)}, "Keep the consumer and platform assignments")
+
+    def test_driver_exit_is_required(self):
+        path = SEQUENCE.parent / "driver/P4_sync.md"
+        self.assert_rejected({path: path.read_text(encoding="utf-8").replace("## Exit", "## End")},
+                             "P4: missing Exit")
 
     def test_archive_flag_must_be_boolean(self):
         changes = self.sequence_change(lambda entries: entries[0].update(archived="true"))
@@ -304,10 +333,10 @@ class PromptSequenceTests(unittest.TestCase):
         self.assert_rejected({path: text},
                              "23_owner_dispatch.md: archived prompt lacks its do-not-execute banner")
 
-    def test_only_complete_prompt_may_be_archived(self):
+    def test_completed_prompt_cannot_be_downgraded(self):
         text = re.sub(r"^(\| 23 \| [^|]+ \| [^|]+ \| )Complete", r"\g<1>Partial",
                       ARCHIVE.read_text(encoding="utf-8"), count=1, flags=re.MULTILINE)
-        self.assert_rejected({ARCHIVE: text}, "23_owner_dispatch.md: only a Complete prompt may be archived")
+        self.assert_rejected({ARCHIVE: text}, "23_owner_dispatch.md: preserve the Complete verdict")
 
     def test_index_must_link_the_archived_copy(self):
         text = ARCHIVE.read_text(encoding="utf-8").replace("(23_owner_dispatch.md)", "(24_owner_recovery.md)")
@@ -316,16 +345,16 @@ class PromptSequenceTests(unittest.TestCase):
     def test_completed_prompt_cannot_remain_in_working_index(self):
         path = SEQUENCE.parent / "README.md"
         text = path.read_text(encoding="utf-8") + "\n| 23 | [Owner](archive/v2/23_owner_dispatch.md) | 6, 14, 17, 19 |\n"
-        self.assert_rejected({path: text}, "index: prompt rows do not match numeric sequence")
+        self.assert_rejected({path: text}, "historical prompt in working index")
 
     def test_open_prompt_cannot_have_a_complete_verdict(self):
         path = SEQUENCE.parent / "PROGRESS.md"
         text = path.read_text(encoding="utf-8").replace(" | Partial |", " | Complete |", 1)
-        self.assert_rejected({path: text}, "active prompt must have an open state")
+        self.assert_rejected({path: text}, "completion requires report and bench evidence")
 
     def test_archive_may_not_omit_a_row(self):
         text = re.sub(r"^\| 23 \|.*$", "", ARCHIVE.read_text(encoding="utf-8"), flags=re.MULTILINE)
-        self.assert_rejected({ARCHIVE: text}, "archive: prompt rows do not match numeric sequence")
+        self.assert_rejected({ARCHIVE: text}, "archive: prompt rows do not match sequence")
 
     def test_missing_commit_and_sync_closure_is_rejected(self):
         path = ROOT / "docs/prompts/archive/v2/23_owner_dispatch.md"
@@ -376,9 +405,9 @@ class PromptSequenceTests(unittest.TestCase):
         self.assert_rejected({ARCHIVE: text}, "index prerequisites differ")
 
     def test_open_dependency_drift_is_rejected(self):
-        path = SEQUENCE.parent / "README.md"
-        text = path.read_text(encoding="utf-8").replace(" | 16, 17 |", " | 16 |", 1)
-        self.assert_rejected({path: text}, "18_pdo_configuration.md: index prerequisites differ")
+        path = SEQUENCE.parent / "driver/README.md"
+        text = path.read_text(encoding="utf-8").replace(" | 31, 47, 57 |", " | 31, 47 |", 1)
+        self.assert_rejected({path: text}, "P1: v2 source mapping differs")
 
     def test_old_scope_cannot_disappear_from_mapping(self):
         def remove_origin(entries):

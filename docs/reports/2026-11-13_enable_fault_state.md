@@ -99,7 +99,7 @@ the `250A` deviation threshold, which the 3000 rpm, 500 ms ramp run would separa
   clear, `603F` 0), and both drives showed green LEDs (user, 17:30Z); the alarm, FF05, appears only 0.5 s into an
   enable. The tells are `606C` nonzero at word 7, or nonzero while released and stationary.
 
-**For the library (proposed, not implemented; backlog S21; planned in [prompt 57](../prompts/57_regular_drive_operations.md)
+**For the library (proposed, not implemented; backlog S21; planned in [prompt 57](../prompts/archive/v2/57_regular_drive_operations.md)
 for the release and [prompt 72](../prompts/archive/v2/72_enable_fault_guards.md) for the rest).**
 
 1. A pulse-rate admission check: refuse a velocity or position rate whose `rpm × 2201 / 60` exceeds a profile limit,

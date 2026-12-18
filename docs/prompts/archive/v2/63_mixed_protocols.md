@@ -32,7 +32,7 @@ sharing needs this explicit identifier, broadcast and format analysis; the owner
 is never remote acceptance; one fault domain: a controller restart or bus-off is notified to every protocol module, and
 each invalidates its own evidence.
 
-**Requests from family promptsets (2026-11-19).** The [MKS SERVO CAN set](../../mks_servo_can/README.md) needs, beyond
+**Requests from family promptsets (2026-11-19).** The [MKS SERVO CAN set](../../optional/mks_servo_can/README.md) needs, beyond
 this prompt's shared-interface plans: an exclusive non-CANopen protocol domain on its own interface using the whole
 standard-ID space (MKS uses `0x000` as broadcast, which collides with NMT); stop precedence within that domain; a
 per-frame TX disposition for each admitted frame; retirement of a queued or handed-off frame with proof that it
@@ -40,7 +40,7 @@ cannot transmit later (a final `TxReport` or a true `Transport::retire`), or a d
 transmission is not excluded, so a superseded MKS start cannot follow an MKS stop unreported; each routed frame
 with its capture time or bounds (`ReceivedFrame`); and restart and bus-off notification to the domain's service. Keep
 the restricted-range refusals for shared interfaces. Until a tested extension lands (seam S9 in
-[canopen_shared](../../canopen_shared/README.md)), only the dependent MKS owner work is blocked.
+[canopen_shared](../../optional/canopen_shared/README.md)), only the dependent MKS owner work is blocked.
 
 ## Read and audit
 

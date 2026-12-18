@@ -5,7 +5,7 @@
 Execute this packet fully. Apply [COMMON.md](COMMON.md). Prerequisites: verified
 W1–W8 closure in packets 1–10, packet 12's settings contracts, packet 15's usable
 enable/state artifacts, packet 16's stop contract and packet 19's applicable
-position evidence. Read repaired [original33](../../33_position_moves.md) in full.
+position evidence. Read repaired [original33](../v2/33_position_moves.md) in full.
 This packet owns absolute behavior and shared move context; packet 21 owns
 relative behavior and the complete interruption matrix. Do not claim original 33
 Complete at this intermediate boundary.

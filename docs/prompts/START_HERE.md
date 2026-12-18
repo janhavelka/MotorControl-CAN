@@ -1,54 +1,32 @@
-# Copyable execution assignments
+# Assign a CL86-C work package
 
-Choose a prompt from the [open index](README.md#execution-order) and check
-its [progress](PROGRESS.md). Numbers are permanent. Gaps point to
-[completed prompts](archive/v2/README.md) whose reports and prerequisites
-remain available. Skip them when executing a range. Work on `main` until
-version 0 is finished.
+Pick a row from [progress](PROGRESS.md). [Driver packages](driver/README.md)
+are the execution scope. Bare numbers in older reports refer to the
+[version 2 archive](archive/v2/README.md).
 
-The [prompts 34-50 repair audit](PROMPTSET_AUDIT_34_50_2026-11-02.md) closed W1 to W8. Read its decisions if an assignment touches prompt 33's finite lifecycle or prompts 34-50. COMMON item 5 applies to both assignments below.
-
-## Execute one prompt
-
-Replace N with the next prompt number and give the agent this text together with that numbered file:
+## One package
 
 ```text
-Execute prompt N from docs/prompts/README.md in this repository. Read root
-AGENTS.md, docs/prompts/COMMON.md and that prompt first. Verify that the artifacts
-it consumes are usable and check current source evidence. Complete all its deliverables,
-focused tests, affected documentation/Doxygen and its report. Use subagents
-and available model/effort choices where useful, with disjoint ownership and
-lead integration. Do not execute later prompts in this assignment.
-
-Follow the current branch rule in root AGENTS.md's Git section. Create no
-branch for a resumed prompt or audit.
-Commit and sync meaningful completed chunks and all completed work before
-handoff; verify upstream synchronization. Do not mark the prompt complete with
-unfinished owned work or failed required checks. Report any external blocker
-precisely and preserve the remaining obligation instead of inventing evidence.
+Execute P7 from docs/prompts/driver/README.md in this checkout. Read AGENTS.md,
+docs/prompts/COMMON.md, PROGRESS.md and the selected package. Reuse earlier
+measurements after checking their fixture and scope. Check primary sources
+and the actual installed API. Run the package's checks, document findings
+and unresolved measurements, commit and sync verified work on main.
+Stop after the assigned package. Leave consumer policy and optional
+platforms outside the driver milestone.
 ```
 
-## Execute the whole sequence or a range
+Replace P7 with the requested ID. P7 opens the coverage inventory. A later
+package can update its own evidence without repeating P7.
+
+## Full driver milestone
 
 ```text
-Execute the remaining assigned prompts from docs/prompts/SEQUENCE.json in
-numerical order, applying COMMON and root AGENTS. Read PROGRESS.md first.
-Skip every entry with "archived": true. Check the working index for open work.
-For a requested range, execute only that range after checking its prerequisites.
-Finish, test, document, commit and sync each ready prompt before proceeding.
-A prerequisite is usable when the specific artifact consumed exists and its
-checks passed, regardless of that prompt's state; name it in the report. If
-blocked, retain Partial/Blocked and the exact remaining work, commit and sync
-completed chunks, then continue the next independent ready work within the
-assignment under COMMON. Return to earlier work when its evidence arrives.
-Record predecessor gates as inherited gates. Never mark unfinished work Complete.
-Follow the current branch rule in root AGENTS.md's Git section; create no
-branch per prompt. Continue authorized work without routine
-confirmation; retain blocked work and qualification gaps explicitly.
+Execute the eight driver packages in docs/prompts/SEQUENCE.json order.
+Apply AGENTS.md and docs/prompts/COMMON.md. Start with the actual outstanding
+work in PROGRESS.md. Continue independent checks when a fixture is missing.
+Ask for physical actions only when needed. Keep unverified capabilities
+closed. Record exact device, revision, observations and remaining gaps.
+Commit and sync verified increments on main. End with the P8 handoff,
+including the exact feature set usable by the consuming firmware.
 ```
-
-The result is one framework-independent C++11 library for CAN-controlled stepper and servo drives, Lichuan C over Classical CANopen first. Reuse audited RS naming/ownership, exact units, typed public functions, shared Arduino/ESP-IDF application/CLI, Python runners and native/package verification. FieldCore is a reference consumer, not a dependency. N5/EPOS4 are design contrasts; other CAN protocols remain future profiles. Use the original manuals and evidence ledger rather than generic CiA402 assumptions to settle device behavior.
-
-Keep the common contracts authoritative: [CONVENTIONS](CONVENTIONS.md), [DOCUMENTATION](DOCUMENTATION.md), [MAINTAINABILITY](MAINTAINABILITY.md), [DELEGATION](DELEGATION.md) and [MULTIDRIVE](MULTIDRIVE.md). Read relevant sections and live source deltas each prompt. Write simple engineering language and readable code; no speculative framework or duplicated owner. Required public Doxygen and durable docs accompany each change; prompt 8 establishes strict tooling.
-
-Do not edit sibling repositories or borrow RS bench authorization, wiring or motor limits. Actual CAN hardware work needs the established fixture and applicable authorization. Prompts 29 and 47-48 distinguish host readiness from physical qualification. No fake test, build or missing-feature stub proves real drive support. Final software and hardware verdicts remain separate.

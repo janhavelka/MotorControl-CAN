@@ -1,6 +1,6 @@
 # Mandatory stepper and servo criteria
 
-This contract applies through [COMMON.md](COMMON.md). Read the row for the active prompt and the applicable contrast cases below; it is not 50 extra implementation tasks. The [scope decision](../multidrive_decision.md), [CANopen survey](../audit/CANOPEN_DRIVE_SURVEY.md) and [other protocols](../audit/OTHER_CAN_PROTOCOLS.md) provide evidence. Lichuan C over Classical CANopen remains first. N5/EPOS4 are mandatory test-only contrasts, not installed support. Use [ADD_DRIVE.md](ADD_DRIVE.md) for a later real profile.
+This contract applies through [COMMON.md](COMMON.md). Use the [driver index](driver/README.md) to find the original prompts for the assigned package. Apply the relevant rows below and their contrast cases. The [scope decision](../multidrive_decision.md), [CANopen survey](../audit/CANOPEN_DRIVE_SURVEY.md) and [other protocols](../audit/OTHER_CAN_PROTOCOLS.md) provide evidence. Lichuan C over Classical CANopen remains first. N5/EPOS4 are mandatory test-only contrasts, not installed support. Use [ADD_DRIVE.md](ADD_DRIVE.md) for a later real profile.
 
 | Prompt | Concrete requirement and acceptance |
 | --- | --- |

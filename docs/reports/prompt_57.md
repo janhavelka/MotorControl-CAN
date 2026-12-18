@@ -7,7 +7,7 @@ proof remain, listed under "Remaining" below. Run by the unattended Claude loop 
 ## Starting point
 
 - Starting revision: `9669d3e3` on `main` (equal to `origin/main` at the start of this stage).
-- Prompt: [57_regular_drive_operations.md](../prompts/57_regular_drive_operations.md), read in full.
+- Prompt: [57_regular_drive_operations.md](../prompts/archive/v2/57_regular_drive_operations.md), read in full.
 - Consumed artifacts and their states in [PROGRESS](../prompts/PROGRESS.md):
   - 30 Drive state enable and release: Partial. The gated enable (`EnableGate::ATTENDED_EXPERIMENT`, closed by
     default) exists and succeeded on both specimens in the attended session; release is absent. Its enable code is

@@ -12,7 +12,7 @@ no policy coverage. See [Remaining](#remaining) for the open items.
 
 ## Scope
 
-[Prompt 66](../prompts/66_hardware_regular_operation.md) ran under the owner's return statement of 2026-12-05
+[Prompt 66](../prompts/archive/v2/66_hardware_regular_operation.md) ran under the owner's return statement of 2026-12-05
 ([COMMON](../prompts/COMMON.md)): "I'm back, first do all unintended tests (not needing my presence). You have my
 ok to do all the blocked absense parts now too. You could combine all of it with the 8h soak". The bench was
 unattended.
