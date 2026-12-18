@@ -4,7 +4,7 @@
 
 The milestone is a tested CL86-C library with a portable core, a CAN
 adapter and reproducible hardware procedures. Use the [eight driver packages](prompts/driver/README.md)
-and [progress](prompts/PROGRESS.md) for execution. The [version 2 archive](prompts/archive/v2/README.md)
+and [progress](prompts/driver/PROGRESS.md) for execution. The [version 2 archive](prompts/archive/v2/README.md)
 preserves the previous 57 complete, 17 partial and four pending verdicts.
 The [backlog](backlog.md) records issues, including [optional work](prompts/optional/README.md)
 outside the milestone.

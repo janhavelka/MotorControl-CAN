@@ -2,6 +2,9 @@
 
 [Driver index](README.md) · [Common rules](../COMMON.md) · [Version 2](../archive/v2/README.md) 18, 51, 54 and 61
 
+Execute only this package. Follow the [session instructions](README.md#running-one-package)
+and update [its progress row](PROGRESS.md) with the results.
+
 ## Evidence
 
 Use the [CANopen review](../../audit/2026-12-18_cl86_canopen.md),

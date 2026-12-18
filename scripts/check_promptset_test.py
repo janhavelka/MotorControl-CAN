@@ -15,8 +15,9 @@ from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SEQUENCE = ROOT / "docs/prompts/SEQUENCE.json"
-ARCHIVE = SEQUENCE.parent / "archive/v2/README.md"
+PROMPTS = ROOT / "docs/prompts"
+SEQUENCE = PROMPTS / "driver/SEQUENCE.json"
+ARCHIVE = PROMPTS / "archive/v2/README.md"
 HISTORY = ARCHIVE.with_name("SEQUENCE.json")
 UPSTREAM = ROOT / "experiments/canopen_service_fit/UPSTREAM.json"
 MAXON_SOURCES = ROOT / "docs/reference/maxon_epos4_canopen/SOURCES.json"
@@ -301,15 +302,15 @@ class PromptSequenceTests(unittest.TestCase):
 
     def test_platform_scope_is_separate(self):
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
-        plan["packages"][0]["v2"].append(67)
+        plan["prompts"][0]["v2"].append(67)
         self.assert_rejected({SEQUENCE: json.dumps(plan)}, "Keep platform-only work outside the driver")
 
     def test_driver_order_and_coverage(self):
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
-        plan["packages"].pop()
+        plan["prompts"].pop()
         self.assert_rejected({SEQUENCE: json.dumps(plan)}, "eight CL86-C driver packages")
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
-        plan["packages"][1]["v2"].remove(31)
+        plan["prompts"][1]["v2"].remove(31)
         self.assert_rejected({SEQUENCE: json.dumps(plan)}, "Every superseded prompt needs a destination")
 
     def test_mixed_prompt_keeps_consumer_assignment(self):
@@ -317,8 +318,17 @@ class PromptSequenceTests(unittest.TestCase):
         plan["optional"].remove(54)
         self.assert_rejected({SEQUENCE: json.dumps(plan)}, "Keep the consumer and platform assignments")
 
+    def test_runner_requires_local_files_and_active_entries(self):
+        plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
+        first = plan["prompts"][0]
+        first["file"] = "driver/" + first["file"]
+        self.assert_rejected({SEQUENCE: json.dumps(plan)}, "P7: invalid driver filename")
+        first["file"] = Path(first["file"]).name
+        first["archived"] = True
+        self.assert_rejected({SEQUENCE: json.dumps(plan)}, "P7: keep every driver assignment selectable")
+
     def test_driver_exit_is_required(self):
-        path = SEQUENCE.parent / "driver/P4_sync.md"
+        path = SEQUENCE.parent / "P4_sync.md"
         self.assert_rejected({path: path.read_text(encoding="utf-8").replace("## Exit", "## End")},
                              "P4: missing Exit")
 
@@ -343,13 +353,13 @@ class PromptSequenceTests(unittest.TestCase):
         self.assert_rejected({ARCHIVE: text}, "23_owner_dispatch.md: missing index link")
 
     def test_completed_prompt_cannot_remain_in_working_index(self):
-        path = SEQUENCE.parent / "README.md"
+        path = PROMPTS / "README.md"
         text = path.read_text(encoding="utf-8") + "\n| 23 | [Owner](archive/v2/23_owner_dispatch.md) | 6, 14, 17, 19 |\n"
         self.assert_rejected({path: text}, "historical prompt in working index")
 
     def test_open_prompt_cannot_have_a_complete_verdict(self):
         path = SEQUENCE.parent / "PROGRESS.md"
-        text = path.read_text(encoding="utf-8").replace(" | Partial |", " | Complete |", 1)
+        text = path.read_text(encoding="utf-8").replace(" | Partial |", " | COMPLETE |", 1)
         self.assert_rejected({path: text}, "completion requires report and bench evidence")
 
     def test_archive_may_not_omit_a_row(self):
@@ -405,7 +415,7 @@ class PromptSequenceTests(unittest.TestCase):
         self.assert_rejected({ARCHIVE: text}, "index prerequisites differ")
 
     def test_open_dependency_drift_is_rejected(self):
-        path = SEQUENCE.parent / "driver/README.md"
+        path = SEQUENCE.parent / "README.md"
         text = path.read_text(encoding="utf-8").replace(" | 31, 47, 57 |", " | 31, 47 |", 1)
         self.assert_rejected({path: text}, "P1: v2 source mapping differs")
 

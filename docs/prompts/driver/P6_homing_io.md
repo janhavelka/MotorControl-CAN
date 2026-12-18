@@ -5,6 +5,9 @@ Take the device checks from [v2](../archive/v2/README.md) 47, 54, 71 and
 77, reusing 20–22, 36 and 62. Establish which signals, coordinates and settings
 the driver can use. Machine wiring policy and watchdog design stay separate.
 
+Execute only this package. Follow the [session instructions](README.md#running-one-package)
+and update [its progress row](PROGRESS.md) with the results.
+
 ## Evidence
 
 - Reopen the 86C English and Chinese manuals, PDF pp. 7–8, 13–20, and EDS

@@ -6,6 +6,31 @@ must show how to exercise every supported driver procedure through those
 interfaces. Keep clocks, scheduling, retries, sequencing and automatic
 recovery in the consumer. Use the existing bench tools as instruments.
 
+## Running one package
+
+AgentCore can run any one file or the [queue](SEQUENCE.json). For both
+work and review, follow [AGENTS.md](../../../AGENTS.md) and
+[COMMON](../COMMON.md). Read this package's [progress](PROGRESS.md),
+the cited reports and any earlier changes for this assignment. Check the
+specific prerequisites before each procedure. Reuse valid evidence and
+finish the remaining implementation, examples, tests and documentation.
+Run the named CTest tests in a configured build and check the affected
+repository gates. Record commands, results, restoration and missing evidence
+in `docs/reports/Pn.md`, replacing `Pn` with the package ID. Link the report
+from the progress row. Stop after this package.
+
+In AgentCore the runner owns Git writes and the next prompt. Review the
+diff, run local checks and report any required post-push CI separately.
+Follow the runner's review format. Use `COMPLETE` only when exit criteria
+are met and the report and bench evidence are linked. Keep unresolved work
+Partial or Blocked with the next concrete test. Report an incomplete review
+if required work remains. A review is no reason to repeat a motor action.
+
+A queued session cannot assume attendance from a previous session. Follow
+the current fixture and attendance rules in COMMON. If a necessary physical
+step is unavailable, finish independent checks, identify that step and
+leave the affected capability unqualified.
+
 ## Execution order
 
 | ID | Assignment | Source prompts in v2 | Extra evidence or fixture |
@@ -22,7 +47,7 @@ recovery in the consumer. Use the existing bench tools as instruments.
 The source column maps previously open assignments. Each package also reuses
 completed software and tests. The [archive](../archive/v2/README.md) preserves
 old dependencies. [Optional work](../optional/README.md) separates the other
-parts of mixed assignments. The [progress table](../PROGRESS.md) is the
+parts of mixed assignments. The [progress table](PROGRESS.md) is the
 handoff between sessions.
 
 ## When to stop

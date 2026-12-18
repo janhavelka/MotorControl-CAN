@@ -11,6 +11,15 @@
 
 ## Git workflow: one branch for the promptset
 
+For a session explicitly launched by AgentCore with instructions to leave
+commits to the runner, AgentCore is the Git lead. Its work and review
+sessions inspect Git read-only, run the applicable checks and report the
+diff and remaining gates. Leave staging, commits, synchronization and queue
+advancement to AgentCore. Verify required remote CI after the runner pushes
+the reviewed commit. Use a checkout free of unrelated edits for these runs
+because AgentCore 0.6.0 commits all changes. The direct-session instructions
+below apply otherwise.
+
 Current user instruction (prompt42, 2026-11-11): finish this milestone on the
 existing execution branch, merge it into `main`, then work on `main` without
 creating new branches until version0 is finished. This explicit instruction
@@ -31,7 +40,7 @@ work; no release publication or history rewrite is authorized.
 
 ## Current assignment and scope
 
-The active scope is the [eight CL86-C driver packages](docs/prompts/driver/README.md). Historical numbered prompts are evidence. The [optional plans](docs/prompts/optional/README.md) cover other platforms and application policy. [PROGRESS.md](docs/prompts/PROGRESS.md) gives the implemented scope, remaining work and gates. Do not report planned APIs, tests or hardware behavior as implemented. The library package name is `MotorControl-CAN`; the proposed C++ namespace, include directory and CMake identity are `MotorControlCAN`. Implement only when instructed to execute the promptset. Preserve the original references and their provenance.
+The active scope is the [eight CL86-C driver packages](docs/prompts/driver/README.md). Historical numbered prompts are evidence. The [optional plans](docs/prompts/optional/README.md) cover other platforms and application policy. [PROGRESS.md](docs/prompts/driver/PROGRESS.md) gives the implemented scope, remaining work and gates. Do not report planned APIs, tests or hardware behavior as implemented. The library package name is `MotorControl-CAN`; the proposed C++ namespace, include directory and CMake identity are `MotorControlCAN`. Implement only when instructed to execute the promptset. Preserve the original references and their provenance.
 
 CL86-C is a finished Lichuan motor drive with a CANopen interface, not an identified bare IC. Target its documented external protocol. Do not infer an internal chip, register map or shared firmware from similar product names; related models need their own applicability evidence.
 

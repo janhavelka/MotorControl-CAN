@@ -5,6 +5,9 @@ Take the remaining [v2](../archive/v2/README.md) checks from 33, 47, 54,
 58, 59 and 60, reusing 35 and 52. Define a range and show how a firmware
 caller requests, observes and stops motion. P4 owns synchronized starts.
 
+Execute only this package. Follow the [session instructions](README.md#running-one-package)
+and update [its progress row](PROGRESS.md) with the results.
+
 ## Evidence
 
 - Recheck 86C English and Chinese manuals, PDF pp. 11–13 and 16–18, with

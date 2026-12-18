@@ -5,6 +5,9 @@ Take the remaining [v2](../archive/v2/README.md) checks from 31, 47 and 57,
 reusing 30, 35 and 72. Establish which starting states a caller can use on
 the tested CL86-C. Keep machine interlocks and recovery policy in the caller.
 
+Execute only this package. Follow the [session instructions](README.md#running-one-package)
+and update [its progress row](PROGRESS.md) with the results.
+
 ## Evidence
 
 - Reopen the 86C English and Chinese manuals, PDF pp. 11–13 and 16, and

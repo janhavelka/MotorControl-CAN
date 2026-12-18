@@ -5,7 +5,7 @@ Date: 2026-11-02. Audited entry commit
 `1cb0d54` and `031ca04`. Promptset v2 remains on `promptset/motorcontrol-can`,
 tracking `origin/promptset/motorcontrol-can`; fresh fetch showed 0 ahead/0 behind.
 The index was empty. Three unrelated `.vscode` files and
-`docs/audit/PROMPTSET_AUDIT_34_50_2026-11-02.md` remain untouched and excluded.
+`docs/audit/PROMPTSET_AUDIT.md` remain untouched and excluded.
 
 ## Findings and corrections
 

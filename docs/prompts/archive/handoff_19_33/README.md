@@ -75,7 +75,7 @@ and counter zero have conditional implementations. Position has pure
 `preparePositionParameters`, not a finite move engine. `MotionPreview` is offline
 and always has `executionReady=false`; changing that flag is not implementation.
 
-The [repair audit](../../PROMPTSET_AUDIT_34_50_2026-11-02.md) closed W1–W8 in packet 10.
+The [repair audit](../../PROMPTSET_AUDIT.md) closed W1–W8 in packet 10.
 It was written against older code. Current NMT, S2 and
 receive-bound work already resolves parts of it. Reproduce each affected finding
 against current source before fixing it. The current firmware task stack is

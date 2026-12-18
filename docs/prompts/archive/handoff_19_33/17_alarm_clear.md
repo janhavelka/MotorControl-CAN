@@ -12,7 +12,7 @@ Read [Actions.h](../../../../include/MotorControlCAN/profiles/lichuan_c/Actions.
 
 Refresh RS `prepareClearAlarm` and actual caller/tests, INA228 retained dirty-cause/validity handling, PCA9555 explicit actions and FieldCore fault consumers read-only. Preserve common intent names without importing their native commands or fault-code interpretation.
 
-Render EN86 PDF 15,16,18,20, ZH86 PDF 12,15,18 and OP86 PDF 10,13; inspect EDS `[2301]`, `[603F]`, `[6040]` and `[1003]`. Recheck Q13 and D-26/D-27 in [the repair audit](../../PROMPTSET_AUDIT_34_50_2026-11-02.md). `2301` is U16; EN86 describes 1 clear and 0 ineffective. The current `1,0` sequence is explicit library policy, not proof of an edge or rearm requirement. The link between FF05 position deviation and the separately named resettable LED fault is an inference; the LED table has no numeric mapping or route assignment.
+Render EN86 PDF 15,16,18,20, ZH86 PDF 12,15,18 and OP86 PDF 10,13; inspect EDS `[2301]`, `[603F]`, `[6040]` and `[1003]`. Recheck Q13 and D-26/D-27 in [the repair audit](../../PROMPTSET_AUDIT.md). `2301` is U16; EN86 describes 1 clear and 0 ineffective. The current `1,0` sequence is explicit library policy, not proof of an edge or rearm requirement. The link between FF05 position deviation and the separately named resettable LED fault is an inference; the LED table has no numeric mapping or route assignment.
 
 ## Complete the action and investigation
 

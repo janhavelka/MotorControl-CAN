@@ -6,7 +6,7 @@ this report. The initial tree/index were clean; `origin/main` matched after
 fetch. Work remains on `main` under the user's version0 override.
 
 The substantial external audit is
-[PROMPTSET_AUDIT_34_50_2026-11-02.md](../prompts/PROMPTSET_AUDIT_34_50_2026-11-02.md).
+[PROMPTSET_AUDIT.md](../prompts/PROMPTSET_AUDIT.md).
 Its **125 distinct numbered findings** were checked individually against current
 declarations, implementations, callers/tests and relevant original evidence.
 There is no D-18 in that source; none was invented to fill the numbering gap.

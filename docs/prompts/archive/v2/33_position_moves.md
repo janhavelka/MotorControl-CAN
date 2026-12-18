@@ -20,7 +20,7 @@ For this prompt, refresh MotorControl-RS HEAD and dirty state and read the RS co
 
 Use [position sequences](../../../audit/LICHUAN_MOTION_FACTS.md): `607A` I32 target, documented -1000000..+1000000 pulses; `6081` U32 profile speed, 0..3000 rpm; `6083/6084` U32 times, 0..2000 ms. Controlword decimal `15 -> 31` starts absolute and `15 -> 95` relative; `15 -> 63/127` sets immediate-update bit5. Bit4 is the new-target rising edge; bit6 selects relative. The documents do not establish a target FIFO, capacity or acknowledgement timing.
 
-Falling-edge meaning in mode 1 is unspecified. Hold bit4 until the move is terminal, then write `000F` as a visible step ([DEC-8](../../PROMPTSET_AUDIT_34_50_2026-11-02.md#3-settled-decisions)). That is host policy, not a vendor rearm rule. Immediate update (`15->63`, `15->127`) implies a new edge during a curve, by inference, so it has its own gate. Stops from 31 or 95 are not documented arrows; use the DEC-8 table in [prompt 31](31_stop_actions.md) and carry `predecessorDocumented=false`.
+Falling-edge meaning in mode 1 is unspecified. Hold bit4 until the move is terminal, then write `000F` as a visible step ([DEC-8](../../PROMPTSET_AUDIT.md#3-settled-decisions)). That is host policy, not a vendor rearm rule. Immediate update (`15->63`, `15->127`) implies a new edge during a curve, by inference, so it has its own gate. Stops from 31 or 95 are not documented arrows; use the DEC-8 table in [prompt 31](31_stop_actions.md) and carry `predecessorDocumented=false`.
 
 The documented range is not the admission range. Reject `6083/6084`=0 under Q11, and `6081`=0 for motion, before TX until zero semantics are evidenced. `preparePositionParameters` stays pure arithmetic; this rejection belongs to move preparation.
 

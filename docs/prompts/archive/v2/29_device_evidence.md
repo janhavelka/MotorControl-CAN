@@ -6,7 +6,7 @@ Apply [COMMON.md](../../COMMON.md). Prerequisites: [3](3_lichuan_semantics.md), 
 
 ## Objective and boundaries
 
-Complete the early evidence-readiness package before implementing motion semantics: a bounded typed-service harness, fixture requirements, exact questions and feature gates. Start with the reads accepted under [DEC-1](../../PROMPTSET_AUDIT_34_50_2026-11-02.md#3-settled-decisions), whose effect stays recorded as unknown; no document calls them non-changing. Retain the conditional experiment route below for facts that reads cannot establish. Software readiness can finish without hardware; acquisition and affected capabilities remain pending. Full qualification remains in 47–48. Do not require finished motion APIs, the future CLI/Python runners or a raw sender that bypasses public validation.
+Complete the early evidence-readiness package before implementing motion semantics: a bounded typed-service harness, fixture requirements, exact questions and feature gates. Start with the reads accepted under [DEC-1](../../PROMPTSET_AUDIT.md#3-settled-decisions), whose effect stays recorded as unknown; no document calls them non-changing. Retain the conditional experiment route below for facts that reads cannot establish. Software readiness can finish without hardware; acquisition and affected capabilities remain pending. Full qualification remains in 47–48. Do not require finished motion APIs, the future CLI/Python runners or a raw sender that bypasses public validation.
 
 ## Read and audit
 

@@ -6,6 +6,9 @@ Take the drive and bus primitives from [v2](../archive/v2/README.md) 32,
 The firmware decides when to retry, reconcile, declare a node offline or
 permit new motion. Exclude application startup policy and long soaks.
 
+Execute only this package. Follow the [session instructions](README.md#running-one-package)
+and update [its progress row](PROGRESS.md) with the results.
+
 ## Evidence
 
 - Reopen the 86C English and Chinese manuals, PDF pp. 15–16, 18 and 20,

@@ -1,7 +1,7 @@
 # Device, RS, sibling and contrast audit dispositions
 
 2026-11-15. Independent review of every numbered finding in sections 8-11 of
-[the November 2 audit](../prompts/PROMPTSET_AUDIT_34_50_2026-11-02.md): 28 D rows
+[the November 2 audit](../prompts/PROMPTSET_AUDIT.md): 28 D rows
 (there is no D-18), 14 R rows, 12 S rows and 12 X rows. The historical audit is
 preserved. This report distinguishes correction of a bad instruction from
 implementation and physical qualification. **Resolved** closes the particular

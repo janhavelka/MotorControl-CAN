@@ -53,7 +53,7 @@ Their fake events and explicit evidence records qualify no hardware.
   [reviewed ledger](reference/lichuan_objects.md): separate metadata, typed
   implementation, CLI, tests and physical qualification.
 - [Driver packages](prompts/driver/README.md), [drive audit](audit/2026-12-18_cl86_drive.md), [CANopen audit](audit/2026-12-18_cl86_canopen.md)
-- [Progress](prompts/PROGRESS.md), [backlog](backlog.md), [roadmap](roadmap.md)
+- [Progress](prompts/driver/PROGRESS.md), [backlog](backlog.md), [roadmap](roadmap.md)
   and [promptset](prompts/README.md): current work and precise inherited gates.
 
 ## Historical and source evidence

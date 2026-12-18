@@ -72,7 +72,7 @@ was changed or tested by this audit.
 The handoff recheck found RS at `6145bd8a12eda501cd1b3dcbf561b8ce39373a61`, clean.
 Its two additional commits change five prompt/audit documentation files only;
 the inspected production and test seams remain unchanged. A concurrent untracked
-`docs/audit/PROMPTSET_AUDIT_34_50_2026-11-02.md` appeared in this checkout during
+`docs/audit/PROMPTSET_AUDIT.md` appeared in this checkout during
 verification. It is outside this assignment and is left untouched and uncommitted.
 
 ## Verification and handoff

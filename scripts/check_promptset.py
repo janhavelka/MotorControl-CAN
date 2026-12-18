@@ -341,8 +341,6 @@ def main():
     counts["superseded_stages"] = len(superseded)
     require(len(stages) == 78 and Counter(superseded.values()) == {"Partial": 17, "Pending": 4},
             "Preserve 57 completed, 17 partial and 4 pending v2 verdicts")
-    require(not any(re.match(r"^(?:P)?\d+_", path.name) for path in prompts.glob("*.md")),
-            "The prompt root must not contain numbered files")
     archived_names = {path.name for path in archive.glob("*.md") if re.match(r"^\d+_", path.name)}
     require(archived_names == set(names), "Archived numbered files must exactly match the v2 sequence")
     source_stages = set()
@@ -363,8 +361,14 @@ def main():
             result[n] = cells[:-1]
         return result
 
-    active = read_json(prompts / "SEQUENCE.json")
-    packages = active.get("packages", [])
+    driver = prompts / "driver"
+    # AgentCore discovers numbered Markdown even without a manifest. A dated
+    # audit in the parent used to look like a second runnable prompt set.
+    require(not (prompts / "SEQUENCE.json").exists() and not any(
+        re.search(r"(?:^|[ ._-])(?:[A-Za-z]\d+|\d+[A-Za-z]?)(?=[ ._-])", p.name)
+        for p in prompts.glob("*.md")), "Only the driver folder should expose the base queue")
+    active = read_json(driver / "SEQUENCE.json")
+    packages = active.get("prompts", [])
     order = [item.get("id") for item in packages]
     require(active.get("version") == 3 and active.get("scope") == "CL86-C" and
             order == ["P7", "P1", "P2", "P3", "P5", "P4", "P6", "P8"],
@@ -377,15 +381,14 @@ def main():
                 page + ": link the archive and driver index")
         require(not re.search(r"^\| \d+ \|", content, re.MULTILINE),
                 page + ": historical prompt in working index")
-    driver = prompts / "driver"
     index = table(driver / "README.md", "driver", order, 4)
-    progress = table(prompts / "PROGRESS.md", "progress", order, 4)
+    progress = table(driver / "PROGRESS.md", "progress", order, 4)
     optional = active.get("optional", [])
     table(prompts / "optional/README.md", "optional", optional, 3)
     require(optional == [47, 48, 54, 66, 67, 70, 71, 74, 76, 78],
             "Keep the consumer and platform assignments in the optional index")
     require({path.name for path in driver.glob("*.md")} ==
-            {"README.md"} | {Path(item.get("file", "")).name for item in packages},
+            {"README.md", "PROGRESS.md"} | {Path(item.get("file", "")).name for item in packages},
             "Driver files must exactly match SEQUENCE.json")
     owned = set()
     for item in packages:
@@ -394,7 +397,9 @@ def main():
         sources = item.get("v2", [])
         require(sources and sources == sorted(set(sources)), key + ": missing or repeated v2 source")
         owned.update(sources)
-        if not re.fullmatch(r"driver/" + re.escape(key) + r"_[a-z0-9_]+\.md", name):
+        require(item.get("archived", False) is False and not item.get("depends_on"),
+                key + ": keep every driver assignment selectable in manifest order")
+        if not re.fullmatch(re.escape(key) + r"_[a-z0-9_]+\.md", name):
             errors.append(key + ": invalid driver filename")
             continue
         work, origin, fixture = index.get(key, ("", "", ""))
@@ -402,14 +407,16 @@ def main():
         require("](" + Path(name).name + ")" in work and "](" + name + ")" in assignment,
                 key + ": driver index and progress must link the assigned file")
         require(origin == ", ".join(map(str, sources)), key + ": v2 source mapping differs")
-        require(state in {"Pending", "In progress", "Partial", "Blocked", "Complete"} and fixture and evidence,
+        require(state in {"Pending", "In progress", "Partial", "Blocked", "COMPLETE"} and fixture and evidence,
                 key + ": missing status, fixture or evidence")
-        require(state != "Complete" or ("](../reports/" in evidence and "](../bench/" in evidence),
+        require(state != "COMPLETE" or ("](../../reports/" in evidence and "](../../bench/" in evidence),
                 key + ": completion requires report and bench evidence")
-        path = prompts / name
+        path = driver / name
         body = path.read_text(encoding="utf-8") if path.is_file() else ""
         require(body.startswith("# " + key + " ") and "](../COMMON.md)" in body and
                 "](../archive/v2/README.md)" in body, key + ": missing driver title or contract")
+        require("](README.md#running-one-package)" in body and "](PROGRESS.md)" in body,
+                key + ": missing session instructions or progress link")
         for heading in ("Evidence", "Work", "Exit"):
             require("## " + heading in body.splitlines(), key + ": missing " + heading)
     require(owned | set(optional) == set(superseded), "Every superseded prompt needs a destination")

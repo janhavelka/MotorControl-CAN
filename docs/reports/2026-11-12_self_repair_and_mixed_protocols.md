@@ -89,7 +89,7 @@ our reading or general CAN knowledge with no retained source. **P**: proposal of
 
 **The only reopening**
 - The drain marker: `checkDrain` requires `premises.soleClient && premises.orderedServer` (`SdoClient.cpp:324-340`). Both default to false (`SdoClient.h:28-34`). On success, `reopenAfterDrain` (`:353-361`) reopens the channel.
-- DEC-3 rule 1 says "The application requests it. Nothing triggers it automatically" (`docs/prompts/PROMPTSET_AUDIT_34_50_2026-11-02.md:219-222`).
+- DEC-3 rule 1 says "The application requests it. Nothing triggers it automatically" (`docs/prompts/PROMPTSET_AUDIT.md:219-222`).
 - The contract adds: "No retained Lichuan or CiA source establishes the second. ... It stays open under Q18, so no real fixture sets it and real routes stay blocked" (`docs/canopen_services.md:409`).
 
 **What it costs**
@@ -187,7 +187,7 @@ The last two already exist (`SdoClient.cpp:324-340`, `:672-688`).
 ### 2.1 CAN facts
 
 **ACK (I):** ACK comes from *any* receiver that received the frame correctly, not from the addressee. This is
-general CAN knowledge, recorded without a retained ISO copy in `docs/prompts/PROMPTSET_AUDIT_34_50_2026-11-02.md:249`
+general CAN knowledge, recorded without a retained ISO copy in `docs/prompts/PROMPTSET_AUDIT.md:249`
 ("ACK may come from any node") and `docs/adapters/twai_sdk.md:194-200`. So a no-ACK means no other node received the
 frame. With two drives on the bus, one drive off still leaves the other acknowledging.
 

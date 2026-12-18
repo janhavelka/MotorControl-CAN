@@ -2,6 +2,9 @@
 
 [Driver index](README.md) · [Common rules](../COMMON.md) · [Version 2](../archive/v2/README.md) 47, 48, 66 and 71
 
+Execute only this package. Follow the [session instructions](README.md#running-one-package)
+and update [its progress row](PROGRESS.md) with the results.
+
 ## Evidence
 
 Use the P7 inventory and the measured outcomes and restrictions from
@@ -31,8 +34,9 @@ control, clocks and hardware configuration outside the installed core.
    evidence lifetimes and error handling. State which consumer decisions
    remain, including retry policy, machine limits, persistence and recovery.
 5. Use the existing native, Python, package, example and Doxygen gates
-   and verify CI on the exact candidate commit. Fix regressions and repeat
-   affected checks only. No additional application soak, controller port,
+   and verify CI on the exact candidate commit after push. In AgentCore,
+   record that post-push check in the handoff for the operator. Fix
+   regressions and repeat affected checks only. No additional application soak, controller port,
    release publication or sibling firmware changes are part of this work.
 
 ## Exit

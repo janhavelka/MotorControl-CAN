@@ -3,7 +3,7 @@
 # Packet 1: Current inventory and prerequisite prompt repair
 
 Execute this packet fully. Apply [COMMON.md](COMMON.md). This is W1 of the
-[active audit](../../PROMPTSET_AUDIT_34_50_2026-11-02.md), not an instruction to
+[active audit](../../PROMPTSET_AUDIT.md), not an instruction to
 implement all its code repairs now. Read its Start here, baseline delta,
 decisions, W1–W8, sections10/12/13 and G/N findings in full. Read original prompts
 19–22 and 29–33 and their current reports. Preserve historical evidence.

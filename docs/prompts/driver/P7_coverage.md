@@ -2,6 +2,9 @@
 
 [Driver index](README.md) · [Common rules](../COMMON.md) · [Version 2](../archive/v2/README.md) 47 and 48 plus all completed API work
 
+Execute only this package. Follow the [session instructions](README.md#running-one-package)
+and update [its progress row](PROGRESS.md) with the results.
+
 ## Evidence
 
 Start here. Reuse the [object ledger](../../reference/lichuan_objects.json),

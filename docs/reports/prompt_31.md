@@ -12,7 +12,7 @@ Date: 2026-11-02. Promptset v2 continues on `promptset/motorcontrol-can`, upstre
 `origin/promptset/motorcontrol-can`, base `7878f7c`. Entry HEAD was
 `9b3088abb4e28b3952d9c6d2548c0e5f278bae89`; fetched upstream was 0 ahead/0 behind.
 The index was empty. Three untracked `.vscode` files and the concurrent
-`docs/audit/PROMPTSET_AUDIT_34_50_2026-11-02.md` were preserved and excluded.
+`docs/audit/PROMPTSET_AUDIT.md` were preserved and excluded.
 During work, another session committed and synchronized `41f8969` adding only
 `CLAUDE.md` importing AGENTS. That commit is preserved on this same branch; it
 changed no implementation or verification input.

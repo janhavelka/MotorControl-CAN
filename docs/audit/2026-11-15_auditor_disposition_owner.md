@@ -2,7 +2,7 @@
 
 Independent source review on 15 November 2026 against MotorControl-CAN
 `efba7186087f57deb0facb771f524633d0778c3f`, on `main`. This covers every C finding in
-[the historical audit](../prompts/PROMPTSET_AUDIT_34_50_2026-11-02.md), including
+[the historical audit](../prompts/PROMPTSET_AUDIT.md), including
 its lower-priority table. It does not adopt that audit's baseline descriptions as
 present defects. No implementation, Git mutation, hardware operation or sibling
 edit was performed by this reviewer.

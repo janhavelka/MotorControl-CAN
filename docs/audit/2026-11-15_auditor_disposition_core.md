@@ -2,7 +2,7 @@
 
 Reviewed against `main` at `efba7186087f57deb0facb771f524633d0778c3f`, on 15 November
 2026. The finding IDs belong to
-[the November 2 audit](../prompts/PROMPTSET_AUDIT_34_50_2026-11-02.md).
+[the November 2 audit](../prompts/PROMPTSET_AUDIT.md).
 This is a current implementation review, not a claim that its historical baseline
 was wrong. Root and parent AGENTS, COMMON, CONVENTIONS, DOCUMENTATION,
 MAINTAINABILITY, DELEGATION, the actual CMake test registrations and verifier/CI

@@ -6,6 +6,9 @@ and 70, reusing 38 and 39. Establish what can be configured,
 how to find the drive again and which fields survive
 power loss. P4 owns PDO behavior. MCU settings storage is application work.
 
+Execute only this package. Follow the [session instructions](README.md#running-one-package)
+and update [its progress row](PROGRESS.md) with the results.
+
 ## Evidence
 
 - Reopen the 86C English and Chinese manuals, PDF pp. 9–10, 15 and 18,

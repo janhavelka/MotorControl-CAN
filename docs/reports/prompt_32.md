@@ -12,7 +12,7 @@ Date: 2026-11-02. Promptset v2 continues on `promptset/motorcontrol-can`, upstre
 `origin/promptset/motorcontrol-can`, original base `7878f7c`. Entry HEAD was
 `1cb0d54b45591320ffb6285e098b7d14562d6f7f`; fresh fetch showed 0 ahead/0 behind.
 The index was empty. Three unrelated untracked `.vscode` files and
-`docs/audit/PROMPTSET_AUDIT_34_50_2026-11-02.md` remain untouched and excluded.
+`docs/audit/PROMPTSET_AUDIT.md` remain untouched and excluded.
 
 ## Scope and disposition
 

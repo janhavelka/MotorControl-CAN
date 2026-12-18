@@ -1,27 +1,29 @@
 {
   "version": 3,
   "scope": "CL86-C",
-  "packages": [
+  "prompts": [
     {
       "id": "P7",
-      "file": "driver/P7_coverage.md",
+      "file": "P7_coverage.md",
       "v2": [
         47,
         48
-      ]
+      ],
+      "title": "P7 Coverage audit"
     },
     {
       "id": "P1",
-      "file": "driver/P1_enable_stop.md",
+      "file": "P1_enable_stop.md",
       "v2": [
         31,
         47,
         57
-      ]
+      ],
+      "title": "P1 Enable, release and stops"
     },
     {
       "id": "P2",
-      "file": "driver/P2_motion.md",
+      "file": "P2_motion.md",
       "v2": [
         33,
         47,
@@ -29,58 +31,64 @@
         58,
         59,
         60
-      ]
+      ],
+      "title": "P2 Motion, units and ramps"
     },
     {
       "id": "P3",
-      "file": "driver/P3_configuration.md",
+      "file": "P3_configuration.md",
       "v2": [
         48,
         57,
         61,
         70
-      ]
+      ],
+      "title": "P3 Configuration and persistence"
     },
     {
       "id": "P5",
-      "file": "driver/P5_faults.md",
+      "file": "P5_faults.md",
       "v2": [
         32,
         48,
         66,
         70,
         74
-      ]
+      ],
+      "title": "P5 Faults, reference and communication loss"
     },
     {
       "id": "P4",
-      "file": "driver/P4_sync.md",
+      "file": "P4_sync.md",
       "v2": [
         18,
         51,
         54,
         61
-      ]
+      ],
+      "title": "P4 PDO, SYNC and two drives"
     },
     {
       "id": "P6",
-      "file": "driver/P6_homing_io.md",
+      "file": "P6_homing_io.md",
       "v2": [
         47,
         54,
         71,
         77
-      ]
+      ],
+      "title": "P6 Homing, limits and I/O"
     },
     {
       "id": "P8",
-      "file": "driver/P8_handoff.md",
+      "file": "P8_handoff.md",
       "v2": [
         47,
         48,
         66,
         71
-      ]
+      ],
+      "title": "P8 Installed-package handoff"
     }
   ],
   "optional": [

@@ -788,7 +788,7 @@ and sends nothing else.
 
 **Read set.** Each object has `read_disposition: accepted_not_qualified` in
 [the ledger](reference/lichuan_objects.json). DEC-1 in the
-[active audit](prompts/PROMPTSET_AUDIT_34_50_2026-11-02.md) lists them as accepted with polling
+[active audit](prompts/PROMPTSET_AUDIT.md) lists them as accepted with polling
 allowed. Their effects stay unknown, and a clean night does not show they have none.
 
 | Selected by `--reads` | Objects | Typed read | Last read on these specimens |

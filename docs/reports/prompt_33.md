@@ -68,7 +68,7 @@ Entry HEAD `9e5b62db4db9ff71c28a3cca691be37a0300e7ad`, promptset v2, original
 base `7878f7c`, branch `promptset/motorcontrol-can`, upstream
 `origin/promptset/motorcontrol-can`. Fresh fetch showed 0 ahead/0 behind; index
 empty. The three unrelated `.vscode` files and untracked
-`docs/audit/PROMPTSET_AUDIT_34_50_2026-11-02.md` are preserved and excluded.
+`docs/audit/PROMPTSET_AUDIT.md` are preserved and excluded.
 During this work another session committed that audit document as `2fecfa9` on
 the same branch. Its sole-file diff was inspected and preserved; it does not
 change the library or this prompt. The final checkpoint builds on that commit.

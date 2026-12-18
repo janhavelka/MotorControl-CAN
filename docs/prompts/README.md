@@ -4,14 +4,17 @@ Start with the **[eight CL86-C packages](driver/README.md)**. The goal is a
 portable driver and CAN adapter with repeatable examples that demonstrate
 what the real product does. FieldCore and MachineCore own machine behavior.
 
-- [Progress and next measurements](PROGRESS.md)
+- [Progress and next measurements](driver/PROGRESS.md)
 - [Copyable assignments](START_HERE.md) and [common rules](COMMON.md)
 - [Optional platforms, other products and consumer responsibilities](optional/README.md)
 - [Version 2 archive](archive/v2/README.md) with all 78 original prompts and verdicts
 
+In AgentCore choose **docs/prompts/driver**. See [running the queue](START_HERE.md)
+for individual selection, Git ownership and resuming after a blocked test.
+
 ## Execution order
 
-Follow [SEQUENCE.json](SEQUENCE.json). Start with P7 to identify uncovered
+Follow [SEQUENCE.json](driver/SEQUENCE.json). Start with P7 to identify uncovered
 functions. Then work through P1, P2, P3, P5, P4 and P6 as their fixtures
 permit. Finish with P8. This is a recommended order. Missing equipment for
 one test does not block unrelated work. A request to update plans alone
@@ -42,5 +45,5 @@ Check later [bench results](../hardware_bench.md) before repeating any trial.
 Record each supported procedure, test result, usable range and limitation
 in its linked report. Keep a missing measurement visible. A refusal with
 an established cause can close an investigation without enabling the feature.
-Use [progress](PROGRESS.md) for status and commit and sync verified work on
+Use [progress](driver/PROGRESS.md) for status and commit and sync verified work on
 `main`. No original prompt or optional family runs as part of this sequence.

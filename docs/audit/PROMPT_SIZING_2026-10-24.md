@@ -23,7 +23,7 @@ Counts use whitespace-separated words, not a tokenizer or an estimate of coding 
 
 ## Split and ordering decisions
 
-[SPLIT_MAP.md](../prompts/archive/v2/SPLIT_MAP.md) maps every original stage to its replacement owners and explains the split. [SEQUENCE.json](../prompts/SEQUENCE.json) defines the current filenames, numerical order, explicit earlier prerequisites and original-stage ownership. Old assignments and shared guidance are retained under [archive/v1](../prompts/archive/v1/README.md), clearly marked historical; their relative links were relocated. They are not extra implementation work or required recurring reading.
+[SPLIT_MAP.md](../prompts/archive/v2/SPLIT_MAP.md) maps every original stage to its replacement owners and explains the split. [SEQUENCE.json](../prompts/archive/v2/SEQUENCE.json) defines the version 2 filenames, numerical order, explicit earlier prerequisites and original-stage ownership. Old assignments and shared guidance are retained under [archive/v1](../prompts/archive/v1/README.md), clearly marked historical; their relative links were relocated. They are not extra implementation work or required recurring reading.
 
 - Source inventory, reviewed Lichuan semantics and alternate-drive evidence have separate exits. The reviewed ledger assigns each function to an actual implementation owner before code generation.
 - Stack selection, API/ownership proof, native packaging and verification/documentation tooling are separate results. Exact arithmetic precedes axis/reference composition.
