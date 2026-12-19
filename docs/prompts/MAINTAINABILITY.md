@@ -1,6 +1,10 @@
 # Maintainability and readability contract
 
-Apply with [COMMON.md](COMMON.md), [DOCUMENTATION.md](DOCUMENTATION.md) and the active numbered prompt. These are implementation/review requirements, not claims that a driver or its checks already exist. The source evidence and live revision/dirty-state snapshot are recorded in DOCUMENTATION; refresh the relevant implementations, callers, tests and workflows at each stage.
+Apply with [COMMON.md](COMMON.md), [DOCUMENTATION.md](DOCUMENTATION.md)
+and the assigned [driver package](driver/README.md). Check the relevant
+implementations, callers, tests and workflows at each stage. The
+[original comparison](DOCUMENTATION.md#source-evidence-for-this-contract)
+identifies the sibling sources behind these choices.
 
 ## Keep the smallest design that expresses the real contract
 
@@ -17,7 +21,7 @@ No speculative runtime plugin registry, dependency-injection container, universa
 - Reuse MotorControl-RS names for the same meanings and ecosystem `Status`/`Err` helpers after the live audit. Prefer direct verbs and typed nouns. Preserve operation-specific `prepare...`, `next...`, `advance...` and checked read getters; do not introduce synonyms for the same phase.
 - Make units/basis part of types or unmistakable field names. `timeoutUs`, `rampTimeMs` and `observedPosition` say more than `time`, `acceleration` or `value` when the latter could misstate the contract. Do not force RS RPM widths or full-step geometry into CAN/profile-neutral types.
 - Use named `constexpr` constants for reviewed limits/masks, a scoped enum for a closed set and small structs for related facts. No new macro-based API or template metaprogramming where a typed value or ordinary overload works. Keep generated identifiers stable and reviewable.
-- At prompt 8 establish `.clang-format` and document the chosen style. Follow it for new code and changed regions; avoid repository-wide formatting in a behavioral stage. RS's inspected style and I2C's two-space Google-derived config differ: choose once, record the difference, and avoid style mixing or importing SDK-first include rules into the portable core.
+- Follow the [repository style](../../.clang-format) for new and changed code. It uses four spaces, attached braces and a 100-column limit. Keep unrelated formatting out of behavioral changes and SDK-specific includes out of the portable core.
 
 ## Make control flow and state reviewable
 
@@ -64,6 +68,4 @@ Deferred cleanup: only concrete gaps with an owning stage; otherwise N/A
 
 Reviewers must be able to follow one ordinary operation and its failure/uncertainty path from public request through yielded work and retained result without a hidden second owner. If a new abstraction obscures that path, simplify it before exiting. Style checks support this review; no complexity score, code-coverage percentage, comment count or line quota replaces it.
 
-Prompts 5–6 record architecture decisions and storage ownership. Prompts 7–8 establish packaging, style and verification. Prompts 9–25 and 30–39 implement bounded public/service/owner contracts. Prompts 26–28 and 40–44 keep platform adapters, CLI and runners thin. Prompts 45–46 review integrated ownership and consumers. Prompts 49–50 verify documentation and release scope without adding unfinished features.
-
-The evidence behind these choices is explicit rather than a universal sibling template: current RS uses concrete free-function operation contexts and no root formatter config; ADS1115's contribution rules require existing helpers, external serialization, bounded ownership and formatting; SHT3x's agent guidance explicitly prefers reuse/deletion and simple existing owners; FieldCore's guidance and actual motor module favor independent owner integration with generation checks. CAN keeps its stricter allocation-free C++11 installed core and its own motion uncertainty rules. It does not inherit sensor retry/replay policy, sibling Git authorization or FieldCore product types.
+The evidence behind these choices is explicit rather than a universal sibling template: the reviewed RS checkout used concrete free-function operation contexts and no root formatter config; ADS1115's contribution rules require existing helpers, external serialization, bounded ownership and formatting; SHT3x's agent guidance explicitly prefers reuse/deletion and simple existing owners; FieldCore's guidance and actual motor module favor independent owner integration with generation checks. CAN keeps its stricter allocation-free C++11 installed core and its own motion uncertainty rules. It does not inherit sensor retry/replay policy, sibling Git authorization or FieldCore product types.

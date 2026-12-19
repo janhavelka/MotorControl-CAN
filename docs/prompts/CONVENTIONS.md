@@ -1,12 +1,10 @@
 # Concrete ecosystem conventions for MotorControl-CAN
 
-This is the **selected implementation contract**. Part of it is implemented and
-part is pending: [PROGRESS.md](PROGRESS.md) gives each prompt's state, and section 3
-says which operation families exist. Apply it with
-[COMMON.md](COMMON.md), the active stage and the [multi-drive decision](../multidrive_decision.md).
-The fresh source inventory and differences are recorded in
-[CONVENTIONS_REAUDIT.md](../audit/CONVENTIONS_REAUDIT.md). Recheck the live sources
-at every implementation stage. An older report does not override current code.
+Apply this contract with [COMMON.md](COMMON.md), the assigned
+[driver package](driver/README.md) and the [multi-drive decision](../multidrive_decision.md).
+[Driver progress](driver/PROGRESS.md) tracks remaining qualification work.
+The [original comparison](../audit/CONVENTIONS_REAUDIT.md) records sibling
+differences. Check the relevant live sources at each implementation stage.
 
 The choices below resolve the naming and ownership decisions for the promptset.
 If a later source-backed change is necessary, update this contract, the
@@ -103,17 +101,20 @@ Reuse these exact RS operation families where their meanings apply:
 | Explicit drive communication change | `prepareCommunication`, `prepareCommunicationConfirmation`, `nextCommunication`, `advanceCommunication` | Concrete `CommunicationContext` members |
 | Explicit save and factory restore | `prepareSave`, `prepareFactoryRestore`, `nextPersistence`, `advancePersistence`, `verifyPersistence` | Concrete `PersistenceContext` members; verification never replaces the write outcome. RS has no reset API, and RS multi-write restoration is the application `motion-profile restore` |
 
-These names are observed in RS. In CAN, the read, native settings, unit and axis
-families exist, as do evidence-gated finite absolute/relative/angle preparations
-and conditional enable/stop/clear actions; [PROGRESS.md](PROGRESS.md) gives their
-actual scope and remaining gates. Finite velocity has a conditional lifecycle
-and owner stop integration; selected-firmware startup, reverse and stop evidence
-remain gated. Homing has a conditional method-specific lifecycle, explicit mode-6
-enable/interrupt integration and checked reference publication; input, direction,
-offset and completion qualification remain gated. Release remains pending. Persistence has conditional
-`prepareSave`/`prepareFactoryRestore`, one-attempt stepping and independent `verifyPersistence`;
-complete saved scope, restart/rearm and physical qualification remain gated. Communication has typed raw reads
-and one conditional heartbeat workflow; broader node/route mutation remains gated.
+The table records RS vocabulary. Check [CAN coverage](../coverage.md)
+for the implemented calls and the limits on each claim. The CAN profile
+provides typed reads and settings, units, axis conversions, finite motion
+and evidence-gated actions. [Release](../drive_actions.md) uses
+`prepareRelease` for specific observed states. Preserve the separate
+outcomes of an interrupted enable and any subsequent release. Homing still
+needs physical input, direction, offset and completion evidence.
+
+[Commissioning](../commissioning.md) distinguishes heartbeat configuration
+from a node-setting write and its separate confirmation. Address activation
+and route identity require independent evidence. Persistence uses
+`prepareSave`, `prepareFactoryRestore` and `verifyPersistence`. A readback
+alone cannot establish what survived a restart.
+
 Retain `state`, `outcome`, `status`, `execution`, `completion`,
 `uncertain` and operation-specific evidence in the concrete contexts where
 applicable. Wrapped angles now compose `preparePosition` with the same finite
@@ -391,11 +392,9 @@ reuse, terminal retention, time domain/deadline, capacity and uncertainty where
 applicable. Avoid boilerplate claims that do not match the code. Each native
 object/function has original document/EDS/model/firmware evidence in its ledger.
 
-Choose a strict Doxygen build for the new library. RS supplies Doxygen-style
-comments but has no root Doxyfile in the inspected checkout; strict generation
-is an intentional addition based on the I2C and FieldCore documentation gates.
-Prompt 8 established the root `Doxyfile` and its verifier command; later stages keep
-warnings and broken links at zero.
+Keep the [Doxygen and API inventory gate](../verification.md) passing.
+Use the repository [Doxyfile](../../Doxyfile) with the pinned version.
+Check the original local links with `python scripts/check_promptset.py`.
 Keep architecture/user guides, API/CLI coverage and the stage report current,
 with documented/implemented/host-tested/hardware-qualified columns distinct.
 

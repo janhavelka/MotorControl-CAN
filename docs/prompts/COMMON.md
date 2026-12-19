@@ -6,24 +6,25 @@ preserves version 2 prompt numbers, decisions, contracts and earlier verdicts.
 Use them for evidence and interface constraints. The eight packages define the
 current deliverables. Optional platforms and application policy stay separate.
 
-The prompt42 user instruction authorizes merging into `main` after its gates and
-continuing on `main` until version0 is finished, with no new branches. This takes
-precedence over the historical execution-branch instructions for that period.
+Follow the [Git workflow](../../AGENTS.md#git-workflow) on `main` through version0.
 
 ## Owner absence, 20 November to about 4 December 2026
 
-The [historical campaign](archive/v2/absence.md) has ended. Keep one lead
-on the active CAN interface. Record the initial state, restore volatile
-changes and verify readback. Record unresolved cleanup before handing off.
-Historical waivers apply only to their stated periods and experiments.
+The [historical campaign](archive/v2/absence.md) has ended.
 
 ## Read and prepare
 
-1. Read the applicable parent and root instructions, the package, its current evidence and the progress row. Inspect the branch, upstream, worktree and incoming changes. This plan continues on `main`. Maintenance of these prompts does not start implementation.
+1. Read the applicable parent and root instructions, the package, its current evidence and the progress row. Inspect the branch, upstream, worktree and incoming changes. Maintenance of these prompts does not start implementation.
 2. Read the relevant sections of [CONVENTIONS.md](CONVENTIONS.md), [DOCUMENTATION.md](DOCUMENTATION.md), [MAINTAINABILITY.md](MAINTAINABILITY.md), [DELEGATION.md](DELEGATION.md) and the [MULTIDRIVE.md](MULTIDRIVE.md) rows for the source prompts listed in the driver index. Read relevant requirement/architecture/API-map sections and changed contracts, not every historical report. These contracts remain binding; a short reading route does not waive them. In a fresh session, reload the relevant contracts rather than relying on remembered identifiers.
 3. For every prompt, refresh MotorControl-RS HEAD and dirty state and read the RS code for this seam; RS is authoritative. Check HEAD and dirty state only for siblings this prompt names, and inspect only the seam it states. Inspect current FieldCore-node read-only for ownership or integration changes. If HEAD, dirty state and seam match the last recorded row, write "unchanged since prompt N" and do not reread. A sibling row must name a behavior adopted or rejected, with path and symbol. This does not relax vendor evidence, safety, uncertainty or verification rules. Record the delta. A symbol search locates evidence; read enough implementation to establish meaning. Unchanged unrelated modules and suites need not be reread or rerun. If a source is unavailable, identify the limit and use the pinned evidence only for its covered seam.
 4. For device facts, verify the applicable original PDF/EDS/hash and exact pages. CL86-C is a finished drive, not an identified IC. Keep conflicting firmware/model facts explicit. Check predecessor outputs actually exist and passed; do not assume a report means unfinished code is usable.
-5. The [prompts 34-50 repair audit](PROMPTSET_AUDIT.md) closed W1 to W8 in [packet 10](../reports/handoff_19_33/packet_10.md). It stays the historical source of its decisions (DEC-1 to DEC-8) and of its W10 and W11 order. The [current disposition](../audit/2026-11-15_auditor_disposition.md) checks each finding against later code and identifies corrections to historical summaries; follow current service contracts for complete correlation premises. Closure qualifies no release command, moving stop, relative wire base or physical scale, so a lifecycle that consumes such a fact keeps its evidence gate.
+5. The [prompts 34-50 repair audit](PROMPTSET_AUDIT.md) closed W1 to W8 in [packet 10](../reports/handoff_19_33/packet_10.md). It stays the historical source of its decisions (DEC-1 to DEC-8) and of its W10 and W11 order. The [15 November disposition](../audit/2026-11-15_auditor_disposition.md) checks each finding against later code and identifies corrections to historical summaries; follow current service contracts for complete correlation premises. Closure qualifies no release command, moving stop, relative wire base or physical scale, so a lifecycle that consumes such a fact keeps its evidence gate.
+
+## Current bench rules
+
+Keep one lead on the active CAN interface. Record the initial state, restore volatile
+changes and verify readback. Record unresolved cleanup before handing off.
+Historical waivers apply only to their stated periods and experiments.
 
 **Attendance for tests (17 December 2026).** The owner wants no confirmation
 codes. Accept one plain-language attendance confirmation for the agreed
@@ -74,10 +75,10 @@ a package, write `docs/reports/Pn.md` with its exact ID, scope, sources, tests,
 firmware, fixture, exclusions and verification. Link both report and bench
 evidence in the progress row. Keep the existing coverage and backlog current.
 
-For AgentCore sessions follow [the runner instructions](driver/README.md#running-one-package)
-and the Git exception in AGENTS.md. Leave Git writes to the runner.
-The following paragraph applies to direct sessions.
-
-**Commit and sync after every prompt**, and during it when a coherent tested chunk is ready. Keep the same execution branch. The lead stages only owned changes, reviews the diff, commits, pushes and verifies fresh upstream ahead/behind state. Preserve concurrent work; no force-push, empty no-op commits or base-branch merge without authorization. A failed sync stays an explicit blocker. Frequent pushes do not require manually dispatching full CI for small changes; use the root/parent impact-based policy.
+In AgentCore, follow the [runner instructions](driver/README.md#running-one-package).
+Leave commits, synchronization and queue advancement to the runner.
+In direct sessions, commit and sync each tested, coherent change and finish
+the assigned package with a fresh upstream check. Follow the [root workflow](../../AGENTS.md#git-workflow)
+for staging, concurrent changes and blocked synchronization.
 
 When assigned one prompt, finish its handoff and stop. Continue through later prompts without routine confirmation only when the user assigned the whole sequence or a range.

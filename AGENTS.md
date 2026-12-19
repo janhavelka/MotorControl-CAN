@@ -9,38 +9,34 @@
 - For a major milestone, verify required CI on the exact final commit. Fix confirmed failures without weakening tests, bypassing hooks or changing workflow triggers to avoid checks. Report failed, unavailable and unperformed checks honestly; an older green run does not verify a new commit.
 - Before tagging a release, check CI for every commit pushed for the release and for the exact commit to tag. Fix each failure at its cause without weakening checks, push the fix and tag only a commit whose complete CI run passed. After pushing the tag, confirm its own CI run passes. If a run fails before the release is published, fix it and move the unpublished tag to the fixed commit. Report each failed run with its cause and fixing commit.
 
-## Git workflow: one branch for the promptset
+## Git workflow
 
-For a session explicitly launched by AgentCore with instructions to leave
-commits to the runner, AgentCore is the Git lead. Its work and review
-sessions inspect Git read-only, run the applicable checks and report the
-diff and remaining gates. Leave staging, commits, synchronization and queue
-advancement to AgentCore. Verify required remote CI after the runner pushes
-the reviewed commit. Use a checkout free of unrelated edits for these runs
-because AgentCore 0.6.0 commits all changes. The direct-session instructions
-below apply otherwise.
+Continue on `main` tracking `origin/main` until version0 is finished, as
+directed in prompt 42. Do not create branches or worktrees for packages,
+agents or resumed sessions. No release publication or history rewrite is
+authorized.
 
-Current user instruction (prompt42, 2026-11-11): finish this milestone on the
-existing execution branch, merge it into `main`, then work on `main` without
-creating new branches until version0 is finished. This explicit instruction
-supersedes the branch-creation/retain-execution-branch rules below for that period.
-Keep exact-commit verification, safe synchronization and preservation of unrelated
-work; no release publication or history rewrite is authorized.
+For sessions launched by AgentCore with instructions to leave commits to
+the runner, AgentCore owns Git writes and queue advancement. Work and
+review sessions inspect Git read-only, run the applicable checks and report
+the diff and outstanding gates. Start those runs in a checkout free of
+unrelated edits because the runner commits all changes. Verify required CI
+on the commit it pushes.
 
-- Before editing each prompt, inspect the branch, upstream, recent commits, staged changes and working tree. Fetch the configured remote and inspect incoming changes; fast-forward only when safe. Inspect local state even if the network is unavailable. Do not assume an old audit describes the current checkout.
-- When starting execution of a **new promptset**, create one new dedicated branch from the inspected, up-to-date agreed base. Choose a clear name such as `promptset/motorcontrol-can`; if that name already exists, establish whether it belongs to the same execution before reusing it. Record the promptset identity, branch and base commit in its progress/handoff. Creating this branch and its matching branch on the configured remote is authorized.
-- Keep that branch for the **entire execution of that promptset**, across numbered prompts, sessions and agents. A new chat, resumed stage or completed chunk is not a new promptset. Resume the recorded branch; do not create a branch/worktree per prompt or subagent, switch back to the base after each prompt, or merge the execution into another branch without authorization. A separate later promptset starts its own new branch. Promptset maintenance/audit work is distinct from starting library implementation.
+For direct sessions, use the following workflow.
+
+- Before editing each prompt, inspect the branch, upstream, recent commits, staged changes and working tree. Fetch the configured remote and inspect incoming changes. Fast-forward only when safe. Inspect local state even if the network is unavailable.
 - Assume concurrent work. Preserve unrelated files and hunks, including staged changes. Never stash, discard, overwrite or commit someone else's work to make the tree clean. A dirty worktree alone is not a blocker. Review the staged diff before every commit and stage explicit task-owned paths/hunks rather than using blanket `git add .` or `git commit -a`.
 - **For every prompt, commit and sync its meaningful completed changes before finishing or moving to the next prompt**, after the relevant checks pass. Also commit and sync during a prompt whenever a coherent, reviewable part is complete and useful on its own. Examples include a checked codec with its tests/docs, a complete typed settings group, or a verified documentation update. Do not wait for the full promptset to finish.
 - A checkpoint includes the code, relevant tests, documentation and generated updates that belong together. Do not commit broken intermediate steps, unverified behavior, success stubs or arbitrary half-files merely to increase commit frequency. A partially blocked prompt can still deliver tested independent chunks; keep the remaining scope explicitly pending. No-op/read-only prompts do not need empty commits.
-- Routine **commit and push are authorized without another permission question**. Use clear commit messages describing the completed change. Sync means push to this branch's configured upstream and verify the remote branch contains the intended commits; a local commit or stale remote-tracking reference alone is not synchronization. On the new branch's first push, set its upstream to the same branch name on the established remote (for example `git push -u origin <branch>` when origin is the confirmed destination). Do not invent a remote or push the execution directly to the base branch.
+- Routine **commit and push are authorized without another permission question**. Use clear commit messages describing the completed change. Push to the configured upstream and verify it contains the intended commits. A local commit or stale remote-tracking reference alone cannot establish synchronization.
 - Fetch/recheck around synchronization. If the remote advanced, inspect and integrate safe changes on the same branch, rerun affected checks, then push normally. Never force-push, rewrite shared history, reset away work or bypass branch protections to resolve divergence. If a conflict, permission, network or remote problem prevents safe sync, preserve completed local work and report the exact blocker and unpushed commits; continue independent authorized work where possible.
 - The lead owns shared Git mutations, branch integration, commits, pushes and required CI verification. Subagents use disjoint paths or read-only reviews on the same branch and return changes for integration; they do not race Git operations.
 - Before handoff, verify branch/upstream and synchronization with a fresh fetch and ahead/behind comparison where available. Report actual commit IDs, sync result, relevant checks and any remaining task-owned changes. Do not claim a clean tree when unrelated work remains. Routine pushes do not authorize release tags, package publication or changing sibling repositories.
 
 ## Current assignment and scope
 
-The active scope is the [eight CL86-C driver packages](docs/prompts/driver/README.md). Historical numbered prompts are evidence. The [optional plans](docs/prompts/optional/README.md) cover other platforms and application policy. [PROGRESS.md](docs/prompts/driver/PROGRESS.md) gives the implemented scope, remaining work and gates. Do not report planned APIs, tests or hardware behavior as implemented. The library package name is `MotorControl-CAN`; the proposed C++ namespace, include directory and CMake identity are `MotorControlCAN`. Implement only when instructed to execute the promptset. Preserve the original references and their provenance.
+The active scope is the [eight CL86-C driver packages](docs/prompts/driver/README.md). Historical numbered prompts are evidence. The [optional plans](docs/prompts/optional/README.md) cover other platforms and application policy. [PROGRESS.md](docs/prompts/driver/PROGRESS.md) gives the implemented scope, remaining work and gates. Do not report planned APIs, tests or hardware behavior as implemented. The package is `MotorControl-CAN`. The C++ namespace, include directory and CMake identity are `MotorControlCAN`. Implement only when instructed to execute the promptset. Preserve the original references and their provenance.
 
 CL86-C is a finished Lichuan motor drive with a CANopen interface, not an identified bare IC. Target its documented external protocol. Do not infer an internal chip, register map or shared firmware from similar product names; related models need their own applicability evidence.
 
@@ -52,7 +48,7 @@ The concrete shared contracts are [CONVENTIONS.md](docs/prompts/CONVENTIONS.md),
 
 ## Documentation and delegation
 
-Update affected README/user docs, CHANGELOG, examples and Doxygen in the same stage as a public contract or behavior change. Establish the strict Doxygen gate in prompt 8; do not postpone source documentation to release. Public comments explain units, validity, ownership, time, output-on-failure and uncertainty where relevant. Private comments explain non-obvious reasons. Prefer small direct functions and explicit states; do not create a generic framework or placeholder profiles to fill a planned tree.
+Update affected README/user docs, CHANGELOG, examples and Doxygen in the same stage as a public contract or behavior change. Keep the [Doxygen and API inventory checks](docs/verification.md) passing as public declarations change. Public comments explain units, validity, ownership, time, output-on-failure and uncertainty where relevant. Private comments explain non-obvious reasons. Prefer small direct functions and explicit states; do not create a generic framework or placeholder profiles to fill a planned tree.
 
 The user authorizes subagents and model choices according to task complexity. Inspect the runtime's available models/efforts and limits; follow DELEGATION for bounded tasks, disjoint file ownership and independent review. Use normal coding models for settled implementation and stronger reasoning for conflicting protocol/state/ownership decisions. Fall back to the available model when overrides are unavailable. Include relevant checks and the single-branch policy in delegated tasks. The lead integrates shared contracts and final checks; worker success is not evidence that the combined tree passes. Routine commits/pushes follow the Git workflow above; this does not authorize hardware activity, release publication or sibling changes.
 
@@ -68,7 +64,7 @@ MotorControl-RS is authoritative for common motion names/meaning; I2C libraries 
 - Applications own CAN controller/stack instances, time, scheduling, queues, node bindings, caches, health policy, retries and physical machine workflows. One local owner receives and dispatches every frame on a physical interface; asynchronous heartbeat/PDO/EMCY handling continues during SDO transactions.
 - Keep common axis identity independent of wire node IDs/channels/subaxes. Motor kind, feedback and supported modes are independent capability facts. CANopen network/drive services remain below common motion; other protocols do not receive invented NMT/SDO/statusword semantics. Default to one protocol domain per physical interface; sharing a bus needs explicit identifier/broadcast/format compatibility analysis.
 - CAN framing preserves 11/29-bit identifiers and data/RTR distinctions; service-specific rejection is not a global transport limit. FD is an explicit future adapter/profile capability. Exact common targets convert to native integer/float representation with checked quantization. Do not assume every drive uses RPM, subdivision or encoder-count command units.
-- Reuse exact unit semantics and operation-specific `prepare...`, `next...`, `advance...` vocabulary, checked typed read getters and terminal evidence in concrete contexts. Avoid invented generic result getters, speculative universal engines and runtime plugin systems. Evaluate a proven CANopen stack before choosing service implementation; keep stack/SDK dependencies outside the installed portable core.
+- Reuse exact unit semantics and operation-specific `prepare...`, `next...`, `advance...` vocabulary, checked typed read getters and terminal evidence in concrete contexts. Avoid invented generic result getters, speculative universal engines and runtime plugin systems. Use [the selected CANopenNode adapter](docs/decisions/canopen_stack.md) for SDO and the selected active services. Keep stack and SDK dependencies outside the installed portable core.
 - Keep board configuration/adapters and CLI in examples. Arduino and native ESP-IDF must use the same application and command semantics. Provide native usage independent of either framework. FieldCore remains read-only unless separately authorized for integration.
 - Preparation and parsing publish outputs atomically on success. Document any explicit count-reset exception. Codec input buffers are borrowed during calls only; admitted work and retained results own their data.
 - Keep exact units, coordinate frames, scale/origin, rounding and angle-path policy in the public API. A CLI or Python runner must not be the only place that implements a motor feature or conversion. Unsupported capabilities fail before work is admitted; a raw object accessor does not replace typed native coverage.
@@ -88,9 +84,9 @@ Distinguish controller state, CANopen NMT state, CiA402 drive state, mode, heart
 
 Manual controlword arrows are state-transition examples, not universal scripts: never enable merely to prepare a stop or reset. PDO host generations are not wire tags. On a reused route with potentially old semantics/identity, a confirmed map and new host epoch do not qualify delayed same-ID/same-length samples; require an evidenced transition/retirement boundary, distinct verified route or applicable observable marker. Keep ambiguous samples unqualified without invalidating unrelated stable traffic.
 
-The [November absence campaign](docs/prompts/archive/v2/absence.md) has ended. Follow the [current bench instructions](docs/prompts/COMMON.md) for attendance, explicit operations and restoration.
+Follow the [current bench instructions](docs/prompts/COMMON.md#current-bench-rules) for attendance, explicit operations and restoration. Expired campaign waivers confer no present authority.
 
-The RS bench authorization and wiring are not CAN bench facts. Host-only work can proceed without hardware. The user has given a [standing bench authorization](docs/prompts/COMMON.md) for this promptset, so physical tests and motion it needs do not need another permission question. Before live CAN/motion work establish the actual board, transceiver, drive/motor/firmware, wiring, node/bitrate and applicable user authorization. Do not guess defaults from the RS setup. Missing hardware blocks qualification, not independent implementation and testing.
+The RS bench authorization and wiring are not CAN bench facts. Host-only work can proceed without hardware. The user has given a [standing bench authorization](docs/prompts/COMMON.md#current-bench-rules) for this promptset, so physical tests and motion it needs do not need another permission question. Before live CAN/motion work establish the actual board, transceiver, drive/motor/firmware, wiring, node/bitrate and applicable user authorization. Do not guess defaults from the RS setup. Missing hardware blocks qualification, not independent implementation and testing.
 
 External I/O may be unused. An unconnected terminal does not mean its configured function is disabled. Require physical signals only for operations that need them; never silently disable limits, stops or input assignments to make a motion test run. Use only this profile's documented function values and actual fixture evidence.
 
@@ -108,13 +104,13 @@ Preserve original manuals, EDS, source snapshots and hash manifests. Check origi
 
 Preserve the `.gitattributes` rules that disable line-ending conversion for references, copied source and retained evidence. Hashes describe original bytes, not normalized text. For changes to these artifacts or Git attributes, check both working files and staged Git blobs with `python scripts/check_promptset.py --check-git-ref INDEX`, then verify `HEAD` after commit.
 
-Use one reviewed object ledger for generated declarations/access policy and coverage. Run the actual generator/check mode once implemented; do not hand-edit generated files or fill undocumented gaps with invented objects. Keep descriptive catalogue strings optional for minimal consumers. Vendor material is not covered by the library's software license and is excluded from distributable core packages. Separate disposable build output from retained audit/bench evidence; never delete evidence as cache cleanup.
+Use one reviewed object ledger for generated declarations/access policy and coverage. Run `python scripts/generate_lichuan_objects.py --check` and `python scripts/check_lichuan_operations.py`. Regenerate from the reviewed inputs. Never hand-edit generated files or invent undocumented objects. Keep descriptive catalogue strings optional for minimal consumers. Vendor material is not covered by the library's software license and is excluded from distributable core packages. Separate disposable build output from retained audit/bench evidence; never delete evidence as cache cleanup.
 
 ## Work and verification
 
 Keep changes scoped and use the CI/Git policies above throughout each prompt. Establish host gates early and maintain generated-file freshness, packaging and example parity. Tests must exercise observable contracts and adversarial evidence, not merely mirror helpers. Never weaken tests to make a stage green.
 
-Maintain a current handoff rather than a transcript: completed behavior, actual verification, source/firmware uncertainty, next executable work, branch/commits and sync status. Continue through already-authorized stages without routine confirmation. When one feature is blocked, keep its obligation visible and proceed with independent work; do not call a partial stage complete because its current subset builds.
+Maintain a current handoff rather than a transcript: completed behavior, actual verification, source/firmware uncertainty, next executable work, branch/commits and sync status. Follow the [assigned package or range](docs/prompts/START_HERE.md) without routine confirmation. When one feature is blocked, keep its obligation visible and proceed with independent work; do not call a partial stage complete because its current subset builds.
 
 Maintain a stage report, object/API/CLI coverage, backlog and roadmap as work proceeds. Update each when its distinct information changes; link the authoritative contract instead of copying the same narrative into every file. Mark software checks, device evidence and remaining gaps independently. For major implementation milestones verify required CI on the actual final commit when a remote exists; report unavailable checks honestly. Documentation-only promptset changes need local validation, not remote CI.
 

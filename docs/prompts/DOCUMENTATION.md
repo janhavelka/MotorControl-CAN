@@ -1,10 +1,12 @@
 # Documentation contract for every implementation stage
 
-Apply with [COMMON.md](COMMON.md), [MAINTAINABILITY.md](MAINTAINABILITY.md) and the active numbered prompt. This file specifies the documentation each stage delivers. Many listed artifacts already exist and others are pending: [PROGRESS.md](PROGRESS.md) gives each prompt's state and `docs/source_map.md` the current files. A filename, declaration or command below is a requirement, not evidence that the artifact exists.
+Apply with [COMMON.md](COMMON.md), [MAINTAINABILITY.md](MAINTAINABILITY.md)
+and the assigned [driver package](driver/README.md). Check [driver progress](driver/PROGRESS.md)
+for coverage and [the source map](../source_map.md) for the current layout.
 
 ## Keep documentation beside the work
 
-Update the affected user guide, public header comments, examples, coverage ledger and changelog in the same stage as their contract changes. Do not postpone all documentation until prompts 49-50. Stage reports record what was changed and checked; they do not replace the durable user documentation. Preserve original references, historical reports and their provenance in this repository.
+Update the affected user guide, public header comments, examples, coverage ledger and changelog in the same stage as their contract changes. Record changes and checks in the package report. Keep user instructions in the maintained guides. Preserve original references, historical reports and their provenance in this repository.
 
 Write direct engineering English: what the operation does, what the caller supplies, what it returns, what can fail and what evidence it establishes. Define terms once, use actual identifiers and show a small ordinary use case. Avoid promotional claims, vague adjectives such as “robust” without a measurable contract, invented terminology and restatements of function names. Explain a protocol term when its meaning matters. Prefer a linked authoritative contract over copied paragraphs that will drift.
 
@@ -12,31 +14,33 @@ Keep documented, implemented, host-tested, firmware-built and physically qualifi
 
 ## File inventory and stage ownership
 
-The paths below are target documentation. Consolidate a small cohesive topic when useful, record the final path in `docs/source_map.md`, and fix its inbound links. Do not create empty placeholder pages merely to satisfy this list. Before a topic exists, the relevant stage report may identify its future owner and prerequisite; once an API or workflow exists, its usable contract must exist too.
+Each package owns updates to the topics its changes affect. Use the existing
+guide where possible. If a topic moves, update [the source map](../source_map.md)
+and its inbound links. Every shipped API and workflow needs a usable contract.
 
-| Target | First accountable prompt | Required content and later updates |
-| --- | --- | --- |
-| `README.md` | 1; working usage in 7-10 | Present project status, names, scope, unsupported areas, native install/use, minimal offline example, ownership and evidence limits, documentation/verification/license links. Add hardware instructions only with a real example. |
-| `docs/README.md`, `docs/source_map.md` | 1-8 | Reading order and a small responsibility map: installed core, profiles, adapters, applications, tests, scripts, generated files, evidence. Distinguish maintained contracts from historical audit material. |
-| `docs/backlog.md`, `docs/roadmap.md`, coverage ledgers, `docs/prompts/PROGRESS.md`, `docs/reports/prompt_N.md` | 1; reports/progress every prompt | Concrete gaps, dependent stages/evidence, status and exact verification. Update backlog/roadmap/coverage when their respective facts change, following COMMON. No unchecked item silently becomes implemented. |
-| Original-source manifests and object/function ledger | 1-3 | Source URL/identity/hash/page, model/firmware, object type/access/unit/PDO facts, conflicts, resolution and independent implementation/test/qualification columns. Preserve originals. |
-| `docs/architecture.md`, `docs/profile_contract.md` | 5-6; refine with each seam | Actual dependency direction, stack choice, caller storage, profile/capability selection, common axis versus endpoint identity, native extensions and explicit protocol differences. Keep `architecture_plan.md` visibly a plan or explain its relationship to the implemented architecture. |
-| `CONTRIBUTING.md` | 8 | Applicable local workflow, style, exact build/check commands, dependency setup, generated-file updates, tests/docs/changelog expectations, focused changes and evidence reporting. Follow this checkout's branch/publication instructions; do not copy another repository's Git authority. |
-| `SECURITY.md` | 8; review at 49-50 | Real supported-version policy or honest pre-release status, verified reporting route if available, input/length/resource validation scope, externally owned transport and application controls. Do not invent maintainer addresses, private channels, response deadlines, certification or safety guarantees. An unavailable reporting route remains an explicit release gap. |
-| `LICENSE`, attribution and distribution exclusions | 7; audit at 49-50 | Correct software license and preserved copied-code notices; distinct licenses for optional stack/SDK code and vendor/standards/reference exclusions. Keep installation/license metadata consistent. |
-| `CHANGELOG.md` | 7; every user-visible change | `Unreleased` entries describing actual changes, compatibility/migration and meaningful limitations. Group Added/Changed/Fixed/Removed as needed; include only applicable groups. Dates/tags/release claims reflect actual releases. Do not list planned APIs as added. |
-| `Doxyfile`, `.clang-format`, verification/CI integration | 8 | Tested documentation configuration and formatting style; exact local invocation/tool version; warning failures, logs and clean output location. Formatting policy is described in [MAINTAINABILITY.md](MAINTAINABILITY.md). |
-| `docs/getting_started.md`, `docs/verification.md` | 7-10; extend in 26-50 | Isolated CMake source/install consumer, C++11 requirements, reproducible host commands, dependency versions, check modes/artifacts and limits. Ordinary native use must not require a sibling checkout or framework. |
-| `docs/axis_contract.md`, unit guidance and public headers | 10; extend in 33-36 | Coordinate/reference/scale provenance, exact and approximate representations, units/direction, checked quantization/limits/error bounds and invalidation. Examples include a stepper and servo representation without treating their geometry as identical. |
-| `docs/canopen_services.md` and frame/codec API comments | 11-18 | Frame format and payload/DLC/RTR distinctions, service matching, chosen stack boundary, capacity, SDO ambiguity/abort/timeout, asynchronous routing, PDO mapping validity and generation. Do not describe CANopen as universal CAN semantics. |
-| Typed reads/settings, action, motion and native-profile API guidance | 19-22, 30-36 | Full declared native coverage, exact inputs/outputs, read side effects, state/mode prerequisites, multi-step effects, stop variants, uncertain writes, terminal evidence and firmware gates. Link the object ledger and actual tests. |
-| `docs/can_owner.md`, `docs/fieldcore_handoff.md` | 6 contract; implementation in 23-25/45-46 | Single receiver, caller-owned queues/time/caches, resource budgets, event dispatch, serialization, deadline/epoch/cancellation/recovery and prospective consumer integration. FieldCore remains read-only; no claimed integration. |
-| `docs/commissioning.md` (discovery and commissioning guide) | 37-39 | Explicit probe (a typed upload whose effect stays unknown) and identity limits, known endpoint selection, bounded discovery, write/readback/persistence/restart prerequisites, uncertain outcomes and recovery. No default wiring/node/bitrate guesses. |
-| Example `README.md` files and Arduino/IDF integration guide | 26-28; console integration in 40-42 | Real target/toolchain, configuration and pins from established evidence, build/flash/use commands, shared app/owner/platform ownership, capacities and platform differences; native fake/offline example independent of hardware. Add actual shared console usage and parity when implemented in 40-42. |
-| `docs/cli_contract.md`, command help and API/CLI mapping | 40-42 | Complete command grammar/aliases, argument units/ranges, mutation classes, result identity, JSONL schema/version, error/terminal/uncertainty semantics, cached versus refreshing behavior and Arduino/IDF parity. |
-| `docs/runners.md` (runner guide), `docs/bench_scenarios.md` (scenario catalogue) | 43-46 | Actual runner arguments, parser checks, offline/dry-run versus HIL verdicts, finite campaigns, logs/session identity, missing evidence, repeat/restore limits and no replay of uncertain motor effects. |
-| `docs/hardware_bench.md`, qualification summaries | 29, 47-48 | Established board/transceiver/drive/motor/firmware/wiring/node/bitrate and authorization scope, procedures, raw evidence links, observed behavior and unmeasured facts. RS bench facts do not transfer. |
-| `docs/releases/<version>.md`, final coverage/migration | 49-50 | Actual shipped API/services/model/firmware scope, limitations, checked artifact/revision, dependencies and separate host/firmware/hardware verdicts. No tag/publishing action is authorized by writing release notes. |
+| Topic | Required content and later updates |
+| --- | --- |
+| `README.md` | Present project status, names, scope, unsupported areas, native install/use, minimal offline example, ownership and evidence limits, documentation/verification/license links. Add hardware instructions only with a real example. |
+| `docs/README.md`, `docs/source_map.md` | Reading order and a small responsibility map: installed core, profiles, adapters, applications, tests, scripts, generated files, evidence. Distinguish maintained contracts from historical audit material. |
+| `docs/backlog.md`, `docs/roadmap.md`, coverage ledgers, [driver progress](driver/PROGRESS.md), `docs/reports/Pn.md` | Use the package ID for `Pn`. Record concrete gaps, evidence, status and exact verification. Follow the [report and bench link rules](driver/README.md#running-one-package). Update backlog/roadmap/coverage when their respective facts change, following COMMON. No unchecked item silently becomes implemented. |
+| Original-source manifests and object/function ledger | Source URL/identity/hash/page, model/firmware, object type/access/unit/PDO facts, conflicts, resolution and independent implementation/test/qualification columns. Preserve originals. |
+| `docs/architecture.md`, `docs/profile_contract.md` | Actual dependency direction, stack choice, caller storage, profile/capability selection, common axis versus endpoint identity, native extensions and explicit protocol differences. Keep `architecture_plan.md` visibly a plan or explain its relationship to the implemented architecture. |
+| `CONTRIBUTING.md` | Applicable local workflow, style, exact build/check commands, dependency setup, generated-file updates, tests/docs/changelog expectations, focused changes and evidence reporting. Follow this checkout's branch/publication instructions; do not copy another repository's Git authority. |
+| `SECURITY.md` | Real supported-version policy or honest pre-release status, verified reporting route if available, input/length/resource validation scope, externally owned transport and application controls. Do not invent maintainer addresses, private channels, response deadlines, certification or safety guarantees. An unavailable reporting route remains an explicit release gap. |
+| `LICENSE`, attribution and distribution exclusions | Correct software license and preserved copied-code notices; distinct licenses for optional stack/SDK code and vendor/standards/reference exclusions. Keep installation/license metadata consistent. |
+| `CHANGELOG.md` | `Unreleased` entries describing actual changes, compatibility/migration and meaningful limitations. Group Added/Changed/Fixed/Removed as needed; include only applicable groups. Dates/tags/release claims reflect actual releases. Do not list planned APIs as added. |
+| `Doxyfile`, `.clang-format`, verification/CI integration | Tested documentation configuration and formatting style; exact local invocation/tool version; warning failures, logs and clean output location. Formatting policy is described in [MAINTAINABILITY.md](MAINTAINABILITY.md). |
+| `docs/getting_started.md`, `docs/verification.md` | Isolated CMake source/install consumer, C++11 requirements, reproducible host commands, dependency versions, check modes/artifacts and limits. Ordinary native use must not require a sibling checkout or framework. |
+| `docs/axis_contract.md`, unit guidance and public headers | Coordinate/reference/scale provenance, exact and approximate representations, units/direction, checked quantization/limits/error bounds and invalidation. Examples include a stepper and servo representation without treating their geometry as identical. |
+| `docs/canopen_services.md` and frame/codec API comments | Frame format and payload/DLC/RTR distinctions, service matching, chosen stack boundary, capacity, SDO ambiguity/abort/timeout, asynchronous routing, PDO mapping validity and generation. Do not describe CANopen as universal CAN semantics. |
+| Typed reads/settings, action, motion and native-profile API guidance | Full declared native coverage, exact inputs/outputs, read side effects, state/mode prerequisites, multi-step effects, stop variants, uncertain writes, terminal evidence and firmware gates. Link the object ledger and actual tests. |
+| `docs/can_owner.md`, `docs/fieldcore_handoff.md` | Single receiver, caller-owned queues/time/caches, resource budgets, event dispatch, serialization, deadline/epoch/cancellation/recovery and prospective consumer integration. FieldCore remains read-only; no claimed integration. |
+| `docs/commissioning.md` (discovery and commissioning guide) | Explicit probe (a typed upload whose effect stays unknown) and identity limits, known endpoint selection, bounded discovery, write/readback/persistence/restart prerequisites, uncertain outcomes and recovery. No default wiring/node/bitrate guesses. |
+| Example `README.md` files and Arduino/IDF integration guide | Real target/toolchain, configuration and pins from established evidence, build/flash/use commands, shared app/owner/platform ownership, capacities and platform differences; native fake/offline example independent of hardware. Add actual shared console usage and parity when implemented in 40-42. |
+| `docs/cli_contract.md`, command help and API/CLI mapping | Complete command grammar/aliases, argument units/ranges, mutation classes, result identity, JSONL schema/version, error/terminal/uncertainty semantics, cached versus refreshing behavior and Arduino/IDF parity. |
+| `docs/runners.md` (runner guide), `docs/bench_scenarios.md` (scenario catalogue) | Actual runner arguments, parser checks, offline/dry-run versus HIL verdicts, finite campaigns, logs/session identity, missing evidence, repeat/restore limits and no replay of uncertain motor effects. |
+| `docs/hardware_bench.md`, qualification summaries | Established board/transceiver/drive/motor/firmware/wiring/node/bitrate and authorization scope, procedures, raw evidence links, observed behavior and unmeasured facts. RS bench facts do not transfer. |
+| `docs/releases/<version>.md`, final coverage/migration | Actual shipped API/services/model/firmware scope, limitations, checked artifact/revision, dependencies and separate host/firmware/hardware verdicts. No tag/publishing action is authorized by writing release notes. |
 
 Keep the package name `MotorControl-CAN` and C++ namespace/include/CMake identity `MotorControlCAN` consistent. One real version source feeds manifests, headers and documentation; generated version fields use the same deterministic generator/check mode as other metadata. Avoid wall-clock build dates or dirty-state strings in reproducible published artifacts unless explicitly separated as development diagnostics.
 
@@ -57,34 +61,22 @@ For every public fallible function, document the following where applicable:
 
 For value types, document default validity, initialization, units, ranges, sentinel values, counters/overflow and whether a field represents requested, effective, observed or estimated data. Document raw bit values separately from interpreted states. Use a shared type/module contract for repeated invariants, with a local link and explicit exceptions; avoid repeating an eight-point template on trivial declarations. Private comments explain a non-obvious invariant, arithmetic boundary, source contradiction or protocol ordering, not what the next line already says.
 
-### Small illustrative planned API comment
+### Example from the public API
 
-This is a documentation example adapted from current RS naming; it is **not an implemented MotorControlCAN declaration or a frozen CAN wire-width requirement**. The eventual function belongs only where a reviewed profile needs signed 32-bit narrowing. Keep common targets wider and quantize native floating formats separately.
-
-```cpp
-/** @brief Narrow an exact native position to a signed 32-bit field.
- *
- * Validates representation only. Axis limits, units, binding and drive readiness
- * are checked by the operation that uses this value. Performs no I/O or clock
- * access and creates no command or evidence that motion occurred.
- * @param[in] value Exact native command increments, in INT32_MIN..INT32_MAX.
- * @param[out] output Narrowed value on success; unchanged on failure. The caller
- * owns this object; no pointer or reference is retained after the call.
- * @return Status with Err::OK only when value is representable;
- * Err::ILLEGAL_VALUE otherwise, with a documented range reason in detail.
- * @note Bounded, allocation-free arithmetic. Independent calls are reentrant;
- * concurrent writes to the same output require caller serialization.
- */
-Status narrowNativePosition(int64_t value, int32_t& output);
-```
-
-Use the selected `Err` spellings in [CONVENTIONS.md](CONVENTIONS.md) and document the concrete detail value if this helper is implemented. Add an ordinary compiled example showing success, rejection and preserved output when it actually exists. Do not add this function solely to reproduce the example.
+[checkNativeInteger](../../include/MotorControlCAN/Native.h) documents
+the supported widths, signedness, exact input range and distinct errors
+for width and range. The [contrast tests](../../test/multidrive_contract_test.cpp)
+exercise the signed boundaries and show why the target field width matters.
+Keep declarations and their examples aligned with the actual tests.
 
 ## Documentation build and verification
 
-Prompt 8 created the root `Doxyfile` and registered its command with the verifier and a CI docs/static job. The initial headers introduced in prompt 7 must already be documented; newly introduced APIs extend the same gate. The full verifier runs documentation; a smaller local mode may omit it only if its summary explicitly says so. A docs-only edit needs appropriate local validation, not a remote dispatch for each wording change.
+Both full native [CI jobs](../../.github/workflows/verify.yml) run the
+[verifier](../../scripts/verify.py) with Doxygen 1.13.2. Quick mode lists the
+omitted documentation and package checks. Use the [verification guide](../verification.md)
+for local commands. Routine wording edits need local validation.
 
-Require these effective settings with a tested Doxygen version:
+Keep these effective settings in the [Doxyfile](../../Doxyfile).
 
 ```text
 PROJECT_NAME          = "MotorControl-CAN"
@@ -94,21 +86,34 @@ WARN_IF_UNDOCUMENTED  = YES
 WARN_IF_DOC_ERROR     = YES
 WARN_NO_PARAMDOC      = YES
 WARN_IF_UNDOC_ENUM_VAL = YES
+WARN_IF_INCOMPLETE_DOC = YES
 WARN_AS_ERROR         = FAIL_ON_WARNINGS
 MARKDOWN_SUPPORT      = YES
 GENERATE_LATEX        = NO
 HAVE_DOT              = NO
 ```
 
-Use `WARN_IF_INCOMPLETE_DOC = YES` when supported by the selected version. Check version support rather than copying an unknown tag. Pin and record the tool version in CI/local setup, or pin a verified environment providing it; do not silently rely on a moving `ubuntu-latest` package. A downloaded binary is version/hash checked. A version-compatible equivalent to `FAIL_ON_WARNINGS` is acceptable only if a deliberate missing-doc fixture proves the process fails. Preserve exit status through log capture; a successful `tee` must not hide a failed Doxygen process.
+Pin the tool version and verify its source or binary hash when upgrading.
+Run the [documentation tests](../../test/documentation_test.py) to confirm
+that missing documentation and broken references fail. Preserve the exit
+status through log capture.
 
 Use explicit `INPUT` paths for public headers and maintained user pages, `RECURSIVE = YES` for the actual include tree, and `USE_MDFILE_AS_MAINPAGE = ./README.md` to disambiguate the docs index. Exclude generated documentation, vendor/standards originals, extracts, copied baseline, audit/reports and build trees. Scope exclusion patterns to those paths; a bare `*/test/*` can accidentally exclude an entire checkout under a directory named `test`. Never fix warnings by setting `EXTRACT_ALL = YES`, suppressing broad public namespaces/macros or narrowing input until an API disappears. Generated public declarations need generated documentation or a precise justified treatment of internal overrides while typed public names remain covered.
 
-Write generated HTML/XML and warning logs to ignored development output. Do not commit generated HTML. Disable HTML timestamps and normalize source/output paths as supported so identical input/tool/version produces stable documentation and diagnostics. Version fields derive from repository metadata, not generation time. Doxygen and any optional renderer must not download content during the build. New API headers are discovered from the actual installed-header inventory; missing input, empty extraction or silently undocumented free functions must fail a repository/API coverage check. Doxygen warnings alone are not a semantic review and may not detect every undocumented declaration; use a small XML/API-inventory check if needed, rather than a brittle comment-count threshold or a new general documentation framework.
+Keep generated HTML, XML and warning logs in ignored build output.
+Disable timestamps, use the repository version and avoid network access
+during rendering. The [verifier](../../scripts/verify.py) checks the XML
+against the installed header inventory. Keep its missing-header, member
+and free-function checks intact. Review API semantics separately.
 
 The normal local command is `doxygen Doxyfile`. Record its exact prerequisite/version and verifier integration in `docs/verification.md`. Run missing-parameter/undocumented-member fixtures in a temporary tree to establish that the gate fails; run those checks again when the docs tooling changes. Do not inject intentional warnings into production headers. No Doxygen installation is required merely to review a prompt-only change.
 
-The existing repository checker should also check maintained local Markdown links, required topic paths, version/generated freshness and relevant API/CLI coverage. Preserve provenance hashes; do not require working internet URLs for an offline build. Explicitly define its scope for historical snapshots and not-yet-created target paths. Compile small public examples through source and isolated installed consumers; do not present pseudocode or unbuilt snippets as tested usage. Prefer included maintained example code over multiple divergent pasted copies. CLI help/schema examples come from the actual tested command contract; documentation generation is not a substitute for parser/behavior tests.
+Run `python scripts/check_promptset.py` for maintained Markdown links
+and provenance hashes. Run `python scripts/check_repository.py` for repository
+structure and test registration. Check generated files, versions and API
+coverage with the commands in [verification](../verification.md).
+Compile public examples through source and isolated installed consumers.
+Derive CLI examples from the tested command inventory and parser.
 
 Every stage report adds a brief documentation record:
 
@@ -119,7 +124,7 @@ Checks: exact command, version, result and retained log where useful
 Open docs/evidence gaps: missing fact, affected claim and owning stage
 ```
 
-Prompts 49-50 verify this inventory against actual shipped files and readers' workflows. “N/A” is acceptable for unaffected topics; it is not a way to defer an existing undocumented API or claim a check passed. Report unavailable checks and complete independent local checks.
+At handoff, check this inventory against the shipped files and user workflows. Explain unaffected items and unavailable checks. Complete independent local checks.
 
 ## Source evidence for this contract
 
