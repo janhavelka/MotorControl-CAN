@@ -178,6 +178,6 @@ CI receipt will be recorded in the user handoff and ignored `.build/p34-ci/`.
 
 ## Independent follow-up audit
 
-The [fresh prompts 34/35 audit](prompts_34_35_audit.md) rechecks the original
+The [prompts 34/35 audit](prompt_35.md#follow-up-review) rechecks the original
 requirements against code and tests, records the velocity poll-budget correction
 and final verification, and keeps firmware/physical gates separate.

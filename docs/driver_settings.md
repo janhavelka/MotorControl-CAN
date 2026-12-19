@@ -9,7 +9,7 @@ four [I/O groups](io_settings.md) through checked `getIo` and five
 Explicit position parameters and the 2202 selector have typed writes. Prompt 59 added
 the volatile `2201` subdivision write (below) and prompt 57 the `6060` mode request
 (`prepareModeSelect`). `2200` and `607D` keep the gates listed under Setting decisions.
-See [the fresh audit](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reports/prompts_20_21_audit.md) for the correction to the
+See [the settings review](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reports/prompt_21.md#follow-up-review) for the correction to the
 earlier blanket write blocker. No generic integer-write substitute is provided.
 
 ## Frozen row ownership and read coverage

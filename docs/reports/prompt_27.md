@@ -146,7 +146,7 @@ separate component consumption. Existing drive/probe evidence gates remain pendi
 
 ## Fresh independent audit of prompts 27 and 28
 
-The [combined audit](prompts_27_28_audit.md) rechecks the original prompts,
+The [combined audit](prompt_28.md#follow-up-review) rechecks the original prompts,
 implementation/diff, exact SDK and current sibling sources. It corrects captured
 RX versus SDK handoff ordering, oversized GPIO validation, shared SDK checker
 validation and failed-build diagnostic retention. Independent regressions fail

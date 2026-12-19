@@ -1,6 +1,6 @@
 # API and CLI naming map
 
-The [2026-11-15 audit](reports/prompts_41_42_audit.md) corrects attachment ownership,
+The [2026-11-15 audit](reports/prompt_42.md#follow-up-review) corrects attachment ownership,
 keeps discovery independent of host selection and preserves native terminal causes.
 The command inventory describes result/release/cancel for all tracked operation kinds;
 the [JSONL contract](cli_contract.md) specifies their frozen evidence fields.
@@ -156,7 +156,7 @@ Prompt 22 adds `prepareControlRead`, `prepareTuningRead`, `getControl` and
 each withheld row's next evidence. Prompt41 implements `control read|set` and
 typed tuning-group reads through these APIs. No broad tuning setter exists.
 
-The [fresh 20/21 audit](reports/prompts_20_21_audit.md) adds real native
+The [20/21 audit](reports/prompt_21.md#follow-up-review) adds real native
 `prepareDriverSettings`, `prepareSoftLimitSettings`
 and `prepareIoSettings`, overloaded
 `nextDriver/advanceDriver`, `noteDriverTransmission` and checked typed readback

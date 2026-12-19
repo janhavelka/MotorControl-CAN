@@ -155,7 +155,7 @@ EN86/ZH86 p8 explicitly permit CANopen configuration and p18/p19 give RW types,
 DI codes and polarity bits. They do not specify special DI drive/NMT-state
 restrictions, activation delay or write order. Those absent rules limit physical
 claims; they do not prohibit an explicit register-setting operation. The
-[fresh audit](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reports/prompts_20_21_audit.md) corrects the former blanket gate.
+[I/O review](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reports/prompt_21.md#follow-up-review) corrects the former blanket gate.
 
 The finite sequence writes **only changed** `2400:01..08` fields in ascending
 subindex order, with individual matching acknowledgements and full exact group

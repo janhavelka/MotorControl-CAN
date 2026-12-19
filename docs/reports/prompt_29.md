@@ -6,7 +6,7 @@
 
 **Packet 19, 2026-11-03: the isolated position experiment has not run.** [Packet 19](handoff_19_33/packet_19.md) prepared the application-local bench `position` route as the acquisition path for Q02 (acceptance and completion) and Q04 (command and feedback scale). It needs an attendant, an independent cutoff, a shaft mark showing direction and approximate rotation, and packets 15 and 16 first. No raw motion record exists yet, and Q02 and Q04 stay open.
 
-The [fresh independent 29/30 audit](prompts_29_30_audit.md) rechecks the original
+The [29/30 audit](prompt_30.md#follow-up-review) rechecks the original
 assignment, implementation and source evidence; it records current validation
 and confirms that acquisition/qualification obligations remain open.
 

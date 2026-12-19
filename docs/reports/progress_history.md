@@ -51,7 +51,7 @@ broader predecessor states, mode/option consequences and firmware qualification
 remain gated, alongside inherited 24/30 obligations. See its
 [report](prompt_31.md) for exact scope and verification.
 
-A [fresh independent audit of prompts 29/30](prompts_29_30_audit.md)
+A [fresh independent audit of prompts 29/30](prompt_30.md#follow-up-review)
 found no runtime or source-transcription defect in the delivered scope. It adds
 checked state-publication regressions for overlapping output/current storage and
 an actual owner-dispatched boot-up after successful acquisition, and corrects
@@ -84,7 +84,7 @@ software delivery. The later S2 connection report owns acquired raw observations
 Continue with independent ready work; resume the precise evidence
 gates when fixture, review and applicable authorization exist.
 
-A [fresh independent prompts 27/28 audit](prompts_27_28_audit.md)
+A [prompts 27/28 audit](prompt_28.md#follow-up-review)
 corrects a captured-RX handoff race, oversized GPIO validation, stale clock-fault
 invalidation and SDK checker/
 failure-evidence gaps. The shared firmware/owner boundary remains unchanged;
@@ -97,7 +97,7 @@ pass; inherited 27/24/26/19 Q20 keeps it Partial.
 Prompt 29 now supplies the offline evidence harness; physical acquisition still
 needs a fixture and applicable authorization.
 
-A [fresh independent prompts 25/26 audit](prompts_25_26_audit.md)
+A [prompts 25/26 audit](prompt_26.md#follow-up-review)
 corrects lost delivery history for qualified expired PDO samples. Capture age
 still gates READY; service counters, uncertainty and stage blockers are unchanged.
 Application/retention/package review found no additional confirmed defect.
@@ -107,12 +107,12 @@ over the existing single service store. Its status remains Partial only because
 23 inherits 19/Q20's non-consuming probe gate. That gate does not defer any
 Prompt 24 owner mechanism or turn controller recovery into remote requalification.
 
-A [fresh independent prompt-19 audit](prompt_19_audit.md) requires
+A [prompt-19 audit](prompt_19.md#follow-up-review) requires
 explicit ownership for every readable ledger row, preventing silent loss of a
 read obligation. Lifecycle/source/package review found no runtime defect.
 Prompt 19 remains Partial on Q20's non-consuming probe evidence.
 
-A [fresh independent 22/23 audit](prompts_22_23_audit.md) closes the
+A [22/23 audit](prompt_23.md#follow-up-review) closes the
 real-owner tuning failure/retention test gap and removes unused duplicate request
 storage. The finite native selector contract and existing evidence gates remain
 unchanged; 22 and 23 retain their recorded Partial status.
@@ -135,7 +135,7 @@ rechecked the actual code and original acceptance criteria. It clarified fixed
 owner work budgets; native, documentation and integrity checks passed. Prompt 6
 remains Complete, with no newly discovered runtime defect or scope blocker.
 
-A [fresh independent audit of prompts 7-9](prompts_7_9_audit.md)
+A [fresh independent audit of prompts 7-9](prompt_9.md#follow-up-review)
 corrected verifier omission/empty-version reporting and package/numeric
 documentation. Arithmetic and isolated package reviews found no functional
 defect. Prompts 7-9 retain Complete status. Prompt 10 completed production pure
@@ -151,27 +151,27 @@ selected-model applicability is unresolved. Q17 now separates mutation, timing
 changes and sample qualification. No runtime defect or additional supported
 Lichuan subset was found by that audit. The later checkpoint above delivers the fixed subset; Prompt18 is now Partial.
 
-A [fresh independent audit of prompts 10-11](prompts_10_11_audit.md)
+A [fresh independent audit of prompts 10-11](prompt_11.md#follow-up-review)
 found no production defect or unfulfilled feature requirement. It corrected
 a retained-proof comment and an ADS1115 source citation; independent numeric,
 protocol and package probes plus integrated full/Doxygen checks passed. Both
 stages remain Complete; prompt 12 subsequently completed.
 
-A [fresh independent prompt-12 audit](prompt_12_audit.md) corrected
+A [prompt-12 audit](prompt_12.md#follow-up-review) corrected
 catalogue Unicode escaping and two generated coverage omissions. Original
 source facts, declaration permissions and semantic coverage remain unchanged.
 
-A [fresh independent prompt-13 audit](prompt_13_audit.md) corrected
+A [prompt-13 audit](prompt_13.md#follow-up-review) corrected
 server-abort handling during segment staging and delayed controller TX reports.
 Independent vectors verify retirement, quarantine, fixed cutoffs and retained
 terminals. The original stage remains Complete with the checked corrections.
 
-A [fresh independent prompt-14 audit](prompt_14_audit.md) clarified
+A [prompt-14 audit](prompt_14.md#follow-up-review) clarified
 freshness for individual segment exchanges and added upload cancellation and
 toggle-wrap ambiguity regressions. No runtime defect was reproduced; Prompt 14
 remains Complete with the strengthened coverage and unchanged device gates.
 
-A [fresh independent audit of prompts 15-17](prompts_15_17_audit.md)
+A [fresh independent audit of prompts 15-17](prompt_17.md#follow-up-review)
 corrects initial SDO proof timestamps, independent history/proof ordering and
 processing-only receive provenance. Passive event, NMT and PDO scope remains
 Complete; no device permission or hardware qualification changed.

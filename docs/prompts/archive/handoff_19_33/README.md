@@ -64,8 +64,8 @@ missing firmware qualification remains separate.
 Source map: packet 2 moved the owner, diagnostics and counters to `adapters/owner/`, namespace `MotorControlCANOwner`, target `MotorControlCAN::CanBusOwner`. Any `examples/common/CanBusOwner.*` in these packets or the audit means that baseline; do not recreate the old files. Packet 2 also split transport and request values into `CanBusTypes.h`.
 
 Authoring baseline: **4ae93e3**, 2026-11-02. Refresh it on entry. Read
-`docs/reports/prompts_20_21_audit.md`, `prompts_22_23_audit.md`,
-`prompts_29_30_audit.md`, `prompts_31_32_audit.md`, and reports 19–22/29–33.
+[driver and I/O review](../../../reports/prompt_21.md#follow-up-review), [tuning and owner review](../../../reports/prompt_23.md#follow-up-review),
+[action review](../../../reports/prompt_30.md#follow-up-review), `prompts_31_32_audit.md`, and reports 19–22/29–33.
 Original reports contain historical blockers: current code already writes
 6081/6083/6084, DI 2400:01..08 and loop selector 2500 conditionally. Do not rebuild
 those groups from scratch. Other native groups still have exact evidence gates.

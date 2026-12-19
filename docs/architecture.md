@@ -91,7 +91,7 @@ CAN differences, host tests and remaining physical qualification.
 
 ## Confirmed native setting transactions
 
-The [fresh 20/21 audit](reports/prompts_20_21_audit.md) adds one finite
+The [20/21 audit](reports/prompt_21.md#follow-up-review) adds one finite
 `DriverSettingsContext` for the documented 86C parameter and DI candidates.
 It reuses the existing typed group readback and SDO work/result boundary; it
 adds no controller, clock, queue, node registry or motion executor. The sole

@@ -84,7 +84,7 @@ The [prompt45 source audit](audit/PROMPT_45_SOURCES.md) refreshes common motion,
 owner/health/parser and FieldCore result seams; its [integration report](reports/prompt_45.md)
 maps failure scenarios to actual native/Python tests and retained counterexamples.
 
-The [2026-11-15 runner audit](reports/prompts_43_44_audit.md) verifies client
+The [2026-11-15 runner audit](reports/prompt_44.md#follow-up-review) verifies client
 correlation, bounded waits and failure-retaining evidence/session ownership.
 
 Prompts40-44 implement one shared conditional console, bounded Python client and
@@ -276,7 +276,7 @@ dirty-state delta. Its concrete proof navigation is separate from planned paths:
 record scope, sibling revisions and measured capacities. Firmware entry points
 are now integrated below; hardware behavior remains unqualified.
 
-The [fresh 27/28 audit](reports/prompts_27_28_audit.md) traces the final captured-RX
+The [27/28 audit](reports/prompt_28.md#follow-up-review) traces the final captured-RX
 handoff, GPIO bounds, owner-time invalidation and shared SDK checker corrections
 to the same driver/adapter and focused tests above.
 

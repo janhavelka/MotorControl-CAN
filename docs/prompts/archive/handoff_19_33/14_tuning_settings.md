@@ -8,7 +8,7 @@ Prerequisite: packet 12, as recorded in this handoff's index. Resume [original p
 
 ## Establish the current boundary
 
-Read `docs/tuning.md`, `docs/reports/prompt_22.md`, `docs/reports/prompts_22_23_audit.md`, original prompt 22, the ledger and the packet 10 API repairs. Inspect `Tuning.h`, `Settings.h`, `Reads.cpp` and `Settings.cpp`, then the real callers in `test/tuning_test.cpp`, `test/can_bus_owner_test.cpp` and the installed consumer.
+Read `docs/tuning.md`, `docs/reports/prompt_22.md`, [tuning and owner review](../../../reports/prompt_23.md#follow-up-review), original prompt 22, the ledger and the packet 10 API repairs. Inspect `Tuning.h`, `Settings.h`, `Reads.cpp` and `Settings.cpp`, then the real callers in `test/tuning_test.cpp`, `test/can_bus_owner_test.cpp` and the installed consumer.
 
 All 33 raw read rows already exist. `prepareControlRead`, `prepareTuningRead`, `getControl`, `getTuning` use five finite groups through `DriverContext` and `nextDriver/advanceDriver`. The groups are control `2500/2501`, current/holding `2502..2507`, filter/position `2508..250D`, loop gains `250E..2519`, and EDS-only gains `251A..2520`. Do not duplicate these reads or create another runtime engine.
 

@@ -94,7 +94,7 @@ verification rules. Starting dispositions, to verify:
   state only in the example application, because a CLI must not be the only place a motor feature lives (AGENTS).
 
 Read the prompt 21, 36, 62 and 69 prompts and reports ([21](../../../reports/prompt_21.md), [36](../../../reports/prompt_36.md),
-[audit](../../../reports/prompts_20_21_audit.md)), the [I/O](../../../io_settings.md), [homing](../../../homing.md),
+[review](../../../reports/prompt_21.md#follow-up-review)), the [I/O](../../../io_settings.md), [homing](../../../homing.md),
 [driver settings](../../../driver_settings.md), [stop](../../../stop_actions.md) and [velocity](../../../velocity.md) guides, the ledger
 rows `2400`, `2101`, `60FD`, `2100`, `2202`, `607C`, `607D`, `6098`, `6099`, `609A` in the
 [reviewed ledger](../../../reference/lichuan_review.md) and [motion facts](../../../audit/LICHUAN_MOTION_FACTS.md), and the

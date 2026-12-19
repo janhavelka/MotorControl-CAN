@@ -1,6 +1,6 @@
 # Prompt 43: Python console and evidence primitives
 
-See the [2026-11-15 independent re-audit](prompts_43_44_audit.md) for subsequent
+See the [2026-11-15 independent re-audit](prompt_44.md#follow-up-review) for subsequent
 correlation/deadline/evidence corrections and current integrated verification.
 
 Date: 2026-11-12. Execution: `main`, upstream `origin/main`; no new branch.

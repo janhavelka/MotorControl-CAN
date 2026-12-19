@@ -26,7 +26,7 @@ clean; an unrelated stage-report modification appeared during the audit.
 The inspected package, public-header, version and documentation seams and their
 working-byte/committed-blob hashes are recorded in the
 [source audit](reports/prompt_49_sources.json). That unrelated report supplied
-no source behavior. The earlier motion review in [prompt 46](reports/prompt_46_audit.md)
+no source behavior. The earlier motion review in [prompt 46](reports/prompt_46.md#follow-up-review)
 read `MoveOperation.h`, `Axis.h` and
 `PositionStageApp.h::beginPositionStage/servicePositionStage`. Its adopted
 copied intent, caller-owned contexts, yielded work and settlement before

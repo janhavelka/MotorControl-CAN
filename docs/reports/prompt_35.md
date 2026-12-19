@@ -149,8 +149,70 @@ firmware tuples and the other stop kind require their own evidence. General
 measurements without waiting for prompt47; software tests do not substitute for
 them. No serial port, controller or drive was opened by this implementation.
 
-## Independent follow-up audit
+## Follow-up review
 
-The [fresh prompts 34/35 audit](prompts_34_35_audit.md) rechecks the original
-requirements against code and tests, records the velocity poll-budget correction
-and final verification, and keeps firmware/physical gates separate.
+Prompts 34–35 · 7 November 2026 · Reviewed revision `a04777e`
+
+The review covered `865e0a2` and `eaaa7fa`. A separate bench change, `18d6c2a`, became the parent of the fix.
+
+| Source | Fresh state | Adopted or rejected behavior |
+| --- | --- | --- |
+| MotorControl-RS | `cd27b12389f568198b72cecb6606123ea4c089bc`, clean; unchanged since prompt 35 | `Position.cpp::prepareMoveAngle` uses the shared position lifecycle and unchanged-output preparation. `Velocity.cpp::prepareVelocity` anchors duration at preparation and validates poll coverage; setup must not consume that running allowance. ESS wire values and timings do not transfer. |
+| FieldCore-node | `5ad9292dc8481cf08be9a61f662495a6474d1da0`, clean; unchanged since prompt 35 | The `Rs485MotorModule` identity/admission seam retains separate binding/configuration and operation/step identities. It supplies no angle or velocity sequence. No sibling edits. |
+
+The evidence reviewer reopened EN86/ZH86 PDF p13, OP86 p11 and EDS
+`60FF/6060/6083/6084`. Their conflicting start order and signed operating range
+remain unresolved. No manufacturer fact, source snapshot, object type or
+firmware gate was changed. No serial port or controller was opened.
+
+### Findings and correction
+
+**Confirmed velocity defect:** preparation accepted
+`durationUs == maxPolls * pollIntervalUs`, but mode/enable confirmations consumed
+the same counter as running polls. A healthy zero-latency direct path stopped
+at 491000 us rather than its 501000 us due time. A separate real-owner case
+stopped at 86500 us rather than 136000 us, with `ITERATION_EXHAUSTED`. Both
+reproductions exercised the public path; slower replies could hide this error.
+
+`runningPolls` now counts only interval-spaced running cycles. The existing
+`observations` and sample cycle retain all complete cycles. Setup remains
+bounded to three enable confirmations and one optional mode confirmation;
+counter exhaustion fails without wrapping. A positive running-poll allowance
+is sufficient. Preparation anchoring, fixed deadlines, stop reserve, first
+failure, uncertainty and the existing owner/stop engine are unchanged.
+
+Direct and real-owner regressions cover exact coverage with and without mode
+change, HALT and QUICK_STOP, minimal poll allowance, and maximum-counter/product
+overflow boundaries. The equality regression failed against the original
+library before the correction. Existing late-transmission, cancellation,
+unknown-trigger and separate-stop tests remain in the regression suite.
+
+**Documentation corrections:** removed obsolete claims that finite velocity
+has no implementation or typed `60FF` read. Updated README, conventions,
+API/CLI mapping and native coverage without relaxing Q20 or describing a host
+test as physical qualification. The velocity guide and public header define
+the separate setup/running bounds.
+
+**Prompt 34:** no defect found. Review followed exact conversion, path/tie,
+polarity, selected-path limits, reference/generation checks, integer narrowing,
+owner admission, stop and unknown-trigger outcomes. An independent temporary
+Python `Fraction` oracle matched 12000 deterministic production-preparation
+vectors over rational scales/gearing, origins, both polarities and all paths.
+That oracle supplements the retained native tests; it is not a vendor fixture.
+
+### Verification
+
+`python scripts/verify.py --mode full --compiler gcc --build-dir
+.build/audit3435-final` passed all 104 registered native/Python contracts,
+generated-file and registration checks, isolated source/export/relocated-package
+consumers, and strict Doxygen 1.13.2. Retained summary:
+`.build/audit3435-final/summary.json`. The final counter/test/comment tree was
+rebuilt and both velocity tests passed again after the formatting/zero-budget
+assertion was added. Repository, promptset integrity and diff checks passed.
+
+The temporary angle oracle and seven focused angle/consumer tests passed; the
+independent lifecycle review reran velocity, owner, action and session tests.
+The integrated full verifier above includes the preserved concurrent bench
+edits; the audit commit includes only this task's paths and changelog hunk. The local run excluded Linux sanitizers and firmware builds.
+
+At this revision, mode 3 startup, released mode changes, reverse range and stops still needed device evidence. Q20 limited general `60FF` acquisition. See the [velocity guide](../velocity.md#remaining-specimen-evidence) for the applicable limits.

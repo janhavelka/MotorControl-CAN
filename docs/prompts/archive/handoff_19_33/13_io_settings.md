@@ -8,7 +8,7 @@ Prerequisite: packet 12, as recorded in this handoff's index. Resume [original p
 
 ## Read code, corrections and originals
 
-Read `docs/io_settings.md`, `docs/reports/prompts_20_21_audit.md`, original prompt 21 and its report, `docs/audit/LICHUAN_OBJECT_FACTS.md`, the canonical ledger and current bench records. The original report predates implemented DI writes; do not recreate that obsolete blocker.
+Read `docs/io_settings.md`, [driver and I/O review](../../../reports/prompt_21.md#follow-up-review), original prompt 21 and its report, `docs/audit/LICHUAN_OBJECT_FACTS.md`, the canonical ledger and current bench records. The original report predates implemented DI writes; do not recreate that obsolete blocker.
 
 Inspect `IoSettings.h`, `Settings.h`, `DriverSettings.h`, `Reads.cpp` and `Settings.cpp`. Four fixed read groups already cover 23 rows: input configuration `2400:00..08`, output configuration `:0C..0F`, filters `2401..2407:00`, and command readback `60FE:00..02`. `prepareIoSettings` already writes changed `2400:01..08` fields through `DriverSettingsContext`, `nextDriver`, `noteDriverTransmission`, `advanceDriver` and checked `getIo`. Use the reservation contract delivered by packet 10.
 

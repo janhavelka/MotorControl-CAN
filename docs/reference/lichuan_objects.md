@@ -185,7 +185,7 @@ They do not change generic descriptor write policy or whole-object/other-mode
 coverage. The validator rejects unknown scopes, wrong owners/addresses/access,
 inconsistent tests and invented hardware qualification. Generated documentation
 reports these counts separately; generated declarations do not implement settings.
-See the [fresh audit](../reports/prompts_20_21_audit.md) for corrected parameter/DI
+See the [settings review](../reports/prompt_21.md#follow-up-review) for corrected parameter/DI
 source interpretation and [the tuning guide](../tuning.md) for the explicit
 loop-selector implementation and remaining write gates. Vendor bytes remain immutable.
 

@@ -40,6 +40,9 @@ other faults/modes/firmware. Candidate claims remain conditional.
 
 ## Source and evidence review
 
+The historical prompt 46 baseline in the JSON is now in the
+[prompt 46 follow-up review](prompt_46.md#follow-up-review).
+
 [Source audit](prompt_49_sources.json) records exact revisions, before/after
 dirty state, symbols and working/committed hashes for the requested seams:
 RS source/install/export/version/docs, ADS1115/INA228 checker/Doxygen/release,

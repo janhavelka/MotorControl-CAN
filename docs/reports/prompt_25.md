@@ -1,6 +1,6 @@
 # Prompt 25 - passive health, statistics and diagnostics
 
-The [fresh independent 25/26 audit](prompts_25_26_audit.md) fixes qualified expired
+The [25/26 audit](prompt_26.md#follow-up-review) fixes qualified expired
 PDO delivery history while preserving capture freshness and uncertainty rules.
 Its new regression and integrated verification supplement this original record.
 

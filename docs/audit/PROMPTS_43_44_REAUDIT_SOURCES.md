@@ -134,7 +134,7 @@ the summary regression's six failure vectors and all three retention regressions
 passed independently. No further production defect was confirmed in the bounded
 integrated diff. The lead owns the full verifier, affected
 documentation synchronization, final commit and exact-commit remote CI evidence;
-the current [integrated audit report](../reports/prompts_43_44_audit.md) records
+the current [integrated audit report](../reports/prompt_44.md#follow-up-review) records
 that final handoff separately.
 
 ## Actual verifier and consumer boundary

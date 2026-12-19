@@ -8,7 +8,7 @@ Prerequisites: packet 10 (shared API repairs) and packet 11 (HIL diagnostics), a
 
 ## Inspect before changing
 
-Read `docs/driver_settings.md`, `docs/reports/prompts_20_21_audit.md`, original prompt 20 and its historical report, W8/A-02 in [the repair audit](../../PROMPTSET_AUDIT.md), and current bench/motion-readiness records. The historical claim that all writes are blocked is obsolete: native position-parameter writes already exist.
+Read `docs/driver_settings.md`, [driver and I/O review](../../../reports/prompt_21.md#follow-up-review), original prompt 20 and its historical report, W8/A-02 in [the repair audit](../../PROMPTSET_AUDIT.md), and current bench/motion-readiness records. The historical claim that all writes are blocked is obsolete: native position-parameter writes already exist.
 
 Inspect `DriverSettings.h`, `Settings.h`, `src/profiles/lichuan_c/Reads.cpp`, `Settings.cpp`, `test/driver_settings_test.cpp`, `settings_write_test.cpp` and actual `CanBusOwner` integration. Follow `prepareDriverRead`, `prepareDriverSettings`, both `nextDriver`/`advanceDriver` overloads, `noteDriverTransmission` and checked `getDriver`. Use the reservation name resulting from packet 10; do not reintroduce the old public type after its migration.
 

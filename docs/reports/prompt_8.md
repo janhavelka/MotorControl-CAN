@@ -152,7 +152,7 @@ and firmware responsibilities. Prompt 9 is next.
 
 ## Fresh independent audit of prompts 7-9
 
-The [independent audit](prompts_7_9_audit.md) reread this original prompt and
+The [independent audit](prompt_9.md#follow-up-review) reread this original prompt and
 checked the actual current code, diff, callers and failure tests. It records
 the confirmed fixes, source revisions and integrated delivery verification.
 This stage retains Complete status and its original scope.

@@ -5,7 +5,7 @@ Read-only source refresh on 2026-10-29 for
 not the integrated implementation/test result; see the stage report for those
 results. Applicable parent/root instructions, COMMON, the shared contracts,
 MULTIDRIVE's prompt-14 row and required contrasts, prompt 13 and its
-[independent audit](prompt_13_audit.md) were inspected. Work continues on
+[independent audit](prompt_13.md#follow-up-review) were inspected. Work continues on
 `promptset/motorcontrol-can`, initially at
 `6af5283`; workers perform no Git mutations, sibling edits or hardware actions.
 

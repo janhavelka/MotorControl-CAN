@@ -1,6 +1,6 @@
 # Prompt 41 typed device and network console
 
-See the [2026-11-15 independent re-audit](prompts_41_42_audit.md) for subsequent
+See the [2026-11-15 independent re-audit](prompt_42.md#follow-up-review) for subsequent
 ownership/selection/evidence corrections and current integrated verification.
 
 Implementation on `promptset/motorcontrol-can`, entry/base checkpoint
