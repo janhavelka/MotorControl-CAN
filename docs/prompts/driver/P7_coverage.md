@@ -13,7 +13,7 @@ and [coverage](../../coverage.md). Read the [drive](../../audit/2026-12-18_cl86_
 and [CANopen](../../audit/2026-12-18_cl86_canopen.md) audits before checking
 the cited originals. The target is CL86-C on the measured firmware. Preserve
 the four withheld declarations and four reserved entries in the accounting.
-Use [audit findings 1–3](AUDIT.md) to reproduce the validation gaps. Until
+Use [audit findings 1–3](AUDIT.md) to check the validation gaps. Until
 P3 and P5 correct the address and reset summaries, use the raw records
 identified in findings 8 and 13.
 
@@ -105,8 +105,9 @@ Manual assignments use names so that reordering the ledger preserves ownership.
 
 ### Validator acceptance
 
-Reproduce the [five false passes](AUDIT.md#2-p7-validators-accept-incorrect-evidence-links)
-on copies. Add independent negative tests and matching positive controls.
+All [five false passes](AUDIT.md#2-p7-validators-accept-incorrect-evidence-links)
+were reproduced on copies at `93de79fb`. Run existing regressions and add
+independent negative tests and matching positive controls for any gaps.
 
 - In the [operation checker](../../../scripts/check_lichuan_operations.py)
   and [tests](../../../test/lichuan_operations_test.py), reject a save bound
@@ -121,9 +122,9 @@ on copies. Add independent negative tests and matching positive controls.
 - Reconcile the unused `ledger_bindings.operation` with the claims it should
   support. Reject removal of required bindings, including emptying the map.
   Retire obsolete entries explicitly. A nonempty map alone proves nothing.
-- In the [prompt checker](../../../scripts/check_promptset.py) and
-  [tests](../../../scripts/check_promptset_test.py), compare the expanded
-  allocation with ledger keys and per-package counts. Reject duplicate
+- Keep the [prompt checker](../../../scripts/check_promptset.py) and its
+  [tests](../../../scripts/check_promptset_test.py) comparing the expanded
+  allocation with ledger keys, reviewed leads and per-package counts. Reject duplicate
   `1009` in place of `100A` and omission of `supply_voltage_applicability_57`
   (formerly item 53) independently. Check ownership even when counts
   match. Swap `605D` with `603F` and, separately, `save_parameters` with

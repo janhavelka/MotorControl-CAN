@@ -7,11 +7,12 @@ Continue on `main` tracking `origin/main`. The driver plan replaces the
 partial and four pending verdicts. Superseding a prompt grants no support.
 The [optional index](../optional/README.md) separates firmware policy and
 additional platforms. The [audit at `057b896f`](AUDIT.md) is reflected in the
-package instructions. The validator changes, corrections to earlier summaries
-and physical trials remain assigned work. The follow-up review of
+package instructions. The follow-up review of
 `93de79fb` checked all 22 findings against the eight assignments. All
 five invalid examples in finding 2 passed the original validators on
-copies. No qualification status changed.
+copies. The prompt checker now rejects incorrect allocations, mismatched
+reports and bench links missing from the package report. No qualification
+status changed.
 
 The AgentCore queue uses the [local manifest](SEQUENCE.json). Select
 `docs/prompts/driver` as described in [START_HERE](../START_HERE.md).
@@ -26,7 +27,7 @@ An unavailable switch fixture or bus recorder affects only the dependent tests.
 
 | ID | Assignment | State | Existing evidence and next result |
 | --- | --- | --- | --- |
-| P7 | [Coverage](P7_coverage.md) | Partial | [Allocation](P7_coverage.md#inventory-at-30b976e4) covers 202 EDS entries and 53 manual keys. Reject mismatched operations, allocations and completion links. Reconcile coverage summaries. |
+| P7 | [Coverage](P7_coverage.md) | Partial | [Allocation](P7_coverage.md#inventory-at-30b976e4) checked for all 202 EDS entries and 53 manual keys. Reject mismatched operation bindings. Verify the behavior each linked test covers and reconcile the summaries. |
 | P1 | [Enable and stops](P1_enable_stop.md) | Partial | [Shaft observations](../../bench/20261209-attended/README.md). Check admission by action and the standalone `605D` read. Resolve release cases and measure torque and movement after quick stop and reboot. |
 | P2 | [Motion](P2_motion.md) | Partial | [Velocity record](../../records/lichuan_c_velocity_forward.md) closed. Check 8 December runs 019 and 025 separately, establish the S22 schedule and measure user-unit travel. |
 | P3 | [Configuration](P3_configuration.md) | Partial | [Node 5 heartbeat](../../bench/20261210-attended/runs.zip) left activation unconfirmed. Verify route retirement and identity, heartbeat transitions and field retention. |

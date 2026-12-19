@@ -334,6 +334,69 @@ class PromptSequenceTests(unittest.TestCase):
         self.assert_rejected({path: path.read_text(encoding="utf-8").replace("## Exit", "## End")},
                              "P4: missing Exit")
 
+    def test_driver_inventory_keeps_each_key_with_its_lead(self):
+        body = (SEQUENCE.parent / "P7_coverage.md").read_text(encoding="utf-8")
+        ledger = json.loads((ROOT / "docs/reference/lichuan_objects.json").read_text(encoding="utf-8"))
+        ledger["manual_only"].reverse()
+        ledger["objects"].reverse()
+        self.assertEqual([], CHECKER.allocation_errors(body, ledger))
+        for old, new in (("1009, 100A", "1009, 1009"),
+                         (", `supply_voltage_applicability_57`", ""),
+                         ("1400–1403", "1403–1400"),
+                         ("1600–1603", "1600–1602, 1602"),
+                         ("| Total |", "| P7 | 1009 |\n| Total |"),
+                         ("- P1 —", "- P1 - `mode_selection`.\n- P1 —"),
+                         ("| 17 | 89 | 0 |", "| 17 | 88 | 0 |"),
+                         ("| 99 | 202 | 53 |", "| 99 | 201 | 53 |")):
+            with self.subTest(old=old):
+                self.assertIn(old, body)
+                self.assertTrue(CHECKER.allocation_errors(body.replace(old, new, 1), ledger))
+        for left, right in (("605D", "603F"), ("save_parameters", "clear_current_position")):
+            with self.subTest(left=left):
+                swapped = body.replace(left, "TEMP").replace(right, left).replace("TEMP", right)
+                errors = CHECKER.allocation_errors(swapped, ledger)
+                self.assertTrue(any("allocation differs" in e for e in errors), errors)
+                self.assertFalse(any("counts differ" in e for e in errors), errors)
+
+    def test_driver_completion_requires_package_report_and_matching_capture(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            docs = Path(temporary).resolve() / "docs"
+            driver = docs / "prompts/driver"
+            for path in (driver, docs / "reports", docs / "bench"):
+                path.mkdir(parents=True)
+            for name in ("run.zip", "other.md"):
+                (docs / "bench" / name).touch()
+            (docs / "reports/prompt_31.md").touch()
+            for key in ("P7", "P8"):
+                with self.subTest(key=key):
+                    report = docs / "reports" / (key + ".md")
+                    row = f"[report](../../reports/{key}.md) [run](../../bench/run.zip)"
+                    report.write_text("[run](../bench/run.zip)", encoding="utf-8")
+                    self.assertEqual([], CHECKER.completion_errors(driver, key, row))
+                    wrong = row.replace(key + ".md", "prompt_31.md")
+                    self.assertTrue(CHECKER.completion_errors(driver, key, wrong))
+                    self.assertTrue(CHECKER.completion_errors(driver, key, row.replace("run.zip", "other.md")))
+                    self.assertTrue(CHECKER.completion_errors(driver, key, row + " [extra](../../bench/other.md)"))
+                    report.write_text("[run](../bench/other.md#trial-2)", encoding="utf-8")
+                    anchored = row.replace("run.zip", "other.md#trial-2")
+                    self.assertEqual([], CHECKER.completion_errors(driver, key, anchored))
+                    self.assertTrue(CHECKER.completion_errors(driver, key, anchored.replace("trial-2", "trial-3")))
+                    report.write_text("```\n[run](../bench/run.zip)\n```", encoding="utf-8")
+                    self.assertTrue(CHECKER.completion_errors(driver, key, row))
+
+    def test_corrupt_allocation_and_unrelated_completion_are_checked_in_the_live_plan(self):
+        prompt = SEQUENCE.parent / "P7_coverage.md"
+        progress = SEQUENCE.parent / "PROGRESS.md"
+        changes = {prompt: prompt.read_text(encoding="utf-8").replace("1009, 100A", "1009, 1009")}
+        changes[progress] = re.sub(
+            r"^(\| P[78] \| [^|]+ \| )[^|]+ \|.*$",
+            r"\g<1>COMPLETE | [report](../../reports/prompt_31.md) [bench](../../bench/20261209-attended/README.md) |",
+            progress.read_text(encoding="utf-8"), flags=re.M)
+        code, result = self.check_with(changes)
+        self.assertEqual(code, 1)
+        for error in ("P7: allocation differs", "P7: completion requires", "P8: completion requires"):
+            self.assertTrue(any(error in e for e in result["errors"]), result["errors"])
+
     def test_archive_flag_must_be_boolean(self):
         changes = self.sequence_change(lambda entries: entries[0].update(archived="true"))
         self.assert_rejected(changes, "archived flags must be true or false")

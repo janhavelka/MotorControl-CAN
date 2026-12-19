@@ -24,8 +24,10 @@ repository gates. Record commands, results, restoration and missing evidence
 in `docs/reports/Pn.md`, replacing `Pn` with the package ID. Put the source
 and independent review sections in that same report. The `prompt_N.md`
 names in older contracts belong to v2. Link the report from the progress
-row. For completion, link the same relevant bench
-evidence in both places and check that it supports the claim. P7 may reuse
+row. For completion, link each bench file cited in the row from the
+report as well, including the same section if specified. Use relative
+Markdown links. The [prompt checker](../../../scripts/check_promptset.py)
+checks these links. Review whether the cited trials support the claim. P7 may reuse
 retained captures. P8 must identify its own consumer, image and trials.
 Stop after this package.
 

@@ -15,6 +15,114 @@ import sys
 from urllib.parse import unquote
 
 
+# Translate the ledger's historical owners without changing their provenance.
+# Some v2 prompts covered several driver packages. Only those splits need keys.
+DRIVER_LEAD = {
+    13: "P3", 17: "P4", 18: "P4", 19: "P7", 20: "P2", 21: "P6", 22: "P6",
+    30: "P1", 31: "P1", 32: "P5", 33: "P2", 35: "P2", 36: "P6", 37: "P7",
+    38: "P3", 39: "P3", 47: "P7",
+}
+SPLIT_LEAD = {
+    "0x2100": "P1", "0x6041": "P1", "0x6060": "P1", "0x6061": "P1",
+    "mode_selection": "P1", "status_interpretation": "P1", "motion_monitor": "P1",
+    "0x6064": "P2", "0x606C": "P2", "0x1005": "P4",
+    "0x1001": "P5", "0x1003": "P5", "0x1014": "P5", "0x603F": "P5",
+    "error_codes": "P5", "led_alarm_and_reset_class": "P5",
+    "0x2101": "P6", "0x2102": "P6", "0x2202": "P6", "0x607D": "P6", "0x60FD": "P6",
+    "digital_input_observation": "P6", "digital_output_observation": "P6",
+    "software_limit_enable": "P6", "electrical_input_output_contract": "P6",
+    "output_terminal_labels_57": "P7",
+}
+
+
+def allocation_errors(body, ledger):
+    """Check P7 against the validated ledger, including every child of each index."""
+    inventory = body.partition("### Inventory ")[2].partition("\n## ")[0]
+    errors = []
+    expected = Counter()
+    children = {}
+    for obj in ledger["objects"]:
+        key = obj["key"]
+        children[key] = [entry["key"] for entry in obj["entries"]]
+        for entry in obj["entries"]:
+            lead = SPLIT_LEAD.get(key, DRIVER_LEAD.get(entry["owner_prompt"]))
+            expected[lead, entry["key"]] += 1
+    for item in ledger["manual_only"]:
+        key = item["key"]
+        lead = SPLIT_LEAD.get(key, DRIVER_LEAD.get(item["owner_prompt"]))
+        expected[lead, key] += 1
+
+    manual = {}
+    lists = re.findall(r"^- (P\d+) — (.*(?:\n  .*)*)", inventory, re.M)
+    if len(lists) != len(re.findall(r"^[-*+] ", inventory, re.M)):
+        errors.append("P7: malformed manual list")
+    for lead, items in lists:
+        if lead in manual or not re.fullmatch(r"`\w+`(?:,\s+`\w+`)*\.", items):
+            errors.append("P7: invalid manual allocation for " + lead)
+        manual[lead] = re.findall(r"`(\w+)`", items)
+
+    actual = Counter()
+    rows = re.findall(r"^\| (P\d+|Total) \| (.*?) \| (\d+) \| (\d+) \| (\d+) \|$", inventory, re.M)
+    if (Counter(row[0] for row in rows) != Counter([*set(DRIVER_LEAD.values()), "Total"])
+            or len(rows) != len(re.findall(r"^\|\s*(?:P\d+|Total)\b", inventory, re.M))):
+        errors.append("P7: expected one inventory row per lead and one total")
+    for lead, indexes, n, entries, items in rows:
+        if lead == "Total":
+            counts = len(children), sum(map(len, children.values())), len(ledger["manual_only"])
+        else:
+            expanded = []
+            for value in indexes.split(","):
+                match = re.fullmatch(r"([0-9A-F]{4})(?:[–-]([0-9A-F]{4}))?", value.strip())
+                if not match or (match[2] and match[2] < match[1]):
+                    errors.append("P7: invalid index range " + value)
+                    continue
+                expanded.extend("0x{:04X}".format(i) for i in
+                                range(int(match[1], 16), int(match[2] or match[1], 16) + 1))
+            names = manual.pop(lead, [])
+            keys = [key for index in expanded for key in children.get(index, [])]
+            if set(expanded) - children.keys():
+                errors.append("P7: unknown index in " + lead)
+            actual.update((lead, key) for key in keys + names)
+            counts = len(expanded), len(keys), len(names)
+        if tuple(map(str, counts)) != (n, entries, items):
+            errors.append("P7: inventory counts differ for " + lead)
+    if manual:
+        errors.append("P7: unassigned manual lists " + str(sorted(manual)))
+    if actual != expected:
+        errors.append("P7: allocation differs from ledger and reviewed leads, missing {}, extra {}".format(
+            list((expected - actual).elements())[:5], list((actual - expected).elements())[:5]))
+    return errors
+
+
+def evidence_links(source, text, directory):
+    """Resolve local evidence files relative to the document that cites them."""
+    prose = re.sub(r"^```[^\n]*\n.*?^```[^\n]*$|<!--.*?-->", "", text, flags=re.M | re.S)
+    prose = re.sub(r"`[^`\n]*`", "", prose)
+    for target in re.findall(r"\[[^\]\n]*\]\(([^)\n]+)\)", prose):
+        name, _, fragment = unquote(target.strip().strip("<>")).partition("#")
+        if not name or re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", name):
+            continue
+        path = (source.parent / name).resolve()
+        if directory in path.parents and path.is_file():
+            yield path, fragment
+
+
+def completion_errors(driver, key, evidence):
+    """A reviewer still has to check that the cited trials support the claim."""
+    docs = driver.parent.parent
+    progress = driver / "PROGRESS.md"
+    report = docs / "reports" / (key + ".md")
+    bench = docs / "bench"
+    files = set(evidence_links(progress, evidence, bench))
+    reports = {path for path, _ in evidence_links(progress, evidence, docs / "reports")}
+    if not files or report not in reports:
+        return [key + ": completion requires report and bench evidence for this package (" + report.name + ")"]
+    cited = set(evidence_links(report, report.read_text(encoding="utf-8"), bench))
+    if not files <= cited:
+        return [key + ": progress cites bench evidence absent from " + report.name]
+    return []
+
+
 def maintained_markdown(root):
     """Scan this checkout's documents, excluding build output and linked Git worktrees."""
     for entry in sorted(root.iterdir()):
@@ -392,6 +500,7 @@ def main():
             driver_docs | {Path(item.get("file", "")).name for item in packages},
             "Driver files must exactly match SEQUENCE.json and the three reference pages")
     owned = set()
+    coverage_prompt = ""
     for item in packages:
         key = item.get("id", "")
         name = item.get("file", "")
@@ -410,10 +519,12 @@ def main():
         require(origin == ", ".join(map(str, sources)), key + ": v2 source mapping differs")
         require(state in {"Pending", "In progress", "Partial", "Blocked", "COMPLETE"} and fixture and evidence,
                 key + ": missing status, fixture or evidence")
-        require(state != "COMPLETE" or ("](../../reports/" in evidence and "](../../bench/" in evidence),
-                key + ": completion requires report and bench evidence")
+        if state == "COMPLETE":
+            errors.extend(completion_errors(driver, key, evidence))
         path = driver / name
         body = path.read_text(encoding="utf-8") if path.is_file() else ""
+        if key == "P7":
+            coverage_prompt = body
         require(body.startswith("# " + key + " ") and "](../COMMON.md)" in body and
                 "](../archive/v2/README.md)" in body, key + ": missing driver title or contract")
         require("](README.md#running-one-package)" in body and "](PROGRESS.md)" in body,
@@ -592,7 +703,10 @@ def main():
     spec.loader.exec_module(checker)
     try:
         ledger = checker.load_json(root / "docs/reference/lichuan_objects.json")
-        errors.extend("Lichuan ledger: " + message for message in checker.validate_ledger(ledger, root))
+        ledger_errors = checker.validate_ledger(ledger, root)
+        errors.extend("Lichuan ledger: " + message for message in ledger_errors)
+        if not ledger_errors:
+            errors.extend(allocation_errors(coverage_prompt, ledger))
         if isinstance(ledger, dict):
             objects = ledger.get("objects")
             if isinstance(objects, list):
