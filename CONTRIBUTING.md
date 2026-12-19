@@ -1,7 +1,8 @@
 # Contributing
 
-Read [AGENTS.md](AGENTS.md), the [current handoff](docs/prompts/PROGRESS.md) and
-the assigned numbered prompt before editing. The installed core contains exact
+Read [AGENTS.md](AGENTS.md), the [current handoff](docs/prompts/driver/PROGRESS.md)
+and the assigned [driver package](docs/prompts/driver/README.md) before editing.
+The installed core contains exact
 units/axis targets and conditional typed Lichuan operations; optional owner,
 controller and console code lives outside it. See [candidate scope](docs/releases/0.1.0.md)
 for implemented behavior and inherited gates. Synthetic tests do not establish
@@ -118,14 +119,16 @@ push. Host verification does not authorize hardware use or qualify a motor.
 ## Firmware examples
 
 The [firmware guide](docs/firmware_examples.md) owns SDK pins, configuration,
-capacities and the three explicit `scripts/check_firmware.py` compile gates.
+capacities and the compile gates in `scripts/check_firmware.py` and
+`scripts/check_bus_firmware.py`.
 Native quick/full stay independent of SDK installation. Keep both thin entries
 on `examples/common/firmware_sources.json`, register host tests in CTest and
 run the separate firmware CI jobs for changes to that integration. Inspect the
 actual compiler inputs, not only a successful build message. Update the reviewed
 SDK hash manifest when an explicitly reviewed SDK upgrade changes source bytes.
-Compile fixtures keep CAN disabled; no build check may flash or open a port.
-
+The default probe fixture keeps CAN disabled. The IDF bus check also compiles
+the minimal example with its mode read enabled. No build check may flash or
+open a port.
 
 After changing a public function or its console bridge, update
 `docs/reference/lichuan_operations.json` and run

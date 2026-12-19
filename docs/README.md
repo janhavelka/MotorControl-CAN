@@ -4,15 +4,10 @@ Start with the [README](../README.md) for a self-contained native install,
 include/link example and a compiled read/move/stop simulation. The
 [0.1.0 candidate notes](releases/0.1.0.md) distinguish software scope, firmware
 builds and physical evidence, and explain the descriptor migration.
-The [final software-candidate handoff](reports/prompt_50.md) records the independent
-review, corrections, verification and inherited work without requiring this chat.
-The [fresh prompts50–51 audit](reports/audit_50_51.md) adds owner/SYNC corrections,
-adversarial regressions and the latest bounded physical check.
+The [driver handoff](prompts/driver/PROGRESS.md) tracks current CL86-C coverage,
+remaining implementation work and qualification limits.
 
 ## User contracts
-
-The [prompt 54 campaign](reports/prompt_54.md) records current extension
-measurements, diagnostic fixes and the exact remaining motion/fixture gates.
 
 | Topic | Maintained guide |
 | --- | --- |
@@ -61,6 +56,8 @@ Their fake events and explicit evidence records qualify no hardware.
 Dated reports preserve what was checked at that revision. Maintained contracts
 above own current behavior; historical claims are not silently rewritten.
 
+- [Software candidate](reports/prompt_50.md), [owner and SYNC review](reports/audit_50_51.md)
+  and [extension trials](reports/prompt_54.md).
 - [Documentation/package audit](reports/prompt_49.md), [finite campaign](reports/prompt_47.md)
   and [failure/load campaign](reports/prompt_48.md).
 - [Prompt51 implementation and trials](reports/prompt_51.md): finite host SYNC,

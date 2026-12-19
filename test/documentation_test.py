@@ -100,7 +100,7 @@ class MarkdownFilterTests(unittest.TestCase):
         text = "[contracts](../docs/prompts/CONVENTIONS.md#3-motion-typed-reads-and-terminal-evidence)\n"
         rendered = doxygen_filter.render_markdown(text, ROOT / "docs/verification.md")
         self.assertIn("https://github.com/janhavelka/MotorControl-CAN/blob/"
-                      "promptset/motorcontrol-can/docs/prompts/CONVENTIONS.md#3-motion-typed-reads-and-terminal-evidence",
+                      "main/docs/prompts/CONVENTIONS.md#3-motion-typed-reads-and-terminal-evidence",
                       rendered)
         self.assertEqual(text.count("\n"), rendered.count("\n"))
 

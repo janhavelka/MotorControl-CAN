@@ -23,7 +23,7 @@ LINK = re.compile(r"(?<!!)(\[[^\]\n]+\]\()([^)\n]+)(\))")
 def render_markdown(text: str, source: pathlib.Path) -> str:
     """Render existing relative repository links without changing line numbers."""
     repository = json.loads((ROOT / "library.json").read_text(encoding="utf-8"))["repository"]["url"]
-    source_url = repository.removesuffix(".git") + "/blob/promptset/motorcontrol-can/"
+    source_url = repository.removesuffix(".git") + "/blob/main/"
 
     def replace_link(match: re.Match[str]) -> str:
         target = match.group(2).strip().removeprefix("<").removesuffix(">")

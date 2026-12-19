@@ -94,7 +94,7 @@ This table is the maintained inventory. Stage reports record individual results.
 | GCC/Clang comparison | Full runs with `--compiler gcc` and `--compiler clang` | Supported toolchains checked separately |
 | Whitespace | `git diff --check` | Required local handoff check |
 | Reviewed object freshness and generator failure contracts | `python scripts/generate_lichuan_objects.py --check` plus `objects_generated` / `objects_generator_contract` | Quick and full; exact bytes, original-source/schema/policy validation, deterministic generation and failure atomicity |
-| Bounded SDO lifecycle, ambiguity settlement and fake-node vectors | `sdo_transfer`, `sdo_reconciliation` plus retained adapter/owner proofs | Quick and full; actual optional CANopenNode engine, separate capture/processing evidence, permanent unresolved-channel quarantine; no physical CAN or SDK |
+| Bounded SDO lifecycle, ambiguity settlement and fake-node vectors | `sdo_transfer`, `sdo_reconciliation` plus retained adapter/owner proofs | Quick and full. The optional CANopenNode engine separates capture and processing evidence. The owner keeps unresolved routes quarantined under `NONE`. Its default reuse policy requires local TX retirement and a successful marker read and retains the risk of a late reply. These tests run without physical CAN or an SDK. |
 | Gated enable | `enable_action`, `action_preview`, `axis_session`, `stop_action` | Quick/full; literal bytes through the real owner, target review before any word, each step's scope, word and observation failures, interval, deadline and cancellation precedence, boot and bus-off, session history, a stop after each step, atomic refusals, and the measured node 1 bytes (`zeroSpeedBitFollowsTheEnable`). These tests use a fake drive; the attended runs on two specimens are bench evidence, not these tests, and no torque, retained-target or firmware claim follows |
 | Gated absolute move | `move_absolute`, `position_preview`, `axis_session` | Quick/full; literal bytes through the real owner and `AxisSession`, with and without heartbeat traffic: phase order, gates before TX, parameter retirement, trigger fencing, caller-supplied acceptance and completion masks, and stops from the held `001F`. These tests use a fake drive and fake masks; the one specimen run, through the bench `move` route on node 2 ([unattended report](reports/2026-11-03_unattended_bench.md)), is bench evidence, not these tests, and qualifies nothing (packet 20) |
 | Fault-clear and counter-reference actions | `reference_action`, `alarm_clear`, `counter_clear`, `stop_action`, `axis`, owner/service suites | Quick/full; ordered bytes, retained prefix/fault evidence, unresolved fault identity and `valueOneMayRemain` (packet 17), the counter baseline and each write failing at each stage (packet 18), first-possible-trigger coordinate withdrawal, stale targets, deadline/lifecycle races; no home or firmware qualification |
@@ -103,7 +103,7 @@ This table is the maintained inventory. Stage reports record individual results.
 | Attended bench routes | `bench_route`, `bench_route_transcript`, `s2_bench_contract`, `s2_trial_transcript` | Quick/full; the `BenchRoute` routes through the real owner and `AxisSession` against synthetic drives, and the runner against a fake board, clock and operator. The parser reads every trial record the real `BenchRoute` prints, and the runner's `--unattended-waiver` refuses `enable` and asks no attendant question. Manufactured values, except `replayRouteBootR2c` and `replayRouteBootR4b`, which answer every upload of the 2026-11-09 home and mode3 records with the captured reply and compare the printed lines with the captured ones; `communication_bench`, `discovery_bench` and `pdo_watch` replay that day's `K`, `H`, `D` and `P` captures the same way. A replay pins the interpretation of those exact values; it is no new device evidence. The routes' runs on two specimens are bench evidence in the [attended](reports/2026-11-03_attended_bench.md), [unattended](reports/2026-11-03_unattended_bench.md) and [2026-11-09](reports/2026-11-09_bench_r4.md) reports, not these tests |
 | Stack frames and call chains | `python scripts/check_stack.py --strict` in the `idf` CI job; `stack_check_contract` | Explicit SDK gate; per-frame and per-chain limits on S2 and S3 at `-Os` and `-Og` with the pinned compiler, unknown edges reported, and context sizes in the report's `context_sizes`. The S2 bench and S3 probe compile databases must match the measured `-Os` flags. These estimates give lower bounds on task stack use (packet 8) |
 | Explicit settings through the real owner | `settings_owner`, existing `settings_write`, `driver_settings` and `can_bus_owner` | Quick/full; scripted dictionary, literal bytes, partial effects, epochs and old-target admission. No device evidence |
-| Conditional native halt/quick-stop lifecycle | `stop_action` plus `can_bus_owner`, `can_bus_recovery`, `sdo_transfer` and `sdo_reconciliation` | Quick/full; exact command bytes, fresh reports, interruption, pressure, ambiguous channels, time and uncertain effects, and the measured `000B` release replayed (`quickStopReleaseIsTheMeasuredTerminal`: a quick stop completes on it, a `HALT` does not). The fixed quick stop has not been retested on hardware; no physical stop qualification |
+| Conditional native halt/quick-stop lifecycle | `stop_action` plus `can_bus_owner`, `can_bus_recovery`, `sdo_transfer` and `sdo_reconciliation` | Quick/full. Tests cover exact command bytes, fresh reports, interruption, pressure, ambiguous channels, time and uncertain effects. `quickStopReleaseIsTheMeasuredTerminal` replays the measured `000B` release. Only quick stop completes on it. [Attended trials](bench/20261209-attended/README.md) include both confirmed and unconfirmed stops. Physical stop qualification remains open. |
 | Urgent quotas, cancellation, controller queue retirement and recovery | `can_bus_recovery`, existing `can_bus_owner` and `owner_preview` | Quick/full; fake controller queues, stale epochs, first-terminal retention, two-node receive and finite recovery; no validated drive stop or physical retirement claim |
 | Passive communication health, exact saturating counters/reset and bounded diagnostics | `can_bus_health`, existing owner/recovery suites and native preview | Quick/full; logical-service counting, independent TX evidence, current PDO provenance, cached getters, heartbeat policy and full trace under ordinary/urgent work; no retry or drive-state policy |
 | Shared native application and bounded platform I/O | `probe_app`, `native_probe --fake`, existing `units_preview`; isolated copied applications in `package_contract` | Quick/full for native paths; full adds relocated installed-core builds without checkout includes, siblings, SDKs, Python or network. Fake wire values are not hardware qualification. |
@@ -128,9 +128,9 @@ No network, Graphviz or LaTeX dependency is used. Public input is the complete
 snapshots and synthetic profiles stay outside public API extraction. There is
 no build timestamp or copied version number to maintain in the Doxyfile.
 `scripts/doxygen_filter.py` renders relative Markdown navigation as links to
-this execution branch on GitHub: Doxygen otherwise treats excluded research
-pages as unresolved API references. The repository checker validates the
-original local links offline. The filter leaves C++ input and explicit Doxygen
+`main` on GitHub so Doxygen can link to pages outside its input set.
+`scripts/check_promptset.py` validates the original local links offline.
+The filter leaves C++ input and explicit Doxygen
 references unchanged, so broken public `@ref` links still fail.
 
 Warnings are fatal, including missing parameter/member comments and unresolved
@@ -157,13 +157,14 @@ quick checks listed above. Full success still establishes host evidence only.
 [The firmware guide](firmware_examples.md) documents provisioning and commands.
 `scripts/check_firmware.py` reuses the verifier's retained-log runner, structured
 arguments, bounded subprocesses and nonzero unavailable/failure results. Native
-quick/full remain SDK-free; the explicit firmware gates and their two CI jobs
-are independent and required for firmware changes. A successful host fake or
-TWAI archive build cannot replace any of the real compile/link gates
-(`arduino`, `idf`, `idf-s2`, `idf-s2-optak`, `s2`, `component`; `all` runs every
-one of them, `arduino-s2` is reported blocked, and `idf-s2-optak-console` is an
-explicit bench image outside `all`). The checker inspects actual
-compilation databases: every gate requires its shared sources and refuses any
+quick/full remain SDK-free. The two firmware CI jobs run the compile and link
+checks independently. `check_firmware.py --target all` covers `arduino`,
+`idf`, `idf-s2`, `idf-s2-optak`, `s2`, `component` and the four `storage` builds
+(S2 and S3 with and without PSRAM). Run the two `check_bus_firmware.py`
+consumer builds separately. `arduino-s2` remains blocked and
+`idf-s2-optak-console` is an explicit bench image outside `all`.
+The checker inspects actual compilation databases. Each gate requires
+its shared sources and refuses any
 other checkout file it did not expect, and each SDK gate checks the target, the
 cross compiler and reviewed resolved `sdkconfig` values, where an option required
 to be disabled must appear as `is not set` (only a reviewed absence, such as
@@ -185,14 +186,11 @@ it does not replace compilation, behavioral execution or device qualification.
 The evidence map carries API paths and rationale only; device facts remain in
 `docs/reference/lichuan_objects.json`. New public declarations need both map and
 behavioral test evidence. Missing or gated CLI paths require a specific API-only
-reason, never a placeholder success. The checker runs again in prompts49/50.
+reason.
 
-
-Prompt46 audit strengthens the operation evidence map to schema2: bindings name
-actual typed public entries/getters; CLI evidence names the current inventory API
-expression and a finite application dispatch path; Python plan commands must
-exercise the claimed family's routes. Checked I/O/tuning getters are native-only
-where the console emits raw context values. Current operation facets cannot be
-promoted to hardware-qualified until prompts47/48 establish the retained evidence
-schema. Lexical association checks do not prove C++ overload/branch execution;
-registered behavioral and package gates remain required.
+Schema 2 checks typed entries and getters against the reviewed calls and
+registered test cases. CLI evidence names the current inventory expression
+and dispatch path. Python plans must exercise the claimed family's routes.
+Checked I/O and tuning getters are native-only where the console emits raw
+context values. The schema rejects hardware qualification claims. Run the
+registered behavioral and package gates to check the compiled paths.
