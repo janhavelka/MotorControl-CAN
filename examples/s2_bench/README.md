@@ -701,6 +701,14 @@ a separate soak fixture.
 
 ## Attended bench routes
 
+Before a factory reset, the `restore` route waits for the application to
+print the recorded backup fields. Pass at least 128 bytes to
+`BenchRoute::formatBackupLine`. Advance the cursor only after a complete
+line has been queued. Call `noteBackupPrinted` only after the final line
+has drained. A short buffer returns false and clears the last-line flag.
+If printing cannot finish within the two-second hold, the route ends
+with `backup-print` before sending a restore write.
+
 Prompt 55 adds an optional last field to the `position` and `relative` lines (`TP`, `TL`,
 `scripts/s2_bench.py --trigger-response-us`, 100..250000 us, routes protocol unchanged: an older image
 refuses the longer line as syntax): the trigger word's own response budget. Below the drive's reply time it

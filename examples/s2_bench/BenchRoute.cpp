@@ -1435,22 +1435,31 @@ bool BenchRoute::backupPrintPending() const noexcept {
 bool BenchRoute::formatBackupLine(unsigned cursor, char* out, size_t size, bool* lastLine) const noexcept {
     if (lastLine)
         *lastLine = false;
-    if (!backupPrintPending() || !out || !size)
+    if (!backupPrintPending() || !out || size < 128)
         return false;
     const PersistenceBackup& b = backups_[slot()];
     const unsigned long trial = static_cast<unsigned long>(record_->plan.trial);
-    if (cursor == 0)
-        return put(out, size, "TRIAL_BACKUP_VALUES trial=%lu node=%u record=%lu fields=%u groups=%04x\n", trial,
-                   unsigned(record_->plan.node), static_cast<unsigned long>(b.recordId), unsigned(b.fieldCount),
-                   unsigned(b.groupsRead));
-    const unsigned n = cursor - 1;
-    if (n >= b.fieldCount || n >= BACKUP_FIELDS)
+    // put() reports even an error line as printable. Only a complete backup line can advance the restore.
+    int count;
+    if (cursor == 0) {
+        count = std::snprintf(out, size, "TRIAL_BACKUP_VALUES trial=%lu node=%u record=%lu fields=%u groups=%04x\n",
+                              trial, unsigned(record_->plan.node), static_cast<unsigned long>(b.recordId),
+                              unsigned(b.fieldCount), unsigned(b.groupsRead));
+    } else {
+        if (cursor > b.fieldCount || cursor > BACKUP_FIELDS)
+            return false;
+        const BackupField& f = b.fields[cursor - 1];
+        count = std::snprintf(out, size, "BACKUP_FIELD trial=%lu n=%u object=%04x:%02x raw=%08lx write=%u\n",
+                              trial, cursor - 1, unsigned(f.index), unsigned(f.subindex),
+                              static_cast<unsigned long>(f.raw), unsigned(f.write));
+    }
+    if (count < 0 || size_t(count) >= size) {
+        out[0] = 0;
         return false;
-    const BackupField& f = b.fields[n];
+    }
     if (lastLine)
-        *lastLine = n + 1 == b.fieldCount;
-    return put(out, size, "BACKUP_FIELD trial=%lu n=%u object=%04x:%02x raw=%08lx write=%u\n", trial, n,
-               unsigned(f.index), unsigned(f.subindex), static_cast<unsigned long>(f.raw), unsigned(f.write));
+        *lastLine = cursor != 0 && cursor == b.fieldCount;
+    return true;
 }
 void BenchRoute::noteBackupPrinted(uint64_t nowUs) noexcept {
     if (!backupPrintPending())

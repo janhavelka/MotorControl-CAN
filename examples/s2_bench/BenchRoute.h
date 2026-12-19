@@ -1557,7 +1557,8 @@ class BenchRoute {
      * one BACKUP_FIELD per recorded field (index, subindex, raw bits, BackupWrite).
      * @param cursor Zero-based line index. @param output Destination. @param size At least 128 bytes.
      * @param lastLine Optional output, true only for the last field's line; reset false on failure.
-     * @return False while no print is pending or past the last line; output is then untouched.
+     * @return True only for a complete line. No pending print, an invalid cursor or a short buffer
+     * leaves output untouched. A formatting error clears the output string.
      */
     bool formatBackupLine(unsigned cursor, char* output, size_t size, bool* lastLine = nullptr) const noexcept;
     /** RESTORE: the application states that every formatBackupLine line was queued and has left its output

@@ -595,6 +595,10 @@ Examples, console and tools:
 
 ### Fixes
 
+- The S2 restore example now rejects a backup line buffer smaller than
+  128 bytes. A formatting failure can no longer mark the last field as
+  printed. The existing print deadline still prevents a restore write if
+  the backup has not drained.
 - `host N` and `useaddr A` now address the node they name in the CAN runtime, not the
   selection they replace. On the S2 bench image R the TPDO1 preparation (`J2,1`) selected
   node 2 and then moved node 2 to the next configuration epoch, which no selection

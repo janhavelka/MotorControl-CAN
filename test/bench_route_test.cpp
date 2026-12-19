@@ -6845,7 +6845,23 @@ void testRestore() {
     // F-M6: without the backup print the route holds, then ends before TX.
     r->printBackup = false;
     first = r->driver.requests.size();
-    const E::RouteRecord& unprinted = r->run("f1,4,1");
+    CHECK(!r->start("f1,4,1"));
+    for (unsigned i = 0; i < 80000 && r->route.active() && !r->route.backupPrintPending(); ++i)
+        r->turn();
+    CHECK(r->route.backupPrintPending());
+    // Neither a truncated header nor a truncated final field can count as printed.
+    char shortLine[8] = "keep";
+    bool last = true;
+    CHECK(!r->route.formatBackupLine(X::BACKUP_FIELDS, shortLine, sizeof shortLine, &last));
+    CHECK(!last && std::strcmp(shortLine, "keep") == 0);
+    CHECK(!r->route.formatBackupLine(0, shortLine, sizeof shortLine));
+    CHECK(std::strcmp(shortLine, "keep") == 0 && r->route.backupPrintPending());
+    char field[128];
+    CHECK(r->route.formatBackupLine(X::BACKUP_FIELDS, field, sizeof field, &last) && last);
+    CHECK(std::strncmp(field, "BACKUP_FIELD ", 13) == 0);
+    r->turns(E::ROUTE_BACKUP_PRINT_US / 1000 + 1);
+    CHECK(!r->route.active() && r->route.record() && r->route.record()->terminal);
+    const E::RouteRecord& unprinted = *r->route.record();
     CHECK(unprinted.failure == E::RouteFailure::DEADLINE && std::strcmp(unprinted.why, "backup-print") == 0 &&
           !unprinted.savePrepared && !unprinted.backupPrinted && r->downloadsFrom(first) == 0);
     CHECK(r->backupText.empty());
