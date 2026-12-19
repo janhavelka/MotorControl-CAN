@@ -1447,12 +1447,10 @@ bool BenchRoute::formatBackupLine(unsigned cursor, char* out, size_t size, bool*
     if (n >= b.fieldCount || n >= BACKUP_FIELDS)
         return false;
     const BackupField& f = b.fields[n];
-    if (!put(out, size, "BACKUP_FIELD trial=%lu n=%u object=%04x:%02x raw=%08lx write=%u\n", trial, n,
-             unsigned(f.index), unsigned(f.subindex), static_cast<unsigned long>(f.raw), unsigned(f.write)))
-        return false;
     if (lastLine)
         *lastLine = n + 1 == b.fieldCount;
-    return true;
+    return put(out, size, "BACKUP_FIELD trial=%lu n=%u object=%04x:%02x raw=%08lx write=%u\n", trial, n,
+               unsigned(f.index), unsigned(f.subindex), static_cast<unsigned long>(f.raw), unsigned(f.write));
 }
 void BenchRoute::noteBackupPrinted(uint64_t nowUs) noexcept {
     if (!backupPrintPending())

@@ -1140,7 +1140,6 @@ class FirmwareBuildTests(unittest.TestCase):
 
     def run_arduino_s2(self, log_text):
         runner = checker.Runner(self.base / "arduino s2 evidence", "firmware-arduino-s2")
-        original = runner.run
 
         def run(name, command, **kwargs):
             if name == "arduino-s2":
@@ -1160,7 +1159,6 @@ class FirmwareBuildTests(unittest.TestCase):
              mock.patch("sys.stdout", new_callable=io.StringIO), \
              mock.patch("sys.stderr", new_callable=io.StringIO):
             result = checker.main()
-        del original
         return result, runner
 
     def test_arduino_s2_reports_the_console_blocker_and_never_passes(self):

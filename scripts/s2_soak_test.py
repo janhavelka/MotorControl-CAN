@@ -744,12 +744,6 @@ class Output(Base):
 class FirmwareFormats(unittest.TestCase):
     """The firmware's format strings and the grammar must name the same fields."""
 
-    @staticmethod
-    def source_fields(path, name):
-        text = (ROOT / path).read_text(encoding="utf-8")
-        match = re.search(r'"%s\b(.*?);\n' % re.escape(name), text, re.S)
-        return re.findall(r"(\w+)=%", match.group(1))
-
     def grammar_fields(self, name):
         names = set()
         for row in evidence.GRAMMAR:

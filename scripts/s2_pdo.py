@@ -50,11 +50,8 @@ their outcomes), rx.bin and rx.txt (identical bytes). The directory must not exi
 
 import argparse
 from console_baud import add_baud
-from datetime import datetime, timezone
 import json
-import os
 from pathlib import Path
-import re
 import subprocess
 import sys
 
@@ -915,29 +912,6 @@ def preflight(capture, steps=(), watch_wait_s=0.0):
     return values, None
 
 
-class RealClock:
-    def utc(self):
-        return datetime.now(timezone.utc).isoformat()
-
-    def monotonic(self):
-        import time
-        return time.monotonic()
-
-
-class RealBackend:
-    def comports(self):
-        from serial.tools import list_ports
-        return list_ports.comports()
-
-    def open(self, device, baud):
-        import serial
-        port = serial.Serial(port=None, baudrate=baud, timeout=0.05, write_timeout=1)
-        port.dtr = port.rts = False  # Set before opening, so that opening drives neither EN nor BOOT.
-        port.port = device
-        port.open()
-        return port
-
-
 def hold_campaign(path, clock):
     """--campaign: the ledger's lock, held for the whole session as s2_bench.py holds it, and the ledger
     state the session records. A busy, missing or broken ledger refuses the session before anything is
@@ -978,8 +952,8 @@ def run(args, backend=None, clock=None):
         return dry_run(args, plan, steps, output)
     if output.exists():
         raise SessionError("%s exists; evidence is never overwritten" % output)
-    backend = backend or RealBackend()
-    clock = clock or RealClock()
+    backend = backend or bench.RealBackend()
+    clock = clock or bench.RealClock()
     usb = check_identity(args.port, args.serial, backend.comports())
     lock, campaign = hold_campaign(args.campaign, clock) if args.campaign is not None else (None, None)
     try:

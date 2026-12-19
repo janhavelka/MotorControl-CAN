@@ -5,7 +5,6 @@
 
 namespace MotorControlCANExample {
 using MotorControlCANOwner::OwnerResources;
-using MotorControlCANOwner::ReceivedFrame;
 namespace {
 void add(uint32_t& value, uint32_t amount = 1) noexcept {
     value = amount > UINT32_MAX - value ? UINT32_MAX : value + amount;

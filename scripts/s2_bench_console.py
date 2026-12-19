@@ -39,7 +39,7 @@ Exit codes: 0 every step answered and admitted, 2 a step was refused, 1 timeout,
 
 import argparse
 from console_baud import add_baud
-from s2_bench import ROUTE_PROTOCOL, pong_values
+from s2_bench import ROUTE_PROTOCOL, RealBackend, pong_values
 import json
 import os
 from pathlib import Path
@@ -335,23 +335,6 @@ def run_step(session, step, args):
         return found if found and found.get("id") == key and found.get("type") == "terminal" else None
     if not session.until(terminal, args.terminal_timeout).get("ok"):
         raise Failure("terminal not ok: %s" % step, 2)
-
-
-class RealBackend:
-    """pyserial, imported only here so that --dry-run and the tests never touch it."""
-
-    def comports(self):
-        from serial.tools import list_ports
-        return list_ports.comports()
-
-    def open(self, device, baud):
-        import serial
-        port = serial.Serial(port=None, baudrate=baud, timeout=0.05, write_timeout=1)
-        # Set before opening, so that opening drives neither EN nor BOOT.
-        port.dtr = port.rts = False
-        port.port = device
-        port.open()
-        return port
 
 
 def check_identity(device, ports):

@@ -211,8 +211,6 @@ const char* LinkWatch::begin(uint32_t seconds, uint64_t now) noexcept {
     startUs_ = now;
     endUs_ = now + uint64_t(seconds) * 1000000u;
     expired0_ = s.txExpired;
-    unmatched0_ = s.unmatchedFrames;
-    refused0_ = s.reuseStopped;
     markers0_ = s.markers;
     unmatchedRestart_ = refusedRestart_ = dropped_ = 0;
     head_ = count_ = restarts_ = causes_ = 0;

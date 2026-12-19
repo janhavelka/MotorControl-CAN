@@ -16,7 +16,8 @@ namespace N = MotorControlCAN::CANOPEN;
 namespace {
 using E = ConsoleEffect;
 using C = ConsoleCompletion;
-enum Command {
+// Only this prefix of commands[] is dispatched by index. Later rows use names.
+enum LocalCommand {
     HELP,
     VERSION,
     PROFILE,
@@ -33,39 +34,7 @@ enum Command {
     PREPARE,
     CONFIG,
     WIRING,
-    MEMORY,
-    USEADDR,
-    HOST,
-    PROBE,
-    READ,
-    DISCOVER,
-    SETTINGS,
-    COMMUNICATION,
-    PERSISTENCE,
-    MOTION,
-    MOVE,
-    VELOCITY,
-    HOME,
-    MODE,
-    ENABLE,
-    STOP,
-    ENABLE_FAULT,
-    STOPLINE,
-    MOTOR_RELEASE,
-    SUBDIVISION,
-    DRIVER,
-    IO,
-    CONTROL,
-    TUNING,
-    MOTION_PROFILE,
-    MONITOR,
-    DEBUG,
-    LOAD,
-    CAPTURE_READ,
-    NMT,
-    PDO,
-    HEARTBEAT,
-    NETWORK
+    MEMORY
 };
 const ConsoleCommand commands[] = {
     {"help", "help [command]", "consoleCommands", "compiled inventory", E::CACHE, C::REPLY,
@@ -2101,7 +2070,7 @@ void ProbeConsole::dispatchLocal(const ConsoleLine& line, uint64_t now, size_t i
     const uint32_t id = line.id;
     const char* name = line.token(0);
     const bool control = equal(name, "cancel") || equal(name, "recover");
-    const Command command = static_cast<Command>(index);
+    const LocalCommand command = static_cast<LocalCommand>(index);
     const size_t count = line.count;
     Text text;
     text.start(json, id, "reply", name);

@@ -103,8 +103,8 @@ struct StopPolicy {
  * proves it unsent; otherwise its own terminal settles into the move and says whether it left, and
  * preflight() refuses it if it comes up for transmission. A download that closed provably unsent
  * leaves the controlword before it as the latest. After a move whose trigger may have reached the
- * drive without an observed completion, new moves stay fenced for this object's life: nothing here
- * can show that motion ended. A relative request is refused unless the caller's evidence names the
+ * drive without an observed completion, moveFenced() blocks new motion until a qualifying
+ * stop or acknowledgeStandstill() clears it. A relative request needs evidence naming the
  * drive's measured base; node 1's records name ACTUAL on one firmware, from drive reports only.
  *
  * The move's actual admission is rechecked when each parameter or trigger download is admitted:
@@ -114,14 +114,14 @@ struct StopPolicy {
  * admission: an invalidateAxisReference, configureAxis or witness expiry in between does not stop that
  * frame, though it still refuses the next one.
  *
- * The alarm clear (2301) and the zero-only counter clear (2302) share one slot, one service branch and
- * one withdrawal; no specimen has run either. Each is one explicit request, and no write of it is ever
- * sent twice. A stop request ends an active clear first, even if the stop itself is refused, and cancels
+ * Alarm clear (6040 bit 7 by default, or 2301) and zero-only counter clear (2302) share one
+ * slot and the same service and withdrawal paths. Each requires an explicit request. No write
+ * is replayed. A stop request ends an active clear first, even if the stop itself is refused, and cancels
  * a write the owner has not yet handed to the controller, as for a move. A clear whose value 1 may still
  * be held by the drive (the context's valueOneMayRemain) blocks every later request but a stop for this
  * object's life, across result release, close and open, as MotorControl-RS's actionConflicts does. A
- * counter clear withdraws the borrowed axis's coordinates when its 1 is admitted, once, and then moves the
- * owner's reservation to that new configuration epoch itself, withdrawing nothing a second time.
+ * counter clear withdraws the borrowed axis's coordinates at the transmission notice for 2302=1.
+ * Moving the owner's reservation to that new configuration epoch does not withdraw them again.
  *
  * Drive faults: the owner gives this session no EMCY view, so the application routes its own
  * checked fault decision here. cancelMove, cancelEnable, cancelVelocity or cancelHome with DRIVE_FAULT
@@ -673,10 +673,8 @@ class AxisSession {
     /** Request one explicit alarm clear on this axis through prepareClearAlarm: by default
      * (AlarmClearMethod::CONTROLWORD_BIT7, since 2026-11-13) 6040 U16 0x0080, then 0x0000 after the
      * 0x0080's acknowledgement; with AlarmClearMethod::OBJECT_2301, 2301 U16 1, then 0 after the 1's
-     * acknowledgement. On 2026-11-13 (two specimens, one firmware, FF05 in mode 3 only) the controlword
-     * method cleared the alarm and left the drive released (6041=8050, 2100=0011) 11 of 11 times; the
-     * 2301 method cleared it 8 of 9 times but left 6041=8010, 2100=0001, which only a later 6040 0x0080
-     * released (AlarmClearMethod). Starts a new owner operation, then prepares
+     * acknowledgement. A clear report can precede release. See AlarmClearMethod for the separate
+     * follow-up observations on mode 3 FF05. Starts a new owner operation, then prepares
      * clearAction() in place. Yields no traffic here: service() admits each write and read on this
      * reservation, as for an enable. After the second acknowledgement it reads MONITORS and STATUS until
      * they report the completion prepareClearAlarm describes, then ERRORS once. An alarm that persists
@@ -711,7 +709,7 @@ class AxisSession {
                           MotorControlCAN::LICHUAN_C::AlarmClearMethod::CONTROLWORD_BIT7) noexcept;
     /** Request one explicit zero-only device counter clear on this axis through
      * prepareSetDevicePosition: 2302 U16 0, 1, 0, each after the previous acknowledgement, all on the
-     * original binding. No specimen has run it. Starts a new owner operation, then prepares
+     * original binding. Starts a new owner operation, then prepares
      * clearAction() in place. Yields no traffic here: service() admits each write. When the 1 is
      * admitted, before any owner turn could carry it, the axis-aware notice withdraws axis's origins and
      * soft-limit qualification and reference's witness and advances both axis epochs, exactly once;

@@ -3,7 +3,6 @@
 
 namespace MotorControlCANExample {
 namespace M = MotorControlCAN;
-namespace C = MotorControlCAN::CANOPEN;
 namespace {
 struct Field {
     uint16_t index;

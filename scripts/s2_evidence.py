@@ -23,7 +23,6 @@ import hashlib
 import json
 from pathlib import Path
 import re
-import sys
 from typing import NamedTuple
 
 from s2_bench import COMMANDS, sign_line
@@ -118,10 +117,6 @@ SOAK_HEALTH = {"health", "streak", "lastError"}
 SOAK_NETWORK = {"nmt", "eligibility", "heartbeat", "unresolved", "nodeEpoch", "serverSessions", "producer"}
 SOAK_VALUES = {"6041", "6061", "2100", "2101", "2102", "6064", "606c", "1000", "1009", "100a", "1018:00",
                "1018:01", "1018:02", "1018:03", "2000", "2001"}
-SOAK_INTERFACE = {"controller", "controllerEpoch", "inhibited", "recovery", "firmware", "busOff",
-                  "recoveries", "twaiErrors", "twaiFlags", "twaiDropped", "rxDropped", "rxLost",
-                  "txRejected", "unmatched", "queueRejected", "resultsRejected", "traceOverwritten",
-                  "networkDropped", "submitOverwritten"}
 
 
 def _soak_category(signal):
@@ -1291,7 +1286,7 @@ def _check_window(report, result, window, documented):
                 report.error("receive_bounds_invalid", reply.number)
             if data["hi"] < tx.values["p"]:
                 report.error("stale_reply", reply.number, "received before this request was processed")
-        form, width = sdo_reply(bytes.fromhex(data["data"]))
+        _, width = sdo_reply(bytes.fromhex(data["data"]))
     if len(window["report"]) > 1:
         report.error("duplicate_tx_report", window["report"][1].number)
     if len(window["cleanup_report"]) > len(window["cleanup"]):

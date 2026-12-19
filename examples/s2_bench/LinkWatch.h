@@ -1,33 +1,25 @@
 /** @file LinkWatch.h
- * @brief Prompt 55 bench facilities: the link status lines and the bounded unplug watch.
+ * @brief Link status lines and the bounded unplug watch.
  * SPDX-License-Identifier: MIT
  *
- * Application only: no SDK headers, heap, clock or retry. One cooperative caller services the firmware
- * first, then this object, on the owner task.
+ * One cooperative caller services the firmware first, then this object, on the owner task.
  *
- * formatLink prints the owner's cached prompt 55 facts, `L`: one interface line (TX lifetime,
+ * formatLink prints the owner's cached link facts for `L`. These include one interface line (TX lifetime,
  * NO_LISTENER, expired handoffs, markers, refusals, recoveries, the interface state and RX loss
  * episode), one line per fixture node (its route's reuse policy and state, the owner's presence
  * observations and its counts by evidence class, and whether a bus-level fault leaves it not
  * observed), the controller's error counters (`LINK bus`, read then: bus evidence that names no node
- * and locates no node or cable segment, guide rule C5) and the owner's prompt 55 counters
+ * and locates no node or cable segment, guide rule C5) and the owner's counters
  * (`LINK counters`). It sends nothing.
  *
- * LinkWatch is the unplug check (the single byte `U`, a fixed 120 s window): for that window it watches the owner, and when a
- * TX lifetime expires (Stats::txExpired rises or NO_LISTENER begins) it calls the one restart entry
- * point, CanBusOwner::recover, itself, exactly once in the window, and releases its result. It never
- * sends a frame, never repeats the restart, and decides nothing about the drives: the routes resync
- * under their own reuse policy after the retired recovery, and the end line reports what was observed.
- * After its one restart the watch probes each node whose route is still unresolved with an explicit
- * marker read (CanBusOwner::admitDrainMarker, policy form), the application's own repair decision. It
- * does not wait for NO_LISTENER to end: the owner starts no automatic resync step while NO_LISTENER
- * holds, and on this bench nothing else would end it (no heartbeat, no PDO), while a drain marker is
- * admitted and its ACK ends it. A probe that ends without reopening is followed by another only after
- * LINK_WATCH_PROBE_INTERVAL_US and only while its node's earlier probe frame is locally retired, at most
- * LINK_WATCH_PROBES per node and window; each probe and its result is an event line.
- * "No stale frame" can only be reported as no unmatched or reuse-refusing frame after the restart; a
- * frame the controller kept and sent late would show as such a frame, but nothing here proves its
- * absence on the wire.
+ * LinkWatch attempts CanBusOwner::recover at most once per window if Stats::txExpired
+ * rises or NO_LISTENER is active. It collects and releases the recovery result.
+ * After a RETIRED result, it can request up to LINK_WATCH_PROBES drain marker reads
+ * per unresolved node under that route's reuse policy. The watch can probe during
+ * NO_LISTENER because the marker ACK itself can end that state. Another probe
+ * requires local retirement of the previous frame and LINK_WATCH_PROBE_INTERVAL_US
+ * between admissions. The watch reports unmatched frames and reuse refusals since
+ * the restart. Zero counts cannot prove the absence of delayed frames on the wire.
  */
 #pragma once
 #include "BenchNodes.h"
@@ -148,13 +140,13 @@ class LinkWatch {
     MotorControlCANOwner::RecoveryId recovery_;
     Event events_[LINK_WATCH_EVENTS];
     uint64_t startUs_ = 0, endUs_ = 0, listenerUs_ = 0;
-    uint32_t expired0_ = 0, unmatched0_ = 0, refused0_ = 0, markers0_ = 0, unmatchedRestart_ = 0;
-    uint32_t refusedRestart_ = 0, dropped_ = 0;
+    uint32_t expired0_ = 0, markers0_ = 0;
+    uint32_t unmatchedRestart_ = 0, refusedRestart_ = 0, dropped_ = 0;
     uint8_t head_ = 0, count_ = 0, restarts_ = 0, outcome_ = 0xff, causes_ = 0;
     bool armed_ = false, armedLine_ = false, endPending_ = false, restartTried_ = false;
     bool recoveryPending_ = false, recovered_ = false, noListener_ = false, listenerEnded_ = false;
     bool resynced_[BENCH_NODES] = {};
-    // The watch's one explicit marker per node, after NO_LISTENER ended (see the file comment).
+    // At most one outstanding marker per node.
     MotorControlCANOwner::RequestId marker_[BENCH_NODES];
     bool markerActive_[BENCH_NODES] = {};
     uint8_t probes_[BENCH_NODES] = {};

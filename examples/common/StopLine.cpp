@@ -113,7 +113,6 @@ bool StopLine::service(uint64_t nowUs, bool healthy, bool newPass) noexcept {
         // line can be qualified again from fresh services and edges.
         status_.pulseRun = 0;
         trip(StopLineCause::TIME, nowUs);
-        status_.latestUs = nowUs;
     } else if (status_.serviced && config_.tripGapUs && nowUs - evidenceUs() >= config_.tripGapUs) {
         status_.pulseRun = 0; // The chip may have timed out; count a fresh run of edges.
         trip(StopLineCause::WATCHDOG_GAP, nowUs);

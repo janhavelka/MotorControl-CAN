@@ -13,7 +13,7 @@ import bench_session
 import paired_motion as paired
 import s2_bench as bench
 from bench_console_adversarial_test import Clock, record, reply
-from bench_campaign_adversarial_test import CampaignPort, motion_terminal, stop_attempt
+from bench_campaign_adversarial_test import motion_terminal, stop_attempt
 from bench_campaign_plans_test import fixture
 from bench_session_test import SessionPort
 

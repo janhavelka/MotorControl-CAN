@@ -119,7 +119,9 @@ constexpr uint8_t BACKUP_UNKNOWN_FACTORY_VALUES = 0x02; ///< The values a factor
 /** Objects outside the typed groups recorded here: identity, 1017, 2203, the PDO records, tuning, 2300 and
  * every object no typed group reads. */
 constexpr uint8_t BACKUP_UNKNOWN_OTHER_OBJECTS = 0x04;
-constexpr uint8_t BACKUP_UNKNOWN_ALL = 0x07; ///< Every BACKUP_UNKNOWN bit.
+/** All coverage gaps retained by every backup. */
+constexpr uint8_t BACKUP_UNKNOWN_ALL =
+    BACKUP_UNKNOWN_PERSISTENT_SET | BACKUP_UNKNOWN_FACTORY_VALUES | BACKUP_UNKNOWN_OTHER_OBJECTS;
 /** The typed groups recordBackupGroup accepts, as bits (1 << DriverGroup). */
 constexpr uint16_t BACKUP_GROUPS_SUPPORTED =
     uint16_t(1u << unsigned(MotorControlCAN::LICHUAN_C::DriverGroup::DRIVER) |
