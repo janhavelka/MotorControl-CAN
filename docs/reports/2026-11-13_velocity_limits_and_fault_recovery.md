@@ -83,6 +83,12 @@ commanded speed (EN86 p11 figure; units re-audit).
 
 ## Fault and recovery
 
+**Scope correction, 19 December 2026.** The method comparison below covers
+[series 54–122](prompt_50_fault_evidence.json). Trial 5323 acknowledged both
+`2301` writes but failed its observation rule and remained uncertain. It
+preceded the nine further attempts. The [full ladder](../fault_reference_actions.md#physical-cases)
+includes later requests and a second uncertain `2301` result in trial 5696.
+
 After an FF05 the drive reads `2100=001D`, `6041=C018`, `1001=81`, `603F=FF05`, releases torque (shaft free, red LED
 blinking: user's observation; EN86/ZH86 p20 list 5 flashes per 5 s for position out-of-tolerance) and `6064` keeps
 following the coasting rotor. Approaches tried, in order:
@@ -90,11 +96,11 @@ following the coasting rotor. Approaches tried, in order:
 | Approach | Result |
 | --- | --- |
 | `prepareClearAlarm` before 2026-11-13 | Refused: it required mode 1, and the mode 1 write is refused while the error register is set |
-| `2301` = 1 then 0 (`prepareClearAlarm`, `OBJECT_2301`, now admitted in mode 3) | 9 attempts: 8 cleared the alarm and left `6041=8010`, `2100=0001` (low bits 000, not released); once (51200) the FF05 came back right after |
+| `2301` = 1 then 0 (`prepareClearAlarm`, `OBJECT_2301`, now admitted in mode 3) | Of nine attempts after 5323, eight follow-ups showed clear without release (`6041=8010`, `2100=0001`). FF05 recurred after 5616 at `2201=51200`. |
 | NMT Reset Node to the drive in `8010` | Boot-up frame within about 1 ms; mode, position, `60FF` and the `8010` report unchanged. Not a power-cycle substitute |
 | `6040` = 0x0000, 0x000B or 0x0006 in `8010` | No change (trials 5402 to 5404) |
 | `6040` = 0x0080 in `8010` | Released at once: `8050`, `2100=0011`, mode and position kept (trial 5405; then 8 of 8) |
-| `prepareClearAlarm`, `CONTROLWORD_BIT7` (`6040` = 0x0080 then 0x0000) | 11 of 11 on both drives: alarm cleared and released (`8050`/`0011`) in one step, including the 51200 fault the `2301` clear could not hold |
+| `prepareClearAlarm`, `CONTROLWORD_BIT7` (`6040` = 0x0080 then 0x0000) | Eleven attempts across both drives had separate follow-ups reporting clear and released. Trial 5352 read `2100=0001` then `6041=8050`. Follow-up 5353 reported `8050`/`0011`. |
 | Toggling enable (6, 7, 15) | Not a documented reset; not tried: in mode 3 it starts the motor at the stored `60FF` |
 
 After every recovery the next run was clean (first: node 1, 60 rpm, HALT settled, trial 5343). Recommendation: use the

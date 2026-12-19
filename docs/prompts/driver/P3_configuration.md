@@ -38,10 +38,10 @@ and update [its progress row](PROGRESS.md) with the results.
 
 ## Work
 
-1. Correct the activation claims in [report 61](../../reports/prompt_61.md#december-results)
-   and the [campaign open items](../../bench/20261210-attended/README.md#open-items).
-   Reconcile [Q16](../../device_conflicts.md) and [D09](../../backlog.md)
-   with the December evidence. Preserve the raw records. Close S28 in
+1. Use the corrected [report 61](../../reports/prompt_61.md#december-results)
+   and [campaign open items](../../bench/20261210-attended/README.md#open-items).
+   Update [Q16](../../device_conflicts.md) and [D09](../../backlog.md)
+   when new evidence arrives. Preserve the raw records. Close S28 in
    `ProbeCommissioning` using the typed `node-setting confirm requested` path.
    Retire old traffic and the binding before switching to a caller-selected
    session. Retain the terminal write context, uncertainty and used slots
@@ -83,8 +83,8 @@ and update [its progress row](PROGRESS.md) with the results.
    defines periods in milliseconds and zero disables production.
    [`prepareCommunication`](../../../src/profiles/lichuan_c/HeartbeatCommunication.cpp)
    accepts only a change from a fresh zero reading to 1000 ms when its
-   other prerequisites hold. Correct S56's restart claim. Both specimens
-   retained 1000 after save. Never rely on restart to restore zero.
+   other prerequisites hold. Both specimens retained 1000 ms after save
+   and restart. Never rely on restart to restore zero.
    Test refusal before download for unverified periods, repeat and disable
    requests. Require a reviewed return path before extending support and
    verify readback, observed cadence or cessation, and restoration.

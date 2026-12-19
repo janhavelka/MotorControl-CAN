@@ -36,11 +36,14 @@ and any findings already assigned to this package. In the report, account
 for each owned key or group of keys with its result, exclusion or exact
 blocker. Update the [operation map](../../reference/lichuan_operations.json)
 and [coverage](../../coverage.md) when a claim changes. For a new I04 read,
-preserve the original read owner (31 or 32) and DEC-1 list. Update only
-its reviewed shape in the [ledger checks](../../../scripts/check_lichuan_ledger.py),
-run `ledger_validator_contract` and verify the new totals and remaining reads in the
-[operation tests](../../../test/lichuan_operations_test.py). Independent
-work can use the ledger keys while P7 is partial.
+preserve the original read owner (31 or 32) and DEC-1 list. Limit the
+[ledger change](../../../scripts/check_lichuan_ledger.py) to the reviewed
+shape. Add the public calls and registered test to `REVIEWED_BINDINGS` in
+the [operation checker](../../../scripts/check_lichuan_operations.py).
+For a shared call, check the selected variant in its asserted scenario.
+Run `ledger_validator_contract` and `lichuan_operations_contract`. Verify
+the new totals and the remaining reads in the [operation tests](../../../test/lichuan_operations_test.py).
+Independent work can use the ledger keys while P7 is partial.
 
 In AgentCore the runner owns Git writes and the next prompt. Review the
 diff, run local checks and report any required post-push CI separately.

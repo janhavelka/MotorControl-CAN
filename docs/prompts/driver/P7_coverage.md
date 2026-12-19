@@ -13,9 +13,8 @@ and [coverage](../../coverage.md). Read the [drive](../../audit/2026-12-18_cl86_
 and [CANopen](../../audit/2026-12-18_cl86_canopen.md) audits before checking
 the cited originals. The target is CL86-C on the measured firmware. Preserve
 the four withheld declarations and four reserved entries in the accounting.
-Use [audit findings 1–3](AUDIT.md) to check the validation gaps. Until
-P3 and P5 correct the address and reset summaries, use the raw records
-identified in findings 8 and 13.
+Use [audit findings 1–3](AUDIT.md) to check the validation gaps. Check
+address and reset claims against the raw records in findings 8 and 13.
 
 ### Inventory at 30b976e4
 
@@ -82,10 +81,9 @@ Manual assignments use names so that reordering the ledger preserves ownership.
    Lack of a public call alone cannot justify excluding the function.
 3. Run the existing checks below and review their scope before accepting
    the inventory.
-   In [coverage](../../coverage.md), date historical counts and reconcile
-   the prompt 46 summary and R13 with current checker output. Correct R06's
-   claim that no alarm clear ran and the empty node-setting trial row from
-   the [fault inventory](../../reports/prompt_50_fault_evidence.json) and
+   In [coverage](../../coverage.md), keep the prompt 46 snapshot dated.
+   Recheck R13 against the current checker output. Verify R06 and the
+   node-setting row against the [fault inventory](../../reports/prompt_50_fault_evidence.json) and
    [December trials](../../bench/20261210-attended/README.md).
    Retain the ledger's [December readback correction](../../audit/2026-12-18_cl86_drive.md#results-and-what-still-needs-evidence)
    for `60FE:01/02`. A two-byte zero count did not prevent child reads.

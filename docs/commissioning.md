@@ -622,7 +622,14 @@ the node the baseline was read on or at the node its setting requested), and the
 S2 bench console keeps one per wire node, so a released setting no longer pins its helper for the rest of the boot
 (`BenchConsole::keptBaseline`, described in `examples/s2_bench/README.md`). The terminal record reports `restore`, `dip_state`, `node` and `baseline_raw`. `confirm requested` is refused
 until a host route switch to the requested node's own route and session exists. A slot's cutoff is bounded by the
-write's. The trials N1 to N3 wait for the owner; reading 2203 (N0) is allowed unattended.
+write's in this console. The core permits a separate deadline for each confirmation.
+
+On the [10 December bench](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/bench/20261210-attended/README.md#open-items),
+node 1 still answered with a stored 5 when the DIP selected 1. With SW1–5 OFF,
+the request for 5 timed out. The watches saw heartbeat `705 7F` but no SDO
+reply identified the drive at 5. Activation timing and any intervening boot
+remain unknown. After the power cycle, node 1 returned `2203=0`. Keep the
+uncertain write and verify the intended peer before using a new route.
 
 
 ## Shared console requests (prompt41)

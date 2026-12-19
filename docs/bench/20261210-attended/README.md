@@ -129,10 +129,13 @@ nodes 1 and 2 at 1 Mbit/s. The MCU was reset at `20261211T145957Z`.
 
 ## Open items
 
-- `2203` with the DIP all OFF switches the node at once without a boot-up frame, and the reply to the write
-  did not arrive (373, 381). Whether the drive answered on the new node's channel is not recorded. The console
-  cannot read a node it does not know (382). Unresolved.
-- A written `2203` was not kept across a power cycle (361, 393). A save after a `2203` write was not tried.
+- With SW1–5 OFF, the `2203=5` request timed out with execution uncertain (373).
+  Watches 381 and 383 saw heartbeat `705 7F`. The console refused `useaddr 5`
+  locally (382). No recorded SDO reply identified the drive at 5. The earlier
+  claim of immediate activation without boot-up exceeded the capture. A
+  boot-up could have been missed. Node 1 answered with `2203=0` after PC4 (393).
+- With DIP node 1, the setting read back as 5 while the drive answered at 1
+  (356, 478–479). After PC3 it read 0 (361). No save followed these address writes.
 - The FF05 limit on node 1 at `2201`=25600 lies between 4250 rpm (2026-12-05) and 4310 rpm (187); on node 2 at
   51200 between 3000 and 3300 rpm (200, 202). The cause is unknown.
 - Whether a new set-point applies a changed `6083` to a running ramp (Q22, case 2) was not tested.

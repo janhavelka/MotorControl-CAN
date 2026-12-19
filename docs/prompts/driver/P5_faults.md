@@ -39,9 +39,9 @@ and update [its progress row](PROGRESS.md) with the results.
 
 ## Work
 
-1. Reconcile [`AlarmClearMethod` and `prepareClearAlarm`](../../../include/MotorControlCAN/profiles/lichuan_c/Actions.h),
+1. Keep [`AlarmClearMethod` and `prepareClearAlarm`](../../../include/MotorControlCAN/profiles/lichuan_c/Actions.h),
    [the fault guide](../../fault_reference_actions.md#physical-cases),
-   [S08](../../backlog.md) and [Q13/Q14](../../device_conflicts.md).
+   [S08](../../backlog.md) and [Q13/Q14](../../device_conflicts.md) consistent.
    Separate the two November intervals and the December trials. Distinguish
    attempts, acknowledgements, clear and release. Trial 5352 read
    `2100=0001` then `6041=8050`. The released pair `8050/0011` came

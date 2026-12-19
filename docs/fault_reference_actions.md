@@ -9,11 +9,12 @@ The core performs no I/O and owns copies of the evidence it consumes.
 Evidence classes below: **source** means the original vendor page or EDS says it;
 **inference** is our reading of a source; **policy** is a project decision;
 **host** is fake-owner test evidence; **device-reported** is a drive's own report on a
-named specimen, not an independent physical observation. The counter zero ran once, on node 2 on 2026-11-04 (below).
-The only alarm so far, `FF05` on node 1 in mode 3 on 2026-11-13, was first refused before any write by the
+named specimen, not an independent physical observation. The [counter trials](fault_reference_actions.md#physical-cases)
+include node 2 on 4 November and node 1 on 9 December 2026.
+On 13 November, the first attempts to clear `FF05` on node 1 in mode 3 were refused before any write by the
 mode 1 admission of that time, which led to the
 [mode 3 admission](fault_reference_actions.md#mode-3-admission-project-policy-2026-11-13) (packets 17 and 18). The
-`2301` method then ran once with writes, on that alarm (trial 5323), and its report led to the
+`2301` method first sent both writes in trial 5323. Its uncertain result led to the
 [completion rule](fault_reference_actions.md#completion-measured-2026-11-13). Later that day both
 methods ran on `FF05` alarms of both specimens, and the
 [controlword method](fault_reference_actions.md#two-reset-methods), the only one that left the drive
@@ -123,19 +124,18 @@ with a short slow enable" and holds motion on that axis. Inspect or acknowledge 
 boot-up also clears the application hold. Stop, release, alarm handling and permission to
 enable remain separate decisions. A position-counter change alone has no such meaning.
 
-**Measured on 2026-11-13** ([bench report](reports/2026-11-13_velocity_limits_and_fault_recovery.md), FF05 raised by
-velocity runs at the speed or acceleration limit, two specimens, one firmware): `CONTROLWORD_BIT7` cleared the alarm
-and separate later `p1` acquisitions reported the drive released (`6041=8050`, `2100=0011`) 11 of 11 times.
-The immediate action observations read `2100=0001`, then `6041=8050`; the later pair is not an instantaneous completion observation.
-After the initial failed trial 5323, nine subsequent explicit `OBJECT_2301` attempts cleared it 8 of 9 times but left
-`6041=8010`, `2100=0001`, which only a following `6040` = 0x0080 word released (8 of 8; 0x0000, 0x000B and 0x0006 did
-nothing, and an NMT Reset Node changed nothing); once, at `2201=51200`, the FF05 came back right after the `2301`
-clear.
+**13 November 2026, series 54–122.** The [review of 21 captures](reports/prompt_50_fault_evidence.json)
+covers mode 3 FF05 after velocity runs on two specimens of one firmware.
 
-The [raw-evidence review](reports/prompt_50_fault_evidence.json) identifies all
-21 captures and their manifest-checked hashes. Initial trial 5323 acknowledged
-both `2301` writes but failed the lifecycle's then-current completion rule;
-it is separate from the nine later trials and remains failed evidence.
+- Trial 5323 acknowledged both `2301` writes. The observation failed the rule
+  in use at the time and the result remains uncertain.
+- Of nine later `OBJECT_2301` attempts, eight follow-ups showed clear without
+  release (`6041=8010`, `2100=0001`). The other showed FF05 again after
+  trial 5616 at `2201=51200`. The [bench report](reports/2026-11-13_velocity_limits_and_fault_recovery.md#fault-and-recovery)
+  records release after a separate `6040=0080`.
+- Eleven `CONTROLWORD_BIT7` attempts had later `p1` acquisitions showing
+  clear and released (`6041=8050`, `2100=0011`). For example, trial 5352
+  read `2100=0001` then `6041=8050`. The released pair came from 5353.
 
 **Default (project decision, 2026-11-13).** On the user's decision "Alarm clear - pick the best method" and this
 evidence, `CONTROLWORD_BIT7` is the default of `prepareClearAlarm` and `AxisSession::requestClearAlarm`, and so of
@@ -357,7 +357,7 @@ and the restarted application has no coordinate confidence to restore.
 [`AxisSession`](../examples/common/AxisSession.h) is the example application's
 caller of both actions (backlog S12), tested through the real owner in
 `axis_session_test`. The S2 bench's `counter-zero` and `clear-alarm` routes call
-it. `requestCounterZero` ran once on a specimen (below). `requestClearAlarm`'s first
+it. See the [physical cases](fault_reference_actions.md#physical-cases) below. `requestClearAlarm`'s first
 two attempts on 2026-11-13 were refused before any write, its `2301` method then
 ran (trial 5323 first, above), and later its controlword method
 ([methods](fault_reference_actions.md#two-reset-methods)). The route's read includes
@@ -439,11 +439,15 @@ publishes a home reference or qualified physical measurement.
 ### Physical cases
 
 Both need the lead at the bench, one drive, the independent drive-power cutoff
-in hand and a free, table-mounted shaft. The alarm clear ran on `FF05` in mode 3
-on 2026-11-13: the `2301` method 9 times, first on node 1 (trial 5323,
-[above](fault_reference_actions.md#completion-measured-2026-11-13)), and the
-controlword method 11 times on both specimens
-([methods](fault_reference_actions.md#two-reset-methods)). The counter zero ran once:
+in hand and a free, table-mounted shaft.
+
+**Full 13 November ladder.** The [log](bench/20261113-ladder/results.jsonl)
+and [packed records](bench/20261113-ladder/packed/MANIFEST.json) contain 34
+clear requests. Trials 5203 and 5210 stopped before writes. Eleven requests
+had two acknowledged `2301` writes and 21 had two acknowledged `6040` writes.
+Trial 5696 was another uncertain `2301` attempt outside the [reviewed interval](fault_reference_actions.md#two-reset-methods).
+These totals count requests. The [10 December trials](bench/20261210-attended/README.md)
+are separate. In run 204, node 2 acknowledged both controlword writes.
 
 **Counter zero, node 2, 2026-11-04** (trial 323, the bench `counter-zero`
 route, [report](reports/2026-11-04_bench.md)). Node 2 was switched on and
@@ -455,7 +459,11 @@ next cycle read raw `6064=0` with `2100`, `6041` and `606C` unchanged:
 `SUCCEEDED`, with no `valueOneMayRemain`. No motion was reported, but the
 shaft was not observed: the user asked that motion be judged from drive reports.
 Whether an internal command counter changed with `6064` is not shown. One
-specimen, one firmware; this is a raw zero, not a home or origin.
+specimen and one firmware were observed in that trial.
+
+**Counter zero, node 1, 2026-12-09.** In [run 067](bench/20261209-attended/README.md#results),
+`6064` changed from 110000 to zero without visible shaft motion on camera.
+Run 070 was a separate enable. Neither trial establishes home or a host origin.
 
 The cases as planned:
 

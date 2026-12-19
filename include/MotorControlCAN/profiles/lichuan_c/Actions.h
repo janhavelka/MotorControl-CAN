@@ -178,18 +178,19 @@ struct PreparedAction {
  * CONTROLWORD_BIT7 is prepareClearAlarm's default since 2026-11-13, a project decision from the bench
  * (docs/reports/2026-11-13_velocity_limits_and_fault_recovery.md): two CL86-C specimens of one firmware
  * (1000=00040192, 1009=000C, 100A=0020), FF05 raised by mode 3 velocity runs at the speed or
- * acceleration limit, and no other alarm. There CONTROLWORD_BIT7 cleared the alarm and left the drive
- * released (6041=8050, 2100=0011) 11 of 11 times, on both specimens. OBJECT_2301 cleared it 8 of 9
- * times but left 6041=8010 with 2100=0001, not released, which no S2 bench route admits and which
- * only a later 6040 0x0080 released; once, at 2201=51200, the FF05 came back right after the 2301
- * clear. Mode 1 clears, other alarms, firmwares and models are unmeasured for either method.
+ * acceleration limit. In series 54 to 122 (docs/reports/prompt_50_fault_evidence.json),
+ * the first OBJECT_2301 attempt (5323) acknowledged both writes but ended uncertain under the
+ * observation rule then in use. Of nine later attempts, eight follow-ups showed clear without
+ * release (6041=8010, 2100=0001) and one showed FF05 again. Eleven CONTROLWORD_BIT7 attempts
+ * had separate follow-ups reporting clear and released (6041=8050, 2100=0011). These observations
+ * establish no success rate or behavior for other modes, alarms, firmwares or models.
  */
 enum class AlarmClearMethod : uint8_t {
     /** 2301:00 U16 1, then 0: EN86 PDF p18 "Alarm reset, 0: Noneffective; 1: Effective", U16 RW, and
      * EDS Obj.ClearAlm, U16 RW, PDO, default 0. ZH86 p18 and OP86 omit 2301. The 0 is library policy
-     * (D-27). prepareClearAlarm's default until 2026-11-13; still selectable by name. Ran 9 times on
-     * 2026-11-13, first node 1, mode 3, trial 5323 (see prepareClearAlarm): on its own it can leave
-     * 6041=8010 with 2100=0001, which needs a further 6040 0x0080 that this method never writes. */
+     * (D-27). Still selectable by name. The drive can report 6041=8010 with 2100=0001.
+     * The observed release from that state followed a separate 6040 0x0080 command.
+     * This method never sends that command. */
     OBJECT_2301,
     /** Default. 6040:00 U16 0x0080, then 0x0000. EN86 and ZH86 PDF p15 and OP86 p13, "3.5.2 Alarm
      * reset": set bit 7 of 6040 to 1 to reset the drive alarm, "It should be set to 0 manually"; ZH86
@@ -198,9 +199,8 @@ enum class AlarmClearMethod : uint8_t {
      * 0x0080 after whatever word the drive last took is project policy: this action never sends the 15,
      * which would be an enable. Both words have bits 0..3 clear, which the p12 tables pair with 6041 low
      * bits 000 (6040=0), so on a drive reporting itself switched on they may also release it
-     * (inference; every measured clear was admitted already released). Measured as above: 6041=8050 and
-     * 2100=0011 after the clear. The action reads only after the second word, so these records do not
-     * show which word acted, and whether bit 7 acts on its rising edge or its level is unknown. Neither
+     * (inference). The released pair above came from later reads. The action reads only after
+     * the second word. Which word acted and whether bit 7 acts on its edge or level remain unknown. Neither
      * word is an allowed stop predecessor (stopPredecessorAllowed). */
     CONTROLWORD_BIT7
 };
@@ -836,11 +836,11 @@ Status prepareEscalation(ActionContext& output, const ActionContext& running, ui
  * node 1 (firmware 1000=00040192, 1009=000c, 100A=0020) on 2026-11-13, trial 5323, the 2301 method
  * admitted from 2100=001D, 6041=C018, 606C 0 and, in the first cycle after the 0's acknowledgement,
  * read 2100=0001 (alarm, running and released clear), 2102=0000, 6041=8010 and 6061=3; the earlier
- * rule, released in every cycle, ended that attempt OBSERVATION_SCOPE. What 8010 beside 0001 means
- * for torque is not established (the power-up holding report is 8037/0001). That report completes
- * a 2301 attempt, yet on the bench only a later 6040 0x0080 released the drive from it, a word the
- * 2301 method never writes. The controlword method's 11 clears on both specimens, one firmware,
- * ended with 6041=8050 and 2100=0011, which this rule completes (AlarmClearMethod). Cycles read no
+ * rule, released in every cycle, ended that attempt OBSERVATION_SCOPE with execution uncertain.
+ * Torque at 8010/0001 is unknown (the power-up holding report is 8037/0001). Under the current rule
+ * 8010/0001 can complete a 2301 attempt. Release followed a separate 6040 0x0080 command, a word the
+ * 2301 method never writes. Controlword trial 5352 read 2100=0001, then 6041=8050.
+ * Only the separate follow-up 5353 reported 6041=8050 and 2100=0011. Cycles read no
  * FEEDBACK. ERRORS and ERROR_HISTORY may consume data, so polling reads MONITORS and STATUS only and
  * never rereads the history. 603F may keep its old raw value; the final read keeps it raw. A
  * persisting alarm repolls until the deadline and never repeats a write. maximumAgeUs must cover
