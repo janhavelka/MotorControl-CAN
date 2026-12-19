@@ -18,7 +18,7 @@ and update [its progress row](PROGRESS.md) with the results.
   [DSP 402 bit 12](AUDIT.md#15-p6-lacks-a-way-to-observe-the-first-physical-home).
   Page 18 describes `2202` codes 0 and 1, with 1 effective
   after homing, but gives no write order. The EDS default is 10.
-  See [Q05–Q10, Q14 and Q21](../../device_conflicts.md).
+  See [Q04–Q11, Q14 and Q21](../../device_conflicts.md).
 - [2 December](../../bench/20261202-prompt-audit/README.md) covered the
   input baseline, reversible edits and host guards on both drives. The 38
   original values per node matched after restoration. Five B4 cases ran in
@@ -49,7 +49,12 @@ and update [its progress row](PROGRESS.md) with the results.
    Stop on uncertain restoration.
 2. With real origin and travel switches, independent displacement measurement
    and hard travel bounds, check each level, broken wire and direction first.
-   Observe slow toward, away, held-switch and mid-run limit reactions.
+   Test refusal before download for starts toward a held limit and
+   unqualified starts away. With the guard on, [`checkMotionLimits`](../../../src/profiles/lichuan_c/MotionLimits.cpp)
+   needs a measured sign and `awayStartQualified` for the same target
+   before retreat. Specify how to observe the first retreat independently
+   or name the blocker. Check slow approaches, mid-run assertion and
+   release in both directions for moves and velocity where admitted.
    Qualify B4 only for the measured host travel relation. Never bypass a
    limit to start a trial. On an independently protected fixture, test
    [DI functions 5 and 6](../../reports/prompt_62.md) separately for
@@ -63,25 +68,31 @@ and update [its progress row](PROGRESS.md) with the results.
    without assuming prior success at either gate. Never mark a first trial
    measured in advance. Keep ordinary homing closed until the method, parameters,
    inputs and prior acknowledged `000F` meet its prerequisites.
-   Record direction, reversal, switch edges, interruption, settlement,
-   completion and `607C` effect. Invalidate interrupted homes and qualify
-   the reference independently. Then demonstrate each qualified case through
+   Check Q14 before using the ordinary sequence. All five setup writes,
+   including `607C`, must preserve command coordinates until the trigger.
+   Record direction against raw `2200`, reversal, switch edges, interruption,
+   settlement, completion and offset effect. Invalidate interrupted homes.
+   Qualify the reference independently and recheck it on return to position
+   mode. Establish that return path or report the Q11 blocker. Never assume
+   mode changes while enabled. Demonstrate each qualified case through
    caller-supplied `HomeEvidence`, `inputs.home` and `requestHome`.
 4. Test both [soft-limit orders](AUDIT.md#16-the-present-guards-block-both-simple-soft-limit-orders)
    on the host. After home, `prepareSoftLimitSettings` refuses arming while
    `2100` bit 1 is set. After arming, `checkMotionLimits` requires
    `KNOWN_DISABLED` for homing. Assert no download for each refused step
    and account for any earlier write. `BOUND` needs a qualified `ACTUAL`
-   reference observed by the start of the selector write. That write
-   preserves `607D`. Keep enforcement blocked until evidence establishes
-   the coordinate frame and offset, a reversible bounded window and a
+   reference observed by the start of the selector write. With all other
+   conditions met, test equality at that boundary and `UNKNOWN` for a
+   later observation. That write preserves `607D`. Keep enforcement blocked
+   until evidence establishes the coordinate frame and offset, a reversible bounded window and a
    valid sequence for homing, arming and reference invalidation. Only
    then test `2202=1` with independent protection. B4 cannot prove enforcement.
 5. Reuse the [output and filter decisions](../../io_settings.md#per-field-decisions-for-do-filters-and-output-commands).
-   English p. 18 assigns `2400:0E` to Y2. Chinese p. 19 and the EDS
-   assign it to Y1. For the earlier output trial labelled P4, check the
-   mapping with isolated loads and meters on all outputs against DOCOM
-   before using `60FE`. Never try both layouts.
+   English p. 18 assigns `2400:0E` to Y2 and Chinese p. 19 to Y1.
+   The EDS calls it `Obj.Do1`. The [packet 13 proposal labelled P4](../../reports/handoff_19_33/packet_13.md#the-planned-trials)
+   has no live write route. Establish the firmware map first. Compare
+   existing settings, `2102` and measurements against DOCOM on all outputs
+   with isolated loads. Record what remains ambiguous. Never try both layouts.
    Keep output writes gated pending applicable evidence for addressing,
    polarity, conflicting functions 2 and 3 and `60FE` command and mask
    effects. Verify `io do` and `io 60fe` refuse before transmission.

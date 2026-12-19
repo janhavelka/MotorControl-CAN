@@ -16,9 +16,11 @@ and update [its progress row](PROGRESS.md) with the results.
   and factory restore is `2300=1`, both U16. Neither source defines the
   complete saved set or a flash completion delay. The DIP table omits the
   EDS 50 kbit/s rate. See [Q15 and Q16](../../device_conflicts.md).
-- [Node 1](../../bench/20261210-attended/README.md) retained the tested
-  ramps, scale and heartbeat across two separate save sessions (115,
-  214–247, 294–307). Factory restore (489) stopped heartbeat. The 20-field
+- [Node 1](../../bench/20261210-attended/README.md) read `6083=200` and
+  `2201=4000` after the first save and restart (115, 214–229). The second
+  session changed `1017` from 0 to 1000 ms and saved (244–247). After
+  restart it read `6083=100`, `2201=1000` and `1017=1000` (294–307).
+  Factory restore (489) stopped heartbeat. The 20-field
   backup matched after restart despite changes to `1017/2100/6041/6061`.
   Recovery ran in 517–530. Do not repeat this reset for coverage.
 - With SW1–5 OFF, the [`2203=5` request](../../bench/20261210-attended/runs.zip)
@@ -38,14 +40,17 @@ and update [its progress row](PROGRESS.md) with the results.
 
 1. Correct the activation claims in [report 61](../../reports/prompt_61.md#december-results)
    and the [campaign open items](../../bench/20261210-attended/README.md#open-items).
-   Cite the observations above and preserve the raw records. Close S28 in
+   Reconcile [Q16](../../device_conflicts.md) and [D09](../../backlog.md)
+   with the December evidence. Preserve the raw records. Close S28 in
    `ProbeCommissioning` using the typed `node-setting confirm requested` path.
-   Retire the old operation and route before switching to a caller-selected
-   session. Allow at most two read-only `2203` confirmations total on the
-   original or requested route, each with its own deadline. Check identity
-   separately. Test confirmation after the write deadline, neither candidate
-   answering, a wrong peer, conflicts and late replies. Never scan, replay
-   the write or infer activation from a stored value.
+   Retire old traffic and the binding before switching to a caller-selected
+   session. Retain the terminal write context, uncertainty and used slots
+   across the switch. Allow at most two read-only `2203` confirmations
+   total on the exact original or requested route, each with its own
+   deadline. Refuse `REQUESTED` for a restored zero. Check identity
+   separately on an isolated peer. Test confirmation after the write
+   deadline, neither candidate answering, a wrong peer, conflicts and late
+   replies. Never scan, replay the write or infer activation from a stored value.
 2. Verify S28 on an isolated released drive with a recorded DIP photo,
    spare address and demonstrated route back. Retain both CAN identifiers,
    the response or timeout and first valid identity. Restore and verify the
@@ -54,8 +59,11 @@ and update [its progress row](PROGRESS.md) with the results.
    host rate and identity readback. Restore the original rate on both ends.
    Verify that the unsupported 50 kbit/s selection fails before transmission.
 3. Build the [commissioning](../../commissioning.md) field comparison from
-   existing backups, including unsupported fields, mode and state. Keep
-   standalone `2300` upload restrictions separate from save and restore. For a
+   existing backups, including unsupported fields, mode and state. Separate
+   volatile readback, cold reads with and without a save, factory restore
+   and final restoration. Include P4's maps and timers and P1/P2's release,
+   targets and reference validity. Keep standalone `2300` upload restrictions
+   separate from save and restore. For a
    missing field with a documented reversible change, use the typed API,
    a reviewed save budget and explicit power cycle. Read before reapplying.
    Never infer retention from an unchanged field or the save reply. Leave
@@ -84,7 +92,8 @@ and update [its progress row](PROGRESS.md) with the results.
 ## Exit
 
 Run `node_setting`, `communication`, `heartbeat_communication`, `discovery`,
-`persistence`, `configuration_restore` and `probe_commissioning_app`.
+`persistence`, `configuration_restore`, `probe_commissioning_app`,
+`probe_console` and `raw_evidence`.
 Reconcile the [P7](P7_coverage.md) assignments in the P3 report. Separate
 stored address, identified active route and cold activation. Record the
 supported heartbeat transitions. List each field as retained, lost, unchanged

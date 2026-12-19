@@ -41,10 +41,14 @@ and both 86C manuals pp. 11–12, 15–16. Check the actual map on each unit.
    same-ID remap. [`rpdoItem`](../../../src/profiles/lichuan_c/PdoConfiguration.cpp)
    currently writes the requested ID and disable bit together.
    [CiA 301 §7.5.2.35](https://blog.mbedded.ninja/misc/can-protocol/cia-301-canopen-specification-document.pdf#page=130)
-   forbids changing bits 0–29 while valid. Use a strict host fixture that
-   rejects this combined change. Require invalidation with the old ID first,
-   then change the ID while invalid, enable and verify the full readback,
-   or refuse the change before any write. Inject abort and lost reply.
+   forbids changing bits 0–29 while valid. Test both the native API and
+   `ProbeCommissioning` with a strict receiver that rejects the combined
+   change on a valid route. Require the selected RPDO's fresh `14xx:01`
+   for this binding and configuration. An EDS default or a list of other
+   IDs cannot supply the old word. Invalidate a valid route with its old
+   ID first, then change the ID while invalid, enable and verify the full
+   readback. Otherwise refuse the edit before any write. Cover an already
+   invalid route, stale baseline, abort and lost reply.
    Preserve the last confirmed step and possible partial effects without
    automatic rollback.
 2. For the remaining timing question use an independent timestamped capture
@@ -58,16 +62,22 @@ and both 86C manuals pp. 11–12, 15–16. Check the actual map on each unit.
    alone prove none of these. If this cannot be demonstrated, refuse the
    synchronized start through the public path and report the limitation.
    Reuse the `001F` console refusal with zero sends while Q28 is unresolved.
+   In host tests lose one member's TX confirmation after the other may
+   have buffered a start. Suppress the pulse and [block later SYNC](../../sync.md#buffered-rpdo-starts-remain-gated)
+   until remote retirement is proved, including after local recovery.
+   A successful SDO stop alone cannot clear that block.
 4. Only with those facts and the P1/P2 prerequisites, check a bounded
    common trigger. Confirm both RPDO transmissions before the shared pulse.
-   Measure both shaft starts independently, record skew and resolution,
+   Measure both shaft starts independently, record skew, resolution and repeatability,
    and distinguish physical starts from feedback timing. Test cyclic target
    changes only for proved set-point semantics. No trajectory planner.
 5. Reuse concurrent motion and stop results. Close remaining group-stop
-   cases with an occupied channel, a refused or lost result, and a fault
-   on one axis where available. Record each axis separately and measure
-   wire skew. Keep lost acknowledgements uncertain. Record a separate
-   decision for [M16](../../backlog.md). Neither trial 161307's per-axis
+   cases with an occupied channel, queue and result pressure, a refusal,
+   a lost reply and a fault on one axis. Inject failures on the host.
+   Record each axis separately. Distinguish wire skew from the difference
+   in physical stopping times while moving. Keep lost replies uncertain.
+   Record a separate decision for [M16](../../backlog.md).
+   Neither trial 161307's per-axis
    stops nor one drive's asynchronous `000B` at rest demonstrates a shared
    quick-stop frame. Keep collision checks in force. P6 owns wired inputs.
 6. Disarm SYNC, check standstill and release, restore the original maps,

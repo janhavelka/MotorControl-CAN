@@ -21,8 +21,10 @@ specific prerequisites before each procedure. Reuse valid evidence and
 finish the remaining implementation, examples, tests and documentation.
 Run the named CTest tests in a configured build and check the affected
 repository gates. Record commands, results, restoration and missing evidence
-in `docs/reports/Pn.md`, replacing `Pn` with the package ID. Link that
-report from the progress row. For completion, link the same relevant bench
+in `docs/reports/Pn.md`, replacing `Pn` with the package ID. Put the source
+and independent review sections in that same report. The `prompt_N.md`
+names in older contracts belong to v2. Link the report from the progress
+row. For completion, link the same relevant bench
 evidence in both places and check that it supports the claim. P7 may reuse
 retained captures. P8 must identify its own consumer, image and trials.
 Stop after this package.
@@ -32,8 +34,9 @@ and any findings already assigned to this package. In the report, account
 for each owned key or group of keys with its result, exclusion or exact
 blocker. Update the [operation map](../../reference/lichuan_operations.json)
 and [coverage](../../coverage.md) when a claim changes. For a new I04 read,
-update only its reviewed shape in the [ledger checks](../../../scripts/check_lichuan_ledger.py)
-and verify the new totals and remaining missing reads in the
+preserve the original read owner (31 or 32) and DEC-1 list. Update only
+its reviewed shape in the [ledger checks](../../../scripts/check_lichuan_ledger.py),
+run `ledger_validator_contract` and verify the new totals and remaining reads in the
 [operation tests](../../../test/lichuan_operations_test.py). Independent
 work can use the ledger keys while P7 is partial.
 

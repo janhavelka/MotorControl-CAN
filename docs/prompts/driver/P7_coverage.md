@@ -20,7 +20,8 @@ identified in findings 8 and 13.
 ### Inventory at 30b976e4
 
 Each index and its children have one lead. Expand the inclusive hex ranges
-against the ledger and use the exact `index:subindex` and `manual_only` keys.
+against the ledger and use the exact entry keys (for example `0x605D:00`)
+and `manual_only` names. Keep the v2 owner fields for provenance.
 Each use of a shared controlword or status bit needs its own evidence.
 Assignment grants no permission to access a device.
 
@@ -68,19 +69,25 @@ Manual assignments use names so that reordering the ledger preserves ownership.
    Check the [identity tests](../../../test/reads_test.cpp) for the measured
    one-byte `1009/100A` replies against U16 declarations and raw `1018:00=5`.
    Do not probe an undeclared serial number or infer a unit from a shared tuple.
-2. For each applicable entry and manual procedure, trace the available
-   typed API, public example or console route, registered test and capture.
+2. For each applicable entry and manual procedure, trace the typed call,
+   checked result, public example or console route, registered behavioral
+   test and capture. Include services without a unique object, such as
+   discovery, NMT, heartbeat, EMCY, PDO and SYNC.
    Record missing links for the lead package with the next test or measurement.
    Identify the transfer or refusal, order, state and completion the test
    actually asserts. Separate restricted `2300` upload, save, factory restore
    and cold survival. Cross-check P4's profile and CANopen services separately.
    A descriptor or prerequisite read cannot satisfy a standalone getter.
+   Assign a missing applicable call and its test to the lead package.
+   Lack of a public call alone cannot justify excluding the function.
 3. Strengthen the existing checks below before accepting the inventory.
    In [coverage](../../coverage.md), date historical counts and reconcile
    the prompt 46 summary and R13 with current checker output. Correct R06's
    claim that no alarm clear ran and the empty node-setting trial row from
    the [fault inventory](../../reports/prompt_50_fault_evidence.json) and
    [December trials](../../bench/20261210-attended/README.md).
+   Retain the ledger's [December readback correction](../../audit/2026-12-18_cl86_drive.md#results-and-what-still-needs-evidence)
+   for `60FE:01/02`. A two-byte zero count did not prevent child reads.
    At the audit, 193 reads, 15 settings and 23 manual workflows had implementation
    claims. The 92 blocked setting or workflow rows overlap action coverage.
    Keep the four hardware counts separate and preserve the schema's restriction
@@ -91,9 +98,10 @@ Manual assignments use names so that reordering the ledger preserves ownership.
    Cross-check the assignments against the receiving prompts and any existing
    package reports. P1 and P5 report a checked standalone read or the precise
    blocker when they run. P7 need not wait for those reports.
-5. Classify each claim as observed on the named fixture, host-tested only,
-   documented only, blocked by a named evidence gap, or explicitly excluded
-   with reason. Keep separate evidence for read, write and physical effect.
+5. Record documentation, implementation, host tests and physical observations
+   independently for each read, write and effect. Name the fixture and scope
+   for an observation, even if ordinary use remains blocked. Distinguish
+   supported and experimental procedures, missing evidence and exclusions.
 
 ### Validator acceptance
 
@@ -105,7 +113,11 @@ on copies. Add independent negative tests and matching positive controls.
   to `Actions.prepareStop` and a `607A` read borrowing the tuning binding
   (`read["33"]` replaced by `read["22"]`). Also substitute the factory restore
   binding for save within `Persistence`. Reject that swap even though the
-  family matches. Check the object or procedure and public entry.
+  family matches. Also reject an identity-only binding for the whole
+  `read["19"]` group and `setting["21"]` substituted for `setting["20"]`.
+  Match each key to its preparation, getter or result and the specific
+  registered test that checks the transfer or refusal. For shared functions
+  verify the selected variant, including both stops and both alarm resets.
 - Reconcile the unused `ledger_bindings.operation` with the claims it should
   support. Reject removal of required bindings, including emptying the map.
   Retire obsolete entries explicitly. A nonempty map alone proves nothing.
@@ -113,7 +125,9 @@ on copies. Add independent negative tests and matching positive controls.
   [tests](../../../scripts/check_promptset_test.py), compare the expanded
   allocation with ledger keys and per-package counts. Reject duplicate
   `1009` in place of `100A` and omission of `supply_voltage_applicability_57`
-  (formerly item 53) independently. Accept a reordered ledger.
+  (formerly item 53) independently. Check ownership even when counts
+  match. Swap `605D` with `603F` and, separately, `save_parameters` with
+  `clear_current_position`. Reject both. Accept a reordered ledger.
 - Require the exact `docs/reports/Pn.md` for each `COMPLETE` row and a
   bench reference identified in that package's report. For P7 and P8,
   separately reject report 31 and a bench index absent from the sample report.
@@ -125,7 +139,8 @@ on copies. Add independent negative tests and matching positive controls.
 Check source hashes and regenerate affected outputs. Run
 `python scripts/check_promptset.py`, `python scripts/check_promptset_test.py`,
 `python scripts/generate_lichuan_objects.py --check` and
-`python scripts/check_lichuan_operations.py`. Run `lichuan_operations_contract`,
+`python scripts/check_lichuan_operations.py --json`. Inspect the coverage
+and pending rows, including the remaining I04 keys. Run `lichuan_operations_contract`,
 `ledger_validator_contract`, `reads`, `api_ownership` and `multidrive_contract`.
 
 Account for every entry and semantic key once, with cross-references for

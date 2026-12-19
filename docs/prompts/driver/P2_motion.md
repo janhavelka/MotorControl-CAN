@@ -22,12 +22,14 @@ and update [its progress row](PROGRESS.md) with the results.
   [8 December](../../bench/20261208-attended/README.md) runs 019 and 025
   (trials 281 and 286) each read identity and `2201=1000`, began at the
   record's `C050/0015`, requested +30 rpm for 12 s with 200 ms ramps and
-  reported two quick-stop observations without uncertainty. Neither had
-  a shaft witness or its own loop read.
+  reported two quick-stop observations without uncertainty. Their plans set
+  a 4 s interval, 4.5 s stop interval and 20 s deadline. Neither had a
+  shaft witness or its own loop read.
 - [9 December](../../bench/20261209-attended/README.md) runs 032 and 064
   measured about 100 turns per +100,000 pulses at `2201=1000`, positive
   counterclockwise from the shaft end, about 297.6 rpm at 300 commanded.
-  Runs 078–084 measured velocity changes. Runs 122 and 126 distinguish an
+  Runs 078–084 measured velocity changes. Keep the [uncertain stop in 078](P1_enable_stop.md#evidence)
+  distinct from the camera observation and later runs. Runs 122 and 126 distinguish an
   immediate replacement from one buffered target. Queue depth is unknown.
 - [Later runs](../../bench/20261210-attended/README.md) 700 and 702 measured
   short moves with triangular speed profiles. In 714 and 717 the trajectory
@@ -50,11 +52,20 @@ and update [its progress row](PROGRESS.md) with the results.
 2. Before opening a revised record, resolve [S22](../../backlog.md).
    Justify and enforce a minimum enable observation window and polling
    schedule for that record. The 2 s window and 300 ms spacing were trial
-   settings. Version 1 bounds only the maximum window. Test the accepted
-   boundary and reject inadequate schedules (including a zero window with
+   enable settings, separate from the run and stop intervals. Version 1
+   bounds only the maximum window. Test the accepted boundary and
+   reject inadequate schedules (including a zero window with
    zero spacing), stale evidence and out-of-range requests before transmission.
    Retain the inferred-scale refusal and S19's existing budget check for
    the due quick-stop command, two cycles and their interval.
+
+   Exercise the installed caller as well as [the console](../../../examples/common/ProbeMotion.cpp).
+   `makeVelocityEvidence` alone does not check the request. Apply
+   `checkRecordVelocity` to the same request, ramps, scale, start and
+   options passed to the session. Check the current loop separately.
+   Test a changed start, rate, duration, stop kind and timing one at a time.
+   A maximum duration does not establish shorter trials. Keep the record
+   closed if the caller cannot enforce the measured scope.
 3. Check [position](../../position_parameters.md), [velocity](../../velocity.md)
    and [user units](../../speed_units.md) through the existing common session
    and console. Cover signed targets, rounding, overflow, wrapped angles,

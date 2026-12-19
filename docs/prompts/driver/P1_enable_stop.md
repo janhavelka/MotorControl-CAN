@@ -22,7 +22,9 @@ and update [its progress row](PROGRESS.md) with the results.
   `4050/0014` moved the shaft on camera at word 7, before a new target
   (S57). `6064` rose from 351630 to 351640. Run 086 measured
   a roughly 534 ms halt from 30 rpm. Runs 078–084 observed much shorter
-  quick stops within the camera's resolution.
+  quick stops within the camera's resolution. In the [raw records](../../bench/20261209-attended/runs.zip)
+  078 ended uncertain after two observations. Run 079 acknowledged standstill
+  separately. Only 082 and 084 confirmed these stops with three observations.
 - The [later campaign](../../bench/20261210-attended/README.md) supersedes
   part of the [57 report](../../reports/prompt_57.md#remaining). From
   `0037/0000`, experimental `0006` yielded `0031/0010` on both drives
@@ -39,8 +41,13 @@ and update [its progress row](PROGRESS.md) with the results.
 
 1. Compare [drive actions](../../drive_actions.md) and [stops](../../stop_actions.md)
    with those traces. Test each action by mode, loop and starting report.
-   - Refuse enable on stale or mismatched evidence, wrong mode, nonzero
-     velocity or an earlier velocity run still requiring a checked stop.
+   - Refuse enable on stale state, wrong binding or mode, nonzero velocity
+     or an earlier velocity run still requiring a checked stop. For a new
+     enable write require fresh identity and matching product. Check that
+     a firmware-only difference sets `firmwareUnqualified`. Exercise the
+     separate `alreadyEnabled` case with measured evidence, a matching
+     fresh enabled report and the latest acknowledged `000F`. It needs
+     no new identity read and sends no enable word.
      Check `6060` requests against `6061`. A displayed code alone cannot
      qualify an undocumented mode.
    - For `2100` released with `6041` low bits 000 or 001, verify
@@ -61,11 +68,21 @@ and update [its progress row](PROGRESS.md) with the results.
    failure. Keep [Q20](../../device_conflicts.md) read effects explicit.
    A single approved read grants no polling or write permission.
 3. Use an isolated free shaft, camera or encoder and independent cutoff.
-   Record `6041/2100`, `6061`, both targets, `6064/606C` and faults before
-   each action and through words 6, 7 and 15. Check released mode changes
-   with readback. Where still missing, observe one bounded release from
-   healthy `8033/0001` after cancelling enable and from mode 3 enabled idle.
-   Use only the reviewed experiment for each state. Never enable to release.
+   Capture each action's own `6041/2100`, `6061`, `6064/606C` and fault
+   evidence. During enable keep the single prerequisite uploads of `607A`
+   and `60FF` and the observations through words 6, 7 and 15. Never poll
+   targets or delay a stop for another read. Check released mode changes
+   with readback.
+
+   For [the missing mode 1 case](../../reports/prompt_57.md#remaining),
+   require cancellation after acknowledged `0007`, a definitely unsent
+   `000F`, a fresh complete cycle at `8033/0001` and zero `606C` and errors.
+   Follow `wordSevenGuard()` to its terminal state. Retain the single
+   experimental `0000` result or refusal separately. Never issue a second
+   release for this trial. The measured mode 3 open-loop row and the
+   [enable fault in 212](../../bench/20261210-attended/README.md) cannot qualify it.
+   Check mode 3 enabled idle separately under its own reviewed experiment.
+   Never enable to release.
 4. For a missing stop case only, use a low-speed run with travel and time
    limits. Record request, reply, standstill, distance and any retained target.
    Check holding torque after quick stop and after a [P3 restart](P3_configuration.md)

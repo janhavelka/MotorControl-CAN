@@ -23,7 +23,8 @@ and update [its progress row](PROGRESS.md) with the results.
   its observation rule and remained uncertain. Of nine later attempts
   with `2301`, eight follow-ups showed clear without release and one showed
   FF05 again. Eleven controlword attempts had later clear reports. Keep
-  these mode 3 FF05 observations separate from the [full ladder](../../bench/20261113-ladder/results.jsonl).
+  these mode 3 FF05 observations separate from the [full ladder](../../bench/20261113-ladder/results.jsonl)
+  and check acknowledgements in the [packed captures](../../bench/20261113-ladder/packed/MANIFEST.json).
   Of 34 requests, two stopped before writing, 11 had two acknowledged
   `2301` writes and 21 had two acknowledged `6040` writes. Trial 5696
   remained uncertain outside the review interval. These counts establish
@@ -38,10 +39,13 @@ and update [its progress row](PROGRESS.md) with the results.
 
 ## Work
 
-1. Correct the counts in [`AlarmClearMethod`](../../../include/MotorControlCAN/profiles/lichuan_c/Actions.h)
-   and [the fault guide](../../fault_reference_actions.md#physical-cases).
-   Distinguish the two intervals, attempts, acknowledgements and later
-   observations. Include the December counter clear. For [I04](../../backlog.md)
+1. Reconcile [`AlarmClearMethod` and `prepareClearAlarm`](../../../include/MotorControlCAN/profiles/lichuan_c/Actions.h),
+   [the fault guide](../../fault_reference_actions.md#physical-cases),
+   [S08](../../backlog.md) and [Q13/Q14](../../device_conflicts.md).
+   Separate the two November intervals and the December trials. Distinguish
+   attempts, acknowledgements, clear and release. Trial 5352 read
+   `2100=0001` then `6041=8050`. The released pair `8050/0011` came
+   from follow-up 5353. Include the December counter clear. For [I04](../../backlog.md)
    check standalone U16 `2301` and `2302` reads separately from the actions.
    Require a source-backed typed getter and one reviewed upload per
    object or document the specific Q20 blocker. Test wrong width, abort
@@ -52,15 +56,19 @@ and update [its progress row](PROGRESS.md) with the results.
    (`6040` words `0080 → 0000` or `2301` values `1 → 0`) and
    `prepareSetDevicePosition` (`2302` values `0 → 1 → 0`). Retain
    `valueOneMayRemain`, possible counter change and the original baseline.
-   Invalidate the affected reference even on uncertainty. A zero counter
-   cannot establish a home. In a separate host test, drop the reply to
+   Test cancellation before the axis-aware transmission notice for
+   `2302=1` with no coordinate change. At the notice invalidate the
+   origins, reference and soft-limit qualification exactly once. Even a
+   later unsent result cannot restore them. A zero counter cannot establish
+   a home. In a separate host test, drop the reply to
    the single `0080` in the `ALARM_CLEARED` release row. Verify release
    stays uncertain and no word is replayed. Never retry a reset, clear
    or motion command automatically. A clear does not enable.
 3. Use a naturally occurring, reviewed fault only if evidence is missing.
-   With a cutoff and stationary marked shaft capture EMCY, LED, `1001`,
-   `603F`, `6041`, `2100` and motion before and after the permitted method.
-   Read the `1003` count and available history within the documented range.
+   With a cutoff and stationary marked shaft capture EMCY, LED, `6041`,
+   `2100` and motion around the permitted method. Keep the action's
+   initial `1001`, `603F` and single `1003` history acquisition and the
+   final ERRORS read on observed clear. Never poll these diagnostics.
    Keep the raw EMCY even if the history is empty. Do not clear the history.
    Keep restart-only or unidentified faults blocked. Avoid inducing overload.
 4. Test late and duplicate replies, boot-up during a write, bus-off and
@@ -69,8 +77,11 @@ and update [its progress row](PROGRESS.md) with the results.
    and reboot traces where sufficient. For a missing physical observation
    start released and record the interruption. Re-identify explicitly after
    reconnection and reacquire the evidence the next operation consumes.
-   No implicit re-enable. D14 marker-based route reuse and host tests
-   cannot supply [H04's independent wire evidence](../../backlog.md).
+   Keep an unresolved write uncertain across recovery. Never replay it,
+   clear a fault or re-enable implicitly. For [H04/Q18](../../backlog.md)
+   require an independent listen-only observer to check late replies,
+   request ordering and duplicates, or record the missing capture. D14's
+   accepted ordering premise and host tests cannot supply this evidence.
 
 ## Exit
 

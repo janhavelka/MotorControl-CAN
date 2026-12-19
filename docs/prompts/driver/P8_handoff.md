@@ -44,9 +44,12 @@ Keep test control, clocks and hardware configuration outside the installed core.
    evidence lifetimes and error handling. State which consumer decisions
    remain, including retry policy, machine limits, persistence and recovery.
 5. Use the existing native, Python, package, example and Doxygen gates
-   and verify CI on the exact candidate commit after push. In AgentCore,
-   record that post-push check in the handoff for the operator. Fix
-   regressions and repeat affected checks only. No additional application
+   and verify CI on the exact candidate commit after push. Before the
+   AgentCore push, report local results and explicitly leave CI pending.
+   Verify and link the run for the SHA the runner pushed in the post-push
+   handoff. A local review cannot certify that run. Recheck CI if the
+   candidate changes. Fix regressions and repeat affected checks only.
+   No additional application
    soak, controller port, release publication or sibling firmware changes
    are part of this work.
 
@@ -58,10 +61,12 @@ Register host tests for these cases in the consumer. Use the
 
 - At [owner handoff](../../../adapters/owner/CanBusOwner.cpp), wire
   `Transport::beforeTransmit` for ordinary downloads. Match the binding,
-  sequence and transfer to the owning session and pass the caller's fault
-  decision to [preflight](../../../adapters/owner/LichuanAxisSession.h).
-  Reject unmatched work. Inject stale prerequisites and a pending fault
-  in separate cases after admission and check refusal before enqueue.
+  then check `ownsDownload` for the sequence and transfer before passing
+  the caller's fault decision to [preflight](../../../adapters/owner/LichuanAxisSession.h).
+  Preflight alone can return true for another sequence. Test an eligible
+  move and separately a wrong binding, sequence or transfer, stale motion
+  evidence and a pending fault after admission. On refusal verify no
+  enqueue or replay and continued service of the other axis.
   Keep the explicit best-effort stop and its result distinct.
 - After enqueue, force a deferred [TWAI](../../../adapters/twai/TwaiAdapter.cpp)
   submission. `promote` rechecks service eligibility on each attempt. A board
@@ -89,9 +94,11 @@ Run `python scripts/verify.py --mode full --compiler gcc --build-dir .build/driv
 Check firmware separately using the [workflow](../../../.github/workflows/verify.yml)
 and its pinned ESP-IDF environment. Run
 `python scripts/check_bus_firmware.py --target idf --build-dir .build/firmware-bus-idf`.
-This builds the isolated bus fixture and enabled ESP32-S3 mode read.
-Report the passive default, enabled read build, actual motion image and
-live results on the selected fixture separately. Link exact-commit CI.
+This builds the isolated bus fixture and sets `CONFIG_AXIS_READ_ON_BOOT=y`
+for the ESP32-S3 mode read. Build the unchanged passive default separately
+and verify startup without a request sends nothing. Report the two builds,
+actual motion image and live results on the selected fixture separately.
+Require linked exact-commit CI before declaring the candidate verified.
 
 A firmware developer can build the consumer from the exported packages,
 run the short regression and identify every supported or excluded function

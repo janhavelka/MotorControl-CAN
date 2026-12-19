@@ -8,7 +8,10 @@ partial and four pending verdicts. Superseding a prompt grants no support.
 The [optional index](../optional/README.md) separates firmware policy and
 additional platforms. The [audit at `057b896f`](AUDIT.md) is reflected in the
 package instructions. The validator changes, corrections to earlier summaries
-and physical trials remain assigned work. No qualification status changed.
+and physical trials remain assigned work. The follow-up review of
+`93de79fb` checked all 22 findings against the eight assignments. All
+five invalid examples in finding 2 passed the original validators on
+copies. No qualification status changed.
 
 The AgentCore queue uses the [local manifest](SEQUENCE.json). Select
 `docs/prompts/driver` as described in [START_HERE](../START_HERE.md).
@@ -39,12 +42,17 @@ AgentCore reads this exact uppercase state when it has no review commit.
 
 ## Source checks
 
-MotorControl-RS `86527f7` had two unrelated untracked example manifests.
-`examples/common/RtuBusOwner.cpp` is unchanged from
-`71c7dc6`. Keep `BusOwner::admitUrgent` separate from reply validation
-and uncertainty in `BusOwner::collect`.
-
-The other [consumer and runner checks](AUDIT.md#consumer-and-runner-checks)
-are unchanged since the prompt audit at `057b896f`. Keep FieldCore-node's
-copy-before-release rule, MachineCore's ownership of transforms and
-AgentCore 0.6.1's manual resume after the review limit.
+- MotorControl-RS `86527f75` had unrelated prompt edits and two untracked
+  example manifests. In `examples/common/RtuBusOwner.cpp`, keep
+  `BusOwner::admitUrgent` separate from reply validation and uncertainty
+  in `BusOwner::collect`.
+- FieldCore-node `0b9b4d5f` was clean. In
+  `src/devices/rs485_motor/Rs485MotorModule.cpp`, `startMotor` protects an
+  unread result and `takeMotorResult` copies it before release. Keep both
+  rules in the consumer.
+- MachineCore `bdffd01e` was clean. The “Physical joints and logical axes”
+  section in `docs/motion-and-control.md` keeps transforms and group policy
+  in the consumer. Its settling rules do not qualify drive feedback.
+- AgentCore `556ff283` was clean, unchanged since the [prompt audit](AUDIT.md#consumer-and-runner-checks)
+  at `057b896f`. Keep manual resume after the `src/run.js` `runPrompts`
+  review limit.

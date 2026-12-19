@@ -4,7 +4,7 @@ Pick a row from [progress](driver/PROGRESS.md). [Driver packages](driver/README.
 are the execution scope. Bare numbers in older reports refer to the
 [version 2 archive](archive/v2/README.md).
 
-## AgentCore 0.6.0 in VS Code
+## AgentCore in VS Code
 
 1. Use a checkout on `main` with the intended upstream and no unrelated
    edits. AgentCore commits all changes after each session, even on timeout.
@@ -15,8 +15,9 @@ are the execution scope. Bare numbers in older reports refer to the
 3. Start with P7 for the inventory. For physical work check the fixture
    column in the [driver index](driver/README.md) before scheduling.
    AgentCore runs without interactive questions. An unavailable physical
-   step can leave a review incomplete. After three incomplete reviews the
-   runner stops. Resume the same prompt when the missing evidence is ready
+   step can leave a review incomplete. In 0.6.1 the default limit is
+   three incomplete reviews. At the limit the runner stops. Resume the
+   same prompt when the missing evidence is ready
    or choose another independent prompt manually.
 4. Check **Output → AgentCore** for the session and Git result. Check the
    [progress table](driver/PROGRESS.md) for the actual qualification scope.
