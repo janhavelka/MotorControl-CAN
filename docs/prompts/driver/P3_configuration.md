@@ -21,10 +21,13 @@ and update [its progress row](PROGRESS.md) with the results.
   214–247, 294–307). Factory restore (489) stopped heartbeat. The 20-field
   backup matched after restart despite changes to `1017/2100/6041/6061`.
   Recovery ran in 517–530. Do not repeat this reset for coverage.
-- In the same campaign, 353–398 showed that with address switches all off,
-  `2203=5` changed the active address without a reply or observed boot-up.
-  The unsaved change disappeared at restart. Runs 443–459 checked both
-  drives at 500 kbit/s and again at 1 Mbit/s via the switches.
+- With SW1–5 OFF, the [`2203=5` request](../../bench/20261210-attended/runs.zip)
+  timed out with execution uncertain (373). Watches 381 and 383 saw
+  heartbeat `705 7F`. The console refused `useaddr 5` locally (382).
+  No recorded SDO reply identified the drive at 5. A boot-up could have
+  been missed. After the power cycle node 1 returned `2203=0` (393).
+  With DIP node 1, a stored 5 coexisted with replies at 1 (356, 478–479).
+  Runs 443–459 checked both drives at 500 kbit/s and again at 1 Mbit/s.
 - [16 December](../../bench/20261216-targets/README.md) runs 848 and 850
   read `2300` as 2 and 0. Node 2 received one save (870) and retained
   `1017=1000` before reapplication (934). Its target stayed at 1000 while
@@ -33,12 +36,16 @@ and update [its progress row](PROGRESS.md) with the results.
 
 ## Work
 
-1. Close S28 from the [61 report](../../reports/prompt_61.md) using the
-   typed `node-setting confirm requested` path. After retiring the old
-   operation, support an explicit host route switch. Keep at most two
-   confirmation reads. Check identity and original versus requested
-   address separately. Reject conflicts, stale replies and unrelated nodes.
-   Never scan, replay a lost write or treat a stored number as activation.
+1. Correct the activation claims in [report 61](../../reports/prompt_61.md#december-results)
+   and the [campaign open items](../../bench/20261210-attended/README.md#open-items).
+   Cite the observations above and preserve the raw records. Close S28 in
+   `ProbeCommissioning` using the typed `node-setting confirm requested` path.
+   Retire the old operation and route before switching to a caller-selected
+   session. Allow at most two read-only `2203` confirmations total on the
+   original or requested route, each with its own deadline. Check identity
+   separately. Test confirmation after the write deadline, neither candidate
+   answering, a wrong peer, conflicts and late replies. Never scan, replay
+   the write or infer activation from a stored value.
 2. Verify S28 on an isolated released drive with a recorded DIP photo,
    spare address and demonstrated route back. Retain both CAN identifiers,
    the response or timeout and first valid identity. Restore and verify the
@@ -47,23 +54,40 @@ and update [its progress row](PROGRESS.md) with the results.
    host rate and identity readback. Restore the original rate on both ends.
    Verify that the unsupported 50 kbit/s selection fails before transmission.
 3. Build the [commissioning](../../commissioning.md) field comparison from
-   existing backups, including unsupported fields, mode and state. For a
+   existing backups, including unsupported fields, mode and state. Keep
+   standalone `2300` upload restrictions separate from save and restore. For a
    missing field with a documented reversible change, use the typed API,
    a reviewed save budget and explicit power cycle. Read before reapplying.
-   Never infer retention from an unchanged field or the save reply.
+   Never infer retention from an unchanged field or the save reply. Leave
+   untested fields unknown. Avoid extra saves solely for coverage.
 4. Test saved address only after the isolated route check and recovery
    succeed. Verify cold activation and restoration separately. To check a
    second save in one session, use two distinguishable reversible values
    within the approved write budget and compare the final cold readback.
    Do not repeat a save after a lost reply. Link P1 for torque measurements.
-5. In host tests inject abort, lost reply and boot-up during save. Preserve uncertainty
-   without retry or a clearing write to `2300`. Exercise the optional save
-   cap and backup guard set and clear in native tests.
+5. In host tests inject abort, lost reply and boot-up during save. Preserve
+   uncertainty without retry or a clearing write to `2300`. Exercise the
+   optional save cap and backup guard set and clear in native tests.
+   The caller tracks any budget per drive across address changes. An MCU
+   restart clears the RAM counts. The campaign ledger retains attempts
+   by address (S27).
+6. Resolve [S56](../../backlog.md) for `1017` (U16 RW). [CiA 301 §7.5.2.20](https://blog.mbedded.ninja/misc/can-protocol/cia-301-canopen-specification-document.pdf#page=109)
+   defines periods in milliseconds and zero disables production.
+   [`prepareCommunication`](../../../src/profiles/lichuan_c/HeartbeatCommunication.cpp)
+   accepts only a change from a fresh zero reading to 1000 ms when its
+   other prerequisites hold. Correct S56's restart claim. Both specimens
+   retained 1000 after save. Never rely on restart to restore zero.
+   Test refusal before download for unverified periods, repeat and disable
+   requests. Require a reviewed return path before extending support and
+   verify readback, observed cadence or cessation, and restoration.
 
 ## Exit
 
-Run `node_setting`, `communication`, `persistence`, `configuration_restore`
-and `probe_commissioning_app`. List each result as retained, lost, unchanged
+Run `node_setting`, `communication`, `heartbeat_communication`, `discovery`,
+`persistence`, `configuration_restore` and `probe_commissioning_app`.
+Reconcile the [P7](P7_coverage.md) assignments in the P3 report. Separate
+stored address, identified active route and cold activation. Record the
+supported heartbeat transitions. List each field as retained, lost, unchanged
 without proof, refused or unknown. Record failed recovery explicitly. Verify
 the final address, bitrate, heartbeat, mode, release, standstill and faults.
 Invalidate the old reference after restart and leave motion inhibited.

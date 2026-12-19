@@ -10,24 +10,34 @@ and update [its progress row](PROGRESS.md) with the results.
 Use the P7 inventory and the measured outcomes and restrictions from
 P1–P6. Check the [minimal consumer](../../../examples/minimal_idf/README.md),
 [bus owner](../../can_owner.md), [bench example](../../../examples/s2_bench/README.md)
-and [coverage](../../coverage.md). Reuse existing consumers. Keep test
-control, clocks and hardware configuration outside the installed core.
+and [coverage](../../coverage.md). The minimal ESP-IDF example defaults to
+inactive and its enabled path reads mode. The [native example](../../../examples/minimal_axis/CMakeLists.txt)
+uses the probe application. Reuse their public calls and the existing
+[result contract](../../../include/MotorControlCAN/AxisSession.h). See
+[audit findings 18–21](AUDIT.md) for what each example demonstrates.
+Keep test control, clocks and hardware configuration outside the installed core.
 
 ## Work
 
-1. Build the two exported packages in isolation. Keep a minimal native
-   example and one real ESP-IDF consumer using only public interfaces.
-   Demonstrate caller-owned time, one receiver and dispatch of heartbeat,
-   PDO and EMCY during SDO work. No application services required on boot.
-2. On the chosen image check both identities, settings and release state.
+1. Build a minimal native example and one real ESP-IDF consumer from the
+   isolated core and bus exports using only public interfaces. Verify the
+   consumers have no dependency on the checkout, probe application or test boards.
+   Keep startup passive and require explicit commands for writes. Demonstrate
+   caller-owned time, one receiver and dispatch of heartbeat, PDO and EMCY
+   during SDO work. Check both stages of transmission below before live motion.
+2. On the chosen image check both bindings, identities, settings, release
+   and standstill. Use only qualified starting states and ranges with an
+   independent cutoff, shaft witnesses and separate travel and time bounds.
    Exercise explicit enable, one finite move, bounded velocity, stop and
    release through the installed API. Check physical behavior and both
    axes independently. Demonstrate two-drive use within measured limits.
    Link the P1–P6 examples for commissioning and special procedures.
 3. Exercise one bounded loss or reboot case. Verify invalidation, retained
-   uncertainty, fresh readback and no automatic replay or re-enable.
-   Prove unsupported functions fail before transmission. Recheck release,
-   zero speed and restored settings before finishing.
+   uncertainty, fresh readback and no automatic replay or re-enable. Check
+   peer service while the bus remains usable. Distinguish availability
+   (`supports`) from live admission during preparation. Prove unsupported
+   functions fail before transmission. Recheck release, zero speed, faults
+   and restored settings before finishing.
 4. Record the exact revision, build inputs, controller, firmware identity,
    wiring, CAN load, service gaps, test results and exclusions. Publish
    a short integration guide with initialization, calls, units, ownership,
@@ -36,13 +46,52 @@ control, clocks and hardware configuration outside the installed core.
 5. Use the existing native, Python, package, example and Doxygen gates
    and verify CI on the exact candidate commit after push. In AgentCore,
    record that post-push check in the handoff for the operator. Fix
-   regressions and repeat affected checks only. No additional application soak, controller port,
-   release publication or sibling firmware changes are part of this work.
+   regressions and repeat affected checks only. No additional application
+   soak, controller port, release publication or sibling firmware changes
+   are part of this work.
+
+### Consumer checks
+
+Register host tests for these cases in the consumer. Use the
+[firmware hook](../../../examples/common/FirmwareProbe.cpp) and
+[dispatch example](../../../examples/common/EspProbeMain.cpp) as references.
+
+- At [owner handoff](../../../adapters/owner/CanBusOwner.cpp), wire
+  `Transport::beforeTransmit` for ordinary downloads. Match the binding,
+  sequence and transfer to the owning session and pass the caller's fault
+  decision to [preflight](../../../adapters/owner/LichuanAxisSession.h).
+  Reject unmatched work. Inject stale prerequisites and a pending fault
+  in separate cases after admission and check refusal before enqueue.
+  Keep the explicit best-effort stop and its result distinct.
+- After enqueue, force a deferred [TWAI](../../../adapters/twai/TwaiAdapter.cpp)
+  submission. `promote` rechecks service eligibility on each attempt. A board
+  interlock installed with `setDownloadInterlock` can recheck its own conditions
+  there. Withdraw permission during deferral and verify a proved-unsent report,
+  no later submission and continued peer service. Session preflight runs only
+  at handoff. Document which conditions remain guarded until SDK submission.
+  Preserve uncertainty once transmission is possible and unconfirmed.
+- Retain the caller's request ID and generations with each `AxisOperationResult`.
+  The operation ID, state, outcome, execution and completion are values.
+  Copy the needed errors and uncertainty from the borrowed `native` record
+  before replacing or retiring its operation. Test unread-result pressure
+  and preserve both outcomes when a stop interrupts motion.
+- Inject a distinguishable late reply from a retired binding and verify it
+  cannot settle new work. Host IDs cannot distinguish identical wire replies.
+  Check [quarantine](../../communication_practice.md#c9-quarantine) and record
+  the premise and residual risk for any route reuse under P5.
 
 ## Exit
 
-Run `python scripts/verify.py --mode full --compiler gcc --build-dir .build/driver-candidate`
-and check the candidate against the repository workflows.
+Run `common_axis_session`, `lichuan_axis_profile`, `fieldcore_consumer`,
+`minimal_axis`, `move_relative`, `twai_adapter`, `sdo_reconciliation` and
+the consumer regression.
+Run `python scripts/verify.py --mode full --compiler gcc --build-dir .build/driver-candidate`.
+Check firmware separately using the [workflow](../../../.github/workflows/verify.yml)
+and its pinned ESP-IDF environment. Run
+`python scripts/check_bus_firmware.py --target idf --build-dir .build/firmware-bus-idf`.
+This builds the isolated bus fixture and enabled ESP32-S3 mode read.
+Report the passive default, enabled read build, actual motion image and
+live results on the selected fixture separately. Link exact-commit CI.
 
 A firmware developer can build the consumer from the exported packages,
 run the short regression and identify every supported or excluded function
