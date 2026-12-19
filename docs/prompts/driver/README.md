@@ -6,11 +6,6 @@ must show how to exercise every supported driver procedure through those
 interfaces. Keep clocks, scheduling, retries, sequencing and automatic
 recovery in the consumer. Use the existing bench tools as instruments.
 
-The [19 December audit](AUDIT.md) explains the evidence behind the checks
-below. The numbers in the assignment column refer to its original findings.
-Findings 7 and 10 point to existing motion and persistence contracts to
-reuse. The audit is a reference outside the queue.
-
 ## Running one package
 
 AgentCore can run any one file or the [queue](SEQUENCE.json). For both
@@ -32,7 +27,7 @@ retained captures. P8 must identify its own consumer, image and trials.
 Stop after this package.
 
 For P1–P6, check the [P7 allocation](P7_coverage.md#inventory-at-30b976e4)
-and any findings already assigned to this package. In the report, account
+and the open issues assigned to the package. In the report, account
 for each owned key or group of keys with its result, exclusion or exact
 blocker. Update the [operation map](../../reference/lichuan_operations.json)
 and [coverage](../../coverage.md) when a claim changes. For a new I04 read,
@@ -57,20 +52,20 @@ the current fixture and attendance rules in COMMON. If a necessary physical
 step is unavailable, finish independent checks, identify that step and
 leave the affected capability unqualified. If the runner reaches its
 incomplete-review limit, [select ready work manually](../START_HERE.md)
-and return when the missing evidence is available (finding 22).
+and return when the missing evidence is available.
 
 ## Execution order
 
-| ID | Assignment and audit findings | Source prompts in v2 | Extra evidence or fixture |
+| ID | Assignment | Source prompts in v2 | Extra evidence or fixture |
 | --- | --- | --- | --- |
-| P7 | [Coverage audit](P7_coverage.md) · 1–3 | 47, 48 | Manuals, EDS, code, tests and retained captures |
-| P1 | [Enable, release and stops](P1_enable_stop.md) · 4–5 | 31, 47, 57 | Shaft witness and torque measurement |
-| P2 | [Motion, units and ramps](P2_motion.md) · 6–7 | 33, 47, 54, 58, 59, 60 | Independent travel and direction measurement |
-| P3 | [Configuration and persistence](P3_configuration.md) · 8–10 | 48, 57, 61, 70 | Isolated commissioning, backup and cold restart |
-| P5 | [Faults, reference and communication loss](P5_faults.md) · 13–14 | 32, 48, 66, 70, 74 | Known fault evidence and controlled interruptions |
-| P4 | [PDO, SYNC and two drives](P4_sync.md) · 11–12 | 18, 51, 54, 61 | Independent CAN timestamps and both shaft marks |
-| P6 | [Homing, limits and I/O](P6_homing_io.md) · 15–17 | 47, 54, 71, 77 | Switches, travel witness and electrical measurements |
-| P8 | [Installed-package handoff](P8_handoff.md) · 18–21 | 47, 48, 66, 71 | Selected consumer build and two real drives |
+| P7 | [Coverage audit](P7_coverage.md) | 47, 48 | Manuals, EDS, code, tests and retained captures |
+| P1 | [Enable, release and stops](P1_enable_stop.md) | 31, 47, 57 | Shaft witness and torque measurement |
+| P2 | [Motion, units and ramps](P2_motion.md) | 33, 47, 54, 58, 59, 60 | Independent travel and direction measurement |
+| P3 | [Configuration and persistence](P3_configuration.md) | 48, 57, 61, 70 | Isolated commissioning, backup and cold restart |
+| P5 | [Faults, reference and communication loss](P5_faults.md) | 32, 48, 66, 70, 74 | Known fault evidence and controlled interruptions |
+| P4 | [PDO, SYNC and two drives](P4_sync.md) | 18, 51, 54, 61 | Independent CAN timestamps and both shaft marks |
+| P6 | [Homing, limits and I/O](P6_homing_io.md) | 47, 54, 71, 77 | Switches, travel witness and electrical measurements |
+| P8 | [Installed-package handoff](P8_handoff.md) | 47, 48, 66, 71 | Selected consumer build and two real drives |
 
 The source column maps previously open assignments. Each package also reuses
 completed software and tests. The [archive](../archive/v2/README.md) preserves

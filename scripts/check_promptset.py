@@ -495,10 +495,10 @@ def main():
     table(prompts / "optional/README.md", "optional", optional, 3)
     require(optional == [47, 48, 54, 66, 67, 70, 71, 74, 76, 78],
             "Keep the consumer and platform assignments in the optional index")
-    driver_docs = {"README.md", "PROGRESS.md", "AUDIT.md"}
+    driver_docs = {"README.md", "PROGRESS.md"}
     require({path.name for path in driver.glob("*.md")} ==
             driver_docs | {Path(item.get("file", "")).name for item in packages},
-            "Driver files must exactly match SEQUENCE.json and the three reference pages")
+            "Driver Markdown must match SEQUENCE.json plus README.md and PROGRESS.md")
     owned = set()
     coverage_prompt = ""
     for item in packages:

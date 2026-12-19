@@ -13,8 +13,8 @@ and [coverage](../../coverage.md). Read the [drive](../../audit/2026-12-18_cl86_
 and [CANopen](../../audit/2026-12-18_cl86_canopen.md) audits before checking
 the cited originals. The target is CL86-C on the measured firmware. Preserve
 the four withheld declarations and four reserved entries in the accounting.
-Use [audit findings 1–3](AUDIT.md) to check the validation gaps. Check
-address and reset claims against the raw records in findings 8 and 13.
+Check address and reset claims against the raw records linked from
+[P3](P3_configuration.md) and [P5](P5_faults.md).
 
 ### Inventory at 30b976e4
 
@@ -87,7 +87,7 @@ Manual assignments use names so that reordering the ledger preserves ownership.
    [December trials](../../bench/20261210-attended/README.md).
    Retain the ledger's [December readback correction](../../audit/2026-12-18_cl86_drive.md#results-and-what-still-needs-evidence)
    for `60FE:01/02`. A two-byte zero count did not prevent child reads.
-   At the audit, 193 reads, 15 settings and 23 manual workflows had implementation
+   On 19 December, 193 reads, 15 settings and 23 manual workflows had implementation
    claims. The 92 blocked setting or workflow rows overlap action coverage.
    Keep the four hardware counts separate and preserve the schema's restriction
    on workflow promotion. Link measurements without inferring a completion rate.
@@ -104,9 +104,8 @@ Manual assignments use names so that reordering the ledger preserves ownership.
 
 ### Validator acceptance
 
-All [five false passes](AUDIT.md#2-p7-validators-accept-incorrect-evidence-links)
-were reproduced on copies at `93de79fb` and now have regression tests.
-Run the cases below and add negative and positive controls for any gaps.
+Run the regression cases below and add negative and positive controls for
+any gaps. Check both the validator response and the underlying behavior.
 
 - In the [operation checker](../../../scripts/check_lichuan_operations.py)
   and [tests](../../../test/lichuan_operations_test.py), reject a save bound

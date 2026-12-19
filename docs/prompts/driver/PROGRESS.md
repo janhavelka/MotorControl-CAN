@@ -6,15 +6,13 @@ Continue on `main` tracking `origin/main`. The driver plan replaces the
 21 open assignments at `30b976e4`. Version 2 retains 57 completed, 17
 partial and four pending verdicts. Superseding a prompt grants no support.
 The [optional index](../optional/README.md) separates firmware policy and
-additional platforms. The [audit at `057b896f`](AUDIT.md) is reflected in the
-package instructions. The follow-up review of
-`93de79fb` checked all 22 findings against the eight assignments. All
-five invalid examples in finding 2 passed the original validators on
-copies. The prompt checker now rejects incorrect allocations, mismatched
-reports and bench links missing from the package report. The operation
-checker ties the 193 read, 15 setting and 23 manual workflow claims to
-reviewed API calls and registered tests. All four hardware counts remain
-zero. No qualification status changed.
+additional platforms.
+
+The [prompt checker](../../../scripts/check_promptset.py) rejects incorrect
+allocations, mismatched reports and bench links missing from the package
+report. The [operation checker](../../../scripts/check_lichuan_operations.py)
+ties 193 read, 15 setting and 23 manual workflow claims to reviewed API
+calls and registered tests. All four hardware qualification counts remain zero.
 
 The AgentCore queue uses the [local manifest](SEQUENCE.json). Select
 `docs/prompts/driver` as described in [START_HERE](../START_HERE.md).
@@ -23,10 +21,9 @@ The runner tracks reviews in Git. These rows track driver evidence.
 ## Next ready
 
 Start with [P7's validator cases](P7_coverage.md#validator-acceptance).
-The [address](../../reports/prompt_61.md#december-results) and
-[alarm reset](../../fault_reference_actions.md#physical-cases) summaries
-now distinguish the observations in [findings 8 and 13](AUDIT.md#confirmed-findings).
-Verify new claims against the original records.
+Check new [address](../../reports/prompt_61.md#december-results) and
+[alarm reset](../../fault_reference_actions.md#physical-cases) claims
+against the individual trials.
 An unavailable switch fixture or bus recorder affects only the dependent tests.
 
 | ID | Assignment | State | Existing evidence and next result |
@@ -47,17 +44,17 @@ AgentCore reads this exact uppercase state when it has no review commit.
 
 ## Source checks
 
-- MotorControl-RS `86527f75` had unrelated prompt edits and two untracked
+- MotorControl-RS `5375dce3` had two untracked
   example manifests. In `examples/common/RtuBusOwner.cpp`, keep
   `BusOwner::admitUrgent` separate from reply validation and uncertainty
   in `BusOwner::collect`.
-- FieldCore-node `0b9b4d5f` was clean. In
+- FieldCore-node `fdd8ce32` was clean. In
   `src/devices/rs485_motor/Rs485MotorModule.cpp`, `startMotor` protects an
   unread result and `takeMotorResult` copies it before release. Keep both
   rules in the consumer.
-- MachineCore `bdffd01e` was clean. The “Physical joints and logical axes”
+- MachineCore `ab9ae01b` was clean. The “Physical joints and logical axes”
   section in `docs/motion-and-control.md` keeps transforms and group policy
   in the consumer. Its settling rules do not qualify drive feedback.
-- AgentCore `556ff283` was clean, unchanged since the [prompt audit](AUDIT.md#consumer-and-runner-checks)
-  at `057b896f`. Keep manual resume after the `src/run.js` `runPrompts`
+- AgentCore `556ff283` was clean and unchanged since the review at
+  `057b896f`. Keep manual resume after the `src/run.js` `runPrompts`
   review limit.

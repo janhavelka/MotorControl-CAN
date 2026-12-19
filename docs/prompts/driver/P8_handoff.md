@@ -12,9 +12,12 @@ P1–P6. Check the [minimal consumer](../../../examples/minimal_idf/README.md),
 [bus owner](../../can_owner.md), [bench example](../../../examples/s2_bench/README.md)
 and [coverage](../../coverage.md). The minimal ESP-IDF example defaults to
 inactive and its enabled path reads mode. The [native example](../../../examples/minimal_axis/CMakeLists.txt)
-uses the probe application. Reuse their public calls and the existing
-[result contract](../../../include/MotorControlCAN/AxisSession.h). See
-[audit findings 18–21](AUDIT.md) for what each example demonstrates.
+uses the probe application and a test board. The
+[FieldCore example](../../../examples/fieldcore_consumer/README.md) supplies
+synthetic motion prerequisites. The [bus consumer](../../../test/bus_consumer/CanBusOwner.cpp)
+expects `prepareEnable` to return `UNSUPPORTED`. Reuse their public calls and
+the [result contract](../../../include/MotorControlCAN/AxisSession.h).
+Demonstrate motion separately with the isolated exports.
 Keep test control, clocks and hardware configuration outside the installed core.
 
 ## Work

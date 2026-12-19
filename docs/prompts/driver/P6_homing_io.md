@@ -15,7 +15,7 @@ and update [its progress row](PROGRESS.md) with the results.
   and `60FD–60FE`. Pages 13–15 describe homing start and interruption on
   rising and falling controlword bit 4 edges respectively. The manuals
   report completion on statusword bit 8. Do not substitute
-  [DSP 402 bit 12](AUDIT.md#15-p6-lacks-a-way-to-observe-the-first-physical-home).
+  bit 12 from [DSP 402 §13.1.3](https://www.mirari.fr/oBnN?_language=en&_template=tdflunket#page=88).
   Page 18 describes `2202` codes 0 and 1, with 1 effective
   after homing, but gives no write order. The EDS default is 10.
   See [Q04–Q11, Q14 and Q21](../../device_conflicts.md).
@@ -76,15 +76,18 @@ and update [its progress row](PROGRESS.md) with the results.
    mode. Establish that return path or report the Q11 blocker. Never assume
    mode changes while enabled. Demonstrate each qualified case through
    caller-supplied `HomeEvidence`, `inputs.home` and `requestHome`.
-4. Test both [soft-limit orders](AUDIT.md#16-the-present-guards-block-both-simple-soft-limit-orders)
-   on the host. After home, `prepareSoftLimitSettings` refuses arming while
-   `2100` bit 1 is set. After arming, `checkMotionLimits` requires
+4. Test both soft-limit orders on the host. After home,
+   [prepareSoftLimitSettings](../../../src/profiles/lichuan_c/Settings.cpp)
+   refuses arming while `2100` bit 1 is set. After arming,
+   [checkMotionLimits](../../../src/profiles/lichuan_c/MotionLimits.cpp) requires
    `KNOWN_DISABLED` for homing. Assert no download for each refused step
    and account for any earlier write. `BOUND` needs a qualified `ACTUAL`
    reference observed by the start of the selector write. With all other
    conditions met, test equality at that boundary and `UNKNOWN` for a
-   later observation. That write preserves `607D`. Keep enforcement blocked
-   until evidence establishes the coordinate frame and offset, a reversible bounded window and a
+   later observation. That write preserves `607D`. Compare the home-relative
+   limits in [DSP 402 §12.3.3](https://www.mirari.fr/oBnN?_language=en&_template=tdflunket#page=80).
+   Keep enforcement blocked until evidence establishes the coordinate
+   frame and offset on this drive, a reversible bounded window and a
    valid sequence for homing, arming and reference invalidation. Only
    then test `2202=1` with independent protection. B4 cannot prove enforcement.
 5. Reuse the [output and filter decisions](../../io_settings.md#per-field-decisions-for-do-filters-and-output-commands).

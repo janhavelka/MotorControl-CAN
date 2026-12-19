@@ -322,7 +322,7 @@ class PromptSequenceTests(unittest.TestCase):
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
         first = plan["prompts"][0]
         filename = first["file"]
-        for invalid in ("driver/" + filename, "AUDIT.md"):
+        for invalid in ("driver/" + filename, "README.md"):
             first["file"] = invalid
             self.assert_rejected({SEQUENCE: json.dumps(plan)}, "P7: invalid driver filename")
         first["file"] = filename
