@@ -387,9 +387,10 @@ def main():
     table(prompts / "optional/README.md", "optional", optional, 3)
     require(optional == [47, 48, 54, 66, 67, 70, 71, 74, 76, 78],
             "Keep the consumer and platform assignments in the optional index")
+    driver_docs = {"README.md", "PROGRESS.md", "AUDIT.md"}
     require({path.name for path in driver.glob("*.md")} ==
-            {"README.md", "PROGRESS.md"} | {Path(item.get("file", "")).name for item in packages},
-            "Driver files must exactly match SEQUENCE.json")
+            driver_docs | {Path(item.get("file", "")).name for item in packages},
+            "Driver files must exactly match SEQUENCE.json and the three reference pages")
     owned = set()
     for item in packages:
         key = item.get("id", "")

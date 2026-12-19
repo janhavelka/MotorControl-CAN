@@ -321,9 +321,11 @@ class PromptSequenceTests(unittest.TestCase):
     def test_runner_requires_local_files_and_active_entries(self):
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
         first = plan["prompts"][0]
-        first["file"] = "driver/" + first["file"]
-        self.assert_rejected({SEQUENCE: json.dumps(plan)}, "P7: invalid driver filename")
-        first["file"] = Path(first["file"]).name
+        filename = first["file"]
+        for invalid in ("driver/" + filename, "AUDIT.md"):
+            first["file"] = invalid
+            self.assert_rejected({SEQUENCE: json.dumps(plan)}, "P7: invalid driver filename")
+        first["file"] = filename
         first["archived"] = True
         self.assert_rejected({SEQUENCE: json.dumps(plan)}, "P7: keep every driver assignment selectable")
 

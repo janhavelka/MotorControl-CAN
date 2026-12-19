@@ -6,6 +6,9 @@ must show how to exercise every supported driver procedure through those
 interfaces. Keep clocks, scheduling, retries, sequencing and automatic
 recovery in the consumer. Use the existing bench tools as instruments.
 
+The [19 December driver audit](AUDIT.md) reviews the gaps in these assignments
+and recommends acceptance tests. It is a reference for maintainers.
+
 ## Running one package
 
 AgentCore can run any one file or the [queue](SEQUENCE.json). For both
