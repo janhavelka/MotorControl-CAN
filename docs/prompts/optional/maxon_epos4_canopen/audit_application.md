@@ -1,6 +1,6 @@
 # Application of the maxon EPOS4 promptset audit, round 1, 5 December 2026
 
-Each finding of the [round-1 audit](audit.md) was checked against this set at `c16add68`, the
+Each finding of the round-1 audit was checked against this set at `c16add68`, the
 [reference review](../../../reference/maxon_epos4_canopen/review.md), the current shared contract
 ([canopen_shared](../canopen_shared/README.md) README and 02 at `194fc78b`, shared audit rounds 1-4), prompt 57's
 "Identity policy" and the landed state of prompts 61, 63, 64, 65 and 75.

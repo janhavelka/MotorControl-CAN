@@ -1,6 +1,6 @@
 # Application of the Nanotec CANopen promptset audit, 19 November 2026
 
-Each finding of [audit `aud-20261119-175227-c23b91`](audit.md) was checked against this
+Each finding of audit `aud-20261119-175227-c23b91` was checked against this
 set's files (unchanged from the audited `eb3dae18` to `1043608b`), the
 [reference review](../../../reference/nanotec_canopen/review.md), the original pages where a
 device claim is involved (read through the pack's page-marked extracts of N5 3.3.0 and
@@ -96,7 +96,7 @@ clean for it. Nothing was compiled; no hardware or port was used.
 
 ## Round 2: application of audit `aud-20261119-184316-126cde`, 19 November 2026
 
-Each finding of the [round 2 audit](audit.md) was checked against this set's files
+Each finding of the round 2 audit was checked against this set's files
 (unchanged from the audited `edcf9621` to `a7656efb`), the
 [reference review](../../../reference/nanotec_canopen/review.md), the original pages where a
 device claim is involved (the page-marked extracts of N5 3.3.0 in the multidrive pack and
@@ -170,7 +170,7 @@ clean for it. Nothing was compiled; no hardware or port was used.
 
 ## Round 3: application of audit `aud-20261119-192232-a1c214`, 19 November 2026
 
-Each finding of the [round 3 audit](audit.md) was checked against this set's files
+Each finding of the round 3 audit was checked against this set's files
 (unchanged from the audited `6ff80ed1` to `c67e48dd`), the
 [reference review](../../../reference/nanotec_canopen/review.md), the page-marked extract
 of N5 3.3.0 in the multidrive pack where a device claim is involved, prompt 57, prompt
@@ -237,7 +237,7 @@ clean for it. Nothing was compiled; no hardware or port was used.
 
 ## Round 4: application of audit `aud-20261119-195033-e8234b`, 19 November 2026
 
-Each finding of the [round 4 audit](audit.md) was checked against this set's files
+Each finding of the round 4 audit was checked against this set's files
 (unchanged from the audited `f864cbb9` to `c138e959`), the
 [reference review](../../../reference/nanotec_canopen/review.md), the page-marked extracts
 of N5 3.3.0 (multidrive pack), N5 2.0.3 (FIR-v1650) and the FIR-v2039 update
@@ -321,7 +321,7 @@ clean for it. Nothing was compiled; no hardware or port was used.
 
 ## Round 5: application of audit `aud-20261119-203724-052e45`, 19 November 2026
 
-Each finding of the [round 5 audit](audit.md) was checked against this set's files
+Each finding of the round 5 audit was checked against this set's files
 (unchanged from the audited `631f74fa` to `09147a84`), the
 [reference review](../../../reference/nanotec_canopen/review.md), the page-marked extract of
 N5 3.3.0 (multidrive pack) where a device claim is involved, prompt 57, AGENTS.md and the

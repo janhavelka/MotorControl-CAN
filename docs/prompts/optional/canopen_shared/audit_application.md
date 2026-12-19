@@ -1,6 +1,6 @@
 # Application of the shared profile promptset audit, 19 November 2026
 
-Each finding of [audit `aud-20261119-171059-b00ba0`](audit.md) was checked against the code
+Each finding of audit `aud-20261119-171059-b00ba0` was checked against the code
 and documents at `f3c3870a` (`main`) before anything changed. Following the user's direction
 of 2026-11-19, the fixes stay with the findings and add no unrelated scope. Only the three
 stage files of this set changed; no source, test, main prompt or family promptset was
@@ -150,7 +150,7 @@ Sources: MOONS' round 3 `aud-20261119-191534-e56216` (F1, F2, F5), C extensions 
 ## Round 5: shared state found by the maxon EPOS4 reconciliation, 5 December 2026
 
 Sources: the read-only maxon round-1 reviews (R1 shared contract, R2 cross-family), recorded in
-[maxon audit](../maxon_epos4_canopen/audit.md). Only shared state rows and one naming
+[maxon decisions](../maxon_epos4_canopen/audit_application.md). Only shared state rows and one naming
 inconsistency changed; no shared rule changed.
 
 | Theme | Findings | Evidence checked | Change |

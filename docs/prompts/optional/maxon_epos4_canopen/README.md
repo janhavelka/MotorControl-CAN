@@ -3,8 +3,8 @@
 Prepared 2026-11-19. **Source collection and prompt preparation complete. All implementation stages are NOT
 STARTED; maxon EPOS4 hardware is NOT TESTED.**
 
-Audit round 1 was applied on 2026-12-05, reconciling the set with the current [canopen_shared](../canopen_shared/)
-contract and the sibling family sets; see the [audit](audit.md) and the [audit application](audit_application.md).
+The [5 December review decisions](audit_application.md) cover the
+[shared contract](../canopen_shared/), other family plans and open evidence questions.
 The pack's original PDFs and extracts are local-only, not in the repository; its README explains how to obtain
 them.
 

@@ -18,12 +18,8 @@ Prepared against MotorControl-CAN `f3c3870a` with the
 model `docs/prompts/lichuan_lc57bk_rs485/` at `eb0dbad` (dirty). Reconciled the same day with the revised
 [canopen_shared](../canopen_shared/README.md) contract at `b5f44b64` and its
 [audit application](../canopen_shared/audit_application.md); see "Relationship to the main sequence and shared seams".
-Revised the same day after an independent [audit](audit.md) of `139748e9` ([application](audit_application.md)),
-against the shared contract's round 2 (`1043608b`) and the MKS request recorded in prompt 63 (`6786fde1`), and again
-after its round 2 (`aud-20261119-183325-8b7343`) against the shared contract at `a7656efb`, after its round 3
-(`aud-20261119-190731-c18295`), after its round 4 (`aud-20261119-192905-1c8982`) against prompt 63 at `c67e48dd`,
-after its round 5 (`aud-20261119-195548-b9573d`), and after its round 6 (`aud-20261119-205719-eb4f99`) against the
-shared contract at `d2be8211`.
+The [MKS review decisions](audit_application.md) record six rounds of checks
+against the shared contract and the request in prompt 63.
 
 ## Scope
 

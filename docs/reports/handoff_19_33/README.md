@@ -1,5 +1,22 @@
 # Handoff 19-33 execution table
 
+The [22 packets](../../prompts/archive/handoff_19_33/README.md) were prepared
+at `4ae93e3` on 2 November 2026. All seven sibling checkouts were clean
+during that review. The revisions below identify the source of the original
+design comparisons.
+
+| Repository | Revision | Read seam |
+| --- | --- | --- |
+| MotorControl-RS | 776facd9a8ce3c8f9d6070b24a588338ac94fb88 | Actions/Position/DriverSettings/ControlSettings, actual owner/runner callers and tests |
+| ADS1115 | d613a13cd3d43471905c507bfb4094bba1c1da94 | Owner terminal consumption and callback/storage lifetime |
+| INA228 | 73f954838d3fac8cce747d54d0ad738940d4c625 | Configuration generation, freshness and validity |
+| PCA9555 | 414e0f66b13082e974ec27a4a6e86985a65d83fd | Cancellation, uncertain output effects and latch observation |
+| BME280 | 48b8214dcf68e0fd23c849258abfc24bed29c233 | Partial configuration |
+| MB85RC | 1a45e882bb3b1d29f5a18538a7658b0ed0f8a424 | Variant validity and admitted-buffer ownership |
+| FieldCore-node | 5ad9292dc8481cf08be9a61f662495a6474d1da0 | Motor contract, exact snapshots, retained results and producer/config invalidation |
+
+## Results
+
 Navigation for the [22 packets](../../prompts/archive/handoff_19_33/README.md), not a transcript. Each packet updates its own row when it closes, and its report holds the detail. The baseline column facts were read at `16a706e` and are not claims about later commits.
 
 **Status terms.** *Host-complete*: declaration, real caller and observable host test exist. *Conditionally usable*: usable only inside a named gate. *Physically observed*: a retained device record exists for named specimens, with no qualification. *Unqualified*: no such record, or the record does not settle the behavior. *Not started*: the packet has not run, whatever the baseline already contains. A *Physically observed* entry means only that a retained device record exists; that record may be a drive's own report or an unattended run, not an independent physical observation (clarified on 2026-11-06 by bench continuation packet 1).

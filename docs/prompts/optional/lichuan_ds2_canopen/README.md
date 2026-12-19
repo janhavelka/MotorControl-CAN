@@ -97,8 +97,7 @@ Each DS-D stays open until its owning stage closes it with cited new evidence or
 
 `python scripts/check_promptset.py` passed with no errors after these files were written; it checks links and table
 shapes and compiles nothing. No build, firmware gate, remote CI or hardware step ran, and no product file changed.
-Five independent audit rounds on 2026-11-19 ([audit](audit.md)) were verified and applied the same day
-([application](audit_application.md)); the same checks passed again for this directory.
+The [review decisions](audit_application.md) record all five rounds from 19 November 2026.
 
 ## Relationship to the main sequence and shared seams
 

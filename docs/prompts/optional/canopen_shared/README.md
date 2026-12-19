@@ -1,8 +1,7 @@
 # Shared prerequisites for additional CAN drive profiles
 
-Prepared 2026-11-19 at `5045423d`; revised the same day at `f3c3870a` after an independent
-[audit](audit.md) ([application](audit_application.md)) and at `139748e9` after two family
-audits ([round 2](audit_application.md#round-2-family-audits-19-november-2026)). The seam table records later
+The [review decisions](audit_application.md) cover the shared contract and
+its cross-checks against the family plans. The seam table records later
 implementation handoffs. Every further drive family gets its own promptset (README,
 execution contract, numbered stages, progress). Those sets keep their own evidence, object
 policy, units, sequences and qualification. This set holds what they share: the inventory

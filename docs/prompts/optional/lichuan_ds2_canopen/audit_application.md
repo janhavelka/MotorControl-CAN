@@ -1,6 +1,6 @@
 # Application of the Lichuan DS2-C promptset audit, 19 November 2026
 
-Each finding of [audit `aud-20261119-180844-aac472`](audit.md) was checked against this directory at
+Each finding of audit `aud-20261119-180844-aac472` was checked against this directory at
 `0ab4e181` (`main`), the [reference review](../../../reference/lichuan_ds2_canopen/review.md), the original
 EDS files and, where a device claim decided the change, rendered PDF pages. The shared contract revised in
 `1043608b` ([canopen_shared 02](../canopen_shared/02_profile_integration_contract.md), "Operation admission",
@@ -79,7 +79,7 @@ it. Nothing was compiled; no hardware or port was used.
 
 ## Round 2, 19 November 2026
 
-Each finding of [audit `aud-20261119-184724-17daf9`](audit.md#round-2) was checked against this directory at
+Each finding of audit `aud-20261119-184724-17daf9` was checked against this directory at
 `a7656efb` (`main`), the [reference review](../../../reference/lichuan_ds2_canopen/review.md), the pack's extracts and
 EDS files, and the Lichuan C headers where reuse decided the change. The lead's cross-cutting changes in `a7656efb`
 were consumed by citation, not restated: prompt 57 "Admission by outcome" and the stop exemption's scope,
@@ -149,7 +149,7 @@ Nothing was compiled; no hardware or port was used.
 
 ## Round 3, 19 November 2026
 
-Each finding of [audit `aud-20261119-192232-3e8d46`](audit.md#round-3) was checked against this directory at
+Each finding of audit `aud-20261119-192232-3e8d46` was checked against this directory at
 `6ff80ed1` (`main`), the [reference review](../../../reference/lichuan_ds2_canopen/review.md), the pack's DS2C extract
 and EDS files, and the [principles pack](../../../reference/canopen_principles/principles.md). The lead's shared rules
 of `c4e5574f` were consumed by citation, not restated
@@ -237,7 +237,7 @@ Checks after these changes: `python scripts/check_promptset.py` reports no error
 
 ## Round 4, 19 November 2026
 
-Each finding of [audit `aud-20261119-195034-e90304`](audit.md#round-4) was checked against this directory at
+Each finding of audit `aud-20261119-195034-e90304` was checked against this directory at
 `f864cbb9` (unchanged at `c138e959`), the [reference review](../../../reference/lichuan_ds2_canopen/review.md), the rendered
 DS2C p12 and IBL60 p13 pages, `adapters/owner/CanBusOwner.h` (`admitNmt`) and the
 [principles pack](../../../reference/canopen_principles/principles.md). The lead's shared rules of `c138e959` were
@@ -304,7 +304,7 @@ Nothing was compiled; no hardware or port was used.
 
 ## Round 5, 19 November 2026
 
-Each finding of [audit `aud-20261119-204126-7fc8ca`](audit.md#round-5) was checked against this directory at
+Each finding of audit `aud-20261119-204126-7fc8ca` was checked against this directory at
 `09147a84` (unchanged at `2d3bb736`), canopen_shared 02 at `2d3bb736` ("Operation admission": the ownership premise,
 "Timed runs" as revised for F1 and "State transitions"; the S13 bullet with its targeted NMT deny),
 [prompt 57](../../archive/v2/57_regular_drive_operations.md)'s Identity policy (motion rule and stop exemption), the

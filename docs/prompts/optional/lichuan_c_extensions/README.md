@@ -1,10 +1,9 @@
 # Lichuan C-family extensions promptset (TL-C integrated steppers, CL2 drives, 57C English manual)
 
 Prepared 2026-11-19. Source collection and prompt preparation complete. All implementation stages are NOT
-STARTED; TL-C, CL2 and CL57-C/OL57-C hardware is NOT TESTED. Revised the same day after six independent
-[audit](audit.md) rounds ([application](audit_application.md)), prompt 57's identity policy as of `a7656efb`
-and `328651b6`, and the shared S3, timed-run, halt-bit and fallback-deadline rules of `6ff80ed1`,
-`c4e5574f`, `328651b6`, `2d1c70c2` and `d2be8211`.
+STARTED; TL-C, CL2 and CL57-C/OL57-C hardware is NOT TESTED.
+The [review decisions](audit_application.md) cover six rounds of findings,
+including the identity policy and shared timing rules.
 
 This promptset **extends the implemented Lichuan C profile** (`lichuan_c`, `MotorControlCAN::LICHUAN_C`,
 CL86-C first). It is not a new profile: no `DriveProfile` value, no copied profile directory, no second

@@ -1,7 +1,7 @@
 # Nanotec CANopen profile promptset (FIR-v2213 generation)
 
-Prepared 2026-11-19. Source collection and prompt preparation complete; revised the
-same day after five rounds of independent [audit](audit.md) ([application](audit_application.md)).
+Source collection and prompt preparation finished on 19 November 2026.
+The [review decisions](audit_application.md) cover all five rounds.
 All implementation stages are NOT STARTED; Nanotec hardware is NOT TESTED.
 
 Add the Nanotec CANopen family as an independent concrete profile of

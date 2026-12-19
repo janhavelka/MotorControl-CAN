@@ -1,6 +1,6 @@
 # Application of the Lichuan C-family extensions audit, 19 November 2026
 
-Each finding of [audit `aud-20261119-180845-a43848`](audit.md) was checked against this set's
+Each finding of audit `aud-20261119-180845-a43848` was checked against this set's
 files at `0ab4e181` (`main`), the [LX review](../../../reference/lichuan_c_extensions/review.md), the
 rendered original pages or EDS lines named below, the shared contract as revised in `1043608b`
 ([README](../canopen_shared/README.md) seams,
@@ -82,7 +82,7 @@ is clean for it. Nothing was compiled; no hardware or port was used; nothing was
 
 ## Round 2: audit `aud-20261119-184724-01623c`, 19 November 2026
 
-Each finding of the [second report](audit.md) was checked against this set's files at `bd2b30d9` (unchanged
+Each finding of the second report was checked against this set's files at `bd2b30d9` (unchanged
 at `c2a2882a`), the [LX review](../../../reference/lichuan_c_extensions/review.md), the rendered pages, extracts,
 EDS lines and code named below, and the texts that lead commit `a7656efb` changed for the cross-cutting part:
 prompt 57's Identity policy (stop-exemption scope, "Admission by outcome"), canopen_shared 02 "Identity and
@@ -166,7 +166,7 @@ directory. Nothing was compiled; no hardware or port was used; nothing was commi
 
 ## Round 3: audit `aud-20261119-191534-a7642a`, 19 November 2026
 
-Each finding of the [third report](audit.md) was checked against this set's files at `83a7a232` (unchanged at
+Each finding of the third report was checked against this set's files at `83a7a232` (unchanged at
 `94138cd7` and `6ff80ed1`), the [LX review](../../../reference/lichuan_c_extensions/review.md), the rendered
 original pages, extracts and code named below, and the shared changes made since the audit, recorded in
 [canopen_shared audit_application](../canopen_shared/audit_application.md) "Round 4" themes 1 to 5: `c4e5574f`
@@ -251,7 +251,7 @@ directory. Nothing was compiled; no hardware or port was used; nothing was commi
 
 ## Round 4: audit `aud-20261119-193919-6d6362`, 19 November 2026
 
-Each finding of the [fourth report](audit.md) was checked against this set's files at `a6b58cf1` (unchanged at
+Each finding of the fourth report was checked against this set's files at `a6b58cf1` (unchanged at
 `85e54d01` and `c138e959`), the [LX review](../../../reference/lichuan_c_extensions/review.md), the original pages,
 extracts, EDS lines and code named below, and the shared changes made since the audit in `328651b6`, recorded in
 [canopen_shared audit_application](../canopen_shared/audit_application.md) "Round 4" themes 6 to 8: with the
@@ -332,7 +332,7 @@ directory. Nothing was compiled; no hardware or port was used; nothing was commi
 
 ## Round 5: audit `aud-20261119-201350-68dc0f`, 19 November 2026
 
-Each finding of the [fifth report](audit.md) was checked against this set's files at `570320bb` (unchanged
+Each finding of the fifth report was checked against this set's files at `570320bb` (unchanged
 from `b661fba7` and at `2d1c70c2`), the [LX review](../../../reference/lichuan_c_extensions/review.md), the
 extract pages and code named below, and the shared change made after the audit in `2d1c70c2`, recorded in
 [canopen_shared audit_application](../canopen_shared/audit_application.md) theme 12: in canopen_shared 02
@@ -423,7 +423,7 @@ directory. Nothing was compiled; no hardware or port was used; nothing was commi
 
 ## Round 6: audit `aud-20261119-205720-581d91`, 19 November 2026
 
-Each finding of the [sixth report](audit.md) was checked against this set's files at `08040865` (unchanged
+Each finding of the sixth report was checked against this set's files at `08040865` (unchanged
 from `6fd33ca0` and at `d2be8211`), the [LX review](../../../reference/lichuan_c_extensions/review.md), the
 extract pages, ledger rows and code named below, and the shared change made after the audit in `d2be8211`,
 recorded in [canopen_shared audit_application](../canopen_shared/audit_application.md) theme 19: in

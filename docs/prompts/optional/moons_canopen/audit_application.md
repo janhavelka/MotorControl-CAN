@@ -1,6 +1,6 @@
 # Application of the MOONS' CANopen promptset audit, 19 November 2026
 
-Each finding of [audit `aud-20261119-175226-dd78d8`](audit.md) was checked before anything
+Each finding of audit `aud-20261119-175226-dd78d8` was checked before anything
 changed: against this set's files (byte-identical to the audited ones), the pack
 [review](../../../reference/moons_canopen/review.md), the original pages through the page-marked
 UM21 and AMP10 extracts, the three EDS files parsed section by section, and the shared
@@ -83,7 +83,7 @@ is clean for this directory. Nothing was compiled; no hardware or port was used.
 
 ## Round 2
 
-Audit [`aud-20261119-184315-2fffe2`](audit.md#round-2) was checked finding by finding against this
+Audit `aud-20261119-184315-2fffe2` was checked finding by finding against this
 set's files (byte-identical to the audited ones), the pack [review](../../../reference/moons_canopen/review.md),
 the page-marked UM21 extract with the rendered UM21 p16, and the three EDS files parsed section by
 section. The cross-cutting part was applied once in `a7656efb`
@@ -154,7 +154,7 @@ directory. Nothing was compiled; no hardware or port was used.
 
 ## Round 3
 
-Audit [`aud-20261119-191534-e56216`](audit.md#round-3) was checked finding by finding against this set's files
+Audit `aud-20261119-191534-e56216` was checked finding by finding against this set's files
 (byte-identical to the audited ones at `94138cd7`), prompts 57 and 77, the pack
 [review](../../../reference/moons_canopen/review.md), the page-marked UM21 extract, the rendered UM21 pages p16,
 p21, p32, p34, p35, p37 and p56, the three EDS files and the owner header `adapters/owner/CanBusOwner.h`. The
@@ -225,7 +225,7 @@ Nothing was compiled; no hardware or port was used.
 
 ## Round 4
 
-Audit [`aud-20261119-193918-83d072`](audit.md#round-4) was checked finding by finding against this set's files
+Audit `aud-20261119-193918-83d072` was checked finding by finding against this set's files
 (byte-identical to the audited ones at `a6b58cf1`), prompt 57 and canopen_shared 02 "Operation admission" as
 revised in `328651b6`, the shared [round 4 themes 6-8](../canopen_shared/audit_application.md#round-4-cross-cutting-findings-of-the-round-2-applications-and-round-3-audits-19-november-2026),
 the pack [review](../../../reference/moons_canopen/review.md) (halt, interlock and enable-input entries), the
@@ -320,7 +320,7 @@ for this directory.
 
 ## Round 5
 
-Audit [`aud-20261119-201350-137e84`](audit.md#round-5) was checked finding by finding against this set's files
+Audit `aud-20261119-201350-137e84` was checked finding by finding against this set's files
 (byte-identical to the audited ones at `570320bb`), canopen_shared 02 at `2d1c70c2` ("Timed runs" with the
 declared stop's fallback deadline, "State transitions" with the every-state stop rule, the S13 hand-off
 recheck), the shared [round 4 themes 9-12](../canopen_shared/audit_application.md#round-4-cross-cutting-findings-of-the-round-2-applications-and-round-3-audits-19-november-2026),

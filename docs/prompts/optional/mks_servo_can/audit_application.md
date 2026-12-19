@@ -1,6 +1,6 @@
 # Application of the MKS SERVO42D/57D CAN promptset audit, 19 November 2026
 
-Each finding of [audit `aud-20261119-175945-8183dc`](audit.md) was checked against the family files (unchanged since
+Each finding of audit `aud-20261119-175945-8183dc` was checked against the family files (unchanged since
 the audited `139748e9`; their hashes match the report), the [reference review](../../../reference/mks_servo_can/review.md)
 and, for every device claim, the original manual pages through the pack's page-marked extracts, and against the
 revised shared contract ([canopen_shared](../canopen_shared/README.md) at `1043608b`, round 2) and prompt 63 as of
@@ -80,7 +80,7 @@ clean for this set. Nothing was compiled; no hardware or port was used.
 
 ## Round 2
 
-Each finding of [audit `aud-20261119-183325-8b7343`](audit.md#round-2) was checked against the family files (unchanged
+Each finding of audit `aud-20261119-183325-8b7343` was checked against the family files (unchanged
 since `e343591b`; their hashes match the report), the [reference review](../../../reference/mks_servo_can/review.md), the
 original pages through the pack's page-marked extracts where a device claim is involved, the owner types in
 [CanBusTypes.h](../../../../adapters/owner/CanBusTypes.h), and the shared contract at `a7656efb` (round 2 `1043608b`, S13
@@ -156,7 +156,7 @@ compiled; no hardware or port was used.
 
 ## Round 3
 
-Each finding of [audit `aud-20261119-190731-c18295`](audit.md#round-3) was checked against the family files (unchanged
+Each finding of audit `aud-20261119-190731-c18295` was checked against the family files (unchanged
 since `c2a2882a`; their hashes match the report), the [reference review](../../../reference/mks_servo_can/review.md), the
 original pages through the pack's page-marked extracts where a device claim is involved, the owner types in
 [CanBusTypes.h](../../../../adapters/owner/CanBusTypes.h), the shared contract as audited ([canopen_shared
@@ -232,7 +232,7 @@ Checks after these edits: `python scripts/check_promptset.py` reports no errors;
 
 ## Round 4
 
-Each finding of [audit `aud-20261119-192905-1c8982`](audit.md#round-4) was checked against the family files (unchanged
+Each finding of audit `aud-20261119-192905-1c8982` was checked against the family files (unchanged
 since `ed32d654`; their hashes match the report), the [reference review](../../../reference/mks_servo_can/review.md)
 sections 5, 11, 12 and 14, the original pages through the pack's page-marked MK109 extract where a device claim is
 involved (p.25-26, p.36, p.46, p.49, p.56, p.89, p.100, p.104, p.106-107), the owner types in
@@ -313,7 +313,7 @@ Checks after these edits: `python scripts/check_promptset.py` reports no errors;
 
 ## Round 5
 
-Each finding of [audit `aud-20261119-195548-b9573d`](audit.md#round-5) was checked against the family files (unchanged
+Each finding of audit `aud-20261119-195548-b9573d` was checked against the family files (unchanged
 since `56a3d3cf`; their hashes match the report), the [reference review](../../../reference/mks_servo_can/review.md)
 sections 6, 11 and 14, the original pages through the pack's page-marked MK109 extract where a device claim is
 involved (p.2, p.14, p.27-28, p.35, p.37, p.39, p.41, p.68, p.70, p.72, p.80-81, p.106-107), canopen_shared 02
@@ -395,7 +395,7 @@ Checks after these edits: `python scripts/check_promptset.py` reports no errors;
 
 ## Round 6
 
-Each finding of [audit `aud-20261119-205719-eb4f99`](audit.md#round-6) was checked against the family files (unchanged
+Each finding of audit `aud-20261119-205719-eb4f99` was checked against the family files (unchanged
 since `6ead6673`; their hashes match the report), the [reference review](../../../reference/mks_servo_can/review.md)
 sections 5, 6, 8 and 11, the original pages through the pack's page-marked extracts where a device claim is involved
 (MK109 p.2, p.25, p.27, p.56, p.68, p.80-81, p.84-85, p.90, p.94, p.98, p.102, p.106-107; MK109A p.71),
