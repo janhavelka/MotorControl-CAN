@@ -1880,6 +1880,11 @@
         "entries": [
           "DriverSettings.prepareDriverRead",
           "DriverSettings.getDriver"
+        ],
+        "selectors": [
+          "DriverGroup::DRIVER",
+          "DriverGroup::SOFT_LIMITS",
+          "DriverGroup::MOTION_PARAMETERS"
         ]
       },
       "21": {
@@ -1906,6 +1911,9 @@
         "entries": [
           "DriverSettings.prepareDriverRead",
           "DriverSettings.getDriver"
+        ],
+        "selectors": [
+          "DriverGroup::POSITION_TARGET"
         ]
       },
       "35": {
@@ -1914,6 +1922,9 @@
         "entries": [
           "DriverSettings.prepareDriverRead",
           "DriverSettings.getDriver"
+        ],
+        "selectors": [
+          "DriverGroup::VELOCITY_TARGET"
         ]
       },
       "36": {
@@ -1922,6 +1933,9 @@
         "entries": [
           "DriverSettings.prepareDriverRead",
           "DriverSettings.getDriver"
+        ],
+        "selectors": [
+          "DriverGroup::HOMING"
         ]
       },
       "38": {
@@ -1938,6 +1952,9 @@
         "entries": [
           "DriverSettings.prepareDriverRead",
           "DriverSettings.getDriver"
+        ],
+        "selectors": [
+          "DriverGroup::PERSISTENCE"
         ]
       }
     },
@@ -1996,7 +2013,9 @@
         "family": "Position",
         "role": "workflow",
         "entries": [
-          "Position.preparePositionParameters"
+          "Position.preparePositionParameters",
+          "Position.prepareMoveAbsolute",
+          "Position.prepareMoveRelative"
         ]
       },
       "position_trigger": {
@@ -2037,6 +2056,9 @@
         "role": "workflow",
         "entries": [
           "Actions.prepareStop"
+        ],
+        "selectors": [
+          "StopKind::HALT"
         ]
       },
       "emergency_stop": {
@@ -2044,6 +2066,9 @@
         "role": "workflow",
         "entries": [
           "Actions.prepareStop"
+        ],
+        "selectors": [
+          "StopKind::QUICK_STOP"
         ]
       },
       "status_interpretation": "State",
@@ -2075,6 +2100,9 @@
         "role": "workflow",
         "entries": [
           "Homing.prepareHome"
+        ],
+        "selectors": [
+          "HomingMethod::NEGATIVE_LIMIT"
         ]
       },
       "homing_positive_limit_18": {
@@ -2082,6 +2110,9 @@
         "role": "workflow",
         "entries": [
           "Homing.prepareHome"
+        ],
+        "selectors": [
+          "HomingMethod::POSITIVE_LIMIT"
         ]
       },
       "homing_positive_origin_24": {
@@ -2089,6 +2120,9 @@
         "role": "workflow",
         "entries": [
           "Homing.prepareHome"
+        ],
+        "selectors": [
+          "HomingMethod::POSITIVE_ORIGIN"
         ]
       },
       "homing_negative_origin_29": {
@@ -2096,6 +2130,9 @@
         "role": "workflow",
         "entries": [
           "Homing.prepareHome"
+        ],
+        "selectors": [
+          "HomingMethod::NEGATIVE_ORIGIN"
         ]
       },
       "homing_trigger_and_interrupt": {
@@ -2143,6 +2180,9 @@
         "role": "workflow",
         "entries": [
           "Actions.prepareClearAlarm"
+        ],
+        "selectors": [
+          "AlarmClearMethod::CONTROLWORD_BIT7"
         ]
       },
       "fault_reset_vendor_object": {
@@ -2150,6 +2190,9 @@
         "role": "workflow",
         "entries": [
           "Actions.prepareClearAlarm"
+        ],
+        "selectors": [
+          "AlarmClearMethod::OBJECT_2301"
         ]
       },
       "motion_monitor": "Reads",
@@ -2183,46 +2226,18 @@
       "supply_voltage_applicability_57": null
     },
     "operation": {
-      "18": {
-        "family": "PdoConfiguration",
-        "role": "workflow",
-        "entries": [
-          "PdoConfiguration.prepareTpdo1Configuration"
-        ]
-      },
-      "19": {
-        "family": "Reads",
-        "role": "workflow",
-        "entries": [
-          "Reads.prepareProbe"
-        ]
-      },
       "20": {
-        "family": "Settings",
+        "family": "Actions",
         "role": "workflow",
         "entries": [
-          "Settings.prepareDriverSettings"
-        ]
-      },
-      "21": {
-        "family": "Settings",
-        "role": "workflow",
-        "entries": [
-          "Settings.prepareDriverSettings"
-        ]
-      },
-      "22": {
-        "family": "Tuning",
-        "role": "workflow",
-        "entries": [
-          "Tuning.prepareControlRead"
+          "Actions.prepareModeSelect"
         ]
       },
       "30": {
         "family": "Actions",
         "role": "workflow",
         "entries": [
-          "Actions.prepareStop"
+          "Actions.prepareEnable"
         ]
       },
       "31": {
@@ -2236,42 +2251,49 @@
         "family": "Actions",
         "role": "workflow",
         "entries": [
-          "Actions.prepareStop"
+          "Actions.prepareSetDevicePosition",
+          "Actions.prepareClearAlarm"
         ]
       },
       "33": {
         "family": "Position",
         "role": "workflow",
         "entries": [
-          "Position.preparePositionParameters"
+          "Position.preparePositionParameters",
+          "Position.nextMove",
+          "Position.advanceMove",
+          "Position.prepareMoveAbsolute",
+          "Position.prepareMoveRelative"
         ]
       },
       "35": {
         "family": "Velocity",
         "role": "workflow",
         "entries": [
-          "Velocity.prepareVelocity"
+          "Velocity.prepareVelocity",
+          "Velocity.nextVelocity",
+          "Velocity.advanceVelocity"
         ]
       },
       "36": {
         "family": "Homing",
         "role": "workflow",
         "entries": [
-          "Homing.prepareHome"
-        ]
-      },
-      "38": {
-        "family": "Communication",
-        "role": "workflow",
-        "entries": [
-          "Communication.prepareCommunicationRead"
+          "Homing.prepareHome",
+          "Homing.beginHomeTrigger",
+          "Homing.noteHomeWithdrawal",
+          "Homing.advanceHomeStop",
+          "Homing.advanceHome",
+          "Homing.getHomeReference"
         ]
       },
       "39": {
         "family": "Persistence",
         "role": "workflow",
         "entries": [
-          "Persistence.prepareSave"
+          "Persistence.prepareSave",
+          "Persistence.verifyPersistence",
+          "Persistence.prepareFactoryRestore"
         ]
       }
     }

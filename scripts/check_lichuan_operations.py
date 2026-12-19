@@ -213,6 +213,142 @@ def binding_family(binding):
     return binding.get("family") if isinstance(binding, dict) else binding
 
 
+# Independent review of the public calls required by each registered test.
+# The ledger validator already checks which objects belong to each read or
+# setting group. Keep device facts and implementation verdicts in that ledger.
+DRIVER_READ = ("DriverSettings", {"driver_settings": "prepareDriverRead getDriver"})
+POSITION_MODES = {"move_absolute": "prepareMoveAbsolute", "move_relative": "prepareMoveRelative"}
+STOP = ("Actions", {"stop_action": "prepareStop"})
+RESET = ("Actions", {"alarm_clear": "prepareClearAlarm"})
+HOME = ("Homing", {"homing": "prepareHome"})
+REVIEWED_BINDINGS = {
+    "read": {
+        "19": ("Reads", {"reads": "prepareIdentity prepareState prepareConfig getIdentity getStateBlock getConfig"}),
+        "20": DRIVER_READ,
+        "21": ("IoSettings", {"io_settings": "DriverSettings.prepareDriverRead getIo"}),
+        "22": ("Tuning", {"tuning": "prepareControlRead prepareTuningRead getControl getTuning"}),
+        "33": DRIVER_READ, "35": DRIVER_READ, "36": DRIVER_READ, "39": DRIVER_READ,
+        "38": ("Communication", {"communication": "prepareCommunicationRead getCommunication"}),
+    },
+    "setting": {
+        "20": ("Settings", {"settings_owner":
+                            "prepareDriverSettings prepareSoftLimitSettings prepareSubdivisionSettings getDriver"}),
+        "21": ("Settings", {"settings_write": "prepareIoSettings getIo"}),
+        "22": ("Tuning", {"tuning": "prepareControlSettings getControl"}),
+        "38": ("Communication", {"heartbeat_communication": "prepareCommunication getCommunication"}),
+    },
+    "manual": {
+        "mode_selection": ("Actions", {"mode_select": "prepareModeSelect"}),
+        "enable_transition": ("Actions", {"enable_action": "prepareEnable"}),
+        "position_parameters": ("Position", {"position_parameters": "preparePositionParameters", **POSITION_MODES}),
+        "position_trigger": ("Position", {"move_absolute": "nextMove advanceMove"}),
+        "position_update_policy": ("Position", POSITION_MODES),
+        "position_coordinate_mode": ("Position", POSITION_MODES),
+        "position_transition_examples": ("Position", {"move_absolute": "prepareMoveAbsolute nextMove advanceMove"}),
+        "normal_stop": STOP, "emergency_stop": STOP,
+        "velocity_parameters": ("Velocity", {"velocity": "prepareVelocity"}),
+        "velocity_start_order": ("Velocity", {"velocity": "prepareVelocity nextVelocity advanceVelocity"}),
+        "homing_parameters": HOME,
+        "homing_negative_limit_17": HOME, "homing_positive_limit_18": HOME,
+        "homing_positive_origin_24": HOME, "homing_negative_origin_29": HOME,
+        "homing_trigger_and_interrupt": ("Homing", {"homing": "beginHomeTrigger noteHomeWithdrawal advanceHomeStop"}),
+        "homing_status": ("Homing", {"homing": "advanceHome getHomeReference"}),
+        "clear_current_position": ("Actions", {"counter_clear": "prepareSetDevicePosition"}),
+        "save_parameters": ("Persistence", {"persistence": "prepareSave verifyPersistence"}),
+        "restore_factory_parameters": ("Persistence", {"persistence": "prepareFactoryRestore verifyPersistence"}),
+        "fault_reset_controlword": RESET, "fault_reset_vendor_object": RESET,
+    },
+}
+
+# Require the asserted scenario and its public selector for shared preparations.
+SCENARIOS = {
+    ("read", "20"): ("realOwnerGroups", ["DriverGroup::DRIVER", "DriverGroup::SOFT_LIMITS",
+                                         "DriverGroup::MOTION_PARAMETERS"]),
+    ("read", "33"): ("positionTargetRead", ["DriverGroup::POSITION_TARGET"]),
+    ("read", "35"): ("velocityTargetRead", ["DriverGroup::VELOCITY_TARGET"]),
+    ("read", "36"): ("homingRead", ["DriverGroup::HOMING"]),
+    ("read", "39"): ("persistenceRead", ["DriverGroup::PERSISTENCE"]),
+    ("manual", "save_parameters"): ("commandsAndKnowledge", []),
+    ("manual", "restore_factory_parameters"): ("commandsAndKnowledge", []),
+    ("manual", "normal_stop"): ("exactCommandsAndObservedReport", ["StopKind::HALT"]),
+    ("manual", "emergency_stop"): ("exactCommandsAndObservedReport", ["StopKind::QUICK_STOP"]),
+    ("manual", "fault_reset_controlword"): ("defaultIsControlword", ["AlarmClearMethod::CONTROLWORD_BIT7"]),
+    ("manual", "fault_reset_vendor_object"): ("defaultIsControlword", ["AlarmClearMethod::OBJECT_2301"]),
+    ("manual", "homing_negative_limit_17"): ("methodsAndReference", ["HomingMethod::NEGATIVE_LIMIT"]),
+    ("manual", "homing_positive_limit_18"): ("methodsAndReference", ["HomingMethod::POSITIVE_LIMIT"]),
+    ("manual", "homing_positive_origin_24"): ("methodsAndReference", ["HomingMethod::POSITIVE_ORIGIN"]),
+    ("manual", "homing_negative_origin_29"): ("methodsAndReference", ["HomingMethod::NEGATIVE_ORIGIN"]),
+}
+
+
+def scenario_selectors(text, scenario):
+    source = "\n".join(body for name, body in bodies(text) if name == scenario)
+    if scenario == "realOwnerGroups" and "groups[g]" in source:
+        # This test iterates the namespace-scope groups array.
+        source += " ".join(re.findall(r"\bDriverGroup\s+groups\[\]\s*=\s*\{([^}]*)\}", code_only(text)))
+    return set(re.findall(r"\b\w+::[A-Z][A-Z_0-9]*\b", source))
+
+
+def matches_binding(binding, role, family, entries, selectors):
+    if not isinstance(binding, dict) or binding.get("family") != family or binding.get("role") != role:
+        return False
+    for field, expected in (("entries", entries), ("selectors", selectors)):
+        values = binding.get(field, [])
+        if (not isinstance(values, list) or not all(isinstance(value, str) for value in values)
+                or Counter(values) != Counter(expected)):
+            return False
+    return True
+
+
+def reviewed_binding_errors(bindings, ledger, tests):
+    """Check exact claim identities independently of family-wide reachability."""
+    errors = []
+    workflows = {}
+    for facet, claims in REVIEWED_BINDINGS.items():
+        group = bindings[facet]
+        if facet != "manual" and set(group) != set(claims):
+            errors.append(f"{facet}: binding inventory differs from reviewed groups")
+        for key, (family, cases) in claims.items():
+            label = f"{facet}[{key}]"
+            scenario, selectors = SCENARIOS.get((facet, key), (None, []))
+            expected = set()
+            for case, calls in cases.items():
+                live, asserted, text = tests.get((family, case), (set(), set(), ""))
+                for name in calls.split():
+                    expected.add(name if "." in name else family + "." + name)
+                    if name.split(".")[-1] not in live:
+                        errors.append(f"{label}: {case} missing call to {name}")
+                if scenario and (scenario not in asserted or
+                                 not scenario_selectors(text, scenario).issuperset(selectors)):
+                    errors.append(f"{label}: missing asserted scenario or selector in {case}.{scenario}")
+            role = "workflow" if facet == "manual" else facet
+            if not matches_binding(group.get(key), role, family, expected, selectors):
+                errors.append(f"{label}: expected {sorted(expected)} and selectors {selectors}")
+            if facet == "manual":
+                workflows[key] = expected
+
+    # The v2 operation index groups actual manual workflow claims by owner.
+    # A group's union is never evidence for a particular EDS entry.
+    operations = defaultdict(set)
+    for row in ledger["manual_only"]:
+        coverage = row.get("operation_coverage")
+        if not isinstance(coverage, dict) or not coverage.get("implemented"):
+            continue
+        key = row["key"]
+        if key not in workflows:
+            errors.append(key + ": no reviewed workflow test")
+            continue
+        operations[str(row["owner_prompt"])].update(workflows[key])
+    if set(bindings["operation"]) != set(operations):
+        errors.append("operation binding owners differ from implemented workflows")
+    for owner, expected in operations.items():
+        family = binding_family(bindings["operation"].get(owner))
+        if (any(name.split(".")[0] != family for name in expected)
+                or not matches_binding(bindings["operation"].get(owner), "workflow", family, expected, [])):
+            errors.append(f"operation[{owner}]: entries differ from the owner's workflow calls")
+    return errors
+
+
 def binding_errors(binding, role, families, label):
     """Validate API references, without copying any object or firmware facts."""
     if not isinstance(binding, dict) or binding.get("role") != role:
@@ -317,6 +453,7 @@ def check(root=ROOT, mapping=None, ledger=None):
     commands = command_inventory((root / "examples/common/ProbeConsole.cpp").read_text(encoding="utf-8"))
     registered = registered_tests(root)
     family_ids = set()
+    test_calls = {}
     for family in families:
         label = str(family.get("id"))
         allowed_family = {"id", "header", "functions", "implementation", "tests", "api_only_reason",
@@ -355,6 +492,7 @@ def check(root=ROOT, mapping=None, ledger=None):
             live = reachable(graph, {"main"})
             if not live.intersection(assertions):
                 errors.append(label + ": test has no reachable assertions: " + path)
+            test_calls[label, name] = live, live.intersection(assertions), text
             test_texts.append(text)
         if not test_texts:
             errors.append(label + ": no behavioral test evidence")
@@ -393,6 +531,11 @@ def check(root=ROOT, mapping=None, ledger=None):
             errors.append(label + ": no Python scenario or concrete API-only reason")
     rows = [e for obj in ledger.get("objects", []) for e in obj.get("entries", [])]
     bindings = mapping.get("ledger_bindings", {})
+    groups = {"read", "setting", "operation", "manual"}
+    if (not isinstance(bindings, dict) or set(bindings) != groups
+            or not all(isinstance(group, dict) for group in bindings.values())):
+        return errors + ["expected read, setting, operation and manual binding maps"], {}
+    errors.extend(reviewed_binding_errors(bindings, ledger, test_calls))
     family_map = {f["id"]: f for f in families}
     if set(bindings.get("manual", {})) != {r["key"] for r in ledger.get("manual_only", [])}:
         errors.append("manual API/pending inventory differs from the reviewed ledger")
@@ -435,11 +578,7 @@ def check(root=ROOT, mapping=None, ledger=None):
         item["facets"]["semantic"] = row.get("coverage", {})
         item["facets"]["operation"] = row.get("operation_coverage", {})
         if operation.get("implemented"):
-            binding = bindings.get("operation", {}).get(str(row["owner_prompt"]))
-            if binding_family(binding) not in family_ids:
-                errors.append(key + ": implemented workflow has no public operation family")
-            else:
-                errors.extend(binding_errors(binding, "workflow", family_map, key))
+            errors.append(key + ": EDS workflow requires its own reviewed binding and test")
             counts["operation_implemented"] += 1
         if operation.get("hardware_qualified"):
             counts["operation_hardware_qualified"] += 1

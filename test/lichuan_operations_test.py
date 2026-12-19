@@ -182,6 +182,85 @@ class OperationsTests(unittest.TestCase):
         mapping["ledger_bindings"]["read"]["19"]["family"] = "DriverSettings"
         self.assertRejected("public entries do not belong to the selected family", mapping=mapping)
 
+    def test_valid_api_for_a_different_claim_does_not_count(self):
+        for facet, key, source, other in (
+                ("manual", "save_parameters", "operation", "31"),
+                ("manual", "save_parameters", "manual", "restore_factory_parameters"),
+                ("read", "33", "read", "22"),
+                ("read", "33", "read", "35"),
+                ("setting", "20", "setting", "21"),
+                ("manual", "normal_stop", "manual", "emergency_stop"),
+                ("manual", "fault_reset_controlword", "manual", "fault_reset_vendor_object"),
+                ("manual", "homing_negative_limit_17", "manual", "homing_positive_limit_18")):
+            with self.subTest(key=key, other=other):
+                mapping = deepcopy(self.mapping)
+                groups = mapping["ledger_bindings"]
+                groups[facet][key] = groups[source][other]
+                self.assertRejected(f"{facet}[{key}]: expected", mapping=mapping)
+
+    def test_group_requires_each_public_call_once_in_any_order(self):
+        mapping = deepcopy(self.mapping)
+        bindings = mapping["ledger_bindings"]
+        bindings["read"]["19"]["entries"].reverse()
+        bindings["operation"]["32"]["entries"].reverse()
+        self.assertEqual([], self.check(mapping=mapping)[0])
+        bindings["read"]["19"]["entries"] = ["Reads.prepareIdentity", "Reads.getIdentity"]
+        self.assertRejected("read[19]: expected", mapping=mapping)
+        mapping = deepcopy(self.mapping)
+        mapping["ledger_bindings"]["manual"]["position_parameters"]["entries"] = [
+            "Position.preparePositionParameters"]
+        self.assertRejected("manual[position_parameters]: expected", mapping=mapping)
+
+    def test_operation_index_requires_exact_owners_and_workflows(self):
+        for change in ("empty", "missing", "extra", "wrong", "partial", "duplicate"):
+            with self.subTest(change=change):
+                mapping = deepcopy(self.mapping)
+                operations = mapping["ledger_bindings"]["operation"]
+                if change == "empty":
+                    operations.clear()
+                elif change == "missing":
+                    del operations["31"]
+                elif change == "extra":
+                    operations["18"] = operations["31"]
+                elif change == "wrong":
+                    operations["30"] = operations["31"]
+                elif change == "partial":
+                    operations["39"]["entries"].remove("Persistence.prepareFactoryRestore")
+                else:
+                    operations["32"]["entries"].append("Actions.prepareClearAlarm")
+                self.assertRejected("operation binding owners" if change in ("empty", "missing", "extra")
+                                    else "operation[", mapping=mapping)
+
+    def test_owner_aggregate_does_not_implement_an_eds_entry(self):
+        ledger = deepcopy(self.ledger)
+        row = next(e for obj in ledger["objects"] for e in obj["entries"] if e["key"] == "0x2300:00")
+        row["operation_coverage"] = dict(documented=True, implemented=True, host_tested=True,
+                                         hardware_qualified=False)
+        row["operation_scope"] = "Borrow the persistence workflows."
+        self.assertRejected("0x2300:00: EDS workflow requires its own reviewed binding", ledger=ledger)
+
+    def test_another_test_in_the_family_cannot_replace_the_behavioral_test(self):
+        mapping = deepcopy(self.mapping)
+        tests = self.family(mapping, "Actions")["tests"]
+        tests[:] = [test for test in tests if test["ctest"] != "stop_action"]
+        self.assertRejected("manual[normal_stop]: stop_action missing call", mapping=mapping)
+        path = "test/settings_write_test.cpp"
+        edited = (ROOT / path).read_text().replace("prepareIoSettings(", "otherPreparation(")
+        self.assertRejected("setting[21]: settings_write missing call to prepareIoSettings", edits={path: edited})
+
+    def test_reachable_asserted_case_must_cover_the_claimed_variant(self):
+        for path, old, new, claim in (
+                ("test/driver_settings_test.cpp", "    positionTargetRead();", "", "read[33]"),
+                ("test/persistence_test.cpp", "    commandsAndKnowledge();", "", "manual[save_parameters]"),
+                ("test/stop_action_test.cpp", "StopKind::HALT", "StopKind::QUICK_STOP", "manual[normal_stop]"),
+                ("test/alarm_clear_test.cpp", "AlarmClearMethod::OBJECT_2301",
+                 "AlarmClearMethod::CONTROLWORD_BIT7", "manual[fault_reset_vendor_object]")):
+            with self.subTest(path=path):
+                text = (ROOT / path).read_text()
+                self.assertIn(old, text)
+                edited = text.replace(old, new + " /* " + old + " */")
+                self.assertRejected(claim + ": missing asserted scenario", edits={path: edited})
+
     def test_descriptor_does_not_complete_manual_workflow(self):
         mapping = deepcopy(self.mapping)
         mapping["ledger_bindings"]["manual"]["enable_transition"] = {

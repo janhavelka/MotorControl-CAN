@@ -80,7 +80,8 @@ Manual assignments use names so that reordering the ledger preserves ownership.
    A descriptor or prerequisite read cannot satisfy a standalone getter.
    Assign a missing applicable call and its test to the lead package.
    Lack of a public call alone cannot justify excluding the function.
-3. Strengthen the existing checks below before accepting the inventory.
+3. Run the existing checks below and review their scope before accepting
+   the inventory.
    In [coverage](../../coverage.md), date historical counts and reconcile
    the prompt 46 summary and R13 with current checker output. Correct R06's
    claim that no alarm clear ran and the empty node-setting trial row from
@@ -106,8 +107,8 @@ Manual assignments use names so that reordering the ledger preserves ownership.
 ### Validator acceptance
 
 All [five false passes](AUDIT.md#2-p7-validators-accept-incorrect-evidence-links)
-were reproduced on copies at `93de79fb`. Run existing regressions and add
-independent negative tests and matching positive controls for any gaps.
+were reproduced on copies at `93de79fb` and now have regression tests.
+Run the cases below and add negative and positive controls for any gaps.
 
 - In the [operation checker](../../../scripts/check_lichuan_operations.py)
   and [tests](../../../test/lichuan_operations_test.py), reject a save bound
@@ -116,16 +117,19 @@ independent negative tests and matching positive controls for any gaps.
   binding for save within `Persistence`. Reject that swap even though the
   family matches. Also reject an identity-only binding for the whole
   `read["19"]` group and `setting["21"]` substituted for `setting["20"]`.
-  Match each key to its preparation, getter or result and the specific
-  registered test that checks the transfer or refusal. For shared functions
-  verify the selected variant, including both stops and both alarm resets.
-- Reconcile the unused `ledger_bindings.operation` with the claims it should
-  support. Reject removal of required bindings, including emptying the map.
-  Retire obsolete entries explicitly. A nonempty map alone proves nothing.
+  The checker matches calls to registered tests and checks selected variants
+  in reachable scenarios. Read and run the tests. Verify the actual transfer,
+  refusal and result for each key, including both stops and both alarm resets.
+  For position staging, check both move paths as well as the arithmetic helper.
+- `ledger_bindings.operation` now lists the public calls for each v2 owner
+  of an implemented manual workflow. The former placeholders for 18, 19, 21,
+  22 and 38 had no such claims. Their read, setting and service obligations
+  remain. Reject missing or extra owners, changed calls and an empty index.
+  Any future EDS workflow claim needs its own entry and test.
 - Keep the [prompt checker](../../../scripts/check_promptset.py) and its
   [tests](../../../scripts/check_promptset_test.py) comparing the expanded
-  allocation with ledger keys, reviewed leads and per-package counts. Reject duplicate
-  `1009` in place of `100A` and omission of `supply_voltage_applicability_57`
+  allocation with ledger keys, reviewed leads and per-package counts. Reject
+  duplicate `1009` in place of `100A` and omission of `supply_voltage_applicability_57`
   (formerly item 53) independently. Check ownership even when counts
   match. Swap `605D` with `603F` and, separately, `save_parameters` with
   `clear_current_position`. Reject both. Accept a reordered ledger.
