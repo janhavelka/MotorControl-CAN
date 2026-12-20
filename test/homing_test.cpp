@@ -225,15 +225,24 @@ struct Rig {
                              reply(p.transfer, now, now + 1, value(p.transfer)), now + 1));
         now += 2;
     }
-    void toTrigger() {
+    void toTrigger(uint32_t expectedOffset = 0) {
         CHECK(prepare());
+        // EN86/ZH86 pp. 13–14 give these method bytes despite the I8/U8 conflict on p. 17.
+        static_assert(uint8_t(L::HomingMethod::NEGATIVE_LIMIT) == 17 &&
+                          uint8_t(L::HomingMethod::POSITIVE_LIMIT) == 18 &&
+                          uint8_t(L::HomingMethod::POSITIVE_ORIGIN) == 24 &&
+                          uint8_t(L::HomingMethod::NEGATIVE_ORIGIN) == 29,
+                      "homing method codes");
         const uint16_t indexes[] = {0x6098, 0x6099, 0x6099, 0x609a, 0x607c};
         const uint8_t subindexes[] = {0, 1, 2, 0, 0};
+        const uint32_t values[] = {uint32_t(request.method), 120, 30, 100, expectedOffset};
         for (unsigned i = 0; i < 5; ++i) {
             const L::PreparedHome p = next();
-            CHECK(p.ready && p.transfer.index == indexes[i] &&
-                  p.transfer.subindex == subindexes[i]);
+            CHECK(p.ready && p.transfer.direction == C::SdoDirection::DOWNLOAD &&
+                  p.transfer.index == indexes[i] && p.transfer.subindex == subindexes[i]);
             CHECK(p.transfer.size == (i == 0 ? 1 : 4));
+            for (unsigned byte = 0; byte < p.transfer.size; ++byte)
+                CHECK(p.transfer.data[byte] == uint8_t(values[i] >> (8u * byte)));
             settle(p);
             CHECK(axis.binding.configurationGeneration == 7 && reference.nativeKnown);
         }
@@ -246,8 +255,9 @@ struct Rig {
         CHECK(!L::beginHomeTrigger(home, live, target, axis, reference, now));
         saved.unchanged(home);
         const L::PreparedHome p = next();
-        CHECK(p.ready && p.transfer.index == 0x6040 && p.transfer.size == 2 &&
-              p.transfer.data[0] == 31);
+        CHECK(p.ready && p.transfer.direction == C::SdoDirection::DOWNLOAD &&
+              p.transfer.index == 0x6040 && p.transfer.subindex == 0 && p.transfer.size == 2 &&
+              p.transfer.data[0] == 0x1f && p.transfer.data[1] == 0);
         CHECK(p.transfer.channel.binding.configurationGeneration == 8);
     }
     void start() {
@@ -510,7 +520,7 @@ void validation() {
     active.reject();
     Rig qualifiedOffset;
     qualifiedOffset.evidence.offsetNative = qualifiedOffset.request.offsetNative = -1000000;
-    CHECK(qualifiedOffset.prepare());
+    qualifiedOffset.toTrigger(0xfff0bdc0u); // -1,000,000 as a signed 32-bit offset.
     Rig wrongBasis;
     wrongBasis.axis.nativeRateBasis = M::NativeRateBasis::COMMAND_INCREMENTS;
     wrongBasis.axis.nativeVelocityTime = M::TimeUnit::SECOND;

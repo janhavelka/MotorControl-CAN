@@ -1051,27 +1051,30 @@ void identityWidthVariants() {
     untouched.modelCode = 0xa55a;
     untouched.hardwareVersionWidth = 0x7f;
     const Saved<L::IdentityObservation> old(untouched);
-    // DECLARED_U16 with the measured one-byte reply: a width failure, and nothing is published.
-    {
+    // Let a declared-width 1009 through in the second case to exercise 100A independently.
+    for (unsigned failing = 1; failing <= 2; ++failing) {
         C::SdoClient owner;
         configure(owner);
         uint64_t now = 0;
         L::ReadContext c;
         CHECK(L::prepareIdentity(c, target(), 1, 0, 10000, options()));
         CHECK(exchange(owner, c, measuredIdentity[0], now).outcome == C::SdoOutcome::SUCCESS);
+        if (failing == 2)
+            CHECK(exchange(owner, c, declared1009, now).outcome == C::SdoOutcome::SUCCESS);
         CHECK(next(c, now).transfer.size == 2);
-        const C::SdoCompletion failed = exchange(owner, c, measuredIdentity[1], now);
+        const C::SdoCompletion failed = exchange(owner, c, measuredIdentity[failing], now);
         CHECK(failed.outcome == C::SdoOutcome::CLIENT_ABORT && failed.abortValid);
         CHECK(failed.abortCode == 0x06070010u && failed.size == 0);
         CHECK(failed.effectPossible && failed.effectUncertain && failed.clientAbortQueued);
         CHECK(c.state == M::ReadState::FAILED && c.outcome == M::ReadOutcome::REPLY_ERROR);
-        CHECK(c.uncertain && c.values[0].valid && !c.values[1].valid && c.values[1].raw == 0);
+        CHECK(c.uncertain && c.values[failing - 1].valid && !c.values[failing].valid && c.values[failing].raw == 0);
         CHECK(!L::getIdentity(c, target(), now, 1000, untouched));
         old.unchanged(untouched);
         M::Frame abort;
         C::SdoTxId abortId;
         CHECK(owner.nextTx(0, now, abort, abortId));
-        const uint8_t literal[8] = {0x80, 0x09, 0x10, 0x00, 0x10, 0x00, 0x07, 0x06};
+        const uint8_t indexLow = failing == 1 ? 0x09 : 0x0a;
+        const uint8_t literal[8] = {0x80, indexLow, 0x10, 0x00, 0x10, 0x00, 0x07, 0x06};
         CHECK(std::memcmp(abort.data, literal, 8) == 0 && owner.unresolved(0));
         // Nothing learned the width from that reply. The next default read still declares U16.
         L::ReadContext again;
@@ -1231,8 +1234,10 @@ const uint8_t measured607d00[8] = {0x4b, 0x7d, 0x60, 0x00, 0, 0, 0, 0};
 const uint8_t measured607d01[8] = {0x43, 0x7d, 0x60, 0x01, 0, 0, 0, 0x80};
 const uint8_t measured607d02[8] = {0x43, 0x7d, 0x60, 0x02, 0xff, 0xff, 0xff, 0x7f};
 const uint8_t measured60fe00[8] = {0x4b, 0xfe, 0x60, 0x00, 0, 0, 0, 0};
-// Synthetic: the one-byte forms of the EDS U8 with its default 2, a two-byte count whose high byte
-// is set, and 60FE:01/:02 words, which no retained record reached.
+// Trials 608 and 609 on 4 November and 840 and 941 on 16 December returned both children.
+const uint8_t measured60fe01[8] = {0x43, 0xfe, 0x60, 0x01, 0, 0, 0, 0};
+const uint8_t measured60fe02[8] = {0x43, 0xfe, 0x60, 0x02, 0, 0, 0, 0};
+// Synthetic counts and nonzero words distinguish the value from the mask.
 const uint8_t declared607d00[8] = {0x4f, 0x7d, 0x60, 0x00, 0x02, 0, 0, 0};
 const uint8_t declared60fe00[8] = {0x4f, 0xfe, 0x60, 0x00, 0x02, 0, 0, 0};
 const uint8_t wide607d00[8] = {0x4b, 0x7d, 0x60, 0x00, 0x02, 0x01, 0, 0};
@@ -1321,17 +1326,20 @@ void countWidthVariants() {
         CHECK(L::readDescriptor(0x607d, 0, table) && table.widthBytes == 1);
         CHECK(L::readDescriptor(0x60fe, 0, table) && table.widthBytes == 1);
     }
-    {
-        Reply* const replies[] = {&measured60fe00, &synthetic60fe01, &synthetic60fe02};
+    for (unsigned synthetic = 0; synthetic < 2; ++synthetic) {
+        Reply* const replies[] = {&measured60fe00, synthetic ? &synthetic60fe01 : &measured60fe01,
+                                  synthetic ? &synthetic60fe02 : &measured60fe02};
         L::DriverContext c;
-        groupRead(c, L::DriverGroup::IO_OUTPUT_COMMAND, measured, replies, 3);
+        CHECK(groupRead(c, L::DriverGroup::IO_OUTPUT_COMMAND, measured, replies, 3).outcome ==
+              C::SdoOutcome::SUCCESS);
         CHECK(c.read.values[0].object.widthBytes == 2 && c.read.values[1].object.widthBytes == 4 &&
               c.read.values[2].object.widthBytes == 4);
         L::IoObservation o = untouchedIo;
         CHECK(L::getIo(c, target(), 10, 1000, o));
         CHECK(o.group == L::DriverGroup::IO_OUTPUT_COMMAND && o.fieldCount == 3);
         CHECK(o.outputEntries == 0 && o.outputEntriesWidth == 2);
-        CHECK(o.outputValueRaw == 0x80010000u && o.outputMaskRaw == 0x00070000u);
+        CHECK(o.outputValueRaw == (synthetic ? 0x80010000u : 0u));
+        CHECK(o.outputMaskRaw == (synthetic ? 0x00070000u : 0u));
         CHECK(!o.outputMappingKnown && !o.electricalLevelsKnown);
     }
     // Both bytes of a two-byte count are kept, and the count bounds nothing: the plan stays four.

@@ -262,6 +262,7 @@ REVIEWED_BINDINGS = {
 
 # Require the asserted scenario and its public selector for shared preparations.
 SCENARIOS = {
+    ("read", "19"): ("allRowsAndRealOwner", []),
     ("read", "20"): ("realOwnerGroups", ["DriverGroup::DRIVER", "DriverGroup::SOFT_LIMITS",
                                          "DriverGroup::MOTION_PARAMETERS"]),
     ("read", "33"): ("positionTargetRead", ["DriverGroup::POSITION_TARGET"]),
@@ -318,14 +319,26 @@ def reviewed_binding_errors(bindings, ledger, tests):
                     expected.add(name if "." in name else family + "." + name)
                     if name.split(".")[-1] not in live:
                         errors.append(f"{label}: {case} missing call to {name}")
-                if scenario and (scenario not in asserted or
-                                 not scenario_selectors(text, scenario).issuperset(selectors)):
-                    errors.append(f"{label}: missing asserted scenario or selector in {case}.{scenario}")
+                if scenario:
+                    graph, _ = _source_call_graph(text)
+                    exercised = reachable(graph, {scenario})
+                    if (scenario not in asserted or
+                            not scenario_selectors(text, scenario).issuperset(selectors) or
+                            any(name.split(".")[-1] not in exercised for name in calls.split())):
+                        errors.append(f"{label}: missing asserted scenario, call or selector in {case}.{scenario}")
             role = "workflow" if facet == "manual" else facet
             if not matches_binding(group.get(key), role, family, expected, selectors):
                 errors.append(f"{label}: expected {sorted(expected)} and selectors {selectors}")
             if facet == "manual":
                 workflows[key] = expected
+
+    # Direct preparation calls also occur in refusal cases. Keep the owner
+    # scenarios that check staging, the trigger frame and subsequent cycles.
+    for case, request in (("move_absolute", "request"), ("move_relative", "relative")):
+        _, asserted, text = tests.get(("Position", case), (set(), set(), ""))
+        graph, _ = _source_call_graph(text)
+        if "golden" not in asserted or not {request, "downloadAt", "frameIs", "cycleAt"} <= graph.get("golden", set()):
+            errors.append(f"manual[position_parameters]: missing owner staging checks in {case}.golden")
 
     # The v2 operation index groups actual manual workflow claims by owner.
     # A group's union is never evidence for a particular EDS entry.

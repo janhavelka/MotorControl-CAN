@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "object_ledger": "docs/reference/lichuan_objects.json",
-  "purpose": "API evidence and ownership map only. Device facts, gates and separate read/setting/semantic/hardware coverage remain in the referenced single ledger. A family link does not claim that every manual semantic obligation is implemented.",
+  "purpose": "API evidence and v2 ownership map. See docs/reports/P7.md for driver leads, asserted behavior and specimen captures. The object ledger retains device facts, gates and coverage. A family link alone grants no workflow or hardware credit.",
   "families": [
     {
       "id": "Reads",
@@ -60,6 +60,32 @@
         {
           "command": "read",
           "entry": "prepareIdentity",
+          "implementation": [
+            "examples/common/ProbeApp.cpp"
+          ],
+          "api": "ProbeApp::requestOrdinaryRead/typed getters",
+          "dispatch": "ProbeApp::requestOrdinaryRead",
+          "console_dispatch": {
+            "path": "examples/common/ProbeConsole.cpp",
+            "function": "ProbeConsole::dispatchDevice"
+          }
+        },
+        {
+          "command": "read",
+          "entry": "prepareState",
+          "implementation": [
+            "examples/common/ProbeApp.cpp"
+          ],
+          "api": "ProbeApp::requestOrdinaryRead/typed getters",
+          "dispatch": "ProbeApp::requestOrdinaryRead",
+          "console_dispatch": {
+            "path": "examples/common/ProbeConsole.cpp",
+            "function": "ProbeConsole::dispatchDevice"
+          }
+        },
+        {
+          "command": "read",
+          "entry": "prepareConfig",
           "implementation": [
             "examples/common/ProbeApp.cpp"
           ],
@@ -664,6 +690,20 @@
         {
           "command": "move",
           "entry": "prepareMoveAbsolute",
+          "implementation": [
+            "examples/common/ProbeMotion.cpp",
+            "adapters/owner/LichuanAxisSession.cpp"
+          ],
+          "api": "ProbeMotion::requestMove/requestMoveReplacement/AxisSession",
+          "dispatch": "ProbeMotion::requestMove",
+          "console_dispatch": {
+            "path": "examples/common/ProbeConsoleMotion.cpp",
+            "function": "ProbeConsole::dispatchMotion"
+          }
+        },
+        {
+          "command": "move",
+          "entry": "prepareMoveRelative",
           "implementation": [
             "examples/common/ProbeMotion.cpp",
             "adapters/owner/LichuanAxisSession.cpp"

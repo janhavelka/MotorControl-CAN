@@ -16,8 +16,10 @@ and update [its progress row](PROGRESS.md) with the results.
   and factory restore is `2300=1`, both U16. Neither source defines the
   complete saved set or a flash completion delay. The DIP table omits the
   EDS 50 kbit/s rate. See [Q15 and Q16](../../device_conflicts.md).
-- [Node 1](../../bench/20261210-attended/README.md) read `6083=200` and
-  `2201=4000` after the first save and restart (115, 214–229). The second
+- After the first save (115) and restart (214), [node 1](../../bench/20261210-attended/README.md)
+  read `6083=200` in 217. The [raw record](../../bench/20261210-attended/runs.zip)
+  shows `2201=4000` in 234, operation 51, before operation 53 restored 1000.
+  The second
   session changed `1017` from 0 to 1000 ms and saved (244–247). After
   restart it read `6083=100`, `2201=1000` and `1017=1000` (294–307).
   Factory restore (489) stopped heartbeat. The 20-field

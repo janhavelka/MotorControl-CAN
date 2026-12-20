@@ -47,9 +47,15 @@ class OperationsTests(unittest.TestCase):
         self.assertEqual(202, len(summary["entries"]))
         self.assertEqual(193, summary["coverage"]["read_implemented"])
         self.assertEqual(15, summary["coverage"]["setting_implemented"])
+        self.assertEqual(23, summary["coverage"]["manual_operation_implemented"])
+        for facet in ("read", "setting", "operation", "manual_operation"):
+            self.assertEqual(0, summary["coverage"][facet + "_hardware_qualified"])
+        blocked = [p for p in summary["pending"] if p["facet"] == "setting_or_workflow"]
+        self.assertEqual(92, len(blocked))
+        self.assertTrue(all(p["status"] == "blocked" for p in blocked))
         self.assertFalse(summary["hardware_qualification_inferred"])
-        missing = {p["key"] for p in summary["pending"] if p["facet"] == "read"}
-        self.assertEqual({"0x605D:00", "0x2301:00", "0x2302:00"}, missing)
+        missing = [(p["key"], p["owner_prompt"]) for p in summary["pending"] if p["facet"] == "read"]
+        self.assertCountEqual([("0x605D:00", 31), ("0x2301:00", 32), ("0x2302:00", 32)], missing)
         position = next(row for row in summary["entries"] if row["key"] == "0x607A:00")
         self.assertEqual(position["facets"]["read"], dict(implemented=True, owner_prompt=33,
                                                          family="DriverSettings"))
@@ -260,6 +266,25 @@ class OperationsTests(unittest.TestCase):
                 self.assertIn(old, text)
                 edited = text.replace(old, new + " /* " + old + " */")
                 self.assertRejected(claim + ": missing asserted scenario", edits={path: edited})
+
+    def test_group_getter_in_another_scenario_does_not_cover_the_claim(self):
+        path = "test/reads_test.cpp"
+        source = (ROOT / path).read_text(encoding="utf-8")
+        start = source.index("void allRowsAndRealOwner()")
+        end = source.index("void preparationAndGetters()", start)
+        edited = source[:start] + source[start:end].replace("getConfig(", "otherGetter(") + source[end:]
+        self.assertIn("getConfig(", source[end:])
+        self.assertRejected("read[19]: missing asserted scenario", edits={path: edited})
+
+    def test_position_arithmetic_and_refusals_do_not_replace_owner_staging(self):
+        for case in ("move_absolute", "move_relative"):
+            path = "test/" + case + "_test.cpp"
+            source = (ROOT / path).read_text(encoding="utf-8")
+            for old, new in (("    golden();", "    // golden();"), ("downloadAt(", "otherCheck(")):
+                with self.subTest(case=case, removed=old):
+                    self.assertIn(old, source)
+                    self.assertRejected("missing owner staging checks in " + case,
+                                        edits={path: source.replace(old, new)})
 
     def test_descriptor_does_not_complete_manual_workflow(self):
         mapping = deepcopy(self.mapping)

@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "purpose": "Reviewed documentary dictionary; original claims retained; no implemented or firmware-qualified drive binding.",
+  "purpose": "Reviewed EDS and manual claims with separate semantic, read, setting and workflow evidence. The EDS does not bind an installed drive. See docs/reports/P7.md for the explicit CL86-C fixture, measured reply widths, consumer paths and outstanding tests.",
   "source_manifest": "docs/reference/SOURCES.json",
   "sources": [
     {

@@ -181,7 +181,8 @@ class PromptSequenceTests(unittest.TestCase):
         record["bytes"] = len(content)
         record["sha256"] = hashlib.sha256(content).hexdigest()
         path = (MAXON_SOURCES.parent / record["path"]).resolve()
-        return {MAXON_SOURCES: json.dumps(manifest)}, {path: content}, record["path"]
+        # Exercise the Git ignore check even when testing an exported source tree.
+        return {MAXON_SOURCES: json.dumps(manifest)}, {path: content, ROOT / ".git": b""}, record["path"]
 
     def check_ignore_returning(self, returncode):
         original_run = CHECKER.subprocess.run
@@ -364,7 +365,7 @@ class PromptSequenceTests(unittest.TestCase):
             driver = docs / "prompts/driver"
             for path in (driver, docs / "reports", docs / "bench"):
                 path.mkdir(parents=True)
-            for name in ("run.zip", "other.md"):
+            for name in ("run.zip", "other.md", "README.md"):
                 (docs / "bench" / name).touch()
             (docs / "reports/prompt_31.md").touch()
             for key in ("P7", "P8"):
@@ -374,7 +375,11 @@ class PromptSequenceTests(unittest.TestCase):
                     report.write_text("[run](../bench/run.zip)", encoding="utf-8")
                     self.assertEqual([], CHECKER.completion_errors(driver, key, row))
                     wrong = row.replace(key + ".md", "prompt_31.md")
-                    self.assertTrue(CHECKER.completion_errors(driver, key, wrong))
+                    self.assertIn(key + ": completion requires", " ".join(
+                        CHECKER.completion_errors(driver, key, wrong)))
+                    index = row.replace("run.zip", "README.md")
+                    self.assertEqual([key + ": progress cites bench evidence absent from " + report.name],
+                                     CHECKER.completion_errors(driver, key, index))
                     self.assertTrue(CHECKER.completion_errors(driver, key, row.replace("run.zip", "other.md")))
                     self.assertTrue(CHECKER.completion_errors(driver, key, row + " [extra](../../bench/other.md)"))
                     report.write_text("[run](../bench/other.md#trial-2)", encoding="utf-8")
