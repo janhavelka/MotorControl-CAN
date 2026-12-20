@@ -45,7 +45,11 @@ def strip_comments(text):
 def code_only(text):
     text = strip_comments(text)
     code = re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', '""', text)
-    if not re.search(r"^[ \t]*#[ \t]*(?:if|elif)[ \t]+[01][ \t]*$", code, re.M):
+    # A test invocation behind a literal false guard is not exercised. Limit
+    # this rule to a single statement or a flat block, leaving any else intact.
+    code = re.sub(r"\bif\s*(?:constexpr\s*)?\(\s*(?:false|0)\s*\)\s*(?:\{[^{}]*\}|[^;{}]+;)",
+                  " ", code)
+    if not re.search(r"^[ \t]*#[ \t]*(?:if|elif)\b[ \t]*(?:[01]|\([ \t]*[01][ \t]*\))[ \t]*$", code, re.M):
         return code
     # Ignore literally disabled branches, including nested directives. Keep
     # both possibilities for conditions that depend on the build environment.
@@ -58,6 +62,8 @@ def code_only(text):
                 lines.append(line)
             continue
         kind, condition = directive[1], directive[2].strip()
+        if condition.startswith("(") and condition.endswith(")"):
+            condition = condition[1:-1].strip()
         if kind in ("if", "ifdef", "ifndef"):
             branches.append((active, condition == "1"))
             active = active and condition != "0"
@@ -355,6 +361,15 @@ def reviewed_binding_errors(bindings, ledger, tests):
             if facet == "manual":
                 workflows[key] = expected
 
+    # Generic group tests use synthetic widths. Preserve the two measured
+    # dialect replays as independent evidence in the registered reads test.
+    _, asserted, text = tests.get(("Reads", "reads"), (set(), set(), ""))
+    graph, _ = _source_call_graph(text)
+    for scenario, getters in (("identityWidthVariants", {"getIdentity", "checkIdentity"}),
+                              ("countWidthVariants", {"getDriver", "getIo"})):
+        if scenario not in asserted or not getters <= graph.get(scenario, set()):
+            errors.append(f"reads: missing asserted replay or getter in {scenario}")
+
     # A direct call in a refusal case does not cover quantization or either
     # owner's successful staging, trigger frame and subsequent cycles.
     _, asserted, text = tests.get(("Position", "position_parameters"), (set(), set(), ""))
@@ -439,6 +454,12 @@ def registered_tests(root):
     return {name: targets.get(target, set()) for name, target in tests.items()}
 
 
+def coverage_fields(row, field):
+    """Keep reconciling other claims after validation reports a malformed facet."""
+    value = row.get(field)
+    return value if isinstance(value, dict) else {}
+
+
 def operation_facet_errors(row):
     """Keep conditional software workflow coverage separate from full semantics."""
     errors, key = [], str(row.get("key"))
@@ -465,7 +486,7 @@ def operation_facet_errors(row):
             if coverage["hardware_qualified"]:
                 errors.append(key + ": workflow hardware qualification is not admitted by the current evidence schema; "
                               "prompts 47/48 must establish retained qualification evidence before promotion")
-    if row.get("coverage", {}).get("implemented") and row.get("review", {}).get("gate_ids"):
+    if coverage_fields(row, "coverage").get("implemented") and row.get("review", {}).get("gate_ids"):
         errors.append(key + ": unresolved semantic gates cannot be silently promoted by operation coverage")
     return errors
 
@@ -587,16 +608,13 @@ def check(root=ROOT, mapping=None, ledger=None):
     for row in rows:
         key = row["key"]
         errors.extend(operation_facet_errors(row))
-        operation = row.get("operation_coverage")
-        operation = operation if isinstance(operation, dict) else {}
+        operation = coverage_fields(row, "operation_coverage")
+        semantic = coverage_fields(row, "coverage")
         item = {"key": key, "owner_prompt": row["owner_prompt"],
                 "descriptor": generation_disposition(row), "facets": {}}
         for facet, owner_field, coverage_field in (("read", "read_owner_prompt", "read_coverage"),
                                                   ("setting", "owner_prompt", "setting_coverage")):
-            coverage = row.get(coverage_field, {})
-            if not isinstance(coverage, dict):
-                # The ledger validator reports malformed facets. Keep inspecting other rows.
-                coverage = {}
+            coverage = coverage_fields(row, coverage_field)
             binding = bindings.get(facet, {}).get(str(row.get(owner_field)))
             family = binding_family(binding)
             item["facets"][facet] = {"implemented": False, **coverage,
@@ -616,14 +634,14 @@ def check(root=ROOT, mapping=None, ledger=None):
             if coverage.get("hardware_qualified"):
                 counts[facet + "_hardware_qualified"] += 1
         if (row.get("access_reviewed") in ("RW", "WO") and row.get("role") != "reserved"
-                and not row.get("setting_coverage", {}).get("implemented")):
+                and not item["facets"]["setting"]["implemented"]):
             pending.append({"key": key, "facet": "setting_or_workflow", "owner_prompt": row["owner_prompt"],
                             "status": "blocked" if row.get("review", {}).get("gate_ids") else "pending",
                             "gates": row.get("review", {}).get("gate_ids", []),
                             "reason": row.get("review", {}).get("next_evidence") or
                                       "No general typed setter is claimed; concrete operation-owned writes do not complete it."})
-        item["facets"]["semantic"] = row.get("coverage", {})
-        item["facets"]["operation"] = row.get("operation_coverage", {})
+        item["facets"]["semantic"] = semantic
+        item["facets"]["operation"] = operation
         if operation.get("implemented"):
             errors.append(key + ": EDS workflow requires its own reviewed binding and test")
             counts["operation_implemented"] += 1
@@ -631,7 +649,7 @@ def check(root=ROOT, mapping=None, ledger=None):
             counts["operation_host_tested"] += 1
         if operation.get("hardware_qualified"):
             counts["operation_hardware_qualified"] += 1
-        if not row.get("coverage", {}).get("implemented") and row.get("role") != "reserved":
+        if not semantic.get("implemented") and row.get("role") != "reserved":
             pending.append({"key": key, "facet": "semantic", "owner_prompt": row["owner_prompt"],
                             "status": "blocked" if row.get("review", {}).get("gate_ids") else "pending",
                             "gates": row.get("review", {}).get("gate_ids", []),
@@ -639,13 +657,13 @@ def check(root=ROOT, mapping=None, ledger=None):
         inventory.append(item)
     for row in ledger.get("manual_only", []):
         errors.extend(operation_facet_errors(row))
-        operation = row.get("operation_coverage")
-        operation = operation if isinstance(operation, dict) else {}
+        operation = coverage_fields(row, "operation_coverage")
+        semantic = coverage_fields(row, "coverage")
         binding = bindings.get("manual", {}).get(row["key"])
         family = binding_family(binding)
         if family is not None and family not in family_ids:
             errors.append(row["key"] + ": manual operation family missing")
-        if row.get("coverage", {}).get("implemented") and family is None:
+        if semantic.get("implemented") and family is None:
             errors.append(row["key"] + ": implemented manual obligation has no public family")
         if operation.get("implemented"):
             if family not in family_ids:
@@ -660,9 +678,9 @@ def check(root=ROOT, mapping=None, ledger=None):
         if operation.get("hardware_qualified"):
             counts["manual_operation_hardware_qualified"] += 1
         manual_inventory.append({"key": row["key"], "owner_prompt": row["owner_prompt"],
-                                 "family": family, "semantic": row["coverage"],
+                                 "family": family, "semantic": semantic,
                                  "operation": operation, "operation_scope": row.get("operation_scope")})
-        if not row.get("coverage", {}).get("implemented"):
+        if not semantic.get("implemented"):
             pending.append({"key": row["key"], "facet": "manual", "owner_prompt": row["owner_prompt"],
                             "status": "blocked" if row["review"]["gate_ids"] else "pending",
                             "gates": row["review"]["gate_ids"], "reason": row["review"]["decision"]})

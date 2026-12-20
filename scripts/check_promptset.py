@@ -100,7 +100,8 @@ def evidence_links(source, text, directory):
     fence = r"^ {0,3}(?P<fence>`{3,}|~{3,})[^\n]*\n.*?(?:^ {0,3}(?P=fence)[ \t]*$|\Z)"
     prose = re.sub(fence + r"|<!--.*?-->", "", text, flags=re.M | re.S)
     prose = re.sub(r"^(?: {4}|\t).*", "", prose, flags=re.M)
-    prose = re.sub(r"`[^`\n]*`", "", prose)
+    # A Markdown code span can contain shorter runs of literal backticks.
+    prose = re.sub(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", "", prose)
     for target in re.findall(r"\[[^\]\n]*\]\(([^)\n]+)\)", prose):
         name, _, fragment = unquote(target.strip().strip("<>")).partition("#")
         if not name or re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", name):

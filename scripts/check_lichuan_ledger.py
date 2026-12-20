@@ -167,7 +167,11 @@ def read_owner_errors(entry):
             return [label + "requires a resolved native read type"]
         return []
     if owner != 19:
-        return []
+        # I04 is the only remaining read group without an implementation.
+        # Its reads stay with the reviewed action owners, even while pending.
+        if owner in (31, 32) and owner == entry.get("owner_prompt"):
+            return []
+        return [label + "outside the reviewed standalone read assignments"]
     index, subindex = entry.get("index"), entry.get("subindex")
     # Preserve the bounded reviewed assignment independently of later groups.
     scalar_indexes = {0x1000, 0x1001, 0x1005, 0x1009, 0x100A, 0x1014,

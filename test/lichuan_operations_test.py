@@ -78,6 +78,25 @@ class OperationsTests(unittest.TestCase):
             self.assertEqual(count, summary["coverage"][facet + "_implemented"])
             self.assertEqual(count - 1, summary["coverage"][facet + "_host_tested"])
 
+    def test_malformed_coverage_preserves_unrelated_claims_and_pending_rows(self):
+        ledger = deepcopy(self.ledger)
+        rows = {e["key"]: e for obj in ledger["objects"] for e in obj["entries"]}
+        rows["0x607A:00"]["read_coverage"] = None
+        rows["0x6081:00"]["setting_coverage"] = True
+        rows["0x1000:00"]["coverage"] = False
+        ledger["manual_only"][0]["coverage"] = None
+        errors, summary = self.check(ledger=ledger)
+        for fragment in ("0x607A:00: read coverage", "0x6081:00: setting coverage",
+                         "0x1000:00: coverage fields", ledger["manual_only"][0]["key"] + ": coverage fields"):
+            self.assertIn(fragment, "\n".join(errors))
+        pending = {(item["key"], item["facet"]) for item in summary["pending"]}
+        self.assertIn(("0x607A:00", "read"), pending)
+        self.assertIn(("0x6081:00", "setting_or_workflow"), pending)
+        self.assertIn(("0x1000:00", "semantic"), pending)
+        self.assertIn((ledger["manual_only"][0]["key"], "manual"), pending)
+        self.assertEqual(192, summary["coverage"]["read_implemented"])
+        self.assertEqual(14, summary["coverage"]["setting_implemented"])
+
     def test_new_public_function_is_not_silently_unmapped(self):
         path = "include/MotorControlCAN/profiles/lichuan_c/Reads.h"
         self.assertRejected("function/overload inventory", edits={path: (ROOT / path).read_text() +
@@ -299,12 +318,24 @@ class OperationsTests(unittest.TestCase):
         self.assertIn("preparePositionParameters(", edited)
         self.assertRejected("missing asserted position arithmetic", edits={path: edited})
 
+    def test_generic_reads_do_not_replace_measured_width_replays(self):
+        path = "test/reads_test.cpp"
+        source = (ROOT / path).read_text(encoding="utf-8")
+        for scenario in ("identityWidthVariants", "countWidthVariants"):
+            with self.subTest(scenario=scenario):
+                invocation = f"    {scenario}();"
+                self.assertIn(invocation, source)
+                self.assertRejected("missing asserted replay or getter in " + scenario,
+                                    edits={path: source.replace(invocation, "")})
+
     def test_position_arithmetic_and_refusals_do_not_replace_owner_staging(self):
         for case in ("move_absolute", "move_relative"):
             path = "test/" + case + "_test.cpp"
             source = (ROOT / path).read_text(encoding="utf-8")
             for old, new in (("    golden();", "    // golden();"),
                              ("    golden();", "#if 0\n    golden();\n#endif"),
+                             ("    golden();", "    if (false) golden();"),
+                             ("    golden();", "    if (0) { golden(); }"),
                              ("downloadAt(", "otherCheck(")):
                 with self.subTest(case=case, removed=old):
                     self.assertIn(old, source)
@@ -314,9 +345,11 @@ class OperationsTests(unittest.TestCase):
     def test_literal_conditionals_preserve_active_scenarios(self):
         source = ("int main() {\n#if 0 // unused\n#if defined(DEBUG)\nunused();\n#endif\n"
                   "#elif 1\nactive();\n#else\nother();\n#endif\n"
-                  "#if 1\nalsoActive();\n#else\ninactive();\n#endif\n}\n")
+                  "#if 1\nalsoActive();\n#else\ninactive();\n#endif\n"
+                  "#if (0)\ninactive();\n#endif\n"
+                  "if (false) { unused(); } else fallback();\nif (ready) conditional();\n}\n")
         graph, _ = checker.call_graph([source])
-        self.assertEqual({"active", "alsoActive"}, graph["main"])
+        self.assertEqual({"active", "alsoActive", "fallback", "conditional"}, graph["main"])
 
     def test_descriptor_does_not_complete_manual_workflow(self):
         mapping = deepcopy(self.mapping)

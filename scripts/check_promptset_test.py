@@ -388,7 +388,8 @@ class PromptSequenceTests(unittest.TestCase):
                     self.assertTrue(CHECKER.completion_errors(driver, key, anchored.replace("trial-2", "trial-3")))
                     link = "[run](../bench/run.zip)"
                     for example in (f"```\n{link}\n```", f"~~~markdown\n{link}\n~~~",
-                                    f"    {link}", f"\t{link}", f"<!-- {link} -->"):
+                                    f"    {link}", f"\t{link}", f"<!-- {link} -->",
+                                    f"Example ``{link}``", f"Example ``use `run` {link}``"):
                         with self.subTest(example=example):
                             report.write_text(example, encoding="utf-8")
                             self.assertTrue(CHECKER.completion_errors(driver, key, row))

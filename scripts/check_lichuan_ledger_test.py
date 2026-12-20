@@ -46,6 +46,13 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(row["read_owner_prompt"], 19)
         self.assertEqual(validate_ledger(data), [])
 
+    def test_pending_reads_keep_their_reviewed_owners(self):
+        for key, wrong in (("0x605D:00", 32), ("0x2301:00", 31), ("0x2302:00", 47)):
+            with self.subTest(key=key):
+                data = self.changed()
+                entry(data, key)["read_owner_prompt"] = wrong
+                self.reject(data, key + ": read owner")
+
     def test_missing_or_null_read_owner_cannot_drop_a_readable_obligation(self):
         # Cover each read owner, including history and deferred PDO records.
         for key in ("0x1003:01", "0x1005:00", "0x2201:00", "0x2400:01",
