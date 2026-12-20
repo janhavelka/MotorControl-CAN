@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "purpose": "Reviewed EDS and manual claims with separate semantic, read, setting and workflow evidence. The EDS does not bind an installed drive. See docs/reports/P7.md for the explicit CL86-C fixture, measured reply widths, consumer paths and outstanding tests.",
+  "purpose": "Reviewed EDS and manual claims with separate semantic, read, setting and workflow evidence. The EDS does not bind an installed drive. See docs/reports/P7.md for the CL86-C fixture, measured replies, consumer paths and outstanding tests. For supply_voltage_applicability, Q19 in docs/device_conflicts.md records the EN86 and ZH86 page 4 panel drawings alongside the original C19 table and terminal claims. No supply range is selected.",
   "source_manifest": "docs/reference/SOURCES.json",
   "sources": [
     {

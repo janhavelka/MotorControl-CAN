@@ -1287,15 +1287,18 @@ void rpdoTargetTrial() {
     CHECK(!r.next().ready);
 }
 
-void rpdoSequenceReadbackAndFailures() {
+void rpdoSequenceReadback(uint8_t number, uint16_t comm, uint16_t map, uint16_t id, uint8_t type) {
     Rpdo r;
+    r.request.number = number;
+    r.request.cobId = id;
+    r.request.transmissionType = type;
     CHECK(r.prepare());
     const M::Binding before = r.base.binding;
     // The measured TPDO1 order: disable, count 0, the entry, count 1, type, event timer, enable.
-    const uint16_t index[7] = {0x1403, 0x1603, 0x1603, 0x1603, 0x1403, 0x1403, 0x1403};
+    const uint16_t index[7] = {comm, map, map, map, comm, comm, comm};
     const uint8_t sub[7] = {1, 0, 1, 0, 2, 5, 1};
     const uint8_t size[7] = {4, 1, 4, 1, 1, 2, 4};
-    const uint32_t value[7] = {0x80000501u, 0, 0x60400010u, 1, 255, 1000, 0x501};
+    const uint32_t value[7] = {0x80000000u | id, 0, 0x60400010u, 1, type, 1000, id};
     for (unsigned i = 0; i < 7; ++i) {
         const C::SdoTransfer t = r.step(0);
         CHECK(t.direction == C::SdoDirection::DOWNLOAD && t.step == i + 1 && t.index == index[i] &&
@@ -1307,30 +1310,34 @@ void rpdoSequenceReadbackAndFailures() {
     }
     CHECK(r.base.binding.configurationGeneration == before.configurationGeneration + 1);
     CHECK(r.context.state == L::PdoConfigurationState::READING_BACK && r.context.acknowledgedMask == 0x7f);
-    // Every written value read back at the next epoch: 1403:01, :02, :05, 1603:00, :01.
-    const uint16_t readIndex[5] = {0x1403, 0x1403, 0x1403, 0x1603, 0x1603};
+    // Every written value read back at the next epoch.
+    const uint16_t readIndex[5] = {comm, comm, comm, map, map};
     const uint8_t readSub[5] = {1, 2, 5, 0, 1};
-    const uint32_t stored[5] = {0x501, 255, 1000, 1, 0x60400010u};
+    const uint8_t readSize[5] = {4, 1, 2, 1, 4};
+    const uint32_t stored[5] = {id, type, 1000, 1, 0x60400010u};
     for (unsigned i = 0; i < 5; ++i) {
         const C::SdoTransfer t = r.step(stored[i]);
         CHECK(t.direction == C::SdoDirection::UPLOAD && t.step == 8 + i && t.index == readIndex[i] &&
-              t.subindex == readSub[i] && M::sameBinding(t.channel.binding, r.base.binding));
+              t.subindex == readSub[i] && t.size == readSize[i] && t.requirePreOperational &&
+              M::sameBinding(t.channel.binding, r.base.binding));
     }
     CHECK(r.context.state == L::PdoConfigurationState::SUCCEEDED && r.context.mapConfirmed && !r.context.uncertain);
     L::RpdoConfigurationResult result;
     CHECK(L::getRpdoConfiguration(r.context, r.base.reservation, r.base.binding, r.base.now, result));
-    CHECK(result.controlwordOnly && result.cobId == 0x501 && result.eventTimer == 1000 &&
-          result.transmissionType == 255 && result.number == 4);
+    CHECK(result.controlwordOnly && result.cobId == id && result.eventTimer == 1000 &&
+          result.transmissionType == type && result.number == number);
     CHECK(!r.next().ready); // Nothing more, nothing saved.
     // The one controlword frame: the stored COB-ID, length 2, 000B little-endian; 0006 too, nothing else.
     M::Frame frame;
     const M::Generation node = r.base.reservation.target.nodeGeneration;
     CHECK(L::prepareRpdoControlword(frame, r.context, r.base.reservation, r.base.binding, node, r.base.now,
                                     L::RpdoControlword::QUICK_STOP));
-    CHECK(frame.id == 0x501 && frame.dlc == 2 && frame.data[0] == 0x0b && frame.data[1] == 0 && !frame.extended &&
+    CHECK(frame.id == id && frame.dlc == 2 && frame.data[0] == 0x0b && frame.data[1] == 0 && !frame.extended &&
           !frame.rtr);
     CHECK(L::prepareRpdoControlword(frame, r.context, r.base.reservation, r.base.binding, node, r.base.now,
-                                    L::RpdoControlword::SHUTDOWN) && frame.data[0] == 0x06);
+                                    L::RpdoControlword::SHUTDOWN));
+    CHECK(frame.id == id && frame.dlc == 2 && frame.data[0] == 0x06 && frame.data[1] == 0 &&
+          !frame.extended && !frame.rtr);
     const M::Frame kept = frame;
     CHECK(refusedAs(L::prepareRpdoControlword(frame, r.context, r.base.reservation, r.base.binding, node, r.base.now,
                                               static_cast<L::RpdoControlword>(0x000f)),
@@ -1345,8 +1352,20 @@ void rpdoSequenceReadbackAndFailures() {
                                               L::RpdoControlword::QUICK_STOP),
                     M::ReadError::TARGET));
     CHECK(std::memcmp(&kept, &frame, sizeof frame) == 0);
+}
+void rpdoSequenceReadbackAndFailures() {
+    // Synthetic routes. The fixture reserves 201 and 202 for other traffic.
+    const uint8_t types[] = {254, 255};
+    for (uint8_t type : types) {
+        rpdoSequenceReadback(1, 0x1400, 0x1600, 0x203, type);
+        rpdoSequenceReadback(2, 0x1401, 0x1601, 0x301, type);
+        rpdoSequenceReadback(3, 0x1402, 0x1602, 0x401, type);
+        rpdoSequenceReadback(4, 0x1403, 0x1603, 0x501, type);
+    }
     // A readback that differs from the written value fails the sequence and keeps it uncertain.
     Rpdo m;
+    L::RpdoConfigurationResult result;
+    M::Frame frame;
     CHECK(m.prepare());
     for (unsigned i = 0; i < 7; ++i)
         m.step(0);

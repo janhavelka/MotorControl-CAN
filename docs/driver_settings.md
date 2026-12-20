@@ -236,10 +236,11 @@ manual claims admit (EN86/ZH86 p11 says 0..65535, p18 400..51200); 0..399 and
 `2100` bit, and `2100` reporting the drive released, so the command scale never
 changes under torque. No save is sent.
 
-A matching readback proves the stored word only. When the drive applies the new
-value (at once, at the next enable or only after a power cycle) and how many command
-pulses then make one motor turn are unmeasured (Q04); only `2201=1000` with 1000
-pulses per turn was measured (node 1, 2026-11-03). The call advances the
+A matching readback proves the stored word only. [9 December runs 032 and 064](bench/20261209-attended/README.md)
+measured about 100 turns for +100,000 pulses on each CL86-C at `2201=1000`.
+This extends the 3 November observation on node 1. It leaves the activation
+point and scale after other changes open under [Q04](device_conflicts.md).
+The call advances the
 configuration generation like every explicit setting, so prepared targets go stale,
 and retained positions are in the old scale. Prompt 59's grid uses five values
 inside the overlap (1000, 4000, 10000, 25600, 51200), not a range sweep.

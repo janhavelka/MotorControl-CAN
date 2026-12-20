@@ -179,7 +179,10 @@ command boundaries and failed-build evidence retention without installing an SDK
 
 
 The quick/full operation gate runs `python scripts/check_lichuan_operations.py`.
-Use `--json` for pending ledger obligations and per-row facets. Its finite source
+Use `--json` for pending ledger obligations and per-row facets. Each recorded
+read or setting retains its documentation, implementation, host-test and
+hardware flags. Totals count implementation, host tests and hardware
+qualification independently across the four facets. The source
 scanner checks the repository's free-function declaration convention, implementation,
 registered native tests, working console bridges and six offline Python plans;
 it does not replace compilation, behavioral execution or device qualification.

@@ -48,7 +48,8 @@ class OperationsTests(unittest.TestCase):
         self.assertEqual(193, summary["coverage"]["read_implemented"])
         self.assertEqual(15, summary["coverage"]["setting_implemented"])
         self.assertEqual(23, summary["coverage"]["manual_operation_implemented"])
-        for facet in ("read", "setting", "operation", "manual_operation"):
+        for facet, tested in (("read", 193), ("setting", 15), ("operation", 0), ("manual_operation", 23)):
+            self.assertEqual(tested, summary["coverage"][facet + "_host_tested"])
             self.assertEqual(0, summary["coverage"][facet + "_hardware_qualified"])
         blocked = [p for p in summary["pending"] if p["facet"] == "setting_or_workflow"]
         self.assertEqual(92, len(blocked))
@@ -57,10 +58,25 @@ class OperationsTests(unittest.TestCase):
         missing = [(p["key"], p["owner_prompt"]) for p in summary["pending"] if p["facet"] == "read"]
         self.assertCountEqual([("0x605D:00", 31), ("0x2301:00", 32), ("0x2302:00", 32)], missing)
         position = next(row for row in summary["entries"] if row["key"] == "0x607A:00")
-        self.assertEqual(position["facets"]["read"], dict(implemented=True, owner_prompt=33,
+        self.assertEqual(position["facets"]["read"], dict(documented=True, implemented=True, host_tested=True,
+                                                         hardware_qualified=False, owner_prompt=33,
                                                          family="DriverSettings"))
         for row in summary["entries"]:
             self.assertFalse(row["facets"]["semantic"]["hardware_qualified"])
+
+    def test_implementation_does_not_imply_host_evidence(self):
+        ledger = deepcopy(self.ledger)
+        rows = {e["key"]: e for obj in ledger["objects"] for e in obj["entries"]}
+        rows["0x607A:00"]["read_coverage"]["host_tested"] = False
+        rows["0x6081:00"]["setting_coverage"]["host_tested"] = False
+        errors, summary = self.check(ledger=ledger)
+        self.assertEqual([], errors)
+        entries = {item["key"]: item["facets"] for item in summary["entries"]}
+        for key, facet, count in (("0x607A:00", "read", 193), ("0x6081:00", "setting", 15)):
+            self.assertTrue(entries[key][facet]["implemented"])
+            self.assertFalse(entries[key][facet]["host_tested"])
+            self.assertEqual(count, summary["coverage"][facet + "_implemented"])
+            self.assertEqual(count - 1, summary["coverage"][facet + "_host_tested"])
 
     def test_new_public_function_is_not_silently_unmapped(self):
         path = "include/MotorControlCAN/profiles/lichuan_c/Reads.h"
@@ -276,15 +292,31 @@ class OperationsTests(unittest.TestCase):
         self.assertIn("getConfig(", source[end:])
         self.assertRejected("read[19]: missing asserted scenario", edits={path: edited})
 
+    def test_moves_do_not_replace_position_arithmetic(self):
+        path = "test/position_parameters_test.cpp"
+        source = (ROOT / path).read_text(encoding="utf-8")
+        edited = source.replace("    nativeRangesAndQuantization();", "")
+        self.assertIn("preparePositionParameters(", edited)
+        self.assertRejected("missing asserted position arithmetic", edits={path: edited})
+
     def test_position_arithmetic_and_refusals_do_not_replace_owner_staging(self):
         for case in ("move_absolute", "move_relative"):
             path = "test/" + case + "_test.cpp"
             source = (ROOT / path).read_text(encoding="utf-8")
-            for old, new in (("    golden();", "    // golden();"), ("downloadAt(", "otherCheck(")):
+            for old, new in (("    golden();", "    // golden();"),
+                             ("    golden();", "#if 0\n    golden();\n#endif"),
+                             ("downloadAt(", "otherCheck(")):
                 with self.subTest(case=case, removed=old):
                     self.assertIn(old, source)
                     self.assertRejected("missing owner staging checks in " + case,
                                         edits={path: source.replace(old, new)})
+
+    def test_literal_conditionals_preserve_active_scenarios(self):
+        source = ("int main() {\n#if 0 // unused\n#if defined(DEBUG)\nunused();\n#endif\n"
+                  "#elif 1\nactive();\n#else\nother();\n#endif\n"
+                  "#if 1\nalsoActive();\n#else\ninactive();\n#endif\n}\n")
+        graph, _ = checker.call_graph([source])
+        self.assertEqual({"active", "alsoActive"}, graph["main"])
 
     def test_descriptor_does_not_complete_manual_workflow(self):
         mapping = deepcopy(self.mapping)

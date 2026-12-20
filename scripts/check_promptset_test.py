@@ -386,8 +386,14 @@ class PromptSequenceTests(unittest.TestCase):
                     anchored = row.replace("run.zip", "other.md#trial-2")
                     self.assertEqual([], CHECKER.completion_errors(driver, key, anchored))
                     self.assertTrue(CHECKER.completion_errors(driver, key, anchored.replace("trial-2", "trial-3")))
-                    report.write_text("```\n[run](../bench/run.zip)\n```", encoding="utf-8")
-                    self.assertTrue(CHECKER.completion_errors(driver, key, row))
+                    link = "[run](../bench/run.zip)"
+                    for example in (f"```\n{link}\n```", f"~~~markdown\n{link}\n~~~",
+                                    f"    {link}", f"\t{link}", f"<!-- {link} -->"):
+                        with self.subTest(example=example):
+                            report.write_text(example, encoding="utf-8")
+                            self.assertTrue(CHECKER.completion_errors(driver, key, row))
+                            report.write_text(example + "\n\n" + link, encoding="utf-8")
+                            self.assertEqual([], CHECKER.completion_errors(driver, key, row))
 
     def test_corrupt_allocation_and_unrelated_completion_are_checked_in_the_live_plan(self):
         prompt = SEQUENCE.parent / "P7_coverage.md"

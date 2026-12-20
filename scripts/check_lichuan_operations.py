@@ -44,7 +44,30 @@ def strip_comments(text):
 
 def code_only(text):
     text = strip_comments(text)
-    return re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', '""', text)
+    code = re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', '""', text)
+    if not re.search(r"^[ \t]*#[ \t]*(?:if|elif)[ \t]+[01][ \t]*$", code, re.M):
+        return code
+    # Ignore literally disabled branches, including nested directives. Keep
+    # both possibilities for conditions that depend on the build environment.
+    lines, branches = [], []
+    active = True
+    for line in code.splitlines(keepends=True):
+        directive = re.match(r"\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b(.*)", line)
+        if not directive:
+            if active:
+                lines.append(line)
+            continue
+        kind, condition = directive[1], directive[2].strip()
+        if kind in ("if", "ifdef", "ifndef"):
+            branches.append((active, condition == "1"))
+            active = active and condition != "0"
+        elif branches and kind == "endif":
+            active, _ = branches.pop()
+        elif branches:
+            parent, taken = branches[-1]
+            active = parent and not taken and condition != "0"
+            branches[-1] = parent, taken or condition == "1"
+    return "".join(lines)
 
 
 def free_function_code(text):
@@ -332,8 +355,13 @@ def reviewed_binding_errors(bindings, ledger, tests):
             if facet == "manual":
                 workflows[key] = expected
 
-    # Direct preparation calls also occur in refusal cases. Keep the owner
-    # scenarios that check staging, the trigger frame and subsequent cycles.
+    # A direct call in a refusal case does not cover quantization or either
+    # owner's successful staging, trigger frame and subsequent cycles.
+    _, asserted, text = tests.get(("Position", "position_parameters"), (set(), set(), ""))
+    graph, _ = _source_call_graph(text)
+    arithmetic = "nativeRangesAndQuantization"
+    if arithmetic not in asserted or "preparePositionParameters" not in reachable(graph, {arithmetic}):
+        errors.append("manual[position_parameters]: missing asserted position arithmetic")
     for case, request in (("move_absolute", "request"), ("move_relative", "relative")):
         _, asserted, text = tests.get(("Position", case), (set(), set(), ""))
         graph, _ = _source_call_graph(text)
@@ -552,8 +580,9 @@ def check(root=ROOT, mapping=None, ledger=None):
     family_map = {f["id"]: f for f in families}
     if set(bindings.get("manual", {})) != {r["key"] for r in ledger.get("manual_only", [])}:
         errors.append("manual API/pending inventory differs from the reviewed ledger")
-    counts = Counter(read_hardware_qualified=0, setting_hardware_qualified=0,
-                     operation_hardware_qualified=0, manual_operation_hardware_qualified=0)
+    counts = Counter({facet + "_" + status: 0
+                      for facet in ("read", "setting", "operation", "manual_operation")
+                      for status in ("implemented", "host_tested", "hardware_qualified")})
     pending, inventory, manual_inventory = [], [], []
     for row in rows:
         key = row["key"]
@@ -565,9 +594,12 @@ def check(root=ROOT, mapping=None, ledger=None):
         for facet, owner_field, coverage_field in (("read", "read_owner_prompt", "read_coverage"),
                                                   ("setting", "owner_prompt", "setting_coverage")):
             coverage = row.get(coverage_field, {})
+            if not isinstance(coverage, dict):
+                # The ledger validator reports malformed facets. Keep inspecting other rows.
+                coverage = {}
             binding = bindings.get(facet, {}).get(str(row.get(owner_field)))
             family = binding_family(binding)
-            item["facets"][facet] = {"implemented": coverage.get("implemented", False),
+            item["facets"][facet] = {"implemented": False, **coverage,
                                       "owner_prompt": row.get(owner_field), "family": family}
             if facet == "read" and row.get(owner_field) is not None and not coverage.get("implemented"):
                 pending.append({"key": key, "facet": facet, "owner_prompt": row[owner_field],
@@ -579,6 +611,8 @@ def check(root=ROOT, mapping=None, ledger=None):
                 else:
                     errors.extend(binding_errors(binding, facet, family_map, key))
                 counts[facet + "_implemented"] += 1
+            if coverage.get("host_tested"):
+                counts[facet + "_host_tested"] += 1
             if coverage.get("hardware_qualified"):
                 counts[facet + "_hardware_qualified"] += 1
         if (row.get("access_reviewed") in ("RW", "WO") and row.get("role") != "reserved"
@@ -593,6 +627,8 @@ def check(root=ROOT, mapping=None, ledger=None):
         if operation.get("implemented"):
             errors.append(key + ": EDS workflow requires its own reviewed binding and test")
             counts["operation_implemented"] += 1
+        if operation.get("host_tested"):
+            counts["operation_host_tested"] += 1
         if operation.get("hardware_qualified"):
             counts["operation_hardware_qualified"] += 1
         if not row.get("coverage", {}).get("implemented") and row.get("role") != "reserved":
@@ -619,6 +655,8 @@ def check(root=ROOT, mapping=None, ledger=None):
             counts["manual_operation_implemented"] += 1
         elif isinstance(binding, dict) and binding.get("role") == "workflow" and binding.get("entries"):
             errors.append(row["key"] + ": public workflow entry evidence lost its implemented operation facet")
+        if operation.get("host_tested"):
+            counts["manual_operation_host_tested"] += 1
         if operation.get("hardware_qualified"):
             counts["manual_operation_hardware_qualified"] += 1
         manual_inventory.append({"key": row["key"], "owner_prompt": row["owner_prompt"],

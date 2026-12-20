@@ -43,7 +43,7 @@ AgentCore reads this exact uppercase state when it has no review commit.
 
 ## Source checks
 
-- MotorControl-RS `4ccd9f30` was clean at P7 review.
+- MotorControl-RS `607b9e62` was clean at final P7 review. The owner code is unchanged since the initial P7 audit at `4ccd9f30`.
   In `examples/common/RtuBusOwner.cpp`, keep
   `BusOwner::admitUrgent` separate from reply validation and uncertainty
   in `BusOwner::collect`.

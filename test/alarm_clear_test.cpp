@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Packet 17: the explicit alarm clear through the real owner and SDO client, with synthetic
-// traffic only. Host evidence: no drive has run any of this.
+// traffic only. Selected replies reproduce observations from the CL86-C bench.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -28,7 +28,7 @@ uint16_t written(L::AlarmClearMethod method) {
     return method == L::AlarmClearMethod::CONTROLWORD_BIT7 ? CONTROL : CLEAR;
 }
 // 6041 as node 1 reported it on 2026-11-13: C018 with the FF05 alarm (bit 3 set, low bits 000), 8010 after
-// the 2301 clear (trial 5323), and 8050, the 0x50 pattern of every measured release.
+// the 2301 clear (trial 5323), and 8050 after the controlword reset (trial 5352).
 const uint16_t ALARMED_STATUS = 0xc018, CLEARED_STATUS = 0x8010, RELEASED_STATUS = 0x8050;
 
 M::Status attempt(Rig& r, L::ActionContext& action) {
@@ -463,17 +463,17 @@ void controlwordMethod() {
     empty.unchanged(refused);
 }
 
-// A call that names no method writes the controlword reset, the default since 2026-11-13: on two
-// specimens of one firmware it cleared FF05 in mode 3 and left 6041=8050, 2100=0011 11 of 11 times,
-// where the 2301 method left 8010/0001 (bench report of that day). Exact frames to node 1:
-// 2B 40 60 00 80 00 00 00, then 2B 40 60 00 00 00 00 00, and no 2301 byte. The bench's mode 3 report
-// completes it. OBJECT_2301 stays selectable by name and still writes 2301.
+// The default method writes only 6040. In the November series 54–122, the
+// eleven released reports were follow-ups. The earlier 2100 read in 5352
+// still showed 0001 when the subsequent 6041 read returned 8050.
 void defaultIsControlword() {
     const uint8_t words[2][8] = {{0x2b, 0x40, 0x60, 0, 0x80, 0, 0, 0}, {0x2b, 0x40, 0x60, 0, 0, 0, 0, 0}};
-    for (unsigned mode3 = 0; mode3 < 2; ++mode3) {
+    enum Report { MODE_ONE, RELEASED_WITH_RESIDUAL_ERROR, DECEMBER_CLEAR };
+    const Report reports[] = {MODE_ONE, RELEASED_WITH_RESIDUAL_ERROR, DECEMBER_CLEAR};
+    for (Report report : reports) {
         Rig r;
         r.clearMethod = L::AlarmClearMethod::CONTROLWORD_BIT7; // Only Rig::commands' expectation.
-        if (mode3) {
+        if (report != MODE_ONE) {
             r.errorRegister = 0x81;
             r.statusword = ALARMED_STATUS;
             r.acquire(LATCHED_ALARM, 3);
@@ -488,9 +488,20 @@ void defaultIsControlword() {
               action.actionKind == M::ActionKind::CLEAR_ALARM && action.incident.present);
         const unsigned from = r.wire.sentCount;
         r.commands(action, false);
-        if (mode3) {
+        if (report == DECEMBER_CLEAR) {
+            // Runs 171, 181, 189, 204 and 288. Keep the incident separate from the final ERRORS read.
+            r.statusword = 0x8050;
+            r.cycle(action, 0x0001, 0, 0, 3);
+            CHECK(action.observations == 1 && action.monitorObservation.monitor == 0x0001 &&
+                  action.statusObservation.statusword == 0x8050 && action.statusObservation.modeRaw == 3);
+            CHECK(action.extraObservation.block == L::StateBlock::ERRORS &&
+                  action.extraObservation.errorRegister == 0 && action.extraObservation.errorCode == 0);
+            CHECK(action.incident.errorRegister == 0x81 && action.incident.errorCode == 0xff05);
+        } else if (report == RELEASED_WITH_RESIDUAL_ERROR) {
+            // Synthetic follow-up with a nonzero diagnostic code.
             r.statusword = RELEASED_STATUS;
             r.cycle(action, uint16_t(IN_PLACE | RELEASED), 0, 0xff05, 3);
+            CHECK(action.extraObservation.errorCode == 0xff05 && action.extraObservation.errorRegister == 0x81);
         } else {
             r.cycle(action);
         }

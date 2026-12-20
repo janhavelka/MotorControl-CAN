@@ -19,8 +19,7 @@ and update [its progress row](PROGRESS.md) with the results.
 - After the first save (115) and restart (214), [node 1](../../bench/20261210-attended/README.md)
   read `6083=200` in 217. The [raw record](../../bench/20261210-attended/runs.zip)
   shows `2201=4000` in 234, operation 51, before operation 53 restored 1000.
-  The second
-  session changed `1017` from 0 to 1000 ms and saved (244–247). After
+  The second session changed `1017` from 0 to 1000 ms and saved (244–247). After
   restart it read `6083=100`, `2201=1000` and `1017=1000` (294–307).
   Factory restore (489) stopped heartbeat. The 20-field
   backup matched after restart despite changes to `1017/2100/6041/6061`.
@@ -30,7 +29,8 @@ and update [its progress row](PROGRESS.md) with the results.
   heartbeat `705 7F`. The console refused `useaddr 5` locally (382).
   No recorded SDO reply identified the drive at 5. A boot-up could have
   been missed. After the power cycle node 1 returned `2203=0` (393).
-  With DIP node 1, a stored 5 coexisted with replies at 1 (356, 478–479).
+  With DIP node 1, a stored 5 coexisted with replies at 1 (356 and 478).
+  Run 479 restored the stored value to 0.
   Runs 443–459 checked both drives at 500 kbit/s and again at 1 Mbit/s.
 - [16 December](../../bench/20261216-targets/README.md) runs 848 and 850
   read `2300` as 2 and 0. Node 2 received one save (870) and retained
