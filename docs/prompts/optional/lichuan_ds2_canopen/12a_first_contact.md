@@ -1,12 +1,13 @@
 # 12a — First-contact questions
 
 Execute this stage under the [execution contract](execution_contract.md).
-Status: NOT STARTED. Hardware NOT TESTED. Runs only when an exact DS2-family fixture and applicable user
-authorization exist and the owner-absence rules of [COMMON.md](../../COMMON.md) no longer apply. It grants no
-authorization and never uses the CL86-C bench. Each question records one evidence path under canopen_shared 02
+Status: NOT STARTED. Hardware NOT TESTED. Run only on an exact DS2-family
+fixture with owner attendance and applicable user authorization. Follow the
+[family bench requirements](../canopen_shared/02_profile_integration_contract.md#family-bench-requirements).
+Never use the CL86-C bench. Each question records one evidence path under canopen_shared 02
 "First-contact questions": a production route that admits it (named with its prerequisites), applicable vendor
 evidence, or a separately assigned, reviewed experiment; otherwise it is NOT RUN with the evidence it still needs.
-A production route is the `ds2` console route (which needs S4) or an installed example that calls the public API
+A production route is the `ds2` console route (when the console can read DS2) or an installed example that calls the public API
 through the real owner; without either the question is NOT RUN, and no raw read or frame path is created. Q1 and
 Q2a run after 03, Q2b after 09, Q3 after 04, Q4..Q7 after 05, the others after their stage. Software stages never
 wait for it.
@@ -69,8 +70,8 @@ wait for it.
      protective bound; the bound holds even if the index never appears, a switch is not detected or the drive does
      not stop on either, and the same applies to any switch whose detection or stopping effect is under test. Without
      the bound its mode needs the question is NOT RUN.
-   - Acquiring and wiring a DS2-family fixture is an owner action: while the owner is away it is a row in the
-     [deferred table](../../README.md#deferred-to-owner-return), with these questions as the cases it unlocks.
+   - Record fixture acquisition and wiring as owner actions in the DS2 stage report
+     and family progress file. Name the questions each action unlocks.
 
 ## Deliver
 

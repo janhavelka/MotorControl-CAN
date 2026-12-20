@@ -34,7 +34,7 @@ The two layouts are never merged: equal object numbers do not mean equal objects
 | --- | --- | --- |
 | 01 | [Evidence, scope and coverage ledger](01_evidence_and_coverage.md) | Preserved pack; canopen_shared 01 inventory; no hardware |
 | 02 | [Object ledger and generated tables](02_object_ledger.md) | 01; two layout scopes, reviewed access policy, seam S7; MO-D02/D08/D09 |
-| 02b | [Profile registration, probe and console family](02b_profile_registration.md) | 02; seams S1, S2, S3, S6, S10; console Blocked until S4 (prompt 64) |
+| 02b | [Profile registration, probe and console family](02b_profile_registration.md) | 02; seams S1, S2, S3, S6, S10; console requires profile-neutral reads |
 | 03 | [Identity, layout selection, typed reads and capabilities](03_identity_and_reads.md) | 02b; no universal probe; MO-D01/D27 |
 | 04 | [State machine, enable, release, fault reset and stops](04_state_machine_and_stops.md) | 02b-03; MO-D05/D06/D19/D24/D28/D33; prompt 57 for common enable/release names |
 | 05 | [Units and finite profile position](05_units_and_position.md) | 03-04; MO-D03/D20/D31; two-deep set-point buffer |
@@ -44,7 +44,7 @@ The two layouts are never merged: equal object numbers do not mean equal objects
 | 09 | [PDO, SYNC, EMCY and network events](09_pdo_sync_emcy.md) | 03-04; MO-D10/D12/D13/D14/D19/D26; seam S13 claimed and landed here unless another family holds it |
 | 10 | [Q program modes -1 and -2](10_q_programs.md) | 04, 08's settings context, 09; mode -2 refused in this set; MO-D18 segments, MO-D20 register mapping |
 | 11 | [Commissioning, communication, watchdog and persistence](11_commissioning_and_persistence.md) | 03-04, 08, 09, 10; MO-D11/D16/D17/D18/D23 |
-| 12 | [Console and mixed-profile integration](12_console_and_integration.md) | Implemented subsets of 02b-11; prompts 64 and 65 when landed |
+| 12 | [Console and mixed-profile integration](12_console_and_integration.md) | Implemented subsets of 02b-11; axis table and components (64–65) |
 | 13 | [TSM/TXM-C 2010 object layout](13_tsm_txm_layout.md) | 02-12 contexts; MO-D02/D29/D30/D32; Part B needs a current TSM/TXM manual |
 | 14a | [First-contact questions](14a_first_contact.md) | An identified MOONS' fixture and authorization; owner present |
 | 14 | [Physical qualification and release reconciliation](14_qualification_and_release.md) | Software closeout any time; hardware only with 14a fixture |
@@ -89,7 +89,7 @@ reviewed SDO reuse policy (MOONS' starts with `NONE`) and S13
 SYNC and NMT-broadcast effect admission (stage 09; its default deny, like S3's, lands with S2). A claimed seam is extended or waited for, never rebuilt. S8 (shared
 CiA 402 helpers) is extracted only when MOONS' and the other caller need identical evidenced semantics. S4
 (prompt 64 common axis table), S5 (prompt 65 package components) and S9 (prompt 63 second protocol) are
-consumed only from their prompts. Until S4 lands, every MOONS' console entry, common-verb dispatch and API/CLI
+consumed only from their prompts. Until console reads support other profiles, every MOONS' console entry, common-verb dispatch and API/CLI
 parity test is Blocked; the API-level routes, owner tests and checkers proceed. S11 (host heartbeat producer)
 does not help MOONS': no MOONS' document declares a heartbeat consumer 0x1016 (MO-D11), so a host heartbeat
 gives the drive nothing to supervise; its only documented host-loss reaction is the 0x2060 watchdog fed by

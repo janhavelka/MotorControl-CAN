@@ -50,7 +50,7 @@ the next. Creating this promptset does not execute it. The family was
 | 08 | [I/O, brake, encoder and drive settings](08_io_and_settings.md) | 03, 04 `released` predicate, 05; DS-D24..D28, D30, D31; most vendor functions unreachable |
 | 09 | [PDO, SYNC, EMCY and heartbeat observation](09_pdo_sync_emcy.md) | 03, and 04's `released` predicate for the ordinary NMT rows (02b's owner deny until each row lands); DS-D06, D07, D19, D32; maps unqualified under a declared PDO actor; no remap, no RPDO; prompt 57's bootstrap Enter Pre-operational for a Stopped node; NMT admission rechecked at hand-off (S13) |
 | 10 | [Communication settings and persistence](10_communication_persistence.md) | 03, 08 settings context, 09; DS-D20, D22, D23; restore records keyed by interface, node, profile, model, suffix and generations, with the originating operation's end generations; the explicit record restore |
-| 11 | [Console and mixed-profile integration](11_console_integration.md) | Implemented subsets of 02b..10; prompts 64 and 65 when landed; shared-interface positive tests after S13 (SYNC and node-0 NMT); isolated identifier evidence carries only by an unchanged session or a reviewed quiescent attachment |
+| 11 | [Console and mixed-profile integration](11_console_integration.md) | Implemented subsets of 02b..10; common axis session and packages (64–65); shared-interface positive tests after S13 (SYNC and node-0 NMT); isolated identifier evidence carries only by an unchanged session or a reviewed quiescent attachment |
 | 12a | [First-contact questions](12a_first_contact.md) | Optional when a DS2 fixture and authorization exist; each question after its route |
 | 12 | [Qualification and release reconciliation](12_qualification_release.md) | Software closeout after 11; physical work needs a DS2 fixture |
 
@@ -103,11 +103,11 @@ The [review decisions](audit_application.md) record all five rounds from 19 Nove
 
 | Seam ([table](../canopen_shared/README.md)) | This family |
 | --- | --- |
-| S1 inventory, S2 binding profile and foreign refusal, S6 console and JSONL profile | 02b lands or extends them; S6's console part waits for S4 |
+| S1 inventory, S2 binding profile and foreign refusal, S6 console and JSONL profile | 02b lands or extends them; S6's console part needs profile-neutral console reads |
 | S7 per-family ledger, generator and operation checker, with the first header's package entries | 02 lands or extends it, package entries in the commit of the first DS2 headers |
 | S3 per-binding best-effort stop shape | Default deny in the S2 commit (02b), before any DS2 binding is admitted; 04 opts in DS2's shape under `DS-DEC-3` only with its every-state review |
 | S8 shared CiA 402 helpers | 04 reviews; only an identical, evidenced helper is extracted |
-| S4 axis table and session, S5 package components | Consumed only after [prompt 64](../../archive/v2/64_common_axis_interface.md) and [prompt 65](../../archive/v2/65_application_package.md) |
+| S4 axis table and session, S5 package components | Reuse the [session](../../../reports/prompt_64.md) and [components](../../../reports/prompt_65.md). Verify both consumers. |
 | S9 second protocol on one interface | Not needed: DS2 is CANopen; [prompt 63](../../archive/v2/63_mixed_protocols.md) stays its owner |
 | S10 reviewed SDO reuse per binding | 02b lands or extends it; DS2 bindings keep `NONE` until a reviewed marker decision, separate from `DS-DEC-1` |
 | S11 host heartbeat producer, S12 RTR node guarding | Not needed: DS2 documents no `1016` consumer and no node guarding (DS-D32) |
@@ -120,4 +120,5 @@ use, beside the [Lichuan C extensions contract](../lichuan_c_extensions/executio
 mode select per profile), [60](../../archive/v2/60_user_units.md) (user
 units), [62](../../archive/v2/62_stop_line.md) (wired stop and host loss), [70](../../archive/v2/70_startup_settings_reboot.md) and
 [75](../../archive/v2/75_runtime_node_table.md) (expected product identity per node), [73](../../archive/v2/73_timing_freshness_guards.md)
-(optional guards) and [77](../../archive/v2/77_switch_ready_homing_limits.md) (limit and homing vocabulary). While [COMMON.md](../../COMMON.md) records the owner as away, no family bench step runs.
+(optional guards) and [77](../../archive/v2/77_switch_ready_homing_limits.md) (limit and homing vocabulary).
+Follow the [family bench requirements](../canopen_shared/02_profile_integration_contract.md#family-bench-requirements).

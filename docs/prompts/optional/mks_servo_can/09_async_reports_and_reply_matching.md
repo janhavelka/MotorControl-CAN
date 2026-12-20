@@ -165,7 +165,7 @@ code (review section 14 rule 2).
 Extended matcher and stream table, `Reports.h/.cpp` with `ReportContext`, `Group.h/.cpp` (or the profile's multi-target
 module) for broadcast, group and 4AH/4BH operations and the participant validator, `test/mks_servo_can_async_test.cpp`,
 owner-backed app and console routes (`mks report`, `mks group`, `mks latch`, `mks execute-latched`), API/CLI parity
-(console routes and parity once S4 lands), coverage and user-guide sections on matching limits, report and PROGRESS row.
+(console routes and parity once console reads support this profile), coverage and user-guide sections on matching limits, report and PROGRESS row.
 
 ## Acceptance
 

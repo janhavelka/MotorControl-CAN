@@ -69,9 +69,9 @@ applies the admission rule of item 1. Review section 6 (last item) and section 1
    upload, AutoYield and 2700h user storage are out of scope. Record per model
    whether a present program starts at power-on (N5 p283) or only via cfg.txt on USB
    controllers (FWUPD p6), NT-D32, as recorded in stage 01; while unknown, no result
-   assumes either. Object 2300h means NanoJ here and save/restore on Lichuan; the S2
-   guards keep the two apart (MULTIDRIVE case 7), and COMMON's owner-absence `2300:00`
-   ban is the CL86-C fixture's, not a Nanotec rule (execution contract, "Hardware").
+   assumes either. Object 2300h means NanoJ here and save/restore on Lichuan. The S2
+   guards keep the two apart (MULTIDRIVE case 7). Apply the Nanotec ledger and
+   [hardware requirements](execution_contract.md#hardware) to every write.
 4. Auto setup (6060h = -2; N5 pp39-42, p96): an explicit commissioning operation
    `prepareAutoSetup`, `MOTION_LIKE`, never repeated, with its own state sequence. It
    does not call 04's mode select or enable; their -2 refusal and item 1's -2 row stay
@@ -150,4 +150,4 @@ repeat, ordinary control refused until a boot-up); generations invalidated befor
 trigger frame; completion (bit 12, then 0000h) carrying the manual's saved
 categories, the restart requirement and invalidated generations. No test or example performs auto setup implicitly.
 Quick and full verification and CI on the exact final pushed commit pass. Hardware
-NOT RUN; auto setup is never run on any bench during the owner's absence.
+NOT RUN. Any later auto setup trial requires the owner's presence and explicit authorization.

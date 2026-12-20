@@ -3,9 +3,8 @@
 Execute this stage under the [execution contract](execution_contract.md).
 Status: NOT STARTED; hardware NOT TESTED. This stage does not itself authorize hardware work. Run it only when an
 identified SERVO42D_CAN or SERVO57D_CAN fixture, a dedicated CAN interface with no CANopen node and applicable
-authorization exist, and the owner is present. While [COMMON](../../COMMON.md) records the owner as away, every question
-below is a row in the [deferred table](../../README.md) with the exact action and the cases it unlocks. Never use the
-CL86-C bench or COM15. A question runs as soon as the route and minimum stage its row names have landed, on the
+authorization exist, and the owner is present. Follow the [hardware requirements](execution_contract.md#hardware).
+Never use the CL86-C bench or COM15. A question runs as soon as the route and minimum stage its row names have landed, on the
 dialects its row names; none waits for 12B.
 
 ## Work
@@ -63,8 +62,8 @@ dialects its row names; none waits for 12B.
 
 A dated report `docs/reports/mks_servo_can_12a_<date>.md` of the questions run: prerequisites, raw results, restorations
 and unresolved measurements. Ledger discrepancy dispositions updated with evidence references (board, firmware,
-edition, trace path); fixture-specific qualification applied only through the ordinary API and console routes; deferred
-rows for unrun questions; PROGRESS hardware column updated.
+edition, trace path); fixture-specific qualification applied only through the ordinary API and console routes.
+Record each unrun question, the missing action and the cases it unlocks in the PROGRESS hardware column.
 
 ## Acceptance
 

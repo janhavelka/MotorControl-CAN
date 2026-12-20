@@ -44,7 +44,7 @@ against the shared contract and the request in prompt 63.
 | --- | --- | --- |
 | 01 | [Evidence and command ledger](01_evidence_and_command_ledger.md) | Pack and canopen_shared 01 inventory; no hardware |
 | 02 | [Bounded codecs and dialect tables](02_codecs_and_dialects.md) | 01 ledger and checkers; host-only |
-| 02b | [Protocol domain and owner admission](02b_protocol_domain_and_owner.md) | 02; for owner admission, seam S9 with the MKS extension that main-sequence [prompt 63](../../archive/v2/63_mixed_protocols.md) records, landed and passed; seams S1, S2, S6 claimed or extended; registration acceptance |
+| 02b | [Protocol domain and owner admission](02b_protocol_domain_and_owner.md) | 02; verify the [exclusive domain](../../../reports/prompt_63.md) before owner admission; seams S1, S2, S6 claimed or extended; registration acceptance |
 | 03 | [Reads, identity and dialect selection](03_reads_identity_and_dialect.md) | 02b; MK-D01, D05, D10, D30 gate interpretations |
 | 04 | [Enable, stop and unknown completion](04_enable_stop_and_uncertainty.md) | 02b, 03; owns the per-address motion record, admission barrier and discharge ordering that 02b and 05-10 consume; MK-D13, D17, D36 |
 | 05 | [Finite position](05_finite_position.md) | 03, 04; motion only with EndLimit established off until 07 lands; MK-D02, D14, D19, D29 |
@@ -61,8 +61,8 @@ Execution order: 01, 02, 02b, 03, 04, 05, 06, 08, 07, 09, 10, 11; 12A questions 
 
 Dependencies are semantic prerequisites, not a demand to guess missing behavior or leave independent software idle. A
 stage may finish a usable subset while named operations stay gated. Codec, ledger and host-test work (01, 02, parts of
-03-10) proceeds without prompt 63; everything that sends a frame through the owner waits for seam S9 with the MKS
-extension prompt 63 records to land and pass, and every console route and API/CLI parity check waits for seam S4.
+03–10) proceeds independently. Verify the existing exclusive raw domain against stage 02b
+before any owner transmission. Console and API/CLI parity checks need profile-neutral console reads.
 Implementation, host tests,
 firmware builds and physical qualification are separate columns, and every documented native command stays in the
 coverage denominator.
@@ -116,12 +116,12 @@ whatever their prompt's overall state; a missing one blocks only the named depen
 | S1 inventory entry | Claim or extend at 02b | `Manufacturer::MAKERBASE`, `DriveProfile::MKS_SERVO_CAN` with the next unused explicit nonzero value, `Protocol::PROPRIETARY` |
 | S2 profile resolution and foreign refusal | Claim or extend at 02b | `Endpoint.profile` holds the `DriveProfile` value; the one `Discovery.h` lookup also checks `Endpoint.protocol`; if MKS lands S2 first, its commit carries the Lichuan migration (contract 02 "Profile resolution") |
 | S3 best-effort stop shape | No opt-in | Opt-in per CANopen binding; an MKS binding has no SDO channel or shape, and MKS stops are 04's native frames. The owner's S3 default deny (and S13's) still lands in the S2 commit, so if MKS lands S2 first that commit carries it with its no-TX tests (02b step 4) |
-| S4 common axis table | Consume prompt 64 at 11 | No second session; console routes and API/CLI parity Blocked until it lands |
+| S4 common axis table | Consume prompt 64 at 11 | One session. Console routes and API/CLI parity require profile-neutral reads |
 | S5 package components | Consume prompt 65 at 11 | Vendor material never packaged |
-| S6 console entry and per-record JSONL profile | Claim or extend at 02b; entry Blocked until S4 | `profile` is `"mks_servo_can"`, `null` or the admission value per record type (contract 02 "Console, help and JSONL") |
+| S6 console entry and per-record JSONL profile | Claim or extend at 02b; entry Blocked until console reads support other profiles | `profile` is `"mks_servo_can"`, `null` or the admission value per record type (contract 02 "Console, help and JSONL") |
 | S7 ledger, generator, checker split, registration | Claim or extend at 01, before the first MKS public header (02) | Other-protocol command ledger of canopen_shared 01 "Intake rules"; no EDS, PDO or object fields |
 | S8 CiA 402 helpers | Not applicable | No controlword or statusword |
-| S9 second protocol, route, raw transmit | Consume prompt 63's artifacts and its recorded MKS extension at 02b | Blocks owner admission only (open question 1) |
+| S9 second protocol, route, raw transmit | Test prompt 63's exclusive domain against MKS at 02b | Blocks owner admission only (open question 1) |
 | S10 SDO reuse policy | Not applicable | No SDO route; `SdoReuse` is excluded by contract 02 "Other-protocol rules" |
 
 Points of the earlier contract that the revision settles, and where this set now follows it:
@@ -136,19 +136,15 @@ Points of the earlier contract that the revision settles, and where this set now
 
 ## Open questions against the shared contract
 
-1. **Prompt 63 extension (S9).** [Prompt 63](../../archive/v2/63_mixed_protocols.md) plans a second protocol beside CANopen
-   (Implement 1 and 3), and its tests refuse the restricted-range plans MKS needs. Its "Requests from family
-   promptsets (2026-11-19)" paragraph (`6786fde1`) records the MKS extension: an exclusive non-CANopen domain on its
-   own interface over the whole standard-ID space, stop precedence within that domain, a per-frame TX disposition and
-   restart and bus-off notification to the domain's service, with the restricted-range refusals kept for shared
-   interfaces. Round 6 adds one producer invariant, exclusive-domain activation with no CANopen route, producer or
-   unsettled TX and no CANopen configuration or TX once active, whose wording for prompt 63 is in the
-   [audit application](audit_application.md#round-6) (F7); 02b's consumer gate names its tests, and until prompt 63
-   carries them only the dependent owner admission stays Blocked. Stage 02b consumes the extension once it lands and
-   its tests pass; until then only the dependent owner work is
-   Blocked, and no family-local owner path, weakened check or second admission substitutes (shared README "Claim
-   before editing"). No separate approval step is needed (lead decision, round 3): prompt 63 is a main-sequence
-   prompt and its executor implements the extension under the promptset's existing authorization.
+1. **Exclusive raw domain (S9).** [Prompt 63](../../../reports/prompt_63.md) implemented
+   [exclusive and shared ownership](../../../can_owner.md#raw-protocol-domains).
+   Stage 02b must rerun `mixed_protocol` and check the MKS requirements. Verify
+   the whole standard-ID space on a dedicated interface, stop precedence,
+   per-frame TX disposition and delivery of restart and bus-off events. Preserve
+   the shared-interface restrictions. Verify [F7](audit_application.md#round-6)
+   in both orders. Activation requires no CANopen configuration, producer or
+   unsettled TX, and an exclusive domain must refuse later CANopen setup and TX.
+   Any missing guarantee blocks its dependent admission. Keep one owner.
 2. **Tool names (01 "Intake rules", operation map and tools).** The rule names `generate_<family>_objects.py` with
    `Objects.h` and `Pdo.h`. A command ledger has neither; this set plans `generate_mks_servo_can_commands.py` and a
    private `Commands.h`. Stage 01 confirms the names with the shared set's owner or renames before the first commit.
@@ -161,12 +157,10 @@ Points of the earlier contract that the revision settles, and where this set now
    uncommanded drive power cycle leaves the identity and the coordinate origin stale without detection. Stage 03
    records this limit. Until the shared set's owner or the user decides a continuity policy, absolute moves also
    need the application's continuity record (05 step 4) and are refused without it.
-4. **Console before S4 (inherited, [audit application](../canopen_shared/audit_application.md) question 2).**
-   Whether a family read may extend the Lichuan-typed `ProbeApp` before prompt 64 is a decision for the prompt 64 lead
-   or the user. Every `mks` console route and API/CLI parity check stays Blocked until S4 lands (contract 02
-   "Console, help and JSONL"), unless an authorized change lands in the shared contract with its callers and tests
-   (shared README "Extend"); a lead or user decision alone does not open it. API, application and owner tests
-   proceed.
+4. **Console reads.** [S4](../canopen_shared/README.md) provides a common axis session.
+   `ProbeApp` still uses Lichuan read types. Keep `mks` console routes, common-verb
+   dispatch and API/CLI parity Blocked until the shared console can route MKS
+   requests with tests. API, application and owner tests proceed independently.
 
 Main-sequence prompts 55 and 74 (per-protocol retry classes), 57 (enable and identity policy), 73 (per-protocol
 timeouts), 75 (runtime node table) and 77 (limit and origin vocabulary) are consumed where the stages name them, never

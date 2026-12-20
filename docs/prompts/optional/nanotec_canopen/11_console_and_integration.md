@@ -8,23 +8,21 @@ extending the seams.
 
 ## Work
 
-1. Once S4 has landed and its consumer gate passed (item 2), audit the `nanotec`
+1. After the console read path supports Nanotec and item 2 passes, audit the `nanotec`
    family delivered in 02b-10: each route calls its public API,
    has a parity test and a `console` row in the operation map that the checker proves.
    Existing top-level verbs keep their Lichuan meaning. There is no selected-profile
-   mode; family commands and, after [prompt 64](../../archive/v2/64_common_axis_interface.md), common
+   mode. Family commands and common
    verbs dispatched by the target axis's bound profile use the same installed APIs,
    grammar and units.
-2. Seam S4 (prompt 64). When it has landed, implement the Nanotec row of the common
-   axis table and pass that prompt's session and owner tests; add no second session.
-   Until then only the native Nanotec API and its owner-backed tests exist: the family
-   console routes, common-verb dispatch and their API/CLI parity acceptance stay
-   Blocked (execution contract, "Owner and bus rules"), with no second session and no
-   temporary family-specific `ProbeApp`. Return work after S4's consumer gate passes,
-   in stage order: the console routes and parity tests of 02b item 6, 03, 04, 04b, 05,
-   06a-06b, 07, 08a-08d, 09, 09b and 10, then item 1's audit and items 6-7 here. If
-   prompt 64 is still pending, record that Nanotec could be its real second profile
-   instead of a test-only one; the decision belongs to prompt 64's execution.
+2. Add the Nanotec row to the [existing common axis table](../../../profile_contract.md#common-axis-operations)
+   and pass the [session and owner tests](../../../reports/prompt_64.md). Keep one session.
+   Deliver the native API and its owner-backed tests while the console read path
+   still uses Lichuan types. Keep the console routes, common-verb dispatch and
+   API/CLI parity Blocked. Do not introduce a family-specific `ProbeApp`.
+   Once the shared read path supports Nanotec, complete the console routes and
+   parity tests in order for 02b item 6, 03, 04, 04b, 05, 06a–06b, 07, 08a–08d,
+   09, 09b and 10, then item 1's audit and items 6–7 here.
 3. Node table ([prompt 75](../../archive/v2/75_runtime_node_table.md)): a Nanotec entry records
    profile, declared model, expected identity row and role; a monitor-only entry is
    observed passively. No entry implies services the profile refused.
@@ -85,12 +83,11 @@ and console cases; updated `docs/cli_contract.md`, `docs/api_cli_mapping.md`,
 
 Two profiles and several nodes run through one owner: profile changes with work
 pending, wrong-node frames, fair scheduling where claimed, urgent stops, late replies,
-console saturation and exact API/CLI parity (the console and parity parts once S4
-has landed; until then they are recorded Blocked and the stage is PARTIAL). All
+console saturation and exact API/CLI parity. While profile-neutral console reads
+are unavailable, keep console and parity work Blocked and this stage PARTIAL. All
 affected Arduino and IDF targets build with the pinned toolchains; quick and full
 verification and CI on the exact final pushed commit pass. Flashing is not needed to prove compilation, and this stage
-flashes nothing and opens no port (canopen_shared 02 "Bench steps and owner
-absence"). If an independently authorized Lichuan lead runs the CL86-C regression on
+flashes nothing and opens no port. If an independently authorized Lichuan lead runs the CL86-C regression on
 an image containing this work, the report may cite that run as Lichuan-only evidence.
-Hardware NOT RUN for Nanotec; owner-dependent fixture steps follow the execution
-contract's deferred-table rule.
+Record Nanotec hardware as NOT RUN and list missing fixture steps in the
+[stage report and progress file](execution_contract.md#handoff-and-progress).

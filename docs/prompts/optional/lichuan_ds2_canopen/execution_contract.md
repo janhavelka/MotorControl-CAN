@@ -3,7 +3,7 @@
 ## Read first, in this order
 
 1. Root [AGENTS.md](../../../../AGENTS.md), the parent Projects AGENTS (CI policy, ESP-IDF toolchains) and
-   [COMMON.md](../../COMMON.md), including the owner-absence section.
+   [COMMON.md](../../COMMON.md), including attendance and restoration.
 2. [CONVENTIONS.md](../../CONVENTIONS.md) sections 1-4, 6 and 7, [DOCUMENTATION.md](../../DOCUMENTATION.md),
    [MAINTAINABILITY.md](../../MAINTAINABILITY.md), [DELEGATION.md](../../DELEGATION.md), the
    [MULTIDRIVE.md](../../MULTIDRIVE.md) rows the stage names, [ADD_DRIVE.md](../../ADD_DRIVE.md) and the
@@ -37,12 +37,11 @@ authoritative; extracts are for search. Do not substitute a CL86-C, TL-C, DS-C o
   `docs/lichuan_ds2_coverage.md`. The set name `lichuan_ds2_canopen` (this directory and the reference pack)
   names this directory's `PROGRESS.md` and the reports `docs/reports/lichuan_ds2_canopen_<NN>.md`; the profile
   token `lichuan_ds2` names everything else above. Stage 01 confirms no name collides at HEAD.
-- Console routes wait for seam S4. Every console SDO read goes through the Lichuan-typed `ProbeApp`
-  ([canopen_shared README](../canopen_shared/README.md)), so each `ds2` console route, its API/CLI parity and
-  common-verb dispatch stay BLOCKED until prompt 64 lands, unless the prompt 64 lead or the user decides that a
-  minimal family read may extend `ProbeApp` first (open question 2 of the shared
-  [audit application](../canopen_shared/audit_application.md)). A stage then delivers its API, owner and fake-server
-  tests and keeps its console items BLOCKED in `PROGRESS.md`.
+- [S4](../canopen_shared/README.md) provides the common axis session. `ProbeApp` still
+  uses Lichuan C read types. Keep `ds2` console routes, common-verb dispatch and
+  API/CLI parity BLOCKED until the console read path supports other profiles.
+  Deliver the API, owner and fake-server tests and record the remaining console
+  work in `PROGRESS.md`.
 - The installed core stays C++11, deterministic and bounded: free functions, fixed value types, caller-owned contexts,
   `prepare...`/`next...`/`advance...`, checked getters, atomic publication with documented count-reset exceptions, no
   heap, I/O, clock, sleep, logging, retry or replay. Applications own the controller, time, queues and policy.
@@ -66,7 +65,7 @@ authoritative; extracts are for search. Do not substitute a CL86-C, TL-C, DS-C o
 | `IdentityWidths`, `CountWidths::MEASURED_U16`, `EnableGate`, `ENABLE_SERVICE_STEPS`, S20/S21, `2201` pulse limit, `MotionIntent` | Must not reuse | CL86-C specimen and bench facts |
 | Q01-Q28, conflict IDs, scope `eds_family_unbound`, console verbs of `lichuan_c` | Must not reuse | DS2 uses DS-Dnn, `DS-Gnn` and its own `ds2` grammar |
 | Bits 0..2 projection for controlword 0/6/7/15 | Seam S8 candidate only | Documented identically (EN86 p12, DS2C p12); extract only an identical helper |
-| The identity comparison of prompt 57's policy (outcomes, vendor-object rule, motion rule) | Extend the one profile-neutral comparison | Defined once in prompt 57's Identity policy bullet; the comparison carries no `LICHUAN_C` type |
+| Identity outcomes and admission under prompt 57 | Share one profile-neutral comparison with extensions stage 01 | Stage 03 starts from the Lichuan C check and keeps profile types outside the shared comparison |
 
 ## Evidence and supported behavior
 
@@ -210,16 +209,18 @@ commit and report checks not run. Documentation-only edits need local checks onl
 ## Hardware
 
 No DS2-C, DS2-Mini, IBL-C or ISL-C fixture exists. Never send family frames to the CL86-C bench (COM15, nodes 1 and
-2) and never open COM15 from family work. The owner-absence rules and waiver establish no family fixture. Before a
-later bench step establish board, transceiver, exact model and suffix, firmware identity, motor, brake, wiring and
-DI assignments, DIP node, bitrate, termination, supply, shaft condition and applicable user authorization, and derive
-forbidden and allowed object lists from the DS2 ledger. COMMON's owner-absence rule 2 lists the CL86-C fixture's
-object numbers and never stands in for that list.
+2) and never open COM15 from family work. Follow the
+[family bench requirements](../canopen_shared/02_profile_integration_contract.md#family-bench-requirements).
+Before any bench step establish board, transceiver, exact model and suffix,
+firmware identity, motor, brake, wiring and DI assignments, DIP node, bitrate,
+termination, supply, shaft condition and applicable user authorization.
+Derive forbidden and allowed object lists from the DS2 ledger. CL86-C lists
+and waivers do not apply.
 
 ## Handoff and progress
 
 Each stage writes `docs/reports/lichuan_ds2_canopen_<NN>.md` and updates `PROGRESS.md` with the canopen_shared 02
 handoff items, plus: DS-D dispositions touched, identity outcomes and declarations used, Lichuan C items reused or
-rejected, console items BLOCKED on S4, and next prerequisites. Software states are canopen_shared 02's: NOT STARTED,
+rejected, console items BLOCKED on profile-neutral reads, and next prerequisites. Software states are canopen_shared 02's: NOT STARTED,
 IN PROGRESS, SOFTWARE COMPLETE, PARTIAL or BLOCKED. Hardware evidence has its own column (NOT TESTED, or exact
 fixture, firmware, image and raw-evidence links). Inherited gates are listed and never change a stage's state.

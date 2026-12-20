@@ -6,8 +6,8 @@ where those already say something, cite them instead of restating it.
 
 ## Read order
 
-1. Root AGENTS.md and the parent Projects AGENTS.md (CI policy, ESP-IDF toolchains), then COMMON.md including
-   the owner-absence section, then [README.md](README.md), this contract and the selected stage.
+1. Read the root and parent Projects AGENTS.md, [COMMON](../../COMMON.md),
+   [README.md](README.md), this contract and the selected stage.
 2. [CONVENTIONS](../../CONVENTIONS.md) sections 1-4 and 6, [DOCUMENTATION](../../DOCUMENTATION.md),
    [MAINTAINABILITY](../../MAINTAINABILITY.md), [DELEGATION](../../DELEGATION.md), the [MULTIDRIVE](../../MULTIDRIVE.md)
    rows the stage touches, [ADD_DRIVE](../../ADD_DRIVE.md) and the [multi-drive decision](../../../multidrive_decision.md).
@@ -81,10 +81,11 @@ definition and do not restate it. The inputs below are what this set supplies to
   references that represent its models.
 - Outcomes, their admission precedence ("Admission by outcome"), the vendor-object and motion rules and the
   stop exemption: prompt 57's Identity policy bullet.
-- One comparison. It is pure, allocation-free and profile-neutral (no `LICHUAN_C` or `LICHUAN_DS2` type, so
-  neither profile includes the other). The first of prompt 57, stage 01 here and DS2 stage 03 to land it
-  implements it; the others extend it with their references and rules, and each records its location in its
-  report. No stage writes a parallel check.
+- The existing [`checkIdentity`](../../../../include/MotorControlCAN/profiles/lichuan_c/Reads.h)
+  is specific to Lichuan C. This stage 01 or DS2 stage 03, whichever runs first,
+  factors the shared comparison into a pure, allocation-free function independent
+  of both profile types. Preserve the existing CL86-C outcomes. Both stages
+  record its location and extend the same comparison.
 
 This set's model-scoped rule: references are MEASURED records only, because the documented `1000` and
 `1018:01/02` of CL86-C, TL-C and DS-C are equal and CL2 documents no `1018`; the library embeds no record.
@@ -163,13 +164,14 @@ the exact final pushed commit. Ledger-only or documentation-only stages need loc
 
 No TL-C or CL2 fixture exists, and no CL57-C/OL57-C fixture. Never send TL-C, CL2 or 57C-declared frames to the
 CL86-C bench (COM15, nodes 1 and 2), and never declare a new model for a CL86-C node to exercise a refusal on
-hardware; host tests do that. While COMMON records the owner as away, no family bench step runs. Before any
-later bench step, establish board, transceiver, drive label, model, firmware evidence, wiring, node, bitrate,
+hardware. Use host tests for those cases. Follow the
+[family bench requirements](../canopen_shared/02_profile_integration_contract.md#family-bench-requirements).
+Before any bench step establish board, transceiver, drive label, model, firmware evidence, wiring, node, bitrate,
 DIP positions, the reviewed fixture electrical record of 07a (power connection, supply and connected I/O,
 before first power) and the applicable authorization, and derive the
-model's forbidden-object and allowed-RAM lists from its ledger rows. COMMON's owner-absence rule 2 lists the
-CL86-C fixture's object numbers; it never stands in for a new model's list (on TL-C `2402` and `2407` are
-bitrate candidates, LX-D03).
+model's forbidden-object and allowed-RAM lists from its ledger rows. The
+CL86-C list cannot transfer to TL-C, where `2402` and `2407` are bitrate
+candidates (LX-D03).
 
 ## Handoff and progress
 

@@ -181,7 +181,7 @@ prompts 55/74's per-protocol retry classes are consumed, not copied.
 
 `Actions.h/.cpp`, `ActionContext`, `StopKind`, enable/release/stop/clear preparations,
 `test/mks_servo_can_actions_test.cpp`, owner-backed app and console routes (`mks enable`, `mks release`, `mks stop
-KIND`, `mks stall-clear`), API/CLI parity (console routes and parity once S4 lands), coverage rows with per-action
+KIND`, `mks stall-clear`), API/CLI parity (console routes and parity once console reads support this profile), coverage rows with per-action
 acknowledgement and completion evidence, report and PROGRESS row.
 
 ## Acceptance

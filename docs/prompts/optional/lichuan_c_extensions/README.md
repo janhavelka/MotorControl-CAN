@@ -39,12 +39,12 @@ host-loss reactions, which no extension source documents.
 | 01 | [Model declaration, decision applicability and identity confirmation](01_models_and_identity.md) | canopen_shared 01 refresh; backlog D18; coordinate prompt 57 identity policy; no hardware |
 | 02 | [Model-scoped rows on the LICHUAN_C ledger](02_model_ledger.md) | 01 model values and register; TLEDS lossless accounting; LX conflicts under a second hash guard |
 | 03a | [TL-C rows: reads, status table and the bitrate hazard](03a_tlc_rows.md) | 02; LX-D03/D04/D05/D06/D11/D12/D13; X gates for TL-C; canopen_shared S3's explicit no shape before the first TL-C traffic, landed here if S2 and 04a have not; lands the common artifacts 04a consumes (items 2, 3, 6) unless 04a ran first |
-| 03b | [TL-C operations](03b_tlc_operations.md) | 03a (S3's explicit no shape on every TL-C binding); LX-D07/D08/D09/D10; prompts 57 and 77 where landed; lands the rules 04b consumes (items 1, 3, 4, 5, 6, 8, 10, 12) unless 04b ran first |
+| 03b | [TL-C operations](03b_tlc_operations.md) | 03a (S3's explicit no shape on every TL-C binding); LX-D07/D08/D09/D10; reviewed paths from 57 and 77; lands the rules 04b consumes (items 1, 3, 4, 5, 6, 8, 10, 12) unless 04b ran first |
 | 04a | [CL2 rows: mode-dependent status, encoder and loop rows, absent communication objects](04a_cl2_rows.md) | 02; 03a's common artifacts (items 2 with S3's explicit no shape, 3, 6), landed by whichever of 03a and 04a runs first, otherwise independent of 03; LX-D20..D25/D28/D30..D34 |
 | 04b | [CL2 operations](04b_cl2_operations.md) | 04a (S3's explicit no shape on every CL2 binding); 03b's common rules (items 1, 3, 4, 5, 6, 8, 10, 12), landed by whichever of 03b and 04b runs first; LX-D23/D25/D26/D27/D29/D30; prompt 77 where landed |
 | 05 | [The 57C English manual: C01, C02, C17 and Q02](05_en57_conflicts.md) | 02; ledger-only; LX-D15..D19 |
-| 06 | [Console, capabilities and coverage for the model rows](06_console_and_coverage.md) | Implemented subsets of 03a..05; canopen_shared S6 if landed; prompt 64 after it lands |
-| 07a | [First contact per model](07a_first_contact.md) | An exact TL-C or CL2 fixture, owner return and authorization; a reviewed fixture electrical record before first power; each question's evidence path: a production route (reads after 03a/04a; changing operations after 03b/04b and 06 item 2's static configuration, which loads MEASURED records, caller records and the declared-stop hook) or an assigned isolated experiment, otherwise NOT RUN |
+| 06 | [Console, capabilities and coverage for the model rows](06_console_and_coverage.md) | Implemented subsets of 03a..05; canopen_shared S6 if landed; existing common axis session (64) |
+| 07a | [First contact per model](07a_first_contact.md) | An exact TL-C or CL2 fixture, owner attendance and authorization; a reviewed fixture electrical record before first power; each question's evidence path: a production route (reads after 03a/04a; changing operations after 03b/04b and 06 item 2's static configuration, which loads MEASURED records, caller records and the declared-stop hook) or an assigned isolated experiment, otherwise NOT RUN |
 | 07b | [Qualification and release reconciliation](07b_qualification_and_release.md) | Software closeout after 06; physical part needs the 07a fixture and, per run, a pass envelope the owner approved before it (otherwise characterization) |
 
 Why this split: TL-C and CL2 each get two stages. The rows (ledger, reads, status decoding, hazards) are
@@ -109,12 +109,11 @@ pages and EDS lines named in each stage. No product source, firmware or hardware
   rule (reported, never refusing) are defined once in prompt 57's Identity policy bullet; the execution
   contract's
   [identity outcomes](execution_contract.md#identity-outcomes-prompt-57s-policy) list what this set supplies,
-  as the DS2 set's do. Prompt 57, stage 01 and DS2 stage 03 land one comparison; whichever lands later
-  extends it. Read and NMT routes that take no model follow the contract's
+  as the DS2 set's do. Stage 01 and DS2 stage 03 share one comparison derived from prompt 57. Read and NMT routes that take no model follow the contract's
   [routes by outcome](execution_contract.md#routes-by-outcome-tl-c-and-cl2), which withholds prompt 57's
   bootstrap Enter Pre-operational for both models with its reason.
-- Prompt 64 (common axis table), 65 (package layout), 72 (enable-fault guards) and 77 (input facts) are
-  consumed when landed, never replaced by family-local copies.
+- Reuse the common axis table (64), package layout (65), enable-fault guards (72)
+  and input checks (77). Verify each dependency before extending it.
 - [canopen_shared](../canopen_shared/README.md) seams. This set claims none and may land before any family:
   - S1 and S2 are not needed (no new profile); the model binding is profile-internal. Once S2 lands, a
     new-model binding carries `LICHUAN_C`'s `DriveProfile` value like every Lichuan binding.
@@ -139,8 +138,8 @@ pages and EDS lines named in each stage. No product source, firmware or hardware
   - S7: a new header under `profiles/lichuan_c/`, or a common header such as stage 01's profile-neutral
     identity comparison, is mapped in `lichuan_operations.json` in the same commit and is not S7's trigger;
     S7's checker partition stays with the first new family.
-  - S4: new-model routes ride the Lichuan-typed `ProbeApp`, so unlike a new family they are not Blocked before
-    prompt 64; prompt 64 later absorbs them. S5, S8 and S9 are not applicable.
+  - S4 provides the common axis session. These models can use the Lichuan-typed
+    `ProbeApp` because they retain the same profile. S5, S8 and S9 need no new seam.
   - S11 (host heartbeat producer) and S12 (RTR node guarding) are not needed: TLEDS declares no `1016`, `100C`
     or `100D` and the CL2 manuals document neither, so no extension documents host-loss supervision.
   - S13 (SYNC and NMT-broadcast effect admission) is not claimed: no TL-C or CL2 source documents what a

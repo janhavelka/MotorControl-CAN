@@ -15,8 +15,8 @@ EDS layout. This stage never merges the 2010 layout into the UM21 tables, contex
 1. Evidence gate. Part A runs now: generate the AMP10 table and implement identity and read-only typed reads,
    every meaning labelled "inferred from EDS-TSM and AMP10 Rev F". Part B (motion, homing, settings,
    watchdog, persistence) stays BLOCKED until the owner obtains AMP10 Rev K or a current TSM/TXM CANopen manual
-   in a browser and an intake adds it to the pack with its hash. While the owner is away, record that action
-   and the operations it unlocks as a row of the [deferred table](../../README.md); do not wait for it.
+   in a browser and an intake adds it to the pack with its hash. Record the missing manual and the
+   operations it unlocks in the MOONS' progress file and continue independent work.
 2. Generation: emit the AMP10 table from the ledger with its own key type, so an AMP10 key cannot index a UM21
    table and the reverse. Vendor objects include 0x7001-0x7012, user registers 0x4000-0x4016, tuning and
    configuration 0x5000-0x5029, TPDO masks 0x2014-0x2017, 0x2100 error status bits (OCTET_STRING of 10 bytes),

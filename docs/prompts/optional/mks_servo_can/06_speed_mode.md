@@ -72,7 +72,7 @@ not broaden physical authorization. 05's interim EndLimit gate (05 status) appli
 ## Deliver
 
 `Velocity.h/.cpp`, `VelocityContext`, shared unit and ramp helpers, `test/mks_servo_can_velocity_test.cpp`, owner-backed
-app and console routes (`mks velocity`, native `mks run`), API/CLI parity (console routes and parity once S4 lands),
+app and console routes (`mks velocity`, native `mks run`), API/CLI parity (console routes and parity once console reads support this profile),
 lost-start, lost-stop and missed-service cases, coverage rows, report and PROGRESS row.
 
 ## Acceptance

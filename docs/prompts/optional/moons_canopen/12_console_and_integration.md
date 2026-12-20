@@ -2,15 +2,15 @@
 
 Execute this stage under the [execution contract](execution_contract.md).
 Status: NOT STARTED. Requires the implemented subsets of 02b-11; stage 13 is not a prerequisite. Consumes
-prompt 64 (common axis table), prompt 65 (package components) and prompt 75 (runtime node table) when landed;
-the dependent items stay Blocked otherwise while the rest proceeds.
+the common axis table (64), package components (65) and runtime node table (75).
+Check console and scan support independently of those implementations.
 
 ## Work
 
 1. Audit every MOONS' route delivered in 02b-11 against its public API: one `commands[]` entry, parser and
    formatter in `MoonsCanopenConsole.{h,cpp}`, no register encoding, unit conversion or motion workaround that
    exists only in a console handler, runner or HIL path. Existing top-level verbs keep their Lichuan meaning;
-   there is no selected-profile mode. After prompt 64, common verbs may dispatch by the target axis's bound
+   there is no selected-profile mode. When console reads support this profile, common verbs may dispatch by the target axis's bound
    profile with unchanged grammar and units.
 2. Prompt 64: implement the MOONS' row of the common axis table and pass that prompt's session and owner tests;
    add no second session. Capability refusals (torque on STF-C, index homing on STF-C, Q and SYNC Q, velocity
@@ -38,10 +38,11 @@ the dependent items stay Blocked otherwise while the rest proceeds.
    The S2 bench scripts stay Lichuan-only and refuse a MOONS' target.
 9. Discovery: a bounded scan over caller-declared node IDs that runs the MOONS' probe only; no global CAN-ID
    sweep and no frames of another protocol. A probe finding is "MOONS' vendor ID at node n", never a product.
-   It consumes the scan and session that prompt 64 (S4) makes profile-neutral: `DiscoveryScan` in
-   `examples/common/` is Lichuan-typed until then (canopen_shared 01), so the integrated scan and
-   `test/moons_canopen_scan_test.cpp` are Blocked until that artifact has landed and passed; no parallel family
-   scanner and no edit of the S4-owned path. Stage 02b's bounded API probe stays available meanwhile.
+   `DiscoveryScan` in `examples/common/` still uses Lichuan types. The common axis
+   session alone cannot scan another profile. Keep the integrated scan and
+   `test/moons_canopen_scan_test.cpp` Blocked until the shared scanner supports
+   this profile and passes its tests. Keep stage 02b's bounded API probe.
+   Do not add a parallel family scanner.
 10. FieldCore-node: inspect read-only whether its owner and module boundaries admit a second CANopen profile;
     record the facts and required future changes; make no FieldCore edit.
 11. Platform parity: Arduino and native ESP-IDF compile the same application, owner and console; platform
@@ -54,7 +55,7 @@ the dependent items stay Blocked otherwise while the rest proceeds.
 ## Deliver
 
 Extended `MoonsCanopenConsole`, the MOONS' axis-table row, node-table support, discovery scan support and
-`test/moons_canopen_scan_test.cpp` (both after prompt 64, item 9), the Python profile handling; mixed-profile cases in
+`test/moons_canopen_scan_test.cpp` (both subject to item 9), the Python profile handling; mixed-profile cases in
 `test/moons_canopen_owner_test.cpp` and `test/multidrive_contract_test.cpp`; API/CLI parity for every MOONS'
 route; `docs/api_cli_mapping.md`, `docs/cli_contract.md`, `docs/source_map.md`, `docs/coverage.md`; memory and
 stack measurements; report.

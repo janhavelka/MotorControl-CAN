@@ -26,7 +26,10 @@ the consuming system.
 
 Start with the [shared CANopen prerequisites](canopen_shared/README.md)
 where applicable and the [new-drive playbook](../ADD_DRIVE.md). Each family
-needs its own evidence and fixture. None inherits CL86-C measurements.
+needs its own evidence, fixture and authorization. Follow the
+[family bench requirements](canopen_shared/02_profile_integration_contract.md#family-bench-requirements)
+and record missing prerequisites in that family's report and progress file.
+CL86-C measurements and waivers do not transfer.
 
 - [Nanotec](nanotec_canopen/README.md)
 - [Lichuan C extensions](lichuan_c_extensions/README.md)

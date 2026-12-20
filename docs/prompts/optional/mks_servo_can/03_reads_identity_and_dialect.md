@@ -88,7 +88,7 @@ values stay available where an interpretation is gated.
 `Reads.h/.cpp`, `ReadContext`, `DialectDeclaration`, typed observations (`EncoderObservation`, `StateObservation`,
 `IdentityObservation`, `ConfigObservation`), the stream-state record with its `OFF` declaration,
 `test/mks_servo_can_reads_test.cpp`, owner-backed app and console cases
-(`mks read identity|config|state`, `mks dialect`), API/CLI parity (console routes and parity once S4 lands), coverage
+(`mks read identity|config|state`, `mks dialect`), API/CLI parity (console routes and parity once console reads support this profile), coverage
 rows, report and PROGRESS row.
 
 ## Acceptance

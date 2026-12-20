@@ -1,6 +1,6 @@
 # CL86-C qualification progress
 
-**19 December 2026** · [Driver index](README.md) · [Scope](../README.md) · [Version 2 archive](../archive/v2/README.md)
+**20 December 2026** · [Driver index](README.md) · [Scope](../README.md) · [Version 2 archive](../archive/v2/README.md)
 
 Continue on `main` tracking `origin/main`. The driver plan replaces the
 21 open assignments at `30b976e4`. Version 2 retains 57 completed, 17
@@ -20,7 +20,8 @@ The runner tracks reviews in Git. These rows track driver evidence.
 
 ## Next ready
 
-Start with [P7's validator cases](P7_coverage.md#validator-acceptance).
+Run [P7's existing validator cases](P7_coverage.md#validator-acceptance), then
+check which procedure, consumer and capture support each operation claim.
 Check new [address](../../reports/prompt_61.md#december-results) and
 [alarm reset](../../fault_reference_actions.md#physical-cases) claims
 against the individual trials.
@@ -44,17 +45,18 @@ AgentCore reads this exact uppercase state when it has no review commit.
 
 ## Source checks
 
-- MotorControl-RS `5375dce3` had two untracked
-  example manifests. In `examples/common/RtuBusOwner.cpp`, keep
+- MotorControl-RS `f67d0a4b` had local inventory work and two untracked
+  example manifests. Owner behavior is unchanged since `5375dce3`.
+  In `examples/common/RtuBusOwner.cpp`, keep
   `BusOwner::admitUrgent` separate from reply validation and uncertainty
   in `BusOwner::collect`.
-- FieldCore-node `fdd8ce32` was clean. In
+- FieldCore-node `fdd8ce32` had unrelated local edits. In
   `src/devices/rs485_motor/Rs485MotorModule.cpp`, `startMotor` protects an
   unread result and `takeMotorResult` copies it before release. Keep both
   rules in the consumer.
-- MachineCore `ab9ae01b` was clean. The “Physical joints and logical axes”
-  section in `docs/motion-and-control.md` keeps transforms and group policy
-  in the consumer. Its settling rules do not qualify drive feedback.
+- MachineCore `ef49a854` was clean. “Physical joints and logical axes” in
+  `docs/motion-and-control.md` is unchanged since `ab9ae01b`. Keep transforms
+  and group policy in the consumer. Its settling rules do not qualify drive feedback.
 - AgentCore `556ff283` was clean and unchanged since the review at
   `057b896f`. Keep manual resume after the `src/run.js` `runPrompts`
   review limit.

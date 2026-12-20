@@ -99,8 +99,7 @@ evidence reference); enabled or unestablished EndLimit refuses before TX.
 ## Deliver
 
 `Position.h/.cpp`, `MoveContext`, native move records, `test/mks_servo_can_position_test.cpp`, owner-backed app and
-console routes (`mks moveby`, `mks moveto`, native `mks move CODE ...`), API/CLI parity (console routes and parity once
-S4 lands), coverage rows, report and PROGRESS row. Use the existing axis and move tests as structural examples; extract
+console routes (`mks moveby`, `mks moveto`, native `mks move CODE ...`), API/CLI parity (console routes and parity once console reads support this profile), coverage rows, report and PROGRESS row. Use the existing axis and move tests as structural examples; extract
 no generic engine.
 
 ## Acceptance

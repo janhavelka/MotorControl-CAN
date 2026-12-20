@@ -6,7 +6,8 @@ Status: NOT STARTED.
 Admit the four CL2 models to existing operations where CL2 pages document the behavior, using
 [04a](04a_cl2_rows.md)'s mode-aware status decoder and CL2 observations and stage 01's model binding and
 identity outcome. CL2 uses the C-family controlword list but a different statusword, homing table, loop-mode
-code and input codes, so most C-family evidence does not transfer. Prompt 77 is consumed if landed. Items
+code and input codes, so most C-family evidence does not transfer. Apply [prompt 77's input checks](../../../reports/prompt_77.md)
+with CL2 evidence. Items
 1, 3, 4, 5, 6, 8, 10 and 13 consume rules that 03b items 1, 3, 4, 5, 6, 8, 10 and 12 define (the halt-state
 derivation of item 3, the move interruption choice of item 4, the declared stop's fallback deadline, the
 stop obligation and the homing fixture signal record of items 5 and 6, item 8's retained
@@ -153,10 +154,9 @@ their tests (03b introduction).
     and the next session reacquires explicitly on a declared route with no replay. The C-family persistence
     uncertainty applies. No implicit save.
 12. Motor matching (P02.19, P00.00, P00.03, P00.12, P00.13; CL257 p10, LX-D29) is not exposed.
-13. Release and mode select, as 03b item 12 with CL2 pages: before prompt 57 lands both are NOT_IMPLEMENTED;
-    after it, release stays GATED under X15 and `prepareModeSelect` admits only CL257's modes 1, 3 and 6 (CL257
-    p11..13) with a CL2 source-state table, otherwise GATED under X15. A later prompt 57 landing applies
-    these cells as 03b item 12 says.
+13. Apply 03b item 12 with CL2 evidence. Release stays GATED under X15.
+    Keep `prepareModeSelect` GATED under X15 until a CL2 source-state table
+    supports the check. Limit admission to CL257's modes 1, 3 and 6 (pp. 11–13).
 
 ## Decisions that do not transfer here
 

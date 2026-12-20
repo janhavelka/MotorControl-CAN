@@ -220,8 +220,10 @@ Evidence and limits:
   undocumented and unmeasured ([backlog M15](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/backlog.md)). An effective level is not a stopped drive.
 - Nothing here is safety-rated; see [When the host MCU fails](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/host_loss.md).
 
-Console (selected axis, same fresh prerequisites as `io set`): `io stop-input DI 5|6 0|1`. During the owner's absence
-COMMON forbids assigning codes 4 to 6 and writing DI0..DI2 on the bench, so it is host-tested only.
+On the selected axis, `io stop-input DI 5|6 0|1` requires the same fresh evidence as
+`io set`. The command is host-tested. Physical reaction remains unmeasured.
+The [wired trials](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/bench_scenarios.md#prompt-62-stop-line-trials-deferred)
+require an attended fixture and verification of the original settings after restoration.
 
 ## Sampling and assigning inputs from upper firmware
 

@@ -42,7 +42,7 @@ drive modes (4015h), LSS and SDO block transfer.
 | --- | --- | --- |
 | 01 | [Evidence and coverage](01_evidence_and_coverage.md) | canopen_shared 01 inventory; NT-D dispositions including NT-D32; documentation only, no hardware |
 | 02 | [Object ledger, identity rows, generated tables and operation map](02_object_ledger.md) | 01; seam S7 and the package entries with the first generated header; per-model and per-firmware scopes; RW grants no write |
-| 02b | [Profile registration, probe and console family](02b_profile_integration.md) | 02; seams S1, S2 (with S3's and S13's default deny, including the owner-level deny of targeted NMT until 09), S6, S10; no identity outcome, so identity-dependent routes unavailable; real owner, `SdoClient` and fake server; console part Blocked until S4 |
+| 02b | [Profile registration, probe and console family](02b_profile_integration.md) | 02; seams S1, S2 (with S3's and S13's default deny, including the owner-level deny of targeted NMT until 09), S6, S10; no identity outcome, so identity-dependent routes unavailable; real owner, `SdoClient` and fake server; console part Blocked until console reads support other profiles |
 | 03 | [Typed reads, identity gate and capabilities](03_reads_identity_capabilities.md) | 02b; prompt 57 identity outcomes and admission (stops exempt); firmware and hardware reported unqualified with stage 13 gates (no firmware lock); read-only `Supervision` snapshot; no detection of motor class |
 | 04 | [CiA 402 state machine, enable, release, stops and fault reset](04_state_machine_and_stops.md) | 03, 04b item 1; source-state table with bit-8 rows (a set bit is a requested halt, never an attained one) and two stop branches that never refuse for missing evidence (unknown halt sets bit 8; 010Bh without a fresh report); host mode table, enabled VL/PV entry only with a fresh zero target (accepted through the public route in 06a); halt state from a fresh 6040h readback (N5 p346) under the ownership premise; Nanotec S3 shape (010Bh) and S8; edge rules on bits 2 and 7; the positive two-family stop test |
 | 04b | [Vendor command paths: Plug & Drive interface, NanoJ, auto setup](04b_vendor_command_paths.md) | Item 1 (exclusive-control admission for every motion stage) after 03 and before 04's enable; items 2-5 after 04; auto setup has its own state sequence |
@@ -53,7 +53,7 @@ drive modes (4015h), LSS and SDO block transfer.
 | 09 | [PDO, SYNC, EMCY and boot-up](09_pdo_sync_emcy.md) | 03; seam S13 with Nanotec SYNC and node-0 NMT effects, the same rows for targeted NMT, rechecked at hand-off; declared ownership exceptions make touched evidence unqualified; replaces 02b's targeted NMT deny; targeted Reset Node with 10's restart admission; COB-ID changes BLOCKED until 11 item 4's identifier check lands, then with configured, pending and active values (a TPDO frame activates only with an evidenced boundary); firmware readiness reported UNKNOWN unless 2007h:01 = 1 was in force at the boot-up; 8 RPDO and 8 TPDO; NT-D07, NT-D09, NT-D16, NT-D30 |
 | 09b | [Host-loss supervision and reactions](09b_host_loss_supervision.md) | 09; off by default; NT-D08, NT-D24; the nonzero 1016h setter needs seam S11 with its delivery bound and handoff recheck, and a live matching producer |
 | 10 | [Communication settings and persistence](10_communication_and_persistence.md) | 03, 04, 08, 09; save reservation also refuses restart, restore and NMT; the 2800h restart and a targeted Reset Node with one admission (no torque, NT-D32 acceptance, pending until boot-up); row-scoped save snapshot; NT-D04, NT-D05, NT-D06, NT-D09, NT-D28 |
-| 11 | [Console and mixed-profile integration](11_console_and_integration.md) | Implemented subsets of 02b-10; item 4's identifier check lands first and unblocks 09's COB-ID change; prompts 64, 75 when landed |
+| 11 | [Console and mixed-profile integration](11_console_and_integration.md) | Implemented subsets of 02b-10; item 4's identifier check lands first and unblocks 09's COB-ID change; common axis session (64) and runtime node table (75) |
 | 12A | [First-contact questions](12a_first_contact.md) | Optional; needs an identified Nanotec fixture and authorization; one evidence path per question, never a production bypass |
 | 12B | [Qualification and release reconciliation](12_qualification_and_release.md) | Software closeout any time; HIL needs the exact fixture |
 | 13 | [Further firmware and model rows](13_firmware_and_model_rows.md) | Behavior-gate table now; qualifying a row needs new source evidence, never inferred from FIR-v2213 |
@@ -117,7 +117,7 @@ claimed: Nanotec documents a heartbeat consumer, and node guarding stays BLOCKED
 (09b). S4 (common axis table) belongs to [prompt 64](../../archive/v2/64_common_axis_interface.md),
 S5 (optional packages) to [prompt 65](../../archive/v2/65_application_package.md) and S9 (second
 protocol on one interface) to [prompt 63](../../archive/v2/63_mixed_protocols.md); Nanotec consumes
-S4 and S5 when they land. It does not need S9, because Nanotec and Lichuan share the
+the existing S4 and S5 implementations. It does not need S9, because Nanotec and Lichuan share the
 CANopen domain; a shared interface instead needs the recorded same-domain analysis
 of canopen_shared 02 "Multi-profile consumers and package scope" (stage 11), and
 until then each profile runs on its own interface. Main-sequence prompts [57](../../archive/v2/57_regular_drive_operations.md),
@@ -131,12 +131,9 @@ admission); a Nanotec stage never substitutes a family-local version of them.
 These conflicts remain after reconciliation with canopen_shared; the stages keep
 the dependent deliverable Blocked or narrowed until the named owner decides.
 
-1. **Console before S4.** Every console SDO read goes through the Lichuan-typed
-   `ProbeApp`, so each stage's console route and API/CLI parity test is Blocked until
-   S4 lands. Whether a minimal family read may extend `ProbeApp` before prompt 64
-   replaces it is open for the prompt 64 lead or the user
-   ([audit application](../canopen_shared/audit_application.md), "Unresolved
-   questions" item 2).
+1. **Console reads.** [S4](../canopen_shared/README.md) provides a common axis session.
+   `ProbeApp` still takes Lichuan read types. Keep console routes, common-verb
+   dispatch and API/CLI parity tests Blocked until that path supports other profiles.
 2. **Shared-interface gate.** Stage 11's Lichuan-plus-Nanotec interface rests on a
    recorded same-domain analysis instead of prompt 63. The user may still require
    prompt 63 for every shared interface (audit application, "Remaining open items",
@@ -145,6 +142,6 @@ the dependent deliverable Blocked or narrowed until the named owner decides.
    admitted model decides what 04b and 10 may assume after a restart. Stage 01 records
    it, and only device or vendor evidence closes it.
 
-Hardware: no Nanotec fixture exists, and the owner is away until about
-2026-12-04 under the [owner-absence rules](../../COMMON.md). Never send Nanotec frames
-to the CL86-C bench (COM15, nodes 1 and 2).
+No Nanotec fixture is recorded. Keep work offline until the
+[hardware requirements](execution_contract.md#hardware) are met. Never open
+COM15 or send Nanotec frames to the CL86-C bench (nodes 1 and 2).

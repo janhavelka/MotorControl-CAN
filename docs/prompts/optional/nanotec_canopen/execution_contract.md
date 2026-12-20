@@ -6,7 +6,7 @@ contract, they apply in addition to it; they never relax one.
 ## Read order
 
 1. Root [AGENTS.md](../../../../AGENTS.md), the parent Projects AGENTS and
-   [COMMON.md](../../COMMON.md), including its owner-absence section.
+   [COMMON.md](../../COMMON.md), including the [current bench rules](../../COMMON.md#current-bench-rules).
 2. [CONVENTIONS.md](../../CONVENTIONS.md) sections 1-4, 6 and 7, [DOCUMENTATION.md](../../DOCUMENTATION.md),
    [MAINTAINABILITY.md](../../MAINTAINABILITY.md), [DELEGATION.md](../../DELEGATION.md), the
    [MULTIDRIVE.md](../../MULTIDRIVE.md) rows the stage touches, [ADD_DRIVE.md](../../ADD_DRIVE.md)
@@ -145,7 +145,7 @@ contract, they apply in addition to it; they never relax one.
   production and no node-0 NMT on an interface with a Nanotec binding) lands in the
   same commit and holds until 09 supplies the Nanotec SYNC and NMT effects. Lichuan's
   DEC-1 markers and DEC-2 word never become Nanotec defaults.
-- Console routes and API/CLI parity tests named in 02b-11 are Blocked until S4 lands
+- Console routes and API/CLI parity tests named in 02b-11 are Blocked until console reads support other profiles
   (canopen_shared README, "Seams"; [open question](README.md#open-questions) 1). The
   stage delivers its API and owner tests, records the console part as Blocked, and is
   PARTIAL rather than SOFTWARE COMPLETE until that part lands.
@@ -194,23 +194,21 @@ Documentation-only stages and follow-ups need local checks only. Never cite an o
 
 ## Hardware
 
-No Nanotec fixture exists. Never send any frame to the CL86-C bench (COM15, S2 board,
-nodes 1 and 2) and never open COM15 or flash that bench from family work. While COMMON
-records the owner as away, no family bench step runs. A stage whose hardware step
-needs the owner adds or extends one Nanotec row in the
-[deferred table](../../README.md#deferred-to-owner-return) (the exact owner action, such
-as connecting and recording a Nanotec fixture, and the cases it unlocks) and records
-those cases NOT RUN with the reason "deferred: owner away" (COMMON). The row grants no
-port access and extends no waiver. The standing bench authorization and the absence
-waiver establish no Nanotec fixture. Before any later bench step, record board,
+No Nanotec fixture is recorded. Keep work offline until the owner is present
+and has authorized the identified Nanotec fixture and planned tests under the
+[family bench requirements](../canopen_shared/02_profile_integration_contract.md#family-bench-requirements).
+Never send frames to the CL86-C bench (S2 board, nodes 1 and 2), open COM15 or
+flash that bench from family work. In the Nanotec stage report and progress file,
+mark blocked cases NOT RUN and name the missing observation or action and the
+cases it unlocks. Before any bench step, record board,
 transceiver, model, firmware build, motor and feedback configuration, wiring,
 switches, node ID, bitrate and the user's authorization, and derive the forbidden
 and RAM-only object lists from the ledger. A host test or fake-server run is never
 hardware evidence.
 
-COMMON owner-absence rule 2 lists the CL86-C fixture's object numbers; they do not
-transfer by number (Nanotec 2300h is NanoJ control, not save; MULTIDRIVE case 7).
-This set's own persistent or communication-changing operations are stage 10's saves,
+Do not transfer CL86-C write permissions by object number. Nanotec 2300h controls
+NanoJ (MULTIDRIVE case 7). Require explicit authorization for persistent or
+communication-changing operations. These include stage 10's saves,
 restores, restart, node, bitrate, 2007h:01 and 1F80h setters, stage 09's COB-ID and
 mapping writes, and 04b's auto setup (which saves 1010h:05/06) and NanoJ start.
 

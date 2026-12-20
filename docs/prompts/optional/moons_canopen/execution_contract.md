@@ -1,7 +1,8 @@
 # Execution contract for every MOONS' CANopen stage
 
 Binding on every stage in this directory. It applies root [AGENTS.md](../../../../AGENTS.md), the parent Projects
-AGENTS, [COMMON.md](../../COMMON.md) (including the owner-absence section), [CONVENTIONS.md](../../CONVENTIONS.md),
+AGENTS, [COMMON.md](../../COMMON.md) including the [current bench rules](../../COMMON.md#current-bench-rules),
+[CONVENTIONS.md](../../CONVENTIONS.md),
 [DOCUMENTATION.md](../../DOCUMENTATION.md), [MAINTAINABILITY.md](../../MAINTAINABILITY.md),
 [DELEGATION.md](../../DELEGATION.md), [MULTIDRIVE.md](../../MULTIDRIVE.md), [ADD_DRIVE.md](../../ADD_DRIVE.md) and the
 [multi-drive decision](../../../multidrive_decision.md). Where they conflict, root AGENTS and COMMON win.
@@ -40,9 +41,9 @@ AGENTS, [COMMON.md](../../COMMON.md) (including the owner-absence section), [CON
 - Follow the claim, land, consume rules of the [seam table](../canopen_shared/README.md): recheck it and the Git
   log, claim an unclaimed seam before any shared edit, extend or wait for a claimed one, land each in one
   focused tested commit. Main-sequence seams (S4, S5, S9) are consumed from their prompts only.
-- Until S4 (prompt 64) lands, every MOONS' console entry, common-verb dispatch and API/CLI parity test named by
+- Until console reads support other profiles, every MOONS' console entry, common-verb dispatch and API/CLI parity test named by
   a stage is Blocked; that stage still delivers its public API, owner-backed tests and ledger rows, stays
-  PARTIAL until its console part lands, and records S4 in its inherited-gates column (COMMON).
+  PARTIAL until its console part lands, and records the S4 console dependency in its inherited-gates column (COMMON).
 - A MOONS' binding starts with no best-effort stop shape (S3) and `SdoReuse` `NONE` (S10); stage 04 and the
   ledger's marker review may change them with evidence.
 - Seam S13, SYNC and NMT-broadcast effect admission, gates prompt 51's SYNC producer and node-0 NMT (at the
@@ -134,18 +135,20 @@ and promptset edits need local checks only. Never present an older green run as 
 
 ## Hardware
 
-No MOONS' fixture exists. Never send family frames to the CL86-C bench (COM15, nodes 1 and 2), and never open
-COM15 for family work. While COMMON records the owner as away, family hardware work waits for the recorded return
-(canopen_shared 02 "Bench steps and owner absence"); the waiver establishes no family fixture. Before first
-power establish board, transceiver, drive model (label and part number), motor, wiring, node and bitrate
+No MOONS' fixture is recorded. Keep work offline until the owner is present and has authorized the
+identified fixture and planned tests under the
+[family bench requirements](../canopen_shared/02_profile_integration_contract.md#family-bench-requirements).
+Never send family frames to the CL86-C bench (nodes 1 and 2) or open COM15 for family work.
+Record blocked cases as NOT RUN with the missing action or evidence in the MOONS' stage report and
+progress file. Before first power establish board, transceiver, drive model (label and part number), motor, wiring, node and bitrate
 switch positions, RS-232 tool disconnected (UM21 p9) and applicable authorization, and derive the forbidden
 and allowed object lists from the family ledger. The firmware strings and the node ID's 0x2020 part are
 established by 14a Q1-Q3's read-only sequence (stage 03's probe and bootstrap reads, then 0x2020 under its
 layout admission), the only bench steps admitted before them; every later bench step needs them recorded.
 
-COMMON's owner-absence rule 2 lists the CL86-C fixture's object numbers; they neither forbid nor allow anything
-on a MOONS' node. MOONS' persistent and communication-changing objects are its own and come from the stage 02
-ledger, at least: 0x1010 store and 0x1011 restore (UM21 p45-p47), 0x2020 node-ID upper bits and 0x2021 bitrate
+Do not transfer CL86-C write permissions by object number. Require explicit authorization for persistent
+and communication-changing operations under the MOONS' stage 02 ledger. These include
+0x1010 store and 0x1011 restore (UM21 p45-p47), 0x2020 node-ID upper bits and 0x2021 bitrate
 (UM21 p68), the SYNC and PDO communication and mapping entries 0x1005 and 0x1400-0x1A03 (UM21 p43, p50-p54),
 0x1017 heartbeat period and 0x1029 error behavior (UM21 p48-p49), and the 0x2060 watchdog (UM21 p70), plus NMT
 reset node and reset communication.

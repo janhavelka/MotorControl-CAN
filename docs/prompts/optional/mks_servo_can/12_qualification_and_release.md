@@ -47,7 +47,7 @@ available and authorized MKS fixture with the owner present. The CL86-C bench is
     moving link-loss test or unattended soak is implied.
 11. On failure, reproduce deliberately within authorization with bounded diagnostics; after a proper fix rerun the
     original scenario and a short regression, or leave the investigation open with the missing measurement named.
-12. While COMMON records the owner as away, no physical item here runs; each becomes a deferred-table row. When new
+12. Apply the [hardware requirements](execution_contract.md#hardware) and record each blocked trial as NOT RUN. When new
     behavior reaches an authorized MKS bench, run a short regression of already-qualified MKS operations plus the
     focused new checks.
 13. Give the support matrix and the ledger reconciliation to an independent reviewer (DELEGATION) with the code and

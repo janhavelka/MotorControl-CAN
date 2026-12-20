@@ -8,11 +8,12 @@ PDO, SYNC, service engine, owner and packaging rows at `139748e9` (round 2).
 It is a starting map; the current checkout decides. Read [ADD_DRIVE.md](../../ADD_DRIVE.md), [COMMON.md](../../COMMON.md),
 [CONVENTIONS.md](../../CONVENTIONS.md) sections 1-4 and 6, [MULTIDRIVE.md](../../MULTIDRIVE.md),
 the [multi-drive decision](../../../multidrive_decision.md), the [profile contract](../../../profile_contract.md)
-and [PROGRESS.md](../../PROGRESS.md) first.
+and [current driver progress](../../driver/PROGRESS.md) first.
 
 ## Work
 
-1. Record HEAD, dirty state and PROGRESS rows 57, 63, 64, 65, 73, 75 and 77. Refresh
+1. Record HEAD and dirty state. Check [archived rows](../../archive/v2/README.md)
+   57, 63, 64, 65, 73, 75 and 77 against the current code and driver gates. Refresh
    MotorControl-RS HEAD and its profile seam (`docs/prompts/lichuan_shared/`,
    `docs/profile_contract.md`) under AGENTS' recurring audit; name each adopted or
    rejected behavior with path and symbol.
@@ -47,7 +48,7 @@ and [PROGRESS.md](../../PROGRESS.md) first.
 | PDO | `canopen/Pdo.h`, `canopen/PdoState.h` | `PdoProfile`, `PdoObject`, `validatePdoMap`, `PdoRoute`, `decodePdo`, `pdoMapFromReadback`, `PdoRecord`, `pdoFreshness` | `PdoProfile` is call-only: the family supplies its set and slot counts and objects. Map review and decoding only; `PdoObject` grants no RPDO TX (seam S14) |
 | SYNC | `canopen/Sync.h` | `makeSyncRequest`, `checkSyncFrame`, `prepareSync`, `nextSync`, `advanceSync`, `cancelSync` | Synchronous PDO behavior is per-family evidence; the owner's `armSync` leaves the remote buffered RPDO hazard to the caller (seam S13) |
 | Service engine | `adapters/canopennode/SdoClient.h`, `Nmt.h`, `NetworkState.h`, `Capacity.h`; [stack decision](../../../decisions/canopen_stack.md) | `SdoClient`, `MOTORCONTROLCAN_SDO_CHANNELS`, `MOTORCONTROLCAN_PDO_ROUTES` | One backend for every CANopen family, one capacity set per program; `validBestEffortStop` accepts `6040:00=000B` on every channel (seam S3) |
-| Owner | `adapters/owner/CanBusOwner.h`, `CanBusTypes.h` | `beginSequence`, `beginOperation`, `admit`, `admitUrgent`, `admitBestEffortStop`, `service`, `result`, `release`, `cancel`, `recover`, `invalidate`, `invalidateProducer`, `health`, `driverState`, `stats`, `setSdoReuse`; `Transport`, `ServiceBudget`, `BusRequest`, `Completion`, `Health`, `Stats`, `SdoReuse` | No profile code. Admits SDO work (`BusRequest` carries an `SdoTransfer`), best-effort stops, drain markers, NMT and SYNC; no PDO data frame (seam S14). `SdoReuse` is per configured channel binding; every channel starts with `SdoReuse()` (ACCEPTED_RISK_WITH_MARKER, markers 1000:00 and 1018:01-03 on Lichuan DEC-1), so `resyncRoutes` sends a marker after the route's first timeout, cancellation or bus-off with possible TX, without any application call (seam S10) |
+| Owner | `adapters/owner/CanBusOwner.h`, `CanBusTypes.h` | `beginSequence`, `beginOperation`, `admit`, `admitUrgent`, `admitBestEffortStop`, `admitRpdo`, `service`, `result`, `release`, `cancel`, `recover`, `invalidate`, `invalidateProducer`, `health`, `driverState`, `stats`, `setSdoReuse`; `Transport`, `ServiceBudget`, `BusRequest`, `Completion`, `Health`, `Stats`, `SdoReuse` | No profile code. Admits SDO work (`BusRequest` carries an `SdoTransfer`), best-effort stops, drain markers, NMT, SYNC and one explicit RPDO frame. Coordinated streams still require S14. `SdoReuse` is per configured channel binding; every channel starts with `SdoReuse()` (ACCEPTED_RISK_WITH_MARKER, markers 1000:00 and 1018:01-03 on Lichuan DEC-1), so `resyncRoutes` sends a marker after the route's first timeout, cancellation or bus-off with possible TX, without any application call (seam S10) |
 | Transport | `adapters/twai/TwaiAdapter.h`, `IdfTwaiDriver.h` | Board adapter | Frame and controller facts only |
 | Test plumbing | `test/support/OwnerRig.h` | `OwnerRig::route`, `OwnerRig::frame` | Generic fake-owner plumbing |
 
@@ -134,14 +135,17 @@ public header. Stage 01 itself changes no source.
   `home METHOD ...`, `alarm-clear`, `position-clear`, `pdo apply map3-to-map2`,
   `communication heartbeat 1000`, `persistence`, `motion-profile`; `FakeTransport` in
   `examples/native_probe/` and `test/support/BenchDrive.h` responses.
-- Bench facts: S2 on COM15, nodes 1 and 2, image `d89fddd4`, and the object lists in
-  COMMON's owner-absence rules.
+- The [historical CL86-C campaign](../../archive/v2/absence.md) used the S2 on
+  COM15 and nodes 1 and 2. Its object lists and the recorded image `d89fddd4`
+  apply only to that fixture. Follow the [family bench requirements](02_profile_integration_contract.md#family-bench-requirements).
 
 ### Shared code that still assumes Lichuan
 
-`AxisSession`, `ProbeApp`, `ProbeMotion`, `ProbeSettings`, `MotionIntent` and
-`DiscoveryScan` in `examples/common/` are typed on `LICHUAN_C` (prompt 64 owns that
-change). `ProbeConsoleText.h` writes `profile:"lichuan_c"` into every JSONL record and
+The [common axis session](../../../native_application.md#using-the-common-axis-session)
+supports profile selection. The compatibility include `examples/common/AxisSession.h`
+still selects `LichuanAxisSession.h`. Check the Lichuan assumptions in `ProbeApp`,
+`ProbeMotion`, `ProbeSettings`, `MotionIntent` and `DiscoveryScan` separately.
+`ProbeConsoleText.h` writes `profile:"lichuan_c"` into every JSONL record and
 `scripts/console_jsonl.py` rejects any other `PROFILE`. `DiscoveryProfile`'s default
 member values are Lichuan's. `docs/coverage.md`, `docs/api_cli_mapping.md` and
 `docs/profile_contract.md` describe Lichuan only. Treat each as a seam, not as reuse.
@@ -155,13 +159,14 @@ with `AcknowledgementSupport::NONE`), `Frame` (11/29-bit, RTR, DLC) and the owne
 statusword projection. Required instead, per [ADD_DRIVE.md](../../ADD_DRIVE.md) and
 [other protocols](../../../audit/OTHER_CAN_PROTOCOLS.md) ("Required architecture
 consequences"): the protocol's own bounded codecs and service contexts beneath common
-motion; owner admission for its frames (today `BusRequest` carries only an
-`SdoTransfer`; [prompt 63](../../archive/v2/63_mixed_protocols.md) owns the identifier plan, receive
-route and raw transmit kind); its own evidence classes for `Health`; explicit no-ack,
-refresh-lease and watchdog semantics; FD as a separate adapter capability; one
-protocol domain per interface unless prompt 63's analysis admits sharing. Until prompt
-63's artifacts land and pass, the family's device-facing routes are Blocked; its codecs,
-ledger and host codec tests are not.
+motion, its own evidence classes for `Health` and explicit no-ack, refresh-lease and
+watchdog semantics. FD requires a separate adapter capability.
+
+Use the [raw domain](../../../can_owner.md#raw-protocol-domains) from
+[prompt 63](../../../reports/prompt_63.md) for owner admission and routing.
+Recheck `activateRawDomain`, `admitRaw` and the `mixed_protocol` tests.
+Keep one protocol domain per interface unless the fixture analysis admits sharing.
+A missing or unverified route blocks device work. Continue codecs, ledger and host tests.
 
 ## Deliver
 

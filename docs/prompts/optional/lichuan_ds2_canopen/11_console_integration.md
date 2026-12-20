@@ -45,7 +45,7 @@ rows 23, 24, 40-44, 53, 64, 68, 70 and 75 apply.
    Its tests then send SYNC and node-0 NMT requests from both families, and attach DS2 while a SYNC schedule is
    armed, with no forbidden TX. Until then DS2 runs on its own interface. No other protocol is admitted on that interface by this
    stage.
-3. Axis table. After [prompt 64](../../archive/v2/64_common_axis_interface.md) lands, add DS2's row to the common axis table and
+3. Axis table. Add DS2's row to the [common axis table](../../../profile_contract.md#common-axis-operations) and
    pass its session and owner tests; common verbs then dispatch by the bound profile with unchanged grammar and units.
    Torque stays a `ds2` native route unless a reviewed common torque intent exists.
 4. Node table and startup. For [prompt 75](../../archive/v2/75_runtime_node_table.md) and [prompt 70](../../archive/v2/70_startup_settings_reboot.md)
@@ -81,7 +81,7 @@ rows 23, 24, 40-44, 53, 64, 68, 70 and 75 apply.
 
 Extended `LichuanDs2Console`, the DS2 scan in the shared discovery code, Python DS2 module and validation,
 `test/lichuan_ds2_scan_test.cpp`, mixed-profile owner and console cases in `test/lichuan_ds2_console_test.cpp` and
-`test/multidrive_contract_test.cpp`, the DS2 axis-table row when prompt 64 exists, memory measurements in the report,
+`test/multidrive_contract_test.cpp`, the DS2 axis-table row, memory measurements in the report,
 the same-domain analysis, and updated `docs/api_cli_mapping.md`, `docs/cli_contract.md`, `docs/multi_axis.md`,
 `docs/runners.md`, coverage, Doxygen, CHANGELOG and `docs/reports/lichuan_ds2_canopen_11.md`.
 

@@ -28,10 +28,12 @@ writing the table. Never borrow another profile's method numbering, index or lim
    binding, its configuration generation and fixture evidence (14a Q10): which terminal the method approaches
    first and in which native direction, under the 0x607E, 0x2208/0x260F sub 1 and input-function values read
    with it. A change of any of these, rebinding or boot-up invalidates it. Moving-method admission is one rule
-   with two parts. The direction check is this qualification alone: until prompt 77's direction guard lands,
-   a moving method without a current qualification refuses before TX; once it has landed, the check is that
-   guard (on by default, settable per axis; with it off an admitted result names the guard and states that no
-   direction qualification was held), and no second guard is built. The prerequisites stay in force whatever
+   with two parts. Require current direction qualification before TX by default.
+   Use [prompt 77's guard pattern](../../../reports/prompt_77.md) only with a
+   MOONS'-specific direction check. Until such a check exists, refuse a moving
+   method without that qualification. If the caller explicitly disables that
+   check per axis, report the disabled guard and missing qualification.
+   Keep the prerequisites in force regardless of that setting, including
    the guard's setting: item 1's method table, item 2's index declaration, item 4's input function and wiring
    declaration, and item 6's stop and travel plan. 14a Q10 never uses the guard-off path as first evidence.
 4. Inputs: homing works on the logical limit and home values of 0x60FD bits 0-2 (UM21 p23, p63). Read the
@@ -53,8 +55,8 @@ writing the table. Never borrow another profile's method numbering, index or lim
    from the direction guard: on by default and settable per axis, an active limit bit, a read without a
    reply or a read from before this operation's preparation refuses before TX with the bit named; with the
    guard off the start is admitted without the check and the result names the guard and any active bit the
-   read showed. As with item 3's direction check, until prompt 77's guard lands the check is on and no
-   second guard is built. Each completion poll (item 7) also reads 0x60FD: a limit
+   read showed. Keep this check on until a MOONS'-specific guard supports
+   that opt-out. Each completion poll (item 7) also reads 0x60FD. A limit
    bit becoming active that the method's figure does not reach (either limit for 3-6, 19-22, 33 and 34; the
    negative limit for 7-10 and 23-26; the positive limit for 11-14 and 27-30; for 1, 2, 17 and 18 the limit
    other than the terminal item 3's qualification says the method approaches first) ends the polling, keeps

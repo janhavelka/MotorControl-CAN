@@ -58,8 +58,8 @@ Commit tooling, core/profile and application/console changes separately.
 8. Seam S6: one `commands[]` entry in `examples/common/ProbeConsole.cpp` with parser and formatter in
    `examples/common/MoonsCanopenConsole.{h,cpp}`, and the JSONL `profile` rules by record (null on untargeted
    records, the target's `profileId` on targeted replies, the admitted value on operation records and retained
-   results after a rebind). The console entry, `probe` route and parity tests are **Blocked until S4** (prompt
-   64) lands; the `console_jsonl.py` schema and validator changes, inventory-derived `profile list`, `caps` and
+   results after a rebind). The console entry, `probe` route and parity tests are **Blocked until console reads
+   support other profiles**. The `console_jsonl.py` schema and validator changes, inventory-derived `profile list`, `caps` and
    `help` proceed where they need no SDO read. `nmt`, `heartbeat`, `network` and `sync` refuse a MOONS' binding
    until stage 09 admits them.
 9. Fake device `test/support/MoonsCanopenDrive.h` on the owner `Transport` callbacks: documented frames only,
@@ -76,7 +76,7 @@ Commit tooling, core/profile and application/console changes separately.
 ## Deliver
 
 Probe declarations in the profile directory and their source; inventory, lookup and guard changes; the S10 and
-S3 defaults; `MoonsCanopenConsole.{h,cpp}` (route Blocked until S4); `test/moons_canopen_discovery_test.cpp`,
+S3 defaults; `MoonsCanopenConsole.{h,cpp}` (route Blocked until console reads support other profiles); `test/moons_canopen_discovery_test.cpp`,
 `test/moons_canopen_owner_test.cpp`, `test/moons_canopen_console_test.cpp`; package and consumer entries;
 operation-map rows; README scope, CHANGELOG `Unreleased`, `docs/api_cli_mapping.md`, `docs/cli_contract.md`,
 `docs/source_map.md`, strict-gate Doxygen; seam claims and landings in the table; `docs/reports/moons_canopen_02b.md`.
@@ -84,7 +84,7 @@ operation-map rows; README scope, CHANGELOG `Unreleased`, `docs/api_cli_mapping.
 ## Acceptance
 
 Registration acceptance of canopen_shared 02: the probe runs through the real `CanBusOwner`, `SdoClient` and
-fake device at API level (and through the console once S4 lands) with identical TX frames and terminals;
+fake device at API level (and through the console once console reads support this profile) with identical TX frames and terminals;
 foreign-profile and identity refusals send nothing; abort versus malformed reply, timeout and late identical
 reply, stale generation, retained results, cancel that is not a stop, urgent stop under queue pressure, the
 refused best-effort stop and no replay after a lost reply are tested; JSONL records follow S6; checker negative

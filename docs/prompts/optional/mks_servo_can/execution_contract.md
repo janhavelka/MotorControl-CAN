@@ -1,6 +1,7 @@
 # Execution contract for every MKS SERVO42D/57D CAN stage
 
-Read root [AGENTS.md](../../../../AGENTS.md), [COMMON.md](../../COMMON.md) (including the owner-absence section),
+Read root [AGENTS.md](../../../../AGENTS.md), [COMMON.md](../../COMMON.md) including the
+[current bench rules](../../COMMON.md#current-bench-rules),
 [CONVENTIONS.md](../../CONVENTIONS.md), [DOCUMENTATION.md](../../DOCUMENTATION.md), [MAINTAINABILITY.md](../../MAINTAINABILITY.md),
 [DELEGATION.md](../../DELEGATION.md), [MULTIDRIVE.md](../../MULTIDRIVE.md), [ADD_DRIVE.md](../../ADD_DRIVE.md) "For another CAN
 protocol", the [multi-drive decision](../../../multidrive_decision.md), [other CAN protocols](../../../audit/OTHER_CAN_PROTOCOLS.md)
@@ -30,13 +31,13 @@ independent.
   `Protocol::PROPRIETARY`, `Capabilities`, units and axis preparation, `Native.h`, the operation vocabularies
   (`checkServiceEvidence` with `AcknowledgementSupport::NONE` where no reply exists), `can/Frame.h` and the owner
   `Transport`. Under contract 02 "Other-protocol rules" the family's own codecs and service context run beneath common
-  motion through the real `CanBusOwner` once S9 with the MKS extension prompt 63 records ([README](README.md) open
-  question 1) has landed and passed; never `canopen/`, `SdoClient`, `SdoReuse`, NMT, heartbeat, PDO, SYNC, a
-  statusword projection or the CANopen console verbs. A missing native service, owner route or probe is Blocked, never
+  motion through the real `CanBusOwner` after stage 02b verifies the [exclusive raw domain](../../../can_owner.md#raw-protocol-domains).
+  The MKS profile uses no `canopen/` services, `SdoClient` operations, `SdoReuse`, NMT, heartbeat, PDO, SYNC,
+  statusword projection or CANopen console verbs. A missing native service, owner route or probe is Blocked, never
   routed through SDO.
 - Seams: claim S1, S2, S6 or S7 in the canopen_shared README table before a shared edit, or extend the one already
   claimed or landed; consume S4, S5 and S9 as landed artifacts whose checks passed. Every `mks` console route and
-  API/CLI parity check named in 02b-10 is Blocked until S4 lands (contract 02 "Console, help and JSONL"; README open
+  API/CLI parity check named in 02b-10 is Blocked until console reads support other profiles (contract 02 "Console, help and JSONL"; README open
   question 4); the API, application and owner-backed tests of the same stage proceed.
 
 ## Evidence and supported behavior
@@ -130,9 +131,14 @@ matrix above and CI on the exact final pushed commit, with terminal results insp
 without weakening checks. Other stages and documentation-only follow-ups run the affected local checks, keep required
 automatic checks and record checks not run.
 
-**No MKS SERVO42D/57D CAN fixture exists; never send family frames to the CL86-C bench (COM15).** While COMMON records
-the owner as away, family hardware work does not start; a deferred-table row records it instead (contract 02 "Bench
-steps and owner absence"; 12A derives the forbidden-command and allowed-write lists from the ledger). Before first power
+## Hardware
+
+No MKS SERVO42D/57D CAN fixture is recorded. Keep work offline until the owner is present and
+has authorized the identified fixture and planned tests under the
+[family bench requirements](../canopen_shared/02_profile_integration_contract.md#family-bench-requirements).
+Never open COM15 or send family frames to the CL86-C bench. Record blocked cases as NOT RUN
+with the missing action or evidence in the MKS stage report and progress file.
+Stage 12A derives the forbidden-command and allowed-write lists from the ledger. Before first power
 establish board and revision, motor, wiring and termination (42D jumper R13, 57D SW1 pin 1), a free shaft and
 authorization (12A step 1); first power assumes FFH or 9AH may move the shaft (12A step 2). Before any CAN step
 establish from the menu the firmware (About), bitrate, slave ID, check mode, respond byte, work mode and 0_Mode (MK109

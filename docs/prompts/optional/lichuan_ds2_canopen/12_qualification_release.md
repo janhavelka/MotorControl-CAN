@@ -25,8 +25,8 @@ authorized DS2-family fixture; the CL86-C bench is not that fixture. MULTIDRIVE 
    tests.
 6. Reconcile declarations and decisions: list every caller declaration the API offers (MEASURED identity references, rate and
    ramp units, signed encodings, relative basis, index availability, wiring) and every `DS-DEC-n` with its selector,
-   date and scope. A declaration never appears as a closed DS-D; a decision taken while the owner was away stays
-   marked for the owner's review.
+   date and scope. A declaration cannot close a DS-D. Keep decisions awaiting
+   the owner's review marked as such until that review is recorded.
 7. Release notes. If a release is prepared under the real policy, `docs/releases/<version>.md` lists the DS2
    subset by model with its separate host, firmware-build and hardware verdicts and the unsupported set with reasons;
    vendor material stays out of every archive (`test/package_test.py`).

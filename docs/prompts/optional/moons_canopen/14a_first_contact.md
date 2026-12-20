@@ -11,8 +11,9 @@ order: Q1's passive observation (boot-up, heartbeat) and stage 03's probe; Q2's 
 layout admission (an admitting outcome from Q2). These read-only steps are the only bench steps admitted
 before the CAN identity and firmware strings are recorded; every changing question and every later bench
 step needs them recorded (execution contract "Hardware"). This stage does not authorize hardware work, does
-not use the CL86-C bench (COM15) and does not run while COMMON records the owner as away. It follows canopen_shared 02 "First-contact questions": it
-qualifies a fixture and never opens a gate. Each question below names one executable evidence path: an
+not use the CL86-C bench (COM15) and follows the [hardware requirements](execution_contract.md#hardware).
+Under canopen_shared 02 "First-contact questions", it qualifies a fixture and never opens a gate.
+Each question below names one executable evidence path: an
 ordinary API route that admits it at that point, applicable vendor evidence, or a separately assigned,
 independently reviewed isolated experiment under the
 [conditional experiment prerequisites](../../../device_conflicts.md#conditional-experiment-prerequisites), with its
@@ -23,8 +24,7 @@ resolve a discrepancy for every firmware.
 
 ## Work
 
-Each question runs only after its evidence path exists: its API route (and its console route where S4 has
-landed) for Q1-Q3 after 03, Q4's production words after 04, Q5-Q6 after 05, Q8 after 04 and 06, Q10's
+Each question runs only after its evidence path exists: its API route (and its console route when supported) for Q1-Q3 after 03, Q4's production words after 04, Q5-Q6 after 05, Q8 after 04 and 06, Q10's
 already qualified methods after 07, Q11 after 10, Q12's store after 11 and Q14 after 09; the vendor evidence
 or the review of its isolated experiment for Q4's other words, Q7, Q9, Q10's direction discovery and its
 methods 35 and 37, Q12's node-ID part and Q13, which no production route admits. Results feed back: Q3 into 04's quick-stop
@@ -62,9 +62,9 @@ bounds, service gaps and restoration results. No automatic replay follows an unc
 3. Finite moves are small, nonnegative or bounded by an explicitly reviewed travel, with a prepared stop path.
    No unbounded velocity run, moving link-loss, stall, load or deliberate fault induction belongs to these
    questions; each needs its own reviewed plan.
-4. A question that needs a person (shaft feel, direction against a mark, LEDs, turning the shaft, a power
-   cycle, switch positions) is recorded "not observed: owner away" if the owner is away, and becomes a row of
-   the [deferred table](../../README.md) instead of a wait.
+4. If a physical observation or action is missing (shaft feel, direction against a mark, LEDs, turning
+   the shaft, a power cycle, switch positions), record it as unknown in the MOONS' stage report and
+   progress file. Mark the dependent test NOT RUN if it could not proceed.
 5. A failed or surprising result is retained with revision, configuration, raw traffic and timing; it is
    reproduced deliberately within authorization, never hidden by a retry or a longer timeout.
 6. No question writes 0x1010, 0x1011, 0x2020 or 0x2021 except Q12 on its named path with restart control, and

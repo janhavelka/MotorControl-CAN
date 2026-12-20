@@ -2,7 +2,7 @@
 
 Execute this stage under the [execution contract](execution_contract.md).
 Status: NOT STARTED. Run after the implemented subsets of 02b-10. Consumes [prompt 64](../../archive/v2/64_common_axis_interface.md)
-(seam S4) and [prompt 65](../../archive/v2/65_application_package.md) (seam S5) where they have landed; reinspect the landed Lichuan
+(seam S4) and [prompt 65](../../archive/v2/65_application_package.md) (seam S5). Reinspect the Lichuan
 and any other family's console, discovery and owner code before extending the 02b seam.
 
 ## Work
@@ -11,8 +11,8 @@ and any other family's console, discovery and owner code before extending the 02
    the API/CLI map. One command inventory drives help, dispatch, mutation classification, both firmware adapters,
    native console tests and the Python parser. No modal profile selector; no MKS encoding, unit conversion or motion
    workaround lives only in a console handler, Python script or HIL path.
-2. After prompt 64, common verbs dispatch by the target axis's bound profile with unchanged grammar and units; the MKS
-   row of its axis table passes that prompt's session and owner tests. Commands an MKS axis cannot serve (NMT,
+2. When console reads support MKS, dispatch common verbs by the target axis's bound profile with unchanged grammar and units; the MKS
+   row of the common axis table must pass prompt 64's session and owner tests. Commands an MKS axis cannot serve (NMT,
    heartbeat, network, SYNC, PDO, save) refuse before TX with the evidence-based reason. Prompt 75's runtime node table
    records profile, role, dialect declaration and expected board code per MKS entry; prompt 73's per-protocol timeouts
    and freshness guards get MKS values from the application, not from CANopen defaults.

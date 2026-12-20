@@ -83,7 +83,7 @@ restart and factory restore belong to [10](10_bus_settings_and_restart.md).
 
 `Settings.h/.cpp`, `SettingsContext`, typed descriptors per block, `test/mks_servo_can_settings_test.cpp` (one section
 per block), owner-backed app and console routes (`mks set ...`, `mks get ...`, `mks calibrate`), API/CLI parity (console
-routes and parity once S4 lands), coverage rows per code with its persistence class, report and PROGRESS row.
+routes and parity once console reads support this profile), coverage rows per code with its persistence class, report and PROGRESS row.
 
 ## Acceptance
 

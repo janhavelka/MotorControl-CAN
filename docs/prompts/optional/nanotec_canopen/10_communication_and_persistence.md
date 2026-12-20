@@ -31,8 +31,9 @@ central. Follow the [commissioning guide](../../../commissioning.md) and
    new tuple, endpoint reservation, the activation plan, immutable deadlines and a
    post-change identity read at the new tuple. The 1010h:0Ah store passes item 5's save
    gate like any other save. A lost reply leaves activation unknown;
-   never replay or scan guessed settings. Owner absence forbids these changes on any
-   bench. 2007h:01 (boot-loader boot-up) and 1F80h (automatic Operational) are explicit
+   never replay or scan guessed settings. Bench changes require the owner's presence
+   and explicit authorization under the [hardware requirements](execution_contract.md#hardware).
+   2007h:01 (boot-loader boot-up) and 1F80h (automatic Operational) are explicit
    setters of the same kind. CL4-E 2102h enables fieldbuses (preset 0019000Bh, CL4E
    p294) and may disable CANopen itself: refused. 2007h:02 (FIR-v2538 only) is never
    written (stage 13 gate `FIR2538_AUTOMATIC_COB_ID`).

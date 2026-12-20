@@ -88,7 +88,7 @@ tested.
    `docs/cli_contract.md` with `ProbeConsoleText.h`, `scripts/console_jsonl.py`,
    `scripts/s2_console.py` and their tests; `profile list`, `caps` and `help` derive
    from the inventory and claim no detection.
-6. Console family, Blocked until S4 lands (every console SDO read goes through the
+6. Console family, Blocked until console reads support other profiles (every console SDO read goes through the
    Lichuan-typed `ProbeApp`; [open question](README.md#open-questions) 1). Then one
    `commands[]` entry `nanotec` in `examples/common/ProbeConsole.cpp` with parser and
    formatter in `examples/common/NanotecCanopenConsole.{h,cpp}`; first route
@@ -104,7 +104,7 @@ tested.
 `include/MotorControlCAN/profiles/nanotec_canopen/Reads.h` (probe subset) and source;
 inventory changes; `test/nanotec_canopen_discovery_test.cpp`,
 `test/nanotec_canopen_owner_test.cpp` and `test/nanotec_canopen_console_test.cpp`; the
-first `families` entry in the operation map (its `console` row once S4 lands); the
+first `families` entry in the operation map (its `console` row once console reads support this profile); the
 package entries landed in 02 item 10 extended in the same commit as `Reads.h`: its
 source in `MOTORCONTROLCAN_SOURCES`, the header and source in `test/package_test.py`
 `HEADERS` and archive set, the install rule covering it, and the four C++11 consumers
@@ -115,7 +115,7 @@ S10 and S13 (default deny).
 ## Acceptance
 
 The probe runs through the API and the application via the real `CanBusOwner`,
-`SdoClient` and the fake server, and through the console once S4 lands; TX frames and
+`SdoClient` and the fake server, and through the console once console reads support this profile; TX frames and
 terminals are compared literally. Registration delivers no identity outcome, so
 under canopen_shared 02 "Registration acceptance" this stage shows instead that
 every identity-dependent write and motion route is unavailable on a Nanotec binding

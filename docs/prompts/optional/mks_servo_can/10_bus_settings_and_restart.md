@@ -2,8 +2,8 @@
 
 Execute this stage under the [execution contract](execution_contract.md).
 Status: NOT STARTED. Run after 03, 08 and 09. MK-D08, D13, D20 and D22 are central. Every operation here can lose the
-node; none is used for discovery, probe or recovery. While COMMON records the owner as away, communication changes are
-forbidden on any bench.
+node; none is used for discovery, probe or recovery. Bench communication changes require the owner's
+presence and explicit authorization under the [hardware requirements](execution_contract.md#hardware).
 
 ## Work
 
@@ -134,8 +134,7 @@ forbidden on any bench.
 
 `Communication.h/.cpp`, `CommunicationContext`, restart and restore preparations (`Persistence.h/.cpp` if separate),
 `test/mks_servo_can_communication_test.cpp`, owner-backed app and console routes (`mks bitrate`, `mks id`, `mks
-group-id`, `mks reply-policy`, `mks restart`, `mks factory-restore`), API/CLI parity (console routes and parity once S4
-lands), the commissioning guide section, coverage rows, report and PROGRESS row.
+group-id`, `mks reply-policy`, `mks restart`, `mks factory-restore`), API/CLI parity (console routes and parity once console reads support this profile), the commissioning guide section, coverage rows, report and PROGRESS row.
 
 ## Acceptance
 

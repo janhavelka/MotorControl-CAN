@@ -93,7 +93,7 @@ p.65-77), not only the extracts.
 ## Deliver
 
 `Homing.h/.cpp`, `HomeContext`, method table, `test/mks_servo_can_homing_test.cpp`, owner-backed app and console routes
-(`mks home METHOD`, `mks zero-set`, `mks limits`), API/CLI parity (console routes and parity once S4 lands), coverage
+(`mks home METHOD`, `mks zero-set`, `mks limits`), API/CLI parity (console routes and parity once console reads support this profile), coverage
 rows, report and PROGRESS row.
 
 ## Acceptance

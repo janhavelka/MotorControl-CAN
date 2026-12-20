@@ -21,8 +21,8 @@ profile.
    original from its SOURCES.json `url`; a download that does not match becomes a new source row beside the old
    one. Never commit an original or extract: run `python scripts/check_promptset.py --check-git-ref INDEX` before
    and `--check-git-ref HEAD` after any commit that touches the pack or ledger. `.gitattributes` already marks
-   `/docs/reference/** -text`; the checker finds the manifest by its `docs/reference/*/SOURCES.json` glob. Add one
-   row to the [deferred table](../../README.md#deferred-to-owner-return) for EP-G02 ("export the EPOS4 EDS with EPOS
+   `/docs/reference/** -text`. The checker uses `docs/reference/*/SOURCES.json`.
+   Record EP-G02 in this stage's report and family progress file ("export the EPOS4 EDS with EPOS
    Studio for the actual drive or its firmware registration, with no live binding on that drive; inferred name
    `maxon_motor_EPOS4_0180h_6150h_0000h_0000h.eds`"), then continue host work.
 3. Reconcile older EPOS4 records: the EP row of [drive_contrasts.md](../../../reference/drive_contrasts.md) says the

@@ -6,8 +6,8 @@ Status: NOT STARTED.
 Make the model rows of 03a..05 reachable through the one shared console and application, show per-model
 support honestly, and prove that CL86-C, TL-C and CL2 nodes coexist under one owner. The profile, its JSONL
 `profile` value and its command family stay `lichuan_c`; no second console family and no selected-profile
-mode. Consumes [prompt 64](../../archive/v2/64_common_axis_interface.md) if it has landed; otherwise extends the current
-`AxisSession` path, and prompt 64 later absorbs it.
+mode. Use the existing [common axis interface](../../../profile_contract.md#common-axis-operations)
+and the Lichuan application path. Keep each binding's selected model explicit.
 
 ## Work
 

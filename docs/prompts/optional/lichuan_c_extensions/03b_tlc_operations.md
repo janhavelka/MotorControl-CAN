@@ -5,7 +5,7 @@ Status: NOT STARTED.
 
 Admit TL-C models to the existing operations only where TL-C pages document the behavior, and only with TL-C
 evidence records where the C-family path relies on CL86-C measurements. Uses [03a](03a_tlc_rows.md)'s reads and
-status table and stage 01's model binding and identity outcome. Prompts 57, 72 and 77 are consumed if landed.
+status table and stage 01's model binding and identity outcome. Check the delivered paths from prompts 57, 72 and 77.
 Items 1, 3, 4, 5, 6, 8, 10 and 12 define rules that 04b consumes for CL2 (common admission, evidence records and
 observation source; the best-effort denial and the halt-state derivation; the move interruption choice; the
 timed-run stop path, its fallback deadline and the stop obligation; homing
@@ -28,9 +28,8 @@ shared parts for both groups with their tests, and the other consumes them.
      identity is reported in the terminal result as "firmware unqualified" with both identities and never
      refuses. A behavioral fact the operation needs and no record of the model establishes refuses it with
      that fact's own gate (X05 enable words and velocity order, X15 stop predecessors, X16 move signals,
-     X17 homing), never with a firmware reason. New-model admission applies this whether or not prompt 57 has
-     landed: no new model inherits the existing `sameFirmware` refusal (`Position.cpp`, `Velocity.cpp`,
-     `Homing.cpp`), which the CL86-C and OL86-C paths keep until prompt 57 changes it.
+     X17 homing). Preserve the distinction in the existing `checkIdentity`
+     calls in `Position.cpp`, `Velocity.cpp` and `Homing.cpp`.
    - Observation source, also used by 04b. Completion and standstill predicates take samples from 03a's
      model-taking getter only, bound to model, operation, trigger, mode and current generations. An
      operation's repeated observation cycles are polling, so they run only after the owner records the
@@ -63,7 +62,7 @@ shared parts for both groups with their tests, and the other consumes them.
    Two gate values admit the first row: `ATTENDED_EXPERIMENT` under that gate's existing
    terms (one attended trial with an independent drive-power cutoff, qualifying nothing), which is 07a T5's
    route, in mode 1 with the target at the actual position, observed and never established by a write; and
-   prompt 57's measured gate, where landed, with a TL-C enable record (X05). Raw `607A` equal to `6064` in
+   prompt 57's measured gate with a TL-C enable record (X05). Raw `607A` equal to `6064` in
    the fresh state read is a screen, not that prerequisite: the same integer can name different positions,
    TLCEN p10 and p15 give `6064` no unit, and on TLO it is a controller report. The attended route also
    needs the caller's basis record for the fixture: evidence for that fixture, model and firmware that
@@ -167,7 +166,8 @@ shared parts for both groups with their tests, and the other consumes them.
    with a stray byte `0x1E`) is refused. Each method needs a TL-C homing record for that method (X17);
    completion uses TL-C bit 8 (TLCEN p14) from item 1's observation source.
    DI0 origin, DI1 positive and DI2 negative limit (TLCEN p7..8) are factory claims: read the actual
-   `2400:02..06` assignment (prompt 77's input facts where landed); never disable a limit to run a method.
+   `2400:02..06` assignment. Apply [prompt 77's input checks](../../../reports/prompt_77.md)
+   with TL-C evidence. Never disable a limit to run a method.
    Fixture signals, defined here once (04b item 6 uses it). An assignment shows a function, not a wired
    switch, so each method also needs the caller's fixture signal record for this binding, model and
    fixture (from 07a's wiring record): for each signal the method uses (TLCEN p12..13: 17 the negative
@@ -258,17 +258,15 @@ shared parts for both groups with their tests, and the other consumes them.
     write does not mean the device answers on the same route after restart: a selection staged earlier, by
     the vendor software for example (TL57OP p5), can take effect then. A restart invalidates dependent
     evidence, and the next session reacquires explicitly on a declared route with no replay. Factory restore
-    carries the same obligation with the restored code unknown. Nothing saves implicitly. No TL-C save or
-    restore runs on hardware while the owner is away: no TL-C fixture exists then (canopen_shared 02 "Bench
-    steps and owner absence"; COMMON's rule 2 lists the CL86-C fixture's objects).
-12. Release and mode select ([prompt 57](../../archive/v2/57_regular_drive_operations.md)). Before prompt 57 lands both are
-    NOT_IMPLEMENTED for every model (no library operation exists; the examples' raw `6060` writes stay
-    CL86-C-only). After it lands, `prepareRelease` stays GATED under X15 for TL-C, because every release-table
-    row is a CL86-C measurement, and `prepareModeSelect` admits TL-C only for the modes TLCEN documents (1,
-    3 and 6, TLCEN p10..14) with a TL-C source-state table for its not-enabled check; without that table it is GATED under
-    X15. Stage 02's disposition map records both states. Whenever prompt 57 lands after stage 02's map
-    exists, before this stage or after closeout, its landing commit applies them as stage 02 item 9 says:
-    GATED under X15 for both while this stage's source-state table has not landed.
+    carries the same obligation with the restored code unknown. Nothing saves implicitly.
+    Keep save and restore offline until a separate TL-C fixture and authorization satisfy
+    the [family bench requirements](../canopen_shared/02_profile_integration_contract.md#family-bench-requirements).
+12. Release and mode select. [Prompt 57](../../../reports/prompt_57.md) delivered
+    [both operations](../../../../include/MotorControlCAN/profiles/lichuan_c/Actions.h).
+    Keep `prepareRelease` GATED under X15 for TL-C. Every release-table row is a
+    CL86-C measurement. Keep `prepareModeSelect` GATED under X15 until a TL-C
+    source-state table defines when the drive is not enabled. Only then consider
+    modes 1, 3 and 6 (TLCEN pp. 10–14). Record both decisions in the stage 02 map.
 
 ## Decisions that do not transfer here
 

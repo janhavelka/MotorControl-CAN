@@ -71,8 +71,8 @@ describes the actual harness API, retained records and firmware integration.
 
 These questions explain what could happen on a real drive and what we can do
 about it. The [evidence table](#conflict-and-observation-table) has exact CANopen
-settings and test results. The [owner-return checklist](prompts/README.md#deferred-to-owner-return)
-lists the bench work that needs someone present.
+settings and test results. The [driver index](prompts/driver/README.md) lists the
+fixture requirements. Follow the [current attendance rules](prompts/COMMON.md#current-bench-rules).
 
 ### Identify the drive and trust its status
 

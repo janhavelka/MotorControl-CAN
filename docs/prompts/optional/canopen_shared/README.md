@@ -27,8 +27,8 @@ Authority to implement a seam and permission to consume it are separate.
 - **Claim before editing.** Before any shared edit, the implementing lead records a claim
   in the table below (lead, family stage, date), after rechecking this table and the Git
   log. A claimed seam is extended or waited for, never built in parallel. Seams owned by
-  a main-sequence prompt (S4, S5, S9) are implemented only by executing that prompt as
-  written, never by a family-local substitute.
+  the main sequence (S4, S5, S9) use the implementations recorded below.
+  Check their current limits and avoid family-local substitutes.
 - **Land.** One focused tested commit; record its commit ID, the interface it tested and
   the consumer gate (the checks a consumer reruns).
 - **Consume.** A family consumes a landed artifact whose checks passed, regardless of its
@@ -40,11 +40,12 @@ Authority to implement a seam and permission to consume it are separate.
   copy. If an extension needs a changed shared contract, it updates the contract, its
   callers and their tests together.
 
-Before S4 lands, registration can deliver the API-level probe, refusals and owner tests,
-ledger checkers and package entries; the family's console entries, common-verb dispatch
-and API/CLI parity stay Blocked, because every console SDO read goes through the
-Lichuan-typed `ProbeApp` (`requestOrdinaryRead`, `LICHUAN_C::ReadTarget`). Before S5, the
-owner and adapters are repository builds; package tests cover the core and profile only.
+S4 provides a common axis session. Family console entries, common-verb dispatch
+and API/CLI parity stay Blocked until the console read path supports other
+profiles. `ProbeApp` still uses `LICHUAN_C::ReadTarget` and Lichuan read kinds in
+`requestOrdinaryRead`. Registration can deliver the API probe, refusals, owner tests,
+ledger checkers and package entries independently. Use S5's matching core and bus
+packages for consumer tests.
 
 | Seam | State at `5045423d` (S1-S7 and S10 rechecked at `f3c3870a`; S3, S7, S13 and S14 at `139748e9`) | Implemented by | Claim (lead, stage, date) | Landed (commit, tested interface, consumer gate) |
 | --- | --- | --- | --- | --- |
@@ -67,10 +68,11 @@ owner and adapters are repository builds; package tests cover the core and profi
 
 - Follow root [AGENTS.md](../../../../AGENTS.md), [COMMON.md](../../COMMON.md) and the
   shared contracts it names. The current Git instruction applies: work on `main`,
-  no new branches, until version0 is finished. Only the lead commits and pushes.
+  no new branches, until version0 is finished. Follow the [Git workflow](../../../../AGENTS.md#git-workflow)
+  for direct sessions and AgentCore.
 - Sibling repositories, including MotorControl-RS and FieldCore-node, stay read-only.
-- No bench step runs while the [owner-absence rules](../../COMMON.md) are in force
-  unless those rules allow it; see contract 02, "Bench steps and owner absence".
+- Stay offline until the [family bench requirements](02_profile_integration_contract.md#family-bench-requirements)
+  and the family's own conditions are met.
 - These files are work orders. Do not report a seam, API, command or test as
   existing until it is in the code and its checks passed.
 

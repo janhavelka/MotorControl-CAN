@@ -16,9 +16,8 @@ Hardware is NOT TESTED for every model.
 1. Reconcile every model-scoped ledger row, every LX-D01..LX-D35 disposition and every X gate against the
    callable API, console routes and tests. Mark missing code separately from unresolved device behavior,
    unavailable fixtures and undocumented functions, per model. A row that is only documented stays in the
-   coverage denominator. A NOT_IMPLEMENTED cell whose dependency has not landed (release and mode select
-   before prompt 57) stays open with its owner: the commit that lands the dependency, whenever stage 02's
-   map exists (stage 02 item 9).
+   coverage denominator. Keep missing dependencies open with their owners under
+   stage 02 item 9. Verify the X15 dispositions for release and mode select.
 2. Re-run the applicability register of stage 01: every decision row names the models it now applies to, each
    refusal still has a test, and no new model gained admission without a ledger row and its evidence input.
 3. Packages and consumers: clean source, install and PlatformIO packages; standalone public headers; C++11 and

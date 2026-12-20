@@ -191,10 +191,12 @@ checks. Documentation-only stage edits need local checks, not a CI dispatch. Rep
 
 ## Hardware
 
-No EPOS4 fixture exists. COMMON's current bench rules apply (its owner-absence section with the owner-return record
-of 2026-12-05). **Never send EPOS4 frames to the CL86-C bench (COM15) or its nodes**; the standing bench
-authorization and the 2026-12-05 campaign authorization describe that bench only. Owner actions (the EDS export, a
-fixture) go into the [deferred table](../../README.md#deferred-to-owner-return) without waiting. Before any later
+No EPOS4 fixture is established. Follow the
+[family bench requirements](../canopen_shared/02_profile_integration_contract.md#family-bench-requirements).
+**Never send EPOS4 frames to the CL86-C bench (COM15) or its nodes.**
+The standing CL86-C authorization and prior campaign waivers apply only to that
+bench. Record owner actions for the EDS export and fixture in this stage's
+report and family progress file. Continue independent work. Before any later
 EPOS4 bench step, establish board, transceiver, drive order number and firmware, motor, sensor and brake wiring,
 STO wiring or idle connector (EPHW pp36, 66), the node-ID and bit-rate setting (DIP switch SW1 on the Compact
 50/5 CAN, EPHW pp41-43; motherboard pins B29-B34 on the Module 50/5, EPHW pp23-24, 73-74), node, bit rate, free-shaft

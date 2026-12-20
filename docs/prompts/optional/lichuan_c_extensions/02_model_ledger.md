@@ -80,18 +80,17 @@ C-family claims, conflicts C01..C24, gates Q01..Q28 and generated descriptor val
    each public function's admitted models equal its ledger rows. Add a disposition map, total over the common
    operations of canopen_shared 02's coverage list and the runtime models, before any operation stage: each
    cell is ADMITTED (its row), GATED (an X or Q gate and its evidence owner), NOT_DOCUMENTED,
-   NOT_IMPLEMENTED (with the missing dependency, such as prompt 57) or MISSING_PREREQUISITE (the caller record
+   NOT_IMPLEMENTED (with the missing dependency) or MISSING_PREREQUISITE (the caller record
    it needs); proposed names. This stage lands every new-model cell as something other than ADMITTED;
    03b and 04b change their cells. Refusal details, console text (06) and coverage come from this one map,
    and a documented entry alone never makes a cell ADMITTED. A NOT_IMPLEMENTED cell names its dependency by
    public function; once that function is in the operation map, the checker fails until the cell is
-   decided again. So the commit that lands the dependency (for example prompt 57's `prepareRelease` and
-   `prepareModeSelect`) updates the TL-C and CL2 cells whenever this map exists, whichever later stages
-   have run: to the disposition the owning stage gives (03b item 12, 04b item 13), which is GATED under
-   X15 for a model whose operation stage has not landed its source-state table. It updates console tests
-   and coverage rows only where those routes and files already exist; otherwise 03b and 04b (operation
-   tests) and 06 (console tests and `docs/lichuan_c_models.md`) create them from the map's cells when they
-   run. This stage's handoff states that rule for a prompt 57 landing between this stage and stage 06.
+   decided again. Update affected cells with each new dependency. Prompt 57
+   already supplies `prepareRelease` and `prepareModeSelect`. Start both
+   cells GATED under X15 for TL-C and CL2. Apply 03b item 12 and 04b item 13
+   when reviewing their source-state tables. Update existing tests and coverage
+   with the decision. Stages 03b and 04b own operation tests and 06 owns
+   console tests and `docs/lichuan_c_models.md`.
 
 ## Deliver
 

@@ -94,8 +94,9 @@ Commit tooling, core/profile and application/console changes separately, each te
   No automatic repeat; an unconfirmed write keeps `UNKNOWN` execution. Deadlines, write
   preflight and state transitions follow "Operation admission" below. Units go through
   `prepareVelocityTarget` and `Native.h`; a missing rate basis is a reviewed core change.
-  After prompt 64, implement the family's axis-table row and pass that prompt's session and
-  owner tests; no second session.
+  Add the family's axis-table row to the [common interface](../../../profile_contract.md#common-axis-operations).
+  Pass the session and owner tests from [prompt 64](../../../reports/prompt_64.md).
+  Keep one session.
 
 ### Operation admission
 
@@ -184,9 +185,10 @@ Commit tooling, core/profile and application/console changes separately, each te
 ### Console, help and JSONL (seam S6)
 
 - One `commands[]` entry per family in `examples/common/ProbeConsole.cpp`, parser and
-  formatter in `examples/common/<Family>Console.{h,cpp}`, Blocked until S4 lands. Existing
-  verbs keep their Lichuan meaning; no global selected-profile mode. After prompt 64, common
-  verbs may dispatch by the target axis's resolved profile with unchanged grammar and units.
+  formatter in `examples/common/<Family>Console.{h,cpp}`, Blocked until the console
+  read path supports other profiles (S4). Existing verbs keep their Lichuan
+  meaning. Do not add a global selected-profile mode. Common verbs may dispatch
+  by the target axis's resolved profile with unchanged grammar and units.
   `profile list`, `caps` and `help` derive from the same inventory and claim no detection.
 - JSONL `profile` by record: `null` on records without a target (`help`, `version`, `profile
   list`, `caps`, `stats`, `drv`, `memory`, `load`, parse errors, unassociated traces) and on
@@ -220,7 +222,8 @@ Commit tooling, core/profile and application/console changes separately, each te
   ...)` rule for `profiles/<family>/`, and headers and sources to `test/package_test.py`
   (`HEADERS`, exact archive set); `library.json` and `check_repository.py` `EXPORTS` stay
   unchanged. C++11 consumers of core only, Lichuan only, the family only and both. No
-  profile-selection build option; catalogue strings optional; after prompt 65, its layout.
+  profile-selection build option. Keep catalogue strings optional and use the
+  [bus package layout](../../../../packaging/bus/README.md) from prompt 65.
 
 ### Documentation and stage handoff
 
@@ -236,16 +239,20 @@ Commit tooling, core/profile and application/console changes separately, each te
   CI, including those not run; hardware NOT RUN or exact fixture, firmware and raw evidence;
   the DOCUMENTATION and MAINTAINABILITY records; seams claimed, landed or extended; next work.
 
-### Bench steps and owner absence
+### Family bench requirements
 
-While [COMMON.md](../../COMMON.md) records the owner as away, its rules bind every family bench
-step: no waiting (a row in the [deferred table](../../README.md) instead), nothing persistent,
-no communication change, snapshot and restore, one lead on the port. Nobody can connect a
-family drive then and the recorded fixture holds none, so family hardware work waits for the
-recorded return; the waiver establishes no family fixture. Family work never sends frames
-to the CL86-C nodes or opens COM15. Before a later bench step, derive the family's
-forbidden-object and allowed-RAM lists from its ledger and establish board, transceiver,
-drive, firmware, wiring, node, bitrate and authorization.
+Keep family work offline by default. Never open COM15 or send frames to the CL86-C
+nodes. The CL86-C authorization and historical waivers cover no other fixture.
+Apply the [current bench rules](../../COMMON.md#current-bench-rules) and the family's
+own attendance and access limits. Establish the exact board, transceiver, drive,
+motor, firmware, wiring, node, bitrate and authorization for the planned operations.
+Derive forbidden objects or commands and allowed RAM writes from the family ledger.
+Require explicit scope for any persistence or communication change.
+
+One lead controls the port. Snapshot original values before changes, restore volatile
+settings and verify readback. Record unresolved cleanup. If a prerequisite is missing,
+mark the affected case NOT RUN in the family's stage report and progress file,
+name the action or evidence needed and continue independent work.
 
 ### First-contact questions
 
@@ -338,7 +345,9 @@ default as the restore value. An observation is that specimen's behavior.
   the Start, no later SYNC TX); node-0 NMT on a mixed interface with an unknown effect (zero NMT
   TX). The landing
   records this interface and these cases in the README table.
-- Seam S14, owner-admitted RPDO data transmission. The owner admits no PDO data frame today.
+- Seam S14, owner-admitted RPDO data transmission. Extend the existing single-frame
+  `CanBusOwner::admitRpdo` path. Its local cutoff and one handoff cannot establish
+  the coordinated setpoint stream below.
   Cyclic modes and every operation fed by RPDO data consume S14 or stay `UNSUPPORTED`; no
   family-local raw transmitter, and S9's raw transmit kind is not this service. The landing
   defines and tests: binding to a route, a confirmed map and the target's identity and
@@ -351,8 +360,9 @@ default as the restore value. An observation is that specimen's behavior.
 ## Other-protocol rules
 
 - The family's own bounded codecs and service contexts run beneath common motion through
-  the real owner once prompt 63's route and raw transmit kind (S9) have landed and passed;
-  never `canopen/`, `SdoClient`, `SdoReuse`, NMT, heartbeat, PDO, a statusword projection
+  the real owner after checking prompt 63's raw route (S9) against the family and rerunning
+  `mixed_protocol`. Never use `canopen/`, `SdoClient`, `SdoReuse`, NMT, heartbeat,
+  PDO, a statusword projection
   or the CANopen console verbs. A missing native service, owner route or probe is Blocked,
   never routed through SDO. FD is a separate adapter capability.
 - Test the protocol's actual acknowledgement or no-ack behavior (`checkServiceEvidence` with
@@ -367,8 +377,9 @@ family; S13 and S14 landed or consumed where the family needs them, otherwise th
 operations unsupported; S4, S5, S9 consumed; README claims and commits updated. Inventory
 entry and guards; a real probe
 (reviewed or explicitly accepted read effect, never a write) through API, application and
-console, the console part Blocked until S4; identity, refusal, multi-profile and package
-tests; documentation; report; PROGRESS row.
+console, the console part Blocked until the read path supports other profiles (S4).
+Run identity, refusal, multi-profile and package tests. Update documentation,
+the stage report and the family's PROGRESS row.
 
 ## Registration acceptance
 

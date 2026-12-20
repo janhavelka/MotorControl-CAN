@@ -13,10 +13,12 @@ interpretations; raw observations remain available while an interpretation is ga
    sub-indexes is kept raw as a contradiction and reads nothing absent from the sources. Add `1009` and `100A` (U16,
    RO, no default; DS2C p24) as raw firmware identity. A reply whose size differs from the reviewed width is a
    `REPLY_ERROR` with its bytes kept; a width option needs a measured DS2 specimen (never `IdentityWidths`).
-2. Identity outcome. Apply [prompt 57](../../archive/v2/57_regular_drive_operations.md)'s Identity policy through its one comparison:
-   if prompt 57 or the extensions stage 01 landed it, extend it with DS2's references and candidates (execution
-   contract); otherwise land it profile-neutral as prompt 57 and the extensions contract state, so they extend it. No
-   DS2-local classifier. The result carries what prompt 57 lists, plus both documented claims of the declared model
+2. Identity outcome. Start with [prompt 57](../../archive/v2/57_regular_drive_operations.md)
+   and the existing [Lichuan C check](../../../../include/MotorControlCAN/profiles/lichuan_c/Reads.h).
+   Use the shared comparison from extensions stage 01 or extract it here,
+   preserving the existing CL86-C cases. Add DS2 references and candidates
+   without a parallel classifier. Retain the prompt 57 result fields and
+   both documented claims of the declared model
    (manual and EDS). `1000` is one of the product fields compared; it never yields a motor kind or servo/stepper fact
    (DS-D03). There is no caller acceptance (prompt 57): the application corrects a non-matching specimen by
    supplying a MEASURED reference through the API. Record the comparison's location in the report.
@@ -79,7 +81,7 @@ interpretations; raw observations remain available while an interpretation is ga
 tables and `interpretStatus`), DS2's identity references and candidates on the shared comparison (or the
 comparison itself if it lands here), the prepared `DS-DEC-1` record in the ledger; `test/lichuan_ds2_reads_test.cpp`,
 `test/lichuan_ds2_state_test.cpp`; owner-backed API and console cases for `ds2 identity`, `ds2 state` and
-`ds2 config <group>` (BLOCKED until S4); coverage, operation map, `docs/reads.md` DS2 section, Doxygen, CHANGELOG and
+`ds2 config <group>` (BLOCKED until console reads support other profiles); coverage, operation map, `docs/reads.md` DS2 section, Doxygen, CHANGELOG and
 `docs/reports/lichuan_ds2_canopen_03.md`.
 
 ## Acceptance

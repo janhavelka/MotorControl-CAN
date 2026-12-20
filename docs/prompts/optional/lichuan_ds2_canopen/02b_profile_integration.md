@@ -5,7 +5,7 @@ Status: NOT STARTED. Runs after 02. Apply [canopen_shared 02](../canopen_shared/
 as written; claim seams S1, S2, S6 and S10 in the [canopen_shared table](../canopen_shared/README.md) and land
 them, or extend them if another family claimed or landed them first. The default denies of seams S3 and S13 land in
 the S2 commit (canopen_shared 02, S3 and S13 bullets), before any DS2 binding is admitted; only DS2's S3 opt-in shape
-and its decision stay with 04. The console items (6 and the console tests) stay BLOCKED until seam S4 lands
+and its decision stay with 04. The console items (6 and the console tests) stay BLOCKED until console reads support other profiles
 (execution contract); the API-level probe, refusals and owner tests do not wait. Commit tooling, core/profile and
 application/console changes separately, each tested.
 
@@ -65,7 +65,7 @@ application/console changes separately, each tested.
    `profileId` on targeted replies and refusals, the admission `profileId` on an operation's records and retained
    result, also after a rebind), revised with `ProbeConsoleText.h`, `scripts/console_jsonl.py`,
    `scripts/s2_console.py` and their tests; `profile list`, `caps` and `help` come from the inventory and claim no
-   detection. BLOCKED until S4 lands.
+   detection. BLOCKED until console reads support other profiles.
 7. Fake server. `test/support/LichuanDs2Drive.h` answers only documented objects, labelled synthetic, with both
    identity claim variants (manual 0x0100/0x0002 and the EDS values of each group) selectable per test, so no test
    bakes in one unresolved claim.
@@ -94,7 +94,7 @@ profile, package and consumer entries, Doxygen for every public declaration, REA
 ## Acceptance
 
 The probe runs through the real owner, `SdoClient` and fake server in API tests, and in console tests with identical
-frames once S4 has landed (otherwise the console items are BLOCKED and the stage is PARTIAL). The probe refuses with
+frames once console reads support this profile (otherwise the console items are BLOCKED and the stage is PARTIAL). The probe refuses with
 no TX while its read-effect row is absent. No identity-dependent write or motion route is callable at this stage; 03
 lands the identity refusal tests before 04 exposes one. Foreign-profile refusals send nothing in both directions.
 `admitBestEffortStop` returns `INVALID` with no TX for every DS2 binding before 04 opts in its shape, SYNC and

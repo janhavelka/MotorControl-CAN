@@ -45,5 +45,7 @@ Check later [bench results](../hardware_bench.md) before repeating any trial.
 Record each supported procedure, test result, usable range and limitation
 in its linked report. Keep a missing measurement visible. A refusal with
 an established cause can close an investigation without enabling the feature.
-Use [progress](driver/PROGRESS.md) for status and commit and sync verified work on
-`main`. No original prompt or optional family runs as part of this sequence.
+Record status in [progress](driver/PROGRESS.md). Follow the [Git workflow](../../AGENTS.md#git-workflow)
+on `main`. The lead commits and syncs verified work in direct sessions.
+AgentCore owns Git writes in runner sessions. No original prompt or optional
+family runs as part of this sequence.

@@ -1,16 +1,13 @@
 # 02b — Protocol domain and owner admission
 
 Execute this stage under the [execution contract](execution_contract.md).
-Status: NOT STARTED. Run after 02. This stage registers the profile. Owner admission consumes seam S9 of
-main-sequence [prompt 63](../../archive/v2/63_mixed_protocols.md) with the MKS extension that prompt records under "Requests from
-family promptsets (2026-11-19)", once it has landed and its checks passed, whatever that prompt's overall state
-([shared README](../canopen_shared/README.md) "Consume"): its identifier plan, plan-matched receive route, raw
-transmit kind and restart and bus-off notification, extended by an exclusive non-CANopen domain over the whole
-standard-ID space on its own interface, stop precedence within that domain and a per-frame TX disposition. Apply
-[canopen_shared 02](../canopen_shared/02_profile_integration_contract.md) "Common rules" for seams S1, S2 and S6 and its
-"Other-protocol rules"; claim each seam in the shared README table before editing it, or extend it. Until the
-extension lands, only owner admission and everything that transmits through the owner are BLOCKED; the inventory,
-profile resolution, foreign-profile guards and host-only matcher logic still land and are tested.
+Status: NOT STARTED. Run after 02. Register the profile and verify the
+[existing exclusive raw domain](../../../reports/prompt_63.md) against the MKS requirements
+in items 1–3. Apply [canopen_shared 02](../canopen_shared/02_profile_integration_contract.md)
+“Common rules” and “Other-protocol rules”. Claim seams S1, S2 and S6 in the shared
+README before editing, or extend an existing implementation. Keep owner admission
+and transmission BLOCKED until the tests pass. Inventory, profile resolution,
+foreign-profile guards and host-only matcher tests can proceed independently.
 
 ## Work
 
@@ -54,8 +51,8 @@ profile resolution, foreign-profile guards and host-only matcher logic still lan
    service; per-frame TX hand-off times and RX capture times, with uncertain bounds where the adapter cannot give
    exact ones. Owner admission and everything that transmits through the owner stay Blocked until they pass. A need
    the landed artifacts do not cover keeps only its dependent owner admission Blocked, recorded in the report and
-   PROGRESS against prompt 63's request. S9 is implemented only
-   by executing prompt 63: no family-local substitute, weakened check or bypassed admission.
+   PROGRESS against the [owner contract](../../../can_owner.md#raw-protocol-domains).
+   Do not substitute a family-local owner, weaken checks or bypass admission.
 4. Seams S1 and S2 under contract 02 "Profile resolution": append `Manufacturer::MAKERBASE` and
    `DriveProfile::MKS_SERVO_CAN` (the next unused explicit nonzero value, never reused) to the inventory table with
    `Protocol::PROPRIETARY`, slave address bounds 1..2047, the per-dialect probe codes of 01 (40H for the V1.0.9
@@ -75,7 +72,7 @@ profile resolution, foreign-profile guards and host-only matcher logic still lan
 5. Declaration binding and probe. Each binding generation carries one validated `DialectDeclaration` (02): no
    default, declaring sends nothing, a probe or read without one returns `INVALID_CONFIG` before admission, and a
    changed declaration invalidates that binding's evidence, qualifications and pending work. The probe is 01's
-   per-dialect probe read through the API, application, console (Blocked until S4) and fake drive: 40H for the V1.0.9
+   per-dialect probe read through the API, application, console (Blocked until console reads support other profiles) and fake drive: 40H for the V1.0.9
    tables, 01's chosen read for `V1_0_0`, which has no 40H. It proves a responder on that ID whose frame has the
    probe's code, an accepted length and a valid check byte under the declared dialect; not an MKS drive, model or
    firmware. That claim holds for a frame published `possiblyLate` (step 6), whose correlation it records, as a
@@ -155,7 +152,7 @@ profile resolution, foreign-profile guards and host-only matcher logic still lan
    undetectable from the frames; document it in the coverage file and the user guide.
 8. Seam S6 and console under contract 02 "Console, help and JSONL": one `mks` entry in
    `examples/common/ProbeConsole.cpp`, parser and formatter in `examples/common/MksServoCanConsole.{h,cpp}`,
-   `mks probe` as the first route, all Blocked until S4 lands (README open question 4). The S6 record rule is landed or
+   `mks probe` as the first route, all Blocked until console reads support other profiles (README open question 4). The S6 record rule is landed or
    extended here with the schema in `docs/cli_contract.md`, `scripts/console_jsonl.py`, `scripts/s2_console.py` and
    their tests: `profile` is `null` without a target or for an unresolved target, `"mks_servo_can"` on targeted MKS
    replies and refusals, and the admission value on operation records and retained results, also after a rebind,
@@ -167,7 +164,7 @@ profile resolution, foreign-profile guards and host-only matcher logic still lan
 ## Deliver
 
 Inventory entry and guards, `Service.h` (or the profile's matcher module) and sources, the probe route, console
-family (Blocked until S4), fake drive, `test/mks_servo_can_owner_test.cpp`, `test/mks_servo_can_app_test.cpp` and
+family (Blocked until console reads support other profiles), fake drive, `test/mks_servo_can_owner_test.cpp`, `test/mks_servo_can_app_test.cpp` and
 extended `test/multidrive_contract_test.cpp` cases; S1, S2 and S6 claims and landed commits in the canopen_shared
 README table; coverage, CLI contract, API/CLI map and source map entries for the probe; the prompt 63 request where
 needed; report and PROGRESS row.
@@ -191,6 +188,6 @@ notification invalidating evidence, a CANopen node on the same interface refused
 activation-invariant cases rerun through the MKS service (an unbound CANopen route or unsettled CANopen frame
 refusing activation; CANopen configuration refused on an active domain before the first MKS binding). The S2 tests
 pass, with the S3 and S13 default-deny no-TX regressions when MKS lands S2 first; JSONL records follow S6 (console
-cases once S4 lands); checker negative tests fail as intended; all consumers
+cases once console reads support this profile); checker negative tests fail as intended; all consumers
 build in C++11. Quick and full verification, firmware builds, the family checks and CI on the exact final pushed
 commit pass. Hardware NOT RUN. Commit and push.

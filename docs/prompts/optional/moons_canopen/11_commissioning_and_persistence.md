@@ -7,9 +7,9 @@ MO-D23 are owned here; MO-D09 applies to 0x1010, 0x1011, 0x2020 and 0x2060.
 Every operation here is explicit, uses the `prepareCommunication`/`nextCommunication`/`advanceCommunication`
 and `prepareSave`/`prepareFactoryRestore`/`nextPersistence`/`advancePersistence`/`verifyPersistence`
 families, and retains unknown activation after a lost reply. None runs on startup, after settings or motion.
-While COMMON records the owner as away, no communication change or persistent write runs on any bench. The
-MOONS' objects this covers are listed in the execution contract's "Hardware" section; COMMON's rule 2 numbers
-are the CL86-C fixture's. Every operation here runs the write preflight (execution contract, canopen_shared 02
+Bench communication changes and persistent writes require the owner's presence and explicit authorization.
+The [hardware requirements](execution_contract.md#hardware) list the affected MOONS' objects.
+Every operation here runs the write preflight (execution contract, canopen_shared 02
 "Operation admission") against stage 02's per-product write policy before its first changing step; the
 MO-D09 rows of 0x1010, 0x1011, 0x2020 and 0x2060 are decided there, and an operation with a withheld write is
 refused whole with zero changing TX.

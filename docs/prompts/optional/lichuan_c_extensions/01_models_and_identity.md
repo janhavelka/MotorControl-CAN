@@ -64,8 +64,9 @@ which models, and adds identity confirmation that can only confirm or contradict
    (03a item 2). The core checks only the attestation; the owner read stays in the application.
 6. Identity confirmation: the one comparison of the execution contract's
    [identity outcomes](execution_contract.md#identity-outcomes-prompt-57s-policy) (CONFIRMED, UNCONFIRMED,
-   CONTRADICTED), with this set's model-scoped rule. If prompt 57 or DS2 stage 03 landed it first, extend it;
-   otherwise land it profile-neutral, proposed `ModelIdentityRecord` and `checkModelIdentity`:
+   CONTRADICTED), with this set's model-scoped rule. Extend the shared comparison if DS2
+   stage 03 supplied it. Otherwise factor it out of the existing Lichuan C check
+   (proposed `ModelIdentityRecord` and `checkModelIdentity`).
    - A record holds a profile-qualified model (or "no implemented profile" for DS-C or another product), the
      raw fields measured (`1000`, `1009` and width, `100A` and width, `1018:00..03`, optional `1018:04`,
      `2000`, `2001`) and a specimen/firmware provenance id. The application supplies records; the library
@@ -115,12 +116,10 @@ which models, and adds identity confirmation that can only confirm or contradict
    changed public signature gets a migration entry and updated callers in the same commit. Routes that take
    no model (probe, identity, state and ordinary reads, NMT) follow the execution contract's
    [route table](execution_contract.md#routes-by-outcome-tl-c-and-cl2), checked by the application from 03a.
-8. Prompt 57 coordination. Prompt 57's Identity policy (Pending in the main PROGRESS) now states D18: a
-   matching product identity does not prove a CL86-C (LX-D01, LX-D35), the declared binding selects the
-   profile and model, and the Lichuan family sets add model-scoped checks on that one policy. Its
-   product-identity refusal (`1000`, `1018:01/02`, `2000`) and this comparison are one check: if prompt 57
-   landed first, extend its check with the outcomes and model records; otherwise land the comparison so that
-   prompt 57 and DS2 stage 03 extend it. Record the decision and the comparison's location in this report.
+8. Apply D18. A product match cannot establish CL86-C identity (LX-D01, LX-D35).
+   The binding selects the profile and model. Keep the existing product-field
+   comparison (`1000`, `1018:01/02`, `2000`) and add model records to the same
+   policy. Record its location and verify the original CL86-C cases still pass.
 9. Intake correction (old claim, evidence, scope, disposition). Old claim: LX-D02, "the live count of neither
    product is known" (LX review). Primary evidence: Q01 in `lichuan_objects.json` and
    [the 2026-11-02 live connection report](../../../reports/2026-11-02_s2_live_connection.md): both CL86-C
@@ -133,7 +132,7 @@ which models, and adds identity confirmation that can only confirm or contradict
 
 - `Settings.h` model values (or a `Models.h` included from it, keeping the name) and `ModelBinding`;
   `ModelIdentityRecord` and `checkModelIdentity` in a profile-neutral header, or the extension of the
-  comparison prompt 57 or DS2 stage 03 landed; their Doxygen; the central refusal in `ProfileEvidence.h`.
+  comparison shared with DS2 stage 03, its Doxygen and the central refusal in `ProfileEvidence.h`.
 - `test/model_applicability_test.cpp` (fail-closed table, binding mismatch, missing or stale reuse
   attestation, an attestation cleared by a policy change on the same binding, no TX) and `test/model_identity_test.cpp` (all outcomes, each with its exact reason and
   admission: a candidate without a reference and a TL-C record equal to the CL86-C record give UNCONFIRMED
