@@ -5,7 +5,8 @@ assigns these 31 EDS entries and 25 manual keys to four leads. Bare object
 numbers mean subindex 00. Follow the [ledger](../reference/lichuan_objects.json)
 for each EDS section and the [operation map](../reference/lichuan_operations.json)
 for headers and test registration. Test names below identify assertions
-reviewed in `test/<name>_test.cpp`. See [P7](P7.md) for what ran.
+reviewed in `test/<name>_test.cpp`. See the [driver progress](../prompts/driver/PROGRESS.md)
+for the current scope and outstanding P7 checks.
 
 I compared the [English][en] and [Chinese][zh] 86C PDF pages (cover counted)
 with the [V1.1 EDS][eds]. The [drive](../audit/2026-12-18_cl86_drive.md)

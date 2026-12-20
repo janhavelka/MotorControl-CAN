@@ -128,6 +128,15 @@ quantization never treats a rounded binary64 origin as the exact input.
 
 ## Reuse, differences and verification
 
+For a parsing fix, first compare `parseExactNumber` with its RS implementation
+and the existing `units` cases. Check reduction of signed decimals,
+overflow, and rejection of a zero denominator with output unchanged.
+Where accepted inputs, bounds and results agree, prefer one maintained
+parser and regression in an existing library. Keep CAN error translation,
+unit policy and frame handling here. Before adopting a pinned component,
+repeat the cases through the installed C++11 and C++17 consumers.
+The current library still builds independently.
+
 The arithmetic adapts the MIT MotorControl-RS `Units.cpp`,
 `UnitFactors.h` and reusable `Axis.cpp` helpers (copyright (c) 2026 THYMOS Solution s.r.o., Jan Havelka) at revision
 `bd831c859daa9c8c07b8d27a2dd879bb4e750511`; attribution remains in source and
