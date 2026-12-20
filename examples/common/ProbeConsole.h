@@ -253,13 +253,6 @@ class ProbeConsole {
         settings_ = &settings;
         return true;
     }
-    /** Borrow the selected axis's ordinary DI assignment example. Attaching acquires no samples.
-     * @param io Stationary helper sharing this graph. @return False for a foreign or replacement helper. */
-    bool attachDriveIo(DriveIo& io) noexcept {
-        if (!io.uses(app_, owner_) || (driveIo_ && driveIo_ != &io)) return false;
-        driveIo_ = &io;
-        return true;
-    }
     /** Set the optional per-node cap on the `persistence` route's save and restore commands (prompt 61,
      * decision 2): project policy against unknown flash endurance, never a manufacturer limit. Counts made so
      * far stay and are judged against the new cap from the next command on. @param perNode 0 turns it off. */

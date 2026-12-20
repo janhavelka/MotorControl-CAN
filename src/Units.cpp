@@ -466,18 +466,19 @@ Status quantizeFloat(const NativeQuantity& value, const Rational& maximumError, 
     Wide floatN(mantissa), floatD(1);
     if (exponent < 0 ? !floatD.shift(unsigned(-exponent)) : !floatN.shift(unsigned(exponent)))
         return fail(UnitError::ARITHMETIC_OVERFLOW, "float dyadic exceeds storage");
-    Wide a = floatN, b = floatD, denominator = floatD;
-    // Multiply wide values by each 32-bit limb of the mixed numerator.
-    Wide product;
+    Wide scaledFloat = floatN, denominator = floatD;
+    // Scale both magnitudes to the common denominator floatD * d.
+    Wide scaledInput;
     for (unsigned i = 0; i < 4; ++i) {
         Wide term = floatD;
-        if (!term.multiply(n.words[i]) || !term.shift(i * 32) || !product.add(term))
+        if (!term.multiply(n.words[i]) || !term.shift(i * 32) || !scaledInput.add(term))
             return fail(UnitError::ARITHMETIC_OVERFLOW, "float error product overflow");
     }
-    b = product;
-    if (!a.multiply(d) || !denominator.multiply(d)) return fail(UnitError::ARITHMETIC_OVERFLOW, "float error product overflow");
-    Wide error = a.compare(b) >= 0 ? a : b;
-    error.subtract(a.compare(b) >= 0 ? b : a);
+    if (!scaledFloat.multiply(d) || !denominator.multiply(d))
+        return fail(UnitError::ARITHMETIC_OVERFLOW, "float error product overflow");
+    const bool floatIsSmaller = scaledFloat.compare(scaledInput) < 0;
+    Wide error = floatIsSmaller ? scaledInput : scaledFloat;
+    error.subtract(floatIsSmaller ? scaledFloat : scaledInput);
     Wide left = error, right = denominator;
     if (!left.multiply(maximumError.denominator) || !right.multiply(magnitude(maximumError.numerator)))
         return fail(UnitError::ARITHMETIC_OVERFLOW, "float allowance product overflow");

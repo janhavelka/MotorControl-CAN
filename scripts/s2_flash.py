@@ -12,9 +12,9 @@ Exactly one mode is required, so nothing flashes by default:
   --check-ping DIR    Offline: compare an s2_bench.py ping capture with --artifact
                       (s2-bench records only).
 
---flash and --reset restart the MCU, so they follow docs/prompts/COMMON.md rule 4: both axes
-released and still. Each needs --released-evidence CAPTURE1 CAPTURE2: one retained s2_bench.py
-read of node 1 and one of node 2 from the recorded fixture (motion-readiness1/2, or the read-only
+--flash and --reset restart the MCU. This tool retains the released-and-still check called
+rule 4 in docs/prompts/archive/v2/absence.md. Supply --released-evidence CAPTURE1 CAPTURE2
+with one retained s2_bench.py read of each node on the recorded fixture (motion-readiness1/2, or the read-only
 trials readiness-actions, readiness-history, readiness-io, readiness-tuning and limits-snapshot)
 that replays complete or as a consistent failure record and records no MCU restart. Every
 successful 6041 read must have bits 1 and 2 (switched on, operation enabled) clear and every 2100
@@ -156,6 +156,7 @@ class FlashError(RuntimeError):
 
 
 # ---------------------------------------------------------------- rule 4: released and still
+# Keep the historical label in build.json for comparison with earlier captures.
 RULE_4 = "docs/prompts/COMMON.md rule 4: reset or flash the MCU only with both axes released and still"
 # The age limit of each read, checked when the tool starts and again immediately before read_mac.
 EVIDENCE_MAX_AGE_S = 120

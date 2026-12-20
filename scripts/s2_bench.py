@@ -14,21 +14,19 @@ before the campaign counts the line. An older image checks its own timing at adm
 --dry-run prints the plan without enumerating, prompting, opening or creating anything. The firmware
 refuses that abort while a velocity runs: its own stop at the due time is its only software bound.
 
-A velocity line runs as the library's VelocityGate::ATTENDED_EXPERIMENT: the run measures its mode 3
-start and stop and claims neither. No record of this fixture measured them, so --start-qualified and
---stop-qualified are refused, and so are a rate over 60 rpm and a duration over 20000 ms, the library's
-bounds for that scope. request.json and the send entry record the scope. It needs the attendant with the
-independent cutoff in hand: --unattended-waiver refuses velocity, unless --waiver-covers-motion (below).
+A velocity line uses VelocityGate::ATTENDED_EXPERIMENT. It observes the mode 3 start and stop
+without qualifying either. The runner refuses --start-qualified and --stop-qualified. The
+experiment allows up to 60 rpm without --range-probe and up to 20000 ms. request.json and the
+send entry record the scope. An attendant must hold the independent cutoff unless an explicit
+waiver covers this motion (see --waiver-covers-motion below).
 
 --range-probe (protocol 9, prompt 59) sets the V line's field after the identity: the library's
 VelocityEvidence::rangeProbe raises that rate cap to 6000 rpm (twice the documented 3000, project policy,
 never a drive limit) and requires both ramps of at least 200 ms; a probe still claims and qualifies
 nothing, and every running cycle carries the library's over-speed stop. Without it nothing changed: 60 rpm.
 A ramp under 200 ms with it, or a rate over 6000, is refused here before anything is sent. Under
---unattended-waiver it needs --waiver-covers-motion like every velocity line; the user's waiver of 2026-11-13
-("Unattended, I accept it": the velocity ladder, above-limit probe and resolution grid without them at the
-bench) explicitly covers the above-limit part of that campaign only. request.json's velocity_scope and the
-send entry record range_probe.
+--unattended-waiver it needs --waiver-covers-motion like every velocity line. Historical waivers
+apply only to their original campaigns. request.json's velocity_scope and the send entry record range_probe.
 
 --reverse (protocol 12, prompt 59 item 4) sets the V line's last field: the library's
 VelocityEvidence::reverseProbe, under the same attended experiment. --rpm stays the rate's magnitude; the run's
@@ -140,12 +138,10 @@ user made may still be relayed and recorded: --relayed-power-up-shaft FREE|HOLDI
 --relayed-shaft-source TEXT, the user's own report of the shaft as they felt it after the power-up and before
 anything was sent, with where and when they gave it. It is stored as relayed, never inferred from the drive.
 
---waiver-covers-motion, only with --unattended-waiver, states that the user's statement explicitly accepts
-enables and velocity runs with nobody at the bench and nobody holding the cutoff (2026-11-11: "do a full night
-soak without my attendance / You can do motion tests, speeding up, changing speed on the fly etc"). With it
-a velocity line and a released enable are admitted unattended; the velocity scope and bounds,
-the S16 alerts and every other check are unchanged, and request.json and the send entry record it. A power-up
-enable is admitted the same way and needs no shaft observation (fix round c).
+--waiver-covers-motion requires --unattended-waiver and the user's explicit acceptance of the
+requested motion with nobody at the bench holding the cutoff. The runner requires this flag for
+unattended enable, velocity, velocity-change, velocity-nmt and position-change trials. The velocity
+bounds, S16 alerts and other checks still apply. request.json and the send entry record the waiver.
 
 Drives kept powered (2026-11-10): mode1 decides its start from the first of its two full reads. Mode 0 is the
 power-up baseline, checked as before. Mode 3 is the released standstill a stop left: both reads released with
@@ -157,8 +153,8 @@ runs as the library's measured enable (EnableGate::MEASURED, prompt 57) on the d
 alone; no record directory, stop run or per-boot history is asked (--released-by-recorded-stop and its record check
 are gone since prompt 57), and the operator owns what the report cannot show. Its line carries start 2 and shaft
 FREE, read from the released start report at the user's instruction of 2026-11-10 ("do not ask if holding or not,
-read it") and never felt, so no shaft question is asked. It is refused with --unattended-waiver and with a relayed shaft: word 7
-moves the rotor to the drive's internal command with no bound known (admitted only with --waiver-covers-motion).
+read it") and never felt, so no shaft question is asked. A released enable refuses a relayed shaft
+observation. Word 7 can move the rotor with no known displacement bound.
 The library also admits the running latch a
 moving quick stop leaves (2100=0014 or 0015), which must clear by word 7; word 15 waits for word 7's report to
 hold still, and a 6064 or 606C change after word 15 fails the enable, after which the firmware sends its own
@@ -195,9 +191,9 @@ save (prompt 57, `Ts`) runs the library's explicit parameter save (prepareSave, 
 set: a fresh identity read, a clean STATUS and MONITORS read and a MOTION_PARAMETERS read, then the one 2300
 download (TRIAL_SAVE). Its acknowledgement claims no durability; nothing is resent, and a lost or refused reply
 stays uncertain. It changes the drive's stored parameters, so it requires --persistent, the operator's explicit
-statement that a persistent write is intended. The owner-absence rule of docs/prompts/COMMON.md (nothing
-persistent while nobody can reach the bench) is policy that the operator applies: this runner documents it and
-checks no date. It is attended, with no motion weight. 2300 is read before the download and again after its acknowledgement
+statement that a persistent write is intended. Follow the current bench rules in docs/prompts/COMMON.md.
+The save counts as an attended route with no motion weight. The route reads 2300 before the download
+and again after its acknowledgement
 (TRIAL_SAVE r2300a, r2300b; -1 when not held); 2300=0 is never written. Saves are counted per node across every
 run of the campaign from its ledger (prompt 61): --motion-caps refuses a fifth save on a node
 (CAMPAIGN_SAVES_PER_NODE), as the firmware's RouteCaps::campaign() refuses a fifth per boot.
@@ -467,8 +463,7 @@ VELOCITY_WINDOW_MS = 2000
 VELOCITY_SPACING_MS = 300
 VELOCITY_WINDOW_CYCLES = VELOCITY_WINDOW_MS // VELOCITY_SPACING_MS
 # The scope every velocity line runs under (Velocity.h VelocityGate::ATTENDED_EXPERIMENT) and its bounds,
-# VELOCITY_EXPERIMENT_MAXIMUM_RPM and VELOCITY_EXPERIMENT_MAXIMUM_DURATION_US: project policy for an
-# unmeasured start and stop, never a drive fact.
+# VELOCITY_EXPERIMENT_MAXIMUM_RPM and VELOCITY_EXPERIMENT_MAXIMUM_DURATION_US are project limits.
 VELOCITY_SCOPE = "ATTENDED_EXPERIMENT"
 VELOCITY_EXPERIMENT_RPM = 60
 VELOCITY_EXPERIMENT_DURATION_MS = 20000
@@ -815,7 +810,7 @@ def trial_line(args, parser):
     elif args.command == "save":
         if not args.persistent:
             parser.error("save writes the drive's stored parameters (2300=2): --persistent is required to state that "
-                         "a persistent write is intended (owner-absence rule: docs/prompts/COMMON.md)")
+                         "a persistent write is intended")
         fields += [1]
     elif args.command == "acknowledge-standstill":
         fields += [1]  # BenchRoute.cpp SAVE_FIELDS: node, trial, attended.
@@ -824,8 +819,7 @@ def trial_line(args, parser):
     elif args.command == "restore":
         if not args.persistent:
             parser.error("restore writes the drive's stored parameters (2300=1, restore factory settings): --persistent "
-                         "is required to state that a persistent write is intended (owner-absence rule: "
-                         "docs/prompts/COMMON.md)")
+                         "is required to state that a persistent write is intended")
         if not args.backup_guard:
             parser.error("restore runs only with its backup guard set: --backup-guard is required to state that the "
                          "route records the node's backup first and the library refuses the restore before TX "
@@ -2407,7 +2401,7 @@ def arguments(argv):
                             "which must then report no fault (AxisSession::acknowledgeFaultCleared, 2026-12-10); "
                             "it clears no fault itself")
     trial.add_argument("--persistent", action="store_true",
-                       help="save: the operator's explicit statement that a persistent 2300=2 write is intended")
+                       help="Confirm intent to write 2300 for save (2) or factory restore (1)")
     move = parser.add_argument_group("move: the reviewed measurement record's evidence, never defaulted")
     for name in ("accept", "complete"):
         move.add_argument("--%s-source" % name, choices=sorted(SIGNAL_SOURCES))
@@ -2477,8 +2471,8 @@ def arguments(argv):
         except (OSError, ValueError, TypeError) as error:
             parser.error("invalid B4 baseline: " + str(error))
     if args.start_qualified is not None or args.stop_qualified is not None:
-        parser.error("--start-qualified and --stop-qualified are refused: no record of this fixture measured a mode 3 "
-                     "start or stop, and velocity runs as the library's %s, which claims neither" % VELOCITY_SCOPE)
+        parser.error("--start-qualified and --stop-qualified are refused: the %s route cannot qualify a mode 3 "
+                     "start or stop" % VELOCITY_SCOPE)
     if args.unattended_waiver is not None:
         if not is_trial:
             parser.error("--unattended-waiver belongs to trial commands")
@@ -2497,8 +2491,8 @@ def arguments(argv):
         if args.fault_led == "prompt":
             parser.error("--unattended-waiver refuses --fault-led prompt: nobody can see the drive")
         if args.command in ("velocity", "velocity-change", "velocity-nmt", "position-change") and not args.waiver_covers_motion:
-            parser.error("--unattended-waiver refuses velocity: its start and stop are unmeasured, so the attendant "
-                         "with the independent drive-power cutoff in hand is its only control beyond its own stop")
+            parser.error("--unattended-waiver refuses velocity or position changes without --waiver-covers-motion. "
+                         "An attendant must otherwise hold the independent drive-power cutoff")
     if args.waiver_covers_motion and args.unattended_waiver is None:
         parser.error("--waiver-covers-motion belongs to --unattended-waiver")
     if args.relayed_power_up_shaft or args.relayed_shaft_source is not None:

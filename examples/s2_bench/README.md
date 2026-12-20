@@ -78,9 +78,10 @@ Use the generated flash arguments with esptool, explicitly selecting the
 identified board's port, S2 target and 115200 baud. The actual board's faster
 460800-baud backup read failed; do not infer that speed is reliable.
 No eFuse, full-flash erase or drive reset is part of the upload command.
-On the fixture, upload and reset through `scripts/s2_flash.py --flash` or `--reset`
-instead: they refuse to restart the MCU without a fresh read showing both axes
-released and still (COMMON rule 4, [hardware bench](../../docs/hardware_bench.md)).
+On the fixture, use `scripts/s2_flash.py --flash` or `--reset`. Supply fresh
+evidence that both axes are released and still. The [bench guide](../../docs/hardware_bench.md)
+describes the reset guard and the attended procedure when the bench image
+cannot supply those reads.
 
 On startup S18 is set high and CAN stays disabled. A console request is one
 fixed byte for these evidence controls, alongside the shared CLI described below.
@@ -482,10 +483,14 @@ block of 13,824 after `o`, 15,340 and 7,680 after `TB1`, and 3,368 and 1,280 aft
 bytes, its three blocks with a 4-byte header each. A `RouteWork` held through the armings leaves less than one
 arming's bytes after `TB1`, whatever the layout.
 
-For two console armings in one boot (prompt 73's HM5), take each node's limits snapshot (`Ti`) and release its
+Plan for one armed console node at a time. Two armings fitted on image K, but the second failed on
+images O and P ([S65](../../docs/backlog.md)). The `T` routes can use both nodes without console arming.
+[Runs 1003 and 1004](../../docs/bench/20261216-sync/README.md#startup-regression) selected each startup axis in turn.
+
+When checking whether two armings fit on a particular image, take each node's limits snapshot (`Ti`) and release its
 record (`r`) first, then send `o`, then arm (`TB1`, `TB2`). After each `r` the `M` line reads `work=0`. With nothing
 else allocated in between, the freed block merges with its free neighbours, so `o` should meet the heap a fresh boot
-gives it; this order is not yet measured, so read `M` after `o`, `TB1` and `TB2`. Each arming copies its node's
+gives it. Check `M` after `o`, `TB1` and `TB2`. Each arming copies its node's
 snapshot only while it is still within the console's move age. After both armings, a route that needs `RouteWork`,
 a new limits snapshot included, can be refused `reason=memory` until the next boot.
 
