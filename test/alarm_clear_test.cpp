@@ -345,9 +345,8 @@ void completionNeedsTheAdmissionMode() {
 // 6041=C018, 6061=3, 606C 0, 1001=81, 603F=FF05 and a 1003 count of 0. The first cycle after the 0's
 // acknowledgement read 2100=0001, 2101=0000, 2102=0000, 6041=8010 and 6061=3: alarm, running and the
 // release clear, low bits 000. The rule of that image, released in every cycle, ended it
-// OBSERVATION_SCOPE (failure=10 why=clear); this rule completes it, then reads ERRORS once. The same
-// report completes the controlword method, whose own bench clears ended 8050/0011 instead (see
-// defaultIsControlword).
+// OBSERVATION_SCOPE (failure=10 why=clear). Replay the report under the current rule for both
+// methods. Trial 5352 read 2100=0001 before 6041=8050. Only follow-up 5353 showed 8050/0011.
 void trialFiveThreeTwoThree() {
     for (L::AlarmClearMethod method : METHODS) {
         Rig r;
@@ -367,7 +366,8 @@ void trialFiveThreeTwoThree() {
               action.completion == M::ActionCompletion::OBSERVED && action.observations == 1);
         CHECK(action.monitorObservation.monitor == 0x0001 && action.statusObservation.statusword == 0x8010 &&
               action.statusObservation.modeRaw == 3);
-        // The final ERRORS read keeps 603F raw: node 1 still read FF05 there, beside 1001.
+        // Inject FF05/81 to check raw retention. Trial 5323 had no final ERRORS read.
+        // The separate follow-up 5324 read 603F=0.
         CHECK(action.extraObservation.block == L::StateBlock::ERRORS &&
               action.extraObservation.errorCode == 0xff05 && action.extraObservation.errorRegister == 0x81);
         r.onlyActionTraffic(from, written(method), 2);

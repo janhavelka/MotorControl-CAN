@@ -20,16 +20,14 @@ The runner tracks reviews in Git. These rows track driver evidence.
 
 ## Next ready
 
-Run [P7's existing validator cases](P7_coverage.md#validator-acceptance), then
-check which procedure, consumer and capture support each operation claim.
-Check new [address](../../reports/prompt_61.md#december-results) and
-[alarm reset](../../fault_reference_actions.md#physical-cases) claims
-against the individual trials.
+Start [P1](P1_enable_stop.md) with the action admission and signed `605D`
+read tests. Use the [P7 evidence](../../reports/P7_effects.md) to choose
+the missing shaft and torque measurements. P5 retains the two U16 reads.
 An unavailable switch fixture or bus recorder affects only the dependent tests.
 
 | ID | Assignment | State | Existing evidence and next result |
 | --- | --- | --- | --- |
-| P7 | [Coverage](P7_coverage.md) | Partial | [Allocation](P7_coverage.md#inventory-at-30b976e4) checked for all 202 EDS entries and 53 manual keys. Verify the behavior each linked test covers and connect each claim to its consumer and capture. |
+| P7 | [Coverage](P7_coverage.md) | COMPLETE | [P7 report](../../reports/P7.md) accounts for 202 entries and 53 manual keys. [Node 1](../../bench/20261103T0118Z-identity1/rx.txt) and [node 2](../../bench/20261103T0118Z-identity2-b/rx.txt) returned one-byte versions and count 5. P1 and P5 own the three missing standalone reads. |
 | P1 | [Enable and stops](P1_enable_stop.md) | Partial | [Shaft observations](../../bench/20261209-attended/README.md). Check admission by action and the standalone `605D` read. Resolve release cases and measure torque and movement after quick stop and reboot. |
 | P2 | [Motion](P2_motion.md) | Partial | [Velocity record](../../records/lichuan_c_velocity_forward.md) closed. Check 8 December runs 019 and 025 separately, establish the S22 schedule and measure user-unit travel. |
 | P3 | [Configuration](P3_configuration.md) | Partial | [Node 5 heartbeat](../../bench/20261210-attended/runs.zip) left activation unconfirmed. Verify route retirement and identity, heartbeat transitions and field retention. |
@@ -45,8 +43,7 @@ AgentCore reads this exact uppercase state when it has no review commit.
 
 ## Source checks
 
-- MotorControl-RS `f67d0a4b` had local inventory work and two untracked
-  example manifests. Owner behavior is unchanged since `5375dce3`.
+- MotorControl-RS `4ccd9f30` was clean at P7 review.
   In `examples/common/RtuBusOwner.cpp`, keep
   `BusOwner::admitUrgent` separate from reply validation and uncertainty
   in `BusOwner::collect`.

@@ -764,18 +764,24 @@ void quickStopReleaseIsTheMeasuredTerminal() {
     }
 }
 
-void cancellationAndLostReplies(uint8_t mode) {
+void cancellationAndLostReplies(uint8_t mode, L::StopKind kind) {
     for (unsigned phase = 0; phase < 4; ++phase) {
         Rig r;
         r.prerequisites(7, 4, mode);
         L::ActionContext action;
-        r.prepare(action);
+        r.prepare(action, kind);
         const L::PreparedAction work = r.next(action);
         const O::RequestId id = r.admit(work.transfer, true);
         const unsigned before = r.wire.sentCount;
         if (phase) {
             r.wire.autoReport = phase > 1;
             r.turn(r.now);
+            CHECK(r.wire.sentCount == before + 1);
+            const M::Frame& sent = r.wire.sent[before];
+            const uint8_t halt[] = {0x2b, 0x40, 0x60, 0, 0x0f, 1, 0, 0};
+            const uint8_t quick[] = {0x2b, 0x40, 0x60, 0, 0x0b, 0, 0, 0};
+            CHECK(sent.payloadLength == 8 &&
+                  !std::memcmp(sent.data, kind == L::StopKind::HALT ? halt : quick, 8));
             if (phase == 2)
                 r.turn(r.now + 1, budget(0, 0, 8, 0));
         }
@@ -1620,8 +1626,10 @@ int main() {
     unsupportedPrerequisitesAreAtomic();
     contradictoryObservationsAndAbort();
     quickStopReleaseIsTheMeasuredTerminal();
-    cancellationAndLostReplies(1);
-    cancellationAndLostReplies(3);
+    cancellationAndLostReplies(1, L::StopKind::HALT);
+    cancellationAndLostReplies(1, L::StopKind::QUICK_STOP);
+    cancellationAndLostReplies(3, L::StopKind::HALT);
+    cancellationAndLostReplies(3, L::StopKind::QUICK_STOP);
     interruptQueuedWorkPreservesResultsAndFencesOldOperations();
     reservedUrgentCapacity();
     if (PAIRED_CHANNELS)

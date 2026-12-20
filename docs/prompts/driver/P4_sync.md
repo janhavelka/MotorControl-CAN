@@ -33,7 +33,10 @@ and both 86C manuals pp. 11–12, 15–16. Check the actual map on each unit.
    type, inhibit and event timer readbacks. Reuse the TPDO1 and asynchronous
    RPDO4 cases. Test refusal of unsupported combinations. Measure receiver
    timer behavior separately before attributing any host-loss action to it.
-   Keep ambiguous samples unqualified on reused routes.
+   Demonstrate `pdoMapFromReadback`, `configurePdo` and `qualifyPdo` in
+   a consumer. Replay a delayed sample across a route change. Keep ambiguous
+   samples unqualified until the [retirement boundary](../../reports/P7_services.md#shared-services)
+   is established. `pdo SLOT` reports flags only.
 
    Reuse [S25 collision tests](../../../test/probe_commissioning_app_test.cpp)
    for live local identifiers and the application list. Include relevant

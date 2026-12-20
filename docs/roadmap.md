@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-## State on 2026-12-18
+## State on 2026-12-20
 
 The milestone is a tested CL86-C library with a portable core, a CAN
 adapter and reproducible hardware procedures. Use the [eight driver packages](prompts/driver/README.md)
@@ -9,8 +9,10 @@ preserves the previous 57 complete, 17 partial and four pending verdicts.
 The [backlog](backlog.md) records issues, including [optional work](prompts/optional/README.md)
 outside the milestone.
 
-Start with the coverage audit. Check the [drive](audit/2026-12-18_cl86_drive.md)
-and [CANopen](audit/2026-12-18_cl86_canopen.md) evidence before choosing new tests.
+Use the [P7 inventory](reports/P7.md) to select missing evidence. Next,
+[P1](prompts/driver/P1_enable_stop.md) checks action admission, the signed
+halt option read and the shaft response to stop and release. P5 owns the
+two remaining standalone alarm and position-clear reads.
 The consuming firmware owns machine sequencing, retry and recovery policy,
 job storage, watchdogs and system qualification.
 

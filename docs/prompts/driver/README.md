@@ -38,7 +38,8 @@ the [operation checker](../../../scripts/check_lichuan_operations.py).
 For a shared call, check the selected variant in its asserted scenario.
 Run `ledger_validator_contract` and `lichuan_operations_contract`. Verify
 the new totals and the remaining reads in the [operation tests](../../../test/lichuan_operations_test.py).
-Independent work can use the ledger keys while P7 is partial.
+Use the [P7 report](../../reports/P7.md) for the reviewed consumers, tests,
+captures and open measurements for each group of keys.
 
 In AgentCore the runner owns Git writes and the next prompt. Review the
 diff, run local checks and report any required post-push CI separately.

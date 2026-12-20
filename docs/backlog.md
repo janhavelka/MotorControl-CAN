@@ -232,7 +232,7 @@ resolve the above facts by themselves.
 | I01 | Integrate delayed 18/20-22 work through completed owner | Prompt45 rechecked existing typed settings and supported TPDO1 owner traces; wider remapping/firmware obligations stay with 18/20-22. [Coverage and precise boundary](reports/prompt_45.md). |
 | I02 | FieldCore-like consumer and multi-drive contrasts | Closed software scope by [prompt46](reports/prompt_46.md): installed independent consumer and production C1-C11. Actual FieldCore integration and physical qualification are not delivered or requested. |
 | I03 | Native package and support/documentation closure | 49-50: installed scope matches actual APIs/tests/firmware/qualification; no placeholder profile or invented release status |
-| I04 | Standalone typed reads not closed by action prerequisites | 33 delivered the Q20-gated `607A` read. 31:605D and 32:2301/2302 remain pending software read obligations under their existing Q01/Q04/Q11/Q12/Q13/Q14/Q20 scope. The prompt46 checker lists them; descriptors and operation-specific uploads do not complete standalone getters. |
+| I04 | Standalone typed reads not closed by action prerequisites | 33 delivered the Q20-gated `607A` read. [P1](prompts/driver/P1_enable_stop.md) owns I16 `605D:00` (31). [P5](prompts/driver/P5_faults.md) owns U16 `2301:00` and `2302:00` (32). [P7](reports/P7_effects.md#p5--faults-and-coordinate-changes) confirmed all three pending. Each needs its own Q20-reviewed upload, checked getter, consumer and wrong-width, abort, timeout and unchanged-output tests, or the precise blocker. Keep DEC-1 unchanged. |
 
 ## Wanted features (requested 2026-11-12)
 

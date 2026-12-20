@@ -1,5 +1,9 @@
 # API and CLI naming map
 
+The [P7 audit](reports/P7.md) traces CL86-C read groups, settings and
+procedures to their checked results, registered tests and consumers.
+It distinguishes console routes from native calls and isolated S2 trials.
+
 The [2026-11-15 audit](reports/prompt_42.md#follow-up-review) corrects attachment ownership,
 keeps discovery independent of host selection and preserves native terminal causes.
 The command inventory describes result/release/cancel for all tracked operation kinds;

@@ -43,6 +43,11 @@ The separate P2 feedback at 6064 changed from 1000 to zero after restart.
 
 ## Settings and physical effects
 
+[settings_owner](../../test/settings_owner_test.cpp) tests the state guards for
+DI edits, loop selection and the soft-limit selector. Running, alarm and
+unknown upper monitor bits block those edits. The S2 loop trial also
+requires release.
+
 - **`input_polarity`, `input_function_assignment`.** `io set` uses
   `ProbeSettings::requestIo` and `prepareIoSettings`. [settings_write](../../test/settings_write_test.cpp)
   checks changed U16 words at 2400:01–08 in order, acknowledgements,
@@ -50,7 +55,9 @@ The separate P2 feedback at 6064 changed from 1000 to zero after restart.
   checks `prepareInputEdit`, `nextInputRestore` and `checkInputSettings`,
   including reserved bits and stale evidence. [2 December](../bench/20261202-prompt-audit/records.zip)
   trials 7781–7787 changed DI3 polarity on both nodes and function 0 → 7 → 0
-  on node 1 DI3–6 and node 2 DI3. DI3 inversion gave 2101=8 while 60FD
+  on node 1 DI3–6 and node 2 DI3 (`2400:05–08` and `:05` respectively).
+  These trials preserved `:02–04` (DI0–2). No write to those fields is claimed.
+  DI3 inversion gave 2101=8 while 60FD
   stayed zero. I compared all 38 original and final replies per node in
   7771/7772 and 7851/7852. P6 O2 still needs an isolated single-bit test
   of DI1, DI2 and DI0 with all assignments preserved. Keep
@@ -106,7 +113,9 @@ and `prepareHome` with measured evidence, mode 6 and acknowledged 000F.
 [homing](../../test/homing_test.cpp) exercises `nextHome` and `advanceHome`
 through five downloads in order, 6098, 6099:01, 6099:02, 609A and 607C,
 checking their bytes including a separate −1,000,000 offset case. The four
-positive method bytes agree across the U8 and I8 declarations.
+positive method bytes agree across the U8 and I8 declarations. Section 3.4.3
+(pp. 14–15) lists only the first four fields. The driver places the offset
+from §3.4.1 fifth. The manuals do not specify that order.
 
 | Manual key | Documented approach and final switch evidence | Refused input in 7771/7772 |
 | --- | --- | --- |
@@ -122,6 +131,9 @@ withdrawal without a trigger and retains interruption separately from stop.
 as one falling edge to 000F, seven uploads and no observed stop while moving.
 For `homing_status`, `homing` rejects stale high bit 8 or missing activity.
 It requires the final switch state, 2100 homed and stationary feedback.
+`stationaryStatus` distinguishes EN86 bit 10 set from ZH86 bit 14 clear
+(p. 15). Method 29 must previously see an active origin. Synthetic switch
+levels cannot establish the travel or back-off trajectory.
 `getHomeReference` separately rejects missing qualification or invalidation.
 
 The two trials checked inputs only. The S2 `startHome` route supplies closed
