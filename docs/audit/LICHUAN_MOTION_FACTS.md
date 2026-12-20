@@ -5,7 +5,7 @@ not a firmware qualification record. All PDF page numbers below are one-based
 file pages, not the printed page number. The objects are CANopen index/subindex
 addresses, not addresses of an identified internal chip.
 
-The [2026-10-28 recheck](PROMPTSET_REVIEW_2026-10-28.md) clarifies that the
+The [2026-10-28 recheck](../prompts/archive/v2/SPLIT_MAP.md#october-2026-planning-checks) clarifies that the
 stop/reset arrows do not authorize enabling first. Numeric source values and
 original artifacts are unchanged.
 

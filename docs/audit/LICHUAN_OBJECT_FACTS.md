@@ -2,7 +2,7 @@
 
 Research date: 2026-10-24. This is an extraction and crosscheck for the implementation prompts, not a firmware-qualified object ledger. It covers the external CANopen interface of the complete CL86-C/OL86-C drives. It is not an internal chip register map. Every default below is a document value, not an observation of the user's hardware.
 
-The [2026-10-28 recheck](PROMPTSET_REVIEW_2026-10-28.md) adds the ZH57 terminal-label conflict and separates SDO access from PDO direction eligibility. Original sources and numeric inventory values were preserved.
+The [2026-10-28 recheck](../prompts/archive/v2/SPLIT_MAP.md#october-2026-planning-checks) adds the ZH57 terminal-label conflict and separates SDO access from PDO direction eligibility. Original sources and numeric inventory values were preserved.
 
 ## Sources and how to use this file
 

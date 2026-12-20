@@ -31,7 +31,7 @@ synchronization are reported with the handoff.
 
 Prompt 33 adds [pure native position preparation](../position_parameters.md), owned exact targets/settings and checked ranges with an installed native example. It remains **Partial**: actual finite move preparation/progression, qualified acceptance/completion, relative wire bases and post-trigger stop integration are not implemented. See the [report](prompt_33.md) for independent delivered scope and exact evidence gates.
 
-A [fresh independent audit of prompts 31/32](prompts_31_32_audit.md)
+A [fresh independent audit of prompts 31/32](prompt_32.md#follow-up-review)
 found no confirmed runtime or vendor-value defect in their implemented subsets.
 It adds owner-admission regressions after failed/uncertain counter clearing and
 simplifies private observation checks. Both stages retain their precise Partial

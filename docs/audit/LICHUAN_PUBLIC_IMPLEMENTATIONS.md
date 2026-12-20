@@ -5,7 +5,7 @@ No library code was implemented, no downloaded program was executed, and no CAN
 device was contacted. Original files, exact commits, licenses and SHA256 values
 are in [the public-code source pack](../reference/public_code/SOURCES.json).
 
-The [2026-10-28 recheck](PROMPTSET_REVIEW_2026-10-28.md) adds PDO direction and
+The [2026-10-28 recheck](../prompts/archive/v2/SPLIT_MAP.md#october-2026-planning-checks) adds PDO direction and
 delayed-sample provenance findings from these same pinned files. It does not
 claim a new GitHub search or changed upstream code.
 

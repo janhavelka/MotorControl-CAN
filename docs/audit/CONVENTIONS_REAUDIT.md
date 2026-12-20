@@ -240,6 +240,6 @@ checker passes with 20 concrete stages, 35 requirements, five shared contracts,
 three reference packs and 103 hashed artifacts. The transient missing links
 above were resolved. Independent review clarified service-counting units,
 cancellation, health projection/reset lifetimes and the actual RS Python file
-responsibilities in the maintained contracts. See [FINAL_REVIEW.md](FINAL_REVIEW.md)
+responsibilities in the maintained contracts. See the [planning history](../prompts/archive/v2/SPLIT_MAP.md#october-2026-planning-checks)
 for closeout and the subsequent concurrent source drift. Historical source
 revisions and scoped checks above have not been relabelled as later inspections.

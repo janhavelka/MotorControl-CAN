@@ -13,12 +13,9 @@ There is no D-18 in that source; none was invented to fill the numbering gap.
 Its findings and historical verification record are preserved, not rewritten as
 though today's implementation existed at its baseline.
 
-Also located: [the October 23 final planning review](FINAL_REVIEW.md),
-[October 24 review](PROMPTSET_REVIEW_2026-10-24.md),
-[October 28 correction review](PROMPTSET_REVIEW_2026-10-28.md), and later numbered
-implementation audit reports. These provide history and repair references; this
-125-row review addresses the November 2 independent auditor's complete finding
-inventory, not a claim to have re-executed every historical campaign.
+The [October planning checks](../prompts/archive/v2/SPLIT_MAP.md#october-2026-planning-checks)
+and later implementation reports supply historical context. This review
+covers the November 2 findings without repeating the earlier campaigns.
 
 | Finding group | Count | Individual dispositions |
 | --- | --- | --- |

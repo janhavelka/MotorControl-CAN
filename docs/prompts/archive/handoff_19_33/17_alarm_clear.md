@@ -8,7 +8,7 @@ Prerequisites: packets 15 and 16's usable action/session contracts and packet 11
 
 ## Read the implementation and exact fault claims
 
-Read [Actions.h](../../../../include/MotorControlCAN/profiles/lichuan_c/Actions.h), [Actions.cpp](../../../../src/profiles/lichuan_c/Actions.cpp), [fault/reference guidance](../../../fault_reference_actions.md), [reference action tests](../../../../test/reference_action_test.cpp), [prompt 32's report](../../../reports/prompt_32.md) and [the independent audit](../../../reports/prompts_31_32_audit.md). Inspect `prepareClearAlarm`, observation-plan construction, command history, terminal publication, the current application incident/session record and owner EMCY dispatch. Follow any earlier shared-helper/path changes.
+Read [Actions.h](../../../../include/MotorControlCAN/profiles/lichuan_c/Actions.h), [Actions.cpp](../../../../src/profiles/lichuan_c/Actions.cpp), [fault/reference guidance](../../../fault_reference_actions.md), [reference action tests](../../../../test/reference_action_test.cpp), [prompt 32's report](../../../reports/prompt_32.md) and [its follow-up review](../../../reports/prompt_32.md#follow-up-review). Inspect `prepareClearAlarm`, observation-plan construction, command history, terminal publication, the current application incident/session record and owner EMCY dispatch. Follow any earlier shared-helper/path changes.
 
 Refresh RS `prepareClearAlarm` and actual caller/tests, INA228 retained dirty-cause/validity handling, PCA9555 explicit actions and FieldCore fault consumers read-only. Preserve common intent names without importing their native commands or fault-code interpretation.
 

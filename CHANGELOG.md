@@ -978,5 +978,5 @@ Examples, console and tools:
   ring only, so after an MCU reset it lists only the new boot; `log save` writes the NVS
   `events` copy, and nothing in the examples reads it back.
 
-Earlier promptset audits: [24 October](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/audit/PROMPTSET_REVIEW_2026-10-24.md)
-and [28 October](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/audit/PROMPTSET_REVIEW_2026-10-28.md).
+Earlier promptset audits: [24 October](https://github.com/janhavelka/MotorControl-CAN/blob/7183432652e83e40940966e5b1cec863325e39f7/docs/audit/PROMPTSET_REVIEW_2026-10-24.md)
+and [28 October](https://github.com/janhavelka/MotorControl-CAN/blob/7183432652e83e40940966e5b1cec863325e39f7/docs/audit/PROMPTSET_REVIEW_2026-10-28.md).

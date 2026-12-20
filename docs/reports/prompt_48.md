@@ -1,9 +1,7 @@
 # Prompt 48 failure and load qualification
 
-The subsequent [fresh prompts 47–49 audit](audit_47_49.md) fixes request/record
-correlation, measurement validation and finite host timing. It preserves the
-original captures and their qualification limits; checks below describe the
-original execution.
+The [follow-up review of prompts 47–49](#follow-up-review) records the later
+host fixes and replay results separately from the original campaign.
 
 ## Scope
 
@@ -209,3 +207,37 @@ offline UART accounting. No second service engine, raw CAN sender, automatic
 reconnect, motor replay or new installed API is introduced. The host-pause script
 is retained experiment code, explicitly executed and bounded, not production
 motion policy.
+
+## Follow-up review
+
+The [15 November 2026 review](https://github.com/janhavelka/MotorControl-CAN/blob/7183432652e83e40940966e5b1cec863325e39f7/docs/reports/audit_47_49.md)
+started at `90db5609`. The [source record](audit_47_49_sources.json) preserves
+sibling revisions, local changes and file hashes. Reviewers reopened EN86
+pp. 11–12, 15 and 18, the EN86/ZH86 velocity procedures and EDS entries
+`1017`, `6040`, `6041`, `60FF` and `2300`. No drive values or qualification
+flags changed. The host fixes addressed three ways to misjudge a run.
+
+- A matching trial number could mask a changed request. The checker compared
+  supplied duration, cadence, read set and decoded request bytes with
+  `SOAK_BEGIN` and checked the recorded image base. Missing optional metadata
+  remained insufficient to establish the workload.
+- The checker rejected malformed measurement vectors on every row, compared
+  counts across rows only for settled final evidence and prevented impossible
+  step totals or reported diagnostic loss from passing.
+- The runner rejected negative or nonfinite keepalive and reconnect intervals
+  before port access. Enumeration and later admission shared a fixed monotonic
+  budget so a backward wall-clock adjustment could not extend the run.
+
+The [verification record](audit_47_49_verification.json) covers the working
+changes. All 147 CTests, package consumers and strict Doxygen passed.
+Focused checks passed 136 parser, 47 runner, 26 accounting, 23 session and
+59 bench-plan cases. Offline replay preserved all 31 soak verdicts (19
+incomplete, nine complete and three failed-evidence). [Prompt 47](prompt_47.md)
+trials 47301 and 47302 each retained 88 terminals and 264 traffic records.
+[Prompt 49](prompt_49.md) retained its completed software scope and inherited
+gates, including prompt 18/Q17.
+
+Prompts 47 and 48 stayed Partial. C2 left C's 64-byte deficit unexplained.
+Simultaneous UART/bridge or USB observation was still needed. The review ran
+no hardware and left physical motion, link loss, fault, restart, persistence
+and related-model qualification open.

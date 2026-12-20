@@ -4,9 +4,8 @@
 
 **Changed by audit W6.** [Packet 7](handoff_19_33/packet_7.md) made the alarm clear poll MONITORS and STATUS only, then read ERRORS once after the alarm clears, and rejects a `maximumAgeUs` below the cycle's service budget. Statements below about reads per cycle describe the earlier contract. [Packet 8](handoff_19_33/packet_8.md) replaced `originalState` with `AlarmIncident`, so where this report says the context owns the original typed read, it now keeps raw values and one earliest and latest bound.
 
-Subsequent [independent audit of prompts 31/32](prompts_31_32_audit.md) adds
-failure-to-later-admission coverage through the real owner. The original scope
-and firmware gates below remain in effect.
+The [joint review of prompts 31 and 32](#follow-up-review) added two owner
+regressions for admission after a failed or uncertain counter clear.
 
 Date: 2026-11-02. Promptset v2 continues on `promptset/motorcontrol-can`, upstream
 `origin/promptset/motorcontrol-can`, original base `7878f7c`. Entry HEAD was
@@ -142,3 +141,45 @@ of `2302` on the actual selected firmware. The prompt-29 fixture and finite
 typed evidence path apply. New motion implementation must not treat these
 native report results as permission to resume a target or publish a home.
 No new branch, release or sibling change belongs to this handoff.
+
+## Follow-up review
+
+The [2 November 2026 review](https://github.com/janhavelka/MotorControl-CAN/blob/7183432652e83e40940966e5b1cec863325e39f7/docs/reports/prompts_31_32_audit.md)
+started at `031ca04` and covered [stop](prompt_31.md), alarm clear and counter
+zero. It found no runtime defect in the conditional paths reviewed. Naming the
+`2100` masks and separating the three observation checks preserved the rule
+that a scope failure takes precedence over completion. No wire value changed.
+The stop tests required a fresh acknowledged `000F` under continuous exclusion
+and kept the interrupted result separate from the stop. This predates the
+predecessor changes in packets 6 and 7.
+
+Two [reference action tests](../../test/reference_action_test.cpp) followed
+failed actions through later owner admission.
+
+- `failedCounterActionThenExplicitNewEpochRead` cancelled the final zero before
+  transmission after the `2302` trigger was acknowledged. The retained result
+  blocked configuration synchronization. After release and synchronization,
+  the owner refused stale work and accepted fresh feedback. A later zero
+  neither completed the failed action nor restored an origin or home.
+- `uncertainCounterTriggerCannotReopenThroughEpochSync` left the trigger's
+  controller frame unretired. A late transmit report and acknowledgement
+  preserved quarantine. Even after releasing the result and reservation, a
+  new local identity could not reopen the route, replay the trigger or send
+  the trailing zero.
+
+Reviewers checked EN86 and ZH86 pp. 11–12 and 15, EN86 pp. 16–18 and 20,
+ZH86 p. 18, OP86 pp. 1, 10 and 13, and EDS entries `6040`, `605D`, `2301`,
+`2302`, `603F` and `6064`. EN86 omitted the halt row and OP86 mixed 86C
+and 57C headings. Both prompts stayed Partial. The host checks left broader
+stop transitions, fault identity and latching, reset-route equivalence and
+physical counter effects open. Packet 17 later corrected the original
+`FF05` interpretation as noted above.
+
+Reviewers checked cancellation and result retention in MotorControl-RS
+`RtuBusOwner` at `6ff2374` with local changes. FieldCore's
+`Rs485MotorModule` illustrated how reference invalidation can preserve
+earlier results. Neither action inherited sensor retries.
+
+The review recorded at `9e5b62d` passed 10,256 reference checks and 55/55
+CTests with GCC 15.1, package consumers, strict Doxygen 1.13.2, ledger and
+generation checks, and all 137 original hashes. No hardware ran.

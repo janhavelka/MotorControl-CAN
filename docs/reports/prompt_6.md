@@ -49,8 +49,12 @@ Work used separate coding/source-fixture agents (gpt-6.1-sol, high) and an
 independent boundary reviewer (gpt-6-astra, high). One agent owned the shared
 headers; fixture work followed the type decision. The lead owned integration,
 owner/flow code, final checks and Git. The
-[independent review](prompt_6_review.md) attempted both required servo and
-non-CANopen boundary cases against actual code and ran a fresh native build.
+[independent review](https://github.com/janhavelka/MotorControl-CAN/blob/7183432652e83e40940966e5b1cec863325e39f7/docs/reports/prompt_6_review.md)
+ran a fresh native build and all three registered tests. Its separate local
+probes produced 3,072 increments for half a load turn at a 3/2 motor-to-load
+ratio and 4,096 increments per motor turn, without full-step geometry or
+required feedback scale. The common binding accepted proprietary address 500,
+subaxis 2. Both the synthetic CANopen profile and the owner rejected that route.
 
 Review corrections: reduced accidental 64-byte FD storage to Classical bytes;
 preserved partial-effect uncertainty after a checked write abort; separated
@@ -61,6 +65,14 @@ each reservation's operation deadline so later steps cannot renew its lease.
 The initial static-library driver/client link cycle was removed by using a
 local object target for the optional owner adapter, without another engine or
 platform-specific linker workaround.
+
+The prototype rejected deadlines above `UINT64_MAX - 65535000ULL` microseconds
+to leave room for the bridge timeout even after queue delay. The probes checked
+that changing a reservation deadline left the clock, step and output ID intact.
+Urgent work could neither interrupt an active SDO nor pass a pending step of
+the same reservation. A retained terminal freed the client for other transfers.
+Releasing the result left the reservation and any route uncertainty intact.
+Host tokens could not distinguish delayed identical replies on a reused route.
 
 ## Verification
 

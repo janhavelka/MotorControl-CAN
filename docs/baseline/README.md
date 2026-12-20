@@ -17,9 +17,9 @@ include paths, compilation, install/export and distributable core packages.
 | Integrity authority | [SNAPSHOT.json](SNAPSHOT.json) |
 | Source license | [MIT license](MotorControl-RS/LICENSE), including its original copyright |
 
-After capture, concurrent documentation changes appeared in the live source.
-The snapshot remains unchanged. See [the final review note](../audit/FINAL_REVIEW.md)
-for the observed drift; a live comparison is expected to report those differences.
+After capture, five documents changed in the live checkout at the same
+revision. The [comparison at the time](../audit/LIVE_BASELINE_COMPARISON.json)
+lists those paths. The original snapshot remains unchanged.
 
 The original bytes are preserved, including line endings. The snapshot contains
 all 28 public common/profile headers, `Units.cpp`, `Axis.cpp`, the private

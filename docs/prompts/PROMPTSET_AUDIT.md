@@ -103,7 +103,7 @@ Check results:
 | --- | --- |
 | `python scripts/check_promptset.py`, `check_repository.py`, `git diff --check` | Pass with this file in place, run by this audit |
 | `python scripts/verify.py --mode quick --compiler gcc` | Pass by this audit on the tree that became `1d68ccd`, before prompts 31 and 32 |
-| Full verifier at `9e5b62d`: 55/55 CTests, package consumers, strict Doxygen | Pass as recorded in `docs/reports/prompts_31_32_audit.md`; not rerun by this audit |
+| Full verifier at `9e5b62d` with 55/55 CTests, package consumers and strict Doxygen | Passed in the [31–32 follow-up review](../reports/prompt_32.md#follow-up-review). This audit did not repeat the run. |
 | Stack frames for ESP32-S2 and S3, compile only, pinned GCC 14.2 | Fail against the 8192-byte task stack, measured twice independently (A-11) |
 | Baseline CTest at `c329c7e`, run by a reviewer on the frozen snapshot | Pass, 58/58 |
 | Probes against the real owner, `SdoClient`, `TwaiAdapter`, `prepareStop` with a fake driver | C-01 to C-07, C-16 to C-19, A-01 to A-09, A-14 and A-20 reproduced as corrected below |
@@ -1376,9 +1376,9 @@ range: the audit rule in section 10 and the usable-prerequisite rule in G-02.
 
 ## 13. Rules for editing prompts without breaking the checker
 
-**Free to edit.** Prompt bodies are not hashed or size-limited. `PROMPT_SIZING.json` and
-`PLANNING_VALIDATION.json` are retained snapshots no script reads; the latter is already
-stale (123 hashed artifacts recorded, 137 current).
+**Free to edit.** Prompt bodies are not hashed or size-limited. The
+[October measurements](archive/v2/SPLIT_MAP.md#october-2026-planning-checks)
+covered 123 hashed artifacts. This audit covered 137.
 
 **Enforced in each prompt** (`scripts/check_promptset.py:298-343`): title `# Prompt N `,
 the five `## ` headings and five contract links, `docs/reports/prompt_N.md`, the words

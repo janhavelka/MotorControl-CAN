@@ -17,7 +17,7 @@ Every stage now includes concrete implementation contracts, documentation duties
 
 The [fresh conventions audit](../../../audit/CONVENTIONS_REAUDIT.md) distinguishes existing source facts from proposed CAN additions. The instruction to “match the libraries” is resolved into explicit choices; it does not mean forcing their differing I2C lifecycles or health policies onto motor control.
 
-The [24 October prompt audit](../../../audit/PROMPTSET_REVIEW_2026-10-24.md) fixes timer, SDO, NMT, stage-order and artifact-storage errors. It preserves the first-profile scope and replaces impossible future-driver gates with small source-backed contrasts.
+The [24 October prompt audit](../v2/SPLIT_MAP.md#october-2026-planning-checks) fixes timer, SDO, NMT, stage-order and artifact-storage errors. It preserves the first-profile scope and replaces impossible future-driver gates with small source-backed contrasts.
 
 The broadened scope is one library for stepper and servo drives across manufacturers and CAN protocols. Read [the scope decision](../../../multidrive_decision.md) and mandatory [MULTIDRIVE.md](MULTIDRIVE.md) stage criteria. CANopen/Lichuan remains first; Nanotec N5 and EPOS4 validate the design. Use [ADD_DRIVE.md](ADD_DRIVE.md) for a later concrete profile, without treating research candidates as supported drivers.
 

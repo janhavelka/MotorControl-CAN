@@ -84,10 +84,10 @@ observations and application scheduling; they must not add competing client
 engines or result tables. Prompt 14 establishes reconciliation evidence. Native
 typed features and real motion sequences retain their existing prompt owners.
 
-The [source review](reports/prompt_6_source_review.md),
-[independent review](reports/prompt_6_review.md) and
-[execution report](reports/prompt_6.md) distinguish retained RS names, deliberate
-CAN differences, host tests and remaining physical qualification.
+The [source review](reports/prompt_6_source_review.md) and
+[prototype review](reports/prompt_6.md#source-refresh-and-review) distinguish
+retained RS names, deliberate CAN differences, host tests and remaining
+physical qualification.
 
 ## Confirmed native setting transactions
 

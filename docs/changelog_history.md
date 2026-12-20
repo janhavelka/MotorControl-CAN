@@ -2588,8 +2588,8 @@ This repository contains planning/reference material and native service/API owne
 - Removed unnecessary repeated report/audit work while keeping current source inspection and documentation mandatory.
 - Preserved original reference/baseline/evidence bytes in Git and added optional HEAD/index artifact checks; line-ending conversion previously broke 52 stored artifact hashes.
 
-The [24 October prompt audit](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/audit/PROMPTSET_REVIEW_2026-10-24.md) records the findings, fixes, source revisions and validation limits.
+The [24 October prompt audit](https://github.com/janhavelka/MotorControl-CAN/blob/7183432652e83e40940966e5b1cec863325e39f7/docs/audit/PROMPTSET_REVIEW_2026-10-24.md) records the findings, fixes, source revisions and validation limits.
 
-The [28 October correction audit](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/audit/PROMPTSET_REVIEW_2026-10-28.md) records the new source-backed findings, live sibling delta and current prompt measurements.
+The [28 October correction audit](https://github.com/janhavelka/MotorControl-CAN/blob/7183432652e83e40940966e5b1cec863325e39f7/docs/audit/PROMPTSET_REVIEW_2026-10-28.md) records the new source-backed findings, live sibling delta and current prompt measurements.
 
 The multi-drive architecture and test contrasts are plans. Nanotec, maxon and other researched products are not implemented or qualified drivers in this checkout.

@@ -15,6 +15,24 @@ design comparisons.
 | MB85RC | 1a45e882bb3b1d29f5a18538a7658b0ed0f8a424 | Variant validity and admitted-buffer ownership |
 | FieldCore-node | 5ad9292dc8481cf08be9a61f662495a6474d1da0 | Motor contract, exact snapshots, retained results and producer/config invalidation |
 
+## Owner placement and shared fixtures
+
+[Packet 2](https://github.com/janhavelka/MotorControl-CAN/blob/7183432652e83e40940966e5b1cec863325e39f7/docs/reports/handoff_19_33/packet_2.md)
+moved the owner, diagnostics and counters to `adapters/owner/` in namespace
+`MotorControlCANOwner`. MotorControl-RS at `776facd` built `RtuBusOwner` into
+its examples. CAN needed a reusable owner, so the build exposed the optional,
+non-installed target `MotorControlCAN::CanBusOwner` under
+`MOTORCONTROLCAN_BUILD_CANOPENNODE`. The console and board code stayed in
+the examples. The copied application linked through declared targets without
+falling back to source-tree includes.
+
+`CanBusTypes.h` separated transport and value types. `EnteredScope` replaced
+manual guard updates, and the stop and reference tests shared `OwnerRig.h`.
+All eight affected suites produced identical output and check counts before
+and after the fixture change. The full GCC verifier passed 66 tests, package
+consumers and strict Doxygen. All four firmware gates passed. No CAN traffic
+was sent.
+
 ## Results
 
 Navigation for the [22 packets](../../prompts/archive/handoff_19_33/README.md), not a transcript. Each packet updates its own row when it closes, and its report holds the detail. The baseline column facts were read at `16a706e` and are not claims about later commits.
@@ -26,7 +44,7 @@ Navigation for the [22 packets](../../prompts/archive/handoff_19_33/README.md), 
 | Packet | Original obligation / finding | Actual implementation and test | Status | Smallest missing fact | Artifact the next packet consumes | Commit / checks |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | W1: G-01 to G-14, section 10, N-01 to N-05, section 12, DEC-2/3/7/8, Q reconciliation | `SEQUENCE.json` graph with guards in `scripts/check_promptset.py`, tested by `scripts/check_promptset_test.py`; ledger read owners tested by `scripts/check_lichuan_ledger_test.py`; [report](packet_1.md) | Host-complete for prompts and ledger. No code behavior changed | None for W1. W2 to W8 and motion are not done | Corrected prompts, this table, 89 rows at read owner 38 | `c241b7e`; docs gate fixed in `fbd5cff`. See [report](packet_1.md) |
-| 2 | W2, C-08, C-11, C-12; DEC-5 | `adapters/owner/CanBusOwner.h`, `CanBusTypes.h`; callers `examples/common/FirmwareProbe.cpp`, `examples/s2_bench/main/main.cpp`; tests `test/can_bus_owner_test.cpp`, `test/nmt_owner_test.cpp`, `test/support/OwnerRig.h`; [report](packet_2.md) | Host-complete; runtime behavior unchanged | None | `adapters/owner/` paths, `MotorControlCAN::CanBusOwner`, `OwnerRig.h` | `fbd5cff`, `2cc909e`; CI green on both; local full verifier and all firmware gates |
+| 2 | W2, C-08, C-11, C-12; DEC-5 | `adapters/owner/CanBusOwner.h`, `CanBusTypes.h`; callers `examples/common/FirmwareProbe.cpp`, `examples/s2_bench/main/main.cpp`; tests `test/can_bus_owner_test.cpp`, `test/nmt_owner_test.cpp`, `test/support/OwnerRig.h` | Host-complete, runtime behavior unchanged | None | [Owner placement and shared fixtures](#owner-placement-and-shared-fixtures) | `fbd5cff`, `2cc909e`, CI green on both |
 | 3 | W3, DEC-4, C-03/04/07/13/14/20; reopens 27 | `TwaiSubmit`, `TwaiAdapter::pollEvents`, `promote`; `SdoClient::holdHandoff`, `holdNmtHandoff`; caller `FirmwareProbe::service`; tests `test/twai_adapter_test.cpp`, `test/twai_driver_test.cpp`; [report](packet_3.md) | Host-complete. Unqualified on hardware: retransmission, load, retirement on the wire. Packet 11's read soak saw no TX failure or controller error | Packet 11 left questions 1, 4 and 6 unanswered; they wait for prompt 47's listen-only capture. 2 was measured on the 2026-11-03 no-ACK; 3, 5 and 7 are seen only if they occur | Tri-state submit, poll and promote, submission-time response clock | `68aa8f1`; local full verifier, firmware and SDK gates; CI passed |
 | 4 | W4, DEC-1; 19 | `ReadEffect::ACCEPTED_UNQUALIFIED`, `IdentityWidths`, `prepareProbe`; callers `DeviceEvidence::request`, `examples/s2_bench/main/main.cpp`; tests `test/reads_test.cpp`, `test/device_evidence_test.cpp`; [report](packet_4.md) | Host-complete. Read effects stay unknown. Packet 11 ran the accepted reads live: typed identity 9 of 9 per node, and all 30 readiness fields identical to the retained raw replies | The fault LED around a `1003` read, which needs an operator. The first `1003` reads ran unattended (trials 128 and 129): an empty history on both nodes, empty again on 2026-11-04 (203, 204) with the LED recorded unobserved. `1001` and `603F` were first read in the attended session (trial 101) with the LED off before and after. Packet 11 closed the live comparison | Accepted reads, usable probe, explicit measured identity widths | `ba989db`; local full verifier and firmware gates; CI passed |
 | 5 | W5, DEC-3, C-05/06, N-03/04; reopens 13, 14, 24 | `SdoClient::checkDrain`, `admitDrain`, `possibleWork`; caller `CanBusOwner::admitDrainMarker`; tests `test/can_bus_recovery_test.cpp`, `test/sdo_reconciliation_test.cpp`; [report](packet_5.md) | Host-complete for settlement. Marker logic host-tested on a named fake premise; actual route reopening unsupported on any fixture | Remote server ordering (Q18). Packet 11 left it unresolved: it needs a verified listen-only observer | Settled channels, `admitDrainMarker`, `mayHaveTransmitted` | `73f029b`; local full verifier and firmware gates; CI passed |

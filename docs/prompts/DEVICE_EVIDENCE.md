@@ -2,7 +2,7 @@
 
 Use the [driver index](driver/README.md) to choose work. The numbers below
 refer to the [v2 archive](archive/v2/README.md). These notes retain the
-24 October review and [28 October corrections](../audit/PROMPTSET_REVIEW_2026-10-28.md).
+[October source corrections](archive/v2/SPLIT_MAP.md#october-2026-planning-checks).
 Read the [reviewed ledger](../reference/lichuan_objects.json), [drive audit](../audit/2026-12-18_cl86_drive.md)
 and [CANopen audit](../audit/2026-12-18_cl86_canopen.md). Reopen the cited
 original pages and EDS sections for the selected procedure. Follow the

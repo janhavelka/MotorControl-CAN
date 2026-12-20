@@ -60,13 +60,15 @@ above own current behavior; historical claims are not silently rewritten.
   and [extension trials](reports/prompt_54.md).
 - [Documentation/package audit](reports/prompt_49.md), [finite campaign](reports/prompt_47.md)
   and [failure/load campaign](reports/prompt_48.md).
-- [Prompt51 implementation and trials](reports/prompt_51.md): finite host SYNC,
-  typed TPDO1 experiment and remaining sampling/RPDO/10 ms qualification.
+- [Prompt 51](reports/prompt_51.md) covers finite host SYNC and the TPDO1
+  experiment. The [30-minute run at 10 ms](reports/prompt_56.md#sync-10-ms-30-minutes)
+  measured delivery. [P4](prompts/driver/P4_sync.md) retains the separate
+  sampling, buffering and synchronized start checks.
 - [Prompt52 implementation](reports/prompt_52.md) and [raw motion-change analysis](reports/prompt_52_measurements.md):
   typed finite changes, initial specimen observations and remaining qualification.
 - [Independent auditor disposition](audit/2026-11-15_auditor_disposition.md),
   [RS audit](audit/MOTORCONTROL_RS_AUDIT.md), [ecosystem audit](audit/ECOSYSTEM_CONVENTIONS.md)
-  and [audit summary](audit/SUMMARY.md).
+  and [planning history](prompts/archive/v2/SPLIT_MAP.md#october-2026-planning-checks).
 - [Original references](reference/README.md), [reviewed device decisions](reference/lichuan_review.md),
   [drive contrasts](reference/drive_contrasts.md) and [copied baseline](baseline/README.md).
 - [Architecture plan](architecture_plan.md) and [retained ownership proof](../experiments/api_ownership/README.md):
