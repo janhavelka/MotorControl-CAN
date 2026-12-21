@@ -36,9 +36,14 @@ established channel. An enable prerequisite grants no standalone read access.
 | HOMING `607C`, `6098`, `6099:00–02`, `609A` | I32 offset, method byte, raw count and width, two U32 speeds in rpm and U32 ramp time in ms | EDS 1903, 1970–2020, EN86/ZH86 pp. 13–17 | See the homing sequence below. Reading the settings cannot establish a home reference. |
 | PERSISTENCE `2300:00` | U16 `persistenceRaw` | EDS 1310–1318, EN86/ZH86 p18 | See the separate upload and command restrictions below. |
 
-Mode request `6060:00` is written only by prompt 57's `prepareModeSelect`
-([drive actions](drive_actions.md)); its effects stay gated by Q10/Q11, and the EDS
-is WO, so it is never uploaded. Current/holding rows `2502..2507`
+Use [`prepareModeSelect`](drive_actions.md) for a standalone mode request.
+The [velocity sequence](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/velocity.md)
+can also write `6060:00=3` from released standstill when the change from
+the observed source mode is separately qualified. It checks `6061:00`
+before staging velocity parameters. The EDS marks `6060:00` write-only.
+Neither path uploads it. Q10 and Q11 still apply.
+
+Current/holding rows `2502..2507`
 remain **solely in prompt 22**, alongside loop/motor-rating prerequisites. Their
 source units are peak mA, percentages and ms; source RW is distinct from the
 reviewed software read-only restriction. No inferred 0–100 percentage range or

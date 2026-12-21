@@ -132,8 +132,10 @@ as one falling edge to 000F, seven uploads and no observed stop while moving.
 For `homing_status`, `homing` rejects stale high bit 8 or missing activity.
 It requires the final switch state, 2100 homed and stationary feedback.
 `stationaryStatus` distinguishes EN86 bit 10 set from ZH86 bit 14 clear
-(p. 15). Method 29 must previously see an active origin. Synthetic switch
-levels cannot establish the travel or back-off trajectory.
+(p. 15). Method 29 must previously see an active origin. In
+`observationPolicy`, a switch that stays inactive through running and
+homed reports leaves completion unobserved and a stop required. Synthetic
+switch levels cannot establish the travel or back-off trajectory.
 `getHomeReference` separately rejects missing qualification or invalidation.
 
 The two trials checked inputs only. The S2 `startHome` route supplies closed

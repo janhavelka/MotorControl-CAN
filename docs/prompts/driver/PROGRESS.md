@@ -1,6 +1,6 @@
 # CL86-C qualification progress
 
-**20 December 2026** · [Driver index](README.md) · [Scope](../README.md) · [Version 2 archive](../archive/v2/README.md)
+**21 December 2026** · [Driver index](README.md) · [Scope](../README.md) · [Version 2 archive](../archive/v2/README.md)
 
 Continue on `main` tracking `origin/main`. The driver plan replaces the
 21 open assignments at `30b976e4`. Version 2 retains 57 completed, 17
@@ -27,7 +27,7 @@ An unavailable switch fixture or bus recorder affects only the dependent tests.
 
 | ID | Assignment | State | Existing evidence and next result |
 | --- | --- | --- | --- |
-| P7 | [Coverage](P7_coverage.md) | COMPLETE | [P7 report](../../reports/P7.md) accounts for 202 entries and 53 manual keys. [Node 1](../../bench/20261103T0118Z-identity1/rx.txt) and [node 2](../../bench/20261103T0118Z-identity2-b/rx.txt) returned one-byte versions and count 5. P1 and P5 own the three missing standalone reads. |
+| P7 | [Coverage](P7_coverage.md) | COMPLETE | [P7 report](../../reports/P7.md) accounts for 202 entries and 53 manual keys. [Node 1](../../bench/20261103T0118Z-identity1/rx.txt) and [node 2](../../bench/20261103T0118Z-identity2-b/rx.txt) returned one-byte versions and count 5. The remaining standalone reads are signed `605D` for P1 and unsigned `2301` and `2302` for P5. |
 | P1 | [Enable and stops](P1_enable_stop.md) | Partial | [Shaft observations](../../bench/20261209-attended/README.md). Check admission by action and the standalone `605D` read. Resolve release cases and measure torque and movement after quick stop and reboot. |
 | P2 | [Motion](P2_motion.md) | Partial | [Velocity record](../../records/lichuan_c_velocity_forward.md) closed. Check 8 December runs 019 and 025 separately, establish the S22 schedule and measure user-unit travel. |
 | P3 | [Configuration](P3_configuration.md) | Partial | [Node 5 heartbeat](../../bench/20261210-attended/runs.zip) left activation unconfirmed. Verify route retirement and identity, heartbeat transitions and field retention. |
@@ -43,7 +43,7 @@ AgentCore reads this exact uppercase state when it has no review commit.
 
 ## Source checks
 
-- MotorControl-RS `607b9e62` was clean at final P7 review. The owner code is unchanged since the initial P7 audit at `4ccd9f30`.
+- MotorControl-RS `f78ce01e` was clean at P7 closeout. The owner code is unchanged since the initial P7 audit at `4ccd9f30`.
   In `examples/common/RtuBusOwner.cpp`, keep
   `BusOwner::admitUrgent` separate from reply validation and uncertainty
   in `BusOwner::collect`.
@@ -54,6 +54,6 @@ AgentCore reads this exact uppercase state when it has no review commit.
 - MachineCore `ef49a854` was clean. “Physical joints and logical axes” in
   `docs/motion-and-control.md` is unchanged since `ab9ae01b`. Keep transforms
   and group policy in the consumer. Its settling rules do not qualify drive feedback.
-- AgentCore `556ff283` was clean and unchanged since the review at
-  `057b896f`. Keep manual resume after the `src/run.js` `runPrompts`
-  review limit.
+- AgentCore `792d2421` was clean. After the review limit in
+  `src/run.js` (`runPrompts`), resume manually. In `src/git.js`,
+  `progress` uses the latest review result for the prompt path.

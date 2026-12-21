@@ -2,6 +2,7 @@
 """Adversarial source/registration/coverage mutations; no serial or motor I/O."""
 
 from copy import deepcopy
+from functools import cache
 import json
 from pathlib import Path
 import sys
@@ -18,15 +19,18 @@ class OperationsTests(unittest.TestCase):
     def setUpClass(cls):
         cls.mapping = json.loads((ROOT / checker.MAP_PATH).read_text(encoding="utf-8"))
         cls.ledger = json.loads((ROOT / checker.LEDGER_PATH).read_text(encoding="utf-8"))
+        # Share only the unedited source fixture. Each mutation below takes
+        # precedence, and the checker still analyzes the resulting text.
+        cls.read_source = staticmethod(cache(Path.read_text))
+        cls.addClassCleanup(cls.read_source.cache_clear)
 
     def check(self, mapping=None, ledger=None, edits=None):
-        original = Path.read_text
-
         def read(path, *args, **kwargs):
-            relative = path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else str(path)
-            if edits and relative in edits:
-                return edits[relative]
-            return original(path, *args, **kwargs)
+            if edits:
+                relative = path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else str(path)
+                if relative in edits:
+                    return edits[relative]
+            return self.read_source(path, *args, **kwargs)
 
         with patch.object(Path, "read_text", read):
             return checker.check(ROOT, self.mapping if mapping is None else mapping,
