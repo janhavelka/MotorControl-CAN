@@ -717,6 +717,27 @@ void observationPolicy() {
         }
         CHECK(r.home.state == M::ActionState::FAILED && r.home.needsStop);
     }
+    // Method 29 must leave an observed origin. An inactive input throughout
+    // the same running and homed reports as the successful case proves no edge.
+    Rig missedOrigin(L::HomingMethod::NEGATIVE_ORIGIN);
+    missedOrigin.options.maxPolls = 2;
+    missedOrigin.start();
+    missedOrigin.monitor = L::MONITOR_RUNNING;
+    missedOrigin.velocity = 30;
+    missedOrigin.logical = 0;
+    missedOrigin.cycle();
+    CHECK(missedOrigin.home.state == M::ActionState::ACTIVE && missedOrigin.home.activity.present);
+    missedOrigin.monitor = L::MONITOR_HOMING_COMPLETE;
+    missedOrigin.velocity = 0;
+    missedOrigin.status = 0x107;
+    missedOrigin.position = missedOrigin.evidence.finalFeedbackNative;
+    missedOrigin.cycle();
+    CHECK(missedOrigin.home.observations == 2 && !missedOrigin.home.requiredInputObserved);
+    CHECK(missedOrigin.home.state == M::ActionState::FAILED &&
+          missedOrigin.home.outcome == M::ActionOutcome::OBSERVATION_SCOPE &&
+          missedOrigin.home.completion == M::ActionCompletion::NOT_OBSERVED &&
+          missedOrigin.home.needsStop);
+
     Rig noReference;
     noReference.evidence.referenceQualified = false;
     noReference.complete();

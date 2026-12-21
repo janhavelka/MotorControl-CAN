@@ -1,7 +1,7 @@
 # Lichuan native driver settings
 
 The installed `MotorControlCAN::LICHUAN_C` API in
-`MotorControlCAN/profiles/lichuan_c/DriverSettings.h` implements six finite
+`MotorControlCAN/profiles/lichuan_c/DriverSettings.h` implements seven finite
 typed driver **read** groups. The same `DriverContext` and lifecycle also serve
 four [I/O groups](io_settings.md) through checked `getIo` and five
 [control/tuning groups](tuning.md) through `getControl/getTuning`.
@@ -17,8 +17,9 @@ earlier blanket write blocker. No generic integer-write substitute is provided.
 Every row below is documented, implemented and host tested as a raw read, with
 hardware qualification **false**. The canonical [ledger](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reference/lichuan_objects.md)
 retains exact EDS lines, PDF pages, model scope and separate whole-object/write
-coverage. All read effects remain `UNQUALIFIED`; these are ordinary reads on an
-already usable channel, not a non-consuming bootstrap probe.
+coverage. All seven plans include fields outside DEC-1. The ordinary console
+refuses them under Q20 before transmission. Use a reviewed acquisition on an
+established channel. An enable prerequisite grants no standalone read access.
 
 | Group / object | Native observation | Original evidence | Write gate |
 | --- | --- | --- | --- |
@@ -30,6 +31,10 @@ already usable channel, not a non-consuming bootstrap probe.
 | MOTION_PARAMETERS `6081:00` | U32 `positionSpeedRpm` | EDS 1943–1951; EN86/ZH86 p11/p17 | Explicit native 0..3000 rpm settings implemented under the reserved position-mode contract below; no speed-zero stop claim. |
 | MOTION_PARAMETERS `6083:00` | U32 `rampUpTimeMs` | EDS 1952–1960; EN86/ZH86 p11/p13 | Explicit native 0..2000 ms settings implemented under the contract below; physical zero behavior remains unqualified. |
 | MOTION_PARAMETERS `6084:00` | U32 `rampDownTimeMs` | EDS 1961–1969; EN86/ZH86 p11/p13 | Same guarded setting path; milliseconds are not an acceleration rate or stop guarantee. |
+| POSITION_TARGET `607A:00` | I32 `positionTargetRaw` in command pulses | EDS 1894–1902, EN86/ZH86 p11 | Requires an exact one-use upload review. The stored word establishes neither the coordinate mode nor the actual position. |
+| VELOCITY_TARGET `60FF:00` | I32 `velocityTargetRpm` | EDS 2060, EN86/ZH86 pp. 13, 17 | The signed EDS view preserves the bits. The U32 procedure conflicts with the I32 dictionary. Reverse operation requires separate evidence. |
+| HOMING `607C`, `6098`, `6099:00–02`, `609A` | I32 offset, method byte, raw count and width, two U32 speeds in rpm and U32 ramp time in ms | EDS 1903, 1970–2020, EN86/ZH86 pp. 13–17 | See the homing sequence below. Reading the settings cannot establish a home reference. |
+| PERSISTENCE `2300:00` | U16 `persistenceRaw` | EDS 1310–1318, EN86/ZH86 p18 | See the separate upload and command restrictions below. |
 
 Mode request `6060:00` is written only by prompt 57's `prepareModeSelect`
 ([drive actions](drive_actions.md)); its effects stay gated by Q10/Q11, and the EDS
@@ -59,8 +64,9 @@ abort evidence, immutable deadline, local termination and invalidation precedenc
 Repeated `nextDriver` calls do not authorize repeated admission or retry.
 
 `getDriver` requires successful completion of the whole group, the actual current
-binding/configuration/node epochs, supplied monotonic time and nonzero inclusive
-maximum age. It publishes one `DriverObservation` atomically; wrong kind,
+binding/configuration/node epochs and supplied monotonic time. The maximum
+age is inclusive. Zero disables the age check. The getter publishes one
+`DriverObservation` atomically. Wrong kind,
 incomplete/stale evidence or invalidation leaves output unchanged. The group
 selects meaningful fields; `fieldCount`, per-field provenance and `window` expose
 acquisition age/skew. This is not an atomic device snapshot. Time zero is valid.
@@ -74,11 +80,11 @@ Generic velocity and acceleration types retain their separate dimensions.
 
 The [compiled offline caller](https://github.com/janhavelka/MotorControl-CAN/blob/main/examples/driver_settings_preview/README.md)
 shows this lifecycle without CLI, controller or SDK. The registered
-`test/driver_settings_test.cpp` exercises all seventeen driver rows through a fake actual
-service owner and checks negative/partial failure paths. Isolated installed and
+`test/driver_settings_test.cpp` exercises all 18 driver fields through the SDO
+client with synthetic replies and checks partial failures. Isolated installed and
 exported consumers use the same public API without ledger, Python, vendor PDFs,
-catalogue strings or CANopenNode. Intended CLI ownership is the future typed
-device settings route in prompts 40–42; no CLI command exists here.
+catalogue strings or CANopenNode. The `driver read` commands and the aliases
+`velocity read` and `home read` enforce the same Q20 policy.
 
 ## Explicit position-parameter settings
 
@@ -236,10 +242,10 @@ manual claims admit (EN86/ZH86 p11 says 0..65535, p18 400..51200); 0..399 and
 `2100` bit, and `2100` reporting the drive released, so the command scale never
 changes under torque. No save is sent.
 
-A matching readback proves the stored word only. [9 December runs 032 and 064](bench/20261209-attended/README.md)
+A matching readback proves the stored word only. [9 December runs 032 and 064](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/bench/20261209-attended/README.md)
 measured about 100 turns for +100,000 pulses on each CL86-C at `2201=1000`.
 This extends the 3 November observation on node 1. It leaves the activation
-point and scale after other changes open under [Q04](device_conflicts.md).
+point and scale after other changes open under [Q04](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/device_conflicts.md).
 The call advances the
 configuration generation like every explicit setting, so prepared targets go stale,
 and retained positions are in the old scale. Prompt 59's grid uses five values

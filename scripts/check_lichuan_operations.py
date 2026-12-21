@@ -246,13 +246,15 @@ def binding_family(binding):
 # The ledger validator already checks which objects belong to each read or
 # setting group. Keep device facts and implementation verdicts in that ledger.
 DRIVER_READ = ("DriverSettings", {"driver_settings": "prepareDriverRead getDriver"})
+READ_PREPARATIONS = ("prepareIdentity", "prepareState", "prepareConfig")
 POSITION_MODES = {"move_absolute": "prepareMoveAbsolute", "move_relative": "prepareMoveRelative"}
+CONSOLE_VARIANTS = {"Reads": ("read", READ_PREPARATIONS), "Position": ("move", POSITION_MODES.values())}
 STOP = ("Actions", {"stop_action": "prepareStop"})
 RESET = ("Actions", {"alarm_clear": "prepareClearAlarm"})
 HOME = ("Homing", {"homing": "prepareHome"})
 REVIEWED_BINDINGS = {
     "read": {
-        "19": ("Reads", {"reads": "prepareIdentity prepareState prepareConfig getIdentity getStateBlock getConfig"}),
+        "19": ("Reads", {"reads": " ".join(READ_PREPARATIONS) + " getIdentity getStateBlock getConfig"}),
         "20": DRIVER_READ,
         "21": ("IoSettings", {"io_settings": "DriverSettings.prepareDriverRead getIo"}),
         "22": ("Tuning", {"tuning": "prepareControlRead prepareTuningRead getControl getTuning"}),
@@ -294,10 +296,21 @@ SCENARIOS = {
     ("read", "19"): ("allRowsAndRealOwner", []),
     ("read", "20"): ("realOwnerGroups", ["DriverGroup::DRIVER", "DriverGroup::SOFT_LIMITS",
                                          "DriverGroup::MOTION_PARAMETERS"]),
+    ("read", "21"): ("realOwnerGroups", []),
+    ("read", "22"): ("literalReadsAndOwnedEvidence", []),
     ("read", "33"): ("positionTargetRead", ["DriverGroup::POSITION_TARGET"]),
     ("read", "35"): ("velocityTargetRead", ["DriverGroup::VELOCITY_TARGET"]),
     ("read", "36"): ("homingRead", ["DriverGroup::HOMING"]),
+    ("read", "38"): ("allRowsThroughOwner", []),
     ("read", "39"): ("persistenceRead", ["DriverGroup::PERSISTENCE"]),
+    ("setting", "21"): ("successfulTransactions", []),
+    ("setting", "22"): ("loopCandidatesAndRealWrite", []),
+    ("setting", "38"): ("exactWriteAndExplicitConfirmation", []),
+    ("manual", "mode_selection"): ("settlesOnModeReport", []),
+    ("manual", "velocity_parameters"): ("enableWindowThenRunning", []),
+    ("manual", "velocity_start_order"): ("enableWindowThenRunning", []),
+    ("manual", "homing_parameters"): ("methodsAndReference", []),
+    ("manual", "homing_status"): ("methodsAndReference", []),
     ("manual", "save_parameters"): ("commandsAndKnowledge", []),
     ("manual", "restore_factory_parameters"): ("commandsAndKnowledge", []),
     ("manual", "normal_stop"): ("exactCommandsAndObservedReport", ["StopKind::HALT"]),
@@ -360,6 +373,16 @@ def reviewed_binding_errors(bindings, ledger, tests):
                 errors.append(f"{label}: expected {sorted(expected)} and selectors {selectors}")
             if facet == "manual":
                 workflows[key] = expected
+
+    # Each setting in group 20 has its own preparation and readback case.
+    # A refusal test or another successful setting cannot stand in for it.
+    _, asserted, text = tests.get(("Settings", "settings_owner"), (set(), set(), ""))
+    graph, _ = _source_call_graph(text)
+    for scenario, prepare in (("positionParametersEndToEnd", "prepareDriverSettings"),
+                              ("measuredCountWidthSoftLimits", "prepareSoftLimitSettings"),
+                              ("subdivisionEndToEnd", "prepareSubdivisionSettings")):
+        if scenario not in asserted or not {prepare, "getDriver"} <= reachable(graph, {scenario}):
+            errors.append(f"setting[20]: missing asserted scenario or readback in settings_owner.{scenario}")
 
     # Generic group tests use synthetic widths. Preserve the two measured
     # dialect replays as independent evidence in the registered reads test.
@@ -589,6 +612,14 @@ def check(root=ROOT, mapping=None, ledger=None):
                 errors.append(label + ": console dispatch does not call its declared application bridge")
         if not family.get("console") and not family.get("console_api_only_reason"):
             errors.append(label + ": no CLI route or concrete API-only reason")
+        # A single working variant cannot cover the remaining read or move paths.
+        if label in CONSOLE_VARIANTS:
+            command, required = CONSOLE_VARIANTS[label]
+            routes = [route.get("entry") for route in family.get("console", [])
+                      if route.get("command") == command]
+            for entry in required:
+                if routes.count(entry) != 1:
+                    errors.append(f"{label}: expected one {command} route for {entry}")
         if not family.get("python_scenarios") and not family.get("python_api_only_reason"):
             errors.append(label + ": no Python scenario or concrete API-only reason")
     rows = [e for obj in ledger.get("objects", []) for e in obj.get("entries", [])]

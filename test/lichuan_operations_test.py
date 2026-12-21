@@ -200,6 +200,17 @@ class OperationsTests(unittest.TestCase):
         self.family(mapping, "Actions")["console"][0]["command"] = "stop-missing"
         self.assertRejected("CLI route absent or gated", mapping=mapping)
 
+    def test_one_console_variant_cannot_stand_in_for_another(self):
+        for family, command, entry in (("Reads", "read", "prepareState"),
+                                       ("Reads", "read", "prepareConfig"),
+                                       ("Position", "move", "prepareMoveRelative")):
+            with self.subTest(entry=entry):
+                mapping = deepcopy(self.mapping)
+                routes = self.family(mapping, family)["console"]
+                routes.remove(next(r for r in routes if r["entry"] == entry))
+                self.assertTrue(any(r["command"] == command for r in routes))
+                self.assertRejected(f"expected one {command} route for {entry}", mapping=mapping)
+
     def test_actual_console_gate_invalidates_claimed_route(self):
         path = "examples/common/ProbeConsole.cpp"
         source = (ROOT / path).read_text()
@@ -310,6 +321,25 @@ class OperationsTests(unittest.TestCase):
         edited = source[:start] + source[start:end].replace("getConfig(", "otherGetter(") + source[end:]
         self.assertIn("getConfig(", source[end:])
         self.assertRejected("read[19]: missing asserted scenario", edits={path: edited})
+
+    def test_refusals_do_not_replace_group_uploads_or_setting_readback(self):
+        for case, scenario, claim in (
+                ("io_settings", "realOwnerGroups", "read[21]"),
+                ("tuning", "literalReadsAndOwnedEvidence", "read[22]"),
+                ("communication", "allRowsThroughOwner", "read[38]"),
+                ("settings_owner", "positionParametersEndToEnd", "setting[20]"),
+                ("settings_owner", "measuredCountWidthSoftLimits", "setting[20]"),
+                ("settings_owner", "subdivisionEndToEnd", "setting[20]"),
+                ("settings_write", "successfulTransactions", "setting[21]"),
+                ("tuning", "loopCandidatesAndRealWrite", "setting[22]"),
+                ("heartbeat_communication", "exactWriteAndExplicitConfirmation", "setting[38]")):
+            with self.subTest(case=case, scenario=scenario):
+                path = f"test/{case}_test.cpp"
+                source = (ROOT / path).read_text(encoding="utf-8")
+                invocation = f"    {scenario}();"
+                self.assertIn(invocation, source)
+                self.assertRejected(claim + ": missing asserted scenario",
+                                    edits={path: source.replace(invocation, "")})
 
     def test_moves_do_not_replace_position_arithmetic(self):
         path = "test/position_parameters_test.cpp"

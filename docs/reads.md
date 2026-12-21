@@ -91,6 +91,7 @@ installed supported model or firmware.
 | State: feedback (2) | `6064`, `606C` | Exact I32 native position/velocity. Physical coordinate scale remains unknown. |
 | State: inputs (1) | `60FD` | U32 raw inputs; no assumed equivalence to `2101` bit layout. |
 | Configuration (6) | `1005`, `1014`, `1017`, `1200:00..02` | U32 SYNC/EMCY routes, U16 producer interval, U8 record count, U32 client/server SDO routes. Observations do not reconfigure routes. |
+| Position target (1) | `607A:00` | I32 command pulses in `DriverObservation::positionTargetRaw`. The stored value does not identify an absolute or relative command or prove motion. |
 | Velocity target (1) | `60FF:00` | Four raw bytes; `DriverObservation::velocityTargetRpm` gives the EDS I32 view in rpm. U32 manual claims remain conflicting, and negative raw values do not qualify reverse motion. |
 | Persistence action word (1) | `2300:00` | U16 `DriverObservation::persistenceRaw`, including unknown codes. No save completion, rearm, restart or durability inference. |
 
@@ -106,7 +107,12 @@ unknown method bytes, counts and out-of-admission-range values remain readable.
 No read proves offset effect, safe motion parameters or non-consuming access.
 These rows need the explicit reviewed Q20 acquisition described in [homing](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/homing.md).
 
-The velocity target uses `DriverSettings.h`: call `prepareDriverRead` with
+The `POSITION_TARGET` group requires a one-use review of the exact upload
+even on a confirmed route. Use the [driver read lifecycle](driver_settings.md)
+to retrieve the stored word. A prerequisite read for an enable action
+does not authorize this standalone acquisition.
+
+For the velocity target, call `prepareDriverRead` with
 `DriverGroup::VELOCITY_TARGET`, then `nextDriver`, `advanceDriver` and `getDriver`.
 It is one explicit acquisition with currentness/age checks, not speed feedback
 or a polling permission. Its descriptor stays `RAW` and its work stays
@@ -121,14 +127,19 @@ established its own fixture selects `MEASURED_U8` explicitly; nothing detects it
 `1018:00=5` stays raw. No version text is inferred, and
 `hardwareVersionWidth`/`softwareVersionWidth` report the actual reply bytes.
 
-`ReadOptions::countWidths` does the same for the array counts `607D:00`
-(`DRIVER_SOFT_LIMITS`) and `60FE:00` (`IO_OUTPUT_COMMAND`). The EDS declares U8;
-on 2026-11-04 both specimens, of one firmware identity, answered each with two
-bytes of 0. The default `DECLARED_U8` fails there as a wrong width, and the
-client abort leaves the route unresolved. `MEASURED_U16` is selected explicitly,
-only for those two groups; any other kind refuses it, and a one-byte reply then
-fails. `softLimitEntriesWidth`/`outputEntriesWidth` report the reply bytes, and
-the count stays raw: it is not evidence of an empty array and bounds nothing.
+`ReadOptions::countWidths` selects the reply width for three array counts.
+The EDS declares each as U8. Both CL86-C specimens returned two-byte zeros.
+
+| Count | Read kind | Reply width field | Bench observation |
+| --- | --- | --- | --- |
+| `607D:00` | `DRIVER_SOFT_LIMITS` | `softLimitEntriesWidth` | 4 November 2026 |
+| `60FE:00` | `IO_OUTPUT_COMMAND` | `outputEntriesWidth` | 4 November 2026 |
+| `6099:00` | `HOMING` | `homeSpeedEntriesWidth` | [1 December 2026](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/bench/20261201-p77-fixture/README.md#protocol-18-acquisition) |
+
+The default `DECLARED_U8` rejects those replies. A client abort leaves
+the route unresolved. Select `MEASURED_U16` explicitly for a verified
+fixture. Other read kinds refuse it, and a one-byte reply then fails.
+The count remains raw. Both children of each array answered despite zero.
 See [device conflicts](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/device_conflicts.md#conflict-and-observation-table).
 
 There is no `1018:04` serial field in this EDS and no established actual

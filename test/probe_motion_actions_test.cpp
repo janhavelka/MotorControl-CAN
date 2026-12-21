@@ -419,13 +419,36 @@ void velocityRejectionAndLostReply() {
     }
 }
 void typedReadRoutesKeepTheOrdinaryGate() {
-    scenario = "velocity, home and target position reads keep the Q20 whole-plan gate";
+    scenario = "native read groups outside DEC-1 keep the Q20 whole-plan gate";
     ConsoleRig r;
+    const char* commands[] = {
+        "@81 velocity read",
+        "@82 home read",
+        "@83 driver read position-target",
+        "@84 driver read velocity-target",
+        "@85 driver read homing",
+        "@86 driver read persistence",
+        "@87 driver read motion-parameters",
+        "@88 driver read driver",
+        "@89 driver read soft-limits",
+        "@90 io read inputs",
+        "@91 io read outputs",
+        "@92 io read filters",
+        "@93 io read command",
+        "@94 control read",
+        "@95 tuning current-holding read",
+        "@96 tuning filter-position read",
+        "@97 tuning loop-gains read",
+        "@98 tuning eds-gains read",
+        "@99 read state inputs",
+        "@100 read state errors",
+        "@101 read state history",
+        "@102 read config"};
     const unsigned before = r.wire.sentCount;
-    contains(r.command("@81 velocity read"), "Q20");
-    contains(r.command("@82 home read"), "Q20");
-    contains(r.command("@83 driver read position-target"), "Q20");
-    CHECK(r.wire.sentCount == before && !r.motion.retained());
+    for (const char* command : commands) {
+        contains(r.command(command), "Q20");
+        CHECK(r.wire.sentCount == before && !r.motion.retained());
+    }
 }
 void homing() {
     scenario = "homing method29 console route, source gates and terminal evidence";
