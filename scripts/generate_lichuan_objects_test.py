@@ -19,7 +19,7 @@ from generate_lichuan_objects import (LEDGER_PATH, OUTPUT_PATHS, catalogue_heade
 
 
 def fixture_entry(index=0x1009, subindex=0):
-    """A synthetic separately owned read; tests opt into Prompt 19 when needed."""
+    """A synthetic Prompt 19 version read. Other groups supply their own ownership."""
     return {
         "key": "0x{:04X}:{:02X}".format(index, subindex), "index": index, "subindex": subindex,
         "scope_id": "eds_family_unbound", "role": "value",
@@ -30,7 +30,7 @@ def fixture_entry(index=0x1009, subindex=0):
         "scaling": "unknown", "pdo_mapping_eds": "0", "pdo_mapping_reviewed": False,
         "effect": "unknown", "prerequisites": ["unbound fixture"], "edge_behavior": "unknown",
         "source_refs": [{"id": "EDS", "section": "1009", "line_start": 1, "line_end": 3}],
-        "owner_prompt": 19, "read_owner_prompt": 40,
+        "owner_prompt": 19, "read_owner_prompt": 19,
         "disposition": "supported_evidence", "exclusion_reason": None,
         "conflict_ids": [], "review": {"status": "complete", "generation_type": "resolved",
             "read_effect": "not_established", "write_policy": "not_writable",
@@ -133,9 +133,14 @@ class ProjectionTests(unittest.TestCase):
         self.reject(entry, "reserved entry grants access")
 
     def test_unresolved_signed_types_are_withheld(self):
+        # These four rows differ in access, read owner and native representation.
+        entries = {row["index"]: row for obj in load_json(ROOT / LEDGER_PATH)["objects"]
+                   for row in obj["entries"] if row["subindex"] == 0}
         for index in (0x6060, 0x6061, 0x6098, 0x60FF):
             with self.subTest(index=index):
-                entry = fixture_entry(index)
+                entry = entries[index]
+                self.assertEqual(entry["review"]["generation_type"], "withheld")
+                entry["review"]["generation_type"] = "resolved"
                 self.reject(entry, "generation type disposition")
                 entry["review"]["generation_type"] = "withheld"
                 rows = projected_rows(fixture_objects(entry))
@@ -165,15 +170,16 @@ class ProjectionTests(unittest.TestCase):
 
     def test_count_has_its_own_width_and_access(self):
         entry = fixture_entry(0x2400)
-        entry["role"] = "count"
+        entry.update(role="count", owner_prompt=21, read_owner_prompt=21)
         rows = projected_rows(fixture_objects(entry))
         self.assertIn("ScalarType::U16, 2, false, SdoAccess::READ_ONLY", objects_header(rows))
         self.assertIn("WritePolicy::FORBIDDEN, PdoPolicy::FORBIDDEN", objects_header(rows))
 
     def test_read_projection_requires_explicit_ownership_and_preserves_effects(self):
+        pending = fixture_entry(0x2301)
+        pending.update(owner_prompt=32, read_owner_prompt=32)
+        self.assertNotIn("static const ReadDescriptor rows[]", objects_header(projected_rows(fixture_objects(pending))))
         entry = fixture_entry()
-        self.assertNotIn("static const ReadDescriptor rows[]", objects_header(projected_rows(fixture_objects(entry))))
-        entry["read_owner_prompt"] = 19
         header = objects_header(projected_rows(fixture_objects(entry)))
         self.assertIn("{0x1009, 0x00, 2, ReadRepresentation::UNSIGNED, ReadEffect::UNQUALIFIED", header)
         for owner in (True, "19", 0, 51):
@@ -228,6 +234,9 @@ class ProjectionTests(unittest.TestCase):
                 self.reject(entry, "read owner required for a nonreserved readable")
 
     def test_read_projection_rejects_reserved_and_unassigned_groups(self):
+        entry = fixture_entry()
+        entry["read_owner_prompt"] = 40
+        self.reject(entry, "read owner outside the reviewed standalone read assignments")
         entry = fixture_entry(0x2400, 9)
         entry.update(role="reserved", disposition="excluded", exclusion_reason="Reserved source slot",
                      access_reviewed=None, read_owner_prompt=19)
