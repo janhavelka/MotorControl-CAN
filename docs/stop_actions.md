@@ -21,6 +21,23 @@ CL86-C/OL86-C contract, with position-mode transitions and the explicitly gated
 mode-3 addition below. It does not implement a safety stop, generic CiA402
 stopping or a torque/brake policy.
 
+## Limits of the observations
+
+In the [9 December campaign](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/bench/20261209-attended/README.md),
+078 ended uncertain after two observations. 079 confirmed standstill
+separately. Only 082 and 084 confirmed those quick stops in three observations.
+The camera estimate of 534 ms applies to halt 086 from 30 rpm with 500 ms
+ramps. None establishes a bound, holding torque or the effect of `605D`.
+Keep its optional read out of the stop path.
+
+A quick stop can leave a retained target. On re-enable the shaft moved at
+word 7 before any new target in 098 (S57). A release after halt in 088
+raised the running indication despite zero speed (S58). Keep the release
+uncertain. Never enable to stop. A lost write reply does not supply a
+predecessor. Keep the interrupted result and stop result separately.
+The board runtime can shorten a named deadline. Expiry refuses the request
+and cannot create best-effort permission.
+
 ## Mode-3 addition (prompt 35)
 
 A fresh running mode3 state with low status bits7, alarm/released clear and the

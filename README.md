@@ -113,6 +113,11 @@ source consumption and the optional ESP-IDF component.
 
 ## Read, move and stop with supplied evidence
 
+For a single reviewed halt option upload, use `DriverGroup::HALT_OPTION`
+and checked `getDriver` as in the [offline settings example](https://github.com/janhavelka/MotorControl-CAN/blob/main/examples/driver_settings_preview/main.cpp).
+The signed code gives no permission to poll, change the option or infer
+stopping behavior. Enabling can move the shaft at word 7 before a new target.
+
 From a **full checkout**, after the install above:
 
 ```text

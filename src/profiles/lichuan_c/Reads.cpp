@@ -238,7 +238,8 @@ CANOPEN::SdoTransfer work(const ReadContext& c) {
     out.size = object.widthBytes;
     out.readEffect = uploadEffect(object);
     out.requireUploadReview = pdoKind(c.kind) || c.kind == ReadKind::COMMUNICATION_NODE ||
-                              c.kind == ReadKind::PERSISTENCE || c.kind == ReadKind::POSITION_TARGET;
+                              c.kind == ReadKind::PERSISTENCE || c.kind == ReadKind::POSITION_TARGET ||
+                              c.kind == ReadKind::HALT_OPTION;
     out.deadlineUs = c.deadlineUs;
     out.noDeadline = c.options.noDeadline;
 

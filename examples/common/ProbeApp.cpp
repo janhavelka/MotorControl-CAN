@@ -130,6 +130,9 @@ M::Status prepareRead(L::DriverContext& output, const ReadPreparation& request) 
     case L::ReadKind::HOMING:
         group = L::DriverGroup::HOMING;
         break;
+    case L::ReadKind::HALT_OPTION:
+        group = L::DriverGroup::HALT_OPTION;
+        break;
     case L::ReadKind::PERSISTENCE:
         group = L::DriverGroup::PERSISTENCE;
         break;

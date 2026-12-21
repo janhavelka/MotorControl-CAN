@@ -114,6 +114,16 @@ def read_owner_errors(entry):
                                      width_bytes=shape[4], signed=shape[5]):
             return [label + "requires the reviewed Prompt 36 EDS native read shape"]
         return []
+    if owner == 31:
+        if (entry.get("key") != "0x605D:00" or entry.get("index") != 0x605D or
+                entry.get("subindex") != 0 or entry.get("owner_prompt") != 31 or
+                entry.get("role") != "value"):
+            return [label + "outside the reviewed Prompt 31 halt option read scope"]
+        if (entry.get("type") != dict(eds_code="0x0003", name="I16", width_bytes=2, signed=True) or
+                entry.get("access_eds") != "RW" or entry.get("access_reviewed") != "RO" or
+                entry.get("pdo_mapping_reviewed") is not False):
+            return [label + "requires the reviewed Prompt 31 I16 read-only shape"]
+        return []
     if owner == 33:
         if (entry.get("key") != "0x607A:00" or entry.get("index") != 0x607A or
                 entry.get("subindex") != 0 or entry.get("owner_prompt") != 33 or
@@ -169,7 +179,7 @@ def read_owner_errors(entry):
     if owner != 19:
         # I04 is the only remaining read group without an implementation.
         # Its reads stay with the reviewed action owners, even while pending.
-        if owner in (31, 32) and owner == entry.get("owner_prompt"):
+        if owner == 32 and owner == entry.get("owner_prompt"):
             return []
         return [label + "outside the reviewed standalone read assignments"]
     index, subindex = entry.get("index"), entry.get("subindex")
@@ -193,7 +203,7 @@ def read_owner_errors(entry):
     return []
 
 
-IMPLEMENTED_READ_OWNERS = (19, 20, 21, 22, 33, 35, 36, 38, 39)
+IMPLEMENTED_READ_OWNERS = (19, 20, 21, 22, 31, 33, 35, 36, 38, 39)
 
 
 def read_coverage_errors(entry):

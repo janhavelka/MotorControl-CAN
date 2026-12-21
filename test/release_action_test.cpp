@@ -140,6 +140,7 @@ void alreadyReleased() {
     const Case cases[] = {{0x8050, RELEASED_MONITOR, 1, 0},
                           {0x4050, uint16_t(RUNNING | RELEASED), 1, 0},      // Trial 2109's latch.
                           {0xc050, uint16_t(RELEASED_MONITOR | RUNNING), 3, 0}, // Trial 1924's latch.
+                          {0xc031, 0x0015, 3, 0}, // S58 remains running despite zero reported speed.
                           {0x8031, RELEASED_MONITOR, 1, 0},                  // After word 6.
                           {0x8050, RELEASED_MONITOR, 3, 1711}};              // 606C beside the release.
     for (const Case& k : cases) {
@@ -162,6 +163,16 @@ void alreadyReleased() {
             CHECK(r.wire.sentCount == sent); // Exactly zero frames.
             CHECK(!d.alarm && !d.fault);
         }
+    }
+    {
+        Rig r;
+        acquire(r, 0x8031, uint16_t(RELEASED_MONITOR | L::MONITOR_ALARM), 3, 12, 0xff05);
+        const unsigned sent = r.wire.sentCount;
+        L::ActionContext action;
+        prepare(r, action);
+        const L::ReleaseDecision& d = action.release.decision;
+        CHECK(d.row == L::ReleaseRow::ALREADY_RELEASED && !d.send && d.alarm && d.fault &&
+              d.velocityNonzero && !action.commandEvidenceMask && r.wire.sentCount == sent);
     }
     // A released report with an alarm or a fault code also answers already released with nothing sent, and
     // the decision reports what it showed (lead decision on b3); nothing is cleared.

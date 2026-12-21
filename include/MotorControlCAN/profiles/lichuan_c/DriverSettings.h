@@ -27,7 +27,8 @@ enum class DriverGroup : uint8_t {
     VELOCITY_TARGET, ///< 60FF raw target word; EDS I32 rpm view, not qualified signed motion.
     HOMING,          ///< 607C,6098,6099:00..02,609A raw readback; no home/reference evidence.
     PERSISTENCE,     ///< 2300 raw action word; no durable-completion or rearm evidence.
-    POSITION_TARGET  ///< 607A stored pulse word, outside the persistence backup groups.
+    POSITION_TARGET, ///< 607A stored pulse word, outside the persistence backup groups.
+    HALT_OPTION      ///< One 605D signed option code, no stop behavior inferred.
 };
 /** Concrete caller-owned group lifecycle; terminal history survives until reuse. */
 struct DriverContext {
@@ -71,6 +72,7 @@ struct DriverObservation {
      * basis, acceptance, measured position or motion completion.
      */
     int32_t positionTargetRaw = 0;
+    int16_t haltOptionRaw = 0; ///< HALT_OPTION only, 605D I16 code with unqualified meaning.
 };
 /** Prepare a complete group read atomically, without writing settings.
  * @param[out] output Replaced on success only; no overlap with inputs.
@@ -81,10 +83,10 @@ struct DriverObservation {
  * @param[in] options Nonzero queue/response budgets, clamped by the owner. identityWidths stays
  * DECLARED_U16; countWidths may be MEASURED_U16 for SOFT_LIMITS, IO_OUTPUT_COMMAND and HOMING only.
  * @param[in] group One declared finite native group; no 6060 upload or catalogue sweep.
- * POSITION_TARGET, VELOCITY_TARGET, HOMING and PERSISTENCE remain UNQUALIFIED under Q20.
+ * HALT_OPTION, POSITION_TARGET, VELOCITY_TARGET, HOMING and PERSISTENCE remain UNQUALIFIED under Q20.
  * request only as an explicitly reviewed acquisition, not ordinary polling or an
  * enable-prerequisite exemption.
- * POSITION_TARGET and PERSISTENCE require the owner's exact one-use upload review even
+ * HALT_OPTION, POSITION_TARGET and PERSISTENCE require the owner's exact one-use upload review even
  * on a confirmed route.
  * @return OK prepares owned work only; errors preserve output with ReadError detail.
  */

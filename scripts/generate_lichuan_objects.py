@@ -280,8 +280,8 @@ def read_effect(row):
 def read_descriptor_function(rows):
     """Generate one bounded lookup from explicit read ownership, never EDS flags alone."""
     selected = [row for row in rows if row.get("read_owner_prompt") in IMPLEMENTED_READ_OWNERS]
-    if len(selected) > 193:
-        raise ValueError("Implemented read descriptor capacity exceeds 193")
+    if len(selected) > 194:
+        raise ValueError("Implemented read descriptor capacity exceeds 194")
     lines = [r'''/** @brief Copy the reviewed shape of one implemented native read.
  * Contains only explicitly assigned readable source rows. Raw mode/velocity words retain
  * disputed signedness; a match does not qualify read effects, polling, physical

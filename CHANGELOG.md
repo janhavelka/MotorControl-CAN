@@ -232,6 +232,15 @@ Examples, console and tools:
 
 ### Drive state: enable, release and mode
 
+- A measured enable now rejects state acquired before the supplied controlword
+  acknowledgement. A fresh enabled report after the last acknowledged 000F
+  can still answer without a new identity read or another enable word.
+- Added a separately reviewed `DriverGroup::HALT_OPTION` upload. Rebuild consumers
+  for the new `DriverObservation::haltOptionRaw` signed field. The ordinary
+  console refuses `driver read halt-option` under Q20.
+- An expired named stop policy can no longer acquire a new best-effort deadline
+  from the board runtime.
+
 - `ActionKind::SELECT_MODE`, `prepareModeSelect` and `AxisSession::requestModeSelect`
   write `6060` = 1, 3 or 6 and settle on `6061`, from the released standstill only.
 - `EnableGate::MEASURED` opens the regular mode 1 enable from the reviewed record (177

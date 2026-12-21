@@ -1945,6 +1945,17 @@
           "Tuning.getTuning"
         ]
       },
+      "31": {
+        "family": "DriverSettings",
+        "role": "read",
+        "entries": [
+          "DriverSettings.prepareDriverRead",
+          "DriverSettings.getDriver"
+        ],
+        "selectors": [
+          "DriverGroup::HALT_OPTION"
+        ]
+      },
       "33": {
         "family": "DriverSettings",
         "role": "read",

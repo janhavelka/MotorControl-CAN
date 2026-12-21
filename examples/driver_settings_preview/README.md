@@ -5,6 +5,11 @@ checked `getDriver` for `MOTION_PARAMETERS`: `6081` U32 position speed in rpm,
 and `6083/6084` U32 ramp times in milliseconds. Ramp times do not establish a
 physical acceleration rate. The installed portable core is its only dependency.
 
+A separate synthetic `HALT_OPTION` upload returns FE FF. The checked
+`getDriver` result is -2 in `haltOptionRaw`. This example checks the
+one-use review requirement and leaves the code uninterpreted. A live
+owner must approve that exact upload. No polling or write is authorized.
+
 Values, route, generations, timestamps and successful `SdoCompletion` records
 are synthetic fixture premises. No controller, CANopen stack, SDK, clock or
 hardware is accessed. A production application obtains retained completions

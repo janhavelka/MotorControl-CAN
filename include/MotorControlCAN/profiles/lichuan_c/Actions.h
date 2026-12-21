@@ -911,8 +911,8 @@ Status validateEnable(const ActionContext& output, const AxisReservation& reserv
                       uint64_t deadlineUs, const ActionOptions& options,
                       const CANOPEN::SdoCompletion* latestControl = nullptr) noexcept;
 /** Whether prepareEnable answers already enabled for these inputs, changing nothing: EnableGate::MEASURED,
- * latestControl an acknowledged 6040 download of 000F under this reservation, completed no later than
- * nowUs, and the fresh STATUS and MONITORS read the enabled pattern (start POWER_UP: 6041 low bits 111,
+ * latestControl an acknowledged 6040 download of 000F under this reservation, completed by
+ * the start of state acquisition and by nowUs, and the fresh STATUS and MONITORS read the enabled pattern (start POWER_UP: 6041 low bits 111,
  * 2100 in place with released clear), unless evidence names the RELEASED start. For a caller that must
  * know before it moves other state, such as an owner operation.
  * @param[in] reservation As prepareEnable. @param[in] state As prepareEnable.
@@ -989,7 +989,8 @@ bool alreadyEnabled(const AxisReservation& reservation, const ReadContext& state
  * maximumAgeUs covering nine fields at the queue plus response budgets; DECLARED_U16 identity widths;
  * wordSevenSettleUs any value the deadline covers after a RELEASED start, ignored otherwise.
  * @param[in] latestControl Optional, borrowed for this call: the caller's latest acknowledged controlword
- * terminal on this binding, null for none. Under EnableGate::MEASURED, when it is an acknowledged 000F
+ * terminal on this binding, null for none. Under EnableGate::MEASURED a supplied terminal must be
+ * acknowledged under this reservation before or at the state acquisition start. When it is 000F
  * under this reservation and the fresh report reads the enabled pattern (alreadyEnabled), the answer is
  * already enabled: output ends SUCCEEDED and OBSERVED at preparation, execution NOT_TRANSMITTED,
  * output.enable.alreadyEnabled set, and nothing is ever yielded or sent, because word 6 would drop the

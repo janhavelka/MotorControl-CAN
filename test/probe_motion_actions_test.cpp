@@ -443,7 +443,8 @@ void typedReadRoutesKeepTheOrdinaryGate() {
         "@99 read state inputs",
         "@100 read state errors",
         "@101 read state history",
-        "@102 read config"};
+        "@102 read config",
+        "@103 driver read halt-option"};
     const unsigned before = r.wire.sentCount;
     for (const char* command : commands) {
         contains(r.command(command), "Q20");
@@ -525,6 +526,20 @@ struct BoardInputs {
         };
     }
 };
+void expiredStopPolicy() {
+    scenario = "a board deadline cannot renew an expired explicit stop policy";
+    ConsoleRig r;
+    BoardInputs inputs(r, false);
+    E::StopPolicy policy;
+    policy.deadlineUs = r.now + 1;
+    policy.options.observationIntervalUs = 10000;
+    L::ReadContext empty;
+    CHECK(r.motion.setStopPrerequisites(empty, policy));
+    const unsigned sent = r.wire.sentCount;
+    const auto result = r.motion.requestPolicyQuickStop(policy.deadlineUs, r.now + 1000000, 0);
+    CHECK(!result && result.detail == int32_t(M::ActionError::TIME));
+    CHECK(!r.motion.stopRetained(L::StopKind::QUICK_STOP) && r.wire.sentCount == sent);
+}
 void boardSupervisedRun(bool home, bool lostTrigger) {
     scenario = home ? "home with a board permit and watchdog" : "finite velocity with a board permit and watchdog";
     ConsoleRig r;
@@ -661,6 +676,7 @@ void sharedMotionStorage() {
 }
 } // namespace
 int main() {
+    expiredStopPolicy();
     boardSupervisedRun(false, false);
     boardSupervisedRun(true, false);
     boardSupervisedRun(true, true);

@@ -49,10 +49,10 @@ class OperationsTests(unittest.TestCase):
         self.assertEqual(202, summary["eds_entries"])
         self.assertEqual(53, summary["manual_obligations"])
         self.assertEqual(202, len(summary["entries"]))
-        self.assertEqual(193, summary["coverage"]["read_implemented"])
+        self.assertEqual(194, summary["coverage"]["read_implemented"])
         self.assertEqual(15, summary["coverage"]["setting_implemented"])
         self.assertEqual(23, summary["coverage"]["manual_operation_implemented"])
-        for facet, tested in (("read", 193), ("setting", 15), ("operation", 0), ("manual_operation", 23)):
+        for facet, tested in (("read", 194), ("setting", 15), ("operation", 0), ("manual_operation", 23)):
             self.assertEqual(tested, summary["coverage"][facet + "_host_tested"])
             self.assertEqual(0, summary["coverage"][facet + "_hardware_qualified"])
         blocked = [p for p in summary["pending"] if p["facet"] == "setting_or_workflow"]
@@ -60,7 +60,11 @@ class OperationsTests(unittest.TestCase):
         self.assertTrue(all(p["status"] == "blocked" for p in blocked))
         self.assertFalse(summary["hardware_qualification_inferred"])
         missing = [(p["key"], p["owner_prompt"]) for p in summary["pending"] if p["facet"] == "read"]
-        self.assertCountEqual([("0x605D:00", 31), ("0x2301:00", 32), ("0x2302:00", 32)], missing)
+        self.assertCountEqual([("0x2301:00", 32), ("0x2302:00", 32)], missing)
+        halt = next(row for row in summary["entries"] if row["key"] == "0x605D:00")
+        self.assertEqual(halt["facets"]["read"], dict(documented=True, implemented=True, host_tested=True,
+                                                     hardware_qualified=False, owner_prompt=31,
+                                                     family="DriverSettings"))
         position = next(row for row in summary["entries"] if row["key"] == "0x607A:00")
         self.assertEqual(position["facets"]["read"], dict(documented=True, implemented=True, host_tested=True,
                                                          hardware_qualified=False, owner_prompt=33,
@@ -76,7 +80,7 @@ class OperationsTests(unittest.TestCase):
         errors, summary = self.check(ledger=ledger)
         self.assertEqual([], errors)
         entries = {item["key"]: item["facets"] for item in summary["entries"]}
-        for key, facet, count in (("0x607A:00", "read", 193), ("0x6081:00", "setting", 15)):
+        for key, facet, count in (("0x607A:00", "read", 194), ("0x6081:00", "setting", 15)):
             self.assertTrue(entries[key][facet]["implemented"])
             self.assertFalse(entries[key][facet]["host_tested"])
             self.assertEqual(count, summary["coverage"][facet + "_implemented"])
@@ -98,7 +102,7 @@ class OperationsTests(unittest.TestCase):
         self.assertIn(("0x6081:00", "setting_or_workflow"), pending)
         self.assertIn(("0x1000:00", "semantic"), pending)
         self.assertIn((ledger["manual_only"][0]["key"], "manual"), pending)
-        self.assertEqual(192, summary["coverage"]["read_implemented"])
+        self.assertEqual(193, summary["coverage"]["read_implemented"])
         self.assertEqual(14, summary["coverage"]["setting_implemented"])
 
     def test_new_public_function_is_not_silently_unmapped(self):
@@ -306,6 +310,8 @@ class OperationsTests(unittest.TestCase):
 
     def test_reachable_asserted_case_must_cover_the_claimed_variant(self):
         for path, old, new, claim in (
+                ("test/driver_settings_test.cpp", "    haltOptionRead();", "", "read[31]"),
+                ("test/driver_settings_test.cpp", "DriverGroup::HALT_OPTION", "DriverGroup::PERSISTENCE", "read[31]"),
                 ("test/driver_settings_test.cpp", "    positionTargetRead();", "", "read[33]"),
                 ("test/persistence_test.cpp", "    commandsAndKnowledge();", "", "manual[save_parameters]"),
                 ("test/stop_action_test.cpp", "StopKind::HALT", "StopKind::QUICK_STOP", "manual[normal_stop]"),

@@ -49,7 +49,8 @@ enum class ReadKind : uint8_t {
     PERSISTENCE,              ///< One raw 2300 U16 action word; exact one-use upload review required.
     RPDO_COB_ID,              ///< One raw 1400..1403:01 word alone; explicit pdoNumber selects the RPDO.
     TPDO_COB_ID,              ///< One raw 1800..1803:01 word alone, not confirmed live routing.
-    POSITION_TARGET           ///< One signed 607A pulse word. Exact one-use upload review required.
+    POSITION_TARGET,          ///< One signed 607A pulse word. Exact one-use upload review required.
+    HALT_OPTION               ///< One signed 605D code. Exact one-use upload review required.
 };
 /** Independent state blocks, each with at most five source fields. */
 enum class StateBlock : uint8_t {
@@ -228,7 +229,7 @@ enum class IdentityBasis : uint8_t {
  * produced here. The family promptsets lichuan_c_extensions and lichuan_ds2_canopen extend this same
  * comparison with their model-scoped references and the candidate set. */
 enum class IdentityOutcome : uint8_t {
-    NONE, ///< No current observation was compared. Enable and motion refuse.
+    NONE, ///< No current comparison. A new enable write requires identity.
     /** A MEASURED reference of the declared model matches on 1000, 1018:01, 1018:02 and 2000: the
      * operation's own reference (expectedMatch) or the application's (applicationMatch). It means unique
      * among the supplied references only, not physical proof of the model: the Lichuan DS-C and TL-C

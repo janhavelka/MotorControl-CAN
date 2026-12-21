@@ -33,6 +33,35 @@ bool checked(M::Status status, const char* operation) {
                  status.detail, status.msg);
     return false;
 }
+// Only synthetic evidence is supplied here. A live 605D upload needs a one-use owner grant.
+bool observe(L::DriverContext& context, const L::ReadTarget& target, uint64_t now,
+             const SyntheticValue& value) {
+    L::PreparedRead work;
+    if (!checked(L::nextDriver(context, now, work), "nextDriver"))
+        return false;
+    if (!work.ready || work.transfer.index != value.index ||
+        work.transfer.subindex != value.subindex || work.transfer.size != value.width ||
+        work.transfer.direction != C::SdoDirection::UPLOAD)
+        return false;
+    if (value.index == 0x605d && (!work.transfer.requireUploadReview ||
+                                  work.transfer.readEffect != C::SdoReadEffect::UNQUALIFIED))
+        return false;
+    // Production callers obtain this retained terminal from their sole service owner.
+    C::SdoCompletion terminal;
+    terminal.transfer = work.transfer;
+    terminal.nodeGeneration = target.nodeGeneration;
+    terminal.admittedUs = now;
+    terminal.completedUs = now + 3;
+    terminal.outcome = C::SdoOutcome::SUCCESS;
+    terminal.queued = terminal.transmissionPossible = terminal.protocolAcknowledged = true;
+    terminal.effectPossible = true;
+    terminal.size = value.width;
+    for (unsigned i = 0; i < value.width; ++i)
+        terminal.data[i] = uint8_t(value.raw >> (8 * i));
+    if (!checked(L::advanceDriver(context, terminal, now + 4), "advanceDriver"))
+        return false;
+    return true;
+}
 } // namespace
 int main() {
     std::puts("Offline synthetic native settings read; no controller, stack or clock is opened.");
@@ -47,26 +76,7 @@ int main() {
         return 1;
     uint64_t now = 0;
     for (const SyntheticValue& value : values) {
-        L::PreparedRead work;
-        if (!checked(L::nextDriver(context, now, work), "nextDriver"))
-            return 1;
-        if (!work.ready || work.transfer.index != value.index ||
-            work.transfer.subindex != value.subindex || work.transfer.size != value.width ||
-            work.transfer.direction != C::SdoDirection::UPLOAD)
-            return 2;
-        // Production callers obtain this retained terminal from their sole service owner.
-        C::SdoCompletion terminal;
-        terminal.transfer = work.transfer;
-        terminal.nodeGeneration = target.nodeGeneration;
-        terminal.admittedUs = now;
-        terminal.completedUs = now + 3;
-        terminal.outcome = C::SdoOutcome::SUCCESS;
-        terminal.queued = terminal.transmissionPossible = terminal.protocolAcknowledged = true;
-        terminal.effectPossible = true;
-        terminal.size = value.width;
-        for (unsigned i = 0; i < value.width; ++i)
-            terminal.data[i] = uint8_t(value.raw >> (8 * i));
-        if (!checked(L::advanceDriver(context, terminal, now + 4), "advanceDriver"))
+        if (!observe(context, target, now, value))
             return 1;
         now += 10;
     }
@@ -84,5 +94,17 @@ int main() {
     std::puts("Raw ramp-down 2001 ms remains observable; this read grants no write permission.");
     std::puts(
         "Upload effects, activation, coordinate scale and firmware applicability remain unknown.");
-    return context.read.state == M::ReadState::SUCCEEDED && !observed.interpreted ? 0 : 2;
+    if (context.read.state != M::ReadState::SUCCEEDED || observed.interpreted)
+        return 2;
+
+    // Separate operation with its own deadline and checked publication.
+    const SyntheticValue halt = {0x605d, 0, 2, 0xfffe};
+    if (!checked(L::prepareDriverRead(context, target, 2, now, 2000, options,
+                                      L::DriverGroup::HALT_OPTION), "halt option") ||
+        !observe(context, target, now, halt) ||
+        !checked(L::getDriver(context, target, now + 4, 1000, observed), "getDriver"))
+        return 1;
+    std::printf("Raw halt option=%d (effect unknown)\n", int(observed.haltOptionRaw));
+    return observed.group == L::DriverGroup::HALT_OPTION && observed.haltOptionRaw == -2 &&
+                   !observed.interpreted ? 0 : 2;
 }

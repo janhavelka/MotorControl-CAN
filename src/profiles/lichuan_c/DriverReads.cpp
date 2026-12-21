@@ -11,6 +11,7 @@ const Address softLimits[] = {{0x2202, 0}, {0x607d, 0}, {0x607d, 1}, {0x607d, 2}
 const Address motionParameters[] = {{0x6081, 0}, {0x6083, 0}, {0x6084, 0}};
 const Address velocityTarget[] = {{0x60ff, 0}};
 const Address positionTarget[] = {{0x607a, 0}};
+const Address haltOption[] = {{0x605d, 0}};
 const Address persistence[] = {{0x2300, 0}};
 const Address homing[] = {{0x607c, 0}, {0x6098, 0}, {0x6099, 0},
                           {0x6099, 1}, {0x6099, 2}, {0x609a, 0}};
@@ -45,6 +46,8 @@ const GroupPlan groups[] = {
     {DriverGroup::POSITION_TARGET, ReadKind::POSITION_TARGET, GroupFamily::DRIVER, noTuning,
      positionTarget, length(positionTarget)},
     {DriverGroup::HOMING, ReadKind::HOMING, GroupFamily::DRIVER, noTuning, homing, length(homing)},
+    {DriverGroup::HALT_OPTION, ReadKind::HALT_OPTION, GroupFamily::DRIVER, noTuning,
+     haltOption, length(haltOption)},
     {DriverGroup::PERSISTENCE, ReadKind::PERSISTENCE, GroupFamily::DRIVER, noTuning, persistence,
      length(persistence)},
     {DriverGroup::IO_INPUT_CONFIGURATION, ReadKind::IO_INPUT_CONFIGURATION, GroupFamily::IO,
@@ -140,6 +143,10 @@ Status getDriver(const DriverContext& c, const ReadTarget& target, uint64_t now,
         break;
     case DriverGroup::POSITION_TARGET:
         candidate.positionTargetRaw = signed32(v[0].raw);
+        break;
+    case DriverGroup::HALT_OPTION:
+        // Subtract in a wider signed type so narrowing is defined even for 0x8000.
+        candidate.haltOptionRaw = int16_t(int32_t(v[0].raw) - (v[0].raw > INT16_MAX ? 65536 : 0));
         break;
     case DriverGroup::PERSISTENCE:
         candidate.persistenceRaw = uint16_t(v[0].raw);

@@ -647,6 +647,8 @@ class ProbeMotion {
      * after the borrowed prerequisite was consumed; neither deadline nor evidence age is renewed.
      * @param kind Explicit normal/fast selection. @param nowUs Supplied microseconds.
      * @param deadlineUs Optional absolute upper bound on both named stop cutoffs; zero uses the named policy.
+     * An expired policy is refused even with board I/O attached. Without named or retained state
+     * the board switch path uses the supplied deadline for its explicit fallback policy.
      * @return OK only for an accepted path. */
     MotorControlCAN::Status requestStop(MotorControlCAN::LICHUAN_C::StopKind kind,
                                         uint64_t nowUs, uint64_t deadlineUs = 0) noexcept;

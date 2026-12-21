@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 
 namespace M = MotorControlCAN;
 namespace C = MotorControlCAN::CANOPEN;
@@ -332,6 +333,26 @@ void velocityModeStopContract() {
         CHECK(L::prepareStop(action, r.reservation, r.state, trigger, L::StopKind::HALT,
                              r.operation, r.now, r.deadline, r.actionOptions()));
         CHECK(action.stopModeRaw == 6 && action.predecessorWord == 0x001f);
+    }
+    // A running indication alone cannot qualify either direct mode 3 stop.
+    for (L::StopKind kind : {L::StopKind::HALT, L::StopKind::QUICK_STOP}) {
+        for (unsigned bad = 0; bad < 8; ++bad) {
+            Rig r;
+            r.prerequisites(bad == 0 ? 3 : 7, bad == 1 ? 0x0c : bad == 2 ? 0x14 : 4, 3);
+            r.begin();
+            if (bad == 3) ++r.control.nodeGeneration;
+            if (bad == 4) r.now += r.actionOptions().maximumAgeUs + 1;
+            if (bad == 5) r.control.protocolAcknowledged = false;
+            if (bad == 6) r.control.effectUncertain = true;
+            if (bad == 7) r.control.completedUs = r.now;
+            const unsigned sent = r.wire.sentCount;
+            L::ActionContext action;
+            const Saved<L::ActionContext> before(action);
+            CHECK(!L::prepareStop(action, r.reservation, r.state, r.control, kind, r.operation,
+                                  r.now, r.deadline, r.actionOptions()));
+            before.unchanged(action);
+            CHECK(r.wire.sentCount == sent);
+        }
     }
     // The broader mode 1 predecessor table must not silently apply to mode 3.
     const uint16_t words[] = {0x000f, 0x001f, 0x005f, 0x003f, 0x007f, 0x010f, 0x000b,

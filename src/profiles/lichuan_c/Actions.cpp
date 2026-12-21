@@ -1058,7 +1058,8 @@ bool alreadyEnabled(const AxisReservation& r, const ReadContext& state, const En
     // The drive was enabled through the caller's own last word, and nothing replaced it since; the fresh
     // report still reads the enabled pattern, which the power-up report shares (fix round c).
     return evidence.gate == EnableGate::MEASURED && control && Detail::acknowledgedControlWrite(*control, r, now) &&
-           Detail::controlWord(control->transfer) == 0x000f && evidence.start != EnableStart::RELEASED &&
+           state.startedUs >= control->completedUs && Detail::controlWord(control->transfer) == 0x000f &&
+           evidence.start != EnableStart::RELEASED &&
            startClass(uint16_t(raw(state, StateBlock::MONITORS, 0)), uint16_t(raw(state, StateBlock::STATUS, 0))) ==
                EnableStart::POWER_UP;
 }
@@ -1116,6 +1117,10 @@ Status validateEnable(const ActionContext& output, const AxisReservation& r, con
         return error(ActionError::STATE, "enable evidence names another operation");
     if (!measured && (evidence.start == EnableStart::UNKNOWN || !evidence.reviewed))
         return error(ActionError::STATE, "enable needs the caller's start record and exact reviewed values");
+    // Reject the whole request. Falling through to word 6 on an old report can drop holding torque.
+    if (measured && control && (!Detail::acknowledgedControlWrite(*control, r, now) ||
+                                state.startedUs < control->completedUs))
+        return error(ActionError::STATE, "enable needs state acquired after the latest acknowledged controlword");
     const bool fromRelease = !measured && evidence.start == EnableStart::RELEASED;
     if (fromRelease && evidence.modeRaw != 1)
         return error(ActionError::STATE, "a released enable is mode 1 only");

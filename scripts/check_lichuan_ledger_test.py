@@ -46,12 +46,20 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(row["read_owner_prompt"], 19)
         self.assertEqual(validate_ledger(data), [])
 
-    def test_pending_reads_keep_their_reviewed_owners(self):
+    def test_i04_reads_keep_their_reviewed_owners(self):
         for key, wrong in (("0x605D:00", 32), ("0x2301:00", 31), ("0x2302:00", 47)):
             with self.subTest(key=key):
                 data = self.changed()
                 entry(data, key)["read_owner_prompt"] = wrong
                 self.reject(data, key + ": read owner")
+
+    def test_halt_option_read_is_only_the_reviewed_signed_word(self):
+        for field, value in (("subindex", 1), ("access_reviewed", "RW"),
+                             ("pdo_mapping_reviewed", True),
+                             ("type", dict(name="U16", eds_code="0x0006", width_bytes=2, signed=False))):
+            data = self.changed()
+            entry(data, "0x605D:00")[field] = value
+            self.reject(data, "0x605D:00: read owner")
 
     def test_missing_or_null_read_owner_cannot_drop_a_readable_obligation(self):
         # Cover each read owner, including history and deferred PDO records.
@@ -199,7 +207,7 @@ class LedgerTests(unittest.TestCase):
     def test_read_coverage_cannot_widen_scope_or_claim_hardware(self):
         coverage = dict(documented=True, implemented=True, host_tested=True,
                         hardware_qualified=False)
-        for key in ("0x6040:00", "0x2400:09", "0x605D:00"):
+        for key in ("0x6040:00", "0x2400:09", "0x2301:00"):
             data = self.changed()
             entry(data, key)["read_coverage"] = coverage.copy()
             self.reject(data, "read coverage requires a reviewed implemented-group")

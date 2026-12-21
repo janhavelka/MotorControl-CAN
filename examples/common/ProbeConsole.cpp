@@ -201,7 +201,7 @@ const ConsoleCommand commands[] = {
      "Inspect or request reviewed subdivision.",
      "Prompt 41 route; unresolved 2201 scope/range is not an arbitrary integer setter.", 41},
     {"driver",
-     "driver read driver|soft-limits|motion-parameters|position-target|velocity-target|homing|persistence | driver "
+     "driver read driver|soft-limits|motion-parameters|position-target|velocity-target|halt-option|homing|persistence | driver "
      "set RPM UP_MS DOWN_MS | driver limits 0|1",
      "prepareDriverRead/ProbeSettings::requestDriver/requestSoftLimits",
      "external fresh prerequisites; Q20 ordinary reads", E::DEVICE_SETTING, C::ASYNCHRONOUS,
@@ -3654,6 +3654,8 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
                     kind = L::ReadKind::DRIVER_MOTION_PARAMETERS;
                 else if (equal(group, "position-target"))
                     kind = L::ReadKind::POSITION_TARGET;
+                else if (equal(group, "halt-option"))
+                    kind = L::ReadKind::HALT_OPTION;
                 else if (equal(group, "velocity-target"))
                     kind = L::ReadKind::VELOCITY_TARGET;
                 else if (equal(group, "homing"))

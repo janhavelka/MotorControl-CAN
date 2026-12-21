@@ -16878,7 +16878,13 @@
             ],
             "generation_type": "resolved"
           },
-          "read_owner_prompt": 31
+          "read_owner_prompt": 31,
+          "read_coverage": {
+            "documented": true,
+            "implemented": true,
+            "host_tested": true,
+            "hardware_qualified": false
+          }
         }
       ]
     },

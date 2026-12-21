@@ -1925,6 +1925,13 @@ void explicitQuickStopAfterARunningReportClearsTheFence() {
     const Saved<L::VelocityContext> cancelled(b.session.velocityAction());
     b.readState(b.check);
     const unsigned before = b.wire.sentCount;
+    L::EnableEvidence enable;
+    enable.gate = L::EnableGate::MEASURED;
+    enable.operation = b.session.nextOperation();
+    const auto denied = b.session.requestEnable(b.check, b.identity, enable, stopPolicy(b, false).options,
+                                                b.now + DEADLINE, b.now);
+    CHECK(!denied && std::strstr(denied.msg, "needs a checked stop") && b.wire.sentCount == before);
+    cancelled.unchanged(b.session.velocityAction());
     CHECK(b.session.requestStop(L::StopKind::QUICK_STOP, b.check, stopPolicy(b, false), b.now) ==
           E::StopPath::CONFIRMED);
     b.runToTerminal();

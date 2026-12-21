@@ -11,7 +11,7 @@ additional platforms.
 The [prompt checker](../../../scripts/check_promptset.py) rejects incorrect
 allocations, mismatched reports and bench links missing from the package
 report. The [operation checker](../../../scripts/check_lichuan_operations.py)
-ties 193 read, 15 setting and 23 manual workflow claims to reviewed API
+ties 194 read, 15 setting and 23 manual workflow claims to reviewed API
 calls and registered tests. All four hardware qualification counts remain zero.
 
 The AgentCore queue uses the [local manifest](SEQUENCE.json). Select
@@ -20,15 +20,15 @@ The runner tracks reviews in Git. These rows track driver evidence.
 
 ## Next ready
 
-Start [P1](P1_enable_stop.md) with the action admission and signed `605D`
-read tests. Use the [P7 evidence](../../reports/P7_effects.md) to choose
-the missing shaft and torque measurements. P5 retains the two U16 reads.
+[P1](../../reports/P1.md) needs the cancelled mode 1 word-seven trial,
+mode 3 idle release and independent travel and torque measurements.
+Keep the tested host changes separate from physical qualification. P5 retains the two U16 reads.
 An unavailable switch fixture or bus recorder affects only the dependent tests.
 
 | ID | Assignment | State | Existing evidence and next result |
 | --- | --- | --- | --- |
-| P7 | [Coverage](P7_coverage.md) | COMPLETE | [P7 report](../../reports/P7.md) accounts for 202 entries and 53 manual keys. [Node 1](../../bench/20261103T0118Z-identity1/rx.txt) and [node 2](../../bench/20261103T0118Z-identity2-b/rx.txt) returned one-byte versions and count 5. The remaining standalone reads are signed `605D` for P1 and unsigned `2301` and `2302` for P5. |
-| P1 | [Enable and stops](P1_enable_stop.md) | Partial | [Shaft observations](../../bench/20261209-attended/README.md). Check admission by action and the standalone `605D` read. Resolve release cases and measure torque and movement after quick stop and reboot. |
+| P7 | [Coverage](P7_coverage.md) | COMPLETE | [P7 report](../../reports/P7.md) accounts for 202 entries and 53 manual keys. [Node 1](../../bench/20261103T0118Z-identity1/rx.txt) and [node 2](../../bench/20261103T0118Z-identity2-b/rx.txt) returned one-byte versions and count 5. At inventory time P7 assigned signed `605D` to P1 and unsigned `2301` and `2302` to P5. |
+| P1 | [Enable and stops](P1_enable_stop.md) | Partial | [P1 report](../../reports/P1.md) covers admission, stops and signed `605D`. [Shaft observations](../../bench/20261209-attended/README.md) leave S57 and S58 open. Check word-seven cancellation and mode 3 idle separately. Measure stop travel and holding torque after quick stop and restart. |
 | P2 | [Motion](P2_motion.md) | Partial | [Velocity record](../../records/lichuan_c_velocity_forward.md) closed. Check 8 December runs 019 and 025 separately, establish the S22 schedule and measure user-unit travel. |
 | P3 | [Configuration](P3_configuration.md) | Partial | [Node 5 heartbeat](../../bench/20261210-attended/runs.zip) left activation unconfirmed. Verify route retirement and identity, heartbeat transitions and field retention. |
 | P5 | [Faults](P5_faults.md) | Partial | [Reset inventory](../../reports/prompt_50_fault_evidence.json) reconciled with the full November ladder. Check standalone reads, a lost release reply, reference validity and recovery. |
@@ -47,7 +47,7 @@ AgentCore reads this exact uppercase state when it has no review commit.
   In `examples/common/RtuBusOwner.cpp`, keep
   `BusOwner::admitUrgent` separate from reply validation and uncertainty
   in `BusOwner::collect`.
-- FieldCore-node `fdd8ce32` had unrelated local edits. In
+- FieldCore-node `b792e312` was clean on the P1 recheck. In
   `src/devices/rs485_motor/Rs485MotorModule.cpp`, `startMotor` protects an
   unread result and `takeMotorResult` copies it before release. Keep both
   rules in the consumer.

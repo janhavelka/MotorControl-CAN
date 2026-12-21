@@ -2487,10 +2487,25 @@ void measuredEnable() {
         // A second measured enable after it (fix round c): the session's latest controlword is the acknowledged
         // 000F of that enable, under this reservation, and the report reads the enabled pattern, so the library
         // answers already enabled: terminal success with nothing sent; word 6 would drop the holding torque.
-        r.readState(state);
+        L::ReadContext fresh;
+        r.readState(fresh);
         const unsigned sent = r.wire.sentCount;
-        CHECK(requestMeasured(r, state).isOk() && !r.a.enableActive());
+        L::EnableEvidence repeat = measured();
+        repeat.operation = r.a.nextOperation();
+        // The report is young enough but would predate this later acknowledgement.
+        C::SdoCompletion later = *r.a.latestControl();
+        later.completedUs = r.now;
+        L::ActionContext staleOutput;
+        const Saved<L::ActionContext> original(staleOutput);
+        const M::Status old = L::prepareEnable(staleOutput, reservationOf(r), fresh, r.identity(),
+                                              repeat, repeat.operation, r.now, r.now + 400000,
+                                              options(), &later);
+        CHECK(!old && old.detail == int32_t(M::ActionError::STATE));
+        original.unchanged(staleOutput);
+        CHECK(r.a.requestEnable(fresh, L::IdentityObservation(), repeat, options(), r.now + 400000, r.now));
+        CHECK(!r.a.enableActive());
         const L::ActionContext& answer = r.a.enableAction();
+        CHECK(answer.enable.identity.outcome == L::IdentityOutcome::NONE);
         CHECK(answer.state == M::ActionState::SUCCEEDED && answer.outcome == M::ActionOutcome::OBSERVED &&
               answer.completion == M::ActionCompletion::OBSERVED &&
               answer.execution == M::ActionExecution::NOT_TRANSMITTED && answer.enable.alreadyEnabled &&

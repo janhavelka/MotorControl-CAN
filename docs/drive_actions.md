@@ -1,5 +1,19 @@
 # Lichuan state interpretation, enable and action boundary
 
+**S57. Enabling can move the shaft before a new target.** In the
+[9 December trial 098](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/bench/20261209-attended/README.md)
+node 2 started at `4050/0014`. At word 7 the camera saw +4.4 degrees and
+`6064` changed from 351630 to 351640. Keep clearance through the entire
+sequence. A measured enable needs a complete fresh report begun no earlier
+than the supplied controlword acknowledgement. Only the already-enabled
+answer can omit current identity. A new enable write needs matching product
+evidence. Compare firmware separately.
+
+**S58. A released indication can coexist with running.** In trial 088
+experimental `0006` after a mode 3 halt gave `C031/0015` with zero reported
+velocity. The new running indication left that experiment uncertain. A
+subsequent already-released answer sends no word and cannot resolve it.
+
 A failed enable can leave the drive energized at word seven. Service the axis until
 `wordSevenGuard()` reaches a terminal disposition. With an acknowledged seven and a
 definitely unsent fifteen, the session retains the failed cycle, obtains any missing ERRORS

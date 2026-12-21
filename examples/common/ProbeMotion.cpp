@@ -1456,7 +1456,8 @@ M::Status ProbeMotion::requestStop(L::StopKind kind, uint64_t now, uint64_t dead
     if (stopRetained(kind))
         return refused(M::ActionError::STATE, "RESULTS_FULL: stop result is retained");
     StopPolicy policy = stopPolicy_;
-    if (boardIo_ && deadline && (!state || policy.deadlineUs <= now)) {
+    // A named or retained policy keeps its original expiry and best-effort choice.
+    if (boardIo_ && deadline && !state) {
         // A switch can arrive while a different operation owns the channel. The native
         // stop chooses retained evidence or schedules its own acquisition after settlement.
         M::TimingPolicy timing;
