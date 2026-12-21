@@ -20,7 +20,9 @@ The runner tracks reviews in Git. These rows track driver evidence.
 
 ## Next ready
 
-[P1](../../reports/P1.md) needs the cancelled mode 1 word-seven trial,
+[P1](../../reports/P1.md) passed its named host checks in a regenerated
+export. The checkpoint still needs both generated outputs synchronized.
+Physical work includes the cancelled mode 1 word-seven trial,
 mode 3 idle release and independent travel and torque measurements.
 Keep the tested host changes separate from physical qualification. P5 retains the two U16 reads.
 An unavailable switch fixture or bus recorder affects only the dependent tests.
@@ -43,7 +45,7 @@ AgentCore reads this exact uppercase state when it has no review commit.
 
 ## Source checks
 
-- MotorControl-RS `f78ce01e` was clean at P7 closeout. The owner code is unchanged since the initial P7 audit at `4ccd9f30`.
+- MotorControl-RS `e0fcbfbf` was clean at the P1 recheck. The owner code is unchanged since the initial P7 audit at `4ccd9f30`.
   In `examples/common/RtuBusOwner.cpp`, keep
   `BusOwner::admitUrgent` separate from reply validation and uncertainty
   in `BusOwner::collect`.

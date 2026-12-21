@@ -326,8 +326,13 @@ Each of these is this project's decision, not a vendor statement.
     on to 15260 in word 15's cycles; which word moved it is unknown.
   - From word 15 on every cycle must repeat word 7's accepted `6064` with `606C` zero. The drive keeps its
     target, an interrupted move's included (after trial 2108 `607A` read -2000, the relative displacement
-    from -1522, so that move's target was -3522), and whether words 6, 7 and 15 resume it is unmeasured;
-    a `000F` rearm after a HALT did not (trials 829 and 2107). A change ends the sequence with `OBSERVATION_SCOPE` and a status message that says so; the drive
+    from -1522, so that move's target was -3522). In the
+    [later camera campaign](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/bench/20261210-attended/README.md),
+    694 interrupted an absolute move. In 696 the retained target was 5099.
+    Words 6, 7 and 15 reported 2738, 2740 and 2740. The drive did not resume
+    that move during observation. This gives no guarantee for another start.
+    A `000F` rearm after HALT also left the target unreached in trials 829 and 2107.
+    A change after word 15 ends the sequence with `OBSERVATION_SCOPE` and a status message that says so; the drive
     may then be enabled and moving, so the caller requests a `QUICK_STOP` at once. After an acknowledged
     word 15 that stop follows the session's `000F` (the library's mode 1 arrow: a fresh report with low
     bits `111`, released and alarm clear, running either way).
@@ -383,13 +388,13 @@ action. `6040` is a whole-word write, never a read-modify-write.
 | Targets | As admitted | Reads, in order, each once. Their effect stays unknown: neither object is on the DEC-1 accepted list | `40 7A 60 00`, then `40 FF 60 00` | Each I32 upload must succeed | Both values equal the reviewed values | Overall | Mismatch: `OBSERVATION_SCOPE`. Abort: `PROTOCOL_REJECTED`. Lost reply: `SERVICE_TIMEOUT`, uncertain. **No `6040` word was sent** | None. Targets stay as they were |
 | Word 6 | Targets matched | Unchanged | `2B 40 60 00 06 00 00 00` | Acknowledged; abort is `REJECTED` and a lost reply `UNKNOWN`, never replayed | New MONITORS, STATUS, FEEDBACK starting after the acknowledgement: low bits 001 by the p12 table, mode 1, every bit but released and `6041` bit 10 unchanged, `6064` unchanged, `606C` zero. Poll at `observationIntervalUs` | Overall; next word no earlier than the acknowledgement plus the interval | Out of scope: `OBSERVATION_SCOPE`, word retained, no later word. Low bits never arriving: `DEADLINE` | **Possible torque loss.** From the specimens' enabled-looking start this may be 15 to 6, dropping holding torque. Low bits 1 is a table example, not a torque state |
 | Word 7 | Word 6 observed | Unchanged | `2B 40 60 00 07 00 00 00` | As above | As above with low bits 3 | As above | As above, prefix retained | Measured, one firmware: `2100` released clears. In mode 1, `6064` returned toward the last commanded position after a displacement (below; whether the shaft moved is not shown), which this row's `6064` rule then ends as out of scope. In mode 3 the same step is a counter switch with `606C` 0 ([enable-fault report](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reports/2026-11-13_enable_fault_state.md#the-two-counters-m-with-i-where-marked)) |
-| Word 15 | Word 7 observed | Unchanged | `2B 40 60 00 0F 00 00 00` | As above. On acknowledgement it becomes the latest controlword | As above with low bits 7 and `2100` released clear | Overall | As above. `SUCCEEDED` needs all of it | **A drive report, not torque.** Mode-1 motion is documented only from a later bit 4 edge, and whether an earlier curve resumes is unmeasured. Reference validity is not claimed either way |
+| Word 15 | Word 7 observed | Unchanged | `2B 40 60 00 0F 00 00 00` | As above. On acknowledgement it becomes the latest controlword | As above with low bits 7 and `2100` released clear | Overall | As above. `SUCCEEDED` needs all of it | **A drive report, not torque.** Mode-1 motion is documented only from a later bit 4 edge, and a retained target still requires clearance through enable. Reference validity is not claimed either way |
 | After success | Word 15 observed | Target unchanged by this action | None | None | A later move or stop needs its own fresh state. The action's last read qualifies a stop | None | A second request refuses: no re-enable on any evidence | Unknown |
 | Enable in mode 3 | Any | Mode 3, with whatever `60FF` reads | None | None | The mode byte | None | Refused at admission | ZH86 p13 and OP86 p11: the motor starts. EN86 p13 disagrees |
 | Enable in mode 0 | Any | Undefined mode | None | None | The mode byte | None | Refused | None |
 | Enable in mode 6 | Non-enabled released, stationary and exact reviewed evidence | `modeRaw=6`, `homingEnableQualified`, ordinary explicit trial evidence | 6/7/15 with spacing | Fresh mode6 state after each ACK | No automatic home trigger | Retained action outcome | Conditional; see [homing](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/homing.md) | No reference published |
 | Enable from `000F` or after a stop | Latest word `000F`, `000B` or `010F` in this session | Any | None | None | None | None | Refused, and never writing 6 merely to "reset" | A word from 15 back to 6 has no documented meaning here |
-| Enable from a released standstill | Fresh released standstill in mode 1 (`6041` bits 0..6 `0x50` or `0x31`), in place either way, the running latch of a moving quick stop admitted (`0014`/`4050`, trial 2109); no stop record. An attended trial also needs a clean session | Mode 1; reviewed targets in an attended trial, kept and not compared under `MEASURED`; an interrupted move's `607A` retained | 6, 7, 15 as above; word 15 only after two still cycles of word 7's report | As above | As above, except `6041` bits 5 and 6; the latch (`2100` running, `6041` bit 14) may stay only in word 6's cycles; `6064` repeats the start in word 6's cycles, is free in word 7's, and must repeat word 7's accepted value from word 15 on | As above | As above. A change after word 15 ends it with a message to stop the drive: the caller requests a `QUICK_STOP` at once | `MEASURED` or an attended trial. Word 7 moves the position report to the drive's internal command, with no bound known; no continuity is claimed. Whether word 15 resumes a retained target is unmeasured |
+| Enable from a released standstill | Fresh released standstill in mode 1 (`6041` bits 0..6 `0x50` or `0x31`), in place either way, the running latch of a moving quick stop admitted (`0014`/`4050`, trial 2109); no stop record. An attended trial also needs a clean session | Mode 1; reviewed targets in an attended trial, kept and not compared under `MEASURED`; an interrupted move's `607A` retained | 6, 7, 15 as above; word 15 only after two still cycles of word 7's report | As above | As above, except `6041` bits 5 and 6; the latch (`2100` running, `6041` bit 14) may stay only in word 6's cycles; `6064` repeats the start in word 6's cycles, is free in word 7's, and must repeat word 7's accepted value from word 15 on | As above | As above. A change after word 15 ends it with a message to stop the drive: the caller requests a `QUICK_STOP` at once | `MEASURED` or an attended trial. Displacement at word 7 has no known bound. Run 696 did not resume the retained target during observation. Keep S57 open |
 | Stop during the sequence | Acknowledged 6 or 7 | Unchanged | A fresh idle report: no word, since DEC-8 has no arrow from them. A fresh running report, or none: best-effort `000B`, as for the same word still in flight | `000B` path: [stop guide](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/stop_actions.md) | The stop's own | The stop's own | The enable ends either way. Use the independent cutoff | Unknown |
 | Stop after `000F` | Acknowledged 15 | Unchanged | `010F` or `000B` with a fresh cycle after the acknowledgement, otherwise best-effort `000B` | [Stop guide](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/stop_actions.md) | [Stop guide](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/stop_actions.md) | Stop's own | The enable ends, and any word in flight settles into it | Unknown |
 
@@ -504,8 +509,17 @@ rows whose refusal is `MOVING`, `MODE`, `LOOP` or `PATTERN`, or from a row 1 to 
 word than its row's (word 6 from `8033`), and marks the result `EXPERIMENT`; its settlement is the p12
 table's low bits for that word (000 for 0, 001 for 6) with `2100` released. It never overrides an alarm
 (`6041` bit 3 or 7 included),
-`2100` running or an already released report, and only a reviewed measured result adds a row. The release
-bench trials of the prompt run this way; they are not run yet.
+`2100` running or an already released report. Only a reviewed measured result adds a row.
+
+The [P1 trial review](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reports/P1.md)
+records experimental results outside the table. From mode 1 `0037/0000`,
+word `0006` led to `0031/0010` on both drives (025 and 138) and `0000`
+led to `0050/0010` on node 2 (698). From mode 3 after halt, `0006`
+left S58 uncertain (088), while `0000` on the other drive gave `8050/0011`
+(041–042). These observations leave default admission unchanged.
+Mode 1 cancellation after acknowledged word 7 with word 15 definitely
+unsent and mode 3 enabled idle still need separate trials. The open-loop
+mode 3 row cannot qualify the mode 1 case. Never enable to release.
 
 ## Bounded physical plan
 
