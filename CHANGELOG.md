@@ -1,59 +1,25 @@
 # Changelog
 
-`library.json` is the version authority. Version 0.1.0 is an unreleased development
-candidate: no release, tag or package has been published, so every change below is
-listed under **Unreleased**.
+All notable changes are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Entries are grouped by area and say what changed for a user of the core library, the
-optional bus package, the example firmware or the bench tools. "Host-tested" means native
-tests through the fake owner and controller. "Observed" means runs on the ESP32-S2 bench
-with two CL86-C specimens of one firmware; that is specimen evidence, not qualification
-of a model, firmware or feature. The
+## [Unreleased]
+
+`library.json` sets the version. The development candidate is 0.1.0.
+No release, tag or package has been published.
+
+Entries are grouped by change type and area for users of the core library, the
+optional bus package, the example firmware and the bench tools. "Host-tested"
+means native tests through the fake owner and controller. "Observed" means runs
+on the ESP32-S2 bench with two CL86-C specimens of one firmware. These results
+apply only to the tested specimens. Model, firmware and feature qualification
+remain separate. The
 [detailed history](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/changelog_history.md)
 keeps the original dated entries up to 2026-12-07, with commit IDs, images, trial numbers
 and measurements. Repository links describe current `main`.
 
-## Unreleased
-
-- Added `rpdo shutdown10` to check a released drive after ten SYNCs at 10 ms.
-  The console requests status after local Shutdown transmission.
-- The example firmware can hand off a new RPDO in the same service pass.
-  It checks the time again to avoid dispatching after the cutoff.
-- Fixed an RPDO that could remain pending after the transport retired the
-  frame and its last possible report. A submitted frame without a report
-  now ends with an uncertain transport error.
-
-- The S2 runner accepts plain-language confirmation or `--attended` for
-  commands in an attended sequence. No trial code is required from the
-  operator. Missing shaft and wiring observations remain unrecorded.
-
-- Fixed a second-axis memory refusal in the S2 bench console. The owner
-  formats replies on its task stack and retains unsent output separately.
-
-- Fixed intermittent startup refusals after reading PDO configuration.
-  Each map read now uses a newer operation number than earlier reviewed
-  transfers on that channel.
-- Added an isolated CL86-C test for the timing of type-1 RPDO4. It sends
-  only Shutdown (0006) on a released drive, with separate one-shot SYNC
-  commands. Normal controlword sends remain asynchronous.
-
-- Fixed a startup check that could interrupt RPDO configuration after all seven
-  writes reached a drive. The recheck now waits for the readbacks on that node.
-  Motion stays blocked until the new configuration has been reviewed.
-
-- The ESP-IDF S3 probe now uses size optimization, as the S2 probe does.
-  This keeps the console within the default 1 MiB application partition.
-
-- Added a reviewed signed target-position read and an isolated CL86-C RPDO2
-  experiment. An explicit trial record separates the type-1 target map from
-  asynchronous controlword settings. No synchronized start is enabled.
-
-- Added a standalone ESP-IDF example that reads one drive mode with the exported
-  core and bus packages. The isolated package check compiles the enabled path.
-- Added S2 bench commands `persistence-read1` and `persistence-read2` for one
-  reviewed upload of `2300:00` per node per boot. They issue no save or restore.
-
-### Scope
+**Scope**
 
 - Portable C++11 core (`MotorControlCAN::MotorControlCAN`): exact units, axis and
   reference conversion, Classical CAN frame and CANopen SDO, NMT and PDO values, the
@@ -66,9 +32,490 @@ and measurements. Repository links describe current `main`.
 - Nanotec N5 and maxon EPOS4 remain test-only design contrasts. Proprietary CAN and CAN FD
   are not implemented.
 
-### Migration from earlier development snapshots
+**Known limitations**
 
-Core and Lichuan profile:
+- Lichuan C on the CL86-C is the only implemented family. Two specimens of one firmware
+  do not establish other firmware or the OL86-C, CL57-C or OL57-C.
+- PDO remapping beyond fixed TPDO1 and the controlword-only RPDO (prompt 18, Q17),
+  same-cycle sample provenance (Q27), shared RPDO buffering (Q28), route reuse premises
+  (Q18) and the full persistence scope (Q15) remain open.
+- Sustained 10 ms two-axis SYNC missed on the 2026-12-05 images and on image `89cad59b`
+  (996 and 2287 slots, 2026-12-07), where the failing slots were sent in their window and
+  read late (backlog S33). With slots judged at the owner's time, image `65cc7e97`
+  completed 180,000 of 180,000 slots in 30 minutes on the board, and a repeat on
+  2026-12-08 was captured in full by the host after the probe firmware update (S45).
+  20 ms ran 30 minutes on the board.
+- Homing, wired stop and switch trials, the watchdog, ESP32-S3 and PSRAM boards, the
+  Arduino S2 build and related-model fixtures are not qualified.
+- Many 2026-12 example and bench changes are host-tested only; their bench checks are
+  listed in `docs/backlog.md` and the progress table.
+- The example event log's flash copy has no reader (backlog S30). `log show` reads the RAM
+  ring only, so after an MCU reset it lists only the new boot; `log save` writes the NVS
+  `events` copy, and nothing in the examples reads it back.
+
+Earlier promptset audits: [24 October](https://github.com/janhavelka/MotorControl-CAN/blob/7183432652e83e40940966e5b1cec863325e39f7/docs/audit/PROMPTSET_REVIEW_2026-10-24.md)
+and [28 October](https://github.com/janhavelka/MotorControl-CAN/blob/7183432652e83e40940966e5b1cec863325e39f7/docs/audit/PROMPTSET_REVIEW_2026-10-28.md).
+
+### Added
+
+#### Drive checks, firmware and bench commands
+
+- Added `rpdo shutdown10` to check a released drive after ten SYNCs at 10 ms.
+  The console requests status after local Shutdown transmission.
+- Added an isolated CL86-C test for the timing of type-1 RPDO4. It sends
+  only Shutdown (0006) on a released drive, with separate one-shot SYNC
+  commands. Normal controlword sends remain asynchronous.
+- Added a reviewed signed target-position read and an isolated CL86-C RPDO2
+  experiment. An explicit trial record separates the type-1 target map from
+  asynchronous controlword settings. No synchronized start is enabled.
+- Added a standalone ESP-IDF example that reads one drive mode with the exported
+  core and bus packages. The isolated package check compiles the enabled path.
+- Added S2 bench commands `persistence-read1` and `persistence-read2` for one
+  reviewed upload of `2300:00` per node per boot. They issue no save or restore.
+
+#### Package, build and verification
+
+- Native C++11 package with a relocatable CMake install, version file, optional ESP-IDF
+  component registration and an allowlisted source export (`scripts/export_package.py`).
+  `Version.h` is generated from `library.json`.
+- `<MotorControlCAN/MotorControlCAN.h>` includes every installed core header, including
+  the operation, CANopen and discovery headers. Profile headers are included separately.
+- Optional bus source package (`scripts/export_package.py --component bus`), version
+  matched to the core, with `CanopenNode`, `CanBusOwner` and `Twai` components for native
+  CMake, ESP-IDF and PlatformIO consumers. PlatformIO checks the bus version against the
+  core header the compiler uses.
+- Configurable adapter capacity in `adapters/canopennode/Capacity.h`:
+  `MOTORCONTROLCAN_SDO_CHANNELS` (default 2), `MOTORCONTROLCAN_OWNER_REQUESTS`
+  (max(6, channels + 4)), `MOTORCONTROLCAN_OWNER_PRODUCERS` (max(4, channels + 2)),
+  `MOTORCONTROLCAN_PDO_ROUTES` (8) and `MOTORCONTROLCAN_DISCOVERY_TARGETS`
+  (min(channels, 2)), set through CMake cache variables, `Kconfig.capacity` or PlatformIO
+  `build_flags`. `CapacityLinkTag` makes a mixed build fail to link on GCC and Clang,
+  including ESP32-S2, ESP32-S3 and Linux ELF builds.
+- `scripts/verify.py --mode quick|full` runs the native tests, exported and installed
+  consumers, generated-file checks and strict Doxygen 1.13.2. It builds with one job per
+  usable CPU; `--jobs N` overrides it.
+- The README consumer is self-contained and checked against the exported, relocated
+  install. Relative CMake `-D` path arguments are quoted so the commands work in
+  PowerShell.
+
+#### Common axis interface and units
+
+- Added a portable per-axis interface for enable, release, mode selection, absolute,
+  relative and angle moves, finite velocity, homing, stops and typed reads. Applications
+  can inspect native operation evidence through the selected profile. The Lichuan session
+  lives in the optional owner target.
+- `AxisSession::getFeedback` returns exact motor turns from the feedback zero and motor
+  turns per second. Lichuan applications supply separate position and rate calibration.
+- Exact rational units, independent command, feedback, gear and lead scales, every integer
+  rounding policy and checked quantization (`Units.h`, `Axis.h`).
+- `AccelerationRequest`, `PreparedRampTime` and `prepareRampTime` convert an acceleration
+  into the ramp time between rest and a prepared speed in exact arithmetic, and refuse
+  rather than clamp.
+- `NativeRateBasis` and the frozen `PreparedVelocityTarget::rateBasis` and `rateTime`
+  make rates quantize once, in the destination unit.
+- A fresh native-known witness outside the soft limits may recover toward the range when
+  both endpoints land inside (DEC-6). This deliberately differs from MotorControl-RS.
+
+#### Drive state: enable, release and mode
+
+- Added a separately reviewed `DriverGroup::HALT_OPTION` upload. Rebuild consumers
+  for the new `DriverObservation::haltOptionRaw` signed field. The ordinary
+  console refuses `driver read halt-option` under Q20.
+- `ActionKind::SELECT_MODE`, `prepareModeSelect` and `AxisSession::requestModeSelect`
+  write `6060` = 1, 3 or 6 and settle on `6061`, from the released standstill only.
+- `EnableGate::MEASURED` opens the regular mode 1 enable from the reviewed record (177
+  successful enables on two specimens, one firmware). `EnableStart::POWER_UP` and
+  `EnableStart::RELEASED` name the admitted starts. With `latestControl`, an already
+  enabled drive is answered at preparation with `alreadyEnabled` and nothing sent.
+- `ActionKind::RELEASE`, `prepareRelease` and `classifyRelease` release the drive by the
+  measured table: `8437`/`0001` in mode 1 sends `0x0006`; `8033`/`0001` in mode 3 with
+  `2500=1` sends `0x0000`; `8010`/`0001` in mode 3 sends `0x0080`; a released drive sends
+  nothing. `ReleaseExperiment`, off by default, admits `0x0000` or `0x0006` from an
+  unmeasured report. A report with `6041` bit 3 or bit 7 is refused as an alarm.
+- Identity policy: a product field (`1000`, `1018:01`, `1018:02`, `2000`) that differs
+  from the reference refuses with `UNSUPPORTED` before any TX; a firmware field (`1009`,
+  `100A`, `1018:03`, `2001`) only sets `firmwareUnqualified`. `checkIdentity`,
+  `IdentityCheck`, `IdentityReference`, `documentedIdentity()` and `measuredIdentity()`
+  expose the comparison; a documented-only match is `UNCONFIRMED`.
+- Enable-fault guards for the CL86-C: moves and finite velocity check the measured
+  subdivision against a 2.5 MHz project pulse-rate margin; a failed enable whose word 7
+  was acknowledged and word 15 stayed unsent retains release evidence; applications get a
+  typed advisory for unexpected speed at word 7 or an associated over-limit `FF05`.
+
+#### Stops
+
+- `prepareStop`, `nextAction` and `advanceAction` accept the DEC-8 mode 1 predecessors
+  and the mode 3 `000F` running row. `BestEffortStop` sends only `000B` and reports
+  `STOP_SENT_UNCONFIRMED`; a transmitted frame is not a stopped drive.
+- `AxisSession::acknowledgeStandstill` clears the move, velocity and homing stop fences
+  on one fresh read, or on two complete SDO reads that admit `2100` running still latched
+  (as both specimens report after a moving quick stop: `2100=0015`, `6041=C050`). It sends
+  nothing. Observed on 2026-12-08: the bench `Tk` route cleared node 1's velocity fence
+  after a `DEADLINE` quick stop with SDO uploads only, and the next run needed no MCU reset.
+- With `StopPolicy::attendedExperiment`, `validateHaltedVelocityReport` (after an MCU
+  restart) and `validateHaltedVelocityQuickStop` (after a velocity run's own HALT) allow
+  one unqualified `000B` from a drive halted at `9437`/`0001`. It clears no fence.
+- Per-axis stops, and an example group stop (`GroupStop`), keep an independent result for
+  every axis.
+- Wired stop input: `prepareStopInput`, `getStopInputs` and `getStopInputLevels`
+  (`StopInput.h`) assign one DI to stop (function 5) or emergency stop (function 6) with
+  its polarity through the ordinary volatile DI write, and read the assignment and the
+  `2101` level. `Capabilities::stopInput` and `Capability::STOP_INPUT` report support.
+  The drive's reaction to either function is unmeasured.
+
+#### Fault clear and device counter
+
+- `AlarmCodeLink` stays `UNRESOLVED`: the library does not claim which fault a cleared
+  code belonged to. `ActionContext::valueOneMayRemain` reports a clear that may have left
+  value 1 written.
+- `prepareSetDevicePosition` zeroes the device counter only, keeps a `CounterBaseline`
+  and withdraws host origins, references and prepared targets first.
+- `AxisSession::requestClearAlarm` and `requestCounterZero`; `clearBlocked()` and
+  `faultBlocked()` refuse later requests, except a stop, after an uncertain clear or a
+  fault withdrawal.
+- `AxisSession::acknowledgeFaultCleared` lifts `faultBlocked()` on the application's explicit
+  decision, without a new session object or an MCU restart. Before it, every routed drive
+  fault (for example an EMCY during a velocity run, bench runs 171 to 209 on 2026-12-10)
+  needed an MCU restart. It needs two complete SDO reads taken after the session's
+  latest write and after the routed fault. Both must report the drive released at rest, as
+  for the two-read `acknowledgeStandstill`, and `1001` 0, `603F` 0, the `2100` alarm bit
+  clear and `6041` bits 3 and 7 clear. It sends nothing and clears no fault. It is refused
+  while an operation is active and while `clearBlocked()` stands. The possible-motion fences
+  keep their own acknowledgment. The reads cannot show a drive-internal state that they do
+  not report, such as backlog S21's enable fault after `FF05`; the application takes that
+  responsibility. Host-tested; not yet run on the bench.
+
+#### Position moves and homing
+
+- `prepareMoveAbsolute`, `prepareMoveRelative` and `prepareMoveAngle`, with `nextMove`,
+  `advanceMove` and `AxisSession::requestMove`, `requestMoveRelative` and
+  `requestMoveAngle`. Each move needs supplied acceptance and completion evidence; a
+  relative move needs a fresh idle witness of its `RelativeBase`.
+- `validateMoveAdmission` rechecks admission without changing state and refuses at
+  `now >= deadline`. `AxisSession::preflight` takes the application's `driveFault` fact;
+  call it from `Transport::beforeTransmit`.
+- `retireMotionParameters` retires retained motion-parameter contexts before a new
+  download may transmit.
+- Conditional homing: `prepareHome`, `nextHome`, `advanceHome` and `getHomeReference`,
+  with explicit mode 6 enable and interrupt. Homing gates stay closed by default; no
+  physical homing is qualified.
+- Optional move and home observation deadlines, move deadline estimates, immutable
+  replacement deadlines and per-kind evidence ages. Qualified TPDO fields can supply
+  decisions with their acquisition window; incomplete evidence falls back to SDO.
+
+#### Finite velocity
+
+- Conditional finite velocity lifecycle with exact signed rpm preparation, a duration
+  fixed at preparation, bounded polling and its own stop through `AxisSession`.
+  `VelocityGate` is `CLOSED` by default, `ATTENDED_EXPERIMENT` (60 rpm, 20 s) or
+  `MEASURED`.
+- `VelocityOptions::enableWindowUs` and `enableSpacingUs` bound the wait for the enable
+  report after word 15. `stopPollIntervalUs` sets the poll interval of the run's own stop
+  at or after `stopDueUs`, and `velocityStopIntervalUs(run)` reports it. Observed: at
+  30 rpm the run's quick stop confirmed on two checks before the deadline at 1700 ms and
+  4500 ms; at 2000 rpm and 4500 ms the first check still read the drive turning and the
+  run ended `DEADLINE`, so a stop from speed needs a shorter interval.
+- `VelocityEvidence::rangeProbe` (up to 6000 rpm, ramps of at least 200 ms) and
+  `reverseProbe` (negative rates as two's complement `60FF`, 2 rpm sign margin) under the
+  attended experiment. A probe run qualifies nothing.
+- Every run requests its stop when `606C` exceeds the command by more than a fifth plus
+  10 rpm.
+- After a final enable that may have reached the drive with no confirmation,
+  `velocityNeedsStop()` reports the outstanding stop; `validateVelocityStop`,
+  `prepareVelocityStop` and `advanceVelocityStop` send it.
+- `prepareAccelerationRamp` converts an acceleration into Lichuan ramp times only inside
+  the ramp law measured on both specimens (`docs/bench/20261127-p60-ramp-analysis`):
+  moves at 2..300 rpm with `6083` 100..1000 ms, velocity at 6..3000 rpm with
+  200..2000 ms. Shorter native times stay available in milliseconds. Changes of a run
+  whose ramps came from an acceleration are refused (`RAMP_CHANGE`).
+- `prepareSubdivisionSettings` writes `2201` alone in 400..51200.
+
+#### Changes during motion
+
+- Explicit, evidence-gated positive velocity changes keep the preparation-time duration
+  and the run's own stop.
+- Absolute set-point replacement with speed and ramp changes, retaining the original and
+  replacement results; one replacement may be outstanding. Relative, reversed, zero and
+  sign-changing replacements are refused.
+- A run admitted under a bound measured record refuses replacements and velocity changes.
+
+#### Reads and settings
+
+- Lichuan C: `CommunicationGroup::RPDO_COB_ID` and `TPDO_COB_ID` (with `ReadKind`) read one
+  `1400..1403:01` or `1800..1803:01` COB-ID word alone, through the same reviewed object row
+  and one-use upload review (Q20) as the full communication records. Only
+  `CommunicationObservation::communication.cobIdRaw` is published; the other fields stay
+  zero. Host-tested.
+- Typed Lichuan reads for identity, state, communication, driver, digital I/O, PDO
+  configuration, homing, persistence (`2300`) and control/tuning groups, through
+  `prepare...Read`, `next...` and `advance...` with checked getters.
+  `interpretStatusword`, `StatusIndications` and the reviewed `2100` monitor masks
+  decode state without a read context.
+- `ReadOptions::countWidths` (`MEASURED_U16` for `607D:00` and `60FE:00`) and
+  `identityWidths` (`MEASURED_U8` for `1009` and `100A`) accept the widths the specimens
+  return. `ReadEffect::ACCEPTED_UNQUALIFIED` marks DEC-1 accepted reads.
+- Typed settings: driver settings (`prepareDriverSettings`), soft limits
+  (`prepareSoftLimitSettings`, `2202`), DI function and polarity, the loop selector
+  (`2500`), subdivision (`2201`) and position speed and ramps. Each requires a reservation, a fresh clean state read and
+  readback, and refuses on a running, alarmed or undocumented `2100` report. The `2500`
+  write may act on an energized drive.
+- The remaining tuning writes, DO functions and polarity, `2200`, `607D` and `6060`
+  writes stay gated, with the closing observation stated in the guides.
+- Lichuan object headers are generated from one reviewed ledger: compact `Objects.h`,
+  optional descriptive strings in `Catalogue.h`, and reviewed passive layouts with
+  unverified EDS templates in `Pdo.h`.
+
+#### Persistence, node setting, bitrate and command RPDO
+
+- `prepareSave` and `prepareFactoryRestore` write `2300` once; an acknowledgement is not
+  persistence. `PersistenceReview::guards` makes the fixture, firmware, procedure and
+  authorization reviews optional settable guards (off by default) and keeps the backup
+  guard on for a factory restore. `validatePersistenceReview` checks them.
+- Example backup record (`ConfigurationRestore.h`): `recordBackupGroup`, `compareBackup`
+  and `prepareBackupReapply`. A factory restore is refused unless `2100` reports released.
+- Node setting (`prepareNodeSetting` and related calls): one explicit `2203` write for
+  node 1..127 with a baseline read, readback, bounded confirmation slots and a restore of
+  the recorded baseline. An acknowledgement is not activation.
+- Bitrate procedure: `TwaiAdapter::selectRecoveryBitrate` and console
+  `bitrate reopen 125000|250000|500000|1000000` restart the controller at a new bitrate
+  as a new transport epoch. 50 kbit/s has no DIP setting and is refused. The S2 bench
+  console accepts the line too (2026-12-11); its `o` line and discovery scan then use the
+  running bitrate. Observed on the S2 with both drives, 2026-12-11 (B13): 1 Mbit/s to
+  500 kbit/s and back, with identity reads and discovery at 500 kbit/s.
+- Command RPDO: `prepareRpdoConfiguration` maps exactly `6040:00` to RPDO 1..4
+  (transmission types 254 and 255, CiA 301 identifier ranges only) with readback;
+  `prepareRpdoControlword` and `CanBusOwner::admitRpdo` send one `0006` or `000B` frame.
+  `0006` by its generic CiA 402 meaning disables and is not a stop; the drive's reaction
+  is unmeasured.
+- Heartbeat commissioning `1017` raw 0 to 1000 with readback and epoch migration
+  (`SdoClient::configurationEligible`). Fixed TPDO1 configuration with the event timer
+  `1800:05` raw 0 or 100 (`Tpdo1ConfigurationRequest`).
+- Application capture and re-application of recorded `6081`, `6083` and `6084`.
+
+#### Measured records
+
+- `profiles/lichuan_c/Records.h`: `MeasuredRecord` for enable, position completion and
+  velocity, in a one-line `v=1` text form with a CRC-32 (`encodeRecord`, `decodeRecord`,
+  `validateRecord`). `checkRecordMove`, `checkRecordVelocity` and `checkRecordEnable`
+  check a request; `makeMoveEvidence`, `makeVelocityEvidence` and `makeEnableEvidence`
+  build the evidence a record opens.
+- Records attach through `ProbeMotion` and the console (`record load|show|use|drop|save|restore`),
+  with `RecordStore`, `FileRecordStore` and `EspRecordStore` storage hooks.
+- Three reviewed records in `docs/records`: mode 1 enable, relative moves and forward
+  velocity. The velocity record's `2201=1000` is INFERRED, so it opens nothing
+  (`RecordCheckError::BASIS`). No absolute position or homing record exists.
+
+#### CANopen services and the CAN owner
+
+- Pure CANopen SDO request and reply envelopes, expedited and segmented transfers up to
+  32 bytes, abort codes, NMT requests, heartbeat, boot-up and EMCY codecs, and checked PDO
+  layouts. Classical CAN framing keeps 11/29-bit identifiers and data/RTR; BRS and ESI
+  are rejected.
+- Bounded CANopenNode SDO lifecycle with unique channel slots, reconciliation of late
+  replies, explicit drain markers and NMT versus SDO service eligibility.
+- `CanBusOwner`: one owner per interface with copied admission, per-axis reservations,
+  urgent work per channel, best-effort stops, cancellation, recovery, passive health,
+  statistics and bounded diagnostics.
+- A checked SDO reply received with time bounds qualifies service evidence under the same
+  rules as an exact capture.
+- Binding-specific SDO response timeouts with finite queue, pending-transmit and reply
+  cutoffs; the console `timing` route shows the binding policy.
+- Discovery: `Discovery.h` inventory and capability queries for the implemented profile,
+  a checked minimal probe, explicit host selection and the example `DiscoveryScan` for
+  bounded passive and active scans.
+- Protocol domains: fixed identifier plans and one-shot raw work on the owner's
+  interface. Shared plans check CANopen claims; an exclusive plan reserves the whole
+  standard identifier space and blocks CANopen configuration and TX. On 2026-12-05 both
+  specimens ignored the five reviewed non-CANopen test frames; that is one observation,
+  not a qualification.
+- `TwaiAdapter::startedEpoch()` reports the transport epoch the controller runs at.
+
+#### Communication self-repair and health
+
+- After a response timeout the owner stages one client abort `0x05040000`. The terminal
+  stays `TIMEOUT` and the route unresolved.
+- `SdoReusePolicy` per binding: `ACCEPTED_RISK_WITH_MARKER` (default; the owner reads
+  `1000:00`, then `1018:01` to `1018:03`, as a marker), `ACCEPTED_RISK_WITHOUT_MARKER` or
+  `NONE`. Its premises are accepted, not established (Q18). `reuseStopped`,
+  `reacceptReuse` and `acceptedCorrelation` report and control it.
+- Each owner terminal carries one evidence class: `ANSWERED`, `ANSWERED_WITH_ERROR`,
+  `NO_ANSWER` or `LOCAL_END`. Saturating counters, per-node presence observations and
+  `TwaiAdapter::readErrorCounters` are bus evidence only.
+- TX lifetime (`DEFAULT_TX_LIFETIME_US`, 100 ms): an unreported frame is counted and the
+  interface enters NO_LISTENER, which refuses ordinary admission while stops and markers
+  stay admissible.
+- `recover()` is the single restart entry point for bus-off, receive overflow and TX
+  expiry. Nothing retries, replays or restarts by itself.
+- `RetryClass` (N, R, W, M) on every prepared operation, for the application's retry
+  policy.
+
+#### SYNC and PDO
+
+- Finite host SYNC schedule with a fixed origin, its own owner capacity and the
+  conditional TPDO1 transmission type 1 or 255. A slot ends the schedule with
+  `MISSED_DEADLINE` when the owner has not finished it before its cutoff; the owner
+  stamps each SYNC terminal with its processing time, and the next slot's window is
+  never extended (backlog S33).
+- Passive PDO observation with qualified delivery time; a confirmed map and a new host
+  epoch do not qualify delayed samples on a reused route.
+
+#### TWAI adapter and firmware
+
+- ESP32-S2 and ESP32-S3 TWAI adapter for ESP-IDF 5.5.5 (`TwaiSubmit` results, hardware
+  retransmission with `fail_retry_cnt=-1`, a received DLC of 9..15 read as eight bytes).
+  `IdfTwaiDriver::setOwnerWake` wakes the owner task on TX done and RX.
+- The shared ESP-IDF images run at 240 MHz; the S2 bench image uses a 16 KB instruction
+  cache. The firmware task stack is 16384 bytes.
+- Thin Arduino and ESP-IDF entry points share one application; Arduino 3.3.11 /
+  ESP-IDF 5.5.5 (pioarduino 55.03.311). Arduino for the S2 is blocked by the pinned
+  package.
+
+#### Application examples
+
+- One-axis common API example (`examples/minimal_axis`), a dedicated CAN task, static
+  command and result storage, independent stop and recovery admission, queue health and
+  task watchdog reporting, and caller-owned headless job tables.
+- Board GPIO, SP706 watchdog supervision, mapped limits, brake, permit and supply
+  sequencing and explicit volatile drive DI assignment. `StopLine` boots in STOP and
+  latches STOP on a missed or unhealthy service.
+- Versioned, checksummed two-slot axis table in ESP NVS or Preferences, read-only startup
+  checks, reboot invalidation with operator acknowledgement and a bounded event history.
+- Runtime node table with persisted per-node roles and expected identities, and passive
+  heartbeat, EMCY and qualified TPDO monitoring of monitor-only nodes.
+- Reference repair policy: per-node presence, managed read and setting attempts, checked
+  standstill reconciliation, opt-in fault clearing and rate-limited controller recovery.
+
+#### Console
+
+- One shared bounded console for Arduino, ESP-IDF and native builds, with typed device,
+  network, motion, record, persistence, commissioning, SYNC, repair, `config`, `startup`
+  and `log` routes. `--console-fake FILE` runs it natively.
+- Terminals end with `message`, the library `Status` text or `null`.
+- Console lines hold 831 bytes (`CONSOLE_LINE_CAPACITY` 832).
+- Speeds and ramps can be given in user units (`speed VALUE RATE FRAME`, acceleration
+  forms) and send the same frames as the rpm and millisecond forms.
+- An `enable` terminal carries the raw `6064` it observed, in counts and without
+  interpretation: `enable_start_position`, `enable_word7_position` and
+  `enable_last_position`, each omitted when that observation was never accepted (backlog
+  S57). Word 7 switches the power stage on (CiA 402 transition 3), and the stepper's report
+  may move by a few counts; the enable still accepts that, and the fields show it.
+  Host-tested (`motion_console_test`).
+
+#### Python tools and the S2 bench
+
+- Python 3.10+ client and campaigns: `bench_probe.py`, `bench_scenarios.py`,
+  `bench_motion.py`, `bench_repeat.py` and `bench_session.py`. Plan and self-test modes
+  need no serial package; live use needs pyserial 3.5.
+- S2 bench tools: `s2_bench.py`, `s2_flash.py`, `s2_soak.py`, `s2_pdo.py`,
+  `s2_evidence.py`, `s2_smoke.py`, `s2_bench_console.py`, `s2_uart_compare.py`,
+  `s2_console_account.py` and `sync_watch.py`. The bench route protocol is 21.
+- `s2_bench.py --command acknowledge-standstill --acknowledge-fault` sends the `k` line's
+  optional last field (`Tk<node>,<trial>,1,1`; still protocol 21; older images refuse the
+  line at parse, before anything is sent). The route then also requires fault-free reads
+  and calls `acknowledgeFaultCleared` on the same pair. `TRIAL_STANDSTILL` adds `fault=`,
+  and its fence byte shows `faultBlocked()` as bit 3 (`08`).
+- `s2_bench.py --command position-change --change-case 9|10`: two new `Tp` cases for gate
+  Q22 case 2 (does a new set-point apply a changed ramp to the running move). They follow
+  case 5 with `6083` (9) or `6084` (10) in place of `6081`: `000F` and its cycle, the ramp
+  time from `--change-value` (1..2000 ms), the move's own `607A` again, then `003F`; HALT or
+  quick stop as for case 5. Same line fields and protocol 21; older images refuse the case
+  at parse, before anything is sent. Like cases 2 and 3, nothing writes the original ramp
+  back. Cases 1 to 8 are unchanged. Host-tested; ran on image W (2026-12-15, runs 714 and
+  717): node 2 acknowledged both new set-points and kept the running ramp; the new value
+  stayed in the object (719).
+- Bounded diagnostics: a compact RX watch, a finite 10 ms SYNC runner with loss
+  accounting, an explicit NMT Stop/Pre-operational experiment and `s2_bench.py --command
+  mixed-frames`. `sync_watch.py` counts damaged compact lines, and `PDOW_SUM`/`PDOW_ID`
+  summary lines with broken syntax or a repeated sequence, as capture gaps and runs to its
+  planned end; a damaged `PDOW_BEGIN`/`PDOW_END` or an unknown record kind still ends the
+  capture.
+- `s2_bench.py --command disarm` sends the S2 bench's `u` byte (images from 2026-12-10;
+  PONG unchanged, older images answer `UNKNOWN`). For every armed node that holds nothing
+  it gives the axis's motion, arming and record blocks (about 12 KB per node) back to the
+  heap and detaches it from the console and the runtime lane, so that later `T` routes find
+  a `RouteWork` block again in the same MCU boot. It sends nothing. An axis that holds work
+  keeps its blocks, and the `DISARM kept` or `DISARM refused` line names the reason. The
+  route session, its fences and the enable hold stay with the bench route. Once no axis is
+  left and the console holds nothing, `u` also gives the console's own three blocks (about
+  35 KB) back and the line reports `console=closed`. Otherwise `console=kept:REASON` names
+  what kept it: an axis, a commissioning helper, a kept node-setting baseline, persistence
+  attempts, the startup recipe, a held operation, SYNC, a group stop, CAN runtime work, or
+  pending input or output. The exit status still follows the axes. The next `o` or `@`
+  places a new console; its operation IDs start again at 1, and node supervision pauses
+  until then. Image M (`d1877159`) read 21,428 bytes free with a largest block of 8,192
+  after `u`, below `RouteWork`'s 9,416, which the close is meant to fix. Host-tested; not
+  yet run on the bench.
+
+#### Checked startup
+
+- Checked startup can be left without an MCU reset: `startup end` (backlog S70). It is
+  refused with a named reason (`startup_busy`, `owner_busy`, `sync_active`, `runtime_busy`,
+  `operation_retained`, `controller_inhibited`, `release_unproven`, `startup_refused`)
+  unless every controlled lane has released evidence from the last 10 s and nothing is
+  pending; `startup start continue` rechecks. It sends nothing, enables nothing, clears no
+  fault, uncertainty or report, gives each lane its earlier evidence-age cap back and logs a
+  `STARTUP` event with detail 2. On the S2 the startup-placed axes that no arming named are
+  given back (`CONSOLE startup ended; node=N detached, nothing sent`) and the raw letters and
+  `T` routes are admitted again. Observed on S2 image T (2026-12-14): refused `release_unproven`
+  after `mode` commands; after `startup start continue` it ended checked startup, and `M`,
+  `u`, read-only `T` routes on both nodes and a `TX1` arming then ran without a reset. The S2
+  console stays open after the end (`console=kept:startup`, backlog S71, fixed in the next entry).
+- S2 bench: after `startup end`, `u` gives the placed startup recipe back and closes the
+  console (backlog S71). Before, the recipe was never freed and `u` answered
+  `console=kept:startup` until the next MCU boot (image T: 20,108 bytes free, largest 7,680,
+  against 61,156/47,104 after a plain close). `ProbeConsole::setStartupPlacement` takes an
+  optional release callback; `startupKeeps` and `releaseStartup` keep a recipe that is engaged
+  or running (`startup`) or holds a `config set`/`config defaults` edit that neither
+  `config save` nor `config load` has settled (new close reason `config`). The reports and
+  `startup age` settings go with the recipe; the next `startup` or `config` line places a new
+  one, which reads the stored table again. Sends nothing. Host-tested
+  (`testStartupEndLetsConsoleClose`). Observed on S2 image U (2026-12-15): after `startup end`,
+  `u` answered `console=closed` and the heap returned to 61,148 bytes free, largest block
+  47,104; a `config set` gave `console=kept:config` until `config load`.
+- Checked startup: every flash-write refusal names its cause (backlog S31). `config save`,
+  `log save`, `log reset-test` and `record save` share `startup end`'s gate and answer its
+  reason (`startup_not_engaged`, `startup_busy`, `owner_busy`, `sync_active`,
+  `controller_inhibited`) instead of `refused`, `log_save_refused_or_failed` or
+  `flash_write_requires_released_axes_and_no_sync`. `release_unproven` is split by
+  `StartupChecks::releaseCheck`: `controller_not_ready`, `release_unchecked`,
+  `release_unresolved`, `release_route_changed`, `release_unproven` (no positive released
+  observation) and `release_stale` (released evidence only older than the 10 s budget). A
+  `release_*` reply names its lane (`"axis"`), and `release_stale` adds `age_ms` and
+  `budget_ms`. A failed `log save` answers `log_store_unavailable` or `log_save_failed`. The
+  record save now also refuses while the SYNC producer runs. Before, saves refused about
+  20 s after a startup (prompt 70 bench runs) gave no reason that told an old witness from
+  a missing one. Sends nothing new. Host-tested (`startup_checks_test`,
+  `prompt70_console_test`). Seen on image W (2026-12-15, runs 709 to 712): `config save`,
+  `log save` and `startup end` answered `release_stale` with `age_ms` and `budget_ms`
+  10000, and passed after a fresh released read.
+- Checked startup: `startup show AXIS wait` names what a lane waits for (`none`, `passive`,
+  `advance`, `read_context`, `discovery`, `queued`, `step`, `marker`, `probe`, `read`) and
+  for how long (`wait_ms`), with `passive_ms`, the window that `heard` covers
+  (`StartupChecks::wait`, `passiveUs`; backlog S63). Before, a reboot recheck behind a
+  retained `read` result waited without a word until `release ID`, and `heard=false` with
+  a 1000 ms producer heartbeat (longer than the 500 ms window) looked like a fault. The
+  record is separate because the `startup show` record has no room left. No new policy:
+  the window and the waits are unchanged. Host-tested (`startup_checks_test`,
+  `prompt70_console_test`, `testStartupWaitNamesRetainedRead`). On image W (2026-12-15,
+  run 709) the record read `passive` and then `none`. On image X (run 735) a retained read
+  of node 1 held node 2's reboot recheck as `read_context` (`wait_ms` 871 to 8649) until
+  `release`.
+
+### Changed
+
+#### Firmware and S2 bench
+
+- The example firmware can hand off a new RPDO in the same service pass.
+  It checks the time again to avoid dispatching after the cutoff.
+- The S2 runner accepts plain-language confirmation or `--attended` for
+  commands in an attended sequence. No trial code is required from the
+  operator. Missing shaft and wiring observations remain unrecorded.
+- The ESP-IDF S3 probe now uses size optimization, as the S2 probe does.
+  This keeps the console within the default 1 MiB application partition.
+
+#### Migration from earlier development snapshots
+
+**Core and Lichuan profile**
 
 - `prepareEnable`, `validateEnable`, `prepareModeSelect` and `prepareRelease`, and the
   matching `AxisSession` requests and `ProbeMotion::setEnablePrerequisites`, take a
@@ -88,8 +535,6 @@ Core and Lichuan profile:
   `source`). `RAMP_LAW_MAXIMUM_MS` is removed; use `MOVE_RAMP_LAW_MAXIMUM_MS` (1000 ms)
   or `VELOCITY_RAMP_LAW_MAXIMUM_MS` (2000 ms). `RampUse` moved to `Settings.h`.
 - `prepareRpdoControlword` takes the actual current node epoch.
-- `EnableStart::RELEASED` replaces `RELEASED_BY_RECORDED_STOP`, which remains a
-  deprecated alias with the same value.
 - `DriverObservation::softLimitEntries` and `IoObservation::outputEntries` are
   `uint16_t`, with `softLimitEntriesWidth` and `outputEntriesWidth` giving the reply size.
 - `prepareDriverSettings`, `prepareSoftLimitSettings`, `prepareIoSettings` and
@@ -97,11 +542,7 @@ Core and Lichuan profile:
   `prepareIoSettings` and `prepareControlSettings` also take a `const ReadContext& state`
   after `prior`. `prepareDriverSettings` refuses a failed or uncertain state read, and
   `CLOSED_LOOP` is refused while the prior `2501` reads zero.
-- `prepareDirectionSettings`, `DirectionSettings` and `DefaultDirection` are removed;
-  `2200` stays gated and `getDriver` still reads it.
 - `LICHUAN_C::SettingsReservation` is renamed `AxisReservation`, with no alias.
-- `LICHUAN_C::ObjectDescriptor.ownerPrompt` is removed. Rebuild the library and every
-  consumer together.
 - `NativeRateBasis`: the default `COMMAND_INCREMENTS` keeps the old behavior, so a
   Lichuan rpm caller must set `MOTOR_TURNS` with `MINUTE`. Wrapped angle requests follow
   `supportedRelativeBases`, whose default 0 rejects them.
@@ -133,7 +574,7 @@ Core and Lichuan profile:
   owner finished in its window is no longer `MISSED_DEADLINE` when the application reads
   it late. A completion built without the time keeps the earlier rule.
 
-Bus package and owner:
+**Bus package and owner**
 
 - The owner moved from `examples/common` to `adapters/owner`: namespace
   `MotorControlCANOwner`, target `MotorControlCAN::CanBusOwner`.
@@ -147,7 +588,7 @@ Bus package and owner:
 - Capacity macros are set once per application build; units built with different values
   fail to link.
 
-Examples, console and tools:
+**Examples, console and tools**
 
 - A configured shared image boots `INACTIVE` and never starts the controller by itself.
   `FirmwareBootStatus` moved to `FirmwareProbe.h` and was renumbered (`RUNNING` is 9).
@@ -164,9 +605,96 @@ Examples, console and tools:
   built at 3,000,000 need `--baud 3000000`; older images at 115200 need `--baud 115200`.
 - `node-setting set ... dip=RECORD:STATE` replaces `dip-off=RECORD`.
 - `ProbeMotion::cancelNormal` refuses a running velocity run; use `stop normal|fast`.
+
+#### Drive checks and motion
+
+- The enable observation ignores `6041` bit 10 (`STATUS_EN86_ZERO_SPEED`), which word 6
+  clears on the specimens.
+- QUICK_STOP completes as `OBSERVED` on the measured release (mode 1, `2100` released,
+  not running and no alarm, `6041` low bits `000`), or on two consecutive cycles with `606C` zero and `6064` unchanged when
+  `2100` still reports running. A mode 3 quick stop settles on the released standstill.
+  The standstill rule previously completed on one zero cycle; both cycles must now read
+  zero.
+- A checked stop that succeeds with completion OBSERVED clears the move fence.
+  `AxisSession::requestStop` uses the freshest complete report it holds, and a fresh
+  running report or none takes the best-effort `000B`.
+- `prepareClearAlarm` supports `AlarmClearMethod::CONTROLWORD_BIT7` (now the default) and
+  `OBJECT_2301`, and admits mode 3. On two specimens of one firmware the controlword reset
+  cleared `FF05` in mode 3 in 11 of 11 trials against 8 of 9 for `2301`. A mode 3 cycle
+  completes with low bits `000`, alarm and running clear and `6041` bits 3 and 7 clear.
+- Switch-ready motion: position, finite velocity and homing require fresh, same-axis DI
+  and drive soft-limit evidence by default, with an explicit opt-out that is retained with
+  the start. Added DI configuration snapshots, one-field volatile restoration and an
+  optional host-coordinate velocity travel guard. The measured-count read option accepts
+  the observed two-byte `6099:00` response.
+- `prepareAccelerationRamp` documentation: a move too short to reach its speed is no longer
+  called inference. Observed on S2 image V (2026-12-15, node 2, camera): two such moves ran
+  as triangles at acceleration = commanded speed / ramp time, `6064` within 1.5 counts RMS
+  of that law. Behavior is unchanged.
+
+#### Supervision, SYNC and bench tools
+
+- `NodeSupervisor::probeDue` (example) also probes a row of any presence but Disabled
+  whose route is still unresolved, so a replugged node can return to Online. Host-tested
+  only.
+- Examples progress the SYNC schedule after the owner turn and after the last admission
+  of each pass (`ProbeConsole::serviceSync`, `FirmwareProbe::dispatchAdmitted`).
+  `sync latency` reports consumption delay and slot age.
+- `s2_flash.py --flash` and `--reset` require released-and-still evidence of each node
+  (or the owner's attended statement) and verify the boot banner. `s2_bench.py` records
+  an unrequested restart as an alert.
+
+#### Checked startup policies
+
+- Checked startup: each configuration group the recipe reads after the identity has an
+  `ExpectPolicy`: `off`, `report` (a difference is listed but never blocks), `exact` (blocks
+  on any difference) or `range` (6083/6084 ramp times and the 1017 heartbeat word only;
+  blocks outside inclusive bounds). Before, every enabled comparison was exact and blocked
+  motion, so a test bench whose ramps and heartbeat had changed (S2, 2026-12-14: 6083/6084
+  500 against the recipe's 100) could not pass checked startup. The default recipe now
+  reports every group; the product identity is still compared exactly. Settings record
+  schema 3 stores the policies and the ranges `accel_min_ms`, `accel_max_ms`,
+  `decel_min_ms`, `decel_max_ms`, `heartbeat_min` and `heartbeat_max` in the former reserved
+  tail (same record size); schema 1 and 2 records load with enabled comparisons as `exact`.
+  `startup show` adds `blocking_count`; `startup mismatch` adds `policy` and `maximum`.
+  Sends nothing new. Host-tested (`startup_checks_test`, `prompt70_settings_test` with a
+  frozen schema 2 record, `prompt70_console_test`). Observed on S2 image V (2026-12-15): the
+  stored schema 2 table loaded as `exact` and blocked both lanes; set to `report` and saved
+  as schema 3, both lanes passed with the differences listed and `blocking_count` 0; a
+  `range` that excluded the drive's 6083 value blocked and a wider one passed.
+
+### Deprecated
+
+- `EnableStart::RELEASED` replaces `RELEASED_BY_RECORDED_STOP`, which remains a
+  deprecated alias with the same value.
+- `PersistenceReview::routeBackRecord` is deprecated. `backupRecord` covers the
+  recommissioning route. `NodeSettingReview::routeBackRecord` remains required.
+
+### Removed
+
+- `prepareDirectionSettings`, `DirectionSettings` and `DefaultDirection` are removed;
+  `2200` stays gated and `getDriver` still reads it.
+- `LICHUAN_C::ObjectDescriptor.ownerPrompt` is removed. Rebuild the library and every
+  consumer together.
 - `firmwareStackFreeBytes` is removed from `examples/common/EspProbeMain.h`.
 - `scripts/s2_bench.py` needs `--campaign PATH` for motion routes;
   `--released-by-recorded-stop` is removed.
+
+### Fixed
+
+#### Startup, drive state and bench tools
+
+- Fixed an RPDO that could remain pending after the transport retired the
+  frame and its last possible report. A submitted frame without a report
+  now ends with an uncertain transport error.
+- Fixed a second-axis memory refusal in the S2 bench console. The owner
+  formats replies on its task stack and retains unsent output separately.
+- Fixed intermittent startup refusals after reading PDO configuration.
+  Each map read now uses a newer operation number than earlier reviewed
+  transfers on that channel.
+- Fixed a startup check that could interrupt RPDO configuration after all seven
+  writes reached a drive. The recheck now waits for the readbacks on that node.
+  Motion stays blocked until the new configuration has been reviewed.
 - `scripts/s2_evidence.py` gives an `s2_pdo.py` session directory (`session.json` naming
   `pdo-session`, no `request.json`) the verdict `unsupported` and exit status 1 instead of
   judging it as one `s2_bench.py` request; `s2_pdo.py analyze` reads those. An `END comm` or
@@ -186,423 +714,16 @@ Examples, console and tools:
   parsed and lets the reprint decide; when no copy parses, or for an NMT result, it sends
   one `r` and still ends the plan. J1 on `fbb506ac` (prompt 66 g13) lost header bytes on the
   console and left its PDO record held, so the next `J` was refused (backlog S39).
-
-### Package, build and verification
-
-- Native C++11 package with a relocatable CMake install, version file, optional ESP-IDF
-  component registration and an allowlisted source export (`scripts/export_package.py`).
-  `Version.h` is generated from `library.json`.
-- `<MotorControlCAN/MotorControlCAN.h>` includes every installed core header, including
-  the operation, CANopen and discovery headers. Profile headers are included separately.
-- Optional bus source package (`scripts/export_package.py --component bus`), version
-  matched to the core, with `CanopenNode`, `CanBusOwner` and `Twai` components for native
-  CMake, ESP-IDF and PlatformIO consumers. PlatformIO checks the bus version against the
-  core header the compiler uses.
-- Configurable adapter capacity in `adapters/canopennode/Capacity.h`:
-  `MOTORCONTROLCAN_SDO_CHANNELS` (default 2), `MOTORCONTROLCAN_OWNER_REQUESTS`
-  (max(6, channels + 4)), `MOTORCONTROLCAN_OWNER_PRODUCERS` (max(4, channels + 2)),
-  `MOTORCONTROLCAN_PDO_ROUTES` (8) and `MOTORCONTROLCAN_DISCOVERY_TARGETS`
-  (min(channels, 2)), set through CMake cache variables, `Kconfig.capacity` or PlatformIO
-  `build_flags`. `CapacityLinkTag` makes a mixed build fail to link on GCC and Clang,
-  including ESP32-S2, ESP32-S3 and Linux ELF builds.
-- `scripts/verify.py --mode quick|full` runs the native tests, exported and installed
-  consumers, generated-file checks and strict Doxygen 1.13.2. It builds with one job per
-  usable CPU; `--jobs N` overrides it.
-- The README consumer is self-contained and checked against the exported, relocated
-  install. Relative CMake `-D` path arguments are quoted so the commands work in
-  PowerShell.
-
-### Common axis interface and units
-
-- Added a portable per-axis interface for enable, release, mode selection, absolute,
-  relative and angle moves, finite velocity, homing, stops and typed reads. Applications
-  can inspect native operation evidence through the selected profile. The Lichuan session
-  lives in the optional owner target.
-- `AxisSession::getFeedback` returns exact motor turns from the feedback zero and motor
-  turns per second. Lichuan applications supply separate position and rate calibration.
-- Exact rational units, independent command, feedback, gear and lead scales, every integer
-  rounding policy and checked quantization (`Units.h`, `Axis.h`).
-- `AccelerationRequest`, `PreparedRampTime` and `prepareRampTime` convert an acceleration
-  into the ramp time between rest and a prepared speed in exact arithmetic, and refuse
-  rather than clamp.
-- `NativeRateBasis` and the frozen `PreparedVelocityTarget::rateBasis` and `rateTime`
-  make rates quantize once, in the destination unit.
-- A fresh native-known witness outside the soft limits may recover toward the range when
-  both endpoints land inside (DEC-6). This deliberately differs from MotorControl-RS.
-
-### Drive state: enable, release and mode
-
 - A measured enable now rejects state acquired before the supplied controlword
   acknowledgement. A fresh enabled report after the last acknowledged 000F
   can still answer without a new identity read or another enable word.
-- Added a separately reviewed `DriverGroup::HALT_OPTION` upload. Rebuild consumers
-  for the new `DriverObservation::haltOptionRaw` signed field. The ordinary
-  console refuses `driver read halt-option` under Q20.
 - An expired named stop policy can no longer acquire a new best-effort deadline
   from the board runtime.
-
-- `ActionKind::SELECT_MODE`, `prepareModeSelect` and `AxisSession::requestModeSelect`
-  write `6060` = 1, 3 or 6 and settle on `6061`, from the released standstill only.
-- `EnableGate::MEASURED` opens the regular mode 1 enable from the reviewed record (177
-  successful enables on two specimens, one firmware). `EnableStart::POWER_UP` and
-  `EnableStart::RELEASED` name the admitted starts. With `latestControl`, an already
-  enabled drive is answered at preparation with `alreadyEnabled` and nothing sent.
-- `ActionKind::RELEASE`, `prepareRelease` and `classifyRelease` release the drive by the
-  measured table: `8437`/`0001` in mode 1 sends `0x0006`; `8033`/`0001` in mode 3 with
-  `2500=1` sends `0x0000`; `8010`/`0001` in mode 3 sends `0x0080`; a released drive sends
-  nothing. `ReleaseExperiment`, off by default, admits `0x0000` or `0x0006` from an
-  unmeasured report. A report with `6041` bit 3 or bit 7 is refused as an alarm.
-- Identity policy: a product field (`1000`, `1018:01`, `1018:02`, `2000`) that differs
-  from the reference refuses with `UNSUPPORTED` before any TX; a firmware field (`1009`,
-  `100A`, `1018:03`, `2001`) only sets `firmwareUnqualified`. `checkIdentity`,
-  `IdentityCheck`, `IdentityReference`, `documentedIdentity()` and `measuredIdentity()`
-  expose the comparison; a documented-only match is `UNCONFIRMED`.
 - After a released start, word 15 waits for two equal cycles that each begin at least
   `wordSevenSettleUs` after word 7's acknowledgement. This fixed enables ending
   `OBSERVATION_SCOPE` at short intervals, where word 7 moves the `6064` report briefly.
-- Enable-fault guards for the CL86-C: moves and finite velocity check the measured
-  subdivision against a 2.5 MHz project pulse-rate margin; a failed enable whose word 7
-  was acknowledged and word 15 stayed unsent retains release evidence; applications get a
-  typed advisory for unexpected speed at word 7 or an associated over-limit `FF05`.
-- The enable observation ignores `6041` bit 10 (`STATUS_EN86_ZERO_SPEED`), which word 6
-  clears on the specimens.
 
-### Stops
-
-- `prepareStop`, `nextAction` and `advanceAction` accept the DEC-8 mode 1 predecessors
-  and the mode 3 `000F` running row. `BestEffortStop` sends only `000B` and reports
-  `STOP_SENT_UNCONFIRMED`; a transmitted frame is not a stopped drive.
-- QUICK_STOP completes as `OBSERVED` on the measured release (mode 1, `2100` released,
-  not running and no alarm, `6041` low bits `000`), or on two consecutive cycles with `606C` zero and `6064` unchanged when
-  `2100` still reports running. A mode 3 quick stop settles on the released standstill.
-  The standstill rule previously completed on one zero cycle; both cycles must now read
-  zero.
-- A checked stop that succeeds with completion OBSERVED clears the move fence.
-  `AxisSession::requestStop` uses the freshest complete report it holds, and a fresh
-  running report or none takes the best-effort `000B`.
-- `AxisSession::acknowledgeStandstill` clears the move, velocity and homing stop fences
-  on one fresh read, or on two complete SDO reads that admit `2100` running still latched
-  (as both specimens report after a moving quick stop: `2100=0015`, `6041=C050`). It sends
-  nothing. Observed on 2026-12-08: the bench `Tk` route cleared node 1's velocity fence
-  after a `DEADLINE` quick stop with SDO uploads only, and the next run needed no MCU reset.
-- With `StopPolicy::attendedExperiment`, `validateHaltedVelocityReport` (after an MCU
-  restart) and `validateHaltedVelocityQuickStop` (after a velocity run's own HALT) allow
-  one unqualified `000B` from a drive halted at `9437`/`0001`. It clears no fence.
-- Per-axis stops, and an example group stop (`GroupStop`), keep an independent result for
-  every axis.
-- Wired stop input: `prepareStopInput`, `getStopInputs` and `getStopInputLevels`
-  (`StopInput.h`) assign one DI to stop (function 5) or emergency stop (function 6) with
-  its polarity through the ordinary volatile DI write, and read the assignment and the
-  `2101` level. `Capabilities::stopInput` and `Capability::STOP_INPUT` report support.
-  The drive's reaction to either function is unmeasured.
-
-### Fault clear and device counter
-
-- `prepareClearAlarm` supports `AlarmClearMethod::CONTROLWORD_BIT7` (now the default) and
-  `OBJECT_2301`, and admits mode 3. On two specimens of one firmware the controlword reset
-  cleared `FF05` in mode 3 in 11 of 11 trials against 8 of 9 for `2301`. A mode 3 cycle
-  completes with low bits `000`, alarm and running clear and `6041` bits 3 and 7 clear.
-- `AlarmCodeLink` stays `UNRESOLVED`: the library does not claim which fault a cleared
-  code belonged to. `ActionContext::valueOneMayRemain` reports a clear that may have left
-  value 1 written.
-- `prepareSetDevicePosition` zeroes the device counter only, keeps a `CounterBaseline`
-  and withdraws host origins, references and prepared targets first.
-- `AxisSession::requestClearAlarm` and `requestCounterZero`; `clearBlocked()` and
-  `faultBlocked()` refuse later requests, except a stop, after an uncertain clear or a
-  fault withdrawal.
-- `AxisSession::acknowledgeFaultCleared` lifts `faultBlocked()` on the application's explicit
-  decision, without a new session object or an MCU restart. Before it, every routed drive
-  fault (for example an EMCY during a velocity run, bench runs 171 to 209 on 2026-12-10)
-  needed an MCU restart. It needs two complete SDO reads taken after the session's
-  latest write and after the routed fault. Both must report the drive released at rest, as
-  for the two-read `acknowledgeStandstill`, and `1001` 0, `603F` 0, the `2100` alarm bit
-  clear and `6041` bits 3 and 7 clear. It sends nothing and clears no fault. It is refused
-  while an operation is active and while `clearBlocked()` stands. The possible-motion fences
-  keep their own acknowledgment. The reads cannot show a drive-internal state that they do
-  not report, such as backlog S21's enable fault after `FF05`; the application takes that
-  responsibility. Host-tested; not yet run on the bench.
-
-### Position moves and homing
-
-- `prepareMoveAbsolute`, `prepareMoveRelative` and `prepareMoveAngle`, with `nextMove`,
-  `advanceMove` and `AxisSession::requestMove`, `requestMoveRelative` and
-  `requestMoveAngle`. Each move needs supplied acceptance and completion evidence; a
-  relative move needs a fresh idle witness of its `RelativeBase`.
-- `validateMoveAdmission` rechecks admission without changing state and refuses at
-  `now >= deadline`. `AxisSession::preflight` takes the application's `driveFault` fact;
-  call it from `Transport::beforeTransmit`.
-- `retireMotionParameters` retires retained motion-parameter contexts before a new
-  download may transmit.
-- Switch-ready motion: position, finite velocity and homing require fresh, same-axis DI
-  and drive soft-limit evidence by default, with an explicit opt-out that is retained with
-  the start. Added DI configuration snapshots, one-field volatile restoration and an
-  optional host-coordinate velocity travel guard. The measured-count read option accepts
-  the observed two-byte `6099:00` response.
-- Conditional homing: `prepareHome`, `nextHome`, `advanceHome` and `getHomeReference`,
-  with explicit mode 6 enable and interrupt. Homing gates stay closed by default; no
-  physical homing is qualified.
-- Optional move and home observation deadlines, move deadline estimates, immutable
-  replacement deadlines and per-kind evidence ages. Qualified TPDO fields can supply
-  decisions with their acquisition window; incomplete evidence falls back to SDO.
-- `prepareAccelerationRamp` documentation: a move too short to reach its speed is no longer
-  called inference. Observed on S2 image V (2026-12-15, node 2, camera): two such moves ran
-  as triangles at acceleration = commanded speed / ramp time, `6064` within 1.5 counts RMS
-  of that law. Behavior is unchanged.
-
-### Finite velocity
-
-- Conditional finite velocity lifecycle with exact signed rpm preparation, a duration
-  fixed at preparation, bounded polling and its own stop through `AxisSession`.
-  `VelocityGate` is `CLOSED` by default, `ATTENDED_EXPERIMENT` (60 rpm, 20 s) or
-  `MEASURED`.
-- `VelocityOptions::enableWindowUs` and `enableSpacingUs` bound the wait for the enable
-  report after word 15. `stopPollIntervalUs` sets the poll interval of the run's own stop
-  at or after `stopDueUs`, and `velocityStopIntervalUs(run)` reports it. Observed: at
-  30 rpm the run's quick stop confirmed on two checks before the deadline at 1700 ms and
-  4500 ms; at 2000 rpm and 4500 ms the first check still read the drive turning and the
-  run ended `DEADLINE`, so a stop from speed needs a shorter interval.
-- `VelocityEvidence::rangeProbe` (up to 6000 rpm, ramps of at least 200 ms) and
-  `reverseProbe` (negative rates as two's complement `60FF`, 2 rpm sign margin) under the
-  attended experiment. A probe run qualifies nothing.
-- Every run requests its stop when `606C` exceeds the command by more than a fifth plus
-  10 rpm.
-- After a final enable that may have reached the drive with no confirmation,
-  `velocityNeedsStop()` reports the outstanding stop; `validateVelocityStop`,
-  `prepareVelocityStop` and `advanceVelocityStop` send it.
-- `prepareAccelerationRamp` converts an acceleration into Lichuan ramp times only inside
-  the ramp law measured on both specimens (`docs/bench/20261127-p60-ramp-analysis`):
-  moves at 2..300 rpm with `6083` 100..1000 ms, velocity at 6..3000 rpm with
-  200..2000 ms. Shorter native times stay available in milliseconds. Changes of a run
-  whose ramps came from an acceleration are refused (`RAMP_CHANGE`).
-- `prepareSubdivisionSettings` writes `2201` alone in 400..51200.
-
-### Changes during motion
-
-- Explicit, evidence-gated positive velocity changes keep the preparation-time duration
-  and the run's own stop.
-- Absolute set-point replacement with speed and ramp changes, retaining the original and
-  replacement results; one replacement may be outstanding. Relative, reversed, zero and
-  sign-changing replacements are refused.
-- A run admitted under a bound measured record refuses replacements and velocity changes.
-
-### Reads and settings
-
-- Lichuan C: `CommunicationGroup::RPDO_COB_ID` and `TPDO_COB_ID` (with `ReadKind`) read one
-  `1400..1403:01` or `1800..1803:01` COB-ID word alone, through the same reviewed object row
-  and one-use upload review (Q20) as the full communication records. Only
-  `CommunicationObservation::communication.cobIdRaw` is published; the other fields stay
-  zero. Host-tested.
-- Typed Lichuan reads for identity, state, communication, driver, digital I/O, PDO
-  configuration, homing, persistence (`2300`) and control/tuning groups, through
-  `prepare...Read`, `next...` and `advance...` with checked getters.
-  `interpretStatusword`, `StatusIndications` and the reviewed `2100` monitor masks
-  decode state without a read context.
-- `ReadOptions::countWidths` (`MEASURED_U16` for `607D:00` and `60FE:00`) and
-  `identityWidths` (`MEASURED_U8` for `1009` and `100A`) accept the widths the specimens
-  return. `ReadEffect::ACCEPTED_UNQUALIFIED` marks DEC-1 accepted reads.
-- Typed settings: driver settings (`prepareDriverSettings`), soft limits
-  (`prepareSoftLimitSettings`, `2202`), DI function and polarity, the loop selector
-  (`2500`), subdivision (`2201`) and position speed and ramps. Each requires a reservation, a fresh clean state read and
-  readback, and refuses on a running, alarmed or undocumented `2100` report. The `2500`
-  write may act on an energized drive.
-- The remaining tuning writes, DO functions and polarity, `2200`, `607D` and `6060`
-  writes stay gated, with the closing observation stated in the guides.
-- Lichuan object headers are generated from one reviewed ledger: compact `Objects.h`,
-  optional descriptive strings in `Catalogue.h`, and reviewed passive layouts with
-  unverified EDS templates in `Pdo.h`.
-
-### Persistence, node setting, bitrate and command RPDO
-
-- `prepareSave` and `prepareFactoryRestore` write `2300` once; an acknowledgement is not
-  persistence. `PersistenceReview::guards` makes the fixture, firmware, procedure and
-  authorization reviews optional settable guards (off by default) and keeps the backup
-  guard on for a factory restore. `validatePersistenceReview` checks them;
-  `routeBackRecord` is deprecated.
-- Example backup record (`ConfigurationRestore.h`): `recordBackupGroup`, `compareBackup`
-  and `prepareBackupReapply`. A factory restore is refused unless `2100` reports released.
-- Node setting (`prepareNodeSetting` and related calls): one explicit `2203` write for
-  node 1..127 with a baseline read, readback, bounded confirmation slots and a restore of
-  the recorded baseline. An acknowledgement is not activation.
-- Bitrate procedure: `TwaiAdapter::selectRecoveryBitrate` and console
-  `bitrate reopen 125000|250000|500000|1000000` restart the controller at a new bitrate
-  as a new transport epoch. 50 kbit/s has no DIP setting and is refused. The S2 bench
-  console accepts the line too (2026-12-11); its `o` line and discovery scan then use the
-  running bitrate. Observed on the S2 with both drives, 2026-12-11 (B13): 1 Mbit/s to
-  500 kbit/s and back, with identity reads and discovery at 500 kbit/s.
-- Command RPDO: `prepareRpdoConfiguration` maps exactly `6040:00` to RPDO 1..4
-  (transmission types 254 and 255, CiA 301 identifier ranges only) with readback;
-  `prepareRpdoControlword` and `CanBusOwner::admitRpdo` send one `0006` or `000B` frame.
-  `0006` by its generic CiA 402 meaning disables and is not a stop; the drive's reaction
-  is unmeasured.
-- Heartbeat commissioning `1017` raw 0 to 1000 with readback and epoch migration
-  (`SdoClient::configurationEligible`). Fixed TPDO1 configuration with the event timer
-  `1800:05` raw 0 or 100 (`Tpdo1ConfigurationRequest`).
-- Application capture and re-application of recorded `6081`, `6083` and `6084`.
-
-### Measured records
-
-- `profiles/lichuan_c/Records.h`: `MeasuredRecord` for enable, position completion and
-  velocity, in a one-line `v=1` text form with a CRC-32 (`encodeRecord`, `decodeRecord`,
-  `validateRecord`). `checkRecordMove`, `checkRecordVelocity` and `checkRecordEnable`
-  check a request; `makeMoveEvidence`, `makeVelocityEvidence` and `makeEnableEvidence`
-  build the evidence a record opens.
-- Records attach through `ProbeMotion` and the console (`record load|show|use|drop|save|restore`),
-  with `RecordStore`, `FileRecordStore` and `EspRecordStore` storage hooks.
-- Three reviewed records in `docs/records`: mode 1 enable, relative moves and forward
-  velocity. The velocity record's `2201=1000` is INFERRED, so it opens nothing
-  (`RecordCheckError::BASIS`). No absolute position or homing record exists.
-
-### CANopen services and the CAN owner
-
-- Pure CANopen SDO request and reply envelopes, expedited and segmented transfers up to
-  32 bytes, abort codes, NMT requests, heartbeat, boot-up and EMCY codecs, and checked PDO
-  layouts. Classical CAN framing keeps 11/29-bit identifiers and data/RTR; BRS and ESI
-  are rejected.
-- Bounded CANopenNode SDO lifecycle with unique channel slots, reconciliation of late
-  replies, explicit drain markers and NMT versus SDO service eligibility.
-- `CanBusOwner`: one owner per interface with copied admission, per-axis reservations,
-  urgent work per channel, best-effort stops, cancellation, recovery, passive health,
-  statistics and bounded diagnostics.
-- A checked SDO reply received with time bounds qualifies service evidence under the same
-  rules as an exact capture.
-- Binding-specific SDO response timeouts with finite queue, pending-transmit and reply
-  cutoffs; the console `timing` route shows the binding policy.
-- Discovery: `Discovery.h` inventory and capability queries for the implemented profile,
-  a checked minimal probe, explicit host selection and the example `DiscoveryScan` for
-  bounded passive and active scans.
-- Protocol domains: fixed identifier plans and one-shot raw work on the owner's
-  interface. Shared plans check CANopen claims; an exclusive plan reserves the whole
-  standard identifier space and blocks CANopen configuration and TX. On 2026-12-05 both
-  specimens ignored the five reviewed non-CANopen test frames; that is one observation,
-  not a qualification.
-- `TwaiAdapter::startedEpoch()` reports the transport epoch the controller runs at.
-
-### Communication self-repair and health
-
-- After a response timeout the owner stages one client abort `0x05040000`. The terminal
-  stays `TIMEOUT` and the route unresolved.
-- `SdoReusePolicy` per binding: `ACCEPTED_RISK_WITH_MARKER` (default; the owner reads
-  `1000:00`, then `1018:01` to `1018:03`, as a marker), `ACCEPTED_RISK_WITHOUT_MARKER` or
-  `NONE`. Its premises are accepted, not established (Q18). `reuseStopped`,
-  `reacceptReuse` and `acceptedCorrelation` report and control it.
-- Each owner terminal carries one evidence class: `ANSWERED`, `ANSWERED_WITH_ERROR`,
-  `NO_ANSWER` or `LOCAL_END`. Saturating counters, per-node presence observations and
-  `TwaiAdapter::readErrorCounters` are bus evidence only.
-- TX lifetime (`DEFAULT_TX_LIFETIME_US`, 100 ms): an unreported frame is counted and the
-  interface enters NO_LISTENER, which refuses ordinary admission while stops and markers
-  stay admissible.
-- `recover()` is the single restart entry point for bus-off, receive overflow and TX
-  expiry. Nothing retries, replays or restarts by itself.
-- `RetryClass` (N, R, W, M) on every prepared operation, for the application's retry
-  policy.
-- `NodeSupervisor::probeDue` (example) also probes a row of any presence but Disabled
-  whose route is still unresolved, so a replugged node can return to Online. Host-tested
-  only.
-
-### SYNC and PDO
-
-- Finite host SYNC schedule with a fixed origin, its own owner capacity and the
-  conditional TPDO1 transmission type 1 or 255. A slot ends the schedule with
-  `MISSED_DEADLINE` when the owner has not finished it before its cutoff; the owner
-  stamps each SYNC terminal with its processing time, and the next slot's window is
-  never extended (backlog S33).
-- Passive PDO observation with qualified delivery time; a confirmed map and a new host
-  epoch do not qualify delayed samples on a reused route.
-- Examples progress the SYNC schedule after the owner turn and after the last admission
-  of each pass (`ProbeConsole::serviceSync`, `FirmwareProbe::dispatchAdmitted`).
-  `sync latency` reports consumption delay and slot age.
-
-### TWAI adapter and firmware
-
-- ESP32-S2 and ESP32-S3 TWAI adapter for ESP-IDF 5.5.5 (`TwaiSubmit` results, hardware
-  retransmission with `fail_retry_cnt=-1`, a received DLC of 9..15 read as eight bytes).
-  `IdfTwaiDriver::setOwnerWake` wakes the owner task on TX done and RX.
-- The shared ESP-IDF images run at 240 MHz; the S2 bench image uses a 16 KB instruction
-  cache. The firmware task stack is 16384 bytes.
-- Thin Arduino and ESP-IDF entry points share one application; Arduino 3.3.11 /
-  ESP-IDF 5.5.5 (pioarduino 55.03.311). Arduino for the S2 is blocked by the pinned
-  package.
-
-### Application examples
-
-- One-axis common API example (`examples/minimal_axis`), a dedicated CAN task, static
-  command and result storage, independent stop and recovery admission, queue health and
-  task watchdog reporting, and caller-owned headless job tables.
-- Board GPIO, SP706 watchdog supervision, mapped limits, brake, permit and supply
-  sequencing and explicit volatile drive DI assignment. `StopLine` boots in STOP and
-  latches STOP on a missed or unhealthy service.
-- Versioned, checksummed two-slot axis table in ESP NVS or Preferences, read-only startup
-  checks, reboot invalidation with operator acknowledgement and a bounded event history.
-- Runtime node table with persisted per-node roles and expected identities, and passive
-  heartbeat, EMCY and qualified TPDO monitoring of monitor-only nodes.
-- Reference repair policy: per-node presence, managed read and setting attempts, checked
-  standstill reconciliation, opt-in fault clearing and rate-limited controller recovery.
-
-### Console
-
-- One shared bounded console for Arduino, ESP-IDF and native builds, with typed device,
-  network, motion, record, persistence, commissioning, SYNC, repair, `config`, `startup`
-  and `log` routes. `--console-fake FILE` runs it natively.
-- Terminals end with `message`, the library `Status` text or `null`.
-- Console lines hold 831 bytes (`CONSOLE_LINE_CAPACITY` 832).
-- Speeds and ramps can be given in user units (`speed VALUE RATE FRAME`, acceleration
-  forms) and send the same frames as the rpm and millisecond forms.
-- An `enable` terminal carries the raw `6064` it observed, in counts and without
-  interpretation: `enable_start_position`, `enable_word7_position` and
-  `enable_last_position`, each omitted when that observation was never accepted (backlog
-  S57). Word 7 switches the power stage on (CiA 402 transition 3), and the stepper's report
-  may move by a few counts; the enable still accepts that, and the fields show it.
-  Host-tested (`motion_console_test`).
-
-### Python tools and the S2 bench
-
-- Python 3.10+ client and campaigns: `bench_probe.py`, `bench_scenarios.py`,
-  `bench_motion.py`, `bench_repeat.py` and `bench_session.py`. Plan and self-test modes
-  need no serial package; live use needs pyserial 3.5.
-- S2 bench tools: `s2_bench.py`, `s2_flash.py`, `s2_soak.py`, `s2_pdo.py`,
-  `s2_evidence.py`, `s2_smoke.py`, `s2_bench_console.py`, `s2_uart_compare.py`,
-  `s2_console_account.py` and `sync_watch.py`. The bench route protocol is 21.
-- `s2_bench.py --command acknowledge-standstill --acknowledge-fault` sends the `k` line's
-  optional last field (`Tk<node>,<trial>,1,1`; still protocol 21; older images refuse the
-  line at parse, before anything is sent). The route then also requires fault-free reads
-  and calls `acknowledgeFaultCleared` on the same pair. `TRIAL_STANDSTILL` adds `fault=`,
-  and its fence byte shows `faultBlocked()` as bit 3 (`08`).
-- `s2_bench.py --command position-change --change-case 9|10`: two new `Tp` cases for gate
-  Q22 case 2 (does a new set-point apply a changed ramp to the running move). They follow
-  case 5 with `6083` (9) or `6084` (10) in place of `6081`: `000F` and its cycle, the ramp
-  time from `--change-value` (1..2000 ms), the move's own `607A` again, then `003F`; HALT or
-  quick stop as for case 5. Same line fields and protocol 21; older images refuse the case
-  at parse, before anything is sent. Like cases 2 and 3, nothing writes the original ramp
-  back. Cases 1 to 8 are unchanged. Host-tested; ran on image W (2026-12-15, runs 714 and
-  717): node 2 acknowledged both new set-points and kept the running ramp; the new value
-  stayed in the object (719).
-- `s2_flash.py --flash` and `--reset` require released-and-still evidence of each node
-  (or the owner's attended statement) and verify the boot banner. `s2_bench.py` records
-  an unrequested restart as an alert.
-- Bounded diagnostics: a compact RX watch, a finite 10 ms SYNC runner with loss
-  accounting, an explicit NMT Stop/Pre-operational experiment and `s2_bench.py --command
-  mixed-frames`. `sync_watch.py` counts damaged compact lines, and `PDOW_SUM`/`PDOW_ID`
-  summary lines with broken syntax or a repeated sequence, as capture gaps and runs to its
-  planned end; a damaged `PDOW_BEGIN`/`PDOW_END` or an unknown record kind still ends the
-  capture.
-- `s2_bench.py --command disarm` sends the S2 bench's `u` byte (images from 2026-12-10;
-  PONG unchanged, older images answer `UNKNOWN`). For every armed node that holds nothing
-  it gives the axis's motion, arming and record blocks (about 12 KB per node) back to the
-  heap and detaches it from the console and the runtime lane, so that later `T` routes find
-  a `RouteWork` block again in the same MCU boot. It sends nothing. An axis that holds work
-  keeps its blocks, and the `DISARM kept` or `DISARM refused` line names the reason. The
-  route session, its fences and the enable hold stay with the bench route. Once no axis is
-  left and the console holds nothing, `u` also gives the console's own three blocks (about
-  35 KB) back and the line reports `console=closed`. Otherwise `console=kept:REASON` names
-  what kept it: an axis, a commissioning helper, a kept node-setting baseline, persistence
-  attempts, the startup recipe, a held operation, SYNC, a group stop, CAN runtime work, or
-  pending input or output. The exit status still follows the axes. The next `o` or `@`
-  places a new console; its operation IDs start again at 1, and node supervision pauses
-  until then. Image M (`d1877159`) read 21,428 bytes free with a largest block of 8,192
-  after `u`, below `RouteWork`'s 9,416, which the close is meant to fix. Host-tested; not
-  yet run on the bench.
-
-### Fixes
+#### Transport, console and commissioning
 
 - The S2 restore example now rejects a backup line buffer smaller than
   128 bytes. A formatting failure can no longer mark the last field as
@@ -681,74 +802,6 @@ Examples, console and tools:
   reports `age_source`, `age_cap_us` and `age_set_ms` (backlog S69). Observed on S2 image T
   (2026-12-14): `auto-heartbeat` 1,500,000 us on both lanes with `1017` 1000, `set` 2,500,000
   after `startup age 0 2500`, and back to `auto-heartbeat` after `startup age 0 auto`.
-- Checked startup can be left without an MCU reset: `startup end` (backlog S70). It is
-  refused with a named reason (`startup_busy`, `owner_busy`, `sync_active`, `runtime_busy`,
-  `operation_retained`, `controller_inhibited`, `release_unproven`, `startup_refused`)
-  unless every controlled lane has released evidence from the last 10 s and nothing is
-  pending; `startup start continue` rechecks. It sends nothing, enables nothing, clears no
-  fault, uncertainty or report, gives each lane its earlier evidence-age cap back and logs a
-  `STARTUP` event with detail 2. On the S2 the startup-placed axes that no arming named are
-  given back (`CONSOLE startup ended; node=N detached, nothing sent`) and the raw letters and
-  `T` routes are admitted again. Observed on S2 image T (2026-12-14): refused `release_unproven`
-  after `mode` commands; after `startup start continue` it ended checked startup, and `M`,
-  `u`, read-only `T` routes on both nodes and a `TX1` arming then ran without a reset. The S2
-  console stays open after the end (`console=kept:startup`, backlog S71, fixed in the next entry).
-- S2 bench: after `startup end`, `u` gives the placed startup recipe back and closes the
-  console (backlog S71). Before, the recipe was never freed and `u` answered
-  `console=kept:startup` until the next MCU boot (image T: 20,108 bytes free, largest 7,680,
-  against 61,156/47,104 after a plain close). `ProbeConsole::setStartupPlacement` takes an
-  optional release callback; `startupKeeps` and `releaseStartup` keep a recipe that is engaged
-  or running (`startup`) or holds a `config set`/`config defaults` edit that neither
-  `config save` nor `config load` has settled (new close reason `config`). The reports and
-  `startup age` settings go with the recipe; the next `startup` or `config` line places a new
-  one, which reads the stored table again. Sends nothing. Host-tested
-  (`testStartupEndLetsConsoleClose`). Observed on S2 image U (2026-12-15): after `startup end`,
-  `u` answered `console=closed` and the heap returned to 61,148 bytes free, largest block
-  47,104; a `config set` gave `console=kept:config` until `config load`.
-- Checked startup: each configuration group the recipe reads after the identity has an
-  `ExpectPolicy`: `off`, `report` (a difference is listed but never blocks), `exact` (blocks
-  on any difference) or `range` (6083/6084 ramp times and the 1017 heartbeat word only;
-  blocks outside inclusive bounds). Before, every enabled comparison was exact and blocked
-  motion, so a test bench whose ramps and heartbeat had changed (S2, 2026-12-14: 6083/6084
-  500 against the recipe's 100) could not pass checked startup. The default recipe now
-  reports every group; the product identity is still compared exactly. Settings record
-  schema 3 stores the policies and the ranges `accel_min_ms`, `accel_max_ms`,
-  `decel_min_ms`, `decel_max_ms`, `heartbeat_min` and `heartbeat_max` in the former reserved
-  tail (same record size); schema 1 and 2 records load with enabled comparisons as `exact`.
-  `startup show` adds `blocking_count`; `startup mismatch` adds `policy` and `maximum`.
-  Sends nothing new. Host-tested (`startup_checks_test`, `prompt70_settings_test` with a
-  frozen schema 2 record, `prompt70_console_test`). Observed on S2 image V (2026-12-15): the
-  stored schema 2 table loaded as `exact` and blocked both lanes; set to `report` and saved
-  as schema 3, both lanes passed with the differences listed and `blocking_count` 0; a
-  `range` that excluded the drive's 6083 value blocked and a wider one passed.
-- Checked startup: every flash-write refusal names its cause (backlog S31). `config save`,
-  `log save`, `log reset-test` and `record save` share `startup end`'s gate and answer its
-  reason (`startup_not_engaged`, `startup_busy`, `owner_busy`, `sync_active`,
-  `controller_inhibited`) instead of `refused`, `log_save_refused_or_failed` or
-  `flash_write_requires_released_axes_and_no_sync`. `release_unproven` is split by
-  `StartupChecks::releaseCheck`: `controller_not_ready`, `release_unchecked`,
-  `release_unresolved`, `release_route_changed`, `release_unproven` (no positive released
-  observation) and `release_stale` (released evidence only older than the 10 s budget). A
-  `release_*` reply names its lane (`"axis"`), and `release_stale` adds `age_ms` and
-  `budget_ms`. A failed `log save` answers `log_store_unavailable` or `log_save_failed`. The
-  record save now also refuses while the SYNC producer runs. Before, saves refused about
-  20 s after a startup (prompt 70 bench runs) gave no reason that told an old witness from
-  a missing one. Sends nothing new. Host-tested (`startup_checks_test`,
-  `prompt70_console_test`). Seen on image W (2026-12-15, runs 709 to 712): `config save`,
-  `log save` and `startup end` answered `release_stale` with `age_ms` and `budget_ms`
-  10000, and passed after a fresh released read.
-- Checked startup: `startup show AXIS wait` names what a lane waits for (`none`, `passive`,
-  `advance`, `read_context`, `discovery`, `queued`, `step`, `marker`, `probe`, `read`) and
-  for how long (`wait_ms`), with `passive_ms`, the window that `heard` covers
-  (`StartupChecks::wait`, `passiveUs`; backlog S63). Before, a reboot recheck behind a
-  retained `read` result waited without a word until `release ID`, and `heard=false` with
-  a 1000 ms producer heartbeat (longer than the 500 ms window) looked like a fault. The
-  record is separate because the `startup show` record has no room left. No new policy:
-  the window and the waits are unchanged. Host-tested (`startup_checks_test`,
-  `prompt70_console_test`, `testStartupWaitNamesRetainedRead`). On image W (2026-12-15,
-  run 709) the record read `passive` and then `none`. On image X (run 735) a retained read
-  of node 1 held node 2's reboot recheck as `read_context` (`wait_ms` 871 to 8649) until
-  `release`.
 - Checked startup: a reboot recheck no longer waits out its 10 s budget on a route that no
   reuse marker can reopen. On S2 image X (2026-12-15) node 2 was powered off through a
   `startup start continue`: the recipe's probe (`1000:00`), the owner's marker (`1018:01`)
@@ -965,27 +1018,3 @@ Examples, console and tools:
   warning `foreign_channel_traffic`; inside an open own exchange they stay `wrong_channel`.
 - Matched server aborts are no longer ignored while the next SDO segment is staged.
 - The directed binary64 conversion checks both neighboring directions.
-
-### Known limitations
-
-- Lichuan C on the CL86-C is the only implemented family. Two specimens of one firmware
-  do not establish other firmware or the OL86-C, CL57-C or OL57-C.
-- PDO remapping beyond fixed TPDO1 and the controlword-only RPDO (prompt 18, Q17),
-  same-cycle sample provenance (Q27), shared RPDO buffering (Q28), route reuse premises
-  (Q18) and the full persistence scope (Q15) remain open.
-- Sustained 10 ms two-axis SYNC missed on the 2026-12-05 images and on image `89cad59b`
-  (996 and 2287 slots, 2026-12-07), where the failing slots were sent in their window and
-  read late (backlog S33). With slots judged at the owner's time, image `65cc7e97`
-  completed 180,000 of 180,000 slots in 30 minutes on the board, and a repeat on
-  2026-12-08 was captured in full by the host after the probe firmware update (S45).
-  20 ms ran 30 minutes on the board.
-- Homing, wired stop and switch trials, the watchdog, ESP32-S3 and PSRAM boards, the
-  Arduino S2 build and related-model fixtures are not qualified.
-- Many 2026-12 example and bench changes are host-tested only; their bench checks are
-  listed in `docs/backlog.md` and the progress table.
-- The example event log's flash copy has no reader (backlog S30). `log show` reads the RAM
-  ring only, so after an MCU reset it lists only the new boot; `log save` writes the NVS
-  `events` copy, and nothing in the examples reads it back.
-
-Earlier promptset audits: [24 October](https://github.com/janhavelka/MotorControl-CAN/blob/7183432652e83e40940966e5b1cec863325e39f7/docs/audit/PROMPTSET_REVIEW_2026-10-24.md)
-and [28 October](https://github.com/janhavelka/MotorControl-CAN/blob/7183432652e83e40940966e5b1cec863325e39f7/docs/audit/PROMPTSET_REVIEW_2026-10-28.md).
