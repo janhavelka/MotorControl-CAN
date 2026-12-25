@@ -75,6 +75,9 @@ a package, write `docs/reports/Pn.md` with its exact ID, scope, sources, tests,
 firmware, fixture, exclusions and verification. Link both report and bench
 evidence in the progress row. Keep the existing coverage and backlog current.
 
+In [scheduled Codex](START_HERE.md#scheduled-codex-agentloop), use the
+private handoff and commit request. The wrapper owns Git writes and sync.
+The host pass can end with open bench work recorded in the package report.
 In AgentCore, follow the [runner instructions](driver/README.md#running-one-package).
 Leave commits, synchronization and queue advancement to the runner.
 In direct sessions, commit and sync each tested, coherent change and finish

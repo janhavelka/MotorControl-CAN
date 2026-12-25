@@ -9,8 +9,8 @@ what the real product does. FieldCore and MachineCore own machine behavior.
 - [Optional platforms, other products and consumer responsibilities](optional/README.md)
 - [Version 2 archive](archive/v2/README.md) with all 78 original prompts and verdicts
 
-In AgentCore choose **docs/prompts/driver**. See [running the queue](START_HERE.md)
-for individual selection, Git ownership and resuming after a blocked test.
+For unattended work use [scheduled Codex](START_HERE.md#scheduled-codex-agentloop).
+[Start here](START_HERE.md) also covers direct assignments and AgentCore.
 
 ## Execution order
 
@@ -47,5 +47,6 @@ in its linked report. Keep a missing measurement visible. A refusal with
 an established cause can close an investigation without enabling the feature.
 Record status in [progress](driver/PROGRESS.md). Follow the [Git workflow](../../AGENTS.md#git-workflow)
 on `main`. The lead commits and syncs verified work in direct sessions.
-AgentCore owns Git writes in runner sessions. No original prompt or optional
+In scheduled Codex and AgentCore sessions the respective runner owns Git writes.
+No original prompt or optional
 family runs as part of this sequence.

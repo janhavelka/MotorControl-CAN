@@ -4,6 +4,40 @@ Pick a row from [progress](driver/PROGRESS.md). [Driver packages](driver/README.
 are the execution scope. Bare numbers in older reports refer to the
 [version 2 archive](archive/v2/README.md).
 
+## Scheduled Codex (AgentLoop)
+
+The Windows task `AgentLoop-MotorControl-CAN` runs one phase per turn.
+Use [the driver manifest](driver/SEQUENCE.json) and the evidence column
+in [progress](driver/PROGRESS.md). Skip `COMPLETE` rows and rows with the
+exact sentence `Host pass recorded.` Take the first remaining package.
+The private handoff uses the digit in the package ID, so 1 means P1.
+Never schedule an archived prompt or optional platform from this queue.
+
+- **b** covers assessment and delivery. Finish the available host work in
+  tested increments. Keep the same phase while delivery remains.
+- **c** covers independent review, fixes and repeat checks. Check the
+  entire package against its exit criteria, including earlier checkpoints.
+- **d** checks the committed source, required CI and evidence. Keep fixes
+  separate from the final report. Record the exact remaining measurement,
+  fixture or external blocker in the report. If all available work has
+  passed review and verification, add `Host pass recorded.` to that row
+  and link the report. Keep the state Partial or Blocked for unresolved
+  criteria. Only [full evidence](driver/README.md#when-to-stop) permits
+  `COMPLETE`.
+
+The private completion marker counts the scheduled host pass for pacing.
+Start the next eligible package at b, or use idle after the last pass.
+To reopen work when evidence changes, remove the sentence from the affected
+row, reopen its state if needed and align the private handoff with the
+first eligible package at b while the task is stopped.
+
+Use read-only Git commands. The wrapper fetches, checks the requested paths,
+commits and syncs verified changes on main. Record any outstanding CI and
+check receipts against the exact pushed commit. Keep task files and logs
+outside Git. Never run two queues against the same checkout. Scheduled
+turns use host tests, compile-only builds and retained captures. Leave
+ports, flashing, live CAN and motion to a separate attended session.
+
 ## AgentCore in VS Code
 
 1. Use a checkout on `main` with the intended upstream and no unrelated

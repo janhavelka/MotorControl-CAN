@@ -8,7 +8,12 @@ recovery in the consumer. Use the existing bench tools as instruments.
 
 ## Running one package
 
-AgentCore can run any one file or the [queue](SEQUENCE.json). For both
+[Scheduled Codex](../START_HERE.md#scheduled-codex-agentloop) works through
+the [queue](SEQUENCE.json) one host phase at a time. Follow the admitted
+package and phase. Use the private handoff to advance after review and
+acceptance, keeping any missing physical evidence open.
+
+AgentCore can run any one file or the queue. For both
 work and review, follow [AGENTS.md](../../../AGENTS.md) and
 [COMMON](../COMMON.md). Read this package's [progress](PROGRESS.md),
 the cited reports and any earlier changes for this assignment. Check the

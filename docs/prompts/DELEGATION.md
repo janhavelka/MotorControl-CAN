@@ -41,13 +41,15 @@ Assign disjoint paths before concurrent edits. The lead owns shared contracts,
 headers, schema and catalogue generation, test registration and command
 inventory. Keep the generator and its output with one owner. All agents use
 the same checkout on `main`. Workers report overlap immediately and leave
-Git operations to the lead or AgentCore. They never create branches, worktrees
+Git writes to the lead or active runner. They never create branches, worktrees
 or remotes, or alter another contributor's changes.
 
 Read-only research can proceed while an implementer works, but dependent edits wait for the shared contract. A subagent may propose further delegation; it must respect the same scope and shared concurrency limit. Avoid nested delegation for small tasks. When a worker finishes, inspect its actual diff/output and run affected integration checks against the combined result. A worker's passing test does not prove the final tree passes.
 
 In direct sessions the lead reviews the staged diff, commits and syncs
 each verified change under the [Git workflow](../../AGENTS.md#git-workflow).
+In scheduled Codex sessions the lead submits the checked paths and next phase
+to [AgentLoop](START_HERE.md#scheduled-codex-agentloop).
 In AgentCore sessions the runner owns Git writes and the queue. Report local
 results and identify any CI check still due after the push.
 

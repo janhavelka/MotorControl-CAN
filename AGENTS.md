@@ -16,6 +16,11 @@ directed in prompt 42. Do not create branches or worktrees for packages,
 agents or resumed sessions. No release publication or history rewrite is
 authorized.
 
+For scheduled Codex sessions with a private handoff and commit request,
+follow [AgentLoop](docs/prompts/START_HERE.md#scheduled-codex-agentloop).
+The Windows wrapper owns Git writes and synchronization. The lead reviews
+the diff, requests only checked paths and records the next phase.
+
 For sessions launched by AgentCore with instructions to leave commits to
 the runner, AgentCore owns Git writes and queue advancement. Work and
 review sessions inspect Git read-only, run the applicable checks and report

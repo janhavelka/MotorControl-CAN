@@ -1,6 +1,6 @@
 # CL86-C qualification progress
 
-**21 December 2026** · [Driver index](README.md) · [Scope](../README.md) · [Version 2 archive](../archive/v2/README.md)
+**25 December 2026** · [Driver index](README.md) · [Scope](../README.md) · [Version 2 archive](../archive/v2/README.md)
 
 Continue on `main` tracking `origin/main`. The driver plan replaces the
 21 open assignments at `30b976e4`. Version 2 retains 57 completed, 17
@@ -14,14 +14,16 @@ report. The [operation checker](../../../scripts/check_lichuan_operations.py)
 ties 194 read, 15 setting and 23 manual workflow claims to reviewed API
 calls and registered tests. All four hardware qualification counts remain zero.
 
-The AgentCore queue uses the [local manifest](SEQUENCE.json). Select
-`docs/prompts/driver` as described in [START_HERE](../START_HERE.md).
-The runner tracks reviews in Git. These rows track driver evidence.
+[Scheduled Codex](../START_HERE.md#scheduled-codex-agentloop) follows the
+[local manifest](SEQUENCE.json). A recorded host pass lets the next package
+start while physical evidence remains open. AgentCore has its own review history.
 
 ## Next ready
 
 [P1](../../reports/P1.md) passed its named host checks in a regenerated
-export. The checkpoint still needs both generated outputs synchronized.
+export. At `622094db` the [CI run](https://github.com/janhavelka/MotorControl-CAN/actions/runs/51446645858)
+failed the objects check. Regenerate both outputs from the reviewed ledger
+and recheck the integrated checkout before continuing P1 review.
 Physical work includes the cancelled mode 1 word-seven trial,
 mode 3 idle release and independent travel and torque measurements.
 Keep the tested host changes separate from physical qualification. P5 retains the two U16 reads.
@@ -45,7 +47,7 @@ AgentCore reads this exact uppercase state when it has no review commit.
 
 ## Source checks
 
-- MotorControl-RS `e0fcbfbf` was clean at the P1 recheck. The owner code is unchanged since the initial P7 audit at `4ccd9f30`.
+- MotorControl-RS `973801ea` was clean at runner setup. The owner code is unchanged since prompt P1 at `e0fcbfbf`.
   In `examples/common/RtuBusOwner.cpp`, keep
   `BusOwner::admitUrgent` separate from reply validation and uncertainty
   in `BusOwner::collect`.

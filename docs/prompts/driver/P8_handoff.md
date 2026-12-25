@@ -48,7 +48,7 @@ Keep test control, clocks and hardware configuration outside the installed core.
    remain, including retry policy, machine limits, persistence and recovery.
 5. Use the existing native, Python, package, example and Doxygen gates
    and verify CI on the exact candidate commit after push. Before the
-   AgentCore push, report local results and explicitly leave CI pending.
+   runner push, report local results and explicitly leave CI pending.
    Verify and link the run for the SHA the runner pushed in the post-push
    handoff. A local review cannot certify that run. Recheck CI if the
    candidate changes. Fix regressions and repeat affected checks only.
