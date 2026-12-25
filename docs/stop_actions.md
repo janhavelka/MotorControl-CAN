@@ -402,6 +402,10 @@ An MCU limit adds debounce, task scheduling, settlement of the current in-flight
 transfer, queueing and bus arbitration before the drive can react. Host or bus loss
 can prevent delivery altogether. Use a drive input or a physical stop circuit for a
 limit that must act without the host. Measure under the intended load and compare the
-edge-to-observation interval with the board budget. A quick stop commands a fitted
-brake to engage without delaying the line or the CAN stop. The stop line, mechanical
-brake and drive response require the [attended tests](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/hardware_bench.md).
+edge-to-observation interval with the board budget.
+
+For a quick stop, `ProbeMotion::requestStop` requests engagement of the mapped
+board brake before checking the CAN binding and deadline. An expired policy can
+therefore leave the brake release output off even though no CAN stop was admitted.
+The CAN path does not wait for brake engagement. The stop line, mechanical brake
+and drive response require the [attended tests](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/hardware_bench.md).

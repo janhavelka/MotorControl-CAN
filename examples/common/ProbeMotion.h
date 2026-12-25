@@ -640,9 +640,10 @@ class ProbeMotion {
      * @param deadlineUs Exclusive future cutoff. @return Native/local preparation status. */
     MotorControlCAN::Status requestPositionClear(int64_t zero, uint64_t nowUs,
                                                  uint64_t deadlineUs) noexcept;
-    /** Request independent stop. Prechecks refuse unchanged; a native semantic refusal can
-     * withdraw active ordinary work, as AxisSession::requestStop documents. service snapshots
-     * that work honestly. No automatic recovery is started.
+    /** Request an independent stop. QUICK_STOP requests engagement of the mapped board brake
+     * before binding and deadline checks. A refusal can therefore change the brake output.
+     * A native semantic refusal can withdraw active ordinary work, as AxisSession::requestStop
+     * documents. The next service call records that work without starting automatic recovery.
      * An owned running HALT may escalate using its retained native evidence and original policy
      * after the borrowed prerequisite was consumed; neither deadline nor evidence age is renewed.
      * @param kind Explicit normal/fast selection. @param nowUs Supplied microseconds.

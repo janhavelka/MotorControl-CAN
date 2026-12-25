@@ -526,10 +526,16 @@ struct BoardInputs {
         };
     }
 };
-void expiredStopPolicy() {
+void expiredStopPolicy(bool fittedBrake) {
     scenario = "a board deadline cannot renew an expired explicit stop policy";
     ConsoleRig r;
-    BoardInputs inputs(r, false);
+    BoardInputs inputs(r, fittedBrake);
+    if (fittedBrake) {
+        inputs.permit = true;
+        inputs.io.sample(r.now);
+        CHECK(inputs.io.releaseBrake(0, true, r.now));
+        CHECK(inputs.io.output(E::AppOutput::BRAKE_0).active);
+    }
     E::StopPolicy policy;
     policy.deadlineUs = r.now + 1;
     policy.options.observationIntervalUs = 10000;
@@ -539,6 +545,10 @@ void expiredStopPolicy() {
     const auto result = r.motion.requestPolicyQuickStop(policy.deadlineUs, r.now + 1000000, 0);
     CHECK(!result && result.detail == int32_t(M::ActionError::TIME));
     CHECK(!r.motion.stopRetained(L::StopKind::QUICK_STOP) && r.wire.sentCount == sent);
+    if (fittedBrake) {
+        const auto brake = inputs.io.output(E::AppOutput::BRAKE_0);
+        CHECK(brake.known && !brake.active && brake.changedUs == policy.deadlineUs);
+    }
 }
 void boardSupervisedRun(bool home, bool lostTrigger) {
     scenario = home ? "home with a board permit and watchdog" : "finite velocity with a board permit and watchdog";
@@ -676,7 +686,8 @@ void sharedMotionStorage() {
 }
 } // namespace
 int main() {
-    expiredStopPolicy();
+    expiredStopPolicy(false);
+    expiredStopPolicy(true);
     boardSupervisedRun(false, false);
     boardSupervisedRun(true, false);
     boardSupervisedRun(true, true);

@@ -1750,6 +1750,7 @@ inline bool readDescriptor(uint16_t index, uint8_t subindex, ReadDescriptor& out
         {0x2520, 0x00, 2, ReadRepresentation::UNSIGNED, ReadEffect::UNQUALIFIED, SourceScope::EDS_FAMILY_UNBOUND},
         {0x603F, 0x00, 2, ReadRepresentation::UNSIGNED, ReadEffect::UNQUALIFIED, SourceScope::EDS_FAMILY_UNBOUND},
         {0x6041, 0x00, 2, ReadRepresentation::UNSIGNED, ReadEffect::ACCEPTED_UNQUALIFIED, SourceScope::EDS_FAMILY_UNBOUND},
+        {0x605D, 0x00, 2, ReadRepresentation::SIGNED, ReadEffect::UNQUALIFIED, SourceScope::EDS_FAMILY_UNBOUND},
         {0x6061, 0x00, 1, ReadRepresentation::RAW, ReadEffect::ACCEPTED_UNQUALIFIED, SourceScope::EDS_FAMILY_UNBOUND},
         {0x6064, 0x00, 4, ReadRepresentation::SIGNED, ReadEffect::ACCEPTED_UNQUALIFIED, SourceScope::EDS_FAMILY_UNBOUND},
         {0x606C, 0x00, 4, ReadRepresentation::SIGNED, ReadEffect::ACCEPTED_UNQUALIFIED, SourceScope::EDS_FAMILY_UNBOUND},
@@ -1772,7 +1773,7 @@ inline bool readDescriptor(uint16_t index, uint8_t subindex, ReadDescriptor& out
         {0x60FE, 0x02, 4, ReadRepresentation::UNSIGNED, ReadEffect::UNQUALIFIED, SourceScope::EDS_FAMILY_UNBOUND},
         {0x60FF, 0x00, 4, ReadRepresentation::RAW, ReadEffect::UNQUALIFIED, SourceScope::EDS_FAMILY_UNBOUND},
     };
-    for (uint8_t i = 0; i < 193; ++i) {
+    for (uint8_t i = 0; i < 194; ++i) {
         if (rows[i].index == index && rows[i].subindex == subindex) {
             output = rows[i];
             return true;

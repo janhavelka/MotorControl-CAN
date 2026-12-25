@@ -178,8 +178,14 @@ void realOwnerGroups() {
             const C::SdoCompletion* e = owner.result(id);
             CHECK(e && e->outcome == C::SdoOutcome::SUCCESS && e->effectPossible &&
                   !e->effectUncertain && e->nodeGeneration == 11);
+            const C::SdoTransfer completed = e->transfer;
             CHECK(L::advanceDriver(c, *e, i * 2 + 1));
             CHECK(owner.release(id));
+            if (completed.requireUploadReview) {
+                // The channel is free and the original deadline still holds. The grant was spent.
+                C::SdoRequestId repeated;
+                CHECK(!owner.admit(0, completed, i * 2 + 1, repeated));
+            }
             reply.data[4] = 0;
             CHECK(c.read.values[i].raw == f.raw);
             ++seen;

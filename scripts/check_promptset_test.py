@@ -434,10 +434,18 @@ class PromptSequenceTests(unittest.TestCase):
         text = path.read_text(encoding="utf-8") + "\n| 23 | [Owner](archive/v2/23_owner_dispatch.md) | 6, 14, 17, 19 |\n"
         self.assert_rejected({path: text}, "historical prompt in working index")
 
-    def test_open_prompt_cannot_have_a_complete_verdict(self):
+    def test_complete_verdict_requires_both_report_and_bench_links(self):
         path = SEQUENCE.parent / "PROGRESS.md"
-        text = path.read_text(encoding="utf-8").replace(" | Partial |", " | COMPLETE |", 1)
-        self.assert_rejected({path: text}, "completion requires report and bench evidence")
+        # A partial package can already cite both. Exercise each missing link
+        # independently of the current order and state of the live packages.
+        original = path.read_text(encoding="utf-8")
+        for evidence in ("[report](../../reports/P1.md)",
+                         "[bench](../../bench/20261209-attended/README.md)"):
+            with self.subTest(evidence=evidence):
+                text, count = re.subn(r"^(\| P1 \| [^|]+ \| )[^|]+ \|.*$",
+                                      r"\g<1>COMPLETE | " + evidence + " |", original, flags=re.M)
+                self.assertEqual(count, 1)
+                self.assert_rejected({path: text}, "P1: completion requires report and bench evidence")
 
     def test_archive_may_not_omit_a_row(self):
         text = re.sub(r"^\| 23 \|.*$", "", ARCHIVE.read_text(encoding="utf-8"), flags=re.MULTILINE)
