@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-## State on 2026-12-21
+## State on 2026-12-26
 
 The milestone is a tested CL86-C library with a portable core, a CAN
 adapter and reproducible hardware procedures. Use the [eight driver packages](prompts/driver/README.md)
@@ -11,8 +11,12 @@ outside the milestone.
 
 Use the [P7 inventory](reports/P7.md) to select missing evidence. [P1](reports/P1.md)
 host-tested admission and the signed halt option read. Remaining trials
-cover interrupted enable, mode 3 idle release, stop travel and torque. P5 owns the
-two remaining standalone alarm and position-clear reads.
+cover interrupted enable, mode 3 idle release, stop travel and torque.
+[P2](reports/P2.md) checks the exact forward velocity trial on the host.
+The [two 30 rpm runs](reports/P2.md#separate-8-december-decisions) lack
+an in-run loop read and a shaft witness during enable. Keep the record
+closed pending those measurements and the applicable P1 stop checks.
+P5 owns the two remaining standalone alarm and position-clear reads.
 The consuming firmware owns machine sequencing, retry and recovery policy,
 job storage, watchdogs and system qualification.
 

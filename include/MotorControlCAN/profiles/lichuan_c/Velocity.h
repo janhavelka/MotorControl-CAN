@@ -312,7 +312,7 @@ struct VelocityContext {
     uint64_t startedUs = 0;             ///< Preparation time; duration starts here.
     uint64_t servicedUs = 0;            ///< Last mutation time.
     uint64_t stopDueUs = 0;     ///< Fixed startedUs+durationUs; never restarted at admission.
-    uint64_t deadlineUs = 0;    ///< Fixed inclusive processing cutoff.
+    uint64_t deadlineUs = 0;    ///< Fixed cutoff in microseconds. The run expires at nowUs >= deadlineUs.
     uint64_t eligibleUs = 0;    ///< Next service/cycle eligibility.
     uint64_t stepStartedUs = 0; ///< Earliest permitted service admission.
     uint64_t observationStartedUs = 0; ///< Exact current borrowed read preparation time.

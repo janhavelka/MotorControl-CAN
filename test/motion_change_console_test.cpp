@@ -162,8 +162,6 @@ void closedAndInvalidChangesSendNothing() {
     }
 }
 } // namespace
-// Prompt 60: `accel` in a velocity command fills both ramps from one acceleration through the library
-// (6083 = 6084, the measured condition), giving the frames of the same milliseconds set natively.
 std::string velocityFrames(ConsoleRig& r, const char* command, std::string& output) {
     const unsigned first = r.wire.sentCount;
     const size_t start = r.bytes.output.size();
@@ -179,6 +177,35 @@ std::string velocityFrames(ConsoleRig& r, const char* command, std::string& outp
     }
     return bytes;
 }
+
+// Compare the entire synthetic run including the due stop. The short rig duration
+// exercises unit conversion independently of the 12 s forward record.
+std::string forwardFrames(const char* command) {
+    ConsoleRig r(false);
+    const L::StopKind stop = L::StopKind::QUICK_STOP;
+    L::VelocityProfile ramps;
+    ramps.rampUpTimeMs = ramps.rampDownTimeMs = 200;
+    CHECK(r.motion.setVelocityPrerequisites(r.state, r.identity, evidence(false, stop), ramps,
+                                            r.velocityOptions(options(stop))));
+    std::string output;
+    const std::string frames = velocityFrames(r, command, output);
+    CHECK(r.writes(0x60ff, 30) == 1 && r.writes(0x6083, 200) == 1 && r.writes(0x6084, 200) == 1);
+    CHECK(r.writes(0x6040, 0x000b) == 1);
+    const L::VelocityContext& run = r.session.velocityAction();
+    CHECK(run.runningObserved && run.latest.present && run.latest.velocity == 30);
+    CHECK(run.stopDueUs == run.startedUs + DURATION && run.stopOutcome == M::ActionOutcome::OBSERVED);
+    CHECK(run.state == M::ActionState::SUCCEEDED && run.completion == M::ActionCompletion::OBSERVED);
+    CHECK(!run.uncertain && !run.needsStop && !r.session.velocityNeedsStop());
+    return frames;
+}
+
+void motorTurnsPerSecondMatchNativeVelocity() {
+    const std::string native = forwardFrames("@1 velocity 30 rpm native 120 configured fast");
+    CHECK(forwardFrames("@1 velocity 1/2 turns/s motor 120 configured fast") == native);
+}
+
+// Prompt 60: `accel` in a velocity command fills both ramps from one acceleration through the library
+// (6083 = 6084, the measured condition), giving the frames of the same milliseconds set natively.
 void velocityAccelerationForm() {
     std::string output;
     ConsoleRig native(false);
@@ -258,6 +285,7 @@ int main() {
     accelerationFormRunAdmitsNoChange();
     approximateChangePublishesItsBound();
     closedAndInvalidChangesSendNothing();
+    motorTurnsPerSecondMatchNativeVelocity();
     velocityAccelerationForm();
     std::printf("motion change console: %u checks\n", checks);
 }
