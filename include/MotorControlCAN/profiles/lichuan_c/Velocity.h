@@ -606,10 +606,10 @@ Status validateHaltedVelocityReport(const ReadContext& state, const ReadTarget& 
                                     uint64_t nowUs, uint64_t maximumAgeUs) noexcept;
 /** Check the attended experiment's quick stop of a drive a velocity run's own HALT left halted,
  * changing nothing (backlog S18). After a settled HALT both specimens stay enabled and halted in
- * mode 3 (6041 9437, 2100 0001: trials 1507, 1613 and 1706), and nothing else leaves that state
- * without a power cycle. No source or record says what 000B does there, so this one 000B is an
- * experiment: the run must have run under ATTENDED_EXPERIMENT and ended SUCCEEDED with its HALT
- * acknowledged and observed, its acknowledged 010F must still be the latest word, and a fresh report
+ * mode 3 (6041 9437, 2100 0001 in trials 1507, 1613 and 1706). Trial 1883 observed two
+ * released reports after 000B from this state. This remains an experiment on that configuration.
+ * The run must have used ATTENDED_EXPERIMENT and ended SUCCEEDED with its own HALT
+ * acknowledged and observed. That 010F must still be the latest word. A fresh report
  * after that word must be exactly the halted one (validateHaltedVelocityReport). The stop reads FEEDBACK from its
  * first cycle and completes only on a released standstill: two released cycles in a row with 6041
  * low bits 000, 606C zero and 6064 unchanged. A not-running report alone completes nothing, because

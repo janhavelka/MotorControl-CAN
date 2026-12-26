@@ -58,11 +58,10 @@
  * its own measured table, below.
  * Both specimens read 6041 low bits 111 and 2100 released clear at power-up, the pattern the manual
  * pairs with an enabled drive, and both held torque then by hand checks: word 6 releases it
- * (2026-11-03). At word 7 the drive reports itself energized again, and its position report returned
- * to its last commanded value (trial 308, 2026-11-04; the shaft was not observed). A released start
- * (EnableStart::RELEASED), the running latch of a moving quick stop included, records the word 7
- * position move, claims no continuity across it, and fails on any position or velocity change after
- * word 15, which the caller must answer with a stop. Read docs/drive_actions.md for the full table.
+ * (2026-11-03). Word 7 can move the shaft before a new target (S57). A released start
+ * (EnableStart::RELEASED) records the accepted position at word 7. Earlier samples may differ.
+ * Any position change or nonzero speed after word 15 fails the sequence and requires a stop.
+ * Read docs/drive_actions.md for the full table.
  * Mode select contract (prepareModeSelect): one 6060:00 byte of a documented code, 1, 3 or 6, from a
  * fresh report of a drive that is not enabled, or from the measured power-up report to mode 1, and
  * settled only when a later fresh 6061 reads that code. It never reads 6060 (write-only in the EDS,
@@ -267,9 +266,9 @@ enum class EnableGate : uint8_t {
      * 0050/0010, the latches 4050/0014 and C050/0015); 8031/0011, the report word 6 leaves, is the released
      * standstill's next state on that measured path. The start is the fresh report alone: the library
      * classifies it (EnableRecord::start), and trial, expiresUs, reservation, powerUpShaft and the
-     * reviewed values are not consulted. 607A and 60FF are still read before any word and kept, not
-     * compared: no mode 1 enable started motion from a retained target. Mode 1 only. Every observation
-     * rule of the sequence is unchanged. It qualifies no other firmware or model. */
+     * reviewed values are not consulted. The sequence reads and retains 607A and 60FF once before
+     * any word. It does not compare the targets or guarantee a stationary enable. Mode 1 only.
+     * Every observation rule still applies. This qualifies no other firmware or model. */
     MEASURED
 };
 /** Which start an enable runs from. Under ATTENDED_EXPERIMENT the caller states it; under MEASURED the
@@ -289,40 +288,35 @@ enum class EnableStart : uint8_t {
      * writes is asked (the recorded-stop premise of 2026-11-10 is gone); the application owns what it
      * knows beyond the report. Mode 1 only.
      *
-     * The start report must be a released standstill: 2100 released, alarm, both soft limits and every
-     * undocumented bit clear, the in-place bit set or clear, 2100 running set or clear; 6041 bits 0..6
-     * 0x50, the pattern of every measured release (low bits 000), or 0x31, the report word 6 leaves (low
-     * bits 001, 8031/0011); bits 14 and 15 as reported; 1001, 603F and 606C zero. Running set beside the
-     * release is the latch a quick stop during a mode 1 move leaves (2100=0014, 6041=4050, trial 2109
-     * after 2108; 2100=0015, 6041=C050 in mode 3, trial 1924), and 6041 bit 14 was set exactly while it
-     * was latched. From 0x31 word 6 repeats the word that led there, which no record measured as a
-     * repeat; its cycles must still report low bits 001 and the release.
+     * Require 2100 released set and alarm, both soft limits and every undocumented bit clear.
+     * In-place, homing complete and running can each be set or clear. Require 6041 bits 0..6
+     * equal to 0x50 or 0x31 and 1001, 603F and 606C zero. A quick stop during a mode 1 move
+     * left running set beside release (2100=0014, 6041=4050, trial 2109 after 2108).
+     * This report alone cannot establish physical standstill.
      *
-     * Words 6, 7 and 15 follow as for NO_MOTION_WRITE_RECORDED, with these differences, each measured
-     * from released starts on one firmware or chosen for them here.
-     * - 6041 bits 5 and 6 may change: from every release so far the word 6 cycle moved bits 0..6 from
-     *   0x50 to 0x31 (trial 1782 in mode 3, 8050 to 8031; trial 308 in mode 1, 4050 to 4031).
+     * Words 6, 7 and 15 follow as for NO_MOTION_WRITE_RECORDED, with these differences.
+     * - 6041 bits 5 and 6 may change. Word 6 took 4050 to 4031 in mode 1 (trial 308).
+     *   From 8031/0011 it left the same report (9 December 2026 run 031).
      * - The latch, 2100 running and 6041 bit 14, may stay as admitted or clear in word 6's cycles, and
      *   must read clear in every cycle from word 7 on: word 7 cleared it in trials 308 (4031/0014 to
      *   0033/0000) and 1742 (C031/0015 to 8033/0001). A latch still reported then ends the sequence,
      *   word 15 unsent, with the drive switched on and that cycle kept in the observations. No other
      *   2100 bit, the in-place bit included, may change.
-     * - 6064 must repeat the admission value in word 6's cycles. Word 7 energizes the drive and its
-     *   position report moves to the drive's internal command (mode 3: -6 to +12 counts in trials 1742 to
-     *   1862; mode 1: 1187 to 1194 to 1180 over half a second in trial 308, +1 in trial 2102), with no
-     *   bound known, so word 7's cycles are not compared. In mode 1 it can also jump and settle back:
+     * - 6064 must repeat the admission value in word 6's cycles. Word 7 can move the shaft before
+     *   a new target, even with zero reported speed. In 9 December 2026 run 098 the camera saw
+     *   +4.4 degrees. The cause and maximum displacement are unknown. Word 7's position can
+     *   differ from admission. It can also jump and settle back, as in the change from
      *   41160 to 41241 within 42 ms of the acknowledgement and back by 839 ms in trial 1341, back by
      *   1.5 s in trial 1313 (2026-12-05, node 1). Word 15 waits instead until two cycles in a row
      *   report low bits 011 and the same 6064, each begun at least ActionOptions::wordSevenSettleUs
      *   after word 7's acknowledgement; the second is word 7's accepted one. Two equal cycles inside
      *   that settle are not enough: before it, a 10 ms enable accepted 41241 twice in the jump, and
      *   word 15's rule then ended the sequence when the report settled back.
-     * - From word 15 on, every cycle must repeat word 7's accepted 6064, with 606C zero. The drive
-     *   retains its target, an interrupted move's included (after trial 2108 607A read -2000, the
-     *   relative displacement from -1522, so that move's target was -3522), and whether words 6, 7
-     *   and 15 resume it is unmeasured (a 000F rearm after a HALT did not, trials 829 and 2107). A
-     *   change ends the sequence with ActionOutcome::OBSERVATION_SCOPE and a status message saying
-     *   so; the drive may then be moving and enabled, so the caller requests a QUICK_STOP at once.
+     * - From word 15 on, every cycle must repeat word 7's accepted 6064, with 606C zero.
+     *   An interrupted move can leave a retained target. In December run 696 the drive did
+     *   not resume the move to 5099 during observation. Other starts remain unqualified.
+     *   A change ends the sequence with ActionOutcome::OBSERVATION_SCOPE. The drive may be
+     *   moving and enabled, so the caller requests a QUICK_STOP at once.
      *   After an acknowledged word 15 the session's latest controlword is that 000F, which a stop
      *   follows (prepareStop needs a fresh report with low bits 111, not released and no alarm).
      *
@@ -420,9 +414,9 @@ struct EnableRecord {
     bool velocityTargetKnown = false; ///< velocityTarget holds an acquired value.
     int32_t positionTarget = 0;   ///< 607A as read before the first word; history, not intent.
     int32_t velocityTarget = 0;   ///< 60FF as read before the first word; history, not intent.
-    /** Accepted observation after words 6, 7 and 15. After a RELEASED start, word 7's
-     * is the second of the two still cycles word 15 waited for, both begun at least
-     * ActionOptions::wordSevenSettleUs after word 7's acknowledgement. */
+    /** Accepted observations after words 6, 7 and 15. After a RELEASED start, the word 7 entry
+     * holds the second matching position after ActionOptions::wordSevenSettleUs. It does not
+     * record intermediate displacement or bound shaft travel. */
     EnableStepRecord steps[3];
     /** Already enabled (prompt 57, fix round c): under EnableGate::MEASURED the caller's latest
      * acknowledged controlword under this reservation was 000F and the fresh report read the enabled

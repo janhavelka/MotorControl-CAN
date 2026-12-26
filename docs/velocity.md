@@ -341,15 +341,15 @@ deadline 17000 ms) gave the stop two cycles, at the command and about 4 s later,
 exchange answered at once. Since backlog S19 `prepareVelocity` refuses that plan at full 350 ms
 service budgets, and a stop interval shorter than the run's gives the second cycle room (below).
 
-A run may then start from that latched release (admission above). After a settled HALT the drive
-stays enabled and halted in mode 3 (`6041=9437`, `2100=0001`), which no velocity admission accepts
-and the idle-report rule refuses a QUICK_STOP from (trial 1707). For the attended experiment only,
-`prepareHaltedVelocityQuickStop` sends one unqualified `000B` from exactly that report while the
-run's own `010F` is still the latest word ([stop actions](stop_actions.md)); it completes only on the
-released standstill and clears no fence. After an MCU restart that `010F` is gone, so with the same
-flag, no controlword and no write of this session object in the boot, exactly that report lets a
-QUICK_STOP take the best-effort `000B` instead; it never succeeds and may leave the route unresolved
-until the next restart. Host-tested only: no record shows what `000B` does there.
+A run may start from the latched release described above. After a settled HALT,
+`9437/0001` in mode 3 refuses another velocity start and an ordinary direct quick
+stop. The [attended stop experiment](stop_actions.md) has two cases. With the run's
+own acknowledged HALT still current, `prepareHaltedVelocityQuickStop` can prepare
+one `000B`. Trial 1883 observed release in two cycles. After an MCU restart the
+session has lost that history. The restart exception requires the attended flag,
+explicit best-effort permission, the same fresh halted report and no motion write
+in this session. Trial 1802 ended uncertain. The
+released report in 1822 leaves that outcome unchanged. Neither path clears a fence.
 
 ### Stop interval after due (backlog S19)
 

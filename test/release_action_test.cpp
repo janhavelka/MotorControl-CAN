@@ -210,6 +210,8 @@ void refusedBeforeTransmission() {
         {0x8010, IN_PLACE, 3, -2, 0, -1, L::ReleaseRefusal::MOVING},
         {0x8437, IN_PLACE, 3, 0, 0, -1, L::ReleaseRefusal::MODE},  // Row 1's pattern in mode 3.
         {0x9437, IN_PLACE, 3, 0, 0, -1, L::ReleaseRefusal::MODE},  // The halted mode 3 report.
+        {0x8037, IN_PLACE, 0, 0, 0, 2, L::ReleaseRefusal::MODE},   // Power-up in mode 0, run 014.
+        {0x9437, IN_PLACE, 3, 0, 0, 2, L::ReleaseRefusal::MODE},   // Closed loop, runs 088 and 041.
         {0x8437, IN_PLACE, 1, 3, 0, -1, L::ReleaseRefusal::MOVING},
         {0x8437, uint16_t(IN_PLACE | RUNNING), 1, 0, 0, -1, L::ReleaseRefusal::RUNNING}, // Moving: a stop.
         {0x8437, RUNNING, 1, 40, 0, -1, L::ReleaseRefusal::RUNNING},
@@ -217,6 +219,7 @@ void refusedBeforeTransmission() {
         {0x8010, IN_PLACE, 3, 0, 0xff05, -1, L::ReleaseRefusal::ALARM},              // 1001 and 603F.
         {0x1437, 0, 1, 0, 0, -1, L::ReleaseRefusal::PATTERN},     // S20's report.
         {0x0037, 0, 1, 0, 0, -1, L::ReleaseRefusal::PATTERN},     // The word-15 report after a latch.
+        {0x0037, 0, 1, 0, 0, 2, L::ReleaseRefusal::PATTERN},      // Closed loop, runs 025, 138 and 698.
         {0x8432, IN_PLACE, 1, 0, 0, -1, L::ReleaseRefusal::PATTERN},     // Low bits 010: no row.
         {0x8033, RELEASED_MONITOR, 3, 0, 0, 1, L::ReleaseRefusal::RELEASED}, // Released beside low bits 011.
         {0x8037, RELEASED_MONITOR, 1, 0, 0, -1, L::ReleaseRefusal::RELEASED}};
@@ -307,6 +310,54 @@ void experimentLimits() {
         r.feedbackVelocity = 0;
         r.cycle(action, RELEASED_MONITOR, 7, 0, k.mode);
         CHECK(action.state == M::ActionState::SUCCEEDED && action.execution == M::ActionExecution::ACKNOWLEDGED);
+        onlyReleaseTraffic(r, from, 1);
+    }
+}
+
+// Replay the release fields from 9 December 015, 016, 088 and the continuing campaign on the rig's own node.
+// In 088 the released indication and low bits agreed, but running rose after the ACK (S58).
+void capturedReleaseExperiments() {
+    struct Case {
+        uint8_t mode;
+        uint16_t status, monitor, word, afterStatus, afterMonitor;
+        int32_t position;
+        bool uncertain;
+    };
+    const Case cases[] = {
+        {0, 0x8037, 0x0001, 0x0006, 0x8031, 0x0011, 0, false},     // 015, node 1
+        {0, 0x8037, 0x0001, 0x0000, 0x8050, 0x0011, 0, false},     // 016, node 2
+        {3, 0x9437, 0x0001, 0x0006, 0xc031, 0x0015, 22004, true},   // 088, node 1
+        {3, 0x9437, 0x0001, 0x0000, 0x8050, 0x0011, 369603, false}, // 041, node 2
+        {1, 0x0037, 0x0000, 0x0006, 0x0031, 0x0010, 364920, false}, // 025, node 2
+        {1, 0x0037, 0x0000, 0x0006, 0x0031, 0x0010, 13040, false},  // 138, node 1
+        {1, 0x0037, 0x0000, 0x0000, 0x0050, 0x0010, 2740, false}};  // 698, node 2
+    for (const Case& k : cases) {
+        Rig r;
+        r.feedbackPosition = k.position;
+        acquire(r, k.status, k.monitor, k.mode);
+        const L::ControlObservation closed = loop(r, 2);
+        const unsigned from = r.wire.sentCount;
+        L::ActionContext action;
+        prepare(r, action, &closed, experiment(k.word));
+        CHECK(action.release.decision.row == L::ReleaseRow::EXPERIMENT &&
+              action.release.loopKnown && action.release.loopModeRaw == 2);
+        r.command(action, 0x6040, k.word);
+        r.statusword = k.afterStatus;
+        r.cycle(action, k.afterMonitor, k.position, 0, k.mode);
+        CHECK(action.execution == M::ActionExecution::ACKNOWLEDGED && action.observations == 1 &&
+              action.observationKnown && action.uncertain == k.uncertain);
+        CHECK(action.release.startStatusword == k.status && action.release.startMonitor == k.monitor &&
+              action.statusObservation.statusword == k.afterStatus && action.monitorObservation.monitor == k.afterMonitor &&
+              action.statusObservation.modeRaw == k.mode && action.extraObservation.actualPosition == k.position &&
+              action.extraObservation.actualVelocity == 0);
+        if (k.uncertain) {
+            CHECK(action.state == M::ActionState::FAILED && action.outcome == M::ActionOutcome::OBSERVATION_SCOPE &&
+                  action.completion == M::ActionCompletion::NOT_OBSERVED);
+        } else {
+            CHECK(action.state == M::ActionState::SUCCEEDED && action.outcome == M::ActionOutcome::OBSERVED &&
+                  action.completion == M::ActionCompletion::OBSERVED);
+        }
+        CHECK(!r.next(action).ready);
         onlyReleaseTraffic(r, from, 1);
     }
 }
@@ -546,6 +597,7 @@ int main() {
     alreadyReleased();
     refusedBeforeTransmission();
     experimentLimits();
+    capturedReleaseExperiments();
     cycleScopeAndDeadline();
     wordFailureAtEveryStage();
     inputsAndShape();

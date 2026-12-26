@@ -397,8 +397,8 @@ and [28 October](https://github.com/janhavelka/MotorControl-CAN/blob/7183432652e
 - An `enable` terminal carries the raw `6064` it observed, in counts and without
   interpretation: `enable_start_position`, `enable_word7_position` and
   `enable_last_position`, each omitted when that observation was never accepted (backlog
-  S57). Word 7 switches the power stage on (CiA 402 transition 3), and the stepper's report
-  may move by a few counts; the enable still accepts that, and the fields show it.
+  S57). On a released start the shaft can move at word 7 before a new target.
+  The terminal records the accepted position and can omit transient changes.
   Host-tested (`motion_console_test`).
 
 #### Python tools and the S2 bench

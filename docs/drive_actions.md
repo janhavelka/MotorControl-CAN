@@ -154,8 +154,8 @@ set, no owner operation and nothing sent (`alreadyEnabled` tells a caller before
 application names (`ProbeMotion::setActionPrerequisites`), or with none named on its own fresh identity and
 state reads (`ProbeMotion::startAction`). The bench enable route runs both starts under it since fix round
 c: start 1 is the measured power-up start, and its line carries shaft 0 (none recorded); the runner asks no
-shaft question. `607A` and `60FF` are still read once before any word and
-kept, not compared: no mode 1 enable of the record started motion from a retained target. A caller may
+shaft question. The sequence reads `607A` and `60FF` once before any word and retains both
+without comparing them. The reads cannot rule out movement. A caller may
 name `RELEASED` or `POWER_UP` to require that class. Any other report, such as the switched-on
 `8033`/`0001` of backlog S21, and mode 6 stay with `EnableGate::ATTENDED_EXPERIMENT`, which keeps every
 statement below. `EnableStart::RELEASED_BY_RECORDED_STOP` is now a deprecated alias of `RELEASED`: the
@@ -291,31 +291,29 @@ Each of these is this project's decision, not a vendor statement.
   an acknowledged documented mode select (`6060` = 1, 3 or 6), for the rest of that object's life,
   across close and open. A stop admitted on any path counts. A measured enable consults none of this.
 - **A released start** (`EnableStart::RELEASED`, 2026-11-10; the recorded-stop premise went with prompt
-  57). With the drives kept powered, the start is the released standstill the fresh report shows; no
-  record of the stop that left it is asked. It admits mode 1 only, under either open gate, from a
-  released standstill: `2100` released, alarm, both soft limits and every undocumented bit clear, the
-  in-place bit set or clear and `2100` running set or clear; `6041` bits 0..6 `0x50`, the pattern of every
-  measured release (low bits `000`), or `0x31`, the report word 6 leaves (`8031`/`0011`), bits 14 and 15 as
-  reported;
-  `1001`, `603F` and `606C` zero. Running set beside the release is the latch a quick stop during a move
+  57). For drives kept powered, either gate takes a fresh mode 1 report without requiring
+  a record of the preceding stop. Require `2100` released set and alarm, both soft limits and
+  every undocumented bit clear. In-place, homing complete and running can each be set or clear.
+  Require `6041` bits 0..6 equal to `0x50` or `0x31`.
+  Bits 14 and 15 are recorded. Require `1001`, `603F` and `606C` zero. These readings cannot establish
+  physical standstill. Running set beside the release is the latch a quick stop during a move
   leaves: node 1 read `2100=0014`, `6041=4050`, -2017 after the quick stop of move 2108 (trial 2109, the
   target -3522 not reached), node 2 `0015`, `C050` in mode 3 after a halted-state quick stop (trial 1924).
   `6041` bit 14 read set exactly while the latch was. The sequence is the same, with these differences,
   each measured from released starts on one firmware or chosen for them here:
-  - `6041` bits 5 and 6 may change: from every release so far word 6 moved bits 0..6 from `0x50` to
-    `0x31` (trial 1782 in mode 3, `8050` to `8031`; trial 308 in mode 1, `4050` to `4031`).
+  - `6041` bits 5 and 6 may change. Word 6 took `4050` to `4031` in trial 308. From `8031/0011`
+    it left the same report in 9 December run 031.
   - The latch, `2100` running and `6041` bit 14, may stay or clear in word 6's cycles and must read clear
     in every cycle from word 7 on. Word 7 cleared it in trial 308 (`4031`/`0014` to `0033`/`0000`, mode 1)
     and trial 1742 (`C031`/`0015` to `8033`/`0001`, mode 3). A latch still reported then ends the sequence
     in word 7's cycle, word 15 unsent, with that cycle kept in the context's observations. The drive is
-    then switched on and may hold torque; no word 15 reached it, and no record has a switched-on drive
-    move (trial 308 stayed switched on). No stop has a sequenced arrow from word 7: a stop request on a
+    then switched on and may hold torque. The shaft can already have moved (S57), even with
+    word 15 unsent. No stop has a sequenced arrow from word 7. A stop request on a
     fresh running report takes the DEC-2 `000B` only when the policy allows a best effort, and is refused
     on a fresh idle one. No other `2100` bit, the in-place bit included, may change.
-  - `6064` must repeat the admission value in word 6's cycles, released. Word 7 energizes the drive and its
-    position report moves to the drive's internal command (mode 3: -6 to +12 counts in trials 1742 to
-    1862; mode 1: 1187 to 1194 to 1180 over half a second in trial 308, +1 in trial 2102). No bound on that
-    move is known, so word 7's cycles are not compared. In mode 1 it can also jump and settle back:
+  - `6064` must repeat the admission value in word 6's cycles. Word 7 can change the position
+    report and move the shaft. The internal cause and maximum displacement are unknown.
+    The library lets the position differ from admission. It can also jump and settle back, from
     41160 to 41241 within 42 ms of word 7's acknowledgement and back by 839 ms (trial 1341, node 1,
     2026-12-05). Word 15 waits instead until two cycles in a row report low bits `011` and the same
     `6064`, each begun at least `ActionOptions::wordSevenSettleUs` (default
@@ -329,7 +327,8 @@ Each of these is this project's decision, not a vendor statement.
     from -1522, so that move's target was -3522). In the
     [later camera campaign](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/bench/20261210-attended/README.md),
     694 interrupted an absolute move. In 696 the retained target was 5099.
-    Words 6, 7 and 15 reported 2738, 2740 and 2740. The drive did not resume
+    Word 6 reported 2738. Word 7 sampled 2745, then 2740 twice. Word 15 reported 2740.
+    The accepted word 7 position was 2740. It omits the transient 2745. The drive did not resume
     that move during observation. This gives no guarantee for another start.
     A `000F` rearm after HALT also left the target unreached in trials 829 and 2107.
     A change after word 15 ends the sequence with `OBSERVATION_SCOPE` and a status message that says so; the drive
@@ -347,22 +346,19 @@ Each of these is this project's decision, not a vendor statement.
   so the next word needs the previous word's documented low bits in a fresh cycle.
 - **Spacing is at least 10 ms from the acknowledgement.** `ENABLE_WORD_INTERVAL_US` is the admitted
   minimum, because no source gives a tolerance. It is honored, never read as settling. Actual gaps can be
-  longer, and `commandHistory` keeps them. A deadline too short for two intervals refuses before
-  any word.
-- **Any raw feedback movement ends the sequence.** `6064` must equal its admission value and `606C`
-  must be zero. There is no tolerance, because none is sourced, so a closed-loop drive that settles a
-  few counts on enable will fail here. That result would be useful evidence, not a defect to hide.
+  longer, and `commandHistory` keeps them.
+- **Feedback depends on the start.** Every cycle requires zero `606C`. On a power-up start
+  `6064` must match admission throughout. On a released start use the word 7 settling rule above.
 - **Fault state.** `1001` and `603F` must read zero, so an old `603F` left by an earlier alarm refuses too.
 - **An enabled-looking start needs an attendant in an attended trial.** Under `ATTENDED_EXPERIMENT` a
   start report of low bits `111` with `2100` released clear is refused unless
   `EnableEvidence::powerUpShaft` records the attendant's own observation at power-up, `FREE` or
   `HOLDING`. The library cannot check it. Under `MEASURED` that report is the measured `POWER_UP` start.
 - **Deadline.** Admission needs more than three intervals plus `ENABLE_SERVICE_STEPS` (26)
-  queue-and-response budgets: two uploads, three words and one seven-field cycle per word. That
-  guarantees only that a drive answering every service within its budgets, with each report in
-  the first cycle, can finish. It does not guarantee completion. A later report, a fault, a lost
-  reply or a withdrawal can still end the sequence after word 6 or 7, and the drive is then in a
-  partial state with those words' effects unknown.
+  queue-and-response budgets for two uploads, three words and one seven-field cycle per word.
+  A released start also needs room for `wordSevenSettleUs`. This admission minimum cannot
+  guarantee completion. The second matching word 7 report and any extra cycles take time.
+  A deadline, fault or withdrawal after word 6 or 7 can leave the drive partly enabled.
 - **Withdrawal wins.** A cancel, a routed fault or a stop request during an enable ends it. With a
   request in flight, `noteActionWithdrawal` records the reason first. That request's terminal is
   then kept as evidence in `commandHistory` or the observation evidence, but it cannot complete or
@@ -419,8 +415,8 @@ shown. It would also explain trial 105 of 2026-11-03, `6064` from −545 to 0 at
 check, a pull-back of about half a turn.
 **Never move a released shaft by hand before an enable, and expect motion at word 7 whenever the
 shaft was displaced.** One specimen, a 7-pulse displacement, judged from drive reports; the shaft
-was not observed ([report](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reports/2026-11-04_bench.md)). The enable's position rule, `6064` unchanged
-through the sequence, ends such an enable at word 7, as in trial 105, but only after the motion.
+was not observed ([report](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reports/2026-11-04_bench.md)). A power-up start requires unchanged
+position throughout. A released start allows the word 7 change under the settling rule above.
 
 Cancellation, a deadline, a reboot, bus-off, a changed epoch or an independently routed
 `DRIVE_FAULT` ends the sequence locally at any step. None is a stop. `execution`, `effectsPossible`,

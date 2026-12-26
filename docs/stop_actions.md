@@ -47,11 +47,9 @@ freezes `stopModeRaw=3`; later observations of another mode cannot complete it.
 manual gives it in its position section. Explicit running HALT-to-QUICK
 escalation retains that mode. Direct mode3 admission from other words is refused.
 
-The position-mode released/latched-running feedback fallback stays mode 1 only, with one
-mode 3 exception for a QUICK_STOP from `000F` that followed a running report (backlog S18,
-below). The finite [velocity operation](velocity.md) requires its own stop qualification,
-closed by default; no connected specimen has supplied it yet. Controller-reported
-completion is not independent shaft standstill. When a velocity write could have
+The finite [velocity operation](velocity.md) has its own admission and stop rules.
+A released report can settle a mode 3 quick stop only on the paths below.
+Controller feedback cannot establish physical standstill. When a velocity write could have
 started motion, an older idle cycle cannot establish that no stop is needed.
 
 **Released standstill in mode 3 (backlog S18), from drive reports.** On 2026-11-10 `000B` from a
@@ -72,20 +70,25 @@ there a release still ends the stop outside its scope. With the bench plan (inte
 
 **Quick stop of a halted velocity drive (backlog S18), an attended experiment.** After a settled HALT
 both drives stay enabled and halted in mode 3 (`6041=9437`, `2100=0001`: trials 1507, 1613, 1706). The
-idle-report rule refused a later QUICK_STOP there (trial 1707), and nothing else leaves that state
-without a power cycle. `prepareHaltedVelocityQuickStop` composes one `000B` only after an
+idle-report rule refused a later QUICK_STOP there (trial 1707).
+`prepareHaltedVelocityQuickStop` prepares one `000B` only after an
 `ATTENDED_EXPERIMENT` run that ended `SUCCEEDED` with its own HALT acknowledged and observed, while that
 `010F` is still the latest word and a fresh report reads exactly `6041=9437`, `2100=0001`, mode 3.
-`AxisSession` takes it only with `StopPolicy::attendedExperiment`. No source or record says what `000B`
-does there. The stop reads FEEDBACK from its first cycle and completes only on the released standstill
-above; a not-running report alone completes nothing, because the drive was idle before it. Its result is
-unqualified and clears no fence. After an MCU restart the session has no controlword, so that path is
+`AxisSession` takes it only with `StopPolicy::attendedExperiment`. The stop reads FEEDBACK
+from the first cycle and needs two consecutive released reports with the same position and zero speed. The running bit
+was already clear before the stop. In trial 1883, both cycles reported `8050/0011`,
+`6064=15256` and `606C=0`. This experiment clears no fence and does not qualify a
+quick stop during a moving HALT.
+
+After an MCU restart the session has no controlword, so that path is
 closed. With the same flag, no latest word and no write of the session object in the boot other than a
 mode selection, a fresh report of exactly that halted state (`validateHaltedVelocityReport`: 6041 9437,
 2100 0001, mode 3, and 606C 0 when the read holds FEEDBACK) lets a QUICK_STOP take the DEC-2 best-effort
 `000B` where the idle report would refuse; `bestEffortDeadlineUs` must allow it. It never succeeds, may
 leave the route unresolved until the next restart, clears no fence, and the session's own write ends
-the exception. Host-tested only.
+the exception. In [trial 1802](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reports/P1.md)
+the owner retained an uncertain write. A subsequent released report in 1822 cannot
+change that result.
 
 ## Reviewed transitions
 

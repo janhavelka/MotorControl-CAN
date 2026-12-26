@@ -102,11 +102,10 @@ bool oneMayRemain(const ActionContext& c) {
 // The documented word of each enable step and the low bits manuals show beside it.
 const uint16_t ENABLE_WORDS[3] = {6, 7, 15};
 const uint16_t ENABLE_LOW_BITS[3] = {1, 3, 7};
-// 6041 bits 5 and 6, which word 6 moved from every released report so far: bits 0..6 went from 0x50 to
-// 0x31 (trial 1782, mode 3: 8050 to 8031; trial 308, mode 1: 4050 to 4031). They are compared only after
-// a power-up start, whose reports keep them (8037, 8031, 8033). No meaning is assigned to either bit.
+// Compare bits 5 and 6 only on a power-up start. From release, word 6 changed 4050 to
+// 4031 in trial 308 but left 8031 unchanged in 9 December run 031.
 constexpr uint16_t RELEASED_START_STATUS_BITS = 0x0060;
-// 6041 bits 0..6 of every measured release: low bits 000 with bits 4 and 6 set (8050, C050, 4050).
+// Released reports such as 8050, C050 and 4050 share this pattern in 6041 bits 0..6.
 constexpr uint16_t RELEASED_PATTERN_MASK = 0x007f, RELEASED_PATTERN = 0x0050;
 // 6041 bits 0..6 of the report word 6 leaves on the measured path (8031/0011; C031 beside a latch): low bits
 // 001 with bits 4 and 5 set. A released enable may start there (prompt 57).
@@ -443,11 +442,9 @@ bool enableScopeHolds(const ActionContext& c) {
     const uint16_t monitorLatch = latchMayPersist ? uint16_t(e.startMonitor & MONITOR_RUNNING) : 0;
     constexpr uint16_t statusIgnored = lowBits | RELEASED_START_STATUS_BITS | RELEASED_LATCH_STATUS_BIT;
     constexpr uint16_t monitorIgnored = MONITOR_RELEASED | MONITOR_RUNNING;
-    // 6064: word 6's cycles, still released, repeat the admission. Word 7 energizes the drive and its
-    // position report moves to the drive's internal command (mode 3: -6 to +12 counts in trials 1742 to
-    // 1862; mode 1: 1187 to 1194 to 1180 over half a second in trial 308), so word 7's cycles are not
-    // compared; word 15 follows only once that report held still (finishCycle). From word 15 on, every
-    // cycle must repeat word 7's accepted 6064: a change is motion after word 15, whatever it heads for.
+    // From a released start, word 6 must preserve 6064. The shaft can move at word 7 (S57).
+    // finishCycle waits for two matching reports after the settle interval. From word 15 on,
+    // a change from that accepted position may indicate motion and ends the sequence.
     const bool positionHolds =
         c.commandCursor == 1 ||
         c.extraObservation.actualPosition == (c.commandCursor == 0 ? e.startPosition : e.steps[1].position);
@@ -1184,8 +1181,7 @@ Status validateEnable(const ActionContext& output, const AxisReservation& r, con
     if (mode == 6 && (!(monitor & MONITOR_RELEASED) ||
                       (raw(state, StateBlock::STATUS, 0) & STATUS_LOW_BITS) == STATUS_LOW_BITS))
         return error(ActionError::STATE, "mode6 enable requires a non-enabled released start");
-    // The released standstill: 2100 released, and 6041 bits 0..6 the pattern of every measured release,
-    // 0x50 (low bits 000), or 0x31, the report word 6 leaves; bits 14 and 15 as reported.
+    // Apply the same two released patterns as the measured gate before checking the reviewed word.
     if (fromRelease && startClass(monitor, statusword) != EnableStart::RELEASED)
         return error(ActionError::STATE,
                      "a released enable needs 2100 released and 6041 bits 0..6 0x50 or 0x31");
