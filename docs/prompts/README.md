@@ -6,6 +6,7 @@ what the real product does. FieldCore and MachineCore own machine behavior.
 
 - [Progress and next measurements](driver/PROGRESS.md)
 - [Copyable assignments](START_HERE.md) and [common rules](COMMON.md)
+- [Standalone audit corrections](AUDIT_CORRECTIONS.md) for S03, S61, C-10 and R-09, outside the driver queue
 - [Optional platforms, other products and consumer responsibilities](optional/README.md)
 - [Version 2 archive](archive/v2/README.md) with all 78 original prompts and verdicts
 
