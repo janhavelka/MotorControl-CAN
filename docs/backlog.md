@@ -8,7 +8,7 @@ Use this file for current findings and the [driver progress table](prompts/drive
 for execution order. P1, P2 and [P3 configuration](reports/P3.md) passed their host
 checks. Physical measurements remain open for all three.
 
-- [Reproduced host defect](#s03-equal-wrapped-orientation)
+- [Corrected wrapped target preparation](#s03-equal-wrapped-orientation)
 - [Drive evidence and unresolved behavior](#documentary-and-firmware-questions)
 - [Application, tooling and board limits](#application-and-bench-work)
 - [Completed changes and bounded results](#completed-and-scoped-results)
@@ -22,51 +22,17 @@ the backlog IDs in this file.
 
 ## S03 Equal wrapped orientation
 
-**Medium · Reproduced at `7dd59092` on 26 December.** A fresh C++17 host
-probe repeated all 24 positive-reference cases below. Six shifted by one increment, six were
-refused and twelve preserved the reference. The defect requires a binary32
-target, an unrepresentable reference and enough tolerance to admit rounding.
-It violates the zero-displacement rule in the public preparation API. The
-probe exercised no installed drive profile or hardware.
+**Fixed in host preparation.** The [26 December probe](audit/2026-12-26_finding_review.md#host-probes)
+found 12 binary32 endpoints shifted by one increment. The [original matrix](https://github.com/janhavelka/MotorControl-CAN/blob/1347f9fc/docs/backlog.md#s03-equal-wrapped-orientation)
+used an exact wrapped request at the current orientation. At zero distance
+a direction check alone could accept a shift in the selected direction.
 
-Asking for the current orientation can prepare a
-BINARY32 endpoint one increment away. The probe submitted no command and
-measured no shaft travel. This case is distinct from the earlier direction
-checks for nonzero moves.
-
-The [axis contract](axis_contract.md) requires zero displacement. In
-[`preparePosition`](../src/Axis.cpp), both wrapped distances can be zero.
-The shortest-path comparison then sets `nativePositive` to false, so the
-direction check accepts a downward rounding error. Explicit paths can admit
-rounding in their selected native direction.
-
-The [original analysis](https://github.com/janhavelka/MotorControl-CAN/blob/54acbf881a0d8e41f22118415aa1d1ab34fb87bc/src/Axis.cpp#L246-L286)
-was checked for this case on [54eea933](https://github.com/janhavelka/MotorControl-CAN/commit/54eea9330a00d888180cd7d97f81f2b63cf7f37c).
-Use the [axis test helpers](../test/axis_test.cpp) with known zero origin,
-1000 command increments per motor turn, a fresh stationary reference and
-a maximum error of two increments. Request a wrapped absolute motor position
-of `commandPolarity × (reference % 1000) / 1000` in exact turns. Link
-`Axis.cpp`, [`Units.cpp`](../src/Units.cpp) and [`Endpoint.cpp`](../src/Endpoint.cpp)
-with GCC in C++17 mode.
-
-| Reference | Polarity | POSITIVE | NEGATIVE | SHORTEST |
-| ---: | ---: | ---: | ---: | ---: |
-| 33554433 | +1 | refused | 33554432 | 33554432 |
-| 33554433 | −1 | 33554432 | refused | 33554432 |
-| 33554435 | +1 | 33554436 | refused | refused |
-| 33554435 | −1 | refused | 33554436 | refused |
-
-Six of the 24 cases returned the wrong effective endpoint, shown as numbers above.
-The exact requested endpoint equalled the reference. The other six cases
-in the table refused. The 12 controls at 33554432 and 33554436 preserved
-the reference for every path and polarity. Negating all four references
-gave the same totals. All 48 integer controls preserved the reference.
-Every refusal returned `AMBIGUOUS` with unchanged output.
-
-**Close when** a zero-distance request preserves the exact reference or
-returns `AMBIGUOUS` with unchanged output. Handle zero displacement separately
-from direction. Extend `wrappedFloatRoundingReversal` with both polarities,
-all three paths and representable controls.
+[Preparation](../src/Axis.cpp) now requires the exact native reference for
+this case. The [axis regression](../test/axis_test.cpp) checks both signs,
+both polarities and all three paths. Of 48 binary32 cases, 24 preserve
+the reference and 24 return `AMBIGUOUS` without changing the output. All
+48 integer controls preserve it. This establishes the [axis contract](axis_contract.md)
+on the host. The test sends no command and measures no shaft travel.
 
 ## Documentary and firmware questions
 

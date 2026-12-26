@@ -142,6 +142,10 @@ through one application owner. Retain the original operation result even when a 
 stop succeeds. An acknowledgement is distinct from physical movement or standstill, and
 local cancellation is not a motor stop.
 
+When a wrapped target exactly matches the current orientation, `preparePosition`
+preserves the reference. If binary32 rounding would change that endpoint,
+preparation fails with `AxisError::AMBIGUOUS` even within the rounding tolerance.
+
 The [read guide](docs/reads.md), [axis contract](docs/axis_contract.md),
 [position parameters](docs/position_parameters.md), [drive actions](docs/drive_actions.md)
 and [stop contract](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/stop_actions.md)

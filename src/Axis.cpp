@@ -518,9 +518,15 @@ Status preparePosition(const PositionRequest& r, const AxisConfig& c, const Axis
     if (r.relative) { s = add(quantity, ref->nativePosition, endpoint); if (!s) return s; }
     s = bounds(endpoint, c); if (!s) return s;
     next.requestedNative = endpoint;
+    // At zero wrapped distance neither direction permits a rounding step.
+    const bool equalOrientation = r.wrapped && !endpoint.numerator &&
+                                  endpoint.integral == ref->nativePosition;
     s = quantize(quantity, c.positionRepresentation, r.rounding, r.maximumQuantizationError,
         next.effectiveNative, next.effectiveFloat, next.quantization, next.absoluteErrorBound); if (!s) return s;
     s = finishPrepared(r, c, ref, nativePositive, next); if (!s) return s;
+    if (equalOrientation && c.positionRepresentation == NativeRepresentation::BINARY32 &&
+        compareFloatInteger(next.effectiveFloat, ref->nativePosition) != 0)
+        return fail(AxisError::AMBIGUOUS, "float rounding changes equal wrapped orientation");
     output = next; return Ok();
 }
 Status validatePreparedTarget(const PreparedTarget& p, const AxisConfig& c, const AxisReference* ref, uint64_t nowUs) {

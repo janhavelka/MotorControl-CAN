@@ -710,6 +710,12 @@ and [28 October](https://github.com/janhavelka/MotorControl-CAN/blob/7183432652e
 
 ### Fixed
 
+#### Position preparation
+
+- An exact wrapped request for the current orientation could prepare a
+  binary32 endpoint one increment away. `preparePosition` now rejects
+  that rounding with `AxisError::AMBIGUOUS` and leaves the output unchanged.
+
 #### Startup, drive state and bench tools
 
 - The attended quick stop after a velocity HALT now checks the binding's

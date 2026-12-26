@@ -41,6 +41,19 @@ M::PositionRequest request(const M::AxisConfig& c, int64_t value, uint64_t denom
     M::PositionRequest r;
     r.configurationGeneration = c.binding.configurationGeneration;
     r.value = M::Rational(value, denominator);
+    // RS defaults to a relative move. Make the intended comparison independent of defaults.
+    r.unit = M::PositionUnit::STEPS;
+    r.frame = M::CoordinateFrame::NATIVE;
+    r.relative = false;
+    r.wrapped = false;
+    r.path = M::AnglePath::SHORTEST;
+    r.tie = M::HalfTurnTie::REJECT;
+    r.basis = M::RelativeBasis::ACTUAL;
+    r.referencePolicy = M::ReferencePolicy::OPTIONAL;
+    r.rounding = M::Rounding::EXACT;
+    r.maximumQuantizationError = M::Rational(0);
+    r.approximate = false;
+    r.maximumApproximationError = 0;
     return r;
 }
 L::DriverSettings settings() {
@@ -56,6 +69,7 @@ M::AxisReference reference(const M::AxisConfig& c, int64_t position = 0) {
     r.referenceGeneration = c.referenceGeneration;
     r.nativeKnown = true;
     r.nativePosition = position;
+    r.basis = M::RelativeBasis::ACTUAL;
     r.source = M::ScaleSource::QUALIFIED;
     r.observedUs = 100;
     r.nowUs = 110;
@@ -164,27 +178,40 @@ void relativeHostBasesAndEndpointLimits() {
 }
 
 void commonIntentVectorsAndOriginParity() {
-    // Same host intent vectors as live MotorControl-RS test/axis_test.cpp
-    // testRounding and testFactorsAndOrigins; no RS frames/native profile bounds.
+    // MotorControl-RS testFactorsAndOrigins converts relative angles. A nonzero
+    // witness distinguishes those displacements from absolute zero-origin targets.
     M::AxisConfig c = axis();
     c.units.commandStepsPerMotorTurn = M::UnitScale(3200, 1, M::ScaleSource::DOCUMENTED);
     c.units.motorTurnsPerLoadTurn = M::UnitScale(5, 2, M::ScaleSource::DOCUMENTED);
     c.originKnown = true;
+    c.originNative = 0;
     c.originSource = M::ScaleSource::QUALIFIED;
     M::PositionRequest r = request(c, 90);
     r.unit = M::PositionUnit::DEGREES;
-    r.frame = M::CoordinateFrame::MOTOR;
     L::PreparedPositionParameters out;
-    CHECK(prepare(out, r, c));
-    CHECK(out.targetNative == 800);
-    r.frame = M::CoordinateFrame::LOAD;
-    CHECK(prepare(out, r, c));
-    CHECK(out.targetNative == 2000);
-    c.units.commandPolarity = -1;
-    CHECK(prepare(out, r, c));
-    CHECK(out.targetNative == -2000);
+    const M::AxisReference witness = reference(c, 7);
+    for (bool relative : {false, true}) {
+        r.relative = relative;
+        const M::AxisReference* basis = relative ? &witness : nullptr;
+        const int64_t offset = relative ? witness.nativePosition : 0;
+        c.units.commandPolarity = 1;
+        r.frame = M::CoordinateFrame::MOTOR;
+        CHECK(prepare(out, r, c, basis));
+        CHECK(out.targetNative == 800 && out.target.endpointNative == offset + 800);
+        r.frame = M::CoordinateFrame::LOAD;
+        CHECK(prepare(out, r, c, basis));
+        CHECK(out.targetNative == 2000 && out.target.endpointNative == offset + 2000);
+        c.units.commandPolarity = -1;
+        CHECK(prepare(out, r, c, basis));
+        CHECK(out.targetNative == -2000 && out.target.endpointNative == offset - 2000);
+    }
 
+    // RS testRounding also adds the origin before absolute nearest-even rounding.
+    // Command increments work with both turn scales unknown.
     c = axis();
+    c.units.commandStepsPerMotorTurn = M::UnitScale(0, 1, M::ScaleSource::UNKNOWN);
+    c.units.motorTurnsPerLoadTurn = M::UnitScale(0, 1, M::ScaleSource::UNKNOWN);
+    c.units.commandPolarity = 1;
     c.originKnown = true;
     c.originNative = 1;
     c.originSource = M::ScaleSource::QUALIFIED;

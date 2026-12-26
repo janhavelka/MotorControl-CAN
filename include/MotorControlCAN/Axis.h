@@ -277,6 +277,9 @@ Status invalidateAxisReference(AxisConfig& config, AxisReference& reference,
 /** Prepare exact/explicitly approximate position arithmetic atomically. A supplied
  * witness is checked, never silently ignored. Relative and wrapped requests cannot
  * fall back to another basis and need supportedRelativeBases to admit theirs.
+ * For an exactly equal wrapped orientation the endpoint must equal the native
+ * reference. A binary32 rounding step away from it fails with AxisError::AMBIGUOUS
+ * even within the requested error tolerance.
  * Requested AND effective endpoints must satisfy inclusive native/soft limits;
  * negative displacement is not an absolute lower-limit test. A witness must be
  * inside native limits but may be outside soft limits: such a move is admitted

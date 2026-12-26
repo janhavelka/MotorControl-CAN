@@ -564,6 +564,13 @@ void wrappedFloatRoundingReversal() {
     CHECK(M::preparePosition(r, c, &ref, out));
     CHECK(out.effectiveFloat == 33554436.0f && out.endpointFloat == 33554436.0);
 
+    // A fractional move can share the witness's integral part and still round forward.
+    const M::AxisReference below = reference(c, 33554435);
+    r.value = M::Rational(4352, 10000);
+    CHECK(M::preparePosition(r, c, &below, out));
+    CHECK(out.requestedNative.integral == 33554435 && out.requestedNative.numerator != 0);
+    CHECK(out.effectiveFloat == 33554436.0f);
+
     M::PreparedTarget approximate;
     const Saved<M::PreparedTarget> untouched(approximate);
     r.unit = M::PositionUnit::RADIANS; r.approximate = true; r.maximumApproximationError = 1e-6;
@@ -574,6 +581,66 @@ void wrappedFloatRoundingReversal() {
     r.value = M::Rational(INT64_C(2739468793), UINT64_C(1000000000)); // Turn 0.436 again.
     CHECK(M::preparePosition(r, c, &ref, approximate));
     CHECK(approximate.effectiveFloat == 33554436.0f && !approximate.exactArithmetic);
+}
+
+void checkEqualWrappedOrientation(int64_t native, bool representable) {
+    M::AxisConfig c = config();
+    c.units.commandStepsPerMotorTurn = scale(1000);
+    c.originKnown = true;
+    c.originNative = 0;
+    c.originSource = M::ScaleSource::QUALIFIED;
+    M::AxisReference ref = reference(c, native);
+    ref.basis = M::RelativeBasis::ACTUAL;
+    M::PositionRequest r = position(c, 0);
+    r.frame = M::CoordinateFrame::MOTOR;
+    r.unit = M::PositionUnit::TURNS;
+    r.relative = false;
+    r.wrapped = true;
+    r.basis = M::RelativeBasis::ACTUAL;
+    r.maximumQuantizationError = M::Rational(2);
+    const int8_t polarities[] = {-1, 1};
+    const M::AnglePath paths[] = {M::AnglePath::POSITIVE, M::AnglePath::NEGATIVE,
+                                  M::AnglePath::SHORTEST};
+    for (int8_t polarity : polarities) {
+        c.units.commandPolarity = polarity;
+        r.value = M::Rational(polarity * (native % 1000), 1000);
+        for (M::AnglePath path : paths) {
+            r.path = path;
+            c.positionRepresentation = M::NativeRepresentation::INTEGER;
+            M::PreparedTarget out;
+            CHECK(M::preparePosition(r, c, &ref, out));
+            CHECK(out.effectiveNative == native && out.endpointNative == native);
+            CHECK(M::validatePreparedTarget(out, c, &ref, ref.nowUs));
+            CHECK(!M::validatePreparedTarget(out, c, &ref, ref.observedUs + ref.maximumAgeUs + 1));
+
+            c.positionRepresentation = M::NativeRepresentation::BINARY32;
+            const Saved<M::PreparedTarget> saved(out);
+            const M::Status status = M::preparePosition(r, c, &ref, out);
+            if (!representable) {
+                CHECK(!status && status.detail == static_cast<int32_t>(M::AxisError::AMBIGUOUS));
+                CHECK(saved.unchanged(out));
+                continue;
+            }
+            CHECK(status && out.exactArithmetic && out.absoluteErrorBound == 0);
+            CHECK(out.requestedNative.integral == native && out.requestedNative.numerator == 0);
+            CHECK(out.effectiveFloat == float(native) && out.endpointFloat == double(native));
+            CHECK(M::validatePreparedTarget(out, c, &ref, ref.nowUs));
+            CHECK(!M::validatePreparedTarget(out, c, &ref, ref.observedUs + ref.maximumAgeUs + 1));
+        }
+    }
+}
+
+void equalWrappedOrientation() {
+    for (int sign = -1; sign <= 1; sign += 2) {
+        // Binary32 spacing is four increments at 2^25.
+        checkEqualWrappedOrientation(sign * 33554432, true);
+        checkEqualWrappedOrientation(sign * 33554433, false);
+        checkEqualWrappedOrientation(sign * 33554435, false);
+        checkEqualWrappedOrientation(sign * 33554436, true);
+        // Binary64 would merge these two references.
+        checkEqualWrappedOrientation(sign * INT64_C(9007199254740992), true);
+        checkEqualWrappedOrientation(sign * INT64_C(9007199254740993), false);
+    }
 }
 
 void signedWideVelocity() {
@@ -1197,6 +1264,7 @@ int main() {
     floatingAndApproximateBoundaries();
     wrappedRadianIntervals();
     wrappedFloatRoundingReversal();
+    equalWrappedOrientation();
     signedWideVelocity();
     nativeRateDestination();
     nativeRateQuantization();

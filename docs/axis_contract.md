@@ -121,9 +121,14 @@ uses exact arithmetic after the selected scale requirements are validated.
 
 Wrapped orientation is an absolute motor/load angle with a fresh selected-basis
 reference, admitted by the basis policy, and a known mechanical origin. `POSITIVE`, `NEGATIVE` and `SHORTEST`
-select physical direction before command polarity. Equal orientation stays
-still. Exact half-turn ties reject unless explicitly directed positive or
-negative. Approximation must resolve the direction; a boundary-crossing interval
+select physical direction before command polarity. An exact request for the
+current orientation must preserve the native reference. For example, with
+1000 increments per turn, zero origin and positive polarity, 433/1000 turns
+at 33554433 increments means zero displacement. Binary32 would round the
+endpoint to 33554432. `preparePosition` returns `AxisError::AMBIGUOUS` and
+leaves the output unchanged even with a two-increment allowance. The integer
+target stays at 33554433. Exact half-turn ties reject unless explicitly
+directed positive or negative. Approximation must resolve the direction; a boundary-crossing interval
 rejects. Selected paths fail at limits instead of choosing another turn, and
 quantization cannot reverse the selected direction. These are pure target
 primitives; the [finite angle lifecycle](position_parameters.md#wrapped-angle-moves)
