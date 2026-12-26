@@ -50,7 +50,7 @@ qualification is inferred from those tests. The [December trials](reports/prompt
 
 [Prompt50](reports/prompt_50.md) reviews the whole candidate scope and corrects
 README shell consumption and evidence summaries. The four standalone reads missing at that review had separate owners. Prompt 33
-covers signed `607A` and [P1](reports/P1.md) adds signed `605D`. I04 retains `2301` and `2302`. No inherited Partial row becomes Complete through this review.
+covers signed `607A` and [P1](reports/P1.md) adds signed `605D`. [P5](reports/P5.md) adds reviewed U16 reads of `2301` and `2302`. No inherited Partial row becomes Complete through this review.
 
 [Prompt49](reports/prompt_49.md) audits user documentation, public descriptor
 layout and package boundaries. Metadata ownership remains in the ledger;
@@ -72,7 +72,7 @@ production C1–C11 contrasts and native/API/CLI/Python reconciliation. Its
 
 On 26 December 2026, `python scripts/check_lichuan_operations.py`
 reported 281 public overloads in 35 families, 202 EDS entries and 53 manual
-obligations. The ledger records 194 implemented reads, 15 conditional settings
+obligations. The ledger records 196 implemented reads, 15 conditional settings
 and 23 manual workflows. The separate host-test counts match these claims.
 Hardware qualification remains zero for reads, settings, EDS workflows and
 manual workflows separately.
@@ -171,12 +171,12 @@ Packets 17 and 18 add `AlarmIncident::codeLink`, always `UNRESOLVED`, and
 `valueOneMayRemain` (Q13), and the FEEDBACK and `606C=0` admission with
 `CounterBaseline` (Q14). Both have an application caller,
 `AxisSession::requestClearAlarm` and `requestCounterZero` (backlog S12). The
-counter zero ran on node 2 (trial 323). On 2026-11-13 `AlarmClearMethod` added the
+counter zero ran on node 2 (trial 323) and node 1 ([9 December 067](reports/P5.md)). On 2026-11-13 `AlarmClearMethod` added the
 controlword reset (`6040` `0x0080`, then `0x0000`) beside `2301`. The
 [later campaign that day](reports/2026-11-13_velocity_limits_and_fault_recovery.md)
 records 11 controlword attempts on both specimens reporting alarm-clear, with
 released reports in separate later acquisitions. Nine later explicit `2301`
-attempts followed initial failed trial 5323: eight later acquisitions reported
+attempts followed uncertain trial 5323: eight later acquisitions reported
 alarm-clear without release, while one alarm recurred. The
 [raw review](reports/prompt_50_fault_evidence.json) preserves that failed trial
 and observation ordering. These mode-3/FF05 observations do not identify every
@@ -292,7 +292,7 @@ no motion is qualified, and prototype evidence below does not change that suppor
 | R10 | 9-10, 13-25, 30-32 | Production Status preserves selected call-result semantics/static labels. Production SDO checks and the proof preserve raw U32 aborts separately; acknowledged write retains completion NOT_OBSERVED. Prompt 25 implements passive application communication health and exact counters; real drive/machine-state interpretation remains separate. |
 | R11 | 11-18, 23-25 | Real expedited/two-segment SDO proof plus prompt-6 continuous raw event dispatch and boot-up invalidation even when the observation ring is full. Prompt 11 adds installed checked initiation envelopes, legal segmented/abort evidence and real selected-engine vectors. Prompt 13 implements the optional bounded SDO lifecycle and checked 1-32-byte forms; 15 adds pure network codecs, shared node facts and reset/cache invalidation; 16 adds explicit NMT and service eligibility; 17 adds checked actual maps, qualified raw PDO observations and per-route invalidation; 19 adds checked raw SDO/PDO projection with per-field age/skew; 18 now adds the fixed TPDO1 sequence and exact readback, and bench continuation packet 7 the `EVENT_TIMER` `1800:05` raw 0/100 transition with exact readback (host-tested; replayed once on node 2 in both directions, 2026-11-06); broader Q17 scope remains. |
 | R12 | 13-14, 21-25, 30-39, 45-46 | Production SDO tests cover copied intent/results, bounded queue/response/overall deadlines, per-route quarantine, abort cleanup and no replay. The [independent prompt-13 audit](reports/prompt_13.md#follow-up-review) adds abort-during-staging and reply-before-controller-confirmation regressions. Prompt 14 adds separate capture/processing observations, adversarial correlation, copied-TX eligibility, binding invalidation and permanent quarantine where reopening evidence is missing. Prompt 27 implements the pinned S3 controller retirement boundary with fake and SDK compile checks; physical retirement remains unqualified; [source/evidence gates](reports/prompt_14_sources.md) stay explicit. Prompt 55 (2026-11-18) adds the timeout abort and a named reuse policy whose default reopens a timed-out route after the owner's own marker, on accepted premises; `NONE` keeps the permanent quarantine. See the [bench trials](reports/prompt_55.md#bench). Q18 remains unqualified. |
-| R13 | 2-4, 19-22, 30-39, 49-50 | [P7](reports/P7.md#inventory-and-ownership) counted 194 compact descriptors, four withheld declarations and four reserved exclusions on 20 December 2026. The 194 typed reads include `2300`, signed `607A` and signed `605D`. [I04](backlog.md) tracks the missing standalone reads of `2301` and `2302`. The 15 conditional settings cover three motion parameters, subdivision, the soft-limit selector, eight DI fields, the loop selector and one heartbeat transition. Output and filter settings and the remaining 32 tuning fields retain their ledger gates. Q20 read effects stay unestablished. The owner-accepted DEC-1 list is risk acceptance, not evidence: it admits ordinary typed reads of all 16 listed rows and `prepareProbe` on `1000:00`, and every row outside it stays gated. Packet 11 read all 16 live on two specimens, which records success, not read effects. Descriptors do not complete setters or actions. |
+| R13 | 2-4, 19-22, 30-39, 49-50 | [P7](reports/P7.md#inventory-and-ownership) counted 194 compact descriptors, four withheld declarations and four reserved exclusions on 20 December 2026. The 196 typed reads include `2300`, signed `607A` and signed `605D`. [I04](backlog.md) also covers the standalone one-use reads of `2301` and `2302`. The 15 conditional settings cover three motion parameters, subdivision, the soft-limit selector, eight DI fields, the loop selector and one heartbeat transition. Output and filter settings and the remaining 32 tuning fields retain their ledger gates. Q20 read effects stay unestablished. The owner-accepted DEC-1 list is risk acceptance, not evidence: it admits ordinary typed reads of all 16 listed rows and `prepareProbe` on `1000:00`, and every row outside it stays gated. Packet 11 read all 16 live on two specimens, which records success, not read effects. Descriptors do not complete setters or actions. |
 | R14 | 21-25, 29-36, 47-48 | Prompt 21 decodes documentary DI function/polarity separately from raw output registers and logical monitor levels. Wiring/electrical knowledge and method prerequisites remain independent; explicit DI reassignment is implemented with partial-effect/readback/invalidation tests; no output action is implemented. |
 | R15 | 21-22, 29, 32-36, 47-48 | Conditional finite position/angle, velocity and homing APIs have bounded owner tests and retained trigger/completion/stop evidence. Physical scope and firmware gates remain separate; homing requires actual method-specific inputs, direction and reference qualification. |
 | R16 | 37-39 | 37 implements static profile/capability queries, checked probe, finite explicit configured-target scans, passive network-only observations and zero-I/O host selection. Timeout/result release cannot recycle quarantined channels. 38 adds 89 reviewed-acquisition reads and the conditional `1017` raw 0 to 1000 workflow. [39](reports/prompt_39.md) adds explicit save and factory restore with separate current and post-cycle verification. Q01/Q18/Q20 and physical qualification remain separate. |

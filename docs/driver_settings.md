@@ -1,7 +1,7 @@
 # Lichuan native driver settings
 
 The installed `MotorControlCAN::LICHUAN_C` API in
-`MotorControlCAN/profiles/lichuan_c/DriverSettings.h` implements eight finite
+`MotorControlCAN/profiles/lichuan_c/DriverSettings.h` implements ten finite
 typed driver **read** groups. The same `DriverContext` and lifecycle also serve
 four [I/O groups](io_settings.md) through checked `getIo` and five
 [control/tuning groups](tuning.md) through `getControl/getTuning`.
@@ -17,8 +17,9 @@ earlier blanket write blocker. No generic integer-write substitute is provided.
 Every row below is documented, implemented and host tested as a raw read, with
 hardware qualification **false**. The canonical [ledger](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reference/lichuan_objects.md)
 retains exact EDS lines, PDF pages, model scope and separate whole-object/write
-coverage. All eight plans include fields outside DEC-1. The ordinary console
-refuses them under Q20 before transmission. Use a reviewed acquisition on an
+coverage. All ten plans include fields outside DEC-1. The two action word
+uploads are API-only. The ordinary console refuses the other groups
+under Q20 before transmission. Use a reviewed acquisition on an
 established channel. An enable prerequisite grants no standalone read access.
 
 | Group / object | Native observation | Original evidence | Write gate |
@@ -31,6 +32,8 @@ established channel. An enable prerequisite grants no standalone read access.
 | MOTION_PARAMETERS `6081:00` | U32 `positionSpeedRpm` | EDS 1943–1951; EN86/ZH86 p11/p17 | Explicit native 0..3000 rpm settings implemented under the reserved position-mode contract below; no speed-zero stop claim. |
 | MOTION_PARAMETERS `6083:00` | U32 `rampUpTimeMs` | EDS 1952–1960; EN86/ZH86 p11/p13 | Explicit native 0..2000 ms settings implemented under the contract below; physical zero behavior remains unqualified. |
 | MOTION_PARAMETERS `6084:00` | U32 `rampDownTimeMs` | EDS 1961–1969; EN86/ZH86 p11/p13 | Same guarded setting path; milliseconds are not an acceleration rate or stop guarantee. |
+| ALARM_RESET `2301:00` | U16 `alarmResetRaw` | EDS 1319-1327 and EN86 p18. ZH86 p18 omits it. | Raw action code only. No fault, rearm or release evidence. |
+| POSITION_CLEAR `2302:00` | U16 `positionClearRaw` | EDS 1328-1336 and both manuals pp15,18 | Raw action code only. No edge, counter, origin or home evidence. |
 | HALT_OPTION `605D:00` | I16 `haltOptionRaw` | EDS 1850-1858, EN86 p16 and ZH86 p17 | Reviewed read only. Q12 option behavior and Q20 effects remain unknown. |
 | POSITION_TARGET `607A:00` | I32 `positionTargetRaw` in command pulses | EDS 1894–1902, EN86/ZH86 p11 | Requires an exact one-use upload review. The stored word establishes neither the coordinate mode nor the actual position. |
 | VELOCITY_TARGET `60FF:00` | I32 `velocityTargetRpm` | EDS 2060, EN86/ZH86 pp. 13, 17 | The signed EDS view preserves the bits. The U32 procedure conflicts with the I32 dictionary. Reverse operation requires separate evidence. |
@@ -51,6 +54,16 @@ reviewed software read-only restriction. No inferred 0–100 percentage range or
 base-versus-maximum relationship is introduced here.
 
 ## Ordinary lifecycle
+
+For `DriverGroup::ALARM_RESET` and `DriverGroup::POSITION_CLEAR`, use one
+`prepareDriverRead` per object. Review the exact `nextDriver` transfer with
+`authorizeUploadExperiment` before admission even on a confirmed channel.
+Pass the owner's completion to `advanceDriver`, then check `getDriver` and
+the returned group before using the field. Wrong width, abort and timeout
+leave the getter output unchanged. The full unsigned word is preserved.
+The [offline example](https://github.com/janhavelka/MotorControl-CAN/blob/main/examples/driver_settings_preview/README.md) supplies
+synthetic replies. Q20 remains open. Do not poll, include in an ordinary
+console read or infer that a previous write succeeded.
 
 For `DriverGroup::HALT_OPTION`, call `prepareDriverRead` separately. The one
 `nextDriver` upload needs an exact one-use owner review even on a confirmed
@@ -95,7 +108,7 @@ Generic velocity and acceleration types retain their separate dimensions.
 
 The [compiled offline caller](https://github.com/janhavelka/MotorControl-CAN/blob/main/examples/driver_settings_preview/README.md)
 shows this lifecycle without CLI, controller or SDK. The registered
-`test/driver_settings_test.cpp` exercises all 19 driver fields through the SDO
+`test/driver_settings_test.cpp` exercises all 21 driver fields through the SDO
 client with synthetic replies and checks partial failures. Isolated installed and
 exported consumers use the same public API without ledger, Python, vendor PDFs,
 catalogue strings or CANopenNode. The `driver read` commands and the aliases

@@ -258,7 +258,7 @@ REVIEWED_BINDINGS = {
         "20": DRIVER_READ,
         "21": ("IoSettings", {"io_settings": "DriverSettings.prepareDriverRead getIo"}),
         "22": ("Tuning", {"tuning": "prepareControlRead prepareTuningRead getControl getTuning"}),
-        "31": DRIVER_READ, "33": DRIVER_READ, "35": DRIVER_READ, "36": DRIVER_READ, "39": DRIVER_READ,
+        "31": DRIVER_READ, "32": DRIVER_READ, "33": DRIVER_READ, "35": DRIVER_READ, "36": DRIVER_READ, "39": DRIVER_READ,
         "38": ("Communication", {"communication": "prepareCommunicationRead getCommunication"}),
     },
     "setting": {
@@ -299,6 +299,7 @@ SCENARIOS = {
     ("read", "21"): ("realOwnerGroups", []),
     ("read", "22"): ("literalReadsAndOwnedEvidence", []),
     ("read", "31"): ("haltOptionRead", ["DriverGroup::HALT_OPTION"]),
+    ("read", "32"): ("actionWordReads", ["DriverGroup::ALARM_RESET", "DriverGroup::POSITION_CLEAR"]),
     ("read", "33"): ("positionTargetRead", ["DriverGroup::POSITION_TARGET"]),
     ("read", "35"): ("velocityTargetRead", ["DriverGroup::VELOCITY_TARGET"]),
     ("read", "36"): ("homingRead", ["DriverGroup::HOMING"]),

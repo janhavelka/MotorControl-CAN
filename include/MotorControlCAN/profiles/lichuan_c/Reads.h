@@ -50,7 +50,9 @@ enum class ReadKind : uint8_t {
     RPDO_COB_ID,              ///< One raw 1400..1403:01 word alone; explicit pdoNumber selects the RPDO.
     TPDO_COB_ID,              ///< One raw 1800..1803:01 word alone, not confirmed live routing.
     POSITION_TARGET,          ///< One signed 607A pulse word. Exact one-use upload review required.
-    HALT_OPTION               ///< One signed 605D code. Exact one-use upload review required.
+    HALT_OPTION,              ///< One signed 605D code. Exact one-use upload review required.
+    ALARM_RESET,              ///< Raw 2301 U16. Exact one-use upload review required.
+    POSITION_CLEAR            ///< Raw 2302 U16. Exact one-use upload review required.
 };
 /** Independent state blocks, each with at most five source fields. */
 enum class StateBlock : uint8_t {

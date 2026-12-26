@@ -53,6 +53,18 @@ class LedgerTests(unittest.TestCase):
                 entry(data, key)["read_owner_prompt"] = wrong
                 self.reject(data, key + ": read owner")
 
+    def test_action_word_reads_keep_exact_shape_and_unqualified_effects(self):
+        for key in ("0x2301:00", "0x2302:00"):
+            for field, value in (("subindex", 1), ("access_reviewed", "RO"),
+                                 ("pdo_mapping_reviewed", True), ("owner_prompt", 31),
+                                 ("type", dict(name="I16", eds_code="0x0003", width_bytes=2, signed=True))):
+                data = self.changed()
+                entry(data, key)[field] = value
+                self.reject(data, key + ": read owner")
+            data = self.changed()
+            entry(data, key)["read_coverage"]["hardware_qualified"] = True
+            self.reject(data, "read coverage cannot claim hardware")
+
     def test_halt_option_read_is_only_the_reviewed_signed_word(self):
         for field, value in (("subindex", 1), ("access_reviewed", "RW"),
                              ("pdo_mapping_reviewed", True),
@@ -207,7 +219,7 @@ class LedgerTests(unittest.TestCase):
     def test_read_coverage_cannot_widen_scope_or_claim_hardware(self):
         coverage = dict(documented=True, implemented=True, host_tested=True,
                         hardware_qualified=False)
-        for key in ("0x6040:00", "0x2400:09", "0x2301:00"):
+        for key in ("0x6040:00", "0x2400:09", "0x6060:00"):
             data = self.changed()
             entry(data, key)["read_coverage"] = coverage.copy()
             self.reject(data, "read coverage requires a reviewed implemented-group")

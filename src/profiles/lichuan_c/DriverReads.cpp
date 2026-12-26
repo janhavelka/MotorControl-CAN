@@ -12,6 +12,8 @@ const Address motionParameters[] = {{0x6081, 0}, {0x6083, 0}, {0x6084, 0}};
 const Address velocityTarget[] = {{0x60ff, 0}};
 const Address positionTarget[] = {{0x607a, 0}};
 const Address haltOption[] = {{0x605d, 0}};
+const Address alarmReset[] = {{0x2301, 0}};
+const Address positionClear[] = {{0x2302, 0}};
 const Address persistence[] = {{0x2300, 0}};
 const Address homing[] = {{0x607c, 0}, {0x6098, 0}, {0x6099, 0},
                           {0x6099, 1}, {0x6099, 2}, {0x609a, 0}};
@@ -48,6 +50,10 @@ const GroupPlan groups[] = {
     {DriverGroup::HOMING, ReadKind::HOMING, GroupFamily::DRIVER, noTuning, homing, length(homing)},
     {DriverGroup::HALT_OPTION, ReadKind::HALT_OPTION, GroupFamily::DRIVER, noTuning,
      haltOption, length(haltOption)},
+    {DriverGroup::ALARM_RESET, ReadKind::ALARM_RESET, GroupFamily::DRIVER, noTuning,
+     alarmReset, length(alarmReset)},
+    {DriverGroup::POSITION_CLEAR, ReadKind::POSITION_CLEAR, GroupFamily::DRIVER, noTuning,
+     positionClear, length(positionClear)},
     {DriverGroup::PERSISTENCE, ReadKind::PERSISTENCE, GroupFamily::DRIVER, noTuning, persistence,
      length(persistence)},
     {DriverGroup::IO_INPUT_CONFIGURATION, ReadKind::IO_INPUT_CONFIGURATION, GroupFamily::IO,
@@ -147,6 +153,12 @@ Status getDriver(const DriverContext& c, const ReadTarget& target, uint64_t now,
     case DriverGroup::HALT_OPTION:
         // Subtract in a wider signed type so narrowing is defined even for 0x8000.
         candidate.haltOptionRaw = int16_t(int32_t(v[0].raw) - (v[0].raw > INT16_MAX ? 65536 : 0));
+        break;
+    case DriverGroup::ALARM_RESET:
+        candidate.alarmResetRaw = uint16_t(v[0].raw);
+        break;
+    case DriverGroup::POSITION_CLEAR:
+        candidate.positionClearRaw = uint16_t(v[0].raw);
         break;
     case DriverGroup::PERSISTENCE:
         candidate.persistenceRaw = uint16_t(v[0].raw);

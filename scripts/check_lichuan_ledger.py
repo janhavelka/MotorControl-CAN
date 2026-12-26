@@ -176,11 +176,19 @@ def read_owner_errors(entry):
         if generation_disposition(entry) != "resolved":
             return [label + "requires a resolved native read type"]
         return []
+    if owner == 32:
+        if ((entry.get("key"), entry.get("index")) not in
+                (("0x2301:00", 0x2301), ("0x2302:00", 0x2302)) or
+                entry.get("subindex") != 0 or entry.get("owner_prompt") != 32 or
+                entry.get("role") != "value"):
+            return [label + "outside the reviewed Prompt 32 action word read scope"]
+        if (generation_disposition(entry) != "resolved" or
+                entry.get("type") != dict(eds_code="0x0006", name="U16", width_bytes=2, signed=False) or
+                entry.get("access_eds") != "RW" or entry.get("access_reviewed") != "RW" or
+                entry.get("pdo_mapping_reviewed") is not None):
+            return [label + "requires the reviewed Prompt 32 U16 RW native read shape"]
+        return []
     if owner != 19:
-        # I04 is the only remaining read group without an implementation.
-        # Its reads stay with the reviewed action owners, even while pending.
-        if owner == 32 and owner == entry.get("owner_prompt"):
-            return []
         return [label + "outside the reviewed standalone read assignments"]
     index, subindex = entry.get("index"), entry.get("subindex")
     # Preserve the bounded reviewed assignment independently of later groups.
@@ -203,7 +211,7 @@ def read_owner_errors(entry):
     return []
 
 
-IMPLEMENTED_READ_OWNERS = (19, 20, 21, 22, 31, 33, 35, 36, 38, 39)
+IMPLEMENTED_READ_OWNERS = (19, 20, 21, 22, 31, 32, 33, 35, 36, 38, 39)
 
 
 def read_coverage_errors(entry):

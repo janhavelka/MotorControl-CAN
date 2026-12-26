@@ -345,7 +345,7 @@ void completionNeedsTheAdmissionMode() {
 // 6041=C018, 6061=3, 606C 0, 1001=81, 603F=FF05 and a 1003 count of 0. The first cycle after the 0's
 // acknowledgement read 2100=0001, 2101=0000, 2102=0000, 6041=8010 and 6061=3: alarm, running and the
 // release clear, low bits 000. The rule of that image, released in every cycle, ended it
-// OBSERVATION_SCOPE (failure=10 why=clear). Replay the report under the current rule for both
+// OBSERVATION_SCOPE (failure=10 why=clear). Replay the admission and completion fields for both
 // methods. Trial 5352 read 2100=0001 before 6041=8050. Only follow-up 5353 showed 8050/0011.
 void trialFiveThreeTwoThree() {
     for (L::AlarmClearMethod method : METHODS) {
@@ -353,9 +353,11 @@ void trialFiveThreeTwoThree() {
         r.clearMethod = method;
         r.errorRegister = 0x81;
         r.statusword = 0xc018;
+        r.historyCount = 0;
         r.acquire(0x001d, 3, 0xff05);
         L::ActionContext action;
         r.prepare(action, false);
+        CHECK(action.incident.errorCount == 0 && r.uploadsOf(0, 0x1003) == 1);
         CHECK(action.incident.monitor == 0x001d && action.incident.statusword == 0xc018 &&
               action.incident.modeRaw == 3 && action.incident.errorRegister == 0x81);
         const unsigned from = r.wire.sentCount;
@@ -889,6 +891,7 @@ void emcyDuringClear() {
         r.wire.push(emcyFrame(1, 0xff05, 0xa5), r.now + 1);
         r.turn(r.now + 1);
         const C::NetworkEvent original = r.services.node(0)->emcy;
+        r.historyCount = when == 2 ? 0 : 2;
         r.acquire(ALARM);
         L::ActionContext action;
         r.prepare(action, false);
@@ -934,6 +937,7 @@ void emcyDuringClear() {
                       action.observationEvidence.completedUs == terminal.completedUs);
             CHECK(!r.next(action).ready);
         }
+        CHECK(action.incident.errorCount == r.historyCount && r.uploadsOf(0, 0x1003) == 1u + r.historyCount);
         CHECK(original.errorCode == 0xff05 && original.manufacturer[4] == 0xa5);
         CHECK(r.services.node(0)->emcy.manufacturer[4] == 0x5a);
     }

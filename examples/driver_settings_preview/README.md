@@ -5,6 +5,11 @@ checked `getDriver` for `MOTION_PARAMETERS`: `6081` U32 position speed in rpm,
 and `6083/6084` U32 ramp times in milliseconds. Ramp times do not establish a
 physical acceleration rate. The installed portable core is its only dependency.
 
+Two separate synthetic uploads show how to read the alarm reset word
+(`2301`) and position clear word (`2302`). The example checks the U16 fields
+and sends no action. A live owner must review each exact upload once.
+Neither a stored one nor a stored zero proves a transition or permits polling.
+
 A separate synthetic `HALT_OPTION` upload returns FE FF. The checked
 `getDriver` result is -2 in `haltOptionRaw`. This example checks the
 one-use review requirement and leaves the code uninterpreted. A live

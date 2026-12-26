@@ -172,6 +172,7 @@ struct Rig {
     uint32_t operation = 0;
     int32_t feedbackPosition = 123; ///< 6064 the fake drive reports to prerequisite reads.
     int32_t feedbackVelocity = 0;   ///< 606C the fake drive reports to every read.
+    uint8_t historyCount = 2;       ///< 1003:00, independent of the last EMCY.
     uint8_t errorRegister = 1;      ///< 1001 reported with a nonzero 603F.
     /** 6041 the fake drive reports to every read. All bits set by default: no low-bit pattern or dialect
      * bit decides a mode 1 clear or a counter zero. A mode 3 clear completes only with low bits 000 and
@@ -325,7 +326,7 @@ struct Rig {
         case 0x1001:
             return error ? errorRegister : 0;
         case 0x1003:
-            return work.subindex ? 0x12340000u + work.subindex : 2;
+            return work.subindex ? 0x12340000u + work.subindex : historyCount;
         case 0x2100:
             return monitor;
         case 0x2101:

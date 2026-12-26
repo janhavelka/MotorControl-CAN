@@ -17,8 +17,14 @@ mode 1 admission of that time, which led to the
 `2301` method first sent both writes in trial 5323. Its uncertain result led to the
 [completion rule](fault_reference_actions.md#completion-measured-2026-11-13). Later that day both
 methods ran on `FF05` alarms of both specimens, and the
-[controlword method](fault_reference_actions.md#two-reset-methods), the only one that left the drive
-released, became the default.
+[controlword method](fault_reference_actions.md#two-reset-methods) became the default
+after separate follow-ups reported release. Withhold both methods for
+unidentified and restart-only faults, even if a stale FF05 remains.
+Preserve the raw EMCY independently of the history count. Never clear history.
+
+A one-use [action word read](driver_settings.md#ordinary-lifecycle) gives
+only the raw value of `2301` or `2302`. It cannot reconcile a lost write.
+Neither action adds this read or polls the word.
 
 ## Supported transition tables
 
@@ -155,7 +161,7 @@ no write repeats, and no other object or value is written.
 
 | Method | Writes (exact frames to node `n`) | Sources | Measured |
 | --- | --- | --- | --- |
-| `OBJECT_2301` | `2B 01 23 00 01 00 00 00`, then `2B 01 23 00 00 00 00 00` | EN86 p18 "Alarm reset, 0: Noneffective; 1: Effective", U16 RW; EDS `Obj.ClearAlm` U16 RW, PDO, default 0. ZH86 p18 and OP86 omit `2301`. The `0` is policy (D-27) | Nine explicit attempts after initial failed trial 5323 on 2026-11-13, mode 3, `FF05`: eight later acquisitions reported `6041=8010`, `2100=0001`; after trial 5616 (`2201=51200`) the alarm recurred |
+| `OBJECT_2301` | `2B 01 23 00 01 00 00 00`, then `2B 01 23 00 00 00 00 00` | EN86 p18 "Alarm reset, 0: Noneffective; 1: Effective", U16 RW; EDS `Obj.ClearAlm` U16 RW, PDO, default 0. ZH86 p18 and OP86 omit `2301`. The `0` is policy (D-27) | Nine explicit attempts after uncertain trial 5323 on 2026-11-13, mode 3, `FF05`: eight later acquisitions reported `6041=8010`, `2100=0001`; after trial 5616 (`2201=51200`) the next acquisition showed FF05 again |
 | `CONTROLWORD_BIT7` (default) | `2B 40 60 00 80 00 00 00`, then `2B 40 60 00 00 00 00 00` | EN86 and ZH86 p15, OP86 p13, "3.5.2 Alarm reset": "Set Bit7 of Control Word 6040h-00 to 1 to reset the drive alarm. It should be set to 0 manually." ZH86 p12 and OP86 p10 list `15->128`, "alarm reset", in the position-mode word table; EN86 p12 lacks the row | Eleven attempts on 2026-11-13, both specimens, mode 3, `FF05`: action reported alarm-clear; each separate later acquisition reported released (`6041=8050`, `2100=0011`) |
 
 Pages checked on the original PDFs on 2026-11-13 (text layer; the p12 tables also
@@ -164,12 +170,11 @@ manuals give the reset only after word 15; no source gives another predecessor,
 so sending `0x0080` after whatever word the drive last took is policy: the action
 never sends the 15, which would be an enable. Both words have bits 0..3 clear,
 which the p12 tables pair with `6041` low bits `000` (`6040=0`), so on a drive
-reporting itself switched on they may also release it (inference; every measured
-clear was admitted from a released drive). Measured on this firmware: after a bit 7
-reset the drive reported `6041=8050`, `2100=0011`, and after a `2301` clear
-`8010`/`0001`, so the two are not equivalent here. Unknown: which of the two words
-acted (the action reads only after the `0x0000`), whether bit 7 acts on its rising
-edge or its level, and what other firmwares honor. No hold time between the two
+reporting itself switched on they may also release it. This is an inference.
+The measured admissions had the release bit set. The follow-ups in series
+54 to 122 differed by method. Since observation starts after `0x0000`,
+the readings cannot establish which word acted, whether bit 7 acts on
+its rising edge or its level, or whether the shaft reliably releases. No hold time between the two
 writes is documented. Each acknowledged word of the controlword method becomes the
 `AxisSession`'s latest controlword like any other, ending at `0x0000`, which
 `stopPredecessorAllowed` does not list.
@@ -447,7 +452,15 @@ clear requests. Trials 5203 and 5210 stopped before writes. Eleven requests
 had two acknowledged `2301` writes and 21 had two acknowledged `6040` writes.
 Trial 5696 was another uncertain `2301` attempt outside the [reviewed interval](fault_reference_actions.md#two-reset-methods).
 These totals count requests. The [10 December trials](bench/20261210-attended/README.md)
-are separate. In run 204, node 2 acknowledged both controlword writes.
+are separate. In 171, 181, 189 and 288 on node 1 and 204 on node 2,
+`1001/603F` read `81/FF05` with an empty history. Both controlword writes
+were acknowledged. The action read `2100=0001` before `6041=8050`, then
+`1001/603F=0/0`. These sequential values alone cannot establish release.
+The [five later standstill checks](reports/P5.md#december-and-coordinates)
+each returned a different `6064` from admission despite zero speed at
+both samples. Verify reference validity independently before new motion.
+The separate ALARM_CLEARED release row uses just `0080`. If its reply
+is lost, preserve uncertainty and inhibit replay.
 
 **Counter zero, node 2, 2026-11-04** (trial 323, the bench `counter-zero`
 route, [report](reports/2026-11-04_bench.md)). Node 2 was switched on and

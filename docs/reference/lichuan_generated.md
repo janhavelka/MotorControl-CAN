@@ -16,8 +16,8 @@ This is documentary metadata in `MotorControlCAN::LICHUAN_C`. The EDS family has
 | Withheld declarations | 4 | Unresolved complete signed type, raw claims retained |
 | Excluded reserved entries | 4 | No descriptor or operation route |
 | Manual-only semantic items | 53 | Source obligations retained independently from conditional software workflows |
-| Read shape descriptors | 194 | Source width and representation only. Read effects remain unqualified. |
-| Typed reads | 194 | Implemented scalar read rows; see separate read coverage, not whole-object support |
+| Read shape descriptors | 196 | Source width and representation only. Read effects remain unqualified. |
+| Typed reads | 196 | Implemented scalar read rows; see separate read coverage, not whole-object support |
 | Typed settings | 15 | Conditional scalar setting rows, not complete object permission; model/state scope below |
 | Typed heartbeat workflows | 1 | Explicit typed heartbeat scope only; independent of manual operation facets |
 | Action obligations with conditional public paths | 6 | Narrow software action scope below; not whole-source or physical qualification |
@@ -351,8 +351,8 @@ Read ownership is separate from whole-object ownership. Only implemented read gr
 | 0x2202:00 | value | U16 / 2 / false | RW / RW | 1 / `null` (not stated) | resolved | 20 | 20 | yes/no/no/no | yes/yes/yes/no |
 | 0x2203:00 | value | U16 / 2 / false | RW / RW | 1 / `null` (not stated) | resolved | 38 | 38 | yes/no/no/no | yes/yes/yes/no |
 | 0x2300:00 | value | U16 / 2 / false | RW / RW | 1 / `null` (not stated) | resolved | 39 | 39 | yes/no/no/no | yes/yes/yes/no |
-| 0x2301:00 | value | U16 / 2 / false | RW / RW | 1 / `null` (not stated) | resolved | 32 | 32 | yes/no/no/no | not reported |
-| 0x2302:00 | value | U16 / 2 / false | RW / RW | 1 / `null` (not stated) | resolved | 32 | 32 | yes/no/no/no | not reported |
+| 0x2301:00 | value | U16 / 2 / false | RW / RW | 1 / `null` (not stated) | resolved | 32 | 32 | yes/no/no/no | yes/yes/yes/no |
+| 0x2302:00 | value | U16 / 2 / false | RW / RW | 1 / `null` (not stated) | resolved | 32 | 32 | yes/no/no/no | yes/yes/yes/no |
 | 0x2400:00 | count | U16 / 2 / false | RO / RO | 0 / false | resolved | 21 | 21 | yes/no/no/no | yes/yes/yes/no |
 | 0x2400:01 | value | U16 / 2 / false | RW / RW | 1 / `null` (not stated) | resolved | 21 | 21 | yes/no/no/no | yes/yes/yes/no |
 | 0x2400:02 | value | U16 / 2 / false | RW / RW | 1 / `null` (not stated) | resolved | 21 | 21 | yes/no/no/no | yes/yes/yes/no |
@@ -3618,8 +3618,8 @@ Read ownership is separate from whole-object ownership. Only implemented read gr
 | Conflicts | [] |
 | Owner prompt | 32 |
 | Read owner prompt | 32 |
-| Read representation | `null` (not stated) |
-| Read coverage D/I/H/Q | not reported |
+| Read representation | UNSIGNED |
+| Read coverage D/I/H/Q | yes/yes/yes/no |
 | Typed setting scope | `null` (not stated) |
 | Setting coverage D/I/H/Q | not reported |
 | Semantic coverage D/I/H/Q | yes/no/no/no |
@@ -3645,8 +3645,8 @@ Read ownership is separate from whole-object ownership. Only implemented read gr
 | Conflicts | [] |
 | Owner prompt | 32 |
 | Read owner prompt | 32 |
-| Read representation | `null` (not stated) |
-| Read coverage D/I/H/Q | not reported |
+| Read representation | UNSIGNED |
+| Read coverage D/I/H/Q | yes/yes/yes/no |
 | Typed setting scope | `null` (not stated) |
 | Setting coverage D/I/H/Q | not reported |
 | Semantic coverage D/I/H/Q | yes/no/no/no |

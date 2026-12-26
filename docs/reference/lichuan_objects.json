@@ -10243,7 +10243,13 @@
             ],
             "generation_type": "resolved"
           },
-          "read_owner_prompt": 32
+          "read_owner_prompt": 32,
+          "read_coverage": {
+            "documented": true,
+            "implemented": true,
+            "host_tested": true,
+            "hardware_qualified": false
+          }
         }
       ]
     },
@@ -10353,7 +10359,13 @@
             ],
             "generation_type": "resolved"
           },
-          "read_owner_prompt": 32
+          "read_owner_prompt": 32,
+          "read_coverage": {
+            "documented": true,
+            "implemented": true,
+            "host_tested": true,
+            "hardware_qualified": false
+          }
         }
       ]
     },

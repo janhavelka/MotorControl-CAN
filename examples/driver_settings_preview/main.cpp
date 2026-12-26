@@ -33,7 +33,7 @@ bool checked(M::Status status, const char* operation) {
                  status.detail, status.msg);
     return false;
 }
-// Only synthetic evidence is supplied here. A live 605D upload needs a one-use owner grant.
+// Only synthetic evidence is supplied here. Each live action word or 605D upload needs a one-use owner grant.
 bool observe(L::DriverContext& context, const L::ReadTarget& target, uint64_t now,
              const SyntheticValue& value) {
     L::PreparedRead work;
@@ -43,8 +43,8 @@ bool observe(L::DriverContext& context, const L::ReadTarget& target, uint64_t no
         work.transfer.subindex != value.subindex || work.transfer.size != value.width ||
         work.transfer.direction != C::SdoDirection::UPLOAD)
         return false;
-    if (value.index == 0x605d && (!work.transfer.requireUploadReview ||
-                                  work.transfer.readEffect != C::SdoReadEffect::UNQUALIFIED))
+    if ((value.index == 0x605d || value.index == 0x2301 || value.index == 0x2302) &&
+        (!work.transfer.requireUploadReview || work.transfer.readEffect != C::SdoReadEffect::UNQUALIFIED))
         return false;
     // Production callers obtain this retained terminal from their sole service owner.
     C::SdoCompletion terminal;
@@ -105,6 +105,27 @@ int main() {
         !checked(L::getDriver(context, target, now + 4, 1000, observed), "getDriver"))
         return 1;
     std::printf("Raw halt option=%d (effect unknown)\n", int(observed.haltOptionRaw));
-    return observed.group == L::DriverGroup::HALT_OPTION && observed.haltOptionRaw == -2 &&
-                   !observed.interpreted ? 0 : 2;
+    if (observed.group != L::DriverGroup::HALT_OPTION || observed.haltOptionRaw != -2 ||
+        observed.interpreted)
+        return 2;
+
+    const SyntheticValue alarm = {0x2301, 0, 2, 1};
+    const SyntheticValue position = {0x2302, 0, 2, 0};
+    now += 10;
+    if (!checked(L::prepareDriverRead(context, target, 3, now, 2000, options,
+                                      L::DriverGroup::ALARM_RESET), "alarm reset word") ||
+        !observe(context, target, now, alarm) ||
+        !checked(L::getDriver(context, target, now + 4, 1000, observed), "getDriver") ||
+        observed.group != L::DriverGroup::ALARM_RESET || observed.alarmResetRaw != 1)
+        return 1;
+    std::printf("Raw alarm reset word=%u (clear unknown)\n", unsigned(observed.alarmResetRaw));
+    now += 10;
+    if (!checked(L::prepareDriverRead(context, target, 4, now, 2000, options,
+                                      L::DriverGroup::POSITION_CLEAR), "position clear word") ||
+        !observe(context, target, now, position) ||
+        !checked(L::getDriver(context, target, now + 4, 1000, observed), "getDriver") ||
+        observed.group != L::DriverGroup::POSITION_CLEAR || observed.positionClearRaw != 0)
+        return 1;
+    std::printf("Raw position clear word=%u (reference unknown)\n", unsigned(observed.positionClearRaw));
+    return 0;
 }

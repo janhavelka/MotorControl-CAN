@@ -28,7 +28,9 @@ enum class DriverGroup : uint8_t {
     HOMING,          ///< 607C,6098,6099:00..02,609A raw readback; no home/reference evidence.
     PERSISTENCE,     ///< 2300 raw action word; no durable-completion or rearm evidence.
     POSITION_TARGET, ///< 607A stored pulse word, outside the persistence backup groups.
-    HALT_OPTION      ///< One 605D signed option code, no stop behavior inferred.
+    HALT_OPTION,     ///< One 605D signed option code, no stop behavior inferred.
+    ALARM_RESET,     ///< One reviewed 2301 upload. Sends no reset.
+    POSITION_CLEAR   ///< One reviewed 2302 upload. Sends no counter change.
 };
 /** Concrete caller-owned group lifecycle; terminal history survives until reuse. */
 struct DriverContext {
@@ -73,6 +75,8 @@ struct DriverObservation {
      */
     int32_t positionTargetRaw = 0;
     int16_t haltOptionRaw = 0; ///< HALT_OPTION only, 605D I16 code with unqualified meaning.
+    uint16_t alarmResetRaw = 0; ///< ALARM_RESET only, 2301 U16. No clear or release evidence.
+    uint16_t positionClearRaw = 0; ///< POSITION_CLEAR only, 2302 U16. No edge or reference evidence.
 };
 /** Prepare a complete group read atomically, without writing settings.
  * @param[out] output Replaced on success only; no overlap with inputs.
@@ -83,11 +87,10 @@ struct DriverObservation {
  * @param[in] options Nonzero queue/response budgets, clamped by the owner. identityWidths stays
  * DECLARED_U16; countWidths may be MEASURED_U16 for SOFT_LIMITS, IO_OUTPUT_COMMAND and HOMING only.
  * @param[in] group One declared finite native group; no 6060 upload or catalogue sweep.
- * HALT_OPTION, POSITION_TARGET, VELOCITY_TARGET, HOMING and PERSISTENCE remain UNQUALIFIED under Q20.
- * request only as an explicitly reviewed acquisition, not ordinary polling or an
- * enable-prerequisite exemption.
- * HALT_OPTION, POSITION_TARGET and PERSISTENCE require the owner's exact one-use upload review even
- * on a confirmed route.
+ * ALARM_RESET, POSITION_CLEAR, HALT_OPTION, POSITION_TARGET and PERSISTENCE require the owner's
+ * exact one-use upload review even on a confirmed route. All five groups, VELOCITY_TARGET and
+ * HOMING remain UNQUALIFIED under Q20. Request only as an explicitly reviewed acquisition.
+ * No polling or enable-prerequisite exemption applies.
  * @return OK prepares owned work only; errors preserve output with ReadError detail.
  */
 Status prepareDriverRead(DriverContext& output, const ReadTarget& target, uint32_t operation,

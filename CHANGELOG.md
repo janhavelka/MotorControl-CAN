@@ -19,6 +19,13 @@ remain separate. The
 keeps the original dated entries up to 2026-12-07, with commit IDs, images, trial numbers
 and measurements. Repository links describe current `main`.
 
+**Lichuan action word reads**
+
+- `prepareDriverRead` accepts `ALARM_RESET` and `POSITION_CLEAR` separately.
+  Each needs a one-use upload review. `getDriver` returns the raw U16 in
+  `alarmResetRaw` or `positionClearRaw`. Rebuild consumers for the new
+  `DriverObservation` fields. No polling or write permission changed.
+
 **Node commissioning**
 
 - `node-setting confirm before` and `confirm requested` now share two
@@ -639,7 +646,9 @@ and [28 October](https://github.com/janhavelka/MotorControl-CAN/blob/7183432652e
   running report or none takes the best-effort `000B`.
 - `prepareClearAlarm` supports `AlarmClearMethod::CONTROLWORD_BIT7` (now the default) and
   `OBJECT_2301`, and admits mode 3. On two specimens of one firmware the controlword reset
-  cleared `FF05` in mode 3 in 11 of 11 trials against 8 of 9 for `2301`. A mode 3 cycle
+  had eleven later reports of clear and release in mode 3. After uncertain
+  trial 5323, eight of nine later `2301` follow-ups showed clear without
+  release and one showed FF05 again. A mode 3 cycle
   completes with low bits `000`, alarm and running clear and `6041` bits 3 and 7 clear.
 - Switch-ready motion: position, finite velocity and homing require fresh, same-axis DI
   and drive soft-limit evidence by default, with an explicit opt-out that is retained with

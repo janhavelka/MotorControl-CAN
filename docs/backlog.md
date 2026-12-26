@@ -78,7 +78,7 @@ specimens, firmware and settings.
 | D12, D18 · Q01 | Some Lichuan families share vendor and product IDs while assigning different meanings to the same objects. [P7](reports/P7.md) records the observed versions and identity count. | Retain selected-model provenance and observed widths. Require independent model evidence for a new family. |
 | D16 | On the fixture, `607D:00`, `60FE:00` and `6099:00` returned two-byte zeros despite U8 declarations. The [fixture option](reports/prompt_77.md) preserves the observed width. | Determine padding versus storage width and the meaning of zero with readable subentries. |
 | D13 · Q20 | Ordinary reads and [bounded action prerequisites](reports/P7_effects.md) have different admission rules. A DI3 inversion appeared in `2101` while `60FD` stayed zero. | Establish read side effects, permitted polling and the complete input layout before expanding either policy. |
-| I04 | [P1](reports/P1.md) added the signed `605D:00` read. The [operation inventory](coverage.md) counts 194 host-tested reads. | [P5](prompts/driver/P5_faults.md) retains the U16 `2301:00` and `2302:00` reads. Cover wrong width, abort, timeout and unchanged output. Keep ordinary console access separate. |
+| I04 | [P1](reports/P1.md) added the signed `605D:00` read. [P5](reports/P5.md) added one-use U16 reads of `2301:00` and `2302:00`. The [inventory](coverage.md) counts 196 host-tested reads. | Software covered, including unchanged output after wrong width, abort or timeout. Keep ordinary console access and polling closed under Q20. |
 
 ### Enable, stops and faults
 
@@ -92,7 +92,7 @@ specimens, firmware and settings.
 | S57 | [Node 2 run 098](bench/20261209-attended/README.md) from `4050/0014` moved +4.4° before a new target despite a zero speed report. Run 696 was within camera noise. | Repeat that specific start with a shaft witness, individual samples and all three console positions. A released status alone cannot establish clearance. |
 | S18, S19 · Q12 | [Paced stop observations](bench/20261208-attended/README.md) improve coverage. Too few observations can leave a stop uncertain even if a later read shows release. | Measure independent stopping time, travel and holding torque after quick stop and restart. Preserve the original outcome on timeout. |
 | S20, S58 | The `1437/0000` halt state lacks a measured release row. In [run 088](bench/20261209-attended/README.md), `0006` from `9437/0001` was acknowledged but the running indication rose at zero speed. | Keep that release uncertain. Check enabled-idle mode 3 separately, including a lost reply. Review stop admission and prior work withdrawal for the latched state. |
-| S08, S12 · Q13, Q14 | [Alarm clear](reports/handoff_19_33/packet_17.md) and [counter zero](reports/handoff_19_33/packet_18.md) have callers and retained observations. A cleared alarm can leave its cause present. | Preserve the incident, verify rearm and position validity after clear, offset or reboot, and distinguish lost replies from completed actions. |
+| S08, S12 · Q13, Q14 | [Alarm clear](reports/handoff_19_33/packet_17.md) and [counter zero](reports/handoff_19_33/packet_18.md) have callers and retained observations. [P5](reports/P5.md) separates 5352 from the release report in 5353, December counter clear 067 from enable 070 and a lost single release reply from an observed release. | Preserve the incident. Measure cause, rearm, torque and position validity after clear, offset or reboot. Acknowledgements alone cannot establish them. |
 
 ### Motion and changes during a run
 

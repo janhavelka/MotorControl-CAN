@@ -134,7 +134,8 @@ C::SdoRequestId transmit(C::SdoClient& owner, const L::DriverContext& c, const F
     const L::PreparedRead repeated = next(c, now);
     CHECK(repeated.transfer.step == p.transfer.step);
     C::SdoRequestId id;
-    if (f.index == 0x2300 || f.index == 0x607a || f.index == 0x605d) {
+    if (f.index == 0x2300 || f.index == 0x2301 || f.index == 0x2302 ||
+        f.index == 0x607a || f.index == 0x605d) {
         CHECK(p.transfer.requireUploadReview);
         CHECK(!owner.admit(0, p.transfer, now, id));
         CHECK(owner.authorizeUploadExperiment(0, p.transfer, 11, 1, now));
@@ -229,6 +230,78 @@ void realOwnerGroups() {
         CHECK(L::nextDriver(c, 12, done) && !done.ready && done.transfer.index == 0xbeef);
     }
     CHECK(seen == 19);
+}
+void actionWordReads() {
+    enum class Reply { VALUE, SHORT, LONG, ABORT, LOST };
+    for (L::DriverGroup group : {L::DriverGroup::ALARM_RESET, L::DriverGroup::POSITION_CLEAR}) {
+        const bool alarm = group == L::DriverGroup::ALARM_RESET;
+        const uint16_t index = alarm ? 0x2301 : 0x2302;
+        // A review for the adjacent action word cannot admit this one.
+        {
+            C::SdoClient owner;
+            configure(owner);
+            L::DriverContext c;
+            CHECK(L::prepareDriverRead(c, target(), 19, 0, 1000, options(), group));
+            const C::SdoTransfer requested = next(c, 0).transfer;
+            C::SdoTransfer other = requested;
+            other.index = alarm ? 0x2302 : 0x2301;
+            CHECK(owner.authorizeUploadExperiment(0, other, 11, 1, 0));
+            C::SdoRequestId id;
+            CHECK(!owner.admit(0, requested, 0, id));
+        }
+        for (Reply outcome : {Reply::VALUE, Reply::SHORT, Reply::LONG, Reply::ABORT, Reply::LOST}) {
+            for (unsigned raw : {0u, 1u, 0x8000u, 0xffffu}) {
+                C::SdoClient owner;
+                configure(owner);
+                L::DriverContext c;
+                CHECK(L::prepareDriverRead(c, target(), 19, 0, 1000, options(), group));
+                CHECK(c.read.count == 1 &&
+                      c.read.values[0].object.representation == L::ReadRepresentation::UNSIGNED);
+                const Field field = {index, 0, 2, raw};
+                const C::SdoRequestId id = transmit(owner, c, field, 0);
+                M::Frame reply = response(field);
+                if (outcome == Reply::SHORT)
+                    reply.data[0] = 0x4f;
+                if (outcome == Reply::LONG)
+                    reply.data[0] = 0x43;
+                if (outcome == Reply::ABORT) {
+                    reply.data[0] = 0x80;
+                    reply.data[4] = reply.data[5] = 0;
+                    reply.data[6] = 2;
+                    reply.data[7] = 6;
+                }
+                const uint64_t now = outcome == Reply::LOST ? 101 : 1;
+                if (outcome == Reply::LOST)
+                    CHECK(owner.service(now));
+                else
+                    CHECK(owner.receive(reply, now, now));
+                const C::SdoCompletion* terminal = owner.result(id);
+                CHECK(terminal && L::advanceDriver(c, *terminal, now));
+                L::DriverObservation observed;
+                observed.alarmResetRaw = observed.positionClearRaw = 0xaaaa;
+                const Saved<L::DriverObservation> prior(observed);
+                if (outcome == Reply::VALUE) {
+                    CHECK(L::getDriver(c, target(), now, 1, observed));
+                    CHECK(observed.group == group && observed.fieldCount == 1 && !observed.interpreted);
+                    CHECK(observed.alarmResetRaw == (alarm ? raw : 0));
+                    CHECK(observed.positionClearRaw == (alarm ? 0 : raw));
+                    const C::SdoTransfer spent = terminal->transfer;
+                    CHECK(owner.release(id));
+                    C::SdoRequestId repeated;
+                    CHECK(!owner.admit(0, spent, now, repeated));
+                } else {
+                    CHECK(terminal->outcome == (outcome == Reply::LOST ? C::SdoOutcome::TIMEOUT
+                                             : outcome == Reply::ABORT ? C::SdoOutcome::SERVER_ABORT
+                                                                       : C::SdoOutcome::CLIENT_ABORT));
+                    CHECK(!L::getDriver(c, target(), now, 1, observed));
+                    prior.unchanged(observed);
+                    CHECK(owner.release(id));
+                }
+                L::PreparedRead done;
+                CHECK(L::nextDriver(c, now, done) && !done.ready);
+            }
+        }
+    }
 }
 void haltOptionRead() {
     for (int expected : {-32768, -1, 0, 1, 32767}) {
@@ -814,6 +887,7 @@ void rawDomainsAndTime() {
 } // namespace
 int main() {
     realOwnerGroups();
+    actionWordReads();
     haltOptionRead();
     positionTargetRead();
     persistenceRead();

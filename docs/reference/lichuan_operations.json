@@ -1958,6 +1958,18 @@
           "DriverGroup::HALT_OPTION"
         ]
       },
+      "32": {
+        "family": "DriverSettings",
+        "role": "read",
+        "entries": [
+          "DriverSettings.prepareDriverRead",
+          "DriverSettings.getDriver"
+        ],
+        "selectors": [
+          "DriverGroup::ALARM_RESET",
+          "DriverGroup::POSITION_CLEAR"
+        ]
+      },
       "33": {
         "family": "DriverSettings",
         "role": "read",

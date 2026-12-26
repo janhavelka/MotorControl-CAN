@@ -832,7 +832,7 @@ Status prepareEscalation(ActionContext& output, const ActionContext& running, ui
  * read 2100=0001 (alarm, running and released clear), 2102=0000, 6041=8010 and 6061=3; the earlier
  * rule, released in every cycle, ended that attempt OBSERVATION_SCOPE with execution uncertain.
  * Torque at 8010/0001 is unknown (the power-up holding report is 8037/0001). Under the current rule
- * 8010/0001 can complete a 2301 attempt. Release followed a separate 6040 0x0080 command, a word the
+ * 8010/0001 can complete a 2301 attempt. A release report followed a separate 6040 0x0080, a word the
  * 2301 method never writes. Controlword trial 5352 read 2100=0001, then 6041=8050.
  * Only the separate follow-up 5353 reported 6041=8050 and 2100=0011. Cycles read no
  * FEEDBACK. ERRORS and ERROR_HISTORY may consume data, so polling reads MONITORS and STATUS only and
@@ -847,9 +847,10 @@ Status prepareEscalation(ActionContext& output, const ActionContext& running, ui
  * @param[in] operation Nonzero live identity. @param[in] nowUs Monotonic microseconds.
  * @param[in] deadlineUs Exclusive future cutoff. @param[in] options Nonzero caller policies.
  * @param[in] method The reset to write, kept in clearMethod. Another value returns INVALID_CONFIG
- * with ActionError::ARGUMENT. The default, CONTROLWORD_BIT7 since 2026-11-13, is the method that
- * cleared FF05 and left the drive released on the bench (AlarmClearMethod gives the counts and
- * scope); before then it was OBJECT_2301, which a caller now names to keep the 2301 writes.
+ * with ActionError::ARGUMENT. CONTROLWORD_BIT7 became the default on 2026-11-13 after separate
+ * follow-ups reported clear and released (see AlarmClearMethod). Select OBJECT_2301 explicitly
+ * for the vendor writes. The caller must withhold both methods for unidentified or restart-only
+ * faults even with a retained FF05. A later clear report alone cannot establish release.
  * @return Local validation only. Caller/owner separately retains EMCY/error history;
  * this action never erases failed operations, retries, enables or resumes work. An observed
  * alarm-clear report is not proof that the cause is gone or permission to close an incident.

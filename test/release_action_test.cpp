@@ -399,6 +399,27 @@ void cycleScopeAndDeadline() {
     onlyReleaseTraffic(r, from, 1);
 }
 
+// A separate release after a clear sends just one 0080. A lost reply leaves that release unresolved.
+void alarmClearedReleaseLostReply() {
+    Rig r;
+    r.keepQuarantine();
+    acquire(r, 0x8010, IN_PLACE, 3);
+    L::ActionContext action;
+    prepare(r, action);
+    CHECK(action.release.decision.row == L::ReleaseRow::ALARM_CLEARED);
+    const unsigned from = r.wire.sentCount;
+    const Rig::Failure f = r.failCommand(action, Stage::TX_REPORTED);
+    CHECK(r.wire.sentCount == from + 1 && r.wire.sent[from].data[4] == 0x80 &&
+          r.wire.sent[from].data[5] == 0);
+    CHECK(action.state == M::ActionState::FAILED && action.execution == M::ActionExecution::UNKNOWN &&
+          action.outcome == outcomeAt(Stage::TX_REPORTED) &&
+          action.completion == M::ActionCompletion::NOT_OBSERVED);
+    CHECK(action.effectsPossible && action.uncertain && r.services.unresolved(0));
+    r.lateReplyChangesNothing(action, f);
+    CHECK(!r.next(action).ready && r.services.unresolved(0));
+    onlyReleaseTraffic(r, from, 1);
+}
+
 // The word fails at each boundary: a lost reply stays UNKNOWN and uncertain, an abort REJECTED, and the word
 // is never sent again, also after a late reply.
 void wordFailureAtEveryStage() {
@@ -599,6 +620,7 @@ int main() {
     experimentLimits();
     capturedReleaseExperiments();
     cycleScopeAndDeadline();
+    alarmClearedReleaseLostReply();
     wordFailureAtEveryStage();
     inputsAndShape();
     identityRule();

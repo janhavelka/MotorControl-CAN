@@ -820,7 +820,7 @@ void publishExplicit(ActionContext& c, const AxisReservation& r, const ReadConte
     c.startedUs = c.servicedUs = c.eligibleUs = c.stepStartedUs = now;
     c.deadlineUs = deadline;
     c.state = ActionState::ACTIVE;
-    // Both writes are value-1 edges whose repeat behavior is undocumented (Q13, Q14, D-27).
+    // Neither reset nor counter clear has documented safe replay semantics (Q13, Q14, D-27).
     c.retryClass = RetryClass::NOT_REPEATABLE;
     const uint64_t age = options.maximumAgeUs;
     getStateBlock(state, StateBlock::STATUS, r.target, now, age, c.statusObservation);
