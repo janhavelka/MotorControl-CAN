@@ -1,6 +1,9 @@
 # MotorControl-CAN audit findings
 
-Reviewed 26 December 2026 against [918491d8](https://github.com/janhavelka/MotorControl-CAN/commit/918491d85a85b969a9204c79d14db52816f4c22f).
+Reviewed 26 December 2026 against [7dd59092](https://github.com/janhavelka/MotorControl-CAN/commit/7dd590923eb4dbcec178229db965bab4fa8fa60c).
+The [individual review](audit/2026-12-26_finding_review.md) gives a verdict
+and evidence for each ID. The [optional profile audits](audit/2026-12-26_optional_reviews.md)
+concern future integration plans.
 Use this file for current findings and the [driver progress table](prompts/driver/PROGRESS.md)
 for execution order. P1, P2 and [P3 configuration](reports/P3.md) passed their host
 checks. Physical measurements remain open for all three.
@@ -19,8 +22,8 @@ the backlog IDs in this file.
 
 ## S03 Equal wrapped orientation
 
-**Medium · Reproduced at `02b4f460` on 26 December.** A fresh C++17 host
-probe repeated all 24 cases below. Six shifted by one increment, six were
+**Medium · Reproduced at `7dd59092` on 26 December.** A fresh C++17 host
+probe repeated all 24 positive-reference cases below. Six shifted by one increment, six were
 refused and twelve preserved the reference. The defect requires a binary32
 target, an unrepresentable reference and enough tolerance to admit rounding.
 It violates the zero-displacement rule in the public preparation API. The
@@ -56,7 +59,9 @@ with GCC in C++17 mode.
 Six of the 24 cases returned the wrong effective endpoint, shown as numbers above.
 The exact requested endpoint equalled the reference. The other six cases
 in the table refused. The 12 controls at 33554432 and 33554436 preserved
-the reference for every path and polarity.
+the reference for every path and polarity. Negating all four references
+gave the same totals. All 48 integer controls preserved the reference.
+Every refusal returned `AMBIGUOUS` with unchanged output.
 
 **Close when** a zero-distance request preserves the exact reference or
 returns `AMBIGUOUS` with unchanged output. Handle zero displacement separately
@@ -88,10 +93,10 @@ specimens, firmware and settings.
 | IDs | Evidence and consequence | What remains |
 | --- | --- | --- |
 | D02, D04, D17 · Q02, Q10 | Status bits depend on mode and history. The driver writes `6060` and observes `6061`. [Disabled probes](reports/prompt_52.md) accepted additional values. | Preserve the access conflict. Require actual mode and completion evidence before expanding behavior beyond the documented modes 1, 3 and 6. |
-| S21 · Q11 | Nine [November velocity attempts](records/lichuan_c_velocity_forward.md) reported speed at word 7. Eight recorded FF05. Open-loop trial 5976 did not. In [run 212](bench/20261210-attended/README.md) the mode 1 guard issued `0000` after 65.7 ms. The camera recorded −15.5°. Release succeeded and the enable remained uncertain. | Check cancellation at word 7 and retain both outcomes. The 2.5 MHz admission margin is project policy. Neither a device threshold nor a travel bound follows from these runs. |
+| S21 · Q11 | Nine [November velocity attempts](records/lichuan_c_velocity_forward.md) reported speed at word 7. Eight recorded FF05. Open-loop trial 5976 did not. In [run 212](bench/20261210-attended/README.md) the mode 1 guard issued `0000` after 65.7 ms. The camera recorded −15.5°. Release succeeded and the enable remained uncertain. | Verify the physical cancellation case at word 7 and retain both outcomes. The host checks already exercise withdrawal. The 2.5 MHz admission margin is project policy. Neither a device threshold nor a travel bound follows from these runs. |
 | S57 | [Node 2 run 098](bench/20261209-attended/README.md) from `4050/0014` moved +4.4° before a new target despite a zero speed report. Run 696 was within camera noise. | Repeat that specific start with a shaft witness, individual samples and all three console positions. A released status alone cannot establish clearance. |
 | S18, S19 · Q12 | [Paced stop observations](bench/20261208-attended/README.md) improve coverage. Too few observations can leave a stop uncertain even if a later read shows release. | Measure independent stopping time, travel and holding torque after quick stop and restart. Preserve the original outcome on timeout. |
-| S20, S58 | The `1437/0000` halt state lacks a measured release row. In [run 088](bench/20261209-attended/README.md), `0006` from `9437/0001` was acknowledged but the running indication rose at zero speed. | Keep that release uncertain. Check enabled-idle mode 3 separately, including a lost reply. Review stop admission and prior work withdrawal for the latched state. |
+| S20, S58 | The `1437/0000` halt state lacks a measured release row. In [run 088](bench/20261209-attended/README.md), `0006` from `9437/0001` was acknowledged but the running indication rose at zero speed. | Keep that release uncertain. Check enabled-idle mode 3 separately, including a lost reply. The [session contract](../adapters/owner/LichuanAxisSession.h) explicitly withdraws ordinary work before validating a stop. A refusal does not establish standstill. |
 | S08, S12 · Q13, Q14 | [Alarm clear](reports/handoff_19_33/packet_17.md) and [counter zero](reports/handoff_19_33/packet_18.md) have callers and retained observations. [P5](reports/P5.md) separates 5352 from the release report in 5353, December counter clear 067 from enable 070 and a lost single release reply from an observed release. | Preserve the incident. Measure cause, rearm, torque and position validity after clear, offset or reboot. Acknowledgements alone cannot establish them. |
 
 ### Motion and changes during a run
@@ -105,7 +110,7 @@ specimens, firmware and settings.
 | D06 · Q04 | [Run 064](bench/20261209-attended/README.md) estimated +100.03 turns for +100000 counts on node 2. [Host unit conversions](reports/P2.md) agree for the tested requests. | Compare actual user-unit motion against parameter readback and independent travel. Check direction, offsets and feedback scale for the selected configuration. |
 | D07, S23 | [Runs 700 and 702](bench/20261210-attended/README.md) fit triangular profiles. Camera peaks were 82 and 40 rpm for requests of 120 and 60 rpm. | Check other ramp combinations, zero values and mode-specific timing. Two short moves cannot establish a general time law. |
 | F05, F06, F10, F11, F14 · Q22, Q23, Q24 | [December trials](bench/20261209-attended/README.md) distinguished bare writes, immediate replacement and one buffered target. | Establish repeatability, shorter-ahead replacements, queue limits and retirement of the previous target. |
-| F02, F07, F13 · Q25, Q26 | Trial 52013 observed a 30-to-60 rpm change and stop. [Runs 714 and 717](reports/prompt_52.md#ramp-changes-with-a-new-set-point) fit the old ramps after the drive acknowledged new settings. | Explain the approximately 1.5 s deceleration after a speed change with `6084=500` ms. Verify settled rates, deadlines and physical stops for each supported change. |
+| F02, F07, F13 · Q25, Q26 | Trial 52013 observed a 30-to-60 rpm change and stop. [Runs 714 and 717](reports/prompt_52.md#ramp-changes-with-a-new-set-point) fit the old ramps after the drive acknowledged new settings. | Explain the approximately 1.5 s deceleration in **position mode** in [run 110](bench/20261209-attended/README.md) with `6084=500` ms. Keep it separate from mode 3 runs 082 and 084. Verify settled rates, deadlines and physical stops for each supported change. |
 
 ### Configuration and persistence
 
@@ -117,7 +122,7 @@ route recovery and verify both 125 and 250 kbit/s before saved-address trials.
 | IDs | Evidence and consequence | What remains |
 | --- | --- | --- |
 | D09, S28 · Q16 | A heartbeat at node 5 left the responding device unidentified. [P3 host tests](reports/P3.md#host-checkpoint-on-26-december) cover confirmation after an explicit same-axis rebind and an independent identity check. The two read-only slots have independent deadlines. An unconfirmed download still prevents route retirement. See [cold readings and the backup](reports/P3.md#field-comparison). | Verify route retirement, peer identity and delayed activation on an isolated drive. Record DIP precedence and saved-address recovery. Bitrate trials covered 500 kbit/s and 1 Mbit/s. |
-| S26, S27 · Q15 | Some fields survived save and restart. A pre-write `2300` value and an attempt counter cannot identify the complete saved set. | Compare fields before and after the operation and cold restart, including interrupted save, restore and uncertain replies. The CL86-C lacks a serial number at 1018:04. RAM counts reset on MCU restart. The campaign ledger tracks attempts by address. The caller tracks each physical drive across addresses under the [commissioning policy](commissioning.md). |
+| S26, S27 · Q15 | Some fields survived save and restart. A pre-write `2300` value and an attempt counter cannot identify the complete saved set. | Compare fields before and after the operation and cold restart, including interrupted save, restore and uncertain replies. The reviewed EDS lists no `1018:04`. The anomalous count does not establish a serial number. RAM counts reset on MCU restart. The campaign ledger tracks attempts by address. The caller tracks each physical drive across addresses under the [commissioning policy](commissioning.md). |
 | S56 | The [heartbeat workflow](commissioning.md) admits only the exact `1017:00` transition `0 → 1000` ms. [Both specimens](reports/P3.md#field-comparison) retained 1000 ms after save and restart. The API refuses other periods, repeats and disable requests before download. | Require a reviewed return path before extending support. Verify readback, cadence or cessation and measured restoration. No reverse transition is qualified. |
 
 ### Network, synchronization and ownership
@@ -125,7 +130,7 @@ route recovery and verify both 125 and 250 kbit/s before saved-address trials.
 | IDs | Evidence and consequence | What remains |
 | --- | --- | --- |
 | D14, H04 · Q18 | [Prompt 55](reports/prompt_55.md) permits conditional marker reuse. Success depends on accepted server ordering and duplicate-lifetime assumptions. | Independently observe slow writes, overlapping requests, late duplicates and retirement. Retain TWAI questions on failed TX under load, retry cancellation and DLC 9–15. Distinguish application correlation from wire evidence. |
-| D11, D15, S10, S24, S25 · Q17 | Live identifier collision checks exist. [`rpdoItem`](../src/profiles/lichuan_c/PdoConfiguration.cpp) can combine a new ID with the disable bit. A reused ID and length can also admit an old sample. | [P4](prompts/driver/P4_sync.md) needs a strict-receiver test, invalidation with the old ID first or refusal, peer allocation and physical collision checks. Verify timer expiry, partial writes and delayed sample retirement. |
+| D11, D15, S10, S24, S25 · Q17 | Live identifier collision checks exist. [`rpdoItem`](../src/profiles/lichuan_c/PdoConfiguration.cpp) can combine a new ID with the disable bit. On a reused route, old traffic can look identical. [Same-route tests](../test/pdo_observations_test.cpp) reject unqualified samples. A new host generation cannot establish remote retirement. | [P4](prompts/driver/P4_sync.md) needs a strict-receiver test, invalidation with the old ID first or refusal, peer allocation and physical collision checks. Verify timer expiry, partial writes and delayed sample retirement. |
 | M08, M10, M13 · Q27 | [19 November](reports/prompt_56.md#sync-10-ms-30-minutes) and [8 December](bench/20261208-attended/README.md) recorded 180000 reports per node over 30 minutes at 10 ms. | Establish wire order and which cycle supplied each sample. Frame counts alone cannot settle association. |
 | F16, M07, M09 · Q28 | [Shutdown changed state without a further SYNC](bench/20261217-clocked/README.md). [Independent starts](bench/20261217-pair/README.md) were about 0.23 s apart in one pair. | Establish buffering, replacement, withdrawal and measured skew before claiming a common trigger or moving change delivery by RPDO. |
 | M16 | A single-node asynchronous controlword was observed at rest. | Assess shared quick-stop routing separately with moving effects, independent per-axis settlement and stop skew. |
@@ -151,7 +156,7 @@ driver milestone. They do not change the order of the driver packages.
 | --- | --- | --- |
 | D10, M15, S55 | What happens when the host, watchdog or wired stop path fails? | [Prompt 62](reports/prompt_62.md#independent-review-stage-c) records pending checks on invalid requests, clock failures, pin selection, stale health and console access. [Prompt 69](reports/prompt_69.md) added supervision. Build the fitted pin configuration and observe the electrical trip, response to DI functions 5 and 6, loaded latency and recovery. No safety rating follows. |
 | M14 | Does NMT Stop stop motion? | [Four runs at 6 and 30 rpm](reports/2026-11-16_hil_campaign.md#m14-nmt-stop-during-a-slow-velocity-run-route-velocity-nmt) reported continued travel through Stopped and Pre-operational before a separate SDO stop. Do not rely on NMT for stopping. Shaft observations, physical disconnects and other modes are separate tests. |
-| M01, M02, M12 | How does one axis's fault affect its peers? | [Group operations](reports/prompt_53.md) retain independent results. [Paired trials](reports/prompt_54.md) covered HM1–3 in part and HM5. HM4 and HM6–9, confirmed second-stop behavior and application fault policy need separate results. |
+| M01, M02, M12 | How does one axis's fault affect its peers? | [Group operations](reports/prompt_53.md) retain independent results. [Trial 56508](reports/2026-11-16_hil_campaign.md) observed HALT and the subsequent quick stop on both axes. [Prompt 73](reports/prompt_73.md) repeated HM1–3. Retain the [HM5 evidence](reports/prompt_54.md). HM4, HM6–9 and the peer fault policy remain open. |
 | H02 | Which mechanical loads and electrical conditions are qualified? | [Bench reports](hardware_bench.md) apply to the stated fixtures. Measure loaded motion, thermal and electrical limits, supply behavior and independent stop response for the installation. |
 
 ### Recovery and startup
@@ -164,13 +169,13 @@ Run numbers below refer to that campaign unless another source is linked.
 | S50, S51 | The [7 December replug](bench/20261207-attended/README.md) left a node Degraded. Run 330 reached Offline on image N. On image O, run 348 reached Online after explicit `reuse accept`. | Decide how to expose marker exhaustion and when policy should stop probing. [Automatic recovery and sustained operation](reports/prompt_74.md) remain unproven. |
 | S31, S32, S74 | Startup now reports waits. The [5 December image A stall](reports/prompt_66.md) and lane 0 failure in 727 lack a cause. The latter did not recur in 735. The tested watchdog configuration could not demonstrate a panic reset. | Isolate the stalls. Decide reset classification and automatic writes at startup, and verify any configured watchdog path on the selected image. See [prompt 70](reports/prompt_70.md). |
 | S35, S59 | Release checks and controller episode handling changed. [5 December runs 080 and 115](reports/prompt_66.md) recorded MCU restarts. The restart in 115 was unexpected. Runs 592 and 594 saw renewed silence. | Retain reset, bus and connector observations. The captures do not identify a cable fault. |
-| S61, S62 | A stale attachment can prevent dropping a record. Resynchronization can invalidate the limits snapshot. | Test local record removal after a generation change and refresh limits after resync before moves. Retaking them after TPDO setup alone covers a different case. |
+| S61, S62 | A [host probe](audit/2026-12-26_finding_review.md#host-probes) reproduced the console refusal after a generation change. The local API still dropped the record. Stale limits correctly block motion. | Define how to discard only the intended local record without trusting a stale binding. Refresh limits after resync before moves. Retaking them after TPDO setup alone covers a different case. |
 
 ### Runners, timing and memory
 
 | IDs | Observation | Remaining work |
 | --- | --- | --- |
-| S13, S29, S44 | An SDO read soak treats unexpected PDOs as anomalies. [Prompt 66](reports/prompt_66.md) spanned two configurations. Later console and soak phases ran separately. | Declare expected traffic and document the exclusion or qualify concurrent operation. The phases do not establish an uninterrupted eight-hour mixed run on one image. Check queue and trace losses separately. |
+| S13, S29 | An SDO read soak treats unexpected PDOs as anomalies. [Prompt 66](reports/prompt_66.md) spanned two configurations. Later console and soak phases ran separately. | Declare expected traffic and document the exclusion or qualify concurrent operation. The phases do not establish an uninterrupted eight-hour mixed run on one image. Keep the declared workload and actual losses in each report. |
 | S15 | [Bench grant ordering](hardware_bench.md) now covers K/H, raw inventories and PDO R/W/E. The `m` plan still starts at grant 3000. | Verify `m` and `DeviceEvidence` after earlier work in the same boot. Preserve refusal when grant history cannot be reconciled. |
 | S33, S41, S54 | A complete 10 ms capture did not explain increased work per pass or local ends before SDK handoff at a 1 ms response budget. | Compare queue state and pass cost at equal loads, including a position trial. Measure the shared S2 image before adopting the bench cache setting. See [timing](reports/prompt_56.md) and [repair](reports/prompt_55.md). |
 | S45 | The [updated bridge at 2 Mbaud](bench/20261208-attended/README.md) captured the full run without gaps. Earlier losses occurred after UART FIFO acceptance. | Keep gap detection. The exact drop path, long host stalls and 3 Mbaud on the updated firmware remain unverified. [The earlier comparison](reports/bench_closure_18_33/packet_5.md) did not isolate the component. |
@@ -191,13 +196,14 @@ in the relevant sections above.
 | S11 | The original API repair assignments closed. The separate equal-orientation defect remains above. | [Core findings](audit/2026-11-15_auditor_disposition.md#core-and-api) |
 | S14, S16, S52 | Heartbeat migration, the trial 1009 stop path and velocity deadline boundary regressions have scoped fixes. | [Migration](reports/2026-11-09_bench_r4.md), [stop retest](reports/2026-11-09_bench_r6.md), [4749/4750 ms boundary](../test/bench_console_test.cpp#L1232) |
 | F01, F03, F04, F08, F09, F12, F15 | Source review, typed changes, console commands, runner scenarios and explicit refusals delivered. | [Motion changes](reports/prompt_52.md) |
-| M03, M04, M05, M06, M11, B01, B02, B03 | Independent registrations, reserved budgets and storage changes implemented. | [Sessions](reports/prompt_53_sessions.md), [S2 storage](reports/prompt_53_storage.md) |
+| M03, M04, M05, M06, M11, B01, B02, B03 | Independent registrations and storage changes implemented. Paired reservations persist in the campaign ledger. Numeric limits apply only with `--motion-caps`. | [Sessions](reports/prompt_53_sessions.md), [S2 storage](reports/prompt_53_storage.md) |
 | S30, S34, S42 | The log reader exposes RAM only. An NVS reader would be a separate feature. Session close retains caller responsibilities. The bench now supports explicit standstill acknowledgement. | [Application storage](reports/prompt_70.md), [trial 285](bench/20261208-attended/README.md) |
 | S36, S38, S39, S46, S48, S49, S53 | Configuration names, arming cases, PDO cleanup, plan checks, terminal rendering and statistics were addressed. Host checks do not imply a hardware run for every path. | [Campaign](reports/prompt_66.md), [7 December](bench/20261207-attended/README.md) |
 | S37, S40, S43 | The later runner skips released, stationary axes and releases retained reads. The standalone watch still needs explicit console close (`u`) before TPDO restoration. The combined runner restored without a reset. The original `mixed.py` failures belong to its archived version. | [Later soak and runner](bench/20261210-attended/soak.zip), [image R](bench/20261210-attended/README.md#image-r-short-soak) |
 | S60, S63, S64, S66 | Node removal, visible recheck waits, marker handling and console lane selection have scoped fixes. Explicit `z` before the owner's marker after a power cycle was not separately exercised. | [December runs](bench/20261210-attended/README.md) |
 | S67, S68 | Record checks distinguish peer supervision. The checker marks `pdo-session` unsupported and directs that format to `s2_pdo.py analyze`. | [Evidence checker](../scripts/s2_evidence.py) |
 | S69, S70, S71, S72, S73, S75 | Heartbeat age, startup end, console close, expectation policies and boot-up marker correlation were addressed. Boot-up recovery and an absence without boot-up remain different cases. | [Startup and marker trials](bench/20261210-attended/README.md), [startup report](reports/prompt_70.md) |
+| S44 | The bench drains event notifications after each pass. Two phased runs reported no event overflow. The bounded trace still overflowed. | [December runs](bench/20261210-attended/README.md), [bench loop](../examples/s2_bench/main/main.cpp) |
 | S47, T01, T03 | Parallel build controls, registered native checks and strict Doxygen are maintained verification tools. | [Verification](verification.md) |
 
 ### Other profiles and sources

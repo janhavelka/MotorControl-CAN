@@ -55,9 +55,9 @@ evidence and qualifies the resulting named subset; it does not execute every res
    and bit rate, transceiver, board, image, shaft and load condition and the authorization. A row or firmware not
    read from the specimen is not qualified.
 2. Begin with non-changing reads and retained raw frames; then the explicit enable and stop prerequisites with a
-   restoration plan; then small finite PPM moves, halt, quick stop with its energized hold, release with the read
-   `605B`/`605C` reaction, and PVM runs with their expiry stop. Measure scale and direction against an independent
-   observation before any physical-unit claim.
+   restoration plan. Check small finite PPM moves, halt, quick stop with the drive still enabled, release
+   with the read `605B`/`605C` reaction, and PVM runs with their expiry stop. Record post-ramp behavior
+   separately (EP-G07). Measure scale and direction independently before any physical-unit claim.
 3. Host-loss behavior (`1016`, `1029`, `6007`, `605B`, 0x8130 and stage 09's Reset Communication recovery
    composite), PDO/SYNC timing and cyclic modes each need their own bounded plan and their landed seams. CST needs
    set motor data and a bounded current. Homing needs the actual switches, index or end stop; persistence and

@@ -123,8 +123,9 @@ foreign-profile guards and host-only matcher tests can proceed independently.
      exchange of a shape after a recorded power cycle (below);
    - a frame of a shape in the set is published `possiblyLate`, never a fresh acknowledgement or completion, also
      while a later same-shape exchange is pending: an old status 2 arriving during a new same-code move ends nothing.
-     The dependent stage then uses evidence that does not depend on attribution (05's endpoint check) or leaves the
-     outcome `UNKNOWN`;
+     Keep the outcome `UNKNOWN` unless the dependent stage has independent evidence.
+     Stage 05 step 7 requires an attributed trigger and attributed endpoint reads with the 31H stream off.
+     A `possiblyLate` reply satisfies neither requirement.
    - retirement: no reply latency is documented and a host controller restart does not stop the drive sending, so
      neither a host generation nor a restart retires a shape. The one evidenced boundary is a drive power cycle the
      caller records with its evidence reference, which empties the address's set and ends its identity session (03);

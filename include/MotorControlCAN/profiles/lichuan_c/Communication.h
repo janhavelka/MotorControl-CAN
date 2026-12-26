@@ -307,9 +307,9 @@ struct NodeSettingReview {
     /** Nonzero retained operator record of the DIP SW1-5 state below. An explicit statement; no read
      * establishes it. */
     uint32_t dipAttestationRecord = 0;
-    /** The attested DIP SW1-5 state as the node it selects: 0 = all OFF (2203 selects the node, p10), 1..31 =
-     * the DIP node. Any other value is refused. Recorded and reported only: whether the DIP switches or 2203
-     * take precedence is documented nowhere, so no state is refused for it. */
+    /** The attested SW1-5 setting. Zero means all OFF (user-defined on EN86 p. 10).
+     * Values 1..31 name the DIP node. Other values are refused. This records the switch setting
+     * only. The precedence of the switches and 2203 and the active address remain unconfirmed. */
     uint8_t dipState = UINT8_MAX;
     /** Nonzero recorded route back to the current node (the DIP setting or a later 2203 write and how the
      * host reaches the drive meanwhile). */

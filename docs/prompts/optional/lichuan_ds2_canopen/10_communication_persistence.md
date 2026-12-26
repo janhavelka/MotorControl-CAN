@@ -45,8 +45,11 @@ UNSUPPORTED results; the one write path is `1017`.
    generations and identity outcome under which the prior values were read, the generations the originating
    operation left at its end (its own configuration bump included, 08 item 10), and each write as confirmed or
    uncertain with its prior value. This stage consumes the records 06b and 08 publish and adds the ordinary restore:
-   an explicit typed record-restore preparation, named under CONVENTIONS and distinct from the UNSUPPORTED
-   `prepareFactoryRestore` (item 5). It refuses before TX a record whose interface, node, profile, model or encoder
+   an explicit typed record-restore preparation, distinct from the UNSUPPORTED `prepareFactoryRestore`
+   (item 5). Keep its name provisional under CONVENTIONS. Compare the application helpers
+   `prepareConfigurationRestore` and `prepareBackupReapply` in
+   [ConfigurationRestore.h](../../../../examples/common/ConfigurationRestore.h) before naming a DS2 API.
+   It refuses before TX a record whose interface, node, profile, model or encoder
    suffix differs from the current binding, or when the current generations differ from those the originating
    operation left (an unrelated change intervened); otherwise it writes the prior value of each confirmed and
    uncertain write, with readback. A restore planned across a restart or rebind (12a Q12) is a separate explicit

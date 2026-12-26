@@ -287,7 +287,7 @@ The RS audit baseline predates these additions; see the [dated delta](audit/MOTO
 | Bench runner helpers `cleanup_stop_attempts`, `write_rejected`, `home_inputs_permit` | Compare in prompts 43 and 44 | Runner-side; not a console route |
 | ESS target magnitude limit and exception 05 mapping | Not applicable | Serial ESS facts with no CAN counterpart |
 
-Do not copy removed RS aliases (`ping`, bare `reset`, `health check`, `profile ess_rs`, `?`, `ver`) from old documentation; RS tests also reject `help advanced`, `profile ess_rs enable` and `stop direct`. `motor ...` is never-implemented grammar, not a removed alias; do not invent it in parallel with the actual established command family. `release ID` releases result storage; `motor-release` is a separately intended drive action and remains gated by D-17.
+Do not copy removed RS aliases (`ping`, bare `reset`, `health check`, `profile ess_rs`, `?`, `ver`) from old documentation; RS tests also reject `help advanced`, `profile ess_rs enable` and `stop direct`. `motor ...` is never-implemented grammar, not a removed alias; do not invent it in parallel with the actual established command family. `release ID` releases result storage. The separate `motor-release AXIS_ID` command uses the measured [release table](drive_actions.md) from prompt 57.
 
 Gated commands/capabilities must be inspectable through `caps` and explain why they are unavailable; they are absent from dispatch and working help, so no unimplemented command is presented as callable. Native features such as internal segments are added only if documented for the target; an ESS segment command is not automatically a CAN feature.
 
