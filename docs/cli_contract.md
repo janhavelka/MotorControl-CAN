@@ -995,9 +995,21 @@ builds. No route sends a frame, enables or moves; the record format is the
 | `record load LINE` | `ProbeMotion::loadRecord` (decodeRecord) | `action`, `slot` (the record's own), `state:"loaded"`, `record_id` (8 hex digits: `recordId`, the CRC-32 of the record's canonical line as `encodeRecord` writes it, which differs from the loaded line's own `crc=` when that line orders its fields otherwise). A line decodeRecord refuses answers `error:"record_<reason>"` (`record_crc`, `record_missing_key`, `record_limit` and the other RecordError names in lower case) with `key`, the offending field |
 | `record show SLOT` | `showRecord`, `encodeRecord` | `state` (`loaded`, `bound`, `invalidated`), `record_id`, `kind`, `axis_id`, `bound` (`binding_generation`, `configuration_generation`, `node_generation`, `controller_epoch`, `bound_us`, or `null`), `line_bytes`, `line_parts`; then `line_parts` records of `type:"record_line"` with `part`, `parts` and `text`, at most 320 line bytes each so that every record stays within 511 bytes, whose texts concatenate to the canonical line |
 | `record use SLOT` | `useRecord` | `state:"bound"`; it binds the current generations and sends nothing |
-| `record drop SLOT` | `dropRecord` | `state:"empty"` |
+| `record drop SLOT` | `dropRecord` | `state:"empty"` and the discarded `record_id` |
 | `record save SLOT` | `showRecord`, `encodeRecord`, the application's `RecordStore::save` | The record's `state`; the store keeps the canonical line under `r<axis>s<slot>` |
 | `record restore SLOT` | `RecordStore::restore`, `decodeRecord`, `loadRecord` | `state:"loaded"`: a restored record is never bound |
+
+After a node restart, `record drop velocity` can still discard a loaded
+or invalidated velocity record from RAM. With a selection, exactly one
+attachment on this owner must match the logical axis. The complete endpoint,
+binding and configuration generations and both SDO COB-IDs must match.
+Only the node generation may differ. Without a selection, a sole attachment
+is required. An explicit mismatch never falls back to another axis.
+
+The command leaves stored records, other slots, selection and pending work
+alone. It sends nothing and does not restore qualification. A second drop
+returns `record_slot_empty`. All other record operations and motion retain
+their generation checks.
 
 Errors: `invalid_arguments` (grammar), `axis_id_of_an_attached_axis_required`,
 `record_slot_empty`, `record_output_busy` (a `show` still printing its parts, or a

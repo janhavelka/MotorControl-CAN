@@ -262,6 +262,50 @@ void changeAndCancelFollowCapturedAxis() {
     CHECK(r.motionTwo.normalResult().id == oldTwo);
     CHECK(r.two.drive.moving);
 }
+void dropOnlyTheSelectedAxisRecord() {
+    ConsoleRig r(false);
+    E::AxisRecords first, second;
+    r.motionOne.attachRecords(first);
+    r.motionTwo.attachRecords(second);
+    E::ProbeMotion duplicate(r.app, r.owner, r.one.a, r.first, r.one.coordinates, r.one.witness);
+    CHECK(!r.console.attachMotion(duplicate));
+    // Both axes deliberately hold the same record. Its CRC cannot identify the axis.
+    L::MeasuredRecord record;
+    record.kind = L::RecordKind::ENABLE;
+    std::memcpy(record.evidence, "multi-axis", sizeof "multi-axis");
+    record.model = L::SettingsModel::CL86_C;
+    record.identity.deviceType = DEVICE_TYPE;
+    record.enable.modeRaw = 1;
+    record.enable.modeBasis = record.enable.starts.basis = L::RecordBasis::MEASURED;
+    record.enable.starts.count = 1;
+    record.enable.starts.reports[0].statusword = 0x8437;
+    record.enable.starts.reports[0].monitor = 1;
+    E::RecordSlot slot;
+    L::RecordRefusal refusal;
+    CHECK(r.motionOne.loadRecord(record, refusal, slot));
+    CHECK(r.motionTwo.loadRecord(record, refusal, slot));
+    const char* refused = "axis_id_of_an_attached_axis_required";
+    contains(r.command("@50 record drop enable"), refused);
+    CHECK(!r.app.selected() && r.app.select(r.first));
+    // The borrowed target changed after registration. Reject even if the first route matches.
+    r.second.channel.binding.logicalAxisId = r.first.channel.binding.logicalAxisId;
+    contains(r.command("@51 record drop enable"), refused);
+    r.second = r.current(2);
+    E::RecordView view;
+    CHECK(r.motionOne.showRecord(slot, view) && r.motionTwo.showRecord(slot, view));
+    CHECK(!r.wire.sentCount);
+
+    r.startBoth();
+    const auto one = r.motionOne.normalResult().id;
+    const auto two = r.motionTwo.normalResult().id;
+    const unsigned sent = r.wire.sentCount;
+    r.line("@52 record drop enable"); // Inspect before the next turn services either move.
+    CHECK(r.motionOne.showRecord(slot, view) && !r.motionTwo.showRecord(slot, view));
+    CHECK(r.motionOne.normalResult().id == one && r.motionTwo.normalResult().id == two);
+    CHECK(r.motionOne.normalResult().state == M::ActionState::ACTIVE);
+    CHECK(r.motionTwo.normalResult().state == M::ActionState::ACTIVE);
+    CHECK(r.console.selectedMotion() == &r.motionTwo && r.wire.sentCount == sent);
+}
 void ambiguousSelectionNeverChoosesFirstAxis() {
     ConsoleRig r(false);
     r.prepare();
@@ -368,6 +412,7 @@ int main() {
     independentStopAndSelection();
     groupHasIndependentOutputAndResults();
     changeAndCancelFollowCapturedAxis();
+    dropOnlyTheSelectedAxisRecord();
     ambiguousSelectionNeverChoosesFirstAxis();
     std::printf("multi-axis console: %u checks\n", checks);
 }

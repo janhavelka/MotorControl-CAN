@@ -57,6 +57,32 @@ void saturate(uint32_t& value) {
 }
 } // namespace
 
+ProbeMotion* ProbeConsole::motionForRecordDrop() const noexcept {
+    const auto* selected = app_.selected();
+    if (!selected)
+        return selectedMotion();
+    // A restart can leave the RAM slot on the old node generation. Only a local
+    // discard may ignore that difference. The borrowed targets can change after attachment.
+    const auto& wanted = selected->channel;
+    const uint32_t axis = wanted.binding.logicalAxisId;
+    if (!axis)
+        return nullptr;
+    ProbeMotion* match = nullptr;
+    for (const MotionAttachment& attachment : motions_) {
+        ProbeMotion* motion = attachment.motion;
+        if (!motion || motion->target().channel.binding.logicalAxisId != axis)
+            continue;
+        const auto& actual = motion->target().channel;
+        if (match || !motion->matches(app_, owner_) ||
+            !M::sameBinding(actual.binding, wanted.binding) ||
+            actual.clientToServerId != wanted.clientToServerId ||
+            actual.serverToClientId != wanted.serverToClientId)
+            return nullptr;
+        match = motion;
+    }
+    return match;
+}
+
 void ProbeConsole::dispatchRecord(const ConsoleLine& line, uint64_t now) noexcept {
     const bool json = line.json;
     const uint32_t id = line.id;
@@ -102,7 +128,7 @@ void ProbeConsole::dispatchRecord(const ConsoleLine& line, uint64_t now) noexcep
         reject("invalid_arguments", M::Err::ILLEGAL_VALUE, 0);
         return;
     }
-    ProbeMotion* motion = selectedMotion();
+    ProbeMotion* motion = drop ? motionForRecordDrop() : selectedMotion();
     if (!motion) {
         reject("axis_id_of_an_attached_axis_required", M::Err::INVALID_CONFIG, 0);
         return;

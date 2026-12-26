@@ -718,6 +718,10 @@ and [28 October](https://github.com/janhavelka/MotorControl-CAN/blob/7183432652e
 
 #### Startup, drive state and bench tools
 
+- After a node restart, `record drop SLOT` can discard the selected axis's
+  local record when its binding, configuration and route still match.
+  Stored copies and all other generation checks remain intact.
+
 - The attended quick stop after a velocity HALT now checks the binding's
   TPDO age limit and route qualification before accepting a retained report.
   When the report expires, the owner can acquire fresh state by SDO.

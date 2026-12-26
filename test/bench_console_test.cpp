@@ -2743,9 +2743,13 @@ void testDisarmGivesHeapBack() {
     L::RecordRefusal recordRefusal;
     CHECK(one->motion.loadRecord(fakePositionRecord(), recordRefusal, slot));
     CHECK(std::string(r->console.disarmAxis(1)) == "records" && r->console.hasAxis(1));
-    CHECK(one->motion.dropRecord(slot));
     const std::string state = r->command("@2 read state", 600);
     CHECK(has(state, "\"outcome\":\"SUCCESS\"") && r->console.holds());
+    // Discarding the local record cannot release a retained read or free either axis.
+    const size_t beforeDrop = r->driver.requests.size();
+    CHECK(has(r->command("@20 record drop relative"), "\"state\":\"empty\""));
+    E::RecordView view;
+    CHECK(!one->motion.showRecord(slot, view) && r->driver.requests.size() == beforeDrop);
     CHECK(std::string(r->console.disarmAxis(1)) == "console" && std::string(r->console.disarmAxis(2)) == "console");
     const size_t operation = state.find("\"operation_id\":");
     CHECK(operation != std::string::npos);

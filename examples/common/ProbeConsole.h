@@ -714,6 +714,8 @@ class ProbeConsole {
     void dispatchLocal(const ConsoleLine& line, uint64_t now, size_t index) noexcept;
     void dispatchTiming(const ConsoleLine& line, uint64_t now) noexcept;
     void dispatchLink(const ConsoleLine& line, uint64_t now) noexcept;
+    // A RAM discard can outlive a node restart. All other routes require the current generation.
+    ProbeMotion* motionForRecordDrop() const noexcept;
     void dispatchRecord(const ConsoleLine& line, uint64_t now) noexcept;
     void recordLineNext() noexcept;
     void error(uint32_t id, bool json, const char* command, const char* reason,

@@ -296,6 +296,86 @@ void routesActThroughTheApi() {
     CHECK(r.wire.sentCount == sent && !r.motion.retained());
 }
 
+void dropAfterBoot(bool bound) {
+    scenario = bound ? "drop an invalidated binding" : "drop a loaded record after boot";
+    ConsoleRig r;
+    MemoryStore memory;
+    CHECK(r.console.attachRecordStore(memory.store()));
+    const std::string line = encoded(velocityRecord());
+    contains(r.command("@1 record load " + line), "\"state\":\"loaded\"");
+    if (bound)
+        contains(r.command("@2 record use velocity"), "\"state\":\"bound\"");
+    contains(r.command("@3 record save velocity"), "\"ok\":true");
+    contains(r.command("@4 record load " + encoded(enableRecord())), "\"state\":\"loaded\"");
+
+    M::Frame boot = frame(0x701, 1);
+    boot.data[0] = 0;
+    r.wire.push(boot, r.now, r.owner.controllerEpoch());
+    r.tick();
+    L::ReadTarget newer = r.live;
+    uint32_t sessions = 0;
+    CHECK(r.owner.nodeEpochs(r.axis.binding, newer.nodeGeneration, sessions));
+    CHECK(r.live.nodeGeneration == 11 && newer.nodeGeneration == 12 && r.app.select(newer));
+    CHECK(r.app.selected() && !r.console.selectedMotion());
+    const Saved<L::ReadTarget> selection(*r.app.selected()), attachment(r.live);
+    E::RecordView view;
+    CHECK(r.motion.showRecord(E::RecordSlot::VELOCITY, view));
+    CHECK(view.state == (bound ? E::RecordState::INVALIDATED : E::RecordState::LOADED));
+    const char* refused = "axis_id_of_an_attached_axis_required";
+    contains(r.command("@5 record show velocity"), refused);
+    contains(r.command("@6 record use velocity"), refused);
+    contains(r.command("@7 record save velocity"), refused);
+    contains(r.command("@8 record restore velocity"), refused);
+    contains(r.command("@9 record load " + line), refused);
+    contains(r.command("@10 velocity 6 rpm native 1000 configured normal"),
+             "attach_actual_axis_and_explicit_native_prerequisites");
+
+    char expected[80];
+    std::snprintf(expected, sizeof expected,
+                  bound ? "OK drop velocity state=empty id=%08lx"
+                        : "\"state\":\"empty\",\"record_id\":\"%08lx\"",
+                  static_cast<unsigned long>(view.id));
+    contains(r.command(bound ? "record drop velocity" : "@11 record drop velocity"), expected);
+    CHECK(!r.motion.showRecord(E::RecordSlot::VELOCITY, view));
+    contains(r.command("@12 record drop velocity"), "record_slot_empty");
+    CHECK(r.motion.showRecord(E::RecordSlot::ENABLE, view) && view.state == E::RecordState::LOADED);
+    CHECK(memory.saves == 1 && !memory.restores &&
+          memory.lines[unsigned(E::RecordSlot::VELOCITY)] == line);
+    CHECK(r.app.selected());
+    selection.unchanged(*r.app.selected());
+    attachment.unchanged(r.live);
+    CHECK(!r.console.selectedMotion() && !r.motion.retained() && !r.wire.sentCount);
+}
+
+void dropRequiresTheSelectedRoute() {
+    scenario = "an explicit mismatch cannot fall back to the sole attachment";
+    ConsoleRig r;
+    contains(r.command("@1 record load " + encoded(velocityRecord())), "\"state\":\"loaded\"");
+    const auto original = r.live.channel;
+    const auto refused = [&]() {
+        contains(r.command("@2 record drop velocity"), "axis_id_of_an_attached_axis_required");
+        E::RecordView view;
+        CHECK(r.motion.showRecord(E::RecordSlot::VELOCITY, view));
+        r.live.channel = original;
+    };
+    ++r.live.channel.binding.logicalAxisId;
+    refused();
+    ++r.live.channel.binding.endpoint.subaxis;
+    refused();
+    ++r.live.channel.binding.bindingGeneration;
+    refused();
+    ++r.live.channel.binding.configurationGeneration;
+    refused();
+    ++r.live.channel.clientToServerId;
+    refused();
+    ++r.live.channel.serverToClientId;
+    refused();
+    r.app.forgetSelection(original.binding);
+    CHECK(!r.app.selected());
+    contains(r.command("@3 record drop velocity"), "\"state\":\"empty\"");
+    CHECK(!r.wire.sentCount);
+}
+
 void longestLineFits() {
     scenario = "the longest record line fits the console line";
     ConsoleRig r;
@@ -403,6 +483,9 @@ void fileStoreRoundTrip() {
 
 int main() {
     routesActThroughTheApi();
+    dropAfterBoot(false);
+    dropAfterBoot(true);
+    dropRequiresTheSelectedRoute();
     longestLineFits();
     saveAndRestoreOnlyOnCommand();
     fileStoreRoundTrip();

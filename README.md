@@ -212,6 +212,10 @@ hardware. The separate S2 bench image has its own evidence controls; the
 [bench record](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/hardware_bench.md)
 holds its procedures and results.
 
+After a node restart, [`record drop SLOT`](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/cli_contract.md#measured-records-prompt-58)
+can clear the matching RAM slot without sending traffic, changing a saved
+record or qualifying the axis for motion.
+
 Python 3.10+ offline commands, from the full checkout:
 
 ```text
