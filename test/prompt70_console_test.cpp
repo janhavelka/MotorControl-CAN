@@ -345,6 +345,25 @@ void memoryConsole() {
     r.includes("@39 memory node 1 blocks", "\"placed_total\":2314");
     CHECK(r.wire.uploads == 0);
 }
+void startupRefusalDetails() {
+    Rig r;
+    r.includes("@1 startup start continue", "\"ok\":true");
+    for (unsigned i = 0; i < 1800 && r.app.readContext().state == M::ReadState::EMPTY; ++i)
+        r.turn();
+    CHECK(r.app.readContext().state == M::ReadState::ACTIVE &&
+          r.app.readContext().kind == L::ReadKind::PROBE && !r.wire.uploads);
+    auto stopped = OwnerRig::frame(0x701, 1);
+    stopped.data[0] = 4;
+    r.wire.push(stopped, r.now + 1000, r.owner.controllerEpoch());
+    for (unsigned i = 0; i < 1800 && r.startup.busy(); ++i)
+        r.turn();
+    CHECK(!r.startup.busy() && r.startup.report(0).outcome == E::StartupOutcome::UNRESOLVED);
+    const unsigned uploads = r.wire.uploads;
+    r.includes("@4294967295 startup show 0 wait", "\"admission\":\"INVALID\",\"step\":1}");
+    r.includes("startup show 0 wait", "admission=INVALID step=1");
+    CHECK(r.command("@3 startup show 1 wait").find("admission") == std::string::npos);
+    CHECK(r.wire.uploads == uploads);
+}
 void configAndLog(uint64_t ownerLagUs) {
     Rig r;
     r.ownerLagUs = ownerLagUs;
@@ -569,4 +588,11 @@ void configNamesRoundTrip() {
     CHECK(r.storage.settingsWrites == 0 && r.wire.uploads == 0);
 }
 } // namespace
-int main() { configAndLog(0); configAndLog(1); nodeConsole(); memoryConsole(); configNamesRoundTrip(); }
+int main() {
+    startupRefusalDetails();
+    configAndLog(0);
+    configAndLog(1);
+    nodeConsole();
+    memoryConsole();
+    configNamesRoundTrip();
+}

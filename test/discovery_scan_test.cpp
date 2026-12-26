@@ -211,6 +211,43 @@ struct Rig {
         CHECK(scan.summary().completed == scan.summary().targets);
     }
 };
+void retainedReadRefusal(E::DiscoveryMode mode, bool cancel) {
+    Rig rig;
+    const E::DiscoveryPlan plan = rig.plan(mode, 1);
+    CHECK(rig.scan.begin(plan, rig.actual, 0, 100));
+    rig.turn(1);
+    const bool identity = mode == E::DiscoveryMode::IDENTITY;
+    if (identity) {
+        rig.turn(2);
+        rig.turn(3);
+        CHECK(rig.app.readContext().values[0].valid);
+    }
+    // A current Stopped heartbeat blocks the next field without invalidating the binding.
+    rig.wire.now = ++rig.now;
+    rig.wire.push(heartbeat(1, 4), rig.now, rig.owner.controllerEpoch());
+    CHECK(rig.app.service(rig.now, plan.serviceBudget));
+    E::ReadRefusal refusal;
+    CHECK(rig.app.readRefusal(refusal) && refusal.reason == O::BusAdmission::INVALID);
+    CHECK(refusal.step == (identity ? 2u : 1u));
+    if (cancel)
+        CHECK(rig.scan.cancel(rig.now)); // Cancellation wins the batch classification.
+    CHECK(rig.scan.advance(rig.actual, rig.now) && rig.scan.complete());
+    CHECK(!rig.app.readRefusal(refusal) && rig.app.readContext().state == M::ReadState::EMPTY);
+    const auto& f = *rig.scan.result(0);
+    CHECK(f.outcome == (cancel ? E::DiscoveryOutcome::CANCELLED
+                               : E::DiscoveryOutcome::LOCAL_REJECTION));
+    CHECK(f.refusal.reason == refusal.reason && f.refusal.step == refusal.step);
+    CHECK(f.bindingCurrent && f.confidence == E::DiscoveryConfidence::NONE);
+    CHECK(f.read.outcome == M::ReadOutcome::INVALIDATED && f.read.uncertain);
+    CHECK(f.read.evidencePresent == identity && f.read.values[0].valid == identity);
+    CHECK(rig.scan.summary().servicesAdmitted == unsigned(identity));
+    CHECK(rig.wire.sentCount == unsigned(identity) && rig.scan.release());
+    rig.wire.push(heartbeat(1, 5), rig.now + 1);
+    CHECK(rig.scan.begin(plan, rig.actual, rig.now, 100));
+    rig.finish();
+    CHECK(rig.scan.result(0)->read.state == M::ReadState::SUCCEEDED);
+    CHECK(!rig.scan.result(0)->refusal.step);
+}
 void activeReadsAndRetention() {
     for (unsigned identity = 0; identity < 2; ++identity) {
         Rig rig;
@@ -587,6 +624,7 @@ void selectionAndInvalidation() {
     rig.turn(2);
     rig.finish();
     CHECK(rig.scan.result(0)->outcome == E::DiscoveryOutcome::INVALIDATED);
+    CHECK(!rig.scan.result(0)->refusal.step);
     CHECK(rig.services.node(1)->route.generation == target(2).nodeGeneration);
     CHECK(!rig.wire.sentCount);
 }
@@ -773,6 +811,9 @@ void passiveWithoutServicePremises() {
 }
 } // namespace
 int main() {
+    retainedReadRefusal(E::DiscoveryMode::PROBE, false);
+    retainedReadRefusal(E::DiscoveryMode::IDENTITY, false);
+    retainedReadRefusal(E::DiscoveryMode::PROBE, true);
     if (PAIRED_TARGETS)
         activeReadsAndRetention();
     explicitInterpretation();

@@ -191,8 +191,8 @@ struct Rig {
     E::ProbeApp app;
     E::ProbeConsole console;
     uint64_t now = 0;
-    explicit Rig(E::FakeTransport::Mode mode = E::FakeTransport::Mode::SUCCESS)
-        : wire(mode), platform(bytes.callbacks()), owner(services, wire.callbacks(), 127),
+    explicit Rig(E::FakeTransport::Mode mode = E::FakeTransport::Mode::SUCCESS, uint32_t lastIssued = 0)
+        : wire(mode), platform(bytes.callbacks()), owner(services, wire.callbacks(), 127, lastIssued),
           app(owner, platform), console(app, owner, platform) {
         const L::ReadTarget target = E::FakeTransport::target();
         // Explicit synthetic fixture premises; no real drive evidence is implied.
@@ -758,6 +758,7 @@ void retainedReadCorrelation(E::FakeTransport::Mode mode) {
     contains(rig.bytes.output, "\"command_id\":60");
     contains(rig.bytes.output, "\"operation_id\":700");
     const std::string retained = rig.command("@64 result 700");
+    CHECK(retained.find("\"admission\":") == std::string::npos);
     contains(retained, "\"id\":64");
     contains(retained, "\"command_id\":60");
     contains(retained, "\"operation_id\":700");
@@ -887,6 +888,33 @@ void recoverCorrelationAndCapacity() {
     contains(failure, "\"type\":\"terminal\"");
     contains(failure, "\"outcome\":\"FAILED\"");
     CHECK(failed.wire.begins == 1 && failed.wire.polls == 0 && !failed.wire.fake.transmitCalls());
+}
+// Reserve the last owner serial for the sequence or for the first successful field.
+// The console has its own operation ID. It must still deliver and retain the local refusal.
+std::string retainedReadRefusal(bool json, bool afterFirst) {
+    Rig rig(E::FakeTransport::Mode::SUCCESS, UINT32_MAX - (afterFirst ? 2 : 1));
+    CHECK(rig.app.select(E::FakeTransport::target()));
+    CHECK(rig.app.requestIdentity(0, 100000, options()));
+    CHECK(rig.console.trackRead(json ? 15 : 0, json, UINT32_MAX));
+    rig.finishRead();
+    const std::string terminal = rig.bytes.output;
+    CHECK(rig.wire.fake.transmitCalls() == (afterFirst ? 1u : 0u));
+    CHECK(rig.app.readContext().values[0].valid == afterFirst);
+    // Read storage can be reused before the operator looks up the retained console result.
+    CHECK(rig.app.releaseRead());
+    const std::string lookup = rig.command("@4294967295 result 4294967295");
+    jsonLine(lookup);
+    const std::string human = rig.command("result 4294967295");
+    for (const auto* record : {&terminal, &lookup, &human}) {
+        contains(*record, "\"outcome\":\"INVALIDATED\"");
+        contains(*record, "\"admission\":\"IDS_EXHAUSTED\"");
+        contains(*record, afterFirst ? "\"step\":2" : "\"step\":1");
+        contains(*record, "\"abort_code\":null");
+        contains(*record, "\"accepted_correlation\":false,\"evidence\":null");
+    }
+    CHECK(rig.wire.fake.transmitCalls() == (afterFirst ? 1u : 0u));
+    reply(rig.command("@16 release 4294967295"), true);
+    return terminal + lookup;
 }
 void humanOperationKeepsItsMode() {
     Rig rig;
@@ -1392,6 +1420,7 @@ void jsonTranscript() {
     rig.command("@12 result 1");
     rig.command("@13 release 1");
     rig.command("@14 axis config");
+    rig.bytes.output += retainedReadRefusal(true, true);
     std::fwrite(rig.bytes.output.data(), 1, rig.bytes.output.size(), stdout);
 }
 } // namespace
@@ -1416,6 +1445,8 @@ int main(int argc, char** argv) {
     retainedReadCorrelation(E::FakeTransport::Mode::ABORT);
     retainedReadCorrelation(E::FakeTransport::Mode::SILENT);
     recoverCorrelationAndCapacity();
+    retainedReadRefusal(false, false);
+    retainedReadRefusal(true, true);
     humanOperationKeepsItsMode();
     statusMessageBounds();
     terminalsCarryTheStatusMessage();

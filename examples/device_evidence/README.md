@@ -49,6 +49,9 @@ experiment and establishes no disputed firmware behavior.
 
 This example prints bounded human-readable evidence; it does not use the shared
 console's JSONL schema.
+When the owner refuses a field, the report prints `admission` and the
+one-based `step` from `AcquisitionRecord::refusal`. Only earlier completed
+transfers count toward that acquisition's terminal count.
 It prints acquisition metadata, every retained native terminal and its raw reply,
 plus every copied RX/TX/TX-report/controller/recovery record. Initial/final owner
 statistics and resource snapshots retain their distinct meanings; observed owner

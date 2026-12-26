@@ -93,6 +93,7 @@ struct DiscoveryFinding {
     DiscoveryConfidence confidence = DiscoveryConfidence::NONE; ///< Evidenced scope only.
     MotorControlCAN::LICHUAN_C::ReadContext
         read; ///< Owned raw values, partial failure, abort and effect history.
+    ReadRefusal refusal; ///< Failed owner admission for this target. Step zero when absent.
     MotorControlCAN::CANOPEN::ObservationTime
         heartbeat; ///< Original checked heartbeat bounds, not scan time.
     MotorControlCAN::CANOPEN::ObservationTime

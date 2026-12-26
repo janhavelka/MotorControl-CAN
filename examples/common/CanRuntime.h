@@ -4,6 +4,7 @@
  */
 #pragma once
 #include "RuntimeCapacity.h"
+#include "ReadRefusal.h"
 #include <MotorControlCAN/ActionOperation.h>
 #include <MotorControlCAN/Endpoint.h>
 #include <MotorControlCAN/Status.h>
@@ -139,6 +140,7 @@ struct CanTerminal {
     CanIdentity id; ///< Exact accepted command.
     CanCommandKind kind = CanCommandKind::READ_STATE; ///< Original operation.
     uint8_t channel = 0; ///< Original lane.
+    ReadRefusal readRefusal; ///< READ_STATE owner refusal, if any. Step zero for all other results.
     MotorControlCAN::Binding binding; ///< Original frozen axis binding.
     CanOutcome outcome = CanOutcome::PENDING; ///< Service outcome.
     MotorControlCAN::Status status; ///< Native/local reason, with static diagnostic text.

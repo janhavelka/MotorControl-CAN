@@ -248,6 +248,26 @@ void queuedGroupKeepsItsOriginalMembers(bool consoleLine) {
         CHECK(r.console.detachMotion(second));
     }
 }
+void typedReadRetainsOwnerRefusal() {
+    Fixture r;
+    auto read = r.move();
+    read.kind = E::CanCommandKind::READ_STATE;
+    E::CanIdentity id;
+    CHECK(E::canRuntimeSubmit(r.ingress, read, r.now, id) == E::CanAdmission::ACCEPTED);
+    r.tick();
+    CHECK(r.app.readContext().state == M::ReadState::ACTIVE);
+    const auto sent = r.wire.sentCount;
+    M::Frame stopped = frame(0x701, 1);
+    stopped.data[0] = 4;
+    r.wire.push(stopped, r.now, r.owner.controllerEpoch());
+    CHECK(r.app.service(r.now));
+    r.tick();
+    E::CanTerminal result;
+    CHECK(E::canRuntimeTake(r.ingress, id, result));
+    CHECK(result.outcome == E::CanOutcome::FAILED && result.uncertain && !result.abortKnown);
+    CHECK(result.readRefusal.step == 1 && result.readRefusal.reason == O::BusAdmission::INVALID);
+    CHECK(r.app.readContext().state == M::ReadState::EMPTY && r.wire.sentCount == sent);
+}
 void typedReadPreservesServerAbort() {
     Fixture r;
     r.drive.abortIndex = 0x2100;
@@ -263,6 +283,7 @@ void typedReadPreservesServerAbort() {
     CHECK(E::canRuntimeTake(r.ingress, id, result));
     CHECK(result.outcome == E::CanOutcome::FAILED);
     CHECK(result.abortKnown && result.abortCode == 0x08000023 && result.uncertain);
+    CHECK(!result.readRefusal.step);
     // S60: the read's uncertainty is counted, but a read cannot change the drive: no fence, and a
     // node edit of the lane is not refused for it.
     const auto lane = E::canRuntimeAxisStatus(r.ingress, 0);
@@ -932,6 +953,7 @@ int main() {
     queuedGroupKeepsItsOriginalMembers(false);
     queuedGroupKeepsItsOriginalMembers(true);
     lineTripWaitsForTypedGroup();
+    typedReadRetainsOwnerRefusal();
     typedReadPreservesServerAbort();
     silentConsoleReadLeavesNoFence();
     jobWaitsOnOrdinaryDriveReads();

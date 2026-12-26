@@ -753,6 +753,7 @@ void StartupChecks::finishDiscovery(uint64_t now) noexcept {
     r.heard |= (finding->heartbeat.present && finding->heartbeat.processedUs >= startedUs_) ||
                (finding->bootup.present && finding->bootup.processedUs >= startedUs_);
     r.readOutcome = finding->read.outcome;
+    r.refusal = finding->refusal;
     const auto outcome = finding->outcome;
     bool passed = outcome == DiscoveryOutcome::PRESENCE || outcome == DiscoveryOutcome::GENERIC_IDENTITY;
     StartupOutcome failure = outcome == DiscoveryOutcome::NO_RESPONSE ? StartupOutcome::UNAVAILABLE : StartupOutcome::UNRESOLVED;
@@ -798,6 +799,8 @@ void StartupChecks::finishReadback(uint64_t now) noexcept {
         return;
     auto& r = reports_[channel_];
     r.readOutcome = read.outcome;
+    if (!app_.readRefusal(r.refusal))
+        r.refusal = ReadRefusal();
     const auto& a = table_.axes[channel_];
     L::ReadTarget current;
     bool passed = read.state == M::ReadState::SUCCEEDED && !read.invalidated &&

@@ -718,6 +718,11 @@ and [28 October](https://github.com/janhavelka/MotorControl-CAN/blob/7183432652e
 
 #### Startup, drive state and bench tools
 
+- The example application now retains the owner's reason and field number
+  when read admission fails. Read terminals and `result ID` preserve both
+  without assigning an earlier response to the refused field. Discovery
+  distinguishes a local refusal from a changed binding.
+
 - After a node restart, `record drop SLOT` can discard the selected axis's
   local record when its binding, configuration and route still match.
   Stored copies and all other generation checks remain intact.

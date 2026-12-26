@@ -130,6 +130,7 @@ EvidenceAdmission DeviceEvidence::start(const AcquisitionPlan& plan, const ReadE
     record_->initialStats = record_->finalStats = owner_.stats();
     record_->initialResources = record_->finalResources = owner_.resources();
     record_->read = app_.readContext();
+    record_->refusal = ReadRefusal();
     record_->intendedCount = candidate.count;
     for (unsigned i = 0; i < candidate.count; ++i)
         record_->intended[i] = candidate.values[i].object;
@@ -227,6 +228,7 @@ bool DeviceEvidence::service(uint64_t now) noexcept {
     record_->finalResources = owner_.resources();
     lastUs_ = now;
     if (record_->read.state != M::ReadState::ACTIVE) {
+        app_.readRefusal(record_->refusal);
         record_->terminal = true;
         record_->completedUs = now;
     }

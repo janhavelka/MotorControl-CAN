@@ -15,6 +15,25 @@ using MotorControlCANOwner::Sequence;
 using MotorControlCANOwner::ServiceBudget;
 namespace M = MotorControlCAN;
 namespace L = MotorControlCAN::LICHUAN_C;
+static_assert(L::READ_FIELDS <= UINT8_MAX, "Every read step must fit the retained refusal");
+const char* readAdmissionName(BusAdmission reason) noexcept {
+    switch (reason) {
+    case BusAdmission::ACCEPTED: return "ACCEPTED";
+    case BusAdmission::INVALID: return "INVALID";
+    case BusAdmission::EXPIRED: return "EXPIRED";
+    case BusAdmission::RESULTS_FULL: return "RESULTS_FULL";
+    case BusAdmission::IDS_EXHAUSTED: return "IDS_EXHAUSTED";
+    case BusAdmission::INHIBITED: return "INHIBITED";
+    case BusAdmission::NO_LISTENER: return "NO_LISTENER";
+    case BusAdmission::NO_TRANSPORT: return "NO_TRANSPORT";
+    case BusAdmission::INVALID_BINDING: return "INVALID_BINDING";
+    case BusAdmission::ROUTE_BLOCKED: return "ROUTE_BLOCKED";
+    case BusAdmission::NMT_BLOCKED: return "NMT_BLOCKED";
+    case BusAdmission::URGENT_FULL: return "URGENT_FULL";
+    }
+    return "UNKNOWN";
+}
+
 bool ProbeApp::followSelectionConfiguration(const L::ReadTarget& previous,
                                             const L::ReadTarget& current) noexcept {
     if (!selected_ || previous.channel.binding.configurationGeneration == UINT32_MAX)
@@ -472,6 +491,7 @@ M::Status ProbeApp::requestAt(L::ReadKind kind, const L::ReadTarget& target, uin
         prepareRead(driverRead_, preparation);
     readWithdrawn_ = false;
     readEvidenceKnown_ = false;
+    readRefusal_ = ReadRefusal();
     operation_ = last + 1;
     if (kind != L::ReadKind::POSITION_TARGET && transferSlot < transferCount_ &&
         (ordinary || kind == L::ReadKind::PROBE || permissionCount_) &&
@@ -558,9 +578,15 @@ bool ProbeApp::service(uint64_t now, const ServiceBudget& budget) noexcept {
                 work.sequence = sequence_;
                 work.transfer = prepared.transfer;
                 const BusAdmission admission = owner_.admit(work, now, pending_);
-                if (admission == BusAdmission::ACCEPTED && managedRead_) managedRead_->admitted(pending_,work.transfer);
-                if (admission != BusAdmission::ACCEPTED && admission != BusAdmission::RESULTS_FULL)
+                if (admission == BusAdmission::ACCEPTED) {
+                    if (managedRead_)
+                        managedRead_->admitted(pending_, work.transfer);
+                } else if (admission != BusAdmission::RESULTS_FULL) {
+                    // This field has no owner terminal. Keep any earlier answer as history.
+                    readRefusal_.reason = admission;
+                    readRefusal_.step = static_cast<uint8_t>(prepared.transfer.step);
                     L::advanceRead(driverRead_.read, M::ReadOutcome::INVALIDATED, now);
+                }
             }
         }
     }
@@ -670,6 +696,7 @@ bool ProbeApp::releaseRead() noexcept {
     readOwnsSequence_ = false;
     readWithdrawn_ = false;
     readEvidenceKnown_ = false;
+    readRefusal_ = ReadRefusal();
     sequence_ = SequenceId();
     L::resetRead(driverRead_.read);
     return true;

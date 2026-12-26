@@ -38,7 +38,7 @@ def main():
     by_id = {}
     for record in records:
         by_id.setdefault(record["id"], []).append(record)
-    assert set(by_id) == set(range(1, 15))
+    assert set(by_id) == set(range(1, 16)) | {4294967295}
     assert any(r.get("product") == "MotorControl-CAN" for r in by_id[1])
     status = by_id[2][0]
     assert status["selected"] is False and status["uncertain"] is False
@@ -76,6 +76,15 @@ def main():
     assert set(axis) == {"geometry", "feedback", "limits", "provenance"}
     assert axis["geometry"]["command_scale"] == ["1", "1", 1]
     assert any(r.get("result") == "complete" for r in by_id[14])
+    receipt, refusal = by_id[15]
+    assert receipt["result"] == "accepted" and refusal["type"] == "terminal"
+    retained, = by_id[4294967295]
+    assert retained["type"] == "reply" and retained["command"] == "result"
+    for record in (refusal, retained):
+        assert record["operation_id"] == 4294967295 and record["command_id"] == 15
+        assert record["admission"] == "IDS_EXHAUSTED" and record["step"] == 2
+        assert record["evidence"] is None and record["abort_code"] is None
+        assert record["uncertain"] is True and record["accepted_correlation"] is False
     print("console_protocol: parsed {} actual bounded JSONL records".format(len(records)))
     # Execute the separate real native entry too; linked test helpers cannot prove
     # its argument handling or startup wiring. No serial dependency or hardware.

@@ -2,6 +2,7 @@
 // Integration uses the ordinary owner/service receive path and synthetic wire traffic.
 #include "FakeTransport.h"
 #include "ProbeApp.h"
+#include "SupervisedTransfer.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -82,6 +83,24 @@ M::Frame heartbeat(uint8_t state) {
     value.data[0] = state;
     return value;
 }
+L::ReadTarget secondTarget() {
+    L::ReadTarget second = E::FakeTransport::target();
+    second.channel.binding.logicalAxisId = 77; // Logical identity is not CAN node 6.
+    second.channel.binding.endpoint.address = 6;
+    second.channel.clientToServerId = 0x606;
+    second.channel.serverToClientId = 0x586;
+    return second;
+}
+void configure(C::SdoClient& services, uint8_t slot, const L::ReadTarget& target) {
+    // Explicit fixture premise, not bootstrap evidence from the real drive.
+    CHECK(services.configure(slot, target.channel, true, true));
+    C::NetworkRoute network;
+    network.binding = target.channel.binding;
+    network.generation = target.nodeGeneration;
+    network.heartbeatId = 0x700 + network.binding.endpoint.address;
+    network.emcyId = 0x80 + network.binding.endpoint.address;
+    CHECK(services.configureNetwork(slot, network, C::NetworkObserver(), 0));
+}
 struct Rig {
     C::SdoClient services;
     E::FakeTransport fake;
@@ -90,18 +109,11 @@ struct Rig {
     O::CanBusOwner owner;
     E::ProbeApp app;
     uint64_t now = 0;
-    explicit Rig(E::FakeTransport::Mode mode = E::FakeTransport::Mode::SUCCESS)
-        : fake(mode), platform(bytes.callbacks()), owner(services, fake.callbacks(), 126),
+    explicit Rig(E::FakeTransport::Mode mode = E::FakeTransport::Mode::SUCCESS,
+                 uint32_t lastIssued = 0)
+        : fake(mode), platform(bytes.callbacks()), owner(services, fake.callbacks(), 126, lastIssued),
           app(owner, platform) {
-        const L::ReadTarget target = E::FakeTransport::target();
-        // Explicit fixture premise, not bootstrap evidence from the real drive.
-        CHECK(services.configure(0, target.channel, true, true));
-        C::NetworkRoute network;
-        network.binding = target.channel.binding;
-        network.generation = target.nodeGeneration;
-        network.heartbeatId = 0x705;
-        network.emcyId = 0x85;
-        CHECK(services.configureNetwork(0, network, C::NetworkObserver(), 0));
+        configure(services, 0, E::FakeTransport::target());
     }
     void select() { CHECK(app.select(E::FakeTransport::target())); }
     void turn(uint64_t time) {
@@ -148,6 +160,183 @@ struct Rig {
         CHECK(app.readContext().state != M::ReadState::ACTIVE);
     }
 };
+void noReadRefusal(const E::ProbeApp& app) {
+    E::ReadRefusal refusal;
+    refusal.reason = O::BusAdmission::INHIBITED;
+    refusal.step = 99;
+    const Saved<E::ReadRefusal> saved(refusal);
+    CHECK(!app.readRefusal(refusal));
+    saved.unchanged(refusal);
+}
+void checkReadRefusal(const E::ProbeApp& app, O::BusAdmission reason, uint32_t step) {
+    CHECK(app.readContext().state == M::ReadState::FAILED);
+    CHECK(app.readContext().outcome == M::ReadOutcome::INVALIDATED);
+    CHECK(!app.pendingRequest().owner && app.readContext().uncertain);
+    E::ReadRefusal refusal;
+    CHECK(app.readRefusal(refusal));
+    CHECK(refusal.reason == reason && refusal.step == step);
+}
+void supervisedRefusal() {
+    // The reservation consumes the last serial. No owner ticket exists for the upload.
+    Rig rig(E::FakeTransport::Mode::SUCCESS, UINT32_MAX - 1);
+    rig.select();
+    E::NodeSupervisorSlot row;
+    E::NodeSupervisor supervisor(rig.owner, rig.services, &row, 1, nullptr, 0);
+    E::SupervisedTransfer worker;
+    E::CanRuntimeStatus state;
+    state.controllerReady = true;
+    supervisor.service(state, E::CanRuntimeStats(), 0);
+    rig.app.attachTransferSupervisor(supervisor, &worker, 1);
+    noReadRefusal(rig.app);
+    CHECK(rig.app.requestProbe(0, 1000, options()) && worker.busy());
+    CHECK(rig.app.service(0, O::ServiceBudget{})); // No start budget, hence no owner admission.
+    CHECK(!rig.owner.stats().queueRejected && worker.busy());
+    noReadRefusal(rig.app);
+    rig.turn(1);
+    CHECK(rig.owner.stats().queueRejected == 1 && !rig.fake.transmitCalls());
+    CHECK(!rig.app.readContext().evidencePresent && !rig.owner.resources().retained);
+    CHECK(!worker.busy() && worker.report().count == 0);
+    supervisor.service(state, E::CanRuntimeStats(), rig.now);
+    CHECK(!supervisor.status(0)->misses && !supervisor.status(0)->errors);
+    checkReadRefusal(rig.app, O::BusAdmission::IDS_EXHAUSTED, 1);
+    CHECK(!rig.app.requestProbe(rig.now, 1000, options()));
+    rig.turn(2);
+    checkReadRefusal(rig.app, O::BusAdmission::IDS_EXHAUSTED, 1);
+    CHECK(rig.owner.stats().queueRejected == 1 && !rig.fake.transmitCalls());
+    CHECK(rig.app.releaseRead());
+    noReadRefusal(rig.app);
+}
+void laterFieldRefusal() {
+    Rig rig;
+    rig.select();
+    CHECK(rig.app.requestIdentity(0, 1000, options()));
+    rig.turn(1);
+    rig.turn(2);
+    CHECK(rig.app.advanceRead(rig.now));
+    const auto& read = rig.app.readContext();
+    CHECK(read.cursor == 1 && read.values[0].valid && read.evidencePresent);
+    CHECK(read.evidence.transfer.step == 1 && read.evidence.outcome == C::SdoOutcome::SUCCESS);
+    const Saved<C::SdoCompletion> first(read.evidence);
+    CHECK(rig.fake.push(heartbeat(4))); // Stopped blocks SDO without changing the generation.
+    rig.turn(3);
+    CHECK(rig.services.node(0)->nmt == C::NmtState::STOPPED);
+    CHECK(rig.owner.stats().queueRejected == 1 && rig.fake.transmitCalls() == 1);
+    CHECK(read.values[0].valid && read.values[0].raw == 0x12345678 && !read.values[1].valid);
+    first.unchanged(read.evidence);
+    O::EvidenceClass evidence;
+    CHECK(rig.app.readEvidence(evidence) && evidence == O::EvidenceClass::ANSWERED);
+    O::Health health;
+    CHECK(rig.app.health(health) && health.totalSuccess == 1 && !health.totalFailures);
+    checkReadRefusal(rig.app, O::BusAdmission::INVALID, 2);
+    CHECK(rig.app.releaseRead());
+    noReadRefusal(rig.app);
+    CHECK(rig.fake.push(heartbeat(5)));
+    rig.turn(4);
+    CHECK(rig.app.requestProbe(rig.now, 1000, options()));
+    noReadRefusal(rig.app);
+    rig.finish();
+    CHECK(rig.app.readContext().state == M::ReadState::SUCCEEDED && rig.fake.transmitCalls() == 2);
+    noReadRefusal(rig.app);
+    CHECK(rig.app.releaseRead());
+}
+void outstandingNmtRefusal(bool otherNode) {
+    if (otherNode && C::SdoClient::CHANNELS < 2)
+        return;
+    // Accept the NMT handoff but withhold its TX report. No SDO may follow it.
+    unsigned sent = 0;
+    O::Transport transport;
+    transport.context = &sent;
+    transport.transmit = [](void* context, const M::Frame&, O::TransportTxId id, uint32_t) {
+        CHECK(id.kind == O::TransportTxId::Kind::NMT);
+        ++*static_cast<unsigned*>(context);
+        return true;
+    };
+    C::SdoClient services;
+    O::CanBusOwner owner(services, transport, 126);
+    E::ProbePlatform platform(E::ProbeCallbacks{});
+    E::ProbeApp app(owner, platform);
+    configure(services, 0, E::FakeTransport::target());
+    if (otherNode)
+        configure(services, 1, secondTarget());
+    CHECK(app.select(E::FakeTransport::target()));
+    C::NmtTransfer nmt;
+    nmt.target = services.node(otherNode ? 1 : 0)->route;
+    nmt.command = C::NmtCommand::PRE_OPERATIONAL;
+    nmt.request = 1;
+    nmt.deadlineUs = owner.txLifetimeUs() + 1000;
+    nmt.queueTimeoutUs = 20;
+    C::NmtRequestId id;
+    CHECK(owner.admitNmt(nmt, 0, id));
+    CHECK(app.service(0) && owner.resources().nmtTxPending && sent == 1);
+    CHECK(app.requestProbe(0, nmt.deadlineUs, options()));
+    // While fresh, the handoff inhibits the same node. Expiry affects every node.
+    CHECK(app.service(otherNode ? owner.txLifetimeUs() : 1));
+    CHECK(owner.noListener() == otherNode && owner.stats().queueRejected == 1);
+    checkReadRefusal(app, otherNode ? O::BusAdmission::NO_LISTENER : O::BusAdmission::INHIBITED, 1);
+    O::Health health;
+    CHECK(app.health(health) && !health.totalMisses && !health.totalFailures);
+    CHECK(!app.readContext().evidencePresent && sent == 1 && app.releaseRead());
+}
+void fullResultsWait(bool makeSpace) {
+    if (C::SdoClient::CHANNELS < 2 || O::CanBusOwner::PRODUCERS < 2)
+        return;
+    Rig rig;
+    rig.select();
+    const L::ReadTarget other = secondTarget();
+    configure(rig.services, 1, other);
+    O::BusRequest work;
+    CHECK(rig.owner.beginSequence(other.channel.binding, 2, 0, work.sequence));
+    CHECK(rig.owner.beginOperation(work.sequence, 1, 1000, 0));
+    L::ReadContext read;
+    L::PreparedRead prepared;
+    CHECK(L::prepareProbe(read, other, 1, 0, 1000, options()));
+    CHECK(L::nextRead(read, 0, prepared) && prepared.ready);
+    work.transfer = prepared.transfer;
+    O::RequestId ids[O::CanBusOwner::REQUESTS];
+    for (unsigned i = 0; i < O::CanBusOwner::REQUESTS; ++i) {
+        work.transfer.step = i + 1;
+        CHECK(rig.owner.admit(work, 0, ids[i]) == O::BusAdmission::ACCEPTED);
+        CHECK(rig.owner.cancel(ids[i], 0) == O::Cancel::CANCELLED);
+    }
+    CHECK(rig.app.requestProbe(0, 1000, options()));
+    rig.turn(1);
+    rig.turn(2);
+    CHECK(rig.app.readContext().state == M::ReadState::ACTIVE);
+    CHECK(rig.app.readContext().deadlineUs == 1000 && !rig.app.pendingRequest().owner);
+    CHECK(rig.owner.stats().resultsRejected == 2 && !rig.fake.transmitCalls());
+    noReadRefusal(rig.app);
+    for (const auto& id : ids)
+        CHECK(rig.owner.result(id) && rig.owner.result(id)->reason == O::CompletionReason::CANCELLED);
+    if (makeSpace) {
+        CHECK(rig.owner.release(ids[0]));
+        rig.finish();
+        CHECK(rig.app.readContext().outcome == M::ReadOutcome::SUCCESS);
+        CHECK(rig.fake.transmitCalls() == 1);
+    } else {
+        rig.turn(1000);
+        CHECK(rig.app.readContext().outcome == M::ReadOutcome::DEADLINE);
+        CHECK(!rig.fake.transmitCalls());
+    }
+    noReadRefusal(rig.app);
+    CHECK(rig.owner.stats().queueRejected == 2 && rig.app.releaseRead());
+    for (unsigned i = makeSpace ? 1 : 0; i < O::CanBusOwner::REQUESTS; ++i)
+        CHECK(rig.owner.release(ids[i]));
+    CHECK(rig.owner.releaseSequence(work.sequence));
+}
+void localEndBeforeAdmission() {
+    Rig rig;
+    rig.select();
+    CHECK(rig.app.requestProbe(0, 1000, options()) && rig.app.cancelRead(0));
+    CHECK(rig.app.readContext().outcome == M::ReadOutcome::CANCELLED);
+    noReadRefusal(rig.app);
+    CHECK(rig.app.releaseRead() && rig.app.requestProbe(0, 1000, options()));
+    CHECK(rig.fake.push(heartbeat(0)));
+    rig.turn(1);
+    CHECK(rig.app.readContext().outcome == M::ReadOutcome::INVALIDATED);
+    noReadRefusal(rig.app);
+    CHECK(!rig.owner.stats().queueRejected && !rig.fake.transmitCalls());
+    CHECK(rig.app.releaseRead());
+}
 void startupAndSuccess() {
     Rig rig;
     CHECK(!rig.app.selected() && !rig.fake.transmitCalls() && !rig.fake.receiveCalls());
@@ -213,6 +402,7 @@ void failureAndTimeout() {
     CHECK(read.evidencePresent && read.evidence.abortValid &&
           read.evidence.abortCode == 0xfedcba98u);
     CHECK(read.evidence.outcome == C::SdoOutcome::SERVER_ABORT && !read.values[0].valid);
+    noReadRefusal(rejected.app);
     CHECK(rejected.fake.transmitted() == 1 && rejected.app.releaseRead());
     Rig silent(E::FakeTransport::Mode::SILENT);
     silent.select();
@@ -221,6 +411,7 @@ void failureAndTimeout() {
     CHECK(silent.app.readContext().state == M::ReadState::FAILED);
     CHECK(silent.app.readContext().evidence.outcome == C::SdoOutcome::TIMEOUT);
     CHECK(silent.app.readContext().uncertain && silent.fake.transmitted() == 1);
+    noReadRefusal(silent.app);
     CHECK(silent.owner.stats().timeouts == 1 && silent.services.node(0)->heartbeat.present);
     CHECK(silent.app.releaseRead());
 }
@@ -433,6 +624,7 @@ struct ReentrantFake : E::FakeTransport {
         if (self.app) {
             const Saved<L::ReadContext> before(self.app->readContext());
             CHECK(!self.app->advanceRead(self.now));
+            CHECK(!self.app->releaseRead());
             before.unchanged(self.app->readContext());
             self.app = nullptr;
             ++self.refused;
@@ -487,24 +679,23 @@ void advanceRefusedWhileReleaseCannotRun() {
     CHECK(app.advanceRead(now));
     CHECK(!owner.result(pending) && !owner.canRelease(pending));
     CHECK(app.readContext().values[0].valid);
+    // A reentrant release cannot discard a retained refusal either.
+    CHECK(fake.push(heartbeat(4)) && fake.setTime(++now) && app.service(now));
+    checkReadRefusal(app, O::BusAdmission::INVALID, 2);
+    fake.app = &app;
+    fake.now = now;
+    CHECK(fake.setTime(++now) && app.service(now));
+    CHECK(fake.refused == 2);
+    checkReadRefusal(app, O::BusAdmission::INVALID, 2);
+    CHECK(app.releaseRead());
 }
 } // namespace
 void distinctSessionProducers() {
     if (C::SdoClient::CHANNELS < 2 || O::CanBusOwner::PRODUCERS < 2)
         return;
     Rig rig;
-    L::ReadTarget first = E::FakeTransport::target(), second = first;
-    second.channel.binding.logicalAxisId = 77; // Logical identity is not CAN node 6.
-    second.channel.binding.endpoint.address = 6;
-    second.channel.clientToServerId = 0x606;
-    second.channel.serverToClientId = 0x586;
-    CHECK(rig.services.configure(1, second.channel, true, true));
-    C::NetworkRoute network;
-    network.binding = second.channel.binding;
-    network.generation = second.nodeGeneration;
-    network.heartbeatId = 0x706;
-    network.emcyId = 0x86;
-    CHECK(rig.services.configureNetwork(1, network, C::NetworkObserver(), 0));
+    L::ReadTarget first = E::FakeTransport::target(), second = secondTarget();
+    configure(rig.services, 1, second);
     std::unique_ptr<E::AxisSession> one(new E::AxisSession(rig.owner)), two(new E::AxisSession(rig.owner));
     rig.select();
     CHECK(rig.app.requestIdentity(0, 1000, options()));
@@ -525,6 +716,13 @@ void distinctSessionProducers() {
     CHECK(rig.owner.sequence(one->sequence())->producer != rig.owner.sequence(two->sequence())->producer);
 }
 int main() {
+    supervisedRefusal();
+    laterFieldRefusal();
+    outstandingNmtRefusal(false);
+    outstandingNmtRefusal(true);
+    fullResultsWait(false);
+    fullResultsWait(true);
+    localEndBeforeAdmission();
     distinctSessionProducers();
     startupAndSuccess();
     failureAndTimeout();

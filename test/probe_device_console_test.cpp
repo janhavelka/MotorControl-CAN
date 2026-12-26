@@ -172,8 +172,8 @@ struct Rig {
     E::ProbeDevice device;
     E::ProbeConsole console;
     uint64_t now = 0;
-    explicit Rig(E::FakeTransport::Mode mode = E::FakeTransport::Mode::SUCCESS)
-        : wire(mode), platform(bytes.callbacks()), owner(services, wire.callbacks(), 127),
+    explicit Rig(E::FakeTransport::Mode mode = E::FakeTransport::Mode::SUCCESS, uint32_t lastIssued = 0)
+        : wire(mode), platform(bytes.callbacks()), owner(services, wire.callbacks(), 127, lastIssued),
           app(owner, platform), evidence(app, owner, &acquisitionStorage), device(app, owner, services, &evidence),
           console(app, owner, platform) {
         const auto target = E::FakeTransport::target();
@@ -711,6 +711,28 @@ void discoveryUsesOneOwnerAndCountsFields() {
     CHECK(active.wire.fake.transmitted() == 9);
 }
 
+void refusedFieldInDiscoveryAndCapture() {
+    // The scan's read is released before its findings are delivered.
+    Rig scan(E::FakeTransport::Mode::SUCCESS, UINT32_MAX - 2);
+    const std::string output = scan.command("@10 discover identity 1000 0");
+    const auto finding = recordWith(output, "\"type\":\"finding\"");
+    contains(finding, "\"admission\":\"IDS_EXHAUSTED\",\"step\":2");
+    contains(finding, "\"binding_current\":true");
+    contains(finding, "\"raw_identity\":[\"305419896\",null");
+    CHECK(scan.app.readContext().state == M::ReadState::EMPTY);
+    contains(scan.command("discover inspect 0"), "admission=IDS_EXHAUSTED step=2");
+    contains(scan.command("@11 discover inspect 0"), "\"admission\":\"IDS_EXHAUSTED\",\"step\":2");
+    CHECK(scan.wire.fake.transmitted() == 1);
+
+    Rig capture(E::FakeTransport::Mode::SUCCESS, UINT32_MAX - 2);
+    capture.select();
+    CHECK(capture.device.setCapturePlan(capturePlan(capture, L::ReadKind::IDENTITY)));
+    const auto terminal = recordWith(capture.command("@20 capture-read"), "\"type\":\"terminal\"");
+    contains(terminal, "\"admission\":\"IDS_EXHAUSTED\",\"step\":2");
+    contains(terminal, "\"acquisition_id\":1");
+    contains(capture.command("@21 result 1"), "\"admission\":\"IDS_EXHAUSTED\",\"step\":2");
+    CHECK(capture.wire.fake.transmitted() == 1);
+}
 void discoveryPreservesExplicitHostSelection() {
     Rig rejected;
     const auto target = E::FakeTransport::target();
@@ -1106,6 +1128,7 @@ int main() {
     resultAndOutputPressureNeverOrphanReads();
     staleSelectionCannotAdmit();
     discoveryUsesOneOwnerAndCountsFields();
+    refusedFieldInDiscoveryAndCapture();
     discoveryPreservesExplicitHostSelection();
     if (PAIRED_CHANNELS)
         passiveDiscoveryNeedsNoSdoSession();

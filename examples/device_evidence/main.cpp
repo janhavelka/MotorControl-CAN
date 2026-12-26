@@ -145,6 +145,8 @@ void dump(const E::AcquisitionRecord& r) {
                 static_cast<unsigned long long>(r.completedUs));
     std::printf("  maxCollectorGap=%llu us (observed call interval)\n",
                 static_cast<unsigned long long>(r.maxServiceGapUs));
+    if (r.refusal.step)
+        std::printf("  admission=%s step=%u\n", E::readAdmissionName(r.refusal.reason), unsigned(r.refusal.step));
     counters("initial", r.initialStats, r.initialResources);
     counters("final", r.finalStats, r.finalResources);
     for (unsigned i = 0; i < r.intendedCount; ++i)

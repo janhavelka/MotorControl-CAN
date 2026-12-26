@@ -26,6 +26,8 @@ struct ConsoleText {
         else
             used += static_cast<size_t>(size);
     }
+    /** Optional local refusal for a prepared field. Retained terminal bodies always use JSON. */
+    void readRefusal(bool json, const ReadRefusal& refusal);
     void string(const char* value) {
         if (!valid)
             return;

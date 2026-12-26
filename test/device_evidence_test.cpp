@@ -184,8 +184,8 @@ struct Rig {
     E::DeviceEvidence evidence;
     uint64_t now = 0;
     explicit Rig(E::EvidenceEnvironment environment = E::EvidenceEnvironment::HOST_FAKE,
-                 bool qualified = true, L::ReadTarget selected = target())
-        : platform(E::ProbeCallbacks()), owner(services, wire.callbacks(), 129),
+                 bool qualified = true, L::ReadTarget selected = target(), uint32_t lastIssued = 0)
+        : platform(E::ProbeCallbacks()), owner(services, wire.callbacks(), 129, lastIssued),
           app(owner, platform), evidence(app, owner, &acquisitionStorage, environment) {
         CHECK(services.configure(0, selected.channel, qualified, true));
         C::NetworkRoute network;
@@ -251,6 +251,24 @@ struct Rig {
         CHECK(evidence.record()->terminal);
     }
 };
+void refusalIsSeparateFromCompletedFields() {
+    // The sequence and the first upload consume the final two owner serials.
+    Rig rig(E::EvidenceEnvironment::HOST_FAKE, true, target(), UINT32_MAX - 2);
+    CHECK(rig.evidence.request(rig.plan(), 0) == E::EvidenceAdmission::ACCEPTED);
+    CHECK(!rig.evidence.record()->refusal.step);
+    rig.finish();
+    const auto& record = *rig.evidence.record();
+    CHECK(record.read.outcome == M::ReadOutcome::INVALIDATED && record.read.uncertain);
+    CHECK(record.read.values[0].valid && !record.read.values[1].valid);
+    CHECK(record.terminalCount == 1 && rig.wire.transmitted == 1);
+    CHECK(record.terminals[0].service.transfer.step == 1);
+    CHECK(record.terminals[0].service.outcome == C::SdoOutcome::SUCCESS);
+    CHECK(record.refusal.reason == O::BusAdmission::IDS_EXHAUSTED && record.refusal.step == 2);
+    CHECK(rig.evidence.request(rig.plan(L::ReadKind::IDENTITY, 2), rig.now) ==
+          E::EvidenceAdmission::BUSY);
+    CHECK(record.refusal.reason == O::BusAdmission::IDS_EXHAUSTED && record.refusal.step == 2);
+    CHECK(rig.evidence.release());
+}
 void passiveAndAdmission() {
     Rig rig(E::EvidenceEnvironment::DEVICE);
     CHECK(!rig.evidence.record() && !rig.wire.receiveCalls && !rig.wire.transmitted);
@@ -321,6 +339,8 @@ void passiveAndAdmission() {
 void borrowedRecordStorage() {
     Rig rig;
     E::AcquisitionRecord other;
+    other.refusal.reason = O::BusAdmission::INVALID;
+    other.refusal.step = 3; // Previous use of caller-owned storage.
     CHECK(rig.evidence.bindRecordStorage(nullptr));
     CHECK(rig.evidence.request(rig.plan(), 0) == E::EvidenceAdmission::INVALID);
     CHECK(!rig.evidence.record() && !rig.wire.transmitted && rig.evidence.service(0));
@@ -341,7 +361,9 @@ void borrowedRecordStorage() {
     CHECK(rig.evidence.request(rig.plan(), rig.now) == E::EvidenceAdmission::INVALID);
     CHECK(rig.wire.transmitted == sent && !rig.evidence.record());
     CHECK(rig.evidence.request(rig.plan(L::ReadKind::IDENTITY, 2), rig.now) == E::EvidenceAdmission::ACCEPTED);
+    CHECK(!other.refusal.step);
     rig.finish();
+    CHECK(!other.refusal.step && other.read.state == M::ReadState::SUCCEEDED);
     CHECK(rig.evidence.record() == &other && other.plan.id == 2 && rig.acquisitionStorage.plan.id == 1);
     CHECK(rig.evidence.release() && rig.evidence.bindRecordStorage(nullptr));
 }
@@ -1111,6 +1133,7 @@ void receiveIntervalsStayIntervals() {
 }
 } // namespace
 int main() {
+    refusalIsSeparateFromCompletedFields();
     borrowedRecordStorage();
     passiveAndAdmission();
     exactSuccessAndRetention();

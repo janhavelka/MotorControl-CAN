@@ -278,6 +278,42 @@ struct Rig {
         wire.push(heartbeat, now + 1, owner.controllerEpoch());
     }
 };
+void startupReadRefusal(L::ReadKind kind, uint32_t step) {
+    scenario = kind == L::ReadKind::PROBE ? "startup discovery refusal" : "startup readback refusal";
+    Rig r;
+    r.begin();
+    const auto beforeField = [&]() {
+        const auto& read = r.app.readContext();
+        return read.state == M::ReadState::ACTIVE && read.kind == kind &&
+               read.cursor + 1u == step && !r.app.pendingRequest().owner;
+    };
+    for (unsigned i = 0; i < 2000 && !beforeField(); ++i)
+        r.turn();
+    CHECK(beforeField() && r.app.readContext().target.channel.binding.endpoint.address == 1);
+    const unsigned before = r.wire.uploads[0];
+    // The recipe already reserved this read. A fresh Stopped heartbeat blocks its next field.
+    auto stopped = OwnerRig::frame(0x701, 1);
+    stopped.data[0] = 4;
+    r.wire.push(stopped, r.now + 1, r.owner.controllerEpoch());
+    r.finish();
+    CHECK(r.owner.stats().queueRejected == 1 && r.wire.uploads[0] == before);
+    CHECK(!r.wire.writes[0] && !r.wire.cleanupAborts && !r.startup.allowsMotion(0));
+    const auto& report = r.startup.report(0);
+    CHECK(report.outcome == E::StartupOutcome::UNRESOLVED);
+    CHECK(report.readOutcome == M::ReadOutcome::INVALIDATED);
+    CHECK(report.refusal.reason == O::BusAdmission::INVALID && report.refusal.step == step);
+    CHECK(!r.startup.report(1).refusal.step &&
+          r.startup.report(1).outcome == E::StartupOutcome::PASSED);
+    CHECK(r.app.readContext().state == M::ReadState::EMPTY && !r.device.discovery().complete());
+    r.begin();
+    CHECK(!r.startup.report(0).refusal.step &&
+          r.startup.report(0).readOutcome == M::ReadOutcome::NONE);
+    r.beat(1);
+    r.finish();
+    CHECK(r.startup.ready() && !r.startup.report(0).refusal.step &&
+          r.startup.report(0).readOutcome == M::ReadOutcome::SUCCESS);
+    scenario = "startup runtime";
+}
 void silentStartup() {
     Rig r;
     r.wire.wrongFirmware = true;
@@ -977,6 +1013,8 @@ void rebootWhileMoving(bool stopOthers) {
 }
 int main() {
     if (C::SdoClient::CHANNELS >= 2) {
+        startupReadRefusal(L::ReadKind::STATE, 2);
+        startupReadRefusal(L::ReadKind::PROBE, 1);
         silentStartup(); namedStates(); skippedBindings(); unavailable(true); unavailable(false); laneEvents();
         laneLostTwice(); laneOutage(false); laneOutage(true);
         mismatches(); evidenceAge();

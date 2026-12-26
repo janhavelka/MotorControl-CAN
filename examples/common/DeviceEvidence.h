@@ -119,6 +119,7 @@ struct AcquisitionRecord {
     ///< Copied public typed descriptors, never a writable object manifest.
     MotorControlCAN::LICHUAN_C::ReadContext
         read; ///< Owned raw values, validity and final native evidence.
+    ReadRefusal refusal; ///< Local admission failure, if any. This step has no owner terminal.
     uint8_t terminalCount =
         0; ///< Copied owner terminals, at most READ_FIELDS, in consumption order.
     Completion

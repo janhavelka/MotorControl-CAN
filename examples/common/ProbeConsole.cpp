@@ -547,6 +547,7 @@ void findingFields(Text& text, bool json, const DiscoveryFinding& finding) {
                 text.add("null");
         }
     text.add("]");
+    text.readRefusal(json, finding.refusal);
 }
 bool unit(const char* text, M::PositionUnit& result) {
     const char* names[] = {"steps", "fullsteps", "counts", "turn", "deg", "rad", "mm"};
@@ -679,6 +680,12 @@ bool axisCommand(const ConsoleLine& line, HostAxisCommand& request) {
            (!limits || M::parseExactNumber(line.token(5), request.secondValue));
 }
 } // namespace
+
+void ConsoleText::readRefusal(bool json, const ReadRefusal& refusal) {
+    if (refusal.step)
+        add(json ? ",\"admission\":\"%s\",\"step\":%u" : " admission=%s step=%u",
+            readAdmissionName(refusal.reason), unsigned(refusal.step));
+}
 
 const ConsoleCommand* consoleCommands(size_t& count) noexcept {
     count = sizeof commands / sizeof commands[0];
@@ -1219,6 +1226,7 @@ void ProbeConsole::poll(uint64_t now) noexcept {
             uint32_t abortCode = 0;
             bool abortKnown = false;
             bool readFacts = false, accepted = false, evidenceKnown = false;
+            ReadRefusal refusal;
             O::EvidenceClass evidence = O::EvidenceClass::LOCAL_END;
             M::RetryClass retry = M::RetryClass::NOT_REPEATABLE;
             if (op.recovery) {
@@ -1512,12 +1520,15 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                     detail = read.status.detail;
                     uncertain = read.uncertain;
                     completed = read.servicedUs;
-                    abortKnown = read.evidencePresent && read.evidence.abortValid;
-                    abortCode = read.evidence.abortCode;
                     readFacts = true;
                     retry = read.retryClass;
-                    accepted = read.evidencePresent && read.evidence.acceptedCorrelation;
-                    evidenceKnown = app_.readEvidence(evidence);
+                    // A refused field has no owner terminal. The last response belongs to a prior step.
+                    if (!app_.readRefusal(refusal)) {
+                        abortKnown = read.evidencePresent && read.evidence.abortValid;
+                        abortCode = read.evidence.abortCode;
+                        accepted = read.evidencePresent && read.evidence.acceptedCorrelation;
+                        evidenceKnown = app_.readEvidence(evidence);
+                    }
                 }
             }
             // The final read describes status only. An unsuccessful read cannot rule out the write.
@@ -1549,6 +1560,7 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                 body.add("null");
             if (clocked_.operation == op.id && op.automatic)
                 body.add(",\"shutdown_local_tx\":true");
+            body.readRefusal(true, refusal);
             if (readFacts && !op.capture) {
                 // Prompt 55: the class an application's repeat policy may use (the library never
                 // repeats), the binding's reuse policy when this terminal was recorded, and whether

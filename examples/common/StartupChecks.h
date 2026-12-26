@@ -48,6 +48,7 @@ struct StartupAxisReport {
     bool heartbeatKnown = false; ///< True when the producer heartbeat value was read successfully.
     uint16_t heartbeat = 0; ///< Raw 1017 readback, also reported on mismatch.
     MotorControlCAN::ReadOutcome readOutcome = MotorControlCAN::ReadOutcome::NONE; ///< Latest typed read's terminal outcome.
+    ReadRefusal refusal; ///< Owner refusal for that read, if any. Step zero when absent.
     MotorControlCAN::LICHUAN_C::IdentityCheck identity; ///< Checked prompt 57 product and firmware comparison.
     static constexpr unsigned MAX_MISMATCHES = 52; ///< Mode, two ramps, eight DI words, heartbeat and eight five-word maps.
     StartupMismatch mismatches[MAX_MISMATCHES]; ///< Owned mismatch records, valid through mismatchCount only.

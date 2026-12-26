@@ -340,7 +340,8 @@ bool CanRuntimeMotion::poll(const CanCommand& c, uint64_t now, CanTerminal& out)
             if (read.state == M::ReadState::ACTIVE) return false;
             matched = true;
             out.uncertain = read.uncertain;
-            out.abortKnown = read.evidencePresent && read.evidence.abortValid;
+            const bool refusedLocally = console_.app_.readRefusal(out.readRefusal);
+            out.abortKnown = !refusedLocally && read.evidencePresent && read.evidence.abortValid;
             if (out.abortKnown) out.abortCode = read.evidence.abortCode;
             status = read.status;
             const bool incident = c.id.source == CanSource::SELF_REPAIR && repair_ &&

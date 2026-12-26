@@ -146,6 +146,25 @@ premise explicitly. That premise is not inferred for a connected drive.
 6. `releaseRead` explicitly releases terminal context/history and reservation.
    It cannot cancel live work, clear channel quarantine or replay a failed read.
 
+A reservation can succeed even when the owner later refuses a field.
+Before `releaseRead`, call `app.readRefusal(refusal)` with a
+`MotorControlCANExample::ReadRefusal`. On success, `refusal.reason` is the
+exact `BusAdmission` and `refusal.step` identifies the one-based field.
+Otherwise the caller's value is unchanged. For example, a fresh Stopped
+heartbeat can block the second upload with `INVALID`. The first answer
+remains in the read history and `readEvidence` still describes that answer.
+
+The portable read ends with `INVALIDATED` and retains its uncertainty.
+There is no owner request, transmission, SDO completion or node miss for
+the refused field. `RESULTS_FULL` waits for space within the original deadline.
+Cancellation, deadline expiry and stale identity alone carry no refusal.
+A failed attempt to release or replace a retained read preserves it.
+
+`AcquisitionRecord`, `DiscoveryFinding` and `StartupAxisReport` copy the
+refusal before releasing the read. The runtime exposes the same pair on
+`CanTerminal::readRefusal` for `READ_STATE`. In these copies a zero step
+means no refusal. Inspect the reason only for a nonzero step.
+
 `cancelRead(nowUs)` withdraws a live read locally and retains any pending owner
 terminal for normal advancement. Earlier terminal/deadline evidence wins.
 Cancellation is not a motor stop and does not settle unknown read effects.

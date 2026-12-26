@@ -6,6 +6,7 @@
 #include <LichuanAxisSession.h>
 #include "CanBusOwner.h"
 #include "ProbePlatform.h"
+#include "ReadRefusal.h"
 #include <MotorControlCAN/Axis.h>
 #include <MotorControlCAN/profiles/lichuan_c/Tuning.h>
 
@@ -27,6 +28,9 @@ using MotorControlCANOwner::CanBusOwner;
 using MotorControlCANOwner::Health;
 using MotorControlCANOwner::RequestId;
 using MotorControlCANOwner::SequenceId;
+/** @param reason Admission result copied from the owner.
+ * @return Static enum name for diagnostic output, or UNKNOWN for an invalid value. */
+const char* readAdmissionName(MotorControlCANOwner::BusAdmission reason) noexcept;
 /** Local coordinate command; never admits owner work or changes a drive. */
 enum class HostAxisCommandKind : uint8_t {
     QUERY,     ///< Inspect cached offline interpretation.
@@ -396,8 +400,17 @@ class ProbeApp {
      * @param records Caller-owned array, immutable until replaced while idle. @param count Record count.
      * @return False without mutation for an active read, duplicate object, zero record or excess count. */
     bool setReadRepeatPermissions(const MotorControlCAN::LICHUAN_C::RepeatPermission* records, size_t count) noexcept;
-    /** Evidence class of the latest owner terminal the current read consumed (prompt 55, guide rule
-     * C3): the step that ended the read, or the latest one while it is active.
+    /** Copy the owner's admission refusal until the retained read is released.
+     * @param[out] output Unchanged for a read without a refusal, including a wait for result space.
+     * @return True only for a terminal refusal. No transfer was admitted for that step. */
+    bool readRefusal(ReadRefusal& output) const noexcept {
+        if (!readRefusal_.step)
+            return false;
+        output = readRefusal_;
+        return true;
+    }
+    /** Evidence class of the latest owner terminal the current read consumed (guide rule C3).
+     * If a later field was refused locally, this class belongs to the earlier field.
      * @param[out] output Copied class, unchanged when the read consumed no terminal yet.
      * @return False before the first consumed terminal of the current read. Cached, no I/O. */
     bool readEvidence(MotorControlCANOwner::EvidenceClass& output) const noexcept {
@@ -521,6 +534,7 @@ class ProbeApp {
     bool selected_ = false;
     bool readOwnsSequence_ = false;
     bool readWithdrawn_ = false;
+    ReadRefusal readRefusal_;
     bool readEvidenceKnown_ = false;
     MotorControlCANOwner::EvidenceClass readEvidence_ = MotorControlCANOwner::EvidenceClass::LOCAL_END;
     MotorControlCAN::Status request(MotorControlCAN::LICHUAN_C::ReadKind kind, uint64_t nowUs,

@@ -234,6 +234,9 @@ Discovery publishes `type:"finding"` with operation/ordinal, address,
 `binding_current`, `unresolved`, `suspected_duplicate` and the nine raw identity
 strings/nulls in typed source order. Currentness describes scan completion, not
 future freshness. `discover inspect ORDINAL` retrieves the same retained facts.
+If the owner refuses a field, that target keeps `admission` and `step`.
+Its classification is `LOCAL_REJECTION` unless a scan stop takes precedence.
+The aggregate scan terminal keeps its own disposition.
 One valid reply never proves a duplicate-free bus or a supported model.
 Discovery preserves the explicit host selection, including an unselected app, throughout
 the scan. Its retained `DISCOVERY_FINISHED` terminal and `result ID` include independent
@@ -926,11 +929,21 @@ policy when the record is formatted, `null` when the binding is unknown),
 `accepted_correlation` (the read's service evidence carried the mark) and
 `evidence`, the evidence class of the owner terminal that ended the read as one
 letter: `A` `ANSWERED`, `E` `ANSWERED_WITH_ERROR`, `N` `NO_ANSWER`, `L`
-`LOCAL_END` (`null` when the read consumed no owner terminal). These read fields are JSON fields
-in human terminals too, like the other fields after `operation N` (backlog S53, 2026-12-15).
-Settings,
-communication, persistence and PDO terminals and motion terminals carry
-`retry_class` alone.
+`LOCAL_END`. Without a terminal for the refused field, `evidence` is `null`.
+These read fields also appear as JSON fields after `operation N` in human
+terminals. Settings, communication, persistence, PDO and motion terminals
+carry `retry_class` alone.
+
+An accepted command can later fail when the owner refuses a read field.
+The terminal and `result ID` then include the exact owner `admission` and
+one-based `step`. For example, `"admission":"IDS_EXHAUSTED","step":2`
+means the second field received no owner request ID. The ordinary read
+outcome stays `INVALIDATED`. The earlier field's answer stays in the read
+history. The refused field has `abort_code:null` and, on ordinary reads,
+`accepted_correlation:false` and `evidence:null`. Capture terminals retain
+the same refusal pair alongside their acquisition fields. A full result
+queue waits within the original deadline. A wait, timeout, cancellation
+or stale binding alone does not add either field.
 
 Record size decides these shapes, so that each record stays within the 511-byte
 capacity:
@@ -1103,7 +1116,7 @@ interface facts. The table projection is pending until a checked startup uses it
 | `config load` / `config defaults` | Change the pending RAM table. No drive or live-route mutation. |
 | `startup start [stop\|continue]` | Start the bounded read-only recipe; default stop-other-axis reboot policy. Engages checked startup until `startup end` and sets each controlled lane's host evidence-age cap (below). |
 | `startup show [AXIS]` | Ready, busy, per-axis outcome, heard/answered, unresolved/released, heartbeat as found, firmware difference, `mismatch_count` (every listed difference) and `blocking_count` (the `exact` and `range` ones), then `engaged`, `age_source` (`auto-quiet`, `auto-heartbeat`, `set`, or `none` when the startup does not set the lane's cap), `age_cap_us` (the cap the owner applies, a decimal string; 18446744073709551615 is lifecycle-only validity) and `age_set_ms` (the explicit setting, 0 for automatic). |
-| `startup show AXIS wait` | What the lane waits for, in a record of its own: `axis`, `section` (`wait`), `busy`, `outcome`, `wait`, `wait_ms` (how long that wait has lasted, 0 for `none`), `passive_ms` (the passive window that `heard` covers), `heard` and `marker_unavailable` (below). Sends nothing. |
+| `startup show AXIS wait` | What the lane waits for, in a record of its own: `axis`, `section` (`wait`), `busy`, `outcome`, `wait`, `wait_ms` (how long that wait has lasted, 0 for `none`), `passive_ms` (the passive window that `heard` covers), `heard` and `marker_unavailable` (below). A local read refusal adds `admission` and `step` for that lane. Sends nothing. |
 | `startup age AXIS auto\|MS` | RAM-only evidence-age cap for one lane: MS from 1 to 100000 milliseconds, or `auto` for the derived rule. Kept by later `startup start`, lost at MCU reset. Applies at once while checked startup sets the lane's cap, otherwise at the next `startup start`. Replies `axis`, `age_set_ms`, `age_source` and `age_cap_us`; `invalid_arguments` or `age_refused` otherwise. Sends nothing. |
 | `startup end` | Leave checked startup (below). Sends nothing and enables nothing. |
 | `startup identity AXIS` | Retained observed product/firmware tuple and comparison. |

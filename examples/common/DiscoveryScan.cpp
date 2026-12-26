@@ -222,7 +222,8 @@ void DiscoveryScan::classify(DiscoveryFinding& f, uint64_t now) noexcept {
             outcome = DiscoveryOutcome::CANCELLED;
             break;
         case M::ReadOutcome::INVALIDATED:
-            outcome = DiscoveryOutcome::INVALIDATED;
+            outcome = f.refusal.step ? DiscoveryOutcome::LOCAL_REJECTION
+                                     : DiscoveryOutcome::INVALIDATED;
             break;
         case M::ReadOutcome::PROTOCOL_REJECTED:
             outcome = DiscoveryOutcome::PROTOCOL_REJECTED;
@@ -300,6 +301,7 @@ bool DiscoveryScan::advance(const DiscoveryInterface& actual, uint64_t now) noex
     const M::ReadState state = app_.readContext().state;
     if (startedRead_ && state != M::ReadState::ACTIVE) {
         findings_[cursor_].read = app_.readContext();
+        app_.readRefusal(findings_[cursor_].refusal);
         if (stopping_)
             finish(cursor_, stopReason_, now);
         else

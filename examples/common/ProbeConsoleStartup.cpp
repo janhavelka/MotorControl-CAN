@@ -511,6 +511,7 @@ void ProbeConsole::dispatchStartup(const ConsoleLine& line, uint64_t now) noexce
                  (unsigned long long)(wait != StartupWait::NONE && now > since ? (now - since) / 1000 : 0),
                  (unsigned long long)(startup_->passiveUs() / 1000), r.heard ? "true" : "false",
                  r.markerUnavailable ? "true" : "false");
+        text.readRefusal(line.json, r.refusal);
     } else if (is(action, "show") && (line.count == 2 || (line.count == 3 && integer(line.token(2), 0, 1, lane)))) {
         text.add(line.json ? ",\"ok\":true,\"ready\":%s,\"busy\":%s,\"axis\":%ld,\"motion_allowed\":%s,\"engaged\":%s" :
                  "ready=%s busy=%s axis=%ld motion_allowed=%s engaged=%s", startup_->ready() ? "true" : "false", startup_->busy() ? "true" : "false", long(lane),
