@@ -127,7 +127,7 @@ The weekly usage stood at 90 to 94 percent during this stage, so each loop run t
 | --- | --- | --- | --- |
 | b1 persistence | `a65a7f35`, `c4ce420b`, `7a637a2c` | Per-node save cap (`RouteCaps::persistencePerNode`, 4 in the campaign; the console's optional per-node cap), `PersistenceBackup` listing its unknown groups and never complete, `compareBackup` and `prepareBackupReapply` (typed fields only), `2300` read before and after `Ts`, the factory-restore route `Tf` (backup recorded in the route, guard set, `2300=1` once, runner refuses without `--persistent` and `--backup-guard`), the runner's per-node sum | Full verify 181 of 181, package, ledger, `s2_bench_test.py`, strict Doxygen (after `c4ce420b` restored a misplaced comment); CI 46153953414 |
 | Validator limit | `de36015e` | `planning_validator_contract` hashes every retained artifact: 77 to 88 s on the Windows runner through 2026-11-27, over 90 s in CI 46145240010; its own 240 s limit, checks unchanged; backlog T05 to speed it up | CI 46147533408 |
-| b2 node setting | `d72750e5`, `d4d23c4b` | `prepareNodeSetting` (decision 4: released state, DIP attestation, route back; refuses 0, the current and any configured node; one `2203` write with readback; acknowledgement is not activation; activation and save need UNKNOWN), two-slot exact-candidate confirmation; console `node-setting set` and `node-setting confirm before\|requested` (`confirm requested` refused until a host route switch exists) | Quick verify 181 of 181, package, ledger, strict Doxygen; CI 46159820693 and 46165295342 |
+| b2 node setting | `d72750e5`, `d4d23c4b` | `prepareNodeSetting` (decision 4: released state, DIP attestation, route back; refuses 0, the current and any configured node; one `2203` write with readback; acknowledgement is not activation; activation and save need UNKNOWN), two-slot exact-candidate confirmation; console `node-setting set` and `node-setting confirm before\|requested` (`confirm requested` refused on this revision) | Quick verify 181 of 181, package, ledger, strict Doxygen; CI 46159820693 and 46165295342 |
 | b3 bitrate | `e7716177` | DIP procedure in the commissioning guide (50 kbit/s refused, no bitrate object or LSS), `TwaiAdapter::selectRecoveryBitrate` for the next owner recovery at a new transport epoch, console command for 125k, 250k, 500k and 1M only | Quick verify 181 of 181, `check_firmware.py --target all`; CI 46171041913 |
 | b4 RPDO configuration | `02e08157` | `prepareRpdoConfiguration` on the existing PDO engine: allowlist `6040:00` only, every other object and all `1xxx` refused, COB-ID collision and CiA 301 range checks, the TPDO1 write order with full readback, nothing saved | Quick verify 181 of 181, package, ledger (240 overloads); CI 46175340811 |
 | b5 RPDO send | `842d8605`, `b8b77b0c` | One-shot `Kind::RPDO` in the owner and TWAI (sent once, withdrawn unsent on an epoch change), `prepareRpdoControlword` (confirmed controlword-only readback, `0006` and `000B` only); console `rpdo configure` and `rpdo send`; a transmission is not drive acceptance. `sizeof(TwaiAdapter)` grew from 616 to 680 bytes (host build) | Full verify 182 of 182, package, `check_firmware.py --target all`; CI 46181683688 and 46185971829 |
@@ -169,7 +169,7 @@ Fixed in the fix round:
   CiA 402 meaning: disable, not a stop; drive reaction unmeasured), F-L1 guide wording ("the TPDO1 order extended
   by"), F-L8 `compareBackup` checks the node.
 
-Backlog (not fixed, recorded in `docs/backlog.md`): F-L2 RPDO configuration without a released drive and the unknown
+The stage (c) review recorded F-L2 RPDO configuration without a released drive and the unknown
 event-timer reaction (Q17), F-L3 live identifiers and RPDO3/RPDO4 identifier reuse in one session, F-L6 a nonzero
 `2300` before value is record-only, F-L7 persistence counters keyed by node address in RAM, F-L9 console confirmation
 slots and `confirm requested`.
@@ -249,8 +249,9 @@ Acceptance against "Verify and exit":
   trial with the event-timer watch).
 - Device unknowns stay open, with no device evidence added: Q13, Q15 (what a save stores, completion, reboot,
   endurance), Q16 (DIP precedence and `2203` activation) and Q17 (RPDO reaction and event-timer behavior).
-- `node-setting confirm requested` needs a host route switch and stays refused (backlog F-L9).
-- Backlog: S24 to S28 and the stage (c) items F-L2, F-L3, F-L6, F-L7 and F-L9.
+- This image refused `node-setting confirm requested` without a route switch.
+  See [current configuration findings](../backlog.md#configuration-and-persistence)
+  and [network findings](../backlog.md#network-synchronization-and-ownership) for S24 to S28.
 - RAM: `sizeof(TwaiAdapter)` grew from 616 to 680 bytes (host build); the console additions are host estimates.
   Board storage measurements belong to the optional platform work.
 
@@ -305,7 +306,9 @@ establish node 2 retention of 1017 at 1000 ms after one save. Across the
 30 motion reads only actual position changed, from 1000 to zero. The
 target stayed at 1000. Node 1 lost both unsaved RPDO2 changes at restart.
 
-Still open are S28 requested-node confirmation, the RPDO timer check and
-saved-field evidence outside the measured subset.
+[P3](P3.md#host-checkpoint-on-26-december) later added host coverage for
+S28 after an explicit same-axis rebind and identity check. The isolated
+physical confirmation, RPDO timer check and saved-field evidence outside
+the measured subset remain open.
 Torque after a saved restart, two saves within one power session and saving a software node
 address remain unmeasured. Keep these questions separate from the completed factory trial.

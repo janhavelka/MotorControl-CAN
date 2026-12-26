@@ -32,10 +32,12 @@ fixed TPDO1, asynchronous controlword RPDO and [isolated RPDO2 target trial](htt
 same-cycle sample provenance, synchronized starts, homing and wired
 switch trials, ESP32-S3 and PSRAM boards and related models remain open.
 
-The [progress table](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/prompts/PROGRESS.md)
-gives each prompt's state, the [roadmap](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/roadmap.md)
-the remaining work, and the [feature gates](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/device_conflicts.md)
-what each operation needs before it may run.
+The [audit findings](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/backlog.md)
+list confirmed defects, hardware questions and the evidence needed to close each one.
+See the [driver progress table](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/prompts/driver/PROGRESS.md)
+for execution order, the [roadmap](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/roadmap.md)
+for planned work and the [feature gates](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/device_conflicts.md)
+for operating prerequisites.
 
 ## Install and use the native core
 
