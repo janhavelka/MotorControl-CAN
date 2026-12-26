@@ -6,56 +6,72 @@ are the execution scope. Bare numbers in older reports refer to the
 
 ## Scheduled Codex (AgentLoop)
 
-The Windows task `AgentLoop-MotorControl-CAN` runs one phase per turn.
-Use [the driver manifest](driver/SEQUENCE.json) and the evidence column
-in [progress](driver/PROGRESS.md). Skip `COMPLETE` rows and rows with the
-exact sentence `Host pass recorded.` Take the first remaining package.
-The private handoff uses the digit in the package ID, so 1 means P1.
-Never schedule an archived prompt or optional platform from this queue.
+The scheduled task `AgentLoop-MotorControl-CAN` is disabled. It stopped
+during P1 delivery before P2 started. A direct session finished delivery,
+independent review and host acceptance on 26 December 2026. See the
+[P1 report](../reports/P1.md) and [progress row](driver/PROGRESS.md)
+published in `55e6532c`. Keep the old runner stopped during AgentCore runs.
 
-- **b** covers assessment and delivery. Finish the available host work in
-  tested increments. Keep the same phase while delivery remains.
-- **c** covers independent review, fixes and repeat checks. Check the
-  entire package against its exit criteria, including earlier checkpoints.
-- **d** checks the committed source, required CI and evidence. Keep fixes
-  separate from the final report. Record the exact remaining measurement,
-  fixture or external blocker in the report. If all available work has
-  passed review and verification, add `Host pass recorded.` to that row
-  and link the report. Keep the state Partial or Blocked for unresolved
-  criteria. Only [full evidence](driver/README.md#when-to-stop) permits
-  `COMPLETE`.
+The [manifest](driver/SEQUENCE.json) keeps all eight assignments, source
+mappings and their order. Only P1 has `"archived": true`. The checker
+requires the exact sentence `Host pass recorded.` and a linked report
+in its evidence cell. Missing physical measurements keep P1 Partial.
+Run `python scripts/check_promptset.py`, `python scripts/check_promptset_test.py`
+and `git diff --check` when changing the queue. Verify the staged artifacts
+with `python scripts/check_promptset.py --check-git-ref INDEX` and sync the
+checked change on `main` before starting AgentCore.
 
-The private completion marker counts the scheduled host pass for pacing.
-Start the next eligible package at b, or use idle after the last pass.
-To reopen work when evidence changes, remove the sentence from the affected
-row, reopen its state if needed and align the private handoff with the
-first eligible package at b while the task is stopped.
-
-Use read-only Git commands. The wrapper fetches, checks the requested paths,
-commits and syncs verified changes on main. Record any outstanding CI and
-check receipts against the exact pushed commit. Keep task files and logs
-outside Git. Never run two queues against the same checkout. Scheduled
-turns use host tests, compile-only builds and retained captures. Leave
-ports, flashing, live CAN and motion to a separate attended session.
+This flag keeps the earlier unfinished P1 review from resuming automatically.
+It grants no device qualification. If P1 needs another review, remove the
+flag with the queue stopped and update the evidence row. Remove the host
+pass sentence if new findings invalidate that pass.
 
 ## AgentCore in VS Code
 
-1. Use a checkout on `main` with the intended upstream and no unrelated
-   edits. AgentCore commits all changes after each session, even on timeout.
+The driver queue has a temporary remote CI deferral. While the verification
+workflow is disabled for this prompt set, record the exact implementation SHA
+and deferred checks. Preserve known failures and run all local checks and
+reviews. Do not trigger or wait for disabled jobs or report them as passed.
+This deferral alone does not require `CI_PENDING`. At prompt set completion,
+restore the normal verification policy and verify the final revision.
+
+1. Use AgentCore 0.8.1 on a clean `main` synchronized with `origin/main`.
+   Check that the scheduled task has stopped. AgentCore commits all changes
+   after a session, including interrupted work. Keep runner logs outside Git.
 2. Select **AgentCore: Run Prompts** and choose **docs/prompts/driver**.
-   Choose the next prompt, pick a subset or select all remaining prompts.
-   The [manifest](driver/SEQUENCE.json) starts with P7. The optional
-   product folders are separate queues.
-3. Start with P7 for the inventory. For physical work check the fixture
-   column in the [driver index](driver/README.md) before scheduling.
-   AgentCore runs without interactive questions. An unavailable physical
-   step can leave a review incomplete. In 0.6.1 the default limit is
-   three incomplete reviews. At the limit the runner stops. Resume the
-   same prompt when the missing evidence is ready
-   or choose another independent prompt manually.
-4. Check **Output → AgentCore** for the session and Git result. Check the
-   [progress table](driver/PROGRESS.md) for the actual qualification scope.
-   Verify required CI against the commit that the runner pushed.
+   After the handoff, **all remaining** should offer P2, P3, P5, P4,
+   P6 and P8 in order. P7 already has a complete review. Check the
+   selection before starting. Keep optional products and archives outside
+   this run.
+3. Follow the [package instructions](driver/README.md#running-one-package).
+   Use host tests, compile-only builds and retained captures. Leave port
+   access, flashing, live CAN and motion to a separately attended session
+   under the [bench rules](COMMON.md#current-bench-rules).
+4. Check **Output → AgentCore** for the session, commit and push result.
+   On restart, the latest AgentCore commit for a prompt takes precedence
+   over [progress](driver/PROGRESS.md). Review unfinished work from the
+   saved base, preserving checks that still apply.
+
+## Review results
+
+Before long checks, give one cumulative `CHECKPOINT:` line of up to 700
+characters with evidence paths, completed checks and remaining work.
+Keep the durable record in the package report. End each AgentCore review
+with exactly one applicable result on its last line.
+
+| Final line | When to use it |
+| --- | --- |
+| `RESULT: INCOMPLETE: <reason>` | A local defect or check still needs work. Give one actionable reason. AgentCore allows up to three review attempts per run. |
+| `RESULT: BLOCKED: <reason>` | Independent work is finished and an external prerequisite is missing. Specify the exact fixture, measurement or access needed. AgentCore commits locally and stops. |
+| `RESULT: CI_PENDING` | All local requirements passed and this step requires post-push CI under [project policy](../../AGENTS.md#ci-and-local-verification). AgentCore pauses for the lead to verify the candidate. |
+| `RESULT: COMPLETE` | Every required check and [exit criterion](driver/README.md#when-to-stop) is satisfied and the report and bench evidence are linked. |
+
+With pushes enabled, check the actual pushed revision. For pending CI,
+verify all required jobs on the displayed SHA before selecting **Record
+CI pass**. Use **Review fixes** for a confirmed failure. A successful push
+alone provides no test evidence. After a blocker or exhausted reviews,
+resume that package when ready or select independent work manually.
+Check any local commits and synchronization before switching tasks.
 
 ## One package in a direct session
 

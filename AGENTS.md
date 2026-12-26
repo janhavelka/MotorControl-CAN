@@ -16,17 +16,17 @@ directed in prompt 42. Do not create branches or worktrees for packages,
 agents or resumed sessions. No release publication or history rewrite is
 authorized.
 
-For scheduled Codex sessions with a private handoff and commit request,
-follow [AgentLoop](docs/prompts/START_HERE.md#scheduled-codex-agentloop).
-The Windows wrapper owns Git writes and synchronization. The lead reviews
-the diff, requests only checked paths and records the next phase.
+Use [AgentCore 0.8.1](docs/prompts/START_HERE.md#agentcore-in-vs-code)
+for the remaining driver packages after the [P1 host handoff](docs/prompts/START_HERE.md#scheduled-codex-agentloop).
+Run only one queue per checkout. Keep the scheduled wrapper disabled.
 
-For sessions launched by AgentCore with instructions to leave commits to
-the runner, AgentCore owns Git writes and queue advancement. Work and
-review sessions inspect Git read-only, run the applicable checks and report
-the diff and outstanding gates. Start those runs in a checkout free of
-unrelated edits because the runner commits all changes. Verify required CI
-on the commit it pushes.
+In AgentCore work and review sessions, use read-only Git commands. The
+runner owns commits, pushes and queue advancement. Start with a clean,
+synchronized checkout because it commits all changes, including unfinished
+work on interruption. Review earlier edits, run the applicable checks and
+update the package report and progress. Follow the [review results](docs/prompts/START_HERE.md#review-results)
+for outstanding work, external blockers and required post-push CI. Keep
+unattended runs to host checks, compile-only builds and retained evidence.
 
 For direct sessions, use the following workflow.
 

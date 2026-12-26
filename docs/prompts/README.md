@@ -9,8 +9,10 @@ what the real product does. FieldCore and MachineCore own machine behavior.
 - [Optional platforms, other products and consumer responsibilities](optional/README.md)
 - [Version 2 archive](archive/v2/README.md) with all 78 original prompts and verdicts
 
-For unattended work use [scheduled Codex](START_HERE.md#scheduled-codex-agentloop).
-[Start here](START_HERE.md) also covers direct assignments and AgentCore.
+After the [P1 host handoff](START_HERE.md#scheduled-codex-agentloop),
+use [AgentCore](START_HERE.md#agentcore-in-vs-code) for unattended work.
+Keep physical procedures in separately attended sessions. See
+[direct assignments](START_HERE.md#one-package-in-a-direct-session) for one package.
 
 ## Execution order
 
@@ -47,6 +49,5 @@ in its linked report. Keep a missing measurement visible. A refusal with
 an established cause can close an investigation without enabling the feature.
 Record status in [progress](driver/PROGRESS.md). Follow the [Git workflow](../../AGENTS.md#git-workflow)
 on `main`. The lead commits and syncs verified work in direct sessions.
-In scheduled Codex and AgentCore sessions the respective runner owns Git writes.
-No original prompt or optional
+In AgentCore sessions the runner owns Git writes. No original prompt or optional
 family runs as part of this sequence.

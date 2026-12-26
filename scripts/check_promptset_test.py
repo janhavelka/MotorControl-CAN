@@ -351,6 +351,54 @@ class PromptSequenceTests(unittest.TestCase):
         first["archived"] = True
         self.assert_rejected({SEQUENCE: json.dumps(plan)}, "P7: keep every driver assignment selectable")
 
+    def test_only_accepted_p1_can_leave_the_agentcore_queue(self):
+        plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
+        p1 = next(item for item in plan["prompts"] if item["id"] == "P1")
+        p1["archived"] = True
+        progress = SEQUENCE.parent / "PROGRESS.md"
+        original = progress.read_text(encoding="utf-8")
+        report = "[report](../../reports/P1.md)"
+        for marker in ("", " Host pass recorded."):
+            with self.subTest(marker=marker):
+                text, count = re.subn(r"^(\| P1 \| [^|]+ \| ).*$",
+                                      r"\g<1>Partial | " + report + marker + " |", original, flags=re.M)
+                self.assertEqual(count, 1)
+                changes = {SEQUENCE: json.dumps(plan), progress: text}
+                if marker:
+                    code, result = self.check_with(changes)
+                    self.assertEqual(code, 0, result["errors"])
+                else:
+                    self.assert_rejected(changes, "P1: archiving requires the host pass")
+
+    def test_p1_archive_requires_its_own_report_and_host_pass(self):
+        driver = SEQUENCE.parent
+        item = {"id": "P1", "archived": True}
+        link = "[report](../../reports/P1.md)"
+        evidence = link + " Host pass recorded."
+        for state in ("Partial", "Blocked", "COMPLETE"):
+            self.assertEqual([], CHECKER.driver_queue_errors(driver, item, state, evidence))
+        for state in ("Pending", "In progress"):
+            self.assertTrue(CHECKER.driver_queue_errors(driver, item, state, evidence))
+        for invalid in ("Host pass recorded.", evidence.replace("P1.md", "P7.md"),
+                        evidence.replace(link, "<!-- " + link + " -->"),
+                        link + " <!-- Host pass recorded. -->", link + " Host pass recorded"):
+            with self.subTest(evidence=invalid):
+                self.assertTrue(CHECKER.driver_queue_errors(driver, item, "Partial", invalid))
+        for changes in ({"archived": "true"}, {"archived": 1}, {"id": "P2"},
+                        {"kind": "ci"}, {"depends_on": ["P7"]}):
+            with self.subTest(changes=changes):
+                self.assertTrue(CHECKER.driver_queue_errors(driver, {**item, **changes}, "Partial", evidence))
+        with tempfile.TemporaryDirectory() as temporary:
+            docs = Path(temporary).resolve() / "docs"
+            (docs / "reports").mkdir(parents=True)
+            driver = docs / "prompts/driver"
+            driver.mkdir(parents=True)
+            for body in (None, "", "# P1 Title only", "# P7 Other\nUnrelated report"):
+                with self.subTest(body=body):
+                    if body is not None:
+                        (docs / "reports/P1.md").write_text(body, encoding="utf-8")
+                    self.assertTrue(CHECKER.driver_queue_errors(driver, item, "Partial", evidence))
+
     def test_driver_exit_is_required(self):
         path = SEQUENCE.parent / "P4_sync.md"
         self.assert_rejected({path: path.read_text(encoding="utf-8").replace("## Exit", "## End")},

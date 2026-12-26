@@ -8,13 +8,12 @@ recovery in the consumer. Use the existing bench tools as instruments.
 
 ## Running one package
 
-[Scheduled Codex](../START_HERE.md#scheduled-codex-agentloop) works through
-the [queue](SEQUENCE.json) one host phase at a time. Follow the admitted
-package and phase. Use the private handoff to advance after review and
-acceptance, keeping any missing physical evidence open.
+After the [scheduled P1 handoff](../START_HERE.md#scheduled-codex-agentloop),
+use [AgentCore](../START_HERE.md#agentcore-in-vs-code) for the remaining
+[queue](SEQUENCE.json). The P1 archive flag affects automatic selection
+only. Its unresolved measurements still apply to every dependent procedure.
 
-AgentCore can run any one file or the queue. For both
-work and review, follow [AGENTS.md](../../../AGENTS.md) and
+For both work and review, follow [AGENTS.md](../../../AGENTS.md) and
 [COMMON](../COMMON.md). Read this package's [progress](PROGRESS.md),
 the cited reports and any earlier changes for this assignment. Check the
 specific prerequisites before each procedure. Reuse valid evidence and
@@ -46,19 +45,17 @@ the new totals and the remaining reads in the [operation tests](../../../test/li
 Use the [P7 report](../../reports/P7.md) for the reviewed consumers, tests,
 captures and open measurements for each group of keys.
 
-In AgentCore the runner owns Git writes and the next prompt. Review the
-diff, run local checks and report any required post-push CI separately.
-Follow the runner's review format. Use `COMPLETE` only when exit criteria
-are met and the report and bench evidence are linked. Keep unresolved work
-Partial or Blocked with the next concrete test. Report an incomplete review
-if required work remains. A review is no reason to repeat a motor action.
+In AgentCore, leave Git writes and queue advancement to the runner.
+Review the diff, run local checks and follow the [review results](../START_HERE.md#review-results).
+Mark the progress row `COMPLETE` only when the exit criteria are met and
+report and bench evidence are linked. Keep unresolved work Partial or
+Blocked with the next concrete test.
 
-A queued session cannot assume attendance from a previous session. Follow
-the current fixture and attendance rules in COMMON. If a necessary physical
-step is unavailable, finish independent checks, identify that step and
-leave the affected capability unqualified. If the runner reaches its
-incomplete-review limit, [select ready work manually](../START_HERE.md)
-and return when the missing evidence is available.
+A queued session cannot assume attendance from a previous session.
+Finish independent work using retained evidence and host checks. Identify
+any missing physical step, leave the affected capability unqualified and
+report the external blocker. Follow the [bench rules](../COMMON.md#current-bench-rules)
+in a separately attended session. A review is no reason to repeat a motor action.
 
 ## Execution order
 

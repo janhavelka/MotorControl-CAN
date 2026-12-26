@@ -14,9 +14,9 @@ report. The [operation checker](../../../scripts/check_lichuan_operations.py)
 ties 194 read, 15 setting and 23 manual workflow claims to reviewed API
 calls and registered tests. All four hardware qualification counts remain zero.
 
-[Scheduled Codex](../START_HERE.md#scheduled-codex-agentloop) follows the
-[local manifest](SEQUENCE.json). A recorded host pass lets the next package
-start while physical evidence remains open. AgentCore has its own review history.
+[AgentCore](../START_HERE.md#agentcore-in-vs-code) uses the [manifest](SEQUENCE.json)
+and its own review history. The [P1 handoff](../START_HERE.md#scheduled-codex-agentloop)
+retires the host assignment while the physical evidence remains open.
 
 ## Next ready
 

@@ -94,14 +94,20 @@ def allocation_errors(body, ledger):
     return errors
 
 
-def evidence_links(source, text, directory):
-    """Resolve local evidence files relative to the document that cites them."""
+def evidence_prose(text):
+    """Ignore example markup when checking evidence and the P1 host pass."""
     # Links in example report templates are not evidence for the current package.
     fence = r"^ {0,3}(?P<fence>`{3,}|~{3,})[^\n]*\n.*?(?:^ {0,3}(?P=fence)[ \t]*$|\Z)"
     prose = re.sub(fence + r"|<!--.*?-->", "", text, flags=re.M | re.S)
     prose = re.sub(r"^(?: {4}|\t).*", "", prose, flags=re.M)
     # A Markdown code span can contain shorter runs of literal backticks.
     prose = re.sub(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", "", prose)
+    return prose
+
+
+def evidence_links(source, text, directory):
+    """Resolve local evidence files relative to the document that cites them."""
+    prose = evidence_prose(text)
     for target in re.findall(r"\[[^\]\n]*\]\(([^)\n]+)\)", prose):
         name, _, fragment = unquote(target.strip().strip("<>")).partition("#")
         if not name or re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", name):
@@ -109,6 +115,30 @@ def evidence_links(source, text, directory):
         path = (source.parent / name).resolve()
         if directory in path.parents and path.is_file():
             yield path, fragment
+
+
+def driver_queue_errors(driver, item, state, evidence):
+    """Only the P1 host handoff can retire a driver prompt from AgentCore."""
+    key = item.get("id", "")
+    archived = item.get("archived", False)
+    if item.get("depends_on"):
+        return [key + ": driver packages must remain independent"]
+    if archived is False:
+        return []
+    if key != "P1" or archived is not True:
+        return [key + ": keep every driver assignment selectable in manifest order except accepted P1"]
+    # Archiving a CI entry can defer post-push checks for the whole queue.
+    if item.get("kind") == "ci":
+        return ["P1: the driver handoff cannot defer CI"]
+    reports = driver.parent.parent / "reports"
+    report = reports / "P1.md"
+    links = evidence_links(driver / "PROGRESS.md", evidence, reports)
+    if (state not in {"Partial", "Blocked", "COMPLETE"} or
+            not re.search(r"(?:^| )Host pass recorded\.(?: |$)", evidence_prose(evidence)) or
+            not any(path == report for path, _ in links) or
+            not re.match(r"# P1 \S[^\n]*\n\s*\S", report.read_text(encoding="utf-8"))):
+        return ["P1: archiving requires the host pass and linked P1 report in driver progress"]
+    return []
 
 
 def completion_errors(driver, key, evidence):
@@ -522,13 +552,12 @@ def main():
         sources = item.get("v2", [])
         require(sources and sources == sorted(set(sources)), key + ": missing or repeated v2 source")
         owned.update(sources)
-        require(item.get("archived", False) is False and not item.get("depends_on"),
-                key + ": keep every driver assignment selectable in manifest order")
         if not re.fullmatch(re.escape(key) + r"_[a-z0-9_]+\.md", name):
             errors.append(key + ": invalid driver filename")
             continue
         work, origin, fixture = index.get(key, ("", "", ""))
         assignment, state, evidence = progress.get(key, ("", "", ""))
+        errors.extend(driver_queue_errors(driver, item, state, evidence))
         require("](" + Path(name).name + ")" in work and "](" + name + ")" in assignment,
                 key + ": driver index and progress must link the assigned file")
         require(origin == ", ".join(map(str, sources)), key + ": v2 source mapping differs")

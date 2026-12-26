@@ -48,10 +48,12 @@ Read-only research can proceed while an implementer works, but dependent edits w
 
 In direct sessions the lead reviews the staged diff, commits and syncs
 each verified change under the [Git workflow](../../AGENTS.md#git-workflow).
-In scheduled Codex sessions the lead submits the checked paths and next phase
-to [AgentLoop](START_HERE.md#scheduled-codex-agentloop).
-In AgentCore sessions the runner owns Git writes and the queue. Report local
-results and identify any CI check still due after the push.
+Only the [scheduled P1 handoff](START_HERE.md#scheduled-codex-agentloop)
+used a private list of checked paths and next phase.
+In AgentCore sessions the runner owns Git writes and the queue. Use
+distinct review scopes and keep delegation one level deep. Preserve valid
+review evidence for unchanged work. Report the checks due on changed inputs
+and identify any CI check still due after the push.
 
 ## Prompt-specific work split
 
