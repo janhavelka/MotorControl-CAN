@@ -1,5 +1,7 @@
 # On-the-fly speed, ramp and target changes: sources, gaps and a proposed path (2026-11-12)
 
+**Historical proposal.** See the [implemented change paths](prompt_52.md), [November HIL campaign](2026-11-16_hil_campaign.md) and [December motion review](P2.md) for later evidence. A replacement admitted in software does not establish when the drive applies a new ramp or target.
+
 Read-only investigation. No library file changed, no serial port was opened and no frame was sent. The question is
 how to change speed, ramps and targets while a move or velocity run is in progress, and how to test it on the bench.
 Page numbers are PDF pages, as in the ledger: EN86 PDF p12 is printed page 10. EN86, ZH86 and OP86 are

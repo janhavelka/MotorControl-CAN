@@ -7,8 +7,8 @@ passive/probe/identity discovery over existing application-owned storage. The
 consumed prerequisites are prompt19's DEC-1 accepted typed reads and prompt25's
 owner/cached observations, including the later checked channel/epoch and drain
 contracts. Their unresolved device evidence does not prevent these artifacts.
-Q01/Q20 still prevent automatic exact-model/read-effect claims; Q18 gates real
-channel reopening. No wire configuration or persistence belongs here.
+Q01/Q20 still prevent automatic exact-model/read-effect claims. [Prompt 55](prompt_55.md)
+introduced conditional risk-based reuse while Q18 server ordering remains unproved. No wire configuration or persistence belongs here.
 
 Entry `86d7ab1` was on `promptset/motorcontrol-can`, tracking
 `origin/promptset/motorcontrol-can`, 0 ahead/0 behind after fetch, with no staged
@@ -46,9 +46,9 @@ Only named sibling seams were inspected; no unchanged sibling suite ran.
 
 ## Slot design and implementation
 
-The [slot/timeout design](../commissioning.md#slot-and-timeout-design-prompt-37-before-implementation)
-was written before active scan implementation. Current storage has two permanent
-shared node/channel slots with no safe general release/rebind API. Active scans
+The [slot/timeout design](../commissioning.md#slot-and-timeout-design)
+was written before active scan implementation. The adapter capacity is configurable.
+The default is two shared slots. Discovery cannot recycle them. Active scans
 therefore require explicit configured SDO routes; passive-only network slots
 require no SDO session or guessed COB-ID. No scan creates, rebinds or frees a
 slot. Count/capacity/bitrate/domain/epoch errors reject before work. Two absent

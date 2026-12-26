@@ -107,7 +107,7 @@ settlement finished334420010us. One late tail-ring overwrite occurred while
 the held record was printed; it is outside the completed trial and remains
 reported, not erased. Sequential SDO samples are not simultaneous measurements.
 
-Node1 remains quarantined pending an external power cycle. The requested
+Node 1 remained quarantined pending an external power cycle at that checkpoint. The requested
 [90-second passive watch](../bench/20261116-p52/27-boot-watch/rx.txt) saw180
 normal heartbeats and no boot-up. An MCU restart or elapsed silence does not
 establish a fresh remote session. Its type1 setting remains explicitly recorded
@@ -132,8 +132,8 @@ active acquisition and the latter is bounded output backpressure, not erased
 as a successful-trial statistic. The finite records name their own loss counts.
 
 The board remains on image04, CAN active and host SYNC disarmed, with trial52036
-retained and no active operation. Node1 remains quarantined with temporary
-TPDO1 type1; it was never accessed through SDO after the uncertain stop52012.
+retained and no active operation. Node 1 stayed quarantined with temporary
+TPDO1 type 1 for the rest of that run. No SDO followed the uncertain stop 52012 in that session.
 
 ## Corrections found during implementation
 

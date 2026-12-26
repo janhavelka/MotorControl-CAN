@@ -1,5 +1,7 @@
 # Self-repair, retries and mixed protocols on one CAN bus (2026-11-12)
 
+**Follow-up.** [Prompt 55](prompt_55.md) added timeout handling and marker-based recovery under explicit reuse premises. [Prompt 74](prompt_74.md) documents the application policy. [Prompt 63](prompt_63.md) covers raw domains. The code review and proposals below refer to `2c5d832`. Q18 remains unqualified.
+
 Read-only research on `main` at `2c5d832`. Nothing was built, flashed or sent, and no file other than this report
 was changed. The working tree holds another worker's uncommitted edits (tests, `docs/prompts/52_motion_changes.md`,
 `docs/prompts/53_multi_axis.md`, `docs/tuning.md`); this report uses none of them. All `adapters/` and other `docs/`
@@ -21,32 +23,11 @@ our reading or general CAN knowledge with no retained source. **P**: proposal of
 
 ## Short answer
 
-1. **A stuck SDO costs an MCU restart today because the only way back is switched off.** Any unclear exchange
-   quarantines the channel. The only reopening, the drain marker, needs two premises that default to false and that
-   no real fixture sets (Q18). Four restarts were needed on 2026-11-04 (backlog D14). The library also never sends
-   the standard SDO abort `0x05040000` on a timeout.
-2. **The industry standard is simple.** CANopenNode and python-canopen send the abort `0x05040000` on timeout, put
-   the channel back to idle and reuse it at once. They filter late replies by command, index/subindex and toggle bit.
-   They silently accept the remaining risk: a late reply for the *same* object can be taken as the next reply.
-   **Recommendation:** use that standard, plus two cheap guards we already have code for. Wait a guard time, then run
-   the existing drain-marker read of a *different* harmless object, automatically under an application policy. The
-   channel then repairs itself in about guard + 5 ms, with no restart. This needs one recorded owner decision: accept
-   the CiA 301 premise "one request, one reply, in order" for the default SDO channel (an amendment to DEC-3). The
-   Q18 bench measurement then confirms or refutes it.
-3. **"One frame no drive answers" happens only when no other node is listening at all.** On CAN every receiving node
-   acknowledges every correct frame, whoever it is addressed to. So one missing drive, with another drive present,
-   never stalls the bus: its SDO just times out. A no-ACK means all drives are off or the cable is cut. On 2026-11-03
-   both drives went silent within 10 ms. The S2 then retried one frame for 4.9 h with TEC fixed at 128, and no bus-off
-   (M).
-4. **An error-passive no-ACK retransmission never reaches bus-off.** Under ISO 11898-1, an error-passive transmitter's
-   ACK error does not raise TEC. This was measured here (TEC 128, REC 0, about 7,250 `ack_err` per second for 4.9 h).
-   ESP-IDF's sources do not state the rule. Standard bus-off auto-recovery therefore never fires in this case.
-5. **The real hazard is late delivery, not the stall.** While nobody listens, no axis can be reached anyway. But the
-   stuck frame is delivered the moment any node returns, possibly hours late, possibly a write. **Recommendation:**
-   give every frame a TX lifetime (an application setting). On expiry, an automatic, bounded, logged controller
-   restart deletes and recreates the TWAI node; this is the existing recovery code. Restarts back off, and the
-   firmware listens for boot-up or heartbeat. Use the same path for a real bus-off (ODrive documents the same
-   practice) and for RX ring overflow. No frame is ever resent.
+1. The November 12 implementation had no automatic cleanup abort and left unresolved channels blocked on this fixture. The later recovery policy can attempt a marker under accepted premises. Failure and stale replies remain possible.
+2. The external libraries reviewed below handle some timeout cases by sending an abort and reusing a channel. A delayed response for the same object can still be ambiguous. No marker or elapsed delay guarantees the device processes one request at a time in order.
+3. Another receiver can acknowledge a valid frame even when its intended drive is absent. An absent ACK identifies neither a specific failed node nor the cause. See [TI’s CAN example, p. 8](https://www.ti.com/lit/an/sloa101b/sloa101b.pdf#page=8).
+4. During the November 3 event the S2 reported repeated ACK errors, TEC 128 and no bus-off. Waiting for bus-off alone did not resolve that incident.
+5. A pending frame could be delivered late if communication returns. A timeout does not establish withdrawal. Preserve uncertainty across controller recovery. The remaining items are historical proposals.
 6. **Axes stay independent through per-node presence.** Each node has its own failure streak: DEGRADED after a few
    misses, OFFLINE after more (FieldCore uses 2 and 5). Work for an OFFLINE node fails fast, one slow probe continues,
    and the node is online again at the first success or boot-up. Where `1017` is commissioned, use a per-node
@@ -186,10 +167,7 @@ The last two already exist (`SdoClient.cpp:324-340`, `:672-688`).
 
 ### 2.1 CAN facts
 
-**ACK (I):** ACK comes from *any* receiver that received the frame correctly, not from the addressee. This is
-general CAN knowledge, recorded without a retained ISO copy in `docs/prompts/PROMPTSET_AUDIT.md:249`
-("ACK may come from any node") and `docs/adapters/twai_sdk.md:194-200`. So a no-ACK means no other node received the
-frame. With two drives on the bus, one drive off still leaves the other acknowledging.
+**ACK.** A CAN acknowledgement provides no evidence of a particular drive’s SDO response or execution. Another active receiver may supply it. A listen-only observer cannot be assumed to provide an ACK.
 
 **The 2026-11-03 event (M)** (`docs/reports/2026-11-03_unattended_bench.md:77-78`):
 - "Node 2's next request was still acknowledged. Then node 2 never replied, and the next frame got no ACK at all.
@@ -200,11 +178,7 @@ frame. With two drives on the bus, one drive off still leaves the other acknowle
   adapter keeps one SDK frame in flight for all axes.
 
 **Error-passive and bus-off (I plus M):**
-- Under ISO 11898-1, an error-passive transmitter whose ACK error is the only error does not raise TEC. A lone
-  retransmitting node therefore stays error-passive at TEC 128 and never reaches bus-off. This is recorded at
-  `docs/adapters/twai_sdk.md:41` and matches the measurement above.
-- ESP-IDF's TWAI sources do not mention the exception (searched `*twai*` for ack error, fault confinement, 11898).
-- Bus-off needs other errors, for example bit errors on a stuck or miswired bus (`docs/adapters/twai_sdk.md:49`).
+- The S2 remained at TEC 128 during the sampled interval. The captured condition did not progress to bus-off. Other error patterns and controller configurations can differ. The exact electrical cause was not measured.
 
 ### 2.2 ESP-IDF 5.5.5 TWAI (code read)
 
@@ -350,9 +324,7 @@ An absolute move is no safer:
 The same holds for a velocity start after a stop, and for an enable after a fault reaction. These are general CiA
 402 mechanics (I). The Lichuan trigger rules are in `docs/position_parameters.md` and prompt 33.
 
-**Fault clear (P).** The only clear the library has is `prepareClearAlarm`. It writes `2301` 1 then 0, and only for
-`603F=FF05` on a released drive in mode 1 (`docs/fault_reference_actions.md:3-7`, `:24-30`). It has never run on a
-specimen, because no alarm has occurred (`:11-13`). The controlword bit 7 reset is not implemented (`:31`).
+**Fault clear at the original checkpoint.** The early `2301` action preceded the [bench comparison](2026-11-13_velocity_limits_and_fault_recovery.md) of object and controlword methods. The [fault evidence](../fault_reference_actions.md) includes uncertain outcomes. The proposal below cannot authorize automatic clearing.
 
 An optional automatic clear may use exactly that action and nothing else:
 - Off by default.

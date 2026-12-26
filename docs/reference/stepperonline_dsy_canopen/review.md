@@ -2,7 +2,7 @@
 
 Review date 2026-11-19. This is documentation intake only. Nothing here is implemented, host-tested or hardware-qualified, and nothing here is a hardware observation.
 
-**Main finding.** StepperOnline serves its CANopen manuals and EDS files only from `files.omc-stepperonline.com`, which returned an HTTP 403 Cloudflare challenge to one ordinary request for each file. No manufacturer protocol document is in this pack. The pack holds four seller listing pages (HTML). They fix model numbers, kit contents, ratings and the download file names. They do not establish one CANopen object, bit, unit, timing or state transition. Every protocol section below therefore says "not evidenced". A profile must not fill these gaps from CiA 402 or from another manufacturer's drive.
+**Main finding.** The manual and EDS URLs attempted in this intake used `files.omc-stepperonline.com`, which returned an HTTP 403 Cloudflare challenge to one ordinary request for each file. No manufacturer protocol document is in this pack. The pack holds four seller listing pages (HTML). They fix model numbers, kit contents, ratings and the download file names. They do not establish one CANopen object, bit, unit, timing or state transition. Every protocol section below therefore says "not evidenced". A profile must not fill these gaps from CiA 402 or from another manufacturer's drive.
 
 "The market survey" means [2026-11-19_market_stepperonline_lichuan.md](../../audit/2026-11-19_market_stepperonline_lichuan.md). Its StepperOnline claims are not evidence in this pack.
 
@@ -27,7 +27,7 @@ The UK DC-servo category filter facet "Control Modes: CANopen" counts 10 product
 | DSY-C1000L2A2-M17S | none | "24-70VDC 1200W CANopen servo driver" | 3.20 Nm, 19 mm, 80 x 80 | SO-DCSERVO-CAT card |
 | DSY-C1000L2B2-M17S | 24 V 8.5 W | "24-70VDC 1200W CANopen servo driver" | 3.20 Nm, 19 mm, 80 x 80 | SO-DCSERVO-CAT card |
 
-Only the 400 W brake kit has a stored full listing. It names the drive part number DSY-400C. Its ratings are 24-70 VDC input, 400 W rated, 15.0 A continuous and 48.0 A maximum output current, and 141 x 75.5 x 25.4 mm (SO-DSY400B-PAGE, Servo Driver Specification). The other drive part numbers (DSY-200C, DSY-750C, DSY-1200C) and their current ratings appear only in the market survey. They are unverified here (SO-D04). The 100 W and 200 W kits both name a 200 W driver class (SO-DCSERVO-CAT cards), so one drive model probably serves two motors. How the drive learns the motor type is not evidenced (SO-D05).
+Only the 400 W brake kit has a stored full listing. It names the drive part number DSY-400C. Its ratings are 24-70 VDC input, 400 W rated, 15.0 A continuous and 48.0 A maximum output current, and 141 x 75.5 x 25.4 mm (SO-DSY400B-PAGE, Servo Driver Specification). Other part numbers and current ratings remain unverified (SO-D04). The 100 W and 200 W kits both name a 200 W driver class (SO-DCSERVO-CAT cards). This cannot establish a shared drive model. How the drive learns the motor type is not evidenced (SO-D05).
 
 Motor of the 400 W brake kit (SO-DSY400B-PAGE, Servo Motor Specification): 48 VDC rated, 400 W, 1.27 Nm rated and 3.81 Nm peak torque, 10.2 A rated current, 3000 rpm rated speed, 3800 rpm peak speed (Electrical Specification), 0.124 Nm/A, 10 poles, IP65. The encoder is a "17-bit single-turn magnetic incremental encoder".
 
@@ -46,7 +46,7 @@ Hardware and firmware revisions: no listing names a drive hardware revision, fir
 
 ### BLD-515C (secondary)
 
-The BLD-515C has no stored source. Its listing (product_id 3111) and the UK BLDC-driver category were refused (SO-BLD515C-PAGE, SO-BLDCCAT), and its EDS and manual were blocked (SO-BLDEDS, SO-BLDMAN). The market survey describes it as a Hall or sensorless BLDC speed driver with "CAN bus" and Modbus RS485 and calls it "not a positioner". That description comes from the listing and from a third-party manual copy (manualslib). It is unverified here (SO-D12).
+The BLD-515C has no stored source. Its listing (product_id 3111) and the UK BLDC-driver category were refused (SO-BLD515C-PAGE, SO-BLDCCAT), and its EDS and manual were blocked (SO-BLDEDS, SO-BLDMAN). The indexed text in the market survey does not establish its interfaces, supported modes or sensor requirements (SO-D12).
 
 ### Out of scope
 
@@ -77,7 +77,7 @@ Blocked: one ordinary request was made for each file. Each returned HTTP 403 wit
 | SO-BLDEDS | BLD_CAN.eds | not seen (listing refused) |
 | SO-BLDMAN | BLD-515C_user_manual.pdf | not seen (listing refused) |
 
-The US storefront returned HTTP 403 "Access denied" (SO-USSTORE). The UK storefront returned HTTP 503 with `X-Lightning: non-cached pages access deny` for every page not already in its page cache. Those pages are nine DSY-C kit listings, the IDS-C60BP and BLD-515C listings, the BLDC-driver category and the servo comparison article. Each is recorded in SOURCES.json.
+The US storefront request returned HTTP 403 "Access denied" (SO-USSTORE). The recorded UK failures returned HTTP 503 with `X-Lightning: non-cached pages access deny`. Those pages are nine DSY-C kit listings, the IDS-C60BP and BLD-515C listings, the BLDC-driver category and the servo comparison article. Each is recorded in SOURCES.json.
 
 Reviewed but not stored:
 
@@ -101,7 +101,7 @@ Not evidenced: bitrates, node-ID setting method, NMT behaviour, heartbeat or nod
 
 ## 4. Identity
 
-Not evidenced. There are no 1018h values, device type (1000h), product name or revision. The EDS (SO-DSYEDS, SO-IDSEDS) is blocked. The Lichuan intake already showed that two unrelated Lichuan dictionaries share vendor 0x00001000 and product 0x00000001 (market survey, "EDS identity findings"). A DSY-C profile therefore cannot assume that its identity values are unique until its own EDS and a device read show them.
+Not evidenced. There are no 1018h values, device type (1000h), product name or revision. The two EDS requests (SO-DSYEDS, SO-IDSEDS) failed. The Lichuan intake already showed that two unrelated Lichuan dictionaries share vendor 0x00001000 and product 0x00000001 (market survey, "EDS identity findings"). A DSY-C profile therefore cannot assume that its identity values are unique until its own EDS and a device read show them.
 
 ## 5. Drive state machine
 
@@ -149,7 +149,7 @@ Not evidenced. The vendor objects in the EDS and manual are unread, so no vendor
 
 ## 13. What a profile must not assume
 
-- **No Lichuan dialect.** The market survey found no evidence of a Lichuan OEM, and its rating comparison does not match the Lichuan DS-C or DS2-C. Only the DSY-400C rating is confirmed here.
+- **No Lichuan dialect.** Only the DSY-400C rating is confirmed here. The listed ratings cannot establish the OEM or wire protocol.
 - **No CiA 402 conformance from marketing.** The word "CANopen" on a listing does not establish statusword semantics, mode values or units.
 - **No shared dictionary between DSY-C and IDS-C.** The storefront "Same series Model" table groups DSY-C, DSY-RS, IDS-C, IDS-EC and iSV57T (SO-DSY400B-PAGE), so the grouping is a shop category, not a protocol family. The EDS sizes differ, 36.81 KB against 118.26 KB. That hints at different dictionaries but does not prove it (SO-D06).
 - **No application-level retransmission.** "Retransmission" is CAN data-link behaviour. It does not mean an SDO is retried or that a command is guaranteed to arrive.
@@ -159,16 +159,16 @@ Not evidenced. The vendor objects in the EDS and manual are unread, so no vendor
 - **No motor auto-detection.** The 100 W and 200 W kits name the same driver class.
 - **No defaults.** Bitrate, node ID and heartbeat defaults are unknown.
 - **No CiA 402 homing numbers.** The "13 homing modes" are not mapped to CiA 402 method numbers.
-- **No positioner behaviour on the BLD-515C.** It is a CANopen speed driver only as far as the survey says, and it is unverified.
+- **BLD-515C modes remain unknown.** These sources establish neither position control nor a speed-only restriction.
 
 ## 14. Discrepancies and gaps
 
-1. **SO-D01.** Every StepperOnline protocol document is blocked by HTTP 403 Cloudflare challenges: the DSY-C manual and EDS, the IDS EDS and both IDS manuals, and the BLD-515C EDS and manual (SOURCES.json remote_only). The pack holds no object dictionary, identity, PDO, mode, unit, timing or state-machine evidence for any model.
+1. **SO-D01.** The recorded requests for the DSY-C manual and EDS, the IDS EDS and both IDS manuals, and the BLD-515C EDS and manual returned HTTP 403 Cloudflare challenges (`SOURCES.json` remote_only). The pack holds no object dictionary, identity, PDO, mode, unit, timing or state-machine evidence for any model.
 2. **SO-D02.** The market survey's DSY-C claims rest on search-indexed manual text and a Scribd copy, which were not used here: DS301 + DSP402 conformance, modes PP/PV/PT/HM, a 165-page manual, "DS3 drive" naming, and a 23-bit optical encoder mention. The listing names only "Control method: CANopen" (SO-DSY400B-PAGE).
 3. **SO-D03.** Encoder resolution: the DSY-C listings say 17-bit single-turn magnetic incremental for every kit (SO-DSY400B-PAGE, SO-DCSERVO-CAT). The survey reports that the manual also mentions a 23-bit optical encoder. Which encoders the drive firmware supports, and the position unit for each, is unresolved until the manual is read.
-4. **SO-D04.** Drive part numbers: only DSY-400C (15.0 A continuous, 48.0 A maximum) is confirmed (SO-DSY400B-PAGE). The survey's DSY-200C/750C/1200C names and its 7.5/25/40 A continuous and 24/80/120 A peak ratings are not confirmed by any stored page. The category cards name only the "200W/400W/750W/1200W CANopen servo driver" classes.
+4. **SO-D04.** Drive part numbers: only DSY-400C (15.0 A continuous, 48.0 A maximum) is confirmed (SO-DSY400B-PAGE). No stored page confirms the part numbers and currents for the other classes. The category cards name only the "200W/400W/750W/1200W CANopen servo driver" classes.
 5. **SO-D05.** The 100 W and 200 W kits both name a 200 W driver class, and the 1000 W motor pairs with a 1200 W driver (SO-DCSERVO-CAT). It is not evidenced whether motor selection is automatic, a parameter, or factory set per kit. Nor is it evidenced whether that parameter sits in the CANopen dictionary or only in the RS232 tool.
-6. **SO-D06.** The storefront "Same series Model" table (SO-DSY400B-PAGE) mixes CANopen, RS485, EtherCAT and pulse products. The DSY-C and IDS EDS sizes differ, 36.81 KB against 118.26 KB. The two EDS files carry different revision markers: none in "DSY-C.EDS" against "V2.3" in "IDS_MotorV2.3.eds". Whether the two families share a dictionary is open.
+6. **SO-D06.** The storefront "Same series Model" table (SO-DSY400B-PAGE) mixes CANopen, RS485, EtherCAT and pulse products. The listed EDS download sizes differ, 36.81 KB against 118.26 KB. Only the IDS filename contains a revision marker (V2.3). Whether the two families share a dictionary is open.
 7. **SO-D07.** IDS-C encoder: the title says "17-Bit Absolute Encoder" and the specification says "Encoder Type: Magnetic" (SO-IDS60AP-PAGE). Single-turn or multi-turn and power-off retention are not stated.
 8. **SO-D08.** IDS-C modes: "Position, Velocity, and Torque" and "13 Homing Modes" (SO-IDS60AP-PAGE). The mapping to CANopen 6060h values and CiA 402 homing methods is unknown. The IDS-C also has RS485 and pulse control, so a listed mode may exist only on another interface.
 9. **SO-D09.** "Built-in error detection and retransmission mechanisms" (SO-DSY400B-PAGE) is data-link marketing. A profile must not treat it as application-level reliability.

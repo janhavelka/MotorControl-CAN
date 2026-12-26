@@ -65,7 +65,7 @@ Per specimen and firmware, with raw traffic and a shaft observation:
 - **Tested here for packet 18:** a counter zero advances the configuration epoch, so a move prepared before it can neither run nor be admitted again (`counterZeroInvalidates`).
 - An explicit `000F` rearm after a stop or an unknown trigger needs its own action. The move's own rearm, after an observed completion, is part of this lifecycle, and the bench `rearm` route covers only the isolated `position` experiment.
 - **Bench caller added 2026-11-03:** the attended `move` route runs this lifecycle through `AxisSession::requestMove`, with `MoveEvidence` taken only from the host command and a route-owned `AxisConfig` kept alive for the whole move. It is for use after packet 19's evidence is reviewed. It ran on 2026-11-03 (trial 121) and on 2026-11-04 (trials 213, 411 to 413), above.
-- **Ledger:** not a gap. Every one of the 99 objects in `lichuan_objects.json`, `6040`, `2301` and `2302` included, keeps whole-object `coverage` false by design, because the ledger is a documentary dictionary with no command-coverage field. Command coverage is recorded in the [coverage matrix](../../coverage.md).
+- **Ledger.** The [operation map](../../reference/lichuan_operations.json) tracks command coverage separately from the [object dictionary](../../reference/lichuan_objects.json). See also the [coverage matrix](../../coverage.md).
 - `AxisSession` is 23,544 bytes after packet 21; the bench routes allocate it from the heap.
 
 ## Sibling refresh

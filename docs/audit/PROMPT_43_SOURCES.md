@@ -96,9 +96,11 @@ fields which the CAN application does not emit.
 
 Read `examples/common/ProbeConsole.cpp` (version/profile/config dispatch,
 `ProbeConsole::poll` and typed value output) and [the CLI contract](../cli_contract.md).
-The established identity is `schema:"motorcontrolcan.console/1"`, `protocol:3`,
+At entry the identity was `schema:"motorcontrolcan.console/1"`, `protocol:3`,
 `profile:"lichuan_c"`, product `MotorControl-CAN`, generated version and
-`operation_capacity:2`. This is not RS protocol-3 wire compatibility.
+`operation_capacity:2`. The [Python client](../../scripts/bench_probe.py)
+requires an even capacity from 2 through `MAX_OPERATIONS` in the version
+reply. Protocol number 3 alone does not establish RS compatibility.
 
 Request/operation/original-command IDs are uint32 JSON integers. Wide raw values,
 timestamps and exact numbers are decimal strings; unknown is null. Local replies

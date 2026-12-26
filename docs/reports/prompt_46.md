@@ -23,13 +23,14 @@ existing source/firmware/physical gates remain with their owners.
 - Profile-local object/PDO policy keeps Lichuan2300 distinct from NanoJ Control,
   absent EPOS4 rel13740, and four/eight-set capacities outside common axes.
 
-The operation checker reconciles191 public overloads in28 families against code,
-registered tests, working CLI bridges and six offline Python plans. It retains
-all202 EDS entries and53 manual obligations:192 typed reads,15 narrow settings,
-22 conditional manual workflow facets. Original semantic/hardware flags remain
-independent. Four scalar read obligations605D/2301/2302/607A remain explicitly
-pending with their owning prompts; this stage does not claim to implement them.
-Their descriptor/action use is not a standalone typed read.
+At prompt 46 the operation checker reconciled 191 public overloads in 28 families
+against code, registered tests, CLI bridges and six offline Python plans. The
+202 EDS entries and 53 manual obligations included 192 typed reads, 15 narrow
+settings and 22 conditional manual workflow facets. The semantic and hardware
+flags are independent. Of the four then-pending reads, [prompt 33](prompt_33.md)
+added `607A` and [P1](P1.md) added `605D`. The [driver tracker](../prompts/driver/PROGRESS.md)
+records 194 typed reads, 15 narrow settings and 23 manual workflows. Standalone
+`2301` and `2302` reads remain with P5. Action use alone does not satisfy them.
 
 The generated report previously claimed zero actions and only one workflow;
 separate operation facets now name actual conditional paths while retaining
@@ -112,8 +113,8 @@ independent headers, core-only and Lichuan consumers under C++11 and C++17/no-RT
 and run the copied module example without SDK/stack/Python/reference/test trees.
 The core's always-built Lichuan sources do not imply a second profile option.
 Physical drive qualification and new protocol/profile implementations are not
-performed. Next work is qualification47-48 and release/package review49, keeping
-pending earlier rows visible.
+part of this review. [Prompt 47](prompt_47.md), [prompt 48](prompt_48.md)
+and [prompt 49](prompt_49.md) later covered hardware, load and packaging.
 
 
 Routine commit/push stays on main. The existing automatic workflow must verify
@@ -181,7 +182,7 @@ bytes read have SHA-256 `66fe32f15ab0bcbf9a008d0d0da8ffe395064c6716edcb3f3b28907
 See docs/audit/PROMPT_46_CONTRAST_SOURCES.md for pages and hash limits. No vendor
 artifact was replaced. Fixtures remain excluded from installation/profile inventory;
 Lichuan remains the one always-built profile. Existing source, firmware and physical
-gates and four pending standalone reads stay distinct from this audit's software fixes.
+gates and outstanding standalone reads remain separate from this audit's software fixes.
 
 The consumer storage/capacities remain unchanged: one concrete move/read, one
 outstanding exchange and one retained result. No new scheduler, receiver or

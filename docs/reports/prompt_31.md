@@ -1,8 +1,13 @@
 # Prompt 31: conditional stop operations and owner integration
 
-**Reopened by audit W6.** [Packet 6](handoff_19_33/packet_6.md) delivered the owner half: per-channel urgent capacity, in-flight settlement, and the narrow `6040:00=000B` best-effort route. [Packet 7](handoff_19_33/packet_7.md) delivered the DEC-8 predecessors, `BestEffortStop`, `AxisSession` history and the pending-stop policy, so the predecessor and owner-handoff statements below describe the earlier contract. [Packet 10](handoff_19_33/packet_10.md) consolidated the control evidence, keeping stop's running-allowed predicate. This prompt stays Partial: Q02 and Q12 are open, and no drive has run these paths.
+**Reopened by audit W6.** [Packet 6](handoff_19_33/packet_6.md) delivered the owner half: per-channel urgent capacity, in-flight settlement, and the narrow `6040:00=000B` best-effort route. [Packet 7](handoff_19_33/packet_7.md) delivered the DEC-8 predecessors, `BestEffortStop`, `AxisSession` history and the pending-stop policy, so the predecessor and owner-handoff statements below describe the earlier contract. [Packet 10](handoff_19_33/packet_10.md) consolidated the control evidence, keeping stop's running-allowed predicate. Q02 and Q12 remain firmware and physical evidence questions.
 
-**Packet 16, 2026-11-03: physical scope not run.** [Packet 16](handoff_19_33/packet_16.md) prepared the attended bench `stop` route and rechecked the lifecycle above. No drive has been enabled, moved or stopped by this library. Still owed, in order: the DEC-8 rows, `000B` on a released state, a moving stop, and the live stack and service gap during each stop. A stop requested after `6060=1` but before an acknowledged `000F` sends best-effort `000B` to a drive whose power-up state this library never set ([stop guide](../stop_actions.md)).
+[Packet 16](handoff_19_33/packet_16.md) records moving stops, a failed
+deadline case and the retest on two CL86-C specimens. The drive reports and
+task-stack measurements do not measure shaft travel or holding torque.
+[P1](P1.md) added the signed `605D` read. Its raw value confers no stop
+guarantee. Keep the S57 pre-target movement and S58 stop uncertainty open.
+See [stop admission](../stop_actions.md) for the applicable paths.
 
 The [joint review of prompts 31 and 32](prompt_32.md#follow-up-review)
 rechecked the stop and counter paths through the owner. Both prompts stayed
@@ -19,7 +24,7 @@ changed no implementation or verification input.
 
 ## Delivered scope and remaining gates
 
-**Partial.** The source-backed, conditional position-mode stop lifecycle is
+**November 2 scope.** The source-backed, conditional position-mode stop lifecycle is
 implemented through the real owner. It does not complete unsupported native
 transitions or qualify firmware/physical stopping. Inherited prompt 24 Q20 and
 prompt 30 enable/release obligations remain unchanged. No unsupported stub,

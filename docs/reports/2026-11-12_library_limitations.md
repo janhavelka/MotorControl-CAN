@@ -1,5 +1,15 @@
 # Library limitations and flexibility options (2026-11-12)
 
+**Historical inventory at `4a976a6`.** The numbered limitations and proposed work describe that revision. The following changes supersede the corresponding entries. Use [driver progress](../prompts/driver/PROGRESS.md) for qualification.
+
+| Sections | Subsequent evidence |
+| --- | --- |
+| 1–3 | [Common axis operations](prompt_64.md), [installable bus package](prompt_65.md) and [raw protocol domains](prompt_63.md) were added. Raw routing does not supply another drive profile. |
+| 4–5 | [Motion changes](prompt_52.md), [independent axes and group stop](prompt_53.md), and [mode and release APIs](prompt_57.md) exist. A confirmed simultaneous start remains open. |
+| 6–7 | [Storage placement](prompt_53_storage.md), [measured throughput](prompt_56.md), [SYNC trials](2026-11-16_hil_campaign.md) and [observation timing](prompt_73.md) replace the original limits. |
+| 8–9 | [P1](P1.md) and [P2](P2.md) distinguish host behavior from physical results. [Save and restore](prompt_61.md) and [alarm-clear trials](../fault_reference_actions.md) ran on specific firmware. |
+| 10–11 | [Console records](prompt_58.md), [runtime inventory](prompt_75.md) and [P7](P7.md) supersede the early software and evidence lists. |
+
 Read-only review of `main` at `4a976a6` (prompts, progress, backlog, the 2026-11-12 reports and the code in `include/`, `src/`, `adapters/`, `examples/`, `test/`).
 Line numbers are at that commit; nothing was built, flashed or sent, and no other file was changed.
 
@@ -55,14 +65,14 @@ refuses. For example, a UI task on the second core cannot call `requestMove` dir
 
 ## 2. Protocols and buses
 
-**2.1 CANopen only.** `Protocol::PROPRIETARY` is only a label; no non-CANopen code exists. For example, ODrive
+**2.1 CANopen at `4a976a6`.** `Protocol::PROPRIETARY` is only a label; no non-CANopen code exists. For example, ODrive
 CANSimple, VESC or moteus drives cannot be used.
 - Kind: Missing (listed as later candidates, no prompt).
 - Change: one protocol backend at a time, with its own codecs and uncertainty rules, plus the owner split (1.3). Cost:
   high per protocol.
 - Evidence: `include/MotorControlCAN/Endpoint.h:16-19`; `docs/multidrive_decision.md:23-24`.
 
-**2.2 The host cannot send PDOs or SYNC.** The owner sends only SDO and NMT frames. For example, you cannot send a new
+**2.2 Before the SYNC and RPDO work.** The owner sends only SDO and NMT frames. For example, you cannot send a new
 target by RPDO, or a SYNC pulse to start two drives together.
 - Kind: Planned (prompt 51; M13, F16).
 - Change: add RPDO and SYNC send kinds with their own timing and bookkeeping. Cost: medium code, plus bench trials,
@@ -83,7 +93,7 @@ CAN controller. For example, splitting a machine across two CAN buses is unteste
   external controller. Cost: medium, with a new adapter for an external controller.
 - Evidence: `examples/common/EspProbeMain.cpp:38-41`; `adapters/twai/README.md:31`.
 
-**2.5 A stuck SDO route costs an MCU restart; the host must be the only SDO client.** After an unclear SDO exchange
+**2.5 SDO recovery before prompt 55.** After an unclear SDO exchange
 (timeout, unexpected reply) the channel is blocked, and the only way back (a "drain marker") rests on a drive fact not
 yet proven (Q18). For example, on 2026-11-04 four such events each needed an MCU restart. The same rule assumes no
 other tool, such as a PC configuration program, talks SDO to the drive at the same time.
@@ -132,7 +142,7 @@ new position every 1 ms. Other mode numbers were never tried (D17).
   Cost: a new timing and watchdog contract.
 - Evidence: backlog D17; `docs/multidrive_decision.md:75`.
 
-**4.2 No change to a running move or velocity run.** Immediate update (controlword bit 5) is refused, a velocity run
+**4.2 Before the motion-change APIs.** Immediate update (controlword bit 5) is refused, a velocity run
 has one rate, and a move cannot be given a new target. For example, you cannot speed up a running move.
 - Kind: Planned (prompt 52; F01 to F16), blocked by facts the manuals do not give.
 - Change: first F02 (measure a rate change) and F03 (a velocity change step, closed by default), then F05 to F09 for
@@ -154,7 +164,7 @@ not possible.
   range; a renewable run lease for long runs. Cost: review work; long runs depend on host-loss behavior (8.5).
 - Evidence: `include/MotorControlCAN/VelocityOperation.h:13`; `include/MotorControlCAN/profiles/lichuan_c/Velocity.h:17-34`; `src/profiles/lichuan_c/Velocity.cpp:127`.
 
-**4.5 No negative velocity.** A negative rate needs a record with `reverseQualified`, and the attended experiment
+**4.5 Reverse gate before the November 13 probe.** A negative rate needs a record with `reverseQualified`, and the attended experiment
 forbids it. For example, a reverse conveyor run is refused.
 - Kind: Rule (your instruction, F15) and Drive (one source says `60FF` is signed, another unsigned, Q03).
 - Change: measure reverse once (Q03) and issue a reverse record; the code path already exists. Cost: one bench series.
@@ -167,7 +177,7 @@ is 10,000 pulses the absolute range is +-100 turns.
 - Change: nothing for rpm; the existing host origin already lets you shift the position window.
 - Evidence: `Position.cpp:12-15`; `Position.h:199-200`.
 
-**4.7 No typed mode switch.** Enable writes no mode, and only a velocity record that allows a mode change writes
+**4.7 Mode switching before prompt 57.** Enable writes no mode, and only a velocity record that allows a mode change writes
 `6060=3`. The example and bench code send other `6060` writes as raw work. For example, going back from velocity to
 position needs your own raw `6060=1` write.
 - Kind: Accidental (a gap between operations).
@@ -193,7 +203,7 @@ installed core has no axis limit.
 - Evidence: `adapters/canopennode/SdoClient.h:50`; `adapters/owner/CanBusOwner.h:24`, `:375`; `examples/common/ProbeApp.h:359`
   (lines at `4a976a6`; these files are being edited in the working tree now).
 
-**5.2 No group stop.** Each axis has its own stop and its own urgent slot, but there is no "stop all" with a combined
+**5.2 Before group stop.** Each axis has its own stop and its own urgent slot, but there is no "stop all" with a combined
 result. For example, after a fault on axis A, your code must stop B, C and D itself and track each result.
 - Kind: Planned (M02, M12, prompt 53).
 - Change: a group stop made of per-axis stops, successful only when every axis is seen stopped. Cost: low to medium;
@@ -225,7 +235,7 @@ record has its own buffer. For example, the S2 runs 2 axes on the bench and abou
   bench arena). Cost: low, host tests. B05 (fewer evidence copies) is a contract change.
 - Evidence: `examples/common/AxisSession.h:697-746`; backlog B01 to B06 (sizes from the S2 memory report, not re-measured).
 
-**6.2 PSRAM is not used and untested.** Both firmware configs turn PSRAM off, and the TWAI driver refuses storage
+**6.2 Storage before the PSRAM option.** Both firmware configs turn PSRAM off, and the TWAI driver refuses storage
 outside internal RAM. The S3 placement plan needs no core change, but there is no S3 board. For example, a 20-axis S3
 build exists only on paper.
 - Kind: Planned (prompt 53) and missing hardware.
@@ -260,29 +270,20 @@ the slot count.
   proof after bus-off and missing ACK must be redone.
 - Evidence: `TwaiAdapter.cpp:148-155`; `CanBusOwner.h:26-29`; `adapters/owner/CanBusOwner.cpp:443-496`.
 
-**7.2 Motion is watched by SDO polling only.** Each observation cycle is 7 SDO reads one after another, not one
-snapshot, and motion never uses PDO samples. A move shorter than one cycle never shows "complete" and ends at its
-deadline as "not observed". For example, a 5-pulse jog that finishes in 10 ms, with a 50 ms cycle, reports not
-observed.
-- Kind: Rule (PDO sample freshness not proven, D11) and Planned (M08).
-- Change: TPDO-based observation once a sample freshness rule is measured (D11, Q17). Cost: medium, with evidence work.
-- Evidence: `Position.h:109-111`, `:135-140`.
+**7.2 Sequential observations can miss motion.** The original seven SDO reads spanned an interval.
+A short move might finish between samples, leaving insufficient evidence to call it observed.
+[Prompt 73](prompt_73.md) added checks on binding, freshness, ordering and progression for TPDO evidence.
+Incomplete reports fall back to SDO. The measured TPDO1 map lacks `2100` and `606C`.
 
-**7.3 One bad bus event stops all sending.** A frame nobody acknowledges is retried by the hardware forever and blocks
-all sending until your code starts an owner recovery. One dropped received frame (16-entry buffer) also stops sending.
-For example, if the cable is unplugged during a read, every later frame, stops included, waits for that recovery.
-- Kind: Rule (no hidden drop or resend) and controller behavior.
-- Change: an application watchdog that starts owner recovery, and a deeper receive buffer where RAM allows. Cost:
-  recovery invalidates routes and evidence.
-- Evidence: `adapters/twai/TwaiAdapter.h:80-82`; `TwaiAdapter.cpp:123-126`; `adapters/twai/IdfTwaiDriver.h:24-26`.
-- Update 2026-11-18 (prompt 55, host-tested): the owner now reports a frame with no final TX report within its TX
-  lifetime (default 100 ms from the SDK submission) as expired, once, and enters NO_LISTENER. Ordinary work is then
-  refused at once with nothing sent, while stops, urgent work and explicit markers stay admissible. A received or
-  ACKed frame ends it. The expired frame is never resent. Recovery is still the application's call: `recover()` is
-  the one restart entry point for TX expiry, bus-off and receive overflow, each kept as a cause, and nothing
-  restarts by itself (prompt 74 owns a restart schedule). After a retired recovery each route it left unresolved
-  with possible TX gets its reuse policy's one resync step once NO_LISTENER has ended. The unplug trial on the S2
-  (connector out for 10 s, drives released) is pending.
+**7.3 Missing acknowledgements can stall transmission.** In the original review a pending
+hardware retry could occupy the transmitter. Receive overflow requires separate recovery.
+[Prompt 55](prompt_55.md) subsequently measured a disconnect of about 38 s on the S2.
+The owner expired the TX at 100 ms and restarted once. A subsequent expired marker left
+the controller when the cable returned. Its unmatched response did not complete a request.
+The owner issues no replay, although expiry alone cannot cancel a frame in hardware.
+[NO_LISTENER](../adapters/twai_sdk.md#tx-lifetime-no_listener-and-restart-prompt-55)
+blocks ordinary admission. Stops, explicit markers and urgent work remain admissible.
+Admission does not establish delivery.
 
 ## 8. Safety and recovery rules (refused on purpose)
 
@@ -294,7 +295,7 @@ detected. For example, a replacement drive with different firmware stops moving 
   Cost: each firmware still needs measuring; risk of a false "same firmware" claim.
 - Evidence: `Position.h:113-118`, `:146-155`, `:179`; `Settings.h:19`.
 
-**8.2 Enable is experiment-only; there is no release.** The enable gate has only CLOSED and ATTENDED_EXPERIMENT. There
+**8.2 Before the regular enable and release APIs.** The enable gate has only CLOSED and ATTENDED_EXPERIMENT. There
 is no release (free shaft) command, because no manual pairs a command with that effect. For example, you cannot
 de-energize the motor to turn it by hand; only a quick stop happens to release it.
 - Kind: Rule and Drive (documentation gap D-17).
@@ -339,7 +340,7 @@ other uploads need a one-use grant. For example, you cannot casually read any ob
 
 ## 9. Configuration and persistence
 
-**9.1 Save and factory restore never ran on a drive.** Both are one-attempt operations and host-tested; no live save or
+**9.1 Save and factory restore before the December bench work.** Both are one-attempt operations and host-tested; no live save or
 restore was done, and an ACK does not prove a value survives power-off. For example, you cannot rely on a saved ramp
 after a power cycle.
 - Kind: Missing evidence (Q15).
@@ -364,7 +365,7 @@ subdivision; outputs are gated. For example, you cannot change the holding curre
 
 ## 10. Console/CLI and examples
 
-**10.1 The console cannot create evidence records.** Moves, velocity, homing and enable need records that firmware code
+**10.1 Before console-created records.** Moves, velocity, homing and enable need records that firmware code
 supplies through `set...Prerequisites`; typing cannot create one. For example, a new user with only the console cannot
 move a motor.
 - Kind: Rule.
@@ -399,7 +400,7 @@ not run. There is no S3 or P4 board and no sustained-load or electrical test.
 - Kind: Planned (47, 48, 54; H02, T04).
 - Evidence: `README.md:41`; `docs/prompts/PROGRESS.md:106-113`.
 
-**11.2 Never run on a drive at all.** Homing, alarm clear, digital outputs, the `2500` loop-select write, save and
+**11.2 Untried at this checkpoint.** Homing, alarm clear, digital outputs, the `2500` loop-select write, save and
 factory restore.
 - Kind: Missing evidence (H03).
 - Evidence: `docs/prompts/PROGRESS.md:80-98` (rows 21, 22, 32, 36, 39); backlog H03.
@@ -433,4 +434,4 @@ protocols (1.3).
 
 **Correction (2026-11-12, later the same day).** The host-TX figure of about 1000 frames/s is tick arithmetic, not a measurement. Retained night traces show that during SDO work a service pass ran only about every 3 ms, so the host sent at most about 300 frames/s; see the [host throughput report](2026-11-12_host_throughput.md) and [prompt 56](../prompts/archive/v2/56_host_throughput.md). The text above is kept as written.
 
-**Measured (2026-11-19, prompt 56).** On the S2 bench with both drives ([records](../bench/20261119-p56-baseline/)), the drive's reply came 0.16 to 0.26 ms after the TX-done callback (mean 0.20 ms). The owner task ran 1000 passes a second only when idle; during a two-node read soak at 160 MHz it ran 298 a second with a mean pass of 2.7 ms, so one SDO read took 5.76 ms from admission to completion and the host sent about 100 frames a second. With a 16 KB instruction cache, 240 MHz, change C and the event wake (image `d89fddd4`), the same soak ran 419 passes a second and a read took 4.22 ms. The limit is the owner pass, which is bound by instruction fetch from flash, not the drive and not the 1 ms tick; see [prompt 56's report](prompt_56.md).
+**S2 follow-up.** The [November 19 measurements](prompt_56.md) gave 298 passes/s and 5.76 ms per read at baseline, then 419 passes/s and 4.22 ms per read on `d89fddd4`. Owner changes, CPU frequency, instruction cache and event wake differed. These rates apply to those images and that read load. They do not establish an axis limit or a single limiting mechanism.

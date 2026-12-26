@@ -16,7 +16,7 @@ Measured literal bytes come from `docs/bench/20261102-nmt-pdo-node1/rx.txt`. Und
 
 Read ownership on the corrected ledger is pinned: 19:30, 20:9, 21:23, 22:33, 31:1, 32:2, 33:1, 35:1, 36:6, 38:89, 39:1, plus 6 null, total 202. This packet took on no communication or PDO reads, and no row is orphaned.
 
-A mutation check compiled 21 mutated production copies. 19 were caught, one survivor exposed a gap that was closed, and the other two survivors change nothing observable.
+The mutation review reported 19 catches, one gap subsequently closed and two changes with no observable effect. Those categories do not reconcile with the recorded total of 21 copies, so no mutation score is established.
 
 ## Recorded contract changes
 
@@ -24,7 +24,7 @@ A mutation check compiled 21 mutated production copies. 19 were caught, one surv
 
 ## Owed to packet 11 and open
 
-- Run the bounded typed acquisition live and compare it with the retained raw replies.
+- [Packet 11](packet_11.md) later completed typed identity (9 of 9 with `MEASURED_U8` per node) and matched all 30 readiness fields on both nodes.
 - `603F`, `1001`, `1003`: first read of each records LED fault state before and after. **Done for `1001` and `603F`** in the attended session (trial 101, node 1, both 0, LED off before and after). `1003` was first read unattended on 2026-11-03 through the `readiness-history` route (trials 128 and 129): `1003:00=0` on both nodes, `1001` and `603F` 0 before and after. The LED was not observed, so its part stays owed.
 - On interval-only S2 receive, `receiveFrame` drops the bounds before `recordSdo`, so a confirmed channel's `ordinarySdo` stays false until an exact NMT observation. This is conservative and pinned by `sdo_transfer_test`. Packet 11 should expect accepted uploads to work and other ordinary work to refuse there, and decide from the trace whether that needs changing.
 - The bench's identity plan must select MEASURED_U8 to succeed on these specimens.

@@ -3,12 +3,13 @@
 **Status, 2026-12-08.** Software complete; the prompt is archived. The sections below are dated records. Release
 is no longer absent: prompt 57 added `prepareRelease` with its release table, tested in
 `test/release_action_test.cpp`. Both specimens ran enables from 2026-11-03 and regular releases in prompt 66's
-2026-12-05 soaks. The experiment-option release trials belong to prompt 57; the Q02/Q03 gates stay in backlog D02,
-D05 and H03.
+2026-12-05 soaks. [P1](P1.md) subsequently reviewed seven release experiments.
+Mode-specific behavior, independent stop travel and holding torque remain open.
 
 **Reopened by audit W8.** [Packet 10](handoff_19_33/packet_10.md) added `interpretStatusword`, which `getStateInterpretation` now calls, with the reviewed `2100` masks beside it.
 
-**Resumed by packet 15, 2026-11-03.** [Packet 15](handoff_19_33/packet_15.md) added `prepareEnable`, `AxisSession::requestEnable` and `noteActionWithdrawal`. The enable gate is closed by default: only an attended trial opens it. **No specimen has run it.** `prepareRelease` stays absent, because no source establishes a release command. An `enable` bench route was added later in `01190cf`; it has not run. Prompt 30 stays Partial. Gates: local full verifier and firmware gates; CI passed at `3b0ce14`. Statements below that the enable lifecycle is pending describe the earlier contract.
+**Resumed by packet 15, 2026-11-03.** [Packet 15](handoff_19_33/packet_15.md) added `prepareEnable`, `AxisSession::requestEnable` and `noteActionWithdrawal`. At that point only an attended trial could open the gate. The bench route followed in `01190cf`. [Prompt 57](prompt_57.md) later added the conditional `MEASURED` path.
+[Packet 15](handoff_19_33/packet_15.md) records the attended enables and the bit 10 fix. Gates: local full verifier and firmware gates; CI passed at `3b0ce14`. Statements below that the enable lifecycle is pending describe the earlier contract.
 
 The [29/30 audit](prompt_30.md#follow-up-review) rechecks the original
 assignment, implementation and source gates, adding direct overlap and real

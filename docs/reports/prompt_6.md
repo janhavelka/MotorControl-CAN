@@ -104,8 +104,7 @@ Measured x64 Release `sizeof`: `ServiceWork=112`, `ServiceEvidence=104`, complet
 owner `1384` bytes. Fixed storage and absence of allocation/clock/I/O in the pure
 core and proof adapter were inspected in source. Host test reporting uses I/O.
 No peak-stack, heap-profiler, embedded memory, timing or hardware measurements
-were made. No SDK/firmware build was attempted. The repository currently has no
-CI workflow; no remote passing CI result is claimed.
+were made. No SDK/firmware build was attempted. The repository had no CI workflow at this checkpoint.
 
 `python scripts/check_promptset.py` passes all 50 stages/35 requirements,
 the complete 99-index/202-entry/53-function ledger and all 134 original artifact
@@ -141,13 +140,11 @@ Implementation and accompanying documentation are committed as
 execution branch. Fresh fetch confirmed 0 ahead / 0 behind and a clean tree.
 Both INDEX before commit and HEAD after commit passed all 134 original artifact
 hash checks. GitHub returned no commit statuses or pull-request workflow runs
-for that exact commit; the repository defines no workflow to dispatch, so remote
-CI is unavailable rather than passed. No required local check remains failing.
+for that exact commit. No repository workflow existed at the time. No required local check remains failing.
 
 This final delivery note records that verified implementation checkpoint; it
 changes no executable source. It is committed and synchronized on the same
-branch under the ordinary handoff procedure. Prompt 6 is Complete; prompt 7
-remains Pending.
+branch under the ordinary handoff procedure. [Prompt 7](prompt_7.md) subsequently integrated the proof.
 
 ## Fresh independent audit
 
@@ -206,8 +203,7 @@ Fresh verification:
 Only documentation and public comments changed after these behavioral checks;
 the native proof is unchanged. The audit is committed and synchronized on
 `promptset/motorcontrol-can`, with a fresh upstream comparison at handoff.
-No remote CI was dispatched for this documentation-only correction; this
-repository still defines no CI workflow. No sibling or hardware action occurred.
+This correction predated [prompt 8’s CI workflow](prompt_8.md). No sibling or hardware action occurred.
 Prompt 6 remains Complete. Real controller retirement, ambiguous-route recovery,
 production arithmetic and manufacturer motion sequences remain explicitly
 assigned to later prompts, rather than counted as implemented by this audit.

@@ -57,7 +57,8 @@ are the consumed artifacts; their firmware/wiring/physical gates remain inherite
   and relocated package consumers include all new application files. Installed
   C++11 core and optional SDK boundaries remain unchanged.
 
-`motor-release` is caps-only gated by D-17. `motion stored` is caps-only gated:
+[Prompt 57](prompt_57.md) later connected `motor-release AXIS_ID` to
+`prepareRelease`. [P1](P1.md) records its admission limits and trial evidence. `motion stored` is caps-only gated:
 native `REUSE_STORED` verifies and updates differences, while stored-only semantics
 do not exist. Qualification install/revoke command shapes remain caps-only native
 evidence obligations under35/36; an application supplies exact measured records,
@@ -123,8 +124,8 @@ Commit/push the checked complete milestone on the existing execution branch, ver
 automatic required CI on that exact commit, then merge into `main` as explicitly
 authorized and verify synchronization/final CI. GitHub main is unprotected with no rulesets (inspected read-only); a safe fast-forward preserves the exact tested SHA. The final handoff identifies actual
 SHA/run status; no earlier green commit substitutes. Continue on `main` until version0
-is finished, without new branches. Next executable software work is prompt43's
-independent Python console/evidence client. Existing hardware/source obligations
+is finished, without new branches. [Prompt 43](prompt_43.md) subsequently added the
+independent Python console and evidence client. Existing hardware/source obligations
 remain visible in coverage/backlog rather than being called solved by this parser.
 
 ## Follow-up review

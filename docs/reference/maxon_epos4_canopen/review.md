@@ -1,7 +1,8 @@
 # maxon EPOS4 CANopen evidence review (family code EP)
 
-Reviewed 2026-11-19 from the originals in [vendor](vendor/) (see [SOURCES.json](SOURCES.json)). Those
-originals are local-only and not in the repository; the [pack README](README.md) says how to obtain them.
+Reviewed 2026-11-19 from the local originals listed in [SOURCES.json](SOURCES.json).
+The `vendor/` directory is local-only. The [pack README](README.md) explains how
+to obtain those documents. A checkout alone cannot reproduce the page checks.
 This is a document review only. No drive, firmware, EPOS Studio or vendor tool was run, and nothing
 here is a hardware observation. Citations are `<source id> p<one-based PDF page>`. For EPFW and the
 other maxon manuals the PDF page number equals the printed page number after the chapter prefix

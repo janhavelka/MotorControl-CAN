@@ -148,7 +148,7 @@ map, backlog, coverage, roadmap, progress and CHANGELOG accompany the tooling.
 No verified private reporting channel exists yet; SECURITY records that release
 gap without inventing an address. No source API, profile, hardware workflow or
 new runtime abstraction was added. Prompts 12 and 27–28 retain their generation
-and firmware responsibilities. Prompt 9 is next.
+and firmware responsibilities. [Prompt 9](prompt_9.md) followed with status and units.
 
 ## Fresh independent audit of prompts 7-9
 

@@ -14,9 +14,9 @@ No independent shaft observation was available.
 
 - 06-12: disabled mode-display probes on node1 and explicit mode3 restoration.
 - 14,21,23: premature velocity-change refusal/capture overflow, enabled-state
-  refusal, then one unconfirmed best-effort stop. Node1 remains quarantined
-  until an external server-session boundary is established; MCU reset does
-  not establish that boundary. The90-second watch27 saw no boot-up.
+  refusal, then one unconfirmed best-effort stop. Node 1 remained quarantined
+  for this session. An MCU reset alone cannot establish an external server-session
+  boundary. The 90-second watch in run 27 saw no boot-up.
 - 20/30: explicit temporary TPDO1 type1 settings, host SYNC disarmed, no save.
 - 31: successful node2 positive30-to60rpm velocity change and original timed stop.
 - 41,51/52,60,68,76,84,92,100: position cases1-8, respectively.

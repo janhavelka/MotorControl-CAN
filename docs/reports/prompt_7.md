@@ -111,12 +111,9 @@ workflow, board example or catalogue generator was added; each retains its owner
 The same small core functions and concrete proof contexts were reused without
 new runtime abstractions. No firmware build or physical CAN activity occurred.
 
-Prompt 8 is next. Its central verifier/CI/Doxygen gate remains pending, as do
-production units, services, profiles, controllers and all physical qualification.
-There is no repository workflow to dispatch for this packaging milestone;
-remote CI is unavailable rather than passed. The commit containing this report
-is committed/pushed on the existing execution branch; its exact ID and fresh
-remote ahead/behind comparison are recorded in the final handoff.
+The original packaging revision predated CI. [Prompt 8](prompt_8.md)
+added verification, documentation and CI gates. Its results apply to the
+revisions it tested.
 
 ## Fresh independent audit of prompts 7-9
 

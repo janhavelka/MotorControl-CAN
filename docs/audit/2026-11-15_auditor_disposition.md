@@ -1,13 +1,19 @@
-# Independent promptset audit: current disposition
+# Independent promptset audit of 15 November 2026
+
+These 125 dispositions refer to the November 2 audit. The original prompt numbers
+belong to [version 2](../prompts/archive/v2/README.md). See the
+[driver progress table](../prompts/driver/PROGRESS.md) for the current CL86-C scope.
+Later software work closed the descriptor, contrast and packaging findings
+recorded in the linked reviews. Hardware qualification remains separate.
 
 Reviewed on 15 November 2026 against `main` at
 `efba7186087f57deb0facb771f524633d0778c3f`, plus the corrections delivered with
 this report. The initial tree/index were clean; `origin/main` matched after
-fetch. Work remains on `main` under the user's version0 override.
+fetch. The November review used `main` under the user's version0 override.
 
 The substantial external audit is
 [PROMPTSET_AUDIT.md](../prompts/PROMPTSET_AUDIT.md).
-Its **125 distinct numbered findings** were checked individually against current
+Its **125 distinct numbered findings** were checked individually against the November 15
 declarations, implementations, callers/tests and relevant original evidence.
 There is no D-18 in that source; none was invented to fill the numbering gap.
 Its findings and historical verification record are preserved, not rewritten as
@@ -39,7 +45,7 @@ in a new generic audit prompt.
 
 | ID | Current verdict | Evidence and disposition |
 | --- | --- | --- |
-| G-01 | Resolved | `SEQUENCE.json` and prompt 38 depend on 24/37, not 18. The real `check_promptset.py:ancestors` guard prevents 18 from becoming a candidate prerequisite. Prompts 49/50 explicitly retain Q17 without claiming remapping complete. Existing `PdoConfiguration` code remains a narrow subset; general remapping is still prompt 18. |
+| G-01 | Resolved | `SEQUENCE.json` and prompt 38 depend on 24/37, not 18. The November `check_promptset.py:ancestors` guard prevented 18 from becoming a candidate prerequisite. Prompts 49/50 explicitly retain Q17 without claiming remapping complete. At review, `PdoConfiguration` handled a subset. See [P4](../prompts/driver/PROGRESS.md) for current PDO work. |
 | G-02 | Resolved contract; stale navigation corrected here | COMMON defines usable consumed artifacts and owned completion separately from inherited gates; PROGRESS has an inherited-gates column. Sequence 43 depends on 40; 44 depends on 42/43. Current 23 is Complete with Q20 inherited, while 29 retains conditional acquisition scope. Corrected the stale “23 remains Partial” owner guide, 50/71/72 range disagreement, copyable branch instructions and current resume point. Do not re-run completed prompts merely because README links prompt 1. |
 | G-03 | Resolved instructions; evidence obligations remain | Prompts 31-36 explicitly route early evidence through 29 or manufacturer clarification. Prompt 47 depends on 29/44/45, not 46, and separates fixture readiness from software. The current homing/mode/scale gates remain; no host simulation is promoted to firmware evidence. |
 | G-04 | Resolved original missing-platform defect | `EspProbePlatform`, `EspProbeMain`, `FirmwareBoard`, `IdfTwaiDriver` and `examples/s2_bench` now implement the S2 path. `IdfTwaiDriver::refreshReceiveBoundary` bounds reception using supplied driver/FIFO evidence; it does not call processing time physical arrival. Pinned S2/S3 compile/stack gates and retained bench records exist. An S2 result is not S3/P4 qualification; prompt 67 owns further MCU qualification. |
@@ -59,9 +65,9 @@ in a new generic audit prompt.
 | ID | Current verdict | Evidence and disposition |
 | --- | --- | --- |
 | N-01 | Partial at entry; corrected here | AGENTS/CONVENTIONS already distinguish implementation and gates, but `architecture.md` still claimed no installed driver and future CLI/startup; `reference/drive_contrasts.md` still claimed no driver or matched specimen. Updated those introductions to current implemented scope with links to coverage and exact qualification limits. |
-| N-02 | Partial at entry; corrected here | PROGRESS had regained a reverse-chronological preamble and its “Next ready” still said 45 after 45 completed. Replaced the preamble/next-work section with current state, retained the table/reports, and shortened the three oversized history rows without removing their obligations. README/COMMON/START_HERE now agree on the active 72-file sequence and main-branch override. The existing prompt checker rejects the specified mojibake sequences; no byte conversion of originals was performed. |
+| N-02 | Partial at entry; corrected here | PROGRESS had regained a reverse-chronological preamble and its “Next ready” still said 45 after 45 completed. Replaced the preamble/next-work section with current state, retained the table/reports, and shortened the three oversized history rows without removing their obligations. README/COMMON/START_HERE now agree on the then-active 72-file sequence and main-branch override. The existing prompt checker rejects the specified mojibake sequences; no byte conversion of originals was performed. |
 | N-03 | Resolved | `canopen_services.md` describes actual `SdoClient::receive` network dispatch, consumed/unmatched semantics, observer history and bus-off/boot invalidation. It no longer claims event decoding awaits prompt 15. Current `CanBusOwner::receive` and `SdoClient::receive` agree with that description. |
-| N-04 | Resolved original NMT claim; residual state wording corrected | Owner SDO/NMT paths share transport evidence (`TransportTxId`, `admitNmt`, `transmitNmt`); service abort and healthy streak tests exist. Corrected the obsolete prompt-23 Partial claim. Future SYNC/RPDO traffic and concurrent application controls remain separately assigned, not implied by the sentence about one receiver. |
+| N-04 | Resolved original NMT claim; residual state wording corrected | Owner SDO/NMT paths share transport evidence (`TransportTxId`, `admitNmt`, `transmitNmt`); service abort and healthy streak tests exist. Corrected the obsolete prompt-23 Partial claim. [P4](../prompts/driver/P4_sync.md) separately covers SYNC/RPDO and pending-start requirements. A single receiver alone does not establish them. |
 | N-05 | Resolved | `architecture_plan.md` now names common console code, native entry and coverage ownership; `architecture.md` correctly describes the root common-plus-Lichuan target. Corrected its remaining stale implementation introduction in this pass. A planned tree is explicitly not a delivered-file inventory. |
 
 ## Changes applied and larger work retained
@@ -83,22 +89,21 @@ in a new generic audit prompt.
   close its required production cases. It already owns the needed small production
   seams, width/ramp/feedback cases and coverage checker. No second generic engine,
   placeholder profile or duplicate fixture family is requested.
-- **A-17:** extended prompt 49 with exact generator/initializer/consumer checks
-  and migration requirements for removing `ObjectDescriptor.ownerPrompt`. This
-  changes public layout, so it stays a reviewed package/API task rather than an
-  unannounced field deletion during this maintenance pass.
+- **A-17** was assigned here and closed by [prompt 49](../reports/prompt_49.md).
+  The public descriptors no longer carry `ownerPrompt`. The ledger retains ownership.
 - **C-05/DEC-3 and C-20/DEC-4:** extended prompt 55's existing work with actual
   `CanBusOwner::admitDrainMarker` ownership, duplicate/server/bridge premises,
   marker-value validation before reuse, finite no-listener probing, presence versus
   session readiness and no historical-result rewrite. Corrected its stale claim
   that FieldCore motors already retry. Application-accepted premises remain labeled
-  assumptions, not CiA guarantees. The configured recovery/stop/fault policy is
-  still requested; it is not implemented by these edits.
+  assumptions. [Prompt 55](../reports/prompt_55.md) subsequently added conditional
+  communication recovery. [Prompt 74](../reports/prompt_74.md) covers the example
+  policy. Neither establishes the Q18 route-reuse assumptions on hardware.
 
 The original DEC summaries are historical. In particular, “one transmission”
 means one application submission under the selected hardware-retry mode;
 neither FIFO ordering nor a marker value proves absence of every delayed duplicate.
-Current service contracts and the revised prompt 55 carry the complete boundary.
+See [the recovery report](../reports/prompt_55.md) for the later implementation limits.
 No vendor source bytes, EDS, generated device constants or firmware qualification
 flags were changed. No hardware was opened, flashed or exercised.
 

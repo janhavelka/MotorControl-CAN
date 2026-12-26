@@ -30,7 +30,12 @@ The Release integration checks covered the headless job, presence, supervised tr
 
 Before updating firmware, the two CL86-C drives on the recorded S2 fixture each completed the 22-transfer read-only actions snapshot. The running image reported source `126b416c`, UART at 3,000,000 baud and 100,000 microsecond response timeouts. Both drives reported zero 1001, 603F and 606C. Node 1 reported 2100=0011, 6041=8050 and position -1519. Node 2 reported 2100=0014, 6041=4050 and position 2209. Each record was explicitly released. These are pre-change measurements.
 
-The physical single-node cable pull and return remain deferred under the owner-absence rule. The observer action is to disconnect only one drive while the peer stays attached, confirm Degraded and Offline, observe the permitted probe cadence, reconnect, then capture Online and the peer's uninterrupted evidence. The longer policy soak belongs to prompts 66 and 71. [Deferred work](../prompts/README.md#deferred-to-owner-return)
+The [7 December unplug](../bench/20261207-attended/README.md) exposed a
+Degraded state with no further probes. [10 December](../bench/20261210-attended/README.md)
+run 330 reached Offline after the fifth miss. Run 348 on image O reached
+Online after explicit `reuse accept`. These separate observations leave
+automatic recovery, uninterrupted peer service and the sustained policy
+soak unproven.
 
 The first integrated S2 binary measured 1,055,232 bytes, 6,656 bytes beyond the original factory partition. The bench now selects the stock ESP-IDF 1500 KiB single-factory layout on its 4 MiB target. Its NVS, PHY and application offsets match the original layout.
 

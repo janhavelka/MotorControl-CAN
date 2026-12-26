@@ -1,5 +1,7 @@
 # PDO stream on the bench, 2026-11-06
 
+The following timings apply to the November 6 experiment. See [P7 services](P7_services.md) for subsequent TPDO, RPDO and SYNC observations and remaining qualification limits.
+
 The user asked for all relevant PDO testing on the two CL86-C drives: start the actual PDO stream, check that the setup works and whether it can be stopped, and document the timings and whatever else matters for later use of these drives. **One firmware identity, two specimens; nothing here qualifies a firmware, a production PDO capability or a sample.** It follows the [motion and stress report](2026-11-05_motion_and_stress.md).
 
 **Narrowed the same day** after the independent review of bench continuation [packet 6](bench_closure_18_33/packet_6.md): timing, stop and state claims below now state their bounds, and the deviations from the packet's limits are listed there. The earlier wording is in this file's Git history.
@@ -9,7 +11,7 @@ The user asked for all relevant PDO testing on the two CL86-C drives: start the 
 | Item | Value |
 | --- | --- |
 | Fixture | ESP-Prog-2 on COM15 (USB serial `94A990398B40`), ESP32-S2, TJA1051, two CL86-C, nodes 1 and 2, 1 Mbit/s, motors fixed to the table, shafts free |
-| Drive state at the start | Both drives powered since the user's power cycle of 2026-11-05 15:36Z, both in NMT Pre-operational. Node 1 enabled and holding at 4728 (`6041=0037`), node 2 released at 821 (`6041=4050`, `2100=0014`) |
+| Drive state at the start | Both drives powered since the user's power cycle of 2026-11-05 15:36Z, both in NMT Pre-operational. Node 1 reporting enabled at 4728 (`6041=0037`), node 2 released at 821 (`6041=4050`, `2100=0014`) |
 | Images | `4eb7683` ([upload](../bench/20261106T1300Z-s2-upload/build.json)) for the first three sessions; `56e12ae` ([upload](../bench/20261106T1309Z-s2-upload/build.json)), with the watch fix below, for the rest. Both built from a clean worktree and checked by ping against the build record |
 | Tools | New in `4eb7683`: the bench firmware's `N`, `P`, `R` and `W` lines, the frame watch and `scripts/s2_pdo.py` ([bench README](../../examples/s2_bench/README.md#pdo-stream-sessions), [CHANGELOG](../../CHANGELOG.md)). Times are the S2's monotonic microseconds; a frame's time is its ISR clock sample, an upper bound, never a bus timestamp |
 

@@ -68,4 +68,4 @@ Both plan stops were my plan errors, and both failed closed: a refused or unmatc
 
 Device claims for this replay. Source-confirmed: EDS `1800:05` RW U16, not mappable. Measured again here, node 2 only, one firmware: raw 0 to 100 and back accepted with exact readback in Pre-operational, and about 101 ms periods at raw 100 in Operational. Inferred, not measured: that node 1 behaves the same under `E` (packet 6 measured its `W` writes). The unit is still not established.
 
-Original prompt 18 stays Partial: commissioning (prompt 38), the CLI `pdo` route (prompt 41), other values, Operational writes, units, inhibit, other transmission types, the COB-ID valid bit, SYNC, RPDOs, persistence and sample qualification remain open under Q17.
+The [packet index](README.md) records the November verdict. [P7 services](../P7_services.md) describes the subsequent commissioning, SYNC, TPDO and RPDO work. This replay covers one timer transition on one node.

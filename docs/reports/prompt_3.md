@@ -179,10 +179,9 @@ committing. Delivery stays on `promptset/motorcontrol-can` to its configured
 is the prompt-3 delivery; its exact ID and final fresh-fetch ahead/behind result
 are reported in the handoff. No sibling was fetched, changed or committed.
 
-No remote CI dispatch is required for this documentary milestone; the target
-still has no build or CI workflow. Ledger/planning regressions are evidence
-tooling tests, not CAN driver host tests or hardware qualification.
+The revision had no build or CI workflow. The ledger and planning regressions
+tested the evidence tooling only.
 
-Next assignment is [prompt 4](../prompts/archive/v2/4_drive_contrasts.md), retaining the
+[Prompt 4](prompt_4.md) followed with the drive contrasts, retaining the
 finished Lichuan review and its open feature-specific obligations. No later
 prompt was executed as part of this assignment.

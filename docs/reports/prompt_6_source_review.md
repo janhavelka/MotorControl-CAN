@@ -146,7 +146,7 @@ uses Python 3.12, GCC/Clang and IDF 5.5.5. ADS1115/INA228 actual CI files use
 PlatformIO 6.1.19 native and framework consumers; their lifecycle suites need not
 be rerun for this unchanged-source audit.
 
-This CAN checkout has no `.github/workflows` yet; prompt 8 owns that gate.
+This review predated [prompt 8’s CI workflow](prompt_8.md).
 `experiments/canopen_service_fit/CMakeLists.txt` pins upstream source hashes,
 builds C99 CANopenNode and C++11 proof, and registers its CTest executable.
 `scripts/check_promptset.py` verifies the pinned subset against its source pack.

@@ -1,5 +1,7 @@
 # ESP32-S2 upload and drive connection evidence
 
+**November 2 checkpoint.** The branch and outstanding tests below belong to that session. Later work includes the [PDO measurements](2026-11-06_pdo_stream.md) and [December map experiments](P7_services.md).
+
 Date: 2026-11-02. Branch `promptset/motorcontrol-can`, entry `c329c7e`.
 The user explicitly requested firmware upload, board communication, drive
 connection testing and resumption of Prompt 18. The lead alone operated COM15.

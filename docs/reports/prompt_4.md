@@ -41,9 +41,8 @@ vendor appears in installed support.
 These revisions match the prompt-3 source audit; no sibling drift or dirty-file
 behavior changed this stage. Current declarations, implementations and actual
 tests/callers were rechecked at the affected type/configuration seam. Unchanged
-sibling suites were not rerun. The target verifier remains
-`scripts/check_promptset.py`, an offline planning/reference checker; there is
-no target CAN build/CI workflow yet.
+sibling suites were not rerun. At this stage `scripts/check_promptset.py`
+checked plans and references offline. The CAN build and CI followed later.
 
 Separate read-only source reviewers checked the original N5 PDF, official
 EPOS4 PDFs and pinned VESC/ODrive/moteus files in parallel; the lead compared
@@ -93,13 +92,13 @@ none of their geometry, I/O, objects or features enters this contrast.
 Affected documentation: contrast ledger, reference and main indexes, source
 map, backlog, coverage, roadmap, progress, CHANGELOG and this report. No C++
 declaration, example, generated file, Doxygen input, production test or
-firmware build was changed. The fixture cases are specifications for later
-tests against actual common code, not executable host tests today. No remote CI
+firmware build was changed. [Prompt 46](prompt_46.md) records the later executable
+host checks for the contrasts specified here. No remote CI
 dispatch applies to this documentation-only stage; no CAN hardware was used.
 The new document introduces no runtime module, storage, dependency or profile;
 one table and one fixture table carry the small design contract.
 
-Next: [prompt 5](../prompts/archive/v2/5_stack_decision.md) evaluates an actual CANopen
+[Prompt 5](prompt_5.md) evaluated a CANopen
 service stack against this boundary. Prompts 6, 9–11 and 46 implement and test
 the assigned common/frame/consumer cases. Vendor-specific permissions, actual
 model/firmware, motor/feedback configuration, stop/brake/host-loss behavior and

@@ -1,5 +1,7 @@
 # Host throughput: loop pacing, frames per pass, polling and owner turn cost
 
+**Historical host estimates.** The scratch variants below predate [measured S2 timings and event wake](prompt_56.md). The later [combined-image tests](prompt_66.md) also show why one image’s rate cannot be assumed on another.
+
 Date 2026-11-12. Revision `2c5d832` on `main`. Read-only research. Host measurements came from
 disposable scratch builds (`.build/throughput-*`) of `git archive HEAD` copies, three of them patched
 as described in section 5. No hardware was used and no repository file other than this report changed.
@@ -21,7 +23,7 @@ the owner turn cost, "how come mcu would become 'slower'?"
   about **once every 3 ms**. That means at most about **300 frames/s**, not 1000.
 - **Yes, the loop is paced at 1 ms.** Each pass ends with `vTaskDelay(1)`, with `CONFIG_FREERTOS_HZ=1000`.
   The task sleeps until the next tick even when work is waiting. Nothing wakes it when a frame is sent or
-  received. Passes can therefore never be more often than 1000 per second. Measured passes were rarer,
+  received. This tick-based model allowed at most 1,000 passes/s. Measured passes were rarer,
   because one pass seems to take 2 to 3 ms of CPU on the bench image (160 MHz, `-Og`). That cause is
   inferred, not measured.
 - **Could you send more?** Yes. The bus is not the limit: at 1 Mbit/s it carries about 7,400 to 9,000
@@ -408,8 +410,7 @@ Prompt 51/54 SYNC trials supply synchronized sampling evidence.
 
 ## Not verified here
 
-- No board measurement of pass time, owner cycles, drive reply time or frames per second exists. The 2 to
-  3 ms pass is inferred from traces.
+- This November 12 study inferred the 2–3 ms pass from traces. [Prompt 56](prompt_56.md) later measured a 2.74 ms baseline mean in its two-node soak.
 - The desktop-to-MCU ratio is an estimate.
 - Patched builds A, B and C exist only as disposable scratch output. Nothing was committed.
 - Host turn costs are informational and come from one machine.

@@ -5,8 +5,9 @@
 The conditional homing lifecycle covers Lichuan methods 17, 18, 24 and 29,
 with explicit mode 6 enabling and interruption through the existing owner.
 Six typed homing reads and a manual native-coverage reconciliation belong here.
-Original prompt 36 remains **Partial** until the selected firmware, method,
-physical inputs, direction, offset and completion/reference facts are qualified.
+The [v2 archive](../prompts/archive/v2/README.md) records completed software.
+[P6](../prompts/driver/P6_homing_io.md) retains the physical switch, method,
+direction, offset, completion and reference checks for the selected firmware.
 Host simulation is not that evidence. No physical homing trial was run.
 
 The consumed artifacts are the existing exact-axis/rate preparation, typed
@@ -166,5 +167,5 @@ Verification after the fixes:
   Exact-commit CI and synchronization are checked after the final push and
   reported at handoff; earlier CI success is not substituted for that result.
 
-No physical test, upload or CAN traffic occurred during this audit. The status
-remains Partial for the specific fixture/firmware evidence listed above.
+No physical test, upload or CAN traffic occurred during this audit. The
+subsequent [input report](prompt_77.md) does not establish a successful home.

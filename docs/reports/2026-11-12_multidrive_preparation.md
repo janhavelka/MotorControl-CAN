@@ -1,5 +1,7 @@
 # Multi-axis preparation: several drives at once from one application
 
+**November 12 design snapshot.** [Prompt 53](prompt_53.md) subsequently added independent axes and group stop. The [HIL campaign](2026-11-16_hil_campaign.md) ran several HM cases, including a repeat after the freshest-state change. [P4](../prompts/driver/PROGRESS.md) keeps common start and withdrawal open.
+
 Date 2026-11-12. Read-only investigation on `main` at `d8fa2f3`. No code, hardware or other files were changed. The
 unrelated working-tree changes present at the start (`scripts/console_jsonl.py`, new bench scripts and tests,
 `docs/audit/PROMPT_43_SOURCES.md`, `.vscode/`) were not touched. The S2 heap is measured separately in
@@ -243,4 +245,4 @@ This report does not expand that scope.
 
 **Correction (2026-11-12, later the same day).** The host-TX figure of about 1000 frames/s is tick arithmetic, not a measurement. Retained night traces show that during SDO work a service pass ran only about every 3 ms, so the host sent at most about 300 frames/s; see the [host throughput report](2026-11-12_host_throughput.md) and [prompt 56](../prompts/archive/v2/56_host_throughput.md). The text above is kept as written.
 
-**Measured (2026-11-19, prompt 56).** On the S2 bench with both drives ([records](../bench/20261119-p56-baseline/)), the drive's reply came 0.16 to 0.26 ms after the TX-done callback (mean 0.20 ms). The owner task ran 1000 passes a second only when idle; during a two-node read soak at 160 MHz it ran 298 a second with a mean pass of 2.7 ms, so one SDO read took 5.76 ms from admission to completion and the host sent about 100 frames a second. With a 16 KB instruction cache, 240 MHz, change C and the event wake (image `d89fddd4`), the same soak ran 419 passes a second and a read took 4.22 ms. The limit is the owner pass, which is bound by instruction fetch from flash, not the drive and not the 1 ms tick; see [prompt 56's report](prompt_56.md).
+**S2 follow-up.** The [November 19 measurements](prompt_56.md) gave 298 passes/s and 5.76 ms per read at baseline, then 419 passes/s and 4.22 ms per read on `d89fddd4`. Owner changes, CPU frequency, instruction cache and event wake differed. These rates apply to those images and that read load. They do not establish an axis limit or a single limiting mechanism.

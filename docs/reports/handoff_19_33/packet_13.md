@@ -41,7 +41,7 @@ Through the `readiness-io` and `io-di3` routes (`TI`, `TJ`). One firmware; the f
 | P3, [321](../../bench/20261104T1407Z-io-di3-node1-321/rx.txt), node 1 | Polarity bit 3 set: read back `2400:01=0008`, and **`2101` bit 3 went to 1** on the open terminal while `60FD` stayed 0. The return was refused by the runner as a fourth `io-di3` admission against the cap of 3, a planning error |
 | P3 return, [403](../../bench/20261104T1540Z-io-di3-node1-403/rx.txt), node 1, after the user's power cycle | Refused before writing: the prior read was **`2400:01=0`. The polarity write did not survive the power cycle**, with no save sent. One cycle and one field |
 
-**Still owed:** P4 needs an operator with meters on DO0..2 and DOCOM at 0 V, and has no route. `60FE` waits for the measured-width option for `60FE:00`, which is being implemented. The truth table, filter domain and DO map below still need the manufacturer.
+**Later result.** Trials 608 and 609 completed `60FE` reads using `CountWidths::MEASURED_U16` on both nodes. The [I/O review](../P7_io.md) keeps the P4 electrical observations, DO map and filter semantics open.
 
 ## The planned trials
 

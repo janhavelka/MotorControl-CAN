@@ -1,11 +1,10 @@
 # Prompt 51 host SYNC and synchronous PDO evidence
 
-Status: **Partial**. The finite host producer, owner/adapter/console path and
-conditional TPDO1 type setting are implemented and tested. A CL86-C specimen
-responded to every SYNC in two short sampling trials. Same-cycle qualification
-(Q27), buffered RPDO behavior/withdrawal (Q28), the M09 map and prompt 56
-throughput remain distinct gates. No common motion start or sustained 10 ms
-qualification is claimed.
+The finite host producer, owner, adapter, console and conditional TPDO1
+type setting were host-tested. In two short trials the TPDO1 and SYNC
+counts matched. [Later sustained tests](#remaining-acceptance-criteria-and-next-work)
+covered 30 minutes at 10 ms. The counts leave same-cycle association
+(Q27), buffered start and withdrawal (Q28) open.
 
 The retained one-node, 20-frame 10 ms capture predates prompt56 and is
 exploratory evidence. It does not satisfy this prompt's gated 10 ms

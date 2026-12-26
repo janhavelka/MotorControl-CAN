@@ -63,7 +63,11 @@ The separate existing reviewed acquisition paths remain explicit; low-level
 service availability and an RO flag do not grant ordinary CLI permission.
 An accepted prefix cannot justify transmitting part of a rejected plan.
 
-| Family | Actual public path and remaining gate |
+The capability table records prompt 41. The [current commissioning contract](../commissioning.md)
+distinguishes ordinary DEC-1 reads from the separately reviewed prerequisites
+for settings and other actions.
+
+| Family | Public path and gate at review |
 | --- | --- |
 | Probe and identity | `prepareProbe/checkProbe`, `prepareIdentity/getIdentity`; the selected rows are on DEC-1. Presence/raw identity does not establish unique model or firmware support. Identity width is an explicit fixture choice. |
 | State | `prepareState/getStateBlock`; STATUS, MONITORS and FEEDBACK use accepted rows. ERRORS, ERROR_HISTORY and INPUTS contain rows outside DEC-1 and ordinary requests are Q20 rejected. Unknown mode/status/I/O interpretation remains explicit. |
@@ -73,7 +77,7 @@ An accepted prefix cannot justify transmitting part of a rejected plan.
 | I/O settings | `prepareIoSettings`: explicit complete DI0..6 polarity/function candidate, codes0..13, fresh prior/state. DO layout/actions and filter setters remain withheld. Undefined function0 does not prove a protection is disabled. |
 | Control and tuning | `prepareControlSettings`: only `2500` codes0..2; OL86 refuses closed loop. No encoder `2501` setter or `2502..2520` tuning setter. Preserve unknown units/ranges in typed reads. |
 | Discovery and selection | `DiscoveryScan` uses an explicit bounded set of existing configured slots at the current protocol/interface/bitrate. Passive, probe and identity are separate intents. Findings do not bind a target or retire a timed-out channel. `ProbeApp::select` selects reviewed host route facts without writing `2203`. |
-| Communication | `prepareCommunicationRead/getCommunication` acquire finite raw records, subject to Q20. `prepareCommunication` supports only the reviewed CL86-C `1017` raw0→1000 transition with exact baseline/review and explicit confirmation. No node, bitrate or arbitrary heartbeat setter follows from it. |
+| Communication | `prepareCommunicationRead/getCommunication` acquire finite raw records, subject to Q20. `prepareCommunication` supports only the reviewed CL86-C `1017` raw0→1000 transition with exact baseline/review and explicit confirmation. Later [console routes](../cli_contract.md) include a separate `prepareNodeSetting` workflow for stored `2203` and host-only bitrate recovery. Neither establishes drive activation. |
 | PDO configuration | `Tpdo1ConfigurationContext` supports its exact reviewed map3→map2 and event-timer raw0↔100 transitions. Readback is not qualified live sample evidence; no unrestricted remapping route is justified. |
 | NMT and passive network evidence | Existing owner `admitNmt/nmtResult/releaseNmt` retains local transmission evidence separately from observed node state. NMT stop is not motor quick stop; reset requests do not establish parameter reload. Passive debug/inspection copies ordinary owner traffic. |
 | Persistence and host re-application | `prepareSave/prepareFactoryRestore` need actual prerequisites and explicit review; factory restore additionally needs external backup/route-back evidence. `verifyPersistence` cannot rewrite an uncertain command. `captureConfiguration/prepareConfigurationRestore` retain and re-apply only `6081/6083/6084`, without implicit save, reset, rollback or replay. |

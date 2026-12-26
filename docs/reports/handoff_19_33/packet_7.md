@@ -53,13 +53,12 @@ An independent reviewer rendered EN86 p12 and p17, ZH86 p12 and p18 and OP86 p10
 
 ## Open
 
-- **Stack.** Any stop or `AxisSession::open` on the firmware task would overflow now: `requestStop` chains reach 22 KB against a 12,288-byte stack. **No firmware calls them yet, and packet 8 must fix this first.**
-- **Memory.** `AxisSession` is 15.8 KB. Embedding two in `ProbeApp` overflowed S2 `dram0_0_seg` by 29,272 bytes, so sessions are caller-owned and firmware stores none yet. Packet 8 shrinks `ActionContext`, and the first firmware to send commands must fit its sessions.
-- **Route cost.** After a best-effort stop the route stays unresolved, and no real fixture can reopen one until Q18 closes. So on the bench, each best-effort stop costs that axis's route until an MCU restart. Packet 16 should plan for it.
+- **Resources.** At W6 the `requestStop` chains reached 22 KB against a 12,288-byte stack. Embedding two 15.8 KB sessions in `ProbeApp` exceeded S2 DRAM by 29,272 bytes. Sessions remained caller-owned. [Packet 8](packet_8.md) reduced stack costs and [packet 16](packet_16.md) measured 7,024 of 12,288 bytes free at trial 213. These results apply to the measured images.
+- **Route cost.** Best effort leaves the route unresolved and stops automatic reuse. Under [prompt 55](../prompt_55.md), reopening after a stop requires explicit intent through `admitDrainMarker` or `reacceptReuse` under the configured policy. Q18 remains unqualified.
 - **Escalation before the first `HALT` cycle** takes the best-effort path, with that same cost.
 - **`ProbeApp`** has no copy of the last complete read, so a stop during a poll through it takes `000B`. Prompt 33's move context owns its own polling. Noted in the guide.
 - **Producer invalidation** can end a stop's reservation. The stop then falls to best effort when the policy allows, which is the conservative reading of packet 6's open question.
-- **Physical:** every DEC-8 row, and `000B`'s effect, in packet 16.
+- **Physical evidence.** See [packet 16](packet_16.md) for individual DEC-8 observations, including the unresolved moving `000B` outcome.
 
 ## Sibling refresh
 

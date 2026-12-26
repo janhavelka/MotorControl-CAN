@@ -82,9 +82,8 @@ attributed to a hash:
 
 RS's generator and its freshness mode demonstrate the later reviewed-policy
 pattern but do not validate Lichuan access. Its generated declarations, CLI and
-package are not duplicated. The current target checkout has a planning checker
-and its tests; it has no CAN package, native build, device examples or CI
-workflow yet. No new C++ declarations require Doxygen in this prompt.
+package are not duplicated. The planning checkout included the checker and its tests.
+It predated the package, native build, examples and CI workflow. No new C++ declarations require Doxygen in this prompt.
 
 ## Verification and review
 
@@ -107,7 +106,7 @@ acceptance. Original PDF page review corrected several intake citations and
 kept the velocity, access, DO, supply and status alternatives unresolved.
 No unchanged sibling suite was repeated. No CAN compilation, firmware build,
 remote CI or hardware test was run; none is a prompt-2 acceptance gate and the
-target has no CI workflow to dispatch.
+target had no CI workflow at that revision.
 
 ### Independent follow-up audit
 
@@ -132,17 +131,15 @@ are unchanged. No semantic access was approved by these corrections.
 The correction keeps one standard-library validator and its existing test
 runner. It adds no runtime module, generated declarations or second source of
 object policy. The original PDFs/EDS, copied baseline and retained evidence
-remain byte-identical; the new 57C row remains pending prompt 4 contrast review.
+remain byte-identical; the new 57C row was passed to prompt 4 for contrast review.
 
 ## Handoff and limits
 
-Prompt 3 must review semantic access, units, scaling, effects, prerequisites,
-edges, exact model/firmware scope and contradictions against original pages.
-Prompt 4 owns additional-manufacturer contrasts; prompt 12 owns generation
-from a reviewed policy. The [backlog](../backlog.md) retains unresolved firmware
-and physical evidence questions. Nothing in this intake permits writing an
-EDS RW entry or qualifies an installed drive. The actual CAN bench remains
-unknown in [hardware_bench.md](../hardware_bench.md).
+[Prompt 3](prompt_3.md) reviewed semantics and conflicts. [Prompt 4](prompt_4.md)
+compared other manufacturers. [Prompt 12](prompt_12.md) added generation
+from reviewed policy. An EDS RW declaration alone gives no write permission.
+The [fixture record](P7.md#identity-and-fixture) now identifies two CL86-C drives.
+[Coverage](../coverage.md) separates their observations from qualification.
 
 Delivery is the commit containing this report on `promptset/motorcontrol-can`.
 The lead reruns the committed `HEAD` byte check, pushes to the configured

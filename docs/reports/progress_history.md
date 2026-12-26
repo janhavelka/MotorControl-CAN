@@ -1,6 +1,6 @@
 # Progress history to 2 November 2026
 
-This is the narrative formerly kept at the top of [PROGRESS.md](../prompts/PROGRESS.md), newest entries first, moved here unchanged when that file became a current-state table. The only edits are one mis-decoded en dash and link targets rewritten for the new location. Treat each statement as true when written; the [current table](../prompts/PROGRESS.md) and each prompt's report are authoritative for today.
+These entries record checkpoints through 2 November 2026, newest first. The [handoff](handoff_19_33/README.md) records subsequent implementation and bench work. For current coverage and remaining work, see the [driver progress table](../prompts/driver/PROGRESS.md).
 
 The [external coder handoff for19–22/29–33](../prompts/archive/handoff_19_33/README.md) divides the
 remaining work and mandatory prerequisite repairs into 22 executable packets,

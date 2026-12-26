@@ -12,7 +12,7 @@ The user asked for every currently possible drive setting and motion to be run w
 | --- | --- |
 | Fixture | As on 2026-11-04: ESP-Prog-2 on COM15, ESP32-S2, two CL86-C, nodes 1 and 2, 1 Mbit/s, motors fixed to the table, shafts free |
 | Image | `2920479` ([upload](../bench/20261104T1849Z-s2-upload/build.json)), reset by esptool, controller started |
-| Power-up | The user power-cycled both drives at about 15:36Z. The shafts were not checked by hand, at the user's instruction: the enable's power-up observation was taken from the drives' own reports (low bits 111, `2100` released clear), the state every earlier power-up read as holding |
+| Power-up | The user power-cycled both drives at about 15:36Z. The lead entered `HOLDING` from the drive reports for 704 and 712. No one checked the shafts by hand. The provenance notes are linked below. |
 | Ledger | [`20261105-campaign.jsonl`](../bench/20261105-campaign.jsonl), 12 motion admissions, the firmware's per-boot cap |
 | Observation | Drive reports only |
 
@@ -26,18 +26,18 @@ The user asked for every currently possible drive setting and motion to be run w
 | [709](../bench/20261105T1540Z-position300-halt-node1-709/rx.txt) | 1 | Position 2000 → 12000, **300 rpm**, ramps 500/500, **HALT** after 2 cycles | `010F` at `6064=3336`, `606C=296`; running cleared about 0.6 s later, stop `OBSERVED` |
 | [710](../bench/20261105T1541Z-rearm-halt-node1-710/rx.txt) | 1 | Rearm from the halt | Stopped at **4728**, 1,392 pulses after the `010F`; `000F` did not resume the move |
 | 711, 712 | 2 | Mode 1, enable | As node 1 |
-| [713](../bench/20261105T1541Z-position200-quick-node2-713/rx.txt) | 2 | Position 0 → 10000, **200 rpm**, ramps **2000/2000**, **quick stop** after 2 cycles | `000B` at `6064=854`, `606C=101`, still accelerating. Released at once with `2100=0014` (running latched), coasted to **896**, and two still cycles completed the stop `OBSERVED` |
+| [713](../bench/20261105T1541Z-position200-quick-node2-713/rx.txt) | 2 | Position 0 → 10000, **200 rpm**, ramps **2000/2000**, **quick stop** after 2 cycles | `000B` at `6064=854`, `606C=101`, still accelerating. Reported release with `2100=0014` (running latched), `6064` rose to **896**, and two still cycles completed the stop `OBSERVED` |
 | [714](../bench/20261105T1542Z-p1-node1-714/rx.txt), [715](../bench/20261105T1542Z-p1-node2-715/rx.txt) | 1, 2 | Reads | Node 1 enabled at 4728 (`0037`, `2100=0000`); node 2 released at 896 (`4050`, `2100=0014`) |
 
 Every record: TEC and REC 0 at admission and terminal, `lost=0`, largest service gap 5 ms, least stack ever free 6,992 of 12,288 bytes. No EMCY, alarm, error register, refused route or console loss.
 
 ### What the drives showed
 
-- **Speed and direction.** `6064` followed the commanded rate at 10, 60, 120, 200 and 300 rpm, and `606C` read the speed in signed rpm (−60 in the negative direction), lagging and averaging during ramps.
-- **The in-place window is at least one pulse.** The 60 rpm move reported completion at −999 and settled on −1000 afterwards; on 2026-11-03 a move reported 251 and settled on 250. So `2100` bit 0 comes on within one pulse of the target, and the drive then settles onto it. A completion report is not the final position.
-- **Deceleration follows the ramp setting.** The 300 rpm HALT with a 500 ms ramp-down took 1,392 pulses, close to the 1,250 that a linear ramp from 5,000 pulses/s gives, plus about 30 ms at speed before the drive reacted.
-- **A fast stop releases the motor at any speed.** `000B` during acceleration at about 100 rpm released it, and the free shaft coasted 42 pulses. With a load, that coast is uncontrolled.
-- **Clearing a halt never resumes it**, now at 300 rpm as at 6 rpm.
+- **Speed and direction.** Position changes tracked commands at 10, 60, 120 and 300 rpm. Trial 713 stopped during acceleration toward 200 rpm. Its `606C` samples were 0, 101 and 0. Negative motion gave a negative reading in the 60 rpm test.
+- **Completion.** Trial 706 reported −999 at completion and −1000 later. Trial 121 had shown 251 then 250. These offsets cannot establish the width of the in-place window.
+- **Deceleration.** In trial 709 the 300 rpm HALT with a 500 ms setting covered 1,392 reported counts, compared with 1,250 for an ideal linear ramp from 5,000 counts/s. A single trial cannot determine the ramp law or reaction time.
+- **Quick stop.** After `000B` in trial 713, the drive reported release and a further 42 counts. No shaft or torque measurement establishes the stopping distance.
+- **After HALT.** No resumption was reported within 2 s in 710 or within 8 s in 408. These windows give no guarantee for other conditions.
 
 Nothing unexpected beyond these: no fault, no lost record, and every library outcome matched the drive's reports.
 
@@ -50,11 +50,11 @@ Two runs of 3 h each with the drives answering, 20 ms reads, 60 s summaries, on 
 | A [`20261104-soak-ab-plain3`](../bench/20261104-soak-ab-plain3/summary.txt) | Off | 186,169 | 2 in 180 bursts | 17:19:11, 17:50:11 |
 | B [`20261104-soak-ab-keepalive3`](../bench/20261104-soak-ab-keepalive3/summary.txt) | 1 s, 10,568 newlines sent | 186,159 | 3 in 180 bursts | 19:55:53, 21:07:53, 21:12:53 |
 
-Every loss, in both runs, was a 64-byte transfer in the first lines of a summary burst after about 60 s of quiet, the stress1 signature. **The host keepalive did not prevent it**, so the loss does not follow the host's own transmit idling. That left the S2-to-host direction idling, which [R1 to R3](#overnight-communication-stress) then refuted: with under a second of quiet the loss rate per burst stayed the same, and it followed the 20 ms read load. All reads succeeded in both runs; only console lines were lost, and the numbering detected each one.
+All five events fell in the first lines after about 60 s of quiet. Run B still showed damage with keepalive active. The later [byte review](bench_closure_18_33/packet_5.md) found truncation and replacement of different lengths. The cumulative counters reported successful reads.
 
 ## Overnight communication stress
 
-Read-only soaks on `2920479`, motion waived off: no enable, mode change, write or motion. Before each run the S2 was reset through esptool's hard reset and pinged twice. The first ping catches the boot banner and is kept only in disposable build output; the second is retained. Node 1 stayed enabled and holding at 4728, node 2 released at 896 with `2100=0014`, as the motion campaign left them.
+Read-only soaks on `2920479`, motion waived off: no enable, mode change, write or motion. Before each run the S2 was reset through esptool's hard reset and pinged twice. The first ping catches the boot banner and is kept only in disposable build output; the second is retained. Node 1 reported enabled at 4728 and node 2 reported release at 896 with `2100=0014`, as the motion campaign left them.
 
 ### R1: 20 ms reads, 1 s summaries
 
@@ -69,19 +69,19 @@ Read-only soaks on `2920479`, motion waived off: no enable, mode change, write o
 | 16:42:01 | 896 → 895 → 850 → 814 → 741 → 690 → 654 | 0, −45, 0, −45, −22, −5, 0 rpm |
 | 16:42:03 | 654 → 658 → 721 → 781 → 821 | 9, 35, 1, 0 rpm |
 
-**The released, free shaft of node 2 turned by 242 pulses one way and 167 back within 2 s, while the S2 sent nothing but reads.** Node 2's statusword stayed `4050` (switch on disabled) and `2100` stayed `0014`; node 1, enabled and holding, did not move. A drive in that state applies no torque, so an outside force turned the shaft. **Explained on 2026-11-06:** the user reported turning it by hand to see whether anything happened. The read soak recorded the hand turn in position and signed speed (`606C` down to −45 rpm), with no change of state or fault, as expected for a released drive.
+**User-reported hand turn.** The [attendant’s note](../bench/20261105-stress-r1-summary1s/NOTE.txt) explains the change on node 2. Its reported position changed by 242 counts one way and 167 back within 2 s. `6041` stayed `4050` and `2100` stayed `0014`. The S2 sent only reads. Node 1’s reported position did not change. No torque was measured.
 
-**Console: 182 losses in 10,686 bursts (1.7%), against 2 to 3 in 180 (1.1 to 1.7%) at 60 s summaries.** Every loss again fell in the first 600 bytes of a burst, which began after under a second of quiet. The rate per burst did not change with the quiet spell, from 0.8 s to 60 s, so **the idle-link explanation is refuted**: neither the host's transmit direction (the A/B) nor the S2's is the trigger. Per half hour R1 lost 20, 25, 28, 32, 42 and 35.
+**Console.** R1 had 182 events in 10,686 bursts (1.7%), with 20, 25, 28, 32, 42 and 35 per half hour. They occurred in the first 600 bytes despite under a second of quiet. Long idle is therefore unnecessary. The earlier 60 s runs had only two and three events each.
 
-The same 1 s bursts lost nothing in 1,199 bursts on 2026-11-03 ([`20261103-soak-burst1s`](../bench/20261103-soak-burst1s/summary.txt)), where reads ran every 200 ms. At R1's first-half-hour rate it should have shown about 13 losses. So the loss follows the 20 ms read load, or the image (`261a25b` against `2920479`), not quiet time. The later runs separate the two.
+On November 3 the 200 ms read run showed no detected damage in 1,199 bursts ([record](../bench/20261103-soak-burst1s/summary.txt)). Both the image and read interval differed from R1.
 
 ### R2: R1 repeated after an S2 reset
 
 [`20261105-stress-r2-summary1s-repeat`](../bench/20261105-stress-r2-summary1s-repeat/transitions.txt), 18:45Z to 21:45Z, same settings.
 
-**CAN: clean**, as R1: 184,764 operations and 646,680 steps per node, all successful; TEC and REC 0; largest gap 4.8 ms. **No signal changed after the first replies**: node 2's shaft stayed at 821.
+**CAN: clean**, as R1: 184,764 operations and 646,680 steps per node, all successful; TEC and REC 0; largest gap 4.8 ms. **No signal changed after the first replies**: node 2 reported 821.
 
-**Console: 212 losses in 10,672 bursts (2.0%)**, 28, 42, 25, 36, 45 and 36 per half hour, all in the first 602 bytes of a burst. The S2 reset did not bring back R1's lower first half hour, and R2 shows no rise, so **R1's rise was scatter, not something accumulating** in the S2 or in the host's session. Between the two runs the rate per burst is steady at about 1.7 to 2.0%.
+**Console.** R2 had 212 events in 10,672 bursts (2.0%), with 28, 42, 25, 36, 45 and 36 per half hour. All were in the first 602 bytes. The half-hour counts did not repeat R1’s pattern. Their cause remains unknown.
 
 The runner refuses read intervals under 20 ms (`--interval-ms must be 20..60000`), so a 5 ms run was not possible; 20 ms is the heaviest load it offers.
 
@@ -91,9 +91,9 @@ The runner refuses read intervals under 20 ms (`--interval-ms must be 20..60000`
 
 **CAN: clean.** 26,997 operations and 94,495 steps per node, all successful, exactly one operation per node every 400 ms. TEC and REC 0, largest gap 4.2 ms, no signal changed after the first replies.
 
-**Console: no loss in 10,791 bursts**, with the same 1 s summaries, about the same 16.6 MB of output and the same image. At R1 and R2's rate it would have lost about 200. So **the loss follows the 20 ms read load, not the image**, and the 2026-11-03 200 ms run's clean result was not luck.
+**Console.** No damage was detected in 10,791 bursts with the same 1 s summaries, roughly 16.6 MB and the R1/R2 image. This is consistent with a load-dependent effect.
 
-**What the read load changes.** At 20 ms the S2 cannot keep the schedule: it slipped 140,119 ticks and an operation waited for its predecessor in 2.0 million turns, giving about 34 operations per second instead of 50. At 200 ms both counts are 0. The firmware writes console bytes straight into the S2's 128-byte UART FIFO, at most 16 per service turn and only while there is room (`uart_tx_chars` with no TX ring, `examples/common/EspProbePlatform.cpp`; `OUTPUT_BUDGET`, `examples/common/ProbePlatform.h`). A turn ends with a 1 ms tick delay, so an idle loop can feed up to 16 kB/s against the line's 11.5 kB/s. A loop busy with CAN service feeds less, and the UART stream breaks up. It still cannot drop a byte the FIFO accepted. The firmware's own line counter stayed contiguous in every run. What vanishes is a whole 64-byte USB full-speed transfer (one 35-byte one on 2026-11-03), so the bytes are lost after the S2's UART: in the ESP-Prog-2 bridge, on the USB link or in the host driver. **Leading hypothesis, not shown:** the bridge mishandles the broken-up UART stream it receives under the 20 ms load.
+**What the read load changes.** At 20 ms the S2 slipped 140,119 ticks and waited for the preceding operation in 2.0 million turns, giving about 34 operations/s against 50 scheduled. Both counts were zero at 200 ms. The firmware submitted at most 16 bytes to the UART FIFO per turn. Less frequent servicing can change UART timing. FIFO acceptance alone cannot demonstrate what left GPIO43.
 
 ### R4: 50 ms reads, 1 s summaries
 
@@ -103,7 +103,7 @@ The runner refuses read intervals under 20 ms (`--interval-ms must be 20..60000`
 
 **Console: 72 losses in 10,799 bursts (0.67%)**, 19, 12, 12, 12, 9 and 8 per half hour. **The schedule held**: 0 slips, and only 39 turns in which an operation waited for its predecessor. So a saturated loop is not needed for the loss; its rate rises with the CAN operation rate. The losses also spread further into a burst than at 20 ms: reported lines began up to 1,455 bytes after the summary line, against at most 602.
 
-**No byte was ever altered.** In R1 to R4, 67.2 MB of console capture, no line holds a byte outside printable ASCII, and every damaged line is a clean splice. Electrical noise on the S2-to-bridge UART would sometimes corrupt bytes; it never did, so the loss is a deletion in the data path, not a corrupted signal.
+**Character checks.** All captured lines used printable ASCII, but some contained altered or duplicated bytes. The packet 5 review below identifies examples. These data do not localize the fault.
 
 ### R5: 100 ms reads, 1 s summaries
 
@@ -115,7 +115,7 @@ The runner refuses read intervals under 20 ms (`--interval-ms must be 20..60000`
 
 ### The loss against the read rate
 
-All five runs used the same image and 1 s summaries, so they differ only in the read interval:
+All five runs used the same image and 1 s summaries. They ran sequentially, so time and host load were uncontrolled.
 
 | Run | Reads | Operations per second | Slips | Bursts | Losses | Per burst |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -125,7 +125,7 @@ All five runs used the same image and 1 s summaries, so they differ only in the 
 | R5 | 100 ms | 10 | 0 | 10,799 | 8 | 0.07% |
 | R3 | 200 ms | 5 | 0 | 10,791 | 0 | 0 |
 
-**The loss rises much faster than the read rate.** Doubling it from 10 to 20 operations per second multiplied the loss by about 9. That fits a loss that needs several CAN service events to coincide within one stretch of console output, more than one proportional to the frames sent, but it is a shape, not a mechanism. **Practical rule from these runs:** at up to 5 read operations per second the console stayed lossless for 3 h; above that, expect detected losses and keep relying on the line numbering. The CAN side never lost a read in any run, so none of this affects the library's evidence.
+R4 had 72 detected events against eight in R5. R3 had none in its 3 h window. These observations cannot establish a loss-free operating rate. Reported SDO results and completeness of the serial record are separate.
 
 ### R6: closing endurance soak, cut by a power failure
 
@@ -136,7 +136,7 @@ All five runs used the same image and 1 s summaries, so they differ only in the 
 - **CAN: clean.** 108,607 and 108,608 operations per node, all successful except one per node still in flight when that summary was printed; 760,253 frames each way with no TX rejection, drop, timeout or bus error; TEC and REC 0; largest gap 4.8 ms; no signal change after the first replies.
 - **Console: no loss in 105 bursts.** At the A/B's 60 s-summary rate about 1.5 to 2 were expected, so this is not a significant difference.
 
-**The drives kept their power.** After the PC came back, the S2 was reset and pinged, and the first replies of R7 at 09:17Z read both nodes exactly as before the cut: node 1 enabled (`0037`) at 4728 with `2100=0000`, node 2 released (`4050`) at 821 with `2100=0014`. A host or MCU power loss therefore left the drives' state unchanged. The S2 lost its session, as on every MCU restart, and sent no write when it came back.
+**The drives kept their power.** After the PC came back, the S2 was reset and pinged, and the first replies of R7 at 09:17Z read both nodes exactly as before the cut: node 1 enabled (`0037`) at 4728 with `2100=0000`, node 2 released (`4050`) at 821 with `2100=0014`. These matching samples do not establish drive behavior during the outage or in other host-loss cases. The S2 lost its session, as on every MCU restart, and sent no write when it came back.
 
 ### R7: closing soak after the outage
 
@@ -147,7 +147,7 @@ All five runs used the same image and 1 s summaries, so they differ only in the 
 
 ### Campaign summary
 
-| Run | Reads | Summaries | Duration | Operations per node, all successful | Console losses per burst |
+| Run | Reads | Summaries | Duration | Approximate operations per node | Detected console events per burst |
 | --- | --- | --- | --- | --- | --- |
 | R1 | 20 ms | 1 s | 3 h | 184,761 | 1.7% |
 | R2 | 20 ms | 1 s | 3 h | 184,764 | 2.0% |
@@ -157,11 +157,11 @@ All five runs used the same image and 1 s summaries, so they differ only in the 
 | R6 | 20 ms | 60 s | 1 h 45 min, cut by the power failure | 108,607 | 0 of 105 |
 | R7 | 20 ms | 60 s | 3 h 43 min | 230,241 | 1.4% |
 
-Over the whole campaign about 897,000 read operations per node, all successful, with no CAN error, no timeout and no drive state change. The only unexpected behavior was on the console path, characterized above, and node 2's shaft turn in R1, the user's hand test.
+The S2 reported about 897,000 operations per node across the campaign. The available summaries showed no CAN error or timeout. R6 ended during a power failure with operations pending, and serial damage limited reconstruction of individual events. The user reported the R1 hand turn.
 
 ## Correction, 2026-11-06 (bench continuation packet 1)
 
-A later review compared this report's prose with its retained trial records. The sections above are unchanged; this addendum narrows them. The motion campaign's results are drive reports: nobody observed a shaft, and the user's only physical statement about one is the R1 hand turn below.
+A later review compared this report's prose with its retained trial records. The findings above incorporate these corrections. Quoted claims in this table are superseded. The motion campaign's results are drive reports: nobody observed a shaft, and the user's only physical statement about one is the R1 hand turn below.
 
 | Original sentence | Provenance and correction |
 | --- | --- |
@@ -178,7 +178,7 @@ A later review compared this report's prose with its retained trial records. The
 
 ## Correction, 2026-11-06 (bench continuation packet 5)
 
-An independent review of the console-loss sections against the retained host bytes, with `scripts/s2_uart_compare.py` and same-kind neighbouring lines, found these claims overstated or wrong. The original text above is unchanged; missing text is reconstructed from neighbouring summaries.
+An independent review of the console-loss sections against the retained host bytes, with `scripts/s2_uart_compare.py` and same-kind neighbouring lines, found these claims overstated or wrong. The results above incorporate the corrections. Estimates of missing text use neighbouring summaries.
 
 | Claim above | Correction |
 | --- | --- |

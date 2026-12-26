@@ -14,7 +14,7 @@ contracts. This review inspected the implementation and the actual diffs from
 | Experimental change checks used the selected axis | Run node1 velocity, select node2 with a different arming, then change the retained node1 operation. The bench incorrectly rejected it using node2's arming; conversely node2's capacity could mask node1's exhausted cap. Bench and dispatcher now resolve the same retained operation attachment without changing selection. |
 | NMT evidence replay accepted contradictory summaries | Mutating an actual native transcript to remove its after sample, change its request ID, or move its heartbeat/sample outside the stage still returned `complete`. Replay now checks the original timing and identity, raw NMT handoff/report, fresh heartbeat, and the seven-field ordinary SDO sample. Valid failed and refused experiments remain representable. |
 | SYNC qualification counted malformed target frames | Expected TPDO counts could be satisfied by RTR frames with the same identifier. Raw capture remains transport-neutral; the qualification check requires the reviewed standard data-frame layout and reports malformed target traffic separately. |
-| Prompt52's Complete status overstated initial measurement | Bare ramp writes and changed-speed trials do not establish edge-applied ramp-change behavior at nonzero speed. Prompt52 is Partial with its initial Q26 measurement still assigned there; prompt54 retains subsequent qualification. |
+| Prompt52's Complete status overstated initial measurement | Bare ramp writes and changed-speed trials do not establish edge-applied ramp-change behavior at nonzero speed. That gap justified Partial on 16 November. The [new set-point trials](prompt_52.md#ramp-changes-with-a-new-set-point) later measured the tested combinations. Broader Q26 qualification remains separate. |
 | Stop documentation contradicted retained measurements | Q12 and the stop guide now name the specimen's changed-velocity quick stop (52013) and moving `003F -> 000B` observation (52034). Other predecessor/kind/mode behavior and physical standstill remain unqualified. |
 
 No generic motion engine, replay, retry, deadline extension or new drive
@@ -71,26 +71,23 @@ and malformed/incomplete NMT and compact-watch evidence.
 - `python scripts/check_promptset.py`, its committed-reference check,
   `python scripts/check_repository.py` and `git diff --check` passed.
 
-Exact-commit CI verifies Windows, both Linux sanitizer builds, Arduino and
-ESP-IDF firmware/isolated component/stack gates before handoff; its final run
-and commit are named in the handoff. Original vendor and bench artifacts are
-unchanged. No local physical rerun is claimed.
+This review ran no physical tests. Its local verification applies to the
+revision above. The original vendor and bench artifacts remain unchanged.
 
 ## Remaining acceptance scope
 
-Prompt52 remains Partial for the initial Q26 ramp experiment. Prompt54 remains
-Partial: run38 failed its requested 30-minute 10 ms test at 42988 transmissions;
-100 ms passed for 60 seconds only. That failure is not erased by this audit.
-Exact intervening phase cost remains unmeasured; throughput work must preserve
-the original cutoff and repeat the same sustained qualification.
+- **52.** The November bare writes left Q26 unanswered. The
+  [December experiments](prompt_52.md#ramp-changes-with-a-new-set-point)
+  included a new set-point on one specimen and completed the initial
+  experiment. Repeated changes and finished-operation qualification
+  remain separate.
+- **54.** Run 38 failed at 42,988 transmissions. The
+  [8 December run](../bench/20261208-attended/README.md) later covered
+  30 minutes at 10 ms on both nodes. The
+  [17 December comparison](../bench/20261217-pair/README.md) used two
+  independent starts. It measured about 0.23 s between visible starts.
+  Same-cycle association, a shared start or stop, withdrawal and wired
+  input behavior still need their own evidence.
 
-Both nodes retain their recorded restrictions: node1's unresolved stop/session
-and node2's interrupted position/trajectory fence. Further motion needs the
-specific external retirement boundary and fresh acquisition. No MCU reset,
-ordinary heartbeat or local generation clears that history. Synchronous RPDO
-start/stream/shared stop still need M09/Q28; DI5/6 need a wired fixture. There
-is no new physical test, flash, mechanical skew or independent standstill
-claim in this audit. Native and compile checks cannot close those obligations.
-
-The final commit stays on `main`, is synchronized normally, and is verified
-on its own CI run. No release or package publication is part of this task.
+The interrupted sessions describe the November campaign. A later
+successful run cannot settle the outcome of an earlier uncertain write.

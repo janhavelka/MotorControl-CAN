@@ -66,9 +66,9 @@ Two interface counters start nonzero and never change. Both are cumulative since
 | 05:43:48 | `SOAK_SUM n=1645` | `rx=` spliced onto `resFull=0` | **64 bytes** (210 against 146) |
 | 06:07:48 | `SOAK_GAP n=1910` | `gapMax=4844 ga` spliced onto `=1 retHw=1` | **35 bytes** (165 against 130) |
 
-**Where it was lost.** Each splice lies inside one contiguous buffer that pyserial returned, so the bytes were lost below pyserial. Every summary minute shows a 1-byte wake, then 351 to 479 bytes already buffered, and 186 of the 189 bursts arrived whole, so the host buffer was far from full. The firmware writes whole lines only after measuring room. That leaves the Windows CDC driver (`usbser` 10.0.26100.9278), the USB link, or the ESP-Prog-2 bridge (`303A:1002`, a composite CDC, MSC and JTAG device). Whole transfers of up to 64 bytes are missing, which points at a dropped USB transfer or a bridge receive overrun.
+**Where the damage was observed.** The splices were already present within buffers returned by pyserial. Host buffering and whole-line firmware admission do not locate the loss on the UART, bridge, USB or host path. [Packet 5](bench_closure_18_33/packet_5.md) later measured FIFO acceptance separately and left the location unresolved.
 
-**What it is not.**
+**Possible contributors checked.** These coarse observations do not exclude brief stalls.
 - **Host load.** The second and third losses came with the host at 11% and 7% CPU and under 0.6% DPC time (`typeperf`, every 2 s from 06:25 local).
 - **Host read latency.** Measured against firmware time, the host's receive delay only drifts linearly, by clock drift, and the loss minutes are not outliers.
 - **Display power.** Screen-off periods (Kernel-Power 566) do not line up with the losses.
@@ -85,11 +85,11 @@ Two interface counters start nonzero and never change. Both are cumulative since
 | [`20261103-soak-idle10s`](../bench/20261103-soak-idle10s/summary.txt) | 200 ms | about 10 s | 180 | 0 |
 | [`20261103-soak-final`](../bench/20261103-soak-final/summary.txt) | 20 ms | about 60 s | 36 | 0 |
 
-At stress1's rate, the 1 s run would have shown about 19 losses, the 10 s run about 3 and the final run about 0.6. None showed any, so a per-burst random fault, and any per-byte fault in the S2's console path (1.8 MB passed through it in the 1 s run), are ruled out. The final run, at stress1's settings on a fresh bridge session, had too few bursts to tell either way. **The culprit is not yet definitive.** Three factors remain confounded: a quiet spell of about a minute, the 20 ms read load, and the bridge's state, since flashing the S2 through the bridge also restarted its serial session. The leading mechanism is a receive overrun in the bridge: if the host's USB stack is slow to resume polling after a long idle (USB selective suspend is enabled on this host), the bridge's buffer overflows at 11.5 kB/s and a chunk of up to 64 bytes is discarded. That fits each observation so far, but none has proved it.
+At the stress1 event rate one would expect about 19 events in the 1 s run, 3 in the 10 s run and 0.6 in the final run. None were detected. Read load, idle interval and the bridge session differed between runs. The evidence cannot identify a single failure mechanism.
 
-**Next measurement.** An A/B pair of runs at stress1's settings, each at least 3 h: one as stress1, one with `--keepalive-s 1`, which keeps host-to-bridge traffic going through the quiet spells. If the loss follows the idle link, the keepalive run stays clean. Changing the host's USB power policy is the owner's decision and was not done.
+**A/B plan at the time.** Compare two runs of at least 3 h under the stress1 settings, one with `--keepalive-s 1`. The host USB power policy was unchanged.
 
-**Mitigation now.** Loss is detected by the line numbers, never silent, and costs at most one summary window's `gapWin`. Runs whose quiet spells are at most about 10 s showed none.
+**Detection limit.** Line numbers help detect missing lines. They cannot detect every substitution within an otherwise valid line. Runs with quiet spells of at most about 10 s in this table showed no detected loss.
 
 ### A/B attempt, 2026-11-03 evening
 
@@ -101,13 +101,13 @@ Run on `e724a39`, on a fresh boot flashed at 16:42Z, unattended under the user's
 | A, 18:13 to 19:44, drives silent | Continuously busy | 0 | 0 |
 | B, 19:44 to 22:44, drives silent, keepalive on | Continuously busy | 0 | 0 |
 
-At 18:13:49 both drives stopped acknowledging; the cause was not observed. After that, the soak firmware printed one bus anomaly per pass, so the link was never idle. That made about 1.5 million lines with no transfer loss. Run B started with both nodes stopped, still unresolved from A, and never had a quiet spell, so **the keepalive's effect was not tested.** At the end of each run, the firmware could not format its final `SOAK_CON` (`OUTPUT_FORMAT_ERROR`). That was a firmware formatting failure, not loss on the link; it and the flood are fixed in `711c632` (see the [unattended report](2026-11-03_unattended_bench.md#after-the-campaign-new-image-error-history-final-state)).
+At 18:13:49 both drives stopped acknowledging; the cause was not observed. After that, the soak firmware printed one bus anomaly per pass, so the link was never idle. That made about 1.5 million lines with no detected transfer loss. Run B started with both nodes stopped, still unresolved from A, and never had a quiet spell, so **the keepalive's effect was not tested.** At the end of each run, the firmware could not format its final `SOAK_CON` (`OUTPUT_FORMAT_ERROR`). That was a firmware formatting failure, not loss on the link; it and the flood are fixed in `711c632` (see the [unattended report](2026-11-03_unattended_bench.md#after-the-campaign-new-image-error-history-final-state)).
 
 So far: 6 losses in 278 bursts that followed about a minute of quiet (stress1 and A), and none in 4.5 h of continuous output or in 1,379 bursts after quiet spells of at most about 10 s. A fresh bridge session did not prevent loss: A's first loss came 68 minutes after the flash. These results still fit loss following the idle link, but they do not prove it, because the 20 ms read load ran only in the phases that lost data. The next measurement is unchanged and needs the drives answering.
 
-**Rerun with the drives answering, 2026-11-04** ([report](2026-11-05_motion_and_stress.md#console-loss-ab-completed)): 3 h each, same settings. Run A, plain, lost 2 transfers in 180 bursts; run B, with `--keepalive-s 1` (10,568 newlines sent), lost 3. Every loss was again in the first lines of a burst after about 60 s of quiet. So the host keepalive does not prevent it, and the loss does not follow the host's transmit idling. **The idle explanation was then refuted** ([overnight stress, 2026-11-05](2026-11-05_motion_and_stress.md#overnight-communication-stress)). With 1 s summaries and 20 ms reads, the loss rate per burst stayed about 2% after under a second of quiet. With 200 ms reads on the same image there was none in 10,791 bursts. The loss follows the 20 ms read load, which the confounding noted above had left open.
+**Rerun with the drives answering, 2026-11-04** ([report](2026-11-05_motion_and_stress.md#console-loss-ab-completed)). Run A had two damaged bursts in 180 and run B had three in 180 despite the keepalive. The [overnight study](2026-11-05_motion_and_stress.md#overnight-communication-stress) also found damage after under one second of quiet, so long idle was unnecessary. The rate varied with the read load in these runs.
 
-**Effect on the evidence.** The line numbering detected each loss, as designed. Bus, owner and node counters are cumulative, so the next summary restored them; only `gapWin` for those minutes is lost. A lost transition would show as a chain break, and none occurred. No CAN behavior is implicated.
+**Effect on the evidence.** Later summaries recovered cumulative counters, but missing window data and damaged lines limit reconstruction. No corresponding CAN failure was reported.
 
 ## Final runs on the new image
 
@@ -125,4 +125,4 @@ The S2 was flashed with `261a25b` at 06:31Z through `scripts/s2_flash.py`, check
 
 ## What this does and does not show
 
-It shows that the ordinary typed-read path, owner and TWAI adapter sustain this load on these two specimens without a fault, including at the drives' reply-time limit. It does not cover TPDO or bus load, arbitration loss, bus errors, a no-ACK, recovery, or any write. Those are packet 3's questions, and most need load or an observer this fixture lacks.
+On these two specimens the three final runs reported successful reads at the tested intervals. They do not establish a limiting drive reply rate. They covered no TPDO load, induced arbitration loss, bus error, no-ACK, recovery or write. The later evening A/B attempt above is separate.

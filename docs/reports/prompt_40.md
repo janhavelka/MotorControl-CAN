@@ -6,8 +6,8 @@ Entry index and tracked tree were clean; fresh fetch showed 0 ahead/0 behind.
 Three unrelated untracked .vscode JSON files were preserved. Promptset-v2 base
 `7878f7c` is unchanged. No hardware, port, flash or physical activity occurred.
 
-Status: **Complete owned local/parser scope**. Device routes remain explicitly
-owned by prompts 41/42; no hardware qualification is added.
+Status: **Complete owned local/parser scope**. Device routes followed in [prompt 41](prompt_41.md)
+and [prompt 42](prompt_42.md). No hardware qualification follows.
 
 ## Scope and decisions
 
@@ -21,7 +21,8 @@ One `consoleCommands` inventory owns grammar, actual API, capability, effect,
 completion, help and gated owner/reason. Seventeen working families use cached
 inspection, pure arithmetic or explicit local mutation. Gated families include
 typed reads/settings/discovery/network/persistence and motion/action/simple-move
-intent, with D-17's exact absent bus-release command reason. `help` contains only
+intent. D-17 originally kept bus release out of the command set. [Prompt 57](prompt_57.md)
+later added conditional `motor-release AXIS_ID`. `help` contains only
 working routes; `caps` exposes both inventory states. The durable grammar/schema
 and full limits are in [the CLI contract](../cli_contract.md).
 

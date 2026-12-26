@@ -111,8 +111,8 @@ final commit before handoff; its commit/run URL and current 5-job result are in 
 final handoff and retained `.build/p41-ci` receipt. An earlier green run is not
 substituted. No workflow trigger, dependency pin or test gate was weakened.
 
-**Next executable work.** Prompt 42 integrates real finite motion/action routes,
-reserved stop behavior, simple-move intent and full route/platform parity through
-this same inventory/application. Q20 acquisition, model/firmware source conflicts,
+**Subsequent integration.** [Prompt 42](prompt_42.md) added finite motion and action routes,
+reserved stop behavior and simple-move intent through the same inventory and application.
+Its platform checks apply to the tested builds. Q20 acquisition, model/firmware source conflicts,
 PDO sample provenance and persistence physical evidence stay with their existing
 owners; a console command does not close them.

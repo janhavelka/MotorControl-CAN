@@ -1,8 +1,8 @@
 # Packet 8: measured action stack and atomic publication
 
-**Live measurement, attended session 2026-11-03.** On the S2 owner task, the least stack ever free was 8,492 of 12,288 bytes, reached during a moving HALT through `AxisSession::requestStop`. The enable reached 8,700 and reads 9,056. That is one image, and `000B` and the production `move` have not run. See the [attended bench report](../2026-11-03_attended_bench.md#resources-during-the-actions). The text below is as written before the session.
+**Live measurement, attended session 2026-11-03.** On the S2 owner task, the least stack ever free was 8,492 of 12,288 bytes, reached during a moving HALT through `AxisSession::requestStop`. The enable reached 8,700 and reads 9,056. This image had yet to run `000B` or production `move`. See [packet 16](packet_16.md) for later measurements. See the [attended bench report](../2026-11-03_attended_bench.md#resources-during-the-actions). The text below is as written before the session.
 
-Executes audit W7, A-11 and C-15. Host-side compiler measurements only. **The live stop stack is not measured: no firmware holds an `AxisSession` yet, and packet 16 owns that measurement.** Passing here says the statically known chains fit; it does not bound the stack, because every chain has unknown edges.
+Executes audit W7, A-11 and C-15. Host-side compiler measurements only. The static analysis preceded the live measurements above. Passing here says the statically known chains fit; it does not bound the stack, because every chain has unknown edges.
 
 ## Delivered
 
@@ -43,7 +43,7 @@ S2 and S3 agree. Budgets: 2,048 and 6,144. Baseline entries: 71 to 0.
 
 - **Every chain is a lower bound.** The graph holds 36 unknown targets on S3 and 41 on S2, all libc or libgcc, plus 28 located indirect call sites. At `-Os` GCC also writes 230 unlocated indirect records, reported separately.
 - **Not compiled:** `IdfTwaiDriver.cpp`, `EspProbeMain.cpp`, `EspProbePlatform.cpp`, and the `s2_bench` and `probe_idf` `main.cpp` files, which need SDK headers. Arduino's flags differ (`-fexceptions`, `-fstack-protector`).
-- **SDK and ISR use.** 12,288 less 6,144 leaves 6,144 bytes for those. That remainder is stated, not measured.
+- **SDK and ISR use.** In this image, 12,288 less 6,144 left a nominal 6,144 bytes. This calculation did not measure SDK or ISR usage.
 - **`FIRMWARE_STACK_BYTES`** did not change.
 
 ## Contract changes

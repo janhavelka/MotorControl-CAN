@@ -62,7 +62,7 @@ Every row is observed on the bench unless it says otherwise.
 
 | Topic (prompt, gate) | Runs | Observation |
 | --- | --- | --- |
-| Bare `6083` (Q22, case 2) | 010, 014 | Node 2, +1,500 counts at 30 rpm with `6083` 2000 ms. In 010 the change was due before the drive was running, so nothing was written (`failure=8 why=not-running`). In 014 `6083`=500 was written at `606C` 11 rpm; 0.58 s later `606C` read 18 and 30 rpm came 1.24 s after the write, as the 2000 ms ramp predicts (a 500 ms ramp would need about 0.3 s). The move landed at its target (`6064` 362640). So the object is writable but the running ramp ignores a bare write. Whether a new set-point applies it was not tested |
+| Bare `6083` (Q22, case 2) | 010, 014 | Node 2, +1,500 counts at 30 rpm with `6083` 2000 ms. In 010 the change was due before the drive was running, so nothing was written (`failure=8 why=not-running`). In 014 `6083`=500 was written at `606C` 11 rpm; 0.58 s later `606C` read 18 and 30 rpm came 1.24 s after the write, as the 2000 ms ramp predicts (a 500 ms ramp would need about 0.3 s). The move landed at its target (`6064` 362640). This bare write showed no change to the running ramp. Runs 714 and 717 below tested a new set-point |
 | Release after a quick stop (57, S57), node 2 | 018 to 025 | Quick stop mid-move gave `4050`/`0014`. Enable went through `0033` to `0037`/`0000`; the retained `607A` was not resumed. The table release refused `0037`; experiment word `0006` gave `0031`/`0010`; a new enable gave `0037` again |
 | Bare `607A` (Q22, case 8) | 029 | Node 2, 364920 to 365920 at 30 rpm, bare `607A`=366420 mid-move: the move ended at 365919. Second observation after 2026-12-09 run 130 |
 | Release from a mode 3 halt (57, S58) | 032 to 042 | Node 1 was still latched at `C031`/`0015` from 2026-12-09: controlword and velocity routes were refused `why=running` (032, 035) and mode 1 `why=status` (033) until PC0 (it then read `8037`/`0001`, mode 0, 081). Node 2 halted at `9437`/`0001` in mode 3: the table release refused it ("a measured row's report in another mode", 040); experiment word `0000` (041) left `8050`/`0011` with no latch (042), unlike `0006` on 2026-12-09 run 088 |
@@ -70,12 +70,12 @@ Every row is observed on the bench unless it says otherwise.
 | Mixed identifiers (63, A6) | 058 | Third `MIXED` observation: 5 frames sent once, no replies, no EMCY, no boot-ups, TEC/REC 0/0 before and after, `verdict=observed` |
 | Markers after PC0 (B0) | 062 to 094 | PC0 fell between 061 (09:25 UTC) and 062 (09:48 UTC). Markers were refused `invalid` (062, 063, 068, 072, 074, 076) until NMT Pre-operational for node 1 (073) and node 2 (075) and the unlock plans (077 to 079). Power-up reads 081 to 094: node 1 `8037`/`0001`, mode 0, `6064` 0. See finding (d) |
 | First save on node 1 (B2) | 095 to 116 | Mode 1, release, `2201`=4000, enable, relative 1000 counts at 60 rpm with ramps 200/100 ms. 103 and 106 were refused for memory; guarded reset `100240Z`. 115: `2300` read 0, the save write was acknowledged, `2300` then read 2. 116: watch, 0 frames (no boot-up) |
-| Word 7 guard at enable | 124, 127, 212 | Node 2 (124): `8031` to `8033` to `8437`, position 0, guard idle. Node 1 (127): word 7 moved `6064` 998 to 960; camera -3.3 degrees. Node 2 at `2201`=51200 (212): word 6 `8031`, word 7 then `606C` 258 and a `6064` transient of -198,440; the guard wrote `0x0000` 65.7 ms after word 7; no EMCY, no FF05; `TRIAL_ENABLE_FAULT outcome=8 uncertain=1`. 213 read `8050`/`0011`. Camera -15.5 degrees (-0.043 turn) over 0.21 s, peak -29 rpm, against about 0.16 turn without the guard in the lead's notes |
+| Word 7 guard at enable | 124, 127, 212 | Node 2 (124): `8031` to `8033` to `8437`, position 0, guard idle. Node 1 (127): word 7 moved `6064` 998 to 960; camera -3.3 degrees. Node 2 at `2201`=51200 (212): word 6 `8031`, word 7 then `606C` 258 and a `6064` transient of -198,440; the guard wrote `0x0000` 65.7 ms after word 7; no EMCY, no FF05; `TRIAL_ENABLE_FAULT signal=1`. `TRIAL_ENABLE` operation 17 ended `outcome=8 uncertain=1`. `TRIAL_GUARD` recorded operation 19 with `releaseOutcome=1 releaseExec=1 uncertain=0`. Run 213 read `8050`/`0011` and zero speed. Camera -15.5 degrees (-0.043 turn) over 0.21 s, peak -29 rpm, with no equivalent camera measurement for the unguarded November attempts |
 | Quick stop after the move | 128, 129 | Node 1, 960 to 3960: the move ended at its target (`9437`/`0001`) before the planned quick stop, which left `8050`/`0011` (129), not the S57 state |
 | Release after a quick stop (57, S57), node 1 | 133 to 142 | Quick stop at 13021 gave `4050`/`0014`; enable gave `0037`/`0000` and did not resume the retained target. The table release refused it; `0006` gave `0031`/`0010`. New: a relative +1000 from `0037` completed (13040 to 14040, camera +0.254 turn, peak 62 rpm) and the drive returned to `9437`/`0001`; release row 1 then gave `8031`/`0011` |
-| Console heap (A2) | 148 to 157 | 148: `o` refused `reason=memory` (free 44,244, largest 26,624). After reset `101150Z`: free 62,092/largest 47,104; after `o` 26,824/13,312; after one arming 14,804/7,680; after two 2,784/1,280. A 15,728-byte block never fits; `rpdo send` was refused before transmission; `release-all` and `x` did not return console memory |
+| Console heap (A2) | 148 to 157 | 148: `o` refused `reason=memory` (free 44,244, largest 26,624). After reset `101150Z`: free 62,092/largest 47,104; after `o` 26,824/13,312; after one arming 14,804/7,680; after two 2,784/1,280. With the console open in these trials the largest block was below 15,728 bytes; `rpdo send` was refused before transmission; `release-all` and `x` did not return console memory |
 | Velocity above 3000 rpm (A3), node 1 at `2201`=25600 | 160 to 194, 284 to 291 | FF05 at 4375 rpm (169, 179) and 4310 rpm (187); the climb stopped. On image K each FF05 fenced the axis and needed a guarded MCU reset (`101558Z`, `101728Z`, `101839Z`). On image M (284 to 291) acknowledge-fault cleared the fence in the same boot and a 1000 rpm velocity ran (camera +180.886 turns in 11.65 s, peak 1065 rpm). 194 set `2201` back to 4000 |
-| S21 on node 2 (B7) | 195 to 213 | `2201`=51200. 3000 rpm with a 500 ms ramp ran clean (`606C` 2976, 200); 3300 rpm with 1000 ms gave FF05 (202), so S21 reproduced. Clear gave `C018` then `8050` (204); guarded reset `102230Z` |
+| S21 on node 2 (B7) | 195 to 213 | `2201`=51200. 3000 rpm with a 500 ms ramp ran clean (`606C` 2976, 200); 3300 rpm with 1000 ms gave FF05 (202). Run 212 later recorded the S21 word-seven response without another FF05. Clear gave `C018` then `8050` (204); guarded reset `102230Z` |
 | PC1 | 214 to 229 | Boot-ups `0x701` at 481.216 s and `0x702` at 482.914 s of the watch. Node 1 powered up at `8031`/`0011` in mode 1, so the first save stored the released mode 1 state; `6083` 200, `2201` 4000. Every node 2 bench route was refused `reason=reservation` |
 | Scale and heartbeat save (B9, S3/S4) | 230 to 247 | Node 1, `2201`=1000: position 0 to 5000 at 60 rpm, camera +5.000 turns (241). `1017` 0 to 1000, readback matched (244). Second save: `2300` 0 then 2 (246). Heartbeat `0x701` every 1000.8 ms (247) |
 | RPDO4 configure (B5) | 257, 307 | `rpdo configure 4` on node 1: readback matched (257). After PC2 the map read empty again because no save followed (307) |
@@ -136,9 +136,12 @@ nodes 1 and 2 at 1 Mbit/s. The MCU was reset at `20261211T145957Z`.
   boot-up could have been missed. Node 1 answered with `2203=0` after PC4 (393).
 - With DIP node 1, the setting read back as 5 while the drive answered at 1
   (356, 478–479). After PC3 it read 0 (361). No save followed these address writes.
-- The FF05 limit on node 1 at `2201`=25600 lies between 4250 rpm (2026-12-05) and 4310 rpm (187); on node 2 at
-  51200 between 3000 and 3300 rpm (200, 202). The cause is unknown.
-- Whether a new set-point applies a changed `6083` to a running ramp (Q22, case 2) was not tested.
+- At `2201=25600` node 1 reported 4215 rpm for a 4250 rpm request on 5 December
+  ([run 377](../../reports/prompt_66.md), stop uncertain). A 4310 rpm request gave FF05 in run 187.
+  At `2201=51200` node 2 reported 2976 rpm for a 3000 rpm request in run 200 and FF05
+  at 3300 rpm in run 202. The observations do not locate a repeatable threshold or its cause.
+- [Runs 714 and 717](../../reports/prompt_52.md#ramp-changes-with-a-new-set-point) on 15 December
+  tested a new set-point with changed `6083` or `6084` (Q22). Both trajectories fit the old ramps.
 - The cable faults of 2026-12-11 (386 to 392, 416 to 442) are known only from their symptoms and the owner's
   account.
 - Findings (a), (d) and (k) need fixes and bench checks; (b)'s S69 and S70 passed on image T (650 to 659), S71 on image U (667, 668) and S72 on image V (675 to 681); (g) and (j) are host-tested only.
@@ -304,7 +307,7 @@ The S57, S23 and Q22 runs left node 2 released at `8031`/`0011`, mode 1, `6064` 
 `6083`/`6084` 500 again (719, 720). Node 1 was only read (706).
 Image X (`24b144bb`, flash `20261215T162801Z`) runs since 721. Two node 2 power cycles (727, 735). At the
 end (about 18:20 local) the S2 stayed in checked startup with node 2's route unresolved (S73). Node 2 is at its
-power-up state `8037`/`0001`, mode 0, `6064` 0, holding torque, with its saved `1017` 0 (ramps not read).
+power-up state `8037`/`0001`, mode 0, `6064` 0, with its saved `1017` 0 (ramps not read).
 Node 1 is at `8050`/`0011`, mode 1, `6064` 2100, RAM `1017` 1000. To leave: a node 2 boot-up inside a startup
 run (the first cycle passed that way) or the S73 fix. Then release node 2 from its power-up state (`mode 2 1`,
 `motor-release 2`).

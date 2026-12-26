@@ -1,6 +1,6 @@
 # Requirement and implementation coverage
 
-The [20 December P7 audit](reports/P7.md) connects every allocated entry and
+The [P7 inventory updated after P1](reports/P7.md) connects every allocated entry and
 manual key to its caller, test, retained observation or specific gap. See
 [actions and motion](reports/P7_effects.md), [CANopen services](reports/P7_services.md)
 and [homing and I/O](reports/P7_io.md). These are scoped observations on
@@ -32,26 +32,24 @@ the ordinary SDO path. The default EDS map and an observed SYNC cannot qualify a
 
 [Prompt 72](reports/prompt_72.md) adds CL86-C command pulse admission, a guarded release
 after a definitely unsent final enable word, and per-axis reporting of the measured enable-fault
-signature. Software coverage includes controller handoff and lost replies. The physical
-100 ms release experiment and a new two-node regression remain open.
+signature. The two-node regression ran on 5 December. In
+[10 December run 212](bench/20261210-attended/README.md) the guard
+issued `0000` 65.7 ms after word 7. The release operation succeeded.
+The enable remained uncertain and the camera recorded −15.5° of travel.
 
-[Prompt54](reports/prompt_54.md) adds bounded qualification diagnostics and a
-specimen campaign. Compact RX evidence, cached SYNC processing metrics and the
-explicit NMT experiment have native tests; these do not promote Q27/Q28, M09,
-physical stop behavior or earlier Partial operation rows to qualified support.
-The requested sustained 10 ms trial failed after 42988 slots with complete raw RX;
-a separate 100 ms/60 s baseline passed. Motion qualification remains blocked by
-the recorded node 1 session and node 2 interrupted-trajectory histories.
-
+[Prompt 54](reports/prompt_54.md) missed its first sustained 10 ms cutoff
+after 42,988 slots. [Prompt 56](reports/prompt_56.md#sync-10-ms-30-minutes)
+and [8 December run 033](bench/20261208-attended/README.md) later
+completed 30 minutes at that period. Counts leave Q27 and Q28 open.
+The November interrupted sessions retain their own uncertain outcomes.
 
 [Prompt52](reports/prompt_52.md) adds gated change APIs, retained replacement
 relations, shared console paths and bounded experiments. The operations map
 now covers their direct API and real-owner tests; no Q22-Q26 firmware
-qualification is inferred from those tests. Earlier pending rows remain pending.
+qualification is inferred from those tests. The [December trials](reports/prompt_52.md#ramp-changes-with-a-new-set-point) included a new set-point on one specimen.
 
 [Prompt50](reports/prompt_50.md) reviews the whole candidate scope and corrects
-README shell consumption and evidence summaries. Accounting remains unchanged;
-four standalone reads missing at that review had separate owners. Prompt 33
+README shell consumption and evidence summaries. The four standalone reads missing at that review had separate owners. Prompt 33
 covers signed `607A` and [P1](reports/P1.md) adds signed `605D`. I04 retains `2301` and `2302`. No inherited Partial row becomes Complete through this review.
 
 [Prompt49](reports/prompt_49.md) audits user documentation, public descriptor
@@ -60,18 +58,12 @@ layout and package boundaries. Metadata ownership remains in the ledger;
 source/physical gates are unchanged. The [candidate notes](releases/0.1.0.md)
 record migration and distinct host, firmware and physical scope.
 
-[Prompt48](reports/prompt_48.md) records finite two-node read/console load and
-strict final-summary validation. These measurements extend specimen-scoped
-communication evidence only; physical fault/persistence/restart and related-model
-qualification remain pending. No native coverage or firmware gate is promoted.
-
-[Prompt47](reports/prompt_47.md) adds current-image S2 and two-node acquisition
-evidence, two finite experimental velocity/quick-stop runs, explicit
-diagnostic-loss regressions and retained failed captures.
-Its per-feature campaign outcomes distinguish communication, host contracts and
-physical qualification. No dictionary conflict, general model capability or
-physical motion qualification is closed by these unattended observations.
-
+[Prompt 48](reports/prompt_48.md) recorded finite two-node read load and
+checked the summary against actual results. [Prompt 47](reports/prompt_47.md)
+recorded finite experimental velocity and stop checks on the November S2 image.
+Later [camera observations](bench/20261209-attended/README.md) and
+[restart tests](bench/20261210-attended/README.md) extend evidence for the
+two specimens. Other models require their own qualification.
 
 [Prompt 46](reports/prompt_46.md) added [independent installed consumers](fieldcore_handoff.md),
 production C1–C11 contrasts and native/API/CLI/Python reconciliation. Its
@@ -299,18 +291,18 @@ no motion is qualified, and prototype evidence below does not change that suppor
 | R09 | 9-10, 21-22, 32-36 | Production exact rational parsing/conversion, independent scales, integer rounding and bounded radians/binary32 quantization are host tested. Pure axis/reference mutation, exact endpoints, freshness/epoch checks and offline preview are host tested under 10; native scaling and drive actions retain later owners. |
 | R10 | 9-10, 13-25, 30-32 | Production Status preserves selected call-result semantics/static labels. Production SDO checks and the proof preserve raw U32 aborts separately; acknowledged write retains completion NOT_OBSERVED. Prompt 25 implements passive application communication health and exact counters; real drive/machine-state interpretation remains separate. |
 | R11 | 11-18, 23-25 | Real expedited/two-segment SDO proof plus prompt-6 continuous raw event dispatch and boot-up invalidation even when the observation ring is full. Prompt 11 adds installed checked initiation envelopes, legal segmented/abort evidence and real selected-engine vectors. Prompt 13 implements the optional bounded SDO lifecycle and checked 1-32-byte forms; 15 adds pure network codecs, shared node facts and reset/cache invalidation; 16 adds explicit NMT and service eligibility; 17 adds checked actual maps, qualified raw PDO observations and per-route invalidation; 19 adds checked raw SDO/PDO projection with per-field age/skew; 18 now adds the fixed TPDO1 sequence and exact readback, and bench continuation packet 7 the `EVENT_TIMER` `1800:05` raw 0/100 transition with exact readback (host-tested; replayed once on node 2 in both directions, 2026-11-06); broader Q17 scope remains. |
-| R12 | 13-14, 21-25, 30-39, 45-46 | Production SDO tests cover copied intent/results, bounded queue/response/overall deadlines, per-route quarantine, abort cleanup and no replay. The [independent prompt-13 audit](reports/prompt_13.md#follow-up-review) adds abort-during-staging and reply-before-controller-confirmation regressions. Prompt 14 adds separate capture/processing observations, adversarial correlation, copied-TX eligibility, binding invalidation and permanent quarantine where reopening evidence is missing. Prompt 27 implements the pinned S3 controller retirement boundary with fake and SDK compile checks; physical retirement remains unqualified; [source/evidence gates](reports/prompt_14_sources.md) stay explicit. Prompt 55 (2026-11-18) adds the timeout abort and a named reuse policy whose default reopens a timed-out route after the owner's own marker, on accepted premises; `NONE` keeps the permanent quarantine. Host-tested; Q18 and the bench trials remain open. |
+| R12 | 13-14, 21-25, 30-39, 45-46 | Production SDO tests cover copied intent/results, bounded queue/response/overall deadlines, per-route quarantine, abort cleanup and no replay. The [independent prompt-13 audit](reports/prompt_13.md#follow-up-review) adds abort-during-staging and reply-before-controller-confirmation regressions. Prompt 14 adds separate capture/processing observations, adversarial correlation, copied-TX eligibility, binding invalidation and permanent quarantine where reopening evidence is missing. Prompt 27 implements the pinned S3 controller retirement boundary with fake and SDK compile checks; physical retirement remains unqualified; [source/evidence gates](reports/prompt_14_sources.md) stay explicit. Prompt 55 (2026-11-18) adds the timeout abort and a named reuse policy whose default reopens a timed-out route after the owner's own marker, on accepted premises; `NONE` keeps the permanent quarantine. See the [bench trials](reports/prompt_55.md#bench). Q18 remains unqualified. |
 | R13 | 2-4, 19-22, 30-39, 49-50 | [P7](reports/P7.md#inventory-and-ownership) counted 194 compact descriptors, four withheld declarations and four reserved exclusions on 20 December 2026. The 194 typed reads include `2300`, signed `607A` and signed `605D`. [I04](backlog.md) tracks the missing standalone reads of `2301` and `2302`. The 15 conditional settings cover three motion parameters, subdivision, the soft-limit selector, eight DI fields, the loop selector and one heartbeat transition. Output and filter settings and the remaining 32 tuning fields retain their ledger gates. Q20 read effects stay unestablished. The owner-accepted DEC-1 list is risk acceptance, not evidence: it admits ordinary typed reads of all 16 listed rows and `prepareProbe` on `1000:00`, and every row outside it stays gated. Packet 11 read all 16 live on two specimens, which records success, not read effects. Descriptors do not complete setters or actions. |
 | R14 | 21-25, 29-36, 47-48 | Prompt 21 decodes documentary DI function/polarity separately from raw output registers and logical monitor levels. Wiring/electrical knowledge and method prerequisites remain independent; explicit DI reassignment is implemented with partial-effect/readback/invalidation tests; no output action is implemented. |
 | R15 | 21-22, 29, 32-36, 47-48 | Conditional finite position/angle, velocity and homing APIs have bounded owner tests and retained trigger/completion/stop evidence. Physical scope and firmware gates remain separate; homing requires actual method-specific inputs, direction and reference qualification. |
 | R16 | 37-39 | 37 implements static profile/capability queries, checked probe, finite explicit configured-target scans, passive network-only observations and zero-I/O host selection. Timeout/result release cannot recycle quarantined channels. 38 adds 89 reviewed-acquisition reads and the conditional `1017` raw 0 to 1000 workflow. [39](reports/prompt_39.md) adds explicit save and factory restore with separate current and post-cycle verification. Q01/Q18/Q20 and physical qualification remain separate. |
 | R17 | 26-28, 40-42, 49-50 | Prompt 26 implements framework-free offline units and fake native read examples plus bounded shared ProbeApp/ProbePlatform. Prompt 27 adds the controller adapter; 28 builds shared Arduino/IDF firmware and an isolated core component. Prompts40-42 implement the shared conditional console; fake/compile results are not physical qualification. |
 | R18 | 40-44 | Shared CLI and Python client/campaign family are implemented and host-tested. [Runner contract](runners.md) and [scenarios](bench_scenarios.md): exact values, admission/terminal identity, finite deadlines/counts, independent cleanup, deterministic exclusive evidence, no replay and unknown firmware epoch. No physical campaign qualification. |
-| R19 | 29, 43-44, 47-48 | Prompt29 delivers bounded acquisition through the ordinary application; [host checks and limits](reports/prompt_29.md). Prompt44 adds finite host-tested campaign/session orchestration and retained failure packages. Existing S2 raw reads, `1017`, NMT and TPDO1 observations remain scoped to named specimens; physical runner campaign qualification remains47-48. |
+| R19 | 29, 43-44, 47-48 | Prompt29 delivers bounded acquisition through the ordinary application; [host checks and limits](reports/prompt_29.md). Prompt44 adds finite host-tested campaign/session orchestration and retained failure packages. Existing S2 raw reads, `1017`, NMT and TPDO1 observations remain scoped to named specimens; see [47](reports/prompt_47.md) and [48](reports/prompt_48.md) for the actual campaigns and their limits. |
 | R20 | 7-46, 49-50 | The explicitly registered CTests cover core/units/axis, Classical frames, SDO checks/selected-engine vectors, preview/native consumer/proofs, version/checker/verification/doc failures and planning evidence. Quick runs registered non-full tests; full adds documentation and a separately retained package contract. Prompt 28 adds firmware/platform and build-checker regressions; prompt 29 adds exact-byte acquisition and firmware evidence tests, a fake-only example and an isolated harness consumer; current counts are in [its report](reports/prompt_29.md). Generator/object/header and lifecycle tests use the existing registration; typed read tests and preview extend the same registration; current owner integration is in [prompt 23](reports/prompt_23.md), tuning/control is in [prompt 22](reports/prompt_22.md), and preceding settings evidence in the [settings audit](reports/prompt_21.md#follow-up-review). |
 | R21 | 1-2, 5-6, 23-25, 45-46 | Common identity/configuration generations and exact-intent fixtures; prompt46 delivers an independent installed module consumer. Real FieldCore CAN integration remains prospective; no framework types imported. |
 | R22 | All | Execution branch/base recorded; this prompt uses checked commit/sync delivery; recurring duty. |
-| R23 | All; final 49-50 | Current user/package audit, roadmap, backlog, bench and candidate limits documented; independent final review remains50. |
+| R23 | All; final 49-50 | Current user/package audit, roadmap, backlog, bench and candidate limits documented; the [software candidate review](reports/prompt_50.md) covered the prompt 50 baseline. |
 | R24 | All; architecture 5-6 | One selected stack and one documented fixed ownership table, no runtime selection or universal operation engine. Adapter channel/PDO/discovery storage follows the [application capacity set](can_owner.md#capacity-set), with defaults of two channels and eight PDO routes; the installed core has no channel-count limit. The earlier 10528-byte Windows x86-64 observation describes its recorded default layout, not every capacity set. Target sizing, timing and controller qualification remain separate. |
 | R25 | 7-8, 49-50 | Prompt 7 delivers C++11 core, installed/exported consumers, independent headers, C++17/no-RTTI checks, exact distribution lists and MIT attribution. Prompt 8 adds verifier/CI/strict docs; prompt49 adds actual exported README compilation and archive links, retaining final candidate evidence in its report. |
 | R26 | 1-10, 45-46, 49-50 | Core-only N5 stepper/BLDC and EPOS4 fixtures pass with optional full-step geometry, independent scales and C11 capability/calibration gates. No additional installed driver or vendor sequence. |
@@ -473,17 +465,17 @@ Every row is host-tested only; the reaction to function 5 or 6 stays backlog M15
 
 | Feature | Implementation and host checks | Device evidence |
 | --- | --- | --- |
-| Timeout abort `0x05040000` after possible TX | `SdoClient::expire`; `sdo_transfer`, `sdo_reconciliation`, `nmt_services`, and abort frames counted in the owner, action, move and bench suites | Pending: bench item (a) |
-| Named reuse policy, owner marker, no-marker reopening, accepted-correlation mark, reuse refusal and re-acceptance | `CanBusOwner::setSdoReuse/sdoReuse/reacceptReuse`, `SdoClient::settleWithoutMarker/reopenAfterDrain`; `sdo_reconciliation`, `can_bus_recovery`, `owner_self_repair` | Pending: items (a) and (b). Q18 unqualified; the premises are accepted, not established |
-| Stops before repair, explicit marker after a stop | Owner stop placement and `admitDrainMarker` policy form; `owner_self_repair`, `can_bus_recovery`, `link_watch` | Pending: items (b) and (f) |
-| TX lifetime, NO_LISTENER, one restart entry point and its causes | `setTxLifetime`, `noListener`, `recover`, `RecoveryCompletion::causes`; `owner_self_repair`, `twai_adapter`, `link_watch` | Pending: item (d), the unplug trial |
-| Presence observations | `Health` presence fields; `owner_self_repair`, `probe_console` | Pending: item (c), the absent node 3 |
-| Retry classes | `RetryClass` on every prepared context, `classifyRead`, `NmtTransfer::retryClass`; `retry_class`, `owner_self_repair` (NMT is M), `bench_route` (one trigger after a forced timeout, a quick-stop reissue of `000B` only) | Pending: items (e) and (f) |
-| Console and bench routes | `ProbeConsole` `reuse`, `txlifetime`, `health link` and new terminal fields; S2 `L`, `U`, `y`, `z`, soak tail; `probe_console`, `soak`, `link_watch`, `bench_route`, `s2_soak_test.py`, `s2_bench_test.py`, `s2_pdo_test.py` | Firmware build only; no image of this revision has run on the fixture |
+| Timeout abort `0x05040000` after possible TX | `SdoClient::expire`; `sdo_transfer`, `sdo_reconciliation`, `nmt_services`, and abort frames counted in the owner, action, move and bench suites | Node 1 saw 2,067 short response timeouts and 2,067 reopenings. Replies arrived in the same owner turn. Abort count was zero. |
+| Named reuse policy, owner marker, no-marker reopening, accepted-correlation mark, reuse refusal and re-acceptance | `CanBusOwner::setSdoReuse/sdoReuse/reacceptReuse`, `SdoClient::settleWithoutMarker/reopenAfterDrain`; `sdo_reconciliation`, `can_bus_recovery`, `owner_self_repair` | All 2,067 markers reopened the route under the accepted policy. Q18 remote retirement remains unqualified. |
+| Stops before repair, explicit marker after a stop | Owner stop placement and `admitDrainMarker` policy form; `owner_self_repair`, `can_bus_recovery`, `link_watch` | One best-effort `000B` ended unconfirmed. A marker reopened the route. A later stop observed release without sending. |
+| TX lifetime, NO_LISTENER, one restart entry point and its causes | `setTxLifetime`, `noListener`, `recover`, `RecoveryCompletion::causes`; `owner_self_repair`, `twai_adapter`, `link_watch` | The unplug trial saw one restart. A later expired marker left the controller when the cable returned. |
+| Presence observations | `Health` presence fields; `owner_self_repair`, `probe_console` | With node 3 absent, peers 1 and 2 continued to answer. In the repeated trial the absent route showed three unanswered requests. |
+| Retry classes | `RetryClass` on every prepared context, `classifyRead`, `NmtTransfer::retryClass`; `retry_class`, `owner_self_repair` (NMT is M), `bench_route` (one trigger after a forced timeout, a quick-stop reissue of `000B` only) | The timed-out trigger was sent once. A subsequent stop had a separate outcome. |
+| Console and bench routes | `ProbeConsole` `reuse`, `txlifetime`, `health link` and new terminal fields; S2 `L`, `U`, `y`, `z`, soak tail; `probe_console`, `soak`, `link_watch`, `bench_route`, `s2_soak_test.py`, `s2_bench_test.py`, `s2_pdo_test.py` | The S2 ran the bench routes. The shared-console `drv bus` read was omitted. |
 
-Every row is host-tested; none has a hardware result. The
-[prompt 55 bench section](hardware_bench.md) lists the pending trials. Backlog D14,
-H04 and T04 keep their open physical obligations.
+The [18–19 November evidence](reports/prompt_55.md#bench) covers short
+runs on two CL86-C drives. [Later repeats](reports/prompt_55.md#findings-and-next-work)
+also recorded local timeouts. Neither set establishes a general recovery bound.
 
 The [optional bus package](../packaging/bus/README.md) exposes the CANopen services, owner, Lichuan axis binding and TWAI outside the examples. Its package tests cover installation and linking. Drive and firmware qualification use the existing operation evidence.
 

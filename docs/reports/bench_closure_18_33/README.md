@@ -1,5 +1,7 @@
 # Bench continuation 18-33: execution index
 
+**Historical verdicts.** The packet and original-prompt columns record their November scope. For subsequent hardware observations and remaining work use [current driver progress](../../prompts/driver/PROGRESS.md). Archived procedures do not grant present bench authorization.
+
 Execution of the [bench continuation](../../prompts/archive/bench_closure_18_33/README.md) on branch `promptset/motorcontrol-can`, assigned on 2026-11-06 by the user pasting packets 1 to 8. Starting revision `89a7eea`; the untracked `.vscode/` editor files belong to the user and stay untouched. Packet completion, original-prompt completion and hardware qualification are separate columns: a finished packet completes only its own scope.
 
 ## Packets

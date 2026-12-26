@@ -85,9 +85,13 @@ withdrawal remain open.
 
 ## Remaining qualification
 
+This table records the outstanding work on 16 November. Later tests
+included [changes with a new set-point](prompt_52.md#ramp-changes-with-a-new-set-point)
+and the [December timing comparison](#december-timing-comparison).
+
 | Requirement | Boundary retained until measured |
 | --- | --- |
-| Two-node 30-minute 10 ms sampling | Run 38 failed after 42,988 of 180,000 slots. The 100 ms / 60 s baseline passed; sustained 10 ms remains unqualified. Raw counts do not close Q27 or prove wire or sampling jitter. |
+| Two-node 30-minute 10 ms sampling | Run 38 failed after 42,988 of 180,000 slots. The 100 ms / 60 s baseline passed; the sustained 10 ms attempts on 19 November and 8 December later completed. Raw counts do not close Q27 or prove wire or sampling jitter. |
 | Synchronous set-point stream/start | Not opened by prompt 52; M09/Q28 and the measured handshake remain prerequisites. |
 | Concurrent motion, independent/group stop, HM1-HM9 | Node 1 needs an externally established fresh server session and reacquisition. Host fault/loss/refusal tests are not physical injections. |
 | Motion changes across speeds/ramps | Node 2's interrupted position fence and node 1's unresolved session block the next runs. Prepared finite plans and native tests are not physical qualification. |
@@ -127,8 +131,8 @@ retirement of the position target/curve. Existing interruption tests require
 this distinction. Mode changes, close/open and a new image cannot be used as
 workarounds. Further node 2 motion needs an independently justified trajectory
 retirement boundary; node 1 separately needs its unresolved server-session
-boundary. Consequently M14 and the motion-change/multi-axis campaign remain
-unperformed here despite the new native-tested diagnostic route.
+boundary. M14 and the motion-change and multi-axis trials therefore waited for
+the power cycle recorded below.
 
 The first SDK build was deliberately rejected by the tool's source-stability
 check when two headers changed during compilation; no image from that run was
@@ -237,13 +241,13 @@ receive stream; they are not silently classified as CAN loss.
 The user's drive power cycle retired both motion restrictions above (both drives read the power-up report). The
 campaign that followed, on image `17386514` with the audit corrections, is recorded in the
 [HIL campaign report](2026-11-16_hil_campaign.md): 20 ms SYNC passed 30 minutes with complete capture; M14 measured
-(4 of 4, the drive kept its speed through NMT Stopped and Pre-operational); prompt 52's change forms ran on both
+(4 of 4, the drives continued reporting speed through NMT Stopped and Pre-operational); prompt 52's change forms ran on both
 nodes through the bench routes and the typed console path; the two-axis trials (HM1 to HM9) are not executable on
 the S2 image, because the bench refuses an arming line while the console holds an operation and one arming expires
 before a second can be printed. The same day image `b7033c12` added one paired arming for both axes (route protocol
 16); with it HM1, HM2, HM3's group HALT and HM5 passed, and HM3's later group quick stop had only the best-effort path
-([report](2026-11-16_hil_campaign.md#correction-paired-arming-image-b7033c12-route-protocol-16)). Prompt 54 stays
-Partial for 10 ms sustained SYNC, Q27/M09/Q28, HM4 and HM6 to HM9, a confirmed second stop, skew and the wired DI
+([report](2026-11-16_hil_campaign.md#correction-paired-arming-image-b7033c12-route-protocol-16)). The 16 November campaign left open
+10 ms sustained SYNC, Q27/M09/Q28, HM4 and HM6 to HM9, a confirmed second stop, skew and the wired DI
 stop.
 
 ## Verification, handoff and remaining work
@@ -320,9 +324,12 @@ because node 1 still read `1017=1000`):
 
 Details are in the [prompt 66 report](prompt_66.md).
 
-Prompt 54 remains **Partial**. Resume motion only after the specific external
-session/trajectory-retirement boundaries and fresh prerequisites are established.
-M09/Q28 still gate synchronous RPDO starts/streams and shared stops; a wired DI
-fixture is needed for DI5/6. Concurrent node 1/2 motion, group fault/loss injection,
-M14 and physical skew/standstill have no new hardware qualification here.
-Work stays on `main`; routine commit and upstream synchronization are authorized.
+The 5 December image missed its short 10 ms run. [Run 033 on 8 December](../bench/20261208-attended/README.md)
+completed the sustained 10 ms capture on a later setup. The earlier failed
+attempts remain part of the record. The [RPDO observations](prompt_51.md)
+and [two visible starts](#december-timing-comparison) do not qualify a
+common trigger or shared stop. [M14](2026-11-16_hil_campaign.md#m14-nmt-stop-during-a-slow-velocity-run-route-velocity-nmt)
+covered both nodes at 6 and 30 rpm. In all four runs the drives
+reported continued motion through NMT Stopped and Pre-operational
+before the separate stop. Other modes and rates, an independent shaft
+observation, group fault response and a wired DI fixture still need evidence.

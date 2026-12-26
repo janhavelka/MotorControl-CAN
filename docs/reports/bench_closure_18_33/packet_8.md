@@ -57,7 +57,7 @@ Restored SHA-256: `AxisSession.cpp` `ff3939d1...`, `CanBusOwner.cpp` `8800f2ae..
 
 The user power-cycled both drives and attended with the drive-power cutoff, answering in dialogs. Their shaft observations and attendance confirmation, which the lead typed into the runner, are quoted in a `NOTE.txt` beside each trial. Ledger: [20261109-p8-campaign.jsonl](../../bench/20261109-p8-campaign.jsonl), 12 of 12 motion admissions.
 
-**Image.** The current HEAD image `8293b3e` ([upload](../../bench/20261109T102332Z-s2-upload/)) refused node 2's first route with `TRIAL_REFUSED reason=memory` (trial 802, nothing sent). After `BenchRoute` and node 1's `AxisSession`, the largest free internal block was 34816 bytes (801's `TRIAL_RES`), and `AxisSession` has grown to about 35 KB with prompts 36 and 38. The campaign therefore ran on `18d6c2a` ([upload](../../bench/20261109T102645Z-s2-upload/), ELF `765cec81…`), whose firmware is `3353ed2`'s, the image this procedure and `testPacket8Plan` were checked against. On it, both sessions fit: 31188 bytes free and a largest block of 11264 after both. Measured with the S2 compiler: `AxisSession` 31880, `BenchRoute` 42624 and `RouteWork` 7720 bytes. The HEAD regression is open and is being fixed in the bench allocation. Trials were renumbered 821 to 833 (the procedure's 801 to 813 plus 20).
+**Image.** The first image `8293b3e` ([upload](../../bench/20261109T102332Z-s2-upload/)) refused node 2's first route with `TRIAL_REFUSED reason=memory` (trial 802, nothing sent). After `BenchRoute` and node 1's `AxisSession`, the largest free internal block was 34816 bytes (801's `TRIAL_RES`), and `AxisSession` has grown to about 35 KB with prompts 36 and 38. The campaign therefore ran on `18d6c2a` ([upload](../../bench/20261109T102645Z-s2-upload/), ELF `765cec81…`), whose firmware is `3353ed2`'s, the image this procedure and `testPacket8Plan` were checked against. On it, both sessions fit: 31188 bytes free and a largest block of 11264 after both. Measured with the S2 compiler: `AxisSession` 31880, `BenchRoute` 42624 and `RouteWork` 7720 bytes. The [follow-up](../2026-11-09_bench_r2.md) ran on `757f1cd` after the allocation fix. Trials were renumbered 821 to 833 (the procedure's 801 to 813 plus 20).
 
 | Trial | Route | Result |
 | --- | --- | --- |
@@ -91,25 +91,22 @@ Every planned motion case runs through existing routes and `AxisSession`; no rou
 
 ## Blocked, and why
 
-- **The user is absent on 2026-11-07.** Every enable needs the attendant's own felt shaft observation: `scripts/s2_bench.py` `before_send` asks `power_up_shaft` and refuses `UNOBSERVED` unsent, and `--unattended-waiver` refuses `enable` outright. Behind it, `validateEnable` refuses a start report that reads enabled without that observation. A drive report is never a substitute (trials 704 and 712, see their NOTE.txt).
-- **Node 1 is still enabled from an earlier boot** (`0037` since 2026-11-05) with no host history in this S2 boot and no reviewed release transition, and node 2 is released with running latched. Neither admits an enable (`2100` not in place; written since power-up), and no route may write to node 1 as it is. A power cycle of both drives is the first physical step.
-- Without an enable no motion case can run: each needs an acknowledged `000F` in the current session.
+These blockers applied on November 7. The session lacked an attendant and an accepted enable start on the available reports. The user subsequently power-cycled the drives and attended the November 9 campaign recorded above.
 
 ## Remaining gaps and next measurement
 
 | Gap | Kind | Next smallest measurement |
 | --- | --- | --- |
-| Node 1 negative relative, node 2 base, HALT from moving `005F`, quick stop from acknowledged `005F` | Device facts, drive reports | The procedure's boot: power cycle, then 801 to 813 with the attendant |
-| Quick stop interrupting a moving `005F` | Device fact | Next boot: the procedure's trial 905 line after mode 1 and enable of node 1 |
-| Node 2 production relative move | Device fact | After 810 gives a usable base: one `move` on node 2 with record 810 and that base |
-| Release | No reviewed transition | A reviewed candidate from manufacturer evidence, with an independent shaft or torque observation; outside this packet |
-| Alarm clear on a real alarm | Naturally occurring alarm only | When an identified alarm appears by itself: `readiness-history` then one `clear-alarm` ([fault actions](../../fault_reference_actions.md)); never induced |
+| Negative relative, node 2 base, HALT and stationary quick stop from `005F` | Recorded on November 9 | Trials 825, 830, 832 and 833 above |
+| Quick stop during a moving `005F` and node 2 production relative move | Recorded on November 9 | [Round 4](../2026-11-09_bench_r4.md), trials 1109 and 1110 |
+| Release | Later experiments | [P1](../P1.md) retains the travel and torque gates |
+| Alarm clear | Later FF05 cases | [Fault actions](../../fault_reference_actions.md) distinguish acknowledgements from settled outcomes |
 | DO, filters, tuning, soft-limit enforcement | Instrument-dependent settings | Meters, a filter stimulus, a phase-current probe or travel protection, as their packets name |
 | Command pulses per turn, direction | Physical scale | An independent angle measurement for a known displacement; the attendant's mark is a coarse check only |
 | Counter zero on node 1 | Device fact, optional | Only with a justified nonzero baseline, for example after 805 (`6064` about -100), in a later boot with a spare admission |
 | Other firmware | Untested firmware | One firmware on two specimens; any other needs its own identity and records |
 
-Lost replies, the stop beside an observer, counter zero after a move and the healthy-drive alarm refusal are host timelines only; none is planned physically, as the packet requires.
+The lost-reply and healthy-drive refusal cases above were host tests. Trial 832 included a real observer axis. Its limited sample history does not qualify every interference or failure path.
 
 ## Checks
 
@@ -123,4 +120,4 @@ Lost replies, the stop beside an observer, counter zero after a move and the hea
 | `git diff --check` | Clean (exit 0) |
 | Firmware build, Doxygen, remote CI | Not run: no library source, public header or firmware changed; the bench image is unchanged |
 
-Original prompts 29 and 31 to 33 stay Partial. Packet 8 stays open until its bench items run.
+The planned packet 8 cases finished on November 9 with [round 4](../2026-11-09_bench_r4.md). The partial verdicts for the wider original prompts are recorded separately in the [execution index](README.md).

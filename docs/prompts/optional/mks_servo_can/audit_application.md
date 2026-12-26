@@ -1,5 +1,10 @@
 # Application of the MKS SERVO42D/57D CAN promptset audit, 19 November 2026
 
+[Prompt 63](../../../reports/prompt_63.md) subsequently implemented S9
+raw-domain coexistence and tested the owner on a CL86-C fixture. The pending
+status in the November rounds applies to those revisions. The shared-domain
+tests do not establish MKS timing, settlement or drive behavior.
+
 Each finding of audit `aud-20261119-175945-8183dc` was checked against the family files (unchanged since
 the audited `139748e9`; their hashes match the report), the [reference review](../../../reference/mks_servo_can/review.md)
 and, for every device claim, the original manual pages through the pack's page-marked extracts, and against the
@@ -427,8 +432,7 @@ Counts: 10 accepted, 0 accepted in part, 0 rejected, 0 deferred. F7's producer w
 
 ### Unresolved questions, round 6
 
-1. **Landed S9 evidence. Not answered: nothing has landed.** The canopen_shared README S9 row is still "Pending" and
-   no prompt 63 report exists. The current `TxReport` gives no transmission time, and prompt 63 Implement 5 asks for
+1. **S9 at this review.** The shared table then listed S9 as pending. The `TxReport` at that revision gave no transmission time, and prompt 63 Implement 5 asks for
    the hand-off time and a final report, so 04's settlement-first rule compares capture times with the processing
    time of the final report, the conservative bound available. 02b step 3 keeps owner admission Blocked until the
    extension, the round 6 activation invariant included, lands and its consumer tests pass.

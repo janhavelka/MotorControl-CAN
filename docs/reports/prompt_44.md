@@ -129,7 +129,7 @@ are unavailable unless supplied; host IDs do not resolve late wire replies. Mode
 firmware, homing-input, source-dialect and native capability gates remain explicit.
 The later velocity/position-change scenarios in backlog F12 depend on F04 and their
 native owning prompts; this increment does not claim them or surveyed drive support.
-Next assigned software work after handoff is prompt45; it is not executed here.
+[Prompt 45](prompt_45.md) subsequently audited ownership and motion integration.
 
 ## Follow-up review
 

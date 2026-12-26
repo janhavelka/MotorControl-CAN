@@ -1,6 +1,6 @@
 # S2 NMT, heartbeat and fixed TPDO1 checkpoint
 
-**Correction, packet 1.** This report calls `607A=5000` and `60FF=120` retained targets or stale intent. Both equal their EDS defaults and no retained record shows a write or a pre-cycle read, so that reading is unsupported. See the [corrected reading](../device_conflicts.md#corrected-reading-of-the-november-2-inventory). The measurements below are unchanged.
+**Target evidence.** `607A=5000` and `60FF=120` match the EDS defaults. The November 2 records show no earlier write or pre-cycle read establishing retention. See the [inventory correction](../device_conflicts.md#corrected-reading-of-the-november-2-inventory).
 
 ## Scope and retained image
 
@@ -119,7 +119,7 @@ Documentary units do not prove installed command/feedback scale.
 
 | Fields | Observed values | Consequence |
 | --- | --- | --- |
-| `607A`, `60FF` | 5000, 120 | Nonzero retained targets are stale intent, not new user commands. Their effect on enabling/mode change is unqualified; no blind enable sequence is justified. |
+| `607A`, `60FF` | 5000, 120 | The values match the EDS defaults. Their origin and effect on enabling or mode changes remain unverified. They authorize no movement. |
 | `6081`, `6083`, `6084`, `605D` | 60 rpm; 100 ms; 100 ms; raw1 | Current settings only; no post-trigger stop or physical deceleration/completion qualification. |
 | `2200`, `2201`, `2202` | 0, 1000, 0 | Direction/subdivision fields retained raw; no command-to-angle or feedback-scale inference. |
 | `607D:01`, `607D:02` | INT32_MIN, INT32_MAX | Full raw signed limits do not define safe mechanical travel. |
@@ -150,7 +150,7 @@ startup and silent pin. Explicit controller start sent no device request.
 [Node 1](../bench/20261102-final-node1/rx.txt) and
 [node 2](../bench/20261102-final-node2/rx.txt) then completed all thirty readiness
 uploads, each retaining ninety traffic records with no reported loss or failure.
-Values matched the earlier readiness inventory, including retained targets
+Values matched the earlier readiness inventory, including target readbacks
 5000/120. Both records were explicitly released. [Final counters](../bench/20261102-final-stats/rx.txt)
 show 60 RX / 60 TX, dropped0, errors0, flags0 and minimum remaining task stack9580
 bytes. This regression sent no download or NMT command and did not repeat the
@@ -228,7 +228,7 @@ observable provenance for newly qualified samples. Map confirmation alone
 supplies none of those. Q01 identity interpretation and Q20 read effects stay
 open. Stage33 still needs finite move lifecycle, relative-base and qualified
 acceptance/completion/stop evidence. Motor marker, scale, physical input
-interpretation and retained target behavior remain concrete motion-readiness
+interpretation and target behavior remain concrete motion-readiness
 work; this checkpoint
 neither enables the motor nor grants motion readiness.
 

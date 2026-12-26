@@ -11,8 +11,7 @@ the product page: text. Records: `rx.txt` from the [packed series](../bench/2026
 
 - No retained source mentions following error, command position, deviation or command clearing, or what an enable
   does to position (D, by absence).
-- The records settle the "step back" as hypothesis (b), a counter switch, not motion. They contradict (a) as the
-  cause of the enable fault: one faulting enable had no visible gap.
+- The abrupt changes favor a change in the reported position reference. The internal mechanism and concurrent shaft travel remain unknown. One faulting enable showed no visible gap.
 - The fault state fits (c): a persistent condition not visible in `6064`, with `606C` 121 to 256 rpm at word 7 and
   FF05 0.50 s later, 4 of 4 cases.
 
@@ -22,9 +21,8 @@ D: `6064` "Current position"/当前位置 (EN86/ZH86 p11), "actual position" (EN
 "actual position", PDO, default 0. `606C` "Velocity actual value", I32 RO, same pages; EDS "actual speed". `607A` is
 "number of pulses" (EN86 p11 figure). Nothing says encoder or command, or that the source changes with state.
 
-M: released, `6064` follows the rotor (trial 5194: +1,986 counts after the first read following a 4000 rpm `000B`;
-the coasting shaft after FF05). Nothing is commanded then, so it is encoder-derived (I). In the first cycle after
-word 7 (42 ms after its acknowledgement) it shows another value in every decoded mode 3 enable:
+M: In trial 5194, `6064` increased 1,986 counts after the first read following `000B` at 4000 rpm. An encoder-derived released count is one interpretation. In the first cycle after
+word 7 (42 ms after its acknowledgement) the sampled mode 3 enables below showed these values. Trial 5733 separately had no visible gap.
 
 | Trial (series) | Node, `2201` | Released | Word 7 (change) | `606C` | Then |
 | --- | --- | --- | --- | --- | --- |
@@ -38,10 +36,9 @@ word 7 (42 ms after its acknowledgement) it shows another value in every decoded
 | 5835 (S0148) | 1, 51200, after `2302` | −40 | 0 (+40) | 256 | FF05 |
 | 5901 (S0164) | 2, 1000, fault state | 100,100,622 | 99,767,821 (−332,801) | 121 | FF05 |
 
-I: 12,720 counts in 42 ms at 1000 pulses per turn averages over 18,000 rpm, so the step is a counter switch. At motion
-start the drive re-bases: 5684's first running read was the released value plus 37 at 15 rpm, where continuing from
+I: 12,720 counts in 42 ms at 1000 pulses per turn would average over 18,000 rpm. A change in position reference is plausible. Trial 5684’s first running read was the released value plus 37 at 15 rpm, where continuing from
 the word 7 value needs 47,983 counts. The word 7 value is not the stop-instant position: in 5198 it lies about 11,500
-counts below 5194's position extrapolated to its `000B`, while the whole coast was about 4,400. Which internal
+counts below 5194's position extrapolated to its `000B`, while the reported change after the stop was about 4,400. Which internal
 counter word 7 shows is undocumented.
 
 `606C` stayed 0 through the healthy jumps, so it is not the reported `6064`'s slope (I). In the fault state it read
@@ -54,9 +51,7 @@ D: only "Write 6, 7 and 15 into the control word in turn at an interval of about
 be enabled" (EN86/ZH86 p12), plus the low-bit table. OP86 p5 note 4 (CL57-C page): "驱动器上电后电机默认即为锁轴状态",
 shaft-locked after power-up. Nothing on aligning, holding or returning to a command position.
 
-M: power-up `6041=8037`, `2100` bit 4 clear, `6064=0`, holding torque ([drive actions](../drive_actions.md)). Mode 3
-re-bases at motion start (above). The mode 1 cases there (trials 105, 308, 603) fit both a pull-back and a counter
-switch; no shaft observation separates them.
+M: Power-up `6041=8037`, `2100` bit 4 clear, `6064=0`. The attendant reported holding before some enables. Trials 105, 308 and 603 had no independent shaft measurement at word 7. [P1](P1.md) records a later camera observation for a different starting condition.
 
 ## 3. Deviation clear and `2302`
 
@@ -92,8 +87,7 @@ M: FF05 came 0.50 to 0.51 s after the word 7 acknowledgement in all four fault-s
 
 D: "15->11 Emergency stop" (EN86 p12); ZH86 p12 adds 15->271 停止 and 15->128 报警复位. No deceleration, torque or
 brake behavior. EDS: `605D` halt option code (I16, default 1, no meanings); no `605A`, `605B`, `605C`, `605E`, `6085`.
-DO function 5 brake release (EN86 p8) has no timing. M: `000B` and FF05 both release (`2100` bit 4) and the rotor
-coasts (user: shaft free after FF05).
+DO function 5 brake release (EN86 p8) has no timing. M: `000B` and FF05 showed release (`2100` bit 4). The user reported a free shaft after one FF05. Torque and coasting distance were not measured.
 
 ## 7. Options
 
@@ -103,7 +97,7 @@ No source documents any of these for this state. Ranked by evidence.
 | --- | --- | --- | --- |
 | P1 | Keep `rpm × 2201 / 60` below about 2.5 MHz | M: the state followed only FF05s at 51200 (2.7 to 3.0 MHz); after FF05s at 1000, 10000 and 25600 the next enables were clean | None; a library guard |
 | P2 | On nonzero `606C` at word 7, write `6040=0` at once | M: 4 of 4 fault-state enables, 0 of 5 healthy. Limits motion and alarm; repairs nothing | Fault-state drive, 60 rpm enable, release within 100 ms; record `6064`, EMCY |
-| P3 | Stop with HALT (`010F`, `6084`), not `000B` | M: HALT stays enabled, no coast. No link to the fault shown | Existing routes |
+| P3 | Stop with HALT (`010F`, `6084`), not `000B` | M: The sampled HALT reports indicated enabled. No link to the fault shown | Existing routes |
 | R1 | Power cycle | D: p20 "Restart reset" names other classes. M: not in these records | Lead's run |
 | R2 | `2500` 2, 1, 2, released and alarm-free | D: object only | After a controlword clear: write 1, read back `2500`, `2501`, `2100`, `6041`; write 2, read back; P2's 60 rpm enable. `606C=0` at word 7 and no FF05 at 0.5 s would show a reinitialization |
 | R3 | Open-loop run, as diagnosis | D: mode exists | `2500=1`, 60 rpm enable, watch `606C`, `6064`, EMCY; restore 2 |
@@ -122,6 +116,4 @@ window or timeout, demand or internal position, or stop and fault reaction optio
 
 - Drop "refuse an enable while `6064` and the last commanded position differ": the gap is routine and was zero in
   faulting enable 5733.
-- Reword the inferred cause in the afternoon report, the backlog and [fault actions](../fault_reference_actions.md).
-- The word 7 "pulled back" claim in [drive actions](../drive_actions.md) is not shown for mode 3, where the records
-  show a counter switch.
+- Keep changes in the reported position separate from witnessed movement. [Later guards](prompt_72.md) use the observed fault signature without assuming an internal cause.

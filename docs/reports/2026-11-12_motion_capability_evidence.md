@@ -1,5 +1,7 @@
 # Motion capability evidence: speed range, reverse, units, mode, enable and release, firmware lock, records (2026-11-12)
 
+**Historical study.** The code inventory and proposals below predate the [S2 ladder](2026-11-13_velocity_limits_and_fault_recovery.md), [unit review](2026-11-13_units_reaudit.md), [drive actions](prompt_57.md), [record loading](prompt_58.md) and [user units](prompt_60.md). [P2](P2.md) records the current evidence and limits. A readback alone cannot establish motion behavior.
+
 Read-only research on `main` at `2c5d832`. Nothing was built, flashed or sent. This file is the only file written.
 The working tree also held another session's untracked prompt drafts (`62`, `64`, `65`, `67`) and a modified `53`;
 they were read, not changed. MotorControl-RS was checked for the velocity sign seam only: HEAD `5938f1d`, dirty files
@@ -25,14 +27,14 @@ p18, p20; ZH57 p13, p17; OP86 p11; OP57 p11; the CL86-C product page snapshot. P
 
 | Request | Short answer |
 | --- | --- |
-| a) Full speed range | The only documented limit is 0..3000 rpm (rpm objects) and 0..2000 ms (ramps). No pulse frequency limit exists in any retained source. "Too fast" is a documented cause of the position out-of-tolerance alarm. Bench maximum so far: 300 rpm in position mode, 60 rpm in velocity mode. The drive stored `60FF=3001` without complaint. Position moves up to 3000 rpm can run today; velocity needs a new experiment cap. |
-| b) Negative speed | The EDS and both 86C dictionary tables say `60FF` is I32. The mode tables say U32 0..3000. `606C` already reports signed rpm. Treat `60FF` as signed rpm after one guarded measurement. Run the above-limit probe of (a) first: it bounds what an unsigned reading of a negative value could do. |
-| c) User units | The host unit layer already does what the CiA402 factor group does (gear, lead, scale, polarity, exact rounding). The EDS has no factor group objects. Missing: acceleration in units/s² converted to the drive's millisecond ramp, and unit words for `speed`/`accel` in the console. 2.5 rpm is not physically possible on this drive's 1 rpm objects except through gearing. |
-| d) Typed mode switch | Yes, one library function: `prepareModeSelect`, then the existing `nextAction`/`advanceAction`. Released or power-up drive only. Read back `6061`; never write `6061`; never read `6060`. About 130 measured mode writes exist (trial 917 and others), none on an enabled drive in modes 1, 3 or 6. |
-| e) Enable and release | 116 enables succeeded on two drives (111 as first counted; correction below), 2 early ones failed. Word 6 (`0006`) released the drive in every power-up enable and freed node 1's shaft by hand. A `MEASURED` enable gate and a `prepareRelease` that writes `0006` are the smallest change. |
-| f) Firmware lock | Enforced in three places by an exact 8-value match. Replace it with a comparison: product fields must match, firmware fields differing is reported as "unqualified firmware" and carried to the terminal result. |
-| g) Records from the console | Today only firmware code supplies records (`set...Prerequisites`); the bench has text "arming" lines. Add a pure record codec in the profile and `record load/show/use/save` console routes, volatile by default, NVS only on an explicit save. |
-| h) Roadmap | Prompt 30 owns (e), blocked on its gates. Prompt 35 owns parts of (a), (b) and (d). Prompts 9 and 10 own the unit layer of (c), but not acceleration. Nothing owns the above-limit tests, a standalone mode select, (f) or (g). Prompt 52's text conflicts with (b). |
+| a) Full speed range | The reviewed mode tables list 0–3000 rpm and 0–2000 ms. Storing `60FF=3001` did not establish execution. The later ladder includes above-range observations and faults. Its results do not extend the documented range. |
+| b) Negative speed | The EDS and dictionaries list `60FF` as I32, while the mode tables list U32 and 0–3000. Negative feedback under the later probe does not resolve applicability across firmware or establish physical direction. |
+| c) User units | The original gaps included acceleration conversion and console units. [Prompt 60](prompt_60.md) covers the subsequent implementation. Exact integer rpm cannot encode 2.5 rpm. |
+| d) Typed mode switch | [Prompt 57](prompt_57.md) documents the mode action and its gates. `6061` is the display used to check a requested mode. |
+| e) Enable and release | 116 enables succeeded through the night soak. Word 6 gave a release report in power-up enables. The hand check was specific to node 1. See [P1](P1.md) for later displacement and release uncertainty. |
+| f) Firmware lock | The original exact match gave way to a product and firmware comparison policy in [prompt 57](prompt_57.md). |
+| g) Records from the console | [Prompt 58](prompt_58.md) covers the record codec, console and storage hooks. |
+| h) Roadmap | The November proposal was superseded by the [driver plan](../prompts/driver/PROGRESS.md). |
 
 ## a) Velocity runs in full range
 
@@ -110,79 +112,11 @@ rpm under the measured move record. A velocity ladder above 60 rpm needs a new e
 
 ### Recommendation and test plan
 
-Run the ladder in two parts: the documented range in both modes, then an above-limit probe in velocity mode only. The
-probe must run before any negative-speed test (b), because it shows what the drive does with a target far above 3000.
-
-**Before the first run**
-
-1. Record the supply voltage and current limit from the power supply, and the motor nameplate (LC60H2127; ratings not
-   recorded). The reachable top speed depends on them.
-2. Remove the paper mask from the shaft, or tape it flat. At 3000 rpm the shaft turns 50 times a second.
-3. One node at a time, node 1 first. Cutoff in hand. Motors stay bolted, shafts unloaded.
-4. Record `2200`, `2201`, `2500`, `2501`, `250A` once (all readable today). Keep `2201=1000`.
-5. Plan the position counter. Velocity runs are positive only, so `6064` grows (3000 rpm for 5 s is 250,000 counts).
-   Position moves need targets within ±1,000,000. Bring the counter back with negative position moves between velocity
-   steps, or use the typed position clear (`2302`, ran once on node 2).
-
-**Part 1, documented range**
-
-| Mode | Steps (rpm) | Ramps | Length | Stop |
-| --- | --- | --- | --- | --- |
-| Position (`6081`) | 300, 600, 1200, 1800, 2400, 3000 | 1000/1000 ms below 1200 rpm, 2000/2000 ms from 1200 | At least 1 s at speed: distance = rpm/60 × (up/2 + down/2 + 1 s) × 1000 counts, for example 150,000 counts at 3000 rpm with 2000 ms ramps. Alternate direction so `6064` returns. | Completion, plus one HALT at 1800 and one quick stop at 3000 |
-| Velocity (`60FF`) | 60, 120, 240, 480, 720, 960, 1200, 1500, 1800, 2100, 2400, 2700, 3000 | As above | Ramp + 3 s at speed + setup, within 20 s (the night soak's plan minimum was 11.47 s) | The run's own HALT at due, then the measured halted-drive quick stop back to a released standstill |
-
-Also run 1 rpm once in each mode (the lowest nonzero value). Start a HALT run only from a release without the running
-latch: a HALT run from the latch left node 2 enabled and halted with no accepted stop (S20).
-
-**Part 2, above the documented limit** (velocity mode, only after 3000 passed cleanly): 3001, 3300, 3600, 4000, 4500,
-5000, 6000 rpm, ramps 2000/2000 ms, 3 s at speed. Stop climbing at the first of: a plateau (two steps in a row where
-`606C` and the `6064` slope stay at or below the 3000 rpm values, meaning the drive clamps), an alarm, a stall, or
-abnormal noise. 6000 rpm (twice the documented value) is the hard ceiling, as project policy. Then a write and
-readback only (no motion) of `6081=3001` and `6081=4000`.
-
-Optional last point, only if Part 2 showed a clamp: one 2 s run at `60FF=100000` with a 2000 ms ramp. It is the closest
-safe stand-in for an unsigned reading of a small negative value (b). Expected: the same clamp, or an FF05 alarm.
-
-**Record for every step**
-
-- Commanded value, its readback (`60FF` or `6081` upload) and the ramps.
-- Every cycle: `6041`, `2100`, `6061`, `6064`, `606C`. After each run, single explicit reads of `1001` and `603F`.
-  Passive EMCY frames, TEC/REC, service gaps.
-- Derived: speed at cruise from the `6064` slope (counts/s × 60 / 1000) and from `606C` (mean, min, max); ratio to the
-  command; time to reach 95 % of speed (the ramp law, Q11 and F10); HALT stop distance against `6084`; quick-stop coast.
-- Attendant: noise, vibration bands (resonance), heat or smell, and the alarm LED flash count. An optical tachometer is
-  the independent speed observation if one is available.
-
-**Stop rules**
-
-1. Any alarm: `2100` bit 3, the layout's alarm bit, `603F` or `1001` nonzero, or an EMCY. Stop the run, end the ladder,
-   and power-cycle before more motion (over/undervoltage and overcurrent need a restart; FF05 is "resettable", which is
-   the first chance to run the typed alarm clear on a natural alarm, backlog H03).
-2. `606C` sign opposite to the command, or `|606C|` above 1.2 × the command: quick stop at once.
-3. In the documented range, cruise speed below 90 % of the command for two cycles: treat it as the limit, stop, and do
-   not go higher.
-4. Attendant: abnormal noise, vibration, heat, smell or a loose part: cutoff.
-5. Lost reply, uncertain write or console loss: no retry; best-effort stop; end.
-6. `6064` past ±900,000: bring it back before the next step.
-7. Each step starts only from a released or halted standstill shown by two fresh reads.
-8. No above-limit run without the attendant.
+The preliminary high-speed sequence was superseded by the [November 13 ladder](2026-11-13_velocity_limits_and_fault_recovery.md) and [November 16 follow-up](2026-11-16_hil_campaign.md). The earlier proposal assumed a large positive target could bound the result of a misinterpreted negative target. That assumption has no support. The tests observed FF05 and incomplete stop records. They cannot establish a safe upper speed.
 
 ### Prompt steps
 
-1. Library: add a range-probe option to the velocity experiment scope (for example `rangeProbe` with
-   `VELOCITY_RANGE_PROBE_MAXIMUM_RPM = 6000`, project policy), admitted only with ramps of at least a stated minimum and
-   only under the attended experiment. `MEASURED` stays 1..3000 until a reviewed record says otherwise. Add an
-   over-speed check to the running cycle: `|606C|` above the command plus a stated tolerance ends the run with its stop
-   requested (today only the sign is checked, `Velocity.cpp:512-520`).
-2. Host tests: 60/61, 3000/3001 and 6000/6001 boundaries under each gate; a range-probe run never reads as qualified;
-   the over-speed check; ramp minimum.
-3. Bench: raise the runner and route caps for the probe scope only; add a `6081` write/readback probe next to
-   `velocity-target`; a campaign script that applies the stop rules above and writes one summary row per step.
-4. Bench trials: Part 1 in both modes on node 1, then node 2; Part 2 on node 1 only.
-5. Records: update the ledger value policy of `60FF` and `6081` with the measured range and clamp behavior, the
-   device conflict table (Q11 ramp law), coverage and backlog.
-6. Later, only if `2201` gets a reviewed write (Q04): repeat Part 1 at a high subdivision to look for a step-rate
-   ceiling.
+See [P2](P2.md) for the actual host tests and outstanding measurements.
 
 ## b) Negative speed in velocity mode
 
@@ -227,7 +161,7 @@ says and what it allows and how it should be treated properly - if unclear - tes
 
 - `606C` reports signed rpm: -60 during a -60 rpm position move (trial 706), -30 in trials 2106 and 2227.
 - `60FF=3001` was stored (trial 2001). `60FF=-6` was deliberately not sent: an unsigned reading is 4,294,967,290 rpm,
-  and the drive does not range-check (round 9).
+  and the released-state readback could not establish a running clamp (round 9).
 - A positive `60FF` turns the shaft counter-clockwise, seen facing the shaft end, with `2200=0` (round 7, attendant).
   A positive position target does too (node 1, 2026-11-03).
 
@@ -239,38 +173,15 @@ the 86C manuals say I32. The mode tables' "0 ~ 3000 UNSIGNED32" most likely give
 `negativeTwosComplementVerified` fact, opened only after a bench check
 (`MotorControl-RS/src/profiles/ess_rs/Velocity.cpp:113-132`, `include/MotorControlRS/profiles/ess_rs/Velocity.h:14-17`).
 
-So: treat `60FF` as signed I32 rpm with magnitude at most 3000, after one measurement shows that a negative value runs
-in reverse at the commanded magnitude. Keep zero refused (undocumented). Keep F15: no sign change or zero during a run.
-The host `commandPolarity` (`include/MotorControlCAN/Units.h:78`) stays the way to flip the user's positive direction.
-F15 is about changes during a run; a reverse start is gated by Q03 only. Prompt 52's sentence "Negative velocity
-stays refused (Q03 and the user's instruction)" conflicts with this new request and needs updating.
+The EDS and mode tables disagree. Keep the reverse gate closed without applicable qualification. `commandPolarity` changes host coordinates, not what the drive can execute.
 
 ### Measurement that settles it
 
-1. First (a) Part 2. It shows whether the drive clamps a target above 3000. That bounds the worst case of an unsigned
-   reading.
-2. Write only: `60FF=-6` to a released mode 3 standstill (`velocity-target` route). Expect the readback `FA FF FF FF`
-   and no motion. This checks the encoding only; readback cannot show the sign.
-3. One attended run at -6 rpm, ramps 2000/2000 ms (a long ramp limits the speed reached early if the drive misreads
-   it), about 12 s, cutoff in hand. Rule: from the first cycle after word 15, `606C` must read -8..-4 once running and
-   `6064` must fall. Any positive `606C`, or `|606C|` above 10, ends the run with a quick stop at once. The attendant
-   notes the direction (expected clockwise facing the shaft end).
-4. If it passes: -30 and -60 rpm on both nodes, HALT and quick stop in reverse, then the (a) ladder in reverse.
-5. If the drive reads the value as unsigned (runs positive, races, or alarms): record it and keep reverse refused.
-   The other direction mechanisms are position moves (signed `607A`) or `2200` (no typed write, activation unknown,
-   Q04), which is not a run-time reverse.
+The [node 1](2026-11-13_velocity_limits_and_fault_recovery.md) and [node 2](2026-11-16_hil_campaign.md) probes observed negative `606C` and decreasing `6064`. Neither had a shaft witness for direction. The node 1 series included unconfirmed quick stops.
 
 ### Prompt steps
 
-1. Library: a reverse-probe option in the attended experiment scope, magnitude at most 60 rpm (or the range-probe cap
-   after (a)), ramps at least a stated minimum. While it is set, any wrong-sign or over-speed sample ends the run with
-   its stop requested, also before running was seen.
-2. Host tests: -1, -60, -61; the wire bytes `FA FF FF FF` for -6; wrong-sign and over-speed samples before and after
-   running was seen; the probe never reads as qualified; `MEASURED` with `reverseQualified` admits the reviewed
-   magnitude only.
-3. Bench: steps 2 to 4 above; then a `MEASURED` velocity record with `reverseQualified=true` and the measured
-   `maximumReverseRpm`.
-4. Docs: Q03 row, ledger `60FF` value policy, `docs/velocity.md`, backlog F15 wording, prompt 52 text.
+[P2](P2.md) retains the physical qualification gate. No production reverse record follows from these probes.
 
 ## c) Units beyond native
 
@@ -321,14 +232,14 @@ What is native-only today:
 ### Physically achievable
 
 - Speed resolution is 1 motor rpm (whole-number objects). With `2201=1000` that is 16.7 pulses/s. The subdivision
-  does not change it (unmeasured whether `6081` rpm scales with `2201`; it was never changed).
+  changes the observed count rate in the later velocity tests. The object still carries an integer value.
 - 2.5 rpm at the motor cannot be sent. No other object offers finer speed: the EDS has no `606B`, `6080` or similar.
   Options, simplest first:
   1. Refuse (the default, `Rounding::EXACT` gives `FRACTIONAL_TARGET`).
   2. Round with the error reported. NEAREST with an allowance of at least 1/2 rpm sends 2 (ties go to even) and reports
      an error of -1/2 rpm. The caller chooses the rounding and the allowance.
   3. Gearing. 2.5 rpm at a 10:1 load is exactly 25 motor rpm, so the LOAD frame works exactly.
-  Alternating 2 and 3 rpm to fake an average is not industry practice and is not proposed.
+  Alternating 2 and 3 rpm would change the request over time.
 - Measured: the `6064` rate is 0.992 of the command (a). Report it as an unexplained observation, not a correction.
 - Acceleration: if the ramp is the time from zero to the target speed (inferred, a), then
   a = (rpm / 60) / (ms / 1000) turns/s². The reachable range depends on the speed. At 3000 rpm: 25 turns/s² (2000 ms)
@@ -463,34 +374,22 @@ User: "Enable is experiment-only, and there is no 'free the shaft' command - add
   `8033`/`0001`, word 15 `8437`/`0001`.
 - Reports, start after a quick stop: from `8050`/`0011`, `4050`/`0014` or `C050`/`0015`; word 6 `x031` with the same
   monitor; word 7 `8033`/`0001` or `0033`/`0000`; word 15 `8437`/`0001` or `0037`/`0000`.
-- Word 6 frees the shaft: both shafts held torque at power-up (user, by hand), word 6 set `2100` released on both, and
-  node 1's shaft then turned freely (2026-11-03, `docs/drive_actions.md`). Every later power-up enable shows the same
-  report at word 6.
-- A quick stop (`000B`) also releases: low bits 000 and `2100` released; the user turned node 2's released shaft by
-  hand on 2026-11-05.
-- Word 7 energizes and pulls a displaced shaft back to the drive's internal command (trial 308: 1187 to 1194 to 1180;
-  trial 105: about half a turn). No mode 1 enable ever started motion from a retained `607A`.
-- `6040=0` has never been sent.
-- S20: node 2 stayed enabled and halted (`1437`/`0000`) after a HALT run from a latched release; no stop path accepted
-  that report, and a power cycle was needed. A typed release is the natural exit, but word 6 from a halted state is
-  unmeasured.
+- Word 6 produced a `2100` release report on both drives in the power-up observations. The user
+  turned node 1 freely after word 6 on November 3 and node 2 after `000B` on November 5.
+- Trial 308 recorded `6064` changing from 1187 to 1194 to 1180. Counts cannot identify a mechanical
+  cause or exclude displacement. In [P1](P1.md) a camera later saw +4.4 degrees before a new target (S57).
+- S20 recorded node 2 enabled and halted (`1437`/`0000`). A power cycle followed. Later
+  [trial 5991](2026-11-13_enable_fault_state.md) sent `6040=0` in open loop from `8033` and recorded `8050`/`0011`.
 
 ### Recommendation
 
-- Enable: add `EnableGate::MEASURED` with a reviewed record built from the 116 enables (111 as first counted). Under it: no one-use trial
-  identity or expiry (keep the operation identity); the start record stays the application's statement; the power-up
-  shaft observation is not required when the record states the power-up report holds torque on this model; `607A` and
-  `60FF` are read and reported, not required to equal reviewed values, in mode 1 only (no mode 1 enable started
-  motion). Keep every observation rule and the word 7 position rule. Mode 3 enable stays inside the velocity run.
-- Release: `prepareRelease` writes `0006` once (RS name). Admit it from a stationary enabled report: mode 1 idle
-  (`8437`/`0001` or `0037`/`0000`) as measured, and the halted mode 3 report after measurement. Refuse a moving drive
-  (use a stop) and an already released one. Success: two fresh cycles with low bits 001, `2100` released, `606C` zero.
-  Effects: the axis reference is invalidated (`ReferenceLoss::POSITION`): the shaft may be turned, and the next word 7
-  pulls back. Release never clears a stop fence or `needsStop`. The next enable needs a start rule for the `0x31`
-  pattern word 6 leaves (today's released start expects `0x50`, the quick stop's).
-- `6040=0` stays an unmeasured alternative.
+Consult [P1](P1.md) and [drive actions](../drive_actions.md) for the controls on enable and release.
+The earlier proposal to dispense with shaft evidence on the basis of status alone is withdrawn.
+The subsequent uncertain release in S58 remains open. A reported release does not establish torque.
 
 ### Prompt steps
+
+The following list was the November proposal. [Prompt 57](prompt_57.md) and [P1](P1.md) supply the later scope and results.
 
 1. Library: `EnableGate::MEASURED`; `ActionKind::RELEASE`; `validateRelease`/`prepareRelease`; an enable start for a
    release this application recorded; `AxisSession::requestRelease`; console `enable` and `motor-release` made real.
@@ -595,35 +494,12 @@ Keep the library API primary. Add a pure record codec to the Lichuan profile and
 
 ## h) Roadmap coverage
 
-From `docs/prompts/PROGRESS.md` (prompts 1 to 54). The untracked drafts 62, 64, 65 and 67 were present in the working
-tree during this review; 64 lists enable, release and mode select among its common operations, and 67 references a
-prompt 56 that is not present.
+The November roadmap predated the [archived prompt sequence](../prompts/archive/v2/README.md).
+The [driver plan](../prompts/driver/PROGRESS.md) now tracks the remaining evidence.
 
-| Request | Owner prompts and status | Coverage |
-| --- | --- | --- |
-| a) Full speed range | 35 (Partial; owns the velocity range, item 1); 33 (Partial; position speed); 29 (Partial; conditional experiments); 47, 48 (Pending; qualification and stress); 52 (Pending; F10 ramp meaning) | Partly. The documented range is owned by 35/33 and qualification by 47. Nothing owns above-limit tests, the step-rate question or the probe scope. |
-| b) Negative speed | 35 item 1 "validate reverse-direction semantics" (Partial); Q03 via 29; 52 (Pending) says negative stays refused; F15 | Partly, with a conflict: prompt 52's text keeps it refused. |
-| c) User units | 9 and 10 (Complete) own the exact unit layer; 42 (Complete) owns the console grammar; 52 owns F10 | Partly. Acceleration to ramp time is not owned (Q11 keeps ms only). |
-| d) Typed mode switch | 35 item 2 (velocity's own mode phase); 36 (mode 6); 52 (D17 probe); 30 (no mode op); draft 64 (common "mode select") | Not owned as a standalone operation. |
-| e) Enable and release | 30 (Partial) owns `prepareEnable` and `prepareRelease` (item 2); 42 (Complete) keeps `motor-release` gated | Fully owned by 30, blocked on its gates. A `MEASURED` gate and the word 6 release are the missing pieces. |
-| f) Firmware lock | Rule built into 33, 35, 36 and 29; 47 records identity | Not owned. No prompt removes or relaxes the lock. |
-| g) Record loading | 42 (Complete) keeps install/revoke caps-only; 44 (Pending) runs campaigns; draft 65 (application package) | Not owned. |
-
-### Proposed prompt steps, in order
-
-1. **Records and identity (f, g).** Identity comparison helper with the flag; `MotionRecord` codec and validation;
-   console `record` routes with volatile storage and explicit NVS save; host tests; a record script and one reviewed
-   record per capability from existing bench evidence; a short bench regression.
-2. **Mode select and release (d, e).** `prepareModeSelect` and `prepareRelease` with `ActionKind::SELECT_MODE` and
-   `RELEASE`; `EnableGate::MEASURED`; console `mode`, `enable`, `motor-release`; host tests and replays; bench trials:
-   typed mode regression, release from mode 1 idle and from the halted mode 3 report, re-enable after release.
-3. **Full-range ladder (a).** Range-probe experiment option and over-speed check; runner and route caps for the probe
-   only; `6081` write probe; the Part 1 ladder in both modes, then Part 2 on node 1; record the ramp law and the
-   0.992 ratio at high speed; ledger and conflict updates.
-4. **Reverse (b).** Reverse-probe option with the wrong-sign rule; the -6 rpm measurement after step 3; then -30, -60
-   and the reverse ladder; a `MEASURED` record with `reverseQualified`; update prompt 52 and F15 wording.
-5. **Acceleration units (c).** `RampLaw` evidence from step 3; `prepareRampTimes`; console unit words for `speed`,
-   `accel` and `decel`; host tests for the quantization cases above.
-
-Each step keeps the existing rules: explicit operations only, no retry or replay, uncertainty kept, the run's own
-stop, attended runs for anything above the measured range, and documented, measured and inferred facts kept separate.
+| Request | Later work and limits |
+| --- | --- |
+| a, b | [Ladder trials](2026-11-13_velocity_limits_and_fault_recovery.md) measured selected targets. [P2](P2.md) keeps the forward record closed. Reverse remains unqualified. |
+| c | [Unit review](2026-11-13_units_reaudit.md) and [prompt 60](prompt_60.md) separate host conversion from measured behavior. |
+| d, e, f | [Prompt 57](prompt_57.md) covers drive actions and identity handling. [P1](P1.md) retains the outstanding enable and release observations. |
+| g | [Prompt 58](prompt_58.md) covers record handling. Loading a record does not extend its evidence. |

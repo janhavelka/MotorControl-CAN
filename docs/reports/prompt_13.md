@@ -2,7 +2,10 @@
 
 **Reopened by audit W5.** [Packet 5](handoff_19_33/packet_5.md) changed abort and controller-event settlement and added the drain marker. Quarantine statements below describe the earlier contract.
 
-**W5 closed, 2026-11-03.** Packet 5 delivered W5 in `73f029b`, and [packet 10](handoff_19_33/packet_10.md)'s closure audit confirmed it for host scope, with CI green at `5306eaf`. The drain marker stays partial by design: no real route can reopen until Q18 closes, and [packet 11](handoff_19_33/packet_11.md) left Q18 unresolved.
+**W5 closed, 2026-11-03.** Packet 5 delivered W5 in `73f029b`, and [packet 10](handoff_19_33/packet_10.md)'s closure audit confirmed it for host scope, with CI green at `5306eaf`. [Packet 11](handoff_19_33/packet_11.md) left remote ordering unproved.
+[Prompt 55](prompt_55.md) later permitted reuse under an explicit risk
+policy. The default uses a marker. `NONE` retains the Q18 gate. A marker
+cannot prove server ordering or settle an earlier write’s effect.
 
 ## Scope and current state
 

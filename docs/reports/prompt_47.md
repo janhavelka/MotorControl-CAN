@@ -8,11 +8,12 @@ The owned assignment is finite qualification of delivered public operations,
 console and runners. It does not implement later motion, recovery or release
 features to manufacture a passing campaign.
 
-Physical qualification is **Partial**. Raw plans and results are retained in the
-[campaign directory](../bench/20261115-p47/README.md). Controller-reported results
-and physical qualification are separate. The user explicitly authorized
-unattended tests; no fresh shaft, torque, travel or electrical observation is
-available, and no homing fixture was supplied.
+The [15 November campaign](../bench/20261115-p47/README.md) recorded drive
+reports. [9 December camera measurements](../bench/20261209-attended/README.md)
+later addressed direction, travel and selected stops on the two specimens.
+[P1](P1.md#physical-work-still-open) and [P2](P2.md#physical-gate-and-restoration)
+identify the missing stop, travel and torque measurements. Electrical
+qualification and the switch fixture remain separate.
 
 ## Consumed artifacts
 
@@ -198,12 +199,6 @@ evidence records. There is no extra receiver, service engine, motion replay,
 runtime framework or new default motor behavior. Tests exercise real lost-data,
 pressure, allocation and timing boundaries rather than merely checking symbols.
 
-Physical qualification cannot finish from unattended telemetry. The next
-measurements are actual supply/nameplate and electrical observations, witnessed
-direction/travel/stop behavior under the selected firmware, and the wired homing
-fixture with its method-specific facts. Independent documentation/package work
-can proceed with these obligations visible; prompts 48–50 were not executed here.
-
-Checked implementation checkpoints `57d7a83`, `2bbd98f` and `bf8a0d9` were
-committed and synchronized on `main`. The final evidence/documentation checkpoint
-and exact-commit CI result are reported in the handoff after final verification.
+Implementation checkpoints `57d7a83`, `2bbd98f` and `bf8a0d9` were
+synchronized on `main`. See the [subsequent load campaign](prompt_48.md)
+and [software review](prompt_50.md) for later evidence.

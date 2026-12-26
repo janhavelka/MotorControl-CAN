@@ -29,7 +29,7 @@ Trial [323](../../bench/20261104T1408Z-counter-zero-node2-323/rx.txt), the `coun
 
 `2302` `0`, `1`, `0` were each acknowledged, the coordinates were withdrawn, and the next cycle read **`6064=0`**, `2100=0000`, `6041=0033`, `606C=0`: `SUCCEEDED`, with no `valueOneMayRemain`. No motion was reported. **The shaft was not observed**: the user asked that motion be judged from the drives' reports. TEC and REC 0 at admission and terminal. One specimen, one firmware. See the [bench report](../2026-11-04_bench.md).
 
-**Still owed:** a shaft observation around a zero; whether the drive's internal command counter changed with `6064`; Q14's physical qualification.
+**Later observation.** [Trial 067 on December 9](../P7_effects.md) recorded node 1 changing `6064` from 110000 to zero without visible movement. This does not establish an internal command-counter reset, a retained origin or Q14 qualification.
 
 ## Physical plan, as written before the session
 

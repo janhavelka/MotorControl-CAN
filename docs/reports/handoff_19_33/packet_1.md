@@ -1,6 +1,6 @@
 # Packet 1: inventory and prerequisite prompt repair
 
-Executes audit W1 only. This repairs prompts, one checker, ledger read owners and evidence documents. **W2 to W8 and motion are not done**; the mandatory hold in [COMMON item 5](../../prompts/COMMON.md) stays. No port, firmware upload or CAN traffic. The [execution table](README.md) holds per-packet status.
+W1 repaired prompts, one checker, ledger read owners and evidence documents. The hold in [COMMON item 5](../../prompts/COMMON.md) applied here. [Packet 10](packet_10.md) records W1–W8 host closure and its limits. No port, firmware upload or CAN traffic in W1. See the [execution table](README.md).
 
 ## Entry state
 
@@ -30,10 +30,10 @@ Branch `promptset/motorcontrol-can`, base `7878f7c`, upstream `origin/promptset/
 | `607A=5000` and `60FF=120` are retained targets or stale intent; "not defaults" in packet 12 | EDS defaults are 5000 and 120. Only post-cycle reads exist. No retained record writes them | Measured reads equal to EDS defaults; origin and effect unknown. [Corrected reading](../../device_conflicts.md#corrected-reading-of-the-november-2-inventory). Checkpoint and motion plan keep their text with a note |
 | Addressed NMT produced a transition | Node 1 reported `7F` before and after command 128 | TX confirmed; no transition demonstrated. Raw NMT bytes are not retained |
 | Q17 "mutation untested", Q18 "none", "no live sequence" | Retained checkpoint records | Measured cells in [device_conflicts](../../device_conflicts.md), with source, decision and measurement separate |
-| "Exceeds the stack alone" (A-11); 8,192 bytes | `FIRMWARE_STACK_BYTES=12288`. The 12,352 worst chain was not re-measured | Noted in the audit; W7 and packet 8 own the measurement |
+| "Exceeds the stack alone" (A-11), 8,192 bytes | W1 used `FIRMWARE_STACK_BYTES=12288` and did not remeasure the 12,352-byte chain | [Packet 8](packet_8.md) covers W7. [EspProbeMain.h](../../../examples/common/EspProbeMain.h) now specifies 16,384 bytes. |
 | G-04 "acquisition cannot run on the real board" | S2 firmware and CI job exist | T04 lists what remains: GPIO18 control only in the bench application, no shared S2 CLI, no Arduino S2 build |
 
-These observations establish no status dialect, harmless reads, safe enable or fresh PDO samples. No gate was promoted. No PDO frame exists in any retained record.
+These observations establish no status dialect, harmless reads, safe enable or fresh PDO samples. No gate was promoted. The [later PDO stream](../2026-11-06_pdo_stream.md) records node 1 TPDO1. It does not establish freshness for arbitrary PDO samples.
 
 ## Facts for later packets
 

@@ -1,5 +1,7 @@
 # FieldCore-node RS485 handling: audit for a reference self-repair example (2026-11-17)
 
+**Scope.** This compares the RS485 code at `c40ea834`. The adoption table is a design proposal. [Prompt 55](prompt_55.md) and [prompt 74](prompt_74.md) document the CAN implementation and its tests. A policy example does not authorize retries of uncertain motion or qualify recovery on hardware.
+
 Read-only audit of `C:\Users\Honza\Documents\Projects\FieldCore-node`, branch `rodtester`, HEAD
 `c40ea8341edf8d665460b902cafefbe857a7f73f`, working tree clean. Nothing was changed in either repository. Purpose: the
 user asked for a reference solution in the examples, verbatim (2026-11-17): "an example can implement all of these as

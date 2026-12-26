@@ -55,12 +55,6 @@ or a HALT run first. Each series ended released for the next.
 - `e693f16`: `MODE_THREE` admits the latch a moving quick stop leaves (as `MODE_ONE` and velocity already do). A console
   `stop fast` during a move had left node 2 latched, and the mode change was the only route back.
 
-## Open: node 2 is held enabled
+## Node 2 at the end of the soak
 
-From 20:24Z node 2 has been **enabled and halted in mode 3**, at 6064 18483 with `60FF`=12 and HALT active, not
-moving. The HALT run (S0071) started from that latched release, whose 2100 in-place bit stayed clear, and halted with
-`6041` 1437 and `2100` 0000. Every halted state measured before read 9437/0001. The library admits only that report,
-so the halted-state quick stop, a quick stop and a best-effort quick stop in a new boot were all refused before any
-write. The script then ran HALT runs only from releases with in-place set. Node 2 sat out the rest of the soak,
-watched read-only every 10 minutes: unchanged every time, and again at 09:37Z. **Releasing it needs the user:** a
-drive power cycle, or a reviewed library rule for the 1437/0000 halted report. Backlog S19, S20.
+From 20:24Z, node 2 reported mode 3, `6064=18483`, `60FF=12` after HALT in S0071. Its `1437/0000` differed from the earlier `9437/0001`. The stop attempts were refused before any write. Read-only checks every 10 minutes and at 09:37Z found the same state. This was the end of that campaign. See [P1](P1.md) for subsequent release trials and the remaining uncertainties.

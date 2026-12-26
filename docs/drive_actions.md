@@ -207,13 +207,13 @@ mode, its exact `6041`/`2100` start pairs and the identity it was measured on. T
 - **Where it applies.** The probe consoles' `enable` names its own identity and state reads
   (`ProbeMotion::startAction`), so a bound enable record narrows it there; it is the only record that affects a
   probe-console route.
-- **The S21 hazard.** The record keeps `8050`/`0011`, from which 44 retained enables succeeded and no mode 1
-  enable ever ran in the S21 state, so there is no mode 1 counterexample. But after an FF05 at `2201=51200`
-  (backlog S21) nine velocity enables from exactly `8050`/`0011` moved at word 7 (`606C` 121 to 256 rpm) and eight
-  raised FF05 ([velocity note](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/records/lichuan_c_velocity_forward.md)), and
-  the fresh start report cannot show that state: a mode 1 enable from it may do the same. Neither the record nor
-  `prepareEnable` guards against it; [prompt 72](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/prompts/archive/v2/72_enable_fault_guards.md)
-  owns the word 7 guard and the mode 1 bench step in that state.
+- **S21 and word 7.** All 44 original mode 1 enables from `8050`/`0011` succeeded.
+  That pair alone cannot exclude unexpected motion. Nine November velocity attempts
+  reported nonzero `606C` at word 7 and eight logged FF05 ([velocity note](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/records/lichuan_c_velocity_forward.md)).
+  In [10 December run 212](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/bench/20261210-attended/README.md),
+  the [guard](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reports/prompt_72.md) issued a separate
+  release during a mode 1 enable from the same pair. The camera recorded -15.5 degrees.
+  The enable remained uncertain even though the release succeeded.
 - **Attended precedence.** An `EnableGate::ATTENDED_EXPERIMENT` the caller named for the enable
   (`ProbeMotion::setEnablePrerequisites`) runs as named, set before or after a record is bound: unmeasured
   states and mode 6 stay attended.

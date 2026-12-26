@@ -32,8 +32,11 @@ prospective. No new runtime capability or firmware gate is enabled by this revie
 Read the original prompt and pasted attachment in full, shared contracts, all
 49 numbered report verdicts, actual coverage/code/tests and source artifacts.
 [Report inventory](prompt_50_report_inventory.json) records the reviewed report
-hashes and scopes: 31 completed owned/software scopes and 18 Partial scopes
-before this prompt. Detailed code review is sampled; mechanical reconciliation
+hashes at intake (`6db34489`). Five match the Git blobs byte for byte.
+The other 44 match those blobs with CRLF working-tree line endings.
+The inventory's 31 completed software scopes and
+18 partial scopes describe the 49 reports at that checkpoint. Use the
+[archive](../prompts/archive/v2/README.md) for their later dispositions. Detailed code review is sampled; mechanical reconciliation
 does not claim every source line was independently inspected.
 
 Three bounded reviewers ran in parallel: `gpt-6-astra` at high effort for
@@ -150,13 +153,12 @@ For offline runner intake use `python scripts/bench_probe.py --plan-only --scena
 Live invocation needs the actual console/fixture facts and finite intent from
 [runners](../runners.md); no historical COM port or drive state is a current fact.
 
-Next work is the separately assigned ready prompts, starting51 when requested,
-plus earlier Partial rows' named omissions and measurements. The [roadmap](../roadmap.md)
-and [backlog](../backlog.md) retain release/mode, read effects, scale, I/O, remapping,
-homing, communication/persistence, related-model and platform obligations.
-P47/P48 remain Partial: independently observed shaft/stop/electrical behavior,
-home/limit fixtures, failure/related-model campaigns and the unlocalized64-byte
-serial diagnostic loss still need evidence. No full-library-completion claim follows.
+The [SYNC work](prompt_51.md), [camera trials](../bench/20261209-attended/README.md)
+and [save and restore tests](prompt_61.md) followed this review. Their
+results are scoped to the recorded builds and specimens. The later
+[probe update](../bench/20261208-attended/README.md) improved capture
+continuity. It cannot establish where the November 64-byte deficit occurred.
+See [driver progress](../prompts/driver/PROGRESS.md) for outstanding work.
 
 ## Local reproduction residue
 

@@ -1,6 +1,6 @@
 # Limited TPDO1 experiment and subsequent motion readiness
 
-**Correction, packet 1.** This report calls `607A=5000` and `60FF=120` retained targets or stale intent. Both equal their EDS defaults and no retained record shows a write or a pre-cycle read, so that reading is unsupported. See the [corrected reading](../device_conflicts.md#corrected-reading-of-the-november-2-inventory). The measurements below are unchanged.
+**Target evidence.** `607A=5000` and `60FF=120` match the EDS defaults. The November 2 records show no earlier write or pre-cycle read establishing retention. See the [inventory correction](../device_conflicts.md#corrected-reading-of-the-november-2-inventory).
 
 Prepared on 2026-11-02 against branch `promptset/motorcontrol-can`, entry
 `7764c89`. This is an independent source review and proposed finite procedure.
@@ -393,7 +393,7 @@ no motor command. Important measured values are:
 
 | Actual value | Consequence for the next experiment |
 | --- | --- |
-| `607A=5000`, `60FF=120` | Both retained targets are nonzero. They do not establish a previously accepted trajectory, but changing mode/enabling must account for their possible use. No implicit zeroing or replay is permitted. |
+| `607A=5000`, `60FF=120` | Both target readbacks are nonzero. Neither establishes persistence or a previously accepted trajectory. Account for their possible use on enabling or a mode change. No implicit zeroing or replay is permitted. |
 | `6041=8037`, `6061=0`, `2100=1` | Mode zero is undefined. The agreed monitor reports enabled and not running; its report is separate from physical standstill. EN86 bit10 and ZH86 bit14 still disagree under this raw status. No enable action becomes ready from these reads. |
 | `1001=0`, `603F=0`, `6064=0`, `606C=0` | Sequential raw error/feedback observations, not an atomic state or independent shaft measurement. |
 | `6081=60`, `6083/6084=100`, `605D=1` | Current native parameters. The proposed 1 rpm/1000 ms candidate is an explicit future change; raw halt option1 still supplies no braking promise. |
@@ -413,7 +413,7 @@ the bench.
 offline review builder. It accepts only a complete successful thirty-field
 readiness record, checks every address/subindex/documentary width, raw read
 policy, operation/request/step, binding/node epoch and sequential acquisition
-window, and copies the retained target/status/mode values. Its output always
+window, and copies the recorded target/status/mode values. Its output always
 has `executionReady=false`. It contains no transfer identities, grants,
 admission loop, controller service or firmware command route.
 
@@ -426,17 +426,17 @@ instance, not as a fake post 001F transition. Its branch requires previously
 authorized enable work already completed, fresh continuous control/state evidence
 and independent stationary observation; never enable merely to prepare a stop.
 
-The concrete next isolated physical question is the mode 1 transition with the
-retained nonzero targets, before any enable/absolute-trigger progression. Its
+The next question at this checkpoint was the mode 1 transition with the
+nonzero target readbacks, before any enable/absolute-trigger progression. Its
 exact candidate remains one `6060:00` U8=1, followed by fresh `6061/6041/2100`,
-errors/feedback and independent shaft observations. The possible retained-target
+errors/feedback and independent shaft observations. The possible target
 effect belongs in its physical envelope and power-cutoff procedure. This is
 not an automatically admitted command. Do not silently replace it with a
 different undocumented initialization order or assert that writing `60FF=0`
 has proved stop/release semantics. If the mode transition cannot stay within
 the accepted independent controls, leave it pending and acquire applicable
 manufacturer evidence. The earlier relative 16 proposal was withdrawn after the
-retained target 5000 read: an unproved commanded base could instead imply 5016.
+target readback of 5000: an unproved commanded base could instead imply 5016.
 The first offline motion preview now uses absolute native coordinate 16, conditional
 on command/native-counter/feedback/reference qualification. Actual 6064=0 alone
 does not prove small travel or a physical angle. Relative-base behavior remains

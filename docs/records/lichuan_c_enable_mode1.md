@@ -55,14 +55,12 @@ row), 4 on 2026-11-13, 56 on 2026-11-16 (`20261116-hil` 46, `20261116-p52` 9, `2
 
 ## The S21 hazard of the `8050/0011` start
 
-Backlog S21 ([report](../reports/2026-11-13_enable_fault_state.md)): after an FF05 raised while running above the
-command-pulse ceiling at `2201=51200`, the drive enters a state in which every later enable reports `606C` 121 to
-256 rpm at word 7 with no command and raises FF05 about 0.5 s later; only a power cycle cleared it. In that state the
-start report is the ordinary released standstill `8050/0011`: nothing in the fresh `6041`/`2100` pair shows it.
-9 velocity enables on 2026-11-13 started from exactly `8050/0011` and failed at word 7 that way
-(`TRIAL_VELOCITY` state 3 outcome 8, `606C` nonzero in the `8033/0001` sample), 8 of them with an FF05 EMCY
-(`05ff81...`) later in the same capture. Stage (c) cited 8 (5679, 5733, 5835, 5901, 5942, 5951, 5965, 5976, FF05
-in 7); this scan also finds 5889, node 2 at 3000 rpm with 500 ms ramps, the same signature with its FF05.
+On 13 November, nine velocity enable attempts from `8050/0011` reported `606C` of 121 to
+256 rpm at word 7 without a motion command (`TRIAL_VELOCITY` state 3, outcome 8). Eight
+captures contain a later FF05 EMCY (`05ff81...`), including trial 5889 which the first review
+missed. Open-loop trial 5976 has no such EMCY. The [S21 investigation](../reports/2026-11-13_enable_fault_state.md)
+documents preceding high-rate faults at `2201=51200`. These reports cannot establish shaft
+travel or an internal frequency limit. The released start pair alone cannot exclude this response.
 
 | Trial | Node | Capture | Plan | Start | Word 7 sample | Run | FF05 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -76,11 +74,11 @@ in 7); this scan also finds 5889, node 2 at 3000 rpm with 500 ms ramps, the same
 | 5965 | 2 | `docs/bench/20261113-ladder/packed/S0183-n2-check.tar.xz!S0183-n2-check/20261113T164352Z-velocity-halt-60-n2-5965/rx.txt` | 4: 60 rpm, 1000/1000 ms, HALT | 12: `8050/0011` | 13: `8033/0001`, 606C 256 | 9: state 3 outcome 8 | 168: `05ff81...` |
 | 5976 | 2 | `docs/bench/20261113-ladder/packed/S0186-n2-check.tar.xz!S0186-n2-check/20261113T164514Z-velocity-halt-60-n2-5976/rx.txt` | 4: 60 rpm, 1000/1000 ms, HALT | 12: `8050/0011` | 13: `8033/0001`, 606C 256 | 9: state 3 outcome 8 | none in the capture |
 
-The enable record keeps `8050/0011`: its 44 enables from that report all succeeded, and no mode 1 enable has run in
-the S21 state, so there is no mode 1 counterexample. But the hazard is the same report: the start report cannot
-detect the state, so a mode 1 enable from `8050/0011` after such an FF05 may move at word 7 exactly as these
-velocity enables did. The record does not guard against it. [Prompt 72](../prompts/archive/v2/72_enable_fault_guards.md) owns
-the word 7 guard and the mode 1 bench step in that state; until then the hazard stays open.
+All 44 mode 1 enables from `8050/0011` in the original sample succeeded. The record retains this
+pair. After FF05 and clear, [10 December run 212](../bench/20261210-attended/README.md) began in
+mode 1 from this pair on node 2. At word 7 the drive reported `606C=258` and the camera recorded
+-15.5 degrees. The [guard](../reports/prompt_72.md) released the drive with `0000`. The original
+enable remained uncertain. A successful release cannot guarantee a displacement bound.
 
 ## Not covered
 

@@ -4,6 +4,13 @@ Research date: 2026-10-24. This is an extraction and crosscheck for the implemen
 
 The [2026-10-28 recheck](../prompts/archive/v2/SPLIT_MAP.md#october-2026-planning-checks) adds the ZH57 terminal-label conflict and separates SDO access from PDO direction eligibility. Original sources and numeric inventory values were preserved.
 
+The [subsequent bench review](2026-12-18_cl86_canopen.md) found one-byte
+version replies at `1009/100A` and identity count 5 at `1018:00` on both
+CL86-C specimens. The [drive review](2026-12-18_cl86_drive.md) records U16
+zero replies for count fields `607D:00`, `6099:00` and `60FE:00`. Keep those
+observations separate from the EDS declarations below. Prompt numbers refer
+to the October plan.
+
 ## Sources and how to use this file
 
 Source IDs match [the retained source manifest](../reference/SOURCES.json). Page numbers here are **one-based PDF pages**, including the cover and contents; printed page numbers are usually two lower.

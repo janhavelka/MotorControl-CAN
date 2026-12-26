@@ -42,7 +42,7 @@ A separate reviewer recomputed the hashes against `docs/adapters/twai_sources.js
 
 ## Owed to packet 11
 
-These are the exact physical questions this packet cannot answer:
+[Packet 11](packet_11.md#physical-questions) observed item 2. Items 3, 5 and 7 depend on the relevant event occurring. The soak did not answer 1, 4 or 6.
 
 1. Failed TX and `on_error` counts under TPDO load; how often arbitration loss occurs.
 2. A no-ACK retry loop: `ack_err` per attempt, interrupt load on the single S2 core and service gaps, and whether it reaches bus-off. *Measured 2026-11-03:* `ack_err` only, about 7,250 per second, service gaps under 4.7 ms, and no bus-off, with TEC held at 128 ([packet 11](packet_11.md#physical-questions)).

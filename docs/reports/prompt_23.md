@@ -7,14 +7,10 @@ fetch showed 0 ahead/0 behind. No new branch, remote or sibling mutation.
 
 ## Status and owned scope
 
-*Packet 1 re-evaluated this stage as Complete with inherited gates, under the usable-prerequisite rule. See [PROGRESS](../prompts/PROGRESS.md).*
-
-**Owned software delivered; stage Partial solely on inherited 19/Q20.**
-The existing raw read lifecycle is implemented and usable on an explicitly
-established channel. Prompt 19's non-consuming bootstrap probe remains blocked
-by missing read-effect evidence. COMMON does not permit marking that prerequisite
-complete, so 23 retains Partial without deferring any of its ordinary-owner
-deliverables. Remapping/settings gates in 18/20–22 are not owner prerequisites.
+**Software complete.** [Packet 1](handoff_19_33/packet_1.md) separated
+the owner dispatch checks from the inherited Q20 question.
+[Prompt 19](prompt_19.md) records the limited probe decision.
+The original owner code below moved to [adapters/owner](../../adapters/owner/CanBusOwner.cpp).
 
 Implemented `examples/common/CanBusOwner.h/.cpp`, a narrow borrowed controller
 interface, real typed read/confirmed-setting integration and the offline native

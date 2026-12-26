@@ -6,7 +6,7 @@
 
 **Attended session, 2026-11-03.** A first campaign ran: 12 motion admissions (the cap), enables on both nodes, one absolute move with rearm and one moving HALT stop on node 1. One defect was found and fixed (the enable compared `6041` bit 10, `e17271a`). Still owed: `000B`, a node 2 move, packet 20's `move` route and the first `1003` read. The route records lacked controller counters, which step 7 asks for; `TRIAL_RES` now carries them. See the [attended bench report](../2026-11-03_attended_bench.md).
 
-**Before that session the motion campaign had not run.** Its prerequisites are physically unmet: no drive has been enabled (packet 15), no stop qualified (packet 16), and no position evidence acquired (packet 19). The campaign also needs an attendant and an independent cutoff. **Zero motion admissions were made**, on any boot.
+**Before that session the motion campaign had not run.** At that checkpoint there were zero motion admissions. The enable, stop and position observations followed in packets 15, 16 and 19.
 
 ## What ran instead
 
@@ -39,7 +39,7 @@ The plan was recorded before each send in the ledger [`20261103-campaign.jsonl`]
 
 | Field | State |
 | --- | --- |
-| Drives and motors | Two CL86-C labelled drives, nodes 1 and 2, 1 Mbit/s, shafts free and marked, motors fixed to the table. Motor model not established; this configuration measured 1000 command pulses per revolution on node 1 (`2201=1000`) |
+| Drives and motors | Two CL86-C labelled drives, nodes 1 and 2, 1 Mbit/s, shafts free and marked, motors fixed to the table. Motor model not established; the node 1 quarter turn for 250 pulses was consistent with `2201=1000` |
 | Firmware evidence | Typed identity 9 of 9 per node (packet 11). No firmware version qualifies a behavior |
 | Controller, SDK and image | ESP32-S2 on ESP-Prog-2 COM15, IDF 5.5.5; images `71c8670`, then `e17271a`, each verified by `ping` |
 | I/O assignments | Not read in this campaign; packet 13's P1 plan remains its record |
@@ -121,13 +121,13 @@ The lead added one more: an EMCY withdrawal used the route's own time, which the
 
 ## Next smallest measurement
 
-The third campaign covered what this section listed after the second, except the measurements below. The drives answered again after their power cycle; why they went silent at 18:13:49 UTC on 2026-11-03 was not observed. At the end node 1 is released with the latched running bit and node 2 released, so the next enable on either needs another power cycle. What remains:
+The drives answered again after the power cycle. The cause of the 18:13:49 UTC silence on November 3 was not observed. At campaign close both reported release, node 1 with the running bit still set. See [P1](../P1.md) for subsequent enable and release evidence.
 
 1. *Done:* packet 12 T1/T2 and packet 13 P1's `60FE` readback ran on both nodes with the measured count width (trials 604 to 609).
-2. **Measurements software cannot make:** packet 13 P4 (an output at `2400:0E`), with an operator, meters on DO0..2 and DOCOM at 0 V; packet 14 T1/T2, with a phase-current probe and the motor's rated phase current; packet 17, on a naturally present alarm, which has not occurred; a `1003` read with the fault LED observed around it (the 2026-11-04 reads recorded it unobserved).
-3. **Communication:** the console-loss A/B soak, unattended, 3 h each: run A ran 56 minutes on 2026-11-04 and lost 2 chunks, and run B with `--keepalive-s 1` has not run. Q18 and packet 3's TWAI questions wait for prompt 47's listen-only capture, as the user asked.
+2. **Physical follow-up.** The DO map, direct current measurements and fault LED observations around the original `1003` reads remain unsupported by these records. [Packet 14](packet_14.md) distinguishes selector readback from phase-current measurement. [Packet 17](packet_17.md) now records later alarm attempts.
+3. **Communication.** The [completed console A/B test](../2026-11-05_motion_and_stress.md#console-loss-ab-completed) recorded corruption in 2 of 180 bursts without keepalive and 3 of 180 with it. [Byte review](../bench_closure_18_33/packet_5.md) found both truncation and replacement. This does not establish the failure location or settle Q18.
 
-Measured on 2026-11-04 and no longer owed here: the quick-stop retest, the stationary `010F`, `000B` during a move, `000B` with no known predecessor on a released state (no change, 307) and on the never-enabled power-up state (released, 503), the relative base, the counter zero, word 7's pull-back and the 251 count (250 exactly). Each is one or two specimens on one firmware, judged from drive reports.
+Measured on 2026-11-04 and no longer owed here: the quick-stop retest, the stationary `010F`, `000B` during a move, `000B` with no known predecessor on a released state (no change, 307) and on the never-enabled power-up state (released, 503), the relative base, the counter zero, position changes at word 7 and a 250-count repeat that did not reproduce 251. Each is one or two specimens on one firmware, judged from drive reports.
 
 ## Checks
 

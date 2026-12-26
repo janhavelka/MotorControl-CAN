@@ -221,19 +221,22 @@ default; Q19 concerns the actual selected fixture.
 
 EDS identity vendor 0x1000/product 1/revision 0 is generic. `1018` declares
 sub0..3 only: count default 3 despite HighLimit 4; no serial-number sub4 is
-declared. `1009/100A` and manufacturer model/version `2000/2001` are numeric
-U16, not strings. EN86 p17/ZH86 p18 provides no code-to-model/firmware table.
-Discovery owner 37 retains raw identity and user-selected binding provenance;
-it cannot auto-select all families from generic values.
+declared. The EDS defines `1009/100A` and manufacturer model/version
+`2000/2001` as U16. [Both bench specimens](../bench/20261116-p51-identity-state.txt)
+returned one byte each for `1009/100A`, two bytes each for `2000/2001`
+and count 5 at `1018:00`. EN86 p17/ZH86 p18 gives no code-to-model/firmware
+table. Discovery retains raw identity and user-selected binding provenance.
+It cannot auto-select all families from generic values.
 
 ## Qualification checklist and owning work
 
-The exact required evidence, applicable models and current status live in
-[`semantic_review.gates` Q01–Q21](lichuan_objects.json). The checklist below
-selects the obligation needed by an operation; it does not require completing
-every row before an unrelated raw observation or host-only implementation.
+[`semantic_review.gates` Q01–Q28](lichuan_objects.json) gives the required
+evidence, applicable models and status for each gate. Consult the rows
+relevant to the operation. The numbers in the last column refer to the
+original work assignments. See [driver progress](../prompts/driver/PROGRESS.md)
+for later packages.
 
-| Gates | Check before claiming the affected result | Later owner |
+| Gates | Check before claiming the affected result | Original prompts |
 | --- | --- | --- |
 | Q01 | Exact model/firmware interpretation and binding provenance; raw discovery may precede this. | 19,37 |
 | Q02/Q20 | Applicable status dialect, freshness and read/poll effects. | 19 and consuming operations |
@@ -245,6 +248,9 @@ every row before an unrelated raw observation or host-only implementation.
 | Q15 | Save/reset scope, durable completion and interrupted-operation uncertainty. | 39 |
 | Q16/Q17/Q18 | Explicit communication commissioning, PDO retirement and actual service/network behavior. | 13–18,25,37,38 |
 | Q19/Q21 | Actual authorized electrical fixture and method-specific homing signals/reference evidence. | 29,36,47,48 |
+| Q22/Q23/Q24 | Effects of bare position parameters and falling edges, immediate replacement and buffered replacement. | 52,54 |
+| Q25/Q26 | Velocity changes during finite runs and ramp and stop behavior during changes. | 52,54 |
+| Q27/Q28 | Synchronous TPDO cycle association, RPDO buffering and withdrawal of pending starts. See [P4](../prompts/driver/P4_sync.md). | 51 |
 
 No startup, selection, probe, cached read or recovery implicitly enables motion,
 clears faults, changes routing, saves parameters or replays an uncertain write.

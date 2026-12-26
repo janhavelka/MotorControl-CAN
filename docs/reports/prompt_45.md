@@ -134,12 +134,12 @@ green run is not reused.
 - Prompts20-22/29-33/35-36/38-39 retain their existing per-row firmware, input,
   reference, reverse/start-order, route and persistence gates. The source ledger
   and owning reports remain authoritative; no Partial row was reset to Pending.
-- Backlog M01/M02/M03/M12 describe new coordinated/example multi-axis workflows,
-  not acceptance criteria delivered by this audit of existing operations.
-  Cross-node receive/urgency tests do not implement stop-all or multi-axis CLI.
-- Physical motion, electrical faults, timestamp capture and sustained-load
-  qualification remain separate47-48 work. No serial port, board, drive or motor
-  was accessed here.
+- [Prompt 53](prompt_53.md) later added group stops and the multi-axis
+  console. [Group stop tests](../../test/group_stop_test.cpp) cover refusal,
+  loss and retention. Independent stop results do not establish synchronized
+  stopping or a shared stop frame.
+- See [prompt 47](prompt_47.md) and [prompt 48](prompt_48.md) for the
+  subsequent bench and load evidence. This audit used no hardware.
 
-Next assigned software work is prompt46's independent package/consumer/drive
+[Prompt 46](prompt_46.md) followed with the package and drive
 contrast audit. No new branch, release, tag or package publication is included.
