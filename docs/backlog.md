@@ -19,7 +19,14 @@ the backlog IDs in this file.
 
 ## S03 Equal wrapped orientation
 
-**Confirmed on the host.** Asking for the current orientation can prepare a
+**Medium · Reproduced at `02b4f460` on 26 December.** A fresh C++17 host
+probe repeated all 24 cases below. Six shifted by one increment, six were
+refused and twelve preserved the reference. The defect requires a binary32
+target, an unrepresentable reference and enough tolerance to admit rounding.
+It violates the zero-displacement rule in the public preparation API. The
+probe exercised no installed drive profile or hardware.
+
+Asking for the current orientation can prepare a
 BINARY32 endpoint one increment away. The probe submitted no command and
 measured no shaft travel. This case is distinct from the earlier direction
 checks for nonzero moves.
