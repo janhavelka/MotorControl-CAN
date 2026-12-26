@@ -3,7 +3,8 @@
 Reviewed 26 December 2026 against [7dd59092](https://github.com/janhavelka/MotorControl-CAN/commit/7dd590923eb4dbcec178229db965bab4fa8fa60c).
 The [individual review](audit/2026-12-26_finding_review.md) gives a verdict
 and evidence for each ID. The [optional profile audits](audit/2026-12-26_optional_reviews.md)
-concern future integration plans.
+concern future integration plans. The [host correction report](reports/audit_corrections.md)
+records the four follow-up changes, including C-10 and R-09.
 Use this file for current findings and the [driver progress table](prompts/driver/PROGRESS.md)
 for execution order. P1, P2 and [P3 configuration](reports/P3.md) passed their host
 checks. Physical measurements remain open for all three.
