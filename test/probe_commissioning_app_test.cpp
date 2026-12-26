@@ -1392,7 +1392,9 @@ void consoleNodeSetting() {
 }
 // Exercise the real table's retirement checks. The fake peer is isolated and
 // its identity is acquired separately from either 2203 observation.
-void switchedNodeConfirmation(bool uncertain) {
+enum class NodeWriteCase { STORED, MISMATCH, ABORTED };
+void switchedNodeConfirmation(NodeWriteCase scenario) {
+    const bool uncertain = scenario != NodeWriteCase::STORED;
     ConsoleFixture fixture(true, true);
     Rig& rig = fixture.rig;
     E::RuntimeNodeTable nodes(rig.owner, rig.services, fixture.app);
@@ -1405,14 +1407,24 @@ void switchedNodeConfirmation(bool uncertain) {
     fixture.drain();
     fixture.record(780, "node_already_declared");
     CHECK(!rig.drive.uploads && !rig.drive.downloads);
-    if (uncertain) {
+    if (scenario == NodeWriteCase::ABORTED) {
         rig.drive.fault = Dictionary::Fault::ABORT;
         rig.drive.faultIndex = 0x2203;
     }
     fixture.command("@781 node-setting set 5 released-state dip=1:0 route-back=2");
+    if (scenario == NodeWriteCase::MISMATCH) {
+        // A transport acknowledgement can coexist with an unexpected stored value.
+        for (unsigned i = 0; i < 2000 && !rig.drive.downloads; ++i)
+            fixture.turn();
+        CHECK(rig.drive.downloads == 1 && rig.drive.find(0x2203).raw == 5);
+        rig.drive.find(0x2203).raw = 0;
+    }
     fixture.drain(2000);
     const auto* written = rig.commissioning.nodeSetting();
     CHECK(written && written->effectsPossible && written->uncertain == uncertain);
+    CHECK(written->writeAcknowledged == (scenario != NodeWriteCase::ABORTED));
+    if (scenario == NodeWriteCase::MISMATCH)
+        CHECK(written->readbackKnown && written->readbackRaw == 0);
     const auto write = written->writeEvidence;
     rig.now = written->deadlineUs + 1;
     rig.drive.fault = Dictionary::Fault::NONE;
@@ -1430,8 +1442,18 @@ void switchedNodeConfirmation(bool uncertain) {
     fixture.drain();
     fixture.record(784, "\"ok\":false");
     CHECK(nodes.slotFor(1) == 0 && rig.session.isOpen());
+    const auto sent = rig.wire.sentCount;
     fixture.command("@785 nodes rebind 1 5");
     fixture.drain();
+    if (scenario == NodeWriteCase::ABORTED) {
+        // Releasing records and reading on the original route cannot retire
+        // the SDO client's unconfirmed download.
+        CHECK(write.effectUncertain && write.abortCode == 0xf1234567);
+        fixture.record(785, "node_busy_or_route_conflict");
+        CHECK(nodes.slotFor(1) == 0 && nodes.slotFor(5) < 0 && rig.session.isOpen());
+        CHECK(rig.wire.sentCount == sent && rig.drive.downloads == 1);
+        return;
+    }
     fixture.record(785, "\"ok\":true");
     CHECK(nodes.slotFor(1) < 0 && !rig.session.isOpen() && !fixture.app.selected());
     rig.drive.node = 5;
@@ -2391,8 +2413,9 @@ int main() {
     consoleSaveFailuresAreNotRepeated();
     restoreBackupGuard();
     consoleNodeSetting();
-    switchedNodeConfirmation(false);
-    switchedNodeConfirmation(true);
+    switchedNodeConfirmation(NodeWriteCase::STORED);
+    switchedNodeConfirmation(NodeWriteCase::MISMATCH);
+    switchedNodeConfirmation(NodeWriteCase::ABORTED);
     consoleRpdo();
     consoleRpdoShutdownTrial(true, false);
     consoleRpdoShutdownTrial(false, false);

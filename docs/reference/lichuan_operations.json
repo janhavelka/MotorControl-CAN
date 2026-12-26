@@ -974,7 +974,7 @@
           "ctest": "probe_commissioning_app"
         }
       ],
-      "api_only_reason": "Raw communication/map record reads and independent confirmation inspection remain API-only because they require caller-owned exact acquisition/binding evidence. The console exposes the externally prepared heartbeat transition and, from prompt 61, the node setting it prepares itself (node-setting set, node-setting confirm before); confirm requested stays refused until a host route switch exists.",
+      "api_only_reason": "Raw communication/map record reads and independent confirmation inspection remain API-only because they require caller-owned exact acquisition/binding evidence. The console exposes the externally prepared heartbeat transition and node setting. Confirmation uses the current route. A released result requires an explicit same-axis rebind and an independent identity check.",
       "console": [
         {
           "command": "communication",
@@ -1006,10 +1006,11 @@
           "command": "node-setting",
           "entry": "prepareNodeSettingConfirmation",
           "implementation": [
+            "examples/common/ProbeConsoleNodes.cpp",
             "examples/common/ProbeCommissioning.cpp"
           ],
           "api": "ProbeCommissioning::startNodeSetting/prepareNodeSetting/prepareNodeSettingConfirmation",
-          "dispatch": "ProbeCommissioning::confirmNodeSetting",
+          "dispatch": "ProbeConsole::confirmNode",
           "console_dispatch": {
             "path": "examples/common/ProbeConsole.cpp",
             "function": "ProbeConsole::dispatchDevice"
