@@ -349,7 +349,9 @@ class AxisSession {
      * A sequenced stop uses the acknowledged predecessor and fresh, causal 2100, 6041 and 6061.
      * With a permitted predecessor and missing state it reads STATUS and MONITORS once through the
      * reserved SDO slot. Escalation uses the running HALT's own acknowledgement and latest cycle.
-     * Only an explicit QUICK_STOP with a best-effort deadline permits an unconfirmed 000B.
+     * Ordinary fallback to an unconfirmed 000B requires an explicit QUICK_STOP and a
+     * best-effort deadline. A sequenced QUICK_STOP proved unsent on controller fault can
+     * instead wait for one explicit recovery under its original deadlineUs.
      * @param[in] kind Native stop selection preserved throughout the operation.
      * @param[in] state Application's latest complete state. The session also considers its retained
      * motion and stop reports and current qualified TPDOs. A missing report can be acquired by SDO.
@@ -386,7 +388,8 @@ class AxisSession {
      * false, as after an MCU restart), exactly that halted report
      * (validateHaltedVelocityReport) lets a QUICK_STOP take the best-effort 000B when
      * policy.bestEffortDeadlineUs allows it; that path never succeeds, may leave the route unresolved
-     * until a restart, and clears no fence.
+     * until a restart, and clears no fence. Both halted exceptions require current evidence.
+     * TPDO reports must still use qualified routes and meet the binding's pdoAgeUs limit.
      * @param[out] refusal Optional separate output receiving the local reason when admission is refused.
      */
     StopPath requestStop(MotorControlCAN::LICHUAN_C::StopKind kind,
@@ -839,7 +842,8 @@ class AxisSession {
      *
      * A move, velocity or home download that reuses a TPDO decision also rechecks the binding's
      * inclusive PDO age cap at handoff. A home's own coordinate change preserves the original
-     * capture time for this check.
+     * capture time for this check. A sequenced stop checks age at admission.
+     * Handoff still requires its TPDO decision routes to remain qualified.
      *
      * The application's obligation for faults: the owner receives before it transmits in one turn,
      * so an EMCY received in a turn does not by itself stop a download queued before it from
@@ -855,9 +859,8 @@ class AxisSession {
      * @param[in] nowUs The owner turn's processing time.
      * @param[in] driveFault The application's fact that this axis's node has an unhandled EMCY
      * that is, or may be, a drive fault. It holds back this session's enable, move and clear
-     * downloads only; a stop and every other download pass.
-     * @return False to withdraw the download; true for every other sequence, operation, the rearm,
-     * a live clear's writes, a stop's word and uploads.
+     * downloads only. This flag alone never withholds a stop.
+     * @return False to withdraw the download. Other sequences and uploads pass.
      */
     bool preflight(MotorControlCANOwner::SequenceId sequence,
                    const MotorControlCAN::CANOPEN::SdoTransfer& transfer, uint64_t nowUs,

@@ -595,8 +595,10 @@ Status prepareVelocityStop(ActionContext& output, const VelocityContext& run,
                            const CANOPEN::SdoCompletion& control, StopKind kind, uint32_t operation,
                            uint64_t nowUs, uint64_t deadlineUs, const ActionOptions& options) noexcept;
 /** Check a fresh report of exactly the halted state a settled velocity HALT leaves (backlog S18):
- * complete ordinary SDO STATUS and MONITORS reading 6041 9437, 2100 0001 (in place, not running, not
- * released, no alarm) and mode 3, each block beginning at or after afterUs. When the read's plan holds
+ * SDO or qualified TPDO decision fields for STATUS and MONITORS reading 6041 9437,
+ * 2100 0001 (in place, not running, not
+ * released, no alarm) and mode 3. SDO fields may begin at afterUs. TPDO fields must be later.
+ * The owner checks current TPDO routes and binding age. When the read's plan holds
  * FEEDBACK, it must be fresh too and 606C must read zero. Trials 1507, 1613 and 1706 left that state.
  * @param[in] state Read to judge. @param[in] current Target it must belong to.
  * @param[in] afterUs Earliest admissible field time, such as the caller's latest write.

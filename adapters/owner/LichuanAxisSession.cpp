@@ -2176,8 +2176,8 @@ StopPath AxisSession::requestStop(L::StopKind kind, const L::ReadContext& reques
     const L::ReadContext& sdo = freshestStopState(requestedState, kind, policy.options.maximumAgeUs, now);
     const bool sampled = !escalating && pdoCycle(pdoRead_, L::DECISION_STOP, last + 1, nullptr, now, policy.options.maximumAgeUs);
     uint64_t sdoAt = 0;
-    const bool newerSdo = sampled && stopState(sdo, policy.options.maximumAgeUs, now, sdoAt) && sdoAt > pdoRead_.startedUs;
-    const L::ReadContext& state = sampled && !newerSdo ? pdoRead_ : sdo;
+    const bool retained = sampled && stopState(sdo, policy.options.maximumAgeUs, now, sdoAt);
+    const L::ReadContext& state = sampled && !(retained && sdoAt > pdoRead_.startedUs) ? pdoRead_ : sdo;
     const uint32_t next = last + 1;
     // Check everything before the owner moves; the context is written only once that succeeded.
     L::ActionContext& slot = stops_[static_cast<unsigned>(kind)];
@@ -2202,13 +2202,29 @@ StopPath AxisSession::requestStop(L::StopKind kind, const L::ReadContext& reques
         L::validateVelocityStop(slot, motion_.velocity, reservation_, reservation_.target, control_,
                                 kind, next, now, policy.deadlineUs, policy.options)
             .isOk();
+    // freshestStopState returns the caller's input if no report qualifies. The
+    // attended exceptions need current routes and the binding age limit too,
+    // including any feedback acquired before STATUS and MONITORS.
+    uint64_t earliest = 0;
+    const bool causalState = stopState(state, policy.options.maximumAgeUs, now, earliest) &&
+                             earliest >= lastWriteUs_;
+    // A stop-only projection can tie a retained motion report. Require both
+    // reports to agree on the halt and keep the velocity evidence for preflight.
+    const bool tiedFeedback = retained && sdoAt == pdoRead_.startedUs &&
+                              sdo.source == L::ReadSource::TPDO_DECISION &&
+                              (sdo.blockMask & (1u << unsigned(L::StateBlock::FEEDBACK)));
+    const L::ReadContext& haltedState = tiedFeedback ? sdo : state;
+    const bool attended = policy.attendedExperiment && kind == L::StopKind::QUICK_STOP && causalState &&
+                          checkPdoAge(haltedState.source, haltedState.startedUs, now, 0).isOk() &&
+                          (!tiedFeedback || L::validateHaltedVelocityReport(state, target_, lastWriteUs_, now,
+                                                                           policy.options.maximumAgeUs).isOk());
     // S18: the attendant's one 000B of a drive the run's own HALT left halted, which the idle report
     // below would refuse; no other route leaves that state. Unqualified, like the run's 000F stop.
     const bool halted =
         motionKind_ == MotionStorageKind::VELOCITY && s && !escalating && !prepared.isOk() &&
-        !own && policy.attendedExperiment && kind == L::StopKind::QUICK_STOP && controlPresent_ &&
+        !own && attended && controlPresent_ &&
         L::validateHaltedVelocityQuickStop(slot, motion_.velocity, reservation_,
-                                           reservation_.target, state, control_, next, now,
+                                           reservation_.target, haltedState, control_, next, now,
                                            policy.deadlineUs, policy.options)
             .isOk();
     // The same experiment with no controlword history in this boot, as after an MCU restart: no latest
@@ -2216,8 +2232,8 @@ StopPath AxisSession::requestStop(L::StopKind kind, const L::ReadContext& reques
     // sequenced. On exactly the halted report the DEC-2 000B goes where the idle report would refuse;
     // that result never succeeds or clears a fence, and this stop's own write ends the exception.
     const bool haltedUnknown = !controlPresent_ && !motionWritten_ && !escalating &&
-                               policy.attendedExperiment && kind == L::StopKind::QUICK_STOP &&
-                               L::validateHaltedVelocityReport(state, target_, lastWriteUs_, now,
+                               attended &&
+                               L::validateHaltedVelocityReport(haltedState, target_, lastWriteUs_, now,
                                                                policy.options.maximumAgeUs)
                                    .isOk();
     if (policy.attendedExperiment && !controlPresent_ && motionWritten_ &&
@@ -2225,9 +2241,6 @@ StopPath AxisSession::requestStop(L::StopKind kind, const L::ReadContext& reques
         return reject("attended halted-state stop needs an unused motion history");
     // A known word with no stop arrow, such as enable word 6 or 7, refuses only on a fresh idle report.
     // A fresh running report, or no fresh report, takes 000B, as the same word still in flight would.
-    uint64_t earliest = 0;
-    const bool causalState = stopState(state, policy.options.maximumAgeUs, now, earliest) &&
-                             earliest >= lastWriteUs_;
     if (causalState && !own && !halted && !haltedUnknown &&
         ((controlPresent_ && !L::stopPredecessorAllowed(word(control_.transfer), kind) &&
           freshlyIdle(state, policy, now)) ||
@@ -2272,15 +2285,16 @@ StopPath AxisSession::requestStop(L::StopKind kind, const L::ReadContext& reques
                                    control_, kind, next, now, policy.deadlineUs, policy.options);
         else if (halted)
             L::prepareHaltedVelocityQuickStop(slot, motion_.velocity, reservation_,
-                                              reservation_.target, state, control_, next, now,
+                                              reservation_.target, haltedState, control_, next, now,
                                               policy.deadlineUs, policy.options);
         else
             L::prepareStop(slot, reservation_, state, control_, kind, next, now, policy.deadlineUs,
                            policy.options);
     }
     stopAdmissionPdo_ = sequenced && (pdoEscalation || (!escalating && !own && state.source == L::ReadSource::TPDO_DECISION));
-    if (stopAdmissionPdo_ && !escalating && &state != &pdoRead_)
-        pdoRead_ = state;
+    const L::ReadContext& admission = halted ? haltedState : state;
+    if (stopAdmissionPdo_ && !escalating && &admission != &pdoRead_)
+        pdoRead_ = admission;
     unqualifiedStop_ = own || halted;
     if (escalating) {
         // Its in-flight request settles into its own context and holds the slot until then.

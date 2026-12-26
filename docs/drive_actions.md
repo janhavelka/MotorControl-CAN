@@ -89,9 +89,9 @@ The application's declared binding selects the profile and the model (`CL86_C` o
 changes a declaration. Enable, the mode select, the release, the position moves, velocity and homing
 compare a current identity read with their reference in `checkIdentity` (`Reads.h`) and freeze the
 `IdentityCheck` in their context, so every terminal result carries it. Stops make no comparison: an
-explicitly requested stop is never refused on identity. An already selected mode and an already released
-report (release row 4) send nothing and are answered without a current identity; a current one is still
-compared and recorded.
+explicitly requested stop is never refused on identity. An already enabled drive, an already selected
+mode and an already released report (release row 4) need no new word or identity read.
+The result still records the comparison if the caller supplies a current identity.
 
 | Fields | A difference from the reference |
 | --- | --- |
@@ -119,7 +119,7 @@ A product match does not prove a CL86-C either: the Lichuan DS-C and TL-C EDS fi
 `1000`, `1018:01` and `1018:02` (backlog D18). This profile takes no candidate set, so the declared model
 is the only candidate and the outcome `CONTRADICTED` is never produced. The family promptsets
 `lichuan_c_extensions` and `lichuan_ds2_canopen` extend the same comparison with their model-scoped
-references and the candidate set. Mode select and release make no identity comparison yet.
+references and the candidate set.
 
 ## Enable: a regular measured command, and the attended trial
 
@@ -138,10 +138,10 @@ the fresh report alone, which the library classifies into `EnableRecord::start`:
 | `POWER_UP` | Mode 1, `6041` low bits 111, `2100` in place with released, running, alarm, both soft limits and every undocumented bit clear | 21 power-up records: `8437`/`0001`, word 6 `8031`/`0011`, word 7 `8033`/`0001`, word 15 `8437`/`0001`. Both shafts held torque there by hand and word 6 released it, so no shaft observation is asked |
 | `RELEASED` | Mode 1, `2100` released (in place and the running latch either way, the other bits clear), `6041` bits 0..6 `0x50` or `0x31` | The released standstill a quick stop leaves (`8050`/`0011` 44 records, latches `4050`/`0014` 62 and `C050`/`0015` 44) and `0050`/`0010` (6 records, 2026-11-16 and 2026-11-19); `8031`/`0011` is the report word 6 leaves on that path, which the earlier `0x50` rule refused |
 
-Both gates also take a current identity read under the identity policy above:
-product fields that match neither `measuredIdentity()` nor the application's `ActionOptions::identityReference`
-refuse, firmware fields that differ from `measuredIdentity()` run the enable flagged firmware unqualified in
-`EnableRecord::identity`.
+Before a new enable write, both gates require a current identity read under the policy above.
+If the product fields match neither `measuredIdentity()` nor the application's
+`ActionOptions::identityReference`, admission fails. A firmware difference from
+`measuredIdentity()` sets `firmwareUnqualified` in `EnableRecord::identity`.
 `1001`, `603F` and `606C` must read zero. No trial identity, expiry, reservation copy, shaft observation,
 reviewed value, retained stop record or per-boot word history is consulted: `AxisSession` needs only a
 report taken after its own latest write. One caller fact answers it (fix round c): when the caller's latest
@@ -519,7 +519,8 @@ mode 3 row cannot qualify the mode 1 case. Never enable to release.
 
 ## Bounded physical plan
 
-For the lead, on an attended bench. P1 to P3 ran on both specimens in the
+This November 2026 plan records the original trials. Its P1 to P4 labels are local
+to this table. It grants no current bench authorization. P1 to P3 ran on both specimens in the
 [attended session](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reports/2026-11-03_attended_bench.md). P4's `000B` ran on node 2 in the
 [unattended session](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reports/2026-11-03_unattended_bench.md), from a library move's rearm `000F`
 rather than the enable's own, and released the motor. On 2026-11-04 P4's `010F` from the enable's own
@@ -534,11 +535,11 @@ and stop on any abort below. Never retry within a trial.
 | P3, enable. **Attendant required**, cutoff in hand, separate authorization of the trial's values | In the same power-up as a clean P2, with nothing else written: the attendant checks by hand whether the shaft holds and records `FREE` or `HOLDING`; fresh read; `requestEnable` with `ATTENDED_EXPERIMENT`, a new trial identity, the session's reservation and `nextOperation()`, a short expiry, `NO_MOTION_WRITE_RECORDED`, that shaft observation and the exact reviewed `6041`, `607A`, `60FF`; interval `ENABLE_WORD_INTERVAL_US`; a deadline chosen beforehand and at least the admitted minimum. Before and after each word, the attendant checks holding torque by hand, with the cutoff in the other hand. Word 6 may remove holding torque. Wire: `40 7A 60 00`, `40 FF 60 00`, `2B 40 60 00 06 00 00 00`, cycle, `2B 40 60 00 07 00 00 00`, cycle, `2B 40 60 00 0F 00 00 00`, cycle | Whether low bits go 1, 3, 7, whether `2100` bit 4 moves, which bits above bit 2 change, whether `6064` settles, and from the attendant whether torque appears at which word and whether the shaft moves. Whether an earlier target or curve does anything here is the point of the trial | Any shaft movement; any terminal other than `OBSERVED`, whose raw words are then kept; EMCY; an alarm. Open the cutoff on unexpected motion. Do not retry on failure: a failed prefix leaves the state unknown. Power-cycle before any new trial |
 | P4, stop after enable. Attendant, after P3 succeeded with no movement | `requestStop` with the enable's own last read, then fresh cycles | `000B` and `010F` from an idle `000F`: acknowledgement, reports, and whether torque changes. Packet 16 owns moving stops | As P3 |
 
-Prerequisites the lead must establish first: firmware holds no `AxisSession` and has no route for a
-`6060` write, an action or an attended trial, so these need a bench route on `examples/s2_bench`. That
-also brings the firmware's `sizeof(AxisSession)`, now larger by one context, and packet 16's stack
-measurement. Neither `607A` nor `60FF` is on the DEC-1 accepted list, so P3's two reads are the owner's
-explicit choice, and they use `UNQUALIFIED`.
+The initial firmware lacked an `AxisSession` and action routes. The
+[S2 bench](https://github.com/janhavelka/MotorControl-CAN/blob/c1ea1cc791cedea035dc7179ba61d04d252712c4/examples/s2_bench/BenchRoute.cpp) now calls `requestModeSelect`,
+`requestEnable` and `requestRelease`. Check memory and stack use on the actual image.
+Neither `607A` nor `60FF` is on the DEC-1 accepted list. P3's two reads were
+the owner's explicit choice under `UNQUALIFIED`.
 
 If a specimen does not follow 1, 3, 7, the sequence ends at `DEADLINE` after word 6 with nothing more
 sent. That is an answer for this table, and the fix is a reviewed change here, not a longer deadline.

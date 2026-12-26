@@ -14,6 +14,7 @@ static const char* scenario = "";
         }                                                                                          \
     } while (false)
 #include "support/VelocityRig.h"
+#include "support/MotionPdoRig.h"
 namespace {
 using namespace VelocityRig;
 
@@ -1881,6 +1882,63 @@ void trials1513And1607SettleOnReleasedStandstill() {
         CHECK(!b.session.velocityNeedsStop() && b.session.velocityAction().state == M::ActionState::SUCCEEDED);
     }
 }
+// The attended exception after HALT needs a current report even when the caller
+// retained an otherwise valid projection beyond the binding's shorter PDO limit.
+void haltedStopRespectsPdoAge() {
+    const Cycle halted[] = {{0x0001, 0x9437, 3, 5608, 0}};
+    enum Case { FRESH, EXPIRED, ZERO_SPEED, MOVING, OLD_SPEED };
+    for (Case trial : {FRESH, EXPIRED, ZERO_SPEED, MOVING, OLD_SPEED}) {
+        const bool feedback = trial >= ZERO_SPEED;
+        if (feedback && C::SdoClient::PDO_ROUTES < 2)
+            continue;
+        scenario = "S18 halted TPDO age and feedback";
+        ScriptBench b;
+        planS18(b, 1513, 30, RUN_1513, STOP_1513, 2);
+        b.kind = L::StopKind::HALT;
+        b.drive.halted = halted;
+        b.drive.haltedCount = 1;
+        b.ready();
+        CHECK(b.start());
+        b.runToTerminal();
+        CHECK(b.session.velocityAction().state == M::ActionState::SUCCEEDED && !b.session.velocityNeedsStop());
+        b.rewind();
+        b.turn(b.now + stopPolicy(b, false).options.maximumAgeUs + 1);
+        M::TimingPolicy timing;
+        timing.pdoAgeUs = 2 * TICK_US;
+        CHECK(b.owner.setTiming(target().channel.binding, timing, b.now));
+        MotionPdoRig::install(b.services, target(), b.now, feedback ? 2 : 1);
+        M::Frame frame = OwnerRig::frame(0x181, 7);
+        frame.data[0] = 1;
+        frame.data[4] = 0x37;
+        frame.data[5] = 0x94;
+        frame.data[6] = 3;
+        const uint64_t after = b.now;
+        if (feedback) {
+            M::Frame sample = OwnerRig::frame(0x281, 8);
+            sample.data[4] = trial == MOVING ? 2 : 0;
+            b.wire.push(sample, b.now + TICK_US, b.owner.controllerEpoch());
+            if (trial == OLD_SPEED)
+                b.step();
+        }
+        b.wire.push(frame, b.now + TICK_US, b.owner.controllerEpoch());
+        b.step();
+        const C::PdoRecord* records[] = {b.owner.pdo(0), feedback ? b.owner.pdo(1) : nullptr};
+        CHECK(L::assembleDecisionState(b.check, target(), 100, feedback ? L::DECISION_MOTION : L::DECISION_STOP,
+                                       records, feedback ? 2 : 1, after, nullptr, b.now, timing.pdoAgeUs));
+        b.turn(b.now + timing.pdoAgeUs + (trial == EXPIRED ? 1 : 0));
+        E::StopPolicy policy = stopPolicy(b, false);
+        policy.attendedExperiment = true;
+        CHECK(L::validateHaltedVelocityReport(b.check, target(), after, b.now,
+                                               policy.options.maximumAgeUs).isOk() == (trial != MOVING));
+        const auto path = b.session.requestStop(L::StopKind::QUICK_STOP, b.check, policy, b.now);
+        if (trial == MOVING || trial == OLD_SPEED)
+            CHECK(path == E::StopPath::NONE);
+        else
+            CHECK(path == (trial == EXPIRED ? E::StopPath::ACQUIRING : E::StopPath::CONFIRMED));
+        b.runToTerminal();
+        CHECK(wordsSent(b, 0, 0x000b) == (trial == FRESH || trial == ZERO_SPEED ? 1u : 0u));
+    }
+}
 // The same run with a stop that shows no released standstill in any pair of its cycles: the run stays fenced,
 // and nothing follows the one 000B. The 2700 ms stop interval fits three cycles before the 20000 ms deadline
 // here, where every exchange answers at once; the alarm and mode 1 end the stop at its second.
@@ -2122,6 +2180,7 @@ int main() {
     Replay1009::trial1009WithRejectedFinalWordLetsTheApplicationStop();
     Replay1009::trial1009CancelledThenStoppedByTheApplication();
     Replay1009::trials1513And1607SettleOnReleasedStandstill();
+    Replay1009::haltedStopRespectsPdoAge();
     Replay1009::quickStopWithoutStandstillStaysFenced();
     Replay1009::unqualifiedQuickStopKeepsTheFence();
     Replay1009::explicitQuickStopAfterARunningReportClearsTheFence();

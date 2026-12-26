@@ -74,7 +74,14 @@ idle-report rule refused a later QUICK_STOP there (trial 1707).
 `prepareHaltedVelocityQuickStop` prepares one `000B` only after an
 `ATTENDED_EXPERIMENT` run that ended `SUCCEEDED` with its own HALT acknowledged and observed, while that
 `010F` is still the latest word and a fresh report reads exactly `6041=9437`, `2100=0001`, mode 3.
-`AxisSession` takes it only with `StopPolicy::attendedExperiment`. The stop reads FEEDBACK
+`AxisSession` takes it only with `StopPolicy::attendedExperiment`. A TPDO report
+must still have qualified routes and meet both the binding's `pdoAgeUs` and the
+operation's age limit. When a stop projection ties a retained TPDO motion
+report, the latter's velocity must still be fresh and zero. The owner rechecks
+route qualification before transmission.
+If no current report remains after the acknowledged HALT,
+the ordinary stop path can acquire STATUS and MONITORS by SDO. An expired
+report cannot authorize the experiment. The stop reads FEEDBACK
 from the first cycle and needs two consecutive released reports with the same position and zero speed. The running bit
 was already clear before the stop. In trial 1883, both cycles reported `8050/0011`,
 `6064=15256` and `606C=0`. This experiment clears no fence and does not qualify a
@@ -340,10 +347,11 @@ settle the interrupted operation: classic SDO has no transaction tag, so it may 
 the write before. The route ends unresolved. A session with no usable reservation still
 opens, so this branch stays available on such a route.
 
-**When it runs.** For an explicit QUICK_STOP with a permitted transport and route, only when
-`StopPolicy::bestEffortDeadlineUs` is nonzero. Zero refuses the branch. That deadline is
-fixed at the request, at or after the sequenced stop's own, and nothing extends it (W6
-step 9).
+**Ordinary fallback.** An explicit QUICK_STOP needs a permitted transport and
+route and a nonzero `StopPolicy::bestEffortDeadlineUs` for this fallback.
+The request fixes this deadline at or after the sequenced deadline (W6 step 9).
+Zero disables fallback. It does not cancel a sequenced QUICK_STOP held across
+one recovery under its original deadline.
 
 **Across one recovery.** A stop proved never sent (`transmissionPossible` false, nothing
 weaker) by a controller fault waits in `StopPath::HELD`, under the deadline it already had

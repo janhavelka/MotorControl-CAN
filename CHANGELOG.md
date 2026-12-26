@@ -684,6 +684,10 @@ and [28 October](https://github.com/janhavelka/MotorControl-CAN/blob/7183432652e
 
 #### Startup, drive state and bench tools
 
+- The attended quick stop after a velocity HALT now checks the binding's
+  TPDO age limit and route qualification before accepting a retained report.
+  When the report expires, the owner can acquire fresh state by SDO.
+
 - Fixed an RPDO that could remain pending after the transport retired the
   frame and its last possible report. A submitted frame without a report
   now ends with an uncertain transport error.
