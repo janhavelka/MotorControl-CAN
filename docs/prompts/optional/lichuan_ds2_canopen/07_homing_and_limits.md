@@ -48,7 +48,7 @@ prose.
    EDS sources `:02`; MINI (manual rows both `:01`, no EDS) reads `:01` only. Write neither until a fixture read of
    unchanged defaults or a source settles the order. Activation is unstated; Er.D09 and Er.D10 (DS2C p32) name limit
    faults. Hardware limits FunIN.14/15 block one direction (DS2C p9); Er.950/Er.952 are warnings (DS2C p33).
-8. Shared vocabulary. Once [prompt 77](../../archive/v2/77_switch_ready_homing_limits.md) lands, express input facts, limit admission
+8. Shared vocabulary. Once [prompt 77](../../../reports/prompt_77.md) lands, express input facts, limit admission
    and outcome names through its protocol-neutral types; DS2 keeps its own reaction facts and inherits none.
 9. References across power cycles. With an absolute encoder (R17, R23) the drive may keep a multi-turn position, but
    no source says `6064` or the home reference survives power-up (08). A boot-up, NMT reset or binding change

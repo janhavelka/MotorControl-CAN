@@ -1,8 +1,9 @@
 # Work outside the CL86-C driver milestone
 
-These assignments have no execution order here. Their original test plans,
-evidence and dependencies are in the [version 2 archive](../archive/v2/README.md).
-Keep existing examples available. A consumer chooses its own policy.
+These assignments have no execution order here. The
+[version 2 archive](../archive/v2/README.md)
+links the original plans and evidence. Keep existing examples available.
+A consumer chooses its own policy.
 
 | v2 | Destination | What belongs there |
 | --- | --- | --- |

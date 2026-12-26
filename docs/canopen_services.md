@@ -483,8 +483,8 @@ motion requirements for proprietary protocols.
 ### Explicit routing and storage
 
 `configureNetwork(slot, route, observer, nowUs)` adds a passive node anchor in
-the existing two-slot channel table. It may precede SDO configuration: passive
-monitoring needs no SDO fresh-session premise. One anchor owns a physical
+the existing `SdoClient::CHANNELS` table (two slots by default). It may precede
+SDO configuration because passive monitoring needs no SDO fresh-session premise. One anchor owns a physical
 bus/node; another configured SDO channel of that node shares `node(slot)`.
 All slots belong to one interface. Duplicate anchors and crossing heartbeat,
 EMCY or SDO identifiers reject in either configuration order. Routes contain
@@ -643,7 +643,7 @@ neither a physical motor stop nor a CiA402 quick stop. This codec is pure.
 The optional owner provides `admitNmt`, `nextNmtTx`, `canTransmitNmt`,
 `confirmNmtTx`, `cancelNmt`, `nmtResult` and `releaseNmt`. The application must
 explicitly act as network manager. One request/result slot bounds manager
-work independently of the two SDO slots. Every local SDO binding must have a
+work independently of the configured SDO slots. Every local SDO binding must have a
 network anchor before admitting NMT. An addressed request carries that exact
 route/epoch; a broadcast carries the physical bus and snapshots all local
 bindings, including passive-only nodes and additional SDO channels. It never

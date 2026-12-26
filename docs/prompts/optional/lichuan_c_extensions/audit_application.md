@@ -5,7 +5,7 @@ files at `0ab4e181` (`main`), the [LX review](../../../reference/lichuan_c_exten
 rendered original pages or EDS lines named below, the shared contract as revised in `1043608b`
 ([README](../canopen_shared/README.md) seams,
 [02](../canopen_shared/02_profile_integration_contract.md) "Operation admission", "First-contact
-questions", S13) and [prompt 57](../../archive/v2/57_regular_drive_operations.md)'s Identity policy as tightened in
+questions", S13) and [prompt 57](../canopen_shared/02_profile_integration_contract.md#identity-policy)'s Identity policy as tightened in
 `0ab4e181` (CONTRADICTED refuses motion and every changing request; CONFIRMED is unique among the
 supplied references). Following the user's direction of 2026-11-19, every high finding was verified and
 fixed, the two medium ones were cheap and clearly right, and nothing outside the findings was added. Only

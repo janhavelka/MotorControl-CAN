@@ -2,7 +2,6 @@
 // Shared console over the actual app/owner/session; all drive behavior and records are synthetic.
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <string>
 static unsigned checks = 0;
 #define CHECK(condition) do { ++checks; if (!(condition)) { \

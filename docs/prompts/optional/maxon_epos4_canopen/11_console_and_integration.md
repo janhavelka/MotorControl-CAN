@@ -2,10 +2,10 @@
 
 Execute this stage under the [execution contract](execution_contract.md).
 Status: NOT STARTED. Needs the implemented subsets of 02b-10 and, for item 2, prompt
-[64](../../archive/v2/64_common_axis_interface.md) (software implemented, `066158a5`); package work follows prompt
-[65](../../archive/v2/65_application_package.md) (software implemented, `ff96e72f`), node tables prompt
-[75](../../archive/v2/75_runtime_node_table.md), the identifier check prompt [63](../../archive/v2/63_mixed_protocols.md), and RPDO frames
-stay prompt [61](../../archive/v2/61_drive_configuration.md)'s one-shot `admitRpdo`. Owns EP-D20. Reinspect landed Lichuan and
+[64](../../../reports/prompt_64.md) (software implemented, `066158a5`); package work follows prompt
+[65](../../../reports/prompt_65.md) (software implemented, `ff96e72f`), node tables prompt
+[75](../../../reports/prompt_75.md), the identifier check prompt [63](../../../reports/prompt_63.md), and RPDO frames
+stay prompt [61](../../../reports/prompt_61.md)'s one-shot `admitRpdo`. Owns EP-D20. Reinspect landed Lichuan and
 other family changes before extending the 02b seams. Each shared change below (console read path, identifier
 check, `RuntimeNodeEntry`) follows the [canopen_shared README](../canopen_shared/README.md) claim protocol:
 recheck its table and the Git log, extend a claimed or landed change or wait, otherwise record the claim before

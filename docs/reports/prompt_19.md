@@ -140,7 +140,7 @@ under their documented ordinary-admission and unknown-effect policy.
 
 ## Follow-up review
 
-[Prompt 19](../prompts/archive/v2/19_typed_reads.md) · 30 October 2026 · Reviewed revision `a97df67d5fa600902380abf779eafe1aa64e2196`
+[Prompt 19](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/19_typed_reads.md) · 30 October 2026 · Reviewed revision `a97df67d5fa600902380abf779eafe1aa64e2196`
 
 Implementation diff `bdf833e..a97df67`.
 

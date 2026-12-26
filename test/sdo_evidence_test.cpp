@@ -4,7 +4,6 @@
 #include "canopen/SdoEvidence.h"
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <initializer_list>
 
 namespace C = MotorControlCAN::CANOPEN;

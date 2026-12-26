@@ -1,8 +1,10 @@
 # MotorControl-CAN architecture plan
 
-This is the target repository layout, based on the source audits and [multi-drive decision](multidrive_decision.md). Prompt 6's [architecture contract](architecture.md) governs the concrete semantic boundary and its experimental declarations. Part of the tree below exists and part remains planned; the [source map](source_map.md) records the current files. Synthetic profiles and stack dependencies stay out of the pure core.
-
-Apply the concrete [conventions](prompts/CONVENTIONS.md), [documentation](prompts/DOCUMENTATION.md), [maintainability](prompts/MAINTAINABILITY.md) and [delegation](prompts/DELEGATION.md) contracts. They refine this layout with exact names, selected example health/counter rules, per-stage Doxygen and model-aware work allocation.
+Use this plan when deciding where a change belongs. The
+[architecture contract](architecture.md) describes the implemented interfaces.
+The [source map](source_map.md) links declarations to their implementations,
+callers and tests. The [multi-drive decision](multidrive_decision.md) explains
+which concepts stay common to all profiles.
 
 ## Product and family boundary
 
@@ -12,65 +14,15 @@ Use documented Nanotec N5 stepper/BLDC configurations and maxon EPOS4 CANopen as
 
 The initial common operations use drive-generated trajectories for either motor class. Current/torque, impedance and cyclic streaming remain explicit extension scopes rather than prerequisites for servo support. Full declared profile coverage means every documented native object/function in that scope is accounted for and every confirmed supported operation has a typed API and tests. A raw accessor, an EDS catalogue, or an UNSUPPORTED stub alone does not satisfy that requirement. Unresolved documentary behavior remains a named gap that prevents a full-support claim for that feature. Only the selected Lichuan family currently has a full implementation assignment; candidates do not automatically multiply that scope.
 
-## Proposed source layout
+## Source layout
 
-```text
-MotorControl-CAN/
-  AGENTS.md  README.md  CHANGELOG.md  LICENSE  library.json
-  CONTRIBUTING.md  SECURITY.md  Doxyfile  .clang-format
-  CMakeLists.txt  cmake/MotorControlCANConfig.cmake.in
-  platformio.ini  boards/                         # example board only when known
-  include/MotorControlCAN/
-    MotorControlCAN.h  Version.h  Status.h
-    Units.h  Axis.h  ReadOperation.h  ActionOperation.h
-    MoveOperation.h  VelocityOperation.h  Discovery.h  Traffic.h
-    can/Frame.h  TransportCapabilities.h         # protocol-neutral Classical CAN
-    canopen/Service.h  Network.h  Pdo.h           # first protocol backend
-    canopen/Cia402.h                             # only reviewed shared primitives
-    profiles/lichuan_c/
-      Types.h  Objects.h  Codec.h  Reads.h  Discovery.h
-      Actions.h  Position.h  Velocity.h  Homing.h
-      DriverSettings.h  Io.h  Communication.h  Persistence.h
-  src/
-    Units.cpp  Axis.cpp  Discovery.cpp  Traffic.cpp
-    can/  canopen/                              # framing separate from first protocol
-    profiles/lichuan_c/
-  adapters/                                     # optional, outside the installed core
-    canopennode/  twai/                         # selected stack and controller adapters
-    owner/CanBusOwner.*                         # optional target MotorControlCAN::CanBusOwner (DEC-5)
-  examples/
-    common/ProbeApp.*  ProbeConsole.*  ProbePlatform.*  # shared app/CLI, thin startup
-    common/FirmwareProbe.*  EspProbeMain.*  EspProbePlatform.*  FirmwareBoard.h
-    units_preview/main.cpp                      # offline, sends nothing
-    native_probe/                               # native entry: fake transport and optional SocketCAN
-    probe_cli/main.cpp                          # Arduino entry only
-    probe_idf/CMakeLists.txt  main/main.cpp     # ESP-IDF entry only
-    s2_bench/                                   # ESP32-S2 board evidence harness
-  test/
-    fakes/  installed_consumer/                  # RS-equivalent consumer checks
-    units_test.cpp  axis_test.cpp  can_codec_test.cpp
-    sdo_test.cpp  network_test.cpp  pdo_test.cpp
-    lichuan_*_test.cpp  can_owner_test.cpp  console_test.cpp
-    multidrive_contract_test.cpp                # N5/servo/protocol contrast fixtures
-    bench_*_test.py                              # registered; no hardware by default
-  scripts/
-    verify.py  check_repository.py  generate_version.py
-    generate_lichuan_objects.py
-    check_lichuan_operations.py                  # prompt 46 creates; prompts 49-50 run
-    prepare_references.py  requirements-verification.txt
-    bench_probe.py  bench_motion.py  bench_repeat.py
-    bench_scenarios.py  bench_session.py  _bench_evidence.py
-  .github/workflows/verify.yml
-  docs/
-    README.md  getting_started.md  source_map.md  architecture.md
-    axis_contract.md  profile_contract.md  cli_contract.md
-    can_owner.md  canopen_services.md  fieldcore_handoff.md
-    verification.md  runners.md  bench_scenarios.md  hardware_bench.md
-    commissioning.md  coverage.md  api_cli_mapping.md  backlog.md  roadmap.md
-    audit/  baseline/  reference/  prompts/  reports/  releases/
-```
-
-Objects are recorded in `reference/lichuan_generated.md`, API/CLI routes in `api_cli_mapping.md` and requirements in `coverage.md`. Mirror responsibilities and established names; omit unused empty abstractions. Final filenames may consolidate small cohesive types. Never create a placeholder header just to match this tree. A later real drive adds `profiles/<family>/`; a different protocol adds its independently implemented service boundary, without another physical receive owner. Contrast fixtures remain under `test/` and are not advertised drivers. Reference snapshots and vendor files are excluded from core builds/install/export. Catalogue generation is deterministic and checked in; core consumers do not need Python or network access.
+| Location | Responsibility |
+| --- | --- |
+| [Public headers](../include/MotorControlCAN/) and [sources](../src/) | Portable C++11 core, CAN frames, CANopen values and Lichuan profile |
+| [Adapters](../adapters/) and [bus package](../packaging/bus/) | Controller, CANopenNode integration and single-owner dispatch |
+| [Shared application](../examples/common/) | Console, application policies, board hooks and explicit startup |
+| [Examples](../examples/) | Native simulations, Arduino and ESP-IDF entry points, standalone consumers and S2 bench |
+| [Tests](../test/CMakeLists.txt) and [scripts](../scripts/) | Native and offline checks, packaging, generated files and separate hardware tools |
 
 ## Ownership and dependency direction
 
@@ -103,13 +55,19 @@ flowchart TD
 
 One local owner does not prohibit other CAN nodes from transmitting. Ordinary per-axis sequence reservation does not stop processing another node's heartbeat/PDO. SDO serialization is per actual channel, with a documented bounded channel table and cross-node fairness; it is not an RTU-style global receive lock. NMT/CiA402/SDO are optional protocol-specific facts, not required common axis fields. Common identity maps to a logical axis, with node/channel/subaxis in the protocol binding. Default each physical interface to one selected protocol domain; mixed protocols require explicit route/identifier/broadcast/frame-format compatibility analysis.
 
-The owner uses `admit/admitUrgent/service/result/release/cancel`, following current RS source. Prompts 13-17 establish service/event storage; prompt 18 adds explicit remapping. Prompts 23-25 integrate the existing storage, not another node table or receiver, and do not depend on completed firmware-gated work in 18/20-22. Test-only service fixtures can prove owner mechanisms while those features remain pending. Their original prompts integrate real typed groups when resumed; 45 checks combined behavior. The prompt-6 proof moves into the build in 7 and production units/contrasts in 9-10. Owner/adapters 23-28 enable the prompt-29 evidence harness before motion 30-36. Application-only `Health`/`Stats` remain separate from drive/motion state.
+[CanBusOwner](can_owner.md) copies admitted work and retains results until
+release. Ordinary and urgent capacity, route retirement and deadlines belong
+to that owner. Application health, drive state and command outcomes remain
+separate. A successful controller handoff cannot settle a drive operation.
 
 ## Selected service implementation
 
-Prompt 5 selected [CANopenNode behind an application adapter](decisions/canopen_stack.md), using a pinned, buildable native SDO exchange and source inspection of the required services. The [isolated proof](../experiments/canopen_service_fit/README.md) demonstrates owned payload/results, interleaved events, deadlines and retirement limits. The decision records resource facts, license/export effects and the comparison with a local subset. The rest of this tree remains a plan; prompt 6 freezes the shared contract and prompt 7 registers the proof in the real build.
-
-The installed axis/profile core must not require a framework or chosen stack. The adapter translates yielded service work/results and CANopenNode alone performs active SDO/PDO protocol work. Pure frame/object decoders remain useful, but do not add a second active transaction engine or runtime stack-selection framework. Do not market the narrow experiment as a complete CANopen master. LSS, block transfer or SYNC need not exist merely because the standard defines them; their necessity comes from confirmed device/workflow scope.
+The [CANopenNode decision](decisions/canopen_stack.md) records the stack
+selection and [original experiment](../experiments/canopen_service_fit/README.md).
+The [service guide](canopen_services.md) describes the integrated backend,
+including the SDO client and the owner’s SYNC and PDO paths. Keep one
+active transaction engine. Pure frame and object decoding stays available
+to consumers that supply their own observations.
 
 ## Protocol invariants
 
@@ -133,6 +91,11 @@ Persistence/reset objects, node/bitrate changes and I/O function assignments are
 
 ## Consumer compatibility
 
-The current FieldCore tree contains a dormant RS motor module and independent motor admission/wire/execution states. Use its actual source as an integration test of the proposed boundary; do not copy its application types into public headers or assume it has an existing CAN owner. Provide a small fake consumer exercising the same prepared-work/event/result relationship. Document prospective CAN owner/device module work in this repository only. No FieldCore edit or product integration is included here.
+The [standalone consumer](../examples/fieldcore_consumer/README.md) runs
+against installed public APIs with synthetic inputs. The [FieldCore
+handoff](fieldcore_handoff.md) describes the remaining product integration.
+Keep application message types and device policy outside installed headers.
 
-Support ordinary native compilation first. Arduino and native ESP-IDF examples share application, console and CAN ownership code with platform-only adapters. Pin and inspect the actual SDK; the audited RS workflow uses ESP-IDF 5.5.5 and pioarduino 55.03.311, which are starting references, not evidence that a new adapter works. No S3 PSRAM or GPIO assignment becomes a prerequisite for portable library use.
+Arduino and ESP-IDF use the same application and console. See
+[firmware examples](firmware_examples.md) for SDK versions, board options and
+compile checks. Native consumers require neither an SDK nor board hardware.

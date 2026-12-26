@@ -12,8 +12,9 @@ independent review and host acceptance on 26 December 2026. See the
 [P1 report](../reports/P1.md) and [progress row](driver/PROGRESS.md)
 published in `55e6532c`. Keep the old runner stopped during AgentCore runs.
 
-The [manifest](driver/SEQUENCE.json) keeps all eight assignments, source
-mappings and their order. Only P1 has `"archived": true`. The checker
+The [manifest](driver/SEQUENCE.json) keeps the seven unfinished packages in order.
+The [P7 report](../reports/P7.md) holds the completed coverage inventory.
+Only P1 has `"archived": true`. The checker
 requires the exact sentence `Host pass recorded.` and a linked report
 in its evidence cell. Missing physical measurements keep P1 Partial.
 Run `python scripts/check_promptset.py`, `python scripts/check_promptset_test.py`
@@ -43,7 +44,7 @@ restore the normal verification policy and verify the final revision.
    **All remaining** includes blocked prompts. Use **Choose prompts** to
    select the independent packages in manifest order while a prerequisite
    remains unavailable. Leave the blocked item in the manifest and preserve
-   its review history. P7 already has a complete review. Keep optional
+   its review history. Keep optional
    products and archives outside this run.
 3. Follow the [package instructions](driver/README.md#running-one-package).
    Use host tests, compile-only builds and retained captures. Leave port
@@ -78,7 +79,7 @@ Check any local commits and synchronization before switching tasks.
 ## One package in a direct session
 
 ```text
-Execute P7 from docs/prompts/driver/README.md in this checkout. Read AGENTS.md,
+Execute P4 from docs/prompts/driver/README.md in this checkout. Read AGENTS.md,
 docs/prompts/COMMON.md, docs/prompts/driver/PROGRESS.md and the selected
 package. Reuse earlier measurements after checking their fixture and scope.
 Check primary sources and the actual installed API. Run the package's
@@ -88,13 +89,13 @@ Stop after the assigned package. Leave consumer policy and optional
 platforms outside the driver milestone.
 ```
 
-Replace P7 with the requested ID. P7 opens the coverage inventory. A later
-package can update its own evidence without repeating P7.
+Replace P4 with the requested ID. Use the [P7 inventory](../reports/P7.md)
+to locate the relevant evidence.
 
 ## Full driver milestone
 
 ```text
-Execute the eight driver packages in docs/prompts/driver/SEQUENCE.json order.
+Execute the unfinished driver packages in docs/prompts/driver/SEQUENCE.json order.
 Apply AGENTS.md and docs/prompts/COMMON.md. Start with the actual outstanding
 work in docs/prompts/driver/PROGRESS.md. Continue independent checks when
 a fixture is missing.

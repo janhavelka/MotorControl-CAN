@@ -4,7 +4,7 @@ Execute this stage under the [execution contract](execution_contract.md).
 Status: NOT STARTED. Runs after 03 and after 04b item 1 (the pure exclusive-control
 predicate, landed and tested before this stage exposes enable). NT-D13 and NT-D26
 apply; the Nanotec S3 shape (on the default deny landed in 02b) and seam S8 land or are
-extended here. Follow [prompt 57](../../archive/v2/57_regular_drive_operations.md) for the common
+extended here. Follow [prompt 57](../../../reports/prompt_57.md) for the common
 enable, release and mode-select policy and canopen_shared 02 "Operation admission"
 (write preflight, one deadline, state transitions); the words, table and evidence
 below are Nanotec's own.

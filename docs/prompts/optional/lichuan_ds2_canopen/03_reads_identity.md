@@ -13,7 +13,7 @@ interpretations; raw observations remain available while an interpretation is ga
    sub-indexes is kept raw as a contradiction and reads nothing absent from the sources. Add `1009` and `100A` (U16,
    RO, no default; DS2C p24) as raw firmware identity. A reply whose size differs from the reviewed width is a
    `REPLY_ERROR` with its bytes kept; a width option needs a measured DS2 specimen (never `IdentityWidths`).
-2. Identity outcome. Start with [prompt 57](../../archive/v2/57_regular_drive_operations.md)
+2. Identity outcome. Start with [prompt 57](../canopen_shared/02_profile_integration_contract.md#identity-policy)
    and the existing [Lichuan C check](../../../../include/MotorControlCAN/profiles/lichuan_c/Reads.h).
    Use the shared comparison from extensions stage 01 or extract it here,
    preserving the existing CL86-C cases. Add DS2 references and candidates

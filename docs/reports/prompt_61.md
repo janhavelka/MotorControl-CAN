@@ -5,12 +5,12 @@ Node 2 retained the new heartbeat after one save. See [December results](#decemb
 for its checks and the remaining work.
 
 The original stage below ran on 2026-11-30 with the bench trials deferred, under the unattended schedule of 2026-11-23
-([COMMON "Owner absence", Schedule](../prompts/COMMON.md#owner-absence-20-november-to-about-4-december-2026)).
+([COMMON "Owner absence", Schedule](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/absence.md#owner-absence-20-november-to-about-4-december-2026)).
 
 ## Starting point
 
 - Starting revision: `1766583e` on `main` (equal to `origin/main`).
-- Prompt: [61_drive_configuration.md](../prompts/archive/v2/61_drive_configuration.md), read in full.
+- Prompt: [61_drive_configuration.md](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/61_drive_configuration.md), read in full.
 - Consumed artifacts: prompt 38 (Partial: heartbeat commissioning, node mutation open), prompt 39 (Partial: `prepareSave`,
   `prepareFactoryRestore`, `verifyPersistence`, Q15 device effects unknown), prompts 41 and 42 (Complete: device and
   motion console routes), prompt 57 (the optional save and restore guards, the S2 save route `Ts`). Prompt 18's TPDO1

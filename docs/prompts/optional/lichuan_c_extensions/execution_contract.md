@@ -66,7 +66,7 @@ where those already say something, cite them instead of restating it.
 
 ### Identity outcomes (prompt 57's policy)
 
-[Prompt 57](../../archive/v2/57_regular_drive_operations.md)'s identity policy owns these outcomes: the declared binding
+[Prompt 57](../canopen_shared/02_profile_integration_contract.md#identity-policy)'s identity policy owns these outcomes: the declared binding
 selects the profile and model, the identity read only confirms it, and the Lichuan family sets add
 model-scoped checks on that one policy. The outcomes (CONFIRMED, UNCONFIRMED, CONTRADICTED) and the vendor-object rule are defined once, in prompt 57's
 Identity policy bullet; this set and

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline checks for driver packages, historical prompts and retained sources."""
+"""Offline checks for driver packages, historical verdicts and retained sources."""
 
 import argparse
 from collections import Counter
@@ -198,7 +198,7 @@ def main():
     root = Path(__file__).resolve().parents[1]
     errors = []
     counts = {"stages": 0, "requirements": 0, "multidrive_stage_gates": 0,
-              "shared_contracts": 0, "concrete_stage_contracts": 0, "archived_stages": 0,
+              "shared_contracts": 0, "archived_stages": 0,
               "reference_packs": 0, "markdown_files": 0, "local_links": 0,
               "hashed_artifacts": 0, "live_baseline_files": 0, "git_artifact_files": 0,
               "ledger_objects": 0, "ledger_entries": 0, "ledger_manual_items": 0,
@@ -476,28 +476,27 @@ def main():
     # V2 preserves all original dependency and source contracts, including the
     # last verdict of each prompt superseded by the CL86-C work packages.
     archive = prompts / "archive/v2"
-    sequence = read_json(archive / "SEQUENCE.json")
+    sequence = read_json(archive / "history.json")
     entries = sequence.get("prompts", [])
-    require(sequence.get("version") == 2, "Expected historical promptset version 2")
+    require(sequence.get("version") == 2, "Expected version 2 history")
     ids = [entry.get("id") for entry in entries]
     require(bool(ids) and ids == list(range(1, len(ids) + 1)),
             "Prompt IDs must be consecutive integers starting at 1")
     names = [entry.get("file", "") for entry in entries]
     require(len(names) == len(set(names)), "Duplicate prompt filename in sequence")
     require(all(isinstance(entry.get("archived", False), bool) for entry in entries),
-            "SEQUENCE.json archived flags must be true or false")
+            "history.json archived flags must be true or false")
     require(all(entry.get("archived") is True for entry in entries),
             "All version 2 entries must be archived")
-    stages = [archive / name for name in names]
-    counts["stages"] = counts["archived_stages"] = len(stages)
+    counts["stages"] = counts["archived_stages"] = len(entries)
     superseded = {entry["id"]: entry["superseded"] for entry in entries if "superseded" in entry}
     counts["superseded_stages"] = len(superseded)
-    require(len(stages) == 78 and Counter(superseded.values()) == {"Partial": 17, "Pending": 4},
+    require(len(entries) == 78 and Counter(superseded.values()) == {"Partial": 17, "Pending": 4},
             "Preserve 57 completed, 17 partial and 4 pending v2 verdicts")
-    archived_names = {path.name for path in archive.glob("*.md") if re.match(r"^\d+_", path.name)}
-    require(archived_names == set(names), "Archived numbered files must exactly match the v2 sequence")
+    require(not (archive / "SEQUENCE.json").exists() and
+            not any(re.match(r"^\d+_", path.name) for path in archive.glob("*.md")),
+            "Keep runnable assignments out of the v2 archive")
     source_stages = set()
-    stage_ids = {stage.resolve(): number for stage, number in zip(stages, ids)}
 
     def table(path, label, expected, columns):
         require(path.is_file(), label + ": missing prompt table " + str(path))
@@ -524,8 +523,8 @@ def main():
     packages = active.get("prompts", [])
     order = [item.get("id") for item in packages]
     require(active.get("version") == 3 and active.get("scope") == "CL86-C" and
-            order == ["P7", "P1", "P2", "P3", "P5", "P4", "P6", "P8"],
-            "Expected the eight CL86-C driver packages in execution order")
+            order == ["P1", "P2", "P3", "P5", "P4", "P6", "P8"],
+            "Expected the seven remaining CL86-C driver packages in execution order")
     counts["driver_packages"] = len(order)
     for page in ("README.md", "PROGRESS.md"):
         path = prompts / page
@@ -535,7 +534,13 @@ def main():
         require(not re.search(r"^\| \d+ \|", content, re.MULTILINE),
                 page + ": historical prompt in working index")
     index = table(driver / "README.md", "driver", order, 4)
-    progress = table(driver / "PROGRESS.md", "progress", order, 4)
+    progress = table(driver / "PROGRESS.md", "progress", ["P7", *order], 4)
+    # P7 is closed. Its ledger allocation and supporting captures live in the report.
+    _, state, evidence = progress.get("P7", ("", "", ""))
+    require(state == "COMPLETE", "P7: preserve the completed inventory")
+    errors.extend(completion_errors(driver, "P7", evidence))
+    inventory = root / "docs/reports/P7.md"
+    coverage = inventory.read_text(encoding="utf-8") if inventory.is_file() else ""
     optional = active.get("optional", [])
     table(prompts / "optional/README.md", "optional", optional, 3)
     require(optional == [47, 48, 54, 66, 67, 70, 71, 74, 76, 78],
@@ -545,7 +550,6 @@ def main():
             driver_docs | {Path(item.get("file", "")).name for item in packages},
             "Driver Markdown must match SEQUENCE.json plus README.md and PROGRESS.md")
     owned = set()
-    coverage_prompt = ""
     for item in packages:
         key = item.get("id", "")
         name = item.get("file", "")
@@ -567,8 +571,6 @@ def main():
             errors.extend(completion_errors(driver, key, evidence))
         path = driver / name
         body = path.read_text(encoding="utf-8") if path.is_file() else ""
-        if key == "P7":
-            coverage_prompt = body
         require(body.startswith("# " + key + " ") and "](../COMMON.md)" in body and
                 "](../archive/v2/README.md)" in body, key + ": missing driver title or contract")
         require("](README.md#running-one-package)" in body and "](PROGRESS.md)" in body,
@@ -578,69 +580,39 @@ def main():
     require(owned | set(optional) == set(superseded), "Every superseded prompt needs a destination")
     require(set(optional) - owned == {67, 76, 78}, "Keep platform-only work outside the driver")
     history = table(archive / "README.md", "archive", ids, 6)
-    for entry, stage in zip(entries, stages):
+    original = ("https://github.com/janhavelka/MotorControl-CAN/blob/"
+                "dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/")
+    for entry in entries:
+        name = entry.get("file", "")
         number = entry.get("id")
-        require(bool(re.fullmatch(r"[1-9]\d*_[a-z0-9_]+\.md", stage.name))
-                and stage.name.split("_", 1)[0] == str(number),
-                "Invalid natural-number prompt filename: " + stage.name)
+        require(bool(re.fullmatch(r"[1-9]\d*_[a-z0-9_]+\.md", name))
+                and name.split("_", 1)[0] == str(number),
+                "Invalid natural-number prompt filename: " + name)
         dependencies = entry.get("depends_on", [])
         expected_dependencies = ", ".join(str(value) for value in dependencies) or "None"
-        work, prerequisites, state = history.get(str(number), ("", "", ""))[:3]
-        require("](" + stage.name + ")" in work, stage.name + ": missing index link")
+        work, prerequisites, state, _, reports = history.get(str(number), ("",) * 5)
+        require(work == "[{}]({}{})".format(entry.get("title"), original, name),
+                name + ": missing original source link")
         require(prerequisites == expected_dependencies,
-                stage.name + ": index prerequisites differ from sequence")
+                name + ": index prerequisites differ from sequence")
         require(len(dependencies) == len(set(dependencies))
                 and all(isinstance(value, int) and value in ids and value < number
                         for value in dependencies),
-                stage.name + ": dependencies must be distinct earlier prompts")
+                name + ": dependencies must be distinct earlier prompts")
         origins = entry.get("source_stages", [])
         require(bool(origins) and all(value in {"{:02d}".format(n) for n in range(20)}
                                       for value in origins),
-                stage.name + ": missing or invalid original-stage ownership")
+                name + ": missing or invalid original-stage ownership")
         source_stages.update(origins)
-        if not stage.is_file():
-            errors.append("Missing numbered prompt: " + stage.name)
-            continue
-        content = stage.read_text(encoding="utf-8")
-        # Links in an archived copy are written from archive/v2, two folders below the contracts.
-        prefix = "../../"
         if number in superseded:
-            require(state == "Superseded (" + superseded[number] + ")" and content.startswith("> Superseded "),
-                    stage.name + ": preserve superseded verdict and banner")
+            require(state == "Superseded (" + superseded[number] + ")",
+                    name + ": preserve superseded verdict")
         else:
             require(state == "Complete" or state.startswith("Complete "),
-                    stage.name + ": preserve the Complete verdict")
-        banner = re.match(r"(?:>[^\n]*\n)+\n", content)
-        require(banner is not None and "Do not execute this copy" in banner.group(),
-                stage.name + ": archived prompt lacks its do-not-execute banner")
-        if banner:
-            content = content[banner.end():]
-        require(content.startswith("# Prompt {} ".format(number)),
-                stage.name + ": title must identify the current prompt number")
-        require("[COMMON.md](" + prefix + "COMMON.md)" in content,
-                stage.name + ": missing recurring contract")
-        for heading in ("Objective and boundaries", "Read and audit", "Implement",
-                        "Verify and exit", "Documentation and delegation"):
-            require("## " + heading in content, stage.name + ": missing " + heading)
-        prerequisite = re.search(r"^.*Prerequisites:.*$", content, flags=re.MULTILINE)
-        require(prerequisite is not None, stage.name + ": missing prerequisite line")
-        if prerequisite:
-            targets = re.findall(r"\]\(([^)]+)\)", prerequisite.group())
-            resolved = [(stage.parent / target.split("#", 1)[0]).resolve() for target in targets
-                        if not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", target)]
-            linked_ids = [stage_ids[path] for path in resolved if path in stage_ids]
-            require(sorted(linked_ids) == sorted(dependencies),
-                    stage.name + ": prerequisite links differ from sequence")
-        for contract in ("CONVENTIONS.md", "DOCUMENTATION.md", "MAINTAINABILITY.md",
-                         "DELEGATION.md", "MULTIDRIVE.md"):
-            require(re.search(r"\]\(" + re.escape(prefix + contract) + r"(?:#[^)]*)?\)", content),
-                    stage.name + ": missing shared contract link " + contract)
-        require("docs/reports/prompt_{}.md".format(number) in content,
-                stage.name + ": missing numbered completion report")
-        require(re.search(r"commit\b", content, flags=re.IGNORECASE)
-                and re.search(r"sync\b", content, flags=re.IGNORECASE),
-                stage.name + ": missing commit/sync closure")
-        counts["concrete_stage_contracts"] += int("## Implement" in content)
+                    name + ": preserve the Complete verdict")
+            report = root / "docs/reports" / f"prompt_{number}.md"
+            linked = evidence_links(archive / "README.md", reports, report.parent)
+            require(any(path == report for path, _ in linked), name + ": missing completion report")
     require(source_stages == {"{:02d}".format(n) for n in range(20)},
             "The split must retain ownership of all original stages 00–19")
 
@@ -683,6 +655,8 @@ def main():
             "Common stage contract must incorporate multi-drive requirements")
     require((prompts / "ADD_DRIVE.md").is_file(), "Missing new-drive playbook")
     common = (prompts / "COMMON.md").read_text(encoding="utf-8")
+    require("commit and sync" in evidence_prose(common),
+            "COMMON: missing direct-session commit/sync closure")
     for name in ("CONVENTIONS.md", "DOCUMENTATION.md", "MAINTAINABILITY.md",
                  "DELEGATION.md", "MULTIDRIVE.md"):
         require((prompts / name).is_file(), "Missing shared contract " + name)
@@ -757,7 +731,7 @@ def main():
         ledger_errors = checker.validate_ledger(ledger, root)
         errors.extend("Lichuan ledger: " + message for message in ledger_errors)
         if not ledger_errors:
-            errors.extend(allocation_errors(coverage_prompt, ledger))
+            errors.extend(allocation_errors(coverage, ledger))
         if isinstance(ledger, dict):
             objects = ledger.get("objects")
             if isinstance(objects, list):

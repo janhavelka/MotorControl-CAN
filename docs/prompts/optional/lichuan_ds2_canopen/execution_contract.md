@@ -96,7 +96,7 @@ authoritative; extracts are for search. Do not substitute a CL86-C, TL-C, DS-C o
 
 There is no universal probe: a `1000` or `1018` reply proves a responding CANopen server only. Binding is the
 application's declared model, encoder suffix, node and bitrate; selection performs no I/O. Identity reads confirm or
-contradict, never select. [Prompt 57](../../archive/v2/57_regular_drive_operations.md)'s Identity policy bullet defines the outcomes
+contradict, never select. [Prompt 57](../canopen_shared/02_profile_integration_contract.md#identity-policy)'s Identity policy bullet defines the outcomes
 (CONFIRMED, UNCONFIRMED, CONTRADICTED), their inputs, the one comparison, the vendor-object rule and the motion rule.
 DS2 consumes that definition and supplies only its references, candidates and the admission table below; it
 restates no outcome and writes no parallel check.
@@ -185,7 +185,7 @@ retires a not-yet-sent command.
   canopen_shared 02 "Operation admission"; no automatic repeat; an unconfirmed write keeps `UNKNOWN` execution and
   is never replayed. CAN TX or ACK is not SDO success; SDO success is not drive acceptance.
 - The drive documents no reaction to host loss (DS-D32). Host durations are host intent; a wired stop is the
-  application's ([prompt 62](../../archive/v2/62_stop_line.md)).
+  application's ([prompt 62](../../../reports/prompt_62.md)).
 
 ## Verification
 

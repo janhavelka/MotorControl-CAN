@@ -119,9 +119,9 @@ qualification is provided.
 
 Default Arduino and IDF firmware entries instantiate the same shared console in
 their sole owner task. They service it after `FirmwareProbe::service`, including
-while CAN remains inactive; accepting console input never starts the controller.
-Accepted board configuration supplies host interface/bitrate facts without
-claiming the controller is running. An explicit test turn hook, including the
+while CAN remains inactive. On a configured board `startup start` or the
+[opt-in boot recipe](../../docs/firmware_examples.md#checked-startup-application-settings-and-reset-history)
+can open CAN and request finite drive reads. The native fake has no controller. An explicit test turn hook, including the
 optional IDF smoke hook, owns its input exclusively and keeps its separate finite
 test protocol; it does not compete with the ordinary console for bytes.
 
@@ -132,7 +132,7 @@ physical discovery or a board default. `probe` and `read identity` run the real
 shared typed lifecycle; `read config` returns Q20 before transmission. Use the
 script in [the CLI contract](../../docs/cli_contract.md#typed-device-increment-prompt-41).
 Each finite command is paced behind complete reply/terminal delivery. The batch
-still uses at most4096 input bytes,65536 output bytes and2000000 turns; there is
+uses at most 4096 input bytes, 65536 output bytes and 2000000 turns; there is
 no hardware backend. Device-capability gates and uncertainty are real application
 outcomes. The separate `--fake` demonstration keeps its original explicit script.
 

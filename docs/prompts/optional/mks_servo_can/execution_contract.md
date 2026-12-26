@@ -5,7 +5,7 @@ Read root [AGENTS.md](../../../../AGENTS.md), [COMMON.md](../../COMMON.md) inclu
 [CONVENTIONS.md](../../CONVENTIONS.md), [DOCUMENTATION.md](../../DOCUMENTATION.md), [MAINTAINABILITY.md](../../MAINTAINABILITY.md),
 [DELEGATION.md](../../DELEGATION.md), [MULTIDRIVE.md](../../MULTIDRIVE.md), [ADD_DRIVE.md](../../ADD_DRIVE.md) "For another CAN
 protocol", the [multi-drive decision](../../../multidrive_decision.md), [other CAN protocols](../../../audit/OTHER_CAN_PROTOCOLS.md)
-"Required architecture consequences", [prompt 63](../../archive/v2/63_mixed_protocols.md), the [promptset index](README.md), the
+"Required architecture consequences", [prompt 63](../../../reports/prompt_63.md), the [promptset index](README.md), the
 [reference pack](../../../reference/mks_servo_can/README.md) and [review](../../../reference/mks_servo_can/review.md), then
 the selected stage. Apply the [canopen_shared](../canopen_shared/README.md) set at `a7656efb` or later: its README
 "Seams: claim, land, consume", [01](../canopen_shared/01_existing_code_and_tooling.md) "Intake rules" and "A non-CANopen
@@ -72,7 +72,7 @@ independent.
   invalidators: the product and interface identity of 40H (board code 2 or 4, bootloader 0x20). A missing, stale or
   contradicting identity (RS485 board code, bootloader 0x10, board 6 or 8) refuses dependent work with nothing sent;
   the probe and identity reads need none. Firmware is not consumed, as in
-  [prompt 57](../../archive/v2/57_regular_drive_operations.md)'s identity policy: its raw bytes and the declared dialect are reported
+  [prompt 57](../canopen_shared/02_profile_integration_contract.md#identity-policy)'s identity policy: its raw bytes and the declared dialect are reported
   in capability output and terminal results as unqualified, never used as a lock. `V1_0_0` identity is
   [README](README.md) open question 3.
 - No universal probe and no ID sweep. A checked reply proves a responder on that identifier with a matching check byte,

@@ -26,7 +26,8 @@
 4. Configure one application owner for the actual interface and explicit
    routes, then select the host binding. Perform only the requested probe,
    identity, state and configuration acquisitions below, preserving raw values
-   and Q20 upload review. Selection and discovery make no device changes.
+   and Q20 upload review. Selection is local. Active discovery issues uploads
+   whose read effects remain unqualified.
 5. Review a complete, bounded candidate against the fresh observations and
    the selected firmware's evidence. Make each configuration change explicitly
    through its supported typed path. Inspect the retained service outcome and
@@ -64,9 +65,9 @@ to min(channels, 2) and cannot exceed the configured channels or 28. Passive-onl
 no SDO COB-IDs or fresh-service premise. The scan reports occupied/free slots and every target's slot,
 and refuses an unconfigured target or an oversized list before work. Even a
 successful read does not release or rebind a channel. Absent targets can
-consume all configured slots; another target needs unavailable safe slot-release work,
-not a fresh adapter or host generation. This deliberate capacity limit prevents
-an apparently successful 1..127 sweep that discards uncertainty.
+consume all configured slots. The scan never recycles them. Changing the runtime
+inventory is a [separate guarded operation](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/multi_axis.md#changing-the-inventory)
+that requires an idle slot and a replacement route the owner can accept.
 
 The scan freezes the selected protocol domain, physical-interface identity and
 current bitrate, exact target set, read options, service count, per-turn work
@@ -86,10 +87,12 @@ count admitted fields, including failed ones, without a retry.
 A possible-TX timeout/cancellation/malformed reply leaves its route unresolved.
 The scan copies terminal/raw/effect evidence into its result before releasing
 owner result storage. Result release clears neither route quarantine nor the
-uncertain effect. Another independent configured channel may progress. No
-automatic marker is sent: reopening requires the separate explicit drain API
-and Q18's real-server premises. Known absence of a reply is not proof that the
-device is absent or that an upload had no effect.
+uncertain effect. Another independent configured channel may progress. While
+the scan never requests a marker, the owner's default
+[route reuse policy](canopen_services.md#settling-and-reopening-a-route) can
+send one automatically after local TX retirement. `NONE` keeps the route
+quarantined. Reopening on accepted premises leaves Q18 unqualified. A missing
+reply proves neither absence nor a harmless read.
 
 Host selection is separate: select a current, already configured binding and
 its exact channel/node epoch without traffic. Stale generations or changed
@@ -173,9 +176,9 @@ never changes service admission or proves a collision-free/duplicate bus.
 Requests are uploads only; malformed/unsupported responses may require the
 existing SDO engine's bounded **client abort** cleanup. That protocol termination
 is neither an object download, a retry nor a successful reconciliation. Discovery
-never creates a drain marker, NMT request or settings action. Broader arbitrary
-node scanning/rebinding remains unavailable; real channel reopening requires
-Q18, and ambiguous identities remain under Q01/Q20.
+never creates a drain marker, NMT request or settings action. It cannot sweep
+unconfigured nodes or change a binding. Ambiguous identities and unknown read
+effects remain under Q01 and Q20.
 
 ## Native demonstration and verification
 

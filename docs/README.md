@@ -47,6 +47,7 @@ Their fake events and explicit evidence records qualify no hardware.
   [generated coverage](reference/lichuan_generated.md) and
   [reviewed ledger](reference/lichuan_objects.md): separate metadata, typed
   implementation, CLI, tests and physical qualification.
+- [P7 inventory and key allocation](reports/P7.md#inventory-at-30b976e4) and [host audit corrections](reports/audit_corrections.md)
 - [Driver packages](prompts/driver/README.md), [drive audit](audit/2026-12-18_cl86_drive.md), [CANopen audit](audit/2026-12-18_cl86_canopen.md)
 - [Progress](prompts/driver/PROGRESS.md), [backlog](backlog.md), [roadmap](roadmap.md)
   and [promptset](prompts/README.md): current work and precise inherited gates.
@@ -64,7 +65,7 @@ above own current behavior; historical claims are not silently rewritten.
   experiment. The [30-minute run at 10 ms](reports/prompt_56.md#sync-10-ms-30-minutes)
   measured delivery. [P4](prompts/driver/P4_sync.md) retains the separate
   sampling, buffering and synchronized start checks.
-- [Prompt52 implementation](reports/prompt_52.md) and [raw motion-change analysis](reports/prompt_52_measurements.md):
+- [Motion changes](reports/prompt_52.md) and [raw motion-change analysis](reports/prompt_52_measurements.md):
   typed finite changes, initial specimen observations and remaining qualification.
 - [Independent auditor disposition](audit/2026-11-15_auditor_disposition.md),
   [RS audit](audit/MOTORCONTROL_RS_AUDIT.md), [ecosystem audit](audit/ECOSYSTEM_CONVENTIONS.md)
@@ -72,7 +73,7 @@ above own current behavior; historical claims are not silently rewritten.
 - [Original references](reference/README.md), [reviewed device decisions](reference/lichuan_review.md),
   [drive contrasts](reference/drive_contrasts.md) and [copied baseline](baseline/README.md).
 - [Architecture plan](architecture_plan.md) and [retained ownership proof](../experiments/api_ownership/README.md):
-  planning/prototype material, not an installed feature list.
+  ownership rules and the original prototype.
 
-Prompt18/Q17 remapping, feature-specific firmware facts and physical qualification
-remain open. Closing a documentation audit does not close those obligations.
+For outstanding PDO remapping and timing questions, see the
+[device conflicts](device_conflicts.md) and [P4 plan](prompts/driver/P4_sync.md).

@@ -94,7 +94,7 @@ and update [its progress row](PROGRESS.md) with the results.
 
 Run `enable_action`, `release_action`, `stop_action`, `probe_motion_actions`,
 `mode_select`, `drive_state`, `motion_console` and `reads`.
-Reconcile the [P7 assignments](P7_coverage.md) in the P1 report. For each
+Reconcile the [P7 assignments](../../reports/P7.md#inventory-at-30b976e4) in the P1 report. For each
 starting state record the measured transition, refusal or missing evidence.
 Keep the S57 warning about displacement before a new target and S58
 uncertainty in the guides. Keep unproved transitions closed. Never equate

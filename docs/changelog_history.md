@@ -5,7 +5,9 @@ candidate as they stood on 2026-12-07, before the [changelog](../CHANGELOG.md)
 was regrouped by area. The entries are unchanged and run newest first; only links
 to other guides were adjusted for this file's location. Commit IDs, images, runs
 and trials refer to the repository history and the retained bench records.
-Later changes are recorded in the changelog only.
+See the [26 December snapshot](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/CHANGELOG.md)
+for the subsequent detailed entries and the [current changelog](../CHANGELOG.md)
+for the supported migration path.
 
 ## Unreleased
 

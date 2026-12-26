@@ -1,7 +1,7 @@
 # Audit and repair instructions: prompts 34-50 and the code they build on, 2 November 2026
 
 > **Historical review.** The [15 November disposition](../audit/2026-11-15_auditor_disposition.md)
-> reconciles all 125 entries. Check the [driver progress table](driver/PROGRESS.md)
+> reconciles all 125 entries. Check the [driver progress table](../prompts/driver/PROGRESS.md)
 > for current work and [CANopen services](../canopen_services.md) for reuse
 > conditions beyond the original DEC-3 summary.
 
@@ -94,7 +94,7 @@ actions (prompts 31 and 32, both Partial).
 Not implemented: enable, release, finite move, velocity, homing, discovery, commissioning,
 persistence, CLI or Python runner. At the baseline, prompts 34-50 were Pending, 18 was Blocked,
 19-32 were Partial, 33 was Partial with pure preparation only, and no drive had been observed on the
-bus. The note on changes since the baseline and [PROGRESS.md](PROGRESS.md) give the later state.
+bus. The note on changes since the baseline and [progress](../prompts/driver/PROGRESS.md) give the later state.
 
 Check results:
 
@@ -1376,7 +1376,7 @@ range: the audit rule in section 10 and the usable-prerequisite rule in G-02.
 ## 13. Rules for editing prompts without breaking the checker
 
 **Free to edit.** Prompt bodies are not hashed or size-limited. The
-[October measurements](archive/v2/SPLIT_MAP.md#october-2026-planning-checks)
+[October measurements](../prompts/archive/v2/SPLIT_MAP.md#october-2026-planning-checks)
 covered 123 hashed artifacts. This audit covered 137.
 
 **Enforced in each prompt** (`scripts/check_promptset.py:298-343`): title `# Prompt N `,

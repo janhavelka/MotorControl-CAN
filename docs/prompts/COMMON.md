@@ -1,16 +1,12 @@
 # Common execution contract
 
 Use [AGENTS.md](../../AGENTS.md) and this contract for each [driver package](driver/README.md).
-The [execution order](driver/SEQUENCE.json) covers P1–P8. The [archive](archive/v2/README.md)
-preserves version 2 prompt numbers, decisions, contracts and earlier verdicts.
-Use them for evidence and interface constraints. The eight packages define the
-current deliverables. Optional platforms and application policy stay separate.
+The [execution order](driver/SEQUENCE.json) lists the unfinished packages.
+Use the [P7 inventory](../reports/P7.md) for ownership and the [archive](archive/v2/README.md)
+for historical decisions and verdicts. Optional platforms and application
+policy stay separate.
 
 Follow the [Git workflow](../../AGENTS.md#git-workflow) on `main` through version0.
-
-## Owner absence, 20 November to about 4 December 2026
-
-The [historical campaign](archive/v2/absence.md) has ended.
 
 ## Read and prepare
 
@@ -18,13 +14,19 @@ The [historical campaign](archive/v2/absence.md) has ended.
 2. Read the relevant sections of [CONVENTIONS.md](CONVENTIONS.md), [DOCUMENTATION.md](DOCUMENTATION.md), [MAINTAINABILITY.md](MAINTAINABILITY.md), [DELEGATION.md](DELEGATION.md) and the [MULTIDRIVE.md](MULTIDRIVE.md) rows for the source prompts listed in the driver index. Read relevant requirement/architecture/API-map sections and changed contracts, not every historical report. These contracts remain binding; a short reading route does not waive them. In a fresh session, reload the relevant contracts rather than relying on remembered identifiers.
 3. For every prompt, refresh MotorControl-RS HEAD and dirty state and read the RS code for this seam; RS is authoritative. Check HEAD and dirty state only for siblings this prompt names, and inspect only the seam it states. Inspect current FieldCore-node read-only for ownership or integration changes. If HEAD, dirty state and seam match the last recorded row, write "unchanged since prompt N" and do not reread. A sibling row must name a behavior adopted or rejected, with path and symbol. This does not relax vendor evidence, safety, uncertainty or verification rules. Record the delta. A symbol search locates evidence; read enough implementation to establish meaning. Unchanged unrelated modules and suites need not be reread or rerun. If a source is unavailable, identify the limit and use the pinned evidence only for its covered seam.
 4. For device facts, verify the applicable original PDF/EDS/hash and exact pages. CL86-C is a finished drive, not an identified IC. Keep conflicting firmware/model facts explicit. Check predecessor outputs actually exist and passed; do not assume a report means unfinished code is usable.
-5. The [prompts 34-50 repair audit](PROMPTSET_AUDIT.md) closed W1 to W8 in [packet 10](../reports/handoff_19_33/packet_10.md). It stays the historical source of its decisions (DEC-1 to DEC-8) and of its W10 and W11 order. The [15 November disposition](../audit/2026-11-15_auditor_disposition.md) checks each finding against later code and identifies corrections to historical summaries; follow current service contracts for complete correlation premises. Closure qualifies no release command, moving stop, relative wire base or physical scale, so a lifecycle that consumes such a fact keeps its evidence gate.
+5. The [prompts 34-50 repair audit](../audit/PROMPTSET_AUDIT.md) closed W1 to W8 in [packet 10](../reports/handoff_19_33/packet_10.md). It stays the historical source of its decisions (DEC-1 to DEC-8) and of its W10 and W11 order. The [15 November disposition](../audit/2026-11-15_auditor_disposition.md) checks each finding against later code and identifies corrections to historical summaries; follow current service contracts for complete correlation premises. Closure qualifies no release command, moving stop, relative wire base or physical scale, so a lifecycle that consumes such a fact keeps its evidence gate.
 
 ## Current bench rules
 
 Keep one lead on the active CAN interface. Record the initial state, restore volatile
 changes and verify readback. Record unresolved cleanup before handing off.
 Historical waivers apply only to their stated periods and experiments.
+
+**S2 reset guard (rule 4).** The [S2 flash tool](../../scripts/s2_flash.py)
+requires both axes to be released and still before a reset or flash.
+Its build record retains the rule number from the
+[historical bench instructions](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/absence.md).
+The tool documents the required evidence and attended procedure.
 
 **Attendance for tests (17 December 2026).** The owner wants no confirmation
 codes. Accept one plain-language attendance confirmation for the agreed
@@ -65,7 +67,7 @@ Before marking **COMPLETE**, close every owned deliverable and required check. N
 
 Missing firmware facts, tools, authorization or hardware can block particular work. Record **Blocked** or **Partial**, exact unfulfilled criteria and the next evidence needed; commit and sync verified chunks before moving on. Within the assigned range, continue the next ready independent package in plan order, then return to earlier blocked work when its evidence arrives. A prerequisite is usable when the specific artifact consumed exists and its checks passed, regardless of that prompt's state. Start when the consumed artifacts are usable and name them in the report. If an artifact is missing, the dependent feature is Blocked. Complete means the prompt's owned scope and checks closed. Record inherited gates in the package report; they do not change the state. Never mark unfinished owned work Complete to unlock another prompt; a usable artifact does not make its producer Complete, and an inherited gate still blocks its dependent feature. No guessed values, success stubs or silent scope reductions qualify.
 
-Use the [version 2 dependencies](archive/v2/SEQUENCE.json) to trace existing work.
+Use the [version 2 dependencies](archive/v2/history.json) to trace existing work.
 Keep missing evidence local to the function that consumes it. An isolated
 measurement can precede a finished API. Never make the evidence harness
 depend on the feature it is intended to qualify.

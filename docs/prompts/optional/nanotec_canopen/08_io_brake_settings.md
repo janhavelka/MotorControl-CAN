@@ -3,8 +3,8 @@
 Execute this stage under the [execution contract](execution_contract.md).
 Status: NOT STARTED. Runs after 03 (and 04b for admission). Four blocks, each a separate tested
 commit through one settings context and the ordinary `nanotec` route. NT-D12, NT-D22
-and NT-D25 apply. Follow [prompt 61](../../archive/v2/61_drive_configuration.md) for explicit
-configuration changes and [prompt 69](../../archive/v2/69_application_io_watchdog.md) for
+and NT-D25 apply. Follow [prompt 61](../../../reports/prompt_61.md) for explicit
+configuration changes and [prompt 69](../../../reports/prompt_69.md) for
 application I/O.
 
 ## Work

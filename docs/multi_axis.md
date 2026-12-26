@@ -8,17 +8,19 @@ arming before either axis moved
 prompt 54, node1's unresolved SDO session blocked its new motion (SYNC-only raw
 reception did not clear that condition), and node2's explicitly interrupted
 position kept its trajectory fence despite a checked stop; the user's drive
-power cycle of 2026-11-16 retired both. The two-node SYNC capture is traffic
-evidence only: the sustained 10 ms attempt failed its processing deadline, while
-100 ms passed for 60 seconds and 20 ms for 30 minutes. Shared RPDO, motion and
-wired-stop requirements below remain open.
+power cycle of 2026-11-16 retired both. The first sustained 10 ms SYNC attempt
+missed a processing deadline. A
+[later run](reports/prompt_56.md#sync-10-ms-30-minutes) completed 30 minutes
+at 10 ms. Those counts describe traffic. The shared RPDO, motion and wired-stop
+requirements below remain open.
 
 One `CanBusOwner` receives and services the physical interface. Register one
 `AxisSession` through `ProbeApp::openAxis` for each logical binding and one
 `ProbeMotion` for each session. `ProbeApp` assigns distinct fairness producers;
 an existing read reservation keeps its identity when the session adopts it.
-The application services the owner once, then every session, regardless of which
-axis the console currently selects. There is no second receiver or motor engine.
+The application services the owner, then every session, regardless of which
+axis the console currently selects. A [second dispatch pass](native_application.md#responsibilities-and-explicit-read-flow)
+can hand off new work without receiving again.
 
 Logical axis IDs are application identities. They need not equal CANopen node
 addresses. The console registers attachments by logical ID and checks their full
@@ -34,8 +36,9 @@ axis. `stop all [normal|fast]` uses the explicitly attached `GroupStop` and defa
 to `fast`. HALT and QUICK_STOP retain their distinct native prerequisites.
 
 `GroupStop` borrows caller-owned member/result storage, separate from ordinary
-results. It validates the unique member list before requesting anything, then
-requests every member once. A refusal, fault, missing acknowledgement or occupied
+results. It first requests STOP on an attached wired line, even if the group
+is later refused. It validates the unique member list before requesting each
+member's stop once. A refusal, fault, missing acknowledgement or occupied
 channel on one axis does not prevent requests to other axes. Each member keeps
 its admission status, exact stop identity and owned terminal evidence. Group
 success requires every member's own qualified stopped observation. Otherwise the
@@ -68,7 +71,8 @@ available internal RAM and service/bus time still limit a concrete application.
 The TWAI adapter submits at most one SDK frame per service turn. N independently
 addressed stop frames require at least N turns, before considering occupied
 channels and observation traffic. Host N=32 timing is a measurement of the host
-build, not an MCU service guarantee; prompt56 owns the expiry-scan optimization.
+build. The [owner guide](can_owner.md#capacity-set) reports measurements before
+and after the expiry-scan change. Measure the actual MCU service gap separately.
 
 Keep live session/stop state, receive/transmit buffers, task stacks and SDK
 callbacks internal. `StartupColdStorage` demonstrates a single startup allocation
@@ -88,10 +92,10 @@ budget. A stop remains available after the motion budget is spent.
 
 The SDO path supports concurrent finite motion, with independent admission,
 setup and trigger times. It does not promise simultaneous starts. The owner and
-controller handoff records establish host skew; physical skew needs prompt54's
-measurement. Prompt51 has no qualified synchronous RPDO start: M09 map/partial
-effects and Q28 remote pending-trigger withdrawal remain open. Neither a host
-generation nor a SYNC counter closes them.
+controller handoff records establish host skew. The [17 December camera comparison](bench/20261217-pair/README.md)
+measured 220–240 ms between visible starts in one independently commanded run.
+Synchronous RPDO start, M09 map and partial effects, and Q28 remote pending-trigger
+withdrawal remain open. Neither a host generation nor a SYNC counter closes them.
 
 A shared quick-stop RPDO is also gated by M09. The retained EDS default mapping
 is not controlword-only, so sending two bytes to it would not implement the

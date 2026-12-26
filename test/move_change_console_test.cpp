@@ -2,7 +2,6 @@
 // Synthetic set-point behavior exercises shared console/owner retention, never drive qualification.
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <string>
 static unsigned checks = 0;
 static bool asyncTraffic = false;

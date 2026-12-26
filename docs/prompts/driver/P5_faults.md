@@ -88,7 +88,7 @@ and update [its progress row](PROGRESS.md) with the results.
 Run `alarm_clear`, `counter_clear`, `reference_action`, `release_action`,
 `can_bus_recovery`, `supervisor_recovery`, `probe_motion_actions`, `reads`,
 `network_events`, `sdo_reconciliation` and `nmt_services`. Reconcile each
-[P7 assignment](P7_coverage.md) with its evidence or blocker in the P5 report.
+[P7 assignment](../../reports/P7.md#inventory-at-30b976e4) with its evidence or blocker in the P5 report.
 Record each incident, clear result, reference validity and communications
 outcome separately. Verify release, standstill and faults on each reachable
 node. Leave unresolved routes inhibited with the precise missing measurement.

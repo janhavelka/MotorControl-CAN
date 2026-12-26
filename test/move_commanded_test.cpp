@@ -13,7 +13,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 
 static unsigned checks = 0;
 static bool asyncTraffic = false;

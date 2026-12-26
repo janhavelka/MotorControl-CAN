@@ -98,7 +98,7 @@ pages and EDS lines named in each stage. No product source, firmware or hardware
 
 ## Relationship to the main sequence and the canopen_shared seams
 
-- [Prompt 57](../../archive/v2/57_regular_drive_operations.md) (Pending) refuses motion on a differing product identity
+- The [host-tested CL86-C path](../../../reports/prompt_57.md) refuses motion on a differing product identity
   (`1000`, `1018:01/02`, `2000`) and now records D18. CL86-C, TL-C and DS-C declare the same `1000` and
   `1018:01/02` (LX-D01, LX-D35) and the same `2000` default 1 (C-EDS l.1229, TLEDS l.1324, DSCEDS l.1212;
   declared defaults, not live values: both CL86-C specimens read `2000` = 0x0400, Q01), so a match does not

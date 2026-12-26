@@ -365,9 +365,8 @@ python scripts/s2_flash.py --reset --port COM15 --serial 94A990398B40 --released
 - `--reset` runs only the USB check and `read_mac`, whose hard reset restarts the
   MCU once. It builds and writes nothing, and it fails as `reset_unverified` when
   esptool reports no hard reset.
-- `--flash` and `--reset` restart the MCU. The tool retains the released and
-  still check from [historical rule 4](prompts/archive/v2/absence.md) as its
-  reset guard (S35). `--released-evidence` names one retained
+- `--flash` and `--reset` restart the MCU. The reset guard (S35) requires
+  evidence that both axes are released and still. `--released-evidence` names one retained
   `s2_bench.py` capture of node 1 and one of node 2 from the recorded fixture:
   `motion-readiness1`/`2`, or a read-only trial (`readiness-actions`,
   `readiness-history`, `readiness-io`, `readiness-tuning`, `limits-snapshot`). Each
@@ -788,7 +787,7 @@ and sends nothing else.
 
 **Read set.** Each object has `read_disposition: accepted_not_qualified` in
 [the ledger](reference/lichuan_objects.json). DEC-1 in the
-[active audit](prompts/PROMPTSET_AUDIT.md) lists them as accepted with polling
+[November audit](audit/PROMPTSET_AUDIT.md) lists them as accepted with polling
 allowed. Their effects stay unknown, and a clean night does not show they have none.
 
 | Selected by `--reads` | Objects | Typed read | Last read on these specimens |

@@ -4,7 +4,6 @@
 // resync marker. A synthetic controller and nodes; no drive, firmware or bus behavior is claimed.
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 
 namespace {
 unsigned checks = 0;

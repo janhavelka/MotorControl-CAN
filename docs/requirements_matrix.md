@@ -4,7 +4,7 @@ This matrix retains the original numbered requirements and their
 acceptance criteria. Use [driver progress](prompts/driver/PROGRESS.md)
 for current assignments and [coverage](coverage.md) for verified scope.
 
-| ID | Requirement | Prompt owners | Acceptance evidence |
+| ID | Requirement | Original owners | Acceptance evidence |
 | --- | --- | --- | --- |
 | R01 | Thorough live MotorControl-RS audit | 1-2; recurring all | Exact source/API/CLI/owner/test/package inspection, HEAD/status and dated changes |
 | R02 | Audit current I2C conventions every prompt | All | Stage report names actual relevant source/callers/tests/runners/CI; differences recorded |

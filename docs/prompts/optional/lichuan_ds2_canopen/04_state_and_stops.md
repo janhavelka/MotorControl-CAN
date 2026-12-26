@@ -63,7 +63,7 @@ MULTIDRIVE rows 30, 31, 32 and 57 apply. Use strong independent review for the s
    disable voltage 0x0000 (bits 000). Choose the default by a recorded `DS-DEC-4` with its reason. Neither is a stop.
    Torque removal, coast and brake timing are not documented (DS-D26; `P02-09`/`P02-10` delays are drive-internal,
    DS2C p16), so release requires a fresh stationary report or an explicit caller acceptance, and its result never
-   claims standstill or brake engagement. Follow [prompt 57](../../archive/v2/57_regular_drive_operations.md)'s release-table shape
+   claims standstill or brake engagement. Follow [prompt 57](../../../reports/prompt_57.md)'s release-table shape
    with DS2's own rows; do not copy Lichuan C words or reports.
 5. Stops. A profile-local `StopKind` with one supported value: `QUICK_STOP` = 0x000B, documented as "emergency stop"
    15 to 11 in the position-mode table (DS2C p11). Its reaction is undocumented: `605A` is absent, `6085` exists (U32,

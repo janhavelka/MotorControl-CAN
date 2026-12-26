@@ -27,7 +27,7 @@ words. MULTIDRIVE rows 35, 52, 59 and 73 apply. This stage does not broaden any 
 3. Units. `60FF` is pul/s in the manual; DS2EDS default 120 and the p11 figure leave it unqualified (DS-D16). Use 05's
    rate-unit declaration; without it only the native-value path exists. `VelocityError::RATE_BASIS` is documented as
    "not integer motor turns per minute" from Lichuan C; a pul/s destination needs that common comment and its tests
-   reviewed with [prompt 60](../../archive/v2/60_user_units.md)'s owner, as a core change, not a profile shortcut.
+   reviewed with [prompt 60](../../../reports/prompt_60.md)'s owner, as a core change, not a profile shortcut.
 4. Ramps use 05's policies (`VERIFIED_CONFIGURED` or a declared `WRITE_NATIVE`); a requested physical acceleration
    without a declaration rejects before TX.
 5. Run and stop. Require a positive finite `durationUs`; zero speed is a setting, not a run. The run follows
@@ -67,14 +67,14 @@ words. MULTIDRIVE rows 35, 52, 59 and 73 apply. This stage does not broaden any 
    survives cancellation, failure, recovery, a lost start reply and acknowledgement-only completion while any enable
    word may have left; the result says whether a stop was never or possibly transmitted and never reports success
    while the drive may still run. Changing `60FF` while enabled is undocumented: a zero target is neither a stop nor
-   offered here, and speed changes stay UNSUPPORTED until [prompt 52](../../archive/v2/52_motion_changes.md)'s vocabulary and DS2
+   offered here, and speed changes stay UNSUPPORTED until [prompt 52](../../../reports/prompt_52.md)'s vocabulary and DS2
    evidence exist.
 6. Uncertainty. A lost enable word leaves start execution `UNKNOWN` and a stop obligation; a lost stop leaves
    `needsStop` with execution unknown. Never repeat the enable or a transmitted stop automatically. Local cancel does
    not stop the motor.
 7. Host loss (DS-D32). No consumer heartbeat, guarding, `6007` or `1029` exists, so `durationUs` is host intent only;
    the API, coverage and the console help say so. A wired stop (FunIN.34, DS2C p9, assigned by the vendor tool) is the
-   application's, per [prompt 62](../../archive/v2/62_stop_line.md); the library cannot verify that assignment.
+   application's, per [prompt 62](../../../reports/prompt_62.md); the library cannot verify that assignment.
 8. Speed limits. `607F` maximum speed limit (U32 pul/s, default 2147483648; DS2C p28) may or may not clamp mode 3;
    read it, never rely on it, and never write it as an incidental setup step. The motor tables' 3000 rpm rated and
    6000 rpm maximum (`P00-14`/`P00-15`, DS2C p14-15) are motor ranges, not drive limits; `P0A-08` overspeed (Er.500)

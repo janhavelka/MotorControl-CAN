@@ -1,6 +1,6 @@
 # Host audit corrections, 26 December 2026
 
-[Assignment](../prompts/AUDIT_CORRECTIONS.md) · [Original review](../audit/2026-12-26_finding_review.md) · [Current backlog](../backlog.md)
+[Assignment](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/AUDIT_CORRECTIONS.md) · [Original review](../audit/2026-12-26_finding_review.md) · [Current backlog](../backlog.md)
 
 The direct session began on clean `main` at `1347f9fc`, in sync with
 `origin/main`. The [axis changes](https://github.com/janhavelka/MotorControl-CAN/commit/5cad71814aa5bf1a7e90b910a6e15a917774872c),

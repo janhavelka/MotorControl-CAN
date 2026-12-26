@@ -182,7 +182,7 @@ The [source audit](audit/PROMPT_41_SOURCES.md) records the refreshed originals.
 | `stopline status\|stop\|release` | `StopLine::status/stop/release` | Prompt 62, application-fitted line only (`stop_line_not_fitted` otherwise). `stop` always writes and is never refused for reply pressure; `release` raises RUN only from a written STOP with a healthy recent service, two watchdog edges and the readback at run, else refuses with `detail` = `StopLineRefusal`. The reply carries `state`, `cause`, `changed_us`, `driven`, `last_write`, `trips`, `healthy`, `pulse_run`, `permit`. Release never enables, clears a fault or moves. |
 | `control set 0\|1\|2` | `ProbeSettings`, `prepareControlSettings` | Explicit native `2500` loop selection, not `6060` motion mode; model/encoder/state prerequisites retained. |
 | `motion-profile read\|inspect\|restore\|forget` | Checked three-field `ConfigurationRecord`, `prepareConfigurationRestore`, `ProbeSettings` | Read remains Q20-gated. Inspect/forget are host-only. Restore consumes an exact externally prepared reconciliation, never save or rollback. |
-| `discover passive\|probe\|identity TIMEOUT_MS SLOT [SLOT]` | Existing `DiscoveryScan` | Explicit finite current-bitrate scan, at most two already configured slots; no automatic selection or slot recycling. |
+| `discover passive\|probe\|identity TIMEOUT_MS SLOT [SLOT ...]` | Existing `DiscoveryScan` | Select up to `DiscoveryPlan::CAPACITY` configured slots (default `min(channels, 2)`) at the current bitrate. No automatic selection or slot recycling. |
 | `discover inspect [ORDINAL]`; `discover cancel` | Retained scan findings/local withdrawal | Cached inspection or withdrawal only. Use `release ID` for the correlated terminal. A probe timeout can leave its channel unresolved. |
 | `nmt start\|stop\|preop\|reset-node\|reset-communication addressed\|broadcast [TIMEOUT_MS]` | `CanBusOwner::admitNmt/nmtResult/releaseNmt` | Explicit CANopen network intent. NMT stop is not motor stop. Local TX is never remote acknowledgement or exact-state promotion. |
 | `network`; `heartbeat`; `pdo SLOT` | Cached node/service-eligibility/PDO evidence | Immediate, no upload/configuration. Observed state, requested state, serviceability, map confirmation and sample qualification remain separate. |
@@ -307,7 +307,9 @@ The first probe emits one value and SUCCESS; identity emits nine values and
 SUCCESS. The last command returns Q20/UNSUPPORTED without traffic. These exact
 routes run in `console_protocol_test.py` against the native executable. The fake
 supplies one clearly synthetic configured slot; real firmware must establish its
-actual route/session and width evidence separately. Startup still sends nothing.
+actual route/session and width evidence separately. The optional firmware
+[boot recipe](firmware_examples.md#checked-startup-application-settings-and-reset-history)
+can open CAN and read drives even before a console command arrives.
 
 
 ## Explicit reviewed commissioning
@@ -759,10 +761,10 @@ fast-stop correlation per registered axis, plus separate group-stop and
 host-recovery correlations. Each stop has one reserved complete output record;
 ordinary replies retain two records and local cancel/recover replies another two.
 Invalid/refused stop syntax uses ordinary output and cannot fill a stop reserve.
-Unread results are never evicted. Each512-byte record includes its NUL and at most
+Unread results are never evicted. Each 512-byte record includes its NUL and at most
 511 transmitted bytes including newline. Pressure delays complete records and
 increments the existing whole-reply drop counter; partial JSON is never published.
-Input remains32 bytes per console turn, output stays bounded by `ProbePlatform`,
+Input remains 32 bytes per console turn, output stays bounded by `ProbePlatform`,
 and the application services the sole owner before console output. A damaged input
 line is discarded through its terminator; it never admits a partial command.
 An accepted stop still progresses when ordinary result/reply queues are full.
@@ -996,8 +998,8 @@ counter values are unmeasured.
 
 `record` acts on the selected attached axis (or the sole attachment) through
 ProbeMotion's record API only (`loadRecord`, `showRecord`, `useRecord`,
-`dropRecord`); the console holds no record and names no record storage, which
-`scripts/check_repository.py` enforces. It is `HOST_CONFIGURATION` with an
+`dropRecord`). The caller owns the slots. `save` and `restore` also require an
+attached `RecordStore` for the canonical lines. `record` is `HOST_CONFIGURATION` with an
 immediate reply, from the same inventory in the native fake, Arduino and IDF
 builds. No route sends a frame, enables or moves; the record format is the
 [Records.h](../include/MotorControlCAN/profiles/lichuan_c/Records.h) file comment.

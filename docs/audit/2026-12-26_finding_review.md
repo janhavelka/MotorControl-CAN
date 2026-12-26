@@ -286,7 +286,7 @@ The narrowed rows below state any additional residuals.
 
 ## Historical findings
 
-The [2 November audit](../prompts/PROMPTSET_AUDIT.md) and its
+The [2 November audit](PROMPTSET_AUDIT.md) and its
 [15 November disposition](2026-11-15_auditor_disposition.md) used
 hyphenated IDs. The source skipped D-18. These IDs are independent of
 the backlog. The test or report locator in each row is relative to that

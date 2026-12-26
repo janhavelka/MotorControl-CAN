@@ -6,7 +6,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <limits>
 
 namespace M = MotorControlCAN;
 namespace C = M::CANOPEN;

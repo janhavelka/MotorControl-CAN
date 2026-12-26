@@ -96,7 +96,7 @@ and update [its progress row](PROGRESS.md) with the results.
 Run `node_setting`, `communication`, `heartbeat_communication`, `discovery`,
 `persistence`, `configuration_restore`, `probe_commissioning_app`,
 `probe_console` and `raw_evidence`.
-Reconcile the [P7](P7_coverage.md) assignments in the P3 report. Separate
+Reconcile the [P7](../../reports/P7.md#inventory-at-30b976e4) assignments in the P3 report. Separate
 stored address, identified active route and cold activation. Record the
 supported heartbeat transitions. List each field as retained, lost, unchanged
 without proof, refused or unknown. Record failed recovery explicitly. Verify

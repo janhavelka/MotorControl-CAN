@@ -2175,7 +2175,7 @@ def _check_trial(report, records, meta):
     if header["route"] == "input-trial" and meta.get("line"):
         _check_input_request(report, records, meta["line"])
     if header["route"] == "velocity-nmt":
-        _check_nmt_velocity(report, records, meta)
+        _check_nmt_velocity(report, records)
     requested = {"route": TRIAL_ROUTES.get(meta.get("command")), "node": meta.get("node"),
                  "trial": meta.get("trial")}
     for start in (r for r in records if r.role == "start" and r.kind == "ADMITTED" and "route" in r.values):
@@ -2300,7 +2300,7 @@ def _check_guard_request(report, guard, route, meta):
         report.error("request_byte_mismatch", guard.number, str(exc))
 
 
-def _check_nmt_velocity(report, records, meta):
+def _check_nmt_velocity(report, records):
     """Cross-check the bounded NMT experiment against its original velocity timeline.
 
     A local NMT transmission or heartbeat is never interpreted as a motor stop.

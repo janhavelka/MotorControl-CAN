@@ -1,6 +1,6 @@
 # Packet 2: finite-position admission and regression gaps
 
-[Packet 2](../../prompts/archive/bench_closure_18_33/2_position_regressions.md), host work only, on 2026-11-06. No hardware was used and no physical evidence changed. Back to the [execution index](README.md).
+[Packet 2](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/bench_closure_18_33/2_position_regressions.md), host work only, on 2026-11-06. No hardware was used and no physical evidence changed. Back to the [execution index](README.md).
 
 ## Start state and sibling audit
 

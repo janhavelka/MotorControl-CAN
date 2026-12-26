@@ -3,7 +3,7 @@
 Execute this stage under the [execution contract](execution_contract.md).
 Status: NOT STARTED. Item 8 (limit admission) runs right after 03 and lands, tested,
 before 05 exposes a move (05, 06a and 06b consume it); items 1-7 run after 05. NT-D11
-and NT-D18 apply. Use [prompt 77](../../archive/v2/77_switch_ready_homing_limits.md)
+and NT-D18 apply. Use [prompt 77](../../../reports/prompt_77.md)
 for the protocol-neutral limit admission and outcome names; the input functions,
 polarity, methods and reactions below are Nanotec facts.
 

@@ -23,7 +23,7 @@ UNSUPPORTED results; the one write path is `1017`.
    whether it survives a power cycle is unknown, so the result never claims a volatile change. Zero disables the
    producer. The accepted range beyond U16 is undocumented: send any requested 0..65535 value, keep a checked abort
    as `PROTOCOL_REJECTED` with its raw code, and never retry another value. A heartbeat change invalidates the node's
-   freshness evidence ([prompt 73](../../archive/v2/73_timing_freshness_guards.md)).
+   freshness evidence ([prompt 73](../../../reports/prompt_73.md)).
 5. Save and restore (DS-D20). No `1010` or `1011` exists in any manual table or EDS. `P02-31` (1 restore factory
    values except P00/P01, 2 clear fault records, 3 save the 6000-group parameters; DS2C p16) has no CANopen index and no
    completion signal, and the "save" and "clear position" sections are broken references (DS2C p3).
@@ -40,7 +40,7 @@ UNSUPPORTED results; the one write path is `1017`.
 8. Vendor tool. Node, bitrate, control mode, motor codes and saves are documented through the USB debug software
    (DS2OP p5-7, ISLMP). The library never runs, wraps or emulates it.
 9. Restore records. Settings written by 06b, 08 and this stage leave restore records in the shape of
-   [prompt 57](../../archive/v2/57_regular_drive_operations.md)'s configuration restore, keyed by physical interface, node,
+   [prompt 57](../../../reports/prompt_57.md)'s configuration restore, keyed by physical interface, node,
    resolved profile, declared model and encoder suffix. Each record holds the binding, session and configuration
    generations and identity outcome under which the prior values were read, the generations the originating
    operation left at its end (its own configuration bump included, 08 item 10), and each write as confirmed or
@@ -61,7 +61,7 @@ UNSUPPORTED results; the one write path is `1017`.
    item 8), the prior values are no qualified baseline, so the ordinary restore refuses before TX and only the planned
    restore, with its fresh reads, remains, its result naming the baseline unqualified. A restore is its
    own intent with uncertain effects and never replays a motion or enable word. The node, bitrate, PDO-map and save
-   mechanics that [prompt 61](../../archive/v2/61_drive_configuration.md) adds for Lichuan C are per-profile; DS2 refuses each of
+   mechanics that [prompt 61](../../../reports/prompt_61.md) adds for Lichuan C are per-profile; DS2 refuses each of
    them before any work until DS2 evidence exists (MULTIDRIVE row 61).
 
 ## Deliver

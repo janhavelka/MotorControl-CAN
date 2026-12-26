@@ -1,6 +1,6 @@
 # Requirement and implementation coverage
 
-The [P7 inventory updated after P1](reports/P7.md) connects every allocated entry and
+The [P7 inventory](reports/P7.md) connects every allocated entry and
 manual key to its caller, test, retained observation or specific gap. See
 [actions and motion](reports/P7_effects.md), [CANopen services](reports/P7_services.md)
 and [homing and I/O](reports/P7_io.md). These are scoped observations on
@@ -98,7 +98,7 @@ explicit host motion intent and bounded stop admission preserve uncertainty unde
 console pressure. The [CLI contract](cli_contract.md#finite-motion-and-actions-prompt-42)
 records working grammar and native qualification gates. No hardware ran in this stage.
 
-Prompt39 adds the `2300` typed U16 read (192 total read shapes), conditional
+Prompt 39 added the typed U16 read of `2300` (192 read shapes at that stage), conditional
 `prepareSave`/`prepareFactoryRestore` and explicit `verifyPersistence`. Native
 command outcomes remain immutable while independent readback can report survival
 of three fields after an externally evidenced power cycle. Application
@@ -273,17 +273,19 @@ The [fresh Prompt 18 audit](reports/prompt_18.md#fresh-independent-audit)
 corrects the standard-versus-device evidence distinction and narrows Q17's
 dependencies; it grants no new runtime capability or hardware qualification.
 
-**Pending** means no CAN implementation, corresponding CAN host test, firmware
-build or hardware qualification has been delivered for that requirement. Finite raw Lichuan reads are implemented under 19; no operational drive
-profile or hardware qualification is claimed. The installed API implements gated, unqualified position moves in the Lichuan profile (prompt 33);
-no motion is qualified, and prototype evidence below does not change that support claim. Reference/data verification is not driver testing.
+## Requirement evidence
+
+The numbers in the owner column trace the original work. Current assignments
+and outstanding measurements are in [driver progress](prompts/driver/PROGRESS.md).
+The installed Lichuan C profile includes typed raw reads and conditional motion
+operations. Host tests and specimen observations leave physical qualification open.
 
 | Requirement | Prompt owners | Evidence now / remaining scope |
 | --- | --- | --- |
 | R01 | 1-2; recurring all | Prompt 14 refresh records current RS ownership, cancellation and retained-outcome implementations/tests; source map links current proof declarations. Recurring audits remain. |
 | R02 | All | Prompt 14 refresh inspects ADS1115/INA228 cancellation/effect/result seams and actual callers/tests; differences from CAN result/release retained. Recurring audits remain. |
 | R03 | 5-10, 40-42, 49-50 | Prompt 6 implements prepare/next/advance, typed getIdentity and concrete contexts plus admit/admitUrgent/service/result/release/cancel in the prototype; pure units/axis APIs are now installed under 9-10; 19 adds installed typed raw read contexts/getters; typed identity is host-tested: it works under the explicit `MEASURED_U8` option and fails by default (`DECLARED_U16`) on the measured specimens at `1009`, where raw acquisition succeeds; conditional position/angle, finite velocity and homing operations are host-tested; Conditional shared CLI routes are implemented under40-42. |
-| R04 | 5-12, 15, 17, 26-28, 45-46, 49-50 | C++11 api_contract and fixtures build without stack/SDK/Python/siblings; optional owner uses the selected C99 client. Prompt 7 source/install/export consumers pass; the core excludes the optional owner/stack. |
+| R04 | 5-12, 15, 17, 26-28, 45-46, 49-50 | The C++11 core and `proof_contract` compile without stack or SDK dependencies; optional owner uses the selected C99 client. Prompt 7 source/install/export consumers pass; the core excludes the optional owner/stack. |
 | R05 | 5-6, 13-18, 23-25, 45-46 | [Owner contract](can_owner.md) fixes one table, lifetimes and per-call RX/TX/event budgets including zero-budget behavior. Native tests cover copied payload, single RX, reservations, immutable operation deadlines and retained terminals; urgent capacity now has real application-owner tests in 24. Prompt 13 promotes the selected-stack SDO lifecycle with persistent channel quarantine; 15 adds passive node facts and synchronous invalidation to that table; 23 adds the real ordinary application scheduler, two-channel fairness, copied admission/retention, passive dispatch and actual typed read/loop-setting paths; 24 adds reserved urgent/results, cancellation, local controller epochs and finite retained recovery without remote requalification. |
 | R06 | 2-4, 19-22, 29-36, 47-50 | Conditional halt/quick-stop in 31, fault-clear/zero-only reference actions in 32, and the gated absolute and relative moves in 33 have real-owner tests. The moves refuse by default: absolute without caller-supplied acceptance and completion evidence, relative without an evidenced wire base. The [full November ladder](reports/P7_effects.md#p5--faults-and-coordinate-changes) has 21 controlword and 11 vendor reset ACK pairs. Two further requests stopped before writing. The [series 54–122 inventory](reports/prompt_50_fault_evidence.json) covers a subset, including uncertain 5323. Five separate December controlword trials reported zero final errors. None proves mechanical release. See [counter zero and reset observations](fault_reference_actions.md#physical-cases). Counter trials include node 2 on 4 November and node 1 on 9 December 2026. Finite velocity (35) and homing (36) now have conditional host lifecycles and owner tests; broader transitions and physical qualification remain pending. |
 | R07 | 1-4 | Original bytes verified; every EDS entry and all 53 manual functions reviewed with exact sources. Four Lichuan model scopes and N5/EPOS4 documentary contrasts complete. |
@@ -299,7 +301,7 @@ no motion is qualified, and prototype evidence below does not change that suppor
 | R17 | 26-28, 40-42, 49-50 | Prompt 26 implements framework-free offline units and fake native read examples plus bounded shared ProbeApp/ProbePlatform. Prompt 27 adds the controller adapter; 28 builds shared Arduino/IDF firmware and an isolated core component. Prompts40-42 implement the shared conditional console; fake/compile results are not physical qualification. |
 | R18 | 40-44 | Shared CLI and Python client/campaign family are implemented and host-tested. [Runner contract](runners.md) and [scenarios](bench_scenarios.md): exact values, admission/terminal identity, finite deadlines/counts, independent cleanup, deterministic exclusive evidence, no replay and unknown firmware epoch. No physical campaign qualification. |
 | R19 | 29, 43-44, 47-48 | Prompt29 delivers bounded acquisition through the ordinary application; [host checks and limits](reports/prompt_29.md). Prompt44 adds finite host-tested campaign/session orchestration and retained failure packages. Existing S2 raw reads, `1017`, NMT and TPDO1 observations remain scoped to named specimens; see [47](reports/prompt_47.md) and [48](reports/prompt_48.md) for the actual campaigns and their limits. |
-| R20 | 7-46, 49-50 | The explicitly registered CTests cover core/units/axis, Classical frames, SDO checks/selected-engine vectors, preview/native consumer/proofs, version/checker/verification/doc failures and planning evidence. Quick runs registered non-full tests; full adds documentation and a separately retained package contract. Prompt 28 adds firmware/platform and build-checker regressions; prompt 29 adds exact-byte acquisition and firmware evidence tests, a fake-only example and an isolated harness consumer; current counts are in [its report](reports/prompt_29.md). Generator/object/header and lifecycle tests use the existing registration; typed read tests and preview extend the same registration; current owner integration is in [prompt 23](reports/prompt_23.md), tuning/control is in [prompt 22](reports/prompt_22.md), and preceding settings evidence in the [settings audit](reports/prompt_21.md#follow-up-review). |
+| R20 | 7-46, 49-50 | The explicitly registered CTests cover core/units/axis, Classical frames, SDO checks/selected-engine vectors, preview/native consumer/proofs, version/checker/verification/doc failures and planning evidence. Quick runs registered non-full tests; full adds documentation and a separately retained package contract. Prompt 28 adds firmware/platform and build-checker regressions; prompt 29 adds exact-byte acquisition and firmware evidence tests, a fake-only example and an isolated harness consumer; the [stage report](reports/prompt_29.md) preserves the counts for that revision. Generator/object/header and lifecycle tests use the existing registration; typed read tests and preview extend the same registration; current owner integration is in [prompt 23](reports/prompt_23.md), tuning/control is in [prompt 22](reports/prompt_22.md), and preceding settings evidence in the [settings audit](reports/prompt_21.md#follow-up-review). |
 | R21 | 1-2, 5-6, 23-25, 45-46 | Common identity/configuration generations and exact-intent fixtures; prompt46 delivers an independent installed module consumer. Real FieldCore CAN integration remains prospective; no framework types imported. |
 | R22 | All | Execution branch/base recorded; this prompt uses checked commit/sync delivery; recurring duty. |
 | R23 | All; final 49-50 | Current user/package audit, roadmap, backlog, bench and candidate limits documented; the [software candidate review](reports/prompt_50.md) covered the prompt 50 baseline. |
@@ -314,13 +316,11 @@ no motion is qualified, and prototype evidence below does not change that suppor
 | R32 | All | Prompt 6 separated header ownership, source/fixture work and stronger independent boundary review; corrections verified against actual code and independent native probes. The [prompts 10-11 audit](reports/prompt_11.md#follow-up-review) repeats arithmetic, protocol and package review against current source; no production defect found. Lead owns integration and Git. |
 | R33 | All; tooling 7-8, final 49-50 | Five distinct contracts, proof README, source comments and status docs accompany prompt 6. Focused Doxygen on all public proof headers passes without warnings; prompt 8 now enforces strict installed API docs and extraction with real failure fixtures. |
 | R34 | All | The selected upstream engine serves integrated production operations through one bounded owner, reviewed in45–46; no second engine or runtime selector. Remaining feature and physical gates stay explicit. |
-| R35 | 1-50 | Current owners and delivered subsets are tracked in [PROGRESS](prompts/PROGRESS.md), the authoritative stage-state table. Prompts47-48 retain Partial physical qualification; their finite evidence does not close missing observations or related-model fixtures. Prompt 34 closes angle software integration, retaining inherited physical/firmware gates. Prompt 35 supplies conditional finite velocity software while its own device-evidence gates remain open. The [29/30 audit](reports/prompt_30.md#follow-up-review) preserves readiness/decoder versus dependent firmware actions. |
+| R35 | 1-50 | Current owners and delivered subsets are tracked in [driver progress](prompts/driver/PROGRESS.md). Prompts47-48 retain Partial physical qualification; their finite evidence does not close missing observations or related-model fixtures. Prompt 34 closes angle software integration, retaining inherited physical/firmware gates. Prompt 35 supplies conditional finite velocity software while its own device-evidence gates remain open. The [29/30 audit](reports/prompt_30.md#follow-up-review) preserves readiness/decoder versus dependent firmware actions. |
 
-Later stages replace Pending with links to real APIs, tests and evidence, keeping
-documented, implemented, host-tested, firmware-built and hardware-qualified
-status distinct. Do not close a semantic feature using a descriptor, raw accessor
-or UNSUPPORTED stub. [D01](backlog.md) closes documentary review only; the
-remaining entries and Q01-Q21 preserve the actual feature/evidence obligations.
+The [backlog](backlog.md) and [device conflicts](device_conflicts.md) track
+missing evidence. A descriptor or raw accessor alone cannot establish feature
+support.
 
 [Prompt 20](reports/prompt_20.md) adds typed native group reads through the same
 engine. R09/R13/R20 retain separate write/scale prerequisites and host-only
@@ -335,8 +335,9 @@ keeps per-field DO, filter and `60FE` write gates in the [I/O guide](io_settings
 Arduino and native-IDF ELF/BIN builds consume the same application/owner sources;
 a separate isolated IDF consumer uses only staged portable core files. Host fakes
 cover clock failure, pressure, routing and recovery. Installed headers acquire no
-SDK dependency, no device command occurs at startup, and hardware qualification
-remains absent. Command/schema parity is still assigned to 40-42.
+SDK dependency. Compile fixtures disable CAN. On configured boards the opt-in
+[checked startup](firmware_examples.md#checked-startup-application-settings-and-reset-history)
+can open CAN and read drives at boot. Firmware builds leave hardware qualification open.
 
 The [common axis interface](profile_contract.md#common-axis-operations) covers typed motion and observations over the Lichuan owner session. Host fixtures exercise a second dispatch table and N5/EPOS4 scale contrasts. Production and hardware coverage remain limited to the previously recorded scopes.
 
@@ -425,7 +426,7 @@ APIs, owner integration, shared console routes and direct/adversarial tests.
 The [initial measurements](reports/prompt_52_measurements.md) distinguish
 observed effects, ignored active-curve writes and remaining uncertainty. Gates
 are per field and specimen; no new family-wide or physical qualification is
-claimed. Prompt54 owns qualification of the finished operations.
+claimed. The [P2 report](reports/P2.md) describes the remaining motion checks.
 
 ## Prompt53 application concurrency
 

@@ -113,7 +113,6 @@ class Node:
     """One function in the merged call graph. A frame of None means no known definition."""
 
     def __init__(self, title, name=None, location=""):
-        self.title = title
         self.name = name or title
         self.location = location
         self.frame = None

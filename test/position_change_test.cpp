@@ -60,8 +60,7 @@ struct Rig {
         value.sample = sample;
         return value;
     }
-    // work: attach RouteWork, as the firmware does for a route that needs it.
-    explicit Rig(bool work = true)
+    Rig()
         : firmware(services, driver.callbacks(), console.callbacks(), &acquisitionStorage), one(firmware.owner()),
           two(firmware.owner()), route(firmware, services, hooks(this), &routeStorage) {
         E::DownloadPreflight check;
@@ -75,7 +74,6 @@ struct Rig {
             C::SdoTransfer other = transfer;
             other.data[0] ^= 1;
             CHECK(!r.route.preflight(sequence, other, now));
-            // main.cpp's dispatcher: the routes, then the H record, the one other download producer here.
             return r.route.preflight(sequence, transfer, now);
         };
         firmware.setPreflight(check);
@@ -108,10 +106,9 @@ struct Rig {
             CHECK(services.configureNetwork(uint8_t(node - 1), network, C::NetworkObserver(), console.now));
         }
         CHECK(route.attach(1, one) && route.attach(2, two));
-        CHECK(!work || (route.attachWork(routeWork) && !route.attachWork(routeWork)));
+        CHECK(route.attachWork(routeWork) && !route.attachWork(routeWork));
         CHECK(!route.attach(1, two));
     }
-    // main.cpp's order: the firmware turn, the K and H records, then the route.
     void turn() {
         console.now += 1000;
         Drive& d = driver.drives[0];
@@ -173,15 +170,7 @@ struct Rig {
         CHECK(route.release());
         CHECK(!route.record());
     }
-    E::AxisSession& session(unsigned node) { return node == 2 ? two : one; }
-    unsigned downloadsFrom(size_t first) const {
-        unsigned count = 0;
-        for (size_t i = first; i < driver.requests.size(); ++i)
-            count += driver.requests[i].data[0] != 0x40 && driver.requests[i].data[0] != 0x80;
-        return count;
-    }
 };
-
 
 std::string transcript;
 void enabled(Rig& r) {

@@ -1,6 +1,6 @@
 # Packet 1: measured contracts reconciled
 
-[Packet 1](../../prompts/archive/bench_closure_18_33/1_evidence_contracts.md), executed 2026-11-06 from `89a7eea` on `promptset/motorcontrol-can`, with the user's untracked `.vscode/` files left alone. Host work only: no port was opened and no trial was repeated. Back to the [execution index](README.md).
+[Packet 1](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/bench_closure_18_33/1_evidence_contracts.md), executed 2026-11-06 from `89a7eea` on `promptset/motorcontrol-can`, with the user's untracked `.vscode/` files left alone. Host work only: no port was opened and no trial was repeated. Back to the [execution index](README.md).
 
 ## Method
 

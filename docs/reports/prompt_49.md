@@ -9,7 +9,7 @@ release tag or package publication is part of this audit.
 
 ## Scope and findings
 
-The [original assignment](../prompts/archive/v2/49_documentation_package_audit.md) was read
+The [original assignment](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/49_documentation_package_audit.md) was read
 in full with the shared engineering contracts. Independent workers audited
 source/package boundaries and support claims, followed installed examples, and
 reviewed the final combined changes. The lead checked findings against actual

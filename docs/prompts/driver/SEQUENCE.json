@@ -3,15 +3,6 @@
   "scope": "CL86-C",
   "prompts": [
     {
-      "id": "P7",
-      "file": "P7_coverage.md",
-      "v2": [
-        47,
-        48
-      ],
-      "title": "P7 Coverage audit"
-    },
-    {
       "id": "P1",
       "file": "P1_enable_stop.md",
       "archived": true,

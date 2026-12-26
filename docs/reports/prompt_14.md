@@ -138,7 +138,7 @@ for that final-commit check. No task-owned implementation work remains pending.
 
 ## Follow-up review
 
-[Prompt 14](../prompts/archive/v2/14_sdo_reconciliation.md) · 29 October 2026 · Reviewed revision `54fabb961bbe092a38178407f3c3cd7bde884208`
+[Prompt 14](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/14_sdo_reconciliation.md) · 29 October 2026 · Reviewed revision `54fabb961bbe092a38178407f3c3cd7bde884208`
 
 Implementation diff `6af5283..54fabb9`.
 

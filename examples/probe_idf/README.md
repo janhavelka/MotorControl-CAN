@@ -3,8 +3,7 @@
 This standalone firmware builds the same `ProbeApp`, owner, console platform and
 TWAI adapter for ESP32-S3 (USB Serial/JTAG console) and ESP32-S2 (exclusive UART0
 console on GPIO43/44). Its owner task services the shared `ProbeConsole`, except
-when the explicit smoke hook owns the input. Startup selects no target, issues no
-drive request and never starts the controller. See the
+when the explicit smoke hook owns the input. Compile fixtures disable CAN. See the
 [shared contract](../../docs/firmware_examples.md) for target policy, the
 transceiver silent input, capacities, failures and physical prerequisites. The
 special [S2 bench image](../s2_bench/README.md) is a different program.
@@ -67,8 +66,10 @@ Without a run pin the image has no line and `stopline` replies `stop_line_not_fi
 
 The OPTAK_FGI_2025 S2 board configuration is
 [`sdkconfig.optak_s2`](sdkconfig.optak_s2): TX17, RX16, TJA1051 silent input
-GPIO18 at level 1, 1 Mbit/s, RX depth 16. A configured image boots `INACTIVE`:
-silence requested, controller closed, until an explicit `FirmwareProbe::start`.
+GPIO18 at level 1, 1 Mbit/s, RX depth 16. A configured console image defaults to
+`INACTIVE` with silence requested. `startup start` can open CAN and perform finite
+reads. `CONFIG_MOTORCONTROLCAN_STARTUP_CHECKS=y` opts into that procedure at
+boot on the [reviewed fixture](../../docs/firmware_examples.md#checked-startup-application-settings-and-reset-history).
 
 The number of SDO channels, and with it the owner's reservations and the application's
 sessions, is the image's capacity set: `CONFIG_MOTORCONTROLCAN_SDO_CHANNELS` (default 2)
@@ -99,7 +100,7 @@ directory, or delete its `sdkconfig`, whenever the defaults list changes. The ch
 always builds in a new temporary directory.
 
 The image is passive until the console receives the single byte `G`. While passive
-it prints, once per boot after the startup line, its identity:
+it prints its identity once per boot after the startup and reset lines.
 
 ```text
 SMOKE ready elf=<application ELF SHA-256> idf=v5.5.5 project=motorcontrol_can_probe
@@ -114,17 +115,11 @@ counters follow bus traffic. The [shared contract](../../docs/firmware_examples.
 gives the exact lines. Flash layout matches the bench: bootloader `0x1000`,
 partition table `0x8000`, application `0x10000`, DIO 80 MHz 4 MB.
 
-Flash this exact image with `python scripts/s2_flash.py --flash --app
-probe-idf-optak-smoke`, which builds it with the `idf-s2-optak` defaults and refuses
-any other image before writing, and run the check with
-`python scripts/s2_smoke.py --artifact <upload record directory>`: it requires the
-passive startup line, sends one `G` and captures to the final line (exit 0 passed,
-1 a check failed after `G`, 2 nothing was sent). The runner must accept the
-`SMOKE ready` line between the startup line and its quiet interval, and can then
-compare that ELF hash with the upload record before it sends anything; a runner that
-does not know the line stops with exit 2 and sends nothing. The
-[firmware guide](../../docs/firmware_examples.md) gives the full commands. A
-compile/link of this image is not a smoke-test result.
+**Runner limitation.** The current image prints a reset reason after the inactive
+banner. `s2_smoke.py` expects `SMOKE ready` as the next line, so the reset line
+causes a refusal before `G`. The [firmware guide](../../docs/firmware_examples.md#shared-image-smoke-check-test-only)
+records the mismatch and the earlier procedure. A successful build establishes
+no live smoke result.
 
 ## OPTAK S2 console image
 
@@ -132,15 +127,13 @@ compile/link of this image is not a smoke-test result.
 builds the same board configuration with no smoke hook. UART0 then carries the
 shared console of the [CLI contract](../../docs/cli_contract.md). The image prints
 the startup line `MotorControl-CAN: board accepted; CAN inactive until explicit start.`
-and then answers console lines. Only the smoke hook calls `FirmwareProbe::start`, so
-this image keeps the controller closed and the transceiver silent. No SDO channel,
-settings, commissioning or motion facility is attached, so device and motion routes
-refuse before admission. Build, flash and drive it with:
+followed by a reset reason. `startup start` can open CAN. A selected controlled
+axis can attach the application helpers described below. The reset line causes
+`s2_console.py` to refuse its boot check before sending the script. Use the
+compile-only check while the runner mismatch remains open.
 
 ```text
 python scripts/check_firmware.py --target idf-s2-optak-console --idf-path "path to esp-idf" --idf-python "path to IDF Python" --temporary-root "short path" --build-dir ".build/IDF S2 OPTAK console"
-python scripts/s2_flash.py --flash --app probe-idf-optak-console --port COM15 --serial 94A990398B40
-python scripts/s2_console.py --port COM15 --serial 94A990398B40 --artifact <upload record directory> --reset-en --script scripts/console_scripts/local_routes.txt --output <new directory>
 ```
 
 The gate requires the OPTAK values, `# CONFIG_MOTORCONTROLCAN_SMOKE_HOOK is not set`,
@@ -166,11 +159,10 @@ Since prompt 57 `mode AXIS_ID 1|3|6`, `enable AXIS_ID` and `motor-release AXIS_I
 on the report the application names (`ProbeMotion::setActionPrerequisites`) or, with none named, on their
 own fresh identity and state reads (`ProbeMotion::startAction`), through `prepareModeSelect`, the measured
 `prepareEnable` and `prepareRelease`; `release ID` still frees a retained result and sends no frame.
-The firmware places its axis (`SelectedAxis`, declared CL86-C; session, motion and commissioning helpers,
-about 60 KB of internal RAM, estimated from the host build and not measured on a board) on the first
-`useaddr` or `host` selection, never at boot, and routes every ordinary download through it. When the block
-cannot be placed it prints `no memory for the selected axis` once, and those commands and the console's
-persistence are refused at once with their reason, never admitted, with nothing transmitted. Every motion terminal carries `firmware_unqualified`. `position-clear` is zero-only and sends no save.
+For each selected controlled slot, the firmware allocates a `SelectedAxis` in
+internal RAM. If allocation fails, it reports `no memory for selected axis helpers`
+and the dependent actions remain unavailable. Every motion terminal carries
+`firmware_unqualified`. `position-clear` is zero-only and sends no save.
 Native tests use manufactured owner/server events; compile/fake results qualify no
 movement, stopping, wiring, service latency or output delivery on a physical fixture.
 The shared IDF S2 console uses UART0/core0; Arduino S2 remains blocked by the pinned

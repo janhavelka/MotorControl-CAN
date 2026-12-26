@@ -50,7 +50,7 @@ against the shared contract and the request in prompt 63.
 | 05 | [Finite position](05_finite_position.md) | 03, 04; motion only with EndLimit established off until 07 lands; MK-D02, D14, D19, D29 |
 | 06 | [Speed mode](06_speed_mode.md) | 04, 05 unit helpers and its interim EndLimit gate; MK-D02, D14, D15 |
 | 08 | [Settings and dangerous persistent settings](08_settings_and_persistence.md) | 03, 04's admission barrier; MK-D10, D18, D21, D23, D27, D29; runs before 07 |
-| 07 | [Homing and limits](07_homing_and_limits.md) | 03-05 and 08's settings context; MK-D16, D19, D25; [prompt 77](../../archive/v2/77_switch_ready_homing_limits.md) vocabulary; replaces 05's interim EndLimit gate |
+| 07 | [Homing and limits](07_homing_and_limits.md) | 03-05 and 08's settings context; MK-D16, D19, D25; [prompt 77](../../../reports/prompt_77.md) vocabulary; replaces 05's interim EndLimit gate |
 | 09 | [Asynchronous reports and reply matching](09_async_reports_and_reply_matching.md) | 02b matcher, 04-05 phases; owns the participant validator; MK-D11, D12 |
 | 10 | [Bus settings, restart and factory restore](10_bus_settings_and_restart.md) | 03, 08, 09 (reuses its participant validator); MK-D08, D20, D22 |
 | 11 | [Console and multi-protocol integration](11_console_and_integration.md) | Implemented subsets of 02b-10; prompts 64, 65 |

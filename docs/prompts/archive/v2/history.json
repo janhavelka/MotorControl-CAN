@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "execution_order": "Historical only. Superseded by the CL86-C driver sequence at docs/prompts/SEQUENCE.json.",
+  "execution_order": "Historical only. See docs/prompts/driver/SEQUENCE.json for outstanding work.",
   "source_revision": "dc8270740d0e16f19e170e2a982f67389c8a2c56",
   "prompts": [
     {

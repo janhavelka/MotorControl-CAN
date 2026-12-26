@@ -243,6 +243,6 @@ Still pending:
 
 This report does not expand that scope.
 
-**Correction (2026-11-12, later the same day).** The host-TX figure of about 1000 frames/s is tick arithmetic, not a measurement. Retained night traces show that during SDO work a service pass ran only about every 3 ms, so the host sent at most about 300 frames/s; see the [host throughput report](2026-11-12_host_throughput.md) and [prompt 56](../prompts/archive/v2/56_host_throughput.md). The text above is kept as written.
+**Correction (2026-11-12, later the same day).** The host-TX figure of about 1000 frames/s is tick arithmetic, not a measurement. Retained night traces show that during SDO work a service pass ran only about every 3 ms, so the host sent at most about 300 frames/s; see the [host throughput report](2026-11-12_host_throughput.md) and [prompt 56](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/56_host_throughput.md). The text above is kept as written.
 
 **S2 follow-up.** The [November 19 measurements](prompt_56.md) gave 298 passes/s and 5.76 ms per read at baseline, then 419 passes/s and 4.22 ms per read on `d89fddd4`. Owner changes, CPU frequency, instruction cache and event wake differed. These rates apply to those images and that read load. They do not establish an axis limit or a single limiting mechanism.

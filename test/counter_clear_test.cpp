@@ -3,7 +3,6 @@
 // owner and SDO client, with synthetic traffic only. Host evidence: no drive has run any of this.
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 
 static unsigned checks = 0;
 #define CHECK(condition)                                                                           \

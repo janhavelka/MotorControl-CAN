@@ -7,7 +7,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <string>
 static unsigned checks = 0;
 static const char* scenario = "";
 #define CHECK(condition)                                                                           \

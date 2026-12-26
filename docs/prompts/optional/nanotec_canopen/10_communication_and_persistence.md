@@ -3,7 +3,7 @@
 Execute this stage under the [execution contract](execution_contract.md).
 Status: NOT STARTED. Runs after 03, 04, 08 and 09. NT-D04, D05, D06, D09, D21, D23 and D28 are
 central. Follow the [commissioning guide](../../../commissioning.md) and
-[prompt 61](../../archive/v2/61_drive_configuration.md); every operation here is explicit,
+[prompt 61](../../../reports/prompt_61.md); every operation here is explicit,
 `MOTION_LIKE` or `NOT_REPEATABLE`, and never run at startup, probe or recovery.
 
 ## Work
@@ -79,7 +79,7 @@ central. Follow the [commissioning guide](../../../commissioning.md) and
      the PDO objects belong to communication by the category list (N5 pp111-112) but
      to application by the remapping procedure (p132), so a save of 1010h:01, :02 or
      :03 persists whatever PDO configuration RAM holds. The PDO-persistence guard (on
-     by default, settable per binding, the pattern of [prompt 77](../../archive/v2/77_switch_ready_homing_limits.md)
+     by default, settable per binding, the pattern of [prompt 77](../../../reports/prompt_77.md)
      item 2; lead decision 2026-11-19 under the owner's engineering direction of
      2026-11-17) protects against this library's own PDO changes only. It admits such
      a save when a boot-up was observed in the current owner session (saved values

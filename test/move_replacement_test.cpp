@@ -2,7 +2,6 @@
 // Every drive report and capability here is manufactured. No fake opens a firmware capability.
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 static unsigned checks = 0;
 static bool asyncTraffic = false;
 static const char* scenario = "replacement";

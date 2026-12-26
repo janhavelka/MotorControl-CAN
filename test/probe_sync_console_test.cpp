@@ -4,7 +4,6 @@
 #include "ProbeSync.h"
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <string>
 
 namespace M = MotorControlCAN;

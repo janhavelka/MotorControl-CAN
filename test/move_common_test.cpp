@@ -68,14 +68,12 @@ M::AxisReference witness(const M::AxisConfig& c, int64_t position) {
 // a little-endian int32 displacement, acknowledged by one byte. It uses the shared types unchanged,
 // and its own relative base is a switch, as unmeasured as the Lichuan one.
 struct SerialMove {
-    M::MoveRequest intent;
     M::PreparedTarget target;
     M::PreparedVelocityTarget speed;
     M::MoveDisplacement displacement = M::MoveDisplacement::UNKNOWN;
     int64_t displacementNative = 0;
     M::ActionState state = M::ActionState::EMPTY;
     M::ActionExecution execution = M::ActionExecution::NOT_TRANSMITTED;
-    M::ActionCompletion completion = M::ActionCompletion::NOT_OBSERVED;
     M::ActionOutcome outcome = M::ActionOutcome::NONE;
     M::MoveInterruption interruption = M::MoveInterruption::NONE;
     uint8_t frame[5] = {};
@@ -101,7 +99,6 @@ M::Status prepareSerialMove(SerialMove& output, const M::MoveRequest& request, c
         return M::Status(M::Err::ILLEGAL_VALUE, int32_t(M::MoveError::ZERO_DISPLACEMENT), "zero");
     if (candidate.target.effectiveNative < INT32_MIN || candidate.target.effectiveNative > INT32_MAX)
         return M::Status(M::Err::ILLEGAL_VALUE, int32_t(M::MoveError::RANGE), "frame range");
-    candidate.intent = request;
     candidate.displacement = M::MoveDisplacement::KNOWN;
     candidate.displacementNative = candidate.target.effectiveNative;
     candidate.state = M::ActionState::ACTIVE;

@@ -4,7 +4,7 @@ Execute this stage under the [execution contract](execution_contract.md).
 Status: NOT STARTED. Item 7a (limit admission) needs only 03 and lands, tested, in its own commit right after 03
 and before 05's first move route. Items 1-8 need 03-05, the 08b input facts and a stop path for both route states
 (item 3). Owns EP-D10 and EP-D25. Review the original method figures (EPFW pp31-36), not only the extracted prose.
-[Prompt 77](../../archive/v2/77_switch_ready_homing_limits.md) owns the protocol-neutral wiring declarations, limit admission
+[Prompt 77](../../../reports/prompt_77.md) owns the protocol-neutral wiring declarations, limit admission
 and outcome names; this stage supplies EPOS4's facts.
 
 ## Work

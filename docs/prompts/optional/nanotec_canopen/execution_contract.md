@@ -92,7 +92,7 @@ contract, they apply in addition to it; they never relax one.
   the full 32-bit 1018h:03 and the 100Ah build string of the row; and the declared
   hardware revision within the row's range. The high word of 1018h:03 equalling the
   firmware number is an inference (review section 4); report it, never gate on it.
-- Product identity follows [prompt 57](../../archive/v2/57_regular_drive_operations.md) "Identity
+- Product identity follows [prompt 57](../canopen_shared/02_profile_integration_contract.md#identity-policy) "Identity
   policy", the policy of every CANopen family (canopen_shared 02 "Identity and device
   evidence"): its outcomes over 1000h, 1018h:01 and 1018h:02 with this set's
   references, its "Admission by outcome", consumed by reference as prompt 57 states it

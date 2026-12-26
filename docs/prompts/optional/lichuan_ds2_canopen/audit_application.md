@@ -1,7 +1,7 @@
 # Application of the Lichuan DS2-C promptset audit, 19 November 2026
 
 The pending assignments below describe the cited November revisions.
-[Prompt 57](../../../reports/prompt_57.md) subsequently added identity checks.
+[Prompt 57](../canopen_shared/02_profile_integration_contract.md#identity-policy) subsequently added identity checks.
 The [shared table](../canopen_shared/README.md) now records work on S4
 (common session), S5 (bus package) and S9 (raw domains). None establishes
 a tested DS2-C consumer or qualifies a DS2-C drive.
@@ -313,7 +313,7 @@ Nothing was compiled; no hardware or port was used.
 Each finding of audit `aud-20261119-204126-7fc8ca` was checked against this directory at
 `09147a84` (unchanged at `2d3bb736`), canopen_shared 02 at `2d3bb736` ("Operation admission": the ownership premise,
 "Timed runs" as revised for F1 and "State transitions"; the S13 bullet with its targeted NMT deny),
-[prompt 57](../../archive/v2/57_regular_drive_operations.md)'s Identity policy (motion rule and stop exemption), the
+[prompt 57](../canopen_shared/02_profile_integration_contract.md#identity-policy)'s Identity policy (motion rule and stop exemption), the
 [reference review](../../../reference/lichuan_ds2_canopen/review.md) DS-D09 and DS-D10 with the rendered DS2C p10 and
 DS2OP p6, and `adapters/owner/CanBusOwner.h` (`admit`, `mayHaveTransmitted`, `cancel`, `beginUrgentOperation`). The
 lead's shared rules were consumed by citation, not restated

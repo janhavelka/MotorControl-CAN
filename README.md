@@ -1,47 +1,50 @@
 # MotorControl-CAN
 
-A C++11 library for stepper and servo drives on CAN. Common motion is motor- and
-protocol-neutral: an application states exact targets in its own units and runs typed,
-caller-timed operations for one or several axes. CANopen/CiA 402 is the first protocol
-backend, and the Lichuan C profile, starting with the CL86-C drive, is the first
-implemented drive family.
+MotorControl-CAN is a C++11 library for CAN drives. The first implemented
+profile is **Lichuan C on the CL86-C**, using Classical CAN and CANopen/CiA 402.
+The common axis interface expresses motion in caller-selected units and works
+with one or several axes. The core owns no hardware, heap, clock or worker task.
 
-The installed core uses caller-owned contexts and supplied events. It performs no I/O,
-allocation, clock reads, sleeps or automatic retries. Applications own the CAN
-controller, time, scheduling, retries and retained results. Startup, selection, probing
-and recovery never enable, move, save or reconfigure a drive by themselves.
+**0.1.0 is an unreleased development candidate.** Use the commit ID alongside
+`library.json` when matching a core build to its bus package. The
+[candidate notes](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/releases/0.1.0.md)
+explain compatibility and qualification limits.
 
-This is a **development candidate**, version **0.1.0**, not a published or physically
-qualified release. `library.json` is the version authority.
+## Choose a starting point
+
+| Goal | Start here | What you supply |
+| --- | --- | --- |
+| Convert a target offline | [Native core quickstart](#native-core) | Units, scales, binding and reference policy |
+| Simulate a read, move and stop | [Position preview](#position-preview) | A full checkout and an installed core |
+| Integrate a controller | [Bus package](#bus-integration) | One receive owner per interface, scheduling, monotonic time and result storage |
+| Build the shared examples | [Firmware and Python tools](#example-tools) | The pinned toolchain and, for live use, a verified fixture |
 
 ## Current scope
 
-| Layer | Implemented | How it is checked |
-| --- | --- | --- |
-| Installed core, `MotorControlCAN::MotorControlCAN` | Exact units and axis/reference conversion; Classical CAN frames; CANopen SDO, NMT, SYNC and PDO values; the common axis interface; Lichuan C typed reads and settings, enable, release, mode select, stops, fault clear, position and angle moves, finite velocity, changes during motion, homing, discovery, persistence, node setting, command RPDO and measured records | Native tests, installed and exported consumers, strict Doxygen |
-| Optional MotorControl-CAN-Bus package | Pinned CANopenNode adapter; one CAN owner per interface with SYNC service, self-repair primitives and protocol domains; Lichuan axis binding; ESP32-S2/S3 TWAI adapter | Native fake-controller tests and isolated package consumers |
-| Example application | One application and console shared by Arduino and ESP-IDF; native runtime, CAN task, headless jobs, I/O and SP706 watchdog, startup storage, runtime node table, repair policy, S2 bench image and Python runners | Firmware compile gates for S3 Arduino/IDF and S2 IDF; Arduino on the S2 is blocked by the pinned package |
-| Hardware | ESP32-S2 bench with two CL86-C specimens of one firmware | Communication, enable, position moves, velocity, stops, fault clear and SYNC runs observed on these specimens only; many recent example changes are host-tested only |
+The core provides typed reads, conditional settings, drive actions, finite motion,
+homing and commissioning operations. The optional bus package includes the
+CANopenNode adapter, Lichuan binding and ESP32-S2/S3 TWAI transport. The
+[coverage guide](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/coverage.md)
+separates implemented operations from measurements and withheld features.
 
-Operations whose drive behavior is not measured stay behind explicit gates that are
-closed by default. A bench observation is specimen evidence: it does not qualify another
-firmware or the related OL86-C, CL57-C and OL57-C drives. Nanotec N5 and maxon EPOS4 are
-test-only design contrasts, and further manufacturer families are planned work.
-Proprietary CAN and CAN FD need their own protocol milestones. PDO remapping beyond the
-fixed TPDO1, asynchronous controlword RPDO and [isolated RPDO2 target trial](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/sync.md#target-only-experiment),
-same-cycle sample provenance, synchronized starts, homing and wired
-switch trials, ESP32-S3 and PSRAM boards and related models remain open.
+The ESP32-S2 bench runs cover two CL86-C specimens of one firmware. They
+do not qualify other firmware, OL86-C, CL57-C or OL57-C. Homing, wired
+switch trials and synchronized motion starts still need physical evidence.
+S3 compilation does not establish hardware qualification. Arduino on S2
+remains blocked with the pinned package. Nanotec N5 and maxon EPOS4 are
+design contrasts. No proprietary drive profile or CAN FD backend ships.
 
-The [audit findings](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/backlog.md)
-list confirmed defects, hardware questions and the evidence needed to close each one.
-See the [driver progress table](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/prompts/driver/PROGRESS.md)
-for execution order, the [roadmap](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/roadmap.md)
+The [backlog](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/backlog.md)
+lists unresolved issues. See [driver progress](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/prompts/driver/PROGRESS.md)
+for the remaining measurements, the [roadmap](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/roadmap.md)
 for planned work and the [feature gates](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/device_conflicts.md)
 for operating prerequisites.
 
+<a id="native-core"></a>
+
 ## Install and use the native core
 
-Requirements: CMake 3.19+, Ninja and a C++11 compiler. From the repository or
+Use CMake 3.19+, Ninja and a C++11 compiler. From the repository or
 exported core source root, these commands need no Python, SDK, CANopenNode,
 sibling checkout or connected board. They work in PowerShell and POSIX shells.
 
@@ -75,6 +78,9 @@ int main() {
     request.value = M::Rational(5);
     request.unit = M::PositionUnit::MILLIMETRES;
     request.frame = M::CoordinateFrame::LOAD;
+    request.relative = false;
+    request.wrapped = false;
+    request.rounding = M::Rounding::EXACT;
     request.configurationGeneration = 1;
     M::PreparedTarget target;
     const M::Status status = M::preparePosition(request, axis, nullptr, target);
@@ -88,7 +94,11 @@ int main() {
 }
 ```
 
-Create `consumer/CMakeLists.txt`:
+With a zero origin, 5 mm is a quarter load turn. The 3:2 gear ratio gives
+3/8 of a motor turn, or **1,536 command increments**. The example requests
+an absolute position and rejects fractional increments.
+
+Create `consumer/CMakeLists.txt` for that program.
 
 ```cmake
 cmake_minimum_required(VERSION 3.19)
@@ -113,6 +123,8 @@ directory layout, pass the absolute installation prefix. The
 [native package guide](docs/getting_started.md) covers custom and relocated installs,
 source consumption and the optional ESP-IDF component.
 
+<a id="position-preview"></a>
+
 ## Read, move and stop with supplied evidence
 
 For a single reviewed halt option upload, use `DriverGroup::HALT_OPTION`
@@ -134,7 +146,7 @@ cmake --build .build/position
 .build/position/position_preview
 ```
 
-This example uses only the installed core: exact preparation,
+This example uses the installed core for exact preparation,
 `prepareIdentity`/`nextRead`/`advanceRead`,
 `prepareMoveAbsolute`/`nextMove`/`advanceMove`, and
 `prepareStop`/`nextAction`/`advanceAction`. It checks missing-evidence rejection, then
@@ -153,7 +165,9 @@ The [read guide](docs/reads.md), [axis contract](docs/axis_contract.md),
 [position parameters](docs/position_parameters.md), [drive actions](docs/drive_actions.md)
 and [stop contract](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/stop_actions.md)
 define units, gates, lifetimes and failures. Repository examples are excluded from the
-core archive; the README consumer above is self-contained.
+core archive. The README consumer above is self-contained.
+
+<a id="bus-integration"></a>
 
 ## Run a drive through the bus package
 
@@ -176,13 +190,15 @@ It uses just these two packages and ESP-IDF on an ESP32-S3. CAN stays inactive
 until configured. The optional single read demonstrates the owner service loop,
 a deadline, the checked mode getter and controller shutdown without drive writes.
 
-The [one-axis program](https://github.com/janhavelka/MotorControl-CAN/blob/main/examples/minimal_axis/main.cpp)
+The [simulated one-axis program](https://github.com/janhavelka/MotorControl-CAN/blob/main/examples/minimal_axis/main.cpp)
 binds one common axis, reads its mode, enables, moves, halts and releases, checking each
 admission and terminal. The
 [native application guide](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/native_application.md)
 shows how to build and run it and how to submit work from another task.
 [Concurrent axes and group stop](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/multi_axis.md)
 use one owner with independent per-axis results.
+
+<a id="example-tools"></a>
 
 ## Firmware and Python tools
 
@@ -205,13 +221,16 @@ A common SYNC start for two drives remains unverified. The
 [Shutdown trial](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/sync.md#shutdown-trial)
 showed node 1 changing status before the next SYNC even with a priming frame.
 
-The full checkout supplies one application and console with thin Arduino and ESP-IDF
-entry points. Default compile fixtures leave CAN inactive, and a configured image boots
-with the controller stopped until an explicit start. Follow the
+Arduino and ESP-IDF share an application and console. Compile fixtures
+disable CAN. A configured probe normally waits for an explicit start.
+`startup start` can open CAN and perform checks. Selecting the checked
+startup recipe at build time can run those reads at boot. Neither path
+implicitly enables a drive or requests motion. The
 [firmware guide](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/firmware_examples.md)
-for the pinned Arduino 3.3.11 / ESP-IDF 5.5.5 builds (pioarduino 55.03.311), board pins,
-the I/O and watchdog examples and controller start. Building does not flash or qualify
-hardware. The separate S2 bench image has its own evidence controls; the
+covers the pinned Arduino 3.3.11 and ESP-IDF 5.5.5 builds, board pins,
+optional I/O and watchdog, startup settings and S2 runner limitations.
+
+The separate S2 bench image has its own evidence controls. The
 [bench record](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/hardware_bench.md)
 holds its procedures and results.
 

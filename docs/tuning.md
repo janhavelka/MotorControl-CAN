@@ -3,9 +3,9 @@
 `MotorControlCAN/profiles/lichuan_c/Tuning.h` provides finite typed native reads
 and explicit `0x2500` loop selection. It reuses `DriverContext`,
 `DriverSettingsContext`, `nextDriver` and `advanceDriver`; it adds no service
-engine, clock, allocation or controller access. Prompt 22 is complete in software and
-archived (2026-12-08): 2500 is the only typed write, and each of the other 32 rows keeps
-a named gate below. No confirmed read is left unimplemented. Both specimens accepted
+engine, clock, allocation or controller access. `2500` is the only typed write.
+All 33 reads are implemented. Each of the remaining 32 writes has a named gate
+below. Both specimens accepted
 `2500` writes with readback on 2026-11-13 (2 to 1 to 2, node 1) and 2026-11-16 (1, node 2),
 and the unsaved value was gone after one power cycle; no other row here has a bench write.
 
@@ -205,10 +205,11 @@ Implementation: `src/profiles/lichuan_c/Tuning.cpp` and `Settings.cpp`.
   owner's retained partial-effect scenarios for the loop write.
 
 21 hand mutants of the control-settings logic were each killed in a scratch
-copy. Generator/schema tests check the 95 read descriptors, the sole
-conditional tuning setting and that each withheld row's next evidence reaches
-the generated coverage. The planned CLI owner is prompt 41; no tuning CLI or
-hardware qualification exists yet.
+copy. Generator and schema tests check the tuning descriptors, the sole
+conditional tuning setting and the evidence required for each withheld write.
+The [shared console](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/cli_contract.md#typed-device-increment-prompt-41)
+provides `control read`, `control set 0|1|2` and `tuning GROUP read`. Q20 still
+gates acquisition. The observed `2500` readbacks do not qualify hardware.
 
 ```sh
 python scripts/generate_lichuan_objects.py --check
@@ -268,7 +269,7 @@ Risks of any change:
 
 ### What a typed write needs
 
-Prompt 22 owns these rows. Before a row or group gets a write, it needs:
+A typed write for another row or group requires all of the following.
 
 1. The manufacturer's range, unit and convention for the installed firmware. For `2502`: peak or
    RMS, and why 8400 exceeds 8 A. For `2503..2506`: the percent base and ordering. For `2507`:

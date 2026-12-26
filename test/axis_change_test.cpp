@@ -2,7 +2,6 @@
 // Actual AxisSession/owner integration with manufactured drive reports, never firmware evidence.
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 static unsigned checks = 0;
 static bool asyncTraffic = false;
 static const char* scenario = "axis change";

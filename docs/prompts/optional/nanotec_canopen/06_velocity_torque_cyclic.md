@@ -52,7 +52,7 @@ deadlines, watchdog and measured transport requirements.
    passes 07 item 8's limit admission. `needsStop` and UNKNOWN execution stay while
    any start word may have left. A deadline never stops the drive by itself. No
    repeated start, no replayed stop.
-   Follow [prompt 59](../../archive/v2/59_velocity_range_direction.md) for range and direction
+   Follow [prompt 59](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/59_velocity_range_direction.md) for range and direction
    facts, measured per profile.
 4. VL (6060h = 2; N5 pp76-77): 6042h is I16 rpm unless 604Ch changes it; ramps
    6048h/6049h are delta speed over delta time; 6046h limits; 604Ah quick stop. A
@@ -142,12 +142,12 @@ reply ends the run before the target write; a lost target or 000Fh reply keeps
    with 60C4h:06 = 1. CST needs closed loop; CSP, CSV and IP are not advisable in
    open loop (N5 p46).
 8. Execute only with an explicit assignment that also delivers 09, 09b, the
-   [prompt 51](../../archive/v2/51_sync_producer.md) SYNC producer integration under this family's
+   [prompt 51](../../../reports/prompt_51.md) SYNC producer integration under this family's
    seam S13 entry (09), the owner-admitted RPDO data transmission of seam S14
    (canopen_shared 02 "CANopen-only rules": route, map and identity binding, SYNC
    coordination, lease expiry, stale setpoint retirement, urgent stop by SDO, bus-off),
    landed or consumed with its consumer gate passed, plus a measured
-   service budget ([prompt 56](../../archive/v2/56_host_throughput.md)). No family-local raw
+   service budget ([prompt 56](../../../reports/prompt_56.md)). No family-local raw
    transmitter and no S9 raw transmit kind substitutes for S14. Otherwise this block is
    delivered as ledger and coverage rows with `UNSUPPORTED` capability reasons and
    no API, and 04 item 6's host mode table keeps modes 7-10 unavailable for mode

@@ -108,7 +108,7 @@ and update [its progress row](PROGRESS.md) with the results.
 Run `input_settings`, `motion_limits`, `homing_owner`, `stop_input`,
 `io_settings`, `tuning`, `homing`, `homing_action`, `settings_write`,
 `settings_owner` and `probe_settings_app`. Reconcile each
-[P7 assignment](P7_coverage.md) with its evidence or blocker in the P6 report.
+[P7 assignment](../../reports/P7.md#inventory-at-30b976e4) with its evidence or blocker in the P6 report.
 Record each method, input and setting as measured, unsupported or blocked
 by named evidence or hardware. Explicitly restore and compare all touched
 settings without saving. Verify release, standstill, faults and reference

@@ -10,7 +10,7 @@ interpretations. Reads change nothing; a successful read never qualifies a devic
    string). Use segmented upload for strings; if the selected backend path cannot,
    use the per-character subindex form only where N5 p123 documents it. Publish raw
    values first, then the identity verdict of the execution contract. Its product
-   part is [prompt 57](../../archive/v2/57_regular_drive_operations.md) "Identity policy"'s outcome
+   part is [prompt 57](../canopen_shared/02_profile_integration_contract.md#identity-policy) "Identity policy"'s outcome
    (CONFIRMED, UNCONFIRMED or CONTRADICTED over 1000h, 1018h:01 and 1018h:02, from the
    declared model, the application's candidate set and this set's references in 02
    item 5), and every Nanotec operation is admitted by prompt 57's "Admission by

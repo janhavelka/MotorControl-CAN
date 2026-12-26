@@ -14,8 +14,9 @@ report. The [operation checker](../../../scripts/check_lichuan_operations.py)
 ties 196 read, 15 setting and 23 manual workflow claims to reviewed API
 calls and registered tests. All four hardware qualification counts remain zero.
 
-[AgentCore](../START_HERE.md#agentcore-in-vs-code) uses the [manifest](SEQUENCE.json)
-and its own review history. The [P1 handoff](../START_HERE.md#scheduled-codex-agentloop)
+[AgentCore](../START_HERE.md#agentcore-in-vs-code) uses the [manifest](SEQUENCE.json) for
+unfinished packages. The completed P7 row below records evidence only.
+The [P1 handoff](../START_HERE.md#scheduled-codex-agentloop)
 retires the host assignment while the physical evidence remains open.
 
 ## Next ready
@@ -43,7 +44,7 @@ An unavailable switch fixture or bus recorder affects only the dependent tests.
 
 | ID | Assignment | State | Existing evidence and next result |
 | --- | --- | --- | --- |
-| P7 | [Coverage](P7_coverage.md) | COMPLETE | [P7 report](../../reports/P7.md) accounts for 202 entries and 53 manual keys. [Node 1](../../bench/20261103T0118Z-identity1/rx.txt) and [node 2](../../bench/20261103T0118Z-identity2-b/rx.txt) returned one-byte versions and count 5. At inventory time P7 assigned signed `605D` to P1 and unsigned `2301` and `2302` to P5. |
+| P7 | [Coverage](../../reports/P7.md#inventory-at-30b976e4) | COMPLETE | [P7 report](../../reports/P7.md) accounts for 202 entries and 53 manual keys. [Node 1](../../bench/20261103T0118Z-identity1/rx.txt) and [node 2](../../bench/20261103T0118Z-identity2-b/rx.txt) returned one-byte versions and count 5. P1 and P5 subsequently added three standalone reads. See [I04](../../backlog.md#identity-and-read-coverage). |
 | P1 | [Enable and stops](P1_enable_stop.md) | Partial | [P1 report](../../reports/P1.md) covers the verified signed `605D` read, stop admission and seven release experiments. Host pass recorded. [Shaft observations](../../bench/20261209-attended/README.md) leave S57 and S58 open. Check word-seven cancellation and mode 3 idle separately. Measure stop travel and holding torque after quick stop and restart. |
 | P2 | [Motion](P2_motion.md) | Blocked | [P2 report](../../reports/P2.md) reviews [019 and 025](../../bench/20261208-attended/runs.zip) separately. All 14 exit tests passed. Host tests cover S22 timing, the seven-field stop age limit and ½ turn/s to 30 rpm. [Record](../../records/lichuan_c_velocity_forward.md) closed. Measure word-seven and user-unit travel with current loop and scale reads, independent cutoff and verified stops. |
 | P3 | [Configuration](P3_configuration.md) | Blocked | [P3 report](../../reports/P3.md) records the host checks and field comparison. [Node 5 heartbeat](../../bench/20261210-attended/runs.zip) left identity unconfirmed. Check isolated recovery, 125/250 kbit/s and restoration before saved-address trials. Two saves in one session still need a budgeted cold comparison. |
@@ -57,7 +58,18 @@ Use the [coverage guide](../../coverage.md), [backlog](../../backlog.md) and
 when a result changes. Use `COMPLETE` only with links to the package report and the bench evidence.
 AgentCore reads this exact uppercase state when it has no review commit.
 
-## Source checks
+## Source checks at the driver handoff
+
+The cleanup review on 26 December checked MotorControl-RS `a9f12947`
+and FieldCore-node `41060aa5`. Both working trees were clean.
+RS `include/MotorControlRS/Axis.h` defaults `PositionRequest` to relative.
+Its `src/Axis.cpp` checks generation and the absolute origin in `preparePosition`.
+The CAN quickstart explicitly requests an absolute target.
+In FieldCore-node `src/devices/rs485_motor/Rs485MotorModule.cpp`,
+`startMotor` still refuses work over an unread result and `takeMotorResult`
+copies before release. Keep both ownership rules.
+
+Earlier checks for the package handoff follow.
 
 - MotorControl-RS `fa68a242` was clean. In
   `src/profiles/ess_rs/Velocity.cpp`, `prepareVelocity` requires poll

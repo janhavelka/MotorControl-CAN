@@ -9,7 +9,7 @@ statusword samples on both sides of the test on two CL86-C drives of one firmwar
 ## Starting point
 
 - Starting revision: `fcca8db1` on `main` (equal to `origin/main`).
-- Prompt: [63_mixed_protocols.md](../prompts/archive/v2/63_mixed_protocols.md), read in full.
+- Prompt: [63_mixed_protocols.md](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/63_mixed_protocols.md), read in full.
 - Consumed artifacts: prompt 46 (Complete software scope; non-CANopen consumer fixtures), prompt 55 (Complete;
   owner restart entry point, reuse policy and presence). Both artifacts exist and their checks passed. Prompt 51
   (Partial) supplies the SYNC producer whose arming item 5 must observe; its schedule exists.

@@ -3,7 +3,6 @@
 // No physical drive, firmware qualification or implicit enabling is represented.
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 
 static unsigned checks = 0;
 #define CHECK(condition)                                                                           \

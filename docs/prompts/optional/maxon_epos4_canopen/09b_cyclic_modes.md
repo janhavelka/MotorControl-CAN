@@ -1,11 +1,11 @@
 # 09b — Cyclic synchronous position, velocity and torque
 
 Execute this stage under the [execution contract](execution_contract.md).
-Status: NOT STARTED. Needs 05, 06, 08a and 09, prompt [51](../../archive/v2/51_sync_producer.md)'s SYNC producer, and seams
+Status: NOT STARTED. Needs 05, 06, 08a and 09, prompt [51](../../../reports/prompt_51.md)'s SYNC producer, and seams
 S13 (EPOS4 SYNC effects, stage 09 item 7) and S14 (host RPDO data). Claim either seam under the
 [canopen_shared README](../canopen_shared/README.md) claim protocol if no family has claimed or landed it, as
 stage 09 states. Until S14 lands, CSP, CSV and CST stay `UNSUPPORTED` with that reason. Prompt
-[61](../../archive/v2/61_drive_configuration.md)'s one-shot `CanBusOwner::admitRpdo` is not S14; S14 extends it, and no
+[61](../../../reports/prompt_61.md)'s one-shot `CanBusOwner::admitRpdo` is not S14; S14 extends it, and no
 family-local transmitter substitutes. Owns EP-D15, EP-D16 and EP-D28. EP-G06 gates qualification. The
 [multi-drive decision](../../../multidrive_decision.md) makes cyclic and effort control an extension scope: deliver
 typed native EPOS4 APIs named after the manual's modes; add no common streaming or effort API unless a

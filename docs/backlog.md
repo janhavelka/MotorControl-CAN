@@ -6,8 +6,8 @@ and evidence for each ID. The [optional profile audits](audit/2026-12-26_optiona
 concern future integration plans. The [host correction report](reports/audit_corrections.md)
 records the four follow-up changes, including C-10 and R-09.
 Use this file for current findings and the [driver progress table](prompts/driver/PROGRESS.md)
-for execution order. P1, P2 and [P3 configuration](reports/P3.md) passed their host
-checks. Physical measurements remain open for all three.
+for execution order. P1, P2, [P3 configuration](reports/P3.md) and [P5 faults](reports/P5.md)
+have host results. All four still need physical measurements.
 
 - [Corrected wrapped target preparation](#s03-equal-wrapped-orientation)
 - [Drive evidence and unresolved behavior](#documentary-and-firmware-questions)
@@ -140,6 +140,16 @@ Run numbers below refer to that campaign unless another source is linked.
 | S62 | Stale limits correctly block motion. | Refresh limits after resync before moves. Retaking them after TPDO setup alone covers a different case. |
 
 ### Runners, timing and memory
+
+**Shared image boot banner.** The [probe entry point](../examples/common/EspProbeMain.cpp)
+prints a reset reason after the inactive banner. Replaying that sequence
+with `MotorControl-CAN: reset reason=power_on raw=1` returns
+`ready_line_missing` from [s2_smoke.py](../scripts/s2_smoke.py) and
+`output_after_startup` from [s2_console.py](../scripts/s2_console.py).
+Both refuse before transmitting. Align the parsers with the
+[firmware output](firmware_examples.md#shared-image-smoke-check-test-only)
+and test extra, partial and duplicate boot lines before using these tools
+with the current shared image.
 
 | IDs | Observation | Remaining work |
 | --- | --- | --- |

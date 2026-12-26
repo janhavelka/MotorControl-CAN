@@ -1,6 +1,6 @@
 # November 2026 audit decisions
 
-[Current findings](../backlog.md) · [Original audit](../prompts/PROMPTSET_AUDIT.md) · [Version 2 assignments](../prompts/archive/v2/README.md)
+[Current findings](../backlog.md) · [Original audit](PROMPTSET_AUDIT.md) · [Version 2 assignments](../prompts/archive/v2/README.md)
 
 This archive joins the **125 numbered findings** and **eight design decisions**
 from the 15 November review of the 2 November audit. The reviewers compared

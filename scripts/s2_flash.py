@@ -12,8 +12,8 @@ Exactly one mode is required, so nothing flashes by default:
   --check-ping DIR    Offline: compare an s2_bench.py ping capture with --artifact
                       (s2-bench records only).
 
---flash and --reset restart the MCU. This tool retains the released-and-still check called
-rule 4 in docs/prompts/archive/v2/absence.md. Supply --released-evidence CAPTURE1 CAPTURE2
+--flash and --reset restart the MCU. The reset guard checks that both axes are released
+and still (rule 4 in the build record). Supply --released-evidence CAPTURE1 CAPTURE2
 with one retained s2_bench.py read of each node on the recorded fixture (motion-readiness1/2, or the read-only
 trials readiness-actions, readiness-history, readiness-io, readiness-tuning and limits-snapshot)
 that replays complete or as a consistent failure record and records no MCU restart. Every
@@ -989,7 +989,7 @@ def dry_run(args):
     return 0
 
 
-def _record_tools(artifact, args, tools):
+def _record_tools(artifact, tools):
     """Run the shared SDK gate, then pin the versions it does not."""
     os.environ.update(tool_environment(tools))
     runner = Runner(artifact.directory / "tools", "s2-flash")
@@ -1186,7 +1186,7 @@ def build_or_flash(args, mode):
         artifact.record["reset_guard"] = guard
         artifact.save()
     try:
-        env = _record_tools(artifact, args, tools)
+        env = _record_tools(artifact, tools)
         if mode == "reset":
             _reset(artifact, tools, env, args.port, args.serial, args.released_evidence)
         else:

@@ -48,7 +48,7 @@ values stay available where an interpretation is gated.
    (step 8) unless the ledger establishes 40H as not reportable: a stream sample has the reply's shape, so while the
    state is `ACTIVE` or `UNKNOWN` such a frame stays a bootstrap observation, after the quiet interval too. A
    `possiblyLate` or earlier-session 40H admits nothing. Stops (04) consume no identity: as
-   [prompt 57](../../archive/v2/57_regular_drive_operations.md) exempts
+   [prompt 57](../canopen_shared/02_profile_integration_contract.md#identity-policy) exempts
    stops, an explicitly requested stop stays admitted on a missing, stale or contradicting identity (its route,
    generation and dialect stop-row checks stay), its result carrying that identity and claiming no standstill.
    40H cannot separate

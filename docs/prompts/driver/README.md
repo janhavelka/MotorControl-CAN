@@ -26,11 +26,11 @@ names in older contracts belong to v2. Link the report from the progress
 row. For completion, link each bench file cited in the row from the
 report as well, including the same section if specified. Use relative
 Markdown links. The [prompt checker](../../../scripts/check_promptset.py)
-checks these links. Review whether the cited trials support the claim. P7 may reuse
-retained captures. P8 must identify its own consumer, image and trials.
+checks these links. Review whether the cited trials support the claim.
+P8 must identify its own consumer, image and trials.
 Stop after this package.
 
-For P1–P6, check the [P7 allocation](P7_coverage.md#inventory-at-30b976e4)
+For P1–P6, check the [P7 allocation](../../reports/P7.md#inventory-at-30b976e4)
 and the open issues assigned to the package. In the report, account
 for each owned key or group of keys with its result, exclusion or exact
 blocker. Update the [operation map](../../reference/lichuan_operations.json)
@@ -59,9 +59,12 @@ in a separately attended session. A review is no reason to repeat a motor action
 
 ## Execution order
 
+[P7 coverage](../../reports/P7.md) closed the inventory from v2 assignments
+47 and 48. The table lists the seven unfinished packages. P1 retains its
+physical work outside automatic selection.
+
 | ID | Assignment | Source prompts in v2 | Extra evidence or fixture |
 | --- | --- | --- | --- |
-| P7 | [Coverage audit](P7_coverage.md) | 47, 48 | Manuals, EDS, code, tests and retained captures |
 | P1 | [Enable, release and stops](P1_enable_stop.md) | 31, 47, 57 | Shaft witness and torque measurement |
 | P2 | [Motion, units and ramps](P2_motion.md) | 33, 47, 54, 58, 59, 60 | Independent travel and direction measurement |
 | P3 | [Configuration and persistence](P3_configuration.md) | 48, 57, 61, 70 | Isolated commissioning, backup and cold restart |

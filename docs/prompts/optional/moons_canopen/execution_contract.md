@@ -90,7 +90,7 @@ AGENTS, [COMMON.md](../../COMMON.md) including the [current bench rules](../../C
   intra-family form of backlog D18: no identity-based auto-selection, and no vendor-object write without the
   declared model and an admitting outcome for it (prompt 57's admission by outcome, stage 03 item 2); stage
   13 names its further layout gates separately.
-- Firmware is reported, not a lock ([prompt 57](../../archive/v2/57_regular_drive_operations.md) identity policy and its
+- Firmware is reported, not a lock ([prompt 57](../canopen_shared/02_profile_integration_contract.md#identity-policy) identity policy and its
   2026-11-12 user requirement). Which object carries "310A"/"310B" is unknown (MO-D01), so an unknown or
   unqualified firmware string never refuses an operation: its terminal result carries "firmware unqualified"
   with the raw 0x100A and 0x2031 strings, and no hardware-qualified claim is made without a firmware

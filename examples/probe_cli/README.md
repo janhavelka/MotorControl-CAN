@@ -4,7 +4,7 @@ This ESP32-S3 example builds the same application, CAN owner, TWAI adapter and
 USB platform as the [native ESP-IDF example](../probe_idf/README.md).
 The thin Arduino entry creates the shared static owner task and idles. That task
 services the shared `ProbeConsole`, including while CAN is inactive. Local
-commands are available; no startup route selects a drive or admits motion.
+commands are available without opening CAN. The compile fixture disables CAN.
 
 **ESP32-S2 under Arduino is blocked** with the pinned package: its prebuilt
 `esp32s2` SDK libraries enable the UART0 console, which conflicts with the shared
@@ -57,7 +57,6 @@ including if this fixture binary is flashed. USB initialization is local and
 does not issue CAN/NMT, enable, movement, parameter or recovery requests.
 Expected local startup status is `CONFIGURATION_REQUIRED`; diagnostics are
 bounded best-effort USB bytes, without a host-delivery guarantee.
-A configured build boots `INACTIVE`: startup never starts the controller.
 
 For an actual application use `probe_cli` with explicit build definitions
 `MOTORCONTROLCAN_CAN_TX_PIN`, `MOTORCONTROLCAN_CAN_RX_PIN`,
@@ -75,10 +74,13 @@ for example `-DMOTORCONTROLCAN_SDO_CHANNELS=8`; they reach every shared source, 
 whole image sees one set. No working pin/bitrate defaults exist. Pins are checked against the SDK capability
 masks of the target. GPIO19/20 belong to the S3 USB Serial/JTAG console; automatic
 Arduino CDC startup is disabled. GPIO43 (the ROM's boot-message output, U0TXD) and
-GPIO26..32 (the flash bus) are refused as well, at compile time. A valid local
-configuration boots `INACTIVE`: startup checks the board and requests a configured
-transceiver silent level, and the controller opens only on an explicit
-`FirmwareProbe::start`. Nothing selects or commands a drive.
+GPIO26..32 (the flash bus) are refused as well, at compile time.
+
+Configured boards default to `INACTIVE` and request the configured transceiver
+silent level. `startup start` can open CAN and request finite drive reads.
+Defining `MOTORCONTROLCAN_STARTUP_CHECKS` selects those checks at boot, even
+if the macro value is zero. Omit the definition to disable the boot recipe.
+See the [checked startup prerequisites](../../docs/firmware_examples.md#checked-startup-application-settings-and-reset-history).
 
 Before physical use establish the actual board/flash layout, external CAN
 transceiver and its enable/standby requirements, TX/RX wiring, bus termination,
@@ -101,11 +103,10 @@ Since prompt 57 `mode AXIS_ID 1|3|6`, `enable AXIS_ID` and `motor-release AXIS_I
 on the report the application names (`ProbeMotion::setActionPrerequisites`) or, with none named, on their
 own fresh identity and state reads (`ProbeMotion::startAction`), through `prepareModeSelect`, the measured
 `prepareEnable` and `prepareRelease`; `release ID` still frees a retained result and sends no frame.
-The firmware places its axis (`SelectedAxis`, declared CL86-C; session, motion and commissioning helpers,
-about 60 KB of internal RAM, estimated from the host build and not measured on a board) on the first
-`useaddr` or `host` selection, never at boot, and routes every ordinary download through it. When the block
-cannot be placed it prints `no memory for the selected axis` once, and those commands and the console's
-persistence are refused at once with their reason, never admitted, with nothing transmitted. Every motion terminal carries `firmware_unqualified`. `position-clear` is zero-only and sends no save.
+For each selected controlled slot, the firmware allocates a `SelectedAxis` in
+internal RAM. If allocation fails, it reports `no memory for selected axis helpers`
+and the dependent actions remain unavailable. Every motion terminal carries
+`firmware_unqualified`. `position-clear` is zero-only and sends no save.
 Native tests use manufactured owner/server events; compile/fake results qualify no
 movement, stopping, wiring, service latency or output delivery on a physical fixture.
 The shared IDF S2 console uses UART0/core0; Arduino S2 remains blocked by the pinned

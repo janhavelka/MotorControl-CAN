@@ -120,11 +120,12 @@ Discovery borrows the same read context through
 does not change `selected()`, even temporarily. The normal selected-target getters
 still reject observations for another target; the scan retains its own copied findings.
 Constructing them, selecting a target, querying cached health and servicing an
-idle application generate no CAN command. Selection is explicit route metadata,
-not presence detection or model identification. Identity and configuration reads
-carry the existing unqualified read-effect policy; Q20 still blocks a documented
-non-consuming bootstrap probe. The fake provides an external fresh/usable-session
-premise explicitly. That premise is not inferred for a connected drive.
+idle application with no pending recovery work generate no CAN command.
+Selection identifies a route. It establishes neither presence nor model.
+DEC-1 accepts the unknown effects of probe and identity uploads. Configuration
+reads still require review under [Q20](reads.md#read-effects-and-the-probe-gate).
+The fake explicitly supplies the fresh-session premise. A connected drive
+requires its own evidence.
 
 1. Configure the existing service route and lifecycle/network anchor outside the
    application, with applicable session and service evidence.
@@ -132,8 +133,10 @@ premise explicitly. That premise is not inferred for a connected drive.
    `requestConfig` or `requestState` prepares a whole finite raw read and reserves its axis. State reads require explicit nonzero block selection. No TX
    occurs in either call. Operation identities never wrap.
 3. Acquire time through `ProbePlatform::nowUs` or supply monotonic microseconds
-   directly. `ProbeApp::service(nowUs)` runs the owner first, admits at most one
-   new field, then services bounded byte I/O. No text input executes a request.
+   directly. `ProbeApp::service(nowUs)` services the owner and registered
+   sessions, admits at most one new read field, then services bounded byte I/O.
+   When new work increases the queue and both TX and start budgets are nonzero,
+   the app runs a second owner pass for starts and TX at the same time.
 4. Inspect `owner.result(app.pendingRequest())` explicitly. The pointer is
    non-consuming and remains stable while platform output is blocked. Call
    `app.advanceRead(nowUs)` to consume that canonical terminal and release its
@@ -172,11 +175,12 @@ Cancellation is not a motor stop and does not settle unknown read effects.
 ## Finite acquisition collector
 
 `DeviceEvidence::request` copies an exact typed plan and its fixture/revision/
-observation references. Default DEVICE provenance rejects ordinary acquisition
-while Q20 read effects are unqualified. `requestExperiment` admits only the
-separate reviewed unqualified-read path; references record external assertions,
-not authenticated permission or a harmless-read claim. HOST_FAKE provenance is
-fixed at construction and applies only to offline fake transports.
+observation references. With DEVICE provenance, ordinary acquisition requires every field to be
+`ACCEPTED_UNQUALIFIED` under DEC-1. A plan containing an `UNQUALIFIED` field
+returns `READ_EFFECT_UNQUALIFIED`. `requestExperiment` is the separate reviewed
+path. Its references record external assertions and cannot establish harmless
+reads. HOST_FAKE provenance is fixed at construction and applies only to offline
+fake transports.
 
 During acquisition, service the application first, then the collector. The
 collector owns diagnostic draining and typed advancement until terminal release;
@@ -207,12 +211,12 @@ publication while keeping history inspectable.
 
 | Storage/work | Bound and exhaustion behavior |
 | --- | --- |
-| Selected targets / read contexts | One each; explicit release before replacement. Shared application uses owner producer 1. |
-| Input queue | 64 bytes; at most 8 read callbacks/turn. Full storage drops newly consumed bytes and saturates `inputDropped`. `takeInput` consumes bytes only; no parser exists yet. |
+| Selected targets / read contexts | One each. Release the read before replacement. A read uses its session's reservation or reserves an unused producer until release or session adoption. |
+| Input queue | 64 bytes; at most 8 read callbacks/turn. Full storage drops newly consumed bytes and saturates `inputDropped`. `takeInput` consumes bytes. `ProbeConsole` parses commands separately. |
 | Output queue | 512 bytes, enough for the bench soak's longest line at its field maxima; complete submissions copy atomically. Insufficient capacity preserves queued bytes and saturates `outputRejected` once per submission. Invalid null spans reject separately. |
 | Output service | At most 16 byte callbacks/turn. A refusal accepts nothing, stops that drain and preserves the suffix; no wait or retry loop in that turn. |
 | Idle/diagnostics | At most one optional bounded callback after byte work; no CAN access, recursion or blocking output. Owner diagnostic copies are pulled through the existing `takeDiagnostic` API. |
-| Owner service | Existing RX 8, TX 2, reports 8, starts 2 and recovery poll 1 maximum per turn; see the authoritative [owner capacity table](can_owner.md). |
+| Owner service | Per owner call, at most 8 RX, 2 TX, 8 reports, 2 starts and 1 recovery poll. The second pass above has only TX and start budgets. See the [owner contract](can_owner.md). |
 | New read admission | At most one field/turn, with at most one unreleased owner request for this application. Result pressure waits without replay. |
 | Fake ingress / reports | 16 owned frames / 4 reports. Full queues refuse new input or a handoff atomically; no silent eviction. |
 
@@ -223,7 +227,7 @@ retained service results. Callbacks must meet their bounded nonblocking contract
 these budgets are work counts, not a wall-time or embedded scheduling guarantee.
 Native sizes and checks are recorded in the [stage report](reports/prompt_26.md).
 [Shared firmware startup and platform time](firmware_examples.md) now reuse this
-application unchanged. Command parsing remains prompt 40.
+application. The [console contract](cli_contract.md) describes command parsing.
 
 The optional [TWAI transport](../adapters/twai/README.md) now supplies the
 pinned S3 controller boundary. The Arduino/IDF assembly uses checked 64-bit
@@ -251,7 +255,8 @@ Measured records (prompt 58) reach motion through the same attachment. The
 application attaches one caller-owned `AxisRecords` per axis (`attachRecords`;
 `SelectedAxis` does it for its axis) with four slots: enable, absolute position,
 relative position and velocity, so an application holds at most four records per
-attached axis, in RAM only (1408 bytes per axis in the host and S2 builds, compile-time sizes).
+attached axis in RAM. The optional [record store](cli_contract.md#measured-records-prompt-58)
+keeps a separate canonical line on explicit `record save`.
 `loadRecord` decodes and validates a whole record line (or a record built in code)
 into its empty slot, `useRecord` binds it to the axis's binding, configuration,
 node and controller generations, `showRecord` copies it with its state (LOADED,
@@ -272,8 +277,10 @@ before any TX. A record narrows prerequisites the application named, so it reach
 `SelectedAxis` and the probe consoles do not, so there only the enable record
 affects a route). A rebinding, configuration change, drive boot-up (as the owner observes it) or
 controller recovery invalidates the binding, and requests of that slot are refused
-until the record is used again or dropped; a restart forgets every record and
-restores none. Without a bound record every gate is as before.
+until the record is used again or dropped. A host restart clears RAM slots.
+`record restore` loads a saved line without binding it. Nothing restores records
+at startup. After a node restart, `record drop` can discard a local slot on the
+same unique axis and route even if its node generation changed.
 
 Register multiple stationary attachments to the same console for independent axes.
 The application assigns a distinct fairness producer to each open session. Changing

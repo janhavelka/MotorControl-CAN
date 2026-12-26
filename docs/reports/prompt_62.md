@@ -7,7 +7,7 @@ trials remain open under [M15](../backlog.md).
 ## Starting point
 
 - Starting revision: `d551c45f` on `main` (equal to `origin/main`).
-- Prompt: [62_stop_line.md](../prompts/archive/v2/62_stop_line.md), read in full.
+- Prompt: [62_stop_line.md](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/62_stop_line.md), read in full.
 - Consumed artifacts: prompt 21 (Partial; `prepareIoSettings`, `getIo`, the DI path with readback, checked and used on
   the bench 2026-11-04), prompt 42 (Complete; console motion routes and platform parity), prompt 53 (Complete;
   `GroupStop`, `WiredStopOutput`, the console `stop all` route). All three artifacts exist and their checks passed.

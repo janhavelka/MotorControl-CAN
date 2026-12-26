@@ -7,18 +7,18 @@ For a long-lived firmware, keep the same owner running between requests. The
 firmware owns board setup, command admission, timing, result storage, limits
 and recovery. Keep the bench console, test grants and synthetic startup state
 out of the machine. The example has compile and simulated read coverage.
-Neither MachineCore nor FieldCore-node has integrated it.
+The example provides no evidence of a deployed MachineCore or FieldCore integration.
 
 The [standalone consumer](../examples/fieldcore_consumer/README.md) consumes only
 installed public APIs with a deterministic fake, without FieldCore, an SDK,
 a stack or a controller. Its synthetic reports and prerequisite grants provide
 no physical qualification. No sibling repository was changed.
 
-FieldCore-node currently has no CAN owner, board route or request for one, and
-no CAN motor health row or CAN drive-settings group. A CAN BusId, routing, settings and
+The November review found no FieldCore-node CAN owner, board route,
+CAN motor health row or CAN drive-settings group. A CAN BusId, routing, settings and
 health projection would be new work, separately authorized.
 
-## Current source review
+## November 2026 source review
 
 On 2026-11-15, the source/package/documentation review observed MotorControl-RS
 at `0e3b559e5bf6d7affb71ca16974747e76f550250`. The checkout was initially

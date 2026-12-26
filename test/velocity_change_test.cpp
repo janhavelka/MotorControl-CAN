@@ -2,7 +2,6 @@
 // Public velocity core through the actual owner and a synthetic drive; no firmware qualification.
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 static unsigned checks = 0;
 #define CHECK(condition) do { ++checks; if (!(condition)) { \
     std::fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #condition); std::abort(); } } while (false)

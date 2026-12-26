@@ -2045,7 +2045,7 @@ class Prompt54DiagnosticsTests(unittest.TestCase):
     def test_nmt_success_requires_its_stages_fresh_sample_and_matching_traffic(self):
         records = self.nmt_success_records()
         report = evidence.Report(path="<native-NMT-success>")
-        evidence._check_nmt_velocity(report, records, {})
+        evidence._check_nmt_velocity(report, records)
         self.assertFalse(report.errors)
         mutations = (
             (1, "phase", 7), (3, "request", 7), (3, "observed", 999999999),
@@ -2064,24 +2064,24 @@ class Prompt54DiagnosticsTests(unittest.TestCase):
                 changed = self.nmt_success_records()
                 changed[index].values[key] = value
                 report = evidence.Report(path="<mutated-NMT-success>")
-                evidence._check_nmt_velocity(report, changed, {})
+                evidence._check_nmt_velocity(report, changed)
                 self.assertTrue(report.errors)
         changed = self.nmt_success_records()
         changed[6].values = dict.fromkeys(changed[6].values, 0)
         changed[6].values["which"] = 1
         report = evidence.Report(path="<absent-post-PREOP-sample>")
-        evidence._check_nmt_velocity(report, changed, {})
+        evidence._check_nmt_velocity(report, changed)
         self.assertTrue(report.errors)
         # Source loss limits correlation without inventing successful raw evidence.
         for remove in (7, 8, 9, 10, 11, 12, 13):
             changed = self.nmt_success_records()
             del changed[remove]
             report = evidence.Report(path="<missing-NMT-traffic>")
-            evidence._check_nmt_velocity(report, changed, {})
+            evidence._check_nmt_velocity(report, changed)
             self.assertTrue(report.errors, remove)
             changed[0].values["lost"] = True
             report = evidence.Report(path="<reported-NMT-traffic-loss>")
-            evidence._check_nmt_velocity(report, changed, {})
+            evidence._check_nmt_velocity(report, changed)
             self.assertFalse(report.errors, remove)
             self.assertTrue(report.warnings, remove)
 
@@ -2123,7 +2123,7 @@ class Prompt54DiagnosticsTests(unittest.TestCase):
             raw.append("TRIAL_NMT_SAMPLE which=%d present=0 cycle=0 status=0000 monitor=0000 mode=00 position=0 velocity=0 lo=0 hi=0" % i)
         records, _ = evidence.parse_bytes(join(raw))
         report = evidence.Report(path="<P54-unprepared>")
-        evidence._check_nmt_velocity(report, records, {})
+        evidence._check_nmt_velocity(report, records)
         self.assertFalse(report.errors)
         # Every nonzero invented bound or piece of work/sample evidence contradicts atomic refusal.
         for number, row in enumerate(records):
@@ -2135,7 +2135,7 @@ class Prompt54DiagnosticsTests(unittest.TestCase):
                 changed, _ = evidence.parse_bytes(join(raw))
                 changed[number].values[field] = 1
                 report = evidence.Report(path="<P54-unprepared-forged>")
-                evidence._check_nmt_velocity(report, changed, {})
+                evidence._check_nmt_velocity(report, changed)
                 self.assertIn("nmt_experiment_record", codes(report), (row.kind, field))
 
         # Even a complete internally consistent timeline cannot invent successful preparation
@@ -2143,7 +2143,7 @@ class Prompt54DiagnosticsTests(unittest.TestCase):
         records[0].values.update(start=100, stopEnd=1500100, preopEnd=3000100,
                                  resume=5000000, due=13000001, end=24000001)
         report = evidence.Report(path="<P54-unprepared-forged-bounds>")
-        evidence._check_nmt_velocity(report, records, {})
+        evidence._check_nmt_velocity(report, records)
         self.assertIn("nmt_experiment_record", codes(report))
 
     def test_nmt_window_cannot_extend_the_original_velocity_deadline(self):
@@ -2159,10 +2159,10 @@ class Prompt54DiagnosticsTests(unittest.TestCase):
                        (i, i + 1, 3500000 if i else 10, 3500010 if i else 20))
         records, _ = evidence.parse_bytes(join(raw))
         report = evidence.Report(path="<P54>")
-        evidence._check_nmt_velocity(report, records, {})
+        evidence._check_nmt_velocity(report, records)
         self.assertFalse(report.errors)
         records[0].values["end"] += 1
-        evidence._check_nmt_velocity(report, records, {})
+        evidence._check_nmt_velocity(report, records)
         self.assertIn("nmt_experiment_record", codes(report))
 
 

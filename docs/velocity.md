@@ -413,7 +413,11 @@ turn with the earlier read's last reply; only the standstill blocks are ordered.
 `acknowledgeStandstill` on the same pair for the needs-stop fence the faulted run left. The reads
 cannot show a drive-internal state they do not report, such as the enable fault state after `FF05`
 above the pulse ceiling (backlog S21), so resuming stays the application's decision. The S2 bench
-route is `Tk<node>,<trial>,1,1` (`--acknowledge-fault`). Host-tested; not yet run on the bench.
+route is `Tk<node>,<trial>,1,1` (`--acknowledge-fault`). On node 1, image M,
+[10 December run 289](bench/20261210-attended/runs.zip) (`289-n1-TkfM/rx.txt`, trial 640)
+recorded `TRIAL_STANDSTILL before=0a acknowledged=1 after=00 fault=1`.
+The [campaign record](bench/20261210-attended/README.md) describes the preceding
+clear and subsequent run. This establishes the host's decision on that specimen.
 
 ## Trial 1009 (2026-11-09)
 

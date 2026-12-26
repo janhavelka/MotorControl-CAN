@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 #include "SdoClient.h"
-#include <cstring>
 
 namespace MotorControlCAN {
 namespace CANOPEN {

@@ -135,7 +135,7 @@ public header. Stage 01 itself changes no source.
   `home METHOD ...`, `alarm-clear`, `position-clear`, `pdo apply map3-to-map2`,
   `communication heartbeat 1000`, `persistence`, `motion-profile`; `FakeTransport` in
   `examples/native_probe/` and `test/support/BenchDrive.h` responses.
-- The [historical CL86-C campaign](../../archive/v2/absence.md) used the S2 on
+- The [historical CL86-C campaign](../../../reports/prompt_66.md) used the S2 on
   COM15 and nodes 1 and 2. Its object lists and the recorded image `d89fddd4`
   apply only to that fixture. Follow the [family bench requirements](02_profile_integration_contract.md#family-bench-requirements).
 

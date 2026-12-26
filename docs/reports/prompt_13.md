@@ -196,7 +196,7 @@ or claimed device support is hidden behind the native results.
 
 ## Follow-up review
 
-[Prompt 13](../prompts/archive/v2/13_sdo_lifecycle.md) · 29 October 2026 · Reviewed revision `56da84491c8b7fb0b58a4659a3e0f4383b6cd6d2`
+[Prompt 13](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/13_sdo_lifecycle.md) · 29 October 2026 · Reviewed revision `56da84491c8b7fb0b58a4659a3e0f4383b6cd6d2`
 
 Implementation diff `1e3df68..56da844`.
 

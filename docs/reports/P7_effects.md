@@ -1,6 +1,6 @@
 # P7 review of drive actions, motion, commissioning and faults
 
-The [allocation](../prompts/driver/P7_coverage.md#inventory-at-30b976e4)
+The [allocation](P7.md#inventory-at-30b976e4)
 assigns these 31 EDS entries and 25 manual keys to four leads. Bare object
 numbers mean subindex 00. Follow the [ledger](../reference/lichuan_objects.json)
 for each EDS section and the [operation map](../reference/lichuan_operations.json)

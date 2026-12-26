@@ -20,7 +20,7 @@ The requested target set is ESP32-S2, S3 and P4. Current evidence differs by lay
 | Target | Portable core/component | Shared application image | Special bench image | Physical qualification |
 | --- | --- | --- | --- | --- |
 | S3 | Compiled and linked | Arduino and IDF compile fixtures link ELF/BIN; host tests pass | None | Pending |
-| S2 | IDF compile/link passed | IDF compile fixture and OPTAK board images link ELF/BIN; ordinary configured console stays CAN-inactive. **Arduino S2 is blocked** by the pinned package (below) | UART/core-0/TWAI bench image with shared console builds; existing bench runs are recorded separately | Specimen- and image-specific bench evidence; no complete platform qualification or electrical silence proof |
+| S2 | IDF compile/link passed | IDF compile fixture and OPTAK board images link ELF/BIN; configured console defaults to CAN-inactive. **Arduino S2 is blocked** by the pinned package (below) | UART/core-0/TWAI bench image with shared console builds; existing bench runs are recorded separately | Specimen- and image-specific bench evidence; no complete platform qualification or electrical silence proof |
 | P4 | Isolated IDF compile/link passed | Target lifecycle/USB routing, silicon selection and build registration pending | None | Pending |
 
 The [board intake](reports/2026-11-02_s2_bench_intake.md) records actual S2/P4
@@ -39,14 +39,13 @@ uses USB Serial/JTAG; S2 uses exclusive UART0 on GPIO43 TX/GPIO44 RX at the shar
 By default the shared entry points admit no startup work. An explicit `startup start` or the optional boot recipe opens CAN and performs finite reads. The separate S2 bench image adds
 fixed evidence controls and its own `RawEvidence` collector, plus `BenchConsole`
 over the shared `ProbeConsole`. Its explicit arming routes supply measured motion
-prerequisites; the ordinary shared S2 console image attaches none and keeps CAN
-closed. See the [bench console contract](../examples/s2_bench/README.md#shared-console).
+prerequisites. The ordinary shared S2 console omits those bench arming routes. See the [bench console contract](../examples/s2_bench/README.md#shared-console).
 [Native examples](native_application.md)
 remain independent of either SDK. SocketCAN is deliberately omitted: the current
 owner and fake fixtures already exercise the transport boundary without another
 adapter or Linux dependency.
 
-On 2026-11-15, `check_firmware.py --target s2` passed, most recently at source revision
+On 2026-11-15, `check_firmware.py --target s2` passed at source revision
 `bf8a0d9518c6b42ff06d4f29516bf82ee66abf79` with ESP-IDF 5.5.5, all 43 reviewed
 SDK source hashes, the S2 compiler/target and resolved configuration checked, and
 linked ELF/BIN outputs. The final image was flashed and its reported ELF identity
@@ -274,17 +273,17 @@ subscription state, feed count, SDK error and blocked stage. `espCanWithholdWatc
 deliberately withholds the feed. A board configured to panic can reset when the interval expires.
 This hook is separate from the external wired stop line. [Shared firmware runtime](../examples/common/EspCanRuntime.h)
 
-The owner task runs `FirmwareProbe::prepare`, then the console, then the service
-loop. **Startup never starts the controller**, on any target: a configured image
-stays `INACTIVE` (silence requested where configured) until an explicit
-`FirmwareProbe::start`. The shared console has no controller-start command. In
-the current shared entry, only the optional `FirmwareTurnHook` calls `start`;
-it runs on the owner task after each service turn, and the ordinary console image
-passes no hook. Nothing issues drive
-selection, NMT, parameter, enable or movement requests at startup. A hook that
-started the controller and then stops admitting work does not thereby stop it: the
-smoke hook leaves the controller started with the normal level requested after its
-final line, so the node acknowledges bus frames until reset.
+The owner task runs `FirmwareProbe::prepare` before it opens the console.
+Compile fixtures keep CAN disabled. A configured board defaults to `INACTIVE`
+and requests silence where fitted. In the console image, `startup start` or the
+opt-in [boot recipe](#boot-recipe)
+can call `FirmwareProbe::start` and run finite drive checks. Neither issues an
+enable, move, NMT Start or parameter download.
+
+The smoke image gives input exclusively to its `FirmwareTurnHook`. The hook
+starts the controller only after `G` and leaves it running after its final line.
+With the normal transceiver level requested, the controller can acknowledge bus
+frames until reset.
 
 `firmwareBootStatus()` reports `PLATFORM_FAILED`, `CONFIGURATION_REQUIRED`
 (compile fixture), `CONFIGURATION_REJECTED`, `TRANSCEIVER_FAILED`, `INACTIVE`, then
@@ -361,7 +360,18 @@ timeout an armed interval of 4750 ms or more therefore refuses a `fast` run befo
 one-read form. On 2026-12-08 the bench `--stop-interval-ms` and `Tk` ran on node 1
 ([record](bench/20261208-attended/README.md)); the console refusal is host-tested only.
 
+<a id="shared-smoke"></a>
+
 ## Shared-image smoke check (test-only)
+
+**Current S2 runner limitation.** [The shared entry](../examples/common/EspProbeMain.cpp)
+prints a reset reason after the inactive banner. [The smoke runner](../scripts/s2_smoke.py)
+expects `SMOKE ready` immediately after that banner. [The console runner](../scripts/s2_console.py)
+expects silence instead. With the reset line present, offline replay returns
+`ready_line_missing` and `output_after_startup` respectively. Both exit with
+status 2 before sending a trigger or script command. The tooling needs a
+matching boot-sequence check before the live procedures below can be used.
+Keep the image identity and quiet-interval checks in place.
 
 `FirmwareSmoke` is a finite check of the shared image, compiled only when
 `CONFIG_MOTORCONTROLCAN_SMOKE_HOOK=y` (the `idf-s2-optak` image). It is not a
@@ -380,6 +390,7 @@ identity plan; they are caller policy, not vendor timing. Lines (`idf=` is
 
 ```text
 MotorControl-CAN: board accepted; CAN inactive until explicit start.
+MotorControl-CAN: reset reason=<reason> raw=<number>
 SMOKE ready elf=<sha256> idf=5.5.5 project=motorcontrol_can_probe
 SMOKE image elf=<sha256> idf=5.5.5 project=motorcontrol_can_probe start=ok running=1 transceiver=normal-requested check=0
 SMOKE node=1 identity=ok device=... hw=..../1 sw=..../1 entries=... vendor=... product=... revision=... model=... firmware=... skew=...
@@ -392,8 +403,8 @@ second `G` does nothing. A failed or uncertain read is printed and ends that nod
 Host tests drive the real `FirmwareSmoke`, `FirmwareProbe`, owner and SDO stack
 against controller, GPIO and console fakes.
 
-Flash and check this image only with the reviewed tools, from PowerShell or cmd,
-on the port where the recorded ESP-Prog-2 serial enumerates:
+The recorded bench procedure used these commands. The runner limitation above
+applies to the current firmware.
 
 ```text
 python scripts/s2_flash.py --dry-run --app probe-idf-optak-smoke --port COM15 --serial 94A990398B40
@@ -471,12 +482,13 @@ for the distinction between local refusal, a stale binding and deadline expiry.
 values, `# CONFIG_MOTORCONTROLCAN_SMOKE_HOOK is not set`, no line for the smoke node
 and width options (they depend on the hook), and the shared inputs without
 `FirmwareSmoke.cpp`. The default `EspProbeMain` turn then services the shared
-`ProbeConsole` on UART0. `FirmwareProbe::start` is called only by the smoke hook, so
-this image keeps the controller closed and the transceiver at its silent level; it
-configures no SDO channel or network route and attaches no settings, commissioning
-or motion facility. Local routes answer; device and motion routes refuse before
-admission, and `recover` ends `FAILED` because the controller never started. The
-target is a bench image and not part of `--target all`.
+`ProbeConsole` on UART0. It requests silence at boot. The `startup start` command
+can open CAN and start drive checks. For an eligible selected axis, the shared
+entry can attach settings, commissioning and motion helpers. The target is a
+separate bench image outside `--target all`.
+
+The recorded console procedure below is subject to the same
+[reset-line limitation](#shared-smoke).
 
 ```text
 python scripts/s2_flash.py --flash --app probe-idf-optak-console --port COM15 --serial 94A990398B40
@@ -571,9 +583,9 @@ configuration with the same UART0 pins.
 | USB callbacks | One zero-tick single-byte read/write attempt; no flush or host wait |
 | S2 UART | RX 256 bytes / TX FIFO only; one-byte callbacks, exclusive UART0; no SDK console or event queue |
 | Silent input | One application GPIO, two SDK calls per request; requested level only |
-| CAN ingress/TX | Application-selected RX depth 1..16. SDO, NMT, SYNC and RPDO share a pool of SDO channel count + 2 copied TX slots (four by default), with one active SDK frame. |
+| CAN ingress/TX | Application-selected RX depth 1..16. SDO, NMT, SYNC and RPDO share a pool of SDO channel count + 2 copied TX slots (four by default), with one active SDK frame. Four separate raw TX slots share the same controller. |
 | SDO channels and sessions | `MOTORCONTROLCAN_SDO_CHANNELS`, default 2: one channel, reservation, urgent slot and `ProbeApp` session per axis route |
-| Owner turn | RX 8, TX 2, reports 8, starts 2, recovery poll 1 maximum |
+| Per `CanBusOwner::service` call | RX 8, TX 2, reports 8, starts 2, recovery poll 1 maximum. A worker pass can also run TX/start-only dispatch calls. |
 | Console line and records (prompt 58) | 832-byte input line with its NUL; one 769-byte record line buffer for `record show`, `save` and `restore`; `EspRecordStore` keeps one NVS string per axis and slot in the namespace `mcc_records` (Arduino: Preferences over the same NVS), written or read only on `record save` or `record restore`; nothing restored at boot. Sizes are host estimates |
 | Diagnostics | Existing 24 copied owner records; no second authoritative receive path |
 | Acquisition history | One retained record: up to 15 full terminals / 64 traffic copies, initial/final owner counters/resources and observed service gaps; loss interrupts acquisition |
@@ -602,10 +614,11 @@ sizes the S2 memory report measured. Set another count for the whole image only:
 - PlatformIO applies environment-wide `build_flags` to the library and application.
   Set `build_flags = ${env.build_flags} -DMOTORCONTROLCAN_SDO_CHANNELS=8` for eight channels.
 
-More channels need more internal RAM: each added channel costs about 2.7 KB in the adapters
-and owner on S2/S3, before any per-axis session the application places. The S2 bench keeps
-its two-drive fixture (`BENCH_NODES` in `examples/s2_bench/BenchNodes.h`), so a build with
-more channels compiles it unchanged and leaves the other channels unused.
+Each additional channel needs internal RAM for the adapter, owner and any
+session the application places. The [fixed S2 fixture recipes](../examples/s2_bench/BenchNodes.h)
+use two drives. Typed trials and console motion resolve their wire addresses
+through the runtime node table. Compiling more channels does not qualify
+additional drives.
 
 The [two-node S2 capture](reports/2026-11-02_s2_live_connection.md) completed
 20 raw uploads per node, with 40 RX/40 TX, zero reported CAN errors/drops and
@@ -670,14 +683,18 @@ for S2/S3 with and without PSRAM. Only cold archival bytes use the explicit star
 allocator and internal fallback; controller, RX/TX, session/stop and task storage
 remain internal. [The storage report](reports/prompt_53_storage.md) records resolved
 configuration and sizes. [Concurrent axes](multi_axis.md) use the same owner and
-application on both firmware paths. Their physical timing qualification belongs
-to prompt54; compile success is not a board measurement.
+application on both firmware paths. The [timing report](reports/prompt_54.md)
+distinguishes host timing from measurements on the fixture.
+
+<a id="boot-recipe"></a>
 
 ## Checked startup, application settings and reset history
 
 For the reviewed exclusive two-CL86-C fixture, an explicitly configured board can select
 `CONFIG_MOTORCONTROLCAN_STARTUP_CHECKS` in ESP-IDF or `MOTORCONTROLCAN_STARTUP_CHECKS`
-in the Arduino board build. A compile-only fixture stays inactive. The checked application
+in the Arduino board build. For Arduino the macro's presence selects the option,
+even when defined as zero. Omit it to keep automatic checks disabled.
+A compile-only fixture keeps CAN disabled. The checked application
 requests STOP on a fitted line, initializes its own NVS store before CAN opens, loads the
 newest valid axis table, and opens the local controller. A 500 ms passive window and a
 10 s per-axis acquisition budget are board policy. Every configured axis is probed even

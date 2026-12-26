@@ -50,12 +50,13 @@ python scripts/verify.py --mode full --compiler clang --sanitize --build-dir .bu
 The default compiler selection is GCC. Compiler selection is explicit when
 comparing GCC and Clang. Run each supported
 toolchain separately; availability on one machine does not establish another
-compiler's result. CI runs full GCC 13 and Clang 18 jobs with `--sanitize` on
-Linux. A local full run tests the selected toolchain and records other capability
-availability; it does not claim that an absent toolchain passed. Sanitizers
-require a working ASan/UBSan toolchain and runtime;
-the requested gate fails when those are unavailable. Neither verification flags
-nor sanitizer libraries become exported package requirements.
+compiler's result. The workflow defines full GCC 13 and Clang 18 jobs with
+`--sanitize` on Linux. Check the workflow's enabled state and the actual run on
+the target commit before reporting any CI result. A local full run tests the
+selected toolchain and records the availability of other tools. Sanitizers
+require working ASan and UBSan runtimes on Linux. Missing tools fail the
+requested gate. Verification flags and sanitizer libraries stay private to
+the test build.
 
 Use a fresh ignored build directory for a clean run. The latest summary is
 `<build-dir>/summary.json`; each invocation also retains its own timestamped
@@ -68,16 +69,25 @@ The native build runs one job per usable CPU and records the count as
 `build_jobs` in the summary; `--jobs N` overrides it. The step bounds in
 `scripts/verify.py` (600 s for the build) are hang guards, not performance
 budgets.
-These identify the executed argument list, tool/version,
-status, elapsed time and artifact location. A failure retains its diagnostics
+The summary records arguments, tool versions, status, elapsed time and artifact
+locations. A failure retains its diagnostics
 and returns nonzero. Save relevant logs before removing disposable build output;
 retained audit/bench/reference evidence is never disposable cache. CI uploads
 verification artifacts even when a check fails. Exact run URLs and final-commit
 status belong in the stage report, not in claims inferred from workflow YAML.
 
-## Current and planned checks
+## Verification inventory
 
-This table is the maintained inventory. Stage reports record individual results.
+The table lists representative checks. [CTest registration](../test/CMakeLists.txt)
+and the [workflow](../.github/workflows/verify.yml) define the full set.
+Stage reports record individual results.
+
+The planning checks validate [unfinished assignments](prompts/driver/SEQUENCE.json)
+and the [completed P7 allocation](reports/P7.md#inventory-at-30b976e4)
+against the ledger and cited evidence. The [historical register](prompts/archive/v2/README.md)
+retains dependencies, verdicts and links to the original instructions.
+The checker validates local report links and the pinned source paths offline.
+It does not fetch remote pages.
 
 | Check | Current command or registration | Mode/status |
 | --- | --- | --- |
@@ -99,8 +109,8 @@ This table is the maintained inventory. Stage reports record individual results.
 | Gated absolute move | `move_absolute`, `position_preview`, `axis_session` | Quick/full; literal bytes through the real owner and `AxisSession`, with and without heartbeat traffic: phase order, gates before TX, parameter retirement, trigger fencing, caller-supplied acceptance and completion masks, and stops from the held `001F`. These tests use a fake drive and fake masks; the one specimen run, through the bench `move` route on node 2 ([unattended report](reports/2026-11-03_unattended_bench.md)), is bench evidence, not these tests, and qualifies nothing (packet 20) |
 | Fault-clear and counter-reference actions | `reference_action`, `alarm_clear`, `counter_clear`, `stop_action`, `axis`, owner/service suites | Quick/full; ordered bytes, retained prefix/fault evidence, unresolved fault identity and `valueOneMayRemain` (packet 17), the counter baseline and each write failing at each stage (packet 18), first-possible-trigger coordinate withdrawal, stale targets, deadline/lifecycle races; no home or firmware qualification |
 | Shared evidence checks and adversarial timelines | `sdo_evidence`, `evidence_corruption`, `evidence_timeline` | Quick/full; private terminal, work and overlap checks against literal oracles, every field corruption of each consumed terminal refused byte-identically, and budget timeouts around the overall cutoff (packet 10). Synthetic traffic only |
-| S2 flash, smoke runner, offline parser and read-only soak | `s2_flash_contract`, `s2_smoke_contract`, `s2_evidence_contract`, `soak`, `soak_transcript`, `s2_soak_contract`, `s2_soak_transcript` | Quick/full; the flash tool and the shared-image smoke runner (`scripts/s2_smoke_test.py`) against fakes with no port or esptool, retained captures and adversarial fixtures through the parser, and the soak through the real firmware assembly against a synthetic driver that refuses anything but an accepted upload. The parser must read every record the real firmware prints (packet 11). No port is opened |
-| Attended bench routes | `bench_route`, `bench_route_transcript`, `s2_bench_contract`, `s2_trial_transcript` | Quick/full; the `BenchRoute` routes through the real owner and `AxisSession` against synthetic drives, and the runner against a fake board, clock and operator. The parser reads every trial record the real `BenchRoute` prints, and the runner's `--unattended-waiver` refuses `enable` and asks no attendant question. Manufactured values, except `replayRouteBootR2c` and `replayRouteBootR4b`, which answer every upload of the 2026-11-09 home and mode3 records with the captured reply and compare the printed lines with the captured ones; `communication_bench`, `discovery_bench` and `pdo_watch` replay that day's `K`, `H`, `D` and `P` captures the same way. A replay pins the interpretation of those exact values; it is no new device evidence. The routes' runs on two specimens are bench evidence in the [attended](reports/2026-11-03_attended_bench.md), [unattended](reports/2026-11-03_unattended_bench.md) and [2026-11-09](reports/2026-11-09_bench_r4.md) reports, not these tests |
+| S2 flash, smoke runner, offline parser and read-only soak | `s2_flash_contract`, `s2_smoke_contract`, `s2_evidence_contract`, `soak`, `soak_transcript`, `s2_soak_contract`, `s2_soak_transcript` | Quick/full; the flash tool and the shared-image smoke runner (`scripts/s2_smoke_test.py`) against fakes with no port or esptool, retained captures and adversarial fixtures through the parser, and the soak through the real firmware assembly against a synthetic driver that refuses anything but an accepted upload. The tests use synthetic startup lines. They do not cover the [reset-line mismatch](firmware_examples.md#shared-image-smoke-check-test-only) in the shared firmware entry. No port is opened |
+| Attended bench routes | `bench_route`, `bench_route_transcript`, `s2_bench_contract`, `s2_trial_transcript` | Quick/full; the `BenchRoute` routes through the real owner and `AxisSession` against synthetic drives, and the runner against a fake board, clock and operator. The parser reads every trial record the real `BenchRoute` prints, and the runner tests cover both accepted and refused historical waiver combinations. These fixtures grant no live authorization. Manufactured values, except `replayRouteBootR2c` and `replayRouteBootR4b`, which answer every upload of the 2026-11-09 home and mode3 records with the captured reply and compare the printed lines with the captured ones; `communication_bench`, `discovery_bench` and `pdo_watch` replay that day's `K`, `H`, `D` and `P` captures the same way. A replay pins the interpretation of those exact values; it is no new device evidence. The routes' runs on two specimens are bench evidence in the [attended](reports/2026-11-03_attended_bench.md), [unattended](reports/2026-11-03_unattended_bench.md) and [2026-11-09](reports/2026-11-09_bench_r4.md) reports, not these tests |
 | Stack frames and call chains | `python scripts/check_stack.py --strict` in the `idf` CI job; `stack_check_contract` | Explicit SDK gate; per-frame and per-chain limits on S2 and S3 at `-Os` and `-Og` with the pinned compiler, unknown edges reported, and context sizes in the report's `context_sizes`. The S2 bench and S3 probe compile databases must match the measured `-Os` flags. These estimates give lower bounds on task stack use (packet 8) |
 | Explicit settings through the real owner | `settings_owner`, existing `settings_write`, `driver_settings` and `can_bus_owner` | Quick/full; scripted dictionary, literal bytes, partial effects, epochs and old-target admission. No device evidence |
 | Conditional native halt/quick-stop lifecycle | `stop_action` plus `can_bus_owner`, `can_bus_recovery`, `sdo_transfer` and `sdo_reconciliation` | Quick/full. Tests cover exact command bytes, fresh reports, interruption, pressure, ambiguous channels, time and uncertain effects. `quickStopReleaseIsTheMeasuredTerminal` replays the measured `000B` release. Only quick stop completes on it. [Attended trials](bench/20261209-attended/README.md) include both confirmed and unconfirmed stops. Physical stop qualification remains open. |
@@ -117,7 +127,7 @@ This table is the maintained inventory. Stage reports record individual results.
 | Shared S2 OPTAK image with the smoke hook | `python scripts/check_firmware.py --target idf-s2-optak` | Explicit SDK gate and IDF CI job; every board and smoke value of `sdkconfig.optak_s2*`, `FirmwareSmoke.cpp` compiled, no bench source. A linked image is not a smoke result |
 | Special S2 bench image | `python scripts/check_firmware.py --target s2` | Explicit SDK gate and IDF CI job; esp32s2 target, compiler and resolved `sdkconfig`, bench entry and raw collector, exact checkout inputs outside `examples/s2_bench` |
 | Isolated portable IDF component | `python scripts/check_firmware.py --target component` | Separate explicit SDK/CI gate; exactly the staged core and consumer outside the checkout, no checkout file, esp32s3 target and compiler, C++ exceptions/RTTI off, real link, no owner/stack/reference dependencies |
-| Physical CAN/motion qualification | Applicable fixture, firmware and authorized bench procedure | Retained specimen observations in prompts47/48; both campaigns remain Partial, with physical qualification incomplete |
+| Physical CAN/motion qualification | Applicable fixture, firmware and authorized bench procedure | The [bench record](hardware_bench.md) preserves specimen observations. [Driver progress](prompts/driver/PROGRESS.md) tracks outstanding physical checks. |
 
 ## Documentation gate
 
@@ -145,8 +155,9 @@ without mutating production headers:
 python test/documentation_test.py
 ```
 
-Fix generated header comments in `scripts/generate_version.py`, regenerate and
-check the result. New API headers must be installed, independently compilable,
+Fix generated comments in the appropriate generator (`scripts/generate_version.py`
+for the version or `scripts/generate_lichuan_objects.py` for object metadata),
+regenerate and check the result. New API headers must be installed, independently compilable,
 documented and visible in the API inventory. Follow
 [CONTRIBUTING](../CONTRIBUTING.md) for test registration and focused formatting.
 Quick mode omits package and documentation gates; its success is scoped to the
@@ -157,8 +168,8 @@ quick checks listed above. Full success still establishes host evidence only.
 [The firmware guide](firmware_examples.md) documents provisioning and commands.
 `scripts/check_firmware.py` reuses the verifier's retained-log runner, structured
 arguments, bounded subprocesses and nonzero unavailable/failure results. Native
-quick/full remain SDK-free. The two firmware CI jobs run the compile and link
-checks independently. `check_firmware.py --target all` covers `arduino`,
+quick/full remain SDK-free. The workflow defines separate Arduino and IDF compile
+and link jobs. `check_firmware.py --target all` covers `arduino`,
 `idf`, `idf-s2`, `idf-s2-optak`, `s2`, `component` and the four `storage` builds
 (S2 and S3 with and without PSRAM). Run the two `check_bus_firmware.py`
 consumer builds separately. `arduino-s2` remains blocked and

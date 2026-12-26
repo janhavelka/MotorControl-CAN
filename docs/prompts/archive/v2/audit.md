@@ -25,7 +25,7 @@ There are **21 confirmed findings: 5 P1, 12 P2 and 4 P3**.
 
 ### A01 — P1: A different-object SDO marker does not establish remote retirement
 
-**Where:** [55](55_self_repair.md), lines 37–41, 77–78 and 91–92.
+**Where:** [55](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/55_self_repair.md), lines 37–41, 77–78 and 91–92.
 
 The revised prompt reopens a timed-out channel after a client abort, local TX
 retirement and a different-object upload. It makes explicit risk acceptance
@@ -52,12 +52,12 @@ Report lost correlation assurance honestly; a marker success is not proof of it.
 
 ### A02 — P1: `release ID` already means result release, not motor release
 
-**Where:** [57](57_regular_drive_operations.md), implementation item 5, line 99.
+**Where:** [57](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/57_regular_drive_operations.md), implementation item 5, line 99.
 
 The proposed physical `release ID` command collides with the existing command
 that frees an operation's retained result. [ProbeConsole.cpp](../../../../examples/common/ProbeConsole.cpp),
 lines 84–85 and the RELEASE dispatch around 1801–1882, implement result release.
-[42](42_cli_motion_routes.md), item 2, explicitly reserves `motor-release` for the
+[42](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/42_cli_motion_routes.md), item 2, explicitly reserves `motor-release` for the
 physical action. Axis and operation IDs can have the same numeric value.
 
 **Fix:** retain `release OPERATION_ID` unchanged. Use `motor-release AXIS_ID`
@@ -69,7 +69,7 @@ emits no CAN frame; motor release uses the axis and the reviewed action path onl
 
 ### A03 — P1: Lost word-15 acknowledgement is not the word-7 release case
 
-**Where:** [72](72_enable_fault_guards.md), implementation item 2 versus Verify.
+**Where:** [72](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/72_enable_fault_guards.md), implementation item 2 versus Verify.
 
 The implementation permits the word-7 guard only after word 7 was acknowledged
 and **before word 15 was sent**. Its test list also demands `6040=0000` after a
@@ -91,7 +91,7 @@ possibly executed word 15; retain both the enable and follow-up outcomes.
 
 ### A04 — P1: SP706R WDO is not a latch cleared only by a new WDI edge
 
-**Where:** [69](69_application_io_watchdog.md), item 1; [host-loss guide](../../../host_loss.md),
+**Where:** [69](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/69_application_io_watchdog.md), item 1; [host-loss guide](../../../host_loss.md),
 SP706 selection and output-hold description.
 
 The prompt names SP706REN-L/TR as holding STOP until WDI toggles again. The
@@ -111,7 +111,7 @@ recovery and any WDO-to-MR connection. WDO alone must not reauthorize RUN.
 
 ### A05 — P1: Entire axis sessions are not cold PSRAM data
 
-**Where:** [76](76_psram_storage_placement.md), delivery item 1, lines 26–28.
+**Where:** [76](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/76_psram_storage_placement.md), delivery item 1, lines 26–28.
 
 The prompt keeps urgent/stop storage internal, then allows “sessions, retained
 results” in PSRAM. Actual [AxisSession.h](../../../../examples/common/AxisSession.h),
@@ -133,8 +133,8 @@ operation available at the explicitly accepted capacity.
 
 ### A06 — P2: Retry classes have no truthful default for unqualified reads
 
-**Where:** [55](55_self_repair.md), delivery item 4 and implementation item 5;
-[74](74_reference_self_repair_example.md), retry policy.
+**Where:** [55](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/55_self_repair.md), delivery item 4 and implementation item 5;
+[74](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/74_reference_self_repair_example.md), retry policy.
 
 Every operation is to be R (non-consuming read), W (idempotent setting) or M
 (listed motion-like commands). However, the [reviewed ledger](../../../reference/lichuan_objects.json)
@@ -153,7 +153,7 @@ retry, inside the original deadline and without changing effect provenance.
 
 ### A07 — P2: TPDO-fed state needs a multi-frame observation contract
 
-**Where:** [73](73_timing_freshness_guards.md), design item 4 and implementation item 5.
+**Where:** [73](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/73_timing_freshness_guards.md), design item 4 and implementation item 5.
 
 The listed state fields `6041`, `2100`, `6061`, `6064`, `606C` occupy
 **2 + 2 + 1 + 4 + 4 = 13 bytes** in the original
@@ -174,7 +174,7 @@ not qualify a fabricated complete report. Use the established SDO fallback.
 
 ### A08 — P2: No motion deadline must not mean an unlimited service attempt
 
-**Where:** [73](73_timing_freshness_guards.md), design items 1–2 and implementation items 2–3.
+**Where:** [73](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/73_timing_freshness_guards.md), design items 1–2 and implementation items 2–3.
 
 Removing the queue budget while charging queue time only to an optional operation
 deadline leaves queued work without a finite cutoff when that deadline is off.
@@ -195,7 +195,7 @@ another node serviceable. Test poll/identity exhaustion explicitly.
 
 ### A09 — P2: Optional stop guards cannot remove physical or storage prerequisites
 
-**Where:** [73](73_timing_freshness_guards.md), design item 5: a stop is never refused
+**Where:** [73](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/73_timing_freshness_guards.md), design item 5: a stop is never refused
 for a guard or cap.
 
 This is too broad for fixed urgent slots, retained results, invalid bindings,
@@ -215,7 +215,7 @@ ordinary pressure still cannot consume reserved stop capacity.
 
 ### A10 — P2: The derived move deadline has no rule when distance cannot be known
 
-**Where:** [73](73_timing_freshness_guards.md), design item 2 and Verify.
+**Where:** [73](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/73_timing_freshness_guards.md), design item 2 and Verify.
 
 The proposed default is distance divided by speed plus ramps and margin. Current
 native requests can specify command increments and RPM without a qualified
@@ -237,8 +237,8 @@ documented outcomes. Estimated and explicit deadlines remain distinguishable.
 
 ### A11 — P2: Lossy output must not include accepted-operation results
 
-**Where:** [75](75_runtime_node_table.md), delivery item 4 (“whole-record discard”);
-[68](68_application_task_structure.md), implementation item 3 (results in event queue).
+**Where:** [75](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/75_runtime_node_table.md), delivery item 4 (“whole-record discard”);
+[68](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/68_application_task_structure.md), implementation item 3 (results in event queue).
 
 P68's own earlier contract says terminal results stay in reserved slots and the
 lossy event queue contains notifications only. The implementation list then puts
@@ -258,9 +258,9 @@ loss is counted and cannot make an operation appear complete or disappear.
 
 ### A12 — P2: Moving policy from prompt 55 to 74 left earlier consumers unchanged
 
-**Where:** [55](55_self_repair.md), revised scope; [66](66_hardware_regular_operation.md),
-objective and soak; [68](68_application_task_structure.md), boundaries;
-[71](71_hardware_application_examples.md); [74](74_reference_self_repair_example.md).
+**Where:** [55](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/55_self_repair.md), revised scope; [66](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/66_hardware_regular_operation.md),
+objective and soak; [68](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/68_application_task_structure.md), boundaries;
+[71](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/71_hardware_application_examples.md); [74](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/74_reference_self_repair_example.md).
 
 P55 now supplies primitives only. Presence, retry, reconciliation and optional
 fault-clear policy belong to P74, which depends on P68 and P73. P66 still promises
@@ -279,7 +279,7 @@ the supervisor exists, and P74 does not duplicate an earlier policy engine.
 
 ### A13 — P2: Startup cannot require a boot-up/heartbeat from a warm silent drive
 
-**Where:** [70](70_startup_settings_reboot.md), implementation item 2.
+**Where:** [70](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/70_startup_settings_reboot.md), implementation item 2.
 
 It waits for boot-up or heartbeat before identity/configuration checks. The
 original EDS defaults `1017` to zero, and the retained
@@ -298,7 +298,7 @@ probe preserves channel uncertainty and causes no implicit mutation.
 
 ### A14 — P2: Prompt 57's implementation omits its required switched-on release
 
-**Where:** [57](57_regular_drive_operations.md), release objective versus implementation item 3.
+**Where:** [57](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/57_regular_drive_operations.md), release objective versus implementation item 3.
 
 The objective requires the measured `8033 → 0000` release and explicitly says
 word 6 from `8033` is unmeasured. The implementation list says word 6 and refusal
@@ -315,7 +315,7 @@ of unmeasured combinations before TX. P72 consumes the same reviewed table.
 
 ### A15 — P2: MCU-mediated switch handling has no one-round-trip latency guarantee
 
-**Where:** [69](69_application_io_watchdog.md), implementation item 2.
+**Where:** [69](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/69_application_io_watchdog.md), implementation item 2.
 
 It describes an MCU limit/home input mapped to a CAN stop as one CAN round trip
 slower than a drive input. The actual path includes debounce, task scheduling,
@@ -334,8 +334,8 @@ round-trip constant.
 ### A16 — P2: Current pasteable entry points contain obsolete execution instructions
 
 **Where:** [README](../../README.md), bench supplement description;
-[supplement README](../bench_closure_18_33/README.md), lines 3–5;
-[supplement COMMON](../bench_closure_18_33/COMMON.md), line 15;
+[supplement README](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/bench_closure_18_33/README.md), lines 3–5;
+[supplement COMMON](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/bench_closure_18_33/COMMON.md), line 15;
 [START_HERE](../../START_HERE.md), “Execute the whole sequence or a range.”
 
 The supplement is advertised as eight unexecuted packets on
@@ -355,8 +355,8 @@ reports and their original commit/branch facts.
 
 ### A17 — P2: Factory-restore backup policy is mandatory and optional in different prompts
 
-**Where:** [57](57_regular_drive_operations.md), save/restore scope and item 6;
-[61](61_drive_configuration.md), boundaries and Verify.
+**Where:** [57](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/57_regular_drive_operations.md), save/restore scope and item 6;
+[61](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/61_drive_configuration.md), boundaries and Verify.
 
 The November 17 policy makes a complete backup an optional factory-restore guard.
 P61 still requires a complete backup first and a missing-backup refusal. P39 also
@@ -375,7 +375,7 @@ no successful read dump is labelled proof of complete rollback capability.
 
 ### A18 — P3: Lazy diagnostic allocation conflicts with the no-allocation test
 
-**Where:** [76](76_psram_storage_placement.md), delivery item 2 versus Verify.
+**Where:** [76](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/76_psram_storage_placement.md), delivery item 2 versus Verify.
 
 The prompt permits lazy console/diagnostic scratch but requires no PSRAM
 allocation after startup. A permitted first-use allocation therefore fails its
@@ -390,7 +390,7 @@ and enforce the chosen rule without hiding an exception.
 
 ### A19 — P3: CANopen's default identifier set is not fixed
 
-**Where:** [63](63_mixed_protocols.md), facts, lines 11–15.
+**Where:** [63](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/63_mixed_protocols.md), facts, lines 11–15.
 
 The prompt calls the per-node ranges fixed and `0x680–0x6DF` clean. The original
 EDS has writable PDO COB-IDs, and the pinned
@@ -408,7 +408,7 @@ identifier plan fail validation. Default-range separation alone must not pass.
 
 ### A20 — P3: The moving-NMT-Stop premise is out of date
 
-**Where:** [53](53_multi_axis.md), NMT Stop discussion, lines 35–37.
+**Where:** [53](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/53_multi_axis.md), NMT Stop discussion, lines 35–37.
 
 It says an enabled/moving drive has never received NMT Stop. The
 [November 16 M14 trials](../../../reports/2026-11-16_hil_campaign.md) record four runs
@@ -424,8 +424,8 @@ what still needs qualification.
 
 ### A21 — P3: The SYNC fallback asks for the wrong period metric
 
-**Where:** [54](54_hardware_sync_multiaxis.md), implementation item 2: “longest
-period that passed.” [56](56_host_throughput.md) already uses the useful opposite.
+**Where:** [54](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/54_hardware_sync_multiaxis.md), implementation item 2: “longest
+period that passed.” [56](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/56_host_throughput.md) already uses the useful opposite.
 
 The target is a fast usable update rate near 10 ms. An arbitrarily slow passing
 period would satisfy the literal P54 wording without locating a useful limit.

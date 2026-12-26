@@ -136,14 +136,14 @@ Prompt 29 extends example `ProbeApp` with explicit `requestState`, checked
 [`DeviceEvidence`](../examples/common/DeviceEvidence.h) provides `request`,
 `requestExperiment`, `service`, `interrupt`, cached `record` and terminal
 `release`. Its exact finite plan selects existing typed identity/configuration/
-state reads; it exposes no arbitrary object command or CLI route.
+state reads. The console's `capture-read` route uses an externally supplied plan.
 `FirmwareProbe::evidence()` has fixed DEVICE provenance and is serviced by the
-ordinary firmware turn. Ordinary DEVICE acquisition remains Q20 rejected;
-explicit reviewed unqualified-read experiments retain possible/uncertain effects.
+ordinary firmware turn. Ordinary DEVICE acquisition requires every field to be on
+the DEC-1 accepted list. The console cannot grant a read experiment or select an
+arbitrary object. Unknown read effects remain visible.
 The [offline procedure](../examples/device_evidence/README.md) demonstrates the
-path with synthetic records. State-changing experimental sequences remain
-unimplemented and capability-gated; fixture and review strings alone grant no
-physical authorization.
+path with synthetic records. The collector issues no state-changing sequence.
+Fixture and review strings alone grant no physical authorization.
 
 Prompt 26 adds example `ProbeApp` selection, explicit `requestIdentity` and
 `requestConfig`, `service`, `advanceRead`, checked `getIdentity/getConfig`,
@@ -191,9 +191,10 @@ Prompt 21 adds four [I/O read groups](io_settings.md) through the same
 Output actions and unresolved DO reassignment remain explicitly gated. Existing
 CLI routes cannot supply missing firmware/terminal semantics.
 
-Prompt 20 implements `prepareDriverRead/nextDriver/advanceDriver/getDriver` for
-the [native read groups](driver_settings.md); prompt 35 adds the fourth group, raw `VELOCITY_TARGET` (`60FF`), with its Q20 acquisition gate. Confirmed settings progression and its conditional
-CLI attachment are implemented; unresolved setting groups retain their assigned owners.
+Use `prepareDriverRead/nextDriver/advanceDriver/getDriver` for the
+[native read groups](driver_settings.md), including the Q20-gated
+`VELOCITY_TARGET` (`60FF`) upload. The guide distinguishes API-only groups
+from those exposed by the console.
 
 Use free `camelCase` functions/fields, `PascalCase` types, `CAPS_CASE` constants and enum values, namespace `MotorControlCAN`, and profile namespace `MotorControlCAN::LICHUAN_C`. Keep `Status { Err code; int32_t detail; const char* msg; }`, free `Ok()`, `Status::isOk()`, explicit bool and free `errToString()` returning static-lifetime labels. Preserve `OK`, `INVALID_CONFIG`, `ILLEGAL_VALUE`, `UNSUPPORTED` and `FRAME_ERROR`; select `PROTOCOL_ERROR` for a checked native service rejection. Do not retain `CRC_ERROR` or RTU `EXCEPTION`. A raw SDO abort needs a separate `uint32_t abortCode` with validity in protocol evidence; never truncate or silently sign-convert it into generic detail.
 

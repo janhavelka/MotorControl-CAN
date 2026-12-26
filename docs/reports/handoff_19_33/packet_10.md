@@ -47,7 +47,7 @@ GCC also failed at `9685200`, in `stack_check_contract`: a `C:/` path counted as
 
 ## Override
 
-CI passed on `5306eaf`, the first green run since `25a332f`, once the clang test defects above and a reference bound to too small an object in the corruption suite were fixed. So the [audit's](../../prompts/PROMPTSET_AUDIT.md) hold is lifted. No script pins its text, and the audit file stays as the source of its decisions.
+CI passed on `5306eaf`, the first green run since `25a332f`, once the clang test defects above and a reference bound to too small an object in the corruption suite were fixed. So the [audit's](../../audit/PROMPTSET_AUDIT.md) hold is lifted. No script pins its text, and the audit file stays as the source of its decisions.
 
 **At W8 closure** Q02, Q04, Q05, Q10, Q11, Q12, Q18 and unlisted Q20 rows remained open. [Packet 11](packet_11.md) updated the TWAI observations, [packet 16](packet_16.md) recorded firmware stops and live stack, and [bench packet 8](../bench_closure_18_33/packet_8.md) added relative-base evidence. See [P1](../P1.md) for conditional release and unresolved physical stop questions.
 

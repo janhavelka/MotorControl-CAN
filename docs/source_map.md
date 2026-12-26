@@ -170,7 +170,8 @@ remain excluded from installed core packages.
 | --- | --- | --- | --- |
 | Record types, one-line text codec, CRC-32 | [Records.h](../include/MotorControlCAN/profiles/lichuan_c/Records.h), [Records.cpp](../src/profiles/lichuan_c/Records.cpp) | [Codec tests](../test/records_test.cpp); the S2 bench's `routeLineCrc` | Pure validation and text only; no loading, binding, storage or gate opening |
 | Record id, record-built evidence, request checks | Same header, [RecordChecks.cpp](../src/profiles/lichuan_c/RecordChecks.cpp) | [Check tests](../test/record_checks_test.cpp), [velocity window tests](../test/velocity_test.cpp) | Pure; checks run before the library's preparation, which keeps every limit |
-| Load, use, show, drop per axis; bound records in the motion requests | [ProbeMotion.h](../examples/common/ProbeMotion.h), matching source, [SelectedAxis.h](../examples/common/SelectedAxis.h) | [Session tests](../test/probe_records_test.cpp) | Caller-owned RAM slots; binding invalidated by rebinding, configuration, boot-up and recovery; no storage or console route yet |
+| Load, use, show, drop per axis; bound records in the motion requests | [ProbeMotion.h](../examples/common/ProbeMotion.h), matching source, [SelectedAxis.h](../examples/common/SelectedAxis.h) | [Session tests](../test/probe_records_test.cpp) | Caller-owned RAM slots. Rebinding, configuration changes, boot-up and recovery invalidate the binding. |
+| Console record commands and optional storage | [ProbeConsoleRecords.cpp](../examples/common/ProbeConsoleRecords.cpp), [record contract](cli_contract.md#measured-records-prompt-58) | [Console tests](../test/record_console_test.cpp) | Explicit save and restore use the application store. Local discard leaves stored bytes unchanged. |
 | Reviewed records (deliverable 4) | [docs/records](records/): one canonical line per record and its review note | [Reviewed records test](../test/reviewed_records_test.cpp) decodes each line, checks every value and writes them (`--write DIR`) | Evidence only: the enable and relative position records open their routes when bound; the velocity record's `2201` is INFERRED, so it opens nothing |
 
 ## Communication commissioning (prompt 38)
@@ -180,8 +181,6 @@ remain excluded from installed core packages.
 | 89 typed read rows | [Communication.h](../include/MotorControlCAN/profiles/lichuan_c/Communication.h), [Communication.cpp](../src/profiles/lichuan_c/Communication.cpp), existing Reads plan | [Communication owner suite](../test/communication_test.cpp), isolated installed consumer | Complete raw records and mandatory one-use Q20 acquisition; no active-node/map proof |
 | Conditional heartbeat write and confirmation | Same header, [HeartbeatCommunication.cpp](../src/profiles/lichuan_c/HeartbeatCommunication.cpp) | [Native owner caller](../test/heartbeat_communication_test.cpp) | Exact CL86-C raw 0→1000 with original evidence retained; no node/route/bitrate/persistence workflow |
 | Firmware download handoff | FirmwareProbe::ownerTransport, AxisSession::ownsDownload and sameDownload; concrete RawEvidence/PdoExperiment/BenchRoute preflight | s2_bench/main/main.cpp dispatcher and four fake suites | Exact pending-work check and once-only notice before adapter enqueue; no second receiver or SDK-promotion guarantee |
-
-## Fixed TPDO1 and observed NMT checkpoint
 
 ## Explicit discovery (prompt 37)
 
@@ -194,12 +193,14 @@ remain excluded from installed core packages.
   `examples/discovery_preview`. No second receiver/node registry; findings are copies.
 - [Commissioning](commissioning.md) owns slot/timeout/selection and duplicate limits.
 
+## Fixed TPDO1 and observed NMT checkpoint
+
 | Responsibility | Implementation / test | Evidence boundary |
 | --- | --- | --- |
 | TPDO1 configuration lifecycle | [PdoConfiguration.h](../include/MotorControlCAN/profiles/lichuan_c/PdoConfiguration.h), [implementation](../src/profiles/lichuan_c/PdoConfiguration.cpp), [tests](../test/pdo_configuration_test.cpp), [offline caller](../examples/pdo_configuration_preview/main.cpp) | Two transitions: the map3-to-map2 experiment (six writes) and the `1800:05` event timer raw 0/100 (one write); exact baseline, nine final reads, immutable deadline, retained steps and partial effects; no sample qualification |
 | Explicit experiment caller | [PdoExperiment.cpp](../examples/s2_bench/PdoExperiment.cpp), [tests](../test/pdo_experiment_test.cpp) | Same owner/SDO engine, copied exact grants, no rollback/retry |
 | Addressed NMT and bounds | [owner](../adapters/owner/CanBusOwner.cpp), [NMT](../adapters/canopennode/Nmt.cpp), [driver proof](adapters/twai_receive_time.md), [interval tests](../test/network_receive_time_test.cpp), [owner tests](../test/nmt_owner_test.cpp) | Tagged TX retirement and conservative receive interval; no exact-arrival claim |
-| Post-cycle/readiness acquisition | [RawEvidence.cpp](../examples/s2_bench/RawEvidence.cpp), [S2 controls](../examples/s2_bench/README.md) | 26 baseline plus30 readiness uploads/node; one-cycle map/heartbeat reversion, 607A/60FF reads equal to EDS defaults and mode0; no motion controller |
+| Post-cycle/readiness acquisition | [RawEvidence.cpp](../examples/s2_bench/RawEvidence.cpp), [S2 controls](../examples/s2_bench/README.md) | 26 baseline plus 30 readiness uploads/node; one-cycle map/heartbeat reversion, 607A/60FF reads equal to EDS defaults and mode0; no motion controller |
 | Specimen observation | [checkpoint](reports/2026-11-02_nmt_pdo_checkpoint.md), [raw TPDO trace](bench/20261102-nmt-pdo-tpdo1/rx.txt) | Node1 fixed map2 readback only; broader firmware/settings/persistence/samples remain gated |
 
 | Responsibility | Declaration / implementation | Real caller / test | Boundary |
@@ -227,7 +228,7 @@ remain excluded from installed core packages.
 | Responsibility | Declaration / implementation | Caller / focused test | Boundary |
 | --- | --- | --- | --- |
 | Checked source-specific interpretation | [State.h](../include/MotorControlCAN/profiles/lichuan_c/State.h), [State.cpp](../src/profiles/lichuan_c/State.cpp) | [Native preview](../examples/reads_preview/main.cpp), [owner-path tests](../test/drive_state_test.cpp), [installed consumer](../test/installed_consumer/main.cpp) | Reuses `getStateBlock` validity; preserves all five fields/times, unknown meanings and disagreement; no firmware qualification |
-| Enable/release transitions | [Reviewed source and transition table](drive_actions.md), [stage report](reports/prompt_30.md) | Pending actual action API/owner tests | No produced initial motion-state provenance for enabling; no documented release command, so the release table is measured only (prompt 57 `prepareRelease`); no unsupported API stubs |
+| Enable/release transitions | [Reviewed source and transition table](drive_actions.md), [stage report](reports/prompt_30.md) | [Enable](../test/enable_action_test.cpp) and [release](../test/release_action_test.cpp) through the owner | `prepareEnable` and `prepareRelease` require the applicable identity and state evidence. The measured release table does not establish standstill. |
 
 For the connected custom board, [the intake report](reports/2026-11-02_s2_bench_intake.md)
 maps actual EasyEDA schematic/PCB nets, USB identity and S2/P4 core compile
@@ -269,7 +270,7 @@ dirty-state delta. Its concrete proof navigation is separate from planned paths:
 
 | Responsibility | Declaration / implementation | Caller and focused check | Deliberate boundary |
 | --- | --- | --- | --- |
-| Copied transport queue, TX evidence and explicit retirement | [TwaiAdapter.h](../adapters/twai/TwaiAdapter.h), [TwaiAdapter.cpp](../adapters/twai/TwaiAdapter.cpp) | [Real owner fake integration](../test/twai_adapter_test.cpp) | Two total TX slots; same service store, no second receiver; RX drained before promotion |
+| Copied transport queue, TX evidence and explicit retirement | [TwaiAdapter.h](../adapters/twai/TwaiAdapter.h), [TwaiAdapter.cpp](../adapters/twai/TwaiAdapter.cpp) | [Real owner fake integration](../test/twai_adapter_test.cpp) | `CHANNELS + 2` shared CANopen TX slots and separate raw slots. RX precedes promotion. One SDK frame can be active. |
 | Pinned SDK callbacks, Classical framing and node destruction | [IdfTwaiDriver.h](../adapters/twai/IdfTwaiDriver.h), [IdfTwaiDriver.cpp](../adapters/twai/IdfTwaiDriver.cpp) | [Actual shim with SDK fakes](../test/twai_driver_test.cpp), [SDK compile target](../test/twai_sdk_compile/main/CMakeLists.txt), [compile command](../scripts/check_twai_sdk.py) | Reviewed S2/S3 IDF 5.5.5; one SDK active frame; ISR copies into internal RAM, no routing; old node never restarted |
 
 [SDK source hashes/evidence](adapters/twai_sdk.md) and [stage report](reports/prompt_27.md)
@@ -286,7 +287,7 @@ to the same driver/adapter and focused tests above.
 | --- | --- | --- | --- |
 | Shared controller/application assembly | [FirmwareProbe.h](../examples/common/FirmwareProbe.h), [implementation](../examples/common/FirmwareProbe.cpp) | [Firmware fake integration](../test/firmware_probe_test.cpp), common owner task | Borrows sole service store; explicit configuration, owner-first service and clock-fault retirement |
 | USB/UART/time callbacks | [EspProbePlatform.h](../examples/common/EspProbePlatform.h), [implementation](../examples/common/EspProbePlatform.cpp) | [S3 SDK fakes](../test/esp_probe_platform_test.cpp), [S2 SDK fakes](../test/esp_s2_probe_platform_test.cpp) | Same-task/core single-byte I/O; S2 exclusive UART0, S3 USB; signed 64-bit time, retained errors |
-| Pinned startup / board configuration | [EspProbeMain.h](../examples/common/EspProbeMain.h), [implementation](../examples/common/EspProbeMain.cpp), [FirmwareBoard.h](../examples/common/FirmwareBoard.h) | [Arduino entry](../examples/probe_cli/main.cpp), [IDF entry](../examples/probe_idf/main/main.cpp) | One internal task; a configured image boots `INACTIVE` (prepare only, never start); target pin policy checked against the pinned SDK constants; compile fixture CAN disabled |
+| Pinned startup / board configuration | [EspProbeMain.h](../examples/common/EspProbeMain.h), [implementation](../examples/common/EspProbeMain.cpp), [FirmwareBoard.h](../examples/common/FirmwareBoard.h) | [Arduino entry](../examples/probe_cli/main.cpp), [IDF entry](../examples/probe_idf/main/main.cpp) | One internal task. Compile fixtures disable CAN. Configured boards default to `INACTIVE` and can opt into [checked startup](firmware_examples.md#checked-startup-application-settings-and-reset-history). |
 | Transceiver silent input | [EspTransceiverPin.h](../examples/common/EspTransceiverPin.h), [implementation](../examples/common/EspTransceiverPin.cpp) | [S2 SDK fakes](../test/esp_s2_probe_platform_test.cpp), [firmware fake integration](../test/firmware_probe_test.cpp) | Application-owned GPIO; latches the level before enabling the output; reports the requested level only |
 | Test-only smoke hook | [FirmwareSmoke.h](../examples/common/FirmwareSmoke.h), [implementation](../examples/common/FirmwareSmoke.cpp) | [smoke runner](../scripts/s2_smoke.py), [firmware fake integration](../test/firmware_probe_test.cpp) | Only with `CONFIG_MOTORCONTROLCAN_SMOKE_HOOK`; one `G` starts the controller and reads identity on two nodes; no parser |
 | Actual source/link proof | [Shared source inventory](../examples/common/firmware_sources.json), [build checker](../scripts/check_firmware.py) | [Negative build-checker tests](../test/firmware_build_test.py), [CI](../.github/workflows/verify.yml) | Arduino/S3 IDF/shared S2 IDF/OPTAK smoke/S2 bench/isolated component builds; exact checkout inputs, target, compiler and reviewed `sdkconfig` values; Arduino S2 blocked by the console guard |
@@ -558,9 +559,9 @@ node table or production motion context.
 
 | Responsibility | Declaration / implementation | Actual caller / focused test | Deliberate CAN difference |
 | --- | --- | --- | --- |
-| Five finite native groups, exact typed raw output | [Tuning.h](../include/MotorControlCAN/profiles/lichuan_c/Tuning.h), [Reads.cpp](../src/profiles/lichuan_c/Reads.cpp) | [Installed consumer](../test/installed_consumer/main.cpp), [literal 33-row vectors](../test/tuning_test.cpp) | Native current/holding/filter/gain words retain unknown domains; no ESS ranges, torque inference or generic object accessor |
+| Five finite native groups, exact typed raw output | [Tuning.h](../include/MotorControlCAN/profiles/lichuan_c/Tuning.h), [Tuning.cpp](../src/profiles/lichuan_c/Tuning.cpp) | [Installed consumer](../test/installed_consumer/main.cpp), [literal 33-row vectors](../test/tuning_test.cpp) | Native current/holding/filter/gain words retain unknown domains; no ESS ranges, torque inference or generic object accessor |
 | Explicit loop setting and matched readback | Same Tuning header, [Settings.cpp](../src/profiles/lichuan_c/Settings.cpp) | Same consumer and fake-owner tests, existing settings regression | Reuse concrete reservation, possible-TX generation withdrawal and retained ACK/uncertainty; no state-changing preamble, writes to encoder or opaque tail |
-| Reviewed read/setting scope and accounting | [Single ledger](reference/lichuan_objects.json), existing checker/generator | Python negative fixtures, exact 95-address oracle | Only 2500 conditional setting scope is added; all generic descriptor writes stay gated; PDO/history/communication owners remain separate |
+| Reviewed read/setting scope and accounting | [Single ledger](reference/lichuan_objects.json), existing checker/generator | [Ledger tests](../scripts/check_lichuan_ledger_test.py), [generator tests](../scripts/generate_lichuan_objects_test.py) | Only 2500 conditional setting scope is added; all generic descriptor writes stay gated; PDO/history/communication owners remain separate |
 
 ## Ordinary application owner (prompt 23)
 
@@ -574,8 +575,8 @@ node table or production motion context.
 
 | Responsibility | Declaration / implementation | Actual caller / test | Deliberate boundary |
 | --- | --- | --- | --- |
-| Reserved urgent work, cancellation and producer invalidation | Same CanBusOwner header/implementation | [Adversarial owner suite](../test/can_bus_recovery_test.cpp), existing native consumer | One extra request/result slot; same two axis reservations; no synthetic stop driver |
-| External TX retirement, ingress epochs and finite recovery | Owner Transport callbacks and retained RecoveryCompletion | Same suite's queued-controller fake and two-node timelines | Local retirement never proves remote SDO/PDO freshness; real adapter obligations remain 27 |
+| Reserved urgent work, cancellation and producer invalidation | Same CanBusOwner header/implementation | [Adversarial owner suite](../test/can_bus_recovery_test.cpp), existing native consumer | One reserved request/result slot per SDO channel, independent of ordinary work |
+| External TX retirement, ingress epochs and finite recovery | Owner Transport callbacks and retained RecoveryCompletion | Same suite's queued-controller fake and two-node timelines | Local retirement cannot establish remote SDO/PDO freshness. See the [TWAI boundary](../adapters/twai/README.md). |
 
 ## Passive health and diagnostics (prompt 25)
 

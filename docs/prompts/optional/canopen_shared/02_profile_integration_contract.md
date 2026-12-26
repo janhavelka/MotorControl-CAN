@@ -70,8 +70,8 @@ Commit tooling, core/profile and application/console changes separately, each te
   identity) needs none; a later write or motion needs the identity its row names. The label,
   `Capabilities` and `DiscoveryCapabilities` grant nothing. The outcomes (CONFIRMED,
   UNCONFIRMED, CONTRADICTED), their admission precedence and the stop exemption are
-  [prompt 57](../../archive/v2/57_regular_drive_operations.md)'s Identity policy for every CANopen family;
-  the family supplies its references, candidate keys and model-scoped rules, and may refuse
+  defined in the [shared identity policy](#identity-policy) for every CANopen family.
+  Each family supplies its references, candidate keys and model-scoped rules, and may refuse
   more with recorded evidence, never admit more.
 - Tests with the correct label and wrong (another family's server), missing, unmatched or
   stale (after boot-up or rebinding) identity refuse dependent work with nothing sent; an
@@ -79,6 +79,39 @@ Commit tooling, core/profile and application/console changes separately, each te
   declaration and the result names every matching model; the reviewed stop stays admitted
   under each refusal. Assert exact traffic: selection and cached queries send nothing;
   a probe only its reviewed reads; recovery never appends enable, save, NMT, a stop or a write.
+
+### Identity policy
+
+This is the [original admission contract](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/57_regular_drive_operations.md?plain=1#L76-L132)
+for planned families. See [drive actions](../../../drive_actions.md) for
+the current CL86-C subset.
+
+Compare the binding's declared model and the application's candidate set
+against current observations and documented or measured references. A
+missing field, wrong width or aborted upload leaves a reference undecided.
+Record the live fields, matching models and reference bases, and whether
+the declared model matched. Only the declaration selects a profile.
+
+| Outcome | Test | Changing work |
+| --- | --- | --- |
+| CONFIRMED | The declared model matches. Every other candidate has references and all are decided non-matches. | Subject to the operation's own evidence gates. Uniqueness is limited to this candidate set. |
+| CONTRADICTED | Another candidate matches. The declared model has references and all are decided non-matches. | Refuse before transmission. |
+| UNCONFIRMED | Any other result, including a collision or missing reference. | Proceed only if a reference of the declared model matches. Report every match. |
+
+With no current outcome, refuse changing work. This covers enable, mode,
+motion, NMT and manufacturer-area downloads. Caller acceptance cannot
+replace a missing match. Report a firmware difference separately without
+turning it into a product mismatch. Keep the following exceptions narrow.
+
+- Bootstrap identity and state reads remain available. A targeted NMT
+  Enter Pre-operational may restore SDO access with fresh Stopped evidence
+  from heartbeat or node guarding unless identity is CONTRADICTED. Record
+  the reason. Otherwise leave recovery to the caller.
+- An explicit reviewed quick stop or halt still needs its own route,
+  generation and source-state checks. A later identity contradiction
+  retires other pending changes. Keep an already prepared or queued stop.
+  Report the conflict
+  without claiming standstill. NMT Stop has no such exemption.
 
 ### Capabilities and the common operation mapping
 

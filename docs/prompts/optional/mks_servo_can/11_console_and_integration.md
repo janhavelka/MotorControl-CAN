@@ -1,8 +1,8 @@
 # 11 — Console and multi-protocol integration
 
 Execute this stage under the [execution contract](execution_contract.md).
-Status: NOT STARTED. Run after the implemented subsets of 02b-10. Consumes [prompt 64](../../archive/v2/64_common_axis_interface.md)
-(seam S4) and [prompt 65](../../archive/v2/65_application_package.md) (seam S5). Reinspect the Lichuan
+Status: NOT STARTED. Run after the implemented subsets of 02b-10. Consumes [prompt 64](../../../reports/prompt_64.md)
+(seam S4) and [prompt 65](../../../reports/prompt_65.md) (seam S5). Reinspect the Lichuan
 and any other family's console, discovery and owner code before extending the 02b seam.
 
 ## Work

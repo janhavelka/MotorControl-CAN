@@ -2,13 +2,13 @@
 
 These entries record checkpoints through 2 November 2026, newest first. The [handoff](handoff_19_33/README.md) records subsequent implementation and bench work. For current coverage and remaining work, see the [driver progress table](../prompts/driver/PROGRESS.md).
 
-The [external coder handoff for19–22/29–33](../prompts/archive/handoff_19_33/README.md) divides the
+The [external coder handoff for19–22/29–33](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/handoff_19_33/README.md) divides the
 remaining work and mandatory prerequisite repairs into 22 executable packets,
 including explicit HIL diagnostics/reproduction and finite test authority. This
 is documentation prepared at 4ae93e3; none of those packets was executed while
 authoring it, and no implementation or qualification status is advanced.
 
-The [prompts 34-50 repair audit](../prompts/PROMPTSET_AUDIT.md) is now in the promptset and active under [COMMON.md](../prompts/COMMON.md) item 5. None of its work packets has started. Its findings were verified at `c329c7e`, before the S2 commits `7764c89` and `c643af8`; its note on changes since the baseline lists what to recheck.
+The [prompts 34-50 repair audit](../audit/PROMPTSET_AUDIT.md) is now in the promptset and active under [COMMON.md](../prompts/COMMON.md) item 5. None of its work packets has started. Its findings were verified at `c329c7e`, before the S2 commits `7764c89` and `c643af8`; its note on changes since the baseline lists what to recheck.
 
 The [NMT/TPDO checkpoint](2026-11-02_nmt_pdo_checkpoint.md)
 adds 26 successful uploads per node, node1 heartbeat read/write/read, qualified

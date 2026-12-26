@@ -6,12 +6,12 @@ and persistence APIs. Their implemented scope and firmware gates are recorded
 in [coverage](coverage.md); conditional host tests do not qualify every drive.
 The application owner lives in `adapters/owner`, with shared console/firmware
 and Python runners above it. See [getting started](getting_started.md) and
-[progress](prompts/PROGRESS.md) for usable paths and pending work.
+[progress](prompts/driver/PROGRESS.md) for usable paths and pending work.
 The [native ownership proof](../experiments/api_ownership/README.md) remains
 test-only. The registered production contrasts use the installed capability,
 ramp and outcome contracts; [the profile contract](profile_contract.md) separates
 those checks from the retained prototype fixtures. The [architecture plan](architecture_plan.md)
-describes intended layout, not an inventory of delivered files.
+describes the source layout and integration boundaries.
 
 The installed `MotorControlCAN::AxisSession` routes exact requests through a
 static table selected when the application binds an axis. The optional
@@ -28,11 +28,10 @@ single bus dispatch. [Common operations and profile responsibilities](profile_co
 | Application CAN owner | One RX dispatcher, time, reservations, queues, controller handoff, retained results and raw observations | Core plus selected protocol/controller adapters |
 | Shared probe application | Explicit selection, typed operations, CLI and bounded platform I/O; firmware startup and host runners use the same owner path | Public operations and the existing application owner |
 
-The application passes values between these layers; the core never calls upward
-into an owner, framework or SDK. There are no virtual profile bases, callbacks
-into an application from core operations, runtime plugin selectors, universal
-result getters or sequence-description languages. Profile-specific functions
-remain ordinary functions with concrete caller-owned contexts.
+The portable operations use caller-owned contexts and have no owner, framework
+or SDK dependency. The common `AxisSession` view calls the selected profile
+through its immutable `AxisProfileTable`. The application supplies the profile
+instance and keeps it alive while the view or its borrowed evidence is in use.
 
 Distinct contracts own distinct facts:
 
@@ -46,16 +45,12 @@ the bus owner with the concrete Lichuan session, and TWAI. The portable axis ope
 stay with the core. Firmware components select the SDK driver, and the example owns board setup and scheduling.
 
 The root `MotorControlCAN` target contains the installed common core and the
-Lichuan C profile, always built together. No selected-profile option exists; its
-only options select examples and the optional CANopenNode adapter. A core-only
-consumer means one that includes only core headers. The test-only `proof_contract` target contains `Contracts.h`, `Operations.h` and
-`Operations.cpp` and links that core. Neither includes nor links CANopenNode. Their source contains
-no allocation, clock acquisition, I/O, logging, retry, persistence or framework
-types. `api_fixtures` links only this target. Application storage and the optional
-stack bridge are compiled separately in `api_owner`. Test executables use host
-I/O to report failures; this does not extend the core's claims to an entire host
-process. Fixed storage/no allocation is established by source inspection, not
-a heap profiler or embedded measurement.
+Lichuan C profile, always built together. Applications can build examples and
+the CANopenNode adapter separately. Neither the core nor the test-only
+`proof_contract` target links CANopenNode. In the [test build](../test/CMakeLists.txt),
+`proof_owner` combines the prototype with the stack bridge for `api_ownership`
+and `sdo_adapter`. The installed core's fixed-storage guarantee does not extend
+to the test process or the application's choice of storage.
 
 The initial frame stores eight Classical CAN bytes, including independent
 standard/extended and data/RTR shape. CANopen service restrictions are enforced
@@ -75,14 +70,9 @@ fake N5/EPOS4 profiles or freeze struct byte layout as a binary ABI.
 Keep the synthetic I32 wire bounds/capabilities and the documentary ramp fixture
 dimensions profile-specific; they are not universal native representations.
 
-Prompt 9 replaces the duplicate numeric types and bounded arithmetic through
-production Units; prompt 10 replaces proof coordinate arithmetic with the
-[production axis/reference API](axis_contract.md). `ProofAxisConfig` adds only
-test capabilities and I32 wire bounds to that real configuration. Prompts
-13/15/23 extend the same owner/service storage boundary for transfers, network
-observations and application scheduling; they must not add competing client
-engines or result tables. Prompt 14 establishes reconciliation evidence. Native
-typed features and real motion sequences retain their existing prompt owners.
+The proof uses the production [units](units_status.md) and
+[axis/reference API](axis_contract.md). `ProofAxisConfig` adds test capabilities
+and I32 wire bounds. Applications use the production owner described below.
 
 The [source review](reports/prompt_6_source_review.md) and
 [prototype review](reports/prompt_6.md#source-refresh-and-review) distinguish
@@ -106,20 +96,20 @@ owns integration rules; hardware qualification remains separate.
 ## Application scheduling and local recovery
 
 [CanBusOwner](../adapters/owner/CanBusOwner.h) borrows the sole existing
-SdoClient and narrow synchronous controller callbacks. Six ordinary copied
-request/result slots, one urgent slot and two reservations add scheduling without another node table or CAN
-receiver. Logical-axis/physical-peer exclusion spans multiple operations;
+`SdoClient` and synchronous controller callbacks. Each channel has one
+reservation and one urgent request/result slot. Ordinary slots are shared.
+The [capacity set](can_owner.md#capacity-set) defaults to two channels and six
+ordinary slots. Logical-axis/physical-peer exclusion spans multiple operations;
 cyclic producer selection and per-channel serialization permit other nodes and
 passive traffic to progress. [The owner guide](can_owner.md) owns budgets,
 lifetimes, actual TX reports and settings configuration epochs. The compiled
 [consumer](../examples/owner_preview/README.md) and direct typed read/loop-setting
-tests use this ordinary path. Prompt 24 adds cancellation/invalidation, exact
-external-frame retirement and independently retained finite controller recovery.
-Local retirement cannot establish remote SDO/PDO freshness. No motion executor
-or future motion headers are introduced.
+tests use this ordinary path. The owner handles cancellation, invalidation,
+external-frame retirement and retained controller recovery. Local retirement
+cannot establish remote SDO/PDO freshness.
 
-Prompt 25 adds derived binding-local Health, interface Stats and eight copied
-diagnostic records in this same application class. [The owner contract](can_owner.md#passive-communication-health)
+The owner also maintains binding-local `Health`, interface `Stats` and
+`TRACE_CAPACITY` copied diagnostic records. [The owner contract](can_owner.md#passive-communication-health)
 defines projection and reset rules. Existing node/PDO provenance remains the
 source of freshness; diagnostic copies neither create a receiver nor become
 current node storage. Core packages acquire no lifecycle, clock or health policy.
@@ -127,7 +117,7 @@ current node storage. Core packages acquire no lifecycle, clock or health policy
 ## TWAI controller boundary
 
 The application-only [TWAI adapter](../adapters/twai/README.md) supplies the
-existing owner transport. The pinned S3 node driver owns one active SDK frame
+existing owner transport. The pinned S2/S3 node driver owns one active SDK frame
 and bounded ISR copies; the owner alone routes ingress. RX precedes TX promotion,
 and explicit recovery deletes old controller storage before creating a new node.
 No SDK types enter installed headers; no node/service table or CANopen engine is
@@ -138,7 +128,10 @@ firmware startup and physical qualification.
 
 [The firmware assembly](firmware_examples.md) borrows the same service store and
 constructs the existing owner, application and transport exactly once. Both SDK
-entry points create the same pinned internal task. Clock acquisition, USB byte
+entry points create the same pinned internal task. Clock acquisition, USB or UART
 callbacks and scheduling remain application code; the installed core is unchanged.
 A failed clock invalidates at the owner's last accepted time before attempting
-local retirement. No startup selection, request or automatic recovery exists.
+local retirement. Compile fixtures keep CAN disabled. A configured board can
+start the controller and run finite reads with `startup start` or the explicit
+[checked startup option](firmware_examples.md#checked-startup-application-settings-and-reset-history).
+Neither starts motion.

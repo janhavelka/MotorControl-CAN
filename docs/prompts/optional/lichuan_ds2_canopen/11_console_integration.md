@@ -48,7 +48,7 @@ rows 23, 24, 40-44, 53, 64, 68, 70 and 75 apply.
 3. Axis table. Add DS2's row to the [common axis table](../../../profile_contract.md#common-axis-operations) and
    pass its session and owner tests; common verbs then dispatch by the bound profile with unchanged grammar and units.
    Torque stays a `ds2` native route unless a reviewed common torque intent exists.
-4. Node table and startup. For [prompt 75](../../archive/v2/75_runtime_node_table.md) and [prompt 70](../../archive/v2/70_startup_settings_reboot.md)
+4. Node table and startup. For [prompt 75](../../../reports/prompt_75.md) and [prompt 70](../../../reports/prompt_70.md)
    entries, the expected product identity of a DS2 node is its model's claim set and identity outcome (execution
    contract), not one value. Extend their identity check with the shared comparison, through their owners, rather
    than adding a DS2-only startup path. Startup verifies and reports; it enables, homes or writes nothing by default.
@@ -65,10 +65,10 @@ rows 23, 24, 40-44, 53, 64, 68, 70 and 75 apply.
 7. Traffic observation. Debug copies decode DS2 frames by the admitted profile and node; an unassociated frame stays
    raw. Passive observers never consume owner RX or block service under console pressure.
 8. Timing guards. Service timeouts, deadlines and freshness guards are per node and per profile
-   ([prompt 73](../../archive/v2/73_timing_freshness_guards.md)): DS2 nodes get their own documented defaults, optional and
+   ([prompt 73](../../../reports/prompt_73.md)): DS2 nodes get their own documented defaults, optional and
    settable, with no SDO response time, boot time or PDO period taken from Lichuan C measurements (none is
    documented for DS2).
-9. Packaging. After [prompt 65](../../archive/v2/65_application_package.md), follow its component layout; vendor material stays out
+9. Packaging. After [prompt 65](../../../reports/prompt_65.md), follow its component layout; vendor material stays out
    of every export. Measure DS2 context sizes, owner capacities (`MOTORCONTROLCAN_SDO_CHANNELS`, PDO routes) and RAM or
    stack differences on the firmware targets.
 10. FieldCore-node. Record its current CAN consumer boundary read-only and any future integration need; no edit and

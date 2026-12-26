@@ -22,9 +22,9 @@ The page-by-page audit behind this guide is the [units re-audit](reports/2026-11
 | Finer speed | No finer-speed object or unit is documented in the retained manuals/EDS; the implemented profile uses whole rpm |
 | Ramp unit | A time in milliseconds, 0..2000, not an acceleration (documented, EN86 p11, p13) |
 | Ramp meaning | Time from rest to the commanded speed: documented as a figure only (EN86 p11) and measured for starts from rest (348 position runs in both directions, 314 velocity runs); a change between two speeds also takes the whole ramp time (7 runs); deceleration and homing ramps remain unresolved |
-| Position unit | Command pulses, ±1,000,000 (documented, EN86 p11); a visual quarter-turn for 250 pulses on one specimen at `2201=1000` supports an approximate scale, not a qualified precise counts/turn relation |
+| Position unit | Command pulses, ±1,000,000 (documented, EN86 p11); at `2201=1000` the [December camera trials](bench/20261209-attended/README.md) measured about 100 turns per +100,000 pulses on both specimens |
 | Unit conversion in the drive | No CiA402 factor objects at `6091`, `6092`, `608F`, `6096`, `6097`, `60A8` or `60A9` appear in the EDS; no configurable native conversion is established |
-| Reported position rate | `6064` rate fits 0.992 × the nominal whole-pulse rate at `2201=1000`; physical shaft speed and cause remain unmeasured |
+| Reported position rate | At `2201=1000`, both `6064` and the camera gave about 297.6 rpm at 300 commanded. The cause of the shortfall is unknown. |
 | Negative velocity | Ordinary admission needs `reverseQualified`, which no retained record states; the separate attended reverse probe has recorded negative feedback without qualifying physical direction |
 
 ## Native units
@@ -40,7 +40,7 @@ The page-by-page audit behind this guide is the [units re-audit](reports/2026-11
 | `606C` | Actual speed | Signed rpm, read in 2 rpm steps at cruise | I32, read only | measured, [re-audit](reports/2026-11-13_units_reaudit.md) section 3 |
 | `6083`, `6084` | Acceleration and deceleration time | Milliseconds | U32, 0..2000 | documented, EN86 p11, p13 |
 | `609A` | Homing acceleration and deceleration time (one value) | Milliseconds | U32, 0..2000 | documented, EN86 p13 |
-| `2201` | Subdivision | Pulses per turn (inferred; approximate visual scale at 1000) | U16, 0..65535 (p11) against 400..51200 (p18) | documented range, EN86 p11, p18; conflict Q04 |
+| `2201` | Subdivision | Pulses per turn (inferred, with camera observations at 1000) | U16, 0..65535 (p11) against 400..51200 (p18) | documented range, EN86 p11, p18; conflict Q04 |
 | `2501` | Encoder resolution | Not stated; the specimens read 4000 with a 1000-line encoder | U16 | documented, EN86 p19 and p3 |
 
 The EDS has no maximum-speed, polarity or quick-stop deceleration object at `6080`, `607F`, `607E` or `6085`.
@@ -123,9 +123,13 @@ What this means for an application:
   at whole nominal pulse rates. Physical distance additionally requires an independently established scale.
 - At `2201=1000`, choose rpm that are multiples of 3 when the extra truncation matters (inferred from the measured
   model).
-- The drive's clock is not the cause as far as can be seen: its heartbeat and PDO timers run within 0.04 % of the host
-  clock (measured). A separate motion time base, or a difference between `2201` and the pulses the drive really uses
-  per shaft turn, are not excluded. Counting shaft turns over a +100,000 pulse move would separate the two.
+- Heartbeat and PDO timers ran within 0.04 % of the host clock in the November
+  measurements. The [9 December camera trials](bench/20261209-attended/README.md)
+  separated shaft speed from reported counts at one operating point.
+  At `2201=1000` and 300 rpm commanded, runs 032 and 064 measured cruise
+  speeds of 297.60 and 297.58 rpm on nodes 1 and 2. This confirms the
+  shortfall at the shaft for these runs. Its cause and behavior at other
+  settings remain open.
 - `606C` is too coarse to see this: at cruise it reads in 2 rpm steps (296, 298 or 300 at 300 rpm; 5 or 7 at 6 rpm).
   The `6064` slope resolves reported count rate more finely; it still does not independently measure shaft speed.
 
@@ -146,8 +150,8 @@ No retained Lichuan document states a pulse or step frequency limit for this dri
 manuals, the EDS and the product page were searched). The CL86-C has no pulse input; the 200 kHz or 500 kHz limits
 typical of pulse-input drives describe their input stage and are not in any retained source for this model. The
 nominal internal pulse rate is rpm × `2201` / 60: 50,000 pulses/s at 3000 rpm with `2201=1000`, but 2.56 million at
-`2201=51200` (inferred arithmetic). Whether the drive has an internal ceiling is what prompt 59's subdivision grid
-measures. The only documented speed-related failure is the position out-of-tolerance alarm (`603F=FF05`), whose listed
+`2201=51200` (inferred arithmetic). The subdivision trials below did not establish a hardware ceiling.
+The only documented speed-related failure is the position out-of-tolerance alarm (`603F=FF05`), whose listed
 causes include "Too fast" (documented, EN86 p20).
 
 **Measured on 2026-11-13** ([bench report](reports/2026-11-13_velocity_limits_and_fault_recovery.md), two specimens,
@@ -261,9 +265,12 @@ it), the curve between the samples, and the cause of the rate shortfall and the 
 
 ## Positions
 
-`607A` is in command pulses (documented). At `2201=1000`, node 1's visually observed quarter turn for 250 pulses
-supports approximately 1000 pulses/turn; it cannot resolve the 0.8 % scale question. Under that assumed relation,
-the ±1,000,000 range is ±1000 motor turns; at `2201=51200` it would be about ±19.5 turns (inferred).
+`607A` is in command pulses (documented). At `2201=1000`, +100,000 pulses produced about 100 turns
+counterclockwise viewed from the shaft end on both tested drives. The
+[camera record](bench/20261209-attended/README.md) gives +100.000 turns
+for node 1 and +100.03 for node 2 with the earlier estimator. Under that
+scale the ±1,000,000 range is ±1000 motor turns. At `2201=51200` it would
+be about ±19.5 turns if the same relation applies (inferred).
 With the illustrative 5 mm screw one pulse would be 0.005 mm at `2201=1000`. The library converts steps, full
 steps, encoder counts, turns, degrees, radians and millimetres to pulses exactly, with a stated rounding
 ([units and status](units_status.md), [axis contract](axis_contract.md)). The retained moves ended at their reported
@@ -377,22 +384,11 @@ The example console mirrors the API ([CLI contract](cli_contract.md)):
   `move ramps`, `move retarget` and `velocity change` on such an operation are refused before any frame
   (`RAMP_CHANGE`), and a retarget or velocity change takes no `RAMP` of its own.
 
-## What prompts 59 and 60 add
+## Evidence and limits
 
-[Prompt 59](prompts/archive/v2/59_velocity_range_direction.md) measures the drive: a full-range ladder in both modes up to
-3000 rpm and an attended probe above it, a pulse-rate grid at `2201` = 1000, 4000, 10000, 25600 and 51200 (so whether
-rpm stays motor rpm and where any pulse ceiling lies), the ramp law (time to speed and stop distance at several rpm and
-ramp pairs), the delivered-to-commanded speed ratio at every step (so the 0.992 at high speed and at other
-subdivisions), and negative `60FF`. Its results update this guide.
-
-[Prompt 60](prompts/archive/v2/60_user_units.md) adds the missing host conversions, in the style of the CiA402 factor group:
-acceleration and deceleration in user units per second squared (mm/s², turns/s², deg/s²) converted per request to
-whole milliseconds using the integer rpm actually sent, with the rounding stated and the effective acceleration
-reported; speeds in user units for position, velocity and homing; and console forms such as
-`move ID absolute 12.5mm speed 20mm/s accel 100mm/s2` that call the API only. Ramps under 1 ms or over 2000 ms are
-refused, never clamped. Prompt 59 did not record the ramp law; prompt 60 measured it from the retained records
-([ramp analysis](bench/20261127-p60-ramp-analysis/README.md)); its conversion (see "Ramps") covers only the measured
-boxes (starts from rest), and the [prompt 60 report](reports/prompt_60.md) lists the cases that stay refused.
-
-Neither prompt will hide the 0.992 or the truncation: the library keeps reporting what it sent, and the measured
-behavior is documented beside it.
+The [range trials](reports/2026-11-13_velocity_limits_and_fault_recovery.md)
+and [reverse runs](reports/2026-11-16_hil_campaign.md) cover specific commands,
+settings and specimens. The [ramp analysis](bench/20261127-p60-ramp-analysis/README.md)
+supports the [start-from-rest conversions](#ramps) within the stated ranges.
+The [user units report](reports/prompt_60.md) lists the remaining refusals.
+Keep the effective command separate from measured shaft speed.

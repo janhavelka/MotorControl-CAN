@@ -6,6 +6,10 @@ __pycache__/
 /dist/
 /.pio/
 
+# PlatformIO generates these files with machine-specific SDK and build paths.
+/.vscode/c_cpp_properties.json
+/.vscode/launch.json
+
 # ESP-IDF build output that idf.py writes next to any example or project.
 # sdkconfig.defaults* and any committed sdkconfig.ci stay tracked.
 build*/

@@ -3,7 +3,7 @@
 ## State on 2026-12-26
 
 The milestone is a tested CL86-C library with a portable core, a CAN
-adapter and reproducible hardware procedures. Use the [eight driver packages](prompts/driver/README.md)
+adapter and reproducible hardware procedures. Use the [driver packages](prompts/driver/README.md)
 and [progress](prompts/driver/PROGRESS.md) for execution. The [version 2 archive](prompts/archive/v2/README.md)
 preserves the previous 57 complete, 17 partial and four pending verdicts.
 The [backlog](backlog.md) records issues, including [optional work](prompts/optional/README.md)
@@ -27,7 +27,7 @@ job storage, watchdogs and system qualification.
 
 ## Firmware baseline
 
-The [latest S2 run](bench/20261217-clocked/README.md#timing-in-run-1101)
+The [17 December timing trial](bench/20261217-clocked/README.md#timing-in-run-1101)
 used `429aa761` and the [second cold restart](bench/20261217-clocked/README.md#second-restoration)
 restored both baselines. All 190 communication entries and 44 readiness
 reads matched. This fixture evidence does not establish support on other
@@ -120,5 +120,5 @@ release tags or package publication.
 
 Historical audit and implementation reports remain linked from the
 [archive](prompts/archive/v2/README.md) and the [documentation index](README.md). The
-former stage numbering is retained in [SPLIT_MAP](prompts/archive/v2/SPLIT_MAP.md); do not
+former stage numbering is retained in [history](prompts/archive/v2/history.json); do not
 restore its old catch-all assignments.

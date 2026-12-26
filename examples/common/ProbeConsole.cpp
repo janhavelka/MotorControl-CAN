@@ -3,7 +3,6 @@
 #include "CanRuntimeMotion.h"
 #include "ProbeConsoleText.h"
 #include <MotorControlCAN/Version.h>
-#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <limits>

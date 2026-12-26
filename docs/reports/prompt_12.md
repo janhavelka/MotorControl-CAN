@@ -180,7 +180,7 @@ resulting commit ID there.
 
 ## Follow-up review
 
-[Prompt 12](../prompts/archive/v2/12_object_generation.md) · 29 October 2026 · Reviewed revision `67e72226f3860c4a6ad8edbc7383ce6166ab08b1`
+[Prompt 12](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/12_object_generation.md) · 29 October 2026 · Reviewed revision `67e72226f3860c4a6ad8edbc7383ce6166ab08b1`
 
 Implementation diff `1356cff..67e7222`.
 

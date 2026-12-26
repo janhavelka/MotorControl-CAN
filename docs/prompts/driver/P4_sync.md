@@ -92,7 +92,7 @@ and both 86C manuals pp. 11–12, 15–16. Check the actual map on each unit.
 Run `pdo_configuration`, `pdo_observations`, `pdo_experiment`,
 `probe_commissioning_app`, `sync`, `sync_owner`, `probe_sync_console`,
 `sync_watch_contract`, `paired_motion` and `group_stop`. Reconcile the
-[P7](P7_coverage.md) assignments in the P4 report. Provide example commands,
+[P7](../../reports/P7.md#inventory-at-30b976e4) assignments in the P4 report. Provide example commands,
 capture references and results per map, identifier change, timer, feedback,
 start and stop capability. Keep unsupported features closed.
 Record exact missing observations for unresolved claims. A common

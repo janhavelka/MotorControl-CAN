@@ -93,7 +93,7 @@ and update [its progress row](PROGRESS.md) with the results.
 Run `move_absolute`, `move_relative`, `move_angle`, `move_commanded`,
 `lichuan_motion_parity`, `lichuan_axis_profile`, `velocity`, `velocity_owner`,
 `acceleration_ramp`, `velocity_change`, `move_replacement`, `record_checks`,
-`reviewed_records` and `record_console`. Reconcile the [P7 assignments](P7_coverage.md)
+`reviewed_records` and `record_console`. Reconcile the [P7 assignments](../../reports/P7.md#inventory-at-30b976e4)
 in the P2 report. Record the supported range, measured error and stop
 outcome per case. Document ignored changes, unsupported requests or missing
 instrumentation separately. A successful write alone cannot establish

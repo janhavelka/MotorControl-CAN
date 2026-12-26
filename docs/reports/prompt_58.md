@@ -7,7 +7,7 @@ remains closed after [P2](P2.md#separate-8-december-decisions).
 ## Starting point
 
 - Starting revision: `8a27d58a` on `main` (equal to `origin/main`).
-- Prompt: [58_measured_records.md](../prompts/archive/v2/58_measured_records.md), read in full.
+- Prompt: [58_measured_records.md](https://github.com/janhavelka/MotorControl-CAN/blob/dccf454a974f3198655626e66a943965b891286b/docs/prompts/archive/v2/58_measured_records.md), read in full.
 - Consumed artifacts: prompt 42 (Complete) and prompt 57 (Partial, software complete at `fd73d198`, CI 45472978832):
   `EnableGate::MEASURED`, `IdentityValues`/`checkIdentity` (`Reads.h:239, 311, 321`), `IdentityReference` and
   `ActionOptions::identityReference` (`Actions.h:96-109`), and the console commands of [report 57](prompt_57.md).

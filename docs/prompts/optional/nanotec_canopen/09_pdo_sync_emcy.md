@@ -3,7 +3,7 @@
 Execute this stage under the [execution contract](execution_contract.md).
 Status: NOT STARTED. Runs after 03. NT-D02, D07, D09, D16 and D30 apply. Reuse `Pdo.h`, `PdoState.h`,
 `Network.h` and `Sync.h` with a Nanotec `PdoProfile`; fork nothing. See
-[sync.md](../../../sync.md) and [prompt 51](../../archive/v2/51_sync_producer.md).
+[sync.md](../../../sync.md) and [prompt 51](../../../reports/prompt_51.md).
 
 ## Work
 

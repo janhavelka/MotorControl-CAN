@@ -1,6 +1,6 @@
 # P7 communication evidence
 
-This is the P4 part of the [inventory](../prompts/driver/P7_coverage.md#inventory-at-30b976e4)
+This is the P4 part of the [inventory](P7.md#inventory-at-30b976e4)
 and a separate check of the services shared by several leads. The captures
 refer to the two CL86-C specimens on the OPTAK ESP32-S2 and TJA1051 bench
 at 1 Mbit/s, model `0400`, firmware `0200`, versions `0C/20` in hex.

@@ -108,17 +108,17 @@ The [review decisions](audit_application.md) record all five rounds from 19 Nove
 | S3 per-binding best-effort stop shape | Default deny in the S2 commit (02b), before any DS2 binding is admitted; 04 opts in DS2's shape under `DS-DEC-3` only with its every-state review |
 | S8 shared CiA 402 helpers | 04 reviews; only an identical, evidenced helper is extracted |
 | S4 axis table and session, S5 package components | Reuse the [session](../../../reports/prompt_64.md) and [components](../../../reports/prompt_65.md). Verify both consumers. |
-| S9 second protocol on one interface | Not needed: DS2 is CANopen; [prompt 63](../../archive/v2/63_mixed_protocols.md) stays its owner |
+| S9 second protocol on one interface | Not needed: DS2 is CANopen; [prompt 63](../../../reports/prompt_63.md) stays its owner |
 | S10 reviewed SDO reuse per binding | 02b lands or extends it; DS2 bindings keep `NONE` until a reviewed marker decision, separate from `DS-DEC-1` |
 | S11 host heartbeat producer, S12 RTR node guarding | Not needed: DS2 documents no `1016` consumer and no node guarding (DS-D32) |
 | S13 SYNC and NMT-broadcast side-effect admission | Default deny in the S2 commit (02b): no SYNC and no node-0 NMT on any interface with a DS2 binding, and no targeted NMT to a DS2 binding until 09 lands each row. The full gate is not claimed: DS2 documents no SYNC or NMT effect, so its bindings enter it as unknown and keep both refused (09, 11); until it lands DS2 shares no interface with another family |
 
 A family that reaches a seam first claims it in the canopen_shared table and implements it once; a later one extends
-it. Main-sequence prompts this family consumes or must stay compatible with: [57](../../archive/v2/57_regular_drive_operations.md)
+it. Main-sequence prompts this family consumes or must stay compatible with: [57](../canopen_shared/02_profile_integration_contract.md#identity-policy)
 (identity policy, which defines the identity outcomes and the vendor-object and motion rules both Lichuan family sets
 use, beside the [Lichuan C extensions contract](../lichuan_c_extensions/execution_contract.md); enable, release and
-mode select per profile), [60](../../archive/v2/60_user_units.md) (user
-units), [62](../../archive/v2/62_stop_line.md) (wired stop and host loss), [70](../../archive/v2/70_startup_settings_reboot.md) and
-[75](../../archive/v2/75_runtime_node_table.md) (expected product identity per node), [73](../../archive/v2/73_timing_freshness_guards.md)
-(optional guards) and [77](../../archive/v2/77_switch_ready_homing_limits.md) (limit and homing vocabulary).
+mode select per profile), [60](../../../reports/prompt_60.md) (user
+units), [62](../../../reports/prompt_62.md) (wired stop and host loss), [70](../../../reports/prompt_70.md) and
+[75](../../../reports/prompt_75.md) (expected product identity per node), [73](../../../reports/prompt_73.md)
+(optional guards) and [77](../../../reports/prompt_77.md) (limit and homing vocabulary).
 Follow the [family bench requirements](../canopen_shared/02_profile_integration_contract.md#family-bench-requirements).

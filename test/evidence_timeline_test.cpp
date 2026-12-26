@@ -530,7 +530,6 @@ struct ActionObserveRig {
     L::ReadTarget current = target();
     C::SdoTransfer work;
     bool download = false;
-    uint64_t latest = 0;
     ActionObserveRig(unsigned variant, const L::ReadOptions& o) {
         uint64_t now = ACQUIRED;
         const C::SdoCompletion control = controlWord(0x000f, now + 1, now + 2);

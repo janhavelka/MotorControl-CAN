@@ -2,7 +2,7 @@
 
 Execute this stage under the [execution contract](execution_contract.md).
 Status: NOT STARTED. Run after 03-05 and after 08 has landed its `SettingsContext`. MK-D16, D19, D25 and D37 are
-central. Use [prompt 77](../../archive/v2/77_switch_ready_homing_limits.md)'s protocol-neutral limit, origin and outcome vocabulary
+central. Use [prompt 77](../../../reports/prompt_77.md)'s protocol-neutral limit, origin and outcome vocabulary
 where it has landed;
 the MKS input functions and reactions stay in this profile. Review the original homing pages (MK109 p.14-15, p.27-28,
 p.65-77), not only the extracts.

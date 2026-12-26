@@ -15,8 +15,9 @@ drive fact), **practice** (general engineering practice, not Lichuan evidence).
 - The standard CANopen tool for this, a drive-side heartbeat consumer with a reaction, does not exist in this drive's
   object dictionary (documented, EDS).
 - The usual protection is a wired stop line that is energized to run, gated by a hardware watchdog, into each drive's
-  stop input (practice). [Prompt 62](prompts/archive/v2/62_stop_line.md) added the drive-side API and the `StopLine` example
-  (host-tested; the bench trials wait for the wiring); [prompt 69](prompts/archive/v2/69_application_io_watchdog.md) adds the watchdog-chip and I/O examples.
+  stop input (practice). The [drive input API and `StopLine` example](reports/prompt_62.md)
+  and the [watchdog and I/O examples](reports/prompt_69.md) have host tests.
+  The wired trials remain open.
 - The ESP32's own watchdogs reset the MCU, but a reset alone does not stop a drive.
 
 ## What the Lichuan drive offers
@@ -28,7 +29,7 @@ drive fact), **practice** (general engineering practice, not Lichuan evidence).
 | Abort connection option `6007` (motor reaction to a lost host) | Absent | EDS (documented) |
 | Quick-stop, shutdown, disable and fault reaction options `605A`, `605B`, `605C`, `605E` | Absent; only the halt option `605D` exists | EDS (documented) |
 | Producer heartbeat `1017` (the drive sends its own heartbeat) | Present, default 0 (off) | EDS (documented); [backlog D10](backlog.md) |
-| RPDO event timer `1400:05` | Present and set to 1000 on the bench drives. CiA 301 lets a receiver use it as a deadline for incoming RPDOs; whether the Lichuan reacts to a missing RPDO is unknown | [Prompt 51](prompts/archive/v2/51_sync_producer.md) trial a2 (open) |
+| RPDO event timer `1400:05` | Present and set to 1000 on the bench drives. CiA 301 lets a receiver use it as a deadline for incoming RPDOs; whether the Lichuan reacts to a missing RPDO is unknown | [Prompt 51](reports/prompt_51.md) trial a2 (open) |
 | NMT Stop sent by another node | Not a motor stop. A released node changed neither state nor position; a node running at 6 or 30 rpm in velocity mode kept its speed through NMT Stopped and Pre-operational until an SDO quick stop (4 of 4) | Measured 2026-11-06 ([backlog D15](backlog.md)) and 2026-11-16 ([M14](reports/2026-11-16_hil_campaign.md#m14-nmt-stop-during-a-slow-velocity-run-route-velocity-nmt)) |
 | DI stop (function 5) and emergency stop (function 6) | Documented input functions; the reaction (ramp, final state, alarm, what re-enabling needs) is not documented | EN86/ZH86 p8 (documented); [I/O guide](io_settings.md); [backlog M15](backlog.md) |
 | Safe torque off (STO) input | None documented | Manuals and product page (documented by absence) |
@@ -157,7 +158,7 @@ Not verified: ESP32-S2/S3 boot time and each pin's reset-default pull; the SP706
 
 - The installed core drives no pins, owns no timers and runs no background task. It never enables, replays motion or
   clears a fault after a boot-up, a reset or a recovery, and it keeps an unconfirmed command uncertain.
-- Library API ([prompt 62](prompts/archive/v2/62_stop_line.md), host-tested): `LICHUAN_C::prepareStopInput` builds the complete
+- Library API ([prompt 62](reports/prompt_62.md), host-tested): `LICHUAN_C::prepareStopInput` builds the complete
   DI candidate that puts function 5 or 6 and its polarity bit on one terminal and keeps the other six, for the
   ordinary volatile `prepareIoSettings` write and readback; `getStopInputs` decodes which terminals hold a stop
   function; `getStopInputLevels` joins that with a state read's `2101` on the same node epoch. The application sets

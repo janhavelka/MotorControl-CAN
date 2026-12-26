@@ -160,7 +160,6 @@ class Run:
         self.backend = backend
         self.clock = clock
         self.directory = directory
-        self.end_wall = end_wall
         # Select the wall-clock target once. Later clock corrections must not
         # extend the admitted campaign or its port-enumeration budget.
         self.deadline = clock.monotonic() + max(0.0, (end_wall - clock.wall()).total_seconds())

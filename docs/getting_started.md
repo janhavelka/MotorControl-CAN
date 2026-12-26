@@ -6,7 +6,7 @@ targets, logical endpoint and binding identity, Classical CAN frame validation,
 CANopen SDO, NMT, SYNC and PDO values, the common axis interface (`AxisSession.h`) and
 the Lichuan C profile. The profile provides typed reads and settings and conditional
 drive operations; the
-[progress table](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/prompts/PROGRESS.md)
+[progress table](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/prompts/driver/PROGRESS.md)
 records the scope and gates of each. The package name is `MotorControl-CAN`; the C++
 namespace, include directory, CMake package and target are `MotorControlCAN`, with
 imported target `MotorControlCAN::MotorControlCAN`. Version `0.1.0` describes this
@@ -201,7 +201,9 @@ explicit configuration and pinned IDF 5.5.5. Host callback fakes and its separat
 SDK static-archive compile do not require CAN hardware. It is excluded from the
 installed core. [Shared Arduino and native-IDF examples](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/firmware_examples.md)
 provide pinned compile-only builds and require explicit board/controller facts.
-Default fixtures keep CAN disabled; startup makes no drive selection/request.
+Compile fixtures keep CAN disabled. A configured board can opt into checked
+startup, which opens CAN and reads the configured drives. See the firmware
+guide before connecting a controller.
 The compile gates flash no firmware and test no physical motor. Separate
 S2 specimen campaigns are retained in the [bench record](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/hardware_bench.md);
 they do not qualify another platform or firmware.

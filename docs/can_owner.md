@@ -602,7 +602,7 @@ remote frames or retire another producer's pending remote TX. Reconciliation
 still needs the independent evidence below. No real SDK queue retirement,
 firmware behavior or hardware service-gap guarantee is claimed by host fixtures.
 
-The [reconciliation evidence contract](canopen_services.md#unsupported-reopening-and-required-evidence)
+The [reconciliation evidence contract](canopen_services.md#settling-and-reopening-a-route)
 still requires actual retirement/freshness evidence; local tokens cannot resolve
 identical delayed SDO replies. Q20 leaves Lichuan read effects unestablished.
 The DEC-1 accepted list is owner risk acceptance, not evidence; reads are not
@@ -869,7 +869,7 @@ recovery facts. A TX trace records enqueue acceptance; a TX_REPORT copy records
 the distinct actual transmission report. Native retained histories
 remain available independently through the adapter's documented bounded stores.
 
-The owner stores eight complete records without heap allocation. Full history
+The owner stores `TRACE_CAPACITY` complete records (24) without heap allocation. Full history
 overwrites the oldest copy and leaves ordinary/urgent work and receive dispatch
 running. Taking a diagnostic does not release the canonical terminal. Clearing
 statistics preserves buffered records; consuming records is the explicit owner
@@ -930,13 +930,11 @@ ambiguous SDO session or qualify a reused PDO route.
 
 Prompt42 adds an optional application-only `ProbeMotion` over the existing registered
 `AxisSession`. It retains one ordinary operation and independent normal/fast stops;
-ordinary work cannot overwrite a terminal before explicit release. The console has
-two ordinary, one HALT, one QUICK_STOP and one host-recovery correlation. Stop output
-has one complete-record slot per kind, independent of the two ordinary and two local
-control reply slots. Invalid/refused stops use ordinary output; diagnostics cannot
-occupy these reserves. Owner capacities, receive routing and work budgets are unchanged.
-[The CLI contract](cli_contract.md#finite-motion-and-actions-prompt-42) owns the exact
-budget, component-evidence, cancellation and delivery rules instead of a second table.
+ordinary work cannot overwrite a terminal before explicit release. The console reserves
+normal and fast stop output per axis, independently of ordinary replies. Group
+stop and host recovery each have a separate correlation. See the
+[CLI contract](cli_contract.md#finite-motion-and-actions-prompt-42) for capacities,
+component evidence, cancellation and delivery rules.
 `followHostConfiguration` advances only an idle checked existing reservation and
 withdraws old current controlword evidence; it preserves terminals and fences.
 `followSelectionConfiguration` follows only the selected session's exact epoch and
@@ -949,8 +947,8 @@ use one independent retained request and transport slot. The [SYNC contract](syn
 specifies urgent precedence, the processing cutoff, foreign-producer conflict and
 explicit rearming after retirement. `resolveSyncConflict` records external
 resolution evidence; it performs no network reset and never arms automatically.
-The TWAI adapter now reserves CHANNELS+2 entries (SDO channels, NMT, SYNC), with
-one actual SDK frame active. Receive evidence remains independent of console output.
+SDO, NMT, SYNC and RPDO share `CHANNELS + 2` TWAI transmit slots.
+Raw frames have separate slots. Only one SDK frame can be active. Receive evidence remains independent of console output.
 Passive SYNC detection does not short-circuit configured heartbeat/PDO dispatch;
 route collisions inhibit local production while ordinary reset and sample evidence
 still reach the service layer. The shared helper rejects stale owner/schedule time
@@ -978,7 +976,8 @@ unused owner token. A caller identifies a result by source, request ID and token
 repeatedly and take it once. Each source owns its request ID namespace.
 
 Four ordinary commands may wait. Six ordinary result slots allow active and completed requests
-to coexist. HALT and fast stop have separate reserved slots on each of the two axes. Group stop
+to coexist. Each of the `CAN_RUNTIME_AXES` lanes has separate HALT and fast stop
+slots. The lane count follows the configured SDO channel count with a minimum of two. Group stop
 and controller recovery each have their own slot. A stop cuts off older queued motion on its axis
 even if its result has already been taken. After stop and recovery selection, ordinary dispatch
 rotates by channel and preserves FIFO order on that channel. A checked standstill or the application's
