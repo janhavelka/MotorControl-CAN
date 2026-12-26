@@ -1033,7 +1033,9 @@ narrows prerequisites the application already named:
   velocity arming meets a bound velocity record. For the CL86-C bench product
   that path also checks the [exact forward trial](velocity.md#forward-trial-admission).
   The current `B` arming has no separate 4.5 s stop interval. A v1 record
-  alone cannot supply it or a current `2500` read. An otherwise matching
+  alone cannot supply it or a current `2500` read. DEC-1 excludes the
+  ordinary CONTROL read. The trial also requires an evidence age limit
+  covering seven service budgets for stop feedback. An otherwise matching
   record with different trial inputs is refused before TX (`RecordCheckError::TRIAL`).
 
 A bound record's refusals are the motion routes' own; `RecordCheckError` is their

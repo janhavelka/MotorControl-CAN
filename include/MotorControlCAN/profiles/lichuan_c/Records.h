@@ -450,7 +450,8 @@ Status checkRecordVelocity(const MeasuredRecord& record, const VelocityEvidence&
  * @param[in] loop Current getControl observation, null if absent.
  * @param[in] nowUs Monotonic admission time in microseconds.
  * @param[in] deadlineUs Exclusive cutoff on the same clock.
- * @param[in] options Same options as prepareVelocity, with a nonzero age limit.
+ * @param[in] options Same options as prepareVelocity. A positive response timeout and
+ * maximumAgeUs of at least seven service budgets are required for stop feedback.
  * @return OK for a match, checkRecordVelocity failure, or UNSUPPORTED with TRIAL.
  */
 Status checkForwardVelocityTrial(const MeasuredRecord& record, const VelocityEvidence& evidence,

@@ -19,6 +19,7 @@ static const char* scenario = "";
         }                                                                                          \
     } while (false)
 #include "ProbeMotion.h"
+#include "LichuanAxisProfile.h"
 #include "support/VelocityRig.h"
 
 namespace {
@@ -281,7 +282,7 @@ void useBindsAndSendsNothing() {
     CHECK(r.wire.sentCount == 0);
 }
 
-void forwardRecordWithoutLoop() {
+void forwardRecordTrial() {
     scenario = "the trial schedule and current loop are independent of v1 record bounds";
     RecordRig r;
     r.motion.attachRecords(r.records);
@@ -307,21 +308,85 @@ void forwardRecordWithoutLoop() {
     v.starts.reports[0].monitor = r.drive.monitor;
     loadAndUse(r, record, E::RecordSlot::VELOCITY);
     L::VelocityOptions o = r.velocityOptions(options(L::StopKind::QUICK_STOP));
+    o.service.responseTimeoutUs = 100000;
+    o.requiredStopBudgetUs = 8 * M::serviceBudgetUs(o.service.responseTimeoutUs);
     o.pollIntervalUs = 4000000;
     o.stopPollIntervalUs = 4500000;
     L::VelocityProfile ramps = profile();
     ramps.rampUpTimeMs = 200;
     const unsigned sent = r.wire.sentCount;
-    for (unsigned i = 0; i < 3; ++i) {
+    const char* reasons[] = {"schedule", "12 s", "stop cycle", "2500"};
+    for (unsigned i = 0; i < 4; ++i) {
         o.enableWindowUs = i ? 2000000 : 0;
         o.enableSpacingUs = i ? 300000 : 0;
+        o.maximumAgeUs = i == 2 ? 300000 : 1400000;
         CHECK(r.motion.setVelocityPrerequisites(r.state, r.identity, L::VelocityEvidence(), ramps, o));
         const M::Status s = r.motion.requestVelocity(request(30, i == 1 ? 11999999 : 12000000),
                                                     ramps, o.stopKind, r.now, r.now + 20000000);
         CHECK(!s && s.detail == int32_t(L::RecordCheckError::TRIAL));
-        CHECK(std::strstr(s.msg, !i ? "schedule" : i == 1 ? "12 s" : "2500"));
+        CHECK(std::strstr(s.msg, reasons[i]));
         CHECK(r.wire.sentCount == sent && !r.session.busy() && !r.motion.retained());
     }
+
+    // DEC-1 does not permit the ordinary console to acquire this group.
+    const M::Status ordinary = r.app.requestOrdinaryRead(L::ReadKind::CONTROL, r.now, r.now + DEADLINE, reads());
+    CHECK(!ordinary && ordinary.code == M::Err::UNSUPPORTED && ordinary.detail == int32_t(M::ReadError::READ_EFFECT));
+    CHECK(r.wire.sentCount == sent && r.app.readContext().state == M::ReadState::EMPTY);
+
+    // Independently exercise a firmware caller with an explicit, synthetic
+    // CONTROL acquisition. Use the same arguments for the check and session.
+    const M::FiniteVelocityRequest intent = request(30, 12000000);
+    L::VelocityEvidence evidence;
+    CHECK(L::makeVelocityEvidence(evidence, record, o.stopKind));
+    for (uint16_t mode = 1; mode <= 2; ++mode) {
+        r.drive.loopMode = mode;
+        L::DriverContext read;
+        const uint32_t op = r.session.beginOperation(r.now + DEADLINE, r.now);
+        CHECK(op && L::prepareControlRead(read, r.live, op, r.now, r.now + DEADLINE, reads()));
+        r.acquire(read.read);
+        L::ControlObservation control;
+        CHECK(L::getControl(read, r.live, r.now, o.maximumAgeUs, control) && control.loopModeRaw == mode);
+        const unsigned before = r.wire.sentCount;
+        const M::Status s = L::checkForwardVelocityTrial(record, evidence, intent, ramps, r.axis, r.state,
+            r.session.reservation(), r.identity, &control, r.now, r.now + 20000000, o);
+        CHECK(r.wire.sentCount == before && !r.session.busy());
+        if (mode == 1) {
+            CHECK(!s && s.detail == int32_t(L::RecordCheckError::TRIAL) && std::strstr(s.msg, "2500"));
+        } else {
+            CHECK(s);
+        }
+    }
+    O::LichuanAxisInputs facts;
+    facts.state = &r.state;
+    facts.identity = &r.identity;
+    facts.velocity = &evidence;
+    facts.velocityProfile = &ramps;
+    facts.velocityOptions = &o;
+    facts.axis = &r.axis;
+    O::LichuanAxisProfile selected(r.session, facts);
+    const M::Status prepared = M::AxisSession(selected).prepareVelocity(intent, r.now + 20000000, r.now);
+    if (!prepared)
+        std::fprintf(stderr, "forward preparation: %s (%d)\n", prepared.msg, int(prepared.detail));
+    CHECK(prepared);
+    const L::VelocityContext& run = r.session.velocityAction();
+    CHECK(run.evidence.gate == L::VelocityGate::MEASURED && run.evidence.record == evidence.record);
+    CHECK(run.options.enableWindowUs == 2000000 && run.options.enableSpacingUs == 300000);
+    CHECK(run.options.pollIntervalUs == 4000000 && run.options.stopPollIntervalUs == 4500000);
+    CHECK(run.stopDueUs == r.now + 12000000 && run.deadlineUs == r.now + 20000000);
+    r.drive.releaseOnStop = true;
+    while (r.session.busy() && r.now < run.deadlineUs)
+        r.tick();
+    if (run.state != M::ActionState::SUCCEEDED)
+        std::fprintf(stderr, "forward trial: %s (%d), elapsed %u us, cycles %u, running %u, stop %d, uncertain %d\n",
+                     run.status.msg, int(run.status.detail), unsigned(r.now - run.startedUs),
+                     run.observations, run.runningPolls, int(run.stopOutcome), int(run.uncertain));
+    CHECK(!r.session.busy() && run.state == M::ActionState::SUCCEEDED && run.runningObserved);
+    CHECK(run.stopOutcome == M::ActionOutcome::OBSERVED && !run.uncertain && !run.needsStop);
+    const L::ActionContext& stop = r.session.stopAction(L::StopKind::QUICK_STOP);
+    CHECK(stop.standstillObserving && stop.observations == 2 && stop.read.count == 7);
+    CHECK(stop.options.maximumAgeUs == 1400000 && stop.options.observationIntervalUs == 4500000);
+    CHECK(r.writes(0x60ff, 30) == 1 && r.writes(0x6083, 200) == 1 && r.writes(0x6084, 200) == 1);
+    CHECK(r.writes(0x6040, 0x000b) == 1);
 }
 
 void boundRecordLimitsAndOpensVelocity() {
@@ -628,7 +693,7 @@ int main() {
     loadValidatesTheWholeRecord();
     useBindsAndSendsNothing();
     boundRecordLimitsAndOpensVelocity();
-    forwardRecordWithoutLoop();
+    forwardRecordTrial();
     configurationAndRecoveryInvalidate();
     restartForgets();
     boundEnableAndMoveRecordsNarrow();

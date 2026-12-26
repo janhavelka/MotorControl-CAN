@@ -11,6 +11,9 @@ namespace LICHUAN_C {
 namespace Detail {
 using CANOPEN::overlaps;
 
+// MONITORS, STATUS and FEEDBACK together establish mode 3 released standstill.
+constexpr uint8_t VELOCITY_CYCLE_FIELDS = 7;
+
 // Name the first affected terminal when several protective inputs refuse the same start.
 const char* inputTerminalMessage(uint8_t mask) noexcept;
 

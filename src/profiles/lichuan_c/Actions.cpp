@@ -739,7 +739,7 @@ void publishStop(ActionContext& output, const AxisReservation& r,
     // Mode 3 is admitted only on a fresh running report after 000F (validateStop), so a later release
     // at standstill shows that this 000B acted (S18). Escalation follows 010F, which no record covers.
     output.standstillObserving = mode == 3 && kind == StopKind::QUICK_STOP &&
-                                 output.predecessorWord == 0x000f && ageCoversCycle(options, 7);
+                                 output.predecessorWord == 0x000f && ageCoversCycle(options, VELOCITY_CYCLE_FIELDS);
 }
 Status validateExplicit(const AxisReservation& r, const ReadContext& state, ActionKind kind,
                      uint32_t operation, uint64_t now, uint64_t deadline,

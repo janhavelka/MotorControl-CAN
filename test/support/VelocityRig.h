@@ -110,6 +110,7 @@ inline uint32_t valueOf(const M::Frame& value) {
 // mute suppresses replies after applying writes, preserving genuine unknown-write scenarios.
 struct Drive {
     uint16_t subdivision = 1000, errorCode = 0;
+    uint16_t loopMode = 1;
     uint8_t errorRegister = 0; // 1001 raw.
     uint8_t mode = 3;
     uint16_t status = 1, monitor = L::MONITOR_RELEASED;
@@ -230,7 +231,10 @@ struct Drive {
         case 0x603f: raw = errorCode; break;
         case 0x1003: size = sub ? 4 : 1; break;
         case 0x2500:
-            raw = 1;
+            raw = loopMode;
+            break;
+        case 0x2501:
+            raw = 1000; // Synthetic encoder resolution for the paired CONTROL upload.
             break;
         case 0x2100:
             raw = monitor;

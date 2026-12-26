@@ -601,10 +601,11 @@ void velocityChecks() {
 // A deliberately wider synthetic record makes each additional trial restriction observable.
 // The shipped record remains inferred and is checked separately by reviewed_records.
 void forwardTrial() {
-    for (unsigned change = 0; change <= 31; ++change) {
+    for (unsigned change = 0; change <= 34; ++change) {
         Fixture f;
         f.live.acquiredUs = 90;
-        const uint64_t now = 400;
+        // Keep every sample fresh while testing the cycle budget independently.
+        const uint64_t now = change >= 32 ? 400 : 1500;
         uint64_t deadline = now + 20000000;
         L::MeasuredRecord record = velocityRecord();
         record.velocity.maximumWindowUs = 2000000;
@@ -615,7 +616,7 @@ void forwardTrial() {
         options.enableSpacingUs = 300000;
         options.pollIntervalUs = 4000000;
         options.stopPollIntervalUs = 4500000;
-        options.maximumAgeUs = 300;
+        options.maximumAgeUs = 1400; // Seven fields at 100 us each for queue and response.
         L::VelocityProfile ramps = velocityProfile();
         M::FiniteVelocityRequest request = f.velocity(30, 12000000);
         L::PulseSubdivision& scale = f.live.subdivision;
@@ -673,6 +674,9 @@ void forwardTrial() {
         case 29: scale.admittedUs = 99; break;
         case 30: loop.window.latestUs = now + 1; break;
         case 31: options.enableSpacingUs = 0; break;
+        case 32: --options.maximumAgeUs; break;
+        case 33: options.maximumAgeUs = 1000; break; // Five fields omit feedback.
+        case 34: options.service.responseTimeoutUs = 0; break;
         }
         L::VelocityEvidence evidence;
         CHECK(L::makeVelocityEvidence(evidence, record, options.stopKind));

@@ -619,9 +619,10 @@ The [December review](reports/P2.md) leaves the record closed. A v1
 maximum does not establish a minimum window or support shorter runs.
 For the bench product the console applies an extra restriction even
 if a caller supplies a wider record. The S2 console's current `B` arming
-does not supply the separate stop interval. Missing current CONTROL
-evidence also refuses admission. Neither case starts an acquisition or
-sends a motion request automatically.
+does not supply the separate stop interval. The ordinary `control read`
+also refuses the 2500/2501 group before transmission under DEC-1 because
+its read effects are unqualified. Missing current CONTROL evidence
+refuses admission. No motion request initiates that read.
 
 | Input | Exact trial setting |
 | --- | --- |
@@ -632,9 +633,15 @@ sends a motion request automatically.
 
 Use the full tested window. The last pending poll ended near 0.39 s
 and the first enabled report near 0.74 s. Neither timestamp bounds
-future response time. Keep a positive evidence age limit and the
-ordinary limit observations. For this plan the eight seconds after
-due must exceed 15 service budgets plus 4.5 seconds (S19).
+future response time. Keep the ordinary limit observations. Use a
+positive response timeout. The owner copies `maximumAgeUs` to the due
+stop. It must cover at least seven service budgets for one complete
+cycle including position and velocity. At a 100 ms timeout that minimum
+is 1,400,000 µs. A smaller cap can prevent stop admission or exclude
+the feedback needed to verify standstill. Check each observation's
+actual age against the cap. The 4.5 s spacing is between cycles.
+The eight seconds after due must exceed 15 service budgets plus that
+spacing (S19). Preparation checks this separately.
 
 An installed caller with checked observations and a separately reviewed
 record can use this sequence. All arguments remain unchanged between

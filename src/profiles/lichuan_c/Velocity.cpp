@@ -8,7 +8,7 @@ namespace MotorControlCAN {
 namespace LICHUAN_C {
 using namespace Detail;
 namespace {
-constexpr uint8_t CYCLE_FIELDS = 7;
+constexpr uint8_t CYCLE_FIELDS = VELOCITY_CYCLE_FIELDS;
 constexpr uint8_t CYCLE_MASK =
     uint8_t((1u << unsigned(StateBlock::MONITORS)) | (1u << unsigned(StateBlock::STATUS)) |
             (1u << unsigned(StateBlock::FEEDBACK)));

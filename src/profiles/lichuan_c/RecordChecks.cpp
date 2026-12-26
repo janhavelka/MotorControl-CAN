@@ -368,8 +368,14 @@ Status checkForwardVelocityTrial(const MeasuredRecord& record, const VelocityEvi
         return refuse(RecordCheckError::TRIAL, "forward trial needs exact +30 rpm, 12 s, 200 ms and quick stop",
                       Err::UNSUPPORTED);
     const uint64_t age = options.maximumAgeUs;
+    // The owner copies this cap into the due stop. Five fields can admit a
+    // stop, but released standstill also needs both feedback uploads.
+    const uint32_t timeout = options.service.responseTimeoutUs;
+    if (!validResponseTimeout(timeout) || age < Detail::VELOCITY_CYCLE_FIELDS * serviceBudgetUs(timeout))
+        return refuse(RecordCheckError::TRIAL, "forward trial needs age coverage for a full stop cycle",
+                      Err::UNSUPPORTED);
     IdentityCheck check;
-    if (!age || live.model != SettingsModel::CL86_C || record.model != live.model ||
+    if (live.model != SettingsModel::CL86_C || record.model != live.model ||
         evidence.layout != StatusLayout::ZH86 || !sameIdentity(record.identity, measuredIdentity()) ||
         !checkIdentity(check, identity, live.target, record.identity, IdentityBasis::MEASURED, now) ||
         !check.expectedMatch || check.firmwareUnqualified || identity.window.earliestUs < live.acquiredUs ||
