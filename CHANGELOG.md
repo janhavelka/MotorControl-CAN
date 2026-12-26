@@ -294,6 +294,11 @@ and [28 October](https://github.com/janhavelka/MotorControl-CAN/blob/7183432652e
 
 #### Measured records
 
+- Added `checkForwardVelocityTrial` for the CL86-C forward trial and
+  applied it to bound velocity records for the bench product in `ProbeMotion`.
+  It rejects a different start, firmware, loop, scale, request, stop or
+  observation schedule. The distributed record still refuses motion.
+  `checkRecordVelocity` also rejects an added pulse-limit experiment flag.
 - `profiles/lichuan_c/Records.h`: `MeasuredRecord` for enable, position completion and
   velocity, in a one-line `v=1` text form with a CRC-32 (`encodeRecord`, `decodeRecord`,
   `validateRecord`). `checkRecordMove`, `checkRecordVelocity` and `checkRecordEnable`

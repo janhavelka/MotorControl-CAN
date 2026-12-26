@@ -56,6 +56,7 @@
  */
 #pragma once
 #include <MotorControlCAN/profiles/lichuan_c/Position.h>
+#include <MotorControlCAN/profiles/lichuan_c/Tuning.h>
 #include <MotorControlCAN/profiles/lichuan_c/Velocity.h>
 #include <stddef.h>
 
@@ -343,6 +344,7 @@ enum class RecordCheckError : int32_t {
     /** checkRecordEnable: the identity observation is not current (INVALID_CONFIG), or its product
      * fields (1000, 1018:01, 1018:02, 2000) differ from the record's identity (UNSUPPORTED). */
     IDENTITY,
+    TRIAL, ///< Missing current evidence or a setting outside the forward velocity trial.
     /** Added to an AxisError of prepareVelocityTarget, keeping its Err and message. */
     RATE_ERROR_BASE = 10000,
     /** Added to a PositionParameterError of preparePositionParameters, keeping its Err and message. */
@@ -429,6 +431,33 @@ Status checkRecordVelocity(const MeasuredRecord& record, const VelocityEvidence&
                            const AxisConfig& axis, const ReadContext& state,
                            const ReadTarget& current, uint64_t nowUs,
                            const VelocityOptions& options) noexcept;
+/** Apply checkRecordVelocity and the additional restrictions of CL86-C trials 281 and 286.
+ * The v1 maxima alone cannot express this single operating point. Requires the measured
+ * identity including firmware, fresh 2500=2 and 2201=1000, mode 3 at C050/0015, exact +30
+ * motor rpm for 12 s with 200 ms ramps and QUICK_STOP. Enable window/spacing are 2 s/300 ms,
+ * run/stop intervals 4 s/4.5 s and deadline 20 s from admission. Experimental word-seven
+ * release is excluded. No I/O or retained inputs.
+ * Success checks scope only. It cannot qualify displacement at word 7 or open the distributed
+ * inferred-scale record. Use the same arguments for the subsequent prepareVelocity.
+ * @param[in] record Bound record with independent measured evidence.
+ * @param[in] evidence Result of makeVelocityEvidence for this stop.
+ * @param[in] request Exact finite intent.
+ * @param[in] profile Native ramps in milliseconds.
+ * @param[in] axis Current configuration with read-back or qualified command scale.
+ * @param[in] state Fresh admission state as for prepareVelocity.
+ * @param[in] live Current reservation including its own subdivision upload.
+ * @param[in] identity Current getIdentity observation.
+ * @param[in] loop Current getControl observation, null if absent.
+ * @param[in] nowUs Monotonic admission time in microseconds.
+ * @param[in] deadlineUs Exclusive cutoff on the same clock.
+ * @param[in] options Same options as prepareVelocity, with a nonzero age limit.
+ * @return OK for a match, checkRecordVelocity failure, or UNSUPPORTED with TRIAL.
+ */
+Status checkForwardVelocityTrial(const MeasuredRecord& record, const VelocityEvidence& evidence,
+                                const FiniteVelocityRequest& request, const VelocityProfile& profile,
+                                const AxisConfig& axis, const ReadContext& state, const AxisReservation& live,
+                                const IdentityObservation& identity, const ControlObservation* loop,
+                                uint64_t nowUs, uint64_t deadlineUs, const VelocityOptions& options) noexcept;
 /** Check one enable against a bound ENABLE record before prepareEnable, which still applies every
  * library rule (a MEASURED enable is mode 1 only). Checks, in order: evidence gate MEASURED with the
  * record's mode and recordIdentity, options.identityReference the record's identity

@@ -281,6 +281,49 @@ void useBindsAndSendsNothing() {
     CHECK(r.wire.sentCount == 0);
 }
 
+void forwardRecordWithoutLoop() {
+    scenario = "the trial schedule and current loop are independent of v1 record bounds";
+    RecordRig r;
+    r.motion.attachRecords(r.records);
+    r.axis.units.commandStepsPerMotorTurn = M::UnitScale(1000, 1, M::ScaleSource::READBACK);
+    r.drive.status = 0xC050;
+    r.drive.monitor = 0x0015;
+    r.acquireIdentityAndState();
+    L::MeasuredRecord record = velocityRecord();
+    record.identity = L::measuredIdentity();
+    r.identity.hardwareVersion = record.identity.hardwareVersion;
+    r.identity.softwareVersion = record.identity.softwareVersion;
+    r.identity.vendorId = record.identity.vendorId;
+    r.identity.productCode = record.identity.productCode;
+    r.identity.revision = record.identity.revision;
+    r.identity.modelCode = record.identity.modelCode;
+    r.identity.firmwareCode = record.identity.firmwareCode;
+    L::VelocityScope& v = record.velocity;
+    v.quickStop = v.halt;
+    v.maximumDurationUs = 12000000;
+    v.maximumWindowUs = 2000000;
+    v.scale2201 = 1000;
+    v.starts.reports[0].statusword = r.drive.status;
+    v.starts.reports[0].monitor = r.drive.monitor;
+    loadAndUse(r, record, E::RecordSlot::VELOCITY);
+    L::VelocityOptions o = r.velocityOptions(options(L::StopKind::QUICK_STOP));
+    o.pollIntervalUs = 4000000;
+    o.stopPollIntervalUs = 4500000;
+    L::VelocityProfile ramps = profile();
+    ramps.rampUpTimeMs = 200;
+    const unsigned sent = r.wire.sentCount;
+    for (unsigned i = 0; i < 3; ++i) {
+        o.enableWindowUs = i ? 2000000 : 0;
+        o.enableSpacingUs = i ? 300000 : 0;
+        CHECK(r.motion.setVelocityPrerequisites(r.state, r.identity, L::VelocityEvidence(), ramps, o));
+        const M::Status s = r.motion.requestVelocity(request(30, i == 1 ? 11999999 : 12000000),
+                                                    ramps, o.stopKind, r.now, r.now + 20000000);
+        CHECK(!s && s.detail == int32_t(L::RecordCheckError::TRIAL));
+        CHECK(std::strstr(s.msg, !i ? "schedule" : i == 1 ? "12 s" : "2500"));
+        CHECK(r.wire.sentCount == sent && !r.session.busy() && !r.motion.retained());
+    }
+}
+
 void boundRecordLimitsAndOpensVelocity() {
     scenario = "a bound velocity record supplies the evidence and narrows the run";
     RecordRig r;
@@ -585,6 +628,7 @@ int main() {
     loadValidatesTheWholeRecord();
     useBindsAndSendsNothing();
     boundRecordLimitsAndOpensVelocity();
+    forwardRecordWithoutLoop();
     configurationAndRecoveryInvalidate();
     restartForgets();
     boundEnableAndMoveRecordsNarrow();

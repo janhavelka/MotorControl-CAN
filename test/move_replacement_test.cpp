@@ -292,6 +292,30 @@ void failedWriteAndNoReplay() {
     CHECK(L::nextMove(f.changed, f.observation, f.live, f.current, f.rig.now, work) && !work.ready);
     CHECK(before == f.rig.wire.sentCount);
 }
+void staleAcceptanceBlocksEdge() {
+    Fixture f;
+    f.request.mode = L::MoveReplacementMode::BUFFERED;
+    f.evidence.gate = L::MoveChangeGate::MEASURED;
+    f.evidence.parameterMask = 2;
+    f.evidence.fallingEdgeQualified = f.evidence.bufferedQualified = true;
+    f.evidence.completionQualified = f.evidence.stopQualified = true;
+    CHECK(f.prepare());
+    const unsigned first = f.rig.wire.sentCount;
+    f.handoff();
+    for (unsigned i = 0; i < 10 && !f.changed.clearPresent; ++i)
+        f.service();
+    CHECK(f.changed.clearPresent && f.changed.awaitingClearObservation);
+    // The falling edge was acknowledged, but the original acceptance remains high.
+    f.rig.drive.status |= ACCEPT_BIT;
+    for (unsigned i = 0; i < 40 && f.changed.observations < 2; ++i)
+        f.service();
+    CHECK(f.changed.observations >= 2 && f.changed.awaitingClearObservation);
+    CHECK(!f.changed.cleared.present && !f.changed.acceptance.present && !f.changed.triggerPresent);
+    CHECK(wordsFrom(f.rig, first, 0x000f) == 1 && !wordsFrom(f.rig, first, 0x001f));
+    CHECK(L::advanceMove(f.changed, f.observation, f.live, f.current, M::MoveInterruption::STOP,
+                         f.rig.now));
+    CHECK(f.changed.uncertain && f.changed.interruption == M::MoveInterruption::STOP);
+}
 void measuredBuffered() {
     Fixture f;
     f.request.mode = L::MoveReplacementMode::BUFFERED;
@@ -402,6 +426,7 @@ int main() {
     changedTarget();
     failedWriteAndNoReplay();
     measuredBuffered();
+    staleAcceptanceBlocksEdge();
     replacementKeepsTheFirmwareFlag();
     replacementRetainsConnectedInputGuard();
     std::printf("move replacement: %u checks\n", checks);

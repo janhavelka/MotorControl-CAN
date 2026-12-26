@@ -594,7 +594,7 @@ A record whose rate, direction, ramp, duration, `2201`, stop or start facts are 
   record (format version 1 has no minimum), although the measured arrival contradicts it: in the reviewed runs
   the last poll still showing word 7's `8033`/`0001` ended 0.398 to 0.399 s after word 15's acknowledgement and
   the enable report was seen by 0.747 to 0.749 s, and runs 1009 and 1308 without a window failed one cycle after
-  word 15. A minimum window and the observation cadence behind it are backlog S22.
+  word 15. The forward trial check below restricts both.
 - **Attended precedence.** A `VelocityGate::ATTENDED_EXPERIMENT` the caller named
   (`ProbeMotion::setVelocityPrerequisites`) runs as named, set before or after a record is bound, so the
   ranges a record does not cover stay under the attended experiment.
@@ -605,13 +605,61 @@ A record whose rate, direction, ramp, duration, `2201`, stop or start facts are 
 The reviewed record [`lichuan_c_velocity_forward.record`](records/lichuan_c_velocity_forward.record) states
 forward 6..60 rpm, 200 ms ramps, at most 12 s, the ZH86 layout, HALT at 6..30 rpm, quick stop at 6..40 rpm,
 a 2 s window and the start `C050/0015` only, from 102 attended runs on both nodes. Its `2201=1000` is INFERRED
-(no run read `2201`; reads on 2026-11-09 and 2026-11-13 bracket them), so it opens nothing until a run on this
-identity reads `2201` and a new record states it MEASURED. Its [review note](records/lichuan_c_velocity_forward.md)
+(none of those runs read `2201`). The two later reads do not qualify the earlier ranges.
+Its [review note](records/lichuan_c_velocity_forward.md)
 cites every run and the narrowings: quick stops at 45 to 60 rpm ended unsettled in 6 night-soak runs; HALT above
 30 rpm settled only once each at 45 and 60 rpm; the `0014` latch start is excluded (S20), and so is `8050/0011`:
 after an FF05 at `2201=51200` (backlog S21) nine velocity enables from exactly that report moved at word 7 and
 eight raised FF05, and the start report cannot show that state. HALT from `C050/0015` itself ran once (15 rpm):
 the HALT range rests on runs from `8050/0011`, a combination the box states without having measured it.
+
+## Forward trial admission
+
+The [December review](reports/P2.md) leaves the record closed. A v1
+maximum does not establish a minimum window or support shorter runs.
+For the bench product the console applies an extra restriction even
+if a caller supplies a wider record. The S2 console's current `B` arming
+does not supply the separate stop interval. Missing current CONTROL
+evidence also refuses admission. Neither case starts an acquisition or
+sends a motion request automatically.
+
+| Input | Exact trial setting |
+| --- | --- |
+| Current observations under one reservation | Matching product and firmware, 2500 = 2 from `getControl`, 2201 = 1000, mode 3, C050/0015 |
+| Native intent | +30 motor rpm without rounding, 200 ms each ramp, 12000000 µs duration, QUICK_STOP |
+| Enable | 10000 µs word interval, 2000000 µs window, 300000 µs spacing, no experimental release |
+| Run and stop | 4000000 µs run interval, 4500000 µs stop interval, exclusive deadline 20000000 µs from admission |
+
+Use the full tested window. The last pending poll ended near 0.39 s
+and the first enabled report near 0.74 s. Neither timestamp bounds
+future response time. Keep a positive evidence age limit and the
+ordinary limit observations. For this plan the eight seconds after
+due must exceed 15 service budgets plus 4.5 seconds (S19).
+
+An installed caller with checked observations and a separately reviewed
+record can use this sequence. All arguments remain unchanged between
+checking and preparing. The trial check runs `checkRecordVelocity`
+first, then checks the additional conditions including the separate
+CONTROL observation. Pass null if that read failed.
+
+```cpp
+namespace L = MotorControlCAN::LICHUAN_C;
+L::VelocityEvidence evidence;
+auto status = L::makeVelocityEvidence(evidence, record, options.stopKind);
+if (status)
+    status = L::checkForwardVelocityTrial(record, evidence, request, ramps, axis,
+        state, live, identity, loop, nowUs, deadlineUs, options);
+if (status)
+    status = L::prepareVelocity(run, live, live.target, state, identity, evidence,
+        request, ramps, axis, operation, nowUs, deadlineUs, options);
+```
+
+Only service admitted work. With the common session, use the same
+inputs in `LichuanAxisInputs` and call `AxisSession::prepareVelocity`
+once in place of the last call above. Keep the owner running through
+the due stop. Retain the velocity and stop outcomes separately.
+Two released stationary cycles are required. If settlement is uncertain,
+keep the fence and reconcile standstill separately. Do not retry the run.
 
 ## Changing a finite run's positive rate
 

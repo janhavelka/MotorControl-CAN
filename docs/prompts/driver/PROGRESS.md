@@ -20,10 +20,11 @@ retires the host assignment while the physical evidence remains open.
 
 ## Next ready
 
-Continue with [P2 motion](P2_motion.md). [P1](../../reports/P1.md) passed
+The [P2 host review](../../reports/P2.md) leaves attended travel and stop
+measurements open. Keep the forward record closed. [P1](../../reports/P1.md) passed
 independent host review and full local GCC verification on `f6f75210`
-(206 tests, consumers and Doxygen). Remote CI remains deferred until the
-prompt set finishes. Keep S57 displacement and S58 uncertainty open.
+(206 tests, consumers and Doxygen). The lead must verify CI on the exact
+P2 commit after push. Keep S57 displacement and S58 uncertainty open.
 Physical work includes the cancelled mode 1 word-seven trial,
 mode 3 idle release and independent travel and torque measurements.
 Keep the tested host changes separate from physical qualification. P5 retains the two U16 reads.
@@ -33,7 +34,7 @@ An unavailable switch fixture or bus recorder affects only the dependent tests.
 | --- | --- | --- | --- |
 | P7 | [Coverage](P7_coverage.md) | COMPLETE | [P7 report](../../reports/P7.md) accounts for 202 entries and 53 manual keys. [Node 1](../../bench/20261103T0118Z-identity1/rx.txt) and [node 2](../../bench/20261103T0118Z-identity2-b/rx.txt) returned one-byte versions and count 5. At inventory time P7 assigned signed `605D` to P1 and unsigned `2301` and `2302` to P5. |
 | P1 | [Enable and stops](P1_enable_stop.md) | Partial | [P1 report](../../reports/P1.md) covers the verified signed `605D` read, stop admission and seven release experiments. Host pass recorded. [Shaft observations](../../bench/20261209-attended/README.md) leave S57 and S58 open. Check word-seven cancellation and mode 3 idle separately. Measure stop travel and holding torque after quick stop and restart. |
-| P2 | [Motion](P2_motion.md) | Partial | [Velocity record](../../records/lichuan_c_velocity_forward.md) closed. Check 8 December runs 019 and 025 separately, establish the S22 schedule and measure user-unit travel. |
+| P2 | [Motion](P2_motion.md) | Partial | [P2 report](../../reports/P2.md) reviews 019 and 025 separately. S22 schedule host-tested, 14 exit tests passed. [Record](../../records/lichuan_c_velocity_forward.md) closed. Measure word-seven and user-unit travel with current loop and scale reads, independent cutoff and verified stops. |
 | P3 | [Configuration](P3_configuration.md) | Partial | [Node 5 heartbeat](../../bench/20261210-attended/runs.zip) left activation unconfirmed. Verify route retirement and identity, heartbeat transitions and field retention. |
 | P5 | [Faults](P5_faults.md) | Partial | [Reset inventory](../../reports/prompt_50_fault_evidence.json) reconciled with the full November ladder. Check standalone reads, a lost release reply, reference validity and recovery. |
 | P4 | [PDO and synchronization](P4_sync.md) | Partial | [Both Shutdown experiments restored](../../bench/20261217-clocked/README.md#second-restoration). Test changed RPDO identifiers. Verify buffering and withdrawal before any common start. |
@@ -47,11 +48,10 @@ AgentCore reads this exact uppercase state when it has no review commit.
 
 ## Source checks
 
-- MotorControl-RS `6b74f1ec` showed untracked local settings. The owner code is unchanged since prompt P1 at `f79b579c`.
-  In `examples/common/RtuBusOwner.cpp`, keep
-  `BusOwner::admitUrgent` separate from reply validation and uncertainty
-  in `BusOwner::collect`.
-- FieldCore-node `6663b1e7` had a local edit to `docs/guidelines/decisions.md`. In
+- MotorControl-RS `551f66e0` was clean. In
+  `src/profiles/ess_rs/Velocity.cpp`, `prepareVelocity` requires poll
+  coverage of the finite duration. Keep the additional CAN stop budget.
+- FieldCore-node `39a9c082` was clean. In
   `src/devices/rs485_motor/Rs485MotorModule.cpp`, `startMotor` protects an
   unread result and `takeMotorResult` copies it before release. Keep both
   rules in the consumer.

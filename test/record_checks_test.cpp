@@ -4,6 +4,7 @@
 // more than the library allows staying limited by the library. The records and state reads are test
 // inputs in the shape of the stage (a) evidence, not the reviewed records or a device's behavior.
 #include <MotorControlCAN/profiles/lichuan_c/Records.h>
+#include "support/MotionLimitsRig.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -571,6 +572,10 @@ void velocityChecks() {
                                    quickOptions),
             E::EVIDENCE, M::Err::INVALID_CONFIG);
     L::VelocityEvidence changed = evidence;
+    changed.allowPulseLimitExperiment = true;
+    refused(L::checkRecordVelocity(record, changed, f.velocity(30), ramps, f.axis, state, f.target, now, halt),
+            E::EVIDENCE, M::Err::INVALID_CONFIG);
+    changed = evidence;
     changed.maximumForwardRpm = 3000;
     refused(L::checkRecordVelocity(record, changed, f.velocity(30), ramps, f.axis, state, f.target, now, halt),
             E::EVIDENCE, M::Err::INVALID_CONFIG);
@@ -591,6 +596,100 @@ void velocityChecks() {
     CHECK(L::checkRecordVelocity(both, bothEvidence, f.velocity(-60), ramps, f.axis, state, f.target, now, halt));
     refused(L::checkRecordVelocity(both, bothEvidence, f.velocity(-61), ramps, f.axis, state, f.target, now, halt),
             E::SPEED, M::Err::ILLEGAL_VALUE);
+}
+
+// A deliberately wider synthetic record makes each additional trial restriction observable.
+// The shipped record remains inferred and is checked separately by reviewed_records.
+void forwardTrial() {
+    for (unsigned change = 0; change <= 31; ++change) {
+        Fixture f;
+        f.live.acquiredUs = 90;
+        const uint64_t now = 400;
+        uint64_t deadline = now + 20000000;
+        L::MeasuredRecord record = velocityRecord();
+        record.velocity.maximumWindowUs = 2000000;
+        record.velocity.rampMs = range(100, 300);
+        addStart(record.velocity.starts, 0xC050, 0x0015);
+        L::VelocityOptions options = velocityOptions(L::StopKind::QUICK_STOP);
+        options.enableWindowUs = 2000000;
+        options.enableSpacingUs = 300000;
+        options.pollIntervalUs = 4000000;
+        options.stopPollIntervalUs = 4500000;
+        options.maximumAgeUs = 300;
+        L::VelocityProfile ramps = velocityProfile();
+        M::FiniteVelocityRequest request = f.velocity(30, 12000000);
+        L::PulseSubdivision& scale = f.live.subdivision;
+        scale.owner = f.live.owner;
+        scale.sequence = f.live.sequence;
+        scale.generation = f.live.generation;
+        scale.configuration = f.axis.binding.configurationGeneration;
+        scale.node = f.target.nodeGeneration;
+        scale.value = 1000;
+        scale.admittedUs = scale.completedUs = 100;
+        f.identity.window.earliestUs = f.identity.window.latestUs = 101;
+        L::ControlObservation loop;
+        loop.target = f.target;
+        loop.loopMode = L::LoopMode::CLOSED_LOOP;
+        loop.loopModeRaw = 2;
+        loop.window.earliestUs = loop.window.latestUs = 102;
+        L::ReadContext state;
+        f.readState(state, 0xC050, 0x0015, 3);
+        MotionLimitsRig::Evidence limits;
+        options = limits.attach(options, state);
+        switch (change) {
+        case 0: break;
+        case 1: --options.enableWindowUs; break;
+        case 2: options.enableWindowUs = options.enableSpacingUs = 0; break;
+        case 3: --options.enableSpacingUs; break;
+        case 4: ++options.enableSpacingUs; break;
+        case 5: --options.pollIntervalUs; break;
+        case 6: ++options.stopPollIntervalUs; break;
+        case 7: --deadline; break;
+        case 8: --request.durationUs; break;
+        case 9: request.velocity.value = M::Rational(29); break;
+        case 10: options.stopKind = L::StopKind::HALT; break;
+        case 11: ++ramps.rampUpTimeMs; break;
+        case 12: --ramps.rampDownTimeMs; break;
+        case 13: f.readState(state, 0x8050, 0x0011, 3); break;
+        case 14: f.readState(state, 0xC050, 0x0015, 1); break;
+        case 15: ++scale.value; break;
+        case 16: ++scale.configuration; break;
+        case 17: ++f.identity.firmwareCode; break;
+        case 18: loop.loopModeRaw = 1; break;
+        case 19: ++loop.target.nodeGeneration; break;
+        case 20: loop.window.earliestUs = 99; break;
+        case 21: break; // No CONTROL read.
+        case 22: f.axis.units.commandStepsPerMotorTurn.source = M::ScaleSource::ASSUMED; break;
+        case 23: ++options.commandIntervalUs; break;
+        case 24:
+            request.velocity.value = M::Rational(299, 10);
+            request.velocity.rounding = M::Rounding::NEAREST;
+            request.velocity.maximumQuantizationError = M::Rational(1, 10);
+            break;
+        case 25: options.stopPollIntervalUs = 0; break;
+        case 26: options.wordSevenRelease.enabled = true; break;
+        case 27: f.identity.window.earliestUs = 99; break;
+        case 28: options.maximumAgeUs = 0; break;
+        case 29: scale.admittedUs = 99; break;
+        case 30: loop.window.latestUs = now + 1; break;
+        case 31: options.enableSpacingUs = 0; break;
+        }
+        L::VelocityEvidence evidence;
+        CHECK(L::makeVelocityEvidence(evidence, record, options.stopKind));
+        CHECK(L::checkRecordVelocity(record, evidence, request, ramps, f.axis, state, f.target, now, options));
+        const M::Status checked = L::checkForwardVelocityTrial(
+            record, evidence, request, ramps, f.axis, state, f.live, f.identity,
+            change == 21 ? nullptr : &loop, now, deadline, options);
+        if (change) {
+            refused(checked, E::TRIAL, M::Err::UNSUPPORTED);
+            continue;
+        }
+        CHECK(checked);
+        L::VelocityContext run;
+        CHECK(L::prepareVelocity(run, f.live, f.target, state, f.identity, evidence, request, ramps,
+                                 f.axis, 2, now, deadline, options));
+        CHECK(run.stopDueUs == now + 12000000 && run.deadlineUs == deadline);
+    }
 }
 
 void enableChecks() {
@@ -759,6 +858,7 @@ int main() {
     enableEvidence();
     moveChecks();
     velocityChecks();
+    forwardTrial();
     enableChecks();
     enableIdentityAgainstTheRecord();
     std::puts("record_checks_test passed");

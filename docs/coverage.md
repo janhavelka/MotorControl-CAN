@@ -78,8 +78,8 @@ production C1–C11 contrasts and native/API/CLI/Python reconciliation. Its
 15 November 2026 snapshot counted 191 public overloads, 192 typed reads,
 15 conditional settings and 22 conditional manual workflows.
 
-On 21 December 2026, `python scripts/check_lichuan_operations.py --json`
-reported 280 public overloads in 35 families, 202 EDS entries and 53 manual
+On 26 December 2026, `python scripts/check_lichuan_operations.py`
+reported 281 public overloads in 35 families, 202 EDS entries and 53 manual
 obligations. The ledger records 194 implemented reads, 15 conditional settings
 and 23 manual workflows. The separate host-test counts match these claims.
 Hardware qualification remains zero for reads, settings, EDS workflows and
@@ -390,12 +390,12 @@ and no bench step of this prompt ran: none was needed, the records come from ear
 | Feature | Implementation and host checks | Device evidence |
 | --- | --- | --- |
 | Record codec (`Records.h`) | `encodeRecord`, `decodeRecord`, `validateRecord`, `crc32Ieee`, `recordId`; `records_test` | None needed: text and validation only |
-| Record checks and evidence builders | `checkRecordMove`, `checkRecordVelocity`, `checkRecordEnable` (stage (c): the identity against the record's, product fields refuse, the firmware flag against the record through `EnableEvidence::recordIdentity`), `makeMoveEvidence`, `makeVelocityEvidence`, `makeEnableEvidence`; the MEASURED velocity window bound; `record_checks_test`, `velocity_test` | None needed: pure narrowing before the library's own preparation |
+| Record checks and evidence builders | `checkRecordMove`, `checkRecordVelocity`, `checkRecordEnable` (stage (c): the identity against the record's, product fields refuse, the firmware flag against the record through `EnableEvidence::recordIdentity`), `makeMoveEvidence`, `makeVelocityEvidence`, `makeEnableEvidence`; the v1 window bound and [checkForwardVelocityTrial](velocity.md#forward-trial-admission) for exact duration, cadence, current loop and scale; `record_checks_test`, `velocity_test` | None needed: pure narrowing before the library's own preparation |
 | Load, use, show, drop through the session | `ProbeMotion::loadRecord`, `useRecord`, `showRecord`, `dropRecord`, attended precedence, invalidation on rebinding, configuration, node boot-up and controller recovery; a record-bound run refuses `requestMoveReplacement` and `requestVelocityChange` before any TX; `probe_records_test` | None: host only |
 | Console `record` routes and storage hooks | `record load\|show\|use\|drop\|save\|restore`, `RecordStore`, `FileRecordStore`, `EspRecordStore` (restore read-only, `TOO_LARGE` in both builds); the S2 bench console's `BenchAxis` record slots (1408 bytes per node) and NVS store, where a bound position record narrows the armed moves; on the probe consoles only the enable record reaches a route; `record_console_test`, `bench_console_test`, the firmware builds | None: NVS and Preferences storage unmeasured on a board |
 | Reviewed enable record | [`lichuan_c_enable_mode1.record`](records/lichuan_c_enable_mode1.record); `reviewed_records_test` decodes it and checks every value | 177 enables, both specimens, five start pairs |
 | Reviewed relative position record | [`lichuan_c_position_relative.record`](records/lichuan_c_position_relative.record); `reviewed_records_test` | 217 completed library moves, 6..300 rpm, ramps 100..1000 ms, up to 38200 counts (narrowed from decision 4) |
-| Reviewed forward velocity record | [`lichuan_c_velocity_forward.record`](records/lichuan_c_velocity_forward.record); `reviewed_records_test` checks it decodes and that it opens nothing | 102 attended runs; `2201=1000` INFERRED, so the record is refused (`BASIS`) until a run reads `2201`; quick stop narrowed to 6..40 rpm, HALT to 6..30 rpm, start to `C050/0015` (S20 and S21) |
+| Reviewed forward velocity record | [`lichuan_c_velocity_forward.record`](records/lichuan_c_velocity_forward.record); `reviewed_records_test` checks it decodes and that it opens nothing | 102 attended runs; `2201=1000` INFERRED, so the record is refused (`BASIS`) and [the later reads](reports/P2.md) lack loop and shaft evidence; quick stop narrowed to 6..40 rpm, HALT to 6..30 rpm, start to `C050/0015` (S20 and S21) |
 | Absolute position and homing records | None | Three absolute library moves; homing: 11 admission records, all refused before any write. No record |
 
 ## Prompt 60 user units

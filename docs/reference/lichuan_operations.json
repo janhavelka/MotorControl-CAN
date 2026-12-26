@@ -1082,6 +1082,7 @@
         "makeEnableEvidence": 1,
         "checkRecordMove": 1,
         "checkRecordVelocity": 1,
+        "checkForwardVelocityTrial": 1,
         "checkRecordEnable": 1
       },
       "implementation": [

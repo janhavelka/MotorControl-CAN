@@ -174,6 +174,11 @@ use one owner with independent per-axis results.
 
 ## Firmware and Python tools
 
+The [forward velocity record](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/velocity.md#forward-trial-admission)
+remains closed. `checkForwardVelocityTrial` checks the exact request, current
+loop, subdivision and polling schedule before preparation. The two later
+30 rpm trials lack a shaft witness during enable.
+
 The [December bench records](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/bench/20261210-attended/README.md)
 show node 1 retaining selected settings after power cycling and changing state
 after factory restore. The S2 bench can inspect the raw persistence word with

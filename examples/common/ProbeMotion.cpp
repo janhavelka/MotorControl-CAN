@@ -894,9 +894,23 @@ M::Status ProbeMotion::requestVelocity(const M::FiniteVelocityRequest& request,
     L::VelocityEvidence recordEvidence;
     if (checked && record)
         checked = L::makeVelocityEvidence(recordEvidence, *record, kind);
-    if (checked && record)
-        checked = L::checkRecordVelocity(*record, recordEvidence, request, profile, axis_,
-                                         decision, current_, now, options);
+    if (checked && record) {
+        // A v1 record cannot express the minimum window or a single duration. On the
+        // bench product require the additional checks even if the record was widened.
+        const L::IdentityValues productId = L::measuredIdentity();
+        const L::IdentityValues& id = record->identity;
+        if (id.deviceType == productId.deviceType && id.vendorId == productId.vendorId &&
+            id.productCode == productId.productCode && id.modelCode == productId.modelCode) {
+            L::ControlObservation loop;
+            const bool known = app_.getControl(now, options.maximumAgeUs, loop);
+            checked = L::checkForwardVelocityTrial(*record, recordEvidence, request, profile, axis_,
+                                                   decision, session_.reservation(), *velocityIdentity_,
+                                                   known ? &loop : nullptr, now, deadline, options);
+        } else {
+            checked = L::checkRecordVelocity(*record, recordEvidence, request, profile, axis_,
+                                             decision, current_, now, options);
+        }
+    }
     if (!checked)
         return checked;
     O::LichuanAxisInputs facts;

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Build exported and relocated installed packages outside the checkout.
 
-Only this developer harness uses Python. The CMake subprocesses have no test,
-SDK, reference or sibling files, no Python package discovery and no downloads.
+Only this developer harness uses Python. The isolated consumers have their own
+fixtures, no SDK, reference or sibling files, no Python package discovery and no downloads.
 """
 
 import argparse
@@ -137,6 +137,11 @@ def check_package(args, work, summary):
         package.extractall(source)
     fixture = work / "consumer source"
     shutil.copytree(ROOT / "test/installed_consumer", fixture)
+    # Keep the native and installed record admission cases identical. Neither needs
+    # a private library header or the repository's bench data.
+    shutil.copyfile(ROOT / "test/record_checks_test.cpp", work / "record_checks_test.cpp")
+    (work / "support").mkdir()
+    shutil.copyfile(ROOT / "test/support/MotionLimitsRig.h", work / "support/MotionLimitsRig.h")
     version = json.loads((source / "library.json").read_text(encoding="utf-8"))["version"]
     base = [cmake, "--no-warn-unused-cli", "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
             "-DCMAKE_CXX_COMPILER=" + compiler, "-DCMAKE_MAKE_PROGRAM=" + ninja,

@@ -1030,7 +1030,11 @@ narrows prerequisites the application already named:
   prerequisites. A bound relative or absolute record then narrows the console's
   `move`, `moveby` and `moveto` and refuses a request outside it before any TX; a
   velocity arming the host marked attended runs as named, so only an unattended
-  velocity arming meets a bound velocity record.
+  velocity arming meets a bound velocity record. For the CL86-C bench product
+  that path also checks the [exact forward trial](velocity.md#forward-trial-admission).
+  The current `B` arming has no separate 4.5 s stop interval. A v1 record
+  alone cannot supply it or a current `2500` read. An otherwise matching
+  record with different trial inputs is refused before TX (`RecordCheckError::TRIAL`).
 
 A bound record's refusals are the motion routes' own; `RecordCheckError` is their
 `detail`. A move or velocity run admitted under a bound record refuses

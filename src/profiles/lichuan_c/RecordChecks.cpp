@@ -4,6 +4,7 @@
 // the same pure functions and inputs that preparation uses, so it judges exactly what would be
 // written; the preparation then applies every library limit as before.
 #include "../../canopen/SdoEvidence.h"
+#include "ProfileEvidence.h"
 #include <MotorControlCAN/profiles/lichuan_c/Records.h>
 
 namespace MotorControlCAN {
@@ -292,6 +293,7 @@ Status checkRecordVelocity(const MeasuredRecord& record, const VelocityEvidence&
         e.stopKind != expected.stopKind || e.modeChangeQualified != expected.modeChangeQualified ||
         e.modeChangeFromRaw != expected.modeChangeFromRaw ||
         e.reverseQualified != expected.reverseQualified || e.rangeProbe != expected.rangeProbe ||
+        e.allowPulseLimitExperiment != expected.allowPulseLimitExperiment ||
         e.reverseProbe != expected.reverseProbe || e.maximumForwardRpm != expected.maximumForwardRpm ||
         e.maximumReverseRpm != expected.maximumReverseRpm ||
         e.maximumEnableWindowUs != expected.maximumEnableWindowUs)
@@ -337,6 +339,59 @@ Status checkRecordVelocity(const MeasuredRecord& record, const VelocityEvidence&
     if (!admitted(v.starts, report))
         return refuse(RecordCheckError::START, "the start report is not one the record admits",
                       Err::UNSUPPORTED);
+    return Ok();
+}
+
+Status checkForwardVelocityTrial(const MeasuredRecord& record, const VelocityEvidence& evidence,
+                                const FiniteVelocityRequest& request, const VelocityProfile& profile,
+                                const AxisConfig& axis, const ReadContext& state, const AxisReservation& live,
+                                const IdentityObservation& identity, const ControlObservation* loop,
+                                uint64_t now, uint64_t deadline, const VelocityOptions& options) noexcept {
+    const Status scope = checkRecordVelocity(record, evidence, request, profile, axis, state,
+                                             live.target, now, options);
+    if (!scope)
+        return scope;
+    if (options.wordSevenRelease.enabled)
+        return refuse(RecordCheckError::TRIAL, "forward trial excludes experimental word seven release",
+                      Err::UNSUPPORTED);
+    // Neither v1 maximum establishes an interval of tested values. In particular the
+    // pending report after word 15 was still present at about 0.39 s in both trials.
+    if (options.enableWindowUs != 2000000 || options.enableSpacingUs != 300000 ||
+        options.commandIntervalUs != ENABLE_WORD_INTERVAL_US || options.pollIntervalUs != 4000000 ||
+        options.stopPollIntervalUs != 4500000 || deadline <= now || deadline - now != 20000000)
+        return refuse(RecordCheckError::TRIAL, "forward trial observation schedule differs", Err::UNSUPPORTED);
+    PreparedVelocityTarget rate;
+    if (options.stopKind != StopKind::QUICK_STOP || request.durationUs != 12000000 ||
+        profile.rampUpTimeMs != 200 || profile.rampDownTimeMs != 200 ||
+        !prepareVelocityTarget(request.velocity, axis, rate) || !rate.exactArithmetic ||
+        rate.quantization.errorNumerator || rate.effectiveNative != 30)
+        return refuse(RecordCheckError::TRIAL, "forward trial needs exact +30 rpm, 12 s, 200 ms and quick stop",
+                      Err::UNSUPPORTED);
+    const uint64_t age = options.maximumAgeUs;
+    IdentityCheck check;
+    if (!age || live.model != SettingsModel::CL86_C || record.model != live.model ||
+        evidence.layout != StatusLayout::ZH86 || !sameIdentity(record.identity, measuredIdentity()) ||
+        !checkIdentity(check, identity, live.target, record.identity, IdentityBasis::MEASURED, now) ||
+        !check.expectedMatch || check.firmwareUnqualified || identity.window.earliestUs < live.acquiredUs ||
+        now - identity.window.earliestUs > age)
+        return refuse(RecordCheckError::TRIAL, "forward trial needs current matching identity and firmware",
+                      Err::UNSUPPORTED);
+    const ScaleSource source = axis.units.commandStepsPerMotorTurn.source;
+    if (!sameBinding(axis.binding, live.target.channel.binding) ||
+        (source != ScaleSource::READBACK && source != ScaleSource::QUALIFIED) ||
+        record.velocity.scale2201 != 1000 || live.subdivision.value != 1000 ||
+        !checkPulseRate(live, rate.effectiveNative, now, age))
+        return refuse(RecordCheckError::TRIAL, "forward trial needs current 2201=1000", Err::UNSUPPORTED);
+    if (!loop || !Detail::sameTarget(loop->target, live.target) || loop->loopModeRaw != 2 ||
+        loop->loopMode != LoopMode::CLOSED_LOOP || loop->window.earliestUs < live.acquiredUs ||
+        loop->window.earliestUs > loop->window.latestUs || loop->window.latestUs > now ||
+        now - loop->window.earliestUs > age)
+        return refuse(RecordCheckError::TRIAL, "forward trial needs current 2500=2", Err::UNSUPPORTED);
+    StartReport start;
+    uint8_t mode = 0;
+    if (state.startedUs < live.acquiredUs || !startReport(state, live.target, now, age, start, mode) || mode != 3 ||
+        start.statusword != 0xC050 || start.monitor != 0x0015)
+        return refuse(RecordCheckError::TRIAL, "forward trial needs mode 3 at C050/0015", Err::UNSUPPORTED);
     return Ok();
 }
 

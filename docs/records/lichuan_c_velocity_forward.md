@@ -7,8 +7,10 @@ stage (b) from the retained raw records; stage (c) checks every value against th
 
 **This record opens nothing yet.** No included run read `2201`, so `scale_2201=1000` is INFERRED, and
 `makeVelocityEvidence` and `checkRecordVelocity` refuse a velocity record whose 2201 is not MEASURED
-(`UNSUPPORTED`, `RecordCheckError::BASIS`; the test checks this). It becomes usable when a run on this identity reads
-`2201` in its own capture and a new record states it MEASURED, or by a reviewed change of that rule.
+(`UNSUPPORTED`, `RecordCheckError::BASIS`). [P2](../reports/P2.md) checked later
+trials 281 and 286. Both read 1000. Neither read its own loop setting or
+measured shaft travel around word 7. Do not transfer those reads to these
+102 runs or promote the record by editing its basis.
 
 | Field | Value | Basis | Evidence |
 | --- | --- | --- | --- |
@@ -80,8 +82,9 @@ runs (columns "last word 7 poll" and "enable report"). The report therefore arri
 A window shorter than that is contradicted by these runs: the drive had not reported by 0.399 s, and runs 1009 and
 1308, made before any window existed, failed one cycle after word 15. Format version 1 states only the largest
 window (`window_max_us`), no minimum, so a record cannot refuse a too-short window; the library's MEASURED path
-admits any window up to it. A minimum window and the observation cadence behind it (trial 1407 shows a stop
-observation interval that left the stop one observation) are backlog item S22, not a record field.
+admits any window up to it. [Forward trial admission](../velocity.md#forward-trial-admission)
+adds the S22 check outside the codec. It requires the tested 2 s and 300 ms
+spacing, separately from the 4 s run and 4.5 s stop intervals.
 
 ## 2201
 
