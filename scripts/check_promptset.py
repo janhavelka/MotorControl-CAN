@@ -145,6 +145,17 @@ def maintained_markdown(root):
             yield entry
 
 
+def ignored_paths(root, paths):
+    """Ask Git once per manifest. A successful exit can mean only one path matched."""
+    data = b"".join(path.encode("utf-8") + b"\0" for path in paths)
+    result = subprocess.run(["git", "check-ignore", "--stdin", "-z"], cwd=root,
+                            input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            timeout=10, check=False)
+    if result.returncode not in (0, 1):
+        raise OSError(result.stderr.decode("utf-8", errors="replace"))
+    return set(result.stdout.decode("utf-8").split("\0")) if result.returncode == 0 else set()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check-live-baseline", action="store_true",
@@ -184,6 +195,7 @@ def main():
         # pack's stored original instead of a second copy); by default the record's own base.
         limit = (within or base).resolve()
         seen = set()
+        present_local = {}
         for record in records:
             rel = record.get("path", "")
             require(bool(rel) and rel not in seen, label + ": missing/duplicate path " + rel)
@@ -213,15 +225,7 @@ def main():
                     continue
                 if in_git_checkout:
                     # A present copy must be ignored, so a directory-wide add cannot publish it.
-                    try:
-                        ignored = subprocess.run(
-                            ["git", "check-ignore", "-q", relative], cwd=root,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            timeout=10, check=False)
-                        require(ignored.returncode == 0,
-                                label + ": local-only file is not ignored by Git " + rel)
-                    except (OSError, subprocess.TimeoutExpired) as exc:
-                        errors.append("Git ignore check: " + str(exc))
+                    present_local[relative] = rel
             elif not path.is_file():
                 errors.append(label + ": missing file " + rel)
                 continue
@@ -250,6 +254,13 @@ def main():
             if path.suffix.lower() == ".eds":
                 require(b"[FileInfo]" in content and b"[DeviceInfo]" in content,
                         label + ": not an expected EDS " + rel)
+        if present_local:
+            try:
+                ignored = ignored_paths(root, present_local)
+                for relative, rel in present_local.items():
+                    require(relative in ignored, label + ": local-only file is not ignored by Git " + rel)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                errors.append("Git ignore check: " + str(exc))
 
     refs = root / "docs/reference"
     # The root manifest plus every reference pack's own manifest, including each family pack added
@@ -652,6 +663,7 @@ def main():
     # Copied source docs intentionally retain original links to a partial snapshot.
     # Manufacturer HTML/PDF and full extracts are immutable third-party artifacts.
     excluded = baseline / "MotorControl-RS"
+    existing_links = set()
     for path in maintained_markdown(root):
         if excluded in path.parents or path.resolve() in original_reference_paths or ".git" in path.parts:
             continue
@@ -661,12 +673,13 @@ def main():
             errors.append(str(path) + ": " + str(exc))
             continue
         counts["markdown_files"] += 1
-        require("\ufffd" not in content, str(path.relative_to(root)) + ": replacement character")
+        document = str(path.relative_to(root))
+        require("\ufffd" not in content, document + ": replacement character")
         # UTF-8 punctuation decoded through a legacy code page starts with these pairs.
         for mojibake in ("\u00c3\u00a2", "\u00e2\u20ac"):
-            require(mojibake not in content, str(path.relative_to(root)) + ": mis-decoded UTF-8 text")
+            require(mojibake not in content, document + ": mis-decoded UTF-8 text")
         require(len(re.findall(r"^```", content, flags=re.MULTILINE)) % 2 == 0,
-                str(path.relative_to(root)) + ": unmatched code fence")
+                document + ": unmatched code fence")
         # Ignore example text inside fenced code blocks when checking links.
         prose = re.sub(r"^```[^\n]*\n.*?^```[^\n]*$", "", content,
                        flags=re.MULTILINE | re.DOTALL)
@@ -677,7 +690,7 @@ def main():
                 if table_columns is not None:
                     require(columns == table_columns,
                             "{}: inconsistent table row near prose line {}".format(
-                                path.relative_to(root), line_number))
+                                document, line_number))
                 else:
                     table_columns = columns
             else:
@@ -691,13 +704,18 @@ def main():
                 continue
             counts["local_links"] += 1
             linked = path.parent / target
-            if not linked.exists():
+            # Keep exact spelling (including case and ..) and scope the cache to this scan.
+            if str(linked) in existing_links:
+                continue
+            if linked.exists():
+                existing_links.add(str(linked))
+            else:
                 # A link to a local-only reference file (or its folder) stays valid in a
                 # checkout without the file; every other missing target is an error.
                 linked = linked.resolve()
                 require(linked in local_only_paths
                         or any(linked in held.parents for held in local_only_paths),
-                        "{}: missing link {}".format(path.relative_to(root), target))
+                        "{}: missing link {}".format(document, target))
 
     # The reviewed intake has its own source and semantic cross-reference checks.
     # Load by path so this checker also works when imported by its regression tests.

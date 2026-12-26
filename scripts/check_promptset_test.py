@@ -2,6 +2,7 @@
 """Focused regression checks for prompt sequence and completion validation."""
 
 import contextlib
+from functools import lru_cache
 import hashlib
 import importlib.util
 import io
@@ -37,7 +38,17 @@ finally:
     sys.dont_write_bytecode = previous_bytecode
 
 
+@lru_cache(maxsize=None)
+def checkout_value(method, path, *args, **kwargs):
+    """Cache only the read-only checkout beneath the per-case overrides."""
+    return method(path, *args, **kwargs)
+
+
 class PromptSequenceTests(unittest.TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        checkout_value.cache_clear()
+
     def test_linked_checkouts_have_their_own_document_roots(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -66,22 +77,18 @@ class PromptSequenceTests(unittest.TestCase):
         original_read_bytes = Path.read_bytes
         original_is_file = Path.is_file
         original_exists = Path.exists
-        resolved = {}
+        original_resolve = Path.resolve
 
-        def key(path):
-            # Path.resolve() is slow on Windows and one checker run asks about thousands of
-            # paths, many repeatedly. Resolving each path once, and only when a stand-in set is
-            # given, kept the suite well inside its CTest limit; resolving on every call reached
-            # it on a hosted Windows runner (run 49585305002, 2026-12-15).
-            found = resolved.get(path)
-            if found is None:
-                found = resolved[path] = path.resolve()
-            return found
+        # Windows path lookups dominate the repeated scans. Keep each mutation outside
+        # the cache and include the actual method so outer fixture patches still apply.
+        # Artifact bytes, hashes, Git checks and temporary fixtures remain live.
+        def key(path, *args, **kwargs):
+            return checkout_value(original_resolve, path, *args, **kwargs)
 
         def read(path, *args, **kwargs):
             if replacements and key(path) in replacements:
                 return replacements[key(path)]
-            return original_read(path, *args, **kwargs)
+            return checkout_value(original_read, path, *args, **kwargs)
 
         def read_bytes(path):
             if present_files and key(path) in present_files:
@@ -91,15 +98,16 @@ class PromptSequenceTests(unittest.TestCase):
         def is_file(path):
             if present_files and key(path) in present_files:
                 return True
-            return not (missing_files and key(path) in missing_files) and original_is_file(path)
+            return not (missing_files and key(path) in missing_files) and checkout_value(original_is_file, path)
 
         def exists(path):
             if present_files and key(path) in present_files:
                 return True
-            return not (missing_files and key(path) in missing_files) and original_exists(path)
+            return not (missing_files and key(path) in missing_files) and checkout_value(original_exists, path)
 
         output = io.StringIO()
         with patch.object(Path, "read_text", read), patch.object(Path, "read_bytes", read_bytes), \
+                patch.object(Path, "resolve", key), \
                 patch.object(Path, "is_file", is_file), patch.object(Path, "exists", exists), \
                 patch.object(sys, "argv", ["check_promptset.py", *arguments]):
             with contextlib.redirect_stdout(output):
@@ -184,12 +192,15 @@ class PromptSequenceTests(unittest.TestCase):
         # Exercise the Git ignore check even when testing an exported source tree.
         return {MAXON_SOURCES: json.dumps(manifest)}, {path: content, ROOT / ".git": b""}, record["path"]
 
-    def check_ignore_returning(self, returncode):
+    def check_ignore_returning(self, returncode, omitted=None):
         original_run = CHECKER.subprocess.run
 
         def run(command, *args, **kwargs):
             if command[:2] == ["git", "check-ignore"]:
-                return CHECKER.subprocess.CompletedProcess(command, returncode, b"", b"")
+                matches = kwargs["input"] if returncode == 0 else b""
+                if omitted:
+                    matches = matches.replace(omitted.encode("utf-8") + b"\0", b"")
+                return CHECKER.subprocess.CompletedProcess(command, returncode, matches, b"")
             return original_run(command, *args, **kwargs)
 
         return patch.object(CHECKER.subprocess, "run", run)
@@ -201,6 +212,16 @@ class PromptSequenceTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertTrue(any(error.endswith("local-only file is not ignored by Git " + relative)
                             for error in result["errors"]), result["errors"])
+
+    def test_partial_git_ignore_match_still_rejects_unprotected_file(self):
+        replacements, present, relative = self.present_local_only_stand_in()
+        path = (MAXON_SOURCES.parent / relative).relative_to(ROOT).as_posix()
+        # Git returns success if any other path matches. Check the exact missing name.
+        with self.check_ignore_returning(0, omitted=path):
+            code, result = self.check_with(replacements, present_files=present)
+        self.assertEqual(code, 1)
+        self.assertEqual(len(result["errors"]), 1, result["errors"])
+        self.assertTrue(result["errors"][0].endswith("local-only file is not ignored by Git " + relative))
 
     def test_present_ignored_local_only_file_is_verified(self):
         replacements, present, relative = self.present_local_only_stand_in()
