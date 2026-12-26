@@ -39,10 +39,12 @@ restore the normal verification policy and verify the final revision.
    Check that the scheduled task has stopped. AgentCore commits all changes
    after a session, including interrupted work. Keep runner logs outside Git.
 2. Select **AgentCore: Run Prompts** and choose **docs/prompts/driver**.
-   After the handoff, **all remaining** should offer P2, P3, P5, P4,
-   P6 and P8 in order. P7 already has a complete review. Check the
-   selection before starting. Keep optional products and archives outside
-   this run.
+   Read [Next ready](driver/PROGRESS.md#next-ready) before selecting work.
+   **All remaining** includes blocked prompts. Use **Choose prompts** to
+   select the independent packages in manifest order while a prerequisite
+   remains unavailable. Leave the blocked item in the manifest and preserve
+   its review history. P7 already has a complete review. Keep optional
+   products and archives outside this run.
 3. Follow the [package instructions](driver/README.md#running-one-package).
    Use host tests, compile-only builds and retained captures. Leave port
    access, flashing, live CAN and motion to a separately attended session
