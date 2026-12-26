@@ -63,8 +63,11 @@ with no shifts.
 
 ### Follow-up audit from `47e2dbd4`
 
-Three read-only reviewers checked the axis, record and read paths in parallel.
-The RS and FieldCore seams above were unchanged since the original audit.
+The checkout was clean and synchronized on `main`. Three read-only reviewers
+checked the axis, record and read paths in parallel. A fourth reviewed the
+integrated diff from `1347f9fc` and rechecked the corrections. All inherited
+the session model and effort. The RS and FieldCore seams above were unchanged
+since the original audit.
 The axis reviewer found no shifted endpoint in 8,100 more cases and the
 242 position checks passed with changed request defaults.
 
@@ -74,30 +77,43 @@ discard and checks the retained result after discard.
 
 For C-10, four [firmware reports](../firmware_examples.md#read-refusal-reports)
 still omitted the refusal. Stopped heartbeats reproduced the loss in smoke,
-soak and discovery. All four reports now expose the pair when present.
+soak and discovery. `400c1fd3` exposes the pair in all four reports.
 Independent review caught a replay error after line parsing passed.
-Offline replay now accepts a refusal before the first or second upload
-as failed evidence without requiring a failed SDO terminal. It rejects
-contradictory steps and terminals. Older records remain readable.
+The reviewer verified all four reachable reasons at each of nine identity
+steps and rejection of step ten. Older records remain readable.
+
+The lead traced the calls through release and replay and checked the
+failure cases against the diff. The commissioning test initially treated the
+optional suffix as an arbitrary 64-byte string. It still checks the full
+unsigned widths without a suffix. With the actual byte fields and suffix
+buffer the bound is 312 bytes including newline and NUL, within 320.
+Independent review found no remaining objection.
 
 ## Verification
 
 The Windows build used Python 3.12.10, MinGW GCC 15.1.0, CMake and CTest
 4.0.1, Ninja 1.12.1 and Doxygen 1.13.2. The Release build used `-Werror`.
-All 28 focused tests were registered and passed together, including the
-extra discovery, startup, capture, runtime and firmware probe checks.
+The follow-up passed all 35 focused tests and separately checked the
+commissioning grammar and soak transcript.
 
 The [full GCC verifier](../../scripts/verify.py) passed on clean
-`f758cc8f`. Of 207 registrations, 206 ran under CTest, including Python
-contracts and native examples. The package contract ran separately and
+`f758cc8f` and again on clean `400c1fd3`. Of 207 registrations, 206 ran
+under CTest, including Python contracts and native examples. The package
+contract ran separately and
 passed the isolated consumers, relocated install and negative cases.
 Strict Doxygen and the API inventory covered 58 headers, 7,253 members
 and 227 free functions. The promptset, repository, object generator and
 operation checks passed, as did whitespace checks.
 
+Earlier follow-up runs under load hit the repository, planning and bench CLI
+test timeouts and the serial suite's 600-second limit. A fresh build with
+12 jobs, two CTest workers and a short temporary path passed the three
+tests in 43.75, 71.68 and 15.40 seconds respectively. All limits stayed
+unchanged. The full CTest phase took 178.61 seconds.
+
 Compile-only checks covered the following targets in isolated output paths.
-Some firmware builds started with the fixes in the working tree and
-record an earlier HEAD. The results apply to the compiled sources.
+The follow-up repeated the matrix. Both OPTAK images and the S2 bench
+built at `400c1fd3`. Some unaffected targets recorded earlier commits.
 
 - PlatformIO 6.1.19 and Arduino 3.3.11 passed the S3 build and shared input
   check. ESP-IDF 5.5.5 passed the S3 and S2 probes, S2 bench, both S2
@@ -112,7 +128,7 @@ record an earlier HEAD. The results apply to the compiled sources.
   callees make these chains lower bounds. Actual stack use remains unmeasured.
 
 The [verification workflow](../../.github/workflows/verify.yml) was
-disabled. There was no remote run on `f758cc8f15794834f4e6660ad125e6470b40c7e2`.
+manually disabled. Neither `f758cc8f` nor `400c1fd3` had a remote run.
 Clang and a Linux environment were unavailable locally. When CI resumes,
 verify Windows quick GCC, full Linux GCC and Clang with ASan and UBSan,
 Arduino and ESP-IDF including stack analysis on the exact candidate.
