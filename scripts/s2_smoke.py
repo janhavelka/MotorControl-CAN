@@ -75,7 +75,9 @@ IDENTITY_OK = re.compile(
     r"product=(?P<product>[0-9a-f]{8}) revision=(?P<revision>[0-9a-f]{8}) model=(?P<model>[0-9a-f]{4}) "
     r"firmware=(?P<firmware>[0-9a-f]{4}) skew=(?P<skew>\d+)")
 IDENTITY_FAILED = re.compile(r"identity=failed state=(?P<state>\d+) outcome=(?P<outcome>\d+) "
-                             r"uncertain=(?P<uncertain>\d+)")
+                             r"uncertain=(?P<uncertain>\d+)"
+                             r"(?: admission=(?P<admission>INVALID|INHIBITED|NO_LISTENER|IDS_EXHAUSTED)"
+                             r" step=(?P<step>[1-9]))?")
 IDENTITY_REFUSED = "identity=refused; no request"
 STOPPED = re.compile(r"stopped: controller not running failure=(?P<failure>\d+)")
 DONE = re.compile(r"SMOKE done; no further requests; ignored=(?P<ignored>\d+)")
@@ -169,7 +171,7 @@ def evaluate(lines, expected):
             for name, pattern in (("ok", IDENTITY_OK), ("failed", IDENTITY_FAILED), ("stopped", STOPPED)):
                 match = pattern.fullmatch(rest)
                 if match:
-                    result.update(match.groupdict(), result=name)
+                    result.update({k: v for k, v in match.groupdict().items() if v is not None}, result=name)
                     break
             else:
                 result["result"] = "refused" if rest == IDENTITY_REFUSED else "malformed"

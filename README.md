@@ -215,6 +215,8 @@ holds its procedures and results.
 If the bus owner refuses a field after accepting a read command, the
 console terminal and `result ID` show the reason in `admission` and the
 one-based field number in `step`. Earlier answers remain in the read history.
+The [firmware reports](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/firmware_examples.md#read-refusal-reports)
+include the same pair on a refused field.
 
 After a node restart, [`record drop SLOT`](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/cli_contract.md#measured-records-prompt-58)
 can clear the matching RAM slot without sending traffic, changing a saved

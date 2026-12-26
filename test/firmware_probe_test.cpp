@@ -1350,6 +1350,29 @@ void smokeFailures() {
         CHECK(r.driver.starts == 1 && r.driver.submits == 0 && smoke.ignoredBytes() == 1);
     }
     {
+        Rig r(true, false);
+        CHECK(r.firmware.prepare(silentConfig(E::SilentLevel::HIGH)));
+        E::FirmwareSmoke smoke(smokeConfig());
+        const E::FirmwareTurnHook hook = smoke.hook();
+        r.bytes.script = "G";
+        uint64_t now = 0;
+        while (r.firmware.app().readContext().state != M::ReadState::ACTIVE && now < 64)
+            turn(r, hook, now++);
+        CHECK(now < 64 && !r.driver.submits);
+        M::Frame stopped = frame(0x701, 1);
+        stopped.data[0] = 4;
+        r.driver.push(stopped);
+        auto& received = r.driver.incoming[r.driver.head];
+        received.receivedTimeKnown = true;
+        received.receivedUs = now; // Strictly after installation of the smoke route.
+        turn(r, hook, now++);
+        CHECK(!r.driver.submits && r.firmware.app().readContext().state == M::ReadState::EMPTY);
+        while (now < 128 && !std::strstr(r.bytes.out, " admission=INVALID step=1\n"))
+            turn(r, hook, now++);
+        CHECK(std::strstr(r.bytes.out, "SMOKE node=1 identity=failed "));
+        CHECK(std::strstr(r.bytes.out, " admission=INVALID step=1\n"));
+    }
+    {
         Rig r(true, false); // The clock fails while node 1's first field is in flight.
         CHECK(r.firmware.prepare(silentConfig(E::SilentLevel::HIGH)));
         E::FirmwareSmoke smoke(smokeConfig());

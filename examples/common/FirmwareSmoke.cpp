@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "FirmwareSmoke.h"
+#include "ReadRefusalText.h"
 #include <cstdarg>
 #include <cstdio>
 
@@ -165,9 +166,13 @@ void FirmwareSmoke::read(FirmwareProbe& firmware) noexcept {
               static_cast<unsigned long>(identity.revision), unsigned(identity.modelCode),
               unsigned(identity.firmwareCode),
               static_cast<unsigned long long>(identity.window.skewUs));
-    else
-        print("SMOKE node=%u identity=failed state=%u outcome=%u uncertain=%u\n", unsigned(node),
-              unsigned(context.state), unsigned(context.outcome), unsigned(context.uncertain));
+    else {
+        ReadRefusal refusal;
+        app.readRefusal(refusal);
+        print("SMOKE node=%u identity=failed state=%u outcome=%u uncertain=%u%s\n", unsigned(node),
+              unsigned(context.state), unsigned(context.outcome), unsigned(context.uncertain),
+              ReadRefusalText(refusal).text);
+    }
     // Releases local history only; uncertainty and quarantine stay with the services.
     app.releaseRead();
     requested_ = false;

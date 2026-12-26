@@ -448,6 +448,22 @@ after an upload. Without it the runner never moves DTR or RTS, and the board mus
 reset by hand (EN button or power) while it waits. Offline tests (`s2_flash_test.py`, `s2_smoke_test.py`)
 use fakes only; they are not a smoke result.
 
+### Read refusal reports
+
+When the bus owner refuses a prepared read field, the firmware appends
+`admission=INVALID step=2` or the corresponding reason and one-based step
+to the failed `SMOKE` identity line, local `SOAK_OP`, acquisition `EVIDENCE`
+or discovery `DISC_T` record. Earlier answers still count toward completed
+transfers. The refused step has no SDO result of its own.
+
+The [smoke parser](../scripts/s2_smoke.py) and [bench parser](../scripts/s2_evidence.py)
+accept earlier captures without these fields. Offline replay reports a
+consistent local refusal as `failed-evidence` and includes `read_refusal`
+in the acquisition summary. The refused step follows the last successful
+transfer, or starts at one if there were none. An absent pair gives no
+owner refusal reason. See the [application contract](native_application.md#responsibilities-and-explicit-read-flow)
+for the distinction between local refusal, a stale binding and deadline expiry.
+
 ## Shared-image console on the OPTAK S2 board
 
 `check_firmware.py --target idf-s2-optak-console` builds `examples/probe_idf` with

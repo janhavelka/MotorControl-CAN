@@ -721,7 +721,9 @@ and [28 October](https://github.com/janhavelka/MotorControl-CAN/blob/7183432652e
 - The example application now retains the owner's reason and field number
   when read admission fails. Read terminals and `result ID` preserve both
   without assigning an earlier response to the refused field. Discovery
-  distinguishes a local refusal from a changed binding.
+  distinguishes a local refusal from a changed binding. The firmware's
+  `SMOKE`, `SOAK_OP`, `EVIDENCE` and `DISC_T` reports and offline parsers
+  also preserve the refusal reason and step.
 
 - After a node restart, `record drop SLOT` can discard the selected axis's
   local record when its binding, configuration and route still match.

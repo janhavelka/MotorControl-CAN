@@ -430,6 +430,22 @@ void testValueChange() {
     CHECK(rig->count("sig=6041") == 3); // Two first observations and one change.
     rig->linesContiguous();
 }
+void testLocalRefusal() {
+    std::unique_ptr<Rig> rig(new Rig);
+    CHECK(rig->soak.begin(plan(), rig->console.now) == E::SoakAdmission::ACCEPTED);
+    // Let the scheduler reserve node 1 before the owner sees Stopped.
+    for (unsigned i = 0; i < 100 && !rig->soak.nodeStats(1).operations; ++i)
+        rig->turns(1);
+    CHECK(rig->soak.nodeStats(1).operations == 1 && rig->driver.sent.empty());
+    M::Frame stopped = frame(0x701, 1);
+    stopped.data[0] = 4;
+    rig->driver.push(stopped, 500);
+    rig->turns(500);
+    CHECK(rig->soak.nodeStats(1).operationsFailed && !rig->soak.nodeStats(1).steps);
+    CHECK(rig->has(" local=1 ") && rig->has(" admission=INVALID step=1\n"));
+    rig->linesContiguous();
+}
+
 void testAbortRetainedNotRetried() {
     std::unique_ptr<Rig> rig(new Rig);
     rig->driver.abortIndex = 0x2102;
@@ -1115,6 +1131,7 @@ int main(int argc, char** argv) {
     testIdentityAndMonitorsPlan();
     testValueChange();
     testAbortRetainedNotRetried();
+    testLocalRefusal();
     testTimeoutStopsOnlyThatNode();
     testRepairParse();
     testTimeoutResyncsAndContinues();

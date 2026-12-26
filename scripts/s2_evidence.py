@@ -436,7 +436,7 @@ GRAMMAR = (
     Row("SOAK_ANOM", "SOAK_ANOM ", "soak", "n:u t:u id:u kind:s node:u dump:b a:x b:x", "t"),
     Row("SOAK_OP", "SOAK_OP ", "soak",
         "n:u t:u node:u op:u local:b step:u? object:o? outcome:u? reason:u? stages:x? abort:x? "
-        "kind:u? cursor:u? read:u? detail:u?", "t"),
+        "kind:u? cursor:u? read:u? detail:u? admission:s?", "t"),
     Row("SOAK_EMCY", "SOAK_EMCY ", "soak", "n:u t:u node:u dlc:u data:h disposition:u", "t", _soak_emcy),
     Row("SOAK_BOOT", "SOAK_BOOT ", "soak", "n:u t:u node:u dlc:u data:h disposition:u", "t", _soak_boot),
     Row("SOAK_NODE_STOP", "SOAK_NODE_STOP ", "soak", "n:u t:u node:u reason:s lastOp:u", "t", _soak_stop),
@@ -477,7 +477,7 @@ GRAMMAR = (
         "id:u node:u failure:u lost:b terminals:u traffic:u tail:u tailLost:b gap:u epoch:u?",
         signals=_RECORD_HEALTH, per_node=True),
     Row("EVIDENCE", "EVIDENCE ", "header",
-        "id:u node:u outcome:u uncertain:b lost:b terminals:u traffic:u gap:u",
+        "id:u node:u outcome:u uncertain:b lost:b terminals:u traffic:u gap:u admission:s? step:u?",
         signals=(("health", "outcome"), ("health", "uncertain"), ("health", "lost")), per_node=True),
     # The TPDO1 configuration record of m and E. From the image with E (PONG pdo=2): the node, the
     # transition (1 map3-to-map2, 2 event timer), raw: the requested 1800:05 literal, and the core's
@@ -619,7 +619,7 @@ GRAMMAR = (
     # confidence: DiscoveryConfidence (1 responder only, 2 raw identity, 3 caller expectation matched).
     Row("DISC_T", "DISC_T ", "summary",
         "node:u slot:u outcome:u confidence:u read:u state:u fields:u uncertain:b hb:b hbp:u boot:b bootp:u "
-        "pdo:b pdop:u dup:b unresolved:b current:b completed:u",
+        "pdo:b pdop:u dup:b unresolved:b current:b completed:u admission:s? step:u?",
         signals=(("health", "outcome"), ("health", "confidence")), per_node=True),
     Row("DISC_PROBE", "DISC_PROBE ", "summary", "node:u type:x"),
     Row("DISC_ID", "DISC_ID ", "summary",
@@ -985,6 +985,18 @@ def _fit(row, text):
     missing = [key for key, (_, _, required) in specification.items() if required and key not in pairs]
     if missing:
         return None, None, "missing " + ",".join(missing)
+    if row.kind in READ_PROGRESS:
+        # A nonlocal SOAK_OP already has an SDO step, independent of read admission.
+        local_step = values.get("local", True) and "step" in values
+        if ("admission" in values) != local_step:
+            return None, None, "incomplete or misplaced read refusal"
+        if local_step:
+            if values["admission"] not in ("INVALID", "INHIBITED", "NO_LISTENER", "IDS_EXHAUSTED"):
+                return None, None, "unexpected read admission"
+            count, outcome = READ_PROGRESS[row.kind]
+            if (count not in values or values["step"] != values[count] + 1 or
+                    values.get(outcome) != READ_OUTCOMES.index("INVALIDATED")):
+                return None, None, "read refusal disagrees with previous fields or outcome"
     return values, extra, ""
 
 
@@ -1105,6 +1117,7 @@ def sdo_reply(payload):
 # ReadOutcome order, which an EVIDENCE header reports. SDO terminals use OUTCOMES.
 READ_OUTCOMES = ("NONE", "SUCCESS", "REPLY_ERROR", "PROTOCOL_REJECTED", "TRANSPORT_ERROR", "CANCELLED",
                  "DEADLINE", "INVALIDATED", "SERVICE_TIMEOUT")
+READ_PROGRESS = {"EVIDENCE": ("terminals", "outcome"), "DISC_T": ("fields", "read"), "SOAK_OP": ("cursor", "read")}
 
 # Incomplete: output is missing or damaged. Positional: wire correlation that a lost
 # line also shifts, so it cannot accuse the record once output is known damaged.
@@ -1153,6 +1166,7 @@ class Report:
     node: int | None = None
     failure: int | None = None
     failure_name: str = ""
+    read_refusal: dict = field(default_factory=dict)
     terminals: int = 0
     traffic: int = 0
     tail: int = 0
@@ -1993,6 +2007,14 @@ def _check_input_trial(report, header, plan, records, results, traffic, node, no
 def _check_record_outcome(report, header, results, terminal_failure, inventory):
     values = header.values
     if header.kind == "EVIDENCE":
+        if "admission" in values:
+            # The refused upload has no terminal. Only earlier answers may precede it.
+            if (terminal_failure is not None or not values["uncertain"] or
+                    (inventory and values["step"] > len(inventory[0]))):
+                report.error("failure_differs_from_terminal", header.number, "contradictory read refusal")
+            else:
+                report.read_refusal = {"admission": values["admission"], "step": values["step"]}
+            return
         # ReadOutcome: 0 none, 1 success, anything higher is a failure.
         if (values["outcome"] > 1) != (terminal_failure is not None):
             report.error("failure_differs_from_terminal", header.number)
@@ -3381,6 +3403,8 @@ def main(argv=None):
                   report.typed_successes, len(report.failed), len(report.uncertain),
                   len(report.width_discrepancies), len(report.unknown), len(report.malformed),
                   report.manifest))
+        if report.read_refusal:
+            print("  read refusal admission=%(admission)s step=%(step)d" % report.read_refusal)
         for item in report.errors:
             print("  error %(code)s line=%(line)s %(detail)s" % item)
         for item in report.warnings:

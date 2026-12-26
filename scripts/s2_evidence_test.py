@@ -482,6 +482,46 @@ class DamagedOutput(unittest.TestCase):
         self.assertIn("duplicate", record_line.reason)
 
 
+class ReadRefusal(unittest.TestCase):
+    def test_refused_upload_has_no_terminal(self):
+        first = [result(1, "1000:00", size=4, data="78563412"), request(1000, "4000100000000000"),
+                 report_frame(1500), reply(1500, "4300100078563412", 1000)]
+        for completed in (0, 1):
+            header = (f"EVIDENCE id=1 node=1 outcome=7 uncertain=1 lost=0 terminals={completed} "
+                      f"traffic={3 * completed} gap=100 admission=IDS_EXHAUSTED step={completed + 1}")
+            data = join(["IDENTITY admitted; finite experimental uploads; no retry", header,
+                         *(first if completed else []), "END evidence retained; r=release"])
+            report = replay(data, "identity1")
+            self.assertEqual(report.verdict, "failed-evidence", report.errors)
+            self.assertEqual(report.public()["read_refusal"], {"admission": "IDS_EXHAUSTED", "step": completed + 1})
+            self.assertEqual((report.terminals, report.typed_successes, report.failed), (completed, completed, []))
+            self.assertEqual(replay(data.replace(b"uncertain=1", b"uncertain=0"), "identity1").verdict,
+                             "inconsistent")
+
+    def test_contradictory_refusals(self):
+        header = "EVIDENCE id=1 node=1 outcome=7 uncertain=1 lost=0 terminals=0 traffic=0 gap=100"
+        for suffix in (" admission=INVALID", " step=1", " admission=INVALID step=2",
+                       " admission=RESULTS_FULL step=1", " admission=ACCEPTED step=1"):
+            self.assertEqual(evidence.parse_line(1, header + suffix).status, "malformed")
+        failed = result(1, "1000:00", outcome=9, ack=0, possible=0, size=0, data="00000000")
+        report = replay(join(["IDENTITY admitted; finite experimental uploads; no retry",
+                              header.replace("terminals=0", "terminals=1") + " admission=INVALID step=2",
+                              failed, "END evidence retained; r=release"]), "identity1")
+        self.assertIn("failure_differs_from_terminal", codes(report))
+
+    def test_owner_reason_is_distinct_from_a_completed_transfer(self):
+        for line in (
+            "EVIDENCE id=1 node=1 outcome=7 uncertain=1 lost=0 terminals=1 traffic=2 gap=100",
+            "DISC_T node=1 slot=0 outcome=8 confidence=0 read=7 state=3 fields=1 uncertain=1 "
+            "hb=1 hbp=200 boot=0 bootp=0 pdo=0 pdop=0 dup=0 unresolved=0 current=1 completed=300",
+            "SOAK_OP n=1 t=300 node=1 op=1 local=1 kind=1 cursor=1 read=7 detail=1",
+        ):
+            record = evidence.parse_line(1, line + " admission=IDS_EXHAUSTED step=2")
+            self.assertEqual(record.status, "parsed")
+            self.assertEqual(record.extra, {})
+            self.assertEqual((record.values["admission"], record.values["step"]), ("IDS_EXHAUSTED", 2))
+
+
 class WrongRun(unittest.TestCase):
     def test_other_node_requested(self):
         report = replay(retained(), "motion-readiness2")

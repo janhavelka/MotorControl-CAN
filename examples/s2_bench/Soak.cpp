@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "Soak.h"
+#include "ReadRefusalText.h"
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -1145,8 +1146,11 @@ void Soak::finishOperation(uint64_t now) noexcept {
         // A failure with no owner terminal is local: reservation, deadline or refused admission.
         if (!read.evidencePresent || read.evidence.transfer.operation != read.operation ||
             read.evidence.outcome == C::SdoOutcome::SUCCESS) {
-            push(EVENT_OPERATION, slot + 1, unsigned(C::SdoOutcome::TRANSPORT_ERROR), true, read.operation,
-                 0, uint32_t(read.kind) << 8 | read.cursor,
+            // Local events use signal and b for the refused step and reason, with no SDO outcome.
+            ReadRefusal refusal;
+            app.readRefusal(refusal);
+            push(EVENT_OPERATION, slot + 1, refusal.step, true, read.operation,
+                 uint32_t(refusal.reason), uint32_t(read.kind) << 8 | read.cursor,
                  uint32_t(read.outcome) << 16 | (uint32_t(read.status.detail) & 0xffff), now, false);
             anomaly(KIND_ADMISSION, slot + 1, read.operation, uint32_t(read.outcome), now);
         }
@@ -1354,10 +1358,15 @@ bool Soak::formatEvent(const Event& e) noexcept {
                    static_cast<unsigned long>(e.a), KIND_NAMES[e.signal], unsigned(e.node),
                    unsigned(e.flag), static_cast<unsigned long>(e.b), static_cast<unsigned long>(e.c));
     case EVENT_OPERATION:
-        if (e.flag)
-            return put("SOAK_OP n=%lu t=%llu node=%u op=%lu local=1 kind=%u cursor=%u read=%u detail=%u\n", n,
+        if (e.flag) {
+            ReadRefusal refusal;
+            refusal.step = e.signal;
+            refusal.reason = MotorControlCANOwner::BusAdmission(e.b);
+            return put("SOAK_OP n=%lu t=%llu node=%u op=%lu local=1 kind=%u cursor=%u read=%u detail=%u%s\n", n,
                        t, unsigned(e.node), static_cast<unsigned long>(e.a), unsigned(e.c >> 8),
-                       unsigned(e.c & 0xff), unsigned(e.d >> 16), unsigned(e.d & 0xffff));
+                       unsigned(e.c & 0xff), unsigned(e.d >> 16), unsigned(e.d & 0xffff),
+                       ReadRefusalText(refusal).text);
+        }
         return put("SOAK_OP n=%lu t=%llu node=%u op=%lu local=0 step=%u object=%04x:%02x outcome=%u "
                    "reason=%u stages=%02x abort=%08lx\n",
                    n, t, unsigned(e.node), static_cast<unsigned long>(e.a), unsigned(e.c & 0xff),

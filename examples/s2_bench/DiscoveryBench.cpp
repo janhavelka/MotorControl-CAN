@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "DiscoveryBench.h"
+#include "ReadRefusalText.h"
 #include <cstdint>
 #include <cstdio>
 
@@ -197,13 +198,14 @@ bool DiscoveryBench::formatLine(unsigned cursor, char* out, size_t size) const n
             out, size,
             "DISC_T node=%lu slot=%u outcome=%u confidence=%u read=%u state=%u fields=%u "
             "uncertain=%u hb=%u hbp=%llu boot=%u bootp=%llu pdo=%u pdop=%llu dup=%u "
-            "unresolved=%u current=%u completed=%llu\n",
+            "unresolved=%u current=%u completed=%llu%s\n",
             U32(b.endpoint.address), unsigned(f->slot), unsigned(f->outcome),
             unsigned(f->confidence), unsigned(f->read.outcome), unsigned(f->read.state),
             validFields(f->read), unsigned(f->read.uncertain), unsigned(f->heartbeat.present),
             U64(processed(f->heartbeat)), unsigned(f->bootup.present), U64(processed(f->bootup)),
             unsigned(f->pdo.present), U64(processed(f->pdo)), unsigned(f->suspectedDuplicate),
-            unsigned(f->unresolved), unsigned(f->bindingCurrent), U64(f->completedUs));
+            unsigned(f->unresolved), unsigned(f->bindingCurrent), U64(f->completedUs),
+            ReadRefusalText(f->refusal).text);
     } else if (cursor < selectLine) {
         unsigned target = 0;
         if (!valueLine(cursor - 1 - DISCOVERY_BENCH_TARGETS, target))

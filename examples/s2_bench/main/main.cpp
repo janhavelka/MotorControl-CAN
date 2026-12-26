@@ -18,6 +18,7 @@
 #include "PdoExperiment.h"
 #include "PdoWatch.h"
 #include "RawEvidence.h"
+#include "ReadRefusalText.h"
 #include "SilentCapture.h"
 #include "Soak.h"
 #include "LinkWatch.h"
@@ -382,12 +383,13 @@ bool dump(E::FirmwareProbe& firmware, unsigned& cursor) {
     if (cursor == 0) {
         formatLine(out, sizeof out,
                    "EVIDENCE id=%lu node=%lu outcome=%u uncertain=%u lost=%u terminals=%u "
-                   "traffic=%u gap=%llu\n",
+                   "traffic=%u gap=%llu%s\n",
                    static_cast<unsigned long>(r->plan.id),
                    static_cast<unsigned long>(r->plan.target.channel.binding.endpoint.address),
                    unsigned(r->read.outcome), unsigned(r->read.uncertain),
                    unsigned(r->evidenceLost), unsigned(r->terminalCount), unsigned(r->trafficCount),
-                   static_cast<unsigned long long>(r->maxServiceGapUs));
+                   static_cast<unsigned long long>(r->maxServiceGapUs),
+                   E::ReadRefusalText(r->refusal).text);
     } else if (cursor <= r->terminalCount) {
         resultLine(out, sizeof out, r->terminals[cursor - 1]);
     } else if (cursor <= unsigned(r->terminalCount) + r->trafficCount) {

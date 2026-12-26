@@ -59,8 +59,26 @@ the discovery case and verified that an old
 runtime refusal survived a successful subsequent read. The host runtime
 terminal remained 136 bytes. Review parsed real console records up to
 473 bytes within the 511-byte bound and checked 19,008 wrapped positions
-with no shifts. No objections remained. The separate bench SMOKE and
-SOAK protocols retain their existing formats.
+with no shifts.
+
+### Follow-up audit from `47e2dbd4`
+
+Three read-only reviewers checked the axis, record and read paths in parallel.
+The RS and FieldCore seams above were unchanged since the original audit.
+The axis reviewer found no shifted endpoint in 8,100 more cases and the
+242 position checks passed with changed request defaults.
+
+The original S61 duplicate test passed even with the duplicate guard removed
+because both slots were full. `3eb3d442` leaves a slot free, rejects malformed
+discard and checks the retained result after discard.
+
+For C-10, four [firmware reports](../firmware_examples.md#read-refusal-reports)
+still omitted the refusal. Stopped heartbeats reproduced the loss in smoke,
+soak and discovery. All four reports now expose the pair when present.
+Independent review caught a replay error after line parsing passed.
+Offline replay now accepts a refusal before the first or second upload
+as failed evidence without requiring a failed SDO terminal. It rejects
+contradictory steps and terminals. Older records remain readable.
 
 ## Verification
 

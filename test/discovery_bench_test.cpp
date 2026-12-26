@@ -288,6 +288,19 @@ void passiveObservation() {
     CHECK(starts(out[4], "END discovery terminals=0 targets=2;"));
 }
 
+void refusedProbe() {
+    Rig rig;
+    CHECK(!rig.bench.begin(rig.request(E::DiscoveryMode::PROBE), rig.now));
+    rig.turn();
+    rig.heartbeat(1, 4);
+    rig.finish();
+    CHECK(rig.wire.sentCount == 1 && rig.wire.sent[0].id == 0x602);
+    char out[16][E::DISCOVERY_BENCH_LINE];
+    CHECK(rig.lines(out, 16) >= 3);
+    CHECK(std::strstr(out[1], " admission=INVALID step=1\n"));
+    CHECK(!std::strstr(out[2], " admission="));
+}
+
 void probeAndSelection() {
     Rig rig;
     CHECK(rig.bench.begin(rig.request(E::DiscoveryMode::PROBE, 3, 2), rig.now) == nullptr);
@@ -666,6 +679,7 @@ int main() {
     admissionRefusals();
     benchAddsNoOwnerWork();
     passiveObservation();
+    refusedProbe();
     probeAndSelection();
     identityExpectations();
     silentNodeKeepsUncertainty();

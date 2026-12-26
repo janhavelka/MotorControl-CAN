@@ -1164,6 +1164,20 @@ class FirmwareTextTest(unittest.TestCase):
             source = (REPOSITORY / "examples/s2_bench" / path).read_text(encoding="utf-8")
             for body in {self.literal(m) for m in re.findall(r'"(' + heads + r'[ _](?:[^"]|"\s*")*?)\\n"', source)}:
                 head = body.split("=")[0].rsplit(" ", 1)[0] + " "
+                if head == "DISC_T ":
+                    # Check the original line at full unsigned widths below. With a refusal,
+                    # the slot and four enum values are uint8_t even after promotion to unsigned.
+                    self.assertTrue(body.endswith("%s"))
+                    body = body.removesuffix("%s")
+                    base, sample = self.filled(body, head)
+                    bounded = re.sub(r"\b(slot|outcome|confidence|read|state)=\d+", r"\1=255", base)
+                    suffix = (REPOSITORY / "examples/common/ReadRefusalText.h").read_text(encoding="utf-8")
+                    size = int(re.search(r"char text\[(\d+)\]", suffix).group(1))
+                    self.assertLess(len(bounded) + (size - 1) + 1, capacity, body)
+                    sample = re.sub(r"outcome=\d+ confidence=\d+ read=\d+ state=\d+ fields=\d+",
+                                    "outcome=8 confidence=0 read=7 state=3 fields=1", sample)
+                    refused = parse_line(1, sample + " admission=IDS_EXHAUSTED step=2")
+                    self.assertEqual((refused.status, refused.extra), ("parsed", {}), refused.reason)
                 widest, parseable = self.filled(body, head)
                 self.assertNotIn("%", widest, body)
                 self.assertLess(len(widest) + 1, capacity, body)  # Newline; vsnprintf's terminator fits too.

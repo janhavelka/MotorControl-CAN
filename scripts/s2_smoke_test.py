@@ -374,9 +374,19 @@ class SmokeTest(unittest.TestCase):
         result = self.meta()["result"]
         self.assertEqual(result["nodes"]["1"]["result"], "failed")
         self.assertEqual(result["nodes"]["1"]["uncertain"], "1")
+        self.assertNotIn("admission", result["nodes"]["1"])
+        self.assertNotIn("step", result["nodes"]["1"])
         self.assertEqual(result["nodes"]["2"]["result"], "refused")
         self.assertIn("node 1: SMOKE node=1 identity=failed state=3 outcome=4 uncertain=1", output)
         self.assertIn("problem: node 2: node=2 identity=refused; no request", output)
+
+    def test_read_refusal_preserves_owner_reason(self):
+        write_record(self.artifact)
+        failure = "identity=failed state=3 outcome=7 uncertain=1 admission=INVALID step=2"
+        code, _ = self.run_main(Backend(self.board(answer=reply(node1=failure))))
+        self.assertEqual(code, 1)
+        node = self.meta()["result"]["nodes"]["1"]
+        self.assertEqual((node["result"], node["admission"], node["step"]), ("failed", "INVALID", "2"))
 
     def test_stopped_controller_ends_the_capture(self):
         write_record(self.artifact)
@@ -642,7 +652,7 @@ class Formats(unittest.TestCase):
         for text in ('"SMOKE image %s start=%s running=%u transceiver=%s check=%u\\n"',
                      '"SMOKE done; no further requests; ignored=%lu\\n"',
                      '"SMOKE node=%u identity=refused; no request\\n"',
-                     '"SMOKE node=%u identity=failed state=%u outcome=%u uncertain=%u\\n"',
+                     '"SMOKE node=%u identity=failed state=%u outcome=%u uncertain=%u%s\\n"',
                      '"SMOKE node=%u stopped: controller not running failure=%u\\n"',
                      '"SMOKE refused: fixture nodes/budgets/identity not configured; no start\\n"',
                      '"SMOKE output-format-error\\n"',
