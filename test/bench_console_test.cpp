@@ -2754,6 +2754,8 @@ void testDisarmGivesHeapBack() {
     const size_t operation = state.find("\"operation_id\":");
     CHECK(operation != std::string::npos);
     const std::string id = state.substr(operation + 15, state.find_first_of(",}", operation) - operation - 15);
+    CHECK(has(r->command("@21 result " + id, 20), "\"outcome\":\"SUCCESS\""));
+    CHECK(r->driver.requests.size() == beforeDrop);
     CHECK(has(r->command("@3 release " + id, 20), "\"ok\":true") && !r->console.holds());
     CHECK(heap->used.size() == 6); // Every refusal kept the blocks.
     // Idle: both axes come back, merged with the rest, and nothing is sent.

@@ -268,7 +268,10 @@ void dropOnlyTheSelectedAxisRecord() {
     r.motionOne.attachRecords(first);
     r.motionTwo.attachRecords(second);
     E::ProbeMotion duplicate(r.app, r.owner, r.one.a, r.first, r.one.coordinates, r.one.witness);
+    // Leave room for another attachment so capacity cannot mask a duplicate axis.
+    CHECK(r.console.detachMotion(r.second.channel.binding.logicalAxisId));
     CHECK(!r.console.attachMotion(duplicate));
+    CHECK(r.console.attachMotion(r.motionTwo));
     // Both axes deliberately hold the same record. Its CRC cannot identify the axis.
     L::MeasuredRecord record;
     record.kind = L::RecordKind::ENABLE;

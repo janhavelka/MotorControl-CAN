@@ -329,6 +329,7 @@ void dropAfterBoot(bool bound) {
     contains(r.command("@9 record load " + line), refused);
     contains(r.command("@10 velocity 6 rpm native 1000 configured normal"),
              "attach_actual_axis_and_explicit_native_prerequisites");
+    contains(r.command("@13 record drop velocity extra"), "invalid_arguments");
 
     char expected[80];
     std::snprintf(expected, sizeof expected,
