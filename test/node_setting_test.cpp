@@ -264,6 +264,27 @@ void lostReplyAndNeitherCandidate() {
     CHECK(h.context.state == L::NodeSettingState::FAILED && h.context.readbackKnown && h.context.readbackRaw == 0 &&
           h.context.uncertain);
 }
+void bothCandidateUploadsTimeOut() {
+    Fixture f;
+    CHECK(f.prepare());
+    f.write(C::SdoOutcome::TIMEOUT);
+    const Saved<C::SdoCompletion> write(f.context.writeEvidence);
+    f.now = f.context.deadlineUs + 1;
+    f.confirm(L::NodeSettingCandidate::BEFORE, 1, C::SdoOutcome::TIMEOUT, 0);
+    f.now = f.context.confirmations[0].deadlineUs + 1;
+    f.confirm(L::NodeSettingCandidate::REQUESTED, 5, C::SdoOutcome::TIMEOUT, 0);
+    L::NodeSettingResult result;
+    CHECK(L::getNodeSetting(f.context, result) && result.confirmationsUsed == 2 && result.uncertain);
+    CHECK(result.before == L::NodeSettingAnswer::NOT_ANSWERED &&
+          result.requested == L::NodeSettingAnswer::NOT_ANSWERED && !result.answeredOnRequested);
+    for (const auto& slot : f.context.confirmations)
+        CHECK(slot.evidencePresent && slot.evidence.outcome == C::SdoOutcome::TIMEOUT &&
+              slot.outcome == M::ReadOutcome::SERVICE_TIMEOUT);
+    write.unchanged(f.context.writeEvidence);
+    CHECK(!f.next(f.binding).ready);
+    CHECK(!L::prepareNodeSettingConfirmation(f.context, f.candidate(1), L::NodeSettingCandidate::BEFORE,
+                                             f.now, f.now + 1000));
+}
 void lateAndConflictingConfirmations() {
     Fixture f;
     CHECK(f.prepare());
@@ -290,6 +311,19 @@ void lateAndConflictingConfirmations() {
           !result.answeredOnRequested && result.requested == L::NodeSettingAnswer::ANSWERED);
     CHECK(f.context.operation == 9 && f.context.writeEvidence.transfer.operation == 9 &&
           f.context.confirmations[1].raw == 6 && result.confirmationsUsed == 2);
+
+    // Both routes reply, with different stored values. Neither reply identifies the writer.
+    Fixture conflict;
+    CHECK(conflict.prepare());
+    conflict.write(C::SdoOutcome::TIMEOUT);
+    conflict.confirm(L::NodeSettingCandidate::BEFORE, 1, C::SdoOutcome::SUCCESS, 0);
+    conflict.confirm(L::NodeSettingCandidate::REQUESTED, 5, C::SdoOutcome::SUCCESS, 5);
+    CHECK(L::getNodeSetting(conflict.context, result) && result.before == L::NodeSettingAnswer::ANSWERED &&
+          result.requested == L::NodeSettingAnswer::ANSWERED && result.answeredOnRequested);
+    CHECK(conflict.context.confirmations[0].raw == 0 && conflict.context.confirmations[1].raw == 5);
+    CHECK(result.uncertain && !result.stored && !result.writeAcknowledged &&
+          result.activation == L::CommunicationRequirement::UNKNOWN &&
+          result.persistence == L::CommunicationRequirement::UNKNOWN);
 }
 // F-M4 and F-M5: the 2203 baseline before the write, the attested DIP state, and the explicit restore.
 void baselineDipAndRestore() {
@@ -406,6 +440,7 @@ int main() {
     refusals();
     writeReadbackAndConfirmation();
     lostReplyAndNeitherCandidate();
+    bothCandidateUploadsTimeOut();
     lateAndConflictingConfirmations();
     baselineDipAndRestore();
     std::printf("node setting: %u checks passed\n", checks);

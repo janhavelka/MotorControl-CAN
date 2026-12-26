@@ -20,8 +20,9 @@ retires the host assignment while the physical evidence remains open.
 
 ## Next ready
 
-[P3 configuration](../../reports/P3.md) has passed the nine focused tests.
-Keep the stock verifier and IDF gates open until an unrestricted run succeeds.
+[P3 configuration](../../reports/P3.md#verification-after-backlog-integration)
+passed the nine focused tests, full GCC/Ninja verification and the S2
+bench and S3 probe compile checks on `1055c591`. Final post-push CI is open.
 Physical qualification requires an attended isolated drive with a documented
 route back. Keep motion inhibited after restart.
 
@@ -42,7 +43,7 @@ An unavailable switch fixture or bus recorder affects only the dependent tests.
 | P7 | [Coverage](P7_coverage.md) | COMPLETE | [P7 report](../../reports/P7.md) accounts for 202 entries and 53 manual keys. [Node 1](../../bench/20261103T0118Z-identity1/rx.txt) and [node 2](../../bench/20261103T0118Z-identity2-b/rx.txt) returned one-byte versions and count 5. At inventory time P7 assigned signed `605D` to P1 and unsigned `2301` and `2302` to P5. |
 | P1 | [Enable and stops](P1_enable_stop.md) | Partial | [P1 report](../../reports/P1.md) covers the verified signed `605D` read, stop admission and seven release experiments. Host pass recorded. [Shaft observations](../../bench/20261209-attended/README.md) leave S57 and S58 open. Check word-seven cancellation and mode 3 idle separately. Measure stop travel and holding torque after quick stop and restart. |
 | P2 | [Motion](P2_motion.md) | Blocked | [P2 report](../../reports/P2.md) reviews [019 and 025](../../bench/20261208-attended/runs.zip) separately. All 14 exit tests passed. Host tests cover S22 timing, the seven-field stop age limit and ½ turn/s to 30 rpm. [Record](../../records/lichuan_c_velocity_forward.md) closed. Measure word-seven and user-unit travel with current loop and scale reads, independent cutoff and verified stops. |
-| P3 | [Configuration](P3_configuration.md) | Partial | [P3 report](../../reports/P3.md) covers the nine exit tests, typed confirmation and field comparison. [Node 5 heartbeat](../../bench/20261210-attended/runs.zip) left identity unconfirmed. Check isolated recovery, 125/250 kbit/s and restoration before saved-address trials. |
+| P3 | [Configuration](P3_configuration.md) | Blocked | [P3 report](../../reports/P3.md) records the host checks and field comparison. [Node 5 heartbeat](../../bench/20261210-attended/runs.zip) left identity unconfirmed. Check isolated recovery, 125/250 kbit/s and restoration before saved-address trials. Two saves in one session still need a budgeted cold comparison. |
 | P5 | [Faults](P5_faults.md) | Partial | [Reset inventory](../../reports/prompt_50_fault_evidence.json) reconciled with the full November ladder. Check standalone reads, a lost release reply, reference validity and recovery. |
 | P4 | [PDO and synchronization](P4_sync.md) | Partial | [Both Shutdown experiments restored](../../bench/20261217-clocked/README.md#second-restoration). Test changed RPDO identifiers. Verify buffering and withdrawal before any common start. |
 | P6 | [Homing and I/O](P6_homing_io.md) | Partial | [Input baseline and host tests](../../reports/prompt_77.md). Check both soft-limit orders and establish a first homing procedure. Switch, output and tuning evidence remains open. |

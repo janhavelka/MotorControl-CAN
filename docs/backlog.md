@@ -2,8 +2,8 @@
 
 Reviewed 26 December 2026 against [918491d8](https://github.com/janhavelka/MotorControl-CAN/commit/918491d85a85b969a9204c79d14db52816f4c22f).
 Use this file for current findings and the [driver progress table](prompts/driver/PROGRESS.md)
-for execution order. **[P3 configuration](reports/P3.md) is in progress.** P1 and P2 passed their host
-checks. P1 still needs physical measurements and P2 is blocked on the fixture.
+for execution order. P1, P2 and [P3 configuration](reports/P3.md) passed their host
+checks. Physical measurements remain open for all three.
 
 - [Reproduced host defect](#s03-equal-wrapped-orientation)
 - [Drive evidence and unresolved behavior](#documentary-and-firmware-questions)
@@ -109,9 +109,10 @@ specimens, firmware and settings.
 
 ### Configuration and persistence
 
-**[P3](prompts/driver/P3_configuration.md)** is the next independent task.
-The [December report](reports/prompt_61.md#december-results) distinguishes
-readback, activation and retention across a cold restart.
+[P3](prompts/driver/P3_configuration.md) needs an attended isolated drive.
+The [field comparison](reports/P3.md#field-comparison) distinguishes
+readback, activation and retention across a cold restart. Demonstrate
+route recovery and verify both 125 and 250 kbit/s before saved-address trials.
 
 | IDs | Evidence and consequence | What remains |
 | --- | --- | --- |

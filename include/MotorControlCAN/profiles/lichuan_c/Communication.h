@@ -426,7 +426,8 @@ struct NodeSettingResult {
     uint8_t confirmationsUsed = 0; ///< Slots consumed.
     NodeSettingAnswer before = NodeSettingAnswer::NONE;    ///< Latest BEFORE slot's observation.
     NodeSettingAnswer requested = NodeSettingAnswer::NONE; ///< Latest REQUESTED slot's observation.
-    /** The drive answered 2203 on the requested node's route: observed, for this boot only. */
+    /** At least one REQUESTED slot returned the requested 2203 value. This does not
+     * establish peer identity, activation or persistence. Check requested for the latest answer. */
     bool answeredOnRequested = false;
     CommunicationRequirement activation = CommunicationRequirement::UNKNOWN;  ///< Always UNKNOWN.
     CommunicationRequirement persistence = CommunicationRequirement::UNKNOWN; ///< Always UNKNOWN.

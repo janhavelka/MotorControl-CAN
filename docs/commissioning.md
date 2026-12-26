@@ -619,6 +619,9 @@ Then follow one 2203 download and one readback on the original route at the next
 acknowledgement there is not activation. `prepareNodeSettingConfirmation` then reads 2203 read-only on at most
 two exact candidates (the before or the requested route), each with its own deadline: no scan, switch or replay
 (MotorControl-RS's two-slot rule). `NodeSettingResult` keeps activation and persistence `UNKNOWN`.
+Its `before` and `requested` fields describe the latest answer on each route.
+`answeredOnRequested` records whether any requested-route upload returned the requested value.
+If both routes answer, keep both raw values and verify the peer separately before proceeding.
 
 A restore (`NodeSettingRequest::restore`, with `recorded` set to an earlier setting's baseline) writes that
 recorded value back, 0 included, with the same baseline read, single write, readback and confirmations. It is the
