@@ -96,50 +96,16 @@ to 4500 failed, so speed limited node 1, not acceleration. Shorter ramps add ris
 D: `605A` and `6085` are absent from the EDS; `605D` (I16, default 1) has no option meanings; arrows `15->11` (EN86,
 ZH86 p12) and `15->271` (ZH86 p12). No stop deceleration is documented.
 
-M: `000B` releases the drive (`2100` bit 4, low bits `000`). From 4000 rpm `606C` still read 2936 (node 1) and 3028
-rpm (node 2) about 45 ms later, then the shaft coasted about 2000 counts more; coast grows roughly with speed squared
-(65 counts at 1000 rpm, 953 at 3000, 2074 at 4000). At 60 rpm it stopped within about 7 ms. A 2000 ms `6084` ramp from
-4000 rpm would cover about 66,700 counts, so the quick stop ignores `6084` (I). HALT distances fit `6084` (I from M,
-Q11).
-
-Stop-caused FF05: no source (D). A released motor has no loop to lag (I). A HALT with a short `6084` against load
-inertia could raise it (I).
+The tested `000B` writes were followed by reported release. From 4000 rpm, `606C` still read 2936 and 3028 rpm about 45 ms later. The position readings changed by roughly 2,000 more counts. A single unchanged reading about 7 ms after a stop at 60 rpm cannot establish stopping time. The samples do not identify which ramp, if any, the drive used. See [P1](P1.md) for the remaining travel and torque measurements.
 
 ## 6. Subdivision `2201` and loop mode `2500`
 
 D: `2201` 0..65535 (EN86 p11) against 400..51200 (EN86/ZH86 p18); EDS U16 RW, default 0. No page states an effect on
 resolution, smoothness, torque or pulse rate. `607A` is "number of pulses", ±1,000,000 (p11). `2500`: 0 noneffective,
-1 open loop, 2 closed loop (EN86 p19). M: 1000 pulses per turn at `2201=1000`; `2201` never written (Q04).
+1 open loop, 2 closed loop (EN86 p19). The initial scale comparison used `2201=1000`. Later measurements are linked below.
 
-I: at `2201=N` the `607A` range is ±1,000,000/N turns (±19.5 at 51200); 4000 rpm is 66.7 k pulses/s at 1000 but 3.4 M
-at 51200, where any rate ceiling would show; `6064` wraps after 2^31/N turns (about 10 minutes at 4000 rpm, 51200).
-Whether rpm objects stay motor rpm is unmeasured. A low-speed FF05 after raising `2201` would show `250A` counts
-command pulses. Open loop: whether the deviation check runs is undocumented; the "encoder disconnected" cause implies
-it uses the encoder; lost steps go uncorrected and possibly unreported. No `2500` write has been accepted, and the
-library refuses one while alarmed ([tuning](../tuning.md)).
+At an assumed scale of `N` counts per turn, ±1,000,000 counts corresponds to ±1,000,000/N turns. At 4000 rpm and N = 51200 the nominal count rate would be 3.41 million/s. This arithmetic does not establish internal counter rollover, the FF05 mechanism or the physical scale. The [velocity ladder](2026-11-13_velocity_limits_and_fault_recovery.md) measured other `2201` settings and the [HIL campaign](2026-11-16_hil_campaign.md) checked an unsaved `2500` change.
 
-## 7. Recommended test plan
+## Historical test proposal
 
-Before: record supply voltage and current limit and the motor nameplate. One node at a time, unloaded shafts. In mode
-3 write `60FF` to the intended speed before any enable.
-
-1. **Find the clear route on node 1's present alarm** (if not yet power-cycled): copy the EMCY, count flashes, read
-   ERRORS and ERROR_HISTORY, run `prepareClearAlarm` once. If the alarm persists, decide on one attended
-   `6040=0x0080` then `0x0000` (documented; needs a library route). Power cycle last. Until a CAN route works, each
-   FF05 costs a power cycle.
-2. **Healthy again:** `2100` bit 3, `6041` bit 3 and `1001` clear; `603F` recorded (may stay FF05); `2102` bit 0
-   back to 0; LED pattern gone. Then `60FF=60`, `6083=6084=1000`, mode 3 read back, `6->7->15` (low bits `111`,
-   `2100` bit 4 clear), 10 s at 60 rpm with `606C` within a few rpm, `6064` slope about 990 counts/s, no EMCY; then
-   HALT, and quick stop to a released standstill. Re-baseline `6064` after each enable: it stepped back 10,113 to
-   16,019 counts at the energize word in the 3600, 4000 and 4500 runs (M, unexplained).
-3. **Top speed**, 2000 ms ramps: 4100, 4200, 4300, 4400 rpm per node. Stop at the first FF05, clear, check, repeat
-   the last clean step once.
-4. **Acceleration** at 3000 rpm and at the top clean speed minus 300: ramps 1000, 500, 300, 200, 100 ms (zero is
-   refused and undocumented).
-5. **Stops** at 3000 rpm: HALT with `6084` 1000, 500, 300, 200 ms, recording distance.
-6. **Subdivision**, only after a reviewed `2201` write: 1000, 4000, 10000, 51200. Read back `2201`, `2501`, `250A`;
-   one-turn move for pulses per turn; 60 rpm for rpm units; then 600, 1200, 2400, 3000 rpm; volatility after one
-   power cycle.
-7. **Open loop** (`2500=1`) only as the attended T1 trial with a phase-current probe.
-
-Record per step: command and readback, `6041`, `2100`, `606C`, `6064`, EMCY, `1001`/`603F` after the run, LED count.
+The November proposal predates the actual [fault and recovery observations](2026-11-13_velocity_limits_and_fault_recovery.md), [enable investigation](2026-11-13_enable_fault_state.md) and [host guards](prompt_72.md). Its proposed fault, tuning and speed trials are retired. For unresolved questions see the [driver qualification record](../prompts/driver/PROGRESS.md).

@@ -121,14 +121,12 @@ short physical regression does not qualify same-cycle sampling or motion.
 ## Scope and handoff
 
 P50 remains a completed **scoped software review**, not whole-library completion.
-P51 remains **Partial**: Q27 qualified sample association, Q28 remote buffering
-and withdrawal, M09 reviewed RPDO mapping, and the sustained two-axis 10 ms
-campaign remain open. Prompt56 throughput is a prerequisite for that campaign.
-Host counters cannot replace missing wire markers or remote retirement bounds.
-
-Use the [README](../../README.md) for installed native consumption,
-[SYNC guide](../sync.md) for finite producer/owner semantics and
-[S2 bench guide](../../examples/s2_bench/README.md) for explicit firmware routes.
-The next P51 work is the reviewed no-motion RPDO map/buffering experiment and
-sample-provenance evidence, followed by the throughput-qualified campaign.
-No release tag, publication, sibling change or new motion capability is claimed.
+The [later P51 tests](prompt_51.md#remaining-acceptance-criteria-and-next-work)
+supersede the initial throughput and mapping requests. [Prompt 56](prompt_56.md)
+changed the owner scan. On [8 December](../bench/20261208-attended/README.md)
+the S2 recorded 180,000 local transmissions and 180,000 TPDO1 reports per
+node over 30 minutes at 10 ms. Those counts cannot pair individual samples
+to cycles (Q27). The [RPDO experiments](../sync.md) showed a visible target
+and a Shutdown response before another host SYNC. Neither establishes
+buffered start, withdrawal (Q28) or simultaneous shaft motion. See
+[P4](../prompts/driver/P4_sync.md) for the remaining work.

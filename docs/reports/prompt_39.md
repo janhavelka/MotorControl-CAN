@@ -10,10 +10,12 @@ The application can capture and explicitly re-apply three recorded position
 parameters through the existing Settings lifecycle. No reset/restart API,
 rollback, defaults dump, automatic save, rearm or replay was added.
 
-Prompt39 remains **Partial for Q15 device effects**, not for the delivered host
-workflow. Complete saved scope, flash completion/endurance, restart requirement,
-rearm, factory route/defaults and physical qualification are unknown. These
-facts remain assigned here; a successful host handshake does not resolve them.
+The [v2 archive](../prompts/archive/v2/README.md) records software completion.
+[Later experiments](P7_effects.md) tested explicit save and factory requests.
+[Run 934](../bench/20261216-targets/README.md) read `1017=1000` on node 2
+after restart before reapplication. Q15 still covers the full saved set,
+rearm, endurance and untested firmware. An ACK alone cannot establish
+durability or a complete factory reset.
 
 Execution remains promptset-v2 on `promptset/motorcontrol-can`, upstream
 `origin/promptset/motorcontrol-can`, original base `7878f7c`. Entry `0657edf`
@@ -70,10 +72,9 @@ out; retained panel artwork independently supports the previously recorded
   `prepareDriverSettings`. Current edit-state/control evidence remains required;
   the helper does not issue an enabling preamble. A failure preserves the written
   prefix and failing native evidence, without rollback, save or automatic retry.
-- The object ledger has 192 read shapes; the 16 DEC-1 accepted rows and 14
-  existing conditional setting rows are unchanged. Full-function persistence
-  coverage remains false until its Q15 obligations are resolved. CLI is still
-  future scope; direct public and isolated installed consumers are covered.
+- At this checkpoint the ledger had 192 read shapes. The 16 DEC-1 accepted rows and 14
+  existing conditional setting rows were unchanged. Full-function persistence
+  coverage required Q15 evidence. [Prompt 41](prompt_41.md) later added the CLI.
 
 ## Verification and review
 

@@ -29,12 +29,14 @@ It did find defects in the words, all fixed here:
 | `Axis.h` comments on `NATIVE` and `LIMIT` were stale | Corrected |
 | Prompt 34 did not say wrapped moves need the policy set | Added |
 
-## Open
+## Subsequent rate checks
 
-- **No runtime guard.** Nothing in the library stops a Lichuan caller writing a `COMMAND_INCREMENTS` value to an rpm object: 267 is inside `0..3000`, so a range check will not catch it. Prompts 33, 35, 36 and 42 carry the rule and the negative test; no such caller exists yet.
-- `validatePreparedTarget` covers positions only, so prompt 35 must compare a prepared rate's generation itself. Noted there.
-- `preparePositionParameters` takes raw `positionSpeedRpm`, so `6081` does not pass through `prepareVelocityTarget`. Packet 12 and prompt 33 should weigh that.
-- A nonzero request can round to zero, where RS rejects it. Prompts 35 and 36 require the rejection.
+`NativeRateBasis` distinguishes command increments from motor turns. A raw
+integer such as 267 can pass an rpm range check regardless of its source.
+[P2](../P2.md) compares a converted half motor turn per second with native
+30 rpm through the common session. See `test/motion_change_console_test.cpp`,
+`test/axis_test.cpp` and `test/velocity_test.cpp`. Host conversion checks do not calibrate a drive or
+supply units for arbitrary raw `6081` writes.
 
 ## RS deltas, recorded locally
 

@@ -131,4 +131,4 @@ Each of these needs a measurement or an instrument that this packet does not hav
 
 The capture is bench-only. The installed core, `TwaiAdapter`, `IdfTwaiDriver` and `FirmwareProbe` are unchanged.
 
-**Next measurement.** On this image with both drives in Pre-operational, run one 10 s capture. It should record about 20 heartbeats (`701`/`702` `7f`), with `txRefused=0` and owner `tx` equal at both ends. Then an independent listen-only observer should repeat that capture and record the bus at ACK slots. A single-drive variant, with the observer present, would test the silent input directly.
+**Remaining measurement.** The 10 s capture above already recorded 20 heartbeats and no local submissions. Establishing physical silence still needs an independent observer at the ACK slots and evidence of the transmitter pin states.

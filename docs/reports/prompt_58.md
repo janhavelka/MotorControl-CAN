@@ -1,8 +1,8 @@
 # Prompt 58 report: measured records through the library API and the console
 
-State: Partial. The software scope is delivered and checked (stages (a) to (d)), and the bench exit step ran on
-2026-12-05 (prompt 66, below); the velocity record's `2201` measurement remains, listed under "Remaining" below. Run by the unattended Claude loop of 2026-11-23
-([COMMON "Owner absence", Schedule](../prompts/COMMON.md#owner-absence-20-november-to-about-4-december-2026)).
+The host work and selected console trials are recorded below. The
+[forward velocity record](../records/lichuan_c_velocity_forward.md)
+remains closed after [P2](P2.md#separate-8-december-decisions).
 
 ## Starting point
 
@@ -48,8 +48,8 @@ All 8708 `rx.txt` captures, loose and packed, and the result ledgers were scanne
 
 - Identity, MEASURED: 648 identical identity read sets on nodes 1 and 2 (`1000=00040192`, `1009=0C`, `100A=20`,
   `1018:01=1000`, `1018:02=1`, `1018:03=0`, `2000=0400`, `2001=0200`; e.g. `docs/bench/20261110T0948Z-s17-velocity-node1-1407/rx.txt:20-28`).
-- Every velocity and enable run on hardware used `ATTENDED_EXPERIMENT`; no MEASURED velocity or enable gate has run;
-  `MoveGate::MEASURED` has.
+- In the original November sample, velocity and enable used `ATTENDED_EXPERIMENT`. Moves had exercised
+  `MoveGate::MEASURED`. The 5 December console runs 330 and 343 later exercised the bound enable record.
 - Enable, mode 1: 177 successful enables (node 1 111, node 2 66) from five start reports: power-up `8437/0001` (21),
   `4050/0014` (62), `8050/0011` (44), `C050/0015` (44), `0050/0010` (6); failures 103 and 105 (2026-11-03); `8031/0011`
   as a start is inferred (trial 105 is the only one and failed under the old position rule). Mode 6 unmeasured.
@@ -136,10 +136,8 @@ checks that refusal. Either a run on this identity reads `2201` in its own captu
 MEASURED, or the rule is relaxed by a reviewed decision. The position and enable records open their routes.
 
 Lead decision (2026-11-26): the rule stays. A gate fact a record opens must be MEASURED, so the velocity record is
-kept as committed, with `2201=1000` INFERRED, and opens nothing. The next measurement is an attended-experiment
-velocity run on this identity (6 to 40 rpm, 200 ms ramps) whose own capture reads `2201` before and after the run;
-it is read-only apart from the run itself, so COMMON's owner-absence rules allow it unattended. Prompt 66's hardware
-qualification owns that run; a new record states `2201` MEASURED only from it.
+kept as committed, with `2201=1000` INFERRED, and opens nothing. Later measurements cannot retroactively
+supply an in-run read for the original captures.
 
 Recount against the stage (a) evidence above: 687 identity read sets, not 648 (39 captures name no node; all
 identical); quick stops at 45 to 60 rpm did not all settle (above); the enable report arrived 0.702 to 0.749 s after
@@ -197,10 +195,11 @@ Two new reviewer agents, read-only, on `7ed82e5a` (MotorControl-RS `6544bf7`: th
 
 Lead dispositions: every high and medium finding fixed in the round below, except where stated here.
 
-- S21 and the enable record: it keeps `8050/0011` (44 mode 1 enables from it, none failed; no mode 1 enable ran in
-  the S21 state). The state needs an earlier FF05 above the pulse ceiling, which no record's range reaches, and the
-  start report cannot show it; the guard (word 7 `606C` check, pulse-rate admission) and the mode 1 bench step stay
-  with prompt 72. The built-in `EnableGate::MEASURED` of prompt 57 has the same exposure without any record.
+- S21 and the enable record. Of the original mode 1 enables, 44 succeeded from `8050/0011`. That pair
+  cannot exclude an abnormal word-seven response. Neither a required trigger nor a device rate ceiling
+  follows from the sample. [Prompt 72](prompt_72.md) added the guard and rate checks. In [10 December
+  run 212](../bench/20261210-attended/README.md), a mode 1 enable from this same pair remained
+  uncertain despite a successful guard release. The camera recorded -15.5 degrees.
 - `2201`: the velocity record stays closed (`2201=1000` INFERRED, decision above). `6081` and `60FF` are native motor
   rpm, so the rpm claims do not depend on `2201`; the position format keeps no scale field and its note states the
   native units and the inference. Prompt 66's run that reads `2201` in its own capture reopens the velocity record.
@@ -217,7 +216,7 @@ The two stage (c) reviews' accepted items, as the lead listed them, on HEAD `7ed
 | Enable record identity | `EnableEvidence::recordIdentity` (filled by `makeEnableEvidence`) replaces `measuredIdentity()` as the MEASURED enable's reference, so `firmwareUnqualified` compares with the record; `checkRecordEnable` takes the identity observation and refuses other product fields (`RecordCheckError::IDENTITY`) | `record_checks_test` `enableIdentityAgainstTheRecord`: a record on another firmware, the drive reading its firmware (not flagged) and `measuredIdentity()`'s (flagged), another product refused by both checks and admitted when the drive reads it |
 | Changes under a record | `ProbeMotion::requestMoveReplacement` and `requestVelocityChange` refuse a run admitted under a bound record (ActionError `STATE`) before any TX; attended runs unchanged | `probe_records_test` (velocity change refused under the record, the attended run's change meets its own gate), `bench_console_test` (`move speed` under the record refused, no download) |
 | Stores and record id | Arduino restore opens Preferences read-only and answers `TOO_LARGE`; `FileRecordStore`'s comment states what an interruption between remove and rename leaves; the CLI contract's `record_id` is the CRC-32 of the canonical line | Firmware build gate |
-| S21 | The velocity record's start is `C050/0015` only. Both notes and `drive_actions.md` state the hazard: after an FF05 at `2201=51200` the drive moves at word 7 of every enable, and the fresh `8050/0011` report cannot show that state; the enable record keeps `8050/0011` (no mode 1 counterexample), prompt 72 owns the word 7 guard and the mode 1 bench step. The lead cited 8 runs (FF05 in 7); the scan finds a ninth, 5889 (node 2, 3000 rpm, 500 ms ramps), with the same signature and its FF05 | Notes list all nine with their capture lines |
+| S21 | The velocity record starts only at `C050/0015`. Nine November velocity attempts from `8050/0011` had nonzero reported `606C` at word 7, including trial 5889. Eight had FF05. Open-loop trial 5976 did not. The mode 1 record retains `8050/0011`, which cannot exclude this response. | [Capture lines for all nine](../records/lichuan_c_velocity_forward.md) |
 | Velocity HALT | 6..30 rpm: above 30 only runs 1882 (45 rpm) and 1613 (60 rpm). With `C050/0015` alone, HALT from that start ran once (1902, 15 rpm); the range rests on runs from `8050/0011`, stated in the note as an unmeasured combination of the box | `reviewed_records_test` |
 | Velocity window | The note and `velocity.md`: the last `8033/0001` poll ended 0.398 to 0.399 s after word 15's acknowledgement and the report was seen by 0.747 to 0.749 s (102 runs); shorter windows are contradicted, format v1 has no minimum; backlog S22 (minimum window and observation cadence, trial 1407) | |
 | Position ranges | The note and `position_parameters.md`: native ranges (6081 rpm, 607A increments) at `2201=1000` INFERRED; physical travel per increment follows the drive's `2201`; 38200 counts ran once (3141, 300 rpm), at 6 rpm at most 1000; untested combinations stay as stated; no format change | |
@@ -255,19 +254,14 @@ Acceptance against "Verify and exit":
 | No automatic restore | `record_console_test:327` (nothing touches the store on its own) and `:336` (restore loads only, sends nothing, binds nothing) |
 | The console using only the API | `check_repository.py` `record_api_checks` (`:390-401`) refuses record storage names outside `ProbeMotion`; `record_console_test` drives every command through the console |
 | Native, firmware, stack and documentation gates; CI on the final commit | Above |
-| Bench: load each reviewed record from the console, one short operation per record type | PARTLY RUN 2026-12-05 (prompt 66 run 287): all three records loaded and bound; the console enable ended `OBSERVATION_SCOPE`; the move, velocity refusal and record show/drop steps not yet run (Remaining) |
+| Bench: load each reviewed record from the console, one short operation per record type | Run 287 bound all three records. The later image completed two enables, a relative move, show and drop. The velocity request failed at arming before reaching the record check. The `BASIS` refusal remains host-tested. |
 | Guides, CLI contract, coverage, CHANGELOG, Doxygen | Updated in b3 to b5 and the stage (c) round |
 | A stronger reviewer checks every record against its raw evidence | Stage (c), Fable high |
 
 ## Remaining
 
-- Bench exit step, run by prompt 66 on 2026-12-05 (results below; the velocity `BASIS` refusal stays host-tested). The step as planned: flash the bench image, load the three reviewed records from the
-  bench console (RAM only, no `record save`), bind them, run one mode 1 enable from a measured start, one relative move
-  inside the position box (for example 60 rpm, 200 ms ramps, 1000 counts) and one velocity request that the closed
-  velocity record refuses with `BASIS` before TX, then a short regression. Nothing persistent or communication-changing,
-  so COMMON's owner-absence rules allow it unattended; it first establishes the bench state from the latest records
-  (earlier campaigns left the `0014` latch, and an S21 state needs a power cycle). Prompt 66 ("records loaded from the
-  console") owns it.
+- [Prompt 66](prompt_66.md) tested load and bind in RAM. The two images
+  had different outcomes. Neither ran an accepted forward velocity record.
 
   2026-12-05 (prompt 66, image `4dbad890`, node 1; [report](prompt_66.md)):
   - **Load and bind: measured** (run 287). `lichuan_c_enable_mode1` (record id `6d0dbae2`),
@@ -300,19 +294,14 @@ Acceptance against "Verify and exit":
     (run 332); after the witness arming's placement the heap no longer fits `Ti`, so it goes before `o`. The record's
     starts exclude `8031`, the regular release's end state; a `controlword 0x0000` route returned node 1 to
     `8050`/`0011` (run 340).
-- The velocity record opens nothing until `2201` is MEASURED for its runs: a velocity run whose own capture reads
-  `2201`, made by prompt 59 or 66. A candidate in-capture basis exists and is not yet reviewed: prompt 59 cites a
-  `6064` rate of 0.99201 x floor(rpm x 1000 / 60) counts/s in the night soak, and `6064` counts `607A` increments,
-  which follow `2201`; whether that establishes the subdivision in effect is for that prompt's reviewer.
-
-  2026-12-05 (prompt 66, run 068, trial 30, image `76fa63b3`, node 1): the velocity run's own capture read
-  `2201:00 = 03E8` (1000), op 75 step 2, before the run started. At 30 rpm, `6064` rose from 1104 to 6120 in
-  10.11 s between two samples, about 496 counts/s ±0.5 %. That matches 0.99201 x 500 within the uncertainty. The
-  trial's stop ended `DEADLINE` because the plan's 5000 ms interval leaves room for only one mode 3 stop check
-  ([prompt 66](prompt_66.md)); that does not affect the `2201` read. Whether this run marks the record's `2201`
-  MEASURED is for the record reviewer.
-- The S21 guard (word 7 `606C` check, pulse-rate admission) and the mode 1 enable in that state: prompt 72.
-- RAM of the record slots (1408 bytes per bench node, about 1.3 KB per probe axis) and the 832-byte console line are
-  host estimates; prompt 76 measures storage placement on the boards.
-- Backlog S22 (minimum enable-report window, observation cadence), per-rate-band position distance, the console
-  transcript scan; no homing, absolute, mode 6 or reverse record (no evidence; no switches wired).
+- The 102 runs behind the velocity record lack a measured `2201`.
+  [P2](P2.md#separate-8-december-decisions) reviewed 5 December run 068
+  and 8 December runs 019 and 025. The former read 1000 but timed out
+  with one stop observation. Both later runs read 1000 and completed
+  their stop checks. They lack in-run loop confirmation and an independent
+  shaft observation during enable. Keep the record closed.
+- [Prompt 72](prompt_72.md) added the word-seven guard and pulse-rate
+  admission. P2 tested S22 timing on the host. `AxisRecords` was 1408 bytes per
+  node at compile time in the recorded host and S2 builds. That size
+  cannot establish live memory use or available heap. Homing, absolute, mode 6 and reverse operation
+  have no qualified record here.

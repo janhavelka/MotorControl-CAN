@@ -7,8 +7,8 @@ State: **Partial.** One unattended campaign on 2026-12-05 covered:
 - two soak segments that total 8 h 16 min but ran on two different images and configurations;
 - the absence-blocked trials of prompts 63, 70 and 73.
 
-Bench work fixed seven defects and part of an eighth (Item 4). Prompt 74's policy segment (item 5) has not run, so this report claims
-no policy coverage. See [Remaining](#remaining) for the open items.
+Bench work fixed seven defects and part of an eighth (Item 4). This campaign did not run prompt 74's policy segment (item 5).
+[Later unplug trials](prompt_74.md) covered individual transitions. The combined policy soak remains open. See [Remaining](#remaining) for the open items.
 
 ## Scope
 
@@ -103,7 +103,7 @@ Trials 1 to 5, 7, 17 to 19, 24, 25, 27, 29 and 33 have none either; most of them
   - From then on, motion was refused ("an earlier motion operation needs a checked stop"), and so was the
     regular stop ("stop needs acknowledged controlword history").
   - Only an MCU restart (080) cleared it. Fixed in `c42dcc24` (backlog S34; see
-    [S34 on hardware](#s34-sessions-close-refused-while-it-would-drop-stop-evidence)).
+    [S34 on hardware](#s34-sessions-close-refused-while-it-would-drop-stop-evidence-277-to-282-image-f)).
 - **Latch repair (100 to 107):**
   - An enable from `C050`/`0015` cleared the `2100` latch.
   - After the sessions were closed, the regular stop was refused. The best-effort route (107) sent `000B`. The
@@ -474,7 +474,7 @@ Each bisect step ran a 60 s state-read soak on node 1 at 20 ms, with rule 4 read
 
 ## Item 5: policy segment
 
-Not run. Prompt 74's module has not been soaked on a combined image. No presence, retry, reconciliation,
+Not run in this campaign. No presence, retry, reconciliation,
 restart-schedule or fault-clear coverage is claimed.
 
 ## Primitive coverage on 2026-12-05
@@ -542,7 +542,7 @@ run: both TPDO1 at type 255, both nodes Pre-operational (372).
 ### Prompt 59 (last)
 
 Node 1, `2201=25600`, mode 3, 2000 ms ramps, quick stop. This is the bisection the 2026-11-13 grid left open there
-(clean to 4000 rpm, FF05 at 4500; [report](2026-11-13_velocity_limits_and_fault_recovery.md)). Drive reports only;
+(no reported FF05 through 4000 rpm, FF05 at 4500; [report](2026-11-13_velocity_limits_and_fault_recovery.md)). Drive reports only;
 nobody watched the shaft.
 
 | Run (trial) | Step | Result |
@@ -550,7 +550,7 @@ nobody watched the shaft.
 | 373 (1366) | `2201` 1000 to 25600, volatile | Acknowledged, read back 25600; `2200` unchanged |
 | 374 (1367) | Mode 3 | `6061=3`, released |
 | 375 (1368) | 4250 rpm | Refused before TX: no limits snapshot in this boot after the MCU reset; 376 took it |
-| 377 (1370) | 4250 rpm, 12000 / 4000 / 17000 ms | Clean: `C437`/`0004`, `606C` 4215 (0.992 of the command), no EMCY. The quick stop's first check, 6 ms after `000B`, read `C050`/`0014` with `606C` 3616; the next, 4.05 s later, `C050`/`0015` with `606C` 0. A third check did not fit, so the run ended `DEADLINE`, `uncertain=1` (S19). 379 read `C050`/`0015`, `606C` 0, no error |
+| 377 (1370) | 4250 rpm, 12000 / 4000 / 17000 ms | Cruise sample `C437`/`0004`, `606C` 4215 (0.992 of the command), no EMCY. The quick stop's first check, 6 ms after `000B`, read `C050`/`0014` with `606C` 3616; the next, 4.05 s later, `C050`/`0015` with `606C` 0. A third check did not fit, so the run ended `DEADLINE`, `uncertain=1` (S19). 379 read `C050`/`0015`, `606C` 0, no error |
 | 380, 381 (1374) | 4375 rpm | 380: a 21500 ms deadline was over the record's 128 terminals, nothing sent. 381: refused before TX, `earlier uncertain work fences this axis`. The bench route cannot retire that fence on a released, still drive, so a guarded MCU reset followed (382 to 385) |
 | 387 (1378) | 4375 rpm, 12000 / 5000 / 22500 ms | EMCY `81#05FF81` (FF05) 2.58 s after word 15's acknowledgement, about 0.6 s after the ramp should have reached the speed, as on 2026-11-13. No stop left (`needs=1`); the runner alerted. 388 read `C018`/`001D`, `606C` 0 |
 | 390 (1381) | Alarm clear, controlword | `0080`, `0000`, observed; before it `1001=81`, `603F=FF05`. 391 and 392 read `8050`/`0011`, mode 3, `606C` 0, no error |
@@ -559,32 +559,42 @@ nobody watched the shaft.
 | 400 (1389) | Released enable, the S21 check | Clean: word 7 `8033` with `606C` 0, word 15 `8437`, enable-fault signal 0 |
 | 401 (1390), 402 | Quick stop, final read | `000B` documented; `8050`/`0011`, mode 1, `6064` 21018818 |
 
-- **Boundary:** at `2201=25600` node 1 ran clean at 4250 rpm and faulted at 4375 rpm (1.81 and 1.87 MHz command pulse
-  rate). That matches its limit at 4000 and 10000 (clean 4250, FF05 4375), so the limit here is the motor's speed, not
-  the pulse rate. The failing step was not repeated, so each point rests on one run.
-- The FF05 was cleared by the controlword reset straight to `8050`/`0011`, and the later enable was clean: this FF05,
-  below the pulse ceiling, did not produce the S21 enable-fault state.
+- **Observed range.** Node 1 reported 4215 rpm at a request of 4250 rpm and `2201=25600`
+  (nominal 1.81 MHz). The stop timed out. The 4375 rpm request (1.87 MHz) gave FF05 once.
+  Similar observations at subdivisions 4000 and 10000 suggest a speed dependence. These
+  points cannot identify a physical limit or distinguish the fault mechanisms.
+- Run 390 cleared FF05. After `2201` returned to 1000 and mode 1 was confirmed, run 400
+  reported zero speed at word 7 and no enable-fault signal. The earlier 1.87 MHz request
+  was below the project's 2.5 MHz admission margin.
 - 6064 read 21019061 in the fault and 21018818 after the clear.
 
 ### Final state
 
+These readings are from the end of the 5 December campaign.
+
 - Node 1: `8050`/`0011`, mode 1, `2201=1000`, `6064` 21018818, `1017=1000` until its next power cycle.
 - Node 2: `C050`/`0015`, mode 1, `6064` 29930.
 - Both nodes Pre-operational with TPDO1 at type 255. Nothing was saved and no drive was power cycled.
-- Image G is running. Its last reset was the guarded one at 395 to 398.
+- Image G was running. Its last reset was the guarded one at 395 to 398.
 
 ## Remaining
 
-- **Item 2:** an 8 h mixed soak on one image with the console open. The console and the SDO soak do not fit the S2
-  heap together (S29).
-- **Item 5:** prompt 74's policy segment.
-- **10 ms SYNC for 30 minutes:** blocked by the per-pass regression (S33).
-- **Open backlog from this campaign:** S29 to S33, S36, S37, S39 to S41 and S43 to S48, plus the S19 stop cadence
-  and the bench route's missing standstill acknowledgement.
-- **Prompt 59:** the attended steps (above 3000 rpm with an attendant, the position probe) stay in the
-  [deferred table](../prompts/README.md#deferred-to-owner-return); the failing 4375 rpm step was not repeated.
-- **Prompt 60** exit step, prompt 61's `2300` read (needs a reviewed read-only route), and prompt 70's natural power
-  cycle and task-watchdog reason (S32).
+- The combined eight-hour mixed soak on one image with the console open
+  was not demonstrated here. Two shorter segments on different images
+  cannot establish it. The policy exercise on a disconnected node has
+  [separate follow-up](prompt_74.md#s2-fixture).
+- [8 December run 033](../bench/20261208-attended/README.md) subsequently
+  completed 30 minutes at 10 ms after the capture setup changed. See
+  [prompt 51](prompt_51.md) for what the counters establish. The 5 December
+  misses and console corruption remain observations on those images.
+- The [attended speed sweep](../bench/20261210-attended/README.md)
+  included further FF05 results at 4375 rpm. [Prompt 61](prompt_61.md)
+  records the later `2300` read. [Prompt 70](prompt_70.md) records restart
+  tests. These do not demonstrate task-watchdog reset handling.
+- Follow the [backlog](../backlog.md) for individual S items and
+  [P2](P2.md) for the open user-unit trial. The shorter stop cadence
+  achieved two checks in [trial 224](../bench/20261207-attended/README.md).
+  Later unsuccessful stops retain their own outcomes.
 
 ## Verification, branch and commits
 

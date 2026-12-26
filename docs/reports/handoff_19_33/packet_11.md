@@ -49,15 +49,15 @@ From packet 5, a reply overtaking its TX report is now counted as `earlyReply`, 
 
 ## Q18, the drain marker's premise
 
-**Unresolved, and no real route can reopen.** The Lichuan manuals and EDS are silent on SDO concurrency or order, and CiA 301 is not retained. A soak cannot answer: it reads one at a time and never issues a slow write. A read-only exchange shows only that replies matched while nothing was outstanding, and one passing exchange cannot establish universal ordering.
+**Server ordering unresolved.** The Lichuan manuals and EDS are silent on SDO concurrency or order, and CiA 301 is not retained. A soak cannot answer: it reads one at a time and never issues a slow write. A read-only exchange shows only that replies matched while nothing was outstanding, and one passing exchange cannot establish universal ordering.
 
-The missing observation is a slow write then a read, with a new request while one is pending and duplicate delivery watched, seen by a verified listen-only observer. No such observer is verified on this fixture, and inducing an uncertain write to manufacture the test is forbidden. So packets that need a reopened route must plan for an MCU restart.
+The missing observation is a slow write then a read, with a new request while one is pending and duplicate delivery watched, seen by a verified listen-only observer. No such observer is verified on this fixture, and inducing an uncertain write to manufacture the test is forbidden. [Prompt 55](../prompt_55.md) later allowed a marker under `ACCEPTED_RISK_WITH_MARKER`. This is now the default. `NONE` refuses reuse. No policy establishes server ordering.
 
 ## Other open items
 
 - `603F`, `1001`, `1003` first read with LED state before and after still needs an operator. Readiness read them once per node, values zero, with no LED observation. `motion-readiness` reads `2100` monitors too: all as before.
 - The image is not byte-reproducible from a clean tree. Identity is the retained hash of each build, and `CONFIG_APP_REPRODUCIBLE_BUILD` is untested.
-- `Soak` allocates 10,752 bytes from internal heap on first use. `dram0_0_seg` has about 2.5 KB free, so the first firmware holding an `AxisSession` must use the heap too.
+- `Soak` allocates 10,752 bytes from internal heap on first use. `dram0_0_seg` has about 2.5 KB free, limiting static allocation on that image. [Packet 16](packet_16.md) records later live session measurements.
 
 ## Sibling refresh
 

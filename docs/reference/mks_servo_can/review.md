@@ -51,8 +51,8 @@ No vendor was contacted. Third-party libraries named by the survey were not revi
 - Bitrates 125k, 250k, 500k (default), 1M, set by menu CanRate or 8AH with codes 00..03 (MK109 p.25, p.46). Sample point and bit timing are not documented.
 - The CAN identifier is the slave address. Range 00..2047: 00 is broadcast, default 01 (MK109 p.30); "1 broadcast CAN ID, 2047 slave CAN ID" (MK109 p.10). Menu CanID offers 01..16 (MK109 p.26); larger values need 8BH with a uint16 address (MK109 p.46). Part 4 says the menu covers "01~10", which equals 16 only under the manual's hexadecimal convention (MK-D20).
 - A group ID (8DH, 01..0x7FF, since firmware V1.0.1) makes a drive also execute frames sent to that ID (MK109 p.49; MKNOTES).
-- Termination: 120 Ω is not needed for a single drive (MK109 p.20). On 42D it is R13 behind a 2-pin jumper (MKSCH42; "do not connect a shorting cap", MK109 p.20); on 57D it is DIP switch SW1 pin 1 (MK109 p.22). Common ground and shielded twisted pair are required (MK109 p.20).
-- The transceiver's silent-mode pin S is tied to ground on both schematics (normal mode), so every powered drive participates in CAN ACK (MKSCH42, MKSCH57). **(inference)** A CAN-level ACK proves only that some node received the frame.
+- MK109 p.20 describes its single-drive setup without 120 Ω termination. On 42D it is R13 behind a 2-pin jumper (MKSCH42; "do not connect a shorting cap", MK109 p.20); on 57D it is DIP switch SW1 pin 1 (MK109 p.22). Common ground and shielded twisted pair are required (MK109 p.20).
+- Both schematics show the transceiver's silent-mode pin S tied to ground (MKSCH42, MKSCH57). This does not establish each controller's state or participation in ACK. A CAN-level ACK cannot identify the receiver or show command acceptance.
 
 ### 3.2 Frame layout, byte order and checksum
 
@@ -166,7 +166,7 @@ All motion commands are valid only in the bus modes SR_OPEN/SR_CLOSE/SR_vFOC (MK
 
 ## 5. Replies, broadcast and reply phases
 
-- **No reply**: frames to the broadcast ID 00 or a group ID (since firmware V1.0.2, MK109 p.1, p.30-31, p.49); 4BH (MK109 p.107); everything except 50H while silent (MK109 p.58); 8CH XX = 0 (MK109 p.47). The V1.0.2 note implies that firmware V1.0.0-V1.0.1 did reply to broadcast and group frames.
+- **No reply**: frames to the broadcast ID 00 or a group ID (since firmware V1.0.2, MK109 p.1, p.30-31, p.49); 4BH (MK109 p.107); everything except 50H while silent (MK109 p.58); 8CH XX = 0 (MK109 p.47). The V1.0.2 note does not establish earlier reply behavior. Group IDs first appear in V1.0.1.
 - **8CH scope**: the menu equivalent applies "in speed/position mode" (MK109 p.26), and the example is a position command (MK109 p.47). Whether XX = 0 also suppresses replies to reads and configuration writes is not stated (MK-D11).
 - **Phases** with the default 8CH 01 01: an immediate status 1 (start) or 0 (fail), then, after the motion ends, an unsolicited status 2 (complete) or 3 (stopped by an end limit) carrying the same code (MK109 p.47). With 8CH 01 00 only the immediate reply is sent (MK109 p.47); the host must then poll F1H (MK109 p.26, p.47).
 - **Completion condition**: in position mode "complete" is returned only when the actual position error is below the 95H threshold, and "may not" be returned at all (MK109 p.50, p.89). With no magnet or a distant motor, F1H and position replies can be wrong; the manual's workaround is to disable the 95H check and use open-loop mode (MK109 p.80, p.88).
@@ -278,12 +278,12 @@ The PC tool requires firmware 1.0.9; older firmware works only with generic CAN 
 2. **No sequence numbers or transaction IDs.** A reply is matched only by ID and echoed code. Two outstanding requests with the same code to one drive, a periodic 01H report, and a late status 2/3 from an earlier move are indistinguishable from a fresh reply. Keep at most one outstanding request per (drive, code), treat 01H codes as streamed values, and never attribute a "complete" to a move without a boundary (MK109 p.36, p.47).
 3. **F5H in-flight updates** make it undocumented whether the superseded command still produces 2. Do not count completions.
 4. **"Complete" may never arrive** (95H threshold, stall trip, host-silence stop, wrong encoder readings). Use host deadlines and poll F1H/3EH/31H; preserve execution uncertainty after any unconfirmed motion command and never replay it.
-5. **Request and reply share one identifier.** **(inference)** A drive whose group ID equals another drive's slave ID will receive that drive's replies as commands, and they carry a valid SUM-8 check byte; keep group IDs disjoint from all slave IDs. Host and drive frames on the same ID cannot be separated by arbitration.
+5. **Request and reply share one identifier.** **(inference)** If a group ID matches another drive's slave ID, a reply could be mistaken for a group command when opcode, length, payload and SUM-8 also pass the receiver's checks. Keep group and slave IDs disjoint. The identifier alone cannot distinguish sender or direction.
 6. **One protocol domain per bus.** **(inference)** The drives use the whole 11-bit space; ID 0x000 is both CANopen NMT and MKS broadcast, and 0x080 SYNC, 0x081-0x0FF EMCY and 0x701-0x77F heartbeat are valid MKS slave IDs. Do not share a bus with CANopen.
 7. **The check byte is not integrity.** It may be fixed 0x6B or disabled (0FH) and its uplink use in 0x6B mode is undocumented. Configure the host to the drive's known mode before probing; a mismatch looks like an absent node.
 8. **The DLC in vendor tables is unreliable** (39H, 38H, 40H, F7H 01, 9AH, 94H in MK106, MK109 p.34, p.38, p.40, p.69, p.81; MK106 p.31). Parse by code, validate against the documented layout, and accept the firmware-specific variants (3BH 1 or 2 bytes, F6H 5 or 8 bytes, F7H with or without 01).
 9. **Firmware V1.0.9 is not one command set** (MK109 vs MK109A).
-10. **No bus-visible fault, stall, limit, boot-up or heartbeat events.** Reboot detection needs reads (for example 40H, 3AH, 31H after an expected change); coordinate origin and possibly enable are lost on restart.
+10. **No dedicated fault, stall, limit, boot-up or heartbeat event established.** Reads such as 40H, 3AH and 31H can reveal changed state. They cannot alone establish when or why a restart occurred.
 11. **Host-silence protection is undefined in detail**; do not assume that status polls feed it, that it disables the motor, or that it reports anything. Never enable it implicitly.
 12. **Bus motion works only in SR_* modes**; the default is CR_vFOC. Changing mode, enable, current, ID, bitrate, check mode, 8CH, FFH, 9AH, 4AH or 50H are explicit user operations, never side effects of probing or recovery.
 13. **Speed and acceleration are codes**, not SI quantities; speed depends on the microstep setting; pulse units depend on microsteps and a 1.8° motor; coordinate targets are limited to int24.

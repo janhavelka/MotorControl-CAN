@@ -52,14 +52,12 @@ narrows each run to these ranges and the one start report. `prepareVelocity` sti
 
 ## S21: the excluded `8050/0011` start
 
-Backlog S21 ([report](../reports/2026-11-13_enable_fault_state.md)): after an FF05 raised while running above the
-command-pulse ceiling at `2201=51200`, the drive enters a state in which every later enable reports `606C` 121 to
-256 rpm at word 7 with no command and raises FF05 about 0.5 s later; only a power cycle cleared it. In that state the
-start report is the ordinary released standstill `8050/0011`: nothing in the fresh `6041`/`2100` pair shows it.
-9 velocity enables on 2026-11-13 started from exactly `8050/0011` and failed at word 7 that way
-(`TRIAL_VELOCITY` state 3 outcome 8, `606C` nonzero in the `8033/0001` sample), 8 of them with an FF05 EMCY
-(`05ff81...`) later in the same capture. Stage (c) cited 8 (5679, 5733, 5835, 5901, 5942, 5951, 5965, 5976, FF05
-in 7); this scan also finds 5889, node 2 at 3000 rpm with 500 ms ramps, the same signature with its FF05.
+On 13 November, nine velocity enable attempts from `8050/0011` reported `606C` of 121 to
+256 rpm at word 7 without a motion command (`TRIAL_VELOCITY` state 3, outcome 8). Eight
+captures contain a later FF05 EMCY (`05ff81...`), including trial 5889 which the first review
+missed. Open-loop trial 5976 has no such EMCY. The [S21 investigation](../reports/2026-11-13_enable_fault_state.md)
+documents preceding high-rate faults at `2201=51200`. These reports cannot establish shaft
+travel or an internal frequency limit. The released start pair alone cannot exclude this response.
 
 | Trial | Node | Capture | Plan | Start | Word 7 sample | Run | FF05 |
 | --- | --- | --- | --- | --- | --- | --- | --- |

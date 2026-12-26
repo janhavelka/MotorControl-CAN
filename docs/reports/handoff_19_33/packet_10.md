@@ -27,7 +27,7 @@ An independent reviewer checked each step and finding against code and a real te
 
 | Item | Status |
 | --- | --- |
-| DEC-3 marker | Partial by design: no real route can reopen until Q18 |
+| DEC-3 marker | Q18 unqualified. [Prompt 55](../prompt_55.md) later allowed explicit accepted-risk reuse |
 | C-10 | History and stop only; other operations join in their packets |
 | C-15 | Live stop stack moves to packet 16 |
 | W7 step 4 | "No task-local contexts" is vacuous: no firmware holds a session yet |
@@ -49,7 +49,7 @@ GCC also failed at `9685200`, in `stack_check_contract`: a `C:/` path counted as
 
 CI passed on `5306eaf`, the first green run since `25a332f`, once the clang test defects above and a reference bound to too small an object in the corruption suite were fixed. So the [audit's](../../prompts/PROMPTSET_AUDIT.md) hold is lifted. No script pins its text, and the audit file stays as the source of its decisions.
 
-**These stay open after closure:** Q02, Q04, Q05, Q10, Q11, Q12, Q18 and the unlisted Q20 rows; release command, moving stop, relative wire base, physical scale; whether `000B` stops the drive or could enable it; every DEC-8 row; the live stack during a stop; packet 3's seven TWAI questions. No firmware holds an `AxisSession`, so no firmware can issue a stop yet.
+**At W8 closure** Q02, Q04, Q05, Q10, Q11, Q12, Q18 and unlisted Q20 rows remained open. [Packet 11](packet_11.md) updated the TWAI observations, [packet 16](packet_16.md) recorded firmware stops and live stack, and [bench packet 8](../bench_closure_18_33/packet_8.md) added relative-base evidence. See [P1](../P1.md) for conditional release and unresolved physical stop questions.
 
 ## Adversarial tests
 
@@ -65,7 +65,7 @@ Two new suites run the real code: `evidence_corruption` (52,138 checks, about 65
 
 ## Open
 
-- `retireMotionParameters` has no production caller until packet 20. A context not passed to it is unreachable, so keep one retained context per axis.
+- `Position.cpp`, `Velocity.cpp` and `Homing.cpp` in `src/profiles/lichuan_c` now call `retireMotionParameters`. A context not passed to it is unreachable, so keep one retained context per axis.
 
 ## Sibling refresh
 

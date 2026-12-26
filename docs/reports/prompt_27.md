@@ -6,14 +6,10 @@
 
 **Bench continuation packet 3, 2026-11-06.** [Packet 3](bench_closure_18_33/packet_3.md) moved the transceiver's silent input into application-owned control with explicit polarity, made a configured shared image boot without starting the controller, and routed every closing path through one owner retirement. The adapter's own contract is unchanged; questions 1, 4 and 6 and the physical TX-retirement question (Q18) stay open for the listen-only observer.
 
-**Reopened by audit W3.** [Packet 3](handoff_19_33/packet_3.md) changed the submit contract, the service split and `fail_retry_cnt`, which this report describes at their earlier values. The S2 half stays reopened under G-04 and W9.
-
-Owned transport software is implemented. Stage status is **Partial only on the
-inherited prerequisite 24/26/19 Q20 non-consuming-probe evidence gate**. The
-already verified owner, recovery, service storage and shared application are
-consumed independently; this adapter neither resolves Q20 nor modifies drive
-permissions. Firmware startup integration belongs to prompt 28. No flashing,
-controller opening, live CAN or motor activity was performed.
+**Reopened by audit W3.** [Packet 3](handoff_19_33/packet_3.md) changed the submit contract, the service split and `fail_retry_cnt`, which this report describes at their earlier values. The [v2 archive](../prompts/archive/v2/README.md)
+records the completed transport software. [Prompt 28](prompt_28.md) covers
+S2 integration. No physical no-ACK or remote-retirement proof follows
+from the driver’s own diagnostics. The original host review follows.
 
 Execution continues on `promptset/motorcontrol-can`, upstream
 `origin/promptset/motorcontrol-can`. Entry commit was
@@ -150,5 +146,4 @@ The [combined audit](prompt_28.md#follow-up-review) rechecks the original prompt
 implementation/diff, exact SDK and current sibling sources. It corrects captured
 RX versus SDK handoff ordering, oversized GPIO validation, shared SDK checker
 validation and failed-build diagnostic retention. Independent regressions fail
-before the fixes and pass afterward. Stage scope and inherited Q20 Partial
-status remain unchanged; no physical qualification is claimed.
+before the fixes and pass afterward. Q20 read effects and physical qualification remained open.

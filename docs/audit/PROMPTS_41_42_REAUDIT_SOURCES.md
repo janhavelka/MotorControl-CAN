@@ -67,7 +67,7 @@ family artifact. Documentary consistency does not qualify live firmware.
 | Position speed versus ramps | EN86/ZH86 PDF11, EDS `6081:00`, `6083:00`, `6084:00`: RW U32, speed 0..3000 rpm, ramp times 0..2000 ms. Milliseconds are not physical acceleration. EDS defaults are not permission to use boot settings. |
 | Velocity destination and signedness | EN86/ZH86 PDF13 labels `60FF:00` 0..3000 rpm/U32, while EDS `[60FF]` is I32 (`0x0004`). Preserve this contradiction and exact firmware/reverse qualification; never infer negative encoding from the signed EDS alone. Position speed uses `6081`, not `60FF`. |
 | Requested/observed mode | EDS `[6060]` is WO U8, `[6061]` RO U8; PDF11 distinguishes requested mode from monitored mode. Parser dispatch cannot write observed mode or choose an unresolved dialect. |
-| Stops and release | ZH86 PDF12 contains the `15->271` stop and `15->11` emergency-stop examples. EN86 differs. These arrows do not authorize enabling before a stop, and a controlword/status correspondence does not establish a release command. Preserve D-17; `motor-release` is gated. |
+| Stops and release | ZH86 PDF12 contains the `15->271` stop and `15->11` emergency-stop examples. EN86 differs. These arrows do not authorize enabling before a stop, and a controlword/status correspondence does not establish a release command. D-17 gated release at entry. The [CLI contract](../cli_contract.md) now defines a conditional `motor-release AXIS_ID` route. |
 | Counter clear versus save/origin | EN86/ZH86 PDF15 states `2302:00` 0-to-1 clear with manual return to zero, and separately `2300:00=2` save. EDS declares both U16 RW. A device clear never implies save, homed state or a host origin. |
 | Stored node and factory restore | EN86/ZH86 PDF18: `2203:00` CAN ID 0..127; `2300:00=1` factory restore, `=2` save. This is not host selection, active-route proof or restart/durability timing. Zero is not an ordinary CANopen endpoint. |
 | Diagnostic output status | ZH86 PDF18 maps `2102:00` bits0..2 to Y0..Y2 status. EDS calls it RW U16, preserving the manual/access contradiction. No output-command layout or terminal electrical level is inferred from this diagnostic. |
@@ -129,11 +129,11 @@ would incorrectly report velocity/home success as absent.
 
 Two confirmed coverage findings were sent to the lead:
 
-1. At the audited revision, inventory metadata for `result`, `release`, and
-   `cancel` still describes only read/recovery handling. Actual dispatch also
-   supports settings, commissioning, discovery and motion. Update the API and
-   capability/help strings to describe the completed correlated operation path;
-   grammar and behavior need no change for this finding.
+1. At entry, inventory metadata for `result`, `release` and `cancel` described
+   only read/recovery handling. Actual dispatch also supported settings,
+   commissioning, discovery and motion. The [follow-up](../reports/prompt_42.md)
+   corrected the descriptions. [Console metadata](../../examples/common/ProbeConsole.cpp)
+   now refers to retained and tracked operations.
 2. At the audited revision, the shared-console C++ tests had no actual
    `driver set RPM UP_MS DOWN_MS` or `control set 0|1|2` invocation. Direct application tests
    `driverRequiresActualControlAndCompleteCandidate` and

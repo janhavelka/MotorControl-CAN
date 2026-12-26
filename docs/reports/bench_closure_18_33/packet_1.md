@@ -44,4 +44,4 @@ The runner's enable question now offers `UNOBSERVED`, which refuses the enable b
 
 ## Remaining gates and next measurements
 
-Unchanged physical gates: `2202` enforcement, DO electrical behavior (meters), tuning writes (phase-current probe), an alarm clear on a natural alarm, a `1003` read with the fault LED observed, and an independent shaft or torque observation for release and stop claims. The enable on the next power-up needs the user's own shaft observation, asked together with the power cycle.
+These were the November 6 gaps. Later FF05 clearing trials included uncertain outcomes ([fault evidence](../../fault_reference_actions.md)). [P1](../P1.md) distinguishes camera observations from unmeasured torque and travel. [P6](../../prompts/driver/PROGRESS.md) tracks remaining input, output, tuning and homing work.

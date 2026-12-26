@@ -1,6 +1,6 @@
 # Prompt 32: explicit fault clear and device-position zero
 
-**Changed by packets 17 and 18.** The alarm clear no longer claims a "documented resettable `FF05`": the code narrows the attempt and `AlarmIncident::codeLink` records the alarm's identity as `UNRESOLVED` (D-26). Both actions set `valueOneMayRemain` when a possible `1` lacks an acknowledged `0` (D-27, Q14). The counter clear also needs FEEDBACK with `606C` zero and keeps the admission `6064` in `CounterBaseline`. Wire values and order are unchanged; nothing physical ran. See the [guide](../fault_reference_actions.md).
+**Changed by packets 17 and 18.** The alarm clear no longer claims a "documented resettable `FF05`": the code narrows the attempt and `AlarmIncident::codeLink` records the alarm's identity as `UNRESOLVED` (D-26). Both actions set `valueOneMayRemain` when a possible `1` lacks an acknowledged `0` (D-27, Q14). The counter clear also needs FEEDBACK with `606C` zero and keeps the admission `6064` in `CounterBaseline`. Those edits preceded the [counter trial](handoff_19_33/packet_18.md) and [fault investigation](prompt_50_fault_evidence.json). See the [guide](../fault_reference_actions.md).
 
 **Changed by audit W6.** [Packet 7](handoff_19_33/packet_7.md) made the alarm clear poll MONITORS and STATUS only, then read ERRORS once after the alarm clears, and rejects a `maximumAgeUs` below the cycle's service budget. Statements below about reads per cycle describe the earlier contract. [Packet 8](handoff_19_33/packet_8.md) replaced `originalState` with `AlarmIncident`, so where this report says the context owns the original typed read, it now keeps raw values and one earliest and latest bound.
 
@@ -15,21 +15,14 @@ The index was empty. Three unrelated untracked `.vscode` files and
 
 ## Scope and disposition
 
-**Partial.** Two concrete, source-backed conditional paths are implemented using
-the existing action and owner contracts. The separate controlword reset route,
-broader state/fault scope and firmware qualification remain gated. Inherited
-21/30/31 obligations remain visible; this stage consumes their verified owner,
-typed reads, action lifecycle and reference machinery, not unimplemented APIs.
-
-The [action guide](../fault_reference_actions.md) owns the transition table and
-application handoff. `prepareClearAlarm` admits a reported alarm with raw
-`603F=FF05`, fresh mode-1/nonrunning evidence and retained error history. Packet
-17 corrected the earlier claim that this is the documented resettable alarm: the
-`FF05` to resettable-class link is an inference by name (D-26), and the code may
-be an earlier event's. It writes `2301` U16 `1,0`; the second write returns to
-the documented ineffective value as explicit library policy, not a vendor edge
-or rearm claim. New monitor alarm-clear evidence establishes the narrow observed
-result. Raw `603F` may remain nonzero because its latching behavior is unknown.
+The original stage implemented a vendor-object clear and a zero-only
+position action. [Later fault review](../fault_reference_actions.md)
+added the `CONTROLWORD_BIT7` method, now the default. `OBJECT_2301`
+remains explicit and writes U16 `1,0`. The zero return is library policy.
+The [alarm tests](../../test/alarm_clear_test.cpp) check both paths, the
+default, mode-specific admission and uncertain replies. The link between
+a retained `603F=FF05` and the current alarm remains unresolved. [P5](../prompts/driver/P5_faults.md)
+still owns the two standalone U16 reads and open recovery checks.
 
 `prepareSetDevicePosition` accepts exactly zero and emits `2302` U16 `0,1,0`.
 Its axis-aware transmission notice withdraws origins, limits, reference and
@@ -48,9 +41,8 @@ counter changes or automatic host rebase.
 | 5. Atomicity and owner integration | Same owner/selected service engine, retained terminal per download, exact correlation, immutable processing deadline and later observations unable to rewrite failure. Trigger ACK survives final-zero failure. |
 | 6. Assigned native rows | Canonical manual-function scopes for vendor alarm reset, current-position clear and controlword reset explicitly distinguish implemented subsets from pending route/firmware behavior. No I/O, tuning or persistence scope added. |
 
-Still unsupported: controlword bit-7/full-word-128 reset without resolved
-current-state/rearm semantics; other alarm classes/code mappings; nonzero device
-position; arbitrary drive/mode states; guarantees about internal resumption,
+No general conclusion follows about reset eligibility, other alarm classes,
+nonzero device position, arbitrary modes, internal resumption,
 which counters change, reference preservation or physical home. `2301` retained
 level/repeat-trigger semantics remain unknown even after the explicit return to
 zero. Q01/Q13/Q14/Q20 and applicable bench qualification remain open. These are

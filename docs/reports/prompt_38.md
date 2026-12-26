@@ -2,12 +2,13 @@
 
 ## Delivered scope and remaining gates
 
-Implemented all 89 assigned reads, C-09's firmware handoff guard and the supported
-conditional heartbeat workflow. Prompt 38 remains **Partial** for unestablished
-node/SYNC/EMCY/SDO-route mutation procedures. These remain assigned here with
-specific Q16 evidence, rather than moving to persistence or general remapping.
-The original prompt explicitly gates unsupported firmware and leaves these facts
-unresolved. No unsupported setter or successful placeholder was added.
+This stage implemented 89 assigned reads, C-09’s firmware handoff guard
+and the conditional heartbeat workflow. The [v2 archive](../prompts/archive/v2/README.md)
+marks that software complete. [Later commissioning](../commissioning.md#node-setting-prompt-61)
+added `prepareNodeSetting` and separate confirmation. The [P3 evidence](P7_effects.md)
+distinguishes stored `2203=5` at address 1 from an identified peer at 5.
+A heartbeat on `705` did not establish that identity. Device activation,
+route retirement and field retention remain separate checks.
 
 The consumed artifacts are prompt 24's owner retirement/results and prompt 37's
 exact host route selection. Same execution: promptset-v2 based on `7878f7c`,
@@ -79,8 +80,8 @@ persistence remain unknown per row, and Q17 inhibit/event semantics stay separat
   readback reinstalls maps, reference or same-ID sample provenance.
 - Failed intent cannot resume; original ACK/abort/effect evidence survives later
   failure. Wrong-route silence, lost ACK, reboot/rebind and readback mismatch
-  produce no retry, guessed route or persistence action. Q18 still gates actual
-  unresolved-channel reopening.
+  produce no retry, guessed route or persistence action. See [prompt 55](prompt_55.md) for subsequent
+  accepted-risk channel reuse. Q18 remote ordering remains unproved.
 - C-09: FirmwareProbe already forwarded a hook, but null/unrelated checks could
   authorize downloads. It now refuses missing authorization. One explicit bench
   dispatcher checks exact pending sequence/work before concrete raw/PDO/settings/

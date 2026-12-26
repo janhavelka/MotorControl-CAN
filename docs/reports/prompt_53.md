@@ -30,11 +30,10 @@ M09 has no reviewed controlword-only map and retirement procedure. The condition
 M16 shared quick-stop RPDO remains gated; no guessed sender was added. Q28 remote
 buffered-trigger withdrawal also prevents a qualified common synchronous start.
 Independent SDO admission records processing-time skew without claiming physical
-simultaneity. Prompt54 owns the physical trials, prompt56 owner expiry-scan
-optimization, and prompt67 actual S3/PSRAM qualification. The S2 board has no PSRAM.
-
-The unchanged physical fixture history and uncertain node1 session remain in the
-prompt52 report; this host-only stage neither clears nor qualifies that history.
+simultaneity. The [December camera comparison](../bench/20261217-pair/README.md)
+measured independently commanded starts on two axes. It cannot settle an
+earlier uncertain session. S3/PSRAM qualification is separate from the
+S2 fixture, which has no PSRAM.
 
 ## Requirement and review evidence
 
@@ -97,7 +96,7 @@ The final N32 owner benchmark queued 68 slots with 32 exchanges in flight over 4
 host turns: mean 235.91 us, steady mean 235.97 us, maximum 1849 us. Artifact:
 `.build/p53-n32-turn-cost.log`. These Windows host measurements include concurrent
 host build activity and are informational, not a timing limit or MCU guarantee.
-The unchanged repeated expiry scan remains prompt56's reviewed optimization work.
+The [later owner change](prompt_56.md) scans staged channels and expires once after the scan.
 
 The actual SDK 5.5.5 S2 bench/shared S2 and shared S3 builds passed, as did S2/S3
 storage fixtures with and without optional PSRAM. No flash, port or CAN traffic
@@ -122,7 +121,5 @@ object with its new selection test. Those runs remain retained; the final frozen
 tree was rebuilt and checked without concurrent source editing. No test deadline,
 stack limit, source gate or workflow trigger was weakened to obtain a pass.
 
-The existing five-job workflow remains required on the final commit: Windows,
-GCC/Clang sanitizers, Arduino and ESP-IDF/stack. The IDF job now also compiles the
-four storage variants. Synchronization and exact-commit CI are checked after the
-reviewed commit is pushed; an older green run does not verify these changes.
+These local checks apply to the prompt 53 build. They establish no CI
+result for later revisions.

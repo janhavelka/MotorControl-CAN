@@ -4,7 +4,9 @@
 
 **Reopened by audit W6.** [Packet 6](handoff_19_33/packet_6.md) replaced the one urgent slot with one per channel and added `beginUrgentOperation`, `findSequence` and the best-effort stop route. [Packet 7](handoff_19_33/packet_7.md) consumes them. Capacity statements below describe the earlier contract.
 
-**W5 and W6 closed, 2026-11-03.** Packets 5, 6 and 7 delivered them in `73f029b`, `25a332f` and `9685200`, and [packet 10](handoff_19_33/packet_10.md)'s closure audit confirmed them for host scope, with CI green at `5306eaf`. Still open: no real route can reopen until Q18 closes, which [packet 11](handoff_19_33/packet_11.md) left unresolved; no drive has run a stop path (packet 16); and the C-09 remainder belongs to prompt 38.
+**W5 and W6 closed, 2026-11-03.** Packets 5, 6 and 7 delivered them in `73f029b`, `25a332f` and `9685200`, and [packet 10](handoff_19_33/packet_10.md)'s closure audit confirmed them for host scope, with CI green at `5306eaf`. [Prompt 55](prompt_55.md) introduced marked reuse under accepted risk.
+Q18 server ordering remains unproved. [Packet 16](handoff_19_33/packet_16.md)
+records the stop trials and [prompt 38](prompt_38.md) the C-09 handoff guard.
 
 Date: 2026-10-31. Promptset v2 continues on `promptset/motorcontrol-can`, upstream
 `origin/promptset/motorcontrol-can`, original base `7878f7c`. Entry commit
@@ -13,17 +15,14 @@ fetch showed 0 ahead/0 behind. No new branch or sibling mutation.
 
 ## Status and scope
 
-**Owned software delivered; stage Partial solely on inherited 23/19/Q20.**
-Prompt 23's owner/service boundary is implemented and consumed here. Its missing
-non-consuming bootstrap probe evidence remains Prompt 19's Q20 obligation;
-COMMON requires retaining the prerequisite status. No Prompt 24 owner mechanism
-is deferred to that probe or a future motion implementation.
+**Software complete in the [v2 archive](../prompts/archive/v2/README.md).**
+The ordinary owner consumes typed reads. Q20 remains a read-effect question.
+The original one-slot design below predates W6.
 
 The application owner now reserves urgent work/results, cancels individual work,
 invalidates sequences/producers, tracks external TX retirement and performs
 explicit finite host/controller recovery. These mechanisms use the existing
-selected service store. There is no installed stop driver, device recovery
-sequence, new service engine or SDK port. Real stop actions remain Prompt 31.
+selected service store. The [stop lifecycle](prompt_31.md) and [SDK adapter](prompt_27.md) followed later.
 
 ## Source refresh and evidence
 

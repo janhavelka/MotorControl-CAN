@@ -11,8 +11,13 @@ One lead owns COM15 and CAN.
 Parallel agents inspect source, host evidence and causal claims without hardware
 access or Git mutations.
 
-This stage remains **Partial** while physical interruption, persistence/restart
-and related-model campaigns lack their prerequisites. The usable prompt47
+The November campaign covered two CL86-C drives. The
+[December tests](../bench/20261210-attended/README.md) later exercised
+node 2 loss and return, selected saves, restart and node 1 factory
+restore. [Node 2 retained the new heartbeat](../bench/20261216-targets/README.md#cold-readback-after-reseating-the-connector).
+Neither the full saved set nor recovery on other models was established.
+
+The usable prompt47
 artifacts are its verified S2 image, exact two-node read records, settled finite
 velocity/quick-stop results, ordinary post-state regression and owner/resource
 evidence. They permit the read-only load campaign; they do not qualify physical
@@ -51,7 +56,7 @@ scope uncertainty. No dictionary conflict or qualification flag is promoted.
 ## Executed work and evidence
 
 Evidence lives in [the campaign directory](../bench/20261115-p48/README.md).
-The current board image remains source `bf8a0d9`, ELF SHA
+The board image for this campaign was source `bf8a0d9`, ELF SHA
 `9ca7701bb4f20efe9c383fd8fe4929e0314980bd2f2f1899652abcaa687b0399`, SDK literal
 `v5.5.5-dirty`. No firmware change is needed for host evidence validation.
 
@@ -156,9 +161,9 @@ offline review is recorded separately and never rewrites raw evidence.
 
 ## Qualification limits and pending work
 
-| Feature | Current scope | Required missing evidence |
+| Feature | 15 November scope | Evidence outside that campaign |
 | --- | --- | --- |
-| CL86-C two-node read load | Finite current-image campaign; controller counters, software timings and bounded diagnostics | Full electrical timing/load limits and physical behavior remain unmeasured |
+| CL86-C two-node read load | Finite campaign on the recorded image; controller counters, software timings and bounded diagnostics | Full electrical timing/load limits and physical behavior remain unmeasured |
 | Console pressure/host-read pause | Host consumer and read-scheduler behavior only | PC buffering is not a physical CAN cut or host-loss motor stop |
 | Physical fault/link interruption and recovery | Unperformed | Controlled link/fault fixture, independent observation/control and exact action plan |
 | Save parameters | Unperformed, count0 | Q15 selected field scope, finite save count, independent power-cycle observation and before/after reconciliation |

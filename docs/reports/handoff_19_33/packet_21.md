@@ -44,9 +44,9 @@ A separate worker fixed the four findings in `examples/common/AxisSession.*`. Ea
 - **W1.** `moveRefusal()` keeps the refusing status and its detail.
 - **W2.** A proven-unsent cancel restores the previous acknowledged controlword. Test `unsentKeepsControl`, and the matrix row for a stop after an unsent rearm now requires `010F`.
 
-`recheckMove` repeats the library's three checks from `noteMoveTransmission`, because the session cannot call a private library helper. One shared library function would be the cleaner home, and is left for the next change to `Position.cpp`. `AxisSession` is 23,576 bytes.
+[Bench packet 2](../bench_closure_18_33/packet_2.md) consolidated the duplicate checks into `validateMoveAdmission`.
 
-Still untested, from the review: one node's urgent stop beside the other's queued or handed-off parameter or trigger; a fault reported in an observation cycle, rather than a local fault cancel, in the relative suite; the `COMMANDED` basis beyond one success; and a record of the build that produced the RS intent vectors in `move_common_test`.
+The same follow-up added two-node stop isolation, a reported fault during an observation cycle, `COMMANDED` coverage and the RS build provenance for the common intent vectors.
 
 ## Bench, 2026-11-04: the base, and a library relative move
 
@@ -59,7 +59,7 @@ On node 1, after the user's second power cycle, drive reports only: no shaft was
 | [410](../../bench/20261104T1542Z-rearm-rel-node1-410/rx.txt) | `rearm` after `005F` | Bit 12 cleared; 304 held |
 | [411](../../bench/20261104T1543Z-move-rel-node1-411/rx.txt) | **`AxisSession::requestMoveRelative`**, +100, `RelativeBase::ACTUAL` from record 409, witness from two fresh reads | **`SUCCEEDED`**: completed at **404**, the computed endpoint, with its own rearm |
 
-So for node 1 on this firmware items 1 and 2 below are answered: `ACTUAL`, with the absolute signals. **Still owed:** item 3, a zero `607A`, which the library never sends; a negative displacement; node 2; and a shaft observation. The library default stays `UNMEASURED`.
+Node 1’s reports were consistent with `ACTUAL` and the absolute-move signals. [Bench packet 8](../bench_closure_18_33/packet_8.md) later covered negative displacement on node 1 (825) and observed `104 + 200 = 304` on node 2 (830). These results do not settle zero-displacement behavior. The library default stays `UNMEASURED`.
 
 ## Physical evidence needed, as written before the session
 
@@ -67,7 +67,7 @@ Per specimen and firmware, with raw traffic and a shaft observation:
 
 1. Whether `005F` adds the displacement to the actual position or to the last commanded endpoint. The trial needs a start where the two differ, for example after a halted move, without creating a dangerous following error.
 2. Whether acceptance and completion behave after `005F` as after `001F`.
-3. What `005F` does with a zero `607A`. The library never sends one.
+3. What `005F` does with a zero `607A`. Relative admission rejects zero displacement before TX.
 4. Everything [packet 20](packet_20.md) owes for the absolute move.
 
 ## Sibling refresh

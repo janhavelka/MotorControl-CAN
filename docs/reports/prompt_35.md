@@ -3,12 +3,14 @@
 **Status, 2026-12-08.** Software complete; the prompt is archived. The sections below are dated records and say
 "no velocity run" as of 2026-11-09. Later velocity runs are drive reports from two specimens of one firmware: the
 102 attended forward runs behind the reviewed record (prompt 58), reverse runs to -3000 rpm (prompt 59) and the
-prompt 66 soaks; see the [velocity guide](../velocity.md). The `2201` basis of the record belongs to prompt 58, the
-reverse record to prompt 59, and the physical gates to backlog S18, S20, S22, D04, D05, D07, D13 and D17.
+prompt 66 soaks; see the [velocity guide](../velocity.md). [P2](P2.md) reviewed the later scale readings.
+The [forward record](../records/lichuan_c_velocity_forward.md) still uses
+an inferred scale. A reported speed does not qualify independent travel,
+stop distance or a general reverse record.
 
 ## Bench run, 2026-11-09
 
-The bench `mode3` route wrote `6060=3` once on node 2 while it was released and stationary; `6061` read back 3 and nothing moved ([report](2026-11-09_bench_r2.md)): one Q11 data point. No velocity run: not unattended, and its start and stop qualification (Q03, Q12) is not established by any record.
+The bench `mode3` route wrote `6060=3` once on node 2 while it was released and stationary; `6061` read back 3 and the reported position remained −49 ([report](2026-11-09_bench_r2.md)): one Q11 data point. This November 9 trial did not run velocity or qualify starting and stopping (Q03, Q12).
 
 ## Attended experiment scope, 2026-11-09
 

@@ -2,7 +2,8 @@
 
 **Historical snapshot; superseded by [COMMON.md](../prompts/COMMON.md).** The
 revisions below record this audit's state and are not kept current. Stage numbers
-02-17 belong to the earlier 20-stage sequence, not to the current prompts 1-50.
+02-17 belong to the earlier 20-stage sequence. They predate both
+[version 2](../prompts/archive/v2/README.md) and the [driver packages](../prompts/driver/README.md).
 
 Audit date: 2026-10-23, Europe/Prague. Scope: current local source names,
 application ownership, diagnostics, tests/runners and configured checks needed

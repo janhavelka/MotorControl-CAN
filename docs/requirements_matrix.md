@@ -1,6 +1,8 @@
 # Requirements and acceptance matrix
 
-These are obligations for the future implementation, not current feature claims. [Execution progress](prompts/PROGRESS.md) records the current audit milestone and pending prompts; [coverage](coverage.md) tracks every requirement without claiming driver support. Every stage must update traceability to real code/tests/evidence as it executes.
+This matrix retains the original numbered requirements and their
+acceptance criteria. Use [driver progress](prompts/driver/PROGRESS.md)
+for current assignments and [coverage](coverage.md) for verified scope.
 
 | ID | Requirement | Prompt owners | Acceptance evidence |
 | --- | --- | --- | --- |

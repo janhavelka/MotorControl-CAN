@@ -138,6 +138,8 @@ but no code-to-model/firmware table was found. Therefore discovery owner37
 retains raw identity, user-selected exact model and provenance separately;
 generic values cannot automatically select all four models or resolve any
 conflict. No internal IC or shared firmware identification follows.
+For the one-byte version replies and count 5 that differ from the EDS,
+see [the later CL86-C captures](P7.md#identity-and-fixture).
 
 ## Current ecosystem delta and checks
 
@@ -158,7 +160,7 @@ resolve a Lichuan physical claim. The lead's stage-wide audit owns the broader
 implementation/caller/test/CI comparison; this bounded worker reread those
 declarations and refreshed revisions, not every sibling suite.
 
-No target `.github` workflow directory exists. The existing planning verifier
+The target had no workflow at this review. The planning verifier
 was inspected. Worker checks `python scripts/check_promptset.py` and
 `git diff --check` passed after this report was created (132 Markdown files,
 99 ledger objects,202 entries,53 manual items,24 conflicts). Final merged

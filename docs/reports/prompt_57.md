@@ -1,8 +1,8 @@
 # Prompt 57 report: regular enable, release, mode select and firmware identity policy
 
-State: Partial. The software scope is delivered and checked (stages (a) to (d)); the bench trials and the save
-proof remain, listed under "Remaining" below. Run by the unattended Claude loop of 2026-11-23
-([COMMON "Owner absence", Schedule](../prompts/COMMON.md#owner-absence-20-november-to-about-4-december-2026)).
+The software stage passed its host checks. Later tests cover selected
+releases, re-enables and saved fields on two specimens. [P1](P1.md) records
+the remaining stop and release qualifications.
 
 ## Starting point
 
@@ -249,21 +249,18 @@ extensions disposition map does not exist, so that conditional update did not ap
 
 ## Remaining
 
-- Bench, NOT RUN in this host-only stage: on both nodes, release from mode 1 idle through `prepareRelease`; through the
-  experiment option, release from the halted mode 3 state, `0x0000` from the mode 1 switched-on report `8033`/`0001`,
-  release from `0037`/`0000` and from mode 3 enabled idle; a re-enable after each release with `6064` before and after
-  word 7; then a short regression. These change no persistent setting, so COMMON's owner-absence rules allow an
-  unattended run (`scripts/s2_bench.py motor-release`, `enable`, `mode1`/`mode3`); it first establishes the current bench
-  state from the latest records (earlier campaigns left node 2 enabled and halted and the `0014` latch). Prompt 66's
-  hardware qualification owns that run. 2026-12-09 ([2026-12-09 camera campaign](../bench/20261209-attended/README.md), camera, no motion at any release): the
-  release from mode 1 idle (row 1, both nodes), the experiments from power-up (`0006` node 1, `0000` node 2) and
-  from the halted mode 3 state (`0006`, settled at `C031`/`0015` but rejected by the running latch, backlog S58),
-  and re-enables with `6064` before and after word 7 (no motion from `8031`/`8050`; about 4 degrees from
-  `4050`/`0014`, backlog S57). Still open: `0x0000` from `8033`/`0001`, the release from `0037`/`0000` and from
-  mode 3 enabled idle.
-- Owner steps, in the [deferred table](../prompts/README.md#deferred-to-owner-return): [node 1 retained 1017](../bench/20261210-attended/README.md).
-  [Node 2 also retained 1017](../bench/20261216-targets/README.md#cold-readback-after-reseating-the-connector).
-  Post-boot torque remains open. Observe the shaft during the release trials
-  (row "30, 31, 35, 57").
-- The RAM of the new console helpers (`SelectedAxis` about 60 KB, the bench console helper about 13.5 KB, about 2 KB per
-  bench node) is estimated, not measured on a board; prompt 76 measures storage placement.
+- [9 December](../bench/20261209-attended/README.md) recorded mode 1
+  idle releases on both nodes and power-up experiments. On node 1 the
+  halted mode 3 experiment (088) ended uncertain despite zero speed.
+  On node 2 the camera measured about +4.4° at word 7 in 098 before a
+  new target. Keep the two cases distinct (S58 and S57).
+- [10 December](../bench/20261210-attended/README.md) recorded experimental
+  `0006` releases from `0037/0000` to `0031/0010` on nodes 2 and 1
+  (018–025 and 133–142). The table release had refused that start.
+  [P1](P1.md#physical-work-still-open) retains the cancelled mode 1
+  word-seven case, mode 3 enabled idle, travel and torque checks.
+- The [node 1 restart](../bench/20261210-attended/README.md) and
+  [node 2 cold readback](../bench/20261216-targets/README.md#cold-readback-after-reseating-the-connector)
+  showed heartbeat retention. The complete saved set remains unknown.
+- The console RAM figures in this report are estimates. Platform measurements
+  remain separate from the driver qualification.

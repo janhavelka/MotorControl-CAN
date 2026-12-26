@@ -1,7 +1,8 @@
 # Prompt 62 report: wired stop line and host-loss watchdog
 
-State: Partial (stage (d), 2026-12-01): software complete and checked; trials deferred to the owner. Run by the unattended Claude loop of 2026-11-23
-([COMMON "Owner absence", Schedule](../prompts/COMMON.md#owner-absence-20-november-to-about-4-december-2026)).
+The [archive](../prompts/archive/v2/README.md) records the software
+scope as complete on 8 December. Physical wired-stop and watchdog
+trials remain open under [M15](../backlog.md).
 
 ## Starting point
 
@@ -174,4 +175,5 @@ Acceptance against "Verify and exit":
 - What CL86-C does when a stop DI drops or returns, and whether functions 5 and 6 differ, stays unmeasured (backlog
   M15).
 - Stage (c) minors in backlog M15, not fixed under the relaxed audit scope.
-- A 706-type nWDO is not a latch; the latch or MCU-reset circuit belongs to prompt 69.
+- [Prompt 69](prompt_69.md) added application watchdog supervision.
+  Physical wiring and behavior of the latch or reset circuit still need verification.

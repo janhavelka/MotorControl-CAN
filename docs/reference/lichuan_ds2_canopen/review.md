@@ -94,7 +94,7 @@ on the English download index. There were no failed downloads.
 | Node ID | DS2C p6-7: SW1..SW3 give nodes 1..7, all OFF is "custom" (自定义), SW4 is the 120 ohm termination. MINI p8-9 and ISL60 p9 are the same. IBL60 p7, IBL80 p7: SW1..SW5 give 1..31, SW6 termination. DS2C p22: `P0C-01` CANopen address 1..255, default 1, effective after power cycle. | The manual does not say that "custom" selects `P0C-01`, and 128..255 are not valid CANopen node IDs (DS-D22). |
 | Bitrate | DS2C p23: `P0C-08` 0=1 Mbit/s, 1=500 k (default), 2=250 k, 3=125 k, effective after power cycle. DS2EDS l.20 also sets `BaudRate_50=1`. | No DIP bitrate selection; 50 k is EDS-only (DS-D23). `P0C-08` has no documented CANopen index. |
 | NMT and boot-up | No manual text. DS2EDS l.27 `SimpleBootUpSlave=1`. | Start-up NMT state, whether PDOs need Operational and NMT reset behavior are undocumented. |
-| Heartbeat and guarding | DS2C p24: `1017` producer heartbeat, U16, ms, RW/S, default 0. No `1016`, `100C` or `100D` in any manual table or EDS. | No consumer heartbeat or node guarding: the drive has no documented way to detect host loss. |
+| Heartbeat and guarding | DS2C p24: `1017` producer heartbeat, U16, ms, RW/S, default 0. No `1016`, `100C` or `100D` in any manual table or EDS. | The reviewed sources establish no heartbeat consumer, node guarding or drive reaction to host loss. |
 | SDO | DS2C p24: `1200:00`=2 and only `1200:01` (RO, 600h+node) listed. DS2EDS l.290/299: `1200:01/02` RW with $NODEID+0x600/0x580. All EDS objects are 1, 2 or 4 bytes. | Expedited versus segmented responses, abort codes and response times are undocumented. |
 | PDO resources | DS2EDS l.32: 4 RPDO and 4 TPDO; each mapping record has HighLimit 4 (l.554). DS2C p24-26: COB-IDs 200h/300h/400h/500h+node (RPDO) and 180h/280h/380h/480h+node (TPDO), transmission type FFh, inhibit 0, event timer 0. | The mapping and default contents conflict (DS-D06). Dynamic remapping rules and accepted transmission types are not stated. |
 | SYNC | DS2C p24 and DS2EDS: `1005` COB-ID 0x80. No `1006`/`1007`. | Synchronous PDO behavior is not described. |
@@ -120,7 +120,7 @@ The survey claim is confirmed on the rendered DS2C p24: the manual prints
 All five servo manuals print the same manual values even though the EDS files
 give DS2 and ISL product 0x2000 and IBL product 0x3000 (DS-D01).
 
-**Safety finding (backlog D18, [docs/backlog.md](../../backlog.md) line 138).**
+**Safety finding (backlog D18, [docs/backlog.md](../../backlog.md)).**
 The CL86-C stepper EDS, the TL-C integrated-stepper EDS and the DS-C servo EDS
 declare the same vendor 0x1000 and product 0x0001, while their manufacturer
 objects mean different things. DS-C `2201` is `Obj.SavePara` (DSCEDS l.1266)

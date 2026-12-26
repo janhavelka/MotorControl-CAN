@@ -175,10 +175,10 @@ starts the motor. EN86 p13 instead enables first, writes the parameters, then
 refers to bits 4-6 as if this were position mode. These are incompatible motion
 sequences. Do not combine them into a guessed universal sequence.
 
-For prompt 29 establish which sequence applies, whether enabling uses a retained
-nonzero speed, and what changing mode while already enabled does. Until that is
-known, a generic enable or mode-change action may carry motion risk. Prompt 35
-must consume the resulting evidence before exposing production velocity start.
+The original prompt 29 asked which sequence applies, whether enabling uses a
+retained nonzero speed, and what changing mode while enabled does. The
+[later drive review](2026-12-18_cl86_drive.md) records movement on enable on
+the bench. Do not extrapolate the tested sequence to other fixtures.
 Neither a signed EDS type nor a successful positive test proves a negative rpm
 range. Zero target also needs explicit semantics; it is not automatically a
 release, quick stop or disabled state.
@@ -274,4 +274,4 @@ together; re-run the relevant checks. Keep both original claims visible when
 evidence cannot choose between them. Gate only the dependent behavior and finish
 independent work; do not silently widen a capability or mark a partial prompt
 complete. Experimental hardware work still requires an actual authorized fixture
-and the bounded prompt 29 evidence route. No hardware was exercised in this audit.
+and the [current bench rules](../prompts/COMMON.md#current-bench-rules). No hardware was exercised in this audit.

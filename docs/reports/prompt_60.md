@@ -1,8 +1,7 @@
 # Prompt 60 report: user units for speed and acceleration
 
-State: Partial. The software scope is delivered and checked (stages (a) to (d)); the bench exit step and the
-unmeasured ramp cases remain, listed under "Remaining" below. Run by the unattended Claude loop of 2026-11-23
-([COMMON "Owner absence", Schedule](../prompts/COMMON.md#owner-absence-20-november-to-about-4-december-2026)).
+The software checks passed. [P2](P2.md) later compared native and
+user-unit requests on the host. Physical evidence remains incomplete.
 
 ## Starting point
 
@@ -217,14 +216,12 @@ Acceptance against "Verify and exit":
 
 ## Remaining
 
-- Bench exit step, NOT RUN in this host-only prompt: one move (for example 60 rpm from rest, `accel` in mm/s^2 or
-  rpm/s giving a ramp inside 100 to 1000 ms) and one velocity run (for example 120 rpm, ramp inside 200 to 2000 ms)
-  commanded in user units, comparing the drive's `6083`/`6084` readback, `606C` and the `6064` trajectory with the
-  reported effective values. Nothing persistent or communication-changing, so COMMON's owner-absence rules allow it
-  unattended; prompt 66 (hardware qualification) owns it.
-- Unmeasured, kept in native milliseconds until measured: position deceleration (`6084`) and arrival, velocity
-  deceleration other than equal to the acceleration, speed changes (measured on 7 runs only, 6 to 60 rpm), homing
-  ramps (`609A`, no evidence). The measurement list is in "Ramp law evidence" above; prompt 66 or a later velocity
-  prompt runs it.
-- Backlog S23: moves too short to reach their speed.
-- RAM of the console additions (about 330 bytes per console) is a host estimate; prompt 76 measures storage placement.
+[P2](P2.md#physical-gate-and-restoration) describes the remaining comparison
+of user-unit motion against actual parameter readback, velocity and shaft
+travel. A host conversion to the same frames cannot qualify that trajectory.
+[December short moves](../bench/20261210-attended/README.md) on node 2 (S23)
+reached sampled peaks of 78 and 37 rpm for requests of 120 and 60 rpm.
+The camera estimates for runs 700 and 702 were 82 and 40 rpm. [New set-point trials](prompt_52.md#ramp-changes-with-a-new-set-point)
+also extended the earlier ramp observations. Keep the unmeasured ramp
+cases, including homing, separate from the measured ranges. The console
+memory estimate of about 330 bytes remains a host estimate.

@@ -37,13 +37,13 @@ Ledger: 9 sends, **3 motion admissions** (`G2`, `S2`, `S1`); the firmware's boot
 | [124](../bench/20261103T1612Z-stop-node2-124/rx.txt) | 2 | `stop` quick, from the move's `000F` | `000B` acknowledged. The first cycle, 6 to 24 ms later: `2100=0011` (in place, **released**), `6041=8050`, mode 1. The library ended it `OBSERVATION_SCOPE`, as its contract then required for any release |
 | [125](../bench/20261103T1613Z-p1-node2-125/rx.txt) | 2 | Reads | `8050`, `0011`, `6064=250`: the same state a minute later |
 | [126](../bench/20261103T1613Z-stop-node1-126/rx.txt) | 1 | `stop` quick, from `010F` | `000B` acknowledged. First cycle: `2100=0010` (released, in place clear), `6041=0050`, mode 1. `OBSERVATION_SCOPE` |
-| [127](../bench/20261103T1613Z-p1-node1-127/rx.txt) | 1 | Reads | `0050`, `0010`, **`6064=316`**, `607A=750`: no motion toward the retained target |
+| [127](../bench/20261103T1613Z-p1-node1-127/rx.txt) | 1 | Reads | `0050`, `0010`, **`6064=316`**, `607A=750`: no reported advance toward 750 |
 
 ## What the drives showed
 
 **The move on node 2** reproduces node 1's bits exactly: `6041` bit 12 from the first cycle, `2100` bit 0 absent while running and back at completion. So packet 19's evidence, measured on node 1, held on a second specimen of the same identity. The difference is the final count: completion was reported at 251, one pulse past the target, and the drive read 250 when next asked. Whether it overshoots and returns, or the counter dithers inside the in-place window, is not established. `AFTER_ABSENCE` judged completion from `2100` alone, so the move succeeded either way.
 
-**`000B`, stationary.** On both drives, from `000F` and from the halted `010F`, `000B` took the drive out of operation within one cycle: low bits `000`, bit 6 set (`0x50` low byte, read but not interpreted by the library) and **`2100` released, so the motor holds no torque**. There is no quick-stop-active state that keeps torque: this firmware disables the drive. Bit 15 stayed as it was (set on node 2, clear on node 1 after the halt). Node 1 did not resume its retained target. The drives stay released until an enable, which needs a power cycle first, because both have had motion writes since power-up.
+**`000B` at standstill.** Trial 124 on node 2 followed `000F` and 126 on node 1 followed `010F`. Both reported low bits `000`, bit 6 set and `2100` released in the first cycle. Bit 15 remained set on node 2 and clear on node 1. No attendant observed a shaft. These samples cannot establish holding torque, a universal stop transition or the absence of brief movement.
 
 ## Defect found and fixed
 
@@ -80,14 +80,8 @@ So both drives answer `1003` with an empty history, and the read changed neither
 - In the soak firmware, every pass raised a new bus anomaly. That made about 1.5 million lines, and no summary printed for 1.5 h in A and 3 h in B. At the end of each run, `SOAK_CON` overflowed its line buffer. Both defects are fixed in `711c632`, which was then flashed ([upload](../bench/20261103T2307Z-s2-upload/build.json), [ping](../bench/20261103T2308Z-s2-ping/rx.txt), `--check-ping` matched). A 5-minute soak in the same no-ACK state ([`20261103-soak-noack`](../bench/20261103-soak-noack/summary.txt)) then printed every summary, lost no line and raised 6 bus anomalies. Node 1's first request was left unresolved, and every node 2 request timed out unsent, because node 1's frame held the only TX slot. The S2 was restarted once more, so nothing is pending ([upload](../bench/20261103T2317Z-s2-upload/build.json), [ping](../bench/20261103T2318Z-s2-ping/rx.txt), controller not started).
 - The six oversized captures are stored losslessly as xz. Each run's `COMPRESSED.json` records the original SHA-256 values; run A's matches the hash its runner recorded.
 
-**Console loss.** Before the fault, run A lost three 64-byte chunks in 89 summary bursts, at 17:51:54, 17:58:54 and 18:12:54. Each was in the first lines of a burst after about 60 s of quiet, the same signature as stress1. During the 4.5 h when the link was continuously busy, no transfer was lost. Run B never had a quiet spell, so the keepalive's effect was not tested. The [soak report](2026-11-03_overnight_soak.md#ab-attempt-2026-11-03-evening) has the details. The A/B needs a rerun with the drives answering.
+**Console loss.** Before the fault, run A lost three 64-byte chunks in 89 summary bursts, at 17:51:54, 17:58:54 and 18:12:54. Each was in the first lines of a burst after about 60 s of quiet, the same signature as stress1. During the 4.5 h when the link was continuously busy, no transfer loss was detected. Run B never had a quiet spell, so the keepalive's effect was not tested. The [soak report](2026-11-03_overnight_soak.md#ab-attempt-2026-11-03-evening) has the details. The [completed rerun](2026-11-05_motion_and_stress.md#console-loss-ab-completed) followed on November 4.
 
 ## Still owed
 
-- **Retest the quick stop** with the fixed library: needs a power cycle of both drives, then a reflashed board, the enable (an attendant must observe the power-up shaft), and a stationary `000B`.
-- **A stationary `010F`** from `000F`: no drive had that predecessor left on this boot.
-- **`000B` during a move**, and `000B` with no known predecessor (packet 16 step 3; the library refuses an idle released drive on both paths, so the released state reached here does not open it).
-- **Relative moves** (packet 21) and the remaining settings, alarm-clear and counter-zero trials, as listed in the [attended session](2026-11-03_attended_bench.md).
-- **Word 7 pull-back** after a manual displacement, and the 251/250 completion count, need an attendant or a dedicated measurement.
-- **Why both drives went silent at 18:13:49 UTC**, and their state once they answer again: read both with the P1 route before any other work. If they were power-cycled, their latest controlword is unknown, so the next enable needs an attendant.
-- **The console A/B soak**, rerun with the drives answering, 3 h each with and without `--keepalive-s 1`.
+The [November 4 session](2026-11-04_bench.md) followed a power cycle and covered stationary and moving stops, a stop without a known predecessor and relative motion. That session did not establish the cause of the earlier silence. See [P1](P1.md) for release and word 7 evidence and [P2](P2.md) for remaining travel measurements.

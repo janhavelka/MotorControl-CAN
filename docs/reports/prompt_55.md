@@ -1,9 +1,8 @@
 # Prompt 55: communication self-repair, node presence and retry policy
 
-State: **Complete**. The library and adapter primitives, console forms, bench routes and their
-host tests are on `main`. Every bench item ran on the S2 with both CL86-C drives: (a) and (c) on
-2026-11-18, and (b), (d), (e) and (f) on 2026-11-19 with the user at the bench. A shared-console
-`drv bus` reading was not run. Q18 stays unqualified.
+The software stage is complete. The [18 and 19 November trials](#branch-and-commits)
+exercised selected bench routes on the two CL86-C drives. The shared-console
+`drv bus` read was omitted and Q18 remote retirement remains unqualified.
 
 ## Scope
 
@@ -168,6 +167,3 @@ Branch `main` (the prompt 42 instruction: no new branches until version 0). Comm
   line tail.
 - `50050825`: evidence classes, bus-fault freeze, counters, TWAI error counters, console forms.
 - `496a4342`: the board reads on `50050825`.
-
-At this report the local `main` matched its `origin/main` tracking ref at `496a4342` (no fresh
-fetch). This report and its PROGRESS row are uncommitted documentation for the lead to commit.

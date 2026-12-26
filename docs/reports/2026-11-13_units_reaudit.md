@@ -94,13 +94,13 @@ page). Every decimal number in the extracted text is a section number or the dri
 - **Documented:** nothing. No page states that rpm is motor-shaft rpm, how rpm converts to pulses, or that `2201` is
   pulses per revolution. The p11 position table lists `2201` among the position-mode parameters next to `607A`, and
   the p11 figure gives the target in pulses; that is the whole documentary link.
-- **Inferred:** the drive has no gear, feed or factor objects (EDS), so its rpm can only refer to the motor shaft.
+- **Inferred:** no relevant gear, feed or factor objects were identified in the EDS. Motor-shaft rpm is a plausible interpretation.
   "Subdivision" (细分) in Lichuan's pulse-drive usage is pulses per motor revolution; the measurements below agree at
   `2201=1000`. `2501=4000` with a 1000-line encoder suggests quadrature counts; nothing establishes it.
 - **Measured** (`2201=1000` only): +250 pulses turned the shaft about a quarter turn (node 1, 2026-11-03, by eye);
-  `6064` ends exactly at `607A` targets; `606C` reads near the commanded rpm; the `6064` rate is
+  some completion readings differed from `607A` by a count; `606C` reads near the commanded rpm; the `6064` rate is
   0.992 × floor(rpm × 1000/60) counts/s (section 3).
-- **Unmeasured:** whether `6081`/`60FF` stay motor rpm when `2201` changes. `2201` was never written.
+- **Later evidence.** The [velocity ladder](2026-11-13_velocity_limits_and_fault_recovery.md) changed `2201` and observed different `6064` slopes. This does not independently calibrate the shaft. See [P2](P2.md) for subsequent unit conversions, ramp fits and physical gates.
 
 ## 2. Ramp definition (question 2)
 

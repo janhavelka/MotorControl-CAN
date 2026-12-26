@@ -1,5 +1,10 @@
 # Application of the MOONS' CANopen promptset audit, 19 November 2026
 
+The S4 dependency changed after this review. [Prompt 64](../../../reports/prompt_64.md)
+implemented common typed operations and static profile selection. The
+[shared table](../canopen_shared/README.md) still identifies Lichuan-specific
+console reads. A MOONS' console consumer and S13 SYNC acceptance remain separate.
+
 Each finding of audit `aud-20261119-175226-dd78d8` was checked before anything
 changed: against this set's files (byte-identical to the audited ones), the pack
 [review](../../../reference/moons_canopen/review.md), the original pages through the page-marked

@@ -1,6 +1,6 @@
 # Packet 5: explicit SDO settlement and the drain-marker premise
 
-Executes audit W5, DEC-3, C-05, C-06, N-03 and N-04, and reopens prompts 13, 14 and 24. Host and fake evidence only. **This does not qualify remote server behavior: no real route can reopen until Q18 closes.**
+Executes audit W5, DEC-3, C-05, C-06, N-03 and N-04, and reopens prompts 13, 14 and 24. Host and fake evidence only. **Q18 server ordering remains unqualified.** [Prompt 55](../prompt_55.md) later added an explicit accepted-risk policy.
 
 ## Delivered
 
@@ -39,10 +39,10 @@ The reviewer's probes and the test worker's pins found these in the first implem
 ## Open
 
 - **Physical, packet 11:** reply order across a slow write then a read, a new request while one is pending, and duplicate delivery.
-- A route that refuses markers stays blocked until an MCU restart and new session premises. That matches DEC-3 and brings C-01's cost back for that route. W6's best-effort stop is what remains available there.
+- `ACCEPTED_RISK_WITH_MARKER` is the default. `NONE` blocks reuse. With either accepted policy, contrary evidence requires explicit `CanBusOwner::reacceptReuse`. Local retirement cannot establish remote order. See [settlement and reopening](../../canopen_services.md#settling-and-reopening-a-route).
 - **Bench watch, packet 11:** a same-tick abort that arrives before its TX-done quarantines, under the clean-exchange rule. The `pollEvents` split narrows that window and does not close it, so a route could still reach quarantine this way after an ordinary absent-object read. Measure how often it happens.
-- A wrong-object frame on a clean route is retained, and only a reopening clears it, so five distinct strays over a session refuse markers before any loss. This is intended: such a frame contradicts the sole-client premise.
-- A marker holds the single urgent slot until packet 6 makes urgent capacity per axis.
+- A wrong-object frame can occupy one of four retained pairs. Overflow stops reuse. Since S73 an observed boot-up can retire prior pairs if no local TX is pending. A reuse refusal survives boot-up.
+- [Packet 6](packet_6.md) added per-axis urgent capacity. A marker still occupies its own channel's urgent slot.
 - The trace grew to 24 records of 416 host bytes each. Packet 8 measures firmware memory.
 
 ## Sibling refresh

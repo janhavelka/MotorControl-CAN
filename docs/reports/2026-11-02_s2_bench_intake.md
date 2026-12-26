@@ -1,5 +1,7 @@
 # ESP-Prog2 and ESP32-S2 board intake, 2026-11-02
 
+**Historical intake.** The USB and COM-port checks below were sequential. The [live connection report](2026-11-02_s2_live_connection.md) records the verified link later that day. These port assignments describe that host only.
+
 ## Scope and actual checks
 
 **Subsequent user update during prompt 30:** measured rails reported as 4.75 V
@@ -52,7 +54,7 @@ reported at 5 V. ESP32-S2, S3 and P4 are now explicit requested platform coverag
 
 This session enumerated Windows devices, checked installed tool versions and
 inspected the open EasyEDA project through the
-[easyeda-api skill](C:/Users/Honza/.agents/skills/easyeda-api/SKILL.md).
+installed `easyeda-api` skill.
 No design was modified or saved. No serial port, USB JTAG target session, CAN
 interface or programmer was opened; no firmware, driver, DIP or eFuse was changed.
 Unstable target power and ambiguous UART naming remain concrete blockers to the

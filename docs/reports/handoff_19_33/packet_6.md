@@ -43,7 +43,7 @@ A stop returns `RESULTS_FULL` while its channel's urgent slot holds anything: a 
 
 ## Open
 
-- **Physical, packet 11 onward:** none of this touched a drive. Whether `000B` stops anything is packet 16's question.
+- **Physical evidence.** [Packet 16](packet_16.md) later observed `000B` responses, including uncertain moving stops. Best-effort transmission alone cannot confirm a stop.
 - The owner-side guarantee is one frame submitted at most once. CAN retransmission inside the controller is covered by [packet 3](packet_3.md).
 - A long segmented transfer on a peer channel delays a stop until it settles, within that transfer's own bounds and the stop's queue budget.
 

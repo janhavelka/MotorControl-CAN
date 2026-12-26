@@ -2,13 +2,10 @@
 
 ## Scope, status and execution
 
-**Bench continuation packet 3, 2026-11-06.** [Packet 3](bench_closure_18_33/packet_3.md) added the shared S2 standalone IDF builds (`idf-s2`, `idf-s2-optak`), target-specific pin policy, application-owned silent control and exact-input build checks. Configured images now boot `INACTIVE`. The Arduino S2 build is blocked by the pinned package's UART0 console (`arduino-s2` reports `blocked`), so no Arduino S2 parity is claimed. The S2 smoke check of the shared image passed on 2026-11-07 (identity, passive start, explicit start, one typed read per node), recorded in the packet report. Prompt 28 stays Partial.
-
-Owned firmware/platform software is implemented. Stage status is **Partial only
-on inherited 27/24/26/19 Q20 non-consuming-probe evidence**. The already verified
-application, owner and TWAI adapter are consumed independently. No source claim,
-drive permission or remote-session qualification changed. No flashing, monitor,
-serial/CAN port opening or physical activity was performed.
+**Bench continuation packet 3, 2026-11-06.** [Packet 3](bench_closure_18_33/packet_3.md) added the shared S2 standalone IDF builds (`idf-s2`, `idf-s2-optak`), target-specific pin policy, application-owned silent control and exact-input build checks. Configured images now boot `INACTIVE`. The Arduino S2 build is blocked by the pinned package's UART0 console (`arduino-s2` reports `blocked`), so no Arduino S2 parity is claimed. The S2 smoke check of the shared image passed on 2026-11-07 (identity, passive start, explicit start, one typed read per node), recorded in the packet report. The [v2 archive](../prompts/archive/v2/README.md) records the completed
+software subset. Neither the S2 IDF smoke test nor the host checks qualify
+electrical silence or prove harmless uploads. The build record below
+predates the smoke test.
 
 Execution continues on `promptset/motorcontrol-can`, upstream
 `origin/promptset/motorcontrol-can`, entry commit
@@ -158,13 +155,10 @@ Initial failed build attempts remain retained alongside passing invocations.
 
 ## Remaining evidence and next work
 
-Q20 still prevents a documented non-consuming probe/session confirmation. This
-stage does not bypass it or close the Partial predecessors. There is no established
-board/transceiver/pin/bitrate/node/drive/motor/firmware fixture, no USB/CAN physical
-qualification, no measured stack/service gaps and no motor authorization from
-RS defaults. No owned software task is moved to a later catch-all stage.
-Prompt 29 is next for the offline evidence harness and explicit fixture record;
-physical acquisition remains conditional. Command/schema parity remains 40-42.
+[Prompt 29](prompt_29.md) describes the evidence harness.
+The [S2 fixture](P7.md#identity-and-fixture) and [stop stack observations](handoff_19_33/packet_16.md)
+postdate these builds. Their measurements apply to the recorded firmware
+and trials. The early build checks did not determine electrical silence.
 
 ## Integration and synchronization
 
@@ -215,8 +209,7 @@ CI remains linked above. No failed check was skipped or weakened.
 
 This documentation checkpoint records the verified implementation. Its final
 automatically triggered CI and fresh upstream comparison are checked separately
-for handoff. Owned software/build scope is closed; the stage remains Partial only
-on inherited Q20. No task-owned changes or unperformed local build remain, and
+for handoff. The software/build scope closed with Q20 read effects unresolved. No task-owned changes or unperformed local build remain, and
 physical/console obligations retain their named later owners.
 
 ## Follow-up review

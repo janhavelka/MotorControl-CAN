@@ -17,7 +17,7 @@ Pages are PDF pages.
 | Object | Ruling | Evidence | What closes the rest |
 | --- | --- | --- | --- |
 | 2200 | **Gate kept, no write.** The packet requires an effect as well as a domain, and EN86 and ZH86 p18 say only `0 Pulse Sign`, `1 Pulse /Sign`, with nothing on what the codes do under CAN | EN86 and ZH86 p18; EDS U16 RW default 0 | Same native target at each code, a finite move, independent shaft observation and raw `6064`, and a power cycle for activation. That is motion, so packet 19 or later |
-| 2201 | **Gate kept, no write** | p11 `0..65535` against p18 `400..51200`; EDS default 0; specimens 1000. Every later pulse target would change by an unmeasured ratio | Manufacturer range, then the baseline and one other in-range value: raw `6064`, `607A`, `607D`, measured displacement for one fixed native target, and a power cycle |
+| 2201 | No write in this packet. See the later subdivision work below | p11 `0..65535` against p18 `400..51200`; EDS default 0; specimens 1000. Every later pulse target would change by an unmeasured ratio | Manufacturer range, then the baseline and one other in-range value: raw `6064`, `607A`, `607D`, measured displacement for one fixed native target, and a power cycle |
 | 2202 | Typed write, codes 0 and 1, from a documented prior code only. Code 1 needs observed `607D:01 < :02`, which is project policy, and is refused while 2100 reports homing complete, because p18's deferral no longer applies and the effect would be immediate. A prior or candidate 10 refuses | EN86 and ZH86 p18; EDS default 10 is undocumented; specimens 0 | Enforcement needs a finite `607D`, so a manufacturer range or coordinate basis |
 | `607D:01/:02` | **Gate kept, no write.** I32 and a name are not a domain. The 2202 test cannot close it: that test needs a finite `607D` first | EDS; EN86 p16-17, ZH86 p17 | Manufacturer range and coordinate basis |
 | 6060 | **Gate kept, no write here** | p11, p13; EDS WO U8 against manual RW I8; ZH86 p13 starts the motor at the end of `6,7,15` in mode 3, and `60FF` reads 120 | Packet 15 step 3 |
@@ -71,7 +71,7 @@ The return write is a separate explicit operation, sent only if the forward writ
 
 ## Open
 
-Prompt 20 stays Partial: the 2200, 2201, 607D and 6060 gates above, and enforcement of 2202; the `607D:00` reply width is handled by the explicit measured option. A stored 2202 of 10 has no typed way out, deliberately. `examples/driver_settings_preview` stays read-only.
+[Prompt 20](../prompt_20.md) closed its software scope. [P7](../P7_effects.md) records `prepareSubdivisionSettings` for `2201` (400–51200) and [packet 15](packet_15.md) covers the mode route. Direction and `607D` bound writes remain gated. The measured count option allowed `2202` readback but did not show limit enforcement or establish a meaning for selector 10.
 
 ## Checks
 

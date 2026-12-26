@@ -240,9 +240,9 @@ Acceptance against "Verify and exit":
 
 ## Open at the end of November
 
-- S0 (reads of `2203` and `2300` and a passive watch) changes nothing persistent or communication-related, so COMMON's
-  owner-absence rules allow it unattended. It was not run in this host-only prompt. Prompt 66 (hardware
-  qualification, item 3, "pending trials from prompts 59, 61 and 62") owns it.
+- The November review had no S0 trial. The [standalone upload](#standalone-s0-read)
+  and [December results](#december-results) supersede the following plan.
+
 - Deferred to the owner (rows already in the README "Deferred to owner return" table): S1 to S3 ("39, 57, 61", the
   save, power cycle and read back); S5 ("Prompt 61", the factory-restore decision); N0 to N3 ("38, 61", DIP and
   `2203` activation); B1 ("Prompt 61", SW6/7 and a power cycle); R1 and R2 ("51, 54, 61", RPDO map and the `000B`
@@ -252,7 +252,7 @@ Acceptance against "Verify and exit":
 - `node-setting confirm requested` needs a host route switch and stays refused (backlog F-L9).
 - Backlog: S24 to S28 and the stage (c) items F-L2, F-L3, F-L6, F-L7 and F-L9.
 - RAM: `sizeof(TwaiAdapter)` grew from 616 to 680 bytes (host build); the console additions are host estimates.
-  Prompt 76 measures storage placement.
+  Board storage measurements belong to the optional platform work.
 
 ## December results
 

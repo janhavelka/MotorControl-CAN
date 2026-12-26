@@ -11,7 +11,7 @@ approaches to recover a fault driver so you can recover and test more thoroughly
 recover from that". One physical observation, relayed by the user during the first fault: "I see the alarm on node 1
 - record the shaft turns free and red light blinking." Every other result below is a drive report.
 
-Evidence: [20261113-ladder](../bench/20261113-ladder/NOTE.txt) (log, one JSON line per run, 152 packed record
+Evidence: [20261113-ladder](../bench/20261113-ladder/NOTE.txt) (log, one JSON line per run, packed record
 directories, tools). Images: `28f23ec` (range probe, `2201` write), `6dee27b` (alarm clear in mode 3), `abe945b`
 (controlword clear method, NMT reset experiments), `b350da4` (controlword experiment route); each flash and ping is
 in its own `docs/bench/20261113T*` directory. Manual facts: [fault recovery and motor limits](2026-11-13_fault_recovery_and_motor_limits.md),
@@ -22,10 +22,7 @@ in its own `docs/bench/20261113T*` directory. Manual facts: [fault recovery and 
 - Each run: release in mode 3, `60FF`/`6083`/`6084`, words 6, 7, 15 (ZH86 p13), 12 s at the rate, the run's own stop
   at due (HALT when the start report had no running latch, otherwise a quick stop), then reads. One run per MCU
   boot and campaign ledger (runner caps). Cruise speed comes from the record's own `6064` uploads and their times.
-- Runs that ended with a quick stop show `DEADLINE` as their only failure: the stop's settlement needs two still
-  cycles after its first, and no 12 s plan fits that in the record's 128 terminals. The drive itself stopped within
-  about 7 ms each time (`6064` unchanged 7 ms after the stop at 60 rpm, trial 5112) and read released afterwards.
-  These runs are counted as clean when running was observed and the cruise was at least 90 % of the command.
+- Some quick-stop records ended in `DEADLINE` before settlement was observed. In trial 5112 the `6064` sample about 7 ms after the stop at 60 rpm was unchanged. This cannot bound stopping time at this or other speeds. “Clean” in the ladder means running observed with cruise at least 90% of command. It does not imply a confirmed stop.
 - A fault (`FF05`) is recorded, the drive recovered (below), and the climb continues: a failing step repeats once,
   the boundary is bisected to the larger of 100 rpm and 5 %, and higher steps then run once each.
 
@@ -38,8 +35,7 @@ in its own `docs/bench/20261113T*` directory. Manual facts: [fault recovery and 
 
 - The measured cruise was 0.987 to 0.992 of the command at every clean step (`6064` slope), the same ratio the night
   soak found; `606C` read within a few rpm of the command.
-- 3001 rpm and every step above 3000 ran exactly like the steps below it: the drive does not clamp at the documented
-  3000 rpm.
+- Some above-range probe results exceeded 3000 rpm in the drive reports. The observations neither raise the documented range nor establish operation at arbitrary higher speeds.
 - 1 rpm: `606C` never left 0, so the library never saw the run as running (its rule needs a nonzero `606C`).
 - The FF05 came about 0.5 s after the ramp should have reached the speed, with no stop sent (node 1, 4500 rpm, trial
   5198: EMCY at 2.51 s after word 15's acknowledgement, the run's stop due 9.4 s later). The user suspected the fast
@@ -70,12 +66,7 @@ commanded speed (EN86 p11 figure; units re-audit).
 | 25600 | to 4000 (1.71 MHz) | 4500 (not bisected) |
 | 51200 | to 2344 (2.0 MHz) | 3516 (3.0 MHz) |
 
-- A `2201` write took effect at the next enable, without a power cycle: at 60 rpm `6064` rose 3947, 9868, 25266 and
-  50526 counts/s at 4000, 10000, 25600 and 51200. `6081`/`60FF` stay motor rpm whatever the subdivision, and
-  `6064` counts in the new pulses. Every value was restored to 1000 and read back.
-- There is no 200 kHz or 500 kHz limit on this bus drive: runs were clean at command pulse rates up to 2 MHz. The
-  speed limit is the motor's (about 4100 to 4600 rpm here); finer resolution raised node 1's limit slightly (4250
-  instead of 4125).
+- At 60 rpm after `2201` changes, `6064` rose 3947, 9868, 25266 and 50526 counts/s at 4000, 10000, 25600 and 51200. This is consistent with a changing reported scale. Shaft speed and the separate `6081` path were not measured in that test. The clean probe results include nominal rates up to 2 MHz. The cause of the higher-rate failures is unresolved.
 - At 51200 the limit fell to between 2344 and 3516 rpm. Two explanations fit and neither is established: a pulse
   rate ceiling between 2 and 3 MHz, or the deviation threshold `250A=4000`, which in command pulses is only about
   28° of rotor angle at 51200. Also at 51200, after one alarm clear the FF05 came back (below), which fits the
@@ -89,9 +80,9 @@ commanded speed (EN86 p11 figure; units re-audit).
 preceded the nine further attempts. The [full ladder](../fault_reference_actions.md#physical-cases)
 includes later requests and a second uncertain `2301` result in trial 5696.
 
-After an FF05 the drive reads `2100=001D`, `6041=C018`, `1001=81`, `603F=FF05`, releases torque (shaft free, red LED
-blinking: user's observation; EN86/ZH86 p20 list 5 flashes per 5 s for position out-of-tolerance) and `6064` keeps
-following the coasting rotor. Approaches tried, in order:
+FF05 records include `2100=001D`, `6041=C018`, `1001=81` and `603F=FF05`. The user reported a free
+shaft and a blinking red LED. EN86/ZH86 p20 lists five flashes in five seconds for position out of
+tolerance. The changing `6064` readings after a release report do not establish coast distance.
 
 | Approach | Result |
 | --- | --- |
@@ -113,7 +104,7 @@ library's default the same afternoon (`8090d85`).
 `6dee27b` alarm clear in mode 3; `abe945b` controlword clear method, measured mode 3 completion, NMT reset
 experiments; `b350da4` single-controlword experiment route. All host-tested; CI runs on each push.
 
-## Final state
+## State before the afternoon campaign
 
 Both drives released and alarm-free in mode 3 (`6041=8050`, `2100=0011`), `2201=1000`, `60FF=60` (written and read
 back as hygiene), `6064` far from zero (node 1 about 183 million counts after the high-resolution runs). Not run: the
@@ -141,21 +132,17 @@ Every move ended exactly on its target. The slope column is coarse (one to two s
 ladder could not run (below). Above 3000 rpm position mode needs its own probe (`6081` is capped at the documented
 3000 rpm in the library); not done.
 
-**The 51200 limit.** Node 2, ascending at 2201 = 51200 with 2000 ms ramps and stopping at the first fault: clean at
-60, 2344, 2600, 2800 and 3000 rpm (2.56 MHz), FF05 at 3200 rpm (2.73 MHz). Node 1 had been clean at 2344 and faulted
-at 3516. Both drives were far below their own speed limit (node 2 runs 4500 rpm at 1000 pulses per turn), so at 51200
-the limit is about 2.6 to 2.7 MHz of command pulses on both drives. A pulse-rate ceiling fits this; the deviation
-threshold (`250A`, about 28° at 51200) is not excluded. The discriminating run (3000 rpm with a 500 ms ramp) could not
-be made: the drive faulted at the enable first (below).
+**Node 2 at `2201=51200`.** With 2000 ms ramps, targets of 60, 2344, 2600, 2800 and 3000 rpm
+preceded the first FF05. [Trial 5877](../bench/20261113-ladder/ladder.jsonl) recorded `606C=2976`
+twice at 3000 rpm (2.56 MHz nominal). Its quick stop ended uncertain (`rc=3`, `completion=0`,
+`needs=1`). Trial 5881 at 3200 rpm (2.73 MHz) recorded FF05 before cruise. Node 1 had reached
+2344 and faulted at 3516. Neither sequence locates an internal ceiling or eliminates deviation-related
+causes. The [later 500 ms ramp trial](2026-11-16_hil_campaign.md#s21-discriminator-and-2500-persistence) ran on node 1.
 
 **The enable-fault state.** After an FF05 at 51200, both drives (node 1 at 15:22Z, node 2 at 15:48Z) fault at every
 later enable. At enable word 7 (`6041=8033`, before word 15) the drive reports 175 to 256 rpm in `606C` with no motion
 command. The library's velocity enable refuses it at once (word 7's cycle must be stationary), and the drive raises
-FF05 (`6041=803B`). On node 1 at 51200 the rotor moved about 7300 counts (about 51°) before the fault. Nothing
-software could reach cleared it: the controlword clear and the `2301` clear (both remove the alarm, and the next
-enable faults again), counter zero (`6064` to 0), NMT Reset Node, and `2201` back to 51200 or 1000. The explanation
-first written here (the command position kept through coasts, recovered by the loop at enable) does not hold: the
-`6064` step at word 7 is a routine counter switch, clean enables had larger steps, and one faulting enable had none.
+FF05 (`6041=803B`). Node 1’s position report changed by roughly 7,300 counts. No shaft witness established travel. The controlword and `2301` clears removed the alarm but further enables faulted. Counter zero, NMT Reset Node and subdivision changes did not resolve the recurrence. The observed word 7 count step alone cannot explain it.
 The later investigation, with the power cycle that cleared the state, the loop selector, the open-loop enable and
 `6040=0x0000`, is in [the enable-fault report](2026-11-13_enable_fault_state.md).
 
@@ -176,15 +163,10 @@ runs; no run tripped the 2 rpm sign check. Which way the shaft turns was not obs
 stays open. Node 2 was not run (enable-fault state). Afterwards node 1's `60FF` was written back to 60 (trial 6030,
 read back).
 
-Both drives were left released and alarm-free (`6041=8050`, `2100=0011`) at `2201=1000` with `60FF=60`. Their next
-enable faults until a power cycle.
+After the reverse series node 1’s target was restored. The [enable investigation](2026-11-13_enable_fault_state.md) records the distinct node states before and after the second power cycle. The [November 16 campaign](2026-11-16_hil_campaign.md) covered the remaining node 1 position and node 2 reverse probes. See [P2](P2.md) for the open reverse qualification.
 
 ## Open questions
 
 - Why the top speed differs by about 400 rpm between the specimens; the supply voltage and motor nameplates.
-- The 51200 limit: pulse-rate ceiling or the deviation threshold in pulses (a write of `250A` would separate them;
-  it is not authorized).
-- The enable-fault state: a power cycle cleared it, nothing else did; what it is stays open
-  ([enable-fault report](2026-11-13_enable_fault_state.md)). Then node 2's reverse runs and the 51200
-  discriminator.
+- The FF05 and subsequent enable-fault mechanisms. A power cycle cleared the observed recurrence under the recorded conditions. No threshold-setting experiment has established the cause.
 - The cruise ratio of about 0.99 (units re-audit) and the step back of `6064` at enable.

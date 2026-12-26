@@ -62,9 +62,11 @@ DEC-1 accepts the explicit probe `1000:00`, identity and state
 STATUS/MONITORS/FEEDBACK plans. Configuration, other state blocks, native settings
 and motion-profile acquisition keep Q20 whole-plan rejection before traffic.
 The first active campaign read must use the same gate; a needed unavailable read
-must produce a named skip/rejection. CAN `motion stored` and `motor-release`
-remain gated. Python cannot replace firmware qualification, acquire a missing
-scale/reference or use a raw controlword/object fallback.
+must produce a named skip/rejection. Both `motion stored` and `motor-release`
+were gated at entry. The later [CLI contract](../cli_contract.md) includes
+`motor-release AXIS_ID`. Stored-only setup remains unavailable. Python cannot
+replace firmware qualification, acquire a missing scale/reference or use a
+raw controlword/object fallback.
 
 RS tests were read, not executed: `test/motion_campaign_test.py` covers bounded
 standstill, one cleanup, lost framing, failed/uncertain stop, restoration and

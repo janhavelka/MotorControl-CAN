@@ -645,7 +645,7 @@ This is the audit build of the recorded branch commit, not a re-attestation of
 the original v1.0.0 release artifact or of any hardware image. No newly observed
 test failure was found in the executed checks. Passing software checks does
 not resolve the documented hardware/firmware uncertainties or certify a CAN
-implementation that does not yet exist.
+implementation. See the [subsequent CAN reports](../reports/P2.md) for separate checks.
 
 ## Delta 2026-11-02 against MotorControl-RS 776facd
 

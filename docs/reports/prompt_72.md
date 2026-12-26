@@ -1,9 +1,13 @@
 # Prompt 72 | CL86-C enable-fault guards
 
-**Status, 2026-12-08.** Software complete; the prompt is archived. The short two-node regression ran in prompt 66
-on image `76fa63b3`, which contains these guards (runs 001 to 077), and run 400 there gave a clean released enable
-after an FF05 below the pulse ceiling. The fault-state enable and timed experimental release after a power cycle
-remain with backlog S21.
+**Software complete.** The short regression ran in [prompt 66](prompt_66.md).
+That campaign saw a clean released enable in run 400.
+[10 December](../bench/20261210-attended/README.md) covered the fault case
+on node 2. After FF05 and clear, run 212 read `606C=258` after word 7.
+The guard issued `0000`. The release operation succeeded but the enable
+remained uncertain. The camera recorded −15.5° of travel. Run 213 later
+read `8050/0011` and zero speed. These results establish neither a
+general displacement bound nor guaranteed recovery.
 
 The profile now checks the effective velocity or position speed against a fresh, reserved
 `2201:00` upload before admitting motion. An explicitly attended finite velocity range probe
@@ -23,7 +27,7 @@ have independent outcomes. The session gives up on stale or superseded evidence.
 | MotorControl-RS, main `3dfa4c6f`, clean | `src/profiles/ess_rs/Velocity.cpp::prepareVelocity` checks configuration and the finite stop budget at admission. `Position.cpp::prepareMoveAbsolute` validates the requested target before preparation. `Actions.cpp::advanceAction` correlates transport and execution evidence. Adopt those boundaries and keep pulse arithmetic in the Lichuan profile. |
 | FieldCore-node, develop `f3db91bf`, clean at final refresh (initially `4e24a855` with local edits; motor module unchanged between the two) | `src/devices/rs485_motor/Rs485MotorModule.cpp::takeMotorResult` delivers the retained result independently from module health. Adopt application ownership of operator disposition. The consumer supplies no Lichuan power-cycle rule. |
 | EN86/ZH86 pp11-13, 16-19 and the original LC_StepDriverCAN V1.1 EDS | `2201` is a U16 subdivision. Page 11 gives 0..65535 and p18 gives 400..51200. The profile uses the shared supported range. The EDS declares `6040` U16, `606C` I32, `2500` U16, `6081` U32 and `60FF` I32. The mode table on p13 instead labels the velocity target unsigned. Word fifteen in mode 3 can start the motor. No manual establishes the ceiling, the fault-state signature, a 100 ms recovery window or a release from an unmeasured row. |
-| [November 13 bench report](2026-11-13_enable_fault_state.md) and [source audit](2026-11-13_enable_pull_sources.md) | Two CL86-C specimens, fingerprint `00040192/000C/0020`. At subdivision 51200 one was clean at 2.56 MHz and faulted at 2.73 MHz. The nominal command rate is inferred from rpm and subdivision. The 2.5 MHz margin is project policy. Trial 5991 supplies the switched-on release row. A position-counter step at seven supplies no fault signature. |
+| [November 13 bench report](2026-11-13_enable_fault_state.md) and [source audit](2026-11-13_enable_pull_sources.md) | Two CL86-C specimens, fingerprint `00040192/000C/0020`. At subdivision 51200 node 2 reported 2976 rpm at a 3000 rpm request (2.56 MHz nominal, trial 5877, stop uncertain) and FF05 at a 3200 rpm request (2.73 MHz, trial 5881). The nominal command rate is inferred from rpm and subdivision. The 2.5 MHz margin is project policy. Trial 5991 supplies the switched-on release row. A position-counter step at seven supplies no fault signature. |
 
 ## Review and verification
 
@@ -51,9 +55,9 @@ passed, and the strict Xtensa stack check found zero breaches for ESP32-S2 and E
 | Physical acceptance item | Disposition |
 | --- | --- |
 | Unsaved subdivision and loop selector | Previously measured volatile on the named specimens. [November 16 campaign](2026-11-16_hil_campaign.md) |
-| Fault-state mode 1 enable and experimental release within 100 ms of seven | Deferred: owner away. Requires a witnessed power cycle and observation of pull and FF05. Protocol 17 exposes both experiment options and retains the individual transfer timestamps. No new release row is qualified. |
-| 3000 rpm, 500 ms ramp, subdivision 51200 | Node 1 previously completed cleanly. Node 2 has no repeated discriminator result. [November 16 campaign](2026-11-16_hil_campaign.md) |
-| Short two-node regression | On December 2 the recorded ESP-Prog2 was available. The actions and tuning readiness acquisitions passed on both released nodes at `83d90d2c`. The fault-state enable and timed release still require an attended fixture with a power cycle. [Raw records](../bench/20261202-prompt-audit/README.md) |
+| Fault-state mode 1 enable and experimental release within 100 ms of seven | Deferred at the original review. On 10 December run 212 issued `0000` 65.7 ms after word 7. The release succeeded and the enable remained uncertain. Protocol 17 exposes both experiment options and retains the individual transfer timestamps. No new release row is qualified. |
+| 3000 rpm, 500 ms ramp, subdivision 51200 | Node 1 previously completed cleanly. On 10 December node 2 reported 2976 rpm in run 200. This is one observation at those settings. [November 16 campaign](2026-11-16_hil_campaign.md) |
+| Short two-node regression | On December 2 the recorded ESP-Prog2 was available. The actions and tuning readiness acquisitions passed on both released nodes at `83d90d2c`. The later attended case is summarized above. [Raw records](../bench/20261202-prompt-audit/README.md) |
 
 ## Independent audit, 2 December 2026
 
@@ -76,4 +80,4 @@ and specimen evidence. The review reopened EN86/ZH86 pp11–13 and 16–19 and t
 
 The native enable, release, velocity, velocity owner, probe motion actions, bench console
 and bench route tests passed. The S2 evidence suite passed 160 tests and the runner
-passed 76. The power-cycle experiment remains deferred to the owner's return.
+passed 76. The power-cycle experiment was deferred at this review. See the 10 December result above.

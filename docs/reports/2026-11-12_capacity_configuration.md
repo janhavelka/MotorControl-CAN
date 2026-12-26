@@ -1,5 +1,7 @@
 # Capacity configuration: a user-set axis count and optional PSRAM storage (2026-11-12)
 
+**Scope.** The inventory and sizing model describe `e73cb7b`. [Prompt 53](prompt_53.md) implemented configurable capacities and storage changes. [Runtime inventory](prompt_75.md) distinguishes declared devices from active control lanes. The projections below do not qualify an axis count on hardware.
+
 Read-only study on `main` at `e73cb7b`. `include/`, `src/`, `adapters/` and `examples/` are identical to `e693f16`,
 the image measured in the [S2 memory report](2026-11-12_s2_memory.md) (`git diff --stat e693f16 HEAD -- include
 adapters src examples` is empty). No code, configuration, hardware or other file was changed. Unrelated uncommitted
@@ -27,14 +29,10 @@ time to allow control of a user-set number of drives".
   application's build can override them: CMake cache variable, IDF Kconfig or PlatformIO build flag. `static_assert`
   and a link-time tag check the values. Storage stays inside the existing caller-owned objects, so the application
   decides where it lives. RS's runtime `BusStorage` spans are the alternative (section 2).
-- **PSRAM needs no library change.** An S3 application allocates the large per-axis objects at startup with
-  `heap_caps_aligned_alloc(..., MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)`, or uses `EXT_RAM_BSS_ATTR` in IDF builds.
-  `IdfTwaiDriver`, the task stack and the TWAI SDK objects stay in internal RAM. `IdfTwaiDriver::start` already
-  refuses storage outside internal RAM.
-- **Memory per axis:** 38436 bytes today for a headless axis, 23748 after B03 (one operation slot in
-  `AxisSession`). S2: 4 axes today, 5 with B01, 9 with B01 and B03. S3 without PSRAM: about 7, and 13 after B03.
-- **With PSRAM, memory is no longer the limit.** The limits are then:
-  - host TX: one SDK frame per service turn, about 1000 frames/s;
+- **Storage placement.** The later [cold storage implementation](prompt_53_storage.md) attempts external allocation for selected blocks and allows an internal fallback. The hot control, stop, driver and ISR state stays internal.
+- **Model only.** At the time of this study the headless per-axis estimate was 38,436 bytes, with a projected 23,748 after B03. The modeled S2 counts were 4, 5 with B01 and 9 with B01 plus B03. S3 without PSRAM projected roughly 7 and 13 after B03. None is a measured operating count.
+- **Additional limits** include internal RAM, stack margin, allocation fragmentation and the following factors.
+  - host TX, estimated from one SDK submission per turn under the old scheduler. See the [measured rates](prompt_56.md).
   - owner CPU per turn, which grows with roughly N²;
   - bus time;
   - 127 CANopen node IDs, or 125 with the owner's 8-bit slot index.
@@ -457,4 +455,4 @@ installed headers.
 
 **Correction (2026-11-12, later the same day).** The host-TX figure of about 1000 frames/s is tick arithmetic, not a measurement. Retained night traces show that during SDO work a service pass ran only about every 3 ms, so the host sent at most about 300 frames/s; see the [host throughput report](2026-11-12_host_throughput.md) and [prompt 56](../prompts/archive/v2/56_host_throughput.md). The text above is kept as written.
 
-**Measured (2026-11-19, prompt 56).** On the S2 bench with both drives ([records](../bench/20261119-p56-baseline/)), the drive's reply came 0.16 to 0.26 ms after the TX-done callback (mean 0.20 ms). The owner task ran 1000 passes a second only when idle; during a two-node read soak at 160 MHz it ran 298 a second with a mean pass of 2.7 ms, so one SDO read took 5.76 ms from admission to completion and the host sent about 100 frames a second. With a 16 KB instruction cache, 240 MHz, change C and the event wake (image `d89fddd4`), the same soak ran 419 passes a second and a read took 4.22 ms. The limit is the owner pass, which is bound by instruction fetch from flash, not the drive and not the 1 ms tick; see [prompt 56's report](prompt_56.md).
+**S2 follow-up.** The [November 19 measurements](prompt_56.md) gave 298 passes/s and 5.76 ms per read at baseline, then 419 passes/s and 4.22 ms per read on `d89fddd4`. Owner changes, CPU frequency, instruction cache and event wake differed. These rates apply to those images and that read load. They do not establish an axis limit or a single limiting mechanism.

@@ -1,5 +1,7 @@
 # Configuration evidence: persistence, node ID, bitrate, RPDO, gains and currents
 
+**Follow-up.** [Prompt 61](prompt_61.md) records the node setting and command-PDO work, node 1 save and restore, and node 2 heartbeat retention. Those results cover specific fields and devices. [P3](../prompts/driver/PROGRESS.md) retains activation, identity and retention checks. The plans below belong to the November 12 review.
+
 Date: 2026-11-12. Research for three user requests (quoted in each section), plus one
 documentation section in [tuning.md](../tuning.md). Checkout `main` at `2c5d832`. No build,
 no hardware, no CAN traffic and no Git change was made for this report. Vendor tools were not
@@ -61,13 +63,11 @@ code is in place (when no prompt implements it - add such prompt)".
   not run: save and factory restore stay outside the authorization"
   ([report](2026-11-12_night_soak.md)).
 
-So the code is in place for a host application. A bench run still needs a new bench route that
-acquires the prerequisites and arms the context.
+The original review found host application code but no armed bench route at `2c5d832`.
 
-Note (2026-11-28, prompt 61 stage (b)): this report's statement that no bench route exists was overtaken. Prompt 57
-added the S2 save route `Ts` (`examples/s2_bench/BenchRoute.h`, `RouteKind::SAVE`), which prepares its own
-prerequisites and has never run, and prompt 61 adds the factory-restore route `Tf`. The original text above is
-kept as written.
+[Prompt 57](prompt_57.md) introduced the S2 save route `Ts`. [Prompt 61](prompt_61.md) added `Tf` for
+factory restore and records the later trials. Node 1 had saves and a restore. On node 2, `1017` read
+1000 after one save and restart. These observations cover specific fields, not the complete saved set.
 
 ### Documented
 
@@ -405,8 +405,8 @@ No other current object exists. `6073`, `6075` and similar CiA 402 objects are a
 
 `Tuning.h` reads the four groups (`prepareTuningRead`, `getTuning`). Console:
 `tuning current-holding|filter-position|loop-gains|eds-gains read`; bench `readiness-tuning`.
-Only `2500` has a write (`prepareControlSettings`, console `control set 0|1|2`). No firmware image
-attaches the settings session that `control set` needs, and packet 14's T1 has no bench route.
+At the reviewed revision only `2500` had a write (`prepareControlSettings`), with no armed bench route.
+The [later loop trial](2026-11-16_hil_campaign.md#s21-discriminator-and-2500-persistence) read 1 on node 2 after an unsaved write and 2 after a power cycle.
 Writes to `2501..2520` are withheld because no source gives an admissible domain for any of them,
 and the installed motor's rated phase current is not established
 ([tuning.md](../tuning.md), "Decisions per subgroup"). RS does the same:
@@ -458,6 +458,8 @@ no in-page anchor links, because `docs/tuning.md` is in the Doxyfile `INPUT`.
 
 ## 5. Roadmap coverage
 
+This table describes the November 12 plan. For the later S2 persistence, address, bitrate and RPDO results see [prompt 61](prompt_61.md).
+
 | Part | Prompt | Coverage |
 | --- | --- | --- |
 | Save/restore core API and host tests | 39 | Fully |
@@ -476,11 +478,9 @@ no in-page anchor links, because `docs/tuning.md` is in the Doxyfile `INPUT`.
 | Host RPDO transmission | 51 (implied by its trials) | Partly: no explicit step (P3 or 51) |
 | Shared quick-stop RPDO COB-ID (M16) | 53, 54 | Partly: needs P3 first |
 | Tuning reads `2500..2520` | 22 | Fully (read on both nodes) |
-| `2500` typed write | 22 | Fully in software; T1/T2 owed (H03), no bench route |
+| `2500` typed write | 22 | Software at review time. An unsaved write and restart were later observed on node 2. |
 | `2501..2520` writes | 22 | Partly: gated rows with named next evidence; no step obtains manufacturer data |
 | How to change gains and currents today | This report and tuning.md | Fully (documentation) |
 | Persisting a tuning change | 39, P1 | Partly |
 
-Numbering. Prompts 55 to 67 are being allocated by the concurrent planning session (62, 64, 65
-and 67 are untracked files today). The lead should give P1, P2, P2b and P3 their numbers and
-update SEQUENCE.json, PROGRESS, the backlog (Q15, Q16, Q17, M09, D09) and the roadmap together.
+The numbering proposal was superseded by the [version 2 archive](../prompts/archive/v2/README.md) and [current driver plan](../prompts/driver/PROGRESS.md).

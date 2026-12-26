@@ -6,6 +6,10 @@ changes no sibling repository and does not claim a servo or second vendor is
 implemented, documented or hardware-qualified. Recommendations below are design
 inferences from inspected source, not device capability facts or web research.
 
+The recommendations describe the October baseline. [Prompt 46](../reports/prompt_46.md)
+later exercised [contrasting protocol and profile cases](../../test/multidrive_contract_test.cpp).
+Those tests establish no additional hardware support.
+
 ## Revisions and concurrent changes
 
 | Repository | Inspected revision/state |

@@ -237,13 +237,11 @@ CANopen service behavior from primary standards/stack documentation, and keep
 device-specific assumptions separate. Use a standard 11-bit Classical CAN
 adapter for the selected profile; do not convert CAN into an RTU byte stream.
 
-Evaluate CANopenNode against the selected embedded port, revision, memory
-ownership and license before choosing a protocol implementation. The application
-owns stack storage, process calls, transport, clocks and scheduling; the library
-owns bounded drive behavior and descriptors. If a reviewed minimum in-house
-service subset is chosen, enumerate supported/unsupported transfer forms and
-test all framing, timeout, abort and unsolicited-event paths. A small expedited
-SDO example is not a complete CANopen stack.
+The October review left the stack choice open. The repository subsequently
+added the [CANopenNode SDO client adapter](../../adapters/canopennode/SdoClient.cpp).
+See [bus packaging](../../packaging/bus/README.md) for its integration boundaries.
+The later CL86-C reviews distinguish [communication measurements](2026-12-18_cl86_canopen.md)
+and [drive observations](2026-12-18_cl86_drive.md) from the questions below.
 
 ## Required qualification and implementation consequences
 

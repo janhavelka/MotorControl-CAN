@@ -116,5 +116,4 @@ Prompt18/Q17 and the feature-specific firmware gates remain inherited. Prompts47
 and48 remain Partial for physical qualification, related models and unlocalized
 serial loss. Earlier missing standalone read rows and unsupported write/action
 semantics remain with their existing owners. The [candidate notes](../releases/0.1.0.md)
-and [backlog](../backlog.md) retain exact limits. Prompt50 is the next independent
-software-candidate review; this audit does not implement it or later feature work.
+and [backlog](../backlog.md) retain exact limits. [Prompt 50](prompt_50.md) subsequently reviewed the software candidate.

@@ -2,7 +2,10 @@
 
 **Reopened by audit W5.** [Packet 5](handoff_19_33/packet_5.md) changed abort and controller-event settlement and added the drain marker. Quarantine statements below describe the earlier contract.
 
-**W5 closed, 2026-11-03.** Packet 5 delivered W5 in `73f029b`, and [packet 10](handoff_19_33/packet_10.md)'s closure audit confirmed it for host scope, with CI green at `5306eaf`. The drain marker stays partial by design: no real route can reopen until Q18 closes, and [packet 11](handoff_19_33/packet_11.md) left Q18 unresolved.
+**W5 closed, 2026-11-03.** Packet 5 delivered W5 in `73f029b`, and [packet 10](handoff_19_33/packet_10.md)'s closure audit confirmed it for host scope, with CI green at `5306eaf`. [Packet 11](handoff_19_33/packet_11.md) left remote ordering unproved.
+[Prompt 55](prompt_55.md) later permitted reuse under an explicit risk
+policy. The default uses a marker. `NONE` retains the Q18 gate. A marker
+cannot prove server ordering or settle an earlier write’s effect.
 
 A [review](prompt_14.md#follow-up-review) subsequently clarified the
 per-segment freshness premise and strengthened upload cancellation/toggle-wrap
@@ -34,7 +37,7 @@ reviewed ledger and generated catalogue permissions remain unchanged.
 No evidence-backed reopening path exists for an unresolved real CL86-C channel.
 Permanent quarantine is the implemented disposition, as permitted by prompt 14.
 Its precise unsupported capabilities and needed evidence are in the
-[service contract](../canopen_services.md#unsupported-reopening-and-required-evidence).
+[service contract](../canopen_services.md#other-proposed-reopening-paths).
 This does not implement motion, reset, retry, stop, a second engine or generic
 axis recovery. No particular CL86-C read is asserted destructive.
 

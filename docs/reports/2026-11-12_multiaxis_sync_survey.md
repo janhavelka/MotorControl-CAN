@@ -1,5 +1,7 @@
 # Several drives, stop-all, SYNC production and changes during motion: how drives and libraries do it (2026-11-12)
 
+**Follow-up.** The reviewed stack comparisons and proposals are dated November 12. [Group stop](prompt_53.md) and [SYNC production](prompt_56.md) later ran through separate software paths. [P7 services](P7_services.md) records the subsequent map experiments. A local SYNC completion gives no simultaneous-start guarantee.
+
 Read-only survey. No library, test, bench or other file was changed, no serial port was opened and no frame was
 sent. This page extends three earlier reports and does not repeat them:
 
@@ -112,7 +114,7 @@ admitted beside the other node's work (preparation report, section 1). Three add
 | Shared RPDO identifier | CiA: sending one PDO to several devices is optional; "Not all on the market available CANopen devices support this optional feature" | | D |
 | Drive reaction to host or bus loss | EP `6007`: 2 = disable voltage, 3 = quick stop (default 3), applied to class "a" errors, including heartbeat 0x8130 and RPDO timeout 0x8250 (EP pp213, 279). N5 `6007`: -1 zeroes RPDO inputs including the controlword (coast), 0 none, 1 fault (default), 2, 3. TS: 0 to 3, default depends on firmware | Lichuan: no `6007` and no `1016`, so U | D |
 
-**Common practice.** No library implements a CiA 402 group stop. The group actions in these stacks are NMT stop and
+**Scope of comparison.** The implementations examined here did not show a CiA 402 group stop. The group actions in these stacks are NMT stop and
 reset, which are not motion stops. A drive's reaction to losing its master is a drive object, where one exists.
 
 **For this library**, in addition to rules 1 to 7 of the preparation report:

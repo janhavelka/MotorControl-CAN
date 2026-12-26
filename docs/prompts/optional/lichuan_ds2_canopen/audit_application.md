@@ -1,5 +1,11 @@
 # Application of the Lichuan DS2-C promptset audit, 19 November 2026
 
+The pending assignments below describe the cited November revisions.
+[Prompt 57](../../../reports/prompt_57.md) subsequently added identity checks.
+The [shared table](../canopen_shared/README.md) now records work on S4
+(common session), S5 (bus package) and S9 (raw domains). None establishes
+a tested DS2-C consumer or qualifies a DS2-C drive.
+
 Each finding of audit `aud-20261119-180844-aac472` was checked against this directory at
 `0ab4e181` (`main`), the [reference review](../../../reference/lichuan_ds2_canopen/review.md), the original
 EDS files and, where a device claim decided the change, rendered PDF pages. The shared contract revised in

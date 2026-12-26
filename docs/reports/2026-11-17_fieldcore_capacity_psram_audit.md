@@ -1,5 +1,7 @@
 # FieldCore-node capacity, PSRAM, stacks and console: audit for MotorControl-CAN (2026-11-17)
 
+**Scope.** The sibling comparisons below are pinned to `c40ea834`. The CAN [runtime node inventory](prompt_75.md) and [cold storage policy](prompt_53_storage.md) document what was implemented. The original prompt numbers identify archived plans. These observations do not qualify S3 capacity or PSRAM behavior on a board.
+
 Read-only audit of `C:\Users\Honza\Documents\Projects\FieldCore-node`, branch `rodtester` (upstream
 `origin/rodtester`, not fetched), HEAD `c40ea8341edf8d665460b902cafefbe857a7f73f` (2026-11-13), working tree clean.
 Since `5ad9292d`, the commit the [capacity study](2026-11-12_capacity_configuration.md) recorded, only `library.json`
@@ -165,7 +167,7 @@ forbids any runtime inventory, which is the user's complaint about the bench.
 | Monitor-only drives | Adopt the idea, adapt to CAN | Passive heartbeat, EMCY and TPDO observation costs little per node; SDO polling is bounded by host TX turns and bus time (`adapters/canopennode/Capacity.h`). Separate the observation period from the stale threshold, both settable with defaults and a floor. |
 | PSRAM cold storage | Keep MotorControl-CAN's | Keep `examples/common/StartupColdStorage.h` (external attempt, single internal fallback, reported placement), which already reports placement per block; reject FieldCore's no-fallback allocator and hard requirement; add a per-site native failure seam. |
 | Capacity ladder | Adapt narrowly | Only for cold history depth (traces, record rings), publishing the capacity obtained; for the node count, refuse "requested N, fits M" before work is admitted, never shrink silently. |
-| Allocation timing | Adopt | Allocate once in a fixed startup order before the TWAI driver and owner start; lazy allocation only for console or diagnostic scratch; no transient PSRAM allocation in the control path. (Superseded 2026-11-17, audit A18: [prompt 76](../prompts/archive/v2/76_psram_storage_placement.md) preallocates console and diagnostic scratch at startup too.) |
+| Allocation timing | Historical proposal | [Archived prompt 76](../prompts/archive/v2/76_psram_storage_placement.md) proposed preallocating console and diagnostic scratch at startup. The earlier lazy-allocation recommendation was withdrawn. |
 | Hot data | Adopt FieldCore's rule, reject its exception | Owner, SDO channels, TWAI ISR and callback storage, stop and urgent reservations, stacks and TCBs stay internal; do not copy FieldCore's urgent-stop tracking in PSRAM. (Extended 2026-11-17, audit A05: every live `AxisSession` and active operation context stays internal too.) |
 | Memory report | Adopt | A console `memory` command: internal, 8-bit and PSRAM total, free, low-water and largest block, each task's configured stack and minimum free, the placement of every block; per-phase boot heap checkpoints; a bench-only failed-allocation ring. |
 | Stacks | Adopt | Static internal stacks in bytes with high-water reporting and a numeric margin rule (for example at least 4096 bytes free). Size larger stacks on S3 only after measuring the chain; never put stacks in PSRAM. |

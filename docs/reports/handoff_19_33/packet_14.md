@@ -1,6 +1,6 @@
 # Packet 14: control, current and tuning groups
 
-Resumes prompt 22. When this packet closed, host and fake evidence only. **Of the 33 rows, only the existing 2500 loop selector has a typed write. No specimen has accepted it.** T0, the read of 2502..2520, ran on both specimens on 2026-11-04 ([results](#bench-2026-11-04-t0)); T1 and T2 have not run.
+[Prompt 22](../prompt_22.md) has one typed write among these 33 rows, the `2500` loop selector. [T0](#bench-2026-11-04-t0) read `2502..2520` on both specimens. The [November 13 record](../2026-11-13_enable_fault_state.md) later showed `2500` changing from 2 to 1 and back. It did not supply the T1/T2 phase-current measurements.
 
 ## Delivered
 
@@ -26,7 +26,7 @@ Pages are PDF pages. EDS: all U16 RW, PDO-mappable, with no default or limits.
 | 2502 | Gate. p19 says peak, mA, no range. 8 A is the drive's ceiling, not a setting, and not the LC60H2127's rating | Manufacturer range and peak or RMS convention; the motor's rated phase current |
 | 2503..2505 | Gate. Percent with no base, range or ordering | Percent-base formula and ranges, then an intermediate-current check across the write order |
 | 2506, 2507 | Gate. "Locking" ratio and time, EN p19, ZH p20, with no range or zero meaning | Manufacturer meaning, then a timed current measurement at standstill |
-| 2508 | Gate. No code set | Manufacturer code set; no record has read this word |
+| 2508 | Gate. T0 read zero on both nodes (309 and 310) | Manufacturer code set |
 | 2509, 250D | Gate. No equation; the EDS calls 250D a time, the manuals a coefficient | Manufacturer equations and units |
 | 250A, 250B | Gate. No scale. These are settings, not measured following error | Unit, range and which report each drives |
 | 250C | Gate. No time unit | Unit, then a timed in-position report |
@@ -35,7 +35,7 @@ Pages are PDF pages. EDS: all U16 RW, PDO-mappable, with no default or limits.
 
 A correction: "8 A has no peak or RMS qualification" holds only for the EN86/ZH86 p3 table. `CL86-C_manufacturer_product.html` lists "Maximum peak current: 8A" among its features, while its own specification table says "Maximum Output Current 8A" with no peak label, and its supply ranges (DC30..110 V, AC20..80 V) contradict p3. So it describes another revision, and its peak claim is not evidence for this drive. It also lists "Motor parameter auto-tuning", which no manual or object describes.
 
-**Recorded delta from RS.** RS refuses every control write, the algorithm selector included, without `CONTROL_EFFECTS_REQUIRED` qualification and a qualified current tuple (`DriverSettings.cpp:366-433`). CAN's 2500 write has no such gate, and the attended T1 is its only evidence gate. Both specimens report the enabled pattern `6041=0x8037` with 2100 bit 4 clear, and OP86 p5 note 4 says the motor is shaft-locked after power-up, though OP86 repeats the 57C manual there. The guide and `Tuning.h` carry this warning.
+**Recorded delta from RS.** RS refuses every control write, the algorithm selector included, without `CONTROL_EFFECTS_REQUIRED` qualification and a qualified current tuple (`DriverSettings.cpp:366-433`). CAN's 2500 write has no such gate, and this packet proposed the attended T1 to measure its effect. Both specimens report the enabled pattern `6041=0x8037` with 2100 bit 4 clear, and OP86 p5 note 4 says the motor is shaft-locked after power-up, though OP86 repeats the 57C manual there. The guide and `Tuning.h` carry this warning.
 
 Read and write ownership is unchanged and pinned: `1003`, and `1005`, `1014`, `1017`, `1200:01..02` reads stay with 19, their writes with 38; `1200:00` with 13; PDO records with 38, 17, 18 and 39.
 
@@ -47,7 +47,7 @@ A reviewer rendered the pages and probed the code. The source text, page boundar
 
 The `readiness-tuning` route (`TU`) read all 31 words, with an accepted image before and after, on node 1 ([309](../../bench/20261104T1313Z-tuning-node1-309/rx.txt)) and node 2 ([310](../../bench/20261104T1313Z-tuning-node2-310/rx.txt)), each upload under its own one-use grant. Both nodes read the same image, in decimal: `2502=8400`, `2503=100`, `2504=40`, `2505=100`, `2506=40`, `2507=200`, `2508=0`, `2509=5`, `250A=4000`, `250B=20`, `250C=10`, `250D=512`, `250E=6144`, `250F=1228`, `2510=40`, `2511=20`, `2512=2560`, `2513=114`, `2514=25`, `2515=2560`, `2516=1024`, `2517=100`, `2518=20`, `2519=4`, `251A=12001`, `251B=1000`, `251C=1024`, `251D=1228`, `251E=8`, `251F=0`, `2520=0`. These are raw words: no unit, scale or domain follows from them, and every gate in the table above stands. The read effects stay unknown. A first attempt (305, 306) was refused `session`, because the `60FE:00` abort of packet 13 P1 had left both routes unresolved. See the [bench report](../2026-11-04_bench.md).
 
-**Still owed:** T1 and T2. `2502=8400` does not open T1: its go condition compares 2502, read as a peak current, with the LC60H2127's rated phase current, which is still not established, and only a phase-current probe can watch the abort condition. T1 has no bench route.
+**Still owed.** The T1 and T2 current checks need a known motor phase-current rating and direct phase-current measurement. The raw value `2502=8400` alone establishes neither.
 
 ## The planned trials
 

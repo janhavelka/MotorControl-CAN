@@ -96,7 +96,7 @@ English index page 20 and two category pages (all reviewed, listed under
 `remote_only`; every file they link is also linked from a stored page). TL60-C
 and TL86-C product pages (ids 178 and 294) are not on the first category page;
 they were found by requesting nearby product ids. The vendor debug software
-was not downloaded. No EDS is published for any CL2 model. There were no
+was not downloaded. This intake found no CL2 EDS. There were no
 failed downloads.
 
 ## Identity
@@ -110,13 +110,14 @@ failed downloads.
 | EN57, TLCEN, TL manuals | not documented | not documented | not documented | value not given (EN57 p15, TLCEN p14) | `2000` "drive model code" without a code table (EN57 p17, TLCEN p16) |
 
 TLEDS and C-EDS also share `1009` default 0x2608 (TLEDS l.212, C-EDS l.234),
-`100A` default 1 (l.220, l.243) and `2000` default 1 (l.1324, l.1229). No value
-declared in either EDS distinguishes a TL-C from a CL86-C. TLEDS fixes the
-C-EDS count anomaly A01 (count 3 with HighLimit 4 and no sub04) by declaring
-sub04, but the live count of either product is unknown, so the count is not a
+`100A` default 1 (l.220, l.243) and `2000` default 1 (l.1324, l.1229). Those
+defaults cannot distinguish a TL-C from a CL86-C. TLEDS declares a count of
+4 and sub04. C-EDS declares count 3 with HighLimit 4 and no sub04.
+[Both CL86-C specimens](../../bench/20261116-p51-identity-state.txt) returned
+5 at `1018:00`. TL-C remains unmeasured, so the count is unproven as a
 discriminator (LX-D02).
 
-**Safety finding (backlog D18, [docs/backlog.md](../../backlog.md) line 138).**
+**Safety finding (backlog D18, [docs/backlog.md](../../backlog.md)).**
 C-EDS, TLEDS and DSCEDS declare the same vendor 0x1000 and product 0x0001 while
 their manufacturer objects mean different things. TLEDS renames `2402` from the
 C-EDS DI1 filter coefficient (`Obj.Di1Filtime`, C-EDS l.1505) to `Obj.BaudSet`
@@ -173,7 +174,7 @@ to separate products. The normative CiA 402 text was not obtained.
 ### CL2 and CL2xxC-ABZ against the C family
 
 The CL2 manuals give a P-parameter (Modbus register) for every vendor object
-instead of the C-family register addresses (CL257 p15..18). There is no EDS, so
+instead of the C-family register addresses (CL257 p15..18). The intake found no CL2 EDS, so
 every communication object other than those below is undocumented (LX-D20).
 
 | Object | C-family evidence | CL2 evidence | Delta and disposition |
@@ -404,7 +405,7 @@ bitrate-change delay or minimum PDO period is documented for any extension.
   No TL manual prints `1018`.
 - **LX-D02** TLEDS declares `1018:00` = 4 and sub04 serial (l.75, l.107); C-EDS
   declares count 3 with HighLimit 4 and no sub04 (A01). The identity structure
-  differs but the live count of neither product is known.
+  differs. The CL86-C bench value was 5. TL-C has no measured count here.
 - **LX-D03** TL-C bitrate object: TLEDS names `2402` `Obj.BaudSet` with default
   40 (l.1569) and `2407` `Obj.RSVD` default 16 (l.1609); TLCEN p9, TL57ZH p8 and
   TL57OP p5 use `2407-00` with codes 0..3 at "decimal address 20"; TLCEN
@@ -467,7 +468,7 @@ bitrate-change delay or minimum PDO period is documented for any extension.
   CAN termination (same as EN86 p4).
 - **LX-D19** EN57 p17 gives `60FE:01/02` no bit labels, so the ZH57 DO0..2
   versus DO1..3 conflict (C03, Q07) is not resolved.
-- **LX-D20** CL2 publishes no EDS; its manuals list only `1000`, `1009`, `100A`,
+- **LX-D20** The CL2 pack lacks an EDS. Its manuals list only `1000`, `1009`, `100A`,
   `1600..1603`, `1A00..1A03` among communication objects (CL257 p14..15). No
   `1018`, `1005`, `1014`, `1017`, `1200` or PDO communication parameters are
   documented.
@@ -512,7 +513,7 @@ bitrate-change delay or minimum PDO period is documented for any extension.
   (EA+/D-, EA-/D+) with ABZ "on request" (CL257 p6); ABZ57 p6 lists A/B/Z. The
   `2501` unit for ABZ (lines or counts) is not stated.
 - **LX-D35** `1000`, `1009`, `100A` and `2000` defaults are identical in TLEDS and
-  C-EDS; no published value lets a host tell a TL-C from a CL86-C.
+  C-EDS. These defaults provide no reliable way to distinguish the two.
 
 ## What a profile can implement from this evidence
 
@@ -526,7 +527,7 @@ bitrate-change delay or minimum PDO period is documented for any extension.
   rebinding. Everything else stays gated as in Q01..Q28 and needs TL-C bench
   qualification.
 - **CL2 and CL2xxC-ABZ**: a separate ledger from the manuals is required before
-  implementation, since there is no EDS and the statusword, homing table,
+  implementation, since this pack has no EDS and the statusword, homing table,
   `2500`, `2501`, `2400`, `2100` and DI codes differ. Live reads of `1018`,
   `1400..1A03` and `1017` are the first measurements. pp/pv/hm sequences could
   follow the documented controlword list once the CL2 status table and method

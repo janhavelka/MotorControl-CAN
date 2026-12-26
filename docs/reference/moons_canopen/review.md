@@ -76,7 +76,7 @@ Retrieval failures and sources not stored (all recorded in `remote_only`):
 
 | ID | What | Status |
 |---|---|---|
-| AMP10K | 920-0025 Rev K (3/5/2015), guessed URL on the Applied Motion bucket | HTTP 403 AccessDenied; **blocked: needs manual browser download by the owner**. The 403 may also mean the object does not exist. Known only from a third-party mirror, not used. |
+| AMP10K | 920-0025 Rev K (3/5/2015), guessed URL on the Applied Motion bucket | HTTP 403 AccessDenied; the request did not establish availability. The 403 may also mean the object does not exist. Known only from a third-party mirror, not used. |
 | AMPSITE | applied-motion.com product, manual and firmware listings | HTTP 200 but JavaScript shell only; no document list. Needs a browser session. |
 | STFHWB | 920-0141 Rev B (2024) | Downloaded and reviewed, not stored: superseded by Rev C with no CANopen change. |
 | TSM17, TSM23 | TSM17C and TSM23C hardware manuals | Downloaded and reviewed, not stored: same CANopen setup text as TSM24. |
@@ -117,7 +117,7 @@ revisions (for example a 2019 Rev T) and the AMP10 Rev K are visible only on thi
   the drive holds the CAN node in Initialization until the application is closed; otherwise it boots, sends the
   boot-up message and enters Pre-operational (UM21 p9; AMP10 p12, p48). A profile must expect a node that never
   boots while a configuration tool is attached.
-- LSS is not supported (`LSS_Supported=0` in all three EDS files).
+- All three EDS files declare `LSS_Supported=0`. No device test here verifies the flag.
 
 ### 3.2 NMT, heartbeat, node guarding
 

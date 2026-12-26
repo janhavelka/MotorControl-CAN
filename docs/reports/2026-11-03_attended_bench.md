@@ -1,5 +1,7 @@
 # Attended bench session, 2026-11-03
 
+The outstanding work below is dated November 3. See [P1](P1.md) and [P2](P2.md) for subsequent release and motion evidence.
+
 The first attended motion session on this library's own routes: packet 15 P1 to P3 on both specimens, packet 19's position experiment with the rearm, and packet 16's moving stop, all on node 1 first. The user was present at the independent drive-power cutoff throughout, with both shafts free and marked and both motors fixed to the table. **One specimen and one firmware each; nothing here qualifies a firmware or a production capability.**
 
 ## Setup and conduct
@@ -18,8 +20,8 @@ The first attended motion session on this library's own routes: packet 15 P1 to 
 | 101 | 1 | P1 reads | Clean. First reads of `1001` and `603F`: both 0, fault LED off before and after. `2100=1`, `6041=8037`, mode 0, `6064=0`, `607A=5000`, `60FF=120`, `6081`/`6083`/`6084` 60/100/100, `1017=0` |
 | 102 | 1 | P2 `6060=1` | Acknowledged. Mode 1, and **`6041` bit 10 set** (`8437`); no motion |
 | 103 | 1 | P3 enable | Shaft **HOLDING at power-up**, before any word. Word 6: `6041=8031`, `2100=0011` (released), shaft FREE afterwards. Bit 10 cleared, the enable judged it out of scope and **sent nothing more**: the defect fixed in `e17271a` |
-| 105 | 1 | P3 enable, from released | Word 6 accepted. **Word 7 energized the motor** (`2100` released clear, `6041=8033`) and `6064` went from −545, after the attendant's hand check, to 0: counter reset or pull-back, not observed. Out of scope, word 15 not sent |
-| 108 | 1 | P3 enable, after a power cycle | **Succeeded**: 6 → `8031`/`0011`, 7 → `8033`/`0001`, 15 → `8437`/`0001`, position 0 throughout |
+| 105 | 1 | P3 enable, from released | Word 6 accepted. Word 7 changed the reported state (`2100` released clear, `6041=8033`) and `6064` went from −545, after the attendant's hand check, to 0: counter reset or pull-back, not observed. Out of scope, word 15 not sent |
+| 108 | 1 | P3 enable, after a power cycle | Sequence completed without a fresh power-up shaft observation: 6 → `8031`/`0011`, 7 → `8033`/`0001`, 15 → `8437`/`0001`, position 0 throughout |
 | 111 | 1 | Position 0 → 250, 2 rpm | Accepted within 24 ms, complete between 8 and 9 s, `6064=250`. The attendant saw **about a quarter turn counter-clockwise** from the shaft end |
 | 112 | 1 | Rearm `000F` | Bit 12 cleared (`9437` to `8437`), position unchanged |
 | 113 | 1 | Position 250 → 750, HALT after 3 cycles | `010F` from `001F` at 2.05 s; the stop was **observed** (`2100` running cleared). Final `6064=316`, unchanged 26 s later: **no creep** |
@@ -28,7 +30,7 @@ The first attended motion session on this library's own routes: packet 15 P1 to 
 
 ## What the drives showed
 
-**Power-up.** Both shafts hold torque at power-up, with `6041` low bits 111 and `2100` released clear, before any controlword. So the enable's first word, 6, **drops holding torque**, and word 7 restores it, not word 15.
+**Power-up.** The attendant reported both shafts holding before any controlword (103 and 118) and node 1 free after word 6 (103). Word 7 cleared the release indication in the recorded sequence. The trials did not measure torque at that transition. Trial 108 lacks a fresh power-up observation, as detailed below.
 
 **Status bits during a move** (node 1, trial 111; the same bits as packet 20's evidence list):
 
@@ -88,8 +90,8 @@ From each route's `TRIAL_RES`, on the 12,288-byte owner task:
 - **Physical questions:** whether word 7 pulls the shaft back to its commanded position after a manual displacement; `606C`'s unit.
 - **Next campaign:** these need a new ledger and record, and a reflash: the counter fix above is not on the board.
 
-**Drive state at the end:** node 1 energized at `6064=316` with latest word `010F`, node 2 enabled at 0 with `000F`. Both hold torque until powered off.
+**Final drive reports.** Node 1 read `6064=316` after `010F` and node 2 reported enabled at 0 after `000F`. Holding torque through power-off was not measured.
 
 ## Correction, 2026-11-06 (bench continuation packet 1)
 
-Trial 108's power-up shaft answer `HOLDING` was relayed by the lead with no fresh question: the user had power-cycled node 1 at 11:14:51Z, after being asked not to turn either shaft unless asked, and the last node 1 answer (11:06Z) was given after trial 105's enable, before that power cycle. The record therefore holds no observation of that power-up ([note](../bench/20261103T1018Z-p3-node1/NOTE.txt)). Trials 103 and 118 relay the user's own answers at 08:30Z and 12:20Z ([103](../bench/20261103T0833Z-p3-node1/NOTE.txt), [118](../bench/20261103T1043Z-p3-node2/NOTE.txt)). The original text above is unchanged.
+Trial 108's power-up shaft answer `HOLDING` was relayed by the lead with no fresh question: the user had power-cycled node 1 at 11:14:51Z, after being asked not to turn either shaft unless asked, and the last node 1 answer (11:06Z) was given after trial 105's enable, before that power cycle. The record therefore holds no observation of that power-up ([note](../bench/20261103T1018Z-p3-node1/NOTE.txt)). Trials 103 and 118 relay the user's own answers at 08:30Z and 12:20Z ([103](../bench/20261103T0833Z-p3-node1/NOTE.txt), [118](../bench/20261103T1043Z-p3-node2/NOTE.txt)).

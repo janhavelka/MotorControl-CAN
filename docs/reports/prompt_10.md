@@ -5,7 +5,9 @@
 The [prompts 10-11 audit](prompt_11.md#follow-up-review) rechecked
 the full original requirements and actual implementation. Arithmetic/reference
 review and fresh integrated checks passed; a stale retained-proof comment was
-corrected. No production defect was confirmed; this stage remains Complete.
+corrected. That review did not cover the [later equal-orientation
+counterexample](../functional-audit-2026-12-25.md). Its test results do
+not establish zero displacement for every binary32 reference.
 
 ## Scope and delivery state
 
@@ -18,7 +20,7 @@ sequence is implemented or physically qualified by this work.
 The stage is **Complete**: independent review, integrated local gates and
 Windows/GCC/Clang milestone CI passed on implementation commit `694af55`.
 This checked documentation closure leaves that production source unchanged.
-Prompt 11 is the next assignment; finite motion remains 33-36.
+See [prompt 11](prompt_11.md) for codecs and [prompt 34](prompt_34.md) for the angle caller.
 
 ## Inspected source and applicability
 

@@ -23,17 +23,14 @@ flashed at 17:53Z after a further user power cycle ([upload](../bench/20261116T1
 | Prompt 59 leftovers | Node 1 position ladder 300 to 3000 rpm, arrival within ±1 count; node 2 reverse −60 to −3000 rpm, clean (ratio 0.987 to 0.991) |
 | Prompt 52/54 changes, bench routes | 14 of 14 position changes (immediate speed, immediate retarget, buffered retarget) and 6 of 10 velocity changes completed; the 4 others were correct budget refusals |
 | Prompt 52/54 changes, console | 7 of 7 typed velocity changes executed, a stop during a change ramp included; typed move replacements admitted only at the edge of the replacement window, then `DEADLINE` by design (experiment) |
-| M14 (NMT Stop during motion) | 4 of 4: the drive kept running at the commanded speed through NMT Stopped and Pre-operational; only the run's own SDO quick stop stopped it |
+| M14 (NMT Stop during motion) | In four trials, the drive reported continued travel through NMT Stopped and Pre-operational, then release after an SDO quick stop. |
 | Two-axis (HM1 to HM5) | Not executable on `17386514`: the bench refuses an arming line while the console holds an operation, and one arming expires before two can be printed. On `b7033c12`, with one paired arming before either moves: HM1, HM2, HM5 passed; HM3's group HALT passed, and the group quick stop 2.3 s later had only the best-effort path (unconfirmed by definition) |
-| SYNC | 20 ms for 30 minutes passed: 90,000 SYNC frames confirmed, 90,000 TPDOs from each node captured completely; the 10 ms run is still the open target (prompt 56) |
-| S21 discriminator | 3000 rpm with 500 ms ramps at `2201=51200` was clean on node 1: a pulse-rate limit, not the deviation threshold, fits |
+| SYNC | At 20 ms, 90,000 local confirmations and 90,000 TPDOs per node in 30 minutes. See the later 10 ms results below. |
+| S21 discriminator | Node 1 completed 3000 rpm with 500 ms ramps at `2201=51200`. This observation does not determine the FF05 mechanism. |
 
 ## Boundary and setup facts (M)
 
-- After the power cycle both drives produce **no heartbeat** (`1017` read 0 on both) and boot **Pre-operational**
-  (heartbeat state 127 once `1017` was set). The heartbeats seen in prompt 54 came from a setting the power cycle
-  cleared; `1017` is volatile like `2201`. Set with the `h`/`j` experiment (0 → 1000 ms, read back, no save,
-  [record](../bench/20261116-hil/12-hb-tpdo-setup/)).
+- After this power cycle both drives read `1017=0`. The [setup](../bench/20261116-hil/12-hb-tpdo-setup/) wrote 1000 ms without a save. Heartbeat state 127 then indicated Pre-operational. That sample cannot establish the exact state at boot. [Later saved-heartbeat tests](prompt_61.md) distinguish saved and unsaved configurations.
 - TPDO1 transmission type read **255** after the power cycle on both nodes and was set to 1 in Pre-operational,
   then NMT Start ([record](../bench/20261116-hil/13-tpdo1-type1/)). With type 1 and no SYNC producer the bus carries
   no PDO traffic, which keeps RX quiet for the motion trials.
@@ -147,9 +144,7 @@ each trial and 17 s runs:
 | 1, 30 | 0.91 s | 1.00 s | 30 rpm, +2504 counts | Confirmed, released |
 | 2, 30 | 0.89 s | 0.99 s | 30 rpm, +2503 counts | Confirmed, released |
 
-**M14 result (M, 4 of 4, one firmware):** NMT Stop and then Pre-operational do not stop or slow an enabled CL86-C
-in velocity mode; it keeps the commanded speed until an SDO quick stop. NMT Stop must never be treated as a motor
-stop, as the library already states. Each trial leaves its node Pre-operational.
+**M14 result.** At commands of 6 and 30 rpm, both nodes reported continued position changes and nonzero speed through the NMT sequence. All four later SDO quick stops reported release. The tests had no shaft witness. Do not rely on NMT Stop to stop motion.
 
 ## Two-axis trials (HM1 to HM9)
 
@@ -236,11 +231,7 @@ read after the power cycle, in Pre-operational ([record](../bench/20261116-hil/1
 
 ## S21 discriminator and `2500` persistence
 
-Node 1, `2201=51200`, velocity through the range probe: 60 rpm clean, then **3000 rpm with 500 ms ramps clean**
-(cruise 2972 rpm, ratio 0.991). On 2026-11-13 the same speed with 2000 ms ramps was clean and FF05 came only from
-3200 rpm (node 2) and 3516 rpm (node 1). Four times the acceleration at the same 2.56 MHz did not fault, so the
-limit fits a command-pulse rate ceiling and not the `250A` deviation threshold (I, one run). No FF05, so no
-enable-fault state. Two preparations were needed first: the console fast stops left node 1 in the `0014` latch
+Node 1 at `2201=51200` completed the 60 rpm and 3000 rpm probes with 500 ms ramps. The latter reported cruise at 2972 rpm (ratio 0.991). The November 13 comparison at 3000 rpm and 2000 ms was on node 2. Different nodes and one run per setting cannot isolate a rate or deviation threshold. No FF05 was reported. Two preparations were needed first. The console fast stops left node 1 in the `0014` latch
 (running set, in place clear), from which no HALT path starts (S20), and a 17 s quick-stop run (a settled stop
 record) then a mode 1 enable (word 7 clears the latch) and a stationary quick stop gave `0010`. The final quick
 stop left `0014` again, so `2201` stays 51200 until the next power cycle (measured volatile on 2026-11-13).
@@ -248,7 +239,7 @@ stop left `0014` again, so `2201` stays 51200 until the next power cycle (measur
 Node 2: `2500` written to 1 (open loop) without a save, read back 1, drive released. The next power cycle shows
 whether it persists (backlog S21, prompt 72 bench step 1).
 
-**After the user's power cycle (about 16:55Z): both are volatile.** Both drives read the power-up report
+**After the user’s power cycle at about 16:55Z, both unsaved changes had reverted.** Both drives read the power-up report
 (`2100=0001`, `6041=8037`, `6061=00`), then took mode 1 and the best-effort `000B` release as before. Node 2's `2500`
 read 2 (closed loop, `2501` 4000), so the unsaved 1 did not persist (series S0105, loop route `unchanged`). Node 1's
 `2201` read 1000, so the unsaved 51200 did not persist (series S0106/S0107, subdivision route `unchanged`); node 2's
@@ -272,4 +263,4 @@ read 2 (closed loop, `2501` 4000), so the unsaved 1 did not persist (series S010
 
 - Synchronous RPDO start/stream and the shared quick-stop RPDO: M09/Q28 still gate them.
 - DI5/DI6 stop: no wired fixture.
-- 10 ms SYNC for 30 minutes: known to fail at about 430 s (prompt 54, run 38); prompt 56 owns the throughput fix.
+- This campaign did not repeat the 30-minute 10 ms SYNC run. [Prompt 56](prompt_56.md) later confirmed 180,000 local transmissions on its image. [Prompt 66](prompt_66.md) recorded new deadline misses on later builds. Timing remains image-dependent.

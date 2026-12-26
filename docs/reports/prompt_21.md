@@ -1,13 +1,14 @@
 # Prompt 21: digital I/O
 
-**Resumed by packet 13, 2026-11-03.** [Packet 13](handoff_19_33/packet_13.md) verified DI writes through the real owner and repaired two gaps: readback now compares the `2400:00` count, and an active context refuses a hand-edited code. DO polarity and functions, DO codes 2 and 3, `60FE` and the `2401..2407` filters keep per-field gates with no typed write. No specimen has accepted a DI write, and physical trials P1 to P4 have not run. Prompt 21 stays Partial. Gates: local full verifier; CI passed at `99ff2b0`.
+**Software complete in the [v2 archive](../prompts/archive/v2/README.md).**
+[Packet 13](handoff_19_33/packet_13.md) added the `2400:00` count comparison
+and active-context code check. The November 4 run then exercised DI3 writes
+on node 1. The [later input review](P7_io.md) records DI3 polarity changes on
+both specimens. Readback does not establish terminal response. DO addressing,
+function codes, filters and physical output behavior still have separate
+gates. See the [20/21 audit](#follow-up-review) for the software changes.
 
-**Current correction:** the [20/21 audit](prompt_21.md#follow-up-review)
-implements the confirmed native setting subsets and corrects this checkpoint's
-blanket blocker rationale. The original read-only checkpoint and its checks
-below remain historical evidence; current status is still Partial for the
-specific unresolved groups, not for the now-implemented settings.
-
+The original read-only checkpoint follows.
 
 ## Scope and status
 

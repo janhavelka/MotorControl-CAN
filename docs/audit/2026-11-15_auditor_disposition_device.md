@@ -14,10 +14,10 @@ Named tests below are inspected regression locations; their existence is not a
 claim that this review executed them. The lead owns integrated verification and
 Git synchronization. No sibling or reference artifact was edited.
 
-The rows describe baseline `efba718` before this maintenance pass. D-09 and X-11's
-small corrections, the stale introduction and prompt-46 wording were subsequently
-applied in the same change; [the lead report](2026-11-15_auditor_disposition.md)
-records the integrated result. The open implementation and physical gates remain.
+The evidence columns use the 15 November baseline `efba718`. [The lead report](2026-11-15_auditor_disposition.md)
+records the D-09 and X-11 corrections. The S-05 and X rows below also account for the later
+[prompt 46 work](../reports/prompt_46.md) and [production contrast tests](../../test/multidrive_contract_test.cpp).
+The [driver plan](../prompts/driver/PROGRESS.md) supersedes the version 2 prompt assignments.
 
 ## Original evidence reopened
 
@@ -74,7 +74,7 @@ corresponding numbered prompt. Q numbers refer to `docs/device_conflicts.md`.
 | D-28 | Resolved conflict recording | Q19 now distinguishes EN86 p7 wiring labels from p8 defaults and lists DI4-6 behavior as unqualified. Original pages confirm DI3/default0 and DO1/2/default0 despite illustrative diagram labels. | P62/69 and fixture work must qualify actual stop/release electrical functions; do not disable protection to satisfy tests. |
 | D-29 | Resolved editorial notes | Q19 records negative/reverse limit wording, both manuals'603F RW versus EDS RO, and creep-time(rpm) wording. Reopened ZH86 pp16/19 and EN86 p13 confirm the notes. | No type/unit/value change is justified by these editorial differences. |
 
-## Current sibling source closure
+## Sibling sources at review
 
 HEAD and dirty state were refreshed locally, with no sibling fetch or write.
 All ten inspected repositories were clean at intake. MotorControl-RS had
@@ -123,7 +123,7 @@ also spot-checked to evaluate the old section10 claims.
 | S-02 | Resolved | P35 no longer uses RV3032 cleanup as a stop model; P36 limits the analogy to separate first-operation/stop failures in `ConfigurationJobReport`. | No sensor safe-state or EEPROM restoration writes may become implicit motor cleanup. |
 | S-03 | Resolved | P36 now states FieldCore has no homing and names reference generation only. `MotorOperation` is None/Move/ReadState/UrgentStop; `Rs485MotorModule`'s readiness renewal is opt-in and no source/include assignment enables it. | Do not cite the contradictory old prose as homing implementation. |
 | S-04 | Resolved | P33 explicitly rejects MB85RC's borrowed-buffer lifetime; current `requestRead/requestWrite` require retained caller storage while `RV3032::startWriteUserRamJob` copies bytes. CAN position contexts copy admitted data. | Use retained-context/borrowed-reply tests for CAN, not sensor API imitation. |
-| S-05 | Partial, correctly bounded | P46 now targets `Rs485MotorModule`, motor task lanes and `RodCyclePorts`, expressly says no CAN owner/route/request and no motor health row/settings group. | Actual independent consumer and prospective handoff remain P46 work; wording alone does not deliver them. |
+| S-05 | Software scope complete | [Prompt 46](../reports/prompt_46.md) delivered an independent consumer and a [FieldCore handoff](../fieldcore_handoff.md) comparing the RS485 motor module and task lanes. | The handoff describes prospective integration. It establishes no deployed FieldCore CAN owner. |
 | S-06 | Resolved | P39 states there is no FieldCore drive persistence precedent; `applyRuntimeConfig` rejects motor address/baud changes and retries. | Only the ownership boundary transfers, not a save/restore procedure. |
 | S-07 | Resolved attribution | P43 now attributes ADS1115 verdict split, PCA9555 dry-run guard and INA228/SHT3x version flags separately; original tools confirm those seams. P47/P48 keep evidence/non-pass limits. | CAN uses its RS-derived Console protocol; no I2C runner is an authority for motor framing or replay. |
 | S-08 | Resolved instruction | P37 now distinguishes MB85RC AUTO/fixed identity and FieldCore bounded RS discovery from an I2C ACK scan. CAN `test/discovery_scan_test.cpp` exercises explicit configured slots. | ACK/responding address is not a CAN profile/model identity; arbitrary-node scanning remains absent. |
@@ -136,29 +136,23 @@ also spot-checked to evaluate the old section10 claims.
 
 | ID | Verdict | Current evidence and disposition | Remaining action or gate |
 | --- | --- | --- | --- |
-| X-01 | Open implementation, corrected assignment | `experiments/api_ownership/Contracts.h` still owns capability/ramp/service proof types and duplicate `ActionExecution/ActionCompletion`; `test/multidrive_contract_test.cpp` includes the proof operations. P46 explicitly names the gap. | P46 must complete the required production seams and remove namespace collisions, without a speculative framework. Prototype-only labeling cannot satisfy production acceptance; tighten that alternative in the prompt. |
+| X-01 | Resolved in prompt 46 | Production `Capabilities.h`, `Native.h` and `ActionOperation.h` supply the shared capability, ramp and execution contracts. The remaining synthetic work lives in `ProofProfile`. | The production and proof headers can coexist. No additional device profile follows from this test. |
 | X-02 | Resolved provenance | `docs/reference/drive_contrasts.md` and P46 now mark EPOS4 remote-only and require a fresh hash. Today's in-memory fetch matched the recorded rel13740 hash and310pages. | Repeat source refresh when P46 executes; no manifest hash for a nonexistent local artifact. |
-| X-03 | Partial | Ledger/P46 now correctly compare Lichuan time with N5/EPOS4 acceleration. N5 p65 and EP p236 confirm dimensions. `rampDimensionsAndCapabilityGuards` still compares prototype enums/values only. | P46 must exercise production `convertAcceleration` and a typed refusal of time/acceleration substitution; no extra vendor operation engine. |
-| X-04 | Partial | Ledger/P46 correctly identify N5 `6042h` I16 versus all three `60FF` I32. N5 pp349/412 and EP p256 reconfirm. `independentScalesAndWideIntent` still lacks the production I16 narrowing rejection. | P46 adds only the checked width case; a wide request is not a claimed device speed capability. |
+| X-03 | Resolved in prompt 46 | `rampDimensionsAndCapabilityGuards` calls `convertAcceleration` for EPOS4 and N5. It distinguishes acceleration from Lichuan ramp time. | The N5 p65 and EP p236 fixtures check dimensions only. |
+| X-04 | Resolved in prompt 46 | `independentScalesAndWideIntent` tests the I16 narrowing refusal for N5 `6042h`, distinct from I32 `60FF` (N5 pp349, 412 and EP p256). | Wide intent establishes no usable drive speed. |
 | X-05 | Resolved | P34 removed the unsupported N5/EP float claim; `test/move_angle_test.cpp` and `position_parameters_test.cpp::representationAndApproximation` reject BINARY32 at the I32 finite-move boundary. | Proprietary float representation remains its own P46 contrast. |
 | X-06 | Resolved documentary correction | P36 and the contrast ledger now include the profile-local homing row. Reopened EP p232 lists17/18 and omits24/29; N5 p84 confirms negative block-method convention/current-position35. | EP rejection is explicitly an inference from its list; no common numeric method enum or installed EP profile. |
-| X-07 | Resolved instruction; production contrast partial | P39/P46 and C9 distinguish Lichuan2300 from N5 NanoJ and EP1010/1011. Reopened N5 p283 and EDS `[2300]` confirm the dangerous index collision. | P46 must prove profile-keyed dispatch/capacity through production contracts; documentary comparison is not second-profile implementation. |
-| X-08 | Resolved corruption; explanatory detail partial | The test no longer stores0x08/0x40 in `Endpoint.profile`; ledger identifies3202 as a bitfield. N5 pp297-298 confirm bit0/3/6 and that CL/OL toggling is forbidden while operation-enabled; current reduction is open-loop-specific. | P46 should verify existing correction rather than repeat `stop writing` as current fact; preserve relevant bitfield constraints, no production N5 configuration engine. |
-| X-09 | Resolved separation; remaining production coverage P46 | Ledger C5/C6/C7 and P46 separate VESC extended data, ODrive standard RTR and moteus FD rejection. `Frame` cannot hold16payload bytes. The historical audit itself correctly retracts its stronger extended+RTR accusation. | P46 checks routing/no double dispatch and ODrive empty-data alternative against retained protocol originals. A Frame flag rejection is not an FD adapter. |
-| X-10 | Partial | `motorKindsAndOptionalGeometry` now uses production `preparePosition/validatePreparedTarget` for wrapped N5/abstract servo vectors with explicit1:1 scope. N5 p64 confirms3600/turn only with1:1 gearing. C1b still comments1536feedback counts without asserting that conversion. | P46 must assert the existing C1b conversion through production code or remove the unproved claim; no duplicate fixture family. |
-| X-11 | Partial, small documentation correction | EP pp221/234 use the same increments-only position unit; the current ledger C1b still cites EP alongside N5 as evidence that representations differ. The servo test correctly labels its scale abstract. | C1b should cite N5 pp360-361/370 for distinct command/feedback units; keep EP only as a no-step-geometry contrast. |
+| X-07 | Contrast covered | The tests distinguish U16 Lichuan `2300` from N5 U32 NanoJ Control (N5 p283) and check PDO map limits. The ledger records the EPOS4 `1010/1011` contrast. | These are contract fixtures. No second persistence implementation was qualified. |
+| X-08 | Corrected | The N5 `3202` examples 0x08/0x40 describe a bitfield. `motorKindsAndOptionalGeometry` keeps configuration separate from profile identity. | Preserve the N5 pp297–298 constraints on bit 0 changes while enabled and bit 3 current reduction in open loop. |
+| X-09 | Contrast covered | `vescExtendedData`, `odriveRemoteRequest` and `moteusFdRequirement` separate extended data, RTR and CAN FD cases. | Rejection by a Classical CAN frame type provides no FD support. |
+| X-10 | Resolved in prompt 46 | `independentScalesAndWideIntent` asserts 1,536 feedback counts for abstract C1b. `motorKindsAndOptionalGeometry` uses production position preparation for the N5 and abstract servo cases. | N5 p64's 3,600 per turn example assumes 1:1 gearing. |
+| X-11 | Corrected | [C1b](../reference/drive_contrasts.md) now cites N5 pp62–65, 360–361 and 370 for distinct command and feedback representations. EP pp221 and 234 both use increments. | The scale vector is illustrative. |
 | X-12 | Resolved terminology | Ledger C11 and P46 explicitly distinguish electrical braking from holding brakes and label the capability combinations abstract. | Capability/calibration production proof remains part of X-01/P46, not proof of any particular brake hardware. |
 
-## Small corrections versus remaining implementation
+## Remaining scope
 
-The concrete small corrections found in this pass are D-09's false contradiction,
-X-11's remaining EP citation, the contrast ledger introduction's obsolete claim
-that Lichuan has no driver/matched firmware, and P46's prototype-only escape
-clause/current-tense X-08 instruction. They do not justify changes to motion
-code, original manuals, EDS or qualification flags.
-
-The substantive open contrast work belongs to existing P46, especially X-01,
-X-03, X-04 and X-10. Home/mode transitions, offset/input qualification, broader
-communication/persistence and physical validation remain with P36/P38/P39 and
-P47/P48 or their explicitly added follow-on prompts. A repaired prompt is not
-evidence those obligations were implemented or measured.
+The historical prompt assignments above do not establish hardware qualification.
+Use [P3, P4 and P6](../prompts/driver/PROGRESS.md) for configuration,
+synchronization, homing and I/O. The [December drive review](2026-12-18_cl86_drive.md)
+and [communication review](2026-12-18_cl86_canopen.md) separate the two CL86-C
+specimens from family-wide claims.

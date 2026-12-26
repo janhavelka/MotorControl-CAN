@@ -34,7 +34,7 @@ There are no worker branches, hardware sessions or sibling edits.
 
 | Pasted Stage 00 obligation | Current deliverable and boundary |
 | --- | --- |
-| Live revisions, dirty state, CI/tool availability and target state | [Input record](prompt_1_inputs.json), source delta and verification below; target has no core, build target or CI workflow yet |
+| Live revisions, dirty state, CI/tool availability and target state | [Input record](prompt_1_inputs.json), source delta and verification below; the October 28 revision predated the core, build and CI |
 | Source map, backlog and roadmap | [Source map](../source_map.md), [backlog](../backlog.md), [roadmap](../roadmap.md); current 1-50 owners replace old stage numbers |
 | Actual naming/ownership/CLI/runner/package inventory | Source-map rows include declarations, implementations, real callers, focused tests and planned CAN differences |
 | Original hashes, covers and conflict applicability | All 8 main originals and all 17 public-code originals independently checked; full planning checker covers 123 artifacts; page review below |
@@ -159,8 +159,10 @@ All page references are one-based PDF pages. Operating-manual renderers emitted
 structure-tree warnings, but the inspected pages rendered successfully. EDS
 independent accounting found 99 indexes and 202 scalar entries; EDSVersion 4.0,
 file version/revision `0x01/0x01`, creation 2020-12-23 and modification 2022-11-11.
-Dates do not identify firmware. `1009/100A` are U16, and `1018` has only 00-03
-despite count HighLimit 4; no serial subindex 04 is declared.
+Dates do not identify firmware. The EDS declares `1009/100A` as U16 and
+`1018` subindices 00–03 with a count limit of 4. Both [CL86-C specimens](P7.md#identity-and-fixture)
+returned one byte for each version and 5 for `1018:00`. This does not
+establish a serial subindex at 04.
 
 | Unresolved claim | Original evidence reread | Smallest affected scope / next evidence |
 | --- | --- | --- |
@@ -225,7 +227,7 @@ The retained [RS quick result](../audit/evidence/motorcontrol_rs_quick/README.md
 is 78/78 at its recorded `5da4ba7` revision, plus its source/install/package
 checks. It is not a fresh 79-test pass at current RS. No broad sibling suite,
 CAN compilation, firmware build, remote CI or hardware check was performed.
-This documentation/evidence milestone has no target CI workflow to dispatch.
+The repository had no CI workflow at this milestone.
 
 ## Acceptance review on 2026-10-28
 
@@ -259,17 +261,8 @@ Source paths and live behavior were reviewed independently; the lead checked
 the integrated result. All installed/core/framework decisions remain owned by
 later prompts, with unresolved device facts kept explicit.
 
-Next executable assignment: [prompt 2](../prompts/archive/v2/2_source_ledger.md), full
-source/object-ledger intake. Resume the same execution branch. Raw-byte checks
-and representative page review here do not satisfy its complete schema,
-manual-only accounting and per-row dispositions. Current prompt 1 can close
-without a fixture; physical evidence acquisition remains 29 and qualification
-47-48. Stop after this assigned audit; do not execute later prompts unasked.
-
-Delivery is the commit containing this report on `promptset/motorcontrol-can`,
-with the same branch on `origin`. The lead verifies committed artifact bytes,
-pushes normally and reports the actual commit and fresh upstream comparison in
-the final handoff. This avoids a self-referential commit hash in the report.
+[Prompt 2](prompt_2.md) followed with the full object ledger intake.
+Physical observations began later on the [S2 fixture](2026-11-02_s2_live_connection.md).
 
 ## Independent follow-up audit
 

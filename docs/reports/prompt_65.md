@@ -1,4 +1,4 @@
-# Prompt 65 ? Installable bus and axis integration
+# Prompt 65 · Installable bus and axis integration
 
 The optional `MotorControl-CAN-Bus` 0.1.0 archive contains the CANopenNode
 services, bus owner, concrete Lichuan axis session and TWAI adapters. A firmware
