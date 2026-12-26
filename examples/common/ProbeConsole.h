@@ -588,6 +588,7 @@ class ProbeConsole {
     ProbeCommissioning* commissioning_ = nullptr;
     // One released terminal survives destruction of the axis helper during a table rebind.
     MotorControlCAN::LICHUAN_C::NodeSettingContext releasedNode_;
+    MotorControlCAN::LICHUAN_C::IdentityValues releasedProduct_;
     bool nodeConfirmationAvailable_ = false;
     bool releaseCommissioning() noexcept;
     MotorControlCAN::Status confirmNode(MotorControlCAN::LICHUAN_C::NodeSettingCandidate which,

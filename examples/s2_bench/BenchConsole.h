@@ -533,6 +533,7 @@ class BenchConsole {
     // detachCommissioning's kept baselines, one entry per node; node zero marks a free entry.
     struct KeptBaseline {
         unsigned node = 0;
+        uint32_t generation = 0; // Structural edits retire automatic adoption even at the same address.
         MotorControlCAN::LICHUAN_C::NodeSettingBaseline baseline;
     } kept_[BENCH_ROUTE_SLOTS];
     unsigned keepEntry(unsigned node) const noexcept; // The node's entry, else a free one, else BENCH_ROUTE_SLOTS.

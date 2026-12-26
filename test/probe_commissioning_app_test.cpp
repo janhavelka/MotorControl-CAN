@@ -1392,9 +1392,10 @@ void consoleNodeSetting() {
 }
 // Exercise the real table's retirement checks. The fake peer is isolated and
 // its identity is acquired separately from either 2203 observation.
-enum class NodeWriteCase { STORED, MISMATCH, ABORTED };
+enum class NodeWriteCase { STORED, MISMATCH, ABORTED, LOST, REPLACED, LAST_EXPIRED };
 void switchedNodeConfirmation(NodeWriteCase scenario) {
-    const bool uncertain = scenario != NodeWriteCase::STORED;
+    const bool unconfirmed = scenario == NodeWriteCase::ABORTED || scenario == NodeWriteCase::LOST;
+    const bool uncertain = unconfirmed || scenario == NodeWriteCase::MISMATCH;
     ConsoleFixture fixture(true, true);
     Rig& rig = fixture.rig;
     E::RuntimeNodeTable nodes(rig.owner, rig.services, fixture.app);
@@ -1407,11 +1408,13 @@ void switchedNodeConfirmation(NodeWriteCase scenario) {
     fixture.drain();
     fixture.record(780, "node_already_declared");
     CHECK(!rig.drive.uploads && !rig.drive.downloads);
-    if (scenario == NodeWriteCase::ABORTED) {
-        rig.drive.fault = Dictionary::Fault::ABORT;
+    if (unconfirmed) {
+        rig.drive.fault = scenario == NodeWriteCase::LOST ? Dictionary::Fault::LOST : Dictionary::Fault::ABORT;
         rig.drive.faultIndex = 0x2203;
     }
     fixture.command("@781 node-setting set 5 released-state dip=1:0 route-back=2");
+    CHECK(rig.commissioning.active() && !rig.drive.downloads);
+    fixture.command("@793 nodes rebind 2 5");
     if (scenario == NodeWriteCase::MISMATCH) {
         // A transport acknowledgement can coexist with an unexpected stored value.
         for (unsigned i = 0; i < 2000 && !rig.drive.downloads; ++i)
@@ -1419,31 +1422,71 @@ void switchedNodeConfirmation(NodeWriteCase scenario) {
         CHECK(rig.drive.downloads == 1 && rig.drive.find(0x2203).raw == 5);
         rig.drive.find(0x2203).raw = 0;
     }
+    if (scenario == NodeWriteCase::LOST) {
+        for (unsigned i = 0; i < 2000 && !rig.drive.downloads; ++i)
+            fixture.turn();
+        CHECK(rig.drive.downloads == 1);
+        rig.now += 200000;
+    }
     fixture.drain(2000);
+    fixture.record(793, "node_busy");
+    CHECK(nodes.slotFor(2) == 1 && nodes.slotFor(5) < 0);
     const auto* written = rig.commissioning.nodeSetting();
     CHECK(written && written->effectsPossible && written->uncertain == uncertain);
-    CHECK(written->writeAcknowledged == (scenario != NodeWriteCase::ABORTED));
+    CHECK(written->writeAcknowledged == !unconfirmed);
     if (scenario == NodeWriteCase::MISMATCH)
         CHECK(written->readbackKnown && written->readbackRaw == 0);
     const auto write = written->writeEvidence;
+    if (scenario == NodeWriteCase::LOST) {
+        CHECK(write.effectUncertain && write.outcome == C::SdoOutcome::TIMEOUT);
+        fixture.release(781);
+        const auto sent = rig.wire.sentCount;
+        fixture.command("@794 nodes rebind 1 5");
+        fixture.drain();
+        fixture.record(794, "\"ok\":false");
+        CHECK(nodes.slotFor(1) == 0 && rig.wire.sentCount == sent && rig.drive.downloads == 1);
+        return;
+    }
     rig.now = written->deadlineUs + 1;
     rig.drive.fault = Dictionary::Fault::NONE;
     fixture.command("@782 nodes rebind 1 5");
     fixture.drain();
     fixture.record(782, "node_busy");
     CHECK(nodes.slotFor(1) == 0 && rig.session.isOpen());
-    fixture.command("@783 node-setting confirm before 500");
-    fixture.drain(2000);
-    fixture.record(783, "NODE_ANSWERED_ON_BEFORE", true);
-    CHECK(written->confirmationsUsed == 1 && written->confirmations[0].startedUs > written->deadlineUs);
-    fixture.release(781);
-    fixture.release(783);
+    const bool twoRequested = scenario == NodeWriteCase::LAST_EXPIRED;
+    if (twoRequested) {
+        fixture.release(781);
+    } else {
+        fixture.command("@783 node-setting confirm before 500");
+        if (scenario == NodeWriteCase::ABORTED) {
+            CHECK(!rig.commissioning.lastCompletion());
+            rig.now += 500000; // Expire before the first upload. The write's abort belongs to 781.
+        }
+        fixture.drain(2000);
+        if (scenario == NodeWriteCase::ABORTED) {
+            fixture.record(783, "NODE_NOT_ANSWERED", true);
+            fixture.record(783, "\"abort_code\":null", true);
+            CHECK(!written->confirmations[0].evidencePresent && written->writeEvidence.abortValid);
+        } else {
+            fixture.record(783, "NODE_ANSWERED_ON_BEFORE", true);
+        }
+        CHECK(written->confirmationsUsed == 1 && written->confirmations[0].startedUs > written->deadlineUs);
+        fixture.release(781);
+        fixture.release(783);
+    }
     fixture.command("@784 nodes rebind 1 2");
     fixture.drain();
     fixture.record(784, "\"ok\":false");
     CHECK(nodes.slotFor(1) == 0 && rig.session.isOpen());
     const auto sent = rig.wire.sentCount;
-    fixture.command("@785 nodes rebind 1 5");
+    if (scenario == NodeWriteCase::REPLACED) {
+        fixture.command("@795 nodes remove 1");
+        fixture.drain();
+        fixture.record(795, "\"ok\":true");
+        fixture.command("@785 nodes add 5 controlled");
+    } else {
+        fixture.command("@785 nodes rebind 1 5");
+    }
     fixture.drain();
     if (scenario == NodeWriteCase::ABORTED) {
         // Releasing records and reading on the original route cannot retire
@@ -1461,7 +1504,23 @@ void switchedNodeConfirmation(NodeWriteCase scenario) {
     rig.current.nodeGeneration = rig.services.node(0)->route.generation;
     CHECK(fixture.app.select(rig.current));
     CHECK(fixture.app.openAxis(rig.session, rig.current, L::SettingsModel::CL86_C, rig.now));
+    // Board placement destroys the original helper when the old axis is detached.
+    CHECK(fixture.console.selectAxisServices(nullptr, nullptr));
+    E::ProbeCommissioning rebound(rig.owner, rig.services, rig.session, rig.current);
+    rig.wire.commissioning = &rebound;
+    CHECK(fixture.console.attachCommissioning(rebound));
     const auto beforeIdentity = rig.drive.uploads;
+    if (scenario == NodeWriteCase::REPLACED) {
+        fixture.command("@796 read identity");
+        fixture.drain(2000);
+        fixture.release(796);
+        CHECK(fixture.app.requireDeclaredProduct(rig.current, rig.now, 500000));
+        fixture.command("@797 node-setting confirm requested");
+        fixture.drain();
+        fixture.record(797, "released_node_setting_required");
+        CHECK(rig.drive.uploads == beforeIdentity + 9 && rig.drive.downloads == 1);
+        return;
+    }
     fixture.command("@786 node-setting confirm requested");
     fixture.drain();
     fixture.record(786, "fresh_table_product_identity_required");
@@ -1485,22 +1544,44 @@ void switchedNodeConfirmation(NodeWriteCase scenario) {
     fixture.command("@791 node-setting confirm requested 800");
     fixture.drain(2000);
     fixture.record(791, "NODE_ANSWERED_ON_REQUESTED", true);
-    const auto* c = rig.commissioning.nodeSetting();
-    CHECK(c && c->confirmationsUsed == 2 && c->uncertain == uncertain && c->baseline.known);
+    fixture.record(791, "\"status\":\"OK\"", true);
+    const auto* c = rebound.nodeSetting();
+    CHECK(c && c->confirmationsUsed == (twoRequested ? 1 : 2) && c->uncertain == uncertain && c->baseline.known);
     CHECK(c->writeEvidence.outcome == write.outcome && c->writeEvidence.abortCode == write.abortCode &&
           c->writeEvidence.transfer.channel.clientToServerId == 0x601 && c->operation == write.transfer.operation);
-    const auto& last = c->confirmations[1];
+    const auto& last = c->confirmations[c->confirmationsUsed - 1];
     CHECK(last.deadlineUs == start + 800000 && last.evidencePresent && last.raw == (uncertain ? 0 : 5));
     CHECK(last.evidence.transfer.channel.clientToServerId == 0x605 &&
-          last.evidence.transfer.channel.serverToClientId == 0x585 && last.evidence.transfer.step == 5);
+          last.evidence.transfer.channel.serverToClientId == 0x585 && last.evidence.transfer.step == (twoRequested ? 4 : 5));
     L::NodeSettingResult result;
     CHECK(L::getNodeSetting(*c, result) && result.answeredOnRequested == !uncertain &&
           result.activation == L::CommunicationRequirement::UNKNOWN);
+    if (twoRequested) {
+        fixture.command("@800 node-setting confirm requested 800");
+        rig.now += 800000;
+        fixture.drain();
+        fixture.record(800, "NODE_NOT_ANSWERED", true);
+        CHECK(c->confirmationsUsed == 2 && !c->confirmations[1].evidencePresent);
+        fixture.release(800);
+    }
     fixture.release(791);
     fixture.command("@792 node-setting confirm requested");
     fixture.drain();
     fixture.record(792, "\"ok\":false");
     CHECK(rig.drive.uploads == beforeIdentity + 19 && rig.drive.downloads == 1);
+    CHECK(rebound.recordedNodeBaseline().known && rebound.recordedNodeBaseline().raw == 0);
+    if (scenario == NodeWriteCase::STORED) {
+        fixture.command("@798 node-setting restore 0 released-state dip=1:0 route-back=2");
+        fixture.drain(2000);
+        fixture.record(798, "NODE_STORED_ACTIVATION_AND_SAVE_UNKNOWN", true);
+        const auto sentBefore = rig.wire.sentCount;
+        fixture.command("@799 node-setting confirm requested");
+        fixture.drain();
+        fixture.record(799, "\"ok\":false");
+        CHECK(rig.wire.sentCount == sentBefore && rig.drive.downloads == 2 && !rig.drive.find(0x2203).raw);
+        fixture.release(798);
+        CHECK(rebound.nodeBaselineRetired());
+    }
 }
 // Prompt 61, decisions 6 and 7: the console's RPDO commands. A line without every prerequisite, an object or an
 // identifier the library refuses, and a send with no confirmed setting are refused before any TX; then the seven
@@ -2416,6 +2497,9 @@ int main() {
     switchedNodeConfirmation(NodeWriteCase::STORED);
     switchedNodeConfirmation(NodeWriteCase::MISMATCH);
     switchedNodeConfirmation(NodeWriteCase::ABORTED);
+    switchedNodeConfirmation(NodeWriteCase::LOST);
+    switchedNodeConfirmation(NodeWriteCase::REPLACED);
+    switchedNodeConfirmation(NodeWriteCase::LAST_EXPIRED);
     consoleRpdo();
     consoleRpdoShutdownTrial(true, false);
     consoleRpdoShutdownTrial(false, false);

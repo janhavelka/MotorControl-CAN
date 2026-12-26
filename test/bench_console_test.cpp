@@ -2289,6 +2289,17 @@ void testCommissioningPlacement() {
     CHECK(!r->console.commissioningHeld() && r->console.detachCommissioning() && r->console.commissioningNode() == 0);
     const L::NodeSettingBaseline* kept = r->console.keptBaseline(1);
     CHECK(kept && kept->known && kept->raw == 0 && kept->requestedNode == 5 && !r->console.keptBaseline(2));
+    // A replacement in the same slot at the same address has no right to the previous drive's baseline.
+    {
+        CommissioningArena replacement(*r);
+        L::ReadTarget target = r->axis1.target;
+        ++target.channel.binding.bindingGeneration;
+        auto* helper = replacement.arena.acquire<E::ProbeCommissioning>(
+            CommissioningArena::KIND, true, r->firmware.owner(), r->services, r->one, target);
+        CHECK(helper && r->console.attachCommissioning(1, *helper));
+        CHECK(!helper->recordedNodeBaseline().known && r->console.detachCommissioning());
+        CHECK(r->console.keptBaseline(1) && r->console.keptBaseline(1)->raw == 0);
+    }
     CHECK(a->arena.acquire<CommissioningArena::Other>(CommissioningArena::OTHER, true) &&
           a->arena.kind() == CommissioningArena::OTHER);
     // Node 2's helper (placed directly, as main.cpp's callback would) never receives node 1's baseline.

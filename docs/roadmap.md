@@ -16,6 +16,9 @@ cover interrupted enable, mode 3 idle release, stop travel and torque.
 The [two 30 rpm runs](reports/P2.md#separate-8-december-decisions) lack
 an in-run loop read and a shaft witness during enable. Keep the record
 closed pending those measurements and the applicable P1 stop checks.
+[P3](reports/P3.md) covers two read-only address checks and the cold
+field comparison. Verify isolated recovery before any address save.
+The 125 and 250 kbit/s switch positions still need addressed identity reads.
 P5 owns the two remaining standalone alarm and position-clear reads.
 The consuming firmware owns machine sequencing, retry and recovery policy,
 job storage, watchdogs and system qualification.

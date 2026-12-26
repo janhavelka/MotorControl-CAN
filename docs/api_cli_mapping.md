@@ -41,6 +41,14 @@ These are native APIs with owner tests; the shared console consumes these throug
 See [commissioning](commissioning.md#explicit-communication-commissioning) for
 the exact read, write and acquisition scopes.
 
+For `2203` the console prepares `node-setting set` and `restore` through
+`ProbeCommissioning::startNodeSetting`. A separate `node-setting confirm`
+uses `prepareNodeSettingConfirmation` on the selected session. The
+[two-slot procedure](commissioning.md#confirming-a-node-setting) preserves
+the terminal write, admits only the original or requested route and
+requires an explicit host rebind and product check for a successor.
+Use `getNodeSetting` to distinguish an answer from a matching stored value.
+
 Prompt37 implements `getDiscoveryProfile`, `getDiscoveryCapabilities`, profile
 `prepareProbe/checkProbe`, `ProbeApp::select` and the optional `DiscoveryScan`.
 The shared console now uses these inventory APIs and the bounded scan. Read

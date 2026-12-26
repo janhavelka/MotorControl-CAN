@@ -1344,6 +1344,8 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                                       : slot.candidate == L::NodeSettingCandidate::BEFORE ? "NODE_ANSWERED_ON_BEFORE"
                                                                                          : "NODE_ANSWERED_ON_REQUESTED";
                             detail = succeeded ? int32_t(slot.raw) : static_cast<int32_t>(slot.outcome);
+                            status = succeeded ? "OK" : "INVALID_CONFIG";
+                            message = succeeded ? nullptr : "node-setting confirmation failed";
                             completed = c->servicedUs;
                         } else {
                             succeeded = c->state == L::NodeSettingState::STORED;
@@ -1351,10 +1353,10 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                                       : unprepared ? "NODE_SETTING_PREPARATION_FAILED"
                                                    : "NODE_SETTING_FAILED";
                             detail = c->readbackKnown ? int32_t(c->readbackRaw) : static_cast<int32_t>(c->outcome);
+                            status = M::errToString(unprepared ? commissioning_->preparationStatus().code : c->status.code);
+                            message = unprepared ? commissioning_->preparationStatus().msg : c->status.msg;
                             completed = c->servicedUs;
                         }
-                        status = M::errToString(unprepared ? commissioning_->preparationStatus().code : c->status.code);
-                        message = unprepared ? commissioning_->preparationStatus().msg : c->status.msg;
                         uncertain = c->uncertain;
                     } else if (const auto* c = commissioning_->rpdo()) {
                         // Stored on the old route by readback; nothing saved, no frame sent yet. A live COB-ID

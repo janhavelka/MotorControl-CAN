@@ -223,7 +223,9 @@ gives the full invocation, immutable deadlines and retained failure logs.
 - [Native package guide](docs/getting_started.md), [units and status](docs/units_status.md)
   and [CANopen services](docs/canopen_services.md).
 - [Commissioning](docs/commissioning.md): discovery, heartbeat, TPDO1, persistence, node
-  setting, bitrate and command RPDO.
+  setting, bitrate and command RPDO. See [node confirmation](docs/commissioning.md#confirming-a-node-setting)
+  for the two read-only slots and [cold readback](docs/commissioning.md#comparing-fields-across-restart)
+  for the limits of a save acknowledgement.
 - [CAN owner](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/can_owner.md)
   and [CLI contract](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/cli_contract.md):
   owner capacity, self-repair, the console grammar and the reference repair policy.

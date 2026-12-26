@@ -19,6 +19,19 @@ remain separate. The
 keeps the original dated entries up to 2026-12-07, with commit IDs, images, trial numbers
 and measurements. Repository links describe current `main`.
 
+**Node commissioning**
+
+- `node-setting confirm before` and `confirm requested` now share two
+  read-only slots with separate deadlines. After an explicit same-axis
+  table rebind, check the isolated peer with `read identity` before using
+  a remaining slot. An unconfirmed download still blocks rebinding.
+  A stored address does not establish activation.
+- `prepareNodeSettingConfirmation` accepts an optional session operation.
+  Omitting it keeps the original operation. Rebuild consumers because
+  `NodeSettingConfirmation` now stores this ID and the function signature
+  changed. Update function pointers for the extra `uint32_t` parameter.
+  The application retains the original write and its uncertainty.
+
 **Scope**
 
 - Portable C++11 core (`MotorControlCAN::MotorControlCAN`): exact units, axis and

@@ -516,11 +516,14 @@ never need the arena at once, and the helper takes no heap:
   Since 2026-12-10 this baseline no longer keeps the arena. When the idle helper is detached, the console
   keeps the baseline per wire node (`BenchConsole::keptBaseline`, one entry per route slot). The next helper
   placed for the same node adopts it, so a restore still works after the arena has held another record. A
-  helper for another node is never offered it. Adoption needs an idle helper (no context, retained result or
+  replacement declaration at the old address cannot automatically adopt it. Adoption needs an idle helper (no context, retained result or
   baseline of its own) and the library's own restore facts: the same bus, and the drive at the node the
   baseline was read on or at the node its setting requested. The restore checks these again before it
   sends anything. The kept baseline is RAM in the console object. It survives a drive power cycle, a
-  boot-up, an epoch change and `u`. A route-table edit keeps it under its node number. A later released `set`
+  boot-up, a configuration change and `u`. A table edit alone leaves the original record in place.
+  After an explicit same-slot rebind and a fresh product check on the isolated peer, an answered
+  [confirmation](../../docs/commissioning.md#confirming-a-node-setting) moves the entry to the
+  confirmed address. Its original read provenance stays intact. A later released `set`
   on that node replaces it. A restore that ends `NODE_STORED_ACTIVATION_AND_SAVE_UNKNOWN` (written once and
   read back equal on the original route) retires it when its result is released (2026-12-11): when that
   helper is detached (`u`, or a record taking the arena) the node's entry is removed, so `u` can close the

@@ -377,7 +377,7 @@ both drives' boot-ups were counted, the reboot recheck passed with nothing chang
 both nodes and `discover probe` found both; TEC and REC stayed 0. Back to 1 Mbit/s the same way. A reopen while no
 drive listens at the new bitrate leaves the recheck read unacknowledged in the controller (error passive, TEC 128)
 until the drives power up; the frame then reaches them and its reply arrives as one unmatched frame. A first
-attempt found a silent bus because of a loose RJ45 plug and DIP switches not fully seated, not the procedure. A
+attempt found a silent bus. A loose RJ45 plug and switch seating were suspected. A
 failed recovery leaves the controller inhibited; the next explicit `recover` reopens at the selected bitrate.
 
 ## Save parameters, restore factory settings and re-apply recorded configuration
@@ -535,9 +535,10 @@ What is implemented (host-tested; bench observations follow the list):
   (CiA 301), and CiA 305 LSS needs all four entries, including the serial number, to tell two devices apart. The
   CL86-C EDS declares `1018:00` = 3, no serial number, so two CL86-C drives report the same identity record (and
   the DS-C servo shares its vendor ID and product code, D18). On this network the node address is the only key
-  that tells the drives apart. A node change or a firmware restart therefore starts a fresh count, and the
-  runner's ledger sum uses the same key. A profile whose drive implements `1018:04` keys its count by the full
-  identity record.
+  that tells the drives apart. Moving to a different address uses that address's count. An MCU restart
+  clears the RAM counts. The campaign ledger keeps attempts by address across restarts. The operator
+  must also account for the physical drive across all its addresses, including lost replies. Record the
+  specimen and remaining approved budget before switching. Never repeat a save after a lost reply.
 - **`Ts` reads 2300 before its download and after an acknowledgement.** `2300=0` is never written, because no
   source documents a rearm, and nothing is retried. A nonzero before-value does not refuse the command (S26,
   decided 2026-12-16), because `2300` is not shown to be a busy flag: it read 2 after each acknowledged save
@@ -574,17 +575,33 @@ What is implemented (host-tested; bench observations follow the list):
 
 Observed on node 1 (B14, 2026-12-11, image P, `.build/c1210` runs 481-532, owner present): `Tf` printed 20
 backup fields, `2300=1` was acknowledged and 2300 read 0 before and after. At once the drive stopped its
-heartbeat (`1017` read 0); the 20 backup fields and every other read object were unchanged. After a drive power
+heartbeat (`1017` read 0). All 20 backup fields matched on the immediate comparison. After a drive power
 cycle, a 90-object read compared with the one before the restore differed only in `1017` (1000 to 0), `2100`
 (0x0011 to 0x0001), `6041` (8050 to 8037) and `6061` (1 to 0): the drive powered up enabled in mode 0 with no
 heartbeat. PDO communication records and maps were unchanged. Mode 1, motor release and `1017=1000` written again
 and saved (`Ts`, 2300 read 2 after the acknowledgement) brought node 1 back to 8031 in mode 1 with its heartbeat
 after the next power cycle. One specimen and firmware: the complete factory set stays unknown.
 
-What stays unknown: when a save completes, whether the drive reboots, what is saved, the flash endurance and the
-complete factory values (Q15). With the owner present on 2026-12-10 and 2026-12-11, node 1's saves and power
-cycles and its factory restore ran (campaign record `docs/bench/20261210-attended/README.md`, not packaged); node 2 was not saved, and
-the trials stay persistent work that needs the owner's power cycles.
+### Comparing fields across restart
+
+The [P3 comparison](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reports/P3.md#field-comparison)
+lists the 20 backup fields, unsupported writes, both drives' cold reads and the PDO inventories.
+Keep the live value, first cold read before any reapplication, and final restoration separate.
+Credit retention only for a distinguishable change with a witnessed restart and no intervening
+write. Unknown fields stay unknown. No source establishes flash completion time, endurance,
+the complete saved set or all factory values. Never repeat factory restore for coverage.
+
+On node 1 the first saved 6083 and 2201 came back as 200 and 4000. The second session
+returned 100 and 1000. Both drives retained 1017 at 1000 ms after separate saves and
+power cycles, including node 2 on 16 December. Only a fresh zero to 1000 ms is supported.
+Repeats, other periods and disable requests fail before download. Never use a power cycle
+as a way to disable heartbeat. A new transition needs a reviewed return path, readback,
+measured cadence or cessation, and verified restoration.
+
+The ordinary console refuses `driver read persistence` under Q20. The S2's separate
+one-use 2300 upload (`5` or `6`) does no download. Readings 2 and 0 in runs 848 and 850
+do not establish busy state, rearming or durability. After restart discard all prior
+references and inhibit motion even when the target survived.
 
 ## Node setting (prompt 61)
 
@@ -619,10 +636,41 @@ it with another value; releasing a restore that ended STORED retires it (`nodeBa
 a failed or uncertain restore keeps it. An application that ends the helper can keep that baseline for the same drive and hand it to the next idle
 helper with `adoptNodeBaseline`. Adoption checks exactly the restore's drive facts (the same bus, and the drive at
 the node the baseline was read on or at the node its setting requested), and the restore checks them again. The
-S2 bench console keeps one per wire node, so a released setting no longer pins its helper for the rest of the boot
-(`BenchConsole::keptBaseline`, described in `examples/s2_bench/README.md`). The terminal record reports `restore`, `dip_state`, `node` and `baseline_raw`. `confirm requested` is refused
-until a host route switch to the requested node's own route and session exists. A slot's cutoff is bounded by the
-write's in this console. The core permits a separate deadline for each confirmation.
+S2 bench console keeps one per wire node. It checks the axis and binding generation before automatic
+adoption. A replacement at the same address cannot inherit a restore. An answered confirmation can
+carry the original baseline to the selected successor. The helper can then be released
+(`BenchConsole::keptBaseline`, described in `examples/s2_bench/README.md`). The terminal record reports
+`restore`, `dip_state`, `node` and `baseline_raw`.
+
+### Confirming a node setting
+
+Use one isolated, released peer with an independently checked identity, photographed switches,
+a spare address and a demonstrated route back. The measured product fields do not distinguish
+two identical drives. Keep other producers quiet. Record both SDO identifiers, the original
+write terminal and each result. A confirmation never switches routes or issues a write.
+
+1. For a held terminal at node 1, `node-setting confirm before 500` reads 2203 on
+   `601/581`. Each accepted slot starts a session operation with its own deadline in
+   milliseconds, even after the write deadline. At most two slots total, including
+   unanswered, expired or cancelled ones. Either slot may be reserved for the new route.
+2. To check a requested 5, release the delivered console results by operation ID. Keep
+   this console running. It retains one terminal setting, including the original uncertainty
+   and consumed slots. A new setting supersedes it. On the S2 disarm the old axis and
+   release its bench record first. Check that the baseline kept the console open.
+3. Use `nodes rebind 1 5` on the attached runtime table. This retires the idle old
+   session and binding locally. If old traffic, conflicts or an unconfirmed download
+   prevent retirement, stop here. Neither a quiet wait nor releasing the result settles
+   an uncertain write. Do not remove and recreate the entry or scan for an answer.
+4. Select `useaddr 5` and establish the new axis session on the same slot. Run
+   `read identity` separately and release its result. Check it against the isolated
+   specimen. Then `node-setting confirm requested 800` admits one upload on `605/585`
+   only with a fresh matching product on that binding. The timeout also bounds identity
+   age. A table removal, a change of product or a different axis cannot continue the write.
+5. Check the returned raw value even when the route answered. A reply with a different
+   value leaves the mismatch visible. Releasing an answered confirmation carries the
+   original baseline to the new helper for an explicit restore. Recheck the old route
+   and identity separately after restoration. Stored value, responding peer and cold
+   activation remain separate facts. Restoring zero has no requested route.
 
 On the [10 December bench](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/bench/20261210-attended/README.md#open-items),
 node 1 still answered with a stored 5 when the DIP selected 1. With SW1–5 OFF,

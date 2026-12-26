@@ -86,10 +86,24 @@ void ProbeConsole::dispatchMemory(const ConsoleLine& line) noexcept {
     if (!text.valid || !enqueue(text.bytes,false,line.id)) error(line.id,line.json,"memory","reply_unavailable");
 }
 void ProbeConsole::attachNodeTable(RuntimeNodeTable& table) noexcept {
+    if (nodes_ != &table) nodeConfirmationAvailable_ = false;
     nodes_ = &table;
     table.setChangeObserver(this, [](void* context, unsigned slot, bool structural) {
         auto& self = *static_cast<ProbeConsole*>(context);
         const auto* row = self.nodes_->entry(slot);
+        // A removed slot may be reused for a different drive, even one of the same model.
+        const auto& original = self.releasedNode_;
+        if (structural && self.nodeConfirmationAvailable_ &&
+            original.reservation.target.channel.binding.logicalAxisId == slot + 1) {
+            const auto& product = self.releasedProduct_;
+            if (!row || !self.nodes_->controlled(slot) ||
+                (row->nodeId != original.beforeNode && row->nodeId != original.request.node) ||
+                row->expectedIdentity.deviceType != product.deviceType ||
+                row->expectedIdentity.vendorId != product.vendorId ||
+                row->expectedIdentity.productCode != product.productCode ||
+                row->expectedIdentity.modelCode != product.modelCode)
+                self.nodeConfirmationAvailable_ = false;
+        }
         const RuntimeNodeEntry empty;
         if (self.axisSettings_) setAxisSettingsNode(*self.axisSettings_,slot,row ? *row : empty);
         if (structural && self.startup_) self.startup_->nodeEdited(slot,row ? *row : empty);
@@ -99,6 +113,10 @@ void ProbeConsole::attachNodeTable(RuntimeNodeTable& table) noexcept {
     }, [](void* context, unsigned slot) { static_cast<ProbeConsole*>(context)->finishNodeEdit(slot); });
 }
 bool ProbeConsole::beginNodeEdit(unsigned slot, bool policyOnly) noexcept {
+    // The address collision check covers every declaration, including disabled rows.
+    // Keep that inventory stable through the asynchronous reads and download handoff.
+    if (!policyOnly && commissioning_ && commissioning_->nodeSetting() && commissioning_->active() &&
+        !commissioning_->nodeSetting()->confirmationActive) return false;
     if (sync_ && sync_->active()) return false;
     if ((startup_ && startup_->holdsNode(slot)) || (device_ && device_->discovery().holdsSlot(slot))) return false;
     const uint32_t axis = slot + 1;
@@ -127,7 +145,9 @@ bool ProbeConsole::releaseCommissioning() noexcept {
     const auto* node = commissioning_->nodeSetting();
     if (node && nodes_ && node->effectsPossible) {
         releasedNode_ = *node;
-        nodeConfirmationAvailable_ = node->confirmationsUsed < M::LICHUAN_C::NODE_SETTING_CONFIRMATIONS;
+        const auto* row = nodes_->entry(node->reservation.target.channel.binding.logicalAxisId - 1);
+        nodeConfirmationAvailable_ = row && node->confirmationsUsed < M::LICHUAN_C::NODE_SETTING_CONFIRMATIONS;
+        if (nodeConfirmationAvailable_) releasedProduct_ = row->expectedIdentity;
     }
     return commissioning_->release();
 }

@@ -414,8 +414,9 @@ M::Status ProbeCommissioning::startNodeSetting(const NodeSettingPlan& plan, uint
         (!plan.request.restore && !plan.request.node) || plan.request.node > 127 || !plan.maximumAgeUs ||
         !plan.reads.responseTimeoutUs)
         return refused(M::ReadError::ARGUMENT, "node setting needs its node, DIP and route-back records and budgets");
-    if (plan.request.restore && !recordedBaseline_.known)
-        return refused(M::ReadError::ARGUMENT, "a restore needs the baseline of an earlier released node setting");
+    if (plan.request.restore && (!recordedBaseline_.known ||
+        baselineGeneration_ != current_.channel.binding.bindingGeneration))
+        return refused(M::ReadError::ARGUMENT, "a restore needs a node baseline for this binding");
     L::AxisReservation actual;
     const M::Status currentReservation = sessionReservation(actual);
     if (!currentReservation)
@@ -760,6 +761,12 @@ M::Status ProbeCommissioning::beginNodeConfirmation(L::NodeSettingContext& retai
         !session_.isOpen() || session_.busy() || session_.clearBlocked() || !sessionReservation(actual) ||
         actual.owner != retained.reservation.owner || actual.model != retained.reservation.model)
         return refused(M::ReadError::TARGET, "idle candidate session on the same owner required");
+    if (resume && recordedBaseline_.known && !retained.request.restore &&
+        (!M::sameBinding(recordedBaseline_.target.channel.binding, retained.baseline.target.channel.binding) ||
+         recordedBaseline_.target.nodeGeneration != retained.baseline.target.nodeGeneration ||
+         recordedBaseline_.requestedNode != retained.baseline.requestedNode ||
+         recordedBaseline_.raw != retained.baseline.raw))
+        return refused(M::ReadError::TARGET, "candidate already holds a different node baseline");
     const int channel = slot();
     const uint32_t next = session_.nextOperation();
     if (!next || channel < 0 || !owner_.localTxRetired(uint8_t(channel)))
@@ -782,7 +789,8 @@ M::Status ProbeCommissioning::beginNodeConfirmation(L::NodeSettingContext& retai
     }
     live_ = actual;
     sequence_ = session_.sequence();
-    pending_ = withdrawn_ = false;
+    // An unsent slot has no completion. Keep the write's abort only in writeEvidence.
+    pending_ = withdrawn_ = completionPresent_ = false;
     lastUs_ = now;
     return M::Ok();
 }
@@ -1295,6 +1303,7 @@ bool ProbeCommissioning::adoptNodeBaseline(const L::NodeSettingBaseline& baselin
         (actual.endpoint.address != read.endpoint.address && actual.endpoint.address != baseline.requestedNode))
         return false;
     recordedBaseline_ = baseline;
+    baselineGeneration_ = actual.bindingGeneration;
     baselineRetired_ = false;
     return true;
 }
@@ -1338,21 +1347,34 @@ bool ProbeCommissioning::release() noexcept {
     case CommissioningKind::PDO:
         new (static_cast<void*>(&pdo_)) L::Tpdo1ConfigurationContext();
         break;
-    case CommissioningKind::NODE_SETTING:
+    case CommissioningKind::NODE_SETTING: {
         // A new setting's baseline is what a later restore writes back. A restore never replaces it with
         // another value, but one that ended STORED (acknowledged and read back equal on the original route)
         // has written it back, so it is retired: an application keeping a copy can drop it (2026-12-11, the S2
         // console's close refused "baseline" for the rest of the boot). A failed or uncertain restore keeps it.
-        if (!resumedNode_ && !node_.request.restore && node_.baseline.known) {
+        // A rebuilt helper receives the way back only after the identified candidate
+        // answered. An unsuccessful confirmation cannot replace a local baseline.
+        bool answeredHere = false;
+        for (unsigned i = 0; i < node_.confirmationsUsed; ++i) {
+            const auto& slot = node_.confirmations[i];
+            if (slot.answer == L::NodeSettingAnswer::ANSWERED &&
+                slot.target.nodeGeneration == current_.nodeGeneration &&
+                M::sameBinding(slot.target.channel.binding, current_.channel.binding))
+                answeredHere = true;
+        }
+        if (!node_.request.restore && node_.baseline.known && (!resumedNode_ || answeredHere)) {
             recordedBaseline_ = node_.baseline;
+            baselineGeneration_ = current_.channel.binding.bindingGeneration;
             baselineRetired_ = false;
         } else if (!resumedNode_ && node_.request.restore && node_.state == L::NodeSettingState::STORED && !node_.uncertain) {
             recordedBaseline_ = L::NodeSettingBaseline();
+            baselineGeneration_ = 0;
             baselineRetired_ = true;
         }
         resumedNode_ = false;
         new (static_cast<void*>(&node_)) L::NodeSettingContext();
         break;
+    }
     case CommissioningKind::RPDO:
         keepRpdo();
         new (static_cast<void*>(&rpdo_)) L::RpdoConfigurationContext();

@@ -386,8 +386,12 @@ bool BenchConsole::attachCommissioning(unsigned node, ProbeCommissioning& commis
     commissioningSlot_ = slotFor(node);
     // This node's kept baseline only; the helper refuses it unless idle and the library's drive facts match.
     // The entry stays: detachCommissioning writes the helper's baseline back to it, a newer one included.
-    if (const L::NodeSettingBaseline* kept = keptBaseline(node))
-        commissioning.adoptNodeBaseline(*kept);
+    if (const L::NodeSettingBaseline* kept = keptBaseline(node)) {
+        const auto& binding = commissioning.target().channel.binding;
+        if (kept_[keepEntry(node)].generation == binding.bindingGeneration &&
+            kept->target.channel.binding.logicalAxisId == binding.logicalAxisId)
+            commissioning.adoptNodeBaseline(*kept);
+    }
     return true;
 }
 bool BenchConsole::attachAxis(unsigned node, BenchAxis& axis) noexcept {
@@ -716,6 +720,7 @@ bool BenchConsole::detachCommissioning() noexcept {
     if (recorded.known) {
         KeptBaseline& entry = kept_[keepEntry(commissioningNode_)];
         entry.node = commissioningNode_;
+        entry.generation = commissioning_->baselineBindingGeneration();
         entry.baseline = recorded;
     } else if (commissioning_->nodeBaselineRetired()) {
         // A confirmed restore wrote this node's baseline back (2026-12-11): nothing is left to restore, so its
@@ -1335,6 +1340,24 @@ void BenchConsole::service(uint64_t now, const BenchActivity& bench) noexcept {
     applyArming(now);
     console_.setDiagnosticOutputReady(!stagedSize_ && !firmware_.platform().stats().outputUsed);
     console_.service(now);
+    // The old helper may have been disarmed before an explicit table rebind.
+    // Move its one kept restore record only after the identified successor answers.
+    // A later restore must retire this same entry, without leaving a stale copy.
+    const auto* node = commissioning_ ? commissioning_->nodeSetting() : nullptr;
+    if (node && !node->request.restore && node->confirmationsUsed && !node->confirmationActive &&
+        !keptBaseline(commissioningNode_)) {
+        const auto& slot = node->confirmations[node->confirmationsUsed - 1];
+        if (slot.answer == L::NodeSettingAnswer::ANSWERED &&
+            slot.target.channel.binding.endpoint.address == commissioningNode_) {
+            for (auto& entry : kept_) {
+                if (entry.node && sameTarget(entry.baseline.target, node->baseline.target) &&
+                    entry.baseline.raw == node->baseline.raw && entry.baseline.requestedNode == node->request.node) {
+                    entry.node = commissioningNode_;
+                    entry.generation = slot.target.channel.binding.bindingGeneration;
+                }
+            }
+        }
+    }
     // In memory and bounded: at most one record's bytes reach the UART queue per turn.
     for (unsigned n = 0; n < DRAIN_TURNS && platform_.stats().outputUsed; ++n) {
         const uint32_t before = platform_.stats().outputWritten;

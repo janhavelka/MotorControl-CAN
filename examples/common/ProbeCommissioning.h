@@ -360,8 +360,9 @@ class ProbeCommissioning {
     const MotorControlCAN::LICHUAN_C::CommunicationContext* communication() const noexcept;
     /** @return The held node-setting context, or nullptr for another kind. */
     const MotorControlCAN::LICHUAN_C::NodeSettingContext* nodeSetting() const noexcept;
-    /** @return The 2203 baseline of the last released new node setting that read one, or the one taken with
-     * adoptNodeBaseline (known false before). It names the drive and boot it was read on. A restore writes it
+    /** @return The 2203 baseline of the last released new node setting that read one, including a released
+     * confirmation answered on a newly identified route, or the one taken with adoptNodeBaseline.
+     * Unknown initially. It names the drive and boot it was read on. A restore writes it
      * back and never replaces it with another value. Releasing a restore that ended STORED (acknowledged and
      * read back equal on the original route) retires it (2026-12-11): it becomes known false and
      * nodeBaselineRetired() true, because nothing is left to write back. A restore that failed, stayed
@@ -369,6 +370,8 @@ class ProbeCommissioning {
     const MotorControlCAN::LICHUAN_C::NodeSettingBaseline& recordedNodeBaseline() const noexcept {
         return recordedBaseline_;
     }
+    /** @return Host binding generation that may restore this baseline, zero when unknown. */
+    uint32_t baselineBindingGeneration() const noexcept { return baselineGeneration_; }
     /** @return True when the last recorded or adopted baseline was retired by a released, STORED restore; false
      * before any baseline and from the next released new setting that records one or the next successful
      * adoptNodeBaseline. Tells a retired baseline apart from one never recorded, so that an application that
@@ -446,6 +449,7 @@ class ProbeCommissioning {
     MotorControlCAN::Status publishLiveCobId(uint64_t nowUs) noexcept;
     NodeSettingPlan nodePlan_;                           // startNodeSetting's copied plan.
     MotorControlCAN::LICHUAN_C::NodeSettingBaseline recordedBaseline_; // Kept at release of a new setting.
+    uint32_t baselineGeneration_ = 0;
     bool baselineRetired_ = false; // A released STORED restore wrote recordedBaseline_ back and cleared it.
     uint32_t grantOperation_ = 0;                        // The last node-setting transfer granted.
     uint8_t grantStep_ = 0;
@@ -474,7 +478,7 @@ class ProbeCommissioning {
     bool withdrawn_ = false;
     bool ownerFollowed_ = false;
     bool sessionFollowed_ = false;
-    bool resumedNode_ = false; // The original helper already handled the restore baseline on release.
+    bool resumedNode_ = false; // A released write now being observed on a successor binding.
     bool snapshotsWithdrawn_ = false;
     bool completionPresent_ = false;
     bool timeValid(uint64_t nowUs) const noexcept;
