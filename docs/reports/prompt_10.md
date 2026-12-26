@@ -6,7 +6,7 @@ The [prompts 10-11 audit](prompt_11.md#follow-up-review) rechecked
 the full original requirements and actual implementation. Arithmetic/reference
 review and fresh integrated checks passed; a stale retained-proof comment was
 corrected. That review did not cover the [later equal-orientation
-counterexample](../functional-audit-2026-12-25.md). Its test results do
+counterexample](../backlog.md#s03-equal-wrapped-orientation). Its test results do
 not establish zero displacement for every binary32 reference.
 
 ## Scope and delivery state

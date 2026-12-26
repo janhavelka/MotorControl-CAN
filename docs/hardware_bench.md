@@ -1108,9 +1108,12 @@ and in operation identity, whoever drew it. On 2026-11-09 a route after `K` was 
 granted upload (`why=grant`, homing's `2400` read in trials 903 to 906): the route session's own
 operation numbering started below `K`'s. Each route now raises its sessions above the channel's last
 granted operation at admission and draws its grant identity above the channel's last one, and the
-image continues the `K` and `H` counters from the channel's last grant (above). The raw (`1` to `4`,
-`v`, `b`, `h`, `j`) and PDO (`R`, `W`, `E`, `m`) experiments do not follow yet: after a route on
-that node in the same boot their first granted upload is still refused, which fails closed.
+image continues the `K` and `H` counters from the channel's last grant (above).
+Raw inventories and PDO `R`/`W` use `reserveRawExperimentIds`. The typed
+`E` path also accounts for earlier grants. The `m` plan still starts at
+authorization 3000, so earlier work can leave that range unusable.
+Check `m` and `DeviceEvidence` separately after a route on the same node
+([S15](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/backlog.md#runners-timing-and-memory)).
 
 `trial-abort` sends `A`: a local withdrawal, with no stop sent. A request on its way settles first,
 an active enable ends through `cancelEnable`, an active move through `cancelMove` and an active clear
