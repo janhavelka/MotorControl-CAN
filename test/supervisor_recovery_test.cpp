@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 static unsigned checks = 0;
 static bool asyncTraffic = false;
 static const char* scenario = "supervisor recovery";
@@ -335,6 +336,45 @@ void faultLimits() {
     f.tick(2*LEAD);
     CHECK(!f.repairs.clearsWindow && f.repairs.clearsBoot == 1 && f.drive.words == 2);
 }
+void conflictingEmergencyBlocksClear() {
+    scenario = "a retained FF05 cannot override a different emergency on the same axis";
+    for (uint16_t code : {0xff05, 0xff01, 0x8100}) {
+        Fixture f;
+        auto p = *f.nodes.policy(0);
+        p.automaticFaultClear = true;
+        f.set(p);
+        f.drive.errorCode = 0xff05;
+        f.drive.monitor = L::MONITOR_RELEASED | L::MONITOR_ALARM;
+        f.later(emcyFrame(1, code));
+        f.tick();
+        CHECK(f.services.node(0)->emcy.errorCode == code);
+        CHECK(f.recovery.requestIncident(0, f.nodes, f.now));
+        f.repairEnd();
+        unsigned writes = 0;
+        for (unsigned i = 0; i < f.wire.sentCount; ++i) {
+            const auto& frame = f.wire.sent[i];
+            if (frame.id == 0x601 && frame.data[0] == 0x2b) {
+                CHECK(frameIndex(frame) == 0x6040 && frameValue(frame) == (writes ? 0u : 0x80u));
+                ++writes;
+            }
+        }
+        if (code == 0xff05) {
+            CHECK(writes == 2 && f.repairs.last.outcome == E::CanOutcome::SUCCEEDED);
+            continue;
+        }
+        if (writes)
+            std::fprintf(stderr, "EMCY %04x, 603F=FF05, %u controlword writes\n", unsigned(code), writes);
+        CHECK(!writes);
+        CHECK(!f.drive.words && !f.drive.edges);
+        CHECK(f.repairs.last.outcome == E::CanOutcome::REFUSED);
+        CHECK(!f.repairs.last.nativeOperation && !std::strcmp(f.repairs.lastStatus.msg, "alarm_emcy_conflict"));
+        CHECK(f.repairs.clearsBoot == 1 && f.repairs.clearsWindow == 1);
+        CHECK(!f.recovery.requestIncident(0, f.nodes, f.now));
+        f.tick(LEAD);
+        CHECK(!f.drive.words && !f.repairs.incidentRead && f.repairs.stage == E::RepairStage::IDLE);
+        CHECK(f.services.node(0)->emcy.errorCode == code);
+    }
+}
 void incidentHistoryIsNeverRepeated() {
     scenario = "an explicit history acquisition gets no repeat permission";
     Fixture f;
@@ -518,6 +558,7 @@ int main() {
     abandonedRepeatHasIndependentReadBudget();
     uncertainMoveStartsOneStop();
     faultLimits();
+    conflictingEmergencyBlocksClear();
     incidentHistoryIsNeverRepeated();
     unresolvedRouteProbe();
     unscheduledCauseHoldsNoWork();

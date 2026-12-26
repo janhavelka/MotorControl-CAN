@@ -43,6 +43,14 @@ bool alarmReport(const L::ReadContext& read, const ProbeMotion& motion) {
            read.target.nodeGeneration == motion.target().nodeGeneration &&
            M::sameBinding(read.target.channel.binding, motion.target().channel.binding);
 }
+const M::CANOPEN::NodeSnapshot* currentEmergency(const M::CANOPEN::SdoClient* services, uint8_t lane,
+                                               const L::ReadTarget& target) {
+    const auto* node = services ? services->node(lane) : nullptr;
+    if (!node || !node->emcyTime.present || node->emcyTime.generation != target.nodeGeneration ||
+        !M::sameBinding(node->route.binding, target.channel.binding))
+        return nullptr;
+    return node;
+}
 }
 CanRuntimeMotion::CanRuntimeMotion(ProbeConsole& console, CanBusOwner& owner, CanRuntimeDetail::IngressState& ingress,
                                    HeadlessJob& job) noexcept
@@ -234,8 +242,13 @@ bool CanRuntimeMotion::start(const CanCommand& c, uint64_t now, CanTerminal& out
     }
     case CanCommandKind::ENABLE: status = console_.requestAction(*m, MotionKind::ENABLE, 0, now, c.deadlineUs); break;
     case CanCommandKind::RELEASE: status = console_.requestAction(*m, MotionKind::RELEASE, 0, now, c.deadlineUs); break;
-    case CanCommandKind::CLEAR_ALARM:
+    case CanCommandKind::CLEAR_ALARM: {
+        // A stored 603F can outlive its alarm. A conflicting EMCY vetoes the reviewed
+        // FF05 attempt. Agreement alone cannot identify the cause or permit a reset.
+        const auto* node = currentEmergency(repairServices_, c.channel, m->target());
         if (!repair) status = refused("explicit_repair_identity_required");
+        else if (node && node->emcy.errorCode && node->emcy.errorCode != 0xff05)
+            status = refused("alarm_emcy_conflict");
         else if (repair->incidentRead || !m->clearReportNamed()) {
             const auto& read = console_.app_.readContext();
             if (!alarmReport(read,*m) || (repair->incidentRead && read.operation != repair->incidentRead))
@@ -243,6 +256,7 @@ bool CanRuntimeMotion::start(const CanCommand& c, uint64_t now, CanTerminal& out
             else status = m->requestPolicyAlarmClear(read,now,c.deadlineUs,repair->ageUs,repair->faultSinceUs);
         } else status = m->requestPolicyAlarmClear(now,c.deadlineUs,repair->ageUs,repair->faultSinceUs);
         break;
+    }
     case CanCommandKind::STOP:
         if (repair) {
             const bool repeat = repair->stage == RepairStage::REPEAT && repair->stopCount >= 2;
@@ -490,9 +504,8 @@ void CanRuntimeMotion::snapshot(uint64_t, CanRuntimeStatus& out) noexcept {
         axis.configured = m && m->current() && (!console_.nodes_ || console_.nodes_->controlled(i));
         axis.fault = (m && (m->session().faultBlocked() || m->enableFaultHold().signal() != L::EnableFaultSignal::NONE)) ||
                      (board_.fault && board_.fault(board_.context, axis.binding));
-        const auto* network = repairServices_ ? repairServices_->node(uint8_t(i)) : nullptr;
-        if (network && network->emcyTime.present && network->emcyTime.generation == target.nodeGeneration &&
-            M::sameBinding(network->route.binding, axis.binding) && network->emcy.errorCode) {
+        const auto* network = currentEmergency(repairServices_, uint8_t(i), target);
+        if (network && network->emcy.errorCode) {
             axis.fault = true;
             axis.faultGeneration = network->emcyCount;
         }

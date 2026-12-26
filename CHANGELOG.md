@@ -26,6 +26,12 @@ and measurements. Repository links describe current `main`.
   `alarmResetRaw` or `positionClearRaw`. Rebuild consumers for the new
   `DriverObservation` fields. No polling or write permission changed.
 
+**Fault recovery in the example firmware**
+
+- The optional clear policy now refuses a reset when the current axis has
+  reported a conflicting nonzero EMCY, even if `603F` still reads FF05.
+  The submitted attempt counts against the configured limits.
+
 **Node commissioning**
 
 - `node-setting confirm before` and `confirm requested` now share two

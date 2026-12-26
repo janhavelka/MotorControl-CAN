@@ -121,6 +121,9 @@ The signed code gives no permission to poll, change the option or infer
 stopping behavior. The same example reads `DriverGroup::ALARM_RESET` and
 `DriverGroup::POSITION_CLEAR` with separate one-use uploads. The raw U16
 values of `2301` and `2302` cannot confirm a reset or establish home.
+Keep the example supervisor's optional clear policy off for unidentified
+or restart-only faults. A conflicting emergency report blocks its reset
+even when `603F` reads FF05. Matching codes alone cannot authorize a clear.
 Enabling can move the shaft at word 7 before a new target.
 
 From a **full checkout**, after the install above:

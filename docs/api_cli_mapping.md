@@ -112,9 +112,12 @@ Prompt 32 adds conditional `prepareClearAlarm` and zero-only
 `prepareSetDevicePosition`, using the installed `nextAction/advanceAction`.
 The [fault/reference guide](fault_reference_actions.md) defines literal writes,
 retained trigger/rearm evidence and the axis-aware `noteActionTransmission`
-overload. Prompt42 installs the corresponding conditional CLI routes. Alarm clear
-explicitly selects CONTROLWORD_BIT7 (default) or OBJECT_2301 through the same typed
-API. Neither route falls back to the other; unsupported device-position values refuse.
+overload. The console's `alarm-clear` uses `CONTROLWORD_BIT7`. The typed API
+and S2 bench can also select `OBJECT_2301` explicitly. Neither method falls
+back to the other. Unsupported device-position values are refused.
+The separate `prepareDriverRead` groups `ALARM_RESET` and `POSITION_CLEAR`
+return raw U16 words via `getDriver` under one-use review. Neither is an
+ordinary console read or an action prerequisite.
 
 Prompt 30 installs profile `getStateInterpretation` in `State.h`, consuming checked
 STATUS and MONITORS reads for explicit documentary comparison.

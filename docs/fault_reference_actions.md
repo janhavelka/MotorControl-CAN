@@ -22,6 +22,14 @@ after separate follow-ups reported release. Withhold both methods for
 unidentified and restart-only faults, even if a stale FF05 remains.
 Preserve the raw EMCY independently of the history count. Never clear history.
 
+The example supervisor's optional clear policy is off by default. Review
+the current incident before supplying a report or requesting `repair incident`.
+At dispatch the supervisor refuses a clear if the latest EMCY for the
+same binding and node generation has a nonzero code other than FF05.
+A stored `603F=FF05` cannot override it. The submitted attempt still
+counts against both limits. Neither a matching code nor an absent EMCY
+identifies the fault. The caller still owns that decision for both methods.
+
 A one-use [action word read](driver_settings.md#ordinary-lifecycle) gives
 only the raw value of `2301` or `2302`. It cannot reconcile a lost write.
 Neither action adds this read or polls the word.
@@ -149,8 +157,10 @@ the console `alarm-clear` and `ProbeMotion::requestAlarmClear`, which name no me
 `OBJECT_2301` stays selectable, and a caller that needs the `2301` writes names it. The scope of the evidence is
 narrow: one firmware (`1000=00040192`, `1009=000C`, `100A=0020`), two specimens, `FF05` only, every clear admitted
 in mode 3 from a released drive. Mode 1 clears, other alarms, other firmwares and OL86-C are unmeasured for either
-method. `OBJECT_2301` on its own can complete in `6041=8010`, `2100=0001`, a report no S2 bench route admits, from which
-only a later `6040` = 0x0080 released the drive; the `2301` method never writes that word.
+method. `OBJECT_2301` can complete in `6041=8010`, `2100=0001`. The current
+[release action](drive_actions.md) has a separate `ALARM_CLEARED` row for
+this case with fresh prerequisites. It sends a single `6040=0080`.
+The `2301` method never sends that word.
 
 `prepareClearAlarm(..., AlarmClearMethod method = CONTROLWORD_BIT7)` and
 `AxisSession::requestClearAlarm(..., method)` choose the reset. The method changes
@@ -213,8 +223,10 @@ drive keeps its `60FF` target. So does running with the alarm clear, a mode
 change, or, while `2100` still reports the alarm, a lost release or running the
 admission did not read as its latch. `2100` alarm still set, or `6041` bit 3 or 7
 still set beside a clear `2100` alarm, keeps the attempt polling until the
-deadline. The same rule completes both methods; the host tests replay trial
-5323's exact report under each.
+deadline. The host test applies the same rule to both methods using
+selected admission and completion fields from 5323. The I/O words and
+final ERRORS reply are synthetic. Trial 5323 used only `2301` and had
+no final ERRORS acquisition.
 
 **Not established.** What `6041=8010` beside `2100=0001` means for torque: both
 specimens report `8037` with `2100=0001` at power-up and held torque then, and
@@ -226,9 +238,9 @@ separate measurement.
 **The state after the clear, and its open transition** (device-reported, node 1,
 2026-11-13, image `abe945b`, route protocol 10). After trial 5323 node 1 kept
 reporting `6041=8010`, `2100=0001`, `6061=3`, `606C=0`, a steady `6064`, `1001=00`,
-`603F=0000`, with `60FF` still the stored `4500`. No bench route admits that report:
-`mode1` refuses it (`why=unreleased`), `stop` refuses it (failure 11), and a velocity
-needs the released report (`8050`/`0011`, or the latched `0015`). An NMT Reset Node
+`603F=0000`, with `60FF` still the stored `4500`. Protocol 10 had no release
+route for this report. `mode1` refused it (`why=unreleased`), `stop` refused it
+(failure 11), and velocity required the released report (`8050`/`0011`, or the latched `0015`). An NMT Reset Node
 changed nothing: the drive sent only its boot-up frame, and the next reads were the
 same. The power-up report is `8037`/`0001` (holding torque) and the released report
 after a `000B` is `8050`/`0011`. Which non-enabling controlword moves this report to
@@ -236,8 +248,10 @@ the released one is the question of the S2 `controlword` route (protocol 11, `TT
 [hardware bench](hardware_bench.md)): one fresh full read with `6041` low bits `000`,
 then exactly one reviewed word, `0000`, `0006`, `000B` or `0080`, and observation
 cycles. Measured with it later on 2026-11-13 ([bench report](reports/2026-11-13_velocity_limits_and_fault_recovery.md)):
-`0000`, `000B` and `0006` changed nothing (trials 5402 to 5404); `0080` released the
-drive at once to `8050`/`0011`, mode and position kept (trial 5405, then 8 of 8).
+`0000`, `000B` and `0006` left the report unchanged (trials 5402 to 5404).
+The first cycle after `0080` in trial 5405 reported `8050`/`0011` with
+unchanged mode and position. Eight further cases reported that pair.
+These observations establish neither mechanical release nor its timing.
 
 ## Rearm and the final zero
 

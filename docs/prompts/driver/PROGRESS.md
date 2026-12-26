@@ -36,8 +36,9 @@ prompt set finishes. Keep S57 displacement and S58 uncertainty open.
 Physical work includes the cancelled mode 1 word-seven trial,
 mode 3 idle release and independent travel and torque measurements.
 Keep the tested host changes separate from physical qualification. [P5](../../reports/P5.md)
-covers the two standalone U16 reads under one-use review. Keep Q20 polling
-closed and the H04 independent capture open.
+covers the two standalone U16 reads under one-use review. The example
+supervisor now refuses a reset on a conflicting current emergency report.
+Keep Q20 polling closed and the H04 independent capture open.
 An unavailable switch fixture or bus recorder affects only the dependent tests.
 
 | ID | Assignment | State | Existing evidence and next result |
@@ -46,7 +47,7 @@ An unavailable switch fixture or bus recorder affects only the dependent tests.
 | P1 | [Enable and stops](P1_enable_stop.md) | Partial | [P1 report](../../reports/P1.md) covers the verified signed `605D` read, stop admission and seven release experiments. Host pass recorded. [Shaft observations](../../bench/20261209-attended/README.md) leave S57 and S58 open. Check word-seven cancellation and mode 3 idle separately. Measure stop travel and holding torque after quick stop and restart. |
 | P2 | [Motion](P2_motion.md) | Blocked | [P2 report](../../reports/P2.md) reviews [019 and 025](../../bench/20261208-attended/runs.zip) separately. All 14 exit tests passed. Host tests cover S22 timing, the seven-field stop age limit and ½ turn/s to 30 rpm. [Record](../../records/lichuan_c_velocity_forward.md) closed. Measure word-seven and user-unit travel with current loop and scale reads, independent cutoff and verified stops. |
 | P3 | [Configuration](P3_configuration.md) | Blocked | [P3 report](../../reports/P3.md) records the host checks and field comparison. [Node 5 heartbeat](../../bench/20261210-attended/runs.zip) left identity unconfirmed. Check isolated recovery, 125/250 kbit/s and restoration before saved-address trials. Two saves in one session still need a budgeted cold comparison. |
-| P5 | [Faults](P5_faults.md) | Blocked | [P5 report](../../reports/P5.md) covers all 11 exit tests, I04 and the [reset inventory](../../reports/prompt_50_fault_evidence.json). [Recovery](../../bench/20261210-attended/runs.zip) required explicit action. Verify a natural fault, shaft and reference effects, post-loss identity and independent CAN ordering. [Stock GCC/Ninja, package and native IDF checks passed](../../reports/P5.md#checks-during-the-audit-review) during the audit review. |
+| P5 | [Faults](P5_faults.md) | Blocked | [P5 review](../../reports/P5.md#resumed-review) covers all 11 exit tests, the conflicting EMCY regression, I04 and the [reset inventory](../../reports/prompt_50_fault_evidence.json). [Recovery](../../bench/20261210-attended/runs.zip) required explicit action. Rerun stock Ninja, package and IDF gates with working subprocess access. Verify a natural fault, shaft and reference effects, post-loss identity and independent CAN ordering. Remote CI deferred. |
 | P4 | [PDO and synchronization](P4_sync.md) | Partial | [Both Shutdown experiments restored](../../bench/20261217-clocked/README.md#second-restoration). Test changed RPDO identifiers. Verify buffering and withdrawal before any common start. |
 | P6 | [Homing and I/O](P6_homing_io.md) | Partial | [Input baseline and host tests](../../reports/prompt_77.md). Check both soft-limit orders and establish a first homing procedure. Switch, output and tuning evidence remains open. |
 | P8 | [Handoff](P8_handoff.md) | Pending | [Minimal mode read](../../../examples/minimal_idf/README.md) builds. Check owner handoff and deferred TWAI submission, exercise the isolated consumer on both drives and publish the supported subset and exclusions. |

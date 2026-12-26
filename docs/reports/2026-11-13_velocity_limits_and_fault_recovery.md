@@ -90,13 +90,17 @@ tolerance. The changing `6064` readings after a release report do not establish 
 | `2301` = 1 then 0 (`prepareClearAlarm`, `OBJECT_2301`, now admitted in mode 3) | Of nine attempts after 5323, eight follow-ups showed clear without release (`6041=8010`, `2100=0001`). FF05 recurred after 5616 at `2201=51200`. |
 | NMT Reset Node to the drive in `8010` | Boot-up frame within about 1 ms; mode, position, `60FF` and the `8010` report unchanged. Not a power-cycle substitute |
 | `6040` = 0x0000, 0x000B or 0x0006 in `8010` | No change (trials 5402 to 5404) |
-| `6040` = 0x0080 in `8010` | Released at once: `8050`, `2100=0011`, mode and position kept (trial 5405; then 8 of 8) |
+| `6040` = 0x0080 in `8010` | The first observation cycle in trial 5405 reported `8050`, `2100=0011`, with mode and position unchanged. Eight further cases reported that pair. Shaft release and timing were unmeasured. |
 | `prepareClearAlarm`, `CONTROLWORD_BIT7` (`6040` = 0x0080 then 0x0000) | Eleven attempts across both drives had separate follow-ups reporting clear and released. Trial 5352 read `2100=0001` then `6041=8050`. Follow-up 5353 reported `8050`/`0011`. |
 | Toggling enable (6, 7, 15) | Not a documented reset; not tried: in mode 3 it starts the motor at the stored `60FF` |
 
-After every recovery the next run was clean (first: node 1, 60 rpm, HALT settled, trial 5343). Recommendation: use the
-controlword method as the recovery; the `2301` method needs the extra `6040` = 0x0080 word afterwards. It became the
-library's default the same afternoon (`8090d85`).
+In [series 61](../bench/20261113-ladder/packed/S0061-n1-L60.tar.xz),
+trial 5342 on node 1 reported a settled HALT after the 60 rpm run.
+Trial 5343 was the separate `p1` read. The controlword
+method became the library's default that afternoon (`8090d85`). The earlier
+recommendation to follow `2301` with `6040=0080` applied to the observed
+`8010/0001` state. The [separate release decision](../fault_reference_actions.md#two-reset-methods)
+requires fresh evidence. Never append that word to the alarm-clear sequence.
 
 ## Library and bench changes made for this session
 
