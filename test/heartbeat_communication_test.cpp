@@ -134,6 +134,19 @@ void candidatesAndEvidence() {
     Fixture good;
     CHECK(good.prepare());
     CHECK(!good.context.requirePreOperational && !good.nmt.known);
+    // S56: a matching period is not a reason to repeat a download. Neither a
+    // disable nor an unmeasured change has a reviewed return path.
+    for (uint16_t period : {0, 500, 1000, 2000, 65535}) {
+        Fixture retained;
+        retained.preOp();
+        retained.baseline.data[0] = 0xe8;
+        retained.baseline.data[1] = 0x03;
+        retained.request.producerTimeRaw = period;
+        const Saved<L::CommunicationContext> untouched(retained.context);
+        CHECK(!retained.prepare());
+        untouched.unchanged(retained.context);
+        CHECK(!retained.context.effectsPossible && !retained.context.transmissionNoted);
+    }
     for (unsigned scenario = 0; scenario < 24; ++scenario) {
         Fixture f;
         const Saved<L::CommunicationContext> saved(f.context);

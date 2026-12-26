@@ -75,6 +75,7 @@ CANOPEN::SdoTransfer work(const NodeSettingContext& c, uint8_t step) {
         t.channel.binding = expectedBinding(c); // The baseline before any notice, the readback after it.
     } else {
         const NodeSettingConfirmation& slot = c.confirmations[step - 4];
+        t.operation = t.request = slot.operation;
         t.channel = slot.target.channel;
         t.deadlineUs = slot.deadlineUs;
     }
@@ -177,7 +178,7 @@ Status prepareNodeSetting(NodeSettingContext& output, const AxisReservation& r, 
 }
 
 Status prepareNodeSettingConfirmation(NodeSettingContext& c, const ReadTarget& candidate, NodeSettingCandidate which,
-                                      uint64_t now, uint64_t deadline) noexcept {
+                                      uint64_t now, uint64_t deadline, uint32_t operation) noexcept {
     if (overlaps(&c, sizeof c, &candidate, sizeof candidate))
         return error(ReadError::OVERLAP, "node-setting confirmation overlaps input");
     const Status s = checked(c, now);
@@ -202,6 +203,7 @@ Status prepareNodeSettingConfirmation(NodeSettingContext& c, const ReadTarget& c
         return error(ReadError::TIME, "confirmation deadline leaves no exchange");
     NodeSettingConfirmation slot;
     slot.candidate = which;
+    slot.operation = operation ? operation : c.operation;
     slot.target = candidate;
     slot.startedUs = now;
     slot.deadlineUs = deadline;

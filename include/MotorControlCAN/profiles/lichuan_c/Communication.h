@@ -361,6 +361,7 @@ constexpr uint8_t NODE_SETTING_CONFIRMATIONS = 2;
 /** One read-only confirmation slot with its own deadline. */
 struct NodeSettingConfirmation {
     NodeSettingCandidate candidate = NodeSettingCandidate::BEFORE; ///< The exact candidate read.
+    uint32_t operation = 0; ///< Session operation for this upload, separate from the retained write.
     ReadTarget target;       ///< The application's switched host route for that candidate.
     uint64_t startedUs = 0;  ///< Supplied preparation time of the slot.
     uint64_t deadlineUs = 0; ///< The slot's own exclusive cutoff.
@@ -467,12 +468,13 @@ Status prepareNodeSetting(NodeSettingContext& output, const AxisReservation& res
  * @param[in] which The candidate it is; REQUESTED is refused for a restored value 0, which has no SDO route.
  * @param[in] nowUs Supplied monotonic time.
  * @param[in] deadlineUs The slot's own exclusive cutoff, with the context's budgets fitting.
+ * @param[in] operation Candidate session operation. Zero reuses the original caller identity.
  * @return Atomic status; INVALID_CONFIG with ReadError::STATE without a terminal write, with an active or
  * no remaining slot, ReadError::TARGET for another route, ReadError::TIME for a short deadline.
  */
 Status prepareNodeSettingConfirmation(NodeSettingContext& context, const ReadTarget& candidate,
                                       NodeSettingCandidate which, uint64_t nowUs,
-                                      uint64_t deadlineUs) noexcept;
+                                      uint64_t deadlineUs, uint32_t operation = 0) noexcept;
 /** Yield the current single native step without admission, replay or I/O.
  * @param[in] context Prepared write, its readback, an active confirmation or a terminal context.
  * @param[in] live Actual same reservation, checked for the write and its readback; a confirmation slot

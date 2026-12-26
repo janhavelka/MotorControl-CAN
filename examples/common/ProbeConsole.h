@@ -586,6 +586,12 @@ class ProbeConsole {
     ProbeSettings* settings_ = nullptr;
     DriveIo* driveIo_ = nullptr;
     ProbeCommissioning* commissioning_ = nullptr;
+    // One released terminal survives destruction of the axis helper during a table rebind.
+    MotorControlCAN::LICHUAN_C::NodeSettingContext releasedNode_;
+    bool nodeConfirmationAvailable_ = false;
+    bool releaseCommissioning() noexcept;
+    MotorControlCAN::Status confirmNode(MotorControlCAN::LICHUAN_C::NodeSettingCandidate which,
+                                        uint64_t now, uint64_t cutoff) noexcept;
     KeptPdoIdentifiers* pdoIdentifiers_ = nullptr; // attachPdoIdentifiers: lent to every commissioning helper.
     /** Save and restore commands this object admitted, per server node 1..127 (prompt 61): the cumulative
      * attempt number of a self-prepared command. A command refused before its first read or request is not

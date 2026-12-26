@@ -122,6 +122,39 @@ bool ProbeConsole::beginNodeEdit(unsigned slot, bool policyOnly) noexcept {
 void ProbeConsole::finishNodeEdit(unsigned slot) noexcept {
     if (runtime_) canRuntimeEndNodeEdit(runtime_->ingress_, slot);
 }
+bool ProbeConsole::releaseCommissioning() noexcept {
+    if (commissioning_->active()) return false;
+    const auto* node = commissioning_->nodeSetting();
+    if (node && nodes_ && node->effectsPossible) {
+        releasedNode_ = *node;
+        nodeConfirmationAvailable_ = node->confirmationsUsed < M::LICHUAN_C::NODE_SETTING_CONFIRMATIONS;
+    }
+    return commissioning_->release();
+}
+M::Status ProbeConsole::confirmNode(M::LICHUAN_C::NodeSettingCandidate which, uint64_t now,
+                                   uint64_t cutoff) noexcept {
+    const auto* held = commissioning_->nodeSetting();
+    if (held && !commissioning_->resumedNode_)
+        return commissioning_->confirmNodeSetting(which, now, cutoff);
+    if (!nodes_ || (!held && !nodeConfirmationAvailable_))
+        return M::Status(M::Err::INVALID_CONFIG, 0, "released_node_setting_required");
+    const auto& original = releasedNode_.reservation.target.channel.binding;
+    const auto& current = commissioning_->target();
+    const auto& binding = current.channel.binding;
+    // RuntimeNodeTable::rebind closes the old reservation and checks the owner's traffic
+    // and service quarantine. A coincident address in another slot is never a successor.
+    if (binding.logicalAxisId != original.logicalAxisId || binding.endpoint.bus != original.endpoint.bus ||
+        binding.endpoint.profile != original.endpoint.profile ||
+        binding.bindingGeneration <= original.bindingGeneration ||
+        nodes_->slotFor(binding.endpoint.address) != int(original.logicalAxisId - 1))
+        return M::Status(M::Err::INVALID_CONFIG, 0, "retired_original_binding_and_rebound_axis_required");
+    const auto identity = app_.requireDeclaredProduct(current, now, cutoff - now);
+    if (!identity) return identity;
+    if (held) return commissioning_->confirmNodeSetting(which, now, cutoff);
+    const auto result = commissioning_->beginNodeConfirmation(releasedNode_, which, now, cutoff);
+    if (result) nodeConfirmationAvailable_ = false;
+    return result;
+}
 void ProbeConsole::dispatchNodes(const ConsoleLine& line, uint64_t now) noexcept {
     auto reject = [&](const char* reason) { error(line.id, line.json, "nodes", reason); };
     if (!nodes_) { reject("node_table_not_attached"); return; }

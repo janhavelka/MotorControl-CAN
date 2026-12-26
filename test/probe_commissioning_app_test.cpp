@@ -5,6 +5,7 @@
 #include "SupervisedTransfer.h"
 #include "ProbeConsole.h"
 #include "ProbeMotion.h"
+#include "RuntimeNodeTable.h"
 #include <MotorControlCAN/profiles/lichuan_c/State.h>
 #include <cstdio>
 #include <cstdlib>
@@ -83,6 +84,7 @@ struct Dictionary {
     // 1, 3 and 7, word 6 also reports released (2100 bit 4) and 15 clears it; a 6060 write shows in 6061.
     bool followWords = false;
     unsigned uploads = 0, downloads = 0;
+    unsigned node = 1;
     Entry& find(uint16_t index, uint8_t subindex = 0) {
         for (Entry& entry : entries)
             if (entry.index == index && entry.subindex == subindex)
@@ -97,14 +99,14 @@ struct Dictionary {
             return false;
         if (request.id == 0x501 || request.id == 0x301) // An RPDO frame (prompt 61): this fake drive takes it silently.
             return false;
-        CHECK(request.id == 0x601 && request.payloadLength == 8);
+        CHECK(request.id == 0x600 + node && request.payloadLength == 8);
         const uint16_t index = uint16_t(request.data[1] | (uint16_t(request.data[2]) << 8));
         Entry& entry = find(index, request.data[3]);
         CHECK(entry.width == 1 || entry.width == 2 || entry.width == 4);
         const bool download = request.data[0] != 0x40;
         const bool selected = fault != Fault::NONE && index == faultIndex &&
                               entry.subindex == faultSubindex && download == faultDownload;
-        reply = OwnerRig::frame(wrongReplyRoute ? 0x582 : 0x581, 8);
+        reply = OwnerRig::frame(wrongReplyRoute ? 0x582 : 0x580 + node, 8);
         reply.data[1] = request.data[1];
         reply.data[2] = request.data[2];
         reply.data[3] = request.data[3];
@@ -174,10 +176,16 @@ struct Rig {
     uint64_t now = 10;
     uint32_t authorization = 0, grantOperation = 0, grantStep = 0;
     unsigned served = 0;
-    Rig()
+    explicit Rig(bool table = false)
         : owner(services, wire.transport(), 151), session(owner),
           commissioning(owner, services, session, current) {
         current.channel = OwnerRig::route();
+        if (table) {
+            current.channel.binding.logicalAxisId = 1;
+            current.channel.binding.endpoint.profile = 1;
+            current.channel.binding.bindingGeneration = 1;
+            current.channel.binding.configurationGeneration = 1;
+        }
         current.nodeGeneration = 11;
         CHECK(services.configure(0, current.channel, true, true));
         C::NetworkRoute network;
@@ -427,8 +435,8 @@ struct ConsoleFixture {
     bool serviceApp = false;
     // attached false: what a shipped image's console sees when its helpers could not be placed (the probe
     // firmware's SelectedAxis block or the S2 bench console's commissioning block, fix round c).
-    explicit ConsoleFixture(bool attached = true)
-        : platform(bytes.callbacks()), app(rig.owner, platform), console(app, rig.owner, platform) {
+    explicit ConsoleFixture(bool attached = true, bool table = false)
+        : rig(table), platform(bytes.callbacks()), app(rig.owner, platform), console(app, rig.owner, platform) {
         CHECK(app.select(rig.current));
         CHECK(console.attachPdoIdentifiers(pdoIdentifiers));
         if (attached)
@@ -1057,6 +1065,7 @@ void consoleSavePreparesItsOwnContext() {
     fixture.drain();
     CHECK(rig.drive.downloads == 0 && saveFrames(rig) == 0 && rig.commissioning.kind() == E::CommissioningKind::NONE);
     const unsigned uploads = rig.drive.uploads;
+    fixture.console.setPersistenceCap(1);
     fixture.command("@702 persistence save parameters");
     fixture.drain(2000);
     fixture.record(702, "\"result\":\"accepted\"");
@@ -1069,6 +1078,16 @@ void consoleSavePreparesItsOwnContext() {
     CHECK(rig.drive.downloads == 1 && saveFrames(rig) == 1 && rig.drive.find(0x2300).raw == 2);
     CHECK(!rig.commissioning.preparing() && rig.commissioning.preparationStatus().isOk());
     CHECK(rig.commissioning.finishBinding(rig.now) && rig.commissioning.release());
+    CHECK(fixture.app.select(rig.current));
+    fixture.command("@703 persistence save parameters");
+    fixture.drain();
+    fixture.record(703, "persistence_cap_reached");
+    CHECK(fixture.console.persistenceAttempts(1) == 1 && rig.drive.uploads == uploads + 17 && saveFrames(rig) == 1);
+    fixture.console.setPersistenceCap(0);
+    fixture.command("@704 persistence save parameters");
+    fixture.drain(2000);
+    fixture.record(704, "ACKNOWLEDGED", true);
+    CHECK(fixture.console.persistenceAttempts(1) == 2 && saveFrames(rig) == 2);
 }
 // A refused or unacknowledged 2300 stays uncertain and is never repeated; a failed prerequisite read ends
 // the save before any write.
@@ -1192,7 +1211,7 @@ void restoreBackupGuard() {
 // Prompt 61: the console's node setting. A line without every prerequisite is refused before any read; a
 // current node or an enabled drive ends at preparation before any TX; then one 2203 download and its readback,
 // whose acknowledgement is not activation. confirm before reads one exact slot (answered, then not answered),
-// confirm requested is refused before TX (this helper owns no switched host route), and no third slot exists.
+// confirm requested is refused without a route switch, and no third slot exists.
 void consoleNodeSetting() {
     ConsoleFixture fixture;
     Rig& rig = fixture.rig;
@@ -1246,6 +1265,7 @@ void consoleNodeSetting() {
     fixture.drain();
     fixture.record(740, "\"ok\":false");
     CHECK(rig.drive.uploads - uploads == 7 && !c.confirmationsUsed);
+    rig.now = c.deadlineUs + 1;
     fixture.command("@741 node-setting confirm before");
     fixture.drain(2000);
     fixture.record(741, "\"outcome\":\"NODE_ANSWERED_ON_BEFORE\"", true);
@@ -1369,6 +1389,96 @@ void consoleNodeSetting() {
     CHECK(next->adoptNodeBaseline(kept) && next->recordedNodeBaseline().raw == 0 &&
           next->recordedNodeBaseline().requestedNode == 5 && next->kind() == E::CommissioningKind::NONE);
     CHECK(rig.drive.uploads + rig.drive.downloads == sent);
+}
+// Exercise the real table's retirement checks. The fake peer is isolated and
+// its identity is acquired separately from either 2203 observation.
+void switchedNodeConfirmation(bool uncertain) {
+    ConsoleFixture fixture(true, true);
+    Rig& rig = fixture.rig;
+    E::RuntimeNodeTable nodes(rig.owner, rig.services, fixture.app);
+    fixture.console.attachNodeTable(nodes);
+    CHECK(rig.session.close());
+    CHECK(fixture.app.openAxis(rig.session, rig.current, L::SettingsModel::CL86_C, rig.now));
+    fixture.serviceApp = true;
+    rig.drive.find(0x2100).raw = 0x11;
+    fixture.command("@780 node-setting set 2 released-state dip=1:0 route-back=2");
+    fixture.drain();
+    fixture.record(780, "node_already_declared");
+    CHECK(!rig.drive.uploads && !rig.drive.downloads);
+    if (uncertain) {
+        rig.drive.fault = Dictionary::Fault::ABORT;
+        rig.drive.faultIndex = 0x2203;
+    }
+    fixture.command("@781 node-setting set 5 released-state dip=1:0 route-back=2");
+    fixture.drain(2000);
+    const auto* written = rig.commissioning.nodeSetting();
+    CHECK(written && written->effectsPossible && written->uncertain == uncertain);
+    const auto write = written->writeEvidence;
+    rig.now = written->deadlineUs + 1;
+    rig.drive.fault = Dictionary::Fault::NONE;
+    fixture.command("@782 nodes rebind 1 5");
+    fixture.drain();
+    fixture.record(782, "node_busy");
+    CHECK(nodes.slotFor(1) == 0 && rig.session.isOpen());
+    fixture.command("@783 node-setting confirm before 500");
+    fixture.drain(2000);
+    fixture.record(783, "NODE_ANSWERED_ON_BEFORE", true);
+    CHECK(written->confirmationsUsed == 1 && written->confirmations[0].startedUs > written->deadlineUs);
+    fixture.release(781);
+    fixture.release(783);
+    fixture.command("@784 nodes rebind 1 2");
+    fixture.drain();
+    fixture.record(784, "\"ok\":false");
+    CHECK(nodes.slotFor(1) == 0 && rig.session.isOpen());
+    fixture.command("@785 nodes rebind 1 5");
+    fixture.drain();
+    fixture.record(785, "\"ok\":true");
+    CHECK(nodes.slotFor(1) < 0 && !rig.session.isOpen() && !fixture.app.selected());
+    rig.drive.node = 5;
+    rig.current.channel = *rig.services.channel(0);
+    rig.current.nodeGeneration = rig.services.node(0)->route.generation;
+    CHECK(fixture.app.select(rig.current));
+    CHECK(fixture.app.openAxis(rig.session, rig.current, L::SettingsModel::CL86_C, rig.now));
+    const auto beforeIdentity = rig.drive.uploads;
+    fixture.command("@786 node-setting confirm requested");
+    fixture.drain();
+    fixture.record(786, "fresh_table_product_identity_required");
+    CHECK(rig.drive.uploads == beforeIdentity);
+    rig.drive.find(0x1018, 2).raw = 99;
+    fixture.command("@787 read identity");
+    fixture.drain(2000);
+    fixture.release(787);
+    fixture.command("@788 node-setting confirm requested");
+    fixture.drain();
+    fixture.record(788, "fresh_table_product_identity_required");
+    CHECK(rig.drive.uploads == beforeIdentity + 9);
+    rig.drive.find(0x1018, 2).raw = 1;
+    fixture.command("@789 read identity");
+    fixture.drain(2000);
+    fixture.release(789);
+    fixture.command("@790 node-setting confirm before");
+    fixture.drain();
+    fixture.record(790, "\"ok\":false");
+    const auto start = rig.now;
+    fixture.command("@791 node-setting confirm requested 800");
+    fixture.drain(2000);
+    fixture.record(791, "NODE_ANSWERED_ON_REQUESTED", true);
+    const auto* c = rig.commissioning.nodeSetting();
+    CHECK(c && c->confirmationsUsed == 2 && c->uncertain == uncertain && c->baseline.known);
+    CHECK(c->writeEvidence.outcome == write.outcome && c->writeEvidence.abortCode == write.abortCode &&
+          c->writeEvidence.transfer.channel.clientToServerId == 0x601 && c->operation == write.transfer.operation);
+    const auto& last = c->confirmations[1];
+    CHECK(last.deadlineUs == start + 800000 && last.evidencePresent && last.raw == (uncertain ? 0 : 5));
+    CHECK(last.evidence.transfer.channel.clientToServerId == 0x605 &&
+          last.evidence.transfer.channel.serverToClientId == 0x585 && last.evidence.transfer.step == 5);
+    L::NodeSettingResult result;
+    CHECK(L::getNodeSetting(*c, result) && result.answeredOnRequested == !uncertain &&
+          result.activation == L::CommunicationRequirement::UNKNOWN);
+    fixture.release(791);
+    fixture.command("@792 node-setting confirm requested");
+    fixture.drain();
+    fixture.record(792, "\"ok\":false");
+    CHECK(rig.drive.uploads == beforeIdentity + 19 && rig.drive.downloads == 1);
 }
 // Prompt 61, decisions 6 and 7: the console's RPDO commands. A line without every prerequisite, an object or an
 // identifier the library refuses, and a send with no confirmed setting are refused before any TX; then the seven
@@ -2281,6 +2391,8 @@ int main() {
     consoleSaveFailuresAreNotRepeated();
     restoreBackupGuard();
     consoleNodeSetting();
+    switchedNodeConfirmation(false);
+    switchedNodeConfirmation(true);
     consoleRpdo();
     consoleRpdoShutdownTrial(true, false);
     consoleRpdoShutdownTrial(false, false);

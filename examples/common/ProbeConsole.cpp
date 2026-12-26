@@ -2726,7 +2726,7 @@ void ProbeConsole::dispatchLocal(const ConsoleLine& line, uint64_t now, size_t i
                  : op->sync          ? originalSync && !sync_->release()
                  : op->commissioning ? originalCommissioning &&
                      ((app_.readContext().kind == L::ReadKind::POSITION_TARGET &&
-                       app_.readContext().state == M::ReadState::ACTIVE) || !commissioning_->release())
+                       app_.readContext().state == M::ReadState::ACTIVE) || !releaseCommissioning())
                  : op->settings      ? originalSettings && !settings_->release()
                  : op->rpdo          ? !owner_.releaseRpdo(op->rpdoId)
                  : op->nmtId.owner   ? !owner_.releaseNmt(op->nmtId)
@@ -3430,14 +3430,13 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             reject("retained_results_full");
             return;
         }
-        // A confirmation follows the write, whose notice moved the helper's target to the next configuration
-        // epoch: the selected axis must still name the same route identifiers.
-        const bool sameRoute =
-            app_.selected() && commissioning_ &&
-            (confirming ? app_.selected()->channel.clientToServerId == commissioning_->target().channel.clientToServerId &&
-                              app_.selected()->channel.serverToClientId ==
-                                  commissioning_->target().channel.serverToClientId
-                        : sameReadTarget(commissioning_->target(), *app_.selected()));
+        // A write may have advanced the helper while the selection still names
+        // its exact prior configuration. Never extend this exception to a rebind.
+        const auto* held = confirming && commissioning_ ? commissioning_->nodeSetting() : nullptr;
+        const bool sameRoute = app_.selected() && commissioning_ &&
+            (sameReadTarget(commissioning_->target(), *app_.selected()) ||
+             (held && !commissioning_->resumedNode_ && held->effectsPossible &&
+              sameReadTarget(held->reservation.target, *app_.selected())));
         if (!sameRoute || app_.readContext().state != M::ReadState::EMPTY || (settings_ && settings_->active()) ||
             (device_ && (device_->monitoring() || device_->discovery().active()))) {
             reject("exact_externally_reviewed_plan_prerequisites_and_handoff_guard_required");
@@ -3445,8 +3444,13 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
         }
         M::Status status;
         if (confirming) {
-            status = commissioning_->confirmNodeSetting(which, now, cutoff);
+            status = confirmNode(which, now, cutoff);
         } else {
+            if (nodes_ && node && node != app_.selected()->channel.binding.endpoint.address &&
+                nodes_->slotFor(node) >= 0) {
+                reject("node_already_declared");
+                return;
+            }
             NodeSettingPlan plan;
             plan.review.dipAttestationRecord = dip;
             plan.review.dipState = uint8_t(dipState);
@@ -3460,6 +3464,7 @@ void ProbeConsole::dispatchDevice(const ConsoleLine& line, uint64_t now) noexcep
             plan.write.responseTimeoutUs = responseTimeout();
             plan.maximumAgeUs = cutoff - now; // The command's own window, console policy.
             status = commissioning_->startNodeSetting(plan, now, cutoff);
+            if (status) nodeConfirmationAvailable_ = false;
         }
         if (!status) {
             rejectStatus(status);

@@ -264,6 +264,33 @@ void lostReplyAndNeitherCandidate() {
     CHECK(h.context.state == L::NodeSettingState::FAILED && h.context.readbackKnown && h.context.readbackRaw == 0 &&
           h.context.uncertain);
 }
+void lateAndConflictingConfirmations() {
+    Fixture f;
+    CHECK(f.prepare());
+    f.write(C::SdoOutcome::TIMEOUT);
+    f.now = f.context.deadlineUs + 1;
+    const auto t = f.candidate(5);
+    const auto which = L::NodeSettingCandidate::REQUESTED;
+    CHECK(L::prepareNodeSettingConfirmation(f.context, t, which, f.now, f.now + 500, 33));
+    const auto first = f.next(t.channel.binding).transfer;
+    CHECK(first.operation == 33 && first.request == 33 && first.step == 4 && first.deadlineUs == f.now + 500);
+    const auto late = terminal(first, f.now, 5, C::SdoOutcome::SUCCESS, 12);
+    f.now += 500;
+    CHECK(L::advanceNodeSetting(f.context, f.reservation, late, f.now));
+    CHECK(f.context.confirmations[0].outcome == M::ReadOutcome::DEADLINE);
+    CHECK(L::prepareNodeSettingConfirmation(f.context, t, which, f.now, f.now + 500, 34));
+    const auto second = f.next(t.channel.binding).transfer;
+    const Saved<L::NodeSettingContext> pending(f.context);
+    CHECK(!L::advanceNodeSetting(f.context, f.reservation, late, f.now));
+    pending.unchanged(f.context);
+    CHECK(L::advanceNodeSetting(f.context, f.reservation,
+        terminal(second, f.now, 6, C::SdoOutcome::SUCCESS, 12), f.now + 2));
+    L::NodeSettingResult result;
+    CHECK(L::getNodeSetting(f.context, result) && result.uncertain && !result.stored &&
+          !result.answeredOnRequested && result.requested == L::NodeSettingAnswer::ANSWERED);
+    CHECK(f.context.operation == 9 && f.context.writeEvidence.transfer.operation == 9 &&
+          f.context.confirmations[1].raw == 6 && result.confirmationsUsed == 2);
+}
 // F-M4 and F-M5: the 2203 baseline before the write, the attested DIP state, and the explicit restore.
 void baselineDipAndRestore() {
     { // A failed baseline read ends the intent before any write: nothing yielded, nothing to confirm.
@@ -379,6 +406,7 @@ int main() {
     refusals();
     writeReadbackAndConfirmation();
     lostReplyAndNeitherCandidate();
+    lateAndConflictingConfirmations();
     baselineDipAndRestore();
     std::printf("node setting: %u checks passed\n", checks);
 }

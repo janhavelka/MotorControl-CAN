@@ -173,7 +173,7 @@ uint32_t ProbeCommissioning::operation() const noexcept {
     case CommissioningKind::PDO:
         return pdo_.operation;
     case CommissioningKind::NODE_SETTING:
-        return node_.operation;
+        return node_.confirmationsUsed ? node_.confirmations[node_.confirmationsUsed - 1].operation : node_.operation;
     case CommissioningKind::RPDO:
         return rpdo_.operation;
     case CommissioningKind::NONE:
@@ -748,16 +748,40 @@ M::Status ProbeCommissioning::submitRpdo(uint8_t number, L::RpdoControlword word
 M::Status ProbeCommissioning::confirmNodeSetting(L::NodeSettingCandidate which, uint64_t now, uint64_t cutoff) noexcept {
     if (kind_ != CommissioningKind::NODE_SETTING || !retained_ || active() || !timeValid(now))
         return refused(M::ReadError::STATE, "a held settled node setting is required");
-    if (which != L::NodeSettingCandidate::BEFORE)
-        return M::Status(M::Err::UNSUPPORTED, static_cast<int32_t>(M::ReadError::TARGET),
-                         "the requested route needs the application's own switched host route and session");
-    if (!reservationCurrent())
-        return refused(M::ReadError::TARGET, "a confirmation runs on the node setting's own session");
-    // The session operation ends at the node setting's cutoff, so that cutoff bounds the slot's own.
-    const uint64_t slotCutoff = cutoff < node_.deadlineUs ? cutoff : node_.deadlineUs;
-    const M::Status armed = L::prepareNodeSettingConfirmation(node_, current_, which, now, slotCutoff);
+    if (!settingReservationCurrent() || !followOwner(now))
+        return refused(M::ReadError::TARGET, "the node setting needs a current, retired route");
+    return beginNodeConfirmation(node_, which, now, cutoff);
+}
+M::Status ProbeCommissioning::beginNodeConfirmation(L::NodeSettingContext& retained, L::NodeSettingCandidate which,
+                                                   uint64_t now, uint64_t cutoff) noexcept {
+    const bool resume = &retained != &node_;
+    L::AxisReservation actual;
+    if ((resume && kind_ != CommissioningKind::NONE) || !usesOwner(owner_) || !timeValid(now) ||
+        !session_.isOpen() || session_.busy() || session_.clearBlocked() || !sessionReservation(actual) ||
+        actual.owner != retained.reservation.owner || actual.model != retained.reservation.model)
+        return refused(M::ReadError::TARGET, "idle candidate session on the same owner required");
+    const int channel = slot();
+    const uint32_t next = session_.nextOperation();
+    if (!next || channel < 0 || !owner_.localTxRetired(uint8_t(channel)))
+        return refused(M::ReadError::STATE, "previous handoff must retire before confirmation");
+    const uint64_t previous = retained.servicedUs;
+    const M::Status armed = L::prepareNodeSettingConfirmation(retained, current_, which, now, cutoff, next);
     if (!armed)
         return armed;
+    if (session_.beginOperation(cutoff, now) != next) {
+        retained.confirmationActive = false;
+        retained.confirmations[--retained.confirmationsUsed] = L::NodeSettingConfirmation();
+        retained.servicedUs = previous;
+        return refused(M::ReadError::STATE, "candidate session cannot start confirmation");
+    }
+    if (resume) {
+        node_ = retained;
+        kind_ = CommissioningKind::NODE_SETTING;
+        retained_ = resumedNode_ = ownerFollowed_ = sessionFollowed_ = true;
+        preparationStatus_ = bindingStatus_ = M::Ok();
+    }
+    live_ = actual;
+    sequence_ = session_.sequence();
     pending_ = withdrawn_ = false;
     lastUs_ = now;
     return M::Ok();
@@ -1071,9 +1095,12 @@ M::Status ProbeCommissioning::service(uint64_t now) noexcept {
         case CommissioningKind::PDO:
             consumed = L::advancePdoConfiguration(pdo_, live_, submittedBinding_, terminal, now);
             break;
-        case CommissioningKind::NODE_SETTING:
-            consumed = L::advanceNodeSetting(node_, live_, terminal, now);
+        case CommissioningKind::NODE_SETTING: {
+            // Correlate with the frozen write reservation even after switching sessions.
+            const L::AxisReservation original = node_.reservation;
+            consumed = L::advanceNodeSetting(node_, original, terminal, now);
             break;
+        }
         case CommissioningKind::RPDO:
             consumed = L::advancePdoConfiguration(rpdo_, live_, submittedBinding_, terminal, now);
             break;
@@ -1316,13 +1343,14 @@ bool ProbeCommissioning::release() noexcept {
         // another value, but one that ended STORED (acknowledged and read back equal on the original route)
         // has written it back, so it is retired: an application keeping a copy can drop it (2026-12-11, the S2
         // console's close refused "baseline" for the rest of the boot). A failed or uncertain restore keeps it.
-        if (!node_.request.restore && node_.baseline.known) {
+        if (!resumedNode_ && !node_.request.restore && node_.baseline.known) {
             recordedBaseline_ = node_.baseline;
             baselineRetired_ = false;
-        } else if (node_.request.restore && node_.state == L::NodeSettingState::STORED && !node_.uncertain) {
+        } else if (!resumedNode_ && node_.request.restore && node_.state == L::NodeSettingState::STORED && !node_.uncertain) {
             recordedBaseline_ = L::NodeSettingBaseline();
             baselineRetired_ = true;
         }
+        resumedNode_ = false;
         new (static_cast<void*>(&node_)) L::NodeSettingContext();
         break;
     case CommissioningKind::RPDO:

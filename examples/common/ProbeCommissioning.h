@@ -203,13 +203,11 @@ class ProbeCommissioning {
      */
     MotorControlCAN::Status startNodeSetting(const NodeSettingPlan& plan, uint64_t nowUs,
                                              uint64_t deadlineUs) noexcept;
-    /** Arm one read-only confirmation slot of the held node setting (prepareNodeSettingConfirmation). This
-     * helper reads only on its own current route, so it confirms BEFORE only; REQUESTED needs the
-     * application's own switched host route and session, which this helper does not own, and is refused
-     * before any TX. Never a switch, scan or replay.
+    /** Arm one read-only slot on the current session. The console can carry a released terminal
+     * to the same axis after an explicit host rebind and an independent identity check.
+     * No implicit switch, scan, write or inference of activation.
      * @param[in] which The candidate. @param[in] nowUs Supplied us.
-     * @param[in] deadlineUs The slot's own cutoff; the node setting's cutoff bounds it, because this
-     * helper's session operation ends there.
+     * @param[in] deadlineUs Exclusive cutoff for the new session operation, independent of the write.
      * @return Local status; service then reads the slot to its terminal.
      */
     MotorControlCAN::Status confirmNodeSetting(MotorControlCAN::LICHUAN_C::NodeSettingCandidate which,
@@ -427,6 +425,8 @@ class ProbeCommissioning {
     // The console can request one priming SYNC and one after a successful 0006 TX.
     // A failed or uncertain transmission consumes its slot. Releasing its result cannot rearm it.
     friend class ProbeConsole;
+    MotorControlCAN::Status beginNodeConfirmation(MotorControlCAN::LICHUAN_C::NodeSettingContext& retained,
+        MotorControlCAN::LICHUAN_C::NodeSettingCandidate which, uint64_t now, uint64_t cutoff) noexcept;
     enum class ShutdownPhase : uint8_t { READY, PRIMING, PRIMED, SUBMITTED, SENT, FINISHED };
     ShutdownPhase shutdownPhase_ = ShutdownPhase::READY;
     uint32_t shutdownGeneration_ = 0;
@@ -474,6 +474,7 @@ class ProbeCommissioning {
     bool withdrawn_ = false;
     bool ownerFollowed_ = false;
     bool sessionFollowed_ = false;
+    bool resumedNode_ = false; // The original helper already handled the restore baseline on release.
     bool snapshotsWithdrawn_ = false;
     bool completionPresent_ = false;
     bool timeValid(uint64_t nowUs) const noexcept;
