@@ -20,12 +20,10 @@ start while physical evidence remains open. AgentCore has its own review history
 
 ## Next ready
 
-[P1](../../reports/P1.md) restored the signed halt option descriptor and
-coverage table after the [objects failure](https://github.com/janhavelka/MotorControl-CAN/actions/runs/51851944623).
-The wrapper passed 205 native tests on the repair. All five
-[CI jobs](https://github.com/janhavelka/MotorControl-CAN/actions/runs/51859640620)
-passed on `1e999b66`, including package and firmware builds.
-Check the new release cases in the next wrapper receipt before package review.
+Continue with [P2 motion](P2_motion.md). [P1](../../reports/P1.md) passed
+independent host review and full local GCC verification on `f6f75210`
+(206 tests, consumers and Doxygen). Remote CI remains deferred until the
+prompt set finishes. Keep S57 displacement and S58 uncertainty open.
 Physical work includes the cancelled mode 1 word-seven trial,
 mode 3 idle release and independent travel and torque measurements.
 Keep the tested host changes separate from physical qualification. P5 retains the two U16 reads.
@@ -34,7 +32,7 @@ An unavailable switch fixture or bus recorder affects only the dependent tests.
 | ID | Assignment | State | Existing evidence and next result |
 | --- | --- | --- | --- |
 | P7 | [Coverage](P7_coverage.md) | COMPLETE | [P7 report](../../reports/P7.md) accounts for 202 entries and 53 manual keys. [Node 1](../../bench/20261103T0118Z-identity1/rx.txt) and [node 2](../../bench/20261103T0118Z-identity2-b/rx.txt) returned one-byte versions and count 5. At inventory time P7 assigned signed `605D` to P1 and unsigned `2301` and `2302` to P5. |
-| P1 | [Enable and stops](P1_enable_stop.md) | Partial | [P1 report](../../reports/P1.md) covers the verified signed `605D` read, stop admission and seven release experiments. [Shaft observations](../../bench/20261209-attended/README.md) leave S57 and S58 open. Check word-seven cancellation and mode 3 idle separately. Measure stop travel and holding torque after quick stop and restart. |
+| P1 | [Enable and stops](P1_enable_stop.md) | Partial | [P1 report](../../reports/P1.md) covers the verified signed `605D` read, stop admission and seven release experiments. Host pass recorded. [Shaft observations](../../bench/20261209-attended/README.md) leave S57 and S58 open. Check word-seven cancellation and mode 3 idle separately. Measure stop travel and holding torque after quick stop and restart. |
 | P2 | [Motion](P2_motion.md) | Partial | [Velocity record](../../records/lichuan_c_velocity_forward.md) closed. Check 8 December runs 019 and 025 separately, establish the S22 schedule and measure user-unit travel. |
 | P3 | [Configuration](P3_configuration.md) | Partial | [Node 5 heartbeat](../../bench/20261210-attended/runs.zip) left activation unconfirmed. Verify route retirement and identity, heartbeat transitions and field retention. |
 | P5 | [Faults](P5_faults.md) | Partial | [Reset inventory](../../reports/prompt_50_fault_evidence.json) reconciled with the full November ladder. Check standalone reads, a lost release reply, reference validity and recovery. |
