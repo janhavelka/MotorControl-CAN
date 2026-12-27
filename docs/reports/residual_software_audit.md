@@ -43,7 +43,7 @@ firmware build input at issue changed after `9a6b31c9`.
 
 **Step 01 is complete.** The six confirmed software problems below have
 existing owners. This pass changed the evidence and assignments only.
-[02](../prompts/driver/02_startup.md) was next at this checkpoint. Earlier measurements and
+[02](https://github.com/janhavelka/MotorControl-CAN/blob/ea106f5926852d7e0948adefe745e20366788833/docs/prompts/driver/02_startup.md) was next at this checkpoint. Earlier measurements and
 the P1 host handoff stand. P7 remains inventory evidence only.
 
 - **Independent review A** followed admission through the owner, startup,
@@ -99,7 +99,7 @@ results and copy before release. Both rules apply here.
 
 | ID and owner | Reproduction at f715fc90 | Required result |
 | --- | --- | --- |
-| S62 follow-up · [03](../prompts/driver/03_recovery.md) | [BenchConsole::arm](../../examples/s2_bench/BenchConsole.cpp) lines 1122–1124 passes `moveAgeUs` even for velocity and ignores failure. [ProbeMotion](../../examples/common/ProbeMotion.cpp) lines 270–283 rejects the copy. Its velocity path at 870–882 then lacks input evidence. See the controlled comparison below. | Apply the operation's age limit. Test equality, one microsecond beyond, failed transfer and previously retained data. Keep the final guard. |
+| S62 follow-up · [03](https://github.com/janhavelka/MotorControl-CAN/blob/ea106f5926852d7e0948adefe745e20366788833/docs/prompts/driver/03_recovery.md) | [BenchConsole::arm](../../examples/s2_bench/BenchConsole.cpp) lines 1122–1124 passes `moveAgeUs` even for velocity and ignores failure. [ProbeMotion](../../examples/common/ProbeMotion.cpp) lines 270–283 rejects the copy. Its velocity path at 870–882 then lacks input evidence. See the controlled comparison below. | Apply the operation's age limit. Test equality, one microsecond beyond, failed transfer and previously retained data. Keep the final guard. |
 | I02 · [11](../prompts/driver/11_guard.md) | Repeated the [paired-event probe](#preparation-checks) against freshly relocated exports. At the same evaluation time, the nonzero EMCY alone blocked with zero enqueues, attempts or sends. Adding the zero one microsecond later gave count 2, code 0, no block, one enqueue, one SDK attempt and one simulated send. `Motion.cpp` failed the expected terminal check. | [HostBus](../../test/bus_consumer/HostBus.h) lines 131–141 uses only the last code. Track unhandled events per binding and generation. Check both preflight and deferred promotion, saturation, a peer event and a single verified zero. The session consumes the application's decision. A deferred permit test alone misses this case. |
 | S13 · [13](../prompts/driver/13_soak.md) | [Soak::formatDump](../../examples/s2_bench/Soak.cpp) lines 1398–1425 checks the end before advancing to the oldest surviving entry. With two and three channels the [same stimuli](#preparation-checks) gave 96 printed and 0 lost, then 61 and 35. With 202 injected frames the indices were 905–907 **and 1075**, loss 167, one end. | Freeze 905–1000. Require only 905–907, 93 losses and one end. Cover exhaustion, abandonment and parsed indices. |
 | S29 · [14](../prompts/driver/14_settlement.md) | In both builds [Soak::begin](../../examples/s2_bench/Soak.cpp) accepted trial 6 while 5 was inactive but unsettled after 20,000 blocked turns. After 2,000 unblocked turns there were zero `SOAK_END` lines. [The registered control](../../test/soak_test.cpp) unblocks first. | Refuse reuse until owned work and output settle. Preserve 5 through its single end, then allow an explicit new trial. Verify the command path separately. |
@@ -149,13 +149,13 @@ Retain these controls for [18](../prompts/driver/18_review.md).
 | S03 | **Fixed.** [preparePosition](../../src/Axis.cpp) checks the equal wrapped endpoint against the integer witness. [equalWrappedOrientation](../../test/axis_test.cpp) covers 72 combinations including ±2⁵³ and the adjacent integers. All integer controls were exact. Binary32 gave 36 exact and 36 atomic `AMBIGUOUS` refusals. | The original 24/24 counts described only the 48 cases near 2²⁵. Preserve both polarities and all paths. This checks preparation only. |
 | R-09 | **Fixed.** [Position comparisons](../../test/position_parameters_test.cpp) set the intent explicitly and check the different endpoints from +7. The RS vector contract passed. | Preserve explicit absolute and relative intent. Zero origin alone hides the default difference. |
 | C-10 | **Fixed.** [ProbeApp](../../examples/common/ProbeApp.cpp) retains the refused step and reason. [Owner tests](../../test/probe_app_test.cpp), console, discovery, smoke and offline evidence tests cover terminal reporting and replay. `RESULTS_FULL` waits within the deadline. | Preserve earlier replies as history. No synthetic owner terminal, retry or miss for a refused field. |
-| S61 | **Fixed.** [Local discard](../../examples/common/ProbeConsoleRecords.cpp) tolerates a stale node generation only on the unique matching route. Record, multi-axis and bench tests cover duplicate selection and disarm holds. | [03](../prompts/driver/03_recovery.md) keeps both COB-IDs, binding and owner checks. Confirm pause005 cleanup separately on a matching fixture. |
-| S2 startup parsers | **Fixed.** [Smoke](../../scripts/s2_smoke.py) and [console](../../scripts/s2_console.py) handle the [single diagnostic](#shared-image-startup). Their tests and console accounting reject lateness, wrong identity, extra output and duplicate diagnostics. | [02](../prompts/driver/02_startup.md) preserves the deadline and quiet interval. Actual boot on the selected shared image remains unmeasured. |
+| S61 | **Fixed.** [Local discard](../../examples/common/ProbeConsoleRecords.cpp) tolerates a stale node generation only on the unique matching route. Record, multi-axis and bench tests cover duplicate selection and disarm holds. | [03](https://github.com/janhavelka/MotorControl-CAN/blob/ea106f5926852d7e0948adefe745e20366788833/docs/prompts/driver/03_recovery.md) keeps both COB-IDs, binding and owner checks. Confirm pause005 cleanup separately on a matching fixture. |
+| S2 startup parsers | **Fixed.** [Smoke](../../scripts/s2_smoke.py) and [console](../../scripts/s2_console.py) handle the [single diagnostic](#shared-image-startup). Their tests and console accounting reject lateness, wrong identity, extra output and duplicate diagnostics. | [02](https://github.com/janhavelka/MotorControl-CAN/blob/ea106f5926852d7e0948adefe745e20366788833/docs/prompts/driver/02_startup.md) preserves the deadline and quiet interval. Actual boot on the selected shared image remains unmeasured. |
 | S31, S74 | **Unmeasured cause.** [StartupChecks](../../examples/common/StartupChecks.cpp) waits for storage before starting the lane budget. A retained discovery explains the synthetic 138 s wait only. In [727](../bench/20261210-attended/runs.zip) `322-p1-show` records reservation refusal. In 735 a held read appears separately. | 02 must identify the owner, worker progress, wait start, last handoff and retained identity. Releasing a fake result cannot establish why image A stalled. |
 | S74 notification loss | **Fixed.** `StartupChecks::begin` refuses unread loss, return, reboot and peer-stop masks. [Startup tests](../../test/startup_checks_test.cpp) cover preservation and consumption. | 02 checks expiry, a busy peer and exactly one peer-stop request. |
 | S32 | **Unmeasured.** [espCanResetTest](../../examples/common/EspCanRuntime.cpp) checks panic configuration and subscription. The [compile fixture](../../examples/probe_idf/sdkconfig.stopline_compile) and unavailable-path tests cannot show reset behavior. | 02 separates the host guards from a later attended panic, boot classification and no-replay observation. |
 | S35, S59 | **Narrowed.** [080 and 115](../bench/20261205-p66/runs.zip) both have `reset=false` and `power_on raw=1`. [592 and 594](../bench/20261210-attended/runs.zip) record renewed silence, with an intervening episode. [CanRuntimeMotion::idle](../../examples/common/CanRuntimeMotion.cpp) checks `restartOwed` and 593 closed the console. A cable cause is unsupported. | 02 keeps the reset and controller cases separate. Correlate supply, connector, reset and bus observations at the next occurrence. |
-| M15, S55 | **Fixed** in the [individual stop paths](#wired-stop). [Console dispatch](../../examples/common/ProbeConsoleRuntime.cpp), `StopLine` and watchdog tests cover invalidation, failed writes, permit and age. **Missing test** for the combination under pressure. | [04](../prompts/driver/04_stop.md) must interleave a deferred release with a later trip. [ESP service](../../examples/common/EspProbeMain.cpp) skips console service on a latched clock failure. Check local STOP and withheld WDI separately from live-service group outcomes. Measure polarity, WDO, DI response, loaded latency and rearm independently. |
+| M15, S55 | **Fixed** in the [individual stop paths](#wired-stop). [Console dispatch](../../examples/common/ProbeConsoleRuntime.cpp), `StopLine` and watchdog tests cover invalidation, failed writes, permit and age. **Missing test** for the combination under pressure. | [04](https://github.com/janhavelka/MotorControl-CAN/blob/ea106f5926852d7e0948adefe745e20366788833/docs/prompts/driver/04_stop.md) must interleave a deferred release with a later trip. [ESP service](../../examples/common/EspProbeMain.cpp) skips console service on a latched clock failure. Check local STOP and withheld WDI separately from live-service group outcomes. Measure polarity, WDO, DI response, loaded latency and rearm independently. |
 | S15 | **Fixed.** [The one-shot map](../../examples/s2_bench/main/main.cpp) uses the [bounded reservation](#bench-grants). `pdo_experiment` admits at 10010 after 10009, refuses 23 slots, and `device_evidence` preserves 12000 through typed identity reads. | 13 preserves these tests. [24](../prompts/driver/24_sync.md) retains any same-boot live mapping and restoration proof. |
 
 ### Recovery and the S62 workload
@@ -460,7 +460,7 @@ records fit in 506 and 494 bytes including LF against a 511-byte limit.
 The recheck used GCC 15.2, Ninja, Release and `-Werror` in
 `BUILD=.build/recheck12`. `cmake --build BUILD --parallel 3` passed.
 `ctest --test-dir BUILD/test -N -R '^(...)$'` listed all nine
-[required cases](../prompts/driver/02_startup.md#exit). With their names
+[required cases](https://github.com/janhavelka/MotorControl-CAN/blob/ea106f5926852d7e0948adefe745e20366788833/docs/prompts/driver/02_startup.md#exit). With their names
 joined by `|`, `ctest --test-dir BUILD/test -R '^(...)$' --no-tests=error --output-on-failure -j 2`
 passed all nine after the passive window fix. The same selection method
 covered the following additional cases in `BUILD` or `BUILD/test`.
@@ -545,7 +545,7 @@ no push runs on these commits. Exact-commit CI stays [deferred](../prompts/START
 - `cmake --build BUILD --parallel 5` and
   `ctest --test-dir BUILD -R '^(...)$' --no-tests=error --output-on-failure -j 3`
   passed on GCC 15.1 Release after the last runner corrections. `-N`
-  confirmed all nine [requested cases](../prompts/driver/02_startup.md#exit).
+  confirmed all nine [requested cases](https://github.com/janhavelka/MotorControl-CAN/blob/ea106f5926852d7e0948adefe745e20366788833/docs/prompts/driver/02_startup.md#exit).
   All 24 tests passed with the additional cases below. Join the names with `|`.
 
 ```text
@@ -574,12 +574,12 @@ s2_soak_transcript s2_trial_transcript probe_console firmware_build_contract dis
   the installed AgentCore 0.8.1 and registered 0.9.0 loaders agreed on
   25 selectable files, 01 and 02 complete and `03_recovery.md` next.
 
-**Host step 02 complete.** [03](../prompts/driver/03_recovery.md) is next.
+**Host step 02 complete.** [03](https://github.com/janhavelka/MotorControl-CAN/blob/ea106f5926852d7e0948adefe745e20366788833/docs/prompts/driver/03_recovery.md) is next.
 No driver package changed qualification status.
 
 ## 03
 
-The [recovery assignment](../prompts/driver/03_recovery.md) started on
+The [recovery assignment](https://github.com/janhavelka/MotorControl-CAN/blob/ea106f5926852d7e0948adefe745e20366788833/docs/prompts/driver/03_recovery.md) started on
 clean, synchronized `main` at `dfa9df40`. The velocity refusal in [01](#01) still
 reproduced. Step 02 changed startup and owner diagnostics, without changing
 the bench's limit copy. All new traffic counts below are host handoffs.
@@ -764,7 +764,7 @@ service gaps. Verify restoration on both axes at the end.
 
 ### Independent recovery recheck at 3270f90e
 
-Reopened the [original assignment](../prompts/driver/03_recovery.md)
+Reopened the [original assignment](https://github.com/janhavelka/MotorControl-CAN/blob/ea106f5926852d7e0948adefe745e20366788833/docs/prompts/driver/03_recovery.md)
 and compared its changes with the current consumers. Rechecked runs
 330, 331 and 348 and the pause005, cycle 4 and resume captures in
 the [attended archive](../bench/20261210-attended/README.md).
@@ -900,7 +900,7 @@ Read-only checks with AgentCore 0.8.1 and the registered 0.9.0 loader
 agreed on order, dependencies, 25 selectable paths, three completion
 marks and `04_stop.md` next.
 
-**Host step 03 complete.** [04](../prompts/driver/04_stop.md) is next.
+**Host step 03 complete.** [04](https://github.com/janhavelka/MotorControl-CAN/blob/ea106f5926852d7e0948adefe745e20366788833/docs/prompts/driver/04_stop.md) is next.
 No driver package changed qualification status.
 
 ## 04
@@ -1069,7 +1069,7 @@ is part of this host result. Never load the synthetic fixture on a board.
 
 ### Independent stop recheck at 3270f90e
 
-Replayed the [original cases](../prompts/driver/04_stop.md) on host
+Replayed the [original cases](https://github.com/janhavelka/MotorControl-CAN/blob/ea106f5926852d7e0948adefe745e20366788833/docs/prompts/driver/04_stop.md) on host
 fakes. Three more failures reproduced.
 
 - An expired release at 500 µs could be followed by a successful
@@ -1191,13 +1191,13 @@ checks of AgentCore 0.8.1 and the registered 0.9.0 loader agreed on
 `python scripts/check_promptset.py --check-git-ref INDEX` after staging,
 then the same artifact check on `HEAD` after commit.
 
-**Host step 04 complete.** [05](../prompts/driver/05_inputs.md) is next.
+**Host step 04 complete.** [05](https://github.com/janhavelka/MotorControl-CAN/blob/ea106f5926852d7e0948adefe745e20366788833/docs/prompts/driver/05_inputs.md) is next.
 No live procedure or runner was started. P6 remains partial.
 
 ## Numbered plan handoff
 
 The [single plan](../prompts/driver/PROGRESS.md#next-ready) replaces the
-two selections at `bc60d1a9`. [01](../prompts/driver/01_claims.md) was the first assignment.
+two selections at `bc60d1a9`. [01](https://github.com/janhavelka/MotorControl-CAN/blob/ea106f5926852d7e0948adefe745e20366788833/docs/prompts/driver/01_claims.md) was the first assignment.
 Steps 01–19 carry forward the host assignments in order. Steps 20–26
 retain P1, P2, P3, P5, P4, P6 and P8. P7 stays complete as an inventory.
 [Earlier filenames and checkpoints](../prompts/driver/README.md#earlier-paths)
@@ -1256,7 +1256,7 @@ or queue stage was run as an assignment.
   verification coverage. P1–P5 have host results with separate physical
   limits. Keep the [P2 velocity record](P2.md#host-admission-and-independent-review)
   closed and [P4 shared quick stop](P4.md#stops-and-m16) excluded.
-- [03](../prompts/driver/03_recovery.md) distinguishes
+- [03](https://github.com/janhavelka/MotorControl-CAN/blob/ea106f5926852d7e0948adefe745e20366788833/docs/prompts/driver/03_recovery.md) distinguishes
   generation changes from optional age limits. The console passes the
   move age to the limit setter on both paths. The [step 01 reproduction](#01) now confirms
   a false velocity refusal with unequal ages. [12](../prompts/driver/12_integration.md)

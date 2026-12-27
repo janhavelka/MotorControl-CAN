@@ -85,7 +85,7 @@ Run live procedures only in a separate [attended session](../COMMON.md#current-b
    request ordering and duplicates, or record the missing capture. D14's
    accepted ordering premise and host tests cannot supply this evidence.
 
-For S62 verify the boundary with [stage 03](03_recovery.md).
+For S62 verify the boundary with [stage 03](../../reports/residual_software_audit.md#03).
 After resynchronization, a stale input or limit snapshot must still
 prevent a move. Require a fresh, authorized acquisition for the current
 binding and generation before a new request can be considered. Check a

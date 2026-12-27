@@ -1,7 +1,7 @@
 # 15 Measure capacity and retained storage
 
 Follow the [queue](README.md) and [common rules](../COMMON.md). Use the
-[dispositions](../../reports/residual_software_audit.md#01) from [stage 01](01_claims.md).
+[dispositions](../../reports/residual_software_audit.md#01) from stage 01.
 Measure storage offline with host tests and compile-only
 builds. Target-specific optimization belongs to the [platform](../optional/README.md).
 

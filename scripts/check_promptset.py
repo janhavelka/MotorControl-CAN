@@ -215,6 +215,13 @@ HOST_STEPS = {
     "19": ("P8c", ("10", "12", "09", "18")),
 }
 DRIVER_STEPS = {"20": "P1", "21": "P2", "22": "P3", "23": "P5", "24": "P4", "25": "P6", "26": "P8"}
+RETIRED_HOST = {
+    "01": "01_claims.md", "02": "02_startup.md", "03": "03_recovery.md",
+    "04": "04_stop.md", "05": "05_inputs.md", "06": "06_limits.md",
+}
+HOST_ARCHIVE = ("https://github.com/janhavelka/MotorControl-CAN/blob/"
+                "ea106f5926852d7e0948adefe745e20366788833/docs/prompts/driver/")
+ACTIVE_HOST = tuple(key for key in HOST_STEPS if key not in RETIRED_HOST)
 
 
 def runner_progress_errors(text, states):
@@ -246,8 +253,8 @@ def manifest_errors(plan):
     """Check both phases before interpreting any package keys or paths."""
     items = plan.get("prompts") if isinstance(plan, dict) else None
     if (not isinstance(items, list) or not all(isinstance(item, dict) for item in items)
-            or [item.get("id") for item in items] != [*HOST_STEPS, *DRIVER_STEPS]):
-        return ["Expected all host stages and seven remaining CL86-C driver packages in execution order"]
+            or [item.get("id") for item in items] != [*ACTIVE_HOST, *DRIVER_STEPS]):
+        return ["Expected active host stages and seven remaining CL86-C driver packages in execution order"]
     if type(plan.get("version")) is not int or plan["version"] != 4 or plan.get("scope") != "CL86-C":
         return ["Expected version 4 and CL86-C scope"]
     errors = []
@@ -284,29 +291,56 @@ def host_errors(folder, items):
         return ["Host stage rows must match manifest order"]
 
     parents = {"P6": "25_homing_io.md", "P8": "26_handoff.md"}
-    filenames = {item["id"]: item.get("file") for item in items}
+    assignments = {item["id"]: item for item in items}
+    reports = folder.parent.parent / "reports"
     inputs = {}
+    targets = {}
     states = {}
-    for item, (key, link, state, evidence) in zip(items, rows):
+    for key, link, state, evidence in rows:
+        prior, required = HOST_STEPS[key]
+        parent = parents.get(prior[:2])
+        report = reports / (prior[:2] + ".md" if parent else "residual_software_audit.md")
+        if (state not in {"Pending", "In progress", "Partial", "Blocked", "COMPLETE"} or not evidence
+                or marked.match(evidence)):
+            errors.append(key + ": invalid host status or missing next action")
+        if state == "COMPLETE" and ((report, key) not in set(evidence_links(progress, evidence, reports))
+                                    or not has_stage_evidence(read(report), key)):
+            errors.append(key + ": host completion requires its own linked report section")
+
+        # Completed inputs are consumed through their reports. Keep their transitive
+        # dependencies in the final audit even after the runner stops listing them.
+        direct = set(required).intersection(RETIRED_HOST)
+        if key in assignments:
+            deps = assignments[key].get("depends_on")
+            if (not isinstance(deps, list) or
+                    any(not isinstance(d, str) or d not in inputs or d in RETIRED_HOST for d in deps)
+                    or len(set(deps)) != len(deps)):
+                errors.append(key + ": expected distinct earlier stage inputs")
+            else:
+                direct.update(deps)
+        if direct != set(required):
+            errors.append(key + ": required direct inputs differ from the stage contract")
+        inputs[key] = direct.union(*(inputs[dep] for dep in direct))
+
+        if key in RETIRED_HOST:
+            targets[key] = f"../../reports/{report.name}#{key}"
+            original = HOST_ARCHIVE + RETIRED_HOST[key]
+            if state != "COMPLETE" or not re.fullmatch(r"\[[^]]+\]\(" + re.escape(original) + r"\)", link):
+                errors.append(key + ": retired step needs COMPLETE and its pinned original assignment link")
+            if parent and f"]({targets[key]})" not in read(folder / parent):
+                errors.append(key + ": parent must link the completed host result")
+            continue
+
+        item = assignments[key]
         name, title = item.get("file"), item.get("title")
+        targets[key] = name
         if not isinstance(name, str) or not re.fullmatch(key + r"_[a-z0-9_]+\.md", name):
             errors.append(key + ": invalid host filename")
             continue
-        prior, required = HOST_STEPS[key]
         states[name] = state
-        kind = "audit" if key in {"01", "09", "18"} else "work"
+        kind = "audit" if key in {"09", "18"} else "work"
         if item.get("archived", False) is not False or item.get("kind") != kind:
             errors.append(key + ": keep the host stage selectable with kind " + kind)
-        deps = item.get("depends_on")
-        if (not isinstance(deps, list) or any(not isinstance(d, str) or d not in inputs for d in deps)
-                or len(set(deps)) != len(deps) or (key != "01" and not deps)):
-            errors.append(key + ": expected distinct earlier stage inputs")
-            deps = []
-        inputs[key] = set(deps)
-        if inputs[key] != set(required):
-            errors.append(key + ": required direct inputs differ from the stage contract")
-        for dep in deps:
-            inputs[key].update(inputs[dep])
         body = read(folder / name)
         if (not isinstance(title, str) or not title.startswith(key + " ")
                 or not body.startswith("# " + title + "\n")
@@ -320,23 +354,13 @@ def host_errors(folder, items):
         if "`## " + key + "`" not in sections[-1]:
             errors.append(key + ": exit must name its numbered report section")
         for dep in required:
-            if f"]({filenames[dep]})" not in body:
+            if f"]({targets[dep]})" not in body:
                 errors.append(key + ": missing link to direct input " + dep)
-        parent = parents.get(prior[:2])
         if parent:
             package = read(folder / parent)
             if ("](" + parent + ")" not in body
                     or "](" + name + ")" not in package):
                 errors.append(key + ": missing two-way driver assignment")
-        if (state not in {"Pending", "In progress", "Partial", "Blocked", "COMPLETE"} or not evidence
-                or marked.match(evidence)):
-            errors.append(key + ": invalid host status or missing next action")
-        if state == "COMPLETE":
-            reports = folder.parent.parent / "reports"
-            report = reports / (prior[:2] + ".md" if parent else "residual_software_audit.md")
-            if ((report, key) not in set(evidence_links(progress, evidence, reports))
-                    or not has_stage_evidence(read(report), key)):
-                errors.append(key + ": host completion requires its own linked report section")
     if set(HOST_STEPS) - {"18", "19"} != inputs.get("18") or "18" not in inputs.get("19", set()):
         errors.append("Host steps: audit all work before the candidate handoff")
     errors.extend(runner_progress_errors(table, states))
@@ -683,8 +707,10 @@ def main():
     problems = manifest_errors(active)
     errors.extend(problems)
     steps = [] if problems else active["prompts"]
-    stages, packages = steps[:len(HOST_STEPS)], steps[len(HOST_STEPS):]
-    counts["software_stages"] = len(stages)
+    stages, packages = steps[:len(ACTIVE_HOST)], steps[len(ACTIVE_HOST):]
+    counts["software_stages"] = len(HOST_STEPS)
+    counts["active_host_stages"] = len(stages)
+    counts["retired_host_stages"] = len(RETIRED_HOST)
     counts["driver_packages"] = len(packages)
     if not problems:
         errors.extend(host_errors(driver, stages))

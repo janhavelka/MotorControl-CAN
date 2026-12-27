@@ -135,6 +135,8 @@ class PromptSequenceTests(unittest.TestCase):
         self.assertEqual(result["counts"]["superseded_stages"], 21)
         self.assertEqual(result["counts"]["driver_packages"], 7)
         self.assertEqual(result["counts"]["software_stages"], 19)
+        self.assertEqual(result["counts"]["retired_host_stages"], 6)
+        self.assertEqual(result["counts"]["active_host_stages"], 13)
         # Family reference packs added on 2026-11-19 (docs/reference/<pack>/SOURCES.json), plus
         # the two canopen_supervision records added on 2026-12-15.
         self.assertEqual(result["counts"]["hashed_artifacts"], 340)
@@ -317,14 +319,14 @@ class PromptSequenceTests(unittest.TestCase):
 
     def test_platform_scope_is_separate(self):
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
-        plan["prompts"][19]["v2"].append(67)
+        next(p for p in plan["prompts"] if p["id"] == "20")["v2"].append(67)
         self.assert_rejected({SEQUENCE: json.dumps(plan)}, "Keep platform-only work outside the driver")
 
     def test_unified_manifest_requires_both_phases_in_order(self):
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
         plan["prompts"][0], plan["prompts"][1] = plan["prompts"][1], plan["prompts"][0]
-        self.assert_rejected({SEQUENCE: json.dumps(plan)}, "all host stages and seven remaining")
-        self.assert_rejected({SEQUENCE: "[]"}, "all host stages and seven remaining")
+        self.assert_rejected({SEQUENCE: json.dumps(plan)}, "active host stages and seven remaining")
+        self.assert_rejected({SEQUENCE: "[]"}, "active host stages and seven remaining")
 
     def test_no_second_host_queue(self):
         stale = PROMPTS / "software_completion/SEQUENCE.json"
@@ -333,7 +335,7 @@ class PromptSequenceTests(unittest.TestCase):
     def test_renumbering_keeps_report_owners_and_phases(self):
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
         self.assertFalse(CHECKER.manifest_errors(plan))
-        for key, edit in (("01", {"id": 1}), ("03", {"legacy_id": "SC04"}),
+        for key, edit in (("07", {"id": 7}), ("08", {"legacy_id": "SC04"}),
                           ("19", {"phase": "qualification"}), ("20", {"phase": "host"}),
                           ("23", {"legacy_id": "P4"}), ("26", {"id": "25"})):
             with self.subTest(key=key, edit=edit):
@@ -342,32 +344,50 @@ class PromptSequenceTests(unittest.TestCase):
 
     def test_host_stage_selection_and_audit_inputs(self):
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
-        self.assertFalse(CHECKER.host_errors(SEQUENCE.parent, plan["prompts"][:19]))
+        stages = [p for p in plan["prompts"] if p["phase"] == "host"]
+        self.assertFalse(CHECKER.host_errors(SEQUENCE.parent, stages))
         for edit in ({"version": True}, {"version": 2}, {"scope": "Driver"}):
             self.assertIn("version 4", " ".join(CHECKER.manifest_errors(dict(plan, **edit))))
         for key, edit, error in (
-                ("02", {"file": "../driver/23_faults.md"}, "invalid host filename"),
+                ("07", {"file": "../driver/23_faults.md"}, "invalid host filename"),
                 ("09", {"kind": "work"}, "selectable with kind audit"),
                 ("10", {"archived": True}, "keep the host stage selectable"),
-                ("02", {"depends_on": ["02"]}, "earlier stage inputs"),
+                ("07", {"depends_on": ["07"]}, "earlier stage inputs"),
                 ("10", {"depends_on": ["12"]}, "earlier stage inputs"),
-                ("04", {"depends_on": ["missing"]}, "earlier stage inputs"),
-                ("04", {"depends_on": ["01", "01"]}, "distinct earlier"),
-                ("06", {"depends_on": ["05"]}, "required direct inputs"),
-                ("07", {"depends_on": ["01"]}, "required direct inputs"),
+                ("09", {"depends_on": ["missing"]}, "earlier stage inputs"),
+                ("09", {"depends_on": ["07", "07"]}, "distinct earlier"),
+                ("09", {"depends_on": ["07"]}, "required direct inputs"),
+                ("07", {"depends_on": ["06"]}, "earlier stage inputs"),
                 ("11", {"depends_on": ["01"]}, "required direct inputs"),
                 ("12", {"depends_on": ["10", "03"]}, "required direct inputs"),
-                ("12", {"depends_on": ["10", "11"]}, "required direct inputs"),
-                ("13", {"depends_on": ["01"]}, "required direct inputs"),
+                ("12", {"depends_on": ["10", "11", "03"]}, "earlier stage inputs"),
+                ("13", {"depends_on": ["08"]}, "required direct inputs"),
                 ("14", {"depends_on": ["03"]}, "required direct inputs"),
                 ("16", {"depends_on": ["01"]}, "required direct inputs"),
                 ("17", {"depends_on": ["13", "15"]}, "required direct inputs"),
                 ("18", {"depends_on": ["12"]}, "audit all work"),
                 ("19", {"depends_on": ["12"]}, "audit all work")):
             with self.subTest(key=key, edit=edit):
-                modified = [dict(row, **edit) if row["id"] == key else row for row in plan["prompts"]]
-                errors = CHECKER.host_errors(SEQUENCE.parent, modified[:19])
+                modified = [dict(row, **edit) if row["id"] == key else row for row in stages]
+                errors = CHECKER.host_errors(SEQUENCE.parent, modified)
                 self.assertIn(error, " ".join(errors))
+
+    def test_retired_hosts_keep_evidence_outside_the_queue(self):
+        plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
+        self.assertEqual([p["id"] for p in plan["prompts"] if not p.get("archived")],
+                         [f"{i:02}" for i in range(7, 27) if i != 20])
+        plan["prompts"].insert(0, {"id": "06", "file": "06_limits.md"})
+        self.assertTrue(CHECKER.manifest_errors(plan))
+        progress = SEQUENCE.parent / "PROGRESS.md"
+        body = progress.read_text(encoding="utf-8")
+        for edit in (body.replace("06_limits.md", "05_inputs.md"),
+                     body.replace("| COMPLETE |", "| Pending |", 1)):
+            self.assert_rejected({progress: edit}, "retired step needs COMPLETE")
+        for path, message in ((progress, "06: host completion requires its own linked report section"),
+                              (SEQUENCE.parent / "07_homing.md", "missing link to direct input 06"),
+                              (SEQUENCE.parent / "25_homing_io.md", "parent must link the completed host result")):
+            edit = path.read_text(encoding="utf-8").replace("P6.md#06)", "P6.md#05)")
+            self.assert_rejected({path: edit}, message)
 
     def test_software_stage_completion_is_separate_from_bench_qualification(self):
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
@@ -375,12 +395,18 @@ class PromptSequenceTests(unittest.TestCase):
             docs = Path(temporary).resolve() / "docs"
             queue = docs / "prompts/driver"
             shutil.copytree(SEQUENCE.parent, queue)
-            stages = plan["prompts"][:19]
+            stages = [p for p in plan["prompts"] if p["phase"] == "host"]
             reports = docs / "reports"
             reports.mkdir()
             progress = queue / "PROGRESS.md"
             # Keep this fixture independent of later edits to the real progress rows.
             rows = ["| ID | Assignment | State | Evidence |", "| --- | --- | --- | --- |"]
+            for key, filename in CHECKER.RETIRED_HOST.items():
+                name = "P6.md" if key in {"05", "06"} else "residual_software_audit.md"
+                rows.append(f"| {key} | [{key}]({CHECKER.HOST_ARCHIVE}{filename}) | COMPLETE | "
+                            f"[result](../../reports/{name}#{key}) |")
+                with (reports / name).open("a", encoding="utf-8") as report:
+                    report.write(f"## {key}\n\nRetained host evidence.\n")
             rows.extend("| {id} | [{id}]({file}) | Pending | Review |".format(**p) for p in stages)
             pending = "\n".join(rows)
 
@@ -393,8 +419,8 @@ class PromptSequenceTests(unittest.TestCase):
             for marker in ("CLOSED", "\ufeffCOMPLETE", "CLOSED\u00e9"):
                 self.assertIn("host status", validate(pending.replace("Review", marker, 1)))
             self.assertIn("host status", validate(pending.replace("Pending", "COMPLETE later", 1)))
-            self.assertIn("assignment link", validate(pending.replace("01_claims.md", "02_startup.md", 1)))
-            hidden = pending + "\n## Driver qualification\n| Other | [Host](01_claims.md) | COMPLETE | OK |"
+            self.assertIn("assignment link", validate(pending.replace("07_homing.md", "08_outputs.md", 1)))
+            hidden = pending + "\n## Driver qualification\n| Other | [Host](07_homing.md) | COMPLETE | OK |"
             self.assertIn("AgentCore completion hint", validate(hidden))
             for item in stages:
                 key = item["id"]
@@ -404,24 +430,26 @@ class PromptSequenceTests(unittest.TestCase):
                 link = f"[evidence](../../reports/{name}#{key})"
                 done = re.sub(r"^(\| " + key + r" \| [^|]+ \| ).*$", r"\g<1>COMPLETE | " + link + " |",
                               pending, flags=re.M)
+                initial = report.read_text(encoding="utf-8") if report.exists() else ""
                 self.assertIn("own linked report section", validate(done))
                 for body in (f"## {key}\n\n## Next\nOther work", f"```\n## {key}\nExample\n```",
                              f"## {key}\n\n  ## Next\nOther work", f"## {key}\n### Empty",
                              f"## {key} `example`\nOther work", f"## {key}\n# New\nOther work"):
-                    report.write_text(body, encoding="utf-8")
+                    report.write_text(initial + body, encoding="utf-8")
                     self.assertIn("own linked report section", validate(done))
-                report.write_text(f"## {key}\n\nReviewed host evidence.\n", encoding="utf-8")
+                report.write_text(initial + f"## {key}\n\nReviewed host evidence.\n", encoding="utf-8")
                 self.assertIn("own linked report section", validate(done.replace("#" + key, "#other")))
                 self.assertEqual(validate(done), "")
                 self.assertTrue(CHECKER.completion_errors(queue, owner, link))
-            stage = queue / "03_recovery.md"
+                report.write_text(initial, encoding="utf-8")
+            stage = queue / "09_review.md"
             original = stage.read_text(encoding="utf-8")
             stage.write_text(original.replace("## Exit", "## End"), encoding="utf-8")
             self.assertIn("Evidence, Work and Exit", validate(pending))
-            stage.write_text(original.replace("## 03", "## 02"), encoding="utf-8")
+            stage.write_text(original.replace("## 09", "## 08"), encoding="utf-8")
             self.assertIn("numbered report section", validate(pending))
-            stage.write_text(original.replace("01_claims.md", "02_startup.md"), encoding="utf-8")
-            self.assertIn("missing link to direct input 01", validate(pending))
+            stage.write_text(original.replace("07_homing.md", "08_outputs.md"), encoding="utf-8")
+            self.assertIn("missing link to direct input 07", validate(pending))
             stage.write_text(original, encoding="utf-8")
             parent = queue / "25_homing_io.md"
             parent.write_text("", encoding="utf-8")
@@ -432,7 +460,7 @@ class PromptSequenceTests(unittest.TestCase):
         plan["prompts"].pop()
         self.assert_rejected({SEQUENCE: json.dumps(plan)}, "seven remaining CL86-C driver packages")
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
-        plan["prompts"][19]["v2"].remove(31)
+        next(p for p in plan["prompts"] if p["id"] == "20")["v2"].remove(31)
         self.assert_rejected({SEQUENCE: json.dumps(plan)}, "Every superseded prompt needs a destination")
 
     def test_mixed_prompt_keeps_consumer_assignment(self):
@@ -442,7 +470,7 @@ class PromptSequenceTests(unittest.TestCase):
 
     def test_runner_requires_local_files_and_active_entries(self):
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
-        first = plan["prompts"][20]
+        first = next(p for p in plan["prompts"] if p["id"] == "21")
         filename = first["file"]
         for invalid in ("driver/" + filename, "README.md"):
             first["file"] = invalid

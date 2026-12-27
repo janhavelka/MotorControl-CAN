@@ -8,12 +8,13 @@ the driver can use. Machine wiring policy and watchdog design stay separate.
 ## Execution stages
 
 This package owns the device evidence and final acceptance. Its software
-work spans five individually selectable host stages.
+work spans five host stages. Steps 05 and 06 link to completed results.
+Steps 07–09 remain selectable.
 
 | Stage | Responsibility | Parent work |
 | --- | --- | --- |
-| [05](05_inputs.md) | Input assignments, single-bit experiments and restoration | 1 and input evidence for 2 |
-| [06](06_limits.md) | Held limits, post-recovery admission and both soft-limit orders | 2 and 4 |
+| [05](../../reports/P6.md#05) | Input assignments, single-bit experiments and restoration | 1 and input evidence for 2 |
+| [06](../../reports/P6.md#06) | Held limits, post-recovery admission and both soft-limit orders | 2 and 4 |
 | [07](07_homing.md) | First observation, interruption and reference validity | 3 |
 | [08](08_outputs.md) | Read coverage and write restrictions for outputs, filters and tuning | 5 |
 | [09](09_review.md) | Independent review of the integrated results and P7 inventory | Host checks in Exit |

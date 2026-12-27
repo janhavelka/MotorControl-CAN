@@ -7,7 +7,7 @@ drive commands or live qualification.
 ## Evidence
 
 Read the [stage rows](PROGRESS.md), `docs/reports/P6.md` and the actual
-changes for stages [05](05_inputs.md), [06](06_limits.md),
+changes for stages [05](../../reports/P6.md#05), [06](../../reports/P6.md#06),
 [07](07_homing.md) and [08](08_outputs.md). Check the
 [P7 allocation](../../reports/P7.md#inventory-at-30b976e4),
 [P7 I/O evidence](../../reports/P7_io.md), the [ledger](../../reference/lichuan_objects.json)

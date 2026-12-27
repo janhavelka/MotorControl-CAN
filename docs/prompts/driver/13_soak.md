@@ -1,7 +1,7 @@
 # 13 Verify workload and trace accounting
 
 Follow the [queue](README.md) and [common rules](../COMMON.md). Use the
-[stage 03 recovery sequence](03_recovery.md). Work offline on the S2
+[stage 03 recovery sequence](../../reports/residual_software_audit.md#03). Work offline on the S2
 workload contract and its evidence. Long runs remain [consumer work](../optional/README.md).
 
 ## Evidence

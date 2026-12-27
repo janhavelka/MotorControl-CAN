@@ -42,7 +42,7 @@ move, save or enable automatically.
 ## What comes next
 
 Follow the [manifest](prompts/driver/SEQUENCE.json) one step at a time.
-Steps 01–19 cover [host work](prompts/driver/PROGRESS.md#host-work).
+Steps 01–06 are complete. Steps 07–19 continue [host work](prompts/driver/PROGRESS.md#host-work).
 Steps 20–26 retain the [driver qualification](prompts/driver/PROGRESS.md#driver-qualification)
 requirements. The following findings affect the firmware interface.
 

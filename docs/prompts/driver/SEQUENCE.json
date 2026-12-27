@@ -3,80 +3,13 @@
   "scope": "CL86-C",
   "prompts": [
     {
-      "id": "01",
-      "file": "01_claims.md",
-      "title": "01 Reconcile the audit against this revision",
-      "phase": "host",
-      "legacy_id": "SC01",
-      "kind": "audit",
-      "depends_on": []
-    },
-    {
-      "id": "02",
-      "file": "02_startup.md",
-      "title": "02 Diagnose startup waits and resets",
-      "phase": "host",
-      "legacy_id": "SC02",
-      "kind": "work",
-      "depends_on": [
-        "01"
-      ]
-    },
-    {
-      "id": "03",
-      "file": "03_recovery.md",
-      "title": "03 Recover a route and refresh motion evidence",
-      "phase": "host",
-      "legacy_id": "SC03",
-      "kind": "work",
-      "depends_on": [
-        "01"
-      ]
-    },
-    {
-      "id": "04",
-      "file": "04_stop.md",
-      "title": "04 Verify wired stop and watchdog behavior",
-      "phase": "host",
-      "legacy_id": "SC04",
-      "kind": "work",
-      "depends_on": [
-        "01"
-      ]
-    },
-    {
-      "id": "05",
-      "file": "05_inputs.md",
-      "title": "05 Check digital input edits and restoration",
-      "phase": "host",
-      "legacy_id": "P6a",
-      "kind": "work",
-      "depends_on": [
-        "01"
-      ]
-    },
-    {
-      "id": "06",
-      "file": "06_limits.md",
-      "title": "06 Check soft limits and retreat admission",
-      "phase": "host",
-      "legacy_id": "P6b",
-      "kind": "work",
-      "depends_on": [
-        "05",
-        "03"
-      ]
-    },
-    {
       "id": "07",
       "file": "07_homing.md",
       "title": "07 Establish the first homing observation path",
       "phase": "host",
       "legacy_id": "P6c",
       "kind": "work",
-      "depends_on": [
-        "06"
-      ]
+      "depends_on": []
     },
     {
       "id": "08",
@@ -85,9 +18,7 @@
       "phase": "host",
       "legacy_id": "P6d",
       "kind": "work",
-      "depends_on": [
-        "01"
-      ]
+      "depends_on": []
     },
     {
       "id": "09",
@@ -97,8 +28,6 @@
       "legacy_id": "P6e",
       "kind": "audit",
       "depends_on": [
-        "05",
-        "06",
         "07",
         "08"
       ]
@@ -110,9 +39,7 @@
       "phase": "host",
       "legacy_id": "P8a",
       "kind": "work",
-      "depends_on": [
-        "01"
-      ]
+      "depends_on": []
     },
     {
       "id": "11",
@@ -134,8 +61,7 @@
       "kind": "work",
       "depends_on": [
         "10",
-        "11",
-        "03"
+        "11"
       ]
     },
     {
@@ -145,9 +71,7 @@
       "phase": "host",
       "legacy_id": "SC05",
       "kind": "work",
-      "depends_on": [
-        "03"
-      ]
+      "depends_on": []
     },
     {
       "id": "14",
@@ -167,9 +91,7 @@
       "phase": "host",
       "legacy_id": "SC06",
       "kind": "work",
-      "depends_on": [
-        "01"
-      ]
+      "depends_on": []
     },
     {
       "id": "16",
@@ -204,8 +126,6 @@
       "legacy_id": "SC08",
       "kind": "audit",
       "depends_on": [
-        "02",
-        "04",
         "09",
         "12",
         "17"

@@ -8,14 +8,15 @@ sets the order. Reuse the [step 01 review](../reports/residual_software_audit.md
 where its evidence still applies. Follow the [shared rules](driver/README.md#select-one-stage)
 on every work and review turn.
 
-- **01–19** cover [host work](driver/PROGRESS.md#host-work). Step 18
+- **07–19** continue [host work](driver/PROGRESS.md#host-work). Steps
+  01–06 are complete. Read their linked reports for earlier inputs. Step 18
   reviews the integrated changes. Step 19 prepares the scoped candidate.
 - **20–26** retain [driver qualification](driver/PROGRESS.md#driver-qualification).
   Each package has its own exit. Step 20 still requires measurements
   despite its accepted P1 host pass. Step 26 needs two-drive evidence
   for its supported scope and exact-commit CI.
-- Use the **filename** to select a step. AgentCore omits archived step 20,
-  so positions after 19 can differ from step numbers. Package keys such
+- Use the **filename** to select a step. The queue starts at 07 and
+  AgentCore omits archived step 20. Package keys such
   as P5 and numbers in [v2 records](archive/v2/README.md) keep their
   original meanings. Check the [earlier paths](driver/README.md#earlier-paths)
   for previous work. Start a fresh selection after migration. Do not
@@ -76,7 +77,7 @@ the lead handles the return to normal verification and checks the final revision
    Check that the scheduled task has stopped. AgentCore commits all changes
    after a session, including interrupted work. Keep runner logs outside Git.
 2. Select **AgentCore: Run Prompts** and **docs/prompts/driver**. Confirm
-   the manifest is present and the picker shows 01–19 and 21–26.
+   the manifest is present and the picker shows 07–19 and 21–26.
    Without a manifest the loader can discover every numbered file.
    Use **Only the next prompt** when the path matches **Next ready**.
    Verify the path before starting. **Choose prompts** initially checks every

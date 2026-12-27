@@ -12,19 +12,22 @@ Update this pointer and the relevant row when handing off.
 
 ## Host work
 
-Steps 01–19 use host tests, builds and retained captures. Pending refers
-to the new review. Preserve applicable earlier results. Link a completed
+Steps 01–06 are complete and retired from the queue. Their titles link to
+the original instructions at `ea106f59`. For an offline copy, use
+`git show ea106f59:docs/prompts/driver/06_limits.md` with the relevant filename.
+The evidence column links to the local reports. Steps 07–19 remain in the
+manifest. Preserve applicable earlier results. Link a completed
 step to [its own report section](README.md#record-the-result). A host pass
 leaves the package's physical and CI requirements open.
 
 | Step | Assignment | State | Next check or evidence |
 | --- | --- | --- | --- |
-| 01 | [Reconcile the audit against this revision](01_claims.md) | COMPLETE | [Review, counterexamples and owners](../../reports/residual_software_audit.md#01) at `f715fc90`, [rechecked through step 06](../../reports/residual_software_audit.md#independent-recheck-at-ea60b6c3). Host reconciliation only. |
-| 02 | [Diagnose startup waits and resets](02_startup.md) | COMPLETE | [Host checks](../../reports/residual_software_audit.md#02) at `07adf9a1` and `8e6a0f48`. [Recheck](../../reports/residual_software_audit.md#independent-startup-recheck-at-ea60b6c3) covers commissioning, split resets and capture integrity. Historical causes remain open. |
-| 03 | [Recover a route and refresh motion evidence](03_recovery.md) | COMPLETE | [Recovery, discard and explicit refresh](../../reports/residual_software_audit.md#03) at `032bb312` and `fe9668a6`. [Recheck](../../reports/residual_software_audit.md#independent-recovery-recheck-at-3270f90e) covers mixed replies, snapshot publication and record selection. Replug and pause005 checks remain open. |
-| 04 | [Verify wired stop and watchdog behavior](04_stop.md) | COMPLETE | [Blocked output, health, clock and pin checks](../../reports/residual_software_audit.md#04) at `744a11f5`. [Recheck](../../reports/residual_software_audit.md#independent-stop-recheck-at-3270f90e) covers delayed service and refused releases. Electrical response and rearm remain unmeasured. |
-| 05 | [Check digital input edits and restoration](05_inputs.md) | COMPLETE | [Protected edits and single-bit trials](../../reports/P6.md#05) at `b18cfeaf`. [Recheck](../../reports/P6.md#input-restoration-and-delayed-handoff) covers live reservations, cancellation and expiry. O1–O3 and H05 remain open on the bench. |
-| 06 | [Check soft limits and retreat admission](06_limits.md) | COMPLETE | [Retreat, recovery, selector orders and timing](../../reports/P6.md#06) at `abcc06db`. [Recheck](../../reports/P6.md#bound-window-and-trigger-handoff) covers selector contradictions and loss of the move's window. Travel and enforcement remain unmeasured. |
+| 01 | [Reconcile the audit against this revision](https://github.com/janhavelka/MotorControl-CAN/blob/ea106f5926852d7e0948adefe745e20366788833/docs/prompts/driver/01_claims.md) | COMPLETE | [Review, counterexamples and owners](../../reports/residual_software_audit.md#01) at `f715fc90`, [rechecked through step 06](../../reports/residual_software_audit.md#independent-recheck-at-ea60b6c3). Host reconciliation only. |
+| 02 | [Diagnose startup waits and resets](https://github.com/janhavelka/MotorControl-CAN/blob/ea106f5926852d7e0948adefe745e20366788833/docs/prompts/driver/02_startup.md) | COMPLETE | [Host checks](../../reports/residual_software_audit.md#02) at `07adf9a1` and `8e6a0f48`. [Recheck](../../reports/residual_software_audit.md#independent-startup-recheck-at-ea60b6c3) covers commissioning, split resets and capture integrity. Historical causes remain open. |
+| 03 | [Recover a route and refresh motion evidence](https://github.com/janhavelka/MotorControl-CAN/blob/ea106f5926852d7e0948adefe745e20366788833/docs/prompts/driver/03_recovery.md) | COMPLETE | [Recovery, discard and explicit refresh](../../reports/residual_software_audit.md#03) at `032bb312` and `fe9668a6`. [Recheck](../../reports/residual_software_audit.md#independent-recovery-recheck-at-3270f90e) covers mixed replies, snapshot publication and record selection. Replug and pause005 checks remain open. |
+| 04 | [Verify wired stop and watchdog behavior](https://github.com/janhavelka/MotorControl-CAN/blob/ea106f5926852d7e0948adefe745e20366788833/docs/prompts/driver/04_stop.md) | COMPLETE | [Blocked output, health, clock and pin checks](../../reports/residual_software_audit.md#04) at `744a11f5`. [Recheck](../../reports/residual_software_audit.md#independent-stop-recheck-at-3270f90e) covers delayed service and refused releases. Electrical response and rearm remain unmeasured. |
+| 05 | [Check digital input edits and restoration](https://github.com/janhavelka/MotorControl-CAN/blob/ea106f5926852d7e0948adefe745e20366788833/docs/prompts/driver/05_inputs.md) | COMPLETE | [Protected edits and single-bit trials](../../reports/P6.md#05) at `b18cfeaf`. [Recheck](../../reports/P6.md#input-restoration-and-delayed-handoff) covers live reservations, cancellation and expiry. O1–O3 and H05 remain open on the bench. |
+| 06 | [Check soft limits and retreat admission](https://github.com/janhavelka/MotorControl-CAN/blob/ea106f5926852d7e0948adefe745e20366788833/docs/prompts/driver/06_limits.md) | COMPLETE | [Retreat, recovery, selector orders and timing](../../reports/P6.md#06) at `abcc06db`. [Recheck](../../reports/P6.md#bound-window-and-trigger-handoff) covers selector contradictions and loss of the move's window. Travel and enforcement remain unmeasured. |
 | 07 | [Establish the first homing observation path](07_homing.md) | Pending | P6 work 3. Account for all four methods without assuming prior success. |
 | 08 | [Review output, filter and tuning restrictions](08_outputs.md) | Pending | P6 work 5. Verify the supported subset and every dependent refusal. |
 | 09 | [Review P6 coverage and unresolved evidence](09_review.md) | Pending | Reconcile the P7 allocation, regressions and physical exclusions for P6. |

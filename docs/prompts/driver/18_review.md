@@ -2,8 +2,8 @@
 
 Follow the [queue](README.md) and [COMMON](../COMMON.md) for one host
 stage. Inspect [progress](PROGRESS.md), including the exact results
-consumed from earlier stages. Verify the [startup](02_startup.md) and
-[stop](04_stop.md) results, the [P6 review](09_review.md), the
+consumed from earlier stages. Verify the [startup](../../reports/residual_software_audit.md#02) and
+[stop](../../reports/residual_software_audit.md#04) results, the [P6 review](09_review.md), the
 [consumer integration](12_integration.md) and the [timing comparison](17_timing.md).
 Record findings in the [residual audit](../../reports/residual_software_audit.md).
 

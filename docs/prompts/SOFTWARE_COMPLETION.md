@@ -29,7 +29,8 @@ a failing scenario or an explicit finding of no defect. Resolve disputes
 against actual code, tests and primary evidence.
 
 Maintain docs/prompts/driver as the single completion plan. Reconcile
-host steps 01–19 in manifest order, then package exits 20–26 for P1, P2,
+completed host evidence for 01–06, then host steps 07–19 in manifest
+order and package exits 20–26 for P1, P2,
 P3, P5, P4, P6 and P8. Keep package keys stable for reports, allocation
 and earlier reviews. Check prior paths in the driver README. Review
 each reproduction under “Preparation checks” in the central audit before

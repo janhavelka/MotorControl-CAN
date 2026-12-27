@@ -12,7 +12,8 @@ own machine behavior.
 
 ## Execution order
 
-- [Host steps 01–19](driver/PROGRESS.md#host-work) use local tests,
+- [Host steps 07–19](driver/PROGRESS.md#host-work) build on the completed
+  results for 01–06. Use local tests,
   compile-only builds and retained evidence. Follow the [stage instructions](driver/README.md#select-one-stage)
   and record each result in [its own report section](driver/README.md#record-the-result).
 - [Qualification steps 20–26](driver/PROGRESS.md#driver-qualification)

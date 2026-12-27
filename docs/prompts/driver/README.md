@@ -1,7 +1,7 @@
 # CL86-C software and driver completion
 
 Use [progress](PROGRESS.md#next-ready) to choose one numbered step.
-The [manifest](SEQUENCE.json) orders host work **01–19**, then driver
+The [manifest](SEQUENCE.json) orders host work **07–19**, then driver
 qualification **20–26**. The number in the filename identifies the
 assignment. Package IDs such as P5 identify owners and reports across
 revisions. See [earlier paths](#earlier-paths) for work before the rename.
@@ -23,8 +23,10 @@ recovery in the consumer. Use the existing bench tools as instruments.
    `main`. Keep the scheduled wrapper stopped. AgentCore owns Git writes
    and advancement in runner sessions. In a direct session the lead commits
    and syncs verified increments under the project Git rules.
-3. For each `depends_on` entry check the actual artifact, revision and
-   applicable tests. The loader checks order. It does not certify inputs.
+3. Check the actual artifact, revision and applicable tests for each
+   `depends_on` entry and each [completed input](#earlier-paths).
+   The manifest lists dependencies still in the queue. Steps 01–06
+   supply their results through the linked reports.
    Use a verified part of a partial assignment where sufficient. A missing
    input blocks only the steps consuming it. Preserve unfinished work and
    select another independent stage with **Choose prompts** after a stop.
@@ -91,9 +93,10 @@ runner Git operations and the active selection untouched.
 
 With the runner stopped, the lead uses the [planning prompt](../SOFTWARE_COMPLETION.md)
 to update assignments where needed. A progress edit alone cannot requeue
-a completed path. For the same scope use **Choose prompts** to explicitly
-select that path again and deselect unrelated entries, or use a direct
-session. Add an assignment for distinct new work. Preserve the earlier evidence and record
+a completed path. For a retired step, use the [original instructions](PROGRESS.md#host-work)
+in a direct session. For a step still listed, use **Choose prompts** to
+select that path again and deselect unrelated entries. Add an assignment
+for distinct new work. Preserve the earlier evidence and record
 which findings it no longer covers. Recheck affected stages and their
 dependents before resuming the interrupted review.
 
@@ -236,12 +239,12 @@ requirements. Also check the evidence specified by the step.
 
 | Step | Earlier filename | Direct inputs |
 | --- | --- | --- |
-| [01](01_claims.md) | `SC01_claims.md` | Audit and source |
-| [02](02_startup.md) | `SC02_startup.md` | 01 |
-| [03](03_recovery.md) | `SC03_recovery.md` | 01 |
-| [04](04_stop.md) | `SC04_stop.md` | 01 |
-| [05](05_inputs.md) | `P6a_inputs.md` | 01 |
-| [06](06_limits.md) | `P6b_limits.md` | 05, 03 |
+| [01](../../reports/residual_software_audit.md#01) | `SC01_claims.md` | Audit and source |
+| [02](../../reports/residual_software_audit.md#02) | `SC02_startup.md` | 01 |
+| [03](../../reports/residual_software_audit.md#03) | `SC03_recovery.md` | 01 |
+| [04](../../reports/residual_software_audit.md#04) | `SC04_stop.md` | 01 |
+| [05](../../reports/P6.md#05) | `P6a_inputs.md` | 01 |
+| [06](../../reports/P6.md#06) | `P6b_limits.md` | 05, 03 |
 | [07](07_homing.md) | `P6c_homing.md` | 06 |
 | [08](08_outputs.md) | `P6d_outputs.md` | 01 |
 | [09](09_review.md) | `P6e_review.md` | 05, 06, 07, 08 |

@@ -84,8 +84,9 @@ Stage reports record individual results.
 
 The planning checks validate the [CL86-C sequence](prompts/driver/SEQUENCE.json)
 and compare AgentCore's completion hints with the states in
-[progress](prompts/driver/PROGRESS.md). For host steps 01–19 the checker
-verifies order, direct inputs, assignments and parent links. Each completed
+[progress](prompts/driver/PROGRESS.md). For retired steps 01–06 the checker
+requires the original revision links and completed reports. For steps
+07–19 it verifies order, direct inputs, assignments and parent links. Each completed
 host step needs a link to its own numbered report section. Qualification
 steps 20–26 require package reports and bench evidence for completion.
 A reviewer checks what the evidence establishes.
