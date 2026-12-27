@@ -17,6 +17,9 @@ cover the same issue. Use the [backlog](../backlog.md) for current work.
 - **M02 and M16** concern separate stop paths. Per-axis results cannot qualify
   a shared frame. [M16 remains excluded](../reports/P4.md#stops-and-m16).
   Keep the physical questions in Q17, Q27 and Q28 open.
+- **S50 correction.** The [raw capture review](../reports/residual_software_audit.md#route-recovery)
+  places the Offline observation in 331. The original attribution to
+  330 in the table below combined two runs on image N.
 
 ## What reproduced on the reviewed revision
 

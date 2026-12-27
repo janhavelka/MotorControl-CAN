@@ -213,8 +213,15 @@ No live mapping, setting write or restoration was attempted.
 
 The [7 December runs](../bench/20261207-attended/README.md) showed a
 node staying Degraded after replug. In the [10 December campaign](../bench/20261210-attended/README.md)
-image N reached Offline in 330 and image O returned Online after
-explicit `reuse accept` in 348. A different case
+the [raw logs](../bench/20261210-attended/runs.zip) separate two runs on
+image N. The earlier attribution to 330 alone in S50, the 7 December
+follow-up and [prompt 74](prompt_74.md) was too broad.
+`330-unplug/console-10.jsonl` shows node 2 Degraded. None of the 32
+files in that directory reports Offline. `331-unplug2/console-00.jsonl`
+shows node 2 Offline with its peer Online. `331-reacc/console.jsonl`
+records five consecutive misses and `node_unavailable`. On image O,
+`348-reaccO/console.jsonl` shows Online after explicit `reuse accept`.
+A different case
 remained obscure. All four configured object pairs could be excluded
 without overflowing the retained list, leaving `reuse_stopped=false`.
 The [owner](../../adapters/owner/CanBusOwner.cpp) now uses the same

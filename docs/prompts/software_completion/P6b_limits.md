@@ -20,7 +20,14 @@ and [SC03 recovery results](SC03_recovery.md) where applicable.
    through move and velocity admission. With guards enabled test both
    signs, held limits, unknown wiring, and stop functions 5 and 6. A
    retreat from a held limit needs the measured sign and matching
-   `awayStartQualified`. Give the first independent observation
+   `awayStartQualified`. In [position admission](../../../src/profiles/lichuan_c/Position.cpp)
+   require known displacement from a qualified `ACTUAL` witness. Refuse
+   a held-limit retreat with a missing, assumed or commanded witness.
+   [Velocity](../../../src/profiles/lichuan_c/Velocity.cpp) uses the sign
+   of the effective native rate. Assert the limit after `0006` and
+   `0007` too. With `inputGuard` off, verify that active stop functions
+   5 and 6 still block a start.
+   Give the first independent observation
    procedure or identify the exact blocker. The five B4 host cases
    cannot establish a measured travel relation.
 2. Check the SC03 recovery handoff at the public admission boundary.
@@ -42,7 +49,7 @@ and [SC03 recovery results](SC03_recovery.md) where applicable.
 ## Exit
 
 Run `motion_limits`, `settings_owner`, `probe_settings_app`, `homing_owner`
-and `stop_input`. Record both orders, refusal evidence and unresolved
+`stop_input`, `move_absolute` and `velocity`. Record both orders, refusal evidence and unresolved
 coordinate, enforcement and switch checks under `## P6b` in
 `docs/reports/P6.md`, creating it if absent. Update the [stage row](PROGRESS.md)
 and [parent row](../driver/PROGRESS.md). Stop after P6b.

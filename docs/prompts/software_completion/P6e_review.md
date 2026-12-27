@@ -34,7 +34,7 @@ claims against the applicable original P6 pages, EDS and raw captures.
 
 ## Exit
 
-Run all eleven CTest cases in [P6 Exit](../driver/P6_homing_io.md#exit)
+Run all CTest cases in [P6 Exit](../driver/P6_homing_io.md#exit)
 on the combined sources, plus `ledger_validator_contract` and
 `lichuan_operations_contract`. Run `python scripts/generate_lichuan_objects.py --check`
 and `python scripts/check_lichuan_operations.py`. Apply the shared

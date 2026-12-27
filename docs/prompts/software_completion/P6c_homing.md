@@ -18,8 +18,10 @@ actual public calls.
 1. For 17, 18, 24 and 29 trace [BenchRoute::startHome](../../../examples/s2_bench/BenchRoute.cpp),
    [mode 6 enable](../../../src/profiles/lichuan_c/Actions.cpp) and
    [ProbeMotion::requestHome](../../../examples/common/ProbeMotion.cpp).
-   Show why the existing closed evidence and `homingEnableQualified`
-   prevent a first run. For each method document a separately reviewed
+   Keep these paths distinct. The S2 route calls the session directly,
+   supplies closed evidence without a limit policy and cancels any
+   unexpected admission. Test zero downloads. The enable experiment
+   requires `homingEnableQualified`. For each method document a separately reviewed
    way to obtain the first observation without assuming prior success,
    or name its blocker. Include direction, switch polarity and edges,
    independent time and travel bounds, cutoff and interruption.
@@ -42,7 +44,7 @@ actual public calls.
 ## Exit
 
 Run `homing`, `homing_action`, `homing_owner`, `motion_limits`,
-`enable_action` and `probe_motion_actions`. Add regressions where the
+`enable_action`, `bench_route` and `probe_motion_actions`. Add regressions where the
 existing tests miss a transition. In `docs/reports/P6.md` under `## P6c`
 list each method, tests, remaining observations and blockers. Create
 the report if absent. Update the [stage row](PROGRESS.md) and

@@ -18,13 +18,18 @@ path, with no reset observation on that image.
 
 1. Trace `StartupChecks::advance` and `wait` through [startup dispatch](../../../examples/common/ProbeConsoleStartup.cpp).
    Compare the passive window, time waiting for shared storage and the
-   per-axis budget. Reuse existing wait and admission fields.
+   per-axis budget. Reuse existing wait and admission fields. Compare a
+   busy peer with the pending lane in `configurationDuringStartupSupervision`
+   in [startup tests](../../../test/startup_checks_test.cpp). Both may
+   appear queued. Correlate commissioning ownership before naming a cause.
 2. Give the operator a bounded, read-only way to distinguish a stopped
    worker, a held read or discovery, an outstanding marker and a refused
    step. Correlate owner time, lane, wait start, last handoff and retained
    operation identity where available. Demonstrate the existing commands
    when sufficient. Add only missing evidence. Distinguish unknown values
-   from zero. Keep text and JSON within their output budgets.
+   from zero. Distinguish a live console reporting a stalled lane from
+   total silence, which needs an independent observation. Keep text and
+   JSON within their output budgets.
 3. Exercise release of the blocking result and expiry of a started check.
    Verify no stolen result, lost peer stop, duplicated return or extra
    download. Feed reset diagnostics through the shared S2 runners. Keep
@@ -37,8 +42,8 @@ path, with no reset observation on that image.
 ## Exit
 
 Run CTest cases `startup_checks`, `prompt70_console`, `application_event_log`,
-`bench_console`, `can_runtime_motion`, `s2_console_contract`, `s2_smoke_contract`
-and `s2_flash_contract`. Include
+`bench_console`, `can_runtime_motion`, `s2_console_contract`,
+`s2_console_account_contract`, `s2_smoke_contract` and `s2_flash_contract`. Include
 a positive return and an unreleased wait. In the audit under `## SC02`
 record the shortest diagnostic sequence, unresolved causes and required
 attended captures of boot, queue, bus and reset evidence. Update

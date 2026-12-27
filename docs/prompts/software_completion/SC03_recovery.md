@@ -8,8 +8,9 @@ fakes and retained evidence only.
 
 Read the [audit](../../reports/residual_software_audit.md),
 [route recovery](../../reports/residual_software_audit.md#route-recovery),
-[P5 work 4](../driver/P5_faults.md#work) and [runs 330, 348 and pause005](../../bench/20261210-attended/README.md).
-For S50 and S51, explicit recovery worked on image O. Marker exhaustion
+[P5 work 4](../driver/P5_faults.md#work) and [runs 330, 331, 348 and pause005](../../bench/20261210-attended/README.md).
+For S50 and S51, node 2 was Degraded in 330 and Offline in 331.
+Explicit recovery worked on image O in 348. Marker exhaustion
 can occur with `reuse_stopped=false`. S61 local record discard has a
 host fix. S62 refused stale limits correctly. The old `soak4h.py` is
 campaign evidence. Use the tracked [bench runner](../../../scripts/s2_bench.py).
@@ -33,7 +34,9 @@ campaign evidence. Use the tracked [bench runner](../../../scripts/s2_bench.py).
    [ProbeMotion::limitPolicy](../../../examples/common/ProbeMotion.cpp).
    Reuse the tracked paths. Correct missing orchestration or guidance.
    Require current binding, identity, assignment, soft limits and effective
-   levels. Respect Q20 and one-use permissions. Neither recovery nor the
+   levels. For Q20 test application refusal of unreviewed `2400` and
+   `607D` uploads even on a confirmed channel. Check each required grant
+   once, separately from ordinary identity reads. Neither recovery nor the
    snapshot starts motion.
    In [the console test](../../../test/bench_console_test.cpp) call
    `route.begin` directly as in `testArmingAfterRouteWorkRelease`.
@@ -42,7 +45,14 @@ campaign evidence. Use the tracked [bench runner](../../../scripts/s2_bench.py).
    guarded move and transmitted frames, since arming alone need not
    fail. Complete and release the new snapshot record before rearming
    and submitting a distinct simulated move.
-3. Prove missing, stale, wrong-axis and interrupted refreshes leave the
+3. Distinguish generation invalidation from elapsed age. Check disabled
+   caps and two unequal nonzero move and velocity caps at equality and
+   one microsecond beyond. `arm` currently passes `moveAgeUs` on both
+   paths and ignores the setter result. Test an otherwise valid velocity
+   request with observation age between the caps in both orders. Trace
+   any refusal to the actual guard before changing policy. Prove that a
+   failed copy cannot silently authorize new motion with obsolete data.
+4. Prove missing, stale, wrong-axis and interrupted refreshes leave the
    guarded move unsent. With other prerequisites satisfied, only a new
    explicit simulated request may proceed. Preserve unread operations
    and peer results. Test S61 discard on the same unique route and
@@ -52,7 +62,7 @@ campaign evidence. Use the tracked [bench runner](../../../scripts/s2_bench.py).
 ## Exit
 
 Run `node_supervisor`, `supervisor_recovery`, `sdo_reconciliation`,
-`owner_self_repair`, `bench_route`, `bench_console`, `record_console`,
+`owner_self_repair`, `bench_route`, `bench_console`, `multi_axis_console`, `record_console`,
 `motion_limits`, `s2_bench_contract` and `s2_bench_console_contract` through CTest.
 Record commands, handoff counts, counterexamples and the separate
 attended replug and pause005 checks under `## SC03` in the audit.

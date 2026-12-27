@@ -35,7 +35,8 @@ An external watchdog circuit and physical stop latency need separate evidence.
 ## Exit
 
 Run `stop_line`, `hardware_watchdog`, `group_stop`, `board_io_runtime`,
-`can_runtime_motion`, `multi_axis_console` and `firmware_build_contract`
+`can_runtime_motion`, `multi_axis_console`, `esp_probe_platform`,
+`esp_s2_probe_platform` and `firmware_build_contract`
 through CTest. Run `python scripts/check_firmware.py --target idf-stopline`
 with the [pinned SDK](../../verification.md). Check resolved pin and panic
 settings. Never run this fixture on hardware. Record under `## SC04` in

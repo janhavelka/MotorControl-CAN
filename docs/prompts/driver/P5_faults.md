@@ -46,11 +46,11 @@ and update [its progress row](PROGRESS.md) with the results.
    attempts, acknowledgements, clear and release. Trial 5352 read
    `2100=0001` then `6041=8050`. The released pair `8050/0011` came
    from follow-up 5353. Include the December counter clear. For [I04](../../backlog.md)
-   check standalone U16 `2301` and `2302` reads separately from the actions.
-   Require a source-backed typed getter and one reviewed upload per
-   object or document the specific Q20 blocker. Test wrong width, abort
-   and timeout with unchanged getter output. A one-use upload grants no
-   polling permission.
+   reuse the [standalone U16 reads](../../reports/P5.md#host-results)
+   of `2301` and `2302`. Recheck `actionWordReads` and the offline example,
+   including one reviewed upload per object, wrong width, abort and timeout
+   with unchanged getter output. Keep Q20 open for read effects on the
+   selected firmware. A one-use upload grants no polling permission.
 2. Preserve the incident before any reset. Through the owner, reuse the
    abort and lost-reply tests at each step of `prepareClearAlarm`
    (`6040` words `0080 → 0000` or `2301` values `1 → 0`) and
@@ -95,7 +95,8 @@ outcome, P6 owns limit admission and P8 demonstrates the consumer path.
 
 Run `alarm_clear`, `counter_clear`, `reference_action`, `release_action`,
 `can_bus_recovery`, `supervisor_recovery`, `probe_motion_actions`, `reads`,
-`network_events`, `sdo_reconciliation` and `nmt_services`. Reconcile each
+`network_events`, `sdo_reconciliation`, `nmt_services`, `driver_settings`
+and `driver_settings_preview`. Reconcile each
 [P7 assignment](../../reports/P7.md#inventory-at-30b976e4) with its evidence or blocker in the P5 report.
 Record each incident, clear result, reference validity and communications
 outcome separately. Verify release, standstill and faults on each reachable

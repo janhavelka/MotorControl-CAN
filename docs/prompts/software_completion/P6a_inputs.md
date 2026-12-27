@@ -36,8 +36,13 @@ establish DI0–2 behavior or a bit mapping for `60FD`.
    as in [the host test](../../../test/probe_settings_app_test.cpp).
    Record a blocked trial if the baseline cannot be acquired.
    Never broaden the ordinary edit path for this experiment.
-3. Inject a stale baseline, an undocumented function, a lost reply and
-   a readback mismatch. Reject invalid candidates before transmission.
+3. Inject a stale baseline, an undocumented candidate function and a
+   baseline whose assignment cannot be preserved. Refuse all three
+   before an O2 download. Keep the ordinary writer's separate
+   [repair of 99 to 0](../../../test/settings_owner_test.cpp) working.
+   Restore O2 with a separately prepared full candidate. The DI3–DI6
+   edit helper `nextInputRestore` cannot restore DI0–DI2.
+4. Inject a lost reply and a readback mismatch.
    A lost acknowledgement leaves a possible write uncertain. A confirmed
    write with contradictory readback retains `confirmed` and `effectsPossible`
    and fails with `REPLY_ERROR`. Stop for explicit reconciliation in both

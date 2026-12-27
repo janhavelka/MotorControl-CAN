@@ -30,7 +30,7 @@ remaining blockers. Five host passes alone cannot close P6.
 
 ## Evidence
 
-- Reopen the 86C English and Chinese manuals, PDF pp. 7–8, 13–20, and EDS
+- Reopen the 86C English and Chinese manuals, PDF pp. 3, 7–8, 13–20, and EDS
   `2101/2102`, `2202`, `2400–2407`, `2500–2520`, `607C/607D`, `6098–609A`
   and `60FD–60FE`. Pages 13–15 describe homing start and interruption on
   rising and falling controlword bit 4 edges respectively. The manuals
@@ -62,7 +62,8 @@ remaining blockers. Five host passes alone cannot close P6.
    and [`prepareIoSettings`](../../../src/profiles/lichuan_c/Settings.cpp).
    Provide a bounded trial or record the blocker. Verify on the host that
    the full candidate keeps every assignment and changes only the selected
-   polarity bit from a fresh baseline. Require an attended, isolated stationary
+   polarity bit from a fresh baseline. A candidate that repairs an
+   undocumented assignment is outside O2. Require an attended, isolated stationary
    fixture, cutoff, open terminals and an available power cycle. Check DI1,
    DI2 and DI0 in turn. Compare `2101`, raw `60FD`, `2100`, `6041`, `603F`
    and EMCY. Restore and verify the full baseline before the next edit.
@@ -72,7 +73,9 @@ remaining blockers. Five host passes alone cannot close P6.
    Test refusal before download for starts toward a held limit and
    unqualified starts away. With the guard on, [`checkMotionLimits`](../../../src/profiles/lichuan_c/MotionLimits.cpp)
    needs a measured sign and `awayStartQualified` for the same target
-   before retreat. Specify how to observe the first retreat independently
+   before retreat. A move needs a qualified actual displacement witness.
+   Velocity uses the sign of the effective native rate. Specify how
+   to observe the first retreat independently
    or name the blocker. Check slow approaches, mid-run assertion and
    release in both directions for moves and velocity where admitted.
    Qualify B4 only for the measured host travel relation. Never bypass a
@@ -83,7 +86,8 @@ remaining blockers. Five host passes alone cannot close P6.
    (17, 18, 24, 29), provide a reviewed first observation procedure with
    the required switches, independent travel and time bounds, cutoff and
    interruption plan, or name the exact blocker. The S2 [`startHome` route](../../../examples/s2_bench/BenchRoute.cpp)
-   supplies closed evidence. Even the separate mode 6 enable experiment
+   supplies closed evidence, omits the limit policy and cancels unexpected
+   admission before service. It tests refusal. The separate mode 6 enable experiment
    requires `homingEnableQualified`. Show how the observation can run
    without assuming prior success at either gate. Never mark a first trial
    measured in advance. Keep ordinary homing closed until the method, parameters,
@@ -119,7 +123,10 @@ remaining blockers. Five host passes alone cannot close P6.
    Keep output writes gated pending applicable evidence for addressing,
    polarity, conflicting functions 2 and 3 and `60FE` command and mask
    effects. Verify `io do` and `io 60fe` refuse before transmission.
-   Filter timing lacks a conversion. Only loop selection has a typed
+   Recheck [the operating manual](../../reference/vendor/CL86C_OL86C_operating_manual_zh.pdf)
+   pp. 6–7 against the 57C headers and the paired-bit proposal. Keep
+   [the current conflict](../../reports/P7_io.md) between pp. 3 and 19
+   unresolved. Filter timing lacks a conversion. Only loop selection has a typed
    write in `2500–2520`. Keep other [tuning](../../tuning.md) and filter
    writes gated pending applicable bounds, motor ratings and measurements.
 
@@ -127,7 +134,8 @@ remaining blockers. Five host passes alone cannot close P6.
 
 Run `input_settings`, `motion_limits`, `homing_owner`, `stop_input`,
 `io_settings`, `tuning`, `homing`, `homing_action`, `settings_write`,
-`settings_owner` and `probe_settings_app`. Reconcile each
+`settings_owner`, `probe_settings_app`, `move_absolute`, `velocity`
+and `bench_route`. Reconcile each
 [P7 assignment](../../reports/P7.md#inventory-at-30b976e4) with its evidence or blocker in the P6 report.
 Record each method, input and setting as measured, unsupported or blocked
 by named evidence or hardware. Explicitly restore and compare all touched
