@@ -821,6 +821,13 @@ ctest --test-dir $B --no-tests=error --output-on-failure -j 2 -R '^(node_supervi
 ctest --test-dir $B --no-tests=error --output-on-failure -j 1 -R '^(s2_bench_contract|s2_bench_console_contract)$'
 ```
 
+The [combined fixes](https://github.com/janhavelka/MotorControl-CAN/commit/17ea1e6bb1ff0f3792dc796814d9105a9e2c354d)
+reached `origin/main` at `17ea1e6b`. Fetch and remote inspection showed
+zero divergence. The S2 bench image built and linked with the pinned
+ESP-IDF using `python scripts/check_firmware.py --target s2` (588
+compile entries). See the [combined verification](#independent-stop-recheck-at-3270f90e)
+for the remaining host checks and CI status.
+
 ### Step 03 checks and handoff
 
 The [owner and return checks](https://github.com/janhavelka/MotorControl-CAN/commit/032bb312589acb4acadc6739fe0df9840bef50e3)
@@ -1111,6 +1118,17 @@ set the compile fixture, RUN GPIO4 high, pulse GPIO5 at 100,000 µs
 half-period, gap 500,000 µs and permit GPIO6 high. Task watchdog enable,
 initialization and panic were on. TX, RX and silent stayed at −1 and
 bitrate at zero. No ports, flashing or electrical tests.
+
+For both steps the tested exports used `3270f90e` plus the reviewed
+edits. All 27 changed paths outside this report matched the sources
+committed at `17ea1e6b`. The stop fixture checked 596 compile entries.
+The package check caught a changelog edit during export. With that
+file stable, `python3 test/package_test.py` passed, including relocation,
+independent headers and consumers. Repository, version, object and
+operation checks passed, as did promptset integrity, its 58 tests and
+Doxygen 1.13.2 with 58 headers, 7,320 members and 228 free functions.
+The verification workflow was disabled with no run for `17ea1e6b`.
+Exact-commit CI remains [deferred](../prompts/START_HERE.md#agentcore-in-vs-code).
 
 ### Step 04 verification and handoff
 
