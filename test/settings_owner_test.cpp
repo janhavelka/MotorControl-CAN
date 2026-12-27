@@ -858,6 +858,20 @@ void softLimitStateRules() {
     CHECK(!admitted(0x0003, 1, 0));
     CHECK(!admitted(0x0002, 1, 0));
     CHECK(!admitted(0x0003, 1, 1));
+    { // Queuing the selector cannot extend the clean, pre-home state observation.
+        Bench b;
+        SelectorEvidence e(b);
+        L::DriverSettingsContext c;
+        CHECK(prepareLimit(c, b, e, 1));
+        const unsigned first = b.mark();
+        b.turn(e.state.values[0].provenance.earliestUs + AGE);
+        L::PreparedRead work;
+        CHECK(L::nextDriver(c, b.wire.live, b.wire.current, b.now, work) && work.ready);
+        b.turn(b.now + 1);
+        CHECK(!L::noteDriverTransmission(c, b.wire.live, b.wire.current, b.now));
+        CHECK(!c.effectsPossible && !c.confirmed && !b.drive.downloads);
+        b.checkSilentSince(first);
+    }
     // Disarming stays possible then, and even with reversed limits, which only arming cares about.
     CHECK(admitted(0x0003, 0, 1));
     {
@@ -3057,7 +3071,40 @@ void diStateRules() {
             }
             CHECK(prepareIo(c, b, prior, everyField()));
             CHECK(c.state == L::SettingsState::WRITING);
+            L::PreparedRead work;
+            CHECK(L::nextDriver(c, b.wire.live, b.wire.current, b.now, work) && work.ready);
+            CHECK(work.transfer.subindex == 1);
+            const unsigned first = b.mark();
+            const Saved<L::PreparedRead> saved(work);
+            const Saved<L::DriverSettingsContext> queued(c);
+            const Saved<M::Binding> binding(b.wire.current);
+            b.turn(b.now + 1);
+            CHECK(!L::nextDriver(c, b.wire.live, b.wire.current, b.now, work));
+            saved.unchanged(work);
+            CHECK(!L::noteDriverTransmission(c, b.wire.live, b.wire.current, b.now));
+            queued.unchanged(c);
+            binding.unchanged(b.wire.current);
+            b.checkSilentSince(first);
         }
+    }
+    { // A late first acknowledgement still counts. The second download needs fresh evidence.
+        Bench b;
+        L::DriverContext prior;
+        b.readIo(prior);
+        L::DriverSettingsContext c;
+        CHECK(prepareIo(c, b, prior, everyField()));
+        b.turn(prior.read.values[0].provenance.earliestUs + AGE);
+        L::PreparedRead work;
+        CHECK(L::nextDriver(c, b.wire.live, b.wire.current, b.now, work) && work.ready);
+        b.wire.settings = &c;
+        const auto terminal = b.exchange(work.transfer);
+        CHECK(b.now > c.lastWriteUs);
+        CHECK(L::advanceDriver(c, b.wire.live, b.wire.current, terminal, b.now));
+        CHECK(c.state == L::SettingsState::WRITING && c.confirmed == 2 && !c.uncertain);
+        CHECK(!L::nextDriver(c, b.wire.live, b.wire.current, b.now, work));
+        CHECK(L::advanceDriver(c, M::ReadOutcome::INVALIDATED, b.now));
+        CHECK(c.effectsPossible && c.confirmed == 2 && !c.uncertain);
+        CHECK(b.drive.downloads == 1 && writesTo(b, 1) == 1);
     }
     { // A state read at the old configuration epoch is refused after a DI write moved it.
         Bench b;

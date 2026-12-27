@@ -185,6 +185,7 @@ struct DriverSettingsContext {
     RetryClass retryClass = RetryClass::NOT_REPEATABLE;
     uint64_t startedUs = 0;          ///< Supplied preparation time.
     uint64_t deadlineUs = 0;         ///< Exclusive immutable overall deadline, never renewed.
+    uint64_t lastWriteUs = UINT64_MAX; ///< Inclusive freshness cutoff for 2400 and 2202 downloads.
     uint64_t servicedUs = 0;         ///< Last local progression time.
     uint64_t stepStartedUs =
         0; ///< Earliest admission time for the current step, before possible-TX notice.
@@ -245,7 +246,7 @@ Status prepareDriverSettings(DriverSettingsContext& output, const AxisReservatio
  * @param[in] options Nonzero service budgets, clamped by the overall deadline. They also govern the
  * readback: CountWidths::MEASURED_U16 reads 607D:00 in two bytes there, for a fixture that answers
  * so. It is the caller's explicit choice, never taken from prior; the prior read had its own.
- * @param[in] maximumAgeUs Nonzero inclusive earliest-observation age cap for all prerequisites.
+ * @param[in] maximumAgeUs Nonzero inclusive age cap for all prerequisites through download handoff.
  * @return Local status. An unchanged candidate succeeds from fresh evidence without TX or epoch change.
  */
 Status prepareSoftLimitSettings(DriverSettingsContext& output, const AxisReservation& reservation,
@@ -299,7 +300,8 @@ Status prepareSubdivisionSettings(DriverSettingsContext& output, const AxisReser
  * @param[in] nowUs Supplied nonwrapping microseconds.
  * @param[in] deadlineUs Exclusive immutable cutoff after nowUs.
  * @param[in] options Nonzero service budgets.
- * @param[in] maximumAgeUs Nonzero inclusive earliest-observation age cap.
+ * @param[in] maximumAgeUs Nonzero inclusive age cap for all prerequisites through each download
+ * handoff. Acknowledgements and readback remain subject to the overall deadline.
  * @return Local status. An unchanged candidate that passes the state rule succeeds from fresh prior
  * evidence without TX or epoch change. Writes only changed fields in ascending subindex order;
  * intermediate effects are possible, not an atomic or electrically safe transition.
@@ -323,7 +325,7 @@ Status nextDriver(const DriverSettingsContext& context, const AxisReservation& l
  * @param[in,out] context Active write; one notice per yielded download.
  * @param[in] live Actual live reservation. @param[in,out] current Actual application/axis binding.
  * Its configuration generation advances exactly once; old prepared work/read snapshots fail epoch checks.
- * @param[in] nowUs Nondecreasing supplied time before the overall cutoff.
+ * @param[in] nowUs Nondecreasing supplied time before the overall cutoff and within lastWriteUs.
  * @return Local status, all outputs unchanged on failure. Call after queue admission and
  * application preflight, before SdoClient::nextTx/handoff. Queue rejection requires no notice.
  * Exhaustion rejects preparation.

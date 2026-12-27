@@ -107,7 +107,7 @@ class ProbeSettings {
     /** Retain the current, already acquired input configuration before any limited edit.
      * @param[in] nowUs Supplied monotonic microseconds as in requestDriver.
      * @return Local status. A pending, uncertain or unrestored snapshot cannot be replaced.
-     * This uses the attached prerequisites only and admits no work.
+     * The attached sample must belong to the still-live reservation. Admits no work.
      */
     MotorControlCAN::Status captureInputs(uint64_t nowUs) noexcept;
     /** Prepare a one-field volatile edit under the retained input snapshot policy.
@@ -122,7 +122,8 @@ class ProbeSettings {
      * @param[out] started True on admission, false if fresh evidence already matches the original.
      * Unchanged on refusal.
      * @return Local status. Repeat only after matching readback, binding follow, release and new
-     * prerequisites. A possibly applied edit with failed readback prevents further restore work.
+     * prerequisites. Even an unchanged image requires a fresh read under the live reservation.
+     * A possibly applied edit with failed readback prevents further restore work.
      */
     MotorControlCAN::Status requestInputRestore(uint64_t nowUs, uint64_t deadlineUs,
                                                 bool& started) noexcept;
@@ -253,6 +254,7 @@ class ProbeSettings {
     bool contextActive() const noexcept;
     bool configurationEligible(uint64_t nowUs) const noexcept;
     bool reservationCurrent() const noexcept;
+    const MotorControlCANOwner::Sequence* sampleReservation() const noexcept;
     MotorControlCAN::Status preparation(uint64_t nowUs, uint64_t deadlineUs,
                                         MotorControlCAN::LICHUAN_C::AxisReservation& reservation,
                                         uint32_t& operation) const noexcept;

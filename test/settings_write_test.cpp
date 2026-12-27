@@ -895,14 +895,15 @@ void correlationAndLocalDeadlines() {
 
         Fixture late(io);
         L::DriverSettingsContext delayed;
-        CHECK(late.prepare(delayed));
-        late.owner.now = 998;
+        // Keep the prerequisite reads fresh at TX. Only consumption reaches the deadline.
+        const uint64_t deadline = late.owner.now + 2;
+        CHECK(late.prepare(delayed, deadline));
         const unsigned field = io ? 1 : 0;
         const C::SdoCompletion acknowledged = write(late, delayed, field, Failure::NONE, true);
-        CHECK(acknowledged.outcome == C::SdoOutcome::SUCCESS && acknowledged.completedUs == 999);
+        CHECK(acknowledged.outcome == C::SdoOutcome::SUCCESS && acknowledged.completedUs == deadline - 1);
         CHECK(delayed.state == L::SettingsState::FAILED &&
               delayed.outcome == M::ReadOutcome::DEADLINE && delayed.confirmed == (1u << field) &&
-              delayed.acknowledgedUs[field] == 999 && delayed.evidence.protocolAcknowledged &&
+              delayed.acknowledgedUs[field] == deadline - 1 && delayed.evidence.protocolAcknowledged &&
               !delayed.uncertain);
     }
 }

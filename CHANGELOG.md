@@ -106,6 +106,13 @@ distinguishes host checks from physical observations.
 
 ### Fixed
 
+#### Input settings and motion limits
+
+- DI and soft-limit selector downloads recheck the age of their prerequisites
+  at handoff. Expiry preserves any earlier confirmations.
+- Input capture and unchanged restoration reject retired reservations.
+  An unchanged edit or cancellation before transmission leaves no pending edit.
+
 #### Motion limit documentation
 
 - Corrected the zero age cap description for input and limit checks.

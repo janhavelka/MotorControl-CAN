@@ -104,6 +104,10 @@ change of function only with zero polarity and an inactive effective input.
 A polarity change requires function zero. Codes 4–6 and DI0–DI2 are outside this policy. Each edit and
 restore step requires full matching readback, including the other fields and
 reserved bits. `nextInputRestore` chooses one needed field on that same node.
+Capture and an unchanged restore both require fresh reads under the live
+owner reservation. Reopening the same route cannot revive a previous sample.
+An unchanged edit or cancellation before transmission leaves the last
+confirmed snapshot available for the next explicit request.
 A lost reply or contradictory readback retains the original image for explicit
 reconciliation and refuses further edits. See the
 [console commands](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/cli_contract.md#switch-ready-inputs-and-limits).
@@ -145,6 +149,11 @@ The shared console provides the explicit sampling and assignment commands below.
 Supply a fresh complete input-configuration context, a clean STATUS and MONITORS
 read made under the reservation, actual continuous sole-owner `AxisReservation`, the
 actual current `ReadTarget`, explicit CL86-C/OL86-C model and a complete candidate.
+The oldest required configuration or state sample must remain within
+`maximumAgeUs` through each download handoff. Equality is valid. A delayed
+handoff can therefore stop a multi-field edit partway through. Preserve
+earlier acknowledgements and obtain fresh evidence before deciding what
+to do next. Replies and readback use the original overall deadline.
 The state read must report no `2100` running, alarm or undocumented bit 7..15, as
 for 2202 and 2500: reassigning an input can change enable, stop or limit inputs. This
 is project policy taken from RS `validatePriorSettingsAndStandstill`, not a source rule,

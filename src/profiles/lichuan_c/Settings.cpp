@@ -177,7 +177,7 @@ bool cleanState(const ReadContext& state, const AxisReservation& r, uint64_t now
 Status validateStopped(const AxisReservation& r, const ReadTarget& currentTarget,
                        const DriverContext& prior, ReadKind kind, const ReadContext& state,
                        uint32_t operation, uint64_t now, uint64_t deadline,
-                       const ReadOptions& options, uint64_t age) {
+                       const ReadOptions& options, uint64_t age, uint64_t* earliestUs = nullptr) {
     const Status s =
         validatePreparation(r, currentTarget, prior, kind, operation, now, deadline, options, age);
     if (!s)
@@ -189,7 +189,13 @@ Status validateStopped(const AxisReservation& r, const ReadTarget& currentTarget
          (MONITOR_RUNNING | MONITOR_ALARM | ~uint32_t(MONITOR_DOCUMENTED_BITS))))
         return error(ReadError::STATE,
                      "clean reserved state with no running, alarm or undocumented report required");
+    if (earliestUs)
+        *earliestUs = status.earliestUs < monitors.earliestUs ? status.earliestUs : monitors.earliestUs;
     return Ok();
+}
+uint64_t lastWriteTime(uint64_t stateUs, const ReadWindow& prior, uint64_t age) {
+    const uint64_t first = stateUs < prior.earliestUs ? stateUs : prior.earliestUs;
+    return age > UINT64_MAX - first ? UINT64_MAX : first + age;
 }
 } // namespace
 
@@ -290,8 +296,9 @@ Status prepareSoftLimitSettings(DriverSettingsContext& output, const AxisReserva
         overlaps(&output, sizeof output, &settings, sizeof settings) ||
         overlaps(&output, sizeof output, &options, sizeof options))
         return error(ReadError::OVERLAP, "soft-limit settings preparation overlaps input");
+    uint64_t stateUs;
     Status s = validateStopped(r, currentTarget, prior, ReadKind::DRIVER_SOFT_LIMITS, state, operation,
-                               now, deadline, options, age);
+                               now, deadline, options, age, &stateUs);
     if (!s)
         return s;
     DriverObservation old;
@@ -308,6 +315,7 @@ Status prepareSoftLimitSettings(DriverSettingsContext& output, const AxisReserva
         (stateWord(state, StateBlock::MONITORS, 0) & MONITOR_HOMING_COMPLETE))
         return error(ReadError::STATE, "2202 arming refused while 2100 reports homing complete");
     publish(output, r, DriverGroup::SOFT_LIMITS, operation, now, deadline, options);
+    output.lastWriteUs = lastWriteTime(stateUs, old.window, age);
     output.requested[0] = code;
     output.requested[1] = old.softLimitEntries;
     output.requested[2] = uint32_t(old.minimumNative);
@@ -361,8 +369,9 @@ Status prepareIoSettings(DriverSettingsContext& output, const AxisReservation& r
     // A reassignment can change enable, stop and limit inputs at once, and no source says when 2400
     // may be written, so it takes 2202's project policy. RS refuses every settings group, I/O
     // included, unless stationary with no alarm (validatePriorSettingsAndStandstill).
+    uint64_t stateUs;
     Status s = validateStopped(r, currentTarget, prior, ReadKind::IO_INPUT_CONFIGURATION, state,
-                               operation, now, deadline, options, age);
+                               operation, now, deadline, options, age, &stateUs);
     if (!s)
         return s;
     IoObservation old;
@@ -374,6 +383,7 @@ Status prepareIoSettings(DriverSettingsContext& output, const AxisReservation& r
         if (static_cast<uint16_t>(settings.functions[i]) > 13)
             return error(ReadError::VALUE, "undocumented DI function candidate");
     publish(output, r, DriverGroup::IO_INPUT_CONFIGURATION, operation, now, deadline, options);
+    output.lastWriteUs = lastWriteTime(stateUs, old.window, age);
     output.requested[0] = old.ioEntries;
     output.requested[1] = (old.inputPolarityRaw & ~INPUT_POLARITY_BITS) | settings.invertedInputs;
     for (unsigned i = 0; i < 7; ++i)
@@ -437,6 +447,8 @@ Status nextDriver(const DriverSettingsContext& c, const AxisReservation& live,
             return s;
         candidate.transfer.step += READBACK_STEP_OFFSET;
     } else {
+        if (!c.transmissionNoted && now > c.lastWriteUs)
+            return error(ReadError::TIME, "settings prerequisites expired before download");
         if (c.cursor >= c.readback.read.count || !(c.changed & (1u << c.cursor)))
             return error(ReadError::STATE, "invalid settings cursor");
         candidate.ready = true;
@@ -456,6 +468,8 @@ Status noteDriverTransmission(DriverSettingsContext& c, const AxisReservation& l
         return s;
     if (c.state != SettingsState::WRITING || c.transmissionNoted || now >= c.deadlineUs)
         return error(ReadError::STATE, "no new live settings download");
+    if (now > c.lastWriteUs)
+        return error(ReadError::TIME, "settings prerequisites expired before download");
     if (!c.effectsPossible)
         ++binding.configurationGeneration;
     c.effectsPossible = c.transmissionNoted = true;

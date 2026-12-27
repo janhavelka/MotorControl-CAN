@@ -223,6 +223,10 @@ result through `getDriver`, not `state`.
 
 ## The 2202 selector
 
+The reserved selector, bounds and stopped-state observations must remain
+within the inclusive age cap through download handoff. Expiry before TX
+refuses the write. A pending reply and readback keep their overall deadline.
+
 Motion preparation uses `getSoftLimitState` with a current `SOFT_LIMITS` read
 and a current monitor acquisition. Selector 0 establishes `KNOWN_DISABLED`
 when no drive soft-limit bits are set. Selector 1 is `UNKNOWN` by default.

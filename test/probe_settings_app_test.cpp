@@ -543,6 +543,90 @@ void refusedPolarityTrials() {
               rig.authorization == 9);
     }
 }
+void immediateInputTerminalsLeaveNoPendingEdit() {
+    for (unsigned cancel = 0; cancel < 2; ++cancel) {
+        Rig rig;
+        L::DriverContext prior;
+        L::ReadContext state;
+        rig.prerequisites(prior, state, L::DriverGroup::IO_INPUT_CONFIGURATION);
+        CHECK(rig.settings.captureInputs(rig.now));
+        L::InputEdit edit;
+        edit.input = 3;
+        edit.value = cancel ? 7 : 0; // DI3 already has function zero.
+        CHECK(rig.settings.requestInputEdit(edit, rig.now, DEADLINE));
+        if (cancel)
+            CHECK(rig.settings.cancel(rig.now));
+        // A terminal can be released without a further service turn.
+        CHECK(!rig.settings.active() && !rig.settings.context().effectsPossible);
+        CHECK(rig.settings.context().outcome ==
+              (cancel ? M::ReadOutcome::CANCELLED : M::ReadOutcome::SUCCESS));
+        CHECK(!rig.settings.inputSnapshot().operation && !rig.settings.inputSnapshot().uncertain);
+        CHECK(rig.settings.release());
+        rig.prerequisites(prior, state, L::DriverGroup::IO_INPUT_CONFIGURATION);
+        bool started = true;
+        CHECK(!rig.settings.requestInputRestore(rig.now, rig.now, started) && started);
+        CHECK(rig.settings.requestInputRestore(rig.now, DEADLINE, started) && !started);
+        CHECK(rig.settings.captureInputs(rig.now) && !rig.drive.downloads);
+    }
+}
+void inputConfirmationRequiresLiveReservation() {
+    enum Change { BOOT, REOPEN, REUSE_OLD_READ };
+    const Change changes[] = {BOOT, REOPEN, REUSE_OLD_READ};
+    for (Change change : changes) {
+        Rig rig;
+        L::DriverContext prior;
+        L::ReadContext state;
+        rig.prerequisites(prior, state, L::DriverGroup::IO_INPUT_CONFIGURATION);
+        CHECK(rig.settings.captureInputs(rig.now));
+        const Saved<L::InputSettingsSnapshot> snapshot(rig.settings.inputSnapshot());
+        const auto first = rig.wire.sentCount;
+        if (change == BOOT) {
+            rig.wire.push(OwnerRig::frame(0x701, 1), rig.now + 1);
+            rig.turn();
+            CHECK(!rig.owner.sequence(rig.session.sequence()));
+        } else {
+            CHECK(rig.session.close());
+            CHECK(rig.session.open(rig.current, L::SettingsModel::CL86_C, 1, ++rig.now));
+            if (change == REUSE_OLD_READ)
+                CHECK(rig.settings.setPrerequisites(prior, state, nullptr, L::SettingsModel::CL86_C,
+                                                    options(), AGE));
+        }
+        bool started = true;
+        CHECK(!rig.settings.requestInputRestore(rig.now, DEADLINE, started) && started);
+        CHECK(!rig.settings.captureInputs(rig.now));
+        snapshot.unchanged(rig.settings.inputSnapshot());
+        CHECK(!rig.settings.retained() && rig.wire.sentCount == first);
+    }
+}
+void delayedPolarityTrial() {
+    enum Delay { AT_CAP, BEFORE_ADMISSION, BEFORE_TX };
+    const Delay delays[] = {AT_CAP, BEFORE_ADMISSION, BEFORE_TX};
+    for (Delay delay : delays) {
+        Rig rig;
+        L::DriverContext prior;
+        L::ReadContext state;
+        rig.prerequisites(prior, state, L::DriverGroup::IO_INPUT_CONFIGURATION);
+        L::IoObservation observed;
+        CHECK(L::getIo(prior, rig.current, rig.now, AGE, observed));
+        const auto generation = rig.current.channel.binding.configurationGeneration;
+        rig.now = observed.window.earliestUs + AGE - (delay == AT_CAP ? 1 : 0);
+        CHECK(rig.settings.requestIo(polarityTrial(observed, 1), rig.now, DEADLINE));
+        if (delay != BEFORE_ADMISSION)
+            CHECK(rig.settings.service(rig.now)); // Owner handoff is one turn later.
+        CHECK(rig.services.configurationEligible(0, rig.current.channel.binding, rig.now + 1));
+        rig.finish();
+        const auto& result = rig.settings.context();
+        if (delay == AT_CAP) {
+            CHECK(result.state == L::SettingsState::SUCCEEDED && result.confirmed == 2);
+            CHECK(rig.drive.downloads == 1 && rig.authorization == 18);
+        } else {
+            CHECK(result.state == L::SettingsState::FAILED && !result.effectsPossible);
+            CHECK(!result.confirmed && !result.uncertain && !rig.drive.downloads);
+            CHECK(rig.current.channel.binding.configurationGeneration == generation);
+            CHECK(rig.wire.sentCount == 14 && rig.authorization == 9);
+        }
+    }
+}
 void failedPolarityTrialsStayRetained() {
     enum Failure { LOST_ACK, MISMATCH, LOST_RESTORE_ACK, RESTORE_MISMATCH };
     const Failure cases[] = {LOST_ACK, MISMATCH, LOST_RESTORE_ACK, RESTORE_MISMATCH};
@@ -1279,6 +1363,9 @@ int main() {
     invalidWholeCandidatesDoNotStartWork();
     trialAndRestoreOnePolarity();
     refusedPolarityTrials();
+    immediateInputTerminalsLeaveNoPendingEdit();
+    inputConfirmationRequiresLiveReservation();
+    delayedPolarityTrial();
     failedPolarityTrialsStayRetained();
     explicitSelectorRoundTripAndBindingFollow();
     partialAcknowledgementRetainsUnknownEffect();

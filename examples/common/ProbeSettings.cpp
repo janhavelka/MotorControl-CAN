@@ -55,6 +55,7 @@ M::Status ProbeSettings::setPrerequisites(const L::DriverContext& prior,
     prior_ = &prior;
     state_ = &state;
     control_ = control;
+    sequence_ = session_.sequence();
     model_ = model;
     options_ = options;
     maximumAgeUs_ = maximumAgeUs;
@@ -96,6 +97,21 @@ bool ProbeSettings::reservationCurrent() const noexcept {
            M::sameBinding(held->binding, expected);
 }
 
+const O::Sequence* ProbeSettings::sampleReservation() const noexcept {
+    // A boot can retire the owner reservation while the session still looks open.
+    // Reopening the same binding cannot confer a new reservation on borrowed reads.
+    if (!prior_ || retained_ || !session_.isOpen() || session_.busy() || !usesOwner(owner_))
+        return nullptr;
+    const O::Sequence* held = owner_.sequence(sequence_);
+    if (!held || !sameSequence(sequence_, session_.sequence()) ||
+        !M::sameBinding(session_.binding(), current_.channel.binding) ||
+        !M::sameBinding(held->binding, current_.channel.binding) ||
+        held->nodeGeneration != current_.nodeGeneration || held->acquiredUs > prior_->read.startedUs ||
+        !owner_.matchesChannel(current_.channel, current_.nodeGeneration))
+        return nullptr;
+    return held;
+}
+
 M::Status ProbeSettings::preparation(uint64_t now, uint64_t deadline,
                                      L::AxisReservation& reservation,
                                      uint32_t& operation) const noexcept {
@@ -109,12 +125,8 @@ M::Status ProbeSettings::preparation(uint64_t now, uint64_t deadline,
     if (!prior_ || !state_)
         return refused(M::ReadError::STATE,
                        "supply actual fresh reserved settings and state reads first");
-    const O::SequenceId id = session_.sequence();
-    const O::Sequence* held = owner_.sequence(id);
-    if (!held || !M::sameBinding(session_.binding(), current_.channel.binding) ||
-        !M::sameBinding(held->binding, current_.channel.binding) ||
-        held->nodeGeneration != current_.nodeGeneration ||
-        !owner_.matchesChannel(current_.channel, current_.nodeGeneration))
+    const O::Sequence* held = sampleReservation();
+    if (!held)
         return refused(M::ReadError::TARGET,
                        "settings target or actual session reservation is stale");
     const uint32_t next = session_.nextOperation();
@@ -124,8 +136,8 @@ M::Status ProbeSettings::preparation(uint64_t now, uint64_t deadline,
     candidate.target = current_;
     candidate.model = model_;
     candidate.owner = owner_.identity();
-    candidate.sequence = uint32_t(id.slot) + 1;
-    candidate.generation = id.generation;
+    candidate.sequence = uint32_t(sequence_.slot) + 1;
+    candidate.generation = sequence_.generation;
     candidate.acquiredUs = held->acquiredUs;
     reservation = candidate;
     operation = next;
@@ -151,7 +163,6 @@ M::Status ProbeSettings::accept(uint64_t now) noexcept {
         return refused(M::ReadError::STATE, "session cannot begin the prepared settings operation");
     }
     live_ = context_.reservation;
-    sequence_ = session_.sequence();
     producer_ = producer;
     retained_ = true;
     pending_ = withdrawn_ = ownerFollowed_ = sessionFollowed_ = completionPresent_ = false;
@@ -213,7 +224,7 @@ M::Status ProbeSettings::requestStopInput(const L::StopInput& request, uint64_t 
     return status ? requestIo(candidate, now, deadline) : status;
 }
 M::Status ProbeSettings::captureInputs(uint64_t now) noexcept {
-    if (!timeValid(now) || !prior_ || retained_ || !session_.isOpen() || session_.busy())
+    if (!timeValid(now) || !sampleReservation())
         return refused(M::ReadError::STATE, "idle settings session and fresh input configuration required");
     if (inputSnapshot_.capturedTarget.nodeGeneration) {
         L::InputEdit edit;
@@ -236,7 +247,8 @@ M::Status ProbeSettings::requestInputEdit(const L::InputEdit& edit, uint64_t now
     if (!status)
         return status;
     status = accept(now);
-    if (status)
+    // A no-op is already terminal. Its checked image is still the confirmed one.
+    if (status && context_.changed)
         inputSnapshot_ = snapshot;
     return status;
 }
@@ -250,7 +262,9 @@ M::Status ProbeSettings::requestInputRestore(uint64_t now, uint64_t deadline,
     if (changed) {
         status = requestInputEdit(edit, now, deadline);
     } else {
-        if (!timeValid(now) || !prior_ || retained_ || !session_.isOpen() || session_.busy())
+        if (!timeValid(now) || deadline <= now)
+            return refused(M::ReadError::TIME, "input restore needs a future deadline");
+        if (!sampleReservation())
             return refused(M::ReadError::STATE, "fresh input configuration required to confirm restore");
         status = L::checkInputSettings(inputSnapshot_, *prior_, current_, now, maximumAgeUs_);
     }
@@ -421,7 +435,7 @@ bool ProbeSettings::cancel(uint64_t now) noexcept {
     withdrawn_ = true;
     lastUs_ = now;
     if (!pending_)
-        L::advanceDriver(context_, M::ReadOutcome::CANCELLED, now);
+        service(now); // Settle any input snapshot before the caller can release this terminal.
     return true;
 }
 
