@@ -42,8 +42,10 @@ Status StopLine::write(bool run, uint64_t nowUs) noexcept {
 }
 
 uint64_t StopLine::evidenceUs() const noexcept {
-    // A running pulse ages from its last edge, which is never later than the last service.
-    return pins_.writePulse && status_.pulseRun ? status_.lastPulseUs : status_.lastServiceUs;
+    // A delayed GPIO write cannot extend the lifetime of the owner pass.
+    if (pins_.writePulse && status_.pulseRun && status_.lastPulseUs < status_.lastServiceUs)
+        return status_.lastPulseUs;
+    return status_.lastServiceUs;
 }
 
 void StopLine::enter(StopLineState state, uint64_t nowUs) noexcept {
@@ -113,6 +115,22 @@ Status StopLine::release(uint64_t nowUs) noexcept {
     if (write(false, nowUs))
         enter(StopLineState::STOPPED, nowUs);
     return raised;
+}
+
+bool StopLine::serviceOwner(uint64_t nowUs, uint64_t ownerUs, bool healthy) noexcept {
+    healthy = healthy && ownerUs <= nowUs && nowUs >= status_.latestUs;
+    if (!config_.tripGapUs)
+        return service(nowUs, healthy);
+    const bool newer = !status_.serviced || ownerUs > status_.lastServiceUs;
+    const bool current = healthy && nowUs - ownerUs < config_.tripGapUs &&
+                         (newer || (ownerUs == status_.lastServiceUs && status_.healthy));
+    if (!service(nowUs, current, newer))
+        return false;
+    // Keep actual pin times in latestUs and lastPulseUs. On health loss
+    // service() already stamped the time after which new evidence is needed.
+    if (current)
+        status_.lastServiceUs = ownerUs;
+    return true;
 }
 
 bool StopLine::service(uint64_t nowUs, bool healthy, bool newPass) noexcept {

@@ -89,7 +89,7 @@ struct StopLineStatus {
     uint64_t stopGeneration = 0; ///< Advances on each STOP attempt and trip, even while stopped.
                                  ///< UINT64_MAX is exhausted and cannot authorize a queued release.
     bool serviced = false;       ///< service() has run once.
-    uint64_t lastServiceUs = 0;  ///< Its last supplied time.
+    uint64_t lastServiceUs = 0;  ///< Last service evidence time, including owner delay where bounded.
     bool healthy = false;        ///< Health reported at the last service.
     bool pulseLevel = false;     ///< Last level written to the pulse output.
     uint64_t lastPulseUs = 0;    ///< Time of the last successful pulse write.
@@ -144,6 +144,14 @@ class StopLine {
                (!pins_.writePulse || status_.pulseRun >= 3) && (!pins_.readPermit || status_.permit)
                    ? status_.stopGeneration : UINT64_MAX;
     }
+    /** Service a board line directly from a completed owner pass.
+     * @param nowUs Current pin service time in microseconds.
+     * @param ownerUs Time the CAN owner was serviced, in the same clock.
+     * @param healthy Current controller, channel and axis health.
+     * @return False when unconfigured. A configured gap bounds both owner and
+     * pulse age. Rechecking an old pass cannot feed WDI. With no gap the
+     * application must still service at the exact release timestamp. */
+    bool serviceOwner(uint64_t nowUs, uint64_t ownerUs, bool healthy) noexcept;
     /** One turn from the owner task, with a fresh time, before work that can take long: checks time
      * and edge age, then health, then the readback, rewrites stop when UNKNOWN, then toggles the pulse
      * when due (healthy and not UNKNOWN only; the baseline write after the pulse stopped is immediate).

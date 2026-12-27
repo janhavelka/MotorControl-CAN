@@ -7,6 +7,7 @@
 #include "ProbeConsole.h"
 
 namespace MotorControlCANExample {
+struct WatchdogHealth;
 class HeadlessJob;
 class NodeSupervisor;
 class SupervisorRecovery;
@@ -36,6 +37,14 @@ class CanRuntimeMotion {
     void attachRepair(NodeSupervisor& nodes, SupervisorRecovery& recovery,
                       SupervisedTransfer* transfers, MotorControlCAN::CANOPEN::SdoClient& services,
                       void* context = nullptr, bool (*installFailed)(void*) = nullptr) noexcept;
+    /** Read the platform clock before sampling inputs.
+     * @param[out] nowUs Owner pass start in microseconds, unchanged on failure.
+     * @return False on clock failure. No input is sampled and a fitted line trips locally. */
+    bool beginBoardPass(uint64_t& nowUs) noexcept;
+    /** Service the fitted stop line and indicators after the owner turn.
+     * @param health Completed owner pass evidence. A failed clock withholds WDI and
+     * attempts STOP at the last known line time, without dispatching a group. */
+    void serviceBoardOutputs(WatchdogHealth health) noexcept;
     /** Sample debounced board inputs before the owner can transmit. Publish each new stop once.
      * @param nowUs Current worker time, in microseconds. */
     void sampleBoardInputs(uint64_t nowUs) noexcept;

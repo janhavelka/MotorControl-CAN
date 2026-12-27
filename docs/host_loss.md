@@ -170,9 +170,11 @@ Not verified: ESP32-S2/S3 boot time and each pin's reset-default pull; the SP706
   the trip gap old (the trip gap no longer than the chip's minimum timeout), on an unhealthy report, an nWDO readback
   at stop or a failed read, a failed pulse write or time earlier than any previous call; only an explicit `release`
   raises RUN, and only with a healthy current service, two pulse edges after a baseline write and the readback at
-  run. A failed RUN write leaves the state UNKNOWN, withholds the pulse and every service writes stop again. Releasing never touches a drive. The shared
-  firmware ([firmware guide](firmware_examples.md#wired-stop-line-prompt-62)) drives it from board settings, with
-  and `GroupStop` drops the line before its per-axis stops.
+  run. A failed attempt to raise RUN immediately attempts STOP. If that
+  write fails, the line stays UNKNOWN, withholds WDI and retries STOP on
+  service until a write succeeds. Releasing never touches a drive. The
+  [shared firmware](firmware_examples.md#wired-stop-line-prompt-62)
+  uses board settings. `GroupStop` drops the line before its per-axis stops.
   Console: `stopline status|stop|release` and `io stop-input DI 5|6 0|1` ([CLI contract](cli_contract.md)).
 
 ### External SP706 on the CAN owner
@@ -190,8 +192,17 @@ WDI the actual silicon may take up to its specified maximum to pull WDO low. [Ma
 axis. A repeated service timestamp cannot manufacture another edge. The first good turn after a timeout writes STOP
 before restarting WDI. Reboot, WDO returning high, recovery of the supply, and `watchdog resume` all leave RUN low.
 An intervening STOP attempt or trip also supersedes a queued release.
-The owner treats a failed time sample as unhealthy and withholds WDI.
-The [residual review](reports/residual_software_audit.md#wired-stop)
+A failed pass or an attended trial cannot turn an old service timestamp
+into a new edge. After health loss the firmware requires a later completed pass,
+then two edges after the new baseline, permit where fitted and a new release.
+
+The owner checks controller, channel and axis health for a fitted line
+even without a named supervisor chip. It checks time before sampling
+board inputs. On a latched clock failure it withholds WDI and attempts
+STOP using the last known line time. A failed output remains UNKNOWN.
+The owner cannot dispatch a new console or group request with that time.
+Check each drive independently. Even a successful local write gives no
+drive outcome. The [wired stop review](reports/residual_software_audit.md#wired-stop)
 separates software checks from outstanding electrical tests.
 
 Use `watchdog status` for chip, wiring and trial state. A WDO-to-MR connection without RESET-to-EN can only pulse

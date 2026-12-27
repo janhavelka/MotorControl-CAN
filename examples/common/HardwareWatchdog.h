@@ -70,6 +70,7 @@ class HardwareWatchdog {
      * @return Result of dropping RUN or configuration refusal. */
     MotorControlCAN::Status begin(uint64_t nowUs, bool resetReported) noexcept;
     /** Call on the CAN owner only. A stale service, a stalled channel or a failed axis withholds WDI.
+     * After health loss or a trial, qualification restarts only on a newer completed pass.
      * @param nowUs Supplied monotonic time. @param health Observed CAN service and axis health.
      * @return True if the stop line could be serviced (its status records pin failures). */
     bool service(uint64_t nowUs, const WatchdogHealth& health) noexcept;

@@ -48,10 +48,15 @@ bool HardwareWatchdog::fresh(uint64_t nowUs) const noexcept {
 bool HardwareWatchdog::service(uint64_t nowUs, const WatchdogHealth& health) noexcept {
     if (!begun_)
         return false;
-    const bool repeated = health_.serviced && health.serviced && health.lastServiceUs == health_.lastServiceUs;
-    const bool regressed = health_.serviced && health.lastServiceUs < health_.lastServiceUs;
+    // Keep the last completed pass across failures. Forgetting it would let
+    // the same pass toggle WDI again. A future stamp cannot be a completion.
+    if (!health.serviced || health.lastServiceUs > nowUs ||
+        (health_.serviced && health.lastServiceUs < health_.lastServiceUs))
+        return line_.service(nowUs, false);
+    const bool repeated = health_.serviced && health.lastServiceUs == health_.lastServiceUs;
     health_ = health;
-    if (mode_ != WatchdogTrial::RESUME || !fresh(nowUs) || regressed || nowUs < line_.status().latestUs)
+    if (mode_ != WatchdogTrial::RESUME || !fresh(nowUs) || nowUs < line_.status().latestUs ||
+        (repeated && !line_.status().healthy))
         return line_.service(nowUs, false);
     // Re-polling the same fresh snapshot still checks WDO but cannot generate an edge.
     return line_.service(nowUs, true, !repeated);
@@ -88,7 +93,8 @@ Status HardwareWatchdog::trial(WatchdogTrial selection, uint64_t nowUs) noexcept
         return refused("unknown watchdog trial");
     }
     mode_ = selection;
-    health_ = WatchdogHealth();
+    // A trial invalidates health on the line. Retain the pass timestamp
+    // so resuming requires new owner work before WDI can restart.
     // Withdraw normal feeding before removing the pin driver. Signal high-Z only after a
     // successful STOP write: floating WDI clears the chip and lets WDO rise immediately.
     line_.service(nowUs, false);

@@ -23,6 +23,48 @@ FirmwareConfigCheck checkFirmwareConfig(const FirmwareConfig& config, bool silen
         return FirmwareConfigCheck::SILENT_INCOMPLETE;
     return FirmwareConfigCheck::OK;
 }
+bool checkFirmwareBoardPins(const FirmwareConfig& cfg, FirmwareTarget target,
+                            bool (*capable)(int, bool), bool& hasIo) noexcept {
+    if (!capable || (target != FirmwareTarget::ESP32S2 && target != FirmwareTarget::ESP32S3)) return false;
+    // Board-header overrides and direct callers cannot select another chip's reservations.
+    if (cfg.target != target && (cfg.configured || cfg.target != FirmwareTarget::UNSPECIFIED)) return false;
+    const auto& io = cfg.applicationIo;
+    const auto& line = cfg.stopLine;
+    // A runtime override must not silently turn a fitted readback into an absent one.
+    const auto levelMatches = [](int pin, int level) {
+        return pin == -1 ? level == -1 : level == 0 || level == 1;
+    };
+    if (!levelMatches(line.runPin, line.runLevel) || !levelMatches(line.permitPin, line.permitLevel))
+        return false;
+    if (line.runPin == -1 && (line.permitPin != -1 || line.pulsePin != -1 || line.tripGapUs))
+        return false;
+    if (line.pulsePin == -1 ? line.pulseHalfPeriodUs != 0
+                            : !line.pulseHalfPeriodUs || line.tripGapUs <= line.pulseHalfPeriodUs)
+        return false;
+    if (cfg.watchdog.wdoReadback && line.permitPin == -1) return false;
+    auto valid = [&](int pin, bool output) {
+        return pin >= 0 && capable(pin, output) &&
+            !firmwareConsolePin(target, pin) && !firmwareSystemPin(target, pin) &&
+            pin != cfg.controller.txPin && pin != cfg.controller.rxPin && pin != cfg.transceiver.silentPin;
+    };
+    const int pins[] = {line.runPin, line.pulsePin, line.permitPin};
+    for (unsigned i = 0; i < 3; ++i) {
+        if (pins[i] == -1) continue;
+        if (!valid(pins[i], i < 2) || firmwareStrappingPin(target, pins[i]) ||
+            io.usesPin(pins[i])) return false;
+        for (unsigned j = 0; j < i; ++j) if (pins[i] == pins[j]) return false;
+    }
+    bool fitted = false;
+    for (unsigned i = 0; i < 13; ++i) {
+        const auto& p = i < 6 ? io.inputs[i] : io.outputs[i-6];
+        if (p.gpio == -1 && p.activeLevel == -1) continue;
+        fitted = true;
+        if (!valid(p.gpio, i >= 6)) return false;
+    }
+    if (!cfg.ioObservationAgeUs && (io.outputs[1].gpio >= 0 || io.outputs[2].gpio >= 0)) return false;
+    hasIo = fitted;
+    return true;
+}
 FirmwareBootStatus firmwareStatus(const FirmwareProbe& firmware, bool platformReady) noexcept {
     if (firmware.progressionFailed())
         return FirmwareBootStatus::PROGRESSION_FAILED;

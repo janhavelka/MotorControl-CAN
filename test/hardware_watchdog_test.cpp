@@ -2,6 +2,7 @@
 #include "HardwareWatchdog.h"
 #include <cstdio>
 #include <cstdlib>
+#include <initializer_list>
 
 namespace E = MotorControlCANExample;
 namespace M = MotorControlCAN;
@@ -202,6 +203,63 @@ void unhealthyChannelsAndAxes() {
         f.release();
     }
 }
+// An intervening health failure cannot make the last completed CAN pass new.
+void repeatedPassAfterLoss() {
+    enum Loss { NO_PASS, REGRESSION, FUTURE, STUCK, TRIAL };
+    for (Loss loss : {NO_PASS, REGRESSION, FUTURE, STUCK, TRIAL}) {
+        Fixture f(false, false, true);
+        f.release();
+        const auto last = healthy(f.chip.now);
+        auto lost = last;
+        if (loss == REGRESSION)
+            --lost.lastServiceUs;
+        else if (loss == FUTURE)
+            lost.lastServiceUs = UINT64_MAX;
+        else if (loss == STUCK)
+            lost.stuckChannel = true;
+        else if (loss == NO_PASS)
+            lost.serviced = false;
+        const auto pulses = f.chip.pulseWrites;
+        if (loss == TRIAL) {
+            CHECK(f.watchdog.trial(E::WatchdogTrial::HOLD, f.chip.now));
+            CHECK(f.watchdog.trial(E::WatchdogTrial::RESUME, f.chip.now));
+        } else {
+            CHECK(f.watchdog.service(f.chip.now, lost));
+        }
+        CHECK(!f.chip.run && !f.watchdog.release(f.chip.now));
+        f.chip.at(f.chip.now + HALF);
+        CHECK(f.watchdog.service(f.chip.now, last));
+        CHECK(f.chip.pulseWrites == pulses && !f.chip.run);
+        CHECK(!f.line.status().healthy && !f.watchdog.release(f.chip.now));
+        // A later completed pass can establish a new baseline. It takes
+        // two more edges and a fresh explicit request to raise RUN.
+        for (unsigned i = 1; i <= 3; ++i) {
+            f.chip.at(f.chip.now + HALF);
+            CHECK(f.watchdog.service(f.chip.now, healthy(f.chip.now)));
+            CHECK(f.chip.pulseWrites == pulses + i && f.chip.raises == 1 && !f.chip.run);
+            if (i < 3)
+                CHECK(!f.watchdog.release(f.chip.now));
+        }
+        CHECK(f.watchdog.release(f.chip.now) && f.chip.line() && f.chip.raises == 2);
+    }
+}
+// A healthy pass can predate the GPIO service that uses it. Expire the
+// owner evidence even when the last WDI edge remains within its budget.
+void ownerAgeAtEquality() {
+    Fixture f(false, false, false);
+    for (unsigned i = 0; i < 3; ++i) {
+        f.chip.at((i + 1) * HALF);
+        CHECK(f.watchdog.service(f.chip.now, healthy(i * HALF)));
+    }
+    CHECK(f.chip.pulseWrites == 3 && !f.chip.run);
+    const uint64_t expiry = 2 * HALF + MIN_TIMEOUT;
+    f.chip.at(expiry - 1);
+    CHECK(f.watchdog.release(f.chip.now) && f.chip.line());
+    CHECK(f.line.stop(E::StopLineCause::REQUEST, f.chip.now));
+    f.chip.at(expiry);
+    CHECK(f.chip.wdo() && !f.watchdog.release(f.chip.now));
+    CHECK(!f.chip.run && f.chip.raises == 1 && f.chip.pulseWrites == 3);
+}
 void resetAndSupply() {
     Fixture en(true, true, false);
     en.release();
@@ -304,6 +362,8 @@ void rejectedConfiguration() {
 int main() {
     stalledOwner();
     unhealthyChannelsAndAxes();
+    repeatedPassAfterLoss();
+    ownerAgeAtEquality();
     resetAndSupply();
     pulseOnlyWiring();
     attendedTests();

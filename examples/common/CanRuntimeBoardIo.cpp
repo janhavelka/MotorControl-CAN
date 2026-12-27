@@ -1,11 +1,35 @@
 // SPDX-License-Identifier: MIT
 #include "ApplicationIo.h"
 #include "CanRuntimeMotion.h"
+#include "HardwareWatchdog.h"
 #include <MotorControlCAN/profiles/lichuan_c/State.h>
 
 namespace MotorControlCANExample {
 namespace M = MotorControlCAN;
 namespace L = M::LICHUAN_C;
+
+bool CanRuntimeMotion::beginBoardPass(uint64_t& now) noexcept {
+    if (!console_.platform_.nowUs(now)) {
+        if (auto* line = console_.stopLine_)
+            line->service(line->status().latestUs, false);
+        return false;
+    }
+    sampleBoardInputs(now);
+    return true;
+}
+
+void CanRuntimeMotion::serviceBoardOutputs(WatchdogHealth health) noexcept {
+    auto* line = console_.stopLine_;
+    uint64_t now = line ? line->status().latestUs : 0;
+    if (!console_.platform_.nowUs(now))
+        health.serviced = false;
+    const bool healthy = health.serviced && !health.stuckChannel && !health.unrecoverableAxis;
+    if (console_.watchdog_)
+        console_.watchdog_->service(now, health);
+    else if (line)
+        line->serviceOwner(now, health.lastServiceUs, healthy);
+    updateBoardLeds(healthy && (!line || line->status().healthy), now);
+}
 
 void CanRuntimeMotion::sampleBoardInputs(uint64_t now) noexcept {
     ApplicationIo* io = console_.boardIo_;

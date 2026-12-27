@@ -99,6 +99,16 @@ distinguishes host checks from physical observations.
 
 ### Fixed
 
+#### Wired stop and external watchdog
+
+- Board input sampling and queued dispatch require a working owner clock.
+  A clock failure triggers a local STOP attempt at the last known line time.
+  Fitted lines check controller, channel and axis health even without a
+  named watchdog chip. After health loss or a trial, replaying an old
+  owner timestamp cannot restart the external watchdog pulse.
+- Board overrides with incomplete stop or permit settings now refuse
+  startup instead of silently omitting readback.
+
 #### Route recovery
 
 - The supervisor and checked startup no longer report a node back on

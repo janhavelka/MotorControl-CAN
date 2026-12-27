@@ -104,30 +104,10 @@ bool validBoardPins(const FirmwareConfig& cfg, bool& hasIo) {
 #else
     constexpr FirmwareTarget target = FirmwareTarget::ESP32S3;
 #endif
-    // Board-header overrides and direct callers cannot select another chip's reservations.
-    if (cfg.target != target && (cfg.configured || cfg.target != FirmwareTarget::UNSPECIFIED)) return false;
-    const auto& io = cfg.applicationIo;
-    const auto& line = cfg.stopLine;
-    auto valid = [&](int pin, bool output) {
-        return pin >= 0 && pin < GPIO_NUM_MAX &&
-            (output ? GPIO_IS_VALID_OUTPUT_GPIO(pin) : GPIO_IS_VALID_GPIO(pin)) &&
-            !firmwareConsolePin(target, pin) && !firmwareSystemPin(target, pin) &&
-            pin != cfg.controller.txPin && pin != cfg.controller.rxPin && pin != cfg.transceiver.silentPin;
-    };
-    const int pins[] = {line.runPin, line.pulsePin, line.permitPin};
-    for (unsigned i = 0; i < 3; ++i) {
-        if (pins[i] == -1) continue;
-        if (!valid(pins[i], i < 2) || firmwareStrappingPin(target, pins[i]) ||
-            io.usesPin(pins[i])) return false;
-        for (unsigned j = 0; j < i; ++j) if (pins[i] == pins[j]) return false;
-    }
-    for (unsigned i = 0; i < 13; ++i) {
-        const auto& p = i < 6 ? io.inputs[i] : io.outputs[i-6];
-        if (p.gpio == -1 && p.activeLevel == -1) continue;
-        hasIo = true;
-        if (!valid(p.gpio, i >= 6)) return false;
-    }
-    return cfg.ioObservationAgeUs || (io.outputs[1].gpio < 0 && io.outputs[2].gpio < 0);
+    return checkFirmwareBoardPins(cfg, target, [](int pin, bool output) {
+        return pin < GPIO_NUM_MAX &&
+               (output ? GPIO_IS_VALID_OUTPUT_GPIO(pin) : GPIO_IS_VALID_GPIO(pin));
+    }, hasIo);
 }
 WatchdogHealth workerHealth(FirmwareProbe& firmware, const MotorControlCAN::CANOPEN::SdoClient& services,
                             const CanRuntimeMotion& backend, bool progressed) {
@@ -176,14 +156,17 @@ void ownerTask(void*) {
     const bool hasWatchdog = configuration.watchdog.chip != WatchdogChip::NONE;
     static ApplicationIo boardIo;
     static ApplicationEventLog eventLog;
-    const uint64_t bootUs = uint64_t(esp_timer_get_time());
+    // The console clock is unavailable before pin setup. A failed initial
+    // sample still permits a local STOP, but cannot authorize CAN startup.
+    const int64_t bootSample = esp_timer_get_time();
+    const uint64_t bootUs = bootSample < 0 ? 0 : uint64_t(bootSample);
     EspApplicationStore::recordReset(eventLog, bootUs);
     const bool lineReady = pinsValid && (hasWatchdog
         ? bool(watchdog.begin(bootUs, eventLog.resetReason() != McuResetReason::POWER_ON))
         : !lineHooks.fitted || (lineFitted && line.begin(bootUs)));
     const bool ioReady = lineReady && (!hasIo || (configuration.configured &&
         boardIo.begin(configuration.applicationIo, espApplicationIoHooks(), bootUs)));
-    if (!ioReady || !lineReady) {
+    if (!ioReady || !lineReady || bootSample < 0) {
         configuration.configured = false;
         write(firmware, "MotorControl-CAN: board I/O configuration refused; CAN disabled.\n");
     }
@@ -305,7 +288,9 @@ void ownerTask(void*) {
         commands.requireStartup();
     }
     if (configuration.startupChecks && platformReady && firmware.prepared() && !turnHook.turn) {
-        commands.beginStartup(uint64_t(esp_timer_get_time()));
+        uint64_t now = 0;
+        if (firmware.platform().nowUs(now))
+            commands.beginStartup(now);
     }
     FirmwareBootStatus status = firmwareStatus(firmware, platformReady);
     boot.store(status);
@@ -329,8 +314,8 @@ void ownerTask(void*) {
         write(firmware, "MotorControl-CAN: stop line pins or timing refused; no stop line.\n");
     bool failureReported = false;
     for (;;) {
-        const uint64_t passStartUs = uint64_t(esp_timer_get_time());
-        backend.sampleBoardInputs(passStartUs);
+        uint64_t passStartUs = line.status().latestUs;
+        backend.beginBoardPass(passStartUs);
         const bool progressed = firmware.service();
         if (!turnHook.turn) {
             // Right after the owner turn: consume the SYNC slot report it finished and admit a
@@ -339,16 +324,8 @@ void ownerTask(void*) {
             if (firmware.platform().nowUs(now) && commands.serviceSync(now))
                 firmware.dispatchAdmitted();
         }
-        if (hasWatchdog || hasIo || lineFitted) {
-            // A failed clock must still drop RUN and withhold WDI. Keep the last line time
-            // for that write instead of converting an invalid sample to unsigned time.
-            uint64_t now = line.status().latestUs;
-            const bool clockReady = firmware.platform().nowUs(now);
-            const WatchdogHealth health = workerHealth(firmware, services, backend, progressed && clockReady);
-            if (hasWatchdog) watchdog.service(now, health);
-            else if (lineFitted) line.service(now, clockReady && progressed && !firmware.progressionFailed());
-            backend.updateBoardLeds(health.serviced && !health.stuckChannel && !health.unrecoverableAxis, now);
-        }
+        if (hasWatchdog || hasIo || lineFitted)
+            backend.serviceBoardOutputs(workerHealth(firmware, services, backend, progressed));
         if (turnHook.turn)
             turnHook.turn(turnHook.context, firmware);
         else {
@@ -363,14 +340,15 @@ void ownerTask(void*) {
         // The application, console, runtime and job share one owner. Install failure stays
         // serviceable for an explicit recovery, and queue deadlines progress with the bus down.
         uint64_t runtimeUs = line.status().latestUs;
-        if (!lineFitted)
-            runtimeUs = uint64_t(esp_timer_get_time());
-        else if (!firmware.platform().nowUs(runtimeUs))
+        if (firmware.platform().nowUs(runtimeUs)) {
+            if (lineFitted && !hasWatchdog && !configuration.stopLine.tripGapUs && line.status().healthy)
+                // No age budget: check the line at this pass's exact command dispatch time.
+                line.service(runtimeUs, true, false);
+            espCanService(runtimeUs);
+        } else if (lineFitted) {
+            // The last known time is only for the local STOP, never a dispatch timestamp.
             line.service(runtimeUs, false);
-        else if (!hasWatchdog && !configuration.stopLine.tripGapUs && line.status().healthy)
-            // No age budget: check the line again at this pass's exact command dispatch time.
-            line.service(runtimeUs, true, false);
-        espCanService(runtimeUs);
+        }
         if (!turnHook.turn) {
             // The pass's last SYNC turn: a slot that fell due during the pass is admitted here
             // and handed off below, not a pass later.

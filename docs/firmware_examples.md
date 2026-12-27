@@ -174,14 +174,23 @@ default; the build refuses inconsistent ones (`FirmwareBoard.h` static assertion
 All fitted pins must be usable GPIOs separate from CAN, the transceiver control, system and console pins.
 Keep RUN, WDI and readback off boot strapping pins and distinct from one another.
 The [fitted compile check](verification.md) uses synthetic S3 pins. It installs no pin hooks.
-Startup checks for conflicts and writes STOP before opening the controller. Bias RUN to STOP externally during reset
+Startup checks the final board overrides before installing GPIOs. A missing
+permit pin with a declared permit level, an incomplete pulse setting or
+a target mismatch refuses the board. Leave all unused pins and levels
+at `-1` and unused pulse timing at zero. The owner writes STOP before
+opening the controller. Bias RUN to STOP externally during reset
 and power loss. The GPIO hook sets the latch before enabling the output. The optional WDO readback pulls toward
 STOP on an open wire. Invalid board wiring or a failed initial output write inhibits CAN startup.
 An observed line trip requests a fast group stop for the attached axes. If the preceding group still owns its
 result, the trip waits for release of that result. Raising RUN requires an explicit `stopline release`.
 An intervening STOP or trip cancels any older queued release. On a clock
-failure the owner drops RUN using its last line time and withholds WDI.
-Without a trip gap, service the line at the same timestamp as release.
+failure the owner attempts STOP using its last line time and withholds WDI.
+It skips input sampling and timed dispatch while the clock is unavailable.
+The line requires a healthy controller, channels and axes even without a
+declared external chip. A configured gap bounds both the owner evidence
+and the WDI edge when fitted. A delayed GPIO service cannot renew the
+owner timestamp. Without a trip gap, service the line at the same
+timestamp as release.
 
 ### Upper-firmware inputs, outputs and external watchdog
 

@@ -130,6 +130,13 @@ enum class FirmwareConfigCheck : uint8_t {
  * @return First failing check in declaration order, or OK; never INVALID_PLATFORM.
  */
 FirmwareConfigCheck checkFirmwareConfig(const FirmwareConfig& config, bool silentDriver) noexcept;
+/** Check the final board overrides before installing any GPIO hooks.
+ * @param cfg Candidate board facts. @param target Actual chip of this firmware.
+ * @param capable SDK pin check taking the GPIO number and whether an output is required.
+ * @param[out] hasIo On success, whether any application inputs or outputs are fitted.
+ * @return False without changing hasIo on invalid wiring or a mismatched chip. */
+bool checkFirmwareBoardPins(const FirmwareConfig& cfg, FirmwareTarget target,
+                            bool (*capable)(int, bool), bool& hasIo) noexcept;
 /** Last requested level of the application-owned silent input. "Requested" means the
  * SDK accepted the GPIO calls; no state proves that the bus or transceiver is silent. */
 enum class TransceiverState : uint8_t {

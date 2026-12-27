@@ -346,11 +346,21 @@ void lineFirst() {
     E::StopLine failing(pins, E::StopLineConfig());
     CHECK(f.group.attachLine(failing) && failing.begin(f.now));
     out.fail = true;
-    f.arm(1);
-    CHECK(f.group.request(f.members, 1, L::StopKind::HALT, f.now));
+    for (unsigned n = 1; n <= f.nodes; ++n)
+        f.arm(n);
+    const unsigned start = f.wire.sentCount;
+    CHECK(f.group.request(f.members, f.nodes, L::StopKind::HALT, f.now));
     CHECK(!f.group.result().line && f.group.result().lineState == E::StopLineState::UNKNOWN);
     CHECK(f.group.member(0)->accepted);
     f.finish();
+    CHECK(f.group.result().state == M::ActionState::SUCCEEDED && !f.group.result().uncertain);
+    CHECK(!f.group.result().line && f.group.result().line.detail == 17);
+    for (unsigned n = 1; n <= f.nodes; ++n) {
+        const auto* row = f.group.member(n - 1);
+        CHECK(row && row->accepted && row->finished);
+        CHECK(row->stop.result.completion == M::ActionCompletion::OBSERVED);
+        CHECK(wordsFrom(f, start, 0x010f, n) == 1);
+    }
     CHECK(f.group.release());
 }
 } // namespace

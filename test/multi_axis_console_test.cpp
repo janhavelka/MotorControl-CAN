@@ -366,11 +366,81 @@ void ambiguousSelectionNeverChoosesFirstAxis() {
 // the application did not ask for starts one fast group stop over every attached axis.
 struct FakeLine {
     bool run = false;
+    bool fail = false;
+    unsigned raises = 0;
     static M::Status write(void* p, bool level) {
-        static_cast<FakeLine*>(p)->run = level;
+        auto& self = *static_cast<FakeLine*>(p);
+        if (level) ++self.raises;
+        if (self.fail) return M::Status(M::Err::INVALID_CONFIG, 17, "GPIO write failed");
+        self.run = level;
         return M::Ok();
     }
 };
+void failedLineTripUnderPressure() {
+    ConsoleRig r;
+    FakeLine out;
+    E::StopLinePins pins;
+    pins.context = &out;
+    pins.writeRun = FakeLine::write;
+    E::StopLine line(pins, E::StopLineConfig());
+    CHECK(r.console.attachStopLine(line) && r.group.attachLine(line));
+    CHECK(line.begin(r.now) && line.service(r.now, true) && line.release(r.now));
+    r.startBoth();
+    // Axis one lacks stop prerequisites. Its refusal cannot block the peer.
+    CHECK(r.motionTwo.setStopPrerequisites(r.two.a.moveObservation(), r.policy()));
+    r.bytes.blocked = true;
+    uint8_t padding[E::ProbePlatform::OUTPUT_CAPACITY];
+    std::memset(padding, ' ', sizeof padding);
+    CHECK(r.platform.writeOutput(padding, sizeof padding - r.platform.stats().outputUsed));
+    const unsigned start = r.wire.sentCount;
+    const size_t blockedAt = r.bytes.output.size();
+    out.fail = true;
+    CHECK(line.service(r.now, false));
+    CHECK(line.status().state == E::StopLineState::UNKNOWN && line.status().trips == 1);
+    // The failed write leaves this fake high. Console service initiates the group.
+    CHECK(out.run && out.raises == 1 && !r.group.result().id && r.wire.sentCount == start);
+    r.turns(70);
+    const auto& group = r.group.result();
+    CHECK(group.cause == E::GroupStopCause::LINE_TRIP && group.kind == L::StopKind::QUICK_STOP);
+    CHECK(group.lineAttached && !group.line && group.line.detail == 17);
+    CHECK(group.lineState == E::StopLineState::UNKNOWN && group.lineCause == E::StopLineCause::UNHEALTHY);
+    CHECK(group.state == M::ActionState::FAILED && group.uncertain);
+    CHECK(r.bytes.output.size() == blockedAt && out.run);
+    CHECK(r.group.memberCount() == 2);
+    const auto& first = *r.group.member(0);
+    const auto& second = *r.group.member(1);
+    CHECK(first.finished && !first.accepted && first.stop.result.uncertain && !first.stop.result.id);
+    CHECK(second.finished && second.accepted && !second.stop.result.uncertain);
+    CHECK(second.stop.result.completion == M::ActionCompletion::OBSERVED);
+    CHECK(!downloadsFrom(r, start, 0x6040, 1) && wordsFrom(r, start, 0x000b, 2) == 1);
+    CHECK(r.one.drive.moving && !r.two.drive.moving);
+    // Recover local STOP before draining. Retain the original group and both axis results.
+    Saved<E::GroupStopResult> held(group);
+    Saved<E::GroupStopMember> refused(first), observed(second);
+    out.fail = false;
+    CHECK(line.service(r.now, true) && line.status().state == E::StopLineState::STOPPED);
+    r.one.drive.remaining = 0; // Finish the first move. Its only remaining word is its own rearm.
+    r.bytes.blocked = false;
+    r.turns(400);
+    CHECK(!out.run && out.raises == 1);
+    CHECK(downloadsFrom(r, start, 0x6040, 1) == 1 && wordsFrom(r, start, 0x000f, 1) == 1);
+    CHECK(downloadsFrom(r, start, 0x6040, 2) == 1);
+    held.unchanged(group);
+    refused.unchanged(first);
+    observed.unchanged(second);
+    const auto output = r.bytes.output.substr(blockedAt);
+    contains(output, "\"cause\":\"line-trip\",\"line\":\"unknown\","
+                     "\"line_cause\":\"unhealthy\",\"line_status\":\"INVALID_CONFIG\"");
+    contains(output, "\"axis_id\":101,\"accepted\":false");
+    contains(output, "\"outcome\":\"REFUSED\",\"uncertain\":true,\"native_operation\":0");
+    contains(output, "\"axis_id\":102,\"accepted\":true,\"status\":\"OK\",\"detail\":0,"
+                     "\"outcome\":\"OBSERVED\",\"uncertain\":false");
+    contains(output, "\"outcome\":\"UNCONFIRMED\",\"uncertain\":true");
+    CHECK(!r.motionOne.stopRetained(L::StopKind::QUICK_STOP) && r.motionTwo.stopRetained(L::StopKind::QUICK_STOP));
+    contains(r.command("@23 release 3"), "\"ok\":true");
+    CHECK(!r.motionTwo.stopRetained(L::StopKind::QUICK_STOP));
+    CHECK(r.motionOne.retained() && r.motionTwo.retained());
+}
 void refusedCommandsStillDropTheLine() {
     ConsoleRig r;
     FakeLine out;
@@ -465,6 +535,7 @@ void stopLineCommandsAndTrip() {
     CHECK(r.group.memberCount() == 2);
 }
 int main() {
+    failedLineTripUnderPressure();
     refusedCommandsStillDropTheLine();
     stopLineCommandsAndTrip();
     independentStopAndSelection();

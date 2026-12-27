@@ -10,6 +10,7 @@ static const char* scenario = "runtime motion";
 #define CHECK(c) do { ++checks; if (!(c)) { std::fprintf(stderr,"%s:%d: %s [%s]\n",__FILE__,__LINE__,#c,scenario); std::abort(); } } while (false)
 #include "CanRuntimeMotion.h"
 #include "HeadlessJob.h"
+#include "HardwareWatchdog.h"
 #include "SelectedAxis.h"
 #include "NodeSupervisor.h"
 #include "SupervisorRecovery.h"
@@ -836,6 +837,123 @@ void queuedReleaseNeedsNewIntent(ReleaseInterruption cause, bool initiallyRunnin
     for (unsigned i = 0; i < 250; ++i) r.tick();
     CHECK(pin.run && pin.raises == raises + 1 && !r.wire.sentCount);
 }
+// Keep a real watchdog and readback attached during deferred dispatch.
+// Count every attempted RUN write, including a transient one before a later STOP.
+enum class Interruption { NONE, DEADLINE, GPIO, BACKWARD, GAP, READ, LOW, CHANNEL, AXIS, PULSE };
+void releaseBehindOutput(Interruption fault, bool running) {
+    scenario = "watchdog behind blocked caps";
+    Fixture r;
+    struct Pins {
+        bool run = false, failStop = false, failPulse = false, failRead = false, permit = true;
+        unsigned raises = 0, drops = 0, pulses = 0;
+    } gpio;
+    E::StopLinePins pins;
+    pins.context = &gpio;
+    pins.writeRun = [](void* p, bool high) {
+        auto& g = *static_cast<Pins*>(p);
+        if (high) ++g.raises;
+        else ++g.drops;
+        if (!high && g.failStop) return M::Status(M::Err::INVALID_CONFIG, 17, "stop write");
+        g.run = high;
+        return M::Ok();
+    };
+    pins.writePulse = [](void* p, bool) {
+        auto& g = *static_cast<Pins*>(p);
+        if (g.failPulse) return M::Status(M::Err::INVALID_CONFIG, 18, "pulse");
+        ++g.pulses;
+        return M::Ok();
+    };
+    pins.readPermit = [](void* p, bool& permit) {
+        auto& g = *static_cast<Pins*>(p);
+        if (g.failRead) return M::Status(M::Err::INVALID_CONFIG, 19, "readback");
+        permit = g.permit;
+        return M::Ok();
+    };
+    E::StopLineConfig timing;
+    timing.pulseHalfPeriodUs = TICK;
+    timing.tripGapUs = 10000;
+    E::StopLine line(pins, timing);
+    E::StopLineBoard wiring;
+    wiring.runPin = 4;
+    wiring.runLevel = 1;
+    wiring.pulsePin = 5;
+    wiring.permitPin = 6;
+    wiring.permitLevel = 1;
+    wiring.pulseHalfPeriodUs = timing.pulseHalfPeriodUs;
+    wiring.tripGapUs = timing.tripGapUs;
+    E::HardwareWatchdogBoard board;
+    board.chip = E::WatchdogChip::SP706REN_L_TR;
+    board.minimumTimeoutUs = 1000000;
+    board.wdoReadback = true;
+    E::HardwareWatchdog watchdog(line, wiring, board, E::WatchdogTrialHooks());
+    CHECK(watchdog.begin(r.now, false) && r.console.attachStopLine(line));
+    r.console.attachApplicationIo(nullptr, &watchdog, 0);
+    E::WatchdogHealth health;
+    health.serviced = true;
+    const auto turn = [&]() {
+        r.step();
+        health.lastServiceUs = r.now;
+        CHECK(watchdog.service(r.now, health));
+        r.platform.service();
+        r.console.service(r.now);
+        CHECK(E::canRuntimeService(r.ingress, r.executor.executor(), r.now));
+    };
+    for (unsigned i = 0; i < 3; ++i) {
+        turn();
+        if (i < 2) CHECK(!watchdog.release(r.now));
+    }
+    CHECK(gpio.pulses == 3 && !gpio.raises);
+    if (running) CHECK(watchdog.release(r.now));
+    r.output.blocked = true;
+    r.line("@6 caps");
+    for (unsigned i = 0; i < 100; ++i) turn();
+    CHECK(r.console.stats().queued == E::ProbeConsole::ORDINARY_REPLIES);
+    const auto stop = line.status().stopGeneration;
+    const auto raises = gpio.raises;
+    r.line("@7 stopline release");
+    turn();
+    CHECK(gpio.run == running && gpio.raises == raises);
+    if (fault == Interruption::DEADLINE || fault == Interruption::GPIO) {
+        gpio.failStop = fault == Interruption::GPIO;
+        const auto drops = gpio.drops;
+        r.line(gpio.failStop ? "@9 stopline stop" : "@9 stop all deadline 1");
+        r.now += 6000;
+        turn();
+        CHECK(gpio.drops == drops + 1);
+        if (gpio.failStop) CHECK(line.status().state == E::StopLineState::UNKNOWN);
+        gpio.failStop = false;
+    } else if (fault == Interruption::BACKWARD) {
+        const auto pulses = gpio.pulses;
+        CHECK(watchdog.service(r.now - 1, health));
+        CHECK(gpio.pulses == pulses && !line.status().healthy);
+    } else if (fault != Interruption::NONE) {
+        if (fault == Interruption::GAP) r.now += timing.tripGapUs - TICK;
+        gpio.failRead = fault == Interruption::READ;
+        gpio.permit = fault != Interruption::LOW;
+        gpio.failPulse = fault == Interruption::PULSE;
+        health.stuckChannel = fault == Interruption::CHANNEL;
+        health.unrecoverableAxis = fault == Interruption::AXIS;
+        turn();
+        if (gpio.failRead || !gpio.permit)
+            CHECK(!line.status().permit && line.status().permitKnown == !gpio.failRead);
+        gpio.failRead = gpio.failPulse = health.stuckChannel = health.unrecoverableAxis = false;
+        gpio.permit = true;
+    }
+    const bool interrupted = fault != Interruption::NONE;
+    CHECK((line.status().stopGeneration != stop) == interrupted);
+    for (unsigned i = 0; i < 4; ++i) turn();
+    CHECK(!gpio.run && gpio.raises == raises && line.releaseGeneration() != UINT64_MAX);
+    r.output.blocked = false;
+    for (unsigned i = 0; i < 1000; ++i) turn();
+    CHECK(!r.wire.sentCount);
+    if (interrupted) {
+        CHECK(!gpio.run && gpio.raises == raises);
+        CHECK(r.output.text.find("stopline_release_superseded") != std::string::npos);
+        r.line("@8 stopline release");
+        for (unsigned i = 0; i < 100; ++i) turn();
+    }
+    CHECK(gpio.run && gpio.raises == raises + 1 && !r.wire.sentCount);
+}
 void wiredStopRetainsItsResult(bool fail) {
     Fixture r;
     struct Pin { bool fail; unsigned writes; } pin{false, 0};
@@ -1043,8 +1161,13 @@ int main() {
         queuedReleaseNeedsNewIntent(ReleaseInterruption::DUPLICATE, running);
         queuedReleaseNeedsNewIntent(ReleaseInterruption::STOP, running);
         queuedReleaseNeedsNewIntent(ReleaseInterruption::TRIP, running);
+        for (auto fault : {Interruption::DEADLINE, Interruption::GPIO, Interruption::BACKWARD,
+                           Interruption::GAP, Interruption::READ, Interruption::LOW,
+                           Interruption::CHANNEL, Interruption::AXIS, Interruption::PULSE})
+            releaseBehindOutput(fault, running);
     }
     queuedReleaseNeedsNewIntent(ReleaseInterruption::ALREADY_UNHEALTHY, false);
+    releaseBehindOutput(Interruption::NONE, false);
     wiredStopRetainsItsResult(false);
     wiredStopRetainsItsResult(true);
     queuedGroupKeepsItsOriginalMembers(false);

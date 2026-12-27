@@ -787,6 +787,75 @@ void preflightReachesTheOwner() {
           r.driver.sent[0].data[2] == 0x25);
 }
 
+// Validate the final overrides, including the pins a header may replace
+// after the ESP compile-time checks. The fake capabilities are deliberately narrow.
+void wiredBoardPins() {
+    using T = E::FirmwareTarget;
+    E::FirmwareConfig cfg;
+    bool io = true;
+    const auto valid = [&](T target) {
+        return E::checkFirmwareBoardPins(cfg, target, [](int pin, bool output) {
+            return pin < 48 && (!output || pin != 18);
+        }, io);
+    };
+    CHECK(!cfg.configured && cfg.stopLine.runPin == -1 && cfg.stopLine.pulsePin == -1 &&
+          cfg.stopLine.permitPin == -1 && cfg.watchdog.chip == E::WatchdogChip::NONE);
+    CHECK(valid(T::ESP32S3) && !io);
+    CHECK(!valid(T::UNSPECIFIED));
+    cfg.stopLine.permitPin = 6;
+    cfg.stopLine.permitLevel = 1;
+    CHECK(!valid(T::ESP32S3));
+    cfg.stopLine = E::StopLineBoard();
+    cfg.configured = true;
+    cfg.controller.txPin = 8;
+    cfg.controller.rxPin = 9;
+    cfg.transceiver.silentPin = 10;
+    cfg.transceiver.silentLevel = E::SilentLevel::HIGH;
+    cfg.target = T::ESP32S3;
+    CHECK(E::checkFirmwareConfig(cfg, true) == E::FirmwareConfigCheck::OK);
+    auto& line = cfg.stopLine;
+    line.runPin = 4;
+    CHECK(!valid(T::ESP32S3));
+    line.runLevel = 1;
+    CHECK(valid(T::ESP32S3)); // RUN alone is a supported board.
+    cfg.watchdog.wdoReadback = true;
+    CHECK(!valid(T::ESP32S3));
+    cfg.watchdog.wdoReadback = false;
+    line.permitLevel = 1;
+    CHECK(!valid(T::ESP32S3)); // Missing pin must not silently remove readback.
+    line.permitPin = 6;
+    line.pulsePin = 5;
+    line.pulseHalfPeriodUs = 100000;
+    line.tripGapUs = 500000;
+    CHECK(valid(T::ESP32S3) && !io && !valid(T::ESP32S2));
+    cfg.target = T::ESP32S2;
+    CHECK(valid(T::ESP32S2) && !valid(T::ESP32S3));
+    cfg.target = T::ESP32S3;
+    const auto good = line;
+    const int conflicts[] = {-2, -1, 0, 3, 5, 6, 8, 9, 10, 18, 19, 26, 43, 45, 48};
+    for (int pin : conflicts) {
+        line.runPin = pin;
+        CHECK(!valid(T::ESP32S3));
+    }
+    line = good;
+    line.permitLevel = -1;
+    CHECK(!valid(T::ESP32S3));
+    line = good;
+    line.permitPin = line.pulsePin;
+    CHECK(!valid(T::ESP32S3));
+    line = good;
+    line.pulsePin = -1;
+    CHECK(!valid(T::ESP32S3));
+    line = good;
+    line.tripGapUs = line.pulseHalfPeriodUs;
+    CHECK(!valid(T::ESP32S3));
+    line = good;
+    cfg.applicationIo.inputs[0] = E::AppIoPin(7, 1);
+    CHECK(valid(T::ESP32S3) && io);
+    cfg.applicationIo.inputs[0] = E::AppIoPin(4, 1);
+    CHECK(!valid(T::ESP32S3) && io);
+}
+
 // Board checks name the first failing fact; no check drives a GPIO or the controller.
 void boardChecks() {
     static_assert(E::firmwareConsolePin(E::FirmwareTarget::ESP32S3, 19) &&
@@ -1803,6 +1872,7 @@ int main() {
     failureReportsTheRealReason();
     preflightReachesTheOwner();
     boardChecks();
+    wiredBoardPins();
     silentTransceiver();
     smokeCheck();
     smokeFailures();

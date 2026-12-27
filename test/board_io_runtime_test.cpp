@@ -22,7 +22,8 @@ using namespace MoveRig;
 
 struct Fixture : Rig {
     bool pins[10] = {};
-    bool run = false;
+    bool run = false, clockFailed = false, failRun = false;
+    unsigned pulses = 0, writes = 0;
     std::string replies;
     E::ApplicationIo io;
     E::ProbePlatform platform;
@@ -39,9 +40,14 @@ struct Fixture : Rig {
 
     E::ProbeCallbacks consolePort() {
         E::ProbeCallbacks port;
-        port.context = &replies;
+        port.context = this;
+        port.nowUs = [](void* ctx, uint64_t& time) {
+            const auto& r = *static_cast<Fixture*>(ctx);
+            time = r.clockFailed ? UINT64_MAX : r.now;
+            return !r.clockFailed;
+        };
         port.writeByte = [](void* ctx, uint8_t byte) {
-            static_cast<std::string*>(ctx)->push_back(char(byte));
+            static_cast<Fixture*>(ctx)->replies.push_back(char(byte));
             return true;
         };
         return port;
@@ -50,10 +56,16 @@ struct Fixture : Rig {
         E::StopLinePins p;
         p.context = this;
         p.writeRun = [](void* ctx, bool active) {
-            static_cast<Fixture*>(ctx)->run = active;
+            auto& r = *static_cast<Fixture*>(ctx);
+            ++r.writes;
+            if (r.failRun) return M::Status(M::Err::INVALID_CONFIG, 23, "output failed");
+            r.run = active;
             return M::Ok();
         };
-        if (pulse) p.writePulse = [](void*, bool) { return M::Ok(); };
+        if (pulse) p.writePulse = [](void* ctx, bool) {
+            ++static_cast<Fixture*>(ctx)->pulses;
+            return M::Ok();
+        };
         return p;
     }
     static E::StopLineConfig lineTiming(bool pulse) {
@@ -203,8 +215,21 @@ void switchOnBusyChannel(bool delivered) {
     if (!delivered) {
         r.tick(); // Worker collects the input result; its unresolved stop fence survives.
         CHECK(r.worker.boardAxisBlocked());
+        E::WatchdogHealth health;
+        health.serviced = true;
+        health.lastServiceUs = r.now;
+        health.unrecoverableAxis = r.worker.boardAxisBlocked();
+        CHECK(r.run);
+        r.worker.serviceBoardOutputs(health);
+        CHECK(!r.run && !r.line.status().healthy && !r.line.release(r.now));
     }
     r.command("@410 board-io input limit0");
+    // A group notice from the line trip can precede this command's reply.
+    if (!delivered) {
+        for (unsigned i = 0; i < 80; ++i) r.tick();
+        CHECK(r.replies.find("\"cause\":\"line-trip\"") != std::string::npos);
+        CHECK(r.replies.find("\"outcome\":\"UNCONFIRMED\"") != std::string::npos);
+    }
     CHECK(r.replies.find("\"id\":410") != std::string::npos);
     const std::string txStamp = delivered ? "\"" + std::to_string(e.txUs) + "\"" : "null";
     const std::string standstillStamp = delivered ? "\"" + std::to_string(e.terminalUs) + "\"" : "null";
@@ -359,6 +384,90 @@ void brakeAndIndicators() {
     r.command("@706 board-io brake 0 release");
     CHECK(!r.pins[4] && r.replies.find("\"ok\":false") != std::string::npos);
 }
+// The ESP platform latches a bad sample. Exercise the same board pass with
+// a debouncing STOP edge. No console turn or group outcome can be inferred.
+void failedOwnerClock(bool chip, bool failedWrite) {
+    scenario = "clock loss before input sampling";
+    Fixture r(false, 1, false, true);
+    const auto timing = Fixture::lineTiming(true);
+    E::StopLineBoard pins;
+    pins.runPin = 10;
+    pins.runLevel = 1;
+    pins.pulsePin = 11;
+    pins.pulseHalfPeriodUs = timing.pulseHalfPeriodUs;
+    pins.tripGapUs = timing.tripGapUs;
+    E::HardwareWatchdogBoard board;
+    board.chip = E::WatchdogChip::SP706REN_L_TR;
+    board.minimumTimeoutUs = 1000000;
+    E::HardwareWatchdog watchdog(r.line, pins, board, E::WatchdogTrialHooks());
+    if (chip) {
+        CHECK(watchdog.begin(r.now, false));
+        r.console.attachApplicationIo(&r.io, &watchdog, 100000);
+    }
+    E::WatchdogHealth health;
+    health.serviced = true;
+    for (unsigned i = 0; i < 3; ++i) {
+        r.now += timing.pulseHalfPeriodUs;
+        health.lastServiceUs = r.now;
+        r.worker.serviceBoardOutputs(health);
+    }
+    CHECK(r.pulses == 3 && (chip ? watchdog.release(r.now) : r.line.release(r.now)) && r.run);
+    const auto last = r.line.status().latestUs;
+    const auto sent = r.wire.sentCount;
+    const auto writes = r.writes;
+    r.pins[0] = true;
+    uint64_t start = 0;
+    CHECK(r.worker.beginBoardPass(start) && start == r.now);
+    r.clockFailed = true;
+    r.failRun = failedWrite;
+    for (unsigned i = 0; i < 2; ++i) {
+        r.now += timing.pulseHalfPeriodUs;
+        CHECK(!r.worker.beginBoardPass(start) && start == last);
+        CHECK(!r.io.evidence(E::AppInput::STOP_BUTTON).requested);
+        r.worker.serviceBoardOutputs(health);
+        CHECK(r.line.status().latestUs == last && r.line.status().changedUs == last);
+        CHECK(!r.line.status().healthy && r.line.status().trips == 1 && r.pulses == 3);
+        CHECK(r.line.status().state == (failedWrite ? E::StopLineState::UNKNOWN : E::StopLineState::STOPPED));
+        CHECK(r.writes > writes && r.run == failedWrite && !r.line.release(last));
+        CHECK(!r.group.result().id && r.wire.sentCount == sent);
+    }
+    r.failRun = false;
+    r.worker.serviceBoardOutputs(health);
+    CHECK(!r.run && r.line.status().state == E::StopLineState::STOPPED && r.pulses == 3);
+}
+// A board can fit WDI without declaring the SP706. A delayed call
+// must not renew an old owner pass just because it can still write a pin.
+void delayedOwnerPass() {
+    scenario = "plain line with delayed owner evidence";
+    Fixture r(false, 1, false, true);
+    E::WatchdogHealth health;
+    health.serviced = true;
+    const auto timing = Fixture::lineTiming(true);
+    for (unsigned i = 0; i < 3; ++i) {
+        health.lastServiceUs = r.now;
+        r.now += timing.pulseHalfPeriodUs;
+        r.worker.serviceBoardOutputs(health);
+    }
+    const auto expires = health.lastServiceUs + timing.tripGapUs;
+    CHECK(r.pulses == 3 && r.line.release(expires - 1));
+    CHECK(r.line.stop(E::StopLineCause::REQUEST, expires - 1));
+    CHECK(!r.line.release(expires) && !r.run);
+    r.now = expires;
+    r.worker.serviceBoardOutputs(health);
+    CHECK(!r.line.status().healthy && r.pulses == 3 && !r.line.release(r.now));
+    for (unsigned i = 0; i < 3; ++i) {
+        r.now += timing.pulseHalfPeriodUs;
+        health.lastServiceUs = r.now;
+        r.worker.serviceBoardOutputs(health);
+    }
+    CHECK(r.pulses == 6 && !r.run && r.line.release(r.now));
+    r.now += timing.pulseHalfPeriodUs;
+    r.worker.serviceBoardOutputs(health);
+    CHECK(r.pulses == 6 && r.run);
+    r.now = health.lastServiceUs + timing.tripGapUs;
+    r.worker.serviceBoardOutputs(health);
+    CHECK(!r.run && !r.line.status().healthy && r.pulses == 6);
+}
 void watchdogConsole() {
     scenario = "watchdog console reports vulnerable pulse wiring and attended-test refusal";
     Fixture r(false, 1, false, true);
@@ -393,6 +502,11 @@ int main() {
     logicalAxisMapping();
     supplyRelayInvalidatesTorqueEvidence();
     brakeAndIndicators();
+    for (bool chip : {false, true}) {
+        failedOwnerClock(chip, false);
+        failedOwnerClock(chip, true);
+    }
+    delayedOwnerPass();
     watchdogConsole();
     std::printf("board IO runtime: %u checks passed\n", checks);
 }

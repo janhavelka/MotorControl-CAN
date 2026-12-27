@@ -817,8 +817,12 @@ An ordinary queued `stopline release` needs a qualified STOP at submission.
 Every later STOP attempt or trip supersedes it, including a failed write
 or a repeated STOP at the same timestamp. A stale release returns
 `stopline_release_superseded` (detail 7). Request a new release only after
-checking the cause and restoring health. Without a configured trip gap
-the service timestamp must equal the release timestamp.
+checking the cause and restoring health. After a lost pass or watchdog
+trial the SP706 path requires a newer completed pass before restarting
+WDI qualification. Check the baseline and two subsequent edges. A low
+permit or a failed permit read blocks release. Without a configured trip
+gap the service timestamp must equal the release timestamp. With a gap,
+evidence expires at equality.
 `AXIS_ID` is not a retained operation ID or a required CAN node address.
 
 ## Finite SYNC commands (prompt 51)

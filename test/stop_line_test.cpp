@@ -114,12 +114,17 @@ void bootAndRelease() {
     CHECK(line.service(ready, true) && line.status().pulseRun == 3 && b.pulse);
     CHECK(refusal(line.release(ready - 1)) == int32_t(E::StopLineRefusal::TIME)); // Before the service.
     CHECK(refusal(line.release(ready + GAP)) == int32_t(E::StopLineRefusal::TIME)); // Edge too old.
+    const auto pending = line.releaseGeneration();
     b.permit = false;
     CHECK(refusal(line.release(ready)) == int32_t(E::StopLineRefusal::PERMIT));
+    CHECK(line.status().permitKnown && !line.status().permit && line.status().stopGeneration != pending);
     b.permit = true;
+    CHECK(line.service(ready, true));
+    const auto recovered = line.releaseGeneration();
+    CHECK(recovered != UINT64_MAX && recovered != pending);
     b.permitFails = true;
     CHECK(refusal(line.release(ready)) == int32_t(E::StopLineRefusal::PERMIT));
-    CHECK(!line.status().permitKnown);
+    CHECK(!line.status().permitKnown && line.status().stopGeneration != recovered);
     b.permitFails = false;
     CHECK(b.runRaises == 0); // No refusal touched RUN.
     CHECK(line.release(ready));
@@ -289,6 +294,19 @@ void releaseWithoutGapNeedsCurrentHealth() {
     CHECK(refusal(line.release(4)) == int32_t(E::StopLineRefusal::TIME));
     CHECK(!b.run && b.runRaises == 1);
 }
+void releaseAtServiceGap() {
+    scenario = "without WDI a configured gap ages from service, even after a later STOP write";
+    Board b;
+    E::StopLine line(pins(b, false, false), timing(0, GAP));
+    CHECK(line.begin(0) && line.service(0, true));
+    CHECK(line.release(GAP - 1) && b.run);
+    CHECK(line.stop(E::StopLineCause::REQUEST, GAP - 1));
+    CHECK(refusal(line.release(GAP)) == int32_t(E::StopLineRefusal::TIME));
+    CHECK(!b.run && b.runRaises == 1);
+    CHECK(line.service(GAP, true) && !b.run && line.release(GAP));
+    CHECK(line.service(2 * GAP, true) && !b.run && b.runRaises == 2);
+    CHECK(line.status().cause == E::StopLineCause::WATCHDOG_GAP && line.status().trips == 1);
+}
 void queuedReleaseGeneration() {
     scenario = "STOP attempts and failed permit samples supersede queued RUN";
     Board b;
@@ -359,6 +377,7 @@ int main() {
     releasedTripWithFailedStop();
     timeAcrossCalls();
     releaseWithoutGapNeedsCurrentHealth();
+    releaseAtServiceGap();
     queuedReleaseGeneration();
     edgeAge();
     names();
