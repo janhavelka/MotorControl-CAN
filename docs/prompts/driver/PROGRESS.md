@@ -1,6 +1,6 @@
 # CL86-C qualification progress
 
-**26 December 2026** · [Driver index](README.md) · [Scope](../README.md) · [Version 2 archive](../archive/v2/README.md)
+**27 December 2026** · [Driver index](README.md) · [Scope](../README.md) · [Version 2 archive](../archive/v2/README.md)
 
 Continue on `main` tracking `origin/main`. The driver plan replaces the
 21 open assignments at `30b976e4`. Version 2 retains 57 completed, 17
@@ -20,6 +20,11 @@ The [P1 handoff](../START_HERE.md#scheduled-codex-agentloop)
 retires the host assignment while the physical evidence remains open.
 
 ## Next ready
+
+[P4](../../reports/P4.md) passed the ten host exit tests. A released-axis
+trial needs independent timestamps for SYNC, RPDO, TPDO and SDO. Establish
+remote withdrawal on both drives before any common trigger. The next
+independent package is [P6](P6_homing_io.md).
 
 [P3 configuration](../../reports/P3.md#verification-after-backlog-integration)
 passed the nine focused tests, full GCC/Ninja verification and the S2
@@ -48,8 +53,8 @@ An unavailable switch fixture or bus recorder affects only the dependent tests.
 | P1 | [Enable and stops](P1_enable_stop.md) | Partial | [P1 report](../../reports/P1.md) covers the verified signed `605D` read, stop admission and seven release experiments. Host pass recorded. [Shaft observations](../../bench/20261209-attended/README.md) leave S57 and S58 open. Check word-seven cancellation and mode 3 idle separately. Measure stop travel and holding torque after quick stop and restart. |
 | P2 | [Motion](P2_motion.md) | Blocked | [P2 report](../../reports/P2.md) reviews [019 and 025](../../bench/20261208-attended/runs.zip) separately. All 14 exit tests passed. Host tests cover S22 timing, the seven-field stop age limit and ½ turn/s to 30 rpm. [Record](../../records/lichuan_c_velocity_forward.md) closed. Measure word-seven and user-unit travel with current loop and scale reads, independent cutoff and verified stops. |
 | P3 | [Configuration](P3_configuration.md) | Blocked | [P3 report](../../reports/P3.md) records the host checks and field comparison. [Node 5 heartbeat](../../bench/20261210-attended/runs.zip) left identity unconfirmed. Check isolated recovery, 125/250 kbit/s and restoration before saved-address trials. Two saves in one session still need a budgeted cold comparison. |
-| P5 | [Faults](P5_faults.md) | Blocked | [P5 review](../../reports/P5.md#resumed-review) covers all 11 exit tests, the conflicting EMCY regression, I04 and the [reset inventory](../../reports/prompt_50_fault_evidence.json). [Recovery](../../bench/20261210-attended/runs.zip) required explicit action. Rerun stock Ninja, package and IDF gates with working subprocess access. Verify a natural fault, shaft and reference effects, post-loss identity and independent CAN ordering. Remote CI deferred. |
-| P4 | [PDO and synchronization](P4_sync.md) | Partial | [Both Shutdown experiments restored](../../bench/20261217-clocked/README.md#second-restoration). Test changed RPDO identifiers. Verify buffering and withdrawal before any common start. |
+| P5 | [Faults](P5_faults.md) | Blocked | [P5 review](../../reports/P5.md#resumed-review) covers all 11 exit tests, the conflicting EMCY regression, I04 and the [reset inventory](../../reports/prompt_50_fault_evidence.json). [Recovery](../../bench/20261210-attended/runs.zip) required explicit action. [Local checks passed](../../reports/P5.md#verification-follow-up). Verify a natural fault, shaft and reference effects, post-loss identity and independent CAN ordering. Remote CI deferred. |
+| P4 | [PDO and synchronization](P4_sync.md) | Blocked | [P4 report](../../reports/P4.md) covers all 89 keys, identifier changes, delayed samples, pulse inhibition and per-axis stops. [Both Shutdown experiments restored](../../bench/20261217-clocked/README.md#second-restoration). Verify the ID change and timers on isolated hardware, remote buffering and withdrawal, sample timing and moving stop skew. Shared quick stop excluded. |
 | P6 | [Homing and I/O](P6_homing_io.md) | Partial | [Input baseline and host tests](../../reports/prompt_77.md). Check both soft-limit orders and establish a first homing procedure. Switch, output and tuning evidence remains open. |
 | P8 | [Handoff](P8_handoff.md) | Pending | [Minimal mode read](../../../examples/minimal_idf/README.md) builds. Check owner handoff and deferred TWAI submission, exercise the isolated consumer on both drives and publish the supported subset and exclusions. |
 

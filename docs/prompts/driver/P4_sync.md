@@ -41,8 +41,9 @@ and both 86C manuals pp. 11–12, 15–16. Check the actual map on each unit.
    Reuse [S25 collision tests](../../../test/probe_commissioning_app_test.cpp)
    for live local identifiers and the application list. Include relevant
    peer identifiers in that list. Test a changed ID separately from a
-   same-ID remap. [`rpdoItem`](../../../src/profiles/lichuan_c/PdoConfiguration.cpp)
-   currently writes the requested ID and disable bit together.
+   same-ID remap. The original [`rpdoItem`](../../../src/profiles/lichuan_c/PdoConfiguration.cpp)
+   wrote the requested ID and disable bit together. Keep the
+   [old-ID regression](../../reports/P4.md#identifier-change-and-failure-handling).
    [CiA 301 §7.5.2.35](https://blog.mbedded.ninja/misc/can-protocol/cia-301-canopen-specification-document.pdf#page=130)
    forbids changing bits 0–29 while valid. Test both the native API and
    `ProbeCommissioning` with a strict receiver that rejects the combined

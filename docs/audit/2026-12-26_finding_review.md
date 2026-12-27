@@ -2,11 +2,27 @@
 
 [Current backlog](../backlog.md) · [Optional profile reviews](2026-12-26_optional_reviews.md) · [Driver progress](../prompts/driver/PROGRESS.md)
 
-## What still reproduces
+## Disposition after the fixes
 
-Two host behaviors reproduced on [7dd59092](https://github.com/janhavelka/MotorControl-CAN/commit/7dd590923eb4dbcec178229db965bab4fa8fa60c). **S03** violates the
+The tables retain the 26 December observations and counts. Several rows
+cover the same issue. Use the [backlog](../backlog.md) for current work.
+
+- **S03, S61, C-10 and R-09** are closed for the reviewed host paths.
+  The [independent audit](../reports/audit_corrections.md#follow-up-audit-from-47e2dbd4)
+  also checked the duplicate-axis test, four firmware reports and offline replay.
+- **D11 and S25** describe different risks. The [P4 review](../reports/P4.md)
+  covers the old identifier, declared peer collisions and delayed frames.
+  A strict test receiver rejects a combined disable and identifier change.
+  No such rejection was observed on a CL86-C.
+- **M02 and M16** concern separate stop paths. Per-axis results cannot qualify
+  a shared frame. [M16 remains excluded](../reports/P4.md#stops-and-m16).
+  Keep the physical questions in Q17, Q27 and Q28 open.
+
+## What reproduced on the reviewed revision
+
+Two host behaviors reproduced on [7dd59092](https://github.com/janhavelka/MotorControl-CAN/commit/7dd590923eb4dbcec178229db965bab4fa8fa60c). **S03** violated the
 [axis contract](../axis_contract.md) when an exactly equal wrapped target
-rounds away from the reference. **S61** is a console cleanup limitation
+rounded away from the reference. **S61** was a console cleanup limitation
 after a generation change. The local record API still works. No probe
 transmitted a command or measured shaft travel.
 
@@ -22,7 +38,7 @@ consequences. Use the [backlog](../backlog.md) for what to do next.
 - Drop the unsupported readings of D-16, R-11, S-05 and X-12. Wording about a layout, trace, a prospective consumer or a brake never establishes the alleged behavior.
 - Retire the missing second-stop retest in M02 and the persistent event-queue overflow in S44 for the retested paths. Peer faults, trace loss and mixed endurance have separate evidence requirements.
 - Keep the measured word-seven events in S21 and S57. A universal FF05 cause, a travel bound and safe clearance are all unproved.
-- Preserve the strict receiver question under P4. The first disable word in `rpdoItem` uses the requested identifier. Rejection by a particular receiver is unproved. D11's same-wire ambiguity is separate from the adapter's rejection of unqualified samples.
+- The old `rpdoItem` used the requested identifier in the first disable word. Keep the receiver question separate from D11's delayed samples on reused routes.
 - The [optional review](2026-12-26_optional_reviews.md) identifies two EPOS4 objections with insufficient detail to reconstruct. It also distinguishes a revised instruction from implemented support.
 
 ## How to read the tables
@@ -58,8 +74,8 @@ provide evidence. They do not create extra issues for each citation.
 ### Remaining historical issues
 
 - **C-15 and D-21** remain open. The stack checks leave unmeasured paths, and a documented 607C value alone does not establish when the homing offset applies.
-- **C-10** still affects diagnosis. [ProbeApp](../../examples/common/ProbeApp.cpp#L560-L563) turns several read admission refusals into `INVALIDATED`. The broader single-session claim has expired.
-- **R-09** concerns test portability. The [position request helper](../../test/position_parameters_test.cpp#L40-L44) inherits a different relative default from MotorControl-RS. The result assertions still check the conversion.
+- **C-10** concerned lost read refusal details in [ProbeApp](../../examples/common/ProbeApp.cpp). The broader single-session claim had expired.
+- **R-09** concerned test portability. The [position request helper](../../test/position_parameters_test.cpp) now sets the intended frame explicitly.
 - **P4 and P6** retain their own evidence requirements. The [driver progress table](../prompts/driver/PROGRESS.md) tracks execution independently from this review.
 
 ## Host probes
@@ -542,7 +558,7 @@ in the linked reports limit each measurement.
 | Reset | Open | Two alarm-reset methods interchangeable | P5 separates eleven controlword and nine 2301 follow-ups from 5323. State, cause removal and rearm are independent. |
 | Communication records | Narrowed | EDS defaults equal live PDO settings | Run 1114 shows live inhibit and event values differing from defaults. Read subindex 04 as raw evidence only. |
 | Timers | Open | Timer implies a watchdog action | Q17 has no demonstrated RPDO expiry response. The SDO owner TX lifetime and observed TPDO cadence cannot establish one. |
-| Mapping | Narrowed | Default PDO payloads and remapping | Run 1114's RPDO1 contains four mapped words. P4 still needs the old-ID disable case, exact readback and separate route retirement. |
+| Mapping | Narrowed | Default PDO payloads and remapping | Run 1114's RPDO1 contains four mapped words. The [P4 host tests](../reports/P4.md#identifier-change-and-failure-handling) now cover old-ID invalidation and exact readback. Live retirement remains open. |
 | SYNC | Narrowed | Counts qualify synchronization | Run 033 has 180,000 slots and as many TPDO1 frames per node. Constant payloads establish neither sampling instants nor simultaneous motion. |
 | Controlword | Narrowed | The type-1 test establishes immediate motion | Runs 1074 and 1101 show status 8031 after 0006 and ten prior host SYNC handoffs. No eleventh handoff was seen. These are state transitions, with timing cause unresolved. |
 
