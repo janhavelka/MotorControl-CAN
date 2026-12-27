@@ -30,6 +30,7 @@ recovery in the consumer. Use the existing bench tools as instruments.
    Use a verified part of a partial assignment where sufficient. A missing
    input blocks only the steps consuming it. Preserve unfinished work and
    select another independent stage with **Choose prompts** after a stop.
+   AgentCore checks order but does not add prerequisites to a selection.
    On restart inspect the latest runner commit for that path, even if the
    row says Pending. Check later edits before reusing prior results.
 4. Steps 01–19 and all unattended sessions use host checks, fakes, builds
@@ -75,6 +76,11 @@ ledger and the [version 2 archive](../archive/v2/README.md).
   names with `ctest --test-dir BUILD -N` and use `--no-tests=error` and
   `--output-on-failure`. Replace `BUILD` with the actual directory.
   Follow [verification](../../verification.md) for all affected gates.
+  Use the default native capacities for the two-axis tests. For the IDF
+  gates in 10, 12 and 19 use the pinned SDK in the build shell or pass
+  `--idf-path` and `--idf-python` to `check_bus_firmware.py`. On Windows,
+  `--temporary-root` can point to a short, writable directory outside
+  the checkout. Keep the SDK environment local to the build.
   Keep timeouts and test registration intact. For prompt changes run
   `python scripts/check_promptset.py`, `python scripts/check_promptset_test.py`
   and `git diff --check`. These checks do not build motor firmware.
@@ -103,6 +109,12 @@ dependents before resuming the interrupted review.
 ## Record the result
 
 Update the matching [progress row](PROGRESS.md) and report together.
+For a host handoff, update [Next ready](PROGRESS.md#next-ready) before
+running the queue checks. Link one open host file with its two-digit
+number first in the label. Skip blocked steps and check the direct inputs.
+For a partial input, cite the verified part that suffices. If no host
+step is ready, replace the assignment link with `No host step ready.`
+and explain the stop. After 19, leave qualification for explicit selection.
 For host work use the exact second-level heading `## 01`, replacing `01`
 with the two-digit step number. Put evidence below the heading and use
 lower-level headings for subsections.
@@ -121,8 +133,9 @@ hardware, CI or parent status from a host result.
 
 State the inspected commit and diff, source comparison, findings and
 dispositions, changes, exact commands and results, independent review,
-exclusions and next concrete check. Record the final pushed SHA after it
-exists. Distinguish the existing bench image from a new build.
+exclusions and next concrete check. AgentCore reviews precede the push.
+Record the input SHA and the reviewed diff. The lead verifies the final
+pushed SHA once it exists. Distinguish the existing bench image from a new build.
 
 For host steps keep the assignment link first in its row. Use `Pending`, `In progress`,
 `Partial` or `Blocked` with the next action. Use `COMPLETE` only for a

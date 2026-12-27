@@ -61,10 +61,14 @@ pass sentence if new findings invalidate that pass.
 
 ## AgentCore in VS Code
 
-Verify which version VS Code has registered. A retained 0.8.1 installation
-can pass a loader check while the editor registers 0.9.0. Use the project
-version for unattended work. A direct session can run one step while the
-version is being reconciled.
+Check the version registered in the window that will run the queue.
+An old extension directory can remain after an upgrade. To keep another
+project's version, install the verified 0.8.1 VSIX in a separate VS Code
+user data directory and extensions directory. Use the same `--user-data-dir`
+and `--extensions-dir` for installation, `--list-extensions --show-versions`
+and opening the checkout. Separate user data directories have independent
+locks and account preferences. Check **AgentCore: Show Runner Status** in the
+previous window first. Keep a single owner of this checkout.
 
 The archived [CI handoff](driver/CI.md) tells AgentCore to defer remote CI
 throughout the plan, including earlier CI-only checkpoints. Record the exact
@@ -78,13 +82,16 @@ to normal verification and checks the final revision.
    waiting for usage, let it finish before updating the checkout and making
    a fresh selection. AgentCore commits all changes after a session, including
    interrupted work. Keep runner logs outside Git.
-2. Select **AgentCore: Run Prompts** and **docs/prompts/driver**. Confirm
+2. Select **AgentCore: Run Prompts** and **docs/prompts/driver**. A fresh
+   window can discover several optional plans. **Open Next Prompt** needs
+   a previous folder choice in this checkout. Confirm
    the manifest is present. The 19 selectable files start at `07_homing.md`.
    The last host file is `19_candidate.md`, followed by `21_motion.md`.
    Without a manifest the loader can discover every numbered file.
    Use **Only the next prompt** when the path matches **Next ready**.
-   Verify the path before starting. **Choose prompts** initially checks every
-   open item. Clear all but the assigned file. Avoid **All remaining prompts**
+   Stop if no host step is ready unless a package is explicitly assigned.
+   **Choose prompts** initially checks every open item and can also rerun
+   completed files. Clear all but the assigned file. Avoid **All remaining prompts**
    because it includes blocked packages and crosses the host boundary.
    Before **Run**, check the summary for one prompt, the assigned filename,
    `main`, pushes enabled and **Remote CI deferred**. If the selection is

@@ -238,6 +238,30 @@ def runner_progress_errors(text, states):
             for name, state in states.items() if (name in marked) != (state == "COMPLETE")]
 
 
+def next_ready_errors(host, rows, targets):
+    """Check the operator's handoff independently of AgentCore's first open file."""
+    parts = re.split(r"^## Next ready[ \t]*$", evidence_prose(host), flags=re.M)
+    if len(parts) != 2:
+        return ["Expected one Next ready section in driver progress"]
+    section = parts[1].partition("\n## ")[0]
+    links = re.findall(r"\[([^\]\n]+)\]\(((?:\d{2}_[a-z0-9_]+|CI)\.md)(?:#[^)]*)?\)", section)
+    states = {key: state for key, _, state, _ in rows}
+    open_steps = [key for key in ACTIVE_HOST if states[key] in {"Pending", "In progress", "Partial"}]
+    if "No host step ready." in section:
+        if links or any(all(states[d] == "COMPLETE" for d in HOST_STEPS[k][1]) for k in open_steps):
+            return ["Next ready: remove the stop when an independent host step is available"]
+        return []
+    if len(links) != 1:
+        return ["Next ready: link one host assignment by number and filename"]
+    label, filename = links[0]
+    key = label.split(" ", 1)[0]
+    if key not in open_steps or targets[key] != filename:
+        return ["Next ready: expected a matching, open host step"]
+    # The reviewer checks which verified part of a partial result suffices.
+    return [f"Next ready: {key} still needs input {dep}" for dep in HOST_STEPS[key][1]
+            if states[dep] not in {"COMPLETE", "Partial"}]
+
+
 def has_stage_evidence(text, key):
     """Require the linked heading itself and prose before the next peer heading."""
     parts = re.split(r"^## " + key + r"[ \t]*$", evidence_blocks(text), flags=re.M)
@@ -366,6 +390,7 @@ def host_errors(folder, items):
                 errors.append(key + ": missing two-way driver assignment")
     if set(HOST_STEPS) - {"18", "19"} != inputs.get("18") or "18" not in inputs.get("19", set()):
         errors.append("Host steps: audit all work before the candidate handoff")
+    errors.extend(next_ready_errors(host, rows, targets))
     errors.extend(runner_progress_errors(table, states))
     return errors
 

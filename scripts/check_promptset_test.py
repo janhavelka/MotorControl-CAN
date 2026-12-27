@@ -408,18 +408,36 @@ class PromptSequenceTests(unittest.TestCase):
                 with (reports / name).open("a", encoding="utf-8") as report:
                     report.write(f"## {key}\n\nRetained host evidence.\n")
             rows.extend("| {id} | [{id}]({file}) | Pending | Review |".format(**p) for p in stages)
-            pending = "\n".join(rows)
+            pointer = "## Next ready\n\n[07](07_homing.md)\n\n## Host work\n\n"
+            pending = pointer + "\n".join(rows)
 
             def validate(body):
                 progress.write_text(body, encoding="utf-8")
                 return " ".join(CHECKER.host_errors(queue, stages))
 
             self.assertEqual(validate(pending), "")
+            for bad in ("", "[07](08_outputs.md)", "[06](06_limits.md)", "[09](09_review.md)",
+                        "[20](20_enable_stop.md)", "[21](21_motion.md)", "[CI](CI.md)",
+                        "[07](07_homing.md) and [21](21_motion.md#exit)", "No host step ready."):
+                with self.subTest(pointer=bad):
+                    self.assertIn("Next ready", validate(pending.replace("[07](07_homing.md)", bad, 1)))
+            blocked = pending.replace("Pending", "Blocked", 1)
+            self.assertIn("Next ready", validate(blocked))
+            self.assertEqual(validate(blocked.replace("[07](07_homing.md)", "[08](08_outputs.md)", 1)), "")
+            consumer = pending.replace("[07](07_homing.md)", "[11](11_guard.md)", 1)
+            for status in ("Pending", "Blocked", "In progress"):
+                with self.subTest(input=status):
+                    body = consumer.replace("(10_consumers.md) | Pending", "(10_consumers.md) | " + status)
+                    self.assertIn("Next ready: 11 still needs input 10", validate(body))
+            partial = consumer.replace("(10_consumers.md) | Pending", "(10_consumers.md) | Partial")
+            self.assertEqual(validate(partial.replace("## Host work", "[Input](../../reports/P8.md)\n## Host work")), "")
+            stopped = pending.replace("Pending", "Blocked").replace("[07](07_homing.md)", "No host step ready.", 1)
+            self.assertEqual(validate(stopped), "")
             self.assertIn("stage rows", validate(pending + "\n" + rows[-1]))
             for marker in ("CLOSED", "\ufeffCOMPLETE", "CLOSED\u00e9"):
                 self.assertIn("host status", validate(pending.replace("Review", marker, 1)))
             self.assertIn("host status", validate(pending.replace("Pending", "COMPLETE later", 1)))
-            self.assertIn("assignment link", validate(pending.replace("07_homing.md", "08_outputs.md", 1)))
+            self.assertIn("assignment link", validate(pending.replace("07_homing.md", "08_outputs.md")))
             hidden = pending + "\n## Driver qualification\n| Other | [Host](07_homing.md) | COMPLETE | OK |"
             self.assertIn("AgentCore completion hint", validate(hidden))
             for item in stages:
@@ -439,6 +457,9 @@ class PromptSequenceTests(unittest.TestCase):
                     self.assertIn("own linked report section", validate(done))
                 report.write_text(initial + f"## {key}\n\nReviewed host evidence.\n", encoding="utf-8")
                 self.assertIn("own linked report section", validate(done.replace("#" + key, "#other")))
+                if key == "07":
+                    self.assertIn("Next ready", validate(done))
+                    done = done.replace("[07](07_homing.md)", "[08](08_outputs.md)", 1)
                 self.assertEqual(validate(done), "")
                 self.assertTrue(CHECKER.completion_errors(queue, owner, link))
                 report.write_text(initial, encoding="utf-8")

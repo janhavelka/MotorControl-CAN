@@ -1213,6 +1213,36 @@ MotorControl-RS `69b0427` had concurrent edits, including its
 rule to make a fresh selection after the prior run ends. Keep the CAN
 prerequisites and P1 archive specific to this plan.
 
+### Driver runner preflight on 27 December
+
+Two independent reviewers tested the [checker](../../scripts/check_promptset.py)
+at `7007bfc1` with synthetic progress rows. It accepted a stale `Next ready`
+link after simulated completion of 07. It also accepted archived CI or
+audit 09 with 07 and 08 pending.
+It now checks the assignment, state and direct inputs. The
+[regressions](../../scripts/check_promptset_test.py) cover an independent
+selection after a blocker, a partial input and a stop without crossing
+into qualification. The reviewer still checks the scope of partial evidence.
+
+The default editor registered 0.9.0. The retained 0.8.1 folder had an
+extra local CI override in `src/sets.js`. A separate install from the
+0.8.1 release at `7e6fbfd1` matched the published SHA-256 and all 13
+source files. Its own `sets.load` found 19 selectable files and the
+manifest's CI deferral. With real Git progress and a simulated selection
+dialog, `Only the next prompt` offered 07 with pushes enabled. Simulated
+restart preserved a blocker and an interrupted review and skipped only
+the CI pause. In a disposable copy, simulated completions advanced through
+07–19 in order. AgentCore then offered 21, where unattended selection
+must stop. The quick GCC verifier passed 205 tests, including all seven
+07 baseline tests. All 60 prompt checker tests passed. The actual 07 row
+remains Pending. No session started.
+
+MotorControl-RS `171fd85` had concurrent changes outside
+`docs/prompts/ess_driver/README.md`. Adopt its “AgentCore handoff” check
+for prerequisites on manual selection. AgentCore `58758a3` was clean.
+Its `src/extension.js` function `choosePrompts` also permits previously
+completed assignments. Keep the [single-step selection](../prompts/START_HERE.md#agentcore-in-vs-code).
+
 ### Migration checks
 
 The [single plan](../prompts/driver/PROGRESS.md#next-ready) replaces the

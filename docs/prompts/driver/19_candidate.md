@@ -21,8 +21,9 @@ separate. A consumer regression cannot certify an installation.
 1. Prepare one short guide for a firmware developer. Link it from the
    public README. The [package test](../../../test/package_test.py)
    checks local archive paths. If shipping a new guide update the inventory
-   and tests together. For a repository URL separately check the tracked
-   path and section, the exported README text and the link after push.
+   and tests together. For a repository URL check the tracked path and
+   section and the exported README text locally. Give the lead the URL
+   to verify on the pushed revision after AgentCore finishes.
    Check the distinct core and bus READMEs where each link appears.
    Give exact build and run steps for the relocated native
    example and compile-only IDF images, required packages and SDK, board
