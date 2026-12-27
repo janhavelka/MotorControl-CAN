@@ -684,6 +684,31 @@ void failuresAndCorrelation() {
     stopWord.data[0] = 15;
     stop.commandHistory[0] = reply(stopWord, stop.startedUs, stop.servicedUs);
     stop.status = M::Ok();
+    // The summary alone cannot turn a lost or unrelated 000F reply into a checked stop.
+    const Saved<L::HomeContext> interrupted(stopSuccess.home);
+    auto inconsistent = stop;
+    auto& word = inconsistent.commandHistory[0];
+    word.outcome = C::SdoOutcome::TIMEOUT;
+    word.protocolAcknowledged = false;
+    word.effectUncertain = true;
+    CHECK(!L::advanceHomeStop(stopSuccess.home, inconsistent, stop.servicedUs));
+    interrupted.unchanged(stopSuccess.home);
+    word = stop.commandHistory[0];
+    ++word.transfer.operation;
+    CHECK(!L::advanceHomeStop(stopSuccess.home, inconsistent, stop.servicedUs));
+    interrupted.unchanged(stopSuccess.home);
+    word = stop.commandHistory[0];
+    ++word.nodeGeneration;
+    CHECK(!L::advanceHomeStop(stopSuccess.home, inconsistent, stop.servicedUs));
+    interrupted.unchanged(stopSuccess.home);
+    word = stop.commandHistory[0];
+    --word.admittedUs;
+    CHECK(!L::advanceHomeStop(stopSuccess.home, inconsistent, stop.servicedUs));
+    interrupted.unchanged(stopSuccess.home);
+    word = stop.commandHistory[0];
+    inconsistent.status = M::Status(M::Err::INVALID_CONFIG, 0, "stop invalidated");
+    CHECK(!L::advanceHomeStop(stopSuccess.home, inconsistent, stop.servicedUs));
+    interrupted.unchanged(stopSuccess.home);
     CHECK(L::advanceHomeStop(stopSuccess.home, stop, stop.servicedUs));
     CHECK(!stopSuccess.home.needsStop && stopSuccess.home.state == M::ActionState::FAILED &&
           stopSuccess.home.outcome == M::ActionOutcome::CANCELLED &&

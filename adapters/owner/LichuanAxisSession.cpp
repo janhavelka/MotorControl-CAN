@@ -1435,7 +1435,10 @@ void AxisSession::serviceHome(uint64_t now) noexcept {
         C::SdoCompletion terminal;
         if (!takeTerminal(terminal))
             return;
-        if ((guarded || terminal.outcome == C::SdoOutcome::CANCELLED) &&
+        // A boot-up can revoke the reservation after the owner retained the final upload.
+        // Keep that reply, but withdraw before it can establish home completion.
+        const bool staleReply = terminal.outcome == C::SdoOutcome::SUCCESS && !usable();
+        if ((guarded || terminal.outcome == C::SdoOutcome::CANCELLED || staleReply) &&
             homeWithdrawn_ == M::HomeInterruption::NONE) {
             homeWithdrawn_ = M::HomeInterruption::INVALIDATED;
             L::noteHomeWithdrawal(motion_.home, homeReservation_, homeTarget_, homeWithdrawn_, now);
@@ -2655,6 +2658,10 @@ void AxisSession::serviceConfirmed(uint64_t now) noexcept {
             stopAdmissionPdo_ = false;
         if (wasCommand && evidence.completedUs > lastWriteUs_)
             lastWriteUs_ = evidence.completedUs;
+        // A retained upload from a revoked reservation cannot clear a possible-motion fence.
+        if (!wasCommand && evidence.outcome == C::SdoOutcome::SUCCESS && !usable() &&
+            a.withdrawal == M::ActionOutcome::NONE)
+            L::noteActionWithdrawal(a, reservation_, frozen, M::ActionOutcome::INVALIDATED, now);
         if (!L::advanceAction(a, reservation_, frozen, evidence, now).isOk())
             L::advanceAction(a, reservation_, frozen, M::ActionOutcome::INVALIDATED, now);
         owner_.release(urgent_);

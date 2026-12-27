@@ -124,8 +124,10 @@ Prompt 36 adds conditional method-specific homing, separate mode-6 enable and
 interrupt, and checked reference publication. The six assigned read rows are
 implemented. [Manual native reconciliation](reports/prompt_36_coverage.md)
 separates API/test/documentation coverage from physical qualification and lists
-remaining earlier owned omissions. [Homing gates](homing.md) remain closed by
-default; no physical homing evidence was acquired.
+remaining earlier owned omissions. [Stage 07](reports/P6.md#boot-up-and-stop-evidence-review)
+tests boot-up before home and HALT settlement and rejects contradictory
+stop acknowledgements. [Homing gates](homing.md) remain closed by default.
+No physical homing evidence was acquired.
 
 Prompt 35 adds the conditional [finite velocity lifecycle](velocity.md), typed
 raw `60FF` readback and mode3 DEC-8 owner stop integration. Host software and

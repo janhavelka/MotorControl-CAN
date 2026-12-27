@@ -938,6 +938,11 @@ NMT pre-operational, the marker (`y` or `z`), release any held record (`r`), `x`
 on the node. If the fault bit stays, run `Tk<node>,<trial>,1,1` on reads that show the fault gone.
 None of these steps needs an MCU restart.
 
+The `home` route only checks refusal. For an example of a qualified
+synthetic start, see [the native owner test](../../test/homing_owner_test.cpp).
+It injects boot-up after the final feedback reply and before session service
+for both home and HALT. The retained reply cannot clear the home stop flag.
+
 Protocol 19 adds a B4 case and inclusive command-step window to the existing
 `move` and `velocity` commands. Take a `limits-snapshot` of each released,
 stationary node first. Supply the selected node's capture as `--b4-baseline`,

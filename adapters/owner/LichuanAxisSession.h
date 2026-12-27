@@ -669,7 +669,8 @@ class AxisSession {
         return moveReads_[moveComplete_];
     }
     /** @return Persistent possible-motion fence, cleared by a later checked stop or by
-     * acknowledgeStandstill. */
+     * acknowledgeStandstill. A final upload retained before reservation loss cannot
+     * establish home or stop completion when the session processes it after that loss. */
     bool homeNeedsStop() const noexcept { return homeNeedsStop_; }
     /** @return Latest failed home admission/handover check; no motor or protocol outcome. */
     const MotorControlCAN::Status& homeRefusal() const noexcept { return homeRefusal_; }

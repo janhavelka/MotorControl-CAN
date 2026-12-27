@@ -195,7 +195,7 @@ struct Rig {
         reference.binding = axis.binding;
         reference.referenceGeneration = axis.referenceGeneration;
     }
-    void step(M::AxisSession* common = nullptr) {
+    void serviceOwner() {
         now += 500;
         if (wire.rxRead == wire.rxWrite)
             wire.rxRead = wire.rxWrite = 0;
@@ -207,6 +207,9 @@ struct Rig {
                 wire.push(reply, now, owner.controllerEpoch());
         }
         CHECK(owner.service(now, OwnerRig::budget()));
+    }
+    void step(M::AxisSession* common = nullptr) {
+        serviceOwner();
         if (common)
             common->service(now);
         else
@@ -683,6 +686,10 @@ void completeHomeHasRealNewEpochEvidence() {
     CHECK(L::getHomeReference(c, r.current(), r.axis, r.now, DEADLINE, result) &&
           result.nativeKnown);
     const Saved<M::AxisReference> saved(result);
+    auto rebooted = r.current();
+    ++rebooted.nodeGeneration;
+    CHECK(!L::getHomeReference(c, rebooted, r.axis, r.now, DEADLINE, result));
+    saved.unchanged(result);
     CHECK(M::invalidateAxisReference(r.axis, r.reference, M::ReferenceLoss::COORDINATES));
     CHECK(!L::getHomeReference(c, r.current(), r.axis, r.now, DEADLINE, result));
     saved.unchanged(result);
@@ -847,6 +854,7 @@ void lostStopReplyKeepsIndependentFailure() {
     r.finish();
     const L::HomeContext& c = r.session.homeAction();
     CHECK(c.interruption == M::HomeInterruption::STOP && c.stopOperation > c.operation &&
+          c.execution == M::ActionExecution::ACKNOWLEDGED && c.trigger.protocolAcknowledged &&
           c.stopExecution == M::ActionExecution::UNKNOWN && !c.stopStatus.isOk() &&
           r.session.homeNeedsStop());
     CHECK(r.writes(0x6040, 15) == 1 && !r.writes(0x6040, 11) && !r.start());
@@ -872,6 +880,73 @@ void bootUpRevokesTheRunningHome() {
     const Saved<M::AxisReference> saved(reference);
     CHECK(!L::getHomeReference(c, r.current(), r.axis, r.now, DEADLINE, reference));
     saved.unchanged(reference);
+}
+// Delay the session for one owner turn after the final feedback reply.
+void rebootBeforeSettlement(Rig& r, unsigned finalCycle) {
+    for (unsigned i = 0; i < 250 && r.session.busy(); ++i) {
+        if (r.drive.cycle == finalCycle && r.served < r.wire.sentCount &&
+            OwnerRig::sdoFrame(r.wire.sent[r.served], 0x601, 0x40, 0x606c, 0))
+            break;
+        r.step();
+    }
+    CHECK(r.drive.cycle == finalCycle && r.served + 1 == r.wire.sentCount &&
+          OwnerRig::sdoFrame(r.wire.sent[r.served], 0x601, 0x40, 0x606c, 0));
+    r.serviceOwner();
+    CHECK(r.session.busy() && r.owner.sequence(r.session.sequence()));
+    M::Frame boot = OwnerRig::frame(0x701, 1);
+    boot.data[0] = 0;
+    r.wire.push(boot, r.now + 500, r.owner.controllerEpoch());
+    r.step();
+    CHECK(!r.owner.sequence(r.session.sequence()));
+}
+void bootUpBeforeStopSettlement() {
+    scenario = "boot-up between the final HALT upload and stop settlement";
+    Rig r;
+    r.ready();
+    CHECK(r.start());
+    r.running();
+    CHECK(r.session.requestStop(L::StopKind::HALT, r.session.homeObservation(), r.stopPolicy(),
+                                r.now) == E::StopPath::CONFIRMED);
+    rebootBeforeSettlement(r, r.drive.cycle);
+    const auto& stop = r.session.stopAction(L::StopKind::HALT);
+    CHECK(stop.observationEvidencePresent && stop.observationEvidence.transfer.index == 0x606c &&
+          stop.observationEvidence.outcome == C::SdoOutcome::SUCCESS);
+    CHECK(stop.state == M::ActionState::FAILED && stop.outcome == M::ActionOutcome::INVALIDATED &&
+          stop.completion == M::ActionCompletion::NOT_OBSERVED);
+    const auto& home = r.session.homeAction();
+    CHECK(home.interruption == M::HomeInterruption::STOP && home.stopOperation == stop.operation &&
+          home.stopExecution == M::ActionExecution::ACKNOWLEDGED &&
+          home.stopOutcome == M::ActionOutcome::INVALIDATED && home.needsStop &&
+          r.session.homeNeedsStop());
+    const unsigned sent = r.wire.sentCount;
+    r.step();
+    CHECK(!r.session.busy() && r.wire.sentCount == sent && r.writes(0x6040, 31) == 1 &&
+          r.writes(0x6040, 15) == 1 && !r.writes(0x6040, 11));
+}
+void bootUpBeforeHomeSettlement() {
+    scenario = "boot-up after the last upload but before session settlement";
+    Rig r;
+    r.ready();
+    CHECK(r.start());
+    r.running();
+    const auto targetBeforeBoot = r.current();
+    rebootBeforeSettlement(r, 3);
+    const auto& home = r.session.homeAction();
+    CHECK(home.observationEvidencePresent && home.observationEvidence.transfer.index == 0x606c &&
+          home.observationEvidence.outcome == C::SdoOutcome::SUCCESS);
+    CHECK(home.state == M::ActionState::FAILED &&
+          home.interruption == M::HomeInterruption::INVALIDATED &&
+          home.completion == M::ActionCompletion::NOT_OBSERVED && !home.completed.present);
+    CHECK(home.execution == M::ActionExecution::ACKNOWLEDGED && r.session.homeNeedsStop());
+    M::AxisReference result;
+    result.nativePosition = 123;
+    const Saved<M::AxisReference> saved(result);
+    CHECK(!L::getHomeReference(home, targetBeforeBoot, r.axis, r.now, DEADLINE, result));
+    saved.unchanged(result);
+    const unsigned sent = r.wire.sentCount;
+    r.step();
+    CHECK(!r.session.busy() && r.wire.sentCount == sent && r.writes(0x6040, 31) == 1 &&
+          !r.writes(0x6040, 15) && !r.writes(0x6040, 11));
 }
 void controllerLossRetainsTheLaterStopFailure() {
     scenario = "bus-off home failure and later held-stop failure remain separate";
@@ -957,6 +1032,8 @@ int main() {
     staleReferenceRefusesBeforeAnySetup();
     lostStopReplyKeepsIndependentFailure();
     bootUpRevokesTheRunningHome();
+    bootUpBeforeStopSettlement();
+    bootUpBeforeHomeSettlement();
     controllerLossRetainsTheLaterStopFailure();
     routedFaultAndPreflightNeverResumeHome();
     deadlineAfterStartCannotPublishReference();

@@ -264,6 +264,9 @@ and the route stays usable; in trial 413 the stop's reads ended about 0.4 s befo
 Commands are not held back. An alarm/fault terminates the
 operation with its command evidence preserved. The application delivers routed
 fault/lifecycle invalidation before advancing a later successful read result.
+If the owner loses the reservation while a successful upload awaits
+session service, the session retains that reply and invalidates the stop.
+That observation cannot clear a possible-motion fence.
 
 If running remains set, the caller-specified observation interval schedules
 another finite acquisition. The interval, service budgets and overall deadline

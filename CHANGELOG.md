@@ -106,6 +106,14 @@ distinguishes host checks from physical observations.
 
 ### Fixed
 
+#### Homing and stop evidence
+
+- A reservation revoked before session settlement now prevents the final
+  upload from completing a home or confirming a stop. The reply remains
+  available for diagnosis and possible motion stays unresolved.
+- `advanceHomeStop` rejects an observed HALT whose retained `000F` lacks
+  acknowledgement or belongs to a different operation, time or node.
+
 #### Input settings and motion limits
 
 - DI and soft-limit selector downloads recheck the age of their prerequisites

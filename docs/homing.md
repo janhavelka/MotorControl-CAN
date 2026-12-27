@@ -278,6 +278,15 @@ only a later checked stop observation can clear the session's admission fence.
 Neither that stop nor recovery changes a failed home into a successful home or
 publishes its reference.
 
+If boot-up revokes the reservation between the last upload and session
+service, the session retains the successful upload as history. It cannot
+use that sample to finish a home or confirm a HALT. A possible start still
+requires a stop. When supplying a separate observed HALT to `advanceHomeStop`,
+use its actual acknowledged `6040:00=000F` from the same reservation and
+stop operation. If that observed result cites a timeout, an earlier command
+or a different node generation, the call refuses it without changing the
+home context. A reported HALT failure remains separate evidence.
+
 The exact `parametersQualified` record must establish that all five setup
 writes, including `607C`, leave command coordinates unchanged until the trigger.
 Firmware that applies the offset immediately cannot use this sequence. This

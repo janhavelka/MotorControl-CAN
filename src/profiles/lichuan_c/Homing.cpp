@@ -918,14 +918,16 @@ Status advanceHomeStop(HomeContext& c, const ActionContext& stop, uint64_t now) 
         stop.servicedUs < stop.startedUs || stop.servicedUs > now ||
         (stop.state != ActionState::FAILED && stop.state != ActionState::SUCCEEDED))
         return error(HomeError::CORRELATION, "stop does not belong to this interrupted home");
+    const auto& word = stop.commandHistory[0];
     if (stop.outcome == ActionOutcome::OBSERVED &&
         (stop.state != ActionState::SUCCEEDED || stop.completion != ActionCompletion::OBSERVED ||
          stop.execution != ActionExecution::ACKNOWLEDGED || !(stop.commandEvidenceMask & 1) ||
-         !CANOPEN::checkDownloadTerminal(stop.commandHistory[0], true) ||
-         controlWord(stop.commandHistory[0].transfer) != 0x000f))
+         !stop.status.isOk() || !CANOPEN::checkDownloadTerminal(word, true) ||
+         !acknowledgedControlWrite(word, stop.reservation, stop.servicedUs) ||
+         word.transfer.operation != stop.operation || word.admittedUs < stop.startedUs ||
+         controlWord(word.transfer) != 0x000f))
         return error(HomeError::CORRELATION, "home stop lacks actual acknowledged 000F evidence");
-    retainStop(c, stop.operation, stop.outcome, stop.execution, stop.status, stop.commandHistory[0],
-               now);
+    retainStop(c, stop.operation, stop.outcome, stop.execution, stop.status, word, now);
     return Ok();
 }
 Status advanceHomeStop(HomeContext& c, const BestEffortStop& stop, uint64_t now) noexcept {

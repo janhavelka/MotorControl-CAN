@@ -308,9 +308,12 @@ Status advanceHome(HomeContext& context, ReadContext& observation, const AxisRes
 Status noteHomeWithdrawal(HomeContext& context, const AxisReservation& live,
                           const ReadTarget& current, HomeInterruption reason,
                           uint64_t nowUs) noexcept;
-/** Retain separate mode6 HALT result; it never establishes home completion or repairs failure.
+/** Retain the separate mode 6 HALT result. The failed home stays failed.
+ * An observed stop requires its own acknowledged 000F under the same reservation,
+ * admitted during that stop and completed by its last service time.
  * @param[in,out] context Failed/interrupted home. @param[in] stop Distinct explicit stop.
- * @param[in] nowUs Time. @return Local status; first stop terminal is immutable. */
+ * @param[in] nowUs Monotonic time in microseconds.
+ * @return Local status. Refusal leaves context unchanged. The first accepted result is final. */
 Status advanceHomeStop(HomeContext& context, const ActionContext& stop, uint64_t nowUs) noexcept;
 /** Retain unconfirmed urgent DEC-2 stop without clearing needsStop or reference uncertainty.
  * A failed attempt may use the same or a newer node epoch on the same binding and SDO route.

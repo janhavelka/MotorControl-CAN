@@ -27,6 +27,11 @@ CANopenNode adapter, Lichuan binding and ESP32-S2/S3 TWAI transport. The
 [coverage guide](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/coverage.md)
 separates implemented operations from measurements and withheld features.
 
+The [homing guide](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/homing.md)
+explains when a reference is valid. A reboot before the session processes
+the final observation leaves a possible start unresolved, even if the
+drive answered the upload.
+
 The ESP32-S2 bench runs cover two CL86-C specimens of one firmware. They
 do not qualify other firmware, OL86-C, CL57-C or OL57-C. Homing, wired
 switch trials and synchronized motion starts still need physical evidence.
