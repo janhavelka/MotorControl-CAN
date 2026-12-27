@@ -4,7 +4,7 @@
 
 ## Next ready
 
-Continue with **[02 · Diagnose startup waits and resets](02_startup.md)** on `main` tracking
+Continue with **[03 · Recover a route and refresh motion evidence](03_recovery.md)** on `main` tracking
 `origin/main`. Select [one step](../START_HERE.md#select-one-step) by
 filename. Check its inputs and the latest review for that path. After a
 blocker, choose the next independent step with adequate evidence.
@@ -20,7 +20,7 @@ leaves the package's physical and CI requirements open.
 | Step | Assignment | State | Next check or evidence |
 | --- | --- | --- | --- |
 | 01 | [Reconcile the audit against this revision](01_claims.md) | COMPLETE | [Review, counterexamples and owners](../../reports/residual_software_audit.md#01) at `f715fc90`. Host reconciliation only. |
-| 02 | [Diagnose startup waits and resets](02_startup.md) | Pending | S31, S32, S35, S59, S74. Reproduce distinct waits and check what survives a reset. |
+| 02 | [Diagnose startup waits and resets](02_startup.md) | COMPLETE | [Host checks and attended evidence still needed](../../reports/residual_software_audit.md#02) at `07adf9a1` and `8e6a0f48`. Historical causes remain open. |
 | 03 | [Recover a route and refresh motion evidence](03_recovery.md) | Pending | S50, S51, S61, S62. Correct velocity age selection and check explicit refresh after resync and PDO changes. |
 | 04 | [Verify wired stop and watchdog behavior](04_stop.md) | Pending | M15, S55. Test integration under pressure and failed health checks. |
 | 05 | [Check digital input edits and restoration](05_inputs.md) | Pending | P6 work 1. Compare complete input candidates with their baseline. |

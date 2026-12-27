@@ -9,13 +9,13 @@ have different scopes.
 
 | Question | Disposition | Remaining evidence |
 | --- | --- | --- |
-| [S2 startup](#shared-image-startup) | Fixed both parsers and the late-read cases | Boot the shared images on the selected board |
+| [S2 startup](#02) | Checked reset diagnostics, attachment, late reads and both flash evidence inputs | Boot the shared images on the selected board |
 | [M15 and S55](#wired-stop) | Fixed refusal, stale release, clock and pin checks. Added a fitted compile fixture | Electrical trip, loaded latency and rearm |
 | [I02](#installed-consumer--i02) | Added relocated consumer coverage for motion and loss. A paired emergency still bypasses the fixture guard. | [Step 11 regression](#preparation-checks), P8 application on a live pair |
 | [Soak](#preparation-checks) | Reproduced an out-of-range dump and premature reuse of an unsettled trial | Steps 13 and 14 need regressions, loaded capture and restoration |
 | [S15](#bench-grants) | Removed the fixed grant range. The general claim about later identity reads was too broad | Same-boot live map and restoration |
 | [S50 and S51](#route-recovery) | Exposed exhausted choices. Fixed stale presence and fault indications | Replug policy and sustained operation |
-| [S31, S32 and S74](#startup-and-watchdog) | Verified a long explained wait and fixed unread event loss | Original stalls and actual reset classification |
+| [S31, S32, S35, S59 and S74](#02) | Added lane and worker diagnostics and fixed a missed peer stop during a queued recheck | Original stalls, unexpected restarts, bus silence and watchdog reset classification |
 | [B04 and B05](#storage) | Measured size and lifetime. The separate stack checker omits the S2 capacity override. | Steps [15](#preparation-checks) and 16 must compare equal capacity and load |
 
 The independent reviews found the queued release, malformed deadline,
@@ -40,7 +40,7 @@ firmware build input at issue changed after `9a6b31c9`.
 
 **Step 01 is complete.** The six confirmed software problems below have
 existing owners. This pass changed the evidence and assignments only.
-[02](../prompts/driver/02_startup.md) is next. Earlier measurements and
+[02](../prompts/driver/02_startup.md) was next at this checkpoint. Earlier measurements and
 the P1 host handoff stand. P7 remains inventory evidence only.
 
 - **Independent review A** followed admission through the owner, startup,
@@ -242,6 +242,194 @@ ahead or behind. The prompt validator checked all 340 retained artifacts
 at `INDEX` and `HEAD`. The repository, documentation and planning CTest
 checks passed separately from the 99 focused cases. The verification
 workflow remained disabled with no push run for that revision.
+
+## 02
+
+Step 02 covered startup diagnostics and reset evidence on the host. The
+input was clean `main` at `2a023fee`, synchronized with `origin/main`.
+The source behind [01](#01) still applied. Two independent reviews of the
+C++ owner and Python runners found additional reproducible failures.
+
+### Shortest diagnostic sequence
+
+With startup already attached, use a fresh request ID for each line.
+Replace 1 with the affected lane. These queries neither start a check
+nor release a result.
+
+```text
+@11 startup show 1 wait
+@12 startup show 1 activity
+@13 startup show 1 activity
+```
+
+Take the last sample after another service opportunity. Keep the raw
+replies and host times. See [field meanings](../cli_contract.md#startup-activity).
+
+- The console requests 500 ms of passive listening. `advance` means the
+  window elapsed without the recipe leaving that phase. Compare `now_us`,
+  `owner_us` and `advance_us` across samples. If the owner progresses and
+  the recipe time does not, check the supervision call. If both lag,
+  inspect owner service and time delivery. A silent console cannot report
+  its own stall.
+- `since_us` dates the current wait. `read_context` and `discovery` wait
+  for shared storage outside the 10 s lane budget. A retained result with
+  a console `operation_id` can be inspected with `result ID`. Leave release
+  to its owner. A native serial alone is never a console handle.
+- For `queued`, check `active_axis` and `commissioning`. A peer can be
+  executing, or the lane can still belong to commissioning between uploads.
+  Only the active lane owns `cutoff_us`. `marker` shows the owner's request
+  slot and generation and whether its terminal awaits collection. A
+  refused read retains `admission` and the one-based `step` in `wait`.
+  `handoff_us` describes the latest SDO enqueue attempt on the route.
+  It can predate the wait. Confirm its identity and outcome against traffic.
+- Read `log show` for the retained MCU reason. On the [S2 bench](../../examples/s2_bench/README.md),
+  save the raw `s` output separately. `CAN_TASK` reports subscription and
+  feeds, `CAN_QUEUE` gives queue pressure and the four timing windows
+  restart on that command. `watchdog status` concerns the separate external
+  watchdog. When the recipe is idle and the repair console is attached,
+  read `repair controller` and `repair bus` in the same boot.
+
+### Reproductions and corrections
+
+[StartupChecks](../../examples/common/StartupChecks.cpp) uses the owner
+time supplied by [observeApplication](../../examples/common/ProbeConsoleStartup.cpp).
+Only accepted advances update the cached worker time and commissioning
+reservation. The [owner](../../adapters/owner/CanBusOwner.cpp) keeps the
+latest handoff time and callback result without draining diagnostic history.
+Unknown timestamps are distinct from zero. The activity query is passive
+in the runtime queue and skips lazy S2 placement. Even malformed selectors
+leave storage alone. The maximum-width marker and shared-result JSON
+records fit in 506 and 494 bytes including LF against a 511-byte limit.
+
+- **S74, additional host defect fixed.** After both lanes passed, an external
+  probe of lane 1 missed while a lane 0 boot recheck waited for that
+  discovery. At 355 µs the owner counted the miss but the old code still
+  reported lane 1 passed, loss mask 0 and stop mask 0. `START_AXIS` was
+  busy with no active check and `channel_` still named lane 1. Suppress
+  the self-miss only in a running check. In
+  [missWhilePeerRecheckQueued](../../test/startup_checks_test.cpp) the
+  loss mask is now 2 and the configured peer-stop request 1, each once.
+  The external result stays with its caller. The runtime still owns stop
+  admission and logs refusal. No physical stop is inferred.
+- **S31 and S74, host controls.** `queuedBehindExpiringLane` holds a
+  started check until the exact cutoff and gives its peer a fresh budget.
+  `configurationDuringStartupSupervision` keeps the pending lane reserved
+  through five map reads with just the seven original writes.
+  `laneReturnsDuringPeerRead` preserves a peer's state read for 40 simulated
+  seconds and reports a single return without a boot-up. `laneOutage`
+  preserves an external discovery for 138 simulated seconds. Neither
+  wait steals a result or adds a download. Explicit release permits
+  rechecking. A successful return still needs acknowledgement.
+  [Console tests](../../test/prompt70_console_test.cpp) withhold
+  supervision, inject a foreign read during passive scanning, check marker
+  settlement and preserve the existing admission refusal. The
+  [S2 fake](../../test/bench_console_test.cpp) checks the real console
+  result ID and the whole response after the UART drains.
+- **S2 runners, additional host defects fixed.** The ordinary single
+  diagnostic already worked. An extra CR, a late or duplicate attachment
+  reply and wrong-image output could still pass. A reset that interrupted
+  a record could leave a later script write enabled. The
+  [console](../../scripts/s2_console.py) and [smoke](../../scripts/s2_smoke.py)
+  tests now cover the boot sequence, exact deadlines and simulated
+  watchdog diagnostic. Observed restart evidence stops further writes.
+  A partial record containing a marker can conservatively stop a burst.
+  The [accounting tool](../../scripts/s2_console_account.py) excludes
+  windows spanning boot output even across chunks or a long damaged line.
+- **S35, flash guard fixed.** A timestamp 1 µs in the future or beyond
+  120 s could round into range. Raw boot output could pass despite the
+  no-restart requirement. [Both simulated nodes](../../scripts/s2_flash_test.py)
+  now reject those cases, enabled or turning evidence and accept exact
+  endpoints. The age limit and reset policy are unchanged.
+- **S32 and S59, guards retained.** [espCanResetTest](../../examples/common/EspCanRuntime.cpp)
+  requires enabled task watchdog, panic and subscription before withholding.
+  The unavailable path and existing panic compile fixture stand. A temporary
+  host probe of the guard functions with fake SDK calls checked 32 flag and
+  subscription cases. It did not execute a reset. `testCloseWithControllerEpisode`
+  refuses closure before and during restart backoff, then closes once
+  without writes or recovery when the schedule is disabled and no restart
+  is owed. The fault episode remains visible.
+
+### Unresolved causes and attended evidence
+
+- **S31 and S74.** [Image A](prompt_66.md) reported pending for 138 s
+  and again for 40 s. Its records lack worker and holder evidence.
+  [727](../bench/20261210-attended/runs.zip) `322-p1-show` records lane 0
+  unavailable and a reservation refusal. No read was retained there.
+  In 735, `082-C` through `089-C` show `read_context` at 871, 4192 and
+  8649 ms. Release of operation 6 preceded a separate unresolved recheck
+  (`107-C-recheck`). Neither the fake waits nor 735 explain the first two
+  failures.
+- **S35 and S59.** [080 and 115](../bench/20261205-p66/runs.zip) both
+  requested `start` with `reset=false` and captured `power_on raw=1`.
+  [592 and 594](../bench/20261210-attended/README.md) share
+  `offlineSince=460665225` and passive TEC 134. Bus errors rose from
+  957351 to 1077844. Run 593 showed `episode=true` and closed the console.
+  No port-open or cable cause is established.
+- On the attended two-drive fixture record firmware hashes and configuration,
+  bindings, generations and both axes' initial and final released, stationary
+  state. Correlate an independently timed UART stream from before port open,
+  EN, DTR/RTS, supply rails and connector state with owner service gaps,
+  queue depth and drops, request IDs, handoffs, TX reports, raw CAN,
+  heartbeat and boot-up frames, controller errors and recovery. Preserve an
+  independent bus and worker witness through silence. Capture waits before
+  changing any state.
+- **S32.** The intended panic-enabled image still needs subscription and
+  panic output, raw next-boot reason and application log, plus a trace of
+  both nodes proving no automatic replay or enabling. Record restoration
+  of the original image, policy and fixture. No live port, reset, flash,
+  drive action or later stage was run here.
+
+### Step 02 checks and handoff
+
+The [runner fixes](https://github.com/janhavelka/MotorControl-CAN/commit/07adf9a174f08689d414d186183cf062911ec7f0)
+and [owner, console and tests](https://github.com/janhavelka/MotorControl-CAN/commit/8e6a0f48493ed5f093d713571b50dd43f11c2962)
+reached `origin/main` at `07adf9a1` and `8e6a0f48`. Fresh fetches showed
+zero ahead or behind. The verification workflow remained disabled with
+no push runs on these commits. Exact-commit CI stays [deferred](../prompts/START_HERE.md#agentcore-in-vs-code).
+
+- MotorControl-RS `c2fe491` had concurrent edits outside the compared
+  files. Ownership is unchanged since prompt 01.
+  `examples/probe_cli/DiscoveryApp.h`, `discoverySettle` respects outstanding
+  work and `examples/common/RtuBusOwner.cpp`, `BusOwner::admit` protects
+  commissioning. Keep these boundaries without borrowing retries.
+  FieldCore-node advanced from `5c824ef2` with planning edits to clean
+  `6b1a566e`. `src/devices/rs485_motor/Rs485MotorModule.cpp` was unchanged.
+  Keep `startMotor` refusing unread results and `takeMotorResult` copying
+  before release.
+- `cmake --build BUILD --parallel 5` and
+  `ctest --test-dir BUILD -R '^(...)$' --no-tests=error --output-on-failure -j 3`
+  passed on GCC 15.1 Release after the last runner corrections. `-N`
+  confirmed all nine [requested cases](../prompts/driver/02_startup.md#exit).
+  All 24 tests passed with the additional cases below. Join the names with `|`.
+
+```text
+can_bus_health supervisor_recovery console_protocol s2_bench_contract
+s2_bench_console_contract s2_evidence_contract s2_pdo_contract
+s2_soak_contract s2_uart_compare_contract s2_changes_transcript
+s2_soak_transcript s2_trial_transcript probe_console firmware_build_contract discovery
+```
+
+- `python scripts/verify.py --mode full --compiler gcc --jobs 8 --build-dir OUT`
+  passed repository, generated inputs, registration, 206/206 CTest cases
+  and package checks. Its final Doxygen step failed on a same-page
+  Markdown link in the new CLI table. Replacing it with the section name
+  and rerunning `doxygen Doxyfile` and `scripts.verify.check_documentation(ROOT)`
+  passed with 58 headers, 7296 members and 228 free functions. The S2
+  fake now drains the long reply before checking its length. The runner
+  regression counts isolated ROM output as restart evidence without
+  misclassifying it as malformed JSON.
+- `python scripts/check_firmware.py --target s2` with the pinned ESP-IDF
+  5.5.5 SDK and `--target arduino` with PlatformIO 6.1.19 both compiled,
+  linked and checked their inputs. These were local builds before the C++
+  commit. The historical bench image did not change.
+- `python scripts/check_promptset.py`, `python scripts/check_promptset_test.py`,
+  `git diff --check` and `git diff --cached --check` passed. The staged
+  and committed artifact checks covered 340 files. Read-only checks of
+  the installed AgentCore 0.8.1 and registered 0.9.0 loaders agreed on
+  25 selectable files, 01 and 02 complete and `03_recovery.md` next.
+
+**Host step 02 complete.** [03](../prompts/driver/03_recovery.md) is next.
+No driver package changed qualification status.
 
 ## Numbered plan handoff
 
