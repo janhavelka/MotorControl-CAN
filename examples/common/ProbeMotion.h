@@ -304,14 +304,18 @@ class ProbeMotion {
      * @param assignment Decoded DI configuration with exact target and original acquisition window.
      * @param limits Decoded SOFT_LIMITS read with that same target and its own acquisition window.
      * @param nowUs Supplied monotonic microseconds.
-     * @param ageUs Nonzero inclusive age bound on both original windows.
+     * @param ageUs Inclusive age bound on both original windows, zero disables the age check.
      * @return Both projections copied atomically on success. No I/O, retained pointer or renewed timestamp.
      */
     MotorControlCAN::Status setLimitObservations(
         const MotorControlCAN::LICHUAN_C::StopInputAssignment& assignment,
         const MotorControlCAN::LICHUAN_C::SoftLimitObservation& limits,
         uint64_t nowUs, uint64_t ageUs) noexcept;
-    /** @param nowUs Supplied microseconds. @param ageUs Nonzero inclusive observation age.
+    /** Forget both projections when a new arming cannot supply them. No I/O.
+     * @return False without changes while the axis session is busy.
+     */
+    bool discardLimitObservations() noexcept;
+    /** @param nowUs Supplied microseconds. @param ageUs Inclusive age bound, zero disables the age check.
      * @param output Owned decoded assignment, unchanged if no current assignment.
      * @return True for a matching recent read, independent of effective levels.
      */

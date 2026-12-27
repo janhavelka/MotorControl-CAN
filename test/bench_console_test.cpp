@@ -2585,6 +2585,299 @@ void testConsolePhaseLeavesOwnerIdle() {
           !resources.nmtPending && !resources.nmtRetained);
     CHECK(r->firmware.app().readContext().state == M::ReadState::EMPTY && !r->firmware.evidence().record());
 }
+// Use the original snapshot. Rig::begin would inject new evidence before each arming.
+void runUnprimed(Rig& r, const std::string& line) {
+    E::RoutePlan plan;
+    CHECK(E::parseRouteCommand(line.data(), line.size(), plan));
+    const char* refusal = r.route.begin(plan, r.uart.now);
+    if (refusal)
+        std::fprintf(stderr, "%s refused: %s\n", line.c_str(), refusal);
+    CHECK(!refusal);
+    for (unsigned i = 0; i < 80000 && r.route.active(); ++i)
+        r.turn();
+    CHECK(!r.route.active() && r.route.record() && r.route.record()->terminal);
+}
+void snapshot(Rig& r, unsigned node, uint32_t& trial) {
+    const uint16_t configured[] = {0, 0, 1, 2, 3, 0, 0, 0, 0};
+    std::memcpy(r.driver.drives[node - 1].io, configured, sizeof configured);
+    const size_t first = r.driver.requests.size();
+    runUnprimed(r, "i" + std::to_string(node) + "," + id(trial));
+    const auto& result = *r.route.record();
+    CHECK(result.failure == E::RouteFailure::NONE && result.limitsChecked && result.terminalCount == 38);
+    CHECK(r.driver.requests.size() == first + 38 && r.downloadsFrom(first) == 0);
+    r.release();
+}
+void armUnprimed(Rig& r, uint32_t& trial, bool velocity) {
+    const size_t first = r.driver.requests.size();
+    r.notices.clear();
+    runUnprimed(r, velocity ? velocityArming(trial) : arm(1, trial));
+    const auto& result = *r.route.record();
+    CHECK(result.failure == E::RouteFailure::NONE && result.checkPassed);
+    r.turns(2);
+    CHECK(has(r.notices, "CONSOLE armed node=1") && r.downloadsFrom(first) == 0);
+    CHECK(r.driver.requests.size() - first == (velocity ? 20u : 29u));
+    for (uint8_t di = 0; di < L::STOP_INPUT_TERMINALS; ++di)
+        CHECK(r.axis1.motion.setInputWiring(di, M::InputWiring::UNCONNECTED));
+}
+void prepareMove(Rig& r, uint32_t& trial) {
+    r.driver.drives[0].statusBits = true;
+    CHECK(has(r.command("@1 host 0", 100), "\"ok\":true"));
+    enabled(r, trial);
+    CHECK(has(r.command("@2 accel 1000", 100), "\"ok\":true"));
+    CHECK(has(r.command("@3 decel 1000", 100), "\"ok\":true"));
+}
+enum class GuardResult { OBSERVED, MISSING, STALE, AT_CAP };
+void checkGuardedRequest(Rig& r, unsigned request, bool velocity, GuardResult expected) {
+    const auto before = r.route.motionAdmissions();
+    const size_t first = r.driver.requests.size();
+    const std::string command = velocity ? " velocity 6 rpm native 12000 configured normal"
+                                         : " move relative 16 steps native 1 configured deadline none";
+    const std::string reply = r.command("@" + std::to_string(request) + command, velocity ? 30000 : 8000);
+    if (expected == GuardResult::MISSING || expected == GuardResult::STALE) {
+        CHECK(has(reply, "\"ok\":false,\"status\":\"INVALID_CONFIG\""));
+        CHECK(has(reply, expected == GuardResult::MISSING ? "fresh DI assignments and effective levels required"
+                                                         : "DI configuration or level maximumAgeUs exceeded"));
+        CHECK(r.driver.requests.size() == first && r.route.motionAdmissions() == before);
+        return;
+    }
+    const std::string terminal = "\"type\":\"terminal\",\"id\":" + std::to_string(request) + ",";
+    CHECK(has(reply, "\"result\":\"accepted\"") && reply.find(terminal) != std::string::npos);
+    if (expected == GuardResult::AT_CAP) {
+        // Admission is inclusive. At the first service turn (+1000 us)
+        // the handoff guard has expired and the command is withdrawn.
+        CHECK(has(reply, "\"outcome\":\"INVALIDATED\",\"uncertain\":false"));
+        CHECK(r.driver.requests.size() == first);
+        return;
+    }
+    CHECK(has(reply, "\"outcome\":\"OBSERVED\""));
+    if (velocity) {
+        CHECK(r.route.motionAdmissions() == before + 2 && r.driver.requests.size() == first + 47 && r.downloadsFrom(first) == 7);
+        CHECK(sentFrom(r, first, HALT_WORD) == 1 && r.driver.drives[0].velocity == 0);
+    } else {
+        CHECK(r.route.motionAdmissions() == before + 1 && r.driver.requests.size() == first + 27 && r.downloadsFrom(first) == 6);
+        for (const auto& write : MOVE_WRITES)
+            CHECK(sentFrom(r, first, write) == 1);
+        CHECK(r.driver.drives[0].position == 16);
+    }
+}
+// An earlier copy can still match this exact route. Relaxing the age cap after
+// a rejected transfer must not let that copy stand in for the failed one.
+void testRejectedLimitCopy() {
+    scenario = "rejected transfer after a successful arming";
+    std::unique_ptr<Rig> r(new Rig);
+    uint32_t trial = 0;
+    velocityRig(*r, trial);
+    snapshot(*r, 1, trial);
+    armUnprimed(*r, trial, true);
+    L::StopInputAssignment held;
+    CHECK(r->axis1.motion.inputAssignment(r->uart.now, 0, held));
+    r->release();
+    r->turns(2000);
+    M::TimingPolicy timing;
+    timing.moveAgeUs = timing.velocityAgeUs = 1000000;
+    CHECK(r->firmware.owner().setTiming(r->target(1).channel.binding, timing, r->uart.now));
+    armUnprimed(*r, trial, true);
+    timing.moveAgeUs = timing.velocityAgeUs = 0;
+    CHECK(r->firmware.owner().setTiming(r->target(1).channel.binding, timing, r->uart.now));
+    checkGuardedRequest(*r, 5, true, GuardResult::MISSING);
+    CHECK(!r->axis1.motion.inputAssignment(r->uart.now, 0, held));
+}
+void testLimitAges() {
+    struct Case {
+        bool velocity;
+        uint64_t moveUs, velocityUs, ageUs;
+        GuardResult expected;
+    };
+    for (const Case& c : {
+        Case{true, 0, 0, 3000000, GuardResult::OBSERVED},
+        Case{true, 1000000, 15000000, 3000000, GuardResult::OBSERVED},
+        Case{true, 15000000, 1000000, 3000000, GuardResult::MISSING},
+        Case{true, 15000000, 5000000, 5000000, GuardResult::AT_CAP},
+        Case{true, 15000000, 5000000, 5000001, GuardResult::STALE},
+        Case{false, 0, 0, 3000000, GuardResult::OBSERVED},
+        Case{false, 15000000, 5000000, 15000000, GuardResult::AT_CAP},
+        Case{false, 15000000, 5000000, 15000001, GuardResult::STALE}
+    }) {
+        scenario = c.velocity ? "velocity limit age" : "move limit age";
+        std::unique_ptr<Rig> r(new Rig);
+        uint32_t trial = 0;
+        if (c.velocity)
+            velocityRig(*r, trial);
+        else {
+            r->open();
+            prepareMove(*r, trial);
+        }
+        M::TimingPolicy timing;
+        timing.moveAgeUs = c.moveUs;
+        timing.velocityAgeUs = c.velocityUs;
+        CHECK(r->firmware.owner().setTiming(r->target(1).channel.binding, timing, r->uart.now));
+        snapshot(*r, 1, trial);
+        L::StopInputAssignment held;
+        L::SoftLimitObservation soft;
+        CHECK(r->route.copyLimits(1, held, soft) && held.window.earliestUs < soft.window.earliestUs);
+        r->turns(2000);
+        armUnprimed(*r, trial, c.velocity);
+        const uint64_t at = held.window.earliestUs + c.ageUs;
+        CHECK(at >= r->uart.now);
+        r->uart.now = at;
+        checkGuardedRequest(*r, 4, c.velocity, c.expected);
+    }
+}
+// A read timeout retires the node generation. PDO migration advances the
+// configuration independently. Neither one changes the peer snapshot.
+void testSnapshotRefresh(bool resync) {
+    scenario = resync ? "snapshot after marker" : "snapshot after PDO migration";
+    std::unique_ptr<Rig> r(new Rig);
+    r->open();
+    uint32_t trial = 0;
+    snapshot(*r, 2, trial);
+    snapshot(*r, 1, trial);
+    const auto old = r->target(1);
+    L::StopInputAssignment peer, held;
+    L::SoftLimitObservation peerSoft, soft;
+    CHECK(r->route.copyLimits(2, peer, peerSoft));
+    const size_t first = r->driver.requests.size();
+    uint8_t closed = 0;
+    if (resync) {
+        // Lose the 15th upload of an unrelated readiness read. No new
+        // snapshot has begun, so only reopening can retire the held pair.
+        r->driver.drives[0].silentIndex = 0x60ff;
+        runUnprimed(*r, "A1," + id(trial));
+        CHECK(r->route.record()->failure == E::RouteFailure::SERVICE && r->route.record()->terminalCount == 15);
+        r->driver.drives[0].silentIndex = 0;
+        r->turns(100);
+        r->release();
+        CHECK(r->driver.requests.size() == first + 17);
+        CHECK(r->driver.requests[first + 15].data[0] == 0x80);
+        CHECK(r->driver.requests.back().id == 0x601 && r->driver.requests.back().data[0] == 0x40 &&
+              r->driver.requests.back().data[1] == 0 && r->driver.requests.back().data[2] == 0x10);
+        CHECK(!r->services.unresolved(0) && r->services.requalifications(0) == 1);
+        CHECK(r->target(1).nodeGeneration == old.nodeGeneration);
+        CHECK(M::sameBinding(r->target(1).channel.binding, old.channel.binding));
+        CHECK(!r->route.closeSessions(closed) && closed);
+    } else {
+        CHECK(!r->route.closeSessions(closed) && closed);
+        auto& owner = r->firmware.owner();
+        O::SequenceId sequence;
+        M::Binding next = old.channel.binding;
+        ++next.configurationGeneration;
+        CHECK(owner.beginSequence(old.channel.binding, 1, r->uart.now, sequence));
+        CHECK(owner.advanceConfiguration(sequence, next, r->uart.now));
+        CHECK(owner.releaseSequence(sequence));
+        CHECK(M::sameBinding(r->target(1).channel.binding, next));
+        CHECK(r->target(1).nodeGeneration == old.nodeGeneration && r->driver.requests.size() == first);
+    }
+    CHECK(r->downloadsFrom(first) == 0);
+    CHECK(!r->route.copyLimits(1, held, soft));
+    // Separately supply the fake's ordinary move prerequisites on the current session.
+    prepareMove(*r, trial);
+    armUnprimed(*r, trial, false);
+    checkGuardedRequest(*r, 4, false, GuardResult::MISSING);
+    r->release();
+    const auto before = r->route.motionAdmissions();
+    snapshot(*r, 1, trial);
+    CHECK(r->route.copyLimits(1, held, soft) && held.target.nodeGeneration == r->target(1).nodeGeneration &&
+          M::sameBinding(soft.target.channel.binding, r->target(1).channel.binding));
+    armUnprimed(*r, trial, false);
+    CHECK(r->route.motionAdmissions() == before && r->driver.drives[0].position == 0);
+    checkGuardedRequest(*r, 5, false, GuardResult::OBSERVED);
+    CHECK(r->route.copyLimits(2, held, soft) && held.window.earliestUs == peer.window.earliestUs &&
+          soft.window.earliestUs == peerSoft.window.earliestUs);
+}
+// Even a successful refresh cannot revive a velocity arming from before
+// the lost upload. The reopened session can have exactly the same target.
+void testArmingAcrossRefresh() {
+    scenario = "reopened session with an outstanding arming";
+    std::unique_ptr<Rig> r(new Rig);
+    uint32_t trial = 0;
+    velocityRig(*r, trial);
+    snapshot(*r, 1, trial);
+    armUnprimed(*r, trial, true);
+    r->release();
+    r->driver.drives[0].silentIndex = 0x60fd;
+    runUnprimed(*r, "i1," + id(trial));
+    CHECK(r->route.record()->failure == E::RouteFailure::SERVICE);
+    r->driver.drives[0].silentIndex = 0;
+    r->turns(100);
+    CHECK(!r->services.unresolved(0) && r->services.requalifications(0) == 1);
+    L::StopInputAssignment held;
+    L::SoftLimitObservation soft;
+    CHECK(!r->route.copyLimits(1, held, soft));
+    r->release();
+    uint8_t closed = 0;
+    CHECK(!r->route.closeSessions(closed) && closed);
+    snapshot(*r, 1, trial);
+    const auto first = r->driver.requests.size();
+    CHECK(has(r->command("@4 host 0", 100), "\"ok\":true"));
+    const auto reply = r->command("@5 velocity 6 rpm native 12000 configured normal", 30000);
+    CHECK(has(reply, "arming_reads_replaced_arm_again") && r->driver.requests.size() == first);
+    armUnprimed(*r, trial, true);
+    checkGuardedRequest(*r, 6, true, GuardResult::OBSERVED);
+}
+// A server abort leaves the channel usable without a drain. Even in
+// this case a partial refresh must not fall back to the old projection.
+void testAbortedSnapshot() {
+    scenario = "snapshot interrupted on current route";
+    std::unique_ptr<Rig> r(new Rig);
+    r->open();
+    uint32_t trial = 0;
+    prepareMove(*r, trial);
+    snapshot(*r, 1, trial);
+    armUnprimed(*r, trial, false);
+    r->release();
+    const auto first = r->driver.requests.size();
+    r->driver.drives[0].abortIndex = 0x607d;
+    runUnprimed(*r, "i1," + id(trial));
+    CHECK(r->route.record()->failure == E::RouteFailure::SERVICE && !r->route.record()->limitsChecked);
+    CHECK(r->driver.requests.size() == first + 36 && r->downloadsFrom(first) == 0);
+    CHECK(!r->services.unresolved(0) && r->services.requalifications(0) == 0);
+    r->release();
+    r->driver.drives[0].abortIndex = 0;
+    const auto before = r->driver.requests.size();
+    const auto reply = r->command("@4 move relative 16 steps native 1 configured deadline none", 8000);
+    CHECK(has(reply, "arming_reads_replaced_arm_again") && r->driver.requests.size() == before);
+    armUnprimed(*r, trial, false);
+    checkGuardedRequest(*r, 5, false, GuardResult::MISSING);
+}
+// An acquisition can complete while its guard is closed. Re-read effective
+// levels at arming, and refuse a complete but uninterpretable soft selector.
+void testSnapshotGuardInputs() {
+    for (bool level : {true, false}) {
+        scenario = level ? "active DI at arming" : "unknown soft limit selector";
+        std::unique_ptr<Rig> r(new Rig);
+        r->open();
+        uint32_t trial = 0;
+        prepareMove(*r, trial);
+        Drive& drive = r->driver.drives[0];
+        if (!level)
+            drive.limitSelector = 10;
+        snapshot(*r, 1, trial);
+        if (level) {
+            drive.inputTrialLevels = true;
+            drive.io[1] = 2; // The fake's next effective 2101 has DI1 asserted.
+        }
+        armUnprimed(*r, trial, false);
+        const size_t first = r->driver.requests.size();
+        const auto before = r->route.motionAdmissions();
+        const auto reply = r->command("@4 move relative 16 steps native 1 configured deadline none", 100);
+        CHECK(has(reply, level ? "DI1 input admission refused" : "drive soft limits are unknown"));
+        CHECK(r->driver.requests.size() == first && r->route.motionAdmissions() == before);
+    }
+}
+void testMissingSnapshot() {
+    scenario = "no snapshot or only peer snapshot";
+    std::unique_ptr<Rig> r(new Rig);
+    r->open();
+    uint32_t trial = 0;
+    prepareMove(*r, trial);
+    armUnprimed(*r, trial, false);
+    checkGuardedRequest(*r, 4, false, GuardResult::MISSING);
+    r->release();
+    snapshot(*r, 2, trial);
+    CHECK(has(r->command("@5 host 0", 100), "\"ok\":true"));
+    armUnprimed(*r, trial, false);
+    checkGuardedRequest(*r, 6, false, GuardResult::MISSING);
+}
 // 2026-12-05 (HM5): the limits snapshot's RouteWork goes back to the heap once its record is released, before the
 // armings, and the arming still hands the snapshot to the console axis: copyLimits reads BenchRoute's own copy.
 void testArmingAfterRouteWorkRelease() {
@@ -2632,7 +2925,7 @@ void testArmingAfterRouteWorkRelease() {
     M::TimingPolicy timing;
     CHECK(r->firmware.owner().timing(r->services.channel(0)->binding, timing));
     L::StopInputAssignment axis;
-    CHECK(r->axis1.motion.inputAssignment(r->uart.now, timing.moveAgeUs, axis));
+    CHECK(r->axis1.motion.inputAssignment(r->uart.now, timing.velocityAgeUs, axis));
     CHECK(axis.window.earliestUs == held.window.earliestUs && axis.window.latestUs == held.window.latestUs &&
           axis.positiveLimits == held.positiveLimits && axis.negativeLimits == held.negativeLimits &&
           axis.originInputs == held.originInputs && axis.target.nodeGeneration == held.target.nodeGeneration);
@@ -3948,6 +4241,14 @@ int main() {
     testRpdoIdentifiersOutliveHelper();
     testHostAfterStaleSelection();
     testConsolePhaseLeavesOwnerIdle();
+    testRejectedLimitCopy();
+    testLimitAges();
+    testSnapshotRefresh(true);
+    testSnapshotRefresh(false);
+    testArmingAcrossRefresh();
+    testAbortedSnapshot();
+    testSnapshotGuardInputs();
+    testMissingSnapshot();
     testArmingAfterRouteWorkRelease();
     testDisarmGivesHeapBack();
     testCloseGivesConsoleBack();

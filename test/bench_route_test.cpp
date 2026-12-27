@@ -438,6 +438,70 @@ void testIoAndTuningReads() {
     CHECK(download(n->driver.requests.back(), 1, abort));
     CHECK(has(n->dump(), "id=581 ext=0 rtr=0 dlc=8 data=4ffe600000000000 ok=1"));
 }
+// The first nine ordinary identity reads confirm the channel. Give the
+// application just enough grant serials to stop before each non-DEC-1 field.
+void testSnapshotGrants() {
+    scenario = "snapshot one-use grants";
+    for (unsigned available = 0; available <= 22; ++available) {
+        std::unique_ptr<Rig> r(new Rig);
+        C::SdoTransfer earlier;
+        earlier.channel = *r->services.channel(0);
+        earlier.direction = C::SdoDirection::UPLOAD;
+        earlier.readEffect = C::SdoReadEffect::UNQUALIFIED;
+        earlier.index = 0x2400;
+        earlier.size = 2;
+        earlier.operation = earlier.request = earlier.step = 1;
+        earlier.responseTimeoutUs = 100000;
+        earlier.deadlineUs = r->console.now + 1000000;
+        CHECK(r->services.authorizeUploadExperiment(0, earlier, r->services.node(0)->route.generation,
+                                                   UINT32_MAX - available, r->console.now));
+        r->services.clearUploadExperiment(0);
+        const auto& result = r->run("i1,1");
+        // 2400:00..08, 1001 and 603F precede the seven ordinary state reads.
+        // 60FD, homing, 2202 and 607D:00..02 use the remaining eleven grants.
+        const unsigned sent = 9 + available + (available >= 11 ? 7 : 0);
+        CHECK(result.terminalCount == sent && r->driver.requests.size() == sent && !r->downloadsFrom(0));
+        size_t at = 0;
+        expectUploads(*r, at, 1, IDENTITY, 9);
+        uint32_t last = 0, operation = 0;
+        CHECK(r->services.lastExperiment(0, last, operation) && last == UINT32_MAX);
+        L::StopInputAssignment held;
+        L::SoftLimitObservation soft;
+        if (available < 22) {
+            CHECK(result.failure == E::RouteFailure::AUTHORIZATION && !std::strcmp(result.why, "grant"));
+            CHECK(!result.limitsChecked && !r->route.copyLimits(1, held, soft));
+            continue;
+        }
+        CHECK(result.failure == E::RouteFailure::NONE && result.limitsChecked && r->route.copyLimits(1, held, soft));
+        L::StopInputAssignment crossed = held;
+        crossed.target.channel.clientToServerId = r->services.channel(1)->clientToServerId;
+        CHECK(!r->route.rememberLimits(1, crossed, soft));
+        L::SoftLimitObservation wrong = soft;
+        wrong.target.channel.serverToClientId = r->services.channel(1)->serverToClientId;
+        CHECK(!r->route.rememberLimits(1, held, wrong));
+        CHECK(!r->route.rememberLimits(2, held, soft));
+        CHECK(r->route.copyLimits(1, crossed, wrong));
+        CHECK(crossed.target.channel.clientToServerId == held.target.channel.clientToServerId &&
+              wrong.target.channel.serverToClientId == soft.target.channel.serverToClientId);
+    }
+}
+void testSnapshotIdentity() {
+    scenario = "snapshot on a different product";
+    std::unique_ptr<Rig> r(new Rig);
+    auto entry = *r->firmware.nodes().entry(0);
+    ++entry.expectedIdentity.modelCode;
+    CHECK(r->firmware.nodes().rebind(0, entry, r->console.now));
+    const auto& result = r->run("i1,1");
+    CHECK(result.failure == E::RouteFailure::PREREQUISITE && !std::strcmp(result.why, "product-identity"));
+    size_t at = 0;
+    expectUploads(*r, at, 1, IDENTITY, 9);
+    CHECK(result.terminalCount == 9 && r->driver.requests.size() == at && !result.limitsChecked);
+    uint32_t last = 0, operation = 0;
+    CHECK(r->services.lastExperiment(0, last, operation) && !last);
+    L::StopInputAssignment held;
+    L::SoftLimitObservation soft;
+    CHECK(!r->route.copyLimits(1, held, soft));
+}
 void testLimitsSnapshot() {
     scenario = "limits-snapshot";
     std::unique_ptr<Rig> r(new Rig);
@@ -9817,6 +9881,8 @@ int main(int argc, char** argv) {
     testRuntimeNodeTrials();
     testActionsReads();
     testIoAndTuningReads();
+    testSnapshotGrants();
+    testSnapshotIdentity();
     testLimitsSnapshot();
     testInputTrial();
     testHistoryReads();

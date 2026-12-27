@@ -1487,7 +1487,8 @@ class BenchRoute {
                         const MotorControlCAN::LICHUAN_C::SoftLimitObservation& soft) noexcept;
     /** @param node Fixture node 1 or 2. @param assignment Copied input mapping projection.
      * @param soft Copied soft-limit projection. Both retain acquisition times and epochs.
-     * @return True when a snapshot is held. Callers still check target and freshness. */
+     * @return True for a snapshot of the current route since its last reopening.
+     * On failure both outputs stay unchanged. Callers still check age and effective levels. */
     bool copyLimits(unsigned node, MotorControlCAN::LICHUAN_C::StopInputAssignment& assignment,
                     MotorControlCAN::LICHUAN_C::SoftLimitObservation& soft) const noexcept;
     /** Supply a reviewed fixture record in stationary board storage. The current stock fixture
@@ -1682,6 +1683,7 @@ class BenchRoute {
     uint8_t inputRecoveryNode_ = 0; ///< Nonzero while an edit may have changed this node's input image.
     MotorControlCAN::LICHUAN_C::StopInputAssignment limitAssignment_[BENCH_ROUTE_SLOTS];
     MotorControlCAN::LICHUAN_C::SoftLimitObservation softObservation_[BENCH_ROUTE_SLOTS];
+    uint32_t limitRequalifications_[BENCH_ROUTE_SLOTS] = {};
     uint8_t persistence_[BENCH_ROUTE_SLOTS] = {}; ///< SAVE and RESTORE admissions per node, capped by persistencePerNode.
     // MOVE with an observer: node B's reads, apart from the route's own on node A.
     bool observerPending_ = false, observerActive_ = false;
@@ -1726,6 +1728,7 @@ class BenchRoute {
                                                                  : record_->plan.startPosition;
     }
     bool currentTarget(MotorControlCAN::LICHUAN_C::ReadTarget& output) const noexcept;
+    bool limitsCurrent(uint8_t slot) const noexcept;
     void finish(RouteFailure failure, const char* why, uint64_t nowUs) noexcept;
     void endAfterSettling(RouteFailure failure, const char* why) noexcept;
     uint64_t withdrawalTime(uint64_t nowUs) const noexcept;

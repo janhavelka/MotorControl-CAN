@@ -487,6 +487,12 @@ An application supplies reviewed acquisitions through
 It must also provide the current typed state. These commands create no
 new acquisition permission.
 
+On the S2 bench, [refresh the snapshot](../examples/s2_bench/README.md#refresh-motion-evidence)
+after route recovery or a PDO configuration change. Arming uses the
+operation's own age cap when copying limits. A failed transfer cannot
+revive an old copy. The motion request still needs current effective
+levels and soft-limit evidence.
+
 With an attached settings bridge, `io snapshot` captures the current checked
 input image. `io di DI CODE` and `io polarity DI 0|1` change a single allowed
 DI3–DI6 field. `io restore` advances one differing field and its matching

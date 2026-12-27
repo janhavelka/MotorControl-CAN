@@ -307,7 +307,11 @@ It opens the port with DTR and RTS deasserted. Boot output in a capture
 (`S2_BENCH ready`, `MCU reset reason=`, `ESP-ROM:` or `rst:0x`) is an unrequested
 restart: `request.json` keeps it as `unrequested_restart`, the runner prints an
 `ALERT` at once and after the dump and exits 5 (4 when a motion alert applies).
-It does not wait or retry; read both nodes before the next command.
+Boot output during the initial ping, including a standalone ROM row or
+another image's banner, blocks the trial before reservation. An unresolved
+boot fragment also prevents sending. Read both nodes again before new work.
+An addressed dump or release needs the exact retained node and trial in
+the ping and a matching reply after the request.
 `s2_flash.py --flash` and `--reset` read the boot of their own restart before
 they exit, so the next open does not receive it. An open that catches a boot
 from any other reset (EN, power, esptool by hand, `--reset-en` of the probe
@@ -794,6 +798,58 @@ record whose run still needs a stop and in which no stop left, `s2_bench.py` pri
 [hardware_bench.md](../../docs/hardware_bench.md#attended-bench-routes). `MotionPreview` stays an
 offline review artifact, and its `executionReady` stays false.
 
+### Refresh motion evidence
+
+A boot, node or configuration change, including PDO setup, retires the old
+snapshot. So does reopening the SDO route, even when both generations
+stay the same. An admitted replacement retires the previous snapshot and
+motion arming for that axis. A partial replacement cannot restore either.
+Age limits apply separately.
+
+1. Account for the interrupted operation and any peer results. Keep an
+   unconfirmed write uncertain. Inspect `reuse` and the link with the
+   controller available. Heartbeat alone cannot retire late SDO replies.
+   When `marker_pairs_exhausted` is true even `reuse_stopped=false` can
+   leave no eligible marker. Stop for an explicit operator decision under
+   the [reuse policy](../../docs/cli_contract.md#reference-repair-policy).
+   Do not change policy to make a test pass. Once the route has reopened,
+   close stale idle reservations with `x` if needed. Respect any refusal,
+   stop evidence and outstanding records.
+2. Check the physical binding, selected product, controller and node
+   again. Complete any independent PDO configuration first. Use the
+   [tracked runner](../../scripts/s2_bench.py) separately for each affected
+   axis. For example, with the verified port, adapter serial, baud rate and
+   a fresh node 1 trial number, the attended command is
+
+   ```text
+   python scripts/s2_bench.py --port PORT --serial SERIAL --baud RATE --command limits-snapshot --node 1 --trial 503 --attended --output NEW_DIR
+   ```
+
+3. Require exit 0, the right image, node and trial, a complete record,
+   no restart, no loss (including `tailLost`), all 38 successful uploads
+   and no downloads. Review the identity and original read windows, DI
+   assignment and polarity, effective levels, soft limits and
+   `TRIAL_LIMIT_CHECK`. The two specimens can share a product identity.
+   Check the actual axis independently. A memory refusal, abort, timeout,
+   changed target or missing field leaves the refresh unproved. Preserve
+   that result and resolve the cause before any new request.
+4. Release only that completed trial. With the same example inputs use
+
+   ```text
+   python scripts/s2_bench_console.py --port PORT --baud RATE --send "T!r1,503" --output NEW_CAPTURE.bin
+   ```
+
+   Require `RELEASED trial node=1 trial=503`. A console `T` admission
+   alone does not establish a successful snapshot. `release ID` frees
+   a console operation. `record drop` discards a local measured record.
+   Neither frees this trial.
+5. Check the selection and declare the actual per-axis wiring. Use a
+   fresh arming with its own trial, identity, state and effective levels.
+   Supply the ordinary motion prerequisites separately. Inspect refusals
+   even when arming succeeded. Only a distinct explicit request may
+   start motion. Recovery and snapshot acquisition never replay the old
+   request, clear a fault or enable the axis.
+
 Protocol 18 adds `Ti<node>,<trial>` with the usual line checksum. Use
 `scripts/s2_bench.py --command limits-snapshot` with the selected node and
 explicit fixture options. It issues 38 typed uploads of identity,
@@ -812,6 +868,8 @@ soft-limit observation must still be fresh, with matching binding,
 configuration and node generations.
 The shared console's arming can copy that same snapshot without renewing
 its timestamp. Keep the console's per-axis wiring declarations explicit.
+
+### Input trials
 
 `Tj` is one volatile input trial on DI3 through DI6. The runner command
 `input-trial` takes `--input-baseline` pointing to an earlier complete
@@ -1176,9 +1234,12 @@ and velocity changes name the original operation ID; see the
 [CLI contract](../../docs/cli_contract.md) and the explicit experiment gate below. `cancel` never withdraws a running velocity (below).
 
 - **Age.** Each node has independent arming, move and velocity age settings.
-  These default to off. The current console also uses the move cap when
-  copying limit observations for velocity. A tighter move cap can therefore
-  cause a [false velocity refusal](../../docs/reports/residual_software_audit.md#01).
+  These default to off. Arming copies a [current snapshot](#refresh-motion-evidence)
+  using the move cap for position and the velocity cap for velocity. A
+  failed copy leaves motion without limit evidence. Widening a cap cannot
+  restore an earlier copy. The guard checks the original windows again
+  at admission and before transmission. Equality passes the age check,
+  but the next service turn may already be too late.
   Two single armings may run before either move begins.
   `Ta` and `Te` also acquire both nodes. Use `timing arming-age MICROSECONDS`
   to impose a limit from the first state field's acquisition. Selection and
@@ -1245,9 +1306,11 @@ never a measurement; take them from the reviewed record):
 python scripts/s2_bench_console.py --send c --send o --send "@1 host 0" --send "TX1,501,1,0" --send "@2 stepsperturn 1600" \
     --send r
 python scripts/s2_bench_console.py --send "TX1,502,1,0" --send "@3 axis origin 0" --send r
-python scripts/s2_bench.py ... enable ...   # the bench's TE route, as before; release its record as before
+# Follow Refresh motion evidence above. Review and release snapshot 503.
+# Declare the actual wiring for the selected axis.
+python scripts/s2_bench.py ... enable ...   # Separately authorized TE, trial 504. Check and release it.
 python scripts/s2_bench_console.py --send "@4 speed 30" --send "@5 accel 500" --send "@6 decel 500" \
-    --send "TY1,503,1,0,100,<record>,...,1,0,2000,3000,100" --send "@7 moveby 800" --send "@8 release 1" --send r
+    --send "TY1,505,1,0,100,<record>,...,1,0,2000,3000,100" --send "@7 moveby 800" --send "@8 release 1" --send r
 ```
 
 Each `r` in this single-node sequence releases the arming record after its `END trial` line.
@@ -1258,7 +1321,7 @@ Use the [addressed record commands](#application-uart-rate-and-route-records) wh
 when admitted, its terminal; a `T` line's `TRIAL admitted` and, for an arming, its notice; a bench byte's own reply,
 and for `r` first the `END trial` of a record it saw admitted),
 opens the recorded ESP-Prog2 without driving EN or BOOT, never retries, and stops at the first refusal, `ok:false` or
-timeout with the remaining steps unsent. `--output` keeps every received byte; `--dry-run` prints the framed bytes.
+timeout with the remaining steps unsent. Captured boot output stops the sequence too. `--output` keeps every received byte; `--dry-run` prints the framed bytes.
 
 Host tests: `test/bench_console_test.cpp` (the gate table, collection, held and whole output, the premise, console reads
 on bench slots, every exclusion rule above, then the arming routes and console moves through the real firmware assembly,

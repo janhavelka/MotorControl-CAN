@@ -105,9 +105,13 @@ The runner opens the port with DTR and RTS deasserted and never requests an MCU 
 therefore an MCU restart this runner did not request: the open itself, a hand reset, a crash, or
 another tool's reset just before the open whose boot was still printing, which the capture cannot tell
 apart. s2_flash.py --flash and --reset read their own restart's boot before they exit.
+For a trial, boot output captured through the initial ping stops the run before the ledger
+reservation or trial line. A valid PONG cannot restore the preceding session.
 request.json "unrequested_restart" keeps the markers with their byte offsets, the printed reset reasons
 and whether the first marker was already waiting before the runner wrote a byte; false when there is
-none. The runner prints "ALERT: UNREQUESTED MCU RESTART ..." at once and after the
+none. The same check covers the shared images' startup banners and standalone ROM rows.
+An unresolved marker fragment at the ping refuses the trial without claiming a restart.
+The runner prints "ALERT: UNREQUESTED MCU RESTART ..." at once and after the
 dump and exits 5, for single-byte commands too, whatever their reply was. It waits for nothing and
 retries nothing: the restart ended the firmware's sessions and queued work, the request may not have run
 and the drives kept their own state, so read both nodes before anything else.
@@ -1666,6 +1670,10 @@ class Capture:
             self.read()
             for line in self.lines[seen:]:
                 if done(line):
+                    # The reply may share a read with the start of a boot line.
+                    while partial_restart_marker(self.partial) and self.clock.monotonic() < deadline:
+                        if not self.read():
+                            break
                     return line
             seen = len(self.lines)
         return None
@@ -1752,28 +1760,41 @@ def pong_values(line):
     return dict(word.split("=", 1) for word in line.split()[1:] if "=" in word)
 
 
+def record_fields(line):
+    """Reject duplicate fields before using a route inventory or an addressed reply."""
+    fields = pong_values(line)
+    return fields if len(fields) == sum("=" in word for word in line.split()[1:]) else {}
+
+
 def ping_well_formed(values):
     """True when the gate fields of a protocol-20 PONG are present and well formed."""
     return (all(re.fullmatch(r"[0-9]{1,10}", values.get(key, "")) for key in ("soak", "active", "running")) and
             re.fullmatch(r"[0-9a-fA-F]{64}", values.get("elf", "")) is not None)
 
 
+def retained_trials(text):
+    """Return each node's retained trial, or None for a missing or ambiguous inventory."""
+    records = {}
+    if text != "-":
+        for field in text.split(","):
+            item = re.fullmatch(r"([1-9][0-9]{0,2}):([1-9][0-9]{0,9})", field)
+            if not item or int(item[1]) > 127 or int(item[2]) > 0xffffffff or int(item[1]) in records:
+                return None
+            records[int(item[1])] = int(item[2])
+    return records
+
+
 def route_refusal(values, node, baud):
     """Check the protocol-20 node inventory and ownership before a trial line is sent."""
-    controlled, occupied = set(), set()
-    for key, nodes in (("controlled", controlled), ("records", occupied)):
-        text = values.get(key, "")
-        if text == "-":
-            continue
-        pattern = r"([1-9][0-9]{0,2})" if key == "controlled" else r"([1-9][0-9]{0,2}):([1-9][0-9]{0,9})"
+    controlled = set()
+    text = values.get("controlled", "")
+    if text != "-":
         for field in text.split(","):
-            item = re.fullmatch(pattern, field)
-            if not item or int(item[1]) > 127 or int(item[1]) in nodes:
+            if not re.fullmatch(r"[1-9][0-9]{0,2}", field) or int(field) > 127 or int(field) in controlled:
                 return "invalid_route_inventory"
-            if key == "records" and int(item[2]) > 0xffffffff:
-                return "invalid_route_inventory"
-            nodes.add(int(item[1]))
-    if values.get("trial") != str(int(bool(occupied))):
+            controlled.add(int(field))
+    occupied = retained_trials(values.get("records", ""))
+    if occupied is None or values.get("trial") != str(int(bool(occupied))):
         return "invalid_route_inventory"
     if values.get("baud") != str(baud):
         return "console_baud_mismatch"
@@ -1969,10 +1990,12 @@ def run_trial(args, fields, port, clock, meta, record=None):
     if pong is None:
         reason = "no_ping"
     else:
-        values = pong_values(pong)
+        values = record_fields(pong)
         meta["image"] = {key: values.get(key) for key in ("base", "elf", "sdk", "target")}
         routes = values.get("routes", "0")
-        if routes == "0":
+        if not values:
+            reason = "malformed_ping"
+        elif routes == "0":
             reason = "image_without_routes"  # An older image would read the line as single-byte commands.
         elif routes != str(ROUTE_PROTOCOL):
             reason = "image_route_version"  # Another line protocol, older or newer; nothing is sent.
@@ -1991,6 +2014,11 @@ def run_trial(args, fields, port, clock, meta, record=None):
         else:
             meta["route_protocol"] = ROUTE_PROTOCOL
             reason = route_refusal(values, fields[0], args.baud)
+    # Include the bytes waiting at open and any marker after PONG in the same read.
+    if unrequested_restart(capture.data, meta["prefix_bytes"]):
+        return capture, "restart_before_trial"
+    if partial_restart_marker(capture.partial):
+        return capture, "incomplete_restart_marker"
     if reason is None:
         reported = values.get("response%dUs" % fields[0])
         if reported is not None:
@@ -2056,10 +2084,20 @@ BOOT_MARKERS = (b"S2_BENCH ready", b"MCU reset reason=", b"ESP-ROM:", b"rst:0x")
 RESET_MARKERS = BOOT_MARKERS + (b"MotorControl-CAN:", b"SMOKE ")
 # Standalone ROM rows. A bare "mode:" can be a normal human console reply.
 ROM_PREFIXES = (b"Build:", b"Saved PC:", b"SPIWP:", b"mode:DIO, clock div:", b"load:0x", b"entry 0x")
+RESTART_OUTPUT = re.compile(b"|".join(map(re.escape, RESET_MARKERS)) + b"|^(?:" +
+                            b"|".join(map(re.escape, ROM_PREFIXES)) + b")", re.MULTILINE)
+MARKER_OVERLAP = max(map(len, RESET_MARKERS + ROM_PREFIXES)) - 1
+MARKER_FRAGMENTS = tuple(marker[:n] for marker in RESET_MARKERS for n in range(1, len(marker)))
+ROM_FRAGMENTS = tuple(marker[:n] for marker in ROM_PREFIXES for n in range(1, len(marker)))
 RESET_REASON = re.compile(rb"MCU reset reason=([A-Za-z0-9_]+) raw=([0-9]+)")
 BOOT_MARKERS_KEPT = 16
 # Exit status of a capture that holds boot output although this runner never resets (exit 4 still wins).
 RESTART_STATUS = 5
+
+
+def partial_restart_marker(data):
+    """A read ended inside a possible marker. Resolve it before acting on the reply."""
+    return data.endswith(MARKER_FRAGMENTS) or data.rsplit(b"\n", 1)[-1] in ROM_FRAGMENTS
 
 
 def unrequested_restart(data, prefix_bytes):
@@ -2070,15 +2108,9 @@ def unrequested_restart(data, prefix_bytes):
     This is an observation only: whether the open's DTR/RTS lines, a hand reset or a crash caused it
     is not established here."""
     data = bytes(data)
-    found = []
-    for marker in BOOT_MARKERS:
-        start = data.find(marker)
-        while start >= 0:
-            found.append((start, marker.decode("ascii")))
-            start = data.find(marker, start + 1)
+    found = [(match.start(), match.group().decode("ascii")) for match in RESTART_OUTPUT.finditer(data)]
     if not found:
         return None
-    found.sort()
     return {"markers": [{"offset": offset, "marker": marker} for offset, marker in found[:BOOT_MARKERS_KEPT]],
             "markers_found": len(found), "before_command": found[0][0] < prefix_bytes,
             "reset_reasons": [{"reason": match[1].decode("ascii"), "raw": int(match[2])}

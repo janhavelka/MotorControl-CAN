@@ -308,6 +308,35 @@ void dropOnlyTheSelectedAxisRecord() {
     CHECK(r.motionOne.normalResult().state == M::ActionState::ACTIVE);
     CHECK(r.motionTwo.normalResult().state == M::ActionState::ACTIVE);
     CHECK(r.console.selectedMotion() == &r.motionTwo && r.wire.sentCount == sent);
+
+    // Node 1 boots after the trigger. Keep its uncertain result and the peer's arrival
+    // through both a refused discard and a successful one on the old attachment.
+    M::Frame boot = frame(0x701, 1);
+    boot.data[0] = 0;
+    r.wire.push(boot, r.now, r.owner.controllerEpoch());
+    r.two.drive.remaining = 0;
+    r.two.drive.velocity = 0;
+    r.turns(200);
+    CHECK(r.motionOne.normalResult().id == one && r.motionOne.normalResult().uncertain);
+    CHECK(r.motionOne.normalResult().outcome == M::ActionOutcome::INVALIDATED);
+    CHECK(r.motionTwo.normalResult().id == two && !r.motionTwo.normalResult().uncertain);
+    CHECK(r.motionTwo.normalResult().outcome == M::ActionOutcome::OBSERVED);
+    const Saved<E::MotionResult> lost(r.motionOne.normalResult()), peer(r.motionTwo.normalResult());
+    const unsigned beforeDrop = r.wire.sentCount;
+    CHECK(r.motionTwo.loadRecord(record, refusal, slot));
+    CHECK(r.current(1).nodeGeneration == r.first.nodeGeneration + 1);
+    CHECK(r.app.select(r.current(1)) && !r.console.selectedMotion());
+    ++r.first.channel.binding.bindingGeneration;
+    contains(r.command("@53 record drop enable"), refused);
+    --r.first.channel.binding.bindingGeneration;
+    CHECK(r.motionOne.showRecord(slot, view) && r.motionTwo.showRecord(slot, view));
+    contains(r.command("@54 record drop enable"), "\"state\":\"empty\"");
+    CHECK(!r.motionOne.showRecord(slot, view) && r.motionTwo.showRecord(slot, view));
+    contains(r.command("@55 result 1"), "\"outcome\":\"INVALIDATED\"");
+    contains(r.command("@56 result 2"), "\"outcome\":\"OBSERVED\"");
+    lost.unchanged(r.motionOne.normalResult());
+    peer.unchanged(r.motionTwo.normalResult());
+    CHECK(!r.console.selectedMotion() && r.wire.sentCount == beforeDrop);
 }
 void ambiguousSelectionNeverChoosesFirstAxis() {
     ConsoleRig r(false);

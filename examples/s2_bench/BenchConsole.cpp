@@ -1117,11 +1117,6 @@ const char* BenchConsole::arm(BenchAxis& x, uint64_t now) noexcept {
     }
     x.axis.nativeRateBasis = M::NativeRateBasis::MOTOR_TURNS;
     x.axis.nativeVelocityTime = M::TimeUnit::MINUTE;
-    L::StopInputAssignment assignment;
-    L::SoftLimitObservation soft;
-    if (route_ && route_->copyLimits(p.node, assignment, soft))
-        x.motion.setLimitObservations(assignment, soft, now,
-                                      settings.moveAgeUs);
     x.reference = M::AxisReference();
     M::Status status;
     if (p.kind == RouteKind::ARM_MOVE) {
@@ -1235,6 +1230,16 @@ const char* BenchConsole::arm(BenchAxis& x, uint64_t now) noexcept {
     status = changePrerequisites(x, p);
     if (!status)
         return status.msg && *status.msg ? status.msg : "change-prerequisites";
+    // Arming can name the stop budgets without a usable snapshot. A failed
+    // transfer must not leave the previous arming's evidence available.
+    L::StopInputAssignment assignment;
+    L::SoftLimitObservation soft;
+    const uint64_t age = p.kind == RouteKind::ARM_VELOCITY ? settings.velocityAgeUs : settings.moveAgeUs;
+    if (!route_ || !route_->copyLimits(p.node, assignment, soft) ||
+        !x.motion.setLimitObservations(assignment, soft, now, age)) {
+        if (!x.motion.discardLimitObservations())
+            return "limit-observations-busy";
+    }
     if (!console_.attachMotion(x.motion))
         return "attach";
     attached_ = p.node;
@@ -1262,6 +1267,11 @@ BENCH_CONSOLE_NOINLINE void BenchConsole::applyArming(uint64_t now) noexcept {
         budgets_[slot] = StopBudget();
         if (axes_[slot]) axes_[slot]->armedTrial = 0;
     }
+    // A snapshot replaces this axis's motion evidence even if interrupted.
+    // Keep its stop budgets and any retained result available.
+    const RouteRecord* record = route_ ? route_->record() : nullptr;
+    if (record && record->plan.kind == RouteKind::LIMITS_SNAPSHOT && hasAxis(record->plan.node))
+        axes_[slotFor(record->plan.node)]->armedKind = RouteKind::NONE;
     if (route_ && route_->armedPair(arming_, pairArming_)) {
         if (arming_.plan.trial == consumedTrial_[slotFor(arming_.plan.node)])
             return;

@@ -105,6 +105,12 @@ distinguishes host checks from physical observations.
   the strength of an SDO response captured at a strict recovery boundary.
   The owner keeps raw processing times and records which observations
   met the boundary. An unresolved write still needs explicit review.
+- The S2 bench retires motion evidence on route reopening and snapshot
+  replacement. Snapshot acquisition stops at a product mismatch. Arming
+  checks both channel identifiers and the requested operation's age limit.
+  A failed copy can no longer fall back to an earlier one.
+- The S2 runners stop on boot evidence during the trial or release ping.
+  Addressed dump and release require an unambiguous node and trial.
 
 #### Position preparation
 

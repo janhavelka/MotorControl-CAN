@@ -8,7 +8,7 @@ Each --send is one step, sent only after the previous one was answered:
   T...             a bench route line; ",K" and the CRC-32 (zlib) of every byte before it are added as
                    scripts/s2_bench.py adds them; waits for TRIAL admitted or TRIAL_REFUSED, and after an
                    arming route (TY, TB, TX, Ta, Te) for its CONSOLE armed or CONSOLE arm refused notice
-  T!dN,T or T!rN,T  dump or release node N's exact retained trial T on protocol 20. The dump waits
+  T!dN,T or T!rN,T  dump or release only when PONG lists trial T on node N. The dump waits
                    for that record's END, even if another node's END arrives first.
   c o p s M r x u A n d  one bench byte; waits for its reply. The legacy d/r forms select a single
                    unambiguous record. u gives the console axes' heap blocks back after a session
@@ -23,10 +23,10 @@ Each --send is one step, sent only after the previous one was answered:
   release-all      releases every operation this session saw accepted, each with `@ID release OP` under
                    a new ID above every ID sent so far; a refused release ends the run
 
-A console motion line must follow its arming within the arming's age cap (about 3 s on the bench), so
+A console motion line must follow its arming within any configured age cap, so
 give both in one invocation. A paired Ta or Te prepares both axes. Single-axis arming can also
 prepare an idle peer while the first axis retains a console operation. Opening the port drives neither EN nor BOOT, and the port must be the
-recorded ESP-Prog2. Nothing is retried or replayed: a refusal, an ok:false record or a timeout ends the
+recorded ESP-Prog2. Nothing is retried or replayed: a refusal, an ok:false record, a restart or a timeout ends the
 run with the remaining steps unsent. Every received byte goes to --output exactly as received; the
 console lines are printed with their receive time. --dry-run prints the framed bytes and opens nothing.
 
@@ -34,12 +34,13 @@ console lines are printed with their receive time. --dry-run prints the framed b
 The fresh arming trial identifies this experiment, never measured qualification. Ordinary arming
 closes both change kinds; no command/feedback relation is supplied for a different endpoint.
 
-Exit codes: 0 every step answered and admitted, 2 a step was refused, 1 timeout, port or usage problem.
+Exit codes: 0 every step answered and admitted, 2 a step was refused, 1 restart, timeout, port or usage problem.
 """
 
 import argparse
 from console_baud import add_baud
-from s2_bench import ROUTE_PROTOCOL, RealBackend, pong_values
+from s2_bench import (MARKER_OVERLAP, RESTART_OUTPUT, ROUTE_PROTOCOL, RealBackend, partial_restart_marker,
+                      pong_values, record_fields, retained_trials)
 import json
 import os
 from pathlib import Path
@@ -170,6 +171,7 @@ class Session:
         self.port, self.clock, self.transcript, self.echo = port, clock, transcript, echo
         self.sleep = sleep
         self.pending = b""
+        self.restart_seen = False
         self.record_open = set()  # (node, trial) admissions still awaiting END on this wire.
         self.pair_undumped = False  # A paired arming's TRIAL_PAIR line came, and no dump has started.
         self.pair = None  # The latest TRIAL_PAIR's trial and both physical nodes.
@@ -177,7 +179,12 @@ class Session:
         self.operations = []  # Operation IDs of accepted replies, in order, once each.
         self.highest = 0  # The highest console request ID sent.
 
+    def check_restart(self):
+        if self.restart_seen:
+            raise Failure("unexpected MCU restart", 1)
+
     def send(self, data):
+        self.check_restart()  # An addressed release or dump sends a second line after its ping.
         pieces = [data] if len(data) <= PACED_ABOVE else \
             [data[i:i + PACE_BYTES] for i in range(0, len(data), PACE_BYTES)]
         for index, piece in enumerate(pieces):
@@ -189,8 +196,9 @@ class Session:
     def until(self, predicate, timeout):
         """The first line for which predicate returns a value other than None, within timeout seconds."""
         end = self.clock() + timeout
+        found = None
         while True:
-            while b"\n" in self.pending:
+            while found is None and b"\n" in self.pending:
                 raw, self.pending = self.pending.split(b"\n", 1)
                 # Escapes keep a damaged line (a panic at another baud, a lost byte) printable on any
                 # console code page; the transcript still holds the raw bytes.
@@ -219,14 +227,21 @@ class Session:
                         record["operation_id"] not in self.operations:
                     self.operations.append(record["operation_id"])
                 found = predicate(line)
-                if found is not None:
-                    return found
+            self.check_restart()
+            if found is not None and not partial_restart_marker(self.pending):
+                return found
             if self.clock() >= end:
+                if found is not None:
+                    raise Failure("incomplete restart marker", 1)
                 raise Failure("no answer within %.1f s" % timeout, 1)
             data = self.port.read(256)
             if data:
                 self.transcript.write(data)
+                # The read may span both the expected reply and a restart, or split the marker.
+                start = max(0, len(self.pending) - MARKER_OVERLAP)
                 self.pending += data
+                if RESTART_OUTPUT.search(self.pending, start):
+                    self.restart_seen = True
 
 
 def run_step(session, step, args):
@@ -259,15 +274,25 @@ def run_step(session, step, args):
     if kind == "record":
         action, node, trial = key
         session.send(b"p")
-        pong = session.until(lambda line: pong_values(line) if line.startswith("PONG ") else None, args.timeout)
+        pong = session.until(lambda line: record_fields(line) if line.startswith("PONG ") else None, args.timeout)
         if pong.get("routes") != str(ROUTE_PROTOCOL) or pong.get("baud") != str(args.baud):
             raise Failure("record operation requires matching route protocol and UART rate", 2)
-        session.send(data)
+        records = retained_trials(pong.get("records", ""))
+        if records is None or records.get(int(node)) != int(trial):
+            raise Failure("record operation requires the exact retained node and trial", 2)
         prefix = "DUMP trial " if action == "d" else "RELEASED trial "
+        reply = prefix.encode("ascii")
+        if any(row and (row.startswith(reply) or reply.startswith(row)) for row in session.pending.splitlines()):
+            raise Failure("record response already pending at ping", 2)
+        session.send(data)
 
         def exact(line, expected):
-            fields = dict(word.rstrip(";").split("=", 1) for word in line.split() if "=" in word)
-            match = fields.get("node") == node and fields.get("trial") == trial
+            if not line.startswith((expected, "TRIAL_REFUSED ")):
+                return None
+            fields = record_fields(line)
+            if not fields:
+                return False
+            match = fields.get("node") == node and fields.get("trial", "").rstrip(";") == trial
             if line.startswith("TRIAL_REFUSED ") and ("node" not in fields or match):
                 return False
             return True if match and line.startswith(expected) else None
@@ -377,6 +402,7 @@ def main(argv=None, backend=None, clock=time.monotonic, out=print):
             for step in steps:
                 out("SEND %s" % step)
                 run_step(session, step, args)
+                session.check_restart()
         finally:
             transcript.close()
             port.close()

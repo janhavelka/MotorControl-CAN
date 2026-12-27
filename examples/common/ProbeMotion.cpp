@@ -282,6 +282,13 @@ M::Status ProbeMotion::setLimitObservations(const L::StopInputAssignment& assign
     limitObservation_ = limits;
     return M::Ok();
 }
+bool ProbeMotion::discardLimitObservations() noexcept {
+    if (session_.busy())
+        return false;
+    limitAssignment_ = L::StopInputAssignment();
+    limitObservation_ = L::SoftLimitObservation();
+    return true;
+}
 bool ProbeMotion::inputAssignment(uint64_t now, uint64_t age,
                                    L::StopInputAssignment& output) const noexcept {
     const L::ReadWindow& window = limitAssignment_.window;

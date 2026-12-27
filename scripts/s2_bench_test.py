@@ -645,6 +645,7 @@ class Board:
         self.soak = 0
         self.trial = 0
         self.pong_lost = None  # A regular expression removed from the PONG line, as bytes lost on the link.
+        self.after_pong = b""  # Bytes returned in the same read as the complete PONG.
         self.active = 1
         self.answer = None  # Text for the T line; default a complete record.
         self.readiness = b""
@@ -674,7 +675,7 @@ class Board:
             line = PONG % ("a" * 40, "b" * 64, self.active, self.soak, routes + self.timing + self.inventory + " records=" + (self.records or ("1:21" if self.trial else "-")))
             if self.pong_lost:
                 line = re.sub(self.pong_lost, "", line, count=1)
-            self.queue.extend(line.encode("ascii"))
+            self.queue.extend(line.encode("ascii") + self.after_pong)
         elif data.startswith(b"T"):
             if self.on_line:
                 self.on_line(data)
@@ -1515,6 +1516,7 @@ class BenchTest(unittest.TestCase):
         self.assertNotIn("duplicate_start", {item["code"] for item in report.errors})
         for inventory, records, reason in (("2", "2:81", "node_not_controlled"),
                                            ("37,2", "37:80", "trial_record_held"),
+                                           ("37,2", "37:80 records=2:81", "malformed_ping"),
                                            ("37,2", "2:81,2:82", "invalid_route_inventory"),
                                            ("37,37", "2:81", "invalid_route_inventory")):
             self.clear_output()
@@ -4182,6 +4184,65 @@ class BenchTest(unittest.TestCase):
         self.assertEqual([m["marker"] for m in meta["unrequested_restart"]["markers"]],
                          ["rst:0x", "S2_BENCH ready", "MCU reset reason="])
         self.assertIn("ALERT: UNREQUESTED MCU RESTART", err)
+
+    def test_restart_before_trial_keeps_ping_evidence_without_reserving_or_sending(self):
+        snapshot = ["--command", "limits-snapshot", "--node", "1", "--trial", "7",
+                    "--campaign", str(self.ledger)]
+        for before_ping, request in ((True, snapshot), (False, MOVE + ["--attended"])):
+            with self.subTest(before_ping=before_ping):
+                self.clear_output()
+                board = Board()
+                if before_ping:
+                    board.queue = bytearray(self.BOOT)
+                else:
+                    board.after_pong = self.BOOT
+                status, _, err = self.run_main(request, Backend(board))
+                self.assertEqual(status, bench.RESTART_STATUS)
+                self.assertEqual(board.writes, [b"p"])
+                self.assertEqual(self.entries(), [])
+                meta = self.meta()
+                self.assertEqual(meta["reason"], "restart_before_trial")
+                self.assertEqual(meta["unrequested_restart"]["before_command"], before_ping)
+                self.assertEqual(meta["sent"], ["70"])
+                self.assertEqual(meta["image"]["elf"], "b" * 64)
+                self.assertNotIn("line", meta)
+                raw = (self.output / "rx.bin").read_bytes()
+                self.assertIn(self.BOOT, raw)
+                self.assertIn(b"PONG ", raw)
+                self.assertIn("ALERT: UNREQUESTED MCU RESTART", err)
+
+    def test_split_and_standalone_restart_markers_at_the_trial_ping(self):
+        request = ["--command", "limits-snapshot", "--node", "1", "--trial", "7"]
+        for response, marker in ((b"MCU reset reason=panic raw=4\n", "MCU reset reason="),
+                                 (b"entry 0x40023450\n", "entry 0x"),
+                                 (b"SMOKE passive\n", "SMOKE "),
+                                 (b"MotorControl-CAN: console\n", "MotorControl-CAN:"),
+                                 (b"MCU rese", None)):
+            with self.subTest(response=response):
+                self.clear_output()
+                board = Board()
+                board.after_pong = response
+                read = board.read
+
+                def split(count):
+                    if board.queue.startswith(b"PONG ") and response.startswith((b"MCU ", b"MotorControl-")):
+                        count = min(count, board.queue.index(b"\n") + 1 + 8)
+                    return read(count)
+
+                board.read = split
+                status, _, _ = self.run_main(request, Backend(board))
+                self.assertEqual(board.writes, [b"p"])
+                raw = (self.output / "rx.bin").read_bytes()
+                self.assertTrue(raw.endswith(response))
+                meta = self.meta()
+                if marker:
+                    self.assertEqual(status, bench.RESTART_STATUS)
+                    self.assertEqual(meta["unrequested_restart"]["markers"],
+                                     [{"marker": marker, "offset": raw.index(response)}])
+                else:
+                    self.assertEqual(status, 2)
+                    self.assertEqual(meta["reason"], "incomplete_restart_marker")
+                    self.assertFalse(meta["unrequested_restart"])
 
     def test_restart_during_a_trial_exits_5(self):
         board = Board()

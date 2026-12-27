@@ -1569,27 +1569,42 @@ bool BenchRoute::rememberLimits(unsigned node, const L::StopInputAssignment& ass
         return false;
     const unsigned slot = slotFor(node);
     const C::SdoChannel* channel = services_.channel(uint8_t(slot));
-    const C::NodeSnapshot* state = services_.node(uint8_t(slot));
-    if (!channel || !state || state->exhausted ||
-        !M::sameBinding(assignment.target.channel.binding, channel->binding) ||
-        !M::sameBinding(soft.target.channel.binding, channel->binding) ||
-        assignment.target.nodeGeneration != state->route.generation || soft.target.nodeGeneration != state->route.generation)
+    const auto current = [&](const L::ReadTarget& target) {
+        return M::sameBinding(target.channel.binding, channel->binding) &&
+               firmware_.owner().matchesChannel(target.channel, target.nodeGeneration);
+    };
+    if (!channel || !current(assignment.target) || !current(soft.target))
         return false;
     limitAssignment_[slot] = assignment;
     softObservation_[slot] = soft;
+    limitRequalifications_[slot] = services_.requalifications(uint8_t(slot));
     return true;
+}
+bool BenchRoute::limitsCurrent(uint8_t slot) const noexcept {
+    // Both projections were bound together. A drain can retire the session
+    // without advancing either the configuration or node generation.
+    if (slot >= BENCH_ROUTE_SLOTS || services_.unresolved(slot) ||
+        services_.requalifications(slot) != limitRequalifications_[slot])
+        return false;
+    const auto& target = limitAssignment_[slot].target;
+    const auto* channel = services_.channel(slot);
+    return channel && M::sameBinding(target.channel.binding, channel->binding) &&
+           firmware_.owner().matchesChannel(target.channel, target.nodeGeneration);
 }
 bool BenchRoute::copyLimits(unsigned node, L::StopInputAssignment& assignment,
                             L::SoftLimitObservation& soft) const noexcept {
-    if (slotFor(node) >= BENCH_ROUTE_SLOTS || !limitAssignment_[slotFor(node)].target.nodeGeneration)
+    const uint8_t slot = slotFor(node);
+    if (!limitsCurrent(slot))
         return false;
-    assignment = limitAssignment_[slotFor(node)];
-    soft = softObservation_[slotFor(node)];
+    assignment = limitAssignment_[slot];
+    soft = softObservation_[slot];
     return true;
 }
 void BenchRoute::fixtureLimitOptions(const L::ReadTarget& target, const L::ReadContext& state,
                                      uint64_t now, uint64_t age, L::DriveInputFacts& facts,
                                      L::MotionLimitOptions& options) const noexcept {
+    if (!limitsCurrent(slot()))
+        return;
     if (L::getDriveInputFacts(limitAssignment_[slot()], state, target, FIXTURE_WIRING, now, age, facts))
         options.inputs = &facts;
     options.softObservation = &softObservation_[slot()];
@@ -1835,6 +1850,12 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
     frozenBytes_ = 0;
     exportTail_ = ROUTE_TAIL + 1;
     lastTrial_[index] = plan.trial;
+    if (plan.kind == RouteKind::LIMITS_SNAPSHOT) {
+        // Retire the old pair on admission. Only a complete replacement
+        // may restore it, even if a server abort leaves the channel open.
+        limitAssignment_[index] = L::StopInputAssignment();
+        softObservation_[index] = L::SoftLimitObservation();
+    }
     backupPrintDueUs_ = 0;
     if (plan.kind == RouteKind::BACKUP_COMPARE)
         save_->after = PersistenceBackup(); // This route's re-read only.
@@ -3254,7 +3275,8 @@ void BenchRoute::readDone(uint64_t now) noexcept {
     }
     if (readMode_ == READ_IDENTITY) {
         const auto product = firmware_.app().checkDeclaredProduct(target, identity_, now, ROUTE_OPERATION_US);
-        if (!product && (isArming(record_->plan.kind) || isMotion(record_->plan.kind) || isSettings(record_->plan.kind))) {
+        const RouteKind kind = record_->plan.kind;
+        if (!product && (kind == RouteKind::LIMITS_SNAPSHOT || isArming(kind) || isMotion(kind) || isSettings(kind))) {
             finish(RouteFailure::PREREQUISITE, "product-identity", now);
             return;
         }
