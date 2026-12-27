@@ -1074,9 +1074,23 @@ struct Rpdo {
         for (uint16_t id : pdo)
             ids.pdoIds[ids.pdoCount++] = id;
     }
+    void baseline(uint32_t word) {
+        review.originalCobId = word;
+        auto& source = review.cobIdSource;
+        source.binding = base.binding;
+        source.nodeGeneration = review.target.nodeGeneration;
+        source.index = uint16_t(0x13ff + request.number);
+        source.subindex = 1;
+        source.earliestUs = 90;
+        source.latestUs = source.deliveredUs = 95;
+    }
     M::Status prepare() {
+        baseline(request.cobId);
+        return prepareObserved();
+    }
+    M::Status prepareObserved(uint64_t age = 10000) {
         return L::prepareRpdoConfiguration(context, base.reservation, review, request, ids, C::NmtState::PRE_OPERATIONAL,
-                                           base.preOp, 9, base.now, 5000, base.options, 10000);
+                                           base.preOp, 9, base.now, 5000, base.options, age);
     }
     L::PreparedRead next() {
         L::PreparedRead p;
@@ -1097,6 +1111,78 @@ struct Rpdo {
         return p.transfer;
     }
 };
+void rpdoIdentifierChange() {
+    // A strict receiver must reject even a disabling write if it also changes bits 0..29.
+    const auto accepts = [](uint32_t oldWord, uint32_t proposed) {
+        return (oldWord & 0x80000000u) || !((oldWord ^ proposed) & 0x3fffffffu);
+    };
+    CHECK(!accepts(0x264, 0x80000501u));
+    for (uint32_t original : {0x264u, 0x80000264u, 0x501u}) {
+        Rpdo r;
+        r.baseline(original);
+        CHECK(r.prepareObserved());
+        const unsigned writes = original == 0x264 ? 8 : 7;
+        uint32_t current = original;
+        for (unsigned i = 0; i < writes; ++i) {
+            const auto t = r.next().transfer;
+            CHECK(t.direction == C::SdoDirection::DOWNLOAD && t.step == i + 1);
+            if (t.index == 0x1403 && t.subindex == 1) {
+                uint32_t word = 0;
+                for (unsigned b = 0; b < 4; ++b)
+                    word |= uint32_t(t.data[b]) << (8 * b);
+                CHECK(accepts(current, word));
+                CHECK(word == (i + 1 == writes ? 0x501u : i == 0 && writes == 8 ? 0x80000264u : 0x80000501u));
+                current = word;
+            } else {
+                CHECK(current == 0x80000501u);
+            }
+            r.step(0);
+        }
+        CHECK(current == 0x501);
+        for (uint32_t value : {current, 255u, 1000u, 1u, 0x60400010u})
+            CHECK(r.step(value).direction == C::SdoDirection::UPLOAD);
+        CHECK(r.context.mapConfirmed && r.context.confirmedStep == writes + 5 && !r.next().ready);
+    }
+    for (auto outcome : {C::SdoOutcome::SERVER_ABORT, C::SdoOutcome::TIMEOUT}) {
+        Rpdo r;
+        r.baseline(0x264);
+        CHECK(r.prepareObserved());
+        r.step(0);
+        r.step(0, outcome);
+        CHECK(r.context.confirmedStep == 1 && r.context.failedStep == 2 && r.context.acknowledgedMask == 1);
+        CHECK(r.context.uncertain && r.context.effectsPossible && !r.context.mapConfirmed &&
+              r.context.evidence.outcome == outcome && !r.next().ready);
+    }
+    for (unsigned i = 0; i < 10; ++i) {
+        Rpdo r;
+        r.baseline(0x264);
+        auto& source = r.review.cobIdSource;
+        switch (i) {
+        case 0: source = L::ReadProvenance(); break;
+        case 1: ++source.binding.configurationGeneration; break;
+        case 2: ++source.nodeGeneration; break;
+        case 3: --source.index; break;
+        case 4: ++source.subindex; break;
+        case 5: source.earliestUs = 0; break;
+        case 6: source.deliveredUs = 101; break;
+        case 7: r.review.originalCobId |= 1u << 29; break;
+        case 8: source.acceptedCorrelation = true; break;
+        case 9: source.binding.endpoint.address = 2; break;
+        }
+        CHECK(!r.prepareObserved(90) && r.context.state == L::PdoConfigurationState::EMPTY);
+    }
+    Rpdo stale;
+    stale.baseline(0x264);
+    stale.base.preOp.receivedEarliestUs = stale.base.preOp.receivedLatestUs = stale.base.preOp.processedUs = 100;
+    CHECK(stale.prepareObserved(10) && stale.next().ready);
+    auto& b = stale.base;
+    L::PreparedRead work;
+    CHECK(!L::nextPdoConfiguration(stale.context, b.reservation, b.binding, C::NmtState::PRE_OPERATIONAL,
+                                   b.preOp, 101, work));
+    CHECK(!L::notePdoConfigurationTransmission(stale.context, b.reservation, b.binding,
+                                               C::NmtState::PRE_OPERATIONAL, b.preOp, 101));
+    CHECK(!stale.context.effectsPossible && M::sameBinding(b.binding, b.reservation.target.channel.binding));
+}
 void rpdoAllowlistAndCollisions() {
     {
         Rpdo r;
@@ -1395,6 +1481,7 @@ void rpdoSequenceReadbackAndFailures() {
 int main() {
     exactSequenceAndPublication();
     baselineProvenanceAndNmt();
+    rpdoIdentifierChange();
     rpdoAllowlistAndCollisions();
     rpdoSequenceReadbackAndFailures();
     rpdoShutdownTrial();

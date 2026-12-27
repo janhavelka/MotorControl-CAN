@@ -504,6 +504,21 @@ class CanBusOwner {
      * @param nowUs Nondecreasing caller time. @return False unchanged on time/reentrancy failure.
      */
     bool disarmSync(uint64_t nowUs) noexcept;
+    /** @return Latest possibly submitted RPDO requiring remote retirement, zero if none.
+     * This interface-wide block survives local recovery, result release and SDO stops. */
+    uint32_t pendingStartGeneration() const noexcept {
+        if (rpdoOccupied_ && !rpdoTerminal_ && !rpdo_.work.startExcluded && rpdo_.transmissionPossible)
+            return rpdo_.id.generation;
+        return pendingStartGeneration_;
+    }
+    /** Accept an external record proving withdrawal of ALL possible buffered starts on this interface.
+     * No CL86-C procedure currently supplies this evidence. Never derive it from a local TX report,
+     * a successful SDO, elapsed time or a controller reset. Resolve before owner replacement too.
+     * @param[in] last Latest affected ticket from this owner. All RPDO work must have retired locally.
+     * @param[in] evidenceId Nonzero caller-owned record covering every possible recipient through last.
+     * @param[in] nowUs Nondecreasing local processing time in microseconds.
+     * @return True only for a matching attestation. No I/O or rearm. False leaves the block intact. */
+    bool confirmRpdoRetirement(RpdoRequestId last, uint32_t evidenceId, uint64_t nowUs) noexcept;
     /** Clear a foreign-producer latch while disarmed and locally retired; does not rearm.
      * @param evidenceId Nonzero application record establishing exclusive producer ownership.
      * @param nowUs Nondecreasing caller time. @return False while work/transport is retained or active.
@@ -789,6 +804,7 @@ class CanBusOwner {
     bool rpdoOccupied_ = false, rpdoTerminal_ = false, rpdoHanded_ = false;
     bool rpdoHeld_ = false, rpdoHandoffCallback_ = false; // Held unsent by the adapter; inside transmit.
     uint32_t rpdoGeneration_ = 0;
+    uint32_t pendingStartGeneration_ = 0; // Local retirement says nothing about a remote command buffer.
     SyncObservation syncObservation_;
     bool syncOccupied_ = false, syncTerminal_ = false, syncArmed_ = false, syncConflict_ = false;
     bool syncHanded_ = false, syncHeld_ = false, syncHandoffCallback_ = false;

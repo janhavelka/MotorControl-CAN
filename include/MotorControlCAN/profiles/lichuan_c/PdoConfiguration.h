@@ -317,6 +317,10 @@ struct RpdoConfigurationReview {
      * CL86-C with no pending motion, one SYNC producer and a reviewed restoration procedure.
      * Mutually exclusive with targetTrialRecord. Never authorizes a start or stop. */
     uint32_t shutdownTrialRecord = 0;
+    /** Selected RPDO_COB_ID upload from getCommunication on target under continuous exclusion.
+     * Copy communication.cobIdRaw and fields[0] together. No EDS or identifier-list fallback. */
+    uint32_t originalCobId = 0;
+    ReadProvenance cobIdSource; ///< SDO :01 of the selected 14xx, including configuration and node epochs.
 };
 /** Most PDO identifiers a caller can declare in use on the interface; a longer list is refused, never cut. */
 constexpr uint8_t RPDO_DECLARED_PDO_IDS = 32;
@@ -344,12 +348,12 @@ struct RpdoConfigurationRequest {
      * in time are not established (Q17). */
     uint16_t eventTimer = 0;
 };
-/** Caller-owned RPDO sequence on the PDO configuration engine. Steps 1..W are the downloads in the measured
- * TPDO1 order extended by writes it did not include (W = 6 + count): 14xx:01 = 0x80000000 | cobId (disable,
- * with the new identifier, where TPDO1 disabled its original one), 16xx:00 = 0, 16xx:01..count, 16xx:00 =
- * count, 14xx:02 and 14xx:05 (not in the TPDO1 measurement), 14xx:01 = cobId (enable). Steps W+1..W+R (R = 4 + count) read back 14xx:01, 14xx:02,
- * 14xx:05, 16xx:00 and 16xx:01..count, each compared with the written value. Nothing is saved; a failed step
- * never rolls back or replays. All public fields are read-only between calls.
+/** Caller-owned RPDO sequence. Disable a valid route with its original ID before changing it
+ * (CiA 301 v4.2.0 section 7.5.2.35). Write the requested ID while disabled, clear the count,
+ * write the entry, set count, type and event timer, then enable. Seven writes for the same ID
+ * or an already invalid route, eight for a valid changed ID. Read back 14xx:01/:02/:05,
+ * 16xx:00 and each active entry at the next epoch. Steps are one-based across both phases.
+ * No save, rollback or replay. Fields are read-only between calls.
  */
 struct RpdoConfigurationContext {
     AxisReservation reservation;      ///< Actual continuous owner exclusion, frozen original route.
@@ -395,10 +399,30 @@ struct RpdoConfigurationResult {
     bool controlwordOnly = false; ///< The map is exactly [6040:00 U16].
     ReadWindow window;            ///< Readback service interval.
 };
+/** Check request scope, timing and known collisions before acquiring the live identifiers.
+ * @param[in] reservation Actual continuous owner reservation.
+ * @param[in] review Target and review records. The old word and source are ignored here.
+ * @param[in] request Explicit map, type, timer and identifier as for prepareRpdoConfiguration.
+ * @param[in] identifiers Known allocations on the interface, excluding this RPDO.
+ * @param[in] nmt Qualified Pre-operational state.
+ * @param[in] preOperational Corresponding owner observation.
+ * @param[in] operation Nonzero planned operation identity.
+ * @param[in] nowUs Current monotonic microseconds.
+ * @param[in] deadlineUs Exclusive cutoff in the same time domain.
+ * @param[in] options Nonzero service budgets.
+ * @param[in] maximumAgeUs Nonzero inclusive Pre-operational age cap.
+ * @return OK for a candidate only, or the corresponding preparation error. No work or I/O.
+ */
+Status checkRpdoConfiguration(const AxisReservation& reservation, const RpdoConfigurationReview& review,
+                              const RpdoConfigurationRequest& request, const RpdoInterfaceIdentifiers& identifiers,
+                              CANOPEN::NmtState nmt, const CANOPEN::ObservationTime& preOperational,
+                              uint32_t operation, uint64_t nowUs, uint64_t deadlineUs, const ReadOptions& options,
+                              uint64_t maximumAgeUs) noexcept;
 /** Validate one explicit RPDO setting and prepare its sequence atomically; no work exists until next.
  * @param[out] output Owned context, unchanged on failure; no overlap with inputs.
  * @param[in] reservation Actual continuous CL86_C/OL86_C owner reservation.
  * @param[in] review Exact target, scope ISOLATED_EXPERIMENT or FIXTURE_QUALIFIED and four nonzero records.
+ * Supply the fresh selected 14xx:01 SDO word and its provenance. Only standard IDs are supported.
  * @param[in] request One entry on a free identifier. RPDO 1..4 admits 6040:00 at type 254 or 255.
  * Only an ISOLATED_EXPERIMENT on CL86_C with targetTrialRecord admits RPDO2 at 0x300 + node,
  * 607A:00 alone, type 1, raw event timer 1000. With shutdownTrialRecord instead, the same restrictions
@@ -410,11 +434,12 @@ struct RpdoConfigurationResult {
  * @param[in] nowUs Supplied nondecreasing microseconds.
  * @param[in] deadlineUs Exclusive immutable overall cutoff after nowUs.
  * @param[in] options Nonzero service budgets.
- * @param[in] maximumAgeUs Nonzero inclusive Pre-operational age policy.
+ * @param[in] maximumAgeUs Inclusive nonzero age limit for Pre-operational evidence and the
+ * original COB-ID (from service admission through first possible download TX), in microseconds.
  * @return OK; otherwise INVALID_CONFIG with ReadError::OVERLAP, ARGUMENT (number, scope, records,
  * reservation, NMT evidence, deadline, budgets or more than RPDO_DECLARED_PDO_IDS declared identifiers), VALUE
  * for any other mapping, count, transmission type or trial condition, or
- * CORRELATION for an identifier outside the four RPDO function ranges or already declared in use.
+ * CORRELATION for an identifier outside the four RPDO function ranges or already declared in use, or missing, stale or mismatched baseline.
  */
 Status prepareRpdoConfiguration(RpdoConfigurationContext& output, const AxisReservation& reservation,
                                 const RpdoConfigurationReview& review, const RpdoConfigurationRequest& request,

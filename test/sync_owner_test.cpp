@@ -193,6 +193,128 @@ void busOffRecoveryDoesNotRearm() {
     CHECK(r.owner.receiveOverflow(4));
     CHECK(!r.owner.syncArmed());
 }
+// Host transport injection only. No CL86-C builder admits a start edge.
+void uncertainHandoffBlocksSync() {
+    Rig r;
+    r.wire.autoReport = r.wire.retirement = r.wire.accept = false;
+    O::RpdoWork work;
+    work.binding = OwnerRig::route().binding;
+    work.nodeGeneration = 11;
+    work.frame = OwnerRig::frame(0x501, 2);
+    work.frame.data[0] = 0x1f;
+    work.expiresUs = 100;
+    O::RpdoRequestId ticket;
+    CHECK(r.owner.admitRpdo(work, 0, ticket) == O::BusAdmission::ACCEPTED);
+    r.turn(1);
+    const auto* failed = r.owner.rpdoResult(ticket);
+    CHECK(failed && failed->outcome == O::RpdoOutcome::TRANSPORT_ERROR && failed->transmissionPossible);
+    CHECK(r.owner.releaseRpdo(ticket));
+    r.wire.accept = true;
+    CHECK(!r.owner.confirmRpdoRetirement(ticket, 1, 2) && !r.owner.armSync(0x80, 2));
+    r.turn(2);
+    CHECK(r.wire.sentCount == 1 && r.owner.pendingStartGeneration() == ticket.generation);
+}
+void contradictoryReportCannotClearPossibleStart() {
+    Rig r;
+    O::RpdoWork work;
+    work.binding = OwnerRig::route().binding;
+    work.nodeGeneration = 11;
+    work.frame = OwnerRig::frame(0x501, 2);
+    work.frame.data[0] = 0x1f;
+    work.expiresUs = 100;
+    O::RpdoRequestId ticket;
+    CHECK(r.owner.admitRpdo(work, 0, ticket) == O::BusAdmission::ACCEPTED);
+    r.turn(1);
+    CHECK(r.wire.reportWrite == 1 && r.wire.reports[0].transmitted);
+    r.wire.reports[0].provedUnsent = true;
+    r.turn(2);
+    const auto* result = r.owner.rpdoResult(ticket);
+    CHECK(result && result->transmissionConfirmed && result->transmissionPossible);
+    CHECK(r.owner.releaseRpdo(ticket) && !r.owner.armSync(0x80, 2));
+}
+void lostMemberKeepsSyncClosed() {
+    if (C::SdoClient::CHANNELS < 2)
+        return;
+    Rig r;
+    const auto peer = OwnerRig::route(2);
+    CHECK(r.services.configure(1, peer, true, true));
+    C::NetworkRoute network;
+    network.binding = peer.binding;
+    network.generation = 12;
+    network.heartbeatId = 0x702;
+    network.emcyId = 0x82;
+    CHECK(r.services.configureNetwork(1, network, C::NetworkObserver(), 0));
+    O::RpdoWork work;
+    work.binding = OwnerRig::route().binding;
+    work.nodeGeneration = 11;
+    work.frame = OwnerRig::frame(0x501, 2);
+    work.frame.data[0] = 0x1f;
+    work.expiresUs = 100;
+    O::RpdoRequestId first, second;
+    CHECK(r.owner.armSync(0x80, 0));
+    CHECK(r.owner.admitRpdo(work, 0, first) == O::BusAdmission::INHIBITED);
+    CHECK(r.owner.disarmSync(0));
+    CHECK(r.owner.admitRpdo(work, 0, first) == O::BusAdmission::ACCEPTED);
+    CHECK(!r.owner.armSync(0x80, 0));
+    r.turn(1);
+    r.turn(2);
+    CHECK(r.owner.rpdoResult(first) && r.owner.rpdoResult(first)->transmissionConfirmed);
+    CHECK(r.owner.releaseRpdo(first) && r.owner.pendingStartGeneration() == first.generation);
+    work.binding = peer.binding;
+    work.nodeGeneration = 12;
+    work.frame.id = 0x502;
+    r.wire.autoReport = false;
+    r.wire.retirement = false;
+    CHECK(r.owner.admitRpdo(work, 2, second) == O::BusAdmission::ACCEPTED);
+    r.turn(3);
+    CHECK(!r.owner.rpdoResult(second) && !r.owner.armSync(0x80, 3));
+    CHECK(r.owner.pendingStartGeneration() == second.generation);
+    CHECK(!r.owner.confirmRpdoRetirement(second, 9, 3));
+    O::SyncRequestId pulse;
+    CHECK(r.owner.admitSync(r.work(), 3, pulse) == O::BusAdmission::INHIBITED);
+    CHECK(r.owner.reportController(C::ControllerState::BUS_OFF, 4));
+    const auto* lost = r.owner.rpdoResult(second);
+    CHECK(lost && lost->transmissionPossible && !lost->transmissionConfirmed);
+    CHECK(r.owner.releaseRpdo(second));
+    O::RecoveryId recovery;
+    CHECK(r.owner.recover(5, 20, recovery));
+    r.wire.recovery = O::RecoveryProgress::RETIRED;
+    r.turn(6, 0);
+    CHECK(r.owner.recoveryResult(recovery) && r.owner.disarmSync(6));
+    CHECK(!r.owner.armSync(0x80, 6) && r.owner.admitSync(r.work(), 6, pulse) == O::BusAdmission::INHIBITED);
+    CHECK(r.wire.sentCount == 2 && r.wire.sent[0].id == 0x501 && r.wire.sent[1].id == 0x502);
+
+    // Even an acknowledged 6040:00 quick stop cannot attest remote withdrawal.
+    r.wire.autoReport = true;
+    r.wire.retirement = true;
+    auto heartbeat = OwnerRig::frame(0x701, 1);
+    heartbeat.data[0] = 5;
+    r.wire.push(heartbeat, 7, r.owner.controllerEpoch());
+    r.turn(7);
+    O::SequenceId sequence;
+    CHECK(r.owner.beginSequence(OwnerRig::route().binding, 1, 7, sequence));
+    CHECK(r.owner.beginOperation(sequence, 1, 1000, 7));
+    auto stop = r.ordinary(sequence, 1);
+    stop.transfer.index = 0x6040;
+    stop.transfer.direction = C::SdoDirection::DOWNLOAD;
+    stop.transfer.data[0] = 0x0b;
+    O::RequestId ticket;
+    CHECK(r.owner.admitUrgent(stop, 7, ticket) == O::BusAdmission::ACCEPTED);
+    r.turn(8);
+    CHECK(r.wire.sentCount == 3 && r.wire.sent[2].id == 0x601 && r.wire.sent[2].data[4] == 0x0b);
+    auto ack = OwnerRig::frame(0x581, 8);
+    ack.data[0] = 0x60;
+    ack.data[1] = 0x40;
+    ack.data[2] = 0x60;
+    r.wire.push(ack, 9, r.owner.controllerEpoch());
+    r.turn(9);
+    CHECK(r.owner.result(ticket) && r.owner.result(ticket)->service.protocolAcknowledged);
+    CHECK(!r.owner.confirmRpdoRetirement(first, 9, 9) && !r.owner.confirmRpdoRetirement(second, 0, 9));
+    CHECK(!r.owner.armSync(0x80, 9) && r.owner.pendingStartGeneration() == second.generation);
+    // Only the fake supplies an independent all-recipient withdrawal record.
+    CHECK(r.owner.confirmRpdoRetirement(second, 9, 10));
+    CHECK(!r.owner.syncArmed() && r.owner.armSync(0x80, 10) && r.wire.sentCount == 3);
+}
 void heldUnsentAndFailure() {
     Rig r;
     r.wire.hold = true;
@@ -395,6 +517,9 @@ int main() {
     deadlineAndRetirement();
     conflictBoundsAndResolution();
     busOffRecoveryDoesNotRearm();
+    uncertainHandoffBlocksSync();
+    contradictoryReportCannotClearPossibleStart();
+    lostMemberKeepsSyncClosed();
     heldUnsentAndFailure();
     urgentPriorityAndValidation();
     admissionAndMalformedIngressStayAtomic();

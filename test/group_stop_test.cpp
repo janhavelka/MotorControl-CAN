@@ -182,6 +182,73 @@ void faultAndOrdinaryPressure() {
         CHECK(full.owner.release(retained[i]));
     }
 }
+void occupiedChannelAndQueue() {
+    GroupRig r;
+    if (r.nodes < 2)
+        return;
+    r.arm(1);
+    r.arm(2);
+    const auto operation = r.a.beginOperation(r.now + LEAD, r.now);
+    CHECK(operation);
+    O::BusRequest request;
+    request.sequence = r.a.sequence();
+    auto& t = request.transfer;
+    t.operation = t.request = operation;
+    t.channel = r.first.channel;
+    t.index = 0x6041;
+    t.direction = C::SdoDirection::UPLOAD;
+    t.size = 2;
+    t.deadlineUs = r.now + LEAD;
+    t.responseTimeoutUs = RESPONSE;
+    t.readEffect = C::SdoReadEffect::REVIEWED_NON_CHANGING;
+    scenario = "one in-flight read and a full ordinary queue when both stops arrive";
+    O::RequestId reads[O::CanBusOwner::REQUESTS];
+    for (unsigned i = 0; i < O::CanBusOwner::REQUESTS; ++i) {
+        t.step = i + 1;
+        CHECK(r.owner.admit(request, r.now, reads[i]) == O::BusAdmission::ACCEPTED);
+    }
+    const auto before = r.wire.sentCount;
+    r.steps(1);
+    CHECK(r.wire.sentCount == before + 1 && !r.owner.result(reads[0]));
+    CHECK(r.group.request(r.members, 2, L::StopKind::QUICK_STOP, r.now));
+    r.finish();
+    CHECK(r.owner.result(reads[0]) && r.owner.result(reads[0])->service.protocolAcknowledged);
+    for (unsigned i = 1; i < O::CanBusOwner::REQUESTS; ++i)
+        CHECK(r.owner.result(reads[i]) && !r.owner.result(reads[i])->service.transmissionPossible);
+    for (unsigned i = 0; i < 2; ++i)
+        CHECK(r.group.member(i)->stop.result.completion == M::ActionCompletion::OBSERVED);
+}
+void urgentResultPressure() {
+    scenario = "an unread urgent result on one channel stays owned while its peer stops";
+    GroupRig r;
+    if (r.nodes < 2)
+        return;
+    r.arm(1);
+    r.arm(2);
+    O::BusRequest request;
+    request.sequence = r.a.sequence();
+    auto& t = request.transfer;
+    t.operation = t.request = r.a.beginOperation(r.now + LEAD, r.now);
+    t.channel = r.first.channel;
+    t.step = 1;
+    t.index = 0x6041;
+    t.direction = C::SdoDirection::UPLOAD;
+    t.size = 2;
+    t.deadlineUs = r.now + LEAD;
+    t.responseTimeoutUs = RESPONSE;
+    t.readEffect = C::SdoReadEffect::REVIEWED_NON_CHANGING;
+    O::RequestId retained;
+    CHECK(r.owner.admitUrgent(request, r.now, retained) == O::BusAdmission::ACCEPTED);
+    r.steps(2);
+    CHECK(r.owner.result(retained) && r.owner.result(retained)->service.protocolAcknowledged);
+    const Saved<O::Completion> original(*r.owner.result(retained));
+    CHECK(r.group.request(r.members, 2, L::StopKind::QUICK_STOP, r.now));
+    r.finish();
+    CHECK(r.group.result().uncertain && r.group.member(0)->stop.result.state == M::ActionState::FAILED);
+    CHECK(r.group.member(1)->stop.result.completion == M::ActionCompletion::OBSERVED);
+    CHECK(r.owner.result(retained));
+    original.unchanged(*r.owner.result(retained));
+}
 void originalEvidenceAndLostIdentity() {
     scenario = "group stop cannot erase earlier motion effects";
     GroupRig r;
@@ -292,6 +359,8 @@ int main() {
     refusalAndLoss();
     atomicListAndCapacity();
     faultAndOrdinaryPressure();
+    occupiedChannelAndQueue();
+    urgentResultPressure();
     originalEvidenceAndLostIdentity();
     lineFirst();
     std::printf("group stop: %u checks\n", checks);

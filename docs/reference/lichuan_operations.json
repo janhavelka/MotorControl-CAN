@@ -1140,6 +1140,7 @@
         "notePdoConfigurationTransmission": 2,
         "advancePdoConfiguration": 4,
         "getTpdo1Configuration": 2,
+        "checkRpdoConfiguration": 1,
         "prepareRpdoConfiguration": 1,
         "getRpdoConfiguration": 1,
         "prepareRpdoControlword": 1,
@@ -1177,7 +1178,7 @@
         },
         {
           "command": "rpdo",
-          "entry": "prepareRpdoConfiguration",
+          "entry": "checkRpdoConfiguration",
           "implementation": [
             "examples/common/ProbeCommissioning.cpp"
           ],
@@ -1186,6 +1187,19 @@
           "console_dispatch": {
             "path": "examples/common/ProbeConsole.cpp",
             "function": "ProbeConsole::dispatchDevice"
+          }
+        },
+        {
+          "command": "rpdo",
+          "entry": "prepareRpdoConfiguration",
+          "implementation": [
+            "examples/common/ProbeCommissioning.cpp"
+          ],
+          "api": "ProbeCommissioning::startRpdo/prepareRpdoConfiguration/sendRpdo/prepareRpdoControlword/sendTargetMarker/prepareRpdoTargetMarker/sendShutdownTrial/prepareRpdoShutdownTrial/CanBusOwner::admitRpdo/ProbeApp::requestRpdoInspection/prepareDriverRead",
+          "dispatch": "ProbeCommissioning::service",
+          "console_dispatch": {
+            "path": "examples/common/ProbeConsole.cpp",
+            "function": "ProbeConsole::poll"
           }
         },
         {

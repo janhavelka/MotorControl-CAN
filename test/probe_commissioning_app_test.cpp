@@ -84,6 +84,9 @@ struct Dictionary {
     // 1, 3 and 7, word 6 also reports released (2100 bit 4) and 15 clears it; a 6060 write shows in 6061.
     bool followWords = false;
     unsigned uploads = 0, downloads = 0;
+    uint32_t cobWrites[32] = {};
+    unsigned cobCount = 0;
+    unsigned failCobWrite = 0;
     unsigned node = 1;
     Entry& find(uint16_t index, uint8_t subindex = 0) {
         for (Entry& entry : entries)
@@ -104,14 +107,24 @@ struct Dictionary {
         Entry& entry = find(index, request.data[3]);
         CHECK(entry.width == 1 || entry.width == 2 || entry.width == 4);
         const bool download = request.data[0] != 0x40;
+        bool invalidChange = false;
+        if (download && index >= 0x1400 && index <= 0x1403 && entry.subindex == 1) {
+            uint32_t word = 0;
+            for (unsigned i = 0; i < 4; ++i)
+                word |= uint32_t(request.data[4 + i]) << (8 * i);
+            invalidChange = !(entry.raw & 0x80000000u) && ((word ^ entry.raw) & 0x3fffffffu);
+            CHECK(cobCount < 32);
+            cobWrites[cobCount++] = word;
+        }
         const bool selected = fault != Fault::NONE && index == faultIndex &&
-                              entry.subindex == faultSubindex && download == faultDownload;
+                              entry.subindex == faultSubindex && download == faultDownload &&
+                              (!failCobWrite || failCobWrite == cobCount);
         reply = OwnerRig::frame(wrongReplyRoute ? 0x582 : 0x580 + node, 8);
         reply.data[1] = request.data[1];
         reply.data[2] = request.data[2];
         reply.data[3] = request.data[3];
         (download ? downloads : uploads)++;
-        if (selected && fault == Fault::ABORT) {
+        if (invalidChange || (selected && fault == Fault::ABORT)) {
             reply.data[0] = 0x80;
             const uint32_t abort = 0xf1234567;
             for (unsigned i = 0; i < 4; ++i)
@@ -2030,7 +2043,10 @@ void rpdoCollisionCheckKeepsEarlierSettings() {
     CHECK(rig.drive.find(0x1402, 1).raw == 0x260 && rig.drive.find(0x1602, 1).raw == 0x60400010u);
     configure(4, 0x260, Result::REFUSED); // RPDO3 holds it: refused, nothing sent.
     configure(3, 0x260, Result::MATCHED); // The same RPDO may take its own identifier again.
-    configure(3, 0x261, Result::MATCHED); // Read back: RPDO3 now holds only 0x261.
+    CHECK(rig.drive.cobCount == 4 && rig.drive.cobWrites[0] == 0x80000260u); // Initially disabled.
+    configure(3, 0x261, Result::MATCHED);
+    CHECK(rig.drive.cobCount == 7 && rig.drive.cobWrites[4] == 0x80000260u &&
+          rig.drive.cobWrites[5] == 0x80000261u && rig.drive.cobWrites[6] == 0x261);
     configure(4, 0x261, Result::REFUSED);
     // A refused write after the first possible TX leaves RPDO3 holding either identifier: both stay declared.
     rig.drive.fault = Dictionary::Fault::ABORT;
@@ -2044,6 +2060,46 @@ void rpdoCollisionCheckKeepsEarlierSettings() {
     // 0x260 is free again: RPDO3's readback moved it to 0x261.
     configure(4, 0x260, Result::MATCHED);
     CHECK(rig.drive.find(0x1403, 1).raw == 0x260 && rig.drive.find(0x1402, 1).raw == 0x261);
+}
+void rpdoChangedIdFailure() {
+    for (auto fault : {Dictionary::Fault::ABORT, Dictionary::Fault::LOST}) {
+        ConsoleFixture fixture;
+        Rig& r = fixture.rig;
+        r.drive.find(0x1403, 1).raw = 0x264;
+        r.drive.fault = fault;
+        r.drive.faultIndex = 0x1403;
+        r.drive.faultSubindex = 1;
+        r.drive.failCobWrite = 2;
+        fixture.command("@821 rpdo configure 4 cobid=0x265 event=1000 fixture=1 firmware=2 procedure=3 "
+                        "authorization=4 5000");
+        for (unsigned i = 0; i < 500 && r.drive.downloads < 2; ++i)
+            fixture.turn();
+        CHECK(r.drive.downloads == 2);
+        if (fault == Dictionary::Fault::LOST) {
+            fixture.turn(); // Let the owner account for local TX before the response cutoff.
+            r.now += r.commissioning.rpdo()->options.responseTimeoutUs;
+        }
+        fixture.drain(3000);
+        fixture.record(821, "RPDO_CONFIGURATION_FAILED", true);
+        const auto* c = r.commissioning.rpdo();
+        CHECK(c && c->confirmedStep == 1 && c->failedStep == 2 && c->uncertain && c->effectsPossible);
+        CHECK(r.drive.downloads == 2 && r.drive.cobWrites[0] == 0x80000264u && r.drive.cobWrites[1] == 0x80000265u);
+        CHECK(r.drive.find(0x1403, 1).raw == (fault == Dictionary::Fault::LOST ? 0x80000265u : 0x80000264u));
+        CHECK(fixture.pdoIdentifiers.count == 2);
+    }
+    ConsoleFixture fixture;
+    auto& kept = fixture.pdoIdentifiers;
+    auto& peer = kept.entries[kept.count++];
+    peer.bus = fixture.rig.commissioning.target().channel.binding.endpoint.bus;
+    peer.node = 2;
+    peer.number = 1;
+    peer.transmit = true;
+    peer.cobId = 0x265;
+    fixture.command("@822 rpdo configure 4 cobid=0x265 event=1000 fixture=1 firmware=2 procedure=3 "
+                    "authorization=4 5000");
+    fixture.drain();
+    fixture.record(822, "already in use");
+    CHECK(!fixture.rig.drive.downloads && !fixture.rig.drive.uploads);
 }
 // The console's own plan for `rpdo configure <number> cobid=<cobId> event=1000 fixture=1 firmware=2 procedure=3
 // authorization=4 5000` at the rig's time.
@@ -2063,6 +2119,54 @@ E::RpdoPlan rpdoPlan(const Rig& rig, unsigned number, unsigned cobId) {
     plan.write.responseTimeoutUs = 1000; // Within the rig's DEADLINE.
     plan.maximumAgeUs = DEADLINE - rig.now;
     return plan;
+}
+void rpdoTrialNeedsNoPendingStart() {
+    ConsoleFixture fixture;
+    auto& r = fixture.rig;
+    O::RpdoWork raw;
+    raw.binding = r.current.channel.binding;
+    raw.nodeGeneration = r.current.nodeGeneration;
+    raw.frame = OwnerRig::frame(0x501, 2);
+    raw.frame.data[0] = 0x1f; // Transport injection only, never built by the profile.
+    raw.expiresUs = DEADLINE;
+    O::RpdoRequestId ticket;
+    CHECK(r.owner.admitRpdo(raw, r.now, ticket) == O::BusAdmission::ACCEPTED);
+    auto plan = rpdoPlan(r, 4, 0x501);
+    plan.review.shutdownTrialRecord = 17;
+    plan.request.transmissionType = 1;
+    CHECK(!r.commissioning.startRpdo(plan, r.now, DEADLINE)); // Still queued.
+    r.tick();
+    r.tick();
+    CHECK(r.owner.releaseRpdo(ticket) && r.owner.pendingStartGeneration() == ticket.generation);
+    CHECK(!r.commissioning.startRpdo(plan, r.now, DEADLINE));
+    CHECK(!r.drive.uploads && !r.drive.downloads && r.wire.sentCount == 1);
+}
+void rpdoOversizedPeerList() {
+    ConsoleFixture fixture;
+    auto& r = fixture.rig;
+    auto& kept = fixture.pdoIdentifiers;
+    kept.count = E::KeptPdoIdentifiers::CAPACITY + 1;
+    const auto plan = rpdoPlan(r, 3, 0x265);
+    CHECK(!r.commissioning.startRpdo(plan, r.now, DEADLINE));
+    CHECK(!r.wire.sentCount && !r.commissioning.active() && kept.count == E::KeptPdoIdentifiers::CAPACITY + 1);
+}
+void rpdoExpiredDuringSweep() {
+    ConsoleFixture fixture;
+    auto& r = fixture.rig;
+    auto plan = rpdoPlan(r, 3, 0x265);
+    plan.maximumAgeUs = 10;
+    CHECK(r.commissioning.startRpdo(plan, r.now, DEADLINE));
+    for (unsigned i = 0; i < 200 && r.commissioning.active(); ++i) {
+        auto heartbeat = OwnerRig::frame(0x701, 1);
+        heartbeat.data[0] = 127;
+        r.wire.push(heartbeat, r.now + 1);
+        r.tick();
+        if (!r.commissioning.service(r.now))
+            break;
+    }
+    CHECK(r.drive.uploads == 8 && !r.drive.downloads && !r.commissioning.active());
+    CHECK(r.commissioning.preparationStatus().detail == int32_t(M::ReadError::CORRELATION));
+    CHECK(!fixture.pdoIdentifiers.count);
 }
 // S25 (2026-12-16): the identifier list is the application's, per interface, not the helper's. A helper object that
 // replaces the one which set RPDO3 to 0x260 borrows the same list and refuses RPDO4 at 0x260 before any read;
@@ -2510,6 +2614,10 @@ int main() {
     consoleRpdoTargetTrial();
     consoleRpdoTargetInspection();
     rpdoSendAfterBootupIsRefused();
+    rpdoTrialNeedsNoPendingStart();
+    rpdoOversizedPeerList();
+    rpdoExpiredDuringSweep();
+    rpdoChangedIdFailure();
     rpdoCollisionCheckKeepsEarlierSettings();
     rpdoReplacedHelperKeepsIdentifiers();
     rpdoLiveIdentifiersAreDeclared();

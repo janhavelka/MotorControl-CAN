@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "DeviceEvidence.h"
 #include "FakeTransport.h"
+#include <MotorControlCAN/profiles/lichuan_c/Pdo.h>
 #include <cstdio>
 #include <cstring>
 
@@ -269,6 +270,85 @@ bool failedExperiment() {
         return false;
     return f.evidence.release();
 }
+// Two synthetic SDO records for the same seven-byte TPDO1. The first uses the
+// layout seen in run 1114. Only this fake reorders the fields in the second.
+bool replayPdoTransition() {
+    C::SdoClient services;
+    const auto channel = E::FakeTransport::target().channel;
+    C::NetworkRoute node;
+    node.binding = channel.binding;
+    node.generation = 1;
+    node.heartbeatId = 0x705;
+    node.emcyId = 0x85;
+    if (!services.configureNetwork(0, node, C::NetworkObserver(), 0))
+        return false;
+    const auto profile = L::pdoProfile(node.binding.endpoint.profile);
+    M::Frame delayed;
+    delayed.id = 0x185;
+    delayed.dlc = delayed.payloadLength = 7;
+    delayed.data[0] = 0x50;
+    delayed.data[1] = 0x80;
+    delayed.data[2] = 1;
+    delayed.data[3] = 42;
+    for (unsigned epoch = 1; epoch <= 2; ++epoch) {
+        const uint64_t start = epoch * 10;
+        C::PdoMap map;
+        map.number = 1;
+        map.count = 3;
+        map.words[0] = epoch == 1 ? 0x60410010u : 0x60640020u;
+        map.words[1] = 0x60610008u;
+        map.words[2] = epoch == 1 ? 0x60640020u : 0x60410010u;
+        C::PdoRoute route;
+        route.binding = node.binding;
+        route.generation = epoch;
+        route.cobId = delayed.id;
+        if (!C::validatePdoMap(map, profile, route.layout))
+            return false;
+        // A live consumer keeps the actual successful upload completions here.
+        const uint32_t values[] = {0x185, 255, 3, map.words[0], map.words[1], map.words[2]};
+        C::SdoCompletion uploads[6];
+        for (unsigned i = 0; i < 6; ++i) {
+            auto& reply = uploads[i];
+            reply.transfer.channel = channel;
+            reply.transfer.index = i < 2 ? 0x1800 : 0x1a00;
+            reply.transfer.subindex = uint8_t(i < 2 ? i + 1 : i - 2);
+            reply.transfer.direction = C::SdoDirection::UPLOAD;
+            reply.transfer.size = reply.size = i == 1 || i == 2 ? 1 : 4;
+            reply.nodeGeneration = node.generation;
+            reply.admittedUs = start + i;
+            reply.completedUs = start + i + 1;
+            reply.outcome = C::SdoOutcome::SUCCESS;
+            reply.protocolAcknowledged = true;
+            for (unsigned b = 0; b < reply.size; ++b)
+                reply.data[b] = uint8_t(values[i] >> (8 * b));
+        }
+        C::PdoMapEvidence readback;
+        if (!C::pdoMapFromReadback(uploads, 6, route, node.generation, epoch, readback) ||
+            !services.configurePdo(0, 0, readback, profile, C::PdoObserver(), start + 6))
+            return false;
+        if (services.receive(delayed, start + 7, start + 7) || services.pdo(0)->qualified)
+            return false;
+        // The fake producer is stopped and its only queued copy was just drained.
+        // A host epoch, delay or successful readback cannot establish that on a live bus.
+        C::PdoQualification proof;
+        proof.route = route;
+        proof.nodeGeneration = node.generation;
+        proof.basis = C::PdoSampleBasis::PRODUCER_AND_INGRESS_RETIRED;
+        proof.evidenceId = 100 + epoch;
+        proof.establishedUs = start + 8;
+        if (!services.qualifyPdo(0, proof, start + 8) || services.receive(delayed, start + 7, start + 8))
+            return false;
+        M::Frame current = delayed;
+        if (epoch == 2) {
+            const uint8_t reordered[] = {43, 0, 0, 0, 1, 0x50, 0x80};
+            std::memcpy(current.data, reordered, sizeof reordered);
+        }
+        if (!services.receive(current, start + 9, start + 9) ||
+            services.pdo(0)->observation.sample.values[epoch == 1 ? 2 : 0].native != 41 + int(epoch))
+            return false;
+    }
+    return true;
+}
 } // namespace
 int main(int argc, char** argv) {
     if (argc != 2 || std::strcmp(argv[1], "--fake-only")) {
@@ -277,7 +357,7 @@ int main(int argc, char** argv) {
     }
     std::puts("FAKE ONLY: bounded identity/configuration acquisition and silent-read failure.");
     std::puts("sourceRevision is a fixed synthetic fixture label; no running image is attested.");
-    if (!successAndGate() || !failedExperiment()) {
+    if (!successAndGate() || !failedExperiment() || !replayPdoTransition()) {
         std::fputs("Fake evidence procedure failed; preserve output for investigation.\n", stderr);
         return 1;
     }

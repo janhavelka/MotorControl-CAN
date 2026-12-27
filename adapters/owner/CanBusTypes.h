@@ -225,14 +225,17 @@ struct RpdoWork {
     /** Standard data frame: an identifier in a CiA 301 RPDO range, no RTR or FD, dlc = payloadLength, 1..8. */
     Frame frame;
     uint64_t expiresUs = 0; ///< Exclusive cutoff of the handoff and of the adapter's SDK submission.
+    /** True only when the reviewed map and payload exclude a buffered start on every recipient.
+     * Raw frames default to unknown. They require quiet SYNC and block rearming on possible TX. */
+    bool startExcluded = false;
 };
 /** Local result of one RPDO frame; never drive acceptance, a state change or motion. */
 enum class RpdoOutcome : uint8_t {
     LOCAL_TX, ///< The controller reported the frame transmitted: local evidence only.
-    /** Proved unsent: the transport refused the handoff, or its final report proved the frame unsent before
+    /** Proved unsent: the adapter held the rejected handoff without submission, or its final report proved it unsent before
      * the cutoff on a current route. */
     REFUSED,
-    /** An inconclusive final report or proven retirement after submission without a report.
+    /** An uncertain handoff, inconclusive final report or retirement after submission without a report.
      * The frame may have reached the bus. */
     TRANSPORT_ERROR,
     /** The cutoff passed before the frame reached the SDK (not handed off, or held queued by the adapter);
@@ -247,8 +250,8 @@ struct RpdoTerminal {
     RpdoRequestId id;  ///< Exact admission.
     RpdoWork work;     ///< Owned request.
     RpdoOutcome outcome = RpdoOutcome::REFUSED; ///< Local result.
-    /** The frame may have reached the bus: a transport accepted it and, when the adapter held it queued
-     * (CanBusOwner::holdRpdoHandoff), reported its SDK submission. False when it was proved unsent. */
+    /** The frame may have reached the bus after direct handoff or, when the adapter held it queued
+     * (CanBusOwner::holdRpdoHandoff), after reported SDK submission. False when it was proved unsent. */
     bool transmissionPossible = false;
     bool transmissionConfirmed = false; ///< The controller reported it transmitted.
     uint64_t admittedUs = 0;  ///< Supplied admission time.

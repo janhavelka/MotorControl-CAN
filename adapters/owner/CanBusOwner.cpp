@@ -1357,7 +1357,8 @@ bool CanBusOwner::service(uint64_t now, const ServiceBudget& budget) noexcept {
             if (report.id.kind == TransportTxId::Kind::RPDO) {
                 if (validRpdo(report.id.rpdo) && !rpdoTerminal_) {
                     rpdo_.transmissionConfirmed = report.transmitted;
-                    rpdo_.transmissionPossible = !report.provedUnsent;
+                    // An inconsistent unsent flag cannot erase a positive controller report.
+                    rpdo_.transmissionPossible = report.transmitted || !report.provedUnsent;
                     if (report.transmitted)
                         finishRpdo(RpdoOutcome::LOCAL_TX, now);
                     else if (!report.provedUnsent)
@@ -1656,7 +1657,16 @@ bool CanBusOwner::syncRoutesCompatible() const noexcept {
     }
     return true;
 }
+bool CanBusOwner::confirmRpdoRetirement(RpdoRequestId last, uint32_t evidenceId, uint64_t now) noexcept {
+    if (entered_ || now < lastUs_ || !evidenceId || last.owner != this || !pendingStartGeneration_ ||
+        last.generation != pendingStartGeneration_ || rpdoOccupied_ || rpdoExternal_.pending ||
+        rpdoExternal_.blocked || inhibited_) return false;
+    lastUs_ = now;
+    pendingStartGeneration_ = 0;
+    return true;
+}
 bool CanBusOwner::armSync(uint32_t cobId, uint64_t now) noexcept {
+    if (pendingStartGeneration_ || (rpdoOccupied_ && !rpdoTerminal_ && !rpdo_.work.startExcluded)) return false;
     if (exclusiveRaw()) return false;
     if (entered_ || now < lastUs_ || inhibited_ || !identity_ || !transport_.transmit ||
         cobId != 0x80 || syncArmGeneration_ == UINT32_MAX || syncConflict_ || syncOccupied_ || syncExternal_.pending ||
@@ -1834,6 +1844,10 @@ bool CanBusOwner::rpdoRouteCurrent() const noexcept {
 void CanBusOwner::finishRpdo(RpdoOutcome outcome, uint64_t now) noexcept {
     if (!rpdoOccupied_ || rpdoTerminal_)
         return;
+    // Commit the block at the first terminal. A proved-unsent report must neither
+    // create a remote hazard nor erase a previous member's unresolved one.
+    if (!rpdo_.work.startExcluded && rpdo_.transmissionPossible)
+        pendingStartGeneration_ = rpdo_.id.generation;
     rpdo_.outcome = outcome;
     rpdo_.completedUs = now;
     rpdoTerminal_ = true;
@@ -1875,6 +1889,9 @@ BusAdmission CanBusOwner::admitRpdo(const RpdoWork& work, uint64_t now, RpdoRequ
         work.frame.dlc != work.frame.payloadLength || !rpdoIdentifier(work.frame.id) || !work.nodeGeneration ||
         rpdoGeneration_ == UINT32_MAX)
         return BusAdmission::INVALID;
+    // Never let an already scheduled or externally queued pulse overtake a possible start.
+    if (!work.startExcluded && (syncArmed_ || syncOccupied_ || syncExternal_.pending || syncExternal_.blocked))
+        return BusAdmission::INHIBITED;
     if (!services_.permitsNodeWrite(work.binding.endpoint.address) ||
         !services_.permitsNodeWrite(work.frame.id & 0x7fu)) return BusAdmission::INHIBITED;
     if (inhibited_ || rpdoExternal_.pending || rpdoExternal_.blocked)
@@ -1914,9 +1931,9 @@ bool CanBusOwner::transmitRpdo(uint64_t now) noexcept {
     rpdoExternal_.rejected = !accepted;
     if (!accepted) {
         detail::add(stats_.txRejected);
+        // A false transmit return alone cannot prove that a direct handoff stayed unsent.
+        finishRpdo(rpdoHeld_ ? RpdoOutcome::REFUSED : RpdoOutcome::TRANSPORT_ERROR, now);
         rpdoHeld_ = false;
-        rpdo_.transmissionPossible = false;
-        finishRpdo(RpdoOutcome::REFUSED, now);
     }
     Diagnostic diagnostic;
     diagnostic.kind = DiagnosticKind::TX;

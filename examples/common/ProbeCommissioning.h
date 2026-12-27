@@ -60,7 +60,7 @@ struct KeptPdoIdentifiers {
     Entry entries[CAPACITY]; ///< The first count entries are in use.
     uint8_t count = 0;       ///< Entries in use, 0..CAPACITY.
 };
-/** What startRpdo needs beyond the target (prompt 61, decision 6). review.target and the declared identifiers
+/** What startRpdo needs beyond the target (prompt 61, decision 6). review.target, originalCobId, cobIdSource and the declared identifiers
  * are filled by the helper: every node of the configured SDO channels, every PDO route the services know, the
  * EDS default TPDO identifiers and other RPDO identifiers of those nodes, every identifier of the borrowed
  * KeptPdoIdentifiers on the target's bus, and the target node's live 1400..1403:01 and 1800..1803:01 words. */
@@ -217,20 +217,20 @@ class ProbeCommissioning {
      * with current qualified Pre-operational evidence and the request at once. The helper grants each transfer
      * once, as for the node setting. Nothing is saved.
      *
-     * First the request is checked (prepareRpdoConfiguration, kept by nobody) against the identifiers RpdoPlan
+     * First the request is checked (checkRpdoConfiguration, without preparing work) against the identifiers RpdoPlan
      * names without the live words; a collision with any of them refuses here, before any read. Then eight
      * reads, each under its own session operation and one-use grant: 1400..1403:01, then 1800..1803:01, each the
      * :01 word alone (CommunicationGroup::RPDO_COB_ID and TPDO_COB_ID). A failed read ends it before any write,
      * with preparationStatus. A live word with bit 29 set (a 29-bit frame) is never an 11-bit identifier and is
      * not declared; one with bit 29 clear and any of bits 11..28 set ends it before any write (ReadError::VALUE).
      * Every other live identifier is declared, enabled or not, except the RPDO being set, whose value this
-     * setting replaces. The EDS defaults stay declared, because whether 14xx:01 or 18xx:01 survives a restart is
+     * setting replaces. Its fresh SDO word supplies the old ID for invalidation. The EDS defaults stay declared, because whether 14xx:01 or 18xx:01 survives a restart is
      * not established. The final prepareRpdoConfiguration refuses a collision with a live identifier before any
      * write, as preparationStatus (ReadError::CORRELATION).
      *
      * The borrowed KeptPdoIdentifiers (attachPdoIdentifiers) is published in one copy when the request
      * succeeds: the target node's entries are replaced by its live identifiers that differ from the EDS default,
-     * and the identifier this setting writes is added for its RPDO, since every write to 14xx:01 carries it. When
+     * and both its original and requested identifiers stay reserved during the change. When
      * the setting is released, a full matching readback removes that RPDO's other entries; a setting whose
      * first write never left removes the entry this start added; any other ending keeps both, since the RPDO
      * may hold either value.

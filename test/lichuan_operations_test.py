@@ -231,6 +231,12 @@ class OperationsTests(unittest.TestCase):
         source = source[:start] + source[start:end].replace('nullptr', '"blocked"') + source[end:]
         self.assertRejected("CLI route absent or gated: stop", edits={path: source})
 
+    def test_rpdo_check_cannot_replace_post_upload_preparation(self):
+        path = "examples/common/ProbeCommissioning.cpp"
+        source = (ROOT / path).read_text()
+        self.assertRejected("CLI bridge does not call public entry prepareRpdoConfiguration",
+                            edits={path: source.replace("L::prepareRpdoConfiguration(", "L::checkRpdoConfiguration(")})
+
     def test_inventory_description_does_not_replace_native_bridge(self):
         mapping = deepcopy(self.mapping)
         self.family(mapping, "Actions")["console"][0]["implementation"] = ["examples/common/ProbeConsole.cpp"]

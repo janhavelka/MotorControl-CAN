@@ -499,8 +499,21 @@ uint16_t rpdoCommunication(const RpdoConfigurationRequest& r) {
 uint16_t rpdoMapping(const RpdoConfigurationRequest& r) {
     return uint16_t(0x1600 + r.number - 1);
 }
+bool disableOriginalFirst(const RpdoConfigurationContext& c) {
+    return !(c.review.originalCobId & 0x80000000u) && c.review.originalCobId != c.request.cobId;
+}
+bool freshOriginal(const RpdoConfigurationReview& review, const RpdoConfigurationRequest& request,
+                   uint64_t now, uint64_t age) {
+    const auto& source = review.cobIdSource;
+    return source.source == ReadSource::SDO && !source.acceptedCorrelation &&
+           sameBinding(source.binding, review.target.channel.binding) &&
+           source.nodeGeneration == review.target.nodeGeneration && source.index == rpdoCommunication(request) &&
+           source.subindex == 1 && source.earliestUs <= source.latestUs && source.latestUs <= source.deliveredUs &&
+           source.deliveredUs <= now && now - source.earliestUs <= age &&
+           !(review.originalCobId & 0x7ffff800u) && (review.originalCobId & 0x7ffu);
+}
 unsigned rpdoWrites(const RpdoConfigurationContext& c) {
-    return 6u + c.request.count;
+    return 6u + c.request.count + unsigned(disableOriginalFirst(c));
 }
 unsigned rpdoReads(const RpdoConfigurationContext& c) {
     return 4u + c.request.count;
@@ -536,12 +549,11 @@ bool rpdoDeclared(const RpdoInterfaceIdentifiers& ids, uint32_t id) {
             return true;
     return false;
 }
-// Writes in the measured TPDO1 order extended by the new identifier in the disabling write and the type and
-// event-timer writes while disabled (F-L1); reads of every written value.
+// CiA 301 section 7.5.2.35 forbids changing bits 0..29 while valid, even in the disabling write.
 RpdoItem rpdoItem(const RpdoConfigurationContext& c) {
     const RpdoConfigurationRequest& r = c.request;
     const uint16_t comm = rpdoCommunication(r), map = rpdoMapping(r);
-    const unsigned k = c.cursor;
+    unsigned k = c.cursor;
     if (c.state == PdoConfigurationState::READING_BACK) {
         if (k == 0)
             return {comm, 1, 4, r.cobId};
@@ -553,8 +565,13 @@ RpdoItem rpdoItem(const RpdoConfigurationContext& c) {
             return {map, 0, 1, r.count};
         return {map, uint8_t(k - 3), 4, r.words[k - 4]};
     }
+    if (disableOriginalFirst(c)) {
+        if (k == 0)
+            return {comm, 1, 4, 0x80000000u | c.review.originalCobId};
+        --k;
+    }
     if (k == 0)
-        return {comm, 1, 4, 0x80000000u | r.cobId}; // Disable first.
+        return {comm, 1, 4, 0x80000000u | r.cobId};
     if (k == 1)
         return {map, 0, 1, 0};
     if (k <= 1u + r.count)
@@ -633,16 +650,10 @@ void rpdoFail(RpdoConfigurationContext& c, ReadOutcome reason, uint64_t now, con
 }
 } // namespace
 
-Status prepareRpdoConfiguration(RpdoConfigurationContext& output, const AxisReservation& r,
-                                const RpdoConfigurationReview& review, const RpdoConfigurationRequest& request,
-                                const RpdoInterfaceIdentifiers& ids, CANOPEN::NmtState nmt,
-                                const CANOPEN::ObservationTime& preOp, uint32_t operation, uint64_t now,
-                                uint64_t deadline, const ReadOptions& options, uint64_t age) noexcept {
-    if (overlaps(&output, sizeof output, &r, sizeof r) || overlaps(&output, sizeof output, &review, sizeof review) ||
-        overlaps(&output, sizeof output, &request, sizeof request) ||
-        overlaps(&output, sizeof output, &ids, sizeof ids) || overlaps(&output, sizeof output, &preOp, sizeof preOp) ||
-        overlaps(&output, sizeof output, &options, sizeof options))
-        return error(ReadError::OVERLAP, "RPDO preparation overlaps input");
+Status checkRpdoConfiguration(const AxisReservation& r, const RpdoConfigurationReview& review,
+                              const RpdoConfigurationRequest& request, const RpdoInterfaceIdentifiers& ids,
+                              CANOPEN::NmtState nmt, const CANOPEN::ObservationTime& preOp, uint32_t operation,
+                              uint64_t now, uint64_t deadline, const ReadOptions& options, uint64_t age) noexcept {
     const bool scoped = review.scope == PdoConfigurationScope::ISOLATED_EXPERIMENT ||
                         review.scope == PdoConfigurationScope::FIXTURE_QUALIFIED;
     if (!validReservation(r) || (r.model != SettingsModel::CL86_C && r.model != SettingsModel::OL86_C) ||
@@ -657,6 +668,25 @@ Status prepareRpdoConfiguration(RpdoConfigurationContext& output, const AxisRese
         return error(ReadError::VALUE, "RPDO map or transmission type outside the reviewed scope");
     if (!rpdoFunctionRange(request.cobId) || rpdoDeclared(ids, request.cobId))
         return error(ReadError::CORRELATION, "RPDO identifier outside the RPDO ranges or already in use");
+    return Ok();
+}
+
+Status prepareRpdoConfiguration(RpdoConfigurationContext& output, const AxisReservation& r,
+                                const RpdoConfigurationReview& review, const RpdoConfigurationRequest& request,
+                                const RpdoInterfaceIdentifiers& ids, CANOPEN::NmtState nmt,
+                                const CANOPEN::ObservationTime& preOp, uint32_t operation, uint64_t now,
+                                uint64_t deadline, const ReadOptions& options, uint64_t age) noexcept {
+    if (overlaps(&output, sizeof output, &r, sizeof r) || overlaps(&output, sizeof output, &review, sizeof review) ||
+        overlaps(&output, sizeof output, &request, sizeof request) ||
+        overlaps(&output, sizeof output, &ids, sizeof ids) || overlaps(&output, sizeof output, &preOp, sizeof preOp) ||
+        overlaps(&output, sizeof output, &options, sizeof options))
+        return error(ReadError::OVERLAP, "RPDO preparation overlaps input");
+    const Status checked = checkRpdoConfiguration(r, review, request, ids, nmt, preOp, operation, now,
+                                                  deadline, options, age);
+    if (!checked)
+        return checked;
+    if (review.cobIdSource.earliestUs < r.acquiredUs || !freshOriginal(review, request, now, age))
+        return error(ReadError::CORRELATION, "need a fresh selected RPDO COB-ID on this binding");
     RpdoConfigurationContext c;
     c.reservation = r;
     c.review = review;
@@ -682,8 +712,9 @@ Status nextPdoConfiguration(const RpdoConfigurationContext& c, const AxisReserva
         return checked;
     PreparedRead candidate;
     if (rpdoActive(c)) {
-        if (now >= c.deadlineUs || !preOperational(live, nmt, preOp, now, c.maximumAgeUs))
-            return error(ReadError::TIME, "RPDO configuration deadline or Pre-operational evidence expired");
+        if ((!c.effectsPossible && !freshOriginal(c.review, c.request, now, c.maximumAgeUs)) ||
+            now >= c.deadlineUs || !preOperational(live, nmt, preOp, now, c.maximumAgeUs))
+            return error(ReadError::TIME, "RPDO deadline or required evidence expired");
         candidate.ready = true;
         candidate.transfer = rpdoWork(c);
     }
@@ -701,6 +732,7 @@ Status notePdoConfigurationTransmission(RpdoConfigurationContext& c, const AxisR
     if (!checked)
         return checked;
     if (c.state != PdoConfigurationState::WRITING || c.transmissionNoted || now >= c.deadlineUs ||
+        (!c.effectsPossible && !freshOriginal(c.review, c.request, now, c.maximumAgeUs)) ||
         !preOperational(live, nmt, preOp, now, c.maximumAgeUs))
         return error(ReadError::STATE, "no eligible RPDO download transmission");
     if (!c.effectsPossible) {

@@ -779,6 +779,7 @@ void rpdoHeldFrameKeepsCutoffEpochAndPriority() {
         for (uint64_t t = 6; t < 12; ++t)
             r.turn(t);
         CHECK(rpdoSubmissions(r.sdk) == 0 && r.sdk.submits == 1);
+        CHECK(!r.owner.pendingStartGeneration()); // A proved unsent frame leaves no remote hazard.
     }
     { // A boot-up while it waits: invalidated as never submitted, and never submitted afterwards.
         Rig r;
@@ -807,8 +808,10 @@ void rpdoHeldFrameKeepsCutoffEpochAndPriority() {
         O::RpdoRequestId id;
         CHECK(r.owner.admitRpdo(rpdoWork(r, 1000), 50, id) == O::BusAdmission::ACCEPTED);
         r.turn(50); // Handed off and held behind the active SDO frame.
+        CHECK(!r.owner.pendingStartGeneration() && !r.owner.armSync(0x80, 50));
         r.sdk.complete(true);
         r.turn(60); // Submitted now.
+        CHECK(r.owner.pendingStartGeneration() == id.generation && !r.owner.armSync(0x80, 60));
         CHECK(rpdoSubmissions(r.sdk) == 1);
         const uint64_t expired = r.owner.stats().txExpired;
         r.turn(155); // 105 us after the handoff, 95 us after the submission.
@@ -854,6 +857,7 @@ void rpdoHeldFrameKeepsCutoffEpochAndPriority() {
         const O::RpdoTerminal* done = r.owner.rpdoResult(id);
         CHECK(done && done->outcome == (uncertain ? O::RpdoOutcome::TRANSPORT_ERROR : O::RpdoOutcome::REFUSED));
         CHECK(done->transmissionPossible == bool(uncertain) && !done->transmissionConfirmed);
+        CHECK(r.owner.pendingStartGeneration() == (uncertain ? id.generation : 0));
         CHECK(r.sdk.attempts == 1 && r.sdk.submits == 0);
         r.turn(2);
         CHECK(r.sdk.attempts == 1); // Never repeated.

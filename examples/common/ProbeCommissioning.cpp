@@ -14,7 +14,8 @@ M::Status refused(M::ReadError reason, const char* message) {
 }
 bool quietSync(const O::CanBusOwner& owner) {
     const auto r = owner.resources();
-    return !r.syncArmed && !r.syncConflict && !r.syncPending && !r.syncTxPending;
+    return !r.syncArmed && !r.syncConflict && !r.syncPending && !r.syncTxPending &&
+           !r.rpdoPending && !owner.pendingStartGeneration();
 }
 bool sameSequence(O::SequenceId a, O::SequenceId b) {
     return a.owner == b.owner && a.slot == b.slot && a.generation == b.generation;
@@ -489,7 +490,9 @@ bool ProbeCommissioning::rpdoIdentifiers(const L::RpdoConfigurationRequest& requ
             if (!record->map.route.extended)
                 declare(record->map.route.cobId);
     const KeptPdoIdentifiers& kept = *identifiers_;
-    for (uint8_t i = 0; i < kept.count && i < KeptPdoIdentifiers::CAPACITY; ++i) {
+    if (kept.count > KeptPdoIdentifiers::CAPACITY)
+        return false;
+    for (uint8_t i = 0; i < kept.count; ++i) {
         const KeptPdoIdentifiers::Entry& entry = kept.entries[i];
         if (entry.bus != bus || (live && entry.node == node) ||
             (entry.node == node && !entry.transmit && entry.number == request.number))
@@ -530,11 +533,10 @@ M::Status ProbeCommissioning::startRpdo(const RpdoPlan& plan, uint64_t now, uint
     L::RpdoInterfaceIdentifiers ids;
     if (!rpdoIdentifiers(p.request, false, ids))
         return refused(M::ReadError::ARGUMENT, "more PDO identifiers in use than the RPDO collision check can hold");
-    // Everything known refuses here, before any read: the live words can only add to it. Kept by nobody.
+    // Check known allocations before the first upload. The live sweep can reveal more collisions.
     const M::Status checked =
-        L::prepareRpdoConfiguration(rpdo_, actual, p.review, p.request, ids, nmt.state, nmt.time,
-                                    first + RPDO_LIVE_READS, now, cutoff, p.write, p.maximumAgeUs);
-    new (static_cast<void*>(&rpdo_)) L::RpdoConfigurationContext();
+        L::checkRpdoConfiguration(actual, p.review, p.request, ids, nmt.state, nmt.time,
+                                  first + RPDO_LIVE_READS, now, cutoff, p.write, p.maximumAgeUs);
     if (!checked)
         return checked;
     rpdoPlan_ = p;
@@ -609,7 +611,7 @@ M::Status ProbeCommissioning::finishRpdoPreparation(uint64_t now) noexcept {
         if (id && id != standard) // The EDS defaults are declared anyway.
             keep(uint16_t(id), uint8_t(k % 4 + 1), transmit);
     }
-    added = keep(wanted.cobId, wanted.number, false); // Every write to 14xx:01 carries it.
+    added = keep(wanted.cobId, wanted.number, false); // Reserve both IDs until full readback.
     if (!fits)
         return failPreparation(refused(M::ReadError::ARGUMENT,
                                        "the PDO identifier list cannot take this node's live identifiers and the new one"));
@@ -738,6 +740,8 @@ M::Status ProbeCommissioning::submitRpdo(uint8_t number, L::RpdoControlword word
     work.binding = route->binding;
     work.nodeGeneration = node->route.generation;
     work.frame = frame;
+    // The checked builders above allow only a target marker or 0006/000B on the confirmed single-field map.
+    work.startExcluded = true;
     work.expiresUs = cutoff;
     O::RpdoRequestId id;
     if (owner_.admitRpdo(work, now, id) != O::BusAdmission::ACCEPTED)
@@ -858,8 +862,13 @@ M::Status ProbeCommissioning::failPreparation(const M::Status& status) noexcept 
 M::Status ProbeCommissioning::publishLiveCobId(uint64_t now) noexcept {
     L::CommunicationObservation observed;
     const M::Status published = L::getCommunication(liveRead_, current_, now, 0, observed);
-    if (published)
+    if (published) {
         liveCobIds_[prepareStep_] = observed.communication.cobIdRaw;
+        if (prepareStep_ + 1u == rpdoPlan_.request.number) {
+            rpdoPlan_.review.originalCobId = observed.communication.cobIdRaw;
+            rpdoPlan_.review.cobIdSource = observed.fields[0];
+        }
+    }
     return published;
 }
 M::Status ProbeCommissioning::servicePreparation(uint64_t now) noexcept {
@@ -1307,9 +1316,8 @@ bool ProbeCommissioning::adoptNodeBaseline(const L::NodeSettingBaseline& baselin
     baselineRetired_ = false;
     return true;
 }
-// S25: startRpdo added the request's identifier for its RPDO, since every write to 14xx:01 carries it (disabled first,
-// enabled last). Only a full matching readback shows what the RPDO holds now, so it removes that RPDO's other
-// entries; a setting whose first write never left removes the entry its start added; any other ending keeps both.
+// A partial change can leave either identifier disabled. Drop the old allocation only after
+// full readback, or the newly reserved one if no download could have left.
 void ProbeCommissioning::keepRpdo() noexcept {
     if (!identifiers_ || rpdo_.state == L::PdoConfigurationState::EMPTY)
         return; // Ended before its request: nothing was published.
