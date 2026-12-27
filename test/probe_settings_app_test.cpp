@@ -426,6 +426,192 @@ void invalidWholeCandidatesDoNotStartWork() {
     CHECK(!rig.settings.requestIo(inputs(), rig.now, DEADLINE));
     CHECK(!rig.settings.retained() && rig.session.nextOperation() == operation);
 }
+// O2 uses the full writer on a host fake. Preserve UNKNOWN so a trial cannot
+// silently become a repair of an undocumented assignment.
+L::IoSettings polarityTrial(const L::IoObservation& observed, unsigned input) {
+    CHECK(input < 3);
+    L::IoSettings candidate;
+    candidate.invertedInputs =
+        uint16_t((observed.inputPolarityRaw & L::INPUT_POLARITY_BITS) ^ (1u << input));
+    for (unsigned i = 0; i < 7; ++i)
+        candidate.functions[i] = observed.inputFunctions[i];
+    return candidate;
+}
+void checkInputUploads(const Rig& rig, unsigned first) {
+    for (unsigned sub = 0; sub <= 8; ++sub) {
+        const auto& frame = rig.wire.sent[first + sub];
+        CHECK(frame.data[0] == 0x40 && frame.data[1] == 0 && frame.data[2] == 0x24 &&
+              frame.data[3] == sub);
+    }
+}
+void checkTrialImage(const L::IoObservation& observed, uint16_t polarity) {
+    const uint16_t functions[] = {1, 2, 3, 7, 0, 5, 13};
+    CHECK(observed.ioEntries == 16 && observed.inputPolarityRaw == polarity);
+    for (unsigned i = 0; i < 7; ++i)
+        CHECK(observed.inputFunctionRaw[i] == functions[i]);
+}
+void seedTrial(Rig& rig) {
+    // Include reserved bit 7 and upper bits, other polarity bits and non-default roles.
+    rig.drive.find(0x2400, 1).raw = 0xa5c8;
+    rig.drive.find(0x2400, 5).raw = 7;
+    rig.drive.find(0x2400, 7).raw = 5;
+    rig.drive.find(0x2400, 8).raw = 13;
+}
+void checkPolarityChange(Rig& rig, unsigned input, uint16_t before, uint16_t after) {
+    const unsigned first = rig.wire.sentCount, grants = rig.authorization;
+    const auto generation = rig.current.channel.binding.configurationGeneration;
+    L::DriverContext prior;
+    L::ReadContext state;
+    rig.prerequisites(prior, state, L::DriverGroup::IO_INPUT_CONFIGURATION);
+    CHECK(rig.wire.sentCount == first + 14 && rig.authorization == grants + 9);
+    checkInputUploads(rig, first);
+    L::IoObservation observed;
+    CHECK(L::getIo(prior, rig.current, rig.now, AGE, observed));
+    checkTrialImage(observed, before);
+    CHECK(rig.services.configurationEligible(0, rig.current.channel.binding, rig.now));
+    CHECK(rig.settings.requestIo(polarityTrial(observed, input), rig.now, DEADLINE));
+    const auto& result = rig.settings.context();
+    CHECK(result.changed == 2 && result.requested[1] == after);
+    rig.finish();
+    CHECK(result.state == L::SettingsState::SUCCEEDED && result.confirmed == 2 &&
+          result.effectsPossible && !result.uncertain && result.acknowledgedUs[1]);
+    CHECK(rig.wire.sentCount == first + 24 && rig.authorization == grants + 18);
+    const uint8_t bytes[] = {0x2b, 0, 0x24, 1, uint8_t(after), uint8_t(after >> 8), 0, 0};
+    CHECK(!std::memcmp(rig.wire.sent[first + 14].data, bytes, sizeof bytes));
+    checkInputUploads(rig, first + 15);
+    CHECK(rig.current.channel.binding.configurationGeneration == generation + 1);
+    CHECK(!L::getIo(prior, rig.current, rig.now, AGE, observed));
+    CHECK(L::getIo(result, result.reservation, rig.current, rig.now, AGE, observed));
+    checkTrialImage(observed, after);
+    CHECK(rig.settings.finishBinding(rig.now) && rig.settings.release());
+}
+void trialAndRestoreOnePolarity() {
+    const unsigned inputsInOrder[] = {1, 2, 0};
+    for (unsigned input : inputsInOrder) {
+        Rig rig;
+        seedTrial(rig);
+        const uint16_t baseline = 0xa5c8;
+        const uint16_t trial = uint16_t(baseline | (1u << input));
+        checkPolarityChange(rig, input, baseline, trial);
+        // Verify a fresh image before preparing a distinct return on the new generation.
+        checkPolarityChange(rig, input, trial, baseline);
+        CHECK(rig.drive.downloads == 2 && rig.drive.uploads == 46 && rig.wire.settingsGuards == 2);
+    }
+}
+void refusedPolarityTrials() {
+    enum Case { STALE, UNKNOWN_CANDIDATE, UNKNOWN_BASELINE, INELIGIBLE };
+    const Case cases[] = {STALE, UNKNOWN_CANDIDATE, UNKNOWN_BASELINE, INELIGIBLE};
+    for (Case reason : cases) {
+        Rig rig;
+        if (reason == UNKNOWN_BASELINE)
+            rig.drive.find(0x2400, 5).raw = 99;
+        L::DriverContext prior;
+        L::ReadContext state;
+        rig.read(prior, L::DriverGroup::IO_INPUT_CONFIGURATION);
+        L::IoObservation observed;
+        CHECK(L::getIo(prior, rig.current, rig.now, AGE, observed));
+        L::IoSettings candidate = polarityTrial(observed, 1);
+        if (reason == UNKNOWN_BASELINE)
+            CHECK(observed.inputFunctionRaw[3] == 99 &&
+                  candidate.functions[3] == L::InputFunction::UNKNOWN);
+        if (reason == UNKNOWN_CANDIDATE)
+            candidate.functions[6] = static_cast<L::InputFunction>(14);
+        if (reason == STALE)
+            rig.now += AGE + 1; // Age only the configuration. Acquire fresh stopped state below.
+        rig.readState(state);
+        CHECK(rig.settings.setPrerequisites(prior, state, nullptr, L::SettingsModel::CL86_C,
+                                            options(), AGE));
+        if (reason == INELIGIBLE) {
+            CHECK(rig.services.setServiceAge(0, 1, rig.now));
+            rig.now += 2; // The last SDO reply can qualify service even after heartbeat expiry.
+        }
+        CHECK(rig.services.configurationEligible(0, rig.current.channel.binding, rig.now) ==
+              (reason != INELIGIBLE));
+        const auto operation = rig.session.nextOperation();
+        const auto status = rig.settings.requestIo(candidate, rig.now, DEADLINE);
+        CHECK(!status);
+        if (reason == INELIGIBLE) {
+            CHECK(status.code == M::Err::UNSUPPORTED);
+            CHECK(status.detail == int32_t(M::ReadError::TARGET));
+        } else {
+            const auto error = reason == STALE ? M::ReadError::STATE : M::ReadError::VALUE;
+            CHECK(status.detail == int32_t(error));
+        }
+        rig.turn();
+        CHECK(!rig.settings.retained() && rig.session.nextOperation() == operation);
+        CHECK(rig.wire.sentCount == 14 && !rig.wire.settingsGuards && !rig.drive.downloads &&
+              rig.authorization == 9);
+    }
+}
+void failedPolarityTrialsStayRetained() {
+    enum Failure { LOST_ACK, MISMATCH, LOST_RESTORE_ACK, RESTORE_MISMATCH };
+    const Failure cases[] = {LOST_ACK, MISMATCH, LOST_RESTORE_ACK, RESTORE_MISMATCH};
+    for (Failure failure : cases) {
+        Rig rig;
+        seedTrial(rig);
+        const bool restore = failure == LOST_RESTORE_ACK || failure == RESTORE_MISMATCH;
+        const bool lost = failure == LOST_ACK || failure == LOST_RESTORE_ACK;
+        if (restore)
+            checkPolarityChange(rig, 1, 0xa5c8, 0xa5ca);
+        const uint16_t before = restore ? 0xa5ca : 0xa5c8;
+        const uint16_t after = restore ? 0xa5c8 : 0xa5ca;
+        const unsigned first = rig.wire.sentCount, grants = rig.authorization;
+        const unsigned downloads = rig.drive.downloads;
+        L::DriverContext prior;
+        L::ReadContext state;
+        rig.prerequisites(prior, state, L::DriverGroup::IO_INPUT_CONFIGURATION);
+        L::IoObservation observed;
+        CHECK(L::getIo(prior, rig.current, rig.now, AGE, observed));
+        checkTrialImage(observed, before);
+        if (lost) {
+            rig.drive.lostIndex = 0x2400;
+            rig.drive.lostSubindex = 1;
+            rig.drive.lostDownload = true;
+        }
+        CHECK(rig.settings.requestIo(polarityTrial(observed, 1), rig.now, DEADLINE));
+        const auto& result = rig.settings.context();
+        if (!lost) {
+            for (unsigned i = 0; i < 100 && result.state == L::SettingsState::WRITING; ++i)
+                rig.progress();
+            CHECK(result.state == L::SettingsState::READING_BACK && result.confirmed == 2);
+            CHECK(rig.drive.find(0x2400, 1).raw == after);
+            rig.drive.find(0x2400, 1).raw = before; // Contradict the acknowledged word.
+        }
+        rig.finish();
+        CHECK(result.state == L::SettingsState::FAILED && result.effectsPossible);
+        CHECK(result.evidence.transfer.index == 0x2400 && result.evidence.transfer.subindex == 1);
+        CHECK(!L::getIo(result, result.reservation, rig.current, rig.now, AGE, observed));
+        if (lost) {
+            CHECK(result.evidence.transfer.direction == C::SdoDirection::DOWNLOAD);
+            CHECK(result.evidence.transmissionPossible);
+            CHECK(result.outcome == M::ReadOutcome::SERVICE_TIMEOUT && result.uncertain &&
+                  !result.confirmed && !result.evidence.protocolAcknowledged);
+            CHECK(rig.drive.find(0x2400, 1).raw == after && !rig.settings.finishBinding(rig.now));
+            CHECK(rig.authorization == grants + 9);
+        } else {
+            CHECK(result.evidence.transfer.direction == C::SdoDirection::UPLOAD);
+            CHECK(result.outcome == M::ReadOutcome::REPLY_ERROR && !result.uncertain &&
+                  result.confirmed == 2 && result.acknowledgedUs[1]);
+            CHECK(result.readback.read.values[1].raw == before && result.requested[1] == after);
+            CHECK(rig.authorization == grants + 11);
+        }
+        CHECK(rig.wire.sentCount == first + (lost ? 16u : 17u));
+        const Saved<L::DriverSettingsContext> saved(result);
+        for (unsigned i = 0; i < 10; ++i)
+            rig.progress();
+        saved.unchanged(result);
+        CHECK(rig.settings.retained() && rig.drive.downloads == downloads + 1);
+        CHECK(rig.wire.sentCount == first + 17);
+        if (lost) {
+            // The timeout abort and the owner's drain marker do not reconcile the write.
+            const uint8_t abort[] = {0x80, 0, 0x24, 1, 0, 0, 4, 5};
+            const uint8_t marker[] = {0x40, 0, 0x10, 0, 0, 0, 0, 0};
+            CHECK(!std::memcmp(rig.wire.sent[first + 15].data, abort, sizeof abort));
+            CHECK(!std::memcmp(rig.wire.sent[first + 16].data, marker, sizeof marker));
+            CHECK(rig.owner.stats().markers == 1);
+        }
+    }
+}
 void explicitSelectorRoundTripAndBindingFollow() {
     Rig rig;
     L::DriverContext prior;
@@ -1030,6 +1216,19 @@ void sampledAssignmentsUseTheSelectedFirmwareAxis() {
         fixture.record(8, "existing motion input");
         CHECK(!rig.drive.downloads);
 
+        if (function == 1) {
+            const unsigned sent = rig.wire.sentCount;
+            fixture.command("@84 io assign 0 1 1"); // Same function, opposite polarity.
+            fixture.drain();
+            fixture.record(84, "existing motion input");
+            fixture.command("@85 io wiring 0 unconnected");
+            fixture.drain();
+            fixture.record(85, "\"wiring\":\"unconnected\"");
+            fixture.command("@86 io assign 0 1 1");
+            fixture.drain();
+            fixture.record(86, "existing motion input");
+            CHECK(rig.wire.sentCount == sent && rig.drive.find(0x2400, 2).raw == 1);
+        }
         if (function == 6) {
             rig.now += 1000001; // The configuration remains fresh but the state no longer qualifies.
             fixture.command("@81 io assign 3 6 1");
@@ -1078,6 +1277,9 @@ void settingsEpochKeepsFaultEvidence() {
 } // namespace
 int main() {
     invalidWholeCandidatesDoNotStartWork();
+    trialAndRestoreOnePolarity();
+    refusedPolarityTrials();
+    failedPolarityTrialsStayRetained();
     explicitSelectorRoundTripAndBindingFollow();
     partialAcknowledgementRetainsUnknownEffect();
     acknowledgementDoesNotHideReadbackFailure();

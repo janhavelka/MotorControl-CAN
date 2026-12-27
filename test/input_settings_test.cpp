@@ -202,6 +202,30 @@ void checkedRestoration() {
     CHECK(f.writes == 8 && f.snapshot.currentTarget.channel.binding.configurationGeneration == 12);
 }
 
+void protectedInputsStayOutsideEditAndRestore() {
+    for (uint8_t input = 0; input < 3; ++input) {
+        Fixture f;
+        // Even an undefined, inactive terminal cannot be edited below DI3.
+        f.words[2 + input] = 0;
+        f.capture();
+        const Saved<L::InputSettingsSnapshot> baseline(f.snapshot);
+        const Saved<L::DriverSettingsContext> original(f.edit);
+        CHECK(f.prepare(function(input, 1)).detail == int32_t(M::ReadError::ARGUMENT));
+        CHECK(f.prepare(polarity(input, 1)).detail == int32_t(M::ReadError::ARGUMENT));
+        baseline.unchanged(f.snapshot);
+        original.unchanged(f.edit);
+
+        // A polarity change made outside this helper cannot be passed off as its own edit.
+        auto foreign = f.snapshot;
+        foreign.confirmed.invertedInputs |= uint16_t(1u << input);
+        auto restore = function(6, 7);
+        const Saved<L::InputEdit> sentinel(restore);
+        bool changed = true;
+        CHECK(!L::nextInputRestore(foreign, restore, changed) && changed);
+        sentinel.unchanged(restore);
+    }
+}
+
 void policyAndProvenance() {
     {
         Fixture held;
@@ -221,6 +245,7 @@ void policyAndProvenance() {
     CHECK(!f.prepare(function(1, 0)) && !f.prepare(polarity(2, 1)));
     CHECK(!f.prepare(function(7, 1)) && !f.prepare(polarity(5, 2)));
     CHECK(!f.prepare(polarity(4, 0))); // Even a no-op polarity request is only for undefined DI.
+    CHECK(!f.prepare(polarity(6, 1))); // DI6 has a user function.
     CHECK(!f.prepare(function(5, 4)) && !f.prepare(function(5, 5)) && !f.prepare(function(5, 6)));
     CHECK(!f.prepare(function(5, 14)) && !f.prepare(function(5, 3), 1));
     f.reservation.model = L::SettingsModel::OL86_C;
@@ -290,6 +315,7 @@ void failedTerminals() {
 
 int main() {
     checkedRestoration();
+    protectedInputsStayOutsideEditAndRestore();
     policyAndProvenance();
     failedTerminals();
     std::printf("input settings: %u checks passed\n", checks);

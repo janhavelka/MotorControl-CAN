@@ -1367,6 +1367,7 @@ void switchReadinessConsoleUsesCheckedEvidence() {
     contains(read, "\"outcome\":\"SUCCESS\"");
     CHECK(r.wire.sentCount == 3);
     const std::string report = r.command("@4304 io inputs");
+    contains(report, "\"wiring\":[0,0,0,0,0,0,0]");
     contains(report, "\"functions\":[1,0,0,0,0,0,0]");
     contains(report, "\"effective_2101\":8");
     contains(report, "\"level_age_us\":\"");
@@ -1375,6 +1376,15 @@ void switchReadinessConsoleUsesCheckedEvidence() {
     const std::string refused = r.command("@4306 home check 29");
     contains(refused, "\"ok\":false");
     contains(refused, "DI0");
+    contains(r.command("@4312 io wiring 0 unconnected"), "\"ok\":true");
+    const std::string open = r.command("@4313 io inputs");
+    contains(open, "\"wiring\":[1,0,0,0,0,0,0]");
+    contains(open, "\"functions\":[1,0,0,0,0,0,0]");
+    contains(open, "\"polarity\":0");
+    contains(open, "\"effective_2101\":8");
+    const std::string unwired = r.command("@4314 home check 29");
+    contains(unwired, "\"ok\":false");
+    contains(unwired, "DI0");
     contains(r.command("@4310 io wiring 0 connected"), "\"ok\":true");
     const std::string home = r.command("@4311 home check 29");
     contains(home, "\"inputs_ready\":true");
