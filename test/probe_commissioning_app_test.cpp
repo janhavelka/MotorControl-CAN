@@ -2150,6 +2150,58 @@ void rpdoOversizedPeerList() {
     CHECK(!r.commissioning.startRpdo(plan, r.now, DEADLINE));
     CHECK(!r.wire.sentCount && !r.commissioning.active() && kept.count == E::KeptPdoIdentifiers::CAPACITY + 1);
 }
+void rpdoQueuedTrial() {
+    for (unsigned scenario = 0; scenario < 4; ++scenario) {
+        ConsoleFixture fixture;
+        auto& r = fixture.rig;
+        auto plan = rpdoPlan(r, 4, 0x501);
+        plan.maximumAgeUs = 100;
+        plan.review.shutdownTrialRecord = 17;
+        plan.request.transmissionType = 1;
+        CHECK(r.commissioning.startRpdo(plan, r.now, DEADLINE));
+        for (unsigned i = 0; i < 200; ++i) {
+            r.tick();
+            CHECK(r.commissioning.service(r.now));
+            if (r.drive.uploads == 8 && r.owner.resources().queued)
+                break;
+        }
+        CHECK(r.drive.uploads == 8 && !r.drive.downloads && r.owner.resources().queued);
+        const auto& c = *r.commissioning.rpdo();
+        if (scenario == 0) {
+            // A transport can hold the download after preflight, before SDK submission.
+            r.wire.autoReport = false;
+            CHECK(r.owner.service(++r.now, OwnerRig::budget()));
+            CHECK(r.wire.sentCount == 9);
+            const auto id = r.wire.ids[8].sdo;
+            CHECK(r.services.holdHandoff(id));
+            const auto* held = r.services.heldDownload(id);
+            const auto expiry = c.review.cobIdSource.earliestUs + c.maximumAgeUs + 1;
+            CHECK(held && held->deadlineUs == expiry && r.services.canTransmit(id, expiry - 1));
+            CHECK(!r.services.canTransmit(id, expiry));
+            CHECK(r.commissioning.trialAllowsDownload(*held));
+            CHECK(r.owner.armSync(0x80, r.now) && !r.commissioning.trialAllowsDownload(*held));
+            continue;
+        }
+        if (scenario == 1) {
+            CHECK(r.owner.armSync(0x80, r.now));
+        } else if (scenario == 2) {
+            r.wire.push(OwnerRig::frame(0x80, 0), r.now + 1);
+        } else {
+            O::RpdoWork raw;
+            raw.binding = r.current.channel.binding;
+            raw.nodeGeneration = r.current.nodeGeneration;
+            raw.frame = OwnerRig::frame(0x501, 2);
+            raw.frame.data[0] = 0x1f;
+            raw.expiresUs = DEADLINE;
+            O::RpdoRequestId ticket;
+            CHECK(r.owner.admitRpdo(raw, r.now, ticket) == O::BusAdmission::ACCEPTED);
+        }
+        r.tick();
+        CHECK(!r.drive.downloads && !c.effectsPossible);
+        CHECK(r.commissioning.service(r.now));
+        CHECK(!r.commissioning.active() && !c.confirmedStep && !c.effectsPossible);
+    }
+}
 void rpdoExpiredDuringSweep() {
     ConsoleFixture fixture;
     auto& r = fixture.rig;
@@ -2615,6 +2667,7 @@ int main() {
     consoleRpdoTargetInspection();
     rpdoSendAfterBootupIsRefused();
     rpdoTrialNeedsNoPendingStart();
+    rpdoQueuedTrial();
     rpdoOversizedPeerList();
     rpdoExpiredDuringSweep();
     rpdoChangedIdFailure();

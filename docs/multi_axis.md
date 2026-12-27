@@ -97,11 +97,12 @@ measured 220–240 ms between visible starts in one independently commanded run.
 Synchronous RPDO start, M09 map and partial effects, and Q28 remote pending-trigger
 withdrawal remain open. Neither a host generation nor a SYNC counter closes them.
 
-A shared quick-stop RPDO is also gated by M09. The retained EDS default mapping
-is not controlword-only, so sending two bytes to it would not implement the
-proposed stop. No shared-RPDO sender is exposed until the exact mapping and
-applicable firmware procedure are reviewed and qualified. Per-axis stops remain
-available independently of that experiment.
+**M16 remains closed.** A shared quick-stop RPDO would need a deliberately
+shared, independently verified controlword-only map on both receivers.
+The current collision check rejects duplicate allocations. Keep it enabled.
+Neither the live eight-byte RPDO1 nor the one-node RPDO4 experiment provides
+such a route. [P4](reports/P4.md#stops-and-m16) distinguishes the two
+per-axis results from shared-frame delivery and physical stopping times.
 
 `StopLine` (prompt 62) replaced the stateless `WiredStopOutput`. It is the example
 firmware side of an energized-to-run stop line with a watchdog pulse and an optional

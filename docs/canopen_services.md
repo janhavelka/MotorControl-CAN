@@ -1017,17 +1017,31 @@ given the same identifier, whichever helper or tool set the first. A list that c
 and the new one (`KeptPdoIdentifiers::CAPACITY`, 16) ends the setting before any write. Defaults stay declared
 because whether `14xx:01` survives a restart is not established. The helper reads only the node it sets: an
 identifier another tool set on another node is known only when the application adds it to the list as that node's
-entry. The writes follow the measured TPDO1
-order (disable the COB-ID, clear sub0, write the entry, write sub0, enable), extended by writes the TPDO1
-measurement did not include: the disabling write already carries the new identifier with bit 31 set (the TPDO1
-step disabled the original identifier), and the transmission type (14xx:02) and event timer (14xx:05) are written
-while the RPDO is disabled, before the enable. Every written value is read back; a mismatch
-fails the sequence. Nothing is saved, and a lost reply stays uncertain and is never resent.
+entry. Inventory every peer before commissioning. The example list is local to this
+boot and cannot discover a peer's custom allocations.
+
+Use `checkRpdoConfiguration` for the preliminary check. It prepares no work.
+For `prepareRpdoConfiguration`, keep the reservation continuously and copy
+`getCommunication`'s selected `RPDO_COB_ID` result into the review.
+`originalCobId` takes `communication.cobIdRaw` and `cobIdSource` takes
+`fields[0]`. The selected word must have a nonzero standard ID with only
+bit 31 optionally set. The exact binding, configuration, node epoch and
+SDO interval must still match. Budget the first download and reply within
+`maximumAgeUs` of that upload's admission, including any adapter queue delay.
+
+For a valid changed ID the first download sets bit 31 **on the original ID**
+(CiA 301 v4.2.0 §7.5.2.35). Once acknowledged, write the new ID with bit
+31 set. For the same ID or an already invalid route, start with that latter
+write. With the RPDO disabled, clear the mapping count, write the entry,
+set count 1, set transmission type and event timer, then enable. That takes
+eight or seven downloads respectively. Compare all five final uploads
+(`14xx:01/02/05`, `16xx:00/01`). On failure retain the last confirmed step,
+failed step, acknowledgements and possible effects. No save, rollback or replay.
 
 `prepareRpdoControlword` builds the one frame (the stored COB-ID, length 2, the word little-endian) only from a
 confirmed controlword-only readback on the current binding, and only for `0006` or `000B`. By its generic
-CiA 402 meaning `0006` (Shutdown) disables the drive and is not a stop; this drive's reaction to it by RPDO is
-unmeasured. The caller passes the
+CiA 402 meaning `0006` requests Shutdown. Only the isolated type-1 trial below
+demonstrated a response on node 1. Do not use this as a moving stop. The caller passes the
 actual current node epoch, which must equal the setting's, and checks that the setting's reservation is still
 held, so a boot-up after the setting refuses the frame. The drive's own RPDO1 maps 6040, 6060, 6098 and 607A
 and is never used. The owner sends it as the one-shot kind `TransportTxId::Kind::RPDO` (`CanBusOwner::admitRpdo`),
@@ -1044,12 +1058,12 @@ confirmed RPDO4 configuration and a response to asynchronous 000B on a stationar
 enabled drive. Timer behavior remains open. The [type-1 Shutdown trial](sync.md#shutdown-trial)
 has a separate preparation path and cannot transmit 000B or a start edge.
 
-The setting does not require a released drive (backlog S24, decided 2026-12-16). CiA 301 confines a PDO
-communication or mapping change to Pre-operational with the PDO disabled, and `prepareRpdoConfiguration`
-enforces both. A node processes no PDO in Pre-operational, so the RPDO's deadline monitoring (event timer) can
-run only after a separate explicit NMT Start. CiA 301 names EMCY `8250` (RPDO timeout) and leaves the reaction
-to the device, so until R2 measures it the established choice is event timer 0, which turns deadline monitoring
-off.
+This profile requires Pre-operational for these edits and disables the PDO
+before remapping. CiA 301 also describes dynamic mapping where supported.
+The ordinary setting has no drive-release prerequisite. The isolated trials
+have their own safety conditions. At protocol level zero disables the timer.
+The CL86-C receiver's actual timer behavior, including any event or action
+on host loss, remains unverified. Never use a timer value to infer withdrawal.
 
 ## Local settings epoch transition
 

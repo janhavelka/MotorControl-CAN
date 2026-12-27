@@ -75,6 +75,12 @@ frame that never reached submission retains its earlier deadline or
 invalidation result. If retirement fails, the original handoff stays
 tracked for its report or controller recovery.
 
+A rejected direct RPDO handoff without proof of non-submission retains
+`TRANSPORT_ERROR` and possible delivery. A definitely unsent rejection
+retains `REFUSED`. An affirmative controller report takes precedence over
+a contradictory unsent flag. [Remote start withdrawal](sync.md#buffered-rpdo-starts-remain-gated)
+is a separate requirement that survives local retirement.
+
 Two channels for one physical peer are synthetic ownership contrasts, not a
 claim that Lichuan provides a second server. The retained
 [prompt-6 proof](../experiments/api_ownership/README.md) stays test-only; its

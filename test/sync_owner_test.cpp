@@ -194,6 +194,34 @@ void busOffRecoveryDoesNotRearm() {
     CHECK(!r.owner.syncArmed());
 }
 // Host transport injection only. No CL86-C builder admits a start edge.
+void rpdoExclusionAndTime() {
+    Rig r;
+    O::RpdoWork work;
+    work.binding = OwnerRig::route().binding;
+    work.nodeGeneration = 11;
+    work.frame = OwnerRig::frame(0x501, 2);
+    work.frame.data[0] = 0x1f;
+    work.expiresUs = 100;
+    O::RpdoRequestId ticket;
+    CHECK(r.owner.admitRpdo(work, 50, ticket) == O::BusAdmission::ACCEPTED);
+    CHECK(!r.owner.service(49, OwnerRig::budget()) && !r.wire.sentCount);
+    r.wire.push(OwnerRig::frame(0x80, 0), 51);
+    r.turn(51);
+    const auto* refused = r.owner.rpdoResult(ticket);
+    CHECK(r.owner.syncConflict() && refused && refused->outcome == O::RpdoOutcome::INVALIDATED);
+    CHECK(!refused->transmissionPossible && !r.wire.sentCount && r.owner.releaseRpdo(ticket));
+    CHECK(r.owner.admitRpdo(work, 52, ticket) == O::BusAdmission::INHIBITED);
+    work.frame.data[0] = 6;
+    work.syncPolicy = O::RpdoSyncPolicy::ISOLATED_TRIAL;
+    CHECK(r.owner.admitRpdo(work, 52, ticket) == O::BusAdmission::INHIBITED);
+    work.frame.data[0] = 0x0b;
+    work.syncPolicy = O::RpdoSyncPolicy::ASYNCHRONOUS;
+    CHECK(r.owner.admitRpdo(work, 52, ticket) == O::BusAdmission::ACCEPTED);
+    r.turn(53);
+    r.turn(54);
+    CHECK(r.wire.sentCount == 1 && r.wire.sent[0].data[0] == 0x0b);
+    CHECK(r.owner.releaseRpdo(ticket) && !r.owner.pendingStartGeneration());
+}
 void uncertainHandoffBlocksSync() {
     Rig r;
     r.wire.autoReport = r.wire.retirement = r.wire.accept = false;
@@ -517,6 +545,7 @@ int main() {
     deadlineAndRetirement();
     conflictBoundsAndResolution();
     busOffRecoveryDoesNotRearm();
+    rpdoExclusionAndTime();
     uncertainHandoffBlocksSync();
     contradictoryReportCannotClearPossibleStart();
     lostMemberKeepsSyncClosed();

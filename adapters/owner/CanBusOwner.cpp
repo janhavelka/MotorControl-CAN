@@ -1666,7 +1666,9 @@ bool CanBusOwner::confirmRpdoRetirement(RpdoRequestId last, uint32_t evidenceId,
     return true;
 }
 bool CanBusOwner::armSync(uint32_t cobId, uint64_t now) noexcept {
-    if (pendingStartGeneration_ || (rpdoOccupied_ && !rpdoTerminal_ && !rpdo_.work.startExcluded)) return false;
+    if (pendingStartGeneration_ || (rpdoOccupied_ && !rpdoTerminal_ &&
+                                    rpdo_.work.syncPolicy != RpdoSyncPolicy::ASYNCHRONOUS))
+        return false;
     if (exclusiveRaw()) return false;
     if (entered_ || now < lastUs_ || inhibited_ || !identity_ || !transport_.transmit ||
         cobId != 0x80 || syncArmGeneration_ == UINT32_MAX || syncConflict_ || syncOccupied_ || syncExternal_.pending ||
@@ -1832,12 +1834,14 @@ bool CanBusOwner::observeSync(const ReceivedFrame& frame, uint64_t now) noexcept
 bool CanBusOwner::validRpdo(RpdoRequestId id) const noexcept {
     return rpdoOccupied_ && id.owner == this && id.generation && id.generation == rpdo_.id.generation;
 }
-bool CanBusOwner::rpdoRouteCurrent() const noexcept {
+bool CanBusOwner::rpdoRouteCurrent(const RpdoWork& work) const noexcept {
+    if (work.syncPolicy != RpdoSyncPolicy::ASYNCHRONOUS && syncConflict_)
+        return false;
     for (unsigned i = 0; i < C::SdoClient::CHANNELS; ++i) {
         const auto* route = services_.channel(uint8_t(i));
         const auto* node = services_.node(uint8_t(i));
-        if (route && node && MotorControlCAN::sameBinding(route->binding, rpdo_.work.binding))
-            return !node->exhausted && node->route.generation == rpdo_.work.nodeGeneration;
+        if (route && node && MotorControlCAN::sameBinding(route->binding, work.binding))
+            return !node->exhausted && node->route.generation == work.nodeGeneration;
     }
     return false;
 }
@@ -1846,7 +1850,7 @@ void CanBusOwner::finishRpdo(RpdoOutcome outcome, uint64_t now) noexcept {
         return;
     // Commit the block at the first terminal. A proved-unsent report must neither
     // create a remote hazard nor erase a previous member's unresolved one.
-    if (!rpdo_.work.startExcluded && rpdo_.transmissionPossible)
+    if (rpdo_.work.syncPolicy == RpdoSyncPolicy::POSSIBLE_START && rpdo_.transmissionPossible)
         pendingStartGeneration_ = rpdo_.id.generation;
     rpdo_.outcome = outcome;
     rpdo_.completedUs = now;
@@ -1857,14 +1861,14 @@ void CanBusOwner::finishRpdo(RpdoOutcome outcome, uint64_t now) noexcept {
 void CanBusOwner::expireRpdo(uint64_t now) noexcept {
     if (!rpdoOccupied_ || rpdoTerminal_)
         return;
-    if (inhibited_ || !rpdoRouteCurrent())
+    if (inhibited_ || !rpdoRouteCurrent(rpdo_.work))
         finishRpdo(RpdoOutcome::INVALIDATED, now); // transmissionPossible says whether it was submitted.
     else if ((!rpdoHanded_ || rpdoHeld_) && now >= rpdo_.work.expiresUs)
         finishRpdo(RpdoOutcome::MISSED_DEADLINE, now);
 }
 bool CanBusOwner::canTransmitRpdo(RpdoRequestId id, uint64_t now) const noexcept {
     return validRpdo(id) && !rpdoTerminal_ && !inhibited_ && now >= lastUs_ && now < rpdo_.work.expiresUs &&
-           rpdoRouteCurrent();
+           rpdoRouteCurrent(rpdo_.work);
 }
 bool CanBusOwner::holdRpdoHandoff(RpdoRequestId id) noexcept {
     if (!rpdoHandoffCallback_ || !validRpdo(id) || rpdoTerminal_ || !rpdoHanded_ || !rpdoExternal_.pending ||
@@ -1887,10 +1891,16 @@ BusAdmission CanBusOwner::admitRpdo(const RpdoWork& work, uint64_t now, RpdoRequ
     if (entered_ || now < lastUs_ || now >= work.expiresUs || !MotorControlCAN::validateFrame(work.frame) ||
         work.frame.extended || work.frame.rtr || work.frame.fd || !work.frame.dlc || work.frame.dlc > 8 ||
         work.frame.dlc != work.frame.payloadLength || !rpdoIdentifier(work.frame.id) || !work.nodeGeneration ||
-        rpdoGeneration_ == UINT32_MAX)
+        rpdoGeneration_ == UINT32_MAX || work.syncPolicy > RpdoSyncPolicy::ASYNCHRONOUS ||
+        overlap(&output, sizeof output, this, sizeof *this) ||
+        overlap(&output, sizeof output, &services_, sizeof services_) ||
+        overlap(&output, sizeof output, &work, sizeof work))
         return BusAdmission::INVALID;
     // Never let an already scheduled or externally queued pulse overtake a possible start.
-    if (!work.startExcluded && (syncArmed_ || syncOccupied_ || syncExternal_.pending || syncExternal_.blocked))
+    if (work.syncPolicy != RpdoSyncPolicy::ASYNCHRONOUS &&
+        (syncArmed_ || syncConflict_ || syncOccupied_ || syncExternal_.pending || syncExternal_.blocked))
+        return BusAdmission::INHIBITED;
+    if (work.syncPolicy == RpdoSyncPolicy::ISOLATED_TRIAL && pendingStartGeneration_)
         return BusAdmission::INHIBITED;
     if (!services_.permitsNodeWrite(work.binding.endpoint.address) ||
         !services_.permitsNodeWrite(work.frame.id & 0x7fu)) return BusAdmission::INHIBITED;
@@ -1898,6 +1908,9 @@ BusAdmission CanBusOwner::admitRpdo(const RpdoWork& work, uint64_t now, RpdoRequ
         return BusAdmission::INHIBITED;
     if (rpdoOccupied_)
         return BusAdmission::RESULTS_FULL;
+    if (!rpdoRouteCurrent(work))
+        return BusAdmission::INVALID;
+    lastUs_ = now;
     RpdoTerminal next;
     next.id.owner = this;
     next.id.generation = ++rpdoGeneration_;
@@ -1906,10 +1919,6 @@ BusAdmission CanBusOwner::admitRpdo(const RpdoWork& work, uint64_t now, RpdoRequ
     rpdo_ = next;
     rpdoOccupied_ = true;
     rpdoTerminal_ = rpdoHanded_ = rpdoHeld_ = false;
-    if (!rpdoRouteCurrent()) {
-        rpdoOccupied_ = false; // Nothing admitted for a route that is not current.
-        return BusAdmission::INVALID;
-    }
     output = rpdo_.id;
     return BusAdmission::ACCEPTED;
 }

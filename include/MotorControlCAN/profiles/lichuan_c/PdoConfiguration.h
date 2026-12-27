@@ -435,7 +435,8 @@ Status checkRpdoConfiguration(const AxisReservation& reservation, const RpdoConf
  * @param[in] deadlineUs Exclusive immutable overall cutoff after nowUs.
  * @param[in] options Nonzero service budgets.
  * @param[in] maximumAgeUs Inclusive nonzero age limit for Pre-operational evidence and the
- * original COB-ID (from service admission through first possible download TX), in microseconds.
+ * original COB-ID, in microseconds. The first download and its reply must fit within
+ * the original word's age limit measured from upload admission, even after adapter staging.
  * @return OK; otherwise INVALID_CONFIG with ReadError::OVERLAP, ARGUMENT (number, scope, records,
  * reservation, NMT evidence, deadline, budgets or more than RPDO_DECLARED_PDO_IDS declared identifiers), VALUE
  * for any other mapping, count, transmission type or trial condition, or

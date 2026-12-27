@@ -505,7 +505,8 @@ bool disableOriginalFirst(const RpdoConfigurationContext& c) {
 bool freshOriginal(const RpdoConfigurationReview& review, const RpdoConfigurationRequest& request,
                    uint64_t now, uint64_t age) {
     const auto& source = review.cobIdSource;
-    return source.source == ReadSource::SDO && !source.acceptedCorrelation &&
+    return source.source == ReadSource::SDO && !source.acceptedCorrelation && !source.captureKnown &&
+           !source.mappingGeneration && !source.cobId && !source.evidenceId &&
            sameBinding(source.binding, review.target.channel.binding) &&
            source.nodeGeneration == review.target.nodeGeneration && source.index == rpdoCommunication(request) &&
            source.subindex == 1 && source.earliestUs <= source.latestUs && source.latestUs <= source.deliveredUs &&
@@ -594,6 +595,12 @@ CANOPEN::SdoTransfer rpdoWork(const RpdoConfigurationContext& c) {
 
     t.responseTimeoutUs = c.options.responseTimeoutUs;
     t.step = rpdoStep(c);
+    // A held handoff can reach the SDK later than the owner preflight. Bound the first
+    // transfer, including its reply, by the original observation's inclusive age limit.
+    // Derive it from the step so a TX notice cannot change the expected terminal.
+    const uint64_t first = c.review.cobIdSource.earliestUs;
+    if (t.step == 1 && c.maximumAgeUs < c.deadlineUs - first)
+        t.deadlineUs = first + c.maximumAgeUs + 1;
     t.index = item.index;
     t.subindex = item.subindex;
     t.size = item.width;
@@ -755,7 +762,7 @@ Status advancePdoConfiguration(RpdoConfigurationContext& c, const AxisReservatio
     if (!rpdoActive(c))
         return error(ReadError::STATE, "RPDO configuration already terminal");
     if (!CANOPEN::sameSdoWork(e.transfer, rpdoWork(c)) || e.nodeGeneration != c.reservation.target.nodeGeneration ||
-        e.admittedUs < c.stepStartedUs || e.admittedUs > e.completedUs || e.admittedUs >= c.deadlineUs ||
+        e.admittedUs < c.stepStartedUs || e.admittedUs > e.completedUs || e.admittedUs >= e.transfer.deadlineUs ||
         e.completedUs < c.servicedUs || e.completedUs > now || !consistent(e) ||
         (c.state == PdoConfigurationState::WRITING && e.transmissionPossible && !c.transmissionNoted))
         return error(ReadError::CORRELATION, "RPDO terminal does not match the current exact step");
@@ -766,8 +773,8 @@ Status advancePdoConfiguration(RpdoConfigurationContext& c, const AxisReservatio
     if (c.state == PdoConfigurationState::WRITING && success)
         c.acknowledgedMask = uint16_t(c.acknowledgedMask | 1u << c.cursor);
     c.uncertain |= e.effectUncertain;
-    if (now >= c.deadlineUs || e.completedUs >= c.deadlineUs) {
-        rpdoFail(c, ReadOutcome::DEADLINE, now, "RPDO configuration overall deadline");
+    if (now >= c.deadlineUs || e.completedUs >= e.transfer.deadlineUs) {
+        rpdoFail(c, ReadOutcome::DEADLINE, now, "RPDO configuration transfer or overall deadline");
     } else if (!success) {
         rpdoFail(c, readOutcome(e.outcome), now, "RPDO configuration service failed");
     } else if (c.state == PdoConfigurationState::WRITING) {

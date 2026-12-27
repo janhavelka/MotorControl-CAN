@@ -17,6 +17,15 @@ distinguishes host checks from physical observations.
 
 ### Added
 
+- RPDO configuration now requires the selected `14xx:01` word and its SDO
+  provenance in `RpdoConfigurationReview`. Use `checkRpdoConfiguration` for
+  preliminary validation. A valid route changes ID in two separate writes
+  while entering and staying in the disabled state. Rebuild consumers.
+- The optional owner defaults raw RPDOs to `RpdoSyncPolicy::POSSIBLE_START`.
+  Possible delivery blocks SYNC until externally verified withdrawal.
+  The CL86-C console still refuses synchronized starts. The offline device
+  example now exercises delayed feedback across a remap.
+
 - The portable core provides exact units, axis references, CANopen service
   values and typed Lichuan C operations. Conditional operations include
   settings, position moves, finite velocity, homing, stops and persistence.

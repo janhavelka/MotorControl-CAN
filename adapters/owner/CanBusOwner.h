@@ -507,7 +507,8 @@ class CanBusOwner {
     /** @return Latest possibly submitted RPDO requiring remote retirement, zero if none.
      * This interface-wide block survives local recovery, result release and SDO stops. */
     uint32_t pendingStartGeneration() const noexcept {
-        if (rpdoOccupied_ && !rpdoTerminal_ && !rpdo_.work.startExcluded && rpdo_.transmissionPossible)
+        if (rpdoOccupied_ && !rpdoTerminal_ && rpdo_.transmissionPossible &&
+            rpdo_.work.syncPolicy == RpdoSyncPolicy::POSSIBLE_START)
             return rpdo_.id.generation;
         return pendingStartGeneration_;
     }
@@ -545,7 +546,9 @@ class CanBusOwner {
      * adapter that queues it: holdRpdoHandoff) it is withdrawn unsent when its node epoch or binding changes,
      * the controller is inhibited or its cutoff passes, and an adapter submits it only before the cutoff
      * (canTransmitRpdo, noteRpdoSubmitted). Once submitted, such a change ends it as possibly sent. A LOCAL_TX
-     * terminal is controller evidence only, never drive acceptance.
+     * terminal is controller evidence only, never drive acceptance. A possible start or
+     * isolated trial requires disarmed, conflict-free SYNC through submission. A possible
+     * start also blocks subsequent SYNC until confirmRpdoRetirement.
      * @param work Copied request; frame standard, data, dlc equal to payloadLength and 1..8, identifier in a
      * CiA 301 predefined RPDO range (0x201..0x27F, 0x301..0x37F, 0x401..0x47F or 0x501..0x57F); binding a
      * configured SDO channel's.
@@ -562,7 +565,8 @@ class CanBusOwner {
     bool releaseRpdo(RpdoRequestId id) noexcept;
     /** @param id Exact admission. @param nowUs Caller time; the cutoff wins at equality.
      * @return True while the frame may still be handed off or submitted: before its cutoff, on its current
-     * route and node epoch, controller not inhibited. An adapter also checks syncTxPriorityReady before the
+     * route and node epoch, controller not inhibited and required SYNC exclusion intact.
+     * An adapter also checks syncTxPriorityReady before the
      * first SDK submission. */
     bool canTransmitRpdo(RpdoRequestId id, uint64_t nowUs) const noexcept;
     /** Adapter-only synchronous callback hook, inside the transmit call: the RPDO frame is queued and has not
@@ -876,7 +880,7 @@ class CanBusOwner {
     bool transmitSync(uint64_t nowUs) noexcept;
     bool transmitRpdo(uint64_t nowUs) noexcept;
     bool validRpdo(RpdoRequestId id) const noexcept;
-    bool rpdoRouteCurrent() const noexcept;
+    bool rpdoRouteCurrent(const RpdoWork& work) const noexcept;
     void finishRpdo(RpdoOutcome outcome, uint64_t nowUs) noexcept;
     void expireRpdo(uint64_t nowUs) noexcept;
     bool syncRoutesCompatible() const noexcept;

@@ -220,14 +220,13 @@ void ownerTask(void*) {
                axis->preflight(sequence, transfer, now, SelectedDispatch::fault(context, transfer.channel.binding));
     };
     firmware.setPreflight(preflight);
-    if (hasIo) {
-        firmware.transport().setDownloadInterlock(&selected, [](void* context,
-            const MotorControlCAN::CANOPEN::SdoTransfer& transfer, uint64_t now) {
-            const auto& d = *static_cast<const SelectedDispatch*>(context);
-            auto* axis = d.forBinding(transfer.channel.binding);
-            return axis && axis->motion().boardAllowsDownload(transfer, now);
-        });
-    }
+    firmware.transport().setDownloadInterlock(&selected, [](void* context,
+        const MotorControlCAN::CANOPEN::SdoTransfer& transfer, uint64_t now) {
+        const auto& d = *static_cast<const SelectedDispatch*>(context);
+        auto* axis = d.forBinding(transfer.channel.binding);
+        return axis && axis->motion().boardAllowsDownload(transfer, now) &&
+               axis->commissioning().trialAllowsDownload(transfer);
+    });
     // Silence a configured transceiver before anything else; the controller stays closed.
     firmware.prepare(configuration);
     if (firmware.prepared()) {

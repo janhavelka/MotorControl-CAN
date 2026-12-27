@@ -741,7 +741,7 @@ M::Status ProbeCommissioning::submitRpdo(uint8_t number, L::RpdoControlword word
     work.nodeGeneration = node->route.generation;
     work.frame = frame;
     // The checked builders above allow only a target marker or 0006/000B on the confirmed single-field map.
-    work.startExcluded = true;
+    work.syncPolicy = trial ? O::RpdoSyncPolicy::ISOLATED_TRIAL : O::RpdoSyncPolicy::ASYNCHRONOUS;
     work.expiresUs = cutoff;
     O::RpdoRequestId id;
     if (owner_.admitRpdo(work, now, id) != O::BusAdmission::ACCEPTED)
@@ -1009,12 +1009,19 @@ M::Status ProbeCommissioning::withdrawSnapshots(uint64_t now) noexcept {
     return M::Ok();
 }
 
+bool ProbeCommissioning::trialAllowsDownload(const C::SdoTransfer& transfer) const noexcept {
+    if (kind_ != CommissioningKind::RPDO || !pending_ || !sameDownload(expected_, transfer) ||
+        !(rpdo_.review.targetTrialRecord || rpdo_.review.shutdownTrialRecord))
+        return true;
+    return !withdrawn_ && quietSync(owner_);
+}
+
 bool ProbeCommissioning::preflight(O::SequenceId sequence, const C::SdoTransfer& transfer,
                                    uint64_t now) noexcept {
     if (!retained_ || !pending_ || withdrawn_ || !nativeActive() || !snapshotsWithdrawn_ ||
         !timeValid(now) || !sameSequence(sequence, sequence_) ||
         !sameDownload(expected_, transfer) || !session_.ownsDownload(sequence, transfer) ||
-        !reservationCurrent())
+        !reservationCurrent() || !trialAllowsDownload(transfer))
         return false;
     if (kind_ != CommissioningKind::PERSISTENCE && !configurationEligible(now)) {
         bindingStatus_ =

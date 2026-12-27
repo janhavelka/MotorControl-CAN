@@ -310,6 +310,11 @@ bool replayPdoTransition() {
         for (unsigned i = 0; i < 6; ++i) {
             auto& reply = uploads[i];
             reply.transfer.channel = channel;
+            reply.transfer.operation = reply.transfer.request = epoch;
+            reply.transfer.step = i + 1;
+            reply.transfer.deadlineUs = start + 7;
+            reply.transfer.requireUploadReview = true;
+            reply.transfer.readEffect = C::SdoReadEffect::ACCEPTED_UNQUALIFIED;
             reply.transfer.index = i < 2 ? 0x1800 : 0x1a00;
             reply.transfer.subindex = uint8_t(i < 2 ? i + 1 : i - 2);
             reply.transfer.direction = C::SdoDirection::UPLOAD;
@@ -318,6 +323,7 @@ bool replayPdoTransition() {
             reply.admittedUs = start + i;
             reply.completedUs = start + i + 1;
             reply.outcome = C::SdoOutcome::SUCCESS;
+            reply.queued = reply.transmissionPossible = reply.effectPossible = true;
             reply.protocolAcknowledged = true;
             for (unsigned b = 0; b < reply.size; ++b)
                 reply.data[b] = uint8_t(values[i] >> (8 * b));

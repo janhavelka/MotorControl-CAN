@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-## State on 2026-12-26
+## State on 2026-12-27
 
 The milestone is a tested CL86-C library with a portable core, a CAN
 adapter and reproducible hardware procedures. Use the [driver packages](prompts/driver/README.md)
@@ -61,6 +61,8 @@ configuration or specific missing measurement gives it a new purpose.
    and retention of untested fields remain open.
 2. **Synchronized motion.** [Feedback at 10 ms](sync.md#current-two-node-qualification)
    and [concurrent moves](bench/20261202-p73-timing/README.md) have run.
+   [P4 host tests](reports/P4.md) cover changed identifiers, retirement
+   and stop pressure. Shared quick stop remains excluded under M16.
    [Node 1 exposed the second target before SYNC](bench/20261216-targets/README.md#target-only-result)
    with type-1 RPDO2. [Type-1 RPDO4 also changed status early](bench/20261216-sync/README.md).
    In [both 10 ms trials](bench/20261217-clocked/README.md#timing-in-run-1101)

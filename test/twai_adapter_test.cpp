@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 
 namespace M = MotorControlCAN;
 namespace C = M::CANOPEN;
@@ -763,6 +764,40 @@ void rpdoAdmitsOnlyRpdoIdentifiersAndCancels() {
 // O-L1 and O-L4: a frame the adapter holds queued has not reached the SDK. Its cutoff and a boot-up still
 // withdraw it unsent, as for SYNC; its TX lifetime starts at the SDK submission; it waits behind an urgent stop.
 void rpdoHeldFrameKeepsCutoffEpochAndPriority() {
+    for (auto policy : {O::RpdoSyncPolicy::POSSIBLE_START, O::RpdoSyncPolicy::ISOLATED_TRIAL}) {
+        Rig r;
+        auto work = rpdoWork(r, 1000);
+        work.syncPolicy = policy;
+        work.frame.data[0] = policy == O::RpdoSyncPolicy::POSSIBLE_START ? 0x1f : 6;
+        O::RpdoRequestId ticket;
+        CHECK(r.owner.admitRpdo(work, 1, ticket) == O::BusAdmission::ACCEPTED);
+        r.stage(1);
+        CHECK(!r.owner.rpdoResult(ticket) && !r.owner.armSync(0x80, 1));
+        r.sdk.push(frame(0x80, 0), true, 2);
+        r.turn(2);
+        const auto* done = r.owner.rpdoResult(ticket);
+        CHECK(r.owner.syncConflict() && done && done->outcome == O::RpdoOutcome::INVALIDATED);
+        CHECK(!done->transmissionPossible && !r.sdk.submits && !r.owner.pendingStartGeneration());
+    }
+    { // A proved-unsent second member cannot supersede the first member's possible start.
+        Rig r;
+        auto work = rpdoWork(r, 1000);
+        work.frame.data[0] = 0x1f;
+        O::RpdoRequestId first, second;
+        CHECK(r.owner.admitRpdo(work, 1, first) == O::BusAdmission::ACCEPTED);
+        r.turn(1);
+        r.sdk.complete(true);
+        r.turn(2);
+        CHECK(r.owner.releaseRpdo(first));
+        r.sdk.submitResult = E::TwaiSubmit::FAILED_UNSENT;
+        CHECK(r.owner.admitRpdo(work, 3, second) == O::BusAdmission::ACCEPTED);
+        r.turn(3);
+        r.turn(4);
+        CHECK(r.owner.rpdoResult(second) && !r.owner.rpdoResult(second)->transmissionPossible);
+        CHECK(r.owner.releaseRpdo(second) && r.owner.pendingStartGeneration() == first.generation);
+        CHECK(!r.owner.confirmRpdoRetirement(second, 42, 4) && !r.owner.armSync(0x80, 4));
+        CHECK(r.owner.confirmRpdoRetirement(first, 42, 4) && r.owner.armSync(0x80, 4));
+    }
     { // The cutoff passes while the frame waits behind an active SDO frame: never submitted afterwards.
         Rig r;
         r.request();

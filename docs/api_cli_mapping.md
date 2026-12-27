@@ -349,6 +349,13 @@ claimed as an RS precedent, no NMT command substitutes for a stop, and no new
 firmware capability is inferred. [Multi-axis guidance](multi_axis.md) records
 shared-RPDO and synchronization gates.
 
+For `rpdo configure`, `ProbeCommissioning::startRpdo` calls
+`checkRpdoConfiguration` before the eight local identifier reads. Its service
+then calls `prepareRpdoConfiguration` with the selected word and provenance.
+`rpdo send` remains restricted to the confirmed asynchronous controlword map.
+`pdo SLOT` reports flags only. The [offline example](../examples/device_evidence/README.md)
+shows map installation and explicit sample qualification.
+
 ## Prompt 55 self-repair primitives
 
 | Intent | Owner or core API | Console |

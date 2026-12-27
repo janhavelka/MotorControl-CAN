@@ -1496,6 +1496,10 @@ void ownerTask(void*) {
                (heartbeat && heartbeat->preflight(sequence, transfer, now));
     };
     firmware.setPreflight(preflight);
+    firmware.transport().setDownloadInterlock(&arena, [](void* context, const C::SdoTransfer& transfer, uint64_t) {
+        const auto* helper = static_cast<E::BenchArena*>(context)->get<E::ProbeCommissioning>(ARENA_COMMISSIONING);
+        return !helper || helper->trialAllowsDownload(transfer);
+    });
     char trialText[E::ROUTE_LINE] = {};
     size_t trialLength = 0;
     bool trialCollecting = false;

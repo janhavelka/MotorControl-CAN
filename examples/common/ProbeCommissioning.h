@@ -311,6 +311,11 @@ class ProbeCommissioning {
      */
     bool preflight(MotorControlCANOwner::SequenceId sequence,
                    const MotorControlCAN::CANOPEN::SdoTransfer& transfer, uint64_t nowUs) noexcept;
+    /** Recheck SYNC exclusion before submitting an adapter-held trial download.
+     * @param[in] transfer Exact borrowed download, after preflight.
+     * @return False if this trial lost exclusion or was withdrawn. Unrelated transfers
+     * pass this check and still require their own permissions. No TX notice or I/O. */
+    bool trialAllowsDownload(const MotorControlCAN::CANOPEN::SdoTransfer& transfer) const noexcept;
     /** Withdraw remaining local intent; never a motor stop, rollback or command replay.
      * @param[in] nowUs Nondecreasing supplied us, at least owner time.
      * @return False unchanged unless active. An admitted terminal stays correlated until it

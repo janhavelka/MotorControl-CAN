@@ -1153,7 +1153,7 @@ void rpdoIdentifierChange() {
         CHECK(r.context.uncertain && r.context.effectsPossible && !r.context.mapConfirmed &&
               r.context.evidence.outcome == outcome && !r.next().ready);
     }
-    for (unsigned i = 0; i < 10; ++i) {
+    for (unsigned i = 0; i < 14; ++i) {
         Rpdo r;
         r.baseline(0x264);
         auto& source = r.review.cobIdSource;
@@ -1168,6 +1168,10 @@ void rpdoIdentifierChange() {
         case 7: r.review.originalCobId |= 1u << 29; break;
         case 8: source.acceptedCorrelation = true; break;
         case 9: source.binding.endpoint.address = 2; break;
+        case 10: source.captureKnown = true; break;
+        case 11: source.cobId = 0x181; break;
+        case 12: source.mappingGeneration = 1; break;
+        case 13: source.evidenceId = 1; break;
         }
         CHECK(!r.prepareObserved(90) && r.context.state == L::PdoConfigurationState::EMPTY);
     }
@@ -1175,6 +1179,7 @@ void rpdoIdentifierChange() {
     stale.baseline(0x264);
     stale.base.preOp.receivedEarliestUs = stale.base.preOp.receivedLatestUs = stale.base.preOp.processedUs = 100;
     CHECK(stale.prepareObserved(10) && stale.next().ready);
+    CHECK(stale.next().transfer.deadlineUs == 101);
     auto& b = stale.base;
     L::PreparedRead work;
     CHECK(!L::nextPdoConfiguration(stale.context, b.reservation, b.binding, C::NmtState::PRE_OPERATIONAL,
@@ -1182,6 +1187,16 @@ void rpdoIdentifierChange() {
     CHECK(!L::notePdoConfigurationTransmission(stale.context, b.reservation, b.binding,
                                                C::NmtState::PRE_OPERATIONAL, b.preOp, 101));
     CHECK(!stale.context.effectsPossible && M::sameBinding(b.binding, b.reservation.target.channel.binding));
+    Rpdo bounded;
+    bounded.baseline(0x264);
+    bounded.base.preOp.receivedEarliestUs = bounded.base.preOp.receivedLatestUs = 99;
+    bounded.base.preOp.processedUs = 100;
+    CHECK(bounded.prepareObserved(15));
+    CHECK(bounded.step(0).deadlineUs == 106 && bounded.context.confirmedStep == 1);
+    CHECK(bounded.next().transfer.deadlineUs == 5000); // Later writes use the overall budget.
+    Rpdo unlimited;
+    unlimited.baseline(0x264);
+    CHECK(unlimited.prepareObserved(UINT64_MAX) && unlimited.next().transfer.deadlineUs == 5000);
 }
 void rpdoAllowlistAndCollisions() {
     {

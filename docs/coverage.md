@@ -406,6 +406,12 @@ prompt's bench exit step is decided in stage (d).
 
 ## Prompt 51 host SYNC scope
 
+[P4](reports/P4.md) accounts for all 89 communication and mapping keys.
+The host tests cover old-ID invalidation, deferred submission, peer collisions,
+loss of one member's confirmation and retained per-axis stop results. The
+[offline consumer](../examples/device_evidence/README.md) qualifies reordered
+feedback only after a synthetic retirement boundary. No qualification count changes.
+
 The finite portable codec/scheduler, independent owner admission/retirement,
 TWAI integration and shared finite console are software scope. Conditional
 TPDO1 type1/255 uses the existing typed configuration path. The existing
@@ -434,7 +440,7 @@ Per-axis console attachments, retained changes and independent stops, reserved
 group results and configurable owner capacity compose existing public operations.
 Native tests exercise concurrent motion and refusal/fault/loss under pressure;
 they do not qualify a physical group stop. [The multi-axis guide](multi_axis.md)
-keeps M09 shared-RPDO and Q28 synchronous-start gates visible. No installed
+keeps M16 shared-stop and Q28 synchronous-start gates visible. No installed
 profile or common motion API is added merely to represent a group.
 
 ## Prompt 62 wired stop line

@@ -123,6 +123,26 @@ after a possibly buffered start until its remote withdrawal is proved. An
 asynchronous `6040` without a start edge does not establish buffer retirement;
 local recovery or a successful SDO stop is not that proof either.
 
+The owner treats an unclassified `RpdoWork` as `POSSIBLE_START`. A pending
+request prevents arming. A foreign producer inhibits admission and invalidates
+unsent work, including frames held for SDK submission. Once delivery is possible,
+`pendingStartGeneration()` identifies the latest affected ticket on the interface.
+A proved-unsent second member leaves the earlier block in place. Releasing results,
+disarming, correcting a producer conflict or recovering the controller never clears it.
+
+Keep the owner and the unresolved tickets until all local work has retired.
+`confirmRpdoRetirement` takes the latest matching ticket and a nonzero external
+record covering **every** possible recipient through that ticket. It only clears
+the block. It sends nothing and never arms SYNC. No CL86-C procedure currently
+supplies this proof. After an application restart keep the interface inhibited
+if remote work might remain. A new owner cannot reconstruct that history.
+
+Only reviewed no-start frames may use the other policies. The target and
+Shutdown experiments use `ISOLATED_TRIAL` and also require quiet SYNC until
+submission. The confirmed asynchronous controlword path uses `ASYNCHRONOUS`
+so producer conflict alone does not suppress a stop. A local block cannot
+prevent a foreign device from sending a pulse.
+
 ## Target-only experiment
 
 Use the [console commands](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/cli_contract.md) on an isolated CL86-C. Keep the drive

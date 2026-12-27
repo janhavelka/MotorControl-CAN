@@ -217,6 +217,12 @@ struct RpdoRequestId {
     const CanBusOwner* owner = nullptr; ///< Stationary owner, borrowed for its lifetime.
     uint32_t generation = 0;            ///< Nonzero nonwrapping serial.
 };
+/** Select using the reviewed map and payload of every recipient on the interface. */
+enum class RpdoSyncPolicy : uint8_t {
+    POSSIBLE_START, ///< Unknown effects. Require quiet SYNC and block rearming on possible TX.
+    ISOLATED_TRIAL, ///< No start edge. Keep SYNC quiet until the experiment's frame retires.
+    ASYNCHRONOUS   ///< Confirmed asynchronous map and no buffered start, e.g. a quick stop.
+};
 /** One host RPDO frame: transmitted at most once, never repeated, never periodic. */
 struct RpdoWork {
     Binding binding; ///< The configured SDO channel binding of the drive the RPDO addresses.
@@ -225,9 +231,7 @@ struct RpdoWork {
     /** Standard data frame: an identifier in a CiA 301 RPDO range, no RTR or FD, dlc = payloadLength, 1..8. */
     Frame frame;
     uint64_t expiresUs = 0; ///< Exclusive cutoff of the handoff and of the adapter's SDK submission.
-    /** True only when the reviewed map and payload exclude a buffered start on every recipient.
-     * Raw frames default to unknown. They require quiet SYNC and block rearming on possible TX. */
-    bool startExcluded = false;
+    RpdoSyncPolicy syncPolicy = RpdoSyncPolicy::POSSIBLE_START; ///< Raw work defaults to unknown.
 };
 /** Local result of one RPDO frame; never drive acceptance, a state change or motion. */
 enum class RpdoOutcome : uint8_t {
@@ -241,7 +245,8 @@ enum class RpdoOutcome : uint8_t {
     /** The cutoff passed before the frame reached the SDK (not handed off, or held queued by the adapter);
      * never sent. */
     MISSED_DEADLINE,
-    /** The node epoch, binding or controller changed first; possibly sent exactly when transmissionPossible. */
+    /** The node epoch, binding, controller or required SYNC exclusion changed first.
+     * Possibly sent exactly when transmissionPossible. */
     INVALIDATED,
     CANCELLED ///< Local cancellation won before handoff; never sent.
 };

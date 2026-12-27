@@ -221,6 +221,11 @@ A common SYNC start for two drives remains unverified. The
 [Shutdown trial](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/sync.md#shutdown-trial)
 showed node 1 changing status before the next SYNC even with a priming frame.
 
+Before changing an RPDO identifier, supply the selected route's fresh
+`14xx:01` upload and inventory peer identifiers. The [commissioning sequence](docs/canopen_services.md#lichuan-rpdo-configuration-and-one-host-rpdo-frame-prompt-61)
+disables a valid route on its old identifier first. The [owner](docs/sync.md#buffered-rpdo-starts-remain-gated)
+blocks SYNC after a possible buffered start, even across local recovery.
+
 Arduino and ESP-IDF share an application and console. Compile fixtures
 disable CAN. A configured probe normally waits for an explicit start.
 `startup start` can open CAN and perform checks. Selecting the checked

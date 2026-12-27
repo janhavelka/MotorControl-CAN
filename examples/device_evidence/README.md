@@ -21,6 +21,14 @@ exit with code 2. Procedure failure exits with code 1 and leaves its printed
 prefix available to the caller for retention. Redirect stdout/stderr to a new
 evidence path when retaining a run; the program creates no files.
 
+`replayPdoTransition` also feeds two synthetic TPDO1 upload sets through
+`pdoMapFromReadback` and `configurePdo`. The second layout reorders fields
+on the same ID and length. A delayed copy stays unqualified. Only the fake
+can establish that its producer stopped and its queue drained. It calls
+`qualifyPdo` with that record, rejects bytes dated before the boundary and
+checks the next position under the new layout. No live retirement follows
+from an upload, a host generation or the `pdo SLOT` flags.
+
 The fixed fixture uses logical axis 9, profile token 1, node 5, epochs 1,
 SDO IDs `0x605/0x585`, heartbeat `0x705` and EMCY `0x085`, taken from the existing
 fake helper. These are synthetic route choices. There are no wiring, electrical

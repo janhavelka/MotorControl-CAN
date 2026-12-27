@@ -220,7 +220,10 @@ heartbeat unit. CiA 301 and the pinned stacks use milliseconds; the retained
 1.0008 seconds after raw 1000 and raw zero after one power cycle; both specimens
 repeated both observations on 2026-11-09 (see "Measured on the bench, 2026-11-09" below).
 That is neither a general timing range nor a save/reset or host-loss stop guarantee.
-PDO inhibit and event units remain independently Q17 gated.
+PDO inhibit and event behavior remain independently Q17 gated. The single-word
+`RPDO_COB_ID` observation also supplies the selected route's original identifier
+for [safe invalidation](canopen_services.md#lichuan-rpdo-configuration-and-one-host-rpdo-frame-prompt-61).
+Keep the raw word and its field provenance together throughout the reservation.
 
 For a read, use `CommunicationReadContext`, `prepareCommunicationRead`,
 `nextCommunication`, `advanceCommunication` and `getCommunication`. PDO groups
