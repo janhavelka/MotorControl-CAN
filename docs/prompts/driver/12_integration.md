@@ -9,7 +9,8 @@ Do not open a port, flash, move a shaft or provoke a physical fault.
 
 Verify the isolated exports from [stage 10](10_consumers.md), the installed
 [fault guard](11_guard.md) from stage 11 and the
-recovery contract from [stage 03](03_recovery.md). Review
+recovery contract from [stage 03](03_recovery.md) and
+[the verified sequence](../../reports/residual_software_audit.md#03). Review
 [P1](../../reports/P1.md), [P2](../../reports/P2.md),
 [P4](../../reports/P4.md), [P5](../../reports/P5.md),
 [P7 identity evidence](../../reports/P7.md#identity-and-fixture) and the applicable

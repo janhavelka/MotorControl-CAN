@@ -12,7 +12,8 @@ the EDS for `2100`, `2101`, `2200`, `2202`, `2400:01–08`, `607C` and `607D`, a
 home-relative definition cited in P6 with the actual drive evidence.
 The [selector trials](../../reports/P7_io.md#settings-and-physical-effects)
 establish readback only. Reuse the [input evidence from stage 05](05_inputs.md)
-and [recovery results from stage 03](03_recovery.md) where applicable.
+and the [stage 03](03_recovery.md) [recovery results](../../reports/residual_software_audit.md#03)
+where applicable.
 
 ## Work
 

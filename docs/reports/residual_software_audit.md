@@ -14,7 +14,8 @@ have different scopes.
 | [I02](#installed-consumer--i02) | Added relocated consumer coverage for motion and loss. A paired emergency still bypasses the fixture guard. | [Step 11 regression](#preparation-checks), P8 application on a live pair |
 | [Soak](#preparation-checks) | Reproduced an out-of-range dump and premature reuse of an unsettled trial | Steps 13 and 14 need regressions, loaded capture and restoration |
 | [S15](#bench-grants) | Removed the fixed grant range. The general claim about later identity reads was too broad | Same-boot live map and restoration |
-| [S50 and S51](#route-recovery) | Exposed exhausted choices. Fixed stale presence and fault indications | Replug policy and sustained operation |
+| [S50 and S51](#03) | Checked probe eligibility and rejected stale presence, faults and return notifications | Replug, independent CAN ordering and probe policy |
+| [S61 and S62](#03) | Verified local discard. Fixed stale arming and snapshot reuse, velocity age and runner checks | Attended pause005 cleanup and refresh after resync or TPDO changes |
 | [S31, S32, S35, S59 and S74](#02) | Added lane and worker diagnostics and fixed a missed peer stop during a queued recheck | Original stalls, unexpected restarts, bus silence and watchdog reset classification |
 | [B04 and B05](#storage) | Measured size and lifetime. The separate stack checker omits the S2 capacity override. | Steps [15](#preparation-checks) and 16 must compare equal capacity and load |
 
@@ -429,6 +430,266 @@ s2_soak_transcript s2_trial_transcript probe_console firmware_build_contract dis
   25 selectable files, 01 and 02 complete and `03_recovery.md` next.
 
 **Host step 02 complete.** [03](../prompts/driver/03_recovery.md) is next.
+No driver package changed qualification status.
+
+## 03
+
+The [recovery assignment](../prompts/driver/03_recovery.md) started on
+clean, synchronized `main` at `dfa9df40`. The velocity refusal in [01](#01) still
+reproduced. Step 02 changed startup and owner diagnostics, without changing
+the bench's limit copy. All new traffic counts below are host handoffs.
+The installed bench image was left untouched.
+
+### Presence and explicit recovery
+
+- **S50 and S51, narrowed.** In [the retained runs](../bench/20261210-attended/runs.zip)
+  image N shows node 2 Degraded in `330-unplug/console-10.jsonl`, Offline
+  beside an Online peer in `331-unplug2/console-00.jsonl`, then
+  `node_unavailable` in `331-reacc`. On O, `348-reaccO` reached Online
+  after `reuse accept`. This remains evidence of one explicit recovery.
+  [Marker exhaustion](#route-recovery) and the probe limit are separate issues.
+- **Capture ordering, fixed.** In [the supervisor fake](../../test/node_supervisor_test.cpp)
+  a fault at 1 µs preceded bus-off at 2 and a strict boundary at 3.
+  A `581#4345230016000000` reply captured at 3 but processed at 6 could
+  restore Online. A matched reply could settle a transfer. Presence requires a separate capture check.
+  [Owner diagnostics](../../adapters/owner/CanBusDiagnostics.cpp) keep
+  raw history and record eligibility at delivery. [NodeSupervisor](../../examples/common/NodeSupervisor.cpp)
+  checks it for managed and ordinary observations. The outage still
+  freezes the display with `notObserved`. On resumption an old fault or
+  Online indication cannot carry over. A current boot may establish the
+  boundary. Service captures at it, intervals touching it and unknown
+  capture times cannot qualify. Exact and bounded controls starting
+  1 µs later can. A later timeout cannot qualify the earlier abort.
+- **Return notification, fixed.** In [laneOutage](../../test/startup_checks_test.cpp)
+  a delayed node 2 reply captured at its earlier boot raised return mask
+  2 while still unresolved and consumed the next real return. Both
+  [startup](../../examples/common/StartupChecks.cpp) and the
+  [runtime projection](../../examples/common/CanRuntimeMotion.cpp)
+  now reject that evidence. No recheck, stop or upload follows the
+  delayed reply. The next fresh heartbeat announces one return.
+- **Probe and peer controls.** In [exhaustedProbeSchedule](../../test/supervisor_recovery_test.cpp)
+  the read and three lost markers produced eight handoffs including
+  four cleanup aborts. Scheduled probes were 40,000 µs apart. Four
+  excluded pairs left `reuseStopped=false`. A heartbeat restored
+  presence only. Exhaustion and NMT Stopped each suppressed transmission.
+  After a boot retired the pairs and eligibility returned, the ninth
+  frame was a `1000:00` upload. These timings belong to the fake.
+- In [exhaustedMarkerWithUncertainWrite](../../test/owner_self_repair_test.cpp)
+  the node 1 write timed out at 1,001 µs. Its only marker also timed
+  out. Node 2 answered at 2,005 µs. Explicit acceptance with no eligible
+  pair reported `MARKER_UNAVAILABLE` at five handoffs. Quarantine refused
+  acceptance. The separate no-marker choice and explicit acceptance
+  remained at five with accepted correlation. The observed-boot and
+  explicit marker case ended at six without that mark. Both kept the
+  original uncertain write and unread peer result. There is no new retry,
+  reacceptance, enable, fault clear or motion policy.
+
+### Snapshot and arming evidence for 06 and 12
+
+Follow the [operator sequence](../../examples/s2_bench/README.md#refresh-motion-evidence)
+and [P5 ownership](../prompts/driver/23_faults.md#work). On recovery,
+preserve outstanding results and resolve the route explicitly. Retire
+stale idle reservations. Confirm the physical binding independently,
+finish any PDO setup, then acquire and release a checked snapshot on
+each affected node. Declare the actual wiring, supply all separate
+prerequisites, arm again and submit a new request. An application must
+check each step before continuing.
+
+[BenchRoute](../../examples/s2_bench/BenchRoute.cpp) and its
+[grant tests](../../test/bench_route_test.cpp) establish the following.
+
+- Changing just the declared model previously allowed all 38 reads and
+  published the pair. A mismatch now ends after nine ordinary identity
+  uploads with no grant or limit projection. A crossed request or reply
+  COB-ID could also pass `rememberLimits`. Both projections must match
+  the exact channel, binding and node generation. Failed retention leaves
+  the previous pair untouched.
+- **Q20.** After identity confirms the fake channel, 22 one-use grants
+  cover `2400:00–08`, `1001`, `603F`, `60FD`, six homing reads,
+  `2202` and `607D:00–02`. Seven intervening ordinary state fields use
+  no grants. Limiting the remaining serials to each value from 0 to 21
+  blocks the corresponding upload before handoff and publishes no
+  snapshot. With 22 available the record has 38 successful uploads and
+  zero downloads. The application supplies this review. A confirmed
+  channel alone is insufficient. No polling decision or read-effect
+  claim changes.
+
+[Console regressions](../../test/bench_console_test.cpp) call
+`route.begin` directly. The rig's usual arming helper would supply fresh
+limits. The fake's separate mode and enable prerequisites are outside
+the recovery and move counts. The snapshot uses `iN,trial`. After its
+release, `BenchRoute::copyLimits` supplies both original projections to
+[arm](../../examples/s2_bench/BenchConsole.cpp).
+[ProbeMotion::limitPolicy](../../examples/common/ProbeMotion.cpp)
+uses the current decision state, including effective `2101`. The
+position and velocity armings made 29 and 20 uploads respectively,
+with zero downloads.
+
+| Separate host cases | Observable result |
+| --- | --- |
+| Missing snapshot, node 2 only, unknown selector 10, or DI1 newly active at arming | Guard refused node 1 with zero requests and zero admissions. A complete snapshot alone cannot open a closed guard. |
+| Lost `60FD` during refresh | Before repair, an older pair could still authorize 27 requests including six downloads after marker recovery. The interrupted read now publishes no pair. A subsequent successful snapshot cannot revive the old velocity arming. |
+| Unrelated readiness read lost at `60FF` | 15 uploads, one cleanup abort and one `1000:00` marker. The route reopened with the same node and configuration generations. `requalifications` advanced. The bench now checks that count on both typed and console paths. Even before closing the session the earlier arming refused a move with zero admissions and zero frames. |
+| Independent PDO case | The same owner transition used by [PdoExperiment](../../examples/s2_bench/PdoExperiment.cpp) advances the configuration only. Simulating the transition issued zero frames. No real PDO mapping was attempted. |
+| Both independent invalidations above | Old copy refused. Guarded move 4 produced zero frames. Fresh acquisition and release, then rearming, made no motion admission. Only new move 5 produced 27 requests including six downloads and a simulated 16-step result. The peer snapshot kept its original windows. |
+| Server abort on `607D:00` | 36 uploads and no drain. The previous arming could still start a move with six downloads. Admitting the snapshot now retires the old pair and arming on this axis. Both the old request path and a new arming without a successful refresh send zero motion frames. |
+
+**Elapsed age is independent of route validity.** At 3 s, move/velocity
+caps of 1/15 s previously rejected the transfer with `moveAgeUs` and
+the request failed for missing DI facts. It now completes like off/off
+with 47 requests, seven downloads, two admissions including the stop
+and one HALT. At 15/1 s the velocity cap rejects the transfer. With a
+previous good copy, a failed second copy and a cap then set to off,
+the old implementation also sent 47 requests. Discarding both projections
+on transfer failure now gives zero. The setter itself still publishes
+only a successful pair.
+
+With 15/5 s caps the move at 15,000,000 µs and velocity at 5,000,000 µs
+from the oldest DI acquisition pass admission. The first service turn
+1,000 µs later invalidates each before handoff. At cap + 1 µs
+`getDriveInputFacts` rejects each at admission for elapsed age.
+All four send zero frames. With caps off a position move completes with
+27 requests. No timeout or policy default changed.
+
+### S61, S62 and the tracked runners
+
+[Multi-axis discard](../../test/multi_axis_console_test.cpp) follows a
+boot after the trigger. One move remains uncertain and invalidated, the
+other observed. A changed binding refuses discard. The unique original
+route permits local discard despite the node generation change. Both
+results remain byte-identical with zero transmissions. The peer's record
+survives. [Single-axis tests](../../test/record_console_test.cpp) cover
+the other route and selection refusals.
+
+The [soak archive](../bench/20261210-attended/soak.zip) is evidence only.
+In `soak4h-20261211b` the resync counters changed during the cycle 3
+interruptions. Cycle 4 captures 0362 and 0379 refused stale limits.
+The historical `pause005/s61-arm` workaround, trial 922, made 18 witness
+uploads and zero downloads. The local discard alone sends nothing.
+On image R, `c000/0016` migrated both TPDO configurations to 2 before
+`c001/0064` refused motion. These were expected refusals. The present
+host counterexamples above do not identify the sole cause of any
+physical run.
+
+Offline replay through [s2_bench](../../scripts/s2_bench.py) and
+[the console runner](../../scripts/s2_bench_console.py) matched all six
+`resume005` captures. Trials 920 and 921 refused memory (exit 2).
+Trials 925 and 926 completed with 38 uploads each (exit 0).
+`T!r1,925` and `T!r2,926` matched the addressed releases. Only later
+requests 912494 and 912726 in c006 show `OBSERVED`. The examples now
+separate acquisition, review and release. A console admission is
+insufficient. Review `tailLost` separately even on exit 0.
+
+A fake boot followed by a valid ping previously allowed a trial or
+release. Captured boot markers, including split markers, other image
+banners and ROM rows, now interrupt the sequence. A partial unresolved
+marker blocks sending without asserting a reset. During preflight the
+runner sends only the ping and reserves no trial. Ambiguous inventories,
+a different held trial, duplicate reply fields and an acknowledgement
+already buffered at ping cannot validate an addressed release. This
+covers observed bytes only. No causal inference about a real reset follows.
+
+### Separate attended checks still needed
+
+Both checks need the [current bench rules](../prompts/COMMON.md#current-bench-rules).
+Record the exact build, drive firmware, wiring, physical node identities,
+bitrate, initial settings and an independent cutoff. Start with both
+drives released and the marked shafts still. Capture UART, owner time,
+traffic from an independent listen-only observer, operation IDs and
+service gaps. Verify restoration on both axes at the end.
+
+- **Replug, [23 · P5](../prompts/driver/23_faults.md#work).** Isolate
+  node 2 while node 1 remains readable. Record loss, both sides of
+  reconnection, heartbeat versus boot, probe times, excluded pairs,
+  late or duplicate replies and the exact recovery decision. Correlate
+  bus capture order with host delivery for H04/Q18. Re-identify before
+  reuse. Check for no implicit acceptance, fault clear, enable or replay.
+  Keep any uncertain write unresolved until independently reconciled.
+- **pause005, [12](../prompts/driver/12_integration.md) and
+  [26 · P8](../prompts/driver/26_handoff.md).** Retain a measured record
+  and a peer result across interruption. Compare a node generation change
+  on the unique original route with a changed binding. Check local
+  `record drop` without the witness arming. Check holds and heap before
+  and after `u` separately. Preserve unread operations. Verify the stale
+  refusal and the full sequence above after resync and, in a separate
+  run, after reviewed TPDO setup. Capture each release, effective levels,
+  original windows, stop evidence and zero unintended downloads. Observe
+  any separately authorized new request at the shaft and on CAN.
+  Check the restored PDO baseline, release and standstill.
+
+### Step 03 checks and handoff
+
+The [owner and return checks](https://github.com/janhavelka/MotorControl-CAN/commit/032bb312589acb4acadc6739fe0df9840bef50e3)
+and [refresh changes](https://github.com/janhavelka/MotorControl-CAN/commit/fe9668a6a91465e6b20ce7014229617fced51788)
+reached `origin/main` at `032bb312` and `fe9668a6`. Fresh fetches showed
+zero divergence. The disabled workflow had no push run for either
+revision. [Exact-commit CI](../prompts/START_HERE.md#agentcore-in-vs-code)
+remains deferred. The portable core and generated ledger did not change.
+The bench keeps one additional 32-bit count per slot. The three eligibility
+flags fit existing host padding (`Health` 296 bytes, `CanBusOwner` 18,592).
+No target memory or timing qualification follows.
+
+- Rechecked the CL86-C English and Chinese 86C CANopen manuals,
+  p. 8 and pp. 16–18 (EN), p. 8 and pp. 17–19 (ZH), and
+  `LC_StepDriverCAN_V1.1.eds` sections `2101`, `2202`, `2400`
+  and `607D` with their subindices. Keep the
+  [I/O comparison](P7_io.md) and [Q20](../device_conflicts.md#could-reading-an-error-erase-evidence-q20)
+  open where applicable. The EDS says U8 for `607D:00`. The fixture's
+  measured U16 remains fixture-specific. Use `2101` for observation
+  only despite EDS write access. No new device claims or writes.
+- MotorControl-RS moved from dirty `9099eab` to dirty `268b2d8` with
+  concurrent ESS work. The inspected paths had no diff. Keep the
+  configuration and reference checks in `src/Axis.cpp`, `preparePosition`,
+  and the pending work exclusion in `examples/probe_cli/DiscoveryApp.h`,
+  `discoverySettle`. Leave retry policy local. FieldCore-node was clean
+  at `6b1a566e`, unchanged since prompt 02. Keep the unread result guard
+  in `src/devices/rs485_motor/Rs485MotorModule.cpp`, `startMotor`, and
+  copy before release as in `takeMotorResult`.
+- Parallel work separated supervisor and startup changes, discard tests
+  and runner checks. Independent reviews challenged delayed returns,
+  channel matching, product identity, old arming copies, boot output and
+  release attribution. The recovery, grants and limits reviews returned
+  partial findings. The lead checked those findings against the combined
+  tests. No new S61 discard defect reproduced.
+
+The full verifier passed all 206 registered cases in its CTest selection,
+package isolation and relocation, generated inputs, repository checks
+and Doxygen. The S2 and Arduino gates built and linked locally. The
+focused selection passed 11/11 again after the final runner and test
+edits. The extended selection passed 21/21 with `-j 3` on that build, adding
+`network_receive_time`, `supervised_transfer`, `can_bus_health`,
+`can_bus_recovery`, `startup_checks`, `can_runtime_motion`,
+`bench_route_transcript`, `s2_trial_transcript`, `s2_console_contract`
+and `s2_smoke_contract`. Commands used with the exported IDF 5.5.5
+environment for the S2 build were
+
+```powershell
+python scripts/verify.py --mode full --compiler gcc --jobs 8 --build-dir C:/esp/build/can03
+python scripts/check_firmware.py --target s2 --idf-path $env:IDF_PATH --idf-python "$env:IDF_PYTHON_ENV_PATH/Scripts/python.exe" --temporary-root C:/esp/build/can03/tmp --build-dir C:/esp/build/can03/fw-s2
+python scripts/check_firmware.py --target arduino --build-dir C:/esp/build/can03/fw-arduino
+$B = 'C:/esp/build/can03/20261227T132056834632Z-64788-kxvrag3s/native'
+$filter = '^(node_supervisor|supervisor_recovery|sdo_reconciliation|owner_self_repair|bench_route|bench_console|multi_axis_console|record_console|motion_limits|s2_bench_contract|s2_bench_console_contract)$'
+cmake --build $B --parallel 6
+ctest --test-dir $B -N -R $filter
+ctest --test-dir $B --no-tests=error --output-on-failure -R $filter
+```
+
+The two example commands in [Refresh motion evidence](../../examples/s2_bench/README.md#refresh-motion-evidence)
+with `--dry-run` produced `p` followed by `Ti1,503,K519ebd66` and
+`p` followed by `T!r1,503,Kaffd4d99` respectively. No live port, reset,
+flash, motion or queue launch.
+
+The first check caught a missing direct link from 06 to 03. Restored
+the prerequisite link alongside the results. `python scripts/check_promptset.py`,
+`python scripts/check_promptset_test.py` (58/58), `git diff --check` and
+`git diff --cached --check` passed. After staging,
+`python scripts/check_promptset.py --check-git-ref INDEX` checked 340
+artifacts. Repeat the same check on `HEAD` after commit.
+Read-only checks with AgentCore 0.8.1 and the registered 0.9.0 loader
+agreed on order, dependencies, 25 selectable paths, three completion
+marks and `04_stop.md` next.
+
+**Host step 03 complete.** [04](../prompts/driver/04_stop.md) is next.
 No driver package changed qualification status.
 
 ## Numbered plan handoff

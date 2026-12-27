@@ -2723,8 +2723,27 @@ void testLimitAges() {
         checkGuardedRequest(*r, 4, c.velocity, c.expected);
     }
 }
-// A read timeout retires the node generation. PDO migration advances the
-// configuration independently. Neither one changes the peer snapshot.
+void drainAfterReadinessLoss(Rig& r, uint32_t& trial) {
+    const auto old = r.target(1);
+    const auto first = r.driver.requests.size();
+    // Lose the 15th upload of an unrelated readiness read. No new
+    // snapshot has begun, so only reopening can retire the held pair.
+    r.driver.drives[0].silentIndex = 0x60ff;
+    runUnprimed(r, "A1," + id(trial));
+    CHECK(r.route.record()->failure == E::RouteFailure::SERVICE && r.route.record()->terminalCount == 15);
+    r.driver.drives[0].silentIndex = 0;
+    r.turns(100);
+    r.release();
+    CHECK(r.driver.requests.size() == first + 17);
+    CHECK(r.driver.requests[first + 15].data[0] == 0x80);
+    CHECK(r.driver.requests.back().id == 0x601 && r.driver.requests.back().data[0] == 0x40 &&
+          r.driver.requests.back().data[1] == 0 && r.driver.requests.back().data[2] == 0x10);
+    CHECK(!r.services.unresolved(0) && r.services.requalifications(0) == 1);
+    CHECK(r.target(1).nodeGeneration == old.nodeGeneration);
+    CHECK(M::sameBinding(r.target(1).channel.binding, old.channel.binding));
+}
+// A drain can reopen the same node generation. PDO migration advances
+// the configuration independently. Neither changes the peer snapshot.
 void testSnapshotRefresh(bool resync) {
     scenario = resync ? "snapshot after marker" : "snapshot after PDO migration";
     std::unique_ptr<Rig> r(new Rig);
@@ -2739,21 +2758,7 @@ void testSnapshotRefresh(bool resync) {
     const size_t first = r->driver.requests.size();
     uint8_t closed = 0;
     if (resync) {
-        // Lose the 15th upload of an unrelated readiness read. No new
-        // snapshot has begun, so only reopening can retire the held pair.
-        r->driver.drives[0].silentIndex = 0x60ff;
-        runUnprimed(*r, "A1," + id(trial));
-        CHECK(r->route.record()->failure == E::RouteFailure::SERVICE && r->route.record()->terminalCount == 15);
-        r->driver.drives[0].silentIndex = 0;
-        r->turns(100);
-        r->release();
-        CHECK(r->driver.requests.size() == first + 17);
-        CHECK(r->driver.requests[first + 15].data[0] == 0x80);
-        CHECK(r->driver.requests.back().id == 0x601 && r->driver.requests.back().data[0] == 0x40 &&
-              r->driver.requests.back().data[1] == 0 && r->driver.requests.back().data[2] == 0x10);
-        CHECK(!r->services.unresolved(0) && r->services.requalifications(0) == 1);
-        CHECK(r->target(1).nodeGeneration == old.nodeGeneration);
-        CHECK(M::sameBinding(r->target(1).channel.binding, old.channel.binding));
+        drainAfterReadinessLoss(*r, trial);
         CHECK(!r->route.closeSessions(closed) && closed);
     } else {
         CHECK(!r->route.closeSessions(closed) && closed);
@@ -2783,6 +2788,23 @@ void testSnapshotRefresh(bool resync) {
     checkGuardedRequest(*r, 5, false, GuardResult::OBSERVED);
     CHECK(r->route.copyLimits(2, held, soft) && held.window.earliestUs == peer.window.earliestUs &&
           soft.window.earliestUs == peerSoft.window.earliestUs);
+}
+// Challenge the previous arming before closing the session or rearming.
+void testArmingAcrossDrain() {
+    scenario = "previous arming after unrelated drain";
+    std::unique_ptr<Rig> r(new Rig);
+    r->open();
+    uint32_t trial = 0;
+    prepareMove(*r, trial);
+    snapshot(*r, 1, trial);
+    armUnprimed(*r, trial, false);
+    r->release();
+    drainAfterReadinessLoss(*r, trial);
+    const auto first = r->driver.requests.size();
+    const auto before = r->route.motionAdmissions();
+    const auto reply = r->command("@4 move relative 16 steps native 1 configured deadline none", 8000);
+    CHECK(has(reply, "arming_reads_replaced_arm_again"));
+    CHECK(r->driver.requests.size() == first && r->route.motionAdmissions() == before);
 }
 // Even a successful refresh cannot revive a velocity arming from before
 // the lost upload. The reopened session can have exactly the same target.
@@ -4245,6 +4267,7 @@ int main() {
     testLimitAges();
     testSnapshotRefresh(true);
     testSnapshotRefresh(false);
+    testArmingAcrossDrain();
     testArmingAcrossRefresh();
     testAbortedSnapshot();
     testSnapshotGuardInputs();
