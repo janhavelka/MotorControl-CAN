@@ -1565,10 +1565,13 @@ bool BenchRoute::currentTarget(L::ReadTarget& output) const noexcept {
 }
 bool BenchRoute::rememberLimits(unsigned node, const L::StopInputAssignment& assignment,
                                 const L::SoftLimitObservation& soft) noexcept {
-    if (slotFor(node) >= BENCH_ROUTE_SLOTS)
+    const uint8_t slot = slotFor(node);
+    const uint64_t earliest = assignment.window.earliestUs < soft.window.earliestUs
+                                  ? assignment.window.earliestUs : soft.window.earliestUs;
+    if (slot >= BENCH_ROUTE_SLOTS || earliest < limitSinceUs_[slot] ||
+        !services_.observedAfterDrain(slot, earliest))
         return false;
-    const unsigned slot = slotFor(node);
-    const C::SdoChannel* channel = services_.channel(uint8_t(slot));
+    const C::SdoChannel* channel = services_.channel(slot);
     const auto current = [&](const L::ReadTarget& target) {
         return M::sameBinding(target.channel.binding, channel->binding) &&
                firmware_.owner().matchesChannel(target.channel, target.nodeGeneration);
@@ -1577,7 +1580,7 @@ bool BenchRoute::rememberLimits(unsigned node, const L::StopInputAssignment& ass
         return false;
     limitAssignment_[slot] = assignment;
     softObservation_[slot] = soft;
-    limitRequalifications_[slot] = services_.requalifications(uint8_t(slot));
+    limitRequalifications_[slot] = services_.requalifications(slot);
     return true;
 }
 bool BenchRoute::limitsCurrent(uint8_t slot) const noexcept {
@@ -1585,6 +1588,9 @@ bool BenchRoute::limitsCurrent(uint8_t slot) const noexcept {
     // without advancing either the configuration or node generation.
     if (slot >= BENCH_ROUTE_SLOTS || services_.unresolved(slot) ||
         services_.requalifications(slot) != limitRequalifications_[slot])
+        return false;
+    // The final check and the terminal can be on different owner turns.
+    if (active() && record_->plan.kind == RouteKind::LIMITS_SNAPSHOT && slot == this->slot())
         return false;
     const auto& target = limitAssignment_[slot].target;
     const auto* channel = services_.channel(slot);
@@ -1850,9 +1856,9 @@ const char* BenchRoute::begin(const RoutePlan& plan, uint64_t now) noexcept {
     frozenBytes_ = 0;
     exportTail_ = ROUTE_TAIL + 1;
     lastTrial_[index] = plan.trial;
-    if (plan.kind == RouteKind::LIMITS_SNAPSHOT) {
-        // Retire the old pair on admission. Only a complete replacement
-        // may restore it, even if a server abort leaves the channel open.
+    if (plan.kind == RouteKind::LIMITS_SNAPSHOT || plan.travelCase) {
+        // A failed replacement must not let a caller restore an earlier pair.
+        limitSinceUs_[index] = now;
         limitAssignment_[index] = L::StopInputAssignment();
         softObservation_[index] = L::SoftLimitObservation();
     }
@@ -2403,6 +2409,13 @@ void BenchRoute::finish(RouteFailure failure, const char* why, uint64_t now) noe
         // match and every diagnostic through this terminal must have been accounted for.
         record_->inputNeedsReview = false;
         inputRecoveryNode_ = 0;
+    }
+    if (failure != RouteFailure::NONE && record_->plan.kind == RouteKind::LIMITS_SNAPSHOT) {
+        const uint8_t index = slot();
+        if (index < BENCH_ROUTE_SLOTS) {
+            limitAssignment_[index] = L::StopInputAssignment();
+            softObservation_[index] = L::SoftLimitObservation();
+        }
     }
     record_->failure = failure;
     record_->why = why;

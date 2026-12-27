@@ -93,13 +93,11 @@ class HardwareWatchdog {
     bool frozenRunPulse() const noexcept { return board_.wdoToMr && !board_.resetToEn; }
 
   private:
-    bool fresh(uint64_t nowUs) const noexcept;
     StopLine& line_;
     StopLineBoard pins_;
     HardwareWatchdogBoard board_;
     WatchdogTrialHooks hooks_;
     WatchdogTrial mode_ = WatchdogTrial::RESUME;
-    WatchdogHealth health_;
     bool begun_ = false, resetReported_ = false;
 };
 } // namespace MotorControlCANExample

@@ -113,7 +113,6 @@ void bootAndRelease() {
     const uint64_t ready = 20 + 2 * HALF;
     CHECK(line.service(ready, true) && line.status().pulseRun == 3 && b.pulse);
     CHECK(refusal(line.release(ready - 1)) == int32_t(E::StopLineRefusal::TIME)); // Before the service.
-    CHECK(refusal(line.release(ready + GAP)) == int32_t(E::StopLineRefusal::TIME)); // Edge too old.
     const auto pending = line.releaseGeneration();
     b.permit = false;
     CHECK(refusal(line.release(ready)) == int32_t(E::StopLineRefusal::PERMIT));
@@ -123,14 +122,19 @@ void bootAndRelease() {
     const auto recovered = line.releaseGeneration();
     CHECK(recovered != UINT64_MAX && recovered != pending);
     b.permitFails = true;
-    CHECK(refusal(line.release(ready)) == int32_t(E::StopLineRefusal::PERMIT));
+    CHECK(refusal(line.release(ready + 1)) == int32_t(E::StopLineRefusal::PERMIT));
     CHECK(!line.status().permitKnown && line.status().stopGeneration != recovered);
     b.permitFails = false;
+    CHECK(refusal(line.release(ready)) == int32_t(E::StopLineRefusal::TIME));
     CHECK(b.runRaises == 0); // No refusal touched RUN.
-    CHECK(line.release(ready));
+    CHECK(line.release(ready + 1));
     CHECK(b.run && b.runRaises == 1 && line.status().state == E::StopLineState::RELEASED);
-    CHECK(line.status().changedUs == ready);
-    CHECK(refusal(line.release(ready)) == int32_t(E::StopLineRefusal::NOT_STOPPED));
+    CHECK(line.status().changedUs == ready + 1);
+    CHECK(refusal(line.release(ready + 1)) == int32_t(E::StopLineRefusal::NOT_STOPPED));
+    CHECK(line.stop(E::StopLineCause::REQUEST, ready + 1));
+    CHECK(refusal(line.release(ready + GAP)) == int32_t(E::StopLineRefusal::TIME)); // Edge too old.
+    CHECK(refusal(line.release(ready + GAP - 1)) == int32_t(E::StopLineRefusal::TIME));
+    CHECK(!b.run && b.runRaises == 1);
 }
 void unhealthyRefusal() {
     scenario = "an unhealthy service blocks release and stops the pulse";
@@ -287,6 +291,7 @@ void releaseWithoutGapNeedsCurrentHealth() {
     E::StopLine line(pins(b, false, false), E::StopLineConfig());
     CHECK(line.begin(1) && line.service(2, true));
     CHECK(refusal(line.release(3)) == int32_t(E::StopLineRefusal::TIME));
+    CHECK(refusal(line.release(2)) == int32_t(E::StopLineRefusal::TIME));
     CHECK(!b.run && !b.runRaises);
     // The ESP owner rechecks a healthy no-gap line at command dispatch in the same pass.
     CHECK(line.service(3, true, false) && line.release(3) && b.run);

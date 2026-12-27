@@ -1480,14 +1480,15 @@ class BenchRoute {
      * @param node Fixture node 1 or 2.
      * @param assignment Checked input configuration projection.
      * @param soft Checked SOFT_LIMITS projection. Inputs are copied.
-     * @return True only if both projections name the current exact target. Freshness is checked
-     * separately against the state's original windows before any motion admission.
+     * @return True only for the current target and acquisition, with neither window
+     * predating the last refresh start or crossing a drain. Motion still checks age.
      */
     bool rememberLimits(unsigned node, const MotorControlCAN::LICHUAN_C::StopInputAssignment& assignment,
                         const MotorControlCAN::LICHUAN_C::SoftLimitObservation& soft) noexcept;
     /** @param node Fixture node 1 or 2. @param assignment Copied input mapping projection.
      * @param soft Copied soft-limit projection. Both retain acquisition times and epochs.
      * @return True for a snapshot of the current route since its last reopening.
+     * A pending or failed replacement leaves no usable snapshot for that lane.
      * On failure both outputs stay unchanged. Callers still check age and effective levels. */
     bool copyLimits(unsigned node, MotorControlCAN::LICHUAN_C::StopInputAssignment& assignment,
                     MotorControlCAN::LICHUAN_C::SoftLimitObservation& soft) const noexcept;
@@ -1684,6 +1685,7 @@ class BenchRoute {
     MotorControlCAN::LICHUAN_C::StopInputAssignment limitAssignment_[BENCH_ROUTE_SLOTS];
     MotorControlCAN::LICHUAN_C::SoftLimitObservation softObservation_[BENCH_ROUTE_SLOTS];
     uint32_t limitRequalifications_[BENCH_ROUTE_SLOTS] = {};
+    uint64_t limitSinceUs_[BENCH_ROUTE_SLOTS] = {}; ///< Owner time at the start of the replacement reads.
     uint8_t persistence_[BENCH_ROUTE_SLOTS] = {}; ///< SAVE and RESTORE admissions per node, capped by persistencePerNode.
     // MOVE with an observer: node B's reads, apart from the route's own on node A.
     bool observerPending_ = false, observerActive_ = false;

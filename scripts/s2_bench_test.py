@@ -4211,6 +4211,22 @@ class BenchTest(unittest.TestCase):
                 self.assertIn(b"PONG ", raw)
                 self.assertIn("ALERT: UNREQUESTED MCU RESTART", err)
 
+    def test_snapshot_rejects_ambiguous_inventory_before_sending(self):
+        request = ["--command", "limits-snapshot", "--node", "1", "--trial", "7",
+                   "--campaign", str(self.ledger)]
+        for extra in (b"PONG routes=21 trial=1 records=1:19\n", b"PON",
+                      b"!" * 4096 + b"\nPONG routes=21 trial=1 records=1:19\n",
+                      b"TRIAL admitted route=limits-snapshot node=1 trial=7\n"):
+            with self.subTest(extra=extra):
+                self.clear_output()
+                board = Board()
+                board.after_pong = extra
+                status, _, _ = self.run_main(request, Backend(board))
+                self.assertEqual((status, board.writes), (2, [b"p"]))
+                self.assertEqual(self.entries(), [])
+                self.assertEqual(self.meta()["reason"], "ambiguous_ping")
+                self.assertTrue((self.output / "rx.bin").read_bytes().endswith(extra))
+
     def test_split_and_standalone_restart_markers_at_the_trial_ping(self):
         request = ["--command", "limits-snapshot", "--node", "1", "--trial", "7"]
         for response, marker in ((b"MCU reset reason=panic raw=4\n", "MCU reset reason="),

@@ -117,8 +117,9 @@ distinguishes host checks from physical observations.
 - Board input sampling and queued dispatch require a working owner clock.
   A clock failure triggers a local STOP attempt at the last known line time.
   Fitted lines check controller, channel and axis health even without a
-  named watchdog chip. After health loss or a trial, replaying an old
-  owner timestamp cannot restart the external watchdog pulse.
+  named watchdog chip. Delayed owner reports from before health loss or
+  a trial cannot restart the external watchdog pulse. A later GPIO edge
+  cannot extend owner freshness. Rewinding a refused release also fails.
 - Board overrides with incomplete stop or permit settings now refuse
   startup instead of silently omitting readback.
 
@@ -127,13 +128,17 @@ distinguishes host checks from physical observations.
 - The supervisor and checked startup no longer report a node back on
   the strength of an SDO response captured at a strict recovery boundary.
   The owner keeps raw processing times and records which observations
-  met the boundary. An unresolved write still needs explicit review.
+  met the boundary. The supervisor counts eligible replies separately
+  across mixed batches. A new heartbeat cannot revive an earlier boot.
+  An unresolved write still needs explicit review.
 - The S2 bench retires motion evidence on route reopening and snapshot
   replacement. Snapshot acquisition stops at a product mismatch. Arming
   checks both channel identifiers and the requested operation's age limit.
-  A failed copy can no longer fall back to an earlier one.
+  A failed copy can no longer fall back to an earlier one. A snapshot
+  stays unavailable through the final check until successful completion.
 - The S2 runners stop on boot evidence during the trial or release ping.
-  Addressed dump and release require an unambiguous node and trial.
+  Conflicting inventories and premature replies block a trial or
+  addressed record operation.
 
 #### Position preparation
 

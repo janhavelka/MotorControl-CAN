@@ -540,6 +540,7 @@ bool SdoClient::reopenAfterDrain(uint8_t slot) {
     c.settledWithoutMarker = false;
     c.experimentArmed = c.experimentActive = false; // A grant from before the loss stays void.
     ++c.requalifications;
+    c.reopenedUs = lastUs_;
     const int anchor = networkAnchor(slot);
     // After a clean boot-up no request of the old session can still be answered (CiA 301), so
     // replies on the reopened route rest on that boundary, not on the accepted premise (S75).
@@ -569,6 +570,11 @@ bool SdoClient::txStart(SdoTxId id, uint64_t& startUs) const {
 }
 uint32_t SdoClient::requalifications(uint8_t slot) const {
     return slot < CHANNELS ? channels_[slot].requalifications : 0;
+}
+bool SdoClient::observedAfterDrain(uint8_t slot, uint64_t earliestUs) const {
+    if (slot >= CHANNELS) return false;
+    const Channel& c = channels_[slot];
+    return c.configured && (!c.requalifications || earliestUs > c.reopenedUs);
 }
 bool SdoClient::checkWork(uint8_t slot, const SdoTransfer& work, uint64_t now) const {
     if (slot >= CHANNELS || now < lastUs_ || !eligibleSdo(slot, work, now))

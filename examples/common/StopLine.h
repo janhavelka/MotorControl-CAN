@@ -89,7 +89,7 @@ struct StopLineStatus {
     uint64_t stopGeneration = 0; ///< Advances on each STOP attempt and trip, even while stopped.
                                  ///< UINT64_MAX is exhausted and cannot authorize a queued release.
     bool serviced = false;       ///< service() has run once.
-    uint64_t lastServiceUs = 0;  ///< Last service evidence time, including owner delay where bounded.
+    uint64_t lastServiceUs = 0;  ///< Owner evidence time or the boundary for qualification after a loss.
     bool healthy = false;        ///< Health reported at the last service.
     bool pulseLevel = false;     ///< Last level written to the pulse output.
     uint64_t lastPulseUs = 0;    ///< Time of the last successful pulse write.
@@ -119,7 +119,7 @@ class StopLine {
         return configured() && pins_.writePulse && (!requireReadback || pins_.readPermit) &&
                config_.pulseHalfPeriodUs == halfPeriodUs && config_.tripGapUs == tripGapUs;
     }
-    /** Drive the line to stop once at startup; the cause stays BOOT.
+    /** Drive STOP at boot, start a new time epoch and discard prior health and pulse qualification.
      * @param nowUs Supplied time. @return The write result; INVALID_CONFIG with NOT_CONFIGURED when
      * not configured. */
     MotorControlCAN::Status begin(uint64_t nowUs) noexcept;
@@ -132,7 +132,8 @@ class StopLine {
      * Refused unless STOPPED after a successful write, time not earlier than any previous call, the
      * last service healthy and, with a trip gap, the last edge (or service) younger than it, with a
      * pulse two edges after its baseline, and with a readback the permit read now at run. A failed RUN
-     * write is followed by a stop write. Without a trip gap, supply this turn's service() timestamp.
+     * write is followed by a stop write. Refused requests also count for time ordering.
+     * Without a trip gap, supply this turn's service() timestamp.
      * @param nowUs Supplied time. @return OK when RELEASED; otherwise the refusal or write failure. */
     MotorControlCAN::Status release(uint64_t nowUs) noexcept;
     /** Capture the current STOP for a queued release without touching GPIOs.
@@ -149,7 +150,8 @@ class StopLine {
      * @param ownerUs Time the CAN owner was serviced, in the same clock.
      * @param healthy Current controller, channel and axis health.
      * @return False when unconfigured. A configured gap bounds both owner and
-     * pulse age. Rechecking an old pass cannot feed WDI. With no gap the
+     * pulse age. After health loss a pass must have completed strictly later.
+     * Rechecking an old pass cannot feed WDI. With no gap the
      * application must still service at the exact release timestamp. */
     bool serviceOwner(uint64_t nowUs, uint64_t ownerUs, bool healthy) noexcept;
     /** One turn from the owner task, with a fresh time, before work that can take long: checks time
@@ -165,6 +167,7 @@ class StopLine {
     const StopLineStatus& status() const noexcept { return status_; }
 
   private:
+    void noteTime(uint64_t nowUs) noexcept;
     MotorControlCAN::Status write(bool run, uint64_t nowUs) noexcept;
     void enter(StopLineState state, uint64_t nowUs) noexcept;
     void invalidateRelease() noexcept;

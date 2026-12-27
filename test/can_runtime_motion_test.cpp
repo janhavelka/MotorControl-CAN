@@ -839,7 +839,7 @@ void queuedReleaseNeedsNewIntent(ReleaseInterruption cause, bool initiallyRunnin
 }
 // Keep a real watchdog and readback attached during deferred dispatch.
 // Count every attempted RUN write, including a transient one before a later STOP.
-enum class Interruption { NONE, DEADLINE, GPIO, BACKWARD, GAP, READ, LOW, CHANNEL, AXIS, PULSE };
+enum class Interruption { NONE, DEADLINE, GPIO, BACKWARD, GAP, OWNER_GAP, READ, LOW, CHANNEL, AXIS, PULSE };
 void releaseBehindOutput(Interruption fault, bool running) {
     scenario = "watchdog behind blocked caps";
     Fixture r;
@@ -890,9 +890,10 @@ void releaseBehindOutput(Interruption fault, bool running) {
     r.console.attachApplicationIo(nullptr, &watchdog, 0);
     E::WatchdogHealth health;
     health.serviced = true;
+    uint64_t delayUs = 0;
     const auto turn = [&]() {
         r.step();
-        health.lastServiceUs = r.now;
+        health.lastServiceUs = r.now - delayUs;
         CHECK(watchdog.service(r.now, health));
         r.platform.service();
         r.console.service(r.now);
@@ -911,7 +912,10 @@ void releaseBehindOutput(Interruption fault, bool running) {
     const auto stop = line.status().stopGeneration;
     const auto raises = gpio.raises;
     r.line("@7 stopline release");
+    // With delayed GPIO service the owner's evidence expires before the WDI edge.
+    if (fault == Interruption::OWNER_GAP) delayUs = 100;
     turn();
+    delayUs = 0;
     CHECK(gpio.run == running && gpio.raises == raises);
     if (fault == Interruption::DEADLINE || fault == Interruption::GPIO) {
         gpio.failStop = fault == Interruption::GPIO;
@@ -927,7 +931,8 @@ void releaseBehindOutput(Interruption fault, bool running) {
         CHECK(watchdog.service(r.now - 1, health));
         CHECK(gpio.pulses == pulses && !line.status().healthy);
     } else if (fault != Interruption::NONE) {
-        if (fault == Interruption::GAP) r.now += timing.tripGapUs - TICK;
+        if (fault == Interruption::GAP || fault == Interruption::OWNER_GAP)
+            r.now = health.lastServiceUs + timing.tripGapUs - TICK;
         gpio.failRead = fault == Interruption::READ;
         gpio.permit = fault != Interruption::LOW;
         gpio.failPulse = fault == Interruption::PULSE;
@@ -1162,7 +1167,7 @@ int main() {
         queuedReleaseNeedsNewIntent(ReleaseInterruption::STOP, running);
         queuedReleaseNeedsNewIntent(ReleaseInterruption::TRIP, running);
         for (auto fault : {Interruption::DEADLINE, Interruption::GPIO, Interruption::BACKWARD,
-                           Interruption::GAP, Interruption::READ, Interruption::LOW,
+                           Interruption::GAP, Interruption::OWNER_GAP, Interruption::READ, Interruption::LOW,
                            Interruption::CHANNEL, Interruption::AXIS, Interruption::PULSE})
             releaseBehindOutput(fault, running);
     }

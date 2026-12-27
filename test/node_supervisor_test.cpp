@@ -453,7 +453,7 @@ void runtimeFaultRequiresCurrentNode() {
     CHECK(r.row().fault && r.row().presence == Presence::DEGRADED);
     CHECK(!r.wire.sentCount);
 }
-void missedAfterUnobservedAbort() {
+void missedAfterUnobservedAbort(Capture capture, bool interveningSuccess) {
     Rig r(true);
     O::RecoveryId ticket;
     CHECK(r.owner.recover(3, 20, ticket));
@@ -464,18 +464,60 @@ void missedAfterUnobservedAbort() {
     O::SequenceId seq;
     auto id = r.start(seq, 3);
     CHECK(r.owner.service(3, budget));
-    replyAtBoundary(r, Capture::EQUAL, true);
+    replyAtBoundary(r, capture, true);
     CHECK(r.owner.service(6, budget));
     r.retire(id, seq, O::EvidenceClass::ANSWERED_WITH_ERROR);
-    // The supervisor first samples this abort after the next transfer times out.
-    id = r.start(seq, 7);
-    CHECK(r.owner.service(7, budget) && r.owner.service(8, budget));
-    r.turn(17);
+    if (interveningSuccess) {
+        id = r.start(seq, 7);
+        CHECK(r.owner.service(7, budget));
+        r.wire.push(OwnerRig::uploadReply4(0x581, 0x2345, 0, 22), 8, r.owner.controllerEpoch());
+        CHECK(r.owner.service(8, budget));
+        r.retire(id, seq, O::EvidenceClass::ANSWERED);
+    }
+    // Sample all terminals together. A miss cannot supply the abort's time, code or capture.
+    id = r.start(seq, 8);
+    CHECK(r.owner.service(8, budget) && r.owner.service(9, budget));
+    r.turn(18);
     r.retire(id, seq, O::EvidenceClass::NO_ANSWER);
-    CHECK(!r.row().seenKnown && r.row().presence == Presence::UNKNOWN);
-    CHECK(!r.row().errors && r.row().misses == 1 && r.row().timeouts == 1);
+    const bool validAbort = capture == Capture::AFTER;
+    CHECK(r.row().seenKnown == (interveningSuccess || validAbort));
+    if (r.row().seenKnown) CHECK(r.row().lastSeenUs == (interveningSuccess ? 8u : 6u));
+    CHECK(r.row().presence == (interveningSuccess ? Presence::ONLINE :
+                               validAbort ? Presence::DEGRADED : Presence::UNKNOWN));
+    CHECK(r.row().errors == unsigned(validAbort) && r.row().success == unsigned(interveningSuccess));
+    CHECK(r.row().misses == 1 && r.row().timeouts == 1 && r.row().lastErrorUs == 18);
 }
-void skippedObservationBeforeRecovery(bool upload, bool sameTick) {
+void mixedCaptures(bool abort, bool validFirst) {
+    Rig r(true);
+    O::RecoveryId ticket;
+    CHECK(r.owner.recover(3, 20, ticket));
+    auto budget = OwnerRig::budget();
+    budget.recovery = 1;
+    CHECK(r.owner.service(3, budget) && r.owner.recoveryResult(ticket));
+    r.turn(3);
+    O::SequenceId seq;
+    const auto evidence = abort ? O::EvidenceClass::ANSWERED_WITH_ERROR : O::EvidenceClass::ANSWERED;
+    auto id = r.start(seq, 3);
+    CHECK(r.owner.service(3, budget));
+    replyAtBoundary(r, validFirst ? Capture::AFTER : Capture::EQUAL, abort);
+    CHECK(r.owner.service(6, budget));
+    r.retire(id, seq, evidence);
+    id = r.start(seq, 7);
+    CHECK(r.owner.service(7, budget));
+    auto reply = OwnerRig::uploadReply4(0x581, 0x2345, 0, abort ? 0x06020000 : 22);
+    if (abort) reply.data[0] = 0x80;
+    r.wire.push(reply, 8, r.owner.controllerEpoch());
+    r.wire.incoming[r.wire.rxWrite - 1].receivedTimeKnown = !validFirst;
+    r.turn(8);
+    r.retire(id, seq, evidence);
+    O::Health raw;
+    CHECK(r.owner.health(r.services.channel(0)->binding, raw));
+    CHECK(raw.totalErrors + raw.totalSuccess == 2 && raw.lastResponseUs == 8);
+    CHECK(r.row().seenKnown && r.row().lastSeenUs == (validFirst ? 6u : 8u));
+    CHECK(r.row().success == unsigned(!abort) && r.row().errors == unsigned(abort));
+    CHECK(r.row().presence == (abort ? Presence::DEGRADED : Presence::ONLINE));
+}
+void skippedObservationBeforeRecovery(bool upload, bool sameTick, bool heartbeat = false) {
     Rig r(true);
     r.heartbeat(5, 1);
     // Both the observation and the controller recovery fall between two policy samples.
@@ -500,9 +542,15 @@ void skippedObservationBeforeRecovery(bool upload, bool sameTick) {
     CHECK(r.owner.service(sameTick ? 2 : 4, budget));
     CHECK(r.owner.service(sameTick ? 2 : 5, budget));
     CHECK(r.owner.recoveryResult(ticket) && !r.owner.resources().inhibited);
+    if (heartbeat) {
+        auto beat = OwnerRig::frame(0x701, 1);
+        beat.data[0] = 5;
+        r.wire.push(beat, 6, r.owner.controllerEpoch());
+    }
     r.turn(6);
     CHECK(r.services.node(0)->boundaryUs == (sameTick ? 2u : 4u));
-    CHECK(!r.row().seenKnown && r.row().presence == Presence::UNKNOWN);
+    CHECK(r.row().seenKnown == heartbeat && r.row().presence == (heartbeat ? Presence::ONLINE : Presence::UNKNOWN));
+    CHECK(!r.events(SupervisorEventKind::BOOTUP));
 }
 void busAndApplicationHealth() {
     Rig r;
@@ -781,7 +829,13 @@ int main() {
         }
     }
     runtimeFaultRequiresCurrentNode();
-    missedAfterUnobservedAbort();
+    for (unsigned i = 0; i < 2; ++i) {
+        missedAfterUnobservedAbort(Capture::EQUAL, i);
+        missedAfterUnobservedAbort(Capture::AFTER, i);
+        mixedCaptures(true, i);
+        mixedCaptures(false, i);
+    }
+    skippedObservationBeforeRecovery(false, true, true);
     skippedObservationBeforeRecovery(false, false);
     skippedObservationBeforeRecovery(false, true);
     skippedObservationBeforeRecovery(true, false);

@@ -28,11 +28,15 @@ void StopLine::invalidateRelease() noexcept {
     if (status_.stopGeneration != UINT64_MAX) ++status_.stopGeneration;
 }
 
-Status StopLine::write(bool run, uint64_t nowUs) noexcept {
-    if (!run) invalidateRelease(); // Even a failed or repeated STOP supersedes a queued release.
+void StopLine::noteTime(uint64_t nowUs) noexcept {
     if (!status_.timed || nowUs > status_.latestUs)
         status_.latestUs = nowUs;
     status_.timed = true;
+}
+
+Status StopLine::write(bool run, uint64_t nowUs) noexcept {
+    if (!run) invalidateRelease(); // Even a failed or repeated STOP supersedes a queued release.
+    noteTime(nowUs);
     status_.lastWrite = pins_.writeRun(pins_.context, run);
     if (status_.lastWrite)
         status_.driven = true;
@@ -58,6 +62,11 @@ void StopLine::enter(StopLineState state, uint64_t nowUs) noexcept {
 Status StopLine::begin(uint64_t nowUs) noexcept {
     if (!configured())
         return refuse(Err::INVALID_CONFIG, StopLineRefusal::NOT_CONFIGURED, "stop line hooks or timing incomplete");
+    // The clock may restart at boot. The first owner pass may share its timestamp.
+    status_.timed = status_.serviced = status_.healthy = false;
+    status_.lastServiceUs = nowUs;
+    status_.pulseRun = 0;
+    status_.permitKnown = status_.permit = false;
     return stop(StopLineCause::BOOT, nowUs);
 }
 
@@ -83,6 +92,8 @@ void StopLine::trip(StopLineCause cause, uint64_t nowUs) noexcept {
 Status StopLine::release(uint64_t nowUs) noexcept {
     if (!configured())
         return refuse(Err::INVALID_CONFIG, StopLineRefusal::NOT_CONFIGURED, "stop line hooks or timing incomplete");
+    // A caller cannot rewind a refused request to make expired evidence current.
+    noteTime(nowUs);
     if (status_.state != StopLineState::STOPPED || !status_.driven)
         return refuse(Err::INVALID_CONFIG, StopLineRefusal::NOT_STOPPED, "release needs a written stop first");
     if (!status_.serviced || !status_.healthy)
@@ -121,15 +132,18 @@ bool StopLine::serviceOwner(uint64_t nowUs, uint64_t ownerUs, bool healthy) noex
     healthy = healthy && ownerUs <= nowUs && nowUs >= status_.latestUs;
     if (!config_.tripGapUs)
         return service(nowUs, healthy);
-    const bool newer = !status_.serviced || ownerUs > status_.lastServiceUs;
+    const uint64_t previous = status_.lastServiceUs;
+    const bool recovering = status_.serviced && !status_.healthy;
     const bool current = healthy && nowUs - ownerUs < config_.tripGapUs &&
-                         (newer || (ownerUs == status_.lastServiceUs && status_.healthy));
-    if (!service(nowUs, current, newer))
+                         (ownerUs > previous || (ownerUs == previous && !recovering));
+    if (!service(nowUs, current, !status_.serviced || ownerUs > previous))
         return false;
-    // Keep actual pin times in latestUs and lastPulseUs. On health loss
-    // service() already stamped the time after which new evidence is needed.
+    // Keep actual pin times in latestUs and lastPulseUs. A failed pass sets
+    // the recovery boundary. A delayed old sample must not move it forward.
     if (current)
         status_.lastServiceUs = ownerUs;
+    else if (recovering && healthy)
+        status_.lastServiceUs = previous;
     return true;
 }
 

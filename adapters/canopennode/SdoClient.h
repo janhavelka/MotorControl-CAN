@@ -620,6 +620,12 @@ public:
      * @return Marker reopenings on this route, retained across results. Zero for a bad slot.
      */
     uint32_t requalifications(uint8_t slot) const;
+    /** Check whether a retained observation is newer than the last reopening.
+     * @param slot Configured SDO channel.
+     * @param earliestUs Earliest acquisition time in the adapter's monotonic clock.
+     * @return True for a configured channel with no reopening at or after earliestUs.
+     * Quarantine, binding, node generation and freshness still require separate checks. */
+    bool observedAfterDrain(uint8_t slot, uint64_t earliestUs) const;
     /** Inspect the authoritative configured channel, never a duplicate node registry.
      * @param[in] slot Fixed channel slot.
      * @return Borrowed immutable route until explicit configuration change/destruction;
@@ -867,6 +873,7 @@ private:
         bool bootBoundary = false;
         uint32_t markSessions = 0;
         uint32_t requalifications = 0;
+        uint64_t reopenedUs = 0;
         uint64_t firstTxReportUs = 0;
         uint64_t txStartUs = 0; // Handoff, or SDK submission when an adapter reported it.
         // Evidence of the latest request frame (rule C3): a positive TX report, a server frame.

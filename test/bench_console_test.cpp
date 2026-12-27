@@ -2755,6 +2755,9 @@ void testSnapshotRefresh(bool resync) {
     L::StopInputAssignment peer, held;
     L::SoftLimitObservation peerSoft, soft;
     CHECK(r->route.copyLimits(2, peer, peerSoft));
+    CHECK(r->route.copyLimits(1, held, soft));
+    const auto priorAssignment = held;
+    const auto priorSoft = soft;
     const size_t first = r->driver.requests.size();
     uint8_t closed = 0;
     if (resync) {
@@ -2776,11 +2779,15 @@ void testSnapshotRefresh(bool resync) {
     CHECK(!r->route.copyLimits(1, held, soft));
     // Separately supply the fake's ordinary move prerequisites on the current session.
     prepareMove(*r, trial);
+    CHECK(r->firmware.owner().clearStats());
+    CHECK(!r->route.rememberLimits(1, priorAssignment, priorSoft));
+    CHECK(!r->route.copyLimits(1, held, soft));
     armUnprimed(*r, trial, false);
     checkGuardedRequest(*r, 4, false, GuardResult::MISSING);
     r->release();
     const auto before = r->route.motionAdmissions();
     snapshot(*r, 1, trial);
+    CHECK(!r->route.rememberLimits(1, priorAssignment, priorSoft));
     CHECK(r->route.copyLimits(1, held, soft) && held.target.nodeGeneration == r->target(1).nodeGeneration &&
           M::sameBinding(soft.target.channel.binding, r->target(1).channel.binding));
     armUnprimed(*r, trial, false);
@@ -2838,7 +2845,7 @@ void testArmingAcrossRefresh() {
 }
 // A server abort leaves the channel usable without a drain. Even in
 // this case a partial refresh must not fall back to the old projection.
-void testAbortedSnapshot() {
+void testAbortedSnapshot(bool afterReads) {
     scenario = "snapshot interrupted on current route";
     std::unique_ptr<Rig> r(new Rig);
     r->open();
@@ -2848,13 +2855,32 @@ void testAbortedSnapshot() {
     armUnprimed(*r, trial, false);
     r->release();
     const auto first = r->driver.requests.size();
-    r->driver.drives[0].abortIndex = 0x607d;
-    runUnprimed(*r, "i1," + id(trial));
-    CHECK(r->route.record()->failure == E::RouteFailure::SERVICE && !r->route.record()->limitsChecked);
-    CHECK(r->driver.requests.size() == first + 36 && r->downloadsFrom(first) == 0);
+    L::StopInputAssignment held;
+    L::SoftLimitObservation soft;
+    CHECK(r->route.copyLimits(1, held, soft));
+    const auto line = "i1," + id(trial);
+    if (afterReads) {
+        E::RoutePlan plan;
+        CHECK(E::parseRouteCommand(line.data(), line.size(), plan));
+        CHECK(!r->route.begin(plan, r->uart.now));
+        for (unsigned i = 0; i < 80000 && r->route.active() && !r->route.record()->limitsChecked; ++i)
+            r->turn();
+        CHECK(r->route.active() && r->route.record()->limitsChecked);
+        CHECK(!r->route.copyLimits(1, held, soft));
+        CHECK(!r->route.abort(r->uart.now));
+        r->turns(10);
+        CHECK(!r->route.active() && r->route.record()->failure != E::RouteFailure::NONE);
+    } else {
+        r->driver.drives[0].abortIndex = 0x607d;
+        runUnprimed(*r, line);
+        CHECK(r->route.record()->failure == E::RouteFailure::SERVICE && !r->route.record()->limitsChecked);
+    }
+    CHECK(r->driver.requests.size() == first + (afterReads ? 38 : 36) && r->downloadsFrom(first) == 0);
     CHECK(!r->services.unresolved(0) && r->services.requalifications(0) == 0);
     r->release();
     r->driver.drives[0].abortIndex = 0;
+    CHECK(!r->route.rememberLimits(1, held, soft));
+    CHECK(!r->route.copyLimits(1, held, soft));
     const auto before = r->driver.requests.size();
     const auto reply = r->command("@4 move relative 16 steps native 1 configured deadline none", 8000);
     CHECK(has(reply, "arming_reads_replaced_arm_again") && r->driver.requests.size() == before);
@@ -4269,7 +4295,8 @@ int main() {
     testSnapshotRefresh(false);
     testArmingAcrossDrain();
     testArmingAcrossRefresh();
-    testAbortedSnapshot();
+    testAbortedSnapshot(false);
+    testAbortedSnapshot(true);
     testSnapshotGuardInputs();
     testMissingSnapshot();
     testArmingAfterRouteWorkRelease();

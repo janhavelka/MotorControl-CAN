@@ -243,6 +243,33 @@ void repeatedPassAfterLoss() {
         CHECK(f.watchdog.release(f.chip.now) && f.chip.line() && f.chip.raises == 2);
     }
 }
+void delayedPassAfterLoss(bool trial) {
+    Fixture f(false, false, true);
+    f.release();
+    const auto pulses = f.chip.pulseWrites;
+    const uint64_t lost = f.chip.now + 5 * HALF;
+    f.chip.at(lost);
+    if (trial) {
+        CHECK(f.watchdog.trial(E::WatchdogTrial::HOLD, lost));
+        CHECK(f.watchdog.trial(E::WatchdogTrial::RESUME, lost));
+    } else {
+        CHECK(f.watchdog.service(lost, E::WatchdogHealth()));
+    }
+    // These passes are newer than the last good one, but none follows the loss.
+    for (unsigned i = 0; i < 3; ++i) {
+        f.chip.at(f.chip.now + HALF);
+        CHECK(f.watchdog.service(f.chip.now, healthy(lost - (2 - i) * HALF)));
+    }
+    CHECK(f.chip.pulseWrites == pulses && !f.watchdog.release(f.chip.now));
+    // Last rejected sample arrived three half periods after the loss.
+    // A genuinely newer pass still counts even with a longer delivery delay.
+    for (unsigned i = 1; i <= 3; ++i) {
+        f.chip.at(f.chip.now + HALF);
+        CHECK(f.watchdog.service(f.chip.now, healthy(lost + i * HALF)));
+        CHECK(f.chip.pulseWrites == pulses + i && !f.chip.run);
+    }
+    CHECK(f.watchdog.release(f.chip.now) && f.chip.line());
+}
 // A healthy pass can predate the GPIO service that uses it. Expire the
 // owner evidence even when the last WDI edge remains within its budget.
 void ownerAgeAtEquality() {
@@ -258,6 +285,7 @@ void ownerAgeAtEquality() {
     CHECK(f.line.stop(E::StopLineCause::REQUEST, f.chip.now));
     f.chip.at(expiry);
     CHECK(f.chip.wdo() && !f.watchdog.release(f.chip.now));
+    CHECK(!f.watchdog.release(expiry - 1)); // A refusal cannot be undone by rolling the clock back.
     CHECK(!f.chip.run && f.chip.raises == 1 && f.chip.pulseWrites == 3);
 }
 void resetAndSupply() {
@@ -278,6 +306,11 @@ void resetAndSupply() {
     CHECK(en.chip.wdo() && !en.chip.run);
     CHECK(en.watchdog.begin(en.chip.now, true));
     en.warm();
+    // A reboot can restart the MCU's clock while the external chip keeps time.
+    const unsigned beforeBoot = en.chip.pulseWrites;
+    CHECK(en.watchdog.begin(0, true) && !en.watchdog.release(0));
+    CHECK(en.watchdog.service(0, healthy(0)));
+    CHECK(en.chip.pulseWrites == beforeBoot + 1 && !en.watchdog.release(0));
     Fixture sampled(false, false, true);
     sampled.release();
     const auto previousService = healthy(sampled.chip.now);
@@ -363,6 +396,8 @@ int main() {
     stalledOwner();
     unhealthyChannelsAndAxes();
     repeatedPassAfterLoss();
+    delayedPassAfterLoss(false);
+    delayedPassAfterLoss(true);
     ownerAgeAtEquality();
     resetAndSupply();
     pulseOnlyWiring();

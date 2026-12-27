@@ -107,6 +107,8 @@ another tool's reset just before the open whose boot was still printing, which t
 apart. s2_flash.py --flash and --reset read their own restart's boot before they exit.
 For a trial, boot output captured through the initial ping stops the run before the ledger
 reservation or trial line. A valid PONG cannot restore the preceding session.
+The ping must also have one unambiguous inventory. A second inventory or
+trial reply already buffered with the ping blocks the trial.
 request.json "unrequested_restart" keeps the markers with their byte offsets, the printed reset reasons
 and whether the first marker was already waiting before the runner wrote a byte; false when there is
 none. The same check covers the shared images' startup banners and standalone ROM rows.
@@ -1766,6 +1768,20 @@ def record_fields(line):
     return fields if len(fields) == sum("=" in word for word in line.split()[1:]) else {}
 
 
+def ambiguous_ping(data, *replies, expect_pong=False):
+    """Reject extra inventories or premature replies, including a split final line.
+
+    The trial capture includes the expected PONG. The console has already consumed it.
+    """
+    prefixes = (b"PONG ", b"PONG_REFUSED ", *replies)
+    for row in data.splitlines(keepends=True):
+        if expect_pong and row.startswith(b"PONG "):
+            expect_pong = False
+        elif row.startswith(prefixes) or any(prefix.startswith(row) for prefix in prefixes):
+            return True
+    return expect_pong
+
+
 def ping_well_formed(values):
     """True when the gate fields of a protocol-20 PONG are present and well formed."""
     return (all(re.fullmatch(r"[0-9]{1,10}", values.get(key, "")) for key in ("soak", "active", "running")) and
@@ -2014,11 +2030,18 @@ def run_trial(args, fields, port, clock, meta, record=None):
         else:
             meta["route_protocol"] = ROUTE_PROTOCOL
             reason = route_refusal(values, fields[0], args.baud)
-    # Include the bytes waiting at open and any marker after PONG in the same read.
+    # The inventory may end exactly at a read boundary. Check the queued
+    # tail once and refuse a larger backlog before reserving a trial.
+    if pong is not None and port.in_waiting:
+        capture.read()
     if unrequested_restart(capture.data, meta["prefix_bytes"]):
         return capture, "restart_before_trial"
     if partial_restart_marker(capture.partial):
         return capture, "incomplete_restart_marker"
+    if reason is None and (port.in_waiting or ambiguous_ping(
+            capture.data[meta["prefix_bytes"]:], b"TRIAL admitted ", b"TRIAL_REFUSED ",
+            b"END trial ", expect_pong=True)):
+        return capture, "ambiguous_ping"
     if reason is None:
         reported = values.get("response%dUs" % fields[0])
         if reported is not None:

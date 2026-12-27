@@ -61,6 +61,11 @@ void CanBusOwner::refreshHealth(uint64_t now) noexcept {
         }
         record.binding = *binding; // Configuration-only changes preserve communication history.
         Health& health = record.value;
+        const uint32_t generation = node ? node->route.generation : 0;
+        if (health.replies.nodeGeneration != generation) {
+            health.replies = ServiceReplies();
+            health.replies.nodeGeneration = generation;
+        }
         bool evidence = false;
         auto observe = [&](const C::ObservationTime& time) {
             uint64_t earliest = 0, latest = 0;
@@ -174,6 +179,7 @@ void CanBusOwner::observePresence(const ReceivedFrame& input, bool accepted, uin
                 detail::add(health.bootUps);
                 health.lastBootUpUs = now;
                 health.lastBootUpKnown = true;
+                health.lastBootUpGeneration = node->route.generation;
             } else {
                 // A heartbeat is an answer (rule C3): it ends the miss streak, counts no success.
                 health.lastHeartbeatUs = now;
@@ -248,6 +254,10 @@ void CanBusOwner::recordTerminal(Slot& slot) noexcept {
             health.lastOkUs = completion.service.completedUs;
             health.lastOkKnown = true;
             health.lastOkBoundaryMet = currentReply;
+            if (currentReply) {
+                detail::add(health.replies.successes);
+                health.replies.lastOkUs = health.lastOkUs;
+            }
         } else {
             if (completion.evidence == EvidenceClass::ANSWERED_WITH_ERROR) detail::add(health.errorGeneration);
             detail::add(completion.evidence == EvidenceClass::NO_ANSWER ? health.totalMisses
@@ -256,10 +266,15 @@ void CanBusOwner::recordTerminal(Slot& slot) noexcept {
             detail::add(health.consecutiveFailures);
             health.lastErrorUs = completion.service.completedUs;
             health.lastErrorKnown = true;
-            // A later miss updates lastErrorUs but cannot validate an earlier
-            // response when both arrive between two supervisor samples.
             health.lastErrorBoundaryMet = currentReply;
             health.lastError = failure(completion.service.outcome);
+            if (currentReply && completion.evidence == EvidenceClass::ANSWERED_WITH_ERROR) {
+                detail::add(health.replies.errors);
+                if (completion.service.outcome == C::SdoOutcome::TIMEOUT)
+                    detail::add(health.replies.timeouts);
+                health.replies.lastErrorUs = health.lastErrorUs;
+                health.replies.lastError = health.lastError;
+            }
         }
         // The miss streak is the node's: peers on the same node share it.
         for (HealthRecord& record : health_)

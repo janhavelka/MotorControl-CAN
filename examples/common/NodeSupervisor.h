@@ -154,7 +154,7 @@ struct NodeSupervisorSlot {
     NodeStatus state;
     uint64_t managedStartUs = 0, lastProbeUs = 0, responseUs = 0, heartbeatUs = 0, bootUs = 0, sinceUs = 0;
     uint64_t eventUs[5] = {};
-    uint32_t successes = 0, errors = 0, noResponses = 0, emcys = 0;
+    uint32_t successes = 0, errors = 0, answeredTimeouts = 0, noResponses = 0, emcys = 0;
     uint8_t eventsSeen = 0;
     bool pending = false, responseSeen = false, heartbeatSeen = false, bootSeen = false;
     bool heartbeatExpired = false, managed = false, probeKnown = false;

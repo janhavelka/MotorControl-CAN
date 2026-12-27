@@ -713,6 +713,8 @@ void drainMarkerClientBoundary() {
     CHECK(!c.checkDrain(C::SdoClient::CHANNELS, marker, premises, 5));
     CHECK(!c.drainSettled(C::SdoClient::CHANNELS) && !c.reopenAfterDrain(C::SdoClient::CHANNELS));
     CHECK(c.requalifications(C::SdoClient::CHANNELS) == 0);
+    CHECK(!c.observedAfterDrain(C::SdoClient::CHANNELS, 7));
+    CHECK(!c.observedAfterDrain(1, 7) && c.observedAfterDrain(0, 0));
     CHECK(!c.admitDrain(0, marker, premises, 5, id, 5));
     premises.soleClient = false;
     CHECK(!c.admitDrain(0, marker, premises, 5, id, 1000));
@@ -742,6 +744,8 @@ void drainMarkerClientBoundary() {
     CHECK(c.reopenAfterDrain(0));
     CHECK(!c.drainSettled(0) && !c.unresolved(0) && c.requalifications(0) == 1);
     CHECK(!c.reopenAfterDrain(0) && c.requalifications(0) == 1);
+    CHECK(!c.observedAfterDrain(0, 5) && !c.observedAfterDrain(0, 6));
+    CHECK(c.observedAfterDrain(0, 7));
     CHECK(c.checkAdmission(0, work(), 6) && !c.checkDrain(0, drainMarker(0x2001), premises, 6));
     // A controller state refuses a marker below the owner too, without touching the route.
     C::SdoClient d; quarantine(d);

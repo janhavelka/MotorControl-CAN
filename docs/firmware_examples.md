@@ -189,7 +189,10 @@ It skips input sampling and timed dispatch while the clock is unavailable.
 The line requires a healthy controller, channels and axes even without a
 declared external chip. A configured gap bounds both the owner evidence
 and the WDI edge when fitted. A delayed GPIO service cannot renew the
-owner timestamp. Without a trip gap, service the line at the same
+owner timestamp. At the gap itself the evidence has expired. After a
+health loss or watchdog trial, only owner passes completed after the
+interruption can qualify new pulse edges. Even a refused release advances
+the line's time check. Without a trip gap, service the line at the same
 timestamp as release.
 
 ### Upper-firmware inputs, outputs and external watchdog

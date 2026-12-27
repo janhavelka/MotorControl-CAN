@@ -88,6 +88,19 @@ struct SdoReuse {
         }
     }
 };
+/** Service replies that passed the capture boundary in one node generation.
+ * The owner retains each class independently so later misses and unqualified
+ * deliveries cannot change a supervisor's sample. Counts saturate and survive
+ * clearStats. A nonzero count makes that class's time valid, including zero. */
+struct ServiceReplies {
+    uint32_t nodeGeneration = 0; ///< Node epoch of these observations.
+    uint32_t successes = 0; ///< Eligible successful services.
+    uint32_t errors = 0; ///< Eligible answered errors, excluding misses.
+    uint32_t timeouts = 0; ///< Answered errors that ended in timeout.
+    uint64_t lastOkUs = 0; ///< Latest eligible success in owner microseconds.
+    uint64_t lastErrorUs = 0; ///< Latest eligible answered error in owner microseconds.
+    MotorControlCAN::Status lastError; ///< Status of that answered error.
+};
 /** Cached binding-local service history, counted by evidence class (guide rule C3).
  * Timestamp zero is valid when its flag is true. CanBusOwner::clearStats clears the totals and
  * the node counters with their times; the streaks, the service and presence times, state,
@@ -130,6 +143,8 @@ struct Health {
     uint32_t bootUps = 0; ///< Saturating boot-up frames the adapter accepted; each still invalidates the node as before.
     uint64_t lastBootUpUs = 0; ///< Processing time of the latest of them.
     bool lastBootUpKnown = false; ///< Makes lastBootUpUs meaningful, including zero.
+    uint32_t lastBootUpGeneration = 0; ///< Node generation established by that boot, independent of later heartbeats.
+    ServiceReplies replies; ///< Current-generation observations for presence policy, separate from raw totals.
     uint32_t successGeneration = 0; ///< Saturating answered services for policy consumers, preserved across clearStats.
     uint32_t errorGeneration = 0; ///< Saturating answered-with-error services, preserved across clearStats.
     uint32_t noResponseGeneration = 0; ///< Saturating node NO_ANSWER occurrences, preserved across clearStats.

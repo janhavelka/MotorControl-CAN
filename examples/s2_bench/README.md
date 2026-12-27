@@ -803,8 +803,10 @@ offline review artifact, and its `executionReady` stays false.
 A boot, node or configuration change, including PDO setup, retires the old
 snapshot. So does reopening the SDO route, even when both generations
 stay the same. An admitted replacement retires the previous snapshot and
-motion arming for that axis. A partial replacement cannot restore either.
-Age limits apply separately.
+motion arming for that axis. Both acquisition windows must start after
+the last reopening. Reinstalling an earlier copy cannot restore it.
+Wait for a successful terminal even if the bench has printed all 38
+reads. Age limits apply separately.
 
 1. Account for the interrupted operation and any peer results. Keep an
    unconfirmed write uncertain. Inspect `reuse` and the link with the
@@ -833,7 +835,10 @@ Age limits apply separately.
    Check the actual axis independently. A memory refusal, abort, timeout,
    changed target or missing field leaves the refresh unproved. Preserve
    that result and resolve the cause before any new request.
-4. Release only that completed trial. With the same example inputs use
+4. Release only that completed trial. Both runners require one clear
+   inventory at the ping. If a second inventory or an early response is
+   already buffered, inspect the capture and reconcile the retained
+   records before sending anything else. With the same example inputs use
 
    ```text
    python scripts/s2_bench_console.py --port PORT --baud RATE --send "T!r1,503" --output NEW_CAPTURE.bin

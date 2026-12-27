@@ -43,6 +43,10 @@ class Port:
         data, self.queue = self.queue[:size], self.queue[size:]
         return data
 
+    @property
+    def in_waiting(self):
+        return len(self.queue)
+
     def close(self):
         self.closed = True
 
@@ -81,7 +85,7 @@ class Tests(unittest.TestCase):
         body = "T!d37,900"
         release = "T!r37,900"
         wire = lambda text: (tool.sign_line(text) + "\n").encode()
-        pong = b"PONG routes=21 baud=2000000 records=37:900,2:900 controlled=2,37\n"
+        pong = b"PONG routes=21 baud=2000000 trial=1 records=37:900,2:900 controlled=2,37\n"
         answers = {b"p": pong, wire(body): b"DUMP trial node=37 trial=900\nEND trial node=2 trial=900; r=release\n",
                    wire(release): b"RELEASED trial node=37 trial=900\n"}
         code, port, _, _ = self.run_tool([body, release], answers, args=["--baud", "2000000"])
@@ -119,7 +123,10 @@ class Tests(unittest.TestCase):
         ack = b"RELEASED trial node=1 trial=7\n"
         for reply in (pong.replace(b"1:7", b"1:8"), pong.replace(b"1:7", b"2:7"),
                       pong.replace(b"1:7", b"1:8,1:7"), pong.replace(b"1:7", b"1:8 records=1:7"),
-                      pong.replace(b"1:7", b"-"), pong + ack):
+                      pong.replace(b"1:7", b"-"), pong.replace(b"records=", b"trial=0 records="),
+                      pong + pong.replace(b"1:7", b"1:8"), pong + b"PON", pong + ack, pong + ack[:8],
+                      pong.rjust(256, b"\n") + pong.replace(b"1:7", b"1:8"),
+                      ack + pong, pong + refused, b"PONG_REFUSED reason=capacity\n" + pong):
             with self.subTest(reply=reply):
                 code, port, _, raw = self.run_tool([step], {b"p": reply, release: refused},
                                                    args=["--baud", "2000000"])
@@ -137,6 +144,16 @@ class Tests(unittest.TestCase):
                     self.assertIn("restart", lines[-1])
                 else:
                     self.assertEqual(code, 2)
+
+    def test_addressed_release_rejects_inventory_buffered_before_its_ping(self):
+        pong = b"PONG routes=21 baud=2000000 records=1:7 controlled=1,2\n"
+        line = b"CONSOLE open bitrate=1000000\n"
+        for stale in (pong, b"PON", b"RELEASED trial node=1 trial=7\n"):
+            with self.subTest(stale=stale):
+                answers = {b"o": line + stale, b"p": pong}
+                code, port, _, raw = self.run_tool(["o", "T!r1,7"], answers, args=["--baud", "2000000"])
+                self.assertEqual((code, port.sent), (2, [b"o"]))
+                self.assertEqual(raw, line + stale)
 
     def test_restart_in_the_last_reply_fails_the_session_without_repeating_the_release(self):
         step = "T!r1,7"

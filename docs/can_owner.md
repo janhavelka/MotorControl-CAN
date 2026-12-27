@@ -1054,6 +1054,13 @@ service without establishing current presence. A current boot-up may
 itself establish the boundary. Recheck the binding and generation when
 using the observation. A later recovery retires it.
 
+For supervisor samples use `Health::replies`. It counts each eligible
+success and answered error in the current node generation, even when
+stale frames or a missed response arrive in the same sampling interval.
+The last eligible times and error stay separate from the raw history.
+`clearStats` leaves those counts intact. A heartbeat does not change
+`lastBootUpGeneration` or make a previous boot current.
+
 `SupervisedTransfer` waits for eligible route reuse before admitting another attempt. The original operation cutoff limits backoff and each repeat. A repeated DEC-1 read retains its accepted-unqualified effect. W uses native readback and only repeats a download proved unsent. Motion, enabling, homing, saving and NMT keep their original result. An independently identified quick stop has its own outcome.
 
 `SupervisorRecovery` submits through the ordinary command ingress and the reserved stop and controller lanes. It consumes the owner's latched causes and failed-install indication. A scheduled restart has one result, bounded backoff and per-window and per-boot limits. A server timeout alone does not arm it. [Policy commands](cli_contract.md#reference-repair-policy)

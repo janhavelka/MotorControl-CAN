@@ -30,40 +30,23 @@ bool HardwareWatchdog::configured() const noexcept {
 Status HardwareWatchdog::begin(uint64_t nowUs, bool resetReported) noexcept {
     resetReported_ = resetReported;
     mode_ = WatchdogTrial::RESUME;
-    health_ = WatchdogHealth();
     const Status stopped = line_.begin(nowUs);
     begun_ = configured();
     if (!stopped)
         return stopped;
-    // This also discards any pulse qualification when begin is called in place after reset.
-    line_.service(nowUs, false);
     return begun_ ? MotorControlCAN::Ok() : refused("external watchdog wiring or timing incomplete");
-}
-
-bool HardwareWatchdog::fresh(uint64_t nowUs) const noexcept {
-    return health_.serviced && !health_.stuckChannel && !health_.unrecoverableAxis &&
-           nowUs >= health_.lastServiceUs && nowUs - health_.lastServiceUs < pins_.tripGapUs;
 }
 
 bool HardwareWatchdog::service(uint64_t nowUs, const WatchdogHealth& health) noexcept {
     if (!begun_)
         return false;
-    // Keep the last completed pass across failures. Forgetting it would let
-    // the same pass toggle WDI again. A future stamp cannot be a completion.
-    if (!health.serviced || health.lastServiceUs > nowUs ||
-        (health_.serviced && health.lastServiceUs < health_.lastServiceUs))
-        return line_.service(nowUs, false);
-    const bool repeated = health_.serviced && health.lastServiceUs == health_.lastServiceUs;
-    health_ = health;
-    if (mode_ != WatchdogTrial::RESUME || !fresh(nowUs) || nowUs < line_.status().latestUs ||
-        (repeated && !line_.status().healthy))
-        return line_.service(nowUs, false);
-    // Re-polling the same fresh snapshot still checks WDO but cannot generate an edge.
-    return line_.service(nowUs, true, !repeated);
+    const bool healthy = mode_ == WatchdogTrial::RESUME && health.serviced &&
+                         !health.stuckChannel && !health.unrecoverableAxis;
+    return line_.serviceOwner(nowUs, health.lastServiceUs, healthy);
 }
 
 Status HardwareWatchdog::release(uint64_t nowUs) noexcept {
-    if (!begun_ || mode_ != WatchdogTrial::RESUME || !fresh(nowUs))
+    if (!begun_ || mode_ != WatchdogTrial::RESUME)
         return refused("watchdog requires recent healthy CAN service and driven WDI");
     if (frozenRunPulse())
         return refused("WDO to MR without RESET to EN cannot hold STOP with RUN frozen");
@@ -74,14 +57,17 @@ Status HardwareWatchdog::trial(WatchdogTrial selection, uint64_t nowUs) noexcept
     if (!begun_ || !hooks_.attended)
         return Status(Err::UNSUPPORTED, 0, "external watchdog trial needs attended firmware");
     switch (selection) {
-    case WatchdogTrial::FREEZE:
-        if (!hooks_.freeze || mode_ != WatchdogTrial::RESUME || !fresh(nowUs) ||
-            line_.status().state != StopLineState::RELEASED || frozenRunPulse())
+    case WatchdogTrial::FREEZE: {
+        const auto& line = line_.status();
+        if (!hooks_.freeze || mode_ != WatchdogTrial::RESUME || frozenRunPulse() ||
+            line.state != StopLineState::RELEASED || !line.healthy || nowUs < line.latestUs ||
+            nowUs - line.lastServiceUs >= pins_.tripGapUs || nowUs - line.lastPulseUs >= pins_.tripGapUs)
             return refused("freeze trial requires released RUN on a circuit that holds STOP");
         mode_ = selection;
         hooks_.freeze(hooks_.context);
         // A fake or interrupted freeze can return. Latch STOP before touching WDI.
         break;
+    }
     case WatchdogTrial::HIGH_IMPEDANCE:
         if (!hooks_.highImpedance)
             return Status(Err::UNSUPPORTED, 0, "no high impedance WDI trial hook");
@@ -93,8 +79,6 @@ Status HardwareWatchdog::trial(WatchdogTrial selection, uint64_t nowUs) noexcept
         return refused("unknown watchdog trial");
     }
     mode_ = selection;
-    // A trial invalidates health on the line. Retain the pass timestamp
-    // so resuming requires new owner work before WDI can restart.
     // Withdraw normal feeding before removing the pin driver. Signal high-Z only after a
     // successful STOP write: floating WDI clears the chip and lets WDO rise immediately.
     line_.service(nowUs, false);

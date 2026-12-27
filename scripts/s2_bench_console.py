@@ -8,7 +8,7 @@ Each --send is one step, sent only after the previous one was answered:
   T...             a bench route line; ",K" and the CRC-32 (zlib) of every byte before it are added as
                    scripts/s2_bench.py adds them; waits for TRIAL admitted or TRIAL_REFUSED, and after an
                    arming route (TY, TB, TX, Ta, Te) for its CONSOLE armed or CONSOLE arm refused notice
-  T!dN,T or T!rN,T  dump or release only when PONG lists trial T on node N. The dump waits
+  T!dN,T or T!rN,T  dump or release only when a single PONG after the ping lists trial T on node N. The dump waits
                    for that record's END, even if another node's END arrives first.
   c o p s M r x u A n d  one bench byte; waits for its reply. The legacy d/r forms select a single
                    unambiguous record. u gives the console axes' heap blocks back after a session
@@ -39,7 +39,7 @@ Exit codes: 0 every step answered and admitted, 2 a step was refused, 1 restart,
 
 import argparse
 from console_baud import add_baud
-from s2_bench import (MARKER_OVERLAP, RESTART_OUTPUT, ROUTE_PROTOCOL, RealBackend, partial_restart_marker,
+from s2_bench import (MARKER_OVERLAP, RESTART_OUTPUT, ROUTE_PROTOCOL, RealBackend, ambiguous_ping, partial_restart_marker,
                       pong_values, record_fields, retained_trials)
 import json
 import os
@@ -193,6 +193,28 @@ class Session:
             if self.port.write(piece) != len(piece):
                 raise Failure("short write", 1)
 
+    def receive(self, size):
+        data = self.port.read(size)
+        if data:
+            self.transcript.write(data)
+            # A read may span both the expected reply and a restart, or split the marker.
+            start = max(0, len(self.pending) - MARKER_OVERLAP)
+            self.pending += data
+            if RESTART_OUTPUT.search(self.pending, start):
+                self.restart_seen = True
+
+    def check_inventory_buffer(self, reply):
+        # A PONG may end exactly at the read boundary. Inspect one bounded
+        # snapshot of waiting bytes without polling a busy port indefinitely.
+        waiting = self.port.in_waiting
+        if waiting:
+            self.receive(min(waiting, 4096))
+        self.check_restart()
+        if partial_restart_marker(self.pending):
+            raise Failure("incomplete restart marker", 1)
+        if self.port.in_waiting or ambiguous_ping(self.pending, reply, b"TRIAL_REFUSED "):
+            raise Failure("ambiguous inventory or premature response at ping", 2)
+
     def until(self, predicate, timeout):
         """The first line for which predicate returns a value other than None, within timeout seconds."""
         end = self.clock() + timeout
@@ -234,14 +256,7 @@ class Session:
                 if found is not None:
                     raise Failure("incomplete restart marker", 1)
                 raise Failure("no answer within %.1f s" % timeout, 1)
-            data = self.port.read(256)
-            if data:
-                self.transcript.write(data)
-                # The read may span both the expected reply and a restart, or split the marker.
-                start = max(0, len(self.pending) - MARKER_OVERLAP)
-                self.pending += data
-                if RESTART_OUTPUT.search(self.pending, start):
-                    self.restart_seen = True
+            self.receive(256)
 
 
 def run_step(session, step, args):
@@ -273,17 +288,24 @@ def run_step(session, step, args):
         session.until(lambda line: None if session.record_open else True, args.terminal_timeout)
     if kind == "record":
         action, node, trial = key
+        prefix = "DUMP trial " if action == "d" else "RELEASED trial "
+        reply = prefix.encode("ascii")
+        session.check_inventory_buffer(reply)
+
+        def inventory(line):
+            if line.startswith("PONG "):
+                return record_fields(line)
+            if line.startswith(("PONG_REFUSED ", "TRIAL_REFUSED ", prefix)):
+                return {}
+
         session.send(b"p")
-        pong = session.until(lambda line: record_fields(line) if line.startswith("PONG ") else None, args.timeout)
+        pong = session.until(inventory, args.timeout)
         if pong.get("routes") != str(ROUTE_PROTOCOL) or pong.get("baud") != str(args.baud):
             raise Failure("record operation requires matching route protocol and UART rate", 2)
         records = retained_trials(pong.get("records", ""))
-        if records is None or records.get(int(node)) != int(trial):
+        if records is None or records.get(int(node)) != int(trial) or pong.get("trial", "1") != "1":
             raise Failure("record operation requires the exact retained node and trial", 2)
-        prefix = "DUMP trial " if action == "d" else "RELEASED trial "
-        reply = prefix.encode("ascii")
-        if any(row and (row.startswith(reply) or reply.startswith(row)) for row in session.pending.splitlines()):
-            raise Failure("record response already pending at ping", 2)
+        session.check_inventory_buffer(reply)
         session.send(data)
 
         def exact(line, expected):

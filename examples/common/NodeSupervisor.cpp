@@ -15,6 +15,7 @@ void add(uint32_t& total, uint32_t n = 1) {
     total = n > UINT32_MAX - total ? UINT32_MAX : total + n;
 }
 const M::Status heartbeatTimeout(M::Err::PROTOCOL_ERROR, int32_t(C::SdoOutcome::TIMEOUT), "heartbeat timeout");
+const M::Status serviceTimeout(M::Err::INVALID_CONFIG, int32_t(C::SdoOutcome::TIMEOUT), "CANopen service failed");
 M::Status invalid(const char* field) {
     return M::Status(M::Err::INVALID_CONFIG, 0, field);
 }
@@ -25,8 +26,9 @@ void seen(NodeStatus& state, uint64_t now) {
     state.consecutiveMisses = 0;
 }
 void baseline(NodeSupervisorSlot& row, const O::Health& h) {
-    row.successes = h.successGeneration;
-    row.errors = h.errorGeneration;
+    row.successes = h.replies.successes;
+    row.errors = h.replies.errors;
+    row.answeredTimeouts = h.replies.timeouts;
     row.noResponses = h.noResponseGeneration;
     row.responseSeen = h.lastResponseKnown && h.lastResponseBoundaryMet;
     row.responseUs = h.lastResponseUs;
@@ -277,8 +279,10 @@ void NodeSupervisor::sample(unsigned slot, const CanRuntimeStatus& runtime, bool
     if (!nodeId) return;
     s.monitorOnly = entry && entry->role == NodeRole::MONITOR_ONLY;
     const bool enabled = row.active.enabled && (!entry || entry->enabled);
-    const bool newEpoch = (binding && !M::sameBinding(s.binding, *binding)) ||
-                          s.nodeGeneration != (node ? node->route.generation : 0);
+    const bool generationChanged = s.nodeGeneration != (node ? node->route.generation : 0);
+    if (generationChanged)
+        row.successes = row.errors = row.answeredTimeouts = 0;
+    const bool newEpoch = (binding && !M::sameBinding(s.binding, *binding)) || generationChanged;
     const bool resetIdentity = newEpoch && !newAddress;
     if (resetIdentity) {
         add(s.evidenceGeneration);
@@ -316,16 +320,17 @@ void NodeSupervisor::sample(unsigned slot, const CanRuntimeStatus& runtime, bool
     }
     // A reply can settle the SDO yet have been captured on the recovery
     // boundary. Its later processing time cannot establish current presence.
-    const uint32_t ok = h.lastOkBoundaryMet ? increase(h.successGeneration, row.successes) : 0;
-    const uint32_t errors = h.lastErrorBoundaryMet ? increase(h.errorGeneration, row.errors) : 0;
+    const auto& replies = h.replies;
+    const uint32_t ok = increase(replies.successes, row.successes);
+    const uint32_t errors = increase(replies.errors, row.errors);
+    const uint32_t answeredTimeouts = increase(replies.timeouts, row.answeredTimeouts);
     const uint32_t misses = increase(h.noResponseGeneration, row.noResponses);
     const bool response = newer(h.lastResponseKnown && h.lastResponseBoundaryMet, h.lastResponseUs,
                                 row.responseSeen, row.responseUs);
     const bool heartbeat = newer(h.lastHeartbeatKnown, h.lastHeartbeatUs, row.heartbeatSeen, row.heartbeatUs);
     // A boot observed before a later recovery cannot establish presence after it.
-    const bool boot = newer(h.lastBootUpKnown, h.lastBootUpUs, row.bootSeen, row.bootUs) &&
-                      node && node->nmtTime.present && node->nmtTime.generation == s.nodeGeneration &&
-                      h.lastBootUpUs >= node->boundaryUs;
+    const bool boot = h.lastBootUpKnown && node && h.lastBootUpGeneration == s.nodeGeneration &&
+                      (generationChanged || !row.bootSeen || h.lastBootUpUs != row.bootUs);
     if (enabled && resetPresence && !boot) transition(slot, Presence::UNKNOWN, SupervisorCause::NONE, now);
     const uint32_t emcys = node ? increase(node->emcyCount, row.emcys) : 0;
     baseline(row, h);
@@ -367,8 +372,8 @@ void NodeSupervisor::sample(unsigned slot, const CanRuntimeStatus& runtime, bool
     };
     if (!row.managed) {
         observe(Observation::RESPONSE, h.lastResponseUs, response);
-        observe(Observation::OK, h.lastOkUs, ok);
-        observe(Observation::ERROR, h.lastErrorUs, errors);
+        observe(Observation::OK, replies.lastOkUs, ok);
+        observe(Observation::ERROR, replies.lastErrorUs, errors);
         observe(Observation::MISS, h.lastNoResponseUs, misses);
     }
     if (heartbeat && node && node->heartbeat.generation == s.nodeGeneration)
@@ -380,10 +385,10 @@ void NodeSupervisor::sample(unsigned slot, const CanRuntimeStatus& runtime, bool
         switch (ev.kind) {
         case Observation::OK: account(slot, O::EvidenceClass::ANSWERED, M::Ok(), ev.at, ev.count); break;
         case Observation::ERROR:
-            account(slot, O::EvidenceClass::ANSWERED_WITH_ERROR, h.lastError, ev.at, ev.count);
-            if (h.lastError.detail == int32_t(C::SdoOutcome::TIMEOUT)) add(s.timeouts, ev.count);
+            account(slot, O::EvidenceClass::ANSWERED_WITH_ERROR, replies.lastError, ev.at, ev.count);
+            add(s.timeouts, answeredTimeouts);
             break;
-        case Observation::MISS: account(slot, O::EvidenceClass::NO_ANSWER, h.lastError, ev.at, ev.count); break;
+        case Observation::MISS: account(slot, O::EvidenceClass::NO_ANSWER, serviceTimeout, ev.at, ev.count); break;
         case Observation::EMERGENCY:
             emit(slot, SupervisorEventKind::EMCY, SupervisorCause::EMCY, ev.at, ev.count);
             if (node->emcy.errorCode) {
@@ -397,7 +402,7 @@ void NodeSupervisor::sample(unsigned slot, const CanRuntimeStatus& runtime, bool
             break;
         case Observation::RESPONSE:
             // An error terminal in this same pass supplies the single transition for its own reply.
-            if (errors && ev.at == h.lastErrorUs) break;
+            if (errors && ev.at == replies.lastErrorUs) break;
             seen(s, ev.at);
             transition(slot, s.fault ? Presence::DEGRADED : Presence::ONLINE,
                        s.fault ? SupervisorCause::EMCY : SupervisorCause::RESPONSE, ev.at);

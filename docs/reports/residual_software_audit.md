@@ -762,6 +762,65 @@ service gaps. Verify restoration on both axes at the end.
   any separately authorized new request at the shaft and on CAN.
   Check the restored PDO baseline, release and standstill.
 
+### Independent recovery recheck at 3270f90e
+
+Reopened the [original assignment](../prompts/driver/03_recovery.md)
+and compared its changes with the current consumers. Rechecked runs
+330, 331 and 348 and the pause005, cycle 4 and resume captures in
+the [attended archive](../bench/20261210-attended/README.md).
+The replug and pause005 checks below still need an attended fixture.
+
+- A reply captured at the strict boundary of 3 µs, processed at 6,
+  followed by a valid reply at 8, counted twice. Reversing eligibility
+  and leaving the second capture untimed lost both observations. A
+  later miss could even supply an earlier abort's time and count a
+  second timeout. [Owner history](../../adapters/owner/CanBusDiagnostics.cpp)
+  now retains eligible replies by class in the current node generation.
+  The [supervisor](../../test/node_supervisor_test.cpp) counts one reply
+  in either order. The miss at 18 leaves the last success at 8. A fresh
+  heartbeat no longer reissues a boot from before recovery at the same
+  clock tick. With the new per-channel history and two channels,
+  Linux x86-64 GCC 13.3 measured 352 bytes for `Health` and 18,704
+  for `CanBusOwner`. These sizes apply only to that host build.
+- Reinstalling a copied pair after a drain produced 47 simulated
+  requests including seven downloads and two motion admissions. The
+  [route](../../examples/s2_bench/BenchRoute.cpp) now checks the earlier
+  acquisition against the last reopening and replacement start. Clearing
+  statistics cannot restore the pair. Quarantine still blocks use.
+  The [console regression](../../test/bench_console_test.cpp) also
+  interrupts the replacement during upload 36 or after all 38 reads
+  before the terminal. Both leave zero downloads and no usable copy.
+  Steps 06 and 12 must wait for success, review and release the record,
+  rearm on the same binding and submit a new request.
+- A second inventory could send `Ti1,7` or `T!r1,7` against contradictory
+  records. The tracked runners now stop at the ping on that ambiguity,
+  a split second inventory or an early response. The extra inventory
+  also blocked the request beyond the console's 256-byte read or the
+  trial runner's 4096-byte read. The campaign ledger stayed untouched.
+
+MotorControl-RS advanced from clean `ee2a29eb` to `b9151b18` with
+concurrent probe and bench edits. FieldCore-node advanced from clean
+`b788b398` to clean `12f5d5ea`. The inspected behavior stayed
+unchanged since prompt 02. Keep the epoch check in
+`src/Axis.cpp` (`preparePosition`), pending work exclusion in
+`examples/probe_cli/DiscoveryApp.h` (`discoverySettle`) and the unread
+result guard and copy before release in FieldCore-node's
+`src/devices/rs485_motor/Rs485MotorModule.cpp` (`startMotor` and
+`takeMotorResult`). Rechecked the manual pages and EDS entries listed
+below. Q20, the fixture-only width and all device claims are unchanged.
+
+The Release rebuild passed all 164 native executables. The nine
+required native cases and both runner contracts passed through CTest.
+The runner contracts also passed on Linux. Use the same build for
+the [stop checks](#independent-stop-recheck-at-3270f90e).
+
+```powershell
+$B = '.build/recheck12'
+cmake --build $B --parallel 5
+ctest --test-dir $B --no-tests=error --output-on-failure -j 2 -R '^(node_supervisor|supervisor_recovery|sdo_reconciliation|owner_self_repair|bench_route|bench_console|multi_axis_console|record_console|motion_limits)$'
+ctest --test-dir $B --no-tests=error --output-on-failure -j 1 -R '^(s2_bench_contract|s2_bench_console_contract)$'
+```
+
 ### Step 03 checks and handoff
 
 The [owner and return checks](https://github.com/janhavelka/MotorControl-CAN/commit/032bb312589acb4acadc6739fe0df9840bef50e3)
@@ -1000,6 +1059,58 @@ requires for rearm and verify there is no unintended restart or replay.
 Retain uncertainty, restore the baseline and confirm both axes released
 and still. No safety rating, electrical test, live port, reset or flash
 is part of this host result. Never load the synthetic fixture on a board.
+
+### Independent stop recheck at 3270f90e
+
+Replayed the [original cases](../prompts/driver/04_stop.md) on host
+fakes. Three more failures reproduced.
+
+- An expired release at 500 µs could be followed by a successful
+  release at 499. [StopLine](../../examples/common/StopLine.cpp) now
+  checks time against refused releases too. Boot clears qualification
+  and allows a new clock starting at zero.
+- After health loss or a HOLD trial, delayed completions from before
+  the interruption could supply three WDI writes and let RUN rise.
+  [HardwareWatchdog](../../examples/common/HardwareWatchdog.cpp) now
+  uses the line's owner check. Only passes completed after the loss
+  qualify. Rechecking an old pass cannot feed WDI.
+- With [output blocked](../../test/can_runtime_motion_test.cpp), owner
+  service at 51,900 µs and a pulse at 52,000 previously allowed one
+  RUN write at 61,900 with a 10,000 µs gap. Owner expiry now trips at
+  equality from either initial state. Draining the queue adds zero
+  RUN writes. Recovery still needs qualified pulses, permit where
+  fitted and a new release.
+
+MotorControl-RS `b9151b18` (concurrent probe and bench edits) and
+FieldCore-node `12f5d5ea` (clean) were unchanged since prompt 03.
+Retain the completed-pass condition from
+`examples/probe_cli/OwnerWatchdog.h` (`completed`) and member outcomes
+from `GroupApp.h` (`serviceGroupStop`). Keep MCU feeding separate as
+in FieldCore-node's `src/system/WatchdogRuntime.cpp` (`endLoop`).
+The manual definitions of DI 5 and 6 supply no electrical, latency
+or rearm measurements. The attended checks above remain open.
+
+All nine CTest cases passed. The Windows firmware contract hit its
+90-second timeout during concurrent checks. It passed in 38 seconds
+with a separate temporary directory and serial scheduling, and in
+8 seconds on Linux. No test or timeout changed.
+
+```powershell
+ctest --test-dir .build/recheck12 --no-tests=error --output-on-failure -j 1 -R '^(stop_line|hardware_watchdog|group_stop|board_io_runtime|can_runtime_motion|multi_axis_console|esp_probe_platform|esp_s2_probe_platform|firmware_build_contract)$'
+```
+
+The pinned ESP-IDF 5.5.5 build at `b774170f` passed
+`python scripts/check_firmware.py --target idf-stopline` on a Linux
+source export with the reviewed changes. The first run exceeded
+120 seconds in the integrity check across the Windows mount. A second
+run using that mount for the build path exceeded 600 seconds in
+configuration, with `git describe --dirty` still scanning the checkout.
+Using Linux storage for the export and build, the integrity check
+took four seconds and the full gate passed. The resolved S3 configuration
+set the compile fixture, RUN GPIO4 high, pulse GPIO5 at 100,000 µs
+half-period, gap 500,000 µs and permit GPIO6 high. Task watchdog enable,
+initialization and panic were on. TX, RX and silent stayed at −1 and
+bitrate at zero. No ports, flashing or electrical tests.
 
 ### Step 04 verification and handoff
 
