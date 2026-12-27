@@ -10,7 +10,7 @@ have different scopes.
 | Question | Disposition | Remaining evidence |
 | --- | --- | --- |
 | [S2 startup](#02) | Checked reset diagnostics, attachment, late reads and both flash evidence inputs | Boot the shared images on the selected board |
-| [M15 and S55](#wired-stop) | Fixed refusal, stale release, clock and pin checks. Added a fitted compile fixture | Electrical trip, loaded latency and rearm |
+| [M15 and S55](#04) | Checked deferred release and per-axis results. Fixed clock, health, WDI and final pin validation | Electrical trip, DI functions 5 and 6, loaded latency and rearm |
 | [I02](#installed-consumer--i02) | Added relocated consumer coverage for motion and loss. A paired emergency still bypasses the fixture guard. | [Step 11 regression](#preparation-checks), P8 application on a live pair |
 | [Soak](#preparation-checks) | Reproduced an out-of-range dump and premature reuse of an unsettled trial | Steps 13 and 14 need regressions, loaded capture and restoration |
 | [S15](#bench-grants) | Removed the fixed grant range. The general claim about later identity reads was too broad | Same-boot live map and restoration |
@@ -692,6 +692,234 @@ marks and `04_stop.md` next.
 **Host step 03 complete.** [04](../prompts/driver/04_stop.md) is next.
 No driver package changed qualification status.
 
+## 04
+
+**M15 and S55 · host verification.** The [step 01 disposition](#01) and
+[earlier checks](#wired-stop) still apply to the individual paths at
+`29cd76bb`. The fitted compiler gate already existed. Step 04 tested the
+combination under pressure and corrected four gaps in the application.
+All times below are synthetic. Counts are calls or simulated handoffs.
+
+### From the command to the line
+
+- [Direct dispatch](../../examples/common/ProbeConsole.cpp) handles
+  `stopline stop` despite a full ordinary reply queue. An ID already
+  in use still reaches [dropRefusedStop](../../examples/common/ProbeConsoleMotion.cpp).
+  A parsed `stop all` with malformed arguments drops the attached line
+  and starts no new drive operation. The group grammar has no deadline
+  suffix. A valid group drops the line before per-member admission.
+- [Queued dispatch](../../examples/common/ProbeConsoleRuntime.cpp)
+  gives a line STOP the group control slot. Duplicate ID, held slot or
+  board refusal still attempts the local write. With output blocked,
+  `wiredStopRetainsItsResult` kept the result of the one commanded write
+  through a subsequent write with the opposite result. A failed STOP
+  reports UNKNOWN and uncertainty even when a later local repair succeeds.
+- A release is ordinary work. `submitLine` checks the button and
+  captures the eligible STOP generation. `startLine` rechecks after deferral and
+  the board guard. Both paths reach `dispatchStopLine` for current button,
+  [watchdog](../../examples/common/HardwareWatchdog.cpp) where fitted,
+  and [line](../../examples/common/StopLine.cpp) checks. A successful
+  release writes RUN. It issues no drive command.
+- [Runtime fakes](../../test/can_runtime_motion_test.cpp) blocked output
+  with `@6 caps` and queued `@7 stopline release`. From both STOPPED and
+  RELEASED the existing cases covered a duplicate stop at the same time,
+  a new STOP and lost health. The added watchdog cases used a 500 µs
+  half-period and 10,000 µs trip gap. They injected nine interruptions
+  from each state. These were `stop all deadline 1` delayed 6,000 µs,
+  failed STOP write, backward time, gap equality, failed permit read,
+  low permit, stuck channel, blocked axis and failed WDI write.
+  All 18 produced zero extra RUN raises during repair and drain, zero
+  CAN frames and `stopline_release_superseded` (detail 7). The failed
+  write could leave the fake high until STOP succeeded. Each new
+  explicit release then raised RUN once. A qualified uninterrupted
+  queued release also raised it once.
+- [Direct checks](../../test/stop_line_test.cpp) require a healthy
+  service at the exact release timestamp with zero gap. With no WDI
+  and a 500,000 µs gap, 499,999 passed and 500,000 failed even after a
+  later STOP. A new service and release at 500,000 followed by service
+  at 1,000,000 tripped at equality. Failed and low permit reads both
+  invalidate queued intent. Only the low read is a known value.
+
+### Owner and board corrections
+
+1. **Old watchdog pass.** A lost health report after service at
+   400,000 µs allowed the same completion to toggle WDI again at
+   500,000. [repeatedPassAfterLoss](../../test/hardware_watchdog_test.cpp)
+   failed before the fix. `HardwareWatchdog::service` retains the last
+   completed timestamp across failed samples and trials, rejects
+   regression and future time and cannot requalify on a repeat.
+   No pass, regression, future time, stuck channel and hold/resume
+   all kept the original four writes. Fresh passes at 600,000, 700,000
+   and 800,000 provided a baseline and two edges. Only an explicit
+   release then succeeded. With service at 200,000 and the edge at
+   300,000, release passed at 1,199,999 and failed at 1,200,000.
+2. **Clock loss.** The [ESP loop](../../examples/common/EspProbeMain.cpp)
+   previously cast the raw timer to unsigned before board input sampling.
+   In the review fake a pending stop-button edge plus a sample of −1
+   replaced the last line time of 11,000 µs with `UINT64_MAX` and
+   admitted a board request at that time. The owner now checks the
+   platform clock first. Invalid boot time inhibits startup. A failed
+   sample skips input sampling, withholds WDI and attempts STOP at the
+   last line time. Timed dispatch requires a valid sample.
+   [Platform tests](../../test/esp_probe_platform_test.cpp) check
+   negative and backward samples and the failure latch. In
+   [failedOwnerClock](../../test/board_io_runtime_test.cpp), with and
+   without chip metadata and with good or failing GPIO, the pulse count
+   stayed at three, trip count at one and group ID at zero. A failed
+   output remained UNKNOWN until repair. No frame or stop result was
+   inferred. The MCU task watchdog remains a separate facility.
+3. **Plain fitted line.** A completed owner turn could keep RUN high
+   despite a failed axis. The [board service](../../examples/common/CanRuntimeBoardIo.cpp)
+   now uses controller, channel and axis health for both line types.
+   The busy-channel test with an unsent stop now drops RUN and blocks
+   release. Its line-trip group reports UNCONFIRMED before the separate
+   input reply 410. The test originally read just the first line. It
+   now checks both records. A second review exposed a delayed GPIO
+   service renewing the pass. `delayedOwnerPass` reproduced a release
+   at owner age 500 µs with a 500 µs gap and a 100 µs GPIO delay.
+   `StopLine::serviceOwner` now bounds release by the older evidence.
+   Age 499 passes, 500 refuses. Rechecking a pass adds no WDI edge.
+4. **Incomplete board overrides.** On a synthetic S3, TX8/RX9 and
+   RUN4 high, declaring permit high with pin −1 could omit the readback
+   and allow RUN. The original predicate also accepted a permit without
+   RUN. [Final board validation](../../examples/common/FirmwareProbe.cpp)
+   now checks the facts after overrides and before GPIO installation.
+   [wiredBoardPins](../../test/firmware_probe_test.cpp) failed on the
+   missing permit pin before correction. It verifies both target
+   mismatches, missing levels or pins, conflicting roles, reserved pins,
+   capabilities and pulse timing. The default has no pins, controller
+   or declared chip. The wired checks use synthetic host GPIO capabilities
+   and the separate SDK compile test below.
+
+### Per-axis results while service continues
+
+[Multi-axis console](../../test/multi_axis_console_test.cpp) blocked
+output with both simulated moves running. Health loss tripped the line.
+The failed STOP left the fake high, state UNKNOWN, GPIO detail 17.
+Before console service there was no group. After 70 turns the group
+reported UNCONFIRMED. Axis 101 lacked prerequisites and refused without
+a controlword. Axis 102 observed its one quick stop
+(`602#2B4060000B000000`). A local repair dropped the output. The
+group and both rows survived the next 400 turns unchanged. Forcing
+the first move to finish produced its own `000F` rearm on node 1.
+That explains the extra word seen during test development. It was
+neither another quick stop nor a RUN write.
+
+In [the direct group test](../../test/group_stop_test.cpp) with complete
+prerequisites, both axes observed their HALTs, one `010F` each, despite
+the failed line write. The successful group result retained the
+separate output failure. These tests require running service. They
+cannot show that a clock failure will deliver group work.
+
+### Review and sources
+
+- Independent checks split direct watchdog and line behavior, group
+  outcomes and owner integration. The initial integration review returned
+  the unsigned time, plain line health and missing pin counterexamples
+  before ending early. A second reviewer checked the integrated changes
+  and identified the delayed owner case. The combined tests above
+  resolved these findings. No additional queued STOP ordering defect
+  reproduced. The installed library, drive settings, automatic recovery
+  policy and MCU watchdog subscription remain unchanged.
+- MotorControl-RS moved from dirty `268b2d8` to dirty `a17959b`.
+  Rechecked `examples/probe_cli/OwnerWatchdog.h`, `completed`, called
+  after the owner's console and output work in `ProbeApp.cpp`. Retain
+  completed-pass evidence and the independent member observations in
+  `GroupApp.h`, `serviceGroupStop`. FieldCore-node stayed clean at
+  `6b1a566e`. Its `src/system/WatchdogRuntime.cpp`, `endLoop`, requires
+  a feed decision before `hardwareFeed`. Keep MCU supervision separate
+  from external WDI and do not import a machine quorum.
+- Reopened the original 86C CANopen manuals (EN pp. 8, 17–18 and ZH
+  pp. 8, 18–19) and `LC_StepDriverCAN_V1.1.eds` sections `2101`
+  and `2400`. Keep the [prompt 62 interpretation](prompt_62.md).
+  The function table names codes 5 and 6. The effective level and
+  assignment cannot prove motion response. The EDS allows writes to
+  `2101` while the manual lists a monitor. This step only used fakes.
+  No drive capability, supervisor part timing or physical wiring was
+  inferred from an SDK setting.
+
+### Electrical checks still needed
+
+For [25 · P6 work 2](../prompts/driver/25_homing_io.md#work) on a
+separately attended, independently protected fixture, identify the
+board, watchdog circuit, drives, firmware, loads and initial settings.
+Use an independent cutoff, bounded travel and shaft observation.
+Verify the actual terminal assignment and polarity, open wire and
+permit behavior before any travel. Test DI functions 5 and 6 separately
+on each drive. Capture raw input, RUN, WDI, WDO, permit and reset,
+CAN order, measured latency and stopping travel under load. Record
+owner service gaps, response on both axes, alarms, final drive state,
+holding and standstill. Check a frozen host, lost power, return of
+supply and reset with the actual circuit. Determine what each drive
+requires for rearm and verify there is no unintended restart or replay.
+Retain uncertainty, restore the baseline and confirm both axes released
+and still. No safety rating, electrical test, live port, reset or flash
+is part of this host result. Never load the synthetic fixture on a board.
+
+### Step 04 verification and handoff
+
+The [implementation](https://github.com/janhavelka/MotorControl-CAN/commit/744a11f5b855819462545d9ea4063a0518fee5de)
+reached `origin/main` at `744a11f5`. A fresh fetch showed zero divergence.
+The disabled verification workflow had no push run for that revision.
+[Exact-commit CI](../prompts/START_HERE.md#agentcore-in-vs-code)
+remains deferred.
+
+Reused the GCC 15.1 Release verifier build with warnings as errors.
+The inventory and focused run selected all nine requested cases.
+All passed. The wider run passed 206/206. The separate package check
+covered relocation, component installs, independent headers and consumers.
+After refining the pin tests, the focused run passed 15/15 with
+`firmware_probe`, `application_io`, `stop_input`, `startup_checks`,
+`can_runtime` and `probe_console` added. Repository and generated checks
+passed. Doxygen and the inventory passed for 58 headers, 7,307 members
+and 228 free functions.
+
+```powershell
+$B = 'C:/esp/build/can03/20261227T132056834632Z-64788-kxvrag3s/native'
+$filter = '^(stop_line|hardware_watchdog|group_stop|board_io_runtime|can_runtime_motion|multi_axis_console|esp_probe_platform|esp_s2_probe_platform|firmware_build_contract)$'
+cmake --build $B --parallel 6
+ctest --test-dir $B -N -R $filter
+ctest --test-dir $B --no-tests=error --output-on-failure -j 3 -R $filter
+ctest --test-dir $B --no-tests=error --output-on-failure -j 4 -E '^package_contract$'
+python test/package_test.py --cmake (Get-Command cmake).Source --compiler (Get-Command g++).Source --work-dir C:/esp/build/can04/pkg-final
+python scripts/check_repository.py
+python scripts/generate_lichuan_objects.py --check
+python scripts/check_lichuan_operations.py
+doxygen Doxyfile
+python -c "from scripts.verify import ROOT,check_documentation; print(check_documentation(ROOT))"
+```
+
+With the exported ESP-IDF 5.5.5 environment the S3 compile fixture
+built and linked. Checked resolved `sdkconfig` in
+`fw-stop/20261227T135345862297Z-61088-at0r8ub1/idf-stopline` under the
+local build root. RUN was GPIO4 high, pulse GPIO5 with 100,000 µs
+half-period and 500,000 µs gap, permit GPIO6 high. Task watchdog
+enable, initialization and panic were set. The compile flag stayed on,
+TX, RX and silent pins at −1 and bitrate zero.
+[FirmwareBoard.h](../../examples/common/FirmwareBoard.h) checks the
+macros but does not install these assignments. No panic or external
+trip was observed. The Arduino check first failed importing `SCons.Debug`
+during a shared tool version change. PlatformIO 6.1.19 passed with an
+isolated local package directory, including compiler inputs.
+
+```powershell
+python scripts/check_firmware.py --target idf-stopline --idf-path $env:IDF_PATH --idf-python "$env:IDF_PYTHON_ENV_PATH/Scripts/python.exe" --temporary-root C:/esp/build/can04/tmp --build-dir C:/esp/build/can04/fw-stop
+$env:PLATFORMIO_CORE_DIR = 'C:/esp/build/can04/pio'
+python scripts/check_firmware.py --target arduino --build-dir C:/esp/build/can04/fw-arduino
+```
+
+The queue validator `python scripts/check_promptset.py` and all 58
+tests in `python scripts/check_promptset_test.py` passed. Read-only
+checks of AgentCore 0.8.1 and the registered 0.9.0 loader agreed on
+25 selectable files, dependencies, completion marks for 01–04 and
+`05_inputs.md` next. Final Git checks use `git diff --check`,
+`git diff --cached --check` and
+`python scripts/check_promptset.py --check-git-ref INDEX` after staging,
+then the same artifact check on `HEAD` after commit.
+
+**Host step 04 complete.** [05](../prompts/driver/05_inputs.md) is next.
+No live procedure or runner was started. P6 remains partial.
+
 ## Numbered plan handoff
 
 The [single plan](../prompts/driver/PROGRESS.md#next-ready) replaces the
@@ -914,6 +1142,8 @@ Live two-drive motion on an installed consumer, its loss case, the
 integration guide and final candidate CI remain P8 work.
 
 ## Wired stop
+
+[Step 04](#04) adds the combined tests, owner corrections and separate electrical checks.
 
 [M15 and S55](../reports/prompt_62.md#independent-review-stage-c) mixed
 software defects with physical qualification. The existing `io inputs`
