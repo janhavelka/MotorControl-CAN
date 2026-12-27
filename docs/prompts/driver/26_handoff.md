@@ -1,23 +1,24 @@
-# P8 Installed-package regression and firmware handoff
+# 26 P8 Installed-package regression and firmware handoff
 
 [Driver index](README.md) · [Common rules](../COMMON.md) · [Version 2](../archive/v2/README.md) 47, 48, 66 and 71
 
 Use this package to integrate the following work and decide the P8
 verdict. Follow the [session instructions](README.md#running-one-package)
-and update [its progress row](PROGRESS.md). For individual host assignments
-use the [software queue](../software_completion/README.md) one stage at a
-time. Keep the results in the corresponding sections of `docs/reports/P8.md`.
+and update [its progress row](PROGRESS.md). Run only this package.
+If selected in AgentCore, use host checks and retained evidence only.
+Keep the host results in the corresponding sections of `docs/reports/P8.md`.
 
 | Host stage | Result consumed by P8 |
 | --- | --- |
-| [P8a](../software_completion/P8a_consumers.md) | Isolated native and ESP-IDF examples, passive startup and opt-in mode read |
-| [P8a1](../software_completion/P8a1_guard.md) | Installed consumer refusal on unhandled or ambiguous emergency events, including deferred submission |
-| [P8b](../software_completion/P8b_integration.md) | Guarded two-axis application, installed host regression and compile-only image |
-| [P8c](../software_completion/P8c_handoff.md) | Integration guide, exclusions and candidate checks after the independent review |
+| [10](10_consumers.md) | Isolated native and ESP-IDF examples, passive startup and opt-in mode read |
+| [11](11_guard.md) | Installed consumer refusal on unhandled or ambiguous emergency events, including deferred submission |
+| [12](12_integration.md) | Guarded two-axis application, installed host regression and compile-only image |
+| [19](19_candidate.md) | Integration guide, exclusions and candidate checks after the independent review |
 
-Reuse checked artifacts from the [stage progress table](../software_completion/PROGRESS.md).
-When assigned P8 itself, reconcile any remaining host obligations against
-those sections. Keep live work in items 2 and 3 for a separate
+Reuse checked artifacts from the [stage progress table](PROGRESS.md).
+Reconcile remaining host obligations against those sections. Follow
+[rework](README.md#rework) for any stage that needs another assignment.
+Keep live work in items 2 and 3 for a separate
 [attended session](../COMMON.md#current-bench-rules). A host exit alone
 cannot close P8. Record missing measurements and CI separately.
 
@@ -36,8 +37,8 @@ expects `prepareEnable` to return `UNSUPPORTED`. The separate
 already exercises the [relocated TWAI consumer](../../../test/bus_consumer/Motion.cpp)
 with one simulated moving axis and a peer. The single-EMCY case missed a
 [fault followed by a zero code](../../reports/residual_software_audit.md#preparation-checks).
-Verify P8a1's results against the current tree and cover both guards in the
-shipping example. Keep the existing bench image and the isolated consumer
+Check the stage 11 results against the current tree and cover both
+guards in the shipping example. Keep the existing bench image and the isolated consumer
 distinct in the evidence. Reuse their public calls and
 the [result contract](../../../include/MotorControlCAN/AxisSession.h).
 Demonstrate motion separately with the isolated exports.

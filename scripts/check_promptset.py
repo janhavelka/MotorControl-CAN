@@ -124,7 +124,7 @@ def evidence_links(source, text, directory):
 
 def driver_queue_errors(driver, item, state, evidence):
     """Only the P1 host handoff can retire a driver prompt from AgentCore."""
-    key = item.get("id", "")
+    key = item.get("legacy_id", "")
     archived = item.get("archived", False)
     if item.get("depends_on"):
         return [key + ": driver packages must remain independent"]
@@ -153,10 +153,19 @@ def completion_errors(driver, key, evidence):
     report = docs / "reports" / (key + ".md")
     bench = docs / "bench"
     files = set(evidence_links(progress, evidence, bench))
-    reports = {path for path, _ in evidence_links(progress, evidence, docs / "reports")}
+    # P6 and P8 share reports with their host steps. An old capture cited
+    # only in a host review cannot establish the package's physical result.
+    host = {step for step, (prior, _) in HOST_STEPS.items() if prior[:2] == key}
+    reports = {path for path, fragment in evidence_links(progress, evidence, docs / "reports")
+               if fragment not in host}
     if not files or report not in reports:
         return [key + ": completion requires report and bench evidence for this package (" + report.name + ")"]
-    cited = set(evidence_links(report, report.read_text(encoding="utf-8"), bench))
+    body = report.read_text(encoding="utf-8")
+    if host:
+        heading = re.compile(r"^ {0,3}##[ \t]+(?:" + "|".join(sorted(host)) + r")[ \t]*$", re.M)
+        sections = re.split(r"(?=^ {0,3}#{1,2}[ \t]+)", evidence_blocks(body), flags=re.M)
+        body = "\n".join(section for section in sections if not heading.match(section))
+    cited = set(evidence_links(report, body, bench))
     if not files <= cited:
         return [key + ": progress cites bench evidence absent from " + report.name]
     return []
@@ -192,17 +201,20 @@ def ignored_paths(root, paths):
 
 
 # A partial run needs each direct input even when another route to SC08 exists.
-SOFTWARE_INPUTS = {
-    "SC01": (), "SC02": ("SC01",), "SC03": ("SC01",), "SC04": ("SC01",),
-    "P6a": ("SC01",), "P6b": ("P6a", "SC03"), "P6c": ("P6b",), "P6d": ("SC01",),
-    "P6e": ("P6a", "P6b", "P6c", "P6d"),
-    "P8a": ("SC01",), "P8a1": ("P8a",), "P8b": ("P8a", "P8a1", "SC03"),
-    "SC05": ("SC03",), "SC05a": ("SC05",),
-    "SC06": ("SC01",), "SC06a": ("SC06",),
-    "SC07": ("SC05", "SC05a", "SC06", "SC06a"),
-    "SC08": ("SC02", "SC04", "P6e", "P8b", "SC07"),
-    "P8c": ("P8a", "P8b", "P6e", "SC08"),
+# Keep package and report identities stable across the change to numbered steps.
+HOST_STEPS = {
+    # Step: (previous ID, direct inputs)
+    "01": ("SC01", ()), "02": ("SC02", ("01",)), "03": ("SC03", ("01",)), "04": ("SC04", ("01",)),
+    "05": ("P6a", ("01",)), "06": ("P6b", ("05", "03")), "07": ("P6c", ("06",)), "08": ("P6d", ("01",)),
+    "09": ("P6e", ("05", "06", "07", "08")),
+    "10": ("P8a", ("01",)), "11": ("P8a1", ("10",)), "12": ("P8b", ("10", "11", "03")),
+    "13": ("SC05", ("03",)), "14": ("SC05a", ("13",)),
+    "15": ("SC06", ("01",)), "16": ("SC06a", ("15",)),
+    "17": ("SC07", ("13", "14", "15", "16")),
+    "18": ("SC08", ("02", "04", "09", "12", "17")),
+    "19": ("P8c", ("10", "12", "09", "18")),
 }
+DRIVER_STEPS = {"20": "P1", "21": "P2", "22": "P3", "23": "P5", "24": "P4", "25": "P6", "26": "P8"}
 
 
 def runner_progress_errors(text, states):
@@ -230,15 +242,28 @@ def has_stage_evidence(text, key):
                for line in evidence_prose(body).splitlines())
 
 
-def software_queue_errors(folder, plan):
-    """Keep the selectable host stages separate from the seven driver exits."""
+def manifest_errors(plan):
+    """Check both phases before interpreting any package keys or paths."""
     items = plan.get("prompts") if isinstance(plan, dict) else None
     if (not isinstance(items, list) or not all(isinstance(item, dict) for item in items)
-            or tuple(item.get("id") for item in items) != tuple(SOFTWARE_INPUTS)):
-        return ["Software queue: expected all host stages in execution order"]
-    if (type(plan.get("version")) is not int or plan["version"] != 1
-            or plan.get("scope") != "CL86-C host software"):
-        return ["Software queue: expected version 1 and CL86-C host software scope"]
+            or [item.get("id") for item in items] != [*HOST_STEPS, *DRIVER_STEPS]):
+        return ["Expected all host stages and seven remaining CL86-C driver packages in execution order"]
+    if type(plan.get("version")) is not int or plan["version"] != 4 or plan.get("scope") != "CL86-C":
+        return ["Expected version 4 and CL86-C scope"]
+    errors = []
+    for item in items:
+        step = item["id"]
+        if step in HOST_STEPS:
+            phase, key = "host", HOST_STEPS[step][0]
+        else:
+            phase, key = "qualification", DRIVER_STEPS[step]
+        if item.get("phase") != phase or item.get("legacy_id") != key:
+            errors.append(f"{step}: expected {phase} step for {key}")
+    return errors
+
+
+def host_errors(folder, items):
+    """Check host prerequisites and evidence independently of package exits."""
     errors = []
 
     def read(path):
@@ -250,15 +275,16 @@ def software_queue_errors(folder, plan):
     # Match the runner's JavaScript trim and ASCII word boundary.
     marked = re.compile(r"(COMPLETE|CLOSED)\b", re.ASCII)
     table = read(progress).replace("\ufeff", " ")
-    lines = [line.strip() for line in table.splitlines() if line.lstrip().startswith("|")]
+    host = table.partition("\n## Driver qualification\n")[0]
+    lines = [line.strip() for line in host.splitlines() if line.lstrip().startswith("|")]
     rows = [[field.strip() for field in line.split("|")[1:-1]] for line in lines[2:]]
-    if (len(lines) != len(items) + 2 or any(line.count("|") != 5 or not line.endswith("|") for line in lines)
-            or tuple(row[0] for row in rows) != tuple(SOFTWARE_INPUTS)
+    if (len(lines) != len(HOST_STEPS) + 2 or any(line.count("|") != 5 or not line.endswith("|") for line in lines)
+            or tuple(row[0] for row in rows) != tuple(HOST_STEPS)
             or any(marked.match(cell.strip()) for line in lines[:2] for cell in line.split("|"))):
-        return ["Software queue: stage rows must match manifest order"]
+        return ["Host stage rows must match manifest order"]
 
-    expected_files = {"README.md", "PROGRESS.md"}
-    parents = {"P6": "P6_homing_io.md", "P8": "P8_handoff.md"}
+    parents = {"P6": "25_homing_io.md", "P8": "26_handoff.md"}
+    filenames = {item["id"]: item.get("file") for item in items}
     inputs = {}
     states = {}
     for item, (key, link, state, evidence) in zip(items, rows):
@@ -266,18 +292,18 @@ def software_queue_errors(folder, plan):
         if not isinstance(name, str) or not re.fullmatch(key + r"_[a-z0-9_]+\.md", name):
             errors.append(key + ": invalid host filename")
             continue
-        expected_files.add(name)
+        prior, required = HOST_STEPS[key]
         states[name] = state
-        kind = "audit" if key in {"SC01", "P6e", "SC08"} else "work"
+        kind = "audit" if key in {"01", "09", "18"} else "work"
         if item.get("archived", False) is not False or item.get("kind") != kind:
             errors.append(key + ": keep the host stage selectable with kind " + kind)
         deps = item.get("depends_on")
         if (not isinstance(deps, list) or any(not isinstance(d, str) or d not in inputs for d in deps)
-                or len(set(deps)) != len(deps) or (key != "SC01" and not deps)):
+                or len(set(deps)) != len(deps) or (key != "01" and not deps)):
             errors.append(key + ": expected distinct earlier stage inputs")
             deps = []
         inputs[key] = set(deps)
-        if inputs[key] != set(SOFTWARE_INPUTS[key]):
+        if inputs[key] != set(required):
             errors.append(key + ": required direct inputs differ from the stage contract")
         for dep in deps:
             inputs[key].update(inputs[dep])
@@ -291,25 +317,28 @@ def software_queue_errors(folder, plan):
         if (re.findall(r"^## (Evidence|Work|Exit)$", body, re.M) != ["Evidence", "Work", "Exit"]
                 or not all(section.strip() for section in sections)):
             errors.append(key + ": require Evidence, Work and Exit in order")
-        parent = parents.get(key[:2])
+        if "`## " + key + "`" not in sections[-1]:
+            errors.append(key + ": exit must name its numbered report section")
+        for dep in required:
+            if f"]({filenames[dep]})" not in body:
+                errors.append(key + ": missing link to direct input " + dep)
+        parent = parents.get(prior[:2])
         if parent:
-            package = read(folder.parent / "driver" / parent)
-            if ("](../driver/" + parent + ")" not in body
-                    or "](../software_completion/" + name + ")" not in package):
+            package = read(folder / parent)
+            if ("](" + parent + ")" not in body
+                    or "](" + name + ")" not in package):
                 errors.append(key + ": missing two-way driver assignment")
         if (state not in {"Pending", "In progress", "Partial", "Blocked", "COMPLETE"} or not evidence
                 or marked.match(evidence)):
             errors.append(key + ": invalid host status or missing next action")
         if state == "COMPLETE":
             reports = folder.parent.parent / "reports"
-            report = reports / (key[:2] + ".md" if parent else "residual_software_audit.md")
-            if ((report, key.lower()) not in set(evidence_links(progress, evidence, reports))
+            report = reports / (prior[:2] + ".md" if parent else "residual_software_audit.md")
+            if ((report, key) not in set(evidence_links(progress, evidence, reports))
                     or not has_stage_evidence(read(report), key)):
                 errors.append(key + ": host completion requires its own linked report section")
-    if set(SOFTWARE_INPUTS) - {"SC08", "P8c"} != inputs.get("SC08") or "SC08" not in inputs.get("P8c", set()):
-        errors.append("Software queue: audit all work before the candidate handoff")
-    if {p.name for p in folder.glob("*.md")} != expected_files:
-        errors.append("Software queue: Markdown files must match the manifest and both indexes")
+    if set(HOST_STEPS) - {"18", "19"} != inputs.get("18") or "18" not in inputs.get("19", set()):
+        errors.append("Host steps: audit all work before the candidate handoff")
     errors.extend(runner_progress_errors(table, states))
     return errors
 
@@ -647,18 +676,18 @@ def main():
     require(not (prompts / "SEQUENCE.json").exists() and not any(
         re.search(r"(?:^|[ ._-])(?:[A-Za-z]\d+|\d+[A-Za-z]?)(?=[ ._-])", p.name)
         for p in prompts.glob("*.md")), "Only the driver folder should expose the base queue")
+    retired = prompts / "software_completion"
+    require(not (retired / "SEQUENCE.json").exists() and not any(retired.glob("*.md")),
+            "Keep host and qualification steps together in the driver folder")
     active = read_json(driver / "SEQUENCE.json")
-    packages = active.get("prompts", [])
-    order = [item.get("id") for item in packages]
-    require(active.get("version") == 3 and active.get("scope") == "CL86-C" and
-            order == ["P1", "P2", "P3", "P5", "P4", "P6", "P8"],
-            "Expected the seven remaining CL86-C driver packages in execution order")
-    counts["driver_packages"] = len(order)
-    software = prompts / "software_completion"
-    plan = read_json(software / "SEQUENCE.json")
-    errors.extend(software_queue_errors(software, plan))
-    stages = plan.get("prompts") if isinstance(plan, dict) else None
-    counts["software_stages"] = len(stages) if isinstance(stages, list) else 0
+    problems = manifest_errors(active)
+    errors.extend(problems)
+    steps = [] if problems else active["prompts"]
+    stages, packages = steps[:len(HOST_STEPS)], steps[len(HOST_STEPS):]
+    counts["software_stages"] = len(stages)
+    counts["driver_packages"] = len(packages)
+    if not problems:
+        errors.extend(host_errors(driver, stages))
     for page in ("README.md", "PROGRESS.md"):
         path = prompts / page
         content = path.read_text(encoding="utf-8") if path.is_file() else ""
@@ -666,39 +695,40 @@ def main():
                 page + ": link the archive and driver index")
         require(not re.search(r"^\| \d+ \|", content, re.MULTILINE),
                 page + ": historical prompt in working index")
-    index = table(driver / "README.md", "driver", order, 4)
-    progress = table(driver / "PROGRESS.md", "progress", ["P7", *order], 4)
+    index = table(driver / "README.md", "driver", DRIVER_STEPS.values(), 4)
+    progress = table(driver / "PROGRESS.md", "progress", [*HOST_STEPS, *DRIVER_STEPS, "P7"], 4)
     # P7 is closed. Its ledger allocation and supporting captures live in the report.
     _, state, evidence = progress.get("P7", ("", "", ""))
     require(state == "COMPLETE", "P7: preserve the completed inventory")
     errors.extend(completion_errors(driver, "P7", evidence))
     inventory = root / "docs/reports/P7.md"
     coverage = inventory.read_text(encoding="utf-8") if inventory.is_file() else ""
-    optional = active.get("optional", [])
+    optional = active.get("optional", []) if isinstance(active, dict) else []
     table(prompts / "optional/README.md", "optional", optional, 3)
     require(optional == [47, 48, 54, 66, 67, 70, 71, 74, 76, 78],
             "Keep the consumer and platform assignments in the optional index")
     driver_docs = {"README.md", "PROGRESS.md"}
     require({path.name for path in driver.glob("*.md")} ==
-            driver_docs | {Path(item.get("file", "")).name for item in packages},
+            driver_docs | {item["file"] for item in steps if isinstance(item.get("file"), str)},
             "Driver Markdown must match SEQUENCE.json plus README.md and PROGRESS.md")
     owned = set()
     driver_states = {}
     for item in packages:
-        key = item.get("id", "")
+        step, key = item["id"], item["legacy_id"]
         name = item.get("file", "")
         sources = item.get("v2", [])
         require(sources and sources == sorted(set(sources)), key + ": missing or repeated v2 source")
         owned.update(sources)
-        if not re.fullmatch(re.escape(key) + r"_[a-z0-9_]+\.md", name):
+        if not isinstance(name, str) or not re.fullmatch(step + r"_[a-z0-9_]+\.md", name):
             errors.append(key + ": invalid driver filename")
             continue
         work, origin, fixture = index.get(key, ("", "", ""))
-        assignment, state, evidence = progress.get(key, ("", "", ""))
+        assignment, state, evidence = progress.get(step, ("", "", ""))
         errors.extend(driver_queue_errors(driver, item, state, evidence))
         if item.get("archived") is not True:
             driver_states[name] = state
-        require("](" + Path(name).name + ")" in work and "](" + name + ")" in assignment,
+        require("](" + name + ")" in work and
+                re.fullmatch(r"\[" + key + r" [^]]+\]\(" + re.escape(name) + r"\)", assignment),
                 key + ": driver index and progress must link the assigned file")
         require(origin == ", ".join(map(str, sources)), key + ": v2 source mapping differs")
         require(state in {"Pending", "In progress", "Partial", "Blocked", "COMPLETE"} and fixture and evidence,
@@ -707,7 +737,8 @@ def main():
             errors.extend(completion_errors(driver, key, evidence))
         path = driver / name
         body = path.read_text(encoding="utf-8") if path.is_file() else ""
-        require(body.startswith("# " + key + " ") and "](../COMMON.md)" in body and
+        require(body.startswith("# " + step + " " + key + " ") and body.splitlines()[0][2:] == item.get("title")
+                and "](../COMMON.md)" in body and
                 "](../archive/v2/README.md)" in body, key + ": missing driver title or contract")
         require("](README.md#running-one-package)" in body and "](PROGRESS.md)" in body,
                 key + ": missing session instructions or progress link")

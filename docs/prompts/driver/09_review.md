@@ -1,13 +1,15 @@
-# P6e Review P6 coverage and unresolved evidence
+# 09 Review P6 coverage and unresolved evidence
 
 Follow the [queue](README.md) for this stage only. Audit the combined
-host result against [P6](../driver/P6_homing_io.md). No ports, flashing,
+host result against [P6](25_homing_io.md). No ports, flashing,
 drive commands or live qualification.
 
 ## Evidence
 
 Read the [stage rows](PROGRESS.md), `docs/reports/P6.md` and the actual
-changes for P6a through P6d. Check [P7 allocation](../../reports/P7.md#inventory-at-30b976e4),
+changes for stages [05](05_inputs.md), [06](06_limits.md),
+[07](07_homing.md) and [08](08_outputs.md). Check the
+[P7 allocation](../../reports/P7.md#inventory-at-30b976e4),
 [P7 I/O evidence](../../reports/P7_io.md), the [ledger](../../reference/lichuan_objects.json)
 and [operations](../../reference/lichuan_operations.json). Verify disputed
 claims against the applicable original P6 pages, EDS and raw captures.
@@ -34,15 +36,16 @@ claims against the applicable original P6 pages, EDS and raw captures.
 
 ## Exit
 
-Run all CTest cases in [P6 Exit](../driver/P6_homing_io.md#exit)
+Run all CTest cases in [P6 Exit](25_homing_io.md#exit)
 on the combined sources, plus `ledger_validator_contract` and
 `lichuan_operations_contract`. Run `python scripts/generate_lichuan_objects.py --check`
 and `python scripts/check_lichuan_operations.py`. Apply the shared
 verification gates to changes made during review.
 
 Record the reviewed revisions, independent findings, test results and
-inventory reconciliation under `## P6e` in `docs/reports/P6.md`. If the
+inventory reconciliation under `## 09` in `docs/reports/P6.md`. If the
 report is absent, create it and recover missing stage evidence before
-claiming a pass. Update the [stage row](PROGRESS.md) and
-[parent row](../driver/PROGRESS.md). A host pass leaves the parent
-open while any required physical result is missing. Stop after P6e.
+claiming a pass.
+Update the [progress rows](PROGRESS.md) for stage 09 and P6.
+Keep P6 open while any required physical result is missing.
+Stop after stage 09.

@@ -1,10 +1,10 @@
 # CL86-C qualification progress
 
-The [software stage table](software_completion/PROGRESS.md) tracks the
-host assignments. [SC01](software_completion/SC01_claims.md) is the
-initial review. The [audit](../reports/residual_software_audit.md)
-collects the evidence and the remaining questions.
+Use [Next ready](driver/PROGRESS.md#next-ready) in the [driver plan](driver/README.md)
+to resume work. The same progress file tracks [host steps 01–19](driver/PROGRESS.md#host-work)
+and [qualification steps 20–26](driver/PROGRESS.md#driver-qualification).
 
-The [current progress table](driver/PROGRESS.md) lives beside the
-[driver prompts](driver/README.md) so AgentCore can read it.
-The [version 2 archive](archive/v2/README.md) retains the earlier verdicts.
+A fresh pass starts with [01 · Reconcile the audit](driver/01_claims.md).
+The [audit](../reports/residual_software_audit.md) collects the evidence
+and remaining questions. The [version 2 archive](archive/v2/README.md)
+retains the earlier verdicts.

@@ -1,16 +1,16 @@
-# P8c Prepare the scoped firmware handoff
+# 19 Prepare the scoped firmware handoff
 
 Follow the [queue](README.md) for this stage only. Use the
-[parent](../driver/P8_handoff.md) items 4–5 and [progress](PROGRESS.md).
+[parent](26_handoff.md) items 4–5 and [progress](PROGRESS.md).
 Deliver a reproducible local candidate and describe what remains for
 the lead. Do not start a live trial, activate CI or publish a release.
 
 ## Evidence
 
-Check the artifacts from [P8a](P8a_consumers.md),
-[P8b](P8b_integration.md), [P6e](P6e_review.md) and
-[SC08](SC08_review.md) against the current diff. Inspect the
-[driver status](../driver/PROGRESS.md), [coverage](../../coverage.md),
+Check the artifacts from stages [10](10_consumers.md),
+[12](12_integration.md), [09](09_review.md) and
+[18](18_review.md) against the current diff. Inspect the
+[driver status](PROGRESS.md#driver-qualification), [coverage](../../coverage.md),
 [I02 results](../../reports/residual_software_audit.md#installed-consumer--i02)
 and [prospective FieldCore boundary](../../fieldcore_handoff.md).
 Keep the old bench captures, simulated consumer and candidate firmware
@@ -46,8 +46,9 @@ separate. A consumer regression cannot certify an installation.
 
 ## Exit
 
-Run all seven named [P8 tests](../driver/P8_handoff.md#exit) and the
-P8a, [P8a1](P8a1_guard.md) and P8b regressions. Use the [workflow](../../../.github/workflows/verify.yml)
+Run all seven named [P8 tests](26_handoff.md#exit) and the
+regressions from stages 10, [11](11_guard.md) and 12.
+Use the [workflow](../../../.github/workflows/verify.yml)
 and [verification guide](../../verification.md) for the applicable SDK
 gates. The full verifier runs the package test separately from CTest.
 
@@ -56,12 +57,11 @@ python scripts/verify.py --mode full --compiler gcc --build-dir .build/driver-ca
 python scripts/check_bus_firmware.py --target idf --build-dir .build/firmware-bus-idf
 ```
 
-In `docs/reports/P8.md` under `## P8c` record the exact input revision
+In `docs/reports/P8.md` under `## 19` record the exact input revision
 and local changes, example names, image identities, toolchain, checks,
 guide link, independent verdict and unresolved work. Distinguish the
 passive build, opt-in mode read and two-axis image. Link that section
-from [progress](PROGRESS.md) and update the
-[parent row](../driver/PROGRESS.md).
+from [progress](PROGRESS.md) and update the P8 row.
 
 The host exit requires a reproducible supported subset and passing local
 checks. Report remote CI as deferred under the

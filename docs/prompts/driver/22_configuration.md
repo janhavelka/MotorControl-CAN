@@ -1,4 +1,4 @@
-# P3 Node address, bitrate and persistence
+# 22 P3 Node address, bitrate and persistence
 
 Use the [driver index](README.md) and [common rules](../COMMON.md).
 Take the remaining [v2](../archive/v2/README.md) checks from 48, 57, 61
@@ -8,6 +8,8 @@ power loss. P4 owns PDO behavior. MCU settings storage is application work.
 
 Execute only this package. Follow the [session instructions](README.md#running-one-package)
 and update [its progress row](PROGRESS.md) with the results.
+If selected in AgentCore, use host checks and retained evidence only.
+Run live procedures only in a separate [attended session](../COMMON.md#current-bench-rules).
 
 ## Evidence
 

@@ -1,15 +1,17 @@
-# SC08 Audit the integrated software independently
+# 18 Audit the integrated software independently
 
 Follow the [queue](README.md) and [COMMON](../COMMON.md) for one host
 stage. Inspect [progress](PROGRESS.md), including the exact results
-consumed from earlier stages. Record findings in the
-[residual audit](../../reports/residual_software_audit.md).
+consumed from earlier stages. Verify the [startup](02_startup.md) and
+[stop](04_stop.md) results, the [P6 review](09_review.md), the
+[consumer integration](12_integration.md) and the [timing comparison](17_timing.md).
+Record findings in the [residual audit](../../reports/residual_software_audit.md).
 
 ## Evidence
 
-Use the SC01 decisions, current diff and history, stage reports, retained
-raw traces and the [verification guide](../../verification.md). Compare
-[P6](../driver/P6_homing_io.md) and [P8](../driver/P8_handoff.md) with the
+Use the stage 01 decisions, current diff and history, stage reports,
+retained raw traces and the [verification guide](../../verification.md). Compare
+[P6](25_homing_io.md) and [P8](26_handoff.md) with the
 [P7 allocation](../../reports/P7.md#inventory-at-30b976e4). Reconcile the
 [backlog](../../backlog.md) against the implementation on the candidate
 revision. A new compile cannot update an old physical observation.
@@ -17,7 +19,7 @@ revision. A new compile cannot update an old physical observation.
 ## Work
 
 1. Assign two independent reviewers in parallel. Give them the contracts
-   and evidence before asking them to compare their findings with SC01.
+   and evidence before asking them to compare their findings with stage 01.
    One follows lifecycle, stale limits, input assignment, interruption,
    stop pressure, clock loss and peer service across P6 and the owner.
    The other starts from a clean consumer of the exports and follows
@@ -54,6 +56,6 @@ and the queue checks in [the execution rules](README.md#work-and-review).
 Rerun affected firmware and strict stack gates on changed inputs. For
 unchanged inputs cite the exact prior build and why it still applies.
 Record the revision, checks, both independent verdicts, resolutions,
-remaining physical or policy questions and any deferred CI under `## SC08`.
+remaining physical or policy questions and any deferred CI under `## 18`.
 An unresolved software defect or missing required host check keeps this
-stage open. Hand the verified scope to [P8c](P8c_handoff.md).
+stage open. Hand the verified scope to [stage 19](19_candidate.md).

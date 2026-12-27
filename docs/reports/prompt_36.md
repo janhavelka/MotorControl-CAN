@@ -6,7 +6,7 @@ The conditional homing lifecycle covers Lichuan methods 17, 18, 24 and 29,
 with explicit mode 6 enabling and interruption through the existing owner.
 Six typed homing reads and a manual native-coverage reconciliation belong here.
 The [v2 archive](../prompts/archive/v2/README.md) records completed software.
-[P6](../prompts/driver/P6_homing_io.md) retains the physical switch, method,
+[P6](../prompts/driver/25_homing_io.md) retains the physical switch, method,
 direction, offset, completion and reference checks for the selected firmware.
 Host simulation is not that evidence. No physical homing trial was run.
 

@@ -1,9 +1,11 @@
-# P4 PDO, synchronization and two drives
+# 24 P4 PDO, synchronization and two drives
 
 [Driver index](README.md) · [Common rules](../COMMON.md) · [Version 2](../archive/v2/README.md) 18, 51, 54 and 61
 
 Execute only this package. Follow the [session instructions](README.md#running-one-package)
 and update [its progress row](PROGRESS.md) with the results.
+If selected in AgentCore, use host checks and retained evidence only.
+Run live procedures only in a separate [attended session](../COMMON.md#current-bench-rules).
 
 ## Evidence
 

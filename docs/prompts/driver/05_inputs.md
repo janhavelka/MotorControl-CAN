@@ -1,13 +1,13 @@
-# P6a Check digital input edits and restoration
+# 05 Check digital input edits and restoration
 
 Follow the [queue](README.md) for this stage only. Use host tests and
-retained evidence. [P6](../driver/P6_homing_io.md) owns the attended
+retained evidence. [P6](25_homing_io.md) owns the attended
 O1–O3 checks. Do not connect to a controller or change a drive.
 
 ## Evidence
 
 Read O1–O3 and H05 in the [claim review](../../audit/2026-12-26_finding_review.md)
-and check [SC01](SC01_claims.md) for subsequent corrections.
+and check [stage 01](01_claims.md) for subsequent corrections.
 Reopen the P6 manuals on PDF pp. 7–8 and 17–19 and the EDS for `2400:00–08`,
 `2101` and `60FD`. Check the [input inventory](../../reports/P7_io.md),
 [prompt 77](../../reports/prompt_77.md#deferred-to-owner-return) and
@@ -54,6 +54,7 @@ establish DI0–2 behavior or a bit mapping for `60FD`.
 Run `input_settings`, `io_settings`, `stop_input`, `settings_write`,
 `settings_owner` and `probe_settings_app`. Reuse existing assertions and
 add missing cases. Record frame counts, before and after values, failures
-and O1–O3 prerequisites under `## P6a` in `docs/reports/P6.md`, creating
-the report if absent. Update the [stage row](PROGRESS.md) and
-[parent row](../driver/PROGRESS.md). Stop after P6a.
+and O1–O3 prerequisites under `## 05` in `docs/reports/P6.md`, creating
+the report if absent.
+Update the [progress rows](PROGRESS.md) for stage 05 and P6.
+Stop after stage 05.

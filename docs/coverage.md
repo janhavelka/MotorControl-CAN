@@ -357,8 +357,8 @@ The [common axis interface](profile_contract.md#common-axis-operations) covers t
 
 Implemented and host-tested means the library operation, its console command and its bench route exist and
 pass their native tests against fakes; device evidence is what the retained bench records measured on two
-CL86-C specimens of one firmware. [P1](prompts/driver/P1_enable_stop.md) tracks the remaining
-release cases. [P3](prompts/driver/P3_configuration.md) tracks field retention and route changes.
+CL86-C specimens of one firmware. [P1](prompts/driver/20_enable_stop.md) tracks the remaining
+release cases. [P3](prompts/driver/22_configuration.md) tracks field retention and route changes.
 
 | Feature | Implementation and host checks | Device evidence |
 | --- | --- | --- |

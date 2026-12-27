@@ -5,9 +5,9 @@ These assignments have no execution order here. The
 links the original plans and evidence. Keep existing examples available.
 A consumer chooses its own policy.
 
-The [software queue](../software_completion/PROGRESS.md) assigns bounded
-host checks of existing application and platform code in SC02–SC07.
-It leaves live campaigns, new ports and machine policy with the owners below.
+[Host steps 02–04 and 13–17](../driver/PROGRESS.md#host-work) check
+existing application and platform code. Live campaigns, new ports and
+machine policy stay with the owners below.
 
 | v2 | Destination | What belongs there |
 | --- | --- | --- |

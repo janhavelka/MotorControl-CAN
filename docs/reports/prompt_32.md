@@ -21,7 +21,7 @@ added the `CONTROLWORD_BIT7` method, now the default. `OBJECT_2301`
 remains explicit and writes U16 `1,0`. The zero return is library policy.
 The [alarm tests](../../test/alarm_clear_test.cpp) check both paths, the
 default, mode-specific admission and uncertain replies. The link between
-a retained `603F=FF05` and the current alarm remains unresolved. [P5](../prompts/driver/P5_faults.md)
+a retained `603F=FF05` and the current alarm remains unresolved. [P5](../prompts/driver/23_faults.md)
 still owns the two standalone U16 reads and open recovery checks.
 
 `prepareSetDevicePosition` accepts exactly zero and emits `2302` U16 `0,1,0`.

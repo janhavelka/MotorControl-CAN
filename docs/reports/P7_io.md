@@ -1,6 +1,6 @@
 # P7 review of P6 inputs, outputs, homing and tuning
 
-[P6](../prompts/driver/P6_homing_io.md) owns 51 indexes, 73 entries and
+[P6](../prompts/driver/25_homing_io.md) owns 51 indexes, 73 entries and
 22 manual keys. The table covers 69 implemented reads and four exclusions.
 Ten settings have checked writers. Seven homing keys have conditional
 workflows. These are separate facets of the [ledger](../reference/lichuan_objects.json).

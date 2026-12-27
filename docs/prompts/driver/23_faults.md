@@ -1,4 +1,4 @@
-# P5 Faults, counter clear, communication loss and reboot
+# 23 P5 Faults, counter clear, communication loss and reboot
 
 Use the [driver index](README.md) and [common rules](../COMMON.md).
 Take the drive and bus primitives from [v2](../archive/v2/README.md) 32,
@@ -8,6 +8,8 @@ permit new motion. Exclude application startup policy and long soaks.
 
 Execute only this package. Follow the [session instructions](README.md#running-one-package)
 and update [its progress row](PROGRESS.md) with the results.
+If selected in AgentCore, use host checks and retained evidence only.
+Run live procedures only in a separate [attended session](../COMMON.md#current-bench-rules).
 
 ## Evidence
 
@@ -83,12 +85,12 @@ and update [its progress row](PROGRESS.md) with the results.
    request ordering and duplicates, or record the missing capture. D14's
    accepted ordering premise and host tests cannot supply this evidence.
 
-For S62 verify the boundary with [SC03](../software_completion/SC03_recovery.md).
+For S62 verify the boundary with [stage 03](03_recovery.md).
 After resynchronization, a stale input or limit snapshot must still
 prevent a move. Require a fresh, authorized acquisition for the current
 binding and generation before a new request can be considered. Check a
 refused refresh, continued peer service and absence of replay. Keep the
-runner's refresh sequence in SC03. P5 owns the invalidation and original
+runner's refresh sequence in stage 03. P5 owns the invalidation and original
 outcome, P6 owns limit admission and P8 demonstrates the consumer path.
 
 ## Exit

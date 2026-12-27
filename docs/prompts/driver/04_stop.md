@@ -1,7 +1,8 @@
-# SC04 Verify wired stop and watchdog behavior
+# 04 Verify wired stop and watchdog behavior
 
-Follow the [queue](README.md) and [common rules](../COMMON.md). Use SC01's
-dispositions. Review the existing application protections on host fakes
+Follow the [queue](README.md) and [common rules](../COMMON.md). Use the
+[stage 01 dispositions](01_claims.md).
+Review the existing application protections on host fakes
 and compile fixtures only.
 
 ## Evidence
@@ -10,7 +11,7 @@ Read the [audit](../../reports/residual_software_audit.md),
 [wired stop findings](../../reports/residual_software_audit.md#wired-stop),
 [host loss guide](../../host_loss.md) and [CLI contract](../../cli_contract.md).
 The M15 software corrections and S55 synthetic pin build already exist.
-[P6 work 2](../driver/P6_homing_io.md#work) retains the drive input tests.
+[P6 work 2](25_homing_io.md#work) retains the drive input tests.
 An external watchdog circuit and physical stop latency need separate evidence.
 
 ## Work
@@ -39,7 +40,7 @@ Run `stop_line`, `hardware_watchdog`, `group_stop`, `board_io_runtime`,
 `esp_s2_probe_platform` and `firmware_build_contract`
 through CTest. Run `python scripts/check_firmware.py --target idf-stopline`
 with the [pinned SDK](../../verification.md). Check resolved pin and panic
-settings. Never run this fixture on hardware. Record under `## SC04` in
+settings. Never run this fixture on hardware. Record under `## 04` in
 the audit what was simulated, compiled and still needs electrical
 measurement, including DI functions 5 and 6, loaded latency and rearm.
 Update [progress](PROGRESS.md) and stop.

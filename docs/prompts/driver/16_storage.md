@@ -1,7 +1,7 @@
-# SC06a Check axis placement and retained data
+# 16 Check axis placement and retained data
 
 Follow the [queue](README.md) and [common rules](../COMMON.md). Use the
-[SC06](SC06_memory.md) build settings and measurements. Test placement
+[stage 15](15_memory.md) build settings and measurements. Test placement
 with host allocators. Keep board optimization with the application.
 
 ## Evidence
@@ -46,8 +46,8 @@ witnesses fit in a different workload. Neither establishes a board limit.
 
 Run `bench_heap`, `bench_console`, `axis_storage`, `storage_placement`,
 `group_stop`, `can_bus_health` and `drive_state` through CTest on the
-default host build. Repeat SC06 and affected consumer checks for a layout
-change. Record the cases and decision under `## SC06a` in the
+default host build. Repeat the stage 15 checks and affected consumer tests for
+any layout change. Record the cases and decision under `## 16` in the
 [audit](../../reports/residual_software_audit.md). Leave total free heap,
 largest block, stack high-water mark and service gaps under load for
 attended measurement. Update [progress](PROGRESS.md) and stop.

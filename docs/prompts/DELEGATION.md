@@ -57,17 +57,21 @@ and identify any CI check still due after the push.
 
 ## Prompt-specific work split
 
-Use the [driver package](driver/README.md) to choose independent work.
-The following examples leave a single owner for each shared decision.
+Split work within the [assigned step](driver/README.md). Use the
+[progress row](driver/PROGRESS.md) to identify prior evidence and the
+next check. The following examples leave one owner for each decision.
 
-| Packages | Independent review or implementation | Lead responsibility |
+| Scope | Independent review or implementation | Lead responsibility |
 | --- | --- | --- |
-| P7 | Compare source pages, ledger keys, call sites and test assertions | Reconcile ownership, coverage claims and generated files |
+| Host work | Reproduce the assigned case and challenge the proposed fix or verdict | Check prerequisites, integrate changes and verify the host exit |
+| P7 inventory checks | Compare source pages, ledger keys, call sites and test assertions | Reconcile ownership, coverage claims and generated files |
 | P1, P2, P5, P6 | Review admission, stop paths, reference validity and physical evidence | Resolve state transitions and uncertain effects |
 | P3, P4 | Test mapping, binding, timing and partial failures | Protect route ownership, retirement and restoration |
 | P8 | Build isolated consumers and check examples and exclusions | Verify integrated behavior and CI on the exact candidate |
 
 Keep one operator on the active bench. Other agents may review retained
 captures and run host tests. Record each assignment, model and effort when
-known, owned paths, checks and result briefly in `docs/reports/Pn.md`,
-using the package ID. A solo review can use the same report.
+known, owned paths, checks and result briefly in the
+[host step's report section](driver/README.md#record-the-result) or
+[qualification report](driver/README.md#running-one-package).
+A solo review can use the same report.

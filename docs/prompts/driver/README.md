@@ -1,4 +1,10 @@
-# CL86-C driver work
+# CL86-C software and driver completion
+
+Use [progress](PROGRESS.md#next-ready) to choose one numbered step.
+The [manifest](SEQUENCE.json) orders host work **01–19**, then driver
+qualification **20–26**. The number in the filename identifies the
+assignment. Package IDs such as P5 identify owners and reports across
+revisions. See [earlier paths](#earlier-paths) for work before the rename.
 
 The library converts caller intent into bounded operations, validates replies
 and reports uncertainty. The optional bus package dispatches frames. Examples
@@ -6,19 +12,133 @@ must show how to exercise every supported driver procedure through those
 interfaces. Keep clocks, scheduling, retries, sequencing and automatic
 recovery in the consumer. Use the existing bench tools as instruments.
 
+## Select one stage
+
+1. Read [AGENTS.md](../../../AGENTS.md), the parent instructions,
+   [COMMON](../COMMON.md), [shared contracts](../README.md#shared-contracts)
+   and the selected step. Inspect its [progress](PROGRESS.md), the
+   [audit](../../reports/residual_software_audit.md), earlier changes and
+   reports. Use the [planning prompt](../SOFTWARE_COMPLETION.md) for repairs.
+2. Follow [START_HERE](../START_HERE.md#select-one-step). Run one step on
+   `main`. Keep the scheduled wrapper stopped. AgentCore owns Git writes
+   and advancement in runner sessions. In a direct session the lead commits
+   and syncs verified increments under the project Git rules.
+3. For each `depends_on` entry check the actual artifact, revision and
+   applicable tests. The loader checks order. It does not certify inputs.
+   Use a verified part of a partial assignment where sufficient. A missing
+   input blocks only the steps consuming it. Preserve unfinished work and
+   select another independent stage with **Choose prompts** after a stop.
+   On restart inspect the latest runner commit for that path, even if the
+   row says Pending. Check later edits before reusing prior results.
+4. Steps 01–19 and all unattended sessions use host checks, fakes, builds
+   and retained captures only. No port access, flashing, live traffic,
+   motion, resets, sibling edits, publication or runner changes. Record the
+   required fixture, observation and restoration for a separately attended
+   session under [the bench rules](../COMMON.md#current-bench-rules).
+   For 20–26 follow [Running one package](#running-one-package).
+
+## Boundaries
+
+| Steps | Deliverable and owner |
+| --- | --- |
+| 01–04 | Review prior claims, startup, recovery and stop handling. [23 · P5](23_faults.md) owns invalidation and uncertainty throughout. |
+| 05–09 | Supply the host evidence for [25 · P6](25_homing_io.md). Keep switch evidence, polarity, home and drive enforcement distinct. |
+| 10–12 | Verify exports, the consumer fault guard and two-axis use for [26 · P8](26_handoff.md). |
+| 13–17 | Check accounting, trial settlement, capacity, placement and timing. [Application and platform decisions](../optional/README.md) stay with their owners. No long soak or board qualification is required here. |
+| 18–19 | Independently review the integrated revision and prepare the scoped candidate. The final package still requires its own consumer, physical evidence and exact-commit CI. |
+| 20–26 | Apply the [package exits](#when-to-stop) to each supported procedure. Use the host results above and retain exclusions. |
+
+Do not expand an example policy into a library default. Keep the installed
+core bounded and portable and keep ownership, traffic, time and decisions
+about recovery in the application. An unconfirmed write stays uncertain.
+No automatic replay, enabling, fault clearing, reset or motion. Reopen
+applicable original sources before changing device claims. Preserve the
+[P7 allocation](../../reports/P7.md#inventory-at-30b976e4), the reviewed
+ledger and the [version 2 archive](../archive/v2/README.md).
+
+## Work and review
+
+- Check source, caller and registered tests before editing. Reproduce a
+  disputed case with the smallest observable example. Fix a confirmed
+  defect at its cause and add a regression. If a claim is already covered
+  or contradicted, cite the evidence and leave working behavior alone.
+  Record an unverified claim with the decisive missing check.
+- Apply [delegation](../DELEGATION.md). Use disjoint paths for workers.
+  Give independent reviewers the contract, candidate revision and primary
+  evidence. Require a counterexample, substantiated concern or an explicit
+  finding of no defect. Resolve disagreements against the evidence. The
+  lead checks the combined tree. For a new task too large for this stage
+  follow [Rework](#rework).
+- Run the named checks on a configured build. Verify the selected test
+  names with `ctest --test-dir BUILD -N` and use `--no-tests=error` and
+  `--output-on-failure`. Replace `BUILD` with the actual directory.
+  Follow [verification](../../verification.md) for all affected gates.
+  Keep timeouts and test registration intact. For prompt changes run
+  `python scripts/check_promptset.py`, `python scripts/check_promptset_test.py`
+  and `git diff --check`. These checks do not build motor firmware.
+- Apply the [temporary CI deferral](../START_HERE.md#agentcore-in-vs-code)
+  while the workflow is disabled. Record the revision and
+  deferred runs. Leave activation and final post-push verification to the
+  lead under the driver handoff. No local result substitutes for required CI.
+
+## Rework
+
+When a finding invalidates a prior stage or has no owner, record its
+reproduction, affected paths, proposed assignment and required proof in
+the current report. Finish independent work. Leave the dependent stage
+open and identify the missing assignment in the review result. Keep
+runner Git operations and the active selection untouched.
+
+With the runner stopped, the lead uses the [planning prompt](../SOFTWARE_COMPLETION.md)
+to update assignments where needed. A progress edit alone cannot requeue
+a completed path. For the same scope use **Choose prompts** to explicitly
+select that path again and deselect unrelated entries, or use a direct
+session. Add an assignment for distinct new work. Preserve the earlier evidence and record
+which findings it no longer covers. Recheck affected stages and their
+dependents before resuming the interrupted review.
+
+## Record the result
+
+Update the matching [progress row](PROGRESS.md) and report together.
+For host work use the exact second-level heading `## 01`, replacing `01`
+with the two-digit step number. Put evidence below the heading and use
+lower-level headings for subsections.
+
+| Host steps | Report |
+| --- | --- |
+| 01–04, 13–18 | [Residual software audit](../../reports/residual_software_audit.md) |
+| 05–09 | `docs/reports/P6.md` |
+| 10–12, 19 | `docs/reports/P8.md` |
+
+Create a missing package report during its first stage and link it from
+[driver progress](PROGRESS.md). Preserve prior evidence. Link
+P6 and P8 results from the central audit so it remains the single index.
+Update affected backlog rows and parent progress without promoting
+hardware, CI or parent status from a host result.
+
+State the inspected commit and diff, source comparison, findings and
+dispositions, changes, exact commands and results, independent review,
+exclusions and next concrete check. Record the final pushed SHA after it
+exists. Distinguish the existing bench image from a new build.
+
+For host steps keep the assignment link first in its row. Use `Pending`, `In progress`,
+`Partial` or `Blocked` with the next action. Use `COMPLETE` only for a
+satisfied host exit with a link to the specific report section, for
+example `[evidence](../../reports/residual_software_audit.md#01)`.
+A documented refusal can close a requested refusal test. Missing host work,
+test failures or unavailable required tools cannot be counted as passes.
+Use the [review result](../START_HERE.md#review-results) for this stage
+alone. Stop after the assigned stage.
+
 ## Running one package
 
-For host implementation choose the [software queue](../software_completion/README.md).
-It splits [P6](P6_homing_io.md) into five assignments and [P8](P8_handoff.md)
-into four. The SC stages cover independent review and application or
-tooling work. Their exits leave the package criteria below intact. Use
-the [stage results](../software_completion/PROGRESS.md) as evidence when
-resuming a parent. Do not run both folders concurrently.
-
-After the [scheduled P1 handoff](../START_HERE.md#scheduled-codex-agentloop),
-use [AgentCore](../START_HERE.md#agentcore-in-vs-code) for the remaining
-[queue](SEQUENCE.json). The P1 archive flag affects automatic selection
-only. Its unresolved measurements still apply to every dependent procedure.
+Use [qualification progress](PROGRESS.md#driver-qualification). Read the
+corresponding package report and the [earlier checkpoints](#earlier-paths)
+before treating a renamed path as new work. Only the P1 host handoff is
+archived. Verify each prerequisite at the point of use. For example, P2
+uses P1 stops, and part of P1 requires a P3 restart. Keep independent
+procedures available. For P6 and P8 use the linked host steps as inputs.
+Route invalidated results through [Rework](#rework).
 
 For both work and review, follow [AGENTS.md](../../../AGENTS.md) and
 [COMMON](../COMMON.md). Read this package's [progress](PROGRESS.md),
@@ -31,8 +151,11 @@ in `docs/reports/Pn.md`, replacing `Pn` with the package ID. Put the source
 and independent review sections in that same report. The `prompt_N.md`
 names in older contracts belong to v2. Link the report from the progress
 row. For completion, link each bench file cited in the row from the
-report as well, including the same section if specified. Use relative
-Markdown links. The [prompt checker](../../../scripts/check_promptset.py)
+report as well, including the same section if specified. For P6 and P8
+place qualification evidence under a separate, descriptive heading.
+Link the package report or that qualification section. A numbered host
+section and the captures cited only there cannot close the package.
+Use relative Markdown links. The [prompt checker](../../../scripts/check_promptset.py)
 checks these links. Review whether the cited trials support the claim.
 P8 must identify its own consumer, image and trials.
 Stop after this package.
@@ -64,21 +187,20 @@ any missing physical step, leave the affected capability unqualified and
 report the external blocker. Follow the [bench rules](../COMMON.md#current-bench-rules)
 in a separately attended session. A review is no reason to repeat a motor action.
 
-## Execution order
+## Package sources
 
 [P7 coverage](../../reports/P7.md) closed the inventory from v2 assignments
-47 and 48. The table lists the seven unfinished packages. P1 retains its
-physical work outside automatic selection.
+47 and 48. These keys remain stable for the operation ledger and reports.
 
 | ID | Assignment | Source prompts in v2 | Extra evidence or fixture |
 | --- | --- | --- | --- |
-| P1 | [Enable, release and stops](P1_enable_stop.md) | 31, 47, 57 | Shaft witness and torque measurement |
-| P2 | [Motion, units and ramps](P2_motion.md) | 33, 47, 54, 58, 59, 60 | Independent travel and direction measurement |
-| P3 | [Configuration and persistence](P3_configuration.md) | 48, 57, 61, 70 | Isolated commissioning, backup and cold restart |
-| P5 | [Faults, reference and communication loss](P5_faults.md) | 32, 48, 66, 70, 74 | Known fault evidence and controlled interruptions |
-| P4 | [PDO, SYNC and two drives](P4_sync.md) | 18, 51, 54, 61 | Independent CAN timestamps and both shaft marks |
-| P6 | [Homing, limits and I/O](P6_homing_io.md) | 47, 54, 71, 77 | Switches, travel witness and electrical measurements |
-| P8 | [Installed-package handoff](P8_handoff.md) | 47, 48, 66, 71 | Selected consumer build and two real drives |
+| P1 | [Enable, release and stops](20_enable_stop.md) | 31, 47, 57 | Shaft witness and torque measurement |
+| P2 | [Motion, units and ramps](21_motion.md) | 33, 47, 54, 58, 59, 60 | Independent travel and direction measurement |
+| P3 | [Configuration and persistence](22_configuration.md) | 48, 57, 61, 70 | Isolated commissioning, backup and cold restart |
+| P5 | [Faults, reference and communication loss](23_faults.md) | 32, 48, 66, 70, 74 | Known fault evidence and controlled interruptions |
+| P4 | [PDO, SYNC and two drives](24_sync.md) | 18, 51, 54, 61 | Independent CAN timestamps and both shaft marks |
+| P6 | [Homing, limits and I/O](25_homing_io.md) | 47, 54, 71, 77 | Switches, travel witness and electrical measurements |
+| P8 | [Installed-package handoff](26_handoff.md) | 47, 48, 66, 71 | Selected consumer build and two real drives |
 
 The source column maps previously open assignments. Each package also reuses
 completed software and tests. The [archive](../archive/v2/README.md) preserves
@@ -101,3 +223,50 @@ handoff between sessions.
 4. Close a package only with evidence for its exit criteria. A blocked feature
    can be excluded from a scoped P8 handoff while its package remains partial.
    No application soak, new family or board benchmark expands this milestone.
+
+## Earlier paths
+
+Renumbered from `bc60d1a9`. AgentCore keys a review to the full prompt
+path. Renaming starts a new path. Read the report, earlier checkpoint
+and intervening changes before resuming. Keep the earlier commits intact.
+
+The former host paths were under `docs/prompts/software_completion/`.
+None had an AgentCore checkpoint at migration. Inputs below are direct
+requirements. Also check the evidence specified by the step.
+
+| Step | Earlier filename | Direct inputs |
+| --- | --- | --- |
+| [01](01_claims.md) | `SC01_claims.md` | Audit and source |
+| [02](02_startup.md) | `SC02_startup.md` | 01 |
+| [03](03_recovery.md) | `SC03_recovery.md` | 01 |
+| [04](04_stop.md) | `SC04_stop.md` | 01 |
+| [05](05_inputs.md) | `P6a_inputs.md` | 01 |
+| [06](06_limits.md) | `P6b_limits.md` | 05, 03 |
+| [07](07_homing.md) | `P6c_homing.md` | 06 |
+| [08](08_outputs.md) | `P6d_outputs.md` | 01 |
+| [09](09_review.md) | `P6e_review.md` | 05, 06, 07, 08 |
+| [10](10_consumers.md) | `P8a_consumers.md` | 01 |
+| [11](11_guard.md) | `P8a1_guard.md` | 10 |
+| [12](12_integration.md) | `P8b_integration.md` | 10, 11, 03 |
+| [13](13_soak.md) | `SC05_soak.md` | 03 |
+| [14](14_settlement.md) | `SC05a_settlement.md` | 13 |
+| [15](15_memory.md) | `SC06_memory.md` | 01 |
+| [16](16_storage.md) | `SC06a_storage.md` | 15 |
+| [17](17_timing.md) | `SC07_timing.md` | 13, 14, 15, 16 |
+| [18](18_review.md) | `SC08_review.md` | 02, 04, 09, 12, 17 |
+| [19](19_candidate.md) | `P8c_handoff.md` | 10, 12, 09, 18 |
+
+The following paths were under `docs/prompts/driver/`. The middle column
+records the runner's base and last checkpoint. The reports and
+[progress](PROGRESS.md#driver-qualification) account for later work.
+
+| Earlier filename | Base → checkpoint | Result at migration |
+| --- | --- | --- |
+| `P1_enable_stop.md` | `772e7b89` → `3144ae71` | [20 · P1](20_enable_stop.md) incomplete review superseded by direct host acceptance in `55e6532c`. Physical work remains. |
+| `P2_motion.md` | `f9617b7a` → `dbbc5f4c` | [21 · P2](21_motion.md) blocked. |
+| `P3_configuration.md` | `54eea933` → `0d44f22f` | [22 · P3](22_configuration.md) blocked. |
+| `P5_faults.md` | `0d44f22f` → `8c2bb483` | [23 · P5](23_faults.md) blocked. |
+| `P4_sync.md` | `a35d71d2` → `781387cf` | [24 · P4](24_sync.md) interrupted. See later [integrated verification](../../reports/P4.md#integrated-verification). |
+| `P6_homing_io.md` | None | [25 · P6](25_homing_io.md) partial. |
+| `P8_handoff.md` | None | [26 · P8](26_handoff.md) partial. |
+| `P7_coverage.md` | `2df58e70` → `772e7b89` | [P7](../../reports/P7.md) inventory complete. No active step. |

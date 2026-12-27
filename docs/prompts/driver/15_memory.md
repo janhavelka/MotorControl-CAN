@@ -1,7 +1,8 @@
-# SC06 Measure capacity and retained storage
+# 15 Measure capacity and retained storage
 
-Follow the [queue](README.md) and [common rules](../COMMON.md). Use SC01's
-dispositions. Measure storage offline with host tests and compile-only
+Follow the [queue](README.md) and [common rules](../COMMON.md). Use the
+[stage 01 dispositions](01_claims.md).
+Measure storage offline with host tests and compile-only
 builds. Target-specific optimization belongs to the [platform](../optional/README.md).
 
 ## Evidence
@@ -15,7 +16,7 @@ capacity. For B06 and S65 two stationary witnesses fit while checked
 startup attached one axis. Neither result defines a board maximum.
 The [preparation check](../../reports/residual_software_audit.md#preparation-checks)
 found different S2 and S3 channel counts in the firmware databases.
-[SC06a](SC06a_storage.md) owns placement, lifetimes and possible layout changes.
+[Stage 16](16_storage.md) owns placement, lifetimes and possible layout changes.
 
 ## Work
 
@@ -49,5 +50,5 @@ Run `capacity`, all registered channel variants, `capacity_mismatch`,
 and S3 and the [workflow](../../../.github/workflows/verify.yml) for
 strict stack checks with both compilation databases. Record the commands,
 comparison, limits of static analysis and outstanding loaded measurements
-under `## SC06` in the audit. Give SC06a and SC07 the image and capacity settings.
-Update [progress](PROGRESS.md) and stop.
+under `## 15` in the audit. Give stages 16 and 17 the image and
+capacity settings. Update [progress](PROGRESS.md) and stop.

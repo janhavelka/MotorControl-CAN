@@ -1,13 +1,14 @@
-# P8a Build isolated native and ESP-IDF consumers
+# 10 Build isolated native and ESP-IDF consumers
 
 Follow the [queue](README.md) for this stage only. Read the
-[parent](../driver/P8_handoff.md) and [progress](PROGRESS.md).
+[parent](26_handoff.md) and [progress](PROGRESS.md).
 Use host tests, retained evidence and compile-only builds. Leave ports,
 flashing, live CAN and the two-axis motion path for their own assignments.
 
 ## Evidence
 
-Check the SC01 findings and these differences in the current tree before adding code.
+Check the [stage 01 findings](01_claims.md) and these differences
+in the current tree before adding code.
 
 - [owner_preview](../../../examples/owner_preview/CMakeLists.txt) can
   discover the owner package and already runs inside the
@@ -55,7 +56,7 @@ python scripts/check_bus_firmware.py --target idf --build-dir .build/p8a-bus-idf
 ```
 
 Record the isolated native run, both IDF configurations, startup assertions
-and any missing toolchain in `docs/reports/P8.md` under `## P8a`. Create
+and any missing toolchain in `docs/reports/P8.md` under `## 10`. Create
 the report if absent. Link the section from [progress](PROGRESS.md) and
-update the [parent row](../driver/PROGRESS.md). Keep P8 open for the
-guarded consumer, attended evidence and candidate checks.
+update the P8 row. Keep P8 open for the guarded consumer, attended
+evidence and candidate checks.

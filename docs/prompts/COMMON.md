@@ -1,7 +1,7 @@
 # Common execution contract
 
-Use [AGENTS.md](../../AGENTS.md) and this contract for each [driver package](driver/README.md).
-The [execution order](driver/SEQUENCE.json) lists the unfinished packages.
+Use [AGENTS.md](../../AGENTS.md) and this contract for each [CL86-C step](driver/README.md).
+The [manifest](driver/SEQUENCE.json) orders host work and driver qualification.
 Use the [P7 inventory](../reports/P7.md) for ownership and the [archive](archive/v2/README.md)
 for historical decisions and verdicts. Optional platforms and application
 policy stay separate.
@@ -10,14 +10,15 @@ Follow the [Git workflow](../../AGENTS.md#git-workflow) on `main` through versio
 
 ## Read and prepare
 
-When assigned a [software stage](software_completion/README.md), follow
-its [manifest](software_completion/SEQUENCE.json) and host exit. Apply
-the shared contracts and the relevant parent package's evidence rules.
-The host report can record an outstanding physical test without claiming
-the parent package is complete. A host failure stays open. Do not start
-a driver prompt or a bench procedure from a software stage.
+[Select one step](START_HERE.md#select-one-step) and check its inputs.
+For [host steps 01–19](driver/README.md#select-one-stage), use host tests,
+compile-only builds and retained evidence. Apply the relevant package's
+evidence rules. Keep failed checks open and record missing physical tests
+for the package. A host pass does not close a package or start a bench
+procedure. Take up a [qualification step](driver/README.md#running-one-package)
+only when explicitly assigned.
 
-1. Read the applicable parent and root instructions, the package, its current evidence and the progress row. Inspect the branch, upstream, worktree and incoming changes. Maintenance of these prompts does not start implementation.
+1. Read the applicable parent and root instructions, the assigned step, its current evidence and the progress row. Inspect the branch, upstream, worktree and incoming changes. Maintenance of these prompts does not start implementation.
 2. Read the relevant sections of [CONVENTIONS.md](CONVENTIONS.md), [DOCUMENTATION.md](DOCUMENTATION.md), [MAINTAINABILITY.md](MAINTAINABILITY.md), [DELEGATION.md](DELEGATION.md) and the [MULTIDRIVE.md](MULTIDRIVE.md) rows for the source prompts listed in the driver index. Read relevant requirement/architecture/API-map sections and changed contracts, not every historical report. These contracts remain binding; a short reading route does not waive them. In a fresh session, reload the relevant contracts rather than relying on remembered identifiers.
 3. For every prompt, refresh MotorControl-RS HEAD and dirty state and read the RS code for this seam; RS is authoritative. Check HEAD and dirty state only for siblings this prompt names, and inspect only the seam it states. Inspect current FieldCore-node read-only for ownership or integration changes. If HEAD, dirty state and seam match the last recorded row, write "unchanged since prompt N" and do not reread. A sibling row must name a behavior adopted or rejected, with path and symbol. This does not relax vendor evidence, safety, uncertainty or verification rules. Record the delta. A symbol search locates evidence; read enough implementation to establish meaning. Unchanged unrelated modules and suites need not be reread or rerun. If a source is unavailable, identify the limit and use the pinned evidence only for its covered seam.
 4. For device facts, verify the applicable original PDF/EDS/hash and exact pages. CL86-C is a finished drive, not an identified IC. Keep conflicting firmware/model facts explicit. Check predecessor outputs actually exist and passed; do not assume a report means unfinished code is usable.
@@ -72,19 +73,30 @@ Run the active prompt's focused acceptance checks and affected existing build/do
 
 Before marking **COMPLETE**, close every owned deliverable and required check. No TODO, success stub, unimplemented confirmed ledger row, failed required check or silently deferred acceptance item remains in that prompt. Later prompts own only their explicitly named later work. A newly discovered task too large for the current scope requires an explicit revised assignment and traceability; do not quietly move it to a catch-all final audit.
 
-Missing firmware facts, tools, authorization or hardware can block particular work. Record **Blocked** or **Partial**, exact unfulfilled criteria and the next evidence needed; commit and sync verified chunks before moving on. Within the assigned range, continue the next ready independent package in plan order, then return to earlier blocked work when its evidence arrives. A prerequisite is usable when the specific artifact consumed exists and its checks passed, regardless of that prompt's state. Start when the consumed artifacts are usable and name them in the report. If an artifact is missing, the dependent feature is Blocked. Complete means the prompt's owned scope and checks closed. Record inherited gates in the package report; they do not change the state. Never mark unfinished owned work Complete to unlock another prompt; a usable artifact does not make its producer Complete, and an inherited gate still blocks its dependent feature. No guessed values, success stubs or silent scope reductions qualify.
+Missing firmware facts, tools, authorization or hardware can block particular
+work. Record **Blocked** or **Partial**, the unmet criteria and the next
+evidence needed. Sync verified changes under the applicable Git rules.
+Within an assigned range, continue with the next independent step in plan
+order. Return to blocked work when the evidence arrives.
+
+Check each prerequisite at the point of use. A verified artifact from a
+partial step can support another step. Identify the artifact and its
+checks in the report. If the artifact is missing, keep the dependent
+feature blocked. Record inherited gates separately from the step's own
+exit criteria. Never mark unfinished work complete to unlock another
+step. Guesses, success stubs and silent scope reductions cannot close it.
 
 Use the [version 2 dependencies](archive/v2/history.json) to trace existing work.
 Keep missing evidence local to the function that consumes it. An isolated
 measurement can precede a finished API. Never make the evidence harness
 depend on the feature it is intended to qualify.
 
-For a software stage, update [host progress](software_completion/PROGRESS.md)
-and [its report section](software_completion/README.md#record-the-result).
-For a driver package, update [driver progress](driver/PROGRESS.md). When closing
-a package, write `docs/reports/Pn.md` with its exact ID, scope, sources, tests,
-firmware, fixture, exclusions and verification. Link both report and bench
-evidence in the progress row. Keep the existing coverage and backlog current.
+Update [progress](driver/PROGRESS.md) and the assigned report together.
+For host work, use the [numbered report section](driver/README.md#record-the-result)
+for that step. For qualification, keep the package ID in `docs/reports/Pn.md`.
+Record the scope, sources, tests, firmware, fixture, exclusions and verification.
+Link the report and bench evidence from the package row when closing it.
+Keep coverage and the backlog current.
 
 The [scheduled P1 run](START_HERE.md#scheduled-codex-agentloop) used a private
 handoff and commit request. Its host pass leaves the documented bench work open.

@@ -19,7 +19,6 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 PROMPTS = ROOT / "docs/prompts"
 SEQUENCE = PROMPTS / "driver/SEQUENCE.json"
-SOFTWARE = PROMPTS / "software_completion"
 ARCHIVE = PROMPTS / "archive/v2/README.md"
 HISTORY = ARCHIVE.with_name("history.json")
 INVENTORY = ROOT / "docs/reports/P7.md"
@@ -318,78 +317,91 @@ class PromptSequenceTests(unittest.TestCase):
 
     def test_platform_scope_is_separate(self):
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
-        plan["prompts"][0]["v2"].append(67)
+        plan["prompts"][19]["v2"].append(67)
         self.assert_rejected({SEQUENCE: json.dumps(plan)}, "Keep platform-only work outside the driver")
 
-    def test_software_queue_is_checked_alongside_driver(self):
-        manifest = SOFTWARE / "SEQUENCE.json"
-        plan = json.loads(manifest.read_text(encoding="utf-8"))
+    def test_unified_manifest_requires_both_phases_in_order(self):
+        plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
         plan["prompts"][0], plan["prompts"][1] = plan["prompts"][1], plan["prompts"][0]
-        self.assert_rejected({manifest: json.dumps(plan)}, "all host stages in execution order")
-        self.assert_rejected({manifest: "[]"}, "all host stages in execution order")
+        self.assert_rejected({SEQUENCE: json.dumps(plan)}, "all host stages and seven remaining")
+        self.assert_rejected({SEQUENCE: "[]"}, "all host stages and seven remaining")
 
-    def test_software_stage_selection_and_audit_inputs(self):
-        plan = json.loads((SOFTWARE / "SEQUENCE.json").read_text(encoding="utf-8"))
-        self.assertFalse(CHECKER.software_queue_errors(SOFTWARE, plan))
+    def test_no_second_host_queue(self):
+        stale = PROMPTS / "software_completion/SEQUENCE.json"
+        self.assert_rejected({}, "together in the driver folder", present_files={stale: b"{}"})
+
+    def test_renumbering_keeps_report_owners_and_phases(self):
+        plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
+        self.assertFalse(CHECKER.manifest_errors(plan))
+        for key, edit in (("01", {"id": 1}), ("03", {"legacy_id": "SC04"}),
+                          ("19", {"phase": "qualification"}), ("20", {"phase": "host"}),
+                          ("23", {"legacy_id": "P4"}), ("26", {"id": "25"})):
+            with self.subTest(key=key, edit=edit):
+                changed = [dict(p, **edit) if p["id"] == key else p for p in plan["prompts"]]
+                self.assertTrue(CHECKER.manifest_errors(dict(plan, prompts=changed)))
+
+    def test_host_stage_selection_and_audit_inputs(self):
+        plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
+        self.assertFalse(CHECKER.host_errors(SEQUENCE.parent, plan["prompts"][:19]))
         for edit in ({"version": True}, {"version": 2}, {"scope": "Driver"}):
-            self.assertIn("version 1", " ".join(CHECKER.software_queue_errors(SOFTWARE, dict(plan, **edit))))
+            self.assertIn("version 4", " ".join(CHECKER.manifest_errors(dict(plan, **edit))))
         for key, edit, error in (
-                ("SC02", {"file": "../driver/P5_faults.md"}, "invalid host filename"),
-                ("P6e", {"kind": "work"}, "selectable with kind audit"),
-                ("P8a", {"archived": True}, "keep the host stage selectable"),
-                ("SC02", {"depends_on": ["SC02"]}, "earlier stage inputs"),
-                ("P8a", {"depends_on": ["P8b"]}, "earlier stage inputs"),
-                ("SC04", {"depends_on": ["missing"]}, "earlier stage inputs"),
-                ("SC04", {"depends_on": ["SC01", "SC01"]}, "distinct earlier"),
-                ("P6b", {"depends_on": ["P6a"]}, "required direct inputs"),
-                ("P6c", {"depends_on": ["SC01"]}, "required direct inputs"),
-                ("P8a1", {"depends_on": ["SC01"]}, "required direct inputs"),
-                ("P8b", {"depends_on": ["P8a", "SC03"]}, "required direct inputs"),
-                ("P8b", {"depends_on": ["P8a", "P8a1"]}, "required direct inputs"),
-                ("SC05", {"depends_on": ["SC01"]}, "required direct inputs"),
-                ("SC05a", {"depends_on": ["SC03"]}, "required direct inputs"),
-                ("SC06a", {"depends_on": ["SC01"]}, "required direct inputs"),
-                ("SC07", {"depends_on": ["SC05", "SC06"]}, "required direct inputs"),
-                ("SC08", {"depends_on": ["P8b"]}, "audit all work"),
-                ("P8c", {"depends_on": ["P8b"]}, "audit all work")):
+                ("02", {"file": "../driver/23_faults.md"}, "invalid host filename"),
+                ("09", {"kind": "work"}, "selectable with kind audit"),
+                ("10", {"archived": True}, "keep the host stage selectable"),
+                ("02", {"depends_on": ["02"]}, "earlier stage inputs"),
+                ("10", {"depends_on": ["12"]}, "earlier stage inputs"),
+                ("04", {"depends_on": ["missing"]}, "earlier stage inputs"),
+                ("04", {"depends_on": ["01", "01"]}, "distinct earlier"),
+                ("06", {"depends_on": ["05"]}, "required direct inputs"),
+                ("07", {"depends_on": ["01"]}, "required direct inputs"),
+                ("11", {"depends_on": ["01"]}, "required direct inputs"),
+                ("12", {"depends_on": ["10", "03"]}, "required direct inputs"),
+                ("12", {"depends_on": ["10", "11"]}, "required direct inputs"),
+                ("13", {"depends_on": ["01"]}, "required direct inputs"),
+                ("14", {"depends_on": ["03"]}, "required direct inputs"),
+                ("16", {"depends_on": ["01"]}, "required direct inputs"),
+                ("17", {"depends_on": ["13", "15"]}, "required direct inputs"),
+                ("18", {"depends_on": ["12"]}, "audit all work"),
+                ("19", {"depends_on": ["12"]}, "audit all work")):
             with self.subTest(key=key, edit=edit):
                 modified = [dict(row, **edit) if row["id"] == key else row for row in plan["prompts"]]
-                errors = CHECKER.software_queue_errors(SOFTWARE, dict(plan, prompts=modified))
+                errors = CHECKER.host_errors(SEQUENCE.parent, modified[:19])
                 self.assertIn(error, " ".join(errors))
 
     def test_software_stage_completion_is_separate_from_bench_qualification(self):
-        plan = json.loads((SOFTWARE / "SEQUENCE.json").read_text(encoding="utf-8"))
+        plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
         with tempfile.TemporaryDirectory() as temporary:
             docs = Path(temporary).resolve() / "docs"
-            queue = docs / "prompts/software_completion"
-            shutil.copytree(SOFTWARE, queue)
-            driver = queue.parent / "driver"
-            driver.mkdir()
-            for name in ("P6_homing_io.md", "P8_handoff.md"):
-                shutil.copyfile(SEQUENCE.parent / name, driver / name)
+            queue = docs / "prompts/driver"
+            shutil.copytree(SEQUENCE.parent, queue)
+            stages = plan["prompts"][:19]
             reports = docs / "reports"
             reports.mkdir()
             progress = queue / "PROGRESS.md"
             # Keep this fixture independent of later edits to the real progress rows.
             rows = ["| ID | Assignment | State | Evidence |", "| --- | --- | --- | --- |"]
-            rows.extend("| {id} | [{id}]({file}) | Pending | Review |".format(**p) for p in plan["prompts"])
+            rows.extend("| {id} | [{id}]({file}) | Pending | Review |".format(**p) for p in stages)
             pending = "\n".join(rows)
 
             def validate(body):
                 progress.write_text(body, encoding="utf-8")
-                return " ".join(CHECKER.software_queue_errors(queue, plan))
+                return " ".join(CHECKER.host_errors(queue, stages))
 
             self.assertEqual(validate(pending), "")
             self.assertIn("stage rows", validate(pending + "\n" + rows[-1]))
             for marker in ("CLOSED", "\ufeffCOMPLETE", "CLOSED\u00e9"):
                 self.assertIn("host status", validate(pending.replace("Review", marker, 1)))
             self.assertIn("host status", validate(pending.replace("Pending", "COMPLETE later", 1)))
-            self.assertIn("assignment link", validate(pending.replace("SC01_claims.md", "SC02_startup.md", 1)))
-            for item in plan["prompts"]:
+            self.assertIn("assignment link", validate(pending.replace("01_claims.md", "02_startup.md", 1)))
+            hidden = pending + "\n## Driver qualification\n| Other | [Host](01_claims.md) | COMPLETE | OK |"
+            self.assertIn("AgentCore completion hint", validate(hidden))
+            for item in stages:
                 key = item["id"]
-                name = "residual_software_audit.md" if key.startswith("SC") else key[:2] + ".md"
+                owner = item["legacy_id"][:2]
+                name = "residual_software_audit.md" if owner == "SC" else owner + ".md"
                 report = reports / name
-                link = f"[evidence](../../reports/{name}#{key.lower()})"
+                link = f"[evidence](../../reports/{name}#{key})"
                 done = re.sub(r"^(\| " + key + r" \| [^|]+ \| ).*$", r"\g<1>COMPLETE | " + link + " |",
                               pending, flags=re.M)
                 self.assertIn("own linked report section", validate(done))
@@ -399,15 +411,19 @@ class PromptSequenceTests(unittest.TestCase):
                     report.write_text(body, encoding="utf-8")
                     self.assertIn("own linked report section", validate(done))
                 report.write_text(f"## {key}\n\nReviewed host evidence.\n", encoding="utf-8")
-                self.assertIn("own linked report section", validate(done.replace("#" + key.lower(), "#other")))
+                self.assertIn("own linked report section", validate(done.replace("#" + key, "#other")))
                 self.assertEqual(validate(done), "")
-                self.assertTrue(CHECKER.completion_errors(driver, key[:2], link))
-            stage = queue / "SC03_recovery.md"
+                self.assertTrue(CHECKER.completion_errors(queue, owner, link))
+            stage = queue / "03_recovery.md"
             original = stage.read_text(encoding="utf-8")
             stage.write_text(original.replace("## Exit", "## End"), encoding="utf-8")
             self.assertIn("Evidence, Work and Exit", validate(pending))
+            stage.write_text(original.replace("## 03", "## 02"), encoding="utf-8")
+            self.assertIn("numbered report section", validate(pending))
+            stage.write_text(original.replace("01_claims.md", "02_startup.md"), encoding="utf-8")
+            self.assertIn("missing link to direct input 01", validate(pending))
             stage.write_text(original, encoding="utf-8")
-            parent = driver / "P6_homing_io.md"
+            parent = queue / "25_homing_io.md"
             parent.write_text("", encoding="utf-8")
             self.assertIn("two-way driver assignment", validate(pending))
 
@@ -416,7 +432,7 @@ class PromptSequenceTests(unittest.TestCase):
         plan["prompts"].pop()
         self.assert_rejected({SEQUENCE: json.dumps(plan)}, "seven remaining CL86-C driver packages")
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
-        plan["prompts"][0]["v2"].remove(31)
+        plan["prompts"][19]["v2"].remove(31)
         self.assert_rejected({SEQUENCE: json.dumps(plan)}, "Every superseded prompt needs a destination")
 
     def test_mixed_prompt_keeps_consumer_assignment(self):
@@ -426,7 +442,7 @@ class PromptSequenceTests(unittest.TestCase):
 
     def test_runner_requires_local_files_and_active_entries(self):
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
-        first = plan["prompts"][1]
+        first = plan["prompts"][20]
         filename = first["file"]
         for invalid in ("driver/" + filename, "README.md"):
             first["file"] = invalid
@@ -439,26 +455,26 @@ class PromptSequenceTests(unittest.TestCase):
         path = SEQUENCE.parent / "PROGRESS.md"
         original = path.read_text(encoding="utf-8")
         # Use a fixed open state so the test still works once P6 is qualified.
-        partial = re.sub(r"^(\| P6 \| [^|]+ \| ).*$", r"\g<1>Partial | Review |", original, flags=re.M)
+        partial = re.sub(r"^(\| 25 \| [^|]+ \| ).*$", r"\g<1>Partial | Review |", original, flags=re.M)
         for body in (partial.replace("Partial | Review |", "Partial | CLOSED host check. |"),
-                     partial.replace("| P7 | [", "| P7 | [Homing](P6_homing_io.md) [", 1),
-                     partial + "\n| Host | [P6](P6_homing_io.md) | COMPLETE | Host subset |"):
-            self.assert_rejected({path: body}, "P6_homing_io.md: AgentCore completion hint")
-        marked = "| P6 | [Homing](P6_homing_io.md) | COMPLETE | Report |"
-        states = {"P6_homing_io.md": "COMPLETE"}
+                     partial.replace("| P7 | [", "| P7 | [Homing](25_homing_io.md) [", 1),
+                     partial + "\n| Host | [P6](25_homing_io.md) | COMPLETE | Host subset |"):
+            self.assert_rejected({path: body}, "25_homing_io.md: AgentCore completion hint")
+        marked = "| 25 | [Homing](25_homing_io.md) | COMPLETE | Report |"
+        states = {"25_homing_io.md": "COMPLETE"}
         self.assertFalse(CHECKER.runner_progress_errors(marked, states))
         self.assertTrue(CHECKER.runner_progress_errors(marked.replace("[Homing]", "[Other](P7.md) [Homing]"), states))
 
     def test_only_accepted_p1_can_leave_the_agentcore_queue(self):
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
-        p1 = next(item for item in plan["prompts"] if item["id"] == "P1")
+        p1 = next(item for item in plan["prompts"] if item["id"] == "20")
         p1["archived"] = True
         progress = SEQUENCE.parent / "PROGRESS.md"
         original = progress.read_text(encoding="utf-8")
         report = "[report](../../reports/P1.md)"
         for marker in ("", " Host pass recorded."):
             with self.subTest(marker=marker):
-                text, count = re.subn(r"^(\| P1 \| [^|]+ \| ).*$",
+                text, count = re.subn(r"^(\| 20 \| [^|]+ \| ).*$",
                                       r"\g<1>Partial | " + report + marker + " |", original, flags=re.M)
                 self.assertEqual(count, 1)
                 changes = {SEQUENCE: json.dumps(plan), progress: text}
@@ -470,7 +486,7 @@ class PromptSequenceTests(unittest.TestCase):
 
     def test_p1_archive_requires_its_own_report_and_host_pass(self):
         driver = SEQUENCE.parent
-        item = {"id": "P1", "archived": True}
+        item = {"id": "20", "legacy_id": "P1", "archived": True}
         link = "[report](../../reports/P1.md)"
         evidence = link + " Host pass recorded."
         for state in ("Partial", "Blocked", "COMPLETE"):
@@ -482,7 +498,7 @@ class PromptSequenceTests(unittest.TestCase):
                         link + " <!-- Host pass recorded. -->", link + " Host pass recorded"):
             with self.subTest(evidence=invalid):
                 self.assertTrue(CHECKER.driver_queue_errors(driver, item, "Partial", invalid))
-        for changes in ({"archived": "true"}, {"archived": 1}, {"id": "P2"},
+        for changes in ({"archived": "true"}, {"archived": 1}, {"legacy_id": "P2"},
                         {"kind": "ci"}, {"depends_on": ["P7"]}):
             with self.subTest(changes=changes):
                 self.assertTrue(CHECKER.driver_queue_errors(driver, {**item, **changes}, "Partial", evidence))
@@ -498,7 +514,7 @@ class PromptSequenceTests(unittest.TestCase):
                     self.assertTrue(CHECKER.driver_queue_errors(driver, item, "Partial", evidence))
 
     def test_driver_exit_is_required(self):
-        path = SEQUENCE.parent / "P4_sync.md"
+        path = SEQUENCE.parent / "24_sync.md"
         self.assert_rejected({path: path.read_text(encoding="utf-8").replace("## Exit", "## End")},
                              "P4: missing Exit")
 
@@ -526,6 +542,27 @@ class PromptSequenceTests(unittest.TestCase):
                 errors = CHECKER.allocation_errors(swapped, ledger)
                 self.assertTrue(any("allocation differs" in e for e in errors), errors)
                 self.assertFalse(any("counts differ" in e for e in errors), errors)
+
+    def test_host_sections_cannot_supply_driver_qualification(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            docs = Path(temporary).resolve() / "docs"
+            driver = docs / "prompts/driver"
+            for path in (driver, docs / "reports", docs / "bench"):
+                path.mkdir(parents=True)
+            (docs / "bench/run.zip").touch()
+            for package, step in (("P6", "05"), ("P6", "09"), ("P8", "12"), ("P8", "19")):
+                with self.subTest(package=package, step=step):
+                    report = docs / "reports" / (package + ".md")
+                    row = f"[report](../../reports/{package}.md) [run](../../bench/run.zip)"
+                    host = f"# {package}\n\n## {step}\n### Earlier capture\n[run](../bench/run.zip)\n"
+                    report.write_text(host, encoding="utf-8")
+                    self.assertTrue(CHECKER.completion_errors(driver, package, row))
+                    report.write_text(host + "## Trials\n[run](../bench/run.zip)\n", encoding="utf-8")
+                    host_only = row.replace(".md)", f".md#{step})")
+                    self.assertTrue(CHECKER.completion_errors(driver, package, host_only))
+                    self.assertFalse(CHECKER.completion_errors(driver, package, row))
+                    trial = row.replace(".md)", ".md#trials)")
+                    self.assertFalse(CHECKER.completion_errors(driver, package, trial))
 
     def test_driver_completion_requires_package_report_and_matching_capture(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -568,7 +605,7 @@ class PromptSequenceTests(unittest.TestCase):
         progress = SEQUENCE.parent / "PROGRESS.md"
         changes = {INVENTORY: INVENTORY.read_text(encoding="utf-8").replace("1009, 100A", "1009, 1009")}
         changes[progress] = re.sub(
-            r"^(\| P[78] \| [^|]+ \| )[^|]+ \|.*$",
+            r"^(\| (?:P7|26) \| [^|]+ \| )[^|]+ \|.*$",
             r"\g<1>COMPLETE | [report](../../reports/prompt_31.md) [bench](../../bench/20261209-attended/README.md) |",
             progress.read_text(encoding="utf-8"), flags=re.M)
         code, result = self.check_with(changes)
@@ -582,7 +619,7 @@ class PromptSequenceTests(unittest.TestCase):
 
     def test_completed_inventory_cannot_be_downgraded(self):
         path = SEQUENCE.parent / "PROGRESS.md"
-        text = path.read_text(encoding="utf-8").replace("| COMPLETE |", "| Partial |", 1)
+        text = re.sub(r"^(\| P7 \| [^|]+ \| )COMPLETE", r"\g<1>Partial", path.read_text(encoding="utf-8"), flags=re.M)
         self.assert_rejected({path: text}, "P7: preserve the completed inventory")
 
     def test_completed_prompt_cannot_be_downgraded(self):
@@ -607,7 +644,7 @@ class PromptSequenceTests(unittest.TestCase):
         for evidence in ("[report](../../reports/P1.md)",
                          "[bench](../../bench/20261209-attended/README.md)"):
             with self.subTest(evidence=evidence):
-                text, count = re.subn(r"^(\| P1 \| [^|]+ \| )[^|]+ \|.*$",
+                text, count = re.subn(r"^(\| 20 \| [^|]+ \| )[^|]+ \|.*$",
                                       r"\g<1>COMPLETE | " + evidence + " |", original, flags=re.M)
                 self.assertEqual(count, 1)
                 self.assert_rejected({path: text}, "P1: completion requires report and bench evidence")

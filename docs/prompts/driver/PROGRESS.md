@@ -1,30 +1,72 @@
-# CL86-C qualification progress
+# CL86-C completion progress
 
-**27 December 2026** · [Driver index](README.md) · [Scope](../README.md) · [Version 2 archive](../archive/v2/README.md)
-
-Continue on `main` tracking `origin/main`. The driver plan replaces the
-21 open assignments at `30b976e4`. Version 2 retains 57 completed, 17
-partial and four pending verdicts. Superseding a prompt grants no support.
-The [optional index](../optional/README.md) separates firmware policy and
-additional platforms.
-
-The [prompt checker](../../../scripts/check_promptset.py) rejects incorrect
-allocations, mismatched reports and bench links missing from the package
-report. The [operation checker](../../../scripts/check_lichuan_operations.py)
-ties 196 read, 15 setting and 23 manual workflow claims to reviewed API
-calls and registered tests. All four hardware qualification counts remain zero.
-
-[AgentCore](../START_HERE.md#agentcore-in-vs-code) uses the [manifest](SEQUENCE.json) for
-unfinished packages. The completed P7 row below records evidence only.
-The [P1 handoff](../START_HERE.md#scheduled-codex-agentloop)
-retires the host assignment while the physical evidence remains open.
+[Instructions](README.md) · [Manifest](SEQUENCE.json) · [Audit](../../reports/residual_software_audit.md) · [Earlier paths](README.md#earlier-paths)
 
 ## Next ready
 
-Use the [software completion queue](../software_completion/PROGRESS.md)
-for the new host pass. Begin with [SC01](../software_completion/SC01_claims.md).
-Track P6a–P6e and P8a, P8a1, P8b and P8c there as host assignments. The table
-below retains the physical and CI requirements of the full packages.
+Start with **[01 · Reconcile the audit](01_claims.md)** on `main` tracking
+`origin/main`. Select [one step](../START_HERE.md#select-one-step) by
+filename. Check its inputs and the latest review for that path. After a
+blocker, choose the next independent step with adequate evidence.
+Update this pointer and the relevant row when handing off.
+
+## Host work
+
+Steps 01–19 use host tests, builds and retained captures. Pending refers
+to the new review. Preserve applicable earlier results. Link a completed
+step to [its own report section](README.md#record-the-result). A host pass
+leaves the package's physical and CI requirements open.
+
+| Step | Assignment | State | Next check or evidence |
+| --- | --- | --- | --- |
+| 01 | [Reconcile the audit against this revision](01_claims.md) | Pending | Classify each claim and assign only verified gaps. |
+| 02 | [Diagnose startup waits and resets](02_startup.md) | Pending | S31, S32, S35, S59, S74. Reproduce distinct waits and check what survives a reset. |
+| 03 | [Recover a route and refresh motion evidence](03_recovery.md) | Pending | S50, S51, S61, S62. Check re-entry after resync against P5 and P6. |
+| 04 | [Verify wired stop and watchdog behavior](04_stop.md) | Pending | M15, S55. Test integration under pressure and failed health checks. |
+| 05 | [Check digital input edits and restoration](05_inputs.md) | Pending | P6 work 1. Compare complete input candidates with their baseline. |
+| 06 | [Check soft limits and retreat admission](06_limits.md) | Pending | P6 work 2 and 4. Exercise both orders and the reference time boundary. |
+| 07 | [Establish the first homing observation path](07_homing.md) | Pending | P6 work 3. Account for all four methods without assuming prior success. |
+| 08 | [Review output, filter and tuning restrictions](08_outputs.md) | Pending | P6 work 5. Verify the supported subset and every dependent refusal. |
+| 09 | [Review P6 coverage and unresolved evidence](09_review.md) | Pending | Reconcile the P7 allocation, regressions and physical exclusions for P6. |
+| 10 | [Build isolated native and ESP-IDF consumers](10_consumers.md) | Pending | P8 work 1. Check exports and a passive firmware build. |
+| 11 | [Guard the installed consumer against missed faults](11_guard.md) | Pending | I02. Reproduce the two-EMCY case and verify both download guards. |
+| 12 | [Exercise explicit two-axis operation and loss](12_integration.md) | Pending | P8 work 1–3. Apply the checked guards and enforce motion record and recovery requirements. |
+| 13 | [Verify workload and trace accounting](13_soak.md) | Pending | S13, S15. Test the frozen dump range, loss counts and workload boundaries. |
+| 14 | [Preserve soak results until settlement](14_settlement.md) | Pending | S29. Refuse premature reuse, preserve the end record and drain outstanding work. |
+| 15 | [Measure capacity and retained storage](15_memory.md) | Pending | B04–B06, S65. Match the size and stack checks to each image's channel and route counts. |
+| 16 | [Check axis placement and retained data](16_storage.md) | Pending | B04–B06, S65. Compare allocation failures and explicit transfers at equal capacity. |
+| 17 | [Measure service gaps and queue pressure](17_timing.md) | Pending | S33, S41, S54, S45, T05. Separate queue, wire, capture and CI timing. |
+| 18 | [Audit the integrated software independently](18_review.md) | Pending | Reconcile cross-module regressions, evidence and unresolved findings. |
+| 19 | [Prepare the scoped firmware handoff](19_candidate.md) | Pending | P8 work 4–5. Verify the supported subset and identify every deferred check. |
+
+## Driver qualification
+
+Steps 20–26 retain their package and report IDs. P1 has a
+[recorded host pass](../START_HERE.md#scheduled-codex-agentloop) and is
+excluded from automatic selection. Its physical work stays open. Use the
+[package rules](README.md#running-one-package) and check prerequisites
+per procedure. P7 below records the completed inventory only.
+
+| Step | Assignment | State | Next check or evidence |
+| --- | --- | --- | --- |
+| 20 | [P1 · Enable and stops](20_enable_stop.md) | Partial | [P1 report](../../reports/P1.md) covers the verified signed `605D` read, stop admission and seven release experiments. Host pass recorded. [Shaft observations](../../bench/20261209-attended/README.md) leave S57 and S58 open. Check word-seven cancellation and mode 3 idle separately. Measure stop travel and holding torque after quick stop and restart. |
+| 21 | [P2 · Motion](21_motion.md) | Blocked | [P2 report](../../reports/P2.md) reviews [019 and 025](../../bench/20261208-attended/runs.zip) separately. All 14 exit tests passed. Host tests cover S22 timing, the seven-field stop age limit and ½ turn/s to 30 rpm. [Record](../../records/lichuan_c_velocity_forward.md) closed. Measure word-seven and user-unit travel with current loop and scale reads, independent cutoff and verified stops. |
+| 22 | [P3 · Configuration](22_configuration.md) | Blocked | [P3 report](../../reports/P3.md) records the host checks and field comparison. [Node 5 heartbeat](../../bench/20261210-attended/runs.zip) left identity unconfirmed. Check isolated recovery, 125/250 kbit/s and restoration before saved-address trials. Two saves in one session still need a budgeted cold comparison. |
+| 23 | [P5 · Faults](23_faults.md) | Blocked | [P5 review](../../reports/P5.md#resumed-review) covers the original 11 tests, the conflicting EMCY regression, I04 and the [reset inventory](../../reports/prompt_50_fault_evidence.json). Recheck both driver settings cases at the next exit. [Recovery](../../bench/20261210-attended/runs.zip) required explicit action. [Local checks passed](../../reports/P5.md#verification-follow-up). Verify a natural fault, shaft and reference effects, post-loss identity and independent CAN ordering. Remote CI deferred. |
+| 24 | [P4 · PDO and synchronization](24_sync.md) | Blocked | [P4 report](../../reports/P4.md) covers all 89 keys, identifier changes, delayed samples, pulse inhibition and per-axis stops. [Both Shutdown experiments restored](../../bench/20261217-clocked/README.md#second-restoration). Verify the ID change and timers on isolated hardware, remote buffering and withdrawal, sample timing and moving stop skew. Shared quick stop excluded. |
+| 25 | [P6 · Homing and I/O](25_homing_io.md) | Partial | [Input baseline and host tests](../../reports/prompt_77.md). Check both soft-limit orders and establish a first homing procedure. Switch, output and tuning evidence remains open. |
+| 26 | [P8 · Handoff](26_handoff.md) | Partial | [Installed host tests](../../reports/residual_software_audit.md#installed-consumer--i02) cover owner handoff, deferred TWAI submission, result retention and peer service. The [minimal mode read](../../../examples/minimal_idf/README.md) builds. Exercise the isolated consumer on both drives and publish the supported subset and exclusions. |
+| P7 | [Coverage](../../reports/P7.md#inventory-at-30b976e4) | COMPLETE | [P7 report](../../reports/P7.md) accounts for 202 entries and 53 manual keys. [Node 1](../../bench/20261103T0118Z-identity1/rx.txt) and [node 2](../../bench/20261103T0118Z-identity2-b/rx.txt) returned one-byte versions and count 5. P1 and P5 subsequently added three standalone reads. See [I04](../../backlog.md#identity-and-read-coverage). |
+
+Use the [coverage guide](../../coverage.md), [backlog](../../backlog.md) and
+[roadmap](../../roadmap.md) for cross-cutting issues. Update the linked evidence
+when a result changes. For qualification, use `COMPLETE` only with links
+to the package report and the bench evidence.
+Keep the assignment link first. Without a review commit, AgentCore uses
+the first plain `.md` link on a table row if any cell starts with
+`COMPLETE` or `CLOSED`. Reserve completion markers for the state column.
+
+## Earlier package checks
 
 The [residual software audit](../../reports/residual_software_audit.md)
 covers the shared S2 runners, stop line, startup, recovery, bench grant
@@ -35,8 +77,7 @@ baseline used the existing image. It changes no qualification count.
 tests, full GCC verification and firmware builds for `f736110d`. Remote
 CI remains deferred. A released-axis trial needs independent timestamps
 for SYNC, RPDO, TPDO and SDO. Establish
-remote withdrawal on both drives before any common trigger. The next
-independent package is [P6](P6_homing_io.md).
+remote withdrawal on both drives before any common trigger.
 
 [P3 configuration](../../reports/P3.md#verification-after-backlog-integration)
 passed the nine focused tests, full GCC/Ninja verification and the S2
@@ -59,23 +100,17 @@ supervisor now refuses a reset on a conflicting current emergency report.
 Keep Q20 polling closed and the H04 independent capture open.
 An unavailable switch fixture or bus recorder affects only the dependent tests.
 
-| ID | Assignment | State | Existing evidence and next result |
-| --- | --- | --- | --- |
-| P7 | [Coverage](../../reports/P7.md#inventory-at-30b976e4) | COMPLETE | [P7 report](../../reports/P7.md) accounts for 202 entries and 53 manual keys. [Node 1](../../bench/20261103T0118Z-identity1/rx.txt) and [node 2](../../bench/20261103T0118Z-identity2-b/rx.txt) returned one-byte versions and count 5. P1 and P5 subsequently added three standalone reads. See [I04](../../backlog.md#identity-and-read-coverage). |
-| P1 | [Enable and stops](P1_enable_stop.md) | Partial | [P1 report](../../reports/P1.md) covers the verified signed `605D` read, stop admission and seven release experiments. Host pass recorded. [Shaft observations](../../bench/20261209-attended/README.md) leave S57 and S58 open. Check word-seven cancellation and mode 3 idle separately. Measure stop travel and holding torque after quick stop and restart. |
-| P2 | [Motion](P2_motion.md) | Blocked | [P2 report](../../reports/P2.md) reviews [019 and 025](../../bench/20261208-attended/runs.zip) separately. All 14 exit tests passed. Host tests cover S22 timing, the seven-field stop age limit and ½ turn/s to 30 rpm. [Record](../../records/lichuan_c_velocity_forward.md) closed. Measure word-seven and user-unit travel with current loop and scale reads, independent cutoff and verified stops. |
-| P3 | [Configuration](P3_configuration.md) | Blocked | [P3 report](../../reports/P3.md) records the host checks and field comparison. [Node 5 heartbeat](../../bench/20261210-attended/runs.zip) left identity unconfirmed. Check isolated recovery, 125/250 kbit/s and restoration before saved-address trials. Two saves in one session still need a budgeted cold comparison. |
-| P5 | [Faults](P5_faults.md) | Blocked | [P5 review](../../reports/P5.md#resumed-review) covers the original 11 tests, the conflicting EMCY regression, I04 and the [reset inventory](../../reports/prompt_50_fault_evidence.json). Recheck both driver settings cases at the next exit. [Recovery](../../bench/20261210-attended/runs.zip) required explicit action. [Local checks passed](../../reports/P5.md#verification-follow-up). Verify a natural fault, shaft and reference effects, post-loss identity and independent CAN ordering. Remote CI deferred. |
-| P4 | [PDO and synchronization](P4_sync.md) | Blocked | [P4 report](../../reports/P4.md) covers all 89 keys, identifier changes, delayed samples, pulse inhibition and per-axis stops. [Both Shutdown experiments restored](../../bench/20261217-clocked/README.md#second-restoration). Verify the ID change and timers on isolated hardware, remote buffering and withdrawal, sample timing and moving stop skew. Shared quick stop excluded. |
-| P6 | [Homing and I/O](P6_homing_io.md) | Partial | [Input baseline and host tests](../../reports/prompt_77.md). Check both soft-limit orders and establish a first homing procedure. Switch, output and tuning evidence remains open. |
-| P8 | [Handoff](P8_handoff.md) | Partial | [Installed host tests](../../reports/residual_software_audit.md#installed-consumer--i02) cover owner handoff, deferred TWAI submission, result retention and peer service. The [minimal mode read](../../../examples/minimal_idf/README.md) builds. Exercise the isolated consumer on both drives and publish the supported subset and exclusions. |
+The driver plan replaces the 21 open assignments at `30b976e4`.
+Version 2 retains 57 completed, 17
+partial and four pending verdicts. Superseding a prompt grants no support.
+The [optional index](../optional/README.md) separates firmware policy and
+additional platforms.
 
-Use the [coverage guide](../../coverage.md), [backlog](../../backlog.md) and
-[roadmap](../../roadmap.md) for cross-cutting issues. Update the linked evidence
-when a result changes. Use `COMPLETE` only with links to the package report and the bench evidence.
-Keep the assignment link first. Without a review commit, AgentCore uses
-the first plain `.md` link on a table row if any cell starts with
-`COMPLETE` or `CLOSED`. Reserve completion markers for the state column.
+The [prompt checker](../../../scripts/check_promptset.py) rejects incorrect
+allocations, mismatched reports and bench links missing from the package
+report. The [operation checker](../../../scripts/check_lichuan_operations.py)
+ties 196 read, 15 setting and 23 manual workflow claims to reviewed API
+calls and registered tests. All four hardware qualification counts remain zero.
 
 ## Source checks at the driver handoff
 

@@ -1,14 +1,14 @@
-# SC01 Reconcile the audit against this revision
+# 01 Reconcile the audit against this revision
 
 Follow the [queue](README.md) for one host stage. Read
 [progress](PROGRESS.md) and [COMMON](../COMMON.md). This assignment
-checks the plan against live sources before implementation starts.
+checks the plan against the current source before implementation starts.
 
 ## Evidence
 
 Start at the [residual audit](../../reports/residual_software_audit.md),
 [backlog](../../backlog.md), [claim review](../../audit/2026-12-26_finding_review.md)
-and [driver table](../driver/PROGRESS.md). Compare the current checkout
+and [package status](PROGRESS.md#driver-qualification). Compare the current checkout
 with the recorded implementations, including `4729c452`, `4da0d763` and
 `9a6b31c9`, and inspect intervening changes. Read the actual caller,
 tests and evidence for each disputed case. Use the archived reviews to
@@ -38,12 +38,12 @@ locate claims. Do not reopen unrelated product plans.
    path. A stale refusal is expected. Give each genuine gap a bounded
    implementation or regression owner. Correct obsolete active instructions
    and links. Keep implementation with the named stage. For unowned work
-   record the scope and missing proof, leave SC01 open and follow the
+   record the scope and missing proof, leave stage 01 open and follow the
    [rework procedure](README.md#rework). Never edit a running selection.
 
 ## Exit
 
-Record both reviews and the reconciliation in `## SC01` of the audit.
+Record both reviews and the reconciliation in `## 01` of the audit.
 Every action must have an owner and observable exit, or a specific
 decision or physical measurement still needed. Run the three queue checks
 in the [execution rules](README.md#work-and-review) and the focused host

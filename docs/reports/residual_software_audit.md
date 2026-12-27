@@ -11,12 +11,12 @@ have different scopes.
 | --- | --- | --- |
 | [S2 startup](#shared-image-startup) | Fixed both parsers and the late-read cases | Boot the shared images on the selected board |
 | [M15 and S55](#wired-stop) | Fixed refusal, stale release, clock and pin checks. Added a fitted compile fixture | Electrical trip, loaded latency and rearm |
-| [I02](#installed-consumer--i02) | Added relocated consumer coverage for motion and loss. A paired emergency still bypasses the fixture guard. | [P8a1 regression](#preparation-checks), P8 application on a live pair |
-| [Soak](#preparation-checks) | Reproduced an out-of-range dump and premature reuse of an unsettled trial | SC05 and SC05a regressions, loaded capture and restoration |
+| [I02](#installed-consumer--i02) | Added relocated consumer coverage for motion and loss. A paired emergency still bypasses the fixture guard. | [Step 11 regression](#preparation-checks), P8 application on a live pair |
+| [Soak](#preparation-checks) | Reproduced an out-of-range dump and premature reuse of an unsettled trial | Steps 13 and 14 need regressions, loaded capture and restoration |
 | [S15](#bench-grants) | Removed the fixed grant range. The general claim about later identity reads was too broad | Same-boot live map and restoration |
 | [S50 and S51](#route-recovery) | Exposed exhausted choices. Fixed stale presence and fault indications | Replug policy and sustained operation |
 | [S31, S32 and S74](#startup-and-watchdog) | Verified a long explained wait and fixed unread event loss | Original stalls and actual reset classification |
-| [B04 and B05](#storage) | Measured size and lifetime. The separate stack checker omits the S2 capacity override. | [SC06](#preparation-checks) and SC06a must compare equal capacity and load |
+| [B04 and B05](#storage) | Measured size and lifetime. The separate stack checker omits the S2 capacity override. | Steps [15](#preparation-checks) and 16 must compare equal capacity and load |
 
 The independent reviews found the queued release, malformed deadline,
 unread startup notifications and stale lifecycle evidence while checking
@@ -24,14 +24,45 @@ the current behavior. The historical audits did not demonstrate those
 sequences. The [bench captures](#two-drive-bench) are the only live tests
 from this pass.
 
+## Numbered plan handoff
+
+The [single plan](../prompts/driver/PROGRESS.md#next-ready) replaces the
+two selections at `bc60d1a9`. Start with [01](../prompts/driver/01_claims.md).
+Steps 01–19 carry forward the host assignments in order. Steps 20–26
+retain P1, P2, P3, P5, P4, P6 and P8. P7 stays complete as an inventory.
+[Earlier filenames and checkpoints](../prompts/driver/README.md#earlier-paths)
+identify the same work in prior reports. No step gained completion or
+qualification from the move. Earlier loader counts below describe the
+two folders before migration.
+
+The migration review reproduced a false completion in a temporary
+`P8.md`. A qualification row linking only to `#19` and a bench capture
+cited inside that host review passed the earlier checker. The
+[regression tests](../../scripts/check_promptset_test.py) now require
+separate qualification evidence for P6 and P8. A reviewer still needs
+to verify what the capture proves.
+
+Read-only discovery with the installed AgentCore 0.8.1 and 0.9.0 loaders
+found one CL86-C completion folder plus the seven optional plans. Both
+loaded 01–19 and 21–26 in order. Progress and prior commits hid no
+selectable files. Only 0.8.1 reported the local CI deferral. VS Code
+registered 0.9.0 at review time. Follow [START_HERE](../prompts/START_HERE.md#agentcore-in-vs-code)
+before unattended use. All 58 validator tests passed. The configured
+CTest inventory included all 78 distinct host test names and every named
+package test. This comparison checked registration only. No step ran.
+
+| Read-only comparison on 27 December | Decision |
+| --- | --- |
+| MotorControl-RS `becb0e9`, concurrent prompt and report edits | In `scripts/check_promptset.py`, `check` follows manifest order and `check_archived_homing` preserves an excluded step's status and linked report. Keep both safeguards for this plan and retain P1's own acceptance rule. |
+| FieldCore-node `5c824ef2`, clean | Ownership unchanged since the preparation at `bc60d1a9`. Keep `startMotor` and `takeMotorResult` in `src/devices/rs485_motor/Rs485MotorModule.cpp` as the reference for protecting unread P8 results. |
+| AgentCore `58758a3`, clean | `src/sets.js`, `load` and `marked`, unchanged since the preparation at `bc60d1a9`. Keep the assignment link first. `src/git.js`, `progress` looks up reviews by path. Consult earlier checkpoints before reviewing renamed steps. |
+
 ## Preparation checks
 
-The [19 host assignments](../prompts/software_completion/PROGRESS.md)
-start with [SC01](../prompts/software_completion/SC01_claims.md).
-The original 16 paths keep their order. Three additional assignments
-separate the consumer guard, trial settlement and storage review.
-The [driver table](../prompts/driver/PROGRESS.md) retains the seven
-package exits, the P1 handoff and completed P7 inventory.
+The [19 host assignments](../prompts/driver/PROGRESS.md#host-work)
+include separate checks for the consumer guard, trial settlement and
+storage. The [package rows](../prompts/driver/PROGRESS.md#driver-qualification)
+retain all seven exits and the P1 handoff.
 
 The direct review on 27 December used `f83fd62f`. Source and test inputs
 matched the `9a6b31c9` implementation. The lead used temporary copies
@@ -43,10 +74,10 @@ or queue stage was run as an assignment.
 
 | Owner | Reproduction and observation | Required result |
 | --- | --- | --- |
-| [P8a1](../prompts/software_completion/P8a1_guard.md) | In [`refuse(FAULT)`](../../test/bus_consumer/Motion.cpp) add a zero-code EMCY one microsecond after the existing nonzero event. Advance the clock one extra microsecond before `turn()` in both cases. One event gave count 1, code 1, fault blocked and zero sends. With both due in that turn the count was 2, the retained code 0, the fault unblocked and one simulated download enqueued and sent. The result was still active where the test expected a refusal. | Fix the [consumer guard](../../test/bus_consumer/HostBus.h) and test both handoff and deferred submission. The application supplies the fault decision to [preflight](../../adapters/owner/LichuanAxisSession.h). This result identifies a fixture error. It establishes no fault in the installed session. |
-| [SC05](../prompts/software_completion/SC05_soak.md) | In the [soak rig](../../test/soak_test.cpp), begin the default plan, run 1,000 turns, inject unmatched `0x123` with DLC 2 and wait for the first `SOAK_T`. Block output, inject one `0x701` heartbeat with byte 5 per turn, then unblock for 1,000 turns. With zero added frames the dump covered 905–1000. With 70 frames it printed 61 and lost 35. With 202 frames it printed 905–907 **and 1075** and charged 167 losses. | In [`formatDump`](../../examples/s2_bench/Soak.cpp), account only for the frozen range. The last case should have three printed entries, 93 losses and one end record. Check attribution of pretrial tap and owner data separately. |
-| [SC05a](../prompts/software_completion/SC05a_settlement.md) | In `testSettledAndRebuiltTrialIdentity` keep output blocked for 20,000 turns of trial 5. At `!active() && !settled()` call `begin(plan(6), now)` before unblocking. Trial 6 was accepted and after 2,000 more turns no `SOAK_END` had appeared. | Preserve trial 5 until its output and owned work settle. The [arena](../../examples/s2_bench/BenchHeap.h) can return a same-kind occupant. The command path, pending marker and timeout cases still need their own tests. |
-| [SC06](../prompts/software_completion/SC06_memory.md) | The retained S2 and S3 `CanBusOwner.cpp` and `SdoClient.cpp` compile commands use 3 and 2 SDO channels respectively, both with 8 PDO routes and final `-std=gnu++2b`. [`compile_flags`](../../scripts/check_stack.py) supplied neither capacity definition to the stack and size probes. The [default](../../adapters/canopennode/Capacity.h) is 2 channels. `flag_drift` excludes definitions. | Make the checks image-specific. The earlier strict run established bounds for its compiled inputs. It cannot certify the three-channel S2 layout. Keep the separate C++11 [size comparison](#storage) intact. No stack overflow was demonstrated. |
+| [11](../prompts/driver/11_guard.md) | In [`refuse(FAULT)`](../../test/bus_consumer/Motion.cpp) add a zero-code EMCY one microsecond after the existing nonzero event. Advance the clock one extra microsecond before `turn()` in both cases. One event gave count 1, code 1, fault blocked and zero sends. With both due in that turn the count was 2, the retained code 0, the fault unblocked and one simulated download enqueued and sent. The result was still active where the test expected a refusal. | Fix the [consumer guard](../../test/bus_consumer/HostBus.h) and test both handoff and deferred submission. The application supplies the fault decision to [preflight](../../adapters/owner/LichuanAxisSession.h). This result identifies a fixture error. It establishes no fault in the installed session. |
+| [13](../prompts/driver/13_soak.md) | In the [soak rig](../../test/soak_test.cpp), begin the default plan, run 1,000 turns, inject unmatched `0x123` with DLC 2 and wait for the first `SOAK_T`. Block output, inject one `0x701` heartbeat with byte 5 per turn, then unblock for 1,000 turns. With zero added frames the dump covered 905–1000. With 70 frames it printed 61 and lost 35. With 202 frames it printed 905–907 **and 1075** and charged 167 losses. | In [`formatDump`](../../examples/s2_bench/Soak.cpp), account only for the frozen range. The last case should have three printed entries, 93 losses and one end record. Check attribution of pretrial tap and owner data separately. |
+| [14](../prompts/driver/14_settlement.md) | In `testSettledAndRebuiltTrialIdentity` keep output blocked for 20,000 turns of trial 5. At `!active() && !settled()` call `begin(plan(6), now)` before unblocking. Trial 6 was accepted and after 2,000 more turns no `SOAK_END` had appeared. | Preserve trial 5 until its output and owned work settle. The [arena](../../examples/s2_bench/BenchHeap.h) can return a same-kind occupant. The command path, pending marker and timeout cases still need their own tests. |
+| [15](../prompts/driver/15_memory.md) | The retained S2 and S3 `CanBusOwner.cpp` and `SdoClient.cpp` compile commands use 3 and 2 SDO channels respectively, both with 8 PDO routes and final `-std=gnu++2b`. [`compile_flags`](../../scripts/check_stack.py) supplied neither capacity definition to the stack and size probes. The [default](../../adapters/canopennode/Capacity.h) is 2 channels. `flag_drift` excludes definitions. | Make the checks image-specific. The earlier strict run established bounds for its compiled inputs. It cannot certify the three-channel S2 layout. Keep the separate C++11 [size comparison](#storage) intact. No stack overflow was demonstrated. |
 
 ### Other decisions
 
@@ -55,14 +86,14 @@ or queue stage was run as an assignment.
   verification coverage. P1–P5 have host results with separate physical
   limits. Keep the [P2 velocity record](P2.md#host-admission-and-independent-review)
   closed and [P4 shared quick stop](P4.md#stops-and-m16) excluded.
-- [SC03](../prompts/software_completion/SC03_recovery.md) distinguishes
+- [03](../prompts/driver/03_recovery.md) distinguishes
   generation changes from optional age limits. The console passes the
   move age to the limit setter on both paths. A false velocity refusal
-  under unequal ages still needs reproduction. [P8b](../prompts/software_completion/P8b_integration.md)
+  under unequal ages still needs reproduction. [12](../prompts/driver/12_integration.md)
   checks the separate application permissions and physical binding.
   The [two identity tuples](P7.md#identity-and-fixture) cannot distinguish
   exchanged drives.
-- [SC06a](../prompts/software_completion/SC06a_storage.md) tests both
+- [16](../prompts/driver/16_storage.md) tests both
   startup placement and an idle slot left by failed pair placement.
   `yieldStartupAxis` checks arming, budgets and disarm eligibility.
   `startupPlaced_` governs a different cleanup path. Treat a failed
@@ -77,7 +108,7 @@ or queue stage was run as an assignment.
 | --- | --- |
 | MotorControl-RS `becb0e9`, clean at comparison | `src/Axis.cpp`, `preparePosition` still checks generation. `examples/common/RtuBusOwner.cpp`, `BusOwner::admit` reserves urgent capacity. `examples/probe_cli/DiscoveryApp.h`, `discoverySettle` respects outstanding ownership. Keep these behaviors. These files matched the preceding review at `980fdef`. |
 | FieldCore-node `5c824ef2`, clean | `src/devices/rs485_motor/Rs485MotorModule.cpp`, `startMotor` and `takeMotorResult` preserve an unread result and copy before release. Apply that lifetime to P8. |
-| AgentCore `58758a3`, clean | `src/sets.js`, `marked` uses the first plain Markdown filename on any completion row. The [validator](../../scripts/check_promptset.py) compares that selection with both progress tables. VS Code registered 0.9.0. The 0.8.1 loader remains available on disk. Follow [the project version and CI instructions](../prompts/START_HERE.md#software-completion-queue) before an unattended run. |
+| AgentCore `58758a3`, clean | `src/sets.js`, `marked` uses the first plain Markdown filename on any completion row. The [validator](../../scripts/check_promptset.py) compares that selection with both progress tables. VS Code registered 0.9.0. The 0.8.1 loader remains available on disk. Follow [the project version and CI instructions](../prompts/START_HERE.md#select-one-step) before an unattended run. |
 
 Both loaders read every assignment and reported the same 19 software
 stages and six selectable driver paths. No selectable path was skipped
@@ -90,11 +121,12 @@ Registration alone does not establish a pass. Neither queue was started.
 
 ## Software queue review
 
-The original [stage table](../prompts/software_completion/PROGRESS.md) mapped the
-follow-up work to 16 host assignments. Use the [planning prompt](../prompts/SOFTWARE_COMPLETION.md)
-to revise them and [START_HERE](../prompts/START_HERE.md#software-completion-queue)
-to execute them. The 27 December planning review used `f2e553ce` plus
-the proposed instructions. All stages start Pending. The review added
+The original plan at `f83fd62f` mapped the follow-up work to 16 host
+assignments. For the [current steps](../prompts/driver/PROGRESS.md#host-work)
+use the [planning prompt](../prompts/SOFTWARE_COMPLETION.md) for revisions
+and [START_HERE](../prompts/START_HERE.md#select-one-step) for execution.
+The 27 December planning review used `f2e553ce` plus the proposed
+instructions. All host stages started Pending. The review added
 no firmware, live measurements or driver qualifications.
 
 Three authors split P6, P8 and the application work in parallel. Three
@@ -105,20 +137,20 @@ with four concurrent slots including the lead.
 
 | Assignment | What the independent check changed or confirmed |
 | --- | --- |
-| SC03 | [NodeSupervisor](../../examples/common/NodeSupervisor.cpp) and [its regression](../../test/node_supervisor_test.cpp) intentionally freeze the last display under `notObserved`. Check rejection of old evidence at resumption. A boot can establish a boundary. |
-| SC03, P6b, P8b | [S62](../bench/20261210-attended/README.md) refused the cycle 4 move and a fresh snapshot preceded success in cycle 6. A later TPDO configuration change was a separate invalidation. [Rig::begin](../../test/bench_console_test.cpp) primes limits on arm. Bypass that helper and check the guarded move's actual frames. |
-| P6a | [Settings readback](../../src/profiles/lichuan_c/Settings.cpp) and [tests](../../test/settings_write_test.cpp) distinguish a lost acknowledgement from confirmed effects followed by contradictory readback. Preserve both outcomes. Check [configuration eligibility and upload permissions](../../test/probe_settings_app_test.cpp) separately. |
-| P6e | Retain all 51 indexes, 73 EDS entries and 22 manual keys from the [P7 allocation](P7.md#inventory-at-30b976e4). They describe coverage obligations. |
-| P8b, P8c | The [I02 fake](../../test/bus_consumer/Motion.cpp) replies with the requested size. [BenchRoute](../../examples/s2_bench/BenchRoute.cpp) selects measured widths for the two specimens. Check the difference and upload permissions before crediting a refresh. [Package tests](../../test/package_test.py) check README links in exported ZIPs too. |
-| SC05 | [Arena ownership](../../examples/s2_bench/main/main.cpp) excludes conflicting work. [Local queries and stops](../../examples/s2_bench/BenchConsole.cpp) can still run. The older evidence does not establish a continuous mixed soak. |
-| SC06 | [Console tests](../../test/bench_console_test.cpp) distinguish ordinary allocation refusal from deliberate transfer of idle startup storage. Check the visible state if replacement fails after detachment. |
-| Queue | The installed loader reads stage files and completion cells. It does not verify each direct prerequisite or the contents of linked evidence. The [validator tests](../../scripts/check_promptset_test.py) cover missing inputs, misleading progress and empty or misplaced report sections. An earlier runner commit can supersede an edited progress row. Use the [rework procedure](../prompts/software_completion/README.md#rework). |
+| 03 | [NodeSupervisor](../../examples/common/NodeSupervisor.cpp) and [its regression](../../test/node_supervisor_test.cpp) intentionally freeze the last display under `notObserved`. Check rejection of old evidence at resumption. A boot can establish a boundary. |
+| 03, 06, 12 | [S62](../bench/20261210-attended/README.md) refused the cycle 4 move and a fresh snapshot preceded success in cycle 6. A later TPDO configuration change was a separate invalidation. [Rig::begin](../../test/bench_console_test.cpp) primes limits on arm. Bypass that helper and check the guarded move's actual frames. |
+| 05 | [Settings readback](../../src/profiles/lichuan_c/Settings.cpp) and [tests](../../test/settings_write_test.cpp) distinguish a lost acknowledgement from confirmed effects followed by contradictory readback. Preserve both outcomes. Check [configuration eligibility and upload permissions](../../test/probe_settings_app_test.cpp) separately. |
+| 09 | Retain all 51 indexes, 73 EDS entries and 22 manual keys from the [P7 allocation](P7.md#inventory-at-30b976e4). They describe coverage obligations. |
+| 12, 19 | The [I02 fake](../../test/bus_consumer/Motion.cpp) replies with the requested size. [BenchRoute](../../examples/s2_bench/BenchRoute.cpp) selects measured widths for the two specimens. Check the difference and upload permissions before crediting a refresh. [Package tests](../../test/package_test.py) check README links in exported ZIPs too. |
+| 13 | [Arena ownership](../../examples/s2_bench/main/main.cpp) excludes conflicting work. [Local queries and stops](../../examples/s2_bench/BenchConsole.cpp) can still run. The older evidence does not establish a continuous mixed soak. |
+| 15 | [Console tests](../../test/bench_console_test.cpp) distinguish ordinary allocation refusal from deliberate transfer of idle startup storage. Check the visible state if replacement fails after detachment. |
+| Queue | The installed loader reads stage files and completion cells. It does not verify each direct prerequisite or the contents of linked evidence. The [validator tests](../../scripts/check_promptset_test.py) cover missing inputs, misleading progress and empty or misplaced report sections. An earlier runner commit can supersede an edited progress row. Use the [rework procedure](../prompts/driver/README.md#rework). |
 
 | Read-only comparison during planning | Decision |
 | --- | --- |
 | MotorControl-RS `ceece1c`, dirty outside these files | `src/Axis.cpp`, `preparePosition` checks reference generation before use. `examples/common/RtuBusOwner.cpp`, `BusOwner::admit` preserves urgent capacity. `examples/probe_cli/DiscoveryApp.h`, `discoverySettle` respects outstanding ownership. Keep these checks in the recovery, stop and consumer scenarios. |
 | FieldCore-node `c41c7a91`, dirty outside this file | `src/devices/rs485_motor/Rs485MotorModule.cpp`, `startMotor` and `takeMotorResult` protect unread results and copy before release. Preserve that lifetime in P8. |
-| AgentCore `58758a3`, clean, and installed 0.8.1 | Compare `src/sets.js`, `load` and `marked`, and `src/run.js` resume behavior. Use the installed 0.8.1 loader. Its driver folder CI marker does not apply to the software folder. Apply the documented deferral explicitly. |
+| AgentCore `58758a3`, clean, and installed 0.8.1 | The review compared `src/sets.js`, `load` and `marked`, and `src/run.js` resume behavior. The installed 0.8.1 loader's driver folder CI marker did not apply to the former software folder. The documented deferral applied to both. |
 
 Read-only calls to the 0.8.1 and 0.9.0 loaders returned 16 software
 stages in manifest order, none marked complete, and six driver prompts
@@ -208,7 +240,7 @@ prerequisites, one simulated moving axis, one peer and one receiver.
   assumes ordered servers, local retirement and a reviewed marker
   before reopening the route.
 
-The package check and seven [P8 native tests](../prompts/driver/P8_handoff.md#exit)
+The package check and seven [P8 native tests](../prompts/driver/26_handoff.md#exit)
 passed. The isolated build did not import the probe, board or checkout.
 Live two-drive motion on an installed consumer, its loss case, the
 integration guide and final candidate CI remain P8 work.

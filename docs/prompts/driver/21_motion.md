@@ -1,4 +1,4 @@
-# P2 Position, velocity, ramps and changes during motion
+# 21 P2 Position, velocity, ramps and changes during motion
 
 Use the [driver index](README.md) and [common rules](../COMMON.md).
 Take the remaining [v2](../archive/v2/README.md) checks from 33, 47, 54,
@@ -7,6 +7,8 @@ caller requests, observes and stops motion. P4 owns synchronized starts.
 
 Execute only this package. Follow the [session instructions](README.md#running-one-package)
 and update [its progress row](PROGRESS.md) with the results.
+If selected in AgentCore, use host checks and retained evidence only.
+Run live procedures only in a separate [attended session](../COMMON.md#current-bench-rules).
 
 ## Evidence
 
@@ -28,7 +30,7 @@ and update [its progress row](PROGRESS.md) with the results.
 - [9 December](../../bench/20261209-attended/README.md) runs 032 and 064
   measured about 100 turns per +100,000 pulses at `2201=1000`, positive
   counterclockwise from the shaft end, about 297.6 rpm at 300 commanded.
-  Runs 078–084 measured velocity changes. Keep the [uncertain stop in 078](P1_enable_stop.md#evidence)
+  Runs 078–084 measured velocity changes. Keep the [uncertain stop in 078](20_enable_stop.md#evidence)
   distinct from the camera observation and later runs. Runs 122 and 126 distinguish an
   immediate replacement from one buffered target. Queue depth is unknown.
 - [Later runs](../../bench/20261210-attended/README.md) 700 and 702 measured

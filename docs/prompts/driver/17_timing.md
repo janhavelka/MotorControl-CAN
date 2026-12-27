@@ -1,10 +1,10 @@
-# SC07 Measure service gaps and queue pressure
+# 17 Measure service gaps and queue pressure
 
 Follow the [queue](README.md) and [common rules](../COMMON.md). Use the
-workload from SC05, the [SC05a settlement checks](SC05a_settlement.md),
-capacity settings from SC06 and [SC06a placement results](SC06a_storage.md).
-Work only with host
-fakes, compile outputs and retained captures.
+workload from [13](13_soak.md), settlement checks from [14](14_settlement.md),
+capacity settings from [15](15_memory.md) and placement results from
+[16](16_storage.md). Work only with host fakes, compile outputs and
+retained captures.
 
 ## Evidence
 
@@ -42,7 +42,7 @@ S54 still needs comparable pass timing on the intended images.
 Run `firmware_probe`, `twai_adapter`, `twai_driver`, `can_bus_owner`,
 `can_runtime`, `sync_owner`, `sync_watch_contract`, `s2_uart_compare_contract`
 and `planning_validator_contract` through CTest. Record the comparison
-and reproducible commands under `## SC07` in the audit. Keep unexplained
+and reproducible commands under `## 17` in the audit. Keep unexplained
 local ends, 3 Mbaud behavior, real position timing and representative CI
 durations open wherever measurements are missing. Update
 [progress](PROGRESS.md) and stop.

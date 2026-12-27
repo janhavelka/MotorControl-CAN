@@ -48,7 +48,7 @@ Their fake events and explicit evidence records qualify no hardware.
   [reviewed ledger](reference/lichuan_objects.md): separate metadata, typed
   implementation, CLI, tests and physical qualification.
 - [P7 inventory and key allocation](reports/P7.md#inventory-at-30b976e4) and [host audit corrections](reports/audit_corrections.md)
-- [Driver packages](prompts/driver/README.md), [drive audit](audit/2026-12-18_cl86_drive.md), [CANopen audit](audit/2026-12-18_cl86_canopen.md)
+- [Host work and driver qualification](prompts/driver/README.md), [drive audit](audit/2026-12-18_cl86_drive.md), [CANopen audit](audit/2026-12-18_cl86_canopen.md)
 - [Progress](prompts/driver/PROGRESS.md), [backlog](backlog.md), [roadmap](roadmap.md)
   and [promptset](prompts/README.md): current work and precise inherited gates.
 
@@ -63,7 +63,7 @@ above own current behavior; historical claims are not silently rewritten.
   and [failure/load campaign](reports/prompt_48.md).
 - [Prompt 51](reports/prompt_51.md) covers finite host SYNC and the TPDO1
   experiment. The [30-minute run at 10 ms](reports/prompt_56.md#sync-10-ms-30-minutes)
-  measured delivery. [P4](prompts/driver/P4_sync.md) retains the separate
+  measured delivery. [P4](prompts/driver/24_sync.md) retains the separate
   sampling, buffering and synchronized start checks.
 - [Motion changes](reports/prompt_52.md) and [raw motion-change analysis](reports/prompt_52_measurements.md):
   typed finite changes, initial specimen observations and remaining qualification.
@@ -76,4 +76,4 @@ above own current behavior; historical claims are not silently rewritten.
   ownership rules and the original prototype.
 
 For outstanding PDO remapping and timing questions, see the
-[device conflicts](device_conflicts.md) and [P4 plan](prompts/driver/P4_sync.md).
+[device conflicts](device_conflicts.md) and [P4 plan](prompts/driver/24_sync.md).

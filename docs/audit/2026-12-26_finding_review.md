@@ -240,7 +240,7 @@ The narrowed rows below state any additional residuals.
 | F13 | Open | Qualify the finished change routes across the intended range | `prompt_52.md` separates experimental trials from repeatability. The unexplained 1.5 s deceleration is 9 December run 110 in position mode. It is separate from the mode 3 rate tests and from ramp runs 714 and 717. |
 | F14 | Narrowed | Determine buffered set-point behavior | `prompt_52_measurements.md` trial 52030 stopped during the second curve. The later 9 December run 126 reached both targets in sequence. Neither trial establishes full-buffer behavior, queue depth or retirement under loss. |
 | F15 | Fixed | Reject relative changes, reversal and zero during motion | `Position.cpp` checks relative requests and reversal before replacement. `Velocity.cpp` checks the native direction. `velocity_change_test.cpp` covers atomic refusal and polarity. This restriction applies to changes during a run. |
-| F16 | Open | Deliver moving changes by RPDO | `docs/prompts/driver/P4_sync.md` still requires remote buffering and withdrawal evidence. In `20261217-clocked/README.md`, Shutdown took effect without another SYNC. Neither trial sent a moving change. |
+| F16 | Open | Deliver moving changes by RPDO | `docs/prompts/driver/24_sync.md` still requires remote buffering and withdrawal evidence. In `20261217-clocked/README.md`, Shutdown took effect without another SYNC. Neither trial sent a moving change. |
 
 ### Multiple axes
 
@@ -261,7 +261,7 @@ The narrowed rows below state any additional residuals.
 | M13 | Narrowed | Sustain synchronous TPDO capture at 10 ms | `prompt_54.md` records the missed deadline at 42988 slots. `prompt_56.md` and 8 December run 033 later recorded 180000 reports per node over 30 minutes. Actual wire order and sampling phase remain open. |
 | M14 | Narrowed | Measure the effect of NMT Stop during motion | `2026-11-16_hil_campaign.md` M14 reports continued motion in four 6 and 30 rpm trials until a separate SDO stop. These were controller observations on one firmware. They provide no basis for treating NMT Stop as a motor stop. |
 | M15 | Open | Qualify a wired stop using DI functions 5 and 6 | `prompt_62.md` stage C and `prompt_69.md` separate host line supervision from physical trips. Fitted pin behavior, polarity, response under load, failed-clock handling and rearm still require verification. |
-| M16 | Open | Qualify a shared quick-stop RPDO | The 10 December campaign runs 338–342 cover one enabled stationary node. `P4_sync.md` requires a separate decision for shared routing. Moving behavior, per-axis settlement and stop skew remain unmeasured. |
+| M16 | Open | Qualify a shared quick-stop RPDO | The 10 December campaign runs 338–342 cover one enabled stationary node. `24_sync.md` requires a separate decision for shared routing. Moving behavior, per-axis settlement and stop skew remain unmeasured. |
 
 ### Storage
 

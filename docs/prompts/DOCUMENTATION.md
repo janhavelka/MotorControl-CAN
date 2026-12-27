@@ -1,12 +1,12 @@
 # Documentation contract for every implementation stage
 
 Apply with [COMMON.md](COMMON.md), [MAINTAINABILITY.md](MAINTAINABILITY.md)
-and the assigned [driver package](driver/README.md). Check [driver progress](driver/PROGRESS.md)
+and the assigned [CL86-C step](driver/README.md). Check [progress](driver/PROGRESS.md)
 for coverage and [the source map](../source_map.md) for the current layout.
 
 ## Keep documentation beside the work
 
-Update the affected user guide, public header comments, examples, coverage ledger and changelog in the same stage as their contract changes. Record changes and checks in the package report. Keep user instructions in the maintained guides. Preserve original references, historical reports and their provenance in this repository.
+Update the affected user guide, public header comments, examples, coverage ledger and changelog in the same stage as their contract changes. Record changes and checks in the assigned report. Keep user instructions in the maintained guides. Preserve original references, historical reports and their provenance in this repository.
 
 Write direct engineering English: what the operation does, what the caller supplies, what it returns, what can fail and what evidence it establishes. Define terms once, use actual identifiers and show a small ordinary use case. Avoid promotional claims, vague adjectives such as “robust” without a measurable contract, invented terminology and restatements of function names. Explain a protocol term when its meaning matters. Prefer a linked authoritative contract over copied paragraphs that will drift.
 
@@ -14,7 +14,7 @@ Keep documented, implemented, host-tested, firmware-built and physically qualifi
 
 ## File inventory and stage ownership
 
-Each package owns updates to the topics its changes affect. Use the existing
+Each step owns updates to the topics its changes affect. Use the existing
 guide where possible. If a topic moves, update [the source map](../source_map.md)
 and its inbound links. Every shipped API and workflow needs a usable contract.
 
@@ -22,7 +22,8 @@ and its inbound links. Every shipped API and workflow needs a usable contract.
 | --- | --- |
 | `README.md` | Present project status, names, scope, unsupported areas, native install/use, minimal offline example, ownership and evidence limits, documentation/verification/license links. Add hardware instructions only with a real example. |
 | `docs/README.md`, `docs/source_map.md` | Reading order and a small responsibility map: installed core, profiles, adapters, applications, tests, scripts, generated files, evidence. Distinguish maintained contracts from historical audit material. |
-| `docs/backlog.md`, `docs/roadmap.md`, coverage ledgers, [driver progress](driver/PROGRESS.md), `docs/reports/Pn.md` | Use the package ID for `Pn`. Record concrete gaps, evidence, status and exact verification. Follow the [report and bench link rules](driver/README.md#running-one-package). Update backlog/roadmap/coverage when their respective facts change, following COMMON. No unchecked item silently becomes implemented. |
+| [Progress](driver/PROGRESS.md) and reports | Link each host result to [its numbered section](driver/README.md#record-the-result). For qualification keep the package ID in `docs/reports/Pn.md` and follow the [report and bench link rules](driver/README.md#running-one-package). Record concrete gaps, evidence, status and exact verification. |
+| `docs/backlog.md`, `docs/roadmap.md` and coverage ledgers | Update each when its facts change, following COMMON. Keep unchecked work open. |
 | Original-source manifests and object/function ledger | Source URL/identity/hash/page, model/firmware, object type/access/unit/PDO facts, conflicts, resolution and independent implementation/test/qualification columns. Preserve originals. |
 | `docs/architecture.md`, `docs/profile_contract.md` | Actual dependency direction, stack choice, caller storage, profile/capability selection, common axis versus endpoint identity, native extensions and explicit protocol differences. Keep `architecture_plan.md` visibly a plan or explain its relationship to the implemented architecture. |
 | `CONTRIBUTING.md` | Applicable local workflow, style, exact build/check commands, dependency setup, generated-file updates, tests/docs/changelog expectations, focused changes and evidence reporting. Follow this checkout's branch/publication instructions; do not copy another repository's Git authority. |

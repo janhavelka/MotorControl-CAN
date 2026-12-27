@@ -5,7 +5,7 @@
 [Packet 7](bench_closure_18_33/packet_7.md) adds `EVENT_TIMER` on the same lifecycle names: one `1800:05` write between raw 0 and raw 100 in Pre-operational on CL86-C, with exact baseline and readback, retained step evidence and no rollback. It has an application caller (bench `E`) and a native one (`examples/pdo_configuration_preview`). Measured inputs are from packet 6; the replay of this procedure is recorded in the packet. [Commissioning](prompt_38.md), the [console](prompt_41.md),
 [host SYNC and TPDO1 type](prompt_51.md) and [RPDO experiments](P7_services.md)
 followed. Node 1 exposed the last RPDO2 target **before SYNC**.
-[P4](../prompts/driver/P4_sync.md) retains the buffering, withdrawal and changed-ID
+[P4](../prompts/driver/24_sync.md) retains the buffering, withdrawal and changed-ID
 checks. These experiments give no general map or synchronized-start guarantee.
 
 ## Checkpoint 2026-11-02: fixed subset implemented and observed

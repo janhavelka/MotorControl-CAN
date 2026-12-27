@@ -1,19 +1,19 @@
-# P8b Exercise explicit two-axis operation and loss
+# 12 Exercise explicit two-axis operation and loss
 
 Follow the [queue](README.md) for this stage only. Use the
-[parent](../driver/P8_handoff.md) items 1–3 and
+[parent](26_handoff.md) items 1–3 and
 [progress](PROGRESS.md). Build firmware and run host fakes only.
 Do not open a port, flash, move a shaft or provoke a physical fault.
 
 ## Evidence
 
-Verify the isolated exports from [P8a](P8a_consumers.md), the installed
-[fault guard](P8a1_guard.md) from P8a1 and the
-recovery contract from [SC03](SC03_recovery.md). Review
+Verify the isolated exports from [stage 10](10_consumers.md), the installed
+[fault guard](11_guard.md) from stage 11 and the
+recovery contract from [stage 03](03_recovery.md). Review
 [P1](../../reports/P1.md), [P2](../../reports/P2.md),
 [P4](../../reports/P4.md), [P5](../../reports/P5.md),
 [P7 identity evidence](../../reports/P7.md#identity-and-fixture) and the applicable
-[limit checks](P6b_limits.md). Inherited hardware gaps still apply.
+[limit checks](06_limits.md). Inherited hardware gaps still apply.
 
 Read [I02](../../reports/residual_software_audit.md#installed-consumer--i02),
 [Motion.cpp](../../../test/bus_consumer/Motion.cpp) and
@@ -46,18 +46,19 @@ prerequisites, fabricated responses and test-only setup out of firmware.
    application record. Test a broad synthetic record with wrong duration,
    missing CONTROL and stale `2201` reservation evidence. Require zero
    motion downloads and no fallback to experiment permissions.
-3. Use the [parent consumer checks](../driver/P8_handoff.md#consumer-checks)
+3. Use the [parent consumer checks](26_handoff.md#consumer-checks)
    on the example's own path. Require binding and exact transfer ownership
    before preflight. Recheck the board interlock at deferred submission.
    Assert transmitted bytes or their absence, peer progress, retained
    request identities and separate motion and stop results. Copy borrowed
    evidence before reuse. Preserve the distinction between proved unsent
    and an unconfirmed possible write.
-   Repeat P8a1's paired EMCYs on the example's own path at both boundaries.
+   Repeat the paired EMCYs from stage 11 at both boundaries
+   on the example's own path.
 4. Inject a lost reply and a reboot or binding change. Show that prior
    state, limits and reference cannot authorize new motion. After explicit
-   resynchronization, use SC03's checks to reacquire the current identity,
-   input assignments, soft limits and effective levels through the public
+   resynchronization, use the stage 03 checks to reacquire the current
+   identity, input assignments, soft limits and effective levels through the public
    API. Verify that only a new request with all prerequisites may proceed.
    Preserve the original uncertainty. Exercise missing and failed refreshes
    with no download, replay, implicit re-enable or fault clear. Keep
@@ -89,6 +90,6 @@ python scripts/check_bus_firmware.py --target idf --build-dir .build/p8b-bus-idf
 ```
 
 Record command traces, refusals, build inputs, guard timing and excluded
-cases in `docs/reports/P8.md` under `## P8b`. Link that section from
-[progress](PROGRESS.md) and update the [parent row](../driver/PROGRESS.md).
+cases in `docs/reports/P8.md` under `## 12`. Link that section from
+[progress](PROGRESS.md) and update the P8 row.
 Identify the image and the separate attended tests still due under P8.

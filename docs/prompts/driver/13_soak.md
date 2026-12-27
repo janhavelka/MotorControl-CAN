@@ -1,8 +1,8 @@
-# SC05 Verify workload and trace accounting
+# 13 Verify workload and trace accounting
 
 Follow the [queue](README.md) and [common rules](../COMMON.md). Use the
-SC03 recovery sequence. Work offline on the S2 workload contract and
-its evidence. Long runs remain [consumer work](../optional/README.md).
+[stage 03 recovery sequence](03_recovery.md). Work offline on the S2
+workload contract and its evidence. Long runs remain [consumer work](../optional/README.md).
 
 ## Evidence
 
@@ -11,7 +11,7 @@ Read the [audit](../../reports/residual_software_audit.md), its
 [prompt 66](../../reports/prompt_66.md) and
 [the original findings](../../audit/2026-12-26_finding_review.md).
 S13 concerns unexpected PDOs even when uploads succeeded. S15's fixed
-grant range was corrected. [SC05a](SC05a_settlement.md) owns S29,
+grant range was corrected. [Stage 14](14_settlement.md) owns S29,
 admission conflicts and retention through settlement.
 
 ## Work
@@ -50,6 +50,6 @@ Run CTest cases `soak`, `soak_n3`, `soak_transcript`, `s2_soak_transcript`,
 `s2_soak_contract`, `s2_evidence_contract`, `bench_console`, `pdo_experiment`
 and `device_evidence` on the default host build. Include both transcript
 tests in the same selection. Record the workload, expected counts, actual
-losses, exclusions and pending attended map restoration under `## SC05` in
-the audit. Supply SC05a and SC07 a reproducible load. Update [progress](PROGRESS.md)
-and stop.
+losses, exclusions and pending attended map restoration under `## 13` in
+the audit. Give stages 14 and 17 a reproducible load.
+Update [progress](PROGRESS.md) and stop.

@@ -1,7 +1,8 @@
-# SC02 Diagnose startup waits and resets
+# 02 Diagnose startup waits and resets
 
-Follow the [queue](README.md) and [common rules](../COMMON.md). Use SC01's
-dispositions. Work offline on startup diagnostics and their tests only.
+Follow the [queue](README.md) and [common rules](../COMMON.md). Use the
+[stage 01 dispositions](01_claims.md).
+Work offline on startup diagnostics and their tests only.
 
 ## Evidence
 
@@ -44,7 +45,7 @@ path, with no reset observation on that image.
 Run CTest cases `startup_checks`, `prompt70_console`, `application_event_log`,
 `bench_console`, `can_runtime_motion`, `s2_console_contract`,
 `s2_console_account_contract`, `s2_smoke_contract` and `s2_flash_contract`. Include
-a positive return and an unreleased wait. In the audit under `## SC02`
+a positive return and an unreleased wait. In the audit under `## 02`
 record the shortest diagnostic sequence, unresolved causes and required
 attended captures of boot, queue, bus and reset evidence. Update
 [progress](PROGRESS.md) and stop. No reset, flash or live port access.

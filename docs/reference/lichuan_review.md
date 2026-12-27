@@ -250,7 +250,7 @@ for later packages.
 | Q19/Q21 | Actual authorized electrical fixture and method-specific homing signals/reference evidence. | 29,36,47,48 |
 | Q22/Q23/Q24 | Effects of bare position parameters and falling edges, immediate replacement and buffered replacement. | 52,54 |
 | Q25/Q26 | Velocity changes during finite runs and ramp and stop behavior during changes. | 52,54 |
-| Q27/Q28 | Synchronous TPDO cycle association, RPDO buffering and withdrawal of pending starts. See [P4](../prompts/driver/P4_sync.md). | 51 |
+| Q27/Q28 | Synchronous TPDO cycle association, RPDO buffering and withdrawal of pending starts. See [P4](../prompts/driver/24_sync.md). | 51 |
 
 No startup, selection, probe, cached read or recovery implicitly enables motion,
 clears faults, changes routing, saves parameters or replays an uncertain write.

@@ -17,14 +17,14 @@ agents or resumed sessions. No release publication or history rewrite is
 authorized.
 
 Use [AgentCore 0.8.1](docs/prompts/START_HERE.md#agentcore-in-vs-code)
-for the remaining driver packages after the [P1 host handoff](docs/prompts/START_HERE.md#scheduled-codex-agentloop).
+for the unified driver plan after the [P1 host handoff](docs/prompts/START_HERE.md#scheduled-codex-agentloop).
 Run only one queue per checkout. Keep the scheduled wrapper disabled.
 
 In AgentCore work and review sessions, use read-only Git commands. The
 runner owns commits, pushes and queue advancement. Start with a clean,
 synchronized checkout because it commits all changes, including unfinished
 work on interruption. Review earlier edits, run the applicable checks and
-update the package report and progress. Follow the [review results](docs/prompts/START_HERE.md#review-results)
+update the assigned report and progress. Follow the [review results](docs/prompts/START_HERE.md#review-results)
 for outstanding work, external blockers and required post-push CI. Keep
 unattended runs to host checks, compile-only builds and retained evidence.
 
@@ -41,11 +41,13 @@ For direct sessions, use the following workflow.
 
 ## Current assignment and scope
 
-For the [software completion queue](docs/prompts/software_completion/README.md),
-select one [host stage](docs/prompts/software_completion/PROGRESS.md) at a
-time. Follow [START_HERE](docs/prompts/START_HERE.md#software-completion-queue).
-Keep the driver queue stopped while running this queue. Host results feed
-the driver reports. Physical qualification stays with the parent packages.
+Select [one numbered step](docs/prompts/driver/PROGRESS.md#next-ready)
+from `docs/prompts/driver`. Follow [START_HERE](docs/prompts/START_HERE.md#select-one-step).
+Steps 01–19 provide host evidence. Steps 20–26 retain the seven package
+exits and the original P1–P8 report keys. P7 is evidence only. Step 20
+retains P1's archived host handoff. Its physical work remains open.
+Check [earlier paths](docs/prompts/driver/README.md#earlier-paths) for
+existing reviews before resuming a renamed assignment.
 
 The [CL86-C driver plan](docs/prompts/driver/README.md) lists seven unfinished packages. The [completed P7 inventory](docs/reports/P7.md) and [earlier verdicts](docs/prompts/archive/v2/README.md) are evidence. The [optional plans](docs/prompts/optional/README.md) cover other platforms and application policy. [PROGRESS.md](docs/prompts/driver/PROGRESS.md) gives the implemented scope, remaining work and gates. Do not report planned APIs, tests or hardware behavior as implemented. The package is `MotorControl-CAN`. The C++ namespace, include directory and CMake identity are `MotorControlCAN`. Implement only when instructed to execute the promptset. Preserve the original references and their provenance.
 

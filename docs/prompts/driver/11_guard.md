@@ -1,9 +1,9 @@
-# P8a1 Guard the installed consumer against missed faults
+# 11 Guard the installed consumer against missed faults
 
 Follow the [queue](README.md) for this stage only. Read the
-[parent](../driver/P8_handoff.md) and [progress](PROGRESS.md).
-Use the relocated [P8a exports](P8a_consumers.md) and host fakes only.
-Leave firmware integration to [P8b](P8b_integration.md) and live tests to P8.
+[parent](26_handoff.md) and [progress](PROGRESS.md).
+Use the relocated [stage 10 exports](10_consumers.md) and host fakes only.
+Leave firmware integration to [stage 12](12_integration.md) and live tests to P8.
 
 ## Evidence
 
@@ -51,6 +51,6 @@ Run `network_events`, `can_bus_owner`, `move_relative`, `stop_action` and
 through `python test/package_test.py --compiler g++`.
 
 Record the failing and corrected traces, results and guard requirements
-for P8b in `docs/reports/P8.md` under `## P8a1`. Link the section from
-[progress](PROGRESS.md) and update the [parent row](../driver/PROGRESS.md).
+for stage 12 in `docs/reports/P8.md` under `## 11`. Link the section from
+[progress](PROGRESS.md) and update the P8 row.
 Stop after the isolated host checks. Two-drive qualification remains open.

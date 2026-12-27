@@ -1,8 +1,8 @@
-# SC05a Preserve soak results until settlement
+# 14 Preserve soak results until settlement
 
-Follow the [queue](README.md) and [common rules](../COMMON.md). Use
-[SC05's workload](SC05_soak.md) and host fakes. This stage owns S2 soak
-restart and shared storage. Leave traffic classification with SC05.
+Follow the [queue](README.md) and [common rules](../COMMON.md). Use the
+[stage 13 workload](13_soak.md) and host fakes. This stage owns S2 soak
+restart and shared storage. Leave traffic classification with stage 13.
 
 ## Evidence
 
@@ -52,4 +52,4 @@ Run `soak`, `soak_n3`, `soak_transcript`, `s2_soak_transcript`,
 together through CTest. Include new registered regressions. Compile
 with `python scripts/check_firmware.py --target s2`. Record the trial
 order, remaining resources, refusals and pending loaded UART checks
-under `## SC05a` in the audit. Update [progress](PROGRESS.md) and stop.
+under `## 14` in the audit. Update [progress](PROGRESS.md) and stop.

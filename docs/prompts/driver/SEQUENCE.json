@@ -1,21 +1,249 @@
 {
-  "version": 3,
+  "version": 4,
   "scope": "CL86-C",
   "prompts": [
     {
-      "id": "P1",
-      "file": "P1_enable_stop.md",
+      "id": "01",
+      "file": "01_claims.md",
+      "title": "01 Reconcile the audit against this revision",
+      "phase": "host",
+      "legacy_id": "SC01",
+      "kind": "audit",
+      "depends_on": []
+    },
+    {
+      "id": "02",
+      "file": "02_startup.md",
+      "title": "02 Diagnose startup waits and resets",
+      "phase": "host",
+      "legacy_id": "SC02",
+      "kind": "work",
+      "depends_on": [
+        "01"
+      ]
+    },
+    {
+      "id": "03",
+      "file": "03_recovery.md",
+      "title": "03 Recover a route and refresh motion evidence",
+      "phase": "host",
+      "legacy_id": "SC03",
+      "kind": "work",
+      "depends_on": [
+        "01"
+      ]
+    },
+    {
+      "id": "04",
+      "file": "04_stop.md",
+      "title": "04 Verify wired stop and watchdog behavior",
+      "phase": "host",
+      "legacy_id": "SC04",
+      "kind": "work",
+      "depends_on": [
+        "01"
+      ]
+    },
+    {
+      "id": "05",
+      "file": "05_inputs.md",
+      "title": "05 Check digital input edits and restoration",
+      "phase": "host",
+      "legacy_id": "P6a",
+      "kind": "work",
+      "depends_on": [
+        "01"
+      ]
+    },
+    {
+      "id": "06",
+      "file": "06_limits.md",
+      "title": "06 Check soft limits and retreat admission",
+      "phase": "host",
+      "legacy_id": "P6b",
+      "kind": "work",
+      "depends_on": [
+        "05",
+        "03"
+      ]
+    },
+    {
+      "id": "07",
+      "file": "07_homing.md",
+      "title": "07 Establish the first homing observation path",
+      "phase": "host",
+      "legacy_id": "P6c",
+      "kind": "work",
+      "depends_on": [
+        "06"
+      ]
+    },
+    {
+      "id": "08",
+      "file": "08_outputs.md",
+      "title": "08 Review output, filter and tuning restrictions",
+      "phase": "host",
+      "legacy_id": "P6d",
+      "kind": "work",
+      "depends_on": [
+        "01"
+      ]
+    },
+    {
+      "id": "09",
+      "file": "09_review.md",
+      "title": "09 Review P6 coverage and unresolved evidence",
+      "phase": "host",
+      "legacy_id": "P6e",
+      "kind": "audit",
+      "depends_on": [
+        "05",
+        "06",
+        "07",
+        "08"
+      ]
+    },
+    {
+      "id": "10",
+      "file": "10_consumers.md",
+      "title": "10 Build isolated native and ESP-IDF consumers",
+      "phase": "host",
+      "legacy_id": "P8a",
+      "kind": "work",
+      "depends_on": [
+        "01"
+      ]
+    },
+    {
+      "id": "11",
+      "file": "11_guard.md",
+      "title": "11 Guard the installed consumer against missed faults",
+      "phase": "host",
+      "legacy_id": "P8a1",
+      "kind": "work",
+      "depends_on": [
+        "10"
+      ]
+    },
+    {
+      "id": "12",
+      "file": "12_integration.md",
+      "title": "12 Exercise explicit two-axis operation and loss",
+      "phase": "host",
+      "legacy_id": "P8b",
+      "kind": "work",
+      "depends_on": [
+        "10",
+        "11",
+        "03"
+      ]
+    },
+    {
+      "id": "13",
+      "file": "13_soak.md",
+      "title": "13 Verify workload and trace accounting",
+      "phase": "host",
+      "legacy_id": "SC05",
+      "kind": "work",
+      "depends_on": [
+        "03"
+      ]
+    },
+    {
+      "id": "14",
+      "file": "14_settlement.md",
+      "title": "14 Preserve soak results until settlement",
+      "phase": "host",
+      "legacy_id": "SC05a",
+      "kind": "work",
+      "depends_on": [
+        "13"
+      ]
+    },
+    {
+      "id": "15",
+      "file": "15_memory.md",
+      "title": "15 Measure capacity and retained storage",
+      "phase": "host",
+      "legacy_id": "SC06",
+      "kind": "work",
+      "depends_on": [
+        "01"
+      ]
+    },
+    {
+      "id": "16",
+      "file": "16_storage.md",
+      "title": "16 Check axis placement and retained data",
+      "phase": "host",
+      "legacy_id": "SC06a",
+      "kind": "work",
+      "depends_on": [
+        "15"
+      ]
+    },
+    {
+      "id": "17",
+      "file": "17_timing.md",
+      "title": "17 Measure service gaps and queue pressure",
+      "phase": "host",
+      "legacy_id": "SC07",
+      "kind": "work",
+      "depends_on": [
+        "13",
+        "14",
+        "15",
+        "16"
+      ]
+    },
+    {
+      "id": "18",
+      "file": "18_review.md",
+      "title": "18 Audit the integrated software independently",
+      "phase": "host",
+      "legacy_id": "SC08",
+      "kind": "audit",
+      "depends_on": [
+        "02",
+        "04",
+        "09",
+        "12",
+        "17"
+      ]
+    },
+    {
+      "id": "19",
+      "file": "19_candidate.md",
+      "title": "19 Prepare the scoped firmware handoff",
+      "phase": "host",
+      "legacy_id": "P8c",
+      "kind": "work",
+      "depends_on": [
+        "10",
+        "12",
+        "09",
+        "18"
+      ]
+    },
+    {
+      "id": "20",
+      "file": "20_enable_stop.md",
+      "title": "20 P1 Enable, release, mode selection and stops",
+      "phase": "qualification",
+      "legacy_id": "P1",
       "archived": true,
       "v2": [
         31,
         47,
         57
-      ],
-      "title": "P1 Enable, release and stops"
+      ]
     },
     {
-      "id": "P2",
-      "file": "P2_motion.md",
+      "id": "21",
+      "file": "21_motion.md",
+      "title": "21 P2 Position, velocity, ramps and changes during motion",
+      "phase": "qualification",
+      "legacy_id": "P2",
       "v2": [
         33,
         47,
@@ -23,64 +251,73 @@
         58,
         59,
         60
-      ],
-      "title": "P2 Motion, units and ramps"
+      ]
     },
     {
-      "id": "P3",
-      "file": "P3_configuration.md",
+      "id": "22",
+      "file": "22_configuration.md",
+      "title": "22 P3 Node address, bitrate and persistence",
+      "phase": "qualification",
+      "legacy_id": "P3",
       "v2": [
         48,
         57,
         61,
         70
-      ],
-      "title": "P3 Configuration and persistence"
+      ]
     },
     {
-      "id": "P5",
-      "file": "P5_faults.md",
+      "id": "23",
+      "file": "23_faults.md",
+      "title": "23 P5 Faults, counter clear, communication loss and reboot",
+      "phase": "qualification",
+      "legacy_id": "P5",
       "v2": [
         32,
         48,
         66,
         70,
         74
-      ],
-      "title": "P5 Faults, reference and communication loss"
+      ]
     },
     {
-      "id": "P4",
-      "file": "P4_sync.md",
+      "id": "24",
+      "file": "24_sync.md",
+      "title": "24 P4 PDO, synchronization and two drives",
+      "phase": "qualification",
+      "legacy_id": "P4",
       "v2": [
         18,
         51,
         54,
         61
-      ],
-      "title": "P4 PDO, SYNC and two drives"
+      ]
     },
     {
-      "id": "P6",
-      "file": "P6_homing_io.md",
+      "id": "25",
+      "file": "25_homing_io.md",
+      "title": "25 P6 Homing, limits, digital I/O and tuning",
+      "phase": "qualification",
+      "legacy_id": "P6",
       "v2": [
         47,
         54,
         71,
         77
-      ],
-      "title": "P6 Homing, limits and I/O"
+      ]
     },
     {
-      "id": "P8",
-      "file": "P8_handoff.md",
+      "id": "26",
+      "file": "26_handoff.md",
+      "title": "26 P8 Installed-package regression and firmware handoff",
+      "phase": "qualification",
+      "legacy_id": "P8",
       "v2": [
         47,
         48,
         66,
         71
-      ],
-      "title": "P8 Installed-package handoff"
+      ]
     }
   ],
   "optional": [

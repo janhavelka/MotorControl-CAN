@@ -129,4 +129,4 @@ node over 30 minutes at 10 ms. Those counts cannot pair individual samples
 to cycles (Q27). The [RPDO experiments](../sync.md) showed a visible target
 and a Shutdown response before another host SYNC. Neither establishes
 buffered start, withdrawal (Q28) or simultaneous shaft motion. See
-[P4](../prompts/driver/P4_sync.md) for the remaining work.
+[P4](../prompts/driver/24_sync.md) for the remaining work.

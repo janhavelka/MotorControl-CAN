@@ -1,4 +1,4 @@
-# P1 Enable, release, mode selection and stops
+# 20 P1 Enable, release, mode selection and stops
 
 Use the [driver index](README.md) and [common rules](../COMMON.md).
 Take the remaining [v2](../archive/v2/README.md) checks from 31, 47 and 57,
@@ -7,6 +7,8 @@ the tested CL86-C. Keep machine interlocks and recovery policy in the caller.
 
 Execute only this package. Follow the [session instructions](README.md#running-one-package)
 and update [its progress row](PROGRESS.md) with the results.
+AgentCore skips this package after its [host pass](../../reports/P1.md).
+Run live procedures only in a separate [attended session](../COMMON.md#current-bench-rules).
 
 ## Evidence
 
@@ -85,7 +87,7 @@ and update [its progress row](PROGRESS.md) with the results.
    Never enable to release.
 4. For a missing stop case only, use a low-speed run with travel and time
    limits. Record request, reply, standstill, distance and any retained target.
-   Check holding torque after quick stop and after a [P3 restart](P3_configuration.md)
+   Check holding torque after quick stop and after a [P3 restart](22_configuration.md)
    only with a suitable fixture. Standstill alone gives no torque measurement.
    End released, stationary and in the recorded mode. On uncertainty inhibit
    motion and report it.

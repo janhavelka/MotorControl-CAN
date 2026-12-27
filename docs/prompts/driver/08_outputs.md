@@ -1,13 +1,13 @@
-# P6d Review output, filter and tuning restrictions
+# 08 Review output, filter and tuning restrictions
 
-Follow the [queue](README.md) for this stage only. Review [P6](../driver/P6_homing_io.md)
+Follow the [queue](README.md) for this stage only. Review [P6](25_homing_io.md)
 item 5 through existing captures and host tests. No physical output,
 filter, current, loop or gain changes belong to this stage.
 
 ## Evidence
 
 Read D03, D08 and H03 in the [claim review](../../audit/2026-12-26_finding_review.md)
-and check [SC01](SC01_claims.md) for subsequent corrections.
+and check [stage 01](01_claims.md) for subsequent corrections.
 Use the [P7 inventory](../../reports/P7_io.md), [I/O decisions](../../io_settings.md#per-field-decisions-for-do-filters-and-output-commands)
 and [tuning guide](../../tuning.md). Reopen both P6 manuals on PDF
 pp. 3, 7–8 and 17–20 and the EDS for `2102`, `2400:09–10`, `2401–2407`,
@@ -46,8 +46,9 @@ firmware and model boundary.
 
 ## Exit
 
-Run `io_settings`, `reads`, `tuning`, `settings_write`, `settings_owner`
-`probe_settings_app` and `bench_route`. Under `## P6d` in `docs/reports/P6.md` record
+Run `io_settings`, `reads`, `tuning`, `settings_write`, `settings_owner`,
+`probe_settings_app` and `bench_route`. Under `## 08` in `docs/reports/P6.md` record
 the source conflicts, test assertions, supported operations and blockers.
-Create the report if absent. Update the [stage row](PROGRESS.md) and
-[parent row](../driver/PROGRESS.md). Stop after P6d.
+Create the report if absent.
+Update the [progress rows](PROGRESS.md) for stage 08 and P6.
+Stop after stage 08.

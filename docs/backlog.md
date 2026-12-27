@@ -8,9 +8,9 @@ The [individual review](audit/2026-12-26_finding_review.md) gives a verdict
 and evidence for each ID. The [optional profile audits](audit/2026-12-26_optional_reviews.md)
 concern future integration plans. The [host correction report](reports/audit_corrections.md)
 records the four follow-up changes, including C-10 and R-09.
-Use the [software queue](prompts/software_completion/PROGRESS.md) for
-host follow-up and [driver progress](prompts/driver/PROGRESS.md) for
-package acceptance. P1, P2, [P3 configuration](reports/P3.md),
+Track [host work](prompts/driver/PROGRESS.md#host-work) and
+[driver qualification](prompts/driver/PROGRESS.md#driver-qualification)
+in the same plan. P1, P2, [P3 configuration](reports/P3.md),
 [P5 faults](reports/P5.md) and [P4 synchronization](reports/P4.md)
 have host results. All five still need physical measurements.
 
@@ -67,7 +67,7 @@ specimens, firmware and settings.
 ### Enable, stops and faults
 
 [P1](reports/P1.md) records the release experiments.
-[P5](prompts/driver/P5_faults.md) covers fault recovery and loss of communication.
+[P5](prompts/driver/23_faults.md) covers fault recovery and loss of communication.
 
 | IDs | Evidence and consequence | What remains |
 | --- | --- | --- |
@@ -93,7 +93,7 @@ specimens, firmware and settings.
 
 ### Configuration and persistence
 
-[P3](prompts/driver/P3_configuration.md) needs an attended isolated drive.
+[P3](prompts/driver/22_configuration.md) needs an attended isolated drive.
 The [field comparison](reports/P3.md#field-comparison) distinguishes
 readback, activation and retention across a cold restart. Demonstrate
 route recovery and verify both 125 and 250 kbit/s before saved-address trials.
@@ -113,21 +113,22 @@ route recovery and verify both 125 and 250 kbit/s before saved-address trials.
 | M08, M10, M13 · Q27 | [19 November](reports/prompt_56.md#sync-10-ms-30-minutes) and [8 December](bench/20261208-attended/README.md) recorded 180000 reports per node over 30 minutes at 10 ms. | Establish wire order and which cycle supplied each sample. Frame counts alone cannot settle association. |
 | F16, M07, M09 · Q28 | [Shutdown changed state without a further SYNC](bench/20261217-clocked/README.md). [Independent starts](bench/20261217-pair/README.md) were about 0.23 s apart in one pair. | Establish buffering, replacement, withdrawal and measured skew before claiming a common trigger or moving change delivery by RPDO. |
 | M16 | [Shared quick stop excluded](reports/P4.md#stops-and-m16). Keep duplicate-ID refusal. Per-axis host stops retain independent success and uncertainty under pressure. | A dedicated shared route needs a separate allocation review, both receivers' confirmed maps and moving tests with independent wire and shaft timing. |
-| I02 | The [installed consumer regression](reports/residual_software_audit.md#installed-consumer--i02) covers a single fault. A [fault followed by a zero code](reports/residual_software_audit.md#preparation-checks) escaped the fixture guard. | [P8a1](prompts/software_completion/P8a1_guard.md) checks both download boundaries before P8b integration. [P8](prompts/driver/P8_handoff.md) still needs two drives, a loss case and the firmware handoff. |
+| I02 | The [installed consumer regression](reports/residual_software_audit.md#installed-consumer--i02) covers a single fault. A [fault followed by a zero code](reports/residual_software_audit.md#preparation-checks) escaped the fixture guard. | [Step 11](prompts/driver/11_guard.md) checks both download boundaries before [integration in step 12](prompts/driver/12_integration.md). [P8](prompts/driver/26_handoff.md) still needs two drives, a loss case and the firmware handoff. |
 
 ### Homing, I/O and fixture
 
 | IDs | Evidence and consequence | What remains |
 | --- | --- | --- |
 | H01, H05, O1, O3 · Q19 | The bench used two drives of one firmware. [Fixture preflight](reports/prompt_77.md#deferred-to-owner-return) covers a subset of the required inputs. | Record labels, board revision, cable, termination and switch wiring. Reacquire identity, inputs and release state for each test. |
-| O2, O4 · Q05, Q21 | Host limit checks and admission rules exist. Ordinary homing remains closed. | [P6](prompts/driver/P6_homing_io.md) needs polarity, travel direction, held-limit recovery, both soft-limit orders and a first witnessed method without assuming prior homing success. Cover methods 17, 18, 24 and 29 separately. |
+| O2, O4 · Q05, Q21 | Host limit checks and admission rules exist. Ordinary homing remains closed. | [P6](prompts/driver/25_homing_io.md) needs polarity, travel direction, held-limit recovery, both soft-limit orders and a first witnessed method without assuming prior homing success. Cover methods 17, 18, 24 and 29 separately. |
 | D03, D08, H03 · Q06, Q07, Q08, Q09 | Output addresses conflict across sources. Q07 concerns 57C only. A setting read does not establish a filter unit or current law. | Verify [output maps and masks](io_settings.md), input filtering, feedback and [tuning](tuning.md) on the selected model. Retain the missing phase-current measurements and LED observations around history reads. |
 
 ## Application and bench work
 
 These findings concern example firmware, tests and particular installations.
-The [optional plans](prompts/optional/README.md) separate them from the CL86-C
-driver milestone. They do not change the order of the driver packages.
+The [host steps](prompts/driver/PROGRESS.md#host-work) check existing
+software. The [optional plans](prompts/optional/README.md) keep machine
+policy, extended campaigns and new platforms outside driver qualification.
 
 ### Machine behavior and host loss
 
@@ -149,7 +150,7 @@ Run numbers below refer to that campaign unless another source is linked.
 | S31, S32, S74 | Startup now reports waits. The [5 December image A stall](reports/prompt_66.md) and lane 0 failure in 727 lack a cause. The latter did not recur in 735. The tested watchdog configuration could not demonstrate a panic reset. | Isolate the stalls. Decide reset classification and automatic writes at startup, and verify any configured watchdog path on the selected image. See [prompt 70](reports/prompt_70.md). |
 | S35, S59 | Release checks and controller episode handling changed. [5 December runs 080 and 115](reports/prompt_66.md) recorded MCU restarts. The restart in 115 was unexpected. Runs 592 and 594 saw renewed silence. | Retain reset, bus and connector observations. The captures do not identify a cable fault. |
 | S61 | Host fix for the [console refusal](audit/2026-12-26_finding_review.md#host-probes). Only [local record discard](cli_contract.md#measured-records-prompt-58) allows a changed node generation on the same unique axis and route. Other holds still block disarm. | Confirm cleanup in the attended pause005 recovery scenario. |
-| S62 | Stale limits correctly block motion. | [SC03](prompts/software_completion/SC03_recovery.md) checks explicit refresh after resync before a new move. Refresh after TPDO setup alone covers a different case. |
+| S62 | Stale limits correctly block motion. | [Step 03](prompts/driver/03_recovery.md) checks explicit refresh after resync before a new move. Refresh after TPDO setup alone covers a different case. |
 
 ### Runners, timing and memory
 
@@ -160,11 +161,11 @@ cover refusal and timing. A live shared-image boot remains separate from the S2 
 
 | IDs | Observation | Remaining work |
 | --- | --- | --- |
-| S13, S29 | Unexpected PDOs count as anomalies. [Prompt 66](reports/prompt_66.md) spanned two configurations. Separate phases do not establish an uninterrupted eight-hour mixed run. [Host probes](reports/residual_software_audit.md#preparation-checks) exposed dump overcount and premature trial reuse. | [SC05](prompts/software_completion/SC05_soak.md) checks expected traffic and frozen dump bounds. [SC05a](prompts/software_completion/SC05a_settlement.md) covers settlement and shared storage. Keep live workload qualification separate. |
+| S13, S29 | Unexpected PDOs count as anomalies. [Prompt 66](reports/prompt_66.md) spanned two configurations. Separate phases do not establish an uninterrupted eight-hour mixed run. [Host probes](reports/residual_software_audit.md#preparation-checks) exposed dump overcount and premature trial reuse. | [Step 13](prompts/driver/13_soak.md) checks expected traffic and frozen dump bounds. [Step 14](prompts/driver/14_settlement.md) covers settlement and shared storage. Keep live workload qualification separate. |
 | S15 | [Bench grant ordering](reports/residual_software_audit.md#bench-grants) now covers `m` after earlier high grants. Typed identity reads do not consume those grants. | Live mapping and restoration on the same boot remain unmeasured. |
 | S33, S41, S54 | A complete 10 ms capture did not explain increased work per pass or local ends before SDK handoff at a 1 ms response budget. | Compare queue state and pass cost at equal loads, including a position trial. Measure the shared S2 image before adopting the bench cache setting. See [timing](reports/prompt_56.md) and [repair](reports/prompt_55.md). |
 | S45 | The [updated bridge at 2 Mbaud](bench/20261208-attended/README.md) captured the full run without gaps. Earlier losses occurred after UART FIFO acceptance. | Keep gap detection. The exact drop path, long host stalls and 3 Mbaud on the updated firmware remain unverified. [The earlier comparison](reports/bench_closure_18_33/packet_5.md) did not isolate the component. |
-| B04, B05, B06, S65 | Two stationary witnesses fit after a buffer change, with 1784 bytes free in the [17 December test](bench/20261217-clocked/README.md). Checked startup still attached only one axis. | [SC06](prompts/software_completion/SC06_memory.md) must match stack checks to the actual build capacity. [SC06a](prompts/software_completion/SC06a_storage.md) tests placement. [Storage measurements](reports/residual_software_audit.md#storage) give no verified heap savings. Measure contiguous heap, stack and service gaps under load. |
+| B04, B05, B06, S65 | Two stationary witnesses fit after a buffer change, with 1784 bytes free in the [17 December test](bench/20261217-clocked/README.md). Checked startup still attached only one axis. | [Step 15](prompts/driver/15_memory.md) must match stack checks to the actual build capacity. [Step 16](prompts/driver/16_storage.md) tests placement. [Storage measurements](reports/residual_software_audit.md#storage) give no verified heap savings. Measure contiguous heap, stack and service gaps under load. |
 | T02, T04 | [Verification](verification.md) distinguishes native gates, S2/S3 IDF builds and the pinned S2 Arduino limitation. | Report toolchains per run. Qualify new boards, PSRAM, ESP32-P4 firmware and controller retirement separately. |
 | T05 | [P1](reports/P1.md) records the planning validator optimization. Windows elapsed times still vary. | Compare representative CI timings before changing the 240 s limit. A timeout alone cannot establish a test result. |
 

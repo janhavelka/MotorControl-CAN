@@ -1,7 +1,7 @@
-# P6b Check soft limits and retreat admission
+# 06 Check soft limits and retreat admission
 
 Follow the [queue](README.md) for this stage only. Exercise the host
-paths in [P6](../driver/P6_homing_io.md) items 2 and 4. Use synthetic
+paths in [P6](25_homing_io.md) items 2 and 4. Use synthetic
 events and retained records only. Leave travel tests to the attended parent.
 
 ## Evidence
@@ -11,8 +11,8 @@ the EDS for `2100`, `2101`, `2200`, `2202`, `607C` and `607D`, and
 [Q04, Q05, Q14 and Q21](../../device_conflicts.md). Compare the
 home-relative definition cited in P6 with the actual drive evidence.
 The [selector trials](../../reports/P7_io.md#settings-and-physical-effects)
-establish readback only. Reuse the [P6a input evidence](P6a_inputs.md)
-and [SC03 recovery results](SC03_recovery.md) where applicable.
+establish readback only. Reuse the [input evidence from stage 05](05_inputs.md)
+and [recovery results from stage 03](03_recovery.md) where applicable.
 
 ## Work
 
@@ -30,9 +30,9 @@ and [SC03 recovery results](SC03_recovery.md) where applicable.
    Give the first independent observation
    procedure or identify the exact blocker. The five B4 host cases
    cannot establish a measured travel relation.
-2. Check the SC03 recovery handoff at the public admission boundary.
+2. Check the stage 03 recovery handoff at the public admission boundary.
    Reject stale evidence after a generation change and verify that
-   acquiring fresh evidence alone issues no move or replay. SC03 owns
+   acquiring fresh evidence alone issues no move or replay. Stage 03 owns
    the application refresh. Use a host fixture if that path is unavailable.
 3. Extend the [owner tests](../../../test/settings_owner_test.cpp) and
    [limit tests](../../../test/motion_limits_test.cpp) across both orders.
@@ -48,8 +48,9 @@ and [SC03 recovery results](SC03_recovery.md) where applicable.
 
 ## Exit
 
-Run `motion_limits`, `settings_owner`, `probe_settings_app`, `homing_owner`
-`stop_input`, `move_absolute` and `velocity`. Record both orders, refusal evidence and unresolved
-coordinate, enforcement and switch checks under `## P6b` in
-`docs/reports/P6.md`, creating it if absent. Update the [stage row](PROGRESS.md)
-and [parent row](../driver/PROGRESS.md). Stop after P6b.
+Run `motion_limits`, `settings_owner`, `probe_settings_app`, `homing_owner`,
+`stop_input`, `move_absolute` and `velocity`. Record both orders, refusals and
+unresolved coordinate, enforcement and switch checks under `## 06` in
+`docs/reports/P6.md`, creating it if absent.
+Update the [progress rows](PROGRESS.md) for stage 06 and P6.
+Stop after stage 06.

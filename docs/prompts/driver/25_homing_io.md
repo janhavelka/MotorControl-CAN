@@ -1,4 +1,4 @@
-# P6 Homing, limits, digital I/O and tuning
+# 25 P6 Homing, limits, digital I/O and tuning
 
 Use the [driver index](README.md) and [common rules](../COMMON.md).
 Take the device checks from [v2](../archive/v2/README.md) 47, 54, 71 and
@@ -8,23 +8,24 @@ the driver can use. Machine wiring policy and watchdog design stay separate.
 ## Execution stages
 
 This package owns the device evidence and final acceptance. Its software
-work has five separately selectable prompts in the [host queue](../software_completion/README.md).
+work spans five individually selectable host stages.
 
 | Stage | Responsibility | Parent work |
 | --- | --- | --- |
-| [P6a](../software_completion/P6a_inputs.md) | Input assignments, single-bit experiments and restoration | 1 and input evidence for 2 |
-| [P6b](../software_completion/P6b_limits.md) | Held limits, post-recovery admission and both soft-limit orders | 2 and 4 |
-| [P6c](../software_completion/P6c_homing.md) | First observation, interruption and reference validity | 3 |
-| [P6d](../software_completion/P6d_outputs.md) | Read coverage and write restrictions for outputs, filters and tuning | 5 |
-| [P6e](../software_completion/P6e_review.md) | Independent review of the integrated results and P7 inventory | Host checks in Exit |
+| [05](05_inputs.md) | Input assignments, single-bit experiments and restoration | 1 and input evidence for 2 |
+| [06](06_limits.md) | Held limits, post-recovery admission and both soft-limit orders | 2 and 4 |
+| [07](07_homing.md) | First observation, interruption and reference validity | 3 |
+| [08](08_outputs.md) | Read coverage and write restrictions for outputs, filters and tuning | 5 |
+| [09](09_review.md) | Independent review of the integrated results and P7 inventory | Host checks in Exit |
 
-When assigned a stage, run only that file. When assigned P6 itself, follow
-the [session instructions](README.md#running-one-package), inspect the
-[stage results](../software_completion/PROGRESS.md) and `docs/reports/P6.md`,
-and reconcile the requirements below. Reuse valid checks for unchanged
-inputs. Finish missing host work in stage order, recording each result
-once in its section. Keep one queue per checkout. A separate attended
-session owns all physical steps under the [bench rules](../COMMON.md#current-bench-rules).
+Execute only this package. Follow the [session instructions](README.md#running-one-package).
+If selected in AgentCore, use host checks and retained evidence only.
+Inspect the [stage results](PROGRESS.md) and `docs/reports/P6.md`.
+Reconcile the requirements below. Reuse valid checks for unchanged
+inputs. Finish outstanding package checks in stage order and record
+each result once in its section. If a host stage needs more work, follow
+[rework](README.md#rework) without launching another assignment.
+Run live procedures only in a separate [attended session](../COMMON.md#current-bench-rules).
 Update the [P6 progress row](PROGRESS.md) with the evidence and exact
 remaining blockers. Five host passes alone cannot close P6.
 

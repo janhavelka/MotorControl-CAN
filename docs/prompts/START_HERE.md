@@ -1,44 +1,39 @@
-# Assign a CL86-C work package
+# Run one CL86-C completion step
 
-## Software completion queue
+## Select one step
 
-For the current host pass choose **`docs/prompts/software_completion`**
-in AgentCore 0.8.1. Use [the manifest](software_completion/SEQUENCE.json)
-and [progress](software_completion/PROGRESS.md). Start with SC01 on a
-fresh queue. Select **Only the next prompt** for SC01 alone.
-**Choose prompts** initially selects every open prompt. Clear unrelated
-selections and confirm the displayed paths before starting.
-Read [the stage rules](software_completion/README.md) on
-every work or review turn. Keep the driver queue and scheduled wrapper
-stopped. The [runner rules](#agentcore-in-vs-code) below also apply to
-this folder, including the temporary remote CI deferral. In 0.8.1
-the local marker for `docs/prompts/driver` does not apply to the
-software folder. Follow the project deferral explicitly while the
-workflow is disabled. Neither queue may enable or dispatch disabled CI.
-Verify which extension version VS Code has registered. A retained 0.8.1
-folder can pass the loader check while the editor registers 0.9.0.
-Use the project version for unattended work. A direct session can run
-one assignment while the extension version is being reconciled.
+Use **`docs/prompts/driver`** for both phases. Start with **[01 · Reconcile
+the audit](driver/01_claims.md)**. The [manifest](driver/SEQUENCE.json)
+sets the order. [Progress](driver/PROGRESS.md#next-ready) gives the next
+assignment and its evidence. Follow the [shared rules](driver/README.md#select-one-stage)
+on every work and review turn.
 
-For one direct implementation session use this assignment, replacing
-SC01 with the chosen stage ID on later turns.
+- **01–19** cover [host work](driver/PROGRESS.md#host-work). Step 18
+  reviews the integrated changes. Step 19 prepares the scoped candidate.
+- **20–26** retain [driver qualification](driver/PROGRESS.md#driver-qualification).
+  Each package has its own exit. Step 20 still requires measurements
+  despite its accepted P1 host pass. Step 26 needs two-drive evidence
+  for its supported scope and exact-commit CI.
+- Use the **filename** to select a step. AgentCore omits archived step 20,
+  so positions after 19 can differ from step numbers. Package keys such
+  as P5 and numbers in [v2 records](archive/v2/README.md) keep their
+  original meanings. Check the [earlier paths](driver/README.md#earlier-paths)
+  for previous work. Start a fresh selection after migration. Do not
+  resume a saved selection of the former paths.
+
+For one direct host session use this assignment, replacing 01 with the
+chosen step on later turns.
 
 ```text
-Execute only SC01 in docs/prompts/software_completion/SEQUENCE.json.
-Follow AGENTS.md, docs/prompts/COMMON.md and the queue README.md.
+Execute only step 01 from docs/prompts/driver/SEQUENCE.json.
+Follow AGENTS.md, docs/prompts/COMMON.md and docs/prompts/driver/README.md.
 Verify prior work, implement the named host scope, check it independently,
 update its report and progress, and sync verified changes on main.
-Use retained evidence only for device behavior. Stop after this stage.
+Use retained evidence only for device behavior. Stop after this step.
 ```
 
-To revise the plan without executing it, use the
+To revise the plan without launching it, use the
 [dedicated planning prompt](SOFTWARE_COMPLETION.md).
-
-## Driver package selection
-
-Pick a row from [progress](driver/PROGRESS.md). [Driver packages](driver/README.md)
-are the execution scope. Bare numbers in older reports refer to the
-[version 2 archive](archive/v2/README.md).
 
 ## Scheduled Codex (AgentLoop)
 
@@ -48,7 +43,7 @@ independent review and host acceptance on 26 December 2026. See the
 [P1 report](../reports/P1.md) and [progress row](driver/PROGRESS.md)
 published in `55e6532c`. Keep the old runner stopped during AgentCore runs.
 
-The [manifest](driver/SEQUENCE.json) keeps the seven unfinished packages in order.
+The [manifest](driver/SEQUENCE.json) keeps the seven packages at 20–26.
 The [P7 report](../reports/P7.md) holds the completed coverage inventory.
 Only P1 has `"archived": true`. The checker
 requires the exact sentence `Host pass recorded.` and a linked report
@@ -65,7 +60,12 @@ pass sentence if new findings invalidate that pass.
 
 ## AgentCore in VS Code
 
-Both queues have a temporary remote CI deferral. While the verification
+Verify which version VS Code has registered. A retained 0.8.1 installation
+can pass a loader check while the editor registers 0.9.0. Use the project
+version for unattended work. A direct session can run one step while the
+version is being reconciled.
+
+The temporary remote CI deferral applies throughout the plan. While the verification
 workflow is disabled for this prompt set, record the exact implementation SHA
 and deferred checks. Preserve known failures and run all local checks and
 reviews. Do not trigger or wait for disabled jobs or report them as passed.
@@ -75,18 +75,16 @@ the lead handles the return to normal verification and checks the final revision
 1. Use AgentCore 0.8.1 on a clean `main` synchronized with `origin/main`.
    Check that the scheduled task has stopped. AgentCore commits all changes
    after a session, including interrupted work. Keep runner logs outside Git.
-2. Select **AgentCore: Run Prompts** and choose the assigned folder.
-   For a full driver package choose **docs/prompts/driver**.
-   Read [Next ready](driver/PROGRESS.md#next-ready) or the
-   [software stage table](software_completion/PROGRESS.md) before selecting work.
-   **All remaining** includes blocked prompts. Use **Choose prompts** to
-   select the independent packages in manifest order while a prerequisite
-   remains unavailable. Leave the blocked item in the manifest and preserve
-   its review history. Keep optional
-   products and archives outside this run.
-3. Follow the [package instructions](driver/README.md#running-one-package)
-   or [stage instructions](software_completion/README.md#select-one-stage)
-   for that folder.
+2. Select **AgentCore: Run Prompts** and **docs/prompts/driver**. Confirm
+   the manifest is present and the picker shows 01–19 and 21–26.
+   Without a manifest the loader can discover every numbered file.
+   Use **Only the next prompt** for 01 on a fresh checkout. Verify the
+   actual path before starting. **Choose prompts** initially checks every
+   open item. Clear all but the assigned file. Avoid **All remaining**
+   because it includes blocked packages and crosses the host boundary.
+3. Check required inputs before each procedure. Use **Choose prompts**
+   for independent work after a blocker. Keep blocked entries and history
+   intact. Follow [the step instructions](driver/README.md#select-one-stage).
    Use host tests, compile-only builds and retained captures. Leave port
    access, flashing, live CAN and motion to a separately attended session
    under the [bench rules](COMMON.md#current-bench-rules).
@@ -107,7 +105,7 @@ with exactly one applicable result on its last line.
 | `RESULT: INCOMPLETE: <reason>` | A local defect or check still needs work. Give one actionable reason. AgentCore allows up to three review attempts per run. |
 | `RESULT: BLOCKED: <reason>` | Independent work is finished and an external prerequisite is missing. Specify the exact fixture, measurement or access needed. AgentCore commits locally and stops. |
 | `RESULT: CI_PENDING` | Normal CI policy applies, all local requirements passed and this step requires post-push CI under [project policy](../../AGENTS.md#ci-and-local-verification). The temporary deferral alone does not require this result. |
-| `RESULT: COMPLETE` | For a software stage, satisfy its host exit and link [its report section](software_completion/README.md#record-the-result). For a driver package, satisfy every [package exit criterion](driver/README.md#when-to-stop) and link its report and bench evidence. |
+| `RESULT: COMPLETE` | For a software stage, satisfy its host exit and link [its report section](driver/README.md#record-the-result). For a driver package, satisfy every [package exit criterion](driver/README.md#when-to-stop) and link its report and bench evidence. |
 
 With pushes enabled, check the actual pushed revision. For pending CI,
 verify all required jobs on the displayed SHA before selecting **Record
@@ -119,7 +117,7 @@ Check any local commits and synchronization before switching tasks.
 ## One package in a direct session
 
 ```text
-Execute P4 from docs/prompts/driver/README.md in this checkout. Read AGENTS.md,
+Execute only step 24 (P4) from docs/prompts/driver/SEQUENCE.json in this checkout. Read AGENTS.md,
 docs/prompts/COMMON.md, docs/prompts/driver/PROGRESS.md and the selected
 package. Reuse earlier measurements after checking their fixture and scope.
 Check primary sources and the actual installed API. Run the package's
@@ -129,13 +127,15 @@ Stop after the assigned package. Leave consumer policy and optional
 platforms outside the driver milestone.
 ```
 
-Replace P4 with the requested ID. Use the [P7 inventory](../reports/P7.md)
+Replace 24 and P4 with the assigned step and package key. Use the [P7 inventory](../reports/P7.md)
 to locate the relevant evidence.
 
 ## Full driver milestone
 
+Use this only for an explicitly assigned direct qualification campaign.
+
 ```text
-Execute the unfinished driver packages in docs/prompts/driver/SEQUENCE.json order.
+Execute the assigned driver packages from steps 20–26 in docs/prompts/driver/SEQUENCE.json order.
 Apply AGENTS.md and docs/prompts/COMMON.md. Start with the actual outstanding
 work in docs/prompts/driver/PROGRESS.md. Continue independent checks when
 a fixture is missing.

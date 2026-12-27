@@ -1,7 +1,7 @@
-# P6c Establish the first homing observation path
+# 07 Establish the first homing observation path
 
 Follow the [queue](README.md) for this stage only. Use host tests and
-retained evidence for [P6](../driver/P6_homing_io.md) item 3.
+retained evidence for [P6](25_homing_io.md) item 3.
 No live enable, homing, mode change or reset belongs to this stage.
 
 ## Evidence
@@ -10,7 +10,7 @@ Read [homing](../../homing.md), [P7](../../reports/P7_io.md#homing-workflow)
 and [Q11, Q14 and Q21](../../device_conflicts.md). Reopen both P6 manuals
 on PDF pp. 13–17 and the EDS for `6040`, `6041`, `6060`, `6061`,
 `607C`, `6098–609A`, `2100`, `2101` and `2200`. Compare the prerequisites
-and refusals in [P6a](P6a_inputs.md) and [P6b](P6b_limits.md) with the
+and refusals in stages [05](05_inputs.md) and [06](06_limits.md) with the
 actual public calls.
 
 ## Work
@@ -45,7 +45,8 @@ actual public calls.
 
 Run `homing`, `homing_action`, `homing_owner`, `motion_limits`,
 `enable_action`, `bench_route` and `probe_motion_actions`. Add regressions where the
-existing tests miss a transition. In `docs/reports/P6.md` under `## P6c`
+existing tests miss a transition. In `docs/reports/P6.md` under `## 07`
 list each method, tests, remaining observations and blockers. Create
-the report if absent. Update the [stage row](PROGRESS.md) and
-[parent row](../driver/PROGRESS.md). Stop after P6c.
+the report if absent.
+Update the [progress rows](PROGRESS.md) for stage 07 and P6.
+Stop after stage 07.

@@ -1,14 +1,15 @@
-# SC03 Recover a route and refresh motion evidence
+# 03 Recover a route and refresh motion evidence
 
-Follow the [queue](README.md) and [common rules](../COMMON.md). Use SC01's
-dispositions. Exercise the consumer's explicit recovery path with host
+Follow the [queue](README.md) and [common rules](../COMMON.md). Use the
+[stage 01 dispositions](01_claims.md).
+Exercise the consumer's explicit recovery path with host
 fakes and retained evidence only.
 
 ## Evidence
 
 Read the [audit](../../reports/residual_software_audit.md),
 [route recovery](../../reports/residual_software_audit.md#route-recovery),
-[P5 work 4](../driver/P5_faults.md#work) and [runs 330, 331, 348 and pause005](../../bench/20261210-attended/README.md).
+[P5 work 4](23_faults.md#work) and [runs 330, 331, 348 and pause005](../../bench/20261210-attended/README.md).
 For S50 and S51, node 2 was Degraded in 330 and Offline in 331.
 Explicit recovery worked on image O in 348. Marker exhaustion
 can occur with `reuse_stopped=false`. S61 local record discard has a
@@ -56,8 +57,8 @@ campaign evidence. Use the tracked [bench runner](../../../scripts/s2_bench.py).
    guarded move unsent. With other prerequisites satisfied, only a new
    explicit simulated request may proceed. Preserve unread operations
    and peer results. Test S61 discard on the same unique route and
-   refusal across a binding change. Give [P6b](P6b_limits.md) and
-   [P8b](P8b_integration.md) the exact evidence and invalidation sequence.
+   refusal across a binding change. Give stages [06](06_limits.md) and
+   [12](12_integration.md) the exact evidence and invalidation sequence.
 
 ## Exit
 
@@ -65,5 +66,5 @@ Run `node_supervisor`, `supervisor_recovery`, `sdo_reconciliation`,
 `owner_self_repair`, `bench_route`, `bench_console`, `multi_axis_console`, `record_console`,
 `motion_limits`, `s2_bench_contract` and `s2_bench_console_contract` through CTest.
 Record commands, handoff counts, counterexamples and the separate
-attended replug and pause005 checks under `## SC03` in the audit.
+attended replug and pause005 checks under `## 03` in the audit.
 Update [progress](PROGRESS.md) and stop.

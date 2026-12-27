@@ -3,7 +3,7 @@
 ## State on 2026-12-27
 
 The milestone is a tested CL86-C library with a portable core, a CAN
-adapter and reproducible hardware procedures. Use the [driver packages](prompts/driver/README.md)
+adapter and reproducible hardware procedures. Use the [CL86-C plan](prompts/driver/README.md)
 and [progress](prompts/driver/PROGRESS.md) for execution. The [version 2 archive](prompts/archive/v2/README.md)
 preserves the previous 57 complete, 17 partial and four pending verdicts.
 The [backlog](backlog.md) records issues, including [optional work](prompts/optional/README.md)
@@ -41,8 +41,10 @@ move, save or enable automatically.
 
 ## What comes next
 
-Follow the [driver sequence](prompts/driver/README.md) for the full plan.
-These findings affect the firmware interface.
+Follow the [manifest](prompts/driver/SEQUENCE.json) one step at a time.
+Steps 01–19 cover [host work](prompts/driver/PROGRESS.md#host-work).
+Steps 20–26 retain the [driver qualification](prompts/driver/PROGRESS.md#driver-qualification)
+requirements. The following findings affect the firmware interface.
 
 Keep the common motion API stable while checking the two installed packages.
 Prioritize findings that change how a firmware caller must use a CL86-C.
