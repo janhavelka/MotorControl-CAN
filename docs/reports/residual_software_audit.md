@@ -62,9 +62,42 @@ the P1 host handoff stand. P7 remains inventory evidence only.
   The lead checked the raw reservation path and `pdo=8` output in
   `main.cpp` and corrected the guide. Reviewers made no checkout edits.
 
+### Independent recheck at ea60b6c3
+
+The direct review compared both original assignments at `f715fc90` with
+the implementation commits and the changes through step 06. Three
+read-only reviewers ran in parallel with the lead using the inherited
+model and effort. The owner review traced admission, fault, stop and
+recovery callers. It reproduced a missed boot during commissioning.
+The consumer review checked build inputs, exports, storage, timing and
+the P6 allocation against both sets of 69 retained reads. It also
+reproduced S29's false reset with a missing end and early idle. The
+runner review challenged split boot markers, attachment, accounting
+and both release captures. The lead checked the code, retained evidence
+and reproductions. [Step 02](#02) owns the startup corrections.
+
+The table below records the original six counterexamples at `f715fc90`.
+[Step 03](#03) fixed the unequal velocity age case. The current
+`BenchConsole::arm` selects the operation's age and discards rejected
+observations. `testLimitAges` covers the boundary. [Step 04](#04)
+covered combined stop pressure. I02, S13, both S29 cases and the
+capacity mismatch retain their assigned exits in 11, 13, 14 and 15.
+The P8 exports still need isolated consumers. No new unassigned
+behavior or physical qualification emerged.
+
+MotorControl-RS `da8872b3` and FieldCore-node `b788b398` were clean
+local checkouts. In RS, keep explicit position intent against the relative
+default in `include/MotorControlRS/Axis.h`, `PositionRequest`, and the
+generation check in `src/Axis.cpp`, `preparePosition`. Keep commissioning
+exclusion in `examples/common/RtuBusOwner.cpp`, `BusOwner::admit`, and
+the pending-work guard in `examples/probe_cli/DiscoveryApp.h`,
+`discoverySettle`. In FieldCore-node, `startMotor` and `takeMotorResult`
+in `src/devices/rs485_motor/Rs485MotorModule.cpp` still protect unread
+results and copy before release. Both rules apply here.
+
 ### Confirmed defects and acceptance checks
 
-| ID and owner | Reproduction on the current code | Required result |
+| ID and owner | Reproduction at f715fc90 | Required result |
 | --- | --- | --- |
 | S62 follow-up · [03](../prompts/driver/03_recovery.md) | [BenchConsole::arm](../../examples/s2_bench/BenchConsole.cpp) lines 1122–1124 passes `moveAgeUs` even for velocity and ignores failure. [ProbeMotion](../../examples/common/ProbeMotion.cpp) lines 270–283 rejects the copy. Its velocity path at 870–882 then lacks input evidence. See the controlled comparison below. | Apply the operation's age limit. Test equality, one microsecond beyond, failed transfer and previously retained data. Keep the final guard. |
 | I02 · [11](../prompts/driver/11_guard.md) | Repeated the [paired-event probe](#preparation-checks) against freshly relocated exports. At the same evaluation time, the nonzero EMCY alone blocked with zero enqueues, attempts or sends. Adding the zero one microsecond later gave count 2, code 0, no block, one enqueue, one SDK attempt and one simulated send. `Motion.cpp` failed the expected terminal check. | [HostBus](../../test/bus_consumer/HostBus.h) lines 131–141 uses only the last code. Track unhandled events per binding and generation. Check both preflight and deferred promotion, saturation, a peer event and a single verified zero. The session consumes the application's decision. A deferred permit test alone misses this case. |
@@ -381,6 +414,84 @@ records fit in 506 and 494 bytes including LF against a 511-byte limit.
   both nodes proving no automatic replay or enabling. Record restoration
   of the original image, policy and fixture. No live port, reset, flash,
   drive action or later stage was run here.
+
+### Independent startup recheck at ea60b6c3
+
+- **Passive listening.** With a 5 µs window and the first worker pass
+  at 25 µs, a heartbeat processed at 25 µs counted as heard. The later
+  scan also counted the cached heartbeat while that lane waited behind
+  its peer. `StartupChecks::observe` now applies the exclusive cutoff.
+  `finishDiscovery` dates scan evidence from the lane's own probe.
+  `passiveHeartbeatWindow` checks 4, 5 and 25 µs, both before and after
+  the scan, and a heartbeat during a live probe. Both lanes still answer.
+- **S74.** After a configuration generation change, commissioning held
+  the recheck in `queued`. A boot on that lane raised the owner's boot
+  count but produced neither the reboot event nor the requested peer
+  stop. `StartupChecks::reboot` used the acknowledgement flag to infer
+  that a loss had already been reported. It now tracks notification
+  separately until the lane passes. `bootDuringCommissioningWait`
+  checks both policies, a second boot during the wait and another boot
+  after `ACK_REQUIRED`. The configuration change alone requests no stop.
+  The fake recorded no downloads. No stop effect was measured.
+- **S2 console.** A complete reply followed by the first 12 bytes of a
+  watchdog line allowed the next script write. The same split could let
+  the last accounting query through. The runner now uses the bench
+  marker check and existing bounded quiet interval. It stops on an
+  unresolved fragment without claiming a reset. A split human version
+  reply still works. A stale ID 9 or contradictory error reply no longer
+  admits a script. Both runners refuse a damaged reset before the banner.
+  Smoke preserves the first terminal and fails a duplicate or partial tail.
+- **Accounting and flash guard.** Removing the newline after counter 7
+  joined a boot to that record and incorrectly allowed comparison from
+  7 to 11. The checker now skips the contaminated baseline and excludes
+  3 through 11. Both simulated release captures previously passed with
+  reset metadata. The guard checks `reset=false` and replays the bytes
+  it hashes. The age limit, attended alternative and reset policy stand.
+- MotorControl-RS advanced to clean `ee2a29eb` during the review. The
+  owner and motion paths were unchanged since prompt 01. FieldCore-node
+  at `b788b398` was also unchanged since prompt 01. In the revised RS
+  `scripts/bench_probe.py`, `drain_startup` still rejects unexpected
+  structured replies and incomplete input. Keep that exclusion with the
+  S2 image's own diagnostic syntax. The original physical questions and
+  attended capture requirements above remain open.
+
+#### Recheck verification
+
+The recheck used GCC 15.2, Ninja, Release and `-Werror` in
+`BUILD=.build/recheck12`. `cmake --build BUILD --parallel 3` passed.
+`ctest --test-dir BUILD/test -N -R '^(...)$'` listed all nine
+[required cases](../prompts/driver/02_startup.md#exit). With their names
+joined by `|`, `ctest --test-dir BUILD/test -R '^(...)$' --no-tests=error --output-on-failure -j 2`
+passed all nine after the passive window fix. The same selection method
+covered the following additional cases in `BUILD` or `BUILD/test`.
+The 35-case run with `-j 3` timed out on `firmware_build_contract` at
+90 s. It passed alone with `-j 1` in 87.65 s. The test creates temporary
+SDK fixtures. No assertion failure was observed and the timeout is
+unchanged. The final native rebuild and reruns with `-j 2` passed.
+
+```text
+axis position_parameters firmware_probe node_supervisor supervisor_recovery
+device_evidence pdo_experiment soak soak_transcript bench_route probe_app
+settings_owner can_bus_recovery can_bus_health driver_settings motion_limits
+firmware_build_contract documentation_contract planning_integrity stack_check_contract
+rs_move_vectors_contract s2_evidence_contract s2_soak_contract s2_bench_contract
+s2_bench_console_contract discovery records reviewed_records probe_app_local
+probe_console console_protocol probe_settings_app record_console stop_line multi_axis_console
+storage_placement axis_storage capacity_n1 capacity_n8 capacity_n32 capacity_n3 soak_n3
+supervised_transfer probe_commissioning_app hardware_watchdog capacity capacity_mismatch
+```
+
+- `python -m unittest discover -s scripts -p 's2_*test.py'` passed 702
+  simulated tests during the review. The final nine cases above include
+  the affected console, accounting, smoke and flash suites.
+- `python scripts/check_repository.py`, `python scripts/generate_version.py check`,
+  `python scripts/generate_lichuan_objects.py --check` and
+  `python scripts/check_lichuan_operations.py` passed.
+  `doxygen Doxyfile` (1.13.2) and `scripts.verify.check_documentation(ROOT)`
+  passed with 58 headers, 7308 members and 228 free functions.
+- `python scripts/check_promptset.py`, `python scripts/check_promptset_test.py`
+  (58 tests) and `git diff --check` passed. No live port, reset, flash
+  or motor action was used.
 
 ### Step 02 checks and handoff
 

@@ -28,11 +28,18 @@ distinguishes host checks from physical observations.
   still drop the fitted line. Failed clock reads withhold the watchdog pulse.
 - Startup preserves unread notifications and peer stop requests. Node
   supervision discards stale presence and fault evidence after recovery.
+  A boot while commissioning holds a recheck now reports the reboot and
+  requests the configured peer stop once.
+  A late worker pass no longer extends the reported passive listening window.
   The one-shot S2 bench mapping now reserves grants above prior work.
 
 - The shared S2 runners accept the firmware reset reason after the inactive
   banner. They retain the diagnostic, enforce the original readiness deadline
   and reject extra output before sending a command.
+  The console also rejects stale attachment replies and stops writes on
+  unresolved boot fragments. A counter joined to boot output cannot start
+  an accounting interval. The flash guard checks both captures for reset
+  metadata and replays the same bytes it hashes.
 
 - RPDO configuration now requires the selected `14xx:01` word and its SDO
   provenance in `RpdoConfigurationReview`. Use `checkRpdoConfiguration` for

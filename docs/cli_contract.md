@@ -1188,7 +1188,12 @@ passed recheck needs `startup ack`, but no reboot is claimed (backlog S74, 2026-
 and does not suppress the return (2026-12-16; before that, S2 image Z runs 792 and 796 logged only
 `presence_returned` there). This follows heartbeat consumer practice (CiA 301; CANopenNode `CO_HBconsumer` reports one timeout, then
 one start or remote reset) and alarm practice (ISA-18.2, IEC 62682: one activation and one return to normal per
-episode). Any other value prints `unknown`.
+episode). A configuration change queues a recheck without reporting a
+reboot. If a boot-up arrives while commissioning holds that recheck, the
+log records it and the selected stop policy still applies. Repeated boots
+before the check passes do not request additional peer stops. A passed
+check restores notification even when acknowledgement is still due.
+Any other value prints `unknown`.
 
 Flash-write gate (backlog S31, 2026-12-15). `config save`, `log save`, `log reset-test`
 and `record save SLOT` share one gate with `startup end` and refuse with the
@@ -1236,7 +1241,7 @@ monotonic clock and is a decimal string in JSON. Missing values print as
 | Field | How to read it |
 | --- | --- |
 | `now_us`, `owner_us`, `advance_us` | Console dispatch, the owner's cached time (initially zero) and the last accepted recipe advance since begin. If owner time advances while the recipe time stays behind, check the supervision callback. If only console time advances, check owner service and clock delivery. Equal times in one sample cannot establish a stall. |
-| `since_us` | Start of the reported wait. For `advance` this is the end of passive listening. A change between worker passes can be dated one pass early. Absent for `none`. |
+| `since_us` | Start of the reported wait. For `advance` this is the end of passive listening. A change between worker passes can be dated one pass early. For `none` the value is `null` in JSON and `unknown` in text. |
 | `active_axis`, `cutoff_us` | The lane with a started check and its exclusive deadline. The deadline appears only when a lane is active and belongs to that lane alone. |
 | `commissioning` | Whether commissioning reserved the requested lane's node at the last advance. A queued lane can be behind a peer, reserved, or both. A retained reservation can span gaps between uploads. |
 | `handoff_us`, `handoff_accepted` | Latest SDO frame offered on the requested route and, if known, the transport's answer. This [history](can_owner.md) can predate the wait or belong to another operation. Correlate with the bus trace for transmission or a response. |
@@ -1260,8 +1265,11 @@ resync, another owner's marker or local work), `marker` (the reuse marker's repl
 the others last as long as their condition holds and are never cleared by the recipe. A
 reboot recheck behind a retained `read` result therefore shows
 `wait=read_context` with a growing `wait_ms`; `release ID` of that result lets the
-recheck proceed. `heard` reports only a frame from the lane's node in the passive window
-(`passive_ms`, 500 ms on this console) or the lane's own probe or check. A drive whose
+recheck proceed. `heard` includes a heartbeat or boot-up processed during
+passive listening (`passive_ms`, 500 ms on this console) or the lane's own
+probe. The passive window ends at its cutoff even if the worker runs late.
+A heartbeat cached while a lane waited for its turn does not count as a
+new observation by its probe. A drive whose
 producer heartbeat (1017) is 1000 ms can stay silent through the whole window and shows
 `heard=false` with `answered=true`; that is not a fault and does not block.
 

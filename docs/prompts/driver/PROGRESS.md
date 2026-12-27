@@ -19,8 +19,8 @@ leaves the package's physical and CI requirements open.
 
 | Step | Assignment | State | Next check or evidence |
 | --- | --- | --- | --- |
-| 01 | [Reconcile the audit against this revision](01_claims.md) | COMPLETE | [Review, counterexamples and owners](../../reports/residual_software_audit.md#01) at `f715fc90`. Host reconciliation only. |
-| 02 | [Diagnose startup waits and resets](02_startup.md) | COMPLETE | [Host checks and attended evidence still needed](../../reports/residual_software_audit.md#02) at `07adf9a1` and `8e6a0f48`. Historical causes remain open. |
+| 01 | [Reconcile the audit against this revision](01_claims.md) | COMPLETE | [Review, counterexamples and owners](../../reports/residual_software_audit.md#01) at `f715fc90`, [rechecked through step 06](../../reports/residual_software_audit.md#independent-recheck-at-ea60b6c3). Host reconciliation only. |
+| 02 | [Diagnose startup waits and resets](02_startup.md) | COMPLETE | [Host checks](../../reports/residual_software_audit.md#02) at `07adf9a1` and `8e6a0f48`. [Recheck](../../reports/residual_software_audit.md#independent-startup-recheck-at-ea60b6c3) covers commissioning, split resets and capture integrity. Historical causes remain open. |
 | 03 | [Recover a route and refresh motion evidence](03_recovery.md) | COMPLETE | [Recovery, discard and explicit refresh](../../reports/residual_software_audit.md#03) at `032bb312` and `fe9668a6`. Replug and pause005 checks remain open. |
 | 04 | [Verify wired stop and watchdog behavior](04_stop.md) | COMPLETE | [Blocked output, health, clock and pin checks](../../reports/residual_software_audit.md#04) at `744a11f5`. Electrical response and rearm remain unmeasured. |
 | 05 | [Check digital input edits and restoration](05_inputs.md) | COMPLETE | [Protected edits, single-bit trials and explicit restoration](../../reports/P6.md#05) at `b18cfeaf`. O1–O3 and H05 remain open on the bench. |

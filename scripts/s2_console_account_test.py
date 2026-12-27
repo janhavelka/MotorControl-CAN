@@ -167,6 +167,17 @@ class AccountTest(unittest.TestCase):
                 self.assertEqual(summary["not_compared"]["boot"], 1)
                 self.assertEqual((summary["compared"], summary["balanced"]), (2, 2))
 
+    def test_boot_joined_to_a_counter_cannot_start_a_new_window(self):
+        stream = burst(2)
+        stream.data[-1:] = b" MotorControl-CAN: reset reason=power_on raw=1\n"
+        stream.summary(3)
+        stream.summary(4)
+        summary = run(stream.data)
+        self.assertEqual((summary["compared"], summary["balanced"]), (1, 1))
+        self.assertEqual(summary["not_compared"]["boot"], 1)
+        [window] = summary["reported"]
+        self.assertEqual((window["from_n"], window["to_n"]), (3, 11))
+
     def test_an_implausible_count_is_not_compared(self):
         stream = burst()
         text = bytes(stream.data)

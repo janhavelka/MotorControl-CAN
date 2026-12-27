@@ -226,7 +226,7 @@ struct Rig {
                 CHECK(OwnerRig::keepQuarantine(owner, *services.channel(uint8_t(i)), now));
         }
     }
-    void turn() {
+    void turn(uint32_t commissioningNode = 0) {
         wire.now = ++now;
         CHECK(app.service(now));
         CHECK(device.advance(now));
@@ -251,7 +251,7 @@ struct Rig {
             axis.noResponseKnown = health.noResponseGeneration != 0;
             axis.noResponseGeneration = health.noResponseGeneration; axis.noResponseUs = health.lastNoResponseUs;
         }
-        startup.advance(now, status);
+        startup.advance(now, status, commissioningNode);
         retireWireStorage();
     }
     void retireWireStorage() {
@@ -379,6 +379,28 @@ void namedStates() {
     } else {
         CHECK(check.state == E::StartupRelease::RELEASED);
     }
+}
+void passiveHeartbeatWindow() {
+    scenario = "late advance does not extend passive listening";
+    for (unsigned time : {4u, 5u, 25u}) {
+        Rig r;
+        r.begin();
+        r.now = time - 1;
+        r.beat(2); r.turn();
+        CHECK(r.startup.report(1).heard == (time < 5));
+        r.finish();
+        CHECK(r.startup.report(1).heard == (time < 5));
+        CHECK(r.startup.report(1).answered && r.startup.ready());
+        CHECK(!r.wire.writes[0] && !r.wire.writes[1]);
+    }
+    Rig active;
+    active.begin();
+    active.now = 24;
+    active.turn();
+    CHECK(active.startup.activity().activeLane == 0);
+    active.beat(1); active.turn(); active.finish();
+    CHECK(active.startup.report(0).heard && active.startup.ready());
+    scenario = "startup runtime";
 }
 void queuedBehindExpiringLane() {
     scenario = "passive window and per-lane cutoff";
@@ -852,6 +874,39 @@ void evidenceAge() {
     CHECK(r.startup.serviceAge(0) == 3000000); // The read 1017:00 does not replace an explicit cap.
     CHECK(r.startup.end(r.now) && r.startup.serviceAge(0) == UINT64_MAX && r.startup.serviceAge(1) == UINT64_MAX);
 }
+void bootDuringCommissioningWait(bool stopOthers) {
+    scenario = "boot during a configuration recheck queued behind commissioning";
+    Rig r;
+    r.begin(stopOthers); r.finish();
+    r.beat(2); r.turn();
+    const auto old = r.services.channel(1)->binding;
+    auto next = old;
+    ++next.configurationGeneration;
+    CHECK(r.services.advanceConfiguration(1, old, next, r.now));
+    const auto uploads = r.wire.uploads[1];
+    r.turn(2);
+    uint64_t since = 0;
+    CHECK(r.startup.wait(1, r.now, since) == E::StartupWait::QUEUED);
+    CHECK(!r.startup.allowsMotion(1) && !r.startup.takeRebootMask() && !r.startup.takeStopOthersMask());
+
+    r.boot(2); r.turn(2);
+    CHECK(r.startup.takeRebootMask() == 2);
+    CHECK(r.startup.takeStopOthersMask() == (stopOthers ? 1 : 0));
+    r.boot(2); r.turn(2);
+    CHECK(r.startup.wait(1, r.now, since) == E::StartupWait::QUEUED);
+    CHECK(!r.startup.takeRebootMask() && !r.startup.takeStopOthersMask() && r.wire.uploads[1] == uploads);
+    r.finish();
+    CHECK(r.startup.report(1).outcome == E::StartupOutcome::ACK_REQUIRED);
+    CHECK(!r.startup.takeRebootMask() && !r.startup.takeStopOthersMask());
+    CHECK(!r.startup.takeReturnMask() && !r.startup.takeLossMask());
+    // A passed check restores notification even before acknowledgement.
+    r.boot(2); r.turn();
+    CHECK(r.startup.takeRebootMask() == 2);
+    CHECK(r.startup.takeStopOthersMask() == (stopOthers ? 1 : 0));
+    r.finish();
+    CHECK(!r.wire.writes[0] && !r.wire.writes[1]);
+    scenario = "startup runtime";
+}
 void reboot(bool stopOthers) {
     Rig r;
     r.begin(stopOthers); r.finish();
@@ -1218,11 +1273,12 @@ int main() {
         startupReadRefusal(L::ReadKind::STATE, 2);
         startupReadRefusal(L::ReadKind::PROBE, 1);
         silentStartup(); namedStates(); skippedBindings(); unavailable(true); unavailable(false); laneEvents();
-        queuedBehindExpiringLane(); laneReturnsDuringPeerRead(); missWhilePeerRecheckQueued();
+        passiveHeartbeatWindow(); queuedBehindExpiringLane(); laneReturnsDuringPeerRead(); missWhilePeerRecheckQueued();
         laneLostTwice(); laneOutage(false); laneOutage(true); laneOutage(false, true); laneOutage(true, true);
         laneOutage(false, false, true);
         mismatches(); evidenceAge();
         reboot(true); reboot(false);
+        bootDuringCommissioningWait(true); bootDuringCommissioningWait(false);
         bootDuringStartup(); startupAfterInventory(); reviewRequired(); controllerLossDuringStartup();
         configurationDuringStartupSupervision();
         rebootWhileMoving(true); rebootWhileMoving(false);

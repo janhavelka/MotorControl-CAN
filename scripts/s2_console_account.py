@@ -109,7 +109,11 @@ def account(stream, baud=HISTORICAL_BAUD, max_report=1000):
         if line is None:
             break
         if saw_boot:
+            # A missing newline can join boot output to a parseable pre-reset
+            # counter. Only the next clean sample can start a new window.
             boot = True
+            before_soak = False
+            continue
         if line.startswith(b"SOAK_CON "):
             summary["soak_con"] += 1
             found = counters(line)

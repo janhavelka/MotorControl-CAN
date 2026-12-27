@@ -71,7 +71,7 @@ def bench_output(line):
 
 def first_line(line):
     """First application output after the ROM banner, shared with the console runner."""
-    return "MotorControl-CAN:" in line or "SMOKE" in line or bench_output(line)
+    return "MotorControl-CAN" in line or "SMOKE" in line or bench_output(line)
 
 
 TRIGGER = b"G"
@@ -200,7 +200,10 @@ def evaluate(lines, expected):
                 problems.append("node %d reported twice" % number)
             nodes[number] = result
         elif DONE.fullmatch(line):
-            done = int(DONE.fullmatch(line).group("ignored"))
+            if done is not None:
+                problems.append("duplicate SMOKE done")
+            else:
+                done = int(DONE.fullmatch(line).group("ignored"))
         elif line == REFUSED:
             refused = True
             problems.append("the image refused the check: " + line)
@@ -347,6 +350,8 @@ def smoke(args, capture, clock, meta, expected):
             capture.until(TAIL_S, lambda line: False)
     finally:
         meta["lines_after_trigger"] = capture.lines[first:]
+        if capture.partial:
+            meta["partial_after_trigger"] = capture.partial.decode("utf-8", errors="replace")
     meta["reason"] = "terminal" if end is not None else "no_terminal"
 
 
@@ -360,6 +365,8 @@ def summary(meta, expected):
         return {"verdict": "not_sent", "problems": [meta.get("reason") or meta.get("error") or "nothing sent"] +
                 meta.get("ready_problems", [])}
     result = evaluate(meta.get("lines_after_trigger", []), expected)
+    if "partial_after_trigger" in meta:
+        result["problems"].append("unterminated output after G")
     if meta.get("reason") != "terminal":
         result["problems"].insert(0, "capture ended without a terminal SMOKE line: %s" % (
             meta.get("reason") or meta.get("status")))

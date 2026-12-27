@@ -235,6 +235,22 @@ class SmokeTest(unittest.TestCase):
         self.refused_unsent("ready_line_missing", boot=ROM + PASSIVE_LINE,
                             later=[(start + 1.5, RESET), (start + 2.5, ready_line())])
 
+    def test_damaged_reset_before_passive_cannot_trigger(self):
+        write_record(self.artifact)
+        self.refused_unsent("not_passive", boot=ROM + RESET.replace(b":", b"") + PASSIVE_LINE + ready_line())
+
+    def test_unterminated_boot_output_after_done_fails_the_capture(self):
+        write_record(self.artifact)
+        for index, tail in enumerate((RESET[:-1], b"ESP-ROM:")):
+            with self.subTest(tail=tail):
+                self.output = self.base / ("tail-%d" % index)
+                board = self.board(answer=reply() + tail)
+                code, output = self.run_main(Backend(board))
+                self.assertEqual(code, 1, output)
+                self.assertEqual(board.writes, [b"G"])
+                self.assertEqual(self.meta()["result"]["verdict"], "failed")
+                self.assertTrue((self.output / "rx.bin").read_bytes().endswith(tail))
+
     def test_ready_read_crossing_cutoff_cannot_trigger(self):
         class LateRead(Board):
             def read(self, count):
@@ -465,6 +481,16 @@ class SmokeTest(unittest.TestCase):
         self.assertEqual((meta["reason"], meta["result"]["verdict"]), ("no_terminal", "incomplete"))
         self.assertIn("node 2: no result line", meta["result"]["problems"])
         self.assertIn("verdict: incomplete", output)
+
+    def test_duplicate_done_cannot_hide_ignored_input(self):
+        write_record(self.artifact)
+        board = self.board(answer=reply(ignored=3) + b"SMOKE done; no further requests; ignored=0\n")
+        code, output = self.run_main(Backend(board))
+        self.assertEqual(code, 1, output)
+        self.assertEqual(board.writes, [b"G"])
+        result = self.meta()["result"]
+        self.assertEqual(result["ignored"], 3)
+        self.assertIn("duplicate SMOKE done", result["problems"])
 
     def test_other_bytes_counted_by_the_image_fail(self):
         write_record(self.artifact)

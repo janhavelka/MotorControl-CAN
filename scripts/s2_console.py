@@ -20,7 +20,7 @@ called by the test-only smoke hook, which this image does not compile. This runn
    first line (the bench image's S2_BENCH ready, a fixture or failure banner, a SMOKE line) or
    any byte in the quiet time sends nothing. Without a reset the line is printed only if the
    board boots while the port is open (reset it by hand); --no-boot-line instead attaches to a
-   running image: after 0.5 s it sends only LF "@9" LF, which ends any partial line and which
+   running image: after 0.5 s of silence it sends only LF "@9" LF, which ends any partial line and which
    the bench and smoke images ignore, and requires the console's invalid_line reply with id 9;
    startup output during attachment refuses the script;
 4. sends the --script lines: each line as written plus LF; "!hex:..." sends those bytes and
@@ -62,9 +62,9 @@ from pathlib import Path
 import re
 import sys
 
-from console_jsonl import RECORD_LIMIT, record_problems, is_uint32, motion_change_problem
-from s2_bench import (FIXTURE, RESET_MARKERS, ROM_PREFIXES, RealBackend, RealClock, Refused,
-                      check_identity, repository_state)
+from console_jsonl import PROFILE, PROTOCOL, RECORD_LIMIT, SCHEMA, record_problems, is_uint32, motion_change_problem
+from s2_bench import (FIXTURE, RESTART_OUTPUT, RealBackend, RealClock, Refused,
+                      check_identity, partial_restart_marker, repository_state)
 from s2_smoke import PASSIVE, bench_output, firmware_reset_line, first_line, pulse_en
 
 CONSOLE_APP = "probe-idf-optak-console"
@@ -75,6 +75,9 @@ AFTER_BOOT_S = 2.0  # The smoke image prints SMOKE ready within this host bound.
 ATTACH_SETTLE_S = 0.5
 ATTACH_PROBE_ID = 9
 ATTACH_PROBE = b"\n@9\n"  # Bytes the bench image ('@', '9') and the smoke image (not G) do not act on.
+ATTACH_REPLY = {"schema": SCHEMA, "protocol": PROTOCOL, "profile": PROFILE, "type": "reply",
+                "id": ATTACH_PROBE_ID, "command": "input", "ok": False, "status": "ILLEGAL_VALUE",
+                "detail": 0, "error": "invalid_line"}
 PROBE_S = 2.0
 QUIET_S = 0.3
 TAIL_S = 1.0
@@ -87,11 +90,6 @@ LIMITS = {"boot_seconds": (20.0, 1, 120), "line_timeout": (5.0, 0.1, 120), "gap_
 CONTROL = ("cancel", "recover", "stop")  # Reserved reply queues may overtake ordinary replies.
 STREAMED = ("help", "capability", "axis", "value", "finding", "motion_value", "stop_attempt",
             "velocity_change", "move_relation", "ramp_value")
-
-
-def startup_output(line):
-    """Boot or failure output in an established session, possibly interrupting a reply."""
-    return line.startswith(ROM_PREFIXES) or any(marker in line for marker in RESET_MARKERS)
 
 
 # ---------------------------------------------------------------- the image's line framing
@@ -533,7 +531,7 @@ class Session:
 
     def close(self):
         if self.partial:
-            if self.phase == "session" and startup_output(self.partial):
+            if self.phase == "session" and RESTART_OUTPUT.search(self.partial):
                 self.tracker.counts["restart_lines"] += 1
                 self.tracker.problem("unterminated startup or failure output after the session began")
             self._timeline({"t_first": self.partial_start, "t": None, "offset": self.received - len(self.partial),
@@ -608,7 +606,7 @@ class Session:
             else:
                 entry["class"] = self.phase
         # A reset can interrupt a record before LF. A complete valid JSON payload can quote a banner.
-        if (entry["kind"] == "human" or "problems" in entry) and startup_output(line):
+        if (entry["kind"] == "human" or "problems" in entry) and RESTART_OUTPUT.search(line):
             if self.phase == "session":
                 self.tracker.counts["restart_lines"] += 1
                 self.tracker.problem("startup or failure line after the session began: %s" % text[:120])
@@ -621,8 +619,16 @@ class Session:
 
     def send(self, data, source, soak=False, account=False):
         """Write once; a short or failed write is never replayed. Returns (Requests, framed lines)."""
-        if self.phase == "session" and (self.tracker.counts["restart_lines"] or startup_output(self.partial)):
-            raise RuntimeError("startup or failure output observed, no further writes")
+        if self.phase == "session":
+            # A reply and the start of a boot line can share a read. Resolve an
+            # ambiguous suffix before any further write, including the final drv.
+            if self.partial and partial_restart_marker(self.partial):
+                self.pump(QUIET_S, lambda: self.tracker.counts["restart_lines"] or
+                          not partial_restart_marker(self.partial))
+            if self.tracker.counts["restart_lines"] or RESTART_OUTPUT.search(self.partial):
+                raise RuntimeError("startup or failure output observed, no further writes")
+            if partial_restart_marker(self.partial):
+                raise RuntimeError("incomplete startup marker, no further writes")
         t = self.now()
         lines = self.input.feed(data)
         entry = {"t": round(t, 6), "offset": self.sent, "length": len(data), "hex": data.hex(), "source": source,
@@ -678,23 +684,23 @@ def boot(session, args, meta):
         session.pump(ATTACH_SETTLE_S)
         if session.boot_seen or session.partial:
             return "startup_during_attach"
+        if session.lines:
+            return "no_console_identity"
         session.phase = "probe"
-        before = session.lines
         meta["identity_probe"] = {"sent_hex": ATTACH_PROBE.hex(), "id": ATTACH_PROBE_ID}
         session.send(ATTACH_PROBE, "identity-probe")
         cutoff = session.now() + PROBE_S
         session.pump(PROBE_S, lambda: session.probe_reply is not None)
         reply = session.probe_reply
         meta["identity_probe"]["reply"] = reply
-        if session.now() >= cutoff or not reply or reply.get("type") != "reply" or \
-                reply.get("command") != "input" or reply.get("ok") is not False or \
-                reply.get("status") != "ILLEGAL_VALUE" or not is_uint32(reply.get("detail")) or \
-                reply["detail"] != 0 or reply.get("error") != "invalid_line":
+        # Equality alone would also accept 0 for false or false for 0.
+        if session.now() >= cutoff or reply != ATTACH_REPLY or reply["ok"] is not False or \
+                not is_uint32(reply["detail"]):
             return "no_console_identity"
         session.pump(QUIET_S)
         if session.boot_seen or session.partial:
             return "startup_during_attach"
-        if session.lines != before + 1:
+        if session.lines != 1:
             return "no_console_identity"
         return None
 

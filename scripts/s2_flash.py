@@ -88,8 +88,8 @@ import time
 from check_firmware import (BENCH_PROJECT, SHARED_IDF, SHARED_IDF_BUILDS, check_compiler, check_inputs,
                             firmware_inventory, sdk_environment)
 from check_firmware import check_sdkconfig as check_resolved_sdkconfig
-from s2_bench import RESET_MARKERS, RESET_REASON, RealBackend
-from s2_evidence import check_image, replay_capture
+from s2_bench import RESTART_OUTPUT, RESET_REASON, RealBackend
+from s2_evidence import check_image, replay_bytes, replay_capture
 from verify import Runner, VerificationFailure
 
 
@@ -196,14 +196,17 @@ def read_released_evidence(directory):
         problems.append("USB serial %s is not the recorded fixture's" % meta.get("serial"))
     if meta.get("status") != "captured":
         problems.append("status %s" % meta.get("status"))
-    if meta.get("unrequested_restart"):
+    if meta.get("reset") is not False:
+        problems.append("expected reset=false for a read without a reset")
+    if meta.get("unrequested_restart", False) is not False:
         problems.append("the MCU restarted during the read")
     if EVIDENCE_COMMANDS[command] is None and meta.get("reason") != "ended":
         problems.append("trial reason %s" % meta.get("reason"))
     if EVIDENCE_COMMANDS[command] is not None and meta.get("reply_status") != 0:
         problems.append("reply status %s" % meta.get("reply_status"))
-    report = replay_capture(directory, manifest=directory / "absent.json")
-    if any(marker in raw for marker in RESET_MARKERS) or any(record.role == "boot" for record in report.records):
+    # Replay the same bytes and metadata checked here, even if the directory changes.
+    report = replay_bytes(raw, meta, str(directory))
+    if RESTART_OUTPUT.search(raw) or any(record.role == "boot" for record in report.records):
         problems.append("boot output in rx.bin")
     if report.verdict not in ("complete", "failed-evidence") or report.node != node:
         problems.append("replays %s for node %s" % (report.verdict, report.node))
@@ -224,7 +227,7 @@ def read_released_evidence(directory):
         raise FlashError("released evidence %s has no successful read of %s" % (directory, ", ".join(missing)))
     status, monitor, position, velocity = (reads[key] for key in EVIDENCE_OBJECTS)
     entry = {"capture": str(directory), "command": command, "node": node, "ended_utc": meta["ended_utc"],
-             "rx_sha256": hashlib.sha256(raw).hexdigest(), "verdict": report.verdict,
+             "rx_sha256": report.sha256, "verdict": report.verdict,
              "6041": ["0x%04X" % value for value in status], "2100": ["0x%04X" % value for value in monitor],
              "6064": position, "606C": velocity,
              "released": all(not value & STATUS_SWITCHED_ON_OR_ENABLED for value in status) and

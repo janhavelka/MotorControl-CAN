@@ -206,6 +206,7 @@ bool StartupChecks::begin(const AxisSettingsTable& table, uint64_t now, uint64_t
     // An outage of a lane checked again is still to end with one event (backlog S74); the lane's new check or a
     // boot-up observed since this begin ends it.
     outage_ &= checkedLanes_;
+    lossReported_ &= checkedLanes_;
     pending_ = checkedLanes_;
     advanced_ = false;
     commissioningNode_ = 0;
@@ -229,7 +230,7 @@ bool StartupChecks::end(uint64_t now) noexcept {
     ageLanes_ = 0;
     for (auto& source : ageSource_)
         source = StartupAgeSource::NONE;
-    outage_ = 0; // No longer advanced, so no lane event can end it.
+    outage_ = lossReported_ = 0; // No longer advanced, so no lane event can end it.
     return true;
 }
 bool StartupChecks::setAge(unsigned ch, uint64_t ageUs, uint64_t now) noexcept {
@@ -269,6 +270,7 @@ void StartupChecks::nodeEdited(unsigned ch, const RuntimeNodeEntry& after) noexc
     lossMask_ &= keep;
     returnMask_ &= keep;
     outage_ &= keep;
+    lossReported_ &= keep;
     stopMask_ &= keep;
     previousBootUps_[ch] = 0;
     previous_.axes[ch] = CanAxisStatus();
@@ -445,7 +447,9 @@ void StartupChecks::reboot(unsigned ch, bool returned, LaneEvent event) noexcept
     if (ch >= AXIS_SETTINGS_CAPACITY)
         return;
     auto& r = reports_[ch];
-    const bool newLoss = !r.rebooted || r.outcome == StartupOutcome::PASSED || r.outcome == StartupOutcome::ACK_REQUIRED;
+    // A changed configuration also needs acknowledgement. It cannot consume
+    // the first real loss or boot while commissioning still holds this lane.
+    const bool newLoss = !(lossReported_ & bit(ch));
     const bool open = (outage_ & bit(ch)) != 0;
     r.released = false;
     r.rebooted = true;
@@ -470,8 +474,11 @@ void StartupChecks::reboot(unsigned ch, bool returned, LaneEvent event) noexcept
         outage_ |= bit(ch);
     else if (event != LaneEvent::NONE)
         outage_ &= uint8_t(~bit(ch));
-    if (newLoss && event != LaneEvent::NONE && stopOthers_)
-        stopMask_ |= checkedLanes_ & uint8_t(~bit(ch));
+    if (newLoss && event != LaneEvent::NONE) {
+        lossReported_ |= bit(ch);
+        if (stopOthers_)
+            stopMask_ |= checkedLanes_ & uint8_t(~bit(ch));
+    }
 }
 bool StartupChecks::silent(unsigned ch) const noexcept {
     const auto& a = previous_.axes[ch];
@@ -505,14 +512,17 @@ void StartupChecks::observe(uint64_t, const CanRuntimeStatus& status) noexcept {
             previousBootUps_[ch] = health.bootUps;
         }
         previous_.axes[ch] = axis;
-        // During the initial passive window collect accepted heartbeat/boot observations whether
-        // or not an axis session was opened. Silent nodes still receive an explicit probe.
+        // A delayed advance can still be in PASSIVE after its window closed.
+        // Date the observation by the owner's processing time, not this turn.
         if (phase_ == Phase::PASSIVE && native) {
+            const auto inWindow = [this](uint64_t time) {
+                return time >= startedUs_ && time < passiveUntil_;
+            };
             auto& report = reports_[ch];
-            report.heard |= (native->heartbeat.present && native->heartbeat.processedUs >= startedUs_) ||
-                            (axis.heartbeatKnown && axis.heartbeatUs >= startedUs_) ||
-                            (axis.bootKnown && axis.bootUs >= startedUs_) ||
-                            (native->nmtTime.present && native->nmtTime.processedUs >= startedUs_ &&
+            report.heard |= (native->heartbeat.present && inWindow(native->heartbeat.processedUs)) ||
+                            (axis.heartbeatKnown && inWindow(axis.heartbeatUs)) ||
+                            (axis.bootKnown && inWindow(axis.bootUs)) ||
+                            (native->nmtTime.present && inWindow(native->nmtTime.processedUs) &&
                              native->nmt == C::NmtState::INITIALIZING);
         }
         if (controllerChanged || !status.controllerReady)
@@ -577,8 +587,11 @@ void StartupChecks::observe(uint64_t, const CanRuntimeStatus& status) noexcept {
 void StartupChecks::finish(StartupOutcome outcome) noexcept {
     auto& r = reports_[channel_];
     r.unresolved = services_.unresolved(channel_);
-    if (outcome == StartupOutcome::PASSED && r.rebooted)
-        outcome = StartupOutcome::ACK_REQUIRED;
+    if (outcome == StartupOutcome::PASSED) {
+        lossReported_ &= uint8_t(~bit(channel_));
+        if (r.rebooted)
+            outcome = StartupOutcome::ACK_REQUIRED;
+    }
     r.outcome = outcome;
     if (outcome != StartupOutcome::PASSED && outcome != StartupOutcome::ACK_REQUIRED &&
         outcome != StartupOutcome::CONFIG_MISMATCH)
@@ -775,8 +788,10 @@ void StartupChecks::finishDiscovery(uint64_t now) noexcept {
         return;
     const auto* finding = scan.result(0);
     auto& r = reports_[channel_];
-    r.heard |= (finding->heartbeat.present && finding->heartbeat.processedUs >= startedUs_) ||
-               (finding->bootup.present && finding->bootup.processedUs >= startedUs_);
+    // Discovery also copies cached observations from before this lane's probe.
+    const uint64_t probeSince = waitSinceUs_[channel_];
+    r.heard |= (finding->heartbeat.present && finding->heartbeat.processedUs >= probeSince) ||
+               (finding->bootup.present && finding->bootup.processedUs >= probeSince);
     r.readOutcome = finding->read.outcome;
     r.refusal = finding->refusal;
     const auto outcome = finding->outcome;

@@ -370,8 +370,9 @@ python scripts/s2_flash.py --reset --port COM15 --serial 94A990398B40 --released
   `s2_bench.py` capture of node 1 and one of node 2 from the recorded fixture:
   `motion-readiness1`/`2`, or a read-only trial (`readiness-actions`,
   `readiness-history`, `readiness-io`, `readiness-tuning`, `limits-snapshot`). Each
-  must replay `complete` or `failed-evidence`, show no MCU restart in either
-  the metadata or raw capture (including ROM boot output), and show the
+  must replay `complete` or `failed-evidence`, record `reset=false`, show
+  no MCU restart in the metadata or raw capture (including ROM boot output),
+  and show the
   node released (every successful `6041` read with bits 1 and 2 clear, every `2100`
   read with bit 4 set) and still (every `606C` read 0, every `6064` read the same).
   `2100` bit 2 is not judged: it was seen set on a released, still drive. Each read
@@ -884,8 +885,11 @@ and there the first heartbeat gap of a soak can span the time since the previous
 `uartBytes` and `queued` (images from 2026-11-06 on; optional in the grammar) are taken when
 `SOAK_CON` is formatted: the bytes the UART FIFO accepted since boot, modulo 2^32, and the bytes
 still in the console queue. Their sum is the line's position in the S2's output stream, so
-`scripts/s2_console_account.py rx.bin` compares, between consecutive `SOAK_CON` lines, the
-bytes the S2 admitted with the bytes the host received. A shortfall is bytes the UART FIFO had
+`scripts/s2_console_account.py rx.bin` compares the bytes the S2 admitted
+with those the host received between consecutive `SOAK_CON` lines.
+It skips intervals spanning a boot. If a missing newline joins boot output
+to a counter, comparisons resume from the next clean counter.
+A shortfall is bytes the UART FIFO had
 accepted that never reached the host: lost on the UART line, in the bridge, in USB or in the
 host driver, which these counters cannot tell apart. FIFO acceptance is not host receipt. The
 position is exact unless another writer's output (a `PONG`, a watch line) was admitted while

@@ -384,6 +384,9 @@ complete diagnostic there and retain it as `firmware_reset_line`.
 Older images omit it. The name must match `mcuResetReasonName` and
 the raw value must be an unsigned 32-bit decimal. Duplicate, malformed
 or partial lines refuse the run before any trigger or script command.
+An apparent application banner with damaged punctuation also refuses
+the run, even if a valid banner follows. After the smoke trigger, a duplicate
+`SMOKE done` line or an unterminated tail prevents a passing verdict.
 
 `FirmwareSmoke` is a finite check of the shared image, compiled only when
 `CONFIG_MOTORCONTROLCAN_SMOKE_HOOK=y` (the `idf-s2-optak` image). It is not a
@@ -520,9 +523,10 @@ nothing unless the inactive banner appears within `--boot-seconds`.
 The optional reset diagnostic must follow within 2 s. The last startup
 line must be followed by 2 s of silence. Any JSON, `SMOKE` line, partial
 output or other banner during that interval refuses the session.
-`--no-boot-line` attaches to a running image instead. It sends only
-LF `@9` LF, which the bench and smoke images ignore, and continues only on the
-console's single timely `invalid_line` reply with ID 9 followed by silence.
+`--no-boot-line` attaches to a running image instead. It requires 0.5 s
+of initial silence, then sends only LF `@9` LF, which the bench and smoke
+images ignore. It requires exactly one timely `invalid_line` error reply
+with ID 9, the expected fields only, and 0.3 s of silence.
 Boot output during attachment or an incomplete line prevents script execution.
 Script lines are sent as written plus LF;
 `!hex:` lines send raw bytes for damaged, overlong, CR or CRLF input; `{op}` names the
@@ -535,8 +539,11 @@ applies to the native transcripts. Missing, late, duplicate, malformed, oversize
 out-of-order and unsolicited records and final-record latency are counted. A
 startup or failure diagnostic observed during the session stops further writes.
 This includes a reset that interrupts a JSON record. Bytes already sent cannot be
-withdrawn. A burst can stop on an incomplete record containing a boot marker,
-even if a later fragment would complete a valid quoted string. `--account` reads `drv` before
+withdrawn. If the read ends partway through a possible boot marker, the
+runner waits up to 0.3 s before the next write. An unresolved fragment
+stops the script without establishing a reset. A complete marker in an
+unfinished record can stop a burst even if a later fragment would complete
+a valid quoted string. `--account` reads `drv` before
 and after the script; a `--burst` run then passes missing replies only when the
 image's `consoleDropped` counter accounts for them. `--soak SECONDS` repeats the
 script with fresh IDs and appends one summary per minute to `minutes.jsonl`. Every

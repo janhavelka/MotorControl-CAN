@@ -647,6 +647,56 @@ class Faults(Fixture):
                     self.assertEqual(summary["counts"]["restart_lines"], 1)
                     self.assertEqual(summary["counts"]["malformed"], 1)
 
+    def test_split_restart_after_reply_blocks_next_write(self):
+        for prefix, rest in ((WATCHDOG[:12], WATCHDOG[12:]), (b"Saved ", b"PC:0x40380000\n"),
+                             (b"MotorControl-CAN reset ", b"reason=power_on raw=1\n"),
+                             (b'{"schema":"cut off' + ROM[:6], ROM[6:]), (RESET[:11], b"")):
+            with self.subTest(prefix=prefix, rest=rest):
+                self.setUp()
+                board = Board(self.clock)
+
+                def answer(line):
+                    board.at(0.01, reply(1, "version") + prefix)
+                    if rest:
+                        board.at(0.06, rest)
+                board.answer = answer
+                summary = self.failing(board)
+                self.assertEqual(board.writes, [b"@1 version\n"])
+                self.assertTrue((self.output / "rx.bin").read_bytes().endswith(prefix + rest))
+                if rest:
+                    self.assertGreater(summary["counts"]["restart_lines"], 0)
+                else:
+                    self.assertEqual(summary["counts"]["restart_lines"], 0)
+                    self.assertIn("incomplete", summary["error"])
+
+    def test_split_restart_blocks_final_accounting_write(self):
+        board = Board(self.clock)
+        original = board.answer
+
+        def answer(line):
+            original(line)
+            if line == b"@1 version":
+                board.at(0.02, RESET[:6])
+                board.at(0.06, RESET[6:])
+        board.answer = answer
+        summary = self.failing(board, "--account", script="@1 version\n")
+        self.assertEqual(board.writes, [b"@4294967294 drv\n", b"@1 version\n"])
+        self.assertEqual(summary["counts"]["restart_lines"], 1)
+
+    def test_split_non_boot_text_allows_next_write(self):
+        board = Board(self.clock)
+        original = board.answer
+
+        def answer(line):
+            original(line)
+            if line == b"@1 version":
+                board.at(0.02, b"version: MotorControl-CAN")
+                board.at(0.06, b" 0.1.0\n")
+        board.answer = answer
+        code = self.run_console(board, self.script(self.SCRIPT))
+        self.assertEqual(code, 0, self.text)
+        self.assertEqual(self.sent(board), self.SCRIPT.encode())
+
     def test_isolated_rom_output_stops_the_script_without_a_json_error(self):
         for marker in (b"Saved PC:0x40380000\n", b"entry 0x403806a8\n", b"Build:Oct 25 2019\n"):
             with self.subTest(marker=marker):
@@ -749,6 +799,8 @@ class Refusals(Fixture):
                 self.refused(Board(self.clock, boot=boot), "--boot-seconds", "1", reason=reason)
 
     def test_unexpected_boot_output_never_sends_script(self):
+        self.refused(Board(self.clock, boot=RESET.replace(b":", b"") + PASSIVE),
+                     reason="not_the_inactive_configured_image")
         for suffix in (RESET * 2, RESET[:-1], RESET[:-1] + b"\r\r\n", RESET + b"partial", RESET + b"{}\n",
                        b'{"ok":true}\n',
                        RESET.replace(b"raw=1", b"raw=4294967296"), RESET.replace(b"power_on", b"bad")):
@@ -868,7 +920,8 @@ class Attach(Fixture):
         for data, later in ((identity * 2, b""), (identity, identity),
                             (identity.replace(b'"reply"', b'"garbage"'), b""),
                             (identity.replace(b"ILLEGAL_VALUE", b"OK"), b""),
-                            (identity.replace(b'"detail":0', b'"detail":false'), b"")):
+                            (identity.replace(b'"detail":0', b'"detail":false'), b""),
+                            (reply(9, "input", ok=False, error="invalid_line", result="accepted"), b"")):
             with self.subTest(data=data, later=later):
                 self.setUp()
                 board = Board(self.clock, boot=b"", boots_on_reset=False)
@@ -879,6 +932,14 @@ class Attach(Fixture):
                 self.assertEqual(code, 2, self.text)
                 self.assertEqual(self.sent(board), console.ATTACH_PROBE)
                 self.assertEqual(self.request()["reason"], "no_console_identity")
+
+    def test_stale_identity_before_probe_cannot_authorize_attachment(self):
+        stale = reply(9, "input", ok=False, error="invalid_line")
+        board = Board(self.clock, boot=stale, boots_on_reset=False)
+        code = self.run_console(board, self.script("@1 version\n"), "--no-boot-line", "--account")
+        self.assertEqual(code, 2, self.text)
+        self.assertEqual(board.writes, [])
+        self.assertEqual(self.request()["reason"], "no_console_identity")
 
     def test_attach_read_crossing_the_identity_deadline_is_refused(self):
         class LateRead(Board):

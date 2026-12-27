@@ -262,8 +262,9 @@ class StartupChecks {
      * heartbeat consumers report an outage (CiA 301; CANopenNode's CO_HBconsumer signals one timeout, then one
      * start or remote reset) and as an ISA-18.2 / IEC 62682 alarm has one activation and one return to normal
      * per episode. A boot-up of a passed or acknowledged lane is
-     * also reported. A withdrawn pass (a lane that was passed, acknowledged or not yet lost) sets
-     * takeStopOthersMask() under the stop-others policy, and the lane is rechecked as after a reboot
+     * also reported. A configuration change alone queues a recheck without consuming the next
+     * loss or boot notification. The first loss or boot requests a peer stop under the stop-others
+     * policy. Further observations coalesce until a check passes. The lane needs acknowledgement
      * (StartupAxisReport::rebooted). begin() keeps open outages of the lanes it checks; end() and a node edit
      * close them without a mask.
      * @return One-shot mask of lanes with a newly observed boot-up (a boot-up frame or the owner's boot-up
@@ -306,6 +307,7 @@ class StartupChecks {
     uint8_t channel_ = 0, step_ = 0, pending_ = 0, lost_ = 0, stopMask_ = 0, rebootMask_ = 0, lossMask_ = 0;
     uint8_t returnMask_ = 0;
     uint8_t outage_ = 0; // Lanes in a presence outage whose end is not yet reported (takeRebootMask, takeReturnMask).
+    uint8_t lossReported_ = 0; // Loss or boot already handled since the lane's last pass.
     uint8_t bootRepair_ = 0; // An observed boot permits one explicit marker under the existing reuse policy.
     uint8_t checkedLanes_ = 0; // Controlled lanes included in this boot's explicit startup recipe.
     RequestId marker_;

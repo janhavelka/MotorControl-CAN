@@ -2081,7 +2081,9 @@ def run_trial(args, fields, port, clock, meta, record=None):
 # a marker therefore counts anywhere in the capture, not only at a line start.
 BOOT_MARKERS = (b"S2_BENCH ready", b"MCU reset reason=", b"ESP-ROM:", b"rst:0x")
 # Other images on the same board also invalidate an established session or a retained read.
-RESET_MARKERS = BOOT_MARKERS + (b"MotorControl-CAN:", b"SMOKE ")
+# A damaged diagnostic can lose its colon. The product name alone also
+# appears in ordinary human-readable version replies.
+RESET_MARKERS = BOOT_MARKERS + (b"MotorControl-CAN:", b"MotorControl-CAN reset reason=", b"SMOKE ")
 # Standalone ROM rows. A bare "mode:" can be a normal human console reply.
 ROM_PREFIXES = (b"Build:", b"Saved PC:", b"SPIWP:", b"mode:DIO, clock div:", b"load:0x", b"entry 0x")
 RESTART_OUTPUT = re.compile(b"|".join(map(re.escape, RESET_MARKERS)) + b"|^(?:" +

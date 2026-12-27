@@ -867,6 +867,17 @@ class ResetGuard(Fixture):
                 code, output, _ = self.guarded(bench, *evidence)
                 self.assert_refused_untouched(code, output, bench, text)
 
+    def test_reset_metadata_invalidates_either_release_read(self):
+        good = released_evidence(self.base)
+        for node, reset in ((1, True), (2, "en_pulse")):
+            with self.subTest(node=node):
+                self.output = self.base / ("reset%d" % node)
+                evidence = good.copy()
+                evidence[node - 1] = released_evidence(self.base, reset=reset)[node - 1]
+                bench = Bench(self.build)
+                code, output, _ = self.guarded(bench, *evidence, mode="--reset")
+                self.assert_refused_untouched(code, output, bench, "reset")
+
     def test_boot_bytes_override_no_restart_metadata_on_either_node(self):
         good = released_evidence(self.base)
         marker = b"MCU reset reason=power_on raw=1\n"
@@ -881,6 +892,7 @@ class ResetGuard(Fixture):
 
     def test_shared_reset_and_rom_output_also_invalidate_release_evidence(self):
         for marker in (b"MotorControl-CAN: reset reason=task_watchdog raw=6\r\n",
+                       b"MotorControl-CAN reset reason=power_on raw=1\n",
                        b"MotorControl-CAN:reset reason=task_watchdog raw=6\n",
                        b"MotorControl-CAN: board accepted; CAN inactive until explicit start.\n",
                        b"SMOKE ready\n",
