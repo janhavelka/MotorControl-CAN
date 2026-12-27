@@ -24,6 +24,7 @@ static const char* scenario = "";
     } while (false)
 #include "support/MoveRig.h"
 #include "support/MotionPdoRig.h"
+#include "support/SoftLimitRig.h"
 namespace {
 using namespace MoveRig;
 
@@ -1786,6 +1787,54 @@ void toNotedTrigger(Rig& r) {
     CHECK(moveOf(r).phase == L::MovePhase::TRIGGER && moveOf(r).transmissionNoted);
     CHECK(!wordsFrom(r, r.startFrame, 0x001f));
 }
+void boundWindowAtAdmissionAndHandover() {
+    scenario = "qualified limits follow the actual move axis through trigger handoff";
+    enum Change { NONE, MISSING, WIDER, NEW_HOME, BEFORE_SETUP, BEFORE_TRIGGER };
+    const Change changes[] = {NONE, MISSING, WIDER, NEW_HOME, BEFORE_SETUP, BEFORE_TRIGGER};
+    for (Change change : changes) {
+        Rig r;
+        r.drive.monitor |= L::MONITOR_HOMING_COMPLETE;
+        r.ready();
+        MotionLimitsRig::Evidence facts;
+        const auto policy = facts.attach(options(), r.state);
+        facts.softLimits = SoftLimitRig::readLimits(r.current(), 1, r.state.startedUs);
+        auto axis = axisConfig();
+        M::AxisReference home;
+        L::DriverSettingsContext write;
+        auto proof = SoftLimitRig::binding(r.current(), axis, home, write);
+        proof.domainQualified = true;
+        facts.options.bound = &proof;
+
+        auto supplied = axis; // Distinct storage is valid when the window and home agree.
+        if (change == MISSING)
+            supplied.softLimitsKnown = false;
+        if (change == WIDER)
+            supplied.softMaximum = 50000;
+        if (change == NEW_HOME)
+            ++supplied.referenceGeneration;
+        const auto goal = moveRequest(change == MISSING || change == WIDER ? 25000 : 42);
+        const auto status = r.request(evidence(), goal, profile(), nullptr, supplied, LEAD, policy);
+        if (change == MISSING || change == WIDER || change == NEW_HOME) {
+            CHECK(!status && status.detail == int32_t(M::MoveError::REFERENCE));
+            CHECK(!r.a.moveActive() && r.wire.sentCount == r.startFrame);
+            continue;
+        }
+        CHECK(status && moveOf(r).inputAdmission.softLimits == L::SoftLimitState::BOUND);
+        if (change == BEFORE_SETUP)
+            r.one.coordinates.softLimitsKnown = false;
+        if (change == BEFORE_TRIGGER) {
+            toNotedTrigger(r);
+            CHECK(M::invalidateAxisReference(r.one.coordinates, r.one.witness, M::ReferenceLoss::POSITION));
+        }
+        finishAll(r);
+        CHECK(downloadsFrom(r, r.startFrame, 0x607a) == (change == BEFORE_SETUP ? 0u : 1u));
+        CHECK(wordsFrom(r, r.startFrame, 0x001f) == (change == NONE ? 1u : 0u));
+        if (change != NONE) {
+            CHECK(moveOf(r).outcome == M::ActionOutcome::INVALIDATED && !r.drive.edges);
+            CHECK(r.a.moveRefusal().detail == int32_t(M::MoveError::REFERENCE));
+        }
+    }
+}
 void recheckAtHandover() {
     scenario = "absolute handover loss";
     {
@@ -1922,6 +1971,7 @@ void runAll() {
     switchAndSoftLimitOutcomes();
     awayStartRequiresActualEvidence();
     heldLimitAtMoveAdmission();
+    boundWindowAtAdmissionAndHandover();
     stopInputsOverrideMoveGuard();
     staleLimitsAfterBoot();
     interruptions();

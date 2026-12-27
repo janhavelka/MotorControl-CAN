@@ -291,6 +291,11 @@ struct Checked {
     int64_t displacement = 0;
     uint8_t mask = 0xf;
 };
+// A binding alone does not identify the host window or the home it was measured from.
+bool sameBoundLimits(const AxisConfig& a, const AxisConfig& b) {
+    return a.softLimitsKnown && b.softLimitsKnown && a.referenceGeneration == b.referenceGeneration &&
+           a.softMinimum == b.softMinimum && a.softMaximum == b.softMaximum;
+}
 // The relative capability gate: the request's host basis must be the drive's measured native base.
 // A queued base would need an edge in a running curve, which the idle admission excludes, and a
 // target queue no source documents, so no evidence value can admit it.
@@ -480,6 +485,9 @@ Status checkMove(const MoveContext& output, const AxisReservation& r, const Read
                           direction, false, result.inputAdmission);
     if (!s)
         return s;
+    if (result.inputAdmission.softLimits == SoftLimitState::BOUND &&
+        !sameBoundLimits(axis, *options.limits->bound->axis))
+        return moveError(MoveError::REFERENCE, "move axis differs from the qualified soft-limit window");
     result.mask = 0xf;
     if (profile.setup == MoveSetup::REUSE_STORED) {
         s = checkStored(stored, r, now, options.maximumAgeUs, settings, result.mask);
@@ -1124,6 +1132,8 @@ Status checkReplacement(const MoveContext& output, const MoveContext& original,
     if (!sameReservation(live, original.reservation) || !sameTarget(current, live.target) ||
         !sameBinding(axis.binding, live.target.channel.binding) ||
         axis.referenceGeneration != original.parameters.axis.referenceGeneration ||
+        (original.inputAdmission.softLimits == SoftLimitState::BOUND &&
+         !sameBoundLimits(axis, original.parameters.axis)) ||
         !sameReservation(stored.reservation, actual.reservation) ||
         stored.originalOperationId != actual.originalOperationId || stored.acknowledgedMask != 15 ||
         stored.triggerCompletedUs != actual.triggerCompletedUs)
@@ -1421,6 +1431,10 @@ Status recheckAdmission(const MoveContext& c, const AxisConfig& axis,
                     int32_t(MoveError::PARAMETER_ERROR_BASE);
         return s;
     }
+    // Even an absolute target without a position witness depends on the qualified home.
+    if (c.inputAdmission.softLimits == SoftLimitState::BOUND &&
+        !sameBoundLimits(axis, c.parameters.axis))
+        return moveError(MoveError::REFERENCE, "qualified soft-limit window changed before handoff");
     // validatePreparedTarget has refused a used witness that is missing.
     if (c.parameters.target.referenceUsed && (!reference->idle || !reference->stationary))
         return moveError(MoveError::REFERENCE,

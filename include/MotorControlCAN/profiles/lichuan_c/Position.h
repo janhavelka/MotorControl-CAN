@@ -312,7 +312,9 @@ struct MoveOptions {
     uint64_t observationIntervalUs = 0; ///< Nonzero delay from one finished cycle to the next.
     /** Inclusive earliest-field age cap; zero disables expiry. */
     uint64_t maximumAgeUs = 0;
-    const MotionLimitOptions* limits = nullptr; ///< Required call-only checked input and drive limit policy.
+    /** Required call-only input and drive limit policy. BOUND requires the move's own axis to
+     * carry the qualified reference generation and both native bounds. */
+    const MotionLimitOptions* limits = nullptr;
 };
 /** One explicit in-motion experiment or independently measured capability. */
 enum class MoveChangeGate : uint8_t {
@@ -817,7 +819,8 @@ Status advanceMove(MoveContext& context, const ReadContext& read, const AxisRese
  * @param[in] context Active move in PARAMETERS or TRIGGER. Its transmission notice may already be
  * recorded.
  * @param[in] axis The caller's current coordinate configuration of this axis; must not overlap
- * context, whose frozen copy would make the recheck vacuous.
+ * context, whose frozen copy would make the recheck vacuous. For BOUND, the same home generation
+ * and installed limits must survive through trigger handoff, even without a position witness.
  * @param[in] reference The caller's current witness when the move used one, null otherwise; must
  * not overlap context.
  * @param[in] nowUs Processing time, at least context.servicedUs. No deadline is applied here.

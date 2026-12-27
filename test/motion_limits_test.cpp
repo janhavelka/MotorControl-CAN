@@ -9,8 +9,7 @@
 namespace M = MotorControlCAN;
 namespace C = MotorControlCAN::CANOPEN;
 namespace L = MotorControlCAN::LICHUAN_C;
-namespace {
-unsigned checks = 0;
+static unsigned checks = 0;
 #define CHECK(condition)                                                                       \
     do {                                                                                       \
         ++checks;                                                                              \
@@ -20,18 +19,20 @@ unsigned checks = 0;
         }                                                                                      \
     } while (false)
 
+#include "support/SoftLimitRig.h"
+
+namespace {
 template <typename T> struct Saved {
     unsigned char bytes[sizeof(T)];
     explicit Saved(const T& value) { std::memcpy(bytes, &value, sizeof value); }
     void unchanged(const T& value) const { CHECK(std::memcmp(bytes, &value, sizeof value) == 0); }
 };
 
-struct Field {
-    uint16_t index;
-    uint8_t subindex;
-    uint8_t width;
-    uint32_t raw;
-};
+using SoftLimitRig::Field;
+using SoftLimitRig::readDriver;
+using SoftLimitRig::readLimits;
+using SoftLimitRig::readOptions;
+using SoftLimitRig::upload;
 
 L::ReadTarget target() {
     L::ReadTarget t;
@@ -47,60 +48,12 @@ L::ReadTarget target() {
     return t;
 }
 
-L::ReadOptions readOptions(bool measuredCount = false) {
-    L::ReadOptions options;
-    options.responseTimeoutUs = 100;
-    if (measuredCount)
-        options.countWidths = L::CountWidths::MEASURED_U16;
-    return options;
-}
-
-C::SdoCompletion upload(const L::PreparedRead& work, const Field& field,
-                        const L::ReadTarget& t, uint64_t now) {
-    CHECK(work.ready && work.transfer.direction == C::SdoDirection::UPLOAD &&
-          work.transfer.index == field.index && work.transfer.subindex == field.subindex &&
-          work.transfer.size == field.width);
-    C::SdoCompletion terminal;
-    terminal.transfer = work.transfer;
-    terminal.nodeGeneration = t.nodeGeneration;
-    terminal.admittedUs = now;
-    terminal.completedUs = now + 1;
-    terminal.outcome = C::SdoOutcome::SUCCESS;
-    terminal.queued = terminal.transmissionPossible = terminal.protocolAcknowledged =
-        terminal.effectPossible = true;
-    terminal.size = field.width;
-    for (unsigned i = 0; i < field.width; ++i)
-        terminal.data[i] = uint8_t(field.raw >> (8u * i));
-    return terminal;
-}
-
-L::DriverContext readDriver(const L::ReadTarget& t, L::DriverGroup group, const Field* rows,
-                            unsigned count, uint64_t now, uint32_t operation = 19) {
-    L::DriverContext context;
-    CHECK(L::prepareDriverRead(context, t, operation, now, now + 1000,
-                               readOptions(group == L::DriverGroup::SOFT_LIMITS), group));
-    for (unsigned i = 0; i < count; ++i, now += 2) {
-        L::PreparedRead work;
-        CHECK(L::nextDriver(context, now, work));
-        CHECK(L::advanceDriver(context, upload(work, rows[i], t, now), now + 1));
-    }
-    CHECK(context.read.state == M::ReadState::SUCCEEDED);
-    return context;
-}
-
 L::DriverContext readInputs(const L::ReadTarget& t, const uint16_t (&functions)[7],
                             uint16_t polarity, uint64_t now = 0) {
     Field rows[9] = {{0x2400, 0, 2, 16}, {0x2400, 1, 2, polarity}};
     for (uint8_t i = 0; i < 7; ++i)
         rows[i + 2] = Field{0x2400, uint8_t(i + 2), 2, functions[i]};
     return readDriver(t, L::DriverGroup::IO_INPUT_CONFIGURATION, rows, 9, now);
-}
-
-L::DriverContext readLimits(const L::ReadTarget& t, uint16_t selector, uint64_t now,
-                            uint32_t operation = 20) {
-    const Field rows[] = {{0x2202, 0, 2, selector}, {0x607d, 0, 2, 0},
-                          {0x607d, 1, 4, uint32_t(-40)}, {0x607d, 2, 4, 90}};
-    return readDriver(t, L::DriverGroup::SOFT_LIMITS, rows, 4, now, operation);
 }
 
 L::ReadContext readState(const L::ReadTarget& t, uint16_t monitor, uint16_t levels,
@@ -440,47 +393,10 @@ void softLimitState() {
         CHECK(L::getSoftLimitState(disabled, flagged, t, 300, 100) == L::SoftLimitState::UNKNOWN);
     }
 
-    // Future qualification fixture. The installed writer currently admits no post-home 1.
-    // All reads are advanced from individual terminals; the synthetic write is local only.
     L::DriverSettingsContext write;
-    write.state = L::SettingsState::SUCCEEDED;
-    write.outcome = M::ReadOutcome::SUCCESS;
-    write.reservation.target = t;
-    --write.reservation.target.channel.binding.configurationGeneration;
-    write.reservation.model = L::SettingsModel::CL86_C;
-    write.reservation.owner = 3;
-    write.reservation.sequence = 5;
-    write.reservation.generation = 9;
-    write.reservation.acquiredUs = 60;
-    write.operation = 27;
-    write.requested[0] = 1;
-    write.requested[2] = uint32_t(-40);
-    write.requested[3] = 90;
-    write.changed = write.confirmed = 1;
-    write.startedUs = 100;
-    write.deadlineUs = 1000;
-    write.acknowledgedUs[0] = 103;
-    write.effectsPossible = true;
-    write.readback = readLimits(t, 1, 110, write.operation);
-    write.servicedUs = write.readback.read.servicedUs;
-
     M::AxisConfig axis;
-    axis.binding = t.channel.binding;
-    axis.softLimitsKnown = true;
-    axis.softMinimum = -40;
-    axis.softMaximum = 90;
     M::AxisReference home;
-    home.binding = axis.binding;
-    home.referenceGeneration = axis.referenceGeneration;
-    home.idle = home.stationary = home.nativeKnown = true;
-    home.source = M::ScaleSource::QUALIFIED;
-    home.basis = M::RelativeBasis::ACTUAL;
-    home.observedUs = 90;
-    home.nowUs = 300;
-    L::SoftLimitBinding proof;
-    proof.write = &write;
-    proof.home = &home;
-    proof.axis = &axis;
+    auto proof = SoftLimitRig::binding(t, axis, home, write);
     const auto classify = [&](const L::ReadContext& state) {
         return L::getSoftLimitState(armed, state, t, 300, 250, &proof);
     };
@@ -536,6 +452,22 @@ void softLimitState() {
     write.requested[0] = 0; // A confirmed unrelated candidate cannot vouch for a selector 1.
     CHECK(classify(homed) == L::SoftLimitState::UNKNOWN);
     write.requested[0] = 1;
+    for (unsigned field = 1; field <= 3; ++field) {
+        ++write.requested[field]; // Count or signed endpoint contradicts the retained readback.
+        CHECK(classify(homed) == L::SoftLimitState::UNKNOWN);
+        --write.requested[field];
+    }
+    write.reservation.acquiredUs = write.startedUs + 1;
+    CHECK(classify(homed) == L::SoftLimitState::UNKNOWN);
+    write.reservation.acquiredUs = write.startedUs;
+    CHECK(classify(homed) == L::SoftLimitState::BOUND);
+    write.deadlineUs = write.servicedUs;
+    CHECK(classify(homed) == L::SoftLimitState::UNKNOWN);
+    write.deadlineUs = write.readback.read.deadlineUs;
+    write.transmissionNoted = true;
+    CHECK(classify(homed) == L::SoftLimitState::UNKNOWN);
+    write.transmissionNoted = false;
+    CHECK(classify(homed) == L::SoftLimitState::BOUND);
     ++write.reservation.target.nodeGeneration;
     CHECK(classify(homed) == L::SoftLimitState::UNKNOWN);
     --write.reservation.target.nodeGeneration;

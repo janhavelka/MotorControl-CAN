@@ -14,10 +14,11 @@ static const char* scenario = "replacement";
         }                                                                                          \
     } while (false)
 #include "support/MoveRig.h"
+#include "support/SoftLimitRig.h"
 
 namespace {
 using namespace MoveRig;
-enum class Limit { NONE, CLEAR, ACTIVE };
+enum class Limit { NONE, CLEAR, ACTIVE, BOUND };
 struct Fixture {
     Rig rig;
     L::MoveContext original, changed;
@@ -30,6 +31,8 @@ struct Fixture {
     // flagged: the original's record names another firmware (1009), so the original runs firmware unqualified.
     // acceleration: the original's 6083 comes from 300 rpm/s (prepareAccelerationRamp, 100 ms).
     explicit Fixture(bool flagged = false, bool acceleration = false, Limit limit = Limit::NONE, bool noDeadline = false) {
+        if (limit == Limit::BOUND)
+            rig.drive.monitor |= L::MONITOR_HOMING_COMPLETE;
         rig.ready();
         rig.drive.travelReads = 100;
         rig.drive.velocity = 30;
@@ -54,7 +57,18 @@ struct Fixture {
         policy.noDeadline = noDeadline;
         if (noDeadline)
             policy.maximumAgeUs = 0;
-        if (limit != Limit::NONE) {
+        auto axis = axisConfig();
+        const int goal = limit == Limit::BOUND ? 42 : TARGET;
+        L::DriverSettingsContext write;
+        M::AxisReference home;
+        L::SoftLimitBinding proof;
+        if (limit == Limit::BOUND) {
+            policy = rig.one.limits.attach(policy, rig.state);
+            rig.one.limits.softLimits = SoftLimitRig::readLimits(rig.current(), 1, rig.state.startedUs);
+            proof = SoftLimitRig::binding(rig.current(), axis, home, write);
+            proof.domainQualified = true;
+            rig.one.limits.options.bound = &proof;
+        } else if (limit != Limit::NONE) {
             L::DriverContext inputConfiguration;
             const uint16_t functions[7] = {0, 2}; // DI1 positive limit.
             const M::InputWiring wiring[7] = {M::InputWiring::UNKNOWN, M::InputWiring::CONNECTED};
@@ -62,7 +76,8 @@ struct Fixture {
                                                  L::DriverGroup::IO_INPUT_CONFIGURATION, rig.now, functions));
             policy = rig.one.limits.attach(policy, rig.state, &inputConfiguration, wiring);
         }
-        CHECK(rig.request(first, moveRequest(TARGET, 30), ramps, nullptr, axisConfig(), LEAD, policy));
+        CHECK(rig.request(first, moveRequest(goal, 30), ramps, nullptr, axis, LEAD, policy));
+        rig.one.limits.options.bound = nullptr;
         if (limit == Limit::ACTIVE)
             rig.drive.logicalInputs = 1u << 1; // Assert only after admission, during the original move.
         for (unsigned i = 0; i < 300 && !rig.a.moveAction().latest.present; ++i)
@@ -77,7 +92,7 @@ struct Fixture {
         evidence.record = 52;
         evidence.model = original.evidence.model;
         evidence.firmware = original.evidence.firmware;
-        request.request = moveRequest(TARGET, 60);
+        request.request = moveRequest(goal, 60);
         request.profile = profile();
         request.fields = 2;
         request.mode = L::MoveReplacementMode::BARE;
@@ -247,6 +262,18 @@ void changedSubdivision() {
     Fixture fresh;
     ++fresh.live.subdivision.completedUs;
     CHECK(!fresh.prepare());
+}
+void changedBoundWindow() {
+    Fixture f(false, false, Limit::BOUND);
+    CHECK(f.original.inputAdmission.softLimits == L::SoftLimitState::BOUND);
+    CHECK(f.prepare());
+    const unsigned sent = f.rig.wire.sentCount;
+    const Saved<L::MoveContext> previous(f.changed);
+    ++f.rig.one.coordinates.softMaximum;
+    CHECK(!f.prepare());
+    previous.unchanged(f.changed);
+    CHECK(!L::validateMoveAdmission(f.changed, f.live, f.rig.one.coordinates, nullptr, f.rig.now));
+    CHECK(f.rig.wire.sentCount == sent);
 }
 void changedTarget() {
     Fixture f;
@@ -418,6 +445,7 @@ void replacementRetainsConnectedInputGuard() {
 int main() {
     replacementBudget();
     changedSubdivision();
+    changedBoundWindow();
     accelerationFormOriginalAdmitsNoReplacement();
     qualificationAndValidationAreAtomic();
     experimentModes();

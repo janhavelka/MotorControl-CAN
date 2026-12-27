@@ -150,33 +150,42 @@ SoftLimitState getSoftLimitState(const SoftLimitObservation& selector, const Rea
         return SoftLimitState::UNKNOWN;
     if (selector.selector == 0)
         return SoftLimitState::KNOWN_DISABLED;
-    if (selector.selector != 1 || !bound || !bound->domainQualified ||
+    if (selector.selector != 1 || selector.minimum >= selector.maximum ||
+        !bound || !bound->domainQualified ||
         !bound->write || !bound->home || !bound->axis ||
         !(monitor.monitor & MONITOR_HOMING_COMPLETE) || (monitor.monitor & MONITOR_RELEASED))
         return SoftLimitState::UNKNOWN;
     const AxisConfig& axis = *bound->axis;
     const AxisReference& home = *bound->home;
     const DriverSettingsContext& write = *bound->write;
-    ReadTarget original = write.reservation.target;
-    if (!original.channel.binding.configurationGeneration ||
-        original.channel.binding.configurationGeneration == UINT32_MAX)
-        return SoftLimitState::UNKNOWN;
-    ++original.channel.binding.configurationGeneration;
-    DriverObservation confirmed;
     if (!sameBinding(axis.binding, current.channel.binding) || !validateAxisConfig(axis) ||
         !axis.softLimitsKnown || axis.softMinimum != selector.minimum ||
         axis.softMaximum != selector.maximum || !home.nativeKnown || !home.stationary || !home.idle ||
         home.source != ScaleSource::QUALIFIED || home.basis != RelativeBasis::ACTUAL ||
         home.referenceGeneration != axis.referenceGeneration || !sameBinding(home.binding, axis.binding) ||
-        home.observedUs > write.startedUs || write.state != SettingsState::SUCCEEDED ||
-        write.outcome != ReadOutcome::SUCCESS || write.uncertain ||
-        !validReservation(write.reservation) || !sameTarget(original, current) ||
-        !write.operation || write.readback.read.operation != write.operation ||
+        home.observedUs > write.startedUs)
+        return SoftLimitState::UNKNOWN;
+
+    // The single acknowledged selector write must explain the current configuration epoch.
+    ReadTarget after = write.reservation.target;
+    if (!validReservation(write.reservation) || after.channel.binding.configurationGeneration == UINT32_MAX)
+        return SoftLimitState::UNKNOWN;
+    ++after.channel.binding.configurationGeneration;
+    if (!sameTarget(after, current) || write.reservation.acquiredUs > write.startedUs ||
+        write.readback.read.operation != write.operation || write.outcome != ReadOutcome::SUCCESS ||
+        !write.status || write.uncertain || write.transmissionNoted ||
         write.changed != 1u || write.confirmed != 1u || write.requested[0] != 1u ||
         !write.effectsPossible || write.acknowledgedUs[0] < write.startedUs ||
-        write.servicedUs > now ||
-        !getDriver(write.readback, current, write.servicedUs, UINT64_MAX, confirmed) ||
+        write.servicedUs >= write.deadlineUs || write.servicedUs > now)
+        return SoftLimitState::UNKNOWN;
+
+    // Compare the entire retained image before using either of the later observations.
+    DriverObservation confirmed;
+    if (!getDriver(write, write.reservation, current, write.servicedUs, UINT64_MAX, confirmed) ||
         confirmed.group != DriverGroup::SOFT_LIMITS || confirmed.softLimitSelectorRaw != 1 ||
+        write.requested[1] != confirmed.softLimitEntries ||
+        write.requested[2] != uint32_t(confirmed.minimumNative) ||
+        write.requested[3] != uint32_t(confirmed.maximumNative) ||
         confirmed.window.earliestUs < write.acknowledgedUs[0] ||
         confirmed.minimumNative != selector.minimum || confirmed.maximumNative != selector.maximum ||
         selector.window.earliestUs < confirmed.window.latestUs ||

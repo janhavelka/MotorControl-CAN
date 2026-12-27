@@ -9,6 +9,13 @@ from the effective displacement relative to a qualified `ACTUAL` witness
 observed at or after the latest acknowledged `000F`. A missing, assumed
 or commanded witness cannot establish retreat. Active stop assignments
 (functions 5 and 6) block admission even with the limit guard off.
+
+For a `BOUND` selector the move axis must carry the qualified home
+generation and both signed native bounds. A second configuration with
+the same binding can have a different window. The owner checks the live
+axis again through trigger handoff, including for an absolute target
+without a position witness. A replacement must keep the original window.
+
 The host absolute window remains inclusive. It checks the destination so an
 inward target inside the window remains possible from outside it.
 

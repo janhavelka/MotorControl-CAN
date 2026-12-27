@@ -112,6 +112,9 @@ distinguishes host checks from physical observations.
   at handoff. Expiry preserves any earlier confirmations.
 - Input capture and unchanged restoration reject retired reservations.
   An unchanged edit or cancellation before transmission leaves no pending edit.
+- A position move using a qualified soft-limit window now checks the
+  selector write against its readback and keeps the move axis tied to the
+  same bounds and home generation through trigger handoff and replacement.
 
 #### Motion limit documentation
 

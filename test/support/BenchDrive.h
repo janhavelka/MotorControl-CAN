@@ -334,6 +334,12 @@ struct Drive {
         }
         return sent;
     }
+    static void uploadReply(M::Frame& reply, unsigned size, uint32_t raw) {
+        CHECK(size >= 1 && size <= 4);
+        reply.data[0] = uint8_t(0x43u | (4u - size) << 2);
+        const uint8_t bytes[] = {uint8_t(raw), uint8_t(raw >> 8), uint8_t(raw >> 16), uint8_t(raw >> 24)};
+        std::memcpy(reply.data + 4, bytes, size);
+    }
     bool answer2(const M::Frame& request, M::Frame& reply) {
         const uint16_t index = indexOf(request);
         const uint8_t sub = request.data[3];
@@ -344,9 +350,7 @@ struct Drive {
             CHECK(scriptAt < scriptLength);
             const Captured& c = script[scriptAt++];
             CHECK(c.index == index && c.sub == sub);
-            reply.data[0] = uint8_t(0x43u | (4u - c.size) << 2);
-            for (unsigned i = 0; i < c.size; ++i)
-                reply.data[4 + i] = uint8_t(c.raw >> (8 * i));
+            uploadReply(reply, c.size, c.raw);
             return true;
         }
         if (index == abortIndex && !(writesOnly && upload)) {
@@ -466,9 +470,7 @@ struct Drive {
         const unsigned w = width(index, sub);
         const Captured* written = storedObject(index, sub);
         const uint32_t v = written ? written->raw : value(index, sub);
-        reply.data[0] = uint8_t(0x43u | (4u - w) << 2);
-        for (unsigned i = 0; i < w; ++i)
-            reply.data[4 + i] = uint8_t(v >> (8 * i));
+        uploadReply(reply, w, v);
         return true;
     }
 };
